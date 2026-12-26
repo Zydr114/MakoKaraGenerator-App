@@ -10,6 +10,7 @@ import { splitPronunciation, type CmuDict } from './english';
 import {
   extractNextJapaneseContext,
   type FuriganaOptions,
+  type FuriganaSpan,
   type LineFuriganaAnalysis,
   type TextRange,
 } from './japanese-furigana';
@@ -27,6 +28,7 @@ import {
   planLinePhonetics,
   restoreMaskedAnalysis,
   rubyConflictKey,
+  snapshotMatchesLine,
   userDictionaryVersion,
   validateConflictOverwriteContext,
   type ConflictOverwriteContext,
@@ -36,6 +38,7 @@ import {
   type LinePhoneticsPlan,
   type LineProtectedRanges,
   type PhoneticsScope,
+  type PhoneticsAction,
 } from './planner';
 import { AnalysisRun } from './singing';
 import type { TimingPreferences } from './timing-preferences';
@@ -59,6 +62,8 @@ export interface PhoneticsPipelineDeps {
   getJapaneseDictStatus: () => Promise<DictCacheStatus>;
   getEnglishDict: () => Promise<CmuDict | undefined>;
   furiganaService: FuriganaAnalyzerService;
+  /** 打开其他工程或离开工作区后，尚未写入的分析任务失效。 */
+  isActive?: () => boolean;
   onDictStatus?: (status: DictCacheStatus) => void;
   onEnglishDictReady?: (ready: boolean) => void;
 }
@@ -70,7 +75,7 @@ export type PhoneticsPipelineOutcome =
       status: 'missing-dicts';
       missingDicts: DictionaryKind[];
       pendingAction: {
-        kind: 'prepare' | 'furigana';
+        kind: PhoneticsAction;
         scope: PhoneticsScope;
         branchId: string;
         lineId?: string;
@@ -80,7 +85,8 @@ export type PhoneticsPipelineOutcome =
       };
     }
   | {
-      status: 'prepare-no-ja-dict';
+      status: 'prepare-no-ja-dict' | 'split-only';
+      planned: number;
       done: number;
       skippedTimed: number;
       ambiguousOnlyCount: number;
@@ -189,19 +195,70 @@ export function validateLiveConflictContext(
   });
 }
 
+/** 弹窗只预览一行。提交时该行直接用预览计划，其余行使用同一组输入补算。 */
+export interface PhoneticsPreview {
+  projectSessionId: string;
+  scope: PhoneticsScope;
+  selectedLineId: string | undefined;
+  targetLineIds: readonly string[];
+  branchLanguage: string;
+  prefsFingerprint: string;
+  languages: Readonly<Record<string, Language>>;
+  userDictVersion: string;
+  japanese: DictCacheStatus;
+  englishDict: CmuDict | undefined;
+  plan: LinePhoneticsPlan;
+  spans: FuriganaSpan[];
+}
+
+function matchesPreview(preview: PhoneticsPreview, deps: PhoneticsPipelineDeps): boolean {
+  const { session } = deps;
+  const { state } = session;
+  const { snapshot } = preview.plan;
+  if (
+    deps.isActive?.() === false || preview.projectSessionId !== session.projectSessionId ||
+    state.summary.isReadOnly || state.syncing ||
+    !snapshot.revision || state.linesRevision !== snapshot.revision || session.latestRevision !== snapshot.revision ||
+    state.branchId !== snapshot.branchId || state.selection?.lineId !== preview.selectedLineId ||
+    (state.branches?.find((b) => b.id === state.branchId)?.language ?? '') !== preview.branchLanguage ||
+    !snapshotMatchesLine(snapshot, state.lines[snapshot.lineIndex], session.latestRevision) ||
+    phoneticsPrefsFingerprint(deps.getPrefs()) !== preview.prefsFingerprint ||
+    userDictionaryVersion(deps.loadUserDictionary()) !== preview.userDictVersion
+  ) return false;
+  const languages = deps.getLanguages();
+  if (Object.keys(languages).length !== Object.keys(preview.languages).length ||
+      Object.entries(preview.languages).some(([key, value]) => value !== languages[key])) return false;
+
+  if (preview.scope === 'line') {
+    return preview.targetLineIds.length === 1 && preview.targetLineIds[0] === snapshot.lineId &&
+      preview.selectedLineId === snapshot.lineId;
+  }
+  let i = 0;
+  for (const line of state.lines) {
+    if (line.text.trim() && preview.targetLineIds[i++] !== line.id) return false;
+  }
+  return i === preview.targetLineIds.length && preview.targetLineIds.includes(snapshot.lineId);
+}
+
 /**
- * 执行一轮「切分并注音」或「仅注音」管线（默认保护已有读音，不覆盖冲突）。
- * 若产生可替换的日语读音冲突，则在首次写入完成并刷新后采集精确的后置快照与目标上下文，
- * 供后续「查看冲突 → 替换冲突读音」严格绑定原始目标并防误覆盖。
+ * 三种操作共用同一条管线。对预览绑定的操作，不在刷新后重新推断目标。
+ * 首次写入后另采集冲突快照，供「查看冲突 → 替换冲突读音」使用。
  */
 export async function executePhoneticsPipeline(
-  kind: 'prepare' | 'furigana',
+  kind: PhoneticsAction,
   scope: PhoneticsScope,
   deps: PhoneticsPipelineDeps,
+  preview?: PhoneticsPreview,
 ): Promise<PhoneticsPipelineOutcome> {
   const { session } = deps;
-  if (session.state.linesRevision !== session.latestRevision) await session.refresh();
-  const run = new AnalysisRun(session, scope);
+  const canStart = () => !preview ||
+    (preview.plan.action === kind && preview.scope === scope && matchesPreview(preview, deps));
+  const checkPreview = () => {
+    if (!canStart()) throw new Error('歌词、范围或分析选项已变化，请重新预览。');
+  };
+  if (!preview && session.state.linesRevision !== session.latestRevision) await session.refresh();
+  checkPreview();
+  const run = new AnalysisRun(session, scope, preview ? { targetLineIds: preview.targetLineIds, canStart } : undefined);
   if (run.allLines.length === 0) return { status: 'empty' };
 
   const prefs = deps.getPrefs();
@@ -209,124 +266,106 @@ export async function executePhoneticsPipeline(
   const dictionary = deps.loadUserDictionary();
   const branchLines = session.state.lines;
   const branchContext = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
-  const { analyses: untimedAnalyses, protectedRanges: untimedProtected } = analyzeLinesLanguageForBranch(
-    branchLines,
-    run.branch,
-    branchContext,
-    run.lines,
-    languages,
-    dictionary,
+  const lineIndexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
+  // 仅切分跳过已有逐字或注音时间的行，不让这些行触发额外的分词或下载请求。
+  const targets = kind === 'split' ? run.lines : [...run.lines, ...run.timedLines];
+  const { analyses, protectedRanges } = analyzeLinesLanguageForBranch(
+    branchLines, run.branch, branchContext, targets, languages, dictionary,
   );
-  const { analyses: timedAnalyses, protectedRanges: timedProtected } = analyzeLinesLanguageForBranch(
-    branchLines,
-    run.branch,
-    branchContext,
-    run.timedLines,
-    languages,
-    dictionary,
-  );
-  const untimedTexts = untimedAnalyses.map((a) => a.maskedText);
-  const timedTexts = timedAnalyses.map((a) => a.maskedText);
-  const allTexts = [...untimedTexts, ...timedTexts];
-
-  const untimedNeeds = run.lines.map((line, i) =>
-    detectLineDictionaryNeeds(
-      line.text,
-      false,
-      kind,
-      prefs,
-      untimedTexts[i]!,
-      dictionary,
-      untimedAnalyses[i],
-      untimedProtected[i],
-    ),
-  );
-  const timedNeeds = run.timedLines.map((line, i) =>
-    detectLineDictionaryNeeds(
-      line.text,
-      true,
-      kind,
-      prefs,
-      timedTexts[i]!,
-      dictionary,
-      timedAnalyses[i],
-      timedProtected[i],
-    ),
-  );
-  const needEng = untimedNeeds.some((n) => n.needsEnglish);
-  const needJa = untimedNeeds.some((n) => n.needsJapanese) || timedNeeds.some((n) => n.needsJapanese);
-  const hasUserDictWork =
-    untimedNeeds.some((n) => n.hasUserDictionaryRuby) || timedNeeds.some((n) => n.hasUserDictionaryRuby);
-
-  const [englishDict, status] = await Promise.all([
-    needEng ? deps.getEnglishDict() : deps.getEnglishDict().catch(() => undefined),
-    deps.getJapaneseDictStatus(),
-  ]);
-  deps.onDictStatus?.(status);
-  deps.onEnglishDictReady?.(!!englishDict);
-
-  const ambiguousOnlyCount =
-    untimedAnalyses.filter((a) => a.hasAmbiguousHan).length +
-    timedAnalyses.filter((a) => a.hasAmbiguousHan).length;
+  const needs = targets.map((line, i) => detectLineDictionaryNeeds(
+    line.text, i >= run.lines.length, kind, prefs, analyses[i]!.maskedText, dictionary, analyses[i], protectedRanges[i],
+  ));
+  const needEng = needs.some((n) => n.needsEnglish);
+  const needJa = needs.some((n) => n.needsJapanese);
+  const hasUserDictWork = needs.some((n) => n.hasUserDictionaryRuby);
+  const ambiguousOnlyCount = analyses.filter((a) => a.hasAmbiguousHan).length;
+  const readDictionaries = async () => {
+    const [englishDict, status] = await Promise.all([
+      needEng ? deps.getEnglishDict() : deps.getEnglishDict().catch(() => undefined),
+      deps.getJapaneseDictStatus(),
+    ]);
+    deps.onDictStatus?.(status);
+    deps.onEnglishDictReady?.(!!englishDict);
+    if (preview && (
+      preview.japanese.installed !== status.installed || preview.japanese.version !== status.version ||
+      preview.japanese.installedAt !== status.installedAt || (needEng && preview.englishDict !== englishDict)
+    )) throw new Error('词典已变化，请重新预览。');
+    checkPreview();
+    return { englishDict, status };
+  };
+  const { englishDict, status } = await readDictionaries();
 
   if (kind === 'furigana' && !needJa && !hasUserDictWork) {
     return { status: 'no-japanese', ambiguousOnlyCount, skippedTimed: run.skipped };
   }
-
   const missingDicts: DictionaryKind[] = [];
   if (needJa && !status.installed) missingDicts.push('japanese');
   if (needEng && !englishDict) missingDicts.push('english');
-
   if (missingDicts.length > 0) {
     const targetLine = scope === 'line' ? run.allLines[0] : undefined;
     return {
       status: 'missing-dicts',
       missingDicts,
       pendingAction: {
-        kind,
-        scope,
-        branchId: run.branch,
+        kind, scope, branchId: run.branch,
         ...(targetLine ? { lineId: targetLine.id, lineText: targetLine.text } : {}),
-        revision: session.latestRevision,
-        requiredDicts: missingDicts,
+        revision: run.revision, requiredDicts: missingDicts,
       },
     };
   }
 
-  const englishSplitter =
-    kind === 'prepare' && prefs.englishSyllables && englishDict
-      ? (word: string, existingParts?: readonly string[]) =>
-          splitPronunciation(word, englishDict, {
-            ...(existingParts ? { existingParts } : {}),
-            overwriteExisting: false,
-          })
-      : undefined;
+  const restored = new Map<string, ReturnType<typeof restoreMaskedAnalysis>>();
+  const pending = targets.flatMap((line, i) =>
+    line.id !== preview?.plan.snapshot.lineId && (needs[i]!.needsJapanese || needs[i]!.wantsJapaneseMorphemes)
+      ? [{ line, analysis: analyses[i]! }] : [],
+  );
+  if (pending.length && status.installed) {
+    const analyzed = await deps.furiganaService.analyzeLinesDetailed(
+      pending.map(({ analysis }) => analysis.maskedText),
+      {
+        singing: prefs.singing,
+        userDictionary: dictionary,
+        maskedRangesPerLine: pending.map(({ analysis }) => analysis.maskedRanges),
+        nextContextsPerLine: nextContextsForLines(branchLines, pending.map(({ line }) => line)),
+      },
+    );
+    if (analyzed.length !== pending.length) throw new Error('分词结果不完整，未写入。请重新预览。');
+    pending.forEach(({ line, analysis }, i) => {
+      restored.set(line.id, restoreMaskedAnalysis(line.text, analysis.maskedText, analyzed[i], analysis.maskedRanges));
+    });
+    if (preview) await readDictionaries();
+  }
 
-  const lineIndexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
+  const linePlans = new Map<string, LinePhoneticsPlan>();
+  for (const line of targets) {
+    if (preview && preview.plan.snapshot.lineId === line.id) {
+      linePlans.set(line.id, preview.plan);
+      restored.set(line.id, { spans: preview.spans });
+      continue;
+    }
+    const lineIndex = lineIndexById.get(line.id)!;
+    const analysis = restored.get(line.id);
+    linePlans.set(line.id, planLinePhonetics({
+      line, lineIndex, action: kind, prefs,
+      overrides: overridesForLineFromMap(languages, run.branch, line.id),
+      branchLanguage: branchContext,
+      neighborTexts: neighborTextsForLine(branchLines, lineIndex),
+      userDictionary: dictionary,
+      dictAvailability: { japanese: status.installed, english: !!englishDict },
+      ...(analysis ? { furiganaSpans: analysis.spans } : {}),
+      ...(analysis?.morphemeSurfaces ? { morphemeSurfaces: analysis.morphemeSurfaces } : {}),
+      ...(analysis?.morphemes ? { morphemes: analysis.morphemes } : {}),
+      ...(englishDict ? { englishDict } : {}),
+      revision: run.revision,
+    }));
+  }
 
-  // 无 NAIST-jdic 但无需日语词典的场景：
-  // 1) 若用户词典即可独立完成注音（含 furigana 或 prepare），走共享规划器 + annotateDetailed；
-  // 2) 若仅为纯假名/英文切分（prepare），直接应用切分命令。
-  if (!status.installed && !hasUserDictWork && kind === 'prepare') {
+  checkPreview();
+  if (kind === 'split' || (kind === 'prepare' && !status.installed && !hasUserDictWork)) {
     const edits: ProjectEditCommand[] = [];
     const englishStats = { splitWords: 0, preservedWords: 0, pendingWords: 0 };
     for (const line of run.lines) {
-      const lineIndex = lineIndexById.get(line.id) ?? 0;
-      const plan = planLinePhonetics({
-        line,
-        lineIndex,
-        action: 'prepare',
-        prefs,
-        overrides: overridesForLineFromMap(languages, run.branch, line.id),
-        branchLanguage: branchContext,
-        neighborTexts: neighborTextsForLine(branchLines, lineIndex),
-        userDictionary: dictionary,
-        dictAvailability: { japanese: false, english: !!englishDict },
-        ...(englishDict ? { englishDict } : englishSplitter ? { englishSplitter } : {}),
-        overwriteRubyConflicts: false,
-        overwriteEnglishSplits: false,
-        revision: run.revision,
-      });
+      const plan = linePlans.get(line.id)!;
       englishStats.splitWords += plan.stats.english.splitWords;
       englishStats.preservedWords += plan.stats.english.preservedWords;
       englishStats.pendingWords += plan.stats.english.pendingWords;
@@ -340,96 +379,15 @@ export async function executePhoneticsPipeline(
       }
     }
     const done = await run.write(edits);
-    return { status: 'prepare-no-ja-dict', done, skippedTimed: run.skipped, ambiguousOnlyCount, englishStats };
-  }
-
-  let untimedRestored: ReturnType<typeof restoreAnalyzedLines>;
-  let timedRestored: ReturnType<typeof restoreAnalyzedLines>;
-  if (status.installed) {
-    const analyzedAll = await deps.furiganaService.analyzeLinesDetailed(allTexts, {
-      singing: prefs.singing,
-      userDictionary: dictionary,
-      maskedRangesPerLine: [...untimedAnalyses, ...timedAnalyses].map((a) => a.maskedRanges),
-      nextContextsPerLine: [
-        ...nextContextsForLines(branchLines, run.lines),
-        ...nextContextsForLines(branchLines, run.timedLines),
-      ],
-    });
-    untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
-    timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));
-  } else {
-    // 用户词典已完全满足：无需调用 Kuromoji Worker，规划器会自动从 userDictionary 合成 FuriganaSpan
-    untimedRestored = {
-      spans: run.lines.map(() => []),
-      morphemeSurfaces: run.lines.map(() => undefined),
-      morphemes: run.lines.map(() => undefined),
-    };
-    timedRestored = {
-      spans: run.timedLines.map(() => []),
-      morphemeSurfaces: run.timedLines.map(() => undefined),
-      morphemes: run.timedLines.map(() => undefined),
+    return {
+      status: kind === 'split' ? 'split-only' : 'prepare-no-ja-dict',
+      done, planned: edits.length, skippedTimed: run.skipped, ambiguousOnlyCount, englishStats,
     };
   }
 
-  const linePlans = new Map<string, LinePhoneticsPlan>();
-  run.lines.forEach((line, i) => {
-    const lineIndex = lineIndexById.get(line.id) ?? i;
-    linePlans.set(
-      line.id,
-      planLinePhonetics({
-        line,
-        lineIndex,
-        action: kind,
-        prefs,
-        overrides: overridesForLineFromMap(languages, run.branch, line.id),
-        branchLanguage: branchContext,
-        neighborTexts: neighborTextsForLine(branchLines, lineIndex),
-        userDictionary: dictionary,
-        dictAvailability: { japanese: status.installed, english: !!englishDict },
-        furiganaSpans: untimedRestored.spans[i] ?? [],
-        ...(untimedRestored.morphemeSurfaces[i] ? { morphemeSurfaces: untimedRestored.morphemeSurfaces[i] } : {}),
-        ...(untimedRestored.morphemes[i] ? { morphemes: untimedRestored.morphemes[i] } : {}),
-        ...(englishDict && kind === 'prepare' ? { englishDict } : englishSplitter ? { englishSplitter } : {}),
-        overwriteRubyConflicts: false,
-        overwriteEnglishSplits: false,
-        revision: run.revision,
-      }),
-    );
-  });
-  run.timedLines.forEach((line, i) => {
-    const lineIndex = lineIndexById.get(line.id) ?? i;
-    linePlans.set(
-      line.id,
-      planLinePhonetics({
-        line,
-        lineIndex,
-        action: kind,
-        prefs,
-        overrides: overridesForLineFromMap(languages, run.branch, line.id),
-        branchLanguage: branchContext,
-        neighborTexts: neighborTextsForLine(branchLines, lineIndex),
-        userDictionary: dictionary,
-        dictAvailability: { japanese: status.installed, english: !!englishDict },
-        furiganaSpans: timedRestored.spans[i] ?? [],
-        overwriteRubyConflicts: false,
-        overwriteEnglishSplits: false,
-        revision: run.revision,
-      }),
-    );
-  });
-
-  const report = await annotateDetailed(run, untimedRestored.spans, {
-    ...(kind === 'prepare'
-      ? {
-          prepare: {
-            prefs,
-            ...(englishSplitter ? { english: englishSplitter } : {}),
-            morphemeSurfaces: untimedRestored.morphemeSurfaces,
-          },
-        }
-      : {}),
-    ...(run.timedLines.length > 0 ? { timedSpans: timedRestored.spans } : {}),
-    overwriteConflicts: false,
+  const spansFor = (line: EditorLine) => restored.get(line.id)?.spans ?? [];
+  const report = await annotateDetailed(run, run.lines.map(spansFor), {
+    timedSpans: run.timedLines.map(spansFor),
     linePlans,
   });
 

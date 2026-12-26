@@ -936,6 +936,9 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       className={cls('lyrics-stage-shell', `mode-${mode}`, openBeat && 'has-open-beat', audition && 'is-auditioning', !showNextBeatHint && 'hide-next-beat-hint')}
       style={{ '--stage-fs': `${stageFontSize}px` } as CSSProperties}
       ref={stageRootRef}
+      role="region"
+      aria-label={mode === 'timing' ? '歌词打轴舞台' : '歌词编辑舞台'}
+      tabIndex={-1}
     >
       {mode === 'timing' && (!props.repairing || audioPlaying || recovering || openBeat) && !hideCue && state.lines.length > 0 && (!state.summary?.isReadOnly || !audioPlaying) && (
         <TimingCue lines={state.lines} selection={state.selection} playing={audioPlaying} audition={audition} audio={audio}
@@ -1742,6 +1745,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
   };
   const guardedClearLine = () => {
     if (isSessionTimingBusy(session)) return;
+    resumeFromTimeEditor();
     onClearLineTiming();
   };
 
@@ -1797,6 +1801,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
             label="从此处试听"
             size="sm"
             onPress={() => {
+              resumeFromTimeEditor();
               audio.seek(Math.max(0, auditionUs - 300_000));
               audio.play();
             }}
@@ -1833,6 +1838,12 @@ const StageFooterBar = memo(function StageFooterBar(props: {
   );
 });
 
+/** 点击或按键执行一次后，空格应当试听，不能再次执行修改。Tab 进入按钮时仍按标准键盘语义激活。 */
+function resumeFromTimeEditor(source = document.activeElement): void {
+  if (!source || source !== document.activeElement || !source.closest('.sf-timing')) return;
+  source.closest<HTMLElement>('.lyrics-stage-shell')?.focus({ preventScroll: true });
+}
+
 function FooterTokenTime(props: {
   session: EditorSession;
   line: EditorLine;
@@ -1845,6 +1856,7 @@ function FooterTokenTime(props: {
   const nudgeOff = !isTimed(token) || busy || !session.supportsCommand('lyrics.nudgeTokenTime');
   const runCommand = (cmd: Parameters<EditorSession['command']>[0]) => {
     if (isSessionTimingBusy(session)) return;
+    resumeFromTimeEditor();
     void session.command(cmd);
   };
   return (
@@ -1858,7 +1870,9 @@ function FooterTokenTime(props: {
         size="sm"
         isDisabled={token.startUs === undefined || busy || !session.supportsCommand('lyrics.clearTokenTime')}
         onPress={() => {
-          if (!isSessionTimingBusy(session)) void clearTiming(session, { type: 'lyrics.clearTokenTime', target }, token.text);
+          if (isSessionTimingBusy(session)) return;
+          resumeFromTimeEditor();
+          void clearTiming(session, { type: 'lyrics.clearTokenTime', target }, token.text);
         }}
       />
     </>
@@ -1897,7 +1911,10 @@ function FooterSegmentTime(props: {
           onPress={() => {
             if (isSessionTimingBusy(session)) return;
             const next = nudge(frames);
-            if (next) void set(next);
+            if (next) {
+              resumeFromTimeEditor();
+              void set(next);
+            }
           }}
         />
       ))}
@@ -1909,6 +1926,7 @@ function FooterSegmentTime(props: {
             isDisabled={busy || !available}
             onPress={() => {
               if (isSessionTimingBusy(session)) return;
+              resumeFromTimeEditor();
               void set(stampedStart(item, audio.playheadUs(), rate));
             }}
           >
@@ -1921,6 +1939,7 @@ function FooterSegmentTime(props: {
             onPress={() => {
               if (isSessionTimingBusy(session)) return;
               const range = stampedEnd(item, audio.playheadUs(), rate);
+              resumeFromTimeEditor();
               if (typeof range !== 'string') void set(range);
               else session.notify({ level: 'warning', message: `终点取播放头：${range}。` });
             }}
@@ -1936,6 +1955,7 @@ function FooterSegmentTime(props: {
         isDisabled={item.startUs === undefined || busy || !session.supportsCommand('lyrics.clearRubySegmentTime')}
         onPress={() => {
           if (isSessionTimingBusy(session)) return;
+          resumeFromTimeEditor();
           void clearTiming(session, { type: 'lyrics.clearRubySegmentTime', target }, segment.text);
         }}
       />
@@ -1969,10 +1989,13 @@ function CompactTimeEditor(props: {
   const canApply = startUs !== null && endUs !== null && !startError && !endError && !unchanged && !busy;
 
   const apply = async () => {
+    if (unchanged && !startError && !endError) return resumeFromTimeEditor();
     if (!canApply) return;
+    const source = document.activeElement;
     setBusy(true);
     try {
-      await props.onApply(startUs!, endUs!);
+      const response = await props.onApply(startUs!, endUs!);
+      if (response) resumeFromTimeEditor(source);
     } finally {
       setBusy(false);
     }
@@ -1980,6 +2003,7 @@ function CompactTimeEditor(props: {
   const reset = () => {
     setStart(item.startUs !== undefined ? formatTime(item.startUs) : '');
     setEnd(item.endUs !== undefined ? formatTime(item.endUs) : '');
+    resumeFromTimeEditor();
   };
 
   return (

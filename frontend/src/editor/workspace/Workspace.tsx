@@ -347,6 +347,15 @@ export function Workspace(props: {
 
   const handleUpdatePrefs = useCallback((patch: Partial<TimingPreferences>) => {
     setPrefs(updateTimingPreferences(patch));
+    if ('keymapOverrides' in patch) {
+      // 等快捷键对话框卸载、React Aria 还原触发按钮后再交还舞台。不能打断已转向的输入。
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active === document.body || active?.closest('.lt-offset-btn')) {
+          stageRootRef.current?.focus({ preventScroll: true });
+        }
+      });
+    }
   }, []);
 
   // Load Japanese dictionary cache status once on mount.

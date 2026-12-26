@@ -16,9 +16,11 @@ public static class EffectPackageProfiles
     /// <summary>SDK 2.3 的包身份，补丁号在当前次版本内兼容。</summary>
     public static EffectPackageProfile V2Minor3 { get; } = new(3, "2.3.0", "skia-ganesh-3.119.4-v2");
     /// <summary>SDK 2.4 的包身份，补丁号在当前次版本内兼容。</summary>
-    public static EffectPackageProfile V2 { get; } = new(3, "2.4.0", "skia-ganesh-3.119.4-v2");
+    public static EffectPackageProfile V2Minor4 { get; } = new(3, "2.4.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.5 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2 { get; } = new(3, "2.5.0", "skia-ganesh-3.119.4-v2");
     /// <summary>与 Worker 握手的次版本支持表，按 minor 排序。</summary>
-    public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2Minor0, V2Minor1, V2Minor2, V2Minor3, V2];
+    public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2Minor0, V2Minor1, V2Minor2, V2Minor3, V2Minor4, V2];
     internal const bool EnableV2ParticlesAndVisuals = true;
     private static readonly ImmutableHashSet<string> V20Capabilities = BuildV2Capabilities();
     private static readonly ImmutableHashSet<string> V21Capabilities = V20Capabilities.Union([
@@ -29,8 +31,10 @@ public static class EffectPackageProfiles
         "geometry.outline", "sweep.ink"]);
     private static readonly ImmutableHashSet<string> V24Capabilities = V23Capabilities.Union([
         "material.localUV", "graph.space.local", "graph.params.dynamic", "shader.stdlib.v1"]);
+    private static readonly ImmutableHashSet<string> V25Capabilities = V24Capabilities.Union([
+        "geometry.deformer", "visuals.dynamicPath", "visuals.mesh2d", "visuals.ribbon", "visuals.polyline", "visuals.instances", "visuals.layers.extended"]);
     private static readonly ImmutableArray<ImmutableHashSet<string>> ByMinor =
-        [V20Capabilities, V21Capabilities, V22Capabilities, V23Capabilities, V24Capabilities];
+        [V20Capabilities, V21Capabilities, V22Capabilities, V23Capabilities, V24Capabilities, V25Capabilities];
     /// <summary>当前宿主已接通的能力全集。</summary>
     public static IReadOnlySet<string> SupportedV2Capabilities => ByMinor[^1];
 

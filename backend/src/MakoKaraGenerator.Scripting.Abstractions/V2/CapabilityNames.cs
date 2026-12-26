@@ -97,6 +97,21 @@ public static class CapabilityNames
     /// <summary>SDK 2.4 的 shader.stdlib.v1 能力。</summary>
     public const string ShaderStdlibV1 = "shader.stdlib.v1";
 
+    /// <summary>SDK 2.5 的 geometry.deformer 能力。</summary>
+    public const string GeometryDeformer = "geometry.deformer";
+    /// <summary>SDK 2.5 的 visuals.dynamicPath 能力。</summary>
+    public const string VisualsDynamicPath = "visuals.dynamicPath";
+    /// <summary>SDK 2.5 的 visuals.mesh2d 能力。</summary>
+    public const string VisualsMesh2D = "visuals.mesh2d";
+    /// <summary>SDK 2.5 的 visuals.ribbon 能力。</summary>
+    public const string VisualsRibbon = "visuals.ribbon";
+    /// <summary>SDK 2.5 的 visuals.polyline 能力。</summary>
+    public const string VisualsPolyline = "visuals.polyline";
+    /// <summary>SDK 2.5 的 visuals.instances 能力。</summary>
+    public const string VisualsInstances = "visuals.instances";
+    /// <summary>SDK 2.5 的 visuals.layers.extended 能力。</summary>
+    public const string VisualsLayersExtended = "visuals.layers.extended";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
@@ -107,5 +122,6 @@ public static class CapabilityNames
         SvgVector, SvgAtlas, MediaFeatures,
         GeometryOutline, SweepInk,
         MaterialLocalUV, GraphSpaceLocal, GraphParamsDynamic, ShaderStdlibV1,
+        GeometryDeformer, VisualsDynamicPath, VisualsMesh2D, VisualsRibbon, VisualsPolyline, VisualsInstances, VisualsLayersExtended,
     ];
 }

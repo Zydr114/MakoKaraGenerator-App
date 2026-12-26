@@ -1,4 +1,4 @@
-# SDK 2.4 author surface
+# SDK 2.5 author surface
 type struct MakoKaraGenerator.Scripting.Affine2 : System.IEquatable<MakoKaraGenerator.Scripting.Affine2>
   ctor (System.Double a, System.Double b, System.Double c, System.Double d, System.Double tx, System.Double ty)
   method MakoKaraGenerator.Scripting.Affine2 Compose(MakoKaraGenerator.Scripting.Affine2 child)
@@ -2238,6 +2238,7 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ClusterAffine = cluster.affine
   field const System.String ClusterOpacity = cluster.opacity
   field const System.String ClusterWarp = cluster.warp
+  field const System.String GeometryDeformer = geometry.deformer
   field const System.String GeometryOutline = geometry.outline
   field const System.String GraphParamsDynamic = graph.params.dynamic
   field const System.String GraphSpaceLocal = graph.space.local
@@ -2273,7 +2274,13 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String TokenOpacity = token.opacity
   field const System.String TokenWarp = token.warp
   field const System.String VisualsDots = visuals.dots
+  field const System.String VisualsDynamicPath = visuals.dynamicPath
+  field const System.String VisualsInstances = visuals.instances
+  field const System.String VisualsLayersExtended = visuals.layers.extended
+  field const System.String VisualsMesh2D = visuals.mesh2d
   field const System.String VisualsPaths = visuals.paths
+  field const System.String VisualsPolyline = visuals.polyline
+  field const System.String VisualsRibbon = visuals.ribbon
   field const System.String VisualsSegments = visuals.segments
   field const System.String VisualsSprites = visuals.sprites
   field const System.String VisualsTrails = visuals.trails

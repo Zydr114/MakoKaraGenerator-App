@@ -3,7 +3,7 @@ import type { AudioController } from '../audio/audio-controller';
 import { branchName, lineTarget, targetKey, tokenTarget, type AppearanceTarget } from '../model/appearance-targets';
 import { isTimed } from '../model/lyrics';
 import type { EditorState } from '../session/editor-session';
-import { Button, IconButton } from '../ui/Button';
+import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { InspectorHead } from '../workspace/panel';
 
@@ -55,15 +55,16 @@ export function AppearanceScope({ state, head, targets, audio, onPick }: ScopePr
           aria-label={`调整第 ${index + 1} 句「${line.text}」`} onPress={() => onPick(lineTarget(line))}>
           第 {index + 1} 句
         </Button>
-        <span className="as-scope-name" title={label}>{label}</span>
-        {canLocate && <IconButton label={token ? `在预览中定位「${token.text}」` : `在预览中定位第 ${index + 1} 句`}
-          icon="my_location" size="sm" onPress={() => {
+        {canLocate && <Button aria-label={token ? `在预览中定位「${token.text}」` : `在预览中定位第 ${index + 1} 句`}
+          icon="my_location" size="sm" variant="text" onPress={() => {
             audio.pause();
             const end = Math.min(sample.endUs, audio.state.durationUs);
             audio.seek(Math.floor(sample.startUs + (end - sample.startUs) * .8));
-          }} />}
+          }}>{token ? '定位到字' : '定位本句'}</Button>}
       </div>
-      <h2 className="as-line-name" title={line.text}>{line.text || '（空行）'}</h2>
+      <div className="as-title"><h2 className="as-line-name" title={line.text}>{line.text || '（空行）'}</h2>
+        <span className="as-scope-name" title={label}>{label}</span>
+      </div>
       {line.tokens.length > 0 && <div ref={tokens} className="as-words" role="group" aria-label={`第 ${index + 1} 句的文本单元`}>
         {line.tokens.map((word, n) => {
           const chosen = token?.id === word.id;

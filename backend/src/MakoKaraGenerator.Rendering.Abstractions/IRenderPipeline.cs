@@ -91,6 +91,8 @@ public sealed record RenderRequest
 
     /// <summary>已求值的中立效果计划；启用效果不得缺失，也不得在绘制时重新执行脚本。</summary>
     public PreparedRenderFrame? PreparedFrame { get; init; }
+    /// <summary>启用快门时的整帧子采样计划。PreparedFrame 仅在检查、量测或中心命中时存在。</summary>
+    public PreparedShutterExposure? Exposure { get; init; }
 
     /// <summary>取消令牌。</summary>
     public CancellationToken CancellationToken { get; init; }

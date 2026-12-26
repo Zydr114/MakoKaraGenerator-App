@@ -251,6 +251,7 @@ public sealed partial class PreparedRenderFrame
     public static void ValidateRequest(RenderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.Exposure is { } exposure) { exposure.Validate(request); return; }
         if (ProjectRuntimeEffectInputs.HasRuntimeSourceMaterials(request.Project)
             && request.PreparedFrame?.SourceMaterials is null)
             throw new PreparedFrameException("SourceMaterialResourcesRequired", "源包材质必须先准备真实固定资源与来源，不能绘制几何种子。");

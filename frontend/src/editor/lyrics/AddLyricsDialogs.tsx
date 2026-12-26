@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ImportLyricsDestination, LyricsImportReport, TokenSplitRuleName } from '../../protocol';
 import { BRANCH_ROLE_TEXT } from '../model/branches';
 import { AUTO, LYRICS_FILE_ACCEPT, NEW_BRANCH_ROLES, chosen, fileStem, pastedLineCount, primaryImportBlock, recommendedSplitRule, type NewBranchRole } from '../model/lyrics-import';
 import { SPLIT_RULES } from '../model/split-rules';
 import { LyricsCheck } from '../home/FileCheck';
 import { type EditorSession, type EditorState } from '../session/editor-session';
+import { Button } from '../ui/Button';
 import { Switch } from '../ui/choices';
 import { toast } from '../ui/feedback';
 import { FileBox, Select, TextField } from '../ui/fields';
@@ -12,7 +13,7 @@ import { FormDialog } from '../ui/FormDialog';
 import { ProgressBar } from '../ui/indicators';
 import { PlanChoiceFields, planReady, useLyricsPlan, type PlanChoices } from './LyricsPlanPanel';
 
-/** 目标选择里“新来源”的取值；其余取值是来源 ID。 */
+/** 目标选择里“新来源”的取值。 */
 const NEW_TARGET = '__new__';
 /** 把解析出的全部分支追加进来，不替换已有来源。 */
 const ALL_SOURCES = '__all__';
@@ -33,98 +34,129 @@ const NO_CHOICES: PlanChoices = { importer: AUTO, encoding: AUTO, source: AUTO }
  * 多来源文件默认仍导入所选的一个来源。选择“导入全部来源”时发 destination.kind=allSources，
  * 不带 sourceBranchId，后端把全部分支追加为新来源，并记成一条可以一次撤销的历史。
  */
-export function ImportLyricsDialog(props: {
+interface ImportLyricsProps {
   session: EditorSession;
   state: EditorState;
   open: boolean;
   onClose: () => void;
   onImported: (imported: ImportedReport) => void;
-}) {
+}
+
+export function ImportLyricsDialog(props: ImportLyricsProps) {
+  // 关闭或切工程时一并释放旧的文件、解析结果和替换授权。
+  return props.open ? <ImportLyricsForm key={props.session.projectSessionId} {...props} /> : null;
+}
+
+function importScope({ summary, branchId, branches, selection }: EditorState) {
+  return { projectId: summary.projectSessionId, revision: summary.projectRevision, branchId, branches: branches ?? [], selection };
+}
+
+const existingTarget = (id: string) => `existing:${id}`;
+
+// 空轨可以直接填充。覆盖有内容的轨必须由用户明确选择。
+function safeTarget(scope: ReturnType<typeof importScope>) {
+  return scope.branches.some((b) => b.id === scope.branchId && b.lineCount === 0) ? existingTarget(scope.branchId) : NEW_TARGET;
+}
+
+function ImportLyricsForm(props: ImportLyricsProps) {
   const { session, state } = props;
-  const branches = state.branches ?? [];
+  const [scope, setScope] = useState(() => importScope(state));
   const [file, setFile] = useState<File | null>(null);
   const [choices, setChoices] = useState(NO_CHOICES);
-  const [target, setTarget] = useState(state.branchId);
-  const [name, setName] = useState('');
-  const nameEdited = useRef(false);
-  const [role, setRole] = useState<NewBranchRole>('translation');
-  const [split, setSplit] = useState<TokenSplitRuleName>('mixed');
+  const [target, setTarget] = useState(() => safeTarget(scope));
+  const [editedName, setEditedName] = useState<string>();
+  const [editedRole, setEditedRole] = useState<NewBranchRole>();
+  const [editedSplit, setEditedSplit] = useState<TokenSplitRuleName>();
   const [estimate, setEstimate] = useState(false);
-  const splitEdited = useRef(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string>();
-  const lyrics = useLyricsPlan(props.open ? file : null, choices);
+  const submitting = useRef(false);
+  const active = useRef<EditorSession | null>(null);
+  useLayoutEffect(() => {
+    active.current = session;
+    return () => { active.current = null; };
+  }, [session]);
+
+  const lyrics = useLyricsPlan(file, choices);
   const plan = lyrics.plan;
+  const multiple = !!plan && plan.sourceBranches.length > 1;
+  const source = multiple ? plan.sourceBranches.find((b) => b.id === plan.selectedSourceBranchId) : undefined;
+  const split = editedSplit ?? recommendedSplitRule(plan);
+  const editingDisabled = !!progress || !plan || lyrics.loading;
+  const name = editedName ?? source?.name ?? fileStem(file?.name ?? '');
+  const role = editedRole ?? NEW_BRANCH_ROLES.find((r) => r === source?.role) ?? 'translation';
 
-  useEffect(() => {
-    if (!props.open) return;
-    setFile(null);
-    setChoices(NO_CHOICES);
-    setTarget(session.state.branchId);
-    setName('');
-    nameEdited.current = false;
-    setSplit('mixed');
+  const replan = (next: PlanChoices) => {
+    setChoices(next);
+    setEditedSplit(undefined);
     setEstimate(false);
-    splitEdited.current = false;
     setError(undefined);
-  }, [props.open, session]);
-
+    // 新素材和重新识别都不沿用上一份结果的替换许可。等待期间保留“不覆盖”选择。
+    if (target !== ALL_SOURCES && target !== NEW_TARGET) setTarget(safeTarget(scope));
+  };
   const chooseFile = (next: File | null) => {
+    if (submitting.current) return;
     setFile(next);
-    setChoices(NO_CHOICES);
-    splitEdited.current = false;
-    if (!next) {
-      setSplit('mixed');
-      setEstimate(false);
-    }
-    setError(undefined);
-    if (next && !nameEdited.current) setName(fileStem(next.name));
+    setEditedName(undefined);
+    setEditedRole(undefined);
+    replan(NO_CHOICES);
   };
 
+  // 只有最终确认是单来源后才将“全部”收窄为新增一轨。未完成的识别不能改动意图。
   useEffect(() => {
-    if (!plan || splitEdited.current) return;
-    const next = recommendedSplitRule(plan);
-    setSplit(next);
-    if (next === 'none') setEstimate(false);
-  }, [plan]);
-
-  // 多来源文件：新来源的名称和角色默认跟所选来源一致。
-  const source = plan && plan.sourceBranches.length > 1 ? plan.sourceBranches.find((b) => b.id === plan.selectedSourceBranchId) : undefined;
-  useEffect(() => {
-    if (!source) return;
-    if (!nameEdited.current) setName(source.name);
-    if ((NEW_BRANCH_ROLES as readonly string[]).includes(source.role)) setRole(source.role as NewBranchRole);
-  }, [source?.id]);
+    if (target === ALL_SOURCES && planReady(lyrics) && !multiple) setTarget(NEW_TARGET);
+  }, [target, lyrics.loading, plan, multiple]);
 
   const targetOptions = [
-    ...branches.map((b) => ({ value: b.id, label: `替换「${b.name}」` })),
+    ...scope.branches.map((b) => ({ value: existingTarget(b.id), label: b.lineCount ? `替换「${b.name}」` : `填入「${b.name}」` })),
     { value: NEW_TARGET, label: '作为新来源' },
-    ...(plan && plan.sourceBranches.length > 1 ? [{ value: ALL_SOURCES, label: '导入全部来源（不覆盖已有来源）' }] : []),
+    ...(multiple ? [{ value: ALL_SOURCES, label: '导入全部来源（不覆盖已有来源）' }] : []),
   ];
-  const effectiveTarget = targetOptions.some((option) => option.value === target) ? target : branches[0]?.id ?? NEW_TARGET;
-  useEffect(() => {
-    if (target === ALL_SOURCES && !(plan && plan.sourceBranches.length > 1)) {
-      setTarget(branches[0]?.id ?? NEW_TARGET);
-    }
-  }, [target, plan?.sourceBranches.length, branches[0]?.id]);
-
+  const effectiveTarget = target === ALL_SOURCES && !multiple ? NEW_TARGET : target;
   const isNew = effectiveTarget === NEW_TARGET;
   const allSources = effectiveTarget === ALL_SOURCES;
-  const replaced = branches.find((b) => b.id === effectiveTarget);
+  const replaced = scope.branches.find((b) => existingTarget(b.id) === effectiveTarget);
   const newName = name.trim();
-  const blocked = plan && !allSources && primaryImportBlock(plan, !isNew && effectiveTarget === state.primaryBranchId);
-  const ready = planReady(lyrics) && !blocked && (allSources || (isNew ? !!newName : !!replaced));
+  // 后端导入全部来源时只添加非空轨。
+  const incomingCount = plan?.sourceBranches.filter((b) => b.lineCount > 0).length ?? 0;
+  const blocked = !allSources && plan && (
+    multiple && !source ? '请重新选择要导入的来源。'
+      : source?.lineCount === 0 ? '这个来源没有歌词，请选择有内容的来源。'
+        : primaryImportBlock(plan, !!replaced && replaced.id === state.primaryBranchId)
+  );
+
+  // 在按钮和 FIFO 实际发出命令时都检查，防止等待中的操作覆盖另一修订。
+  const matchesScope = (live: EditorState) => {
+    const branches = live.branches ?? [];
+    return !live.summary.isReadOnly && live.branchId === scope.branchId && branches.some((b) => b.id === scope.branchId)
+      && live.summary.projectSessionId === scope.projectId && live.summary.projectRevision === scope.revision
+      && live.selection?.lineId === scope.selection?.lineId
+      && live.selection?.tokenId === scope.selection?.tokenId
+      && live.selection?.segmentId === scope.selection?.segmentId
+      && (!replaced || branches.some((b) => b.id === replaced.id && b.name === replaced.name && b.lineCount === replaced.lineCount));
+  };
+  const stale = !matchesScope(state);
+  const destination: ImportLyricsDestination | undefined = allSources && incomingCount > 0
+    ? { kind: 'allSources' }
+    : isNew && newName
+      ? { kind: 'newBranch', name: newName, role }
+      : replaced ? { kind: 'existing', branchId: replaced.id } : undefined;
+  const ready = !!destination && planReady(lyrics) && !stale && !state.syncing && !state.pendingCommands && !blocked;
+  const submitText = lyrics.loading ? '正在识别…'
+    : !file || !plan ? '导入'
+    : allSources ? `新增 ${incomingCount} 条歌词轨`
+    : isNew ? '新增 1 条歌词轨'
+    : !replaced ? '请重新选择目标'
+    : replaced.lineCount ? `替换「${replaced.name}」的 ${replaced.lineCount} 行`
+    : `填入「${replaced.name}」`;
 
   const submit = async () => {
-    if (!file || !lyrics.assetId || !ready || progress) return;
+    if (!file || !lyrics.assetId || !destination || !ready || submitting.current || active.current !== session
+      || session.state.syncing || session.state.pendingCommands || !matchesScope(session.state)) return;
+    submitting.current = true;
     setError(undefined);
     setProgress('正在导入');
     try {
-      const destination: ImportLyricsDestination = allSources
-        ? { kind: 'allSources' }
-        : isNew
-          ? { kind: 'newBranch', name: newName, role }
-          : { kind: 'existing', branchId: effectiveTarget };
       const response = await session.command({
         type: 'lyrics.importAsset',
         assetId: lyrics.assetId,
@@ -136,7 +168,8 @@ export function ImportLyricsDialog(props: {
           estimateSplitTimes: split === 'none' ? false : estimate,
           ...(!allSources && source ? { sourceBranchId: source.id } : {}),
         },
-      });
+      }, { guard: (revision) => active.current === session && revision === scope.revision && matchesScope(session.state) });
+      if (active.current !== session) return;
       const result = response?.importResult;
       if (!result) {
         setError(session.state.notice?.message ?? '导入没有成功。');
@@ -147,7 +180,8 @@ export function ImportLyricsDialog(props: {
       props.onClose();
       if (result.report) props.onImported({ report: result.report, file, branchName });
     } finally {
-      setProgress(null);
+      submitting.current = false;
+      if (active.current === session) setProgress(null);
     }
   };
 
@@ -155,8 +189,8 @@ export function ImportLyricsDialog(props: {
     <FormDialog
       open={props.open}
       headline="导入歌词文件"
-      description="支持歌词文本文件，格式由解析器自动识别；识别有歧义时可以手动选择。"
-      submitText="导入"
+      description="选择文件后先检查歌词和时间。导入后可撤销。"
+      submitText={submitText}
       submitDisabled={!ready}
       busy={!!progress}
       onSubmit={() => void submit()}
@@ -179,43 +213,40 @@ export function ImportLyricsDialog(props: {
         disabled={!!progress}
         onChange={chooseFile}
       />
-      <PlanChoiceFields plan={plan} choices={choices} onChange={setChoices} disabled={!!progress} hideSource={allSources} />
+      <PlanChoiceFields plan={plan} choices={choices} onChange={replan} disabled={!!progress} hideSource={allSources} />
       <div className="g2">
         <Select
           label="导入到"
           value={effectiveTarget}
           options={targetOptions}
-          disabled={!!progress}
+          disabled={editingDisabled || stale}
           onChange={(value) => {
+            if (value === ALL_SOURCES && choices.source !== AUTO) replan({ ...choices, source: AUTO });
             setTarget(value);
-            if (value === ALL_SOURCES) setChoices((current) => ({ ...current, source: AUTO }));
           }}
         />
-        {isNew && !allSources && (
+        {isNew && (
           <Select
             label="新来源的角色"
             value={role}
             options={NEW_BRANCH_ROLES.map((r) => ({ value: r, label: BRANCH_ROLE_TEXT[r] }))}
-            disabled={!!progress}
-            onChange={setRole}
+            disabled={editingDisabled}
+            onChange={setEditedRole}
           />
         )}
       </div>
       {allSources ? (
         <p className="hint import-replace">
-          文件里的 {plan?.sourceBranches.length ?? 0} 个来源会作为新来源添加，已有来源（含主歌词）不变。
+          添加 {incomingCount} 个非空来源，已有来源（含主歌词）不变。
         </p>
       ) : isNew ? (
         <TextField
           label="新来源名称"
           value={name}
           error={file && !newName ? '名称不能为空' : undefined}
-          helper={source ? '默认用所选来源的名称' : '默认用文件名'}
-          disabled={!!progress}
-          onChange={(value) => {
-            nameEdited.current = true;
-            setName(value);
-          }}
+          helper={scope.branches.some((b) => b.name === newName) ? '已有同名歌词轨，将另外新增一条。' : source ? '默认用所选来源的名称' : '默认用文件名'}
+          disabled={editingDisabled}
+          onChange={setEditedName}
         />
       ) : (
         replaced && (
@@ -227,7 +258,22 @@ export function ImportLyricsDialog(props: {
           </p>
         )
       )}
-      {blocked && (
+      {stale && !progress && (
+        <div className="errline" role="alert">
+          {state.summary.isReadOnly ? '只读工程不能导入歌词。' : (
+            <>
+              工程或选区已变化，请重新核对导入目标。
+              <Button variant="text" size="sm" isDisabled={state.syncing || !!state.pendingCommands} onPress={() => {
+                const next = importScope(state);
+                setScope(next);
+                setTarget(safeTarget(next));
+                setError(undefined);
+              }}>重新核对</Button>
+            </>
+          )}
+        </div>
+      )}
+      {blocked && !lyrics.loading && !plan?.preparationError && (
         <p className="errline" role="alert">
           {blocked}
         </p>
@@ -236,14 +282,13 @@ export function ImportLyricsDialog(props: {
         label="拆分文本单元"
         value={split}
         options={SPLIT_RULES.map((r) => ({ value: r.name, label: r.label }))}
-        disabled={!!progress}
+        disabled={editingDisabled}
         onChange={(value) => {
-          splitEdited.current = true;
-          setSplit(value);
+          setEditedSplit(value);
           if (value === 'none') setEstimate(false);
         }}
       />
-      <Switch label="按字数估算新单元的时间" checked={estimate} disabled={!!progress || split === 'none'} onChange={setEstimate} />
+      <Switch label="按字数估算新单元的时间" checked={estimate} disabled={editingDisabled || split === 'none'} onChange={setEstimate} />
       {progress && (
         <div className="busyline">
           <ProgressBar label={progress} />

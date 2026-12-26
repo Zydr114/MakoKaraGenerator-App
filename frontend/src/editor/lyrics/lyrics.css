@@ -872,6 +872,16 @@
 /* 导入与粘贴 */
 .import-replace {
   margin: -6px 0 0;
+  overflow-wrap: anywhere;
+}
+.import-dialog .dfoot .btn.filled {
+  min-width: 0;
+  flex-shrink: 1;
+  height: auto;
+  min-height: var(--control);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-normal);
 }
 .paste-text textarea {
   font-family: var(--font-ja);

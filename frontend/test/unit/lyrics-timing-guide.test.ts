@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { lineCoverage, timingGuide } from '../../src/editor/lyrics/timing-guide';
+import { lineCoverage, lineTimingStatus, statusCounts, timingGuide } from '../../src/editor/lyrics/timing-guide';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import { toMicros } from '../../src/editor/model/time';
 
@@ -34,4 +34,26 @@ it('单边端点、无效范围不能当作完整时间，缺失的正文或多�
   expect(timingGuide([withRuby])).toMatchObject({ kind: 'gap', gap: { selection: { segmentId: '1' }, label: 'か', nearUs: 20 } });
   const untimedRuby = { ...withRuby.ruby[0]!, segments: withRuby.ruby[0]!.segments.map(seg => ({ ...seg, time: {} })) };
   expect(timingGuide([{ ...withRuby, ruby: [untimedRuby] }]).kind).toBe('ready');
+});
+
+it('已修改的行只在字时间齐全且收尾后计完成，撤回补打、待收尾与静态翻译各自显示', () => {
+  const ready: EditorLine = { ...line('a', '星亮！ ', 2), status: 'edited', startUs: 0, endUs: 200 };
+  const partial: EditorLine = { ...line('b', '云走了', 1), status: 'edited', startUs: 0, endUs: 100 };
+  const imported: EditorLine = { ...ready, id: 'c', status: 'imported' };
+  const missing: EditorLine = { ...line('d', '雨'), status: 'missing' };
+  const words = { needsWordTimes: true };
+  const all = [ready, partial, imported, missing];
+  expect(lineTimingStatus(partial, words)).toBe('incomplete');
+  expect(lineTimingStatus(ready, { ...words, openId: 'a' })).toBe('open');
+  expect(lineTimingStatus(ready, { ...words, openId: 'a', atLineEnd: true })).toBe('ending');
+  expect(lineTimingStatus(ready, { ...words, openId: 'a', recoveringId: 'a' })).toBe('recovering');
+  expect(statusCounts(all, { ...words, openId: 'a', recoveringId: 'b' })).toMatchObject({
+    complete: 1, imported: 1, missing: 1, open: 1, recovering: 1, incomplete: 0,
+  });
+  expect(statusCounts(all, words)).toMatchObject({ complete: 2, imported: 1, missing: 1, incomplete: 1, open: 0 });
+  expect(lineTimingStatus({ ...ready, status: 'invalid' }, { ...words, openId: 'a' })).toBe('invalid');
+  expect(lineTimingStatus({ ...partial, tokens: line('b', '译文').tokens }, { needsWordTimes: false })).toBe('edited');
+  expect(lineTimingStatus({ ...missing, primaryLineId: 'a' }, { needsWordTimes: false, followsPrimary: true })).toBe('following');
+  expect(lineTimingStatus({ ...imported, endUs: 0 }, words)).toBe('incomplete');
+  expect(lineTimingStatus({ ...imported, tokens: partial.tokens }, words)).toBe('incomplete');
 });

@@ -192,6 +192,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ll-progress {
+  margin-inline-end: 6px;
+  font-weight: var(--fw-semibold);
+}
 .ll-time {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -231,11 +235,12 @@
 
 .lp-foot {
   flex: none;
-  height: 36px;
+  min-height: 36px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
+  gap: 2px 10px;
+  padding: 5px 12px;
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }

@@ -39,6 +39,7 @@ import { useLyricDrag } from './useLyricDrag';
 import { linePerformerScope, type PerformerMarkers } from '../model/performers';
 import { PerformerDots, type OpenPerformerEntry } from './PerformersPopover';
 import { StatusIcon } from './LineList';
+import { lineTimingStatus, type LineTimingContext, type LineTimingStatus } from './timing-guide';
 import { TimingCue } from './TimingCue';
 import type { RecoveringState } from './beat-recorder';
 import {
@@ -138,6 +139,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   keymapOverrides?: TimingPreferences['keymapOverrides'];
   tagOffsetMs?: number;
   openBeat: LyricBeatTarget | null;
+  timing?: LineTimingContext;
   recovering?: RecoveringState | null;
   unannotatedTokenIds?: ReadonlySet<string> | undefined;
   onSelect: (selection: Selection) => void;
@@ -990,6 +992,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
                   mode={mode}
                   isSelectedLine={isSelectedLine}
                   hasOpenBeatLine={hasOpenBeatLine}
+                  timeStatus={lineTimingStatus(line, props.timing)}
                   relPos={relPos}
                   isMarked={isMarked}
                   bulkMarkCount={isMarked && marked.size > 1 ? marked.size : 0}
@@ -1158,6 +1161,7 @@ const StageLineRow = memo(function StageLineRow(props: {
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   isSelectedLine: boolean;
   hasOpenBeatLine: boolean;
+  timeStatus: LineTimingStatus | undefined;
   relPos: 'past' | 'current' | 'future' | undefined;
   isMarked: boolean;
   bulkMarkCount: number;
@@ -1267,7 +1271,7 @@ const StageLineRow = memo(function StageLineRow(props: {
           </button>
           <span className="slg-num">{String(lineIndex + 1).padStart(2, '0')}</span>
         </span>
-        {line.status && <StatusIcon status={line.status} />}
+        {props.timeStatus && <StatusIcon status={props.timeStatus} />}
         <span className="slg-time tnum">{line.startUs !== undefined ? formatTime(line.startUs) : '未打轴'}</span>
         {mode === 'edit' && canSetLineText && (
           <button

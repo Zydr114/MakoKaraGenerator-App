@@ -19,7 +19,8 @@ import { ImportReportDialog } from './ImportReportDialog';
 import { lineActionItems, type LineAction, type LineActions } from './line-actions';
 import { linePerformerScope, type PerformerMarkers } from '../model/performers';
 import type { OpenPerformerEntry } from './PerformersPopover';
-import { LineList, statusCounts, type LineNote } from './LineList';
+import { LineList, type LineNote } from './LineList';
+import { statusCounts, type LineTimingContext } from './timing-guide';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { MetadataCreatorDialog } from './MetadataCreatorDialog';
 import { ResplitBranchDialog } from './ResplitDialogs';
@@ -46,6 +47,7 @@ export const LinePane = memo(function LinePane(props: {
   library: TemplateLibraryStore;
   session: EditorSession;
   state: EditorState;
+  timing: LineTimingContext;
   selectedLineId?: string | undefined;
   mode: LyricsWorkMode;
   actions: LineActions;
@@ -108,7 +110,7 @@ export const LinePane = memo(function LinePane(props: {
   const canMetadata = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.addTranslationBranch')
     && session.supportsCommand('lyrics.configureBranch') && session.supportsCommand('lyrics.applyTextDiff') && session.supportsCommand('lyrics.setTimeRange');
   const canAddLine = !state.summary.isReadOnly && session.supportsCommand('lyrics.addLine');
-  const counts = useMemo(() => statusCounts(state.lines), [state.lines]);
+  const counts = useMemo(() => statusCounts(state.lines, props.timing), [state.lines, props.timing]);
   const hasAnyLineTiming = useMemo(() => state.lines.some(lineHasAnyTiming), [state.lines]);
   const bulk = multi || marked.size > 1;
   const editing = props.mode === 'edit';
@@ -262,6 +264,7 @@ export const LinePane = memo(function LinePane(props: {
         <LineList
           performerMarkers={props.performerMarkers}
           lines={state.lines}
+          timing={props.timing}
           selectedLineId={selectedLineId}
           highlightCurrentLine={props.mode !== 'edit'}
           dragSelect={props.mode === 'edit'}
@@ -277,30 +280,17 @@ export const LinePane = memo(function LinePane(props: {
 
       <footer className="lp-foot" aria-label="时间状态统计">
         <span>{state.lines.length} 行</span>
-        {counts.ok > 0 && (
-          <span className="tone-ok" title="已确认或已修改">
-            <Icon name="check_circle" filled />
-            {counts.ok}
-          </span>
-        )}
-        {counts.partial > 0 && (
-          <span className="tone-warn" title="估算或导入">
-            <Icon name="contrast" />
-            {counts.partial}
-          </span>
-        )}
-        {counts.missing > 0 && (
-          <span title="未打轴">
-            <Icon name="radio_button_unchecked" />
-            {counts.missing}
-          </span>
-        )}
-        {counts.invalid > 0 && (
-          <span className="tone-error" title="时间无效">
-            <Icon name="error" filled />
-            {counts.invalid}
-          </span>
-        )}
+        {counts.complete > 0 && <span className="tone-ok" title={`时间完整 ${counts.complete} 行，含导入 ${counts.imported} 行`}>
+          <Icon name="check_circle" filled />已齐 {counts.complete}
+        </span>}
+        {counts.estimated > 0 && <span className="tone-warn">估算 {counts.estimated}</span>}
+        {counts.following > 0 && <span>跟随 {counts.following}</span>}
+        {counts.incomplete > 0 && <span className="tone-warn">待补 {counts.incomplete}</span>}
+        {counts.open > 0 && <span className="tone-warn">打轴中 {counts.open}</span>}
+        {counts.ending > 0 && <span className="tone-warn">待收尾 {counts.ending}</span>}
+        {counts.recovering > 0 && <span className="tone-warn">待补打 {counts.recovering}</span>}
+        {counts.missing > 0 && <span>未打 {counts.missing}</span>}
+        {counts.invalid > 0 && <span className="tone-error">无效 {counts.invalid}</span>}
         <span className="spacer" />
         {isPrimary && showTranslations && translationNames.length > 0 && <span className="lp-trans">翻译：{translationNames.join('、')}</span>}
       </footer>

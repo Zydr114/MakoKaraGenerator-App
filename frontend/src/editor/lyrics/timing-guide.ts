@@ -1,3 +1,4 @@
+import type { TimingStatus } from '../../protocol';
 import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
 import { rubyOf } from '../model/ruby-segments';
 import { isContentToken } from '../model/token-semantics';
@@ -20,7 +21,7 @@ function usable(time: { startUs?: number; endUs?: number; status?: string | unde
   return time.status !== 'invalid' && isTimed(time) && time.endUs > time.startUs;
 }
 
-// 会话用不可变行对象做增量更新。只在暂停且显示提示时查看本轨，热路径不建立全曲拍点表。
+// 会话用不可变行做增量更新。列表、舞台和暂停提示共用每行结果，播放帧不重算整轨。
 const cache = new WeakMap<EditorLine, Coverage>();
 export function lineCoverage(line: EditorLine): Coverage {
   const saved = cache.get(line);
@@ -58,6 +59,41 @@ export function lineCoverage(line: EditorLine): Coverage {
   }
   cache.set(line, data);
   return data;
+}
+
+export interface LineTimingContext {
+  needsWordTimes: boolean;
+  openId?: string | undefined;
+  atLineEnd?: boolean;
+  recoveringId?: string | undefined;
+  followsPrimary?: boolean;
+}
+
+/** Edited 表示修改过。行时间、逐字时间和当前录制状态需要分别检查，不改写工程状态。 */
+export type LineTimingStatus = TimingStatus | 'open' | 'ending' | 'recovering' | 'incomplete' | 'importedReady' | 'following';
+
+export function lineTimingStatus(line: EditorLine, context?: LineTimingContext): LineTimingStatus | undefined {
+  if (!context || line.status === 'invalid') return line.status;
+  if (line.id === context.recoveringId) return 'recovering';
+  if (line.id === context.openId) return context.atLineEnd ? 'ending' : 'open';
+  if (context.followsPrimary && line.primaryLineId && !isTimed(line)) return 'following';
+  if (!line.status) return undefined;
+  const wordTimes = context.needsWordTimes ? lineCoverage(line) : undefined;
+  if (line.startUs === undefined && line.endUs === undefined && !wordTimes?.anyTiming) return 'missing';
+  if (!usable(line) || wordTimes?.gap) return 'incomplete';
+  return line.status === 'imported' ? 'importedReady' : line.status;
+}
+
+export function statusCounts(lines: readonly EditorLine[], context: LineTimingContext) {
+  const counts = { complete: 0, imported: 0, estimated: 0, following: 0, missing: 0, incomplete: 0, invalid: 0, open: 0, ending: 0, recovering: 0 };
+  for (const line of lines) {
+    const status = lineTimingStatus(line, context) ?? 'missing';
+    if (status === 'edited' || status === 'confirmed' || status === 'importedReady' || status === 'imported') {
+      counts.complete++;
+      if (status === 'importedReady' || status === 'imported') counts.imported++;
+    } else counts[status]++;
+  }
+  return counts;
 }
 
 export type TimingGuide =

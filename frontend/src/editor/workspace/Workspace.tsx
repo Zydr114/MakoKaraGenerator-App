@@ -42,7 +42,9 @@ import { nudgedRange, rubyOf, segmentTarget, selectedSegment } from '../model/ru
 import { fromLyricTime, toMicros } from '../model/time';
 import { graphemes } from '../model/token-segments';
 import { isContentToken } from '../model/token-semantics';
-import type { OrchestrationStore } from '../orchestration/orchestration-store';
+import { effectivePolicy } from '../model/orchestration-properties';
+import { lineTimingStatus, type LineTimingContext } from '../lyrics/timing-guide';
+import type { OrchestrationState, OrchestrationStore } from '../orchestration/orchestration-store';
 import { defaultJapaneseDictStore, type DictCacheStatus } from '../phonetics/dict-store';
 import { defaultJapaneseFuriganaService } from '../phonetics/japanese-furigana';
 import { type UnannotatedSpot } from '../phonetics/annotate';
@@ -71,7 +73,7 @@ import { Timeline, type RubyTimeEdit, type TokenTimeEdit } from '../timeline/Tim
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
 import { isEditing } from '../ui/is-editing';
-import { useObservableShallow } from '../ui/hooks';
+import { useObservableSelector, useObservableShallow } from '../ui/hooks';
 import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
 
@@ -79,6 +81,8 @@ import { BeatRecorder, type RecoveringState } from '../lyrics/beat-recorder';
 import { TapFeedback } from '../audio/tap-feedback';
 import type { Language } from '../phonetics/singing';
 
+const NO_ORCHESTRATION = { subscribe: () => () => undefined, get: () => undefined };
+const WORD_TIMING = { needsWordTimes: true };
 const EMPTY_LYRIC_INDEX = indexLyrics([]);
 
 function sameLineSummary(a: EditorLine, b: EditorLine): boolean {
@@ -93,7 +97,8 @@ function sameLineSummary(a: EditorLine, b: EditorLine): boolean {
     a.performerIds === b.performerIds &&
     isTimed(a) === isTimed(b) &&
     lineHasAnyTiming(a) === lineHasAnyTiming(b) &&
-    lineHasChildTiming(a) === lineHasChildTiming(b)
+    lineHasChildTiming(a) === lineHasChildTiming(b) &&
+    lineTimingStatus(a, WORD_TIMING) === lineTimingStatus(b, WORD_TIMING)
   );
 }
 
@@ -320,6 +325,18 @@ export function Workspace(props: {
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const [recovering, setRecovering] = useState<RecoveringState | null>(null);
   const stageRootRef = useRef<HTMLDivElement | null>(null);
+  const policy = useObservableSelector<OrchestrationState | undefined, string | undefined>(
+    props.orchestration?.state$ ?? NO_ORCHESTRATION, orch => orch?.model?.programByBranch.get(state.branchId)?.animationPolicy ?? undefined,
+  );
+  const needsWordTimes = effectivePolicy(policy, !state.primaryBranchId || state.branchId === state.primaryBranchId) !== 'Static';
+  const followsPrimary = state.branches?.find(b => b.id === state.branchId)?.timingMode === 'followPrimary';
+  const openId = openBeat?.lineId;
+  // 自动推进到下一句或在全曲最后一拍停住时，仍提示为上一句收尾。
+  const atLineEnd = !!openBeat && (state.selection?.lineId !== openId ||
+    (state.selection?.tokenId === openBeat.tokenId && state.selection?.segmentId === openBeat.segmentId));
+  const recoveringId = recovering?.target.lineId;
+  const lineTiming = useMemo<LineTimingContext>(() => ({ needsWordTimes, followsPrimary, openId, atLineEnd, recoveringId }),
+    [needsWordTimes, followsPrimary, openId, atLineEnd, recoveringId]);
   const recorder = useMemo(() => new BeatRecorder(session, setOpenBeat, setRecovering, setFinishedId), [session]);
   const clearOpenBeat = recorder.clear;
   const feedback = useMemo(() => new TapFeedback(), []);
@@ -1152,6 +1169,7 @@ export function Workspace(props: {
         label: '歌词行',
         content: (
           <LinePane
+            timing={lineTiming}
             adding={adding} setAdding={setAdding}
             marked={marked}
             setMarked={markLines}
@@ -1221,6 +1239,7 @@ export function Workspace(props: {
             />
           ) : (
             <LyricsStageCanvas
+              timing={lineTiming}
               onAddLyrics={setAdding}
               repairing={!!props.repair}
               pausedCue={!props.repair && audio && (

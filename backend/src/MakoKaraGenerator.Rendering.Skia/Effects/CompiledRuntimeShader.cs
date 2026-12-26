@@ -27,9 +27,15 @@ public sealed class CompiledRuntimeShader : IDisposable
 {
     private readonly object _gate = new();
     private readonly SKRuntimeEffect _effect;
+    private readonly System.Collections.Immutable.ImmutableArray<ShaderUniformDeclaration> _uniforms;
+    private readonly System.Collections.Immutable.ImmutableArray<ShaderChildDeclaration> _children;
     private bool _disposed;
     private CompiledRuntimeShader(ShaderProgramDefinition definition, SKRuntimeEffect effect)
-    { Definition = definition; _effect = effect; ProgramKey = MakeKey(definition); }
+    {
+        Definition = definition; _effect = effect; ProgramKey = MakeKey(definition);
+        _uniforms = definition.NativeUniforms;
+        _children = definition.NativeChildren;
+    }
     /// <summary>本程序的唯一固定声明。</summary>
     public ShaderProgramDefinition Definition { get; }
     /// <summary>包含源码、profile、声明、固定 ABI 和锁定后端版本的内容身份。</summary>
@@ -48,7 +54,7 @@ public sealed class CompiledRuntimeShader : IDisposable
         try
         {
             effect = SKRuntimeEffect.CreateShader(definition.Source, out string error);
-            if (effect == null) throw new ShaderProgramException("ShaderCompilationFailed", definition.SourcePath, "source", error ?? "原生编译未返回程序。");
+            if (effect == null) throw new ShaderProgramException("ShaderCompilationFailed", definition.SourcePath, "source", definition.Expansion?.Map(error ?? "") ?? error ?? "原生编译未返回程序。");
             cancellationToken.ThrowIfCancellationRequested();
             RuntimeShaderReflection.Validate(effect, definition, cancellationToken);
             return new(definition, effect);
@@ -68,15 +74,15 @@ public sealed class CompiledRuntimeShader : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this); cancellationToken.ThrowIfCancellationRequested();
-            ValidateNames(values.Values.Keys, Definition.Uniforms.Select(value => value.Name), "uniforms");
-            ValidateNames(children.Keys, Definition.Children.Select(value => value.Name), "children");
-            if (Definition.Uniforms.Length == 0 && Definition.Children.Length == 0)
+            ValidateNames(values.Values.Keys, _uniforms.Select(value => value.Name), "uniforms");
+            ValidateNames(children.Keys, _children.Select(value => value.Name), "children");
+            if (_uniforms.Length == 0 && _children.Length == 0)
             {
                 return CompleteShader(_effect.ToShader(), cancellationToken);
             }
             using var uniforms = new SKRuntimeEffectUniforms(_effect);
             using var nativeChildren = new SKRuntimeEffectChildren(_effect);
-            foreach (var declaration in Definition.Uniforms)
+            foreach (var declaration in _uniforms)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var value = values.Values[declaration.Name];
@@ -92,7 +98,7 @@ public sealed class CompiledRuntimeShader : IDisposable
                     else uniforms.Add(declaration.Name, components);
                 }
             }
-            foreach (var declaration in Definition.Children)
+            foreach (var declaration in _children)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var child = children[declaration.Name];
@@ -150,6 +156,7 @@ public sealed class CompiledRuntimeShader : IDisposable
         {
             writer.Write("uniform-abi-v1"); writer.Write("SkiaSharp-3.119.4");
             writer.Write(typeof(SKRuntimeEffect).Assembly.GetName().Version!.ToString()); writer.Write(SkiaSharpVersion.Native.ToString());
+            if (definition.Expansion != null) writer.Write(MakoShaderModules.Version);
             writer.Write(definition.Profile); writer.Write(definition.Source);
             writer.Write(definition.Uniforms.Length);
             foreach (var value in definition.Uniforms.OrderBy(value => value.Name, StringComparer.Ordinal))

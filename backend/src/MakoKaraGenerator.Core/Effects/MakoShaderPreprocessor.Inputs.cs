@@ -36,7 +36,7 @@ public static partial class MakoShaderPreprocessor
                 "canvasPx" or "projectedPosition" => "mkgCanvas",
                 "originalPosition" => "mkgOriginal()",
                 "localUV" => UV("Target"),
-                "glyphUV" => UV("Glyph"),
+                "glyphUV" => "mkgGlyphUV(" + UV("Glyph") + ")",
                 "lineUV" => UV("Line"),
                 "lineLocal" => Local("Line"),
                 "glyphLocal" => Local("Glyph"),
@@ -105,8 +105,21 @@ public static partial class MakoShaderPreprocessor
             if (NeedsLocal)
                 code.Append("""
                     float2 mkgOriginal() {
-                        if (mkgWarp > 0.0) { return mkgLocalMap.eval(mkgCanvas).rg; }
+                        if (mkgWarp > 0.0) {
+                            float4 local = mkgLocalMap.eval(mkgCanvas);
+                            if (local.r != -65504.0) { return local.rg; }
+                        }
                         return (mkgInverse * float3(mkgCanvas,1)).xy;
+                    }
+                    """).Append('\n');
+            if (Fields.Contains("glyphUV"))
+                code.Append("""
+                    float2 mkgGlyphUV(float2 fallbackUV) {
+                        if (mkgWarp > 0.0) {
+                            float4 local = mkgLocalMap.eval(mkgCanvas);
+                            if (local.r != -65504.0) { return local.ba; }
+                        }
+                        return fallbackUV;
                     }
                     """).Append('\n');
             if (Fields.Contains("sweepAge"))

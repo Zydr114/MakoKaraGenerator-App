@@ -121,6 +121,17 @@ public static class CapabilityNames
     /// <summary>SDK 2.6 的 graph.nodes.v2 能力。</summary>
     public const string GraphNodesV2 = "graph.nodes.v2";
 
+    /// <summary>SDK 2.7 的 audio.spectrum 能力。</summary>
+    public const string AudioSpectrum = "audio.spectrum";
+    /// <summary>SDK 2.7 的 audio.rhythm 能力。</summary>
+    public const string AudioRhythm = "audio.rhythm";
+    /// <summary>SDK 2.7 的 audio.gpuTexture 能力。</summary>
+    public const string AudioGpuTexture = "audio.gpuTexture";
+    /// <summary>SDK 2.7 的 particles.sources.v2 能力。</summary>
+    public const string ParticlesSourcesV2 = "particles.sources.v2";
+    /// <summary>SDK 2.7 的 particles.attachment 能力。</summary>
+    public const string ParticlesAttachment = "particles.attachment";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
@@ -133,5 +144,6 @@ public static class CapabilityNames
         MaterialLocalUV, GraphSpaceLocal, GraphParamsDynamic, ShaderStdlibV1,
         GeometryDeformer, VisualsDynamicPath, VisualsMesh2D, VisualsRibbon, VisualsPolyline, VisualsInstances, VisualsLayersExtended,
         GraphSurfaceFloat, MaterialGlyphSdf, MaterialLayerTransient, GraphNodesV2,
+        AudioSpectrum, AudioRhythm, AudioGpuTexture, ParticlesSourcesV2, ParticlesAttachment,
     ];
 }

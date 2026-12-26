@@ -43,7 +43,7 @@ public static class ProjectRuntimeEffectInputs
 
     private static string? ComputeFingerprint(ProjectSnapshot snapshot)
     {
-        if (snapshot.MediaFeatureInput is not { } input)
+        if (snapshot.MediaFeatureInput is null && snapshot.AudioSpectrum is null)
         {
             if (snapshot.EffectInputsFingerprint is null) return null;
             // 快照不可变，目录检查只做一次；孤儿源仍参与源指纹，但没有运行输入时不要求空准备会话。
@@ -52,12 +52,18 @@ public static class ProjectRuntimeEffectInputs
                 && !HasRuntimeSourceMaterials(snapshot);
             return orphanOnly ? null : snapshot.EffectInputsFingerprint;
         }
-        MediaFeatureInputValidator.Validate(input);
+        if (snapshot.MediaFeatureInput is { } input) MediaFeatureInputValidator.Validate(input);
         if (string.IsNullOrWhiteSpace(snapshot.EffectInputsFingerprint))
             throw new PreparedFrameException("EffectInputsMismatch", "固定媒体运行输入需要完整源指纹。");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData("mako-runtime-effect-inputs-media-v1"u8);
-        Append(snapshot.EffectInputsFingerprint); Append(input.InputRevision.Digest.LowerHex);
+        Append(snapshot.EffectInputsFingerprint);
+        if (snapshot.MediaFeatureInput is { } media) Append(media.InputRevision.Digest.LowerHex);
+        if (snapshot.AudioSpectrum is { } spectrum)
+        {
+            Append("audio-spectrum");
+            Append(spectrum.Digest);
+        }
         return Convert.ToHexStringLower(hash.GetHashAndReset());
         void Append(string value)
         {

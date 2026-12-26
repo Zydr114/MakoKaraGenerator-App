@@ -262,6 +262,16 @@ try {
   await ui.click(page, 'button', '晚一帧', { scope: '.stage-footer' });
   await page.waitFor(atRevision(beforeNudge + 1), '微调完成');
   check((await page.eval(startTime)) !== stampStart, `按帧微调：起点 ${stampStart} → ${await page.eval(startTime)}`);
+  check(
+    await page.eval(`![...document.querySelectorAll('.sf-timing button')].some(b => b.textContent.trim() === '应用') && [...document.querySelectorAll('.sf-timing input')].every(i => i.scrollWidth <= i.clientWidth)`),
+    '精调后完整显示原始端点，没有因舍入出现未提交的改动',
+  );
+  for (const expected of ['暂停', '播放']) {
+    await key(page, 'keyDown', ' ', 'Space', 32);
+    await key(page, 'keyUp', ' ', 'Space', 32);
+    await page.waitFor(`!!document.querySelector('.transport .play[aria-label="${expected}"]')`, '精调后空格切换播放状态');
+  }
+  check((await revision()) === beforeNudge + 1, '空格只切换播放状态，不重复刚才的微调');
   await selectToken(page, 'い');
   await ui.click(page, 'button', '清除词元时间', { scope: '.stage-footer' });
   await page.waitFor(atRevision(beforeNudge + 2), '清除完成');

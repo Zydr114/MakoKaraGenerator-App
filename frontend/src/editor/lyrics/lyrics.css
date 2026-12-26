@@ -268,7 +268,8 @@
 
 /* ———— 紧凑时间输入框与弹窗（由 LyricsStageCanvas 底栏与 LyricsToolbar 共用） ———— */
 .tb-time {
-  width: 92px;
+  width: 116px;
+  font-variant-numeric: tabular-nums;
 }
 .tb-time .field {
   background: var(--panel);

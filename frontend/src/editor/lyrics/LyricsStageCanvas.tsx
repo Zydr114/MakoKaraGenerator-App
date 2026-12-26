@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,7 +17,7 @@ import type { LyricBeatTarget, LyricTimingTarget, PerformerDto, ProjectEditComma
 import type { AudioController, AudioState } from '../audio/audio-controller';
 import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
 import { nudgedRange, rubyOf, segmentTarget, selectedSegment, stampedEnd, stampedStart, type TimeRange } from '../model/ruby-segments';
-import { formatTime, fromLyricTime, parseTime, toMicros } from '../model/time';
+import { formatEditableTime, formatTime, fromLyricTime, parseTime, toMicros } from '../model/time';
 import { graphemes } from '../model/token-segments';
 import { isContentToken, type TokenKind } from '../model/token-semantics';
 import type { ScrollMode, TimingPreferences, TimingActionId } from '../phonetics/timing-preferences';
@@ -1972,13 +1973,14 @@ function CompactTimeEditor(props: {
   onApply: (startUs: number, endUs: number) => Promise<unknown>;
 }) {
   const { item } = props;
-  const [start, setStart] = useState(() => (item.startUs !== undefined ? formatTime(item.startUs) : ''));
-  const [end, setEnd] = useState(() => (item.endUs !== undefined ? formatTime(item.endUs) : ''));
+  const [start, setStart] = useState(() => formatEditableTime(item.startUs));
+  const [end, setEnd] = useState(() => formatEditableTime(item.endUs));
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    setStart(item.startUs !== undefined ? formatTime(item.startUs) : '');
-    setEnd(item.endUs !== undefined ? formatTime(item.endUs) : '');
+  // 切换目标与读回修订时，在下一次绘制前同时刷新标题和端点，避免闪过上个字的时间。
+  useLayoutEffect(() => {
+    setStart(formatEditableTime(item.startUs));
+    setEnd(formatEditableTime(item.endUs));
   }, [props.itemKey, item.startUs, item.endUs]);
 
   const startUs = parseTime(start);
@@ -2001,8 +2003,8 @@ function CompactTimeEditor(props: {
     }
   };
   const reset = () => {
-    setStart(item.startUs !== undefined ? formatTime(item.startUs) : '');
-    setEnd(item.endUs !== undefined ? formatTime(item.endUs) : '');
+    setStart(formatEditableTime(item.startUs));
+    setEnd(formatEditableTime(item.endUs));
     resumeFromTimeEditor();
   };
 

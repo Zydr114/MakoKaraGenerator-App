@@ -45,6 +45,32 @@ public sealed partial class GraphBuiltinTests
         Assert.Equal(255,pixels[(8*16+1)*4+3]);
     }
 
+    [SkippableTheory]
+    [InlineData(false)] [InlineData(true)]
+    public void 缩放预览时相向笔画间的距离不会被插值抵消(bool gpu)
+    {
+        var field = Builtin("DistanceField","input:shape","field");
+        field["maxDistancePx"] = 32;
+        var probe = Node();
+        probe["id"] = "result";
+        probe["children"] = new JsonObject { ["d"]="node:field" };
+        var shader = EffectPackageShaderFixture.Program();
+        shader["children"] = new JsonArray(new JsonObject { ["name"]="d", ["type"]="distance" });
+        var plan = Plan(new(field,probe),"""
+            uniform float amount;
+            uniform shader d;
+            half4 main(float2 p) { return half4(max(0.,d.eval(p).r)*amount*0.5,0,0,1); }
+            """,shader);
+        var pixels = Render(plan, gpu, density: 2d/3, drawMask: (canvas, paint) =>
+        {
+            canvas.DrawRect(new(2,0,4,16),paint);
+            canvas.DrawRect(new(12,0,14,16),paint);
+        });
+        // 中间两个像素距最近笔画均为 3.5 个实际像素，即 5.25 个逻辑像素。
+        Assert.InRange(R(pixels,7),164,170);
+        Assert.InRange(R(pixels,8),164,170);
+    }
+
     [Fact]
     public void 距离场展开后真实节点计入预算()
     {

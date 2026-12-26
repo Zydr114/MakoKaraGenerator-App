@@ -150,7 +150,8 @@ public static partial class EffectPackageImageGraphs
             => new(new GraphExpansion.Literal(0), 0, sample, edge);
 
         private ImageGraphNode.RuntimeShader Pass(string id, GraphNodeBounds bounds, GraphReference input, Kind sourceKind,
-            Kind output, string body, double scale = 1, GraphReference? secondary = null, Kind secondaryKind = Kind.Color)
+            Kind output, string body, double scale = 1, GraphReference? secondary = null, Kind secondaryKind = Kind.Color,
+            bool useDensity = false)
         {
             string index = Programs.Count.ToString(CultureInfo.InvariantCulture);
             string programId = "@mkg:" + index; // ':' 不允许作为包内程序路径
@@ -163,8 +164,13 @@ public static partial class EffectPackageImageGraphs
                 children.Add(new("aux", aux));
                 signature += "uniform shader aux;\n";
             }
+            if (useDensity) signature += "uniform float2 mkgRasterDensity;\n";
             Programs.Add(programId, new("host/builtin-" + index + ".sksl", signature + "half4 main(float2 p) {\n" + body + "\n}",
-                ShaderProgramDefinition.RasterProfile, [], declarations));
+                ShaderProgramDefinition.RasterProfile, [], declarations)
+            {
+                Expansion = useDensity ? new([], [], [new("mkgRasterDensity", ShaderUniformKind.Float2)], [],
+                    ImmutableDictionary<string, GraphInputSource>.Empty, false) : null,
+            });
             return new(id, programId, output, [], children, bounds) { ResolutionScale = scale, IsGlyphData = glyphData };
         }
 

@@ -26,6 +26,7 @@ internal static class ShaderHostBindings
         UniformValue Value(string name) => name switch
         {
             "mkgTime" => UniformValue.Float(frame.TimeUs / 1_000_000d),
+            "mkgRasterDensity" => UniformValue.Float2(frame.DensityX, frame.DensityY),
             "mkgCanvasSize" => UniformValue.Float2(frame.CanvasWidth, frame.CanvasHeight),
             "mkgInverse" => UniformValue.Matrix3x3(matrix.A, matrix.C, matrix.Tx, matrix.B, matrix.D, matrix.Ty, 0, 0, 1),
             "mkgWarp" => UniformValue.Float(inputs is SkiaGraphShaderInputs { CreateLocalMap: not null } ? 1 : 0),

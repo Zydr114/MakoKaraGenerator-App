@@ -31,13 +31,15 @@ public sealed partial class GraphBuiltinTests
         return Assert.Single(EffectPackageImageGraphs.Read(contents)).Value.Plan;
     }
 
-    private static byte[] Render(CompiledImageGraphDefinition plan, bool gpu, bool solid = false, GraphShaderInputs? shaderInputs = null)
+    private static byte[] Render(CompiledImageGraphDefinition plan, bool gpu, bool solid = false, GraphShaderInputs? shaderInputs = null,
+        double density = 1, Action<SKCanvas, SKPaint>? drawMask = null)
     {
         Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = BaseMaterialRuntimeTests.Device(gpu);
         using var graph = CompiledImageGraph.Compile(plan, device);
-        var rect = new GraphRect(0,0,16,16);
-        var frame = new ImageGraphFrameContext(0,16,16,rect,1,1,ParameterValues.Empty,false) { ShaderInputs = shaderInputs };
+        var rect = new GraphRect(0,0,16/density,16/density);
+        int size = (int)Math.Ceiling(16/density);
+        var frame = new ImageGraphFrameContext(0,size,size,rect,density,density,ParameterValues.Empty,false) { ShaderInputs = shaderInputs };
         using var budget = new ImageSurfaceBudgetSession();
         using var resources = budget.BeginFrame();
         using var color = Image(ShaderSurfaceKind.Color);
@@ -63,8 +65,9 @@ public sealed partial class GraphBuiltinTests
                 : new(16,16,SKColorType.Alpha8,SKAlphaType.Premul));
             surface.Canvas.Clear(SKColors.Transparent);
             using var paint = new SKPaint { Color = SKColors.Red };
-            surface.Canvas.DrawRect(isColor && solid ? new(0,0,16,16) : new(4,4,12,12),paint);
-            return SkiaGraphSurface.Own(surface.Snapshot(),new(rect,GraphCoordinateSpace.Canvas,SceneMatrix.Identity,1,1),kind,device);
+            if (!isColor && drawMask != null) drawMask(surface.Canvas, paint);
+            else surface.Canvas.DrawRect(isColor && solid ? new(0,0,16,16) : new(4,4,12,12),paint);
+            return SkiaGraphSurface.Own(surface.Snapshot(),new(rect,GraphCoordinateSpace.Canvas,SceneMatrix.Identity,density,density),kind,device);
         }
     }
 

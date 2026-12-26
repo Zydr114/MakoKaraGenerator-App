@@ -46,9 +46,10 @@ import { splitJapaneseMora } from '../phonetics/mora-splitter';
 import {
   executeConfirmedConflictOverwrite,
   executePhoneticsPipeline,
+  type PhoneticsPreview,
   validateLiveConflictContext,
 } from '../phonetics/pipeline';
-import type { ConflictOverwriteContext, DictionaryKind, PhoneticsAction, RubyConflict } from '../phonetics/planner';
+import type { ConflictOverwriteContext, DictionaryKind, RubyConflict } from '../phonetics/planner';
 import {
   applyTagOffsetUs,
   loadLanguageOverrides,
@@ -221,6 +222,12 @@ export function Workspace(props: {
   const [dictRevision, setDictRevision] = useState(0);
   const [englishPrompt, setEnglishPrompt] = useState(false);
   const [dictDialogOpen, setDictDialogOpen] = useState(false);
+  const [openPhoneticsRequest, setOpenPhoneticsRequest] = useState(0);
+  const activePhoneticsSession = useRef<EditorSession | null>(session);
+  useEffect(() => {
+    activePhoneticsSession.current = session;
+    return () => { activePhoneticsSession.current = null; };
+  }, [session]);
   const [dictPromptReason, setDictPromptReason] = useState<string | undefined>(undefined);
   const [pendingAction, setPendingAction] = useState<{
     kind: 'prepare' | 'furigana' | 'split';
@@ -568,12 +575,12 @@ export function Workspace(props: {
 
   const formatMissingDictReason = (missing: readonly DictionaryKind[]) => {
     if (missing.includes('japanese') && missing.includes('english')) {
-      return '当前混合歌词需要两项离线词典：NAIST-jdic（日语注音与词界分析，约 14~16 MB）与 CMUdict（英文音节切分，约 3.5 MB）。安装完成后即可继续处理。';
+      return '日语注音和英文音节切分分别需要 NAIST-jdic（约 14~16 MB）与 CMUdict（约 3.5 MB）。歌词未改动。安装后点「返回预览」核对结果。';
     }
     if (missing.includes('english')) {
-      return '英文按音节切分需要 CMUdict（约 3.5 MB）。当前歌词未改动，安装完成后即可继续处理。';
+      return '英文按音节切分需要 CMUdict（约 3.5 MB）。歌词未改动。安装后点「返回预览」核对结果。';
     }
-    return '日语注音与词界分析需要离线词典 NAIST-jdic（约 14~16 MB），下载或导入后即可继续处理。';
+    return '日语注音与词界分析需要 NAIST-jdic（约 14~16 MB）。歌词未改动。下载或导入后点「返回预览」核对结果。';
   };
 
   const promptConflictOverwrite = useCallback(
@@ -637,13 +644,15 @@ export function Workspace(props: {
 
   // 三种操作使用同一份规划和写入规则。
   const runPhoneticsPipeline = useCallback(
-    async (kind: PhoneticsAction, scope: 'line' | 'branch') => {
+    async (preview: PhoneticsPreview) => {
+      const { action: kind } = preview.plan;
       if (furiganaLock.current) return;
       furiganaLock.current = true;
       setFuriganaBusy(true);
       try {
-        const outcome = await executePhoneticsPipeline(kind, scope, {
+        const outcome = await executePhoneticsPipeline(kind, preview.scope, {
           session,
+          isActive: () => activePhoneticsSession.current === session,
           getPrefs: () => prefsRef.current,
           getLanguages: () => languagesRef.current,
           loadUserDictionary,
@@ -652,7 +661,8 @@ export function Workspace(props: {
           furiganaService: defaultJapaneseFuriganaService,
           onDictStatus: setDictStatus,
           onEnglishDictReady: setEnglishDictReady,
-        });
+        }, preview);
+        if (activePhoneticsSession.current !== session) return;
         if (outcome.status === 'empty') {
           toast('没有可处理的歌词行');
           return;
@@ -740,10 +750,6 @@ export function Workspace(props: {
     },
     [jumpToUnannotated, promptConflictOverwrite, runConfirmedConflictOverwrite, session],
   );
-
-  const runSmartSplit = useCallback((scope: 'line' | 'branch') => runPhoneticsPipeline('split', scope), [runPhoneticsPipeline]);
-  const runPrepare = useCallback((scope: 'line' | 'branch') => runPhoneticsPipeline('prepare', scope), [runPhoneticsPipeline]);
-  const runAutoFurigana = useCallback((scope: 'line' | 'branch') => runPhoneticsPipeline('furigana', scope), [runPhoneticsPipeline]);
 
   const handleFillMissingTimes = useCallback(async () => {
     if (!selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')) return;
@@ -1011,9 +1017,6 @@ export function Workspace(props: {
   );
   const handleClearBranchTimingClick = useCallback(() => void handleClearBranchTiming(), [handleClearBranchTiming]);
   const handleClosePerformerEntry = useCallback(() => setPerformerEntry(null), []);
-  const handlePrepare = useCallback((scope: 'line' | 'branch') => void runPrepare(scope), [runPrepare]);
-  const handleSplit = useCallback((scope: 'line' | 'branch') => void runSmartSplit(scope), [runSmartSplit]);
-  const handleAutoFurigana = useCallback((scope: 'line' | 'branch') => void runAutoFurigana(scope), [runAutoFurigana]);
   const handleJumpNextUnannotated = useCallback(() => jumpToUnannotated(activeUnannotatedRef.current), [jumpToUnannotated]);
   const handleDismissUnannotated = useCallback(() => setUnannotatedSpots([]), []);
   const handleOpenDictManager = useCallback(() => {
@@ -1140,11 +1143,10 @@ export function Workspace(props: {
             feedback={feedback}
             languages={languages}
             onLanguage={handleLanguageChange}
-            onPrepare={handlePrepare}
-            onSplit={handleSplit}
+            openPhoneticsRequest={openPhoneticsRequest}
+            onApplyPhonetics={runPhoneticsPipeline}
             prefs={prefs}
             onUpdatePrefs={handleUpdatePrefs}
-            onAutoFurigana={handleAutoFurigana}
             unannotatedSpots={activeUnannotatedSpots}
             onJumpNextUnannotated={handleJumpNextUnannotated}
             onDismissUnannotated={handleDismissUnannotated}
@@ -1241,26 +1243,15 @@ export function Workspace(props: {
                       (action.scope === 'line' &&
                         (curLineId !== action.lineId || !curLine || curLine.text !== action.lineText));
                     if (targetChanged) {
-                      toast('目标来源或歌词行在词典准备期间已变化，已停止自动执行，请确认后再运行');
+                      toast('歌词或选区已变化，未改动工程，请重新打开「切分与注音」。');
                       return;
                     }
-                    if (action.kind === 'prepare') void runPrepare(action.scope);
-                    else if (action.kind === 'split') void runSmartSplit(action.scope);
-                    else void runAutoFurigana(action.scope);
+                    // 词典改变了分析结果，必须先显示新的预览，再由用户提交。
+                    setOpenPhoneticsRequest((n) => n + 1);
                   }
                 : undefined
             }
-            readyActionLabel={
-              pendingAction?.kind === 'prepare'
-                ? pendingAction.scope === 'branch'
-                  ? '立即切分并注音（整个来源）'
-                  : '立即切分并注音（当前行）'
-                : pendingAction?.kind === 'split'
-                  ? '立即切分'
-                  : pendingAction?.scope === 'branch'
-                    ? '立即为整个来源注音'
-                    : '立即为当前行注音'
-            }
+            readyActionLabel="返回预览"
           />
 
           <ResplitBranchDialog session={session} branchId={state.branchId} open={resplitBranchOpen} onClose={() => setResplitBranchOpen(false)} />

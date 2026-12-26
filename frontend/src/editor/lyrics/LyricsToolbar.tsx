@@ -9,6 +9,7 @@ import type { ApplicationIndex } from '../model/preset-applications';
 import type { OrchestrationState, OrchestrationStore } from '../orchestration/orchestration-store';
 import type { UnannotatedSpot } from '../phonetics/annotate';
 import type { DictCacheStatus } from '../phonetics/dict-store';
+import type { PhoneticsPreview } from '../phonetics/pipeline';
 import type { ScrollMode, TimingPreferences } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
@@ -44,7 +45,7 @@ const SCROLL_MODE_OPTIONS: ReadonlyArray<{ value: ScrollMode; label: string }> =
 /**
  * 顶部歌词快捷工具条（Phase 3 §5.1）：
  * - 模式切换（打轴 / 编辑 / 全文快编）；
- * - 日语自动注音菜单（当前行 / 整个来源 / 合并汉字内长音与拨音开关 / 词典状态徽标）；
+ * - 切分与注音预览（本句 / 当前轨、语言和合拍细则）；
  * - 词典管理入口；
  * - 时间戳工具（重切本行 / 重切整来源 / 整行平移 / 补全缺失词元时间 / 清除本行时间）；
  * - 滚动模式与按键延迟补偿/悔棋设置弹窗；
@@ -65,12 +66,11 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   furiganaBusy: boolean;
   languages: Record<string, Language>;
   onLanguage: (key: string, value: Language) => void;
-  onPrepare: (scope: 'line' | 'branch') => void;
-  onSplit: (scope: 'line' | 'branch') => void;
+  openPhoneticsRequest?: number;
+  onApplyPhonetics: (preview: PhoneticsPreview) => void;
   prefs: TimingPreferences;
   feedback: TapFeedback;
   onUpdatePrefs: (patch: Partial<TimingPreferences>) => void;
-  onAutoFurigana: (scope: 'line' | 'branch') => void;
   unannotatedSpots: readonly UnannotatedSpot[];
   onJumpNextUnannotated: () => void;
   onDismissUnannotated: () => void;
@@ -95,7 +95,6 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
     furiganaBusy,
     prefs,
     onUpdatePrefs,
-    onAutoFurigana,
     onOpenDictManager,
     appearance,
     orchestration,
@@ -150,10 +149,10 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
 
       {/* 统一入口：切分与注音（预设、实时预览、合拍细则、语言覆盖、一键切分并注音、手动重切与词典管理） */}
       <PhoneticsPopover
+        key={JSON.stringify([session.projectSessionId, state.branchId])}
         session={session}
-        state={state}
         mode={mode}
-        selectedLine={selectedLine}
+        openRequest={props.openPhoneticsRequest ?? 0}
         dictStatus={dictStatus}
         {...(props.englishDictReady !== undefined ? { englishDictReady: props.englishDictReady } : {})}
         {...(props.dictRevision !== undefined ? { dictRevision: props.dictRevision } : {})}
@@ -162,9 +161,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
         languages={props.languages}
         onUpdatePrefs={onUpdatePrefs}
         onLanguage={props.onLanguage}
-        onPrepare={props.onPrepare}
-        onSplitOnly={props.onSplit}
-        onFuriganaOnly={onAutoFurigana}
+        onApply={props.onApplyPhonetics}
         onResplitLine={props.onResplitLine}
         onResplitBranch={props.onResplitBranch}
         onOpenDictManager={onOpenDictManager}

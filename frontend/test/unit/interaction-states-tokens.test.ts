@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -32,6 +33,31 @@ describe('editor interaction state & focus ring design tokens', () => {
     expect(stageZoneMatch).not.toBeNull();
     expect(stageZoneMatch![1]).toMatch(/--focus-ring\s*:/);
     expect(stageZoneMatch![1]).toMatch(/--focus-ring-inset\s*:/);
+  });
+
+  it.each(['preset', 'custom'])('keeps the %s swatch selection visible alongside keyboard focus', (kind) => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(join(EDITOR_ROOT, 'shell', 'shell.css'), 'utf8');
+    const swatch = document.createElement('button');
+    swatch.className = kind === 'preset' ? 'sw' : 'sw custom on color-picker-trigger';
+    if (kind === 'preset') swatch.setAttribute('data-selected', '');
+    swatch.style.setProperty('--primary', 'red');
+    swatch.style.setProperty('--focus-ring', '0 0 0 4px blue');
+    document.head.append(style);
+    document.body.append(swatch);
+    try {
+      const selection = getComputedStyle(swatch).boxShadow;
+      expect(selection).toContain('inset');
+      swatch.setAttribute('data-focus-visible', '');
+      const focused = getComputedStyle(swatch).boxShadow;
+      expect(focused).toContain(selection);
+      expect(focused).toContain('0 0 0 4px blue');
+      swatch.removeAttribute('data-focus-visible');
+      expect(getComputedStyle(swatch).boxShadow).toBe(selection);
+    } finally {
+      swatch.remove();
+      style.remove();
+    }
   });
 
   it('contains zero invalid outline declarations referencing --focus-ring', () => {

@@ -13,6 +13,7 @@ import { TextField } from '../ui/fields';
 import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Menu, MenuItem, MenuTrigger } from '../ui/Menu';
+import { LinePractice } from './LinePractice';
 import { NewProjectDialog } from './NewProjectDialog';
 import { ProjectCompatibilityDialog, type ProjectCompatibilityInfo } from './ProjectCompatibilityDialog';
 import { RecoveryDialog } from './RecoveryDialog';
@@ -37,11 +38,13 @@ export function Home(props: {
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [openSessions, setOpenSessions] = useState<ProjectSessionSummary[]>([]);
+  const [sessions, setOpenSessions] = useState<ProjectSessionSummary[]>();
+  const openSessions = sessions ?? [];
   const [recentData, setRecentData] = useState<RecentProjectsResponse | null>();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [dialog, setDialog] = useState<'new' | 'recover' | null>(null);
   const [compatibility, setCompatibility] = useState<ProjectCompatibilityInfo | null>(null);
+  const [practicing, setPracticing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -192,6 +195,15 @@ export function Home(props: {
   const selectedRecent = selection?.kind === 'recent' ? shownRecent.find((entry) => entry.entryId === selection.id) : undefined;
   const detailSession = selectedSession ?? (selectedRecent ? undefined : openSessions.find((session) => session.projectSessionId === currentSessionId) ?? openSessions[0]);
   const detailRecent = detailSession ? undefined : selectedRecent ?? shownRecent[0];
+  // 离线练习中恢复连接时，不让晚到的列表打断练习。主动选择工程则退出。
+  const pending = props.ready && (recentData === undefined || sessions === undefined);
+  const showPractice = practicing || (!pending && !currentSessionId && !detailSession && !recent.length);
+  const choose = (next: Selection) => {
+    setPracticing(false);
+    setSelection(next);
+  };
+  const recentStatus = !props.ready ? '尚未连接' : recentData === null ? '读取失败' : !recentData ? '正在读取…'
+    : recent.length ? `${recent.length} 项 · 单击看详情，双击打开` : '0 项';
 
   return (
     <div className={cls('home', dragging && !pickerDisabled && 'is-dragging')} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -244,7 +256,7 @@ export function Home(props: {
             {!desktop && (
               <div className="banner" role="status">
                 <Icon name="info" />
-                <span>打开和保存本地工程请在桌面应用中使用。</span>
+                <span>新建工程、选择本地工程文件和另存为需要桌面应用。</span>
               </div>
             )}
             {props.notice && (
@@ -281,7 +293,7 @@ export function Home(props: {
                         className="session-main"
                         disabled={!props.ready}
                         aria-pressed={selected}
-                        onClick={() => setSelection({ kind: 'session', id })}
+                        onClick={() => choose({ kind: 'session', id })}
                         onDoubleClick={() => void attach(id)}
                       >
                         <span className="session-icon">
@@ -312,7 +324,7 @@ export function Home(props: {
             <div className="home-group-bar">
               <h3 className="grouphead">
                 最近打开
-                <span>{recentData ? `${recent.length} 项 · 单击看详情，双击打开` : '正在读取…'}</span>
+                <span>{recentStatus}</span>
               </h3>
               {recent.length > 0 && (
                 <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => void clearRecent()}>
@@ -331,7 +343,7 @@ export function Home(props: {
                     missing={!entry.peek.exists}
                     incompatible={entry.peek.exists && entry.peek.compatibility !== 'compatible'}
                     selected={entry.entryId === detailRecent?.entryId}
-                    onSelect={() => setSelection({ kind: 'recent', id: entry.entryId })}
+                    onSelect={() => choose({ kind: 'recent', id: entry.entryId })}
                     onOpen={() => void openRecent(entry)}
                     actions={
                       <>
@@ -357,10 +369,12 @@ export function Home(props: {
             ) : (
               <div className="home-empty">
                 <p>
-                  {recentData === null ? '读取最近工程失败。'
-                    : props.ready && !recentData ? '正在读取最近工程…'
+                  {!props.ready ? `连接后可以查看最近工程。${showPractice ? '现在可以在右侧离线试做一句。' : ''}`
+                    : recentData === null ? '读取最近工程失败。'
+                    : !recentData ? '正在读取最近工程…'
                     : recent.length > 0 ? '没有找到匹配的工程。'
-                    : '还没有最近打开的工程。可以新建工程、点击“打开工程…”，或直接把 .mkgproj 文件拖到这里。'}
+                    : !desktop ? (showPractice ? '还没有最近工程。可以在右侧试做一句。' : '还没有最近工程。')
+                    : '还没有最近工程。点“新建工程”导入素材，或直接拖入 .mkgproj 文件。'}
                 </p>
               </div>
             )}
@@ -369,7 +383,9 @@ export function Home(props: {
       </main>
 
       <aside className="home-detail stage-zone" aria-label="详情">
-        {detailSession ? (
+        {showPractice ? (
+          <LinePractice open={practicing} onOpenChange={setPracticing} />
+        ) : detailSession ? (
           <Detail
             name={detailSession.name}
             tag={detailSession.projectSessionId === currentSessionId ? <Tag tone="accent">正在编辑</Tag> : <Tag>{sessionState(detailSession)}</Tag>}
@@ -419,8 +435,8 @@ export function Home(props: {
           />
         ) : (
           <Detail
-            name="还没有选中工程"
-            note="在左边单击一个最近工程查看详情，双击直接打开；也可以新建工程、打开本地 .mkgproj 文件或直接拖进来。"
+            name={pending ? '正在读取工程…' : '还没有选中工程'}
+            note="在左边单击工程查看详情，双击直接打开。"
           />
         )}
       </aside>
@@ -437,7 +453,7 @@ function RecentTag({ peek, detail = false }: { peek: ProjectContainerPeekDto; de
   if (peek.compatibility !== 'compatible') {
     return <Tag tone="error">{detail ? '不兼容' : peek.projectSchemaVersion == null ? '格式不兼容' : `不兼容 · ${schemaLabel(peek.projectSchemaVersion)}`}</Tag>;
   }
-  return <Tag>{detail ? storageLabel(peek.storageKind) : schemaLabel(peek.projectSchemaVersion ?? 36)}</Tag>;
+  return <Tag>{detail ? storageLabel(peek.storageKind) : schemaLabel(peek.projectSchemaVersion)}</Tag>;
 }
 
 function ProjectRow(props: {

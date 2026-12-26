@@ -3,14 +3,14 @@ import { ObservableValue } from '../../client';
 import type { GeometryPoint, GeometryReference, LineLocalTransform, SceneMeasurement } from '../../protocol';
 import type { AudioController, AudioState } from '../audio/audio-controller';
 import { client, renderDevice } from '../connection';
-import { nodeDragScopeText, nodeName, type OrchestrationModel } from '../model/orchestration';
+import { nodeDragScopeText, nodeName, selectedLineFrame, type OrchestrationModel } from '../model/orchestration';
 import { lineDragTransform } from '../model/orchestration-lead-ins';
 import { geometryCommand, roundTo } from '../model/orchestration-properties';
 import { dragReference, hitLine, hitNode, lineDragReference, overlayShapes, quadPoints, ratioDelta, toCanvasPoint, type LineRef } from '../model/scene-geometry';
 import { PreviewPanel, previewTimeUs, type ShownFrame } from '../preview/PreviewPanel';
 import { fitPreviewSize } from '../preview/preview-controller';
 import type { EditorSession, EditorState } from '../session/editor-session';
-import { IconButton } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 import { Segmented } from '../ui/choices';
 import { useObservable } from '../ui/hooks';
 import { Note } from '../workspace/panel';
@@ -108,6 +108,9 @@ export function SceneCanvas(props: {
   const measured = useObservable(controller?.state$ ?? IDLE_MEASUREMENT);
   const audioState = useObservable(audio?.state$ ?? IDLE_AUDIO);
   const playing = !!audio && audioState.playing;
+  const selected = useMemo(() => !view.rangeWarning && view.lineIds && view.lineIds.length > 1
+    ? selectedLineFrame(state.linesByBranch[view.branchId] ?? [], view.lineIds, audioState.durationUs) : undefined,
+  [view.rangeWarning, view.lineIds, view.branchId, state.linesByBranch, audioState.durationUs]);
   const result = measured.status !== 'error' && measured.result?.want.mode === mode ? measured.result : undefined;
 
   /** 叠加层用的测量：时间预览要与正在显示的帧同修订、同时刻，播放中不用。 */
@@ -161,6 +164,14 @@ export function SceneCanvas(props: {
           onSelectedChange={setShowFrames}
           isDisabled={!available}
         />
+        {selected && audio && audioState.status === 'ready' &&
+          <Button variant="tonal" size="sm" icon="my_location" isDisabled={playing || state.syncing}
+            aria-description={`在时间预览中定位第 ${selected.number} 句，不改变选区`}
+            onPress={() => {
+              if (audio.playing || session.state.linesByBranch !== state.linesByBranch) return;
+              setMode('time');
+              audio.seek(selected.timeUs);
+            }}>看选中段</Button>}
         {props.tools}
       </div>
       <PreviewPanel

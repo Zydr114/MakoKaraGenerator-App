@@ -488,7 +488,7 @@ export function OrchestrationPage(props: {
                   onLoopLine={setLoopLine}
                   loopAvailable={!!loopSpan}
                   loopLabel="循环选中"
-                  help="空格 播放／暂停 · ↑↓ 在结构里移动 · Delete 删除节点"
+                  help="Shift 连选句子 · 拖动空白处框选 · 空格 播放／暂停 · ↑↓ 选节点 · Delete 删除节点"
                 />
               }
             />

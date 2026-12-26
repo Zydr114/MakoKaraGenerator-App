@@ -30,6 +30,7 @@ import {
   layoutIsNoOp,
   lineRange,
   lineRangeText,
+  selectedLineFrame,
   linesBetween,
   moveBlock,
   moveTargets,
@@ -621,6 +622,14 @@ describe('片段与范围（G19）', () => {
     ...extra,
   });
   const single = LAYOUT_PRESETS[0]!;
+
+  it('看选中段定位第一句可预览的句中，不取整段中点或选择范围以外的歌词', () => {
+    expect(selectedLineFrame(LINES, ['l5', 'l2', 'l4'], 6_000_000)).toEqual({ number: 2, timeUs: 2_500_000 });
+    expect(selectedLineFrame(LINES, ['l3', 'l4'], 4_500_000)).toEqual({ number: 4, timeUs: 4_250_000 });
+    expect(selectedLineFrame(LINES, ['l3', 'l4'], 2_000_000)).toBeUndefined();
+    expect(selectedLineFrame(LINES, ['deleted'], 6_000_000)).toBeUndefined();
+    expect(selectedLineFrame([{ ...LINES[0]!, status: 'invalid' }], ['l1'], 6_000_000)).toBeUndefined();
+  });
 
   it('选中的句子：范围与文字、扩展、框选时补上夹在中间的无时间句子，有时间的不补', () => {
     expect(lineRange(LINES, ['l4', 'l2', 'x'])).toEqual({ lineIds: ['l2', 'l4'], first: 2, last: 4, count: 2, contiguous: false });

@@ -363,6 +363,20 @@ interface LineLike {
   endUs?: number;
 }
 
+/** 只在明确请求时跳到选中段第一句有时间的歌词内，避开句间空隙。 */
+export function selectedLineFrame(
+  lines: readonly (LineLike & { status?: string })[], selected: readonly string[], durationUs: number,
+): { number: number; timeUs: number } | undefined {
+  const ids = new Set(selected);
+  for (const [index, line] of lines.entries()) {
+    if (!ids.has(line.id) || line.status === 'invalid' || line.startUs === undefined || line.endUs === undefined) continue;
+    const start = Math.max(0, line.startUs);
+    const end = Math.min(durationUs, line.endUs);
+    if (end > start) return { number: index + 1, timeUs: start + Math.floor((end - start) / 2) };
+  }
+  return undefined;
+}
+
 /** 选中的几句：按来源顺序，句号从 1 开始。 */
 export interface LineRange {
   lineIds: string[];

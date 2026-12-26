@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportFormat, ExportQuality, JobResponse, ExportVideoEncoder, ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
 import {
   FORMAT_OPTIONS,
   QUALITY_OPTIONS,
   VIDEO_ENCODER_OPTIONS,
-  blocked,
   readinessChecks,
   timingProblems,
   totalFrames,
@@ -31,17 +30,18 @@ import type { ExportSample, ExportState, ExportStore } from './export-store';
 import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
 import './export.css';
 import { AudioMatrixGroup, audioMatrixError } from './AudioMatrixGroup';
+import { LYRICS_EXPORT_FEATURE, LyricsExportDialog } from './LyricsExportDialog';
 
 const NO_BRANCHES: NonNullable<EditorState['branches']> = [];
 
-const FORMAT_TEXT: Record<ExportFormat, string> = {
-  opaqueMp4: '直接播放和上传；不透明，背景按工程设置',
-  transparentProRes4444: '保留透明背景，叠到其他视频上；文件大很多',
+const PURPOSE: Record<ExportFormat, { title: string; detail: string }> = {
+  opaqueMp4: { title: '播放或上传', detail: '不透明，使用工程背景' },
+  transparentProRes4444: { title: '叠加到其他视频', detail: '透明背景，文件较大' },
 };
 
 /**
- * 导出页（整体设计 §5.7、W5 设计 §1、界面改版 §4 批 7）：左边一块是准备检查、格式、正式验证、任务和开始导出，
- * 右边查看实时抽帧与导出性能。从顶栏“导出视频”进入，“返回编辑”回到原来的页面。离开时任务不停（ExportStore 由 App 持有）。
+ * 待机时并排显示导出设置和准备检查。任务开始后优先显示进度和性能。
+ * App 持有 ExportStore，离开本页不取消任务，也不自动导出。
  */
 export function ExportPage(props: { session: EditorSession; store: ExportStore; onFix: (fix: CheckFix) => void }) {
   const { session, store } = props;
@@ -110,53 +110,99 @@ function ExportWork(props: WorkProps) {
   const checks = readinessChecks(input);
   const desktop = !!window.makoDesktopFiles?.pickExportDirectory;
   const matrixError = includeAudio ? audioMatrixError(exportState, desktop) : undefined;
-  const isBlocked = blocked(checks) || !!matrixError;
+  if (matrixError) checks.push({ id: 'matrix', title: '多音轨', text: matrixError, level: 'block' });
+  const blockers = checks.filter((check) => check.level === 'block');
+  const track = exportState.exportJob;
+  const running = jobRunning(track) || !!exportState.submitting?.export;
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [view, setView] = useState<{ jobId: string; monitor: boolean }>();
+  const stale = !!track?.job.input?.sourceRevision && track.job.input.sourceRevision !== revision;
+  const monitor = !!track && (running || (view?.jobId === track.job.jobId ? view.monitor : !!track.exportReport && !stale));
+  const sections = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (sections.current) sections.current.scrollTop = 0;
+  }, [track?.job.jobId, monitor]);
 
   const device = useObservable(renderDevice.state$);
   const target = resolveChoice(device.preference, device.backends).target;
+  const separate = includeAudio && exportState.audioMatrix?.outputMode === 'separateFiles';
+  const format = exportState.format;
+  const audioSummary = !includeAudio ? '无音轨' : !exportState.audioMatrix ? '含音轨'
+    : separate ? `${exportState.audioMatrix.tracks.length} 个独立视频` : `${exportState.audioMatrix.tracks.length} 条音轨`;
   const summary = [
+    format === 'opaqueMp4' ? 'MP4 · 不透明' : 'MOV · 透明',
+    audioSummary,
     `${settings.canvasWidth} × ${settings.canvasHeight}`,
     formatFrameRate(rate),
-    frames !== undefined ? `${frames} 帧` : '时长未定',
-    includeAudio ? '含音轨' : '不含音轨',
-    target ? RENDER_BACKEND_LABEL[target] : '后端默认设备',
-  ].join('，');
+    frames !== undefined && durationUs !== undefined ? `${formatTime(durationUs)} · ${frames} 帧` : '时长未定',
+  ].join(' · ');
+
+  const job = <ExportJobCard store={store} exportState={exportState} revision={revision} />;
+  const readiness = (
+    <Group title={monitor ? '下次导出前检查' : '准备检查'} extra={
+      exportState.capabilities === null && (
+        <Button variant="text" size="sm" icon="refresh" onPress={() => void store.loadCapabilities()}>
+          重新读取导出能力
+        </Button>
+      )
+    }>
+      <Readiness checks={checks} blockers={blockers} onFix={props.onFix} />
+    </Group>
+  );
 
   return (
-    <div className="export-page">
+    <div className="export-page" data-mode={monitor ? 'monitor' : 'prepare'}>
       <aside className="export-form" aria-label="导出设置">
-        <div className="export-sections">
-          <Group
-            title="准备检查"
-            extra={
-              exportState.capabilities === null && (
-                <Button variant="text" size="sm" icon="refresh" onPress={() => void store.loadCapabilities()}>
-                  重新读取导出能力
-                </Button>
-              )
-            }
-          >
-            <ReadinessList checks={checks} onFix={props.onFix} />
-          </Group>
-          <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} />
-          <AudioMatrixGroup store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop} />
-          <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} />
-          <ExportJobCard store={store} exportState={exportState} revision={revision} />
+        <div className="export-sections" ref={sections}>
+          {monitor && job}
+          {track && !running && (
+            <div className="export-view-toggle">
+              <Button variant="text" icon={monitor ? 'tune' : 'movie'} onPress={() => setView({ jobId: track.job.jobId, monitor: !monitor })}>
+                {monitor ? '调整导出设置' : '查看本次导出性能'}
+              </Button>
+            </div>
+          )}
+          {monitor && readiness}
+          <div className="export-choices">
+            <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} monitor={monitor} />
+            <AudioMatrixGroup store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop} />
+            {!monitor && (
+              <div className="export-preview-pref">
+                <Switch label="实时抽帧" checked={exportState.livePreviewEnabled} onChange={(enabled) => store.setLivePreviewEnabled(enabled)} />
+                <span>{target ? RENDER_BACKEND_LABEL[target] : '后端默认设备'}</span>
+              </div>
+            )}
+          </div>
+          <div className="export-inspect">
+            {!monitor && readiness}
+            <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} />
+            {!monitor && job}
+          </div>
         </div>
         <div className="export-go">
-          <span className="export-sum">{summary}</span>
-          {isBlocked && <Note>{matrixError ?? '准备检查里还有阻断项，处理之后才能开始导出。'}</Note>}
-          <ExportActions store={store} exportState={exportState} revision={revision} projectName={state.summary.name} blocked={isBlocked} includeAudio={includeAudio} />
+          <div className="export-sum">
+            <strong>{monitor && running ? '可以返回编辑，导出会继续运行' : (track ? '下次导出 · ' : '') + summary}</strong>
+            {!running && <span>{separate ? '生成后选择目录，批量保存视频。' : '生成后下载成片。'}导出不会保存工程修改。</span>}
+          </div>
+          <div className="export-commands">
+            {session.supports(LYRICS_EXPORT_FEATURE) && (
+              <Button icon="description" size="lg" onPress={() => setLyricsOpen(true)}>导出歌词文件</Button>
+            )}
+            <ExportActions store={store} exportState={exportState} revision={revision} projectName={state.summary.name} blocked={blockers.length > 0} includeAudio={includeAudio} />
+          </div>
         </div>
       </aside>
-      <ExportStage
-        exportState={exportState}
-        settings={settings}
-        rate={rate}
-        frames={frames}
-        store={store}
-        backgroundText={BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color']}
-      />
+      {monitor && (
+        <ExportStage
+          exportState={exportState}
+          settings={settings}
+          rate={rate}
+          frames={frames}
+          store={store}
+          backgroundText={format === 'opaqueMp4' ? BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color'] : '透明'}
+        />
+      )}
+      {lyricsOpen && <LyricsExportDialog session={session} open onClose={() => setLyricsOpen(false)} />}
     </div>
   );
 }
@@ -180,6 +226,33 @@ function validationStatus(exportState: ExportState, revision: string): Readiness
 const LEVEL_TEXT: Record<ReadinessCheck['level'], string> = { ok: '通过', info: '提示', warning: '注意', block: '阻断' };
 const LEVEL_ICON: Record<ReadinessCheck['level'], IconName> = { ok: 'check_circle', info: 'info', warning: 'warning', block: 'error' };
 
+function Readiness({ checks, blockers, onFix }: {
+  checks: ReadinessCheck[];
+  blockers: ReadinessCheck[];
+  onFix: (fix: CheckFix) => void;
+}) {
+  const passed = checks.filter((check) => check.level === 'ok');
+  const notes = checks.filter((check) => check.level === 'warning' || check.level === 'info');
+  const checking = notes.some((check) => check.id === 'capabilities' || check.id === 'background');
+  const status = blockers.length ? 'block' : checking ? 'info' : notes.some((check) => check.level === 'warning') ? 'warning' : 'ok';
+  return (
+    <>
+      <div className="export-readiness" data-level={status} role="status">
+        <Icon name={LEVEL_ICON[status]} />
+        {blockers.length ? `有 ${blockers.length} 项需要处理` : checking ? '正在检查…' : status === 'warning' ? '有注意事项，不影响提交' : '准备检查通过'}
+      </div>
+      {blockers.length > 0 && <ReadinessList checks={blockers} onFix={onFix} />}
+      {notes.length > 0 && <ReadinessList checks={notes} onFix={onFix} />}
+      {passed.length > 0 && (
+        <details className="export-passed">
+          <summary><Icon name="keyboard_arrow_down" />已通过 {passed.length} 项<span>查看详情</span></summary>
+          <ReadinessList checks={passed} onFix={onFix} />
+        </details>
+      )}
+    </>
+  );
+}
+
 /** 一项一行：图标、名称、说明、去修复；注意项与阻断项带底色。 */
 function ReadinessList(props: { checks: readonly ReadinessCheck[]; onFix: (fix: CheckFix) => void }) {
   return (
@@ -190,8 +263,8 @@ function ReadinessList(props: { checks: readonly ReadinessCheck[]; onFix: (fix: 
           <span className="ck-title">{check.title}</span>
           <span className="ck-text">{check.text}</span>
           {check.fix && check.level !== 'ok' ? (
-            <Button variant="text" size="sm" onPress={() => props.onFix(check.fix!)}>
-              {check.fix.kind === 'lyrics' ? '去歌词页' : '去设置'}
+            <Button variant={check.level === 'block' ? 'tonal' : 'text'} size="sm" onPress={() => props.onFix(check.fix!)}>
+              {check.fix.kind === 'lyrics' ? '去修复歌词' : '去设置'}
             </Button>
           ) : (
             <span />
@@ -202,14 +275,14 @@ function ReadinessList(props: { checks: readonly ReadinessCheck[]; onFix: (fix: 
   );
 }
 
-function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasAudio: boolean }) {
+function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasAudio: boolean; monitor: boolean }) {
   const { store, exportState } = props;
   const caps = exportState.capabilities;
-  const formats = FORMAT_OPTIONS.map((o) => ({ value: o.value, label: o.label, description: FORMAT_TEXT[o.value], disabled: !!caps && !caps.formats.includes(o.value) }));
+  const formats = FORMAT_OPTIONS.map((o) => ({ value: o.value, label: `${PURPOSE[o.value].title} · ${o.label}`, description: PURPOSE[o.value].detail, disabled: !!caps && !caps.formats.includes(o.value) }));
   const qualities = QUALITY_OPTIONS.map((o) => ({ value: o.value, label: o.label, disabled: !!caps?.qualities && !caps.qualities.includes(o.value) }));
   const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => !caps?.videoEncoders || value === 'auto' || value === 'software' || caps.videoEncoders.includes(value));
   return (
-    <Group title="格式">
+    <Group title={props.monitor ? '下次导出的设置' : '视频用途'}>
       <RadioGroup<ExportFormat> label="格式" hideLabel variant="card" value={exportState.format} options={formats} onChange={(v) => store.setFormat(v)} />
       <div className="export-opts">
         <Select<ExportQuality>
@@ -285,6 +358,8 @@ function ExportActions(props: {
   const start = async () => {
     await store.startExport(props.includeAudio);
   };
+
+  if (running && !submitting) return null;
 
   if (mode === 'download' || mode === 'staleDownload') {
     const downloadPrimary = mode === 'download';

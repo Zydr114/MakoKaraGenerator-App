@@ -69,13 +69,13 @@
   max-width: 100%;
 }
 
-.pp-target .seg-btn {
+.pp-target .seg.sm .seg-btn {
   white-space: normal;
   overflow-wrap: anywhere;
   height: auto;
   min-height: var(--control-sm);
   padding-block: 4px;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .pp-target .seg-btn .ic {
@@ -302,6 +302,7 @@
 
 /* 通栏双层即时预览 */
 .pp-preview {
+  min-height: 96px;
   display: flex;
   flex-direction: column;
   gap: 6px;

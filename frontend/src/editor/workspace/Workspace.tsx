@@ -1228,30 +1228,21 @@ export function Workspace(props: {
             onStatusChange={handleDictStatusChange}
             onEnglishStatusChange={handleEnglishStatusChange}
             onUserDictChange={handleUserDictChange}
-            onReadyAction={
-              pendingAction
-                ? () => {
-                    const action = pendingAction;
-                    setPendingAction(null);
-                    const curBranch = session.state.branchId;
-                    const curRev = session.latestRevision;
-                    const curLineId = session.state.selection?.lineId;
-                    const curLine = action.lineId ? session.state.lines.find((l) => l.id === action.lineId) : undefined;
-                    const targetChanged =
-                      curBranch !== action.branchId ||
-                      curRev !== action.revision ||
-                      (action.scope === 'line' &&
-                        (curLineId !== action.lineId || !curLine || curLine.text !== action.lineText));
-                    if (targetChanged) {
-                      toast('歌词或选区已变化，未改动工程，请重新打开「切分与注音」。');
-                      return;
-                    }
-                    // 词典改变了分析结果，必须先显示新的预览，再由用户提交。
-                    setOpenPhoneticsRequest((n) => n + 1);
-                  }
-                : undefined
-            }
-            readyActionLabel="返回预览"
+            onReturnToPreview={() => {
+              if (pendingAction) {
+                const { branchId, selection, lines } = session.state;
+                const targetChanged = branchId !== pendingAction.branchId || session.latestRevision !== pendingAction.revision ||
+                  (pendingAction.scope === 'line' && (
+                    selection?.lineId !== pendingAction.lineId ||
+                    !lines.some((l) => l.id === pendingAction.lineId && l.text === pendingAction.lineText)
+                  ));
+                if (targetChanged) {
+                  toast('歌词或选区已变化，未改动工程，请重新打开「切分与注音」。');
+                  return;
+                }
+              }
+              setOpenPhoneticsRequest((n) => n + 1);
+            }}
           />
 
           <ResplitBranchDialog session={session} branchId={state.branchId} open={resplitBranchOpen} onClose={() => setResplitBranchOpen(false)} />

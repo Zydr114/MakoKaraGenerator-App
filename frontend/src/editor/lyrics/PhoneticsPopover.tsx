@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
+import { graphemes } from '../model/token-segments';
 import type { Language } from '../phonetics/language';
 import {
   detectSingingPreset, formatPresetExample, SINGING_PRESETS, type SingingPresetId, type SingingRules,
@@ -116,10 +117,12 @@ export function PhoneticsPopover(props: PopoverProps) {
         trailingIcon="arrow_drop_down"
         isPending={busy}
         isDisabled={disabled}
+        aria-label="切分与注音"
         className="lt-furigana-btn"
       >
         <span>切分与注音</span>
         <span
+          aria-hidden="true"
           className={`lt-dict-dot ${dictStatus.installed ? 'ready' : 'missing'}`}
           title={dictStatus.installed ? 'NAIST-jdic 日语词典已就绪' : '日语自动注音可按需下载或导入词典'}
         />
@@ -158,16 +161,21 @@ function PhoneticsPanel(props: PopoverProps & {
   const supported = action === 'split' ? canResplit : canRuby && (canResplit || (action === 'furigana' && !plan.resplitSegments));
   const readOnly = state.summary.isReadOnly;
   const lineName = selectedLine ? `第 ${selectedIndex + 1} 句` : '本句';
-  const branchLabel = `${branchName} ${state.lines.length} 行`;
+  const nameParts = graphemes(branchName);
+  const shortName = nameParts.length <= 16 ? branchName : `${nameParts.slice(0, 9).join('')}…${nameParts.slice(-5).join('')}`;
+  const branchLabel = `${shortName} ${state.lines.length} 行`;
+  const targetRows = preview?.targetLineIds.length ?? state.lines.length;
+  const rowLabel = targetRows === state.lines.length ? branchLabel : `${shortName} ${targetRows} 行（跳过空行）`;
   const actionLabel = PREVIEW_ACTIONS.find((item) => item.value === action)!.label;
-  const submitLabel = scope === 'branch' ? `${actionLabel} · ${branchLabel}`
+  const submitLabel = scope === 'branch' ? `${actionLabel} · ${rowLabel}`
     : action === 'furigana' ? `仅给${lineName}注音`
     : action === 'split' ? `仅切分${lineName}` : `切分并注音 · ${lineName}`;
   const heading = lineIndex < 0
     ? scope === 'line' ? '示例预览（未选择句子）' : '示例预览（当前歌词轨为空）'
-    : scope === 'branch' ? `仅预览第 ${lineIndex + 1} 句 · 统计只含这一句` : `${lineName}预览`;
+    : scope === 'branch' ? `第 ${lineIndex + 1} 句预览（仅统计本句）` : `${lineName}预览`;
   const missing = plan.missingDictionaries.map((kind) => kind === 'japanese' ? '日语词典 NAIST-jdic' : '英文词典 CMUdict');
   const missingLabel = missing.length ? `缺少${missing.join('、')}。歌词未改动，安装后点「返回预览」继续。` : undefined;
+  const dictionaryUse = plan.missingDictionaries.map((kind) => kind === 'japanese' ? '日语汉字注音' : '英文音节切分').join('、');
   const blocked = props.busy || syncing || readOnly || stale || !supported || !preview || props.mode === 'quickEdit';
   const activePreset = detectSingingPreset(prefs.singing);
   const enabledRuleCount = Object.values(prefs.singing).filter(Boolean).length;
@@ -181,8 +189,10 @@ function PhoneticsPanel(props: PopoverProps & {
     : loading ? '正在分析本句…'
     : !supported ? '当前连接不支持此操作。'
     : !preview ? scope === 'line' ? '请重新选择有文字的句子。' : '这条轨道还没有歌词。'
-    : missingLabel ? '安装词典后再确认操作。'
-    : scope === 'branch' || action !== 'split' ? '切分与注音可能需要分次撤销。' : '保留已有的时间和注音。';
+    : missingLabel ? `词典用于${dictionaryUse}。`
+    : scope === 'branch' ? '整轨可能分批写入，需要分次撤销。'
+    : action !== 'split' && plan.resplitSegments ? '调整切点和写入注音可能需要分次撤销。'
+    : '保留已有时间和冲突读音。';
 
   const apply = () => {
     if (!preview || blocked || submitting.current) return;
@@ -195,7 +205,6 @@ function PhoneticsPanel(props: PopoverProps & {
     <>
       <header className="pp-head">
         <Heading slot="title" className="pp-title">切分与注音</Heading>
-        <span className="spacer" />
         <Button size="sm" variant="text" onPress={() => { close(); props.onOpenDictManager(); }}>
           词典与自定义读音
         </Button>
@@ -204,9 +213,9 @@ function PhoneticsPanel(props: PopoverProps & {
 
       <div className="pp-scroll">
         <div className="pp-target">
-          <span className="pp-scope-lbl">范围</span>
+          <span className="pp-scope-lbl" title={branchName}>范围</span>
           <Segmented<PhoneticsScope>
-            label="作用范围"
+            label={shortName === branchName ? '作用范围' : `作用范围 · ${branchName}`}
             size="sm"
             value={scope}
             onChange={setScope}
@@ -225,14 +234,34 @@ function PhoneticsPanel(props: PopoverProps & {
           />
         </div>
 
-        <PhoneticsPlanPreview
-          key={JSON.stringify([plan.snapshot.lineId, plan.snapshot.text, action])}
-          plan={plan}
-          heading={heading}
-          missingDictLabel={missingLabel}
-        />
+        {loading || failed ? (
+          <section className="pp-preview" aria-busy={!!loading}>
+            <strong>{heading}</strong>
+            <span>{loading ? '正在分析切点和读音…' : '无法生成预览，请重新分析或检查本地词典。'}</span>
+          </section>
+        ) : (
+          <PhoneticsPlanPreview
+            key={JSON.stringify([plan.snapshot.lineId, plan.snapshot.text, action])}
+            plan={plan}
+            heading={heading}
+            missingDictLabel={missingLabel}
+          />
+        )}
 
-        <details className="pp-advanced">
+        <details
+          className="pp-advanced"
+          onToggle={(event) => {
+            const section = event.currentTarget;
+            const viewport = section.parentElement;
+            if (!section.open || !viewport) return;
+            // 小窗口里 summary 可能刚好位于滚动区底端。展开后让第一组可操作项进入视口。
+            const sectionRect = section.getBoundingClientRect();
+            const viewportRect = viewport.getBoundingClientRect();
+            if (sectionRect.top > viewportRect.bottom - 140) {
+              viewport.scrollTop += sectionRect.top - viewportRect.top;
+            }
+          }}
+        >
           <summary>
             <Icon name="chevron_right" />
             高级选项
@@ -374,7 +403,7 @@ function PhoneticsPanel(props: PopoverProps & {
 
       <footer className="pp-footer">
         <span className="pp-helper" role="status">{note}</span>
-        <div className="pp-action-group">
+        <div className="pp-action-group" title={scope === 'branch' && shortName !== branchName ? branchName : undefined}>
           {stale ? (
             <Button variant="tonal" isDisabled={syncing} onPress={() => setOpened(target)}>更新预览</Button>
           ) : failed ? (

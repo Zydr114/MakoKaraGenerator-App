@@ -185,7 +185,7 @@ describe('PhoneticsPopover pure panel layout', () => {
         onOpenDictManager={() => {}}
       />,
     );
-    expect(html).toContain('切分与注音');
+    expect(html).toContain('aria-label="切分与注音"');
     expect(html).toContain('lt-dict-dot ready');
   });
 
@@ -249,6 +249,22 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     });
   });
 
+  it('长轨名保留首尾和完整名称提示，整轨提交显示实际非空行数', async () => {
+    const trackName = '现场版 · 副歌与和声分轨录制系列测试 · 第三声部';
+    const state = makeState([makeLine('l1', '你好'), makeLine('l2', '  ')], 'main',
+      [{ id: 'main', name: trackName, language: 'zh' }]);
+    const onApply = vi.fn();
+    const { container, render } = mountInteractive({ state, onApply });
+    await render();
+    await click(container.querySelector('.lt-furigana-btn'));
+    await flushMicrotasks();
+    const actionGroup = getDialog().querySelector('.pp-action-group')!;
+    expect(actionGroup.getAttribute('title')).toBe(trackName);
+    expect(actionGroup.textContent).toMatch(/现场版.*….*第三声部 1 行（跳过空行）/);
+    await click(actionGroup.querySelector('button'));
+    expect(onApply.mock.calls[0]?.[0].targetLineIds).toEqual(['l1']);
+  });
+
   it('默认选中整个来源，保留用户切换到当前行，切换来源时重置为整个来源', async () => {
     const linesA = [makeLine('a1', '今日'), makeLine('a2', '世界'), makeLine('a3', '音楽')];
     const linesB = [makeLine('b1', '明日', { branchId: 'sub' })];
@@ -273,7 +289,7 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     await flushMicrotasks();
 
     const dialog = getDialog();
-    expect(dialog.textContent).toContain('仅预览第 3 句 · 统计只含这一句');
+    expect(dialog.textContent).toContain('第 3 句预览（仅统计本句）');
     expect(findButton(dialog, '切分并注音 · 主歌词 3 行')).not.toBeNull();
     await click(findButton(dialog, '第 3 句'));
     expect(dialog.textContent).toContain('第 3 句预览');
@@ -291,7 +307,7 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     await click(container.querySelector('.lt-furigana-btn'));
     await flushMicrotasks();
     const dialogB = getDialog();
-    expect(dialogB.textContent).toContain('仅预览第 1 句');
+    expect(dialogB.textContent).toContain('第 1 句预览（仅统计本句）');
     await click(findButton(dialogB, '切分并注音 · 和声 1 行'));
     expect(onApply.mock.calls[1]?.[0]).toMatchObject({
       scope: 'branch', targetLineIds: ['b1'], plan: { action: 'prepare', snapshot: { branchId: 'sub' } },
@@ -459,6 +475,7 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     await click(findButton(getDialog(), '第 1 句'));
     await click(findButton(getDialog(), '仅注音'));
     expect(getDialog().textContent).toContain('歌词未改动');
+    expect(getDialog().textContent).toContain('词典用于日语汉字注音');
     await click(findButton(getDialog(), '准备词典…'));
     expect(onApply.mock.calls[0]?.[0]).toMatchObject({ plan: { missingDictionaries: ['japanese'] } });
     await render({ dictStatus: { installed: true, backend: 'opfs' }, openRequest: 1 });
@@ -554,6 +571,28 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     expect(dialog.textContent).toContain('待确认 · 自动');
     expect(dialog.textContent).toContain('存在待确认汉字');
     expect(dialog.textContent).not.toContain('缺少日语词典');
+  });
+
+  it('从管理自定义读音可直接返回预览，未安装所需词典时不允许继续执行', async () => {
+    const status = vi.spyOn(defaultJapaneseDictStore, 'getStatus').mockResolvedValue({ installed: false, backend: 'none' });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    mounted = { root, container };
+    const onClose = vi.fn();
+    const onReturnToPreview = vi.fn();
+    const props = { open: true, englishPrompt: false, onClose, onReturnToPreview };
+    try {
+      await act(async () => root.render(<DictionaryManagerDialog {...props} requiredDicts={['japanese']} />));
+      expect(findButton(document, '返回预览')).toBeNull();
+      expect(findButton(document, '暂不下载')).not.toBeNull();
+      await act(async () => root.render(<DictionaryManagerDialog {...props} />));
+      await click(findButton(document, '返回预览'));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(onReturnToPreview).toHaveBeenCalledOnce();
+    } finally {
+      status.mockRestore();
+    }
   });
 
   it('打开词典管理弹窗时即使传入非记忆化状态回调也不触发无限重渲染循环', async () => {

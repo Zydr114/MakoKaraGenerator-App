@@ -83,6 +83,8 @@ public sealed partial class ProjectSessionRegistry
             if (ScriptBackendError(snapshot, request.RenderBackend) is { } scriptBackendError)
                 return BackendOperationResult<JobResponse>.Rejected(scriptBackendError);
             ValidateValidationPlan(snapshot, request.FramesPerOutput);
+            if (ProjectRuntimeSpectrumGrant.Required(snapshot))
+                return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "正式验证Worker未提供固定音频频谱输入能力。");
             string profile = ProjectPreviewSnapshotProfile.Select(snapshot);
             byte[] encoded = profile == PackageProjectSnapshotCodec.Profile
                 ? PackageProjectSnapshotCodec.Encode(snapshot)

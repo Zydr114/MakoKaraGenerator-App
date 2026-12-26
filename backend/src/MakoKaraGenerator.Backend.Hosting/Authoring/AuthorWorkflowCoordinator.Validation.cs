@@ -58,7 +58,7 @@ internal sealed partial class AuthorWorkflowCoordinator
             try
             {
                 work = await AuthorValidationWork.PrepareAsync(runtimeExecutor, new(configuration, target, slot, multiLine),
-                    mediaFeatures(), reservation, _authorStop.Token).ConfigureAwait(false);
+                    createSampleInput, reservation, _authorStop.Token).ConfigureAwait(false);
                 ProjectSnapshot sampleSnapshot = work.Input.Snapshot;
                 jobs.ValidatePlan(sampleSnapshot, ScriptSampleValidator.FramesPerOutput);
                 if (work.Input.SourceBytes.Length > RuntimeValidationWorkerContract.MaximumInputBytes)
@@ -138,11 +138,12 @@ internal sealed partial class AuthorWorkflowCoordinator
         internal Task<ValidationReportDto> ValidateAsync(IProgress<BackendJobProgressDto> progress, CancellationToken token) =>
             Executor.ExecuteRuntimeAsync(Input.SourceBytes, ScriptSampleValidator.FramesPerOutput, progress, token);
         internal static async Task<AuthorValidationWork> PrepareAsync(IBackendRuntimeValidationExecutor executor,
-            ScriptSampleRequest request, BackendMediaFeatureService? mediaFeatures, BackendTaskScheduler.Reservation reservation,
+            ScriptSampleRequest request, Func<ProjectSnapshot, string, BackendProjectRuntimeInputLease> createSampleInput,
+            BackendTaskScheduler.Reservation reservation,
             CancellationToken token)
         {
             // 正式验证与导出一样是最终消费者：等背景分析完成，透明半程由 Worker 另建透明无媒体输入。
-            BackendPreparedProjectRuntimeInput input = await AuthorSampleRuntimeInput.PrepareAsync(request, mediaFeatures,
+            BackendPreparedProjectRuntimeInput input = await AuthorSampleRuntimeInput.PrepareAsync(request, createSampleInput,
                 transparentOutput: false, waitForCompletion: true, token).ConfigureAwait(false);
             return new(executor, input, reservation);
         }

@@ -103,7 +103,7 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
             () => Volatile.Read(ref _stopping) != 0, ResolveEffectPackageReferenceAsync);
         AuthorWorkflows = new(resources, Receipts, clients, TemplateLibrary, _timeProvider,
             () => _persistence?.StateRoot, () => Volatile.Read(ref _stopping) != 0,
-            () => _renderBackends?.DefaultBackend ?? "cpu", () => MediaFeatures,
+            () => _renderBackends?.DefaultBackend ?? "cpu", CreateOwnedTemplateSample,
             ResolveEffectPackageReferenceAsync, CreateAuthorJobServices());
     }
 
@@ -536,6 +536,7 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
             ClearLyricsExports();
             foreach (ProjectSession session in _sessions.Values)
                 session.DisposeResources();
+            _audioSpectra?.Dispose();
             Volatile.Write(ref _disposed, 1);
             // SemaphoreSlim只有托管等待者；不在结束时Dispose仍可能已排队的查询。
             // 服务入口停止接受并等待HTTP读取响应后，由GC收敛这些短闸门。
@@ -567,6 +568,8 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
     private bool TryAddSession(ProjectSession session)
     {
         session.MediaFeatures = MediaFeatures;
+        session.SpectrumResources = _resources;
+        session.AudioSpectra = _audioSpectra;
         return _sessions.TryAdd(session.ProjectSessionId, session);
     }
 

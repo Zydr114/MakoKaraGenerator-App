@@ -120,7 +120,7 @@ internal sealed partial class AuthorWorkflowCoordinator
                 return AuthorReject<AuthorPreviewCapture>(BackendErrorCode.InvalidRequest,
                     "作者预览目标不属于固定样本。", "source.templateSample.targetKey");
             ScriptSampleRequest request = new(configuration, target, slot, multiLine);
-            BackendPreparedProjectRuntimeInput prepared = await AuthorSampleRuntimeInput.PrepareAsync(request, mediaFeatures(),
+            BackendPreparedProjectRuntimeInput prepared = await AuthorSampleRuntimeInput.PrepareAsync(request, createSampleInput,
                 transparentOutput, waitForCompletion: false, _authorStop.Token).ConfigureAwait(false);
             return BackendOperationResult<AuthorPreviewCapture>.Success(new(source, prepared.Snapshot, prepared));
         }

@@ -1129,7 +1129,7 @@ button.source-row:focus-visible {
   color: var(--on-secondary-container);
 }
 .basic-style .expression-toggle::after { content: '表达式'; font: var(--fw-medium) var(--fs-sm) var(--font); }
-.basic-style .basic-property:has(+ [data-property="sung.fill"]) {
+.basic-style .basic-property:has(+ [data-property="unsung.fill"]) {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }

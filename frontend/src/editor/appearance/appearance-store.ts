@@ -26,6 +26,9 @@ import {
   targetsSignature,
   type AppearanceTarget,
 } from '../model/appearance-targets';
+import { undoAction } from '../session/undo-action';
+import { toast } from '../ui/feedback';
+import type { SourceContext } from '../model/style-sources';
 import { deepEqual } from '../model/json-text';
 import { appearanceTemplate, colorExpressionPath, effectiveRecipes, propertyValue, resolvedQuery, styleTarget, summarizeStyles, wholeProperties, type StyleSelection } from './appearance-style';
 import type { OrchestrationModel } from '../model/orchestration';
@@ -365,6 +368,13 @@ export class AppearanceStore {
     this.sync();
   }
 
+  get sourceContext(): SourceContext {
+    const { branches, linesByBranch } = this.session.state;
+    const apps = this.state.applications;
+    const applications = apps?.status === 'ready' && apps.revision === this.session.latestRevision ? apps.index?.byId : undefined;
+    return { branches, linesByBranch, applications, model: this.orchestration };
+  }
+
   get canReadSources(): boolean {
     return this.session.supports(RESOLVED_STYLE_READ);
   }
@@ -388,32 +398,39 @@ export class AppearanceStore {
     return this.canPatchStyles && this.session.supportsCommand('styles.restore');
   }
 
-  patchStyles(changes: StyleChange[]): Promise<boolean> {
+  patchStyles(changes: StyleChange[], options?: { explicit?: boolean; feedback?: string }): Promise<boolean> {
     if (!this.canPatchStyles || !changes.length) return Promise.resolve(false);
     const selection = this.state.styles!.selection!;
     // 取色器关闭也会触发 onCommit。值未变时保留原继承关系。
-    const edits = changes.filter(c => {
+    const edits = options?.explicit ? changes : changes.filter(c => {
       const expression = colorExpressionPath(c.property);
       return selection.mixed.has(c.property) || (expression && propertyValue(selection.first, expression) != null)
         || !deepEqual(c.value, propertyValue(selection.first, c.property));
     });
     if (!edits.length) return Promise.resolve(true);
-    return this.writeStyle({ type: 'styles.patch', targets: this.state.targets.map(styleTarget), changes: edits });
+    return this.writeStyle({ type: 'styles.patch', targets: this.state.targets.map(styleTarget), changes: edits }, options?.feedback);
   }
 
-  restoreStyles(properties: StylePropertyPath[]): Promise<boolean> {
+  restoreStyles(properties: StylePropertyPath[], feedback?: string): Promise<boolean> {
     if (!this.canRestoreStyles || !properties.length) return Promise.resolve(false);
-    return this.writeStyle({ type: 'styles.restore', targets: this.state.targets.map(styleTarget), properties: wholeProperties(properties) });
+    return this.writeStyle({ type: 'styles.restore', targets: this.state.targets.map(styleTarget), properties: wholeProperties(properties) }, feedback);
   }
 
   restoreAllLocal(): Promise<boolean> {
     return this.restoreStyles([...(this.state.styles?.selection?.local ?? [])]);
   }
 
-  private async writeStyle(command: StyleCommand): Promise<boolean> {
+  private async writeStyle(command: StyleCommand, feedback?: string): Promise<boolean> {
+    const viewed = this.state.styles;
+    if (!this.hasFreshStyles(viewed)) return false;
     this.patch({ writingStyle: true });
     try {
-      const response = await this.session.command(command);
+      const response = await this.session.command(command, {
+        guard: revision => !this.disposed && revision === viewed.revision && this.hasFreshStyles(viewed),
+      });
+      if (response?.changed && feedback) {
+        toast(feedback, response.canUndo ? undoAction(this.session, response.projectRevision) : undefined);
+      }
       if (!response) this.reloadStyles();
       return !!response;
     } finally {

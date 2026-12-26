@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用于 SDK `2.0.x` 至 `2.4.x`，包格式 `3`。本页覆盖 SDK 2.4 作者接口。旧包可保留原清单与调用签名。
+适用于 SDK `2.0.x` 至 `2.5.x`，包格式 `3`。本页覆盖 SDK 2.5 作者接口。旧包可保留原清单与调用签名。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -31,6 +31,8 @@
 - [P2 手测 · SDK 2.3.0 字形轮廓与扫字](sdk-v2-p2-manual.md)
 
 - [P3 手测 · SDK 2.4.0 局部纹理与连续参数](sdk-v2-p3-manual.md)
+
+- [P4 手测 · SDK 2.5.0 变形链与自由绘制](sdk-v2-p4-manual.md)
 
 ## 1. 快速开始
 
@@ -204,7 +206,7 @@ PY
 | --- | --- |
 | `packageVersion` | `3` |
 | `packageId`、`name`、`version` | 包 ID、显示名、包自身版本 |
-| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0` 或 `2.4.0` |
+| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0` 或 `2.5.0` |
 | `shaderProfile` | `skia-ganesh-3.119.4-v2` |
 | `files` | 文件条目：`path`、`role`、`sha256`；摘要为 64 位小写十六进制 |
 | `parameters` | 全包参数定义 |
@@ -252,6 +254,7 @@ PY
 
 | 用途 | `requires` 中的能力名 |
 | --- | --- |
+| [SDK 2.5 新增](sdk-v2-p4-manual.md) | `geometry.deformer`、`visuals.dynamicPath`、`visuals.instances`、`visuals.layers.extended`、`visuals.mesh2d`、`visuals.polyline`、`visuals.ribbon` |
 | [SDK 2.4 新增](sdk-v2-p3-manual.md) | `graph.params.dynamic`、`graph.space.local`、`material.localUV`、`shader.stdlib.v1` |
 | [SDK 2.3 新增](sdk-v2-p2-manual.md) | `geometry.outline`、`sweep.ink` |
 | 仿射 | `token.affine`、`line.affine`、`group.affine`、`mark.affine`、`cluster.affine` |
@@ -641,7 +644,7 @@ output.MultiplyOpacity(target, 0.8);
 
 ### 8.3 Warp
 
-`SetWarp(TextTarget target, GridWarp? value)` 设置目标的局部网格；`null` 表示关闭该目标的网格。不写该属性时沿用已有结果。同一层先网格、后仿射。
+`SetWarp(TextTarget target, GridWarp? value)` 设置目标的局部网格；`null` 表示关闭该目标的网格。不写该属性时沿用已有结果。同一层先网格、再执行按序追加的 [SDK 2.5 变形链](sdk-v2-p4-manual.md)、最后应用仿射。
 
 ```csharp
 var warp = new GridWarp(
@@ -1679,6 +1682,13 @@ sealed class BaseTokenTransform
 
 ```text
 static class CapabilityNames
+  field const string GeometryDeformer = "geometry.deformer"
+  field const string VisualsDynamicPath = "visuals.dynamicPath"
+  field const string VisualsInstances = "visuals.instances"
+  field const string VisualsLayersExtended = "visuals.layers.extended"
+  field const string VisualsMesh2D = "visuals.mesh2d"
+  field const string VisualsPolyline = "visuals.polyline"
+  field const string VisualsRibbon = "visuals.ribbon"
   field const string GraphParamsDynamic = "graph.params.dynamic"
   field const string GraphSpaceLocal = "graph.space.local"
   field const string MaterialLocalUV = "material.localUV"
@@ -1832,6 +1842,7 @@ struct TextFrame
 
 ```text
 sealed class TextOutput
+  method void AppendDeformer(TextTarget target, TextGeometryMapping.Deformer value)
   method ShaderBindingHandle AppendGraph(TextTarget target, GraphResource graph, double weight = 1)
   method ShaderBindingHandle BindMaterial(TextTarget target, MaterialSlot slot, MaterialResource material)
   method void SetGraphWeight(ShaderBindingHandle binding, double weight)
@@ -2044,6 +2055,12 @@ struct VisualFrame
 
 ```text
 sealed class VisualOutput
+  method void DrawInstances(OutputId id, Mesh2D mesh, ImmutableArray<Affine2> transforms, TextTarget? target = null)
+  method void DrawMesh2D(OutputId id, Mesh2D mesh, TextTarget? target = null)
+  method void DrawPath(OutputId id, Path2 path, ColorRgba color, PathFillRule fillRule = 0, TextTarget? target = null)
+  method void DrawPolyline(OutputId id, ImmutableArray<Point2> points, double width, ColorRgba color, TextTarget? target = null)
+  method void DrawRibbon(OutputId id, ImmutableArray<Point2> points, double width, ColorRgba color, TextTarget? target = null)
+  method void DrawSprite(OutputId id, Sprite sprite, OverlayLayer layer)
   method void DrawAtlasSprites(OutputId id, ImmutableArray<AtlasSprite> items, OverlayLayer layer)
   method void DrawDots(OutputId id, ImmutableArray<Dot> items, OverlayLayer layer)
   method void DrawPaths(OutputId id, ImmutableArray<VectorVisual> items, OverlayLayer layer)
@@ -2808,6 +2825,11 @@ sealed class FinalSceneGeometry
 
 ```text
 sealed class GeometrySample
+  method Rect2 ProjectBounds(Rect2 bounds)
+  method Vector2 GetLocalScale(Point2 point)
+  method Vector2 MapNormalAt(Point2 point, Vector2 normal)
+  method bool TryMapBack(Point2 canvasPoint, out Point2 localPoint)
+  method double GetLocalRotation(Point2 point)
   ctor ()
   method Point2 MapPoint(Point2 point)
   method Vector2 MapVectorAt(Point2 point, Vector2 vector)
@@ -2971,6 +2993,7 @@ sealed class RubyGeometrySample
 
 ```text
 sealed class TextGeometryMapping
+  method bool TryMapBack(Point2 canvasPoint, out Point2 localPoint)
   ctor (ImmutableArray<TextGeometryMapping.Step> steps)
   method Point2 MapPoint(Point2 point)
   method TextGeometryProjectionMesh ProjectRectangle(Rect2 rectangle, TextGeometryProjectionBudget? budget = null, CancellationToken cancellationToken = default)
@@ -4612,6 +4635,10 @@ enum UniformValueKind
 
 ```text
 sealed class VisualOutputDeclaration
+  ctor (OutputId id, VisualPrimitiveKind primitive, VisualLayer layer, int maxVertices, ImageHandle? texture = null)
+  property ImageHandle? Texture { get; }
+  property VisualLayer? Placement { get; }
+  property int MaxVertices { get; }
   ctor (OutputId Id, VisualPrimitiveKind Primitive, OverlayLayer Layer, VisualResourceKind Resource = VisualResourceKind.None)
   property OutputId Id { get; init; }
   property OverlayLayer Layer { get; init; }
@@ -4623,6 +4650,11 @@ sealed class VisualOutputDeclaration
 
 ```text
 enum VisualPrimitiveKind
+  value DynamicPath = 5
+  value Instances = 9
+  value Mesh2D = 6
+  value Polyline = 8
+  value Ribbon = 7
   value Dots = 0
   value Paths = 4
   value Segments = 1
@@ -5247,6 +5279,111 @@ abstract class ShaderSlot
 
 ```text
 sealed class TextureSlot
+```
+
+### 20.16 SDK 2.5 新类型
+
+#### TextGeometryMapping.Deformer
+
+```text
+sealed class TextGeometryMapping.Deformer
+  property bool IsIdentity { get; }
+```
+
+#### CurlField
+
+```text
+sealed class CurlField
+  method Vector2 Sample(Point2 point)
+  property double Frequency { get; }
+  property uint Seed { get; }
+```
+
+#### Deform
+
+```text
+static class Deform
+  method static TextGeometryMapping.Deformer Bend(double curvature)
+  method static TextGeometryMapping.Deformer Bulge(Point2 center, double radius, double strength)
+  method static TextGeometryMapping.Deformer CageGrid(GridWarp grid)
+  method static TextGeometryMapping.Deformer Displace(CurlField field, double strength)
+  method static TextGeometryMapping.Deformer FollowPath(Path2 path, PathDeformationMode mode = 0, double progress = 0.5)
+  method static TextGeometryMapping.Deformer Pinch(Point2 center, double radius, double strength)
+  method static TextGeometryMapping.Deformer Shear(double x, double y)
+  method static TextGeometryMapping.Deformer Twist(double angle)
+  method static TextGeometryMapping.Deformer Wave(double amplitude, double frequency, double phase = 0)
+  method static CurlField CurlField(double frequency, uint seed = 0)
+```
+
+#### Mesh
+
+```text
+static class Mesh
+  method static Mesh2D Circle(Point2 center, double radius, int segments = 48, ColorRgba? color = null)
+  method static Mesh2D FromPath(Path2 path, ColorRgba? color = null, PathFillRule fillRule = 0)
+  method static Mesh2D Grid(Rect2 bounds, int columns, int rows, ColorRgba? color = null)
+  method static Mesh2D Ribbon(ImmutableArray<Point2> points, double width, ColorRgba? color = null)
+  method static Mesh2D Ring(Point2 center, double innerRadius, double outerRadius, int segments = 48, ColorRgba? color = null)
+```
+
+#### Mesh2D
+
+```text
+sealed class Mesh2D
+  ctor (ImmutableArray<Vertex2> vertices, ImmutableArray<int> indices)
+  field const int MaximumIndices = 393210
+  field const int MaximumVertices = 65535
+  property ImmutableArray<Vertex2> Vertices { get; }
+  property ImmutableArray<int> Indices { get; }
+```
+
+#### PathDeformationMode
+
+```text
+enum PathDeformationMode
+  value Continuous = 0
+  value Rigid = 1
+```
+
+#### Slice
+
+```text
+static class Slice
+  method static ImmutableArray<Rect2> Grid(Rect2 bounds, int columns, int rows)
+  method static ImmutableArray<Rect2> Horizontal(Rect2 bounds, int count)
+  method static ImmutableArray<Rect2> Vertical(Rect2 bounds, int count)
+  method static ImmutableArray<Path2> Radial(Point2 center, double radius, int count, double startRadians = 0)
+```
+
+#### TextWrite.Deform
+
+```text
+sealed class TextWrite.Deform
+  property TextGeometryMapping.Deformer Value { get; }
+```
+
+#### Vertex2
+
+```text
+struct Vertex2
+  ctor (Vector2 Position, Vector2 UV, ColorRgba Color)
+  property ColorRgba Color { get; init; }
+  property Vector2 Position { get; init; }
+  property Vector2 UV { get; init; }
+```
+
+#### VisualLayer
+
+```text
+enum VisualLayer
+  value AboveGroup = 6
+  value AboveLine = 5
+  value AboveText = 4
+  value BehindGroup = 0
+  value BehindLine = 1
+  value BehindText = 2
+  value BetweenStrokeAndFill = 3
+  value Foreground = 7
 ```
 
 ## 21. 示例与源码索引

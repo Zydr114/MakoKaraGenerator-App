@@ -1,6 +1,6 @@
 # MKFX SDK v2 增强与优化计划
 
-**状态　P0 至 P3 已实现。P2 至 P5 分别对应 SDK 2.3.0、2.4.0、2.5.0、2.6.0。后续批次的版本待定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
+**状态　P0 至 P4 已实现。P2 至 P5 分别对应 SDK 2.3.0、2.4.0、2.5.0、2.6.0。后续批次的版本待定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
 
 **如何阅读**　本文分为三部分：先给出基于代码核查的**现状缺口与顶层决策**，再给出 **P0–P8 分批工程实施细则**（含代码落点、能力名、约束与退出条件），最后是各专题的接口与渲染设计草图。拟议类型名、签名和能力名均以落地时的公开接口快照为准；编写现有 `2.0.x` 包请查 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)，定位现有实现请查 [v2 实现地图](../architecture/mkfx-sdk-v2.md) 与[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)。
 
@@ -147,7 +147,8 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 #### P4：解析可组合 Deformer、最终几何映射与自由绘制
 
 - **解决的缺陷**：突破单层覆盖 `GridWarp` 的不可组合性与剪交预算上限；让 `VisualOutput` 支持动态几何、丝带与细粒度层插入。
-- **拟议新增能力**：`geometry.deformer`、`visuals.dynamicPath`、`visuals.mesh2d`、`visuals.ribbon`、`visuals.polyline`、`visuals.instances`、`visuals.layers.extended`。
+- [P4 API 与手测](../style-reference/sdk-v2-p4-manual.md)
+- **已实现能力**：`geometry.deformer`、`visuals.dynamicPath`、`visuals.mesh2d`、`visuals.ribbon`、`visuals.polyline`、`visuals.instances`、`visuals.layers.extended`。
 - **核心代码落点**：
   - `MakoKaraGenerator.Scripting.Abstractions`：扩展 [TextGeometryMapping.cs](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/TextGeometryMapping.cs) 新增封闭的 `Step.Deformer`（`Wave / Bend / Twist / Bulge / Pinch / Shear / FollowPath / CageGrid / Displace`）；补全 `MapNormalAt / TryMapBack / ProjectBounds / GetLocalScale / GetLocalRotation`；扩展 [VisualOutput.cs](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/VisualOutput.cs) 新增 `DrawPath / DrawMesh2D / DrawRibbon / DrawPolyline / DrawInstances`、`Vertex2` 与 8 档 `VisualLayer`；标准库新增 `Mesh.*` / `Slice.*`。
   - `MakoKaraGenerator.Rendering.Skia`：更新 [SkiaTextWarpRenderer.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaTextWarpRenderer.cs) 支持按曲率/误差自适应生成紧凑三角网（CPU 求值顶点，零 GPU 回读），并在统一渲染计划中逐项开放扩展 `VisualLayer` 插入点与顶点/字节预算校验。

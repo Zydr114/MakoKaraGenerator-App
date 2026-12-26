@@ -7,6 +7,7 @@ import { renderDevice } from '../../src/editor/connection';
 import { defaultAudioMatrix } from '../../src/editor/export/audio-matrix-model';
 import { ExportPage } from '../../src/editor/export/ExportPage';
 import { ExportStore, type ExportState, type JobTrack } from '../../src/editor/export/export-store';
+import * as readiness from '../../src/editor/model/export-readiness';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { micros, revision, type AudioExportPlan, type AudioMatrixTrack, type IsoDateTime } from '../../src/protocol';
 
@@ -41,6 +42,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   renderDevice.state$.set({ preference: 'default', checking: false });
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -267,5 +269,23 @@ describe('导出页', () => {
     await act(async () => { dialogButton('取消')!.click(); });
     expect(store.state.audioMatrix).toEqual(audioMatrix);
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('核对歌词期间不提前宣布准备检查通过', async () => {
+    const original = readiness.readinessChecks;
+    vi.spyOn(readiness, 'readinessChecks').mockImplementation((input) => original(input).map((check) =>
+      check.id === 'timing' ? { ...check, level: 'info', text: '正在核对歌词…' } : check));
+    const { container, start } = await mount();
+    expect(container.querySelector('.export-readiness')?.textContent).toBe('正在检查…');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('验证请求失败时准备摘要给出提醒，保留详细错误和重试入口', async () => {
+    const { container, button } = await mount({ state: { submitError: { kind: 'validation', text: '验证服务暂不可用' } } });
+    expect(container.querySelector('.export-readiness')?.getAttribute('data-level')).toBe('warning');
+    expect(container.querySelector('[data-check="validation"]')?.textContent).toContain('上次验证请求未能确认');
+    expect(container.querySelector('[aria-label="正式验证"] [role="alert"]')?.textContent).toBe('验证服务暂不可用');
+    expect(button('开始验证')?.disabled).toBe(false);
+    expect(button('开始导出')?.disabled).toBe(false);
   });
 });

@@ -171,6 +171,7 @@ function ExportWork(props: WorkProps) {
       <Readiness
         checks={checks}
         blockers={blockers}
+        validationIssue={exportState.submitError?.kind === 'validation'}
         onFix={props.onFix}
         matrixAction={exportState.capabilities?.audioMatrixAvailable
           ? <Button variant="tonal" size="sm" onPress={openMatrix}>调整音轨</Button>
@@ -273,15 +274,20 @@ function validationStatus(exportState: ExportState, revision: string): Readiness
 const LEVEL_TEXT: Record<ReadinessCheck['level'], string> = { ok: '通过', info: '提示', warning: '注意', block: '阻断' };
 const LEVEL_ICON: Record<ReadinessCheck['level'], IconName> = { ok: 'check_circle', info: 'info', warning: 'warning', block: 'error' };
 
-function Readiness({ checks, blockers, onFix, matrixAction }: {
+function Readiness({ checks, blockers, onFix, matrixAction, validationIssue }: {
   matrixAction: ReactNode;
+  validationIssue: boolean;
   checks: ReadinessCheck[];
   blockers: ReadinessCheck[];
   onFix: (fix: CheckFix) => void;
 }) {
-  const passed = checks.filter((check) => check.level === 'ok');
-  const notes = checks.filter((check) => check.level === 'warning' || check.level === 'info');
-  const checking = notes.some((check) => check.id === 'capabilities' || check.id === 'background');
+  // 上一次报告可能仍在，但新发起的验证没有被确认，不能显示成已通过或从未检查。
+  const items = validationIssue ? checks.map((check): ReadinessCheck => check.id === 'validation'
+    ? { ...check, level: 'warning', text: '上次验证请求未能确认，请查看下方的正式验证。' }
+    : check) : checks;
+  const passed = items.filter((check) => check.level === 'ok');
+  const notes = items.filter((check) => check.level === 'warning' || check.level === 'info');
+  const checking = notes.some((check) => check.level === 'info' && ['capabilities', 'background', 'timing'].includes(check.id));
   const status = blockers.length ? 'block' : checking ? 'info' : notes.some((check) => check.level === 'warning') ? 'warning' : 'ok';
   return (
     <>
@@ -311,7 +317,7 @@ function ReadinessList(props: { matrixAction?: ReactNode; checks: readonly Readi
           <span className="ck-title">{check.title}</span>
           <span className="ck-text">{check.text}</span>
           {check.fix && check.level !== 'ok' ? (
-            <Button variant={check.level === 'block' ? 'tonal' : 'text'} size="sm" onPress={() => props.onFix(check.fix!)}>
+            <Button variant={check.level === 'block' ? 'tonal' : 'text'} size="sm" aria-description={check.title} onPress={() => props.onFix(check.fix!)}>
               {check.fix.kind === 'lyrics' ? '去修复歌词' : '去设置'}
             </Button>
           ) : check.id === 'matrix' ? props.matrixAction : null}

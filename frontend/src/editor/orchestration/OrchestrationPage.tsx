@@ -469,6 +469,7 @@ export function OrchestrationPage(props: {
           <NoAudioBar session={session} />
           {audio && (
             <Timeline
+              key={state.summary.audioAssetId}
               audio={audio}
               lines={lines}
               selection={anchor}

@@ -1294,6 +1294,7 @@ export function Workspace(props: {
           <NoAudioBar session={session} />
           {audio && (
             <Timeline
+              key={state.summary.audioAssetId}
               marked={marked.size ? marked : undefined}
               performerMarkers={performerMarkers}
               audio={audio}

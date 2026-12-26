@@ -293,6 +293,7 @@ export function AppearancePage(props: {
           <NoAudioBar session={session} />
           {audio && (
             <Timeline
+              key={state.summary.audioAssetId}
               audio={audio}
               lines={state.lines}
               selection={state.selection}

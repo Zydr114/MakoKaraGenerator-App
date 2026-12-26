@@ -141,6 +141,17 @@ async function closeCurrentProject(page) {
 const newProject = (page, files) => shell.newProject(page, files);
 const fileCheck = shell.fileCheck;
 
+/** 按真实拖放路径经过 React 门户，不能让首页同时收到打开工程的请求。 */
+async function dropAsset(page, label, path) {
+  const point = await page.eval(`(() => {
+    const rect = document.querySelector('.new-project-dialog input[aria-label="选择${label}"]').closest('.filebox').getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    await page.send('Input.dispatchDragEvent', { type, ...point, data: { items: [], files: [path], dragOperationsMask: 1 } });
+  }
+}
+
 /** 设置面板里某一项（dt）的取值。 */
 const settingsFact = (group, label) =>
   `[...document.querySelectorAll('[data-group="${group}"] .settings-facts > div')].find((d) => d.querySelector('dt')?.textContent === ${JSON.stringify(label)})?.querySelector('dd')?.textContent`;
@@ -185,6 +196,19 @@ try {
 
   // 1. 首页承载最近工程与搜索，空列表也能新建。
   await page.waitFor(`!!document.querySelector('.home-recent-section') && !!document.querySelector('.home-detail')`, '最近打开与详情');
+  await shell.startNewProject(page);
+  const nameY = uiJs("return __ui.find('textbox', '工程名', false, '@dialog').getBoundingClientRect().y;");
+  const beforeDrop = await page.eval(nameY);
+  await dropAsset(page, '音频', wavPath);
+  await page.waitFor(`['ok', 'warn'].includes(${fileCheck('audio')})`, '拖入音频完成检查');
+  await dropAsset(page, '歌词', lrcPath);
+  await page.waitFor(`['ok', 'warn'].includes(${fileCheck('lyrics')})`, '拖入歌词完成检查');
+  await snapshot(page, 'dropped');
+  check(await page.eval("document.querySelectorAll('[role=dialog]').length === 1 && !document.body.innerText.includes('无法打开这个工程')"),
+    '在新建工程内拖入音频和歌词，不会同时尝试打开工程');
+  check(Math.abs((await page.eval(nameY)) - beforeDrop) < 1, '文件识别前后工程名输入框保持原位');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, '新建工程');
   await shell.startNewProject(page, { name: projectName });
   check(
     (await page.eval(`${fileCheck('audio')} === 'none' && ${fileCheck('lyrics')} === 'none'`)) && (await ui.exists(page, 'button', '下一步', { scope: '@dialog' })),

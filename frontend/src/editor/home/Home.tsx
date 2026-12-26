@@ -52,6 +52,8 @@ export function Home(props: {
   const currentSessionId = props.current?.projectSessionId;
   const disabled = !props.ready || busy !== null;
   const pickerDisabled = disabled || !desktop;
+  // React 门户内的拖放也会冒泡到首页。弹窗只处理自己的素材，不授予打开工程的权限。
+  const projectDropDisabled = pickerDisabled || !!dialog || !!compatibility || practicing;
 
   useEffect(() => {
     if (!props.ready) return;
@@ -153,8 +155,8 @@ export function Home(props: {
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = pickerDisabled ? 'none' : 'copy';
-    setDragging(!pickerDisabled);
+    event.dataTransfer.dropEffect = projectDropDisabled ? 'none' : 'copy';
+    setDragging(!projectDropDisabled);
   };
 
   const onDragLeave = (event: DragEvent<HTMLDivElement>) => {
@@ -166,7 +168,7 @@ export function Home(props: {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
     const file = event.dataTransfer.files[0];
-    if (pickerDisabled || !desktop || !file) return;
+    if (projectDropDisabled || !desktop || !file) return;
 
     void run(async () => {
       const grant = await desktop.grantDroppedProject(file, { clientId: currentClientId(client), access: 'readWrite' });

@@ -420,8 +420,9 @@
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
-.new-project-dialog .dbody {
-  min-height: 360px;
+/* 预留格式、编码出现时的高度，识别文件不移动工程名和下一步。正文仍可滚动。 */
+.new-project-dialog {
+  height: min(560px, 100%);
 }
 
 .file-check {

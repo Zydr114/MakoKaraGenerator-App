@@ -446,6 +446,7 @@ export function FileBox(props: {
   };
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
+    event.stopPropagation();
     setOver(false);
     const file = event.dataTransfer.files[0];
     if (!file || disabled) return;
@@ -464,6 +465,8 @@ export function FileBox(props: {
         onDragOver={(event) => {
           if (disabled || !event.dataTransfer.types.includes('Files')) return;
           event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = 'copy';
           setOver(true);
         }}
         onDragLeave={() => setOver(false)}

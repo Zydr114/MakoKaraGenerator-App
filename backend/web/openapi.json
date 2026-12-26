@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.76.0",
-    "description": "冻结合同1.76.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.77.0",
+    "description": "冻结合同1.77.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.126.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "61c42f28688144137b659f12443825cfe4d2d707",
+  "x-source-baseline": "0bcb37ccbc65f15e8479112d65b381e32543a4cd",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -15307,6 +15307,9 @@
               "fast",
               "fullDecode"
             ]
+          },
+          "motionBlur": {
+            "$ref": "#/components/schemas/MotionBlurSettingsDto"
           }
         },
         "required": [
@@ -15387,6 +15390,9 @@
               "fast",
               "fullDecode"
             ]
+          },
+          "motionBlur": {
+            "$ref": "#/components/schemas/MotionBlurSettingsDtoRaw"
           }
         },
         "required": [
@@ -17408,6 +17414,16 @@
               }
             ],
             "description": "旧合同JSON Int64 number。超过JS安全整数时须保真解析；不得擅自改发字符串。"
+          },
+          "motionBlur": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MotionBlurSettingsDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [],
@@ -19166,6 +19182,17 @@
                 "type": "null"
               }
             ]
+          },
+          "motionBlur": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MotionBlurSettingsDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "省略或 null 继承工程设置。完整对象仅覆盖本次导出的固定快照。"
           }
         },
         "required": [
@@ -25514,6 +25541,111 @@
           "description": "提交前验证完整候选；来源操作累计改变行的完整单行投影最多16MiB，超限413且整批不变。不是字符截断或部分提交。"
         }
       },
+      "MotionBlurSettingsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "shutterAngle": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0,
+            "maximum": 360
+          },
+          "sampleCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "samplePattern": {
+            "type": "string",
+            "enum": [
+              "Uniform"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "shutterAngle",
+          "sampleCount",
+          "samplePattern"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.MotionBlurSettingsDto",
+        "additionalProperties": false,
+        "description": "工程快门四项参数均必填。默认关闭、180 度、8 个均匀子样本。"
+      },
+      "MotionBlurSettingsDtoInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "shutterAngle": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0,
+            "maximum": 360
+          },
+          "sampleCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "samplePattern": {
+            "type": "string",
+            "enum": [
+              "Uniform"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "shutterAngle",
+          "sampleCount",
+          "samplePattern"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.MotionBlurSettingsDto",
+        "description": "工程快门四项参数均必填。默认关闭、180 度、8 个均匀子样本。"
+      },
+      "MotionBlurSettingsDtoRaw": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "shutterAngle": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0,
+            "maximum": 360
+          },
+          "sampleCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "samplePattern": {
+            "type": "string",
+            "enum": [
+              "Uniform"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "shutterAngle",
+          "sampleCount",
+          "samplePattern"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.MotionBlurSettingsDto",
+        "additionalProperties": false,
+        "description": "工程快门四项参数均必填。默认关闭、180 度、8 个均匀子样本。"
+      },
       "NewBranchLyricsDestinationDtoInput": {
         "type": "object",
         "properties": {
@@ -29984,6 +30116,9 @@
             "$ref": "#/components/schemas/SetBackgroundColorCommandDtoInput"
           },
           {
+            "$ref": "#/components/schemas/SetMotionBlurCommandDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/SetOutputDurationCommandDtoInput"
           },
           {
@@ -30261,6 +30396,7 @@
             "composition.setCanvasSize": "#/components/schemas/SetCanvasSizeCommandDtoInput",
             "composition.setFrameRate": "#/components/schemas/SetFrameRateCommandDtoInput",
             "composition.setBackgroundColor": "#/components/schemas/SetBackgroundColorCommandDtoInput",
+            "composition.setMotionBlur": "#/components/schemas/SetMotionBlurCommandDtoInput",
             "composition.setOutputDuration": "#/components/schemas/SetOutputDurationCommandDtoInput",
             "composition.useLyricsEnd": "#/components/schemas/UseLyricsEndCommandDtoInput",
             "composition.useAudioDuration": "#/components/schemas/UseAudioDurationCommandDtoInput",
@@ -30764,6 +30900,9 @@
           },
           {
             "$ref": "#/components/schemas/SetBackgroundColorCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/SetMotionBlurCommandDtoInput"
           },
           {
             "$ref": "#/components/schemas/SetOutputDurationCommandDtoInput"
@@ -34174,6 +34313,9 @@
             "x-int64-string": true,
             "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
           },
+          "motionBlur": {
+            "$ref": "#/components/schemas/MotionBlurSettingsDto"
+          },
           "protocolVersion": {
             "type": "string",
             "const": "1"
@@ -34195,6 +34337,7 @@
           "backgroundBlue",
           "backgroundAlpha",
           "audioDurationUs",
+          "motionBlur",
           "protocolVersion"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectSettingsResponse"
@@ -37826,6 +37969,24 @@
             ]
           }
         }
+      },
+      "SetMotionBlurCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "composition.setMotionBlur"
+          },
+          "motionBlur": {
+            "$ref": "#/components/schemas/MotionBlurSettingsDtoInput"
+          }
+        },
+        "required": [
+          "type",
+          "motionBlur"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetMotionBlurCommandDto"
       },
       "SetOrchestrationClipContainerCommandDtoInput": {
         "type": "object",

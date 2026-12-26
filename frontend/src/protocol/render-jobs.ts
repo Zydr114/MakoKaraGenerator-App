@@ -7,6 +7,7 @@ import type { BackendDiagnostic } from './common';
 import type { BackendErrorResponse } from './errors';
 import type { Micros, Revision } from './int64';
 import type { RenderBackend } from './preview';
+import type { MotionBlurSettings } from './project';
 
 // ── 能力 ──
 
@@ -101,6 +102,8 @@ export interface ValidationJobInput {
 }
 
 export interface ExportJobInput {
+  /** 仅覆盖本次任务的快门。省略或 null 时继承工程设置。 */
+  motionBlur?: MotionBlurSettings | null;
   audioMatrix?: AudioMatrix | null;
   /** 省略为 opaqueMp4。 */
   format?: ExportFormat;
@@ -142,6 +145,8 @@ export interface ExportJobInputSnapshot {
   videoEncoder?: ExportVideoEncoder | null;
   verificationMode?: ExportVerificationMode | null;
   audio?: { assetId: string; sizeBytes: number; sha256: string; audioProfile?: string } | null;
+  /** 固定任务实际采用的快门参数。旧任务可能没有记录。 */
+  motionBlur?: MotionBlurSettings;
   executionProfile?: string;
   taskProfile?: string;
   baseSourceProfile?: string;

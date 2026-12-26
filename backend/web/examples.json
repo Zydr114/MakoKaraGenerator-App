@@ -585,7 +585,13 @@
         "backgroundGreen": 0,
         "backgroundBlue": 0,
         "backgroundAlpha": 255,
-        "audioDurationUs": "3000000"
+        "audioDurationUs": "3000000",
+        "motionBlur": {
+          "enabled": false,
+          "shutterAngle": 180,
+          "sampleCount": 8,
+          "samplePattern": "Uniform"
+        }
       }
     },
     {
@@ -606,7 +612,13 @@
         "backgroundBlue": 0,
         "backgroundAlpha": 255,
         "audioDurationUs": "3000000",
-        "outputDurationUs": "5000000"
+        "outputDurationUs": "5000000",
+        "motionBlur": {
+          "enabled": false,
+          "shutterAngle": 180,
+          "sampleCount": 8,
+          "samplePattern": "Uniform"
+        }
       }
     },
     {
@@ -638,7 +650,13 @@
         "backgroundGreen": 0,
         "backgroundBlue": 0,
         "backgroundAlpha": 255,
-        "audioDurationUs": "3000000"
+        "audioDurationUs": "3000000",
+        "motionBlur": {
+          "enabled": false,
+          "shutterAngle": 180,
+          "sampleCount": 8,
+          "samplePattern": "Uniform"
+        }
       }
     },
     {
@@ -733,7 +751,13 @@
         "backgroundGreen": 0,
         "backgroundBlue": 0,
         "backgroundAlpha": 255,
-        "audioDurationUs": 3000000
+        "audioDurationUs": 3000000,
+        "motionBlur": {
+          "enabled": false,
+          "shutterAngle": 180,
+          "sampleCount": 8,
+          "samplePattern": "Uniform"
+        }
       }
     },
     {
@@ -169118,6 +169142,135 @@
       "valid": true
     },
     {
+      "name": "motion-blur-create",
+      "schema": "CompositionDtoInput",
+      "value": {
+        "motionBlur": {
+          "enabled": false,
+          "shutterAngle": 180,
+          "sampleCount": 8,
+          "samplePattern": "Uniform"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "motion-blur-edit",
+      "schema": "SetMotionBlurCommandDtoInput",
+      "value": {
+        "type": "composition.setMotionBlur",
+        "motionBlur": {
+          "enabled": true,
+          "shutterAngle": 135.5,
+          "sampleCount": 12,
+          "samplePattern": "Uniform"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "motion-blur-missing-values",
+      "schema": "SetMotionBlurCommandDtoInput",
+      "value": {
+        "type": "composition.setMotionBlur",
+        "motionBlur": {
+          "enabled": false
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "motion-blur-out-of-range",
+      "schema": "MotionBlurSettingsDtoInput",
+      "value": {
+        "enabled": true,
+        "shutterAngle": 360.1,
+        "sampleCount": 12,
+        "samplePattern": "Uniform"
+      },
+      "valid": false
+    },
+    {
+      "name": "motion-blur-pattern",
+      "schema": "MotionBlurSettingsDtoInput",
+      "value": {
+        "enabled": true,
+        "shutterAngle": 135.5,
+        "sampleCount": 12,
+        "samplePattern": "Random"
+      },
+      "valid": false
+    },
+    {
+      "name": "motion-blur-extra",
+      "schema": "MotionBlurSettingsDtoInput",
+      "value": {
+        "enabled": true,
+        "shutterAngle": 135.5,
+        "sampleCount": 12,
+        "samplePattern": "Uniform",
+        "seed": 1
+      },
+      "valid": false
+    },
+    {
+      "name": "motion-blur-export-inherit",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "3",
+        "includeAudio": false,
+        "format": "transparentProRes4444",
+        "metadata": {
+          "requestId": "shutter-export",
+          "hostInstanceId": "host-H",
+          "validUntilUtc": "2026-12-27T12:00:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "motion-blur-export-override",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "3",
+        "includeAudio": false,
+        "format": "transparentProRes4444",
+        "metadata": {
+          "requestId": "shutter-export",
+          "hostInstanceId": "host-H",
+          "validUntilUtc": "2026-12-27T12:00:00Z"
+        },
+        "motionBlur": {
+          "enabled": true,
+          "shutterAngle": 135.5,
+          "sampleCount": 12,
+          "samplePattern": "Uniform"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "motion-blur-export-over-budget",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "3",
+        "includeAudio": false,
+        "format": "transparentProRes4444",
+        "metadata": {
+          "requestId": "shutter-export",
+          "hostInstanceId": "host-H",
+          "validUntilUtc": "2026-12-27T12:00:00Z"
+        },
+        "motionBlur": {
+          "enabled": true,
+          "shutterAngle": 135.5,
+          "sampleCount": 17,
+          "samplePattern": "Uniform"
+        }
+      },
+      "valid": false
+    },
+    {
       "name": "performer-expression-read-query",
       "schema": "ProjectPerformersQuery",
       "valid": true,
@@ -172873,5 +173026,5 @@
       }
     }
   ],
-  "contractVersion": "1.76.0"
+  "contractVersion": "1.77.0"
 }

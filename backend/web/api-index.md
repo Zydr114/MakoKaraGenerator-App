@@ -1,6 +1,6 @@
 # 冻结 API 清单
 
-合同 **1.76.0** · HTTP **1** · 产品 **0.126.0** · 基线 `61c42f28688144137b659f12443825cfe4d2d707` · 2026-12-25。
+合同 **1.77.0** · HTTP **1** · 产品 **0.126.0** · 基线 `0bcb37ccbc65f15e8479112d65b381e32543a4cd` · 2026-12-27。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
@@ -162,6 +162,7 @@
 | `composition.setCanvasSize` | 正整数`width/height`（允许奇数） |
 | `composition.setFrameRate` | 正整数`numerator/denominator` |
 | `composition.setBackgroundColor` | 必填四个0..255整数`red/green/blue/alpha` |
+| `composition.setMotionBlur` | 完整 `motionBlur` 含 enabled、shutterAngle（0 到 360 度）、sampleCount（1 到 16）与 samplePattern（Uniform） |
 | `composition.setBackgroundAsset` | 非空授权assetId、kind=image/video；fit及playback可省略但不可null，省略保现值 |
 | `composition.clearBackground` | 无；保底色、适配与视频时序 |
 | `composition.setBackgroundFit` | fit=contain/cover/original |
@@ -224,7 +225,7 @@
 | `styles.patch` | 同种唯一`targets` 1..1000（project仅一个），非空54条属性/value的`changes`；value始终必填 |
 | `styles.restore` | 同种唯一project/branch/node/clip/line/token `targets`，非空闭合`properties`；54条路径，移除选中局部覆盖 |
 
-104种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications.apply/update 在 Writer 外固定库快照，配方覆写与复制直接使用工程快照；schema不证明目标存在或领域边界合法。
+105种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications.apply/update 在 Writer 外固定库快照，配方覆写与复制直接使用工程快照；schema不证明目标存在或领域边界合法。
 
 S1提供来源列表、完整歌词编辑窗口（原始时间状态、关联主行、注音）与标量设置读取；三者必须携带expectedRevision，分页窗口不得混合修订。分页默认offset=0、limit=100，limit范围1..100；nextOffset在终页省略。完整JSON最多1MiB、来源/行/元素/注音组/注音片段合计最多20000条，超限413 resourceTooLarge，不截断单行。S3a五种歌词操作可提供feedback与真实selection建议，六种设置命令省略feedback。S3b新增/删除来源真实变化时提供branchResult.selectedBranchId；配置/关联/失败/no-op省略。来源ID沿Core非空白原值，不新增128字符上限；language/primaryLineId的必填字段显式null与缺字段不同。元素结构五命令的输入ID为非空白且最多128字符；tokenResult提供真实changedLineCount、可选selection及共享切分计数，不提供巨型身份映射。来源重切累计改变行完整投影最多16MiB，单行仍受1MiB/20000条目限制，超限整批不变。再次导入/粘贴追加复用共享用例；文件报告完整保留27字段，offsetUs为有符号Int64字符串，Error诊断与合法行并存不等同失败。options省略取原默认，显式null拒绝；输入目的地严格区分两命令。完整最终新/替换行仍受1MiB/20000项及累计16MiB预算，准备工作逻辑64MiB，成功回执受实际配置64KiB限制。波形提供同次音频准备的元数据和有界min/max float32 little-endian窗口，最多8192桶；元数据不接受query，窗口四字段必须唯一提供且拒绝未知query。Range一律400，HEAD所有状态无body。整个Host已保留峰值payload预算64MiB，不含临时prepare/窗口/元数据；缓存不足不阻断create/open，不可用有明确reason。身份不绑定歌词修订，不保证与浏览器逐sample对齐。历史静态样式批次仅canonical静态继承读写；后续公共package与当前统一Runtime来源见对应章节。Application用例、内部Worker能力和未来草案不能当作HTTP实现；编排编辑及 Worker 同帧测量见执行合同；schema不证明真实Runtime像素或完整编排作者验收。
 

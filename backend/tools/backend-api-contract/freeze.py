@@ -33,10 +33,10 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.76.0"
-BASELINE = "61c42f28688144137b659f12443825cfe4d2d707"
+CONTRACT = "1.77.0"
+BASELINE = "0bcb37ccbc65f15e8479112d65b381e32543a4cd"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
-FREEZE_DATE = "2026-12-25"
+FREEZE_DATE = "2026-12-27"
 BEHAVIOR = "docs/architecture/backend-api.md"
 TOOL = Path(__file__).resolve().parent
 
@@ -579,6 +579,7 @@ def generate(metadata):
         ("composition.setCanvasSize", "SetCanvasSizeCommandDto", ["width", "height"]),
         ("composition.setFrameRate", "SetFrameRateCommandDto", ["numerator", "denominator"]),
         ("composition.setBackgroundColor", "SetBackgroundColorCommandDto", ["red", "green", "blue", "alpha"]),
+        ("composition.setMotionBlur", "SetMotionBlurCommandDto", ["motionBlur"]),
         ("composition.setOutputDuration", "SetOutputDurationCommandDto", ["durationUs"]),
         ("composition.useLyricsEnd", "UseLyricsEndCommandDto", []),
         ("composition.useAudioDuration", "UseAudioDurationCommandDto", []),
@@ -974,6 +975,14 @@ def generate(metadata):
                 target["pattern"] = "^[0-9a-f]{64}$"
             if prop == "protocolVersion" and target.get("type") == "string":
                 target["const"] = "1"
+    for name in ("MotionBlurSettingsDto", "MotionBlurSettingsDtoInput", "MotionBlurSettingsDtoRaw"):
+        motion = schemas[name]
+        motion["properties"]["shutterAngle"].update(minimum=0, maximum=360)
+        motion["properties"]["sampleCount"].update(minimum=1, maximum=16)
+        motion["properties"]["samplePattern"]["enum"] = ["Uniform"]
+        motion["additionalProperties"] = False
+        motion["description"] = "工程快门四项参数均必填。默认关闭、180 度、8 个均匀子样本。"
+    schemas["ExportJobRequest"]["properties"]["motionBlur"]["description"] = "省略或 null 继承工程设置。完整对象仅覆盖本次导出的固定快照。"
     for name, prop in (("ProjectSessionSummaryResponse", "audioDurationUs"), ("CompositionDtoInput", "outputDurationUs")):
         schemas[name]["properties"][prop]["description"] = "旧合同JSON Int64 number。超过JS安全整数时须保真解析；不得擅自改发字符串。"
     schemas["PreviewFrameCommandRequest"]["properties"]["requestSeq"]["pattern"] = r"^0*[1-9][0-9]*$"
@@ -1252,6 +1261,7 @@ def inventory(spec, operations):
     lines += ["## 独立模板库", "", "模板库不要求工程或目标，不改变工程修订/历史。builtin与personal描述不访问个人入口；坏个人库不遮蔽内置目录。Host新库按当前schema目录隔离；明确旧schema的历史固定入口保留原位，当前schema固定入口继续使用，未知版本、损坏或双入口歧义拒绝。规则见行为§13.1，不做旧库迁移。list初次读取可省expectedRevision，后续分页和detail使用精确修订；revision是missing或真实索引小写64位SHA，不能按Int64处理。detail始终保definition字段：省略definitionFormat或选择static时，staticAvailable提供完整canonical静态定义与49属性选择；advancedRuntimeAvailable表示现有Line/Token高级闭包可执行，definition仍为null；advancedUnsupported表示旧静态投影不可提供定义。显式definitionFormat=full返回fullAvailable、完整高级definition及packageClosureDetails，支持包材质、有序配方和固定包引用，详见行为§24。", "", "独立commands严格分型create/replace/copy/rename/delete，所有写入含expectedRevision/metadata。copy捕获sourceLibraryId/sourceRevision/templateId完整快照后对personal CAS；这是固定源复制，不是跨库分布式事务。create/replace保留旧静态定义分支，显式definitionFormat=full时接受完整高级定义；copy/rename/delete保完整原对象和包闭包，删除不清理旧包文件。损坏入口/闭包、版本错误及链接失败关闭，不能当空库覆盖。所有存在性/CAS位于client单层回执owner；成功回执在模板删除或库改变后仍原样重放，新ID只分配一次。", "", "完整新command canonical JSON最多256KiB，不含metadata；新名称/字体256 UTF-16 units、fallback32、gradient256。每次完整读取最多1MiB/20000 JSON值，完整回执预算提交前检查；新定义限额不套旧数据读取/服务端复制/改名/删除。既有index16MiB及完整包256MiB/1024files/单64MiB沿原规则。分页约束响应，不承诺全库IO已分页。", ""]
     position = next(i for i, line in enumerate(lines) if line.startswith("| `composition.setOutputDuration`"))
     lines[position:position] = [
+        "| `composition.setMotionBlur` | 完整 `motionBlur` 含 enabled、shutterAngle（0 到 360 度）、sampleCount（1 到 16）与 samplePattern（Uniform） |",
         "| `composition.setBackgroundAsset` | 非空授权assetId、kind=image/video；fit及playback可省略但不可null，省略保现值 |",
         "| `composition.clearBackground` | 无；保底色、适配与视频时序 |",
         "| `composition.setBackgroundFit` | fit=contain/cover/original |",
@@ -1309,7 +1319,7 @@ def manifest(outputs, spec):
         "behaviorSource": BEHAVIOR,
         "scope": (
             f"Implemented public HTTP API. Product {PRODUCT} / Contract {CONTRACT}. "
-            f"Includes {command_count} project commands, schema v38 performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, "
+            f"Includes {command_count} project commands, schema v39 shutter settings and per-export overrides, performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, "
             "explicit CPU/GPU selection, continuous preview streams with transport negotiation "
             "and quarantine listing, SDK v2 authoring, template libraries, recent projects, and "
             "runtime-project-input-v1 media/package closures."
@@ -1422,6 +1432,7 @@ def refresh_examples(existing_examples):
     from shadow_style_fixtures import migrate_cases as migrate_shadow_style, fixtures as shadow_style_fixtures, PREFIX as SHADOW_STYLE_PREFIX
     from recent_project_fixtures import fixtures as recent_project_fixtures, PREFIX as RECENT_PROJECT_PREFIX
     from audio_matrix_fixtures import fixtures as audio_matrix_fixtures, PREFIX as AUDIO_MATRIX_PREFIX
+    from motion_blur_fixtures import fixtures as motion_blur_fixtures, DEFAULT as MOTION_BLUR_DEFAULT, PREFIX as MOTION_BLUR_PREFIX
     from performer_expression_fixtures import refresh as refresh_performer_expressions, PREFIX as PERFORMER_EXPRESSION_PREFIX
 
     refresh_prefixes = (
@@ -1430,6 +1441,7 @@ def refresh_examples(existing_examples):
         STYLE_V2_PREFIX, FALLBACK_PREFIX, SOURCE_MATERIAL_FAILURE_PREFIX, SDK_V1_REMOVAL_PREFIX,
         LEAD_IN_PRESENTATION_PREFIX, TTML_IMPORT_PREFIX, RUBY_STYLE_PREFIX, PREVIEW_TRANSPORT_PREFIX,
         GPU_STREAM_RECOVERY_PREFIX, LYRICS_REFACTOR_PREFIX, SHADOW_STYLE_PREFIX, RECENT_PROJECT_PREFIX, AUDIO_MATRIX_PREFIX, PERFORMER_EXPRESSION_PREFIX,
+        MOTION_BLUR_PREFIX,
     )
     base_cases = [
         strip_removed_layout_animation_fields(copy.deepcopy(case)) for case in existing_examples["cases"]
@@ -1440,6 +1452,8 @@ def refresh_examples(existing_examples):
                  and any(token in case["name"] for token in RETIRED_BASIC_ORCHESTRATION_SUBSTRINGS))
     ]
     for case in base_cases:
+        if case["schema"] == "ProjectSettingsResponse":
+            case["value"].setdefault("motionBlur", MOTION_BLUR_DEFAULT)
         if case["name"] in ("style-restore-project", "style-read-project-local-not-overlay"):
             case["valid"] = True
         if case["name"] == "style-material-read-package":
@@ -1464,7 +1478,7 @@ def refresh_examples(existing_examples):
     modular += gpu_stream_recovery_fixtures() + lyrics_refactor_fixtures()
     base_cases = migrate_shadow_style(base_cases)
     modular = migrate_shadow_style(modular) + shadow_style_fixtures()
-    modular += recent_project_fixtures() + audio_matrix_fixtures()
+    modular += recent_project_fixtures() + audio_matrix_fixtures() + motion_blur_fixtures()
 
     return {**existing_examples, "contractVersion": CONTRACT, "cases": refresh_performer_expressions(base_cases + modular)}
 

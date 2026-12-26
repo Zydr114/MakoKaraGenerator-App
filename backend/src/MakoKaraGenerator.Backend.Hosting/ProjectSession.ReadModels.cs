@@ -61,7 +61,7 @@ public sealed partial class ProjectSession
             return BoundedReadModel(new ProjectSettingsResponse(ProjectSessionId, RevisionText, project.Name,
                 composition.CanvasWidth, composition.CanvasHeight, composition.FrameRate.Numerator, composition.FrameRate.Denominator,
                 color.Red, color.Green, color.Blue, color.Alpha, composition.OutputDurationUs?.ToString(CultureInfo.InvariantCulture),
-                AudioDurationUs.ToString(CultureInfo.InvariantCulture), Background: BackgroundSettings(project.Background)));
+                AudioDurationUs.ToString(CultureInfo.InvariantCulture), composition.MotionBlur.ToDto(), Background: BackgroundSettings(project.Background)));
         }, cancellationToken);
 
     internal Task<BackendOperationResult<ProjectPresetApplicationsResponse>> ReadPresetApplicationsAsync(

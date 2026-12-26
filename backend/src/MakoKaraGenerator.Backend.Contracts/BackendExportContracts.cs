@@ -7,7 +7,8 @@ public sealed record ExportJobRequest(string ExpectedRevision, string Format = "
     RequestMetadataDto? Metadata = null, string Quality = "standard", string? RenderBackend = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixDto? AudioMatrix = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VerificationMode = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VerificationMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MotionBlurSettingsDto? MotionBlur = null);
 
 /// <summary>导出进度采样时可用的运行指标。</summary>
 /// <param name="InstantFps">最近采样的帧率。</param>
@@ -70,7 +71,8 @@ public sealed record BackendExportInputDto(string Format, bool IncludeAudio, Bac
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderBackend = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixDto? AudioMatrix = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VerificationMode = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VerificationMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MotionBlurSettingsDto? MotionBlur = null);
 public sealed record BackendExportArtifactReferenceDto(string ArtifactId, string ContentType, long SizeBytes, string Sha256);
 public sealed record ExportJobResultDto(BackendExportArtifactReferenceDto Artifact, BackendJobReportReferenceDto Report,
     int FallbackDiagnosticCount = 0);

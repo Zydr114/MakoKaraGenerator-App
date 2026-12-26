@@ -101,6 +101,9 @@ public sealed partial class ProjectSessionRegistry
             return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "视频编码器必须为 auto、software、nvenc、vaapi、qsv 或 amf。");
         if (!WorkerExportContract.IsValidVerificationMode(request.VerificationMode))
             return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "导出验证模式必须为 fast 或 fullDecode。");
+        var motion = request.MotionBlur?.ToSettings();
+        if (request.MotionBlur is not null && motion is null)
+            return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "本次导出的快门设置无效。");
         if (!ExportCapabilities.Enabled) return BackendOperationResult<JobResponse>.Rejected(ExportCapabilities.DisabledReason!);
         if (request.AudioMatrix is { } matrix)
         {
@@ -132,7 +135,7 @@ public sealed partial class ProjectSessionRegistry
         }
         finally { session.Writer.Release(); }
         if (runtimeRequired && _exportSourceProfiles.Contains(ProjectRuntimeInputCodec.Profile, StringComparer.Ordinal))
-            return await StartRuntimeExportCoreAsync(clientId, session, request, executor).ConfigureAwait(false);
+            return await StartRuntimeExportCoreAsync(clientId, session, request, executor, motion).ConfigureAwait(false);
         if (runtimeRequired)
             return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "实际导出Worker未提供固定媒体运行输入能力。");
         IDisposable? audioPin = null; BackendTaskScheduler.Reservation? slot = null; BackendJobArtifactStore.Reservation? disk = null;
@@ -141,14 +144,15 @@ public sealed partial class ProjectSessionRegistry
         {
             if (CheckPersistenceMutation(session, request.ExpectedRevision, allowReadOnly: true) is { } mutation)
                 return BackendOperationResult<JobResponse>.Rejected(mutation);
-            ProjectSnapshot snapshot = ProjectSnapshot.FromProject(session.Workspace.Project);
+            var project = ExportSource(session.Workspace.Project, motion);
+            ProjectSnapshot snapshot = ProjectSnapshot.FromProject(project);
             if (ScriptBackendError(snapshot, request.RenderBackend) is { } scriptBackendError)
                 return BackendOperationResult<JobResponse>.Rejected(scriptBackendError);
             string profile = ProjectSnapshotSourceProfile.Select(snapshot);
             if (!_exportSourceProfiles.Contains(profile, StringComparer.Ordinal))
                 return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "实际导出Worker未提供所选来源能力。");
             byte[] encoded = ProjectSnapshotSourceProfile.Encode(snapshot);
-            var sourceReport = ProjectValidator.Validate(session.Workspace.Project, ValidationContext.Export);
+            var sourceReport = ProjectValidator.Validate(project, ValidationContext.Export);
             if (sourceReport.HasErrors) return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "工程存在阻断导出的领域错误，需先修正歌词或工程设置。");
             CompositionFramePlan plan = ValidateExportPlan(snapshot, request.Format);
             request = NormalizeMissingExportAudio(request, snapshot, session.AudioAssetId);
@@ -188,7 +192,8 @@ public sealed partial class ProjectSessionRegistry
                 exportInput: new(request.Format, request.IncludeAudio, audioReference,
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
-                    VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode), beforeRegistration: job =>
+                    VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode,
+                    MotionBlur: snapshot.Composition.MotionBlur.ToDto()), beforeRegistration: job =>
                 {
                     string candidate = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format);
                     work.Execution = new(request.Format, request.IncludeAudio, candidate, grant, request.Quality,
@@ -218,8 +223,12 @@ public sealed partial class ProjectSessionRegistry
         finally { session.Writer.Release(); try { audioPin?.Dispose(); } finally { try { slot?.Dispose(); } finally { disk?.Dispose(); } } }
     }
 
+    // 任务捕获独立工程值。设置进入快照、摘要和固定源哈希，不写入工作区或撤销历史。
+    private static Project ExportSource(Project project, MotionBlurSettings? motion) =>
+        motion is null ? project : CompositionEditor.SetMotionBlur(project, motion);
+
     private async Task<BackendOperationResult<JobResponse>> StartRuntimeExportCoreAsync(string clientId, ProjectSession session,
-        ExportJobRequest request, IBackendExportExecutor executor)
+        ExportJobRequest request, IBackendExportExecutor executor, MotionBlurSettings? motion)
     {
         BackendProjectRuntimeInputLease? inputLease = null;
         IDisposable? audioPin = null;
@@ -232,13 +241,14 @@ public sealed partial class ProjectSessionRegistry
                 return Reject<JobResponse>(BackendErrorCode.SessionNotFound, "工程会话不存在。");
             if (CheckPersistenceMutation(session, request.ExpectedRevision, allowReadOnly: true) is { } mutation)
                 return BackendOperationResult<JobResponse>.Rejected(mutation);
-            ProjectSnapshot snapshot = ProjectSnapshot.FromProject(session.Workspace.Project);
+            var project = ExportSource(session.Workspace.Project, motion);
+            ProjectSnapshot snapshot = ProjectSnapshot.FromProject(project);
             if (ScriptBackendError(snapshot, request.RenderBackend) is { } scriptBackendError)
                 return BackendOperationResult<JobResponse>.Rejected(scriptBackendError);
             string basis = ProjectSnapshotSourceProfile.Select(snapshot with { Background = BackgroundSource.Color });
             if (!_exportSourceProfiles.Contains(basis, StringComparer.Ordinal))
                 return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "实际导出Worker未提供所选基础来源能力。");
-            if (ProjectValidator.Validate(session.Workspace.Project, ValidationContext.Export).HasErrors)
+            if (ProjectValidator.Validate(project, ValidationContext.Export).HasErrors)
                 return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "工程存在阻断导出的领域错误。");
             CompositionFramePlan plan = ValidateExportPlan(snapshot, request.Format);
             request = NormalizeMissingExportAudio(request, snapshot, session.AudioAssetId);
@@ -290,7 +300,8 @@ public sealed partial class ProjectSessionRegistry
                 exportInput: new(request.Format, request.IncludeAudio, audioReference,
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
-                    VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode),
+                    VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode,
+                    MotionBlur: snapshot.Composition.MotionBlur.ToDto()),
                 beforeRegistration: job =>
                 {
                     work.CandidatePath = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format);
@@ -523,7 +534,8 @@ public sealed partial class ProjectSessionRegistry
     }
 
     internal static bool ValidExportSourceProfile(string sourceProfile, BackendExportInputDto input) =>
-        BackendSnapshotProfiles.IsExportSupported(sourceProfile) && input.TaskProfile is null && input.BaseSourceProfile is null;
+        BackendSnapshotProfiles.IsExportSupported(sourceProfile) && input.TaskProfile is null && input.BaseSourceProfile is null
+        && (input.MotionBlur is null || input.MotionBlur.ToSettings() is not null);
 
     private static bool ValidExportAudioReference(BackendExportInputDto input)
     {

@@ -34,6 +34,10 @@ public sealed record SetFrameRateCommandDto(int? Numerator, int? Denominator) : 
 [JsonConverter(typeof(ProjectCommandJsonConverter))]
 public sealed record SetBackgroundColorCommandDto(byte? Red, byte? Green, byte? Blue, byte? Alpha) : ProjectCommandDto("composition.setBackgroundColor");
 
+/// <summary>原子替换工程快门设置。</summary>
+[JsonConverter(typeof(ProjectCommandJsonConverter))]
+public sealed record SetMotionBlurCommandDto(MotionBlurSettingsDto? MotionBlur) : ProjectCommandDto("composition.setMotionBlur");
+
 /// <summary>设置输出时长；必填的空值表示尚未确定。</summary>
 [JsonConverter(typeof(ProjectCommandJsonConverter))]
 public sealed record SetOutputDurationCommandDto(string? DurationUs) : ProjectCommandDto("composition.setOutputDuration");

@@ -675,12 +675,18 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
             error = "画布、帧率和输出时长必须为正，时长也可以留空。";
             return false;
         }
+        MotionBlurSettings? motion = dto.MotionBlur is null ? composition.MotionBlur : dto.MotionBlur.ToSettings();
+        if (motion is null)
+        {
+            error = "快门参数无效。";
+            return false;
+        }
         try
         {
             composition = Composition.Create(dto.CanvasWidth, dto.CanvasHeight,
                 new FrameRate(dto.FrameRateNumerator, dto.FrameRateDenominator),
                 new RgbaColor(dto.BackgroundRed, dto.BackgroundGreen, dto.BackgroundBlue, dto.BackgroundAlpha),
-                dto.OutputDurationUs);
+                dto.OutputDurationUs) with { MotionBlur = motion };
             return true;
         }
         catch (ArgumentOutOfRangeException exception)

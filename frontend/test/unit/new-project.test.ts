@@ -170,6 +170,14 @@ describe('导入文件的识别结果（W6 设计 §2.3）', () => {
     expect(planSummary(plan({ ...sources }, { lineCount: 5 }))).toBe('识别为：增强 LRC（含逐字时间） · UTF-8 · 2 个来源共 5 行 · 逐字时间 98/100');
   });
 
+  it('同名来源即使角色和行数相同，也可以使用顺序识别', () => {
+    const repeated = { name: '翻译', role: 'translation', lineCount: 3 };
+    const branches = [{ ...repeated, id: 'a' }, { ...repeated, id: 'b' }];
+    expect(sourceChoices(plan({ sourceBranches: branches })).map((c) => c.label)).toEqual([
+      '第 1 轨「翻译」（翻译，3 行）', '第 2 轨「翻译」（翻译，3 行）',
+    ]);
+  });
+
   it('预览写出注音与时间：多片段注音用“·”隔开', () => {
     const rows = previewRows(
       plan({

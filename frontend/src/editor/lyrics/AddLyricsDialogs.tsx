@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ImportLyricsDestination, LyricsImportReport, TokenSplitRuleName } from '../../protocol';
 import { BRANCH_ROLE_TEXT } from '../model/branches';
-import { AUTO, LYRICS_FILE_ACCEPT, NEW_BRANCH_ROLES, chosen, fileStem, pastedLineCount, primaryImportBlock, recommendedSplitRule, type NewBranchRole } from '../model/lyrics-import';
+import { AUTO, LYRICS_FILE_ACCEPT, NEW_BRANCH_ROLES, chosen, duplicateBranchNames, fileStem, pastedLineCount, primaryImportBlock, recommendedSplitRule, type NewBranchRole } from '../model/lyrics-import';
 import { importSplitChoices } from '../model/split-rules';
 import { LyricsCheck } from '../home/FileCheck';
 import { type EditorSession, type EditorState } from '../session/editor-session';
@@ -48,7 +48,14 @@ export function ImportLyricsDialog(props: ImportLyricsProps) {
 }
 
 function importScope({ summary, branchId, branches, selection }: EditorState) {
-  return { projectId: summary.projectSessionId, revision: summary.projectRevision, branchId, branches: branches ?? [], selection };
+  const duplicates = duplicateBranchNames(branches ?? []);
+  const targets = (branches ?? []).map((branch, index) => {
+    const duplicate = duplicates.has(branch.name);
+    const title = duplicate ? `第 ${index + 1} 轨「${branch.name}」` : `「${branch.name}」`;
+    const detail = duplicate ? `（${BRANCH_ROLE_TEXT[branch.role]}，${branch.lineCount} 行）` : '';
+    return { ...branch, index, title, detail };
+  });
+  return { projectId: summary.projectSessionId, revision: summary.projectRevision, branchId, branches: targets, selection };
 }
 
 const existingTarget = (id: string) => `existing:${id}`;
@@ -111,7 +118,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   }, [target, lyrics.loading, plan, multiple]);
 
   const targetOptions = [
-    ...scope.branches.map((b) => ({ value: existingTarget(b.id), label: b.lineCount ? `替换「${b.name}」` : `填入「${b.name}」` })),
+    ...scope.branches.map((b) => ({ value: existingTarget(b.id), label: `${b.lineCount ? '替换' : '填入'}${b.title}${b.detail}` })),
     { value: NEW_TARGET, label: '作为新来源' },
     ...(multiple ? [{ value: ALL_SOURCES, label: '导入全部来源（不覆盖已有来源）' }] : []),
   ];
@@ -136,7 +143,8 @@ function ImportLyricsForm(props: ImportLyricsProps) {
       && live.selection?.lineId === scope.selection?.lineId
       && live.selection?.tokenId === scope.selection?.tokenId
       && live.selection?.segmentId === scope.selection?.segmentId
-      && (!replaced || branches.some((b) => b.id === replaced.id && b.name === replaced.name && b.lineCount === replaced.lineCount));
+      && (!replaced || branches.some((b, index) => index === replaced.index && b.id === replaced.id
+        && b.name === replaced.name && b.role === replaced.role && b.lineCount === replaced.lineCount));
   };
   const stale = !matchesScope(state);
   const destination: ImportLyricsDestination | undefined = allSources && incomingCount > 0
@@ -150,8 +158,8 @@ function ImportLyricsForm(props: ImportLyricsProps) {
     : allSources ? `新增 ${incomingCount} 条歌词轨`
     : isNew ? '新增 1 条歌词轨'
     : !replaced ? '请重新选择目标'
-    : replaced.lineCount ? `替换「${replaced.name}」的 ${replaced.lineCount} 行`
-    : `填入「${replaced.name}」`;
+    : replaced.lineCount ? `替换${replaced.title}的 ${replaced.lineCount} 行`
+    : `填入${replaced.title}`;
 
   const submit = async () => {
     if (!file || !lyrics.assetId || !destination || !ready || submitting.current || active.current !== session
@@ -180,8 +188,8 @@ function ImportLyricsForm(props: ImportLyricsProps) {
       }
       const outcome = allSources ? `已新增 ${incomingCount} 条歌词轨，原轨不变`
         : isNew ? `已新增歌词轨「${newName}」`
-        : replaced?.lineCount ? `已替换「${replaced.name}」原有的 ${replaced.lineCount} 行`
-        : `已填入「${replaced?.name}」`;
+        : replaced?.lineCount ? `已替换${replaced.title}原有的 ${replaced.lineCount} 行`
+        : `已填入${replaced?.title}`;
       toast(`${outcome}，共导入 ${result.lineCount} 行`);
       props.onClose();
       if (result.report) props.onImported({ report: result.report, file, outcome });
@@ -260,8 +268,8 @@ function ImportLyricsForm(props: ImportLyricsProps) {
             replaced && (
               <p className="hint import-replace">
                 {replaced.lineCount > 0
-                  ? `「${replaced.name}」现有的 ${replaced.lineCount} 行会被替换，名称、角色和时间策略不变。`
-                  : `导入到「${replaced.name}」，名称、角色和时间策略不变。`}
+                  ? `${replaced.title}现有的 ${replaced.lineCount} 行会被替换，名称、角色和时间策略不变。`
+                  : `导入到${replaced.title}，名称、角色和时间策略不变。`}
                 {replaced.id !== state.primaryBranchId && replaced.lineCount > 0 && ' 旧行的主歌词关联会一并删除。'}
               </p>
             )

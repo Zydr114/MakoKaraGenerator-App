@@ -43,7 +43,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(lineCount = 42) {
+async function mount(lineCount = 42, duplicateName = false) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   assets.upload.mockImplementation(async (file: File) => ({ assetId: file.name }));
   assets.lyricsImportPlan.mockImplementation(async ({ assetId, options }) => ({
@@ -54,7 +54,10 @@ async function mount(lineCount = 42) {
     branchId: 'primary', primaryBranchId: 'primary',
     summary: { projectRevision: revision('1'), projectSessionId: 'p1', isReadOnly: false },
     selection: { lineId: 'l2', tokenId: 't1' }, pendingCommands: 0, syncing: false, linesRevision: revision('1'),
-    branches: [{ id: 'primary', name: '主歌词', role: 'primary', lineCount }],
+    branches: [
+      { id: 'primary', name: '主歌词', role: 'primary', lineCount },
+      ...(duplicateName ? [{ id: 'imported', name: '主歌词', role: 'custom', lineCount: 6 }] : []),
+    ],
   } as unknown as EditorState;
   const command = vi.fn();
   const session = { state, state$: new ObservableValue(state), projectSessionId: 'p1', command };
@@ -213,6 +216,18 @@ describe('导入歌词文件', () => {
     expect(submit().textContent).toBe('替换「主歌词」的 42 行');
     await chooseFile('next.ttml');
     expect(submit().textContent).toBe('新增 1 条歌词轨');
+  });
+
+  it('同名目标在候选、按钮、后果提示和导入报告中始终指向同一轨', async () => {
+    const { command, onImported } = await mount(42, true);
+    await chooseFile('single.txt');
+    await choose('替换第 2 轨「主歌词」（自定义，6 行）');
+    expect(submit().textContent).toBe('替换第 2 轨「主歌词」的 6 行');
+    expect(document.querySelector('.import-replace')?.textContent).toContain('第 2 轨「主歌词」现有的 6 行会被替换');
+    command.mockResolvedValueOnce({ importResult: { lineCount: 3, report: {} } });
+    await act(async () => submit().click());
+    expect(command.mock.calls[0]?.[0].destination).toEqual({ kind: 'existing', branchId: 'imported' });
+    expect(onImported.mock.calls[0]?.[0].outcome).toContain('已替换第 2 轨「主歌词」原有的 6 行');
   });
 
   it('换来源后重新识别，原替换许可失效。切到全部来源时跳过空轨且不发送 sourceBranchId', async () => {

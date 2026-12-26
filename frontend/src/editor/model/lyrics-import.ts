@@ -128,11 +128,24 @@ export function needsFormatChoice(plan: LyricsImportPlan): boolean {
   return formatChoices(plan).length > 2 || !!plan.preparationError || plan.isFormatAmbiguous || plan.isEncodingAmbiguous;
 }
 
+// 全部导入允许新旧来源同名，只有重名时才加轨道序号，和列表顺序一致。
+export function duplicateBranchNames(branches: readonly { name: string }[]): Set<string> {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { name } of branches) {
+    if (seen.has(name)) duplicates.add(name);
+    seen.add(name);
+  }
+  return duplicates;
+}
+
 /** 来源候选：名称、角色和行数。只有一个来源时不需要选。 */
 export function sourceChoices(plan: LyricsImportPlan): Choice[] {
-  return plan.sourceBranches.map((b) => {
+  const duplicates = duplicateBranchNames(plan.sourceBranches);
+  return plan.sourceBranches.map((b, index) => {
     const role = BRANCH_ROLE_TEXT[b.role as LyricBranchRole] ?? b.role;
-    return { value: b.id, label: `${b.name}（${role}，${b.lineCount} 行）` };
+    const name = duplicates.has(b.name) ? `第 ${index + 1} 轨「${b.name}」` : b.name;
+    return { value: b.id, label: `${name}（${role}，${b.lineCount} 行）` };
   });
 }
 

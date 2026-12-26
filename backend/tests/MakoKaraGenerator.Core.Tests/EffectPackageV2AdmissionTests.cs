@@ -161,7 +161,6 @@ public sealed class EffectPackageV2AdmissionTests
     [Theory]
     [InlineData("baseToken", "GeometryMapping")]
     [InlineData("baseToken", "ImageGraph")]
-    [InlineData("cluster", "StyleModulation")]
     [InlineData("cluster", "Overlay")]
     public void v2不授予基础字或簇未接通的输出类型(string target, string kind)
     {
@@ -171,6 +170,54 @@ public sealed class EffectPackageV2AdmissionTests
             manifest["exports"]![0]!["outputs"]![0]!["kind"] = kind;
         });
         Assert.Equal("PackageOutputTargetUnsupported", Assert.Throws<EffectPackageException>(() => EffectPackageDefinition.Read(package)).Code);
+    }
+
+    [Theory]
+    [InlineData("cluster")]
+    [InlineData("line")]
+    public void 字簇与行透明度仅在新档授予且保留旧档的静态回退(string target)
+    {
+        string capability = target + ".opacity";
+        var current = SdkV2PackageFixture.Contents(manifest =>
+        {
+            manifest["requires"]!.AsArray().Add(capability);
+            manifest["exports"]![0]!["outputs"]!.AsArray().Add(Output());
+        });
+        var controller = Assert.Single(EffectPackageDefinition.Read(current).Controllers);
+        Assert.Contains(controller.Outputs, item => item.Target == target && item.Kind == "StyleModulation");
+        var fallback = SdkV2PackageFixture.Contents(manifest =>
+        {
+            manifest["sdkVersion"] = "2.1.7";
+            manifest["optionalRequires"] = new JsonArray(new JsonObject
+            {
+                ["capability"] = capability,
+                ["fallback"] = new JsonObject { ["kind"] = "authorBranch", ["outputs"] = new JsonArray("scale") },
+            });
+            manifest["exports"]![0]!["outputs"]!.AsArray().Add(Output());
+        });
+        var legacy = Assert.Single(EffectPackageDefinition.Read(fallback).Controllers);
+        Assert.Equal("scale", Assert.Single(legacy.Outputs).Id);
+        Assert.DoesNotContain(capability, legacy.Capabilities);
+        JsonObject Output() => new()
+        {
+            ["id"] = "opacity", ["kind"] = "StyleModulation", ["target"] = target,
+            ["requires"] = new JsonArray(capability), ["dependsOn"] = new JsonArray(),
+        };
+    }
+
+    [Theory]
+    [InlineData("2.0.0")]
+    [InlineData("2.1.7")]
+    public void 旧档无可选能力时仍拒绝字簇样式输出(string version)
+    {
+        var package = SdkV2PackageFixture.Contents(manifest =>
+        {
+            manifest["sdkVersion"] = version;
+            manifest["exports"]![0]!["outputs"]![0]!["target"] = "cluster";
+            manifest["exports"]![0]!["outputs"]![0]!["kind"] = "StyleModulation";
+        });
+        Assert.Equal("PackageOutputTargetUnsupported", Assert.Throws<EffectPackageException>(() =>
+            EffectPackageDefinition.Read(package)).Code);
     }
 
     [Fact]

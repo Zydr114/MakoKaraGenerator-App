@@ -27,11 +27,14 @@ public sealed class BaseMaterialRuntimeTests
         using var device = Device(false);
         using var native = CompiledPackageGraphExports.CompileWithDevice(Assert.Single(compiled.Packages).Definition, null, device);
         using var resources = Resources(native);
-        using var renderer = new SkiaRenderPipeline(null, null, null, resources, false, device, false);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources, false, device, false);
         long Sum(double lineFactor, double first, double second)
         {
             var selected = warped.WithTextOpacities([(line, lineFactor), (basic[0].Target, first), (basic[1].Target, second)]);
             using var pixels = Render(renderer, snapshot, selected);
+            Assert.Equal(0, budget.Usage.ActiveSurfaces);
+            Assert.Equal(0, budget.Usage.EstimatedBytes);
             return Alpha(pixels.PixelMemory.ToArray());
         }
         long ruby = Sum(1, 0, 0), firstOnly = Sum(1, 1, 0);

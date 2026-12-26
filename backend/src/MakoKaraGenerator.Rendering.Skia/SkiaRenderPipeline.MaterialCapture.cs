@@ -46,8 +46,10 @@ public sealed partial class SkiaRenderPipeline
         SkiaGraphSurface Capture(GraphInputSource source, ShaderSurfaceKind kind, EffectMaterialFallback? appearance, bool attenuate = false)
             => RasterSceneSurface(request, bounds, budget, kind, sharedBudget, "CaptureMaterialRegion", (canvas, resources, bytes) =>
             {
+                // 加权蒙版本体为 BGRA8888，分簇 SaveLinearLayer 使用 RGBA16F；层预算按后者计算。
+                long layerBytes = attenuate ? checked(bytes * 2) : bytes;
                 var paint = new CapturePaint(source, recipe, CaptureTokenId(target),
-                    resources, bytes, part, MaterialFallback: appearance, RequestedSungPass: sungPass, MaterialOperation: true, WipeBand: wipeBand,
+                    resources, layerBytes, part, MaterialFallback: appearance, RequestedSungPass: sungPass, MaterialOperation: true, WipeBand: wipeBand,
                     Range: stroke ? new(strokeIndex, strokeIndex) : null) { WeightClusters = attenuate };
                 if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
             });

@@ -10,6 +10,39 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class MainCanvasGroupCompositionTests : MainCanvasImageEffectsTestBase
 {
 
+    [Fact]
+    public void 组图前缀保留三种行内插入点且只应用一次组透明度()
+    {
+        var request = Request(Snapshot(false));
+        var target = Line(request).Target;
+        var group = GroupRoot(request);
+        PreparedOverlayOwner owner = new(new("visuals"), "dynamic", null);
+        var frame = request.PreparedFrame!.WithOverlayOutput([
+            Layer("back", 10, Fx.V2.VisualLayer.BehindLine),
+            Layer("middle", 40, Fx.V2.VisualLayer.BetweenStrokeAndFill),
+            Layer("front", 70, Fx.V2.VisualLayer.AboveLine)], [], owners: [owner]);
+        request = request with { PreparedFrame = frame.WithGroupOpacities([new(new("opacity"), "artifact", new(group.Target, .5))]) };
+        using var identity = GroupIdentity();
+        using var resources = new SceneImageEffectResources([new(Catalog.GetGraph("first"), identity, GroupWhole, Bounds)]);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = GroupRenderer(resources, budget);
+        using var expected = renderer.Render(request);
+        using var actual = renderer.Render(Bindings(request, Bind("parent", group)));
+        foreach (var x in new[] { 20, 50, 80 })
+        {
+            Assert.True(expected.TryGetPixel(x, 20, out var before));
+            Assert.True(actual.TryGetPixel(x, 20, out var after));
+            Assert.InRange(before.Alpha, 126, 129); Assert.InRange(Math.Abs(before.Alpha - after.Alpha), 0, 2);
+        }
+        Assert.Equal(0, budget.Usage.ActiveSurfaces);
+        Fx.V2.DynamicVisualBatch Layer(string id, int x, Fx.V2.VisualLayer placement) =>
+            new(owner.InstanceId, new(id), Fx.V2.VisualOutputDeclaration.LegacyLayer(placement))
+            {
+                Target = target, Placement = placement, Mesh = Fx.V2.Mesh.Grid(new(x, 10, x + 20, 30), 1, 1),
+                Transforms = [Fx.Affine2.Identity],
+            };
+    }
+
     [Theory]
     [InlineData(false, 640, 360)] [InlineData(true, 480, 180)]
     public void G1_父identity读取真实孩子Color且不带Below并保持现有像素(bool transparent, int width, int height)

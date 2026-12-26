@@ -448,6 +448,7 @@ describe('快速布局（G18）', () => {
     await store.previewLayout(store.state.layoutTarget!, double, 'range');
     expect(previews[0]).toMatchObject({ selectedLineIds: ['l2', 'l3', 'l4', 'l5'] });
     const ready = store.state.layoutPreview!;
+    control.clips = [{ id: 'clip/new', lineIds: ['l2', 'l3', 'l4', 'l5'], containerId: 'node/double' }];
     let release!: () => void;
     control.beforeCommand = () => new Promise<void>((resolve) => { release = resolve; });
     const applying = store.applyLayout(ready);
@@ -456,7 +457,26 @@ describe('快速布局（G18）', () => {
     expect(await applying).toBe('applied');
     expect(commands).toEqual([{ ...previews[0], type: 'orchestration.applyBasicLayout' }]);
     expect(store.state.layoutTarget).toBeUndefined();
+    await tick();
+    expect(store.state).toMatchObject({ selectedClipId: 'clip/new', lineIds: ['l2', 'l3', 'l4', 'l5'], lineAnchor: 'l2' });
     expect(await store.applyLayout(ready)).toBe('failed');
+    store.dispose();
+  });
+
+  it('选段横跨多个片段时保留提交的全部句子，不把第一个片段当作整段', async () => {
+    const { store, control } = setup();
+    await tick();
+    store.clickLine('l2', false);
+    store.clickLine('l5', true);
+    const approved = await readyLayout(store, double, 'range');
+    control.clips = [
+      { id: 'clip/first', lineIds: ['l2', 'l3'], containerId: 'node/double' },
+      { id: 'clip/second', lineIds: ['l4', 'l5'], containerId: 'node/double' },
+    ];
+    expect(await store.applyLayout(approved)).toBe('applied');
+    await tick();
+    expect(store.state.selectedClipId).toBeUndefined();
+    expect(store.state).toMatchObject({ lineFocus: true, lineIds: ['l2', 'l3', 'l4', 'l5'], lineAnchor: 'l2' });
     store.dispose();
   });
 

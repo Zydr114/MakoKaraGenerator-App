@@ -193,8 +193,8 @@ export class OrchestrationStore {
   private previewSeq = 0;
   private generationSeq = 0;
   private presentationSeq = 0;
-  /** 快速布局应用或新建片段后，读到这个修订时选中新的默认容器（整个来源）、包含 firstLineId 的片段（范围）或新片段 clipId。 */
-  private follow: { branchId: string; revision: Revision; firstLineId?: string; clipId?: string } | undefined;
+  /** 快速布局应用或新建片段后，读到这个修订时选中新的默认容器（整个来源）、实际套用的句子（范围）或新片段 clipId。 */
+  private follow: { branchId: string; revision: Revision; lineIds?: readonly string[]; clipId?: string } | undefined;
   /** 新建节点、前奏等以后，读到这个修订时再选中新对象。 */
   private afterRead: { revision: Revision; run: (model: OrchestrationModel) => void } | undefined;
   private readonly randomId: () => string;
@@ -374,7 +374,7 @@ export class OrchestrationStore {
     if (this.state.layoutTarget) this.patch({ layoutTarget: undefined, layoutPreview: undefined });
   }
 
-  /** 只应用确认过的预演。读到新修订后聚焦新的默认容器或范围开头所在的片段。 */
+  /** 只应用确认过的预演。读到新修订后聚焦新的默认容器或实际套用范围。 */
   async applyLayout(preview: LayoutPreviewState): Promise<OrchestrationResult> {
     const { target, preset, scope } = preview;
     const current = () => preview === this.state.layoutPreview && this.layoutCurrent(target);
@@ -397,7 +397,7 @@ export class OrchestrationStore {
       if (this.disposed || target !== this.state.layoutTarget) return 'failed';
       this.endLayoutPreview();
       if (!response.changed) return 'unchanged';
-      this.follow = { branchId, revision: response.projectRevision, ...(lineIds?.length ? { firstLineId: lineIds[0]! } : {}) };
+      this.follow = { branchId, revision: response.projectRevision, ...(lineIds ? { lineIds } : {}) };
       this.followDefault(this.state.model);
       if (this.follow) this.sync();
       return 'applied';
@@ -821,7 +821,7 @@ export class OrchestrationStore {
     }
   }
 
-  /** 读到快速布局应用或新建片段后的修订时，分配条换到那个来源，选中它的新默认容器，范围模式选中包含第一句的片段，新建时选中新片段。 */
+  /** 读到新修订后，仅在片段与应用范围完全一致时选中它，跨片段时保留这几句。 */
   private followDefault(model: OrchestrationModel | undefined): void {
     const follow = this.follow;
     if (!follow || !model || isNewerRevision(follow.revision, model.revision)) return;
@@ -829,15 +829,16 @@ export class OrchestrationStore {
     const program = model.programByBranch.get(follow.branchId);
     if (!program) return;
     if (follow.branchId !== this.state.branchId) this.patch({ branchId: follow.branchId, ...NO_LINES });
-    const clip = follow.clipId
-      ? program.clips?.find((c) => c.id === follow.clipId)
-      : follow.firstLineId
-        ? program.clips?.find((c) => c.lineIds.includes(follow.firstLineId!))
-        : undefined;
+    const { clipId, lineIds } = follow;
+    const clip = clipId
+      ? program.clips?.find((c) => c.id === clipId)
+      : lineIds && program.clips?.find((c) => c.lineIds.length === lineIds.length && c.lineIds.every((id, i) => lineIds[i] === id));
     if (clip) {
-      const ids = lineRange(this.session.linesOf(follow.branchId), clip.lineIds)?.lineIds;
-      this.patch({ ...NO_FOCUS, selectedClipId: clip.id, selectedId: clip.containerId, ...(follow.clipId ? { lineIds: ids, lineAnchor: ids?.[0] } : {}) });
-    } else if (!follow.clipId) this.patch({ ...NO_FOCUS, selectedId: program.defaultContainerId });
+      this.selectClip(clip.id);
+    } else if (lineIds) {
+      const ids = lineRange(this.session.linesOf(follow.branchId), lineIds)?.lineIds;
+      this.patch({ ...NO_LINES, lineIds: ids, lineAnchor: ids?.[0], lineFocus: ids?.length ? true : undefined });
+    } else if (!clipId) this.patch({ ...NO_FOCUS, selectedId: program.defaultContainerId });
   }
 
   private patch(partial: { [K in keyof OrchestrationState]?: OrchestrationState[K] | undefined }): void {

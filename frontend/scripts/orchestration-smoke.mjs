@@ -529,12 +529,11 @@ try {
   await ui.waitDialog(page, layoutDialog);
   await page.waitFor(js(`return !!dlg()?.querySelectorAll('.layout-scope .radio input')[1]?.checked;`), '再次范围快速布局');
   await ui.click(page, 'radio', '单行居中', { scope: '@dialog' });
-  await page.waitFor(js(`return inDialog('.layout-impact').startsWith('将影响第');`), '再次范围预演', 10_000);
-  await ui.clickInDialog(page, '套用到第 2～3 句');
-  await ui.waitDialogClosed(page, layoutDialog, { timeout: 10_000 });
-  await page.waitFor(js(`return snack('已经是这个布局，没有变化');`), '提示没有变化', 10_000);
-  const rangeAgain = await page.eval(js(`return revision();`));
-  check(Number(rangeAgain) === rangeStart + 1, '同一范围再套同一预设：提示“已经是这个布局，没有变化”，修订不变');
+  await page.waitFor(js(`return inDialog('.layout-impact').includes('已经是这个布局');`), '再次范围预演', 10_000);
+  const rangeAgain = await page.eval(js(`return { revision: revision(), disabled: !enabled('套用到第 2～3 句', '@dialog') };`));
+  check(rangeAgain.disabled && Number(rangeAgain.revision) === rangeStart + 1, '同一范围再套同一预设：预演提示没有变化，禁止重复套用，修订不变');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, layoutDialog);
 
   // 7c. 片段编辑（G19-B）：在范围套用后的片段上改名、改目标容器、删除，再新建
   let rev = rangeStart + 1;

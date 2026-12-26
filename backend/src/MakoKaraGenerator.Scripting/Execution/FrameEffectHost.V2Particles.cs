@@ -107,7 +107,8 @@ internal sealed partial class FrameEffectHost
                     id => trails[id], bytes => particleBudget.ReserveBytes(owner, bytes, text.TimeUs),
                     () => FinalGeometryFor(active, text), original =>
                         AddBatch(active.Definition.OverlayLayerOverride is { } layer ? VisualOutput.OverrideLayer(original, layer) : original, reserveItems: true),
-                    _visualBudget, token);
+                    _visualBudget, pure.Source.HasCapability(CapabilityNames.GeometryHistory)
+                        ? current => HistoryFor(active, current, query, diagnostics, token) : null, token);
 
                 void AddBatch(OverlayBatch batch, bool reserveItems)
                 {

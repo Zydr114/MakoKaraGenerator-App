@@ -14,6 +14,8 @@ public interface IEvaluatedFrameSourceFactory
 /// <summary>独立串行求值会话；不能从绘制后端反向调用用户代码。</summary>
 public interface IEvaluatedFrameSource : IAsyncDisposable
 {
+    /// <summary>固定输入中由所有效果声明、去重排序的全局切镜。</summary>
+    ImmutableArray<long> CutTimesUs => [];
     /// <summary>完成同一时刻的求值，返回中立不可变计划；密度来自实际目标尺寸。</summary>
     ValueTask<PreparedRenderFrame> PrepareAsync(long timeUs, OutputMode outputMode, RenderTarget target, CancellationToken cancellationToken = default);
 }

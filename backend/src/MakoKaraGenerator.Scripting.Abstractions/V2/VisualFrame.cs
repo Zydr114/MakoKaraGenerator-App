@@ -23,8 +23,8 @@ public interface IPureVisualEffect<TPrepared> : IPureVisualEffect, IPureKaraokeE
     void IPureVisualEffect.EvaluateVisuals(in VisualFrame frame, PreparedEffect data, VisualOutput output) => EvaluateVisuals(in frame, (TPrepared)data, output);
 }
 
-/// <summary>晚期只读帧；不公开历史、文字写入或其他实例的原始输出。</summary>
-public readonly struct VisualFrame
+/// <summary>晚期只读帧，按声明开放历史几何。</summary>
+public readonly partial struct VisualFrame
 {
     internal VisualFrame(DeclareContext source, long timeUs, EffectBinding binding, OutputMode outputMode,
         FinalSceneGeometry finalGeometry, ParticleFrame particles)
@@ -49,6 +49,7 @@ public readonly struct VisualFrame
     public OutputMode OutputMode { get; }
     /// <summary>完整文字阶段及基础字／字簇合成后的绑定范围只读几何。</summary>
     public FinalSceneGeometry FinalGeometry { get; }
+    internal GeometryHistory? History { get; init; }
     /// <summary>本实例存活、完整出生窗与解析拖尾的阶段视图。</summary>
     public ParticleFrame Particles { get; }
     /// <summary>仅本次晚期调用有效的媒体采样句柄；可显式使用最终几何矩形。</summary>

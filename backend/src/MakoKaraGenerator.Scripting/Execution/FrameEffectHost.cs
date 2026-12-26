@@ -38,6 +38,7 @@ internal sealed partial class FrameEffectHost : IDisposable
     private readonly TimelineProjection? _timeline;
     private readonly VisualOutputBudget _visualBudget;
     private readonly List<ActiveEffect> _instances = [];
+    internal ImmutableArray<long> CutTimesUs { get; private set; } = [];
     public RuntimeDiagnosticBuffer Diagnostics { get; private set; } = new();
     public ContentCatalog Content => _project.Content;
     public FrameEffectHost(ProjectSnapshot snapshot, HostProjectInputs project, ILineGeometryProvider geometry,
@@ -101,6 +102,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                 var active = definition.PackageDeclaration is EffectGraphDefinition ? LoadHostDirectGraph(definition) : LoadPure(definition, cancellationToken);
                 _instances.Add(active);
             }
+            CutTimesUs = [.. _instances.SelectMany(item => item.Pure?.Source.Cuts ?? []).Distinct().Order()];
         }
         catch
         {

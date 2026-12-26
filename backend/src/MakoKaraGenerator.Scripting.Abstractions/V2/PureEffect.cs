@@ -49,7 +49,7 @@ public abstract record PreparedEffect
 }
 
 /// <summary>一次固定输入的只读准备上下文；没有历史推进、文件路径、设备或输出句柄。</summary>
-public sealed class DeclareContext
+public sealed partial class DeclareContext
 {
     /// <summary>固定宿主已经解析的目录、参数、分析、资源、种子、源事件索引和工程成片时长。</summary>
     internal DeclareContext(ContentCatalog content, SceneCatalog scene, ParameterValues parameters,

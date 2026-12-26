@@ -10,7 +10,8 @@ internal sealed partial class FrameEffectHost
     private static void EvaluatePureVisualStage(ActiveEffect active, IPureVisualEffect visual, long timeUs, OutputMode outputMode,
         ImmutableArray<ParticleView> alive, ParticleBirthWindow births,
         Func<ParticleIdentity, ImmutableArray<ParticleTrailSample>> readTrail, Action<long> reserveBytes,
-        Func<FinalSceneGeometry> finalGeometry, Action<OverlayBatch> accept, VisualOutputBudget budget, CancellationToken token)
+        Func<FinalSceneGeometry> finalGeometry, Action<OverlayBatch> accept, VisualOutputBudget budget,
+        Func<FinalSceneGeometry, GeometryHistory>? historyFactory, CancellationToken token)
     {
         var pure = active.Pure!;
         MediaFeatures media = pure.MediaProjection?.CreateStage(token) ?? new(pure.Source.Media, pure.Source.CanvasSize, token: token);
@@ -23,7 +24,10 @@ internal sealed partial class FrameEffectHost
                 output = new(active.Definition.Id, pure.Source.GrantedCapabilities,
                     pure.Prepared.VisualOutputs, active.Definition.Resources, budget, reserveBytes, token);
                 pure.Source.Indexes.SetQueryCancellation(token);
-                VisualFrame frame = new(pure.Source, timeUs, active.Definition.Binding, outputMode, finalGeometry(), particles, media);
+                var scene = finalGeometry();
+                output.History = historyFactory?.Invoke(scene);
+                VisualFrame frame = new(pure.Source, timeUs, active.Definition.Binding, outputMode, scene, particles, media)
+                    { History = output.History };
                 output.Scope = frame.FinalGeometry;
                 using (MeasureAuthor(active, "EvaluateVisuals")) visual.EvaluateVisuals(in frame, pure.Prepared, output);
                 token.ThrowIfCancellationRequested();
@@ -31,6 +35,7 @@ internal sealed partial class FrameEffectHost
             }
             finally
             {
+                output?.History?.Invalidate();
                 try { output?.Invalidate(); }
                 finally { particles?.Invalidate(); }
             }

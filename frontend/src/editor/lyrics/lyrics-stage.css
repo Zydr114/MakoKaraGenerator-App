@@ -1371,7 +1371,8 @@
   padding-top: 8px;
 }
 .stage-cue .sf-live-pill {
-  font-size: var(--fs);
+  font-size: var(--fs-lg);
+  gap: 9px;
   min-width: 0;
   min-height: 36px;
   padding: 6px 16px;
@@ -1395,5 +1396,7 @@
 .lyrics-stage-shell.has-open-beat.hide-next-beat-hint .dot-next { visibility: hidden; }
 .sf-hints > span { white-space: nowrap; }
 .stage-empty-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-.stage-cue .sf-live-pill { font-size: var(--fs-lg); gap: 9px; }
 .stage-cue .sf-live-pill .btn { font-size: var(--fs); }
+.lyrics-stage-shell.is-auditioning .stage-line.is-selected:not([data-singing='1']) { opacity: .55; }
+.lyrics-stage-shell.is-auditioning .stage-tok.is-sel { background: transparent; box-shadow: none; }
+.lyrics-stage-shell.is-auditioning .dot-next { visibility: hidden; }

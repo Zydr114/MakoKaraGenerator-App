@@ -50,3 +50,9 @@ it('撤回覆盖正在记录的状态，使用补偿后的时间判定能否补�
   expect(waiting).not.toContain('正在记录');
   expect(show({ ...props, playing: true })).toContain('可按 D 或 F 补打「か」');
 });
+
+it('回放时不把待打的下一句误报为当前任务', () => {
+  const cue = show({ playing: true, audition: true });
+  expect(cue).toContain('回放这一句');
+  expect(cue).not.toContain('听到');
+});

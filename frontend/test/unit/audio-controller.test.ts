@@ -105,12 +105,15 @@ describe('audio transport', () => {
     await Promise.resolve();
     expect(audio.playing).toBe(true);
     audio.playRange(2_000_000, 4_000_000);
+    expect(audio.state.rangeEndUs).toBe(4_000_000);
     MockAudio.last.currentTime = 3.1;
     frame!(0);
     expect(audio.playheadUs()).toBe(3_100_000);
     MockAudio.last.currentTime = 4.01;
     frame!(0);
     expect(audio.playheadUs()).toBe(4_000_000);
+    expect(audio.state.rangeEndUs).toBeUndefined();
+    expect(audio.state.loop?.endUs).toBe(3_000_000);
     expect(audio.state.playing).toBe(false);
     audio.setLoop(undefined);
     await audio.play();
@@ -171,6 +174,7 @@ describe('audio transport', () => {
     audio.playRange(1_000_000, 2_000_000);
     expect(frame).toBeUndefined();
     audio.pause();
+    expect(audio.state.rangeEndUs).toBeUndefined();
     gate.resolve();
     await gate.promise;
     expect(audio.playing).toBe(false);

@@ -208,6 +208,10 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     (s) => !!s?.playing,
   );
 
+  const playingRange = useObservableSelector<AudioState | undefined, boolean>(
+    audio?.state$ ?? NOOP_SOURCE, s => !!s?.playing && s.rangeEndUs !== undefined,
+  );
+  const audition = playingRange && !openBeat && !recovering;
   // Keep refs for zero-React-render rAF wipe loop.
   const linesRef = useRef(state.lines);
   linesRef.current = state.lines;
@@ -928,12 +932,12 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
 
   return (
     <div
-      className={cls('lyrics-stage-shell', `mode-${mode}`, openBeat && 'has-open-beat', !showNextBeatHint && 'hide-next-beat-hint')}
+      className={cls('lyrics-stage-shell', `mode-${mode}`, openBeat && 'has-open-beat', audition && 'is-auditioning', !showNextBeatHint && 'hide-next-beat-hint')}
       style={{ '--stage-fs': `${stageFontSize}px` } as CSSProperties}
       ref={stageRootRef}
     >
       {mode === 'timing' && !hideCue && state.lines.length > 0 && (!state.summary?.isReadOnly || !audioPlaying) && (
-        <TimingCue lines={state.lines} selection={state.selection} playing={audioPlaying} audio={audio}
+        <TimingCue lines={state.lines} selection={state.selection} playing={audioPlaying} audition={audition} audio={audio}
           open={openBeat} recovering={recovering ?? null} hold={holdToClose} keys={props.keymapOverrides}
           offset={props.tagOffsetMs ?? 0} idle={props.pausedCue} onHide={() => changeCue(true)} />
       )}

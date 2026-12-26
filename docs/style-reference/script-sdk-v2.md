@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用于 SDK `2.0.x` 至 `2.8.x`，包格式 `3`。本页覆盖 SDK 2.8 作者接口。旧包可保留原清单与调用签名。
+适用于 SDK `2.0.x` 至 `2.9.x`，包格式 `3`。本页覆盖 SDK 2.9 作者接口。旧包可保留原清单与调用签名。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -37,6 +37,7 @@
 - [P5 手测 · SDK 2.6.0 临时材质层、浮点表面与字形光照](sdk-v2-p5-manual.md)
 - [P6 手测 · SDK 2.7.0 音画联动与粒子](sdk-v2-p6-manual.md) · [新增 API](sdk-v2-p6-api.md)
 - [P7 手测 · SDK 2.8.0 投影、文字表面与残影](sdk-v2-p7-manual.md) · [新增 API](sdk-v2-p7-api.md)
+- [P8 手测 · SDK 2.9.0 本体替换、碎散与快门](sdk-v2-p8-manual.md) · [新增 API](sdk-v2-p8-api.md)
 
 ## 1. 快速开始
 
@@ -210,7 +211,7 @@ PY
 | --- | --- |
 | `packageVersion` | `3` |
 | `packageId`、`name`、`version` | 包 ID、显示名、包自身版本 |
-| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0`、`2.6.0`、`2.7.0` 或 `2.8.0` |
+| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0`、`2.6.0`、`2.7.0`、`2.8.0` 或 `2.9.0` |
 | `shaderProfile` | `skia-ganesh-3.119.4-v2` |
 | `files` | 文件条目：`path`、`role`、`sha256`；摘要为 64 位小写十六进制 |
 | `parameters` | 全包参数定义 |
@@ -261,6 +262,7 @@ PY
 | [SDK 2.6 新增](sdk-v2-p5-manual.md) | `graph.nodes.v2`、`graph.surface.float`、`material.glyphSdf`、`material.layer.transient` |
 | [SDK 2.7 新增](sdk-v2-p6-manual.md) | `audio.gpuTexture`、`audio.rhythm`、`audio.spectrum`、`particles.attachment`、`particles.sources.v2` |
 | [SDK 2.8 新增](sdk-v2-p7-manual.md) | `geometry.history`、`transform.25d`、`visuals.afterimages`、`visuals.textSurface` |
+| [SDK 2.9 新增](sdk-v2-p8-manual.md) | `visuals.replacement` |
 | [SDK 2.5 新增](sdk-v2-p4-manual.md) | `geometry.deformer`、`visuals.dynamicPath`、`visuals.instances`、`visuals.layers.extended`、`visuals.mesh2d`、`visuals.polyline`、`visuals.ribbon` |
 | [SDK 2.4 新增](sdk-v2-p3-manual.md) | `graph.params.dynamic`、`graph.space.local`、`material.localUV`、`shader.stdlib.v1` |
 | [SDK 2.3 新增](sdk-v2-p2-manual.md) | `geometry.outline`、`sweep.ink` |
@@ -1186,6 +1188,14 @@ public sealed class CursorDecoration : IPureVisualEffect<CursorDecorationData>
 发射器 ID 保留给其粒子输出。`Rendering = Custom` 时，手动绘制使用另一个具名输出，并在 `VisualOutputs` 中声明。
 
 `BehindText` 位于背景之后、文字之前；`AboveText` 位于文字、注音和提示之后。
+
+### 14.4 申请接管文字本体（SDK 2.9）
+
+清单同时声明 `visuals.replacement` 和 `visuals.textSurface`，用匹配申请目标的 `VisualTransform` 输出。在 Evaluate 中调用 `output.RequestReplacement(target)`。目标可为整行、字族、底字或独立字簇。宿主按装载与真实绘制单元仲裁，后写覆盖并报告 `ReplacementConflict`。相同实例不能重复申请同一个单元。最多 256 次申请和 65,536 个展开单元。
+
+在 EvaluateVisuals 中遍历 `frame.Replacements.GrantedTargets`。使用 `frame.TextSurfaces.Get(target, TextSurfaceParts.All)` 读取该目标的上游颜色。调用 `output.ReplaceWithMesh(target, mesh, surface)`，获权后必须完整提交。单纯接管本体不需要 Overlay 输出。只获部分单元时，`IsGranted` 对整行返回 false，可提交宿主给出的子目标。未接管的邻字及未选中的部件继续由原计划绘制。无法独立拆出的连字会明确报错。
+
+`Mesh.Fragments` 按行优先切成独立的四顶点片段，保留原表面 UV。每片一个画布坐标仿射矩阵，另可传逐片透明度。单行或单列可制作竖切与横切。完整恒等网格会沿用原字绘制，避免切片接缝。快门配置由工程控制，脚本只读取当前歌曲时间。详见[碎光与贯穿镜头](sdk-v2-p8-manual.md)。
 
 ## 15. 图片与 SVG 资源
 
@@ -5817,6 +5827,49 @@ sealed class TextWrite.MaterialLayer
 
 ```text
   value TextSurface = 10
+```
+
+### 20.20 SDK 2.9 新类型及扩展成员
+
+#### CapabilityNames
+
+```text
+  field const string VisualsReplacement = visuals.replacement
+```
+
+#### Mesh
+
+```text
+  method static Mesh2D Fragments(Rect2 bounds, int columns, int rows, ImmutableArray<Affine2> transforms, ImmutableArray<double> opacities = default)
+```
+
+#### Replacements
+
+```text
+  method bool IsGranted(TextTarget target)
+  property ImmutableArray<TextTarget> GrantedTargets { get; }
+```
+
+#### TextOutput
+
+```text
+  method void RequestReplacement(TextTarget target)
+```
+
+#### TextWrite.Replacement
+
+`RequestReplacement` 产生的写入记录，沿用 `TextWrite.Target`。构造由宿主控制。
+
+#### VisualFrame
+
+```text
+  property Replacements Replacements { get; }
+```
+
+#### VisualOutput
+
+```text
+  method void ReplaceWithMesh(TextTarget target, Mesh2D mesh, TextSurface surface)
 ```
 
 ## 21. 示例与源码索引

@@ -1,15 +1,15 @@
 # MKFX SDK v2 增强与优化计划
 
-**开发进度　P0～P7 已收官，当前 SDK 为 2.8.0。** SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
+**开发进度　P0～P8 已收官，当前 SDK 为 2.9.0。** SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
 
-**接手开发请先读[当前基线与后续路线](#handoff)。** 第 0 节记录启动增强计划时的历史问题。第 1～12 节含接口设计草图，已交付的名称与行为以 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)、[实现地图](../architecture/mkfx-sdk-v2.md)和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)为准。
+**接手开发请先读[P6～P8 交付记录](#p8-closure)。** 第 0 节记录启动增强计划时的历史问题。第 1～12 节含接口设计草图，已交付的名称与行为以 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)、[实现地图](../architecture/mkfx-sdk-v2.md)和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)为准。
 
 | 想做什么 | 从这里开始 |
 |---|---|
-| 继续 P6～P8，确认已完成项与回归用例 | [交接与开发顺序](#handoff) · [批次总览](#delivery) |
+| 复核 P6～P8 已完成项与回归用例 | [本轮交付](#p8-closure) · [P5 交接](#handoff) · [批次总览](#delivery) |
 | 追溯增强前的 SDK 2.0 问题 | [历史缺口](#gaps) |
 | 确认已锁定的版本、线性合成、范围与取舍 | [顶层架构决策](#architecture) · [原 v3 计划的取舍](#scope) |
-| 排期开工，查看 P0–P8 代码落点与验收标准 | [实施顺序与分批细则](#delivery) |
+| 查看 P0–P8 代码落点与验收标准 | [实施顺序与分批细则](#delivery) |
 | 按字错峰、沿笔画发射、弯曲或 2.5D 翻转 | [文字与轮廓](#geometry) · [变换与投影](#transforms) · [扫字与时钟](#sweep) |
 | 让纹理贴字、让光效平滑退出、连续调参 | [UV 与 Shader 输入](#shader) · [组合与冲突](#composition) · [材质与图](#materials) |
 | 画丝带、复用文字、制作音画联动与粒子 | [自由绘制与替换](#visuals) · [音频信号](#audio) · [粒子](#particles) · [自定义素材（已拆出）](#assets) |
@@ -17,6 +17,25 @@
 | 评审兼容性、协议与回归风险 | [交付检查](#checks) |
 
 文中 **库** 表示可复用的纯函数、曲线或 SkSL 模块，**API** 表示公开接口与宿主查询、声明或写入，**渲染** 表示几何、表面、合成或设备实现。需要媒体分析、编译器、工程存储或前端配合的部分在各批次中单独标明。
+
+---
+
+<a id="p8-closure"></a>
+
+## P6～P8 交付记录
+
+| 批次 | 作者参考与复盘 | App 集成分支 |
+| --- | --- | --- |
+| SDK 2.7.0 | [API](../style-reference/sdk-v2-p6-api.md) · [潮汐手测](../style-reference/sdk-v2-p6-manual.md) | `feat/sdk-v2-p6` |
+| SDK 2.8.0 | [API](../style-reference/sdk-v2-p7-api.md) · [回澜手测](../style-reference/sdk-v2-p7-manual.md) | `feat/sdk-v2-p7` |
+| SDK 2.9.0 | [API](../style-reference/sdk-v2-p8-api.md) · [碎光与三包镜头](../style-reference/sdk-v2-p8-manual.md) | `feat/sdk-v2-p8`，包含前两批和联调修复 |
+
+- 主音轨由 Worker 离线分析，独立二进制轨保存线性单侧频谱和 PCM 统计，覆盖当前 15 分钟媒体上限。Mel 频带、频谱特征和节奏事件由固定谱轨按需计算并在内存中共享。主音轨的视觉输入不随导出静音或音轨矩阵改变。
+- 显式切镜和工程边界截断残影与曝光。重装载只隔离相关对象，换句、导出分段和重开会话不额外裁剪曝光。原生透视绘制使用局部线性纹理，未裁剪平面通过角点导数计算密度上界。共享辉光捕获保持流式执行顺序，按深度分配合成位置。
+- Schema 39 仅支持当前版本。HTTP 1.77.0 与手写 TypeScript 同步工程设置、撤销和单次导出覆盖。主界面高级控件单独排期。产品版本及包格式保持不变。
+- DevKit 使用 `feat/sdk-v2-p6-p8`。示例分支 `feat/sdk-v2-p6-p8-studies` 在 `examples/resonance` 下提供 Tide、Echo、Shards。Shards 的 verify.json 显式开启 180°、8 样本。原有官方 SDK 2.0 样例按自身清单准入。
+- 回归入口为 `BackendRuntimeSpectrumInputTests`、`P8CompositeShotTests`、`P8CompositeExposureTests`、`ShutterRenderingTests` 与 `ZeroCopyAndTransparentExitRegressionTests`。透明确认使用实际 ProRes 编码和解码后的 alpha。分段验证以独立会话从目标绝对时刻起算，未拼接多个编码文件。
+- 在 Linux x64、Radeon 880M（RADV）下，用真实工程的隔离副本叠加六个实例。取 23.100、27.850、29.500、32.100、85.950、166.800、223.100 秒，比较顺播、逆序和乱序。1920×1080 与 960×540、普通与透明各三轮。关闭快门和 180° 八样本各测 84 帧，各有 56 次字节比对通过。1080p 峰值分别为 415,129,912 字节／32 张表面和 435,532,368 字节／47 张表面，沿用 512 MiB 额度。两轮总用时约 77 s 与 186 s，包含编译、会话重建、提取输出及并发回归负载，不能当作稳定帧率。
 
 ---
 

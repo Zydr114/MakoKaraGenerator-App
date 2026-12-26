@@ -2155,6 +2155,11 @@ type enum MakoKaraGenerator.Scripting.UniformValueKind : System.IComparable, Sys
   value Float4 = 3
   value Int = 4
   value Matrix3x3 = 6
+type static class MakoKaraGenerator.Scripting.V2.Animation
+  method static System.Double Enter(System.Int64 timeUs, System.Int64 revealTimeUs, System.Double durationMs, System.Double delayMs = 0)
+  method static System.Double Exit(System.Int64 timeUs, System.Int64 hideTimeUs, System.Double durationMs, System.Double delayMs = 0)
+  method static System.Double Progress(System.Int64 timeUs, System.Int64 startUs, System.Int64 endUs)
+  method static System.Int64 Since(System.Int64 timeUs, System.Int64 startUs)
 type sealed class MakoKaraGenerator.Scripting.V2.BaseTokenStyle : System.IEquatable<MakoKaraGenerator.Scripting.V2.BaseTokenStyle>
   ctor (MakoKaraGenerator.Scripting.BaseTokenTarget Target, MakoKaraGenerator.Scripting.StyleUpdate Update)
   method MakoKaraGenerator.Scripting.V2.BaseTokenStyle <Clone>$()
@@ -2693,6 +2698,14 @@ type sealed class MakoKaraGenerator.Scripting.V2.SourcePresentationSample : Syst
   property MakoKaraGenerator.Scripting.V2.SourcePresentationLoad Load { get; init; }
   property System.Double LayoutExitProgress { get; init; }
   property System.Int64 TimeUs { get; init; }
+type static class MakoKaraGenerator.Scripting.V2.Stagger
+  field const System.Int32 MaximumCount = 100000
+  method static System.Collections.Immutable.ImmutableArray<System.Int32> ByPosition(System.Collections.Immutable.ImmutableArray<System.Double> positions)
+  method static System.Collections.Immutable.ImmutableArray<System.Int32> CenterOut(System.Int32 count)
+  method static System.Collections.Immutable.ImmutableArray<System.Int32> EdgesIn(System.Int32 count)
+  method static System.Collections.Immutable.ImmutableArray<System.Int32> Forward(System.Int32 count)
+  method static System.Collections.Immutable.ImmutableArray<System.Int32> Random(System.Int32 count, MakoKaraGenerator.Scripting.DeterministicRandom random, System.String streamKey)
+  method static System.Collections.Immutable.ImmutableArray<System.Int32> Reverse(System.Int32 count)
 type sealed class MakoKaraGenerator.Scripting.V2.TextClusterGeometrySample : System.IEquatable<MakoKaraGenerator.Scripting.V2.TextClusterGeometrySample>
   ctor (MakoKaraGenerator.Scripting.V2.TextClusterTarget target, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.TokenId> ownerTokens, System.Int32 utf16Start, System.Int32 utf16Length, MakoKaraGenerator.Scripting.GeometrySample geometry)
   method MakoKaraGenerator.Scripting.V2.TextClusterGeometrySample <Clone>$()
@@ -3286,6 +3299,35 @@ type enum MakoKaraGenerator.Scripting.V2.VisualResourceKind : System.IComparable
   value None = 0
   value SvgAtlas = 2
   value SvgVector = 1
+type struct MakoKaraGenerator.Scripting.V2.Window : System.IEquatable<MakoKaraGenerator.Scripting.V2.Window>
+  ctor (System.Int64 startUs, System.Int64 durationUs)
+  method MakoKaraGenerator.Scripting.V2.WindowSample Sample(System.Int64 timeUs)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.Window other)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.Window> Fit(System.Collections.Immutable.ImmutableArray<System.Int32> ranks, System.Int64 durationUs, System.Int64 intervalUs)
+  method System.Double Normalize(System.Int64 timeUs)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.Window left, MakoKaraGenerator.Scripting.V2.Window right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.Window left, MakoKaraGenerator.Scripting.V2.Window right)
+  method virtual System.Boolean Equals(System.Object obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property System.Int64 DurationUs { get; }
+  property System.Int64 EndUs { get; }
+  property System.Int64 StartUs { get; }
+type enum MakoKaraGenerator.Scripting.V2.WindowPhase : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value Active = 1
+  value Completed = 2
+  value Waiting = 0
+type struct MakoKaraGenerator.Scripting.V2.WindowSample : System.IEquatable<MakoKaraGenerator.Scripting.V2.WindowSample>
+  ctor (MakoKaraGenerator.Scripting.V2.WindowPhase Phase, System.Double Progress)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.WindowSample other)
+  method System.Void Deconstruct(out MakoKaraGenerator.Scripting.V2.WindowPhase Phase, out System.Double Progress)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.WindowSample left, MakoKaraGenerator.Scripting.V2.WindowSample right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.WindowSample left, MakoKaraGenerator.Scripting.V2.WindowSample right)
+  method virtual System.Boolean Equals(System.Object obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.V2.WindowPhase Phase { get; init; }
+  property System.Double Progress { get; init; }
 type struct MakoKaraGenerator.Scripting.Vector2 : System.IEquatable<MakoKaraGenerator.Scripting.Vector2>
   ctor (System.Double x, System.Double y)
   method System.Boolean Equals(MakoKaraGenerator.Scripting.Vector2 other)

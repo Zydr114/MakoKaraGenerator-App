@@ -3,6 +3,10 @@ using MakoKaraGenerator.Core.Time;
 
 namespace MakoKaraGenerator.Application.Editing;
 
+/// <summary>工程快门作为单个字段组提交，以原设置和工作区代次校验并发编辑。</summary>
+public sealed record ProjectMotionBlurEditRequest(ProjectWorkspace ExpectedWorkspace, long ExpectedWorkspaceGeneration,
+    MotionBlurSettings ExpectedMotionBlur, MotionBlurSettings MotionBlur);
+
 /// <summary>画布宽高作为一个字段组验证与提交。</summary>
 /// <param name="ExpectedWorkspace">捕获输入的工作区实例。</param>
 /// <param name="ExpectedWorkspaceGeneration">捕获输入的工作区代次。</param>

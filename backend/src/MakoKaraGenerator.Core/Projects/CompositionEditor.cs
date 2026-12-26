@@ -59,6 +59,14 @@ public static class CompositionEditor
         return Replace(project, project.Composition with { BackgroundColor = color });
     }
 
+    /// <summary>整体替换工程快门设置。设置相同时保留原工程实例。</summary>
+    public static Project SetMotionBlur(Project project, MotionBlurSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(settings);
+        return Replace(project, project.Composition with { MotionBlur = settings });
+    }
+
     /// <summary>设置输出时长。</summary>
     /// <param name="project">原工程。</param>
     /// <param name="outputDurationUs">输出时长（微秒）；<see langword="null"/> 表示"尚未确定"。</param>

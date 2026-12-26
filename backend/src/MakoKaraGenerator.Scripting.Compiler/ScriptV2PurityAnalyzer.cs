@@ -277,6 +277,7 @@ public static partial class ScriptV2PurityAnalyzer
                     return item.SpecialType == SpecialType.System_Single || IsTrustedSdk(item)
                         && item.ContainingNamespace.ToDisplayString() == "MakoKaraGenerator.Scripting"
                         && item.Name is "Vector2" or "ColorRgba";
+                if (valueName is "Transform3D" or "Camera25D" or "ProjectedPoint25D") return true;
                 if (valueName is "AudioMix" or "AudioRhythm" or "AudioRhythmEvent" or "AudioSpectrumSample"
                     or "EmitterSource" or "RhythmEmissionPlan" or "Motion" or "SpriteSheet") return true;
                 if (valueName is "Animation" or "Window" or "WindowSample" or "Stagger") return true;

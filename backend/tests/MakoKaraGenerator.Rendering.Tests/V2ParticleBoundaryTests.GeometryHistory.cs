@@ -22,19 +22,25 @@ public sealed partial class V2ParticleBoundaryTests
                 }
                 public void Evaluate(in TextFrame f, PreparedEffect data, TextOutput output)
                 {
+                    foreach (var group in f.GroupGeometry)
+                        output.SetCamera(group.Target, Camera25D.Perspective(1.2));
                     foreach (var family in f.Geometry)
+                    {
+                        output.AppendTransform3D(family.WithRuby, Transform3D.RotateY(.15));
                         output.AppendTransform(family.WithRuby, Affine2.Translation(f.TimeUs / 100000.0, 0));
+                    }
                 }
                 public void EvaluateVisuals(in VisualFrame frame, PreparedEffect data, VisualOutput output)
                 {
                     foreach (var family in frame.FinalGeometry.Tokens)
                     {
                         var samples = frame.Geometry.SampleHistory(family.WithRuby, 3, 50000);
+                        if (!samples.IsEmpty) _ = samples[0].Project(samples[0].AdvanceBounds.Center).Depth;
                         if (!samples.IsEmpty) _ = frame.Geometry.At(frame.TimeUs - 50000, family.WithRuby);
                     }
                 }
             }
-            """, ["token.affine", "geometry.history"], ["tokenFamily"], "2.8.0");
+            """, ["token.affine", "geometry.history", "transform.25d"], ["tokenFamily", "group"], "2.8.0");
         var snapshot = ProjectSnapshot.FromProject(BoundaryProject() with
             { Effects = new([package], [Instance(package, "history-a"), Instance(package, "history-b")]) });
         var compiled = await Compile(snapshot);

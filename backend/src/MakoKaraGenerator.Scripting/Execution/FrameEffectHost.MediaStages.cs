@@ -26,6 +26,10 @@ internal sealed partial class FrameEffectHost
                 pure.Source.Indexes.SetQueryCancellation(token);
                 var scene = finalGeometry();
                 output.History = historyFactory?.Invoke(scene);
+                if (output.History is not null)
+                    output.AcceptsAfterimages = id => active.Definition.PackageDeclaration!.Outputs.Any(item =>
+                        item.Id == id.Value && item.Kind == "Overlay" && item.Target == "canvas"
+                        && item.Requires.Contains(CapabilityNames.VisualsAfterimages, StringComparer.Ordinal));
                 VisualFrame frame = new(pure.Source, timeUs, active.Definition.Binding, outputMode, scene, particles, media)
                     { History = output.History };
                 output.Scope = frame.FinalGeometry;

@@ -16,15 +16,7 @@ internal sealed partial class FrameEffectHost
         {
             using var measured = query.Budget.Measure();
             query.Budget.Check();
-            if (!query.TextFrames.TryGetValue(timeUs, out var frame))
-            {
-                query.Budget.Time(timeUs);
-                frame = Evaluate(timeUs, query.Request.OutputMode, query.Request.Target, diagnostics, token, anchorBudget: query.Budget);
-                long bytes = 1024L + frame.FinalGeometry.Sum(static t => 768L + t.Clusters.Length * 192L)
-                    + 512L * (frame.FinalLineGeometry.Length + frame.FinalMarkGeometry.Length + frame.FinalGroupGeometry.Length);
-                query.Particles.ReserveBytes(active.Pure.ParticleOwner!, bytes, query.Request.TimeUs);
-                query.TextFrames.Add(timeUs, frame);
-            }
+            var frame = V2AnchorFrame(active, timeUs, query, diagnostics, token);
             return FinalGeometryFor(active, frame);
         });
     }

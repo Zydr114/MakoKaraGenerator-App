@@ -9,16 +9,17 @@ public static partial class EffectPackageImageGraphs
 {
     private static readonly string[] ColorComponents = ["r", "g", "b", "a"];
     private static ImageGraphNode ReadNode(JsonElement item, string path, ImmutableDictionary<string, ShaderProgramDefinition> programs,
-        ImmutableArray<GraphInputDefinition>.Builder inputs)
+        ImmutableArray<GraphInputDefinition>.Builder inputs, Builtins builtins)
     {
         string id = RequiredText(item, "id", path), op = RequiredText(item, "op", path);
-        string[] fields = op switch
+        string[]? fields = op switch
         {
             "RuntimeShader" => ["program", "children", "uniforms", "outputType"], "Blur" => ["input", "sigmaPx"],
             "Mask" => ["color", "coverage"], "Transform" => ["input", "matrix", "outputBounds"],
             "Blend" => ["foreground", "background", "mode"],
-            _ => throw Error("UnsupportedGraphOperation", path + ".op", "操作不属于图 v1。"),
+            _ => Builtins.Fields(op),
         };
+        if (fields is null) throw Error("UnsupportedGraphOperation", path + ".op", "未知图操作。");
         Keys(item, path, ["id", "op", "bounds", "edge", .. fields], op == "RuntimeShader" ? ["format", "resolutionScale"] : []);
         var bound = item.GetProperty("bounds"); Keys(bound, path + ".bounds", ["expandPx", "maxExpandPx", "maxSampleOffsetPx"], []);
         var edge = RequiredText(item, "edge", path) switch
@@ -39,13 +40,14 @@ public static partial class EffectPackageImageGraphs
                 var rect = Components(item.GetProperty("outputBounds"), path + ".outputBounds", 4);
                 return new ImageGraphNode.Transform(id, Ref("input"), new(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]),
                     new(rect[0], rect[1], rect[2], rect[3]), bounds);
-            default:
+            case "Blend":
                 var mode = RequiredText(item, "mode", path) switch
                 {
                     "sourceOver" => GraphBlendMode.SourceOver, "plus" => GraphBlendMode.Plus, "multiply" => GraphBlendMode.Multiply,
                     _ => throw Error("InvalidGraphBlend", path + ".mode", "未知混合方式。"),
                 };
                 return new ImageGraphNode.Blend(id, Ref("foreground"), Ref("background"), mode, bounds);
+            default: return builtins.Read(item, path, id, op, bounds);
         }
     }
 

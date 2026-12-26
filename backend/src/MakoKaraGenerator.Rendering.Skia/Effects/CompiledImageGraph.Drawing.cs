@@ -8,7 +8,7 @@ public sealed partial class CompiledImageGraph
 {
     private SkiaGraphSurface DrawNode(ImageGraphNode node, GraphRect shape, ImageGraphFrameContext frame,
         Dictionary<GraphReference, SkiaGraphSurface> inputs, Dictionary<string, ResolvedGraphTransform> transforms,
-        ImageSurfaceBudgetFrame resources, CancellationToken cancellationToken)
+        ImageSurfaceBudgetFrame resources, TextureInputs? textures, CancellationToken cancellationToken)
     {
         ShaderSurfaceKind kind = Plan.Types[GraphReference.Node(node.Id)];
         if (node is ImageGraphNode.RuntimeShader runtime)
@@ -18,7 +18,8 @@ public sealed partial class CompiledImageGraph
             {
                 foreach (var pair in runtime.Children)
                 {
-                    var surface = inputs[pair.Value]; var shader = InputShader(surface, node.Bounds.Edge);
+                    var surface = textures?.GetValueOrDefault((runtime.Id, pair.Key)) ?? inputs[pair.Value];
+                    var shader = InputShader(surface, node.Bounds.Edge);
                     owned.Add(shader); children.Add(pair.Key, new(shader, surface.Kind));
                 }
                 using var native = _programs[runtime.ProgramId].CreateShader(ImageGraphBindings.Uniforms(runtime, Plan, frame), children, cancellationToken);

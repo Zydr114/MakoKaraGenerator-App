@@ -109,17 +109,19 @@ public sealed partial class CompiledImageGraph : IDisposable
             }
             foreach (var reference in _activeInputReferences) surfaces.Add(reference, ResolveInput(declarations[reference.Id], frame, inputs, cancellationToken));
             var uses = new Dictionary<GraphReference, int>(_useCounts);
-            var peaks = Preflight(frame, surfaces, ordered, shapes, uses, transforms, cancellationToken);
-            ImageSurfaceReservations? inputReservations = resources.BorrowInputs(surfaces.Values);
+            using var textures = ResolveTextures(frame, cancellationToken);
+            var peaks = Preflight(frame, surfaces, ordered, shapes, uses, transforms, textures, cancellationToken);
+            IEnumerable<SkiaGraphSurface> allInputs = textures is null ? surfaces.Values : surfaces.Values.Concat(textures.Values);
+            ImageSurfaceReservations? inputReservations = resources.BorrowInputs(allInputs);
             var owned = new HashSet<SkiaGraphSurface>();
             try
             {
-                var distinct = surfaces.Values.DistinctBy(surface => surface.Image.Handle).ToArray();
+                var distinct = allInputs.DistinctBy(surface => surface.Image.Handle).ToArray();
                 resources.CheckAdditional(peaks.Surfaces - distinct.Length, peaks.Bytes - distinct.Sum(Bytes), "ExecuteImageGraphPeak");
                 foreach (var node in ordered)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    SkiaGraphSurface output = DrawNode(node, shapes[node.Id], frame, surfaces, transforms, resources, cancellationToken);
+                    SkiaGraphSurface output = DrawNode(node, shapes[node.Id], frame, surfaces, transforms, resources, textures, cancellationToken);
                     owned.Add(output); surfaces.Add(GraphReference.Node(node.Id), output);
                     foreach (var reference in ImageGraphCompiler.References(node))
                         if (--uses[reference] == 0 && !reference.IsInput)
@@ -270,19 +272,22 @@ public sealed partial class CompiledImageGraph : IDisposable
 
     private (int Surfaces, long Bytes) Preflight(ImageGraphFrameContext frame, Dictionary<GraphReference, SkiaGraphSurface> inputs, ImageGraphNode[] nodes,
         Dictionary<string, GraphRect> shapes, Dictionary<GraphReference, int> useCounts,
-        Dictionary<string, ResolvedGraphTransform> transforms, CancellationToken cancellationToken)
+        Dictionary<string, ResolvedGraphTransform> transforms, TextureInputs? textures, CancellationToken cancellationToken)
         => PreflightLayout(frame, inputs.ToDictionary(pair => pair.Key,
             pair => new BudgetInput(pair.Value.Image.Handle, pair.Value.Descriptor, Bytes(pair.Value))),
-            nodes, shapes, useCounts, transforms, cancellationToken);
+            nodes, shapes, useCounts, transforms, textures, cancellationToken);
 
     // Shared lifetime arithmetic for real Execute inputs and zero-allocation
     // empty-group admission layouts. No native image or surface is fabricated.
     private (int Surfaces, long Bytes) PreflightLayout(ImageGraphFrameContext frame,
         Dictionary<GraphReference, BudgetInput> inputs, ImageGraphNode[] nodes,
         Dictionary<string, GraphRect> shapes, Dictionary<GraphReference, int> useCounts,
-        Dictionary<string, ResolvedGraphTransform> transforms, CancellationToken cancellationToken)
+        Dictionary<string, ResolvedGraphTransform> transforms, TextureInputs? textures, CancellationToken cancellationToken)
     {
-        var distinct = inputs.Values.DistinctBy(input => input.Identity).ToArray();
+        IEnumerable<BudgetInput> allInputs = inputs.Values;
+        if (textures is not null)
+            allInputs = allInputs.Concat(textures.Values.Select(value => new BudgetInput(value.Image.Handle, value.Descriptor, Bytes(value))));
+        var distinct = allInputs.DistinctBy(input => input.Identity).ToArray();
         long bytes = distinct.Sum(input => input.Bytes); int count = distinct.Length, peakCount = count; long peakBytes = bytes;
         var uses = new Dictionary<GraphReference, int>(useCounts); var activeBytes = new Dictionary<GraphReference, long>();
         // 输入由调用者拥有，在整个执行期间仍活动；节点在最后使用后及时释放。

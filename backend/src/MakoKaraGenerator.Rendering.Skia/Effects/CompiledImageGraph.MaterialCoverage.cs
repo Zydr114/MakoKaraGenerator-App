@@ -22,7 +22,7 @@ public sealed partial class CompiledImageGraph
             var ordered = _activeNodes;
             var transforms = ResolveTransforms(frame, ordered, cancellationToken);
             var shapes = Shapes(frame, ordered, transforms, cancellationToken);
-            var peaks = Preflight(frame, [], ordered, shapes, _useCounts, transforms, cancellationToken);
+            var peaks = Preflight(frame, [], ordered, shapes, _useCounts, transforms, null, cancellationToken);
             try { resources.CheckAdditional(peaks.Surfaces, peaks.Bytes, "ExecuteImageGraphPeak"); }
             catch (ImageSurfaceBudgetException) { return false; }
             return true;

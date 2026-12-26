@@ -76,7 +76,8 @@ public sealed partial class CompiledImageGraph
             var input = inputs.Single().Value; CheckBudget(1, input.Bytes); return;
         }
         var ordered = _activeNodes;
+        using var textures = ResolveTextures(frame, cancellationToken);
         _ = PreflightLayout(frame, inputs, ordered, shapes,
-            _useCounts, transforms, cancellationToken);
+            _useCounts, transforms, textures, cancellationToken);
     }
 }

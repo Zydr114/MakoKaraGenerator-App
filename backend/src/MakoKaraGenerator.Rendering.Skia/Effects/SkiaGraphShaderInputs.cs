@@ -7,6 +7,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 // 非线性变形只在具体节点读取源坐标时才申请映射表，表的预留与 shader 一起释放。
 internal sealed record SkiaGraphShaderInputs : GraphShaderInputs
 {
+    internal Core.Media.AudioSpectrumTrack? AudioSpectrum { get; init; }
     internal Func<ImageSurfaceBudgetFrame, CancellationToken, (SKShader Shader, IDisposable? Reservation)>? CreateLocalMap { get; init; }
     internal Func<ImageSurfaceBudgetFrame, CancellationToken, (SKShader Shader, IDisposable? Reservation)>? CreateGlyphMap { get; init; }
 }

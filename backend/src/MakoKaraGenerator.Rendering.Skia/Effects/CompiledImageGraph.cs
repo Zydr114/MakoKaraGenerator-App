@@ -103,7 +103,12 @@ public sealed partial class CompiledImageGraph : IDisposable
             var transforms = ResolveTransforms(frame, ordered, cancellationToken);
             var shapes = Shapes(frame, ordered, transforms, cancellationToken);
             var declarations = _declarations;
-            foreach (string key in inputs.Keys) if (!declarations.ContainsKey(key)) throw Error("GraphInputUnknown", "inputs." + key, "输入未声明。");
+            foreach (string key in inputs.Keys)
+            {
+                if (!declarations.TryGetValue(key, out var declaration)) throw Error("GraphInputUnknown", "inputs." + key, "输入未声明。");
+                if (Plan.NeedsAudioSpectrum && InputSource(declaration, frame) is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram)
+                    throw Error("AudioInputOverrideForbidden", "inputs." + key, "频谱输入不能由外部图像覆盖。");
+            }
             var backgrounds = _backgroundInputs;
             if (frame.Transparent && backgrounds.Length > 0) return Bypass(backgrounds, "TransparentBackgroundDependency");
             // 不透明却缺必需背景媒体（未设置、文件丢失、该时刻无帧）：与透明输出同走旁路，不让整帧失败。
@@ -118,10 +123,24 @@ public sealed partial class CompiledImageGraph : IDisposable
                 var borrowed = resources.BorrowInputs([original]);
                 return new(Plan, original, null, false, false, frame, [.. skipped.Select(input => new ImageGraphBypassDiagnostic(Plan.Definition.Id, input.Id, reason))], 1, Bytes(original), borrowed, AcquireDeviceLease());
             }
-            foreach (var reference in _activeInputReferences) surfaces.Add(reference, ResolveInput(declarations[reference.Id], frame, inputs, cancellationToken));
+            // 频谱先按真实布局参与峰值预检，通过后再访问轨道及设备。未执行节点和旁路均无上传。
+            List<(GraphReference Reference, GraphInputSource Source)>? audio = null;
+            foreach (var reference in _activeInputReferences)
+            {
+                var declaration = declarations[reference.Id];
+                if (Plan.NeedsAudioSpectrum && InputSource(declaration, frame) is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram)
+                    (audio ??= []).Add((reference, InputSource(declaration, frame)));
+                else surfaces.Add(reference, ResolveInput(declaration, frame, inputs, cancellationToken));
+            }
             var uses = new Dictionary<GraphReference, int>(_useCounts);
             using var textures = ResolveTextures(frame, cancellationToken);
-            var peaks = Preflight(frame, surfaces, ordered, shapes, uses, transforms, textures, cancellationToken);
+            var peaks = Preflight(frame, surfaces, ordered, shapes, uses, transforms, textures, cancellationToken, audio);
+            if (audio is not null)
+            {
+                var track = ((SkiaGraphShaderInputs)frame.ShaderInputs!).AudioSpectrum!;
+                foreach (var (reference, source) in audio)
+                    surfaces.Add(reference, resources.AudioTextures.Get(_device, track, frame.TimeUs, source, cancellationToken));
+            }
             IEnumerable<SkiaGraphSurface> allInputs = textures is null ? surfaces.Values : surfaces.Values.Concat(textures.Values);
             ImageSurfaceReservations? inputReservations = resources.BorrowInputs(allInputs);
             var owned = new HashSet<SkiaGraphSurface>();
@@ -204,12 +223,14 @@ public sealed partial class CompiledImageGraph : IDisposable
             { Draw(canvas, shape, belowShader); Draw(canvas, shape, outputShader, SKBlendMode.SrcOver, opacity); }, resources, cancellationToken);
         }
     }
+    private static GraphInputSource InputSource(GraphInputDefinition declaration, ImageGraphFrameContext frame)
+        => declaration.ChoiceParameter is { } parameter ? declaration.Choices[frame.Parameters.GetEnum(parameter)] : declaration.Source;
     private SkiaGraphSurface ResolveInput(GraphInputDefinition declaration, ImageGraphFrameContext frame, IReadOnlyDictionary<string, SkiaGraphInput> inputs, CancellationToken cancellationToken)
     {
         if (!inputs.TryGetValue(declaration.Id, out var input) || input == null)
             throw Error(declaration.Required ? "GraphRequiredInputUnavailable" : "GraphOptionalInputPolicyPending", "inputs." + declaration.Id,
                 declaration.Required ? "必需的真实输入缺失，不伪造空图像。" : "可选输入缺失策略尚待用户确认。");
-        var source = declaration.ChoiceParameter is { } parameter ? declaration.Choices[frame.Parameters.GetEnum(parameter)] : declaration.Source;
+        var source = InputSource(declaration, frame);
         // 可选背景媒体缺失时宿主以工程底色代替（见 SkiaRenderPipeline.BackgroundInput）。
         bool colorForMedia = !declaration.Required && source == GraphInputSource.BackgroundMedia && input.Source == GraphInputSource.BackgroundColor;
         if (input.Source != source && !colorForMedia || (source == GraphInputSource.ResourceImage && input.ResourceId != declaration.ResourceId))
@@ -292,12 +313,28 @@ public sealed partial class CompiledImageGraph : IDisposable
     }
     private sealed record BudgetInput(object Identity, GraphSurfaceDescriptor Descriptor, long Bytes);
 
+    private BudgetInput AudioLayout(ImageGraphFrameContext frame, GraphInputDefinition declaration, GraphInputSource source)
+    {
+        if (frame.ShaderInputs is not SkiaGraphShaderInputs { AudioSpectrum: not null })
+            throw Error(declaration.Required ? "GraphRequiredInputUnavailable" : "GraphOptionalInputPolicyPending",
+                "inputs." + declaration.Id, "没有可用的主音轨频谱，不能以静音代替。");
+        var layout = new AudioTextureLayout(source);
+        if (AudioTextureLayout.Width > Plan.Budget.MaximumPixelDimension || layout.Height > Plan.Budget.MaximumPixelDimension)
+            throw Error("GraphSurfaceDimensionExceeded", "inputs." + declaration.Id, "频谱输入尺寸超过图预算。");
+        return new(source, layout.Descriptor, layout.Bytes);
+    }
+
     private (int Surfaces, long Bytes) Preflight(ImageGraphFrameContext frame, Dictionary<GraphReference, SkiaGraphSurface> inputs, ImageGraphNode[] nodes,
         Dictionary<string, GraphRect> shapes, Dictionary<GraphReference, int> useCounts,
-        Dictionary<string, ResolvedGraphTransform> transforms, TextureInputs? textures, CancellationToken cancellationToken)
-        => PreflightLayout(frame, inputs.ToDictionary(pair => pair.Key,
-            pair => new BudgetInput(pair.Value.Image.Handle, pair.Value.Descriptor, Bytes(pair.Value))),
-            nodes, shapes, useCounts, transforms, textures, cancellationToken);
+        Dictionary<string, ResolvedGraphTransform> transforms, TextureInputs? textures, CancellationToken cancellationToken,
+        List<(GraphReference Reference, GraphInputSource Source)>? audio = null)
+    {
+        var layouts = inputs.ToDictionary(pair => pair.Key, pair => new BudgetInput(pair.Value.Image.Handle, pair.Value.Descriptor, Bytes(pair.Value)));
+        if (audio is not null)
+            foreach (var (reference, source) in audio)
+                layouts.Add(reference, AudioLayout(frame, _declarations[reference.Id], source));
+        return PreflightLayout(frame, layouts, nodes, shapes, useCounts, transforms, textures, cancellationToken);
+    }
 
     // Shared lifetime arithmetic for real Execute inputs and zero-allocation
     // empty-group admission layouts. No native image or surface is fabricated.

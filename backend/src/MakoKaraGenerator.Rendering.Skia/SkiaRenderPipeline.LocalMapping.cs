@@ -14,7 +14,9 @@ public sealed partial class SkiaRenderPipeline
         CompiledImageGraphDefinition plan, SceneCaptureTarget target, EffectInstanceId? owner, bool? ruby = null)
     {
         var space = plan.Definition.Space;
-        if (space == GraphCoordinateSpace.Canvas && !plan.NeedsShaderInputs) return frame;
+        var spectrum = plan.NeedsAudioSpectrum ? request.Project.AudioSpectrum : null;
+        if (space == GraphCoordinateSpace.Canvas && !plan.NeedsShaderInputs)
+            return spectrum is null ? frame : frame with { ShaderInputs = new SkiaGraphShaderInputs { AudioSpectrum = spectrum } };
         var prepared = request.PreparedFrame!;
         TokenGeometrySample? token = target switch
         {
@@ -67,6 +69,7 @@ public sealed partial class SkiaRenderPipeline
             ? SkiaSceneGeometry.LineBaseStyle(request.Project.LyricStyle, lyric, scene.Branch).FontSizePx : request.Project.LyricStyle.FontSizePx;
         var inputs = new SkiaGraphShaderInputs
         {
+            AudioSpectrum = spectrum,
             CanvasToLocal = new(inverse.A, inverse.B, inverse.C, inverse.D, inverse.Tx, inverse.Ty),
             TargetBounds = Box(anchor), LineBounds = Box(line?.BaseGeometry.AdvanceBounds ?? rect),
             TokenBounds = Box(token?.BaseGeometry.AdvanceBounds ?? rect), InkBounds = Box(local ?? rect),

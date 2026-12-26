@@ -111,13 +111,15 @@ public sealed class GraphPixelCheckModeTests
         public int Submits { get; private set; }
         public int SubmitsWithoutWait { get; private set; }
         public int Surfaces { get; private set; }
+        public int TextureUploads { get; private set; }
+        public int Rasterizations { get; private set; }
         public object SynchronizationRoot => _inner.SynchronizationRoot;
         public SkiaRenderDeviceInfo Info => _inner.Info;
         public SKSurface CreateSurface(SKImageInfo imageInfo) { Surfaces++; return _inner.CreateSurface(imageInfo); }
         public void FlushAndSubmit(SKSurface surface) { Submits++; _inner.FlushAndSubmit(surface); }
         public void SubmitWithoutWait(SKSurface surface) { SubmitsWithoutWait++; _inner.SubmitWithoutWait(surface); }
-        public SKImage? RasterizeImage(SKImage image) => _inner.RasterizeImage(image);
-        public SKImage? CreateTextureImage(SKImage image, bool mipmapped) => _inner.CreateTextureImage(image, mipmapped);
+        public SKImage? RasterizeImage(SKImage image) { Rasterizations++; return _inner.RasterizeImage(image); }
+        public SKImage? CreateTextureImage(SKImage image, bool mipmapped) { TextureUploads++; return _inner.CreateTextureImage(image, mipmapped); }
         public bool ReadPixels(SKSurface surface, SKImageInfo imageInfo, IntPtr destination, int rowBytes)
             => _inner.ReadPixels(surface, imageInfo, destination, rowBytes);
         public bool ReadPixels(SKImage image, SKImageInfo imageInfo, IntPtr destination, int rowBytes)

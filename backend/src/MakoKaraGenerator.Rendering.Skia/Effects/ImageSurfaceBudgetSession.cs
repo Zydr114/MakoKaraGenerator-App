@@ -199,6 +199,8 @@ public sealed class ImageSurfaceBudgetFrame : IDisposable
     private readonly ImageSurfaceBudgetSession _session;
     private readonly object _reclaimGate = new();
     private readonly List<ReclaimableRegistration> _reclaimable = [];
+    private AudioGraphTextures? _audio;
+    internal AudioGraphTextures AudioTextures => _audio ??= new(this);
     internal ImageSurfaceBudgetFrame(ImageSurfaceBudgetSession session) => _session = session;
     internal ImageSurfaceBudgetSession Session => _session;
     internal bool Closed { get; set; }
@@ -274,7 +276,7 @@ public sealed class ImageSurfaceBudgetFrame : IDisposable
         catch { foreach (var lease in leases) lease.Dispose(); throw; }
     }
     /// <summary>停止本帧的新申请；已有产物的预留保持有效。</summary>
-    public void Dispose() { _session.Close(this); ReclaimRetained(); }
+    public void Dispose() { _session.Close(this); _audio?.Dispose(); ReclaimRetained(); }
 }
 
 internal sealed class ImageSurfaceReservation(ImageSurfaceBudgetSession session, ImageSurfaceBudgetSession.Allocation allocation, ImageSurfaceBudgetFrame frame) : IDisposable

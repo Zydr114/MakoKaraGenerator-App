@@ -79,6 +79,8 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
                     ? declaration.Choices[binding.Binding.Parameters.GetEnum(choice)] : declaration.Source;
                 if (SceneCaptureChannels.IsSupported(source))
                     throw new PreparedFrameException("CaptureInputOverrideForbidden", "真实目标捕获输入不能由外部图片覆盖：" + id);
+                if (source is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram)
+                    throw new PreparedFrameException("AudioInputOverrideForbidden", "主音轨频谱只能由宿主提供：" + id);
             }
             Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
             Dictionary<GraphInputSource, SkiaGraphSurface?> reused = [];

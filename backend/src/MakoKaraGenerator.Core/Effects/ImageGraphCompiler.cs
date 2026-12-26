@@ -48,11 +48,14 @@ public sealed class CompiledImageGraphDefinition
         var used = nodes.OfType<ImageGraphNode.RuntimeShader>().Select(node => programs[node.ProgramId]).ToArray();
         NeedsLocalMapping = used.Any(program => program.Expansion?.NeedsLocal == true);
         NeedsShaderInputs = used.Any(program => !program.AutomaticInputs.IsEmpty);
+        NeedsAudioSpectrum = definition.Inputs.Any(input => input.Source is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram
+            || input.Choices.ContainsValue(GraphInputSource.AudioSpectrum) || input.Choices.ContainsValue(GraphInputSource.AudioSpectrogram));
     }
     /// <summary>是否使用变形前局部坐标。</summary>
     public bool NeedsLocalMapping { get; }
     /// <summary>是否使用时间、几何、扫字等宿主自动输入。</summary>
     public bool NeedsShaderInputs { get; }
+    internal bool NeedsAudioSpectrum { get; }
     /// <summary>原不可变定义。</summary>
     public ImageGraphDefinition Definition { get; }
     /// <summary>所有节点的确定性拓扑顺序。</summary>

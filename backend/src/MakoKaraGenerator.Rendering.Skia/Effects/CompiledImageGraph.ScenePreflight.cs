@@ -50,9 +50,11 @@ public sealed partial class CompiledImageGraph
         foreach (var declaration in declarations)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var source = declaration.ChoiceParameter is { } choice ? declaration.Choices[frame.Parameters.GetEnum(choice)] : declaration.Source;
+            var source = InputSource(declaration, frame);
             BudgetInput layout;
-            if (source == GraphInputSource.ResourceImage)
+            if (source is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram)
+                layout = AudioLayout(frame, declaration, source);
+            else if (source == GraphInputSource.ResourceImage)
             {
                 var surface = resourceImages[declaration.Id].Surface;
                 layout = new(surface.Image.Handle, surface.Descriptor, Bytes(surface));

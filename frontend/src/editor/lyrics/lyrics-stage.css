@@ -1358,3 +1358,39 @@
 .mode-edit .st-dots { display: none; }
 .mode-edit .st-ruby { margin-bottom: 1px; color: var(--stage-ink2); }
 .mode-edit .stage-inline-editor { user-select: text; }
+
+/* 舞台提示与精确时间区分离，拍点变化不移动编辑控件和时间轴。 */
+.stage-cue {
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 24px);
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+.stage-cue .sf-live-pill {
+  font-size: var(--fs);
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 20px;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.stage-cue kbd {
+  font: var(--fw-semibold) var(--fs) var(--font);
+  background: var(--stage-high);
+  color: var(--stage-ink);
+  border: 1px solid var(--stage-line);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.stage-cue .sf-live-pill > b, .stage-cue b {
+  font-size: var(--fs-lg);
+}
+.st-dot.dot-next { color: var(--stage-ink); font-size: var(--fs-sm); }
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .dot-next { visibility: hidden; }
+.sf-hints > span { white-space: nowrap; }

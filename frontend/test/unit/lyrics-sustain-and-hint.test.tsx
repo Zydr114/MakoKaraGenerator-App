@@ -415,19 +415,19 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
     return host;
   }
 
-  it('开启提示器时不附加 hide-next-beat-hint，关闭后仅隐藏画布淡色框并保留底栏下一拍文字提示', () => {
+  it('开启提示器时不附加 hide-next-beat-hint，关闭后仅隐藏画布淡色框并保留舞台下一拍文字提示', () => {
     const shown = mountStage(true, true);
     const shownShell = shown.querySelector('.lyrics-stage-shell')!;
     expect(shownShell.classList.contains('has-open-beat')).toBe(true);
     expect(shownShell.classList.contains('hide-next-beat-hint')).toBe(false);
-    expect(shown.querySelector('.stage-footer')?.textContent).toContain('→ 下一拍 に');
+    expect(shown.querySelector('.stage-cue')?.textContent).toContain('→ 下一拍 に');
     expect(shown.querySelector('.stage-footer')?.textContent).toContain('连打 / 长按收尾');
 
     const hidden = mountStage(false, false);
     const hiddenShell = hidden.querySelector('.lyrics-stage-shell')!;
     expect(hiddenShell.classList.contains('has-open-beat')).toBe(true);
     expect(hiddenShell.classList.contains('hide-next-beat-hint')).toBe(true);
-    expect(hidden.querySelector('.stage-footer')?.textContent).toContain('→ 下一拍 に');
+    expect(hidden.querySelector('.stage-cue')?.textContent).toContain('→ 下一拍 に');
     expect(hidden.querySelector('.stage-footer')?.textContent).not.toContain('长按收尾');
   });
 });

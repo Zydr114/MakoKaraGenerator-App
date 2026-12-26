@@ -1088,10 +1088,11 @@ export function Workspace(props: {
           loopLine={loopLine}
           onLoopLine={setLoopLine}
           loopAvailable={loopAvailable}
-          help="Space 播放/暂停 · Q/W 调速 · Z/X 快退/快进 · 滚轮缩放波形"
+          lyricsMode={mode}
+          keymapOverrides={prefs.keymapOverrides}
         />
       ) : null,
-    [audio, loopLine, loopAvailable],
+    [audio, loopLine, loopAvailable, mode, prefs.keymapOverrides],
   );
   const supportsShiftLine = session.supportsCommand('lyrics.shiftLine');
   const supportsRubySegmentTimes = session.supportsCommand('lyrics.setRubySegmentTimes');
@@ -1192,6 +1193,8 @@ export function Workspace(props: {
               stageFontSize={prefs.stageFontSize}
               showNextBeatHint={prefs.showNextBeatHint}
               holdToClose={prefs.holdToClose}
+              keymapOverrides={prefs.keymapOverrides}
+              tagOffsetMs={prefs.tagOffsetMs}
               openBeat={openBeat}
               recovering={recovering}
               unannotatedTokenIds={unannotatedTokenIds}

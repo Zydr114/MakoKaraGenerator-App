@@ -43,18 +43,18 @@ async function click(label: string) {
 async function toolbar(mode: 'timing' | 'edit', update = vi.fn()) {
   const noop = () => {};
   const session = { supportsCommand: () => true } as unknown as EditorSession;
-  const state = { lines: [] } as unknown as EditorState;
+  const state = { lines: [], summary: { isReadOnly: false } } as unknown as EditorState;
   await act(async () => {
     root.render(
       <LyricsToolbar session={session} state={state} mode={mode} onModeChange={noop} selectedLine={undefined}
         dictStatus={{ installed: false, backend: 'none' }} furiganaBusy={false} languages={{}} onLanguage={noop}
-        onPrepare={noop} onSplit={noop} prefs={prefs} feedback={new TapFeedback()} onUpdatePrefs={update}
-        onAutoFurigana={noop} unannotatedSpots={[{ lineId: '1', lineIndex: 0, surface: '星', reason: 'oov' }]}
+        onApplyPhonetics={noop} prefs={prefs} feedback={new TapFeedback()} onUpdatePrefs={update}
+        unannotatedSpots={[{ lineId: '1', lineIndex: 0, surface: '星', reason: 'oov' }]}
         onJumpNextUnannotated={noop} onDismissUnannotated={noop} onOpenDictManager={noop}
         onResplitLine={noop} onResplitBranch={noop} onFillMissingTimes={noop}
         onClearLineTokenTimesOnly={noop} onClearLineTiming={noop} onClearBranchTiming={noop}
         appearance={null} orchestration={null} onOpenPage={noop} performerScopes={[]}
-        performerEntry={null} closePerformerEntry={noop} onUndo={noop} />
+        performerEntry={null} closePerformerEntry={noop} />
     );
   });
 }

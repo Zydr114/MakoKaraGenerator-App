@@ -10,6 +10,7 @@ import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button as AriaButton } from 'react-aria-components';
 import { Button, IconButton } from '../ui/Button';
 import { confirmAction } from '../ui/dialogs';
+import { applyWithUndo } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { ContextMenu, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger } from '../ui/Menu';
@@ -43,7 +44,6 @@ export const LinePane = memo(function LinePane(props: {
   state: EditorState;
   selectedLineId?: string | undefined;
   mode: LyricsWorkMode;
-  onUndo: () => void;
   actions: LineActions;
   onOpenLineRuby: (lineId: string, tokenId: string) => void;
   appearance?: AppearanceStore | null;
@@ -80,9 +80,9 @@ export const LinePane = memo(function LinePane(props: {
     const ok = await confirmAction({ headline: `删除 ${ids.length} 行？`, description: `${batchHistoryText(ids.length)}。`, confirmText: '删除', danger: true });
     if (!ok) return;
     setRemoving(`正在删除 ${ids.length} 行`);
-    let result: Awaited<ReturnType<EditorSession['applyEdits']>>;
+    let result: Awaited<ReturnType<typeof applyWithUndo>>;
     try {
-      result = await session.applyEdits(ids.map((lineId) => ({ type: 'lyrics.removeLine', target: { branchId: state.branchId, lineId } })));
+      result = await applyWithUndo(session, ids.map((lineId) => ({ type: 'lyrics.removeLine', target: { branchId: state.branchId, lineId } })));
     } finally {
       setRemoving(null);
       setMarked(new Set());
@@ -91,7 +91,7 @@ export const LinePane = memo(function LinePane(props: {
     if (applied === 0) return;
     if (applied < ids.length) toast(`已删除 ${applied} 行，其余 ${ids.length - applied} 行未删除`);
     else if (batches > 1) toast(`已删除 ${applied} 行（${batches} 条历史）`);
-    else toast(`已删除 ${applied} 行`, { label: '撤销', run: props.onUndo });
+    else toast(`已删除 ${applied} 行`, result.undo);
   };
 
   const branches = state.branches ?? [];

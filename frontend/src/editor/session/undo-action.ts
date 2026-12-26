@@ -1,4 +1,4 @@
-import type { Revision } from '../../protocol';
+import type { ProjectEditCommand, Revision } from '../../protocol';
 import type { EditorSession } from './editor-session';
 
 /** 短期反馈只允许撤销生成它的那次修改。队列发出时还要再检查一次，防止插队。 */
@@ -14,4 +14,16 @@ export function undoAction(session: EditorSession, revision: Revision, label = '
       void session.undo({ guard: current => current === revision });
     },
   };
+}
+
+/** 只有一个实际改变工程的回执时才展示单步恢复，不能把多批修改当成一条历史。 */
+export async function applyWithUndo(session: EditorSession, edits: readonly ProjectEditCommand[]) {
+  let changedRevision: Revision | undefined;
+  const result = await session.applyEdits(edits, {
+    onReceipt: receipt => {
+      if (receipt.changed && receipt.canUndo) changedRevision = receipt.projectRevision;
+    },
+  });
+  const undo = result.batches === 1 && changedRevision !== undefined ? undoAction(session, changedRevision) : undefined;
+  return { ...result, undo };
 }

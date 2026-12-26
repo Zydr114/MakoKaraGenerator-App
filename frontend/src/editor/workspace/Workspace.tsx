@@ -4,6 +4,7 @@ import type { AppearanceStore } from '../appearance/appearance-store';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
+import { clearTiming } from '../lyrics/clear-timing';
 import { DictionaryManagerDialog } from '../lyrics/DictionaryManagerDialog';
 import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
 import { useLineActions } from '../lyrics/line-actions';
@@ -28,7 +29,7 @@ import {
 } from '../lyrics/timing-keymap';
 import '../lyrics/lyrics-stage.css';
 import { estimateLineTimes, estimateResultText } from '../model/estimate-timing';
-import { undoAction } from '../session/undo-action';
+import { applyWithUndo, undoAction } from '../session/undo-action';
 import { buildBranchTracks } from '../model/branch-tracks';
 import { followSpans } from '../model/line-tracks';
 import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
@@ -203,7 +204,7 @@ export function Workspace(props: {
     stableSummaryDocRef.current = docState;
     return docState;
   }, [docState]);
-  const { actions, dialogs } = useLineActions(session, props.onUndo);
+  const { actions, dialogs } = useLineActions(session);
 
   const [mode, setMode] = useState<LyricsWorkMode>('timing');
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
@@ -969,7 +970,9 @@ export function Workspace(props: {
 
   const handleClearLineTiming = useCallback(
     async (line: EditorLine, keepLineTime: boolean) => {
-      const lineNum = session.state.lines.findIndex((l) => l.id === line.id) + 1;
+      const { lines, summary } = session.state;
+      const lineNum = lines.findIndex((l) => l.id === line.id) + 1;
+      if (!lineNum || summary.isReadOnly || line.branchId !== session.state.branchId) return;
       clearOpenBeat();
       recorder.reset();
 
@@ -978,14 +981,14 @@ export function Workspace(props: {
           type: 'lyrics.clearLineTiming',
           target: { branchId: line.branchId, lineId: line.id },
           ...(keepLineTime ? { keepLineTime: true } : {}),
-        });
+        }, { guard: rev => rev === summary.projectRevision && line.branchId === session.state.branchId });
         if (res?.changed) {
           session.select(firstBeatSelectionForLine(line));
           toast(
             keepLineTime
               ? `已清除第 ${lineNum || ''} 行逐字时间`
               : `已清除第 ${lineNum || ''} 行全部时间`,
-            { label: '撤销', run: props.onUndo },
+            undoAction(session, res.projectRevision, '恢复时间'),
           );
         }
         return;
@@ -996,17 +999,18 @@ export function Workspace(props: {
         .filter((t) => t.startUs !== undefined)
         .map((t) => ({ type: 'lyrics.clearTokenTime', target: { branchId: line.branchId, lineId: line.id, tokenId: t.id } }));
       if (edits.length === 0) return;
-      const res = await session.applyEdits(edits);
+      const res = await applyWithUndo(session, edits);
       if (res.applied > 0) {
         session.select(firstBeatSelectionForLine(line));
-        toast(`已清除本行 ${res.applied} 个词元时间`, { label: '撤销', run: props.onUndo });
+        toast(`已清除本句 ${res.applied} 处时间${res.batches > 1 ? `（${res.batches} 条历史）` : ''}`, res.undo);
       }
     },
-    [session, clearOpenBeat, props.onUndo],
+    [session, clearOpenBeat, recorder],
   );
 
   const handleClearBranchTiming = useCallback(async () => {
-    if (!session.supportsCommand('lyrics.clearBranchTiming')) return;
+    if (session.state.summary.isReadOnly || !session.supportsCommand('lyrics.clearBranchTiming')) return;
+    const revision = session.state.summary.projectRevision;
     const lines = session.state.lines;
     const timedCount = lines.filter(lineHasAnyTiming).length;
     if (timedCount === 0) return;
@@ -1032,12 +1036,14 @@ export function Workspace(props: {
 
     clearOpenBeat();
     recorder.reset();
-    const res = await session.command({ type: 'lyrics.clearBranchTiming', branchId });
+    const res = await session.command({ type: 'lyrics.clearBranchTiming', branchId }, {
+      guard: rev => rev === revision && session.state.branchId === branchId,
+    });
     if (res?.changed) {
       if (lines[0]) session.select(firstBeatSelectionForLine(lines[0]));
-      toast(`已清除「${branchName}」全部时间`, { label: '撤销', run: props.onUndo });
+      toast(`已清除「${branchName}」${timedCount} 句的全部时间`, undoAction(session, res.projectRevision, '恢复时间'));
     }
-  }, [session, props.orchestration, clearOpenBeat, props.onUndo]);
+  }, [session, props.orchestration, clearOpenBeat, recorder]);
 
   // Mode M1 global keyboard state machine.
   useLyricsKeymap({
@@ -1299,7 +1305,6 @@ export function Workspace(props: {
             state={paneDocState}
             selectedLineId={state.selection?.lineId}
             mode={mode}
-            onUndo={props.onUndo}
             actions={actions}
             onOpenLineRuby={handleOpenLineRuby}
             appearance={props.appearance}
@@ -1315,7 +1320,6 @@ export function Workspace(props: {
             performerScopes={performerScopes}
             performerEntry={performerEntry}
             closePerformerEntry={handleClosePerformerEntry}
-            onUndo={props.onUndo}
             session={session}
             state={paneDocState}
             mode={mode}
@@ -1349,7 +1353,7 @@ export function Workspace(props: {
           />
 
           {mode === 'edit' && session.supports('project-sessions.performers.read') &&
-            <PerformerStrip session={session} state={docState} scopes={performerScopes} onUndo={props.onUndo} />}
+            <PerformerStrip session={session} state={docState} scopes={performerScopes} />}
           {mode === 'quickEdit' ? (
             <FullTextQuickEdit
               session={session}
@@ -1546,7 +1550,7 @@ export function useLyricsKeymap(options: {
       if (event.defaultPrevented || event.isComposing || isEditing(event)
         || event.composedPath().some(node => node instanceof HTMLInputElement || node instanceof HTMLSelectElement || (node instanceof HTMLElement && node.getAttribute('role') === 'textbox'))
         || (document.activeElement === document.body && document.querySelector('[role="dialog"], [role="alertdialog"]'))) return;
-      const { session, mode, prefs, performerScopes, onUndo } = latest.current;
+      const { session, mode, prefs, performerScopes } = latest.current;
       const intent = resolveTimingKeyAction(event, mode, prefs.keymapOverrides);
       if (intent?.kind !== 'assignPerformer' || session.state.summary.isReadOnly || !session.supportsCommand('lyrics.setPerformers')) return;
       const scope = performerScopes[0];
@@ -1557,8 +1561,8 @@ export function useLyricsKeymap(options: {
       event.stopPropagation();
       const common = { type: 'lyrics.setPerformers' as const, targets: scope.targets };
       if (person) void assignPerformers(session, { ...common, mode: intent.toggle ? 'toggle' : 'set', performerIds: [person.id] },
-        `${scope.label} · ${intent.toggle ? '切换成员' : '分配给'}「${person.name}」`, onUndo);
-      else void assignPerformers(session, { ...common, mode: 'inherit' }, `${scope.label}已恢复继承`, onUndo);
+        `${scope.label} · ${intent.toggle ? '切换成员' : '分配给'}「${person.name}」`);
+      else void assignPerformers(session, { ...common, mode: 'inherit' }, `${scope.label}已恢复继承`);
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1682,15 +1686,16 @@ export function useLyricsKeymap(options: {
           if (!line) return;
           const seg = selection.segmentId ? selectedSegment(line, selection) : undefined;
           if (seg && (seg.ruby.segments.length > 1 || seg.segment.time.startUs !== undefined) && session.supportsCommand('lyrics.clearRubySegmentTime')) {
-            void session.command({
+            void clearTiming(session, {
               type: 'lyrics.clearRubySegmentTime',
               target: segmentTarget(line, seg.ruby, seg.segment.id),
-            });
+            }, seg.segment.text);
           } else if (session.supportsCommand('lyrics.clearTokenTime')) {
-            void session.command({
+            const token = line.tokens.find(t => t.id === selection.tokenId);
+            if (token) void clearTiming(session, {
               type: 'lyrics.clearTokenTime',
-              target: { branchId: line.branchId, lineId: line.id, tokenId: selection.tokenId },
-            });
+              target: { branchId: line.branchId, lineId: line.id, tokenId: token.id },
+            }, token.text);
           }
           return;
         }

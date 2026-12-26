@@ -21,6 +21,8 @@ import { graphemes } from '../model/token-segments';
 import { isContentToken, type TokenKind } from '../model/token-semantics';
 import type { ScrollMode } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
+import { applyWithUndo } from '../session/undo-action';
+import { clearTiming } from './clear-timing';
 import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { confirmAction } from '../ui/dialogs';
@@ -758,10 +760,10 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       .filter((t) => t.startUs !== undefined)
       .map((t) => ({ type: 'lyrics.clearTokenTime', target: { branchId: line.branchId, lineId: line.id, tokenId: t.id } }));
     if (edits.length === 0) return;
-    const res = await session.applyEdits(edits);
+    const res = await applyWithUndo(session, edits);
     if (res.applied > 0) {
       setEditTokens(null);
-      toast(`已清除 ${res.applied} 个词元的时间`);
+      toast(`已清除 ${res.applied} 处时间${res.batches > 1 ? `（${res.batches} 条历史）` : ''}`, res.undo);
     }
   };
 
@@ -776,10 +778,10 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         segments: [],
       }));
     if (edits.length === 0) return;
-    const res = await session.applyEdits(edits);
+    const res = await applyWithUndo(session, edits);
     if (res.applied > 0) {
       setEditTokens(null);
-      toast(`已清除 ${res.applied} 处注音`);
+      toast(`已清除 ${res.applied} 处注音${res.batches > 1 ? `（${res.batches} 条历史）` : ''}`, res.undo);
     }
   };
 
@@ -1890,7 +1892,9 @@ function FooterTokenTime(props: {
         label="清除词元时间"
         size="sm"
         isDisabled={token.startUs === undefined || busy || !session.supportsCommand('lyrics.clearTokenTime')}
-        onPress={() => runCommand({ type: 'lyrics.clearTokenTime', target })}
+        onPress={() => {
+          if (!isSessionTimingBusy(session)) void clearTiming(session, { type: 'lyrics.clearTokenTime', target }, token.text);
+        }}
       />
     </>
   );
@@ -1967,7 +1971,7 @@ function FooterSegmentTime(props: {
         isDisabled={item.startUs === undefined || busy || !session.supportsCommand('lyrics.clearRubySegmentTime')}
         onPress={() => {
           if (isSessionTimingBusy(session)) return;
-          void session.command({ type: 'lyrics.clearRubySegmentTime', target });
+          void clearTiming(session, { type: 'lyrics.clearRubySegmentTime', target }, segment.text);
         }}
       />
     </>

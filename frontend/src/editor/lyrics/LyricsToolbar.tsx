@@ -54,7 +54,6 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   performerScopes: readonly PerformerScope[];
   performerEntry: PerformerEntry | null;
   closePerformerEntry: () => void;
-  onUndo: () => void;
   session: EditorSession;
   state: EditorState;
   mode: LyricsWorkMode;
@@ -385,7 +384,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
 
       {calibrating && <TimingCalibration prefs={prefs} save={onUpdatePrefs} close={() => setCalibrating(false)} />}
       <PerformersPopover hideTrigger={mode === 'edit'} session={session} state={state} scopes={props.performerScopes}
-        entry={props.performerEntry} closeEntry={props.closePerformerEntry} onUndo={props.onUndo} />
+        entry={props.performerEntry} closeEntry={props.closePerformerEntry} />
       <span className="spacer" />
 
       {/* 右侧紧凑的外观与编排跳转芯片（零丢失原 LineLinks） */}

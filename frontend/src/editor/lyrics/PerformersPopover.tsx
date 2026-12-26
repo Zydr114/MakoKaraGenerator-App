@@ -6,6 +6,7 @@ import { formatColor, parseColor } from '../model/settings';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
 import { Checkbox, Segmented } from '../ui/choices';
+import { undoAction } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { ColorPickerPopover, CommitField, TextField } from '../ui/fields';
 import { useObservableSelector } from '../ui/hooks';
@@ -31,13 +32,13 @@ export function PerformerDots({ people = [], inherited = false }: { people?: rea
   </span>;
 }
 
-export async function assignPerformers(session: EditorSession, command: SetLyricPerformersCommand, message: string, undo: () => void) {
+export async function assignPerformers(session: EditorSession, command: SetLyricPerformersCommand, message: string) {
   if (command.targets.length > 1000) {
     toast('一次最多分配 1000 个目标，请缩小选择范围');
     return;
   }
   const response = await session.command(command);
-  if (response?.changed) toast(message, { label: '撤销', run: undo });
+  if (response?.changed) toast(message, undoAction(session, response.projectRevision));
   return response;
 }
 
@@ -45,7 +46,6 @@ interface PanelProps {
   state: EditorState;
   session: EditorSession;
   scopes: readonly PerformerScope[];
-  onUndo: () => void;
 }
 
 export function PerformersPopover(props: PanelProps & { hideTrigger?: boolean; entry: PerformerEntry | null; closeEntry: () => void }) {
@@ -77,7 +77,7 @@ export function PerformerAssignContent(props: PanelProps) {
   </AriaDialog>;
 }
 
-function RosterAssignment({ session, state, scope, onUndo, manage = false }: PanelProps & { scope: PerformerScope; manage?: boolean }) {
+function RosterAssignment({ session, state, scope, manage = false }: PanelProps & { scope: PerformerScope; manage?: boolean }) {
   const { performers } = state;
   const footer = useRef<HTMLElement>(null);
   // A pending command can disable the focused button. Keep Escape and Tab in this dialog.
@@ -100,7 +100,7 @@ function RosterAssignment({ session, state, scope, onUndo, manage = false }: Pan
 
   const assign = async (action: { mode: 'set'; performerIds: string[] } | { mode: 'clear' | 'inherit' }) => {
     const response = await assignPerformers(session, { type: 'lyrics.setPerformers', targets: scope.targets, ...action },
-      action.mode === 'set' ? `${scope.label}已分配演唱者` : action.mode === 'clear' ? `${scope.label}已设为无演唱者` : `${scope.label}已恢复继承`, onUndo);
+      action.mode === 'set' ? `${scope.label}已分配演唱者` : action.mode === 'clear' ? `${scope.label}已设为无演唱者` : `${scope.label}已恢复继承`);
     if (response) setDraft(undefined);
   };
   const add = async () => {
@@ -159,7 +159,7 @@ function RosterAssignment({ session, state, scope, onUndo, manage = false }: Pan
             <IconButton size="sm" icon="arrow_downward" label={`下移${p.name}`} isDisabled={busy || i + 1 === performers.length || !session.supportsCommand('performers.reorder')} onPress={() => move(i, 1)} />
             <IconButton size="sm" icon="delete" label={`删除${p.name}`} isDisabled={busy || !session.supportsCommand('performers.remove')}
               onPress={() => void session.command({ type: 'performers.remove', performerId: p.id }).then(r => {
-                if (r?.changed) toast(`已删除演唱者「${p.name}」`, { label: '撤销', run: onUndo });
+                if (r?.changed) toast(`已删除演唱者「${p.name}」`, undoAction(session, r.projectRevision));
               })} />
           </div>;
         })}
@@ -181,7 +181,7 @@ function RosterAssignment({ session, state, scope, onUndo, manage = false }: Pan
 
 /** Keep the active selection visible while working down a song. */
 export function PerformerStrip(props: PanelProps) {
-  const { state, session, scopes, onUndo } = props;
+  const { state, session, scopes } = props;
   const scope = scopes[0]!;
   const branch = state.branches?.find(b => b.id === state.branchId);
   const summary = useMemo(() => summarizePerformerAssignment(scope.targets, branch, state.lines), [scope, branch, state.lines]);
@@ -208,9 +208,9 @@ export function PerformerStrip(props: PanelProps) {
         </Popover>
       </DialogTrigger>
       <Button variant="text" size="sm" isDisabled={disabled} onPress={() => void assignPerformers(session,
-        { type: 'lyrics.setPerformers', targets: scope.targets, mode: 'inherit' }, scope.label + '已恢复继承', onUndo)}>恢复继承</Button>
+        { type: 'lyrics.setPerformers', targets: scope.targets, mode: 'inherit' }, scope.label + '已恢复继承')}>恢复继承</Button>
       <Button variant="text" size="sm" isDisabled={disabled} onPress={() => void assignPerformers(session,
-        { type: 'lyrics.setPerformers', targets: scope.targets, mode: 'clear' }, scope.label + '已设为无演唱者', onUndo)}>无演唱者</Button>
+        { type: 'lyrics.setPerformers', targets: scope.targets, mode: 'clear' }, scope.label + '已设为无演唱者')}>无演唱者</Button>
       <DialogTrigger>
         <Button variant="ghost" size="sm" aria-label="更多分配范围" icon="more_horiz" />
         <Popover className="performer-popover" offset={6} placement="bottom start" containerPadding={12}>
@@ -228,7 +228,7 @@ export function PerformerStrip(props: PanelProps) {
           return <button type="button" key={person.id} disabled={disabled} aria-pressed={partial ? 'mixed' : checked}
             title={action + person.name + (partial ? '（部分选中）' : '') + (i < 9 ? ` · 按 ${i + 1} 只分配给此人` : '')}
             onClick={() => void assignPerformers(session, { type: 'lyrics.setPerformers', targets: scope.targets, mode, performerIds: [person.id] },
-              scope.label + ' · ' + action + person.name, onUndo)}>
+              scope.label + ' · ' + action + person.name)}>
             <i style={{ background: formatColor(person.color) }} />
             <span>{person.name}</span>{i < 9 && <kbd aria-hidden>{i + 1}</kbd>}
           </button>;

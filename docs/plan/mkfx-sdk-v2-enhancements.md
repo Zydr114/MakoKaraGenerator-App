@@ -1,6 +1,6 @@
 # MKFX SDK v2 增强与优化计划
 
-**开发进度　P0～P5 已收官，当前 SDK 为 2.6.0。下一批从 P6 开始。** P6～P8 的次版本号仍待确认。SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
+**开发进度　P0～P5 已收官，当前 SDK 为 2.6.0。P6 正在开发。** P6～P8 目标版本已确认。SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
 
 **接手开发请先读[当前基线与后续路线](#handoff)。** 第 0 节记录启动增强计划时的历史问题。第 1～12 节含接口设计草图，已交付的名称与行为以 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)、[实现地图](../architecture/mkfx-sdk-v2.md)和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)为准。
 
@@ -45,7 +45,7 @@ P2～P5 的实际接口与手测分别见[轮廓](../style-reference/sdk-v2-p2-m
 
 ### 建议开发顺序
 
-P6、P7、P8 的候选 SDK 版本依次为 `2.7.0`、`2.8.0`、`2.9.0`，尚未定版。建议分批集成。主负责人统一管理能力名、版本准入、跨模块接口、公开快照与 DevKit 指针。各组在接口约定后分开修改实现和测试，避免并行覆写同一份快照或能力表。
+P6、P7、P8 的目标 SDK 版本依次为 `2.7.0`、`2.8.0`、`2.9.0`，按批次集成和验收。主负责人统一管理能力名、版本准入、跨模块接口、公开快照与 DevKit 指针。各组在接口约定后分开修改实现和测试，避免并行覆写同一份快照或能力表。
 
 1. **先打通 P6 音频链路。** 用短合成信号跑通媒体分析、缓存、真实 Worker、脚本读数和预览。先约定时间原点、窗口步长、幅值单位、事件身份、缓存版本与缺失状态，再并行做离线轨、信号与 GPU 输入、粒子源与附着。节拍发射接入稳定事件 ID。按[音频](#audio)与[粒子](#particles)的条件比较顺播、跳转、倒序及分段导出。
 2. **P7 可提前独立验证投影数学。** 分开验证相机与裁剪、只读文字表面、历史几何。集成前统一装载身份、最终坐标与资源预算，联测 P6 粒子锚点、注音和变形后的透视 UV。历史查询不得递归触发整帧渲染。切镜和重装载后不应串影。
@@ -127,9 +127,9 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 | **P3** | `2.4` | Local/Glyph UV、Graph & Material 统一 `Declare` 参数槽、SkSL 预处理器（`#include <mako/*>` + `mako.*` 自动输入） | 平移/旋转/变形时字纹贴附，多目标连续调参替代 25,088 项查表，行号映射与缓存键完整 |
 | **P4** | `2.5` | 解析 `Deformer` 链、最终几何映射补全、自由 `DrawPath / Mesh2D / Ribbon / Polyline / Instances` 与细粒度 `VisualLayer` | 叠加非线性变形时源 UV、扫字、轮廓与锚点一致，零 GPU 回读，丝带连续贴图 |
 | **P5** | `2.6` | 非颜色浮点数据表面、按需 SDF/梯度/法线、实例私有临时材质层 `AddMaterialLayer`、高频内置图节点 | 玻璃/金属字通过局部与屏幕采样对照，负数与超白值跨图保留，未用数据表面零分配 |
-| **P6** | 候选 `2.7` | 全量离线音频二进制轨、GPU 频谱/时频图纹理、`Signal<T>` 预烘滤镜、粒子新发射源与附着模式 | 合成信号验证 CPU/GPU 频谱与节拍对齐，随机跳转不重复出生，附着与脱离确定 |
-| **P7** | 候选 `2.8` | 2.5D 投影（含深度排序与透视 UV 校正）、只读文字表面复用 `TextSurfaces`、历史几何与残影 | 正反面、侧立、近裁剪与透视 UV 正确，装饰捕获不改变原字，切镜与重装载不串影 |
-| **P8** | 候选 `2.9` | 本体替换 `RequestReplacement / ReplaceWithMesh`、工程级快门运动模糊 `MotionBlur`（后端管线 + 最小 Schema/导出开关） | 恒等零位移切片与原图等价；贯穿组合镜头随机跳转正确；切镜与边界快门归一化通过 |
+| **P6** | `2.7.0` | 全量离线音频二进制轨、GPU 频谱/时频图纹理、`Signal<T>` 预烘滤镜、粒子新发射源与附着模式 | 合成信号验证 CPU/GPU 频谱与节拍对齐，随机跳转不重复出生，附着与脱离确定 |
+| **P7** | `2.8.0` | 2.5D 投影（含深度排序与透视 UV 校正）、只读文字表面复用 `TextSurfaces`、历史几何与残影 | 正反面、侧立、近裁剪与透视 UV 正确，装饰捕获不改变原字，切镜与重装载不串影 |
+| **P8** | `2.9.0` | 本体替换 `RequestReplacement / ReplaceWithMesh`、工程级快门运动模糊 `MotionBlur`（后端管线 + 最小 Schema/导出开关） | 恒等零位移切片与原图等价；贯穿组合镜头随机跳转正确；切镜与边界快门归一化通过 |
 
 ---
 
@@ -548,9 +548,11 @@ if (frame.Replacements.IsGranted(target))
 
 ## 8. 音频与信号
 
+**已确认的音源约定**　`Audio.Mix` 固定使用工程授权的主音轨。预览、验证、普通与透明导出使用同一音频修订和歌曲时钟。关闭导出音频、变更导出音轨矩阵或分段导出均不改变视觉输入。无主音轨时明确返回无源状态。
+
 | 能力 | 入口 | 配套工作 |
 |---|---|---|
-| 混合轨分析 | `frame.Audio.Mix.Band(20, 120)`、`Spectrum()`、`Rms()`、`Peak()`、`Waveform()`、`SpectralFlux()`、`SpectralCentroid()` | API 与媒体分析。支持 `FrequencyScale.Linear`、`Logarithmic`、`Mel` |
+| 主音轨分析 | `frame.Audio.Mix.Band(20, 120)`、`Spectrum()`、`Rms()`、`Peak()`、`Waveform()`、`SpectralFlux()`、`SpectralCentroid()` | API 与媒体分析。支持 `FrequencyScale.Linear`、`Logarithmic`、`Mel` |
 | 节奏轨 | `frame.Audio.Rhythm.Beats(...)`、`Onsets(...)`、`Bpm`、`Phase`、`Confidence` | 稳定事件 ID，保留强度与置信度 |
 | GPU 输入 | `Audio.SpectrumTexture(...)`、`Audio.SpectrogramTexture(...)` | 渲染。当前频带向量与截至当前时刻的历史频谱，单位与 CPU 一致 |
 | 组合信号 | `Signal<float>`、`Signal<Vector2>`、`Signal<ColorRgba>` | 库与 API。`Sample(timeUs)`、`Remap`、`Clamp`、`Mix`、`Delay`、`Smooth`、`AttackRelease`、`Integral` |
@@ -667,6 +669,12 @@ foreach (var family in frame.GeometryIndex.GetFamilies(load.Target))
 | 历史几何（P7，API + 渲染） | `frame.Geometry.At(timeUs, target)`、`SampleHistory(target, count: 8, intervalUs: 16000)` | 按声明过的有限时刻补算文字几何 |
 | 残影（P7，库 + 渲染） | `output.DrawAfterimages(target, count: 6, intervalUs: 24000, decay: 0.75)` | 将当前文字表面映射到历史位置，按年龄衰减 |
 | 快门（P8，宿主渲染） | `MotionBlur.Enabled / ShutterAngle / SampleCount / SamplePattern` | 工程级独立子样本，在线性预乘 `RGBA16F` 空间累积后做一次输出变换 |
+
+**已确认的切镜约定**　效果在 `Declare` 中显式声明全局切镜时刻。宿主对本次固定输入中的有效声明排序去重，切镜时刻属于新镜头。P7 残影与 P8 快门共享这组边界，并在工程首尾截断。普通换句、重装载与导出分段均不产生全局切镜。重装载仅中断对应对象的历史。
+
+**已确认的快门约定**　默认关闭。启用时默认 180°、8 个均匀子样本，曝光窗口以当前歌曲时刻为中心。预览与导出继承工程设置，导出可仅为本次任务覆盖设置。验收 11.200 s 退场时区分中心时刻的对象存活状态与曝光窗口内更早样本的贡献。
+
+**工程版本约定**　P8 新增持久化配置时按仓库规则递增工程 Schema，仅接受当前版本。保留严格未知字段校验，不增加 v38 读入迁移。真实工程保持只读，升版后的回归仅使用在隔离区准备的当前版测试副本。
 
 历史请求限晚期读取，不能再次展开残影、粒子、快门或完整画面。同一装载与单元才能匹配，切镜、重装载和拓扑失配处断开。
 

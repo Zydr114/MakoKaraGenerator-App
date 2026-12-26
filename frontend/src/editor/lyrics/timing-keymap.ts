@@ -518,6 +518,10 @@ function matchesAction(
   });
 }
 
+export function isTimingPlayKey(event: KeyEventLike, overrides?: TimingPreferences['keymapOverrides']): boolean {
+  return !event.ctrlKey && !event.metaKey && matchesAction(event, 'togglePlay', overrides);
+}
+
 function performerDigit(event: KeyEventLike): ResolvedKeyIntent | null {
   if (event.repeat || event.altKey) return null;
   const key = event.code ? /^Digit([0-9])$/.exec(event.code)?.[1] : /^[0-9]$/.exec(event.key)?.[0];

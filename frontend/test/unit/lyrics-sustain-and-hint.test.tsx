@@ -91,6 +91,7 @@ function mountKeymap(prefsPatch: Partial<TimingPreferences> = {}, initialTimeUs 
   const audio = {
     state: { rate: 1, playing: true },
     audibleRate: 1,
+    toggle: vi.fn(),
     playing: true,
     playheadUs: () => playheadUs,
     keyTimeUs: () => playheadUs,
@@ -137,6 +138,7 @@ function mountKeymap(prefsPatch: Partial<TimingPreferences> = {}, initialTimeUs 
 
   return {
     sent,
+    audio,
     recorder,
     playFeedback,
     setPlayheadUs(us: number) {
@@ -154,6 +156,57 @@ function mountKeymap(prefsPatch: Partial<TimingPreferences> = {}, initialTimeUs 
     },
   };
 }
+
+describe('打轴快捷键的输入边界', () => {
+  it('播放和打拍都使用本机改键，组合输入期间或弹窗尚未获得焦点时跳过', async () => {
+    const h = mountKeymap({ keymapOverrides: { strikeBeat: ['f'], togglePlay: ['p'] } });
+    h.dispatchKey('keydown', ' ', 100);
+    h.dispatchKey('keydown', 'p', 110, { isComposing: true });
+    h.dispatchKey('keydown', 'f', 120, { isComposing: true });
+    const ime = createKeyEvent('keydown', 'f', 130);
+    Object.defineProperty(ime, 'keyCode', { value: 229 });
+    window.dispatchEvent(ime);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+    try {
+      h.dispatchKey('keydown', 'p', 140);
+      h.dispatchKey('keydown', 'f', 150);
+    } finally { dialog.remove(); }
+    expect(h.audio.toggle).not.toHaveBeenCalled();
+    expect(h.recorder.currentOpen).toBeUndefined();
+    h.dispatchKey('keydown', 'p', 160);
+    h.dispatchKey('keydown', 'f', 170);
+    await h.flush();
+    expect(h.audio.toggle).toHaveBeenCalledTimes(1);
+    expect(h.sent.map(command => command.type)).toEqual(['lyrics.strikeBeat']);
+  });
+
+  it('输入、CodeMirror、辅助技术控件与菜单拥有自己的按键，组合结束不会误收尾', async () => {
+    const h = mountKeymap();
+    for (const element of ['<input>', '<input type="range">', '<textarea></textarea>', '<select></select>',
+      '<div role="textbox"></div>', '<div role="combobox"></div>', '<div role="menu"></div>',
+      '<div class="cm-editor"></div>', '<div contenteditable="plaintext-only"></div>', '<div role="switch"></div>']) {
+      const host = document.createElement('div');
+      host.innerHTML = element;
+      document.body.appendChild(host);
+      try {
+        for (const key of [' ', 'j', 'k', 'l']) {
+          const e = createKeyEvent('keydown', key, 100);
+          host.firstElementChild!.dispatchEvent(e);
+          expect(e.defaultPrevented, element).toBe(false);
+        }
+      } finally { host.remove(); }
+    }
+    expect(h.audio.toggle).not.toHaveBeenCalled();
+    h.dispatchKey('keydown', 'j', 150);
+    h.setPlayheadUs(1_600_000);
+    h.dispatchKey('keyup', 'j', 700, { isComposing: true });
+    h.dispatchKey('keyup', 'j', 710);
+    await h.flush();
+    expect(h.sent.map(command => command.type)).toEqual(['lyrics.strikeBeat']);
+  });
+});
 
 describe('打轴偏好持久化：长音模式与下一个轴点提示器', () => {
   it('默认开启长音模式（阈值 250ms）与下一个轴点提示器，并正确校验与持久化', () => {

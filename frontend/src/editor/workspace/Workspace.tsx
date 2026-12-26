@@ -19,10 +19,12 @@ import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
 import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlinePopover';
 import {
   firstBeatSelectionForLine,
+  isTimingPlayKey,
   lineHasAnyTiming,
   lineHasChildTiming,
   resolveBeatStep,
   resolveTimingKeyAction,
+  timingKeyLabels,
   timingSelection,
   stepContentToken,
   type LyricsWorkMode,
@@ -1298,6 +1300,14 @@ function strikeKeyId(event: Pick<KeyboardEvent, 'code' | 'key'>): string {
   return event.code ? event.code.toLowerCase() : event.key.toLowerCase();
 }
 
+function controlOwnsKey(event: KeyboardEvent) {
+  if (isEditing(event)) return true;
+  // 弹窗刚打开、焦点尚未进入，或关闭时焦点临时落回 body，不能让按键穿透。
+  if (document.querySelector('[role="dialog"]:not([aria-hidden="true"]), [role="alertdialog"], [role="menu"], dialog[open]')) return true;
+  return event.composedPath().some(node => node instanceof HTMLElement &&
+    (node instanceof HTMLInputElement || ['slider', 'switch', 'checkbox', 'radio'].includes(node.getAttribute('role') ?? '')));
+}
+
 export function useLyricsKeymap(options: {
   clearRange: () => void;
   marked: ReadonlySet<string>;
@@ -1327,9 +1337,12 @@ export function useLyricsKeymap(options: {
   }, [options.mode, options.recorder]);
 
   useEffect(() => {
-    const onSpace = (event: KeyboardEvent) => {
+    const onPlayback = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isTimingPlayKey(event, latest.current.prefs.keymapOverrides)) return;
       if (event.target instanceof Element && event.target.closest('.performer-strip')) return;
-      if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey || isEditing(event)) return;
+      if (controlOwnsKey(event)) return;
+      if (event.key === ' ' && event.target instanceof Element &&
+          event.target.closest('button:focus-visible, [role="button"]:focus-visible, [role="tab"]:focus-visible, summary:focus-visible')) return;
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) latest.current.audio?.toggle();
@@ -1337,9 +1350,7 @@ export function useLyricsKeymap(options: {
 
     const onPerformerKey = (event: KeyboardEvent) => {
       if (!/^Digit[0-9]$/.test(event.code) && (event.code || !/^[0-9]$/.test(event.key))) return;
-      if (event.defaultPrevented || event.isComposing || isEditing(event)
-        || event.composedPath().some(node => node instanceof HTMLInputElement || node instanceof HTMLSelectElement || (node instanceof HTMLElement && node.getAttribute('role') === 'textbox'))
-        || (document.activeElement === document.body && document.querySelector('[role="dialog"], [role="alertdialog"]'))) return;
+      if (event.defaultPrevented || controlOwnsKey(event)) return;
       const { session, mode, prefs, performerScopes } = latest.current;
       const intent = resolveTimingKeyAction(event, mode, prefs.keymapOverrides);
       if (intent?.kind !== 'assignPerformer' || session.state.summary.isReadOnly || !session.supportsCommand('lyrics.setPerformers')) return;
@@ -1356,7 +1367,7 @@ export function useLyricsKeymap(options: {
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditing(event)) return;
+      if (controlOwnsKey(event)) return;
       const {
         session,
         audio,
@@ -1420,6 +1431,10 @@ export function useLyricsKeymap(options: {
         case 'closeBeat': {
           event.preventDefault();
           if (event.repeat) return;
+          if (session.state.summary.isReadOnly) {
+            session.notify({ level: 'info', message: '当前工程只读，可以试听和检查时间。' });
+            return;
+          }
           if (!audio) {
             session.notify({ level: 'warning', message: '请先加载音频后再打轴。' });
             return;
@@ -1442,7 +1457,7 @@ export function useLyricsKeymap(options: {
           event.preventDefault();
           if (!event.repeat) {
             heldStrikesRef.current.clear();
-            void recorder.undo(audio, prefs.replayLeadMs);
+            void recorder.undo(audio, prefs.replayLeadMs, timingKeyLabels('togglePlay', prefs.keymapOverrides).join(' 或 '));
           }
           return;
         }
@@ -1686,7 +1701,7 @@ export function useLyricsKeymap(options: {
       if (!held) return;
       heldStrikesRef.current.delete(keyId);
       const { audio, mode, prefs, recorder } = latest.current;
-      if (!prefs.holdToClose || mode !== 'timing' || !audio || isEditing(event)) return;
+      if (!prefs.holdToClose || mode !== 'timing' || !audio || controlOwnsKey(event)) return;
       if (event.timeStamp - held.downMs < prefs.holdThresholdMs) return;
       const time = applyTagOffsetUs(audio.keyTimeUs(event.timeStamp), prefs.tagOffsetMs, audio.audibleRate || audio.state.rate);
       if (recorder.closeOpen(held.target, time) && prefs.sound) {
@@ -1699,14 +1714,14 @@ export function useLyricsKeymap(options: {
     };
 
     window.addEventListener('keydown', onPerformerKey, true);
-    window.addEventListener('keydown', onSpace, true);
+    window.addEventListener('keydown', onPlayback, true);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     return () => {
       heldStrikesRef.current.clear();
       window.removeEventListener('keydown', onPerformerKey, true);
-      window.removeEventListener('keydown', onSpace, true);
+      window.removeEventListener('keydown', onPlayback, true);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);

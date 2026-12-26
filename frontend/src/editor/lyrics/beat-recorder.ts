@@ -150,7 +150,7 @@ export class BeatRecorder {
     return this.tap('close', timestamp);
   }
 
-  async undo(audio: Playback | null, lead: number) {
+  async undo(audio: Playback | null, lead: number, playKey = 'Space') {
     this.rewinding++;
     const epoch = this.generation;
     await this.enqueue(async guard => {
@@ -183,7 +183,7 @@ export class BeatRecorder {
       if (audio && lead > 0) {
         audio.seek(Math.max(0, this.replay - Math.round(lead * 1000 * audio.state.rate)));
         if (audio.state.playing === false) {
-          this.session.notify({ level: 'info', message: '已撤回一拍并定位到回听点，按 Space 播放后补打。' });
+          this.session.notify({ level: 'info', message: `已撤回一拍并定位到回听点，按 ${playKey} 播放后补打。` });
         }
       }
       this.replay = undefined;

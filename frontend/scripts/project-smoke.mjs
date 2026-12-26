@@ -294,11 +294,9 @@ try {
   await ui.click(page, 'button', '按音频时长', { scope: '[data-group="duration"]' });
   await page.waitFor(`${check$('duration')} === 'ok'`, '输出时长确定', 20_000);
   await closeSettings(page);
-  await page.waitFor(`document.querySelector('.export-stage .export-frame-placeholder')?.textContent.includes('120 帧')`, '实时抽帧预览就绪');
-  await ui.click(page, 'button', '性能明细表', { scope: '.export-stage' });
-  await page.waitFor(`!!document.querySelector('.export-stage table')`, '切换到性能明细表');
-  await ui.click(page, 'button', '实时视图', { scope: '.export-stage' });
-  check(true, '按音频时长解除导出阻断，可在实时抽帧与性能明细间切换');
+  await page.waitFor(`document.querySelector('.export-sum')?.textContent.includes('120 帧')`, '音频时长对应 120 帧');
+  check(await page.eval(`document.querySelector('.export-page')?.dataset.mode === 'prepare' && !document.querySelector('.export-stage')`),
+    '按音频时长解除阻断，准备页保留输出摘要，未自动提交任务');
 
   await ui.fill(page, '检查帧数', '10', { enter: true, scope: '[aria-label="正式验证"]' });
   await ui.click(page, 'button', '开始验证', { scope: '[aria-label="正式验证"]' });
@@ -320,6 +318,11 @@ try {
   );
   await page.waitFor(`document.querySelector('.export-live-frame img')?.naturalWidth > 0`, '实际抽帧可见', 15_000);
   check(await page.eval(`document.querySelector('.export-position')?.textContent.includes('120 / 120 帧')`), '实时抽帧已显示，导出全部 120 帧');
+  await ui.click(page, 'button', '性能明细表', { scope: '.export-stage' });
+  await page.waitFor(`!!document.querySelector('.export-stage table')`, '切换到性能明细表');
+  await ui.click(page, 'button', '实时视图', { scope: '.export-stage' });
+  await page.waitFor(`document.querySelector('.export-live-frame img')?.naturalWidth > 0`, '切回实时抽帧', 15_000);
+  check(true, '导出监控可在实时抽帧与性能明细间往返');
   await ui.click(page, 'button', '下载成片', { scope: '.export-go' });
   const videoSize = await waitDownload(`${projectName} 改.mp4`, 60_000);
   check(videoSize > 1000, `下载成片（${videoSize} 字节，文件名用工程名）`);

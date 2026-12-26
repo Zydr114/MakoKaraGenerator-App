@@ -253,6 +253,37 @@ describe('S3c 文本单元结构（真实 Server）', () => {
     expect(lineAt(0).tokens.map((t) => t.text)).toEqual(['朝', 'の', '光']);
   });
 
+  it('跨越已定时词元须明确重分配时间槽，撤销后原顺序与时间一起恢复', async () => {
+    const original = lineAt(0).tokens;
+    await run({
+      type: 'lyrics.setTokenTimes',
+      changes: [
+        { target: tokenTarget(0, 0), startUs: micros(500_000), endUs: micros(800_000) },
+        { target: tokenTarget(0, 1), startUs: micros(800_000), endUs: micros(1_100_000) },
+        { target: tokenTarget(0, 2), startUs: micros(1_300_000), endUs: micros(1_900_000) },
+      ],
+    });
+    const timed = lineAt(0).tokens;
+    const move = { type: 'lyrics.reorderToken', target: tokenTarget(0, 2), destinationIndex: 0 } as const;
+    expect(await rejected({ ...move, reassignTimeSlots: false })).not.toBe('');
+    expect(lineAt(0).tokens).toEqual(timed);
+
+    const response = await run({ ...move, reassignTimeSlots: true });
+    expect(response.tokenResult?.changedLineCount).toBe(1);
+    const reordered = lineAt(0);
+    expect(reordered.text).toBe('光朝の');
+    expect(reordered.tokens.map((t) => [t.id, t.text, t.startUs, t.endUs, t.status])).toEqual([
+      [timed[2]!.id, '光', 500_000, 800_000, 'edited'],
+      [timed[0]!.id, '朝', 800_000, 1_100_000, 'edited'],
+      [timed[1]!.id, 'の', 1_300_000, 1_900_000, 'edited'],
+    ]);
+    await undo();
+    expect(lineAt(0).text).toBe('朝の光');
+    expect(lineAt(0).tokens).toEqual(timed);
+    await undo();
+    expect(lineAt(0).tokens).toEqual(original);
+  });
+
   it('按切分重切本行；切分拼不回原文时拒绝；按规则重切整个来源', async () => {
     const hello = session.linesOf(primary).findIndex((l) => l.text === 'Hello world');
     await run({ type: 'lyrics.resplitLine', target: lineTarget(hello), segments: ['Hello', ' world'], estimateTimes: false });

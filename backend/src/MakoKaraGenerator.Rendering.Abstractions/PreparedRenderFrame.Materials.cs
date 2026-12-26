@@ -90,6 +90,16 @@ public sealed partial class PreparedRenderFrame
     public ImmutableArray<PreparedMaterialBinding> Materials { get; } = [];
     /// <summary>匹配当前快照的源材质固定投影；没有源包时为null。</summary>
     public PreparedSourceMaterials? SourceMaterials { get; }
+    /// <summary>只追加材质层时可能没有样式写入，此时读取当前装载的源外观。</summary>
+    public StyleView GetEffectiveTokenAppearance(TokenFamilyTarget target) =>
+        _appearances.TryGetValue(target, out var style) ? style : StaticStyleProjection.View(LoadedSourceStyles[target], SourceMaterials);
+
+    /// <summary>未覆盖标记时按本次装载的标记外观计算两态。</summary>
+    public StyleView GetEffectiveMarkAppearance(TextMarkTarget target) =>
+        _markAppearances.TryGetValue(target, out var style) ? style : StaticStyleProjection.View(
+            HierarchyScene.TextMarks.Single(mark => mark.NodeId == target.NodeId.Value && mark.CueId == target.CueId.Value
+                && mark.Geometry.BindingId == target.BindingId.Value).Appearance.ToLyricStyle(), SourceMaterials);
+
     /// <summary>读取真实最终中立外观，保留包句柄与完整参数。</summary>
     public StyleView GetTokenAppearance(TokenFamilyTarget target) => _appearances.TryGetValue(target, out var style) ? style
         : throw new PreparedFrameException("MissingPreparedStyle", "该目标没有有效准备外观。");

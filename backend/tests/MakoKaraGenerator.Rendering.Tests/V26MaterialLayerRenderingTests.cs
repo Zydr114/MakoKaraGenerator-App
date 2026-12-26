@@ -51,6 +51,11 @@ public sealed class V26MaterialLayerRenderingTests
                 {
                     var target = t.WithRuby;
                     var red = MaterialValue.Solid(new ColorRgba(1,0,0,1));
+                    if (d.Mode == .375)
+                    {
+                        o.AddMaterialLayer(target, TextState.Both, MaterialPart.Fill, red);
+                        continue;
+                    }
                     o.SetWipe(target, new WipeValue(.5));
                     if (d.Mode == 0)
                     {
@@ -94,6 +99,27 @@ public sealed class V26MaterialLayerRenderingTests
             }
         }
         """;
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 只追加材质层时读取装载源样式无需额外外观写入(bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        var package = Package();
+        var snapshot = Fixture.Snapshot(package, [Instance(package, .375)]);
+        var compiled = await V2DirectAndMaterialPackageFixture.Compile(snapshot);
+        await using var session = await Fixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await Fixture.Prepare(session, snapshot, 2_000_000);
+        Assert.Empty(frame.TokenStyles);
+        Assert.Single(frame.MaterialLayers);
+        using var device = BaseMaterialRuntimeTests.Device(gpu);
+        using var renderer = new SkiaRenderPipeline(null, null, null, null, false, device, false);
+        using var result = BaseMaterialRuntimeTests.Render(renderer, snapshot, frame);
+        Assert.Equal(255, Peak(result, 2));
+        Assert.InRange(Peak(result, 1), 0, 2);
+        Assert.InRange(Peak(result, 0), 0, 2);
+    }
 
     [SkippableTheory]
     [InlineData(false)]

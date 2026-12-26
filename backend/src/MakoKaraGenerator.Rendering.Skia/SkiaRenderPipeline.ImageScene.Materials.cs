@@ -92,7 +92,7 @@ public sealed partial class SkiaRenderPipeline
         double opacity = capture switch
         {
             SceneCaptureTarget.Base basic => request.PreparedFrame!.GetBaseAppearance(basic.Target).Opacity,
-            SceneCaptureTarget.Token token => request.PreparedFrame!.GetTokenDrawingStyle(token.Target).Opacity,
+            SceneCaptureTarget.Token token => request.PreparedFrame!.GetEffectiveTokenDrawingStyle(token.Target).Opacity,
             _ => 1,
         };
         if (target is not null)
@@ -148,7 +148,7 @@ public sealed partial class SkiaRenderPipeline
         {
             ImageEffectTarget.Token => 1d,
             ImageEffectTarget.Mark mark => scene.TextMarks.Single(item => item.NodeId == mark.Target.NodeId.Value && item.CueId == mark.Target.CueId.Value).Opacity
-                * request.PreparedFrame.GetMarkDrawingStyle(mark.Target).Opacity,
+                * request.PreparedFrame.GetEffectiveMarkAppearance(mark.Target).Opacity,
             _ => throw new PreparedFrameException("InvalidMaterialRegionTarget", "材质没有独立行或组区域。"),
         };
         return ToOpacityByte((float)opacity) / 255d;

@@ -30,8 +30,8 @@ public sealed partial class SkiaRenderPipeline
         var style = capture switch
         {
             SceneCaptureTarget.Base basic => frame.GetBaseAppearance(basic.Target),
-            SceneCaptureTarget.Token token => frame.GetTokenAppearance(token.Target),
-            SceneCaptureTarget.Mark mark => frame.GetMarkAppearance(mark.Target),
+            SceneCaptureTarget.Token token => frame.GetEffectiveTokenAppearance(token.Target),
+            SceneCaptureTarget.Mark mark => frame.GetEffectiveMarkAppearance(mark.Target),
             _ => null,
         };
         if (style is null || style.Wipe.Highlight is not null) return false;

@@ -2772,6 +2772,7 @@ type struct MakoKaraGenerator.Scripting.V2.TextFrame
   property System.Int64? ProjectDurationUs { get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TextLineLoad : System.IEquatable<MakoKaraGenerator.Scripting.V2.TextLineLoad>
   ctor (MakoKaraGenerator.Scripting.FrameLine line, MakoKaraGenerator.Scripting.V2.TextLinePhase phase = 0, System.Int64? hideTimeUs = null, System.Int64 exitDurationUs = 0, System.Double exitProgress = 0)
+  ctor (MakoKaraGenerator.Scripting.FrameLine line, MakoKaraGenerator.Scripting.V2.TextLinePhase phase, System.Int64? hideTimeUs, System.Int64 exitDurationUs, System.Double exitProgress, System.Int64 revealTimeUs)
   method MakoKaraGenerator.Scripting.V2.TextLineLoad <Clone>$()
   method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextLineLoad? other)
   method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextLineLoad? left, MakoKaraGenerator.Scripting.V2.TextLineLoad? right)
@@ -2784,6 +2785,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextLineLoad : System.IEquatabl
   property MakoKaraGenerator.Scripting.V2.TextLinePhase Phase { get; }
   property System.Double ExitProgress { get; }
   property System.Int64 ExitDurationUs { get; }
+  property System.Int64 RevealTimeUs { get; }
   property System.Int64? HideTimeUs { get; }
 type enum MakoKaraGenerator.Scripting.V2.TextLinePhase : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
   value Active = 0

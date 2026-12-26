@@ -25,6 +25,7 @@ internal sealed partial class FrameEffectHost
             var instance = module.CreateInstance<IPureKaraokeEffect>(definition.EntryType!);
             var mediaProjection = _mediaBinding is null ? null : ProjectMediaFeatureProjection.ResolveInstance(_mediaBinding, definition, token);
             var timeline = _timeline ?? throw new EffectOutputException("PureSourceIndexRequired", "纯求值需要固定源索引。");
+            _presentationIndex ??= new(timeline, token);
             var scope = ResolvedSourceSubscription.Create(timeline, definition.Binding, definition.Subscription);
             var timing = PreviewTimings.Current;
             long start = PreviewTimings.Start(timing);
@@ -87,8 +88,9 @@ internal sealed partial class FrameEffectHost
             TextOutput? output = null;
             try
             {
-                TextFrame input = new(pure.Source, frame, PresentationIndex.LineLoads(scene,
-                    frame.Presentations.LinesInBinding, active.Definition.PackageDefinition!.Contents.LineExitDurationUs), media);
+                var loads = frame.LineLoads.IsDefault ? PresentationIndex.LineLoads(scene,
+                    frame.Presentations.LinesInBinding, active.Definition.PackageDefinition!.Contents.LineExitDurationUs) : frame.LineLoads;
+                TextFrame input = new(pure.Source, frame, loads, media);
                 output = new(input, pure.Source.GrantedCapabilities,
                     [.. writableGroups.Select(static group => group.Target)]) { GraphCancellation = token };
                 pure.Instance.Evaluate(in input, pure.Prepared, output);

@@ -162,6 +162,32 @@ public sealed class ExitReplicaGeometryTests
     }
 
     [Fact]
+    public void 揭示时刻由装载身份决定且不随隐藏副本或实例退场时长变化()
+    {
+        var snapshot = Snapshot();
+        using var native = new SkiaRenderPipeline();
+        var timeline = TimelineProjection.Create(snapshot, Fx.ReplayReason.Export);
+        var index = new PresentationIndex(timeline);
+        var live = native.GetSceneFrame(snapshot, 1_500_000);
+        var active = Assert.Single(PresentationIndex.ProjectLineLoads(live.TimeUs, new(live),
+            FrameProjection.Lines(live, timeline.Scene), 0, index, false));
+        Assert.Equal(1_000_000, active.RevealTimeUs);
+        var frozen = new FrozenExitGeometry(snapshot, native).Extend(native.GetSceneFrame(snapshot, 2_250_000),
+            index.Query(2_250_000, 500_000));
+        var scope = new FrameBindingScope(frozen);
+        var lines = FrameProjection.Lines(frozen, timeline.Scene);
+        foreach (long duration in new long[] { 0, 100_000, 500_000 })
+        {
+            var loads = PresentationIndex.ProjectLineLoads(frozen.TimeUs, scope, lines, duration, index, false);
+            var exit = Assert.Single(loads, load => load.Target == active.Target);
+            Assert.Equal(active.RevealTimeUs, exit.RevealTimeUs);
+            Assert.Equal(2_000_000, exit.HideTimeUs);
+            Assert.Equal(duration == 500_000 ? 0.5 : 1, exit.ExitProgress);
+            Assert.Equal(2_000_000, Assert.Single(loads, load => load.Phase == TextLinePhase.Active).RevealTimeUs);
+        }
+    }
+
+    [Fact]
     public void 有界缓存淘汰后按隐藏左极限重算且取消重复绑定和预算明确拒绝()
     {
         var snapshot = Snapshot(); using var native = new SkiaRenderPipeline(); using var measured = new CountingGeometry();

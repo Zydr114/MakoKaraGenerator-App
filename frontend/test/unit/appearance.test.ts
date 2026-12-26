@@ -120,6 +120,23 @@ const SIZE = { width: 640, height: 360 };
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('外观应用', () => {
+  it('从样式库返回只试看原句的原字，字已删除时不回落到整句或工程', async () => {
+    const { store, session, pending, commands } = trialSession();
+    await flush();
+    const original = [tokenTarget(LINES[1]!, 'l2-t0')];
+    store.setTargets([lineTarget(LINES[3]!)]);
+    expect(store.restoreTargets(original)).toBe(true);
+    store.trial('personal', 'copy-r1', { ...TEMPLATE, kind: 'token' }, 1_200_000, SIZE);
+    await flush();
+    expect(pending[0]?.input.targets).toEqual(original);
+    store.endTrial();
+    store.setTargets([lineTarget(LINES[3]!)]);
+    session.state$.update(state => ({ ...state, linesByBranch: { main: LINES.filter(l => l.id !== 'l2') } }));
+    expect(store.restoreTargets(original)).toBe(false);
+    expect(store.state.targets).toEqual([lineTarget(LINES[3]!)]);
+    expect(commands).toHaveLength(0);
+  });
+
   it('一条命令应用到全部目标，带库修订；之后工程没再变才能一键撤销；库修订对不上时提示重新确认', async () => {
     const { store, commands, control, session } = fakeSession();
     const targets = LINES.slice(0, 2).map(lineTarget);

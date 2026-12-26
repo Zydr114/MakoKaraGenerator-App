@@ -233,14 +233,17 @@ export function App() {
     void goto(target.page);
   };
 
-  /** 返回栏的“保存并返回试看”：有修改先保存（失败就留在样式库），回到外观页试看当前选中的个人模板（默认是副本）。 */
+  /** 返回栏已保存指定的副本。路由再检查工程、选中模板和读回的副本，不能改用其他草稿。 */
   const returnToAppearance = async () => {
     const pending = libraryReturn;
-    if (!pending) return;
-    if (library.isDirty && !(await library.save())) return;
-    const selection = library.state.selection;
-    const templateId = selection?.libraryId === 'personal' && selection.templateId ? selection.templateId : pending.templateId;
-    setReturnTrial({ targets: pending.targets, templateId });
+    const { selection, detail } = library.state;
+    if (!pending || pending.projectSessionId !== session?.projectSessionId || library.isDirty ||
+        selection?.libraryId !== 'personal' || selection.templateId !== pending.templateId ||
+        detail?.summary.templateId !== pending.templateId) return;
+    setReturnTrial({
+      targets: pending.targets, projectSessionId: pending.projectSessionId, templateId: pending.templateId,
+      templateRevision: detail.summary.templateRevision,
+    });
     if (!(await goto('appearance'))) setReturnTrial(null);
   };
 
@@ -376,7 +379,7 @@ export function App() {
               onOpenMarket={() => void goto('market')}
               returnBar={
                 libraryReturn && session?.projectSessionId === libraryReturn.projectSessionId
-                  ? { text: `来自 外观 · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
+                  ? { templateId: libraryReturn.templateId, text: `来自 外观 · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
                   : undefined
               }
             />

@@ -73,6 +73,8 @@ export interface EditCopyRequest {
 
 /** 从样式库“保存并返回试看”回来：恢复目标，打开选择器选中这个个人模板。 */
 export interface ReturnTrial {
+  projectSessionId: string;
+  templateRevision: string;
   targets: readonly AppearanceTarget[];
   templateId: string;
 }
@@ -120,7 +122,7 @@ export function AppearancePage(props: {
   const [loopLine, setLoopLine] = useState(false);
   const [picking, setPicking] = useState(false);
   /** 选择器打开时先选中的模板（从样式库返回时）。 */
-  const [pickInitial, setPickInitial] = useState<TemplateChoice | null>(null);
+  const [pickInitial, setPickInitial] = useState<(TemplateChoice & ReturnTrial) | null>(null);
   const canApply = session.supportsCommand('presetApplications.apply') && !state.summary.isReadOnly;
   const canvasWidth = state.settings?.canvasWidth;
   const canvasHeight = state.settings?.canvasHeight;
@@ -181,13 +183,24 @@ export function AppearancePage(props: {
   useEffect(() => {
     if (!returnTrial) return;
     onReturnTrialDone();
-    if (!store.restoreTargets(returnTrial.targets)) {
+    if (returnTrial.projectSessionId !== session.projectSessionId || !store.restoreTargets(returnTrial.targets)) {
       session.notify({ level: 'warning', message: '原来的目标已经不存在。请重新选择目标，再用“选择模板…”试看。' });
       return;
     }
-    setPickInitial({ libraryId: 'personal', templateId: returnTrial.templateId });
+    setPickInitial({ ...returnTrial, libraryId: 'personal' });
     setPicking(true);
   }, [returnTrial, onReturnTrialDone, store, session]);
+  const stillOnTarget = () => !pickInitial || (pickInitial.projectSessionId === session.projectSessionId &&
+    pickInitial.targets.length === store.state.targets.length &&
+    pickInitial.targets.every((target, i) => targetKey(target) === targetKey(store.state.targets[i]!)));
+  const lostTarget = !stillOnTarget();
+  useEffect(() => {
+    if (!lostTarget) return;
+    store.endTrial();
+    setPicking(false);
+    setPickInitial(null);
+    session.notify({ level: 'warning', message: '原试看目标已变化，未应用副本。请重新选择目标。' });
+  }, [lostTarget, session, store]);
 
   // 在样式库中编辑副本：单选并且有直接分配时可用，按分配快照的模板 ID 在两个库里找原模板。
   const index = view.applications?.index;
@@ -354,7 +367,7 @@ export function AppearancePage(props: {
       status={<StatusBar state={state} />}
     >
       <TemplatePicker
-        open={picking}
+        open={picking && !lostTarget}
         initialChoice={pickInitial}
         targetKind={sampleKeyOf(view.targets[0])}
         nodeScope={view.targets[0]?.kind === 'node' ? view.targets[0].includeDescendants : undefined}
@@ -368,9 +381,12 @@ export function AppearancePage(props: {
         previewSize={previewSize}
         canTrial={store.canTrial}
         trial={view.trial}
-        onTrial={(libraryId, revision, template, branchInputs) => store.trial(libraryId, revision, template, previewTimeUs(audio), previewSize, branchInputs)}
+        onTrial={(libraryId, revision, template, branchInputs) => {
+          if (stillOnTarget()) store.trial(libraryId, revision, template, previewTimeUs(audio), previewSize, branchInputs);
+        }}
         onEndTrial={() => store.endTrial()}
         onApply={async (libraryId, revision, template, branchInputs) => {
+          if (!stillOnTarget()) return 'failed';
           const result = await store.apply(libraryId, revision, template, branchInputs);
           if (result === 'applied') toast(`已应用“${template.name}”到 ${targetCountText(view.targets, model)}`, undoAfter(session, state.summary.projectRevision));
           return result;

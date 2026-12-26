@@ -23,8 +23,15 @@
   white-space: nowrap;
 }
 .retbar .retbar-problem {
-  flex: none;
+  min-width: 0;
+  max-width: 40%;
   color: var(--error);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.retbar .btn {
+  flex: none;
 }
 .retbar .btn.icon {
   color: inherit;

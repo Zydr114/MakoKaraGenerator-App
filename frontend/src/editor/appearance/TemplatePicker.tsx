@@ -27,6 +27,8 @@ const KIND_OPTIONS: ReadonlyArray<{ value: TemplateKind | 'all'; label: string }
 ];
 
 export interface TemplateChoice {
+  /** 返回外观时固定的是刚保存的副本版本，重新点选卡片后才接受变化。 */
+  templateRevision?: string;
   libraryId: TemplateLibraryId;
   templateId: string;
 }
@@ -105,7 +107,9 @@ export function TemplatePicker(props: {
     if (props.open && chosenId) document.querySelector(`.template-picker .template-card[data-template-id="${CSS.escape(chosenId)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [props.open, chosenId]);
   const chosenList = choice ? state[choice.libraryId] : undefined;
-  const blocked = chosen && chosenList ? reasonOf(props.open, choice!.libraryId, chosenList, chosen, targetKind) : undefined;
+  const returnedChanged = choice?.templateRevision !== undefined && chosen?.templateRevision !== choice.templateRevision;
+  const blocked = returnedChanged ? '副本已变化，请重新点选模板核对'
+    : chosen && chosenList ? reasonOf(props.open, choice!.libraryId, chosenList, chosen, targetKind) : undefined;
   const inputsFact = props.open && chosen && chosenList && !blocked ? templateFacts.branchInputs(choice!.libraryId, chosenList.revision, chosen) : NO_INPUTS;
   const inputNames = inputsFact.status === 'ready' ? inputsFact.value : [];
   const effective = defaultInputMapping(inputNames, props.branches, mapping);
@@ -129,7 +133,7 @@ export function TemplatePicker(props: {
   }, [trialKey]);
 
   const submit = async () => {
-    if (!choice || !chosen || !chosenList || blocked || !inputsReady) return;
+    if (!choice || !chosen || !chosenList || blocked || !inputsReady || state.refreshing || props.busy) return;
     setMessage(null);
     const result = await props.onApply(choice.libraryId, chosenList.revision, chosen, branchInputs);
     if (result === 'applied' || result === 'unchanged') props.onClose();
@@ -146,7 +150,7 @@ export function TemplatePicker(props: {
       headline="选择模板"
       headerExtra={<span className="dsub">用于 {props.targetPath}</span>}
       submitText={`应用到 ${countText}`}
-      submitDisabled={!chosen || !!blocked || !inputsReady}
+      submitDisabled={!chosen || !!blocked || !inputsReady || state.refreshing}
       busy={props.busy}
       onSubmit={() => void submit()}
       onClose={props.onClose}
@@ -156,7 +160,7 @@ export function TemplatePicker(props: {
           ? blocked
             ? `“${chosen.name}”不能用于${countText}：${blocked}。`
             : `将“${chosen.name}”应用到${countText}，替换原有分配。`
-          : '选择模板后可在右侧试看。'
+          : returnedChanged ? '原副本已移除或无法读取，请重新选择模板。' : '选择模板后可在右侧试看。'
       }
       side={
         <div className="picker-side">

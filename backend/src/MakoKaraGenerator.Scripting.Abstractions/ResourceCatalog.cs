@@ -53,7 +53,7 @@ public sealed record ImageHandle
 }
 
 /// <summary>固定包可用资源的只读目录；按类型查找，缺资源不回退到其他类型。</summary>
-public sealed class ResourceCatalog
+public sealed partial class ResourceCatalog
 {
     private readonly ImmutableDictionary<string, MaterialHandle> _materials;
     private readonly ImmutableDictionary<string, GraphHandle> _graphs;

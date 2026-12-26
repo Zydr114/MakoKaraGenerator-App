@@ -8,6 +8,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 internal sealed record SkiaGraphShaderInputs : GraphShaderInputs
 {
     internal Func<ImageSurfaceBudgetFrame, CancellationToken, (SKShader Shader, IDisposable? Reservation)>? CreateLocalMap { get; init; }
+    internal Func<ImageSurfaceBudgetFrame, CancellationToken, (SKShader Shader, IDisposable? Reservation)>? CreateGlyphMap { get; init; }
 }
 
 internal static class ShaderHostBindings

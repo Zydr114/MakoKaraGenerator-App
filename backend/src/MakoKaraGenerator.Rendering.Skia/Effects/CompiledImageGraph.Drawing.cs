@@ -14,7 +14,7 @@ public sealed partial class CompiledImageGraph
         if (node is ImageGraphNode.RuntimeShader runtime)
         {
             var children = new Dictionary<string, RuntimeShaderInput>(StringComparer.Ordinal); var owned = new List<SKShader>();
-            IDisposable? localReservation = null;
+            IDisposable? localReservation = null, glyphReservation = null;
             try
             {
                 foreach (var pair in runtime.Children)
@@ -34,10 +34,19 @@ public sealed partial class CompiledImageGraph
                     owned.Add(localMap);
                     children.Add("mkgLocalMap", new(localMap, ShaderSurfaceKind.Coverage));
                 }
+                if (program.Definition.Expansion?.Fields.Contains("glyphLocal") == true)
+                {
+                    SKShader glyphMap;
+                    if (frame.ShaderInputs is SkiaGraphShaderInputs { CreateGlyphMap: { } createGlyph })
+                        (glyphMap, glyphReservation) = createGlyph(resources, cancellationToken);
+                    else glyphMap = SKShader.CreateColor(SKColors.Transparent);
+                    owned.Add(glyphMap);
+                    children.Add("mkgGlyphMap", new(glyphMap, ShaderSurfaceKind.Coverage));
+                }
                 using var native = program.CreateShader(uniforms, children, cancellationToken);
                 return Raster(shape, frame, kind, canvas => Draw(canvas, shape, native), resources, cancellationToken);
             }
-            finally { foreach (var shader in owned) shader.Dispose(); localReservation?.Dispose(); }
+            finally { foreach (var shader in owned) shader.Dispose(); localReservation?.Dispose(); glyphReservation?.Dispose(); }
         }
         if (node is ImageGraphNode.Mask mask)
         {

@@ -45,8 +45,9 @@ public sealed class CompiledImageGraphDefinition
         ImmutableDictionary<GraphReference, ShaderSurfaceKind> types, GraphExecutionBudget budget)
     {
         Definition = definition; Nodes = nodes; Parameters = parameters; Programs = programs; Types = types; Budget = budget;
-        NeedsLocalMapping = programs.Values.Any(program => program.Expansion?.NeedsLocal == true);
-        NeedsShaderInputs = programs.Values.Any(program => !program.AutomaticInputs.IsEmpty);
+        var used = nodes.OfType<ImageGraphNode.RuntimeShader>().Select(node => programs[node.ProgramId]).ToArray();
+        NeedsLocalMapping = used.Any(program => program.Expansion?.NeedsLocal == true);
+        NeedsShaderInputs = used.Any(program => !program.AutomaticInputs.IsEmpty);
     }
     /// <summary>是否使用变形前局部坐标。</summary>
     public bool NeedsLocalMapping { get; }

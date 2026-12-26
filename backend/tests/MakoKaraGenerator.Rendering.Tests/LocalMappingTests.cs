@@ -35,7 +35,7 @@ public sealed class LocalMappingTests
         }
         else frame = frame.WithTextPartitions([new(family.BaseOnly, new(1, .03, -.03, 1, 17, -9))], [], []);
         var program = MakoShaderPreprocessor.Expand(new("probe.sksl",
-            "half4 main(float2 p) { return half4(max(0.0,mako.glyphUV.x), max(0.0,mako.localUV.x), mako.sweepProgress, 1); }",
+            "half4 main(float2 p) { return half4(max(0.0,mako.glyphUV.x), max(0.0,mako.localUV.x), mako.sweepProgress, clamp(mako.glyphLocal.x/128.0, 0.0, 1.0)); }",
             ShaderProgramDefinition.RasterProfile, [], []), ["shader.stdlib.v1", "graph.space.local", "sweep.ink"]);
         var node = new ImageGraphNode.RuntimeShader("probe", "program", ShaderSurfaceKind.Color, [], [],
             new(new GraphExpansion.Literal(0), 0, 0, GraphEdgeMode.Transparent));
@@ -54,10 +54,11 @@ public sealed class LocalMappingTests
             var center = cluster.Geometry.InkBounds!.Value.Center;
             var destination = cluster.Geometry.MapPoint(center);
             int i = ((int)destination.Y * 640 + (int)destination.X) * 4;
-            Assert.InRange(pixels[i + 2], (byte)115, (byte)140);
+            Assert.InRange(Math.Abs(pixels[i + 3] / 255d * 128 - cluster.Geometry.InkBounds.Value.Width * .5), 0, 1.5);
+            Assert.InRange(pixels[i], (byte)126, (byte)129);
             double expected = (center.X - final.BaseGeometry.AdvanceBounds.Left) / final.BaseGeometry.AdvanceBounds.Width;
             Assert.InRange(Math.Abs(pixels[i + 1] / 255d - expected), 0, .025);
-            Assert.InRange(pixels[i], (byte)120, (byte)135);
+            Assert.InRange(pixels[i + 2], (byte)120, (byte)135);
         }
     }
 }

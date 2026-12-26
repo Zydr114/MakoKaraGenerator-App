@@ -20,6 +20,7 @@ public static partial class MakoShaderPreprocessor
         internal string? Use(string field)
         {
             Fields.Add(field);
+            if (field == "glyphLocal") Children.TryAdd("mkgGlyphMap", new("mkgGlyphMap", ShaderSurfaceKind.Coverage));
             if (LocalField(field) || field is "sweepAge" or "sweepDistance" or "sweepCoverage")
             {
                 NeedsLocal = true;
@@ -39,7 +40,7 @@ public static partial class MakoShaderPreprocessor
                 "glyphUV" => "mkgGlyphUV(" + UV("Glyph") + ")",
                 "lineUV" => UV("Line"),
                 "lineLocal" => Local("Line"),
-                "glyphLocal" => Local("Glyph"),
+                "glyphLocal" => "mkgGlyphLocal(" + Local("Glyph") + ")",
                 "tokenLocal" => Local("Token"),
                 "targetSize" => Add("TargetSize", ShaderUniformKind.Float2),
                 "inkBounds" => Add("InkBounds", ShaderUniformKind.Float4),
@@ -120,6 +121,16 @@ public static partial class MakoShaderPreprocessor
                             if (local.r != -65504.0) { return local.ba; }
                         }
                         return fallbackUV;
+                    }
+                    """).Append('\n');
+            if (Fields.Contains("glyphLocal"))
+                code.Append("""
+                    float2 mkgGlyphLocal(float2 fallbackPx) {
+                        if (mkgWarp > 0.0) {
+                            float4 local = mkgGlyphMap.eval(mkgCanvas);
+                            if (local.r != -65504.0) { return local.ba; }
+                        }
+                        return fallbackPx;
                     }
                     """).Append('\n');
             if (Fields.Contains("sweepAge"))

@@ -74,7 +74,9 @@ public sealed partial class SkiaRenderPipeline
             VisualIndex = token is null ? 0 : prepared.FinalGeometry.Count(t => t.WithRuby.BindingId == token.WithRuby.BindingId
                 && t.BaseGeometry.AdvanceBounds.Left < token.BaseGeometry.AdvanceBounds.Left),
             ClusterCount = clusters.Length, Seed = instance?.Seed ?? 0,
-            RevealProgress = 1, ExitProgress = exit is null ? 0 : duration == 0 ? 1 : Math.Clamp((double)(request.TimeUs - exit.HideTimeUs) / duration, 0, 1),
+            RevealProgress = scene?.LoadStartUs is long start && scene.Frame.Line?.Time is { } performance && performance.StartUs > start
+                ? Math.Clamp((double)(request.TimeUs - start) / (performance.StartUs - start), 0, 1) : 1,
+            ExitProgress = exit is null ? 0 : duration == 0 ? 1 : Math.Clamp((double)(request.TimeUs - exit.HideTimeUs) / duration, 0, 1),
             SingingProgress = sweep.Progress, SweepProgress = sweep.Progress, SweepSpeed = sweep.Speed,
             SweepDirection = sweep.Direction, SweepPositionX = sweep.Position.X,
             SweepStarted = sweep.IsAvailable && request.TimeUs >= segments[0].TimeRange.StartUs,
@@ -86,7 +88,11 @@ public sealed partial class SkiaRenderPipeline
         if (plan.NeedsLocalMapping && (glyph?.Mapping?.HasWarp == true || clusters.Length > 1))
         {
             GeometrySample[] units = clusters.Length == 0 && glyph is not null ? [glyph] : [.. clusters.Select(c => c.Geometry)];
-            inputs = inputs with { CreateLocalMap = (resources, ct) => CreateLocalMap(frame, units, resources, ct) };
+            inputs = inputs with
+            {
+                CreateLocalMap = (resources, ct) => CreateLocalMap(frame, units, resources, false, ct),
+                CreateGlyphMap = (resources, ct) => CreateLocalMap(frame, units, resources, true, ct),
+            };
         }
         return frame with { ShaderInputs = inputs };
 
@@ -100,7 +106,7 @@ public sealed partial class SkiaRenderPipeline
 
     // 在与颜色捕获一致的像素中心插值源顶点。RG 为原始 XY，BA 为字簇墨迹 UV，数据走 raw 采样。
     private (SKShader, IDisposable?) CreateLocalMap(ImageGraphFrameContext frame, GeometrySample[] units,
-        ImageSurfaceBudgetFrame resources, CancellationToken cancellation)
+        ImageSurfaceBudgetFrame resources, bool glyphLocal, CancellationToken cancellation)
     {
         var target = frame.TargetBounds;
         double dx = frame.DensityX, dy = frame.DensityY;
@@ -124,7 +130,7 @@ public sealed partial class SkiaRenderPipeline
                 using var vertices = SKVertices.CreateCopy(SKVertexMode.Triangles,
                     mesh.DestinationVertices.Select(Point).ToArray(), mesh.SourceVertices.Select(Point).ToArray(), null, mesh.TriangleIndices.ToArray());
                 using var uniforms = new SKRuntimeEffectUniforms(LocalCoordinateProgram.Value);
-                uniforms.Add("box", new[] { (float)ink.Left, (float)ink.Top, (float)ink.Width, (float)ink.Height });
+                uniforms.Add("box", new[] { (float)ink.Left, (float)ink.Top, glyphLocal ? 1 : (float)ink.Width, glyphLocal ? 1 : (float)ink.Height });
                 using var children = new SKRuntimeEffectChildren(LocalCoordinateProgram.Value);
                 using var shader = LocalCoordinateProgram.Value.ToShader(uniforms, children);
                 using var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src };

@@ -17,11 +17,13 @@ public sealed partial class SkiaRenderPipeline
         Dictionary<string, Fx.TokenGeometrySample>? warps = null, ImageSurfaceBudgetFrame? resources = null)
     {
         if (scene.LeadIn is not { Geometry: { } geometry, ResolvedStyle: { } appearance } lead
-            || capture?.IncludesGlyph(false) == false) return;
+            || capture?.IncludesGlyph(false) == false
+            || capture?.Budget?.CapturingReplacement == true && !lead.Style.Effects.ParticipateInTextEffects) return;
         bool flatten = capture?.IsCoverage == true || capture?.MaterialFallback is not null;
         if (lead.GroupBlinkOpacity <= .0001 && capture?.IsCoverage != true) return;
         var prepared = request.PreparedFrame;
         bool Visible(SceneLeadInUnitSample unit) => unit.UnitOpacity > .0001
+            && (capture?.Part is not { } part || capture.Budget?.ReplacedUnits?.HidesLeadIn(unit.SyntheticTokenId, part) != true)
             && capture?.ExcludedTokens?.Contains(unit.SyntheticTokenId) != true
             && (capture?.TokenId is not { } selected || selected == unit.SyntheticTokenId);
         bool Changed(SceneLeadInUnitSample unit) => capture?.TokenId == unit.SyntheticTokenId

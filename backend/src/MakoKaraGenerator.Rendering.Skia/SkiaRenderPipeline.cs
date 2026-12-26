@@ -636,9 +636,11 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         using var backdropFrame = CaptureSceneBackdrop(surface, request, frameResources, svgWork, sharedWork);
         var plan = BuildRenderFramePlan(request, measuredScene);
         bool hasSurfaces = request.PreparedFrame?.OverlayBatches.Any(static batch => batch is Scripting.V2.TextSurfaceBatch) == true;
-        var work = hasSurfaces && backdropFrame is null ? sharedWork ?? new GroupCompositionBudget() : null;
+        bool hasReplacements = request.PreparedFrame is { Replacements.IsEmpty: false }
+            && plan.Objects.Values.Any(static step => step.Replacements is not null);
+        var work = (hasSurfaces || hasReplacements) && backdropFrame is null ? sharedWork ?? new GroupCompositionBudget() : null;
         using var passes = work is null ? null : frameResources.BeginScenePassBudget(() => work.Pass());
-        if (hasSurfaces)
+        if (hasSurfaces || hasReplacements)
         {
             var upstream = new ImageSceneRun(request, frameResources, null, surface, plan);
             frameResources.DrawTextSurface = (destination, batch) => DrawTextSurfaceBatch(destination, upstream, batch);

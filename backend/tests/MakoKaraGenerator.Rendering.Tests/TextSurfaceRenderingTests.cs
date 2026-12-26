@@ -11,7 +11,7 @@ public sealed class TextSurfaceRenderingTests
 {
     private const long Time = 2_000_000;
 
-    private static PreparedRenderFrame Prepare(SkiaRenderPipeline renderer, bool half = false, bool glow = false)
+    internal static PreparedRenderFrame Prepare(SkiaRenderPipeline renderer, bool half = false, bool glow = false)
     {
         var line = LyricLine.Create("line", "OO", new(0, 5_000_000), TimingStatus.Confirmed,
             [LyricToken.Create("token", "OO", new(1_000_000, 3_000_000), TimingStatus.Confirmed)]) with
@@ -30,19 +30,19 @@ public sealed class TextSurfaceRenderingTests
         return new(snapshot, Time, OutputMode.Transparent, half ? target.FitWithin(320, 180) : target, scene, []);
     }
 
-    private static RenderFrame Draw(SkiaRenderPipeline renderer, PreparedRenderFrame frame, params OverlayBatch[] batches)
+    internal static RenderFrame Draw(SkiaRenderPipeline renderer, PreparedRenderFrame frame, params OverlayBatch[] batches)
         => renderer.Render(RenderRequest.At(frame.Snapshot, Time) with
         {
             PreparedFrame = frame.WithOverlayOutput([.. batches], []), Target = frame.Target, TransparentBackground = true,
         });
 
-    private static Rect2 Bounds(GeometrySample geometry)
+    internal static Rect2 Bounds(GeometrySample geometry)
     {
         var corners = geometry.WorldInkCorners;
         return new(corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y));
     }
 
-    private static long Alpha(RenderFrame frame, int start, int end, int channel = 3)
+    internal static long Alpha(RenderFrame frame, int start, int end, int channel = 3)
     {
         long sum = 0;
         for (int y = 0; y < frame.Height; y++)

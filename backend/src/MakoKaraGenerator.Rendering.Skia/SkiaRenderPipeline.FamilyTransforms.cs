@@ -221,6 +221,8 @@ public sealed partial class SkiaRenderPipeline
             AddRuns(entry.TokenIndex, entry, default);
         }
 
+        if (capture?.Part is { } partToReplace && capture.Budget?.ReplacedUnits is { } replaced)
+            RemoveReplacedUnits(runs, shaped.DrawUnits.Length, replaced, partToReplace);
         if (prepared is { Projections.IsEmpty: false })
         {
             ApplyLineProjection(prepared, scene, runs);

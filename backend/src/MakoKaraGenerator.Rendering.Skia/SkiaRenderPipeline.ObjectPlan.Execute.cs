@@ -32,15 +32,23 @@ public sealed partial class SkiaRenderPipeline
         var (bindings, materials) = run.Plan.Objects[item];
         var middle = run.Plan.Objects[item].Visuals?.Middle;
         var layers = run.Plan.Objects[item].Layers;
-        if (bindings.Length == 0 && materials.Length == 0 && layers.Length == 0 && export is null && middle is not { Count: > 0 }) { DrawOriginalObject(run, main, item); return; }
+        var replacements = run.Plan.Objects[item].Replacements;
+        if (bindings.Length == 0 && materials.Length == 0 && layers.Length == 0 && export is null
+            && middle is not { Count: > 0 } && replacements is null) { DrawOriginalObject(run, main, item); return; }
         run.Consumed.UnionWith(bindings); run.MaterialConsumed.UnionWith(materials);
         ObjectOwnerCell owner = new(bindings.Length > 0 ? new(bindings[0]) : materials.Length > 0
             ? new(materials[0].Owner, "RenderMaterials", materials[0].TextTarget) : layers.Length > 0
-            ? new(layers[0].Owner, "RenderMaterials", layers[0].Write.Target) : export?.CompositionOwner ?? VisualOwner(request, middle![0]));
+            ? new(layers[0].Owner, "RenderMaterials", layers[0].Write.Target) : export?.CompositionOwner
+            ?? replacements?.Entries[0].Owner ?? VisualOwner(request, middle![0]));
         try
         {
             var plan = BuildObjectPlan(run, item, bindings, materials, export, owner);
             owner.Value = plan.ExecutionOwner;
+            if (replacements is not null)
+            {
+                plan = IncludeReplacementBounds(run, plan, replacements, export);
+                run.Resources.ReplacedUnits = replacements.Mask;
+            }
             ExecuteObjectPlan(run, main, plan, export, outsidePrefix, owner);
         }
         catch (OperationCanceledException) { throw; }
@@ -54,6 +62,7 @@ public sealed partial class SkiaRenderPipeline
                 _ => "SceneImageCompositionFailed" };
             throw SceneOwnerFailure(owner.Value, owner.Value.Stage, request.TimeUs, code, error);
         }
+        finally { run.Resources.ReplacedUnits = null; }
     }
 
     private void DrawOriginalObject(ImageSceneRun run, SKSurface main, SceneDrawItem item)
@@ -82,6 +91,8 @@ public sealed partial class SkiaRenderPipeline
         using var baseGlowPartition = CreateSharedGlowPartition(request, plan, state, SceneColorPart.BaseGlow);
         using var rubyGlowPartition = CreateSharedGlowPartition(request, plan, state, SceneColorPart.RubyGlow);
         bool opacityKnown = false;
+        var replacements = capture is null ? run.Plan.Objects[item].Replacements : null;
+        if (replacements is not null) { state.Changed = true; state.Opacity = 1; }
         // 先处理整行／标记自身部件（保持层准入序），再按独立元素族流式执行「部件捕获／材质 → 该元素族图执行并立即释放旧层」，
         // 最后执行整行／标记级图；避免把所有元素族的原始部件同时留在内存里。
         AddMemberParts(plan.Target);
@@ -173,6 +184,7 @@ public sealed partial class SkiaRenderPipeline
                     strokeStart = -1;
                 }
             }
+            if (replacements is not null) AddReplacementLayers(run, plan, state, member, owner, replacements);
         }
 
         void AddMaterial(ObjectPartStep step, WipeBandProbe? band, ref GraphRect? memberBounds)
@@ -208,7 +220,7 @@ public sealed partial class SkiaRenderPipeline
             state.SetLayerBudget(checked(state.Layers.Count + 1));
             // 检查关闭时不为共享空表面同步读回：未发起任何部件绘制即可证明仍是初始透明；
             // 其余按非空保留独立表面，像素不变，只可能比开启时多占表面账。
-            var probe = _graphPixelChecks && capture is null ? null : new CaptureDrawProbe();
+            var probe = _graphPixelChecks && capture is null && replacements is null ? null : new CaptureDrawProbe();
             var captureBounds = memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources);
             // 辉光按配方确定归属，其余部件按成员分区；存在多成员共享辉光时由整行共享辉光按精确分解拆分。
             var glowPartition = step.Kind == ObjectPartKind.Original
@@ -247,7 +259,7 @@ public sealed partial class SkiaRenderPipeline
         void AddEmpty(ObjectPartStep step, WipeBandProbe? band, ref GraphRect? memberBounds)
         {
             // 检查模式按原样部件捕获（表面与读回同原来）并核对判空条件没有漏掉样式来源；注音材质同样不执行。
-            if (_graphPixelChecks && capture is null)
+            if (_graphPixelChecks && capture is null && replacements is null)
             {
                 if (!AddOriginal(step, band, ref memberBounds))
                     throw new PreparedFrameException("SceneColorPartKnownEmptyMismatch", "预判为空的对象部件实际有像素。");

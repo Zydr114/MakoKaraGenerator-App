@@ -9,6 +9,7 @@ public sealed partial class SkiaRenderPipeline
     {
         internal ScopedVisuals? Visuals { get; set; }
         internal PreparedMaterialLayer[] Layers { get; init; } = [];
+        internal ReplacementPlan? Replacements { get; init; }
     }
 
     // One immutable scene order for ordinary drawing, target captures and both group schedulers.
@@ -33,6 +34,7 @@ public sealed partial class SkiaRenderPipeline
             objects.Add(item, new([.. graphs.Where(binding => Belongs(binding.Binding.Target, item))],
                 [.. materials.Where(binding => Belongs(binding.Target, item))])
             {
+                Replacements = PlanReplacements(request, item),
                 Layers = prepared is null || prepared.MaterialLayers.IsEmpty ? [] :
                     [.. prepared.MaterialLayers.Where(layer => layer.Write.Opacity > 0 && Belongs(layer.Target, item))],
             });

@@ -204,6 +204,8 @@ public sealed class ImageSurfaceBudgetFrame : IDisposable
     // 当前帧独有。下层前缀重放和正常叠加走相同的捕获路径，不跨帧保留图像。
     internal Action<SkiaSharp.SKCanvas, Scripting.V2.TextSurfaceBatch>? DrawTextSurface { get; set; }
     internal Scripting.V2.TextClusterTarget? CaptureCluster { get; set; }
+    internal SkiaRenderPipeline.ReplacementMask? ReplacedUnits { get; set; }
+    internal bool CapturingReplacement { get; set; }
     internal ImageSurfaceBudgetFrame(ImageSurfaceBudgetSession session) => _session = session;
     internal ImageSurfaceBudgetSession Session => _session;
     internal bool Closed { get; set; }

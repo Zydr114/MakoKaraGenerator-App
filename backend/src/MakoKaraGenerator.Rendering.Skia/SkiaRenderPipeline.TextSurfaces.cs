@@ -8,7 +8,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 public sealed partial class SkiaRenderPipeline
 {
     // 复用生产部件计划及材质捕获。每个批次只捕获一次，不保留主画布快照和跨帧像素。
-    private void DrawTextSurfaceBatch(SKCanvas canvas, ImageSceneRun run, TextSurfaceBatch batch)
+    private void DrawTextSurfaceBatch(SKCanvas canvas, ImageSceneRun run, TextSurfaceBatch batch, SceneColorPart? selected = null)
     {
         var source = batch.Source;
         if (batch.ItemCount == 0 || source.Bounds.Width <= 0 || source.Bounds.Height <= 0
@@ -38,6 +38,9 @@ public sealed partial class SkiaRenderPipeline
             plan = plan with { TokenTargets = [member], ExcludedTokens = [member.Target.TokenId.Value] };
 
         var cluster = (source.Target as TextTarget.Cluster)?.Value;
+        var mask = run.Resources.ReplacedUnits;
+        run.Resources.ReplacedUnits = null;
+        run.Resources.CapturingReplacement = selected.HasValue;
         run.Resources.CaptureCluster = cluster;
         try
         {
@@ -63,10 +66,16 @@ public sealed partial class SkiaRenderPipeline
             ExecuteObjectPlan(run, run.SceneSurface, plan, null, null, owner, (surface, opacity) =>
                 _overlays.DrawTextCopies(canvas, request, batch, surface, opacity));
         }
-        finally { run.Resources.CaptureCluster = null; }
+        finally
+        {
+            run.Resources.CaptureCluster = null;
+            run.Resources.ReplacedUnits = mask;
+            run.Resources.CapturingReplacement = false;
+        }
 
         bool Include(ObjectPartStep step)
         {
+            if (selected is { } part && MainPart(step.Part) != part) return false;
             bool glow = step.Part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow;
             if (!glow && member is not null && step.Member != member) return false;
             bool ruby = CapturePaint.IsRuby(step.Part);

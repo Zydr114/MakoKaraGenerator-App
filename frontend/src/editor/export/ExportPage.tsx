@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ExportFormat, ExportQuality, JobResponse, ExportVideoEncoder, ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
 import {
@@ -8,7 +8,6 @@ import {
   formatLabel,
   qualityLabel,
   readinessChecks,
-  timingProblems,
   totalFrames,
   type CheckFix,
   type ReadinessCheck,
@@ -33,8 +32,6 @@ import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
 import './export.css';
 import { AudioMatrixGroup, audioMatrixError } from './AudioMatrixGroup';
 import { LYRICS_EXPORT_FEATURE, LyricsExportDialog } from './LyricsExportDialog';
-
-const NO_BRANCHES: NonNullable<EditorState['branches']> = [];
 
 const PURPOSE: Record<ExportFormat, { title: string; detail: string }> = {
   opaqueMp4: { title: '播放或上传', detail: '不透明，使用工程背景' },
@@ -84,13 +81,8 @@ function ExportWork(props: WorkProps) {
 
   useEffect(() => void store.loadPolicies(revision), [store, revision]);
 
-  const policies = exportState.policies?.byBranch;
-  const branches = state.branches ?? NO_BRANCHES;
-  const timing = useMemo(
-    () => timingProblems(branches.map((b) => ({ id: b.id, name: b.name, role: b.role, timingMode: b.timingMode, animationPolicy: policies?.[b.id] })), state.linesByBranch),
-    [branches, state.linesByBranch, policies],
-  );
-
+  const review = store.timingReview();
+  const waiting = review.status === 'checking' || review.status === 'stale';
   const input: ReadinessInput = {
     capabilities: exportState.capabilities,
     ...(exportState.capabilitiesError ? { capabilitiesError: exportState.capabilitiesError } : {}),
@@ -105,8 +97,9 @@ function ExportWork(props: WorkProps) {
     ...withValue('audioResource', resources ? audioResource(resources) : undefined),
     ...withValue('backgroundResource', resources && background ? backgroundResource(resources, background.resourceId) : undefined),
     hasBackgroundMedia: !!background,
-    timing,
-    branchName: (id) => branches.find((b) => b.id === id)?.name ?? id,
+    timing: review.problems,
+    timingStatus: review.status,
+    branchName: id => state.branches?.find(b => b.id === id)?.name ?? (id === state.branchId ? '主歌词' : id),
     validation: validationStatus(exportState, revision),
   };
   const checks = readinessChecks(input);
@@ -154,11 +147,16 @@ function ExportWork(props: WorkProps) {
   const job = <ExportJobCard store={store} exportState={exportState} revision={revision} />;
   const readiness = (
     <Group title={monitor ? '下次导出前检查' : '准备检查'} extra={
-      exportState.capabilities === null && (
+      <>{exportState.capabilities === null && (
         <Button variant="text" size="sm" icon="refresh" onPress={() => void store.loadCapabilities()}>
           重新读取导出能力
         </Button>
-      )
+      )}
+      {(review.status === 'stale' || review.status === 'fallback') &&
+        <Button variant="text" size="sm" icon="refresh" onPress={() => {
+          if (review.status === 'stale') void session.refresh();
+          else void store.loadPolicies(revision);
+        }}>重新核对歌词</Button>}</>
     }>
       <Readiness checks={checks} blockers={blockers} onFix={props.onFix} />
     </Group>
@@ -216,7 +214,7 @@ function ExportWork(props: WorkProps) {
           </div>
           <div className="export-commands">
             {!monitor && lyricsButton}
-            <ExportActions store={store} exportState={exportState} stale={stale} projectName={state.summary.name} blocked={blockers.length > 0} includeAudio={includeAudio} />
+            <ExportActions store={store} exportState={exportState} stale={stale} projectName={state.summary.name} blocked={waiting || blockers.length > 0} includeAudio={includeAudio} />
             {monitor && lyricsButton}
           </div>
         </div>

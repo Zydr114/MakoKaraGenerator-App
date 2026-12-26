@@ -210,6 +210,7 @@ export interface ReadinessInput {
   backgroundResource?: ProjectResource;
   hasBackgroundMedia: boolean;
   timing: readonly TimingProblem[];
+  timingStatus?: 'ready' | 'checking' | 'fallback' | 'stale';
   branchName: (id: string) => string;
   /** 正式验证：没做过、当前修订通过、当前修订未通过、验证的是旧修订。 */
   validation: 'none' | 'running' | 'passed' | 'failed' | 'stale';
@@ -237,11 +238,19 @@ export function readinessChecks(input: ReadinessInput): ReadinessCheck[] {
   }
 
   // 歌词时间
-  if (input.timing.length > 0) {
+  if (input.timingStatus === 'checking') {
+    checks.push({ id: 'timing', level: 'info', title: '歌词时间', text: '正在核对最新歌词与各轨显示方式…' });
+  } else if (input.timingStatus === 'stale') {
+    checks.push({ id: 'timing', level: 'block', title: '歌词时间', text: '未能同步到最新修订，请重新核对歌词。' });
+  } else if (input.timing.length > 0) {
     const first = input.timing[0]!;
     checks.push({ id: 'timing', level: 'block', title: '歌词时间', text: timingProblemText(input.timing, input.branchName), fix: { kind: 'lyrics', branchId: first.branchId, lineId: first.lineId, ...(first.tokenId ? { tokenId: first.tokenId } : {}) } });
-  } else {
+  } else if (input.timingStatus !== 'fallback') {
     checks.push(ok('timing', '歌词时间', '已按各轨的显示方式核对歌词时间与正文。'));
+  }
+
+  if (input.timingStatus === 'fallback') {
+    checks.push({ id: 'timing-policy', level: 'warning', title: '轨道显示方式', text: '未读到当前编排，暂按主歌词逐字、其他轨静态检查。可重新核对歌词。' });
   }
 
   // 画布
@@ -258,11 +267,13 @@ export function readinessChecks(input: ReadinessInput): ReadinessCheck[] {
     const frames = duration && duration > 0 ? totalFrames(duration, input.frameRate) : undefined;
     if (caps.maxFrames != null && frames !== undefined && frames > caps.maxFrames) limits.push(`帧数最多 ${caps.maxFrames}（现在 ${frames}）`);
     if (caps.maxDurationUs != null && duration !== undefined && duration > Number(caps.maxDurationUs)) limits.push(`时长最多 ${formatTime(Number(caps.maxDurationUs))}`);
+    const durationExceeded = limits.length > 0;
     const fps = input.frameRate.numerator / input.frameRate.denominator;
     if (caps.maxFrameRate != null && fps > caps.maxFrameRate) limits.push(`帧率最多 ${caps.maxFrameRate} fps`);
     if (caps.maxCanvasWidth != null && w > caps.maxCanvasWidth) limits.push(`宽度最多 ${caps.maxCanvasWidth}`);
     if (caps.maxCanvasHeight != null && h > caps.maxCanvasHeight) limits.push(`高度最多 ${caps.maxCanvasHeight}`);
-    if (limits.length > 0) checks.push({ id: 'limits', level: 'block', title: '部署限制', text: `超出这台后端的限制：${limits.join('；')}。` });
+    if (limits.length > 0) checks.push({ id: 'limits', level: 'block', title: '部署限制', text: `超出这台后端的限制：${limits.join('；')}。`,
+      fix: { kind: 'settings', group: durationExceeded ? 'duration' : 'canvas' } });
   }
 
   // 音轨：没有音频时自动不含音轨

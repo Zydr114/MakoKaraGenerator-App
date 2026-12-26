@@ -26,7 +26,8 @@ import {
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
 import { renderBackendErrorText } from '../preview/render-device';
-import { errorText, type EditorSession } from '../session/editor-session';
+import { timingProblems, type TimingProblem, type TimingSpot } from '../model/export-readiness';
+import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 
 export type RenderKind = 'validation' | 'export';
 
@@ -74,7 +75,7 @@ export interface ExportState {
   audioModelBusy?: string | undefined;
   audioPlan?: AudioExportPlan | undefined;
   /** 编排里各来源的动画策略（按修订读；后端没有编排读取时为空）。 */
-  policies?: { revision: Revision; byBranch: Record<string, string | null | undefined> };
+  policies?: { revision: Revision; byBranch: Record<string, string | null | undefined>; failed?: boolean };
   livePreviewEnabled: boolean;
   livePreview?: { jobId: string; url?: string; sequence: number; frameIndex?: number; timeUs?: number };
   exportTelemetry?: { jobId: string; latest?: ExportMetrics; samples: ExportSample[] };
@@ -90,12 +91,25 @@ export interface ExportState {
 
 export const ORCHESTRATION_READ = 'project-sessions.orchestration.read';
 
+export interface TimingReview {
+  problems: readonly TimingProblem[];
+  spots: readonly TimingSpot[];
+  status: 'checking' | 'stale' | 'fallback' | 'ready';
+  revision: Revision;
+}
+
 export class ExportStore {
   readonly state$ = new ObservableValue<ExportState>({ format: 'opaqueMp4', videoEncoder: 'auto', includeAudio: true, livePreviewEnabled: true });
   private readonly abort = new AbortController();
   private previewRequest: AbortController | undefined;
   private wantedSequence = 0;
   private policiesRevision: Revision | undefined;
+  private reviewed?: {
+    lines: EditorState['linesByBranch'];
+    branches: EditorState['branches'];
+    policies: ExportState['policies'];
+    value: TimingReview;
+  };
 
   constructor(
     private readonly client: MakoClient,
@@ -204,20 +218,52 @@ export class ExportStore {
     this.patch({ validationFrames: frames });
   }
 
-  /** 读编排里各来源的动画策略：静态来源里没有时间的字不阻断导出（ProjectValidator）。每个修订读一次。 */
+  /** 只在导出或暂停修复时调用，纯计时修订复用已确认的分轨策略。 */
   async loadPolicies(revision: Revision): Promise<void> {
-    if (!this.session.supports(ORCHESTRATION_READ) || this.policiesRevision === revision) return;
+    if (!this.session.supports(ORCHESTRATION_READ) || this.policiesRevision === revision || this.abort.signal.aborted) return;
     this.policiesRevision = revision;
+    const saved = this.state.policies;
+    if (saved && !saved.failed && this.session.hasOnlyTimingChanges(saved.revision, revision)) {
+      this.patch({ policies: { ...saved, revision } });
+      return;
+    }
     try {
       const orchestration = await this.client.projects.orchestration(this.session.projectSessionId, revision);
+      if (this.policiesRevision !== revision) return;
+      if (orchestration.projectRevision !== revision || orchestration.projectSessionId !== this.session.projectSessionId) {
+        throw new Error('编排与当前工程修订不符');
+      }
       const byBranch: Record<string, string | null | undefined> = {};
       for (const program of orchestration.programs) byBranch[program.branchId] = program.animationPolicy;
       this.patch({ policies: { revision, byBranch } });
-    } catch (error) {
-      // 修订已变（409）时等下一次；其他错误按默认策略检查。
-      if (this.policiesRevision === revision) this.policiesRevision = undefined;
-      if (!(error instanceof BackendError && error.code === 'revisionConflict')) this.patch({ policies: { revision, byBranch: {} } });
+    } catch {
+      if (this.policiesRevision !== revision) return;
+      this.policiesRevision = undefined;
+      this.patch({ policies: { revision, byBranch: {}, failed: true } });
     }
+  }
+
+  /** 不订阅音频。遥测、选区和任务进度的变化不重算全曲。 */
+  timingReview(): TimingReview {
+    const state = this.session.state;
+    const revision = state.summary.projectRevision;
+    const latest = this.session.latestRevision;
+    const stale = state.refreshFailed || (latest !== undefined && latest !== revision);
+    const policies = this.state.policies;
+    const pending = this.session.supports(ORCHESTRATION_READ) && policies?.revision !== revision;
+    if (state.pendingCommands || state.syncing || stale || pending) {
+      return { status: stale && !state.syncing && !state.pendingCommands ? 'stale' : 'checking', problems: [], spots: [], revision };
+    }
+    const { branches, linesByBranch: lines } = state;
+    const cached = this.reviewed;
+    if (cached && cached.lines === lines && cached.branches === branches && cached.value.revision === revision && cached.policies === policies) {
+      return cached.value;
+    }
+    const sources = branches ?? [{ id: state.branchId, name: '主歌词', role: 'primary' as const, timingMode: 'independent' as const }];
+    const problems = timingProblems(sources.map(b => ({ ...b, animationPolicy: policies?.byBranch[b.id] })), lines);
+    const value: TimingReview = { status: policies?.failed ? 'fallback' : 'ready', revision, problems, spots: problems.flatMap(p => p.spots) };
+    this.reviewed = { lines, branches, policies, value };
+    return value;
   }
 
   setLivePreviewEnabled(enabled: boolean): void {

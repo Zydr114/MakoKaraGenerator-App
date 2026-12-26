@@ -3,7 +3,7 @@ import { OutcomeUnknownError, type MakoClient } from '../../src/client';
 import { ExportStore } from '../../src/editor/export/export-store';
 import { audioMatrixError, defaultAudioMatrix } from '../../src/editor/export/AudioMatrixGroup';
 import type { EditorSession } from '../../src/editor/session/editor-session';
-import { micros, type AudioExportPlan, type AudioMatrix, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
+import { micros, revision, type AudioExportPlan, type AudioMatrix, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
 
 const PROJECT_ID = 'session-arcadia';
 const EXPIRES = '2026-11-26T15:00:00Z' as IsoDateTime;
@@ -488,5 +488,54 @@ describe('ExportStore 提交反馈与结果未知核对', () => {
 
     store.dispose();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:frame-3');
+  });
+});
+
+describe('导出检查按最新修订读取', () => {
+  it('后到的旧策略不能更改修订，播放中多次读取复用结果，纯计时变化不重读编排', async () => {
+    const { client } = makeClient();
+    const delayed = deferred<unknown>();
+    const response = (rev: string, animationPolicy: string) => ({ projectSessionId: PROJECT_ID,
+      projectRevision: rev, programs: [{ branchId: 'b', animationPolicy }] });
+    const read = vi.fn().mockImplementationOnce(() => delayed.promise).mockResolvedValueOnce(response('2', 'Static'));
+    client.projects.orchestration = read;
+    const state = { summary: { projectRevision: '2' }, branchId: 'b',
+      branches: [{ id: 'b', role: 'primary', name: '歌', timingMode: 'independent' }],
+      linesByBranch: { b: [{ id: 'l', text: '歌', startUs: 5, endUs: 10, tokens: [{ id: 'x', text: '歌' }] }] } };
+    const session = { projectSessionId: PROJECT_ID, supports: () => true, hasOnlyTimingChanges: () => true, state,
+      get latestRevision() { return state.summary.projectRevision; } } as unknown as EditorSession;
+    const store = new ExportStore(client, session);
+    const stale = store.loadPolicies(revision('1'));
+    expect(store.timingReview().status).toBe('checking');
+    await store.loadPolicies(revision('2'));
+    const good = store.timingReview();
+    expect(good).toMatchObject({ status: 'ready', spots: [], revision: '2' });
+    delayed.resolve(response('1', 'Karaoke'));
+    await stale;
+    expect(store.timingReview()).toBe(good);
+    state.summary.projectRevision = '3';
+    expect(store.timingReview().status).toBe('checking');
+    await store.loadPolicies(revision('3'));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(store.timingReview()).toMatchObject({ revision: '3', status: 'ready' });
+    Object.assign(state, { refreshFailed: true });
+    expect(store.timingReview().status).toBe('stale');
+    store.dispose();
+  });
+
+  it('读取策略失败只按默认规则初检，重试成功后才展示准确结果', async () => {
+    const { client } = makeClient();
+    client.projects.orchestration = vi.fn().mockRejectedValueOnce(new Error('中断')).mockResolvedValueOnce({
+      projectSessionId: PROJECT_ID, projectRevision: '1', programs: [{ branchId: 'b', animationPolicy: 'Static' }],
+    });
+    const session = { projectSessionId: PROJECT_ID, supports: () => true, latestRevision: '1',
+      state: { summary: { projectRevision: '1' }, branchId: 'b',
+        linesByBranch: { b: [{ id: 'l', text: '唱', startUs: 0, endUs: 100, tokens: [{ id: 'x', text: '唱' }] }] } } } as unknown as EditorSession;
+    const store = new ExportStore(client, session);
+    await store.loadPolicies(revision('1'));
+    expect(store.timingReview()).toMatchObject({ status: 'fallback', spots: [{ tokenId: 'x' }] });
+    await store.loadPolicies(revision('1'));
+    expect(store.timingReview()).toMatchObject({ status: 'ready', spots: [] });
+    store.dispose();
   });
 });

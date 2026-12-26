@@ -52,6 +52,8 @@ export interface EditorState {
   selection?: Selection;
   /** 正在重读读模型。 */
   syncing: boolean;
+  /** 刷新中断后不能按照旧投影宣称检查通过。 */
+  refreshFailed?: boolean;
   /** 已发出、尚未返回的命令数。 */
   pendingCommands: number;
   notice?: EditorNotice;
@@ -350,6 +352,7 @@ export class EditorSession {
             this.fullRefresh = false;
             const invalidatedRevision = this.invalidatedRevision;
             await this.readOnce(invalidatedRevision);
+            if (this.state.refreshFailed) this.patch({ refreshFailed: undefined });
             if (invalidatedRevision === this.invalidatedRevision) this.staleLines.clear();
           } else if (this.performersStale) {
             try {
@@ -363,6 +366,7 @@ export class EditorSession {
           }
         }
       } catch (error) {
+        this.patch({ refreshFailed: true });
         this.report(error, '读取工程失败');
       } finally {
         this.refreshing = undefined;

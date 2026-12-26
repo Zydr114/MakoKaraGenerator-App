@@ -229,3 +229,14 @@ describe('逐处修复导出歌词', () => {
     expect(points[1]!.tokenId).toBeUndefined();
   });
 });
+
+it('同步未完成或不可用时不宣称歌词通过，超出部署限制可直达相关设置', () => {
+  expect(levels(input({ timingStatus: 'checking' })).timing).toBe('info');
+  expect(levels(input({ timingStatus: 'stale' })).timing).toBe('block');
+  expect(levels(input({ timingStatus: 'fallback' }))).toHaveProperty('timing-policy', 'warning');
+  expect(levels(input({ timingStatus: 'fallback' }))).not.toHaveProperty('timing');
+  for (const [limits, group] of [[{ maxFrames: 3 }, 'duration'], [{ maxFrameRate: 20 }, 'canvas'], [{ maxCanvasHeight: 250 }, 'canvas']] as const) {
+    expect(readinessChecks(input({ capabilities: { ...caps, ...limits } })).find(c => c.id === 'limits')?.fix)
+      .toEqual({ kind: 'settings', group });
+  }
+});

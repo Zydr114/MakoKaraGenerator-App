@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用于 SDK `2.0.x` 至 `2.7.x`，包格式 `3`。本页覆盖 SDK 2.7 作者接口。旧包可保留原清单与调用签名。
+适用于 SDK `2.0.x` 至 `2.8.x`，包格式 `3`。本页覆盖 SDK 2.8 作者接口。旧包可保留原清单与调用签名。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -36,6 +36,7 @@
 
 - [P5 手测 · SDK 2.6.0 临时材质层、浮点表面与字形光照](sdk-v2-p5-manual.md)
 - [P6 手测 · SDK 2.7.0 音画联动与粒子](sdk-v2-p6-manual.md) · [新增 API](sdk-v2-p6-api.md)
+- [P7 手测 · SDK 2.8.0 投影、文字表面与残影](sdk-v2-p7-manual.md) · [新增 API](sdk-v2-p7-api.md)
 
 ## 1. 快速开始
 
@@ -209,7 +210,7 @@ PY
 | --- | --- |
 | `packageVersion` | `3` |
 | `packageId`、`name`、`version` | 包 ID、显示名、包自身版本 |
-| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0`、`2.6.0` 或 `2.7.0` |
+| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0`、`2.6.0`、`2.7.0` 或 `2.8.0` |
 | `shaderProfile` | `skia-ganesh-3.119.4-v2` |
 | `files` | 文件条目：`path`、`role`、`sha256`；摘要为 64 位小写十六进制 |
 | `parameters` | 全包参数定义 |
@@ -259,6 +260,7 @@ PY
 | --- | --- |
 | [SDK 2.6 新增](sdk-v2-p5-manual.md) | `graph.nodes.v2`、`graph.surface.float`、`material.glyphSdf`、`material.layer.transient` |
 | [SDK 2.7 新增](sdk-v2-p6-manual.md) | `audio.gpuTexture`、`audio.rhythm`、`audio.spectrum`、`particles.attachment`、`particles.sources.v2` |
+| [SDK 2.8 新增](sdk-v2-p7-manual.md) | `geometry.history`、`transform.25d`、`visuals.afterimages`、`visuals.textSurface` |
 | [SDK 2.5 新增](sdk-v2-p4-manual.md) | `geometry.deformer`、`visuals.dynamicPath`、`visuals.instances`、`visuals.layers.extended`、`visuals.mesh2d`、`visuals.polyline`、`visuals.ribbon` |
 | [SDK 2.4 新增](sdk-v2-p3-manual.md) | `graph.params.dynamic`、`graph.space.local`、`material.localUV`、`shader.stdlib.v1` |
 | [SDK 2.3 新增](sdk-v2-p2-manual.md) | `geometry.outline`、`sweep.ink` |
@@ -678,6 +680,12 @@ output.SetWarp(target, warp);
 `TextGeometryMapping` 按源到父的顺序保存 `Steps`。步骤可为 `new TextGeometryMapping.Affine(matrix)` 或 `new TextGeometryMapping.Grid(warp)`。空步骤数组对应 `TextGeometryMapping.Identity`。
 
 `MapPoint` / `MapVectorAt` 读取完整结果。`MapRectangle(rectangle, budget = null)` 返回经网格分段后的边界顶点；`ProjectRectangle(rectangle, budget = null, cancellationToken = default)` 返回源顶点、目标顶点和三角索引组成的 `TextGeometryProjectionMesh`。结果的 `VertexCount` / `TriangleCount` 可用于自行绘制映射后的内容。`MaximumScale()` 查询映射中的最大缩放估计。
+
+### 8.5 平面投影、倒影与历史轨迹
+
+声明 `transform.25d`，在 Evaluate 对真实装载调用 `AppendTransform3D`、对组调用 `SetCamera`。相机域内按代表深度稳定排序，处于同一深度的平面保留原顺序。用最终几何的朝向与裁剪状态决定是否绘制装饰。
+
+声明 `visuals.textSurface` 和 Overlay 输出。在 EvaluateVisuals 通过 `frame.TextSurfaces.Get(target)` 读取当前着色表面，使用 `DrawTextSurface` 生成倒影。另声明 `geometry.history` 和 `visuals.afterimages` 后，可在 Declare 调用 `DeclareHistory(5, 36_000)`，再用 `DrawAfterimages` 将当前表面投到过去的几何。显式切镜用 `DeclareCut(timeUs)`，边界时刻属于新镜头。详见[回澜手测](sdk-v2-p7-manual.md)。
 
 ## 9. 填充、描边、阴影、辉光与扫字
 
@@ -5677,6 +5685,138 @@ sealed class TextWrite.MaterialLayer
 ```text
   method static int FrameAtAge(long ageUs, long frameDurationUs, int frameCount, bool loop = True)
   method static int FrameBySeed(uint seed, int frameCount)
+```
+
+### 20.19 SDK 2.8 新类型及扩展成员
+
+#### GeometrySample
+
+```text
+  method ProjectedPoint25D Project(Point2 point)
+  property bool IsClipped { get; }
+  property bool IsFrontFacing { get; }
+  property double Depth { get; }
+```
+
+#### Camera25D
+
+```text
+  method static Camera25D Orthographic()
+  method static Camera25D Perspective(double fov, double near = 1, double far = 1000000)
+```
+
+#### CapabilityNames
+
+```text
+  field const string GeometryHistory = geometry.history
+  field const string Transform25D = transform.25d
+  field const string VisualsAfterimages = visuals.afterimages
+  field const string VisualsTextSurface = visuals.textSurface
+```
+
+#### DeclareContext
+
+```text
+  method void DeclareCut(long timeUs)
+  method void DeclareHistory(int count, long intervalUs)
+```
+
+#### GeometryHistory
+
+```text
+  method GeometrySample? At(long timeUs, TextTarget target)
+  method ImmutableArray<GeometrySample> SampleHistory(TextTarget target, int count, long intervalUs)
+```
+
+#### ProjectedPoint25D
+
+```text
+  ctor (Point2 Position, double Depth, bool IsFrontFacing, bool IsClipped)
+  property Point2 Position { get; init; }
+  property bool IsClipped { get; init; }
+  property bool IsFrontFacing { get; init; }
+  property double Depth { get; init; }
+```
+
+#### TextOutput
+
+```text
+  method void AppendTransform3D(TextTarget target, Transform3D transform)
+  method void SetCamera(GroupTarget group, Camera25D camera)
+```
+
+#### TextSurface
+
+```text
+  property Rect2 Bounds { get; }
+  property TextSurfaceParts Parts { get; }
+  property TextTarget Target { get; }
+```
+
+#### TextSurfaceParts
+
+```text
+  value All = 5
+  value Fill = 0
+  value FillAndStroke = 4
+  value Glow = 3
+  value Shadow = 2
+  value Stroke = 1
+```
+
+#### TextSurfaces
+
+```text
+  method TextSurface Get(TextTarget target, TextSurfaceParts parts = 4)
+```
+
+#### TextWrite.Camera
+
+```text
+  property Camera25D Value { get; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### TextWrite.Transform3D
+
+```text
+  property Transform3D Value { get; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### Transform3D
+
+```text
+  method Transform3D Compose(Transform3D child)
+  method static Transform3D Around(Point2 pivot, Transform3D transform)
+  method static Transform3D RotateX(double angle)
+  method static Transform3D RotateY(double angle)
+  method static Transform3D RotateZ(double angle)
+  method static Transform3D Scale(double x, double y, double z)
+  method static Transform3D Translate(double x, double y, double z)
+  property static Transform3D Identity { get; }
+```
+
+#### VisualFrame
+
+```text
+  property GeometryHistory Geometry { get; }
+  property TextSurfaces TextSurfaces { get; }
+```
+
+#### VisualOutput
+
+```text
+  method void DrawAfterimages(OutputId id, TextSurface surface, int count = 6, long intervalUs = 24000, double decay = 0.75)
+  method void DrawMesh2D(OutputId id, Mesh2D mesh, TextSurface surface)
+  method void DrawTextInstances(OutputId id, TextSurface surface, ImmutableArray<Affine2> transforms)
+  method void DrawTextSurface(OutputId id, TextSurface surface, Affine2 transform, double opacity = 1)
+```
+
+#### VisualPrimitiveKind
+
+```text
+  value TextSurface = 10
 ```
 
 ## 21. 示例与源码索引

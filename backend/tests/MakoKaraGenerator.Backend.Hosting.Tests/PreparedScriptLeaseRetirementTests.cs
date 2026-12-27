@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -56,7 +57,7 @@ public sealed class PreparedScriptLeaseRetirementTests
         Assert.True(Directory.Exists(currentRoot));
         Assert.Equal(1, proxy.RetainedPreparedScriptInputCount);
 
-        using Socket consumer = await ConnectAndHandshakeShmConsumerAsync(
+        using Stream consumer = await ConnectAndHandshakeShmConsumerAsync(
             worker.BrokerPath, streamId, hostInstanceId, worker.Opened.ProducerEpoch, worker.Handshake);
 
         long generation = 1;
@@ -140,17 +141,35 @@ public sealed class PreparedScriptLeaseRetirementTests
         }
     }
 
-    private static async Task<Socket> ConnectAndHandshakeShmConsumerAsync(
+    private static async Task<Stream> ConnectAndHandshakeShmConsumerAsync(
         string brokerPath,
         string streamId,
         string hostInstanceId,
         string producerEpoch,
         string handshake)
     {
-        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        IDisposable? connection = null;
         try
         {
-            await socket.ConnectAsync(new UnixDomainSocketEndPoint(brokerPath));
+            Stream stream;
+            if (OperatingSystem.IsWindows())
+            {
+                const string prefix = @"\\.\pipe\";
+                Assert.StartsWith(prefix, brokerPath, StringComparison.Ordinal);
+                var pipe = new NamedPipeClientStream(".", brokerPath[prefix.Length..], PipeDirection.InOut, PipeOptions.Asynchronous);
+                connection = pipe;
+                await pipe.ConnectAsync(5000);
+                stream = pipe;
+            }
+            else
+            {
+                var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                connection = socket;
+                await socket.ConnectAsync(new UnixDomainSocketEndPoint(brokerPath));
+                stream = new NetworkStream(socket, ownsSocket: true);
+                connection = stream;
+            }
+
             byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 type = "hello",
@@ -166,33 +185,22 @@ public sealed class PreparedScriptLeaseRetirementTests
             byte[] framed = new byte[4 + payload.Length];
             BinaryPrimitives.WriteUInt32LittleEndian(framed.AsSpan(0, 4), (uint)payload.Length);
             payload.CopyTo(framed, 4);
-            await socket.SendAsync(framed, SocketFlags.None);
+            await stream.WriteAsync(framed);
 
             // 读取 helloAccepted 回执确认预览流已进入运行态。
             byte[] header = new byte[4];
-            await ReadExactAsync(socket, header);
+            await stream.ReadExactlyAsync(header);
             uint replyLen = BinaryPrimitives.ReadUInt32LittleEndian(header);
             byte[] reply = new byte[replyLen];
-            await ReadExactAsync(socket, reply);
+            await stream.ReadExactlyAsync(reply);
             using JsonDocument doc = JsonDocument.Parse(reply);
             Assert.Equal("hello-accepted", doc.RootElement.GetProperty("type").GetString());
-            return socket;
+            return stream;
         }
         catch
         {
-            socket.Dispose();
+            connection?.Dispose();
             throw;
-        }
-    }
-
-    private static async Task ReadExactAsync(Socket socket, byte[] buffer)
-    {
-        int offset = 0;
-        while (offset < buffer.Length)
-        {
-            int n = await socket.ReceiveAsync(buffer.AsMemory(offset), SocketFlags.None);
-            if (n <= 0) throw new EndOfStreamException("Preview consumer socket closed unexpectedly.");
-            offset += n;
         }
     }
 

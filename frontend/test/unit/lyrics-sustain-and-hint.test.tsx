@@ -158,6 +158,46 @@ function mountKeymap(prefsPatch: Partial<TimingPreferences> = {}, initialTimeUs 
 }
 
 describe('打轴快捷键的输入边界', () => {
+  it('连打时不再逐键查询整个页面，焦点外的嵌套菜单、对话框和同事件内的开关仍然拦截', async () => {
+    const portal = document.createElement('div');
+    portal.innerHTML = '<div role="dialog"></div>';
+    document.body.appendChild(portal);
+    try {
+      const h = mountKeymap();
+      const one = vi.spyOn(document, 'querySelector');
+      const all = vi.spyOn(document, 'querySelectorAll');
+      const press = () => h.dispatchKey('keydown', ' ', 100).defaultPrevented;
+      const dialog = portal.firstElementChild!;
+      expect(press()).toBe(false);
+      dialog.setAttribute('aria-hidden', 'true');
+      expect(press()).toBe(true);
+      dialog.removeAttribute('aria-hidden');
+      expect(press()).toBe(false);
+      dialog.setAttribute('role', 'group');
+      expect(press()).toBe(true);
+      dialog.innerHTML = '<section><div role="menu"></div><dialog open></dialog></section>';
+      expect(press()).toBe(false);
+      const menu = dialog.firstElementChild!.firstElementChild!;
+      menu.remove();
+      expect(press()).toBe(false);
+      dialog.firstElementChild!.firstElementChild!.removeAttribute('open');
+      expect(press()).toBe(true);
+      menu.setAttribute('role', 'alertdialog');
+      dialog.appendChild(menu);
+      await h.flush();
+      expect(press()).toBe(false);
+      portal.remove();
+      expect(press()).toBe(true);
+      h.dispatchKey('keydown', 'j', 150);
+      document.body.appendChild(portal);
+      h.dispatchKey('keyup', 'j', 600);
+      await h.flush();
+      expect(h.sent.map(command => command.type)).toEqual(['lyrics.strikeBeat']);
+      expect(one).not.toHaveBeenCalled();
+      expect(all).not.toHaveBeenCalled();
+    } finally { portal.remove(); }
+  });
+
   it('播放和打拍都使用本机改键，组合输入期间或弹窗尚未获得焦点时跳过', async () => {
     const h = mountKeymap({ keymapOverrides: { strikeBeat: ['f'], togglePlay: ['p'] } });
     h.dispatchKey('keydown', ' ', 100);

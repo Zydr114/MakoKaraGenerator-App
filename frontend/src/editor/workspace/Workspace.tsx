@@ -73,7 +73,7 @@ import type { EditorSession, EditorState } from '../session/editor-session';
 import { Timeline, type RubyTimeEdit, type TokenTimeEdit } from '../timeline/Timeline';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
-import { isEditing } from '../ui/is-editing';
+import { isEditing, watchShortcutOverlays } from '../ui/is-editing';
 import { useObservableSelector, useObservableShallow } from '../ui/hooks';
 import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
@@ -1436,14 +1436,6 @@ function strikeKeyId(event: Pick<KeyboardEvent, 'code' | 'key'>): string {
   return event.code ? event.code.toLowerCase() : event.key.toLowerCase();
 }
 
-function controlOwnsKey(event: KeyboardEvent) {
-  if (isEditing(event)) return true;
-  // 弹窗刚打开、焦点尚未进入，或关闭时焦点临时落回 body，不能让按键穿透。
-  if (document.querySelector('[role="dialog"]:not([aria-hidden="true"]), [role="alertdialog"], [role="menu"], dialog[open]')) return true;
-  return event.composedPath().some(node => node instanceof HTMLElement &&
-    (node instanceof HTMLInputElement || ['slider', 'switch', 'checkbox', 'radio'].includes(node.getAttribute('role') ?? '')));
-}
-
 export function useLyricsKeymap(options: {
   clearRange: () => void;
   marked: ReadonlySet<string>;
@@ -1473,6 +1465,11 @@ export function useLyricsKeymap(options: {
   }, [options.mode, options.recorder]);
 
   useEffect(() => {
+    const overlays = watchShortcutOverlays(document);
+    const controlOwnsKey = (event: KeyboardEvent) => isEditing(event) || overlays.active() ||
+      event.composedPath().some(node => node instanceof HTMLElement && (node instanceof HTMLInputElement ||
+        ['slider', 'switch', 'checkbox', 'radio'].includes(node.getAttribute('role') ?? '')));
+
     const onPlayback = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isTimingPlayKey(event, latest.current.prefs.keymapOverrides)) return;
       if (event.target instanceof Element && event.target.closest('.performer-strip')) return;
@@ -1855,6 +1852,7 @@ export function useLyricsKeymap(options: {
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     return () => {
+      overlays.dispose();
       heldStrikesRef.current.clear();
       window.removeEventListener('keydown', onPerformerKey, true);
       window.removeEventListener('keydown', onPlayback, true);

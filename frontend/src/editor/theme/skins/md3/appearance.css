@@ -370,6 +370,7 @@ button.source-row:focus-visible {
 .basic-category-toggle:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
 .basic-advanced.open > .basic-category-toggle { color: var(--primary); }
 .basic-category-toggle .chev { color: var(--on-surface-variant); transition: transform var(--dur-slow) ease; }
+.basic-advanced.open > .basic-category-toggle .chev { transform: rotate(90deg); }
 .basic-toolbar {
   border-bottom: 1px solid var(--line);
 }
@@ -462,6 +463,9 @@ button.source-row:focus-visible {
   font: inherit;
   font-size: var(--fs);
   font-weight: var(--fw-medium);
+}
+.fx-card.open .recipe-heading .chev {
+  transform: rotate(90deg);
 }
 .fx-card .recipe-heading:hover {
   background-image: var(--hover);

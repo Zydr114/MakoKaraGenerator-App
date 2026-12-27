@@ -594,9 +594,6 @@ button.source-row {
   height: 18px;
 }
 .basic-group.open > .basic-heading .chev,
-.fx-card.open .recipe-heading .chev {
-  transform: rotate(90deg);
-}
 .override-dot {
   width: 6px;
   height: 6px;
@@ -624,7 +621,6 @@ button.source-row {
   cursor: pointer;
 }
 .basic-category-toggle .chev { width: 18px; height: 18px; }
-.basic-advanced.open > .basic-category-toggle .chev { transform: rotate(90deg); }
 .basic-category-groups { padding-inline-start: 12px; }
 .basic-toolbar {
   display: flex;

@@ -43,6 +43,9 @@
   font-weight: var(--fw-medium);
   border-radius: var(--radius-row);
 }
+.pp-advanced[open] summary .ic {
+  transform: rotate(90deg);
+}
 
 .pp-advanced summary:hover {
   background-image: var(--hover);
@@ -399,6 +402,7 @@
   border-color: var(--primary);
   background: var(--primary);
   color: var(--on-primary);
+  transform: scale(1.06);
 }
 
 .tc-live-hint {
@@ -427,6 +431,7 @@
   opacity: 1;
   background: var(--primary);
   color: var(--on-primary);
+  transform: scale(1.02);
 }
 
 .timing-calibration .calibration-meter.tc-meter[data-phase='warmup'] > span[data-lit='true'] {
@@ -465,6 +470,10 @@
 .tc-profiles-chevron {
   color: var(--on-surface-variant);
   transition: transform var(--dur-base) ease-out;
+  transform: rotate(-90deg);
+}
+.timing-calibration details.tc-profiles[open] .tc-profiles-chevron {
+  transform: rotate(0deg);
 }
 
 .tc-profiles-body {

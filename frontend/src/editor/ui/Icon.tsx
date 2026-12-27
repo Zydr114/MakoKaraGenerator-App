@@ -19,7 +19,6 @@ export function Icon(props: {
       className={props.className ? `ic ${props.className}` : 'ic'}
       style={props.style}
       viewBox={icons.viewBox}
-      fill="currentColor"
       {...(props.label ? { role: 'img', 'aria-label': props.label } : { 'aria-hidden': true })}
     >
       <path d={filled ?? icons.paths[props.name]} />

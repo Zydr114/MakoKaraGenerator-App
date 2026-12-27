@@ -72,6 +72,9 @@
 .export-passed summary {
   font-weight: var(--fw-medium);
 }
+.export-passed[open] summary > .ic {
+  transform: rotate(180deg);
+}
 .export-passed summary:hover {
   color: var(--primary);
 }
@@ -228,6 +231,27 @@
 .export-chart svg {
   color: var(--primary);
   border-bottom: 1px solid var(--line);
+}
+.export-chart polygon,
+.export-chart circle {
+  fill: currentColor;
+}
+.export-chart polygon {
+  opacity: 0.1;
+}
+.export-chart line,
+.export-chart polyline {
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+}
+.export-chart line {
+  stroke-dasharray: 4 4;
+  opacity: 0.55;
+}
+.export-chart polyline {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
 }
 .export-chart p {
   border-block: 1px solid var(--line);

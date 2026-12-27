@@ -758,10 +758,10 @@ function FpsChart({ samples, average }: { samples: ExportSample[]; average: numb
       {first && last ? (
         <>
           <svg viewBox="0 0 400 88" preserveAspectRatio="none" role="img" aria-label={`最近 ${points.length} 次采样的 FPS 趋势，图内最高 ${reading(peak)}，最低 ${reading(low)}，渲染平均 ${reading(average)}`}>
-            <polygon points={`${x(first.time)},84 ${line} ${x(last.time)},84`} fill="currentColor" opacity=".1" />
-            {average !== undefined && <line x1="0" x2="400" y1={y(average)} y2={y(average)} stroke="currentColor" strokeDasharray="4 4" opacity=".55" vectorEffect="non-scaling-stroke" />}
-            <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-            <circle cx={x(last.time)} cy={y(last.fps)} r="2.5" fill="currentColor" />
+            <polygon points={`${x(first.time)},84 ${line} ${x(last.time)},84`} />
+            {average !== undefined && <line x1="0" x2="400" y1={y(average)} y2={y(average)} />}
+            <polyline points={line} />
+            <circle cx={x(last.time)} cy={y(last.fps)} r="2.5" />
           </svg>
           <div className="export-chart-axis tnum"><span>{duration(first.time)}</span><span>渲染平均 {reading(average)} FPS</span><span>{duration(last.time)}</span></div>
         </>

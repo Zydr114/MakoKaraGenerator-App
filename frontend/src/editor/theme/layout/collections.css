@@ -121,10 +121,6 @@
   width: 16px;
   height: 16px;
 }
-/* 行和内容之间隔着一层 display: contents 的格子，所以不用子代选择器 */
-.tree-row[data-expanded] .tree-cell .caret .ic {
-  transform: rotate(90deg);
-}
 .tree .caret.none {
   visibility: hidden;
 }

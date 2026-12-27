@@ -129,9 +129,6 @@
 .export-passed summary > span {
   margin-left: auto;
 }
-.export-passed[open] summary > .ic {
-  transform: rotate(180deg);
-}
 .export-passed[open] summary > span {
   display: none;
 }

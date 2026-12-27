@@ -1,4 +1,4 @@
-/* 列表与树的MD3 外观。 */
+/* 列表与树的 MD3 外观。 */
 
 .list {
   outline: none;
@@ -113,6 +113,10 @@
 }
 .tree .caret .ic {
   transition: transform var(--dur-base);
+}
+/* 行和内容之间隔着一层 display: contents 的格子，所以不用子代选择器 */
+.tree-row[data-expanded] .tree-cell .caret .ic {
+  transform: rotate(90deg);
 }
 .tree-row[data-selected] .caret {
   color: inherit;

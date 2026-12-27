@@ -1,5 +1,8 @@
-/* 按钮、表单、菜单、选择控件与进度指示器的MD3 外观。 */
+/* 按钮、表单、菜单、选择控件与进度指示器的 MD3 外观。 */
 
+.ic {
+  fill: currentColor;
+}
 .muted {
   color: var(--on-surface-variant);
 }

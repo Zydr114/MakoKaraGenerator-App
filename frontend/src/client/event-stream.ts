@@ -141,6 +141,12 @@ export class EventStream extends Emitter<EventStreamEvents> {
           timeoutMs: this.idleTimeoutMs,
           label: 'events',
         });
+        // stop/reconnect 可能发生在收到响应头之前。已中止的信号不会再次通知后注册的 reader。
+        if (controller.signal.aborted) {
+          void response.data.body?.cancel().catch(() => undefined);
+          if (this.current !== controller) return;
+          continue;
+        }
         this.setStatus('open');
         this.emit('log', { kind: 'open', message: '事件流已连接' });
         backoffMs = 0;
@@ -148,7 +154,7 @@ export class EventStream extends Emitter<EventStreamEvents> {
       } catch (error) {
         outcome = controller.signal.aborted ? { kind: 'aborted' } : { kind: 'error', error };
       }
-      if (!this.running) break;
+      if (!this.running || this.current !== controller) break;
       this.reconnectCount++;
 
       switch (outcome.kind) {

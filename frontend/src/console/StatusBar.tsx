@@ -8,6 +8,7 @@ const STATE_LABEL: Record<string, string> = {
   ready: '已连接',
   refreshing: '恢复令牌中',
   needsRegistration: '需要重新登记',
+  disposed: '已断开',
   hostRestarted: 'Server 已重启',
   failed: '连接失败',
 };

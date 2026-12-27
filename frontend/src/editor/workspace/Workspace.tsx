@@ -9,7 +9,8 @@ import { DictionaryManagerDialog } from '../lyrics/DictionaryManagerDialog';
 import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
 import { useLineActions } from '../lyrics/line-actions';
 import type { TemplateLibraryStore } from '../library/template-library-store';
-import { RepairBar, type RepairTask } from '../export/RepairBar';
+import { firstIncompleteTarget, RepairBar, type RepairTask } from '../export/RepairBar';
+import type { TimingSpot } from '../model/export-readiness';
 import { PausedCue } from '../lyrics/PausedCue';
 import { lineTarget } from '../model/appearance-targets';
 import { LinePane, type AddLyricsMode } from '../lyrics/LinePane';
@@ -120,6 +121,7 @@ function sameLineSummaryList(a: readonly EditorLine[], b: readonly EditorLine[])
  */
 export function Workspace(props: {
   repair?: RepairTask | undefined;
+  onStartRepair?: ((initial: TimingSpot) => void) | undefined;
   library: TemplateLibraryStore;
   session: EditorSession;
   audio: AudioController | null;
@@ -1069,6 +1071,23 @@ export function Workspace(props: {
     [session, clearOpenBeat, mode],
   );
 
+  const startRepair = useCallback(() => {
+    const live = session.state;
+    if (live.refreshFailed) {
+      toast('歌词同步失败，重新读取后再核对。', { label: '重新读取', run: () => void session.refresh() });
+      return;
+    }
+    if (audio?.playing || live.branchId !== state.branchId || isSessionTimingBusy(session)) {
+      toast('请等播放和同步结束后再核对时间。');
+      return;
+    }
+    const target = firstIncompleteTarget(live, lineTiming);
+    if (!target) return;
+    select(target.selection);
+    if (target.initial) props.onStartRepair?.(target.initial);
+    else toast('已定位到待补位置，请手动核对这一拍或本句起止。');
+  }, [session, audio, select, lineTiming, state.branchId, props.onStartRepair]);
+
   // Stable callbacks to preserve child memo boundaries on high-frequency selection/beat updates.
   const selectedLineRef = useRef(selectedLine);
   selectedLineRef.current = selectedLine;
@@ -1203,6 +1222,8 @@ export function Workspace(props: {
         content: (
           <LinePane
             timing={lineTiming}
+            audio={audio}
+            onStartRepair={props.onStartRepair && !props.repair && mode === 'timing' && !marked.size ? startRepair : undefined}
             adding={adding} setAdding={setAdding}
             marked={marked}
             setMarked={markLines}

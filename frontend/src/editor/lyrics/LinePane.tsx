@@ -1,4 +1,5 @@
-import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { AudioController } from '../audio/audio-controller';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import { isContentToken } from '../model/token-semantics';
 import { lineTarget } from '../model/appearance-targets';
@@ -31,6 +32,17 @@ import './lyrics.css';
 export type AddLyricsMode = 'import' | 'paste' | 'metadata' | null;
 
 const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
+const idle = () => () => {};
+
+function RepairGaps({ audio, count, blocked, onPress }: {
+  audio: AudioController | null; count: number; blocked: boolean; onPress: () => void;
+}) {
+  const playing = useSyncExternalStore(audio?.state$.subscribe ?? idle, () => !!audio?.playing);
+  return <Button size="sm" variant="tonal" isDisabled={blocked || playing}
+    aria-description="暂停后从本轨第一句待补歌词开始逐处修复，不会自动修改时间" onPress={onPress}>
+    待补 {count} 句 · 去修复
+  </Button>;
+}
 
 /**
  * 歌词页左栏（界面改版稿件 #lyrics）：标题行是来源选择（含“管理来源…”）、添加歌词、多选、来源操作；
@@ -48,6 +60,8 @@ export const LinePane = memo(function LinePane(props: {
   session: EditorSession;
   state: EditorState;
   timing: LineTimingContext;
+  audio?: AudioController | null;
+  onStartRepair?: (() => void) | undefined;
   selectedLineId?: string | undefined;
   mode: LyricsWorkMode;
   actions: LineActions;
@@ -286,7 +300,9 @@ export const LinePane = memo(function LinePane(props: {
         </span>}
         {counts.estimated > 0 && <span className="tone-warn">估算 {counts.estimated}</span>}
         {counts.following > 0 && <span>跟随 {counts.following}</span>}
-        {counts.incomplete > 0 && <span className="tone-warn">待补 {counts.incomplete}</span>}
+        {counts.incomplete > 0 && (props.onStartRepair && !state.summary.isReadOnly
+          ? <RepairGaps audio={props.audio ?? null} count={counts.incomplete} blocked={!!props.timing.openId || !!props.timing.recoveringId} onPress={props.onStartRepair} />
+          : <span className="tone-warn">待补 {counts.incomplete}</span>)}
         {counts.open > 0 && <span className="tone-warn">打轴中 {counts.open}</span>}
         {counts.ending > 0 && <span className="tone-warn">待收尾 {counts.ending}</span>}
         {counts.recovering > 0 && <span className="tone-warn">待补打 {counts.recovering}</span>}

@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ObservableValue, type MakoClient } from '../../src/client';
 import type { AudioController } from '../../src/editor/audio/audio-controller';
-import { RepairBar } from '../../src/editor/export/RepairBar';
+import { firstIncompleteTarget, RepairBar } from '../../src/editor/export/RepairBar';
 import { ExportStore } from '../../src/editor/export/export-store';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { revision } from '../../src/protocol';
@@ -13,7 +13,7 @@ import { line } from '../support/appearance';
 const cleanups: (() => void)[] = [];
 afterEach(() => { cleanups.splice(0).forEach(c => c()); vi.unstubAllGlobals(); });
 
-async function setup() {
+async function setup(fromLyrics = false) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const main = [{ ...line('a', ['云', '里', '星']), startUs: 0, endUs: 200 }];
   Object.assign(main[0]!.tokens[1]!, { startUs: 40, endUs: 80 });
@@ -42,7 +42,7 @@ async function setup() {
   const host = document.createElement('div');
   const root = createRoot(host);
   cleanups.push(() => { act(() => root.unmount()); store.dispose(); });
-  const render = () => root.render(<RepairBar task={{ store, initial, dismiss: vi.fn(), back }} recording={false}
+  const render = () => root.render(<RepairBar task={{ store, initial, fromLyrics, dismiss: vi.fn(), back }} recording={false}
     onSelect={onSelect} session={session as unknown as EditorSession} audio={audio}
     onEstimate={onEstimate} onEditText={vi.fn()} onEditRange={onEditRange} play="P" strike="F" />);
   await act(async () => render());
@@ -57,6 +57,26 @@ async function setup() {
   }
   return { host, main, other, state$, audioState, playRange, store, press, selectBranch, onSelect, onEstimate, onEditRange, back, reenter };
 }
+
+it('从待补进入只定位当前来源第一句有部分时间的歌词，保留真实轨序与句号，不自动估算', async () => {
+  const { state$, main, other, host, onEstimate, back, press } = await setup(true);
+  const state = state$.get();
+  const lines = [
+    { ...other[0]!, status: 'missing' as const },
+    { ...main[0]!, branchId: 'b', status: 'imported' as const },
+  ];
+  const local = { ...state, branchId: 'b', lines, linesByBranch: { main, b: lines } };
+  expect(firstIncompleteTarget(local, { needsWordTimes: true })).toMatchObject({
+    selection: { lineId: 'a', tokenId: 'a-t0' },
+    initial: { branchId: 'b', branchIndex: 1, lineId: 'a', lineNumber: 2, tokenId: 'a-t0', reason: 'time' },
+  });
+  expect(firstIncompleteTarget(local, { needsWordTimes: false })).toBeUndefined();
+  expect(firstIncompleteTarget(local, { needsWordTimes: true, openId: 'a' })).toBeUndefined();
+  expect(onEstimate).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain('返回导出');
+  press('去导出检查');
+  expect(back).toHaveBeenCalledOnce();
+});
 
 it('按用户要求逐字回听，遍历结束有反馈，修订改变后不再指向原位置', async () => {
   const { main, state$, press, host, onSelect, playRange, audioState, store, reenter } = await setup();

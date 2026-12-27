@@ -59,7 +59,10 @@ export function App() {
   const audio = useProjectAudio(session);
   const orchestration = useProjectStore(session, createOrchestration);
   const exporter = useProjectStore(session, createExport);
-  const [repair, setRepair] = useState<{ store: ExportStore; initial?: TimingSpot }>();
+  const [repair, setRepair] = useState<{ store: ExportStore; initial?: TimingSpot; fromLyrics?: boolean }>();
+  const startLyricsRepair = useCallback((initial: TimingSpot) => {
+    if (exporter) setRepair({ store: exporter, initial, fromLyrics: true });
+  }, [exporter]);
   useEffect(() => {
     if (page !== 'lyrics' || repair?.store !== exporter) setRepair(undefined);
   }, [page, exporter, repair]);
@@ -353,6 +356,7 @@ export function App() {
               session={session}
               audio={audio}
               appearance={appearance}
+              onStartRepair={exporter ? startLyricsRepair : undefined}
               repair={repair && repair.store === exporter ? {
                 ...repair, dismiss: () => setRepair(undefined), back: () => void goto('export'),
               } : undefined}

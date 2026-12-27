@@ -1,10 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AudioController } from '../audio/audio-controller';
+import { lineCoverage, lineTimingStatus, type LineTimingContext } from '../lyrics/timing-guide';
 import { estimateLineTimes } from '../model/estimate-timing';
-import { nextTimingSpot, sameTimingSpot, type TimingSpot } from '../model/export-readiness';
+import { nextTimingSpot, sameTimingSpot, timingProblems, type TimingSpot } from '../model/export-readiness';
 import { isTimed, type Selection } from '../model/lyrics';
 import { graphemes } from '../model/token-segments';
-import type { EditorSession } from '../session/editor-session';
+import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
 import { useObservable, useObservableSelector } from '../ui/hooks';
 import type { ExportStore } from './export-store';
@@ -13,6 +14,7 @@ import './repair-bar.css';
 export interface RepairTask {
   store: ExportStore;
   initial?: TimingSpot;
+  fromLyrics?: boolean;
   dismiss: () => void;
   back: () => void;
 }
@@ -32,17 +34,34 @@ interface RepairProps {
 
 const idle = () => () => {};
 
-/** 仅从导出明确进入时出现。打轴过程中保留占位，但不扫描全曲、不触发跳转。 */
+/** 点击当前轨的「待补」后，仅核对第一句待补歌词。注音拍缺失不一定阻断导出。 */
+export function firstIncompleteTarget(state: EditorState, timing: LineTimingContext) {
+  const { branchId, branches, lines } = state;
+  const index = lines.findIndex(line => lineTimingStatus(line, timing) === 'incomplete');
+  const line = lines[index];
+  if (!line) return;
+  const branchIndex = branches?.findIndex(b => b.id === branchId) ?? -1;
+  const branch = branches?.[branchIndex];
+  const animationPolicy = timing.needsWordTimes ? 'Karaoke' : 'Static';
+  const spot = branch && timingProblems([{ ...branch, animationPolicy }], { [branchId]: [line] })[0]?.spots[0];
+  if (spot) return {
+    selection: { lineId: line.id, ...(spot.tokenId && { tokenId: spot.tokenId }) },
+    initial: { ...spot, lineNumber: index + 1, branchIndex },
+  };
+  return { selection: lineCoverage(line).gap?.selection ?? { lineId: line.id } };
+}
+
+/** 只在用户明确进入时出现。打轴过程中保留占位，不扫描全曲、不触发跳转。 */
 export function RepairBar(props: RepairProps) {
   const { audio, task, recording } = props;
   const playing = useSyncExternalStore(audio?.state$.subscribe ?? idle, () => !!audio?.playing);
   const [cursor, setCursor] = useState(task.initial);
-  return <section className="repair-bar" aria-label="修复导出问题">
-    <b>导出检查</b>
+  return <section className="repair-bar" aria-label={task.fromLyrics ? '逐处修复歌词时间' : '修复导出问题'}>
+    <b>{task.fromLyrics ? '修复歌词' : '导出检查'}</b>
     {playing || recording
       ? <span className="repair-message">{recording ? '本拍收尾并暂停' : '停下'}后继续核对，选区不会自动跳转。</span>
       : <PausedRepair {...props} cursor={cursor} setCursor={setCursor} />}
-    <Button size="sm" variant="outlined" isDisabled={recording} onPress={task.back}>返回导出</Button>
+    <Button size="sm" variant="outlined" isDisabled={recording} onPress={task.back}>{task.fromLyrics ? '去导出检查' : '返回导出'}</Button>
     <IconButton label="结束修复，留在歌词页" icon="close" size="sm" onPress={task.dismiss} />
   </section>;
 }
@@ -92,7 +111,7 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
       </>;
     }
   }
-  if (!spots.length) return <span className="repair-message" role="status">歌词问题已处理完。返回导出查看其余检查，设置已保留。</span>;
+  if (!spots.length) return <span className="repair-message" role="status">歌词问题已处理完。{task.fromLyrics ? '可去导出检查其余设置。' : '返回导出查看其余检查，设置已保留。'}</span>;
 
   const anchor = cursor ?? spots[0]!;
   const current = spots.find(s => sameTimingSpot(s, anchor));

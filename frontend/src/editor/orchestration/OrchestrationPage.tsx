@@ -425,6 +425,8 @@ export function OrchestrationPage(props: {
                 branchName={branchName}
                 actions={clipActions}
                 members={memberActions}
+                canSelectLines={store.propertiesReady(view) && !view.busy}
+                onSelectLines={clip => store.selectClipLines(clip)}
                 onSelectNode={(id) => store.select(id)}
               />
             ) : focused && view.model ? (
@@ -777,6 +779,8 @@ function ClipInspector(props: {
   branchName: string;
   actions: ClipActions;
   members: ClipMemberActions;
+  canSelectLines: boolean;
+  onSelectLines: (clip: OrchestrationClip) => void;
   onSelectNode: (id: string) => void;
 }) {
   const { actions } = props;
@@ -815,7 +819,11 @@ function ClipInspector(props: {
           onCommit={(value) => void actions.onRename(clip, value)}
         />
       </Group>
-      <Group title="句子">
+      <Group title="句子" extra={range && !missing && (
+        <Button size="sm" variant="text" isDisabled={!props.canSelectLines} onPress={() => props.onSelectLines(clip)}>
+          {range.count > 1 ? `选中这 ${range.count} 句` : '选中这句歌词'}
+        </Button>
+      )}>
         <dl className="dl info-list">
           <Row label="范围" value={range ? `${lineRangeText(range)}${range.count > 1 ? `（${range.count} 句）` : ''}` : '句子都不在来源里'} />
           {missing > 0 && <Row label="不在来源里" value={`${missing} 句`} />}

@@ -447,7 +447,7 @@ describe('快速布局（G18）', () => {
   });
 
   it('非连续第 2、5 句的预演和应用精确覆盖 2～5，连点只发一条命令', async () => {
-    const { store, previews, commands, state$, control } = setup();
+    const { store, session, previews, commands, state$, control } = setup();
     await tick();
     state$.set({ ...state$.get(), linesByBranch: { primary: LINES.map((line, i) => ({ id: line.id, startUs: i * 1000, endUs: (i + 1) * 1000 })) } });
     store.clickLine('l2', false);
@@ -473,6 +473,14 @@ describe('快速布局（G18）', () => {
     await tick();
     expect(store.state).toMatchObject({ selectedClipId: 'clip/new', lineIds: ['l2', 'l3', 'l4', 'l5'], lineAnchor: 'l2' });
     expect(await store.applyLayout(ready)).toBe('failed');
+    const clip = store.state.model!.programByBranch.get('primary')!.clips![0]!;
+    store.selectClipLines({ ...clip, lineIds: ['l1', 'l2'] });
+    expect(session.navigationRange?.lineIds).toEqual(['l2', 'l5']);
+    store.selectClipLines(clip);
+    expect(session.navigationRange?.lineIds).toEqual(['l2', 'l3', 'l4', 'l5']);
+    expect(store.state.selectedClipId).toBeUndefined();
+    expect(store.state.lineFocus).toBe(true);
+    expect(commands).toHaveLength(1);
     store.dispose();
   });
 

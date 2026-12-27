@@ -107,6 +107,7 @@ describe('快速布局范围保护', () => {
     expect(onPreview).toHaveBeenLastCalledWith(double, 'range');
     expect(submit().textContent).toBe('套用到第 2～5 句');
     expect(dialog().textContent).toContain('已扩展为连续的 4 句');
+    expect(dialog().textContent).toContain('歌词和外观仍保留原选的 2 句');
     expect(submit().disabled).toBe(true);
     await act(async () => submit().click());
     expect(onApply).not.toHaveBeenCalled();

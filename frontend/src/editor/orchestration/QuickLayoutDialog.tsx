@@ -64,7 +64,7 @@ export function QuickLayoutDialog(props: {
       return `已选择整个${branchName}，包含未选中的 ${lineCount - selectedIds.length} 句。`;
     }
     if (needsExtension) {
-      return selected ? `已扩展为连续的 ${selected.count} 句。` : `已选 ${selectedIds.length} 句，布局需要连续段。`;
+      return selected ? `布局已扩展为连续的 ${selected.count} 句。歌词和外观仍保留原选的 ${selectedIds.length} 句。` : `已选 ${selectedIds.length} 句，布局需要连续段。`;
     }
     return undefined;
   };

@@ -15,6 +15,7 @@ import type {
   LeadInStyleSpec,
   StaticMaterial,
   LineLocalTransform,
+  OrchestrationClip,
   OrchestrationClipMembersCommand,
   OrchestrationLeadIn,
   OrchestrationPropertiesCommand,
@@ -324,6 +325,17 @@ export class OrchestrationStore {
     if (!clip) return;
     const ids = lineRange(this.session.linesOf(this.state.branchId), clip.lineIds)?.lineIds;
     this.patch({ ...NO_FOCUS, selectedClipId: clip.id, selectedId: clip.containerId, lineIds: ids, rangeWarning: undefined, lineAnchor: ids?.[0] });
+  }
+
+  /** 片段高亮只说明布局范围。用户明确选择片段内歌词后，才把这些句子带到歌词和外观页。 */
+  selectClipLines(clip: OrchestrationClip): void {
+    const { branchId, model, selectedClipId } = this.state;
+    if (selectedClipId !== clip.id || !model?.programByBranch.get(branchId)?.clips?.includes(clip) || !this.propertiesReady(this.state)) return;
+    const ids = lineRange(this.session.linesOf(branchId), clip.lineIds)?.lineIds;
+    if (!ids || ids.length !== clip.lineIds.length) return;
+    this.patch({ ...NO_FOCUS, lineIds: ids, rangeWarning: undefined, lineAnchor: ids[0], lineFocus: true });
+    if (ids.length === 1) this.shareLine(ids[0]!);
+    else this.shareRange(ids);
   }
 
   /** 选中分配条来源的一个前奏（§14.2）：时间轴高亮它的目标句。 */

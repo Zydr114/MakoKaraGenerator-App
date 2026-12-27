@@ -1,19 +1,8 @@
 // macOS 将强调色用于选区、按钮和焦点。窗口、面板和编辑区始终使用中性灰。
 import { normalizeSeed, type ColorRoles, type SchemeInput, type SkinPalette } from '../../colors';
-import { mixRgb, relativeLuminance, type Rgb } from '../../rgb';
+import { BLACK, WHITE, hex, mixRgb, relativeLuminance, rgb, type Rgb } from '../../rgb';
 
 const SYSTEM_BLUE = '#007AFF';
-const WHITE: Rgb = [255, 255, 255];
-const BLACK: Rgb = [0, 0, 0];
-
-function rgb(hex: string): Rgb {
-  const n = Number.parseInt(hex.slice(1), 16);
-  return [n >> 16, (n >> 8) & 255, n & 255];
-}
-
-function hex(color: Rgb): string {
-  return '#' + color.map(c => c.toString(16).padStart(2, '0')).join('');
-}
 
 /** 沿 sRGB 色值到黑/白的线段定位目标亮度，保留色相并覆盖纯黑、纯白等极端种子。 */
 function tone(color: Rgb, target: number): Rgb {

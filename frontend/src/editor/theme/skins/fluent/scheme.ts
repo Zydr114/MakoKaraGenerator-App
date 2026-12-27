@@ -1,19 +1,8 @@
 // Fluent 的基底保持中性，强调色只用于操作、选择和画布标记。
 import { normalizeSeed, type ColorRoles, type SchemeInput, type SkinPalette } from '../../colors';
-import { contrastRatio, mixRgb, type Rgb } from '../../rgb';
+import { BLACK, WHITE, contrastRatio, hex, mixRgb, rgb, type Rgb } from '../../rgb';
 
 const DEFAULT_SEED = '#0078D4';
-const WHITE: Rgb = [255, 255, 255];
-const BLACK: Rgb = [0, 0, 0];
-
-function rgb(hex: string): Rgb {
-  const value = Number.parseInt(hex.slice(1), 16);
-  return [value >> 16, (value >> 8) & 255, value & 255];
-}
-
-function hex(color: Rgb): string {
-  return '#' + color.map(channel => channel.toString(16).padStart(2, '0')).join('');
-}
 
 // 在原色到黑/白的色阶上找满足对比度的最近一级。深色下额外保证强调色能在输入框上作为文字。
 function accentFor(seed: string, dark: boolean): Rgb {

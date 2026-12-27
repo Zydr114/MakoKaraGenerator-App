@@ -1,20 +1,9 @@
 // 专业工作台用无彩色灰阶校对画面，强调色只落在操作、选中项和时间轴上。
 import { normalizeSeed, type ColorRoles, type SchemeInput, type SkinPalette } from '../../colors';
-import { contrastRatio, mixRgb, type Rgb } from '../../rgb';
+import { BLACK, WHITE, contrastRatio, hex, mixRgb, rgb, type Rgb } from '../../rgb';
 
 // assets/logo/logo-icon.png 的紫色实色区域。
 const DEFAULT_SEED = '#873AFB';
-const BLACK: Rgb = [0, 0, 0];
-const WHITE: Rgb = [255, 255, 255];
-
-function rgb(hex: string): Rgb {
-  const n = Number.parseInt(hex.slice(1), 16);
-  return [n >> 16, (n >> 8) & 255, n & 255];
-}
-
-function hex(color: Rgb): string {
-  return '#' + color.map(channel => channel.toString(16).padStart(2, '0')).join('');
-}
 
 /** 只在对比不足时向黑或白移动，保留自选色。按最终的 8 位通道检验对比度。 */
 function readable(color: Rgb, background: Rgb, towards: Rgb): Rgb {

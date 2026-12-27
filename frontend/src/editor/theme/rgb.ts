@@ -1,5 +1,17 @@
-// 画布调色工具。只对已解析的 RGB 三元组混色，避免把变量名与颜色串混用。
+// 风格和画布共用的 sRGB 转换、混色与对比度。种子色须先由 normalizeSeed 校验。
 export type Rgb = readonly [number, number, number];
+
+export const WHITE: Rgb = [255, 255, 255];
+export const BLACK: Rgb = [0, 0, 0];
+
+export function rgb(hex: string): Rgb {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [n >> 16, (n >> 8) & 255, n & 255];
+}
+
+export function hex(color: Rgb): string {
+  return '#' + color.map(channel => channel.toString(16).padStart(2, '0')).join('');
+}
 
 const FALLBACK_RGB: Rgb = [128, 128, 128];
 

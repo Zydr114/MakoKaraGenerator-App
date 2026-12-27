@@ -1,3 +1,5 @@
+import { rgb } from './rgb';
+
 // 应用配色接口。每套风格必须独立提供所有 CSS、Canvas 和语法高亮角色的 #RRGGBB 值。
 export const COLOR_ROLES = [
   'primary', 'on-primary', 'primary-container', 'on-primary-container',
@@ -42,8 +44,7 @@ export function normalizeSeed(text: string): string | undefined {
 export function schemeCss(roles: ColorRoles): string {
   let css = '';
   for (const [role, hex] of Object.entries(roles)) {
-    const n = Number.parseInt(hex.slice(1), 16);
-    css += `--${role}:${hex};--${role}-rgb:${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255};`;
+    css += `--${role}:${hex};--${role}-rgb:${rgb(hex).join(', ')};`;
   }
   return css;
 }

@@ -6,7 +6,7 @@
 
 ## 入口与清单
 
-运行 `mkfx init Bend --template controller --flat`。在 `Bend/manifest.json` 中保留包格式 3 和入口 `Bend`，将 `sdkVersion` 改为 `"2.10.0"`。将根级 `requires` 替换为 `["visuals.textSurface", "visuals.replacement"]`，把 `exports[0].bindingKinds` 改为 `["project"]`，再用以下数组替换 `exports[0].outputs`。
+运行 `mkfx init Bend --template controller --flat`。在 `Bend/manifest.json` 中保留包格式 3 和入口 `Bend`，确认 `sdkVersion` 为 `"2.10.0"`。将根级 `requires` 替换为 `["visuals.textSurface", "visuals.replacement"]`，把 `exports[0].bindingKinds` 改为 `["project"]`，再用以下数组替换 `exports[0].outputs`。
 
 ```json
 [{"id":"stage","kind":"VisualTransform","target":"line","requires":["visuals.textSurface","visuals.replacement"],"dependsOn":[]}]

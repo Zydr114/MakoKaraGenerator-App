@@ -189,12 +189,14 @@
 
 #### 可编程 GPU 模板特效引擎（`.mkfx` / SDK v2）
 
+当前开发版仅接收包格式 3、SDK `2.10.x` 的效果包。打开含旧包的工程或模板前，请先备份并阅读[迁移步骤](docs/style-reference/README.md#migration)。
+
 **MakoKara Generator** 内置确定性、纯函数求值的可编程特效渲染管线，支持在同一 `.mkfx` 效果包中自由组合：
 - **纯 JSON + SkSL 材质与声明式图像图（ImageGraph）**：无需编写一行 C#，即可直接实现折射玻璃、磨砂、半调网点、全息棱镜等 GPU 着色器质感；
 - **Roslyn 受控编译的 C# 14 控制器**：精确控制逐字 / 注音 / 字簇（HarfBuzz）局部变换、最高 **`32×32` 网格变形（`GridWarp`）**、`line.exit` 退场副本（`ExitReplica`）、声明式粒子发射与 SVG 图集绘制；
 - **音频节拍与背景画面视觉感知（`media.features`）**：原生读取低频能量、鼓点脉冲与背景视频色彩/亮度/局部光流，让字幕随音乐律动、随画面光影自然融入 MV；
-- **SDK v2.1 线性合成底座与多包平滑叠加**：支持 `2.0`–`2.x` 次版本能力阶梯与 `optionalRequires` 可选能力分支；统一 `RenderFramePlan` 与**线性预乘 `RGBA16F` 中间合成**；新增多包临时辉光/阴影槽位（`GlowSlot`、`AddGlow`、`CrossFadeGlow`、`AddShadow`）与加权图像图（`AppendGraph`、`SetGraphWeight`），解决多包硬切与邻字辉光跳变，同时完全兼容既有 `2.0.x` 效果包；
-- **二进制兼容的演唱者分色与色彩工具 API（SDK v2）**：`MakoKaraGenerator.Scripting.Abstractions` 通过 `source.Content` / `frame.Content` 向 `.mkfx` 开放只读演唱者目录与继承解析结果（`PerformerId`、`SourcePerformer`、`ContentCatalog.Performers`）及 `PerformerPalette` 色彩工具，方便编写合唱分色与专属角色动效（SDK 不暴露 MSE）。
+- **线性合成与多包叠加**支持 `optionalRequires` 可选能力分支。渲染器使用统一的 `RenderFramePlan` 和线性预乘 `RGBA16F` 中间表面。可用 `GlowSlot`、`AddGlow`、`CrossFadeGlow`、`AddShadow` 叠加临时光影，用 `AppendGraph` 和 `SetGraphWeight` 控制图像图的混合权重。
+- **演唱者分色与色彩工具**通过 `source.Content` 和 `frame.Content` 提供只读演唱者目录与继承解析结果。可用 `PerformerPalette` 编写合唱分色与专属角色动效。
 
 以下是软件 **实机 GPU 渲染截图**（展示 `.mkfx` 在液态玻璃折射、扫字前沿灼烧、音频律动残影与背景环境光反射等方向的能力）：
 

@@ -2,7 +2,7 @@
 
 [SDK v2 首页](README.md) · [SDK 2.6 接口签名](08-api-signature-index.md#2017-sdk-26-新类型) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
 
-清单使用 `packageVersion: 3` 与 `sdkVersion: "2.6.0"`。以下两个包可在同一行叠加，分开检查颜色、边缘和重放。
+清单使用 `packageVersion: 3` 与 `sdkVersion: "2.10.0"`。以下两个包可在同一行叠加，分开检查颜色、边缘和重放。
 
 ## 临时材质层 · LayerProbe
 

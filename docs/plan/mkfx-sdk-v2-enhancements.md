@@ -1,6 +1,6 @@
 # MKFX SDK v2 增强与优化计划
 
-**开发进度　P0～P8 已收官，当前 SDK 为 2.10.0。** SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
+**开发进度　P0～P8 已收官，当前 SDK 为 2.10.0。** SDK v2 沿用纯求值模型和 `packageVersion = 3`，仅接受 `2.10.x`。历史批次的兼容目标已由本次准入调整取代，旧包请按[迁移步骤](../style-reference/README.md#migration)更新。SDK 版本、App 产品版本与正式发布分别管理。
 
 **接手开发请先读[P6～P8 交付记录](#p8-closure)。** 第 0 节记录启动增强计划时的历史问题。第 1～12 节含接口设计草图，已交付的名称与行为以 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)、[实现地图](../architecture/mkfx-sdk-v2.md)和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)为准。
 
@@ -34,7 +34,7 @@
 - 主音轨由 Worker 离线分析，独立二进制轨保存线性单侧频谱和 PCM 统计，覆盖当前 15 分钟媒体上限。Mel 频带、频谱特征和节奏事件由固定谱轨按需计算并在内存中共享。主音轨的视觉输入不随导出静音或音轨矩阵改变。
 - 显式切镜和工程边界截断残影与曝光。重装载只隔离相关对象，换句、导出分段和重开会话不额外裁剪曝光。原生透视绘制使用局部线性纹理，未裁剪平面通过角点导数计算密度上界。共享辉光捕获保持流式执行顺序，按深度分配合成位置。
 - Schema 39 仅支持当前版本。HTTP 1.77.0 与手写 TypeScript 同步工程设置、撤销和单次导出覆盖。主界面高级控件单独排期。产品版本及包格式保持不变。
-- DevKit 使用 `feat/sdk-v2-p6-p8`。示例分支 `feat/sdk-v2-p6-p8-studies` 在 `examples/resonance` 下提供 Tide、Echo、Shards。Shards 的 verify.json 显式开启 180°、8 样本。原有官方 SDK 2.0 样例按自身清单准入。
+- DevKit 使用 `feat/sdk-v2-p6-p8`。示例分支 `feat/sdk-v2-p6-p8-studies` 在 `examples/resonance` 下提供 Tide、Echo、Shards。Shards 的 verify.json 显式开启 180°、8 样本。历史验证使用过 SDK 2.0 样例。当前前奏回归只在内存中迁移测试副本，原清单会被拒绝。
 - 回归入口为 `BackendRuntimeSpectrumInputTests`、`P8CompositeShotTests`、`P8CompositeExposureTests`、`ShutterRenderingTests` 与 `ZeroCopyAndTransparentExitRegressionTests`。透明确认使用实际 ProRes 编码和解码后的 alpha。分段验证以独立会话从目标绝对时刻起算，未拼接多个编码文件。
 - 在 Linux x64、Radeon 880M（RADV）下，用真实工程的隔离副本叠加六个实例。取 23.100、27.850、29.500、32.100、85.950、166.800、223.100 秒，比较顺播、逆序和乱序。1920×1080 与 960×540、普通与透明各三轮。关闭快门和 180° 八样本各测 84 帧，各有 56 次字节比对通过。1080p 峰值分别为 415,129,912 字节／32 张表面和 435,532,368 字节／47 张表面，沿用 512 MiB 额度。两轮总用时约 77 s 与 186 s，包含编译、会话重建、提取输出及并发回归负载，不能当作稳定帧率。
 
@@ -99,7 +99,7 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 
 以下决策为 P0–P8 全部细化实现的共同约束，不再反复摇摆：
 
-1. **版本与能力演进契约**：`packageVersion` 保持 `3`，不推翻旧包格式，旧 `2.0.x` 包零改动兼容。`sdkVersion` 按能力阶梯升次版本（`2.1`、`2.2`…，发版时可合并相邻批次），配合精确 `requires` 与新增 `optionalRequires`（含静态验证的同包 fallback 分支）；宿主、编译器与 Worker 显式握手各自支持的 `2.x` 上限与能力集合。
+1. **版本与能力演进契约**：`packageVersion` 保持 `3`，不推翻旧包格式，当前开发基线仅接收 `2.10.x`。`sdkVersion` 按能力阶梯升次版本（`2.1`、`2.2`…，发版时可合并相邻批次），配合精确 `requires` 与新增 `optionalRequires`（含静态验证的同包 fallback 分支）；宿主、编译器与 Worker 显式握手各自支持的 `2.x` 上限与能力集合。
 2. **P0 彻底收口统一渲染计划并一次切线性 RGBA16F**：将普通行、变化字族、字簇分区、Warp、图、材质与组统一收口到单一内部渲染计划（快路径必须与统一计划像素等价）。内部文字合成与辉光在 P0 即切换至**线性预乘 `RGBA16F`**（接受与旧 `2.0.x` 包在 sRGB 半透明混合上的轻微视觉差异，以换取 P0 辉光混合、P5 超白发光与 P8 线性快门累积一次打通）。调试期像素校验按表面语义区分普通 SDR 与允许超白的线性/发光表面。
 3. **图、材质与 Shader 统一槽位和预处理模型**：Graph 与 Material 统一采用“`Declare` 期类型化参数槽 + `Evaluate` 期绑定、连续赋值与权重”（保留旧 `BindGraph` 与 `SetMaterialUniform` 向后兼容）。引入 SkSL 预处理器支持 `#include <mako/*>` 与 `mako.*` 自动输入注入，保留源文件行映射并将模块版本与展开结果纳入编译缓存键。
 4. **解析可组合 Deformer（零 GPU 回读）**：`AppendDeformer` 作为解析步骤接入 [TextGeometryMapping](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/TextGeometryMapping.cs)，多包变形在 CPU 侧以复合函数直接求值，渲染时按曲率自适应生成紧凑三角网，避免高密度 `GridWarp` 串联时的逐三角校验与多边形剪交爆炸。`Displace(field)` 限定只接受 CPU 确定性矢量场；像素级贴图位移留在 GPU 图节点中且不反向移动锚点。
@@ -724,7 +724,7 @@ foreach (var family in frame.GeometryIndex.GetFamilies(load.Target))
 
 ## 14. 每个增强模块的交付检查
 
-- **兼容与准入**　保持 `packageVersion = 3`，保留旧导出、旧调用方与原调用语义（允许 P0 切线性预乘 `RGBA16F` 带来与 sRGB 半透明混合的预期差异并更新基线）。新增能力按目标、阶段和资源显式声明（支持 `requires` 与带静态校验 fallback 的 `optionalRequires`）。P0 解除[包选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)对 `2.0.x` 的锁死，改为显式 `2.x` 次版本支持表，每批升次版本时同步更新支持表、编译器、[宿主准入](../../backend/src/MakoKaraGenerator.Backend.Hosting/WorkerPackageProfileAdmission.cs)、[真实 Worker](../../backend/src/MakoKaraGenerator.Backend.Worker/WorkerPackageProfiles.cs)、DevKit 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)，绝不盲目放宽整个主版本。
+- **兼容与准入**　保持 `packageVersion = 3`，本轮重新冻结 2.10，按迁移指引更新旧调用方（允许 P0 切线性预乘 `RGBA16F` 带来与 sRGB 半透明混合的预期差异并更新基线）。新增能力按目标、阶段和资源显式声明（支持 `requires` 与带静态校验 fallback 的 `optionalRequires`）。P0 解除[包选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)对 `2.0.x` 的锁死，改为显式 `2.x` 次版本支持表，每批升次版本时同步更新支持表、编译器、[宿主准入](../../backend/src/MakoKaraGenerator.Backend.Hosting/WorkerPackageProfileAdmission.cs)、[真实 Worker](../../backend/src/MakoKaraGenerator.Backend.Worker/WorkerPackageProfiles.cs)、DevKit 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)，绝不盲目放宽整个主版本。
 - **能力与资源**　覆盖启用实例和样式、模板等源材质引用。缺失必需能力时明确拒绝，可选能力只走静态验证过的同包替代分支。保留纯度分析、帧句柄生命周期、表面与顶点资源预算、零 GPU 回读原则与 Worker 隔离。失败或取消不发布半帧。
 - **持久化与协议**　仅在实际改变持久化结构时（如 P8 最小 `MotionBlur` 配置）递增 [Project.CurrentSchemaVersion](../../backend/src/MakoKaraGenerator.Core/Projects/Project.cs) 并维持 `JsonUnmappedMemberHandling.Disallow`。涉及 HTTP 合同时同步 `backend/tools/backend-api-contract/`、重新冻结 `backend/web/` 并同步 `frontend/src/protocol/`，运行 `freeze.py --check`、`validate.py` 与 `contract.test.ts` 验证零漂移。产品版本号按仓库发布流程单独决定。
 - **回归与性能**　复用[文字分区](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TextPartitionTests.cs)、[层序](../../backend/tests/MakoKaraGenerator.Rendering.Tests/TransformZOrderRenderingTests.cs)、[扫字羽化](../../backend/tests/MakoKaraGenerator.Rendering.Tests/WipeFeatherRenderingTests.cs)、[退场副本](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2ExitPackageTests.cs)、[Warp 像素](../../backend/tests/MakoKaraGenerator.Rendering.Tests/WarpPixelRenderingTests.cs)和[粒子边界](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2ParticleBoundaryTests.Sampling.cs)基线。按模块检查普通与透明输出、冷启动、重复、倒序、取消重试、分段导出及不同分辨率。记录采样次数、峰值表面、帧耗时和设备条件，区分通过与跳过。

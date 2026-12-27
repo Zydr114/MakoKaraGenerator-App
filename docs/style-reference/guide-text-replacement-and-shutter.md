@@ -2,11 +2,11 @@
 
 [SDK v2 首页](README.md) · [SDK 2.9 接口签名](08-api-signature-index.md#2020-sdk-29-新类型及扩展成员) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
 
-使用包格式 3 和 SDK 2.9.0。快门由工程控制，所有效果包共享同一配置。以下示例使用工程 Schema 39，建议在新建工程中验证。
+使用包格式 3 和 SDK 2.10.0。快门由工程控制，所有效果包共享同一配置。以下示例使用工程 Schema 39，建议在新建工程中验证。
 
 ## 碎光
 
-若已取得 PrismLab 示例集，可在其根目录运行 `mkfx verify examples/resonance/Shards --backend vulkan --only-contact-sheet -o .local/shards`。从其他目录运行时，请使用示例的绝对路径。默认变体是 1920×1080 两行歌词，注音变体使用日语预设与自己的行时刻。预览与导出均可观察变化。
+使用旧版 PrismLab 示例集时，先按[迁移步骤](README.md#migration)更新样例，在其根目录运行 `mkfx verify examples/resonance/Shards --backend vulkan --only-contact-sheet -o .local/shards`。从其他目录运行时，请使用示例的绝对路径。默认变体是 1920×1080 两行歌词，注音变体使用日语预设与自己的行时刻。预览与导出均可观察变化。
 
 1. 将控制器 `shards` 挂到工程，或选取一行。第一行结束前 800 ms 开始碎散，行隐藏后继续保留 400 ms。每帧直接计算年龄。碎片沿用表面本身的颜色和可见透明度，字孔不应被填满。
 2. 将 verify.json 的 `canvas.motionBlur.enabled` 设为 false 后重跑。默认变体在 10.000 s 的 24 片应与原字逐像素相等。10.400 s 能看见分离，10.950 s 仍有碎片，11.200 s 不再有旧副本。分别看普通和透明画面，比较原有辉光、字孔与邻字。

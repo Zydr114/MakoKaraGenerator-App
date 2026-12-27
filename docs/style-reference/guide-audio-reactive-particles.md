@@ -2,7 +2,7 @@
 
 [SDK v2 首页](README.md) · [SDK 2.7 接口签名](08-api-signature-index.md#2018-sdk-27-新类型及扩展成员) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
 
-版本使用 `packageVersion = 3`、`sdkVersion = "2.7.0"`。若已取得 PrismLab 示例集，可运行其中的 `examples/resonance/Tide`，携带 1080p 普通和注音测试配置。
+版本使用 `packageVersion = 3`、`sdkVersion = "2.10.0"`。使用旧版 PrismLab 示例集时，先按[迁移步骤](README.md#migration)更新样例，运行其中的 `examples/resonance/Tide`，携带 1080p 普通和注音测试配置。
 
 ## 复现「潮汐」
 

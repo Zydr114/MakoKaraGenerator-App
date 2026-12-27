@@ -2,7 +2,7 @@
 
 [SDK v2 首页](README.md) · [SDK 2.4 接口签名](08-api-signature-index.md#2015-sdk-24-新类型) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
 
-清单保持 `packageVersion: 3`，选择 `sdkVersion: "2.4.0"` 或更新的兼容版本。下列探针可以在 DevKit 中独立运行。
+清单保持 `packageVersion: 3`，选择 `sdkVersion: "2.10.0"`。下列探针可以在 DevKit 中独立运行。
 
 ## 用三个颜色通道检查纹理和扫字
 
@@ -48,4 +48,4 @@ foreach (var token in f.Geometry)
 }
 ```
 
-比较同一时刻已唱和未唱区域，强度应相反。给另一行设置独立权重，第一行应保持不变。绑定句柄只属于本次 Evaluate，不能存入准备结果。将另一个资源的同名槽交给当前绑定应报错。旧版 BindGraph 与 SetMaterialUniform 保留。
+比较同一时刻已唱和未唱区域，强度应相反。给另一行设置独立权重，第一行应保持不变。绑定句柄只属于本次 Evaluate，不能存入准备结果。将另一个资源的同名槽交给当前绑定应报错。同一目标需要覆盖原图绑定时使用 `BindGraph`，追加独立阶段时使用 `AppendGraph`。材质的整数、矩阵和数组仍用 `SetMaterialUniform` 写入。

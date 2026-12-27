@@ -40,10 +40,10 @@
 | --- | --- |
 | `packageId`、包自身 `version`、`revision` | 包名和作者版本用于识别，工程按包 ID 与内容修订固定实际字节。工程实例还保存导出、参数、种子、绑定、订阅、图层等信息 |
 | `packageVersion = 3` | 归档清单格式。现有大量 v2 包已经使用数字 3 |
-| `sdkVersion = 2.0.x 至 2.10.x` | [Core 的选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)检查规范版本及主次版本。Worker 逐档上报能力。同一次版本内补丁号不影响能力，旧清单不会自动取得新权限 |
+| `sdkVersion = 2.10.x` | [Core 的选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)检查规范版本及主次版本。Worker 仅上报 2.10，补丁号不影响能力。旧清单在编译前被拒绝 |
 | `skia-ganesh-3.119.4-v2` | 包的执行 profile。启用效果实例或引用运行时源材质要求 Vulkan，闲置包本身不触发此设备要求 |
 | `skia-raster-3.119.4-v1` | [包内 shader 程序格式](../../backend/src/MakoKaraGenerator.Core/Effects/ShaderProgramDefinition.cs)，由独立的编译与反射逻辑校验。名称不代表 SDK v2 可以回落 CPU |
-| 工程、HTTP、Worker、编译缓存 | [工程 Schema](../../backend/src/MakoKaraGenerator.Core/Projects/Project.cs) 在本基线为 38。HTTP 合同、Worker 能力、编译规则和产物格式各自演进，与产品版本独立 |
+| 工程、HTTP、Worker、编译缓存 | [工程 Schema](../../backend/src/MakoKaraGenerator.Core/Projects/Project.cs) 在本基线为 39。HTTP 合同、Worker 能力、编译规则和产物格式各自演进，与产品版本独立 |
 
 ### 三种导出与两类引用
 
@@ -58,7 +58,7 @@
 - [脚本编译器](../../backend/src/MakoKaraGenerator.Scripting.Compiler/README.md)将源文件与入口、编译选项、引用与 SDK 字节身份、规则版本纳入编译键。参数或种子变化可以复用编译产物，帧准备数据仍须按固定输入重新判定。
 - [纯度分析器](../../backend/src/MakoKaraGenerator.Scripting.Compiler/ScriptV2PurityAnalyzer.cs)检查受支持的调用、可变状态、准备数据和阶段句柄逃逸，并提示逐帧分配。它不能证明任意程序终止，也不能取代进程和资源隔离。
 - 宿主固定源码、资源与产物，Worker 通过 [ScriptPreparedInput](../../backend/src/MakoKaraGenerator.Scripting/Compilation/ScriptPreparedInput.cs) 和固定产物提供器核对身份。失配应明确失败，不能依靠 Worker 临时重编译纠正。
-- [宿主准入](../../backend/src/MakoKaraGenerator.Backend.Hosting/WorkerPackageProfileAdmission.cs)与 [Worker 上报](../../backend/src/MakoKaraGenerator.Backend.Worker/WorkerPackageProfiles.cs)逐档核对版本与能力集合。准备输入收集快照内包的 profile，实际 C# 编译按启用实例和源材质筛选。2.1 起可用 `optionalRequires` 声明静态回退。2.2 在 2.1 基础上加入 `cluster.opacity`、`line.opacity` 和 `timeline.events.v2`。
+- [宿主准入](../../backend/src/MakoKaraGenerator.Backend.Hosting/WorkerPackageProfileAdmission.cs)与 [Worker 上报](../../backend/src/MakoKaraGenerator.Backend.Worker/WorkerPackageProfiles.cs)核对唯一的 2.10 身份与完整能力集合。准备输入收集快照内包的 profile，实际 C# 编译按启用实例和源材质筛选。2.1 起可用 `optionalRequires` 声明静态回退。2.2 在 2.1 基础上加入 `cluster.opacity`、`line.opacity` 和 `timeline.events.v2`。
 
 ## 3. 一次求值里作者能读写什么
 
@@ -81,7 +81,7 @@
 - [SDK 2.7](../style-reference/guide-audio-reactive-particles.md) 主音轨按授权启动真实 Worker。KAS2 块写入版本化只读轨，绑定运行时摘要。每跳写 1025 个单侧幅值、RMS、峰值与首样本。节拍与预烘信号按声明在固定轨上建立。图资源按设备和帧共享。几何粒子和附着沿用文字锚点补算预算。
 - [SDK 2.8](../style-reference/guide-projection-and-afterimages.md) 相机域内稳定排序，复用着色文字，以显式硬切和装载身份约束历史几何。
 - [SDK 2.9](../style-reference/guide-text-replacement-and-shutter.md) 按装载和真实绘制单元仲裁文字接管。工程 Schema 39 与 HTTP 1.77.0 同步快门配置，全帧在线性预乘 RGBA16F 中累积。
-- [SDK 2.10](../style-reference/guide-padded-fragments.md) 新增 `Mesh.FragmentsPadded`。清单次版本参与编译缓存键，编译器按真实 SDK 符号检查最低版本。Worker 需要显式上报 2.10，权限表沿用 2.9。墨迹框、工程 Schema、HTTP 合同和包格式保持不变。
+- [SDK 2.10](../style-reference/guide-padded-fragments.md) 新增 `Mesh.FragmentsPadded`。无留边时将墨迹框传入前两个参数。包准入先于编译，次版本参与编译缓存键。Worker 需要显式上报 2.10，权限表沿用 2.9。墨迹框、工程 Schema、HTTP 合同和包格式保持不变。
 
 ### SDK 2.2 的索引与生命周期
 
@@ -158,7 +158,7 @@
 
 ## 7. 修改前先选回归样本
 
-SDK 2.2 的跨版本回归见[三档效果包同屏与重放](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V22MixedPackageTests.cs)、[透明度与目标权限](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TextOpacityPackageTests.cs)和 [Worker 分档准入](../../backend/tests/MakoKaraGenerator.Backend.Hosting.Tests/WorkerPackageProfileAdmissionTests.cs)。
+SDK 2.10 的回归见[三个效果包同屏与重放](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V22MixedPackageTests.cs)、[透明度与目标权限](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TextOpacityPackageTests.cs)和 [Worker 版本准入](../../backend/tests/MakoKaraGenerator.Backend.Hosting.Tests/WorkerPackageProfileAdmissionTests.cs)。
 
 | 变更风险 | 最小定位路径 |
 | --- | --- |

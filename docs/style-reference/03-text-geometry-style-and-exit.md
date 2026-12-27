@@ -45,7 +45,7 @@
 
 按行查询可用 `GetFamilies`、`ClustersInSourceOrder` 和 `ClustersInVisualOrder`。用 `GetRuby`、`GetChildren` 与 `GetParent` 查询归属，跨词连字没有唯一父目标，完整归属见 `OwnerTokens`。
 
-下面的 `Evaluate` 片段要求 `sdkVersion` 为 `2.2.0`，声明 `cluster.opacity`，输出为 `StyleModulation` 的 `cluster` 目标。
+下面的 `Evaluate` 片段使用 `sdkVersion` 为 `2.10.0` 的清单，声明 `cluster.opacity`，输出为 `StyleModulation` 的 `cluster` 目标。
 
 ```csharp
 foreach (var load in frame.LineLoads)

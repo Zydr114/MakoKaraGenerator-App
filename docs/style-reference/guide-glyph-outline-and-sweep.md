@@ -2,7 +2,7 @@
 
 [SDK v2 首页](README.md) · [SDK 2.3 接口签名](08-api-signature-index.md#2014-sdk-23-新类型) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
 
-清单使用 `packageVersion: 3`，`sdkVersion: "2.3.0"`。以下查询在控制器的 `Evaluate` 中执行，坐标均为写入变形前的排版逻辑像素。只读查询不需要新增输出。
+清单使用 `packageVersion: 3`，`sdkVersion: "2.10.0"`。以下查询在控制器的 `Evaluate` 中执行，坐标均为写入变形前的排版逻辑像素。只读查询不需要新增输出。
 
 | 能力 | 新入口 | 观察要点 |
 |---|---|---|

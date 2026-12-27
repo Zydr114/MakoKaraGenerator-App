@@ -2,7 +2,7 @@
 
 [SDK v2 首页](README.md) · [SDK 2.8 接口签名](08-api-signature-index.md#2019-sdk-28-新类型及扩展成员) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
 
-使用包格式 3 和 SDK 2.8.0。若已取得 PrismLab 示例集，可使用其中的 `examples/resonance/Echo`。在带 Vulkan 的 DevKit 环境运行 `mkfx verify examples/resonance/Echo --backend vulkan --only-contact-sheet -o .local/echo`。若当前目录不含示例集，请使用示例的绝对路径。保留普通和透明输出的拼图，分别核对正文与注音。
+使用包格式 3 和 SDK 2.10.0。使用旧版 PrismLab 示例集时，先按[迁移步骤](README.md#migration)更新样例，使用其中的 `examples/resonance/Echo`。在带 Vulkan 的 DevKit 环境运行 `mkfx verify examples/resonance/Echo --backend vulkan --only-contact-sheet -o .local/echo`。若当前目录不含示例集，请使用示例的绝对路径。保留普通和透明输出的拼图，分别核对正文与注音。
 
 ## 回澜
 

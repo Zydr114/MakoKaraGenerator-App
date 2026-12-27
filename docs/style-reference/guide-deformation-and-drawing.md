@@ -2,7 +2,7 @@
 
 [SDK v2 首页](README.md) · [SDK 2.5 接口签名](08-api-signature-index.md#2016-sdk-25-新类型) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
 
-在版本 3 的清单中使用 `sdkVersion: "2.5.0"` 或更新的兼容版本。下列两组测试可以分开做，再叠加[局部纹理示例](guide-local-textures-and-uniforms.md)。
+在版本 3 的清单中使用 `sdkVersion: "2.10.0"`。下列两组测试可以分开做，再叠加[局部纹理示例](guide-local-textures-and-uniforms.md)。
 
 ## 变形与反查
 
@@ -47,7 +47,7 @@ public sealed class WaveProbe : IPureKaraokeEffect
 
 ### 建包与声明
 
-执行 `mkfx init DrawProbe --template controller --flat`。保留入口类型 `DrawProbe` 和 `packageVersion` 3，将 `manifest.json` 中的 `sdkVersion` 改为 `"2.5.0"`。把根级 `requires` 和 `exports[0].outputs` 分别替换为下面两个数组。
+执行 `mkfx init DrawProbe --template controller --flat`。保留入口类型 `DrawProbe` 和 `packageVersion` 3，确认 `manifest.json` 中的 `sdkVersion` 为 `"2.10.0"`。把根级 `requires` 和 `exports[0].outputs` 分别替换为下面两个数组。
 
 ```json
 ["visuals.dynamicPath", "visuals.mesh2d", "visuals.instances", "visuals.polyline", "visuals.ribbon", "visuals.layers.extended"]

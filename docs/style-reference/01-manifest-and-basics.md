@@ -59,7 +59,7 @@ public sealed class QuickStart : IPureKaraokeEffect<QuickStartData>
   "packageId": "example.quick-start",
   "name": "逐字放大",
   "version": "1.0.0",
-  "sdkVersion": "2.0.0",
+  "sdkVersion": "2.10.0",
   "shaderProfile": "skia-ganesh-3.119.4-v2",
   "files": [
     {"path": "src/QuickStart.cs", "role": "csharp", "sha256": ""}
@@ -185,7 +185,7 @@ PY
 | --- | --- |
 | `packageVersion` | `3` |
 | `packageId`、`name`、`version` | 包 ID、显示名、包自身版本 |
-| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0`、`2.6.0`、`2.7.0`、`2.8.0`、`2.9.0` 或 `2.10.0` |
+| `sdkVersion` | 规范三段版本号。仅接受 `2.10.x`，建议使用 `2.10.0`。补丁号为十进制非负整数，不带多余前导零 |
 | `shaderProfile` | `skia-ganesh-3.119.4-v2` |
 | `files` | 文件条目：`path`、`role`、`sha256`；摘要为 64 位小写十六进制 |
 | `parameters` | 全包参数定义 |
@@ -246,9 +246,9 @@ PY
 | 图 | `image.graph`、`image.graph.group`，2.1 新增 `image.graph.weight` |
 | 背景特征 | `media.features` |
 
-以下能力需要对应的最低 SDK 版本。留边切片沿用已有权限，使用 `Mesh.FragmentsPadded` 时仍须声明 `sdkVersion` 为 `2.10.0` 或更高的兼容版本。
+以下版本号记录各项能力首次引入的时间。当前所有包都使用 SDK 2.10.x。
 
-| 最低版本 | 功能 | 新增能力 |
+| 引入版本 | 功能 | 新增能力 |
 | --- | --- | --- |
 | `2.3.0` | [字形轮廓与扫字](guide-glyph-outline-and-sweep.md) | `geometry.outline`、`sweep.ink` |
 | `2.4.0` | [局部纹理与连续参数](guide-local-textures-and-uniforms.md) | `graph.params.dynamic`、`graph.space.local`、`material.localUV`、`shader.stdlib.v1` |
@@ -259,7 +259,7 @@ PY
 | `2.9.0` | [文字替换、碎散与快门](guide-text-replacement-and-shutter.md) | `visuals.replacement` |
 | `2.10.0` | [留边切片](guide-padded-fragments.md) | 沿用 2.9 的权限 |
 
-C# 中可用 `CapabilityNames` 的同值常量，`CapabilityNames.All` 列出全集。名称区分大小写。画布输出在自身的 `requires` 中同时列出所用能力；包级必需或可选能力覆盖各导出的声明。宿主按清单的 SDK 次版本决定能力，补丁号不扩大权限。
+C# 中可用 `CapabilityNames` 的同值常量，`CapabilityNames.All` 列出全集。名称区分大小写。画布输出在自身的 `requires` 中同时列出所用能力；包级必需或可选能力覆盖各导出的声明。补丁号不扩大权限。
 
 可选能力条目形如 `{"capability":"timeline.events.v2","fallback":{"kind":"authorBranch","outputs":["scale"]}}`。`scale` 必须是同一控制器中已声明的输出，回退集合包含完整依赖且只使用包级必需能力。两条分支均需通过检查。用 `frame.Source.HasCapability("timeline.events.v2")` 判断可用性，未获授权时只执行回退分支。
 

@@ -10,6 +10,28 @@ namespace MakoKaraGenerator.Backend.Rendering.Tests;
 
 public sealed class StaticProjectSnapshotCodecTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 自动分段规则与关闭状态参与快照和内容标识(bool enabled)
+    {
+        var basis = StaticSnapshotFixture.Create();
+        var tree = basis.LyricPresentation;
+        var program = tree.FindProgram("primary")!;
+        var changed = program with { Paragraphs = enabled ? new() { GapThresholdUs = 5_000_001, LeadUs = 750_000 } : null };
+        var snapshot = basis with { LyricPresentation = tree with { Programs = tree.Programs.Replace(program, changed) } };
+        var encoded = StaticProjectSnapshotCodec.Encode(snapshot);
+        Assert.Equal(changed, StaticProjectSnapshotCodec.Decode(encoded).LyricPresentation.FindProgram("primary"));
+        Assert.NotEqual(ProjectRuntimeInputCodec.ComputeFixedSourceSha256(basis),
+            ProjectRuntimeInputCodec.ComputeFixedSourceSha256(snapshot));
+        var json = JsonNode.Parse(encoded)!;
+        var programs = json["snapshot"]!["lyricPresentation"]!["programs"]!.AsArray();
+        var entry = programs.Single(item => item!["branchId"]!.GetValue<string>() == "primary")!.AsObject();
+        if (enabled) entry["paragraphs"]!.AsObject().Remove("leadUs");
+        else entry.Remove("paragraphs");
+        Assert.Throws<SnapshotContractException>(() => StaticProjectSnapshotCodec.Decode(Encoding.UTF8.GetBytes(json.ToJsonString())));
+    }
+
     [Fact]
     public void 固定快照保留完整快门参数并拒绝缺失越界与未知字段()
     {

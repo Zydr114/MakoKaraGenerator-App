@@ -47,14 +47,34 @@ flowchart TB
 | `src/protocol/` | 仅 `protocol/` 自身 | **无** | 禁止 `.tsx`；类型与 `backend/web/` 零漂移 |
 | `src/client/` | `client/`、`protocol/` | **无** | 禁止 `.tsx`；**绝不依赖 React 或任何 UI 库** |
 | `src/editor/model/` | `editor/model/`、`protocol/` | **无** | 禁止 `.tsx`；保持纯函数/纯 TypeScript，便于单测 |
-| `src/editor/` | `editor/`、`client/`、`protocol/`（禁止导入 `console/`） | React、`react-aria-components`、`@material/material-color-utilities`；以及**按子目录精准放行**的依赖（见下） | `SourceEditor.tsx` 与 `StyleExpressionEditor.tsx` **必须动态 `import()`**，严禁静态引入以免将 CodeMirror 6 打入首屏分块 |
+| `src/editor/` | `editor/`、`client/`、`protocol/`（禁止导入 `console/`） | React、`react-aria-components` 以及按模块放行的依赖（见下） | `SourceEditor.tsx` 与 `StyleExpressionEditor.tsx` **必须动态 `import()`**，严禁静态引入以免将 CodeMirror 6 打入首屏分块 |
 | `src/console/` | `console/`、`client/`、`protocol/`（禁止导入 `editor/`） | 仅基础 UI 包 | 独立调试入口 `/console.html`，与编辑器解耦 |
 
 **按子目录精准放行的外部包白名单**：
 - `editor/phonetics/`：`wanakana`、`@patdx/kuromoji`（严禁引用 `@patdx/kuromoji/dict`）
 - `editor/audio/`：`fft.js`、`pitchy`、`d3-scale`、`d3-scale-chromatic`；`stretch-node.ts` 独占 `signalsmith-stretch?url`
 - `editor/timeline/`：`d3-shape`、`d3-scale`、`d3-scale-chromatic`、`@use-gesture/react`
-- `editor/library/SourceEditor.tsx` 与 `StyleExpressionEditor.tsx`：`@codemirror/*`、`@lezer/highlight`
+- `editor/library/SourceEditor.tsx` 与 `StyleExpressionEditor.tsx` 分别按需导入各自使用的 CodeMirror 模块。
+- `editor/theme/codemirror.ts` 只使用 `@codemirror/view`、`@codemirror/language` 和 `@lezer/highlight`，只供上述两个编辑器导入。
+- `editor/theme/skins/md3/scheme.ts` 独占 `@material/material-color-utilities`。
+
+### 编辑器样式边界
+
+应用的界面样式集中在 [`src/editor/theme/`](../../src/editor/theme/)。当前构建仅包含 MD3 Compact。浅色、深色、跟随系统、种子色和色彩强度仍是本机偏好。工程中的歌词材质、演唱者颜色和导出画面独立于界面风格。调试控制台保留自己的样式入口。
+
+| 改动内容 | 文件与职责 |
+| --- | --- |
+| 加载与分包 | `editor.css` 和 `gallery.css` 共用 `core.css`。工作区、歌词、编排、外观、样式库、市场等按需加载各自的 `theme/*.css` 入口。入口通过 `./layout/` 和 `@skin/` 组合布局与视觉样式。 |
+| 共享布局 | `layout/*.css` 负责网格、弹性盒、定位、滚动、响应式尺寸和可访问性所需的几何规则。涉及点击命中和虚拟列表行高的尺寸需要与组件计算保持一致。 |
+| MD3 外观 | [`skins/md3/tokens.css`](../../src/editor/theme/skins/md3/tokens.css) 定义控件高度、圆角、排版、阴影、交互反馈和动效时长。`controls.css`、`collections.css`、`overlays.css` 处理通用控件，其他同名分片处理对应页面。 |
+| 风格与配色 | `active-skin.ts` 提供构建标识，Vite 将 `@skin` 解析到对应目录。`skin.ts` 注册调色器和图标集。`colors.ts` 定义颜色角色、输入和 CSS 序列化。`scheme.ts` 供运行时和设置色样调用，HCT 算法、默认色和预设只在 [`skins/md3/scheme.ts`](../../src/editor/theme/skins/md3/scheme.ts) 中。 |
+| 首帧 | `theme-store.ts` 管理主题偏好及系统明暗监听。`index.html` 在 React 启动前按风格与缓存版本恢复颜色。改变默认风格时需同步根元素的 `data-skin`，改变配色输出时需同步更新两处缓存版本。 |
+| 图标 | `icons.ts` 声明编辑器需要的图形。`ui/Icon.tsx` 使用风格提供的 SVG 坐标与路径。修改图标名后在仓库根目录运行 `node frontend/scripts/gen-icons.mjs` 更新 MD3 资源。 |
+| 时间轴与代码编辑器 | `timeline.ts` 独立注册各风格的画布调色板，随时间轴加载。`skins/md3/timeline.ts` 提供画笔、字体、圆角和频谱覆层。`codemirror.ts` 集中维护两个代码编辑器的主题与语法高亮。 |
+
+业务组件声明语义类名和 React Aria 状态，按需提供进度、几何测量、工程色块等动态数据。新增样式时先检查是否可复用已有分片。新增分片应由对应入口加载，避免基础控件或普通业务组件直接引用风格文件。
+
+不同风格需要分别提供配色、图标和时间轴实现，缺项时没有 MD3 回退。当前风格在构建时确定。依赖与样式边界由 [依赖测试](../../test/unit/dependency-boundaries.test.ts) 和 [样式测试](../../test/unit/theme-boundaries.test.ts) 检查。开发时可在 `/ui-gallery.html?mode=light` 和 `/ui-gallery.html?mode=dark&open=dialog` 对照检查控件与弹层。
 
 ---
 
@@ -80,7 +100,7 @@ flowchart TB
 | `src/editor/preview/` | `PreviewPanel.tsx`、`gpu-preview-controller.ts`、`preview-controller.ts`、`render-device.ts` | `SharedPreviewProvider` 跨页保活、桌面 GPU/SHM 连续流与静态 PNG 双轨预览控制 |
 | `src/editor/export/` | `ExportPage.tsx`、`AudioMatrixGroup.tsx`、`RenderJobCards.tsx`、`LyricsExportDialog.tsx`、`export-store.ts` | 视频导出准备检查、MDX-Net 多音轨调性矩阵、实时抽帧性能仪表盘与 7 格式歌词导出 |
 | `src/editor/settings/` | `SettingsDrawer.tsx`、`project-resources.ts` | 工程设置抽屉（画布、帧率、背景媒体、输出时长与资源状态） |
-| `src/editor/theme/` & `src/editor/ui/` | `theme-store.ts`、`scheme.ts`、`tokens.css`；`Button.tsx`、`Dialog.tsx`、`Menu.tsx`、`hooks.ts` | Material 3 动态主题配色、内置 OFL 字体加载、基于 React Aria 的无障碍基础组件库 |
+| `src/editor/theme/` & `src/editor/ui/` | `theme-store.ts`、`skin.ts`、`layout/`、`skins/md3/`、`Button.tsx`、`Dialog.tsx`、`Menu.tsx`、`hooks.ts` | [编辑器样式边界](#编辑器样式边界)、内置 OFL 字体和 React Aria 基础组件库 |
 | `src/console/` | `App.tsx`、`WorkflowPanel.tsx`、`EventLog.tsx`、`ExchangeLog.tsx` | 独立协议调试台（`/console.html`），直接观察 HTTP 交互与 SSE 事件流 |
 
 ---

@@ -51,15 +51,26 @@ public sealed class SourceSubscriptionTests
         Assert.DoesNotContain(timeline.Events.OfType<ElementVisible>(), evt => evt.Element is SceneElementIdentity.Group && selected.Matches(evt));
     }
 
-    [Fact]
-    public void 槽位包含后代时订阅所有真实装载而不是当前帧或静态父树()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 槽位包含后代时订阅所有真实装载而不是当前帧或静态父树(bool autoParagraphs)
     {
-        var timeline = TimelineProjection.Create(ProjectSnapshot.FromProject(LeadInFixture.Create(true)), ReplayReason.Initial);
+        var project = LeadInFixture.Create(true);
+        if (!autoParagraphs)
+        {
+            var tree = project.LyricPresentation;
+            var program = tree.FindProgram("primary")!;
+            project = project with { LyricPresentation = tree with
+                { Programs = tree.Programs.Replace(program, program with { Paragraphs = null }) } };
+        }
+        var timeline = TimelineProjection.Create(ProjectSnapshot.FromProject(project), ReplayReason.Initial);
         var firstBinding = timeline.Events.OfType<BindingEntered>().Single(evt => evt.Binding.LineId.Value == "first").Binding;
         var selected = ResolvedSourceSubscription.Create(timeline, new EffectBinding.Node(firstBinding.ParentId, true), new SourceSubscription.BoundSources());
-        Assert.Equal([new LineId("first"), new LineId("tail-a")], selected.LineIds.ToArray());
-        Assert.Equal(4, timeline.Events.OfType<TokenStarted>().Count(selected.Matches));
-        Assert.Equal(2, timeline.Events.OfType<BindingEntered>().Count(selected.Matches));
+        LineId[] expected = autoParagraphs ? [new("first"), new("chorus"), new("tail-c")] : [new("first"), new("tail-a")];
+        Assert.Equal(expected, selected.LineIds.ToArray());
+        Assert.Equal(2 * expected.Length, timeline.Events.OfType<TokenStarted>().Count(selected.Matches));
+        Assert.Equal(expected.Length, timeline.Events.OfType<BindingEntered>().Count(selected.Matches));
         Assert.Contains(timeline.Events.OfType<ElementVisible>(), evt => evt.Element.NodeId == firstBinding.ParentId && selected.Matches(evt));
         var groupOnly = ResolvedSourceSubscription.Create(timeline, new EffectBinding.Node(firstBinding.ParentId, false), new SourceSubscription.BoundSources());
         Assert.Empty(groupOnly.LineIds); Assert.Empty(groupOnly.TokenIds);

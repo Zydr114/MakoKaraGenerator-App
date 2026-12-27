@@ -8,9 +8,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   type MouseEvent,
   type PointerEvent,
+  type ReactElement,
   type RefObject,
 } from 'react';
 import type { LyricBeatTarget, LyricTimingTarget, PerformerDto, ProjectEditCommand, RubyAnnotation, RubyTextSegment, TimingStatus } from '../../protocol';
@@ -972,6 +974,13 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
 
   const canSetPerformers = session.supportsCommand('lyrics.setPerformers');
   const canSetLineText = session.supportsCommand('lyrics.setLineText');
+  // 连打时同一行的按下、抬起和异步回执都可能刷新画布。复用未参与操作的行，
+  // 免去逐拍创建全曲的 JSX 和比较每行的所有回调。行对象不可变，按引用弱缓存。
+  const idleRows = useMemo(() => new WeakMap<EditorLine, ReactElement<ComponentProps<typeof StageLineRow>>>(), [
+    canSetPerformers, canSetLineText, unannotatedTokenIds, registry, handleRowClickSelect, handleTokenSelect,
+    handleTokenOpenRuby, handleOpenLinePerformers, handleStartInlineEdit, handleCancelInlineEdit,
+    handleCommitInlineEdit, handleGhostDoubleClick,
+  ]);
   const hideSingleTokenSelection = mode === 'edit' && (marked.size > 0 || !!editTokens);
   const emptyTrack = !state.lines.length && state.branches && state.branches.length > 1
     ? state.branches.find(b => b.id === state.branchId)?.name : undefined;
@@ -1030,8 +1039,19 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
               const relPos = mode === 'timing'
                 ? (lineIndex < focusLineIndex ? 'past' : lineIndex > focusLineIndex ? 'future' : 'current')
                 : undefined;
-
-              return (
+              const timeStatus = lineTimingStatus(line, props.timing);
+              const ghosts = ghostMap.get(line.id);
+              const linePerformers = props.performerMarkers.lines.get(line.id);
+              const tokenPerformerColors = props.performerMarkers.tokenColorsByLine.get(line.id);
+              const idle = mode === 'timing' && !isSelectedLine && !hasOpenBeatLine && !isMarked &&
+                !editTokensByLine && inlineEditingLineId !== line.id && !(menu?.kind === 'ruby' && menu.lineId === line.id);
+              const cached = idle && idleRows.get(line);
+              if (cached && cached.props.lineIndex === lineIndex && cached.props.relPos === relPos &&
+                cached.props.timeStatus === timeStatus && cached.props.ghosts === ghosts &&
+                cached.props.linePerformers === linePerformers && cached.props.tokenPerformerColors === tokenPerformerColors) {
+                return cached;
+              }
+              const row = (
                 <StageLineRow
                   key={line.id}
                   line={line}
@@ -1039,7 +1059,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
                   mode={mode}
                   isSelectedLine={isSelectedLine}
                   hasOpenBeatLine={hasOpenBeatLine}
-                  timeStatus={lineTimingStatus(line, props.timing)}
+                  timeStatus={timeStatus}
                   relPos={relPos}
                   isMarked={isMarked}
                   bulkMarkCount={isMarked && marked.size > 1 ? marked.size : 0}
@@ -1051,9 +1071,9 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
                   openBeatSegmentId={hasOpenBeatLine ? liveBeat.segmentId : undefined}
                   rubyMenuTokenId={menu?.kind === 'ruby' && menu.lineId === line.id ? menu.tokenId : undefined}
                   isInlineEditing={inlineEditingLineId === line.id}
-                  ghosts={ghostMap.get(line.id)}
-                  linePerformers={props.performerMarkers.lines.get(line.id)}
-                  tokenPerformerColors={props.performerMarkers.tokenColorsByLine.get(line.id)}
+                  ghosts={ghosts}
+                  linePerformers={linePerformers}
+                  tokenPerformerColors={tokenPerformerColors}
                   editLineTokenIds={editTokensByLine?.get(line.id)}
                   unannotatedTokenIds={unannotatedTokenIds}
                   canSetPerformers={canSetPerformers}
@@ -1069,6 +1089,8 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
                   onGhostDoubleClick={handleGhostDoubleClick}
                 />
               );
+              if (idle) idleRows.set(line, row);
+              return row;
             })}
           </div>
         )}

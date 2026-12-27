@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createRef } from 'react';
+import { act, createRef, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { revision, type LyricBeatTarget, type ProjectCommand } from '../../src/protocol';
@@ -392,7 +392,7 @@ describe('打轴长音模式（短按连打与长按松手收尾共存）', () =
 });
 
 describe('画布下一个轴点提示器与底栏长音提示', () => {
-  function mountStage(showNextBeatHint: boolean, holdToClose: boolean, tail = false,
+  function stageHarness(showNextBeatHint: boolean, holdToClose: boolean, tail = false,
     scrollMode: TimingPreferences['scrollMode'] = 'free', situation?: 'retry' | 'last' | 'line') {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const lines = [
@@ -425,7 +425,7 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
       host.remove();
     });
     const noop = () => {};
-    act(() => {
+    const render = (patch: Partial<ComponentProps<typeof LyricsStageCanvas>> = {}) => act(() => {
       root.render(
         <LyricsStageCanvas
           state={state}
@@ -453,11 +453,51 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
           onClearLineTiming={noop}
           openPerformers={noop}
           stageRootRef={createRef()}
+          {...patch}
         />,
       );
     });
-    return host;
+    render();
+    return { host, render, state };
   }
+
+  const mountStage = (...args: Parameters<typeof stageHarness>) => stageHarness(...args).host;
+
+  it('复用未选中的打轴行时，仍同步行号、前后位置、回听状态、伴随翻译与演唱者', () => {
+    const { host, render, state } = stageHarness(true, true, true);
+    const row = () => host.querySelector<HTMLElement>('[data-stage-line="L1"]')!;
+    render({ openBeat: null });
+    expect(row().dataset.rel).toBe('past');
+    expect(row().querySelector('.slg-num')?.textContent).toBe('01');
+    render({ openBeat: null, timing: { needsWordTimes: true, recoveringId: 'L1' } });
+    expect(row().querySelector('.status-icon')?.getAttribute('aria-label')).toBe('待补打');
+    const main = [...state.lines].reverse();
+    const companion = { ...main[0]!, branchId: 'translation', primaryLineId: 'L1', id: 'C1', text: '眼中' };
+    const next: EditorState = { ...state, lines: main, primaryBranchId: 'main',
+      branches: [
+        { id: 'main', role: 'primary', name: '主歌词', timingMode: 'independent', lineCount: 2 },
+        { id: 'translation', role: 'translation', name: '翻译', timingMode: 'followPrimary', lineCount: 1 },
+      ],
+      linesByBranch: { main, translation: [companion] } };
+    render({ state: next, openBeat: null });
+    expect(row().dataset.rel).toBe('future');
+    expect(row().querySelector('.slg-num')?.textContent).toBe('02');
+    expect(row().querySelector('.status-icon')).toBeNull();
+    expect(row().querySelector('.stage-ghost')?.textContent).toContain('眼中');
+    const singer = { id: 'p1', name: '主唱', color: { red: 10, green: 30, blue: 50, alpha: 255 } };
+    const markers = { ...buildPerformerMarkers(undefined, main, []), lines: new Map([['L1', [singer]]]) };
+    render({ state: next, openBeat: null, performerMarkers: markers });
+    expect(row().querySelector('.performer-dots')?.getAttribute('aria-label')).toBe('主唱');
+    render({ state: { ...next, linesByBranch: { main, translation: [{ ...companion, text: '眼眸' }] } },
+      openBeat: null, performerMarkers: markers });
+    expect(row().querySelector('.stage-ghost')?.textContent).toContain('眼眸');
+    render({ state: next, openBeat: null, marked: new Set(['L1', 'L2']) });
+    expect(row().querySelector('.slg-mark')).not.toBeNull();
+    expect(row().querySelector('.performer-dots')).toBeNull();
+    render({ state: next, openBeat: null });
+    expect(row().querySelector('.slg-mark')).toBeNull();
+    expect(row().querySelector('.stage-ghost')?.textContent).toContain('眼中');
+  });
 
   it('缩放只校准跟随和锁定模式，跨句未收尾仍以正在录的字为中心', () => {
     let resize: () => void;

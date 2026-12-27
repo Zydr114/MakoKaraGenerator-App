@@ -176,6 +176,11 @@
   position: relative;
 }
 
+.lyrics-stage-shell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .lyrics-stage-scroll {
   position: relative;
   flex: 1 1 auto;
@@ -222,6 +227,16 @@
   display: flex;
   flex-direction: column;
   gap: 32px;
+}
+
+/* 保持当前拍居中。舞台放得下上下文时，给相邻行的时间和状态留出底边。 */
+.mode-timing .lyrics-stage-scroll {
+  container: timing-scroll / size;
+}
+@container timing-scroll (min-height: 320px) {
+  .stage-track {
+    gap: clamp(4px, 50cqh - 168px, 32px);
+  }
 }
 
 /* 无卡片、无边框通透行容器：纯靠颜色/透明度、字号与字重区分上下文 */
@@ -619,6 +634,29 @@
   justify-content: center;
 }
 
+/* 让每个拍点正对自己的读音。保留正文自身宽度，避免扫色渐变被整段注音拉长。 */
+@supports (grid-template-columns: subgrid) {
+  .stage-tok.has-beat-columns {
+    display: inline-grid;
+    column-gap: 5px;
+    justify-content: center;
+  }
+
+  .stage-tok.has-beat-columns > :is(.st-ruby, .st-base, .st-dots) {
+    grid-column: 1 / -1;
+  }
+
+  .stage-tok.has-beat-columns > :is(.st-ruby, .st-dots) {
+    display: grid;
+    grid-template-columns: subgrid;
+    column-gap: inherit;
+    justify-items: center;
+  }
+
+  .stage-tok.has-beat-columns > .st-base { justify-self: center; }
+  .stage-tok.has-beat-columns .st-dot { justify-self: stretch; min-height: 16px; }
+}
+
 .st-dot.dot-untimed {
   color: var(--stage-ink3);
   font-size: var(--fs-xs);
@@ -713,9 +751,18 @@
 /* 行内原地正文编辑 */
 .stage-inline-editor {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 4px 0;
+}
+
+.sie-message {
+  flex-basis: 100%;
+  color: var(--warn);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .sie-input {
@@ -1358,3 +1405,51 @@
 .mode-edit .st-dots { display: none; }
 .mode-edit .st-ruby { margin-bottom: 1px; color: var(--stage-ink2); }
 .mode-edit .stage-inline-editor { user-select: text; }
+
+/* 舞台提示与精确时间区分离，拍点变化不移动编辑控件和时间轴。 */
+.stage-cue {
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 24px);
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+.stage-cue .sf-live-pill {
+  font-size: var(--fs-lg);
+  gap: 9px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 20px;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.stage-cue kbd {
+  font: var(--fw-semibold) var(--fs) var(--font);
+  background: var(--stage-high);
+  color: var(--stage-ink);
+  border: 1px solid var(--stage-line);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.stage-cue .sf-live-pill > b, .stage-cue b {
+  font-size: var(--fs-lg);
+}
+.stage-cue .sf-review-hint {
+  border-inline-start: 1px solid var(--stage-line);
+  padding-inline-start: 10px;
+  font-size: var(--fs);
+  color: var(--stage-ink2);
+}
+.st-dot.dot-next { color: var(--stage-ink); font-size: var(--fs-sm); }
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .dot-next { visibility: hidden; }
+.sf-hints > span { white-space: nowrap; }
+.stage-empty-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.stage-cue .sf-live-pill .btn { font-size: var(--fs); }
+.lyrics-stage-shell.is-auditioning .stage-line.is-selected:not([data-singing='1']) { opacity: .55; }
+.lyrics-stage-shell.is-auditioning .stage-tok.is-sel { background: transparent; box-shadow: none; }
+.lyrics-stage-shell.is-auditioning .dot-next { visibility: hidden; }

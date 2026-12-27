@@ -1,24 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ExportFormat, ExportQuality, JobResponse, ExportVideoEncoder, ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
 import {
   FORMAT_OPTIONS,
   QUALITY_OPTIONS,
   VIDEO_ENCODER_OPTIONS,
-  blocked,
+  formatLabel,
+  qualityLabel,
   readinessChecks,
-  timingProblems,
   totalFrames,
   type CheckFix,
   type ReadinessCheck,
   type ReadinessInput,
 } from '../model/export-readiness';
 import { BACKGROUND_KIND_TEXT, audioResource, backgroundResource, formatBytes } from '../model/media';
-import { RENDER_BACKEND_LABEL, recordedBackendText, resolveChoice } from '../model/render-device';
+import { RENDER_BACKEND_LABEL, availabilityOf, recordedBackendText, resolveChoice } from '../model/render-device';
 import { formatFrameRate } from '../model/settings';
 import { downloadName, exportFooterMode, isTerminal, jobStateText, stageText } from '../model/render-job';
 import { formatTime, frameStartUs, type FrameRate } from '../model/time';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
+import { undoAction } from '../session/undo-action';
+import { toast } from '../ui/feedback';
 import { useProjectResources } from '../settings/project-resources';
 import { Button } from '../ui/Button';
 import { RadioGroup, Segmented, Switch } from '../ui/choices';
@@ -26,22 +28,22 @@ import { saveBlob } from '../ui/download';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
+import { EstimateReviewButton } from './EstimateReviewButton';
 import { Group, Note } from '../workspace/panel';
 import type { ExportSample, ExportState, ExportStore } from './export-store';
 import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
 import './export.css';
 import { AudioMatrixGroup, audioMatrixError } from './AudioMatrixGroup';
+import { LYRICS_EXPORT_FEATURE, LyricsExportDialog } from './LyricsExportDialog';
 
-const NO_BRANCHES: NonNullable<EditorState['branches']> = [];
-
-const FORMAT_TEXT: Record<ExportFormat, string> = {
-  opaqueMp4: '直接播放和上传；不透明，背景按工程设置',
-  transparentProRes4444: '保留透明背景，叠到其他视频上；文件大很多',
+const PURPOSE: Record<ExportFormat, { title: string; detail: string }> = {
+  opaqueMp4: { title: '播放或上传', detail: '不透明，使用工程背景' },
+  transparentProRes4444: { title: '叠加到其他视频', detail: '透明背景，文件较大' },
 };
 
 /**
- * 导出页（整体设计 §5.7、W5 设计 §1、界面改版 §4 批 7）：左边一块是准备检查、格式、正式验证、任务和开始导出，
- * 右边查看实时抽帧与导出性能。从顶栏“导出视频”进入，“返回编辑”回到原来的页面。离开时任务不停（ExportStore 由 App 持有）。
+ * 待机时并排显示导出设置和准备检查。任务开始后优先显示进度和性能。
+ * App 持有 ExportStore，离开本页不取消任务，也不自动导出。
  */
 export function ExportPage(props: { session: EditorSession; store: ExportStore; onFix: (fix: CheckFix) => void }) {
   const { session, store } = props;
@@ -82,13 +84,8 @@ function ExportWork(props: WorkProps) {
 
   useEffect(() => void store.loadPolicies(revision), [store, revision]);
 
-  const policies = exportState.policies?.byBranch;
-  const branches = state.branches ?? NO_BRANCHES;
-  const timing = useMemo(
-    () => timingProblems(branches.map((b) => ({ id: b.id, name: b.name, role: b.role, timingMode: b.timingMode, animationPolicy: policies?.[b.id] })), state.linesByBranch),
-    [branches, state.linesByBranch, policies],
-  );
-
+  const review = store.timingReview();
+  const waiting = review.status === 'checking' || review.status === 'stale';
   const input: ReadinessInput = {
     capabilities: exportState.capabilities,
     ...(exportState.capabilitiesError ? { capabilitiesError: exportState.capabilitiesError } : {}),
@@ -103,60 +100,182 @@ function ExportWork(props: WorkProps) {
     ...withValue('audioResource', resources ? audioResource(resources) : undefined),
     ...withValue('backgroundResource', resources && background ? backgroundResource(resources, background.resourceId) : undefined),
     hasBackgroundMedia: !!background,
-    timing,
-    branchName: (id) => branches.find((b) => b.id === id)?.name ?? id,
+    timing: review.problems,
+    timingStatus: review.status,
+    branchName: id => state.branches?.find(b => b.id === id)?.name ?? (id === state.branchId ? '主歌词' : id),
     validation: validationStatus(exportState, revision),
   };
   const checks = readinessChecks(input);
   const desktop = !!window.makoDesktopFiles?.pickExportDirectory;
   const matrixError = includeAudio ? audioMatrixError(exportState, desktop) : undefined;
-  const isBlocked = blocked(checks) || !!matrixError;
+  if (matrixError) checks.push({ id: 'matrix', title: '多音轨', text: matrixError, level: 'block' });
+  const track = exportState.exportJob;
+  const running = jobRunning(track) || !!exportState.submitting?.export;
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [matrixOpen, setMatrixOpen] = useState(false);
+  const openMatrix = () => {
+    setMatrixOpen(true);
+    if (exportState.capabilities?.audioMatrixAvailable) void store.loadAudioModels();
+  };
+  const [view, setView] = useState<{ jobId: string; monitor: boolean }>();
+  const sourceRevision = track?.job.input?.sourceRevision;
+  const stale = !!sourceRevision && sourceRevision !== revision;
+  const report = track?.exportReport;
+  const submitError = exportState.submitError?.kind === 'export';
+  const monitor = !!track && (jobRunning(track) || (view?.jobId === track.job.jobId ? view.monitor : !!report && !stale && !submitError));
+  const sections = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (sections.current) sections.current.scrollTop = 0;
+  }, [track?.job.jobId, monitor, submitError]);
 
   const device = useObservable(renderDevice.state$);
   const target = resolveChoice(device.preference, device.backends).target;
+  const deviceUnavailable = target !== undefined && availabilityOf(device.backends, target)?.available === false;
+  if (deviceUnavailable) checks.push({
+    id: 'device', level: 'block', title: '渲染设备不可用',
+    text: `${RENDER_BACKEND_LABEL[target]} 不可用。请在顶栏切换渲染设备后重试。`,
+  });
+  const blockers = checks.filter((check) => check.level === 'block');
+  const separate = includeAudio && exportState.audioMatrix?.outputMode === 'separateFiles';
+  const format = exportState.format;
+  const audioSummary = !includeAudio ? '无音轨' : !exportState.audioMatrix ? '含音轨'
+    : separate ? `${exportState.audioMatrix.tracks.length} 个独立视频` : `${exportState.audioMatrix.tracks.length} 条音轨`;
+  const outputSummary = [format === 'opaqueMp4' ? 'MP4 · 不透明' : 'MOV · 透明', audioSummary].join(' · ');
   const summary = [
+    outputSummary,
     `${settings.canvasWidth} × ${settings.canvasHeight}`,
     formatFrameRate(rate),
-    frames !== undefined ? `${frames} 帧` : '时长未定',
-    includeAudio ? '含音轨' : '不含音轨',
-    target ? RENDER_BACKEND_LABEL[target] : '后端默认设备',
-  ].join('，');
+    frames !== undefined && durationUs !== undefined ? `${formatTime(durationUs)} · ${frames} 帧` : '时长未定',
+  ].join(' · ');
+
+  const sourceFormat = report?.format ?? track?.job.exportInput?.format;
+  const artifact = report && [
+    formatLabel(report.format),
+    qualityLabel(report.actualQuality),
+    report.audioMatrix?.fileSet === 'files-v1' ? `${report.audioMatrix.files.length} 个独立视频` : report.audioIncluded ? '含音轨' : '无音轨',
+  ].join(' · ');
+  const lyricsButton = session.supports(LYRICS_EXPORT_FEATURE) && (
+    <Button icon="description" size="lg" onPress={() => setLyricsOpen(true)}>导出歌词文件</Button>
+  );
+  const job = <ExportJobCard store={store} exportState={exportState} revision={revision} />;
+  // 仅在时长仍未确认时提供一次性取值。和工程设置使用同一条命令，不绑定未来音频，也不启动验证或导出。
+  const audioUs = Number(settings.audioDurationUs);
+  const canUseAudio = hasAudio && Number.isSafeInteger(audioUs) && audioUs > 0 && !state.summary.isReadOnly &&
+    !durationUs && session.supportsCommand('composition.useAudioDuration');
+  const useAudioTime = async () => {
+    if (session.state.pendingCommands || session.state.syncing || session.state.refreshFailed) return;
+    const result = await session.command({ type: 'composition.useAudioDuration' }, {
+      guard: current => current === revision && session.state.summary.audioAssetId === state.summary.audioAssetId &&
+        session.state.settings?.audioDurationUs === settings.audioDurationUs && !session.state.summary.isReadOnly,
+    });
+    if (result?.changed) toast(`输出时长已设为 ${formatTime(audioUs)}`,
+      result.canUndo ? undoAction(session, result.projectRevision) : undefined);
+  };
+  const readiness = (
+    <Group title={monitor ? '下次导出前检查' : '准备检查'} extra={
+      <>{exportState.capabilities === null && (
+        <Button variant="text" size="sm" icon="refresh" onPress={() => void store.loadCapabilities()}>
+          重新读取导出能力
+        </Button>
+      )}
+      {(review.status === 'stale' || review.status === 'fallback') &&
+        <Button variant="text" size="sm" icon="refresh" onPress={() => {
+          if (review.status === 'stale') void session.refresh();
+          else void store.loadPolicies(revision);
+        }}>重新核对歌词</Button>}</>
+    }>
+      <Readiness
+        checks={checks}
+        blockers={blockers}
+        validationIssue={exportState.submitError?.kind === 'validation'}
+        onFix={props.onFix}
+        durationAction={canUseAudio && <Button variant="tonal" size="sm"
+          aria-description="只设置本次工程的输出时长，更换音频后不会自动更改。"
+          isDisabled={running || input.validation === 'running' || state.syncing || !!state.pendingCommands || !!state.refreshFailed}
+          onPress={() => void useAudioTime()}>采用音频时长 {formatTime(audioUs)}</Button>}
+        matrixAction={exportState.capabilities?.audioMatrixAvailable
+          ? <Button variant="tonal" size="sm" onPress={openMatrix}>调整音轨</Button>
+          : <Button variant="tonal" size="sm" onPress={() => store.setIncludeAudio(false)}>关闭音轨</Button>}
+      />
+      {review.status === 'ready' && state.estimates?.revision === revision &&
+        <Note>本次按字数估算了 {state.estimates.targets.length} 处，工程中记为「已修改」。
+          <EstimateReviewButton store={store} session={session} onFix={props.onFix} />
+        </Note>}
+    </Group>
+  );
 
   return (
-    <div className="export-page">
+    <div className="export-page" data-mode={monitor ? 'monitor' : 'prepare'}>
       <aside className="export-form" aria-label="导出设置">
-        <div className="export-sections">
-          <Group
-            title="准备检查"
-            extra={
-              exportState.capabilities === null && (
-                <Button variant="text" size="sm" icon="refresh" onPress={() => void store.loadCapabilities()}>
-                  重新读取导出能力
-                </Button>
-              )
-            }
-          >
-            <ReadinessList checks={checks} onFix={props.onFix} />
-          </Group>
-          <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} />
-          <AudioMatrixGroup store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop} />
-          <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} />
-          <ExportJobCard store={store} exportState={exportState} revision={revision} />
+        <div className="export-sections" ref={sections}>
+          {monitor && job}
+          {track && !running && (
+            <div className="export-view-toggle">
+              <Button variant="text" icon={monitor ? 'tune' : 'movie'} onPress={() => setView({ jobId: track.job.jobId, monitor: !monitor })}>
+                {monitor ? '调整导出设置' : '查看本次导出性能'}
+              </Button>
+            </div>
+          )}
+          {monitor && readiness}
+          <div className="export-choices">
+            <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} monitor={monitor} />
+            <AudioMatrixGroup
+              store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop}
+              open={matrixOpen} onOpen={openMatrix} onClose={() => setMatrixOpen(false)}
+            />
+            {!monitor && (
+              <div className="export-preview-pref">
+                <Switch label="实时抽帧" checked={exportState.livePreviewEnabled} onChange={(enabled) => store.setLivePreviewEnabled(enabled)} />
+                <span>{target ? RENDER_BACKEND_LABEL[target] : '后端默认设备'}</span>
+              </div>
+            )}
+          </div>
+          <div className="export-inspect">
+            {!monitor && readiness}
+            {!monitor && (!report || submitError) && job}
+            <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} deviceUnavailable={deviceUnavailable} />
+            {!monitor && report && !submitError && job}
+          </div>
         </div>
         <div className="export-go">
-          <span className="export-sum">{summary}</span>
-          {isBlocked && <Note>{matrixError ?? '准备检查里还有阻断项，处理之后才能开始导出。'}</Note>}
-          <ExportActions store={store} exportState={exportState} revision={revision} projectName={state.summary.name} blocked={isBlocked} includeAudio={includeAudio} />
+          <div className="export-sum">
+            {jobRunning(track) ? (
+              <>
+                <strong>{sourceFormat ? formatLabel(sourceFormat) : '正在导出'}{sourceRevision && ` · 修订 ${sourceRevision}`}</strong>
+                {stale && <span className="export-old">正在导出旧修订，当前修订为 {revision}。</span>}
+                <span>可以返回编辑，导出会继续运行。</span>
+              </>
+            ) : (
+              <>
+                {artifact && !running && (
+                  <strong className={stale ? 'export-old' : undefined}>
+                    {stale ? `旧成片 · 修订 ${sourceRevision}（当前修订 ${revision}）` : '已生成'} · {artifact}
+                  </strong>
+                )}
+                {artifact && !running ? <span>重新导出 · {monitor ? outputSummary : summary}</span> : <strong>{summary}</strong>}
+                {!monitor && <span>{separate ? '生成后选择目录，批量保存视频。' : '生成后下载成片。'}导出不会保存工程修改。</span>}
+              </>
+            )}
+          </div>
+          <div className="export-commands">
+            {!monitor && lyricsButton}
+            <ExportActions store={store} exportState={exportState} stale={stale} projectName={state.summary.name} blocked={waiting || blockers.length > 0} includeAudio={includeAudio} />
+            {monitor && lyricsButton}
+          </div>
         </div>
       </aside>
-      <ExportStage
-        exportState={exportState}
-        settings={settings}
-        rate={rate}
-        frames={frames}
-        store={store}
-        backgroundText={BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color']}
-      />
+      {monitor && (
+        <ExportStage
+          exportState={exportState}
+          settings={settings}
+          rate={rate}
+          frames={frames}
+          store={store}
+          backgroundText={sourceFormat === 'transparentProRes4444' ? '透明' : !stale && sourceFormat === 'opaqueMp4' ? BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color'] : undefined}
+          transparent={sourceFormat === 'transparentProRes4444'}
+        />
+      )}
+      {lyricsOpen && <LyricsExportDialog session={session} open onClose={() => setLyricsOpen(false)} />}
     </div>
   );
 }
@@ -180,8 +299,42 @@ function validationStatus(exportState: ExportState, revision: string): Readiness
 const LEVEL_TEXT: Record<ReadinessCheck['level'], string> = { ok: '通过', info: '提示', warning: '注意', block: '阻断' };
 const LEVEL_ICON: Record<ReadinessCheck['level'], IconName> = { ok: 'check_circle', info: 'info', warning: 'warning', block: 'error' };
 
+function Readiness({ checks, blockers, onFix, matrixAction, durationAction, validationIssue }: {
+  durationAction: ReactNode;
+  matrixAction: ReactNode;
+  validationIssue: boolean;
+  checks: ReadinessCheck[];
+  blockers: ReadinessCheck[];
+  onFix: (fix: CheckFix) => void;
+}) {
+  // 上一次报告可能仍在，但新发起的验证没有被确认，不能显示成已通过或从未检查。
+  const items = validationIssue ? checks.map((check): ReadinessCheck => check.id === 'validation'
+    ? { ...check, level: 'warning', text: '上次验证请求未能确认，请查看下方的正式验证。' }
+    : check) : checks;
+  const passed = items.filter((check) => check.level === 'ok');
+  const notes = items.filter((check) => check.level === 'warning' || check.level === 'info');
+  const checking = notes.some((check) => check.level === 'info' && ['capabilities', 'background', 'timing'].includes(check.id));
+  const status = blockers.length ? 'block' : checking ? 'info' : notes.some((check) => check.level === 'warning') ? 'warning' : 'ok';
+  return (
+    <>
+      <div className="export-readiness" data-level={status} role="status">
+        <Icon name={LEVEL_ICON[status]} />
+        {blockers.length ? `有 ${blockers.length} 项需要处理` : checking ? '正在检查…' : status === 'warning' ? '有注意事项，不影响提交' : '准备检查通过'}
+      </div>
+      {blockers.length > 0 && <ReadinessList checks={blockers} onFix={onFix} matrixAction={matrixAction} durationAction={durationAction} />}
+      {notes.length > 0 && <ReadinessList checks={notes} onFix={onFix} />}
+      {passed.length > 0 && (
+        <details className="export-passed">
+          <summary><Icon name="keyboard_arrow_down" />已通过 {passed.length} 项<span>查看详情</span></summary>
+          <ReadinessList checks={passed} onFix={onFix} />
+        </details>
+      )}
+    </>
+  );
+}
+
 /** 一项一行：图标、名称、说明、去修复；注意项与阻断项带底色。 */
-function ReadinessList(props: { checks: readonly ReadinessCheck[]; onFix: (fix: CheckFix) => void }) {
+function ReadinessList(props: { durationAction?: ReactNode; matrixAction?: ReactNode; checks: readonly ReadinessCheck[]; onFix: (fix: CheckFix) => void }) {
   return (
     <ul className="readiness-list">
       {props.checks.map((check) => (
@@ -190,26 +343,28 @@ function ReadinessList(props: { checks: readonly ReadinessCheck[]; onFix: (fix: 
           <span className="ck-title">{check.title}</span>
           <span className="ck-text">{check.text}</span>
           {check.fix && check.level !== 'ok' ? (
-            <Button variant="text" size="sm" onPress={() => props.onFix(check.fix!)}>
-              {check.fix.kind === 'lyrics' ? '去歌词页' : '去设置'}
-            </Button>
-          ) : (
-            <span />
-          )}
+            <div className="ck-actions">
+              {check.id === 'duration' && props.durationAction}
+              <Button variant={check.level === 'block' && !(check.id === 'duration' && props.durationAction) ? 'tonal' : 'text'}
+                size="sm" aria-description={check.title} onPress={() => props.onFix(check.fix!)}>
+                {check.fix.kind === 'lyrics' ? '去修复歌词' : '去设置'}
+              </Button>
+            </div>
+          ) : check.id === 'matrix' ? props.matrixAction : null}
         </li>
       ))}
     </ul>
   );
 }
 
-function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasAudio: boolean }) {
+function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasAudio: boolean; monitor: boolean }) {
   const { store, exportState } = props;
   const caps = exportState.capabilities;
-  const formats = FORMAT_OPTIONS.map((o) => ({ value: o.value, label: o.label, description: FORMAT_TEXT[o.value], disabled: !!caps && !caps.formats.includes(o.value) }));
+  const formats = FORMAT_OPTIONS.map((o) => ({ value: o.value, label: `${PURPOSE[o.value].title} · ${o.label}`, description: PURPOSE[o.value].detail, disabled: !!caps && !caps.formats.includes(o.value) }));
   const qualities = QUALITY_OPTIONS.map((o) => ({ value: o.value, label: o.label, disabled: !!caps?.qualities && !caps.qualities.includes(o.value) }));
   const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => !caps?.videoEncoders || value === 'auto' || value === 'software' || caps.videoEncoders.includes(value));
   return (
-    <Group title="格式">
+    <Group title={props.monitor ? '下次导出的设置' : '视频用途'}>
       <RadioGroup<ExportFormat> label="格式" hideLabel variant="card" value={exportState.format} options={formats} onChange={(v) => store.setFormat(v)} />
       <div className="export-opts">
         <Select<ExportQuality>
@@ -239,7 +394,7 @@ function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasA
 function ExportActions(props: {
   store: ExportStore;
   exportState: ExportState;
-  revision: string;
+  stale: boolean;
   projectName: string;
   blocked: boolean;
   includeAudio: boolean;
@@ -260,7 +415,7 @@ function ExportActions(props: {
     hasTrack: !!track,
     running,
     hasArtifact: !!track?.exportReport,
-    stale: !!track?.job.input?.sourceRevision && track.job.input.sourceRevision !== props.revision,
+    stale: props.stale,
   });
   const canExport = !props.blocked && !running && !downloading && !!exportState.capabilities?.enabled;
 
@@ -268,8 +423,14 @@ function ExportActions(props: {
     setDownloading(true);
     setDownloadError(undefined);
     try {
+      if (saved) {
+        const shown = await window.makoDesktopFiles?.revealInFolder(saved);
+        if (!shown) setDownloadError('无法打开文件夹，请按下方保存路径查找。');
+        return;
+      }
       if (fileSet && jobId) {
-        const directory = await window.makoDesktopFiles?.pickExportDirectory();
+        if (!window.makoDesktopFiles?.pickExportDirectory) throw new Error('请在桌面应用中选择目录并保存独立视频。');
+        const directory = await window.makoDesktopFiles.pickExportDirectory();
         if (directory) setOutput({ jobId, ...await store.writeExportFiles(directory.id, props.projectName) });
         return;
       }
@@ -286,8 +447,13 @@ function ExportActions(props: {
     await store.startExport(props.includeAudio);
   };
 
+  if (running && !submitting) return null;
+
   if (mode === 'download' || mode === 'staleDownload') {
     const downloadPrimary = mode === 'download';
+    const downloadLabel = fileSet
+      ? saved ? (props.stale ? '显示旧成片' : '在文件夹中显示') : (props.stale ? '另存旧成片' : '选择目录并保存')
+      : props.stale ? '下载旧成片' : '下载成片';
     const downloadButton = (
       <Button
         variant={downloadPrimary ? 'filled' : 'outlined'}
@@ -296,9 +462,9 @@ function ExportActions(props: {
         className={downloadPrimary ? 'export-primary' : 'export-secondary'}
         isPending={downloading}
         isDisabled={downloading}
-        onPress={() => saved ? void window.makoDesktopFiles?.revealInFolder(saved) : void download()}
+        onPress={() => void download()}
       >
-        {fileSet ? (saved ? '在文件夹中显示' : '选择目录并保存') : downloadPrimary ? '下载成片' : '下载旧成片'}
+        {downloadLabel}
       </Button>
     );
     const reexportButton = (
@@ -360,7 +526,8 @@ type DashboardView = 'overview' | 'table';
 const EMPTY = '—';
 
 function stageLabel(job: JobResponse | undefined): string {
-  if (!job || job.state === 'queued') return '待命';
+  if (!job) return '待命';
+  if (job.state === 'queued') return jobStateText(job.state);
   if (job.state === 'failed') return '导出失败';
   if (isTerminal(job.state)) return jobStateText(job.state);
   if (job.state === 'committing') return '校验产物';
@@ -406,21 +573,27 @@ function ExportStage(props: {
   settings: ProjectSettings;
   rate: FrameRate;
   frames: number | undefined;
-  backgroundText: string;
+  backgroundText: string | undefined;
+  transparent: boolean;
 }) {
-  const { exportJob, livePreviewEnabled, livePreview, exportTelemetry } = props.exportState;
+  const { exportJob, livePreviewEnabled, livePreview, lyricPreview, exportTelemetry } = props.exportState;
   const [view, setView] = useState<DashboardView>('overview');
+  const [showLastFor, setShowLastFor] = useState<string>();
   const job = exportJob?.job;
   const input = job?.input;
   const rate = input ? { numerator: input.frameRateNumerator, denominator: input.frameRateDenominator } : props.rate;
   const sample = exportTelemetry?.samples.at(-1);
   const completed = exportJob?.exportReport?.framesWritten ?? Math.max(job?.progress?.completedFrames ?? 0, sample?.completedFrames ?? 0);
   const total = input?.framesPerOutput ?? (job?.progress?.totalFrames || sample?.totalFrames || props.frames);
-  const time = job?.progress?.timeUs !== undefined ? Number(job.progress.timeUs) : frameStartUs(Math.max(0, completed - 1), rate);
-  const frameText = livePreview?.frameIndex === undefined ? '抽帧' : `第 ${livePreview.frameIndex + 1} 帧`;
+  const timeUs = exportJob?.exportReport?.actualVideoDurationUs ?? exportJob?.exportReport?.derivedVideoDurationUs ?? job?.progress?.timeUs;
+  const time = timeUs !== undefined ? Number(timeUs) : frameStartUs(Math.max(0, completed - 1), rate);
   const terminal = job && isTerminal(job.state);
+  const captured = job?.state === 'succeeded' && lyricPreview?.jobId === job.jobId && lyricPreview.url ? lyricPreview : undefined;
+  const showLyrics = captured && showLastFor !== captured.jobId;
+  const frame = showLyrics ? captured : livePreview;
+  const frameText = frame?.frameIndex === undefined ? '抽帧' : `第 ${frame.frameIndex + 1} 帧`;
   return (
-    <section className="export-stage stage-zone" aria-label="实时导出预览与性能">
+    <section className="export-stage stage-zone" data-view={view} aria-label="实时导出预览与性能">
       <div className="canvasbar export-toolbar">
         <div className="export-toolbar-group">
           <span className="export-status" data-state={job?.state} role="status">{stageLabel(job)}</span>
@@ -437,17 +610,25 @@ function ExportStage(props: {
       </div>
       <div className="export-viewport">
         <figure className="export-live-frame">
-          {livePreviewEnabled && livePreview?.url ? (
+          {livePreviewEnabled && frame?.url ? (
             <>
-              <img src={livePreview.url} alt="当前导出抽帧" />
-              <figcaption className="tnum">{frameText}{livePreview.timeUs !== undefined && ` · ${formatTime(livePreview.timeUs)}`}</figcaption>
+              <img src={frame.url} alt={showLyrics ? '歌词时段抽帧' : '当前导出抽帧'} />
+              <figcaption>
+                <span className="tnum">{showLyrics ? '歌词时段 · ' : terminal ? '末次抽帧 · ' : ''}{frameText}{frame.timeUs !== undefined && ` · ${formatTime(frame.timeUs)}`}</span>
+                {props.transparent && <span>JPEG 抽帧不显示透明度</span>}
+                {captured && livePreview?.url && captured.sequence !== livePreview.sequence && (
+                  <Button size="sm" variant="tonal" onPress={() => setShowLastFor(showLyrics ? captured.jobId : undefined)}>
+                    {showLyrics ? '查看末次抽帧' : '回看歌词时段'}
+                  </Button>
+                )}
+              </figcaption>
             </>
           ) : (
             <div className="export-frame-placeholder">
               <Icon name="movie" />
               <strong>{!livePreviewEnabled ? '实时抽帧已关闭' : !job ? '导出帧预览' : terminal ? '暂无抽帧画面' : '等待导出帧'}</strong>
               <span className="tnum">{input?.canvasWidth ?? props.settings.canvasWidth} × {input?.canvasHeight ?? props.settings.canvasHeight} · {formatFrameRate(rate)}</span>
-              <span>{total !== undefined ? `共 ${total} 帧` : '时长未定'} · 背景：{props.backgroundText}</span>
+              <span>{total !== undefined ? `共 ${total} 帧` : '时长未定'}{props.backgroundText && ` · 背景 ${props.backgroundText}`}</span>
             </div>
           )}
         </figure>
@@ -499,7 +680,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
       </div>
       <div className="export-kpis tnum">
         <Kpi label="实时速度" value={reading(liveFps, 1, ' FPS')} detail={`${multiplier} 实时`} />
-        <Kpi label="峰值 / 最低 FPS" value={extrema} detail={`平均 ${average} FPS`} />
+        <Kpi label="预热后峰值 / 最低 FPS" value={extrema} detail={`渲染平均 ${average} FPS`} />
         <Kpi label="文件体积" value={size} detail={`预估 ${estimate ? '~' + estimate : EMPTY}`} />
         <Kpi label="硬件占用" value={`CPU ${reading(cpu, 0, '%')} · GPU ${reading(gpu, 0, '%')}`} detail={finished ? `总用时 ${elapsed}` : `预计剩余 ${eta}`} />
       </div>
@@ -522,7 +703,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
           <tbody>
             {([
               ['渲染硬件', device], ['并行通道', lanes], ['实际编码器', encoder],
-              ['实时 / 平均 FPS', `${reading(metrics?.instantFps)} / ${average}`], ['峰值 / 最低 FPS', extrema],
+              ['实时 / 平均 FPS', `${reading(metrics?.instantFps)} / ${average}`], ['预热后峰值 / 最低 FPS', extrema],
               ['实时倍率', multiplier], ['已用时间 / 预计剩余', `${elapsed} / ${eta}`],
               ['实时体积 / 预估体积', `${size} / ${estimate ?? EMPTY}`], ['等效码率', bitrate],
               ['CPU 占用率', reading(cpu, 1, '%'), cpu], ['GPU 占用率', reading(gpu, 1, '%'), gpu],
@@ -549,6 +730,7 @@ function Meter({ percent }: { percent: number | undefined }) {
 }
 
 function FpsChart({ samples, average }: { samples: ExportSample[]; average: number | undefined }) {
+  // 曲线保留最近采样，不像任务的 peakFps 和 minFps 那样排除预热阶段。
   const points = samples.flatMap((sample) => {
     const fps = sample.instantFps ?? sample.averageFps;
     return fps === undefined ? [] : [{ fps, time: sample.elapsedSeconds }];
@@ -565,16 +747,19 @@ function FpsChart({ samples, average }: { samples: ExportSample[]; average: numb
   const line = points.map(({ time, fps }) => `${x(time)},${y(fps)}`).join(' ');
   return (
     <figure className="export-chart">
-      <figcaption><h3>FPS 趋势</h3><span className="tnum">峰值 {reading(peak)} · 最低 {reading(low)}</span></figcaption>
+      <figcaption>
+        <h3>FPS 趋势{first && ` · 最近 ${points.length} 次采样`}</h3>
+        {first && <span className="tnum">图内最高 {reading(peak)} · 最低 {reading(low)}</span>}
+      </figcaption>
       {first && last ? (
         <>
-          <svg viewBox="0 0 400 88" preserveAspectRatio="none" role="img" aria-label={`FPS 趋势，峰值 ${reading(peak)}，最低 ${reading(low)}，平均 ${reading(average)}`}>
+          <svg viewBox="0 0 400 88" preserveAspectRatio="none" role="img" aria-label={`最近 ${points.length} 次采样的 FPS 趋势，图内最高 ${reading(peak)}，最低 ${reading(low)}，渲染平均 ${reading(average)}`}>
             <polygon points={`${x(first.time)},84 ${line} ${x(last.time)},84`} fill="currentColor" opacity=".1" />
             {average !== undefined && <line x1="0" x2="400" y1={y(average)} y2={y(average)} stroke="currentColor" strokeDasharray="4 4" opacity=".55" vectorEffect="non-scaling-stroke" />}
             <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             <circle cx={x(last.time)} cy={y(last.fps)} r="2.5" fill="currentColor" />
           </svg>
-          <div className="export-chart-axis tnum"><span>{duration(first.time)}</span><span>平均 {reading(average)} FPS</span><span>{duration(last.time)}</span></div>
+          <div className="export-chart-axis tnum"><span>{duration(first.time)}</span><span>渲染平均 {reading(average)} FPS</span><span>{duration(last.time)}</span></div>
         </>
       ) : <p>等待 FPS 采样</p>}
     </figure>

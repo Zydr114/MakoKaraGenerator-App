@@ -38,6 +38,27 @@ function harness() {
 }
 
 describe('独立采用候选', () => {
+  it('按目标修订区分编译通过、待编译和无需编译的包，未读到元数据时不能采用', async () => {
+    const h = harness();
+    expect(h.model.compilation()).toBe('unknown');
+    expect(h.model.compiled()).toBe(false);
+    h.port.compiled = revision => revision === A;
+    await h.model.prepare(B);
+    expect(h.model.compilation()).toBe('required');
+    expect((await h.model.submit()).kind).toBe('failed');
+    expect(h.sent).toEqual([]);
+    h.port.compiled = revision => revision === B;
+    expect(h.model.compilation()).toBe('passed');
+    expect(h.model.compiled()).toBe(true);
+
+    const material = harness();
+    material.port.compiled = () => false;
+    material.port.inspect = async (d, revision) => ({ ...metadata(d, revision), files: [] });
+    await material.model.prepare(B);
+    expect(material.model.compilation()).toBe('notRequired');
+    expect(material.model.compiled()).toBe(true);
+  });
+
   it('保留完整参数原文，取消与候选 undo/redo 都不产生任何写入', async () => {
     const h = harness(); await h.model.prepare(B);
     expect(h.model.state.candidate?.value.parametersJson).toBe(RAW);

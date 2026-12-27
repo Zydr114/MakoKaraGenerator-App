@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { estimateOffset, heardTime, period, recordSample } from '../audio/tap-clock';
 import type { TimingPreferences } from '../phonetics/timing-preferences';
 import { Button, IconButton } from '../ui/Button';
+import { isImeKey } from '../ui/is-editing';
 import { cls } from '../ui/cls';
 import { Dialog } from '../ui/Dialog';
 import { NumberField, TextField } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
+import { resolveTimingKeyAction, timingKeyLabel, timingKeyLabels } from './timing-keymap';
 import './timing-calibration.css';
 
 function click(ctx: AudioContext, time: number, hz: number) {
@@ -31,7 +33,8 @@ export function TimingCalibration({ prefs, close, save }: {
   const [beat, setBeat] = useState<number>();
   const [previewBeat, setPreviewBeat] = useState<number>();
   const [sampleCount, setSampleCount] = useState(0);
-  const [lastKey, setLastKey] = useState<'j' | 'k'>();
+  const strikeKeys = timingKeyLabels('strikeBeat', prefs.keymapOverrides);
+  const [lastKey, setLastKey] = useState<string>();
   const [result, setResult] = useState<ReturnType<typeof estimateOffset>>();
   const [message, setMessage] = useState('');
   const stop = useRef(() => {});
@@ -80,21 +83,21 @@ export function TimingCalibration({ prefs, close, save }: {
       const samples = new Map<number, number>();
       let zero = 0;
       const key = (e: KeyboardEvent) => {
-        if (!/^[jk]$/i.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.defaultPrevented || isImeKey(e) || e.repeat) return;
+        if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[role="textbox"]')) return;
+        if (resolveTimingKeyAction(e, 'timing', prefs.keymapOverrides)?.kind !== 'strikeBeat') return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (!e.repeat) {
-          const pressed = e.key.toLowerCase() === 'j' ? 'j' : 'k';
-          setLastKey(pressed);
-          if (keyTimer.current !== undefined) window.clearTimeout(keyTimer.current);
-          keyTimer.current = window.setTimeout(() => {
-            setLastKey(undefined);
-            keyTimer.current = undefined;
-          }, 120);
-          const before = samples.size;
-          recordSample(samples, (heardTime(ctx, e.timeStamp) - zero) * 1000);
-          if (samples.size > before) setSampleCount(samples.size);
-        }
+        const pressed = [timingKeyLabel(e.key), timingKeyLabel(e.code || e.key)];
+        setLastKey(strikeKeys.find(key => pressed.includes(key)));
+        if (keyTimer.current !== undefined) window.clearTimeout(keyTimer.current);
+        keyTimer.current = window.setTimeout(() => {
+          setLastKey(undefined);
+          keyTimer.current = undefined;
+        }, 120);
+        const before = samples.size;
+        recordSample(samples, (heardTime(ctx, e.timeStamp) - zero) * 1000);
+        if (samples.size > before) setSampleCount(samples.size);
       };
       stop.current = () => {
         if (cancelled) return;
@@ -224,7 +227,7 @@ export function TimingCalibration({ prefs, close, save }: {
     <Dialog
       open
       title="按键延迟校准"
-      description="跟着节拍按 J 或 K，自动测出你的按键与音频输出延迟。前 4 拍预热，后 16 拍正式采样。"
+      description={`跟着节拍按 ${strikeKeys.join(' 或 ')}，自动测出你的按键与音频输出延迟。前 4 拍预热，后 16 拍正式采样。`}
       className="tc-dialog"
       onClose={handleClose}
       actions={
@@ -251,14 +254,17 @@ export function TimingCalibration({ prefs, close, save }: {
                 </strong>
               </div>
               <div className="tc-keys" aria-hidden>
-                <kbd className={cls('tc-kbd', lastKey === 'j' && 'is-hit')}>J</kbd>
-                <span className="tc-key-sep">/</span>
-                <kbd className={cls('tc-kbd', lastKey === 'k' && 'is-hit')}>K</kbd>
+                {strikeKeys.map((key, i) => (
+                  <Fragment key={key}>
+                    {i > 0 && <span className="tc-key-sep">/</span>}
+                    <kbd className={cls('tc-kbd', lastKey === key && 'is-hit')}>{key}</kbd>
+                  </Fragment>
+                ))}
               </div>
             </div>
 
             <p className="tc-live-hint" role="status" aria-live="polite">
-              {beat < 4 ? '前 4 拍只听不按，从第 5 拍开始跟着按 J 或 K' : '请跟着节拍按 J / K'}
+              {beat < 4 ? '前 4 拍只听不按，从第 5 拍开始跟着按' : '请跟着节拍按'} {strikeKeys.join(' 或 ')}
             </p>
 
             <div className="calibration-meter tc-meter" data-phase={beat < 4 ? 'warmup' : 'sample'} aria-hidden>
@@ -402,7 +408,7 @@ export function TimingCalibration({ prefs, close, save }: {
                             <div
                               className="tc-profile-edit"
                               onKeyDown={(e) => {
-                                if (e.key === 'Escape') {
+                                if (e.key === 'Escape' && !isImeKey(e.nativeEvent)) {
                                   e.preventDefault();
                                   e.stopPropagation();
                                   cancelRename();

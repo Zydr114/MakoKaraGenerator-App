@@ -35,13 +35,12 @@ export function NoAudioBar(props: { session: EditorSession }) {
   return (
     <div className="no-audio-bar">
       <Icon name="music_off" />
-      <span className="no-audio-text">{busy ?? '还没有音频'}</span>
-      {busy ? (
+      <span className="no-audio-text">{busy ?? (summary.isReadOnly ? '只读工程，没有可试听的音频' : '可以先整理文字，跟唱打轴需要音频')}</span>
+      {canReplace && (busy ? (
         <Spinner label={busy} />
       ) : (
         <FileButton label="选择音频…" icon="music_note" size="sm" accept={AUDIO_FILE_ACCEPT} disabled={!canReplace} onPick={(file) => void pick(file)} />
-      )}
-      <span className="hint">有音频后才显示播放控制和时间轴。</span>
+      ))}
     </div>
   );
 }

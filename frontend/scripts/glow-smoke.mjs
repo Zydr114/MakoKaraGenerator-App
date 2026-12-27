@@ -1,6 +1,7 @@
-// 隔离 Server profile 上运行：复制模板、编辑辉光、保存重读并应用到新工程；
+// 在 Vite + 隔离 Server profile 上运行，用真实 Web API 上传短样本，首页接回后复制模板、编辑辉光、保存重读并应用到工程。
 // 两态（合同 1.50.0）：已唱辉光跟随／单独设置，未唱描边层列表的添加、移动与删除。
 // node scripts/glow-smoke.mjs --url http://127.0.0.1:PORT [--screenshot /tmp/glow.png] [--headed]
+import { deepStrictEqual } from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
+import { createWebProject } from './web-project.mjs';
 
 const { values } = parseArgs({ options: { url: { type: 'string', default: 'http://127.0.0.1:5173' }, screenshot: { type: 'string', default: '/tmp/mako-glow.png' }, headed: { type: 'boolean' } } });
 const assets = mkdtempSync(join(tmpdir(), 'mako-glow-'));
@@ -24,8 +26,8 @@ writeFileSync(lyrics, '[00:00.50]朝の光浴びて\n[00:03.00]青い空見上�
 const name = `辉光冒烟-${Date.now().toString(36)}`;
 const templateName = `document.querySelector('.template-name')?.textContent`;
 const sample = `document.querySelector('.template-sample [data-status=ready] img')?.dataset.sha`;
-const revision = `(document.querySelector('.status-bar')?.textContent.match(/修订 (\\d+)/) ?? [])[1]`;
-const playhead = `(document.querySelector('.transport-time span')?.textContent ?? '')`;
+const revision = `(document.querySelector('.appearance .status-facts')?.textContent.match(/修订 (\\d+)/) ?? [])[1]`;
+const playhead = `(document.querySelector('.appearance .transport-time-cur')?.textContent ?? '')`;
 const properties = ['unsung.glow', 'unsung.glow.color', 'unsung.glow.opacity', 'unsung.glow.blurRadiusPx', 'unsung.glow.spreadPx'];
 const click = (page, selector) => ui.click(page, selector, null);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,13 +51,19 @@ async function save(page) {
 }
 async function frame(page) {
   const rev = await page.eval(revision);
-  await page.waitFor(`!!${playhead} && (document.querySelector('.preview-title')?.textContent ?? '').includes('修订 ${rev} ·') && (document.querySelector('.preview-title')?.textContent ?? '').includes(${playhead}) && !(document.querySelector('.preview-title')?.textContent ?? '').includes('渲染中') && !!document.querySelector('.preview-frame img')`, '预览帧', 60000);
-  return page.eval(`(async () => { const bytes = await (await fetch(document.querySelector('.preview-frame img').src)).arrayBuffer(); const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)); return [...hash].slice(0,8).map(x => x.toString(16).padStart(2,'0')).join(''); })()`);
+  const img = `document.querySelector('.appearance .preview-panel img[alt="成片预览"]')`;
+  await page.waitFor(`!!${playhead} && (document.querySelector('.preview-title')?.textContent ?? '').includes('修订 ${rev} ·') && (document.querySelector('.preview-title')?.textContent ?? '').includes(${playhead}) && !(document.querySelector('.preview-title')?.textContent ?? '').includes('渲染中') && ${img}?.complete && ${img}.naturalWidth > 0`, '预览帧', 60000);
+  return page.eval(`(async () => { const bytes = await (await fetch(${img}.src)).arrayBuffer(); const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)); return [...hash].map(x => x.toString(16).padStart(2,'0')).join(''); })()`);
+}
+async function capture(page, suffix) {
+  const path = values.screenshot.replace(/\.png$/i, '') + `-${suffix}.png`;
+  await writeFile(path, await page.screenshot());
+  console.log(`截图：${path}`);
 }
 async function shot(page, group, suffix) {
   await page.eval(`document.querySelector('[data-group="${group}"]').scrollIntoView({ block: 'center' })`);
-  const path = values.screenshot.replace(/\.png$/i, '') + `-${suffix}.png`;
-  await sleep(500); await writeFile(path, await page.screenshot()); console.log(`截图：${path}`);
+  await sleep(500);
+  await capture(page, suffix);
 }
 async function strokeWidths(page) {
   return (await definition(page)).style.unsung.strokes.map((l) => l.widthPx);
@@ -63,8 +71,14 @@ async function strokeWidths(page) {
 async function screenshot(page, suffix) {
   await page.eval(`document.querySelector('[data-group="glow"]').scrollIntoView({ block: 'center' })`);
   await page.waitFor(uiJs(`const el = document.querySelector('[data-group="glow"]'); if (!el || !__ui.find('slider', null, false, '[data-group="glow"]')) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;`), `${suffix} 辉光控件可见`);
-  const path = values.screenshot.replace(/\.png$/i, '') + `-${suffix}.png`;
-  await sleep(500); await writeFile(path, await page.screenshot()); console.log(`截图：${path}`);
+  await page.waitFor(`!!${sample}`, `${suffix} 试样渲染完成`, 60000);
+  await capture(page, suffix);
+  for (const label of ['未唱颜色', '已唱颜色']) {
+    const { value, visible, needed } = await ui.read(page, 'textbox', label,
+      'return { value: el.value, visible: el.clientWidth, needed: el.scrollWidth };', { scope: '.template-detail' });
+    const valid = label === '未唱颜色' ? value === '#aa77cc80' : /^#[0-9a-f]{6}$/i.test(value);
+    check(valid && visible > 0 && needed <= visible + 1, `${suffix} ${label} ${value} 完整可读（内容 ${needed}px，可用 ${visible}px）`);
+  }
   const overflow = await page.eval(`({ viewport: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth })`);
   check(overflow.scroll <= overflow.viewport + 1, `${suffix} 页面无水平溢出 (${overflow.scroll}/${overflow.viewport})`);
 }
@@ -84,7 +98,7 @@ try {
   page = await browser.openPage(new URL(values.url).origin, { width: 1440, height: 900 });
   await page.send('DOM.enable');
   await page.waitFor(shell.connected, '连接 Server');
-  await shell.newProject(page, { audio, lyrics, name });
+  await createWebProject(page, { audio, lyrics, name });
   await page.waitFor(`document.querySelectorAll('.line-list [role=row]').length === 4`, '四行歌词', 120000);
   await shell.goto(page, 'library');
   await page.waitFor(`!!document.querySelector('.library-list [data-template-id="builtin:line-classic"]')`, '样式库');
@@ -112,6 +126,8 @@ try {
   check(properties.every(p => d.properties.includes(p)) && isDeepStrictEqual(d.style.unsung.glow?.color, { red: 255, green: 32, blue: 192, alpha: 255 }) && d.style.unsung.glow?.blurRadiusPx === 18 && d.style.unsung.glow?.spreadPx === 8 && Math.abs(d.style.unsung.glow?.opacity - 0.65) < 0.011, '辉光属性、颜色、透明度、模糊和扩张进入草稿');
   const glow = d.style.unsung.glow;
   await appearance(page);
+  const originalFill = await ui.value(page, '未唱颜色');
+  await ui.fill(page, '未唱颜色', '#aa77cc80', { enter: true });
   await theme(page, 'light', '浅色');
   await screenshot(page, 'light-wide');
   await theme(page, 'dark', '深色');
@@ -121,6 +137,7 @@ try {
   await screenshot(page, 'dark-narrow');
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await page.waitFor(`document.querySelector('.library')?.dataset.width !== 'bothOverlay'`, '恢复宽屏布局');
+  await ui.fill(page, '未唱颜色', originalFill, { enter: true });
   // 已唱辉光：单独设置从未唱取值起步，再改回跟随。
   await includeGroup(page, 'sungGlow', true);
   await ui.choose(page, '已唱辉光开关', '单独设置');
@@ -164,7 +181,9 @@ try {
   await click(page, `[role=row]:has([data-template-id="${createdId}"])`);
   await page.waitFor(`${templateName} === ${JSON.stringify(name)}`, '重选模板');
   d = await definition(page);
-  check(isDeepStrictEqual(d.style.unsung.glow, glow) && properties.every(p => d.properties.includes(p)), '保存并重选后辉光定义保持');
+  // StyleGlowDto 序列化时会省略空的 colorExpression。
+  deepStrictEqual({ colorExpression: null, ...d.style.unsung.glow }, { colorExpression: null, ...glow });
+  check(properties.every(p => d.properties.includes(p)), '保存并重选后辉光定义保持');
   await appearance(page);
   await includeGlow(page, false);
   const panelLayout = await page.eval(`(() => {
@@ -192,33 +211,54 @@ try {
   await ui.fill(page, '模糊', '18', { scope: '[data-group="glow"]', enter: true });
   await save(page);
   await shell.goto(page, 'appearance');
-  await page.waitFor(`!!document.querySelector('.appearance .timeline-canvas canvas')`, '外观页');
+  // .timeline-canvas 的第一张画布是总览条，定位要点下面声学舞台的时间标尺。
+  await ui.wait(page, 'button', '播放', { scope: '.appearance .timeline-toolbar' });
   await ui.click(page, 'button', '全曲', { scope: '.appearance .timeline-toolbar' });
   if (await ui.exists(page, 'button', '关闭提示')) await ui.click(page, 'button', '关闭提示');
-  const pos = await page.eval(`(() => { const r = document.querySelector('.appearance .timeline-canvas canvas').getBoundingClientRect(); const span = Number(document.querySelector('.appearance .timeline-span')?.textContent.match(/可见 ([\\d.]+) 秒/)?.[1] ?? '12'); return { x:r.x+r.width*1.5/span, y:r.y+10 }; })()`);
-  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', clickCount: 1 });
-  await page.waitFor(`${playhead}.startsWith('0:01.5')`, '定位到歌词');
+  await page.waitFor(`document.querySelector('.appearance .timeline-span')?.textContent === '12s'`, '全曲 12 秒');
+  const pos = await page.eval(`(() => {
+    const r = document.querySelector('.appearance .timeline-stage-base').getBoundingClientRect();
+    return { x: Math.ceil(r.left + r.width * 1.5 / 12), y: r.top + 10 };
+  })()`);
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', {
+    type, ...pos, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1,
+  });
+  await page.waitFor(`${playhead}.startsWith('0:01.5')`, '定位到首句');
   const before = await frame(page);
+  const at = await page.eval(playhead);
+  const beforeRevision = Number(await page.eval(revision));
+  await capture(page, 'before');
   await click(page, '.appearance-targets .at.line-row');
   await ui.click(page, 'button', '选择模板…', { scope: '.template-grp' });
   await ui.waitDialog(page, '选择模板');
   await page.waitFor(`!!document.querySelector('.template-picker .template-card[data-template-id="${createdId}"]')`, '辉光模板');
   await click(page, `.template-picker .template-card[data-template-id="${createdId}"]`);
+  await page.waitFor(`!!document.querySelector('.picker-trial img[data-sha]')`, '首句的辉光试看', 60_000);
+  const trial = await page.eval(`document.querySelector('.picker-trial img').dataset.sha`);
+  check(Number(await page.eval(revision)) === beforeRevision && trial !== before, '辉光试看改变画面且不写工程修订');
+  await capture(page, 'trial');
   await ui.clickInDialog(page, '应用到 1 行', { timeout: 60000 });
   await ui.waitDialogClosed(page, '选择模板', { timeout: 30000 });
+  await page.waitFor(`Number(${revision}) === ${beforeRevision + 1}`, '应用辉光只产生一次修改');
   const after = await frame(page);
-  check(before !== after, '行应用辉光模板后预览变化');
+  check(before !== after && trial === after && (await page.eval(playhead)) === at, '行应用辉光模板后预览变化，与同一时刻的试看帧一致');
+  await capture(page, 'applied');
   if (await ui.exists(page, 'button', '展开外观来源', { scope: '.style-sources' })) await ui.click(page, 'button', '展开外观来源', { scope: '.style-sources' });
   check((await page.eval(`document.querySelector('.appearance-inspector')?.innerText ?? ''`)).includes(name), '外观来源或分配摘要显示模板名称');
   await ui.click(page, 'button', '撤销', { scope: '.applied-banner' });
-  check((await frame(page)) === before, '撤销恢复原预览');
+  await page.waitFor(`Number(${revision}) === ${beforeRevision + 2}`, '一次撤销');
+  check((await frame(page)) === before && (await page.eval(playhead)) === at, '撤销恢复原时刻的预览帧');
+  await capture(page, 'undone');
   await shell.goto(page, 'library');
   await page.waitFor(`!!document.querySelector('.library-list [data-template-id="${createdId}"]')`, '返回模板');
   await click(page, `[role=row]:has([data-template-id="${createdId}"])`);
+  await page.waitFor(`${templateName} === ${JSON.stringify(name)}`, '仅删除本次辉光模板');
   await ui.menu(page, '模板操作', '删除…');
+  await ui.waitDialog(page, `删除“${name}”？`);
   await ui.clickInDialog(page, '删除');
   await page.waitFor(`!document.querySelector('.library-list [data-template-id="${createdId}"]')`, '删除模板');
   createdId = undefined;
+  await shell.closeProject(page);
   check(errors.length === 0, `页面无未处理异常 ${errors.join(' | ')}`);
 } catch (error) {
   process.exitCode = 1;

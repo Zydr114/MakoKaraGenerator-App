@@ -3,6 +3,20 @@
 
 import type { LyricBranchRole, LyricBranchSummary, LyricBranchTimingMode } from '../../protocol';
 import type { EditorLine } from './lyrics';
+import { graphemes } from './token-segments';
+
+/** 批量操作要能区分同名轨。说明保留全名，窄按钮可以只显示首尾。 */
+export function branchScopeName({ branchId, branches }: { branchId: string; branches?: readonly LyricBranchSummary[] }) {
+  const index = branches?.findIndex(b => b.id === branchId) ?? -1;
+  const name = branches?.[index]?.name;
+  if (!name) return branchId;
+  return branches?.some((b, i) => i !== index && b.name === name) ? `第 ${index + 1} 轨 · ${name}` : name;
+}
+
+export function shortBranchName(name: string) {
+  const parts = graphemes(name);
+  return parts.length <= 16 ? name : `${parts.slice(0, 9).join('')}…${parts.slice(-5).join('')}`;
+}
 
 export const BRANCH_ROLE_TEXT: Record<LyricBranchRole, string> = { primary: '主歌词', translation: '翻译', annotation: '注音', custom: '自定义' };
 

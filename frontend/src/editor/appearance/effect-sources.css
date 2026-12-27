@@ -1,0 +1,86 @@
+.fx-scope {
+  display: grid;
+  gap: 4px;
+  padding: 10px 16px 0;
+}
+.fx-scope-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.fx-sources .fx-app-bar {
+  flex-wrap: wrap;
+}
+.fx-sources .fx-app-name,
+.fx-sources .fx-inherited-info {
+  overflow-wrap: anywhere;
+}
+.fx-sources .fx-inherited-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 8px;
+}
+.fx-scope + .fx-inherited-list {
+  border-top: none;
+}
+.fx-sources .fx-inherited-list:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.fx-source-recipes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.fx-source-recipes li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.fx-status {
+  display: block;
+  flex: none;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+  color: var(--on-surface-variant);
+}
+.fx-status[data-enabled="true"] {
+  color: var(--primary);
+}
+.fx-sources:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.fx-return {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 10px 16px;
+  background: var(--surface-low);
+}
+.fx-return .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: var(--control-sm);
+}
+.fx-copy-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--radius-field);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-size: var(--fs-sm);
+}
+.fx-copy-result:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}

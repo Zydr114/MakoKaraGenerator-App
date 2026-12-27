@@ -15,8 +15,9 @@ import {
   validateLiveConflictContext,
   type FuriganaAnalyzerService,
   type PhoneticsPipelineDeps,
+  type PhoneticsPreview,
 } from '../../src/editor/phonetics/pipeline';
-import { planLinePhonetics } from '../../src/editor/phonetics/planner';
+import { phoneticsPrefsFingerprint, planLinePhonetics, type PhoneticsAction, type PhoneticsScope } from '../../src/editor/phonetics/planner';
 import { AnalysisRun, type Language } from '../../src/editor/phonetics/singing';
 import { DEFAULT_TIMING_PREFERENCES, type TimingPreferences } from '../../src/editor/phonetics/timing-preferences';
 import type { UserDictionaryEntry } from '../../src/editor/phonetics/user-dictionary';
@@ -67,10 +68,12 @@ function makeLine(
 }
 
 class FakeEditorSession {
+  readonly projectSessionId = 'phonetics-test';
   private revNum = 1;
   private tokenSeq = 1;
   readonly appliedBatches: ProjectEditCommand[][] = [];
   readonly state: {
+    summary: { isReadOnly: boolean };
     branchId: string;
     branches: Array<{ id: string; name: string; language: string }>;
     lines: EditorLine[];
@@ -91,6 +94,7 @@ class FakeEditorSession {
       branchList.push({ id, name: id, language: info.language ?? 'ja' });
     }
     this.state = {
+      summary: { isReadOnly: false },
       branchId: initialBranchId,
       branches: branchList,
       lines: linesByBranch[initialBranchId] ?? [],
@@ -332,49 +336,80 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
     expect(fakeSession.appliedBatches.length).toBe(writesBefore);
   });
 
-  it('目标或任意分析输入变化（切来源、改歌词、改偏好、改词典、改语言覆盖、卸载词典）时中止替换且零写入', async () => {
-    const baseSetup = async () => {
-      const l1 = makeLine('l1', ['君'], { ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }] });
-      const l2 = makeLine('b2-l1', ['君'], { branchId: 'sub', ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }] });
-      const fakeSession = new FakeEditorSession(
-        {
-          main: { language: 'ja', lines: [l1] },
-          sub: { language: 'ja', lines: [l2] },
-        },
-        'main',
-        { lineId: 'l1' },
-      );
-      let prefs: TimingPreferences = { ...DEFAULT_TIMING_PREFERENCES };
-      let languages: Record<string, Language> = {};
-      let userDict: UserDictionaryEntry[] = [];
-      let jaInstalled = true;
-      const deps: PhoneticsPipelineDeps = {
-        session: fakeSession as unknown as EditorSession,
-        getPrefs: () => prefs,
-        getLanguages: () => languages,
-        loadUserDictionary: () => userDict,
-        getJapaneseDictStatus: async () => ({ installed: jaInstalled, backend: jaInstalled ? 'opfs' : 'none' }),
-        getEnglishDict: async () => undefined,
-        furiganaService: makeFakeFuriganaService({
-          '君': [{ surface: '君', rubySegments: ['き', 'み'], isKanji: true, source: 'kuromoji' }],
-        }),
-      };
-      const first = await executePhoneticsPipeline('furigana', 'branch', deps);
-      if (first.status !== 'completed' || !first.conflictContext) throw new Error('expected conflictContext');
-      return {
-        fakeSession,
-        deps,
-        ctx: first.conflictContext,
-        setPrefs: (p: TimingPreferences) => { prefs = p; },
-        setLanguages: (l: Record<string, Language>) => { languages = l; },
-        setUserDict: (d: UserDictionaryEntry[]) => { userDict = d; },
-        setJaInstalled: (v: boolean) => { jaInstalled = v; },
-      };
+  async function conflictSetup(english?: ReturnType<typeof parseCmu>) {
+    const l1 = makeLine('l1', ['君'], { ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }] });
+    const l2 = makeLine('b2-l1', ['君'], { branchId: 'sub', ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }] });
+    const fakeSession = new FakeEditorSession(
+      {
+        main: { language: 'ja', lines: [l1] },
+        sub: { language: 'ja', lines: [l2] },
+      },
+      'main',
+      { lineId: 'l1' },
+    );
+    let prefs: TimingPreferences = { ...DEFAULT_TIMING_PREFERENCES };
+    let languages: Record<string, Language> = {};
+    let userDict: UserDictionaryEntry[] = [];
+    let jaInstalled = true;
+    const deps: PhoneticsPipelineDeps = {
+      session: fakeSession as unknown as EditorSession,
+      getPrefs: () => prefs,
+      getLanguages: () => languages,
+      loadUserDictionary: () => userDict,
+      getJapaneseDictStatus: async () => ({ installed: jaInstalled, backend: jaInstalled ? 'opfs' : 'none' }),
+      getEnglishDict: async () => english,
+      furiganaService: makeFakeFuriganaService({
+        '君': [{ surface: '君', rubySegments: ['き', 'み'], isKanji: true, source: 'kuromoji' }],
+      }),
     };
+    const first = await executePhoneticsPipeline('furigana', 'branch', deps);
+    if (first.status !== 'completed' || !first.conflictContext) throw new Error('expected conflictContext');
+    return {
+      fakeSession,
+      deps,
+      ctx: first.conflictContext,
+      setPrefs: (p: TimingPreferences) => { prefs = p; },
+      setLanguages: (l: Record<string, Language>) => { languages = l; },
+      setUserDict: (d: UserDictionaryEntry[]) => { userDict = d; },
+      setJaInstalled: (v: boolean) => { jaInstalled = v; },
+    };
+  }
 
+  it.each(['session', 'readonly', 'unmount', 'dictionary', 'version', 'english', 'incomplete', 'queued'] as const)(
+    '确认冲突时 %s 变化，不能替换已经保留的读音',
+    async (change) => {
+      const english = change === 'english' ? parseCmu('BLUE  B L UW1') : undefined;
+      const { fakeSession, deps, ctx, setJaInstalled, setLanguages } = await conflictSetup(english);
+      if (change === 'session') Object.assign(fakeSession, { projectSessionId: 'another' });
+      if (change === 'readonly') fakeSession.state.summary.isReadOnly = true;
+      if (change === 'version') deps.getJapaneseDictStatus = async () => ({ installed: true, backend: 'opfs', version: 'new' });
+      const analyze = deps.furiganaService.analyzeLinesDetailed;
+      vi.spyOn(deps.furiganaService, 'analyzeLinesDetailed').mockImplementation(async (...args) => {
+        const result = await analyze(...args);
+        if (change === 'unmount') deps.isActive = () => false;
+        if (change === 'dictionary') setJaInstalled(false);
+        if (change === 'english') deps.getEnglishDict = async () => undefined;
+        if (change === 'incomplete') return [];
+        return result;
+      });
+      if (change === 'queued') {
+        const apply = fakeSession.applyEdits.bind(fakeSession);
+        vi.spyOn(fakeSession, 'applyEdits').mockImplementation((edits, options) => {
+          setLanguages({ project: 'zh' });
+          return apply(edits, options);
+        });
+      }
+      const result = await executeConfirmedConflictOverwrite(ctx, deps);
+      expect(result.status).toBe('stale');
+      expect(fakeSession.appliedBatches).toHaveLength(0);
+      expect(rubySummary(fakeSession.state.lines[0]!)).toEqual([['君', 'く・ん']]);
+    },
+  );
+
+  it('目标或任意分析输入变化（切来源、改歌词、改偏好、改词典、改语言覆盖、卸载词典）时中止替换且零写入', async () => {
     // 1. 切换来源
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.fakeSession.switchBranch('sub');
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -384,7 +419,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 2. 编辑歌词（修订号变化）
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.fakeSession.mutateLineText('main', 'l1', '君の声');
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -393,7 +428,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 3. 修改分拍偏好
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.setPrefs({ ...DEFAULT_TIMING_PREFERENCES, groupKana: false });
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -402,7 +437,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 4. 修改用户自定义词典
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.setUserDict([{ surface: '君', segments: ['き', 'み'] }]);
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -411,7 +446,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 5. 修改语言识别覆盖
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.setLanguages({ 'line:main:l1': 'zh' });
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -420,7 +455,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 6. 词典状态变化
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.setJaInstalled(false);
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -655,5 +690,130 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
       ['本気', 'ま・じ'],
       ['で', undefined],
     ]);
+  });
+});
+
+
+describe('预览计划绑定及批量提交', () => {
+  function setup(action: PhoneticsAction = 'furigana', scope: PhoneticsScope = 'line') {
+    const line = makeLine('preview', action === 'split' ? ['今日'] : ['今', '日']);
+    const other = makeLine('other', ['海']);
+    const timed = makeLine('timed', ['大海'], { timed: true });
+    const session = new FakeEditorSession({ main: { lines: [line, other, timed] } }, 'main', { lineId: line.id });
+    const prefs = DEFAULT_TIMING_PREFERENCES;
+    const analyze = vi.fn(makeFakeFuriganaService({
+      '海': [{ surface: '海', rubySegments: ['う', 'み'], isKanji: true, source: 'kuromoji' }],
+    }).analyzeLinesDetailed);
+    const deps: PhoneticsPipelineDeps = {
+      session: session as unknown as EditorSession,
+      getPrefs: () => prefs,
+      getLanguages: () => ({}),
+      loadUserDictionary: () => [],
+      getJapaneseDictStatus: async () => ({ installed: true, backend: 'opfs' }),
+      getEnglishDict: async () => undefined,
+      furiganaService: { analyzeLinesDetailed: analyze },
+    };
+    const spans: FuriganaSpan[] = action === 'split' ? [] : [
+      { surface: '今日', rubySegments: ['きょ', 'う'], isKanji: true, source: 'kuromoji' },
+    ];
+    const preview: PhoneticsPreview = {
+      projectSessionId: session.projectSessionId,
+      scope,
+      selectedLineId: line.id,
+      targetLineIds: scope === 'line' ? [line.id] : [line.id, other.id, timed.id],
+      branchLanguage: 'ja',
+      prefsFingerprint: phoneticsPrefsFingerprint(prefs),
+      languages: {},
+      userDictVersion: '',
+      japanese: { installed: true, backend: 'opfs' },
+      englishDict: undefined,
+      plan: planLinePhonetics({
+        line, lineIndex: 0, action, prefs, overrides: [], userDictionary: [],
+        branchLanguage: 'ja', dictAvailability: { japanese: true, english: false },
+        furiganaSpans: spans, revision: session.latestRevision,
+      }),
+      spans,
+    };
+    return { session, deps, preview, analyze };
+  }
+
+  it.each(['prepare', 'furigana'] as const)('单句 %s 原样复用前台计划，重切后补注不重复分析', async (action) => {
+    const { session, deps, preview, analyze } = setup(action);
+    const result = await executePhoneticsPipeline(action, 'line', deps, preview);
+    expect(result.status).toBe('completed');
+    expect(analyze).not.toHaveBeenCalled();
+    expect(rubySummary(session.state.lines[0]!)).toEqual([['今日', 'きょ・う']]);
+    expect(session.appliedBatches.flat().map((edit) => edit.type)).toEqual(['lyrics.resplitLine', 'lyrics.setRubySegments']);
+    await expect(executePhoneticsPipeline(action, 'line', deps, preview)).rejects.toThrow('重新预览');
+    expect(session.appliedBatches).toHaveLength(2);
+  });
+
+  it('整轨只补算其余行，预览的读音不会被第二次分析取代', async () => {
+    const { session, deps, preview, analyze } = setup('furigana', 'branch');
+    await executePhoneticsPipeline('furigana', 'branch', deps, preview);
+    expect(analyze.mock.calls[0]?.[0]).toEqual(['海', '大海']);
+    expect(rubySummary(session.state.lines[0]!)).toEqual([['今日', 'きょ・う']]);
+    expect(rubySummary(session.state.lines[1]!)).toEqual([['海', 'う・み']]);
+  });
+
+  it('仅切分使用预览切点，跳过已计时行且不请求日语注音', async () => {
+    const { session, deps, preview, analyze } = setup('split', 'branch');
+    const result = await executePhoneticsPipeline('split', 'branch', deps, preview);
+    expect(result).toMatchObject({ status: 'split-only', skippedTimed: 1, done: 1 });
+    expect(analyze).not.toHaveBeenCalled();
+    expect(session.appliedBatches.flat()).toEqual([{
+      type: 'lyrics.resplitLine', target: { branchId: 'main', lineId: 'preview' },
+      segments: preview.plan.resplitSegments, estimateTimes: false,
+    }]);
+    expect(session.state.lines[2]!.tokens[0]!.endUs).toBe(1000);
+  });
+
+  it('切工程、换范围、动作不同、目标消失、切换只读和修订改变都不允许套用旧预览', async () => {
+    const { session, deps, preview } = setup();
+    const submit = (patch: Partial<PhoneticsPreview> = {}) =>
+      executePhoneticsPipeline('furigana', 'line', deps, { ...preview, ...patch });
+    await expect(executePhoneticsPipeline('prepare', 'line', deps, preview)).rejects.toThrow('重新预览');
+    await expect(submit({ scope: 'branch' })).rejects.toThrow('重新预览');
+    await expect(submit({ projectSessionId: 'other-session' })).rejects.toThrow('重新预览');
+    await expect(submit({ targetLineIds: [] })).rejects.toThrow('重新预览');
+    session.state.summary.isReadOnly = true;
+    await expect(submit()).rejects.toThrow('重新预览');
+    session.state.summary.isReadOnly = false;
+    session.mutateLineText('main', 'other', 'changed');
+    await expect(submit()).rejects.toThrow('重新预览');
+    expect(session.appliedBatches).toEqual([]);
+  });
+
+  it.each(['selection', 'prefs', 'language', 'dictionary', 'unmount', 'lyrics', 'installation'])(
+    '异步分析期间 %s 改变，首批禁止发送',
+    async (change) => {
+      const { session, deps, preview, analyze } = setup('prepare', 'branch');
+      analyze.mockImplementationOnce(async (texts) => {
+        switch (change) {
+          case 'selection': session.select({ lineId: 'other' }); break;
+          case 'prefs': deps.getPrefs = () => ({ ...DEFAULT_TIMING_PREFERENCES, groupKana: !DEFAULT_TIMING_PREFERENCES.groupKana }); break;
+          case 'language': deps.getLanguages = () => ({ project: 'zh' }); break;
+          case 'dictionary': deps.loadUserDictionary = () => [{ surface: '海', segments: ['うみ'] }]; break;
+          case 'unmount': deps.isActive = () => false; break;
+          case 'lyrics': session.state.lines.push(makeLine('new', ['増'])); break;
+          case 'installation': deps.getJapaneseDictStatus = async () => ({ installed: false, backend: 'none' }); break;
+        }
+        return makeFakeFuriganaService({}).analyzeLinesDetailed(texts);
+      });
+      await expect(executePhoneticsPipeline('prepare', 'branch', deps, preview)).rejects.toThrow('重新预览');
+      expect(session.appliedBatches).toEqual([]);
+    },
+  );
+
+  it('真正发出首批命令时仍会检查选中的行', async () => {
+    const { session, deps, preview } = setup('split');
+    const original = session.applyEdits.bind(session);
+    vi.spyOn(session, 'applyEdits').mockImplementation((edits, options) => {
+      session.select({ lineId: 'other' });
+      return original(edits, options);
+    });
+    const result = await executePhoneticsPipeline('split', 'line', deps, preview);
+    expect(result).toMatchObject({ done: 0, planned: 1 });
+    expect(session.appliedBatches).toEqual([]);
   });
 });

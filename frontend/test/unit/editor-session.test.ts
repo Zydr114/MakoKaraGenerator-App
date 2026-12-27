@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore, staticBootstrapProvider } from '../../src/client';
+import { undoAfter } from '../../src/editor/session/undo-action';
 import { EditorSession, selectionHint } from '../../src/editor/session/editor-session';
 import { LYRIC_WINDOW_MAX_LIMIT, micros, revision, type ProjectCommand } from '../../src/protocol';
 import { createFakeFetch, installFakeBackend, json, problem, type FakeFetch } from '../support/fake-fetch';
@@ -51,6 +52,8 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean; line
     editBatches: [] as number[],
     /** 第几次 project.applyEdits（从 1 起）被拒绝。 */
     rejectBatch: 0,
+    /** 历史操作在回执中移动到对侧的条目。 */
+    historyItem: '',
   };
   const time = (t: { start?: number | undefined; end?: number | undefined }) =>
     t.start === undefined ? {} : { startUs: String(t.start), endUs: String(t.end) };
@@ -173,6 +176,15 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean; line
       return json(200, { ...receipt, changeSet: { ...receipt.changeSet, lineIds: [...lineIds] } });
     }
     project.revision++;
+    if (command.type === 'composition.useAudioDuration') {
+      return json(200, { ...commandBody(previous, project.revision, true), undoName: 'composition.duration',
+        changeSet: { ...emptyChangeSet, areas: ['composition', 'timeline', 'renderInputs'], requiresFullRefresh: true } });
+    }
+    if (project.historyItem && (command.type === 'history.undo' || command.type === 'history.redo')) {
+      return json(200, { ...commandBody(previous, project.revision, true),
+        [command.type === 'history.undo' ? 'redoName' : 'undoName']: project.historyItem,
+        changeSet: { ...emptyChangeSet, areas: ['project'], requiresFullRefresh: true } });
+    }
     if (body.command.type === 'lyrics.splitToken') {
       return json(200, {
         ...commandBody(previous, project.revision, true),
@@ -215,6 +227,31 @@ const setLineTime = (lineId: string, start: number) => ({
 });
 
 describe('EditorSession', () => {
+  it('完成编排后仅能恢复那条历史，迟到的提示不撤销后续同类型操作', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const command = { type: 'orchestration.setDefaultContainer', branchId: 'primary', containerId: 'node' } as const;
+    const before = session.latestRevision;
+    expect(undoAfter(session, before)).toBeUndefined();
+    await session.command(command);
+    const first = undoAfter(session, before)!;
+    expect(first).toBeDefined();
+    const middle = session.latestRevision;
+    await session.command(command);
+    expect(undoAfter(session, before)).toBeUndefined();
+    first.run();
+    await settle(session);
+    expect(project.revision).toBe(2);
+    const second = undoAfter(session, middle)!;
+    second.run();
+    await settle(session);
+    expect(project.revision).toBe(3);
+    expect(undoAfter(session, middle)).toBeUndefined();
+  });
+
   it('没有 S1 能力时用最小投影，来源固定 primary，没有时间状态', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);
@@ -242,6 +279,85 @@ describe('EditorSession', () => {
     expect(new Set(reads.map((c) => c.url.searchParams.get('expectedRevision')))).toEqual(new Set(['0']));
   });
 
+  it('默认首拍不抢其他页面的目标，用户明确点击后才共享，换轨后立即失效', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const token = { lineId: 'l1', tokenId: 't1' };
+    session.select(token, { automatic: true });
+    expect(session.navigationCursor).toBeUndefined();
+    session.select({ ...token });
+    expect(session.navigationCursor).toBe(session.state.selection);
+    expect(session.navigationCursor).toEqual(token);
+    session.selectBranch('translation');
+    expect(session.navigationCursor).toBeUndefined();
+  });
+
+  it('页面共享多选只保留 ID 快照，用户单点同一拍和换轨均结束多选', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const beat = { lineId: 'l1', tokenId: 't1' };
+    session.select(beat);
+    const ids = ['l1', 'l3'];
+    session.shareLineRange(ids, 'l3');
+    ids.push('l4');
+    expect(session.navigationRange).toEqual({ branchId: 'primary', lineIds: ['l1', 'l3'], anchorId: 'l3' });
+    expect(session.navigationCursor).toBe(beat);
+    session.select({ ...beat });
+    expect(session.navigationRange).toBeUndefined();
+    session.shareLineRange(ids);
+    session.selectBranch('translation');
+    session.selectBranch('primary');
+    expect(session.navigationRange).toBeUndefined();
+  });
+
+  it('从其他页选中一段时同步发布选区与段内光标，单击同一行会通知列表退出多选', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    installFakeProject(fake, { editable: true, lineCount: 6 });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    session.select({ lineId: 'l6' });
+    const snapshots: string[][] = [];
+    const off = session.state$.subscribe(() => snapshots.push([session.state.selection?.lineId ?? '',
+      ...session.state.lineRange?.lineIds ?? []]));
+    session.shareLineRange(['l2', 'l5'], 'l5');
+    expect(session.navigationCursor).toBeUndefined();
+    expect(session.state.lineRange).toBe(session.navigationRange);
+    session.select({ lineId: 'l5' });
+    off();
+    expect(snapshots).toEqual([['l5', 'l2', 'l5'], ['l5']]);
+    expect(session.navigationCursor?.lineId).toBe('l5');
+    expect(session.navigationRange).toBeUndefined();
+  });
+
+  it('新修改清理先前普通操作提示，但不清除错误和在途新消息', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const target = { branchId: 'primary', lineId: 'l1', tokenId: 't1' };
+    const edit = (end: number) => session.command({ type: 'lyrics.setTimeRange', target, startUs: micros(100), endUs: micros(end) });
+    session.notify({ level: 'warning', message: '副本时间重叠' });
+    await edit(200);
+    expect(session.state.notice).toBeUndefined();
+    session.notify({ level: 'error', message: '另存失败' });
+    await edit(300);
+    expect(session.state.notice?.message).toBe('另存失败');
+    session.notify({ level: 'info', message: '上一处' });
+    const pending = edit(400);
+    session.notify({ level: 'info', message: '下一处' });
+    await pending;
+    expect(session.state.notice?.message).toBe('下一处');
+    await settle(session);
+  });
+
   it('命令 changed 后重读，选择按稳定 ID 保留；no-op 不重读并提示', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);
@@ -256,6 +372,7 @@ describe('EditorSession', () => {
     expect(session.state.linesRevision).toBe('1');
     expect(session.state.lines[0]!.tokens[0]).toMatchObject({ startUs: 100, endUs: 200, status: 'edited' });
     expect(session.state.selection).toEqual({ lineId: 'l1', tokenId: 't1' });
+    expect(session.navigationCursor).toBe(session.state.selection);
     expect(session.state.summary.canUndo).toBe(true);
 
     // 按 changeSet 只重读受影响的行：一次 limit=1 的窗口读取，不重读摘要、来源与设置。
@@ -411,6 +528,7 @@ describe('EditorSession', () => {
     await settle(session);
     expect(reads()).toBe(before);
     expect(session.state.summary).toMatchObject({ projectRevision: '1', canUndo: true });
+    expect(session.state.linesRevision).toBe('1');
     // 事件：摘要取自事件。
     const emit = (value: unknown) => (client as unknown as { emit(name: string, value: unknown): void }).emit('event', value);
     const area = (areas: string[]) => ({ areas, branchIds: [], lineIds: [], tokenIds: [], requiresFullRefresh: false });
@@ -418,6 +536,7 @@ describe('EditorSession', () => {
     await settle(session);
     expect(reads()).toBe(before);
     expect(session.state.summary.projectRevision).toBe('5');
+    expect(session.state.linesRevision).toBe('1'); // 跳过修订，不能仅凭最后一个事件证明投影有效。
     // 混有其他区域：整体重读。
     emit({ type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: '6' }, changeSet: area(['orchestration', 'project']) });
     await settle(session);
@@ -492,6 +611,81 @@ describe('EditorSession', () => {
     expect(project.editBatches).toEqual([200, 200]);
     expect(session.state.notice?.level).toBe('error');
     expect(await session.applyEdits([])).toEqual({ applied: 0, batches: 0, total: 0 });
+  });
+
+  it('只记录成功且连续的按字数估算，普通同命令微调或失败后不追加来源', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const update = async (tokenId: string, estimate = true) => {
+      const target = { branchId: 'primary', lineId: 'l1', tokenId };
+      await session.command({ type: 'lyrics.setTokenTimes',
+        changes: [{ target, startUs: micros(0), endUs: micros(1000) }] }, { estimatedByLength: estimate });
+      await settle(session);
+    };
+    await update('t1');
+    await update('t2');
+    const last = session.state.estimates;
+    expect(last?.revision).toBe(session.latestRevision);
+    expect(last?.targets.map(t => t.tokenId)).toEqual(['t1', 't2']);
+    project.conflictNext = true;
+    await update('t3');
+    expect(session.state.estimates).toBe(last);
+    await update('t3', false);
+    expect(session.state.estimates?.revision).not.toBe(session.latestRevision);
+    await update('t4');
+    expect(session.state.estimates?.targets.map(t => t.tokenId)).toEqual(['t4']);
+  });
+
+  it('估算后修改时长、撤销或重做时长、修改布局均保留核对清单，未知历史和后续设置不能复活它', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const target = { branchId: 'primary', lineId: 'l1', tokenId: 't1' };
+    await session.command({ type: 'lyrics.setTokenTimes',
+      changes: [{ target, startUs: micros(0), endUs: micros(1000) }] }, { estimatedByLength: true });
+    await settle(session);
+    const targets = session.state.estimates!.targets;
+    project.historyItem = 'composition.duration';
+    for (const command of [{ type: 'composition.useAudioDuration' }, { type: 'history.undo' }, { type: 'history.redo' },
+      { type: 'orchestration.setDefaultContainer', branchId: 'primary', containerId: 'c2' }] as const) {
+      expect((await session.command(command))?.changed).toBe(true);
+      await settle(session);
+      expect(session.state.estimates?.revision).toBe(session.latestRevision);
+      expect(session.state.estimates?.targets).toBe(targets);
+      expect(session.state.linesRevision).toBe(session.latestRevision);
+    }
+    project.historyItem = 'lyrics.setTokenTimes';
+    await session.command({ type: 'history.undo' });
+    await settle(session);
+    expect(session.state.estimates?.revision).not.toBe(session.latestRevision);
+    await session.command({ type: 'composition.useAudioDuration' });
+    await settle(session);
+    expect(session.state.estimates?.revision).not.toBe(session.latestRevision);
+  });
+
+  it('只移除同一目标重试成功的旧拒绝提示，不清理其他操作的错误', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    project.rejectBatch = 1;
+    const edit = { type: 'lyrics.removeLine' as const, target: { branchId: 'primary', lineId: 'l1' } };
+    const command = { type: 'project.applyEdits' as const, edits: [edit] };
+    await session.command(command, { retryKey: 'first' });
+    await settle(session);
+    expect(session.state.notice?.code).toBe('TargetStale');
+    await session.command(command, { retryKey: 'other' });
+    await settle(session);
+    expect(session.state.notice?.code).toBe('TargetStale');
+    await session.command(command, { retryKey: 'first' });
+    await settle(session);
+    expect(session.state.notice).toBeUndefined();
   });
 
   it('revisionConflict：提示工程已在别处修改并重读，返回 undefined', async () => {

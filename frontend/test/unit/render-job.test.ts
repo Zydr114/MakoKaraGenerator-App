@@ -39,6 +39,21 @@ describe('导出音轨报告', () => {
     expect(facts.slice(-2).map((fact) => fact.label)).toEqual(['设备', '分离设备']);
     expect(facts.at(-1)?.value).toBe('CUDA');
   });
+  it('透明通道取自成片报告，不能凭 MOV 文件格式推断', () => {
+    const channel = (hasAlpha: boolean) => exportReportFacts(report({ format: 'transparentProRes4444', hasAlpha }))
+      .find(fact => fact.label === '透明通道')?.value;
+    expect(channel(true)).toContain('成片含透明通道');
+    expect(channel(false)).toBe('未检测到透明通道');
+    expect(exportReportFacts(report()).some(fact => fact.label === '透明通道')).toBe(false);
+  });
+
+  it('只在正式成片报告确认严格校验时显示通过的项目', () => {
+    const check = (strictlyVerified: boolean) => exportReportFacts(report({ strictlyVerified }))
+      .find(fact => fact.label === '成片校验')?.value;
+    expect(check(true)).toContain('解码帧数、时长和编码符合要求');
+    expect(check(false)).toBe('未确认通过严格校验');
+  });
+
   it('区分原始音轨和成片音轨的实际时长；纯画面不显示源音频', () => {
     const facts = exportReportFacts(report());
     expect(facts.find((fact) => fact.label === '音轨')?.value).toContain('0:03.000');

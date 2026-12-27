@@ -5,6 +5,7 @@ import { AppearanceStore } from './appearance/appearance-store';
 import { AudioController } from './audio/audio-controller';
 import { client, renderDevice, useConnection } from './connection';
 import { ExportStore } from './export/export-store';
+import { EstimateReviewButton } from './export/EstimateReviewButton';
 import { Home } from './home/Home';
 import type { LibrarySection, LibrarySectionRequest } from './library/LibraryPage';
 import { AuthorDraftStore } from './library/author-draft-store';
@@ -19,7 +20,7 @@ import { EditorSession, errorText, type EditorState } from './session/editor-ses
 import { AppBar, type EditPage, type Page } from './shell/AppBar';
 import type { AppSettingsTab } from './shell/AppSettings';
 import { LazyDialogBoundary, LazyPageBoundary, retryableLazy } from './shell/LazyBoundary';
-import type { CheckFix, SettingsGroup } from './model/export-readiness';
+import { sameTimingSpot, type CheckFix, type SettingsGroup, type TimingSpot } from './model/export-readiness';
 import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
 import { flushDesktopPreviewOperations, suspendProjectPreviewForClose } from './preview/gpu-preview-controller';
 import { SharedPreviewProvider } from './preview/PreviewPanel';
@@ -59,6 +60,13 @@ export function App() {
   const audio = useProjectAudio(session);
   const orchestration = useProjectStore(session, createOrchestration);
   const exporter = useProjectStore(session, createExport);
+  const [repair, setRepair] = useState<{ store: ExportStore; initial?: TimingSpot; fromLyrics?: boolean }>();
+  const startLyricsRepair = useCallback((initial: TimingSpot) => {
+    if (exporter) setRepair({ store: exporter, initial, fromLyrics: true });
+  }, [exporter]);
+  useEffect(() => {
+    if (page !== 'lyrics' || repair?.store !== exporter) setRepair(undefined);
+  }, [page, exporter, repair]);
   const [library] = useState(() => new TemplateLibraryStore(client));
   const appearance = useProjectStore(session, createAppearance);
   const [components] = useState(() => new ComponentLibraryStore(client));
@@ -233,14 +241,17 @@ export function App() {
     void goto(target.page);
   };
 
-  /** 返回栏的“保存并返回试看”：有修改先保存（失败就留在样式库），回到外观页试看当前选中的个人模板（默认是副本）。 */
+  /** 返回栏已保存指定的副本。路由再检查工程、选中模板和读回的副本，不能改用其他草稿。 */
   const returnToAppearance = async () => {
     const pending = libraryReturn;
-    if (!pending) return;
-    if (library.isDirty && !(await library.save())) return;
-    const selection = library.state.selection;
-    const templateId = selection?.libraryId === 'personal' && selection.templateId ? selection.templateId : pending.templateId;
-    setReturnTrial({ targets: pending.targets, templateId });
+    const { selection, detail } = library.state;
+    if (!pending || pending.projectSessionId !== session?.projectSessionId || library.isDirty ||
+        selection?.libraryId !== 'personal' || selection.templateId !== pending.templateId ||
+        detail?.summary.templateId !== pending.templateId) return;
+    setReturnTrial({
+      targets: pending.targets, projectSessionId: pending.projectSessionId, templateId: pending.templateId,
+      templateRevision: detail.summary.templateRevision,
+    });
     if (!(await goto('appearance'))) setReturnTrial(null);
   };
 
@@ -292,8 +303,33 @@ export function App() {
       openSettings(target.group);
       return;
     }
-    session.selectBranch(target.branchId);
-    session.select({ lineId: target.lineId, ...(target.tokenId ? { tokenId: target.tokenId } : {}) });
+    if (!exporter) return;
+    const review = exporter.timingReview();
+    if (target.kind === 'estimates') {
+      const recent = session.state.estimates;
+      const next = exporter.estimateCursor?.target;
+      if (!next || recent?.revision !== target.revision || review.status !== 'ready' ||
+          review.revision !== target.revision || review.spots.length ||
+          !session.linesOf(next.branchId).find(line => line.id === next.lineId)?.tokens.some(t => t.id === next.tokenId)) {
+        toast('歌词已变化，请按最新检查结果核对。');
+        return;
+      }
+      audio?.pause();
+      session.selectBranch(next.branchId);
+      session.select({ lineId: next.lineId, tokenId: next.tokenId });
+      setRepair({ store: exporter, fromLyrics: page === 'lyrics' });
+      setPage('lyrics');
+      return;
+    }
+    const spot = review.spots.find(s => sameTimingSpot(s, target));
+    if (!spot) {
+      toast('歌词问题已变化，请按最新检查结果选择。');
+      return;
+    }
+    audio?.pause();
+    session.selectBranch(spot.branchId);
+    session.select({ lineId: spot.lineId, ...(spot.tokenId ? { tokenId: spot.tokenId } : {}) });
+    setRepair({ store: exporter, initial: spot });
     setPage('lyrics');
   };
 
@@ -321,6 +357,11 @@ export function App() {
               session={session}
               audio={audio}
               appearance={appearance}
+              onStartRepair={exporter ? startLyricsRepair : undefined}
+              estimateReview={exporter && <EstimateReviewButton store={exporter} session={session} audio={audio} onFix={fix} />}
+              repair={repair && repair.store === exporter ? {
+                ...repair, dismiss: () => setRepair(undefined), back: () => void goto('export'),
+              } : undefined}
               orchestration={orchestration}
               onOpen={(next) => void goto(next)}
               onUndo={() => void session.undo()}
@@ -376,7 +417,7 @@ export function App() {
               onOpenMarket={() => void goto('market')}
               returnBar={
                 libraryReturn && session?.projectSessionId === libraryReturn.projectSessionId
-                  ? { text: `来自 外观 · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
+                  ? { templateId: libraryReturn.templateId, text: `来自 外观 · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
                   : undefined
               }
             />
@@ -427,7 +468,7 @@ export function App() {
         </LazyDialogBoundary>
       )}
       <DialogHost />
-      <ToastHost />
+      <ToastHost page={page} session={session} />
     </div>
   );
 }

@@ -136,7 +136,7 @@ try {
   assert.deepEqual(readiness.filter(([, level]) => level === 'block'), [], 'Export readiness must have no blockers');
   await ui.click(page, 'button', '开始导出', { scope: '.export-go' });
   await page.waitFor(`!!document.querySelector('[aria-label="导出任务"] .job-result[data-state="succeeded"]')`, 'Portable export', 240_000);
-  await ui.click(page, 'button', '下载', { scope: '[aria-label="导出任务"] .job-result' });
+  await ui.click(page, 'button', '下载成片', { scope: '.export-go' });
   let video;
   for (let attempt = 0; attempt < 120 && !video; attempt++) {
     video = (await readdir(downloads)).find((file) => file.endsWith('.mp4'));

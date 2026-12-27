@@ -9,6 +9,20 @@ export interface EditTokenSelection {
   baseIds: ReadonlySet<string>;
 }
 
+/** 只有 Shift 或明确拖选才补中间行。跨页接收时必须逐个核对原 ID。 */
+export function extendLineMarks(lines: readonly EditorLine[], start: number, end: number, extra?: ReadonlySet<string>) {
+  const ids = new Set(extra);
+  if (start < 0 || end < 0 || start >= lines.length || end >= lines.length) return ids;
+  for (let i = Math.min(start, end); i <= Math.max(start, end); i++) ids.add(lines[i]!.id);
+  return ids;
+}
+
+export function restoredLineMarks(lines: readonly EditorLine[], ids: readonly string[]): Set<string> | undefined {
+  const wanted = new Set(ids);
+  const alive = lines.filter(line => wanted.has(line.id)).map(line => line.id);
+  return wanted.size > 1 && alive.length === wanted.size ? new Set(alive) : undefined;
+}
+
 // 行勾选即使只剩一行也会遮住原光标。词元只剩一个时，焦点就是该词元。
 export function isBulkSelection(marked: ReadonlySet<string>, tokens: EditTokenSelection | null) {
   return marked.size > 0 || (tokens?.ids.size ?? 0) > 1;

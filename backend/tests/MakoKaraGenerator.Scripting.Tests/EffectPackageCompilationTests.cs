@@ -9,6 +9,40 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class EffectPackageCompilationTests
 {
     [Fact]
+    public async Task 留边切片检查真实SDK符号并按清单次版本隔离缓存()
+    {
+        using TemporaryDirectory temp = new();
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"), temp.FilePath("cache"));
+        const string helper = """
+
+            public static class Helper
+            {
+                public static Mesh2D Sample(Rect2 bounds) =>
+                    Mesh.FragmentsPadded(bounds, bounds, 1, 1, System.Collections.Immutable.ImmutableArray.Create(Affine2.Identity));
+            }
+            """;
+        Task<ScriptCompilationResult> Compile(string sdk, string extra)
+        {
+            var files = V2PackageTestHelper.Files(source: V2PackageTestHelper.EffectSource + extra);
+            var manifest = V2PackageTestHelper.Manifest(files);
+            manifest["sdkVersion"] = sdk;
+            var contents = EffectPackageContents.CreateSupported(V2PackageTestHelper.Bytes(manifest), V2PackageTestHelper.Inputs(files));
+            return compiler.CompileAsync(EffectPackageSources.Read(contents), ["PackEffect"]);
+        }
+
+        var modern = await Compile("2.10.0", helper);
+        Assert.True(modern.Succeeded, string.Join('\n', modern.Diagnostics));
+        Assert.Empty(modern.Diagnostics);
+        Assert.Equal(modern.ArtifactHash, (await Compile("2.10.7", helper)).ArtifactHash);
+        var legacy = await Compile("2.9.7", helper);
+        Assert.NotEqual(modern.ArtifactHash, legacy.ArtifactHash);
+        Assert.False(legacy.Succeeded);
+        Assert.Contains(legacy.Diagnostics, d => d is { Code: "MKV2006", IsError: true, Path: "src/PackEffect.cs" }
+            && d.Message.Contains("2.10.0", StringComparison.Ordinal));
+        Assert.True((await Compile("2.9.0", "public static class Local { public static void FragmentsPadded() {} public static void Use() => FragmentsPadded(); }")).Succeeded);
+    }
+
+    [Fact]
     public async Task 分享包移走原目录后实际离线编译并调用SDK且图片变化不重编译()
     {
         using TemporaryDirectory temp = new(); string source = temp.FilePath("editable"); V2PackageTestHelper.WriteDirectory(source);

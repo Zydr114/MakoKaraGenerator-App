@@ -280,10 +280,20 @@ public static class SlotSequenceAnimationScheduler
             if (line.Time is not { IsValid: true } current) continue;
             if (paragraphs is not null && point.HasGap(paragraphs.GapThresholdUs))
             {
-                if (retain) ExtendCompletedLines(schedule, lines, paragraphStart, paragraphEnd, settings);
-                paragraphStart = schedule.Count;
                 previousEnd = point.PreviousEndUs!.Value;
+                if (retain) ExtendCompletedLines(schedule, lines, paragraphStart, paragraphEnd, settings);
+                else
+                {
+                    // 行时间可能覆盖整段间奏，分段后不能让这段尾白占住下一段的槽位。
+                    for (int i = paragraphStart; i < schedule.Count; i++)
+                    {
+                        var row = schedule[i];
+                        if (row.HideTimeUs > previousEnd) schedule[i] = row with { HideTimeUs = previousEnd };
+                    }
+                }
+                paragraphStart = schedule.Count;
                 paragraphEnd = 0;
+                latestReveal = 0;
                 ordinal = 0;
             }
             // 滞留只延长已经唱完的可见装载，不能让它占用下一句的预显或前奏时段。
@@ -313,7 +323,7 @@ public static class SlotSequenceAnimationScheduler
                 {
                     if (reveal >= latestReveal) break;
                     // 提前揭示可能越过已排定的入场；同屏容量只在某行入场时增加。
-                    var laterStarts = schedule.Where(entry => entry.RevealTimeUs > reveal && entry.RevealTimeUs < end)
+                    var laterStarts = schedule.Skip(paragraphStart).Where(entry => entry.RevealTimeUs > reveal && entry.RevealTimeUs < end)
                         .Select(entry => entry.RevealTimeUs).Distinct().Order();
                     var laterConflict = laterStarts.Select(OccupiedAt).FirstOrDefault(Conflicts);
                     if (laterConflict is null) break;
@@ -344,7 +354,7 @@ public static class SlotSequenceAnimationScheduler
             latestReveal = Math.Max(latestReveal, reveal);
 
             SlotSequenceSample[] OccupiedAt(long timeUs) =>
-                schedule.Where(entry => entry.RevealTimeUs <= timeUs && timeUs < entry.HideTimeUs).ToArray();
+                schedule.Skip(paragraphStart).Where(entry => entry.RevealTimeUs <= timeUs && timeUs < entry.HideTimeUs).ToArray();
             bool Conflicts(SlotSequenceSample[] occupied) =>
                 occupied.Length >= settings.MaxVisibleLines || occupied.Any(entry => entry.SlotIndex == slot);
         }

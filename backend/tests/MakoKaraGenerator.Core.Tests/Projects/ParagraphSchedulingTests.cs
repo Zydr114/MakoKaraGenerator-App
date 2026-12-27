@@ -84,6 +84,23 @@ public sealed class ParagraphSchedulingTests
     }
 
     [Fact]
+    public void 分段清除覆盖间奏的行尾空白并允许下一段提前显示()
+    {
+        LyricLine[] rows = [Sung("A", 0, 20, 1, 4), Row("B", 20, 22)];
+        var settings = new LyricParagraphSettings { LeadUs = 2 * Second };
+        foreach (var retention in Enum.GetValues<SlotRetentionPolicy>())
+        {
+            var profile = Hold with { RetentionPolicy = retention };
+            var plan = SlotSequenceAnimationScheduler.Build(rows, profile, paragraphs: settings);
+            Assert.Equal(4 * Second, plan[0].HideTimeUs);
+            Assert.Equal(18 * Second, plan[1].RevealTimeUs);
+            Assert.Equal(0, plan[1].SlotIndex);
+        }
+        var disabled = SlotSequenceAnimationScheduler.Build(rows, SlotSequenceAnimationProfile.Default);
+        Assert.Equal(20 * Second, disabled[0].HideTimeUs);
+    }
+
+    [Fact]
     public void 未定时行不占槽位且紧随其后的行不臆造停唱空档()
     {
         LyricLine[] rows = [Row("A", 0, 2), LyricLine.Create("missing", "x"), Row("B", 20, 22), Row("C", 30, 32)];

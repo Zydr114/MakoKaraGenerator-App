@@ -1,5 +1,7 @@
 // 界面主题（界面改版 §2.2）：标准角色与 material-color-utilities 一致，偏好解析与回退，跟随系统，首帧缓存。
 
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
 import { COLOR_ROLES, normalizeSeed, schemeCss } from '../../src/editor/theme/colors';
@@ -233,6 +235,7 @@ describe('主题偏好', () => {
     const root = fakeRoot();
     const store = new ThemeStore(storage, query, root);
     expect(root.dataset.mode).toBe('light');
+    expect(root.dataset.skin).toBe(SKIN_ID);
     expect(root.vars.get('--panel')).toBe('#ffffff');
 
     query.change(true);
@@ -243,7 +246,7 @@ describe('主题偏好', () => {
     expect(root.dataset.mode).toBe('light');
     expect(JSON.parse(storage.map.get(THEME_STORAGE_KEY)!)).toEqual({ mode: 'light', seed: '#8A5CF6', vivid: false });
     const cache = JSON.parse(storage.map.get(THEME_CACHE_KEY)!) as { key: string; light: string; dark: string };
-    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:#8A5CF6`);
+    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${SKIN_ID}:#8A5CF6`);
     expect(cache.light).toContain(`--primary:${buildScheme({ seed: '#8A5CF6', dark: false, vivid: false }).primary};`);
     expect(cache.dark).toContain(`--primary:${buildScheme({ seed: '#8A5CF6', dark: true, vivid: false }).primary};`);
     expect(cache.light).toContain('--info:');
@@ -258,6 +261,30 @@ describe('主题偏好', () => {
     store.dispose();
   });
 
+  it('首帧脚本仅读取当前版本与风格的缓存，兼容原有主题偏好', () => {
+    const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    const skin = /<html[^>]*data-skin="([^"]+)"/.exec(html)?.[1];
+    expect(skin).toBe(SKIN_ID);
+    const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+    const storage = memoryStorage({ [THEME_STORAGE_KEY]: '{"mode":"auto","seed":"#123456","vivid":true}' });
+    const store = new ThemeStore(storage, fakeQuery(false), fakeRoot());
+    const cache = JSON.parse(storage.getItem(THEME_CACHE_KEY)!) as { key: string; light: string; dark: string };
+    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${SKIN_ID}:#123456:vivid`);
+
+    const boot = (key: string, systemDark: boolean) => {
+      const root = { dataset: { skin }, style: { cssText: '' } };
+      storage.setItem(THEME_CACHE_KEY, JSON.stringify({ ...cache, key }));
+      runInNewContext(script, { localStorage: storage, document: { documentElement: root }, matchMedia: () => ({ matches: systemDark }) });
+      return root.style.cssText;
+    };
+    expect(boot(cache.key, false)).toBe(cache.light);
+    expect(boot(cache.key, true)).toBe(cache.dark);
+    expect(boot('v2:#123456:vivid', false)).toBe('');
+    expect(boot(`old:${SKIN_ID}:#123456:vivid`, true)).toBe('');
+    expect(boot(`${THEME_CACHE_VERSION}:${SKIN_ID}-other:#123456:vivid`, false)).toBe('');
+    store.dispose();
+  });
+
   it('遇到无版本号前缀的旧首帧缓存时会重建为带版本号的新缓存', () => {
     const storage = memoryStorage({
       [THEME_CACHE_KEY]: JSON.stringify({ key: DEFAULT_SEED, light: '--primary:#35618e;', dark: '--primary:#a0cafd;' }),
@@ -266,7 +293,7 @@ describe('主题偏好', () => {
     const root = fakeRoot();
     const store = new ThemeStore(storage, query, root);
     const cache = JSON.parse(storage.map.get(THEME_CACHE_KEY)!) as { key: string; light: string; dark: string };
-    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${DEFAULT_SEED}`);
+    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${SKIN_ID}:${DEFAULT_SEED}`);
     expect(cache.light).toContain('--code-keyword:');
     expect(cache.dark).toContain('--code-keyword:');
     expect(root.vars.get('--info')).toMatch(HEX_COLOR);

@@ -4,7 +4,7 @@
 import { ObservableValue } from '../../client';
 import { normalizeSeed, schemeCss } from './colors';
 import { buildScheme } from './scheme';
-import { palette } from './skin';
+import { SKIN_ID, palette } from './skin';
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
 
@@ -23,8 +23,8 @@ export const DEFAULT_THEME: ThemePrefs = { mode: 'auto', seed: palette.defaultSe
 export const THEME_STORAGE_KEY = 'mako.theme';
 /** 首帧缓存：{ key, light, dark }，每次应用主题时更新。index.html 的内联脚本按明暗取其中一份。 */
 export const THEME_CACHE_KEY = 'mako.theme-cache';
-/** 缓存版本号前缀：新增或调整动态颜色角色时递增，防止命中缺少新变量的旧缓存。 */
-export const THEME_CACHE_VERSION = 'v2';
+/** 缓存键为 版本:风格:种子色[:vivid]。调整动态角色时同步递增 index.html 中的版本。 */
+export const THEME_CACHE_VERSION = 'v3';
 
 const MODES: readonly ThemeMode[] = ['auto', 'light', 'dark'];
 
@@ -98,7 +98,7 @@ export class ThemeStore {
 
   private apply(): void {
     const { seed, vivid, dark } = this.state;
-    const key = `${THEME_CACHE_VERSION}:${seed}${vivid ? ':vivid' : ''}`;
+    const key = `${THEME_CACHE_VERSION}:${SKIN_ID}:${seed}${vivid ? ':vivid' : ''}`;
     if (this.cache?.key !== key) {
       this.cache = { key, light: schemeCss(buildScheme({ seed, vivid, dark: false })), dark: schemeCss(buildScheme({ seed, vivid, dark: true })) };
       try {
@@ -111,6 +111,7 @@ export class ThemeStore {
       const colon = declaration.indexOf(':');
       if (colon > 0) this.root.style.setProperty(declaration.slice(0, colon), declaration.slice(colon + 1));
     }
+    this.root.dataset.skin = SKIN_ID;
     this.root.dataset.mode = dark ? 'dark' : 'light';
   }
 }

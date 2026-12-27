@@ -111,6 +111,12 @@ export function TimingCue(props: {
     cue = props.idle;
   } else if (playing && props.staticLine) {
     cue = <span className="sf-live-pill">静态显示 · 按 <kbd>{play}</kbd> 暂停</span>;
+  } else if (finished && finished === current && !next && previewUs !== undefined) {
+    cue = <span className="sf-live-pill" role="status">
+      <b>第 {finished.lineIndex + 1} 句已收尾</b>
+      <span>按 <kbd>{play}</kbd> 暂停{review && '后看成片'}</span>
+      <span className="sf-review-hint"><kbd>{strike}</kbd> 会重打末拍「{finished.text}」</span>
+    </span>;
   } else if (playing && current && current.startUs !== undefined && current.endUs !== undefined && current.endUs > current.startUs) {
     cue = <span className="sf-live-pill">
       <span>{!next && '末拍'}「{current.text}」已有时间，<kbd>{strike}</kbd> 会重打这一拍</span>

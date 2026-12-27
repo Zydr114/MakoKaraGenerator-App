@@ -152,6 +152,17 @@ it('末拍已有时间或静态轨播放时不引导继续打拍，仍显示改�
   expect(show({ ...props, staticLine: true })).not.toContain('重打');
 });
 
+it('末句确认收尾后先说明结果和预览键，再提醒重打，不宣称全曲完成', () => {
+  const time = { startUs: 5, endUs: 10 };
+  const last = { ...lines[1]!, ...time, tokens: [{ ...lines[1]!.tokens[0]!, ...time }] };
+  const props = { lines: [lines[0]!, last], selection: { lineId: '2', tokenId: 'u' }, playing: true,
+    finishedId: '2', audio: { state: { durationUs: 20 } } as AudioController };
+  expect(show(props)).toBe('第 2 句已收尾按 P 暂停后看成片D 或 F 会重打末拍「星」');
+  expect(show({ ...props, finishedId: null })).not.toContain('已收尾');
+  expect(show({ ...props, lines })).not.toContain('已收尾');
+  expect(show({ ...props, audio: { state: { durationUs: 4 } } as AudioController })).not.toContain('看成片');
+});
+
 it('错过回听窗口再暂停后空格继续，显式重播才回到此前起点', () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.body.appendChild(document.createElement('div'));

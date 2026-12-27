@@ -291,6 +291,23 @@
 
 ---
 
+## 便携版数据与升级
+
+Windows 版默认在 `MakoKaraGenerator.exe` 旁、Linux 版在外层 AppImage 旁创建 **`MakoKaraGenerator.Data`**。要避开 Windows 系统盘，请把程序解压到其他盘的可写 NTFS 目录。无法创建或保护数据目录时，应用会提示启动失败，不会回退到用户目录。
+
+| 数据目录内的相对路径 | 内容 |
+| --- | --- |
+| `profile/projects/` | 新工程首次保存的默认位置。手动选择的其他目录仍然有效 |
+| `profile/state/` | 工程会话、自动恢复数据、音频模型和处理缓存 |
+| `profile/state/libraries/sdk-2.10/` | 当前 SDK 的个人模板与效果组件库。SDK 补丁升级复用，主版本或次版本变更时分开存放 |
+| `electron-profile/` | 桌面端的界面设置、市场收藏和浏览器缓存 |
+
+**升级或搬家**时，先退出程序，备份并保留整个 `MakoKaraGenerator.Data`。在原目录更新程序即可复用数据，换目录时将数据文件夹一同带走。另存到其他位置的工程需要单独备份。不要用新旧版本同时编辑同一工程。
+
+**从旧版升级**时，新版不会自动读取、搬移或删除 Windows 的 `%LOCALAPPDATA%\makokara-generator` 或 Linux 的 `${XDG_DATA_HOME:-~/.local/share}/makokara-generator`。请手动打开兼容的 `.mkgproj` 工程。旧版有未保存的会话时，请先用旧版恢复并保存。含旧 SDK 效果包的工程和模板请先按[迁移步骤](docs/style-reference/README.md#migration)处理，避免将旧库索引直接覆盖到新目录。
+
+Windows 若已显式设置绝对路径 `MAKO_RUNTIME_HOME`，仍优先使用 `%MAKO_RUNTIME_HOME%\makokara-generator`。源码启动默认使用仓库的 `.local/`，浏览器模式的网页数据仍由浏览器管理。系统协议注册信息由操作系统管理。
+
 ## 从源码构建与运行
 
 > 如果你只是希望直接安装并使用软件，请前往 **[GitHub Releases](https://github.com/Zydr114/MakoKaraGenerator-App/releases)** 下载安装包，并参考文档站的 **[下载、安装与界面导览](https://mako.talium.site/getting-started/installation/)**。

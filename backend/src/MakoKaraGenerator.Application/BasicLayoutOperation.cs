@@ -11,24 +11,33 @@ public sealed record BasicLayoutPreview(Project Source, Project Result, int Affe
 /// <summary>布局与精确片段拆分在同一工程事务中预演；失败不返回部分修改。</summary>
 public static partial class BasicLayoutOperation
 {
-    /// <summary>仅完整匹配固定几何、调度和节点条件时识别布局。</summary>
+    /// <summary>匹配固定几何和节点条件。卡拉 OK 双行允许保留用户调度，重新对齐时沿用原槽位。</summary>
     public static BasicLayoutPreset? Recognize(LyricPresentationDefinition tree, string containerId)
     {
         var node = tree.FindNode(containerId);
         if (node?.Layout is not { Kind: LyricContainerLayoutKind.SlotSequence } layout || layout.SlotIds.Length is < 1 or > 3
             || node.Placement != ScenePlacement.Default || node.ReferenceRect != SceneReferenceRect.Canvas
             || tree.Nodes.Count(child => child.ParentId == node.Id) != layout.SlotIds.Length
-            || layout != new LyricContainerLayout { Kind = LyricContainerLayoutKind.SlotSequence, SlotIds = layout.SlotIds, SlotAnimation = new() { MaxVisibleLines = layout.SlotIds.Length } }) return null;
+            || layout.SlotAnimation is null
+            || layout != new LyricContainerLayout { Kind = LyricContainerLayoutKind.SlotSequence, SlotIds = layout.SlotIds, SlotAnimation = layout.SlotAnimation }) return null;
         foreach (var preset in Enum.GetValues<BasicLayoutPreset>())
         {
             var placements = BasicLayoutPresets.Placements(preset);
             if (placements.Length != layout.SlotIds.Length) continue;
+            if (preset != BasicLayoutPreset.KaraokeDouble && layout.SlotAnimation != DefaultSchedule(preset, placements.Length)) continue;
             if (layout.SlotIds.Select((id, index) => (Slot: tree.FindNode(id), Index: index)).All(item =>
                 item.Slot?.ParentId == node.Id && item.Slot.Layout is null
                 && item.Slot.ReferenceRect == SceneReferenceRect.Canvas && item.Slot.Placement == placements[item.Index])) return preset;
         }
         return null;
     }
+
+    private static SlotAnimationSpec DefaultSchedule(BasicLayoutPreset preset, int slotCount) => new()
+    {
+        MaxVisibleLines = slotCount,
+        RetentionPolicy = preset == BasicLayoutPreset.KaraokeDouble
+            ? SlotRetentionPolicy.UntilSlotReplacement : SlotRetentionPolicy.UntilLineEnd,
+    };
 
     /// <summary>精确成员布局变换与引用映射在一个预演中完成，不返回部分修改。</summary>
     public static bool TryPreview(Project source, string branchId, BasicLayoutPreset preset, IReadOnlyList<string>? selectedLineIds,
@@ -77,7 +86,7 @@ public static partial class BasicLayoutOperation
         { Id = NewId("node/"), Name = names.SlotNames[index], ParentId = containerId, Placement = placement }).ToArray();
         var container = new SceneContainerDefinition { Id = containerId, Name = names.LayoutName, ParentId = program.RootContainerId,
             Layout = new() { Kind = LyricContainerLayoutKind.SlotSequence, SlotIds = [.. slots.Select(slot => slot.Id)],
-                SlotAnimation = new() { MaxVisibleLines = slots.Length } } };
+                SlotAnimation = DefaultSchedule(preset, slots.Length) } };
         List<LyricDisplayClip> clips = [];
         Dictionary<string, LyricDisplayClip[]> splits = new(StringComparer.Ordinal);
         HashSet<string> candidateReplacedContainers = new(StringComparer.Ordinal);

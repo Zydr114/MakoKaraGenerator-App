@@ -47,7 +47,7 @@ export interface OrchestrationSafeArea {
 
 export type SlotRevealMode = 'Progress' | 'TimeAfterPreviousStart' | 'LeadBeforeNextStart';
 export type SlotConflictPolicy = 'QueueUntilSlotFree' | 'AllowOverflow' | 'ReplacePrevious' | 'Skip';
-export type SlotRetentionPolicy = 'UntilLineEnd' | 'UntilNextReveal' | 'Immediate';
+export type SlotRetentionPolicy = 'UntilLineEnd' | 'UntilNextReveal' | 'Immediate' | 'UntilSlotReplacement';
 
 /**
  * 轮换容器的槽位调度（G21-B，1.22.0；动画已统一改由效果组件实现）：写入时七个字段都要给。两个时间是非负 Int64 微秒字符串；
@@ -216,6 +216,12 @@ export interface LeadInGenerationSettings {
   excludedLineIds: string[];
 }
 
+/** 来源的自动分段设置。停唱阈值为正、段首提前量为非负，均为 Int64 微秒字符串。 */
+export interface LyricParagraphSettings {
+  gapThresholdUs: string;
+  leadUs: string;
+}
+
 /** 一个歌词来源的显示程序：根容器与默认容器（未单独分配的句子放在默认容器里）。 */
 export interface OrchestrationProgram {
   id: string;
@@ -223,6 +229,8 @@ export interface OrchestrationProgram {
   rootContainerId: string;
   defaultContainerId: string;
   animationPolicy?: string | null;
+  /** 1.79.0 起始终返回，null 表示关闭自动分段。 */
+  paragraphs: LyricParagraphSettings | null;
   /** 默认容器完全符合某个快速布局预设时是预设名（BasicLayoutPreset），否则省略。 */
   recognizedLayoutPreset?: string | null;
   /** 片段（G19，1.18.0）；旧版本没有这个字段。 */
@@ -337,7 +345,8 @@ export type OrchestrationStructureCommand =
  * setLayoutSettings：安全区四边在 0～1 且右大于左、下大于上；maxWidthRatio 在 (0, 1]。保留布局类型与槽位。
  * setSlotAnimation：完整对象或 null（null 只能清除普通布局的；轮换容器必须有动画）。
  * setProgramAnimationPolicy：null 恢复按来源角色解释。
- * 后四条回执 propertiesResult。失败：TargetStale（目标不存在或不是布局）、PresentationInvalid。
+ * setParagraphs：完整自动分段设置或 null 关闭。设置与手动片段独立。
+ * 后五条回执 propertiesResult。失败：TargetStale（目标不存在或不是布局）、PresentationInvalid。
  */
 export type OrchestrationPropertiesCommand =
   | { type: 'orchestration.setLayoutDefaultPlacement'; containerId: string; placement: OrchestrationPlacement | null }
@@ -345,6 +354,7 @@ export type OrchestrationPropertiesCommand =
   | { type: 'orchestration.setLayoutSettings'; containerId: string; safeArea: OrchestrationSafeArea; maxWidthRatio: number }
   | { type: 'orchestration.setSlotAnimation'; containerId: string; slotAnimation: SlotAnimation | null }
   | { type: 'orchestration.setProgramAnimationPolicy'; branchId: string; animationPolicy: ProgramAnimationPolicy | null }
+  | { type: 'orchestration.setParagraphs'; branchId: string; paragraphs: LyricParagraphSettings | null }
   /**
    * 1.24.0：切换布局类型。Auto 要求 slotIds 为空、newSlotCount 为 0（槽位节点保留，只去掉布局引用和槽位动画）；
    * SlotSequence 的 slotIds 是现有的直属普通子节点，加上 newSlotCount 个由后端新建的槽位，合计 1～64。
@@ -462,7 +472,7 @@ export interface OrchestrationLayoutCommandResult {
   changed: boolean;
 }
 
-/** 四条属性命令的结果（G21-B）：只给实际目标；值要重读编排。 */
+/** 属性命令的结果（G21-B 及自动分段）：只给实际目标；值要重读编排。 */
 export interface OrchestrationPropertiesCommandResult {
   operation: string;
   nodeId?: string;

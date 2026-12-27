@@ -199,7 +199,7 @@ describe('保存重开与严格 Schema 门禁', () => {
     expect(closed.state, closed.error?.message).toBe('succeeded');
     opened.delete(id());
     const entry = JSON.parse(await readFile(join(projectsRoot, 'current.mkgproj', 'project.json'), 'utf8'));
-    expect(entry).toMatchObject({ applicationVersion: CONTRACT_PRODUCT_VERSION, schemaVersion: 39, presetApplications: { templateSchemaVersion: 11 } });
+    expect(entry).toMatchObject({ applicationVersion: CONTRACT_PRODUCT_VERSION, schemaVersion: 40, presetApplications: { templateSchemaVersion: 11 } });
     expect(JSON.parse(await readFile(join(projectsRoot, 'current.mkgproj', entry.lyricsFile as string), 'utf8')).schemaVersion).toBe(22);
     await openAndCheckGlow('current.mkgproj', before);
   });

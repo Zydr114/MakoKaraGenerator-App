@@ -399,6 +399,7 @@ const MODEL = buildOrchestration({
       branchId: 'main',
       rootContainerId: 'main/display',
       defaultContainerId: 'main/display/regular',
+      paragraphs: null,
       clips: [
         { id: 'c2', lineIds: ['l3', 'l4'], containerId: 'main/display/regular' },
         { id: 'c1', name: '主歌', lineIds: ['l1', 'l2'], containerId: 'main/display/regular' },

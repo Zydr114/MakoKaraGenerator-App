@@ -196,7 +196,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
     expect([...JOB_STATES].sort()).toEqual([...job.state!.enum].sort());
   });
 
-  it('105 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
+  it('106 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
     const types = commandTypes('ProjectCommandDtoInput');
     const expected = [
       'lyrics.setTimeRange',
@@ -259,6 +259,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.setLayoutSettings',
       'orchestration.setSlotAnimation',
       'orchestration.setProgramAnimationPolicy',
+      'orchestration.setParagraphs',
       'orchestration.setProgramLeadInStyle',
       'orchestration.createLeadIn',
       'orchestration.updateLeadIn',
@@ -306,7 +307,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.mergeClips',
     ] as const satisfies readonly ProjectCommandType[];
     expectTypeOf<(typeof expected)[number]>().toEqualTypeOf<ProjectCommandType>();
-    expect(types).toHaveLength(105);
+    expect(types).toHaveLength(106);
     expect(types.sort()).toEqual([...expected].sort());
   });
 

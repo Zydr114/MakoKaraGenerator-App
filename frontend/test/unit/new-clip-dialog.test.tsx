@@ -19,7 +19,7 @@ const model = buildOrchestration({
     referenceRect: { widthRatio: 1, heightRatio: 1 },
     layout: { kind: 'Auto', safeArea: { left: 0, top: 0, right: 1, bottom: 1 }, maxWidthRatio: 0.9, slotIds: [] },
   }],
-  programs: [{ id: 'program/primary', branchId: 'primary', rootContainerId: 'root', defaultContainerId: 'root' }],
+  programs: [{ id: 'program/primary', branchId: 'primary', rootContainerId: 'root', defaultContainerId: 'root', paragraphs: null }],
 });
 
 let root: Root;

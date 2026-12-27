@@ -66,7 +66,7 @@ function scene(program: Partial<OrchestrationProgram> = {}): ProjectOrchestratio
       node('root/regular', { parentId: 'root', layout }),
       node('node/center', { parentId: 'root', name: '居中', layout }),
     ],
-    programs: [{ id: 'program/primary', branchId: 'primary', rootContainerId: 'root', defaultContainerId: 'root/regular', clips: [], leadIns: [], leadInGeneration: null, ...program }],
+    programs: [{ id: 'program/primary', branchId: 'primary', rootContainerId: 'root', defaultContainerId: 'root/regular', paragraphs: null, clips: [], leadIns: [], leadInGeneration: null, ...program }],
     protocolVersion: '1',
   };
 }

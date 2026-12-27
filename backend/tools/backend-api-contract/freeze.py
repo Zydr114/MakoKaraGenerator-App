@@ -34,7 +34,7 @@ from template_library_schema import extend_template_library_schemas, query_param
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = "1.77.0"
-BASELINE = "0bcb37ccbc65f15e8479112d65b381e32543a4cd"
+BASELINE = "1aaa01d0bdf1bf71cd38e2b4cdbd781299f140bd"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2026-12-27"
 BEHAVIOR = "docs/architecture/backend-api.md"

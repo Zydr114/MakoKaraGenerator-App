@@ -15,6 +15,8 @@ internal static partial class ProjectDtoMapper
                 MaxWidthRatio = layout.MaxWidthRatio, SlotIds = [.. layout.SlotIds], SlotAnimation = ToDto(layout.SlotAnimation) } })],
         Programs = [.. tree.Programs.Select(program => new LyricDisplayProgramDto { Id = program.Id, BranchId = program.BranchId,
             RootContainerId = program.RootContainerId, DefaultContainerId = program.DefaultContainerId,
+            Paragraphs = program.Paragraphs is { } settings
+                ? new() { GapThresholdUs = settings.GapThresholdUs, LeadUs = settings.LeadUs } : null,
             AnimationPolicy = program.AnimationPolicy?.ToString(), Clips = [.. program.Clips.Select(clip => new LyricDisplayClipDto
             { Id = clip.Id, Name = clip.Name, LineIds = [.. clip.LineIds], ContainerId = clip.ContainerId,
                 StyleOverride = ToDto(clip.StyleOverride),
@@ -45,6 +47,8 @@ internal static partial class ProjectDtoMapper
                     SlotAnimation = MapSlotAnimation(layout.SlotAnimation) } })],
             Programs = [.. dto.Programs.Select(program => new LyricDisplayProgram { Id = program.Id ?? string.Empty, BranchId = program.BranchId ?? string.Empty,
                 RootContainerId = program.RootContainerId ?? string.Empty, DefaultContainerId = program.DefaultContainerId ?? string.Empty,
+                Paragraphs = program.Paragraphs is { } settings
+                    ? new() { GapThresholdUs = settings.GapThresholdUs, LeadUs = settings.LeadUs } : null,
                 AnimationPolicy = program.AnimationPolicy is null ? null : ParseBranchEnum<LyricBranchAnimationPolicy>(program.AnimationPolicy),
                 Clips = program.Clips is null ? [] : [.. program.Clips.Select(clip => new LyricDisplayClip
                 { Id = clip.Id ?? string.Empty, Name = clip.Name, LineIds = clip.LineIds is null ? [] : [.. clip.LineIds], ContainerId = clip.ContainerId ?? string.Empty,
@@ -61,4 +65,5 @@ internal static partial class ProjectDtoMapper
                     OffsetYRatio = local.OffsetYRatio, RotationDegrees = local.RotationDegrees, Scale = local.Scale } })],
         };
     }
+
 }

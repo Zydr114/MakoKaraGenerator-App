@@ -44,9 +44,10 @@ public sealed record Project
     /// v35 增加渐变阴影与外扩张；v36 将前奏样式保存于显示程序和单条前奏，移除倒计时容器与附着。
     /// v37 工程、节点与片段保存稀疏样式覆写，固定应用保存配方覆写。
     /// v38 保存演唱者表与颜色及色标表达式，对应歌词 schema v22。
-    /// v39 保存工程合成快门参数。仅支持当前程序版本，不转换旧工程。
+    /// v39 保存工程合成快门参数。v40 保存显示程序自动分段设置和同槽替换保留策略。
+    /// 仅支持当前程序版本，不转换旧工程。
     /// </remarks>
-    public const int CurrentSchemaVersion = 39;
+    public const int CurrentSchemaVersion = 40;
 
     /// <summary>项目的 schema 版本。当前只接受当前程序版本和结构，不转换旧工程。</summary>
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;

@@ -520,6 +520,11 @@ internal sealed class LyricContainerLayoutDto
     public List<string>? SlotIds { get; set; }
     public SlotAnimationDto? SlotAnimation { get; set; }
 }
+internal sealed class LyricParagraphSettingsDto
+{
+    public required long GapThresholdUs { get; set; }
+    public required long LeadUs { get; set; }
+}
 internal sealed class LyricDisplayProgramDto
 {
     public string? Id { get; set; }
@@ -528,6 +533,7 @@ internal sealed class LyricDisplayProgramDto
     public string? DefaultContainerId { get; set; }
     public string? AnimationPolicy { get; set; }
     public List<LyricDisplayClipDto>? Clips { get; set; }
+    public LyricParagraphSettingsDto? Paragraphs { get; set; }
     public LeadInStyleDto? LeadInStyle { get; set; }
     public List<LyricLeadInDto>? LeadIns { get; set; }
     public LeadInGenerationDto? LeadInGeneration { get; set; }

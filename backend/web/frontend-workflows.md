@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.126.0**、API 合同 **1.78.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 116 个路径、131 个显式方法、105 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.126.0**、API 合同 **1.79.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 116 个路径、131 个显式方法、106 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -84,7 +84,7 @@
 }
 ```
 
-实际字段按 `type` 的 OpenAPI 分支发送。当前 105 个命令包括：
+实际字段按 `type` 的 OpenAPI 分支发送。当前 106 个命令包括：
 
 - 歌词正文、行、来源、元素拆合/重排、TTML/ruby segment 时间轴；
 - token/line 打点、清除、微调、平移和批量时间；
@@ -93,7 +93,7 @@
 - `styles.patch`/`styles.restore`；
 - `performers.add/update/reorder/remove` 和 `lyrics.setPerformers`；
 - `presetApplications.apply/update/setEnabled/remove/patchRecipeOverride/restoreRecipeOverride/forkToTargets`；
-- 编排节点、槽位、片段、内联前奏、布局、动画和快速布局；
+- 编排节点、槽位、自动分段、片段、内联前奏、布局、动画和快速布局；
 - `audio.replaceAsset`/`audio.clear`、`project.rename`、分析 apply/clear。
 
 命令成功回执带新修订和 changeSet；完整 changeSet 超过预算时返回 `requiresFullRefresh:true`，前端必须重新 GET 相关读模型。错误响应解析 `code`、可选 `failureCode` 和 `field`，不要按 `message` 分支。
@@ -120,6 +120,12 @@
 1. 选择整来源或连续的 `selectedLineIds`，发送 `orchestration.previewBasicLayout`。选择 `KaraokeDouble` 时显式带上 `smartAlignment`，勾选为 `true`，取消勾选为 `false`。其他预设省略此字段。
 2. 用 `basicLayoutResult.wouldChange` 判断是否可以套用。即使当前已经是双行，重算或归零水平偏移也可能产生变化。切换开关、预设或范围后，丢弃旧预演并重新请求。
 3. 使用相同的预设、范围、开关和工程修订发送 `orchestration.applyBasicLayout`。若修订已过期，刷新后重新预演。收到 `MeasurementFailed` 时工程保留原状，可重试测量。
+
+### 4.4 自动分段与槽位保留
+
+1. 从编排读模型读取来源的 `program.paragraphs`，`null` 表示关闭。发送 `orchestration.setParagraphs` 时指定 `branchId`，启用时传完整的 `paragraphs`，例如 `{"gapThresholdUs":"8000000","leadUs":"500000"}` 表示停唱满 8 秒分段、段首提前 0.5 秒。关闭时显式传 `null`。
+2. 通过 `orchestration.setSlotAnimation` 设置目标容器的完整调度策略。选用 `retentionPolicy: "UntilSlotReplacement"` 后，已唱完的行保留至同槽替换或段尾。其他字段沿用当前读值。
+3. 收到回执后按新修订刷新编排和预览。打轴或分段改变了上下槽归属时，可重新套用卡拉 OK 双行智能对齐以更新水平偏移。
 
 ## 5. 预览、候选与同帧测量
 

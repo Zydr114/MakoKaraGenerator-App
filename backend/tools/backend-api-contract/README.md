@@ -7,7 +7,7 @@
 - Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
 - 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。
 - 工程 Schema 39 持久化 `composition.motionBlur`。`composition.setMotionBlur` 支持撤销，导出请求中的 `motionBlur` 只影响本次任务。
-- 当前合同包含 **116 个路径、131 个显式方法、764 个 schema 和 105 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
+- 当前合同包含 **116 个路径、131 个显式方法、767 个 schema 和 106 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
 - `validate.py` 校验 OpenAPI 3.1、全部内部 `$ref`、Draft 2020-12 schema、全量正反例和五个产物 SHA-256。工具支持 `--http-log` 和 `--report`。
 
 ## 检查当前合同

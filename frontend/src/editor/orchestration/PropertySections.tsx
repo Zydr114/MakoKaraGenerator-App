@@ -308,7 +308,9 @@ export function SlotAnimationSection(props: { node: OrchestrationNode; animation
         {pick('conflictPolicy', '已满时', CONFLICT_POLICY_OPTIONS, true)}
         {pick('retentionPolicy', '保留到', retention, true)}
       </div>
-      {a.retentionPolicy === 'UntilSlotReplacement' && <Note>唱完的歌词保留到同一槽位换句。段尾剩下的歌词一起退场。</Note>}
+      {a.retentionPolicy === 'UntilSlotReplacement' && (
+        <Note>唱完的歌词保留到同槽换句，段尾一起退场。达到同屏上限时，最早唱完的歌词先让位。</Note>
+      )}
     </Group>
   );
 }
@@ -347,7 +349,7 @@ export function ParagraphFields({ program, actions }: { program: OrchestrationPr
         </div>
       )}
       <Note>{actions.supportsParagraphs
-        ? '停唱达到阈值后，新段从第一个槽位开始。仅影响轮换布局，手动片段保持不变。'
+        ? '停唱达到阈值后，新段从首槽开始，可提前显示首句。仅影响轮换布局，手动片段保持不变。'
         : '后端没有开放自动分段。'}</Note>
     </>
   );

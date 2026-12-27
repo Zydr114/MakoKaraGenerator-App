@@ -163,9 +163,29 @@ SDK 2.2 的跨版本回归见[三档效果包同屏与重放](../../backend/test
 | 变更风险 | 最小定位路径 |
 | --- | --- |
 | 公开接口、分析器或编译键漂移 | [公开 API 快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/SdkV2PublicSurfaceSnapshotTests.cs)、[纯度](../../backend/tests/MakoKaraGenerator.Scripting.Tests/ScriptV2PurityAnalyzerTests.cs)、[共享编译](../../backend/tests/MakoKaraGenerator.Scripting.Tests/SharedCompilationTests.cs) |
+| 文字切片的描边、阴影与辉光被截断 | [外扩网格与预算](../../backend/tests/MakoKaraGenerator.Scripting.Tests/MeshFragmentsPaddedTests.cs)、[弯曲切片的普通和透明帧](../../backend/tests/MakoKaraGenerator.Rendering.Tests/PaddedTextReplacementTests.cs) |
+| 透明输出缺失背景媒体后材质报越界 | [作者输出和宿主回退的覆盖检查](../../backend/tests/MakoKaraGenerator.Rendering.Tests/MaterialCoverageTests.cs)、[多层描边](../../backend/tests/MakoKaraGenerator.Rendering.Tests/MixedEffectPackageTests.ProductionMaterials.cs) |
 | Warp 破坏注音、连字、扫字或透明像素 | [Warp 像素](../../backend/tests/MakoKaraGenerator.Rendering.Tests/WarpPixelRenderingTests.cs)、[分区](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TextPartitionTests.cs) |
 | 随机跳转、历史锚点、粒子预算 | [跳转与音频](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2RandomAndAudioInputTests.cs)、[锚点](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2FinalAnchorTests.cs)、[采样边界](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2ParticleBoundaryTests.Sampling.cs) |
 | 背景旁路、图绑定、材质归属 | [媒体样例](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2MediaSamplePackageTests.cs)、[材质](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2MaterialUniformPackageTests.cs)、[组图](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2GroupGraphPackageTests.cs) |
 | 宿主与传输变化 | [预览传输](../../backend/tests/MakoKaraGenerator.Backend.Server.Tests/PreviewTransportTests.SdkV2Backend.cs)、[Worker 测试](../../backend/tests/MakoKaraGenerator.Backend.Worker.Tests)、[导出测试](../../backend/tests/MakoKaraGenerator.Export.Tests) |
 
 [随仓库夹具](../../backend/tests/Fixtures/ScriptEffectsV2)用于自动化回归。真实包兼容性还需在独立的官方样例仓库固定归档与修订。[规模边界](../style-reference/script-sdk-v2.md)见参考第 19 节。区分每次写入、同帧累计、准备内存、GPU 峰值和历史查询成本。测试存在不代表已在目标设备执行，GPU 用例须记录设备、驱动和跳过项。
+
+### 多样本像素差异的复现
+
+[冻结快门重放](../../backend/tests/MakoKaraGenerator.Rendering.Tests/FrozenShutterReplayTests.cs)先求值并固定每帧的 8 个子样本，关闭脚本会话后，按不同请求顺序重复绘制。比较对象是编码前的预乘 BGRA 字节。常规 CPU 用例检查重放不会再次求值。外部包压力测试仅在显式提供受信任的归档与字体时执行。
+
+在 `backend/` 目录运行，`KAIRO` 和 `DEVKIT` 分别指向真实包工作区及 DevKit 根目录。
+
+```bash
+MAKO_REPLAY_RIDGES="$KAIRO/studios/tide/build/ridges/ridges.mkfx" \
+MAKO_REPLAY_FONT="$DEVKIT/src/MkfxCli/Assets/NotoSerifCJK-Regular.ttc.br" \
+MAKO_REPLAY_DEVICES=2 dotnet test tests/MakoKaraGenerator.Rendering.Tests -c Release \
+  -p:MakoMediaPresentationEnabled=false --filter FullyQualifiedName~FrozenShutterReplayTests \
+  --logger 'console;verbosity=detailed'
+```
+
+每个设备会话渲染五个时刻的普通和透明输出，各重复 12 遍。首批 10 帧作为基准，两个会话共比较 230 对。任一字节不同即失败。记录包修订、字体、设备、首次差异坐标和样本时刻，保留无快门及无包对照。
+
+在 Linux 的 Radeon 880M 上，SDK 2.10 验证期间曾在相同冻结输入下观察到偶发差异。这条证据已排除该次重放重新执行脚本以及 PNG 编码的影响，具体渲染原因仍待定位。单次全部一致不能证明问题消失。调整 GPU 刷新位置时，同时检查组内重放、与未改基准的像素差异和帧耗时。

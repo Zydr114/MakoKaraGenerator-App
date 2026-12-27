@@ -463,6 +463,26 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
 
   const mountStage = (...args: Parameters<typeof stageHarness>) => stageHarness(...args).host;
 
+  it('末拍已有导入时间就不再提示收尾，估算、缺终点、无效和正在打拍仍各有标记', () => {
+    const { host, render, state } = stageHarness(true, false);
+    const line = state.lines[0]!;
+    const ending = (status: 'imported' | 'estimated' | 'invalid' | undefined, open = false, timed = true) => {
+      const tokens = [line.tokens[0]!, { ...line.tokens[1]!, startUs: 10, ...(timed ? { endUs: 100 } : {}), ...(status && { status }) }];
+      const lines = [{ ...line, tokens }];
+      render({
+        state: { ...state, lines, linesByBranch: { main: lines }, selection: { lineId: 'L1', tokenId: 'T0' } },
+        openBeat: open ? { branchId: 'main', lineId: 'L1', tokenId: 'T1' } : null,
+      });
+      return host.querySelectorAll<HTMLElement>('.st-dot')[1]!;
+    };
+    expect(ending('imported').title).toBe('已导入收尾时间');
+    expect(ending(undefined).classList.contains('dot-closed')).toBe(true);
+    expect(ending('estimated').classList.contains('dot-estimated')).toBe(true);
+    expect(ending('imported', false, false).classList.contains('dot-phrase-hint')).toBe(true);
+    expect(ending('invalid').classList.contains('dot-invalid')).toBe(true);
+    expect(ending('imported', true).classList.contains('dot-live')).toBe(true);
+  });
+
   it('复用未选中的打轴行时，仍同步行号、前后位置、回听状态、伴随翻译与演唱者', () => {
     const { host, render, state } = stageHarness(true, true, true);
     const row = () => host.querySelector<HTMLElement>('[data-stage-line="L1"]')!;

@@ -1700,8 +1700,8 @@ function BeatIndicatorDot(props: {
     );
   }
   if (isPhraseEnd) {
-    if (timed && (status === 'edited' || status === 'confirmed')) {
-      return <span className="st-dot dot-closed" title="已收尾">✓</span>;
+    if (timed && status !== 'missing') {
+      return <span className="st-dot dot-closed" title={status === 'imported' ? '已导入收尾时间' : '已收尾'}>✓</span>;
     }
     return <span className="st-dot dot-phrase-hint" title="此处唱完要收尾">○</span>;
   }

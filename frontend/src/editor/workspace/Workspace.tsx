@@ -380,6 +380,16 @@ export function Workspace(props: {
     [clearOpenBeat, session],
   );
 
+  const handleModePointerPress = useCallback((next: LyricsWorkMode, target: Element) => {
+    if (next === 'quickEdit') return;
+    // 鼠标切模式后可直接打拍或逐帧微调。退出全文快编时要等舞台重新挂载。
+    const returnToStage = () => {
+      if (target.parentElement?.contains(document.activeElement)) stageRootRef.current?.focus({ preventScroll: true });
+    };
+    if (stageRootRef.current) returnToStage();
+    else requestAnimationFrame(returnToStage);
+  }, []);
+
   const handleUpdatePrefs = useCallback((patch: Partial<TimingPreferences>) => {
     setPrefs(updateTimingPreferences(patch));
     if ('keymapOverrides' in patch) {
@@ -1256,6 +1266,7 @@ export function Workspace(props: {
             state={paneDocState}
             mode={mode}
             onModeChange={handleModeChange}
+            onModePointerPress={handleModePointerPress}
             selectedLine={paneSelectedLine}
             dictStatus={dictStatus}
             englishDictReady={englishDictReady}

@@ -118,6 +118,7 @@ async function dispatchKey(page, key, opts = {}) {
     key,
     code: opts.code ?? (key.length === 1 ? `Key${key.toUpperCase()}` : key),
     modifiers,
+    ...(opts.keyCode ? { windowsVirtualKeyCode: opts.keyCode } : {}),
     ...(opts.text ? { text: opts.text } : {}),
   });
   await page.send('Input.dispatchKeyEvent', {
@@ -125,6 +126,7 @@ async function dispatchKey(page, key, opts = {}) {
     key,
     code: opts.code ?? (key.length === 1 ? `Key${key.toUpperCase()}` : key),
     modifiers,
+    ...(opts.keyCode ? { windowsVirtualKeyCode: opts.keyCode } : {}),
   });
 }
 
@@ -167,6 +169,23 @@ try {
     'Ghost 伴随预览层：同屏展示中文翻译伴随行「晨光」',
   );
   await snapshot(page, 'stage');
+
+  await page.eval(`document.querySelector('.lyrics-toolbar .seg-btn[aria-checked="true"]').focus()`);
+  for (const [direction, label] of [['ArrowRight', '编辑'], ['ArrowLeft', '打轴']]) {
+    await dispatchKey(page, direction);
+    await page.waitFor(`document.activeElement?.textContent === '${label}'`, `方向键移到「${label}」`, 5000);
+    await dispatchKey(page, ' ', { code: 'Space', keyCode: 32 });
+    await page.waitFor(`document.activeElement?.matches('.lyrics-toolbar .seg-btn[aria-checked="true"]')`, '空格选择并保留键盘焦点', 5000);
+  }
+  check(await rev() === 0 && await ui.exists(page, 'button', '播放', { scope: '.transport' }),
+    '键盘切换歌词模式不打拍、不播放，方向键可在模式间往返');
+
+  // 鼠标切换后直接微调或开拍，不能让单选按钮吃掉第一次按键。再次点击同一模式也一样。
+  for (const [label, mode] of [['编辑', 'edit'], ['编辑', 'edit'], ['打轴', 'timing']]) {
+    await ui.click(page, '.seg-btn', label, { scope: '.lyrics-toolbar' });
+    await page.waitFor(`document.activeElement === document.querySelector('.lyrics-stage-shell.mode-${mode}')`, `鼠标选择「${label}」后焦点回到舞台`);
+  }
+  check(true, '鼠标切换或重选歌词模式后可直接使用舞台按键');
 
   // 3. F2 原地悬浮注音框：罗马音实时预览 + Enter 采纳 + Shift+Enter 保留拉丁/拼音
   await ui.click(page, '.stage-tok.kind-content .st-base', '光');

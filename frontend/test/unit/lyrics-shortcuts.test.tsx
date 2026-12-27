@@ -51,7 +51,7 @@ async function toolbar(mode: 'timing' | 'edit', update = vi.fn()) {
   const state = { lines: [], summary: { isReadOnly: false } } as unknown as EditorState;
   await act(async () => {
     root.render(
-      <LyricsToolbar session={session} state={state} mode={mode} onModeChange={noop} selectedLine={undefined}
+      <LyricsToolbar session={session} state={state} mode={mode} onModeChange={noop} onModePointerPress={noop} selectedLine={undefined}
         dictStatus={{ installed: false, backend: 'none' }} furiganaBusy={false} languages={{}} onLanguage={noop}
         onApplyPhonetics={noop} prefs={prefs} feedback={new TapFeedback()} onUpdatePrefs={update}
         unannotatedSpots={[{ lineId: '1', lineIndex: 0, surface: '星', reason: 'oov' }]}

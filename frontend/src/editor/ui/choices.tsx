@@ -126,6 +126,8 @@ export function Segmented<T extends string>(props: {
   value: T;
   options: readonly ChoiceOption<T>[];
   onChange: (value: T) => void;
+  /** 仅在实际指针按下并释放后调用。键盘和辅助技术仍由单选组管理焦点。 */
+  onPointerPress?: (value: T, target: Element) => void;
   size?: 'sm' | 'md';
   disabled?: boolean;
   /** 撑满所在宽度，各段等分。 */
@@ -146,7 +148,12 @@ export function Segmented<T extends string>(props: {
       className={cls('seg', props.size === 'sm' && 'sm', props.stretch && 'stretch', props.className)}
     >
       {props.options.map((option) => (
-        <ToggleButton key={option.value} id={option.value} isDisabled={!!option.disabled} className="seg-btn">
+        <ToggleButton key={option.value} id={option.value} isDisabled={!!option.disabled} className="seg-btn"
+          onPress={event => {
+            if (event.pointerType === 'mouse' || event.pointerType === 'touch' || event.pointerType === 'pen') {
+              props.onPointerPress?.(option.value, event.target);
+            }
+          }}>
           {({ isSelected }) => (
             <>
               {isSelected ? <Icon name="check" /> : option.icon && <Icon name={option.icon} />}

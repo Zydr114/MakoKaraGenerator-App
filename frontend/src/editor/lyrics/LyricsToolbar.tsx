@@ -61,6 +61,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   state: EditorState;
   mode: LyricsWorkMode;
   onModeChange: (mode: LyricsWorkMode) => void;
+  onModePointerPress: (mode: LyricsWorkMode, target: Element) => void;
   selectedLine: EditorLine | undefined;
   dictStatus: DictCacheStatus;
   englishDictReady?: boolean;
@@ -147,12 +148,14 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   };
 
   return (
-    <header className="lyrics-toolbar" role="toolbar" aria-label="歌词工作区工具栏">
+    // 嵌在 role="toolbar" 中的 React Aria 分段按钮会将方向键交给父级。这里各组独立导航。
+    <div className="lyrics-toolbar" role="group" aria-label="歌词工作区工具栏">
       <Segmented<LyricsWorkMode>
         label="歌词模式"
         size="sm"
         value={mode}
         onChange={onModeChange}
+        onPointerPress={props.onModePointerPress}
         options={[
           { value: 'timing', label: '打轴', icon: 'ads_click' },
           { value: 'edit', label: '编辑', icon: 'edit' },
@@ -449,6 +452,6 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
           )}
         </div>
       )}
-    </header>
+    </div>
   );
 });

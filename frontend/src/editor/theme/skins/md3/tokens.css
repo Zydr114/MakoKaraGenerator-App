@@ -24,6 +24,7 @@
   --radius-tree: 999px;
   --radius-track: 999px;
   --radius-panel: 16px;
+  --radius-panel-inset: calc(var(--radius-panel) - 4px);
   --radius-row: 12px;
   --radius-field: 8px;
   --radius-tag: 6px;

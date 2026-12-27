@@ -54,7 +54,7 @@
 }
 .home.is-dragging .home-main::after {
   border: 2px dashed var(--primary);
-  border-radius: calc(var(--radius-panel) - 4px);
+  border-radius: var(--radius-panel-inset);
 }
 .home-head h2 {
   font-size: var(--fs-title);

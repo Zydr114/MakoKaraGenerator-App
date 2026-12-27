@@ -51,8 +51,8 @@ function violations(layer: string, rules: LayerRules): string[] {
   return result;
 }
 
-// 界面改版（§2.1）：React Aria Components 与 material-color-utilities。
-const UI_PACKAGES = (target: string) => /^(react|react-dom|react-aria-components|@material\/material-color-utilities)(\/|$)/.test(target);
+// Material 调色依赖仅允许 MD3 自己的方案实现使用。
+const UI_PACKAGES = (target: string) => /^(react|react-dom|react-aria-components)(\/|$)/.test(target);
 /** 源码与样式表达式编辑器分别按需加载，外部包按入口精确放行。 */
 const CODE_EDITOR = 'editor/library/SourceEditor.tsx';
 const EXPRESSION_EDITOR = 'editor/library/StyleExpressionEditor.tsx';
@@ -76,6 +76,7 @@ const TIMELINE_PACKAGES = (target: string, file: string) =>
     target === '@use-gesture/react');
 const EDITOR_PACKAGES = (target: string, file: string) =>
   UI_PACKAGES(target) ||
+  (file === 'editor/theme/skins/md3/scheme.ts' && target === '@material/material-color-utilities') ||
   PHONETICS_PACKAGES(target, file) ||
   AUDIO_ANALYSIS_PACKAGES(target, file) ||
   TIMELINE_PACKAGES(target, file) ||
@@ -95,6 +96,23 @@ describe('依赖边界', () => {
 
   it('src/editor 只依赖自身、client、protocol 与 UI 包，不依赖 console', () => {
     expect(violations('editor', { allowed: ['editor', 'client', 'protocol'], packages: EDITOR_PACKAGES, tsx: true })).toEqual([]);
+  });
+
+  it('业务组件只能使用主题公共入口，不能直接引用风格实现或布局分片', () => {
+    const invalid: string[] = [];
+    for (const file of files(join(SRC, 'editor'))) {
+      const source = relative(SRC, file).split(sep).join('/');
+      if (source.startsWith('editor/theme/')) continue;
+      for (const target of imports(file)) {
+        if (!target.startsWith('.')) continue;
+        const path = relative(SRC, resolve(file, '..', target)).split(sep).join('/');
+        if (/^editor\/theme\/(skins|layout)\//.test(path) ||
+            (target.endsWith('.css') && !/^editor\/theme\/[^/]+\.css$/.test(path))) {
+          invalid.push(`${source} → ${target}`);
+        }
+      }
+    }
+    expect(invalid).toEqual([]);
   });
 
   it('源码和样式表达式编辑器只被动态 import（CodeMirror 不进首屏分块）', () => {

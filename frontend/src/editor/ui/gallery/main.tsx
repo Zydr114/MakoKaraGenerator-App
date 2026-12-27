@@ -478,7 +478,7 @@ function Gallery() {
       <Sheet
         open={sheet}
         onClose={() => setSheet(false)}
-        title="工程设置"
+        title="属性面板示例"
         headerActions={<IconButton icon="history" label="历史" />}
         toolbar={
           <Tabs

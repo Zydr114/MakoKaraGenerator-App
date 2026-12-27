@@ -41,7 +41,7 @@ export interface AppBarProps {
 
 /**
  * 顶栏（界面改版 §2.5）：取代原来的顶栏加导航栏。
- * 有工程时：标志（回首页）、工程名菜单、保存状态、页面（歌词、编排、外观）、样式库；右侧状态胶囊、撤销重做、工程设置、
+ * 有工程时：标志（回首页）、工程名菜单、工程设置、保存状态、页面（歌词、编排、外观）、样式库；右侧状态胶囊、撤销重做、
  * 应用设置、保存、导出视频。没有工程时：标志加应用名、样式库、状态胶囊、应用设置、关于。导出页：返回编辑加标题。
  */
 export function AppBar(props: AppBarProps) {
@@ -153,6 +153,7 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
           </MenuItem>
         </Menu>
       </MenuTrigger>
+      <IconButton icon="tune" label="工程设置" aria-haspopup="dialog" onPress={props.onProjectSettings} />
       <SaveState readOnly={summary.isReadOnly} dirty={summary.isDirty} />
       <nav className="pages" aria-label="页面">
         {EDIT_PAGES.map((p) => {
@@ -176,7 +177,6 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
       <StatusChip store={props.renderDevice} connection={props.connection} />
       <IconButton icon="undo" label="撤销" isDisabled={!summary.canUndo || busy} onPress={() => void session.undo()} />
       <IconButton icon="redo" label="重做" isDisabled={!summary.canRedo || busy} onPress={() => void session.redo()} />
-      <IconButton icon="tune" label="工程设置" onPress={props.onProjectSettings} />
       <IconButton icon="settings" label="应用设置" onPress={props.onAppSettings} />
       <span className="vsep" />
       <Button aria-label="保存工程" isDisabled={busy || summary.isReadOnly} onPress={() => void run(() => props.onSave())}>

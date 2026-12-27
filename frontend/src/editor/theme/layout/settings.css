@@ -1,12 +1,27 @@
-/* 工程设置面板（界面改版批 3，稿件 #project-settings）。分组、键值列表和按钮排的通用样式在 overlays.css。 */
+/* 工程设置弹窗。标题和操作固定，窗口较窄时两列合为一列。 */
 
-.project-settings .sbody {
-  gap: 20px;
+.dialog.project-settings {
+  width: min(880px, 100%);
+  max-height: calc(100dvh - 48px);
 }
-
-/* 面板顶部的一句说明，紧贴标题 */
-.settings-intro {
-  margin: -6px 0 -6px;
+.project-settings .dbody {
+  padding-block: 8px 24px;
+  scroll-padding-block: 8px;
+}
+.settings-groups {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: 20px 32px;
+}
+.settings-column {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.settings-facts {
+  padding: 10px 14px;
 }
 
 /* 背景媒体：缩略图在左，名称、规格和操作在右 */

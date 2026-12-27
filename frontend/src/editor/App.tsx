@@ -35,7 +35,7 @@ const LazyExportPage = retryableLazy(() => import('./export/ExportPage').then((m
 const LazyLibraryPage = retryableLazy(() => import('./library/LibraryPage').then((m) => ({ default: m.LibraryPage })));
 const LazyMarketPage = retryableLazy(() => import('./market/MarketPage').then((m) => ({ default: m.MarketPage })));
 
-const LazySettingsDrawer = retryableLazy(() => import('./settings/SettingsDrawer').then((m) => ({ default: m.SettingsDrawer })));
+const LazyProjectSettingsDialog = retryableLazy(() => import('./settings/ProjectSettingsDialog').then((m) => ({ default: m.ProjectSettingsDialog })));
 const LazyAppSettings = retryableLazy(() => import('./shell/AppSettings').then((m) => ({ default: m.AppSettings })));
 const LazyAboutDialog = retryableLazy(() => import('./shell/AboutDialog').then((m) => ({ default: m.AboutDialog })));
 const LazyDeepLinkInstallDialog = retryableLazy(() => import('./market/DeepLinkInstallDialog').then((m) => ({ default: m.DeepLinkInstallDialog })));
@@ -52,6 +52,7 @@ export function App() {
   const [homeMessage, setHomeMessage] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<SettingsGroup>();
+  const settingsTrigger = useRef<HTMLElement | null>(null);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [appSettingsTab, setAppSettingsTab] = useState<AppSettingsTab>();
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -256,9 +257,17 @@ export function App() {
   };
 
   const openSettings = (focus?: SettingsGroup) => {
+    settingsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSettingsFocus(focus);
     setSettingsOpen(true);
   };
+
+  // 首次打开会从加载占位弹窗切到设置弹窗，关闭时 React Aria 可能已找不到原入口。
+  useEffect(() => {
+    if (settingsOpen) return;
+    if (document.activeElement === document.body) settingsTrigger.current?.focus({ preventScroll: true });
+    settingsTrigger.current = null;
+  }, [settingsOpen]);
 
   const openAppSettings = (tab?: AppSettingsTab) => {
     setAppSettingsTab(tab);
@@ -296,7 +305,7 @@ export function App() {
     }
   };
 
-  /** 导出页的修复入口：设置面板的某一组，或歌词页的某一句（离开导出页，任务不停）。 */
+  /** 导出页的修复入口：工程设置弹窗的某一组，或歌词页的某一句（离开导出页，任务不停）。 */
   const fix = (target: CheckFix) => {
     if (!session) return;
     if (target.kind === 'settings') {
@@ -442,8 +451,8 @@ export function App() {
         </SharedPreviewProvider>
       </main>
       {session && settingsOpen && (
-        <LazyDialogBoundary label="工程设置" onClose={() => setSettingsOpen(false)} onRetry={LazySettingsDrawer.reload}>
-          <LazySettingsDrawer.Component key={session.projectSessionId} session={session} open={settingsOpen} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />
+        <LazyDialogBoundary label="工程设置" onClose={() => setSettingsOpen(false)} onRetry={LazyProjectSettingsDialog.reload}>
+          <LazyProjectSettingsDialog.Component key={session.projectSessionId} session={session} open={settingsOpen} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />
         </LazyDialogBoundary>
       )}
       {appSettingsOpen && (

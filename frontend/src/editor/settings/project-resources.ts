@@ -1,4 +1,4 @@
-// 工程资源清单与背景缩略图（W5 设计 §2.5）：设置面板和导出页的准备检查共用。
+// 工程资源清单与背景缩略图（W5 设计 §2.5）：工程设置弹窗和导出页的准备检查共用。
 
 import { useEffect, useState } from 'react';
 import { BackendError } from '../../client';

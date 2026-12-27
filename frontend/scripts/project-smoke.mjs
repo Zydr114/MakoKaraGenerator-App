@@ -152,7 +152,7 @@ async function dropAsset(page, label, path) {
   }
 }
 
-/** 设置面板里某一项（dt）的取值。 */
+/** 设置弹窗里某一项（dt）的取值。 */
 const settingsFact = (group, label) =>
   `[...document.querySelectorAll('[data-group="${group}"] .settings-facts > div')].find((d) => d.querySelector('dt')?.textContent === ${JSON.stringify(label)})?.querySelector('dd')?.textContent`;
 
@@ -163,7 +163,7 @@ async function snapshot(page, suffix) {
 }
 
 const lineCount = `document.querySelectorAll('.line-list [role=row]').length`;
-const settingsOpen = `!!document.querySelector('.project-settings:not([data-exiting])')`;
+const settingsOpen = `!!document.querySelector('.dialog.project-settings:not([data-exiting])')`;
 const settingsClosed = `!document.querySelector('.project-settings')`;
 /** 等下拉框显示 text（设置在修订变化之后才重新读回来）；超时返回 false。 */
 const selectShows = (page, label, text, scope) =>
@@ -240,13 +240,36 @@ try {
   await page.waitFor(`!document.querySelector('.no-audio-bar') && !!document.querySelector('.transport-time')`, '选择音频后出现播放控制', 90_000);
   check(true, '从底部“选择音频…”换入音频，出现播放控制与时间轴');
 
+  check(await page.eval(uiJs(`
+    const buttons = __ui.all('button', null, false, '.app-bar');
+    const menu = __ui.find('button', '工程菜单', true, '.app-bar');
+    const settings = __ui.all('button', '工程设置', false, '.app-bar');
+    return menu && settings.length === 1 && buttons[buttons.indexOf(menu) + 1] === settings[0]
+      && !!__ui.find('button', '应用设置', false, '.app-bar');
+  `)), '工程设置紧跟工程名菜单，应用设置仍有独立入口');
   await ui.click(page, 'button', '工程设置');
   await page.waitFor(settingsOpen, '打开工程设置');
+  check(await ui.read(page, 'dialog', '工程设置', `
+    const box = el.getBoundingClientRect();
+    return Math.abs(box.left + box.right - innerWidth) < 2 && Math.abs(box.top + box.bottom - innerHeight) < 2;
+  `), '工程设置弹窗在窗口中居中');
   await ui.fill(page, '名称', `${projectName} 改`, { scope: '.project-settings', enter: true });
   await page.waitFor(`document.querySelector('.project-name')?.textContent === ${JSON.stringify(`${projectName} 改`)}`, '改名生效', 20_000);
   check(await page.eval(`document.querySelector('.audio-file')?.textContent === '冒烟音频.wav'`), '设置里改名一条历史；音频显示本次上传的文件名');
+  await ui.clickInDialog(page, '撤销');
+  await page.waitFor(`document.querySelector('.project-name')?.textContent === ${JSON.stringify(projectName)}`, '撤销改名');
+  await ui.clickInDialog(page, '重做');
+  await page.waitFor(`document.querySelector('.project-name')?.textContent === ${JSON.stringify(`${projectName} 改`)}`, '重做改名');
+  for (const type of ['keyDown', 'keyUp']) {
+    await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  await page.waitFor(settingsClosed, '重做按钮停用后仍可用 Esc 关闭工程设置', 5000);
+  await page.waitFor(`document.activeElement?.getAttribute('aria-label') === '工程设置'`, '焦点回到工程设置按钮', 5000);
+  check(true, '撤销和重做到最后一步后，Esc 关闭弹窗并将焦点还给入口');
 
   // 3. 背景图片：适配、移除、撤销
+  await ui.click(page, 'button', '工程设置');
+  await page.waitFor(settingsOpen, '再次打开工程设置');
   const revisionOf = `Number(${revision})`;
   await setFile(page, '选择图片或视频…', pngPath);
   await page.waitFor(`!!document.querySelector('img.background-thumb')`, '背景缩略图', 60_000);
@@ -255,10 +278,10 @@ try {
   await page.waitFor(`${revisionOf} === ${beforeFit + 1}`, '改适配方式');
   await ui.click(page, 'button', '移除', { scope: '[data-group="background"]' });
   await page.waitFor(`!document.querySelector('img.background-thumb') && ${revisionOf} === ${beforeFit + 2}`, '移除背景媒体');
-  // 面板是模态的，用面板标题栏里的撤销
+  // 使用弹窗标题栏里的撤销
   await ui.click(page, 'button', '撤销', { scope: '.project-settings' });
   await page.waitFor(`!!document.querySelector('img.background-thumb')`, '撤销后背景回来', 30_000);
-  check(await selectShows(page, '适配方式', '铺满', '.project-settings'), '背景图片：选择、改适配（一条历史）、移除、在面板里撤销后恢复为“铺满”');
+  check(await selectShows(page, '适配方式', '铺满', '.project-settings'), '背景图片：选择、改适配（一条历史）、移除、在弹窗里撤销后恢复为“铺满”');
   await snapshot(page, 'settings');
   await closeSettings(page);
 
@@ -324,6 +347,7 @@ try {
   await page.waitFor(`${check$('duration')} === 'block'`, '撤销确认时长');
   await ui.click(page, 'button', '去设置', { scope: '[data-check="duration"]' });
   await page.waitFor(settingsOpen, '修复入口打开工程设置');
+  await page.waitFor(`!!document.querySelector('.project-settings [data-group="duration"].settings-group-focus')`, '高亮输出时长分组');
   await ui.click(page, 'button', '按音频时长', { scope: '[data-group="duration"]' });
   await page.waitFor(`${check$('duration')} === 'ok'`, '输出时长确定', 20_000);
   await closeSettings(page);
@@ -423,7 +447,7 @@ try {
   await page.waitFor(`!!document.querySelector('.no-audio-bar') && !document.querySelector('.timeline')`, '移除音频后时间轴消失', 60_000);
   await ui.click(page, 'button', '撤销', { scope: '.project-settings' });
   await page.waitFor(`!document.querySelector('.no-audio-bar') && !!document.querySelector('.timeline') && ${settingsFact('audio', '时长')} === ${JSON.stringify(durationAfter)}`, '撤销后音频回来', 120_000);
-  check(true, '移除音频（先确认）后时间轴消失、底部显示“还没有音频”；在面板里撤销后音频和时间轴回来');
+  check(true, '移除音频（先确认）后时间轴消失、底部显示“还没有音频”；在弹窗里撤销后音频和时间轴回来');
   await closeSettings(page);
   await closeCurrentProject(page);
 

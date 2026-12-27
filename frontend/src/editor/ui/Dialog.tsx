@@ -72,7 +72,7 @@ export function DialogSteps(props: { steps: readonly string[]; current: number }
   );
 }
 
-/** 右侧面板：工程设置、应用设置、管理来源。 */
+/** 应用设置、管理来源等共用的右侧面板。 */
 export function Sheet(props: {
   open: boolean;
   onClose: () => void;

@@ -137,7 +137,7 @@ describe('依赖边界', () => {
       'ExportPage',
       'LibraryPage',
       'MarketPage',
-      'SettingsDrawer',
+      'ProjectSettingsDialog',
       'AppSettings',
       'AboutDialog',
       'DeepLinkInstallDialog',
@@ -154,13 +154,13 @@ describe('依赖边界', () => {
     const badSample = [
       "import { Workspace } from './workspace/Workspace';",
       "import { LibraryPage, type LibrarySection } from './library/LibraryPage';",
-      "import { SettingsDrawer } from './settings/SettingsDrawer';",
+      "import { ProjectSettingsDialog } from './settings/ProjectSettingsDialog';",
       "import { lookupStaticKanjiReadings } from './kanji-readings';",
     ].join('\n');
     expect([...badSample.matchAll(LAZY_STATIC_IMPORTER)].map((m) => m[1] ?? m[2])).toEqual([
       './workspace/Workspace',
       './library/LibraryPage',
-      './settings/SettingsDrawer',
+      './settings/ProjectSettingsDialog',
       './kanji-readings',
     ]);
     const okSample = [

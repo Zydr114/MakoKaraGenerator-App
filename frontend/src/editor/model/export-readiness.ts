@@ -12,7 +12,7 @@ export type CheckLevel = 'ok' | 'info' | 'warning' | 'block';
 
 export type SettingsGroup = 'project' | 'canvas' | 'background' | 'audio' | 'duration';
 
-/** 修复入口：设置面板的某一组，或歌词页的某一句（有字的问题时选中第一个有问题的字）。 */
+/** 修复入口：工程设置弹窗的某一组，或歌词页的某一句（有字的问题时选中第一个有问题的字）。 */
 export type CheckFix =
   | { kind: 'settings'; group: SettingsGroup }
   | { kind: 'lyrics'; branchId: string; lineId: string; tokenId?: string }

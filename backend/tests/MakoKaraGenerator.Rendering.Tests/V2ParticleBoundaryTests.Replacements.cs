@@ -24,7 +24,7 @@ public sealed partial class V2ParticleBoundaryTests
                 {{visual}}
             }
         }
-        """, ["visuals.replacement", "visuals.textSurface"], targets, "2.9.0");
+        """, ["visuals.replacement", "visuals.textSurface"], targets);
 
     [Fact]
     public async Task ReplacementTransactionArbitratesEachUnitAndReplaysAfterSeek()

@@ -23,27 +23,10 @@ public sealed class EffectOptionalRequirementTests
     [InlineData("cluster.opacity", "cluster")]
     [InlineData("line.opacity", "line")]
     [InlineData("timeline.events.v2", "tokenFamily")]
-    public void SDK22新增能力严格按清单次版本启用且旧档可选分支受限(string capability, string target)
+    public void 当前版本可选能力通过验证后授予对应输出(string capability, string target)
     {
-        foreach (string version in new[] { "2.0.9", "2.1.9" })
-        {
-            var exception = Assert.Throws<EffectPackageException>(() => SdkV2PackageFixture.Contents(manifest =>
-            {
-                manifest["sdkVersion"] = version;
-                manifest["requires"]!.AsArray().Add(capability);
-            }));
-            Assert.Equal("PackageCapabilityUnsupported", exception.Code);
-        }
-
-        EffectControllerDefinition Controller(string version) => Assert.Single(Read(capability, manifest =>
-        {
-            manifest["sdkVersion"] = version;
-            manifest["exports"]![0]!["outputs"]![1]!["target"] = target;
-        }).Controllers);
-        var previous = Controller("2.1.9");
-        Assert.DoesNotContain(capability, previous.Capabilities);
-        Assert.Equal("scale", Assert.Single(previous.Outputs).Id);
-        var current = Controller("2.2.0");
+        var current = Assert.Single(Read(capability, manifest =>
+            manifest["exports"]![0]!["outputs"]![1]!["target"] = target).Controllers);
         Assert.Contains(capability, current.Capabilities);
         Assert.Equal(2, current.Outputs.Length);
     }

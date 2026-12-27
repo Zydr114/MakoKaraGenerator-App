@@ -16,7 +16,7 @@ public sealed class PackageProjectSnapshotCodecTests
     {
         var files = EffectPackageFixture.Files(); var manifest = EffectPackageFixture.Manifest(files);
         manifest["packageVersion"] = EffectPackageProfiles.V2.PackageVersion;
-        manifest["sdkVersion"] = "2.0.7";
+        manifest["sdkVersion"] = "2.10.7";
         manifest["shaderProfile"] = EffectPackageProfiles.V2.ShaderProfile;
         manifest["requires"] = new JsonArray("token.affine");
         manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 };
@@ -25,7 +25,7 @@ public sealed class PackageProjectSnapshotCodecTests
         var source = PackageSnapshotContractFixture.Fingerprint(StaticSnapshotFixture.Create() with { Effects = new([package], []) });
         byte[] encoded = PackageProjectSnapshotCodec.Encode(source);
         var restored = Assert.Single(PackageProjectSnapshotCodec.Decode(encoded).Effects.Packages);
-        Assert.Equal(package.Profile, restored.Profile); Assert.Equal("2.0.7", restored.Profile.SdkVersion);
+        Assert.Equal(package.Profile, restored.Profile); Assert.Equal("2.10.7", restored.Profile.SdkVersion);
         Assert.Equal(package.Revision, restored.Revision); Assert.Equal(package.Manifest.ToArray(), restored.Manifest.ToArray());
         Assert.True(PackageProjectSnapshotCodec.InspectResourceClosure(restored).IsValidated);
         Assert.Equal(encoded, PackageProjectSnapshotCodec.Encode(PackageProjectSnapshotCodec.Decode(encoded)));

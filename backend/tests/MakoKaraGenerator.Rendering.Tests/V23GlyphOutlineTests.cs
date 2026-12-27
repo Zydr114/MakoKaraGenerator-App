@@ -88,7 +88,7 @@ public sealed class V23GlyphOutlineTests
         var package = CreateControllerContents(script,
             granted ? ["geometry.outline", "line.exit", "cluster.opacity"] : ["line.exit", "cluster.opacity"],
             outputs: new JsonArray(Output("style", "StyleModulation", "cluster", "cluster.opacity")), lineExitUs: 400_000,
-            manifestChange: m => m["sdkVersion"] = "2.3.0");
+            manifestChange: m => m["sdkVersion"] = "2.10.0");
         static LyricLine Line(int i)
         {
             long t = i * 1_000_000L;

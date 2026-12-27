@@ -58,7 +58,7 @@ public sealed class V2TextOpacityPackageTests
     [InlineData("2.1.8")]
     public void 旧次版本不得声明新能力(string version)
     {
-        Assert.Equal("PackageCapabilityUnsupported", Assert.Throws<EffectPackageException>(() =>
+        Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
             Package("demo.old", version: version)).Code);
     }
 
@@ -80,7 +80,7 @@ public sealed class V2TextOpacityPackageTests
         });
     }
 
-    private static EffectPackageContents Package(string id, string? missing = null, string version = "2.2.0")
+    private static EffectPackageContents Package(string id, string? missing = null, string version = "2.10.0")
     {
         var files = EffectPackageFixture.Files();
         files["src/PackEffect.cs"] = Encoding.UTF8.GetBytes("""

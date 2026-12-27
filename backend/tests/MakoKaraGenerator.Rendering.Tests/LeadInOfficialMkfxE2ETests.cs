@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
@@ -360,8 +362,22 @@ public sealed class LeadInOfficialMkfxE2ETests
                 string current = Path.Combine(root, "packages", name);
                 // 断言针对 2.0 原包的默认参数。新版同名方向淡入默认原地，不能替代旧版上下位移夹具。
                 foreach (string path in new[] { Path.Combine(root, "archive", "legacy-packages", name), current, Path.Combine(current, "package") })
-                    if (File.Exists(Path.Combine(path, "manifest.json")))
+                {
+                    string manifestPath = Path.Combine(path, "manifest.json");
+                    if (!File.Exists(manifestPath)) continue;
+                    // 只迁移测试副本的声明。原包必须被应用拒绝，文件与摘要仍经正式读取器验证。
+                    var manifest = JsonNode.Parse(await File.ReadAllBytesAsync(manifestPath))!.AsObject();
+                    if (manifest["sdkVersion"]!.GetValue<string>() != "2.0.0")
                         return await EffectPackageStorage.ReadSupportedDirectoryAsync(path);
+                    var failure = await Assert.ThrowsAsync<EffectPackageException>(() => EffectPackageStorage.ReadSupportedDirectoryAsync(path));
+                    Assert.Equal("PackageProfileMismatch", failure.Code);
+                    manifest["sdkVersion"] = EffectPackageProfiles.V2.SdkVersion;
+                    var files = Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+                        .Where(file => file != manifestPath)
+                        .Select(file => KeyValuePair.Create(Path.GetRelativePath(path, file).Replace('\\', '/'),
+                            (ReadOnlyMemory<byte>)File.ReadAllBytes(file)));
+                    return EffectPackageContents.CreateSupported(JsonSerializer.SerializeToUtf8Bytes(manifest), files);
+                }
                 throw new FileNotFoundException($"官方样例仓库缺少 {name} 的清单。");
             }
         }

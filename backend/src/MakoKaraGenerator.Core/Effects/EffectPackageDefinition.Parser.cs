@@ -32,9 +32,6 @@ public sealed partial class EffectPackageDefinition
         var svgResources = EffectPackageSvgResources.Read(contents, cancellationToken);
         var exports = ImmutableArray.CreateBuilder<EffectExportDefinition>(); HashSet<string> ids = new(StringComparer.Ordinal); int index = 0;
         var parameterIds = parameters.Select(parameter => parameter.Id).ToHashSet(StringComparer.Ordinal);
-        // 旧档只允许在可选能力的主分支中描述新目标，完成静态校验后仍只向执行器交付回退输出。
-        bool allowClusterOpacity = EffectPackageProfiles.CapabilitiesFor(contents.Profile).Contains("cluster.opacity")
-            || contents.OptionalRequires.Any(static item => item.Capability == "cluster.opacity");
         foreach (var item in Array(json.RootElement.GetProperty("exports"), "exports"))
         {
             cancellationToken.ThrowIfCancellationRequested(); string path = "exports[" + index++ + "]";
@@ -52,7 +49,7 @@ public sealed partial class EffectPackageDefinition
             var references = Strings(item.GetProperty("parameters"), path + ".parameters");
             foreach (string reference in references)
                 if (!parameterIds.Contains(reference)) throw Error("PackageParameterMissing", path + ".parameters", "引用不存在的参数：" + reference);
-            var outputs = ReadOutputs(item.GetProperty("outputs"), kind, path + ".outputs", allowClusterOpacity, cancellationToken);
+            var outputs = ReadOutputs(item.GetProperty("outputs"), kind, path + ".outputs", cancellationToken);
             foreach (var output in outputs)
                 foreach (string capability in output.Requires)
                 {
@@ -125,7 +122,7 @@ public sealed partial class EffectPackageDefinition
             throw Error("PackageBindingKindUnsupported", path + ".bindingKinds", "未知绑定种类。");
         return bindings;
     }
-    private static ImmutableArray<EffectOutputDefinition> ReadOutputs(JsonElement value, string exportKind, string path, bool allowClusterOpacity, CancellationToken token)
+    private static ImmutableArray<EffectOutputDefinition> ReadOutputs(JsonElement value, string exportKind, string path, CancellationToken token)
     {
         var outputs = ImmutableArray.CreateBuilder<EffectOutputDefinition>(); HashSet<string> ids = new(StringComparer.Ordinal);
         foreach (var output in Array(value, path))
@@ -137,7 +134,7 @@ public sealed partial class EffectPackageDefinition
             if (kind is not ("StyleModulation" or "VisualTransform" or "GeometryMapping" or "ImageGraph" or "Overlay"))
                 throw Error("PackageOutputKindUnsupported", location + ".kind", "未知输出种类。");
             bool v2Target = exportKind == "controller" && (target == "baseToken" && (kind is "VisualTransform" or "StyleModulation")
-                || target == "cluster" && (kind == "VisualTransform" || allowClusterOpacity && kind == "StyleModulation") || target == "canvas" && kind == "Overlay");
+                || target == "cluster" && kind is ("VisualTransform" or "StyleModulation") || target == "canvas" && kind == "Overlay");
             if (kind == "Overlay" && (target != "canvas" || exportKind != "controller"))
                 throw Error("PackageOutputTargetUnsupported", location + ".target", "SDK v2 Overlay 必须明确使用 controller 的 canvas 目标。");
             if (target is not ("tokenFamily" or "line" or "group" or "textMark") && !(exportKind == "material" && target == "region") && !v2Target)

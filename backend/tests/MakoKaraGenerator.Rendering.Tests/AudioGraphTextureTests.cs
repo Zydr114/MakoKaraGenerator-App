@@ -32,7 +32,7 @@ public sealed class AudioGraphTextureTests : MainCanvasImageEffectsTestBase
     }
 
     private static CompiledImageGraphDefinition Plan(bool active = true, GraphExecutionBudget? limit = null,
-        bool required = true, bool floating = true, string sdk = "2.7.0")
+        bool required = true, bool floating = true, string sdk = "2.10.0")
     {
         static JsonObject Audio(string id, string source, bool required)
         {
@@ -121,7 +121,7 @@ public sealed class AudioGraphTextureTests : MainCanvasImageEffectsTestBase
     [Fact]
     public void 版本类型授权和空组预检与实际峰值一致()
     {
-        Assert.Equal("PackageCapabilityUnsupported", Assert.Throws<EffectPackageException>(() => Plan(sdk: "2.6.0")).Code);
+        Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() => Plan(sdk: "2.6.0")).Code);
         Assert.Equal("PackageCapabilityMissing", Assert.Throws<EffectPackageException>(() => Plan(active: false, floating: false)).Code);
         using var device = new CountingDevice();
         using var track = Track();

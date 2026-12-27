@@ -62,7 +62,7 @@ public sealed class V22MixedPackageTests
     [InlineData(OutputMode.Opaque, false)]
     [InlineData(OutputMode.Transparent, true)]
     [InlineData(OutputMode.Opaque, true)]
-    public async Task 三档控制器共享同帧时错峰沿用真实装载且退场跳转可复现(OutputMode mode, bool gpu)
+    public async Task 三个控制器共享同帧时错峰沿用真实装载且退场跳转可复现(OutputMode mode, bool gpu)
     {
         Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var snapshot = await CreateSnapshot();
@@ -117,7 +117,7 @@ public sealed class V22MixedPackageTests
             packageId: "test.mixed.enter");
         var light = CreateControllerContents(Light, ["style.glow.transient"],
             outputs: new JsonArray(Output("light", "StyleModulation", "tokenFamily", "style.glow.transient")),
-            packageId: "test.mixed.light", manifestChange: manifest => manifest["sdkVersion"] = "2.1.0");
+            packageId: "test.mixed.light");
         var exit = await EffectPackageStorage.ReadSupportedDirectoryAsync(
             Path.Combine(AppContext.BaseDirectory, "effect-packages-v2", "ClusterExit"));
         static ProjectEffectInstance Instance(EffectPackageContents package, string id, string exportId = "effect") => new()

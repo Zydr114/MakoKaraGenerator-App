@@ -25,52 +25,38 @@ public sealed class EffectPackageV2AdmissionTests
         Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
             EffectPackageContents.Create(oldManifest, EffectPackageFixture.Inputs(files), V1Profile)).Code);
 
-        var current = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.1.7");
-        Assert.Equal("2.1.7", current.Profile.SdkVersion); Assert.True(EffectPackageProfiles.IsSupported(current.Profile));
+        var current = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.10.7");
+        Assert.Equal("2.10.7", current.Profile.SdkVersion); Assert.True(EffectPackageProfiles.IsSupported(current.Profile));
         Assert.Equal(600_000, current.LineExitDurationUs); Assert.Empty(current.Emitters);
         var definition = EffectPackageDefinition.Read(current);
         Assert.Equal(current.Requires, definition.Requires); Assert.Equal(current.LineExitDurationUs, definition.LineExitDurationUs);
         Assert.NotEqual(current.Revision, SdkV2PackageFixture.Contents().Revision);
 
-        var legacy = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.0.7");
-        Assert.True(EffectPackageProfiles.IsSupported(legacy.Profile));
-        Assert.DoesNotContain("image.graph.weight", EffectPackageProfiles.CapabilitiesFor(legacy.Profile));
         Assert.Contains("image.graph.weight", EffectPackageProfiles.CapabilitiesFor(current.Profile));
-        Assert.Equal("PackageCapabilityUnsupported", Assert.Throws<EffectPackageException>(() =>
-            SdkV2PackageFixture.Contents(manifest =>
-            {
-                manifest["sdkVersion"] = "2.0.7";
-                manifest["requires"]!.AsArray().Add("image.graph.weight");
-            })).Code);
+        Assert.Equal(EffectPackageProfiles.V2, Assert.Single(EffectPackageProfiles.SupportedV2Profiles));
+        Assert.Equal(EffectPackageProfiles.V2, EffectPackageProfiles.SelectSupported(current.Manifest.AsMemory()));
     }
 
-    [Theory]
-    [InlineData("2.0.8", 0)]
-    [InlineData("2.1.9", 1)]
-    [InlineData("2.2.7", 2)]
-    [InlineData("2.3.7", 3)]
-    [InlineData("2.4.7", 4)]
-    [InlineData("2.5.7", 5)]
-    [InlineData("2.6.7", 6)]
-    [InlineData("2.7.7", 7)]
-    [InlineData("2.8.7", 8)]
-    [InlineData("2.9.7", 9)]
-    [InlineData("2.10.7", 10)]
-    public void 规范选择每档次版本并拒绝超出宿主上限的包(string sdkVersion, int minor)
+    [Fact]
+    public void 历史次版本及其补丁在选择读取器和显式读取时均被拒绝()
     {
         var files = EffectPackageFixture.Files();
         var manifest = SdkV2PackageFixture.Manifest(files);
-        manifest["sdkVersion"] = sdkVersion;
-        var bytes = EffectPackageFixture.Bytes(manifest);
-        var profiles = EffectPackageProfiles.SupportedV2Profiles;
-        Assert.Equal(profiles[minor], EffectPackageProfiles.SelectSupported(bytes));
-        for (int i = 0; i < profiles.Length; i++)
+        for (int minor = 0; minor < 10; minor++)
+        foreach (int patch in new[] { 0, 7 })
         {
-            if (i >= minor)
-                Assert.Equal(sdkVersion, EffectPackageContents.Create(bytes, EffectPackageFixture.Inputs(files), profiles[i]).Profile.SdkVersion);
-            else
+            string sdk = $"2.{minor}.{patch}";
+            manifest["sdkVersion"] = sdk;
+            var bytes = EffectPackageFixture.Bytes(manifest);
+            var old = EffectPackageProfiles.V2 with { SdkVersion = sdk };
+            Assert.False(EffectPackageProfiles.IsSupported(old));
+            Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
+                EffectPackageProfiles.CapabilitiesFor(old)).Code);
+            Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
+                EffectPackageContents.CreateSupported(bytes, EffectPackageFixture.Inputs(files))).Code);
+            foreach (var expected in new[] { old, EffectPackageProfiles.V2 })
                 Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
-                    EffectPackageContents.Create(bytes, EffectPackageFixture.Inputs(files), profiles[i])).Code);
+                    EffectPackageContents.Create(bytes, EffectPackageFixture.Inputs(files), expected)).Code);
         }
     }
 
@@ -183,7 +169,7 @@ public sealed class EffectPackageV2AdmissionTests
     [Theory]
     [InlineData("cluster")]
     [InlineData("line")]
-    public void 字簇与行透明度仅在新档授予且保留旧档的静态回退(string target)
+    public void 字簇与行透明度支持必需和可选授权(string target)
     {
         string capability = target + ".opacity";
         var current = SdkV2PackageFixture.Contents(manifest =>
@@ -195,7 +181,6 @@ public sealed class EffectPackageV2AdmissionTests
         Assert.Contains(controller.Outputs, item => item.Target == target && item.Kind == "StyleModulation");
         var fallback = SdkV2PackageFixture.Contents(manifest =>
         {
-            manifest["sdkVersion"] = "2.1.7";
             manifest["optionalRequires"] = new JsonArray(new JsonObject
             {
                 ["capability"] = capability,
@@ -203,29 +188,14 @@ public sealed class EffectPackageV2AdmissionTests
             });
             manifest["exports"]![0]!["outputs"]!.AsArray().Add(Output());
         });
-        var legacy = Assert.Single(EffectPackageDefinition.Read(fallback).Controllers);
-        Assert.Equal("scale", Assert.Single(legacy.Outputs).Id);
-        Assert.DoesNotContain(capability, legacy.Capabilities);
+        var optional = Assert.Single(EffectPackageDefinition.Read(fallback).Controllers);
+        Assert.Contains(optional.Outputs, item => item.Id == "opacity");
+        Assert.Contains(capability, optional.Capabilities);
         JsonObject Output() => new()
         {
             ["id"] = "opacity", ["kind"] = "StyleModulation", ["target"] = target,
             ["requires"] = new JsonArray(capability), ["dependsOn"] = new JsonArray(),
         };
-    }
-
-    [Theory]
-    [InlineData("2.0.0")]
-    [InlineData("2.1.7")]
-    public void 旧档无可选能力时仍拒绝字簇样式输出(string version)
-    {
-        var package = SdkV2PackageFixture.Contents(manifest =>
-        {
-            manifest["sdkVersion"] = version;
-            manifest["exports"]![0]!["outputs"]![0]!["target"] = "cluster";
-            manifest["exports"]![0]!["outputs"]![0]!["kind"] = "StyleModulation";
-        });
-        Assert.Equal("PackageOutputTargetUnsupported", Assert.Throws<EffectPackageException>(() =>
-            EffectPackageDefinition.Read(package)).Code);
     }
 
     [Fact]

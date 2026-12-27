@@ -49,7 +49,7 @@ public sealed class FrameEventsPackageTests
     public void 新查询只在支持的次版本准入(string sdkVersion)
     {
         var error = Assert.Throws<EffectPackageException>(() => Contents(true, sdkVersion));
-        Assert.Equal("PackageCapabilityUnsupported", error.Code);
+        Assert.Equal("PackageProfileMismatch", error.Code);
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class FrameEventsPackageTests
     private static async Task<PreparedRenderFrame> Evaluate(bool granted, bool project)
     {
         var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
-        var package = await CompiledEffectPackage.CompileAsync(EffectPackageDefinition.Read(Contents(granted, "2.2.0")), compiler);
+        var package = await CompiledEffectPackage.CompileAsync(EffectPackageDefinition.Read(Contents(granted, "2.10.0")), compiler);
         Assert.True(package.Succeeded, string.Join('\n', package.Artifact.Diagnostics));
         var effect = package.CreateEffect("scale", new("probe"), new EffectBinding.Tokens([new("b")]), 0,
             subscription: project ? new SourceSubscription.Project() : new SourceSubscription.BoundSources());

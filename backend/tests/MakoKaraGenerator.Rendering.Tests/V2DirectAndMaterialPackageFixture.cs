@@ -21,7 +21,7 @@ internal static class V2DirectAndMaterialPackageFixture
     {
         var original = MixedEffectPackageFixture.MaterialContents(controllerSource: Source);
         var manifest = JsonNode.Parse(original.Manifest.AsSpan())!.AsObject();
-        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.0.0"; manifest["shaderProfile"] = "skia-ganesh-3.119.4-v2";
+        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.10.0"; manifest["shaderProfile"] = "skia-ganesh-3.119.4-v2";
         manifest["requires"] = direct ? new JsonArray("image.graph") : new JsonArray("style.fill", "style.stroke", "material.uniform", "style.wipe");
         manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 }; manifest["emitters"] = new JsonArray();
         foreach (var name in new[] { "mode", "mark", "vary", "writes" }) manifest["parameters"]!.AsArray().Add(new JsonObject

@@ -40,7 +40,7 @@ public sealed partial class V2ParticleBoundaryTests
                     }
                 }
             }
-            """, ["token.affine", "geometry.history", "transform.25d"], ["tokenFamily", "group"], "2.8.0");
+            """, ["token.affine", "geometry.history", "transform.25d"], ["tokenFamily", "group"]);
         var snapshot = ProjectSnapshot.FromProject(BoundaryProject() with
             { Effects = new([package], [Instance(package, "history-a"), Instance(package, "history-b")]) });
         var compiled = await Compile(snapshot);

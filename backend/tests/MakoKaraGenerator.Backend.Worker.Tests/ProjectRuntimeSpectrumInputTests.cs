@@ -33,10 +33,12 @@ public sealed class ProjectRuntimeSpectrumInputTests
     public void 可选能力只在当前档实际获权时触发且源材质无需控制器实例()
     {
         Assert.True(ProjectRuntimeSpectrumGrant.Required(ProjectSnapshot.FromProject(WithEffect("audio.spectrum", optional: true))));
-        Assert.False(ProjectRuntimeSpectrumGrant.Required(ProjectSnapshot.FromProject(WithEffect("audio.spectrum", optional: true, sdk: "2.6.0"))));
+        Assert.False(ProjectRuntimeSpectrumGrant.Required(ProjectSnapshot.FromProject(WithEffect("audio.future", optional: true))));
+        Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
+            WithEffect("audio.spectrum", optional: true, sdk: "2.6.0")).Code);
         var package = MixedEffectPackageFixture.MaterialContents(manifest =>
         {
-            manifest["sdkVersion"] = "2.7.0";
+            manifest["sdkVersion"] = "2.10.0";
             manifest["requires"]!.AsArray().Add("audio.gpuTexture");
         });
         var project = Basis() with { Effects = new([package]) };
@@ -129,7 +131,7 @@ public sealed class ProjectRuntimeSpectrumInputTests
             [LyricToken.Create("word", "A", new(0, 400_000), TimingStatus.Edited)])])) with
         { AudioPath = "/not-read/main.wav", AudioMedia = new(SourceHash, 4096, "main.wav") };
 
-    private static Project WithEffect(string capability, bool enabled = true, bool optional = false, string sdk = "2.7.0")
+    private static Project WithEffect(string capability, bool enabled = true, bool optional = false, string sdk = "2.10.0")
     {
         var files = EffectPackageFixture.Files();
         var manifest = EffectPackageFixture.Manifest(files);

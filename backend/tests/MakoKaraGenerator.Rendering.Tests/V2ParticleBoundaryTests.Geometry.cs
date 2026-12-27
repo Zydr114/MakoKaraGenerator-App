@@ -125,7 +125,7 @@ public sealed partial class V2ParticleBoundaryTests
         byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new
         {
             packageVersion = 3, packageId = "makokara.tests.geometry", name = "Particle geometry", version = "1.0.0",
-            sdkVersion = "2.7.0", shaderProfile = "skia-ganesh-3.119.4-v2", requires,
+            sdkVersion = "2.10.0", shaderProfile = "skia-ganesh-3.119.4-v2", requires,
             lineExit = new { durationUs = 0 }, emitters = new[] { new { id = "geo", kind = "cursor", maxLifetimeUs = 2000000 } },
             parameters = Array.Empty<object>(),
             files = new[] { new { path = "src/GeoEmitter.cs", role = "csharp", sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) } },

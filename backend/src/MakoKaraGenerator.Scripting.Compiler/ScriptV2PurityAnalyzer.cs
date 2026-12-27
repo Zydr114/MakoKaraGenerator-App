@@ -31,12 +31,8 @@ public static partial class ScriptV2PurityAnalyzer
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(compilation);
-        return AnalyzePackage(compilation, entryTypes, null, cancellationToken);
+        return new Analysis(compilation, entryTypes, cancellationToken).Run();
     }
-
-    internal static ImmutableArray<Diagnostic> AnalyzePackage(CSharpCompilation compilation, IEnumerable<string>? entryTypes,
-        int? sdkMinor, CancellationToken token)
-        => new Analysis(compilation, entryTypes, token).Run(sdkMinor);
 
     private static DiagnosticDescriptor Error(string id, string title, string message)
         => new(id, title, message, "ScriptV2Purity", Microsoft.CodeAnalysis.DiagnosticSeverity.Error, true);
@@ -83,7 +79,7 @@ public static partial class ScriptV2PurityAnalyzer
             return model;
         }
 
-        internal ImmutableArray<Diagnostic> Run(int? sdkMinor)
+        internal ImmutableArray<Diagnostic> Run()
         {
             if (_effectInterface is null) return [];
             bool foundEntry = false;
@@ -92,17 +88,6 @@ public static partial class ScriptV2PurityAnalyzer
                 _token.ThrowIfCancellationRequested();
                 SemanticModel model = GetSemanticModel(tree);
                 var root = tree.GetRoot(_token);
-                // 旧宿主会编译包内的全部源码，也包括未被入口调用的辅助函数。
-                if (sdkMinor is < 10)
-                {
-                    foreach (var name in root.DescendantNodes().OfType<IdentifierNameSyntax>())
-                    {
-                        if (name.Identifier.ValueText != "FragmentsPadded") continue;
-                        var symbol = model.GetSymbolInfo(name, _token);
-                        if (IsPaddedMesh(symbol.Symbol) || symbol.CandidateSymbols.Any(IsPaddedMesh))
-                            Report(Unsupported, name.GetLocation(), "Mesh.FragmentsPadded 需要 manifest.json 的 sdkVersion 至少为 2.10.0");
-                    }
-                }
                 foreach (BaseTypeDeclarationSyntax declaration in root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
                 {
                     if (model.GetDeclaredSymbol(declaration, _token) is not INamedTypeSymbol type) continue;
@@ -130,10 +115,6 @@ public static partial class ScriptV2PurityAnalyzer
             return [.. _diagnostics.OrderBy(static value => value.Location.SourceTree?.FilePath, StringComparer.Ordinal)
                 .ThenBy(static value => value.Location.SourceSpan.Start).ThenBy(static value => value.Id, StringComparer.Ordinal)];
         }
-
-        private static bool IsPaddedMesh(ISymbol? symbol)
-            => symbol is IMethodSymbol { ContainingType.Name: "Mesh", Name: "FragmentsPadded" } method
-                && IsTrustedSdk(method.ContainingType) && method.ContainingNamespace.ToDisplayString() == V2Namespace;
 
         private void CheckPackageInitializers()
         {

@@ -17,7 +17,7 @@ public sealed class EffectPackageContentCacheTests
               "packageId": "{{id}}",
               "name": "{{id}}",
               "version": "1.0.0",
-              "sdkVersion": "2.1.0",
+              "sdkVersion": "2.10.0",
               "shaderProfile": "skia-ganesh-3.119.4-v2",
               "requires": [],
               "lineExit": { "durationUs": 0 },

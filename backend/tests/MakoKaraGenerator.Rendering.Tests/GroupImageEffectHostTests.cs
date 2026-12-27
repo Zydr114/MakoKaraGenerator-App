@@ -47,7 +47,7 @@ public sealed class GroupImageEffectHostTests
             if (!graphAllowsNode) graph["bindingKinds"] = new JsonArray("project");
         }, controllerSource: Source);
         var manifest = JsonNode.Parse(original.Manifest.AsSpan())!.AsObject();
-        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.0.0"; manifest["shaderProfile"] = "skia-ganesh-3.119.4-v2";
+        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.10.0"; manifest["shaderProfile"] = "skia-ganesh-3.119.4-v2";
         manifest["requires"] = new JsonArray("image.graph", "image.graph.group");
         manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 }; manifest["emitters"] = new JsonArray();
         var exports = manifest["exports"]!.AsArray();

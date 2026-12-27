@@ -157,7 +157,7 @@ public sealed class ScriptCompiler : IScriptCompilationService
             trees, _references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release, deterministic: true,
                 nullableContextOptions: NullableContextOptions.Enable, concurrentBuild: false));
-        var analysis = ScriptV2PurityAnalyzer.AnalyzePackage(compilation, input.EntryTypes, sources[0].DeclaredSdkMinor, token);
+        var analysis = ScriptV2PurityAnalyzer.Analyze(compilation, input.EntryTypes, token);
         if (analysis.Any(static diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error))
             return new(fingerprint, [], [], [.. compilation.GetDiagnostics(token).Concat(analysis)
                 .Where(static diagnostic => diagnostic.Severity is Microsoft.CodeAnalysis.DiagnosticSeverity.Warning or Microsoft.CodeAnalysis.DiagnosticSeverity.Error)

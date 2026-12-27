@@ -221,7 +221,7 @@ public sealed class BackendRuntimeSpectrumInputTests
             double peak = spectrum.Bins.Length == 1025 && spectrum.Bins[64] > 0.49f ? 1.8 : 1;
             """ + (suppressCenter ? "\nif (frame.TimeUs == 100000) peak = 1;\n" : ""), StringComparison.Ordinal));
         var manifest = EffectPackageFixture.Manifest(files);
-        manifest["sdkVersion"] = "2.7.0";
+        manifest["sdkVersion"] = "2.10.0";
         manifest["requires"]!.AsArray().Add("audio.spectrum");
         manifest["exports"]![0]!["bindingKinds"] = new JsonArray("project");
         var package = EffectPackageContents.Create(EffectPackageFixture.Bytes(manifest),

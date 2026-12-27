@@ -9,7 +9,7 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class EffectPackageCompilationTests
 {
     [Fact]
-    public async Task 留边切片检查真实SDK符号并按清单次版本隔离缓存()
+    public async Task 留边切片在当前补丁间共享缓存且旧包在编译前被拒绝()
     {
         using TemporaryDirectory temp = new();
         var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"), temp.FilePath("cache"));
@@ -34,12 +34,8 @@ public sealed class EffectPackageCompilationTests
         Assert.True(modern.Succeeded, string.Join('\n', modern.Diagnostics));
         Assert.Empty(modern.Diagnostics);
         Assert.Equal(modern.ArtifactHash, (await Compile("2.10.7", helper)).ArtifactHash);
-        var legacy = await Compile("2.9.7", helper);
-        Assert.NotEqual(modern.ArtifactHash, legacy.ArtifactHash);
-        Assert.False(legacy.Succeeded);
-        Assert.Contains(legacy.Diagnostics, d => d is { Code: "MKV2006", IsError: true, Path: "src/PackEffect.cs" }
-            && d.Message.Contains("2.10.0", StringComparison.Ordinal));
-        Assert.True((await Compile("2.9.0", "public static class Local { public static void FragmentsPadded() {} public static void Use() => FragmentsPadded(); }")).Succeeded);
+        var error = await Assert.ThrowsAsync<EffectPackageException>(() => Compile("2.9.7", helper));
+        Assert.Equal("PackageProfileMismatch", error.Code);
     }
 
     [Fact]

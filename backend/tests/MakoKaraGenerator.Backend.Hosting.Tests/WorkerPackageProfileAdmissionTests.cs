@@ -10,55 +10,41 @@ public sealed class WorkerPackageProfileAdmissionTests
     private static readonly WorkerPackageProfileDto LegacyV1Dto = new(LegacyV1.PackageVersion, LegacyV1.SdkVersion, LegacyV1.ShaderProfile);
 
     [Fact]
-    public void 各档握手禁止在旧版本冒报或在新版本漏报能力()
+    public void 仅声明当前SDK且握手不能缺失或增加能力()
     {
         var current = Current();
-        var profiles = WorkerPackageProfileAdmission.Current;
-        Assert.Equal(["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.7.0", "2.8.0", "2.9.0", "2.10.0"], profiles.Select(profile => profile.SdkVersion));
-        string[][] additions =
-        [
-            ["image.graph.weight", "style.glow.transient", "style.shadow.transient"],
-            ["cluster.opacity", "line.opacity", "timeline.events.v2"],
-            ["geometry.outline", "sweep.ink"],
-            ["graph.params.dynamic", "graph.space.local", "material.localUV", "shader.stdlib.v1"],
-            ["geometry.deformer", "visuals.dynamicPath", "visuals.instances", "visuals.layers.extended", "visuals.mesh2d", "visuals.polyline", "visuals.ribbon"],
-            ["graph.nodes.v2", "graph.surface.float", "material.glyphSdf", "material.layer.transient"],
-            ["audio.gpuTexture", "audio.rhythm", "audio.spectrum", "particles.attachment", "particles.sources.v2"],
-            ["geometry.history", "transform.25d", "visuals.afterimages", "visuals.textSurface"],
-            ["visuals.replacement"],
-            [], // 2.10 仅增加构建方法，能力保持不变。
-        ];
-        for (int minor = 1; minor < profiles.Length; minor++)
+        var profile = Assert.Single(WorkerPackageProfileAdmission.Current);
+        Assert.Equal("2.10.0", profile.SdkVersion);
+        var capabilities = profile.Capabilities!;
+        Assert.Equal(EffectPackageProfiles.SupportedV2Capabilities.Order(StringComparer.Ordinal), capabilities);
+        foreach (string[] incorrect in new[] { capabilities[1..], capabilities.Append("unknown").ToArray() })
         {
-            Assert.Equal(additions[minor - 1], profiles[minor].Capabilities!.Except(profiles[minor - 1].Capabilities!).Order(StringComparer.Ordinal));
-            Assert.Empty(profiles[minor - 1].Capabilities!.Except(profiles[minor].Capabilities!));
-            foreach (int index in new[] { minor - 1, minor })
-            {
-                var broken = profiles.ToArray();
-                var incorrect = additions[minor - 1].Length == 0
-                    ? profiles[index].Capabilities!.Skip(1).ToArray()
-                    : profiles[index == minor ? index - 1 : minor].Capabilities;
-                broken[index] = broken[index] with { Capabilities = incorrect };
-                var worker = current with { SupportedPackageProfiles = broken };
-                Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireCurrent(worker, "WorkerPackageUnavailable"));
-                Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireInput(worker, [EffectPackageProfiles.SupportedV2Profiles[index]]));
-                if (index != 0) WorkerPackageProfileAdmission.RequireInput(worker, [EffectPackageProfiles.V2Minor0]);
-            }
+            var worker = current with { SupportedPackageProfiles = [profile with { Capabilities = incorrect }] };
+            Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireCurrent(worker, "WorkerPackageUnavailable"));
+            Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireInput(worker, [EffectPackageProfiles.V2]));
         }
     }
 
     [Fact]
-    public void 权限相同的旧Worker仍须明确支持新SDK档位()
+    public void 即使能力相同也拒绝历史SDK的握手和输入()
     {
-        var old = Current() with { SupportedPackageProfiles = WorkerPackageProfileAdmission.Current[..^1] };
-        WorkerPackageProfileAdmission.RequireInput(old, [EffectPackageProfiles.V2Minor9]);
-        Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireInput(old, [EffectPackageProfiles.V2]));
-        Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireCurrent(old, "WorkerPackageUnavailable"));
+        var current = Current();
+        var profile = Assert.Single(WorkerPackageProfileAdmission.Current);
+        for (int minor = 0; minor < 10; minor++)
+        {
+            string sdk = $"2.{minor}.0";
+            var old = current with { SupportedPackageProfiles = [profile with { SdkVersion = sdk }] };
+            Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireCurrent(old, "WorkerPackageUnavailable"));
+            Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireInput(old, [EffectPackageProfiles.V2]));
+            Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireInput(current,
+                [EffectPackageProfiles.V2 with { SdkVersion = sdk }]));
+        }
     }
 
     [Theory]
     [InlineData("missing")]
     [InlineData("v1-only")]
+    [InlineData("mixed-sdk")]
     [InlineData("future-sdk")]
     [InlineData("wrong-shader")]
     [InlineData("wrong-capabilities")]
@@ -70,6 +56,7 @@ public sealed class WorkerPackageProfileAdmissionTests
         {
             "missing" => null,
             "v1-only" => [LegacyV1Dto],
+            "mixed-sdk" => [v2 with { SdkVersion = "2.9.0" }, v2],
             "future-sdk" => [v2 with { SdkVersion = "2.11.0" }],
             "wrong-shader" => [v2 with { ShaderProfile = LegacyV1.ShaderProfile }],
             "wrong-capabilities" => [v2 with { Capabilities = ["token.affine"] }],
@@ -85,8 +72,7 @@ public sealed class WorkerPackageProfileAdmissionTests
     {
         var current = Current();
         EffectPackageProfile patch = EffectPackageProfiles.V2 with { SdkVersion = "2.10.7" };
-        EffectPackageProfile legacyPatch = EffectPackageProfiles.V2Minor0 with { SdkVersion = "2.0.7" };
-        WorkerPackageProfileAdmission.RequireInput(current, [EffectPackageProfiles.V2, patch, EffectPackageProfiles.V2Minor1, legacyPatch]);
+        WorkerPackageProfileAdmission.RequireInput(current, [EffectPackageProfiles.V2, patch]);
         foreach (var profile in new[]
         {
             LegacyV1,
@@ -101,10 +87,10 @@ public sealed class WorkerPackageProfileAdmissionTests
     }
 
     [Theory]
-    [InlineData("2.2.0-preview")]
-    [InlineData("2.2.x")]
-    [InlineData("2.2.")]
-    [InlineData("2.2.01")]
+    [InlineData("2.10.0-preview")]
+    [InlineData("2.10.x")]
+    [InlineData("2.10.")]
+    [InlineData("2.10.01")]
     public void Worker次版本握手复用严格版本校验拒绝非法补丁段(string malformedSdkVersion)
     {
         var current = Current();
@@ -132,7 +118,7 @@ public sealed class WorkerPackageProfileAdmissionTests
     }
 
     [Fact]
-    public void 完整累积版本表能够往返且过长的握手双向拒绝()
+    public void 单一版本表能够往返且过长的握手双向拒绝()
     {
         var current = Current() with
         {

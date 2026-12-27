@@ -118,7 +118,7 @@ it('空栈撤回时给出明确提示，不触发回跳也不发布恢复状态'
   expect(publishRecovering).not.toHaveBeenCalled();
 });
 
-it('音频暂停时撤回仍回跳到回听点，并提示按 Space 播放后补打', async () => {
+it('音频暂停时撤回仍回跳，状态栏只记录回听点，恢复播放后不残留过时操作提示', async () => {
   const { recorder, session } = fixture();
   const pausedAudio = { state: { rate: 1, playing: false }, seek: vi.fn() };
   recorder.tap('strike', 5e6);
@@ -126,7 +126,7 @@ it('音频暂停时撤回仍回跳到回听点，并提示按 Space 播放后补
   expect(pausedAudio.seek).toHaveBeenCalledWith(2e6);
   expect(session.notify).toHaveBeenCalledWith({
     level: 'info',
-    message: '已撤回一拍并定位到回听点，按 Space 播放后补打。',
+    message: '已撤回一拍，回听起点 0:02.000。',
   });
 
   // 播放中撤回不触发暂停提示

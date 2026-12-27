@@ -1,6 +1,6 @@
 import { isNewerRevision, type LyricBeatTarget, type ProjectCommandResponse, type Revision } from '../../protocol';
 import type { Selection } from '../model/lyrics';
-import { toMicros } from '../model/time';
+import { formatTime, toMicros } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
 import { resolveBeatStep, sameBeatTarget } from './timing-keymap';
 
@@ -154,7 +154,7 @@ export class BeatRecorder {
     return this.tap('close', timestamp);
   }
 
-  async undo(audio: Playback | null, lead: number, playKey = 'Space') {
+  async undo(audio: Playback | null, lead: number) {
     this.rewinding++;
     const epoch = this.generation;
     await this.enqueue(async guard => {
@@ -186,9 +186,10 @@ export class BeatRecorder {
     });
     if (--this.rewinding === 0 && this.replay !== undefined) {
       if (audio && lead > 0) {
-        audio.seek(Math.max(0, this.replay - Math.round(lead * 1000 * audio.state.rate)));
+        const start = Math.max(0, this.replay - Math.round(lead * 1000 * audio.state.rate));
+        audio.seek(start);
         if (audio.state.playing === false) {
-          this.session.notify({ level: 'info', message: `已撤回一拍并定位到回听点，按 ${playKey} 播放后补打。` });
+          this.session.notify({ level: 'info', message: `已撤回一拍，回听起点 ${formatTime(start)}。` });
         }
       }
       this.replay = undefined;

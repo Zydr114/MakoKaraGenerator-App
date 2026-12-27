@@ -1192,7 +1192,7 @@ export function Workspace(props: {
             library={props.library}
             session={session}
             state={paneDocState}
-            selectedLineId={state.selection?.lineId}
+            selectedLineId={recoveringId ?? openId ?? state.selection?.lineId}
             mode={mode}
             actions={actions}
             onOpenLineRuby={handleOpenLineRuby}
@@ -1550,7 +1550,7 @@ export function useLyricsKeymap(options: {
           event.preventDefault();
           if (!event.repeat) {
             heldStrikesRef.current.clear();
-            void recorder.undo(audio, prefs.replayLeadMs, timingKeyLabels('togglePlay', prefs.keymapOverrides).join(' 或 '));
+            void recorder.undo(audio, prefs.replayLeadMs);
           }
           return;
         }

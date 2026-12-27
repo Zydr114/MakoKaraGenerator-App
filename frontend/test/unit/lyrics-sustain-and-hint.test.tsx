@@ -352,7 +352,7 @@ describe('打轴长音模式（短按连打与长按松手收尾共存）', () =
 });
 
 describe('画布下一个轴点提示器与底栏长音提示', () => {
-  function mountStage(showNextBeatHint: boolean, holdToClose: boolean) {
+  function mountStage(showNextBeatHint: boolean, holdToClose: boolean, tail = false) {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const lines = [
       {
@@ -366,11 +366,12 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
         ],
       },
     ];
+    if (tail) lines.push({ id: 'L2', branchId: 'main', text: '星', ruby: [], tokens: [{ id: 'T2', lineId: 'L2', text: '星' }] });
     const state = {
       lines,
       branchId: 'main',
       linesByBranch: { main: lines },
-      selection: { lineId: 'L1', tokenId: 'T1' },
+      selection: tail ? { lineId: 'L2', tokenId: 'T2' } : { lineId: 'L1', tokenId: 'T1' },
       pendingCommands: 0,
       syncing: false,
     } as unknown as EditorState;
@@ -399,7 +400,7 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
           stageFontSize={42}
           showNextBeatHint={showNextBeatHint}
           holdToClose={holdToClose}
-          openBeat={{ branchId: 'main', lineId: 'L1', tokenId: 'T0' }}
+          openBeat={{ branchId: 'main', lineId: 'L1', tokenId: tail ? 'T1' : 'T0' }}
           onSelect={noop}
           openStageMenuRef={createRef()}
           inlineEditingLineId={null}
@@ -414,6 +415,16 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
     });
     return host;
   }
+
+  it('跨句末拍尚未收尾时保持视觉中心，精调仍明确指向下一句', () => {
+    const stage = mountStage(true, true, true);
+    expect(stage.querySelector<HTMLElement>('[data-stage-line="L1"]')?.dataset.rel).toBe('current');
+    expect(stage.querySelector<HTMLElement>('[data-stage-line="L2"]')?.dataset.rel).toBe('future');
+    expect(stage.querySelector('.stage-cue')?.textContent).toContain('待收尾');
+    expect(stage.querySelector('.sf-lbl')?.textContent).toBe('下一句');
+    expect(stage.querySelector('.sf-name')?.textContent).toBe('星');
+    expect(stage.querySelector('.sf-timing')?.textContent).toContain('清除第 2 句时间');
+  });
 
   it('开启提示器时不附加 hide-next-beat-hint，关闭后仅隐藏画布淡色框并保留舞台下一拍文字提示', () => {
     const shown = mountStage(true, true);

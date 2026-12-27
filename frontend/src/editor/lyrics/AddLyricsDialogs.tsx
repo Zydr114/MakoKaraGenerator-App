@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ImportLyricsDestination, LyricsImportReport, TokenSplitRuleName } from '../../protocol';
 import { BRANCH_ROLE_TEXT } from '../model/branches';
-import { AUTO, LYRICS_FILE_ACCEPT, NEW_BRANCH_ROLES, chosen, duplicateBranchNames, fileStem, pastedLineCount, primaryImportBlock, recommendedSplitRule, type NewBranchRole } from '../model/lyrics-import';
+import { AUTO, LYRICS_FILE_ACCEPT, NEW_BRANCH_ROLES, chosen, duplicateBranchNames, fileStem, importEstimateOption, pastedLineCount, primaryImportBlock, recommendedSplitRule, type NewBranchRole } from '../model/lyrics-import';
 import { importSplitChoices } from '../model/split-rules';
 import { LyricsCheck } from '../home/FileCheck';
 import { type EditorSession, type EditorState } from '../session/editor-session';
@@ -93,6 +93,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   const source = multiple ? plan.sourceBranches.find((b) => b.id === plan.selectedSourceBranchId) : undefined;
   const recommended = useMemo(() => recommendedSplitRule(plan), [plan]);
   const split = editedSplit ?? recommended;
+  const estimateOption = importEstimateOption(plan, split, estimate);
   const editingDisabled = !!progress || !plan || lyrics.loading;
   const name = editedName ?? source?.name ?? fileStem(file?.name ?? '');
   const role = editedRole ?? NEW_BRANCH_ROLES.find((r) => r === source?.role) ?? 'translation';
@@ -181,7 +182,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
           importerId: chosen(choices.importer) ?? null,
           encodingName: chosen(choices.encoding) ?? null,
           splitRule: split,
-          estimateSplitTimes: split === 'none' ? false : estimate,
+          estimateSplitTimes: estimateOption.checked,
           ...(!allSources && source ? { sourceBranchId: source.id } : {}),
         },
       }, { guard: (revision) => active.current === session && revision === scope.revision && matchesScope(session.state) });
@@ -314,7 +315,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
               if (value === 'none') setEstimate(false);
             }}
           />
-          <Switch label="按字数估算新单元的时间" checked={estimate} disabled={editingDisabled || split === 'none'} onChange={setEstimate} />
+          <Switch {...estimateOption} disabled={editingDisabled || estimateOption.disabled} onChange={setEstimate} />
         </>
       )}
       {progress && (

@@ -14,6 +14,7 @@ import {
   SliderTrack,
   SwitchButton,
   SwitchField,
+  Text,
   ToggleButton,
   ToggleButtonGroup,
 } from 'react-aria-components';
@@ -23,6 +24,7 @@ import './controls.css';
 
 export function Switch(props: {
   label: ReactNode;
+  description?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -34,12 +36,13 @@ export function Switch(props: {
 }) {
   const label = props.hideLabel ? undefined : <span className="switch-label">{props.label}</span>;
   return (
-    <SwitchField isSelected={props.checked} onChange={props.onChange} isDisabled={!!props.disabled} className={cls('switch', props.className)}>
+    <SwitchField isSelected={props.checked} onChange={props.onChange} isDisabled={!!props.disabled} className={cls('switch', !!props.description && 'with-description', props.className)}>
       <SwitchButton className="switch-btn" {...(props.hideLabel && typeof props.label === 'string' ? { 'aria-label': props.label } : {})}>
         {props.labelFirst && label}
         <span className="track" aria-hidden />
         {!props.labelFirst && label}
       </SwitchButton>
+      {props.description && <Text slot="description" className="help">{props.description}</Text>}
     </SwitchField>
   );
 }

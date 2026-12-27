@@ -338,6 +338,16 @@ export function recommendedSplitRule(plan: LyricsImportPlan | undefined): TokenS
   return splitRecommendation(plan).rule;
 }
 
+/** 文件导入只在切分时分配已有时间。使用实际解析器，不能仅凭文件名或预览行推断全文件都没有时间。 */
+export function importEstimateOption(plan: LyricsImportPlan | undefined, split: TokenSplitRuleName, requested: boolean) {
+  const plain = plan?.report?.importerId === 'text.plain';
+  const disabled = !plan?.report || !!plan.preparationError || plain || split === 'none';
+  const description = plain ? '纯文本没有可分配的时间。导入后可在歌词页打轴。'
+    : split === 'none' ? '不拆分时保留原时间。估算只用于新拆出的字词。'
+    : '按已有时段分配，结果标为「估算」。';
+  return { label: '按字数估算新字词的时间', description, checked: !disabled && requested, disabled };
+}
+
 // ── 导入报告 ──
 
 export const SEVERITY_TEXT: Record<LyricsImportIssueSeverity, string> = { error: '错误', warning: '警告', info: '提示' };

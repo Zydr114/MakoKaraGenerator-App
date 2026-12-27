@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import type { Composition, TokenSplitRuleName } from '../../protocol';
 import { client } from '../connection';
 import { planReady, useLyricsPlan, type PlanChoices } from '../lyrics/LyricsPlanPanel';
-import { AUTO, LYRICS_FILE_ACCEPT, chosen, encodingChoices, formatChoices, needsFormatChoice, recommendedSplitRule } from '../model/lyrics-import';
+import { AUTO, LYRICS_FILE_ACCEPT, chosen, encodingChoices, formatChoices, importEstimateOption, needsFormatChoice, recommendedSplitRule } from '../model/lyrics-import';
 import { formatBytes } from '../model/media';
 import { AUDIO_FILE_ACCEPT, KIND_TEXT, defaultProjectName, newProjectKind } from '../model/new-project';
 import { CANVAS_OPTIONS, FPS_OPTIONS } from '../model/settings';
@@ -95,6 +95,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
   const showFormats = !!plan && needsFormatChoice(plan);
   const recommended = useMemo(() => recommendedSplitRule(plan), [plan]);
   const split = editedSplit ?? recommended;
+  const estimateOption = importEstimateOption(plan, split, estimate);
   const set = (patch: Partial<PlanChoices>) => {
     setChoices({ ...choices, ...patch });
     setEditedSplit(undefined);
@@ -169,7 +170,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
           lyrics: lyricsFile && lyrics.assetId ? { file: lyricsFile, assetId: lyrics.assetId, ...pick('importerId', chosen(choices.importer)), ...pick('encodingName', chosen(choices.encoding)) } : null,
           composition: comp,
           splitRule: SPLIT_RULES.find((rule) => rule.name === split)!.code,
-          estimateSplitTimes: split === 'none' ? false : estimate,
+          estimateSplitTimes: estimateOption.checked,
         },
         targetHandleId,
         setBusy,
@@ -264,14 +265,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
               }}
             />
           )}
-          {lyricsFile && (
-            <Switch
-              label="按字数估算逐字时间（结果标记为“估算”）"
-              checked={estimate}
-              disabled={split === 'none'}
-              onChange={setEstimate}
-            />
-          )}
+          {lyricsFile && <Switch {...estimateOption} onChange={setEstimate} />}
         </div>
       )}
       {busy && (

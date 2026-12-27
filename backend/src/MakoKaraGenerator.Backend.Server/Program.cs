@@ -27,10 +27,12 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
 });
 string hostInstanceId = "host-" + Guid.NewGuid().ToString("N");
+ServerStorage storage = ServerStorage.Resolve(hostInstanceId,
+    Environment.GetEnvironmentVariable("MAKO_BACKEND_STATE_ROOT"),
+    Environment.GetEnvironmentVariable("MAKO_BACKEND_RESOURCE_ROOT"));
 BackendHostOptions hostOptions = new()
 {
-    ResourceRoot = Environment.GetEnvironmentVariable("MAKO_BACKEND_RESOURCE_ROOT")
-        ?? Path.Combine(Path.GetTempPath(), "makokara-backend", hostInstanceId),
+    ResourceRoot = storage.ResourceRoot,
     MaxAssetBytes = OptionalPositiveLong("MAKO_BACKEND_MAX_ASSET_BYTES"),
     MaxAssetQuotaBytes = OptionalPositiveLong("MAKO_BACKEND_MAX_ASSET_QUOTA_BYTES"),
     UnreferencedAssetLifetimeSeconds = ServerEndpoints.ResolveInt("MAKO_BACKEND_ASSET_TTL_SECONDS", 600),
@@ -48,8 +50,7 @@ NewProjectPreparationService preparation = NewProjectPreparationService.CreateDe
 ProjectSessionRegistry sessions = new(hostInstanceId, resources, preparation, clients: clients);
 ProjectPersistenceOptions persistenceOptions = new()
 {
-    StateRoot = Environment.GetEnvironmentVariable("MAKO_BACKEND_STATE_ROOT")
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MakoKaraGenerator", "backend", "state"),
+    StateRoot = storage.StateRoot,
     AllowedProjectRoots = ServerEndpoints.ResolveRoots(),
     AutoSaveInterval = TimeSpan.FromSeconds(ServerEndpoints.ResolveInt("MAKO_BACKEND_AUTOSAVE_SECONDS", 30)),
 };

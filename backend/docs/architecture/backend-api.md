@@ -741,8 +741,8 @@ Server 的 `open`、`recover`、含音频 `create` 与 `audio.replaceAsset` 在�
 | 配置 | 默认／含义 |
 |---|---|
 | `--urls`（优先）／`ASPNETCORE_URLS` | `http://127.0.0.1:0`；显式 http／https loopback，禁止 `0.0.0.0` 或通配监听 |
-| `MAKO_BACKEND_RESOURCE_ROOT` | 临时目录下 `makokara-backend/<hostInstanceId>`；固定上传资源 |
-| `MAKO_BACKEND_STATE_ROOT` | LocalApplicationData 下 `MakoKaraGenerator/backend/state`；独立持久 profile 与独占写租约 |
+| `MAKO_BACKEND_RESOURCE_ROOT` | 单独启动 Server 时默认使用程序旁的 `MakoKaraGenerator.Data/profile/runs/<hostInstanceId>/resources` |
+| `MAKO_BACKEND_STATE_ROOT` | 启动器指定持久化目录，单独启动 Server 时默认使用程序旁的 `MakoKaraGenerator.Data/profile/state` |
 | `MAKO_BACKEND_ALLOWED_ROOTS` | 空授权；JSON 对象如 `{"projects":"/absolute/path"}`，目录根由启动器控制 |
 | `MAKO_BACKEND_ALLOWED_ORIGINS` | 额外允许 origin 列表，以分号分隔；显式 http／https origin，不带路径／query／fragment |
 | `MAKO_BACKEND_BOOTSTRAP_TOKEN` | 未设置则生成 32 随机字节 hex；设置值须 32～256 非空白字符 |

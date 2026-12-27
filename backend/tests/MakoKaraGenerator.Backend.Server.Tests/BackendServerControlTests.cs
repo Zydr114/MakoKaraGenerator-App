@@ -15,6 +15,19 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 public sealed class BackendServerControlTests
 {
     [Fact]
+    public void 独立启动时状态与上传目录跟随服务程序且保留启动器指定的目录()
+    {
+        string profile = Path.Combine(AppContext.BaseDirectory, "MakoKaraGenerator.Data", "profile");
+        var paths = ServerStorage.Resolve("host-1", null, null);
+        Assert.Equal(Path.Combine(profile, "state"), paths.StateRoot);
+        Assert.Equal(Path.Combine(profile, "runs", "host-1", "resources"), paths.ResourceRoot);
+        using TemporaryDirectory temp = new();
+        var configured = ServerStorage.Resolve("host-2", temp.FilePath("state"), temp.FilePath("assets"));
+        Assert.Equal(temp.FilePath("state"), configured.StateRoot);
+        Assert.Equal(temp.FilePath("assets"), configured.ResourceRoot);
+    }
+
+    [Fact]
     public void ResolveTool按环境变量PATH及WindowsExe扩展正确解析()
     {
         MethodInfo resolve = typeof(PreviewTransportTests).Assembly.GetType("MakoKaraGenerator.Backend.Server.BackendApplicationHost", false) is null

@@ -179,7 +179,7 @@ flowchart BT
 
 ### 4.2 状态目录与库存储布局（`MAKO_BACKEND_STATE_ROOT`）
 
-`Backend.Server` 将用户级持久状态收敛在 `MAKO_BACKEND_STATE_ROOT`（默认 `%LocalAppData%/MakoKaraGenerator/backend/state` 或 Linux XDG 对应目录）：
+`Backend.Server` 将用户级持久状态收敛在 `MAKO_BACKEND_STATE_ROOT`。桌面便携版使用程序旁的 `MakoKaraGenerator.Data/profile/state`，源码启动器在仓库 `.local/` 下分配 profile。直接启动 Server 时，未配置的目录以服务程序所在目录为基准。
 
 | 子存储组件 | 管理内容 |
 | --- | --- |
@@ -195,8 +195,8 @@ flowchart BT
 
 | 环境变量 | 默认值 / 范围 | 作用 |
 | --- | --- | --- |
-| `MAKO_BACKEND_RESOURCE_ROOT` | `<Temp>/makokara-backend/<hostId>` | 上传资源暂存与 Bootstrap 凭证根目录 |
-| `MAKO_BACKEND_STATE_ROOT` | `<LocalAppData>/MakoKaraGenerator/backend/state` | 持久化状态、自动保存、编译缓存与模型库根目录 |
+| `MAKO_BACKEND_RESOURCE_ROOT` | `MakoKaraGenerator.Data/profile/runs/<hostId>/resources` | 上传资源暂存与 Bootstrap 凭证根目录 |
+| `MAKO_BACKEND_STATE_ROOT` | `MakoKaraGenerator.Data/profile/state` | 持久化状态、自动保存、编译缓存与模型库根目录 |
 | `MAKO_BACKEND_MAX_ASSET_BYTES` / `MAKO_BACKEND_MAX_ASSET_QUOTA_BYTES` | `null`（不限） | 单资源 / 单客户端上传字节上限 |
 | `MAKO_BACKEND_ASSET_TTL_SECONDS` | `600` | 未引用上传资源过期时间（秒） |
 | `MAKO_BACKEND_CLIENT_TOKEN_SECONDS` / `MAKO_BACKEND_CLIENT_LEASE_SECONDS` | `120` / `300` | 客户端访问令牌与租约有效期（秒） |

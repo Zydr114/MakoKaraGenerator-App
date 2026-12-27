@@ -65,7 +65,7 @@ export function TimingCue(props: {
   open: LyricBeatTarget | null;
   recovering: RecoveringState | null;
   playing: boolean;
-  audition?: boolean;
+  audition?: boolean | 'range';
   staticLine?: boolean;
   audio: AudioController | null;
   keys: Keys | undefined;
@@ -94,7 +94,9 @@ export function TimingCue(props: {
         : <span>→ 下一拍 <b>{beatName(current)}</b>，按 <kbd>{strike}</kbd></span>}
     </span>;
   } else if (props.audition) {
-    cue = <span className="sf-live-pill" role="status">正在回放这一句 · 按 <kbd>{play}</kbd> 暂停</span>;
+    cue = <span className="sf-live-pill" role="status">
+      {props.audition === 'range' ? '正在试听选段' : '正在回放这一句'} · 按 <kbd>{play}</kbd> 暂停
+    </span>;
   } else if (!playing && props.idle) {
     cue = props.idle;
   } else if (playing && props.staticLine) {

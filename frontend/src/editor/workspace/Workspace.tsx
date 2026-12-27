@@ -791,6 +791,7 @@ export function Workspace(props: {
     [jumpToUnannotated, promptConflictOverwrite, runConfirmedConflictOverwrite, session],
   );
 
+  const repairStore = props.repair?.store;
   const handleFillMissingTimes = useCallback(async () => {
     if (!selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')) return;
     const { branchId, lines, summary } = session.state;
@@ -810,6 +811,7 @@ export function Workspace(props: {
     }) : undefined;
     if (changes.length && !response?.changed) return;
     const revision = response?.projectRevision ?? summary.projectRevision;
+    if (response?.changed) repairStore?.recordEstimates(response.previousRevision, revision, changes.map(c => c.target));
     toast(estimateResultText(plan), first ? {
       label: '定位缺口',
       run: () => {
@@ -820,7 +822,7 @@ export function Workspace(props: {
         session.select({ lineId: selectedLine.id, tokenId: first.token.id });
       },
     } : response ? undoAction(session, revision) : undefined);
-  }, [selectedLine, session]);
+  }, [selectedLine, session, repairStore]);
 
   const handleClearLineTiming = useCallback(
     async (line: EditorLine, keepLineTime: boolean) => {

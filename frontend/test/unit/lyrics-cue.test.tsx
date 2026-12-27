@@ -57,6 +57,7 @@ it('回放时不把待打的下一句误报为当前任务', () => {
   const cue = show({ playing: true, audition: true });
   expect(cue).toContain('回放这一句');
   expect(cue).not.toContain('听到');
+  expect(show({ playing: true, audition: 'range' })).toContain('正在试听选段');
 });
 
 function paused(finishedId: string | null, needsWordTimes = true) {

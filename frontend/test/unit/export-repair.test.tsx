@@ -28,7 +28,9 @@ async function setup() {
   const session = { state$, get state() { return state$.get(); }, get latestRevision() { return this.state.summary.projectRevision; },
     supports: () => false, supportsCommand: () => true, selectBranch };
   const audioState = new ObservableValue(false);
-  const audio = { state$: audioState, get playing() { return audioState.get(); } } as unknown as AudioController;
+  const playRange = vi.fn();
+  const audio = { state$: audioState, state: { status: 'ready', durationUs: 1_000_000 }, playRange,
+    get playing() { return audioState.get(); } } as unknown as AudioController;
   const client = { exportCapabilities: async () => ({}), validationCapabilities: async () => ({}) } as unknown as MakoClient;
   const store = new ExportStore(client, session as unknown as EditorSession);
   store.setFormat('transparentProRes4444');
@@ -48,8 +50,40 @@ async function setup() {
     expect(btn, host.textContent ?? '').toBeTruthy();
     act(() => btn!.click());
   }
-  return { host, main, other, state$, audioState, store, press, selectBranch, onSelect, onEstimate, onEditRange, back };
+  return { host, main, other, state$, audioState, playRange, store, press, selectBranch, onSelect, onEstimate, onEditRange, back };
 }
+
+it('只记本次连续估算，按用户要求逐字回听，修订改变或旧结果晚到均不再指向原位置', async () => {
+  const { main, state$, store, press, host, onSelect, playRange, audioState } = await setup();
+  const token = (i: number) => ({ branchId: 'main', lineId: 'a', tokenId: 'a-t' + i });
+  const advance = (n: number) => {
+    const r = revision(String(n));
+    const lines = [{ ...main[0]!, tokens: main[0]!.tokens.map((t, i) => ({ ...t, startUs: 40 * i, endUs: 40 * (i + 1) })) }];
+    state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: r }, lines, linesByBranch: { main: lines } }));
+    return r;
+  };
+  act(() => {
+    store.recordEstimates(revision('0'), advance(1), [token(0)]);
+    store.recordEstimates(revision('1'), advance(2), [token(2)]);
+  });
+  expect(host.textContent).toContain('按字数估算了 2 处');
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(playRange).not.toHaveBeenCalled();
+  press('试听「云」 1/2');
+  expect(playRange).toHaveBeenCalledExactlyOnceWith(0, 300_040);
+  act(() => audioState.set(true));
+  expect(host.textContent).not.toContain('试听');
+  act(() => audioState.set(false));
+  press('试听「星」 2/2');
+  expect(onSelect).toHaveBeenLastCalledWith({ lineId: 'a', tokenId: 'a-t2' });
+  act(() => {
+    advance(3);
+    store.recordEstimates(revision('1'), revision('2'), [token(1)]);
+  });
+  expect(host.textContent).not.toContain('估算');
+  act(() => store.recordEstimates(revision('3'), advance(4), [token(2)]));
+  expect(host.textContent).toContain('试听「星」 1/1');
+});
 
 it('逐处修复不自动移动，支持同句、跨轨、撤销重现和清零，返回不丢选项', async () => {
   const { host, main, state$, store, press, onSelect, back, onEstimate, selectBranch } = await setup();

@@ -56,4 +56,8 @@ it('已修改的行只在字时间齐全且收尾后计完成，撤回补打、�
   expect(lineTimingStatus({ ...missing, primaryLineId: 'a' }, { needsWordTimes: false, followsPrimary: true })).toBe('following');
   expect(lineTimingStatus({ ...imported, endUs: 0 }, words)).toBe('incomplete');
   expect(lineTimingStatus({ ...imported, tokens: partial.tokens }, words)).toBe('incomplete');
+  const mixed = { ...imported, tokens: imported.tokens.map((t, i) => i ? t : { ...t, status: 'edited' as const }) };
+  expect(lineTimingStatus(mixed, words)).toBe('edited');
+  expect(statusCounts([mixed], words)).toMatchObject({ complete: 1, imported: 0, estimated: 0 });
+  expect(lineTimingStatus(mixed, { needsWordTimes: false })).toBe('importedReady');
 });

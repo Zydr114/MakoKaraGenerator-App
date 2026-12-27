@@ -196,6 +196,8 @@ function ExportWork(props: WorkProps) {
           ? <Button variant="tonal" size="sm" onPress={openMatrix}>调整音轨</Button>
           : <Button variant="tonal" size="sm" onPress={() => store.setIncludeAudio(false)}>关闭音轨</Button>}
       />
+      {review.status === 'ready' && exportState.estimates?.revision === revision &&
+        <Note>本次修复按字数估算了 {exportState.estimates.targets.length} 处，建议回听核对。保存后这些时间标为已修改。</Note>}
     </Group>
   );
 

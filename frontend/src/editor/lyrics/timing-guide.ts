@@ -13,6 +13,7 @@ interface Gap {
 interface Coverage {
   hasContent: boolean;
   anyTiming: boolean;
+  editedWords?: boolean;
   gap?: Gap;
   previewUs?: number;
 }
@@ -34,6 +35,7 @@ export function lineCoverage(line: EditorLine): Coverage {
     const ruby = rubyOf(line, token.id);
     const hasSegments = ruby?.segments.some(s => s.time.startUs !== undefined || s.time.endUs !== undefined);
     const tokenTimed = usable(token);
+    if (token.status === 'edited' || ruby?.segments.some(s => s.timingStatus === 'edited')) data.editedWords = true;
     if (hasSegments || token.startUs !== undefined || token.endUs !== undefined) data.anyTiming = true;
     // 已有逐字时间但没有任何单独注音拍时，渲染会跟随正文。部分独立拍则定位到缺的那拍。
     if (!data.gap && (hasSegments || !tokenTimed)) {
@@ -81,6 +83,8 @@ export function lineTimingStatus(line: EditorLine, context?: LineTimingContext):
   const wordTimes = context.needsWordTimes ? lineCoverage(line) : undefined;
   if (line.startUs === undefined && line.endUs === undefined && !wordTimes?.anyTiming) return 'missing';
   if (!usable(line) || wordTimes?.gap) return 'incomplete';
+  // 导入的句起止没有变化，不代表逐字时间也全部来自文件。
+  if (line.status === 'imported' && wordTimes?.editedWords) return 'edited';
   return line.status === 'imported' ? 'importedReady' : line.status;
 }
 

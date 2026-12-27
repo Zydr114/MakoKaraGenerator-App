@@ -17,6 +17,7 @@ import {
   type JobResponse,
   type JobSummary,
   type Revision,
+  type TokenTarget,
   type ValidationCapabilities,
   type ValidationReport,
   type AudioMatrix,
@@ -76,6 +77,8 @@ export interface ExportState {
   audioPlan?: AudioExportPlan | undefined;
   /** 编排里各来源的动画策略（按修订读；后端没有编排读取时为空）。 */
   policies?: { revision: Revision; byBranch: Record<string, string | null | undefined>; failed?: boolean };
+  /** 只记录连续的本次修复操作。工程仍按原合同存为 Edited，不从状态反推来源。 */
+  estimates?: { revision: Revision; targets: readonly TokenTarget[] };
   livePreviewEnabled: boolean;
   livePreview?: { jobId: string; url?: string; sequence: number; frameIndex?: number; timeUs?: number };
   exportTelemetry?: { jobId: string; latest?: ExportMetrics; samples: ExportSample[] };
@@ -241,6 +244,12 @@ export class ExportStore {
       this.policiesRevision = undefined;
       this.patch({ policies: { revision, byBranch: {}, failed: true } });
     }
+  }
+
+  recordEstimates(before: Revision, revision: Revision, targets: readonly TokenTarget[]): void {
+    if (!targets.length || revision !== this.session.latestRevision || before === revision) return;
+    const previous = this.state.estimates;
+    this.patch({ estimates: { revision, targets: previous?.revision === before ? [...previous.targets, ...targets] : targets } });
   }
 
   /** 不订阅音频。遥测、选区和任务进度的变化不重算全曲。 */

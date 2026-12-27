@@ -1,0 +1,301 @@
+:root[data-skin='macos'] {
+  /* 侧栏透出台面色，浮层单独模糊背景。工作区本身不能加滤镜，否则会重定位右键菜单锚点。 */
+  .app {
+    background:
+      radial-gradient(ellipse 52% 75% at left top, color-mix(in srgb, var(--primary) 12%, transparent), transparent),
+      radial-gradient(ellipse 50% 90% at right bottom, color-mix(in srgb, var(--tertiary) 10%, transparent), transparent);
+  }
+  .app-bar {
+    background: linear-gradient(var(--surface), transparent);
+  }
+  .app-bar .btn.icon:not(.filled, .on, [data-selected]),
+  .app-bar .resource-btn:not(.on) {
+    color: var(--on-surface);
+  }
+  .app-bar .btn.on,
+  .btn.icon[data-selected]:not(.filled) {
+    background-color: var(--mac-recess);
+    color: var(--accent);
+  }
+  .home-main,
+  .home-detail,
+  .work-side:not(.joins, .overlay),
+  .work-center:not(.joins),
+  .work-rail:not([data-focus-visible]),
+  .market-card-cover:not(:focus-visible) {
+    box-shadow: var(--mac-panel-shadow);
+  }
+  .work-side:not(.stage-zone, .overlay),
+  .home-detail {
+    background-color: var(--mac-sidebar);
+  }
+  .work-side.overlay {
+    background-color: var(--surface);
+  }
+  .pane-head h3,
+  .sset > h4,
+  .sect > header h4,
+  .grp > h4,
+  .grouphead,
+  .tree-head {
+    color: var(--on-surface-variant);
+    font-weight: var(--fw-semibold);
+  }
+  .tree-cell > .ic,
+  .work-rail .ic {
+    color: var(--accent);
+  }
+  .work-side .tree-row[data-selected] .tree-cell,
+  .work-side .list .row[data-selected] {
+    background-color: var(--mac-recess);
+    color: var(--on-surface);
+  }
+  .work-side .tree:focus-within .tree-row[data-selected] .tree-cell,
+  .work-side .list:focus-within .row[data-selected] {
+    background-color: var(--sel);
+    color: var(--on-sel);
+  }
+
+  /* 工程列表和工具条 */
+  .home-head {
+    box-shadow: 0 1px var(--line);
+    margin-bottom: var(--gap);
+  }
+  .home-search .field,
+  .market-search .field {
+    background-color: var(--mac-recess);
+    border-radius: var(--radius-tile);
+  }
+  .home-search .field:not(:focus-within),
+  .market-search .field:not(:focus-within) {
+    box-shadow: inset 0 1px 2px var(--mac-hairline);
+  }
+  .home-empty {
+    background: transparent;
+  }
+  .home-row:not(.is-incompatible, .is-selected) {
+    background-color: transparent;
+  }
+  .home-row.is-selected,
+  .session-row.is-sel {
+    background-color: var(--primary);
+    color: var(--on-primary);
+  }
+  .home-row.is-selected .btn:not(.filled),
+  .session-row.is-sel .btn:not(.filled) {
+    color: inherit;
+  }
+  .home-row-icon,
+  .session-icon {
+    background-color: var(--secondary-container);
+  }
+  .detail-frame,
+  .sect,
+  .roles,
+  .filebox {
+    box-shadow: inset 0 0 0 1px var(--mac-hairline);
+  }
+  .timeline-canvas,
+  .preview-frame {
+    border-radius: var(--radius-panel-inset);
+  }
+  .transport .play {
+    border-radius: 50%;
+  }
+  .transport .play:not([data-disabled], [data-focus-visible]) {
+    box-shadow: var(--mac-control-shadow);
+  }
+
+  /* 普通按钮与选择框同一层，主操作保留强调色。 */
+  .btn:is(.outlined, .tonal):not([data-selected]),
+  .field.select {
+    border-color: transparent;
+    background-color: var(--mac-control);
+    color: var(--on-surface);
+  }
+  .btn.danger:not(.filled) {
+    color: var(--error);
+  }
+  .btn:is(.filled, .tonal, .outlined):not([data-focus-visible]),
+  .tf:not([data-invalid], [data-open]) .field.select:not([data-focus-visible], :focus-within) {
+    box-shadow: var(--mac-control-shadow);
+  }
+  .btn:is(.filled, .tonal, .outlined)[data-pressed]:not([data-focus-visible]) {
+    box-shadow: inset 0 1px 3px var(--mac-hairline);
+  }
+  .field:not(.select) {
+    box-shadow: inset 0 0 0 1px var(--outline-variant), inset 0 1px 3px var(--mac-recess);
+  }
+  .field.select .arrow {
+    color: var(--on-accent);
+    background: var(--accent);
+    border-radius: var(--radius-check);
+    width: 17px;
+    height: 17px;
+  }
+  .field:focus-within,
+  .field.select[data-focus-visible],
+  .tf[data-open] .field.select {
+    box-shadow: var(--focus-ring);
+  }
+  .tf[data-invalid] .field {
+    --accent: var(--error);
+    box-shadow: inset 0 0 0 1px var(--error);
+  }
+  .tf[data-invalid] .field:focus-within {
+    box-shadow: inset 0 0 0 2px var(--error);
+  }
+
+  /* 分段、页签和顶部导航。保留完整按钮命中区，仅缩进选中项的浮面。 */
+  .seg,
+  .tab-list.pill,
+  .pages {
+    border: 0;
+    border-radius: var(--radius-segment);
+    background-color: var(--mac-recess);
+    box-shadow: inset 0 0 0 0.5px var(--mac-recess);
+    gap: 0;
+  }
+  .seg-btn,
+  .tab-list.pill .tab,
+  .page-tab {
+    isolation: isolate;
+    position: relative;
+    height: var(--control);
+    border-radius: var(--radius-segment);
+  }
+  .seg.sm .seg-btn {
+    height: var(--control-sm);
+  }
+  .seg-btn + .seg-btn {
+    border: 0;
+  }
+  .seg-btn[data-selected],
+  .tab-list.pill .tab[data-selected],
+  .page-tab.on {
+    color: var(--on-surface);
+    background: transparent;
+    font-weight: var(--fw-semibold);
+  }
+  .seg-btn[data-selected]::before,
+  .tab-list.pill .tab[data-selected]::before,
+  .page-tab.on::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 2px;
+    border-radius: var(--radius-tab);
+    box-shadow: var(--mac-control-shadow);
+    background: var(--mac-control);
+  }
+  .tab-list.pill .tab[data-selected] .ic,
+  .page-tab.on .ic {
+    color: var(--primary);
+  }
+  .seg-btn[data-focus-visible] {
+    box-shadow: var(--focus-ring-inset);
+  }
+
+  /* 开关与滑块使用白色滑钮，选中态只给轨道着色。 */
+  .switch .track {
+    width: 32px;
+    height: 19px;
+    background-color: var(--outline-variant);
+    box-shadow: inset 0 0 0 1px var(--mac-recess);
+  }
+  .switch .track::after {
+    width: 15px;
+    height: 15px;
+    top: 2px;
+    left: 2px;
+    background: var(--mac-thumb);
+    box-shadow: var(--shadow-thumb);
+  }
+  .switch-btn[data-selected] .track {
+    background-color: var(--accent);
+    box-shadow: none;
+  }
+  .switch-btn[data-selected] .track::after {
+    left: 15px;
+  }
+  .checkbox .box,
+  .radio .dot {
+    width: 16px;
+    height: 16px;
+    background-color: var(--field);
+    box-shadow: inset 0 0 0 1px var(--control-border), inset 0 1px 3px var(--mac-recess);
+  }
+  .checkbox-btn:is([data-selected], [data-indeterminate]) .box {
+    background-color: var(--accent);
+    box-shadow: none;
+  }
+  .radio-btn[data-selected] .dot {
+    background-color: var(--on-accent);
+    box-shadow: inset 0 0 0 5px var(--accent);
+  }
+  .switch-btn[data-focus-visible] .track,
+  .checkbox-btn[data-focus-visible] .box,
+  .radio-btn[data-focus-visible] .dot {
+    box-shadow: var(--focus-ring);
+  }
+  .radio-btn[data-selected][data-focus-visible] .dot {
+    box-shadow: inset 0 0 0 5px var(--accent), var(--focus-ring);
+  }
+  .slider-rail::before {
+    width: var(--v);
+  }
+  .slider-rail::after {
+    left: var(--v);
+    background: var(--outline-variant);
+  }
+  .slider-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    box-shadow: var(--shadow-thumb);
+    background: var(--mac-thumb);
+  }
+  .slider-thumb[data-focus-visible] {
+    box-shadow: var(--focus-ring), var(--shadow-thumb);
+  }
+
+  /* 毛玻璃面板和菜单 */
+  .popover,
+  .sheet {
+    background-color: var(--mac-glass);
+    backdrop-filter: var(--mac-blur);
+  }
+  .popover {
+    border-radius: var(--radius-popover);
+  }
+  .menu-item:is([data-hovered], [data-focused]):not([data-disabled]) {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .menu-item:is([data-hovered], [data-focused]) :is(.ic, .menu-desc, .menu-kbd) {
+    color: inherit;
+  }
+  .menu-item[data-focus-visible] {
+    box-shadow: inset 0 0 0 1px var(--on-primary);
+  }
+  .menu-head {
+    color: var(--on-surface-variant);
+  }
+  .dside > .stage-zone {
+    background-color: var(--mac-recess);
+  }
+  .sheet .sw:not([data-selected], .on) {
+    background-color: transparent;
+  }
+  .sheet .swatch-dot {
+    background: var(--a);
+    box-shadow: inset 0 0 0 1px var(--mac-hairline), inset 0 1px 2px var(--mac-recess);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .switch .track,
+    .switch .track::after {
+      transition: none;
+    }
+  }
+}

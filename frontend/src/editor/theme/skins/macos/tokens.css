@@ -1,0 +1,125 @@
+/* 系统字体、轻量控件和材质。强调色继承当前 macOS 色板，白色滑块不随强调色变化。 */
+:root[data-skin='macos'] {
+  color-scheme: light;
+  --gap: 8px;
+  --control: 28px;
+  --control-sm: 24px;
+  --control-lg: 34px;
+  --button-padding: 12px;
+  --button-padding-sm: 9px;
+  --button-padding-lg: 16px;
+  --button-padding-text: 9px;
+  --button-padding-text-sm: 7px;
+  --target-min: 24px;
+
+  --radius-button: 6px;
+  --radius-tab: 6px;
+  --radius-chip: 6px;
+  --radius-status: 12px;
+  --radius-segment: 8px;
+  --radius-tree: 6px;
+  --radius-track: 99px;
+  --radius-panel: 12px;
+  --radius-panel-inset: 8px;
+  --radius-row: 7px;
+  --radius-field: 6px;
+  --radius-tag: 5px;
+  --radius-dialog: 16px;
+  --radius-dialog-inner: 10px;
+  --radius-popover: 10px;
+  --radius-tile: 8px;
+  --radius-switch: 99px;
+  --radius-compact: 5px;
+  --radius-chip-sm: 4px;
+  --radius-check: 4px;
+  --radius-key: 4px;
+  --radius-swatch: 4px;
+  --radius-mark: 3px;
+  --radius-bar: 2px;
+  --radius-line: 1px;
+
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs: 13px;
+  --fs-lg: 14px;
+  --fs-title: 16px;
+  --fs-dialog: 18px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --lh-tight: 1.25;
+  --lh-normal: 1.4;
+  --lh-relaxed: 1.55;
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', 'Noto Sans SC Variable', system-ui, sans-serif;
+  --font-ja: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Hiragino Sans', 'Segoe UI', 'Noto Sans JP Variable', system-ui, sans-serif;
+  --font-mono: 'SF Mono', Menlo, 'Maple Mono', 'Noto Sans SC Variable', 'Noto Sans JP Variable', ui-monospace, monospace;
+
+  --sel: var(--secondary-container);
+  --on-sel: var(--on-secondary-container);
+  --accent: var(--primary);
+  --on-accent: var(--on-primary);
+  --stage-ink: var(--on-surface);
+  --wipe-on: var(--tertiary);
+  --wipe-off: var(--on-surface);
+  --hover: linear-gradient(color-mix(in srgb, currentColor 6%, transparent) 0 0);
+  --press: linear-gradient(color-mix(in srgb, currentColor 13%, transparent) 0 0);
+  --focus-ring: 0 0 0 1px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 36%, transparent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent);
+  --disabled-opacity: 0.44;
+  --dur-fast: 70ms;
+  --dur-base: 140ms;
+  --dur-slow: 200ms;
+  --dur-pop-exit: 80ms;
+  --dur-tooltip: 100ms;
+  --dur-overlay: 140ms;
+  --dur-dialog: 180ms;
+  --dur-sheet: 230ms;
+  --dur-stage-pulse: 0.65s;
+  --dur-status-pulse: 1.2s;
+  --dur-spinner: 0.9s;
+  --dur-progress: 1.4s;
+  --dur-progress-reduced: 3s;
+  --ease-enter: cubic-bezier(0.22, 0.78, 0.22, 1);
+
+  --scrim: rgb(12 14 23 / 23%);
+  --shadow: 0 0 0 1px rgb(0 0 0 / 12%), 0 3px 9px rgb(0 0 0 / 9%), 0 22px 64px rgb(0 0 0 / 24%);
+  --shadow-menu: 0 0 0 1px rgb(0 0 0 / 15%), 0 2px 5px rgb(0 0 0 / 8%), 0 9px 28px rgb(0 0 0 / 19%);
+  --shadow-thumb: 0 0 0 0.5px rgb(0 0 0 / 15%), 0 1px 4px rgb(0 0 0 / 28%);
+  --shadow-badge: 0 3px 10px rgb(0 0 0 / 18%);
+  --shadow-sticky-soft: 4px 0 10px rgb(0 0 0 / 6%);
+  --shadow-sticky-strong: 6px 0 10px -6px rgb(0 0 0 / 32%);
+
+  --mac-control: #fff;
+  --mac-hairline: rgb(0 0 0 / 13%);
+  --mac-control-shadow: 0 0 0 0.5px var(--mac-hairline), 0 1px 3px rgb(0 0 0 / 20%);
+  --mac-panel-shadow: 0 0 0 0.5px var(--mac-hairline), 0 1px 4px rgb(0 0 0 / 6%);
+  --mac-recess: rgb(0 0 0 / 7%);
+  --mac-sidebar: color-mix(in srgb, var(--surface) 62%, transparent);
+  --mac-glass: color-mix(in srgb, var(--dialog) 85%, transparent);
+  --mac-blur: saturate(160%) blur(24px);
+  --mac-thumb: #fff;
+}
+
+:root[data-skin='macos'][data-mode='dark'] {
+  color-scheme: dark;
+  --scrim: rgb(0 0 0 / 36%);
+  --shadow: 0 0 0 1px var(--mac-hairline), 0 4px 16px rgb(0 0 0 / 22%), 0 22px 70px rgb(0 0 0 / 45%);
+  --shadow-menu: 0 0 0 1px var(--mac-hairline), 0 2px 6px rgb(0 0 0 / 24%), 0 10px 28px rgb(0 0 0 / 38%);
+  --shadow-thumb: 0 0 0 0.5px rgb(0 0 0 / 25%), 0 1px 5px rgb(0 0 0 / 50%);
+  --shadow-badge: 0 2px 10px rgb(0 0 0 / 46%);
+  --shadow-sticky-soft: 4px 0 10px rgb(0 0 0 / 27%);
+  --shadow-sticky-strong: 6px 0 10px -6px rgb(0 0 0 / 62%);
+  --mac-control: #56565b;
+  --mac-hairline: rgb(255 255 255 / 14%);
+  --mac-recess: rgb(255 255 255 / 10%);
+  --mac-control-shadow: inset 0 1px var(--mac-hairline), 0 1px 3px rgb(0 0 0 / 30%);
+  --mac-panel-shadow: 0 0 0 0.5px var(--mac-hairline), 0 2px 6px rgb(0 0 0 / 16%);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-skin='macos'] {
+    --mac-sidebar: var(--surface);
+    --mac-glass: var(--dialog);
+    --mac-blur: none;
+  }
+}

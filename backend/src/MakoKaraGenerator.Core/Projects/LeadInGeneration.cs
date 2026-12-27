@@ -95,17 +95,16 @@ public static class LeadInGeneration
         var inputReport = Validation.PresentationValidator.Validate(configured);
         if (inputReport.HasErrors) return new([], inputReport);
         List<LeadInCandidate> candidates = [];
-        long previousEnd = 0;
-        bool hasKnown = false, unknown = false;
+        LyricParagraphResolver.PerformanceCursor cursor = new();
         foreach (var line in branch.Lines)
         {
             var existing = program.LeadIns.FirstOrDefault(cue => cue.TargetLineId == line.Id);
-            var anchor = LeadInTiming.Anchor(line);
-            var occupancy = LeadInTiming.Occupancy(line);
+            var point = cursor.Visit(line);
+            var anchor = point.Anchor;
             var reason = anchor is null ? LeadInCandidateReason.MissingLineTime
-                : unknown ? LeadInCandidateReason.UnknownPrecedingTime
-                : !hasKnown ? (settings.IncludeOpening ? LeadInCandidateReason.None : LeadInCandidateReason.NotEligible)
-                : settings.IncludeLongGaps && anchor.Value.TimeUs >= previousEnd && anchor.Value.TimeUs - previousEnd >= settings.GapThresholdUs
+                : point.UnknownPrecedingTime ? LeadInCandidateReason.UnknownPrecedingTime
+                : point.PreviousEndUs is null ? (settings.IncludeOpening ? LeadInCandidateReason.None : LeadInCandidateReason.NotEligible)
+                : settings.IncludeLongGaps && point.HasGap(settings.GapThresholdUs)
                     ? LeadInCandidateReason.None : LeadInCandidateReason.NotEligible;
             var range = LeadInTiming.ActiveRange(line, settings.DurationUs, program.LeadInStyle.Animation);
             if (reason == LeadInCandidateReason.None && (range is null || range.Value.DurationUs < program.LeadInStyle.Shape.Count)) reason = LeadInCandidateReason.TooShort;
@@ -133,8 +132,6 @@ public static class LeadInGeneration
                 : reason is LeadInCandidateReason.ExistingManual or LeadInCandidateReason.Disabled ? LeadInCandidateStatus.Preserved
                 : existing is { Origin: LeadInOrigin.Generated } ? LeadInCandidateStatus.Remove : LeadInCandidateStatus.Skipped;
             candidates.Add(new() { TargetLineId = line.Id, Status = status, Reason = reason, Existing = existing, Proposed = proposed, Range = range, Anchor = anchor });
-            if (occupancy is { } known) { previousEnd = Math.Max(previousEnd, known.EndUs); hasKnown = true; unknown = false; }
-            else unknown = true;
         }
         return new([.. candidates], ValidationReport.Empty);
     }

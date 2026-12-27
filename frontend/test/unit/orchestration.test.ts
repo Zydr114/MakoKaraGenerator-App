@@ -1290,11 +1290,63 @@ describe('前奏与句子（G23、G24）', () => {
     store.dispose();
   });
 
+  it('连续改本句旋转、缩放时不能用回读前的四项覆盖上一笔，旧值和过期队列均拒绝', async () => {
+    const { store, commands, control } = setup();
+    await tick();
+    store.clickLine('l1', false);
+    await tick();
+    const old = store.state.linePresentation;
+    const first = { offsetXRatio: 0, offsetYRatio: 0, rotationDegrees: 15, scale: 1 };
+    const second = { ...first, scale: 1.25 };
+    const command = { type: 'orchestration.setLineLocalTransform', branchId: 'primary', lineId: 'l1', transform: second } as const;
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    control.presentation = async (lineId, revision) => {
+      await hold;
+      return presentation(lineId, revision, { localTransform: first });
+    };
+    expect(await store.setLineTransform('primary', 'l1', first)).toBe('applied');
+    expect(store.state.linePresentation?.status).toBe('loading');
+    expect(await store.setLineTransform('primary', 'l1', { ...second, rotationDegrees: 0 })).toBe('failed');
+    release();
+    await tick();
+    expect(await store.setLine(command, old)).toBe('failed');
+    control.expectedRevision = '5';
+    expect(await store.setLine(command, store.state.linePresentation)).toBe('failed');
+    delete control.expectedRevision;
+    expect(commands).toHaveLength(1);
+    expect(await store.setLine(command, store.state.linePresentation)).toBe('applied');
+    expect(commands[1]).toEqual(command);
+    await tick();
+    control.beforeCommand = async () => store.clickLine('l2', false);
+    expect(await store.setLineTransform('primary', 'l1', null)).toBe('failed');
+    expect(commands).toHaveLength(2);
+    store.dispose();
+  });
+
+  it('本句回读失败时保留旧值但禁用编辑，重试必须读到对应工程、来源、句子和修订', async () => {
+    const { store, state$, control } = setup();
+    store.clickLine('l1', false);
+    await tick();
+    control.presentation = async (_, revision) => presentation('l2', revision);
+    state$.set({ ...state$.get(), summary: { projectRevision: '4' } });
+    await tick();
+    expect(store.state.linePresentation).toMatchObject({ status: 'error', response: { projectRevision: '3' } });
+    expect(store.lineReady(store.state.linePresentation)).toBe(false);
+    delete control.presentation;
+    store.retryPresentation();
+    await tick();
+    expect(store.lineReady(store.state.linePresentation)).toBe(true);
+    store.dispose();
+  });
+
   it('设置程序默认样式与本句微调各提交一条命令', async () => {
     const { store, commands, control } = setup();
     await tick();
     const style = LEAD_IN_STYLE_PRESETS[2].style;
     expect(await store.setProgramLeadInStyle('primary', style)).toBe('applied');
+    store.clickLine('l1', false);
+    await tick();
     const transform = { offsetXRatio: 0.1, offsetYRatio: 0, rotationDegrees: 0, scale: 1 };
     expect(await store.setLineTransform('primary', 'l1', transform)).toBe('applied');
     expect(commands).toEqual([

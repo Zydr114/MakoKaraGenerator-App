@@ -52,7 +52,7 @@ import {
 } from '../model/orchestration-lead-ins';
 import { propertyFailureText } from '../model/orchestration-properties';
 import { lyricStyleToLeadInAppearance } from '../model/style-overrides';
-import type { EditorSession } from '../session/editor-session';
+import type { CommandOptions, EditorSession } from '../session/editor-session';
 
 export const ORCHESTRATION_READ = 'project-sessions.orchestration.read';
 export const LINE_PRESENTATION_READ = 'project-sessions.orchestration.line-presentation.read';
@@ -652,14 +652,29 @@ export class OrchestrationStore {
     return { result: 'applied' };
   }
 
-  /** 句子命令（§14.7、§14.8）：本句微调。一条历史；值没变时后端是 no-op。 */
-  async setLine(command: LineCommand): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand(command, LINE_OPTIONS));
+  /** 单句变换每次都写四项。重读期间留在界面上的上一份数据只能用来显示。 */
+  lineReady(source: LinePresentationState | undefined): source is LinePresentationState & { status: 'ready' } {
+    const { branchId, lineFocus, lineIds, linePresentation } = this.state;
+    return !this.disposed && !!lineFocus && lineIds?.length === 1 && source?.status === 'ready'
+      && source === linePresentation && source.lineId === lineIds[0] && source.branchId === branchId
+      && source.revision === this.session.latestRevision && source.response?.projectRevision === source.revision;
+  }
+
+  retryPresentation(): void {
+    if (this.state.linePresentation?.status === 'error') this.refreshPresentation(true);
+  }
+
+  async setLine(command: LineCommand, source: LinePresentationState | undefined): Promise<OrchestrationResult> {
+    if (this.state.busy || !this.lineReady(source) || source.branchId !== command.branchId || source.lineId !== command.lineId) return 'failed';
+    return this.outcome(await this.structureCommand(command, {
+      ...LINE_OPTIONS,
+      guard: expected => expected === source.revision && this.lineReady(source),
+    }));
   }
 
   /** 本句微调（null 清除）。 */
   setLineTransform(branchId: string, lineId: string, transform: LineLocalTransform | null): Promise<OrchestrationResult> {
-    return this.setLine({ type: 'orchestration.setLineLocalTransform', branchId, lineId, transform });
+    return this.setLine({ type: 'orchestration.setLineLocalTransform', branchId, lineId, transform }, this.state.linePresentation);
   }
 
   /** 改名：空白表示清除名称；与原名相同时后端是 no-op。 */
@@ -741,7 +756,7 @@ export class OrchestrationStore {
     }
   }
 
-  private async structureCommand(command: ProjectCommand, options = STRUCTURE_OPTIONS): Promise<ProjectCommandResponse | undefined> {
+  private async structureCommand(command: ProjectCommand, options: CommandOptions = STRUCTURE_OPTIONS): Promise<ProjectCommandResponse | undefined> {
     this.patch({ busy: true });
     try {
       return await this.session.command(command, options);
@@ -784,7 +799,7 @@ export class OrchestrationStore {
    * 有句子焦点、只选了一句时，按（修订，来源，句子）读单句展示（§14.7）。修订变了重读时保留上一份；
    * 换了句子时先清空；409 时等下一个修订。没有焦点或后端没开放时清掉。
    */
-  private refreshPresentation(): void {
+  private refreshPresentation(retry = false): void {
     const { lineFocus, lineIds, branchId, linePresentation: current } = this.state;
     const lineId = lineFocus && lineIds?.length === 1 ? lineIds[0]! : undefined;
     if (lineId && this.session.state.syncing && this.session.state.linesRevision !== this.session.latestRevision) return;
@@ -797,7 +812,7 @@ export class OrchestrationStore {
     }
     const revision = this.session.latestRevision;
     const same = current?.branchId === branchId && current.lineId === lineId;
-    if (same && current.revision === revision) return;
+    if (same && current.revision === revision && !retry) return;
     void this.readPresentation(branchId, lineId, revision, same ? current.response : undefined);
   }
 
@@ -808,6 +823,9 @@ export class OrchestrationStore {
     try {
       const response = await this.client.projects.linePresentation(this.session.projectSessionId, revision, branchId, lineId);
       if (seq !== this.presentationSeq) return;
+      if (response.projectSessionId !== this.session.projectSessionId || response.branchId !== branchId || response.lineId !== lineId || response.projectRevision !== revision) {
+        throw new Error('返回的句子或修订与当前选择不一致。');
+      }
       this.patch({ linePresentation: { ...base, status: 'ready', response } });
     } catch (error) {
       if (seq !== this.presentationSeq) return;

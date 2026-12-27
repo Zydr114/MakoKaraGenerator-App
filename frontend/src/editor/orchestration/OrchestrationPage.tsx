@@ -256,24 +256,25 @@ export function OrchestrationPage(props: {
     : undefined;
 
   // 句子（G24）：本句微调与进入动画。有句子焦点、只选了一句时属性区显示这一句，画布上可以拖动它。
-  const lineActions: LineActions = {
-    block: readOnly ? '工程只读，不能调整句子。' : !LINE_COMMANDS.every((type) => session.supportsCommand(type)) ? '后端没有开放本句微调与进入动画。' : undefined,
-    busy: !!view.busy,
-    run: async (command, done) => {
-      const result = await store.setLine(command);
-      if (result === 'applied') toast(done, undo());
-      return result;
-    },
-  };
   const focusedId = view.lineFocus && view.lineIds?.length === 1 ? view.lineIds[0] : undefined;
   const focused = focusedId ? lines.find((l) => l.id === focusedId) : undefined;
   const presentation = view.linePresentation;
   const shown = focused && presentation?.branchId === view.branchId && presentation.lineId === focused.id ? presentation : undefined;
+  const lineReady = store.lineReady(shown);
+  const lineActions: LineActions = {
+    block: readOnly ? '工程只读，不能调整句子。' : !LINE_COMMANDS.every((type) => session.supportsCommand(type)) ? '后端没有开放本句微调与进入动画。' : undefined,
+    busy: !!view.busy || !lineReady || state.pendingCommands > 0,
+    run: async (command, done) => {
+      const result = await store.setLine(command, shown);
+      if (result === 'applied') toast(done, undo());
+      return result;
+    },
+  };
   const canvasLine: FocusedLine | undefined = focused && {
     branchId: view.branchId,
     lineId: focused.id,
     transform: shown?.response?.localTransform ?? null,
-    ready: shown?.status === 'ready' && shown.revision === session.latestRevision,
+    ready: lineReady,
     label: lineNumberText(lines, focused.id),
   };
 
@@ -435,6 +436,7 @@ export function OrchestrationPage(props: {
                 line={focused}
                 lines={lines}
                 presentation={shown}
+                onRetry={() => store.retryPresentation()}
                 session={session}
                 actions={lineActions}
                 leadIns={

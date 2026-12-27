@@ -38,6 +38,7 @@ export function LineInspector(props: {
   line: EditorLine;
   lines: readonly EditorLine[];
   presentation: LinePresentationState | undefined;
+  onRetry: () => void;
   session: EditorSession;
   actions: LineActions;
   /** 来源不支持前奏时是 undefined（不显示前奏一项）。 */
@@ -67,23 +68,15 @@ export function LineInspector(props: {
         </dl>
         {actions.block && <Note className="property-block">{actions.block}</Note>}
       </Group>
-      {!response ? (
-        presentation?.status === 'error' ? (
-          <Note error className="line-presentation-error">
-            {presentation.error}
-          </Note>
-        ) : (
-          <Note className="insp-loading">正在读取……</Note>
-        )
-      ) : (
-        <>
-          {presentation?.status === 'error' && (
-            <Note error className="line-presentation-error">
-              {presentation.error}
-            </Note>
-          )}
-          <TransformSection key={`transform-${line.id}`} branchId={props.branchId} lineId={line.id} transform={response.localTransform} actions={actions} />
-        </>
+      {presentation?.status === 'error' ? (
+        <Note error className="line-presentation-error">
+          {presentation.error} {response && '下方为上次读取的值。'}
+          <Button size="sm" variant="text" onPress={props.onRetry}>重新读取</Button>
+        </Note>
+      ) : !response && <Note className="insp-loading">正在读取……</Note>}
+      {response && (
+        <TransformSection key={`transform-${line.id}`} branchId={props.branchId} lineId={line.id}
+          transform={response.localTransform} actions={actions} refreshing={presentation?.status === 'loading'} />
       )}
       <RubyStyleSection session={props.session} branchId={props.branchId} lineId={line.id} />
       {props.leadIns && (
@@ -151,14 +144,14 @@ export function LinesSummary(props: {
 }
 
 /** 本句微调：X、Y 偏移（所在容器参考框的百分比）、旋转、缩放；每改一项提交一条完整的四项；清除发 null。 */
-function TransformSection(props: { branchId: string; lineId: string; transform: LineLocalTransform | null; actions: LineActions }) {
+function TransformSection(props: { branchId: string; lineId: string; transform: LineLocalTransform | null; actions: LineActions; refreshing: boolean }) {
   const { branchId, lineId, transform, actions } = props;
   const t = transform ?? NO_TRANSFORM;
   const disabled = !!actions.block || actions.busy;
   const set = (patch: Partial<LineLocalTransform>) => void actions.run(lineTransformCommand(branchId, lineId, transform, patch), '已调整本句微调');
   return (
     <Group
-      title="本句微调"
+      title={props.refreshing ? '本句微调 · 更新中' : '本句微调'}
       extra={
         <Button
           variant="text"

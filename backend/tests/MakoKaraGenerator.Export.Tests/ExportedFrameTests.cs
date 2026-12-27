@@ -127,6 +127,58 @@ public sealed class ExportedFrameTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task 自动分段保存重开后成片和预览同帧保留末两句并在间奏清屏()
+    {
+        static LyricLine Row(string id, long startUs) =>
+            LyricLine.Create(id, id, new(startUs, startUs + 200_000), TimingStatus.Edited);
+        var lyrics = LyricsDocument.Create([Row("AAA", 0), Row("BBB", 200_000), Row("CCC", 400_000),
+            Row("DDD", 1_400_000), Row("EEE", 1_600_000)]);
+        var tree = LyricPresentationDefinition.FromBranches([new()
+        {
+            BranchId = lyrics.PrimaryBranchId,
+            SlotSequenceProfile = SlotSequenceAnimationProfile.Default with { RetentionPolicy = SlotRetentionPolicy.UntilSlotReplacement },
+        }]);
+        var program = tree.Programs[0] with { Paragraphs = new() { GapThresholdUs = 800_000, LeadUs = 100_000 } };
+        var project = Project.Create("自动分段", Composition.Create(Width, Height, FrameRate.Fps30, RgbaColor.Black, 2_000_000),
+            lyrics, styleOverride: new() { FontSizePx = 22, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }) with
+            { LyricPresentation = tree with { Programs = [program] } };
+        var snapshot = ProjectSnapshot.FromProject(project);
+        ProjectStore.Save(project, _directory.Path);
+        var restored = ProjectStore.Load(_directory.Path).Project!;
+        using var pipeline = new SkiaRenderPipeline();
+        var exporter = new VideoExporter(pipeline, new FfmpegMediaProbe(), new FfmpegMediaEncoder());
+        string output = Path.Combine(_directory.Path, "paragraphs.mp4");
+        await exporter.ExportAsync(restored, new VideoExportOptions { OutputPath = output, IncludeAudio = false });
+
+        // 0.5s 的奇数段尾、0.6s 的间奏起点、1.3s 的段首预显、1.7s 的双句段尾、1.8s 的共同退出。
+        foreach (var (frameIndex, upper, lower) in new[] { (15, true, true), (18, false, false), (39, true, false),
+                     (51, true, true), (54, false, false) })
+        {
+            string path = Path.Combine(_directory.Path, $"paragraphs-{frameIndex}.png");
+            await ExtractFrameAsync(output, path, frameIndex);
+            using var frame = SKBitmap.Decode(path)!;
+            using var preview = pipeline.Render(RenderRequest.At(snapshot, frameIndex * 1_000_000L / 30));
+            foreach (var (top, visible) in new[] { (0, upper), (Height / 2, lower) })
+            {
+                int expected = 0, actual = 0, matching = 0;
+                for (int y = top; y < top + Height / 2; y++)
+                for (int x = 0; x < Width; x++)
+                {
+                    bool live = preview.PixelMemory.Span[y * preview.Stride + x * 4 + 2] > 180;
+                    bool encoded = frame.GetPixel(x, y).Red > 120;
+                    if (live) expected++;
+                    if (encoded) actual++;
+                    if (live && encoded) matching++;
+                }
+                if (visible)
+                    Assert.True(expected > 20 && matching >= expected * .9, $"第 {frameIndex} 帧 y={top} 预览与成片不一致 {matching}/{expected}");
+                else
+                    Assert.Equal((0, 0), (expected, actual));
+            }
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

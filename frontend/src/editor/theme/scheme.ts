@@ -14,3 +14,15 @@ export function schemeSwatches({ skin, seed, dark, vivid }: SchemeInput & { skin
   }
   return swatches;
 }
+
+/** 小样始终展示该风格上次选用的强调色，跟随当前明暗与色彩强度。 */
+export function skinPreview(id: SkinId, saved: string | undefined, dark: boolean, vivid: boolean): CSSProperties {
+  const { palette } = SKINS[id];
+  const roles = palette.buildScheme({ seed: saved ?? palette.defaultSeed, dark, vivid });
+  return {
+    '--sample-panel': roles.panel,
+    '--sample-rail': roles['secondary-container'],
+    '--sample-ink': roles['on-surface-variant'],
+    '--sample-accent': roles.primary,
+  } as CSSProperties;
+}

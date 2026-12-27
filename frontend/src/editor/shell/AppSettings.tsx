@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
+import { RadioButton, RadioField, RadioGroup, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { timingKeyLabels } from '../lyrics/timing-keymap';
 import { loadTimingPreferences, type TimingActionId } from '../phonetics/timing-preferences';
 import { marketSourcesStore } from '../market/market-sources';
 import { errorText } from '../session/editor-session';
 import { normalizeSeed, type ColorRole } from '../theme/colors';
-import { schemeSwatches } from '../theme/scheme';
-import { SKINS } from '../theme/skin';
+import { schemeSwatches, skinPreview } from '../theme/scheme';
+import { SKIN_IDS, SKINS, isSkinId } from '../theme/skin';
 import { logoIcon } from '../theme/logo/logo';
 import { themeStore, type ThemeMode } from '../theme/theme-store';
 import { Button, IconButton } from '../ui/Button';
@@ -67,7 +67,7 @@ export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
 
 /**
  * 应用设置（界面改版 §2.5）：右侧面板，另有“关于”。改动立即生效，记在本机，不需要工程。
- * 外观：主题模式、主题色（色板、自定义）、色彩强度，以及各颜色用在哪里。
+ * 外观：界面风格、主题模式、主题色（色板、自定义）、色彩强度，以及各颜色用在哪里。
  */
 export function AppSettings(props: { open: boolean; initialTab?: AppSettingsTab | undefined; onClose: () => void; onAbout: () => void }) {
   const { open, initialTab } = props;
@@ -205,7 +205,12 @@ function MarketProtocolSettings({ bridge }: { bridge: MarketBridge }) {
 function AppearanceSettings() {
   const theme = themeStore();
   const state = useObservable(theme.state$);
-  const { skin, seed, dark, vivid } = state;
+  const { skin, seed, seeds, dark, vivid } = state;
+  const previews = useMemo(() => SKIN_IDS.map(id => ({
+    id,
+    name: SKINS[id].name,
+    style: skinPreview(id, seeds[id], dark, vivid),
+  })), [seeds, dark, vivid]);
   const { palette, logoSeed } = SKINS[skin];
   const preset = palette.presets.some(([hex]) => hex === seed);
   const dots = useMemo(() => schemeSwatches({ skin, seed, dark, vivid }), [skin, seed, dark, vivid]);
@@ -213,12 +218,34 @@ function AppearanceSettings() {
   return (
     <>
       <section className="sset">
+        <h4>界面风格</h4>
+        <RadioGroup
+          className="skin-picker"
+          aria-label="界面风格"
+          value={skin}
+          onChange={(value) => { if (isSkinId(value)) theme.set({ skin: value }); }}
+        >
+          {previews.map(({ id, name, style }) => (
+            <RadioField key={id} value={id} className="skin-option">
+              <RadioButton className="skin-choice">
+                <span aria-hidden className="skin-sample" data-preview={id} style={style}>
+                  <span className="sample-pane" />
+                  <span className="sample-body" />
+                </span>
+                {name}
+                {id === skin && <Icon name="check" />}
+              </RadioButton>
+            </RadioField>
+          ))}
+        </RadioGroup>
+      </section>
+      <section className="sset">
         <h4>主题模式</h4>
         <Segmented label="主题模式" value={state.mode} options={MODES} onChange={(mode: ThemeMode) => theme.set({ mode })} />
       </section>
       <section className="sset">
         <h4>主题色</h4>
-        <p>每种界面风格单独记住主题色。选择第一个色块可恢复默认色。</p>
+        <p>每种风格单独保存主题色。首个色块是默认的{palette.presets[0]?.[1]}。</p>
         <ToggleButtonGroup
           aria-label="主题色"
           selectionMode="single"
@@ -247,6 +274,7 @@ function AppearanceSettings() {
           </ColorPickerPopover>
         </ToggleButtonGroup>
         <CommitField
+          key={skin}
           label="当前"
           labelPlacement="side"
           size="sm"

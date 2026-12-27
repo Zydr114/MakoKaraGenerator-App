@@ -1,4 +1,5 @@
 /* WinUI 控件使用 4px 圆角，浮层和工作面板使用 8px 圆角。 */
+.skin-sample[data-preview='fluent'],
 :root[data-skin='fluent'] {
   color-scheme: light;
 

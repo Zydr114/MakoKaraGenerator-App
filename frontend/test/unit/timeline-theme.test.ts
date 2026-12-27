@@ -33,6 +33,26 @@ describe('时间轴画布主题', () => {
     }
   });
 
+  it('只改变风格也会更新已挂载时间轴的圆角和排版', async () => {
+    const root = document.documentElement;
+    root.dataset.skin = 'md3';
+    const updates: TimelinePalette[] = [];
+    const stop = observeTimelinePalette(false, p => updates.push(p));
+    try {
+      expect(updates.at(-1)?.radius.line).toBe(6);
+      for (const [skin, line, size] of [['fluent', 4, 12], ['adobe', 1, 11], ['macos', 5, 11.5]] as const) {
+        root.dataset.skin = skin;
+        await vi.waitFor(() => {
+          expect(updates.at(-1)?.radius.line).toBe(line);
+          expect(updates.at(-1)?.fonts.line.px).toBe(size);
+        });
+      }
+    } finally {
+      stop();
+      delete root.dataset.skin;
+    }
+  });
+
   it.each(['waveform', 'spectrogram', 'overlay', 'split'] as const)('%s 模式按区域使用调色板底色与 PCM 零轴色', (viewMode) => {
     const canvas = document.createElement('canvas');
     const fills: string[] = [];

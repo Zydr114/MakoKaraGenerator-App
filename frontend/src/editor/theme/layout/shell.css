@@ -376,3 +376,51 @@
   display: flex;
   gap: 4px;
 }
+
+/* 风格选择与小样。窄面板时自动折成一列。 */
+.skin-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 8px;
+}
+.skin-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 8px;
+  min-height: 36px;
+  position: relative;
+  cursor: pointer;
+}
+.skin-choice > .ic {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 14px;
+  height: 14px;
+}
+.skin-sample {
+  flex: none;
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  width: 48px;
+  height: 34px;
+  overflow: hidden;
+}
+.sample-pane, .sample-body {
+  position: relative;
+}
+.sample-pane::before, .sample-body::before, .sample-body::after {
+  content: '';
+  position: absolute;
+  inset: 6px 4px auto;
+  height: 3px;
+}
+.sample-body::before {
+  inset-inline: 5px 6px;
+}
+.sample-body::after {
+  inset: auto 5px 5px auto;
+  width: 15px;
+  height: 7px;
+}

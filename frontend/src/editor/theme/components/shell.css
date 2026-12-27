@@ -278,3 +278,57 @@
     animation: none;
   }
 }
+
+/* 选择状态使用当前主题，缩略图使用各风格自己的色板、面板与按钮圆角。 */
+.skin-choice {
+  border-radius: var(--radius-row);
+  color: var(--on-surface);
+  background-color: var(--field);
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
+  font: var(--fw-medium) var(--fs-sm) / var(--lh-tight) var(--font);
+  outline: none;
+}
+.skin-choice[data-hovered] {
+  background-image: var(--hover);
+}
+.skin-choice[data-pressed] {
+  background-image: var(--press);
+}
+.skin-choice[data-selected] {
+  background-color: var(--sel);
+  color: var(--on-sel);
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.skin-choice > .ic {
+  color: var(--primary);
+}
+.skin-choice[data-focus-visible] {
+  box-shadow: var(--focus-ring);
+}
+.skin-sample {
+  background: var(--sample-panel);
+  border-radius: calc(var(--radius-panel) / 2);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sample-ink) 28%, transparent);
+}
+.sample-pane {
+  background: var(--sample-rail);
+}
+.sample-pane::before {
+  background: var(--sample-accent);
+  border-radius: var(--radius-tab);
+  box-shadow: 0 7px color-mix(in srgb, var(--sample-ink) 35%, transparent),
+              0 14px color-mix(in srgb, var(--sample-ink) 35%, transparent);
+}
+.sample-body::before {
+  border-radius: var(--radius-chip-sm);
+  background: color-mix(in srgb, var(--sample-ink) 55%, transparent);
+  box-shadow: 0 6px color-mix(in srgb, var(--sample-ink) 22%, transparent);
+}
+.sample-body::after {
+  border-radius: calc(var(--radius-button) / 3);
+  background: var(--sample-accent);
+}
+@media (forced-colors: active) {
+  .skin-choice[data-selected] { outline: 1px solid Highlight; }
+  .skin-choice[data-focus-visible] { outline: 2px solid Highlight; outline-offset: 2px; }
+}

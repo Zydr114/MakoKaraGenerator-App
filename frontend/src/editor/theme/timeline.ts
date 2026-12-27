@@ -3,6 +3,9 @@ import type { LyricBranchRole } from '../../protocol';
 import { DEFAULT_SKIN, isSkinId, type SkinId } from './skin';
 import { resolveTimelinePalette } from './timeline-palette';
 import { md3Timeline } from './skins/md3/timeline';
+import { fluentTimeline } from './skins/fluent/timeline';
+import { adobeTimeline } from './skins/adobe/timeline';
+import { macosTimeline } from './skins/macos/timeline';
 
 export interface TimelineFont {
   /** 字号同时用于限定文字裁剪区域。 */
@@ -144,6 +147,9 @@ export interface TimelineStyle {
 
 const styles = {
   md3: md3Timeline,
+  fluent: fluentTimeline,
+  adobe: adobeTimeline,
+  macos: macosTimeline,
 } satisfies Record<SkinId, TimelineStyle>;
 
 export function buildTimelinePalette(

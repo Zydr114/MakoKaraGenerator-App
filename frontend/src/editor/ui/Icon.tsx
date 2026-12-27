@@ -32,7 +32,7 @@ export function Icon(props: {
       viewBox={icons.viewBox}
       {...(props.label ? { role: 'img', 'aria-label': props.label } : { 'aria-hidden': true })}
     >
-      <path d={filled ?? icons.paths[props.name]} />
+      <path d={filled ?? icons.paths[props.name]} {...(filled ? undefined : icons.line)} />
     </svg>
   );
 }

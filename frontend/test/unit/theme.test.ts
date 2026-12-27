@@ -5,8 +5,8 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
 import { COLOR_ROLES, normalizeSeed, schemeCss } from '../../src/editor/theme/colors';
-import { schemeSwatches } from '../../src/editor/theme/scheme';
-import { DEFAULT_SKIN, SKINS } from '../../src/editor/theme/skin';
+import { schemeSwatches, skinPreview } from '../../src/editor/theme/scheme';
+import { DEFAULT_SKIN, SKIN_IDS, SKINS } from '../../src/editor/theme/skin';
 import { DEFAULT_SEED, STANDARD_ROLES, createScheme, md3Palette } from '../../src/editor/theme/skins/md3/scheme';
 import { DEFAULT_THEME, THEME_CACHE_KEY, THEME_CACHE_VERSION, THEME_STORAGE_KEY, ThemeStore, parseThemePrefs } from '../../src/editor/theme/theme-store';
 
@@ -298,6 +298,54 @@ describe('主题偏好', () => {
     expect(boot('v2:#123456:vivid', false)).toBe('');
     expect(boot(`old:${DEFAULT_SKIN}:#123456:vivid`, true)).toBe('');
     expect(boot(`${THEME_CACHE_VERSION}:${DEFAULT_SKIN}-other:#123456:vivid`, false)).toBe('');
+    store.dispose();
+  });
+
+  it('升级时保留 MD3 种子，其他风格首次进入用各自的默认色，重载后分别恢复', () => {
+    const storage = memoryStorage({ [THEME_STORAGE_KEY]: '{"mode":"dark","seed":"#abcd12","vivid":true}' });
+    const store = new ThemeStore(storage, fakeQuery(false), fakeRoot());
+    const expected = { md3: '#ABCD12', fluent: '#0078D4', adobe: '#873AFB', macos: '#007AFF' };
+    const colors = { md3: '#ABCD12', fluent: '#561102', adobe: '#654321', macos: '#ABCDEF' };
+    for (const skin of SKIN_IDS) {
+      store.set({ skin });
+      expect(store.state.seed).toBe(expected[skin]);
+      store.set({ seed: colors[skin] });
+    }
+    store.dispose();
+    const root = fakeRoot();
+    const reloaded = new ThemeStore(storage, fakeQuery(false), root);
+    expect(reloaded.state).toMatchObject({ skin: 'macos', seeds: colors, mode: 'dark', dark: true, vivid: true });
+    for (const skin of SKIN_IDS) {
+      reloaded.set({ skin });
+      expect(reloaded.state.seed).toBe(colors[skin]);
+      expect(root.dataset.skin).toBe(skin);
+      const input = { seed: colors[skin], dark: true, vivid: true };
+      const palette = SKINS[skin].palette;
+      const roles = palette.buildScheme(input);
+      expect(root.vars.get('--primary')).toBe(roles.primary);
+      expect(skinPreview(skin, colors[skin], true, true)).toMatchObject({ '--sample-accent': roles.primary });
+      expect(schemeSwatches({ ...input, skin }).get(colors[skin])).toMatchObject({ '--a': roles.primary });
+      expect(palette.presets[0]?.[0]).toBe(palette.defaultSeed);
+    }
+    reloaded.dispose();
+  });
+
+  it.each(SKIN_IDS)('首帧能恢复 %s，并拒绝不同风格的缓存', (skin) => {
+    const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+    const storage = memoryStorage();
+    const store = new ThemeStore(storage, fakeQuery(false), fakeRoot());
+    store.set({ skin, seed: '#123456', mode: 'dark' });
+    const cache = JSON.parse(storage.getItem(THEME_CACHE_KEY)!);
+    const boot = () => {
+      const root = { dataset: { skin: DEFAULT_SKIN }, style: { cssText: '' } };
+      runInNewContext(script, { localStorage: storage, document: { documentElement: root } });
+      return root;
+    };
+    expect(boot()).toMatchObject({ dataset: { skin, mode: 'dark' }, style: { cssText: cache.dark } });
+    const other = SKIN_IDS.find(id => id !== skin);
+    storage.setItem(THEME_CACHE_KEY, JSON.stringify({ ...cache, key: `${THEME_CACHE_VERSION}:${other}:#123456` }));
+    expect(boot().style.cssText).toBe('');
     store.dispose();
   });
 

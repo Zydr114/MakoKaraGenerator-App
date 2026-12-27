@@ -1,4 +1,5 @@
 /* 系统字体、轻量控件和材质。强调色继承当前 macOS 色板，白色滑块不随强调色变化。 */
+.skin-sample[data-preview='macos'],
 :root[data-skin='macos'] {
   color-scheme: light;
   --gap: 8px;

@@ -1,6 +1,7 @@
 /* 设计令牌（界面改版 §2.3）。颜色角色由 theme-store 写到 <html> 上（见 scheme.ts），这里只放与颜色无关的令牌，
    以及由颜色角色组合出的语义变量。台前用主色系；幕后（.stage-zone：预览、时间轴、逐字填充）用第三色。 */
 
+.skin-sample[data-preview='md3'],
 :root[data-skin='md3'] {
   color-scheme: light;
 

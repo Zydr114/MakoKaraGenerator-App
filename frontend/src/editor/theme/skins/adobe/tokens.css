@@ -1,4 +1,5 @@
 /* 窄缝工作台。按钮缩紧，图标按钮、拖动把手和滑块的命中区至少保留 24px。 */
+.skin-sample[data-preview='adobe'],
 :root[data-skin='adobe'] {
   color-scheme: light;
   --gap: 3px;

@@ -26,6 +26,19 @@ describe('编辑器外观边界', () => {
     expect(read('theme/gallery.css')).toContain("@import './core.css'");
   });
 
+  it('每个风格显式提供独立的调色器、图标、时间轴和样式，不能导入其他风格', () => {
+    const parts = files.filter(name => name.startsWith('theme/skins/'));
+    expect([...new Set(parts.map(name => name.split('/')[2]))].sort()).toEqual([...SKIN_IDS].sort());
+    for (const id of SKIN_IDS) {
+      const here = `theme/skins/${id}/`;
+      for (const file of ['scheme.ts', 'timeline.ts', 'tokens.css']) expect(parts).toContain(here + file);
+      expect(parts.some(name => name.startsWith(here + 'icons.'))).toBe(true);
+      for (const file of parts.filter(name => name.startsWith(here))) {
+        expect(read(file), file).not.toMatch(/(?:from|@import)\s+['"][^'"]*(?:\.\.\/(?:[a-z0-9_-]+\/)|skins\/)/);
+      }
+    }
+  });
+
   it('布局只负责几何排布、交互和滚动，视觉规则由风格提供', () => {
     const paint = /(?:^|[;{])\s*((?:background|color|box-shadow|text-shadow|fill|stroke|opacity|outline|font|line-height|letter-spacing|transition|animation|border(?!-collapse|-spacing))(?:-[\w-]+)?)\s*:/g;
     const invalid = styles.filter(name => name.startsWith('theme/layout/')).flatMap(file =>

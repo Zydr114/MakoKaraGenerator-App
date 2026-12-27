@@ -21,7 +21,9 @@
   .home-detail,
   .work-side:not(.joins, .overlay),
   .work-center:not(.joins),
-  .work-rail:not([data-focus-visible]),
+  .work-rail:not([data-focus-visible]) {
+    box-shadow: var(--mac-panel-shadow);
+  }
   .market-card-cover:not(:focus-visible) {
     box-shadow: var(--mac-panel-shadow);
   }

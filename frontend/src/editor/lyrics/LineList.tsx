@@ -18,6 +18,16 @@ export interface LineNote {
   extra?: string;
 }
 
+interface LineItem {
+  id: string;
+  line: EditorLine;
+  index: number;
+  editing: boolean;
+  status: LineTimingStatus | undefined;
+  note: LineNote | undefined;
+  people: readonly PerformerDto[] | undefined;
+}
+
 /** 行高固定（两行文字），长列表按它虚拟滚动；行间距与 collections.css 的 .list 一致。 */
 const ROW = 50;
 const GAP = 2;
@@ -45,9 +55,21 @@ export const LineList = memo(function LineList(props: {
   const container = useRef<HTMLDivElement>(null);
   const drag = useLyricDrag(props.lines, !!props.dragSelect);
   const { lines, notes, multi, marked } = props;
-  const rows = useMemo(() => lines.map((line, index) => ({
-    id: line.id, line, index, status: lineTimingStatus(line, props.timing),
-  })), [lines, props.timing]);
+  // GridList 按 item 身份复用内容。换句或收尾时只更新受影响的行，避免同步重建整首歌词。
+  const items = useMemo(() => new WeakMap<EditorLine, LineItem>(), [multi, props.onAssignPerformers]);
+  const editingId = props.highlightCurrentLine === false ? undefined : props.selectedLineId;
+  const rows = useMemo(() => lines.map((line, index) => {
+    const status = lineTimingStatus(line, props.timing);
+    const editing = line.id === editingId;
+    const note = notes?.get(line.id);
+    const people = props.performerMarkers.lines.get(line.id);
+    const prev = items.get(line);
+    if (prev && prev.index === index && prev.status === status && prev.editing === editing && prev.people === people &&
+      prev.note?.time === note?.time && prev.note?.extra === note?.extra) return prev;
+    const row = { id: line.id, line, index, status, editing, note, people };
+    items.set(line, row);
+    return row;
+  }), [lines, props.timing, editingId, notes, props.performerMarkers.lines, items]);
 
   // 选中的行不在视野里时滚过去（虚拟滚动时不在视野里的行没有渲染，按行高算位置）。
   useEffect(() => {
@@ -125,10 +147,10 @@ export const LineList = memo(function LineList(props: {
         selectedKeys={selectedKeys}
         onSelectionChange={change}
         rowSize={ROW}
-        rowClassName={(r) => cls('line-row', props.highlightCurrentLine !== false && r.line.id === props.selectedLineId && 'editing',
+        rowClassName={(r) => cls('line-row', r.editing && 'editing',
           !r.status || r.status === 'missing' ? 'untimed' : undefined)}
       >
-        {(r, state) => <LineRow people={props.performerMarkers.lines.get(r.id)} line={r.line} status={r.status} index={r.index} note={notes?.get(r.id)}
+        {(r, state) => <LineRow people={r.people} line={r.line} status={r.status} index={r.index} note={r.note}
           checked={multi ? state.isSelected : undefined} onAssign={props.onAssignPerformers} />}
       </List>
     </div>

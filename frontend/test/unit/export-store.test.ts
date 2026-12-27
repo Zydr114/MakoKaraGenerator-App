@@ -415,6 +415,59 @@ describe('ExportStore 提交反馈与结果未知核对', () => {
     store.dispose();
   });
 
+  it('只留本次导出修订的一张歌词时段抽帧，句首让位于句中，换任务和销毁各释放一次', async () => {
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:' + create.mock.calls.length);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const input = {
+      sourceKind: 'project', sourceId: PROJECT_ID, sourceRevision: revision('3'), sourceProfile: 'project',
+      sourceSha256: 'a'.repeat(64), framesPerOutput: 120, canvasWidth: 1920, canvasHeight: 1080,
+      frameRateNumerator: 30, frameRateDenominator: 1,
+    };
+    const session = { ...makeSession(), state: { summary: { projectRevision: '3' }, linesRevision: '3', primaryBranchId: 'main',
+      branchId: 'other', linesByBranch: { main: [{ text: '云', startUs: 1000000, endUs: 2000000 }] } },
+    } as unknown as EditorSession;
+    const frames = [250000, 1000000, 1500000, 2000000, 1500000];
+    let sequence = 0;
+    let emit!: (job: JobResponse) => void;
+    let terminal = deferred<JobResponse>();
+    const { client, exportPreview } = makeClient({
+      exportVideo: vi.fn().mockResolvedValueOnce(makeJob({ input }))
+        .mockResolvedValueOnce(makeJob({ jobId: 'job-2', input: { ...input, sourceRevision: revision('4') } })),
+      waitForTerminal: vi.fn((_, options) => { emit = options.onProgress; return terminal.promise; }),
+      exportResult: vi.fn().mockResolvedValue(makeExportReport()),
+      exportPreview: vi.fn(async () => ({ blob: new Blob(['test']), timeUs: frames[sequence - 1], sequence })),
+    });
+    const store = new ExportStore(client, session);
+    const send = async (jobId = 'job-1') => {
+      sequence++;
+      emit(makeJob({ jobId, progress: { stage: 'rendering', completedFrames: sequence, totalFrames: 120, exportMetrics: { previewSequence: sequence } } }));
+      await vi.waitFor(() => expect(store.state.livePreview?.sequence).toBe(sequence));
+    };
+    const run = store.startExport(true);
+    await vi.waitFor(() => expect(emit).toBeDefined());
+    await send();
+    expect(store.state.lyricPreview).toBeUndefined();
+    await send();
+    expect(store.state.lyricPreview?.sequence).toBe(2);
+    await send();
+    await send();
+    expect(store.state.lyricPreview?.url).toBe('blob:3');
+    expect(revoke.mock.calls.flat()).toEqual(['blob:1', 'blob:2']);
+    terminal.resolve(makeJob({ state: 'succeeded', input }));
+    await run;
+    terminal = deferred<JobResponse>();
+    const next = store.startExport(true);
+    await vi.waitFor(() => expect(store.state.livePreview?.jobId).toBe('job-2'));
+    expect(store.state.lyricPreview).toBeUndefined();
+    await send('job-2');
+    expect(store.state.lyricPreview).toBeUndefined();
+    terminal.resolve(makeJob({ state: 'succeeded', jobId: 'job-2' }));
+    await next;
+    store.dispose();
+    expect(exportPreview).toHaveBeenCalledTimes(5);
+    expect(revoke.mock.calls.flat().sort()).toEqual(['blob:1', 'blob:2', 'blob:3', 'blob:4', 'blob:5']);
+  });
+
   it('实时抽帧按 previewSequence 单飞合并拉取、释放旧 URL 且支持开关与 204 不自旋', async () => {
     const createObjectURL = vi.spyOn(URL, 'createObjectURL')
       .mockReturnValueOnce('blob:frame-1')

@@ -178,6 +178,41 @@ describe('导出页', () => {
     expect(cancel).toHaveBeenCalledWith('export');
   });
 
+  it('实时抽帧始终跟进度，成功后回看实际捕获的歌词时段，透明提示来自本次任务', async () => {
+    const job = track('3', true);
+    job.job.exportInput!.format = 'transparentProRes4444';
+    const { button, start, container, store } = await mount({ state: { exportJob: job, format: 'opaqueMp4',
+      livePreview: { jobId: 'job-1', sequence: 5, frameIndex: 29, url: 'blob:last', timeUs: 966667 },
+      lyricPreview: { jobId: 'job-1', sequence: 2, frameIndex: 12, url: 'blob:word', timeUs: 400000 },
+    } });
+    const frame = () => container.querySelector('.export-live-frame img')?.getAttribute('src');
+    expect(frame()).toBe('blob:last');
+    expect(container.textContent).toContain('JPEG 抽帧不显示透明度');
+    expect(button('查看末次抽帧')).toBeUndefined();
+    const finished = track('3');
+    finished.exportReport!.format = 'transparentProRes4444';
+    finished.exportReport!.hasAlpha = true;
+    act(() => store.state$.update(s => ({ ...s, exportJob: finished })));
+    expect(frame()).toBe('blob:word');
+    expect(container.textContent).toContain('歌词时段 · 第 13 帧 · 0:00.400');
+    expect(container.textContent).toContain('成片含透明通道');
+    act(() => button('查看末次抽帧')!.click());
+    expect(frame()).toBe('blob:last');
+    act(() => button('回看歌词时段')!.click());
+    expect(frame()).toBe('blob:word');
+    act(() => store.setLivePreviewEnabled(false));
+    expect(frame()).toBeUndefined();
+    expect(button('查看末次抽帧')).toBeUndefined();
+    act(() => {
+      store.setLivePreviewEnabled(true);
+      store.state$.update(s => ({ ...s, exportJob: track('3'), format: 'transparentProRes4444',
+        lyricPreview: { jobId: 'other', sequence: 7, url: 'blob:wrong' } }));
+    });
+    expect(frame()).toBe('blob:last');
+    expect(container.textContent).not.toContain('JPEG 抽帧不显示透明度');
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it('切换下一次导出格式不改本次成片、抽帧、保留期或任务状态', async () => {
     const { container, button, start } = await mount({ state: {
       exportJob: track('3'), format: 'transparentProRes4444', includeAudio: false,

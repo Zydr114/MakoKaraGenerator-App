@@ -163,6 +163,7 @@ export function exportReportFacts(report: ExportReport): { label: string; value:
   const separationDevice = report.audioMatrix?.separationDevice;
   return [
     { label: '格式', value: `${formatLabel(report.format)}${report.videoCodec ? ` · ${report.videoCodec}` : ''}${report.pixelFormat ? ` · ${report.pixelFormat}` : ''}` },
+    ...(report.format === 'transparentProRes4444' ? [{ label: '透明通道', value: report.hasAlpha ? '成片含透明通道（Alpha）' : '未检测到透明通道' }] : []),
     { label: '画面', value: `${report.width} × ${report.height}，${formatFrameRate({ numerator: report.frameRateNumerator, denominator: report.frameRateDenominator })}` },
     { label: '帧数', value: `${report.framesWritten}/${report.expectedFrames}${report.droppedFrames || report.failedFrames ? `（丢 ${report.droppedFrames}，失败 ${report.failedFrames}）` : ''}` },
     { label: '时长', value: formatTime(Number(duration)) },

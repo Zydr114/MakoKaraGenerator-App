@@ -272,6 +272,7 @@ function ExportWork(props: WorkProps) {
           frames={frames}
           store={store}
           backgroundText={sourceFormat === 'transparentProRes4444' ? '透明' : !stale && sourceFormat === 'opaqueMp4' ? BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color'] : undefined}
+          transparent={sourceFormat === 'transparentProRes4444'}
         />
       )}
       {lyricsOpen && <LyricsExportDialog session={session} open onClose={() => setLyricsOpen(false)} />}
@@ -573,9 +574,11 @@ function ExportStage(props: {
   rate: FrameRate;
   frames: number | undefined;
   backgroundText: string | undefined;
+  transparent: boolean;
 }) {
-  const { exportJob, livePreviewEnabled, livePreview, exportTelemetry } = props.exportState;
+  const { exportJob, livePreviewEnabled, livePreview, lyricPreview, exportTelemetry } = props.exportState;
   const [view, setView] = useState<DashboardView>('overview');
+  const [showLastFor, setShowLastFor] = useState<string>();
   const job = exportJob?.job;
   const input = job?.input;
   const rate = input ? { numerator: input.frameRateNumerator, denominator: input.frameRateDenominator } : props.rate;
@@ -584,8 +587,11 @@ function ExportStage(props: {
   const total = input?.framesPerOutput ?? (job?.progress?.totalFrames || sample?.totalFrames || props.frames);
   const timeUs = exportJob?.exportReport?.actualVideoDurationUs ?? exportJob?.exportReport?.derivedVideoDurationUs ?? job?.progress?.timeUs;
   const time = timeUs !== undefined ? Number(timeUs) : frameStartUs(Math.max(0, completed - 1), rate);
-  const frameText = livePreview?.frameIndex === undefined ? '抽帧' : `第 ${livePreview.frameIndex + 1} 帧`;
   const terminal = job && isTerminal(job.state);
+  const captured = job?.state === 'succeeded' && lyricPreview?.jobId === job.jobId && lyricPreview.url ? lyricPreview : undefined;
+  const showLyrics = captured && showLastFor !== captured.jobId;
+  const frame = showLyrics ? captured : livePreview;
+  const frameText = frame?.frameIndex === undefined ? '抽帧' : `第 ${frame.frameIndex + 1} 帧`;
   return (
     <section className="export-stage stage-zone" data-view={view} aria-label="实时导出预览与性能">
       <div className="canvasbar export-toolbar">
@@ -604,10 +610,18 @@ function ExportStage(props: {
       </div>
       <div className="export-viewport">
         <figure className="export-live-frame">
-          {livePreviewEnabled && livePreview?.url ? (
+          {livePreviewEnabled && frame?.url ? (
             <>
-              <img src={livePreview.url} alt="当前导出抽帧" />
-              <figcaption className="tnum">{frameText}{livePreview.timeUs !== undefined && ` · ${formatTime(livePreview.timeUs)}`}</figcaption>
+              <img src={frame.url} alt={showLyrics ? '歌词时段抽帧' : '当前导出抽帧'} />
+              <figcaption>
+                <span className="tnum">{showLyrics ? '歌词时段 · ' : terminal ? '末次抽帧 · ' : ''}{frameText}{frame.timeUs !== undefined && ` · ${formatTime(frame.timeUs)}`}</span>
+                {props.transparent && <span>JPEG 抽帧不显示透明度</span>}
+                {captured && livePreview?.url && captured.sequence !== livePreview.sequence && (
+                  <Button size="sm" variant="tonal" onPress={() => setShowLastFor(showLyrics ? captured.jobId : undefined)}>
+                    {showLyrics ? '查看末次抽帧' : '回看歌词时段'}
+                  </Button>
+                )}
+              </figcaption>
             </>
           ) : (
             <div className="export-frame-placeholder">

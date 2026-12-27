@@ -24,6 +24,7 @@ import {
   type AudioExportPlan,
 } from '../../protocol';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
+import { isTimed } from '../model/lyrics';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
 import { renderBackendErrorText } from '../preview/render-device';
 import { timingProblems, type TimingProblem, type TimingSpot } from '../model/export-readiness';
@@ -60,6 +61,34 @@ export interface ExportSample {
   outputBytes?: number;
 }
 
+interface PreviewFrame {
+  jobId: string;
+  url?: string;
+  sequence: number;
+  frameIndex?: number;
+  timeUs?: number;
+}
+
+/** 只读取任务所在修订的主歌词一次。随抽帧时间前进，最多留一帧，优先避开句首、句尾。 */
+function lyricFrameSelector(state: EditorState, revision: Revision) {
+  if (state.refreshFailed || state.syncing || state.summary.projectRevision !== revision || state.linesRevision !== revision) return;
+  const lines = state.linesByBranch[state.primaryBranchId ?? state.branchId] ?? [];
+  const spans = lines.flatMap(line => isTimed(line) && line.text.trim() && line.endUs > line.startUs
+    ? [{ start: line.startUs, end: line.endUs }] : []).sort((a, b) => b.start - a.start);
+  const margin = 300_000;
+  let best = -1;
+  return (time: number) => {
+    while (spans.length && spans.at(-1)!.end <= time) spans.pop();
+    const span = spans.at(-1);
+    if (!span || time < span.start) return false;
+    const score = Math.min(time - span.start, span.end - time);
+    if (score <= best) return false;
+    best = score;
+    if (score >= margin) spans.length = 0;
+    return true;
+  };
+}
+
 export interface ExportState {
   /** 还没读到时为 undefined；读取失败时为 null。 */
   capabilities?: ExportCapabilities | null | undefined;
@@ -77,7 +106,8 @@ export interface ExportState {
   /** 编排里各来源的动画策略（按修订读；后端没有编排读取时为空）。 */
   policies?: { revision: Revision; byBranch: Record<string, string | null | undefined>; failed?: boolean };
   livePreviewEnabled: boolean;
-  livePreview?: { jobId: string; url?: string; sequence: number; frameIndex?: number; timeUs?: number };
+  livePreview?: PreviewFrame;
+  lyricPreview?: PreviewFrame | undefined;
   exportTelemetry?: { jobId: string; latest?: ExportMetrics; samples: ExportSample[] };
   /** 正式验证每种输出检查的帧数；未改时用默认值。 */
   validationFrames?: number;
@@ -103,6 +133,7 @@ export class ExportStore {
   private readonly abort = new AbortController();
   private previewRequest: AbortController | undefined;
   private wantedSequence = 0;
+  private selectLyricFrame: ((time: number) => boolean) | undefined;
   private policiesRevision: Revision | undefined;
   private reviewed?: {
     lines: EditorState['linesByBranch'];
@@ -280,7 +311,10 @@ export class ExportStore {
     this.previewRequest?.abort();
     this.previewRequest = undefined;
     this.wantedSequence = 0;
-    if (this.state.livePreview?.url) URL.revokeObjectURL(this.state.livePreview.url);
+    this.selectLyricFrame = undefined;
+    const { livePreview, lyricPreview } = this.state;
+    if (livePreview?.url) URL.revokeObjectURL(livePreview.url);
+    if (lyricPreview?.url && lyricPreview !== livePreview) URL.revokeObjectURL(lyricPreview.url);
   }
 
   private async fetchPreview(): Promise<void> {
@@ -294,8 +328,13 @@ export class ExportStore {
       const current = this.state.livePreview;
       if (request.signal.aborted || current?.jobId !== preview.jobId || !result || result.sequence <= current.sequence) return;
       const { blob, ...metadata } = result;
-      this.patch({ livePreview: { jobId: preview.jobId, url: URL.createObjectURL(blob), ...metadata } });
-      if (current.url) URL.revokeObjectURL(current.url);
+      const retained = this.state.lyricPreview;
+      const frame = { jobId: preview.jobId, url: URL.createObjectURL(blob), ...metadata };
+      const keep = frame.timeUs !== undefined && this.selectLyricFrame?.(frame.timeUs);
+      this.patch({ livePreview: frame, ...(keep && { lyricPreview: frame }) });
+      // 预览和回看可共享同一张 JPEG，无需再次请求或渲染。
+      if (current.url && current !== retained) URL.revokeObjectURL(current.url);
+      if (keep && retained?.url) URL.revokeObjectURL(retained.url);
     } catch {
       // 抽帧读取失败时保留已显示的画面，下一次进度更新可以重试。
     } finally {
@@ -428,6 +467,9 @@ export class ExportStore {
     }
 
     if (isNewJob) this.clearPreview();
+    if (!this.selectLyricFrame && job.input && (!job.projectSessionId || job.projectSessionId === this.session.projectSessionId)) {
+      this.selectLyricFrame = lyricFrameSelector(this.session.state, job.input.sourceRevision);
+    }
     const telemetry = isNewJob ? undefined : this.state.exportTelemetry;
     let samples = telemetry?.samples ?? [];
     let latest = telemetry?.latest;
@@ -455,7 +497,7 @@ export class ExportStore {
     }
     this.patch({
       exportJob,
-      ...(isNewJob && { livePreview: { jobId: job.jobId, sequence: 0 } }),
+      ...(isNewJob && { livePreview: { jobId: job.jobId, sequence: 0 }, lyricPreview: undefined }),
       exportTelemetry: { jobId: job.jobId, samples, ...(latest && { latest }) },
     });
     if (metrics?.previewSequence) void this.fetchPreview();

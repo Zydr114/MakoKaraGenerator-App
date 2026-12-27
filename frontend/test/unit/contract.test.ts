@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { marketPackageIncompatibility } from '../../src/editor/market/market-compatibility';
 import { MakoClient, MemoryIdentityStore, staticBootstrapProvider } from '../../src/client';
 import {
   BACKEND_ERROR_CODES,
@@ -74,6 +75,14 @@ describe('冻结合同', () => {
     expect(manifest.contractVersion).toBe(CONTRACT_VERSION);
     expect(examples.contractVersion).toBe(CONTRACT_VERSION);
     expect(manifest.productVersion).toBe(CONTRACT_PRODUCT_VERSION);
+  });
+
+  it('市场准入与合法的作者检查样例保持一致，包含 SDK 补丁号', () => {
+    const profiles = examples.cases.filter((item) => item.schema === 'AuthorSourceInspectionResponse' && item.valid);
+    expect(profiles.length).toBeGreaterThan(0);
+    for (const { name, value } of profiles) {
+      expect(marketPackageIncompatibility(value as Parameters<typeof marketPackageIncompatibility>[0]), name).toBeUndefined();
+    }
   });
 
   it('合同文件的 SHA-256 与 manifest 一致（防止手改合同）', () => {

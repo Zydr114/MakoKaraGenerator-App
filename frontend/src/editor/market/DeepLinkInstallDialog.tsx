@@ -8,6 +8,8 @@ import { toast } from '../ui/feedback';
 import { useObservable } from '../ui/hooks';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Note, ReadError, Row } from '../workspace/panel';
+import { MarketInstallNotice } from './MarketInstallNotice';
+import { marketPackageIncompatibility } from './market-compatibility';
 import { installMarketPackage, loadDeepLinkPackage, type MarketInstallResult } from './market-installer';
 import { isOfficialCatalogUrl } from './market-sources';
 import type { MarketDeepLinkInstallRequest, MarketPackageSummary } from './market-types';
@@ -49,9 +51,9 @@ export function DeepLinkInstallDialog(props: {
   const official = isOfficialCatalogUrl(request.catalogUrl);
   const pkg = read.status === 'ready' ? read.pkg : undefined;
   const alreadyInstalled = pkg && componentState.configurations?.some(({ packageId }) => packageId === pkg.packageId);
-  const readingLibrary = componentState.status === 'idle' || componentState.status === 'loading';
+  const incompatibility = pkg && marketPackageIncompatibility(pkg);
   const busy = componentState.busy || marketInstalling;
-  const canInstall = !!pkg && componentsAvailable && !readingLibrary && !busy;
+  const canInstall = !!pkg && !incompatibility && componentsAvailable && componentState.status === 'ready' && !busy;
   const close = () => {
     if (!installing) onClose();
   };
@@ -108,9 +110,8 @@ export function DeepLinkInstallDialog(props: {
             <div><dt>SHA-256</dt><dd><code title={pkg.archive.sha256}>{pkg.archive.sha256.slice(0, 16)}…</code></dd></div>
           </dl>
           {alreadyInstalled && <Note>效果组件库中已有同包组件，继续安装会导入新组件。</Note>}
-          {(componentsAvailable === undefined || (componentsAvailable && readingLibrary)) && <Note>正在读取效果组件库…</Note>}
-          {componentsAvailable === false && <Note>效果组件库当前不可用。</Note>}
-          {!installing && busy && <Note>效果组件库正在处理其他导入，请稍候。</Note>}
+          {!installing && <MarketInstallNotice components={components} available={componentsAvailable}
+            incompatibility={incompatibility} busy={busy} />}
         </>
       )}
       {installError && <Note error>{installError}</Note>}

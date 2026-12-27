@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MakoClient } from '../../src/client';
 import { resolveStoredLibrarySection } from '../../src/editor/library/LibraryPage';
 import { ComponentLibraryStore } from '../../src/editor/library/component-library-store';
+import { marketPackageIncompatibility } from '../../src/editor/market/market-compatibility';
+import { MarketInstallNotice } from '../../src/editor/market/MarketInstallNotice';
 import { MarketCard } from '../../src/editor/market/MarketCard';
 import { MarketDetailPreview, MarketDetailSpecs } from '../../src/editor/market/MarketDetailDialog';
 import { MarketVideoCoordinator } from '../../src/editor/market/market-view-state';
@@ -29,7 +31,7 @@ function memoryStorage() {
 function samplePackage(slug = 'spark', site = 'https://mkfx.talium.site'): MarketPackageSummary {
   return {
     slug, packageId: `test.${slug}`, name: slug, summary: '效果简介', version: '1.0.0', revision: 'rev1',
-    packageVersion: 2, sdkVersion: '2.0.0', shaderProfile: 'none', category: 'controller', tags: [], author: { name: 'Test' },
+    packageVersion: 3, sdkVersion: '2.10.0', shaderProfile: 'skia-ganesh-3.119.4-v2', category: 'controller', tags: [], author: { name: 'Test' },
     license: 'MIT', verified: true, transparentSafe: true, requires: [], exportKinds: ['controller'], parameterCount: 0,
     media: { coverUrl: null, previewVideoUrl: null, transparentPreviewVideoUrl: null },
     archive: { fileName: `${slug}.mkfx`, url: `${site}/archive/${slug}.mkfx`, sizeBytes: 3, sha256: SHA256_ABC },
@@ -41,7 +43,7 @@ function catalog(...packages: MarketPackageSummary[]): MarketCatalogV1 {
   return {
     schemaVersion: 1, marketId: 'test', name: '测试市场', description: '', generatedAt: '2026-12-06T00:00:00Z',
     siteUrl: 'https://example.com', apiBaseUrl: 'https://example.com/api/v1', repositoryUrl: 'https://example.com/repo',
-    sdkCompatibility: { packageVersion: 2, minSdkVersion: '2.0.0' },
+    sdkCompatibility: { packageVersion: 3, minSdkVersion: '2.0.0' },
     categories: [], totalCount: packages.length, packages,
   };
 }
@@ -206,6 +208,40 @@ describe('市场请求', () => {
 });
 
 describe('市场安装', () => {
+  it.each(['2.0.0', '2.1.0', '2.11.0', '2.10', '2.10.01', '2.10.2147483648'])('保留 SDK %s 的浏览信息，下载前明确阻止安装', async (sdkVersion) => {
+    const pkg = { ...samplePackage(), sdkVersion };
+    const { components, inspect } = componentLibrary(pkg);
+    const fetchImpl = proxyFetch({});
+    expect(normalizeMarketCatalog(catalog(pkg)).packages).toEqual([pkg]);
+    await expect(installMarketPackage(pkg, components, { fetchImpl })).rejects.toThrow('仅支持 SDK 2.10.x');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(inspect).not.toHaveBeenCalled();
+  });
+
+  it('按包身份检查格式和着色器，放行当前 SDK 补丁版本', () => {
+    const pkg = samplePackage();
+    expect(marketPackageIncompatibility({ ...pkg, sdkVersion: '2.10.42' })).toBeUndefined();
+    expect(marketPackageIncompatibility({ ...pkg, packageVersion: 2 })).toContain('格式');
+    expect(marketPackageIncompatibility({ ...pkg, shaderProfile: 'foreign' })).toContain('着色器');
+  });
+
+  it('组件库读取失败时显示具体原因和重试入口，恢复后可安装', async () => {
+    const pkg = samplePackage();
+    const { components } = componentLibrary(pkg);
+    const fetchImpl = proxyFetch({ [pkg.archive.url]: () => new Response('abc') });
+    const render = () => renderToStaticMarkup(createElement(MarketInstallNotice, {
+      components, available: true, incompatibility: undefined, busy: false,
+    }));
+    components.state$.update((state) => ({ ...state, status: 'failed', notice: { level: 'error', message: '组件库索引无效' } }));
+    expect(render()).toContain('组件库索引无效');
+    expect(render()).toContain('重试');
+    await expect(installMarketPackage(pkg, components, { fetchImpl })).rejects.toThrow('组件库索引无效');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    components.state$.update((state) => ({ ...state, status: 'ready', revision: 'missing' }));
+    expect(render()).toBe('');
+    await expect(installMarketPackage(pkg, components, { fetchImpl })).resolves.toMatchObject({ createdCount: 1 });
+  });
+
   it('优先按包 ID 查找，命中时核对 slug，ID 未命中时按 slug 查找', () => {
     const pkg = samplePackage();
     const market = catalog(pkg, samplePackage('mist'));

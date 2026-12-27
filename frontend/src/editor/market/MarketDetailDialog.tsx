@@ -9,6 +9,8 @@ import { toast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Group, Note, ReadError } from '../workspace/panel';
+import { MarketInstallNotice } from './MarketInstallNotice';
+import { marketPackageIncompatibility } from './market-compatibility';
 import { MarketCard } from './MarketCard';
 import { isSafeHttpUrl, openMarketExternalUrl } from './market-client';
 import { getSimilarPackages, getTermLabel, packageInstallStatus } from './market-query';
@@ -81,8 +83,7 @@ export interface MarketDetailDialogProps {
   market: MarketStore;
   marketState: MarketState;
   components: ComponentLibraryStore;
-  componentsAvailable: boolean;
-  componentsBusy: boolean;
+  componentsAvailable: boolean | undefined;
   installedMap: ReadonlyMap<string, readonly ScriptConfigurationSummary[]>;
   installedReady: boolean;
   savedIds: ReadonlySet<string>;
@@ -162,7 +163,7 @@ export function MarketDetailSpecs(props: {
 export function MarketDetailDialog(props: MarketDetailDialogProps) {
   const {
     open, pkg, canGoBack, catalog, market, marketState,
-    components, componentsAvailable, componentsBusy,
+    components, componentsAvailable,
     installedMap, installedReady, savedIds, coordinator,
     onBack, onClose, onOpenSimilar, onToggleSave, onFilterUse, onFilterLook, onViewInstalled,
   } = props;
@@ -184,6 +185,7 @@ export function MarketDetailDialog(props: MarketDetailDialogProps) {
 
   const isOfficialSource = isOfficialCatalogUrl(marketState.catalogUrl);
   const installing = marketState.installingSlugs.has(pkg.slug);
+  const incompatibility = marketPackageIncompatibility(pkg);
   const saved = savedIds.has(pkg.packageId);
   const installedList = installedMap.get(pkg.packageId);
   const installedId = installedList?.[0]?.configurationId;
@@ -280,7 +282,7 @@ export function MarketDetailDialog(props: MarketDetailDialogProps) {
               variant="filled"
               icon="download"
               isPending={installing}
-              isDisabled={!installing && (!componentsAvailable || componentsBusy)}
+              isDisabled={!installing && (!installedReady || components.state.busy || !!incompatibility)}
               onPress={() => void install()}
             >
               {installedId ? '再次导入' : '安装到效果组件'}
@@ -292,12 +294,8 @@ export function MarketDetailDialog(props: MarketDetailDialogProps) {
             )}
           </div>
 
-          {!componentsAvailable && (
-            <Note>效果组件库当前不可用，暂不支持安装；仍可继续浏览与收藏。</Note>
-          )}
-          {componentsAvailable && componentsBusy && !installing && (
-            <Note>效果组件库正在读取或写入中，请稍候再安装。</Note>
-          )}
+          {!installing && <MarketInstallNotice components={components} available={componentsAvailable}
+            incompatibility={incompatibility} busy={components.state.busy} />}
           {marketState.notice?.level === 'error' && (
             <Note error>{marketState.notice.message}</Note>
           )}

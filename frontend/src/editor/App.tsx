@@ -427,7 +427,7 @@ export function App() {
             <LazyMarketPage.Component
               market={market}
               components={components}
-              componentsAvailable={componentsAvailable === true}
+              componentsAvailable={componentsAvailable}
               onManageSources={() => openAppSettings('market')}
               onViewInstalled={(id) => {
                 void components.select(id);

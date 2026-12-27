@@ -9,6 +9,7 @@ import { Tabs } from '../ui/Tabs';
 import { ReadError } from '../workspace/panel';
 import { MarketBrowseView } from './MarketBrowseView';
 import { openMarketExternalUrl } from './market-client';
+import { marketPackageIncompatibility, MARKET_SDK_MINOR } from './market-compatibility';
 import { MarketDetailDialog } from './MarketDetailDialog';
 import { MarketDiscoverView } from './MarketDiscoverView';
 import { marketFavoritesStore } from './market-favorites';
@@ -30,7 +31,7 @@ import './market.css';
 export interface MarketPageProps {
   market: MarketStore;
   components: ComponentLibraryStore;
-  componentsAvailable: boolean;
+  componentsAvailable: boolean | undefined;
   onManageSources: () => void;
   onViewInstalled: (configurationId: string) => void;
   onBack?: () => void;
@@ -89,7 +90,7 @@ export function MarketPage(props: MarketPageProps) {
     el.scrollTop = viewStore.get(catalogUrl).scrollTop;
   }, [catalogUrl, viewState.tab, viewStore]);
 
-  const installedReady = componentsAvailable && componentState.status === 'ready';
+  const installedReady = componentsAvailable === true && componentState.status === 'ready';
   const installedMap = useMemo(() => installedPackagesMap(componentState.configurations), [componentState.configurations]);
 
   const savedIds = useMemo(() => {
@@ -216,7 +217,8 @@ export function MarketPage(props: MarketPageProps) {
     }
   };
 
-  const componentsBusy = componentState.status !== 'ready' || componentState.busy;
+  const noCompatiblePackages = useMemo(() => !!catalog?.packages.length &&
+    catalog.packages.every((pkg) => marketPackageIncompatibility(pkg) !== undefined), [catalog]);
 
   const refresh = () => void market.load(true);
   const currentSource = sources.find((s) => s.id === marketState.sourceId);
@@ -285,6 +287,12 @@ export function MarketPage(props: MarketPageProps) {
 
       <div ref={scrollRef} className="market-scroll" onScroll={saveScroll}>
         <div className="market-container">
+          {noCompatiblePackages && (
+            <div className="market-inline-banner" role="status">
+              <Icon name="info" />
+              <span>当前市场源暂无适用于本版本的效果包（SDK {MARKET_SDK_MINOR}.x）。仍可浏览和收藏，市场更新后请刷新目录。</span>
+            </div>
+          )}
           {!catalog && marketState.status === 'failed' ? (
             <div className="market-error-state">
               <ReadError error={marketState.error ?? '无法连接市场源。'} onRetry={refresh} />
@@ -359,8 +367,7 @@ export function MarketPage(props: MarketPageProps) {
           market={market}
           marketState={marketState}
           components={components}
-          componentsAvailable={componentsAvailable && componentState.status !== 'failed'}
-          componentsBusy={componentsBusy}
+          componentsAvailable={componentsAvailable}
           installedMap={installedMap}
           installedReady={installedReady}
           savedIds={savedIds}

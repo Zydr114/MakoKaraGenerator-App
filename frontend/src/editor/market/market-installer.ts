@@ -1,6 +1,7 @@
 import type { ScriptConfigurationSummary } from '../../protocol';
 import { selectedComponent, type ComponentLibraryStore } from '../library/component-library-store';
 import { importableExports } from '../model/script-components';
+import { marketPackageIncompatibility } from './market-compatibility';
 import { downloadVerifiedArchive, fetchMarketCatalog, type MarketRequestOptions } from './market-client';
 import type { MarketCatalogV1, MarketDeepLinkInstallRequest, MarketPackageSummary } from './market-types';
 
@@ -30,6 +31,9 @@ export async function installMarketPackage(
   components: ComponentLibraryStore,
   options?: MarketRequestOptions,
 ): Promise<MarketInstallResult> {
+  const incompatibility = marketPackageIncompatibility(pkg);
+  if (incompatibility) throw new Error(incompatibility);
+  if (components.state.status === 'failed') throw new Error(components.state.notice?.message ?? '读取效果组件库失败。');
   const file = await downloadVerifiedArchive(pkg, options);
   options?.signal?.throwIfAborted();
   const inspected = await components.inspectPackageFile(file);

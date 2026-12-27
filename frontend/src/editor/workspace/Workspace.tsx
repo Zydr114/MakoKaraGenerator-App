@@ -15,7 +15,7 @@ import { lineTarget } from '../model/appearance-targets';
 import { LinePane, type AddLyricsMode } from '../lyrics/LinePane';
 import { assignPerformers, PerformerStrip, type PerformerEntry } from '../lyrics/PerformersPopover';
 import { buildPerformerMarkers, EMPTY_PERFORMER_MARKERS, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
-import { allowsBulkKey, editRangeAnchor, indexLyrics, isBulkSelection, type EditTokenSelection } from '../lyrics/edit-selection';
+import { allowsBulkKey, editRangeAnchor, indexLyrics, isBulkSelection, restoredLineMarks, type EditTokenSelection } from '../lyrics/edit-selection';
 import { isSessionTimingBusy, LyricsStageCanvas } from '../lyrics/LyricsStageCanvas';
 import { LyricsToolbar } from '../lyrics/LyricsToolbar';
 import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
@@ -354,13 +354,19 @@ export function Workspace(props: {
     (next: LyricsWorkMode) => {
       if (next !== 'quickEdit') setPrevNonQuickMode(next);
       setMode(next);
-      setMarked(new Set());
+      const range = session.navigationRange;
+      const restored = next === 'edit' && range ? restoredLineMarks(session.state.lines, range.lineIds) : undefined;
+      if (next === 'edit' && range) {
+        if (restored) session.select({ lineId: range.anchorId }, { automatic: true });
+        else toast('原选区有句子已不存在，请重新选择要编辑的行。');
+      } else if (next === 'timing' && range) session.shareLineRange([]);
+      setMarked(restored ?? new Set());
       setPerformerEntry(null);
       clearOpenBeat();
       setRubyAnchor(null);
       setInlineEditingLineId(null);
     },
-    [clearOpenBeat],
+    [clearOpenBeat, session],
   );
 
   const handleUpdatePrefs = useCallback((patch: Partial<TimingPreferences>) => {
@@ -461,6 +467,8 @@ export function Workspace(props: {
       const cursor = session.state.selection;
       if (!cursor || cursor.tokenId || !ids.has(cursor.lineId)) session.select(editRangeAnchor(ids, null, cursor));
     }
+    if (ids.size > 1) session.shareLineRange([...ids], session.state.selection?.lineId);
+    else if (session.navigationRange) session.shareLineRange([]);
   }, [mode, session]);
   const editTokenSelectionId = mode === 'edit' ? state.selection?.tokenId : undefined;
   const performerScopes = useMemo(() => {
@@ -524,7 +532,7 @@ export function Workspace(props: {
       session.select(firstBeatSelectionForLine(state.lines[0]), { automatic: true });
     } else if (mode === 'timing' && state.selection && selectedLine) {
       const beat = timingSelection(selectedLine, state.selection);
-      if (beat.segmentId !== state.selection.segmentId) session.select(beat, { automatic: !session.navigationCursor });
+      if (beat.segmentId !== state.selection.segmentId) session.select(beat, { automatic: !!session.navigationRange || !session.navigationCursor });
     }
   }, [session, state.selection, state.lines, selectedLine, mode]);
 

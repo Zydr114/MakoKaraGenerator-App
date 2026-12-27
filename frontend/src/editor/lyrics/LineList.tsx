@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, type MouseEvent } from 'react';
 import { lineTimingStatus, type LineTimingContext, type LineTimingStatus } from './timing-guide';
 import { useLyricDrag } from './useLyricDrag';
+import { extendLineMarks } from './edit-selection';
 import { PerformerDots } from './PerformersPopover';
 import type { PerformerMarkers } from '../model/performers';
 import type { PerformerDto, TimingStatus } from '../../protocol';
@@ -82,12 +83,23 @@ export const LineList = memo(function LineList(props: {
   };
 
   const beginSelection = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!props.dragSelect || !(event.target instanceof Element) || event.target.closest('button, input')) return;
+    if (event.button !== 0 || event.pointerType === 'touch' || !(event.target instanceof Element) || event.target.closest('button, input')) return;
     const list = container.current?.querySelector<HTMLElement>('.list');
     const first = event.target.closest<HTMLElement>('[data-line-id]')?.dataset.lineId;
     if (!first || !list) return;
-    const start = lines.findIndex(line => line.id === first);
-    let previous = start;
+    const index = lines.findIndex(line => line.id === first);
+    const anchor = event.shiftKey && !multi ? lines.findIndex(line => line.id === props.selectedLineId) : -1;
+    const start = anchor >= 0 ? anchor : index;
+    const extra = event.ctrlKey || event.metaKey ? marked : undefined;
+    if (anchor >= 0 && index >= 0) {
+      // 受控 GridList 重建后丢失内部锚点。沿用舞台的当前行，防止 Shift 只勾到两端。
+      event.preventDefault();
+      event.stopPropagation();
+      drag.consumed.current = true;
+      props.onMark(extendLineMarks(lines, start, index, extra));
+    }
+    if (!props.dragSelect) return;
+    let previous = index;
     drag.start(event, list, (hit, _, y) => {
       const row = hit.closest<HTMLElement>('[data-line-id]');
       const pos = y + list.scrollTop - list.getBoundingClientRect().top;
@@ -95,9 +107,7 @@ export const LineList = memo(function LineList(props: {
         : Math.max(0, Math.min(lines.length - 1, Math.floor((pos - 4) / (ROW + GAP))));
       if (end === previous || end < 0) return;
       previous = end;
-      const ids = new Set(event.ctrlKey || event.metaKey ? marked : []);
-      for (let i = Math.min(start, end); i <= Math.max(start, end); i++) ids.add(lines[i]!.id);
-      props.onMark(ids);
+      props.onMark(extendLineMarks(lines, start, end, extra));
     });
   };
 

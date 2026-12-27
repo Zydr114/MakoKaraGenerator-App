@@ -120,7 +120,7 @@
   top: 28px;
   right: 10px;
   z-index: 4;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  box-shadow: var(--shadow-badge);
 }
 
 /* 多分支可垂直滚动参考轨区 */
@@ -154,7 +154,7 @@
   padding: 0 6px 0 4px;
   background: color-mix(in srgb, var(--stage-high) 90%, var(--stage));
   border-right: 1px solid var(--stage-line);
-  box-shadow: 4px 0 10px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-sticky-soft);
   box-sizing: border-box;
 }
 
@@ -174,12 +174,12 @@
 }
 
 .timeline-branch-toggle:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  background-image: var(--hover);
   color: var(--on-surface);
 }
 
 .timeline-branch-toggle:disabled {
-  opacity: 0.35;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 

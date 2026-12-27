@@ -12,14 +12,14 @@ const RAW = '{"ticks":9223372036854775807}';
 const A = 'sha256:a'; const B = 'sha256:b';
 function draft(revision = 'r1', source = A): FullDraft {
   return { draftId: 'd1', draftRevision: revision, packageId: 'demo', name: '组件', exportId: 'fx',
-    baseSourceRevision: A, currentSourceRevision: B, canAdopt: true, canCompile: true, packageVersion: 3, sdkVersion: '2.0.0', protocolVersion: '1',
+    baseSourceRevision: A, currentSourceRevision: B, canAdopt: true, canCompile: true, packageVersion: 3, sdkVersion: '2.10.0', protocolVersion: '1',
     configuration: { name: '组件', packageId: 'demo', packageRevision: source, sourceRevision: source, exportId: 'fx', parametersJson: RAW,
       relativeTarget: 'application', readScope: 'boundSources', overlayLayer: 'package', kind: 'Effect', bindingKinds: [] },
     sampleOptions: { samples: [], materialSlots: [], defaultSampleId: 'workshop-single-line-v1' } };
 }
 function metadata(sent: FullDraft, source = B): AuthorSourceInspectionResponse {
   return { draftId: sent.draftId, draftRevision: sent.draftRevision, sourceRevision: source, packageId: 'demo', packageRevision: source,
-    name: '包', version: '1', packageVersion: 3, sdkVersion: '2.0.0', shaderProfile: 'svg', structureValid: true,
+    name: '包', version: '1', packageVersion: 3, sdkVersion: '2.10.0', shaderProfile: 'svg', structureValid: true,
     parameters: [{ id: 'ticks', type: 'duration', label: '时长', defaultValueJson: '9223372036854775807', maximumJson: '9223372036854775807', options: [] }],
     exports: [{ id: 'fx', name: '效果', kind: 'controller', parameterIds: ['ticks'], bindingKinds: [], declaration: {} }],
     bindingKinds: [], inputs: [], files: [{ path: 'src/main.cs', role: 'csharp', size: 1, sha256: 'h' }], diagnostics: [], protocolVersion: '1' };
@@ -38,6 +38,27 @@ function harness() {
 }
 
 describe('独立采用候选', () => {
+  it('按目标修订区分编译通过、待编译和无需编译的包，未读到元数据时不能采用', async () => {
+    const h = harness();
+    expect(h.model.compilation()).toBe('unknown');
+    expect(h.model.compiled()).toBe(false);
+    h.port.compiled = revision => revision === A;
+    await h.model.prepare(B);
+    expect(h.model.compilation()).toBe('required');
+    expect((await h.model.submit()).kind).toBe('failed');
+    expect(h.sent).toEqual([]);
+    h.port.compiled = revision => revision === B;
+    expect(h.model.compilation()).toBe('passed');
+    expect(h.model.compiled()).toBe(true);
+
+    const material = harness();
+    material.port.compiled = () => false;
+    material.port.inspect = async (d, revision) => ({ ...metadata(d, revision), files: [] });
+    await material.model.prepare(B);
+    expect(material.model.compilation()).toBe('notRequired');
+    expect(material.model.compiled()).toBe(true);
+  });
+
   it('保留完整参数原文，取消与候选 undo/redo 都不产生任何写入', async () => {
     const h = harness(); await h.model.prepare(B);
     expect(h.model.state.candidate?.value.parametersJson).toBe(RAW);

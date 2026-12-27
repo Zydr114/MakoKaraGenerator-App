@@ -60,7 +60,7 @@ const sampleFocus = `document.querySelector('.template-sample')?.dataset.focus`;
 // 试样标题（样本、目标、材质焦点、时刻）加画布说明（“未保存的修改，……”）
 const sampleText = `((document.querySelector('.template-sample')?.dataset.title ?? '') + ' ' + (document.querySelector('.template-sample .canvas-hint')?.textContent ?? ''))`;
 const saveDisabled = uiJs(`const b = __ui.find('button', '保存', false, '.template-actions'); return !!b && __ui.disabled(b);`);
-const listIds = (name) => `[...document.querySelectorAll('.library-list [data-template-id]')].filter((i) => i.textContent.includes(${JSON.stringify(name)})).map((i) => i.dataset.templateId)`;
+const listIds = (name) => `[...document.querySelectorAll('.library-list [aria-label="我的模板"] [data-template-id]')].filter((i) => i.querySelector('.trow-text b')?.textContent === ${JSON.stringify(name)}).map((i) => i.dataset.templateId)`;
 const dialogNote = `[...document.querySelectorAll('[role=dialog] .note.err')].map((n) => n.textContent).join(' ')`;
 
 /** 按 CSS 选择器点（真实鼠标）：ui.click 的角色参数也接受选择器，名称不限。 */
@@ -157,6 +157,22 @@ try {
   await shell.goto(page, 'library');
   await page.waitFor(`!!document.querySelector('.library-list [data-template-id="builtin:line-classic"]')`, '样式库');
   await selectTemplate(page, 'builtin:line-classic', '经典整行');
+  // 从首页直接进样式库时没有打开过歌词页，播放条必须独立可用。
+  await ui.wait(page, 'button', '试播', { scope: '.sample-bar' });
+  const visiblePlayback = await page.eval(uiJs(`
+    const bar = document.querySelector('.template-sample .sample-bar');
+    const box = bar.getBoundingClientRect();
+    const controls = [bar.querySelector('.sample-play'), bar.querySelector('.sample-time'),
+      ...['循环', '叠加层', '成本'].map(name => __ui.find('switch', name, false, '.sample-bar')?.closest('label'))];
+    return controls.every(el => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 &&
+        r.top >= box.top - 1 && r.bottom <= box.bottom + 1 &&
+        el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+  `));
+  check(visiblePlayback, '从首页直接进入样式库，试播、时刻、循环、叠加层与成本都能在播放条内点击');
   await copyTemplate(page, fullName);
   await page.waitFor(`!!document.querySelector('.font-family')`, '进入编辑');
   created.push(...(await page.eval(listIds(fullName))));
@@ -165,7 +181,8 @@ try {
 
   // 2. 字体：从目录选；字体检查逐字列出；目录里没有的字体标出
   await ui.fill(page, '字体', 'noto sans', { scope: '.font-family' });
-  await page.waitFor(`document.querySelectorAll('.font-family .font-option').length > 0 || !!document.querySelector('.font-family .font-options-note')`, '字体目录', 30_000);
+  await page.waitFor(`!!document.querySelector('.font-family .font-option') ||
+    document.querySelector('.font-family .font-options-note')?.textContent.includes('字体列表中没有')`, '字体目录加载完毕', 30_000);
   let font = await page.eval(`document.querySelector('.font-family .font-option')?.dataset.family`);
   if (!font) {
     // 没有 Noto Sans 时取目录里的第一个。
@@ -179,9 +196,19 @@ try {
   await ui.fill(page, '再检查一段文字', '朝の光Ж');
   await ui.click(page, 'button', '检查', { scope: '.font-check' });
   await page.waitFor(`document.querySelector('.font-check')?.dataset.status === 'done'`, '字体检查', 30_000);
-  const runs = await page.eval(`document.querySelectorAll('.font-runs tr').length`);
-  const fontPicked = !(await page.eval(`!!document.querySelector('.font-family .font-missing')`));
-  check(fontPicked && runs > 0, `字体：从目录选中“${font}”，没有“后端没有”标记；字体检查逐字列出实际字体（${runs} 行）`);
+  // Skia 只返回回退和缺字诊断。主字体覆盖整段时，逐字结果仍应包含用户输入，且明确说明全部使用主字体。
+  const inspection = await page.eval(`(() => {
+    const root = document.querySelector('.font-check[data-stale="false"] .font-check-result');
+    const runs = [...(root?.querySelectorAll('.font-runs tr') ?? [])];
+    const marked = root?.querySelector('.font-marked');
+    const details = runs.length
+      ? runs.every(row => row.cells[1]?.textContent && ['回退', '缺字'].includes(row.cells[2]?.textContent))
+      : root?.querySelector('.font-check-help')?.textContent.includes('所有文字都用') && !marked?.querySelector('.fallback, .missing');
+    return { runs: runs.length, ok: !document.querySelector('.font-family .font-missing')
+      && !!root?.querySelector('.font-check-summary:not(.err)') && marked?.textContent.endsWith('朝の光Ж') && !!details };
+  })()`);
+  check(inspection.ok, `字体：从目录选中“${font}”，逐字结果含检查文字（${inspection.runs} 行回退或缺字）`);
+  await snapshot(page, 'fonts');
   await ui.fill(page, '字体', '不存在的字体XYZ', { scope: '.font-family', enter: true });
   await page.waitFor(`!!document.querySelector('.font-family .font-missing')`, '缺字体标记');
   const missing = await page.eval(`document.querySelector('.font-family .font-missing').textContent`);
@@ -247,17 +274,26 @@ try {
   const targets = await page.eval(uiJs(`return __ui.all('option').map((o) => __ui.text(o));`));
   await ui.click(page, 'option', '片段');
   await page.waitFor(`${sampleText}.includes('片段') && !!${sampleImg}`, '目标：片段', 60_000);
-  await page.eval(uiJs(`const s = __ui.find('slider', null, false, '.sample-time'); __ui.setValue(s, '8000');`));
-  await page.waitFor(`!!document.querySelector('.template-sample [data-status=ready] img[data-time="8000000"]')`, '拖到 8 秒', 60_000);
+  // TemplateSampleScene.Workshop 的固定试样为 5 秒，行模板可分配到这五类目标。
+  const expectedTargets = ['整行', '整个工程', '来源', '片段', '组'];
+  check(targets.length === expectedTargets.length && expectedTargets.every(t => targets.includes(t)), `多行试样目标：${targets.join('、')}`);
+  const duration = await ui.read(page, 'slider', null, 'return Number(el.max);', { scope: '.sample-time' });
+  check(duration === 5000, `工坊时间轴以毫秒显示完整的 5 秒试样（${duration} ms）`);
+  await page.eval(uiJs(`const s = __ui.find('slider', null, false, '.sample-time'); __ui.setValue(s, '2200');`));
+  await page.waitFor(`!!document.querySelector('.template-sample [data-status=ready] img[data-time="2200000"]')`, '拖到 2.2 秒', 60_000);
+  await ui.setChecked(page, 'switch', '循环', true, { scope: '.sample-bar' });
   await ui.click(page, 'button', '试播', { scope: '.template-sample' });
-  const frames = new Set();
+  const frames = new Map();
   for (let i = 0; i < 30; i++) {
     await sleep(100);
-    frames.add(await page.eval(`${sampleImg}?.dataset.time`));
+    const frame = await page.eval(`(() => { const img = ${sampleImg}; return img && [img.dataset.time, img.dataset.sha]; })()`);
+    if (frame?.[0] && frame[1]) frames.set(frame[0], frame[1]);
   }
   const playing = await ui.exists(page, 'button', '暂停试播', { scope: '.template-sample' });
   await ui.click(page, 'button', '暂停试播', { scope: '.template-sample' });
-  check(targets.includes('标记') && frames.size >= 2 && playing, `试样：多行样本（目标 ${targets.join('、')}）换到片段、拖到 8 秒、试播时画面前进（${frames.size} 个时刻）`);
+  await ui.setChecked(page, 'switch', '循环', false, { scope: '.sample-bar' });
+  check(playing && frames.size >= 2 && new Set(frames.values()).size >= 2,
+    `试样：多行样本换到片段、拖到 2.2 秒、循环试播时画面前进（${frames.size} 个有效帧时刻）`);
   await snapshot(page, 'workshop');
 
   // 6. 保存后重读与保存前一致
@@ -327,9 +363,11 @@ try {
 
   // 8. 删除本次的模板
   for (const id of [...created]) {
-    await clickAt(page, `[role=row]:has([data-template-id="${id}"])`);
-    await page.waitFor(`[${JSON.stringify(fullName)}, ${JSON.stringify(plainName)}].includes(${templateName})`, `选中 ${id}`);
+    const name = await page.eval(`document.querySelector('.library-list [aria-label="我的模板"] [data-template-id="${id}"] .trow-text b')?.textContent`);
+    if (![fullName, plainName].includes(name)) throw new Error('模板与本次测试不匹配，未删除。');
+    await selectTemplate(page, id, name);
     await ui.menu(page, '模板操作', '删除…');
+    await ui.waitDialog(page, `删除“${name}”？`);
     await ui.clickInDialog(page, '删除');
     await page.waitFor(`!document.querySelector('.library-list [data-template-id="${id}"]')`, '删除后');
     created.splice(created.indexOf(id), 1);

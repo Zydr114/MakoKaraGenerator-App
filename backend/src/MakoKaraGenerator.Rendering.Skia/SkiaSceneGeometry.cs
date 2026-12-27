@@ -142,12 +142,98 @@ public sealed partial class SkiaSceneGeometry : ILineGeometryProvider, IDisposab
             }
         }
 
+        private sealed class BoundedRubyStore(int maxEntries)
+        {
+            private readonly Dictionary<(LyricLine, LyricStyle), LineLayout> _entries = [];
+            private readonly Queue<(LyricLine, LyricStyle)> _order = new();
+
+            internal bool TryGetValue((LyricLine, LyricStyle) key, out LineLayout value)
+                => _entries.TryGetValue(key, out value!);
+
+            internal void Set((LyricLine, LyricStyle) key, LineLayout value)
+            {
+                if (_entries.ContainsKey(key)) return;
+                while (_entries.Count >= maxEntries && _order.TryDequeue(out var oldest))
+                    _entries.Remove(oldest);
+                _entries.Add(key, value);
+                _order.Enqueue(key);
+            }
+
+            internal void Clear()
+            {
+                _entries.Clear();
+                _order.Clear();
+            }
+        }
+
+        private readonly record struct WipeMetricsKey(
+            string LineId,
+            LayoutKey Layout,
+            int TokenStructureHash,
+            int RubyStructureHash)
+        {
+            internal static WipeMetricsKey Create(LyricLine line, LyricStyle style)
+            {
+                var tokenHash = new HashCode();
+                tokenHash.Add(line.Tokens.Length);
+                for (int i = 0; i < line.Tokens.Length; i++)
+                    tokenHash.Add(line.Tokens[i].Text.Length);
+
+                var rubyHash = new HashCode();
+                rubyHash.Add(line.RubyAnnotations.Length);
+                if (!line.RubyAnnotations.IsEmpty)
+                {
+                    rubyHash.Add(style.Ruby);
+                    for (int i = 0; i < line.RubyAnnotations.Length; i++)
+                    {
+                        var r = line.RubyAnnotations[i];
+                        rubyHash.Add(r.Id, StringComparer.Ordinal);
+                        rubyHash.Add(r.Text, StringComparer.Ordinal);
+                        rubyHash.Add(style.Ruby.ResolveScale(r));
+                        rubyHash.Add(r.Segments.Length);
+                    }
+                }
+
+                return new(
+                    line.Id,
+                    LayoutKey.Create(line.Text, LayoutOptionsFor(style)),
+                    tokenHash.ToHashCode(),
+                    rubyHash.ToHashCode());
+            }
+        }
+
+        private sealed class BoundedWipeMetricsStore(int maxEntries)
+        {
+            private readonly Dictionary<WipeMetricsKey, LineWipeMetrics> _entries = [];
+            private readonly Queue<WipeMetricsKey> _order = new();
+
+            internal bool TryGetValue(WipeMetricsKey key, out LineWipeMetrics value)
+                => _entries.TryGetValue(key, out value!);
+
+            internal void Set(WipeMetricsKey key, LineWipeMetrics value)
+            {
+                if (_entries.ContainsKey(key)) return;
+                while (_entries.Count >= maxEntries && _order.TryDequeue(out var oldest))
+                    _entries.Remove(oldest);
+                _entries.Add(key, value);
+                _order.Enqueue(key);
+            }
+
+            internal void Clear()
+            {
+                _entries.Clear();
+                _order.Clear();
+            }
+        }
+
+        private const int DefaultMaxRubyEntries = 256;
         private readonly int _maxEntries;
         private readonly BoundedStore _shared;
         private readonly ConditionalWeakTable<SkiaTextLayoutEngine, BoundedStore> _engineEntries = new();
         private readonly object _rubyGate = new();
-        private readonly Dictionary<(LyricLine, LyricStyle), LineLayout> _ruby = [];
-        private readonly ConditionalWeakTable<SkiaTextLayoutEngine, Dictionary<(LyricLine, LyricStyle), LineLayout>> _engineRuby = new();
+        private readonly BoundedRubyStore _ruby = new(DefaultMaxRubyEntries);
+        private readonly ConditionalWeakTable<SkiaTextLayoutEngine, BoundedRubyStore> _engineRuby = new();
+        private readonly BoundedWipeMetricsStore _wipeMetrics = new(DefaultMaxRubyEntries);
 
         internal LayoutCache(int maxEntries = DefaultMaxEntries)
         {
@@ -161,24 +247,55 @@ public sealed partial class SkiaSceneGeometry : ILineGeometryProvider, IDisposab
         internal void Clear()
         {
             _shared.Clear(); _engineEntries.Clear();
-            lock (_rubyGate) { _ruby.Clear(); _engineRuby.Clear(); }
+            lock (_rubyGate) { _ruby.Clear(); _engineRuby.Clear(); _wipeMetrics.Clear(); }
+        }
+
+        internal bool TryGetWipeMetrics(LyricLine line, LyricStyle style, out LineWipeMetrics metrics)
+        {
+            var metricsKey = WipeMetricsKey.Create(line, style);
+            lock (_rubyGate)
+            {
+                return _wipeMetrics.TryGetValue(metricsKey, out metrics);
+            }
+        }
+
+        internal void RecordWipeMetrics(LyricLine line, LyricStyle style, LineLayout layout)
+        {
+            var metricsKey = WipeMetricsKey.Create(line, style);
+            lock (_rubyGate)
+            {
+                if (!_wipeMetrics.TryGetValue(metricsKey, out _))
+                    _wipeMetrics.Set(metricsKey, BuildLineWipeMetrics(line, style, layout));
+            }
         }
 
         internal LineLayout GetRuby(LyricLine line, LyricStyle style, SkiaTextLayoutEngine engine, Func<LineLayout> build)
         {
+            var metricsKey = WipeMetricsKey.Create(line, style);
             lock (_rubyGate)
             {
                 var key = (line, style);
-                if (_ruby.TryGetValue(key, out var result)) return result;
-                var local = _engineRuby.GetOrCreateValue(engine);
-                if (local.TryGetValue(key, out result)) return result;
+                if (_ruby.TryGetValue(key, out var result))
+                {
+                    if (!_wipeMetrics.TryGetValue(metricsKey, out _))
+                        _wipeMetrics.Set(metricsKey, BuildLineWipeMetrics(line, style, result));
+                    return result;
+                }
+                var local = _engineRuby.GetValue(engine, static _ => new BoundedRubyStore(DefaultMaxRubyEntries));
+                if (local.TryGetValue(key, out result))
+                {
+                    if (!_wipeMetrics.TryGetValue(metricsKey, out _))
+                        _wipeMetrics.Set(metricsKey, BuildLineWipeMetrics(line, style, result));
+                    return result;
+                }
                 result = build(); RubyBuildCount++;
+                // 纯数值扫字几何不含任何 Skia 原生字体句柄，跨引擎与回退字体均可安全共享。
+                _wipeMetrics.Set(metricsKey, BuildLineWipeMetrics(line, style, result));
                 // 动态回退字体的字形身份属于原引擎；只有全部布局可共享时才跨管线复用解算。
                 bool share = engine.CanShareLayout(result.Shaped, LayoutOptionsFor(style))
                     && result.Ruby.All(ruby => engine.CanShareLayout(ruby.Shaped, ruby.Options));
                 var entries = share ? _ruby : local;
-                if (entries.Count >= 256) entries.Clear();
-                entries.Add(key, result);
+                entries.Set(key, result);
                 return result;
             }
         }

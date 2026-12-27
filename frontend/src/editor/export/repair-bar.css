@@ -1,0 +1,21 @@
+.repair-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--on-surface);
+  font-size: var(--fs-sm);
+}
+.repair-bar b { color: var(--primary); font-weight: var(--fw-semibold); }
+.repair-bar > :not(.repair-message) { flex: none; }
+.repair-count { color: var(--on-surface-variant); }
+.repair-next { min-width: 5.5em; }
+.repair-message > .btn { margin-inline-start: 8px; }
+.repair-message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}

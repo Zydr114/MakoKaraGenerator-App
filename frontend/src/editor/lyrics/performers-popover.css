@@ -29,7 +29,7 @@
 }
 .performer-manager { border-top: 1px solid var(--outline-variant); padding-top: 8px; }
 .performer-manager > summary { width: fit-content; color: var(--on-surface-variant); font-size: var(--fs-sm); cursor: pointer; }
-.performer-manager > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 2px; }
+.performer-manager > summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 2px; }
 .performer-manager-list { max-height: min(32vh, 280px); overflow: auto; margin-top: 6px; }
 .performer-manager-list .performer-row { grid-template-columns: 24px minmax(80px, 1fr) repeat(3, 28px); }
 .performer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -91,9 +91,9 @@
   font: var(--fw-medium) var(--fs) / var(--lh-tight) var(--font);
   cursor: pointer;
 }
-.performer-choices button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.performer-choices button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .performer-choices button:hover { background-image: var(--hover); }
-.performer-choices button:disabled { opacity: .5; cursor: default; }
+.performer-choices button:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .performer-choices button[aria-pressed=true] {
   border-color: var(--primary);
   background-color: var(--primary-container);

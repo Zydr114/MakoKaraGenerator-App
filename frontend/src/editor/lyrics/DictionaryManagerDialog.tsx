@@ -88,9 +88,8 @@ export function DictionaryManagerDialog(props: {
   onEnglishStatusChange?: (ready: boolean) => void;
   /** 自定义读音变化时通知上层刷新预览。 */
   onUserDictChange?: () => void;
-  /** 当因触发自动注音而弹出，且词典成功就绪后的后续动作（例如继续自动注音）。 */
-  onReadyAction?: (() => void) | undefined;
-  readyActionLabel?: string | undefined;
+  /** 仅重新展示计划，安装词典或修改自定义读音不直接写入歌词。 */
+  onReturnToPreview?: () => void;
 }) {
   const [tab, setTab] = useState<DictDialogTab>('dictionary');
   const [englishReady, setEnglishReady] = useState(false);
@@ -325,24 +324,21 @@ export function DictionaryManagerDialog(props: {
       description={props.promptReason ?? '日语自动注音与英文音节切分'}
       className="dict-manager-dialog"
       actions={
-        (props.requiredDicts?.length
-          ? props.requiredDicts.every((d) => (d === 'english' ? englishReady : status.installed))
-          : props.englishPrompt
-            ? englishReady
-            : status.installed) && props.onReadyAction ? (
+        props.onReturnToPreview && (!props.requiredDicts?.length ||
+          props.requiredDicts.every((d) => (d === 'english' ? englishReady : status.installed))) ? (
           <>
-            <Button variant="text" onPress={props.onClose}>
+            <Button variant="text" isDisabled={busy} onPress={props.onClose}>
               关闭
             </Button>
             <Button
               variant="filled"
-              icon="wand_stars"
+              isDisabled={busy}
               onPress={() => {
                 props.onClose();
-                props.onReadyAction?.();
+                props.onReturnToPreview?.();
               }}
             >
-              {props.readyActionLabel ?? '继续日语自动注音'}
+              返回预览
             </Button>
           </>
         ) : (

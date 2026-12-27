@@ -21,6 +21,8 @@ public enum UniformValueKind
     Color,
     /// <summary>按行传入的九分量矩阵。</summary>
     Matrix3x3,
+    /// <summary>SDK 2.4 的已声明包图片子着色器覆盖，仅由 TextureSlot 创建。</summary>
+    Texture,
 }
 
 /// <summary>有限、不可变的 shader 帧值，不包含源码或原生资源。</summary>
@@ -40,6 +42,11 @@ public sealed class UniformValue
     public ImmutableArray<double> Numbers { get; }
     /// <summary>int32 分量；其他类型为空。</summary>
     public ImmutableArray<int> Integers { get; }
+    /// <summary>已声明纹理槽的固定图片，普通数值与颜色为空。</summary>
+    public ImageHandle? Image { get; private init; }
+    internal static UniformValue Texture(ImageHandle image)
+        => new(UniformValueKind.Texture, [], []) { Image = image ?? throw new ArgumentNullException(nameof(image)) };
+
     /// <summary>构造单个有限浮点值。</summary>
     public static UniformValue Float(double value) => new(UniformValueKind.Float, [value], []);
     /// <summary>构造两个有限数据分量。</summary>
@@ -64,7 +71,7 @@ public sealed class UniformValue
         foreach (var value in values)
         {
             ArgumentNullException.ThrowIfNull(value);
-            if (value.ArrayLength.HasValue || (kind.HasValue && kind.Value != value.Kind))
+            if (value.Kind == UniformValueKind.Texture || value.ArrayLength.HasValue || (kind.HasValue && kind.Value != value.Kind))
                 throw new ArgumentException("uniform 数组必须为同类型非嵌套值。", nameof(values));
             kind = value.Kind; numbers.AddRange(value.Numbers); integers.AddRange(value.Integers); count = checked(count + 1);
         }

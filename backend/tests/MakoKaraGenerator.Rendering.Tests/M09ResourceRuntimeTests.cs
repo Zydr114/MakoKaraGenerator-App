@@ -17,9 +17,8 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-// Exercises real runtime assembly with an independent CPU pixel oracle.
+// Real runtime assembly vs independent font, sprite and compositing references.
 // The GPU paths require MAKO_GPU_SMOKE=1; they explicitly request Vulkan and cannot fall back.
-// CPU is an independent oracle, never the production backend for an enabled v3 effect.
 public sealed class M09ResourceRuntimeTests
 {
     private static readonly string FontFamily = PackageFontFixture.Family.Replace("Mako", "M09X", StringComparison.Ordinal);
@@ -56,10 +55,19 @@ public sealed class M09ResourceRuntimeTests
         var factory = Factory(temp, videos, backend);
         await using var session = await factory.CreateAsync(snapshot);
         var request = RenderRequest.At(snapshot, 1_250_000) with { TransparentBackground = true };
-        using var cpu = new CpuSkiaRenderDevice();
-        using var reference = new SkiaRenderPipeline(fixedFonts, null, null, null, false, cpu, false);
+        // The independently registered font must match every byte, including glyph edges.
+        // CPU and Vulkan use different AA sample grids, so match the reference rasterizer.
+        using var device = SkiaRenderDeviceFactory.Create(new(backend == "vulkan" ? SkiaRenderBackend.Vulkan : SkiaRenderBackend.Cpu));
+        using var reference = new SkiaRenderPipeline(fixedFonts, null, null, null, false, device, false);
         using var expected = reference.Render(request); using var actual = await session.RenderAsync(request);
         Close(expected.PixelMemory.ToArray(), actual.PixelMemory.ToArray(), 2);
+        if (backend == "vulkan")
+        {
+            using var cpu = new CpuSkiaRenderDevice();
+            using var cpuReference = new SkiaRenderPipeline(fixedFonts, null, null, null, false, cpu, false);
+            using var cpuMask = cpuReference.Render(request);
+            AssertStableWhiteGlyphs(cpuMask, actual);
+        }
         Assert.True(actual.PixelMemory.ToArray().Where((_, i) => i % 4 == 3).Count(a => a > 0) > 100);
         var scene = reference.GetSceneFrame(snapshot, request.TimeUs);
         var ruby = Assert.Single(scene.Elements.Where(item => item.SourceBinding.RubyId == "ruby"));
@@ -96,7 +104,9 @@ public sealed class M09ResourceRuntimeTests
         using (var canvas = new SKCanvas(oracle))
         {
             canvas.Clear(SKColors.Transparent); canvas.Scale(width / 320f, height / 180f);
-            Polygon(canvas, [new(20, 20), new(60, 30), new(72, 54), new(32, 44)], new(100, 100, 25, 64));
+            // Linear-light RGB tint and a separate alpha multiplier, then one sRGB encoding.
+            Polygon(canvas, [new(20, 20), new(60, 30), new(72, 54), new(32, 44)],
+                new(Srgb(Linear(200) * .5), 100, Srgb(Linear(50) * .5), 64));
             Polygon(canvas, [new(120, 20), new(120, 50), new(100, 50), new(100, 20)], new(20, 40, 240, 255));
             Polygon(canvas, [new(200, 20), new(170, 28), new(176, 46), new(206, 38)], new(20, 40, 240, 255));
         }
@@ -130,11 +140,14 @@ public sealed class M09ResourceRuntimeTests
         // A different real v3 controller owns the full-canvas BehindText sprite.
         var green = BackgroundOverlay(SKColors.Lime);
         var yellow = BackgroundOverlay(SKColors.Yellow);
-        using var cpu = new CpuSkiaRenderDevice(); using var maskRenderer = new SkiaRenderPipeline(null, null, null, null, false, cpu, false);
+        // Obtain the plain glyph mask on the matching AA grid, with no material, media or overlay.
+        using var gpu = VulkanSkiaRenderDevice.Create();
+        using var maskRenderer = new SkiaRenderPipeline(null, null, null, null, false, gpu, false);
         var plain = ProjectSnapshot.FromProject(TextProject());
         using var mask = maskRenderer.Render(RenderRequest.At(plain, 1_250_000) with { TransparentBackground = true });
-        var inside = Enumerable.Range(0, mask.Width * mask.Height).Where(i => Pixel(mask, i % mask.Width, i / mask.Width).Alpha == 255).ToArray();
-        Assert.True(inside.Length > 30);
+        var coverage = Enumerable.Range(0, mask.Width * mask.Height).Select(i => Pixel(mask, i % mask.Width, i / mask.Width).Alpha).ToArray();
+        Assert.True(coverage.Count(alpha => alpha == 255) > 30);
+        Assert.Contains(coverage, alpha => alpha is > 0 and < 255);
         foreach (bool media in new[] { true, false })
         {
             var material = BackgroundMaterial(media);
@@ -144,17 +157,17 @@ public sealed class M09ResourceRuntimeTests
             using var first = await Render(redGreen, false);
             using var changedMedia = await Render(blueGreen, false);
             using var changedBelow = await Render(redYellow, false);
-            foreach (int index in inside)
+            using var transparent = await Render(redGreen, true);
+            for (int index = 0; index < coverage.Length; index++)
             {
                 int x = index % mask.Width, y = index / mask.Width;
-                CloseColor(media ? SKColors.Red : SKColors.Lime, Pixel(first, x, y), 2);
-                CloseColor(media ? SKColors.Blue : SKColors.Lime, Pixel(changedMedia, x, y), 2);
-                CloseColor(media ? SKColors.Red : SKColors.Yellow, Pixel(changedBelow, x, y), 2);
+                byte alpha = media ? coverage[index] : (byte)0;
+                CloseColor(OverOpaque(SKColors.Red, SKColors.Lime, alpha), Pixel(first, x, y), 2);
+                CloseColor(OverOpaque(SKColors.Blue, SKColors.Lime, alpha), Pixel(changedMedia, x, y), 2);
+                CloseColor(OverOpaque(SKColors.Red, SKColors.Yellow, alpha), Pixel(changedBelow, x, y), 2);
+                CloseColor(OverOpaque(SKColors.White, SKColors.Lime, alpha), Pixel(transparent, x, y), 2);
             }
             Assert.Empty(first.MaterialDiagnostics);
-            using var transparent = await Render(redGreen, true);
-            foreach (int index in inside) CloseColor(media ? SKColors.White : SKColors.Lime,
-                Pixel(transparent, index % mask.Width, index / mask.Width), 2);
             if (media)
             {
                 Assert.NotEmpty(transparent.MaterialDiagnostics);
@@ -294,6 +307,40 @@ public sealed class M09ResourceRuntimeTests
     private static void Polygon(SKCanvas canvas, SKPoint[] points, SKColor color)
     { using var path = new SKPath(); path.AddPoly(points, true); using var paint = new SKPaint { Color = color, IsAntialias = true }; canvas.DrawPath(path, paint); }
     private static RgbaColor Pixel(RenderFrame frame, int x, int y) { Assert.True(frame.TryGetPixel(x, y, out var pixel)); return pixel; }
+    private static double Linear(byte channel)
+    {
+        double value = channel / 255d;
+        return value <= .04045 ? value / 12.92 : Math.Pow((value + .055) / 1.055, 2.4);
+    }
+
+    private static byte Srgb(double linear)
+        => (byte)Math.Round(255 * (linear <= .0031308 ? 12.92 * linear : 1.055 * Math.Pow(linear, 1 / 2.4) - .055));
+
+    private static SKColor OverOpaque(SKColor fill, SKColor below, byte coverage)
+    {
+        if (coverage == 0) return below;
+        if (coverage == 255) return fill;
+        double alpha = coverage / 255d;
+        byte Blend(byte front, byte back) => Srgb(Linear(front) * alpha + Linear(back) * (1 - alpha));
+        return new(Blend(fill.Red, below.Red), Blend(fill.Green, below.Green), Blend(fill.Blue, below.Blue));
+    }
+
+    private static void AssertStableWhiteGlyphs(RenderFrame cpuMask, RenderFrame actual)
+    {
+        int opaque = 0;
+        for (int y = 1; y < cpuMask.Height - 1; y++) for (int x = 1; x < cpuMask.Width - 1; x++)
+        {
+            byte alpha = Pixel(cpuMask, x, y).Alpha;
+            bool stable = true;
+            for (int dy = -1; dy <= 1 && stable; dy++) for (int dx = -1; dx <= 1; dx++)
+                if (Pixel(cpuMask, x + dx, y + dy).Alpha != alpha) { stable = false; break; }
+            if (!stable) continue;
+            CloseColor(SKColors.White.WithAlpha(alpha), Pixel(actual, x, y), 2);
+            if (alpha == 255) opaque++;
+        }
+        Assert.True(opaque > 0);
+    }
+
     private static void CloseColor(SKColor expected, RgbaColor actual, int tolerance)
     {
         Assert.InRange(Math.Abs(expected.Alpha - actual.Alpha), 0, tolerance);

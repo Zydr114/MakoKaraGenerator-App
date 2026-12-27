@@ -1,7 +1,7 @@
 // 编排页画布与属性（W4 第六批）：画布几何、属性的换算与命令、同帧测量。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendError, type MakoClient } from '../../src/client';
-import { buildOrchestration } from '../../src/editor/model/orchestration';
+import { buildOrchestration, nodeDragScopeText } from '../../src/editor/model/orchestration';
 import {
   anchorOptions,
   animationPolicyBlock,
@@ -118,6 +118,29 @@ const measurement = (elements: SceneMeasurementElement[]): SceneMeasurement => (
   elements,
   pngSha256: '',
   png: '',
+});
+
+describe('画布拖动范围', () => {
+  const branches = [{ id: 'p', name: '主歌词', lineCount: 6 }];
+  const lines = { p: Array.from({ length: 6 }, (_, i) => ({ id: 'l' + (i + 1) })) };
+  const scene = model([
+    node('root', { name: '画面' }),
+    node('regular', { name: '常规', parentId: 'root', layout }),
+    node('double', { name: '双行', parentId: 'root', layout: { ...layout, kind: 'SlotSequence', slotIds: ['slot'] } }),
+    node('slot', { name: '上行', parentId: 'double' }),
+  ], [program({ clips: [{ id: 'clip', containerId: 'double', lineIds: ['l2', 'l3', 'l4', 'l5'] }] })]);
+
+  it('整组包括子容器，默认容器排除交给其他容器的句子，片段只计分配到自己的句子', () => {
+    expect(nodeDragScopeText(scene, 'root', lines, branches)).toBe('组“画面” · 主歌词全部 6 句');
+    expect(nodeDragScopeText(scene, 'regular', lines, branches)).toBe('容器“常规” · 主歌词第 1～6 句中的 2 句');
+    expect(nodeDragScopeText(scene, 'double', lines, branches)).toBe('容器“双行” · 主歌词第 2～5 句');
+  });
+
+  it('不推断槽位调度结果或未读完的来源', () => {
+    expect(nodeDragScopeText(scene, 'slot', lines, branches)).toBe('槽位“上行” · 主歌词中轮到此槽位的句子');
+    expect(nodeDragScopeText(scene, 'regular', { p: lines.p.slice(0, 2) }, branches)).toContain('范围暂不确定');
+    expect(nodeDragScopeText(scene, 'regular', {}, branches)).toContain('范围暂不确定');
+  });
 });
 
 describe('画布几何', () => {

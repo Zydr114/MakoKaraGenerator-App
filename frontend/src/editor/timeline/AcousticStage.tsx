@@ -78,6 +78,7 @@ type ActiveEdgeTarget =
     };
 
 interface ActiveDrag {
+  validateTimeDrag?: (() => boolean) | undefined;
   pointerId: number;
   mode: DragVisualState['mode'];
   targets: ActiveEdgeTarget[];
@@ -130,6 +131,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
   onSeek: (us: number) => void;
   onReattachPlayhead: () => void;
   onSelect: (selection: Selection, options: { additive: boolean }) => void;
+  validateTimeDrag?: (() => boolean) | undefined;
   onCommitTokens?: ((edits: StageTokenTimeEdit[]) => void) | undefined;
   onCommitLine?: ((lineId: string, startUs: number, endUs: number) => void) | undefined;
   onShiftLine?: ((lineId: string, deltaUs: number) => void) | undefined;
@@ -440,7 +442,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       dragRef.current = null;
       const p = propsRef.current;
 
-      if (!commit) {
+      if (!commit || (drag.moved && drag.validateTimeDrag?.() === false)) {
         repaintBase();
         repaintOverlay();
         return;
@@ -476,7 +478,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
           p.onShiftLine?.(drag.shiftLineId, drag.deltaUs);
         }
       } else if (
-        drag.moved &&
+        drag.moved && drag.currentUs !== drag.originUs &&
         (drag.mode === 'lineEdge' || drag.mode === 'tokenEdge' || drag.mode === 'rubyEdge')
       ) {
         const ordered = shrinkingFirst(drag.targets, drag.originUs, drag.currentUs);
@@ -630,6 +632,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       const originUs = hit.edge === 'start' ? hit.line.startUs : hit.line.endUs;
       dragRef.current = {
         pointerId: e.pointerId,
+        validateTimeDrag: p.validateTimeDrag,
         mode: 'lineEdge',
         targets: [
           {
@@ -659,6 +662,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       const originUs = first.edge === 'start' ? first.span.startUs : first.span.endUs;
       dragRef.current = {
         pointerId: e.pointerId,
+        validateTimeDrag: p.validateTimeDrag,
         mode: 'tokenEdge',
         targets: hit.targets.map((t) => ({
           kind: 'token',
@@ -687,6 +691,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       const originUs = first.edge === 'start' ? first.span.startUs : first.span.endUs;
       dragRef.current = {
         pointerId: e.pointerId,
+        validateTimeDrag: p.validateTimeDrag,
         mode: 'rubyEdge',
         targets: hit.targets.map((t) => ({
           kind: 'ruby',
@@ -717,6 +722,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       const pointerUs = usAt(p.viewport, x);
       dragRef.current = {
         pointerId: e.pointerId,
+        validateTimeDrag: p.validateTimeDrag,
         mode: hit.shiftable ? 'lineShift' : 'scrub',
         targets: [],
         shiftLineId: hit.shiftable ? hit.line.lineId : undefined,

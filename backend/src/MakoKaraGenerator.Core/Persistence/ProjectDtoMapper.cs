@@ -91,6 +91,13 @@ internal static partial class ProjectDtoMapper
             Denominator = composition.FrameRate.Denominator,
         },
         BackgroundColor = composition.BackgroundColor.ToHex(),
+        MotionBlur = new()
+        {
+            Enabled = composition.MotionBlur.Enabled,
+            ShutterAngle = composition.MotionBlur.ShutterAngle,
+            SampleCount = composition.MotionBlur.SampleCount,
+            SamplePattern = composition.MotionBlur.SamplePattern.ToString(),
+        },
         OutputDurationUs = composition.OutputDurationUs,
     };
 
@@ -470,8 +477,21 @@ internal static partial class ProjectDtoMapper
             CanvasHeight = MapCanvasSize(dto.CanvasHeight, defaults.CanvasHeight, "canvasHeight", issues),
             FrameRate = MapFrameRate(dto.FrameRate, defaults.FrameRate, issues),
             BackgroundColor = MapBackgroundColor(dto.BackgroundColor, defaults.BackgroundColor, issues),
+            MotionBlur = MapMotionBlur(dto.MotionBlur, issues),
             OutputDurationUs = dto.OutputDurationUs,
         };
+    }
+
+    private static MotionBlurSettings MapMotionBlur(MotionBlurDto? dto, List<ProjectIssue> issues)
+    {
+        if (dto is { Enabled: { } enabled, ShutterAngle: { } angle, SampleCount: { } count,
+            SamplePattern: nameof(MotionBlurSamplePattern.Uniform) })
+        {
+            var settings = new MotionBlurSettings { Enabled = enabled, ShutterAngle = angle, SampleCount = count };
+            if (settings.IsValid) return settings;
+        }
+        Add(issues, DiagnosticCode.InvalidMotionBlur, IssueSeverity.Error, "工程快门设置不完整或无效。", "composition.motionBlur");
+        return new();
     }
 
     internal static LyricsDocument MapLyrics(LyricsFileDto dto, int schemaVersion, List<ProjectIssue> issues)

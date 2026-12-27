@@ -1,0 +1,44 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { expect, it, vi } from 'vitest';
+import type { MakoClient } from '../../src/client';
+import type { TemplateSummary } from '../../src/protocol';
+import { TemplateThumb } from '../../src/editor/library/TemplateThumb';
+import { TemplateThumbnails } from '../../src/editor/library/template-thumbnails';
+
+it('列表只观察有布局尺寸的缩略图本体，进入可见范围才触发试样，移出后取消排队', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const observe = vi.fn(), disconnect = vi.fn();
+  let visible!: (hit: boolean) => void;
+  vi.stubGlobal('IntersectionObserver', class {
+    observe = observe;
+    disconnect = disconnect;
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      visible = hit => callback([{ isIntersecting: hit }]);
+    }
+  });
+  const thumbnails = new TemplateThumbnails({} as MakoClient);
+  const request = vi.spyOn(thumbnails, 'request').mockImplementation(() => {});
+  const cancel = vi.spyOn(thumbnails, 'cancelQueued');
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const summary: TemplateSummary = { name: '测试', templateId: 'saved', templateRevision: '5',
+    kind: 'line', properties: ['sung.fill'], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false };
+  try {
+    act(() => root.render(<TemplateThumb thumbnails={thumbnails} libraryId="personal" libraryRevision="7" summary={summary} />));
+    const box = host.querySelector('.template-thumb');
+    expect(box).toBeTruthy();
+    expect(observe).toHaveBeenCalledWith(box);
+    expect(request).not.toHaveBeenCalled();
+    act(() => visible(true));
+    expect(request).toHaveBeenCalledWith('personal', '7', summary);
+    cancel.mockClear();
+    act(() => visible(false));
+    expect(cancel).toHaveBeenCalledWith('personal|saved|5');
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+  expect(disconnect).toHaveBeenCalled();
+});

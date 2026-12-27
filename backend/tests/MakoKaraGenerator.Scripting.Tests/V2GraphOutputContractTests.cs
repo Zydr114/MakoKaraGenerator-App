@@ -5,7 +5,7 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class V2GraphOutputContractTests
 {
     private static readonly ResourceCatalog Resources = new("graphs", "sha256:" + new string('a', 64), [], ["first", "last"], []);
-    private static TextFrame Frame(bool independent = true)
+    internal static TextFrame Frame(bool independent = true, ResourceCatalog? resources = null)
     {
         ContentCatalog content = new([], [], [], []); SceneCatalog scene = new(content, [], [], [], []);
         var family = new TokenFamilyTarget(new("token"), new("binding")); var basic = new BaseTokenTarget(family.TokenId, family.BindingId);
@@ -19,7 +19,7 @@ public sealed class V2GraphOutputContractTests
             [new() { BranchId = line.BranchId, LineId = line.LineId, WithRuby = family, BaseOnly = basic, BaseGeometry = geometry, FamilyGeometry = geometry }],
             [new() { BranchId = line.BranchId, Target = line.Target, BaseGeometry = geometry, ProgressPath = new(0, 10, 8, 5) }],
             [], [], new EffectBinding.Project(), OutputMode.Opaque);
-        var source = new DeclareContext(content, scene, ParameterValues.Empty, AudioFeatures.NotAnalyzed, Resources, 42, TimelineIndex.Empty, new(16, 16), new("test"));
+        var source = new DeclareContext(content, scene, ParameterValues.Empty, AudioFeatures.NotAnalyzed, resources ?? Resources, 42, TimelineIndex.Empty, new(16, 16), new("test"));
         return new(source, legacy);
     }
     private static GraphBindingValue Value(string graph = "first", UniformValue? uniform = null)

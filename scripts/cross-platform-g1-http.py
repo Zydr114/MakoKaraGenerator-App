@@ -364,7 +364,7 @@ class Session:
         directory = ROOT / 'backend/tests/Fixtures/ScriptEffectsV2/WordEmphasis'
         raw_manifest = (directory / 'manifest.json').read_bytes()
         manifest = json.loads(raw_manifest)
-        check(manifest['packageVersion'] == 3 and manifest['sdkVersion'].split('.')[0] == '2', 'real built-in SDK2 manifest')
+        check(manifest['packageVersion'] == 3 and manifest['sdkVersion'].startswith('2.10.'), 'real built-in SDK2 manifest')
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as package:
             package.writestr('manifest.json', raw_manifest)
@@ -377,7 +377,7 @@ class Session:
         check(inspected['structureValid'], 'SDK2 package inspection')
         draft = self.request('POST', '/api/v1/drafts', status=201, value={
             'packageAssetId': package_id, 'exportId': 'word-emphasis', 'name': 'G1 SDK2 WordEmphasis'})
-        check(draft['canCompile'] and draft['sdkVersion'].split('.')[0] == '2', 'SDK2 draft compiler enabled')
+        check(draft['canCompile'] and draft['sdkVersion'].startswith('2.10.'), 'SDK2 draft compiler enabled')
         compiled = self.request('POST', '/api/v1/drafts/' + draft['draftId'] + '/compilation-jobs', value={
             'expectedDraftRevision': draft['draftRevision'], 'sourceRevision': draft['currentSourceRevision'], 'executionMode': 'sync'})
         check(compiled['succeeded'] and not compiled['stale'] and not any(item['isError'] for item in compiled['diagnostics']), 'SDK2 real C# compilation succeeds')

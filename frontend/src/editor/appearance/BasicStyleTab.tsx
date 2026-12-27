@@ -15,6 +15,7 @@ import { NumberField, Select } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
+import { PropertyOrigin } from './PropertyOrigin';
 import { STYLE_SELECTION_LIMIT, type AppearanceStore, type SelectionStyleState } from './appearance-store';
 import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect } from './appearance-style';
 
@@ -57,8 +58,8 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
   'typography.letterSpacingPx': '字距',
   'ruby.relativeScale': '字号比例',
   'ruby.gapPx': '与正文间距',
-  'unsung.fill': '未唱填充',
-  'sung.fill': '已唱填充',
+  'unsung.fill': '未唱色',
+  'sung.fill': '已唱色',
   'unsung.strokes': '未唱描边',
   'sung.strokes': '已唱描边',
   'unsung.shadow': '未唱阴影',
@@ -109,7 +110,8 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   if (!styles?.selection) return styles?.status === 'loading' ? <ProgressBar label="正在读取目标样式" /> : <Note className="appearance-pane-note">当前连接无法读取完整的目标样式。</Note>;
   const selection = styles.selection;
   const groups = groupsForTarget(targets[0]!.kind);
-  const commonGroups = groups.filter(g => !ADVANCED.has(g.id));
+  const commonGroups = groups.filter(g => !ADVANCED.has(g.id))
+    .sort((a, b) => Number(b.id === 'fill') - Number(a.id === 'fill'));
   const advancedGroups = groups.filter(g => ADVANCED.has(g.id));
   const advancedCount = advancedGroups.reduce((sum, group) => sum + groupSummary(group, selection).count, 0);
   const visibleCommon = commonGroups.filter(group => !onlyLocal || groupSummary(group, selection).count);
@@ -121,7 +123,8 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
     const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved) : [];
     const expanded = open.includes(g.id);
     const properties = g.id === 'text'
-      ? [...g.properties].sort((a, b) => TEXT_ORDER.indexOf(a) - TEXT_ORDER.indexOf(b)) : g.properties;
+      ? [...g.properties].sort((a, b) => TEXT_ORDER.indexOf(a) - TEXT_ORDER.indexOf(b))
+      : g.id === 'fill' ? [...g.properties].reverse() : g.properties;
     const pairSwitches = g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
       && (!onlyLocal || (selection.local.has('typography.isBold') && selection.local.has('typography.isItalic')));
     return (
@@ -452,7 +455,7 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
   }
 
   return (
-    <div className={cls('basic-property', local && 'overridden', parent && 'is-leaf')} data-property={path}>
+    <div className={cls('basic-property', local && 'overridden', parent && 'is-leaf')} data-property={path} tabIndex={-1}>
       <span className="basic-label" title={fullLabel + ' · ' + (mixed ? '所选目标的值不同' : local ? '本层有覆写' : '继承或默认值')}>
         {local && <i className="override-dot" aria-label="本层已覆写" />}
         <span>{displayLabel}</span>
@@ -464,13 +467,15 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
             size="sm"
             icon="settings_backup_restore"
             label={`恢复继承：${fullLabel}`}
-            tooltip="恢复继承"
+            tooltip={`移除本层的${fullLabel}设置`}
             isDisabled={!store.canRestoreStyles}
             onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreStyles(restorePaths); }}
           />
         )}
       </div>
       {parts.sub && <div className="basic-sub">{parts.sub}</div>}
+      {['sung.fill', 'unsung.fill', 'typography.fontSizePx', 'sung.strokes', 'unsung.strokes', 'wipe.featherRatio'].includes(path) &&
+        <PropertyOrigin key={styles.revision} store={store} styles={styles} path={path} />}
     </div>
   );
 }

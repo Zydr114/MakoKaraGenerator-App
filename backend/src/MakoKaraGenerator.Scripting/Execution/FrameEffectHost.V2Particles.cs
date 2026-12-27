@@ -7,18 +7,33 @@ namespace MakoKaraGenerator.Scripting.Execution;
 
 internal sealed partial class FrameEffectHost
 {
+    private Dictionary<EffectInstanceId, int>? _definitionOrder;
+    private ImmutableArray<PreparedOverlayOwner> _preparedOverlayOwners;
+
+    private Dictionary<EffectInstanceId, int> DefinitionOrder
+        => _definitionOrder ??= _definitions.Select((definition, index) => (definition.Id, index))
+            .ToDictionary(static item => item.Id, static item => item.index);
+
+    private ImmutableArray<PreparedOverlayOwner> PreparedOverlayOwners
+        => _preparedOverlayOwners.IsDefault
+            ? _preparedOverlayOwners = [.. _definitions.Select(static definition => new PreparedOverlayOwner(definition.Id, definition.RuntimeHash, definition.PackageIdentity))]
+            : _preparedOverlayOwners;
+
     // Called once for the actual requested frame, never for legacy replay grids
     // or an anchor supplement. No particle result is filtered by current text visibility.
-    private PreparedRenderFrame PreparePureVisualsCore(PreparedRenderFrame text, RuntimeDiagnosticBuffer diagnostics, CancellationToken token)
+    private PreparedRenderFrame PreparePureVisualsCore(PreparedRenderFrame text, RuntimeDiagnosticBuffer diagnostics,
+        ReplacementTransaction replacements, CancellationToken token)
     {
         var pureOwners = _instances.Where(static item => item.Pure is not null).ToArray();
         if (pureOwners.Length == 0) return text;
-        if (pureOwners.All(static item => item.Pure!.Instance is not IPureVisualEffect
-            && item.Pure.Prepared.Particles.Continuous.IsEmpty && item.Pure.Prepared.Particles.Bursts.IsEmpty))
+        if (!replacements.HasRequests && pureOwners.All(static item => item.Pure!.Instance is not IPureVisualEffect
+            && item.Pure.Prepared.Particles.IsEmpty))
             return PreparePureTextSnapshots(text, diagnostics, pureOwners, token);
-        var particleBudget = V2Budgets.CreateParticleQuery();
+        var exposure = _exposure.Value;
+        var particleBudget = exposure?.Particles ?? V2Budgets.CreateParticleQuery();
         var transaction = _v2AnchorMemo.Begin();
-        V2AnchorRequest query = new(text, transaction, particleBudget, V2Budgets.CreateAnchorQuery(token));
+        V2AnchorRequest query = new(text, transaction, particleBudget, exposure?.Budget(text, token) ?? V2Budgets.CreateAnchorQuery(token))
+            { TextFrames = exposure?.Frames ?? [] };
         BirthWindow window = new(Math.Max(0, text.TimeUs - ParticleLimits.MaximumLifetimeUs), text.TimeUs);
         List<(ActiveEffect Active, ImmutableArray<ScheduledBirth> Births)> selected = [];
         // Prove all birth/alive limits before doing any final-text supplement.
@@ -33,6 +48,7 @@ internal sealed partial class FrameEffectHost
         }
         List<PreparedV2ParticleSnapshot> snapshots = [];
         List<OverlayBatch> batches = [];
+        List<PreparedTextReplacement>? completed = null;
         long drawCount = 0;
         foreach (var (active, rows) in selected)
         {
@@ -42,7 +58,14 @@ internal sealed partial class FrameEffectHost
             Dictionary<ParticleIdentity, ImmutableArray<ParticleTrailSample>> trails = [];
             foreach (var row in rows)
             {
-                token.ThrowIfCancellationRequested(); ParticleBirth? birth = null;
+                token.ThrowIfCancellationRequested();
+                if (row.Plan is { } geometryPlan)
+                {
+                    Invoke(active, "ResolveFinalAnchors", row.BirthUs, diagnostics, () =>
+                        AddGeometryParticle(active, row, geometryPlan, query, diagnostics, births, alive, trails, token));
+                    continue;
+                }
+                ParticleBirth? birth = null;
                 Invoke(active, "ResolveFinalAnchors", row.BirthUs, diagnostics, () =>
                 {
                     var anchor = ResolveV2Anchor(active, row, query, diagnostics, token);
@@ -83,12 +106,27 @@ internal sealed partial class FrameEffectHost
                         dots.Add(new(position, particle.SizePx / 2, particle.Color));
                     }
                 }
-                if (pure.Instance is not IPureVisualEffect visual) return;
+                var grants = replacements.Resolve(active.Definition.Id);
+                if (pure.Instance is not IPureVisualEffect visual)
+                {
+                    if (grants is not null) throw new EffectOutputException("MissingReplacement", "获权实例没有晚期入口。");
+                    return;
+                }
                 EvaluatePureVisualStage(active, visual, text.TimeUs, text.OutputMode, snapshot.Alive, snapshot.Births,
                     id => trails[id], bytes => particleBudget.ReserveBytes(owner, bytes, text.TimeUs),
                     () => FinalGeometryFor(active, text), original =>
-                        AddBatch(active.Definition.OverlayLayerOverride is { } layer ? original with { Layer = layer } : original, reserveItems: true),
-                    _visualBudget, token);
+                        AddBatch(active.Definition.OverlayLayerOverride is { } layer ? VisualOutput.OverrideLayer(original, layer) : original, reserveItems: true),
+                    _visualBudget, pure.Source.HasCapability(CapabilityNames.GeometryHistory)
+                        ? current => HistoryFor(active, current, query, diagnostics, token) : null,
+                    grants, grants is null ? null : replacement =>
+                    {
+                        var scope = replacement.Selection;
+                        drawCount = checked(drawCount + replacement.Mesh.Vertices.Length);
+                        if (drawCount > _visualBudget.DrawItemLimit) DrawLimit();
+                        (completed ??= []).Add(new(active.Definition.Id, active.Definition.RuntimeHash, active.Definition.PackageIdentity,
+                            scope.Target, scope.BindingId, scope.DrawUnits, scope.Clusters,
+                            replacement.Source.Parts, replacement.Source.Bounds, replacement.Mesh));
+                    }, token);
 
                 void AddBatch(OverlayBatch batch, bool reserveItems)
                 {
@@ -109,11 +147,12 @@ internal sealed partial class FrameEffectHost
         }
         token.ThrowIfCancellationRequested();
         Invoke(pureOwners[^1], "ResolveFinalAnchors", text.TimeUs, diagnostics, () => query.Budget.Check());
-        var order = _definitions.Select((definition, index) => (definition.Id, index)).ToDictionary(static item => item.Id, static item => item.index);
+        var order = DefinitionOrder;
         var result = text.WithV2ParticleSnapshots([.. snapshots], query.Budget.Statistics)
             .WithOverlaySnapshot([.. batches.OrderBy(batch => order[batch.InstanceId]).ThenBy(static batch => batch.Id.Value, StringComparer.Ordinal)],
                 diagnostics.Snapshot(), _visualBudget,
-                owners: [.. _definitions.Select(definition => new PreparedOverlayOwner(definition.Id, definition.RuntimeHash, definition.PackageIdentity))]);
+                owners: PreparedOverlayOwners);
+        if (completed is not null) result = result.WithReplacements([.. completed]);
         transaction.Commit(token); return result;
     }
 
@@ -137,6 +176,6 @@ internal sealed partial class FrameEffectHost
         token.ThrowIfCancellationRequested();
         return text.WithV2ParticleSnapshots(snapshots.MoveToImmutable(), new(0, 0, 0, 0, 0))
             .WithOverlaySnapshot([], diagnostics.Snapshot(), _visualBudget,
-                owners: [.. _definitions.Select(definition => new PreparedOverlayOwner(definition.Id, definition.RuntimeHash, definition.PackageIdentity))]);
+                owners: PreparedOverlayOwners);
     }
 }

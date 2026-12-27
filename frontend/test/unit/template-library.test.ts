@@ -147,6 +147,10 @@ function fakeLibraries() {
       const previousRevision = rev('personal');
       let templateId = '';
       if (command.type === 'create') write((templateId = `p${nextId++}`), command.definition as FullTemplateDefinition);
+      if (command.type === 'copy') {
+        const original = libraries[command.sourceLibraryId].templates.get(command.templateId)!;
+        write((templateId = `p${nextId++}`), { ...original, name: command.name });
+      }
       if (command.type === 'replace') write((templateId = command.templateId), command.definition as FullTemplateDefinition);
       if (command.type === 'rename') {
         templateId = command.templateId;
@@ -168,6 +172,155 @@ function fakeLibraries() {
 }
 
 describe('样式库状态', () => {
+  it('保存副本等待组件检查时切换到原模板，禁止拿新的选择替换原模板', async () => {
+    const fake = fakeLibraries();
+    const original = definition({ name: '原模板', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    fake.write('source', original);
+    fake.write('copy', { ...original, name: '副本' });
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    await store.select({ libraryId: 'personal', templateId: 'copy' });
+    store.edit({ ...original, name: '我的副本' });
+    let release!: () => void;
+    vi.spyOn(store, 'refreshComponentReferences').mockReturnValue(new Promise(resolve => { release = () => resolve(true); }));
+    const saving = store.save();
+    await store.select({ libraryId: 'personal', templateId: 'source' });
+    release();
+    expect(await saving).toBe(false);
+    expect(fake.commands).toHaveLength(0);
+    expect(store.state.selection?.templateId).toBe('source');
+  });
+
+  it('分别从工程快照和库中当前版新建，保存并返回试看只替换对应副本', async () => {
+    const fake = fakeLibraries();
+    const source = definition({ name: '库中原版', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    const snapshot = definition({ name: '旧版（副本）', kind: 'line', style: { ...STYLE, scale: 2 }, properties: ['scale'] });
+    fake.write('source', source);
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    const active = () => true;
+    expect(await store.createEditableCopy({ kind: 'snapshot', definition: snapshot }, active)).toEqual({ templateId: 'p1', selected: true });
+    expect(store.state.draft?.definition).toEqual(snapshot);
+    const revision = store.state.personal!.revision;
+    const copy = { kind: 'library', libraryId: 'personal', revision, templateId: 'source', name: '新版（副本）' } as const;
+    expect(await store.createEditableCopy(copy, active)).toEqual({ templateId: 'p2', selected: true });
+    expect(store.state.draft?.definition).toEqual({ ...source, name: copy.name });
+    expect(await store.createEditableCopy(copy, active)).toBeUndefined();
+    store.edit({ ...source, name: '已修改的新版副本' });
+    expect(await store.saveCopyForTrial('source', active)).toBe(false);
+    expect(await store.createEditableCopy({ kind: 'snapshot', definition: snapshot }, active)).toBeUndefined();
+    expect(await store.saveCopyForTrial('p2', active)).toBe(true);
+    expect(fake.commands.map(x => x.command.type)).toEqual(['create', 'copy', 'replace']);
+    expect(fake.commands[1]?.command).toMatchObject({ sourceRevision: revision, templateId: 'source' });
+    expect(fake.commands[2]?.command).toMatchObject({ templateId: 'p2' });
+    expect(fake.libraries.personal.templates.get('source')).toEqual(source);
+    expect(fake.libraries.personal.templates.get('p1')).toEqual(snapshot);
+    expect(store.state.selection?.templateId).toBe('p2');
+    expect(store.isDirty).toBe(false);
+  });
+
+  it('副本命令已发送时离开，只新增一次，不自动跳页或抢回选择', async () => {
+    const fake = fakeLibraries();
+    const source = definition({ name: '初始模板', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    fake.write('source', source);
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    await store.select({ libraryId: 'personal', templateId: 'source' });
+    let active = true;
+    const input = { kind: 'snapshot', definition: { ...source, name: '副本' } } as const;
+    const pending = store.createEditableCopy(input, () => active);
+    const again = store.createEditableCopy(input, () => active);
+    active = false;
+    expect(await pending).toEqual({ templateId: 'p1', selected: false });
+    expect(await again).toBeUndefined();
+    expect(store.state.selection?.templateId).toBe('source');
+    expect(fake.commands).toHaveLength(1);
+  });
+
+  it('返回前重读副本详情期间产生的新编辑不能被覆盖', async () => {
+    const fake = fakeLibraries();
+    const source = definition({ name: '副本', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    fake.write('copy', source);
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    await store.select({ libraryId: 'personal', templateId: 'copy' });
+    fake.write('copy', { ...source, name: '另一窗口修改' });
+    fake.bump();
+    const detail = fake.client.templates.fullDetail.bind(fake.client.templates);
+    vi.spyOn(fake.client.templates, 'fullDetail').mockImplementationOnce(async (...args) => {
+      store.edit({ ...source, name: '正在输入的文字' });
+      return detail(...args);
+    });
+    expect(await store.saveCopyForTrial('copy', () => true)).toBe(false);
+    expect(store.state.draft?.definition.name).toBe('正在输入的文字');
+    expect(store.state.draft?.base.name).toBe('另一窗口修改');
+    expect(store.isDirty).toBe(true);
+    expect(fake.commands).toHaveLength(0);
+  });
+
+  it('等待保存检查时继续编辑同一个副本，保留新内容，禁止提交未经核对的编辑', async () => {
+    const fake = fakeLibraries();
+    const source = definition({ name: '副本', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    fake.write('copy', source);
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    await store.select({ libraryId: 'personal', templateId: 'copy' });
+    store.edit({ ...source, name: '确认的名字' });
+    vi.spyOn(store, 'refreshComponentReferences').mockImplementationOnce(async () => {
+      store.edit({ ...source, name: '下一次编辑' });
+      return true;
+    });
+    expect(await store.saveCopyForTrial('copy', () => true)).toBe(false);
+    expect(store.state.draft?.definition.name).toBe('下一次编辑');
+    expect(store.isDirty).toBe(true);
+    expect(fake.commands).toHaveLength(0);
+  });
+
+  it.each(['create', 'replace'])('已发出 %s 后副本被外部改动，不打开或试看其他版本', async action => {
+    const fake = fakeLibraries();
+    const source = definition({ name: '副本', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    fake.write('copy', source);
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    await store.select({ libraryId: 'personal', templateId: 'copy' });
+    const write = fake.client.templates.command.bind(fake.client.templates);
+    vi.spyOn(fake.client.templates, 'command').mockImplementationOnce(async (...args) => {
+      const receipt = await write(...args);
+      fake.write(receipt.templateId, { ...source, name: '另一窗口修改' });
+      fake.bump();
+      return receipt;
+    });
+    if (action === 'create') {
+      const result = await store.createEditableCopy({ kind: 'snapshot', definition: source }, () => true);
+      expect(result).toEqual({ templateId: 'p1', selected: false });
+      expect(store.state.selection?.templateId).toBe('copy');
+    } else {
+      store.edit({ ...source, name: '刚保存的副本' });
+      expect(await store.saveCopyForTrial('copy', () => true)).toBe(false);
+      expect(store.state.draft?.definition.name).toBe('刚保存的副本');
+      expect(store.state.draft?.base.name).toBe('另一窗口修改');
+    }
+    expect(fake.commands).toHaveLength(1);
+  });
+
+  it('未编辑的副本如果从其他窗口更新或移除，必须先核对再返回', async () => {
+    const fake = fakeLibraries();
+    const source = definition({ name: '副本', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    fake.write('copy', source);
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    await store.select({ libraryId: 'personal', templateId: 'copy' });
+    fake.write('copy', { ...source, name: '新版' });
+    fake.bump();
+    expect(await store.saveCopyForTrial('copy', () => true)).toBe(false);
+    expect(store.state.draft?.definition.name).toBe('新版');
+    expect(await store.saveCopyForTrial('copy', () => true)).toBe(true);
+    fake.libraries.personal.templates.delete('copy');
+    fake.bump();
+    expect(await store.saveCopyForTrial('copy', () => true)).toBe(false);
+    expect(fake.commands).toHaveLength(0);
+  });
+
   it('个人库读取失败时仍可查看内置模板，重试成功清除读取错误并保留其他提示', async () => {
     const fake = fakeLibraries();
     const list = fake.client.templates.listAll.bind(fake.client.templates);

@@ -41,7 +41,7 @@ internal sealed class MaterialAuthorGraphCache(ImageSurfaceBudgetFrame resources
     // 图实例固定包修订、编译计划、设备和色彩编码；无声明输入排除目标／背景／资源依赖。
     // 浮点按位比较，避免把 shader 可观察的 +0/-0 当成同一输入。不使用有碰撞的摘要键。
     internal static bool MatchesFrame(CompiledImageGraph graph, ImageGraphFrameContext a, ImageGraphFrameContext b)
-        => a.TimeUs == b.TimeUs && Same(a.CanvasWidth, b.CanvasWidth) && Same(a.CanvasHeight, b.CanvasHeight)
+        => ReferenceEquals(a.ShaderInputs, b.ShaderInputs) && a.TimeUs == b.TimeUs && Same(a.CanvasWidth, b.CanvasWidth) && Same(a.CanvasHeight, b.CanvasHeight)
             && Same(a.TargetBounds.Left, b.TargetBounds.Left) && Same(a.TargetBounds.Top, b.TargetBounds.Top)
             && Same(a.TargetBounds.Right, b.TargetBounds.Right) && Same(a.TargetBounds.Bottom, b.TargetBounds.Bottom)
             && Same(a.DensityX, b.DensityX) && Same(a.DensityY, b.DensityY) && a.Transparent == b.Transparent
@@ -88,7 +88,7 @@ internal sealed class MaterialAuthorGraphCache(ImageSurfaceBudgetFrame resources
     {
         if (ReferenceEquals(a, b)) return true;
         return a.Values.Count == b.Values.Count && a.Values.All(pair => b.Values.TryGetValue(pair.Key, out var value)
-            && pair.Value.Kind == value.Kind && pair.Value.ArrayLength == value.ArrayLength
+            && pair.Value.Kind == value.Kind && pair.Value.ArrayLength == value.ArrayLength && pair.Value.Image == value.Image
             && pair.Value.Numbers.Length == value.Numbers.Length && pair.Value.Numbers.Zip(value.Numbers).All(item => Same(item.First, item.Second))
             && pair.Value.Integers.SequenceEqual(value.Integers));
     }

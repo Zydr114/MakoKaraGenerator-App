@@ -15,6 +15,7 @@ public sealed partial class TextOutput
     private readonly Dictionary<TextTarget, Affine2> _transforms = [];
     private readonly List<TextWrite> _writes = [];
     private ExceptionDispatchInfo? _transientStyleFailure;
+    private ImmutableArray<StrokeValue> _lastStrokeLayers = [];
     private bool _closed;
 
     /// <summary>宿主建立本帧输出范围；全局组几何不授予写权，writableGroups 必须由运行父树绑定检查取得。</summary>
@@ -79,6 +80,8 @@ public sealed partial class TextOutput
         string capability = target switch
         {
             TextTarget.Family or TextTarget.Base => CapabilityNames.TokenOpacity,
+            TextTarget.Cluster => CapabilityNames.ClusterOpacity,
+            TextTarget.Line => CapabilityNames.LineOpacity,
             TextTarget.Group => CapabilityNames.GroupOpacity,
             _ => throw Unsupported(),
         };
@@ -91,7 +94,8 @@ public sealed partial class TextOutput
     /// <summary>替换一态的填充；「两态」等于两态各写一次。包材质必须属于本实例固定资源修订。</summary>
     public void SetFill(TextTarget target, TextState state, MaterialValue material)
     {
-        WriteMaterialReplacement(() =>
+        RequireOpen();
+        try
         {
             RequireStyle(target, CapabilityNames.StyleFill); RequireState(state);
             ArgumentNullException.ThrowIfNull(material); ValidateMaterial(material);
@@ -100,15 +104,17 @@ public sealed partial class TextOutput
                 _graphBudget.ChargeMaterial(material, GraphCancellation);
                 _writes.Add(new TextWrite.Fill(target, each, material));
             }
-        });
+        }
+        catch (Exception error) { _graphFailure = ExceptionDispatchInfo.Capture(error); throw; }
     }
     /// <summary>整表替换一态的描边，由内向外 0～4 层；不传即无描边。每层可独立使用描边包材质。</summary>
     public void SetStrokes(TextTarget target, TextState state, params StrokeValue[] strokes)
     {
-        WriteMaterialReplacement(() =>
+        RequireOpen();
+        try
         {
             RequireStyle(target, CapabilityNames.StyleStroke); RequireState(state); ArgumentNullException.ThrowIfNull(strokes);
-            var layers = AppearanceView.ValidateStrokes([.. strokes]);
+            var layers = SnapshotStrokes(strokes);
             foreach (var layer in layers) ValidateMaterial(layer.Material);
             foreach (var each in States(state))
             {
@@ -116,8 +122,24 @@ public sealed partial class TextOutput
                 foreach (var layer in layers) _graphBudget.ChargeMaterial(layer.Material, GraphCancellation);
                 _writes.Add(new TextWrite.Strokes(target, each, layers));
             }
-        });
+        }
+        catch (Exception error) { _graphFailure = ExceptionDispatchInfo.Capture(error); throw; }
     }
+    // 逐字重复应用相同的预建描边时复用不可变快照。每次仍验证材质、写入范围并逐态计费。
+    private ImmutableArray<StrokeValue> SnapshotStrokes(StrokeValue[] strokes)
+    {
+        if (strokes.Length > AppearanceView.MaxStrokes)
+            throw new EffectOutputException("InvalidStrokeLayers", "描边至多 4 层。");
+        if (strokes.Length == 0) return [];
+        if (strokes.Length == _lastStrokeLayers.Length)
+        {
+            int i = 0;
+            while (i < strokes.Length && ReferenceEquals(strokes[i], _lastStrokeLayers[i])) i++;
+            if (i == strokes.Length) return _lastStrokeLayers;
+        }
+        return _lastStrokeLayers = AppearanceView.ValidateStrokes([.. strokes]);
+    }
+
     /// <summary>整体替换一态的阴影；null 明确关闭，与未写继承不同。</summary>
     public void SetShadow(TextTarget target, TextState state, ShadowValue? value)
     {

@@ -3,7 +3,7 @@
   "packageId": "makokara.v2.line-glitch",
   "name": "整行ColorOnly分片Glitch",
   "version": "2.0.0",
-  "sdkVersion": "2.0.0",
+  "sdkVersion": "2.10.0",
   "shaderProfile": "skia-ganesh-3.119.4-v2",
   "files": [
     {

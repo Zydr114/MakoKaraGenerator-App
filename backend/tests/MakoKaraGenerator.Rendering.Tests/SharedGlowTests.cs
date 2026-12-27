@@ -155,7 +155,8 @@ public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
         var separateInstances = Draw(GlowScope.Shared, "two");
         Assert.NotEqual(shared, separateInstances);
         Assert.NotEqual(unshared, separateInstances);
-        Assert.Equal(shared, Draw(GlowScope.Shared, shift: .00001));
+        // 让双精度矩阵不同以拆分轮廓合批，转为 Skia 的 float 时平移归零，保持栅格坐标完全一致。
+        Assert.Equal(shared, Draw(GlowScope.Shared, shift: double.Epsilon));
         var full = Draw(GlowScope.Shared, weight: 1);
         var fill = Part(renderer, basis, SceneColorPart.BaseFill);
         int leaks = 0, redPixels = 0, greenPixels = 0;
@@ -238,7 +239,8 @@ public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
     [InlineData(.00001)]
     [InlineData(.5)]
     [InlineData(1)]
-    public void 包含辉光的词元恒等图在任意权重下不引起邻字跳变(double weight)
+    [InlineData(1, -2)]
+    public void 包含辉光的词元恒等图在任意权重下不引起邻字跳变(double weight, double depth = 0)
     {
         using var identity = Tint("identity", "c");
         var recipe = new SceneCaptureRecipe(false, false, false, false, SceneCaptureRegion.FillAndStroke, IncludeGlow: true);
@@ -248,6 +250,10 @@ public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
         var request = Adjacent(renderer, true);
         var tokenA = new ImageEffectTarget.Token(request.PreparedFrame!.FinalGeometry[0].WithRuby);
         var tokenB = new ImageEffectTarget.Token(request.PreparedFrame.FinalGeometry[1].WithRuby);
+        if (depth != 0)
+            request = request with { PreparedFrame = request.PreparedFrame.WithProjections([
+                new(new("depth"), "projection", null, new TextWrite.Transform3D(
+                    new TextTarget.Family(tokenA.Target), Transform3D.Translate(0, 0, depth)))]) };
         using var whole = renderer.Render(request);
         var single = Bind("effect-a", tokenA) with { Binding = Bind("effect-a", tokenA).Binding with { Weight = weight } };
         using var oneToken = renderer.Render(Bindings(request, single));

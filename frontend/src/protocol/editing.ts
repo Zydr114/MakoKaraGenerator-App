@@ -2,7 +2,7 @@
 // 对应 BackendProjectReadContracts.cs、BackendProjectCommandContracts.cs；前端设计 docs/web-client-w1-design.md §8。
 
 import type { Micros, Revision } from './int64';
-import type { LyricTime } from './project';
+import type { LyricTime, MotionBlurSettings } from './project';
 
 // ── S1 读模型（G9） ─────────────────────────────────────
 
@@ -100,6 +100,7 @@ export interface ProjectSettings {
   backgroundGreen: number;
   backgroundBlue: number;
   backgroundAlpha: number;
+  motionBlur: MotionBlurSettings;
   /** 省略表示尚未确定：导出前必须显式设置，不会自动取音频或歌词末尾（合同 1.2.1 勘误）。 */
   outputDurationUs?: Micros;
   audioDurationUs: Micros;

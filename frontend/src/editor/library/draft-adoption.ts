@@ -88,11 +88,15 @@ export class DraftAdoptionModel {
     this.update({ ...candidate, inputDrafts: Object.fromEntries(Object.entries(candidate.inputDrafts).filter(([key]) => !key.startsWith(prefix))) });
   }
 
+  compilation(candidate = this.state.candidate): 'unknown' | 'notRequired' | 'passed' | 'required' {
+    if (!candidate?.metadata) return 'unknown';
+    if (!candidate.metadata.files.some((file) => file.role === 'csharp')) return 'notRequired';
+    return this.port.compiled(candidate.targetSourceRevision) ? 'passed' : 'required';
+  }
+
   compiled(candidate = this.state.candidate): boolean {
-    const pkg = candidate?.metadata;
-    if (!candidate || !pkg) return false;
-    const requiresCompilation = pkg.files.some((file) => file.role === 'csharp');
-    return !requiresCompilation || this.port.compiled(candidate.targetSourceRevision);
+    const status = this.compilation(candidate);
+    return status === 'passed' || status === 'notRequired';
   }
 
   async prepare(targetSourceRevision: string): Promise<boolean> {

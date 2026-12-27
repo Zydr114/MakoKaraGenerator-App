@@ -14,6 +14,7 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 type BaseProps = Omit<AriaButtonProps, 'children' | 'className' | 'style'> & {
   className?: string;
   style?: CSSProperties;
+  title?: string;
 };
 
 export interface ButtonProps extends BaseProps {
@@ -27,9 +28,13 @@ export interface ButtonProps extends BaseProps {
   children?: ReactNode;
 }
 
-export function Button({ variant = 'outlined', size = 'md', icon, trailingIcon, danger, className, children, ...rest }: ButtonProps) {
+export function Button({ variant = 'outlined', size = 'md', icon, trailingIcon, danger, className, title, children, ...rest }: ButtonProps) {
   return (
-    <AriaButton {...rest} className={cls('btn', variant, size !== 'md' && size, danger && 'danger', className)}>
+    <AriaButton
+      {...rest}
+      ref={title === undefined ? undefined : (node) => { if (node) node.title = title; }}
+      className={cls('btn', variant, size !== 'md' && size, danger && 'danger', className)}
+    >
       {rest.isPending ? <Spinner /> : icon && <Icon name={icon} />}
       {children}
       {trailingIcon && <Icon name={trailingIcon} className="trail" />}

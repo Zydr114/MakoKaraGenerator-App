@@ -178,6 +178,28 @@ public sealed class V2SdkContractTests
     }
 
     [Fact]
+    public void 复用描边快照仍隔离可变参数并逐态输出()
+    {
+        var frame = Frame();
+        var target = frame.Geometry[0].WithRuby;
+        var output = new TextOutput(in frame, ["style.stroke"]);
+        var first = new StrokeValue(2, MaterialValue.Solid(ColorRgba.White));
+        StrokeValue[] buffer = [first];
+        output.SetStrokes(target, TextState.Unsung, buffer);
+        output.SetStrokes(target, TextState.Sung, first);
+        buffer[0] = new StrokeValue(4, MaterialValue.Solid(ColorRgba.White));
+        output.SetStrokes(target, TextState.Both, buffer);
+        output.SetStrokes(target, TextState.Sung);
+        var layers = output.Complete().Writes.Cast<TextWrite.Strokes>().Select(write => write.Layers).ToArray();
+        Assert.Equal(5, layers.Length);
+        Assert.Same(first, Assert.Single(layers[0]));
+        Assert.True(layers[0] == layers[1]);
+        Assert.Same(buffer[0], Assert.Single(layers[2]));
+        Assert.True(layers[2] == layers[3]);
+        Assert.Empty(layers[4]);
+    }
+
+    [Fact]
     public void 两态写入逐态展开且描边层数材质位置与扫字能力受检()
     {
         var frame = Frame(); var target = frame.Geometry[0].WithRuby;
@@ -240,7 +262,7 @@ public sealed class V2SdkContractTests
         var scoped = new TextOutput(in frame, ["group.affine", "group.opacity", "style.fill", "line.affine"], [group]);
         scoped.AppendTransform(group, Affine2.Identity); scoped.MultiplyOpacity(group, .5);
         Assert.Equal("PropertyTargetUnsupported", Assert.Throws<EffectOutputException>(() => scoped.SetFill(group, TextState.Sung, MaterialValue.Solid(new(1, 1, 1, 1)))).Code);
-        Assert.Equal("PropertyTargetUnsupported", Assert.Throws<EffectOutputException>(() => scoped.MultiplyOpacity(frame.LineLoads[0].Target, .5)).Code);
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => output.MultiplyOpacity(frame.LineLoads[0].Target, .5)).Code);
         Assert.Equal("PropertyTargetUnsupported", Assert.Throws<EffectOutputException>(() => scoped.Complete()).Code);
         var valid = new TextOutput(in frame, ["group.affine", "group.opacity"], [group]);
         valid.AppendTransform(group, Affine2.Identity); valid.MultiplyOpacity(group, .5);
@@ -264,6 +286,17 @@ public sealed class V2SdkContractTests
         var snapshot = output.Complete();
         Assert.IsType<TextTarget.Base>(snapshot.Writes[0].Target); Assert.IsType<TextTarget.Cluster>(snapshot.Writes[1].Target);
         Assert.Equal(cluster, Assert.Single(frame.Clusters).Target);
+
+        var opacity = new TextOutput(in frame, [CapabilityNames.ClusterOpacity, CapabilityNames.LineOpacity]);
+        Assert.Equal("TargetOutsideBinding", Assert.Throws<EffectOutputException>(() => opacity.MultiplyOpacity(forged, 1)).Code);
+        Assert.Equal("InvalidStyleOpacity", Assert.Throws<EffectOutputException>(() => opacity.MultiplyOpacity(cluster, double.PositiveInfinity)).Code);
+        opacity.MultiplyOpacity(cluster, .5);
+        opacity.MultiplyOpacity(frame.LineLoads[0].Target, .25);
+        Assert.Equal([.5, .25], opacity.Complete().Writes.Cast<TextWrite.Opacity>().Select(item => item.Factor));
+        var limited = new TextFrame(source, legacy with { Binding = new EffectBinding.Tokens([cluster.TokenId]) });
+        var scoped = new TextOutput(in limited, [CapabilityNames.LineOpacity]);
+        Assert.Equal("TargetOutsideBinding", Assert.Throws<EffectOutputException>(() => scoped.MultiplyOpacity(frame.LineLoads[0].Target, 0)).Code);
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => scoped.MultiplyOpacity(cluster, 0)).Code);
     }
 
     [Fact]

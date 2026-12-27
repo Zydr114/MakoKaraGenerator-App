@@ -165,7 +165,7 @@ export interface TemplateLibraryCommandResponse {
 
 /** 旧的三秒试样：640×360 画布上一行“Template sample”，0.1～1.2 秒唱第一个元素；不接受 targetKey 与 materialSlot。 */
 export const TEMPLATE_PREVIEW_SAMPLE_ID = 'default-v1';
-/** 工坊样本：单行、多行各 12 秒，目标从 preview-options 取。 */
+/** 工坊样本：单行、多行各 5 秒，目标从 preview-options 取。 */
 export const TEMPLATE_WORKSHOP_SAMPLE_IDS = ['workshop-single-line-v1', 'workshop-multi-line-v1'] as const;
 export type TemplateWorkshopSampleId = (typeof TEMPLATE_WORKSHOP_SAMPLE_IDS)[number];
 export type TemplateSampleId = typeof TEMPLATE_PREVIEW_SAMPLE_ID | TemplateWorkshopSampleId;

@@ -29,7 +29,31 @@ public sealed record BridgePolicy(TransitionMode Mode, long DurationUs, long Gap
 
 /// <summary>绑定内每个真实播放头独立发射；同轨道和装载的相接词语保留小数配额。</summary>
 public sealed record CursorEmissionPlan(EmitterId Id, RateTrack Rate, ParticleSpec Particle,
-    CursorAnchorMode AnchorMode, BridgePolicy Bridge);
+    CursorAnchorMode AnchorMode, BridgePolicy Bridge)
+{
+    /// <summary>省略时保持原播放头发射行为。几何来源使用 Jump，禁止跨无墨迹的间隙桥接。</summary>
+    public EmitterSource? Source { get; init; }
+    /// <summary>速度与出生散布的坐标空间；独立画布源只接受 Canvas。</summary>
+    public ParticleSpace Space { get; init; }
+    /// <summary>默认出生即脱离。FollowPath 仅用于路径。</summary>
+    public Attachment Attachment { get; init; }
+    /// <summary>跟随的文字装载结束后，从该装载最后可用的时刻继续取映射。默认停止显示。</summary>
+    public bool HoldLastAnchor { get; init; }
+
+    internal bool ValidSource
+    {
+        get
+        {
+            if (!Enum.IsDefined(Space) || !Enum.IsDefined(Attachment)) return false;
+            if (Source is null) return Space == ParticleSpace.Canvas && Attachment == Attachment.DetachAtBirth && !HoldLastAnchor;
+            if (Source.IsRhythm || Bridge.Mode != TransitionMode.Jump) return false;
+            bool hasTarget = Source.IsGlyph || Source.Target is not null;
+            return (hasTarget || Space == ParticleSpace.Canvas && Attachment != Attachment.FollowTarget)
+                && (Attachment != Attachment.FollowPath || Source.Curve is not null)
+                && (!HoldLastAnchor || hasTarget && Attachment != Attachment.DetachAtBirth);
+        }
+    }
+}
 
 /// <summary>固定真实事件的一行 Burst；时间、occurrence 和排序均从宿主事件表重新取得。</summary>
 public sealed record BurstEventRow(EventId EventId, int Count, BurstAnchor Anchor, ParticleSpec Particle);
@@ -40,6 +64,9 @@ public sealed record EventBurstPlan(EmitterId Id, TimelineSelector Selector, Imm
 /// <summary>固定输入的递归只读发射计划；全部集合按准备期身份固定。</summary>
 public sealed record ParticleSchedule(ImmutableArray<CursorEmissionPlan> Continuous, ImmutableArray<EventBurstPlan> Bursts)
 {
+    /// <summary>按固定音频事件产生的独立爆发，与歌词事件和播放头配额互不影响。</summary>
+    public ImmutableArray<RhythmEmissionPlan> Rhythm { get; init; } = [];
+    internal bool IsEmpty => Continuous.IsEmpty && Bursts.IsEmpty && Rhythm.IsEmpty;
     /// <summary>没有发射器的默认计划。</summary>
     public static ParticleSchedule Empty { get; } = new([], []);
 }
@@ -74,6 +101,18 @@ public enum VisualPrimitiveKind
     Sprites,
     /// <summary>固定 SVG 矢量资源的完整仿射批次。</summary>
     Paths,
+    /// <summary>填充动态闭合路径。</summary>
+    DynamicPath,
+    /// <summary>索引三角网格。</summary>
+    Mesh2D,
+    /// <summary>连续带状折线。</summary>
+    Ribbon,
+    /// <summary>固定宽度折线。</summary>
+    Polyline,
+    /// <summary>重复仿射网格。</summary>
+    Instances,
+    /// <summary>本帧上游文字表面的仿射副本、实例或纹理网格。</summary>
+    TextSurface,
 }
 
 /// <summary>晚期输出使用的固定资源类型；与绘制图元能力独立核验。</summary>
@@ -88,7 +127,7 @@ public enum VisualResourceKind
 }
 
 /// <summary>Declare 固定的具名晚期输出；实际类型和层必须与本声明一致。</summary>
-public sealed record VisualOutputDeclaration(OutputId Id, VisualPrimitiveKind Primitive, OverlayLayer Layer,
+public sealed partial record VisualOutputDeclaration(OutputId Id, VisualPrimitiveKind Primitive, OverlayLayer Layer,
     VisualResourceKind Resource = VisualResourceKind.None);
 
 /// <summary>M08 固定数量和内存上限；宿主可以使用更严格的工程输出预算。</summary>

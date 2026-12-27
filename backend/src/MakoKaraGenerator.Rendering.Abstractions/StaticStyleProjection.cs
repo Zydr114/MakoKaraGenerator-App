@@ -290,7 +290,7 @@ public static class StaticStyleProjection
         value.Stops.Select(static stop => new GradientStop(stop.Offset, Color(stop.Color))),
         (GradientKind)value.Kind, value.AngleDegrees, (GradientCoordinateSpace)value.CoordinateSpace,
         (GradientColorSpace)value.ColorSpace, (GradientHuePath)value.HuePath, value.CenterX, value.CenterY, value.RadiusX, value.RadiusY);
-    private static FillSpec Fill(Fx.MaterialValue material)
+    internal static FillSpec Fill(Fx.MaterialValue material)
     {
         if (material is Fx.MaterialValue.SolidMaterial solid) return new() { Color = Color(solid.Color) };
         if (material is Fx.MaterialValue.GradientMaterial gradient)

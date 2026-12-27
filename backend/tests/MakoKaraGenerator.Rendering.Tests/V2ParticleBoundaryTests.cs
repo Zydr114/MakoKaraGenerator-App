@@ -191,7 +191,7 @@ public sealed partial class V2ParticleBoundaryTests
         byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new
         {
             packageVersion = 3, packageId = "makokara.m08.boundary-text", name = "M08 boundary text fixture", version = "2.0.0",
-            sdkVersion = "2.0.0", shaderProfile = "skia-ganesh-3.119.4-v2", requires = capabilities,
+            sdkVersion = EffectPackageProfiles.V2.SdkVersion, shaderProfile = "skia-ganesh-3.119.4-v2", requires = capabilities,
             lineExit = new { durationUs = 0 }, emitters = Array.Empty<object>(), parameters = Array.Empty<object>(),
             files = new[] { new { path = "src/BoundaryText.cs", role = "csharp", sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) } },
             exports = new[] { new { id = "text", kind = "controller", name = "Boundary text", entryType = "BoundaryText", parameters = Array.Empty<string>(),

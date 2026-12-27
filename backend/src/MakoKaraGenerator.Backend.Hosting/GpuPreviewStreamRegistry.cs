@@ -208,6 +208,40 @@ public sealed class GpuPreviewStreamRegistry
         }
     }
 
+    /// <summary>当前流是否已由桌面 consumer 领取并处于活跃附着态。</summary>
+    public bool IsClaimed(string client, string streamId, string revision)
+    {
+        lock (_gate)
+            return _entries.TryGetValue(streamId, out var e) && e.Client == client && !e.Busy && !e.Quarantined
+                && e.Claimed && e.State.StreamRevision == revision && e.State.RegistrationState == "ready"
+                && e.Worker.IsWorkerAlive;
+    }
+
+    /// <summary>热替换输入成功后原子更新流修订与输入代次，保持池与桌面 consumer 领取状态不变。</summary>
+    public bool CompleteHotUpdate(string client, string streamId, GpuStreamWorkerSession previous,
+        GpuPreviewStreamState state, BackendPreviewPinnedInput input, GpuStreamWorkerSession worker)
+    {
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(streamId, out var e) || e.Client != client || !e.Busy ||
+                !ReferenceEquals(e.Worker, previous) || !ReferenceEquals(worker, previous) ||
+                state.StreamId != streamId || worker.Opened.StreamId != streamId ||
+                state.InputGeneration == e.State.InputGeneration ||
+                state.StreamRevision == e.State.StreamRevision ||
+                state.ProducerEpoch != e.State.ProducerEpoch ||
+                state.PoolGeneration != e.State.PoolGeneration ||
+                state.ProducerEpoch != worker.Opened.ProducerEpoch ||
+                state.PoolGeneration != worker.Opened.PoolGeneration) return false;
+            e.State = state;
+            e.Input = input;
+            e.InputReleased = false;
+            e.Worker = worker;
+            // 保持 e.Claimed = true（活跃 consumer 继续在同一通道消费新代次）。
+            e.Busy = false;
+            return true;
+        }
+    }
+
     /// <summary>旧 Worker 排空后原子发布新代；每代拥有独立领取机会。</summary>
     public bool CompleteChange(string client, string streamId, GpuStreamWorkerSession previous,
         GpuPreviewStreamState state, BackendPreviewPinnedInput input, GpuStreamWorkerSession worker)

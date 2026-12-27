@@ -8,9 +8,9 @@ public sealed partial class CompiledParticleSchedule
     private static void ValidatePlan(ParticleSchedule plan, EmissionSourceCatalog sources, ParticleOwner owner,
         ParticlePrepareBudget budget, CancellationToken token)
     {
-        if (plan.Continuous.IsDefault || plan.Bursts.IsDefault || sources.Continuous.IsDefault || sources.Bursts.IsDefault)
+        if (plan.Continuous.IsDefault || plan.Bursts.IsDefault || plan.Rhythm.IsDefault || sources.Continuous.IsDefault || sources.Bursts.IsDefault)
             throw Invalid(owner, "粒子计划与来源目录不能使用 default 集合。");
-        budget.Reserve(owner, emitters: checked(plan.Continuous.Length + plan.Bursts.Length),
+        budget.Reserve(owner, emitters: checked(plan.Continuous.Length + plan.Bursts.Length + plan.Rhythm.Length),
             intervals: checked(sources.Continuous.Length + sources.Bursts.Length));
         budget.ReserveBytes(owner, checked((long)sources.Continuous.Length * 1536 + (long)sources.Bursts.Length * 2048 + 16_384));
         HashSet<EmitterId> emitters = [];
@@ -21,9 +21,10 @@ public sealed partial class CompiledParticleSchedule
                 || emitter.Rate.Segments.IsDefault || emitter.Rate.EnabledRanges.IsDefault || !Enum.IsDefined(emitter.AnchorMode)
                 || emitter.Bridge is null || !Enum.IsDefined(emitter.Bridge.Mode) || emitter.Bridge.DurationUs < 0
                 || emitter.Bridge.Mode == TransitionMode.Bridge && emitter.Bridge.DurationUs == 0
-                || emitter.Bridge.GapLimitUs < 0 || emitter.Bridge.Curve is null)
+                || emitter.Bridge.GapLimitUs < 0 || emitter.Bridge.Curve is null || !emitter.ValidSource)
                 throw Invalid(owner, "连续计划的发射器、时间轨或桥接声明无效。");
             ValidateSpec(emitter.Particle, owner);
+            if (emitter.Source is { } geometry) budget.ReserveBytes(owner, geometry.GeometryBytes);
             budget.Reserve(owner, rateEntries: checked(emitter.Rate.Segments.Length + emitter.Rate.EnabledRanges.Length));
             budget.ReserveBytes(owner, checked((long)emitter.Rate.Segments.Length * 4096 + (long)emitter.Rate.EnabledRanges.Length * 64));
             long previous = -1;
@@ -52,6 +53,14 @@ public sealed partial class CompiledParticleSchedule
                     throw Invalid(owner, "Burst 行需要真实唯一事件、非负数量和明确锚点。");
                 ValidateSpec(row.Particle, owner);
             }
+        }
+        foreach (var emitter in plan.Rhythm)
+        {
+            token.ThrowIfCancellationRequested();
+            if (emitter?.Source is not { IsRhythm: true } || !emitter.Id.IsValid || !emitters.Add(emitter.Id)
+                || sources.Rhythm is null)
+                throw Invalid(owner, "节奏发射器需要唯一身份、真实音频来源与已授权的节奏索引。");
+            ValidateSpec(emitter.Particle, owner);
         }
         budget.Reserve(owner, burstRows: Math.Max(declaredRows, sources.Bursts.Length));
         budget.ReserveBytes(owner, checked((long)declaredRows * 256));
@@ -99,7 +108,12 @@ public sealed partial class CompiledParticleSchedule
             throw Invalid(owner, "连续来源必须是有效真实半开区段。");
         bool valid = (interval.Head, interval.Source) switch
         {
+            (ParticleHead.Fixed head, ParticleSource.Shape shape) => head.Source == shape && plan.Source?.Target == shape.Target
+                && plan.Source.Kind == shape.Kind,
+            (ParticleHead.Fixed head, ParticleSource.Canvas canvas) => head.Source == canvas
+                && plan.Source is { Target: null, IsGlyph: false } && plan.Source.Kind == canvas.Kind,
             (ParticleHead.Normal head, ParticleSource.Cursor cursor) => head.Track.IsValid && head.Binding.IsValid
+                && plan.Source is null or { IsGlyph: true, Target: null }
                 && head.Track == cursor.Track && head.Binding == cursor.BindingId
                 && interval.Range.StartUs >= cursor.Identity.TimeRange.StartUs && interval.Range.EndUs <= cursor.Identity.TimeRange.EndUs,
             (ParticleHead.Bridge head, ParticleSource.Bridge bridge) => head.Source == bridge && plan.Bridge.Mode == TransitionMode.Bridge
@@ -111,7 +125,8 @@ public sealed partial class CompiledParticleSchedule
         if (!valid) throw Invalid(owner, "配额 head 与真实来源、装载或存在窗不一致。");
     }
 
-    private static Burst[] CompileBursts(ParticleSchedule plan, EmissionSourceCatalog sources, ParticleOwner owner, CancellationToken token)
+    private static Burst[] CompileBursts(ParticleSchedule plan, EmissionSourceCatalog sources, ParticleOwner owner,
+        ParticlePrepareBudget budget, CancellationToken token)
     {
         List<Burst> result = []; HashSet<(int, EventId, ParticleSource)> seen = [];
         var rows = plan.Bursts.Select(static emitter => emitter.Rows.ToDictionary(static row => row.EventId)).ToArray();
@@ -131,12 +146,27 @@ public sealed partial class CompiledParticleSchedule
                 throw Invalid(owner, "Burst 事件时刻不存在该 Current 身份。");
             if (row.Count > 0 && anchor.Event.TimeUs > long.MaxValue - row.Particle.LifetimeUs)
                 throw owner.Failure("PrepareParticles", anchor.Event.TimeUs, "ParticleTimeOrIdentityOverflow", "Burst 寿命末端超过 Int64。");
-            result.Add(new(emitter.Id, anchor.PlanOrdinal, anchor.Event, anchor.Source, row,
-                row.Anchor is BurstAnchor.BindingCursors cursors ? cursors.Mode : CursorAnchorMode.AdvanceCenter));
+            result.Add(new(emitter.Id, anchor.PlanOrdinal, anchor.Event.EventId, anchor.Event.TimeUs, anchor.Source,
+                row.Count, row.Particle, row.Anchor is BurstAnchor.BindingCursors cursors ? cursors.Mode : CursorAnchorMode.AdvanceCenter,
+                anchor.Event));
         }
-        return result.OrderBy(static row => row.Event, TimelineEvent.Comparer)
-            .ThenBy(static row => row.Emitter.Value, StringComparer.Ordinal).ThenBy(static row => row.PlanOrdinal)
-            .ThenBy(static row => ParticleIdentityEncoding.Source(row.Source), StringComparer.Ordinal).ToArray();
+        // 音频事件不是歌词事件。只保留事件行，在闭出生窗查询时再展开各粒子序号。
+        for (int i = 0; i < plan.Rhythm.Length; i++)
+        {
+            var emitter = plan.Rhythm[i];
+            var events = emitter.Source.Kind == EmitterSourceKind.AudioBeat ? sources.Rhythm!.Beats() : sources.Rhythm!.Onsets();
+            budget.Reserve(owner, intervals: events.Length, burstRows: events.Length);
+            budget.ReserveBytes(owner, 512L * events.Length);
+            var source = new ParticleSource.Canvas(emitter.Source.Kind, emitter.Source.Origin);
+            foreach (var evt in events)
+            {
+                token.ThrowIfCancellationRequested();
+                result.Add(new(emitter.Id, i, evt.EventId, evt.TimeUs, source, emitter.Source.Count,
+                    emitter.Particle, CursorAnchorMode.AdvanceCenter));
+            }
+        }
+        // 二分窗口只依赖时刻，最终跨源全序由 CompareBirths 在选取后统一决定。
+        return result.OrderBy(static row => row.TimeUs).ToArray();
     }
 
     private static bool Matches(BurstAnchor anchor, ParticleSource source) => (anchor, source) switch

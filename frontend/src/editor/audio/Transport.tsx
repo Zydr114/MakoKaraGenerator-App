@@ -1,10 +1,13 @@
 import { memo, useEffect, useRef } from 'react';
 import { Button as AriaButton, ToggleButton } from 'react-aria-components';
+import { timingKeyLabels, type LyricsWorkMode } from '../lyrics/timing-keymap';
+import type { TimingActionId, TimingPreferences } from '../phonetics/timing-preferences';
 import { formatTime } from '../model/time';
 import { Switch } from '../ui/choices';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
+import { Tooltip } from '../ui/Tooltip';
 import type { AudioController } from './audio-controller';
 import './audio.css';
 
@@ -47,6 +50,9 @@ export const Transport = memo(function Transport(props: {
   stampMode?: boolean;
   onStampMode?: (on: boolean) => void;
   stampAvailable?: boolean;
+  /** 仅歌词页采用打轴键位，外观、编排沿用各自的快捷键。 */
+  lyricsMode?: LyricsWorkMode;
+  keymapOverrides?: TimingPreferences['keymapOverrides'];
   /** 就绪时的快捷键说明。 */
   help?: string;
   /** 循环开关的文字，缺省“循环本行”（编排页循环选中的几句）。 */
@@ -93,18 +99,25 @@ export const Transport = memo(function Transport(props: {
     };
   }, [props.audio, state.playing, reserveText]);
 
-  const help =
-    state.status === 'ready'
-      ? props.stampMode
-        ? '打点：按住 J 记起点，松开记终点并前进 · ←→ 选元素 · Alt＋←→ 微调一帧 · Delete 清除'
-        : (props.help ?? '空格 播放／暂停 · ←→ 选元素 · ↑↓ 选行')
-      : undefined;
+  const keys = (action: TimingActionId) => timingKeyLabels(action, props.keymapOverrides).join('/');
+  const lyricsKeys = props.lyricsMode === 'timing' || props.lyricsMode === 'edit';
+  const help = state.status !== 'ready' ? undefined
+    : lyricsKeys
+      ? `${keys('togglePlay')} 播放／暂停 · ${keys('speedDown')}/${keys('speedUp')} 调速 · ${keys('seekBack')}/${keys('seekForward')} 快退／快进 · 滚轮缩放波形`
+      : props.lyricsMode === 'quickEdit' ? '全文快编时可点击播放 · 滚轮缩放波形'
+      : props.stampMode ? `按住 ${keys('strikeBeat')} 记起点，松开记终点并前进`
+      : (props.help ?? '空格 播放／暂停 · ←→ 选元素 · ↑↓ 选行');
+  const rateHelp = lyricsKeys
+    ? `播放速度 0.25×～2×，${keys('speedDown')} 减速、${keys('speedUp')} 加速，按住 Shift 每次调 5%`
+    : '播放速度 0.25×～2×，按住 Shift 点击减速或加速，每次调 5%';
 
   return (
     <div className="transport">
-      <AriaButton className="play" isDisabled={state.status !== 'ready'} onPress={() => props.audio.toggle()} aria-label={state.playing ? '暂停' : '播放'}>
-        <Icon name={state.playing ? 'pause' : 'play_arrow'} filled />
-      </AriaButton>
+      <Tooltip label={`${state.playing ? '暂停' : '播放'}（${keys('togglePlay')}）`} disabled={!lyricsKeys} placement="top">
+        <AriaButton className="play" isDisabled={state.status !== 'ready'} onPress={() => props.audio.toggle()} aria-label={state.playing ? '暂停' : '播放'}>
+          <Icon name={state.playing ? 'pause' : 'play_arrow'} filled />
+        </AriaButton>
+      </Tooltip>
       <span className="transport-time">
         <span className="transport-time-slot">
           <span ref={sizer} className="transport-time-sizer" aria-hidden>{reserveText}</span>
@@ -112,7 +125,7 @@ export const Transport = memo(function Transport(props: {
         </span>
         <small>/ {formatTime(state.durationUs)}</small>
       </span>
-      <div className="transport-rate-group" title="播放速度 0.25×～2×：Q 减速、W 加速，按住 Shift 每次调 5%">
+      <div className="transport-rate-group" title={rateHelp}>
         <AriaButton
           className="transport-rate-step"
           isDisabled={state.rate <= 0.25}

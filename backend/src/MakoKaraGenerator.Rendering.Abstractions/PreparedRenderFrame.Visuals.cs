@@ -48,6 +48,14 @@ public sealed partial class PreparedRenderFrame
             throw new PreparedFrameException("InvalidPreparedDiagnostics", "成功视觉帧不能包含无效或 Error 诊断。");
         HashSet<(EffectInstanceId, OutputId)> identities = [];
         long count = 0, bytes = 0;
+        // 宿主可重建 Overlay 或收紧预算。已固定的本体替换仍属于同一帧，不能在重建时漏计。
+        foreach (var replacement in Replacements)
+        {
+            count += replacement.Mesh.Vertices.Length;
+            bytes += Scripting.V2.ReplacementGeometry.Cost(replacement.Mesh, replacement.DrawUnits.Length);
+            if (count > budget.DrawItemLimit)
+                throw new PreparedFrameException("VisualOutputBudgetExceeded", "已提交的本体替换超过新绘制项预算。");
+        }
         foreach (var batch in batches)
         {
             if (batch is null || !batch.InstanceId.IsValid || !batch.Id.IsValid || !Enum.IsDefined(batch.Layer)
@@ -79,15 +87,19 @@ public sealed partial class PreparedRenderFrame
         Scene = source.Scene; HierarchyScene = source.HierarchyScene; LineTransforms = source.LineTransforms;
         GroupTransforms = source.GroupTransforms;
         GroupOpacities = source.GroupOpacities;
+        LineOpacities = source.LineOpacities; ClusterOpacities = source.ClusterOpacities; OpacityPartitions = source.OpacityPartitions;
         TokenTransforms = source.TokenTransforms; TokenStyles = source.TokenStyles; _styles = source._styles; LoadedSourceStyles = source.LoadedSourceStyles;
         BaseTransforms = source.BaseTransforms; BaseStyles = source.BaseStyles; ClusterTransforms = source.ClusterTransforms;
         BaseDrawingStyles = source.BaseDrawingStyles; BaseAppearances = source.BaseAppearances; BaseMaterials = source.BaseMaterials;
+        Projections = source.Projections; CameraDomains = source.CameraDomains;
         TextWarps = source.TextWarps; ConflictDiagnostics = source.ConflictDiagnostics;
         MarkTransforms = source.MarkTransforms; MarkStyles = source.MarkStyles; _markStyles = source._markStyles;
         FinalLineGeometry = source.FinalLineGeometry; FinalGeometry = source.FinalGeometry;
         FinalMarkGeometry = source.FinalMarkGeometry; FinalGroupGeometry = source.FinalGroupGeometry; Playback = source.Playback;
         DiagnosticSnapshot = diagnostics; OverlayOwners = source.OverlayOwners; OverlayBatches = batches; DotBatches = [.. batches.OfType<DotBatch>()]; VisualBudget = budget;
         TransientGlows = source.TransientGlows; TransientShadows = source.TransientShadows;
+        MaterialLayers = source.MaterialLayers;
+        Replacements = source.Replacements;
         GlowsByTarget = source.GlowsByTarget; ShadowsByTarget = source.ShadowsByTarget;
         ImageEffects = source.ImageEffects; Materials = source.Materials; SourceMaterials = source.SourceMaterials;
         V2ParticleSnapshots = source.V2ParticleSnapshots; V2Particles = source.V2Particles; V2AnchorStatistics = source.V2AnchorStatistics;

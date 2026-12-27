@@ -18,11 +18,16 @@ public static class RuntimeValidationWorkerContract
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, RespectRequiredConstructorParameters = true, MaxDepth = 8 };
 
     public static byte[] EncodeCapabilities(RuntimeValidationWorkerCapabilities value)
-    { Validate(value); return JsonSerializer.SerializeToUtf8Bytes(value, Options); }
+    {
+        Validate(value);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, Options);
+        if (bytes.Length > PackageRenderWorkerContract.MaximumCapabilitiesBytes) throw Invalid();
+        return bytes;
+    }
 
     public static RuntimeValidationWorkerCapabilities DecodeCapabilities(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length is <= 0 or > 8192) throw Invalid();
+        if (bytes.Length is <= 0 or > PackageRenderWorkerContract.MaximumCapabilitiesBytes) throw Invalid();
         try
         {
             using var document = JsonDocument.Parse(bytes.ToArray(), new JsonDocumentOptions { MaxDepth = 8 });

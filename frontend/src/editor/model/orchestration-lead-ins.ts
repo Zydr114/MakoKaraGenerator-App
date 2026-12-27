@@ -27,7 +27,7 @@ import type {
   LeadInSvgColorMode,
   LeadInVerticalAlign,
 } from '../../protocol';
-import { isTimed } from './lyrics';
+import { isTimed, type EditorLine } from './lyrics';
 import { clipByLine, nodeName, type OrchestrationModel } from './orchestration';
 import { DEFAULT_SCENE_TEXT_APPEARANCE, toStaticSceneAppearance } from './style-overrides';
 import { effectivePolicy, fromSeconds, roundTo, toSeconds, type Option } from './orchestration-properties';
@@ -71,6 +71,15 @@ export function leadInSpan(leadIn: OrchestrationLeadIn): { startUs: number; endU
   return Number.isFinite(startUs) && Number.isFinite(endUs) && startUs < endUs ? { startUs, endUs } : undefined;
 }
 
+/** 只定位启用且能在音频区间内看到的倒计时，避开开头闪烁与起唱边界。 */
+export function leadInPreviewTime(leadIn: OrchestrationLeadIn, durationUs: number): number | undefined {
+  const span = leadIn.enabled && leadInSpan(leadIn);
+  if (!span) return;
+  const start = Math.max(0, span.startUs);
+  const end = Math.min(durationUs, span.endUs);
+  if (end > start) return start + Math.floor((end - start) * .75);
+}
+
 /** 微秒（字符串或数）显示成“N 秒”。 */
 export function secondsText(us: string | number): string {
   return `${toSeconds(String(us))} 秒`;
@@ -99,7 +108,7 @@ const LEAD_IN_FAILURE_TEXT: Record<string, string> = {
   UnsupportedSource: LEAD_IN_UNSUPPORTED,
   IdentityConflict: '前奏编号重复，请重试。',
   TargetStale: '这个前奏或目标句已经不在了，请重新选择。',
-  LeadInTimeConflict: '前奏放不下：请检查时长、等待时间和偏移，或选择其他目标句。',
+  LeadInTimeConflict: '前奏放不下。请缩短时长，或检查它是否与其他前奏重叠、起唱时目标句是否可见。',
   PresentationInvalid: '结果没有通过画面结构校验，没有修改。',
   PackageSvgBudgetExceeded: 'SVG 内容或复杂度超过后端预算限制。',
   PackageSvgXmlUnsafe: 'SVG 包含不安全的 XML 声明或禁止的标签/属性。',
@@ -259,6 +268,10 @@ export const LEAD_IN_RETENTION_OPTIONS: readonly LeadInOption<LeadInRetentionMod
   { value: 'StayWithLine', label: '随歌词保留', description: '起唱后仍显示，与歌词一同退场。' },
   { value: 'DismissAtStart', label: '起唱时消失', description: '目标句开始演唱时收起。' },
 ];
+export function leadInRetention(program: OrchestrationProgram, leadIn?: OrchestrationLeadIn) {
+  const style = leadIn?.styleOverride ?? program.leadInStyle ?? DEFAULT_LEAD_IN_STYLE;
+  return LEAD_IN_RETENTION_OPTIONS.find(option => option.value === style.retention);
+}
 export const LEAD_IN_SIZE_OPTIONS: readonly LeadInOption<LeadInSizeMode>[] = [
   { value: 'Auto', label: '自动', description: '随歌词字号调整。' },
   { value: 'FixedPx', label: '固定像素', description: '以画布像素指定。' },
@@ -385,6 +398,40 @@ export function newLeadInBlock(program: OrchestrationProgram, targetLineId: stri
   if (!targetLineId) return '请选择目标句。';
   if ((program.leadIns ?? []).some((l) => l.targetLineId === targetLineId)) return '这一句已经有前奏。';
   return leadInSecondsBlock(seconds);
+}
+
+/** 手工添加时只检查已知的时间边界。起点按 LeadInTiming.Anchor 取首个完整定时字，无字时间时退到行首。
+ * 等待不计入活动区间。槽位调度和目标可见性仍以服务端校验为准。 */
+export function leadInTimingPreview(program: OrchestrationProgram, line: EditorLine, seconds: string):
+  { message: string; suggestedSeconds?: string } | { startUs: number; endUs: number } | undefined {
+  const input = leadInInputUs(seconds);
+  if (!input || !isTimed(line) || line.startUs < 0 || line.endUs <= line.startUs) return;
+  const first = line.tokens.find(t => isTimed(t) && t.startUs >= 0 && t.endUs > t.startUs);
+  const anchor = first?.startUs ?? line.startUs;
+  if (!Number.isSafeInteger(anchor)) return;
+  const { animation, shape } = program.leadInStyle ?? DEFAULT_LEAD_IN_STYLE;
+  const wait = BigInt(animation.waitingTimeUs);
+  const end = BigInt(anchor) + BigInt(animation.timeOffsetUs);
+  let earliest = 0n;
+  for (const cue of program.leadIns ?? []) {
+    if (!cue.enabled || cue.startUs === undefined || cue.endUs === undefined || BigInt(cue.startUs) >= end) continue;
+    if (BigInt(cue.endUs) > earliest) earliest = BigInt(cue.endUs);
+  }
+  const available = end - earliest;
+  const count = BigInt(shape.count);
+  if (available < count) return { message: earliest > 0n
+    ? '与已有前奏之间没有足够时间，请换一个目标句。'
+    : '起唱前没有足够时间，请换一个目标句或调整默认前奏样式的起唱偏移。' };
+  const duration = BigInt(input);
+  if (duration < wait + count) return {
+    message: `时长需至少 ${leadInSecondsInput(String(wait + count))} 秒，才能容纳等待时间和 ${count} 个提示单元。`,
+  };
+  if (duration > wait + available) {
+    const limit = leadInSecondsInput(String(wait + available));
+    const boundary = earliest > 0n ? '与上个前奏重叠' : '会早于片头开始';
+    return { message: `前奏放不下，${boundary}。当前时长最多 ${limit} 秒。`, suggestedSeconds: limit };
+  }
+  if (end <= Number.MAX_SAFE_INTEGER) return { startUs: Number(end - duration + wait), endUs: Number(end) };
 }
 
 export const GENERATION_DEFAULTS = {

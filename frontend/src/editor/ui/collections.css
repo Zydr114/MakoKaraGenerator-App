@@ -24,7 +24,7 @@
   flex: none;
 }
 .list[data-focus-visible] {
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 .list-empty {
   padding: 24px 16px;
@@ -57,10 +57,10 @@
   color: var(--on-sel);
 }
 .list .row[data-focus-visible] {
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 .list .row[data-disabled] {
-  opacity: 0.38;
+  opacity: var(--disabled-opacity);
 }
 .list .row[data-dragging] {
   opacity: 0.5;
@@ -96,7 +96,7 @@
   opacity: 1;
 }
 .list .row .drag[data-focus-visible] {
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 .list .row[data-selected] .drag {
   color: inherit;
@@ -157,10 +157,10 @@
   color: inherit;
 }
 .tree-row[data-focus-visible] .tree-cell {
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 .tree-row[data-disabled] .tree-cell {
-  opacity: 0.38;
+  opacity: var(--disabled-opacity);
 }
 
 /* 分节标题：不能聚焦、不能选 */
@@ -204,7 +204,7 @@
 .tree .caret .ic {
   width: 16px;
   height: 16px;
-  transition: transform 120ms;
+  transition: transform var(--dur-base);
 }
 /* 行和内容之间隔着一层 display: contents 的格子，所以不用子代选择器 */
 .tree-row[data-expanded] .tree-cell .caret .ic {

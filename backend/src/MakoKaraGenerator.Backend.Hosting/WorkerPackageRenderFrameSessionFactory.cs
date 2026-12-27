@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
@@ -14,21 +15,29 @@ public sealed class WorkerPackageRenderFrameSessionFactory : IRenderFrameSession
 {
     private readonly WorkerProcessOptions _options;
     private readonly TimeSpan _timeout;
+    private readonly ConcurrentDictionary<(string Backend, string Profile), bool> _verifiedProfiles;
 
     public string RenderBackend => _options.RenderBackend ?? "cpu";
 
     private WorkerPackageRenderFrameSessionFactory ForRenderBackend(string renderBackend) =>
-        new(_options with { RenderBackend = renderBackend }, _timeout);
+        new(_options with { RenderBackend = renderBackend }, _timeout, _verifiedProfiles);
 
     public IRenderFrameSessionFactory WithRenderBackend(string renderBackend) => ForRenderBackend(renderBackend);
 
     /// <summary>创建 package Worker 工厂；每次私有操作有独立 deadline。</summary>
     public WorkerPackageRenderFrameSessionFactory(WorkerProcessOptions options, TimeSpan? operationTimeout = null)
+        : this(options, operationTimeout, new ConcurrentDictionary<(string Backend, string Profile), bool>())
+    {
+    }
+
+    private WorkerPackageRenderFrameSessionFactory(WorkerProcessOptions options, TimeSpan? operationTimeout,
+        ConcurrentDictionary<(string Backend, string Profile), bool> verifiedProfiles)
     {
         ArgumentNullException.ThrowIfNull(options); options.Validate();
         _options = options;
         _timeout = operationTimeout ?? TimeSpan.FromSeconds(20);
         if (_timeout <= TimeSpan.Zero || _timeout > TimeSpan.FromMinutes(1)) throw new ArgumentOutOfRangeException(nameof(operationTimeout));
+        _verifiedProfiles = verifiedProfiles;
     }
 
     /// <summary>实际探测完整包能力及运行隔离；不向 Worker 发送包 open 字节。</summary>
@@ -36,6 +45,9 @@ public sealed class WorkerPackageRenderFrameSessionFactory : IRenderFrameSession
     {
         if (!ProjectSnapshotSourceProfile.IsPackage(profile) && profile != ProjectRuntimeInputWorkerContract.Profile)
             return new(BackendErrorCode.CommandNotSupported, "当前包预览来源能力不受支持。", "source");
+        var cacheKey = (RenderBackend, profile);
+        if (_verifiedProfiles.ContainsKey(cacheKey))
+            return null;
         try
         {
             await using WorkerProcessProxy proxy = new(_options);
@@ -47,6 +59,7 @@ public sealed class WorkerPackageRenderFrameSessionFactory : IRenderFrameSession
                 if (profile == PackagePresetProjectSnapshotCodec.Profile && capabilities.SourceProfiles?.Contains(profile, StringComparer.Ordinal) != true)
                     throw new WorkerProtocolException("包 Worker 未声明混合预设来源。", "WorkerPackageProfileMismatch");
             }
+            _verifiedProfiles.TryAdd(cacheKey, true);
             return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }

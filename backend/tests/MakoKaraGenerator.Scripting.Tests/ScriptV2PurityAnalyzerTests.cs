@@ -254,7 +254,31 @@ public sealed class ScriptV2PurityAnalyzerTests
             """;
         var diagnostics = Analyze(source);
         AssertError(diagnostics, "MKV2003");
-        Assert.DoesNotContain(diagnostics, static value => value.Id == "MKV2003" && value.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("非局部集合", StringComparison.Ordinal));
+        Assert.All(diagnostics.Where(static value => value.Id == "MKV2003"), static value =>
+            Assert.Contains("captured", value.Location.SourceTree!.GetText().ToString(value.Location.SourceSpan), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void 直接传递局部Builder可写但包装在记录中须提示归属不明()
+    {
+        const string source = """
+            public readonly record struct Box(ImmutableArray<int>.Builder Items);
+            public sealed class Probe : IPureKaraokeEffect
+            {
+                public PreparedEffect Declare(DeclareContext source) => PreparedEffect.Empty;
+                private static void Append(ImmutableArray<int>.Builder items) => items.Add(1);
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    var items = ImmutableArray.CreateBuilder<int>(2);
+                    Append(items);
+                    var box = new Box(items);
+                    box.Items.Add(2);
+                }
+            }
+            """;
+        var error = Assert.Single(Analyze(source), static value => value.Id == "MKV2003");
+        Assert.Contains("box.Items.Add", error.Location.SourceTree!.GetText().ToString(error.Location.SourceSpan), StringComparison.Ordinal);
+        Assert.Contains("直接传递局部集合", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -492,6 +516,11 @@ public sealed class ScriptV2PurityAnalyzerTests
 
     [Theory]
     [InlineData("_ = default(VisualFrame);", "MKV2001")]
+    [InlineData("_ = default(GeometryHistory);", "MKV2001")]
+    [InlineData("_ = default(TextSurface);", "MKV2001")]
+    [InlineData("_ = default(TextSurfaces);", "MKV2001")]
+    [InlineData("_ = default(Replacements);", "MKV2001")]
+    [InlineData("_ = default(FrameEvents);", "MKV2001")]
     [InlineData("_ = new System.Text.StringBuilder().Append(\"other\");", "MKV2006")]
     [InlineData("Action later = () => output.DrawDots(new(\"dots\"), [], OverlayLayer.AboveText); later();", "MKV2005")]
     public void 晚期入口不能伪造阶段或未白名单调用(string body, string code)
@@ -506,6 +535,87 @@ public sealed class ScriptV2PurityAnalyzerTests
             }
             """;
         AssertError(Analyze(source), code);
+    }
+
+    [Fact]
+    public void 作者可准备错峰窗口并在帧内纯采样()
+    {
+        var diagnostics = Analyze("""
+            public sealed record Data(ImmutableArray<Window> Windows) : PreparedEffect;
+            public sealed class Probe : IPureKaraokeEffect
+            {
+                public PreparedEffect Declare(DeclareContext source)
+                    => new Data(new Window(0, 1000).Fit(Stagger.Random(3, source.Random, "order"), 500, 300));
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    var sample = ((Data)data).Windows[0].Sample(frame.TimeUs);
+                    double u = Animation.Enter(frame.TimeUs, 0, durationMs: 500, delayMs: 40);
+                    _ = MathEx.Lerp(0, 100, sample.Phase == WindowPhase.Active ? sample.Progress : Ease.OutCubic(u));
+                    _ = Noise.Curl(u, sample.Progress, frame.Random.GetUInt32("noise", 0)).X;
+                }
+            }
+            """);
+        Assert.DoesNotContain(diagnostics, static value => value.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void 字形与扫字查询只放行SDK局部结果且构建器不能被保存()
+    {
+        const string source = """
+            public sealed record Data(Path2 Path) : PreparedEffect;
+            public sealed class Probe : IPureKaraokeEffect
+            {
+                private long _time;
+                public PreparedEffect Declare(DeclareContext source)
+                    => new Data(new Path2Builder().MoveTo(new(0, 0)).LineTo(new(1, 1)).Build());
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    foreach (var unit in frame.Clusters)
+                    {
+                        if (!frame.Shapes.TryGetOutline(unit, out var outline)) continue;
+                        var sweep = frame.Sweep.Get(unit.Target);
+                        foreach (var span in sweep.GetInkSpans(unit))
+                            if (sweep.TryArrivalTime(span.Center, out var arrival) && sweep.TryAge(span.Center, out _))
+                                _ = outline.Contains(span.Center);
+                    }
+                }
+            }
+            """;
+        Assert.DoesNotContain(Analyze(source), static value => value.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+        AssertError(Analyze(source.Replace("out var arrival", "out _time", StringComparison.Ordinal)), "MKV2003");
+        AssertError(Analyze(source.Replace("Path2 Path", "Path2Builder Path", StringComparison.Ordinal)
+            .Replace(".Build()", "", StringComparison.Ordinal)), "MKV2004");
+    }
+
+    [Theory]
+    [InlineData("var g = Mesh.Grid(new Rect2(0,0,40,40), 1, 1); _ = new Mesh2D(g.Vertices, g.Indices);", 0)]
+    [InlineData("ImmutableArray<Affine2> a = [Affine2.Identity];", 0)]
+    [InlineData("ImmutableArray<Affine2> a = [Affine2.Identity, Affine2.Identity];", 1)]
+    [InlineData("ImmutableArray<Affine2> a = [.. ImmutableArray<Affine2>.Empty];", 1)]
+    [InlineData("output.SetStrokes(t, TextState.Both, d.Edge);", 0)]
+    [InlineData("output.SetStrokes(t, TextState.Both, d.Edge, d.Edge, d.Edge, d.Edge);", 0)]
+    [InlineData("output.SetStrokes(t, TextState.Both, d.Edge, d.Edge, d.Edge, d.Edge, d.Edge);", 1)]
+    [InlineData("output.SetStrokes(t, TextState.Both, new[] {d.Edge});", 1)]
+    [InlineData("SetStrokes(d.Edge);", 1)]
+    [InlineData("_ = new Lookalike.Mesh2D(1, 2);", 1)]
+    public void 仅允许受控SDK网格与固定大小的便捷调用(string body, int allocations)
+    {
+        var diagnostics = Analyze($$"""
+            namespace Lookalike { public sealed class Mesh2D { public Mesh2D(int a, int b) {} } }
+            public sealed record Data(StrokeValue Edge) : PreparedEffect;
+            public sealed class Probe : IPureKaraokeEffect<Data>
+            {
+                public Data Declare(DeclareContext source) => new(new StrokeValue(1, MaterialValue.Solid(ColorRgba.White)));
+                static void SetStrokes(params StrokeValue[] values) {}
+                public void Evaluate(in TextFrame frame, Data d, TextOutput output)
+                {
+                    TextTarget t = frame.Geometry[0].WithRuby;
+                    {{body}}
+                }
+            }
+            """);
+        Assert.Equal(allocations, diagnostics.Length);
+        Assert.All(diagnostics, d => Assert.Equal("MKV2008", d.Id));
     }
 
     private static ImmutableArray<Diagnostic> Analyze(string source)

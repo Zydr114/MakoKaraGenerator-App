@@ -2,7 +2,7 @@
 // 三页复用（歌词页、编排页、外观页），严格向后兼容既有 Props 契约与冒烟测试钩子。
 
 import type { PerformerMarkers } from '../model/performers';
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { LyricBeatTarget } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import type { BranchTrackModel } from '../model/branch-tracks';
@@ -56,6 +56,9 @@ export type TokenTimeEdit = StageTokenTimeEdit;
 export type RubyTimeEdit = StageRubyTimeEdit;
 
 const DEFAULT_SPAN_US = 12_000_000;
+// 已加载的页面会在原页面卸载前就读取初值。直接共用上个时间轴的最新视野引用，
+// 无需逐帧写缓存，换工程或换音频后自然失效。
+const lastView = new WeakMap<AudioController, { viewport: RefObject<Viewport>; follow: RefObject<PlayheadFollowState> }>();
 
 function legacyLineTracksToBranchModels(tracks: readonly LineTrack[] | undefined): BranchTrackModel[] {
   if (!tracks || tracks.length === 0) return [];
@@ -88,6 +91,8 @@ export const Timeline = memo(function Timeline(props: {
   frameRate?: FrameRate | undefined;
   /** additive：按着 Ctrl／⌘／Shift 点选，用于外观页的多选。 */
   onSelect: (selection: Selection, options: { additive: boolean }) => void;
+  /** 在按下时捕获，松手提交前检查时间轴是否仍对应同一份歌词。 */
+  validateTimeDrag?: (() => boolean) | undefined;
   /** 不提供这两个回调时时间轴只读：边界不能拖，点选只改变选择（外观页）。 */
   onCommitTokens?: (edits: TokenTimeEdit[]) => void;
   onCommitLine?: (lineId: string, startUs: number, endUs: number) => void;
@@ -130,10 +135,11 @@ export const Timeline = memo(function Timeline(props: {
   const dockHeight = useContext(TimelineHeight);
 
   const [prefs, setPrefs] = useState<TimelinePreferences>(() => loadTimelinePreferences());
-  const [playheadFollow, setPlayheadFollow] = useState<PlayheadFollowState>(() =>
-    createPlayheadFollowState(prefs.fixedPlayhead),
-  );
-  const [viewport, setViewport] = useState<Viewport>({
+  const [playheadFollow, setPlayheadFollow] = useState<PlayheadFollowState>(() => {
+    const saved = lastView.get(props.audio)?.follow.current;
+    return saved?.enabled === prefs.fixedPlayhead ? saved : createPlayheadFollowState(prefs.fixedPlayhead);
+  });
+  const [viewport, setViewport] = useState<Viewport>(() => lastView.get(props.audio)?.viewport.current ?? {
     startUs: 0,
     usPerPx: DEFAULT_SPAN_US / 1000,
     widthPx: 1000,
@@ -150,6 +156,9 @@ export const Timeline = memo(function Timeline(props: {
   viewportRef.current = viewport;
   const playheadFollowRef = useRef(playheadFollow);
   playheadFollowRef.current = playheadFollow;
+  useLayoutEffect(() => {
+    lastView.set(props.audio, { viewport: viewportRef, follow: playheadFollowRef });
+  }, [props.audio]);
   const durationRef = useRef(audioState.durationUs);
   durationRef.current = audioState.durationUs;
   /** 播放期间单帧冻结的时间戳：保证视口与播放头、波形分色在同一帧内严格共用完全一致的时间，彻底杜绝抖动。 */
@@ -492,6 +501,7 @@ export const Timeline = memo(function Timeline(props: {
           onSeek={handleSeek}
           onReattachPlayhead={handleReattachPlayhead}
           onSelect={props.onSelect}
+          validateTimeDrag={props.validateTimeDrag}
           onCommitTokens={props.onCommitTokens}
           onCommitLine={props.onCommitLine}
           onShiftLine={props.onShiftLine}
@@ -510,6 +520,7 @@ export const Timeline = memo(function Timeline(props: {
           snapMode={prefs.snapMode}
           frameRate={props.frameRate}
           onsetsUs={onsetsUs}
+          validateTimeDrag={props.validateTimeDrag}
           onCommitBranchLine={props.onCommitBranchLine ?? props.onCommitTrackLine}
           onCommitBranchTokens={props.onCommitBranchTokens}
           onCommitBranchRuby={props.onCommitBranchRuby}

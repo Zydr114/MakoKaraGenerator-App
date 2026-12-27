@@ -21,18 +21,26 @@ internal sealed partial class FrameEffectHost
         try
         {
             var artifact = definition.Artifact ?? throw new EffectOutputException("PackageEntryInvalid", "纯文字入口缺少固定编译产物。");
-            module = new(artifact.PeImage.AsMemory(), artifact.PdbImage.AsMemory());
+            module = ScriptModule.AcquireShared(artifact.ArtifactHash, artifact.PeImage.AsMemory(), artifact.PdbImage.AsMemory());
             var instance = module.CreateInstance<IPureKaraokeEffect>(definition.EntryType!);
             var mediaProjection = _mediaBinding is null ? null : ProjectMediaFeatureProjection.ResolveInstance(_mediaBinding, definition, token);
             var timeline = _timeline ?? throw new EffectOutputException("PureSourceIndexRequired", "纯求值需要固定源索引。");
+            _presentationIndex ??= new(timeline, token);
             var scope = ResolvedSourceSubscription.Create(timeline, definition.Binding, definition.Subscription);
             var timing = PreviewTimings.Current;
             long start = PreviewTimings.Start(timing);
             indexes = PureSourceIndexes.Create(_snapshot, timeline, _sourceGeometry, definition.Binding, definition.Subscription, token);
+            var grants = definition.GrantedCapabilities;
+            FrameEventIndex? eventIndex = grants.Contains(CapabilityNames.TimelineEventsV2, StringComparer.Ordinal)
+                ? new(indexes.Timeline, timeline.Content, scope.SubscribedRuby(), token) : null;
             if (timing != null) timing.Indexes += PreviewTimings.Elapsed(start);
-            var source = new DeclareContext(_project.Content, _project.Scene, definition.Parameters, _project.Audio,
-                definition.Resources, definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs)
-                { GrantedCapabilities = definition.GrantedCapabilities };
+            var audio = _project.Audio.ForCapabilities(grants.Contains(CapabilityNames.AudioSpectrum, StringComparer.Ordinal),
+                grants.Contains(CapabilityNames.AudioRhythm, StringComparer.Ordinal), token);
+            var source = new DeclareContext(_project.Content, _project.Scene, definition.Parameters, audio,
+                grants.Contains(CapabilityNames.GraphParamsDynamic, StringComparer.Ordinal)
+                    ? definition.Resources.BeginShaderDeclarations() : definition.Resources,
+                definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs)
+                { GrantedCapabilities = grants, EventIndex = eventIndex };
             string? telemetry = PerformanceTelemetry.CreateScriptIdentity($"{definition.RuntimeHash}|{definition.Id}|{definition.PackageIdentity}");
             var active = new ActiveEffect(definition, module, new(definition.Seed, definition.Id), scope, telemetry);
             PreparedEffect? prepared = null;
@@ -85,17 +93,20 @@ internal sealed partial class FrameEffectHost
         try
         {
             TextOutput? output = null;
+            TextGeometryIndex? geometry = null;
             try
             {
-                TextFrame input = new(pure.Source, frame, PresentationIndex.LineLoads(scene,
-                    frame.Presentations.LinesInBinding, active.Definition.PackageDefinition!.Contents.LineExitDurationUs), media);
+                var loads = frame.LineLoads.IsDefault ? PresentationIndex.LineLoads(scene,
+                    frame.Presentations.LinesInBinding, active.Definition.PackageDefinition!.Contents.LineExitDurationUs) : frame.LineLoads;
+                TextFrame input = new(pure.Source, frame, loads, media);
+                geometry = input.GeometryIndex;
                 output = new(input, pure.Source.GrantedCapabilities,
                     [.. writableGroups.Select(static group => group.Target)]) { GraphCancellation = token };
                 pure.Instance.Evaluate(in input, pure.Prepared, output);
                 token.ThrowIfCancellationRequested();
                 return ComposePureOutput(output.Complete(), token);
             }
-            finally { output?.Invalidate(); }
+            finally { geometry?.Invalidate(); output?.Invalidate(); }
         }
         finally { media.Invalidate(); }
     }
@@ -124,7 +135,8 @@ internal sealed partial class FrameEffectHost
             }
             if (write is TextWrite.TransientGlow glow) { transientGlows.Add(glow); continue; }
             if (write is TextWrite.TransientShadow shadow) { transientShadows.Add(shadow); continue; }
-            if (write is TextWrite.MaterialUniform) continue; // Final identity is a whole-frame host reduction.
+            if (write is TextWrite.MaterialUniform or TextWrite.MaterialLayer) continue; // Final identity is a whole-frame host reduction.
+            if (write is TextWrite.Deform or TextWrite.Transform3D or TextWrite.Camera or TextWrite.Replacement) continue; // Composed in transaction order from TextWrites.
             if (write is TextWrite.Warp warp) { warps.Add(warp); continue; }
             if (write is TextWrite.Transform transform)
             {
@@ -136,6 +148,8 @@ internal sealed partial class FrameEffectHost
                 groupOpacity[group.Value] = groupOpacity.GetValueOrDefault(group.Value, 1) * opacity.Factor;
                 continue;
             }
+            // 行与字簇因子由宿主按全帧写入顺序归并，不创建字族样式或覆盖其材质。
+            if (write is TextWrite.Opacity { Target: TextTarget.Line or TextTarget.Cluster }) continue;
             StyleUpdate update = write switch
             {
                 TextWrite.Opacity value => new(opacityFactor: value.Factor),

@@ -1,5 +1,6 @@
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -12,7 +13,7 @@ internal sealed partial class AuthorWorkflowCoordinator(
     Func<string?> stateRoot,
     Func<bool> isHostStopping,
     Func<string> defaultRenderBackend,
-    Func<BackendMediaFeatureService?> mediaFeatures,
+    Func<ProjectSnapshot, string, BackendProjectRuntimeInputLease> createSampleInput,
     Func<string, EffectPackageReferenceDto, CancellationToken, Task<BackendOperationResult<EffectPackageContents>>> resolvePackage,
     AuthorJobServices jobs)
 {

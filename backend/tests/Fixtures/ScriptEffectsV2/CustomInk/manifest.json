@@ -3,7 +3,7 @@
   "packageId": "makokara.v2.custom-ink",
   "name": "自定义波纹材质",
   "version": "2.0.0",
-  "sdkVersion": "2.0.0",
+  "sdkVersion": "2.10.0",
   "shaderProfile": "skia-ganesh-3.119.4-v2",
   "files": [
     {

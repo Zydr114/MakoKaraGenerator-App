@@ -31,3 +31,12 @@ describe('宽度断点', () => {
     expect(isOverlaySide('bothOverlay', 'left')).toBe(true);
   });
 });
+
+it('1920 宽屏放大到 150% 时，编排与外观检查器始终与预览并排，不遮挡画面或错误提示', () => {
+  for (const page of ['orchestration', 'appearance'] as const) {
+    expect(widthMode(1920 / 1.5, page)).toBe('docked');
+    expect(widthMode(1366, page)).toBe('docked');
+    expect(widthMode(1920 / 1.25, page)).toBe('docked');
+    expect(widthMode(1199, page)).toBe('bothOverlay');
+  }
+});

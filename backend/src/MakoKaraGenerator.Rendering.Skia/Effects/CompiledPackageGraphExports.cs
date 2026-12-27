@@ -45,9 +45,13 @@ public sealed partial class CompiledPackageGraphExports : IDisposable
             foreach (var pair in definition.ImageGraphs.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                try { result._graphs.Add(pair.Key, device is null
-                    ? CompiledImageGraph.Compile(pair.Value.Plan, cancellationToken)
-                    : CompiledImageGraph.Compile(pair.Value.Plan, device, pixelChecks, cancellationToken)); }
+                try
+                {
+                    var graph = device is null ? CompiledImageGraph.Compile(pair.Value.Plan, cancellationToken)
+                        : CompiledImageGraph.Compile(pair.Value.Plan, device, pixelChecks, cancellationToken);
+                    graph.PackageImages = images;
+                    result._graphs.Add(pair.Key, graph);
+                }
                 catch (ShaderProgramException error) { throw new EffectPackageException(error.Code, pair.Key + "." + error.Field, error.Message, error); }
                 catch (ImageGraphException error) { throw new EffectPackageException(error.Code, pair.Key + "." + error.Field, error.Message, error); }
             }

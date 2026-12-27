@@ -124,8 +124,7 @@ internal sealed partial class PreviewBackendService
             BackendPreviewPinnedInput sample = new(source, snapshot, SelectFactory(_factory!, renderBackend))
                 { RenderBackend = renderBackend };
             // 工坊试样与作者试样同样经宿主分析固定背景；透明预览固定为透明无媒体输入。
-            BackendProjectRuntimeInputLease runtimeInput = BackendProjectRuntimeInputLease.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
-            runtimeInput.MediaFeatures = _projects.MediaFeatures;
+            BackendProjectRuntimeInputLease runtimeInput = _projects.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
             return await CompleteCaptureAsync(new(sample, null, RuntimeInput: runtimeInput), null,
                 transparentOutput).ConfigureAwait(false);
         }
@@ -183,8 +182,7 @@ internal sealed partial class PreviewBackendService
             };
             BackendPreviewPinnedInput sample = new(existing.Source, snapshot, SelectFactory(_factory, renderBackend))
                 { RenderBackend = renderBackend };
-            BackendProjectRuntimeInputLease runtimeInput = BackendProjectRuntimeInputLease.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
-            runtimeInput.MediaFeatures = _projects.MediaFeatures;
+            BackendProjectRuntimeInputLease runtimeInput = _projects.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
             return await CompleteCaptureAsync(new(sample, null, RuntimeInput: runtimeInput), null,
                 transparentOutput).ConfigureAwait(false);
         }

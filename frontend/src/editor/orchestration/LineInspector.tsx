@@ -38,6 +38,7 @@ export function LineInspector(props: {
   line: EditorLine;
   lines: readonly EditorLine[];
   presentation: LinePresentationState | undefined;
+  onRetry: () => void;
   session: EditorSession;
   actions: LineActions;
   /** 来源不支持前奏时是 undefined（不显示前奏一项）。 */
@@ -67,23 +68,15 @@ export function LineInspector(props: {
         </dl>
         {actions.block && <Note className="property-block">{actions.block}</Note>}
       </Group>
-      {!response ? (
-        presentation?.status === 'error' ? (
-          <Note error className="line-presentation-error">
-            {presentation.error}
-          </Note>
-        ) : (
-          <Note className="insp-loading">正在读取……</Note>
-        )
-      ) : (
-        <>
-          {presentation?.status === 'error' && (
-            <Note error className="line-presentation-error">
-              {presentation.error}
-            </Note>
-          )}
-          <TransformSection key={`transform-${line.id}`} branchId={props.branchId} lineId={line.id} transform={response.localTransform} actions={actions} />
-        </>
+      {presentation?.status === 'error' ? (
+        <Note error className="line-presentation-error">
+          {presentation.error} {response && '下方为上次读取的值。'}
+          <Button size="sm" variant="text" onPress={props.onRetry}>重新读取</Button>
+        </Note>
+      ) : !response && <Note className="insp-loading">正在读取……</Note>}
+      {response && (
+        <TransformSection key={`transform-${line.id}`} branchId={props.branchId} lineId={line.id}
+          transform={response.localTransform} actions={actions} refreshing={presentation?.status === 'loading'} />
       )}
       <RubyStyleSection session={props.session} branchId={props.branchId} lineId={line.id} />
       {props.leadIns && (
@@ -115,29 +108,35 @@ export function LineInspector(props: {
   );
 }
 
-/** 选了几句（§14.7 第 4 种情况）：只显示范围，可以为这几句新建片段。 */
+/** 选了几句（§14.7 第 4 种情况）：提供范围布局与片段操作。 */
 export function LinesSummary(props: {
   branchName: string;
   range: LineRange;
   actions: LineActions;
+  layout: { block: string | undefined; busy: boolean; onOpen: () => void };
   clip: { block: string | undefined; busy: boolean; onNew: () => void };
 }) {
   const { range } = props;
-  const clipBlock = props.clip.block ?? (range.contiguous ? undefined : '选中的句子不连续。');
+  const clipBlock = props.clip.block;
   return (
     <div className="insp line-inspector">
       <InspectorHead crumbs={[props.branchName]} title="已选句子" kind="句子" />
       <Group title="句子">
         <p className="line-text lines-summary">
-          已选{lineRangeText(range)}，共 {range.count} 句
+          已选{lineRangeText(range)}{range.contiguous && `，共 ${range.count} 句`}
         </p>
-        <Note>本句微调一次只对一句：在时间轴上点一句，或在画布上双击文字。</Note>
         <div className="row-actions">
-          <Button variant="tonal" size="sm" icon="add" isDisabled={!!clipBlock || props.clip.busy} onPress={props.clip.onNew}>
+          <Button variant="tonal" size="sm" icon="wand_stars" isDisabled={!!props.layout.block || props.layout.busy} onPress={props.layout.onOpen}>
+            安排这几句…
+          </Button>
+          <Button variant="text" size="sm" icon="add" isDisabled={!!clipBlock || props.clip.busy} onPress={props.clip.onNew}>
             为这几句新建片段
           </Button>
         </div>
+        {!range.contiguous && <Note>选中的句子不连续。打开后可选择连续段。</Note>}
+        {props.layout.block && <Note>{props.layout.block}</Note>}
         {clipBlock && <Note>{clipBlock}</Note>}
+        <Note>想单独微调一句，可点时间轴上的歌词，或暂停后双击画面中的歌词。</Note>
         {props.actions.block && <Note className="property-block">{props.actions.block}</Note>}
       </Group>
     </div>
@@ -145,14 +144,14 @@ export function LinesSummary(props: {
 }
 
 /** 本句微调：X、Y 偏移（所在容器参考框的百分比）、旋转、缩放；每改一项提交一条完整的四项；清除发 null。 */
-function TransformSection(props: { branchId: string; lineId: string; transform: LineLocalTransform | null; actions: LineActions }) {
+function TransformSection(props: { branchId: string; lineId: string; transform: LineLocalTransform | null; actions: LineActions; refreshing: boolean }) {
   const { branchId, lineId, transform, actions } = props;
   const t = transform ?? NO_TRANSFORM;
   const disabled = !!actions.block || actions.busy;
   const set = (patch: Partial<LineLocalTransform>) => void actions.run(lineTransformCommand(branchId, lineId, transform, patch), '已调整本句微调');
   return (
     <Group
-      title="本句微调"
+      title={props.refreshing ? '本句微调 · 更新中' : '本句微调'}
       extra={
         <Button
           variant="text"

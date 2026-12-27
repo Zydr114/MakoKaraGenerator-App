@@ -15,6 +15,7 @@ import type {
   LeadInStyleSpec,
   StaticMaterial,
   LineLocalTransform,
+  OrchestrationClip,
   OrchestrationClipMembersCommand,
   OrchestrationLeadIn,
   OrchestrationPropertiesCommand,
@@ -32,11 +33,13 @@ import {
   layoutFailureCodeText,
   layoutFailureText,
   lineRange,
+  linesBetween,
   normalizeLineSelection,
   programOfNode,
   reorderPlan,
   structureFailureText,
   type LayoutPresetInfo,
+  type LineRange,
   type OrchestrationModel,
 } from '../model/orchestration';
 import { clipMembersFailureText, type ClipMembersOperation } from '../model/orchestration-clip-members';
@@ -50,7 +53,7 @@ import {
 } from '../model/orchestration-lead-ins';
 import { propertyFailureText } from '../model/orchestration-properties';
 import { lyricStyleToLeadInAppearance } from '../model/style-overrides';
-import type { EditorSession } from '../session/editor-session';
+import type { CommandOptions, EditorSession } from '../session/editor-session';
 
 export const ORCHESTRATION_READ = 'project-sessions.orchestration.read';
 export const LINE_PRESENTATION_READ = 'project-sessions.orchestration.line-presentation.read';
@@ -69,6 +72,8 @@ export interface OrchestrationState {
   branchId: string;
   /** 选中的句子（分配条来源里，按来源顺序）：时间轴高亮，快速布局可以只套这几句（G19）。 */
   lineIds?: string[];
+  /** 刷新后选中的句子或来源已不存在，必须重新确认布局范围。 */
+  rangeWarning?: string;
   /** 上次单独点选（或框选起点）的那句：扩展选择从它开始。 */
   lineAnchor?: string;
   /** 选中的片段：这时 lineIds 是它的句子，selectedId 是它的目标容器。 */
@@ -82,6 +87,8 @@ export interface OrchestrationState {
   panel?: 'clips' | 'leadIns';
   /** 编排命令进行中。 */
   busy?: boolean;
+  /** 打开时锁定来源、选区和修订。 */
+  layoutTarget?: LayoutTarget;
   /** 快速布局对话框里最近一次预演。 */
   layoutPreview?: LayoutPreviewState;
   /** 有句子焦点、只选了一句时，这一句的单句展示（G24）。 */
@@ -110,17 +117,31 @@ export interface GenerationPreviewState {
   error?: string;
 }
 
-/** 快速布局的预演：不改工程、不产生历史。 */
-export interface LayoutPreviewState {
+/** 原始选区与可用的最小连续段分开保存。只有用户明确选了扩展，才传递额外的行。 */
+export interface LayoutTarget {
+  projectSessionId: string;
   branchId: string;
-  preset: LayoutPresetInfo['preset'];
-  /** 范围模式的句子；整个来源时省略。 */
-  lineIds?: string[];
+  branchName: string;
   revision: Revision;
-  status: 'loading' | 'ready' | 'error';
-  result?: BasicLayoutCommandResult;
-  error?: string;
+  lineCount: number;
+  selectedIds: readonly string[];
+  rangeWarning?: string;
+  range: LineRange | undefined;
+  expired?: boolean;
 }
+
+export type LayoutScope = 'range' | 'source';
+
+/** 应用时只接收原预演对象，不再从页面重组命令。 */
+export type LayoutPreviewState = {
+  target: LayoutTarget;
+  preset: LayoutPresetInfo;
+  scope: LayoutScope;
+} & (
+  | { status: 'loading' }
+  | { status: 'ready'; result: BasicLayoutCommandResult }
+  | { status: 'error'; error: string }
+);
 
 export type OrchestrationResult = 'applied' | 'unchanged' | 'failed';
 
@@ -165,7 +186,7 @@ const LINE_FAILURE_TEXT: Record<string, string> = {
 const LINE_OPTIONS = { failureText: (code: string) => LINE_FAILURE_TEXT[code] };
 
 /** 清空句子、片段、前奏的选择和句子焦点。 */
-const NO_LINES = { lineIds: undefined, lineAnchor: undefined, selectedClipId: undefined, selectedLeadInId: undefined, leadInStyleFocus: undefined, lineFocus: undefined };
+const NO_LINES = { lineIds: undefined, rangeWarning: undefined, lineAnchor: undefined, selectedClipId: undefined, selectedLeadInId: undefined, leadInStyleFocus: undefined, lineFocus: undefined };
 /** 选节点、片段、前奏时结束句子焦点。 */
 const NO_FOCUS = { selectedClipId: undefined, selectedLeadInId: undefined, leadInStyleFocus: undefined, lineFocus: undefined };
 
@@ -176,12 +197,15 @@ export class OrchestrationStore {
   private previewSeq = 0;
   private generationSeq = 0;
   private presentationSeq = 0;
-  /** 快速布局应用或新建片段后，读到这个修订时选中新的默认容器（整个来源）、包含 firstLineId 的片段（范围）或新片段 clipId。 */
-  private follow: { branchId: string; revision: Revision; firstLineId?: string; clipId?: string } | undefined;
+  /** 快速布局应用或新建片段后，读到这个修订时选中新的默认容器（整个来源）、实际套用的句子（范围）或新片段 clipId。 */
+  private follow: { branchId: string; revision: Revision; lineIds?: readonly string[]; clipId?: string } | undefined;
   /** 新建节点、前奏等以后，读到这个修订时再选中新对象。 */
   private afterRead: { revision: Revision; run: (model: OrchestrationModel) => void } | undefined;
   private readonly randomId: () => string;
   private disposed = false;
+  private lastCursor: EditorSession['navigationCursor'] | EditorSession['navigationRange'];
+  /** 前奏被撤销后暂看目标句。只在同一份选区下恢复同一条前奏。 */
+  private missingLeadIn: { id: string; lineIds: string[] } | undefined;
 
   constructor(
     private readonly client: MakoClient,
@@ -199,6 +223,46 @@ export class OrchestrationStore {
     return this.state$.get();
   }
 
+  /** 只接收用户新选的歌词。片段、容器和前奏的关联句不作为新的选区。 */
+  followCurrentLine(): void {
+    const cursor = this.session.navigationRange ?? this.session.navigationCursor;
+    if (!cursor || this.lastCursor === cursor || this.state.layoutTarget) return;
+    const branchId = this.session.state.branchId;
+    if (branchId !== this.state.branchId) this.setBranch(branchId);
+    if ('lineIds' in cursor) {
+      this.lastCursor = cursor;
+      const range = this.lyricRange(cursor);
+      this.patch({ ...NO_LINES, ...range, lineFocus: !!range.lineIds });
+      return;
+    }
+    this.focusLine(branchId, cursor.lineId);
+  }
+
+  private lyricRange(cursor: NonNullable<EditorSession['navigationRange']>) {
+    const ids = lineRange(this.session.linesOf(cursor.branchId), cursor.lineIds)?.lineIds;
+    return {
+      lineIds: ids,
+      lineAnchor: ids?.includes(cursor.anchorId) ? cursor.anchorId : ids?.[0],
+      rangeWarning: ids?.length !== cursor.lineIds.length ? '原选区有句子已不存在，请重新确认布局范围。' : undefined,
+    };
+  }
+
+  private shareRange(ids: string[]): void {
+    this.session.selectBranch(this.state.branchId);
+    this.session.shareLineRange(ids, this.state.lineAnchor);
+    this.lastCursor = this.session.navigationRange;
+  }
+
+  private shareLine(lineId: string, tokenId?: string): void {
+    this.session.selectBranch(this.state.branchId);
+    const cursor = this.session.navigationCursor;
+    // 只选同一句时保留歌词编辑器内已选的字和读音拍。
+    if (cursor?.lineId !== lineId || (tokenId && cursor.tokenId !== tokenId)) {
+      this.session.select({ lineId, ...(tokenId ? { tokenId } : {}) });
+    } else if (this.session.navigationRange) this.session.shareLineRange([]);
+    this.lastCursor = this.session.navigationCursor;
+  }
+
   /**
    * 选中节点，取消片段与前奏的选中、结束句子焦点；歌词分配条的来源跟着换到节点所在的来源（其他节点不换），
    * 换了来源时清空选中的句子。
@@ -211,31 +275,39 @@ export class OrchestrationStore {
 
   /** 换歌词分配条的来源；选中节点跟着换到它的默认容器，清空选中的句子和片段。 */
   setBranch(branchId: string): void {
+    this.lastCursor = this.session.navigationRange ?? this.session.navigationCursor;
     const program = this.state.model?.programByBranch.get(branchId);
     this.patch({ branchId, ...(branchId !== this.state.branchId ? NO_LINES : {}), ...(program ? { selectedId: program.defaultContainerId } : {}) });
   }
 
   /** 在时间轴上点一句；extend 时从上次点的那句扩展到这一句（含中间的句子）。取得句子焦点，取消片段与前奏的选中。 */
-  clickLine(lineId: string, extend: boolean): void {
+  clickLine(lineId: string, extend: boolean, tokenId?: string): void {
     const lines = this.session.linesOf(this.state.branchId);
     const anchor = extend ? this.state.lineAnchor : undefined;
     const ids = extend ? extendLineSelection(lines, anchor, lineId) : lineRange(lines, [lineId])?.lineIds ?? [];
     if (ids.length === 0) return;
-    this.patch({ ...NO_FOCUS, lineIds: ids, lineAnchor: anchor !== undefined && ids.length > 1 ? anchor : lineId, lineFocus: true });
+    this.patch({ ...NO_FOCUS, lineIds: ids, rangeWarning: undefined, lineAnchor: anchor !== undefined && ids.length > 1 ? anchor : lineId, lineFocus: true });
+    if (ids.length === 1) this.shareLine(lineId, tokenId);
+    else this.shareRange(ids);
   }
 
   /** 时间轴框选：与拖过的时间相交的句子；additive 时加到已选的句子里。取得句子焦点，取消片段与前奏的选中。 */
   selectLines(lineIds: readonly string[], additive: boolean): void {
     const lines = this.session.linesOf(this.state.branchId);
-    const ids = normalizeLineSelection(lines, additive ? [...(this.state.lineIds ?? []), ...lineIds] : lineIds);
+    // 只补上单次框选内部无法直接命中的无时间句。Ctrl 加选的两段之间不补。
+    const box = normalizeLineSelection(lines, lineIds);
+    const ids = additive ? lineRange(lines, [...(this.state.lineIds ?? []), ...box])?.lineIds ?? [] : box;
     if (ids.length === 0) return;
-    this.patch({ ...NO_FOCUS, lineIds: ids, lineAnchor: additive && this.state.lineAnchor ? this.state.lineAnchor : ids[0], lineFocus: true });
+    this.patch({ ...NO_FOCUS, lineIds: ids, rangeWarning: undefined, lineAnchor: additive && this.state.lineAnchor ? this.state.lineAnchor : ids[0], lineFocus: true });
+    if (ids.length === 1) this.shareLine(ids[0]!);
+    else this.shareRange(ids);
   }
 
   /** 在画布上双击句子（§14.8）：只选这一句并取得句子焦点；句子属于别的来源时分配条换过去。 */
   focusLine(branchId: string, lineId: string): void {
     if (!this.session.linesOf(branchId).some((l) => l.id === lineId)) return;
     this.patch({ ...NO_LINES, branchId, lineIds: [lineId], lineAnchor: lineId, lineFocus: true });
+    this.shareLine(lineId);
   }
 
   /** 歌词分配下面改显示片段列表或前奏列表。 */
@@ -248,8 +320,15 @@ export class OrchestrationStore {
     this.patch({ ...NO_LINES, panel: 'leadIns', leadInStyleFocus: true });
   }
 
-  /** 清空选中的句子、片段与前奏。 */
+  /** 取消片段或前奏高亮时恢复原有多选。只有直接取消句子才清空歌词选区。 */
   clearLines(): void {
+    if ((this.state.selectedClipId || this.state.selectedLeadInId) && this.session.navigationRange?.branchId === this.state.branchId) {
+      this.lastCursor = undefined;
+      this.followCurrentLine();
+      return;
+    }
+    if (this.session.navigationRange?.branchId === this.state.branchId) this.session.shareLineRange([]);
+    this.lastCursor = this.session.navigationCursor;
     this.patch(NO_LINES);
   }
 
@@ -258,7 +337,18 @@ export class OrchestrationStore {
     const clip = this.state.model?.programByBranch.get(this.state.branchId)?.clips?.find((c) => c.id === clipId);
     if (!clip) return;
     const ids = lineRange(this.session.linesOf(this.state.branchId), clip.lineIds)?.lineIds;
-    this.patch({ ...NO_FOCUS, selectedClipId: clip.id, selectedId: clip.containerId, lineIds: ids, lineAnchor: ids?.[0] });
+    this.patch({ ...NO_FOCUS, selectedClipId: clip.id, selectedId: clip.containerId, lineIds: ids, rangeWarning: undefined, lineAnchor: ids?.[0] });
+  }
+
+  /** 片段高亮只说明布局范围。用户明确选择片段内歌词后，才把这些句子带到歌词和外观页。 */
+  selectClipLines(clip: OrchestrationClip): void {
+    const { branchId, model, selectedClipId } = this.state;
+    if (selectedClipId !== clip.id || !model?.programByBranch.get(branchId)?.clips?.includes(clip) || !this.propertiesReady(this.state)) return;
+    const ids = lineRange(this.session.linesOf(branchId), clip.lineIds)?.lineIds;
+    if (!ids || ids.length !== clip.lineIds.length) return;
+    this.patch({ ...NO_FOCUS, lineIds: ids, rangeWarning: undefined, lineAnchor: ids[0], lineFocus: true });
+    if (ids.length === 1) this.shareLine(ids[0]!);
+    else this.shareRange(ids);
   }
 
   /** 选中分配条来源的一个前奏（§14.2）：时间轴高亮它的目标句。 */
@@ -266,7 +356,7 @@ export class OrchestrationStore {
     const leadIn = this.leadIn(this.state.branchId, leadInId);
     if (!leadIn) return;
     const ids = lineRange(this.session.linesOf(this.state.branchId), [leadIn.targetLineId])?.lineIds;
-    this.patch({ ...NO_FOCUS, panel: 'leadIns', selectedLeadInId: leadIn.id, lineIds: ids, lineAnchor: ids?.[0] });
+    this.patch({ ...NO_FOCUS, panel: 'leadIns', selectedLeadInId: leadIn.id, lineIds: ids, rangeWarning: undefined, lineAnchor: ids?.[0] });
   }
 
   /** 改来源的默认容器：一条历史；与当前相同时后端是 no-op。 */
@@ -281,50 +371,109 @@ export class OrchestrationStore {
     }
   }
 
-  /**
-   * 快速布局预演（G18）：直接经客户端发送，不经过会话，所以不会显示“没有变化”。只保留最新一次。
-   * 给出 lineIds 时只预演这几句（范围模式，G19）。失败时按 failureCode 写明原因。
-   */
-  async previewLayout(branchId: string, preset: LayoutPresetInfo, lineIds?: readonly string[]): Promise<void> {
+  /** 只在打开时计算一次连续段，不能在用户选好预设之后再把范围随选区变化。 */
+  openLayout(): void {
+    if (this.disposed || this.state.busy || this.state.layoutTarget) return;
+    const { branchId, lineIds } = this.state;
+    const branch = this.session.state.branches?.find((b) => b.id === branchId);
+    const lines = this.session.linesOf(branchId);
+    const selectedIds = [...(lineIds ?? [])];
+    const selected = selectedIds.length ? lineRange(lines, selectedIds) : undefined;
+    let range = selected;
+    if (selected && !selected.contiguous) {
+      const ids = linesBetween(lines, selected.first, selected.last)!;
+      range = { ...selected, lineIds: ids, count: ids.length, contiguous: true };
+    }
+    this.previewSeq++;
+    this.patch({
+      layoutTarget: {
+        projectSessionId: this.session.projectSessionId, branchId, branchName: branch?.name || branchId,
+        revision: this.session.latestRevision, lineCount: branch?.lineCount ?? lines.length, selectedIds, range,
+        ...(this.state.rangeWarning ? { rangeWarning: this.state.rangeWarning } : {}),
+        expired: selectedIds.length !== (selected?.count ?? 0),
+      },
+      layoutPreview: undefined,
+    });
+  }
+
+  /** 同时供弹窗、回执和 FIFO 实际发送前检查，防止目标变化后套用旧预演。 */
+  layoutCurrent(target: LayoutTarget): boolean {
+    const { branchId, revision, selectedIds, range } = target;
+    const { summary, branches, syncing } = this.session.state;
+    const lines = this.session.linesOf(branchId);
+    const selected = this.state.lineIds ?? [];
+    return !this.disposed && !target.expired && this.state.layoutTarget === target && !summary.isReadOnly && !syncing
+      && this.state.status === 'ready' && this.state.branchId === branchId
+      && (!branches || branches.some((b) => b.id === branchId))
+      && target.rangeWarning === this.state.rangeWarning && !this.session.state.refreshFailed
+      && target.projectSessionId === this.session.projectSessionId && revision === this.session.latestRevision
+      && revision === summary.projectRevision && revision === this.state.revision
+      && lines.length === target.lineCount && selected.length === selectedIds.length
+      && selectedIds.every((id, i) => selected[i] === id)
+      && (!selectedIds.length || (!!range && range.lineIds.every((id, i) => lines[range.first - 1 + i]?.id === id)));
+  }
+
+  /** 直接经客户端发送，只保留同一弹窗的最新一次。预演不修改工程或产生历史。 */
+  async previewLayout(target: LayoutTarget, preset: LayoutPresetInfo, scope: LayoutScope): Promise<void> {
+    if (!this.layoutCurrent(target) || this.state.busy || this.session.state.pendingCommands > 0) return;
+    const { branchId, projectSessionId, revision } = target;
+    const lineIds = scope === 'range' ? target.range?.lineIds : undefined;
+    if (scope === 'range' && !lineIds?.length) return;
     const seq = ++this.previewSeq;
-    const revision = this.session.latestRevision;
-    const base = { branchId, preset: preset.preset, revision, ...(lineIds?.length ? { lineIds: [...lineIds] } : {}) };
+    const base = { target, preset, scope };
     this.patch({ layoutPreview: { ...base, status: 'loading' } });
+    const current = () => seq === this.previewSeq && this.layoutCurrent(target);
     try {
-      const response = await this.client.projects.command(this.session.projectSessionId, {
+      const response = await this.client.projects.command(projectSessionId, {
         type: 'orchestration.previewBasicLayout',
         ...basicLayoutFields(branchId, preset, lineIds),
-      });
-      if (seq !== this.previewSeq) return;
-      if (!response.basicLayoutResult) throw new Error('预演回执缺少 basicLayoutResult');
-      this.patch({ layoutPreview: { ...base, status: 'ready', result: response.basicLayoutResult } });
+      }, (expected) => expected === revision && current());
+      if (!current()) return;
+      const result = response.basicLayoutResult;
+      if (response.projectSessionId !== projectSessionId || response.projectRevision !== revision || response.changed
+        || !result || result.changed || result.branchId !== branchId || result.preset !== preset.preset || result.scope !== scope
+        || result.affectedLines !== (lineIds?.length ?? target.lineCount)) {
+        throw new Error('返回的预演与当前工程或范围不一致，请重新选择。');
+      }
+      this.patch({ layoutPreview: { ...base, status: 'ready', result } });
     } catch (error) {
-      if (seq !== this.previewSeq) return;
+      if (!current()) return;
       const text = error instanceof BackendError ? layoutFailureText(error.failureCode, error.message, preset.label) : `预演失败：${error instanceof Error ? error.message : String(error)}`;
       this.patch({ layoutPreview: { ...base, status: 'error', error: text } });
     }
   }
 
-  /** 关闭快速布局对话框。 */
+  /** 取消、切页或完成后，排队中的预演与应用同时失效。 */
   endLayoutPreview(): void {
     this.previewSeq++;
-    this.patch({ layoutPreview: undefined });
+    if (this.state.layoutTarget) this.patch({ layoutTarget: undefined, layoutPreview: undefined });
   }
 
-  /**
-   * 快速布局应用（G18）：一条历史；与当前相同时后端是 no-op。成功后结构树选中来源的新默认容器；
-   * 范围模式（G19）选中包含第一句的新片段和它的目标容器。
-   */
-  async applyLayout(branchId: string, preset: LayoutPresetInfo, lineIds?: readonly string[]): Promise<OrchestrationResult> {
+  /** 只应用确认过的预演。读到新修订后聚焦新的默认容器或实际套用范围。 */
+  async applyLayout(preview: LayoutPreviewState): Promise<OrchestrationResult> {
+    const { target, preset, scope } = preview;
+    const current = () => preview === this.state.layoutPreview && this.layoutCurrent(target);
+    if (preview.status !== 'ready' || this.state.busy || this.session.state.pendingCommands > 0 || !current()) return 'failed';
+    const { branchId, revision } = target;
+    const lineIds = scope === 'range' ? target.range?.lineIds : undefined;
+    if (scope === 'range' && !lineIds?.length) return 'failed';
     this.patch({ busy: true });
     try {
       const response = await this.session.command(
         { type: 'orchestration.applyBasicLayout', ...basicLayoutFields(branchId, preset, lineIds) },
-        { failureText: (code) => layoutFailureCodeText(code, preset.label) },
+        { guard: (expected) => expected === revision && current(), failureText: (code) => layoutFailureCodeText(code, preset.label) },
       );
-      if (!response) return 'failed';
+      if (!response) {
+        if (preview === this.state.layoutPreview) this.patch({ layoutPreview: {
+          target, preset, scope, status: 'error', error: this.session.state.notice?.message ?? '套用失败，请重新预演。',
+        } });
+        return 'failed';
+      }
+      if (this.disposed || target !== this.state.layoutTarget) return 'failed';
+      this.endLayoutPreview();
+      if (this.state.rangeWarning) this.patch({ rangeWarning: undefined });
       if (!response.changed) return 'unchanged';
-      this.follow = { branchId, revision: response.projectRevision, ...(lineIds?.length ? { firstLineId: lineIds[0]! } : {}) };
+      this.follow = { branchId, revision: response.projectRevision, ...(lineIds ? { lineIds } : {}) };
       this.followDefault(this.state.model);
       if (this.follow) this.sync();
       return 'applied';
@@ -338,13 +487,16 @@ export class OrchestrationStore {
    * 失败时返回原因（已按片段的对照表说明），由对话框就地显示。
    */
   async createClip(branchId: string, clip: NewClip): Promise<{ result: 'applied' } | { result: 'failed'; error: string }> {
+    const { revision, lineIds } = this.state;
+    const current = () => !this.disposed && revision === this.session.latestRevision && this.state.branchId === branchId && this.state.lineIds === lineIds;
+    if (this.state.busy || !current()) return { result: 'failed', error: '工程或选区已变化，请重新打开新建片段。' };
     const clipId = `clip/${this.randomId()}`;
     const name = clip.name?.trim();
     this.patch({ busy: true });
     try {
       const response = await this.session.command(
         { type: 'orchestration.createClip', branchId, clipId, lineIds: [...clip.lineIds], containerId: clip.containerId, ...(name ? { name } : {}) },
-        CLIP_OPTIONS,
+        { ...CLIP_OPTIONS, guard: (expected) => expected === revision && current() },
       );
       if (!response) return { result: 'failed', error: this.session.state.notice?.message ?? '新建片段没有成功。' };
       this.follow = { branchId, revision: response.projectRevision, clipId: response.clipResult?.clipId ?? clipId };
@@ -457,7 +609,11 @@ export class OrchestrationStore {
    */
   async createLeadIn(branchId: string, leadIn: NewLeadIn): Promise<{ result: 'applied'; leadInId: string } | { result: 'failed'; error: string }> {
     const leadInId = `lead-in/${this.randomId()}`;
-    const response = await this.structureCommand(createLeadInCommand(branchId, leadInId, leadIn), LEAD_IN_OPTIONS);
+    const response = await this.structureCommand(createLeadInCommand(branchId, leadInId, leadIn), {
+      ...LEAD_IN_OPTIONS,
+      // 每次尝试都会分配新 ID。按同一轨、同一句关联失败和后续成功的尝试。
+      retryKey: JSON.stringify(['orchestration.createLeadIn', branchId, leadIn.targetLineId]),
+    });
     if (!response) return { result: 'failed', error: this.session.state.notice?.message ?? '添加前奏没有成功。' };
     const id = response.leadInResult?.leadInId ?? leadInId;
     this.whenRead(response.projectRevision, () => {
@@ -469,7 +625,10 @@ export class OrchestrationStore {
 
   /** 修改前奏（§14.3）：完整字段，只换改动的项；值没变时后端是 no-op。 */
   async updateLeadIn(branchId: string, leadIn: OrchestrationLeadIn, patch: LeadInPatch): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand(updateLeadInCommand(branchId, leadIn, patch), LEAD_IN_OPTIONS));
+    return this.outcome(await this.structureCommand(updateLeadInCommand(branchId, leadIn, patch), {
+      ...LEAD_IN_OPTIONS,
+      retryKey: JSON.stringify(['orchestration.updateLeadIn', branchId, leadIn.id]),
+    }));
   }
 
   /** 删除前奏；exclude 时目标句写进自动生成的排除列表。成功后取消前奏选中，选中的句子保留。 */
@@ -525,14 +684,29 @@ export class OrchestrationStore {
     return { result: 'applied' };
   }
 
-  /** 句子命令（§14.7、§14.8）：本句微调。一条历史；值没变时后端是 no-op。 */
-  async setLine(command: LineCommand): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand(command, LINE_OPTIONS));
+  /** 单句变换每次都写四项。重读期间留在界面上的上一份数据只能用来显示。 */
+  lineReady(source: LinePresentationState | undefined): source is LinePresentationState & { status: 'ready' } {
+    const { branchId, lineFocus, lineIds, linePresentation } = this.state;
+    return !this.disposed && !!lineFocus && lineIds?.length === 1 && source?.status === 'ready'
+      && source === linePresentation && source.lineId === lineIds[0] && source.branchId === branchId
+      && source.revision === this.session.latestRevision && source.response?.projectRevision === source.revision;
+  }
+
+  retryPresentation(): void {
+    if (this.state.linePresentation?.status === 'error') this.refreshPresentation(true);
+  }
+
+  async setLine(command: LineCommand, source: LinePresentationState | undefined): Promise<OrchestrationResult> {
+    if (this.state.busy || !this.lineReady(source) || source.branchId !== command.branchId || source.lineId !== command.lineId) return 'failed';
+    return this.outcome(await this.structureCommand(command, {
+      ...LINE_OPTIONS,
+      guard: expected => expected === source.revision && this.lineReady(source),
+    }));
   }
 
   /** 本句微调（null 清除）。 */
   setLineTransform(branchId: string, lineId: string, transform: LineLocalTransform | null): Promise<OrchestrationResult> {
-    return this.setLine({ type: 'orchestration.setLineLocalTransform', branchId, lineId, transform });
+    return this.setLine({ type: 'orchestration.setLineLocalTransform', branchId, lineId, transform }, this.state.linePresentation);
   }
 
   /** 改名：空白表示清除名称；与原名相同时后端是 no-op。 */
@@ -572,8 +746,18 @@ export class OrchestrationStore {
    * 属性命令（G21，W4 设计 §13.2～§13.5，画布拖动 §13.7）：位置与参考框、布局类型、布局设置、默认位置、槽位动画、动画策略。
    * 一条历史；值没变时后端是 no-op。命令由 orchestration-properties 组装。
    */
-  async setProperties(command: OrchestrationPropertiesCommand): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand(command, PROPERTY_OPTIONS));
+  propertiesReady(source: OrchestrationState): boolean {
+    // 纯计时变化可复用 model。按视图修订校验，避免把旧位置、参考框或布局随下一项一起写回。
+    return !this.disposed && source.status === 'ready' && !!source.model && source.model === this.state.model
+      && this.state.status === 'ready' && source.revision === this.state.revision && source.revision === this.session.latestRevision;
+  }
+
+  async setProperties(command: OrchestrationPropertiesCommand, source: OrchestrationState): Promise<OrchestrationResult> {
+    if (this.state.busy || !this.propertiesReady(source)) return 'failed';
+    return this.outcome(await this.structureCommand(command, {
+      ...PROPERTY_OPTIONS,
+      guard: expected => expected === source.revision && this.propertiesReady(source),
+    }));
   }
 
   /** 读取失败后重试。 */
@@ -614,7 +798,7 @@ export class OrchestrationStore {
     }
   }
 
-  private async structureCommand(command: ProjectCommand, options = STRUCTURE_OPTIONS): Promise<ProjectCommandResponse | undefined> {
+  private async structureCommand(command: ProjectCommand, options: CommandOptions = STRUCTURE_OPTIONS): Promise<ProjectCommandResponse | undefined> {
     this.patch({ busy: true });
     try {
       return await this.session.command(command, options);
@@ -657,9 +841,10 @@ export class OrchestrationStore {
    * 有句子焦点、只选了一句时，按（修订，来源，句子）读单句展示（§14.7）。修订变了重读时保留上一份；
    * 换了句子时先清空；409 时等下一个修订。没有焦点或后端没开放时清掉。
    */
-  private refreshPresentation(): void {
+  private refreshPresentation(retry = false): void {
     const { lineFocus, lineIds, branchId, linePresentation: current } = this.state;
     const lineId = lineFocus && lineIds?.length === 1 ? lineIds[0]! : undefined;
+    if (lineId && this.session.state.syncing && this.session.state.linesRevision !== this.session.latestRevision) return;
     if (!lineId || this.state.status === 'unsupported' || !this.session.supports(LINE_PRESENTATION_READ)) {
       if (current) {
         this.presentationSeq++;
@@ -669,7 +854,7 @@ export class OrchestrationStore {
     }
     const revision = this.session.latestRevision;
     const same = current?.branchId === branchId && current.lineId === lineId;
-    if (same && current.revision === revision) return;
+    if (same && current.revision === revision && !retry) return;
     void this.readPresentation(branchId, lineId, revision, same ? current.response : undefined);
   }
 
@@ -680,6 +865,9 @@ export class OrchestrationStore {
     try {
       const response = await this.client.projects.linePresentation(this.session.projectSessionId, revision, branchId, lineId);
       if (seq !== this.presentationSeq) return;
+      if (response.projectSessionId !== this.session.projectSessionId || response.branchId !== branchId || response.lineId !== lineId || response.projectRevision !== revision) {
+        throw new Error('返回的句子或修订与当前选择不一致。');
+      }
       this.patch({ linePresentation: { ...base, status: 'ready', response } });
     } catch (error) {
       if (seq !== this.presentationSeq) return;
@@ -694,12 +882,19 @@ export class OrchestrationStore {
     if (this.disposed || this.state.status === 'unsupported') return;
     // 来源被删掉时回到当前来源。
     const branches = this.session.state.branches;
-    if (branches && !branches.some((b) => b.id === this.state.branchId)) this.patch({ branchId: this.session.state.branchId, ...NO_LINES });
+    if (branches && !branches.some((b) => b.id === this.state.branchId)) {
+      this.patch({ branchId: this.session.state.branchId, ...NO_LINES, rangeWarning: '原歌词轨已不存在，请重新选择布局范围。' });
+    }
     // 歌词改动后去掉已经不在的句子；一句也不剩时结束句子焦点。
     const { lineIds } = this.state;
     if (lineIds) {
       const kept = lineRange(this.session.linesOf(this.state.branchId), lineIds)?.lineIds;
-      if (kept?.length !== lineIds.length) this.patch({ lineIds: kept, ...(kept ? {} : { lineAnchor: undefined, lineFocus: undefined }) });
+      if (kept?.length !== lineIds.length) this.patch({
+        lineIds: kept,
+        lineAnchor: this.state.lineAnchor && kept?.includes(this.state.lineAnchor) ? this.state.lineAnchor : kept?.[0],
+        ...(!kept ? { lineFocus: undefined } : {}),
+        rangeWarning: kept ? `原选区只剩 ${kept.length} 句，请重新确认布局范围。` : '原选中的句子已不存在，请重新选择布局范围。',
+      });
     }
     const revision = this.session.latestRevision;
     const { model, status } = this.state;
@@ -726,17 +921,28 @@ export class OrchestrationStore {
       if (seq !== this.seq) return;
       const model = buildOrchestration(response);
       const { selectedId, branchId, selectedClipId, selectedLeadInId } = this.state;
-      // 选中的节点不在了（或还没选过）：选当前来源的默认容器。片段、前奏不在了就取消它们的选中，选中的句子保留。
+      // 片段成员、前奏目标也可能因撤销而变化。只高亮新修订内的实际成员。
       const keep = selectedId !== undefined && model.byId.has(selectedId);
       const program = model.programByBranch.get(branchId);
-      const clipKept = selectedClipId !== undefined && !!program?.clips?.some((c) => c.id === selectedClipId);
-      const leadInKept = selectedLeadInId !== undefined && !!program?.leadIns?.some((l) => l.id === selectedLeadInId);
+      const clip = program?.clips?.find(c => c.id === selectedClipId);
+      const previous = this.missingLeadIn;
+      this.missingLeadIn = undefined;
+      const restore = previous && this.state.lineFocus && this.state.panel === 'leadIns'
+        && this.state.lineIds === previous.lineIds
+        ? program?.leadIns?.find(l => l.id === previous.id && l.targetLineId === previous.lineIds[0])
+        : undefined;
+      const leadIn = restore ?? program?.leadIns?.find(l => l.id === selectedLeadInId);
+      const members = clip?.lineIds ?? (leadIn && [leadIn.targetLineId]);
+      const ids = members && lineRange(this.session.linesOf(branchId), members)?.lineIds;
+      const changed = members && (ids?.length !== this.state.lineIds?.length || ids?.some((id, i) => id !== this.state.lineIds?.[i]));
       this.patch({
         status: 'ready',
         model,
-        selectedId: keep ? selectedId : program?.defaultContainerId,
-        selectedClipId: clipKept ? selectedClipId : undefined,
-        selectedLeadInId: leadInKept ? selectedLeadInId : undefined,
+        selectedId: clip?.containerId ?? (keep && !selectedClipId ? selectedId : program?.defaultContainerId),
+        selectedClipId: clip?.id,
+        selectedLeadInId: leadIn?.id,
+        ...(restore ? { lineFocus: undefined } : {}),
+        ...(changed ? { lineIds: ids, lineAnchor: ids?.[0] } : {}),
       });
       this.followDefault(model);
       this.runAfterRead(model);
@@ -748,7 +954,7 @@ export class OrchestrationStore {
     }
   }
 
-  /** 读到快速布局应用或新建片段后的修订时，分配条换到那个来源，选中它的新默认容器，范围模式选中包含第一句的片段，新建时选中新片段。 */
+  /** 读到新修订后，仅在片段与应用范围完全一致时选中它，跨片段时保留这几句。 */
   private followDefault(model: OrchestrationModel | undefined): void {
     const follow = this.follow;
     if (!follow || !model || isNewerRevision(follow.revision, model.revision)) return;
@@ -756,23 +962,46 @@ export class OrchestrationStore {
     const program = model.programByBranch.get(follow.branchId);
     if (!program) return;
     if (follow.branchId !== this.state.branchId) this.patch({ branchId: follow.branchId, ...NO_LINES });
-    const clip = follow.clipId
-      ? program.clips?.find((c) => c.id === follow.clipId)
-      : follow.firstLineId
-        ? program.clips?.find((c) => c.lineIds.includes(follow.firstLineId!))
-        : undefined;
+    const { clipId, lineIds } = follow;
+    const clip = clipId
+      ? program.clips?.find((c) => c.id === clipId)
+      : lineIds && program.clips?.find((c) => c.lineIds.length === lineIds.length && c.lineIds.every((id, i) => lineIds[i] === id));
     if (clip) {
-      const ids = lineRange(this.session.linesOf(follow.branchId), clip.lineIds)?.lineIds;
-      this.patch({ ...NO_FOCUS, selectedClipId: clip.id, selectedId: clip.containerId, ...(follow.clipId ? { lineIds: ids, lineAnchor: ids?.[0] } : {}) });
-    } else if (!follow.clipId) this.patch({ ...NO_FOCUS, selectedId: program.defaultContainerId });
+      this.selectClip(clip.id);
+    } else if (lineIds) {
+      const ids = lineRange(this.session.linesOf(follow.branchId), lineIds)?.lineIds;
+      const range = this.session.navigationRange;
+      const highlight = range?.branchId === follow.branchId ? this.lyricRange(range) : { lineIds: ids, lineAnchor: ids?.[0] };
+      this.patch({ ...NO_LINES, ...highlight, lineFocus: highlight.lineIds?.length ? true : undefined });
+    } else if (!clipId) this.patch({ ...NO_FOCUS, selectedId: program.defaultContainerId });
   }
 
   private patch(partial: { [K in keyof OrchestrationState]?: OrchestrationState[K] | undefined }): void {
     if (this.disposed) return;
+    // 撤销、删除或改选节点可以结束片段/前奏高亮。不能把高亮范围升级为用户选中的歌词。
+    const range = this.session.navigationRange;
+    const leaving = (this.state.selectedClipId && 'selectedClipId' in partial && !partial.selectedClipId)
+      || (this.state.selectedLeadInId && 'selectedLeadInId' in partial && !partial.selectedLeadInId);
+    if (leaving && !('lineIds' in partial)) {
+      if (range?.branchId === this.state.branchId) {
+        const original = this.lyricRange(range);
+        partial = { lineFocus: !!original.lineIds, ...partial, ...original };
+      } else if (this.state.selectedLeadInId && !('lineFocus' in partial) && this.state.lineIds?.length === 1) {
+        this.missingLeadIn = { id: this.state.selectedLeadInId, lineIds: this.state.lineIds };
+        partial = { ...partial, lineFocus: true };
+      }
+    }
     const next: Record<string, unknown> = { ...this.state$.get() };
     for (const [k, v] of Object.entries(partial)) {
       if (v === undefined) delete next[k];
       else next[k] = v;
+    }
+    const { layoutTarget, branchId, lineIds } = this.state;
+    if (layoutTarget && !layoutTarget.expired && (next.branchId !== branchId || next.lineIds !== lineIds)) {
+      // 即使切回同名来源或同一组选区，旧回执也不能重新生效。
+      this.previewSeq++;
+      next.layoutTarget = { ...layoutTarget, expired: true };
+      delete next.layoutPreview;
     }
     this.state$.set(next as unknown as OrchestrationState);
     if ('lineFocus' in partial || 'lineIds' in partial || 'branchId' in partial) this.refreshPresentation();

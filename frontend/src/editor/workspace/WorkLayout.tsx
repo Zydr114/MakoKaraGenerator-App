@@ -73,18 +73,18 @@ type Placement = 'docked' | 'rail' | 'overlay';
  */
 export function WorkLayout(props: WorkLayoutProps) {
   const { page } = props;
-  const [mode, setMode] = useState(() => widthMode(window.innerWidth));
+  const [mode, setMode] = useState(() => widthMode(window.innerWidth, page));
   const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_WIDTH);
   useEffect(() => {
     const onResize = () => {
-      setMode(widthMode(window.innerWidth));
+      setMode(widthMode(window.innerWidth, page));
       setNarrow(window.innerWidth < NARROW_WIDTH);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, []);
+  }, [page]);
 
-  // 覆盖面板：1200～1439 右栏默认打开；更窄时都先关着，同一时间只开一个。换断点时重置。
+  // 覆盖面板：右栏单独覆盖时默认打开；更窄时都先关着，同一时间只开一个。换断点时重置。
   const [open, setOpen] = useState<Side | null>(() => (mode === 'rightOverlay' ? 'right' : null));
   const [openMode, setOpenMode] = useState(mode);
   if (openMode !== mode) {
@@ -140,7 +140,7 @@ export function WorkLayout(props: WorkLayoutProps) {
   const dock = useRef<HTMLDivElement>(null);
   const timelineHeightCache = useRef<number>(TIMELINE_LIMITS.min);
   const timelineNow = () => {
-    const measured = dock.current?.querySelector('.timeline-canvas canvas')?.getBoundingClientRect().height;
+    const measured = dock.current?.querySelector('.timeline-canvas')?.clientHeight;
     if (measured && measured > 0) timelineHeightCache.current = Math.round(measured);
     return timelineHeightCache.current;
   };

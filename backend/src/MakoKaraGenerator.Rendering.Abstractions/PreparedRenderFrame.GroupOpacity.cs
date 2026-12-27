@@ -20,14 +20,17 @@ public sealed partial class PreparedRenderFrame
     public PreparedRenderFrame WithGroupOpacities(ImmutableArray<PreparedGroupOpacity> outputs)
     {
         if (outputs.IsDefault) throw new PreparedFrameException("InvalidPreparedGroupOpacity", "组透明度集合不能是 default。");
-        HashSet<GroupTarget> seen = [];
+        if (outputs.IsEmpty && GroupOpacities.IsEmpty) return this;
+        HashSet<GroupTarget> seen = new(outputs.Length);
         var nodes = HierarchyScene.Elements.ToDictionary(static node => node.Id, StringComparer.Ordinal);
+        var finalGroupTargets = new HashSet<GroupTarget>(FinalGroupGeometry.Length);
+        foreach (var group in FinalGroupGeometry) finalGroupTargets.Add(group.Target);
         foreach (var item in outputs)
         {
             if (item is null || !item.InstanceId.IsValid || string.IsNullOrWhiteSpace(item.ArtifactHash) || item.Opacity is not { Target: { } target } opacity
                 || !seen.Add(target) || !nodes.TryGetValue(target.NodeId.Value, out var node)
                 || node.Kind != SceneElementKind.Group || node.SourceNodeId is not null
-                || !FinalGroupGeometry.Any(group => group.Target == target))
+                || !finalGroupTargets.Contains(target))
                 throw new PreparedFrameException("InvalidPreparedGroupOpacity", "组透明度必须属于唯一真实组及固定实例。");
             if (!double.IsFinite(opacity.Factor) || opacity.Factor is < 0 or > 1)
                 throw new PreparedFrameException("InvalidStyleOpacity", "最终组透明度必须在 [0,1]，不夹值。");

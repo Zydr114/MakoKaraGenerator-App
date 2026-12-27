@@ -45,7 +45,7 @@ public sealed class MaterialAuthorGraphCacheTests
         => cache is null ? package.ExecuteMaterial(package.Resources.GetMaterial("ink"), SceneCaptureRegion.Fill, context, region, fallback,
             NoInputs, opacity, frame, cancellationToken)
             : package.ExecuteMaterialShared(package.Resources.GetMaterial("ink"), SceneCaptureRegion.Fill, context, region, fallback,
-                NoInputs, opacity, frame, cache, cancellationToken);
+                NoInputs, opacity, frame, cache, null, cancellationToken);
     private static byte[] Pixels(SkiaGraphSurface surface) => SkiaTestReadback.Pixels(surface.Image);
     private static void Empty(ImageSurfaceBudgetSession budget)
     { Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes); }

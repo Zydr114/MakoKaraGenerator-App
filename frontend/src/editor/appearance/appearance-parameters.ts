@@ -1,3 +1,4 @@
+import { TOKEN_TEMPLATE_PROPERTIES, type PresetApplication, type ProjectPresetRecipe } from '../../protocol';
 import type { CanonicalStyle, EffectPackageSchema, PackageMaterial, ProjectResolvedStyleResponse, ResolvedStyleContext, StyleChange, StyleMaterial } from '../../protocol';
 import { PROJECT_TARGET, targetKey, type AppearanceTarget } from '../model/appearance-targets';
 import { parseObjectEntries, sameJsonValue } from '../model/json-text';
@@ -59,8 +60,8 @@ export function changedParameter(previous: string, next: string) {
 }
 
 export function inheritedEffectApplications(target: AppearanceTarget, index: ApplicationIndex, context: ResolvedStyleContext) {
-  const sources: AppearanceTarget[] = [];
-  if (target.kind !== 'project') sources.push(PROJECT_TARGET);
+  if (target.kind === 'project') return [];
+  const sources: AppearanceTarget[] = [PROJECT_TARGET];
   if (context.branchId && target.kind !== 'branch') sources.push({ kind: 'branch', branchId: context.branchId });
   for (const nodeId of context.nodePath) {
     if (nodeId !== context.textNodeId && !(target.kind === 'node' && nodeId === target.nodeId)) {
@@ -74,4 +75,20 @@ export function inheritedEffectApplications(target: AppearanceTarget, index: App
   return sources.flatMap(source => (index.byTarget.get(targetKey(source)) ?? [])
     .filter(app => app.snapshot.hasEffectRecipes && (source.kind !== 'node' || app.target.includeDescendants))
     .map(app => ({ source, app })));
+}
+
+/** 整个分配优先，配方是否有效取后端计算结果。此处没有逐帧可见性数据。 */
+export function recipeState(app: PresetApplication, recipe: ProjectPresetRecipe) {
+  if (!app.enabled && (recipe.overrideEnabled ?? recipe.snapshotEnabled)) return '随模板停用';
+  if (recipe.effectiveEnabled) return recipe.overrideEnabled === true ? '单独启用' : '已启用';
+  return recipe.overrideEnabled === false ? '单独停用' : '默认停用';
+}
+
+/** 复制的是完整分配。仅阻止从快照即可确定的不兼容，实际绑定成员仍由后端验证。 */
+export function effectForkBlock(target: AppearanceTarget, app: PresetApplication, recipes: ProjectPresetRecipe[]) {
+  if (target.kind !== 'token') return;
+  if (recipes.some(recipe => recipe.target === 'line')) return '包含整行效果，不能复制到单个字词。';
+  if (app.snapshot.properties.some(property => !TOKEN_TEMPLATE_PROPERTIES.includes(property))) {
+    return '模板含有单个字词不支持的样式，不能复制到这里。';
+  }
 }

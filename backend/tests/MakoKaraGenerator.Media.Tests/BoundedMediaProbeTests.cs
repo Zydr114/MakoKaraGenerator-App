@@ -52,9 +52,34 @@ public sealed class BoundedMediaProbeTests
             """;
         MediaStreamInfo stream = Assert.Single(FfmpegMediaProbe.ParseFile(json)!.Streams);
         Assert.Equal(90L, stream.DecodedFrameCount);
+        Assert.Null(stream.PacketCount);
+        Assert.Null(stream.ContainerFrameCount);
         Assert.Equal(30_000, stream.FrameRateNumerator);
         Assert.Equal(1001, stream.FrameRateDenominator);
         Assert.True(stream.HasAlpha);
+    }
+
+    [Fact]
+    public void Packet探测不将封包数或容器头帧数混报为实际解码帧数()
+    {
+        const string packetOnlyJson = """
+            {"streams":[{"codec_type":"video","codec_name":"h264","width":320,"height":180,
+            "r_frame_rate":"30/1","duration":"1.000","pix_fmt":"yuv420p","nb_frames":"30","nb_read_packets":"30"}],
+            "format":{"duration":"1.000","format_name":"mov,mp4,m4a,3gp,3g2,mj2"}}
+            """;
+        MediaStreamInfo packetStream = Assert.Single(FfmpegMediaProbe.ParseFile(packetOnlyJson)!.Streams);
+        Assert.Null(packetStream.DecodedFrameCount);
+        Assert.Equal(30L, packetStream.PacketCount);
+        Assert.Equal(30L, packetStream.ContainerFrameCount);
+
+        const string damagedJson = """
+            {"streams":[{"codec_type":"video","codec_name":"h264","width":320,"height":180,
+            "r_frame_rate":"30/1","duration":"1.000","pix_fmt":"yuv420p","nb_frames":"30","nb_read_packets":"30","nb_read_frames":"29"}],
+            "format":{"duration":"1.000","format_name":"mov,mp4,m4a,3gp,3g2,mj2"}}
+            """;
+        MediaStreamInfo damagedStream = Assert.Single(FfmpegMediaProbe.ParseFile(damagedJson)!.Streams);
+        Assert.Equal(29L, damagedStream.DecodedFrameCount);
+        Assert.Equal(30L, damagedStream.PacketCount);
     }
 
     [Fact]

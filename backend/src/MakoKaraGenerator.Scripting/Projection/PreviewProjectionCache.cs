@@ -74,7 +74,26 @@ public sealed class PreviewProjectionCache
         var cache = Active.Value?.Cache;
         if (!ReferenceEquals(cache?._timeline, timeline)) cache = null;
         if (cache != null && cache._indexes.TryGetValue((binding, subscription), out var index)) return index;
-        var created = new TimelineIndex(timeline.Events.Where(scope.Matches), cancellationToken: token);
+        IEnumerable<TimelineEvent> matched;
+        if (subscription is SourceSubscription.BoundSources && binding is EffectBinding.Lines or EffectBinding.Tokens)
+        {
+            var eventIndexes = timeline.Indexes;
+            List<TimelineEvent> filtered = new(eventIndexes.AudioEvents.Length + 32);
+            foreach (var tick in eventIndexes.AudioEvents) filtered.Add(tick);
+            foreach (var lineId in scope.LineIds)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!eventIndexes.EventsByLineId.TryGetValue(lineId, out var lineEvents)) continue;
+                foreach (var evt in lineEvents)
+                    if (scope.Matches(evt)) filtered.Add(evt);
+            }
+            matched = filtered;
+        }
+        else
+        {
+            matched = timeline.Events.Where(scope.Matches);
+        }
+        var created = new TimelineIndex(matched, cancellationToken: token);
         // Array-backed bindings compare by reference and would grow across generations.
         if (cache != null && cache._indexes.Count < 16 && binding is EffectBinding.Project or EffectBinding.Branch or EffectBinding.Node)
             cache._indexes.Add((binding, subscription), created);

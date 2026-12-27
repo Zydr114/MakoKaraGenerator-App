@@ -1,5 +1,7 @@
 import { memo, useEffect, useMemo, useRef, type MouseEvent } from 'react';
+import { lineTimingStatus, type LineTimingContext, type LineTimingStatus } from './timing-guide';
 import { useLyricDrag } from './useLyricDrag';
+import { extendLineMarks } from './edit-selection';
 import { PerformerDots } from './PerformersPopover';
 import type { PerformerMarkers } from '../model/performers';
 import type { PerformerDto, TimingStatus } from '../../protocol';
@@ -17,6 +19,16 @@ export interface LineNote {
   extra?: string;
 }
 
+interface LineItem {
+  id: string;
+  line: EditorLine;
+  index: number;
+  editing: boolean;
+  status: LineTimingStatus | undefined;
+  note: LineNote | undefined;
+  people: readonly PerformerDto[] | undefined;
+}
+
 /** 行高固定（两行文字），长列表按它虚拟滚动；行间距与 collections.css 的 .list 一致。 */
 const ROW = 50;
 const GAP = 2;
@@ -28,6 +40,7 @@ const GAP = 2;
  */
 export const LineList = memo(function LineList(props: {
   lines: readonly EditorLine[];
+  timing?: LineTimingContext;
   selectedLineId?: string | undefined;
   marked: ReadonlySet<string>;
   performerMarkers: PerformerMarkers;
@@ -43,7 +56,21 @@ export const LineList = memo(function LineList(props: {
   const container = useRef<HTMLDivElement>(null);
   const drag = useLyricDrag(props.lines, !!props.dragSelect);
   const { lines, notes, multi, marked } = props;
-  const rows = useMemo(() => lines.map((line, index) => ({ id: line.id, line, index })), [lines]);
+  // GridList 按 item 身份复用内容。换句或收尾时只更新受影响的行，避免同步重建整首歌词。
+  const items = useMemo(() => new WeakMap<EditorLine, LineItem>(), [multi, props.onAssignPerformers]);
+  const editingId = props.highlightCurrentLine === false ? undefined : props.selectedLineId;
+  const rows = useMemo(() => lines.map((line, index) => {
+    const status = lineTimingStatus(line, props.timing);
+    const editing = line.id === editingId;
+    const note = notes?.get(line.id);
+    const people = props.performerMarkers.lines.get(line.id);
+    const prev = items.get(line);
+    if (prev && prev.index === index && prev.status === status && prev.editing === editing && prev.people === people &&
+      prev.note?.time === note?.time && prev.note?.extra === note?.extra) return prev;
+    const row = { id: line.id, line, index, status, editing, note, people };
+    items.set(line, row);
+    return row;
+  }), [lines, props.timing, editingId, notes, props.performerMarkers.lines, items]);
 
   // 选中的行不在视野里时滚过去（虚拟滚动时不在视野里的行没有渲染，按行高算位置）。
   useEffect(() => {
@@ -79,12 +106,23 @@ export const LineList = memo(function LineList(props: {
   };
 
   const beginSelection = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!props.dragSelect || !(event.target instanceof Element) || event.target.closest('button, input')) return;
+    if (event.button !== 0 || event.pointerType === 'touch' || !(event.target instanceof Element) || event.target.closest('button, input')) return;
     const list = container.current?.querySelector<HTMLElement>('.list');
     const first = event.target.closest<HTMLElement>('[data-line-id]')?.dataset.lineId;
     if (!first || !list) return;
-    const start = lines.findIndex(line => line.id === first);
-    let previous = start;
+    const index = lines.findIndex(line => line.id === first);
+    const anchor = event.shiftKey && !multi ? lines.findIndex(line => line.id === props.selectedLineId) : -1;
+    const start = anchor >= 0 ? anchor : index;
+    const extra = event.ctrlKey || event.metaKey ? marked : undefined;
+    if (anchor >= 0 && index >= 0) {
+      // 受控 GridList 重建后丢失内部锚点。沿用舞台的当前行，防止 Shift 只勾到两端。
+      event.preventDefault();
+      event.stopPropagation();
+      drag.consumed.current = true;
+      props.onMark(extendLineMarks(lines, start, index, extra));
+    }
+    if (!props.dragSelect) return;
+    let previous = index;
     drag.start(event, list, (hit, _, y) => {
       const row = hit.closest<HTMLElement>('[data-line-id]');
       const pos = y + list.scrollTop - list.getBoundingClientRect().top;
@@ -92,9 +130,7 @@ export const LineList = memo(function LineList(props: {
         : Math.max(0, Math.min(lines.length - 1, Math.floor((pos - 4) / (ROW + GAP))));
       if (end === previous || end < 0) return;
       previous = end;
-      const ids = new Set(event.ctrlKey || event.metaKey ? marked : []);
-      for (let i = Math.min(start, end); i <= Math.max(start, end); i++) ids.add(lines[i]!.id);
-      props.onMark(ids);
+      props.onMark(extendLineMarks(lines, start, end, extra));
     });
   };
 
@@ -112,18 +148,18 @@ export const LineList = memo(function LineList(props: {
         selectedKeys={selectedKeys}
         onSelectionChange={change}
         rowSize={ROW}
-        rowClassName={(r) => cls('line-row', props.highlightCurrentLine !== false && r.line.id === props.selectedLineId && 'editing',
-          !r.line.status || r.line.status === 'missing' ? 'untimed' : undefined)}
+        rowClassName={(r) => cls('line-row', r.editing && 'editing',
+          !r.status || r.status === 'missing' ? 'untimed' : undefined)}
       >
-        {(r, state) => <LineRow people={props.performerMarkers.lines.get(r.id)} line={r.line} index={r.index} note={notes?.get(r.id)}
+        {(r, state) => <LineRow people={r.people} line={r.line} status={r.status} index={r.index} note={r.note}
           checked={multi ? state.isSelected : undefined} onAssign={props.onAssignPerformers} />}
       </List>
     </div>
   );
 });
 
-function LineRow(props: { people: readonly PerformerDto[] | undefined; line: EditorLine; index: number; note?: LineNote | undefined; checked: boolean | undefined; onAssign?: ((line: EditorLine, index: number, anchor: HTMLElement) => void) | undefined }) {
-  const { line, note } = props;
+function LineRow(props: { status: LineTimingStatus | undefined; people: readonly PerformerDto[] | undefined; line: EditorLine; index: number; note?: LineNote | undefined; checked: boolean | undefined; onAssign?: ((line: EditorLine, index: number, anchor: HTMLElement) => void) | undefined }) {
+  const { line, note, status } = props;
   const time = note?.time ?? (line.startUs !== undefined ? formatTime(line.startUs) : '未打轴');
   return (
     <span className="ll" data-line-id={line.id}>
@@ -148,17 +184,37 @@ function LineRow(props: { people: readonly PerformerDto[] | undefined; line: Edi
           {line.text || '（空行）'}
         </span>
         <span className="ll-sub">
-          <span className="ll-note">{note?.extra}</span>
+          <span className="ll-note">
+            {(status === 'open' || status === 'ending' || status === 'recovering' || status === 'incomplete') &&
+              <span className="ll-progress">{STATUS_TEXT[status]}</span>}
+            {note?.extra}
+          </span>
           <span className="ll-time">{time}</span>
         </span>
       </span>
-      {line.status && !note?.time ? <StatusIcon status={line.status} /> : <span className="status-icon" />}
+      {status && !note?.time ? <StatusIcon status={status} /> : <span className="status-icon" />}
     </span>
   );
 }
 
 /** 时间状态图标（整体设计 §5.2）：已确认／已修改、估算或导入、未打轴、无效；悬停显示文字。 */
-const STATUS_ICON: Record<TimingStatus, { icon: IconName; filled?: boolean; tone: 'ok' | 'warn' | 'error' | 'none' }> = {
+const STATUS_TEXT: Record<LineTimingStatus, string> = {
+  ...TIMING_STATUS_TEXT,
+  incomplete: '时间待补',
+  open: '打轴中',
+  ending: '待收尾',
+  recovering: '待补打',
+  importedReady: '导入 · 时间完整',
+  following: '跟随主歌词',
+};
+
+const STATUS_ICON: Record<LineTimingStatus, { icon: IconName; filled?: boolean; tone: 'ok' | 'warn' | 'error' | 'none' }> = {
+  incomplete: { icon: 'pending', tone: 'warn' },
+  open: { icon: 'schedule', tone: 'warn' },
+  ending: { icon: 'schedule', tone: 'warn' },
+  recovering: { icon: 'settings_backup_restore', tone: 'warn' },
+  importedReady: { icon: 'check_circle', tone: 'ok' },
+  following: { icon: 'link', tone: 'none' },
   confirmed: { icon: 'check_circle', filled: true, tone: 'ok' },
   edited: { icon: 'check_circle', filled: true, tone: 'ok' },
   estimated: { icon: 'contrast', tone: 'warn' },
@@ -167,8 +223,8 @@ const STATUS_ICON: Record<TimingStatus, { icon: IconName; filled?: boolean; tone
   invalid: { icon: 'error', filled: true, tone: 'error' },
 };
 
-export function StatusIcon(props: { status: TimingStatus; className?: string }) {
-  const text = TIMING_STATUS_TEXT[props.status];
+export function StatusIcon(props: { status: LineTimingStatus; className?: string }) {
+  const text = STATUS_TEXT[props.status];
   const { icon, filled, tone } = STATUS_ICON[props.status];
   return (
     <span className={cls('status-icon', `tone-${tone}`, props.className)} title={text} role="img" aria-label={text}>
@@ -181,17 +237,4 @@ export function StatusIcon(props: { status: TimingStatus; className?: string }) 
 export function StatusTag(props: { status: TimingStatus }) {
   const { tone } = STATUS_ICON[props.status];
   return <Tag tone={tone === 'none' ? 'neutral' : tone}>{TIMING_STATUS_TEXT[props.status]}</Tag>;
-}
-
-/** 列表底部的统计：已确认（含已修改）、估算或导入、未打轴、无效。 */
-export function statusCounts(lines: readonly EditorLine[]): { ok: number; partial: number; missing: number; invalid: number } {
-  const counts = { ok: 0, partial: 0, missing: 0, invalid: 0 };
-  for (const line of lines) {
-    const tone = line.status ? STATUS_ICON[line.status].tone : 'none';
-    if (tone === 'ok') counts.ok++;
-    else if (tone === 'warn') counts.partial++;
-    else if (tone === 'error') counts.invalid++;
-    else counts.missing++;
-  }
-  return counts;
 }

@@ -2,26 +2,32 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
-  type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ReactElement,
   type RefObject,
 } from 'react';
 import type { LyricBeatTarget, LyricTimingTarget, PerformerDto, ProjectEditCommand, RubyAnnotation, RubyTextSegment, TimingStatus } from '../../protocol';
 import type { AudioController, AudioState } from '../audio/audio-controller';
-import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
+import { isTimed, timeEditProblem, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
 import { nudgedRange, rubyOf, segmentTarget, selectedSegment, stampedEnd, stampedStart, type TimeRange } from '../model/ruby-segments';
-import { formatTime, fromLyricTime, parseTime, toMicros } from '../model/time';
+import { formatEditableTime, formatTime, fromLyricTime, parseTime, toMicros } from '../model/time';
 import { graphemes } from '../model/token-segments';
 import { isContentToken, type TokenKind } from '../model/token-semantics';
-import type { ScrollMode } from '../phonetics/timing-preferences';
+import type { ScrollMode, TimingPreferences, TimingActionId } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
+import { applyWithUndo } from '../session/undo-action';
+import { clearTiming } from './clear-timing';
 import { Button, IconButton } from '../ui/Button';
+import { InlineLineEditor } from './InlineLineEditor';
 import { cls } from '../ui/cls';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
@@ -37,6 +43,8 @@ import { useLyricDrag } from './useLyricDrag';
 import { linePerformerScope, type PerformerMarkers } from '../model/performers';
 import { PerformerDots, type OpenPerformerEntry } from './PerformersPopover';
 import { StatusIcon } from './LineList';
+import { lineTimingStatus, type LineTimingContext, type LineTimingStatus } from './timing-guide';
+import { TimingCue } from './TimingCue';
 import type { RecoveringState } from './beat-recorder';
 import {
   buildTimedLineEntries,
@@ -50,6 +58,7 @@ import {
   type TimedLineEntry,
 } from './stage-wipe-engine';
 import {
+  timingKeyLabels,
   beatKeyOf,
   beatDisplayTime,
   firstBeatSelectionForLine,
@@ -127,8 +136,16 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   scrollMode: ScrollMode;
   stageFontSize: number;
   showNextBeatHint?: boolean;
+  pausedCue?: React.ReactNode;
+  finishedId?: string | null;
+  repairing?: boolean;
+  selectedEstimate?: boolean;
+  onAddLyrics?: (mode: 'paste' | 'import') => void;
   holdToClose?: boolean;
+  keymapOverrides?: TimingPreferences['keymapOverrides'];
+  tagOffsetMs?: number;
   openBeat: LyricBeatTarget | null;
+  timing?: LineTimingContext;
   recovering?: RecoveringState | null;
   unannotatedTokenIds?: ReadonlySet<string> | undefined;
   onSelect: (selection: Selection) => void;
@@ -161,6 +178,14 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     stageRootRef,
   } = props;
 
+  const keyText = (action: TimingActionId) => timingKeyLabels(action, props.keymapOverrides).join('/');
+  const [hideCue, setHideCue] = useState(() => {
+    try { return localStorage.getItem('mako.lyrics.hideTimingCue') === '1'; } catch { return false; }
+  });
+  const changeCue = (hidden: boolean) => {
+    setHideCue(hidden);
+    try { localStorage.setItem('mako.lyrics.hideTimingCue', hidden ? '1' : '0'); } catch { /* 仅保存在当前工作区。 */ }
+  };
   const scrollRef = useRef<HTMLDivElement>(null);
   const { editTokens, setEditTokens } = props;
   const [menu, setMenu] = useState<StageMenu | null>(null);
@@ -182,17 +207,39 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   }, [state.branchId, state.branches, state.linesByBranch, state.lines, state.primaryBranchId]);
 
   const selectedLineId = state.selection?.lineId;
+  // 仅响应已激活的歌词页签。延迟挂载期间已转到输入框、弹窗等控件时不抢焦点。
+  useLayoutEffect(() => {
+    if (document.activeElement?.matches('[data-page="lyrics"][aria-current="page"]')) {
+      stageRootRef.current?.focus({ preventScroll: true });
+    }
+  }, [stageRootRef]);
   const selectedTokenId = state.selection?.tokenId;
   const selectedSegmentId = state.selection?.segmentId;
   const selectedLineIndex = selectedLineId ? state.lines.findIndex((l) => l.id === selectedLineId) : -1;
   const selectedLine = selectedLineIndex >= 0 ? state.lines[selectedLineIndex] : undefined;
   const openBeatKey = openBeat ? beatKeyOf(openBeat) : null;
+  // 开拍时写入光标已前进。跨句的末拍尚未收尾，视线应留在这一拍，下一拍仍可直接按键。
+  const endingLine = mode === 'timing' && !recovering && openBeat && openBeat.lineId !== selectedLineId ? openBeat : null;
+  // 左栏整句选择的下一拍是本句首个有效字。长句折行时让它进入视野，精调和清除仍针对整句。
+  const firstBeatId = mode === 'timing' && selectedLine && !selectedTokenId && !openBeat && !marked.size &&
+    props.timing?.needsWordTimes !== false ? firstBeatSelectionForLine(selectedLine).tokenId : undefined;
+  const displayLineId = endingLine?.lineId ?? selectedLineId;
+  const displayTokenId = endingLine?.tokenId ?? selectedTokenId ?? firstBeatId;
+  // 回听时上一拍仍是后续落笔的起点，但舞台必须突出用户要补打的那一拍。
+  const liveBeat = recovering ? null : openBeat;
 
   const audioPlaying = useObservableSelector<AudioState | undefined, boolean>(
     audio?.state$ ?? NOOP_SOURCE,
     (s) => !!s?.playing,
   );
 
+  const playingRange = useObservableSelector<AudioState | undefined, boolean>(
+    audio?.state$ ?? NOOP_SOURCE, s => !!s?.playing && s.rangeEndUs !== undefined,
+  );
+  const audition = playingRange && !openBeat && !recovering;
+  const footerTarget = recovering ? '待补打' : endingLine ? '下一句' : !liveBeat ? undefined
+    : liveBeat.tokenId !== selectedTokenId || liveBeat.segmentId !== selectedSegmentId ? '下一拍'
+    : audioPlaying ? '正在记录' : '待收尾';
   // Keep refs for zero-React-render rAF wipe loop.
   const linesRef = useRef(state.lines);
   linesRef.current = state.lines;
@@ -207,9 +254,6 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   scrollModeRef.current = scrollMode;
   const openBeatRef = useRef(openBeat);
   openBeatRef.current = openBeat;
-  const recoveringRef = useRef(recovering ?? null);
-  recoveringRef.current = recovering ?? null;
-  const recoverBannerRef = useRef<HTMLSpanElement | null>(null);
 
   const activeSingingLineIdRef = useRef<string | null>(null);
   const lastScrollTargetRef = useRef<{ top: number; at: number } | null>(null);
@@ -358,9 +402,25 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     container.scrollTo({ top: clamped, behavior: smooth ? 'smooth' : 'auto' });
   }, [registry]);
 
+  // 缩放或分隔栏变化时，padding 和可视高度都会改变。只校正当前可见目标，不移动播放头和选区。
+  const realignStage = useEffectEvent(() => {
+    if (drag.active.current || mode !== 'timing' || scrollMode === 'free') return;
+    const singing = scrollMode === 'follow' && audioPlaying && !openBeat && !recovering
+      ? activeSingingLineIdRef.current : null;
+    if (singing) scrollTargetToCenter(singing, false);
+    else if (displayLineId) scrollTargetToCenter(displayLineId, false, displayTokenId);
+  });
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (mode !== 'timing' || scrollMode === 'free' || !container || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => realignStage());
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [mode, scrollMode]);
+
   // 合并同帧滚动计算到 rAF 中，避免 React commit 后立刻同步 getBoundingClientRect 触发强制回流。
   useEffect(() => {
-    if (!selectedLineId || drag.active.current) return;
+    if (!selectedLineId || !displayLineId || drag.active.current) return;
     if (mode === 'edit') {
       const row = registry.getLine(selectedLineId)?.rowEl;
       const target = selectedTokenId ? findTokenElement(selectedLineId, selectedTokenId) : undefined;
@@ -372,7 +432,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     pendingScrollRafRef.current = requestAnimationFrame(() => {
       pendingScrollRafRef.current = 0;
       if (drag.active.current) return;
-      scrollTargetToCenter(selectedLineId, true, selectedTokenId);
+      scrollTargetToCenter(displayLineId, true, displayTokenId);
     });
     return () => {
       if (pendingScrollRafRef.current) {
@@ -380,7 +440,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         pendingScrollRafRef.current = 0;
       }
     };
-  }, [mode, selectedLineId, selectedTokenId, openBeatKey, scrollMode, scrollTargetToCenter, registry]);
+  }, [mode, selectedLineId, selectedTokenId, displayLineId, displayTokenId, openBeatKey, scrollMode, scrollTargetToCenter, registry]);
 
   // 增量 O(activeLines) 扫字引擎：只访问活跃区间/跨界/脏行，暂停且无变化时自动停转零空转。
   useEffect(() => {
@@ -444,23 +504,6 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       const a = audioRef.current;
       const playing = !!a?.playing;
       const us = a ? a.playheadUs() : 0;
-      const rec = recoveringRef.current;
-      const recEl = recoverBannerRef.current;
-
-      if (rec && recEl) {
-        const ready = !rec.hasPrior || us > rec.readyAtUs;
-        const nextState = !playing ? 'paused' : ready ? 'ready' : 'waiting';
-        if (recEl.dataset.recState !== nextState) {
-          recEl.dataset.recState = nextState;
-          recEl.textContent =
-            nextState === 'paused'
-              ? '已撤回 · 按 Space 回听后补打'
-              : nextState === 'ready'
-                ? '回听就位 · 可按 J/K 补打'
-                : '回听中 · 等上一拍起后补打';
-        }
-      }
-
       const dirty = dirtyLineIdsRef.current;
       const timeChanged = us !== lastUs;
       const forceAll = needsPaintRef.current;
@@ -515,7 +558,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         }
       }
 
-      if (playing || rec || dirty.size > 0 || needsPaintRef.current) {
+      if (playing || dirty.size > 0 || needsPaintRef.current) {
         frame = requestAnimationFrame(tick);
       }
     };
@@ -537,7 +580,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       unsubReset?.();
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [mode, audio, audioPlaying, recovering, scrollTargetToCenter, registry]);
+  }, [mode, audio, audioPlaying, scrollTargetToCenter, registry]);
 
   const handleGhostDoubleClick = useCallback(
     async (ghost: GhostCompanion) => {
@@ -759,10 +802,10 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       .filter((t) => t.startUs !== undefined)
       .map((t) => ({ type: 'lyrics.clearTokenTime', target: { branchId: line.branchId, lineId: line.id, tokenId: t.id } }));
     if (edits.length === 0) return;
-    const res = await session.applyEdits(edits);
+    const res = await applyWithUndo(session, edits);
     if (res.applied > 0) {
       setEditTokens(null);
-      toast(`已清除 ${res.applied} 个词元的时间`);
+      toast(`已清除 ${res.applied} 处时间${res.batches > 1 ? `（${res.batches} 条历史）` : ''}`, res.undo);
     }
   };
 
@@ -777,10 +820,10 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         segments: [],
       }));
     if (edits.length === 0) return;
-    const res = await session.applyEdits(edits);
+    const res = await applyWithUndo(session, edits);
     if (res.applied > 0) {
       setEditTokens(null);
-      toast(`已清除 ${res.applied} 处注音`);
+      toast(`已清除 ${res.applied} 处注音${res.batches > 1 ? `（${res.batches} 条历史）` : ''}`, res.undo);
     }
   };
 
@@ -834,7 +877,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       {hasTokenSelection ? '词元操作' : '行操作'} · 右键 / J
     </Button>
   );
-  const focusLineIndex = selectedLineIndex >= 0 ? selectedLineIndex : 0;
+  const focusLineIndex = Math.max(0, endingLine ? state.lines.findIndex(l => l.id === endingLine.lineId) : selectedLineIndex);
 
   // 将编辑模式多选词元按行拆分，避免单行改动波及全部行；打轴模式恒为 undefined。
   const editTokensByLine = useMemo(() => {
@@ -915,28 +958,52 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
 
   const handleCommitInlineEdit = useCallback(
     async (line: EditorLine, nextText: string) => {
-      if (nextText !== line.text) {
-        await session.command({
-          type: 'lyrics.setLineText',
-          target: { branchId: line.branchId, lineId: line.id },
-          text: nextText,
-        });
-      }
-      onInlineEditLineRef.current(null);
+      const { projectRevision } = session.state.summary;
+      const result = await session.command({
+        type: 'lyrics.setLineText',
+        target: { branchId: line.branchId, lineId: line.id },
+        text: nextText,
+      }, {
+        retryKey: JSON.stringify(['lyrics.setLineText', line.branchId, line.id]),
+        guard: rev => rev === projectRevision && session.state.branchId === line.branchId &&
+          session.state.lines.find(l => l.id === line.id)?.text === line.text && !session.state.summary.isReadOnly,
+      });
+      return !!result;
     },
     [session],
   );
 
   const canSetPerformers = session.supportsCommand('lyrics.setPerformers');
   const canSetLineText = session.supportsCommand('lyrics.setLineText');
+  // 连打时同一行的按下、抬起和异步回执都可能刷新画布。复用未参与操作的行，
+  // 免去逐拍创建全曲的 JSX 和比较每行的所有回调。行对象不可变，按引用弱缓存。
+  const idleRows = useMemo(() => new WeakMap<EditorLine, ReactElement<ComponentProps<typeof StageLineRow>>>(), [
+    canSetPerformers, canSetLineText, unannotatedTokenIds, registry, handleRowClickSelect, handleTokenSelect,
+    handleTokenOpenRuby, handleOpenLinePerformers, handleStartInlineEdit, handleCancelInlineEdit,
+    handleCommitInlineEdit, handleGhostDoubleClick,
+  ]);
   const hideSingleTokenSelection = mode === 'edit' && (marked.size > 0 || !!editTokens);
+  const emptyTrack = !state.lines.length && state.branches && state.branches.length > 1
+    ? state.branches.find(b => b.id === state.branchId)?.name : undefined;
 
   return (
     <div
-      className={cls('lyrics-stage-shell', `mode-${mode}`, openBeat && 'has-open-beat', !showNextBeatHint && 'hide-next-beat-hint')}
+      className={cls('lyrics-stage-shell', `mode-${mode}`, liveBeat && 'has-open-beat', audition && 'is-auditioning', !showNextBeatHint && 'hide-next-beat-hint')}
       style={{ '--stage-fs': `${stageFontSize}px` } as CSSProperties}
       ref={stageRootRef}
+      id="lyrics-stage"
+      role="region"
+      aria-label={mode === 'timing' ? '歌词打轴舞台' : '歌词编辑舞台'}
+      tabIndex={-1}
     >
+      {mode === 'timing' && (!props.repairing || audioPlaying || recovering || openBeat) && !hideCue && state.lines.length > 0 && (!state.summary?.isReadOnly || !audioPlaying) && (
+        <TimingCue lines={state.lines} selection={state.selection} playing={audioPlaying}
+          finishedId={props.repairing ? null : props.finishedId}
+          audition={audition && props.repairing ? 'range' : audition} audio={audio}
+          staticLine={props.timing?.needsWordTimes === false}
+          open={openBeat} recovering={recovering ?? null} hold={holdToClose} keys={props.keymapOverrides}
+          offset={props.tagOffsetMs ?? 0} idle={props.pausedCue} onHide={() => changeCue(true)} />
+      )}
       <div
         className="lyrics-stage-scroll"
         ref={scrollRef}
@@ -952,20 +1019,40 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         {state.lines.length === 0 ? (
           <div className="stage-empty">
             <Icon name="lyrics" className="stage-empty-ic" />
-            <h3>当前来源还没有歌词</h3>
-            <p className="faint">从左栏导入或粘贴歌词，也可以在「全文快编」里直接输入。</p>
+            <h3>{emptyTrack ? `「${emptyTrack}」还没有歌词` : audio ? '已有音频，还缺歌词' : '当前来源还没有歌词'}</h3>
+            {state.summary?.isReadOnly ? <p>当前工程只读，请从左上角的工程菜单关闭并打开可编辑的工程。</p> : <>
+              <p>{emptyTrack ? '可以添加文字，或在左上角切换歌词轨。' :
+                audio ? '可以先试听，再添加要跟唱的文字。' : '可以先整理文字，稍后选择音频。'}</p>
+              {props.onAddLyrics && state.branches && <div className="stage-empty-actions">
+                {session.supportsCommand('lyrics.appendText') &&
+                  <Button variant="filled" icon="content_paste" onPress={() => props.onAddLyrics?.('paste')}>粘贴歌词</Button>}
+                {session.supportsCommand('lyrics.importAsset') &&
+                  <Button variant="tonal" icon="upload_file" onPress={() => props.onAddLyrics?.('import')}>导入文件</Button>}
+              </div>}
+            </>}
           </div>
         ) : (
           <div className="stage-track">
             {state.lines.map((line, lineIndex) => {
               const isSelectedLine = line.id === selectedLineId;
-              const hasOpenBeatLine = openBeat?.lineId === line.id;
+              const hasOpenBeatLine = liveBeat?.lineId === line.id;
               const isMarked = marked.has(line.id);
               const relPos = mode === 'timing'
                 ? (lineIndex < focusLineIndex ? 'past' : lineIndex > focusLineIndex ? 'future' : 'current')
                 : undefined;
-
-              return (
+              const timeStatus = lineTimingStatus(line, props.timing);
+              const ghosts = ghostMap.get(line.id);
+              const linePerformers = props.performerMarkers.lines.get(line.id);
+              const tokenPerformerColors = props.performerMarkers.tokenColorsByLine.get(line.id);
+              const idle = mode === 'timing' && !isSelectedLine && !hasOpenBeatLine && !isMarked &&
+                !editTokensByLine && inlineEditingLineId !== line.id && !(menu?.kind === 'ruby' && menu.lineId === line.id);
+              const cached = idle && idleRows.get(line);
+              if (cached && cached.props.lineIndex === lineIndex && cached.props.relPos === relPos &&
+                cached.props.timeStatus === timeStatus && cached.props.ghosts === ghosts &&
+                cached.props.linePerformers === linePerformers && cached.props.tokenPerformerColors === tokenPerformerColors) {
+                return cached;
+              }
+              const row = (
                 <StageLineRow
                   key={line.id}
                   line={line}
@@ -973,19 +1060,21 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
                   mode={mode}
                   isSelectedLine={isSelectedLine}
                   hasOpenBeatLine={hasOpenBeatLine}
+                  timeStatus={timeStatus}
                   relPos={relPos}
                   isMarked={isMarked}
                   bulkMarkCount={isMarked && marked.size > 1 ? marked.size : 0}
                   isLineOnlySelected={mode === 'edit' && !marked.size && isSelectedLine && !selectedTokenId}
+                  firstBeatId={isSelectedLine && audio && !state.summary?.isReadOnly ? firstBeatId : undefined}
                   selectedTokenId={isSelectedLine && !hideSingleTokenSelection ? selectedTokenId : undefined}
                   selectedSegmentId={isSelectedLine && !hideSingleTokenSelection ? selectedSegmentId : undefined}
-                  openBeatTokenId={hasOpenBeatLine ? openBeat?.tokenId : undefined}
-                  openBeatSegmentId={hasOpenBeatLine ? openBeat?.segmentId : undefined}
+                  openBeatTokenId={hasOpenBeatLine ? liveBeat.tokenId : undefined}
+                  openBeatSegmentId={hasOpenBeatLine ? liveBeat.segmentId : undefined}
                   rubyMenuTokenId={menu?.kind === 'ruby' && menu.lineId === line.id ? menu.tokenId : undefined}
                   isInlineEditing={inlineEditingLineId === line.id}
-                  ghosts={ghostMap.get(line.id)}
-                  linePerformers={props.performerMarkers.lines.get(line.id)}
-                  tokenPerformerColors={props.performerMarkers.tokenColorsByLine.get(line.id)}
+                  ghosts={ghosts}
+                  linePerformers={linePerformers}
+                  tokenPerformerColors={tokenPerformerColors}
                   editLineTokenIds={editTokensByLine?.get(line.id)}
                   unannotatedTokenIds={unannotatedTokenIds}
                   canSetPerformers={canSetPerformers}
@@ -1001,6 +1090,8 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
                   onGhostDoubleClick={handleGhostDoubleClick}
                 />
               );
+              if (idle) idleRows.set(line, row);
+              return row;
             })}
           </div>
         )}
@@ -1010,7 +1101,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         <ContextMenu at={menu.anchor} label="注音操作" onClose={() => setMenu(null)}
           onAction={() => onOpenRubyPopover(menuLine.id, rubyTarget.id, menu.anchor)}>
           <MenuSection title={`第 ${menuLineIndex + 1} 行 · 「${rubyLabel.slice(0, 12).join('')}${rubyLabel.length > 12 ? '…' : ''}」`}>
-            <MenuItem id="ruby" icon="translate" shortcut="F2">编辑注音…</MenuItem>
+            <MenuItem id="ruby" icon="translate" shortcut={keyText('openRubyPopover')}>编辑注音…</MenuItem>
           </MenuSection>
         </ContextMenu>
       )}
@@ -1079,9 +1170,9 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
               <MenuItem id="split" icon="call_split" disabled={!session.supportsCommand('lyrics.resplitLine') &&
                 !(isTimed(single) && session.supportsCommand('lyrics.splitToken'))}>拆开词元</MenuItem>
             )}
-            {single && isContentToken(single) && <MenuItem id="ruby" icon="translate" shortcut="F2">编辑注音…</MenuItem>}
+            {single && isContentToken(single) && <MenuItem id="ruby" icon="translate" shortcut={keyText('openRubyPopover')}>编辑注音…</MenuItem>}
             {selection?.tokens.some(isContentToken) && session.supportsCommand('lyrics.togglePhraseEndHint') && (
-              <MenuItem id="pause" icon="radio_button_unchecked" shortcut={single ? 'L' : ''}>切换停顿</MenuItem>
+              <MenuItem id="pause" icon="radio_button_unchecked" shortcut={single ? keyText('closeBeat') : ''}>切换停顿</MenuItem>
             )}
             <MenuItem id="performers" icon="mic" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>
             {!selection && <MenuItem id="deselect" icon="close">取消多选</MenuItem>}
@@ -1103,7 +1194,9 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       )}
 
       {/* Canvas footer: quick clear line timing + precision editor + live state & concise hints */}
-      {multiple ? (
+      {state.summary?.isReadOnly ? (
+        <footer className="stage-footer">只读工程 · 可选句查看时间{audio && '、试听或预览'}</footer>
+      ) : multiple ? (
         <footer className="stage-footer" aria-label="选区快捷键">
           {menuButton}
           <div className="sf-hints">
@@ -1112,20 +1205,21 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
             <span><kbd>0</kbd> 恢复继承</span>
             <span><kbd>方向键</kbd> 退出多选并移动</span>
             <span><kbd>Esc</kbd> 取消多选</span>
+            <span>多选时 Backspace 不清除时间</span>
           </div>
         </footer>
       ) : <StageFooterBar
         menuButton={menuButton}
         session={session}
         audio={audio}
-        lines={state.lines}
         line={selectedLine}
+        lineNumber={selectedLineIndex + 1}
+        context={footerTarget ?? (props.selectedEstimate ? '按字数估算' : undefined)}
         tokenId={state.selection?.tokenId}
         segmentId={state.selection?.segmentId}
-        openBeat={openBeat}
         holdToClose={holdToClose}
-        recovering={recovering ?? null}
-        recoverBannerRef={recoverBannerRef}
+        keymapOverrides={props.keymapOverrides}
+        onShowCue={hideCue ? () => changeCue(false) : undefined}
         mode={mode}
         onClearLineTiming={() => selectedLine && onClearLineTiming(selectedLine)}
       />}
@@ -1140,10 +1234,12 @@ const StageLineRow = memo(function StageLineRow(props: {
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   isSelectedLine: boolean;
   hasOpenBeatLine: boolean;
+  timeStatus: LineTimingStatus | undefined;
   relPos: 'past' | 'current' | 'future' | undefined;
   isMarked: boolean;
   bulkMarkCount: number;
   isLineOnlySelected: boolean;
+  firstBeatId: string | undefined;
   selectedTokenId: string | undefined;
   selectedSegmentId: string | undefined;
   openBeatTokenId: string | undefined;
@@ -1164,7 +1260,7 @@ const StageLineRow = memo(function StageLineRow(props: {
   onOpenLinePerformers: (line: EditorLine, lineIndex: number, anchor: Element) => void;
   onStartInlineEdit: (lineId: string) => void;
   onCancelInlineEdit: () => void;
-  onCommitInlineEdit: (line: EditorLine, nextText: string) => Promise<void>;
+  onCommitInlineEdit: (line: EditorLine, nextText: string) => Promise<boolean>;
   onGhostDoubleClick: (ghost: GhostCompanion) => Promise<void>;
 }) {
   const {
@@ -1249,7 +1345,7 @@ const StageLineRow = memo(function StageLineRow(props: {
           </button>
           <span className="slg-num">{String(lineIndex + 1).padStart(2, '0')}</span>
         </span>
-        {line.status && <StatusIcon status={line.status} />}
+        {props.timeStatus && <StatusIcon status={props.timeStatus} />}
         <span className="slg-time tnum">{line.startUs !== undefined ? formatTime(line.startUs) : '未打轴'}</span>
         {mode === 'edit' && canSetLineText && (
           <button
@@ -1270,9 +1366,10 @@ const StageLineRow = memo(function StageLineRow(props: {
       <div className="stage-line-main">
         {isInlineEditing ? (
           <InlineLineEditor
-            line={line}
+            key={line.branchId}
+            current={line.text}
             onCommit={(nextText) => props.onCommitInlineEdit(line, nextText)}
-            onCancel={props.onCancelInlineEdit}
+            onClose={props.onCancelInlineEdit}
           />
         ) : line.tokens.length === 0 ? (
           <div className="stage-empty-line faint" lang="ja">
@@ -1298,6 +1395,7 @@ const StageLineRow = memo(function StageLineRow(props: {
                   ruby={meta.ruby}
                   mode={mode}
                   isSelectedToken={isSelectedTok}
+                  firstBeatHint={props.firstBeatId === token.id}
                   selectedSegmentId={isSelectedTok ? selectedSegmentId : undefined}
                   isTokenOpenBeat={isOpenTok && !openBeatSegmentId}
                   openBeatSegmentId={isOpenTok ? openBeatSegmentId : undefined}
@@ -1353,6 +1451,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
   ruby: RubyAnnotation | undefined;
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   isSelectedToken: boolean;
+  firstBeatHint: boolean;
   selectedSegmentId: string | undefined;
   isTokenOpenBeat: boolean;
   openBeatSegmentId: string | undefined;
@@ -1419,7 +1518,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
         data-li={lineIndex}
         data-ti={tokenIndex}
         data-kind="whitespace"
-        title={isPause ? '停顿：前一字需按 L 收尾' : '切分空格'}
+        title={isPause ? '停顿，前一字唱完要收尾' : '切分空格'}
         onClick={(e) => {
           if (mode === 'edit') {
             e.stopPropagation();
@@ -1460,6 +1559,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
 
   // Content token: 3-layer block
   const beatRuby = ruby?.segments.length ? ruby : undefined;
+  const columns = mode === 'timing' && beatRuby && beatRuby.segments.length > 1 ? beatRuby.segments.length : 0;
   const hasOpenRubySeg = !!beatRuby && !!openBeatSegmentId && beatRuby.segments.some((s) => s.id === openBeatSegmentId);
   const hasSegSel = isSelectedToken && !!beatRuby && !!selectedSegmentId;
 
@@ -1468,6 +1568,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
       ref={setContentTokenRef}
       className={cls(
         'stage-tok kind-content',
+        columns > 0 && 'has-beat-columns',
         props.rubyMenuTarget && 'is-ruby-target',
         isLatin && 'is-latin',
         hasNextLatin && 'has-next-latin',
@@ -1480,6 +1581,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
         isPhraseEnd && 'has-phrase-end',
         unannotatedFlag && !ruby && 'is-unannotated-flag',
       )}
+      style={columns ? { gridTemplateColumns: `repeat(${columns}, max-content)` } : undefined}
       data-token-id={token.id}
       onClick={(e) => {
         e.stopPropagation();
@@ -1537,7 +1639,12 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
       </span>
 
       {/* Layer 3: Rhythm / beat & phrase-end indicators */}
-      <span className="st-dots" aria-hidden>
+      <span className="st-dots" aria-hidden onClick={columns && beatRuby ? e => {
+        // 拍点与注音同序。点击间隙也不能冒泡给正文，把选择意外重置为首拍。
+        e.stopPropagation();
+        const segment = beatRuby.segments[[...e.currentTarget.children].findIndex(dot => dot === e.target)];
+        if (segment) props.onSelect({ lineId, tokenId: token.id, segmentId: segment.id });
+      } : undefined}>
         {beatRuby ? (
           beatRuby.segments.map((seg, segIdx) => {
             const segTime = beatDisplayTime(token, beatRuby, segIdx);
@@ -1549,6 +1656,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
                 key={seg.id}
                 timed={segTimed}
                 status={segTime.status ?? seg.timingStatus}
+                selected={(isSelectedToken || props.firstBeatHint) && (selectedSegmentId ? selectedSegmentId === seg.id : segIdx === 0)}
                 isOpen={isSegOpen}
                 isPhraseEnd={isPhraseEnd && isLastSeg}
               />
@@ -1558,6 +1666,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
           <BeatIndicatorDot
             timed={isTimed(token)}
             status={token.status}
+            selected={isSelectedToken || props.firstBeatHint}
             isOpen={isTokenOpenBeat}
             isPhraseEnd={isPhraseEnd}
           />
@@ -1568,6 +1677,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
 });
 
 function BeatIndicatorDot(props: {
+  selected: boolean;
   timed: boolean;
   status: TimingStatus | undefined;
   isOpen: boolean;
@@ -1575,7 +1685,10 @@ function BeatIndicatorDot(props: {
 }) {
   const { timed, status, isOpen, isPhraseEnd } = props;
   if (isOpen) {
-    return <span className="st-dot dot-live" title="正在打的拍：J/K 打下一拍，长按松手或按 L 收尾">●</span>;
+    return <span className="st-dot dot-live" title="正在记录这一拍">●</span>;
+  }
+  if (props.selected && !timed && status !== 'invalid') {
+    return <span className="st-dot dot-next" title={isPhraseEnd ? '下一拍，唱完收尾' : '下一拍'}>{isPhraseEnd ? '◎' : '▲'}</span>;
   }
   if (status === 'invalid') {
     return <span className="st-dot dot-invalid" title="时间无效">!</span>;
@@ -1588,81 +1701,15 @@ function BeatIndicatorDot(props: {
     );
   }
   if (isPhraseEnd) {
-    if (timed && (status === 'edited' || status === 'confirmed')) {
-      return <span className="st-dot dot-closed" title="已收尾">✓</span>;
+    if (timed && status !== 'missing') {
+      return <span className="st-dot dot-closed" title={status === 'imported' ? '已导入收尾时间' : '已收尾'}>✓</span>;
     }
-    return <span className="st-dot dot-phrase-hint" title="此处按 L 收尾">○</span>;
+    return <span className="st-dot dot-phrase-hint" title="此处唱完要收尾">○</span>;
   }
   if (!timed) {
     return <span className="st-dot dot-untimed" title="待打拍">▸</span>;
   }
   return <span className="st-dot dot-timed" title="已打轴">•</span>;
-}
-
-/** 行内原地正文输入框（编辑模式双击行号 / Ctrl+Enter）。 */
-function InlineLineEditor(props: {
-  line: EditorLine;
-  onCommit: (text: string) => Promise<void>;
-  onCancel: () => void;
-}) {
-  const [text, setText] = useState(props.line.text);
-  const [busy, setBusy] = useState(false);
-
-  const commit = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await props.onCommit(text);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      void commit();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      props.onCancel();
-    }
-  };
-
-  return (
-    <div className="stage-inline-editor">
-      <input
-        type="text"
-        className="sie-input"
-        value={text}
-        disabled={busy}
-        autoFocus
-        aria-label="修改本行歌词正文"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      <Button variant="filled" size="sm" isDisabled={busy} onPress={() => void commit()}>
-        保存
-      </Button>
-      <Button variant="text" size="sm" isDisabled={busy} onPress={props.onCancel}>
-        取消
-      </Button>
-    </div>
-  );
-}
-
-/** 解析拍点目标的人类可读短标签（如单字“消”或注音拍“ふ”）。 */
-function resolveBeatLabel(lines: readonly EditorLine[], target: LyricBeatTarget | null): string | undefined {
-  if (!target) return undefined;
-  const line = lines.find((l) => l.id === target.lineId);
-  const tok = line?.tokens.find((t) => t.id === target.tokenId);
-  if (!line || !tok) return undefined;
-  if (target.segmentId) {
-    const ruby = rubyOf(line, tok.id);
-    const seg = ruby?.segments.find((s) => s.id === target.segmentId);
-    if (seg) return `${tok.text}[${seg.text}]`;
-  }
-  return tok.text;
 }
 
 /** 同步检查当前工程会话是否正有命令执行或读模型同步中，避免基于过期时间数据提交重复绝对时间。 */
@@ -1710,18 +1757,20 @@ const StageFooterBar = memo(function StageFooterBar(props: {
   menuButton: React.ReactNode;
   session: EditorSession;
   audio: AudioController | null;
-  lines: readonly EditorLine[];
   line: EditorLine | undefined;
+  lineNumber: number;
+  context: string | undefined;
   tokenId?: string | undefined;
   segmentId?: string | undefined;
-  openBeat: LyricBeatTarget | null;
   holdToClose: boolean;
-  recovering: RecoveringState | null;
-  recoverBannerRef: RefObject<HTMLSpanElement | null>;
+  keymapOverrides: TimingPreferences['keymapOverrides'] | undefined;
+  onShowCue: (() => void) | undefined;
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   onClearLineTiming: () => void;
 }) {
-  const { session, audio, lines, line, openBeat, holdToClose, recovering, recoverBannerRef, mode, onClearLineTiming } = props;
+  const { session, audio, line, holdToClose, mode, onClearLineTiming } = props;
+  const keyText = (action: TimingActionId) => timingKeyLabels(action, props.keymapOverrides).join('/');
+  const clearTarget = mode === 'timing' && line ? `第 ${props.lineNumber} 句` : '本行';
   const busy = useDelayedBusy(session);
   const token = line && props.tokenId ? line.tokens.find((t) => t.id === props.tokenId) : undefined;
   const selectedSeg = line && token && props.segmentId ? selectedSegment(line, { lineId: line.id, tokenId: token.id, segmentId: props.segmentId }) : undefined;
@@ -1737,6 +1786,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
   };
   const guardedClearLine = () => {
     if (isSessionTimingBusy(session)) return;
+    resumeFromTimeEditor();
     onClearLineTiming();
   };
 
@@ -1744,26 +1794,14 @@ const StageFooterBar = memo(function StageFooterBar(props: {
     ? beatDisplayTime(token!, selectedSeg.ruby, selectedSeg.index).startUs
     : token?.startUs ?? line?.startUs;
 
-  const openBeatLabel = resolveBeatLabel(lines, openBeat);
-  const openBeatKey = openBeat ? beatKeyOf(openBeat) : null;
-  const selectedBeatKey =
-    line && token
-      ? selectedSeg
-        ? `${line.id}:${token.id}:${selectedSeg.segment.id}`
-        : `${line.id}:${token.id}`
-      : null;
-  const isSameAsOpenBeat = openBeatKey !== null && openBeatKey === selectedBeatKey;
-  const nextBeatLabel = selectedSeg
-    ? `${token?.text ?? ''}[${selectedSeg.segment.text}]`
-    : token && isContentToken(token)
-      ? token.text
-      : undefined;
+  const clearsSegment = selectedSeg && (selectedSeg.ruby.segments.length > 1 || selectedSeg.segment.time.startUs !== undefined)
+    && session.supportsCommand('lyrics.clearRubySegmentTime');
 
   return (
     <footer className="stage-footer" role="group" aria-label="时间微调与打轴状态">
       {props.menuButton}
       <div className="sf-timing">
-        <Tooltip label="清除本行所有时间，回到行首重打 · 打轴模式下按 Shift+Backspace">
+        <Tooltip label={`清除${clearTarget}所有时间，回到行首重打 · 打轴模式下按 ${keyText('clearLineTiming')}`}>
           <Button
             variant="tonal"
             size="sm"
@@ -1771,7 +1809,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
             isDisabled={!canClearLine}
             onPress={guardedClearLine}
           >
-            清除本行时间{mode === 'timing' ? ' (⇧⌫)' : ''}
+            清除{clearTarget}时间{mode === 'timing' ? ` (${keyText('clearLineTiming')})` : ''}
           </Button>
         </Tooltip>
 
@@ -1780,9 +1818,10 @@ const StageFooterBar = memo(function StageFooterBar(props: {
         {!line ? (
           <span className="faint small">选中一行或词元后在此微调时间</span>
         ) : selectedSeg ? (
-          <FooterSegmentTime session={session} audio={audio} line={line} ruby={selectedSeg.ruby} segment={selectedSeg.segment} busy={busy} />
+          <FooterSegmentTime context={props.context} session={session} audio={audio} line={line} ruby={selectedSeg.ruby} segment={selectedSeg.segment} busy={busy} />
         ) : token ? (
           <FooterTokenTime
+            context={props.context}
             session={session}
             line={line}
             token={token}
@@ -1795,6 +1834,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
             title="本行"
             ariaPrefix="行"
             item={line}
+            line={line}
             onApply={setTimeRange({ branchId: line.branchId, lineId: line.id })}
           />
         )}
@@ -1804,6 +1844,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
             label="从此处试听"
             size="sm"
             onPress={() => {
+              resumeFromTimeEditor();
               audio.seek(Math.max(0, auditionUs - 300_000));
               audio.play();
             }}
@@ -1816,56 +1857,38 @@ const StageFooterBar = memo(function StageFooterBar(props: {
       <div className="sf-hints" aria-label="打轴状态与快捷键">
         {mode === 'timing' ? (
           <>
-            {recovering && (
-              <Tag tone="warn" dot role="status" className="sf-live-tag is-recovering">
-                <span ref={recoverBannerRef}>
-                  {audio?.playing ? (recovering.hasPrior ? '回听中 · 等上一拍起后补打' : '回听就位 · 可按 J/K 补打') : '已撤回 · 按 Space 回听后补打'}
-                </span>
-              </Tag>
-            )}
-            {openBeatLabel ? (
-              <Tag tone="error" dot dotPulse role="status" className="sf-live-tag is-live">
-                <span>
-                  录制中 <b>{openBeatLabel}</b>
-                  {isSameAsOpenBeat ? (
-                    <>{holdToClose ? '（末拍 · 松手或按 L 收尾）' : '（末拍 · 按 L 收尾）'}</>
-                  ) : nextBeatLabel ? (
-                    <>
-                      {' '}
-                      → 下一拍 <b>{nextBeatLabel}</b>
-                    </>
-                  ) : null}
-                </span>
-              </Tag>
-            ) : nextBeatLabel ? (
-              <Tag className="sf-live-tag">
-                <span>
-                  待打 <b>{nextBeatLabel}</b>
-                </span>
-              </Tag>
-            ) : null}
-            <span><kbd>J</kbd>/<kbd>K</kbd> {holdToClose ? '连打 / 长按收尾' : '连打'}</span>
-            <span><kbd>L</kbd> 收尾</span>
-            <span><kbd>⌫</kbd>/<kbd>G</kbd> 撤回</span>
-            <span><kbd>←</kbd><kbd>→</kbd> 选拍</span>
-            <span>右键 / <kbd>F2</kbd> 编辑注音</span>
+            {props.onShowCue && <Button variant="text" size="sm" icon="info" onPress={props.onShowCue}>显示打轴提示</Button>}
+            <span><kbd>{keyText('strikeBeat')}</kbd> {holdToClose ? '连打 / 长按收尾' : '连打'}</span>
+            <span><kbd>{keyText('closeBeat')}</kbd> 收尾</span>
+            <span><kbd>{keyText('undoBeat')}</kbd> 撤回一拍</span>
+            <span><kbd>{keyText('prevBeat')}</kbd><kbd>{keyText('nextBeat')}</kbd> 选拍</span>
+            <span><kbd>{keyText('openRubyPopover')}</kbd> 注音</span>
           </>
         ) : (
           <>
-            <span><kbd>F2</kbd> 注音</span>
-            <span><kbd>L</kbd> 停顿 ○</span>
+            {token && <span><kbd>Backspace</kbd> 清除{clearsSegment ? '这拍' : '选中字'}时间</span>}
+            <span><kbd>{keyText('openRubyPopover')}</kbd> 注音</span>
+            <span><kbd>{keyText('closeBeat')}</kbd> 停顿 ○</span>
             <span><kbd>↵</kbd> 断行</span>
             <span><kbd>⇧↵</kbd> 合行</span>
             <span><kbd>Alt</kbd>+<kbd>←→</kbd> 微调帧</span>
             {!token && <span>拖行号选行 · 拖歌词选词元 · Shift 连选 · Ctrl/⌘ 加选</span>}
           </>
         )}
+        <span><kbd>Ctrl+Z</kbd> 工程撤销</span>
       </div>
     </footer>
   );
 });
 
+/** 点击或按键执行一次后，空格应当试听，不能再次执行修改。Tab 进入按钮时仍按标准键盘语义激活。 */
+function resumeFromTimeEditor(source = document.activeElement): void {
+  if (!source || source !== document.activeElement || !source.closest('.sf-timing')) return;
+  source.closest<HTMLElement>('.lyrics-stage-shell')?.focus({ preventScroll: true });
+}
+
 function FooterTokenTime(props: {
+  context: string | undefined;
   session: EditorSession;
   line: EditorLine;
   token: EditorToken;
@@ -1877,11 +1900,12 @@ function FooterTokenTime(props: {
   const nudgeOff = !isTimed(token) || busy || !session.supportsCommand('lyrics.nudgeTokenTime');
   const runCommand = (cmd: Parameters<EditorSession['command']>[0]) => {
     if (isSessionTimingBusy(session)) return;
+    resumeFromTimeEditor();
     void session.command(cmd);
   };
   return (
     <>
-      <CompactTimeEditor itemKey={token.id} title="词元" name={token.text} ariaPrefix={`「${token.text}」`} item={token} onApply={props.onApply} />
+      <CompactTimeEditor itemKey={token.id} title={props.context ?? '词元'} name={token.text} ariaPrefix={`「${token.text}」`} item={token} line={line} tokenId={token.id} onApply={props.onApply} />
       <IconButton icon="chevron_left" label="早一帧" size="sm" isDisabled={nudgeOff} onPress={() => runCommand({ type: 'lyrics.nudgeTokenTime', target, frameDelta: -1 })} />
       <IconButton icon="chevron_right" label="晚一帧" size="sm" isDisabled={nudgeOff} onPress={() => runCommand({ type: 'lyrics.nudgeTokenTime', target, frameDelta: 1 })} />
       <IconButton
@@ -1889,13 +1913,18 @@ function FooterTokenTime(props: {
         label="清除词元时间"
         size="sm"
         isDisabled={token.startUs === undefined || busy || !session.supportsCommand('lyrics.clearTokenTime')}
-        onPress={() => runCommand({ type: 'lyrics.clearTokenTime', target })}
+        onPress={() => {
+          if (isSessionTimingBusy(session)) return;
+          resumeFromTimeEditor();
+          void clearTiming(session, { type: 'lyrics.clearTokenTime', target }, token.text);
+        }}
       />
     </>
   );
 }
 
 function FooterSegmentTime(props: {
+  context: string | undefined;
   session: EditorSession;
   audio: AudioController | null;
   line: EditorLine;
@@ -1916,7 +1945,7 @@ function FooterSegmentTime(props: {
 
   return (
     <>
-      <CompactTimeEditor itemKey={segment.id} title="注音拍" name={segment.text} ariaPrefix={`注音「${segment.text}」`} item={item} onApply={(startUs, endUs) => set({ startUs, endUs })} />
+      <CompactTimeEditor itemKey={segment.id} title={props.context ?? '注音拍'} name={segment.text} ariaPrefix={`注音「${segment.text}」`} item={item} onApply={(startUs, endUs) => set({ startUs, endUs })} />
       {[-1, 1].map((frames) => (
         <IconButton
           key={frames}
@@ -1927,7 +1956,10 @@ function FooterSegmentTime(props: {
           onPress={() => {
             if (isSessionTimingBusy(session)) return;
             const next = nudge(frames);
-            if (next) void set(next);
+            if (next) {
+              resumeFromTimeEditor();
+              void set(next);
+            }
           }}
         />
       ))}
@@ -1939,6 +1971,7 @@ function FooterSegmentTime(props: {
             isDisabled={busy || !available}
             onPress={() => {
               if (isSessionTimingBusy(session)) return;
+              resumeFromTimeEditor();
               void set(stampedStart(item, audio.playheadUs(), rate));
             }}
           >
@@ -1951,6 +1984,7 @@ function FooterSegmentTime(props: {
             onPress={() => {
               if (isSessionTimingBusy(session)) return;
               const range = stampedEnd(item, audio.playheadUs(), rate);
+              resumeFromTimeEditor();
               if (typeof range !== 'string') void set(range);
               else session.notify({ level: 'warning', message: `终点取播放头：${range}。` });
             }}
@@ -1966,7 +2000,8 @@ function FooterSegmentTime(props: {
         isDisabled={item.startUs === undefined || busy || !session.supportsCommand('lyrics.clearRubySegmentTime')}
         onPress={() => {
           if (isSessionTimingBusy(session)) return;
-          void session.command({ type: 'lyrics.clearRubySegmentTime', target });
+          resumeFromTimeEditor();
+          void clearTiming(session, { type: 'lyrics.clearRubySegmentTime', target }, segment.text);
         }}
       />
     </>
@@ -1979,37 +2014,48 @@ function CompactTimeEditor(props: {
   name?: string;
   ariaPrefix: string;
   item: { startUs?: number; endUs?: number; status?: TimingStatus };
+  line?: EditorLine;
+  tokenId?: string;
   onApply: (startUs: number, endUs: number) => Promise<unknown>;
 }) {
   const { item } = props;
-  const [start, setStart] = useState(() => (item.startUs !== undefined ? formatTime(item.startUs) : ''));
-  const [end, setEnd] = useState(() => (item.endUs !== undefined ? formatTime(item.endUs) : ''));
+  const [start, setStart] = useState(() => formatEditableTime(item.startUs));
+  const [end, setEnd] = useState(() => formatEditableTime(item.endUs));
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    setStart(item.startUs !== undefined ? formatTime(item.startUs) : '');
-    setEnd(item.endUs !== undefined ? formatTime(item.endUs) : '');
+  // 切换目标与读回修订时，在下一次绘制前同时刷新标题和端点，避免闪过上个字的时间。
+  useLayoutEffect(() => {
+    setStart(formatEditableTime(item.startUs));
+    setEnd(formatEditableTime(item.endUs));
   }, [props.itemKey, item.startUs, item.endUs]);
 
   const startUs = parseTime(start);
   const endUs = parseTime(end);
-  const startError = start && startUs === null ? '起点格式：分:秒.毫秒' : undefined;
-  const endError = end && endUs === null ? '终点格式：分:秒.毫秒' : startUs !== null && endUs !== null && endUs <= startUs ? '终点要晚于起点' : undefined;
   const unchanged = startUs === (item.startUs ?? null) && endUs === (item.endUs ?? null);
-  const canApply = startUs !== null && endUs !== null && !startError && !endError && !unchanged && !busy;
+  const error = start.trim() && startUs === null ? '起点格式示例 0:01.250'
+    : end.trim() && endUs === null ? '终点格式示例 0:02.500'
+    : startUs !== null && startUs < 0 ? '起点不能早于 0'
+    : startUs === null || endUs === null || unchanged ? undefined
+    : endUs <= startUs ? '终点要晚于起点'
+    : props.line ? timeEditProblem(props.line, props.tokenId, startUs, endUs) : undefined;
+  const canApply = startUs !== null && endUs !== null && !error && !unchanged && !busy;
 
   const apply = async () => {
+    if (unchanged && !error) return resumeFromTimeEditor();
     if (!canApply) return;
+    const source = document.activeElement;
     setBusy(true);
     try {
-      await props.onApply(startUs!, endUs!);
+      const response = await props.onApply(startUs!, endUs!);
+      if (response) resumeFromTimeEditor(source);
     } finally {
       setBusy(false);
     }
   };
   const reset = () => {
-    setStart(item.startUs !== undefined ? formatTime(item.startUs) : '');
-    setEnd(item.endUs !== undefined ? formatTime(item.endUs) : '');
+    setStart(formatEditableTime(item.startUs));
+    setEnd(formatEditableTime(item.endUs));
+    resumeFromTimeEditor();
   };
 
   return (
@@ -2021,14 +2067,11 @@ function CompactTimeEditor(props: {
         </b>
       )}
       {item.status && <StatusIcon status={item.status} />}
+      {item.status === 'estimated' && <span className="sf-lbl">估算</span>}
       <TextField label="起" ariaLabel={`${props.ariaPrefix}起点`} labelPlacement="none" size="sm" value={start} onChange={setStart} onEnter={() => void apply()} onEscape={reset} className="tb-time" />
       <span className="sf-sep">–</span>
       <TextField label="止" ariaLabel={`${props.ariaPrefix}终点`} labelPlacement="none" size="sm" value={end} onChange={setEnd} onEnter={() => void apply()} onEscape={reset} className="tb-time" />
-      {(startError || endError) && (
-        <span className="tb-err" role="alert">
-          {startError ?? endError}
-        </span>
-      )}
+      {error && <span className="tb-err" role="status">{error}</span>}
       {!unchanged && (
         <Button variant="tonal" size="sm" isDisabled={!canApply} onPress={() => void apply()}>
           应用

@@ -9,13 +9,11 @@ namespace MakoKaraGenerator.Core.Effects;
 /// <param name="FallbackOutputs">回退分支允许写入的具名输出。</param>
 public sealed record EffectOptionalRequirement(string Capability, ImmutableArray<string> FallbackOutputs)
 {
-    internal static ImmutableArray<EffectOptionalRequirement> Read(JsonElement root, EffectPackageProfile profile,
+    internal static ImmutableArray<EffectOptionalRequirement> Read(JsonElement root,
         ImmutableArray<string> required, CancellationToken token)
     {
         if (!root.TryGetProperty("optionalRequires", out var entries)) return [];
         const string field = "manifest.json.optionalRequires";
-        if (!EffectPackageProfiles.SupportsV21(profile))
-            throw Error("PackageProfileMismatch", field, "optionalRequires 需要 SDK 2.1。");
         var seen = required.ToHashSet(StringComparer.Ordinal);
         var result = ImmutableArray.CreateBuilder<EffectOptionalRequirement>();
         foreach (var item in Array(entries, field))

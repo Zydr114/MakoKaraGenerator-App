@@ -107,14 +107,19 @@ public abstract record TimelineEvent
     }
     /// <summary>合同的完整排序；同边界必须先结束旧区间，再进入和起唱。</summary>
     public static IComparer<TimelineEvent> Comparer { get; } = Comparer<TimelineEvent>.Create(static (left, right) =>
+        CompareOrder(left.TimeUs, left.BoundaryPriority, left.SourceOrder, left.EventId,
+            right.TimeUs, right.BoundaryPriority, right.SourceOrder, right.EventId));
+
+    internal static int CompareOrder(long leftTime, int leftPriority, EventSourceOrder left, EventId leftId,
+        long rightTime, int rightPriority, EventSourceOrder right, EventId rightId)
     {
-        int result = left.TimeUs.CompareTo(right.TimeUs);
-        if (result == 0) result = left.BoundaryPriority.CompareTo(right.BoundaryPriority);
-        if (result == 0) result = left.SourceOrder.Branch.CompareTo(right.SourceOrder.Branch);
-        if (result == 0) result = left.SourceOrder.Line.CompareTo(right.SourceOrder.Line);
-        if (result == 0) result = left.SourceOrder.Token.CompareTo(right.SourceOrder.Token);
-        return result == 0 ? StringComparer.Ordinal.Compare(left.EventId.Value, right.EventId.Value) : result;
-    });
+        int result = leftTime.CompareTo(rightTime);
+        if (result == 0) result = leftPriority.CompareTo(rightPriority);
+        if (result == 0) result = left.Branch.CompareTo(right.Branch);
+        if (result == 0) result = left.Line.CompareTo(right.Line);
+        if (result == 0) result = left.Token.CompareTo(right.Token);
+        return result == 0 ? StringComparer.Ordinal.Compare(leftId.Value, rightId.Value) : result;
+    }
 }
 
 /// <summary>只适用于真实定时元素的事件；不用于标记、组或缺时间字。</summary>

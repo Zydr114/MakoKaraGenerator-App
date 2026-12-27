@@ -175,7 +175,8 @@ public sealed partial class SkiaRenderPipeline
             double extent = RegionDecorationExtent(prepared, target, style, scale, glowOnly: true);
             if (extent <= 0) return;
             Rect2 decorated = new(ink.Left - extent, ink.Top - extent, ink.Right + extent, ink.Bottom + extent);
-            bounds = Union(bounds, MappedBounds(geometry, decorated, projection));
+            var mapped = MappedBounds(geometry, decorated, projection);
+            if (mapped.IsValid) bounds = Union(bounds, mapped);
         }
     }
     private static bool Belongs(ImageEffectTarget target, SceneDrawItem item) => target switch

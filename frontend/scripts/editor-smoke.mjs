@@ -1,23 +1,25 @@
-// 编辑器浏览器冒烟（W1 设计 §6）：用真实 Chrome 走一遍编辑器主链路。
+// 编辑器桌面冒烟（W1 设计 §6）：用隔离的 Electron 走一遍编辑器主链路。
 // 新建（上传生成的 WAV＋LRC）→ 选元素改时间（逐字预览跟随）→ 撤销／重做 → 播放中按 J 打点 → 微调／清除
-// → 整行平移、定位 → 时间轴波形读自后端（G11）、拖动边界（含相邻元素共用边界）→ 注音、正文、行插入／复制／批量删除
-// → 文本单元重切本行、合并、拆开、拖动排序、整来源重切 → 来源管理与翻译关联 → 粘贴追加、导入文件与导入报告
+// → 整行平移、定位 → 时间轴波形读自后端（G11）、拖动边界（相邻元素单边移动）→ 注音、正文、行插入／复制／批量删除
+// → 文本单元重切本行、合并、拆开、整来源重切 → 来源管理与翻译关联 → 粘贴追加、导入文件与导入报告
 // → 工程设置（画布、帧率、背景色、输出时长、音频分析）
-// → 刷新后从“继续工作”接回 → 保存到新目录 → 关闭 → 从工程目录重开并核对时间。
+// → 保存 .mkgproj → 刷新后从“正在编辑”接回 → 关闭 → 从最近工程重开并核对时间。
 //
-// 前提：pnpm dev:backend 与 pnpm dev 都在运行。
-// 用法：node scripts/editor-smoke.mjs [--url http://localhost:5173] [--screenshot out.png] [--headed]
+// 前提：启动独立 Electron 测试实例，启用本机 CDP，使用隔离的工程目录并停在首页。
+// 用法：node scripts/editor-smoke.mjs --desktop-port 9385 [--screenshot out.png]
+// 不传 --desktop-port 时仅检查 Web 本地文件能力边界，无法完成工程冒烟。
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { launchChrome } from './cdp.mjs';
+import { connectDesktop, launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
 
 const { values } = parseArgs({
   options: {
+    'desktop-port': { type: 'string' },
     url: { type: 'string', default: 'http://localhost:5173' },
     headed: { type: 'boolean' },
     screenshot: { type: 'string' },
@@ -61,7 +63,7 @@ const importPath = join(assets, '冒烟导入.lrc');
 writeFileSync(wavPath, makeWav());
 writeFileSync(lrcPath, LRC);
 writeFileSync(importPath, '[ti:冒烟导入]\n开头没有时间的一行\n[00:01.00]第一行\n[00:02.00]\n[00:05.00]第三行\n[00:03.00]倒序的一行\n');
-const directory = `smoke-${Date.now()}`;
+const projectName = `冒烟 smoke-${Date.now()}`;
 
 // ── 页面操作 ──
 
@@ -81,35 +83,47 @@ const revision = () => page.eval(REVISION);
 const rowCount = `document.querySelectorAll('.line-list [role=row]').length`;
 const lineTexts = `[...document.querySelectorAll('.line-list .ll-text')].map((n) => n.textContent)`;
 const lineNotes = `[...document.querySelectorAll('.line-list .ll-sub')].map((n) => n.textContent)`;
-const chipTexts = `[...document.querySelectorAll('.tk-row .tk .tk-t')].map((n) => n.textContent)`;
-const selectedChip = `document.querySelector('.tk-row .tk[aria-selected=true] .tk-t')?.textContent`;
-const lineTitle = `document.querySelector('.lhead h2')?.textContent`;
-const lineText = uiJs(`return __ui.find('textbox', '正文')?.value ?? null;`);
-/** 时间栏的起止（所选文本单元，没选时是本行）。 */
-const timeInputs = `[...document.querySelectorAll('.timebar .tb-time input')]`;
+const currentRow = `document.querySelector('.line-row[aria-selected=true]')`;
+const currentStage = `[...document.querySelectorAll('.stage-line')].find(el => el.dataset.stageLine === ${currentRow}?.dataset.key)`;
+const chipTexts = `[...(${currentStage}?.querySelectorAll('.stage-tok .st-base') ?? [])].map((n) => n.textContent)`;
+const selectedChip = `${currentStage}?.querySelector('.stage-tok.is-sel .st-base')?.textContent`;
+const lineTitle = `${currentRow}?.querySelector('.ll-n')?.textContent`;
+const lineText = `(v => v === '（空行）' ? '' : v)(${currentRow}?.querySelector('.ll-text')?.textContent)`;
+const timeInputs = `[...document.querySelectorAll('.stage-footer .tb-time input')]`;
 const startTime = `(${timeInputs}[0]?.value ?? null)`;
 const endTime = `(${timeInputs}[1]?.value ?? null)`;
-const timebarStatus = `document.querySelector('.timebar .status-icon')?.getAttribute('aria-label')`;
-const previewText = (role) => `document.querySelector('.wp-${role} .wp-text')?.textContent`;
+const timebarStatus = `document.querySelector('.stage-footer .status-icon')?.getAttribute('aria-label')`;
+const fills = `[...(${currentStage}?.querySelectorAll('.st-base') ?? [])].map(s => parseFloat(s.style.getPropertyValue('--wipe')))`;
 const toastHas = (text) => `(document.querySelector('.toast-region .toast-text')?.textContent ?? '').includes(${JSON.stringify(text)})`;
 const dialogOpen = `!!document.querySelector('[role=dialog], [role=alertdialog]')`;
 
-/** 选中当前行里文字为 text 的文本单元；已选中时不再点（再点一次会回到整行）。 */
 async function selectToken(page, text) {
-  if ((await page.eval(selectedChip)) !== text) await page.eval(`[...document.querySelectorAll('.tk-row .tk')].find((c) => c.querySelector('.tk-t').textContent === ${JSON.stringify(text)}).click()`);
-  await page.waitFor(`${selectedChip} === ${JSON.stringify(text)} && document.querySelector('.timebar b')?.textContent === ${JSON.stringify(text)}`, `选中文本单元「${text}」`);
+  if ((await page.eval(selectedChip)) !== text) await ui.click(page, '.stage-line.is-selected .st-base', text.trim());
+  await page.waitFor(`${selectedChip} === ${JSON.stringify(text)} && document.querySelector('.stage-footer .sf-name')?.textContent === ${JSON.stringify(text)}`, `选中文本单元「${text}」`);
 }
 
 /** 时间栏填起止并回车提交。 */
 async function setTimes(page, start, end) {
   await page.eval(uiJs(`const el = ${timeInputs}[0]; el.focus(); __ui.setValue(el, ${JSON.stringify(start)});`));
-  await page.eval(uiJs(`const el = ${timeInputs}[1]; el.focus(); __ui.setValue(el, ${JSON.stringify(end)}); __ui.key(el, 'Enter');`));
+  await page.eval(uiJs(`const el = ${timeInputs}[1]; el.focus(); __ui.setValue(el, ${JSON.stringify(end)});`));
+  await page.eval(uiJs(`__ui.key(${timeInputs}[1], 'Enter');`));
 }
 
 /** 点一行；等行编辑区换到这一行。 */
 async function selectRow(page, number, text) {
   await ui.click(page, 'row', `${number} ${text}`.trim());
-  await page.waitFor(`${lineTitle} === '第 ${number} 行'`, `选中第 ${number} 行`);
+  await page.waitFor(`${lineTitle} === '${number}'`, `选中第 ${number} 行`);
+}
+
+async function editLine(page, number, text) {
+  const before = await revision();
+  await ui.click(page, '[role=radio]', '编辑', { scope: '.lyrics-toolbar' });
+  await ui.click(page, '.slg-num', String(number).padStart(2, '0'), { double: true });
+  await ui.fill(page, '修改本行歌词正文', text);
+  await key(page, 'keyDown', 'Enter', 'Enter', 13);
+  await key(page, 'keyUp', 'Enter', 'Enter', 13);
+  await page.waitFor(`${atRevision(before + 1)} && ${lineTexts}[${number - 1}] === ${JSON.stringify(text)}`, '正文更新', 10_000);
+  await ui.click(page, '[role=radio]', '打轴', { scope: '.lyrics-toolbar' });
 }
 
 /** 顶栏的撤销、重做（工程设置面板、提示条里也有“撤销”）。 */
@@ -135,7 +149,20 @@ async function branchNames(page) {
   return names;
 }
 
-const playheadText = `(document.querySelector('.transport-time span')?.textContent ?? '')`;
+const playheadText = `(document.querySelector('.transport-time-cur')?.textContent ?? '')`;
+
+// “全曲”视口从 0 开始，主时间轴上的每个像素对应总时长 12 秒除以宽度。
+const timeline = `document.querySelector('.timeline-stage-base')`;
+const playheadUs = `Math.round(Number(${playheadText}.split(':').at(-1)) * 1e6)`;
+const xAt = (rect, us) => rect.left + (us * rect.width) / 12_000_000;
+async function seek(page, us) {
+  await ui.click(page, 'button', '全曲');
+  const rect = await page.eval(`${timeline}.getBoundingClientRect().toJSON()`);
+  const point = { x: xAt(rect, us), y: rect.top + 11, button: 'left', clickCount: 1 };
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, buttons: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point });
+  await page.waitFor(`Math.abs(${playheadUs} - ${us}) <= ${Math.ceil(12_000_000 / rect.width) + 1000}`, `定位至 ${us} 微秒`);
+}
 
 /** 中间截图：等对话框、侧边面板的动画结束再截。 */
 async function snapshot(page, suffix) {
@@ -144,7 +171,9 @@ async function snapshot(page, suffix) {
   await writeFile(values.screenshot.replace(/\.png$/, `-${suffix}.png`), await page.screenshot());
 }
 
-const browser = await launchChrome({ headed: values.headed });
+const browser = values['desktop-port']
+  ? await connectDesktop({ port: values['desktop-port'] })
+  : await launchChrome({ headed: values.headed });
 let page;
 const errors = [];
 try {
@@ -157,12 +186,14 @@ try {
 
   page = await browser.openPage(`${ORIGIN}/`, { width: 1440, height: 900 });
   await page.send('DOM.enable');
-  await page.waitFor(shell.connected, '连接 Server');
+  await shell.requireProjectHome(page);
   check(true, '编辑器页面经 bootstrap 路由连上 Server');
 
   // 1. 新建
-  await shell.startNewProject(page, { audio: wavPath, lyrics: lrcPath, name: `冒烟 ${directory}` });
+  await shell.startNewProject(page, { audio: wavPath, lyrics: lrcPath, name: projectName });
   await page.waitFor(`document.querySelector('.new-project-dialog').innerText.includes('冒烟音频.wav') && document.querySelector('.new-project-dialog').innerText.includes('冒烟歌词.lrc')`, '文件已选择');
+  await page.waitFor(uiJs(`return __ui.find('textbox', '保存位置', false, '@dialog')?.value.endsWith(${JSON.stringify(projectName + '.mkgproj')});`), '生成工程存档位置');
+  const archive = await ui.value(page, '保存位置', { scope: '@dialog' });
   await shell.finishNewProject(page);
   await page.waitFor(`${rowCount} === 4 && ${chipTexts}.length > 0`, '工作区显示 4 行', 120_000);
   check(true, '上传中文文件名的 WAV 与 LRC，新建工程并进入工作区（4 行）');
@@ -171,16 +202,16 @@ try {
   check(chips.join('') === '朝の光浴びて' && chips.length === 6, `第一行按“混合”规则逐字拆成 6 个元素（${chips.join('|')}）`);
 
   // 逐字预览：播放头在 0 秒，第一句（0.5 秒起）尚未开始
-  await page.waitFor(`${previewText('upcoming')} === '朝の光浴びて'`, '逐字预览显示即将开始的第一句', 30_000);
-  check(true, '逐字预览：播放头在第一句之前时显示即将开始的第一句');
+  check(await page.eval(`${playheadUs} === 0 && ${fills}.every(v => v === 0)`), '逐字预览：播放头在第一句之前，整句尚未填充');
 
   // 2. 选第一个元素并输入时间
   await selectToken(page, '朝');
   await setTimes(page, '0:00.600', '0:00.900');
   await page.waitFor(atRevision(1), '命令后修订 1');
   check((await page.eval(startTime)) === '0:00.600' && (await page.eval(endTime)) === '0:00.900', '回车提交 setTimeRange：读模型刷新后元素时间为 0.600–0.900');
-  await page.waitFor(`!!document.querySelector('.wp-upcoming .wp-seg[data-s="600000"][data-e="900000"]')`, '逐字预览跟随编辑', 10_000);
-  check(true, '逐字预览跟随编辑：「朝」的填充区间变为 0.600–0.900');
+  await seek(page, 750_000);
+  await page.waitFor(`Math.abs(${fills}[0] - 50) < 5`, '逐字预览跟随编辑', 10_000);
+  check(true, '逐字预览跟随编辑：「朝」0.600–0.900，在 0.750 秒填充约一半');
   await snapshot(page, 'preview');
 
   // 3. 撤销／重做
@@ -196,17 +227,16 @@ try {
   await page.waitFor(`${lineText} === '青い空見上げ'`, '第 2 行正文');
   await page.waitFor(`document.querySelector('.transport .play') && !document.querySelector('.transport .play').disabled`, '音频就绪', 60_000);
   check(true, '工程音频经鉴权读取后可以播放');
-  await ui.setChecked(page, 'switch', '打点模式', true);
-  // 真实点击会把焦点留在开关上，空格会拨开关而不是播放
+  await selectToken(page, '青');
+  await seek(page, 3_100_000);
   await page.eval(`document.activeElement?.blur()`);
-  await page.waitFor(`document.querySelector('.transport-help')?.textContent.includes('按住 J')`, '打点模式开启');
   const revisionBefore = await revision();
   await key(page, 'keyDown', ' ', 'Space', 32);
   await key(page, 'keyUp', ' ', 'Space', 32);
   await page.waitFor(`${playheadText} >= '0:03.200'`, '播放到 3.2 秒', 20_000);
   for (let i = 0; i < 2; i++) {
     await key(page, 'keyDown', 'j', 'KeyJ', 74);
-    await sleep(250);
+    await sleep(360);
     await key(page, 'keyUp', 'j', 'KeyJ', 74);
     await sleep(100);
   }
@@ -214,12 +244,12 @@ try {
   await key(page, 'keyUp', ' ', 'Space', 32);
   await page.waitFor(`${atRevision(revisionBefore + 4)} && !document.querySelector('.status-bar')?.textContent.includes('同步中')`, '四条打点命令完成', 20_000);
   await snapshot(page, 'stamped');
-  const fills = await page.eval(`[...document.querySelectorAll('.wp-current .wp-seg')].map((s) => s.style.getPropertyValue('--fill'))`);
+  const stampedFills = await page.eval(fills);
   check(
-    (await page.eval(previewText('current'))) === '青い空見上げ' && fills[0] === '1' && fills[1] === '1' && fills[2] === '0',
-    `暂停后逐字预览：当前行「青い空見上げ」，已打点的两个元素填满、未打轴的「空」未填（${fills.join(' ')}）`,
+    (await page.eval(chipTexts)).join('') === '青い空見上げ' && stampedFills[0] === 100 && stampedFills[1] === 100 && stampedFills[2] === 0,
+    `暂停后逐字预览：当前行「青い空見上げ」，已打点的两个元素填满、未打轴的「空」未填（${stampedFills.join(' ')}）`,
   );
-  const untimed = await page.eval(`[...document.querySelectorAll('.tk-row .tk')].map((c) => c.classList.contains('untimed'))`);
+  const untimed = await page.eval(`[...${currentStage}.querySelectorAll('.stage-tok')].map(c => c.classList.contains('is-untimed'))`);
   check(untimed[0] === false && untimed[1] === false && untimed[2] === true, `播放中打点两次：前两个元素有了时间、第三个未打轴（${untimed.slice(0, 3).join(' ')}）`);
   check((await page.eval(selectedChip)) === '空', '每次松开 J 自动前进：打完两个元素后选中第三个「空」');
   await selectToken(page, '青');
@@ -229,59 +259,66 @@ try {
 
   // 5. 按帧微调与清除
   const beforeNudge = await revision();
-  await ui.click(page, 'button', '晚一帧', { scope: '.timebar' });
+  await ui.click(page, 'button', '晚一帧', { scope: '.stage-footer' });
   await page.waitFor(atRevision(beforeNudge + 1), '微调完成');
   check((await page.eval(startTime)) !== stampStart, `按帧微调：起点 ${stampStart} → ${await page.eval(startTime)}`);
+  check(
+    await page.eval(`![...document.querySelectorAll('.sf-timing button')].some(b => b.textContent.trim() === '应用') && [...document.querySelectorAll('.sf-timing input')].every(i => i.scrollWidth <= i.clientWidth)`),
+    '精调后完整显示原始端点，没有因舍入出现未提交的改动',
+  );
+  for (const expected of ['暂停', '播放']) {
+    await key(page, 'keyDown', ' ', 'Space', 32);
+    await key(page, 'keyUp', ' ', 'Space', 32);
+    await page.waitFor(`!!document.querySelector('.transport .play[aria-label="${expected}"]')`, '精调后空格切换播放状态');
+  }
+  check((await revision()) === beforeNudge + 1, '空格只切换播放状态，不重复刚才的微调');
   await selectToken(page, 'い');
-  await ui.click(page, 'button', '清除', { scope: '.timebar' });
+  await ui.click(page, 'button', '清除词元时间', { scope: '.stage-footer' });
   await page.waitFor(atRevision(beforeNudge + 2), '清除完成');
   check((await page.eval(startTime)) === '', '清除元素时间后回到未打轴');
 
   // 6. 整行平移与时间轴拖动：第 1 行
   await selectRow(page, 1, '朝の光浴びて');
   const beforeShift = await revision();
-  await ui.click(page, 'button', '整行平移…');
-  await ui.fill(page, '毫秒（可为负）', '-100', { enter: true });
-  await page.waitFor(`${atRevision(beforeShift + 1)} && !document.querySelector('.shift-dialog')`, '平移完成');
+  await ui.menu(page, '时间工具', '整行平移…');
+  await ui.fill(page, '偏移量', '-100', { scope: '@dialog' });
+  await ui.clickInDialog(page, '平移');
+  await page.waitFor(`${atRevision(beforeShift + 1)} && !${dialogOpen}`, '平移完成');
+  await selectToken(page, '朝');
   check(
-    await page.eval(`document.querySelector('.lhead .tnum')?.textContent === '0:00.400 – 0:02.900'`),
-    '整行平移 −100 毫秒（弹层输入）：行 0.4–2.9，已定时元素一起移动',
+    await page.eval(`${currentRow}.querySelector('.ll-time')?.textContent === '0:00.400' && ${startTime} === '0:00.500' && ${endTime} === '0:00.800'`),
+    '整行平移 −100 毫秒：行起点 0.4，已定时元素一起移动至 0.5–0.8',
   );
-  await ui.click(page, 'button', '定位', { scope: '.lhead' });
-  await page.waitFor(`${previewText('current')} === '朝の光浴びて' && document.querySelector('.wp-clock')?.textContent.includes('0:00.400')`, '定位到第 1 行', 10_000);
-  check(true, '定位：播放头到行起点 0:00.400，逐字预览显示该行为当前行');
+  await seek(page, 400_000);
+  check((await page.eval(chipTexts)).join('') === '朝の光浴びて', '时间轴定位到第 1 行起点 0:00.400，逐字预览显示该行');
 
-  await ui.click(page, 'button', '全曲');
-  const geometry = await page.eval(`(() => {
-    const r = document.querySelector('.timeline-canvas canvas').getBoundingClientRect();
-    return { left: r.left, top: r.top, width: r.width };
-  })()`);
-  // “全曲”视口：起点 0，每像素 = 时长 ÷ 宽度（12 秒音频）。元素轨在画布 y = 22 + 72 + 17 处。
-  const xAt = (us) => geometry.left + (us * geometry.width) / 12_000_000;
-  const tokenLaneY = geometry.top + 22 + 72 + 17;
-  async function dragTimeline(fromUs, toUs) {
+  const geometry = await page.eval(`${timeline}.getBoundingClientRect().toJSON()`);
+  const tokenLaneY = geometry.bottom - 17;
+  async function dragTimeline(fromUs, toUs, whilePressed) {
     const steps = 6;
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAt(fromUs), y: tokenLaneY });
-    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: xAt(fromUs), y: tokenLaneY, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAt(geometry, fromUs), y: tokenLaneY });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: xAt(geometry, fromUs), y: tokenLaneY, button: 'left', clickCount: 1 });
+    await whilePressed?.();
     for (let i = 1; i <= steps; i++) {
       const us = fromUs + ((toUs - fromUs) * i) / steps;
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAt(us), y: tokenLaneY, button: 'left', buttons: 1 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAt(geometry, us), y: tokenLaneY, button: 'left', buttons: 1 });
     }
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: xAt(toUs), y: tokenLaneY, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: xAt(geometry, toUs), y: tokenLaneY, button: 'left', clickCount: 1 });
   }
 
   // 波形来自后端（G11）：画布标明来源；全曲视口下，振幅 ≥ 0.25 的位置只出现在每秒开头，能数出 12 拍。
-  await page.waitFor(`document.querySelector('.timeline-canvas canvas')?.dataset.waveform === 'backend' && Number(document.querySelector('.timeline-canvas canvas').dataset.waveformChunks) >= 1`, '后端波形', 10_000);
+  await page.waitFor(`${timeline}?.dataset.waveform === 'backend' && Number(${timeline}.dataset.waveformChunks) >= 1`, '后端波形', 10_000);
   const beats = await page.eval(`(async () => {
     // “全曲”改了视口，下一帧才重画：等两帧再读像素。
     for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
-    const canvas = document.querySelector('.timeline-canvas canvas');
+    const canvas = ${timeline};
     const ratio = canvas.width / canvas.getBoundingClientRect().width;
     const ctx = canvas.getContext('2d');
-    // 波形道 y 22–94，中线 58，半高 32：振幅 0.25 在 y = 50；y = 24 永远画不到，作背景参照。
-    const row = (y) => ctx.getImageData(0, Math.round(y * ratio), canvas.width, 1).data;
-    const probe = row(50);
-    const background = row(24);
+    // 主声学区从 22px 标尺下方开始。取中线上方的波形和空白背景，避开上下歌词轨。
+    const stageHeight = canvas.getBoundingClientRect().height - 22;
+    const row = (fraction) => ctx.getImageData(0, Math.round((22 + stageHeight * fraction) * ratio), canvas.width, 1).data;
+    const probe = row(0.42);
+    const background = row(0.26);
     let runs = 0;
     let inRun = false;
     for (let x = 0; x < canvas.width; x++) {
@@ -301,42 +338,58 @@ try {
   await page.waitFor(`${endTime} === '0:01.100'`, '「朝」终点 1.1', 10_000).catch(() => undefined);
   check((await page.eval(endTime)) === '0:01.100', `拖动元素终点：「朝」0.5–${await page.eval(endTime)}`);
 
-  // 「の」接在后面：1.1–1.4；再把共用边界 1.1 拖到 1.0，两边一次提交。
+  // 共用边界优先抓取当前选中侧。先验证「の」不会向左越过「朝」，再拉开「朝」的右边缘。
   await selectToken(page, 'の');
-  await setTimes(page, '0:01.100', '0:01.400');
-  await page.waitFor(atRevision(beforeDrag + 2), '「の」设时间');
+  await dragTimeline(1_100_000, 1_000_000, async () => {
+    // 在旧的「朝」终点按下，此时新提交的「の」起点到达，松手不应再按旧命中写入。
+    await setTimes(page, '0:01.100', '0:01.400');
+    await page.waitFor(`${atRevision(beforeDrag + 2)} && !/同步中|命令进行中/.test(document.querySelector('.status-bar')?.textContent)`, '「の」设时间并读回');
+  });
+  await page.waitFor(toastHas('未应用拖动'), '拖动期间共用边界变化的反馈', 5000);
+  check((await revision()) === beforeDrag + 2, '拖动期间歌词刷新，不按旧边界写入或增加撤销历史');
+  await snapshot(page, 'stale-drag');
   await dragTimeline(1_100_000, 1_000_000);
-  await page.waitFor(`${atRevision(beforeDrag + 3)} && !document.querySelector('.status-bar')?.textContent.includes('同步中')`, '拖动共用边界提交');
-  // 拖动开始时会选中被拖的元素（这里是「朝」），分别选中两边读时间。
-  await selectToken(page, 'の');
-  const noStart = await page.eval(startTime);
+  await page.waitFor(`${atRevision(beforeDrag + 2)} && ${startTime} === '0:01.100'`, '「の」起点受左邻居约束');
   await selectToken(page, '朝');
-  const asaEnd = await page.eval(endTime);
-  check(asaEnd === '0:01.000' && noStart === '0:01.000', `拖动相邻元素的共用边界：一次命令同时改「朝」终点（${asaEnd}）与「の」起点（${noStart}）`);
+  await dragTimeline(1_100_000, 1_000_000);
+  await page.waitFor(`${atRevision(beforeDrag + 3)} && ${endTime} === '0:01.000'`, '拉开「朝」和「の」');
+  await selectToken(page, 'の');
+  await page.waitFor(`${startTime} === '0:01.100'`, '「の」仍为 1.100');
+  check(true, '共用边界只移动选中的一侧，阻止越界且不影响相邻元素');
   await undo(page);
   await page.waitFor(atRevision(beforeDrag + 4), '撤销拖动');
-  await page.waitFor(`${endTime} === '0:01.100'`, '撤销后「朝」终点 1.1', 10_000).catch(() => undefined);
-  check((await page.eval(endTime)) === '0:01.100', '一次撤销还原共用边界两侧');
+  await selectToken(page, '朝');
+  await page.waitFor(`${endTime} === '0:01.100'`, '「朝」恢复 1.100');
+  check(true, '一次撤销还原共用边界');
   const savedAsaStart = await page.eval(startTime);
 
   // 6b. 注音、正文、行操作（S3a）
   let before = await revision();
-  await ui.fill(page, '整段注音', 'あさ', { enter: true });
-  await page.waitFor(`document.querySelector('.tk-row .tk .tk-r')?.textContent === 'あさ'`, '注音显示在「朝」上方', 10_000);
-  check((await revision()) === before + 1, '注音：setRubyText 后「朝」上方显示「あさ」');
+  await key(page, 'keyDown', 'F2', 'F2', 113);
+  await key(page, 'keyUp', 'F2', 'F2', 113);
+  await page.waitFor(`!!document.querySelector('.rip-input')`, '原地注音浮窗');
+  await page.eval(uiJs(`const el = document.querySelector('.rip-input'); el.focus(); __ui.setValue(el, 'あさ');`));
+  await key(page, 'keyDown', 'Enter', 'Enter', 13);
+  await key(page, 'keyUp', 'Enter', 'Enter', 13);
+  await page.waitFor(`[...document.querySelectorAll('.stage-tok.is-sel .st-rseg')].map(s => s.textContent).join('') === 'あさ'`, '注音显示在「朝」上方', 10_000);
+  check((await revision()) === before + 1, 'F2 注音：「朝」上方显示「あさ」');
+
+  // 有分拍注音时底栏优先显示注音拍。撤销本步后再验证仍可选中词元与读回原时间。
+  await undo(page);
+  await page.waitFor(`${atRevision(before + 2)} && ${startTime} === ${JSON.stringify(savedAsaStart)} && ${endTime} === '0:01.100'`, '撤销注音后回到原词元');
 
   await selectRow(page, 4, '你好，世界');
   before = await revision();
-  await ui.fill(page, '正文', '你好，新世界', { enter: true });
-  await page.waitFor(toastHas('正文已更新'), '正文更新提示', 10_000);
-  check((await page.eval(lineTexts))[3] === '你好，新世界' && (await page.eval(toastHas('保留'))), '正文：Enter 提交 setLineText，提示保留／重新拆分的文本单元数');
+  await editLine(page, 4, '你好，新世界');
+  check((await page.eval(chipTexts)).join('') === '你好，新世界', '正文：Enter 提交 setLineText 后行列表与逐字画布一致');
   await undo(page);
   await page.waitFor(`${atRevision(before + 2)} && ${lineText} === '你好，世界'`, '撤销正文', 10_000);
   check(true, '撤销正文修改');
 
-  await ui.menu(page, '行操作', '在下方插入', { scope: '.lhead' });
+  await ui.click(page, 'row', '4 你好，世界', { right: true });
+  await ui.click(page, 'menuitem', '在下方插入', { scope: '@menu' });
   await page.waitFor(`${lineTexts}.length === 5`, '插入后 5 行', 10_000);
-  await page.waitFor(`${lineText} === '' && ${lineTitle} === '第 5 行'`, '选中新插入的空行', 10_000);
+  await page.waitFor(`${lineText} === '' && ${lineTitle} === '5'`, '选中新插入的空行', 10_000);
   check(true, '行操作菜单“在下方插入”：新空行出现在第 5 行并被选中（feedback.selection）');
   // 右键第 1 行：选中它并在指针处弹出行操作菜单
   await ui.click(page, 'row', '1 朝の光浴びて', { right: true });
@@ -368,55 +421,56 @@ try {
 
   // 6c. 文本单元结构（S3c）：第 3 行「Hello karaoke」
   await selectRow(page, 3, 'Hello karaoke');
-  await ui.click(page, 'button', '按规则重切本行…');
-  await ui.waitDialog(page, '按规则重切本行');
-  await page.waitFor(uiJs(`return __ui.find('textbox', '切分', false, '@dialog')?.value === 'Hello |karaoke';`), '重切对话框带出当前切分', 10_000);
+  await ui.click(page, 'button', '切分与注音');
+  await ui.click(page, '.pp-dialog summary', '高级选项', { partial: true });
+  await ui.click(page, 'button', '重切第 3 句…');
+  await ui.waitDialog(page, '按规则重切 · 主歌词 · 第 3 句');
+  await page.waitFor(uiJs(`return __ui.find('textbox', '切分', false, '@dialog')?.value === 'Hello| |karaoke';`), '重切对话框带出当前切分', 10_000);
   await ui.fill(page, '切分', 'Hel|lo |karaoke', { scope: '@dialog' });
   await page.waitFor(`document.querySelectorAll('[role=dialog] .resplit-chip').length === 3`, '切分预览 3 段');
-  await ui.clickInDialog(page, '重切');
-  await page.waitFor(`!${dialogOpen} && ${chipTexts}.length === 3 && ${toastHas('已重切本行')}`, '重切本行完成', 10_000);
+  await ui.clickInDialog(page, '重切第 3 句');
+  await page.waitFor(`!${dialogOpen} && ${chipTexts}.length === 3 && ${toastHas('已重切第 3 句')}`, '重切本行完成', 10_000);
   check(true, `按规则重切本行：用“|”切成 3 段（${(await page.eval(chipTexts)).join('|')}），对话框预览切分结果`);
 
   await selectToken(page, 'Hel');
   before = await revision();
-  await ui.click(page, 'button', '与后一个合并');
+  await ui.click(page, '[role=radio]', '编辑', { scope: '.lyrics-toolbar' });
+  const [first, second] = await page.eval(`[...${currentStage}.querySelectorAll('.st-base')].slice(0, 2).map(el => {
+    const rect = el.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...first, button: 'left', buttons: 1, clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...second, button: 'left', buttons: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...second, button: 'left', clickCount: 1 });
+  await ui.click(page, '.stage-tok .st-base', 'Hel', { right: true });
+  await ui.click(page, 'menuitem', '合并词元', { scope: '@menu' });
   await page.waitFor(`${atRevision(before + 1)} && ${chipTexts}.length === 2`, '合并完成', 10_000);
+  await ui.click(page, '[role=radio]', '打轴', { scope: '.lyrics-toolbar' });
   await page.waitFor(`${selectedChip} === 'Hello '`, '合并后选中合并结果', 10_000);
-  check(true, '与后一个合并：「Hel」+「lo」，选中合并后的单元（tokenResult.selection）');
+  check(true, '拖选合并「Hel」和「lo 」，选中合并后的单元');
 
   await setTimes(page, '0:06.200', '0:06.800');
   await page.waitFor(atRevision(before + 2), '给 Hello 打上时间', 10_000);
-  await ui.click(page, 'button', '拆开');
+  await ui.click(page, '[role=radio]', '编辑', { scope: '.lyrics-toolbar' });
+  await ui.click(page, '.stage-tok .st-base', 'Hello', { right: true });
+  await ui.click(page, 'menuitem', '拆开词元', { scope: '@menu' });
   await page.waitFor(`${chipTexts}.length === 3`, '拆开完成', 10_000);
+  await ui.click(page, '[role=radio]', '打轴', { scope: '.lyrics-toolbar' });
   const splitChips = await page.eval(chipTexts);
   // 合并结果是「Hello 」（含尾随空格，6 个文本元素），对半拆成「Hel」「lo 」。
   check(splitChips[0] === 'Hel' && splitChips[1] === 'lo ', `拆开已打轴的单元：按文本元素数对半（${splitChips.join('|')}）`);
 
-  // 把最后一个单元拖到最前，选“时间槽跟着新顺序重排”
-  before = await revision();
-  await page.eval(`(() => {
-    const chips = document.querySelectorAll('.tk-row .tk');
-    const dt = new DataTransfer();
-    const fire = (el, type, x) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: el.getBoundingClientRect().top + 5 }));
-    const first = chips[0].getBoundingClientRect();
-    fire(chips[2], 'dragstart', 0);
-    fire(chips[0], 'dragover', first.left + 2);
-    fire(chips[0], 'drop', first.left + 2);
-    fire(chips[2], 'dragend', 0);
-  })()`);
-  await ui.waitDialog(page, '调整文本单元顺序');
-  await ui.clickInDialog(page, '时间槽跟着新顺序重排');
-  await page.waitFor(atRevision(before + 1), '重排完成', 10_000);
-  await page.waitFor(`${chipTexts}[0] === 'karaoke'`, '重排后顺序', 10_000);
-  check(true, `拖动排序：「karaoke」移到最前（${(await page.eval(chipTexts)).join('|')}），时间槽跟着新顺序重排`);
+  // 当前舞台没有拖动排序入口。lyrics.reorderToken 的顺序与时间槽策略由
+  // test/integration/lyrics-structure.test.ts 的真实后端用例覆盖。
 
   // 整个来源按“逐字”重切，一次撤销整体还原
   const chipsBefore = (await page.eval(chipTexts)).length;
   before = await revision();
-  await ui.menu(page, '来源操作', '按规则重切整个来源…');
-  await ui.waitDialog(page, '按规则重切整个来源');
+  const resplitCount = (await page.eval(lineTexts)).length;
+  await ui.menu(page, '来源操作', `按规则重切 · 主歌词 ${resplitCount} 句…`);
+  await ui.waitDialog(page, '按规则重切 · 主歌词');
   await ui.choose(page, '拆分规则', '逐字：英文也逐字母', { scope: '@dialog' });
-  await ui.clickInDialog(page, '重切');
+  await ui.clickInDialog(page, `重切「主歌词」的 ${resplitCount} 句`);
   await page.waitFor(`!${dialogOpen} && ${toastHas('已重切')}`, '整来源重切完成', 20_000);
   await page.waitFor(atRevision(before + 1), '整来源一条历史', 10_000);
   const perLetter = (await page.eval(chipTexts)).length;
@@ -465,12 +519,11 @@ try {
   // 在翻译来源里建两行，再按顺序自动配对
   await ui.click(page, 'button', '新建一行', { scope: '.lp-empty' });
   await page.waitFor(`${lineText} === '' && ${rowCount} === 1`, '新建第一行', 10_000);
-  await ui.fill(page, '正文', '沐浴着晨光', { enter: true });
-  await page.waitFor(`${lineTexts}[0] === '沐浴着晨光'`, '第一行正文', 10_000);
-  await ui.menu(page, '行操作', '在下方插入', { scope: '.lhead' });
+  await editLine(page, 1, '沐浴着晨光');
+  await ui.click(page, 'row', '1 沐浴着晨光', { right: true });
+  await ui.click(page, 'menuitem', '在下方插入', { scope: '@menu' });
   await page.waitFor(`${lineText} === '' && ${rowCount} === 2`, '插入第二行', 10_000);
-  await ui.fill(page, '正文', '仰望蓝天', { enter: true });
-  await page.waitFor(`${lineTexts}[1] === '仰望蓝天'`, '第二行正文', 10_000);
+  await editLine(page, 2, '仰望蓝天');
   before = await revision();
   await ui.menu(page, '来源操作', '关联主歌词…');
   await ui.waitDialog(page, '关联主歌词：中文翻译');
@@ -485,18 +538,16 @@ try {
     notes[0].includes('跟随 第 1 行') && notes[0].includes('主歌词 1：朝の光浴びて') && notes[1].includes('跟随 第 2 行'),
     `按顺序自动配对：两处关联一次提交（一条历史），行列表显示“跟随 第 N 行”和关联的主歌词（${notes[0]}）`,
   );
-  await page.waitFor(`document.querySelector('.fs.trans')?.textContent.includes('跟随主歌词第 2 行显示')`, '行编辑区显示关联');
-  check(true, '翻译行的行编辑区显示它关联的主歌词');
+  const companion = `${currentStage}?.querySelector('.stage-ghost .sg-text')?.textContent`;
+  await page.waitFor(`${companion} === '青い空見上げ'`, '翻译行显示关联的主歌词');
+  check(true, '翻译行显示它关联的主歌词');
 
-  // 回到主歌词：行列表、行编辑区和逐字预览都显示关联的翻译
   await ui.menu(page, '歌词来源：', '主歌词', { partial: true });
   await page.waitFor(`${lineTexts}[0] === '朝の光浴びて'`, '切回主歌词', 10_000);
   await selectRow(page, 1, '朝の光浴びて');
-  await ui.click(page, 'button', '定位', { scope: '.lhead' });
-  await page.waitFor(`document.querySelector('.wp-translation')?.textContent.includes('沐浴着晨光')`, '逐字预览显示翻译', 10_000);
-  await page.waitFor(`${lineNotes}[0]?.includes('沐浴着晨光')`, '主歌词行下显示翻译', 10_000);
-  await page.waitFor(`document.querySelector('.fs.trans')?.textContent.includes('沐浴着晨光')`, '行编辑区列出关联的翻译', 10_000);
-  check(true, '主歌词行下显示关联的翻译；行编辑区列出关联的翻译；逐字预览在当前行下显示翻译');
+  await seek(page, 400_000);
+  await page.waitFor(`${companion} === '沐浴着晨光' && ${lineNotes}[0]?.includes('沐浴着晨光')`, '主歌词下显示翻译', 10_000);
+  check(true, '行列表和逐字画布都显示主歌词关联的翻译');
   await snapshot(page, 'translations');
 
   // 删除翻译来源（确认），撤销后来源和关联都回来
@@ -510,9 +561,9 @@ try {
   await ui.clickInDialog(page, '删除');
   await page.waitFor(`${atRevision(before + 1)} && ${branchRows}.length === 1`, '删除来源', 10_000);
   await ui.click(page, 'button', '关闭管理来源');
-  await page.waitFor(`!${dialogOpen} && !document.querySelector('.wp-translation') && !${lineNotes}[0].includes('沐浴着晨光')`, '翻译从各处消失', 10_000);
+  await page.waitFor(`!${dialogOpen} && !${companion} && !${lineNotes}[0].includes('沐浴着晨光')`, '翻译从各处消失', 10_000);
   await undo(page);
-  await page.waitFor(`${atRevision(before + 2)} && ${lineNotes}[0].includes('沐浴着晨光')`, '撤销删除来源', 10_000);
+  await page.waitFor(`${atRevision(before + 2)} && ${companion} === '沐浴着晨光' && ${lineNotes}[0].includes('沐浴着晨光')`, '撤销删除来源', 10_000);
   check(true, '删除翻译来源（先确认），翻译从行列表和预览消失；撤销后来源和关联恢复');
 
   // 6e. 添加歌词（S3d）：粘贴到新翻译来源、追加到现有来源末尾、导入文件为新来源（导入报告）、导入替换现有来源
@@ -520,7 +571,7 @@ try {
   await ui.menu(page, '添加歌词', '粘贴文本…');
   await ui.waitDialog(page, '粘贴歌词');
   await ui.fill(page, '歌词', 'Bathing in morning light\n\n  \nLooking up at the blue sky\n', { scope: '@dialog' });
-  await page.waitFor(`document.querySelector('[role=dialog] .paste-text')?.textContent.includes('将追加 2 行；空白行跳过')`, '粘贴行数预览');
+  await page.waitFor(`document.querySelector('[role=dialog] .paste-text')?.textContent.includes('将追加 2 行，空行跳过')`, '粘贴行数预览');
   await ui.choose(page, '追加到', '新建翻译来源', { scope: '@dialog' });
   await ui.fill(page, '新来源名称', 'English', { scope: '@dialog' });
   await snapshot(page, 'paste');
@@ -545,15 +596,15 @@ try {
   await ui.waitDialog(page, '导入歌词文件');
   await ui.setFile(page, '选择歌词文件', importPath);
   await page.waitFor(`['ok', 'warn'].includes(${lyricsCheckState})`, '识别结果', 30_000);
-  await ui.choose(page, '导入到', '作为新来源', { scope: '@dialog' });
+  await page.waitFor(uiJs(`return __ui.find('select', '导入到', false, '@dialog')?.textContent.trim() === '作为新来源';`), '有歌词时默认安全新增');
   await page.waitFor(uiJs(`return __ui.find('textbox', '新来源名称', false, '@dialog')?.value === '冒烟导入';`), '新来源名称默认用文件名');
   await ui.choose(page, '拆分文本单元', '不拆分：保持文件原有粒度', { scope: '@dialog' });
   await snapshot(page, 'import');
-  await ui.clickInDialog(page, '导入');
-  await ui.waitDialog(page, '导入报告：冒烟导入.lrc', { timeout: 20_000 });
+  await ui.clickInDialog(page, '新增 1 条歌词轨');
+  await ui.waitDialog(page, '导入报告', { timeout: 20_000 });
   await page.waitFor(`${atRevision(before + 3)} && ${lineTexts}.includes('倒序的一行')`, '切到导入的新来源', 10_000);
-  const facts = await page.eval(`document.querySelector('.report-facts')?.textContent ?? ''`);
-  check(facts.includes('普通 LRC') && facts.includes('源文件 7 行 → 歌词 3 行，跳过 2 行'), `导入文件为新来源（importAsset newBranch），报告显示格式与行数（${facts.slice(0, 60)}…）`);
+  const facts = await page.eval(`document.querySelector('.report-metrics')?.textContent ?? ''`);
+  check(facts.includes('普通 LRC') && facts.includes('歌词行数3 行') && facts.includes('源文件 7 行 · 跳过 2'), `导入文件为新来源（importAsset newBranch），报告显示格式与行数（${facts.slice(0, 60)}…）`);
   const issueItems = `[...document.querySelectorAll('.report-dialog .issue-item')]`;
   await page.waitFor(
     `${issueItems}.some((i) => i.textContent.includes('第 2 行') && i.classList.contains('issue-info')) && ${issueItems}.some((i) => i.textContent.includes('第 6 行') && i.classList.contains('issue-warning'))`,
@@ -567,28 +618,29 @@ try {
   await page.waitFor(`document.querySelector('.source-line.focused')?.textContent.includes('倒序的一行') && document.querySelector('.source-line.focused')?.dataset.line === '6'`, '定位到源文件第 6 行');
   check(true, '导入报告的问题清单按源文件行号定位：点“第 6 行”的警告，源文件对照高亮第 6 行');
   await snapshot(page, 'report');
-  await ui.clickInDialog(page, '关闭');
-  await ui.waitDialogClosed(page, '导入报告：冒烟导入.lrc');
+  await ui.clickInDialog(page, '完成');
+  await ui.waitDialogClosed(page, '导入报告');
   check((await branchNames(page)).length === 4, '导入后共 4 个来源');
   await ui.menu(page, '添加歌词', '查看上次导入报告');
-  await ui.waitDialog(page, '导入报告：冒烟导入.lrc');
-  await ui.clickInDialog(page, '关闭');
-  await ui.waitDialogClosed(page, '导入报告：冒烟导入.lrc');
+  await ui.waitDialog(page, '导入报告');
+  await ui.clickInDialog(page, '完成');
+  await ui.waitDialogClosed(page, '导入报告');
 
   await ui.menu(page, '添加歌词', '导入文件…');
   await ui.waitDialog(page, '导入歌词文件');
   await ui.setFile(page, '选择歌词文件', importPath);
   await page.waitFor(`['ok', 'warn'].includes(${lyricsCheckState})`, '识别结果', 30_000);
-  await page.waitFor(`document.querySelector('.import-replace')?.textContent.includes('「冒烟导入」现有的 3 行会被全部替换')`, '替换现有来源的说明');
+  await ui.choose(page, '导入到', '替换「冒烟导入」', { scope: '@dialog' });
+  await page.waitFor(`document.querySelector('.import-replace')?.textContent.includes('「冒烟导入」现有的 3 行会被替换')`, '替换现有来源的说明');
   // 普通 LRC 本身逐字切分；“按词”把连续的中日文合成一个单元，三行都会被重切。
   await ui.choose(page, '拆分文本单元', '按词：连续中日文算一个元素', { scope: '@dialog' });
-  await ui.clickInDialog(page, '导入');
-  await ui.waitDialog(page, '导入报告：冒烟导入.lrc', { timeout: 20_000 });
+  await ui.clickInDialog(page, '替换「冒烟导入」的 3 行');
+  await ui.waitDialog(page, '导入报告', { timeout: 20_000 });
   await page.waitFor(`${atRevision(before + 4)} && ${lineTexts}.length === 3`, '替换现有来源', 10_000);
-  const replacedFacts = await page.eval(`document.querySelector('.report-facts')?.textContent ?? ''`);
+  const replacedFacts = await page.eval(`document.querySelector('.report-meta')?.textContent ?? ''`);
   check(replacedFacts.includes('重新切分3 行'), `导入文件替换现有来源（importAsset existing），按所选规则重新切分并在报告中说明（${replacedFacts.match(/重新切分[^文]*/)?.[0] ?? '无'}）`);
-  await ui.clickInDialog(page, '关闭');
-  await ui.waitDialogClosed(page, '导入报告：冒烟导入.lrc');
+  await ui.clickInDialog(page, '完成');
+  await ui.waitDialogClosed(page, '导入报告');
   for (let i = 1; i <= 4; i++) {
     await undo(page);
     await page.waitFor(atRevision(before + 4 + i), `撤销第 ${i} 步添加歌词`, 10_000);
@@ -615,7 +667,7 @@ try {
   await ui.choose(page, '帧率', '25 fps', inSettings);
   await page.waitFor(`${atRevision(before + 2)} && ${selectShown('帧率')} === '25 fps'`, '改帧率', 10_000);
   await ui.fill(page, '底色', '#102030', { ...inSettings, enter: true });
-  await page.waitFor(`${atRevision(before + 3)} && ${colorShown} === '#102030' && document.querySelector('.project-settings input[type=color]').value === '#102030'`, '改背景色', 10_000);
+  await page.waitFor(`${atRevision(before + 3)} && ${colorShown} === '#102030' && document.querySelector('.project-settings .color-picker-trigger')?.style.getPropertyValue('--picker-color').trim() === '#102030'`, '改背景色', 10_000);
   const noticeText = await page.eval(`document.querySelector('.status-bar .notice')?.textContent ?? ''`);
   check(!noticeText.includes('没有变化'), `画布尺寸、帧率、背景色各一条历史（composition.setCanvasSize／setFrameRate／setBackgroundColor），面板显示新值，没有重复发出的空命令（提示：${noticeText || '无'}）`);
   await ui.click(page, 'button', '按音频时长', inSettings);
@@ -644,29 +696,48 @@ try {
   await ui.click(page, 'button', '关闭工程设置');
   await page.waitFor(`!document.querySelector('.project-settings')`, '关闭工程设置');
 
-  // 6g. 界面主题（界面改版 §2.8）：应用设置里切深色、换主题色，立即生效；刷新后偏好还在
-  const themeFacts = `JSON.stringify({ mode: document.documentElement.dataset.mode, primary: getComputedStyle(document.documentElement).getPropertyValue('--primary').trim() })`;
-  const lightTheme = JSON.parse(await page.eval(themeFacts));
-  await ui.click(page, 'button', '应用设置');
-  await ui.click(page, 'button', '深色');
-  await ui.fill(page, '当前', '#7A5AF8', { enter: true });
-  await page.waitFor(`(() => { const t = ${themeFacts}; return JSON.parse(t).mode === 'dark' && JSON.parse(t).primary !== ${JSON.stringify(lightTheme.primary)}; })()`, '深色与新主题色生效', 10_000);
-  const darkTheme = JSON.parse(await page.eval(themeFacts));
-  check(true, `应用设置：切深色、主题色改为 #7A5AF8，立即生效（主色 ${lightTheme.primary} → ${darkTheme.primary}）`);
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await page.waitFor(`!document.querySelector('[role=dialog]')`, '关闭应用设置');
+  // 桌面宿主会拦截未保存工程的刷新，先保存到新建时生成的独立存档。
+  await ui.click(page, 'button', '保存工程');
+  await page.waitFor(`document.querySelector('.project-state')?.textContent === '已保存'`, '保存完成', 60_000);
+  check(true, `保存为 ${projectName}.mkgproj（job 成功终态）`);
 
-  // 7. 刷新页面：经 resume 接回同一 client，首页列出已打开的工程，点击后回到同一修订
+  // 6g. 从系统或用户选择的模式切换到相反模式，独立验证主题色变化，并在刷新后恢复原偏好。
+  const themeFacts = `({ mode: document.documentElement.dataset.mode, primary: getComputedStyle(document.documentElement).getPropertyValue('--primary').trim() })`;
+  const original = await page.eval(themeFacts);
+  const targetMode = original.mode === 'dark' ? 'light' : 'dark';
+  const modePicker = '.app-settings [aria-label="主题模式"]';
+  await ui.click(page, 'button', '应用设置');
+  await ui.wait(page, 'textbox', '当前', { scope: '.app-settings' });
+  const originalSeed = await ui.value(page, '当前', { scope: '.app-settings' });
+  const originalMode = await page.eval(`document.querySelector('${modePicker} [aria-checked=true]').textContent`);
+  const newSeed = originalSeed.toUpperCase() === '#7A5AF8' ? '#E8622C' : '#7A5AF8';
+  await ui.click(page, 'button', targetMode === 'dark' ? '深色' : '浅色', { scope: modePicker });
+  await page.waitFor(`${themeFacts}.mode === ${JSON.stringify(targetMode)}`, '切换主题模式');
+  const beforeSeed = await page.eval(themeFacts);
+  await ui.fill(page, '当前', newSeed, { enter: true, scope: '.app-settings' });
+  await page.waitFor(`${themeFacts}.primary !== ${JSON.stringify(beforeSeed.primary)}`, '新主题色生效', 10_000);
+  const changed = await page.eval(themeFacts);
+  check(true, `应用设置：切换主题模式，主题色改为 ${newSeed}，主色 ${beforeSeed.primary} → ${changed.primary}`);
+  await snapshot(page, 'theme');
+  await escape(page);
+  await page.waitFor(`!document.querySelector('.app-settings')`, '关闭应用设置');
+
+  // 7. 刷新同一桌面页面，经 resume 接回会话，保留修订与主题。
   const revisionBeforeReload = await revision();
-  await page.navigate(`${ORIGIN}/`);
-  await page.waitFor(shell.connected, '刷新后重新连接');
-  const reloadedTheme = JSON.parse(await page.eval(themeFacts));
+  await page.send('Page.reload', { ignoreCache: true });
+  await page.waitFor(`document.readyState === 'complete' && !!document.querySelector('.home') && ${shell.connected}`, '刷新后回到首页并重新连接');
+  const reloaded = await page.eval(themeFacts);
   check(
-    reloadedTheme.mode === 'dark' && reloadedTheme.primary === darkTheme.primary,
-    `刷新后主题偏好还在（${reloadedTheme.mode}，主色 ${reloadedTheme.primary}）`,
+    reloaded.mode === targetMode && reloaded.primary === changed.primary,
+    `刷新后主题偏好还在（${reloaded.mode}，主色 ${reloaded.primary}）`,
   );
-  const sessionRow = `[...document.querySelectorAll('.home .session-row')].find((c) => c.querySelector('.session-name')?.textContent.includes(${JSON.stringify(directory)}))`;
+  await ui.click(page, 'button', '应用设置');
+  await ui.fill(page, '当前', originalSeed, { enter: true, scope: '.app-settings' });
+  await ui.click(page, 'button', originalMode, { scope: modePicker });
+  await page.waitFor(`${themeFacts}.mode === ${JSON.stringify(original.mode)} && ${themeFacts}.primary === ${JSON.stringify(original.primary)}`, '恢复原主题');
+  await escape(page);
+  await page.waitFor(`!document.querySelector('.app-settings')`, '关闭应用设置');
+  const sessionRow = `[...document.querySelectorAll('.home .session-row')].find((c) => c.querySelector('.session-name')?.textContent.includes(${JSON.stringify(projectName)}))`;
   await page.waitFor(`!!(${sessionRow})`, '首页“正在编辑”列出已打开的工程', 30_000);
   const sessionScope = `.session-row[data-session-id="${await page.eval(`(${sessionRow}).dataset.sessionId`)}"]`;
   await ui.click(page, 'button', '接回', { scope: sessionScope });
@@ -674,36 +745,24 @@ try {
   check(true, `刷新页面后从首页接回同一工程（修订 ${revisionBeforeReload}），不重新打开`);
   await selectToken(page, '朝');
 
-  // 8. 保存到新目录
-  await ui.click(page, 'button', '保存工程');
-  await ui.waitDialog(page, '保存到');
-  // 列表加载完：有目录行，或者工程目录还是空的（新 profile）。
-  await page.waitFor(`!!document.querySelector('.save-browser :is(.directory-row, .directory-empty)')`, '“保存到…”对话框列出工程目录', 30_000);
-  await ui.fill(page, '目录名', directory);
-  await page.waitFor(`document.querySelector('.save-target')?.dataset.kind === 'new'`, '目标写明“会新建目录”');
-  await ui.clickInDialog(page, '保存');
-  await page.waitFor(`document.querySelector('.project-state')?.textContent === '已保存'`, '保存完成', 60_000);
-  check(true, `保存到授权目录下的新目录 ${directory}（job 成功终态）`);
-
-  // 9. 关闭并从工程目录重开
-  await shell.projectMenu(page, '关闭工程');
+  // 8. 关闭，在首页按工程名与存档位置选中刚保存的工程并双击重开。
+  await shell.closeProject(page);
   await page.waitFor(`!!document.querySelector('.home')`, '回到首页', 60_000);
   check(true, '关闭工程回到首页');
-  const directoryRow = `document.querySelector('.directory-row[data-path=${JSON.stringify(directory)}] .directory-main')`;
-  await page.waitFor(`!!(${directoryRow}) && !(${directoryRow}).disabled`, '工程目录列出刚保存的工程', 30_000);
-  // 单击只选中，双击打开
-  await ui.click(page, 'button', directory, { scope: `.directory-row[data-path=${JSON.stringify(directory)}]`, partial: true, double: true });
+  await shell.selectRecent(page, projectName, archive);
+  await ui.click(page, '.home-row-main[aria-pressed=true]', projectName, { partial: true, double: true });
   await page.waitFor(`${rowCount} === 4 && ${chipTexts}.length > 0`, '重开后显示 4 行', 120_000);
   await selectToken(page, '朝');
   check(
     (await page.eval(startTime)) === savedAsaStart && (await page.eval(endTime)) === '0:01.100' && (await page.eval(`document.querySelector('.project-state')?.textContent`)) === '已保存',
-    `从工程目录重开：时间与保存状态一致（「朝」${savedAsaStart}–0:01.100）`,
+    `从最近工程重开：时间与保存状态一致（「朝」${savedAsaStart}–0:01.100）`,
   );
 
   if (values.screenshot) {
     await writeFile(values.screenshot, await page.screenshot());
     console.log(`  截图已保存：${values.screenshot}`);
   }
+  await shell.closeProject(page);
   check(errors.length === 0, `页面没有未处理异常${errors.length ? `：${errors.join(' | ')}` : ''}`);
   console.log(`\n${checks.filter((c) => c.ok).length}/${checks.length} 项通过`);
 } catch (error) {

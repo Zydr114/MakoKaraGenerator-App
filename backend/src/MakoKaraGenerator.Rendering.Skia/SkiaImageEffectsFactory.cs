@@ -59,6 +59,8 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
             var context = new ImageGraphFrameContext(request.TimeUs, composition.CanvasWidth, composition.CanvasHeight, program.Bounds,
                 dx, dy, binding.Binding.Parameters, request.TransparentBackground)
                 { Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+            if (capture is SkiaRenderPipeline pipeline)
+                context = pipeline.BindObjectCoordinates(request, context, program.Graph.Plan, target, binding.InstanceId);
             program.Graph.ValidateFrameBindings(context, request.CancellationToken);
             var declarations = program.Graph.ActiveInputs(context, () => backgrounds.BackgroundMediaAvailable(request), externalInputs);
             if (previousTarget is not null && program.HasPerInputRecipes && declarations.Any(input =>
@@ -77,6 +79,8 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
                     ? declaration.Choices[binding.Binding.Parameters.GetEnum(choice)] : declaration.Source;
                 if (SceneCaptureChannels.IsSupported(source))
                     throw new PreparedFrameException("CaptureInputOverrideForbidden", "真实目标捕获输入不能由外部图片覆盖：" + id);
+                if (source is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram)
+                    throw new PreparedFrameException("AudioInputOverrideForbidden", "主音轨频谱只能由宿主提供：" + id);
             }
             Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
             Dictionary<GraphInputSource, SkiaGraphSurface?> reused = [];

@@ -306,7 +306,7 @@ export function extraDiagnostics(report: Pick<ValidationReport, 'issues' | 'diag
   return report.diagnostics.filter((d) => !covered.has(`${d.diagnostic.code}\u0000${d.diagnostic.message}`));
 }
 
-/** “通过 · 普通 360 帧、透明 360 帧”“失败 · 普通 61 帧、透明 0 帧 · 1 个问题”。 */
+/** “通过 · 普通 150 帧、透明 150 帧”“失败 · 普通 61 帧、透明 0 帧 · 1 个问题”。 */
 export function validationOutcomeText(report: Pick<ValidationReport, 'succeeded' | 'opaqueFrames' | 'transparentFrames' | 'issues'>): string {
   const frames = `普通 ${report.opaqueFrames} 帧、透明 ${report.transparentFrames} 帧`;
   const issues = validationIssueRows(report).length;

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Time;
 
@@ -30,8 +31,27 @@ public sealed record LyricDisplayOccurrence
 /// <summary>按程序重建共用显示计划，统筹未来片段、槽位与准备阶段。</summary>
 public static class LyricDisplayScheduleBuilder
 {
+    private sealed class ScheduleBox(ImmutableArray<LyricDisplayOccurrence> value)
+    {
+        public ImmutableArray<LyricDisplayOccurrence> Value { get; } = value;
+    }
+
+    private static readonly ConditionalWeakTable<LyricBranch,
+        ConditionalWeakTable<LyricDisplayProgram,
+            ConditionalWeakTable<LyricPresentationDefinition, ScheduleBox>>> Cache = new();
+
     /// <summary>生成完整计划；前奏不改变源成员、容器归属或槽位轮换序号。</summary>
     public static ImmutableArray<LyricDisplayOccurrence> Build(LyricBranch branch, LyricDisplayProgram program, LyricPresentationDefinition tree)
+    {
+        var byProgram = Cache.GetOrCreateValue(branch);
+        var byTree = byProgram.GetOrCreateValue(program);
+        if (byTree.TryGetValue(tree, out var cached))
+            return cached.Value;
+        var built = BuildCore(branch, program, tree);
+        return byTree.GetValue(tree, _ => new ScheduleBox(built)).Value;
+    }
+
+    private static ImmutableArray<LyricDisplayOccurrence> BuildCore(LyricBranch branch, LyricDisplayProgram program, LyricPresentationDefinition tree)
     {
         var segments = LyricDisplaySegmentResolver.Segments(branch, program);
         var prepared = program.LeadIns.Where(cue => cue.Enabled).Select(cue =>

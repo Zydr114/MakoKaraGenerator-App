@@ -51,8 +51,8 @@ internal static partial class ServerEndpoints
         BackendOperationResult<BackendExportReadLease> acquired = registry.AcquireExportRead(Client(request), id, recovered, fileName);
         if (!acquired.Accepted) { await WriteError(request.HttpContext, acquired.Error!, StatusCode(acquired.Error!.Code)); return; }
         using BackendExportReadLease lease = acquired.Response!;
-        if (!await lease.VerifyHashAsync(request.HttpContext.RequestAborted))
-        { await WriteError(request.HttpContext, new(BackendErrorCode.TaskExecutionFailed, "已登记成片完整性校验失败。"), 500); return; }
+        if (lease.Stream.Length != lease.Artifact.SizeBytes)
+        { await WriteError(request.HttpContext, new(BackendErrorCode.TaskExecutionFailed, "已登记成片长度校验失败。"), 500); return; }
         string extension = lease.Artifact.ContentType switch { "video/mp4" => ".mp4", "application/zip" => ".zip", _ => ".mov" };
         response.Headers.ContentDisposition = "attachment; filename=\"" + (fileName ?? "MakoKara-" + id[4..] + extension) + "\"";
         await ReadImmutableContentAsync(request, response, lease.Stream, lease.Artifact.SizeBytes, lease.Artifact.ContentType, lease.Artifact.Sha256, "Content-Disposition");

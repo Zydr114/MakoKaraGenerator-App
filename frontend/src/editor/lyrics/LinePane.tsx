@@ -1,8 +1,9 @@
-import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { AudioController } from '../audio/audio-controller';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import { isContentToken } from '../model/token-semantics';
 import { lineTarget } from '../model/appearance-targets';
-import { BRANCH_ROLE_TEXT, lineNumbers } from '../model/branches';
+import { BRANCH_ROLE_TEXT, branchScopeName, lineNumbers, shortBranchName } from '../model/branches';
 import { batchHistoryText } from '../model/edit-batches';
 import { linePlacement } from '../model/line-placement';
 import type { OrchestrationStore } from '../orchestration/orchestration-store';
@@ -10,6 +11,7 @@ import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button as AriaButton } from 'react-aria-components';
 import { Button, IconButton } from '../ui/Button';
 import { confirmAction } from '../ui/dialogs';
+import { applyWithUndo } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { ContextMenu, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger } from '../ui/Menu';
@@ -18,7 +20,8 @@ import { ImportReportDialog } from './ImportReportDialog';
 import { lineActionItems, type LineAction, type LineActions } from './line-actions';
 import { linePerformerScope, type PerformerMarkers } from '../model/performers';
 import type { OpenPerformerEntry } from './PerformersPopover';
-import { LineList, statusCounts, type LineNote } from './LineList';
+import { LineList, type LineNote } from './LineList';
+import { statusCounts, type LineTimingContext } from './timing-guide';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { MetadataCreatorDialog } from './MetadataCreatorDialog';
 import { ResplitBranchDialog } from './ResplitDialogs';
@@ -26,7 +29,20 @@ import { SourcesSheet } from './SourcesSheet';
 import { lineHasAnyTiming, type LyricsWorkMode } from './timing-keymap';
 import './lyrics.css';
 
+export type AddLyricsMode = 'import' | 'paste' | 'metadata' | null;
+
 const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
+const idle = () => () => {};
+
+function RepairGaps({ audio, count, blocked, onPress }: {
+  audio: AudioController | null; count: number; blocked: boolean; onPress: () => void;
+}) {
+  const playing = useSyncExternalStore(audio?.state$.subscribe ?? idle, () => !!audio?.playing);
+  return <Button size="sm" variant="tonal" isDisabled={blocked || playing}
+    aria-description="暂停后从本轨第一句待补歌词开始逐处修复，不会自动修改时间" onPress={onPress}>
+    待补 {count} 句 · 去修复
+  </Button>;
+}
 
 /**
  * 歌词页左栏（界面改版稿件 #lyrics）：标题行是来源选择（含“管理来源…”）、添加歌词、多选、来源操作；
@@ -34,6 +50,8 @@ const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
  * 单行的操作（插入、复制、删除、重切、关联）在行编辑区标题栏的“行操作”里；右键一行在指针处弹出同样的菜单。
  */
 export const LinePane = memo(function LinePane(props: {
+  adding: AddLyricsMode;
+  setAdding: (value: AddLyricsMode) => void;
   marked: ReadonlySet<string>;
   setMarked: (ids: ReadonlySet<string>) => void;
   performerMarkers: PerformerMarkers;
@@ -41,9 +59,12 @@ export const LinePane = memo(function LinePane(props: {
   library: TemplateLibraryStore;
   session: EditorSession;
   state: EditorState;
+  timing: LineTimingContext;
+  audio?: AudioController | null;
+  onStartRepair?: (() => void) | undefined;
+  estimateReview?: ReactNode;
   selectedLineId?: string | undefined;
   mode: LyricsWorkMode;
-  onUndo: () => void;
   actions: LineActions;
   onOpenLineRuby: (lineId: string, tokenId: string) => void;
   appearance?: AppearanceStore | null;
@@ -59,7 +80,7 @@ export const LinePane = memo(function LinePane(props: {
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [menu, setMenu] = useState<{ lineId: string; anchor: HTMLElement; at: { x: number; y: number } } | null>(null);
-  const [adding, setAdding] = useState<'import' | 'paste' | 'metadata' | null>(null);
+  const { adding, setAdding } = props;
   const [lastImport, setLastImport] = useState<ImportedReport | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [showTranslations, setShowTranslations] = useState(() => localStorage.getItem(SHOW_TRANSLATIONS_KEY) !== '0');
@@ -80,9 +101,9 @@ export const LinePane = memo(function LinePane(props: {
     const ok = await confirmAction({ headline: `删除 ${ids.length} 行？`, description: `${batchHistoryText(ids.length)}。`, confirmText: '删除', danger: true });
     if (!ok) return;
     setRemoving(`正在删除 ${ids.length} 行`);
-    let result: Awaited<ReturnType<EditorSession['applyEdits']>>;
+    let result: Awaited<ReturnType<typeof applyWithUndo>>;
     try {
-      result = await session.applyEdits(ids.map((lineId) => ({ type: 'lyrics.removeLine', target: { branchId: state.branchId, lineId } })));
+      result = await applyWithUndo(session, ids.map((lineId) => ({ type: 'lyrics.removeLine', target: { branchId: state.branchId, lineId } })));
     } finally {
       setRemoving(null);
       setMarked(new Set());
@@ -91,20 +112,21 @@ export const LinePane = memo(function LinePane(props: {
     if (applied === 0) return;
     if (applied < ids.length) toast(`已删除 ${applied} 行，其余 ${ids.length - applied} 行未删除`);
     else if (batches > 1) toast(`已删除 ${applied} 行（${batches} 条历史）`);
-    else toast(`已删除 ${applied} 行`, { label: '撤销', run: props.onUndo });
+    else toast(`已删除 ${applied} 行`, result.undo);
   };
 
   const branches = state.branches ?? [];
   const branch = branches.find((b) => b.id === state.branchId);
+  const branchTitle = useMemo(() => shortBranchName(branchScopeName(state)), [state.branches, state.branchId]);
   const isPrimary = state.branchId === state.primaryBranchId || !state.primaryBranchId;
   const translationNames = branches.filter((b) => b.id !== state.primaryBranchId && b.role === 'translation').map((b) => b.name);
   const notes = useLineNotes(state, isPrimary && showTranslations);
-  const canImport = !!state.branches && session.supportsCommand('lyrics.importAsset');
-  const canPaste = !!state.branches && session.supportsCommand('lyrics.appendText');
+  const canImport = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.importAsset');
+  const canPaste = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.appendText');
   const canMetadata = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.addTranslationBranch')
     && session.supportsCommand('lyrics.configureBranch') && session.supportsCommand('lyrics.applyTextDiff') && session.supportsCommand('lyrics.setTimeRange');
-  const canAddLine = session.supportsCommand('lyrics.addLine');
-  const counts = useMemo(() => statusCounts(state.lines), [state.lines]);
+  const canAddLine = !state.summary.isReadOnly && session.supportsCommand('lyrics.addLine');
+  const counts = useMemo(() => statusCounts(state.lines, props.timing), [state.lines, props.timing]);
   const hasAnyLineTiming = useMemo(() => state.lines.some(lineHasAnyTiming), [state.lines]);
   const bulk = multi || marked.size > 1;
   const editing = props.mode === 'edit';
@@ -190,7 +212,7 @@ export const LinePane = memo(function LinePane(props: {
             }}
           >
             <MenuItem id="resplit" icon="call_split" disabled={state.lines.length === 0 || !session.supportsCommand('lyrics.resplitBranch')}>
-              按规则重切整个来源…
+              按规则重切 · {branchTitle} {state.lines.length} 句…
             </MenuItem>
             {props.onClearBranchTiming && (
               <MenuItem
@@ -203,7 +225,7 @@ export const LinePane = memo(function LinePane(props: {
                   !session.supportsCommand('lyrics.clearBranchTiming')
                 }
               >
-                清除全部时间…
+                清除全部时间 · {branchTitle} {state.lines.length} 句…
               </MenuItem>
             )}
             {isPrimary ? (
@@ -258,6 +280,7 @@ export const LinePane = memo(function LinePane(props: {
         <LineList
           performerMarkers={props.performerMarkers}
           lines={state.lines}
+          timing={props.timing}
           selectedLineId={selectedLineId}
           highlightCurrentLine={props.mode !== 'edit'}
           dragSelect={props.mode === 'edit'}
@@ -273,30 +296,20 @@ export const LinePane = memo(function LinePane(props: {
 
       <footer className="lp-foot" aria-label="时间状态统计">
         <span>{state.lines.length} 行</span>
-        {counts.ok > 0 && (
-          <span className="tone-ok" title="已确认或已修改">
-            <Icon name="check_circle" filled />
-            {counts.ok}
-          </span>
-        )}
-        {counts.partial > 0 && (
-          <span className="tone-warn" title="估算或导入">
-            <Icon name="contrast" />
-            {counts.partial}
-          </span>
-        )}
-        {counts.missing > 0 && (
-          <span title="未打轴">
-            <Icon name="radio_button_unchecked" />
-            {counts.missing}
-          </span>
-        )}
-        {counts.invalid > 0 && (
-          <span className="tone-error" title="时间无效">
-            <Icon name="error" filled />
-            {counts.invalid}
-          </span>
-        )}
+        {counts.complete > 0 && <span className="tone-ok" title={`时间完整 ${counts.complete} 行，含导入 ${counts.imported} 行`}>
+          <Icon name="check_circle" filled />已齐 {counts.complete}
+        </span>}
+        {counts.estimated > 0 && <span className="tone-warn">估算 {counts.estimated}</span>}
+        {counts.following > 0 && <span>跟随 {counts.following}</span>}
+        {counts.incomplete > 0 && (props.onStartRepair && !state.summary.isReadOnly
+          ? <RepairGaps audio={props.audio ?? null} count={counts.incomplete} blocked={!!props.timing.openId || !!props.timing.recoveringId} onPress={props.onStartRepair} />
+          : <span className="tone-warn">待补 {counts.incomplete}</span>)}
+        {!counts.incomplete && !multi && !state.summary.isReadOnly && props.estimateReview}
+        {counts.open > 0 && <span className="tone-warn">打轴中 {counts.open}</span>}
+        {counts.ending > 0 && <span className="tone-warn">待收尾 {counts.ending}</span>}
+        {counts.recovering > 0 && <span className="tone-warn">待补打 {counts.recovering}</span>}
+        {counts.missing > 0 && <span>未打 {counts.missing}</span>}
+        {counts.invalid > 0 && <span className="tone-error">无效 {counts.invalid}</span>}
         <span className="spacer" />
         {isPrimary && showTranslations && translationNames.length > 0 && <span className="lp-trans">翻译：{translationNames.join('、')}</span>}
       </footer>
@@ -370,7 +383,6 @@ export const LinePane = memo(function LinePane(props: {
         }} />}
       <ImportLyricsDialog
         session={session}
-        state={state}
         open={adding === 'import'}
         onClose={() => setAdding(null)}
         onImported={(imported) => {

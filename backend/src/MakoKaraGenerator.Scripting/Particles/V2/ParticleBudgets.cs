@@ -95,6 +95,10 @@ public sealed class ParticleQueryBudget
 
     internal void Inversion(ParticleOwner owner, long timeUs)
         => Reserve(owner, 1, ref _inversions, _inversionLimit, timeUs, "ParticleInversionBudgetExceeded");
+    internal void Inversions(ParticleOwner owner, int count, long timeUs)
+    {
+        if (count > 0) Reserve(owner, count, ref _inversions, _inversionLimit, timeUs, "ParticleInversionBudgetExceeded");
+    }
     private static void Reserve(ParticleOwner owner, int count, ref int used, int limit, long timeUs, string code)
     {
         ArgumentNullException.ThrowIfNull(owner);

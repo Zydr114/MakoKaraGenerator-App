@@ -19,8 +19,8 @@ const target = (key: string) => ({ key, binding: { kind: key, ids: [], includeDe
 
 const EFFECT: AuthorDraftSampleOptions = {
   samples: [
-    { sampleId: 'workshop-single-line-v1', multiLine: false, durationUs: '12000000', targets: [target('line'), target('token')] },
-    { sampleId: 'workshop-multi-line-v1', multiLine: true, durationUs: '12000000', targets: [target('line')] },
+    { sampleId: 'workshop-single-line-v1', multiLine: false, durationUs: '5000000', targets: [target('line'), target('token')] },
+    { sampleId: 'workshop-multi-line-v1', multiLine: true, durationUs: '5000000', targets: [target('line')] },
   ],
   materialSlots: [],
   defaultSampleId: 'workshop-single-line-v1',
@@ -98,7 +98,7 @@ const runtimeDiagnostic = (instance = 'fx:aa11') => ({
 });
 
 function report(patch: Partial<ValidationReport> = {}): ValidationReport {
-  return { succeeded: true, opaqueFrames: 360, transparentFrames: 360, issues: [], diagnostics: [], renderBackend: 'cpu', ...patch };
+  return { succeeded: true, opaqueFrames: 150, transparentFrames: 150, issues: [], diagnostics: [], renderBackend: 'cpu', ...patch };
 }
 
 describe('运行条件', () => {
@@ -151,7 +151,7 @@ describe('报告', () => {
   });
 
   it('结论写帧数和问题数', () => {
-    expect(validationOutcomeText(report())).toBe('通过 · 普通 360 帧、透明 360 帧');
+    expect(validationOutcomeText(report())).toBe('通过 · 普通 150 帧、透明 150 帧');
     expect(validationOutcomeText(report({ succeeded: false, opaqueFrames: 61, transparentFrames: 0, issues: [runtimeIssue(false)] }))).toBe('失败 · 普通 61 帧、透明 0 帧 · 1 个问题');
   });
 
@@ -176,7 +176,7 @@ function job(patch: Partial<JobResponse> = {}): JobResponse {
   };
 }
 
-const RESULT = { passed: true, opaqueFrames: 360, transparentFrames: 360, report: { reportId: 'rp', sizeBytes: 1, sha256: 'x' } };
+const RESULT = { passed: true, opaqueFrames: 150, transparentFrames: 150, report: { reportId: 'rp', sizeBytes: 1, sha256: 'x' } };
 
 function fakePort(options: { terminal?: JobResponse; stale?: number; last?: string; stored?: JobResponse | 'missing'; reject?: unknown } = {}) {
   let current = draft();
@@ -209,7 +209,7 @@ function fakePort(options: { terminal?: JobResponse; stale?: number; last?: stri
     },
     waitJob: (jobId, onProgress) => {
       calls.push(`wait ${jobId}`);
-      onProgress({ ...job(), state: 'running', progress: { stage: 'rendering', completedFrames: 30, totalFrames: 360 } });
+      onProgress({ ...job(), state: 'running', progress: { stage: 'rendering', completedFrames: 30, totalFrames: 300 } });
       if (options.terminal) return Promise.resolve(options.terminal);
       return new Promise((resolve) => (finish = resolve));
     },
@@ -287,7 +287,7 @@ describe('验证任务', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(model.running).toBe(true);
-    expect(model.state.job?.progress).toEqual({ stage: 'rendering', completedFrames: 30, totalFrames: 360 });
+    expect(model.state.job?.progress).toEqual({ stage: 'rendering', completedFrames: 30, totalFrames: 300 });
     await model.cancel();
     expect(model.state.cancelling).toBe(true);
     fake.finish(job({ state: 'cancelled', canCancel: false }));

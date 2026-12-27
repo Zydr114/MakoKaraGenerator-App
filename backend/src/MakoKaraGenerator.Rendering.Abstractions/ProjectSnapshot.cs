@@ -44,6 +44,10 @@ public sealed record ProjectSnapshot
     /// <summary>固定音频源路径，用于区分未分析源和无音频；不由脚本直接访问文件。</summary>
     public string? AudioPath { get; init; }
 
+    /// <summary>运行期授权的主音轨。由运行输入租约持有，工程和快照 JSON 都不携带该资源。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public MakoKaraGenerator.Core.Media.AudioSpectrumTrack? AudioSpectrum { get; init; }
+
     /// <summary>已接受的完整分析源数据。</summary>
     public ProjectAudioAnalysis? AudioAnalysis { get; init; }
 

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Projects;
@@ -18,21 +17,43 @@ namespace MakoKaraGenerator.Backend.Worker;
 /// <summary>只消费 Host 私有 pipe 输入；不接受 HTTP 文件路径。</summary>
 internal sealed class ProjectRuntimeInput : IDisposable
 {
-    private readonly FfmpegVideoFrameProvider _videos = FfmpegVideoFrameProvider.CreateSelfContained();
+    private readonly FfmpegVideoFrameProvider _videos;
+    private readonly bool _ownsVideos;
     private readonly ProjectRuntimeBackgroundGrant? _grant;
     private readonly MediaBindingOwner? _media;
     private ProjectRuntimeInput(ProjectSnapshot snapshot, string profile, ProjectRuntimeBackgroundGrant? grant,
-        ReadOnlyMemory<byte> source, IScriptCompilationService compiler, MediaBindingOwner? media)
-    { Snapshot = snapshot; SourceProfile = profile; _grant = grant; Source = source; Compiler = compiler; _media = media; }
+        ReadOnlyMemory<byte> source, IScriptCompilationService compiler, MediaBindingOwner? media,
+        FfmpegVideoFrameProvider? sharedVideos = null)
+    {
+        Snapshot = snapshot;
+        SourceProfile = profile;
+        _grant = grant;
+        Source = source;
+        Compiler = compiler;
+        _media = media;
+        if (sharedVideos is not null)
+        {
+            _videos = sharedVideos;
+            _ownsVideos = false;
+        }
+        else
+        {
+            _videos = FfmpegVideoFrameProvider.CreateSelfContained();
+            _ownsVideos = true;
+        }
+    }
     internal ProjectSnapshot Snapshot { get; }
     internal string SourceProfile { get; }
     internal ReadOnlyMemory<byte> Source { get; }
     internal IScriptCompilationService Compiler { get; }
+    internal ProjectRuntimeBackgroundGrant? Grant => _grant;
+    internal ProjectMediaFeatureBinding? MediaBinding => _media?.Binding;
 
     internal sealed record PreviewBasis(ProjectSnapshot Snapshot, string Profile, ReadOnlyMemory<byte> Bytes,
         IScriptCompilationService Compiler)
     {
-        internal async Task<ProjectRuntimeInput> RecolorAsync(RgbaColor color, string? expectedHash, CancellationToken token)
+        internal async Task<ProjectRuntimeInput> RecolorAsync(RgbaColor color, string? expectedHash, CancellationToken token,
+            FfmpegVideoFrameProvider? sharedVideos = null)
         {
             token.ThrowIfCancellationRequested();
             var bytes = ProjectRuntimeInputCodec.RecolorPreview(Bytes.Span, color, out var media);
@@ -40,16 +61,18 @@ internal sealed class ProjectRuntimeInput : IDisposable
                 throw new WorkerProtocolException("Preview delta source mismatch.", "ProjectRuntimeSourceMismatch");
             var next = Snapshot with { Composition = Snapshot.Composition with { BackgroundColor = color }, MediaFeatureInput = media };
             var binding = media == null ? null : await MediaBindingOwner.OpenAsync(next, media, null, token).ConfigureAwait(false);
-            return new(next, Profile, null, bytes, Compiler, binding);
+            return new(next, Profile, null, bytes, Compiler, binding, sharedVideos);
         }
     }
 
-    internal PreviewBasis? CapturePreviewBasis() => _grant == null && Snapshot.Background == BackgroundSource.Color &&
+    internal PreviewBasis? CapturePreviewBasis() => _grant == null && Snapshot.AudioSpectrum is null && Snapshot.Background == BackgroundSource.Color &&
         !ProjectRuntimeInputCodec.RequiresPackagePreparation(Snapshot) && Snapshot.MediaFeatureInput is null or MediaFeatureInput.AvailableSolid
         ? new(Snapshot, SourceProfile, Source, Compiler) : null;
 
     internal static async Task<ProjectRuntimeInput> OpenAsync(ReadOnlyMemory<byte> bytes, CancellationToken token,
-        IScriptCompilationService? fixedCompiler = null)
+        IScriptCompilationService? fixedCompiler = null,
+        FfmpegVideoFrameProvider? sharedVideos = null,
+        EffectPackageContentCache? packageCache = null)
     {
         var prepared = fixedCompiler is null ? WorkerScriptInputs.Read(bytes, token) : (Source: bytes, Compiler: fixedCompiler);
         bytes = prepared.Source;
@@ -58,39 +81,78 @@ internal sealed class ProjectRuntimeInput : IDisposable
         foreach (var packageGrant in ProjectRuntimeInputCodec.ReadPackageGrants(bytes))
         {
             EnsureNoLinks(packageGrant.DirectoryPath, directory: true);
-            var package = await EffectPackageStorage.ReadSupportedDirectoryWithUsageAsync(packageGrant.DirectoryPath,
-                null, packageUsage, token).ConfigureAwait(false);
-            if (package.PackageId != packageGrant.PackageId || package.Revision != packageGrant.Revision)
-                throw new WorkerProtocolException("固定包目录身份已改变。", "ProjectRuntimeSourceChanged");
-            packages.Add((package.PackageId, package.Revision), package);
+            var key = (packageGrant.PackageId, packageGrant.Revision);
+            EffectPackageContents package;
+            if (packageCache is not null && packageCache.TryGet(key, out EffectPackageContents? cached) && cached is not null)
+            {
+                packageUsage.Claim("manifest.json", cached.Manifest.Length);
+                foreach (var file in cached.Files) packageUsage.Claim(file.Path, file.Content.Length);
+                package = cached;
+            }
+            else
+            {
+                package = await EffectPackageStorage.ReadSupportedDirectoryWithUsageAsync(packageGrant.DirectoryPath,
+                    null, packageUsage, token).ConfigureAwait(false);
+                if (package.PackageId != packageGrant.PackageId || package.Revision != packageGrant.Revision)
+                    throw new WorkerProtocolException("固定包目录身份已改变。", "ProjectRuntimeSourceChanged");
+                packageCache?.Set(key, package);
+            }
+            packages.Add(key, package);
         }
-        var input = ProjectRuntimeInputCodec.Decode(bytes, packages.Count == 0 ? null : packages);
+        var input = ProjectRuntimeInputCodec.Decode(bytes, out var spectrumGrant, packages.Count == 0 ? null : packages);
         if (input.Grant is { } grant)
         {
             EnsureNoLinks(grant.FilePath);
-            await using var stream = new FileStream(grant.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            if (stream.Length != grant.ByteLength) throw Changed();
-            string hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
-            if (stream.Length != grant.ByteLength || hash != grant.Sha256) throw Changed();
+            if (!await WorkerMediaIdentity.VerifyAsync(grant.FilePath, grant.ByteLength, grant.Sha256,
+                grant.Kind == BackgroundKind.Video, token).ConfigureAwait(false)) throw Changed();
             EnsureNoLinks(grant.FilePath);
-            if (grant.Kind == BackgroundKind.Video)
-                _ = FfmpegVideoFrameProvider.ValidateSelfContainedInput(grant.FilePath, token);
         }
         token.ThrowIfCancellationRequested();
-        MediaBindingOwner? media = input.Snapshot.MediaFeatureInput is { } mediaInput
-            ? await MediaBindingOwner.OpenAsync(input.Snapshot, mediaInput, ProjectRuntimeInputCodec.ReadMediaGrant(bytes)?.ArtifactPath, token).ConfigureAwait(false)
-            : null;
-        return new(input.Snapshot, input.SourceProfile, input.Grant, bytes, prepared.Compiler, media);
+        AudioSpectrumTrack? track = null;
+        MediaBindingOwner? media = null;
+        try
+        {
+            if (spectrumGrant is not null) track = OpenSpectrum(spectrumGrant, token);
+            var snapshot = track is null ? input.Snapshot : input.Snapshot with { AudioSpectrum = track };
+            if (snapshot.MediaFeatureInput is { } mediaInput)
+                media = await MediaBindingOwner.OpenAsync(snapshot, mediaInput, ProjectRuntimeInputCodec.ReadMediaGrant(bytes)?.ArtifactPath, token).ConfigureAwait(false);
+            return new(snapshot, input.SourceProfile, input.Grant, bytes, prepared.Compiler, media, sharedVideos);
+        }
+        catch
+        {
+            try { track?.Dispose(); }
+            finally { media?.Dispose(); }
+            throw;
+        }
     }
+
+    private static AudioSpectrumTrack OpenSpectrum(ProjectRuntimeSpectrumGrant grant, CancellationToken token)
+    {
+        try
+        {
+            EnsureNoLinks(grant.ArtifactPath);
+            var stream = new FileStream(grant.ArtifactPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                64 * 1024, FileOptions.RandomAccess);
+            return AudioSpectrumTrack.Open(stream, grant.SourceHash, grant.Digest, token);
+        }
+        catch (InvalidDataException) { throw Changed(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { throw new WorkerProtocolException("固定频谱制品不可用。", "ProjectRuntimeSourceUnavailable"); }
+    }
+
+    internal string BackgroundGrantKey => _grant is null
+        ? "solid"
+        : $"{_grant.Kind}|{_grant.FilePath}|{_grant.Sha256}|{_grant.ByteLength}|{_grant.Fit}|{_grant.Playback}";
 
     internal ProjectRenderSessionFactory CreateFactory(
         bool layoutReference = false, string? editingLineId = null, string? editingCueId = null, string? renderBackend = null,
         bool enableGpuPreview = false, bool enableGpuPreviewBenchmark = false, RuntimeGpuPreparation? gpuPreparation = null,
         bool graphPixelChecks = true, PreviewTransportKind? previewTransport = null)
         => new(Compiler, _videos,
-            _grant is null ? null : () => new GrantedBackgroundResolver(_grant, _videos), layoutReference, editingLineId, editingCueId, renderBackend, enableGpuPreview, enableGpuPreviewBenchmark, gpuPreparation,
-            _media?.Binding, graphPixelChecks, previewTransport);
+            null, layoutReference, editingLineId, editingCueId, renderBackend, enableGpuPreview, enableGpuPreviewBenchmark, gpuPreparation,
+            _media?.Binding, graphPixelChecks, previewTransport,
+            sharedBackgroundResolverFactory: _grant is null ? null : provider => new GrantedBackgroundResolver(_grant, provider),
+            backgroundGrantKey: BackgroundGrantKey);
     /// <summary>
     /// 双输出验证的透明半程：固定输入属于普通输出时，按同一快照另建透明无媒体输入和会话工厂；
     /// 没有媒体输入或已是透明输入时返回 null，沿用原工厂。
@@ -106,8 +168,9 @@ internal sealed class ProjectRuntimeInput : IDisposable
         try
         {
             ProjectRenderSessionFactory factory = new(Compiler, _videos,
-                _grant is null ? null : () => new GrantedBackgroundResolver(_grant, _videos), renderBackend: renderBackend,
-                mediaBinding: media.Binding);
+                null, renderBackend: renderBackend,
+                mediaBinding: media.Binding,
+                sharedBackgroundResolverFactory: _grant is null ? null : provider => new GrantedBackgroundResolver(_grant, provider));
             return new(snapshot, factory, media);
         }
         catch { media.Dispose(); throw; }
@@ -115,8 +178,12 @@ internal sealed class ProjectRuntimeInput : IDisposable
 
     public void Dispose()
     {
-        try { _media?.Dispose(); }
-        finally { _videos.Dispose(); }
+        try { Snapshot.AudioSpectrum?.Dispose(); }
+        finally
+        {
+            try { _media?.Dispose(); }
+            finally { if (_ownsVideos) _videos.Dispose(); }
+        }
     }
 
     /// <summary>透明半程的快照、工厂及其媒体绑定所有权。</summary>
@@ -175,7 +242,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
         }
     }
 
-    private sealed class GrantedBackgroundResolver(ProjectRuntimeBackgroundGrant grant, FfmpegVideoFrameProvider videos) : IBackgroundFrameSourceResolver
+    private sealed class GrantedBackgroundResolver(ProjectRuntimeBackgroundGrant grant, IVideoFrameProvider videos) : IBackgroundFrameSourceResolver
     {
         private readonly BackgroundFrameSourceResolver _resolver = new(videos);
         public IBackgroundFrameSource? Resolve(BackgroundSource source) => Resolve(source, CancellationToken.None);

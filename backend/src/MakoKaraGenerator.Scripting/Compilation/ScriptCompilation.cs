@@ -5,7 +5,11 @@ namespace MakoKaraGenerator.Scripting.Compilation;
 /// <summary>一份固定路径的 UTF-8 C# 源码；路径用于编译诊断及 portable PDB。</summary>
 /// <param name="Path">包内相对路径。</param>
 /// <param name="Text">固定源码内容。</param>
-public sealed record ScriptSource(string Path, string Text);
+public sealed record ScriptSource(string Path, string Text)
+{
+    /// <summary>来自包清单的 SDK 次版本。独立源码未指定时使用部署的完整参考集。</summary>
+    public int? DeclaredSdkMinor { get; internal init; }
+}
 
 /// <summary>带源码位置的编译诊断。</summary>
 /// <param name="Code">Roslyn 诊断编号。</param>

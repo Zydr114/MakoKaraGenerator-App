@@ -22,7 +22,7 @@ internal static class BaseMaterialPackageFixture
     {
         var original = MixedEffectPackageFixture.MaterialContents(controllerSource: Source, graphChange: graphChange, shaderSource: shaderSource);
         var manifest = JsonNode.Parse(original.Manifest.AsSpan())!.AsObject();
-        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.0.0"; manifest["shaderProfile"] = "skia-ganesh-3.119.4-v2";
+        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.10.0"; manifest["shaderProfile"] = "skia-ganesh-3.119.4-v2";
         manifest["packageId"] = "makokara.base-material-draft";
         manifest["requires"] = new JsonArray("style.fill", "style.stroke", "token.opacity", "token.affine", "material.uniform", "style.glow");
         manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 }; manifest["emitters"] = new JsonArray();

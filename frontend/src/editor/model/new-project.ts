@@ -17,8 +17,8 @@ export function newProjectKind(hasAudio: boolean, hasLyrics: boolean): NewProjec
 /** 第二步顶部的说明：这次会建什么样的工程、之后去哪里补。 */
 export const KIND_TEXT: Record<NewProjectKind, string> = {
   full: '用所选的音频和歌词新建工程。',
-  lyricsOnly: '只有歌词：没有时间轴，之后可以在设置里选择音频。',
-  audioOnly: '只有音频：之后可以在歌词页导入歌词文件。',
+  lyricsOnly: '可以先整理歌词文字，跟唱打轴前再选择音频。',
+  audioOnly: '新建后可以粘贴歌词，也可以导入歌词文件。',
   empty: '会创建一个空工程，之后可以在歌词页导入歌词、在设置里选择音频。',
 };
 

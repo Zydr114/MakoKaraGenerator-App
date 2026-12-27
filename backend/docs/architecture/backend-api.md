@@ -569,7 +569,7 @@ live 验证报告与诊断仅面向当前宿主 live owner，默认完成后保�
 
 ### 13.1 读取与修订
 
-Host 个人库位于 `state/libraries/templates-v11/index.json`（随模板 Schema 11；旧版目录按严格版本保护隔离，不静默迁移或把损坏库当空库覆盖）。
+Host 将固定效果包的个人模板库和组件库分别保存在 `state/libraries/sdk-2.10/templates-v11/index.json` 与 `state/libraries/sdk-2.10/script-configurations-v2/index.json`。SDK 主次版本取自宿主支持的包身份，补丁升级共用同一目录。旧 SDK 和未分 SDK 的目录保留原样，不自动迁移。当前目录仍执行严格校验，拒绝覆盖损坏的库。
 
 - `GET /api/v1/template-libraries`：返回 `builtin` 与 `personal` 两个逻辑描述，不触及个人库文件。
 - `GET /api/v1/template-libraries/{id}/templates`：返回同次索引读取的 `revision`（小写 64 位 SHA-256 或 `"missing"`）、`offset`、`totalCount`、`templates` 摘要窗口与可选 `nextOffset`（`limit` 1..100 默认 50）。首次可省略 `expectedRevision`，后续分页必须携带首次返回的 `revision`。

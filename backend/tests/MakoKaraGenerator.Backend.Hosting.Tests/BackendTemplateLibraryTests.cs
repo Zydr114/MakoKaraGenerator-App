@@ -239,7 +239,7 @@ public sealed class BackendTemplateLibraryTests
     private sealed class Fixture : IAsyncDisposable
     {
         internal TemporaryDirectory Directory { get; } = new();
-        internal string Index => StyleTemplateLibrary.ResolvePath(Path.Combine(Directory.Path,"state","libraries"));
+        internal string Index => StyleTemplateLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(Directory.FilePath("state")));
         internal ProjectSessionRegistry Registry { get; }
         internal Fixture()
         {

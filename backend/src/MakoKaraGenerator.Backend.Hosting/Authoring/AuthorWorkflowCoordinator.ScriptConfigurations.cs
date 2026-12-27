@@ -16,7 +16,7 @@ internal sealed partial class AuthorWorkflowCoordinator
     {
         if (_scriptConfigurations is not null) throw new InvalidOperationException("脚本配置库已经配置。");
         string root = stateRoot() ?? throw new InvalidOperationException("脚本配置库需要先配置持久profile。");
-        _scriptConfigurations = new(ScriptConfigurationLibrary.ResolvePath(root));
+        _scriptConfigurations = new(ScriptConfigurationLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(root)));
     }
 
     internal BackendOperationResult<ScriptConfigurationListResponse> ReadScriptConfigurations(string? expectedRevision = null)

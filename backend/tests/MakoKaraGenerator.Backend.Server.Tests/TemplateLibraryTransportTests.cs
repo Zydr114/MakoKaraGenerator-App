@@ -104,7 +104,7 @@ public sealed class TemplateLibraryTransportTests : PreviewTransportTestBase
         await using var f = await TemplateFixture();
         var persistence = typeof(ProjectSessionRegistry).GetField("_persistence", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(f.Projects)!;
         string state = (string)persistence.GetType().GetProperty("StateRoot")!.GetValue(persistence)!;
-        string index = StyleTemplateLibrary.ResolvePath(Path.Combine(state, "libraries")); Directory.CreateDirectory(Path.GetDirectoryName(index)!); await File.WriteAllTextAsync(index, "{broken");
+        string index = StyleTemplateLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(state)); Directory.CreateDirectory(Path.GetDirectoryName(index)!); await File.WriteAllTextAsync(index, "{broken");
         using var descriptors = await f.Http.GetAsync(TemplateRoot); Assert.Equal(HttpStatusCode.OK, descriptors.StatusCode);
         Assert.Equal(2, (await TemplateList(f, "builtin")).TotalCount);
         using var personal = await f.Http.GetAsync(TemplateRoot + "/personal/templates"); await Error(personal, HttpStatusCode.UnprocessableEntity, BackendErrorCode.CommandRejected);

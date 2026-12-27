@@ -28,7 +28,7 @@ public sealed class BackendEffectPackageInspectTests
         ResourceStore resources = new(new() { ResourceRoot = directory.FilePath("assets") });
         var asset = await Upload(directory, resources, package);
         string state = directory.FilePath("state");
-        ScriptConfigurationLibrary.Save(ScriptConfigurationLibrary.ResolvePath(state), [ScriptConfiguration.Create("v2", "SDK2", package, "scale")]);
+        ScriptConfigurationLibrary.Save(ScriptConfigurationLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(state)), [ScriptConfiguration.Create("v2", "SDK2", package, "scale")]);
         await using ProjectSessionRegistry registry = new("host", resources, NewProjectPreparationService.CreateDefault());
         registry.ConfigurePersistence(new() { StateRoot = state }); registry.ConfigureScriptConfigurations();
         var inspected = Accepted(await registry.InspectEffectPackageAsync("client", new(asset.AssetId)));
@@ -127,7 +127,7 @@ public sealed class BackendEffectPackageInspectTests
         using TemporaryDirectory directory = new(); var package = EffectPackageFixture.Contents();
         var template = StyleTemplate.Create("advanced", "高级", StyleTemplateKind.Line, LyricStyle.Default, [],
             [new("recipe", "Scale", TemplateEffectTarget.TokenFamily, package.PackageId, package.Revision, "scale")], [package]);
-        string state = directory.FilePath("state"); string index = StyleTemplateLibrary.ResolvePath(Path.Combine(state, "libraries"));
+        string state = directory.FilePath("state"); string index = StyleTemplateLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(state));
         StyleTemplateLibrary.Save(index, [template]);
         ResourceStore resources = new(new() { ResourceRoot = directory.FilePath("assets") });
         await using ProjectSessionRegistry registry = new("host", resources, NewProjectPreparationService.CreateDefault());

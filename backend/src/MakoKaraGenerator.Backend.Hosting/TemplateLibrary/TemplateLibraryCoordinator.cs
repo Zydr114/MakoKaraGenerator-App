@@ -53,7 +53,7 @@ internal sealed partial class TemplateLibraryCoordinator : IDisposable
 
     private static string ResolveTemplateLibraryPath(string stateRoot)
     {
-        string libraries = Path.Combine(stateRoot, "libraries");
+        string libraries = LibraryStoragePath.ForCurrentSdk(stateRoot);
         string current = StyleTemplateLibrary.ResolvePath(libraries);
         string previous = Path.Combine(libraries, "templates", StyleTemplateLibrary.FileName);
         int? version = StyleTemplateLibrary.ReadIndexSchemaVersion(previous);

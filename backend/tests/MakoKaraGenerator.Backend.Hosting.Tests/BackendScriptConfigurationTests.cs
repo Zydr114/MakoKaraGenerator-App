@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.TestSupport;
@@ -10,6 +11,41 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class BackendScriptConfigurationTests
 {
+    [Fact]
+    public async Task 旧SDK组件和模板不阻塞当前库读取与安装且旧目录保持原样()
+    {
+        await using Fixture f = await Fixture.CreateAsync();
+        var package = EffectPackageFixture.Contents();
+        var configuration = ScriptConfiguration.Create("old", "旧组件", package, "scale", target: ScriptRelativeTarget.TokenFamily);
+        var template = StyleTemplate.Create("old", "旧模板", StyleTemplateKind.Token, LyricStyle.Default, [],
+            [TemplateEffectRecipe.FromConfiguration("recipe", configuration)], [package]);
+        string libraries = Path.Combine(f.State, "libraries");
+        string scripts = ScriptConfigurationLibrary.ResolvePath(f.State);
+        string templates = StyleTemplateLibrary.ResolvePath(libraries);
+        ScriptConfigurationLibrary.Save(scripts, [configuration]);
+        StyleTemplateLibrary.Save(templates, [template]);
+        var before = new Dictionary<string, byte[]>();
+        foreach (string index in new[] { scripts, templates })
+        {
+            string directory = Path.GetDirectoryName(index)!;
+            string manifest = Directory.GetFiles(directory, "manifest.json", SearchOption.AllDirectories).Single();
+            var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifest))!;
+            json["sdkVersion"] = "2.0.0";
+            File.WriteAllText(manifest, json.ToJsonString());
+            before[index] = File.ReadAllBytes(index);
+            before[manifest] = File.ReadAllBytes(manifest);
+        }
+        Assert.NotEmpty(ScriptConfigurationLibrary.Load(scripts).Issues);
+        Assert.NotEmpty(StyleTemplateLibrary.Load(templates).Issues);
+        Assert.Equal(Path.Combine(libraries, "sdk-2.10"), LibraryStoragePath.ForCurrentSdk(f.State));
+        Assert.Equal("missing", Accepted(f.Registry.ReadScriptConfigurations()).Revision);
+        Assert.Equal("missing", Accepted(await f.Registry.ReadTemplatesAsync("personal", null)).Revision);
+        var created = Accepted(await f.Registry.ExecuteScriptConfigurationCommandAsync("client", f.Request("missing",
+            new ScriptConfigurationCreateCommandDto("create", Input(f.Draft)))));
+        Assert.Equal(created.ConfigurationId, Assert.Single(Accepted(f.Registry.ReadScriptConfigurations()).Configurations).ConfigurationId);
+        foreach (var entry in before) Assert.Equal(entry.Value, File.ReadAllBytes(entry.Key));
+    }
+
     [Fact]
     public async Task 个人配置五命令保留完整配置且CAS回执与严格字段有效()
     {
@@ -42,7 +78,7 @@ public sealed class BackendScriptConfigurationTests
         var deleted = Accepted(await f.Registry.ExecuteScriptConfigurationCommandAsync("client", f.Request(renamed.Revision,
             new ScriptConfigurationDeleteCommandDto("delete", created.ConfigurationId))));
         Assert.Equal("renamed", Assert.Single(Accepted(f.Registry.ReadScriptConfigurations(deleted.Revision)).Configurations).Name);
-        Assert.True(File.Exists(ScriptConfigurationLibrary.ResolvePath(f.State)));
+        Assert.True(File.Exists(ScriptConfigurationLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(f.State))));
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ScriptConfigurationCommandDto>("{\"type\":\"delete\",\"configurationId\":\"x\",\"extra\":1}"));
     }
 

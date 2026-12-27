@@ -186,8 +186,8 @@ public sealed class BackendTemplateLibraryPathTests
         return StyleTemplate.Create("existing", "带包模板", StyleTemplateKind.Token, LyricStyle.Default, [],
             [new("recipe", "强调", TemplateEffectTarget.TokenFamily, package.PackageId, package.Revision, "scale")], [package]);
     }
-    private static string Legacy(TemporaryDirectory temp) => temp.FilePath("state/libraries/templates/index.json");
-    private static string Current(TemporaryDirectory temp) => StyleTemplateLibrary.ResolvePath(temp.FilePath("state/libraries"));
+    private static string Legacy(TemporaryDirectory temp) => Path.Combine(LibraryStoragePath.ForCurrentSdk(temp.FilePath("state")), "templates", "index.json");
+    private static string Current(TemporaryDirectory temp) => StyleTemplateLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(temp.FilePath("state")));
     private static ProjectSessionRegistry Registry(TemporaryDirectory temp)
     {
         ResourceStore resources = new(new() { ResourceRoot = temp.FilePath("resources") });

@@ -220,7 +220,7 @@ public sealed partial class BackendPresetApplicationCommandTests
 
         internal string SaveTemplate(StyleTemplate template)
         {
-            string index = StyleTemplateLibrary.ResolvePath(Path.Combine(_directory.Path, "state", "libraries"));
+            string index = StyleTemplateLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(_directory.FilePath("state")));
             MakoKaraGenerator.Core.Persistence.StyleTemplateLibrary.Save(index, [template]);
             return Registry.ReadTemplatesAsync("personal", null).GetAwaiter().GetResult().Response!.Revision;
         }

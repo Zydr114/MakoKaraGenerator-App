@@ -21,7 +21,7 @@ public sealed class BackendTemplateTransferTests
         internal Clock Time { get; } = new();
         internal ResourceStore Resources { get; }
         internal ProjectSessionRegistry Registry { get; }
-        internal string Index => StyleTemplateLibrary.ResolvePath(Path.Combine(Directory.Path, "state", "libraries"));
+        internal string Index => StyleTemplateLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(Directory.FilePath("state")));
         internal Fixture()
         {
             Resources = new(new() { ResourceRoot = Path.Combine(Directory.Path, "resources"), UnreferencedAssetLifetimeSeconds = 1 }, Time);

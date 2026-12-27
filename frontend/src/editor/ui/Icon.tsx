@@ -1,10 +1,8 @@
-// 图标（界面改版 §2.4）：Material Symbols Rounded 的内联 SVG，颜色跟随文字色，尺寸由所在控件的样式决定。
-// 用到新图标时在 scripts/gen-icons.mjs 里补名字并重新生成。
-
 import type { CSSProperties } from 'react';
-import { ICON_PATHS } from './icons.generated';
+import type { IconName } from '../theme/icons';
+import { icons } from '../theme/skin';
 
-export type IconName = Exclude<keyof typeof ICON_PATHS, `${string}-fill`>;
+export type { IconName } from '../theme/icons';
 
 export function Icon(props: {
   name: IconName;
@@ -15,16 +13,16 @@ export function Icon(props: {
   /** 给出时作为有意义的图片朗读；缺省是装饰图标，读屏跳过。 */
   label?: string;
 }) {
-  const filled = props.filled ? (ICON_PATHS as Record<string, string>)[`${props.name}-fill`] : undefined;
+  const filled = props.filled ? icons.paths[`${props.name}-fill`] : undefined;
   return (
     <svg
       className={props.className ? `ic ${props.className}` : 'ic'}
       style={props.style}
-      viewBox="0 -960 960 960"
+      viewBox={icons.viewBox}
       fill="currentColor"
       {...(props.label ? { role: 'img', 'aria-label': props.label } : { 'aria-hidden': true })}
     >
-      <path d={filled ?? ICON_PATHS[props.name]} />
+      <path d={filled ?? icons.paths[props.name]} />
     </svg>
   );
 }

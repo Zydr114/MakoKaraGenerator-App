@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ObservableValue, type MakoClient } from '../../src/client';
 import type { AudioController } from '../../src/editor/audio/audio-controller';
+import { EstimateReviewButton } from '../../src/editor/export/EstimateReviewButton';
 import { firstIncompleteTarget, RepairBar } from '../../src/editor/export/RepairBar';
 import { ExportStore } from '../../src/editor/export/export-store';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
@@ -50,12 +51,15 @@ async function setup(fromLyrics = false) {
     act(() => root.render(null));
     act(render);
   }
+  const onFix = vi.fn();
+  const showEntry = () => act(() => root.render(<EstimateReviewButton
+    store={store} session={session as unknown as EditorSession} audio={audio} onFix={onFix} />));
   function press(name: string) {
     const btn = Array.from(host.querySelectorAll('button')).find(b => b.textContent === name);
     expect(btn, host.textContent ?? '').toBeTruthy();
     act(() => btn!.click());
   }
-  return { host, main, other, state$, audioState, playRange, store, press, selectBranch, onSelect, onEstimate, onEditRange, back, reenter };
+  return { host, main, other, state$, audioState, playRange, store, press, selectBranch, onSelect, onEstimate, onEditRange, back, reenter, showEntry, onFix };
 }
 
 it('从待补进入只定位当前来源第一句有部分时间的歌词，保留真实轨序与句号，不自动估算', async () => {
@@ -114,6 +118,36 @@ it('按用户要求逐字回听，遍历结束有反馈，修订改变后不再�
   expect(store.estimateCursor).toBeUndefined();
   act(() => estimated(4, [2]));
   expect(host.textContent).toContain('试听「星」 1/1');
+});
+
+it('歌词侧栏沿用核对进度，播放中、其他轨仍有缺口、改选来源或旧修订时不能误跳', async () => {
+  const { main, state$, audioState, playRange, store, press, showEntry, onFix, host } = await setup(true);
+  const targets = [0, 2].map(i => ({ branchId: 'main', lineId: 'a', tokenId: 'a-t' + i }));
+  const lines = [{ ...main[0]!, tokens: main[0]!.tokens.map((t, i) => ({ ...t, startUs: 40 * i, endUs: 40 * (i + 1) })) }];
+  const r = revision('2');
+  act(() => state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: r }, estimates: { revision: r, targets },
+    lines, linesByBranch: { ...s.linesByBranch, main: lines } })));
+  showEntry();
+  expect(host.querySelector('button')).toBeNull();
+  act(() => state$.update(s => ({ ...s, linesByBranch: { main: lines }, estimates: { revision: r, targets } })));
+  expect(host.textContent).toContain('逐个核对估算');
+  act(() => store.visitEstimate(0));
+  act(() => audioState.set(true));
+  press('继续核对估算 · 2/2');
+  expect(onFix).not.toHaveBeenCalled();
+  act(() => audioState.set(false));
+  press('继续核对估算 · 2/2');
+  expect(onFix).toHaveBeenCalledExactlyOnceWith({ kind: 'estimates', revision: r });
+  expect(playRange).not.toHaveBeenCalled();
+  expect(store.estimateCursor?.index).toBe(1);
+  act(() => state$.update(s => ({ ...s, branchId: 'b' })));
+  expect(host.querySelector('button')).toBeNull();
+  act(() => state$.update(s => ({ ...s, branchId: 'main', pendingCommands: 1 })));
+  expect(host.querySelector('button')).toBeNull();
+  act(() => state$.update(s => ({ ...s, pendingCommands: 0 })));
+  expect(host.textContent).toContain('继续核对估算 · 2/2');
+  act(() => state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: revision('3') } })));
+  expect(host.querySelector('button')).toBeNull();
 });
 
 it('逐处修复不自动移动，支持同句、跨轨、撤销重现和清零，返回不丢选项', async () => {

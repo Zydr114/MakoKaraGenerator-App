@@ -5,6 +5,7 @@ import { AppearanceStore } from './appearance/appearance-store';
 import { AudioController } from './audio/audio-controller';
 import { client, renderDevice, useConnection } from './connection';
 import { ExportStore } from './export/export-store';
+import { EstimateReviewButton } from './export/EstimateReviewButton';
 import { Home } from './home/Home';
 import type { LibrarySection, LibrarySectionRequest } from './library/LibraryPage';
 import { AuthorDraftStore } from './library/author-draft-store';
@@ -316,7 +317,7 @@ export function App() {
       audio?.pause();
       session.selectBranch(next.branchId);
       session.select({ lineId: next.lineId, tokenId: next.tokenId });
-      setRepair({ store: exporter });
+      setRepair({ store: exporter, fromLyrics: page === 'lyrics' });
       setPage('lyrics');
       return;
     }
@@ -357,6 +358,7 @@ export function App() {
               audio={audio}
               appearance={appearance}
               onStartRepair={exporter ? startLyricsRepair : undefined}
+              estimateReview={exporter && <EstimateReviewButton store={exporter} session={session} audio={audio} onFix={fix} />}
               repair={repair && repair.store === exporter ? {
                 ...repair, dismiss: () => setRepair(undefined), back: () => void goto('export'),
               } : undefined}

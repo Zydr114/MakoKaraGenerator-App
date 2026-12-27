@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LyricBeatTarget, ProjectEditCommand, Revision } from '../../protocol';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import type { AudioController } from '../audio/audio-controller';
@@ -121,6 +121,7 @@ function sameLineSummaryList(a: readonly EditorLine[], b: readonly EditorLine[])
 export function Workspace(props: {
   repair?: RepairTask | undefined;
   onStartRepair?: ((initial: TimingSpot) => void) | undefined;
+  estimateReview?: ReactNode;
   library: TemplateLibraryStore;
   session: EditorSession;
   audio: AudioController | null;
@@ -1223,6 +1224,8 @@ export function Workspace(props: {
             timing={lineTiming}
             audio={audio}
             onStartRepair={props.onStartRepair && !props.repair && mode === 'timing' && !marked.size ? startRepair : undefined}
+            estimateReview={slice.estimates && !props.repair && mode === 'timing' && !marked.size &&
+              !lineTiming.openId && !lineTiming.recoveringId ? props.estimateReview : undefined}
             adding={adding} setAdding={setAdding}
             marked={marked}
             setMarked={markLines}

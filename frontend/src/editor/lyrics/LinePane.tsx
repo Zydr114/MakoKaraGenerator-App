@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { AudioController } from '../audio/audio-controller';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import { isContentToken } from '../model/token-semantics';
@@ -62,6 +62,7 @@ export const LinePane = memo(function LinePane(props: {
   timing: LineTimingContext;
   audio?: AudioController | null;
   onStartRepair?: (() => void) | undefined;
+  estimateReview?: ReactNode;
   selectedLineId?: string | undefined;
   mode: LyricsWorkMode;
   actions: LineActions;
@@ -303,6 +304,7 @@ export const LinePane = memo(function LinePane(props: {
         {counts.incomplete > 0 && (props.onStartRepair && !state.summary.isReadOnly
           ? <RepairGaps audio={props.audio ?? null} count={counts.incomplete} blocked={!!props.timing.openId || !!props.timing.recoveringId} onPress={props.onStartRepair} />
           : <span className="tone-warn">待补 {counts.incomplete}</span>)}
+        {!counts.incomplete && !multi && !state.summary.isReadOnly && props.estimateReview}
         {counts.open > 0 && <span className="tone-warn">打轴中 {counts.open}</span>}
         {counts.ending > 0 && <span className="tone-warn">待收尾 {counts.ending}</span>}
         {counts.recovering > 0 && <span className="tone-warn">待补打 {counts.recovering}</span>}

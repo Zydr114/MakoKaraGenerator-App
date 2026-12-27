@@ -57,7 +57,7 @@ export function RepairBar(props: RepairProps) {
   const playing = useSyncExternalStore(audio?.state$.subscribe ?? idle, () => !!audio?.playing);
   const [cursor, setCursor] = useState(task.initial);
   return <section className="repair-bar" aria-label={task.fromLyrics ? '逐处修复歌词时间' : '修复导出问题'}>
-    <b>{task.fromLyrics ? '修复歌词' : '导出检查'}</b>
+    <b>{!task.fromLyrics ? '导出检查' : task.initial ? '修复歌词' : '核对估算'}</b>
     {playing || recording
       ? <span className="repair-message">{recording ? '本拍收尾并暂停' : '停下'}后继续核对，选区不会自动跳转。</span>
       : <PausedRepair {...props} cursor={cursor} setCursor={setCursor} />}

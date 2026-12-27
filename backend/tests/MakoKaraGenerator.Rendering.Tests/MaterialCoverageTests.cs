@@ -58,6 +58,58 @@ public sealed partial class ImageGraphCompositionChainTests
         else Assert.Equal("MaterialOutputOutsideRegion", Assert.Throws<ImageGraphException>(() => graph.ApplyMaterialCoverage(raw, region.Value, EffectMaterialCoverageMode.Masked)).Code);
     }
 
+    [Theory]
+    [InlineData(0.0016975403, 1)]
+    [InlineData(0.0015640259, 2)]
+    public void 仅宿主回退允许半个量化单位内的差异并将零区域的浮点颜色清零(double alpha, double density)
+    {
+        // 工坊前奏的填充和描边边缘在 F16 中有微量覆盖，同一字形的 8 位区域已舍入为零。
+        using var source = new Surface(SKColors.White, density: density);
+        using var region = new Surface(SKColors.Transparent, ShaderSurfaceKind.Coverage, density);
+        using var graph = Graph(amount: alpha);
+        var frame = Frame(density);
+        using var raw = graph.Execute(frame, Inputs(source.Value));
+        Assert.Equal(SKColorType.RgbaF16, raw.Output.Image.ColorType);
+        Assert.Equal("MaterialOutputOutsideRegion", Assert.Throws<ImageGraphException>(() =>
+            graph.ApplyMaterialCoverage(raw, region.Value, EffectMaterialCoverageMode.Masked)).Code);
+        using var output = graph.MaterialFallback(frame, raw.Output, region.Value, [], null, default);
+        // 直接检查半浮点数据，转换为 8 位后读取会掩盖残留颜色。
+        using var readback = GraphPixelValidation.ReadImagePixels(output.Output, output.Output.Device!, "chain", "fallback");
+        Assert.True(readback.Buffer.AsSpan(0, readback.Length).IndexOfAnyExcept((byte)0) < 0);
+        // 实际区域表面之外不存在量化误差，仍须拒绝。
+        using var smaller = new Surface(SKColors.White, ShaderSurfaceKind.Coverage, density, bounds: new(0, 0, 8, 16));
+        Assert.Equal("MaterialOutputOutsideRegion", Assert.Throws<ImageGraphException>(() =>
+            graph.MaterialFallback(frame, raw.Output, smaller.Value, [], null, default)).Code);
+    }
+
+    [Theory]
+    [InlineData(0.002)]
+    [InlineData(1d / 255)]
+    public void 宿主回退仍拒绝零区域的实质泄漏(double alpha)
+    {
+        using var source = new Surface(SKColors.White);
+        using var region = new Surface(SKColors.Transparent, ShaderSurfaceKind.Coverage);
+        using var graph = Graph(amount: alpha);
+        using var raw = graph.Execute(Frame(), Inputs(source.Value));
+        Assert.Equal("MaterialOutputOutsideRegion", Assert.Throws<ImageGraphException>(() =>
+            graph.MaterialFallback(Frame(), raw.Output, region.Value, [], null, default)).Code);
+    }
+
+    [Theory]
+    [InlineData(false, 64)]
+    [InlineData(true, 32)]
+    public void 宿主回退保留抗锯齿颜色且只施加一次字簇权重和局部透明度(bool weightClusters, int expected)
+    {
+        using var source = new Surface(SKColors.Red);
+        using var region = new Surface(new(0, 0, 0, 128), ShaderSurfaceKind.Coverage);
+        using var weighted = new Surface(new(0, 0, 0, 64), ShaderSurfaceKind.Coverage);
+        using var graph = Graph(amount: .5);
+        using var raw = graph.Execute(Frame(), Inputs(source.Value));
+        using var output = graph.MaterialFallback(Frame(), raw.Output, region.Value, [], null, default,
+            opacity: .5, weightedRegion: weightClusters ? weighted.Value : null);
+        Assert.Equal(new byte[] { 0, 0, (byte)expected, (byte)expected }, Pixel(output.Output));
+    }
+
     [Fact]
     public void 区域产物独立拥有并在原图结果释放后保持可用()
     {

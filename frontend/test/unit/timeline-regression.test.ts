@@ -28,7 +28,8 @@ import {
   setFixedPlayheadEnabled,
 } from '../../src/editor/model/timeline-playhead';
 import { buildScheme } from '../../src/editor/theme/scheme';
-import { buildTimelinePalette, contrastRatio, type Rgb } from '../../src/editor/timeline/timeline-palette';
+import { contrastRatio, type Rgb } from '../../src/editor/theme/rgb';
+import { buildTimelinePalette } from '../../src/editor/theme/timeline';
 
 class RecordingWorker implements AnalysisWorkerLike {
   readonly sent: AudioAnalysisRequest[] = [];

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Viewport } from '../../src/editor/model/timeline';
 import { buildScheme } from '../../src/editor/theme/scheme';
 import { MINIMAP_HEIGHT, TimelineMinimap } from '../../src/editor/timeline/TimelineMinimap';
-import { buildTimelinePalette } from '../../src/editor/timeline/timeline-palette';
+import { buildTimelinePalette } from '../../src/editor/theme/timeline';
 
 const dispose: (() => void)[] = [];
 afterEach(() => {

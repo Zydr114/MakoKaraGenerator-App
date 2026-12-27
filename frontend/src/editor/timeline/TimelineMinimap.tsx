@@ -11,7 +11,7 @@ import {
   type Viewport,
 } from '../model/timeline';
 import { observeCanvasDevicePixels, syncCanvasResolution, useDevicePixelRatio } from './canvas-dpr';
-import type { TimelinePalette } from './timeline-palette';
+import type { TimelinePalette } from '../theme/timeline';
 
 export const MINIMAP_HEIGHT = 24;
 const HANDLE_HIT_PX = 12;

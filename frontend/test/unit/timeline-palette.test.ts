@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildScheme } from '../../src/editor/theme/scheme';
-import {
-  buildTimelinePalette,
-  contrastRatio,
-  mixRgb,
-  parseRgbTriplet,
-  rgbCss,
-  type Rgb,
-} from '../../src/editor/timeline/timeline-palette';
+import { contrastRatio, mixRgb, parseRgbTriplet, rgbCss, type Rgb } from '../../src/editor/theme/rgb';
+import { buildTimelinePalette } from '../../src/editor/theme/timeline';
 
 function schemeVars(seed: string, dark: boolean, vivid = false): (name: string) => string {
   const roles = buildScheme({ seed, dark, vivid });
@@ -45,7 +39,7 @@ describe('M3 强类型时间轴调色板', () => {
   ])('种子色 %s (dark=%s) 在普通与频谱底色下均保持有效 M3 色彩与高文字对比度', (seed, dark) => {
     const normal = buildTimelinePalette(schemeVars(seed, dark), { spectrogramBackdrop: false });
     expect(normal.isDarkSurface).toBe(dark);
-    expect(normal.fontFamily).toBe('Roboto, sans-serif');
+    expect(normal.fonts.line.css).toBe('500 11.5px Roboto, sans-serif');
 
     // 非死灰：表面与选中胶囊不等于 [128,128,128]
     const surfaceRgb = parseColorRgba(normal.surface);
@@ -68,9 +62,9 @@ describe('M3 强类型时间轴调色板', () => {
     expect(contrastRatio(parseColorRgba(spec.pitchGlow), parseColorRgba(spec.pitchStroke))).toBeGreaterThanOrEqual(12.0);
 
     // 亮色/暗色 + 频谱模式下，多分支参考轨与片段轨仍保持当前 M3 表面与高对比度文字，绝不出现黑底或白底白字
-    const branchBg = parseColorRgba(spec.m3Surface);
+    const branchBg = parseColorRgba(spec.trackSurface);
     const branchPill = parseColorRgba(spec.branchLineFill);
-    const branchText = parseColorRgba(spec.m3Text);
+    const branchText = parseColorRgba(spec.trackText);
     const branchRubyBg = parseColorRgba(spec.branchRubyFill);
     const branchRubyText = parseColorRgba(spec.branchRubyText);
     expect(branchBg).toEqual(surfaceRgb);

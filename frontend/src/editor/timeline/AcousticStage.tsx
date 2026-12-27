@@ -43,7 +43,7 @@ import {
 import { getLineTimingPlan } from '../lyrics/stage-wipe-engine';
 import { xOf } from '../model/timeline';
 import { observeCanvasDevicePixels, useDevicePixelRatio } from './canvas-dpr';
-import type { TimelinePalette } from './timeline-palette';
+import type { TimelinePalette } from '../theme/timeline';
 import type { TimelinePreferences } from './timeline-preferences';
 
 export interface StageTokenTimeEdit {

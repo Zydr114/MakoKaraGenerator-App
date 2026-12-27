@@ -1,4 +1,4 @@
-// 时间轴紧凑 M3 单行工具栏（48px）：使用 Select 与 MenuTrigger + Menu 收纳声学模式、辅助层、色带与吸附。
+// 时间轴紧凑单行工具栏（48px）：使用 Select 与 MenuTrigger + Menu 收纳声学模式、辅助层、色带与吸附。
 
 import { memo, type ReactNode } from 'react';
 import type { Selection as AriaSelection } from 'react-aria-components';

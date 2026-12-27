@@ -39,7 +39,7 @@ import { useObservable } from '../ui/hooks';
 import { AcousticStage, type StageRubyTimeEdit, type StageTokenTimeEdit } from './AcousticStage';
 import type { StageBand, StageClipTrack } from './acoustic-stage-draw';
 import { BranchContextTracks } from './BranchContextTracks';
-import { readTimelinePalette, type TimelinePalette } from './timeline-palette';
+import { observeTimelinePalette, readTimelinePalette, type TimelinePalette } from '../theme/timeline';
 import {
   loadTimelinePreferences,
   saveTimelinePreferences,
@@ -185,25 +185,7 @@ export const Timeline = memo(function Timeline(props: {
     return engine.version$.subscribe((v) => setAnalysisVersion(v));
   }, [audioState.analysis]);
 
-  // 监听 M3 主题/明暗模式/字体变化与频谱底色切换，实时重读强类型调色板
-  useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      if (!active) return;
-      setPalette(readTimelinePalette(spectrogramBackdrop));
-    };
-    refresh();
-    const observer = new MutationObserver(refresh);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-mode'] });
-    const fontSet = document.fonts;
-    fontSet?.addEventListener?.('loadingdone', refresh);
-    void fontSet?.ready?.then(refresh);
-    return () => {
-      active = false;
-      observer.disconnect();
-      fontSet?.removeEventListener?.('loadingdone', refresh);
-    };
-  }, [spectrogramBackdrop]);
+  useEffect(() => observeTimelinePalette(spectrogramBackdrop, setPalette), [spectrogramBackdrop]);
 
   // 显式 seek / 循环回绕时同步静态播放头位置
   useEffect(() => {

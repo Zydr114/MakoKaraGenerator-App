@@ -2,7 +2,7 @@
 // - d3-shape 单调三次曲线双层波形（Peak 外层 + RMS 内芯）与高倍放大真实 PCM 曲线
 // - 高清多尺度分块 STFT 频谱渲染（全曲概览 + 10s 高精 Tile）
 // - 声学辅助层：瞬态 Onset 线、F0 人声音高轮廓
-// - M3 边缘胶囊（22px 行顶条 / 18px 注音带 / 26px Token 胶囊）+ 全高轻透染色 + 贯穿切分线 + 悬停 Pill 抓手
+// - 边缘胶囊（22px 行顶条 / 18px 注音带 / 26px Token 胶囊）+ 全高轻透染色 + 贯穿切分线 + 悬停 Pill 抓手
 
 import type { PerformerMarkers } from '../model/performers';
 import { area, curveMonotoneX, line } from 'd3-shape';
@@ -18,7 +18,7 @@ import { formatTime, frameDurationUs, type FrameRate } from '../model/time';
 import { endUs, tickStepUs, ticks, xOf, type Viewport } from '../model/timeline';
 import type { OverlayStageGeometry } from '../model/timeline-overlay-layout';
 import { syncCanvasResolution } from './canvas-dpr';
-import type { TimelinePalette } from './timeline-palette';
+import type { TimelineFont, TimelinePalette } from '../theme/timeline';
 import type { TimelinePreferences } from './timeline-preferences';
 
 /** 编排/外观页片段轨色块（与 Timeline.tsx 保持一致）。 */
@@ -60,7 +60,7 @@ export interface DragVisualState {
 export interface HoverVisualState {
   x: number;
   y: number;
-  /** 若悬停在 Token/Line/Ruby 切分边界上，记录其时间与所在区域以绘 M3 Pill 抓手。 */
+  /** 若悬停在 Token/Line/Ruby 切分边界上，记录其时间与所在区域以绘 Pill 抓手。 */
   cutEdge?: {
     us: number;
     bandTop: number;
@@ -76,10 +76,6 @@ interface WaveEnvelopePoint {
 }
 
 const PCM_ZOOM_THRESHOLD_SAMPLES_PER_PX = 2.5;
-
-function font(palette: TimelinePalette, px: number, weight = 400): string {
-  return `${weight} ${px}px ${palette.fontFamily}`;
-}
 
 export function roundedRectPath(
   ctx: CanvasRenderingContext2D,
@@ -111,15 +107,14 @@ export function roundedRectPath(
 
 function drawClippedLabel(
   ctx: CanvasRenderingContext2D,
-  palette: TimelinePalette,
+  font: TimelineFont,
   text: string,
   x0: number,
   x1: number,
   centerY: number,
   color: string,
-  px = 11.5,
-  weight = 500,
 ): void {
+  const { px } = font;
   const avail = x1 - x0 - 8;
   if (avail < 8 || !text) return;
   ctx.save();
@@ -127,7 +122,7 @@ function drawClippedLabel(
   ctx.rect(x0 + 4, Math.floor(centerY - px), avail, Math.ceil(px * 2));
   ctx.clip();
   ctx.fillStyle = color;
-  ctx.font = font(palette, px, weight);
+  ctx.font = font.css;
   ctx.textBaseline = 'middle';
   // 水平 X 与外框共用连续浮点坐标防固定播放头滚屏时相对外框抖动；垂直 Y 取整保持字形锐利
   ctx.fillText(text, x0 + 5, Math.round(centerY));
@@ -141,10 +136,11 @@ function drawSpectrogramRegion(
   height: number,
   analysis: AudioAnalysisEngine | undefined,
   prefs: TimelinePreferences,
+  palette: TimelinePalette,
 ): void {
   const width = viewport.widthPx;
   ctx.save();
-  ctx.fillStyle = 'rgb(14, 12, 20)';
+  ctx.fillStyle = palette.spectrogramSurface;
   ctx.fillRect(0, top, width, height);
 
   if (!analysis || height <= 2) {
@@ -341,6 +337,7 @@ function drawPcmCurve(
   halfAmp: number,
   stroke: string | CanvasGradient,
   showSampleDots: boolean,
+  axisColor: string,
   haloStroke?: string,
 ): void {
   if (samples.length < 2 || sampleRate <= 0) return;
@@ -359,7 +356,7 @@ function drawPcmCurve(
 
   // 零轴参考细线
   ctx.save();
-  ctx.strokeStyle = haloStroke ? 'rgba(255, 255, 255, 0.25)' : 'rgba(128, 136, 152, 0.22)';
+  ctx.strokeStyle = axisColor;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, centerY + 0.5);
@@ -463,13 +460,14 @@ function drawWaveformRegion(
             isVocal ? palette.waveVocalPlayed : palette.waveRmsPlayed,
             isVocal ? palette.waveVocal : palette.waveRms,
           );
+      const axisColor = overSpectrogram ? palette.waveOverlayAxis : palette.waveAxis;
       const showDots = samplesPerPx < 0.25 && slice.strideSamples === 1;
       if (prefs.channelMode === 'stereo' && slice.left && slice.right) {
         const laneH = height / 2;
-        drawPcmCurve(ctx, slice.left, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 0.5, laneH * 0.42, stroke, showDots, overlayHalo);
-        drawPcmCurve(ctx, slice.right, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 1.5, laneH * 0.42, stroke, showDots, overlayHalo);
+        drawPcmCurve(ctx, slice.left, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 0.5, laneH * 0.42, stroke, showDots, axisColor, overlayHalo);
+        drawPcmCurve(ctx, slice.right, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 1.5, laneH * 0.42, stroke, showDots, axisColor, overlayHalo);
       } else {
-        drawPcmCurve(ctx, slice.mono, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + height * 0.5, height * 0.43, stroke, showDots, overlayHalo);
+        drawPcmCurve(ctx, slice.mono, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + height * 0.5, height * 0.43, stroke, showDots, axisColor, overlayHalo);
       }
       return;
     }
@@ -786,8 +784,8 @@ function paintBackdropLayer(
 ): void {
   const { geometry, viewport, palette, prefs, frameRate, loop, peaks, peaksFallback, peaksError, analysis, drag } = params;
 
-  // 1. 整体底色（非频谱区域保持 M3 表面色，频谱区自绘深色声学底）
-  ctx.fillStyle = palette.m3Surface;
+  // 1. 整体底色（非频谱区域保持主题表面色，频谱区自绘深色声学底）
+  ctx.fillStyle = palette.trackSurface;
   ctx.fillRect(0, 0, width, totalHeight);
 
   // 2. 顶部标尺底色
@@ -801,9 +799,9 @@ function paintBackdropLayer(
   const acousticAreaBottom = geometry.showRuby ? geometry.rubyBar.top : geometry.tokenBar.top;
 
   if (prefs.viewMode === 'spectrogram') {
-    drawSpectrogramRegion(ctx, viewport, stageTop, stageH, analysis, prefs);
+    drawSpectrogramRegion(ctx, viewport, stageTop, stageH, analysis, prefs, palette);
   } else if (prefs.viewMode === 'overlay') {
-    drawSpectrogramRegion(ctx, viewport, stageTop, stageH, analysis, prefs);
+    drawSpectrogramRegion(ctx, viewport, stageTop, stageH, analysis, prefs, palette);
     // 叠加模式压暗纱层：保留频谱谐波纹理的同时大幅拉高波形、RMS、瞬态与 F0 图层对比度
     ctx.fillStyle = palette.waveOverlayScrim;
     ctx.fillRect(0, stageTop, width, stageH);
@@ -811,7 +809,7 @@ function paintBackdropLayer(
   } else if (prefs.viewMode === 'split') {
     const splitMid = Math.round(stageTop + stageH * 0.5);
     drawWaveformRegion(ctx, targetCanvas, viewport, stageTop, splitMid - stageTop, backdropPlayheadUs, peaks, analysis, prefs, palette, false);
-    drawSpectrogramRegion(ctx, viewport, splitMid, stageTop + stageH - splitMid, analysis, prefs);
+    drawSpectrogramRegion(ctx, viewport, splitMid, stageTop + stageH - splitMid, analysis, prefs, palette);
     ctx.fillStyle = palette.outline;
     ctx.fillRect(0, splitMid, width, 1);
   } else {
@@ -821,7 +819,7 @@ function paintBackdropLayer(
   // 无波形占位提示
   if (!peaks && (!analysis || analysis.state !== 'ready')) {
     ctx.fillStyle = palette.muted;
-    ctx.font = font(palette, 11.5);
+    ctx.font = palette.fonts.mediaHint.css;
     ctx.textBaseline = 'middle';
     const msg =
       peaksError ?? (peaksFallback === undefined ? '正在读取声学波形……' : '正在解码声学波形……');
@@ -860,7 +858,7 @@ function paintBackdropLayer(
 
   ctx.fillStyle = palette.rulerText;
   ctx.strokeStyle = palette.outline;
-  ctx.font = font(palette, 10.5, 500);
+  ctx.font = palette.fonts.ruler.css;
   ctx.textBaseline = 'middle';
   ctx.beginPath();
   for (const t of ticks(viewport, step)) {
@@ -1108,7 +1106,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       targetCtx.stroke();
     }
 
-    // 9. 行顶条（22px M3 圆角胶囊，radius: 6px）
+    // 9. 行顶条（22px 圆角胶囊）
     for (const lineItem of lines) {
       const followRange = followSpans?.get(lineItem.id);
       const shiftUs = shiftOffsetOf(lineItem.id);
@@ -1128,7 +1126,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       const selected = isItemSelected(lineItem.id, selection?.lineId === lineItem.id);
 
       targetCtx.save();
-      roundedRectPath(targetCtx, x0 + 0.5, geometry.lineBar.top, w, geometry.lineBar.height, 6);
+      roundedRectPath(targetCtx, x0 + 0.5, geometry.lineBar.top, w, geometry.lineBar.height, palette.radius.line);
       if (followRange) {
         targetCtx.fillStyle = palette.lineBarFill;
         targetCtx.globalAlpha = 0.72;
@@ -1158,14 +1156,12 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
 
       drawClippedLabel(
         targetCtx,
-        palette,
+        selected ? palette.fonts.lineSelected : palette.fonts.line,
         lineItem.text,
         x0,
         x1,
         geometry.lineBar.top + geometry.lineBar.height / 2,
         selected ? palette.lineBarSelectedText : palette.lineBarText,
-        11.5,
-        selected ? 600 : 500,
       );
     }
 
@@ -1188,7 +1184,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
         const selected = rubyBandSelected(band, selection);
 
         targetCtx.save();
-        roundedRectPath(targetCtx, x0 + 0.5, geometry.rubyBar.top, w, geometry.rubyBar.height, 5);
+        roundedRectPath(targetCtx, x0 + 0.5, geometry.rubyBar.top, w, geometry.rubyBar.height, palette.radius.ruby);
         if (band.follow && !isLiveRuby) {
           targetCtx.fillStyle = palette.rubyCapsuleFill;
           targetCtx.globalAlpha = 0.65;
@@ -1209,14 +1205,12 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
 
         drawClippedLabel(
           targetCtx,
-          palette,
+          selected ? palette.fonts.rubySelected : palette.fonts.ruby,
           band.text,
           x0,
           x1,
           geometry.rubyBar.top + geometry.rubyBar.height / 2,
           selected || isLiveRuby ? palette.rubyCapsuleSelectedText : palette.rubyCapsuleText,
-          10.5,
-          selected ? 600 : 500,
         );
       }
     }
@@ -1243,7 +1237,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
         const isEstimated = token.status === 'estimated' || token.status === 'imported';
 
         targetCtx.save();
-        roundedRectPath(targetCtx, x0 + 0.75, geometry.tokenBar.top, w, geometry.tokenBar.height, 6);
+        roundedRectPath(targetCtx, x0 + 0.75, geometry.tokenBar.top, w, geometry.tokenBar.height, palette.radius.token);
         targetCtx.fillStyle =
           selected || isLiveToken
             ? palette.tokenCapsuleSelectedFill
@@ -1271,7 +1265,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
             targetCtx.beginPath();
             targetCtx.setLineDash([3, 2]);
             targetCtx.lineWidth = 2;
-            targetCtx.strokeStyle = palette.m3Muted;
+            targetCtx.strokeStyle = palette.trackMuted;
             targetCtx.moveTo(x0 + 1, geometry.tokenBar.top + 2);
             targetCtx.lineTo(x0 + w, geometry.tokenBar.top + 2);
             targetCtx.stroke();
@@ -1281,30 +1275,28 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
 
         drawClippedLabel(
           targetCtx,
-          palette,
+          selected || isLiveToken ? palette.fonts.tokenSelected : palette.fonts.token,
           token.text,
           x0,
           x1,
           geometry.tokenBar.top + geometry.tokenBar.height / 2,
           selected || isLiveToken ? palette.tokenCapsuleSelectedText : palette.tokenCapsuleText,
-          12,
-          selected || isLiveToken ? 600 : 500,
         );
       }
     }
 
-    // 12. 编排页/外观页底部色块轨（片段轨、前奏轨：始终遵循 M3 明暗表面与文字色，不受频谱深底污染）
+    // 12. 编排页/外观页底部色块轨（片段轨、前奏轨：始终遵循主题明暗表面与文字色，不受频谱深底污染）
     if (tracks && tracks.length > 0) {
       tracks.forEach((track, i) => {
         const top = geometry.clipsTop + i * geometry.clipTrackHeight;
-        targetCtx.fillStyle = palette.m3Surface;
+        targetCtx.fillStyle = palette.trackSurface;
         targetCtx.fillRect(0, top, width, geometry.clipTrackHeight);
         targetCtx.fillStyle = palette.outline;
         targetCtx.fillRect(0, top, width, 1);
 
         if (track.bands.length === 0) {
-          targetCtx.fillStyle = palette.m3Muted;
-          targetCtx.font = font(palette, 11);
+          targetCtx.fillStyle = palette.trackMuted;
+          targetCtx.font = palette.fonts.trackHint.css;
           targetCtx.textBaseline = 'middle';
           targetCtx.fillText(track.empty, 10, Math.round(top + geometry.clipTrackHeight / 2));
           return;
@@ -1317,7 +1309,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
           const w = Math.max(3, x1 - x0 - 1);
           targetCtx.save();
           targetCtx.globalAlpha = band.dim ? 0.42 : 1;
-          roundedRectPath(targetCtx, x0 + 0.5, top + 3, w, geometry.clipTrackHeight - 6, 4);
+          roundedRectPath(targetCtx, x0 + 0.5, top + 3, w, geometry.clipTrackHeight - 6, palette.radius.band);
           targetCtx.fillStyle = palette.bands[band.color % palette.bands.length]!;
           targetCtx.fill();
           if (band.selected) {
@@ -1326,7 +1318,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
             targetCtx.stroke();
           }
           targetCtx.restore();
-          drawClippedLabel(targetCtx, palette, band.label, x0, x1, top + geometry.clipTrackHeight / 2, palette.m3Text, 11);
+          drawClippedLabel(targetCtx, palette.fonts.band, band.label, x0, x1, top + geometry.clipTrackHeight / 2, palette.trackText);
         }
       });
     }
@@ -1427,7 +1419,7 @@ export interface DrawOverlayParams {
   drag: DragVisualState | null;
 }
 
-/** 绘制高频 60fps 交互顶层 Canvas：正在录制的动态伸长条、播放头、悬停准星、切分线 M3 Pill 抓手、拖拽气泡与框选框。 */
+/** 绘制高频 60fps 交互顶层 Canvas：正在录制的动态伸长条、播放头、悬停准星、切分线 Pill 抓手、拖拽气泡与框选框。 */
 export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
   const { canvas, geometry, viewport, palette, playheadUs, playing, liveBeatRange, hover, drag } = params;
   const ctx = canvas.getContext('2d');
@@ -1455,7 +1447,7 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
         ctx.fillStyle = palette.tokenSelectedTint;
         ctx.fillRect(clampedX0, geometry.lineBar.bottom, extW, geometry.tokenBar.top - geometry.lineBar.bottom);
         ctx.save();
-        roundedRectPath(ctx, clampedX0, geometry.tokenBar.top, extW, geometry.tokenBar.height, 6);
+        roundedRectPath(ctx, clampedX0, geometry.tokenBar.top, extW, geometry.tokenBar.height, palette.radius.token);
         ctx.fillStyle = palette.tokenCapsuleSelectedFill;
         ctx.globalAlpha = 0.85;
         ctx.fill();
@@ -1466,7 +1458,7 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
         ctx.restore();
       } else if (geometry.showRuby && geometry.rubyBar.height > 0) {
         ctx.save();
-        roundedRectPath(ctx, clampedX0, geometry.rubyBar.top, extW, geometry.rubyBar.height, 5);
+        roundedRectPath(ctx, clampedX0, geometry.rubyBar.top, extW, geometry.rubyBar.height, palette.radius.ruby);
         ctx.fillStyle = palette.rubyCapsuleSelectedFill;
         ctx.globalAlpha = 0.85;
         ctx.fill();
@@ -1491,7 +1483,7 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
     ctx.strokeRect(bx0 + 0.5, geometry.stage.top + 0.5, Math.max(1, bw - 1), geometry.stage.height - 1);
   }
 
-  // 2. 悬停切分线高亮 + M3 圆角小竖条抓手（Pill Handle）
+  // 2. 悬停切分线高亮 + 圆角小竖条抓手（Pill Handle）
   if (hover?.cutEdge && !drag) {
     const cx = Math.round(xOf(viewport, hover.cutEdge.us)) + 0.5;
     if (cx >= 0 && cx <= width) {
@@ -1507,7 +1499,7 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
       const midY = hover.cutEdge.inCore
         ? geometry.acousticCore.top + geometry.acousticCore.height / 2
         : (hover.cutEdge.bandTop + hover.cutEdge.bandBottom) / 2;
-      roundedRectPath(ctx, cx - pillW / 2, midY - pillH / 2, pillW, pillH, 2.5);
+      roundedRectPath(ctx, cx - pillW / 2, midY - pillH / 2, pillW, pillH, palette.radius.handle);
       ctx.fillStyle = palette.pillHandleFill;
       ctx.fill();
       ctx.strokeStyle = palette.pillHandleStroke;
@@ -1544,7 +1536,7 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
     ctx.lineTo(rx, totalHeight);
     ctx.stroke();
 
-    // 标尺顶部 M3 倒三角/盾形播放头帽
+    // 标尺顶部倒三角/盾形播放头帽
     ctx.fillStyle = palette.playhead;
     ctx.beginPath();
     ctx.moveTo(rx - 5.5, 2);
@@ -1569,7 +1561,7 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
         ? `整行平移 ${deltaText}${snapBadge}`
         : `${formatTime(drag.currentUs)} (${deltaText})${snapBadge}`;
 
-    ctx.font = font(palette, 11, 500);
+    ctx.font = palette.fonts.tooltip.css;
     const textW = ctx.measureText(mainText).width;
     const padX = 8;
     const boxW = textW + padX * 2;
@@ -1577,7 +1569,7 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
     const bx = Math.min(width - boxW - 6, Math.max(6, drag.pointerX - boxW / 2));
     const by = Math.max(4, Math.min(totalHeight - boxH - 4, drag.pointerY - boxH - 12));
 
-    roundedRectPath(ctx, bx, by, boxW, boxH, 6);
+    roundedRectPath(ctx, bx, by, boxW, boxH, palette.radius.tooltip);
     ctx.fillStyle = palette.tooltipBg;
     ctx.fill();
     ctx.strokeStyle = palette.tooltipBorder;

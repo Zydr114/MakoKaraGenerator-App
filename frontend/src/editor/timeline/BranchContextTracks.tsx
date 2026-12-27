@@ -22,7 +22,7 @@ import { pickSingleTokenEdge, tokenEdgeDragBounds } from '../model/timeline-over
 import { Icon } from '../ui/Icon';
 import { roundedRectPath } from './acoustic-stage-draw';
 import { observeCanvasDevicePixels, syncCanvasResolution, useDevicePixelRatio } from './canvas-dpr';
-import type { TimelinePalette } from './timeline-palette';
+import type { TimelineFont, TimelinePalette } from '../theme/timeline';
 
 export const BRANCH_HEADER_WIDTH = 148;
 const COMPACT_ROW_HEIGHT = 26;
@@ -115,14 +115,14 @@ function rowLayoutOf(track: BranchTrackModel, expanded: boolean): BranchRowLayou
 
 function drawBranchText(
   ctx: CanvasRenderingContext2D,
-  palette: TimelinePalette,
+  font: TimelineFont,
   text: string,
   x0: number,
   x1: number,
   centerY: number,
   color: string,
-  size = 11,
 ): void {
+  const size = font.px;
   const left = Math.max(x0 + 4, BRANCH_HEADER_WIDTH + 6);
   const avail = x1 - left - 4;
   if (avail < 8 || !text) return;
@@ -131,7 +131,7 @@ function drawBranchText(
   ctx.rect(left, Math.floor(centerY - size), avail, Math.ceil(size * 2));
   ctx.clip();
   ctx.fillStyle = color;
-  ctx.font = `500 ${size}px ${palette.fontFamily}`;
+  ctx.font = font.css;
   ctx.textBaseline = 'middle';
   // 水平 X 与行/Token 胶囊外框共用连续浮点坐标，防止滚屏时文字相对外框轻微抖动
   ctx.fillText(text, left + 1, Math.round(centerY));
@@ -185,8 +185,8 @@ function BranchTrackRow(props: {
 
     ctx.save();
 
-    // 轨道底色：始终使用当前 M3 亮/暗主题表面色，不受上方频谱深底影响
-    ctx.fillStyle = p.palette.m3Surface;
+    // 轨道底色：始终使用当前亮/暗主题表面色，不受上方频谱深底影响
+    ctx.fillStyle = p.palette.trackSurface;
     ctx.fillRect(0, 0, width, lay.totalHeight);
 
     const vp = p.viewport;
@@ -209,8 +209,8 @@ function BranchTrackRow(props: {
     }
 
     if (p.track.lines.length === 0) {
-      ctx.fillStyle = p.palette.m3Muted;
-      ctx.font = `400 11px ${p.palette.fontFamily}`;
+      ctx.fillStyle = p.palette.trackMuted;
+      ctx.font = p.palette.fonts.trackHint.css;
       ctx.textBaseline = 'middle';
       ctx.fillText(p.track.empty, BRANCH_HEADER_WIDTH + 10, Math.round(lay.lineTop + lay.lineHeight / 2));
     } else {
@@ -227,7 +227,7 @@ function BranchTrackRow(props: {
         const w = Math.max(3, x1 - x0 - 1);
 
         ctx.save();
-        roundedRectPath(ctx, x0 + 0.5, lay.lineTop + 3, w, lay.lineHeight - 6, 5);
+        roundedRectPath(ctx, x0 + 0.5, lay.lineTop + 3, w, lay.lineHeight - 6, p.palette.radius.branchLine);
         if (line.follow) {
           ctx.fillStyle = p.palette.branchLineFill;
           ctx.globalAlpha = 0.72;
@@ -249,7 +249,7 @@ function BranchTrackRow(props: {
         }
         ctx.restore();
 
-        drawBranchText(ctx, p.palette, line.text, x0 + 4, x1, lay.lineTop + lay.lineHeight / 2, p.palette.m3Text, 11);
+        drawBranchText(ctx, p.palette.fonts.branchLine, line.text, x0 + 4, x1, lay.lineTop + lay.lineHeight / 2, p.palette.trackText);
 
         // 展开态：Token 子轨
         if (lay.tokenHeight > 0) {
@@ -263,7 +263,7 @@ function BranchTrackRow(props: {
             const tx1 = xOf(vp, tRange.endUs);
             const twRect = Math.max(3, tx1 - tx0 - 1);
             ctx.save();
-            roundedRectPath(ctx, tx0 + 0.5, lay.tokenTop + 2, twRect, lay.tokenHeight - 4, 4);
+            roundedRectPath(ctx, tx0 + 0.5, lay.tokenTop + 2, twRect, lay.tokenHeight - 4, p.palette.radius.branchDetail);
             ctx.fillStyle = token.estimated ? p.palette.branchLineBorder : p.palette.branchTokenFill;
             ctx.fill();
             ctx.strokeStyle = p.palette.branchLineBorder;
@@ -272,13 +272,12 @@ function BranchTrackRow(props: {
             ctx.restore();
             drawBranchText(
               ctx,
-              p.palette,
+              p.palette.fonts.branchToken,
               token.text,
               tx0,
               tx1,
               lay.tokenTop + lay.tokenHeight / 2,
-              p.palette.m3Text,
-              10.5,
+              p.palette.trackText,
             );
           }
         }
@@ -295,7 +294,7 @@ function BranchTrackRow(props: {
             const rx1 = xOf(vp, rRange.endUs);
             const rwRect = Math.max(3, rx1 - rx0 - 1);
             ctx.save();
-            roundedRectPath(ctx, rx0 + 0.5, lay.rubyTop + 2, rwRect, lay.rubyHeight - 4, 4);
+            roundedRectPath(ctx, rx0 + 0.5, lay.rubyTop + 2, rwRect, lay.rubyHeight - 4, p.palette.radius.branchDetail);
             ctx.fillStyle = p.palette.branchRubyFill;
             if (ruby.follow) {
               ctx.globalAlpha = 0.65;
@@ -311,13 +310,12 @@ function BranchTrackRow(props: {
             ctx.restore();
             drawBranchText(
               ctx,
-              p.palette,
+              p.palette.fonts.branchRuby,
               ruby.text,
               rx0,
               rx1,
               lay.rubyTop + lay.rubyHeight / 2,
               p.palette.branchRubyText,
-              9.5,
             );
           }
         }

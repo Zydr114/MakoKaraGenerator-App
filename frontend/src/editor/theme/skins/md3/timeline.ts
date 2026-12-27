@@ -1,164 +1,15 @@
-// 时间轴 M3 强类型调色板：
-// 所有混色严格基于 Rgb 三元组（编译期杜绝把 CSS 变量名与已解析 rgb() 混传导致变灰的 Bug），
-// 并提供「M3 舞台底色」与「深色频谱底色」两套高对比度覆盖胶囊配色。
-
-import type { LyricBranchRole } from '../../protocol';
-
-export type Rgb = readonly [number, number, number];
-
-export interface TimelinePalette {
-  fontFamily: string;
-  isDarkSurface: boolean;
-  spectrogramBackdrop: boolean;
-  /** 主舞台底色（频谱/叠加模式下主声学区自绘深底，非频谱区域始终保持 M3 表面色） */
-  surface: string;
-  /** 始终遵循当前 M3 亮/暗主题的舞台表面、主文字与次文字（供多分支轨、编排片段轨等非频谱区域使用） */
-  m3Surface: string;
-  m3Text: string;
-  m3Muted: string;
-  /** 标尺与分隔线 */
-  rulerBg: string;
-  rulerText: string;
-  outline: string;
-  grid: string;
-  gridSub: string;
-  text: string;
-  muted: string;
-  /** 波形颜色（普通 / 已播 / RMS 能量芯 / 人声滤波 / 频谱叠加高对比双描边） */
-  wavePeak: string;
-  wavePeakPlayed: string;
-  waveRms: string;
-  waveRmsPlayed: string;
-  waveVocal: string;
-  waveVocalPlayed: string;
-  waveOverlayScrim: string;
-  waveOverlayHalo: string;
-  waveOverlayStroke: string;
-  waveOverlayStrokePlayed: string;
-  waveOverlayFill: string;
-  waveOverlayRmsFill: string;
-  waveOverlayVocalStroke: string;
-  waveOverlayVocalFill: string;
-  waveOverlayVocalRmsFill: string;
-  /** 声学辅助层：瞬态 Onset & F0 音高轮廓 */
-  onsetHalo: string | undefined;
-  onsetLine: string;
-  onsetSnapLine: string;
-  pitchStroke: string;
-  pitchGlow: string;
-  /** 覆盖式行顶条（22px 圆角胶囊） */
-  lineBarFill: string;
-  lineBarBorder: string;
-  lineBarSelectedFill: string;
-  lineBarSelectedBorder: string;
-  lineBarText: string;
-  lineBarSelectedText: string;
-  /** 核心声学区全高轻透染色 + 贯穿切分线 + 悬停 Pill 抓手 */
-  tokenTint: string;
-  tokenSelectedTint: string;
-  tokenCutLine: string;
-  tokenCutLineHover: string;
-  pillHandleFill: string;
-  pillHandleStroke: string;
-  /** 底部 Token 胶囊条（26px）与注音带（18px） */
-  tokenCapsuleFill: string;
-  tokenCapsuleBorder: string;
-  tokenCapsuleEstimatedFill: string;
-  tokenCapsuleSelectedFill: string;
-  tokenCapsuleText: string;
-  tokenCapsuleSelectedText: string;
-  rubyCapsuleFill: string;
-  rubyCapsuleBorder: string;
-  rubyCapsuleSelectedFill: string;
-  rubyCapsuleText: string;
-  rubyCapsuleSelectedText: string;
-  /** 播放头、循环区、框选、悬停准星与读数气泡 */
-  playhead: string;
-  playheadGlow: string;
-  loopFill: string;
-  loopBorder: string;
-  selectionBoxFill: string;
-  selectionBoxBorder: string;
-  hoverCrosshair: string;
-  tooltipBg: string;
-  tooltipText: string;
-  tooltipBorder: string;
-  /** Minimap 配色 */
-  minimapBg: string;
-  minimapWave: string;
-  minimapDim: string;
-  minimapViewportFill: string;
-  minimapViewportBorder: string;
-  minimapHandle: string;
-  /** 多分支轨角色色与片段/前奏轨色带（始终遵循 M3 明暗主题，不受频谱深底污染） */
-  branchRoleAccent: Record<LyricBranchRole, string>;
-  branchLineFill: string;
-  branchLineBorder: string;
-  branchTokenFill: string;
-  branchRubyFill: string;
-  branchRubyBorder: string;
-  branchRubyText: string;
-  bands: readonly string[];
-}
-
-const FALLBACK_RGB: Rgb = [128, 128, 128];
-
-export function parseRgbTriplet(value: string, fallback: Rgb = FALLBACK_RGB): Rgb {
-  const parts = value
-    .split(',')
-    .map((v) => Number(v.trim()));
-  if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
-    return [
-      Math.min(255, Math.max(0, Math.round(parts[0]!))),
-      Math.min(255, Math.max(0, Math.round(parts[1]!))),
-      Math.min(255, Math.max(0, Math.round(parts[2]!))),
-    ];
-  }
-  return fallback;
-}
-
-export function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
-  const clamped = Math.min(1, Math.max(0, t));
-  const inv = 1 - clamped;
-  return [
-    Math.round(a[0] * clamped + b[0] * inv),
-    Math.round(a[1] * clamped + b[1] * inv),
-    Math.round(a[2] * clamped + b[2] * inv),
-  ];
-}
-
-export function rgbCss(rgb: Rgb, alpha = 1): string {
-  if (alpha >= 1) return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
-  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${Math.max(0, alpha).toFixed(3)})`;
-}
-
-function channelLinear(c: number): number {
-  const s = c / 255;
-  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-}
-
-export function relativeLuminance(rgb: Rgb): number {
-  return 0.2126 * channelLinear(rgb[0]) + 0.7152 * channelLinear(rgb[1]) + 0.0722 * channelLinear(rgb[2]);
-}
-
-export function contrastRatio(a: Rgb, b: Rgb): number {
-  const la = relativeLuminance(a);
-  const lb = relativeLuminance(b);
-  const lighter = Math.max(la, lb);
-  const darker = Math.min(la, lb);
-  return (lighter + 0.05) / (darker + 0.05);
-}
+// MD3 时间轴配色。声学区铺频谱时使用深色覆层，参考轨始终跟随工作区。
+import type { ColorRole } from '../../colors';
+import { mixRgb, parseRgbTriplet, relativeLuminance, rgbCss, type Rgb } from '../../rgb';
+import type { TimelinePaletteBuilder } from '../../timeline';
 
 /** 从 CSS 变量读取器构建强类型时间轴调色板（纯函数，便于单测验证明暗主题与任意种子色对比度）。 */
-export function buildTimelinePalette(
-  getVar: (cssVarName: string) => string,
-  options: { spectrogramBackdrop: boolean },
-): TimelinePalette {
-  const { spectrogramBackdrop } = options;
-  const role = (name: string, fallback: Rgb = FALLBACK_RGB): Rgb =>
+export const buildMd3TimelinePalette: TimelinePaletteBuilder = (getVar, { spectrogramBackdrop }) => {
+  const role = (name: ColorRole, fallback: Rgb): Rgb =>
     parseRgbTriplet(getVar(`--${name}-rgb`), fallback);
 
   const fontFamily = getVar('--font').trim() || 'system-ui, sans-serif';
+  const font = (px: number, weight = 500) => ({ px, css: `${weight} ${px}px ${fontFamily}` });
 
   const stage = role('stage', [232, 232, 240]);
   const stageHigh = role('stage-high', [246, 246, 250]);
@@ -198,13 +49,30 @@ export function buildTimelinePalette(
   const waveVocalPlayedRgb = mixRgb(ok, tertiary, 0.4);
 
   return {
-    fontFamily,
+    fonts: {
+      mediaHint: font(11.5, 400),
+      ruler: font(10.5),
+      line: font(11.5),
+      lineSelected: font(11.5, 600),
+      ruby: font(10.5),
+      rubySelected: font(10.5, 600),
+      token: font(12),
+      tokenSelected: font(12, 600),
+      trackHint: font(11, 400),
+      band: font(11),
+      branchLine: font(11),
+      branchToken: font(10.5),
+      branchRuby: font(9.5),
+      tooltip: font(11),
+    },
+    radius: { line: 6, token: 6, ruby: 5, band: 4, branchLine: 5, branchDetail: 4, handle: 2.5, tooltip: 6 },
     isDarkSurface,
     spectrogramBackdrop,
     surface: spectrogramBackdrop ? rgbCss(darkGlassBg) : rgbCss(surfaceRgb),
-    m3Surface: rgbCss(surfaceRgb),
-    m3Text: rgbCss(onSurface),
-    m3Muted: rgbCss(stageInk3),
+    spectrogramSurface: 'rgb(14, 12, 20)',
+    trackSurface: rgbCss(surfaceRgb),
+    trackText: rgbCss(onSurface),
+    trackMuted: rgbCss(stageInk3),
     rulerBg: rgbCss(mixRgb(stage, stageHigh, 0.55)),
     rulerText: rgbCss(stageInk3),
     outline: rgbCss(stageLine),
@@ -213,6 +81,8 @@ export function buildTimelinePalette(
     text: spectrogramBackdrop ? rgbCss(darkGlassBright) : rgbCss(onSurface),
     muted: spectrogramBackdrop ? rgbCss(darkGlassMuted) : rgbCss(stageInk3),
 
+    waveAxis: 'rgba(128, 136, 152, 0.22)',
+    waveOverlayAxis: 'rgba(255, 255, 255, 0.25)',
     wavePeak: rgbCss(wave, isDarkSurface ? 0.78 : 0.72),
     wavePeakPlayed: rgbCss(waveOn, isDarkSurface ? 0.82 : 0.78),
     waveRms: rgbCss(waveRmsRgb, isDarkSurface ? 0.92 : 0.86),
@@ -299,9 +169,4 @@ export function buildTimelinePalette(
       rgbCss(secondaryContainer),
     ],
   };
-}
-
-export function readTimelinePalette(spectrogramBackdrop: boolean): TimelinePalette {
-  const style = getComputedStyle(document.documentElement);
-  return buildTimelinePalette((name) => style.getPropertyValue(name), { spectrogramBackdrop });
-}
+};

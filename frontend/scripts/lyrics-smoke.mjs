@@ -277,10 +277,12 @@ try {
 
   await snapshot(page, 'two-beats');
 
-  // 收尾后撤回整拍，收尾与开拍各撤销一个命令，回听点在上一拍之前。
+  // 收尾与开拍各撤销一个命令。回听点在上一拍之前，舞台突出待补打的字。
   await dispatchKey(page, 'Backspace', { code: 'Backspace' });
   await page.waitFor(`${atRevision(before + 5)}
-    && document.querySelector('.stage-line .is-open-beat .st-base')?.textContent === '未'
+    && document.querySelector('.stage-line.is-selected .stage-tok:not(.is-untimed) .st-base')?.textContent === '未'
+    && document.querySelector('.stage-line.is-selected .stage-tok.is-sel.is-untimed .st-base')?.textContent === '打'
+    && document.body.innerText.includes('回听后补打「打」')
     && Number(document.querySelector('.transport-time-cur').textContent.split(':').at(-1)) < 4`, '撤回整拍并回到回听点', 5_000);
   await snapshot(page, 'undo-beat');
   await seek(4_400_000);

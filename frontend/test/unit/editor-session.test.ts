@@ -52,6 +52,8 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean; line
     editBatches: [] as number[],
     /** 第几次 project.applyEdits（从 1 起）被拒绝。 */
     rejectBatch: 0,
+    /** 历史操作在回执中移动到对侧的条目。 */
+    historyItem: '',
   };
   const time = (t: { start?: number | undefined; end?: number | undefined }) =>
     t.start === undefined ? {} : { startUs: String(t.start), endUs: String(t.end) };
@@ -174,6 +176,15 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean; line
       return json(200, { ...receipt, changeSet: { ...receipt.changeSet, lineIds: [...lineIds] } });
     }
     project.revision++;
+    if (command.type === 'composition.useAudioDuration') {
+      return json(200, { ...commandBody(previous, project.revision, true), undoName: 'composition.duration',
+        changeSet: { ...emptyChangeSet, areas: ['composition', 'timeline', 'renderInputs'], requiresFullRefresh: true } });
+    }
+    if (project.historyItem && (command.type === 'history.undo' || command.type === 'history.redo')) {
+      return json(200, { ...commandBody(previous, project.revision, true),
+        [command.type === 'history.undo' ? 'redoName' : 'undoName']: project.historyItem,
+        changeSet: { ...emptyChangeSet, areas: ['project'], requiresFullRefresh: true } });
+    }
     if (body.command.type === 'lyrics.splitToken') {
       return json(200, {
         ...commandBody(previous, project.revision, true),
@@ -497,6 +508,7 @@ describe('EditorSession', () => {
     await settle(session);
     expect(reads()).toBe(before);
     expect(session.state.summary).toMatchObject({ projectRevision: '1', canUndo: true });
+    expect(session.state.linesRevision).toBe('1');
     // 事件：摘要取自事件。
     const emit = (value: unknown) => (client as unknown as { emit(name: string, value: unknown): void }).emit('event', value);
     const area = (areas: string[]) => ({ areas, branchIds: [], lineIds: [], tokenIds: [], requiresFullRefresh: false });
@@ -504,6 +516,7 @@ describe('EditorSession', () => {
     await settle(session);
     expect(reads()).toBe(before);
     expect(session.state.summary.projectRevision).toBe('5');
+    expect(session.state.linesRevision).toBe('1'); // 跳过修订，不能仅凭最后一个事件证明投影有效。
     // 混有其他区域：整体重读。
     emit({ type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: '6' }, changeSet: area(['orchestration', 'project']) });
     await settle(session);
@@ -604,6 +617,35 @@ describe('EditorSession', () => {
     expect(session.state.estimates?.revision).not.toBe(session.latestRevision);
     await update('t4');
     expect(session.state.estimates?.targets.map(t => t.tokenId)).toEqual(['t4']);
+  });
+
+  it('估算后修改时长、撤销或重做时长、修改布局均保留核对清单，未知历史和后续设置不能复活它', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const target = { branchId: 'primary', lineId: 'l1', tokenId: 't1' };
+    await session.command({ type: 'lyrics.setTokenTimes',
+      changes: [{ target, startUs: micros(0), endUs: micros(1000) }] }, { estimatedByLength: true });
+    await settle(session);
+    const targets = session.state.estimates!.targets;
+    project.historyItem = 'composition.duration';
+    for (const command of [{ type: 'composition.useAudioDuration' }, { type: 'history.undo' }, { type: 'history.redo' },
+      { type: 'orchestration.setDefaultContainer', branchId: 'primary', containerId: 'c2' }] as const) {
+      expect((await session.command(command))?.changed).toBe(true);
+      await settle(session);
+      expect(session.state.estimates?.revision).toBe(session.latestRevision);
+      expect(session.state.estimates?.targets).toBe(targets);
+      expect(session.state.linesRevision).toBe(session.latestRevision);
+    }
+    project.historyItem = 'lyrics.setTokenTimes';
+    await session.command({ type: 'history.undo' });
+    await settle(session);
+    expect(session.state.estimates?.revision).not.toBe(session.latestRevision);
+    await session.command({ type: 'composition.useAudioDuration' });
+    await settle(session);
+    expect(session.state.estimates?.revision).not.toBe(session.latestRevision);
   });
 
   it('只移除同一目标重试成功的旧拒绝提示，不清理其他操作的错误', async () => {

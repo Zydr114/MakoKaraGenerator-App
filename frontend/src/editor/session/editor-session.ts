@@ -38,7 +38,7 @@ export interface EditorNotice {
 
 export interface EditorState {
   summary: ProjectSessionSummary;
-  /** 仅保留本次会话连续估算的成功回执，修订不一致即失效。不改写后端 Edited 状态。 */
+  /** 只保留本次会话的成功估算，遇到可能改动歌词的修订即失效。不改写后端 Edited 状态。 */
   estimates?: { revision: Revision; targets: readonly TokenTarget[] };
   readModel: ReadModelKind;
   branchId: string;
@@ -151,6 +151,19 @@ function outsideLyrics(changeSet: ProjectChangeSet): boolean {
   if (changeSet.requiresFullRefresh)
     return changeSet.areas.includes('performers') && changeSet.areas.every(a => a === 'performers' || a === 'renderInputs');
   return changeSet.areas.some((a) => OWN_READ_AREAS.has(a)) && changeSet.areas.every((a) => OWN_READ_AREAS.has(a) || a === 'renderInputs');
+}
+
+// 撤销、重做画面设置时服务端只报告 project。只信任回执中刚移到对侧的已知设置历史项。
+const COMPOSITION_HISTORY = new Set(['composition.duration', 'composition.canvas', 'composition.frame-rate', 'composition.background']);
+function preservesEstimates(type: ProjectCommand['type'], response: ProjectCommandResponse): boolean {
+  const change = response.changeSet;
+  if (change.lineIds.length || change.tokenIds.length) return false;
+  if (outsideLyrics(change)) return true;
+  if (change.branchIds.length) return false;
+  const areas = change.areas;
+  if (areas.includes('composition') && areas.every(a => a === 'composition' || a === 'timeline' || a === 'renderInputs')) return true;
+  const moved = type === 'history.undo' ? response.redoName : type === 'history.redo' ? response.undoName : undefined;
+  return areas.length === 1 && areas[0] === 'project' && !!moved && COMPOSITION_HISTORY.has(moved);
 }
 
 const EDITABLE_FEATURES = [
@@ -570,20 +583,23 @@ export class EditorSession {
     }
   }
 
-  private trackTimingChanges(revision: Revision, changeSet?: ProjectChangeSet, previousRevision?: Revision): void {
+  private trackTimingChanges(revision: Revision, changeSet?: ProjectChangeSet, previousRevision?: Revision): boolean {
     const current = this.state.summary.projectRevision;
-    if (!isNewerRevision(revision, current)) return;
+    if (!isNewerRevision(revision, current)) return false;
     const consecutive = previousRevision === undefined ? BigInt(revision) === BigInt(current) + 1n : previousRevision === current;
     this.timingChangesSince = consecutive && changeSet && !changeSet.requiresFullRefresh
       && changeSet.areas.length > 0 && changeSet.areas.every((area) => TIMING_AREAS.has(area))
       ? this.timingChangesSince ?? current
       : undefined;
+    return consecutive;
   }
 
   private writeSummary(summary: ProjectSessionSummary, changeSet?: ProjectChangeSet, previousRevision?: Revision): void {
     if (!isNewerRevision(this.state.summary.projectRevision, summary.projectRevision)) {
-      this.trackTimingChanges(summary.projectRevision, changeSet, previousRevision);
-      this.patch({ summary });
+      const consecutive = this.trackTimingChanges(summary.projectRevision, changeSet, previousRevision);
+      // 歌词未失效且确实覆盖了上一修订时，后续预演与导出可直接复用同一份行投影。
+      const unchanged = consecutive && changeSet && this.state.linesRevision === this.state.summary.projectRevision && outsideLyrics(changeSet);
+      this.patch({ summary, ...(unchanged && { linesRevision: summary.projectRevision }) });
     }
   }
 
@@ -620,11 +636,14 @@ export class EditorSession {
             this.patch({ notice: undefined });
           }
           this.lastWrite = { before: response.previousRevision, after: response.projectRevision };
+          const previous = this.state.estimates;
           if (options?.estimatedByLength && command.type === 'lyrics.setTokenTimes' && response.projectRevision === this.latestRevision) {
-            const previous = this.state.estimates;
             const targets = command.changes.map(change => change.target);
             this.patch({ estimates: { revision: response.projectRevision,
               targets: previous?.revision === response.previousRevision ? [...previous.targets, ...targets] : targets } });
+          } else if (previous?.revision === response.previousRevision && response.projectRevision === this.latestRevision &&
+              preservesEstimates(command.type, response)) {
+            this.patch({ estimates: { revision: response.projectRevision, targets: previous.targets } });
           }
           refreshed = this.invalidate(response.projectRevision, response.changeSet);
           hint = selectionHint(response);

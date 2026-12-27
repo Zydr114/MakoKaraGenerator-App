@@ -4,16 +4,11 @@ namespace MakoKaraGenerator.Scripting.V2;
 
 public static partial class Mesh
 {
-    /// <summary>按行优先切片。每片独占四个顶点并保留原表面 UV，变换采用画布坐标。省略透明度时保留原色。</summary>
-    public static Mesh2D Fragments(Rect2 bounds, int columns, int rows, ImmutableArray<Affine2> transforms,
-        ImmutableArray<double> opacities = default)
-        => FragmentsPadded(bounds, bounds, columns, rows, transforms, opacities);
-
     /// <summary>按墨迹框切片，仅将最外侧的边延伸到采样框，保留框外描边、阴影或辉光。</summary>
     /// <remarks>
     /// 两框均为变换前的画布逻辑坐标。采样框必须包含非空墨迹框。UV 仍以墨迹框归一化，
     /// 外边可超出 0～1，实际捕获范围外采样透明。变换和可选透明度按行优先逐片指定。
-    /// 两框相同时等价于 <see cref="Fragments"/>。
+    /// 两框相同时使用单位 UV，不留边。每片独占四个顶点，省略透明度时保留原色。
     /// </remarks>
     public static Mesh2D FragmentsPadded(Rect2 inkBounds, Rect2 sampleBounds, int columns, int rows,
         ImmutableArray<Affine2> transforms, ImmutableArray<double> opacities = default)

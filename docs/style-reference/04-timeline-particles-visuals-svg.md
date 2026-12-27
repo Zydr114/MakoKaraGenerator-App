@@ -328,11 +328,11 @@ public sealed class CursorDecoration : IPureVisualEffect<CursorDecorationData>
 
 在 EvaluateVisuals 中遍历 `frame.Replacements.GrantedTargets`。使用 `frame.TextSurfaces.Get(target, TextSurfaceParts.All)` 读取该目标的上游颜色。调用 `output.ReplaceWithMesh(target, mesh, surface)`，获权后必须完整提交。单纯接管本体不需要 Overlay 输出。只获部分单元时，`IsGranted` 对整行返回 false，可提交宿主给出的子目标。未接管的邻字及未选中的部件继续由原计划绘制。无法独立拆出的连字会明确报错。
 
-`Mesh.Fragments` 按行优先切成独立的四顶点片段，保留原表面 UV。每片一个画布坐标仿射矩阵，另可传逐片透明度。单行或单列可制作竖切与横切。完整恒等网格会沿用原字绘制，避免切片接缝。快门配置由工程控制，脚本只读取当前歌曲时间。详见[碎光与贯穿镜头](guide-text-replacement-and-shutter.md)。
+`Mesh.FragmentsPadded(bounds, bounds, columns, rows, transforms)` 按行优先切成独立的四顶点片段，保留原表面 UV。每片一个画布坐标仿射矩阵，另可传逐片透明度。单行或单列可制作竖切与横切。完整恒等网格会沿用原字绘制，避免切片接缝。快门配置由工程控制，脚本只读取当前歌曲时间。详见[碎光与贯穿镜头](guide-text-replacement-and-shutter.md)。
 
 ### 14.5 让切片保留外扩样式（SDK 2.10）
 
-`TextSurface.Bounds` 始终是最终画布上的墨迹框，`TextSurfaceParts.All` 选择部件。粗描边、阴影和辉光可以伸到框外。完整的单一仿射可保留外扩，但切片采用不同变换或透明度后，`Mesh.Fragments` 的单位 UV 和目标三角形只能覆盖原框。
+`TextSurface.Bounds` 始终是最终画布上的墨迹框，`TextSurfaceParts.All` 选择部件。粗描边、阴影和辉光可以伸到框外。完整的单一仿射可保留外扩，但切片采用不同变换或透明度后，若采样框等于墨迹框，单位 UV 和目标三角形只能覆盖原框。
 
 使用 `Mesh.FragmentsPadded(inkBounds, sampleBounds, columns, rows, transforms, opacities)` 同步外扩外围顶点和 UV。采样框须包含原墨迹框，内部切分点不变。留边按样式选择，超出实际捕获范围的部分采样透明。参见[严格模式示例与对照步骤](guide-padded-fragments.md)。
 

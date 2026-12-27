@@ -2746,7 +2746,6 @@ type sealed class MakoKaraGenerator.Scripting.V2.MediaQueryProfile
   property System.Int64 WindowUs { get; }
 type static class MakoKaraGenerator.Scripting.V2.Mesh
   method static MakoKaraGenerator.Scripting.V2.Mesh2D Circle(MakoKaraGenerator.Scripting.Point2 center, System.Double radius, System.Int32 segments = 48, MakoKaraGenerator.Scripting.ColorRgba? color = null)
-  method static MakoKaraGenerator.Scripting.V2.Mesh2D Fragments(MakoKaraGenerator.Scripting.Rect2 bounds, System.Int32 columns, System.Int32 rows, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.Affine2> transforms, System.Collections.Immutable.ImmutableArray<System.Double> opacities = null)
   method static MakoKaraGenerator.Scripting.V2.Mesh2D FragmentsPadded(MakoKaraGenerator.Scripting.Rect2 inkBounds, MakoKaraGenerator.Scripting.Rect2 sampleBounds, System.Int32 columns, System.Int32 rows, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.Affine2> transforms, System.Collections.Immutable.ImmutableArray<System.Double> opacities = null)
   method static MakoKaraGenerator.Scripting.V2.Mesh2D FromPath(MakoKaraGenerator.Scripting.V2.Path2 path, MakoKaraGenerator.Scripting.ColorRgba? color = null, MakoKaraGenerator.Scripting.V2.PathFillRule fillRule = 0)
   method static MakoKaraGenerator.Scripting.V2.Mesh2D Grid(MakoKaraGenerator.Scripting.Rect2 bounds, System.Int32 columns, System.Int32 rows, MakoKaraGenerator.Scripting.ColorRgba? color = null)

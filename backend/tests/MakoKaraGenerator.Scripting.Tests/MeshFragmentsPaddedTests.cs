@@ -38,10 +38,11 @@ public sealed class MeshFragmentsPaddedTests
     {
         ImmutableArray<Affine2> moves = [Affine2.Identity, Affine2.Identity, Affine2.Identity];
         Rect2 fractional = new(.1, -7.92, 200.4, 68.73);
-        var original = Mesh.Fragments(fractional, 3, 1, moves);
         var unpadded = Mesh.FragmentsPadded(fractional, fractional, 3, 1, moves);
-        Assert.Equal(original.Vertices.AsSpan(), unpadded.Vertices.AsSpan());
-        Assert.Equal(original.Indices.AsSpan(), unpadded.Indices.AsSpan());
+        Assert.Equal(12, unpadded.Vertices.Length);
+        Assert.Equal(18, unpadded.Indices.Length);
+        Assert.Equal(new Vector2(fractional.Left, fractional.Top), unpadded.Vertices[0].Position);
+        Assert.Equal(unpadded.Vertices[1], unpadded.Vertices[4]);
         Assert.Equal(new Vector2(0, 0), unpadded.Vertices[0].UV);
         Assert.Equal(new Vector2(1d / 3, 1), unpadded.Vertices[2].UV);
         Assert.Equal(new Vector2(1, 1), unpadded.Vertices[10].UV);

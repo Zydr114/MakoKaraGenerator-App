@@ -50,7 +50,7 @@ public sealed class PaddedTextReplacementTests
         using var original = renderer.Render(request with { PreparedFrame = frame });
         using var identity = Replace(Mesh.FragmentsPadded(ink, ink, 2, 1, [Affine2.Identity, Affine2.Identity]));
         BaseMaterialRuntimeTests.Compare(original, identity, 0);
-        using var clipped = Replace(Mesh.Fragments(ink, 2, 1, moves));
+        using var clipped = Replace(Mesh.FragmentsPadded(ink, ink, 2, 1, moves));
         using var padded = Replace(Mesh.FragmentsPadded(ink, sample, 2, 1, moves));
         int right = (int)Math.Ceiling(ink.Right * original.Width / snapshot.Composition.CanvasWidth) + 1;
         Assert.Equal(0, Alpha(clipped, right, clipped.Width, 1));

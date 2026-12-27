@@ -1,7 +1,6 @@
 'use strict';
 
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 
 const projectExtension = /\.mkgproj$/i;
@@ -21,10 +20,9 @@ function projectFileName(defaultName) {
   return `${reservedName.test(name) ? '_' : ''}${name}.mkgproj`;
 }
 
-function createDesktopProjectFiles({ dialog, shell, getWindow, getConfig, getDefaultDirectory, fetchImpl = fetch }) {
-  let documents;
-  try { documents = getDefaultDirectory?.(); } catch {}
-  const defaultDirectory = path.resolve(isAbsolutePath(documents) ? documents : os.homedir());
+function createDesktopProjectFiles({ dialog, shell, getWindow, getConfig, defaultDirectory, fetchImpl = fetch }) {
+  if (!isAbsolutePath(defaultDirectory)) throw new Error('工程默认目录必须是绝对路径。');
+  defaultDirectory = path.resolve(defaultDirectory);
   let lastUsedDirectory = defaultDirectory;
   let lastAuthorizedDirectory = defaultDirectory;
   const authorizedDirectories = new Set([defaultDirectory]);

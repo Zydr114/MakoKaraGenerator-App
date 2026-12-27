@@ -25,7 +25,6 @@ await mkdir(evidenceRoot, { recursive: true });
 const evidence = await mkdtemp(join(evidenceRoot, 'g4-'));
 const installation = join(evidence, 'Portable 安装 with spaces');
 const localAppData = join(evidence, 'local-appdata');
-const runtime = join(localAppData, 'makokara-generator');
 const downloads = join(evidence, 'download');
 for (const directory of [installation, localAppData, downloads]) await mkdir(directory);
 const volume = privateFs.getWindowsVolumeInfo(installation);
@@ -36,6 +35,7 @@ const candidates = files.filter((item) => basename(item) === values.exe);
 assert.equal(candidates.length, 1, 'ZIP must carry exactly one requested executable');
 const executable = join(installation, candidates[0]);
 const appDirectory = resolve(executable, '..');
+const runtime = join(appDirectory, 'MakoKaraGenerator.Data');
 const packages = files.filter((item) => basename(item) === 'ffprobe.exe');
 assert.equal(packages.length, 1, 'ZIP must carry its media tools');
 const ffprobe = join(installation, packages[0]);
@@ -50,9 +50,9 @@ const env = { ...process.env, LOCALAPPDATA: localAppData, PATH: system };
 for (const key of Object.keys(env)) {
   if (/^(MAKO_|ELECTRON_|NODE_OPTIONS$)/i.test(key) || (/^path$/i.test(key) && key !== 'PATH')) delete env[key];
 }
-const chosenRuntime = privateFs.defaultRuntimeDataDir('makokara-generator', env);
+const chosenRuntime = require('../desktop/runtime/app-paths.cjs').standaloneDataDir({ execPath: executable, env });
 assert.equal(chosenRuntime, runtime);
-privateFs.assertPersistentAclVolume(chosenRuntime, { getVolumeInfo: simulatedVolume });
+assert.throws(() => privateFs.assertPersistentAclVolume(chosenRuntime, { getVolumeInfo: simulatedVolume }), /FILE_PERSISTENT_ACLS/);
 
 const rate = 16000;
 const sampleCount = rate * 2;
@@ -72,7 +72,7 @@ await new Promise((done, reject) => server.once('error', reject).listen(0, '127.
 const port = server.address().port;
 await new Promise((done) => server.close(done));
 const child = spawn(executable, [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'], {
-  cwd: appDirectory, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+  cwd: evidence, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
 });
 const exit = new Promise((done, reject) => {
   child.once('error', reject);
@@ -107,7 +107,12 @@ try {
   const runDirectories = await readdir(runs);
   assert.equal(runDirectories.length, 1);
   assert(existsSync(join(runs, runDirectories[0], 'bootstrap.json')));
-  assert(!existsSync(join(installation, 'makokara-generator')));
+  assert(!existsSync(join(localAppData, 'makokara-generator')));
+  assert(existsSync(join(runtime, 'electron-profile')));
+  assert(existsSync(join(runtime, 'profile', 'state')));
+  assert(existsSync(join(runtime, 'temp')));
+  const suggested = await page.eval("window.makoDesktopFiles.suggestSaveLocation({ defaultName: 'test' })");
+  assert.equal(suggested.directory, join(runtime, 'profile', 'projects'));
   await page.send('DOM.enable');
   await shell.newProject(page, { audio, lyrics, name: 'Portable G4' });
   await shell.goto(page, 'appearance');

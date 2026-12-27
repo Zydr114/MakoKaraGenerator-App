@@ -4,7 +4,6 @@ const childProcess = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 
 const FILE_PERSISTENT_ACLS = 0x00000008;
@@ -26,32 +25,6 @@ function isSamePath(left, right) {
 function isInsideRoot(root, target) {
   const rel = path.relative(normalizeCasePath(root), normalizeCasePath(target));
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-
-function defaultRuntimeDataRoot(env = process.env) {
-  if (process.platform === 'win32') {
-    if (env.MAKO_RUNTIME_HOME !== undefined && env.MAKO_RUNTIME_HOME !== '') {
-      if (!path.isAbsolute(env.MAKO_RUNTIME_HOME)) {
-        throw new Error(`MAKO_RUNTIME_HOME must be an absolute path: ${env.MAKO_RUNTIME_HOME}`);
-      }
-      return env.MAKO_RUNTIME_HOME;
-    }
-    if (env.LOCALAPPDATA && path.isAbsolute(env.LOCALAPPDATA)) {
-      return env.LOCALAPPDATA;
-    }
-    if (env.XDG_DATA_HOME && path.isAbsolute(env.XDG_DATA_HOME)) {
-      return env.XDG_DATA_HOME;
-    }
-    return path.join(os.homedir(), 'AppData', 'Local');
-  }
-  if (env.XDG_DATA_HOME && path.isAbsolute(env.XDG_DATA_HOME)) {
-    return env.XDG_DATA_HOME;
-  }
-  return path.join(os.homedir(), '.local', 'share');
-}
-
-function defaultRuntimeDataDir(appName = 'makokara-generator', env = process.env) {
-  return path.join(defaultRuntimeDataRoot(env), appName);
 }
 
 function getWindowsSystemRoot() {
@@ -355,8 +328,6 @@ module.exports = {
   assertWindowsDirectoryAcl,
   assertPrivateFile,
   clearCachesForTesting,
-  defaultRuntimeDataDir,
-  defaultRuntimeDataRoot,
   ensurePrivateDir,
   getCurrentUserSid,
   getWindowsVolumeInfo,

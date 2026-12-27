@@ -37,8 +37,9 @@ test('launcher identity uses the exact Server hex contract and owned PID', () =>
       const winRunDir = privateFs.ensurePrivateDir(path.join(localAppData, 'makokara-generator', 'run'));
       const winFile = path.join(winRunDir, 'launch.json');
       fs.writeFileSync(winFile, JSON.stringify(valid));
+      assert.throws(() => readLaunchConfig(winFile, root, process.pid, { env: { LOCALAPPDATA: localAppData } }), /launch file/);
       assert.equal(
-        readLaunchConfig(winFile, root, process.pid, { env: { LOCALAPPDATA: localAppData } }).consumerId,
+        readLaunchConfig(winFile, root, process.pid, { env: { MAKO_RUNTIME_HOME: localAppData } }).consumerId,
         valid.consumerId,
       );
 

@@ -3,19 +3,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const privateFs = require('../runtime/private-fs.cjs');
+const { appRuntimePaths } = require('../runtime/app-paths.cjs');
 
 function readLaunchConfig(file, root, mainPid, options = {}) {
   root = fs.realpathSync(root);
-  const env = options.env ?? process.env;
-  const runtimeDir = privateFs.defaultRuntimeDataDir('makokara-generator', env);
-  const allowedDirs = [
-    path.join(root, '.local', 'run'),
-    runtimeDir,
-    path.join(runtimeDir, 'run'),
-  ];
+  const { run } = appRuntimePaths(root, options.env);
   if (
     !path.isAbsolute(file) ||
-    !allowedDirs.some((dir) => privateFs.isSamePath(path.dirname(file), dir)) ||
+    !privateFs.isSamePath(path.dirname(file), run) ||
     !privateFs.isSamePath(fs.realpathSync(file), file)
   ) {
     throw new Error('Invalid desktop launch file');

@@ -11,7 +11,7 @@ const privateFs = require('../runtime/private-fs.cjs');
 test('named acceptance sessions isolate both profiles and reject path escape/symlinks', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mako-session-'));
   try {
-    const expectedDefault = process.platform === 'win32' ? privateFs.defaultRuntimeDataDir() : path.join(root, '.local');
+    const expectedDefault = path.join(root, '.local');
     // Check the platform default without touching a user's real runtime directory.
     const ensure = privateFs.ensurePrivateDir;
     let defaultSession;

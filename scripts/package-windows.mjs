@@ -143,8 +143,10 @@ function stageApp(stage, root, productVersion, exeName) {
   writeFileSync(join(stage, 'README-PORTABLE.txt'), [
     'Extract the entire ZIP before running the app.',
     `Start ${exeName} from the extracted folder.`,
-    'User data is stored under %LOCALAPPDATA%\\makokara-generator (or %MAKO_RUNTIME_HOME%\\makokara-generator).',
-    'The user data directory must be on a volume that supports persistent Windows ACLs.',
+    'Keep MakoKaraGenerator.Data next to the executable when upgrading or moving the app.',
+    'Projects default to MakoKaraGenerator.Data\\profile\\projects. Back up the data folder before upgrading.',
+    'Old AppData profiles are left untouched. Open compatible project files manually.',
+    'Use a writable NTFS folder. An explicit MAKO_RUNTIME_HOME redirects data to %MAKO_RUNTIME_HOME%\\makokara-generator.',
     'Bundled media tool license and source information: resources\\media-tools.',
     'Deployment helper notices: resources\\backend-dist\\server\\media-tools.',
     '',

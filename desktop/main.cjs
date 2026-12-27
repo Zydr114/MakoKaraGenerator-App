@@ -13,7 +13,7 @@ const { validateWorkerMessage, workerFailureSummary } = require('./gpu-preview/w
 const { prepareDesktopSession } = require('./gpu-preview/session-paths.cjs');
 const { createStartupLog, firstFrameWatch, diagnosticsEnabled } = require('./gpu-preview/startup-log.cjs');
 const { resolvePreviewTransport } = require('./runtime/preview-transport.cjs');
-const { prepareStandaloneSession } = require('./runtime/standalone-paths.cjs');
+const { prepareStandaloneSession, configureDesktopPaths } = require('./runtime/standalone-paths.cjs');
 const privateFs = require('./runtime/private-fs.cjs');
 const {
   EXPECTED_PRODUCT_VERSION,
@@ -30,9 +30,8 @@ const { createWindowLifecycle } = require('./runtime/window-lifecycle.cjs');
 const { createSplashController } = require('./splash/controller.cjs');
 
 if (process.versions.electron !== '45.2.1') throw new Error('Desktop requires the pinned Electron runtime');
-const windowsPortable = process.platform === 'win32' && (
-  app.isPackaged || privateFs.isSamePath(__dirname, path.join(process.resourcesPath, 'app'))
-);
+const packagedDesktop = app.isPackaged || privateFs.isSamePath(__dirname, path.join(process.resourcesPath, 'app'));
+const windowsPortable = process.platform === 'win32' && packagedDesktop;
 const launchConfigFlagIndex = process.argv.indexOf('--launch-config');
 if (windowsPortable && launchConfigFlagIndex !== -1) throw new Error('Windows Portable does not accept --launch-config');
 const standaloneMode = launchConfigFlagIndex === -1;
@@ -122,15 +121,26 @@ function loadLaunchConfigAddons() {
   }
 }
 
-if (standaloneMode) {
-  sessionPaths = prepareStandaloneSession('makokara-generator');
-  app.setPath('userData', sessionPaths.userData);
-  app.setPath('crashDumps', sessionPaths.crashDumps);
-  if (windowsPortable) {
-    const { ensureWindowsPortableTempDir } = require('./runtime/windows-portable.cjs');
-    app.setPath('temp', ensureWindowsPortableTempDir(sessionPaths));
+try {
+  if (standaloneMode && packagedDesktop) {
+    sessionPaths = prepareStandaloneSession();
+  } else {
+    root = fs.realpathSync(path.join(__dirname, '..'));
+    if (!standaloneMode) {
+      configFile = process.argv[launchConfigFlagIndex + 1];
+      config = readLaunchConfig(configFile, root, process.pid);
+    }
+    sessionPaths = prepareDesktopSession(root, config?.sessionName);
   }
-  app.commandLine.appendSwitch('disable-breakpad');
+  configureDesktopPaths(app, sessionPaths);
+} catch (error) {
+  const hint = process.platform === 'win32' ? '请使用可写的 NTFS 目录。' : '请将程序放到可写目录。';
+  dialog.showErrorBox('MakoKara Generator 启动失败', `无法初始化本地数据目录。${hint}\n${error.message}`);
+  app.exit(1);
+  return;
+}
+app.commandLine.appendSwitch('disable-breakpad');
+if (standaloneMode) {
   if (typeof app.setDesktopName === 'function') app.setDesktopName('makokara-generator.desktop');
   singleInstanceGranted = app.requestSingleInstanceLock();
   if (!singleInstanceGranted) {
@@ -138,14 +148,6 @@ if (standaloneMode) {
   } else {
     config = { ready: false };
   }
-} else {
-  root = fs.realpathSync(path.join(__dirname, '..'));
-  configFile = process.argv[launchConfigFlagIndex + 1];
-  config = readLaunchConfig(configFile, root, process.pid);
-  sessionPaths = prepareDesktopSession(root, config.sessionName);
-  app.setPath('userData', sessionPaths.userData);
-  app.setPath('crashDumps', sessionPaths.crashDumps);
-  app.commandLine.appendSwitch('disable-breakpad');
 }
 
 const performanceDiagnostics = config?.performanceDiagnostics ? require('./gpu-preview/performance-diagnostics.cjs').createPerformanceDiagnostics() : null;
@@ -272,7 +274,7 @@ const projectFiles = createDesktopProjectFiles({
   shell,
   getWindow: () => window,
   getConfig: () => config,
-  getDefaultDirectory: () => app.getPath('documents'),
+  defaultDirectory: path.join(sessionPaths.profile, 'projects'),
 });
 const exportFiles = createDesktopExportFiles({ dialog, getWindow: () => window, getConfig: () => config });
 const marketController = createDesktopMarketController({ app, shell, getWindow: () => window });

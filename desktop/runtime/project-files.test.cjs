@@ -32,7 +32,7 @@ function fixture({ openResults = [], saveResults = [], response } = {}) {
     shell: { showItemInFolder: (target) => reveals.push(target) },
     getWindow: () => window,
     getConfig: () => ({ baseUrl: 'http://127.0.0.1:1234/base', consumerId: 'desktop-1', consumerSecret: 'test-secret' }),
-    getDefaultDirectory: () => documents,
+    defaultDirectory: documents,
     fetchImpl: async (url, options) => {
       requests.push({ url: url.href, ...options });
       const { path: displayPath, access } = JSON.parse(options.body);
@@ -41,6 +41,12 @@ function fixture({ openResults = [], saveResults = [], response } = {}) {
   });
   return { files, opens, saves, requests, reveals };
 }
+
+test('missing or relative project roots never grant the home directory', () => {
+  for (const defaultDirectory of [undefined, '', 'relative']) {
+    assert.throws(() => createDesktopProjectFiles({ defaultDirectory }), /绝对路径/);
+  }
+});
 
 test('opens a project file and then a folder using the last selected parent', async () => {
   const filePath = path.join(documents, 'albums', 'song.mkgproj');

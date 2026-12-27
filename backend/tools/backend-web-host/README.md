@@ -22,7 +22,7 @@ Server 和完整 Worker 分别以 self-contained Release 及当前宿主 RID 发
 python backend/tools/backend-web-host/host.py run --dist .local/backend-dist/my-new-build --profile "$env:LOCALAPPDATA/makokara-generator/profiles/dev" --origin http://localhost:5173 --origin http://127.0.0.1:5173
 ```
 
-Linux 可将 `--profile` 显式设为 `$HOME/.local/share/makokara-generator/profiles/dev`。`host.py run` 始终要求显式 `--profile`，不会根据 `MAKO_RUNTIME_HOME` 自动选择 profile。App／桌面启动器的 Windows 默认敏感目录位于 `%LOCALAPPDATA%\makokara-generator`，其 `MAKO_RUNTIME_HOME` 绝对路径覆盖由 App 启动层解析；直接调用此脚本时须自行传入对应 `--profile`，Windows 发布锁仍使用上述 `LOCALAPPDATA` 路径。
+Linux 可将 `--profile` 显式设为 `$HOME/.local/share/makokara-generator/profiles/dev`。`host.py run` 始终要求显式 `--profile`，不会根据 `MAKO_RUNTIME_HOME` 自动选择 profile。源码启动器默认使用仓库 `.local/`，便携版默认使用程序旁的 `MakoKaraGenerator.Data/`。Windows 的 `MAKO_RUNTIME_HOME` 绝对路径覆盖由 App 启动层解析；直接调用此脚本时须自行传入对应 `--profile`，Windows 发布锁仍使用上述 `LOCALAPPDATA` 路径。
 
 可用 `--ffmpeg /absolute/executable --ffprobe /absolute/executable` 指定可信工具。默认先通过 `PATH` 查找；Windows 未找到时继续查找 `%LOCALAPPDATA%\Microsoft\WinGet\Links` 及 FFmpeg 的 WinGet 包目录，Linux 未找到时回退到 `/usr/bin/ffmpeg` 与 `/usr/bin/ffprobe`。无法发现工具时明确报错，工具最终必须是绝对文件路径（Linux 还要求可执行权限）。
 

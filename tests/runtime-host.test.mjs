@@ -10,7 +10,7 @@ import { join } from 'node:path';
 const require = createRequire(import.meta.url);
 const backendHost = require('../desktop/runtime/backend-host.cjs');
 const { startStaticWebServer } = require('../desktop/runtime/web-server.cjs');
-const { prepareStandaloneSession } = require('../desktop/runtime/standalone-paths.cjs');
+const { prepareStandaloneSession, configureDesktopPaths } = require('../desktop/runtime/standalone-paths.cjs');
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
@@ -238,20 +238,55 @@ test('startStaticWebServer enforces loopback, Host, bootstrap same-origin and se
   }
 });
 
-test('prepareStandaloneSession creates private runtime directories and rejects symlinks', () => {
+test('standalone Electron and backend share the private portable root without using HOME', async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'mako-runtime-dir-test-'));
-  try {
-    const env = { LOCALAPPDATA: tmp, XDG_DATA_HOME: tmp };
-    const paths = prepareStandaloneSession('makokara-generator', env);
-    assert.equal(paths.base, join(tmp, 'makokara-generator'));
-    assert.equal(paths.profile, join(tmp, 'makokara-generator', 'profile'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const home = join(tmp, 'old home');
+  const base = join(tmp, 'MakoKaraGenerator.Data');
+  const env = { LOCALAPPDATA: home, XDG_DATA_HOME: home, HOME: home };
+  const paths = prepareStandaloneSession({ execPath: join(tmp, 'Mako'), env });
+  const electron = {};
+  configureDesktopPaths({
+    setPath: (key, value) => { electron[key] = value; },
+    setAppLogsPath: (value) => { electron.logs = value; },
+  }, paths);
+  assert.equal(paths.base, base);
+  assert.equal(paths.profile, join(base, 'profile'));
+  assert.deepEqual(electron, {
+    userData: join(base, 'electron-profile'), sessionData: join(base, 'electron-profile'),
+    crashDumps: join(base, 'electron-crashes'), temp: join(base, 'temp'),
+    downloads: join(base, 'downloads'), logs: join(base, 'logs'),
+  });
+  for (const dir of Object.values(electron)) assert.ok(existsSync(dir));
 
-    const symlinkBase = join(tmp, 'sym-app');
-    symlinkSync(tmp, symlinkBase, isWindows ? 'junction' : 'dir');
-    assert.throws(() => prepareStandaloneSession('sym-app', env), /symlink/);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
+  makeFixtureDeployment(tmp);
+  const intercepted = new Error('intercepted before spawn');
+  await assert.rejects(backendHost.startBackendProcess({
+    dist: tmp, origins: ['http://127.0.0.1:5180'], profile: paths.profile, log: () => {},
+    spawnProcess(_command, _args, { env }) {
+      assert.equal(env.MAKO_BACKEND_STATE_ROOT, join(base, 'profile', 'state'));
+      assert.deepEqual(JSON.parse(env.MAKO_BACKEND_ALLOWED_ROOTS), { projects: join(base, 'profile', 'projects') });
+      for (const key of ['MAKO_BACKEND_RESOURCE_ROOT', 'MAKO_BACKEND_CREDENTIAL_FILE']) {
+        assert.ok(env[key].startsWith(join(base, 'profile', 'runs', 'run-')));
+      }
+      throw intercepted;
+    },
+  }), (error) => error === intercepted);
+  assert.equal(existsSync(home), false);
+});
+
+test('portable data fails closed on linked or unavailable directories', (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'mako-runtime-dir-test-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const home = join(tmp, 'home');
+  const env = { LOCALAPPDATA: home, XDG_DATA_HOME: home };
+  symlinkSync(tmp, join(tmp, 'MakoKaraGenerator.Data'), isWindows ? 'junction' : 'dir');
+  assert.throws(() => prepareStandaloneSession({ execPath: join(tmp, 'Mako'), env }), /symlink/);
+  const blocked = join(tmp, 'blocked');
+  mkdirSync(blocked);
+  writeFileSync(join(blocked, 'MakoKaraGenerator.Data'), 'unavailable');
+  assert.throws(() => prepareStandaloneSession({ execPath: join(blocked, 'Mako'), env }));
+  assert.equal(existsSync(home), false);
 });
 
 test('startBackendProcess stop(overrideTimeoutMs) enforces shorter drain deadline and reaps hung child', async () => {

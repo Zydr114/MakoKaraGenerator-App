@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { marketPackageIncompatibility } from '../../src/editor/market/market-compatibility';
+import { paragraphsCommand, RETENTION_POLICY_OPTIONS } from '../../src/editor/model/orchestration-properties';
 import { MakoClient, MemoryIdentityStore, staticBootstrapProvider } from '../../src/client';
 import {
   BACKEND_ERROR_CODES,
@@ -26,7 +27,9 @@ import {
   type EditableLyricLine,
   type EditableLyricToken,
   type LyricBranchSummary,
+  type LyricParagraphSettings,
   type MotionBlurSettings,
+  type OrchestrationProgram,
   type PerformersReadModel,
   type StyleExpressionEvaluateRequest,
   type StyleExpressionEvaluateResponse,
@@ -93,6 +96,30 @@ describe('冻结合同', () => {
       expect(createHash('sha256').update(readFileSync(local)).digest('hex'), name).toBe(sha);
     }
     expect(OPENAPI_PATH).toBe(fileURLToPath(new URL('openapi.json', contractDir)));
+  });
+});
+
+describe('自动分段与同槽替换合同（1.79.0）', () => {
+  it('程序始终返回分段字段，编辑器完整提交设置或显式关闭', () => {
+    expectTypeOf<OrchestrationProgram['paragraphs']>().toEqualTypeOf<LyricParagraphSettings | null>();
+    expect(contract.schema('ProjectOrchestrationProgramDto').required).toContain('paragraphs');
+    const program: OrchestrationProgram = {
+      id: 'program', branchId: 'primary', rootContainerId: 'root', defaultContainerId: 'default', paragraphs: null,
+    };
+    const schema = 'SetOrchestrationParagraphsCommandDtoInput';
+    for (const patch of [{}, { gapThresholdUs: '1', leadUs: '9223372036854775807' }, null]) {
+      const command = paragraphsCommand(program, patch);
+      expect(contract.schema(schema)['x-capability']).toBe(`project-sessions.commands.${command.type}`);
+      expect(contract.validateNamed(schema, command)).toEqual([]);
+    }
+  });
+
+  it('槽位保留策略的读写枚举与编辑器选项一致', () => {
+    const options = RETENTION_POLICY_OPTIONS.map((option) => option.value).sort();
+    for (const name of ['ProjectOrchestrationSlotAnimationDto', 'ProjectOrchestrationSlotAnimationDtoInput']) {
+      const fields = contract.schema(name).properties as Record<string, { enum: string[] }>;
+      expect([...fields.retentionPolicy!.enum].sort()).toEqual(options);
+    }
   });
 });
 

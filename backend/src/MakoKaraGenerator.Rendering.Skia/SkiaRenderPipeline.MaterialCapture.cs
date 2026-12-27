@@ -24,7 +24,7 @@ public sealed partial class SkiaRenderPipeline
     private MaterialRegionCaptureResult CaptureSceneMaterialRegionCore(RenderRequest request, SceneCaptureTarget target, SceneColorPart part,
         EffectMaterialFallback fallback, bool? sungPass, GraphRect bounds, GraphExecutionBudget budget,
         ImageSurfaceBudgetFrame? surfaceBudget, WipeBandProbe? wipeBand, int strokeIndex, bool captureFallbackColor,
-        CaptureDrawProbe? coverageProbe = null, bool weightClusters = false)
+        CaptureDrawProbe? coverageProbe = null, bool weightClusters = false, bool transparentMaterialBypass = false)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(fallback);
         ArgumentNullException.ThrowIfNull(budget); ObjectDisposedException.ThrowIf(_disposed, this);
@@ -45,6 +45,13 @@ public sealed partial class SkiaRenderPipeline
         SkiaGraphSurface? region = null, weighted = null;
         try
         {
+            // 仅在透明输出已确定跳过作者图时启用。全不透明描边的 alpha 正是该圈的几何覆盖，
+            // 在 GPU 上独立绘制两遍内外轮廓可能选中不同的抗锯齿子样本。借用视图只供回退读取 alpha。
+            if (transparentMaterialBypass && stroke && !weightClusters && captureFallbackColor && IsOpaque(fallback))
+            {
+                var strokeColor = Capture(GraphInputSource.TargetColor, ShaderSurfaceKind.Color, fallback, null);
+                return new(strokeColor.BorrowAs(ShaderSurfaceKind.Coverage), strokeColor, null);
+            }
             region = Capture(GraphInputSource.TargetRegionCoverage, ShaderSurfaceKind.Coverage, null, coverageProbe);
             if (weightClusters && coverageProbe?.Drew != false) weighted = Capture(GraphInputSource.TargetRegionCoverage, ShaderSurfaceKind.Coverage, null, null, true);
             var color = captureFallbackColor && coverageProbe?.Drew != false
@@ -53,6 +60,14 @@ public sealed partial class SkiaRenderPipeline
             return new(region, color, weighted);
         }
         catch { region?.Dispose(); weighted?.Dispose(); throw; }
+
+        static bool IsOpaque(EffectMaterialFallback appearance) => appearance switch
+        {
+            EffectMaterialFallback.Solid solid => solid.Color.Alpha == 255,
+            EffectMaterialFallback.Gradient gradient => !gradient.Value.ContainsExpressions
+                && gradient.Value.Stops.All(static stop => stop.Color.Alpha == 255),
+            _ => false,
+        };
 
         SkiaGraphSurface Capture(GraphInputSource source, ShaderSurfaceKind kind, EffectMaterialFallback? appearance, CaptureDrawProbe? probe, bool attenuate = false)
             => RasterSceneSurface(request, bounds, budget, kind, sharedBudget, "CaptureMaterialRegion", (canvas, resources, bytes) =>

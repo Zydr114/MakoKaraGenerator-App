@@ -40,7 +40,7 @@ public sealed partial class SkiaRenderPipeline
         var coverageProbe = skipEmptyWipeSide ? new CaptureDrawProbe() : null;
         using var captured = layerCapture is not null ? default(MaterialRegionCaptureResult?) : CaptureSceneMaterialRegionCore(request, binding.CaptureTarget, part, definition.Fallback, sung,
             state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex, captureFallbackColor: needsTargetColor,
-            coverageProbe: coverageProbe, weightClusters: weightClusters);
+            coverageProbe: coverageProbe, weightClusters: weightClusters, transparentMaterialBypass: transparentFallback);
         if (coverageProbe is { Drew: false })
             return null;
         var region = layerCapture?.Region ?? captured!.Value.Region;

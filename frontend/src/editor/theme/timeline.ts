@@ -1,7 +1,8 @@
 // Canvas 只消费已解析的颜色、字体和圆角。风格适配器随时间轴加载，不进入首屏。
 import type { LyricBranchRole } from '../../protocol';
 import { SKIN_ID, type SkinId } from './skin';
-import { buildMd3TimelinePalette } from './skins/md3/timeline';
+import { resolveTimelinePalette } from './timeline-palette';
+import { md3Timeline } from './skins/md3/timeline';
 
 export interface TimelineFont {
   /** 字号同时用于限定文字裁剪区域。 */
@@ -133,16 +134,24 @@ export interface TimelinePalette {
   bands: readonly string[];
 }
 
-export type TimelinePaletteBuilder = (
-  getVar: (cssVarName: string) => string,
-  options: { spectrogramBackdrop: boolean },
-) => TimelinePalette;
+export interface TimelineStyle {
+  radius: TimelinePalette['radius'];
+  labelSize: number;
+  tokenSize: number;
+  detailSize: number;
+  weight: number;
+}
 
-const builders = {
-  md3: buildMd3TimelinePalette,
-} satisfies Record<SkinId, TimelinePaletteBuilder>;
+const styles = {
+  md3: md3Timeline,
+} satisfies Record<SkinId, TimelineStyle>;
 
-export const buildTimelinePalette = builders[SKIN_ID];
+export function buildTimelinePalette(
+  getVar: (name: string) => string,
+  { spectrogramBackdrop, skin = SKIN_ID }: { spectrogramBackdrop: boolean; skin?: SkinId },
+): TimelinePalette {
+  return resolveTimelinePalette(getVar, spectrogramBackdrop, styles[skin]);
+}
 
 export function readTimelinePalette(spectrogramBackdrop: boolean): TimelinePalette {
   const style = getComputedStyle(document.documentElement);

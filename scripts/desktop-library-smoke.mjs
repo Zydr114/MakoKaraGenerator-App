@@ -29,7 +29,6 @@ const templateLibrary = readFileSync(join(ROOT, 'backend/src/MakoKaraGenerator.C
 const TEMPLATE_DIR = /DirectoryName\s*=\s*"(templates-v\d+)";/.exec(templateLibrary)?.[1];
 const TEMPLATE_SCHEMA = Number(/CurrentSchemaVersion\s*=\s*(\d+);/.exec(templateLibrary)?.[1]);
 assert(TEMPLATE_DIR && Number.isInteger(TEMPLATE_SCHEMA) && TEMPLATE_SCHEMA > 6, '读不到后端模板库版本（StyleTemplateLibrary）');
-const current = join(libraries, TEMPLATE_DIR, 'index.json');
 // 两态样式（合同 1.50.0 起）：辉光在未唱态，属性用路径。
 const GLOW_PROPERTIES = ['unsung.glow', 'unsung.glow.color', 'unsung.glow.opacity', 'unsung.glow.blurRadiusPx', 'unsung.glow.spreadPx'];
 const source = values['legacy-library'] ? resolve(values['legacy-library']) : null;
@@ -229,6 +228,9 @@ try {
   check(isDeepStrictEqual(glow?.color, { red: 255, green: 32, blue: 192, alpha: 255 }) && glow?.spreadPx === 8 && glow?.blurRadiusPx === 18, '未唱辉光颜色、扩张和模糊写入草稿');
   await ui.click(page, 'button', '保存', { scope: '.template-actions' });
   await page.waitFor(`![...document.querySelectorAll('.template-detail .phead .tag')].some(el => el.textContent === '未保存')`, '辉光模板保存', 30_000);
+  const sdkDirs = (await readdir(libraries)).filter(name => /^sdk-\d+\.\d+$/.test(name));
+  check(sdkDirs.length === 1, '新模板库只写入当前 SDK 的独立目录');
+  const current = join(libraries, sdkDirs[0], TEMPLATE_DIR, 'index.json');
   const saved = JSON.parse(await readFile(current, 'utf8'));
   check(saved.schemaVersion === TEMPLATE_SCHEMA && saved.templates.length === 1 && saved.templates[0].id === id, `新写入 ${TEMPLATE_DIR} 且不载入 schema6 旧模板`);
   safeScreenshot = true;

@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore } from '../../src/client';
+import { planSplit, splitSource } from '../../src/editor/model/line-split';
 import { EditorSession } from '../../src/editor/session/editor-session';
 import { micros, type ProjectCommand, type ProjectCommandResponse } from '../../src/protocol';
 import { ContractRecorder, startTestBackend, type TestBackend } from '../support/backend';
@@ -282,6 +283,52 @@ describe('S3c 文本单元结构（真实 Server）', () => {
     expect(lineAt(0).tokens).toEqual(timed);
     await undo();
     expect(lineAt(0).tokens).toEqual(original);
+  });
+
+  it('取消与新增切点整体提交，跨已打轴边界不重叠，单次撤销恢复时间、注音和 ID', async () => {
+    const i = session.linesOf(primary).findIndex(l => l.text === 'Hello world');
+    const target = lineTarget(i);
+    await run({ type: 'lyrics.resplitLine', target, segments: ['Hell', 'o wor', 'ld'], estimateTimes: false });
+    await run({ type: 'lyrics.setTokenTimes', changes: [
+      { target: tokenTarget(i, 0), startUs: micros(3_000_000), endUs: micros(3_800_000) },
+      { target: tokenTarget(i, 1), startUs: micros(3_800_000), endUs: micros(4_600_000) },
+      { target: tokenTarget(i, 2), startUs: micros(4_600_000), endUs: micros(5_000_000) },
+    ] });
+    await run({ type: 'lyrics.setRubyText', target: tokenTarget(i, 0), text: 'hel' });
+    const original = lineAt(i);
+    const source = splitSource(original);
+    if (typeof source === 'string') throw new Error(source);
+    for (const estimate of [false, true]) {
+      const plan = planSplit(source, new Set([2, 9]), estimate);
+      if (!plan || typeof plan === 'string' || plan.command.type !== 'project.applyEdits') throw new Error('应生成一批修改');
+      if (!estimate) {
+        // 第二步拒绝不能留下第一步的合并结果。
+        await rejected({ type: 'project.applyEdits', edits: [plan.command.edits[0]!,
+          { type: 'lyrics.resplitLine', target, segments: ['错', '行'], estimateTimes: false }] });
+        expect(lineAt(i)).toEqual(original);
+      }
+      const result = await session.command(plan.command);
+      await session.waitForRefresh();
+      expect(result?.changed).toBe(true);
+      expect(session.state.linesRevision).toBe(result?.projectRevision);
+      const next = lineAt(i);
+      expect(next.text).toBe(original.text);
+      expect(next.tokens.map(t => t.text)).toEqual(['He', 'llo wor', 'ld']);
+      expect(next.tokens[2]).toEqual(original.tokens[2]);
+      expect(next.ruby).toHaveLength(0);
+      expect(next.tokens[0]?.startUs).toBe(3_000_000);
+      if (estimate) {
+        expect(next.tokens[0]?.status).toBe('estimated');
+        expect(next.tokens[0]?.endUs).toBe(next.tokens[1]?.startUs);
+        expect(next.tokens[1]?.endUs).toBe(4_600_000);
+      } else {
+        expect(next.tokens[0]?.endUs).toBe(4_600_000);
+        expect(next.tokens[1]?.startUs).toBeUndefined();
+      }
+      await undo();
+      expect(lineAt(i)).toEqual(original);
+    }
+    await undo(3);
   });
 
   it('按切分重切本行；切分拼不回原文时拒绝；按规则重切整个来源', async () => {

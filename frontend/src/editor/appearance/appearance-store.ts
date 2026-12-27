@@ -38,6 +38,7 @@ import type { OrchestrationModel } from '../model/orchestration';
 import { applicationsOn, indexApplications, type ApplicationIndex } from '../model/preset-applications';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
 import type { EditorSession } from '../session/editor-session';
+import type { EditorLine } from '../model/lyrics';
 
 /** 预设预览需要的 Worker 输入（合同 §9）：工程含模板分配时 Host 自动选它。 */
 export const PRESETS_PREVIEW_PROFILE = 'static-lyrics-scene-presets-v1';
@@ -217,24 +218,40 @@ export class AppearanceStore {
     this.patch({ targets: [{ ...only, includeDescendants }] });
   }
 
+  /** 从歌词看成片或本句外观。观看某一帧不应取消多选或把当前注音拍退成整句。 */
+  focusLyricLine(line: EditorLine): void {
+    const { state, navigationRange } = this.session;
+    if (!state.lines.includes(line)) return;
+    if (navigationRange) {
+      this.followRange(navigationRange);
+    } else if (state.selection?.lineId === line.id && state.selection.tokenId) {
+      const target = lineTarget(line);
+      this.lastCursor = this.session.navigationCursor;
+      this.patch({ targets: [target], anchorKey: targetKey(target), reselect: undefined });
+      this.sync();
+    } else this.setTargets([lineTarget(line)]);
+  }
+
+  private followRange(selection: NonNullable<EditorSession['navigationRange']>): void {
+    this.lastCursor = selection;
+    const ids = new Set(selection.lineIds);
+    const lines = this.session.state.lines.filter(l => ids.has(l.id));
+    const anchor = lines.find(l => l.id === selection.anchorId) ?? lines[0];
+    if (ids.size > MAX_TARGETS || lines.length !== ids.size) {
+      this.patch({ targets: [anchor ? lineTarget(anchor) : PROJECT_TARGET], anchorKey: undefined,
+        reselect: ids.size > MAX_TARGETS ? `一次最多修改 ${MAX_TARGETS} 行。请重新选择范围。` : '原选区有句子已不存在，请重新选择范围。' });
+    } else {
+      this.patch({ targets: lines.map(lineTarget), anchorKey: targetKey(lineTarget(anchor!)), reselect: undefined });
+    }
+    this.sync();
+  }
+
   /** 只跟随其他页面的新选择。保留本页主动选中的层级和多选，不改写注音拍。 */
   followCurrentLine(): void {
     const selection = this.session.navigationRange ?? this.session.navigationCursor;
     if (this.state.reselect || !selection || this.lastCursor === selection) return;
+    if ('lineIds' in selection) return this.followRange(selection);
     this.lastCursor = selection;
-    if ('lineIds' in selection) {
-      const ids = new Set(selection.lineIds);
-      const lines = this.session.state.lines.filter(l => ids.has(l.id));
-      const anchor = lines.find(l => l.id === selection.anchorId) ?? lines[0];
-      if (ids.size > MAX_TARGETS || lines.length !== ids.size) {
-        this.patch({ targets: [anchor ? lineTarget(anchor) : PROJECT_TARGET], anchorKey: undefined,
-          reselect: ids.size > MAX_TARGETS ? `一次最多修改 ${MAX_TARGETS} 行。请重新选择范围。` : '原选区有句子已不存在，请重新选择范围。' });
-      } else {
-        this.patch({ targets: lines.map(lineTarget), anchorKey: targetKey(lineTarget(anchor!)) });
-      }
-      this.sync();
-      return;
-    }
     const line = this.session.state.lines.find((l) => l.id === selection.lineId);
     if (!line || (selection.tokenId && !line.tokens.some(t => t.id === selection.tokenId))) return;
     const target = selection.tokenId ? tokenTarget(line, selection.tokenId) : lineTarget(line);

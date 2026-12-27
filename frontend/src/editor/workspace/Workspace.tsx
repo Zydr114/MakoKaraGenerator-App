@@ -12,7 +12,6 @@ import type { TemplateLibraryStore } from '../library/template-library-store';
 import { firstIncompleteTarget, RepairBar, type RepairTask } from '../export/RepairBar';
 import type { TimingSpot } from '../model/export-readiness';
 import { PausedCue } from '../lyrics/PausedCue';
-import { lineTarget } from '../model/appearance-targets';
 import { LinePane, type AddLyricsMode } from '../lyrics/LinePane';
 import { assignPerformers, PerformerStrip, type PerformerEntry } from '../lyrics/PerformersPopover';
 import { buildPerformerMarkers, EMPTY_PERFORMER_MARKERS, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
@@ -1306,7 +1305,7 @@ export function Workspace(props: {
                   onPreview={(line, timeUs) => {
                     if (audio.playing || !session.state.lines.includes(line)) return;
                     audio.seek(timeUs);
-                    props.appearance?.setTargets([lineTarget(line)]);
+                    props.appearance?.focusLyricLine(line);
                     props.onOpen('appearance');
                   }} />
               )}

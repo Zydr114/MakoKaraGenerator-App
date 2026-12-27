@@ -1,7 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { Button as AriaButton, Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
 import type { AppearanceState, AppearanceStore } from '../appearance/appearance-store';
-import { lineTarget } from '../model/appearance-targets';
 import { lineAppearance, linePlacement } from '../model/line-placement';
 import { isTimed, type EditorLine } from '../model/lyrics';
 import type { OrchestrationModel } from '../model/orchestration';
@@ -421,7 +420,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
                 : `本句外观${look.name ? `，模板「${look.name}」，${look.source}` : ''}。前往外观页`}
               onPress={() => {
                 if (lineRange) return openRange('appearance');
-                appearance.setTargets([lineTarget(selectedLine)]);
+                appearance.focusLyricLine(selectedLine);
                 onOpenPage('appearance');
               }}
             >

@@ -73,6 +73,45 @@ describe('外观目标', () => {
     store.dispose();
   });
 
+  it('歌词看成片只定位一帧，保留连续或非连续的多选和锚点，缺行时不改剩余行', () => {
+    const { store, session, commands } = fakeSession();
+    const select = vi.spyOn(session, 'select');
+    for (const lineIds of [['l1', 'l2', 'l3', 'l4'], ['l1', 'l4']]) {
+      session.shareLineRange(lineIds, 'l4');
+      const original = session.navigationRange;
+      store.followCurrentLine();
+      store.setTargets([PROJECT_TARGET]);
+      store.focusLyricLine(LINES[0]!);
+      store.followCurrentLine();
+      expect(store.state.targets).toEqual(LINES.filter(l => lineIds.includes(l.id)).map(lineTarget));
+      expect(store.state.anchorKey).toBe('line:main/l4');
+      expect(session.navigationRange).toBe(original);
+    }
+    session.shareLineRange(['l1', 'gone']);
+    store.focusLyricLine(LINES[0]!);
+    expect(store.state.reselect).toContain('重新选择');
+    expect(select).not.toHaveBeenCalled();
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
+
+  it('从选中的读音拍看整句外观，保留原拍和时间轴光标，切到其他句时才定位那一句', () => {
+    const { store, session, commands } = fakeSession();
+    const cursor = { lineId: 'l1', tokenId: 'l1-t0', segmentId: 's1' };
+    Object.assign(session, { navigationCursor: cursor });
+    const selected = { ...session.state, selection: cursor };
+    session.state$.set(selected);
+    const select = vi.spyOn(session, 'select');
+    store.focusLyricLine(LINES[0]!);
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([lineTarget(LINES[0]!)]);
+    expect(select).not.toHaveBeenCalled();
+    store.focusLyricLine(LINES[1]!);
+    expect(select).toHaveBeenCalledExactlyOnceWith({ lineId: 'l2' });
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
+
   it('点选：加选只在同一层级内，最后一个不能取消；换层级或工程默认时只选一个；Shift 连选取锚点到目标一段', () => {
     const [l1, l2, l3, l4] = LINES.map(lineTarget);
     let targets = pickTarget([l1!], l3!, true);

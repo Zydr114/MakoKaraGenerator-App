@@ -1429,6 +1429,12 @@
 .stage-cue .sf-live-pill > b, .stage-cue b {
   font-size: var(--fs-lg);
 }
+.stage-cue .sf-review-hint {
+  border-inline-start: 1px solid var(--stage-line);
+  padding-inline-start: 10px;
+  font-size: var(--fs);
+  color: var(--stage-ink2);
+}
 .st-dot.dot-next { color: var(--stage-ink); font-size: var(--fs-sm); }
 .lyrics-stage-shell.has-open-beat.hide-next-beat-hint .dot-next { visibility: hidden; }
 .sf-hints > span { white-space: nowrap; }

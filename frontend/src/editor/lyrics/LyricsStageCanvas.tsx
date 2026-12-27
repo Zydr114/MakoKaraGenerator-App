@@ -134,6 +134,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   stageFontSize: number;
   showNextBeatHint?: boolean;
   pausedCue?: React.ReactNode;
+  finishedId?: string | null;
   repairing?: boolean;
   selectedEstimate?: boolean;
   onAddLyrics?: (mode: 'paste' | 'import') => void;
@@ -984,6 +985,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     >
       {mode === 'timing' && (!props.repairing || audioPlaying || recovering || openBeat) && !hideCue && state.lines.length > 0 && (!state.summary?.isReadOnly || !audioPlaying) && (
         <TimingCue lines={state.lines} selection={state.selection} playing={audioPlaying}
+          finishedId={props.repairing ? null : props.finishedId}
           audition={audition && props.repairing ? 'range' : audition} audio={audio}
           staticLine={props.timing?.needsWordTimes === false}
           open={openBeat} recovering={recovering ?? null} hold={holdToClose} keys={props.keymapOverrides}

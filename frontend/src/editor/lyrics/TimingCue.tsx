@@ -5,6 +5,7 @@ import type { EditorLine, Selection } from '../model/lyrics';
 import { applyTagOffsetUs, type TimingPreferences } from '../phonetics/timing-preferences';
 import { Button, IconButton } from '../ui/Button';
 import type { RecoveringState } from './beat-recorder';
+import { lineCoverage } from './timing-guide';
 import { resolveBeatStep, sameBeatTarget, timingKeyLabels, type BeatItem } from './timing-keymap';
 
 type Keys = TimingPreferences['keymapOverrides'];
@@ -66,6 +67,7 @@ export function TimingCue(props: {
   open: LyricBeatTarget | null;
   recovering: RecoveringState | null;
   playing: boolean;
+  finishedId?: string | null | undefined;
   audition?: boolean | 'range';
   staticLine?: boolean;
   audio: AudioController | null;
@@ -79,8 +81,15 @@ export function TimingCue(props: {
   const strike = timingKeyLabels('strikeBeat', keys).join(' 或 ');
   const play = timingKeyLabels('togglePlay', keys).join(' 或 ');
   const close = timingKeyLabels('closeBeat', keys).join(' 或 ');
-  const { current, next } = resolveBeatStep(props.lines, props.selection);
+  const { current, next, prev } = resolveBeatStep(props.lines, props.selection);
   const live = open && resolveBeatStep(props.lines, open).current;
+  // 收尾后保持下一拍为主提示。只检查刚刚打完的邻句，不在播放时遍历整轨。
+  const finished = playing && props.finishedId && !open && !recovering && !props.audition && !props.staticLine
+    ? current?.lineId === props.finishedId ? current : prev?.lineId === props.finishedId ? prev : undefined
+    : undefined;
+  const previewUs = finished && lineCoverage(props.lines[finished.lineIndex]!).previewUs;
+  const review = finished && audio && previewUs !== undefined && previewUs >= 0 && previewUs < audio.state.durationUs
+    ? <span className="sf-review-hint">按 <kbd>{play}</kbd> 暂停后看第 {finished.lineIndex + 1} 句成片</span> : null;
   let cue: ReactNode;
   if (recovering) {
     cue = <RecoveryCue audio={audio} playing={playing} recovering={recovering} strike={strike} play={play}
@@ -105,13 +114,14 @@ export function TimingCue(props: {
   } else if (playing && current && current.startUs !== undefined && current.endUs !== undefined && current.endUs > current.startUs) {
     cue = <span className="sf-live-pill">
       <span>{!next && '末拍'}「{current.text}」已有时间，<kbd>{strike}</kbd> 会重打这一拍</span>
-      <span>按 <kbd>{play}</kbd> 暂停</span>
+      {review ?? <span>按 <kbd>{play}</kbd> 暂停</span>}
     </span>;
   } else if (current && audio) {
     cue = <span className="sf-live-pill">
       {!playing && <span><kbd>{play}</kbd> 播放，</span>}
       <span>听到「<b>{current.text}</b>」时按 <kbd>{strike}</kbd></span>
       {current.segmentCount > 1 && <span>{current.baseText} 第 {current.segmentIndex! + 1}/{current.segmentCount} 拍</span>}
+      {review}
     </span>;
   }
   if (!cue) return null;

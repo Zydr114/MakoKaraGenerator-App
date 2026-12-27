@@ -60,6 +60,21 @@ it('回放时不把待打的下一句误报为当前任务', () => {
   expect(show({ playing: true, audition: 'range' })).toContain('正在试听选段');
 });
 
+it('收尾后继续显示下一拍并按实际键提示暂停看成片，只提示可以预览的句子', () => {
+  const time = { startUs: 1_000, endUs: 5_000 };
+  const first = { ...lines[0]!, ...time, tokens: [{ ...lines[0]!.tokens[0]!, ...time }] };
+  const props = {
+    lines: [first, lines[1]!], playing: true, finishedId: '1', selection: { lineId: '2', tokenId: 'u' },
+    audio: { state: { durationUs: 6_000 } } as AudioController,
+  };
+  expect(show(props)).toContain('听到「星」时按 D 或 F按 P 暂停后看第 1 句成片');
+  expect(show({ ...props, lines })).not.toContain('看第');
+  expect(show({ ...props, audio: { state: { durationUs: 1_000 } } as AudioController })).not.toContain('看第');
+  expect(show({ ...props, playing: false })).not.toContain('看第');
+  expect(show({ ...props, open: { ...target, segmentId: '2' } })).not.toContain('看第');
+  expect(show({ ...props, audition: true })).not.toContain('看第');
+});
+
 function paused(finishedId: string | null, needsWordTimes = true) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');

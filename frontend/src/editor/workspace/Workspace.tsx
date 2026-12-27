@@ -1273,6 +1273,7 @@ export function Workspace(props: {
           ) : (
             <LyricsStageCanvas
               timing={lineTiming}
+              finishedId={finishedId}
               onAddLyrics={setAdding}
               repairing={!!props.repair}
               selectedEstimate={!!slice.estimates?.targets.some(t => t.branchId === slice.branchId &&

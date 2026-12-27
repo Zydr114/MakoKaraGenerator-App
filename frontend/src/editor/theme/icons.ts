@@ -1,4 +1,4 @@
-// 编辑器各操作使用的图标名。新增名称后运行 node scripts/gen-icons.mjs 更新 MD3 资源。
+// 编辑器各操作使用的图标名。新增名称后同步 line-icons.ts，并运行 node scripts/gen-icons.mjs 更新 MD3 资源。
 export const ICON_NAMES = [
   // 外壳与页面
   'home', 'lyrics', 'lyrics-fill', 'dashboard', 'dashboard-fill', 'palette', 'palette-fill', 'style', 'style-fill',
@@ -33,5 +33,13 @@ export type IconName = Exclude<(typeof ICON_NAMES)[number], `${string}-fill`>;
 /** 普通图形完整覆盖所有名称。选中态可以复用普通图形。 */
 export interface IconSet {
   readonly viewBox: string;
+  /** 普通图形的描边属性。实心选中态以及没有描边参数的图标集沿用 .ic 的填充。 */
+  readonly line?: {
+    readonly fill: 'none';
+    readonly stroke: 'currentColor';
+    readonly strokeWidth: number;
+    readonly strokeLinecap: 'round' | 'square';
+    readonly strokeLinejoin: 'round' | 'miter';
+  };
   readonly paths: Readonly<Record<IconName, string> & Partial<Record<`${IconName}-fill`, string>>>;
 }

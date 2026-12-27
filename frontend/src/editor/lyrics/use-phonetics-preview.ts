@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorLine } from '../model/lyrics';
+import { branchScopeName } from '../model/branches';
 import type { DictCacheStatus } from '../phonetics/dict-store';
 import { getEnglish, type CmuDict } from '../phonetics/english';
 import {
@@ -221,7 +222,7 @@ export function usePhoneticsPreview(
         englishDict, plan, spans: restored?.spans ?? [],
       };
   return {
-    branchName: branch?.name || '当前歌词轨',
+    branchName: branch ? branchScopeName(state) : '当前歌词轨',
     selectedIndex, selectedLine, lineIndex, plan, preview, loading, failed, retry: () => setRetry((n) => n + 1),
   };
 }

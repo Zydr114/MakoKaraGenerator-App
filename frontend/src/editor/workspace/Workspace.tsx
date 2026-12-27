@@ -38,6 +38,7 @@ import { applyWithUndo, undoAction } from '../session/undo-action';
 import { buildBranchTracks } from '../model/branch-tracks';
 import { followSpans } from '../model/line-tracks';
 import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
+import { branchScopeName } from '../model/branches';
 import { nudgedRange, rubyOf, segmentTarget, selectedSegment } from '../model/ruby-segments';
 import { fromLyricTime, toMicros } from '../model/time';
 import { graphemes } from '../model/token-segments';
@@ -491,9 +492,9 @@ export function Workspace(props: {
       }
       if (paneSelectedLine) scopes.push(linePerformerScope(state.branchId, [paneSelectedLine.id], '第 ' + (selectedLineIndex + 1) + ' 行'));
     }
-    scopes.push({ value: 'branch', label: '整个来源', targets: [{ kind: 'branch', branchId: state.branchId }] });
+    scopes.push({ value: 'branch', label: `${branchScopeName(state)} · 全部 ${state.lines.length} 句`, targets: [{ kind: 'branch', branchId: state.branchId }] });
     return scopes;
-  }, [mode, mode === 'edit' ? selectedLine : paneSelectedLine, paneSelectedLine, selectedLineIndex, editTokenSelectionId, editTokens, marked, state.branchId, lyricIndex]);
+  }, [mode, mode === 'edit' ? selectedLine : paneSelectedLine, paneSelectedLine, selectedLineIndex, editTokenSelectionId, editTokens, marked, state.branchId, state.branches, state.lines.length, lyricIndex]);
 
   // Timeline reference tracks (all other branches in Focus + Context layout).
   const branches = state.branches;
@@ -888,7 +889,7 @@ export function Workspace(props: {
     if (timedCount === 0) return;
 
     const branchId = session.state.branchId;
-    const branchName = session.state.branches?.find((b) => b.id === branchId)?.name ?? '当前来源';
+    const branchName = branchScopeName(session.state);
     const orchProgram = props.orchestration?.state$.get().model?.programs.find((p) => p.branchId === branchId);
     const clipCount = orchProgram?.clips?.length ?? 0;
     const leadInCount = orchProgram?.leadIns?.length ?? 0;

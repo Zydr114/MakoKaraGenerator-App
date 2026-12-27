@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
-import { graphemes } from '../model/token-segments';
+import { shortBranchName } from '../model/branches';
 import type { Language } from '../phonetics/language';
 import {
   detectSingingPreset, formatPresetExample, SINGING_PRESETS, type SingingPresetId, type SingingRules,
@@ -156,8 +156,7 @@ function PhoneticsPanel(props: PopoverProps & {
   const supported = action === 'split' ? canResplit : canRuby && (canResplit || (action === 'furigana' && !plan.resplitSegments));
   const readOnly = state.summary.isReadOnly;
   const lineName = selectedLine ? `第 ${selectedIndex + 1} 句` : '本句';
-  const nameParts = graphemes(branchName);
-  const shortName = nameParts.length <= 16 ? branchName : `${nameParts.slice(0, 9).join('')}…${nameParts.slice(-5).join('')}`;
+  const shortName = shortBranchName(branchName);
   const branchLabel = `${shortName} ${state.lines.length} 行`;
   const targetRows = preview?.targetLineIds.length ?? state.lines.length;
   const rowLabel = targetRows === state.lines.length ? branchLabel : `${shortName} ${targetRows} 行（跳过空行）`;

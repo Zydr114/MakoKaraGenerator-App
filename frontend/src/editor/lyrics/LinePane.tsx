@@ -2,7 +2,7 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import { isContentToken } from '../model/token-semantics';
 import { lineTarget } from '../model/appearance-targets';
-import { BRANCH_ROLE_TEXT, lineNumbers } from '../model/branches';
+import { BRANCH_ROLE_TEXT, branchScopeName, lineNumbers, shortBranchName } from '../model/branches';
 import { batchHistoryText } from '../model/edit-batches';
 import { linePlacement } from '../model/line-placement';
 import type { OrchestrationStore } from '../orchestration/orchestration-store';
@@ -102,6 +102,7 @@ export const LinePane = memo(function LinePane(props: {
 
   const branches = state.branches ?? [];
   const branch = branches.find((b) => b.id === state.branchId);
+  const branchTitle = useMemo(() => shortBranchName(branchScopeName(state)), [state.branches, state.branchId]);
   const isPrimary = state.branchId === state.primaryBranchId || !state.primaryBranchId;
   const translationNames = branches.filter((b) => b.id !== state.primaryBranchId && b.role === 'translation').map((b) => b.name);
   const notes = useLineNotes(state, isPrimary && showTranslations);
@@ -196,7 +197,7 @@ export const LinePane = memo(function LinePane(props: {
             }}
           >
             <MenuItem id="resplit" icon="call_split" disabled={state.lines.length === 0 || !session.supportsCommand('lyrics.resplitBranch')}>
-              按规则重切整个来源…
+              按规则重切 · {branchTitle} {state.lines.length} 句…
             </MenuItem>
             {props.onClearBranchTiming && (
               <MenuItem
@@ -209,7 +210,7 @@ export const LinePane = memo(function LinePane(props: {
                   !session.supportsCommand('lyrics.clearBranchTiming')
                 }
               >
-                清除全部时间…
+                清除全部时间 · {branchTitle} {state.lines.length} 句…
               </MenuItem>
             )}
             {isPrimary ? (

@@ -424,12 +424,12 @@ try {
   await ui.click(page, 'button', '切分与注音');
   await ui.click(page, '.pp-dialog summary', '高级选项', { partial: true });
   await ui.click(page, 'button', '重切第 3 句…');
-  await ui.waitDialog(page, '按规则重切本行');
+  await ui.waitDialog(page, '按规则重切 · 主歌词 · 第 3 句');
   await page.waitFor(uiJs(`return __ui.find('textbox', '切分', false, '@dialog')?.value === 'Hello| |karaoke';`), '重切对话框带出当前切分', 10_000);
   await ui.fill(page, '切分', 'Hel|lo |karaoke', { scope: '@dialog' });
   await page.waitFor(`document.querySelectorAll('[role=dialog] .resplit-chip').length === 3`, '切分预览 3 段');
-  await ui.clickInDialog(page, '重切');
-  await page.waitFor(`!${dialogOpen} && ${chipTexts}.length === 3 && ${toastHas('已重切本行')}`, '重切本行完成', 10_000);
+  await ui.clickInDialog(page, '重切第 3 句');
+  await page.waitFor(`!${dialogOpen} && ${chipTexts}.length === 3 && ${toastHas('已重切第 3 句')}`, '重切本行完成', 10_000);
   check(true, `按规则重切本行：用“|”切成 3 段（${(await page.eval(chipTexts)).join('|')}），对话框预览切分结果`);
 
   await selectToken(page, 'Hel');
@@ -466,10 +466,11 @@ try {
   // 整个来源按“逐字”重切，一次撤销整体还原
   const chipsBefore = (await page.eval(chipTexts)).length;
   before = await revision();
-  await ui.menu(page, '来源操作', '按规则重切整个来源…');
-  await ui.waitDialog(page, '按规则重切整个来源');
+  const resplitCount = (await page.eval(lineTexts)).length;
+  await ui.menu(page, '来源操作', `按规则重切 · 主歌词 ${resplitCount} 句…`);
+  await ui.waitDialog(page, '按规则重切 · 主歌词');
   await ui.choose(page, '拆分规则', '逐字：英文也逐字母', { scope: '@dialog' });
-  await ui.clickInDialog(page, '重切');
+  await ui.clickInDialog(page, `重切「主歌词」的 ${resplitCount} 句`);
   await page.waitFor(`!${dialogOpen} && ${toastHas('已重切')}`, '整来源重切完成', 20_000);
   await page.waitFor(atRevision(before + 1), '整来源一条历史', 10_000);
   const perLetter = (await page.eval(chipTexts)).length;

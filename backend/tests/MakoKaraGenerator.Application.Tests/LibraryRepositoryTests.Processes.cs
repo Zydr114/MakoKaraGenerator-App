@@ -51,6 +51,20 @@ public sealed partial class LibraryRepositoryTests
         Assert.Equal(importFirst ? ["old", "incoming"] : Array.Empty<string>(), StyleTemplateLibrary.Load(index).Templates.Select(item => item.Id));
     }
     [Fact]
+    public async Task 便携版跨进程共享工程写锁且持有进程崩溃后可以重新取得()
+    {
+        using TemporaryDirectory temp = new();
+        string project = temp.FilePath("portable 测试.mkgproj");
+        using var holder = Child.Start(temp, "holder", project, "hold-project", new { Id = "hold", Name = "持锁" });
+        await holder.Ready();
+        Assert.Throws<ProjectWriteLeaseConflictException>(() => ProjectWriteLease.Acquire(project));
+        using var other = ProjectWriteLease.Acquire(temp.FilePath("other.mkgproj"));
+        holder.Process.Kill(entireProcessTree: true);
+        await holder.Process.WaitForExitAsync();
+        using var recovered = ProjectWriteLease.Acquire(project);
+    }
+
+    [Fact]
     public async Task 真实持锁进程等待可取消且进程退出后保留锁文件也能提交()
     {
         using TemporaryDirectory temp = new(); string index = StyleTemplateLibrary.ResolvePath(temp.Path);

@@ -8,14 +8,14 @@ public sealed class ProjectWriteLease : IDisposable
 {
     private static readonly object Gate = new();
     private static readonly HashSet<string> Held = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-    private FileStream? _lock;
+    private IDisposable? _lock;
     private int _references = 1;
     private bool _ownerReleased;
-    private ProjectWriteLease(string directory, FileStream stream) => (DirectoryPath, _lock) = (directory, stream);
+    private ProjectWriteLease(string directory, IDisposable handle) => (DirectoryPath, _lock) = (directory, handle);
     /// <summary>规范化后的物理工程文件或目录路径。</summary>
     public string DirectoryPath { get; }
 
-    /// <summary>取得进程内和跨进程的唯一写锁；锁文件可留存，进程结束后操作系统释放锁。</summary>
+    /// <summary>取得进程内和跨进程的唯一写锁，进程结束后操作系统释放锁。</summary>
     public static ProjectWriteLease Acquire(string directoryPath)
     {
         string physical = ResolvePhysicalPath(directoryPath);
@@ -23,23 +23,36 @@ public sealed class ProjectWriteLease : IDisposable
         lock (Gate)
         {
             if (!Held.Add(physical)) throw new ProjectWriteLeaseConflictException(physical);
-            FileStream? stream = null;
+            IDisposable? handle = null;
             try
             {
-                // TMPDIR/XDG profile can differ between a desktop and server launched by the same user.
-                string root = OperatingSystem.IsWindows()
-                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MakoKaraGenerator", "project-write-leases")
-                    : Path.Combine("/tmp", "MakoKaraGenerator-write-leases-" + Environment.UserName);
-                if (OperatingSystem.IsWindows()) Directory.CreateDirectory(root);
-                else Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-                string file = Path.Combine(root, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".lock");
-                // FileShare.None uses native sharing rules on Windows and a nonblocking flock on Unix,
-                // including macOS. The persistent inode is never removed while another process may use it.
-                try { stream = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-                catch (IOException exception) { throw new ProjectWriteLeaseConflictException(physical, exception); }
-                return new(physical, stream);
+                string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+                if (OperatingSystem.IsWindows())
+                {
+                    // Use object lifetime, not thread ownership: an asynchronous save can
+                    // release the final reference on a different thread. All portable
+                    // installations of this user must contend for the same physical path.
+                    handle = new Mutex(false, "MakoKaraGenerator-project-" + digest,
+                        new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false }, out bool created);
+                    if (!created) throw new ProjectWriteLeaseConflictException(physical);
+                }
+                else
+                {
+                    // TMPDIR can differ between installations. Never unlink a live flock inode.
+                    string root = Path.Combine("/tmp", "MakoKaraGenerator-write-leases-" + Environment.UserName);
+                    Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    handle = new FileStream(Path.Combine(root, digest + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                }
+                return new(physical, handle);
             }
-            catch { stream?.Dispose(); Held.Remove(physical); throw; }
+            catch (Exception error)
+            {
+                handle?.Dispose();
+                Held.Remove(physical);
+                if (error is IOException and not ProjectWriteLeaseConflictException)
+                    throw new ProjectWriteLeaseConflictException(physical, error);
+                throw;
+            }
         }
     }
 
@@ -62,7 +75,7 @@ public sealed class ProjectWriteLease : IDisposable
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(current));
     }
 
-    /// <summary>安全点之后释放租约；不删除锁文件，避免另一进程锁住已删除的旧节点。</summary>
+    /// <summary>安全点之后释放租约，待所有并发备份完成后关闭最后一个句柄。</summary>
     public void Dispose()
     {
         lock (Gate)
@@ -85,10 +98,10 @@ public sealed class ProjectWriteLease : IDisposable
 
     private void ReleaseCore()
     {
-            if (--_references != 0 || _lock is not { } stream) return;
-            _lock = null;
-            stream.Dispose();
-            Held.Remove(DirectoryPath);
+        if (--_references != 0 || _lock is not { } handle) return;
+        _lock = null;
+        handle.Dispose();
+        Held.Remove(DirectoryPath);
     }
 
     private sealed class Reference(ProjectWriteLease owner) : IDisposable

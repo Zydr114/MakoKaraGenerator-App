@@ -17,6 +17,13 @@ internal static class Program
         Payload payload = JsonSerializer.Deserialize<Payload>(args[2])!;
         try
         {
+            if (mode == "hold-project")
+            {
+                using var lease = ProjectWriteLease.Acquire(index);
+                File.WriteAllText(ready, "locked");
+                await Task.Delay(Timeout.InfiniteTimeSpan);
+                return 0;
+            }
             if (mode == "hold")
             {
                 using var lease = await LibraryCommitLease.EnterAsync(index);

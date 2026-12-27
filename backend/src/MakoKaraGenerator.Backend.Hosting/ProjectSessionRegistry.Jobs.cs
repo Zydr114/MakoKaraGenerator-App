@@ -1,11 +1,31 @@
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
 public sealed partial class ProjectSessionRegistry
 {
     private BackendTaskScheduler? _taskScheduler;
+    internal Func<BackendPreparedProjectRuntimeInput, Task>? RuntimeInputPreparedForTests { get; set; }
+
+    internal async Task<BackendPreparedProjectRuntimeInput> PrepareJobRuntimeInputAsync(BackendProjectRuntimeInputLease lease,
+        Action<BackendPreparedProjectRuntimeInput> takeOwnership, CancellationToken token)
+    {
+        using (lease)
+        {
+            var result = await lease.PrepareOwnedAsync(takeOwnership, token).ConfigureAwait(false);
+            if (result.Accepted && RuntimeInputPreparedForTests is { } barrier)
+                await barrier(result.Response!).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (!result.Accepted)
+                throw new RenderSessionFailureException(
+                    result.Error?.FailureCode ?? result.Error?.Code.ToString() ?? "ProjectRuntimeSourceUnavailable",
+                    result.Error?.Message ?? "固定运行输入准备失败。");
+            return result.Response!;
+        }
+    }
+
     private AuthorJobServices CreateAuthorJobServices() => new(
         _jobGate,
         () => { lock (_jobGate) { EnsureTaskScheduler(); return _taskScheduler!; } },

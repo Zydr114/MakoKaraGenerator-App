@@ -13,6 +13,17 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 public sealed class BackendRuntimeValidationJobTests
 {
     [Fact]
+    public async Task 验证准备成功后取消仍释放私有输入及任务名额()
+    {
+        await using Fixture f = await Fixture.Create();
+        await RuntimeInputHandoff.CancelAfterPreparationAsync(f.Registry, f.Start, f.Terminal);
+        Assert.Equal(0, f.Executor.Calls);
+        Assert.Equal(f.BaselineReferenceCount, f.ReferenceCount);
+        Assert.True(f.Session.DrainPinnedInputReadsAsync().IsCompleted);
+        f.AssertScheduler(0, 0);
+    }
+
+    [Fact]
     public async Task 统一Runtime验证只进入独立执行器并在完成后释放图片音频引用与输入快照()
     {
         await using Fixture f = await Fixture.Create();

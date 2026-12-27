@@ -382,16 +382,8 @@ public sealed partial class ProjectSessionRegistry
             }
             if (Interlocked.Exchange(ref work.RuntimeInputLease, null) is { } lease)
             {
-                BackendOperationResult<BackendPreparedProjectRuntimeInput> preparation;
-                try { preparation = await lease.PrepareAsync(job.Cancellation).ConfigureAwait(false); }
-                finally { lease.Dispose(); }
-                job.Cancellation.ThrowIfCancellationRequested();
-                if (!preparation.Accepted)
-                    throw new RenderSessionFailureException(
-                        preparation.Error?.FailureCode ?? preparation.Error?.Code.ToString() ?? "ProjectRuntimeSourceUnavailable",
-                        preparation.Error?.Message ?? "固定媒体运行输入准备失败。");
-                BackendPreparedProjectRuntimeInput prepared = preparation.Response!;
-                work.RuntimeInput = prepared;
+                var prepared = await PrepareJobRuntimeInputAsync(lease, input => work.RuntimeInput = input,
+                    job.Cancellation).ConfigureAwait(false);
                 if (prepared.SourceProfile != ProjectRuntimeInputCodec.Profile)
                     throw new RenderSessionFailureException("ExportInputRejected", "媒体导出缺少固定授权闭包。");
                 if (work.AudioAsset is { } audio) VerifyFixedAudioSource(work.ClientId, audio, job.Cancellation);

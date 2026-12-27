@@ -1,0 +1,103 @@
+/* 窄缝工作台。按钮缩紧，图标按钮、拖动把手和滑块的命中区至少保留 24px。 */
+:root[data-skin='adobe'] {
+  color-scheme: light;
+  --gap: 3px;
+  --control: 26px;
+  --control-sm: 24px;
+  --control-lg: 32px;
+  --button-padding: 10px;
+  --button-padding-sm: 8px;
+  --button-padding-lg: 14px;
+  --button-padding-text: 7px;
+  --button-padding-text-sm: 6px;
+  --target-min: 24px;
+
+  --radius-button: 3px;
+  --radius-tab: 0;
+  --radius-chip: 2px;
+  --radius-status: 2px;
+  --radius-segment: 3px;
+  --radius-tree: 0;
+  --radius-track: 1px;
+  --radius-panel: 0;
+  --radius-panel-inset: 0;
+  --radius-row: 0;
+  --radius-field: 2px;
+  --radius-tag: 2px;
+  --radius-dialog: 5px;
+  --radius-dialog-inner: 2px;
+  --radius-popover: 3px;
+  --radius-tile: 2px;
+  --radius-switch: 8px;
+  --radius-compact: 2px;
+  --radius-chip-sm: 2px;
+  --radius-check: 2px;
+  --radius-key: 2px;
+  --radius-swatch: 1px;
+  --radius-mark: 0;
+  --radius-bar: 0;
+  --radius-line: 0;
+
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs: 12px;
+  --fs-lg: 13px;
+  --fs-title: 14px;
+  --fs-dialog: 15px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --lh-tight: 1.2;
+  --lh-normal: 1.4;
+  --lh-relaxed: 1.5;
+  --font: 'Adobe Clean', 'Source Sans 3', 'Roboto Flex', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Source Han Sans CN', 'Microsoft YaHei UI', sans-serif;
+  --font-ja: 'Adobe Clean', 'Source Sans 3', 'Roboto Flex', 'Noto Sans JP Variable', 'Noto Sans SC Variable', 'Source Han Sans JP', 'Yu Gothic UI', sans-serif;
+  --font-mono: 'Maple Mono', 'Source Code Pro', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Cascadia Mono', ui-monospace, monospace;
+
+  --sel: var(--secondary-container);
+  --on-sel: var(--on-secondary-container);
+  --accent: var(--primary);
+  --on-accent: var(--on-primary);
+  --stage-ink: var(--on-surface);
+  --wipe-on: var(--tertiary);
+  --wipe-off: var(--on-surface);
+
+  --hover: linear-gradient(color-mix(in srgb, currentColor 9%, transparent) 0 0);
+  --press: linear-gradient(color-mix(in srgb, currentColor 16%, transparent) 0 0);
+  --focus-ring: 0 0 0 1px var(--panel), 0 0 0 3px var(--accent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent);
+  --disabled-opacity: 0.45;
+  --dur-fast: 60ms;
+  --dur-base: 80ms;
+  --dur-slow: 120ms;
+  --dur-pop-exit: 60ms;
+  --dur-tooltip: 60ms;
+  --dur-overlay: 100ms;
+  --dur-dialog: 120ms;
+  --dur-sheet: 140ms;
+  --dur-stage-pulse: 0.65s;
+  --dur-status-pulse: 1.2s;
+  --dur-spinner: 0.9s;
+  --dur-progress: 1.2s;
+  --dur-progress-reduced: 3s;
+  --ease-enter: ease-out;
+
+  --scrim: rgb(0 0 0 / 32%);
+  --shadow: 0 0 0 1px var(--outline-variant), 0 7px 26px rgb(0 0 0 / 25%);
+  --shadow-menu: 0 0 0 1px var(--outline-variant), 0 3px 10px rgb(0 0 0 / 20%);
+  --shadow-thumb: 0 1px 2px rgb(0 0 0 / 35%);
+  --shadow-badge: 0 2px 6px rgb(0 0 0 / 22%);
+  --shadow-sticky-soft: 2px 0 5px rgb(0 0 0 / 10%);
+  --shadow-sticky-strong: 4px 0 8px -4px rgb(0 0 0 / 30%);
+}
+
+:root[data-skin='adobe'][data-mode='dark'] {
+  color-scheme: dark;
+  --scrim: rgb(0 0 0 / 50%);
+  --shadow: 0 0 0 1px var(--outline-variant), 0 7px 26px rgb(0 0 0 / 60%);
+  --shadow-menu: 0 0 0 1px var(--outline-variant), 0 3px 10px rgb(0 0 0 / 55%);
+  --shadow-thumb: 0 1px 2px rgb(0 0 0 / 65%);
+  --shadow-badge: 0 2px 6px rgb(0 0 0 / 54%);
+  --shadow-sticky-soft: 2px 0 5px rgb(0 0 0 / 24%);
+  --shadow-sticky-strong: 4px 0 8px -4px rgb(0 0 0 / 65%);
+}

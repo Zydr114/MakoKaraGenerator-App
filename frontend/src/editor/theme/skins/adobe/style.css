@@ -1,0 +1,215 @@
+:root[data-skin='adobe'] {
+  /* 亮色和暗色下都用同一枚实色操作按钮。文字、图标和焦点线采用适配背景的强调色。 */
+  .btn { gap: 4px; }
+  .btn.filled:not(.danger),
+  .seg-btn[data-selected],
+  .transport .play:not([data-disabled]) {
+    background-color: var(--secondary);
+    color: var(--on-secondary);
+  }
+  .btn.outlined:not(.danger) {
+    background-color: var(--surface-high);
+    color: var(--on-surface);
+  }
+  .btn.outlined[data-hovered] { border-color: var(--on-surface-variant); }
+  .btn.tonal { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+  .btn.icon:not(.filled)[data-selected] {
+    background-color: var(--field);
+    color: var(--accent);
+    border-color: var(--outline-variant);
+  }
+  .btn.icon .ic, .btn.icon.sm .ic, .btn .ic, .page-tab .ic, .tab .ic, .menu-item > .ic {
+    width: 16px;
+    height: 16px;
+  }
+  .btn.icon.lg .ic { width: 20px; height: 20px; }
+  .tag { height: 18px; padding-inline: 5px; }
+  .btn.filled:not(.danger):is([data-hovered], [data-pressed]),
+  .seg-btn[data-selected]:is([data-hovered], [data-pressed]) {
+    background-image: linear-gradient(rgb(0 0 0 / 12%) 0 0);
+  }
+
+  /* 属性值像可调整的读数，数字使用等宽字符，空白区域仍能点选。 */
+  .tf { row-gap: 3px; }
+  .field {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .field.select { background-color: var(--surface-high); }
+  .tf:not([data-invalid], [data-open]) .field:not(:focus-within, [data-focus-visible]) {
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  .field.select .arrow { margin-right: -4px; }
+  .num .field input, .slider-value, .transport-time {
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  .transport-time { font-family: var(--font-mono); }
+  .slider-rail::before, .slider-rail::after {
+    height: 2px;
+    top: calc(50% - 1px);
+  }
+  .slider-rail::before { width: var(--v); }
+  .slider-rail::after { left: var(--v); background: var(--control-border); }
+  .slider-thumb {
+    width: 10px;
+    height: 12px;
+    border-radius: var(--radius-check);
+    background: var(--on-surface-variant);
+  }
+  .slider-thumb:is([data-dragging], [data-hovered], [data-focus-visible]) { background: var(--accent); }
+  .seg { background: var(--surface-high); }
+  .seg-btn, .seg.sm .seg-btn {
+    height: max(var(--target-min), calc(var(--control) - 2px));
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .seg-btn[data-selected][data-focus-visible] { box-shadow: inset 0 0 0 2px var(--on-secondary); }
+  .switch-btn, .radio-btn, .checkbox-btn {
+    gap: 6px;
+    min-height: var(--target-min);
+  }
+  .switch .track { width: 28px; height: 16px; }
+  .switch .track::after, .switch-btn[data-selected] .track::after {
+    width: 10px;
+    height: 10px;
+    left: 3px;
+    top: 3px;
+  }
+  .switch-btn[data-selected] .track::after { left: 15px; }
+  .checkbox .box, .radio .dot { width: 16px; height: 16px; }
+  .radio-group.cards .radio-btn { padding: 7px 10px; }
+  .progress-track { height: 3px; }
+  .progress-track::after { left: var(--v); background-color: var(--outline-variant); }
+
+  /* 同一条窄工具栏内，工作区页签和操作按钮分开表达。 */
+  .app-bar {
+    height: 40px;
+    padding-inline: 6px;
+    background: var(--surface-low);
+    box-shadow: inset 0 -1px var(--line);
+  }
+  .brand, .brand img { width: 28px; height: 28px; }
+  .pages, .tab-list.pill { gap: 0; }
+  .page-tab, .tab-list.pill .tab, .tab-list.line .tab {
+    height: 30px;
+    padding-inline: 10px;
+    gap: 4px;
+  }
+  .page-tab.on, .tab-list.pill .tab[data-selected], .tab-list.line .tab[data-selected] {
+    background-color: var(--panel);
+    color: var(--on-surface);
+    font-weight: var(--fw-semibold);
+    box-shadow: inset 0 -2px var(--accent);
+  }
+  .tab-list.line .tab[data-selected]::after { content: none; }
+  .page-tab.on[data-focus-visible], .tab-list .tab[data-selected][data-focus-visible] {
+    box-shadow: var(--focus-ring-inset);
+  }
+  .page-tab.on .ic, .tab[data-selected] .ic { color: var(--accent); }
+  .tab-list.line { padding-inline: 4px; background: var(--surface-low); }
+  .tab-list.line .tab { height: 32px; }
+  .status-bar {
+    background: var(--surface-low);
+    box-shadow: inset 0 1px var(--line);
+    padding-inline: 8px;
+  }
+
+  /* 工作区面板直角拼接。窄缝边缘仍保留共享分隔器原有的拖动命中区。 */
+  .work, .home { padding-top: var(--gap); }
+  .work .joins { margin-bottom: 0; }
+  .work-dock .fillet { display: none; }
+  .work-side:focus-within, .work-center:focus-within, .work-dock:focus-within {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+  .pane-head, .lp-head, .canvasbar, .sect > header, .listfoot, .timeline-toolbar, .retbar {
+    height: 34px;
+    padding-inline: 8px;
+  }
+  .pane-head, .lp-head, .canvasbar, .sect > header, .timeline-toolbar, .lyrics-toolbar, .home-head, .market-toolbar {
+    background: var(--surface-low);
+    box-shadow: inset 0 -1px var(--line);
+  }
+  .market-toolbar, .lyrics-toolbar, .basic-toolbar {
+    padding: 5px 8px;
+    min-height: var(--control);
+  }
+  .timeline-toolbar { height: 36px; }
+  .timeline-canvas { margin: 0; }
+  .transport .play { width: 28px; height: 28px; border-radius: var(--radius-button); }
+  .transport .play .ic { width: 18px; height: 18px; }
+  .transport-rate-step, .transport-pitch-button { height: var(--control); }
+  .no-audio-bar { min-height: 36px; }
+  .stage-canvas .preview-panel { padding: 6px 10px 8px; }
+  .stage-canvas .preview-frame { border-radius: var(--radius-panel); }
+  .tree, .tree-section { gap: 0; }
+  .tree { padding-inline: 0; }
+  .tree-cell > .ic { width: 16px; height: 16px; }
+  .grouphead, .tree-head, .grp > h4, .sset > h4, .sect > header h4 { color: var(--on-surface); }
+  .grouphead, .llist .grouphead {
+    height: 26px;
+    align-items: center;
+    padding: 0 10px;
+  }
+
+  /* 只改变自然高度列表的行距，虚拟化行继续使用 ListLayout 的尺寸。 */
+  .list:not(.list-virtualized) { gap: 0; }
+  .list:not(.list-virtualized) .row { margin-inline: 0; padding-block: 4px; }
+  .list .row[data-selected]:not([data-focus-visible], [data-drop-target]),
+  .tree-row[data-selected]:not([data-focus-visible]) .tree-cell,
+  .home-row.is-selected, .session-row.is-sel {
+    box-shadow: inset 2px 0 var(--accent);
+  }
+  .ihead, .phead { padding: 6px 10px; background: var(--surface-low); }
+  .phead-row { min-height: var(--control); }
+  .grp { gap: 5px; padding: 5px 10px 8px; }
+  .grp > h4 { min-height: var(--control-sm); }
+  .grp .g2 { gap: 5px 6px; }
+  .basic-heading { min-height: 30px; padding: 5px 10px; background-color: var(--surface-low); }
+  .basic-fields, .fx-app-section { gap: 5px; padding: 6px 10px 8px; }
+  .basic-property { min-height: var(--control); }
+  .lseg, .ltools { padding: 6px 8px; }
+
+  /* 最近工程用连续的行与细分隔，保留缺失文件和不兼容工程的独立状态。 */
+  .home-head { padding-inline: 10px; gap: 6px; }
+  @media (min-width: 821px) {
+    .home-head { height: 42px; }
+  }
+  .home-open { gap: 1px; }
+  .home-group-bar { background: var(--surface-low); padding-right: 6px; }
+  .home-rows, .sessions { gap: 1px; padding: 0; background: var(--line); }
+  .home-row, .session-row { padding: 3px 6px; }
+  .home-row:not(.is-selected, .is-incompatible), .session-row:not(.is-sel) { background-color: var(--panel); }
+  .home-row-main { padding-block: 2px; }
+  .home-row-icon, .session-icon { width: 30px; height: 30px; }
+  .home-empty { margin: 0; background: transparent; }
+  .detail { gap: 10px; padding: 12px; }
+  .detail-frame { box-shadow: inset 0 0 0 1px var(--stage-line); }
+
+  /* 菜单与对话框沿用工作台标题条及细线，设置侧栏贴边。 */
+  .popover { border-radius: var(--radius-popover); }
+  .popover:not(.color-popover) { padding: 3px; }
+  .menu-item { box-sizing: border-box; padding: 3px 8px; gap: 8px; }
+  .menu-item:not([data-disabled]):is([data-hovered], [data-focused]) {
+    background-color: var(--sel);
+  }
+  .menu-item[data-selected] .menu-check { color: var(--accent); }
+  .menu-head { color: var(--on-surface-variant); }
+  .dhead, .shead {
+    padding: 10px 14px;
+    background: var(--surface-low);
+    box-shadow: inset 0 -1px var(--line);
+  }
+  .ddesc { padding: 10px 16px 0; }
+  .dbody, .sbody { padding: 12px 16px; gap: 12px; }
+  .dfoot { padding: 10px 16px; box-shadow: inset 0 1px var(--line); }
+  .sheet { inset: 0 0 0 auto; border-radius: var(--radius-panel); }
+  .stabs { padding: 0 8px; background: var(--surface-low); }
+  .sset { gap: 7px; }
+  .sset + .sset { padding-top: 10px; border-top: 1px solid var(--line); }
+  .swatches { gap: 5px; }
+  .sw, .swatch-dot { border-radius: var(--radius-swatch); }
+  .roles { gap: 1px; }
+  .roles > div { padding: 5px 8px; }
+}

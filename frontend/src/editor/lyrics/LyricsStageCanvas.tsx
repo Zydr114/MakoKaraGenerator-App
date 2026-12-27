@@ -217,8 +217,11 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   const openBeatKey = openBeat ? beatKeyOf(openBeat) : null;
   // 开拍时写入光标已前进。跨句的末拍尚未收尾，视线应留在这一拍，下一拍仍可直接按键。
   const endingLine = mode === 'timing' && !recovering && openBeat && openBeat.lineId !== selectedLineId ? openBeat : null;
+  // 左栏整句选择的下一拍是本句首个有效字。长句折行时让它进入视野，精调和清除仍针对整句。
+  const firstBeatId = mode === 'timing' && selectedLine && !selectedTokenId && !openBeat && !marked.size &&
+    props.timing?.needsWordTimes !== false ? firstBeatSelectionForLine(selectedLine).tokenId : undefined;
   const displayLineId = endingLine?.lineId ?? selectedLineId;
-  const displayTokenId = endingLine?.tokenId ?? selectedTokenId;
+  const displayTokenId = endingLine?.tokenId ?? selectedTokenId ?? firstBeatId;
   // 回听时上一拍仍是后续落笔的起点，但舞台必须突出用户要补打的那一拍。
   const liveBeat = recovering ? null : openBeat;
 
@@ -1041,6 +1044,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
                   isMarked={isMarked}
                   bulkMarkCount={isMarked && marked.size > 1 ? marked.size : 0}
                   isLineOnlySelected={mode === 'edit' && !marked.size && isSelectedLine && !selectedTokenId}
+                  firstBeatId={isSelectedLine && audio && !state.summary?.isReadOnly ? firstBeatId : undefined}
                   selectedTokenId={isSelectedLine && !hideSingleTokenSelection ? selectedTokenId : undefined}
                   selectedSegmentId={isSelectedLine && !hideSingleTokenSelection ? selectedSegmentId : undefined}
                   openBeatTokenId={hasOpenBeatLine ? liveBeat.tokenId : undefined}
@@ -1212,6 +1216,7 @@ const StageLineRow = memo(function StageLineRow(props: {
   isMarked: boolean;
   bulkMarkCount: number;
   isLineOnlySelected: boolean;
+  firstBeatId: string | undefined;
   selectedTokenId: string | undefined;
   selectedSegmentId: string | undefined;
   openBeatTokenId: string | undefined;
@@ -1367,6 +1372,7 @@ const StageLineRow = memo(function StageLineRow(props: {
                   ruby={meta.ruby}
                   mode={mode}
                   isSelectedToken={isSelectedTok}
+                  firstBeatHint={props.firstBeatId === token.id}
                   selectedSegmentId={isSelectedTok ? selectedSegmentId : undefined}
                   isTokenOpenBeat={isOpenTok && !openBeatSegmentId}
                   openBeatSegmentId={isOpenTok ? openBeatSegmentId : undefined}
@@ -1422,6 +1428,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
   ruby: RubyAnnotation | undefined;
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   isSelectedToken: boolean;
+  firstBeatHint: boolean;
   selectedSegmentId: string | undefined;
   isTokenOpenBeat: boolean;
   openBeatSegmentId: string | undefined;
@@ -1626,7 +1633,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
                 key={seg.id}
                 timed={segTimed}
                 status={segTime.status ?? seg.timingStatus}
-                selected={isSelectedToken && (selectedSegmentId ? selectedSegmentId === seg.id : segIdx === 0)}
+                selected={(isSelectedToken || props.firstBeatHint) && (selectedSegmentId ? selectedSegmentId === seg.id : segIdx === 0)}
                 isOpen={isSegOpen}
                 isPhraseEnd={isPhraseEnd && isLastSeg}
               />
@@ -1636,7 +1643,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
           <BeatIndicatorDot
             timed={isTimed(token)}
             status={token.status}
-            selected={isSelectedToken}
+            selected={isSelectedToken || props.firstBeatHint}
             isOpen={isTokenOpenBeat}
             isPhraseEnd={isPhraseEnd}
           />

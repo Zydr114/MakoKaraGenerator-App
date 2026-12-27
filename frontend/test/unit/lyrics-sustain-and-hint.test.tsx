@@ -393,7 +393,7 @@ describe('打轴长音模式（短按连打与长按松手收尾共存）', () =
 
 describe('画布下一个轴点提示器与底栏长音提示', () => {
   function mountStage(showNextBeatHint: boolean, holdToClose: boolean, tail = false,
-    scrollMode: TimingPreferences['scrollMode'] = 'free', situation?: 'retry' | 'last') {
+    scrollMode: TimingPreferences['scrollMode'] = 'free', situation?: 'retry' | 'last' | 'line') {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const lines = [
       {
@@ -413,7 +413,7 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
       lines,
       branchId: 'main',
       linesByBranch: { main: lines },
-      selection: tail ? { lineId: 'L2', tokenId: 'T2' } : { lineId: 'L1', tokenId: 'T1' },
+      selection: situation === 'line' ? { lineId: 'L1' } : tail ? { lineId: 'L2', tokenId: 'T2' } : { lineId: 'L1', tokenId: 'T1' },
       pendingCommands: 0,
       syncing: false,
     } as unknown as EditorState;
@@ -437,12 +437,12 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
           setEditTokens={noop}
           performerMarkers={buildPerformerMarkers(undefined, lines, [])}
           mode="timing"
-          audio={null}
+          audio={situation === 'line' ? { playheadUs: () => 0, timelineReset$: { subscribe: () => noop } } as unknown as AudioController : null}
           scrollMode={scrollMode}
           stageFontSize={42}
           showNextBeatHint={showNextBeatHint}
           holdToClose={holdToClose}
-          openBeat={{ branchId: 'main', lineId: 'L1', tokenId: tail || situation === 'last' ? 'T1' : 'T0' }}
+          openBeat={situation === 'line' ? null : { branchId: 'main', lineId: 'L1', tokenId: tail || situation === 'last' ? 'T1' : 'T0' }}
           recovering={situation === 'retry' ? { target: { branchId: 'main', lineId: 'L1', tokenId: 'T1' }, readyAtUs: 50, hasPrior: true } : null}
           onSelect={noop}
           openStageMenuRef={createRef()}
@@ -480,6 +480,27 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
       resize!();
       expect(scroll).toHaveBeenCalledWith({ top: 240, behavior: 'auto' });
     }
+  });
+
+  it('整句选中时对准换行前的首拍，只标出下一拍，底栏仍编辑整句', () => {
+    let resize: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(fn: () => void) { resize = fn; }
+      observe() {}
+      disconnect() {}
+    });
+    const stage = mountStage(true, true, false, 'follow', 'line');
+    const container = stage.querySelector<HTMLElement>('.lyrics-stage-scroll')!;
+    const first = stage.querySelector<HTMLElement>('[data-token-id="T0"]')!;
+    Object.defineProperties(container, { clientHeight: { value: 200 }, scrollHeight: { value: 1000 } });
+    vi.spyOn(first, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 250, 50, 80));
+    const scroll = vi.spyOn(container, 'scrollTo').mockImplementation(() => {});
+    resize!();
+    expect(scroll).toHaveBeenCalledWith({ top: 190, behavior: 'auto' });
+    expect(stage.querySelectorAll('.dot-next')).toHaveLength(1);
+    expect(first.querySelector('.dot-next')).not.toBeNull();
+    expect(stage.querySelector('.stage-tok.is-sel')).toBeNull();
+    expect(stage.querySelector('.sf-timing')?.textContent).toContain('本行');
   });
 
   it('从歌词导航回到舞台时可直接空格播放，异步到达时不抢走正在输入的焦点', () => {
@@ -521,7 +542,7 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
     const shownShell = shown.querySelector('.lyrics-stage-shell')!;
     expect(shownShell.classList.contains('has-open-beat')).toBe(true);
     expect(shownShell.classList.contains('hide-next-beat-hint')).toBe(false);
-    expect(shown.querySelector('.stage-cue')?.textContent).toContain('→ 下一拍 に');
+    expect(shown.querySelector('.stage-cue')?.textContent).toContain('→ 下一拍 「に」');
     expect(shown.querySelector('.sf-lbl')?.textContent).toBe('下一拍');
     expect(shown.querySelector('.stage-footer')?.textContent).toContain('连打 / 长按收尾');
 
@@ -529,7 +550,7 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
     const hiddenShell = hidden.querySelector('.lyrics-stage-shell')!;
     expect(hiddenShell.classList.contains('has-open-beat')).toBe(true);
     expect(hiddenShell.classList.contains('hide-next-beat-hint')).toBe(true);
-    expect(hidden.querySelector('.stage-cue')?.textContent).toContain('→ 下一拍 に');
+    expect(hidden.querySelector('.stage-cue')?.textContent).toContain('→ 下一拍 「に」');
     expect(hidden.querySelector('.stage-footer')?.textContent).not.toContain('长按收尾');
   });
 });

@@ -1,0 +1,256 @@
+:root[data-skin='fluent'] {
+  /* 顶栏透出轻微的系统强调色。正文卡片和画布维持中性色。 */
+  .app {
+    background:
+      radial-gradient(ellipse at 12% -20%, rgba(var(--primary-rgb), 0.10), transparent 52%),
+      linear-gradient(125deg, var(--fluent-grain), transparent 65%);
+  }
+  .home-main,
+  .home-detail,
+  .work-side:not(.overlay),
+  .work-center,
+  .work-rail:not([data-focus-visible]),
+  .g-panel {
+    box-shadow: var(--fluent-card);
+  }
+  .home-head h2 {
+    font-size: var(--fs-dialog);
+  }
+  .home-head,
+  .pane-head {
+    box-shadow: inset 0 -1px var(--line);
+  }
+  .home-empty,
+  .session-row,
+  .home-row {
+    box-shadow: inset 0 0 0 1px var(--fluent-edge);
+  }
+  .home-row-icon,
+  .session-icon {
+    background-color: var(--panel);
+    box-shadow: var(--fluent-card);
+  }
+  .grouphead,
+  .sset > h4,
+  .grp > h4,
+  .sect > header h4,
+  .menu-head {
+    color: var(--on-surface);
+  }
+
+  /* 默认按钮的下沿与输入框的底线区分「按下」和「输入」两种动作。 */
+  .btn:is(.outlined, .tonal, .filled) {
+    border-color: var(--fluent-edge);
+    border-bottom-color: var(--fluent-bevel);
+    &:is([data-pressed], [data-disabled]) {
+      border-bottom-color: var(--fluent-edge);
+    }
+  }
+  .btn.outlined:not([data-selected], .danger) {
+    background-color: var(--field);
+    color: var(--on-surface);
+  }
+  .btn.tonal:not(.danger) {
+    color: var(--on-secondary-container);
+  }
+  .btn.filled {
+    --hover: linear-gradient(rgb(0 0 0 / 6%) 0 0);
+    --press: linear-gradient(rgb(0 0 0 / 12%) 0 0);
+  }
+  .btn.text:not(.danger, .toast *),
+  .home-row-actions .btn.ghost {
+    color: var(--secondary);
+  }
+  .field {
+    box-shadow: inset 0 -1px var(--outline), inset 0 0 0 1px var(--fluent-edge);
+    &:not(.select):focus-within {
+      background-color: var(--fluent-field-focus);
+      box-shadow: inset 0 -2px var(--accent), inset 0 0 0 1px var(--fluent-edge);
+    }
+    &.select {
+      box-shadow: inset 0 -1px var(--fluent-bevel), inset 0 0 0 1px var(--fluent-edge);
+      &[data-focus-visible] {
+        box-shadow: var(--focus-ring-inset);
+      }
+    }
+  }
+  .tf[data-invalid] .field {
+    box-shadow: inset 0 -2px var(--error), inset 0 0 0 1px var(--fluent-edge);
+  }
+  .tf[data-open] .field.select {
+    box-shadow: inset 0 -2px var(--accent), inset 0 0 0 1px var(--fluent-edge);
+  }
+
+  /* 横向页签和分段选择在底部标记，列表、树和菜单在左侧标记。 */
+  .seg,
+  .seg-btn + .seg-btn {
+    border-color: var(--fluent-edge);
+  }
+  .seg {
+    background-color: var(--field);
+  }
+  .page-tab,
+  .seg-btn,
+  .home-row,
+  .session-row,
+  .tree-cell,
+  .menu-item {
+    position: relative;
+  }
+  .page-tab.on,
+  .app-bar .btn.on,
+  .tab-list .tab[data-selected],
+  .seg-btn[data-selected] {
+    background-color: var(--sel);
+    color: var(--on-sel);
+    &::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+      width: min(40%, 28px);
+      height: 3px;
+      border-radius: var(--radius-mark);
+      background: var(--accent);
+      pointer-events: none;
+    }
+  }
+  .tab-list.line .tab[data-selected] {
+    background-color: transparent;
+  }
+  .list .row[data-selected],
+  .tree-row[data-selected] .tree-cell,
+  .menu-item[data-selected],
+  .home-row.is-selected,
+  .session-row.is-sel {
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 3px;
+      height: min(54%, 24px);
+      border-radius: var(--radius-mark);
+      background: var(--accent);
+      pointer-events: none;
+    }
+  }
+  .tree .caret,
+  .swatch-dot {
+    border-radius: var(--radius-field);
+  }
+
+  /* 开关和滑块的圆形抓手只改变可见尺寸，保留原来的命中范围。 */
+  .switch .track {
+    width: 40px;
+    &::after {
+      top: 4px;
+      left: 4px;
+      width: 12px;
+      height: 12px;
+    }
+  }
+  .switch-btn:not([data-selected], [data-focus-visible]) .track {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--outline);
+  }
+  .switch-btn[data-selected] .track::after {
+    left: 24px;
+  }
+  .checkbox-btn:not([data-selected], [data-indeterminate], [data-focus-visible]) .box,
+  .radio-btn:not([data-selected], [data-focus-visible]) .dot {
+    background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--outline);
+  }
+  .radio-btn[data-selected] .dot {
+    background: var(--on-accent);
+    box-shadow: inset 0 0 0 5px var(--accent);
+  }
+  .radio-btn[data-selected][data-focus-visible] .dot {
+    box-shadow: inset 0 0 0 5px var(--accent), var(--focus-ring);
+  }
+  .slider-rail::after,
+  .progress-track::after {
+    background: var(--outline-variant);
+  }
+  .slider-thumb {
+    width: 20px;
+    height: 20px;
+    box-sizing: border-box;
+    border: 4px solid var(--fluent-thumb);
+    border-radius: 50%;
+    box-shadow: var(--shadow-thumb);
+    &[data-hovered] {
+      border-width: 3px;
+    }
+    &[data-dragging] {
+      border-width: 5px;
+    }
+    &[data-focus-visible] {
+      box-shadow: var(--focus-ring);
+    }
+  }
+
+  /* 仅小面积的临时浮层使用半透明背景，关闭透明效果时保持实色。 */
+  .popover,
+  .tooltip {
+    border-radius: var(--radius-popover);
+    background: var(--dialog);
+    color: var(--on-surface);
+    box-shadow: var(--shadow-menu);
+  }
+  @media (prefers-reduced-transparency: no-preference) {
+    .popover:not(.color-popover),
+    .tooltip {
+      background: color-mix(in srgb, var(--dialog) 88%, transparent);
+      backdrop-filter: blur(24px) saturate(150%);
+    }
+  }
+  .dialog:not(.has-side) .dfoot {
+    background: var(--surface-low);
+    box-shadow: inset 0 1px var(--line);
+  }
+  .sheet {
+    background: var(--surface-low);
+  }
+  .sheet .sset > h4 {
+    font-size: var(--fs);
+  }
+  .sheet :is(.roles, .sw:not([data-selected], .on, [data-focus-visible])) {
+    box-shadow: var(--fluent-card);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .slider-thumb {
+      transition: border-width var(--dur-fast) var(--ease-enter);
+    }
+    .btn,
+    .page-tab,
+    .seg-btn,
+    .tab,
+    .menu-item {
+      transition: background-color var(--dur-base) var(--ease-enter);
+    }
+  }
+  @media (forced-colors: active) {
+    .field,
+    .slider-thumb,
+    .switch .track,
+    .checkbox .box,
+    .radio .dot {
+      outline: 1px solid ButtonText;
+    }
+    .field:focus-within,
+    [data-focus-visible] {
+      outline: 2px solid Highlight;
+    }
+    .page-tab.on,
+    .tab[data-selected],
+    .seg-btn[data-selected] {
+      text-decoration: underline;
+    }
+  }
+}

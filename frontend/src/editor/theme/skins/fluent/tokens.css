@@ -1,0 +1,118 @@
+/* WinUI 控件使用 4px 圆角，浮层和工作面板使用 8px 圆角。 */
+:root[data-skin='fluent'] {
+  color-scheme: light;
+
+  --gap: 8px;
+  --control: 32px;
+  --control-sm: 28px;
+  --control-lg: 40px;
+  --button-padding: 12px;
+  --button-padding-sm: 10px;
+  --button-padding-lg: 18px;
+  --button-padding-text: 10px;
+  --button-padding-text-sm: 8px;
+  --target-min: 24px;
+
+  --radius-button: 4px;
+  --radius-tab: 4px;
+  --radius-chip: 4px;
+  --radius-status: 4px;
+  --radius-segment: 4px;
+  --radius-tree: 4px;
+  --radius-track: 4px;
+  --radius-panel: 8px;
+  --radius-panel-inset: 4px;
+  --radius-row: 4px;
+  --radius-field: 4px;
+  --radius-tag: 4px;
+  --radius-dialog: 8px;
+  --radius-dialog-inner: 4px;
+  --radius-popover: 8px;
+  --radius-tile: 6px;
+  --radius-switch: 10px;
+  --radius-compact: 4px;
+  --radius-chip-sm: 3px;
+  --radius-check: 3px;
+  --radius-key: 3px;
+  --radius-swatch: 4px;
+  --radius-mark: 3px;
+  --radius-bar: 2px;
+  --radius-line: 1px;
+
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs: 14px;
+  --fs-lg: 14px;
+  --fs-title: 16px;
+  --fs-dialog: 20px;
+  --fw-regular: 400;
+  --fw-medium: 400;
+  --fw-semibold: 600;
+  --lh-tight: 1.25;
+  --lh-normal: 1.4;
+  --lh-relaxed: 1.5;
+  --font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Noto Sans SC Variable', 'Noto Sans JP Variable', sans-serif;
+  --font-ja: 'Segoe UI Variable Text', 'Segoe UI', 'Yu Gothic UI', 'Noto Sans JP Variable', 'Noto Sans SC Variable', sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, 'Maple Mono', 'Microsoft YaHei UI', 'Noto Sans SC Variable', 'Noto Sans JP Variable', monospace;
+
+  --sel: var(--secondary-container);
+  --on-sel: var(--on-secondary-container);
+  --accent: var(--primary);
+  --on-accent: var(--on-primary);
+  --stage-ink: var(--on-surface);
+  --wipe-on: var(--tertiary);
+  --wipe-off: var(--on-surface);
+
+  --hover: linear-gradient(rgb(0 0 0 / 4%) 0 0);
+  --press: linear-gradient(rgb(0 0 0 / 7%) 0 0);
+  --focus-ring: 0 0 0 1px var(--panel), 0 0 0 3px var(--on-surface);
+  --focus-ring-inset: inset 0 0 0 2px var(--on-surface);
+  --disabled-opacity: 0.48;
+  --dur-fast: 83ms;
+  --dur-base: 167ms;
+  --dur-slow: 250ms;
+  --dur-pop-exit: 83ms;
+  --dur-tooltip: 100ms;
+  --dur-overlay: 167ms;
+  --dur-dialog: 250ms;
+  --dur-sheet: 250ms;
+  --dur-stage-pulse: 650ms;
+  --dur-status-pulse: 1.2s;
+  --dur-spinner: 1s;
+  --dur-progress: 1.4s;
+  --dur-progress-reduced: 3s;
+  --ease-enter: cubic-bezier(0.1, 0.9, 0.2, 1);
+
+  /* 较深的下沿表现按钮厚度。卡片用细描边，悬浮窗用分层阴影。 */
+  --fluent-edge: rgb(0 0 0 / 9%);
+  --fluent-bevel: rgb(0 0 0 / 20%);
+  --fluent-card: 0 0 0 1px var(--fluent-edge);
+  --fluent-field-focus: #fff;
+  --fluent-thumb: #fff;
+  --fluent-grain: rgb(255 255 255 / 55%);
+  --scrim: rgb(0 0 0 / 30%);
+  --shadow: var(--fluent-card), 0 2px 8px rgb(0 0 0 / 12%), 0 16px 40px rgb(0 0 0 / 22%);
+  --shadow-menu: var(--fluent-card), 0 2px 4px rgb(0 0 0 / 8%), 0 8px 16px rgb(0 0 0 / 14%);
+  --shadow-thumb: var(--fluent-card), 0 1px 3px rgb(0 0 0 / 20%);
+  --shadow-badge: 0 2px 6px rgb(0 0 0 / 16%);
+  --shadow-sticky-soft: 4px 0 10px rgb(0 0 0 / 6%);
+  --shadow-sticky-strong: 6px 0 10px -6px rgb(0 0 0 / 26%);
+}
+
+:root[data-skin='fluent'][data-mode='dark'] {
+  color-scheme: dark;
+  --hover: linear-gradient(rgb(255 255 255 / 6%) 0 0);
+  --press: linear-gradient(rgb(255 255 255 / 4%) 0 0);
+  --fluent-edge: rgb(255 255 255 / 9%);
+  --fluent-bevel: rgb(0 0 0 / 30%);
+  --fluent-field-focus: #1e1e1e;
+  --fluent-thumb: #494949;
+  --fluent-grain: rgb(255 255 255 / 3%);
+  --scrim: rgb(0 0 0 / 48%);
+  --shadow: var(--fluent-card), 0 2px 8px rgb(0 0 0 / 28%), 0 16px 40px rgb(0 0 0 / 42%);
+  --shadow-menu: var(--fluent-card), 0 2px 4px rgb(0 0 0 / 18%), 0 8px 16px rgb(0 0 0 / 32%);
+  --shadow-thumb: var(--fluent-card), 0 1px 3px rgb(0 0 0 / 45%);
+  --shadow-badge: 0 2px 6px rgb(0 0 0 / 36%);
+  --shadow-sticky-soft: 4px 0 10px rgb(0 0 0 / 22%);
+  --shadow-sticky-strong: 6px 0 10px -6px rgb(0 0 0 / 56%);
+}

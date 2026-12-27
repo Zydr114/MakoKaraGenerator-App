@@ -13,7 +13,7 @@ import { marketPackageIncompatibility } from './market-compatibility';
 import { installMarketPackage, loadDeepLinkPackage, type MarketInstallResult } from './market-installer';
 import { isOfficialCatalogUrl } from './market-sources';
 import type { MarketDeepLinkInstallRequest, MarketPackageSummary } from './market-types';
-import './market.css';
+import '../theme/market.css';
 
 type CatalogRead = { status: 'loading' } | { status: 'failed'; error: string } | { status: 'ready'; pkg: MarketPackageSummary };
 

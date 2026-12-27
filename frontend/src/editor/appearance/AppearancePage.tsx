@@ -59,7 +59,7 @@ import { isEditing } from '../ui/is-editing';
 import { ApplicationsPanel, updateBlocked, updateProjectSnapshot, type ApplicationActions } from './ApplicationsPanel';
 import type { AppearanceState, AppearanceStore } from './appearance-store';
 import { TemplatePicker, type TemplateChoice } from './TemplatePicker';
-import './appearance.css';
+import '../theme/appearance.css';
 
 const PRESETS_WARNING = '预览暂不支持模板分配，工程中有分配时预览会失败。';
 

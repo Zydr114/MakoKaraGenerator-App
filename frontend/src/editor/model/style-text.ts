@@ -5,6 +5,11 @@ import type { StyleColor, StyleFollow, StyleGlow, StyleMaterial, StyleShadow, St
 import { detectColorPreset, detectStopsPreset } from './style-expressions';
 import { formatColor } from './settings';
 
+/** 可直接应用到工程歌词的试色值。界面风格变化时保持这些颜色不变。 */
+export const MATERIAL_COLOR_SAMPLES = [
+  ['樱粉', '#ffb7c5'], ['金色', '#ffd700'], ['天蓝', '#4c8dff'], ['薄荷绿', '#89e6bc'], ['白色', '#ffffff'],
+] as const;
+
 /** 包材质（模板里的带参数，工程样式里的只有身份）。 */
 export type AnyMaterial = StyleMaterial | { kind: 'package'; packageId: string; exportId: string };
 
@@ -12,8 +17,8 @@ export function cssColor(color: StyleColor): string {
   return `rgb(${color.red} ${color.green} ${color.blue} / ${round(color.alpha / 255, 3)})`;
 }
 
-/** 包材质的色块：斜纹，表示颜色由效果包决定。 */
-export const PACKAGE_MATERIAL_CSS = 'repeating-linear-gradient(45deg, #9e9e9e 0 4px, #e0e0e0 4px 8px)';
+/** 包材质没有固定色值，界面通过占位图案标识。 */
+export const PACKAGE_MATERIAL_CSS = 'var(--material-placeholder)';
 
 /** 材质的 CSS 背景：纯色，或按色标从左到右的渐变条（只显示色标，不是渲染结果）；包材质是斜纹。 */
 export function materialCss(material: AnyMaterial): string {

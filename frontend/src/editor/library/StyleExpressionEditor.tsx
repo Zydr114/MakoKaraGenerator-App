@@ -11,7 +11,7 @@ import { DEFAULT_EXPRESSION_SCENARIOS, MSE_SYMBOLS, type ExpressionPreviewScenar
 import { expressionEditorTheme } from '../theme/codemirror';
 import { Button } from '../ui/Button';
 import { ExpressionPreview, useExpressionPreview } from './ExpressionPreview';
-import './style-expression-editor.css';
+import '../theme/expression.css';
 
 const language = StreamLanguage.define({
   token(stream) {

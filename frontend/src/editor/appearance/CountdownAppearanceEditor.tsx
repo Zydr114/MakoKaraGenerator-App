@@ -24,7 +24,7 @@ import { GradientFields, InlineSlider, StaticMaterialValue } from '../library/Te
 import { Button, IconButton } from '../ui/Button';
 import { ColorField, NumberField, Select } from '../ui/fields';
 import { Group, Note, ToolButton } from '../workspace/panel';
-import '../library/library.css';
+import '../theme/library.css';
 
 const JOIN_OPTIONS: readonly { value: StyleStroke['join']; label: string }[] = [
   { value: 'round', label: '圆角' },

@@ -1,0 +1,524 @@
+.fx-sources .fx-inherited-list {
+  border-top: 1px solid var(--line);
+}
+.fx-scope + .fx-inherited-list {
+  border-top: none;
+}
+.fx-sources .fx-inherited-list:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.fx-status {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+  color: var(--on-surface-variant);
+}
+.fx-status[data-enabled="true"] {
+  color: var(--primary);
+}
+.fx-sources:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.fx-return {
+  background: var(--surface-low);
+}
+.fx-copy-result {
+  border-radius: var(--radius-field);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-size: var(--fs-sm);
+}
+.fx-copy-result:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+
+.property-origin {
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+}
+.property-origin.simple { font-size: var(--fs-xs); }
+.property-origin b { color: var(--on-surface); font-weight: var(--fw-medium); }
+.property-origin i, .word-paint i {
+  border-radius: 6px;
+  border: 1px solid var(--outline-variant);
+}
+.origin-link {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--primary);
+}
+.origin-link:hover, .origin-link:focus-visible { text-decoration: underline; }
+.color-trial { background: var(--surface-low); border-radius: 14px; }
+.independent-words {
+  background: var(--surface-low);
+  border-radius: 12px;
+}
+.basic-property:focus-visible, .color-trial:focus-visible {
+  border-radius: 10px;
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* 外观页（界面改版稿件 #appearance）：左栏外观目标与编排对象，中栏成片，右栏模板、覆盖与来源；模板选择器（#picker）。 */
+
+/* ———— 左栏：外观目标 ———— */
+.atree {
+  scrollbar-color: var(--outline-variant) transparent;
+}
+.at {
+  border-radius: var(--radius-tree);
+  font-size: var(--fs);
+}
+.at:hover {
+  background-image: var(--hover);
+}
+.at.sel {
+  background-color: var(--sel);
+  color: var(--on-sel);
+  font-weight: var(--fw-semibold);
+}
+.at .car {
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--on-surface-variant);
+}
+.at .car:hover {
+  background-image: var(--hover);
+}
+.at .car:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+/* 行的展开钮平时不显示，悬停、选中或已展开时才出来 */
+.at.line-row .car[aria-label='展开'] {
+  opacity: 0;
+}
+.at.line-row:hover .car,
+.at.line-row.sel .car,
+.at.line-row .car:focus-visible {
+  opacity: 1;
+}
+.at > .ti {
+  color: var(--on-surface-variant);
+}
+.at .n {
+  font-size: var(--fs-xs);
+  color: var(--outline);
+  font-variant-numeric: tabular-nums;
+}
+.at .sub {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+  color: var(--on-surface-variant);
+}
+.at .sub.warn {
+  color: var(--warn);
+}
+.at.sel :is(.n, .ti, .car, .sub, .asg) {
+  color: inherit;
+}
+/* 直接分配的模板名：右对齐，前面一个小色块（停用时是空心的） */
+.asg {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--on-surface-variant);
+}
+.asg i {
+  border-radius: 3px;
+  background: var(--primary);
+}
+.asg.off i {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--outline);
+}
+.tok {
+  border: 0;
+  border-radius: 6px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.tok:hover {
+  background-image: var(--hover);
+}
+.tok:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.tok.has-template {
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+.tok.sel {
+  background: var(--sel);
+  color: var(--on-sel);
+  font-weight: var(--fw-semibold);
+}
+.at.object-section {
+  font-weight: var(--fw-medium);
+}
+
+/* ———— 中栏：成片 ———— */
+.appearance-canvas .preview-title .pane-title-text {
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+  color: var(--stage-ink);
+}
+
+/* ———— 右栏：检查器 ———— */
+.appearance-inspector {
+  scrollbar-color: var(--outline-variant) transparent;
+}
+.appearance-insp .swatch {
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
+}
+.acard-ic {
+  color: var(--primary);
+}
+.ainfo b {
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+  line-height: 1.35;
+}
+.acard .small {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.acard.disabled .acard-ic {
+  color: var(--outline);
+}
+.acard.disabled .ainfo b {
+  color: var(--on-surface-variant);
+  text-decoration: line-through;
+}
+.applied-banner {
+  border-radius: var(--radius-field);
+  background: var(--ok-container);
+  color: var(--ok);
+  font-size: var(--fs-sm);
+}
+.applied-banner .btn {
+  color: inherit;
+}
+.application-summary p {
+  font-size: var(--fs-sm);
+}
+.orphan-list {
+  font-size: var(--fs-sm);
+}
+/* 外观来源：名称、取值、来自哪一层（可点） */
+.srcs {
+  font-size: var(--fs-sm);
+}
+.srcs dt {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.srcs .v {
+  font-variant-numeric: tabular-nums;
+}
+.source-row {
+  line-height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+button.source-row {
+  color: var(--primary);
+}
+button.source-row:hover {
+  background-image: var(--hover);
+}
+button.source-row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+
+/* ———— 模板选择器（稿件 #picker）：左边挑模板，右边幕后区试看 ———— */
+.dsub {
+  font-size: var(--fs-lg);
+  color: var(--on-surface-variant);
+}
+.ptools {
+  background: var(--dialog);
+}
+.template-card {
+  border: 0;
+  border-radius: 16px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+}
+.template-card:hover {
+  background-image: var(--hover);
+}
+.template-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.tthumb {
+  border-radius: 10px;
+  background: var(--stage);
+}
+.tthumb .template-thumb {
+  border-radius: 0;
+}
+.template-card b {
+  font-weight: var(--fw-semibold);
+}
+.template-card .tag {
+  font-size: var(--fs-xs);
+}
+.template-card .small {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.template-card.selected {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.template-card.selected .small {
+  color: inherit;
+  opacity: 0.8;
+}
+.template-card.blocked .tthumb {
+  opacity: 0.4;
+}
+.template-card.blocked b {
+  font-weight: var(--fw-medium);
+  color: var(--on-surface-variant);
+}
+.picker-trial h3 {
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+}
+.pvf .preview-frame {
+  border-radius: 10px;
+  background: var(--stage-high);
+}
+.pvf .preview-overlay {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink2);
+}
+.pvf .preview-overlay.err {
+  color: var(--error);
+}
+.pvcap,
+.pvnote {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink2);
+  font-variant-numeric: tabular-nums;
+}
+.picker-input .tf.side > .lbl {
+  color: var(--stage-ink2);
+}
+.dsec .small.warn {
+  color: var(--warn);
+}
+
+/* ———— 外观检查器：顶部模板区 + 三分页 + 按需折叠参数面板（对齐样式库 MD3 风格） ———— */
+.appearance-insp .template-grp.assigned {
+  border-radius: 12px;
+  background: var(--surface-low);
+}
+.appearance-tabs > .tab-list.line {
+  border-bottom: 1px solid var(--line);
+}
+.appearance-foot {
+  border-top: 1px solid var(--line);
+}
+
+/* 旋转折叠箭头与本层覆写圆点 */
+.appearance-insp .chev {
+  color: var(--on-surface-variant);
+  transition: transform var(--dur-slow) ease;
+}
+.override-dot {
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+/* ———— 分页 1：基础样式（按需折叠的样式库参数面板） ———— */
+.basic-category {
+  border-bottom: 1px solid var(--line);
+}
+.basic-category-heading {
+  color: var(--on-surface);
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+}
+.basic-category-heading small {
+  color: var(--on-surface-variant);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+}
+.basic-category-toggle {
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+.basic-category-toggle:hover { background-image: var(--hover); }
+.basic-category-toggle:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
+.basic-advanced.open > .basic-category-toggle { color: var(--primary); }
+.basic-category-toggle .chev { color: var(--on-surface-variant); transition: transform var(--dur-slow) ease; }
+.basic-toolbar {
+  border-bottom: 1px solid var(--line);
+}
+.basic-group {
+  border-bottom: 1px solid var(--line);
+}
+.basic-heading {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.basic-heading:hover {
+  background-image: var(--hover);
+}
+.basic-heading:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.basic-group-title {
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+  color: var(--on-surface);
+}
+.basic-group.open .basic-group-title {
+  color: var(--primary);
+}
+.basic-group-summary {
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-surface-variant);
+}
+.basic-count {
+  border-radius: 10px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.basic-label {
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--on-surface-variant);
+}
+.basic-property.overridden .basic-label {
+  color: var(--on-surface);
+  font-weight: var(--fw-medium);
+}
+.basic-mixed {
+  border-radius: 10px;
+  background: var(--surface-low);
+}
+.basic-material-pkg .material-link span {
+  line-height: 1.35;
+}
+.basic-material-replace {
+  border-radius: 10px;
+  background: var(--surface-low);
+}
+
+/* ———— 分页 2 & 3：材质参数与效果参数（MD3 分组、折叠卡片与两行完整标签布局） ———— */
+.appearance-parameters .prm > .prm-lbl {
+  line-height: 1.4;
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.fx-app-section + .fx-app-section {
+  border-top: 1px solid var(--line);
+}
+.fx-app-name {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--primary);
+}
+.fx-card {
+  border-radius: 12px;
+  background: var(--surface-low);
+}
+.fx-card[data-template-disabled],
+.fx-card.off .fx-card-title {
+  color: var(--on-surface-variant);
+}
+.fx-card .recipe-heading {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs);
+  font-weight: var(--fw-medium);
+}
+.fx-card .recipe-heading:hover {
+  background-image: var(--hover);
+}
+.fx-card .recipe-heading:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.fx-card-ic {
+  color: var(--primary);
+}
+.fx-card.off .fx-card-ic,
+.fx-card[data-template-disabled] .fx-card-ic {
+  color: var(--outline);
+}
+.fx-card-title {
+  line-height: 1.35;
+}
+.fx-card-body {
+  border-top: 1px solid var(--line);
+}
+.fx-inherited-card {
+  border-radius: 12px;
+  background: var(--surface-low);
+}
+.fx-inherited-info b {
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+}
+.fx-inherited-info .small {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.appearance-performers span, .basic-expression-swatch { font-size: var(--fs-xs); }
+.appearance-performers span { border-radius: var(--radius-chip); background: var(--surface-high); }
+.appearance-performers i, .basic-expression-swatch i { border-radius: 50%; border: 1px solid var(--line); }
+.basic-style .expression-mode .expression-toggle {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.basic-style .expression-toggle::after { font: var(--fw-medium) var(--fs-sm) var(--font); }
+.basic-style .basic-property:has(+ [data-property="unsung.fill"]) {
+  border-bottom: 1px solid var(--line);
+}
+.basic-category .basic-heading[aria-expanded=true] .basic-group-summary { font-size: var(--fs-xs); }
+
+/* 目标路径留在检查器中，深层属性和长句仍可滚动。 */
+.appearance-insp .ihead {
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.as-path > .ic { color: var(--on-surface-variant); }
+.as-scope-name { font-size: var(--fs-sm); color: var(--on-surface-variant); }
+.appearance-scope .as-line-name { font-size: var(--fs-lg); }
+.as-words .btn { font-size: var(--fs); border-radius: 8px; }
+.as-words .btn[aria-pressed=false] { background-color: var(--surface-low); }
+.appearance-reselect { background: var(--surface-low); font-size: var(--fs-sm); }
+@media (min-width: 1280px) and (max-height: 810px) {
+  .appearance-scope .as-line-name { font-size: var(--fs); }
+}

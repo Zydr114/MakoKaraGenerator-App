@@ -1,0 +1,15 @@
+.expression-cm .cm-editor {
+  color: var(--on-surface); background: var(--field); border: 1px solid var(--line);
+  border-radius: 6px; font-size: var(--fs-sm);
+}
+.expression-cm .cm-focused { outline: 1px solid var(--primary); }
+.expression-cm .cm-scroller { font: var(--fs-sm) / var(--lh-normal) var(--font-mono); }
+.expression-cm .cm-content { caret-color: var(--primary); }
+.expression-cm .cm-tooltip { background: var(--surface); color: var(--on-surface); border-color: var(--line); }
+.expression-cm .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--primary-container); color: var(--on-primary-container); }
+.expression-diagnostic { color: var(--error); font-size: var(--fs-sm); line-height: 16px; }
+.expression-custom-summary code { color: var(--on-surface-variant); font: var(--fs-sm) / var(--lh-normal) var(--font-mono); }
+.expression-literal { border: 1px solid var(--outline); border-radius: 3px; }
+@media (max-width: 600px) {
+  .style-expression-dialog { border-radius: 0; }
+}

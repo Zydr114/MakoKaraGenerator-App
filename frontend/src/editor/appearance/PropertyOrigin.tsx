@@ -5,14 +5,13 @@ import { deepEqual } from '../model/json-text';
 import { applicationsOn } from '../model/preset-applications';
 import { formatColor, parseColor } from '../model/settings';
 import { parseSourcePath, sourceTarget, sourceText } from '../model/style-sources';
-import { materialCss, materialText } from '../model/style-text';
+import { MATERIAL_COLOR_SAMPLES, materialCss, materialText } from '../model/style-text';
 import { Button } from '../ui/Button';
 import { isImeKey } from '../ui/is-editing';
 import { ColorPickerPopover, TextField } from '../ui/fields';
 import type { AppearanceStore, SelectionStyleState } from './appearance-store';
 import { propertyValue } from './appearance-style';
 import { FillPreview, useTrialFrame, type FillPath } from './fill-preview';
-import './property-origin.css';
 
 /** 只滚动检查器，给顶端固定的范围留出空间。离开页面或换了目标就不追焦。 */
 function revealField(field: HTMLElement | null, focus: HTMLElement | null) {
@@ -37,12 +36,9 @@ function returnToField(button: Element) {
   });
 }
 
-const samples = [
-  ['樱粉', '#ffb7c5'], ['金色', '#ffd700'], ['天蓝', '#4c8dff'], ['薄荷绿', '#89e6bc'], ['白色', '#ffffff'],
-] as const;
 export function paintLabel(paint: StyleMaterial): string {
   const label = materialText(paint);
-  const preset = samples.find(([, hex]) => hex === label);
+  const preset = MATERIAL_COLOR_SAMPLES.find(([, hex]) => hex === label);
   return preset ? `${preset[0]} ${label}` : label;
 }
 
@@ -112,7 +108,7 @@ function ColorTrial({ store, styles, path, color, close }: {
       {...(!parsed.ok && { error: parsed.error })}
       lead={<ColorPickerPopover label="选择试调颜色" value={next} onChange={setText} />} />
     <div className="trial-palette" role="group" aria-label="常用色">
-      {samples.map(([name, hex]) => <Button key={hex} size="sm" variant={next === hex ? 'tonal' : 'ghost'}
+      {MATERIAL_COLOR_SAMPLES.map(([name, hex]) => <Button key={hex} size="sm" variant={next === hex ? 'tonal' : 'ghost'}
         aria-pressed={next === hex} onPress={() => setText(hex)}><i style={{ background: hex }} />{name}</Button>)}
     </div>
     <span className="small" role="status">{note || "仅比较色样。应用后在成片预览中查看实际效果。"}</span>

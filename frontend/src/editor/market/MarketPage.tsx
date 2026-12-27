@@ -26,7 +26,7 @@ import { marketSourcesStore } from './market-sources';
 import type { MarketStore } from './market-store';
 import type { MarketPackageSummary } from './market-types';
 import { MarketVideoCoordinator, MarketViewStateStore, type MarketTab } from './market-view-state';
-import './market.css';
+import '../theme/market.css';
 
 export interface MarketPageProps {
   market: MarketStore;

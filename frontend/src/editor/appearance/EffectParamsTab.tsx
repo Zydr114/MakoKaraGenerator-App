@@ -14,7 +14,6 @@ import { Note, ReadError } from '../workspace/panel';
 import { AppearanceParameterFields, useParameterRead } from './AppearanceParameterFields';
 import { effectForkBlock, inheritedEffectApplications, recipeEffectiveSchema, recipeState } from './appearance-parameters';
 import type { AppearanceStore } from './appearance-store';
-import './effect-sources.css';
 
 const scopes = { project: '工程默认', branch: '本条歌词轨', node: '本编排对象', clip: '本片段', line: '本句', token: '本字词' };
 

@@ -39,7 +39,7 @@ import { checkTemplateName, filterTemplates, isAdvanced, KIND_TEXT, type Library
 import { SampleArea, SampleStage, TemplateThumb } from './TemplateThumb';
 import type { SampleSource, TemplateThumbnails } from './template-thumbnails';
 import { TemplateWorkshop } from './template-workshop';
-import './library.css';
+import '../theme/library.css';
 
 const KIND_OPTIONS: readonly { value: TemplateKind | 'all'; label: string }[] = [
   { value: 'all', label: '全部用途' },

@@ -1,0 +1,609 @@
+/* 独立效果市场页面（Material Design 3 角色令牌，适配深浅色 / 柔和与鲜明 / 自定义种子色） */
+
+.market-page {
+  background: var(--desk);
+  color: var(--on-surface);
+}
+
+/* ———— 顶部工具栏 ———— */
+.market-toolbar {
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.market-toolbar-right .icon-btn.on {
+  color: var(--primary);
+}
+
+.market-progress {
+  border-radius: 0;
+}
+
+.market-refresh-banner,
+.market-inline-banner {
+  background: var(--warn-container);
+  color: var(--on-surface);
+  font-size: var(--fs-sm);
+}
+
+.market-inline-banner {
+  border-radius: var(--radius-row);
+  background: var(--surface-high);
+  color: var(--on-surface-variant);
+}
+
+/* ———— 发现页：选集 Hero（使用 .stage-zone 第三色方案） ———— */
+
+.market-hero {
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--stage-line);
+  background: var(--stage);
+  color: var(--stage-ink);
+  box-shadow: var(--shadow);
+}
+
+.market-hero-stage {
+  background: color-mix(in srgb, var(--stage) 22%, black);
+}
+
+.market-hero-placeholder {
+  color: var(--stage-ink3);
+}
+
+.market-hero-veil {
+  background: linear-gradient(transparent, var(--media-scrim-strong));
+  color: var(--on-media);
+}
+
+.market-hero-caption strong {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
+}
+
+.market-hero-caption span {
+  font-size: var(--fs-sm);
+  color: var(--on-media-muted);
+}
+
+.market-hero-controls .icon-btn,
+.market-hero-controls .btn {
+  color: var(--on-media);
+  background: var(--on-media-surface);
+}
+
+.market-hero-controls .icon-btn[data-hovered],
+.market-hero-controls .btn[data-hovered] {
+  background: var(--on-media-surface-hover);
+}
+
+.market-hero-detail-btn {
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--tertiary);
+  color: var(--on-tertiary);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.market-hero-detail-btn:hover {
+  background-image: var(--hover);
+}
+
+.market-hero-detail-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--media-focus-ring);
+}
+
+.market-hero-info {
+  background: var(--stage);
+}
+
+.market-hero-eyebrow {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+
+.market-hero-info h1 {
+  font-size: clamp(var(--fs-dialog), 2vw, 28px);
+  line-height: var(--lh-tight);
+  font-weight: var(--fw-semibold);
+  color: var(--stage-ink);
+}
+
+.market-hero-info p {
+  font-size: var(--fs);
+  line-height: 1.55;
+  color: var(--stage-ink2);
+}
+
+.market-track {
+  border: 1px solid transparent;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--stage-ink);
+  font: inherit;
+}
+
+.market-track:hover {
+  background-image: var(--hover);
+}
+
+.market-track.on {
+  background: var(--sel);
+  color: var(--on-sel);
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.market-track:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.market-track-index {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink3);
+  font-variant-numeric: tabular-nums;
+}
+
+.market-track.on .market-track-index {
+  color: inherit;
+  font-weight: var(--fw-semibold);
+}
+
+.market-track-use {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink2);
+}
+
+.market-track.on .market-track-use {
+  color: inherit;
+  opacity: 0.86;
+}
+
+.market-track strong {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-medium);
+}
+
+/* ———— 用途快捷入口 ———— */
+
+.market-shortcut-pill {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-button);
+  background: var(--panel);
+  color: var(--on-surface);
+  font: inherit;
+  font-size: var(--fs);
+  font-weight: var(--fw-medium);
+}
+
+.market-shortcut-pill small {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.market-shortcut-pill:hover {
+  background-image: var(--hover);
+  border-color: var(--outline);
+}
+
+.market-shortcut-pill:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ———— 分组推荐与网格 ———— */
+
+.market-group-head h2 {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
+}
+
+/* ———— 效果卡片 ———— */
+
+.market-card-cover {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-row);
+  background: color-mix(in srgb, var(--stage) 22%, black);
+}
+
+.market-card-cover:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.market-card-placeholder {
+  color: var(--stage-ink3);
+}
+
+.market-card-play {
+  border-radius: 50%;
+  background: var(--media-scrim-play);
+  color: var(--on-media);
+}
+
+.market-card-status {
+  border-radius: var(--radius-chip);
+  background: var(--ok-container);
+  color: var(--ok);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow);
+}
+
+.market-card-status.is-other {
+  background: var(--warn-container);
+  color: var(--warn);
+}
+
+.market-card-title {
+  border: 0;
+  background: none;
+  color: var(--on-surface);
+  font: inherit;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.market-card-title:hover {
+  color: var(--primary);
+}
+
+.market-card-title:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: 4px;
+}
+
+.market-card-save {
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--on-surface-variant);
+}
+
+.market-card-save:hover {
+  background-image: var(--hover);
+  color: var(--on-surface);
+}
+
+.market-card-save.on {
+  color: var(--primary);
+}
+
+.market-card-save:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.market-card-tag {
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: var(--surface-high);
+  color: var(--on-surface-variant);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.market-card-tag.is-use {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-weight: var(--fw-medium);
+}
+
+.market-card-tag:hover {
+  background-image: var(--hover);
+}
+
+.market-card-tag:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ———— 浏览页 / 收藏页 ———— */
+
+.market-results-title h2 {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
+}
+
+.market-results-count {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.market-active-bar {
+  border-radius: var(--radius-row);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.market-active-chip {
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: var(--sel);
+  color: var(--on-sel);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.market-active-chip:hover {
+  background-image: var(--hover);
+}
+
+.market-active-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.market-filter-rail {
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.market-filter-rail-head h3 {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.market-filter-group {
+  border-top: 1px solid var(--line);
+}
+
+.market-filter-group:first-child {
+  border-top: 0;
+}
+
+.market-filter-group h4 {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--on-surface-variant);
+}
+
+.market-filter-more-btn {
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.market-filter-more-btn:hover {
+  background-image: var(--hover);
+}
+
+.market-filter-option {
+  border: 0;
+  border-radius: var(--radius-field);
+  background: transparent;
+  color: var(--on-surface);
+  font: inherit;
+  font-size: var(--fs);
+}
+
+.market-filter-option small {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.market-filter-option:hover {
+  background-image: var(--hover);
+}
+
+.market-filter-option.on {
+  background: var(--sel);
+  color: var(--on-sel);
+  font-weight: var(--fw-semibold);
+}
+
+.market-filter-option.on small {
+  color: inherit;
+}
+
+.market-filter-option:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.market-facet-chip {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-chip);
+  background: var(--surface-low);
+  color: var(--on-surface);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.market-facet-chip small {
+  font-size: var(--fs-xs);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.market-facet-chip:hover {
+  background-image: var(--hover);
+}
+
+.market-facet-chip.on {
+  border-color: transparent;
+  background: var(--sel);
+  color: var(--on-sel);
+  font-weight: var(--fw-semibold);
+}
+
+.market-facet-chip.on small {
+  color: inherit;
+}
+
+.market-facet-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.market-filter-details {
+  border-top: 1px solid var(--line);
+}
+
+.market-filter-details > summary {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--on-surface-variant);
+}
+
+.market-filter-subgroup h5 {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--on-surface-variant);
+}
+
+.market-filter-check-label small {
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ———— 窄屏筛选抽屉 ———— */
+.market-sheet-footer {
+  border-top: 1px solid var(--line);
+  background: var(--dialog);
+}
+
+/* ———— 空态与错误态 ———— */
+.market-empty,
+.market-error-state {
+  color: var(--on-surface-variant);
+}
+
+.market-empty > .ic {
+  opacity: 0.65;
+}
+
+.market-empty h3 {
+  font-size: var(--fs-title);
+  color: var(--on-surface);
+}
+
+.market-empty p {
+  font-size: var(--fs);
+  line-height: 1.55;
+}
+
+/* ———— 详情对话框与深链安装对话框共用样式 ———— */
+
+.market-detail-dialog .dhead {
+  border-bottom: 1px solid var(--line);
+}
+
+.market-detail-dialog .dfoot {
+  border-top: 1px solid var(--line);
+}
+
+.market-detail-stage {
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--stage-line);
+  background: var(--stage);
+}
+
+.market-detail-frame {
+  border-radius: var(--radius-field);
+  background: color-mix(in srgb, var(--stage) 15%, black);
+}
+
+.market-detail-frame[data-transparent] {
+  background: repeating-conic-gradient(var(--stage-high) 0% 25%, var(--stage-line) 0% 50%) 0 0 / 20px 20px;
+}
+
+.market-detail-info p {
+  font-size: var(--fs);
+  line-height: 1.65;
+}
+
+.market-detail-meta {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+
+.market-detail-specs {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+}
+
+.market-detail-specs-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--on-surface);
+  font: inherit;
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+}
+
+.market-detail-specs-toggle:hover {
+  background-image: var(--hover);
+}
+
+.market-detail-specs-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+
+.market-detail-specs-toggle .ic {
+  color: var(--on-surface-variant);
+}
+
+.market-detail-specs-meta {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.market-detail-extra {
+  border-top: 1px solid var(--line);
+}
+
+.market-detail-similar {
+  border-top: 1px solid var(--line);
+}
+
+.market-detail-similar h3 {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+@media (max-width: 900px) {
+  .market-detail-dialog {
+    border-radius: 0;
+  }
+}
+
+.market-facts {
+  font-size: var(--fs-sm);
+}
+
+.market-facts dt {
+  color: var(--on-surface-variant);
+}
+
+.market-install-summary h3 {
+  font-size: var(--fs-lg);
+}
+
+.market-install-dialog .market-facts {
+  border-radius: var(--radius-field);
+  background: var(--dialog-field);
+}
+
+.note.market-source-warning {
+  border-radius: var(--radius-field);
+  background: var(--warn-container);
+  color: var(--on-surface);
+}

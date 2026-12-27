@@ -9,6 +9,48 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 public sealed class ContentCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
+    public async Task HTTP快门在工程创建设置读取原子更新与撤销时保持一致()
+    {
+        await using Fixture f = await Fixture.Create();
+        var custom = new MotionBlurSettingsDto(true, 210.5, 12, "Uniform");
+        var defaults = new MotionBlurSettingsDto(false, 180, 8, "Uniform");
+        const string sessions = "/api/v1/project-sessions";
+        async Task<MotionBlurSettingsDto> Read(string id, string revision) =>
+            (await f.Http.GetFromJsonAsync<ProjectSettingsResponse>($"{sessions}/{id}/settings?expectedRevision={revision}", Json))!.MotionBlur;
+        Assert.Equal(defaults, await Read(f.Project.ProjectSessionId, "0"));
+        using var created = await f.Http.PostAsJsonAsync(sessions,
+            new CreateProjectSessionRequest("motion", Composition: new(MotionBlur: custom), Metadata: f.Metadata()), Json);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var summary = (await created.Content.ReadFromJsonAsync<ProjectSessionSummaryResponse>(Json))!;
+        Assert.Equal(39, summary.SchemaVersion);
+        Assert.Equal(custom, await Read(summary.ProjectSessionId, "0"));
+        using var invalid = await f.Http.PostAsJsonAsync(sessions, new CreateProjectSessionRequest("invalid",
+            Composition: new(MotionBlur: custom with { SampleCount = 17 }), Metadata: f.Metadata()), Json);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var command = JsonSerializer.Serialize<ProjectCommandDto>(new SetMotionBlurCommandDto(custom), Json);
+        using var update = await PostRawEditing(f, "0", command);
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.Equal(custom, await Read(f.Project.ProjectSessionId, "1"));
+        using var undo = await PostRawEditing(f, "1", """{"type":"history.undo"}""");
+        Assert.Equal(HttpStatusCode.OK, undo.StatusCode);
+        Assert.Equal(defaults, await Read(f.Project.ProjectSessionId, "2"));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"enabled":true}""")]
+    [InlineData("""{"enabled":true,"sampleCount":8,"shutterAngle":180,"samplePattern":"Uniform","other":0}""")]
+    [InlineData("""{"enabled":true,"sampleCount":8,"shutterAngle":-1,"samplePattern":"Uniform"}""")]
+    [InlineData("""{"enabled":false,"sampleCount":8,"shutterAngle":180,"samplePattern":"other"}""")]
+    public async Task HTTP拒绝非法快门且不增加修订(string value)
+    {
+        await using Fixture f = await Fixture.Create();
+        using var response = await PostRawEditing(f, "0", $$"""{"type":"composition.setMotionBlur","motionBlur":{{value}}}""");
+        await Error(response, HttpStatusCode.BadRequest, BackendErrorCode.InvalidRequest);
+        Assert.Equal("0", (await f.Projects.ReadHistoryAsync(f.Client.ClientId, f.Project.ProjectSessionId))!.ProjectRevision);
+    }
+
+    [Fact]
     public async Task HTTP十一内容设置命令真实读模型反馈及撤销重做保持一致()
     {
         await using Fixture f = await Fixture.Create();

@@ -27,6 +27,9 @@ async function runDelayedRubyNudgeScenario(commandDelayMs: number, windowDelayMs
   let segStart = 200_000;
   let segEnd = 300_000;
   const submittedRanges: Array<{ startUs: string; endUs: string }> = [];
+  // 并行跑整套测试时渲染有可能超过 50 ms。等第二次点击确实发生后才允许首个响应返回。
+  let releaseCommand!: () => void;
+  const secondClick = new Promise<void>((resolve) => { releaseCommand = resolve; });
   let releaseWindow: (() => void) | undefined;
   let windowEnteredResolve: (() => void) | undefined;
   const firstRefreshEntered = new Promise<void>((resolve) => {
@@ -128,6 +131,7 @@ async function runDelayedRubyNudgeScenario(commandDelayMs: number, windowDelayMs
     if (commandDelayMs > 0) {
       await new Promise((r) => setTimeout(r, commandDelayMs));
     }
+    await secondClick;
     if (body.command.type === 'lyrics.setRubySegmentTime') {
       submittedRanges.push({ startUs: body.command.startUs, endUs: body.command.endUs });
       const nextStart = Number(body.command.startUs);
@@ -214,11 +218,12 @@ async function runDelayedRubyNudgeScenario(commandDelayMs: number, windowDelayMs
   });
   expect(session.state.pendingCommands).toBe(1);
 
-  // 1) 在命令执行中（< 65ms）快速再点一次：必须被同步互斥拦截
+  // 1) 在命令执行中快速再点一次：必须被同步互斥拦截
   await act(async () => {
     await new Promise((r) => setTimeout(r, Math.min(25, Math.floor(commandDelayMs / 2))));
     expect(session.state.pendingCommands).toBe(1);
     getLaterButton().click();
+    releaseCommand();
   });
 
   // 2) 等待命令返回并进入 /lyrics/window 回读期（pendingCommands === 0 && syncing === true）再点一次：也必须被拦截

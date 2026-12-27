@@ -1,5 +1,5 @@
 // 桌面版冒烟：在真实 Electron 窗口里走一遍 GPU 共享纹理预览的功能（只看对不对，不测帧率）。
-// 默认自己启动一个独立会话（--session-name desktop-smoke，独立的后端 profile 与 Electron profile），用 CDP 操作页面，
+// 默认每次启动独立会话（独立的后端 profile 与 Electron profile），用 CDP 操作页面，
 // 最后关窗，检查启动器正常退出、私有启动文件已删除。--attach <CDP 端口> 时连到已经开着的验收会话，不关窗。
 // 每帧有没有 CPU 回读由主进程逐帧把关（帧元数据里 cpuPixelReadbacks 不是 0 就整个退出），这里再汇总一次。
 // 检查画面内容时会在页面里读 canvas 像素，这只是冒烟里的正确性取样，不属于正式预览路径。
@@ -20,7 +20,9 @@ const { appRuntimePaths } = require('../desktop/runtime/app-paths.cjs');
 
 const ROOT = resolve(import.meta.dirname, '..');
 const { values } = parseArgs({ options: { attach: { type: 'string' }, port: { type: 'string', default: '5193' }, 'cdp-port': { type: 'string', default: '9251' } } });
-const out = join(ROOT, '.local/desktop-smoke', new Date().toISOString().replaceAll(/[^0-9TZ]/g, ''));
+const runId = new Date().toISOString().replaceAll(/[^0-9TZ]/g, '').toLowerCase();
+const out = join(ROOT, '.local/desktop-smoke', runId);
+const projectName = `桌面版冒烟-${runId}`;
 await mkdir(out, { recursive: true, mode: 0o700 });
 
 let passed = 0;
@@ -55,7 +57,15 @@ const previewState = `(async () => {
 const readState = (page) => page.eval(previewState);
 const title = `(document.querySelector('.preview-panel .preview-title .pane-title-text')?.textContent ?? '')`;
 const gpuCanvas = `document.querySelector('canvas#mako-gpu-preview')`;
-const playhead = `(document.querySelector('.transport-time span')?.textContent ?? '')`;
+const playhead = `(document.querySelector('.transport .transport-time-cur')?.textContent ?? '')`;
+
+async function seekPaused(page, fraction) {
+  const before = await page.eval(playhead);
+  const point = await page.eval(`(() => { const r = document.querySelector('canvas[aria-label="时间轴"]').getBoundingClientRect(); return { x: r.x + r.width * ${fraction}, y: r.y + 8 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: 1 });
+  await page.waitFor(`${playhead} !== ${JSON.stringify(before)} && ${title}.endsWith(${playhead})`, '画面时刻等于播放头', 30_000);
+  return page.eval(playhead);
+}
 
 /** 极简 PNG 解码器（支持 8-bit RGB/RGBA），用于从 CDP 实际合成截图采样 WebGL2 / 2D 画布像素。 */
 function decodePng(buffer) {
@@ -166,12 +176,18 @@ async function screenshot(page, name) {
 
 let launcher, log = '';
 async function launch() {
+  const env = { ...process.env, MAKO_APP_SHUTDOWN_STDIN: '1' };
+  // Electron 默认把工程写进系统文档目录。只给本次 Linux 子进程指定独立的 XDG 文档位置。
+  if (process.platform === 'linux') {
+    env.XDG_CONFIG_HOME = out;
+    await writeFile(join(out, 'user-dirs.dirs'), `XDG_DOCUMENTS_DIR=${JSON.stringify(out)}\n`);
+  }
   launcher = spawn(
     process.execPath,
-    [join(ROOT, 'scripts/app.mjs'), 'desktop', '--session-name', 'desktop-smoke', '--port', values.port, '--cdp-port', values['cdp-port']],
+    [join(ROOT, 'scripts/app.mjs'), 'desktop', '--session-name', `desktop-smoke-${runId}`, '--port', values.port, '--cdp-port', values['cdp-port']],
     {
       cwd: ROOT,
-      env: { ...process.env, MAKO_APP_SHUTDOWN_STDIN: '1' },
+      env,
       stdio: ['pipe', 'pipe', 'pipe'],
     },
   );
@@ -193,7 +209,11 @@ async function main() {
     check(await page.eval(`!!window.makoDesktopPreview && document.title === 'MakoKara Generator'`), '桌面窗口加载编辑器，页面里有 GPU 预览桥');
     if (await page.eval(shell.projectOpen)) await shell.closeProject(page);
 
-    await shell.newProject(page, { ...files, name: '桌面版冒烟' });
+    if (!values.attach && process.platform === 'linux') {
+      const { directory } = await page.eval(`window.makoDesktopFiles.suggestSaveLocation({ defaultName: ${JSON.stringify(projectName)} })`);
+      assert.equal(directory, out, '冒烟工程必须保存到本次测试目录');
+    }
+    await shell.newProject(page, { ...files, name: projectName });
     await page.waitFor(`document.querySelector('.transport .play') && !document.querySelector('.transport .play').disabled`, '音频就绪', 60_000);
     check(true, '新建工程（音频 6 秒、歌词 3 行），播放器就绪');
 
@@ -225,11 +245,7 @@ async function main() {
 
     // 暂停后拖动：画面停在播放头的时刻
     await wait(500);
-    const beforeSeek = await page.eval(playhead);
-    const point = await page.eval(`(() => { const r = document.querySelector('canvas[aria-label="时间轴"]').getBoundingClientRect(); return { x: r.x + r.width * 0.15, y: r.y + 8 }; })()`);
-    for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: 1 });
-    await page.waitFor(`${playhead} !== ${JSON.stringify(beforeSeek)} && ${title}.endsWith(${playhead})`, '画面时刻等于播放头', 30_000);
-    const seekText = await page.eval(playhead);
+    const seekText = await seekPaused(page, 0.15);
     check(seekText !== '' && (await page.eval(title)).endsWith(seekText), `暂停时拖动播放头到 ${seekText}，画面跟到同一时刻`);
 
     // 编辑：改背景色，流换成新修订的输入，画面跟着变
@@ -259,11 +275,13 @@ async function main() {
       `规格换成 ${label} 后同一条流换代并出帧`);
     }
 
-    // 切页：编排页也走连续预览；歌词页没有预览，流关掉；回外观页重新出帧
-    const beforeOrch = (await readState(page)).drawn;
+    // 暂停时外观和编排共享画布，切页本身无需重绘。切换后主动定位，再验证同一条流出了新帧。
+    const beforeOrch = await readState(page);
     await shell.goto(page, 'orchestration');
-    state = await waitFrames(page, beforeOrch, '编排页', expectedGpuPrefix);
-    check(!!state.active, '编排页的成片预览也走连续预览流并出帧');
+    await page.waitFor(`!!document.querySelector('.orchestration canvas#mako-gpu-preview') && ${title}.endsWith(${JSON.stringify(seekText)})`, '编排页保留暂停画面');
+    const orchTime = await seekPaused(page, 0.4);
+    state = await waitFrames(page, beforeOrch.drawn, '编排页', expectedGpuPrefix);
+    check(state.active.streamId === beforeOrch.active.streamId, `编排页复用连续预览流，定位到 ${orchTime} 后出帧`);
     await screenshot(page, '3-orchestration-gpu');
     await ui.click(page, 'button', '布局参考', { scope: '.canvasbar' });
     await ui.click(page, 'button', '时间预览', { scope: '.canvasbar' });

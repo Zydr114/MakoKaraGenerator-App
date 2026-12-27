@@ -25,17 +25,6 @@ public sealed partial class TextOutput
         catch (Exception error) { _graphFailure = ExceptionDispatchInfo.Capture(error); throw; }
     }
 
-    // Shared with Fill/Stroke replacement. Charge before publishing every write,
-    // including values that a later replacement removes from the final scope.
-    private void WriteMaterialReplacement(Action action)
-    {
-        RequireOpen();
-        try
-        {
-            action();
-        }
-        catch (Exception error) { _graphFailure = ExceptionDispatchInfo.Capture(error); throw; }
-    }
 }
 
 public abstract partial record TextWrite

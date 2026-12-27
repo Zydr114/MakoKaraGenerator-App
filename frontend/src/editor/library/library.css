@@ -23,8 +23,15 @@
   white-space: nowrap;
 }
 .retbar .retbar-problem {
-  flex: none;
+  min-width: 0;
+  max-width: 40%;
   color: var(--error);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.retbar .btn {
+  flex: none;
 }
 .retbar .btn.icon {
   color: inherit;
@@ -1251,7 +1258,7 @@
 }
 .prm {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 84px 28px;
+  grid-template-columns: var(--param-label-width, 64px) minmax(0, 1fr) 84px 28px;
   gap: 2px 8px;
   align-items: center;
   min-height: 32px;
@@ -1592,6 +1599,28 @@
   padding-left: 16px;
 }
 
+.draft-config {
+  --param-label-width: 84px;
+}
+.draft-config .prm-lbl {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 多组曲线会撑高遮罩的隐式网格行。只滚动候选配置，并在底部给保存修订的消息条留出空间。 */
+.dialog.draft-adoption-dialog {
+  max-height: calc(100dvh - 152px);
+}
+.draft-adoption-dialog .adoption-revisions {
+  display: block;
+  color: var(--on-surface);
+  font-weight: var(--fw-medium);
+}
+.draft-adoption-dialog .dfoot {
+  flex: none;
+  flex-wrap: wrap;
+}
+
 /* 源码页签：左边文件与修订，右边编辑器与编译结果；面板临时加宽 */
 .pbody[data-tab='source'] {
   overflow: hidden;
@@ -1685,21 +1714,21 @@
   background: var(--sel);
   color: var(--on-sel);
 }
+/* 12 位修订号独占首行，状态和三项操作并排放在下一行。 */
 .rev-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+  display: contents;
 }
 .rev-text b {
+  grid-column: 1 / -1;
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
 }
 .rev-text span {
+  min-width: 0;
   font-size: var(--fs-xs);
   color: var(--on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .rev.shown .rev-text span,
 .rev.shown .btn.icon {
@@ -1724,9 +1753,11 @@
   min-height: 32px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
 }
 .srcbar-file {
+  flex: 1 1 80px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1735,16 +1766,10 @@
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
 }
-.srcbar-file {
-  flex: none;
-  max-width: 40%;
-}
 .srcbar .source-shown {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  order: 1;
+  flex: 0 0 100%;
+  overflow-wrap: anywhere;
 }
 .source-editor-frame {
   flex: 1;
@@ -2060,4 +2085,8 @@
 .expression-color > .style-expression-editor, .expression-color > .expression-loading { grid-column: 1 / -1; }
 @container (max-width: 230px) {
   .expression-color > .expression-mode, .expression-color > .color-input { grid-column: 1 / -1; }
+}
+/* 带标签的填充色与回退色还要放下色块和 #rrggbbaa。无标签的辉光等保留紧凑布局。 */
+@container (max-width: 384px) {
+  .template-detail .expression-color:has(> .color-input:is(.side, .inside)) > * { grid-column: 1 / -1; }
 }

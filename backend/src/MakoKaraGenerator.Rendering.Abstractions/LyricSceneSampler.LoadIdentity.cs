@@ -83,6 +83,7 @@ public static partial class LyricSceneSampler
                 while (low < high)
                 { int mid = low + (high - low) / 2; if (starts[mid] <= timeUs) low = mid + 1; else high = mid; }
                 if (low == 0) throw new PreparedFrameException("InvalidPresentationIndex", "源装载在首次揭示之前出现。");
+                line = line with { LoadStartUs = starts[low - 1] };
                 return low == 1 ? line : line with { BindingId = line.BindingId + "/reload/" + starts[low - 1].ToString(CultureInfo.InvariantCulture) };
             })];
     }

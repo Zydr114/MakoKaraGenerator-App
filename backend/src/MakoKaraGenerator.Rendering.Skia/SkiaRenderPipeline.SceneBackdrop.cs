@@ -46,10 +46,10 @@ public sealed partial class SkiaRenderPipeline
                     foreach (var batch in _prepared.OverlayBatches)
                     {
                         _request.CancellationToken.ThrowIfCancellationRequested();
-                        if (batch.Layer != OverlayLayer.BehindText || excluded is not null && batch.InstanceId == excluded) continue;
+                        if (!SkiaOverlayRenderer.IsGlobal(batch, OverlayLayer.BehindText) || excluded is not null && batch.InstanceId == excluded) continue;
                         if (batch.ItemCount == 0) continue;
                         // A -> B -> A remains in original order. Charge actual
-                        // replay primitives/points for all six closed kinds.
+                        // replay primitives/points for all closed kinds.
                         SkiaOverlayRenderer.OverlayOperation(_prepared, batch, "BackdropReplay", () =>
                         {
                             work.Replay(batch); work.Pass();
@@ -68,13 +68,13 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private SceneBackdropFrame? CaptureSceneBackdrop(SKSurface main, RenderRequest request,
-        ImageSurfaceBudgetFrame resources, SkiaOverlayRenderer.SvgRenderWorkBudget svgWork)
+        ImageSurfaceBudgetFrame resources, SkiaOverlayRenderer.SvgRenderWorkBudget svgWork, GroupCompositionBudget? sharedWork)
     {
         SceneEffectOwner? owner = FindSceneBackdropOwner(request);
         if (owner is null) return null;
         try
         {
-            var work = new GroupCompositionBudget();
+            var work = sharedWork ?? new GroupCompositionBudget();
             var composition = request.Project.Composition;
             using var state = new ImageObjectState(new(0, 0, composition.CanvasWidth, composition.CanvasHeight), _surfaceBudget.Limits, resources);
             var passLease = resources.BeginScenePassBudget(() => work.Pass());
@@ -99,7 +99,7 @@ public sealed partial class SkiaRenderPipeline
         if (request.PreparedFrame is not { } prepared) return null;
         if (prepared.ImageEffects.FirstOrDefault(value => value.Binding.Target is ImageEffectTarget.Group) is { } group)
             return new(group);
-        var overlayOwners = prepared.OverlayBatches.Where(value => value.Layer == OverlayLayer.BehindText && value.ItemCount > 0)
+        var overlayOwners = prepared.OverlayBatches.Where(value => SkiaOverlayRenderer.IsGlobal(value, OverlayLayer.BehindText) && value.ItemCount > 0)
             .Select(value => value.InstanceId).ToHashSet();
         foreach (var binding in prepared.ImageEffects.Where(value => overlayOwners.Contains(value.InstanceId)))
         {
@@ -109,6 +109,7 @@ public sealed partial class SkiaRenderPipeline
                 var program = _imageEffects!.GetProgram(binding.Binding.Graph);
                 var context = CompositionContext(request, program.Bounds) with
                     { Parameters = binding.Binding.Parameters, Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+                context = BindObjectCoordinates(request, context, program.Graph.Plan, CaptureTarget(binding.Binding.Target), binding.InstanceId);
                 program.Graph.ValidateFrameBindings(context, request.CancellationToken);
                 if (program.Graph.ActiveInputs(context).Any(value => SelectedInputSource(value, context.Parameters) == GraphInputSource.BackdropBelow)) return owner;
             }
@@ -116,7 +117,7 @@ public sealed partial class SkiaRenderPipeline
             catch (EffectFailureException) { throw; }
             catch (Exception error) { throw SceneOwnerFailure(owner, owner.Stage, request.TimeUs, SceneBackdropCode(error), error); }
         }
-        foreach (var binding in prepared.Materials.Select(ObjectMaterialBinding.From).Concat(prepared.BaseMaterials.Select(ObjectMaterialBinding.From)))
+        foreach (var binding in PackageMaterials(prepared))
         {
             if (binding.Owner is not PreparedMaterialOwner.Script script || !overlayOwners.Contains(script.InstanceId)) continue;
             var owner = new SceneEffectOwner(binding.Owner, "RenderMaterials", binding.TextTarget);
@@ -124,6 +125,7 @@ public sealed partial class SkiaRenderPipeline
             {
                 var program = _imageEffects!.GetMaterial(binding.Material.Handle);
                 var context = CompositionContext(request, program.Bounds) with { Parameters = binding.Material.Parameters, Uniforms = binding.Material.Uniforms };
+                context = BindObjectCoordinates(request, context, program.Graph.Plan, binding.CaptureTarget, script.InstanceId);
                 program.Graph.ValidateFrameBindings(context, request.CancellationToken);
                 // Keep whole-material transparent fallback and its original producer.
                 if (context.Transparent && program.Graph.ActiveInputs(context with { Transparent = false })

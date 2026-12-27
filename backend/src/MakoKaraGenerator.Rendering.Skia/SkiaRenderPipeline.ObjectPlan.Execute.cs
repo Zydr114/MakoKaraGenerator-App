@@ -25,19 +25,30 @@ public sealed partial class SkiaRenderPipeline
     }
 
     /// <summary>画一个对象：没有图、材质且不在组合导出中时原样绘制，否则先建计划再执行。</summary>
-    private void DrawSceneObject(ImageSceneRun run, SKSurface main, SceneDrawItem item, ImageObjectState? export = null, SceneCompositionPrefix? outsidePrefix = null)
+    private void DrawObjectCore(ImageSceneRun run, SKSurface main, SceneDrawItem item, ImageObjectState? export = null, SceneCompositionPrefix? outsidePrefix = null)
     {
         var request = run.Request;
         request.CancellationToken.ThrowIfCancellationRequested();
         var (bindings, materials) = run.Plan.Objects[item];
-        if (bindings.Length == 0 && materials.Length == 0 && export is null) { DrawOriginalObject(run, main, item); return; }
+        var middle = run.Plan.Objects[item].Visuals?.Middle;
+        var layers = run.Plan.Objects[item].Layers;
+        var replacements = run.Plan.Objects[item].Replacements;
+        if (bindings.Length == 0 && materials.Length == 0 && layers.Length == 0 && export is null
+            && middle is not { Count: > 0 } && replacements is null) { DrawOriginalObject(run, main, item); return; }
         run.Consumed.UnionWith(bindings); run.MaterialConsumed.UnionWith(materials);
         ObjectOwnerCell owner = new(bindings.Length > 0 ? new(bindings[0]) : materials.Length > 0
-            ? new(materials[0].Owner, "RenderMaterials", materials[0].TextTarget) : export!.CompositionOwner!);
+            ? new(materials[0].Owner, "RenderMaterials", materials[0].TextTarget) : layers.Length > 0
+            ? new(layers[0].Owner, "RenderMaterials", layers[0].Write.Target) : export?.CompositionOwner
+            ?? replacements?.Entries[0].Owner ?? VisualOwner(request, middle![0]));
         try
         {
             var plan = BuildObjectPlan(run, item, bindings, materials, export, owner);
             owner.Value = plan.ExecutionOwner;
+            if (replacements is not null)
+            {
+                plan = IncludeReplacementBounds(run, plan, replacements, export);
+                run.Resources.ReplacedUnits = replacements.Mask;
+            }
             ExecuteObjectPlan(run, main, plan, export, outsidePrefix, owner);
         }
         catch (OperationCanceledException) { throw; }
@@ -51,6 +62,7 @@ public sealed partial class SkiaRenderPipeline
                 _ => "SceneImageCompositionFailed" };
             throw SceneOwnerFailure(owner.Value, owner.Value.Stage, request.TimeUs, code, error);
         }
+        finally { run.Resources.ReplacedUnits = null; }
     }
 
     private void DrawOriginalObject(ImageSceneRun run, SKSurface main, SceneDrawItem item)
@@ -64,7 +76,7 @@ public sealed partial class SkiaRenderPipeline
 
     /// <summary>照计划分配、捕获、执行并合成一个对象；不再做任何「画什么、多大、什么顺序」的决定。</summary>
     private void ExecuteObjectPlan(ImageSceneRun run, SKSurface main, ObjectRenderPlan plan, ImageObjectState? export,
-        SceneCompositionPrefix? outsidePrefix, ObjectOwnerCell owner)
+        SceneCompositionPrefix? outsidePrefix, ObjectOwnerCell owner, Action<SkiaGraphSurface, double>? capture = null)
     {
         var request = run.Request; var resources = run.Resources; var item = plan.Item; var bounds = plan.WorkBounds;
         using var state = new ImageObjectState(bounds, _surfaceBudget.Limits, resources)
@@ -79,6 +91,8 @@ public sealed partial class SkiaRenderPipeline
         using var baseGlowPartition = CreateSharedGlowPartition(request, plan, state, SceneColorPart.BaseGlow);
         using var rubyGlowPartition = CreateSharedGlowPartition(request, plan, state, SceneColorPart.RubyGlow);
         bool opacityKnown = false;
+        var replacements = capture is null ? run.Plan.Objects[item].Replacements : null;
+        if (replacements is not null) { state.Changed = true; state.Opacity = 1; }
         // 先处理整行／标记自身部件（保持层准入序），再按独立元素族流式执行「部件捕获／材质 → 该元素族图执行并立即释放旧层」，
         // 最后执行整行／标记级图；避免把所有元素族的原始部件同时留在内存里。
         AddMemberParts(plan.Target);
@@ -109,6 +123,26 @@ public sealed partial class SkiaRenderPipeline
             state.ScopeBudget?.Result();
             ApplyImageObjectBinding(request, graph.Binding, graph.Program, state, below, run.Diagnostics);
         }
+        if (capture is not null)
+        {
+            // 只读表面到此为止。保持透明底，在任意文字间插层和父组合成之前交给调用方。
+            if (state.Layers.Any(layer => !ReferenceEquals(layer.Surface, state.Empty)))
+            {
+                using var upstream = AssembleImageLayers(request, state, state.Layers, null);
+                capture(upstream, opacityKnown ? state.Opacity : 1);
+            }
+            return;
+        }
+        if (run.Plan.Objects[item].Visuals?.Middle is { Count: > 0 } middle)
+        {
+            // Order is stable. The inserted layer follows the final base stroke at this
+            // ordinal, below BaseFill and ruby. A graph-fused layer keeps its highest slot.
+            int stroke = Array.IndexOf(ColorPartOrder, SceneColorPart.BaseFill) * (plan.TokenTargets.Length + 1) - 1;
+            state.SetLayerBudget(checked(state.Layers.Count + 1));
+            var surface = state.Own(RasterVisuals(request, state, middle));
+            state.Layers.Add(new(stroke, [], surface, [], null, VisualOwner(request, middle[0])));
+            state.Changed = true;
+        }
         if (!state.Changed && !plan.ClosedExport) { DrawOriginalObject(run, main, item); return; }
         if (plan.ClosedExport) { state.SetLayerBudget(state.Layers.Count); ExportClosedImageObject(request, state, export!); return; }
 
@@ -135,10 +169,12 @@ public sealed partial class SkiaRenderPipeline
                 var band = step.Sung switch { false => sides = new(), true => sides, null => null };
                 switch (step.Kind)
                 {
-                    case ObjectPartKind.Material: AddMaterial(step, band); break;
+                    case ObjectPartKind.Material: AddMaterial(step, band, ref memberBounds); break;
                     case ObjectPartKind.KnownEmpty: AddEmpty(step, band, ref memberBounds); break;
                     default: AddOriginal(step, band, ref memberBounds); break;
                 }
+                if (step.Kind != ObjectPartKind.KnownEmpty && !step.Layers.IsEmpty)
+                    ApplyMaterialLayers(run, plan, state, step, owner, below, band, memberBounds ?? bounds);
                 if (step.Sung == false) continue;
                 if (step.Sung == true && sides?.Seen == true) MergeWipeSides(request, plan, state, step);
                 sides = null;
@@ -148,16 +184,30 @@ public sealed partial class SkiaRenderPipeline
                     strokeStart = -1;
                 }
             }
+            if (replacements is not null) AddReplacementLayers(run, plan, state, member, owner, replacements);
         }
 
-        void AddMaterial(ObjectPartStep step, WipeBandProbe? band)
+        void AddMaterial(ObjectPartStep step, WipeBandProbe? band, ref GraphRect? memberBounds)
         {
             var binding = step.Material!;
             owner.Value = new(binding.Owner, "RenderMaterials", binding.TextTarget);
             // Admit the actual additional source layer before any material input is captured.
             state.SetLayerBudget(checked(state.Layers.Count + 1));
             state.ScopeBudget?.Result();
-            var result = state.Own(ExecuteObjectMaterial(request, binding, step.MaterialProgram!, step.Part, step.Sung, state, below, band));
+            // 仅收紧最终材质产物的像素存储，输入捕获、着色器坐标与采样仍保持完整对象工作框语义。
+            var outputBounds = TightObjectRegions
+                ? (memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources))
+                : (GraphRect?)null;
+            var executed = ExecuteObjectMaterial(request, binding, step.MaterialProgram!, step.Part, step.Sung, state, below, band, outputBounds);
+            if (executed is null)
+            {
+                // 本扫字侧未绘制任何字形像素：直接复用共享空层，跳过整个作者材质图与覆盖合成。
+                state.Empty ??= state.Own(RasterSceneSurface(request, EmptySurfaceBounds(request, bounds), state.Budget, ShaderSurfaceKind.Color, resources,
+                    "CaptureSceneColorPart", static (_, _, _) => { }));
+                state.Layers.Add(new(step.Order, [new(step.Member, step.Part)], state.Empty, [], null, null));
+                return;
+            }
+            var result = state.Own(executed);
             foreach (var diagnostic in result.Diagnostics)
                 run.MaterialWarnings.Add(new(binding.Owner, binding.Material.Handle, diagnostic.InputId, diagnostic.Reason));
             SetOpacity(MaterialCommonOpacity(request, step.Member));
@@ -170,7 +220,7 @@ public sealed partial class SkiaRenderPipeline
             state.SetLayerBudget(checked(state.Layers.Count + 1));
             // 检查关闭时不为共享空表面同步读回：未发起任何部件绘制即可证明仍是初始透明；
             // 其余按非空保留独立表面，像素不变，只可能比开启时多占表面账。
-            var probe = _graphPixelChecks ? null : new CaptureDrawProbe();
+            var probe = _graphPixelChecks && capture is null && replacements is null ? null : new CaptureDrawProbe();
             var captureBounds = memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources);
             // 辉光按配方确定归属，其余部件按成员分区；存在多成员共享辉光时由整行共享辉光按精确分解拆分。
             var glowPartition = step.Kind == ObjectPartKind.Original
@@ -209,7 +259,7 @@ public sealed partial class SkiaRenderPipeline
         void AddEmpty(ObjectPartStep step, WipeBandProbe? band, ref GraphRect? memberBounds)
         {
             // 检查模式按原样部件捕获（表面与读回同原来）并核对判空条件没有漏掉样式来源；注音材质同样不执行。
-            if (_graphPixelChecks)
+            if (_graphPixelChecks && capture is null && replacements is null)
             {
                 if (!AddOriginal(step, band, ref memberBounds))
                     throw new PreparedFrameException("SceneColorPartKnownEmptyMismatch", "预判为空的对象部件实际有像素。");
@@ -278,7 +328,10 @@ public sealed partial class SkiaRenderPipeline
         SkiaGraphSurface Sum(ShaderSurfaceKind kind, IEnumerable<SkiaGraphSurface> inputs)
         {
             var surfaces = inputs.ToArray();
-            return RasterSceneSurface(request, state.Bounds, state.Budget, kind, state.Resources, "MergeStrokeRings",
+            var sumBounds = TightObjectRegions && surfaces.Length > 0
+                ? surfaces.Select(surface => surface.Descriptor.Bounds).Aggregate(Union)
+                : state.Bounds;
+            return RasterSceneSurface(request, sumBounds, state.Budget, kind, state.Resources, "MergeStrokeRings",
                 (canvas, _, _) =>
                 {
                     foreach (var surface in surfaces) DrawGraphSurface(canvas, surface, SKBlendMode.Plus);

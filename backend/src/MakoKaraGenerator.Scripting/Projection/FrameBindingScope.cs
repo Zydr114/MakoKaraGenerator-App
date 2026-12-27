@@ -89,6 +89,9 @@ public sealed class FrameBindingScope
         return binding is EffectBinding.Project || binding is EffectBinding.Node node && Inside(node, target.NodeId.Value);
     }
 
+    internal SceneLineSample GetLine(BindingId id) => _lines.TryGetValue(id.Value, out var sample) ? sample
+        : throw new PreparedFrameException("InvalidSceneBinding", "文字相位缺少实际装载。");
+
     private bool IsCurrentLine(FrameLine line, out SceneLineSample? sample)
     {
         if (!_lines.TryGetValue(line.BindingId.Value, out sample)) return false;

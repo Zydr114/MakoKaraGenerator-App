@@ -1,4 +1,4 @@
-// 合同 1.50.0 的真实 HTTP 消费（未唱辉光）：模板分配、三态继承、来源、帧 SHA 与严格版本门禁。
+// 未唱辉光的真实 HTTP 消费：模板分配、三态继承、来源、帧 SHA 与严格格式门禁。
 // 每次运行生成独立 profile；旧格式样本仅从本次保存的工程复制，所有 202 均等待终态。
 import { createHash } from 'node:crypto';
 import { cp, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -135,7 +135,7 @@ describe('直接覆盖的三态继承', () => {
     await command({ type: 'presetApplications.remove', applicationIds: [fullApplicationId] });
     await command({ type: 'styles.patch', targets: [{ kind: 'project' }], changes: [{ property: 'unsung.glow', value: glow }] });
     expect((await style()).staticHierarchy.unsung.glow).toEqual(glow);
-    expectSources(await resolved(), glowProperties, 'lyricStyle');
+    expectSources(await resolved(), glowProperties, 'styleOverride');
     const inheritedFrame = await still();
     await command({ type: 'styles.patch', targets: [target()], changes: [{ property: 'unsung.glow', value: null }] });
     expect((await style()).local).toContainEqual({ property: 'unsung.glow', value: null });
@@ -154,9 +154,14 @@ describe('直接覆盖的三态继承', () => {
     expect((await style()).local.some((change) => change.property.startsWith('unsung.glow'))).toBe(false);
     expect((await style()).staticHierarchy.unsung.glow).toEqual(glow);
     expect(await still()).toBe(inheritedFrame);
-    // 项目样式是 baseline，关闭使用 patch null；restore 仅用于覆盖层。
+    // 工程层也使用稀疏覆盖。显式关闭和恢复默认的图像相同，来源必须不同。
     await command({ type: 'styles.patch', targets: [{ kind: 'project' }], changes: [{ property: 'unsung.glow', value: null }] });
     expect((await style()).staticHierarchy.unsung.glow).toBeNull();
+    expectSources(await resolved(), ['unsung.glow'], 'styleOverride');
+    expect(await still()).toBe(unlitFrame);
+    expect((await command({ type: 'styles.restore', targets: [{ kind: 'project' }], properties: ['unsung.glow'] })).changed).toBe(true);
+    expect((await style()).staticHierarchy.unsung.glow).toBeNull();
+    expectSources(await resolved(), glowProperties, 'default');
     expect(await still()).toBe(unlitFrame);
   });
 });
@@ -172,7 +177,19 @@ async function fileHashes(directory: string, prefix = ''): Promise<Record<string
   return hashes;
 }
 
-describe('保存重开与严格版本门禁', () => {
+async function openAndCheckGlow(relative: string, expectedFrame: string): Promise<void> {
+  const reopened = await finish(await client.projects.open({ projectDirectoryHandleId: await handle(relative) }));
+  expect(reopened.state, reopened.error?.message).toBe('succeeded');
+  project = reopened.result!;
+  opened.add(id());
+  await client.projects.get(id());
+  const value = await resolved();
+  expect(value.style.unsung.glow).toEqual(glow);
+  expectSources(value, glowProperties, `presetApplications.${fullApplicationId}.snapshot.style`);
+  expect(await still()).toBe(expectedFrame);
+}
+
+describe('保存重开与严格 Schema 门禁', () => {
   it('固定模板随工程保存重开；有效辉光、来源和实际帧保持一致', async () => {
     fullApplicationId = await apply(fullTemplateId);
     const before = await still();
@@ -182,30 +199,42 @@ describe('保存重开与严格版本门禁', () => {
     expect(closed.state, closed.error?.message).toBe('succeeded');
     opened.delete(id());
     const entry = JSON.parse(await readFile(join(projectsRoot, 'current.mkgproj', 'project.json'), 'utf8'));
-    expect(entry).toMatchObject({ applicationVersion: CONTRACT_PRODUCT_VERSION, schemaVersion: 32, presetApplications: { templateSchemaVersion: 10 } });
-    expect(JSON.parse(await readFile(join(projectsRoot, 'current.mkgproj', entry.lyricsFile as string), 'utf8')).schemaVersion).toBe(20);
-    const reopened = await finish(await client.projects.open({ projectDirectoryHandleId: await handle('current.mkgproj') }));
-    expect(reopened.state, reopened.error?.message).toBe('succeeded');
-    project = reopened.result!;
-    opened.add(id());
-    await client.projects.get(id());
-    expect((await resolved()).style.unsung.glow).toEqual(glow);
-    expectSources(await resolved(), glowProperties, `presetApplications.${fullApplicationId}.snapshot.style`);
-    expect(await still()).toBe(before);
+    expect(entry).toMatchObject({ applicationVersion: CONTRACT_PRODUCT_VERSION, schemaVersion: 39, presetApplications: { templateSchemaVersion: 11 } });
+    expect(JSON.parse(await readFile(join(projectsRoot, 'current.mkgproj', entry.lyricsFile as string), 'utf8')).schemaVersion).toBe(22);
+    await openAndCheckGlow('current.mkgproj', before);
   });
 
-  it.each(['product', 'project-schema', 'lyrics-schema', 'template-schema'] as const)('旧 %s 被拒绝且整个副本的文件集合和摘要保持原样', async (variant) => {
-    const relative = `${variant}.mkgproj`;
+  it('仅程序版本较旧时仍可读取辉光和帧，关闭后整个副本的文件集合和摘要保持原样', async () => {
+    const expectedFrame = await still();
+    const relative = 'product.mkgproj';
     const directory = join(projectsRoot, relative);
     await cp(join(projectsRoot, 'current.mkgproj'), directory, { recursive: true });
     const entryFile = join(directory, 'project.json');
     const entry = JSON.parse(await readFile(entryFile, 'utf8'));
-    if (variant === 'product') entry.applicationVersion = '0.109.0';
-    if (variant === 'project-schema') entry.schemaVersion = 30;
-    if (variant === 'template-schema') entry.presetApplications.templateSchemaVersion = 8;
+    entry.applicationVersion = '0.109.0';
+    await writeFile(entryFile, JSON.stringify(entry));
+    const before = await fileHashes(directory);
+    await openAndCheckGlow(relative, expectedFrame);
+    const closed = await finish(await client.projects.close(id(), { policy: 'requireClean' }));
+    expect(closed.state, closed.error?.message).toBe('succeeded');
+    opened.delete(id());
+    expect(await fileHashes(directory)).toEqual(before);
+  });
+
+  it.each([
+    ['project-schema', 30], ['lyrics-schema', 18], ['template-schema', 8],
+    ['project-schema', 38], ['project-schema', 40], ['lyrics-schema', 23], ['template-schema', 12],
+  ] as const)('%s 版本 %i 被拒绝且整个副本的文件集合和摘要保持原样', async (variant, version) => {
+    const relative = `${variant}-${version}.mkgproj`;
+    const directory = join(projectsRoot, relative);
+    await cp(join(projectsRoot, 'current.mkgproj'), directory, { recursive: true });
+    const entryFile = join(directory, 'project.json');
+    const entry = JSON.parse(await readFile(entryFile, 'utf8'));
+    if (variant === 'project-schema') entry.schemaVersion = version;
+    if (variant === 'template-schema') entry.presetApplications.templateSchemaVersion = version;
     if (variant === 'lyrics-schema') {
       const lyrics = JSON.parse(await readFile(join(directory, entry.lyricsFile as string), 'utf8'));
-      lyrics.schemaVersion = 18;
+      lyrics.schemaVersion = version;
       const bytes = Buffer.from(JSON.stringify(lyrics));
       entry.lyricsFile = `data/lyrics/${sha(bytes)}.json`;
       await writeFile(join(directory, entry.lyricsFile as string), bytes);

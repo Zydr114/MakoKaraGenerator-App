@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
+import { timingKeyLabels } from '../lyrics/timing-keymap';
+import { loadTimingPreferences, type TimingActionId } from '../phonetics/timing-preferences';
 import { marketSourcesStore } from '../market/market-sources';
 import { errorText } from '../session/editor-session';
 import { buildScheme, DEFAULT_SEED, normalizeSeed } from '../theme/scheme';
@@ -40,19 +42,36 @@ const STRENGTHS = [
   { value: 'vivid', label: '鲜明' },
 ] as const;
 
-/** 快捷键清单（整体设计 §4.5）。 */
-const SHORTCUTS: readonly { keys: string[][]; action: string; scope: string }[] = [
-  { keys: [['Ctrl', 'Z']], action: '撤销', scope: '工程页作用于工程；样式库作用于当前草稿' },
-  { keys: [['Ctrl', 'Shift', 'Z'], ['Ctrl', 'Y']], action: '重做', scope: '工程页作用于工程；样式库作用于当前草稿' },
-  { keys: [['Ctrl', 'S']], action: '保存：工程页保存工程，样式库保存模板', scope: '全局' },
-  { keys: [['空格']], action: '播放／暂停', scope: '歌词、编排、外观' },
-  { keys: [['←'], ['→'], ['↑'], ['↓']], action: '选上一个／下一个文本单元或行', scope: '歌词、外观' },
-  { keys: [['Alt', '←'], ['Alt', '→']], action: '所选文本单元按帧微调', scope: '歌词' },
-  { keys: [['按住 J']], action: '打点：按下记起点，松开记终点并前进', scope: '歌词页打点模式' },
-  { keys: [['Delete']], action: '歌词页清除文本单元时间；编排页删除所选对象', scope: '歌词、编排' },
-  { keys: [['方向键'], ['Shift', '方向键']], action: '画布聚焦时，所选容器移动 1 px；加 Shift 移动 10 px', scope: '编排' },
-  { keys: [['Esc']], action: '撤回输入、取消拖动、关闭弹层', scope: '全局' },
-];
+function currentShortcuts() {
+  const prefs = loadTimingPreferences();
+  const keys = (...actions: TimingActionId[]) => actions.flatMap(action =>
+    timingKeyLabels(action, prefs.keymapOverrides).map(binding => binding.split('+')));
+  return [
+    { keys: [['Ctrl', 'Z']], action: '撤销', scope: '工程页作用于工程，样式库作用于当前草稿' },
+    { keys: [['Ctrl', 'Shift', 'Z'], ['Ctrl', 'Y']], action: '重做', scope: '工程页作用于工程，样式库作用于当前草稿' },
+    { keys: [['Ctrl', 'S']], action: '保存', scope: '工程页保存工程，样式库保存模板' },
+    { keys: keys('togglePlay'), action: '播放／暂停', scope: '歌词' },
+    { keys: keys('strikeBeat'), action: '按一下打一拍', scope: prefs.holdToClose
+      ? `歌词打轴 · 长按超过 ${prefs.holdThresholdMs} ms 后松开可收尾` : '歌词打轴 · 已关闭长按收尾' },
+    { keys: keys('closeBeat'), action: '收尾', scope: '歌词打轴' },
+    { keys: keys('undoBeat'), action: '撤回一拍', scope: '歌词打轴' },
+    { keys: keys('clearLineTiming'), action: '清除本行全部时间', scope: '歌词打轴' },
+    { keys: keys('prevBeat', 'nextBeat'), action: '上一拍／下一拍', scope: '歌词打轴' },
+    { keys: keys('prevLine', 'nextLine'), action: '上一行／下一行', scope: '歌词打轴、编辑' },
+    { keys: keys('openRubyPopover'), action: '编辑注音', scope: '歌词打轴、编辑' },
+    { keys: keys('speedDown', 'speedUp'), action: '减速／加速', scope: '歌词打轴、编辑 · 按住 Shift 每次调 5%' },
+    { keys: keys('seekBack', 'seekForward'), action: '快退 2 秒／快进 3 秒', scope: '歌词打轴、编辑' },
+    { keys: keys('prevToken', 'nextToken'), action: '上一个／下一个文本单元', scope: '歌词编辑' },
+    { keys: keys('closeBeat'), action: '切换停顿标记', scope: '歌词编辑' },
+    { keys: [['Alt', '←'], ['Alt', '→']], action: '所选文本单元按帧微调', scope: '歌词编辑' },
+    { keys: [['Backspace'], ['Delete']], action: '清除选中时间', scope: '歌词编辑' },
+    { keys: [['空格']], action: '播放／暂停', scope: '编排、外观' },
+    { keys: [['←'], ['→'], ['↑'], ['↓']], action: '选择文本单元或行', scope: '外观' },
+    { keys: [['Delete']], action: '删除所选对象', scope: '编排' },
+    { keys: [['方向键'], ['Shift', '方向键']], action: '画布聚焦时，所选容器移动 1 px，加 Shift 移动 10 px', scope: '编排' },
+    { keys: [['Esc']], action: '撤回输入、取消拖动、关闭弹层', scope: '全局' },
+  ];
+}
 
 export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
 
@@ -282,13 +301,14 @@ function Role(props: { color: string; name: string; use: string }) {
 }
 
 function Shortcuts() {
+  const shortcuts = currentShortcuts();
   return (
     <section className="sset">
-      <p>焦点在文字输入框里时，快捷键都让给输入框。</p>
+      <p>在歌词页的“打轴设置”中可自定义打拍、收尾、撤回和播放键。输入文字时，按键用于输入。</p>
       <table className="shortcuts">
         <tbody>
-          {SHORTCUTS.map((s) => (
-            <tr key={s.action}>
+          {shortcuts.map((s) => (
+            <tr key={s.scope + s.action}>
               <th scope="row">
                 {s.keys.map((combo, i) => (
                   <span key={i} className="combo">

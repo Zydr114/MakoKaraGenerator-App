@@ -3,6 +3,7 @@ using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Media;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Rendering;
 
@@ -14,8 +15,9 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
     private readonly SharedState _state;
     private IDisposable? _reference;
     private readonly object _disposeGate = new();
-    internal BackendPreparedProjectRuntimeInput(ProjectSnapshot snapshot, byte[] bytes, ProjectRuntimeBackgroundGrant? grant, string? directory)
-    { Snapshot = snapshot; SourceBytes = bytes; Grant = grant; _state = new(directory); _reference = _state.Acquire(); }
+    internal BackendPreparedProjectRuntimeInput(ProjectSnapshot snapshot, byte[] bytes, ProjectRuntimeBackgroundGrant? grant, string? directory,
+        IDisposable? retainedAssetReference = null, BackendAudioSpectrumCache.Lease? spectrum = null)
+    { Snapshot = snapshot; SourceBytes = bytes; Grant = grant; _state = new(directory, retainedAssetReference, spectrum); _reference = _state.Acquire(); }
     /// <summary>Host固定工程源对象。</summary>
     public ProjectSnapshot Snapshot { get; }
     /// <summary>完整私有Worker输入。</summary>
@@ -64,9 +66,10 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
         }
     }
 
-    private sealed class SharedState(string? directory)
+    private sealed class SharedState(string? directory, IDisposable? retainedAssetReference, BackendAudioSpectrumCache.Lease? spectrum)
     {
         private readonly object _gate = new();
+        private IDisposable? _retainedAssetReference = retainedAssetReference;
         private int _references;
         private bool _releaseStarted;
         internal IDisposable Acquire()
@@ -75,14 +78,18 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
         }
         private void Release()
         {
+            IDisposable? assetToRelease = null;
             lock (_gate)
             {
                 if (_references > 1) { _references--; return; }
                 // 文件系统清理失败仍由最后引用持有目录，禁止对部分清理的输入重新借用。
                 _releaseStarted = true;
                 if (directory is not null) DeletePreparedDirectory(directory);
+                assetToRelease = Interlocked.Exchange(ref _retainedAssetReference, null);
                 _references = 0;
             }
+            try { assetToRelease?.Dispose(); }
+            finally { spectrum?.Dispose(); }
         }
         private sealed class Reference(SharedState owner) : IDisposable
         {
@@ -106,13 +113,17 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
     private readonly ProjectSnapshot _snapshot;
     private readonly string? _directory;
     private readonly bool _assetPath;
-    private Action? _release;
+    private IDisposable? _assetReference;
+    private Action? _releaseRead;
     private int _started;
-    internal BackendProjectRuntimeInputLease(ProjectSnapshot snapshot, string? directory, bool assetPath, Action release)
-    { _snapshot = snapshot; _directory = directory; _assetPath = assetPath; _release = release; }
+    internal BackendProjectRuntimeInputLease(ProjectSnapshot snapshot, string? directory, bool assetPath, Action releaseRead,
+        IDisposable? assetReference = null)
+    { _snapshot = snapshot; _directory = directory; _assetPath = assetPath; _releaseRead = releaseRead; _assetReference = assetReference; }
 
     /// <summary>Host背景媒体特征分析服务；未安装时媒体查询得到无背景贡献输入。</summary>
     public BackendMediaFeatureService? MediaFeatures { get; set; }
+    internal BackendAudioSpectrumCache? AudioSpectra { get; set; }
+    internal string? SpectrumSourcePath { get; init; }
 
     /// <summary>消费者以透明背景输出；媒体查询得到透明输出无背景贡献输入。</summary>
     public bool TransparentOutput { get; set; }
@@ -161,22 +172,52 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
         if (snapshot.Background is not { Kind: BackgroundKind.Image, Media: not null, Path: { } path }
             || Path.GetFullPath(Path.GetDirectoryName(path)!) != root)
             throw new ArgumentException("试样背景必须属于其独立自有媒体目录。", nameof(snapshot));
-        return new(snapshot, root, true, static () => { }) { MediaFeatureCompletionWait = TemplateSampleMediaFeatureWait };
+        string? audio = ProjectRuntimeSpectrumGrant.Required(snapshot) ? snapshot.AudioPath : null;
+        if (audio is not null && (!Path.IsPathFullyQualified(audio) || Path.GetDirectoryName(Path.GetFullPath(audio)) != root))
+            throw new ArgumentException("试样音频必须属于其独立自有媒体目录。", nameof(snapshot));
+        return new(snapshot, root, true, static () => { })
+            { MediaFeatureCompletionWait = TemplateSampleMediaFeatureWait, SpectrumSourcePath = audio };
     }
 
     /// <summary>复制已授权媒体，完整校验后发布独立固定输入。</summary>
     public async Task<BackendOperationResult<BackendPreparedProjectRuntimeInput>> PrepareAsync(CancellationToken token = default)
     {
-        ObjectDisposedException.ThrowIf(Interlocked.Exchange(ref _started, 1) != 0 || _release is null, this);
+        ObjectDisposedException.ThrowIf(Interlocked.Exchange(ref _started, 1) != 0 || _releaseRead is null, this);
         string? temporary = null;
+        IDisposable? transferredAssetReference = null;
+        BackendAudioSpectrumCache.Lease? spectrum = null;
         try
         {
             token.ThrowIfCancellationRequested();
             if (PrepareBarrierForTests is { } barrier)
                 await barrier(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            ProjectRuntimeSpectrumGrant? spectrumGrant = null;
+            if (ProjectRuntimeSpectrumGrant.Required(_snapshot))
+            {
+                if (SpectrumSourcePath is not { } source || _snapshot.AudioMedia is not { } audio)
+                    return SpectrumFailure("ProjectRuntimeAudioUnauthorized");
+                if (AudioSpectra is null) return SpectrumFailure("WorkerAnalysisUnavailable");
+                // 只使用捕获时固定的受管路径。原工程路径及输出是否混音均不决定读取权限。
+                try
+                {
+                    ProjectDirectoryHandles.EnsurePathHasNoLinks(source);
+                    BackendAudioInputInfo info;
+                    using (var input = File.OpenRead(source))
+                        info = BackendAudioInputClassifier.Classify(input, audio.ByteLength);
+                    spectrum = await AudioSpectra.AcquireAsync(new(source, audio.ByteLength, audio.Hash, info.AudioProfile),
+                        cancellationToken: token).ConfigureAwait(false);
+                    spectrumGrant = new(AudioSpectrumTrack.Profile, spectrum.SourceHash, spectrum.Digest, spectrum.Path);
+                }
+                catch (WorkerProtocolException error) { return SpectrumFailure(error.Code); }
+                catch (RenderSessionFailureException error) { return SpectrumFailure(error.Code); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+                    or ArgumentException or NotSupportedException or OverflowException)
+                { return SpectrumFailure("ProjectRuntimeSpectrumInvalid"); }
+                token.ThrowIfCancellationRequested();
+            }
             bool externalPackages = ProjectRuntimeInputCodec.RequiresPackagePreparation(_snapshot);
-            if (!externalPackages && !TransparentOutput && !GraphPixelChecks && PreviewBasis is { } prior &&
+            if (spectrum is null && !externalPackages && !TransparentOutput && !GraphPixelChecks && PreviewBasis is { } prior &&
                 ProjectRuntimeInputCodec.RecolorPreview(prior.SourceBytes.Span, _snapshot.Composition.BackgroundColor, out _) is { } bytes)
             {
                 token.ThrowIfCancellationRequested();
@@ -211,8 +252,10 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             if (_snapshot.Background == BackgroundSource.Color)
             {
                 var (solid, _) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, null, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
-                var result = new BackendPreparedProjectRuntimeInput(_snapshot, ProjectRuntimeInputCodec.Encode(solid, null, packageGrants), null, temporary)
+                var result = new BackendPreparedProjectRuntimeInput(_snapshot,
+                    ProjectRuntimeInputCodec.Encode(solid, null, packageGrants, spectrum: spectrumGrant), null, temporary, spectrum: spectrum)
                     { GraphPixelChecks = GraphPixelChecks };
+                spectrum = null;
                 temporary = null; return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(result);
             }
             if (_directory is null || _snapshot.Background is not { Media: { } media, Path: { } path } background
@@ -223,32 +266,42 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             string normalizedPath = OperatingSystem.IsWindows() ? path.Replace('/', Path.DirectorySeparatorChar) : path;
             if (expected != normalizedPath || Path.GetFullPath(path) != expected || !Directory.Exists(root) || !File.Exists(expected)) return Unavailable();
             ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
-            temporary ??= Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            string output = Path.Combine(temporary, Path.GetFileName(media.RelativePath));
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (FileStream input = new(expected, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (FileStream target = new(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            if (!await MediaIdentityVerificationCache.VerifyOrReuseAsync(expected, media.ByteLength, media.Hash, token).ConfigureAwait(false))
+                return Changed();
+
+            string grantPath;
+            const long SmallMediaCopyThresholdBytes = 4L * 1024 * 1024;
+            bool canBorrowManagedImmutableAsset = media.ByteLength > SmallMediaCopyThresholdBytes
+                && _assetPath
+                && _assetReference is not null;
+            if (canBorrowManagedImmutableAsset)
             {
-                if (input.Length != media.ByteLength) return Changed();
-                byte[] buffer = new byte[64 * 1024]; long length = 0;
-                while (true)
-                {
-                    int read = await input.ReadAsync(buffer, token).ConfigureAwait(false); if (read == 0) break;
-                    length = checked(length + read); if (length > media.ByteLength) return Changed();
-                    hash.AppendData(buffer.AsSpan(0, read)); await target.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                }
-                if (length != media.ByteLength || input.Length != media.ByteLength
-                    || Convert.ToHexStringLower(hash.GetHashAndReset()) != media.Hash) return Changed();
+                // 大体积受管不可变媒体直接引用原始存储路径，并将资产引用所有权移交给固定输入，
+                // 避免整片拷贝同时确保预览/导出生命周期内不受工程关闭、撤销淘汰或过期清理影响。
+                grantPath = expected;
+                transferredAssetReference = Interlocked.Exchange(ref _assetReference, null);
             }
-            ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(output, UnixFileMode.UserRead);
-            var grant = new ProjectRuntimeBackgroundGrant(background.Kind, media.RelativePath, output, media.Hash,
+            else
+            {
+                // 小体积媒体以及非受管工程目录文件一律生成私有只读副本，彻底隔离外部修改或删除。
+                temporary ??= Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                string output = Path.Combine(temporary, Path.GetFileName(media.RelativePath));
+                File.Copy(expected, output, overwrite: false);
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(output, UnixFileMode.UserRead);
+                grantPath = output;
+            }
+            var grant = new ProjectRuntimeBackgroundGrant(background.Kind, media.RelativePath, grantPath, media.Hash,
                 media.ByteLength, media.OriginalName, background.Fit, background.Playback);
-            var (attached, artifact) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, output, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
-            var prepared = new BackendPreparedProjectRuntimeInput(_snapshot, ProjectRuntimeInputCodec.Encode(attached, grant, packageGrants, artifact), grant, temporary)
+            var (attached, artifact) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, grantPath, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
+            var prepared = new BackendPreparedProjectRuntimeInput(_snapshot,
+                ProjectRuntimeInputCodec.Encode(attached, grant, packageGrants, artifact, spectrumGrant),
+                grant, temporary, transferredAssetReference, spectrum)
                 { GraphPixelChecks = GraphPixelChecks };
-            temporary = null; return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(prepared);
+            spectrum = null;
+            temporary = null;
+            transferredAssetReference = null;
+            return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(prepared);
         }
         catch (SnapshotContractException error)
         { return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Rejected(new(error.Code == "SnapshotSizeExceeded" ? BackendErrorCode.ResourceTooLarge : BackendErrorCode.CommandNotSupported,
@@ -261,19 +314,37 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
         { return Unavailable(); }
         finally
         {
-            try { if (temporary is not null) BackendPreparedProjectRuntimeInput.DeletePreparedDirectory(temporary); }
-            finally { Interlocked.Exchange(ref _release, null)?.Invoke(); }
+            try
+            {
+                if (temporary is not null) BackendPreparedProjectRuntimeInput.DeletePreparedDirectory(temporary);
+            }
+            finally
+            {
+                try { spectrum?.Dispose(); transferredAssetReference?.Dispose(); }
+                finally
+                {
+                    try { Interlocked.Exchange(ref _assetReference, null)?.Dispose(); }
+                    finally { Interlocked.Exchange(ref _releaseRead, null)?.Invoke(); }
+                }
+            }
         }
     }
     /// <summary>归还当前独立引用。</summary>
     public void Dispose()
     {
-        if (Interlocked.CompareExchange(ref _started, 1, 0) == 0) Interlocked.Exchange(ref _release, null)?.Invoke();
+        if (Interlocked.CompareExchange(ref _started, 1, 0) == 0)
+        {
+            try { Interlocked.Exchange(ref _assetReference, null)?.Dispose(); }
+            finally { Interlocked.Exchange(ref _releaseRead, null)?.Invoke(); }
+        }
     }
     private static BackendOperationResult<BackendPreparedProjectRuntimeInput> Unavailable() => BackendOperationResult<BackendPreparedProjectRuntimeInput>.Rejected(new(
         BackendErrorCode.CommandNotSupported, "固定媒体授权闭包不可用。", "background", FailureCode: "ProjectRuntimeSourceUnavailable"));
     private static BackendOperationResult<BackendPreparedProjectRuntimeInput> Changed() => BackendOperationResult<BackendPreparedProjectRuntimeInput>.Rejected(new(
         BackendErrorCode.CommandNotSupported, "固定媒体长度或内容已改变。", "background", FailureCode: "ProjectRuntimeSourceChanged"));
+    private static BackendOperationResult<BackendPreparedProjectRuntimeInput> SpectrumFailure(string code) =>
+        BackendOperationResult<BackendPreparedProjectRuntimeInput>.Rejected(new(
+            BackendErrorCode.TaskUnavailable, "主音轨频谱输入无法准备。", "audio", FailureCode: code));
 }
 
 public sealed partial class ProjectSession
@@ -284,6 +355,8 @@ public sealed partial class ProjectSession
 
     /// <summary>Registry-installed background media-feature analysis; never owned by this session.</summary>
     internal BackendMediaFeatureService? MediaFeatures { get; set; }
+    internal BackendAudioSpectrumCache? AudioSpectra { get; set; }
+    internal ResourceStore? SpectrumResources { get; set; }
 
     /// <summary>测试专用准备闸门，传递给新获取的运行时输入租约。</summary>
     internal Func<CancellationToken, Task>? PrepareBarrierForTests { get; set; }
@@ -294,15 +367,41 @@ public sealed partial class ProjectSession
         lock (_pinnedInputReadGate)
             if (_pinnedInputReaders++ == 0) _pinnedInputReadsDrained = new(TaskCreationOptions.RunContinuationsAsynchronously);
         IDisposable? assetReference = null;
+        IDisposable? audioReference = null;
         bool assetPath = snapshot.Background.Path is { } path && _backgroundHistory.ContainsKey(path);
         try
         {
             if (assetPath) assetReference = _backgroundHistory[snapshot.Background.Path!].AcquireReference();
+            string? source = null;
+            if (SpectrumResources is { } resources && !string.IsNullOrEmpty(AudioAssetId)
+                && snapshot.AudioMedia is { } media && ProjectRuntimeSpectrumGrant.Required(snapshot))
+            {
+                try
+                {
+                    audioReference = resources.AcquireReference(OwnerClientId, AudioAssetId, out StoredAsset audio);
+                    if (media.Hash == audio.Sha256 && media.ByteLength == audio.Size) source = audio.StoragePath;
+                }
+                catch (ResourceStoreException) { /* 缺少授权时由 PrepareAsync 返回具名失败，绝不回退到工程路径。 */ }
+            }
             return new(snapshot, assetPath ? Path.GetDirectoryName(snapshot.Background.Path) : PinnedInputDirectory,
-                assetPath, () => { try { assetReference?.Dispose(); } finally { ReleasePinnedInputRead(); } })
-            { MediaFeatures = MediaFeatures, PrepareBarrierForTests = PrepareBarrierForTests };
+                assetPath, audioReference is null ? ReleasePinnedInputRead : ReleaseAudioRead, assetReference)
+            {
+                MediaFeatures = MediaFeatures, PrepareBarrierForTests = PrepareBarrierForTests,
+                AudioSpectra = AudioSpectra, SpectrumSourcePath = source,
+            };
         }
-        catch { ReleasePinnedInputRead(); throw; }
+        catch
+        {
+            try { assetReference?.Dispose(); }
+            finally { ReleaseAudioRead(); }
+            throw;
+        }
+
+        void ReleaseAudioRead()
+        {
+            try { audioReference?.Dispose(); }
+            finally { ReleasePinnedInputRead(); }
+        }
     }
 
     private void ReleasePinnedInputRead()

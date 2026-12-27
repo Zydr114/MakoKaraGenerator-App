@@ -161,8 +161,17 @@ export function jobFailureText(
 export function exportReportFacts(report: ExportReport): { label: string; value: string }[] {
   const duration = report.actualVideoDurationUs ?? report.derivedVideoDurationUs;
   const separationDevice = report.audioMatrix?.separationDevice;
+  const verificationText =
+    report.verificationMode == null
+      ? (report.strictlyVerified ? '解码帧数、时长和编码符合要求' : '未确认通过严格校验')
+      : report.verificationMode === 'fullDecode'
+        ? (report.strictlyVerified ? '完整逐帧解码校验通过' : '未通过完整解码校验')
+        : (report.isVerified
+          ? `快速容器校验通过${report.verifiedPackets != null ? `（${report.verifiedPackets} 包）` : ''}`
+          : '未通过容器校验');
   return [
     { label: '格式', value: `${formatLabel(report.format)}${report.videoCodec ? ` · ${report.videoCodec}` : ''}${report.pixelFormat ? ` · ${report.pixelFormat}` : ''}` },
+    ...(report.format === 'transparentProRes4444' ? [{ label: '透明通道', value: report.hasAlpha ? '成片含透明通道（Alpha）' : '未检测到透明通道' }] : []),
     { label: '画面', value: `${report.width} × ${report.height}，${formatFrameRate({ numerator: report.frameRateNumerator, denominator: report.frameRateDenominator })}` },
     { label: '帧数', value: `${report.framesWritten}/${report.expectedFrames}${report.droppedFrames || report.failedFrames ? `（丢 ${report.droppedFrames}，失败 ${report.failedFrames}）` : ''}` },
     { label: '时长', value: formatTime(Number(duration)) },
@@ -170,7 +179,7 @@ export function exportReportFacts(report: ExportReport): { label: string; value:
     ...(report.audioIncluded && report.audioDurationUs !== null ? [{ label: '源音频', value: formatTime(Number(report.audioDurationUs)) }] : []),
     { label: '质量', value: report.actualQuality === report.requestedQuality ? qualityLabel(report.actualQuality) : `${qualityLabel(report.actualQuality)}（要求${qualityLabel(report.requestedQuality)}）` },
     { label: '大小', value: formatBytes(report.mediaSize) ?? `${report.mediaSize} B` },
-    { label: '校验', value: report.strictlyVerified ? '已逐帧校验' : '没有通过严格校验' },
+    { label: '成片校验', value: verificationText },
     { label: '设备', value: recordedBackendText(report.renderBackend) },
     ...(separationDevice ? [{ label: '分离设备', value: separationDevice }] : []),
   ];

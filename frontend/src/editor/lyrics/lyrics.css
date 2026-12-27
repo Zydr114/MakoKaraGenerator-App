@@ -192,6 +192,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ll-progress {
+  margin-inline-end: 6px;
+  font-weight: var(--fw-semibold);
+}
 .ll-time {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -231,11 +235,12 @@
 
 .lp-foot {
   flex: none;
-  height: 36px;
+  min-height: 36px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
+  gap: 2px 10px;
+  padding: 5px 12px;
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
@@ -268,7 +273,8 @@
 
 /* ———— 紧凑时间输入框与弹窗（由 LyricsStageCanvas 底栏与 LyricsToolbar 共用） ———— */
 .tb-time {
-  width: 92px;
+  width: 116px;
+  font-variant-numeric: tabular-nums;
 }
 .tb-time .field {
   background: var(--panel);
@@ -872,6 +878,16 @@
 /* 导入与粘贴 */
 .import-replace {
   margin: -6px 0 0;
+  overflow-wrap: anywhere;
+}
+.import-dialog .dfoot .btn.filled {
+  min-width: 0;
+  flex-shrink: 1;
+  height: auto;
+  min-height: var(--control);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-normal);
 }
 .paste-text textarea {
   font-family: var(--font-ja);

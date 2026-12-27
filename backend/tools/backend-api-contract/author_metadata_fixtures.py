@@ -23,7 +23,7 @@ def fixtures():
     add("inspection-query-unknown", "AuthorPackageQuery", {**query, "packageId": "demo.closed"}, False)
 
     response = dict(draftId=DRAFT, draftRevision=REVISION, sourceRevision=SOURCE, packageId="demo.closed",
-        packageRevision=SOURCE, name="Demo", version="1.0.0", packageVersion=3, sdkVersion="2.0.0",
+        packageRevision=SOURCE, name="Demo", version="1.0.0", packageVersion=3, sdkVersion="2.10.0",
         shaderProfile="skia-ganesh-3.119.4-v2", structureValid=True,
         parameters=[dict(id="counter", type="integer", label="Counter", defaultValueJson="9007199254740993",
             minimumJson="-9223372036854775808", maximumJson="9223372036854775807", options=[])],
@@ -36,7 +36,7 @@ def fixtures():
         "parameters": [], "exports": [], "bindingKinds": [], "inputs": [],
         "diagnostics": [dict(code="PackageParameterMissing", path="exports.controller.parameters", message="缺少参数声明。")]})
     add("inspection-response-v1", "AuthorSourceInspectionResponse", {**response, "packageVersion": 2, "sdkVersion": "1.0.0", "shaderProfile": "skia-raster-3.119.4-v1"})
-    add("inspection-response-sdk2-patch", "AuthorSourceInspectionResponse", {**response, "sdkVersion": "2.0.1"})
+    add("inspection-response-sdk2-patch", "AuthorSourceInspectionResponse", {**response, "sdkVersion": "2.10.1"})
     add("inspection-response-future-field", "AuthorSourceInspectionResponse", {**response, "futureField": True})
     for field in response:
         add("inspection-response-missing-" + field, "AuthorSourceInspectionResponse", {k: v for k, v in response.items() if k != field}, False)

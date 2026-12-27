@@ -83,6 +83,7 @@ function storedSection(): LibrarySection {
 
 /** 从外观页进来编辑副本时的返回栏（W7 设计 §2.7）。 */
 export interface LibraryReturnBar {
+  templateId: string;
   /** “来自 外观 · 主歌词 / 第 2 行”。 */
   text: string;
   onReturn: () => Promise<void>;
@@ -277,7 +278,8 @@ export function LibraryPage(props: {
         page="library"
         className="library"
         stage="center"
-        top={props.returnBar && <ReturnBar bar={props.returnBar} store={store} state={state} />}
+        top={section === 'templates' && props.returnBar &&
+          <ReturnBar bar={props.returnBar} store={store} state={state} onChoose={id => void choose('personal', id)} />}
         left={{
           label: '样式库',
           content: (
@@ -367,30 +369,62 @@ function ComponentPane(props: DetailProps) {
   return <DraftDetail key={draft.draftId} state={props.state} drafts={props.drafts} draftsState={props.draftsState} draft={draft} workshop={props.workshop} />;
 }
 
-/** 返回栏：有修改时先保存再回外观页试看；草稿不能保存时停用并写明原因。 */
-function ReturnBar(props: { bar: LibraryReturnBar; store: TemplateLibraryStore; state: LibraryState }) {
+/** 返回栏只操作进入样式库时创建的副本。浏览其他模板不改变返回目标。 */
+export function ReturnBar(props: { bar: LibraryReturnBar; store: TemplateLibraryStore; state: LibraryState; onChoose: (id: string) => void }) {
   const { bar, store, state } = props;
   const [returning, setReturning] = useState(false);
-  const draft = state.draft;
+  const [issue, setIssue] = useState<{ selection: LibraryState['selection']; message: string }>();
+  const lock = useRef(false);
+  const activeId = useRef<string | undefined>(bar.templateId);
+  useEffect(() => {
+    activeId.current = bar.templateId;
+    return () => { activeId.current = undefined; };
+  }, [bar.templateId]);
+  const copy = store.summary('personal', bar.templateId);
+  const selected = state.selection?.libraryId === 'personal' && state.selection.templateId === bar.templateId;
+  const draft = selected && state.draft?.templateId === bar.templateId ? state.draft : undefined;
   const problem = draft && store.isDirty ? draftProblem(draft.definition, definitionIssues(draft.definition, state.catalog)) : undefined;
+  const waiting = state.busy || state.refreshing || state.detailLoading || returning;
+  const active = () => activeId.current === bar.templateId;
   const run = async () => {
+    if (!draft || waiting || lock.current || problem || !copy) return;
+    lock.current = true;
     setReturning(true);
+    setIssue(undefined);
+    const previous = store.state.notice;
     try {
-      await bar.onReturn();
+      const saved = await store.saveCopyForTrial(bar.templateId, active);
+      if (!active()) return;
+      if (saved) await bar.onReturn();
+      else if (store.state.selection?.templateId === bar.templateId) {
+        const notice = store.state.notice;
+        setIssue({ selection: store.state.selection, message: notice && notice !== previous
+          ? notice.message : '副本尚未确认，未返回。请核对后重试。' });
+      }
     } finally {
-      setReturning(false);
+      lock.current = false;
+      if (active()) setReturning(false);
     }
   };
+  const message = !state.personal ? '正在等待读取我的模板。'
+    : !copy ? '原副本已移除，无法返回试看。'
+    : !selected ? `已切换模板，回到“${copy.name}”可继续试看。`
+    : issue?.selection === state.selection ? issue.message
+    : '保存只改个人副本，回到外观后再决定是否应用。';
   return (
     <div className="retbar library-return" role="region" aria-label="返回外观">
       <Icon name="arrow_back" />
-      <span className="library-return-text">{bar.text}。保存后返回外观页继续试看。</span>
-      {problem && <span className="retbar-problem">不能保存：{problem}</span>}
+      <span className="library-return-text" role="status" title={`${bar.text} · ${message}`}>{bar.text} · {message}</span>
+      {problem && <span className="retbar-problem" title={problem}>不能保存，{problem}</span>}
       <span className="spacer" />
-      <Button variant="filled" size="sm" isPending={returning} isDisabled={!!problem || state.busy || returning} onPress={() => void run()}>
-        保存并返回试看
-      </Button>
-      <IconButton icon="close" size="sm" label="关闭返回栏" onPress={bar.onDismiss} />
+      {copy && !selected ? (
+        <Button variant="tonal" size="sm" isDisabled={waiting} onPress={() => props.onChoose(bar.templateId)}>回到副本</Button>
+      ) : copy ? (
+        <Button variant="filled" size="sm" isPending={returning} isDisabled={!!problem || waiting || !draft} onPress={() => void run()}>
+          保存并返回试看
+        </Button>
+      ) : null}
+      <IconButton icon="close" size="sm" label="关闭返回栏" isDisabled={returning} onPress={bar.onDismiss} />
     </div>
   );
 }

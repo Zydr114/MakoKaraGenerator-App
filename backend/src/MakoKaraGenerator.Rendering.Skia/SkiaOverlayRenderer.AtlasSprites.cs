@@ -21,28 +21,60 @@ internal sealed partial class SkiaOverlayRenderer
     private static SKRect AtlasPageInUnit(SvgAtlasPage page)
         => new(-page.ContentRect.Left / page.ContentRect.Width, -page.ContentRect.Top / page.ContentRect.Height,
             (page.Image.Width - page.ContentRect.Left) / page.ContentRect.Width, (page.Image.Height - page.ContentRect.Top) / page.ContentRect.Height);
+    private static readonly SKSamplingOptions AtlasLinearMipSampling = new(SKFilterMode.Linear, SKMipmapMode.Linear);
+
     private void DrawAtlasSprites(SKCanvas canvas, Fx.AtlasSpriteBatch batch, RenderRequest request, SvgRenderWorkBudget work)
     {
+        var sprites = batch.Sprites;
+        if (sprites.IsEmpty) return;
         using SKPaint paint = new() { IsAntialias = request.Quality != RenderQuality.Draft, Color = SKColors.White };
-        foreach (var sprite in batch.Sprites)
+        SKColorFilter? lastFilter = null;
+        Fx.ColorRgba lastTint = default;
+        bool hasLastTint = false;
+        try
         {
-            request.CancellationToken.ThrowIfCancellationRequested(); work.Charge(1, 0);
-            var page = AtlasPage(sprite);
-            _ = SvgPhysicalMatrix(canvas.TotalMatrix, sprite.UnitToWorld);
-            // Draw the complete independent page, then clip the author's unit content. Keeping
-            // padding in the sampled image preserves transparent edge texels and full affine LOD
-            // derivatives; no per-pixel clamp or similarity-only DrawAtlas transform is used.
-            SKRect pageInUnit = AtlasPageInUnit(page);
-            using var filter = SvgTintFilter(sprite.Tint); paint.ColorFilter = filter;
-            canvas.Save();
-            try
+            for (int i = 0; i < sprites.Length; i++)
             {
-                canvas.Concat(UnitOverlayMatrix(sprite.UnitToWorld));
-                canvas.ClipRect(new(0, 0, 1, 1));
-                canvas.DrawImage(page.Image, pageInUnit, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+                if ((i & 63) == 0) request.CancellationToken.ThrowIfCancellationRequested();
+                var sprite = sprites[i];
+                work.Charge(1, 0);
+                var page = AtlasPage(sprite);
+                _ = SvgPhysicalMatrix(canvas.TotalMatrix, sprite.UnitToWorld);
+                // Draw the complete independent page, then clip the author's unit content. Keeping
+                // padding in the sampled image preserves transparent edge texels and full affine LOD
+                // derivatives; no per-pixel clamp or similarity-only DrawAtlas transform is used.
+                SKRect pageInUnit = AtlasPageInUnit(page);
+                var tint = sprite.Tint;
+                if (IsIdentityTint(tint))
+                {
+                    paint.ColorFilter = null;
+                }
+                else
+                {
+                    if (!hasLastTint || tint != lastTint)
+                    {
+                        lastFilter?.Dispose();
+                        lastFilter = SvgTintFilter(tint);
+                        lastTint = tint;
+                        hasLastTint = true;
+                    }
+                    paint.ColorFilter = lastFilter;
+                }
+                canvas.Save();
+                try
+                {
+                    canvas.Concat(UnitOverlayMatrix(sprite.UnitToWorld));
+                    canvas.ClipRect(new(0, 0, 1, 1));
+                    canvas.DrawImage(page.Image, pageInUnit, AtlasLinearMipSampling, paint);
+                }
+                finally { canvas.Restore(); }
             }
-            finally { canvas.Restore(); paint.ColorFilter = null; }
-            request.CancellationToken.ThrowIfCancellationRequested();
         }
+        finally
+        {
+            paint.ColorFilter = null;
+            lastFilter?.Dispose();
+        }
+        request.CancellationToken.ThrowIfCancellationRequested();
     }
 }

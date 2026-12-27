@@ -16,6 +16,8 @@ export interface AudioState {
   playing: boolean;
   rate: number;
   preservePitch: boolean;
+  /** 单次回放。退出或手动定位后立即清空，不改变循环设置。 */
+  rangeEndUs?: number | undefined;
   /** 循环播放区间（例如“循环本行”）。 */
   loop?: { startUs: number; endUs: number } | undefined;
   /** 波形：取到元数据或解码完成前为 undefined；失败时播放仍可用。 */
@@ -110,7 +112,7 @@ export class AudioController {
   private playRequest = 0;
   private playPending = false;
   private boundaryFrame?: number | undefined;
-  private rangeEnd?: number | undefined;
+  private rangeReturn: { timeUs: number; signal: AbortSignal } | undefined;
 
   constructor() {
     this.audio.preload = 'metadata';
@@ -279,8 +281,8 @@ export class AudioController {
       this.watchBoundary();
     } catch (error) {
       if (id === this.playRequest) {
-        this.rangeEnd = undefined;
-        this.patch({ playing: false, error: `无法开始播放：${message(error)}` });
+        this.rangeReturn = undefined;
+        this.patch({ playing: false, rangeEndUs: undefined, error: `无法开始播放：${message(error)}` });
       }
     } finally {
       if (id === this.playRequest) this.playPending = false;
@@ -290,11 +292,11 @@ export class AudioController {
   pause(): void {
     ++this.playRequest;
     this.playPending = false;
+    this.rangeReturn = undefined;
     this.cancelBoundary();
-    this.rangeEnd = undefined;
     this.engine?.pause();
     this.audio.pause();
-    this.patch({ playing: false });
+    this.patch({ playing: false, rangeEndUs: undefined });
   }
 
   toggle(): void {
@@ -309,7 +311,8 @@ export class AudioController {
   }
 
   seek(us: number): void {
-    this.rangeEnd = undefined;
+    this.rangeReturn = undefined;
+    if (this.state.rangeEndUs !== undefined) this.patch({ rangeEndUs: undefined });
     this.moveTo(us);
     this.timelineReset$.set(this.timelineReset$.get() + 1);
   }
@@ -339,9 +342,11 @@ export class AudioController {
     return targetUs;
   }
 
-  playRange(startUs: number, endUs: number): void {
+  /** 自然播完可回到试看的帧。手动定位、中途暂停、切换目标或开始另一段时不再回跳。 */
+  playRange(startUs: number, endUs: number, returnTo?: { timeUs: number; signal: AbortSignal }): void {
     this.seek(startUs);
-    this.rangeEnd = Math.min(endUs, this.state.durationUs);
+    this.rangeReturn = returnTo;
+    this.patch({ rangeEndUs: Math.min(endUs, this.state.durationUs) });
     if (this.playing) this.watchBoundary();
     else void this.play();
   }
@@ -358,12 +363,12 @@ export class AudioController {
   }
 
   private watchBoundary(): void {
-    if (!this.playing || this.boundaryFrame !== undefined || (this.rangeEnd === undefined && !this.state.loop)) return;
+    if (!this.playing || this.boundaryFrame !== undefined || (this.state.rangeEndUs === undefined && !this.state.loop)) return;
     this.boundaryFrame = requestAnimationFrame(() => {
       this.boundaryFrame = undefined;
       const now = this.playheadUs();
-      if (this.rangeEnd !== undefined) {
-        if (now >= this.rangeEnd) this.finishRange();
+      if (this.state.rangeEndUs !== undefined) {
+        if (now >= this.state.rangeEndUs) this.finishRange();
       } else if (this.state.loop && now >= this.state.loop.endUs) {
         this.seek(this.state.loop.startUs);
       }
@@ -372,15 +377,17 @@ export class AudioController {
   }
 
   private finishRange(): void {
-    const end = this.rangeEnd!;
+    const end = this.state.rangeEndUs!;
+    const anchor = this.rangeReturn;
     this.pause();
-    this.moveTo(end);
+    if (anchor && !anchor.signal.aborted) this.seek(anchor.timeUs);
+    else this.moveTo(end);
     this.patch({ playing: false });
   }
 
   private onEnded(): void {
     this.cancelBoundary();
-    if (this.rangeEnd !== undefined) this.finishRange();
+    if (this.state.rangeEndUs !== undefined) this.finishRange();
     else if (this.state.loop) {
       this.seek(this.state.loop.startUs);
       void this.play();
@@ -402,7 +409,7 @@ export class AudioController {
   private release(): void {
     ++this.playRequest;
     this.playPending = false;
-    this.rangeEnd = undefined;
+    this.rangeReturn = undefined;
     this.cancelBoundary();
     this.lifetime.abort();
     this.state.peaks?.dispose();

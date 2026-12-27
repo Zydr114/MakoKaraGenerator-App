@@ -16,7 +16,9 @@ internal sealed partial class SceneCompositionProgram
         var image = surface.Image; var d = surface.Descriptor;
         if (image.Handle == nint.Zero || surface.Kind != kind || d.Space != GraphCoordinateSpace.Canvas || d.LocalToCanvas != SceneMatrix.Identity
             || !d.Bounds.IsValid || !Positive(d.DensityX) || !Positive(d.DensityY) || image.AlphaType != SKAlphaType.Premul
-            || image.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888 or SKColorType.RgbaF16) || Math.Abs(d.Bounds.Width * d.DensityX - image.Width) > 1e-6
+            || image.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888 or SKColorType.RgbaF16)
+                && !(kind == ShaderSurfaceKind.Coverage && image.ColorType == SKColorType.Alpha8)
+            || Math.Abs(d.Bounds.Width * d.DensityX - image.Width) > 1e-6
             || Math.Abs(d.Bounds.Height * d.DensityY - image.Height) > 1e-6)
             throw Error("InvalidGraphSurface", field, "真实图像、编码、Canvas 几何或密度不符。");
         if (image.Width > _budget.MaximumPixelDimension || image.Height > _budget.MaximumPixelDimension)
@@ -59,7 +61,7 @@ internal sealed partial class SceneCompositionProgram
         foreach (var result in results)
         {
             ValidateFrame(result.Context);
-            if (result.Plan.Definition.Space != GraphCoordinateSpace.Canvas) throw Error("UnsupportedGraphExecutionSpace", "composite.chain", "闭合链必须位于 Canvas。");
+            if (result.Plan.Definition.Space != GraphCoordinateSpace.Canvas && result.Context.ShaderInputs is null) throw Error("UnsupportedGraphExecutionSpace", "composite.chain", "局部图合成必须保留目标映射。");
             ValidateCompositionContext(result.Context, last.Context);
             ValidateSurface(result.Output, ShaderSurfaceKind.Color, "composite.chain.output", cancellationToken);
         }

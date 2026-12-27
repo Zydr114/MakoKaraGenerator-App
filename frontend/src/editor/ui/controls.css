@@ -450,6 +450,13 @@
 .filebox.disabled {
   opacity: var(--disabled-opacity);
 }
+.filebox-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  overflow-wrap: anywhere;
+}
 .filebox-text {
   flex: 1;
   min-width: 0;
@@ -754,6 +761,11 @@
 .checkbox,
 .radio {
   display: flex;
+}
+.switch.with-description {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 /* 作为 React Aria VisuallyHidden 隐藏 input 的定位包含块，防止其逃逸到外层面板并触发意外滚动 */
 .switch-btn,

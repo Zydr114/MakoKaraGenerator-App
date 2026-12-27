@@ -11,18 +11,18 @@ internal static class AuthorSampleRuntimeInput
 {
     /// <summary>按试样场景固定作者输入；媒体依赖与工程输入同样经宿主分析，透明输出固定为透明无媒体输入。</summary>
     /// <param name="request">作者试样选区。</param>
-    /// <param name="mediaFeatures">宿主背景分析服务；未安装时媒体查询得到无背景贡献输入。</param>
+    /// <param name="createSampleInput">宿主注入试样的音频和背景分析服务。</param>
     /// <param name="transparentOutput">消费者以透明背景输出。</param>
     /// <param name="waitForCompletion">正式验证等最终消费者不限时等待分析完成；否则按试样上限等待。</param>
     /// <param name="token">取消准备。</param>
     internal static async Task<BackendPreparedProjectRuntimeInput> PrepareAsync(ScriptSampleRequest request,
-        BackendMediaFeatureService? mediaFeatures, bool transparentOutput, bool waitForCompletion, CancellationToken token)
+        Func<ProjectSnapshot, string, BackendProjectRuntimeInputLease> createSampleInput,
+        bool transparentOutput, bool waitForCompletion, CancellationToken token)
     {
         CachedTemplateSampleMedia cached = await TemplateSampleMedia.GetSharedAsync(token).ConfigureAwait(false);
         ProjectSnapshot snapshot = AddMediaIdentity(ScriptSampleBuilder.Build(request, cached.Resources), cached);
         snapshot = ProjectSnapshot.FromProject(ProjectSnapshotSourceProject.Restore(snapshot));
-        using BackendProjectRuntimeInputLease lease = BackendProjectRuntimeInputLease.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
-        lease.MediaFeatures = mediaFeatures;
+        using BackendProjectRuntimeInputLease lease = createSampleInput(snapshot, cached.DirectoryPath);
         lease.TransparentOutput = transparentOutput;
         lease.WaitForMediaFeatures = waitForCompletion;
         // 作者草稿预览开启图／材质逐像素检查；正式验证任务在 Worker 内始终检查。

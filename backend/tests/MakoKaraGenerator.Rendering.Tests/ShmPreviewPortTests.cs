@@ -301,7 +301,7 @@ public sealed class ShmPreviewPortTests
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()) return;
 
         using var vulkan = VulkanSkiaRenderDevice.Create(enableGpuPreview: true, previewTransport: PreviewTransportKind.Shm);
-        Assert.False(vulkan.SupportsDmaBufExport);
+        // Linux 设备可同时支持导出专用 DMA-BUF。显式 SHM 请求必须实际走共享内存端口。
         Assert.True(vulkan.SupportsGpuFrames);
 
         using var manager = new PreviewPortSessionManager(vulkan);
@@ -320,10 +320,11 @@ public sealed class ShmPreviewPortTests
         }
 
         using var renderer = new SkiaRenderPipeline(null, null, null, null, false, vulkan, false);
-        IPreviewPort port = manager.RequireCurrentPort(target);
+        var port = Assert.IsType<ShmPreviewPort>(manager.RequireCurrentPort(target));
         using PreviewRenderFrame frame = renderer.RenderSyntheticToPreview(target, 0, port);
         using PreviewFrameDelivery delivery = frame.Lease.ExportForDelivery();
         Assert.Equal(1UL, delivery.Descriptor.Counters.CpuPixelReadbacks);
+        Assert.Equal(0UL, delivery.Descriptor.Counters.GpuBlits);
         frame.Lease.ReleaseAfterConsumerCompletion(frame.Lease.Token);
     }
 

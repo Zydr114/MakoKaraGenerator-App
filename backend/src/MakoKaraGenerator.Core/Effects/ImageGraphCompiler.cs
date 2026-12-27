@@ -43,7 +43,19 @@ public sealed class CompiledImageGraphDefinition
     internal CompiledImageGraphDefinition(ImageGraphDefinition definition, ImmutableArray<ImageGraphNode> nodes,
         ImmutableDictionary<string, EffectParameterConstraint> parameters, ImmutableDictionary<string, ShaderProgramDefinition> programs,
         ImmutableDictionary<GraphReference, ShaderSurfaceKind> types, GraphExecutionBudget budget)
-    { Definition = definition; Nodes = nodes; Parameters = parameters; Programs = programs; Types = types; Budget = budget; }
+    {
+        Definition = definition; Nodes = nodes; Parameters = parameters; Programs = programs; Types = types; Budget = budget;
+        var used = nodes.OfType<ImageGraphNode.RuntimeShader>().Select(node => programs[node.ProgramId]).ToArray();
+        NeedsLocalMapping = used.Any(program => program.Expansion?.NeedsLocal == true);
+        NeedsShaderInputs = used.Any(program => !program.AutomaticInputs.IsEmpty);
+        NeedsAudioSpectrum = definition.Inputs.Any(input => input.Source is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram
+            || input.Choices.ContainsValue(GraphInputSource.AudioSpectrum) || input.Choices.ContainsValue(GraphInputSource.AudioSpectrogram));
+    }
+    /// <summary>是否使用变形前局部坐标。</summary>
+    public bool NeedsLocalMapping { get; }
+    /// <summary>是否使用时间、几何、扫字等宿主自动输入。</summary>
+    public bool NeedsShaderInputs { get; }
+    internal bool NeedsAudioSpectrum { get; }
     /// <summary>原不可变定义。</summary>
     public ImageGraphDefinition Definition { get; }
     /// <summary>所有节点的确定性拓扑顺序。</summary>
@@ -151,6 +163,9 @@ public static class ImageGraphCompiler
         }
         foreach (string id in nodes.Keys.Order(StringComparer.Ordinal)) _ = Visit(GraphReference.Node(id));
         if (Visit(graph.Output) != ShaderSurfaceKind.Color) Fail("GraphOutputTypeMismatch", "output", "图像输出须为颜色表面。");
+        if (nodes.Values.OfType<ImageGraphNode.RuntimeShader>().Any(shader => shader.ResolutionScale != 1
+            && (GraphReference.Node(shader.Id) == graph.Output || GraphReference.Node(shader.Id) == graph.CompositeCoverage)))
+            Fail("GraphResolutionInvalid", "output", "最终颜色与替换覆盖必须恢复本图完整密度。");
         if (graph.Composite == GraphCompositeMode.ReplaceCoveredBackdrop)
         { if (graph.CompositeCoverage is not { } coverage || Visit(coverage) != ShaderSurfaceKind.Coverage) Fail("GraphCompositeCoverageMissing", "composite.coverage", "替换合成须提供独立覆盖。"); }
         else if (graph.CompositeCoverage.HasValue) Fail("InvalidGraphComposite", "composite.coverage", "普通合成不读取覆盖度。");
@@ -171,8 +186,13 @@ public static class ImageGraphCompiler
         _ => [],
     };
     /// <summary>显式来源的固定表面编码。</summary>
-    public static ShaderSurfaceKind SourceKind(GraphInputSource source) => source is GraphInputSource.GlyphCoverage or GraphInputSource.StrokeCoverage
-        or GraphInputSource.SungCoverage or GraphInputSource.TargetRegionCoverage ? ShaderSurfaceKind.Coverage : ShaderSurfaceKind.Color;
+    public static ShaderSurfaceKind SourceKind(GraphInputSource source) => source switch
+    {
+        GraphInputSource.GlyphCoverage or GraphInputSource.StrokeCoverage or GraphInputSource.SungCoverage
+            or GraphInputSource.TargetRegionCoverage => ShaderSurfaceKind.Coverage,
+        GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram => ShaderSurfaceKind.Scalar,
+        _ => ShaderSurfaceKind.Color,
+    };
     /// <summary>仅用于已校验图的数值区间，拒绝未知参数或负／非有限值。</summary>
     public static (double Minimum, double Maximum) NumberRange(GraphNumberBinding binding, IReadOnlyDictionary<string, EffectParameterConstraint> parameters, string graphId)
     {
@@ -223,8 +243,20 @@ public static class ImageGraphCompiler
         ImmutableDictionary<string, EffectParameterConstraint> parameters, ImmutableDictionary<string, ShaderProgramDefinition> programs, string graphId, GraphExecutionBudget budget)
     {
         if (!Enum.IsDefined(node.OutputKind) || !programs.TryGetValue(node.ProgramId, out var program)) throw new ImageGraphException("GraphShaderMissing", graphId, "nodes." + node.Id, "固定程序或输出类型无效。");
+        bool formatAllowed = node.Format switch
+        {
+            ShaderSurfaceFormat.Auto => true,
+            ShaderSurfaceFormat.R8 => node.OutputKind == ShaderSurfaceKind.Coverage,
+            ShaderSurfaceFormat.R16F => node.OutputKind is ShaderSurfaceKind.Scalar or ShaderSurfaceKind.Distance,
+            ShaderSurfaceFormat.RG16F => node.OutputKind is ShaderSurfaceKind.Scalar or ShaderSurfaceKind.Distance or ShaderSurfaceKind.Vector2,
+            ShaderSurfaceFormat.RGBA16F => node.OutputKind != ShaderSurfaceKind.Coverage,
+            _ => false,
+        };
+        if (!formatAllowed) throw new ImageGraphException("GraphSurfaceFormatInvalid", graphId, "nodes." + node.Id + ".format", "数据表面格式不匹配。");
+        if (node.ResolutionScale is not (0.25 or 0.5 or 1 or 2 or 4))
+            throw new ImageGraphException("GraphResolutionInvalid", graphId, "nodes." + node.Id + ".resolutionScale", "分辨率比例只能是 1/4、1/2、1、2、4。");
         if (program.ScalarCount > budget.MaximumUniformScalars) throw new ImageGraphException("GraphUniformBudgetExceeded", graphId, "nodes." + node.Id, "shader 标量预算超限。");
-        if (node.Uniforms.Count != program.Uniforms.Length || node.Children.Count != program.Children.Length)
+        if (node.Uniforms.Count != program.Uniforms.Length || node.Children.Count != program.Children.Length + (program.Expansion?.Coverage.Count ?? 0))
             throw new ImageGraphException("GraphShaderBindingMismatch", graphId, "nodes." + node.Id, "必须提供完整 uniform 和 child。 ");
         foreach (var uniform in program.Uniforms)
         {
@@ -245,10 +277,17 @@ public static class ImageGraphCompiler
             };
             if (!matches) throw new ImageGraphException("GraphUniformBindingMismatch", graphId, "nodes." + node.Id + "." + uniform.Name, "值绑定与固定 uniform 不符。");
         }
-        foreach (var child in program.Children)
+        foreach (var child in program.Children) ValidateChild(child);
+        if (program.Expansion is { } expansion)
+            foreach (var child in expansion.Children)
+                if (expansion.Coverage.ContainsKey(child.Name)) ValidateChild(child);
+        return node.OutputKind;
+
+        void ValidateChild(ShaderChildDeclaration child)
+        {
             if (!node.Children.TryGetValue(child.Name, out var reference) || types[reference] != child.Kind)
                 throw new ImageGraphException("GraphShaderChildTypeMismatch", graphId, "nodes." + node.Id + "." + child.Name, "child 表面编码不符。");
-        return node.OutputKind;
+        }
     }
     private static ShaderSurfaceKind ValidateBlur(ImageGraphNode.Blur node, ImmutableDictionary<GraphReference, ShaderSurfaceKind>.Builder types,
         ImmutableDictionary<string, EffectParameterConstraint> parameters, string graphId, GraphExecutionBudget budget)

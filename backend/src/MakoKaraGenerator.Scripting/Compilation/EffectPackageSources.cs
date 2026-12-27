@@ -11,7 +11,9 @@ public static class EffectPackageSources
     public static ImmutableArray<ScriptSource> Read(EffectPackageContents contents)
     {
         ArgumentNullException.ThrowIfNull(contents);
-        ImmutableArray<ScriptSource> sources = [.. contents.Files.Where(file => file.Role == "csharp").Select(file => new ScriptSource(file.Path, file.ReadUtf8()))];
+        int minor = Version.Parse(contents.Profile.SdkVersion).Minor;
+        ImmutableArray<ScriptSource> sources = [.. contents.Files.Where(file => file.Role == "csharp")
+            .Select(file => new ScriptSource(file.Path, file.ReadUtf8()) { DeclaredSdkMinor = minor })];
         if (sources.IsEmpty) throw new EffectPackageException("PackageCSharpMissing", "files", "包中没有声明的 C# 源码。");
         return sources;
     }

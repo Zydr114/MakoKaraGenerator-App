@@ -69,8 +69,9 @@ export interface AuthorDraft {
   lastCompilation?: AuthorCompilationSummary;
   configuration?: AuthorDraftConfiguration;
   sampleOptions?: AuthorDraftSampleOptions;
-  /** 当前固定包的正式格式身份，用于 SDK1／SDK2 作者流程分派。 */
+  /** 当前作者流程接收包格式 3。 */
   packageVersion?: number;
+  /** 固定包声明的 SDK 2.10.x 版本，保留补丁号。 */
   sdkVersion?: string;
   protocolVersion: '1';
 }
@@ -171,7 +172,7 @@ export interface AuthorDraftDeleteResponse {
   protocolVersion: '1';
 }
 
-/** 作者验证：在草稿的一个工坊样本上按固定规格（640×360、30 fps、12 秒）跑不透明和透明两个输出。 */
+/** 作者验证：在草稿的一个工坊样本上按固定规格（1920×1080、30 fps、5 秒）跑不透明和透明两个输出。 */
 export interface AuthorValidationInput {
   sampleId: TemplateWorkshopSampleId;
   targetKey: string;

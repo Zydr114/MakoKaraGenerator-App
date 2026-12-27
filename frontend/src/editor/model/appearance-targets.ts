@@ -93,7 +93,7 @@ export function rangeTargets<T extends AppearanceTarget>(siblings: readonly T[],
 }
 
 /**
- * 修订变化后去掉已不存在的目标；全部失效时回到工程默认。没有变化时返回原数组。
+ * 修订变化后去掉已不存在的目标。单个字消失时建议回到原句；找不到原句时仅建议工程默认，需用户确认目标。
  * model 是编排结构；还没读到时片段和节点目标先保留。
  */
 export function reconcileTargets(
@@ -113,7 +113,13 @@ export function reconcileTargets(
   };
   const kept = targets.filter(exists);
   if (kept.length === targets.length) return targets;
-  return kept.length > 0 ? kept : [PROJECT_TARGET];
+  if (kept.length) return kept;
+  const only = targets.length === 1 && targets[0];
+  if (only && only.kind === 'token' && branchIds.includes(only.branchId)) {
+    const parent = linesByBranch[only.branchId]?.find(line => line.id === only.lineId);
+    if (parent) return [lineTarget(parent)];
+  }
+  return [PROJECT_TARGET];
 }
 
 /** 分配命令和候选试看的目标：同一来源的片段合成一个 clips 目标（放在第一个片段的位置），其余原样。 */

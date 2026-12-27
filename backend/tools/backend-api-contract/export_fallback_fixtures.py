@@ -92,6 +92,15 @@ def fixtures():
     # Export reports: all three fields or none (registered before 1.51.0), the two origins, truncation and bounds.
     add("report-none", "ExportReportDtoRaw", REPORT)
     add("report-none-result-union", "ExportResultReport", REPORT)
+    add("report-fast-verification", "ExportReportDtoRaw", {
+        **REPORT, "decodedFrames": None, "strictlyVerified": False, "verificationMode": "fast", "verifiedPackets": 3,
+    })
+    add("report-full-decode-verification", "ExportReportDtoRaw", {
+        **REPORT, "decodedFrames": 3, "strictlyVerified": True, "verificationMode": "fullDecode",
+    })
+    add("report-invalid-verification-mode", "ExportReportDtoRaw", {
+        **REPORT, "verificationMode": "packetsOnly",
+    }, False)
     legacy = {key: value for key, value in REPORT.items() if key not in REPORT_FIELDS}
     add("report-legacy-registered", "ExportReportDtoRaw", legacy)
     add("report-legacy-registered-result-union", "ExportResultReport", legacy)

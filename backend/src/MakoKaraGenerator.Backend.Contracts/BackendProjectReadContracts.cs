@@ -104,7 +104,7 @@ public sealed record ProjectLyricsWindowResponse(string ProjectSessionId, string
 public sealed record ProjectSettingsResponse(string ProjectSessionId, string ProjectRevision, string Name,
     int CanvasWidth, int CanvasHeight, int FrameRateNumerator, int FrameRateDenominator,
     byte BackgroundRed, byte BackgroundGreen, byte BackgroundBlue, byte BackgroundAlpha,
-    string? OutputDurationUs, string AudioDurationUs, string ProtocolVersion = BackendProtocol.Version,
+    string? OutputDurationUs, string AudioDurationUs, MotionBlurSettingsDto MotionBlur, string ProtocolVersion = BackendProtocol.Version,
     ProjectBackgroundDto? Background = null);
 
 public sealed record ProjectBackgroundDto(string Kind, string Fit, string Playback, string? ResourceId);

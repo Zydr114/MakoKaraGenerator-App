@@ -4,18 +4,19 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-// 帧外宿主合成程序，与借用的作者资源生命周期无关。
+// 进程级共享宿主合成程序，与借用的作者资源生命周期无关。
 internal sealed class SceneOpacityProgram : IDisposable
 {
-    private readonly CompiledRuntimeShader _program;
-    private bool _disposed;
-    internal SceneOpacityProgram()
-    {
-        _program = CompiledRuntimeShader.Compile(new("host/object-opacity.sksl",
+    private static readonly Lazy<CompiledRuntimeShader> SharedProgram = new(
+        static () => CompiledRuntimeShader.Compile(new("host/object-opacity.sksl",
             "uniform shader processed; uniform shader below; uniform float opacity; half4 main(float2 p) { return mix(below.eval(p),processed.eval(p),opacity); }",
             ShaderProgramDefinition.RasterProfile, [new("opacity", ShaderUniformKind.Float)],
-            [new("processed", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color)]));
-    }
+            [new("processed", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color)])),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private readonly CompiledRuntimeShader _program = SharedProgram.Value;
+    private bool _disposed;
+    internal SceneOpacityProgram() { }
     internal SKShader CreateShader(SkiaGraphSurface processed, SkiaGraphSurface below, double opacity, ISkiaRenderDevice device, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -35,5 +36,5 @@ internal sealed class SceneOpacityProgram : IDisposable
             finally { if (raster is not null && !ReferenceEquals(raster, surface.Image)) raster.Dispose(); }
         }
     }
-    public void Dispose() { if (_disposed) return; _disposed = true; _program.Dispose(); }
+    public void Dispose() { _disposed = true; }
 }

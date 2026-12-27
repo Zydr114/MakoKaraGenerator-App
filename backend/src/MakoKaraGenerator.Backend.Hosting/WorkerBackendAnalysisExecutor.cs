@@ -52,24 +52,43 @@ public sealed class WorkerBackendAnalysisExecutor : IBackendAnalysisExecutor
     private static bool Exact(string[]? actual, string[] expected) => actual is not null
         && actual.Length == expected.Length && actual.Distinct(StringComparer.Ordinal).Count() == expected.Length
         && actual.All(value => expected.Contains(value, StringComparer.Ordinal));
-    public async Task<byte[]> ExecuteAsync(BackendAudioAnalysisGrant grant, IProgress<BackendAnalysisProgressDto>? progress = null,
+    public Task<byte[]> ExecuteAsync(BackendAudioAnalysisGrant grant, IProgress<BackendAnalysisProgressDto>? progress = null,
         CancellationToken cancellationToken = default)
+        => ExecuteCoreAsync(grant, null, progress, cancellationToken);
+
+    /// <summary>逐跳交付独立的临时频谱行。仅在完整分析成功返回后，调用者才能发布制品。</summary>
+    public Task<byte[]> ExecuteWithSpectrumAsync(BackendAudioAnalysisGrant grant, Action<float[]> emit,
+        IProgress<BackendAnalysisProgressDto>? progress = null, CancellationToken cancellationToken = default)
+        => ExecuteCoreAsync(grant, emit ?? throw new ArgumentNullException(nameof(emit)), progress, cancellationToken);
+
+    private async Task<byte[]> ExecuteCoreAsync(BackendAudioAnalysisGrant grant, Action<float[]>? emit,
+        IProgress<BackendAnalysisProgressDto>? progress, CancellationToken cancellationToken)
     {
-        ValidateInput(grant);
-        byte[] payload = WorkerAnalysisContract.EncodeInput(Guid.NewGuid(), Metadata(grant));
-        WorkerMessage result = await InvokeAsync(payload, false, progress, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(grant);
+        byte[] payload = WorkerAnalysisContract.EncodeInput(Guid.NewGuid(), Metadata(grant), capabilities: false, withSpectrum: emit is not null);
+        WorkerMessage result = await InvokeAsync(payload, false, progress, cancellationToken,
+            emit: emit is null ? null : WriteRow).ConfigureAwait(false);
         _ = AnalysisResultCodec.Decode(result.Payload, grant.Sha256);
+        cancellationToken.ThrowIfCancellationRequested();
         return result.Payload;
+
+        // 临时制品写入失败与 Worker 连接故障分开报告。
+        void WriteRow(float[] row)
+        {
+            try { emit!(row); }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            { throw new RenderSessionFailureException("WorkerAnalysisSpectrumWriteFailed", "频谱临时制品写入失败。", innerException: failure); }
+        }
     }
     private async Task<WorkerMessage> InvokeAsync(byte[] payload, bool capabilities, IProgress<BackendAnalysisProgressDto>? progress, CancellationToken token,
-        WorkerProcessProxy? sharedProxy = null)
+        WorkerProcessProxy? sharedProxy = null, Action<float[]>? emit = null)
     {
         var input = WorkerAnalysisContract.DecodeInput(payload, capabilities);
         WorkerMessage request = new(capabilities ? WorkerAnalysisContract.CapabilitiesKind : WorkerAnalysisContract.RequestKind,
             Guid.NewGuid().ToString("N"), WorkerProtocol.ComputeSha256(payload), payload,
             taskId: input.TaskId.ToString("N"), sourceSha256: input.Metadata.Audio?.Sha256);
         var proxy = sharedProxy ?? new WorkerProcessProxy(_options); Exception? primary = null;
-        try { return await proxy.InvokeAnalysisTaskAsync(request, _timeout, progress, token).ConfigureAwait(false); }
+        try { return await proxy.InvokeAnalysisTaskAsync(request, _timeout, progress, token, emit).ConfigureAwait(false); }
         catch (Exception failure)
         {
             primary = failure;

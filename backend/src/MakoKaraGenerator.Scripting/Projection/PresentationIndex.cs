@@ -14,22 +14,22 @@ public sealed record ExitReplicaOccurrence(FrameLine Binding, long HideTimeUs, i
 public sealed class PresentationIndex
 {
     private readonly ImmutableArray<ExitReplicaOccurrence> _exits;
+    private readonly Dictionary<BindingId, (long TimeUs, int Ordinal)> _enters = [];
     /// <summary>固定真实隐藏边界；有界索引最多容纳二十万个装载。</summary>
     public PresentationIndex(TimelineProjection timeline, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(timeline);
         token.ThrowIfCancellationRequested();
         const int maximumOccurrences = 200_000;
-        Dictionary<BindingId, (long TimeUs, int Ordinal)> enters = [];
         List<BindingLeft> exits = [];
         foreach (var value in timeline.Events)
         {
             token.ThrowIfCancellationRequested();
             if (value is BindingEntered entered)
             {
-                if (enters.Count == maximumOccurrences)
+                if (_enters.Count == maximumOccurrences)
                     throw new PreparedFrameException("PresentationIndexBudgetExceeded", "装载退出索引超过二十万个边界。");
-                if (!enters.TryAdd(entered.Binding.BindingId, (entered.TimeUs, enters.Count)))
+                if (!_enters.TryAdd(entered.Binding.BindingId, (entered.TimeUs, _enters.Count)))
                     throw new PreparedFrameException("InvalidPresentationIndex", "真实装载不能拥有重复进入边界。");
             }
             if (value is BindingLeft left)
@@ -46,7 +46,7 @@ public sealed class PresentationIndex
         foreach (var value in exits)
         {
             token.ThrowIfCancellationRequested();
-            if (value.TimeUs <= 0 || !enters.TryGetValue(value.Binding.BindingId, out var enter) || enter.TimeUs >= value.TimeUs
+            if (value.TimeUs <= 0 || !_enters.TryGetValue(value.Binding.BindingId, out var enter) || enter.TimeUs >= value.TimeUs
                 || !seen.Add(value.Binding.BindingId))
                 throw new PreparedFrameException("InvalidPresentationIndex", "退出边界必须对应已进入的真实装载。");
             indexed.Add(new(value.Binding, value.TimeUs, enter.Ordinal));
@@ -78,19 +78,26 @@ public sealed class PresentationIndex
         return result.ToImmutable();
     }
 
-    /// <summary>为每个实例按自己的寿命投影相位；短实例到终点后保持 1，零声明实例为 1。</summary>
+    /// <summary>保留旧无时间线投影入口，揭示时刻默认为零。</summary>
     public static ImmutableArray<TextLineLoad> LineLoads(SceneFrame scene, ImmutableArray<FrameLine> lines, long exitDurationUs)
     {
         ArgumentNullException.ThrowIfNull(scene);
+        return ProjectLineLoads(scene.TimeUs, new(scene), lines, exitDurationUs, null, true);
+    }
+
+    // 使用完整源表而非受实例订阅过滤的 SourceIndexes，真实揭示时刻与输出绑定有关。
+    internal static ImmutableArray<TextLineLoad> ProjectLineLoads(long timeUs, FrameBindingScope scope,
+        ImmutableArray<FrameLine> lines, long exitDurationUs, PresentationIndex? index, bool synthetic)
+    {
         if (exitDurationUs is < 0 or > 3_000_000) throw new ArgumentOutOfRangeException(nameof(exitDurationUs));
-        var samples = scene.Lines.ToDictionary(static value => value.BindingId!, StringComparer.Ordinal);
         return [.. lines.Select(line =>
         {
-            if (!samples.TryGetValue(line.BindingId.Value, out var sample))
-                throw new PreparedFrameException("InvalidSceneBinding", "文字相位缺少实际装载。");
-            return sample.ExitReplica is not { } exit ? new TextLineLoad(line)
+            var sample = scope.GetLine(line.BindingId);
+            long reveal = index is not null && index._enters.TryGetValue(line.BindingId, out var enter) ? enter.TimeUs
+                : synthetic ? 0 : throw new PreparedFrameException("InvalidPresentationIndex", "真实装载缺少揭示边界。");
+            return sample.ExitReplica is not { } exit ? new TextLineLoad(line, TextLinePhase.Active, null, 0, 0, reveal)
                 : new TextLineLoad(line, TextLinePhase.ExitReplica, exit.HideTimeUs, exitDurationUs,
-                    exitDurationUs == 0 ? 1 : Math.Clamp((double)(scene.TimeUs - exit.HideTimeUs) / exitDurationUs, 0, 1));
+                    exitDurationUs == 0 ? 1 : Math.Clamp((double)(timeUs - exit.HideTimeUs) / exitDurationUs, 0, 1), reveal);
         })];
     }
 

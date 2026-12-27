@@ -50,9 +50,11 @@ public sealed partial class CompiledImageGraph
         foreach (var declaration in declarations)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var source = declaration.ChoiceParameter is { } choice ? declaration.Choices[frame.Parameters.GetEnum(choice)] : declaration.Source;
+            var source = InputSource(declaration, frame);
             BudgetInput layout;
-            if (source == GraphInputSource.ResourceImage)
+            if (source is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram)
+                layout = AudioLayout(frame, declaration, source);
+            else if (source == GraphInputSource.ResourceImage)
             {
                 var surface = resourceImages[declaration.Id].Surface;
                 layout = new(surface.Image.Handle, surface.Descriptor, Bytes(surface));
@@ -76,7 +78,8 @@ public sealed partial class CompiledImageGraph
             var input = inputs.Single().Value; CheckBudget(1, input.Bytes); return;
         }
         var ordered = _activeNodes;
+        using var textures = ResolveTextures(frame, cancellationToken);
         _ = PreflightLayout(frame, inputs, ordered, shapes,
-            _useCounts, transforms, cancellationToken);
+            _useCounts, transforms, textures, cancellationToken);
     }
 }

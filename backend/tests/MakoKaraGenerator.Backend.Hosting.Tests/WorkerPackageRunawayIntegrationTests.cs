@@ -10,6 +10,13 @@ using Xunit.Abstractions;
 
 namespace MakoKaraGenerator.Runtime.Hosting.Tests;
 
+// Each deadline test must cold-start and render a healthy Worker while its
+// runaway peer is still live. Keep the real four-second deadline independent
+// of other test collections compiling and starting their own Workers.
+[CollectionDefinition("WorkerPackageRunaway", DisableParallelization = true)]
+public sealed class WorkerPackageRunawaySerialTests;
+
+[Collection("WorkerPackageRunaway")]
 [Trait("Category", "RequiresVulkan")]
 public sealed class WorkerPackageRunawayIntegrationTests(ITestOutputHelper output)
 {

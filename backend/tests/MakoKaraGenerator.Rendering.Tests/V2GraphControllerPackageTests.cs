@@ -180,7 +180,7 @@ public sealed class V2GraphControllerPackageTests
         files.Add("graphs/a.graph.json", ("graph", JsonSerializer.SerializeToUtf8Bytes(Graph()))); files.Add("graphs/b.graph.json", ("graph", JsonSerializer.SerializeToUtf8Bytes(Graph())));
         var parameters = new[] { ("target", 0d, 0d, 2d), ("writes", 1d, 0d, 257d), ("bad", 0d, 0d, 5d), ("clear", 0d, 0d, 1d), ("value", .5d, 0d, 1d),
             ("vary", 0d, 0d, 1d), ("catchFailure", 0d, 0d, 1d), ("amount", 1d, 0d, 1d) };
-        byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new { packageVersion = 3, packageId = "makokara.m09.graph-controller", name = "M09 graph controller", version = "2.0.0", sdkVersion = weighted ? "2.1.0" : "2.0.0",
+        byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new { packageVersion = 3, packageId = "makokara.m09.graph-controller", name = "M09 graph controller", version = "2.0.0", sdkVersion = "2.10.0",
             shaderProfile = "skia-ganesh-3.119.4-v2", requires = weighted ? [.. ImageGraphRequires, "image.graph.weight"] : ImageGraphRequires, lineExit = new { durationUs = 0 }, emitters = Array.Empty<object>(),
             files = files.Select(pair => new { path = pair.Key, role = pair.Value.Role, sha256 = Convert.ToHexStringLower(SHA256.HashData(pair.Value.Bytes)) }),
             parameters = parameters.Select(value => new { id = value.Item1, type = "number", label = value.Item1, @default = value.Item2, min = value.Item3, max = value.Item4 }),

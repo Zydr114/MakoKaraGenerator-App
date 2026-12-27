@@ -7,6 +7,8 @@ namespace MakoKaraGenerator.Rendering;
 /// <summary>场景中的可见行；不包含颜色或编辑器状态。</summary>
 public sealed record SceneLineSample
 {
+    /// <summary>实际装载起点。仅启用效果时由装载索引填充，重入时重新计时。</summary>
+    public long? LoadStartUs { get; init; }
     /// <summary>所属分支。</summary>
     public required LyricBranch Branch { get; init; }
     /// <summary>由统一时间采样器生成的逐字状态。</summary>

@@ -3,6 +3,7 @@
 
 import type { LyricBranchRole, LyricBranchTimingMode, LineTarget, TokenTarget } from './editing';
 import type { Micros } from './int64';
+import type { MotionBlurSettings } from './project';
 
 /** 文本单元拆分规则（导入与整来源重切共用的字符串枚举）。 */
 export type TokenSplitRuleName = 'none' | 'mixed' | 'perTextElement' | 'latinWords' | 'byPunctuation' | 'byWhitespace';
@@ -29,6 +30,7 @@ export type CompositionCommand =
   | { type: 'composition.setCanvasSize'; width: number; height: number }
   | { type: 'composition.setFrameRate'; numerator: number; denominator: number }
   | { type: 'composition.setBackgroundColor'; red: number; green: number; blue: number; alpha: number }
+  | { type: 'composition.setMotionBlur'; motionBlur: MotionBlurSettings }
   /** null 表示尚未确定（导出前必须确定）。 */
   | { type: 'composition.setOutputDuration'; durationUs: Micros | null }
   | { type: 'composition.useLyricsEnd' }

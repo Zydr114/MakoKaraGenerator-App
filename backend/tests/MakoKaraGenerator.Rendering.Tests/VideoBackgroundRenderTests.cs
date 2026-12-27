@@ -255,6 +255,45 @@ public sealed class VideoBackgroundRenderTests : IDisposable
         }
     }
 
+    [Fact]
+    public void VideoFrame_StrideSmallerThanRowBytes_ThrowsArgumentOutOfRange()
+    {
+        byte[] buffer = new byte[4 * 4];
+        Assert.Throws<ArgumentOutOfRangeException>(() => new VideoFrame(4, 2, 8, buffer));
+    }
+
+    [Fact]
+    public void VideoBackgroundFrameSource_PaddedStride_CopiesExactRowsWithoutOutOfBounds()
+    {
+        const int width = 3;
+        const int height = 2;
+        const int stride = 20; // 大于 width * 4 = 12，每行含 8 字节尾部填充。
+        byte[] pixels = new byte[stride * height];
+        // 第 0 行写入蓝色 (B=200, G=10, R=20, A=255)，第 1 行写入绿色 (B=30, G=220, R=40, A=255)。
+        for (int x = 0; x < width; x++)
+        {
+            pixels[x * 4] = 200; pixels[x * 4 + 1] = 10; pixels[x * 4 + 2] = 20; pixels[x * 4 + 3] = 255;
+            pixels[stride + x * 4] = 30; pixels[stride + x * 4 + 1] = 220; pixels[stride + x * 4 + 2] = 40; pixels[stride + x * 4 + 3] = 255;
+        }
+
+        using var source = new VideoBackgroundFrameSource(new PaddedFrameSource(new VideoFrame(width, height, stride, pixels)));
+        SkiaSharp.SKBitmap? bitmap = source.GetFrame(0);
+        Assert.NotNull(bitmap);
+        Assert.Equal(new SkiaSharp.SKColor(20, 10, 200, 255), bitmap.GetPixel(2, 0));
+        Assert.Equal(new SkiaSharp.SKColor(40, 220, 30, 255), bitmap.GetPixel(2, 1));
+    }
+
+    private sealed class PaddedFrameSource(VideoFrame frame) : IVideoFrameSource
+    {
+        public long DurationUs => 1_000_000;
+        public double FrameRate => 30d;
+        public int Width => frame.Width;
+        public int Height => frame.Height;
+        public string? LastError => null;
+        public bool TryGetFrame(long sourceTimeUs, out VideoFrame? result) { result = frame; return true; }
+        public void Dispose() { }
+    }
+
     /// <summary>假提供者：无论路径如何都给出同一个帧来源。</summary>
     private sealed class FakeVideoProvider : IVideoFrameProvider
     {

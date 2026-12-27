@@ -241,7 +241,7 @@ describe('TTML（整个工程）：导出后新建、再导入选来源（W6 设
     const plan = await client.assets.lyricsImportPlan({ assetId: ttmlAssetId, options: { sourceBranchId: translation } });
     expect(plan.selectedSourceBranchId).toBe(translation);
     expect(plan.previewLines.map((l) => l.text)).toEqual(['晨光', '风声', '三行']);
-    expect(planNotes(plan, 'import')).toContain('文件有 2 个来源。可以在下面选择一个来源，或一次导入全部来源（不覆盖已有来源，记一条撤销）。');
+    expect(planNotes(plan, 'import')).toContain('文件有 2 个来源。可选一个来源，也可全部新增，能一次撤销。');
     expect(primaryImportBlock(plan, true)).toMatch(/不能导入到主歌词/);
     expect(primaryImportBlock(plan, false)).toBeUndefined();
 

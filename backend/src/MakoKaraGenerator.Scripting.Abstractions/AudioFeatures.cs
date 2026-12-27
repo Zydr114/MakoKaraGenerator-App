@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Scripting;
 
@@ -73,6 +74,48 @@ public sealed class AudioFeatures
 {
     private readonly ImmutableArray<AudioFeaturePoint> _points;
     private readonly string? _unavailableCode;
+    private readonly AudioAnalysisGrid? _grid;
+    private readonly AudioMix? _mix;
+    private readonly AudioRhythm? _rhythm;
+
+    private AudioFeatures(AudioFeatures source, AudioAnalysisGrid? grid, bool spectrum, bool rhythm, CancellationToken token)
+    {
+        Revision = source.Revision; DurationUs = source.DurationUs; Availability = source.Availability;
+        _points = source._points; _unavailableCode = source._unavailableCode;
+        _grid = grid;
+        if (!spectrum && !rhythm) return;
+        grid ??= new(Availability == AudioAvailability.Available ? AudioAvailability.NotAnalyzed : Availability);
+        if (spectrum) _mix = new(grid, token);
+        if (rhythm) _rhythm = grid.Rhythm(token);
+    }
+
+    internal AudioFeatures WithSpectrum(long durationUs, int hopCount, Action<int, float[]> readHop)
+        => WithSpectrum(durationUs, hopCount, readHop, null);
+
+    internal AudioFeatures WithSpectrum(long durationUs, int hopCount, Action<int, float[]> readHop,
+        Func<int, (float Rms, float Peak, float Waveform)>? readPcm)
+        => WithSpectrum(durationUs, hopCount, readHop, readPcm, Revision ??
+            throw new ArgumentException("独立频谱输入需要固定修订。", nameof(readHop)));
+
+    internal AudioFeatures WithSpectrum(long durationUs, int hopCount, Action<int, float[]> readHop,
+        Func<int, (float Rms, float Peak, float Waveform)>? readPcm, string revision)
+        => new(this, new(durationUs, hopCount, readHop, readPcm, revision), false, false, default);
+
+    internal AudioFeatures ForCapabilities(bool spectrum, bool rhythm)
+        => ForCapabilities(spectrum, rhythm, default);
+
+    internal AudioFeatures ForCapabilities(bool spectrum, bool rhythm, CancellationToken token)
+        => spectrum || rhythm || _mix is not null || _rhythm is not null
+            ? new(this, _grid, spectrum, rhythm, token) : this;
+
+    internal void CloseDeclarations() => _mix?.CloseDeclarations();
+
+    /// <summary>工程主音轨的固定离线频谱与时域分析，需声明 audio.spectrum。</summary>
+    public AudioMix Mix => _mix ?? throw new EffectOutputException("UndeclaredCapability", "包未声明 audio.spectrum。");
+
+    /// <summary>工程主音轨的起音和节拍索引，需声明 audio.rhythm。</summary>
+    public AudioRhythm Rhythm => _rhythm ?? throw new EffectOutputException("UndeclaredCapability", "包未声明 audio.rhythm。");
+
     private AudioFeatures(AudioAvailability availability, string diagnosticCode)
     {
         if (availability is not (AudioAvailability.NoAudio or AudioAvailability.NotAnalyzed or AudioAvailability.AnalysisFailed))

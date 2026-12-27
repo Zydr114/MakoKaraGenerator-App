@@ -5,6 +5,7 @@ import { rubyOf } from '../model/ruby-segments';
 import type { SingingRules } from '../phonetics/mora-splitter';
 import type { EditorSession } from '../session/editor-session';
 import { Button } from '../ui/Button';
+import { isImeKey } from '../ui/is-editing';
 import { Switch } from '../ui/choices';
 import { toast } from '../ui/feedback';
 import { Tag } from '../ui/indicators';
@@ -139,6 +140,7 @@ export function FullTextQuickEdit(props: {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isImeKey(event.nativeEvent)) return;
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
       void apply();

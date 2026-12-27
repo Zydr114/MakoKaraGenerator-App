@@ -10,7 +10,7 @@ import { rubyOf, segmentTimed } from '../model/ruby-segments';
 import { fromLyricTime } from '../model/time';
 import { graphemes } from '../model/token-segments';
 import { classifyToken, hasPhraseEndHint, isContentToken, isLastContentToken } from '../model/token-semantics';
-import { applyTagOffsetUs, type TimingActionId } from '../phonetics/timing-preferences';
+import { applyTagOffsetUs, type TimingActionId, type TimingPreferences } from '../phonetics/timing-preferences';
 
 export type LyricsWorkMode = 'timing' | 'edit' | 'quickEdit';
 
@@ -469,14 +469,39 @@ export type ResolvedKeyIntent =
   | { kind: 'inlineEditLine' }
   | { kind: 'openStageMenu' };
 
+function bindingsFor(action: TimingActionId, overrides?: TimingPreferences['keymapOverrides']): readonly string[] {
+  const custom = overrides?.[action];
+  return Array.isArray(custom) && custom.length && custom.every(key => typeof key === 'string' && key.length)
+    ? custom : DEFAULT_KEYMAP[action];
+}
+
+const KEY_LABELS: Record<string, string> = {
+  ' ': '空格', space: '空格', backspace: 'Backspace', delete: 'Delete', enter: 'Enter', escape: 'Esc', tab: 'Tab',
+  arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓',
+};
+
+function keyLabel(binding: string): string {
+  const normalized = binding.toLowerCase();
+  if (normalized.startsWith('shift+')) return 'Shift+' + keyLabel(binding.slice(6));
+  if (normalized.startsWith('alt+')) return 'Alt+' + keyLabel(binding.slice(4));
+  return KEY_LABELS[normalized] ?? binding.replace(/^(?:key(?=[a-z]$)|digit(?=\d$))/i, '').toUpperCase();
+}
+
+/** 改键草稿需分别保留原始编码与显示名，重复键也要能定位到具体输入格。 */
+export { bindingsFor as timingBindings, keyLabel as timingKeyLabel };
+
+/** 提示和按键解析使用同一份生效绑定。兼容 KeyboardEvent.code 与按键名两种偏好。 */
+export function timingKeyLabels(action: TimingActionId, overrides?: TimingPreferences['keymapOverrides']): string[] {
+  return [...new Set(bindingsFor(action, overrides).map(keyLabel))];
+}
+
 function matchesAction(
   event: KeyEventLike,
   action: TimingActionId,
   overrides?: Partial<Record<TimingActionId, string[]>>,
   allowImplicitAlt = false,
 ): boolean {
-  const custom = overrides?.[action];
-  const bindings = custom && custom.length > 0 ? custom : DEFAULT_KEYMAP[action];
+  const bindings = bindingsFor(action, overrides);
   const keyLower = event.key.toLowerCase();
   const codeLower = (event.code ?? '').toLowerCase();
   return bindings.some((b) => {
@@ -494,6 +519,12 @@ function matchesAction(
     if (event.altKey && !allowImplicitAlt) return false;
     return norm === keyLower || (codeLower !== '' && norm === codeLower);
   });
+}
+
+export function isTimingPlayKey(event: KeyEventLike, overrides?: TimingPreferences['keymapOverrides']): boolean {
+  if (event.ctrlKey || event.metaKey) return false;
+  if (event.shiftKey && !bindingsFor('togglePlay', overrides).some(binding => binding.toLowerCase().startsWith('shift+'))) return false;
+  return matchesAction(event, 'togglePlay', overrides);
 }
 
 function performerDigit(event: KeyEventLike): ResolvedKeyIntent | null {

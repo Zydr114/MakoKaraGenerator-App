@@ -7,6 +7,38 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 public sealed class ExportFormatContractTransportTests : PreviewTransportTestBase
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HTTP静音透明导出可单次关闭工程快门且不修改工程(bool disable)
+    {
+        await using Fixture f = await Fixture.Create(exportFixture: true);
+        string route = $"/api/v1/project-sessions/{f.Project.ProjectSessionId}";
+        var enabled = new MotionBlurSettingsDto(true, 270, 8, "Uniform");
+        var metadata = f.Metadata();
+        using var set = await f.Http.PostAsJsonAsync(route + "/commands", new ProjectCommandRequest("0",
+            new SetMotionBlurCommandDto(enabled), metadata.RequestId, metadata.HostInstanceId, metadata.ValidUntilUtc), Json);
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        using var invalid = await f.Http.PostAsJsonAsync(route + "/export-jobs",
+            new ExportJobRequest("1", IncludeAudio: false, Metadata: f.Metadata(), MotionBlur: enabled with { SampleCount = 0 }), Json);
+        await Error(invalid, HttpStatusCode.UnprocessableEntity, BackendErrorCode.ExportInputRejected);
+        var taskSetting = disable ? enabled with { Enabled = false, ShutterAngle = 0, SampleCount = 1 } : null;
+        using var accepted = await f.Http.PostAsJsonAsync(route + "/export-jobs",
+            new ExportJobRequest("1", "transparentProRes4444", false, f.Metadata(), MotionBlur: taskSetting), Json);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var job = (await accepted.Content.ReadFromJsonAsync<JobResponse>(Json))!;
+        Assert.Equal(taskSetting ?? enabled, job.ExportInput!.MotionBlur);
+        await f.Exporter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        var captured = f.Exporter.CapturedSnapshot!.Composition.MotionBlur;
+        Assert.Equal(taskSetting ?? enabled,
+            new MotionBlurSettingsDto(captured.Enabled, captured.ShutterAngle, captured.SampleCount, captured.SamplePattern.ToString()));
+        using var cancel = await f.Http.PostAsJsonAsync($"/api/v1/jobs/{job.JobId}/cancel", f.Metadata(), Json);
+        Assert.True(cancel.IsSuccessStatusCode);
+        await WaitUntil(() => f.Projects.ReadJob(f.Client.ClientId, job.JobId).Response!.State == "cancelled");
+        Assert.Equal(enabled, (await f.Http.GetFromJsonAsync<ProjectSettingsResponse>(route + "/settings?expectedRevision=1", Json))!.MotionBlur);
+        Assert.Equal(1, (await f.Http.GetFromJsonAsync<ProjectHistoryResponse>(route + "/history", Json))!.UndoCount);
+    }
+
+    [Theory]
     [InlineData("draft")] [InlineData("standard")] [InlineData("high")]
     public async Task 真实HTTP透明导出仅接受合同ProRes名称且质量送入固定任务(string quality)
     {

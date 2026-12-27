@@ -37,7 +37,7 @@ public sealed partial class StaticAnalysisExportTaskTests
         var request = Request(source, directory.FilePath("candidate.mp4"), StaticProjectSnapshotCodec.PresetsProfile);
         var result = await StaticExportTask.ExecuteAsync(request, true, _ => Task.CompletedTask, factory, CancellationToken.None);
         var report = WorkerExportContract.DecodeReport(result.Payload, new("opaqueMp4", false, 8, 4, 30, 1, 30, 1_000_000));
-        Assert.True(report.StrictlyVerified); Assert.Equal(30, factory.Frames);
+        Assert.True(report.IsVerified); Assert.False(report.StrictlyVerified); Assert.Equal(30, report.VerifiedPackets); Assert.Null(report.DecodedFrames); Assert.Equal(30, factory.Frames);
         Assert.Equal(1, factory.Created); Assert.Equal(1, factory.Disposed);
         Assert.Equal(source.PresetApplications, factory.Snapshot!.PresetApplications);
         Assert.Equal(source.AudioAnalysis, factory.Snapshot.AudioAnalysis);

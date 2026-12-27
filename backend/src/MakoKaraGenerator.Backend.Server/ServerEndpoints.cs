@@ -165,6 +165,7 @@ internal static partial class ServerEndpoints
             "project-sessions.commands.lyrics.addLine", "project-sessions.commands.lyrics.duplicateLine",
             "project-sessions.commands.lyrics.removeLine", "project-sessions.commands.composition.setCanvasSize",
             "project-sessions.commands.composition.setFrameRate", "project-sessions.commands.composition.setBackgroundColor",
+            "project-sessions.commands.composition.setMotionBlur",
             "project-sessions.commands.composition.setBackgroundAsset", "project-sessions.commands.composition.clearBackground",
             "project-sessions.commands.composition.setBackgroundFit", "project-sessions.commands.composition.setBackgroundPlayback",
             "project-sessions.commands.composition.setOutputDuration", "project-sessions.commands.composition.useLyricsEnd",

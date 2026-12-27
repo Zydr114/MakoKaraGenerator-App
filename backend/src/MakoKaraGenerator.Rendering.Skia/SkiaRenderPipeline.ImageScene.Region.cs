@@ -63,13 +63,19 @@ public sealed partial class SkiaRenderPipeline
                     ? hint.Units[index] : null;
                 var familyTarget = new TextTarget.Family(token.WithRuby);
                 var baseTarget = new TextTarget.Base(token.BaseOnly);
-                Add(basic, token.BaseGeometry, unit, baseTarget);
-                foreach (var ruby in token.Ruby)
-                    Add(familyStyle, ruby.Geometry, null, familyTarget, RubyScale(familyStyle, line, ruby.RubyId));
+                if (resources.CaptureCluster is null)
+                {
+                    Add(basic, token.BaseGeometry, unit, baseTarget);
+                    foreach (var ruby in token.Ruby)
+                        Add(familyStyle, ruby.Geometry, null, familyTarget, RubyScale(familyStyle, line, ruby.RubyId));
+                }
                 foreach (var cluster in token.Clusters)
+                {
+                    if (resources.CaptureCluster is { } selected && cluster.Target != selected) continue;
                     if (cluster.Target.RubyId is { } rubyId)
                         Add(familyStyle, cluster.Geometry, null, familyTarget, RubyScale(familyStyle, line, rubyId));
                     else Add(basic, cluster.Geometry, unit, baseTarget);
+                }
             }
         }
         else
@@ -87,7 +93,7 @@ public sealed partial class SkiaRenderPipeline
             TextTarget? target = null, double scale = 1d)
         {
             if (abandoned) return;
-            if (!projectWarp && geometry.Mapping is not null) { abandoned = true; return; }
+            if (!projectWarp && geometry.Mapping is not null and not { Plane: not null, Planar.HasWarp: false }) { abandoned = true; return; }
             var source = geometry.InkBounds is { } ink ? UnionRect(ink, geometry.AdvanceBounds) : geometry.AdvanceBounds;
             if (unit is not null)
                 source = UnionRect(source, new(source.Left + unit.OffsetXPx, source.Top + unit.OffsetYPx,
@@ -105,7 +111,7 @@ public sealed partial class SkiaRenderPipeline
         if (geometry.Mapping is { } mapping)
         {
             var points = mapping.MapRectangle(rect, projection);
-            // Min/Max also reject an empty projection.
+            if (points.IsEmpty && mapping.Plane is not null) return default;
             return new(points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
         }
         var matrix = geometry.BaseWorldMatrix;

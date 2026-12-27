@@ -7,6 +7,7 @@ import type { BackendDiagnostic } from './common';
 import type { BackendErrorResponse } from './errors';
 import type { Micros, Revision } from './int64';
 import type { RenderBackend } from './preview';
+import type { MotionBlurSettings } from './project';
 
 // ── 能力 ──
 
@@ -42,6 +43,9 @@ export type ExportQuality = (typeof EXPORT_QUALITIES)[number];
 
 export const EXPORT_VIDEO_ENCODERS = ['auto', 'software', 'nvenc', 'vaapi', 'qsv', 'amf'] as const;
 export type ExportVideoEncoder = (typeof EXPORT_VIDEO_ENCODERS)[number];
+
+export const EXPORT_VERIFICATION_MODES = ['fast', 'fullDecode'] as const;
+export type ExportVerificationMode = (typeof EXPORT_VERIFICATION_MODES)[number];
 
 /**
  * GET /api/v1/export-capabilities。限制类字段省略（或 null）表示部署没有施加这一维度的限制。
@@ -98,12 +102,16 @@ export interface ValidationJobInput {
 }
 
 export interface ExportJobInput {
+  /** 仅覆盖本次任务的快门。省略或 null 时继承工程设置。 */
+  motionBlur?: MotionBlurSettings | null;
   audioMatrix?: AudioMatrix | null;
   /** 省略为 opaqueMp4。 */
   format?: ExportFormat;
   /** 省略为 standard。 */
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder | null;
+  /** 导出验证模式：省略或 fast 为快速容器/封包校验，fullDecode 为完整逐帧解码校验（较慢）。 */
+  verificationMode?: ExportVerificationMode | null;
   /** 省略为 true；工程没有音频时必须为 false。 */
   includeAudio?: boolean;
   /** 省略或 null 用启动默认；任务登记时固定。 */
@@ -135,7 +143,10 @@ export interface ExportJobInputSnapshot {
   includeAudio: boolean;
   quality: ExportQuality;
   videoEncoder?: ExportVideoEncoder | null;
+  verificationMode?: ExportVerificationMode | null;
   audio?: { assetId: string; sizeBytes: number; sha256: string; audioProfile?: string } | null;
+  /** 固定任务实际采用的快门参数。旧任务可能没有记录。 */
+  motionBlur?: MotionBlurSettings;
   executionProfile?: string;
   taskProfile?: string;
   baseSourceProfile?: string;
@@ -199,13 +210,22 @@ export interface ValidationDiagnostic {
   diagnostic: BackendDiagnostic;
 }
 
-/** 导出成功的完整报告。发布要求 strictlyVerified 为 true；isVerified 是原导出器按名义时长的旧标记。 */
+/**
+ * 导出成功的完整报告。
+ * - verificationMode === 'fast'（默认）：快速容器/封包校验，verifiedPackets 记录实际视频封包数，decodedFrames 为 null，strictlyVerified 为 false。
+ * - verificationMode === 'fullDecode'：完整逐帧解码校验，decodedFrames 记录实际解码帧数，strictlyVerified 为 true。
+ */
 export interface ExportReport {
   audioMatrix?: AudioMatrixReport | null;
   format: string;
   audioIncluded: boolean;
   expectedFrames: number;
-  decodedFrames: number;
+  /** 实际解码帧数；仅 fullDecode 模式下有值，fast 模式下为 null。 */
+  decodedFrames: number | null;
+  /** 验证模式（1.76.0）；旧报告缺失时按 strictlyVerified 解释。 */
+  verificationMode?: ExportVerificationMode | null;
+  /** fast 快速容器校验模式下核验的视频封包数。 */
+  verifiedPackets?: number | null;
   framesWritten: number;
   droppedFrames: number;
   failedFrames: number;

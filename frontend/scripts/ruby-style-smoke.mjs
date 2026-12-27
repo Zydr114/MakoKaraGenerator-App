@@ -1,7 +1,6 @@
 // Ruby 设置的有限浏览器验收：使用隔离的 Server profile。
-// 复制内置模板 → 编辑和保存两项 → 重选模板检查定义 → 新建含日文注音的 TTML 工程
-// → 编排页选句并定位播放头，比较设置前后及恢复继承后的实际 PNG。
-// 仅通过页面控件操作；不从页面模块对象读写工程。协议核验由独立 HTTP 验收负责。
+// 用真实 API 建立含日文注音的短样本并从 Web 首页接回，不模拟桌面文件桥。
+// 通过界面复制内置模板、保存并重选核对定义，再比较编排页改动和恢复继承前后的 PNG。
 // node scripts/ruby-style-smoke.mjs --url http://127.0.0.1:PORT [--screenshot /tmp/mako-ruby.png] [--headed]
 // 待与相同源码构建的 Server/Worker 和 Web 启动后执行。
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,6 +10,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
+import { createWebProject } from './web-project.mjs';
 
 const { values } = parseArgs({ options: {
   url: { type: 'string', default: 'http://127.0.0.1:5173' },
@@ -35,7 +35,7 @@ writeFileSync(lyrics, `<?xml version="1.0" encoding="utf-8"?>
 const name = `注音样式冒烟-${Date.now().toString(36)}`;
 const rev = `(document.querySelector('.status-bar')?.textContent.match(/修订 (\\d+)/) ?? [])[1]`;
 const templateName = `document.querySelector('.template-name')?.textContent`;
-const playhead = `(document.querySelector('.transport-time span')?.textContent ?? '')`;
+const playhead = `(document.querySelector('.transport-time-cur')?.textContent ?? '')`;
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const scope = '.line-inspector';
 const readSelect = (label) => uiJs(`const el = __ui.find('select', ${JSON.stringify(label)}, false, ${JSON.stringify(scope)}); return el?.querySelector('.select-value')?.textContent.trim();`);
@@ -95,16 +95,19 @@ async function previewHash(page, description) {
     return [...digest].map((value) => value.toString(16).padStart(2, '0')).join('');
   })()`);
 }
-async function seekLine(page) {
-  const point = await page.eval(`(() => { const r = document.querySelector('.orchestration .timeline-canvas canvas').getBoundingClientRect(); return { x: r.x + r.width * 1.5 / 12, y: r.y + 10 }; })()`);
+async function clickStage(page, laneY) {
+  // 标尺和歌词在主画布内，不能把顶部全曲缩略条当作标尺。
+  const point = await page.eval(`(() => { const r = document.querySelector('.orchestration .timeline-stage-base').getBoundingClientRect(); return { x: r.x + r.width * 1.5 / 12, y: r.y + ${laneY} }; })()`);
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+}
+async function seekLine(page) {
+  await clickStage(page, 11);
   await page.waitFor(`${playhead}.startsWith('0:01.5')`, '定位播放头至 1.5 秒', 30_000);
 }
 async function clickLine(page) {
   if (await ui.exists(page, 'button', '关闭提示')) await ui.click(page, 'button', '关闭提示');
   await ui.click(page, 'button', '全曲');
-  const point = await page.eval(`(() => { const r = document.querySelector('.orchestration .timeline-canvas canvas').getBoundingClientRect(); return { x: r.x + r.width * 1.5 / 12, y: r.y + 22 + 72 + 34 + 11 }; })()`);
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  await clickStage(page, 22 + 4 + 11);
   await page.waitFor(`document.querySelector('.line-inspector .line-text')?.textContent.includes('朝光')`, '选中第一句', 30_000);
 }
 
@@ -113,12 +116,13 @@ const errors = [];
 try {
   browser = await launchChrome({ headed: values.headed });
   browser.cdp.on((message) => { if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? 'exception'); });
-  page = await browser.openPage(new URL(values.url).origin, { width: 1440, height: 900 });
+  page = await browser.openPage(new URL(values.url).origin, { width: 1920, height: 1080 });
   await page.send('DOM.enable');
   await page.waitFor(shell.connected, '连接 Server');
-  await shell.newProject(page, { audio, lyrics, name });
+  await createWebProject(page, { audio, lyrics, name });
   await page.waitFor(`document.querySelectorAll('.line-list .ll-text').length === 2`, '导入两行歌词', 120_000);
-  await page.waitFor(`(document.querySelector('.tokens')?.textContent ?? '').includes('あさひかがやき')`, '第一句含日文注音', 30_000);
+  await page.waitFor(`[...document.querySelectorAll('.stage-line.is-selected .st-ruby')].some(r => r.textContent.includes('あさひかがやき'))`, '第一句含日文注音', 30_000);
+  await screenshot(page, 'imported');
   await shell.goto(page, 'library');
   await page.waitFor(`!!document.querySelector('.library-list [data-template-id="builtin:line-classic"]')`, '内置模板');
   await ui.click(page, '[role=row]:has([data-template-id="builtin:line-classic"])', null);
@@ -148,10 +152,11 @@ try {
   const definition = await readDefinition(page);
   check(definition.properties.includes('ruby.relativeScale') && definition.properties.includes('ruby.gapPx') && definition.style.ruby.relativeScale === 0.7 && definition.style.ruby.gapPx === 5, '模板保存后重选，两项数值和包含状态保持');
   await shell.goto(page, 'orchestration');
-  await page.waitFor(`!!document.querySelector('.orchestration .timeline-canvas canvas')`, '编排时间轴', 60_000);
+  await page.waitFor(`!!document.querySelector('.orchestration .timeline-stage-base')`, '编排时间轴', 60_000);
   await clickLine(page);
   await seekLine(page);
   const originalHash = await previewHash(page, '初始成片');
+  await screenshot(page, 'inherited');
   console.log(`初始成片 SHA-256: ${originalHash}`);
   await page.waitFor(`${readSelect('注音字号比例')} === '继承上级' && ${readSelect('注音与正文间距')} === '继承上级'`, '本句注音继承状态', 30_000);
   await change(page, '注音字号比例', '自定义');
@@ -166,6 +171,7 @@ try {
   await change(page, '注音字号比例', '继承上级', '当前静态结果：跟随歌词中的注音设置');
   await change(page, '注音与正文间距', '继承上级', '当前静态结果：跟随歌词中的注音设置');
   const restoredHash = await previewHash(page, '恢复继承后的成片');
+  await screenshot(page, 'restored');
   console.log(`恢复继承后成片 SHA-256: ${restoredHash}`);
   check(restoredHash === originalHash, '恢复继承后，同一时刻成片 PNG 与初始一致');
   check(errors.length === 0, `恢复继承，页面无未处理异常 ${errors.join(' | ')}`);

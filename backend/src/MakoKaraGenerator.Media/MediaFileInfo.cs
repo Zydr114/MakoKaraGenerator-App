@@ -26,8 +26,14 @@ public sealed record MediaStreamInfo(
     /// </remarks>
     public string? PixelFormat { get; init; }
 
-    /// <summary>Actual frames decoded by explicit -count_frames probing; null for ordinary inexpensive probes.</summary>
+    /// <summary>Actual frames decoded by explicit -count_frames probing; null when only container/packet probing ran.</summary>
     public long? DecodedFrameCount { get; init; }
+
+    /// <summary>Packets counted by explicit -count_packets container probing; null when packet counting was not requested.</summary>
+    public long? PacketCount { get; init; }
+
+    /// <summary>Container header frame count (nb_frames), if reported by the demuxer.</summary>
+    public long? ContainerFrameCount { get; init; }
 
     /// <summary>Exact reported rational frame rate numerator; zero when unavailable.</summary>
     public int FrameRateNumerator { get; init; }

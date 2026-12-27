@@ -8,14 +8,14 @@ import type { AuthorSourceInspectionResponse } from '../../src/protocol';
 const A = 'sha256:a'; const B = 'sha256:b';
 function draft(revision = 'r1', source = A): FullDraft {
   return { draftId: 'd1', draftRevision: revision, name: '孤立草稿', packageId: 'demo', exportId: 'fx', baseSourceRevision: A,
-    currentSourceRevision: B, canCompile: true, canAdopt: true, protocolVersion: '1', packageVersion: 3, sdkVersion: '2.0.0',
+    currentSourceRevision: B, canCompile: true, canAdopt: true, protocolVersion: '1', packageVersion: 3, sdkVersion: '2.10.0',
     configuration: { name: '孤立草稿', packageId: 'demo', packageRevision: source, sourceRevision: source, exportId: 'fx',
       parametersJson: '{"ticks":9223372036854775807}', relativeTarget: 'application', readScope: 'boundSources', overlayLayer: 'package', kind: 'Effect', bindingKinds: [] },
     sampleOptions: { samples: [], materialSlots: [], defaultSampleId: 'workshop-single-line-v1' } };
 }
 function schema(sent: FullDraft, source: string): AuthorSourceInspectionResponse {
   return { draftId: 'd1', draftRevision: sent.draftRevision, sourceRevision: source, packageId: 'demo', packageRevision: source,
-    name: '固定源', version: '1', packageVersion: 3, sdkVersion: '2.0.0', shaderProfile: 'svg', structureValid: true,
+    name: '固定源', version: '1', packageVersion: 3, sdkVersion: '2.10.0', shaderProfile: 'svg', structureValid: true,
     parameters: [{ id: 'ticks', type: 'duration', label: '时长', defaultValueJson: '9223372036854775807', options: [] }],
     exports: [{ id: 'fx', kind: 'controller', name: '效果', parameterIds: ['ticks'], bindingKinds: [], declaration: {} }],
     bindingKinds: [], inputs: [], files: [], diagnostics: [], protocolVersion: '1' };

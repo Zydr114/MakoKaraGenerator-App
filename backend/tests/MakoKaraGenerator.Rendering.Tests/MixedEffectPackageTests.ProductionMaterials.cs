@@ -84,6 +84,52 @@ public sealed class MixedEffectPackageProductionMaterialsTests : MixedEffectPack
         Assert.True(checkedPixels>50);
     }
 
+    [SkippableTheory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task 透明跳图时只有全不透明渐变描边可共用一次栅格化的覆盖(bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        var opaque = await Render("FF");
+        var translucent = await Render("80");
+        Assert.True(opaque.Surfaces < translucent.Surfaces, $"不透明 {opaque.Surfaces} 个表面，半透明 {translucent.Surfaces} 个表面");
+        Assert.True(opaque.Alpha > translucent.Alpha);
+
+        async Task<(int Surfaces, int Alpha)> Render(string middleAlpha)
+        {
+            var fallback = MixedEffectPackageFixture.Gradient(colorSpace: "LinearRgb");
+            var stops = fallback["gradient"]!["stops"]!;
+            stops[0]!["color"] = "#FF0000FF";
+            stops[1]!["color"] = "#00FF00" + middleAlpha;
+            stops[2]!["color"] = "#0000FFFF";
+            var source = MixedEffectPackageFixture.MaterialSource.Replace("output.SetFill(token.WithRuby, TextState.Both, material);", """
+                {
+                    var black = MaterialValue.Solid(new(0, 0, 0, 1));
+                    output.SetStrokes(token.WithRuby, TextState.Both, new StrokeValue(2, black),
+                        new StrokeValue(2, black), new StrokeValue(3, material));
+                }
+                """);
+            var package = await Compile(MixedEffectPackageFixture.MaterialContents(
+                manifest => RequireCapabilities(manifest, "style.stroke"), background: true, fallback: fallback, controllerSource: source));
+            Assert.True(package.Succeeded, string.Join('\n', package.Artifact.Diagnostics));
+            var snapshot = Snapshot();
+            var effect = package.CreateEffect("controller", new("stroke3"), new Fx.EffectBinding.Project(), 1);
+            await using var session = await new PureFrameSourceFactory([effect], Fingerprint, static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
+            var frame = await session.PrepareAsync(1_000_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
+            using var device = new GraphPixelCheckModeTests.CountingDevice(BaseMaterialRuntimeTests.Device(gpu));
+            using var native = CompiledPackageGraphExports.CompileWithDevice(package.Definition, null, device);
+            using var resources = MaterialResources(native, package, new(0, 0, 640, 360));
+            using var budget = new ImageSurfaceBudgetSession();
+            using var renderer = new SkiaRenderPipeline(null, null, budget, resources, false, device, false);
+            using var rendered = renderer.Render(RenderRequest.At(snapshot, frame.TimeUs) with { PreparedFrame = frame, TransparentBackground = true });
+            Assert.Equal("TransparentBackgroundDependency", Assert.Single(rendered.MaterialDiagnostics).Code);
+            Assert.Equal(0, budget.Usage.ActiveSurfaces);
+            Assert.Equal(0, budget.Usage.EstimatedBytes);
+            int alpha = 0;
+            for (int i = 3; i < rendered.PixelMemory.Length; i += 4) alpha += rendered.PixelMemory.Span[i];
+            return (device.Surfaces, alpha);
+        }
+    }
+
     [Theory]
     [InlineData("missing","PackageParameterSetMismatch")]
     [InlineData("range","PackageParameterOutOfRange")]

@@ -30,7 +30,7 @@ const save = (name, value) => writeFileSync(join(output, name), JSON.stringify(v
 const root = join(resolveBackendRepo(), 'tests', 'Fixtures', 'ScriptEffectsV2', values.sample);
 const manifestBytes = readFileSync(join(root, 'manifest.json'));
 const manifest = JSON.parse(manifestBytes.toString('utf8'));
-if (manifest.packageVersion !== 3 || !manifest.sdkVersion.startsWith('2.')) throw new Error('测试素材必须是 package3/SDK2。');
+if (manifest.packageVersion !== 3 || !manifest.sdkVersion.startsWith('2.10.')) throw new Error('测试素材必须是 package3/SDK2.10。');
 const files = manifest.files.map((entry) => ({ name: entry.path, data: readFileSync(join(root, entry.path)) }));
 const packagePath = join(mkdtempSync(join(tmpdir(), 'mako-inspection-')), `Inspection${values.sample}.mkfx`);
 writeFileSync(packagePath, zipFiles([{ name: 'manifest.json', data: manifestBytes }, ...files]));

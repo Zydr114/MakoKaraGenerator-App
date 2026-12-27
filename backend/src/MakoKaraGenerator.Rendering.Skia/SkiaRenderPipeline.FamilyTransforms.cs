@@ -125,7 +125,10 @@ public sealed partial class SkiaRenderPipeline
     {
         var sample = scene.Frame; var line = sample.Line!;
         var span = SharedGradientSpan(scene);
-        DrawLeadIn(canvas, request, scene, capture, byToken, byStyle, warpedFamilies, resources);
+        bool raw = capture?.RawGeometry == true;
+        double lineOpacity = raw ? 1 : prepared?.GetLineOpacity(new(new(line.Id), new(scene.BindingId!))) ?? 1;
+        if (lineOpacity == 0) return;
+        DrawLeadIn(canvas, request, scene, capture, lineOpacity, byToken, byStyle, warpedFamilies, resources);
 
         bool partitioned = capture?.TokenId is not null || capture?.ExcludedTokens is { Count: > 0 }
             || byToken is not null || byStyle is not null || warpedFamilies is not null || HasTextPartitions(prepared, scene.BindingId!)
@@ -158,6 +161,7 @@ public sealed partial class SkiaRenderPipeline
                 && prepared?.BaseStyles.Any(item => item.Target.BindingId.Value == scene.BindingId
                     && item.Target.TokenId.Value == line.Tokens[i].Id) != true
                 && !HasBaseDecorations(prepared, scene.BindingId!, line.Tokens[i].Id)
+                && prepared?.GetOpacityPartitions(new(scene.BindingId!))?[new(line.Tokens[i].Id)].Any(static item => item.RubyId is null) != true
                 && (HasOnlyRubyWarp(warpedFamilies?.GetValueOrDefault(line.Tokens[i].Id))
                     || warpedFamilies?.ContainsKey(line.Tokens[i].Id) != true
                         && HasOnlyRubyPartitions(prepared, scene.BindingId!, line.Tokens[i].Id)))
@@ -217,13 +221,39 @@ public sealed partial class SkiaRenderPipeline
             AddRuns(entry.TokenIndex, entry, default);
         }
 
+        if (capture?.Part is { } partToReplace && capture.Budget?.ReplacedUnits is { } replaced)
+            RemoveReplacedUnits(runs, shaped.DrawUnits.Length, replaced, partToReplace);
+        if (prepared is { Projections.IsEmpty: false })
+        {
+            ApplyLineProjection(prepared, scene, runs);
+            if (runs.Count > 1) runs = [.. runs.OrderBy(run => run.Depth)];
+        }
+        // 每个绘制单元只乘一次行和字簇因子。零因子单元在建批时已移除，不参与邻字辉光内扣。
+        for (int i = 0; i < runs.Count; i++)
+        {
+            var run = runs[i];
+            double factor = lineOpacity * run.OpacityFactor;
+            if (factor != 1) runs[i] = run with
+            {
+                Style = run.Style with { Opacity = (float)(run.Style.Opacity * factor) },
+                OpacityFactor = factor, OriginalOpacity = run.Style.Opacity,
+            };
+        }
+
         void AddRuns(int index, RubyLayout? entry, ImmutableArray<int> units)
         {
             string id = line.Tokens[index].Id;
             var style = byStyle?.GetValueOrDefault(id) is { } output ? prepared!.GetTokenDrawingStyle(output.Target)
                 : line.Tokens[index].StyleOverride is { } overlay ? ResolveElementStyle(lineStyle, overlay) : lineStyle;
-            runs.AddRange(PlanTextRuns(prepared, scene, index, entry, style, units,
-                byToken?.GetValueOrDefault(id)?.LocalMatrix ?? Fx.Affine2.Identity, warpedFamilies?.GetValueOrDefault(id)));
+            var planned = PlanTextRuns(prepared, scene, index, entry, style, units,
+                byToken?.GetValueOrDefault(id)?.LocalMatrix ?? Fx.Affine2.Identity, warpedFamilies?.GetValueOrDefault(id),
+                !raw || capture!.WeightClusters);
+            if (capture?.Budget?.CaptureCluster is not { } cluster) { runs.AddRange(planned); return; }
+            if (cluster.TokenId.Value != id || cluster.RubyId?.Value != entry?.Id) return;
+            // 从原整形结果中选单元，不裁矩形，避免相邻字、斜体交叠和注音串入。
+            foreach (var run in planned)
+                if (run.Units.IsDefault || run.Units.Contains(cluster.UnitIndex))
+                    runs.Add(run with { Units = [cluster.UnitIndex] });
         }
 
         // 有辉光、或在多批次绘制下存在阴影／描边时，按与图像协调器一致的部件顺序绘制整域（辉光 → 阴影 → 描边 → 填充），
@@ -273,11 +303,15 @@ public sealed partial class SkiaRenderPipeline
             foreach (var run in runs)
             {
                 if (passCapture?.IncludesGlyph(run.Ruby is not null) == false) continue;
+                // 材质附加蒙版只包含字簇乘数，行与字族透明度由材质执行器统一应用。
+                bool attenuate = run.OpacityFactor != 1 && passCapture?.WeightClusters == true;
+                using var restore = attenuate ? new SKAutoCanvasRestore(canvas, false) : null;
+                using var alpha = attenuate ? SaveOpacity(canvas, run.OpacityFactor, passCapture, "CaptureTextOpacity") : null;
                 ProjectTextRun(canvas, request, run, shaped, origin, baseline, resources, passCapture, (surface, paint) =>
                 {
                     if (run.Ruby is { } entry)
                         DrawRuby(surface, [entry], sample, line, lineStyle, composition, origin, baseline, antialias, run.Style, paint,
-                            run.Units, span, run.TransientShadows);
+                            run.Units, span, run.TransientShadows, run.OriginalOpacity);
                     else DrawBase(surface, paint, run);
                 });
             }
@@ -307,10 +341,10 @@ public sealed partial class SkiaRenderPipeline
                     }
                     DrawStyledLine(surface, shaped, options, origin, baseline,
                         sung ? style.SungColor : style.UnsungColor, sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
-                        style, composition, antialias, run.Units, paint, sung, lineSpan: span, transientShadows: run.TransientShadows);
+                        style, composition, antialias, run.Units, paint, sung, lineSpan: span, transientShadows: run.TransientShadows, originalOpacity: run.OriginalOpacity);
                     surface.Restore();
                     if (run.Token is null) DrawTokenOverrides(surface, shaped, options, sample, line, origin, baseline,
-                        antialias, lineStyle, composition, sung, run.Units, changedBaseTokens, paint, span);
+                        antialias, lineStyle, composition, sung, run.Units, changedBaseTokens, paint, span, lineOpacity);
                 });
         }
 

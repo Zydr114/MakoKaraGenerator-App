@@ -28,6 +28,12 @@ public sealed class VideoFrame
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(stride);
         ArgumentNullException.ThrowIfNull(pixels);
 
+        int minimumStride = checked(width * 4);
+        if (stride < minimumStride)
+        {
+            throw new ArgumentOutOfRangeException(nameof(stride), stride, $"步长不能小于宽度 × 4（{minimumStride} 字节）。");
+        }
+
         if (pixels.Length < (long)stride * height)
         {
             throw new ArgumentException("像素缓冲小于 步长 × 高度。", nameof(pixels));

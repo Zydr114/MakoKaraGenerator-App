@@ -20,7 +20,12 @@ public sealed partial class PreparedRenderFrame
     public PreparedRenderFrame WithImageEffects(ImmutableArray<PreparedImageEffectBinding> bindings)
     {
         if (bindings.IsDefault) throw new PreparedFrameException("InvalidPreparedImageEffect", "图绑定不能是 default。");
-        HashSet<(EffectInstanceId, ImageEffectTarget, int)> seen = [];
+        if (bindings.IsEmpty && ImageEffects.IsEmpty) return this;
+        HashSet<(EffectInstanceId, ImageEffectTarget, int)> seen = new(bindings.Length);
+        HashSet<TokenFamilyTarget>? independentTokens = null;
+        HashSet<LineTarget>? lineTargets = null;
+        HashSet<TextMarkTarget>? markTargets = null;
+        HashSet<GroupTarget>? sourceGroupTargets = null;
         foreach (var output in bindings)
         {
             if (output is null || !output.InstanceId.IsValid || string.IsNullOrWhiteSpace(output.ArtifactHash) || output.Binding is not { } binding
@@ -30,12 +35,10 @@ public sealed partial class PreparedRenderFrame
                 throw new PreparedFrameException("InvalidPreparedImageEffect", "图绑定身份、参数或重复目标无效。");
             bool present = binding.Target switch
             {
-                ImageEffectTarget.Token token => FinalGeometry.Any(item => item.WithRuby == token.Target && item.BaseGeometry.CanTransformIndependently),
-                ImageEffectTarget.Line line => FinalLineGeometry.Any(item => item.Target == line.Target),
-                ImageEffectTarget.Mark mark => FinalMarkGeometry.Any(item => item.Target == mark.Target),
-                ImageEffectTarget.Group group => FinalGroupGeometry.Any(item => item.Target == group.Target)
-                    && HierarchyScene.Elements.Any(item => item.Id == group.Target.NodeId.Value
-                        && item.Kind == SceneElementKind.Group && item.SourceNodeId is null),
+                ImageEffectTarget.Token token => (independentTokens ??= [.. FinalGeometry.Where(static item => item.BaseGeometry.CanTransformIndependently).Select(static item => item.WithRuby)]).Contains(token.Target),
+                ImageEffectTarget.Line line => (lineTargets ??= [.. FinalLineGeometry.Select(static item => item.Target)]).Contains(line.Target),
+                ImageEffectTarget.Mark mark => (markTargets ??= [.. FinalMarkGeometry.Select(static item => item.Target)]).Contains(mark.Target),
+                ImageEffectTarget.Group group => (sourceGroupTargets ??= BuildSourceGroups()).Contains(group.Target),
                 _ => false,
             };
             if (!present) throw new PreparedFrameException("InvalidPreparedImageEffectTarget", "图绑定必须是本准备帧的真实装载，元素族须独立。");
@@ -44,5 +47,16 @@ public sealed partial class PreparedRenderFrame
         if (bindings.Any(item => item.Binding.Weight == 0)) bindings = [.. bindings.Where(item => item.Binding.Weight != 0)];
         if (bindings.SequenceEqual(ImageEffects)) return this;
         return new(this, OverlayBatches, DiagnosticSnapshot, VisualBudget) { ImageEffects = bindings };
+
+        HashSet<GroupTarget> BuildSourceGroups()
+        {
+            HashSet<string> sourceIds = new(StringComparer.Ordinal);
+            foreach (var item in HierarchyScene.Elements)
+                if (item.Kind == SceneElementKind.Group && item.SourceNodeId is null) sourceIds.Add(item.Id);
+            HashSet<GroupTarget> result = [];
+            foreach (var group in FinalGroupGeometry)
+                if (sourceIds.Contains(group.Target.NodeId.Value)) result.Add(group.Target);
+            return result;
+        }
     }
 }

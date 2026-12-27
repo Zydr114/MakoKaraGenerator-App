@@ -3,7 +3,7 @@ import { act, createRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LyricsStageCanvas } from '../../src/editor/lyrics/LyricsStageCanvas';
-import { indexLyrics, tokenKey, type EditTokenSelection } from '../../src/editor/lyrics/edit-selection';
+import { extendLineMarks, indexLyrics, restoredLineMarks, tokenKey, type EditTokenSelection } from '../../src/editor/lyrics/edit-selection';
 import type { Selection } from '../../src/editor/model/lyrics';
 import { buildPerformerMarkers } from '../../src/editor/model/performers';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
@@ -75,6 +75,13 @@ const choose = async (id: string) => {
 };
 
 describe('歌词编辑列表', () => {
+  it('Shift 反选包含中间空行，Ctrl+Shift 保留附加项，跨页恢复只保留原 ID，失效时不激活部分批量范围', () => {
+    expect([...extendLineMarks(lines, 3, 1)]).toEqual(['1', '2', '3']);
+    expect([...extendLineMarks(lines, 0, 1, new Set(['3']))]).toEqual(['3', '0', '1']);
+    expect(restoredLineMarks(lines, ['3', '0'])).toEqual(new Set(['0', '3']));
+    expect(restoredLineMarks(lines, ['0', '3', 'gone'])).toBeUndefined();
+    expect(restoredLineMarks(lines, ['1'])).toBeUndefined();
+  });
   it('右键选区外的词元只编辑目标行，注音锚点按行区分同名词元', async () => {
     const { host, drag, rightClick, openRuby } = await mount('edit');
     await drag('.stage-tok', 4);

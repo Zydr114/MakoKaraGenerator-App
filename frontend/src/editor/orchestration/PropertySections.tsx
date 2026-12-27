@@ -7,6 +7,7 @@ import type {
   SlotAnimation,
 } from '../../protocol';
 import { animationPolicyText, layoutText, nodeName, type OrchestrationModel } from '../model/orchestration';
+import { leadInInputUs, leadInSecondsBlock, leadInSecondsInput } from '../model/orchestration-lead-ins';
 import {
   anchorOptions,
   animationPolicyBlock,
@@ -20,6 +21,7 @@ import {
   geometryCommand,
   layoutSettingsCommand,
   MAX_SLOTS,
+  paragraphsCommand,
   RETENTION_POLICY_OPTIONS,
   REVEAL_MODE_OPTIONS,
   reusableSlotChildren,
@@ -33,8 +35,8 @@ import {
   type PolicyChoice,
 } from '../model/orchestration-properties';
 import { Button } from '../ui/Button';
-import { Segmented } from '../ui/choices';
-import { NumberField, Select, TextField } from '../ui/fields';
+import { Segmented, Switch } from '../ui/choices';
+import { CommitField, NumberField, Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { Group, Note } from '../workspace/panel';
 import type { OrchestrationResult } from './orchestration-store';
@@ -43,6 +45,7 @@ import type { OrchestrationResult } from './orchestration-store';
 export interface PropertyActions {
   block: string | undefined;
   busy: boolean;
+  supportsParagraphs: boolean;
   run: (command: OrchestrationPropertiesCommand, done: string) => Promise<OrchestrationResult>;
 }
 
@@ -265,6 +268,7 @@ export function SlotAnimationSection(props: { node: OrchestrationNode; animation
   const { node, animation: a, actions } = props;
   const commit = commitWith(actions);
   const disabled = !!actions.block || actions.busy;
+  const retention = actions.supportsParagraphs ? RETENTION_POLICY_OPTIONS : RETENTION_POLICY_OPTIONS.filter(item => item.value !== 'UntilSlotReplacement');
   const set = (patch: Parameters<typeof slotAnimationCommand>[2]) => commit(slotAnimationCommand(node.id, a, patch), '已调整槽位调度');
   const pick = <K extends 'revealMode' | 'conflictPolicy' | 'retentionPolicy'>(key: K, label: string, options: readonly { value: string; label: string }[], span?: boolean) => (
     <Select<string>
@@ -301,10 +305,53 @@ export function SlotAnimationSection(props: { node: OrchestrationNode; animation
           className="span2"
           onCommit={(maxVisibleLines) => set({ maxVisibleLines })}
         />
-        {pick('conflictPolicy', '已满时', CONFLICT_POLICY_OPTIONS)}
-        {pick('retentionPolicy', '保留到', RETENTION_POLICY_OPTIONS)}
+        {pick('conflictPolicy', '已满时', CONFLICT_POLICY_OPTIONS, true)}
+        {pick('retentionPolicy', '保留到', retention, true)}
       </div>
+      {a.retentionPolicy === 'UntilSlotReplacement' && (
+        <Note>唱完的歌词保留到同槽换句，段尾一起退场。达到同屏上限时，最早唱完的歌词先让位。</Note>
+      )}
     </Group>
+  );
+}
+
+/** 分段属于整个来源，设置秒数时保留另一项的微秒精度。 */
+export function ParagraphFields({ program, actions }: { program: OrchestrationProgram; actions: PropertyActions }) {
+  const settings = program.paragraphs;
+  const disabled = !!actions.block || actions.busy || !actions.supportsParagraphs;
+  const commit = commitWith(actions);
+  const secondsField = (key: 'gapThresholdUs' | 'leadUs', label: string) => settings && (
+    <CommitField
+      label={label}
+      className="num"
+      suffix="秒"
+      value={leadInSecondsInput(settings[key])}
+      validate={(seconds) => leadInSecondsBlock(seconds, key === 'leadUs')}
+      disabled={disabled}
+      onCommit={(seconds) => {
+        const value = leadInInputUs(seconds);
+        if (value !== undefined && value !== settings[key]) commit(paragraphsCommand(program, { [key]: value }), '已调整自动分段');
+      }}
+    />
+  );
+  return (
+    <>
+      <Switch
+        label="自动分段"
+        checked={!!settings}
+        disabled={disabled}
+        onChange={(enabled) => commit(paragraphsCommand(program, enabled ? {} : null), enabled ? '已开启自动分段' : '已关闭自动分段')}
+      />
+      {settings && (
+        <div className="g2">
+          {secondsField('gapThresholdUs', '停唱阈值')}
+          {secondsField('leadUs', '段首提前')}
+        </div>
+      )}
+      <Note>{actions.supportsParagraphs
+        ? '停唱达到阈值后，新段从首槽开始，可提前显示首句。仅影响轮换布局，手动片段保持不变。'
+        : '后端没有开放自动分段。'}</Note>
+    </>
   );
 }
 

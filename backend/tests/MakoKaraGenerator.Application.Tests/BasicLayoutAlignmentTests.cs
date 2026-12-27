@@ -74,6 +74,32 @@ public sealed class BasicLayoutAlignmentTests
     }
 
     [Fact]
+    public async Task 间奏后从上槽重新对齐且重算不覆盖自定义调度()
+    {
+        var lyrics = LyricsDocument.Create([
+            LyricLine.Create("a", "A", new(0, 2_000_000), TimingStatus.Edited),
+            LyricLine.Create("b", "B", new(10_000_000, 12_000_000), TimingStatus.Edited),
+            LyricLine.Create("c", "C", new(12_000_000, 14_000_000), TimingStatus.Edited)]);
+        var source = await Apply(Project.Create("段落", lyrics: lyrics), null, true, Widths(.20));
+        var tree = source.LyricPresentation;
+        Assert.Equal(.20, tree.FindLine("a")!.LocalTransform!.OffsetXRatio, 12);
+        Assert.Equal(.20, tree.FindLine("b")!.LocalTransform!.OffsetXRatio, 12);
+        Assert.Equal(-.20, tree.FindLine("c")!.LocalTransform!.OffsetXRatio, 12);
+        var program = tree.FindProgram("primary")!;
+        var container = tree.FindNode(program.DefaultContainerId)!;
+        var schedule = container.Layout!.SlotAnimation!;
+        Assert.Equal(SlotRetentionPolicy.UntilSlotReplacement, schedule.RetentionPolicy);
+        var custom = container with { Layout = container.Layout with
+            { SlotAnimation = schedule with { RetentionPolicy = SlotRetentionPolicy.UntilLineEnd, RevealProgress = .75 } } };
+        var adjusted = source with { LyricPresentation = tree with
+            { Nodes = tree.Nodes.Replace(container, custom), Programs = [program with { Paragraphs = null }] } };
+        var result = await Apply(adjusted, null, true, Widths(.20));
+        Assert.Equal(adjusted.LyricPresentation.Nodes, result.LyricPresentation.Nodes);
+        Assert.Equal(adjusted.LyricPresentation.Programs, result.LyricPresentation.Programs);
+        Assert.Equal(-.20, result.LyricPresentation.FindLine("b")!.LocalTransform!.OffsetXRatio, 12);
+    }
+
+    [Fact]
     public async Task 未打轴行只有显式关闭才清除水平微调()
     {
         var seed = ExclusiveDisplayFixture.Create();

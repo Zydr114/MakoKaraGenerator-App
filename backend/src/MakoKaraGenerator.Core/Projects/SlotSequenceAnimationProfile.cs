@@ -45,6 +45,9 @@ public enum SlotRetentionPolicy
 
     /// <summary>新行满足显示条件后立即隐藏旧行。</summary>
     Immediate = 2,
+
+    /// <summary>唱完后留在原槽位，直至该槽位被替换、需要释放同屏容量或本段演唱结束。</summary>
+    UntilSlotReplacement = 3,
 }
 
 /// <summary>槽位序列布局的一个槽位。</summary>
@@ -206,19 +209,20 @@ public static class SlotSequenceAnimationScheduler
     /// <param name="branch">歌词分支。</param>
     /// <param name="presentation">分支内部布局定义。</param>
     /// <param name="lineId">目标行稳定标识。</param>
+    /// <param name="paragraphs">显示程序的自动分段设置。</param>
     /// <returns>槽位序列默认槽位位置，否则为空。</returns>
-    public static ScenePlacement? EditingPlacement(LyricBranch branch, LyricBranchPresentation presentation, string lineId)
+    public static ScenePlacement? EditingPlacement(LyricBranch branch, LyricBranchPresentation presentation, string lineId,
+        LyricParagraphSettings? paragraphs = null)
     {
         ArgumentNullException.ThrowIfNull(branch);
         if (presentation.PolicyFor(branch) != LyricBranchAnimationPolicy.Karaoke || presentation.SlotSequenceProfile is not { IsValid: true } profile) return null;
+        int index = LyricDisplaySegmentResolver.IndexOf(branch, lineId);
+        if (index < 0 || branch.Lines[index].Time is not { IsValid: true }) return null;
+        var range = LyricParagraphResolver.Range(branch.Lines, index, paragraphs);
         int ordinal = 0;
-        foreach (LyricLine line in branch.Lines)
-        {
-            if (line.Time is not { IsValid: true }) continue;
-            if (line.Id == lineId) return profile.Slots[ordinal % profile.Slots.Length].Placement;
-            ordinal++;
-        }
-        return null;
+        for (int i = range.Start; i < index; i++)
+            if (branch.Lines[i].Time is { IsValid: true }) ordinal++;
+        return profile.Slots[ordinal % profile.Slots.Length].Placement;
     }
 
     /// <summary>
@@ -227,23 +231,27 @@ public static class SlotSequenceAnimationScheduler
     /// <param name="lines">按顺序排列的歌词行。</param>
     /// <param name="timeUs">当前播放时刻。</param>
     /// <param name="profile">槽位序列配置。</param>
+    /// <param name="paragraphs">自动分段设置，为空时整组共用一套轮换时钟。</param>
     /// <returns>按行顺序返回当前可见行。</returns>
     /// <exception cref="ArgumentNullException">参数为 <see langword="null"/> 时抛出。</exception>
     /// <exception cref="ArgumentException">配置无效时抛出。</exception>
     public static ImmutableArray<SlotSequenceSample> Sample(
         IReadOnlyList<LyricLine> lines,
         long timeUs,
-        SlotSequenceAnimationProfile? profile = null)
-        => [.. Build(lines, profile).Where(entry => entry.RevealTimeUs <= timeUs && timeUs < entry.HideTimeUs)
+        SlotSequenceAnimationProfile? profile = null,
+        LyricParagraphSettings? paragraphs = null)
+        => [.. Build(lines, profile, paragraphs: paragraphs).Where(entry => entry.RevealTimeUs <= timeUs && timeUs < entry.HideTimeUs)
             .Select(entry => entry with { LineProgress = lines[entry.LineIndex].Time!.Value.ProgressAt(timeUs) })];
 
     /// <summary>重建完整槽位显示计划，准备区间可提前揭示目标行，不改源时间。</summary>
     /// <param name="lines">按源顺序排列的行。</param>
     /// <param name="profile">槽位配置。</param>
     /// <param name="preparations">可选前奏目标及完整准备区间。</param>
-    /// <returns>全部有效装载，序号仍按原槽位轮换。</returns>
+    /// <param name="paragraphs">自动分段设置，为空时整组共用一套轮换时钟。</param>
+    /// <returns>全部有效装载，段首从第一个槽位开始。</returns>
     public static ImmutableArray<SlotSequenceSample> Build(IReadOnlyList<LyricLine> lines,
-        SlotSequenceAnimationProfile? profile = null, IReadOnlyDictionary<string, TimeRange>? preparations = null)
+        SlotSequenceAnimationProfile? profile = null, IReadOnlyDictionary<string, TimeRange>? preparations = null,
+        LyricParagraphSettings? paragraphs = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
 
@@ -253,6 +261,7 @@ public static class SlotSequenceAnimationScheduler
         {
             throw new ArgumentException("槽位序列动画配置无效。", nameof(profile));
         }
+        LyricParagraphResolver.Validate(paragraphs);
 
         if (lines.Count == 0)
         {
@@ -260,40 +269,68 @@ public static class SlotSequenceAnimationScheduler
         }
 
         List<SlotSequenceSample> schedule = [];
-        int ordinal = 0;
-        long latestReveal = 0;
+        bool retain = settings.RetentionPolicy == SlotRetentionPolicy.UntilSlotReplacement;
+        LyricParagraphResolver.PerformanceCursor cursor = new();
+        int ordinal = 0, paragraphStart = 0;
+        long latestReveal = 0, previousEnd = 0, paragraphEnd = 0;
         for (int index = 0; index < lines.Count; index++)
         {
             LyricLine line = lines[index];
-            if (line.Time is not { IsValid: true } current || current.StartUs < 0 || current.EndUs <= current.StartUs)
-                continue;
+            var point = paragraphs is not null || retain ? cursor.Visit(line) : default;
+            if (line.Time is not { IsValid: true } current) continue;
+            if (paragraphs is not null && point.HasGap(paragraphs.GapThresholdUs))
+            {
+                previousEnd = point.PreviousEndUs!.Value;
+                if (retain) ExtendCompletedLines(schedule, lines, paragraphStart, paragraphEnd, settings);
+                else
+                {
+                    // 行时间可能覆盖整段间奏，分段后不能让这段尾白占住下一段的槽位。
+                    for (int i = paragraphStart; i < schedule.Count; i++)
+                    {
+                        var row = schedule[i];
+                        if (row.HideTimeUs > previousEnd) schedule[i] = row with { HideTimeUs = previousEnd };
+                    }
+                }
+                paragraphStart = schedule.Count;
+                paragraphEnd = 0;
+                latestReveal = 0;
+                ordinal = 0;
+            }
+            // 滞留只延长已经唱完的可见装载，不能让它占用下一句的预显或前奏时段。
+            long end = retain ? point.EndUs!.Value : current.EndUs;
+            paragraphEnd = Math.Max(paragraphEnd, end);
             int slot = ordinal++ % settings.Slots.Length;
             long reveal = current.StartUs;
-            if (schedule.Count > 0)
+            if (schedule.Count > paragraphStart)
             {
                 SlotSequenceSample previous = schedule[^1];
                 reveal = Math.Max(previous.RevealTimeUs,
                     GetTriggerTime(lines[previous.LineIndex].Time!.Value, current, settings));
             }
+            else if (paragraphs is not null && (previousEnd > 0 || paragraphs.LeadUs > 0))
+            {
+                reveal = point.Anchor!.Value.TimeUs - paragraphs.LeadUs;
+            }
             if (preparations is not null && preparations.TryGetValue(line.Id, out var preparation))
             {
                 reveal = Math.Min(reveal, preparation.StartUs);
             }
-            while (reveal < current.EndUs && settings.ConflictPolicy != SlotConflictPolicy.AllowOverflow)
+            reveal = Math.Max(previousEnd, reveal);
+            while (reveal < end && settings.ConflictPolicy != SlotConflictPolicy.AllowOverflow)
             {
                 var occupied = OccupiedAt(reveal);
                 if (!Conflicts(occupied))
                 {
                     if (reveal >= latestReveal) break;
                     // 提前揭示可能越过已排定的入场；同屏容量只在某行入场时增加。
-                    var laterStarts = schedule.Where(entry => entry.RevealTimeUs > reveal && entry.RevealTimeUs < current.EndUs)
+                    var laterStarts = schedule.Skip(paragraphStart).Where(entry => entry.RevealTimeUs > reveal && entry.RevealTimeUs < end)
                         .Select(entry => entry.RevealTimeUs).Distinct().Order();
                     var laterConflict = laterStarts.Select(OccupiedAt).FirstOrDefault(Conflicts);
                     if (laterConflict is null) break;
                     occupied = laterConflict;
                 }
                 var sameSlot = occupied.Where(entry => entry.SlotIndex == slot).ToArray();
-                if (settings.ConflictPolicy == SlotConflictPolicy.Skip) { reveal = current.EndUs; break; }
+                if (settings.ConflictPolicy == SlotConflictPolicy.Skip) { reveal = end; break; }
                 if (settings.ConflictPolicy == SlotConflictPolicy.ReplacePrevious)
                 {
                     var retired = sameSlot.Length > 0 ? sameSlot : [occupied.OrderBy(entry => entry.RevealTimeUs).First()];
@@ -307,21 +344,71 @@ public static class SlotSequenceAnimationScheduler
                 reveal = sameSlot.Length > 0 ? sameSlot.Max(entry => entry.HideTimeUs)
                     : occupied.Min(entry => entry.HideTimeUs);
             }
-            if (reveal >= current.EndUs) continue;
-            if (settings.RetentionPolicy != SlotRetentionPolicy.UntilLineEnd && schedule.Count > 0)
+            if (reveal >= end) continue;
+            if (settings.RetentionPolicy is SlotRetentionPolicy.UntilNextReveal or SlotRetentionPolicy.Immediate && schedule.Count > paragraphStart)
             {
                 var previous = schedule[^1];
                 schedule[^1] = previous with { HideTimeUs = Math.Min(previous.HideTimeUs, reveal) };
             }
-            schedule.Add(new SlotSequenceSample(index, line.Id, slot, 0, reveal, current.EndUs));
+            schedule.Add(new SlotSequenceSample(index, line.Id, slot, 0, reveal, end));
             latestReveal = Math.Max(latestReveal, reveal);
 
             SlotSequenceSample[] OccupiedAt(long timeUs) =>
-                schedule.Where(entry => entry.RevealTimeUs <= timeUs && timeUs < entry.HideTimeUs).ToArray();
+                schedule.Skip(paragraphStart).Where(entry => entry.RevealTimeUs <= timeUs && timeUs < entry.HideTimeUs).ToArray();
             bool Conflicts(SlotSequenceSample[] occupied) =>
                 occupied.Length >= settings.MaxVisibleLines || occupied.Any(entry => entry.SlotIndex == slot);
         }
+        if (retain) ExtendCompletedLines(schedule, lines, paragraphStart, paragraphEnd, settings);
         return [.. schedule.Where(entry => entry.RevealTimeUs < entry.HideTimeUs)];
+    }
+
+    // 先确定真实入场与冲突结果，再按实际时间延长可见区间。前奏可使入场顺序与源顺序不同。
+    private static void ExtendCompletedLines(List<SlotSequenceSample> schedule, IReadOnlyList<LyricLine> lines,
+        int start, long paragraphEnd, SlotSequenceAnimationProfile settings)
+    {
+        if (schedule.Count == start) return;
+        var events = new List<(long TimeUs, bool Enter, int Index)>();
+        for (int i = start; i < schedule.Count; i++)
+        {
+            var row = schedule[i];
+            if (row.RevealTimeUs >= row.HideTimeUs) continue;
+            events.Add((row.RevealTimeUs, true, i));
+            events.Add((row.HideTimeUs, false, i));
+        }
+        // 半开时间区间，同一微秒先结束再进入，最后按源顺序打破平局。
+        events.Sort();
+        int active = 0;
+        int[] latest = new int[settings.Slots.Length];
+        Array.Fill(latest, -1);
+        // 容量不足时释放最早唱完的行，避免提前显示的下一句刚唱完就被挤出。
+        SortedSet<(long CompletedUs, int Index)> held = [];
+        foreach (var (time, enter, index) in events)
+        {
+            var row = schedule[index];
+            int slot = row.SlotIndex;
+            if (!enter)
+            {
+                active--;
+                // 已经被提前替换或因允许溢出而被同槽后继覆盖的行不能在段尾重新出现。
+                if (latest[slot] == index && active + held.Count < settings.MaxVisibleLines
+                    && time == LeadInTiming.Occupancy(lines[row.LineIndex])!.Value.EndUs)
+                    held.Add((time, index));
+                continue;
+            }
+            int old = latest[slot];
+            if (old >= 0 && held.Remove((schedule[old].HideTimeUs, old))) Hide(old, time);
+            if (held.Count > 0 && active + held.Count >= settings.MaxVisibleLines)
+            {
+                var oldest = held.Min;
+                held.Remove(oldest);
+                Hide(oldest.Index, time);
+            }
+            latest[slot] = index;
+            active++;
+        }
+        foreach (var (_, index) in held) Hide(index, paragraphEnd);
+
+        void Hide(int index, long timeUs) => schedule[index] = schedule[index] with { HideTimeUs = timeUs };
     }
 
     private static long ProgressTrigger(TimeRange range, double progress)

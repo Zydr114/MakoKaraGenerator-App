@@ -69,7 +69,8 @@ public static class LyricDisplayScheduleBuilder
             var preparations = prepared.Where(item => members.Any(line => line.Id == item.Cue.TargetLineId))
                 .ToDictionary(item => item.Cue.TargetLineId, item => item.Range, StringComparer.Ordinal);
             var raw = layout.Kind == LyricContainerLayoutKind.SlotSequence
-                ? SlotSequenceAnimationScheduler.Build(members, layout.SlotAnimation!.ToProfile(layout.SlotIds.Select(id => tree.FindNode(id)!)), preparations)
+                ? SlotSequenceAnimationScheduler.Build(members,
+                    layout.SlotAnimation!.ToProfile(layout.SlotIds.Select(id => tree.FindNode(id)!)), preparations, program.Paragraphs)
                 : [.. members.Select((line, index) => (Line: line, Index: index)).Where(item => item.Line.Time is { IsValid: true })
                     .Select(item => new SlotSequenceSample(item.Index, item.Line.Id, -1, 0,
                         preparations.TryGetValue(item.Line.Id, out var range) ? Math.Min(item.Line.Time!.Value.StartUs, range.StartUs) : item.Line.Time!.Value.StartUs, item.Line.Time!.Value.EndUs))];

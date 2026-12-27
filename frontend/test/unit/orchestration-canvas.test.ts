@@ -65,6 +65,7 @@ const program = (extra: Partial<OrchestrationProgram> = {}): OrchestrationProgra
   branchId: 'p',
   rootContainerId: 'root',
   defaultContainerId: 'regular',
+  paragraphs: null,
   clips: [],
   leadIns: [],
   ...extra,

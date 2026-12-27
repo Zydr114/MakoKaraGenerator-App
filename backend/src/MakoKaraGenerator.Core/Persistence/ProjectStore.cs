@@ -94,6 +94,8 @@ public static partial class ProjectStore
             throw new EffectPackageException("ProjectSchemaVersionUnsupported", "project.json.schemaVersion", "只能保存当前支持的项目格式。");
         if (project.Composition.MotionBlur is not { IsValid: true })
             throw new EffectPackageException("InvalidMotionBlur", "project.json.composition.motionBlur", "无法保存无效的快门设置。");
+        if (project.LyricPresentation.Programs.Any(program => program.Paragraphs is { IsValid: false }))
+            throw new EffectPackageException("InvalidDisplayProgram", "project.json.lyricPresentation.programs", "无法保存无效的自动分段设置。");
     }
 
     /// <summary>从指定目录读取项目，并立即按"打开项目"上下文做一次校验。</summary>
@@ -218,6 +220,13 @@ public static partial class ProjectStore
             Add(issues, DiagnosticCode.InvalidEffectData, IssueSeverity.Error, error.Message, error.Path); return BuildResult();
         }
 
+        foreach (var program in project.LyricPresentation.Programs)
+            if (program.Paragraphs is { IsValid: false })
+            {
+                Add(issues, DiagnosticCode.InvalidDisplayProgram, IssueSeverity.Error, "自动分段需要正的停唱间隔和非负的段首提前量。",
+                    $"project.lyricPresentation.programs[{program.Id}].paragraphs");
+                return BuildResult();
+            }
         return BuildResult(RemoveLegacyDefaultProgram(project, issues));
 
         ProjectLoadResult BuildResult(Project? loadedProject = null)

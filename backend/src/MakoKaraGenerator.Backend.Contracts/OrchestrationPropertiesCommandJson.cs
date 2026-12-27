@@ -6,7 +6,8 @@ namespace MakoKaraGenerator.Backend.Contracts;
 internal static class OrchestrationPropertiesCommandJson
 {
     internal static bool IsType(string? type) => type is "orchestration.setNodeGeometry"
-        or "orchestration.setLayoutSettings" or "orchestration.setSlotAnimation" or "orchestration.setProgramAnimationPolicy";
+        or "orchestration.setLayoutSettings" or "orchestration.setSlotAnimation" or "orchestration.setProgramAnimationPolicy"
+        or "orchestration.setParagraphs";
 
     internal static ProjectCommandDto Read(JsonElement root, string type)
     {
@@ -29,12 +30,25 @@ internal static class OrchestrationPropertiesCommandJson
                 var policy = Object(root, ["type", "branchId", "animationPolicy"]);
                 return new SetOrchestrationProgramAnimationPolicyCommandDto(Text(policy, "branchId"),
                     Required(policy, "animationPolicy").ValueKind == JsonValueKind.Null ? null : Named(policy, "animationPolicy", ["Karaoke", "Static", "FollowPrimary"]));
+            case "orchestration.setParagraphs":
+                var program = Object(root, ["type", "branchId", "paragraphs"]);
+                var paragraphs = Required(program, "paragraphs");
+                return new SetOrchestrationParagraphsCommandDto(Text(program, "branchId"),
+                    paragraphs.ValueKind == JsonValueKind.Null ? null : Paragraphs(paragraphs));
             default:
                 var animation = Object(root, ["type", "containerId", "slotAnimation"]);
                 var value = Required(animation, "slotAnimation");
                 return new SetOrchestrationSlotAnimationCommandDto(Text(animation, "containerId"),
                     value.ValueKind == JsonValueKind.Null ? null : Animation(value));
         }
+    }
+
+    private static ProjectOrchestrationParagraphsDto Paragraphs(JsonElement value)
+    {
+        var fields = Object(value, ["gapThresholdUs", "leadUs"]);
+        string threshold = Time(fields, "gapThresholdUs");
+        if (threshold == "0") throw new JsonException("gapThresholdUs 必须大于零。");
+        return new(threshold, Time(fields, "leadUs"));
     }
 
     private static ProjectOrchestrationSlotAnimationDto Animation(JsonElement value)
@@ -45,7 +59,7 @@ internal static class OrchestrationPropertiesCommandJson
         return new(Named(fields, "revealMode", ["Progress", "TimeAfterPreviousStart", "LeadBeforeNextStart"]), Number(fields, "revealProgress"),
             Time(fields, "revealDelayUs"), Time(fields, "revealLeadUs"), max,
             Named(fields, "conflictPolicy", ["QueueUntilSlotFree", "AllowOverflow", "ReplacePrevious", "Skip"]),
-            Named(fields, "retentionPolicy", ["UntilLineEnd", "UntilNextReveal", "Immediate"]));
+            Named(fields, "retentionPolicy", ["UntilLineEnd", "UntilNextReveal", "Immediate", "UntilSlotReplacement"]));
     }
 
     internal static void Write(Utf8JsonWriter writer, ProjectCommandDto command, JsonSerializerOptions options)
@@ -62,6 +76,9 @@ internal static class OrchestrationPropertiesCommandJson
             case SetOrchestrationProgramAnimationPolicyCommandDto value:
                 writer.WriteStartObject(); writer.WriteString("type", value.Type); writer.WriteString("branchId", value.BranchId);
                 writer.WriteString("animationPolicy", value.AnimationPolicy); writer.WriteEndObject(); break;
+            case SetOrchestrationParagraphsCommandDto value:
+                writer.WriteStartObject(); writer.WriteString("type", value.Type); writer.WriteString("branchId", value.BranchId);
+                writer.WritePropertyName("paragraphs"); JsonSerializer.Serialize(writer, value.Paragraphs, options); writer.WriteEndObject(); break;
         }
     }
 

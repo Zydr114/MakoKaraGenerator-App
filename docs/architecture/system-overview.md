@@ -207,6 +207,7 @@ sequenceDiagram
    - `backend/web/`（`openapi.json`、`examples.json`、`contract-manifest.json`、`api-index.md`、`api-contract.md`、`frontend-workflows.md`）是前后端 HTTP 契约的唯一真值源。
    - 修改 `Backend.Contracts`、端点路由、命令或 DTO 后，必须同步更新 `backend/tools/backend-api-contract/` 与 `frontend/src/protocol/`，运行 `python3 backend/tools/backend-api-contract/freeze.py --write`，并通过 `freeze.py --check`、`validate.py` 及前端 `contract.test.ts` 验收。
 2. **布局与动画严格解耦**：
+   - 工程 Schema 40 在每个 `LyricDisplayProgram` 保存可空的 `Paragraphs`。轮换布局按演唱空档派生段界，默认停唱满 8 秒分段。段界重置槽位与预显时钟。卡拉 OK 双行默认使用 `UntilSlotReplacement`，仅延长可见区间，不延长演唱。帧采样、同帧测量和 SDK 时间线共用显示计划。
    - 编排容器与槽位（`Auto`、`SlotSequence` 等）只负责几何排布与可见性调度（`RevealMode`、`MaxVisibleLines`、`ConflictPolicy`、`RetentionPolicy`），**绝不内置入场/退场动画或透明度插值**；所有动态视觉效果统一由 SDK v2 效果组件与模板实现。
 3. **严格持久化与 Schema 演化**：
    - 修改持久化数据结构或删改字段时必须递增 `Project.CurrentSchemaVersion`（当前 `38`），坚持 `JsonUnmappedMemberHandling.Disallow`，拒绝静默忽略非法或废弃字段。

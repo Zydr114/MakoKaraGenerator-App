@@ -46,6 +46,7 @@ export function describeError(error: unknown): DisplayError {
 }
 
 const PROJECT_COMMAND_LABELS: Readonly<Partial<Record<ProjectCommandType, string>>> = {
+  'orchestration.setParagraphs': '修改自动分段',
   'orchestration.setProgramLeadInStyle': '修改默认前奏样式',
 };
 

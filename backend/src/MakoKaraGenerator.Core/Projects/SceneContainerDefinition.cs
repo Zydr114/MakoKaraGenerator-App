@@ -101,6 +101,17 @@ public sealed record LyricClipScheduleContext
     public override int GetHashCode() { HashCode hash = new(); foreach (string id in LineIds) hash.Add(id); hash.Add(IsDefaultSegment); hash.Add(PreviousLineId); hash.Add(NextLineId); return hash.ToHashCode(); }
 }
 
+/// <summary>根据演唱空档派生段落，段落成员和计算出的时刻均不写入工程。</summary>
+public sealed record LyricParagraphSettings
+{
+    /// <summary>新段落所需的最短停唱时间，单位微秒。</summary>
+    public long GapThresholdUs { get; init; } = 8_000_000;
+    /// <summary>段首相对起唱的预显时间，单位微秒。</summary>
+    public long LeadUs { get; init; }
+    /// <summary>停唱阈值须为正，预显时长允许为零。</summary>
+    public bool IsValid => GapThresholdUs > 0 && LeadUs >= 0;
+}
+
 /// <summary>源歌词到通用容器树的显示程序。</summary>
 public sealed record LyricDisplayProgram
 {
@@ -116,6 +127,8 @@ public sealed record LyricDisplayProgram
     public Lyrics.LyricBranchAnimationPolicy? AnimationPolicy { get; init; }
     /// <summary>显式展示片段；成员不再进入默认调度。</summary>
     public ImmutableArray<LyricDisplayClip> Clips { get; init; } = [];
+    /// <summary>轮换调度的自动分段设置，空值表示关闭。</summary>
+    public LyricParagraphSettings? Paragraphs { get; init; } = new();
     /// <summary>程序默认前奏样式。</summary>
     public LeadInStyleSpec LeadInStyle { get; init; } = LeadInStyleSpec.Default;
     /// <summary>目标句的前奏准备条目。</summary>
@@ -125,13 +138,13 @@ public sealed record LyricDisplayProgram
     /// <summary>内容相等。</summary>
     public bool Equals(LyricDisplayProgram? other) => other is not null && Id == other.Id && BranchId == other.BranchId
         && RootContainerId == other.RootContainerId && DefaultContainerId == other.DefaultContainerId
-        && AnimationPolicy == other.AnimationPolicy && Clips.SequenceEqual(other.Clips)
+        && AnimationPolicy == other.AnimationPolicy && Clips.SequenceEqual(other.Clips) && Paragraphs == other.Paragraphs
         && LeadInStyle == other.LeadInStyle && LeadIns.SequenceEqual(other.LeadIns) && LeadInGeneration == other.LeadInGeneration;
     /// <inheritdoc/>
     public override int GetHashCode()
     {
         HashCode hash = new(); hash.Add(Id); hash.Add(BranchId); hash.Add(RootContainerId); hash.Add(DefaultContainerId);
-        hash.Add(LeadInStyle); hash.Add(AnimationPolicy); foreach (var clip in Clips) hash.Add(clip);
+        hash.Add(Paragraphs); hash.Add(LeadInStyle); hash.Add(AnimationPolicy); foreach (var clip in Clips) hash.Add(clip);
         foreach (var cue in LeadIns) hash.Add(cue); hash.Add(LeadInGeneration); return hash.ToHashCode();
     }
 }

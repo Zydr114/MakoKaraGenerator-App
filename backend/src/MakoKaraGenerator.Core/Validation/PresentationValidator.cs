@@ -60,6 +60,8 @@ public static partial class PresentationValidator
                 || !nodes.TryGetValue(program.DefaultContainerId, out var regular) || regular.Layout is null)
             { Error("显示程序的源分支或容器关联无效。", path); continue; }
             var effectivePolicy = program.AnimationPolicy ?? (branch.Role == LyricBranchRole.Primary ? LyricBranchAnimationPolicy.Karaoke : LyricBranchAnimationPolicy.Static);
+            if (program.Paragraphs is { IsValid: false })
+                Error("自动分段需要正的停唱间隔和非负的段首提前量。", path + ".paragraphs");
             if (regular.Layout.Kind == LyricContainerLayoutKind.SlotSequence && effectivePolicy != LyricBranchAnimationPolicy.Karaoke)
                 Error("槽位轮换仅用于逐字歌词显示程序。", path);
             HashSet<string> lines = new(StringComparer.Ordinal);

@@ -45,12 +45,14 @@ public sealed class FrameBindingScopeTests
         Assert.False(scope.ContainsGroup(binding, new(new("missing-group"))));
     }
 
-    [Fact]
-    public void 同槽位轮换使用当前装载而不把之前歌词保留在范围内()
+    [Theory]
+    [InlineData(41_000_000, "chorus")] // 停唱后首槽重置
+    [InlineData(55_000_000, "tail-c")] // 新段内再次轮换到首槽
+    public void 同槽位轮换使用当前装载而不把之前歌词保留在范围内(long timeUs, string nextId)
     {
         var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(true));
-        var before = RuntimeFrame(snapshot, 12_500_000); var after = RuntimeFrame(snapshot, 47_000_000);
-        var first = Line(snapshot, before, "first"); var next = Line(snapshot, after, "tail-a");
+        var before = RuntimeFrame(snapshot, 12_500_000); var after = RuntimeFrame(snapshot, timeUs);
+        var first = Line(snapshot, before, "first"); var next = Line(snapshot, after, nextId);
         Assert.Equal(first.ParentId, next.ParentId); Assert.NotEqual(first.BindingId, next.BindingId);
         var binding = new EffectBinding.Node(first.ParentId, true); var direct = new EffectBinding.Node(first.ParentId, false);
         var firstScope = new FrameBindingScope(before); var nextScope = new FrameBindingScope(after);

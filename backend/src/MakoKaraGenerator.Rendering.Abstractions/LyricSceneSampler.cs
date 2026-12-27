@@ -121,9 +121,9 @@ public static partial class LyricSceneSampler
         var segment = LyricDisplaySegmentResolver.Resolve(branch, program, timeUs);
         string containerId = segment.ContainerId(program);
         var presentation = snapshot.LyricPresentation.ResolveDisplay(branch.Id, containerId);
-        if (presentation.PolicyFor(branch) == LyricBranchAnimationPolicy.Karaoke && presentation.SlotSequenceProfile is { IsValid: true } profile)
-            return [.. SlotSequenceAnimationScheduler.Sample(segment.Lines, timeUs, profile)
-                .Select(entry => CreateSlotSample(snapshot, branch, segment, presentation, profile, entry, timeUs))];
+        // 无前奏的轮换也读取缓存的完整计划，分段、槽位与隐藏边界同测量和效果时间线一致。
+        if (presentation.PolicyFor(branch) == LyricBranchAnimationPolicy.Karaoke && presentation.SlotSequenceProfile is { IsValid: true })
+            return SamplePreparedProgram(snapshot, branch, program, timeUs);
         if (AllowsConcurrentStaticLines(branch, presentation))
             return [.. segment.Lines.Where(line => LyricSampler.TryGetUsableRange(line.Time, out long start, out long end)
                 && start <= timeUs && timeUs < end).Select(line => RegularSample(LyricSampler.SampleLine(line, timeUs,

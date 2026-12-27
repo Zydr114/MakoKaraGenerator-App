@@ -84,6 +84,7 @@ public sealed class TimelineProjection
         public readonly ProjectSnapshot NormalizedSnapshot;
         public readonly ImmutableDictionary<(BranchId BranchId, LineId LineId), LyricLine> SourceLines;
         public readonly HashSet<BranchId> StaticCustomBranches;
+        public readonly HashSet<NodeId> RetainingSlots;
         public readonly ImmutableArray<IndexedLoad> AllLoads;
         public readonly Dictionary<LineId, List<IndexedLoad>> LoadsByLineId;
 
@@ -95,6 +96,9 @@ public sealed class TimelineProjection
                 .SelectMany(branch => branch.Lines.Select(line => (Key: (new BranchId(branch.Id), new LineId(line.Id)), Line: line)))
                 .ToImmutableDictionary(static item => item.Key, static item => item.Line);
             StaticCustomBranches = TimelineProjection.StaticCustomBranches(NormalizedSnapshot);
+            RetainingSlots = [.. NormalizedSnapshot.LyricPresentation.Nodes
+                .Where(node => node.Layout?.SlotAnimation?.RetentionPolicy == SlotRetentionPolicy.UntilSlotReplacement)
+                .SelectMany(node => node.Layout!.SlotIds).Select(id => new NodeId(id))];
 
             var schedules = new Dictionary<string, (LyricBranch Branch, LyricDisplayOccurrence Occurrence)>(StringComparer.Ordinal);
             var sourceLinesById = new Dictionary<string, (LyricBranch Branch, LyricLine Line)>(StringComparer.Ordinal);

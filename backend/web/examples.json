@@ -101672,6 +101672,219 @@
       "valid": false
     },
     {
+      "name": "editing-completion-setParagraphs",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setParagraphs-union",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setParagraphs-envelope",
+      "schema": "ProjectCommandRequest",
+      "value": {
+        "expectedRevision": "0",
+        "requestId": "fixture",
+        "hostInstanceId": "host",
+        "validUntilUtc": "2026-10-18T10:00:00Z",
+        "command": {
+          "type": "orchestration.setParagraphs",
+          "branchId": "branch",
+          "paragraphs": {
+            "gapThresholdUs": "8000000",
+            "leadUs": "0"
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setParagraphs-missing-type",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-missing-branchId",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-missing-paragraphs",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch"
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-extra-unknown",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        },
+        "unknown": true
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-extra-target",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        },
+        "target": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-extra-analysisJobId",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        },
+        "analysisJobId": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-extra-startUs",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        },
+        "startUs": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-extra-endUs",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        },
+        "endUs": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-wrong-type",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "Orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-branchId-blank",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": " \t",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-branchId-long",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-branchId-null",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": null,
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-branchId-number",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": 1,
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
       "name": "editing-completion-setLayoutKind",
       "schema": "SetOrchestrationLayoutKindCommandDtoInput",
       "value": {
@@ -104024,6 +104237,147 @@
       "valid": false
     },
     {
+      "name": "editing-completion-setParagraphs-clear",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": null
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setParagraphs-leading-zeros",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "08000000",
+          "leadUs": "001500000"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setParagraphs-missing-gap",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-missing-lead",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "1"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-zero-gap",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "00",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-overflow",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "9223372036854775808",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-negative-lead",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "-1"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-number",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": 1
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setParagraphs-unknown",
+      "schema": "SetOrchestrationParagraphsCommandDtoInput",
+      "value": {
+        "type": "orchestration.setParagraphs",
+        "branchId": "branch",
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0",
+          "extra": true
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-properties-result-setParagraphs",
+      "schema": "OrchestrationPropertiesCommandResultDto",
+      "value": {
+        "operation": "setParagraphs",
+        "branchId": "branch",
+        "changed": true
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-slot-retain-until-replacement",
+      "schema": "SetOrchestrationSlotAnimationCommandDtoInput",
+      "value": {
+        "type": "orchestration.setSlotAnimation",
+        "containerId": "container",
+        "slotAnimation": {
+          "revealMode": "Progress",
+          "revealProgress": 0.5,
+          "revealDelayUs": "0",
+          "revealLeadUs": "0",
+          "maxVisibleLines": 2,
+          "conflictPolicy": "QueueUntilSlotFree",
+          "retentionPolicy": "UntilSlotReplacement"
+        }
+      },
+      "valid": true
+    },
+    {
       "name": "editing-completion-createLeadIn-with-override",
       "schema": "CreateOrchestrationLeadInCommandDtoInput",
       "value": {
@@ -105418,6 +105772,10 @@
                 "participateInTextEffects": true,
                 "syncSingingEmphasis": false
               }
+            },
+            "paragraphs": {
+              "gapThresholdUs": "8000000",
+              "leadUs": "0"
             }
           }
         ],
@@ -105472,7 +105830,83 @@
           }
         ],
         "leadInGeneration": null,
-        "leadInStyle": null
+        "leadInStyle": null,
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-program-paragraphs-disabled",
+      "schema": "ProjectOrchestrationProgramDto",
+      "value": {
+        "id": "program",
+        "branchId": "branch",
+        "rootContainerId": "root",
+        "defaultContainerId": "container",
+        "clips": [],
+        "leadIns": [
+          {
+            "id": "cue",
+            "enabled": true,
+            "targetLineId": "line",
+            "durationUs": "3000000",
+            "origin": "Generated",
+            "styleOverride": null
+          }
+        ],
+        "leadInGeneration": null,
+        "leadInStyle": {
+          "placement": {
+            "position": "InlinePrefix",
+            "gapMode": "Auto",
+            "gapPx": 10,
+            "offsetXPx": 0,
+            "offsetYPx": 0
+          },
+          "retention": "StayWithLine",
+          "shape": {
+            "kind": "VolumeBars",
+            "count": 4,
+            "sizeMode": "Auto",
+            "sizeRatio": 0.72,
+            "fixedSizePx": 48,
+            "spacingRatio": 0.22,
+            "heightRatio": 3,
+            "columnWidthRatio": 0.24,
+            "verticalAlign": "Center",
+            "cornerRadiusRatio": 0.38,
+            "markTexts": [],
+            "svgXml": null,
+            "svgColorMode": "SilhouetteStyle"
+          },
+          "animation": {
+            "mode": "BlinkThenStepFill",
+            "direction": "LeftToRight",
+            "flashCount": 3,
+            "flashDurationRatio": 1,
+            "flashMinOpacity": 0,
+            "flashTransitionRatio": 0.67,
+            "featherRatio": 0.06,
+            "extinguishTransitionRatio": 0.67,
+            "slideAngleDeg": 0,
+            "slideDistancePx": 18,
+            "waitingTimeUs": "0",
+            "timeOffsetUs": "0"
+          },
+          "appearance": {
+            "mode": "Auto",
+            "custom": null,
+            "opacity": 1
+          },
+          "effects": {
+            "participateInTextEffects": true,
+            "syncSingingEmphasis": false
+          }
+        },
+        "paragraphs": null
       },
       "valid": true
     },
@@ -105542,6 +105976,10 @@
             "participateInTextEffects": true,
             "syncSingingEmphasis": false
           }
+        },
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
         }
       },
       "valid": false
@@ -105565,7 +106003,82 @@
             "styleOverride": null
           }
         ],
-        "leadInGeneration": null
+        "leadInGeneration": null,
+        "paragraphs": {
+          "gapThresholdUs": "8000000",
+          "leadUs": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-program-missing-paragraphs",
+      "schema": "ProjectOrchestrationProgramDto",
+      "value": {
+        "id": "program",
+        "branchId": "branch",
+        "rootContainerId": "root",
+        "defaultContainerId": "container",
+        "clips": [],
+        "leadIns": [
+          {
+            "id": "cue",
+            "enabled": true,
+            "targetLineId": "line",
+            "durationUs": "3000000",
+            "origin": "Generated",
+            "styleOverride": null
+          }
+        ],
+        "leadInGeneration": null,
+        "leadInStyle": {
+          "placement": {
+            "position": "InlinePrefix",
+            "gapMode": "Auto",
+            "gapPx": 10,
+            "offsetXPx": 0,
+            "offsetYPx": 0
+          },
+          "retention": "StayWithLine",
+          "shape": {
+            "kind": "VolumeBars",
+            "count": 4,
+            "sizeMode": "Auto",
+            "sizeRatio": 0.72,
+            "fixedSizePx": 48,
+            "spacingRatio": 0.22,
+            "heightRatio": 3,
+            "columnWidthRatio": 0.24,
+            "verticalAlign": "Center",
+            "cornerRadiusRatio": 0.38,
+            "markTexts": [],
+            "svgXml": null,
+            "svgColorMode": "SilhouetteStyle"
+          },
+          "animation": {
+            "mode": "BlinkThenStepFill",
+            "direction": "LeftToRight",
+            "flashCount": 3,
+            "flashDurationRatio": 1,
+            "flashMinOpacity": 0,
+            "flashTransitionRatio": 0.67,
+            "featherRatio": 0.06,
+            "extinguishTransitionRatio": 0.67,
+            "slideAngleDeg": 0,
+            "slideDistancePx": 18,
+            "waitingTimeUs": "0",
+            "timeOffsetUs": "0"
+          },
+          "appearance": {
+            "mode": "Auto",
+            "custom": null,
+            "opacity": 1
+          },
+          "effects": {
+            "participateInTextEffects": true,
+            "syncSingingEmphasis": false
+          }
+        }
       },
       "valid": false
     },
@@ -173139,5 +173652,5 @@
       }
     }
   ],
-  "contractVersion": "1.78.0"
+  "contractVersion": "1.79.0"
 }

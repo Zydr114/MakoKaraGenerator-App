@@ -101,7 +101,7 @@ function response(rev = '3'): ProjectOrchestrationResponse {
       node('node/a', { parentId: 'node/b' }),
       node('node/b', { parentId: 'node/a' }),
     ],
-    programs: [{ id: 'program/primary', branchId: 'primary', rootContainerId: 'branch/primary/display', defaultContainerId: 'node/double' }],
+    programs: [{ id: 'program/primary', branchId: 'primary', rootContainerId: 'branch/primary/display', defaultContainerId: 'node/double', paragraphs: null }],
     protocolVersion: '1',
   };
 }
@@ -147,7 +147,7 @@ describe('编排模型', () => {
 
   it('结构树分节：按来源顺序；没有程序的来源是空节（R4）；来源列表里没有的程序另列；其他节点在最后，每个节点只出现一次', () => {
     const r = response();
-    r.programs.push({ id: 'program/ghost', branchId: 'ghost', rootContainerId: 'node/a', defaultContainerId: 'node/a' });
+    r.programs.push({ id: 'program/ghost', branchId: 'ghost', rootContainerId: 'node/a', defaultContainerId: 'node/a', paragraphs: null });
     const sections = structureSections(buildOrchestration(r), [
       { id: 'tr', name: '翻译' },
       { id: 'primary', name: '' },
@@ -705,6 +705,7 @@ describe('片段与范围（G19）', () => {
     branchId: 'primary',
     rootContainerId: 'branch/primary/display',
     defaultContainerId: 'node/double',
+    paragraphs: null,
     clips,
     ...extra,
   });

@@ -131,14 +131,38 @@ public sealed class LeadInTests
         project = Add(project, cue);
         var branch = project.Lyrics.PrimaryBranch!;
         var active = new TimeRange(8_000_000, 11_500_000);
-        var slots = SlotSequenceAnimationScheduler.Build(branch.Lines, profile, new Dictionary<string, TimeRange> { ["first"] = active });
+        var slots = SlotSequenceAnimationScheduler.Build(branch.Lines, profile, new Dictionary<string, TimeRange> { ["first"] = active },
+            project.LyricPresentation.Programs[0].Paragraphs);
         var schedule = LyricDisplayScheduleBuilder.Build(branch, project.LyricPresentation.Programs[0], project.LyricPresentation);
         Assert.Equal(8_000_000, slots[0].RevealTimeUs);
         Assert.Equal(9_000_000, slots[1].RevealTimeUs);
+        Assert.Equal(40_000_000, slots[2].RevealTimeUs);
         Assert.Equal(slots.Select(entry => entry.RevealTimeUs), schedule.Select(entry => entry.RevealTimeUs));
         Assert.Equal(active, schedule[0].Preparation);
         Assert.Equal(cue, schedule[0].LeadIn);
         Assert.Equal(FirstTwoSlots, schedule.Where(entry => entry.Contains(10_000_000)).Select(entry => entry.SlotIndex));
+    }
+
+    [Fact]
+    public void 间奏后只由本段提前量或前奏决定揭示且关闭分段可恢复连续轮换()
+    {
+        var project = PresentationEditor.SetBranch(Create(), new() { BranchId = "primary",
+            SlotSequenceProfile = SlotSequenceAnimationProfile.Default });
+        var tree = project.LyricPresentation;
+        var program = tree.Programs[0];
+        long Reveal(LyricParagraphSettings? settings)
+        {
+            var changed = program with { Paragraphs = settings };
+            return LyricDisplayScheduleBuilder.Build(project.Lyrics.PrimaryBranch!, changed, tree with { Programs = [changed] })[2].RevealTimeUs;
+        }
+        Assert.Equal(19_000_000, Reveal(null));
+        Assert.Equal(40_000_000, Reveal(program.Paragraphs));
+        Assert.Equal(39_250_000, Reveal(new() { LeadUs = 750_000 }));
+        project = Add(project, Cue("chorus"));
+        tree = project.LyricPresentation;
+        program = tree.Programs[0];
+        Assert.Equal(36_000_000, Reveal(new() { LeadUs = 750_000 }));
+        Assert.Equal(35_000_000, Reveal(new() { LeadUs = 5_000_000 }));
     }
 
     [Theory]
@@ -191,6 +215,22 @@ public sealed class LeadInTests
         project = Add(project, previous);
         Assert.Equal(LeadInCandidateReason.TimingConflict, LeadInGeneration.Analyze(project, program.Id,
             new() { GapThresholdUs = 0 }).Candidates[1].Reason);
+    }
+
+    [Fact]
+    public void 同槽排队会截断前奏时在编辑阶段拒绝且精确边界可用()
+    {
+        var project = Project.Create("前奏排队", lyrics: LyricsDocument.Create([
+            LyricLine.Create("a", "A", new(0, 2_000_000), TimingStatus.Edited),
+            LyricLine.Create("b", "B", new(2_000_000, 4_000_000), TimingStatus.Edited),
+            LyricLine.Create("c", "C", new(4_000_000, 6_000_000), TimingStatus.Edited)]));
+        project = PresentationEditor.SetBranch(project, new() { BranchId = "primary", SlotSequenceProfile = SlotSequenceAnimationProfile.Default });
+        string id = project.LyricPresentation.Programs[0].Id;
+        var cue = Cue("c") with { DurationUs = 3_000_000 };
+        Assert.False(LeadInEditor.TrySetLeadIn(project, id, cue, out var unchanged, out var report));
+        Assert.Same(project, unchanged);
+        Assert.Contains("前奏无法完整显示", report.ToSummary());
+        Assert.True(LeadInEditor.TrySetLeadIn(project, id, cue with { DurationUs = 2_000_000 }, out _, out report), report.ToSummary());
     }
 
     [Fact]

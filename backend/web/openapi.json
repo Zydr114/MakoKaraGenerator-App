@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.78.0",
-    "description": "冻结合同1.78.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.79.0",
+    "description": "冻结合同1.79.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.126.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "b11a6dc217143b433ca8ec0e606177a14fcb0313",
+  "x-source-baseline": "94ab80d7852f9546836c1daa34f9a34575e5c2ff",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -13932,6 +13932,7 @@
               "project-sessions.commands.orchestration.setLineLocalTransform",
               "project-sessions.commands.orchestration.setNode",
               "project-sessions.commands.orchestration.setNodeGeometry",
+              "project-sessions.commands.orchestration.setParagraphs",
               "project-sessions.commands.orchestration.setProgramAnimationPolicy",
               "project-sessions.commands.orchestration.setProgramLeadInStyle",
               "project-sessions.commands.orchestration.setSlotAnimation",
@@ -25992,6 +25993,7 @@
               "setLayoutSettings",
               "setSlotAnimation",
               "setProgramAnimationPolicy",
+              "setParagraphs",
               "setLayoutKind"
             ]
           },
@@ -30276,6 +30278,9 @@
             "$ref": "#/components/schemas/SetOrchestrationProgramAnimationPolicyCommandDtoInput"
           },
           {
+            "$ref": "#/components/schemas/SetOrchestrationParagraphsCommandDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/SetLineLocalTransformCommandDtoInput"
           },
           {
@@ -30476,6 +30481,7 @@
             "orchestration.setLayoutSettings": "#/components/schemas/SetOrchestrationLayoutSettingsCommandDtoInput",
             "orchestration.setSlotAnimation": "#/components/schemas/SetOrchestrationSlotAnimationCommandDtoInput",
             "orchestration.setProgramAnimationPolicy": "#/components/schemas/SetOrchestrationProgramAnimationPolicyCommandDtoInput",
+            "orchestration.setParagraphs": "#/components/schemas/SetOrchestrationParagraphsCommandDtoInput",
             "orchestration.setLineLocalTransform": "#/components/schemas/SetLineLocalTransformCommandDtoInput",
             "orchestration.createNode": "#/components/schemas/CreateOrchestrationNodeCommandDtoInput",
             "orchestration.copySubtree": "#/components/schemas/CopyOrchestrationSubtreeCommandDtoInput",
@@ -31057,6 +31063,9 @@
           },
           {
             "$ref": "#/components/schemas/SetOrchestrationProgramAnimationPolicyCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/SetOrchestrationParagraphsCommandDtoInput"
           },
           {
             "$ref": "#/components/schemas/SetLineLocalTransformCommandDtoInput"
@@ -32154,6 +32163,52 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationNodeDto"
       },
+      "ProjectOrchestrationParagraphsDto": {
+        "type": "object",
+        "properties": {
+          "gapThresholdUs": {
+            "type": "string",
+            "pattern": "^(?=[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true,
+            "description": "canonical非负Int64字符串，不接受符号或前导零；Int64上限由服务验证。"
+          },
+          "leadUs": {
+            "type": "string",
+            "pattern": "^(?=0$|[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true,
+            "description": "canonical非负Int64字符串，不接受符号或前导零；Int64上限由服务验证。"
+          }
+        },
+        "required": [
+          "gapThresholdUs",
+          "leadUs"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationParagraphsDto"
+      },
+      "ProjectOrchestrationParagraphsDtoInput": {
+        "type": "object",
+        "properties": {
+          "gapThresholdUs": {
+            "type": "string",
+            "pattern": "^(?=.*[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true,
+            "description": "正 Int64 微秒字符串，达到此停唱间隔时开始新段。"
+          },
+          "leadUs": {
+            "type": "string",
+            "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true,
+            "description": "非负Int64十进制微秒字符串；可带前导零，服务canonical化。"
+          }
+        },
+        "required": [
+          "gapThresholdUs",
+          "leadUs"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationParagraphsDto"
+      },
       "ProjectOrchestrationPlacementDto": {
         "type": "object",
         "properties": {
@@ -32280,6 +32335,16 @@
                 "type": "null"
               }
             ]
+          },
+          "paragraphs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectOrchestrationParagraphsDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -32289,7 +32354,8 @@
           "defaultContainerId",
           "leadIns",
           "leadInGeneration",
-          "leadInStyle"
+          "leadInStyle",
+          "paragraphs"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationProgramDto"
       },
@@ -32479,7 +32545,8 @@
             "enum": [
               "UntilLineEnd",
               "UntilNextReveal",
-              "Immediate"
+              "Immediate",
+              "UntilSlotReplacement"
             ]
           }
         },
@@ -32541,7 +32608,8 @@
             "enum": [
               "UntilLineEnd",
               "UntilNextReveal",
-              "Immediate"
+              "Immediate",
+              "UntilSlotReplacement"
             ]
           }
         },
@@ -38406,6 +38474,39 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetOrchestrationNodeGeometryCommandDto",
         "x-capability": "project-sessions.commands.orchestration.setNodeGeometry"
+      },
+      "SetOrchestrationParagraphsCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "orchestration.setParagraphs"
+          },
+          "branchId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "paragraphs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectOrchestrationParagraphsDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "branchId",
+          "paragraphs"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetOrchestrationParagraphsCommandDto",
+        "x-capability": "project-sessions.commands.orchestration.setParagraphs"
       },
       "SetOrchestrationProgramAnimationPolicyCommandDtoInput": {
         "type": "object",

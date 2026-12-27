@@ -20,6 +20,39 @@ public sealed class BackendOrchestrationPropertiesTests
         "ReplacePrevious", "UntilNextReveal");
 
     [Fact]
+    public async Task 分段参数按来源投影规范回执且关闭后可撤销重做()
+    {
+        await using Fixture f = await Fixture.Create();
+        async Task<ProjectOrchestrationProgramDto> Read(string revision) =>
+            (await f.Model(revision)).Programs.Single(program => program.BranchId == "primary");
+        var before = f.Workspace.Project;
+        var original = await Read("0");
+        var input = new SetOrchestrationParagraphsCommandDto("primary", new("005000000", "001500000"));
+        var request = Fixture.Request("0", input);
+        var first = Accepted(await f.Registry.ExecuteCommandAsync("client", f.Id, request));
+        Assert.Equal(new OrchestrationPropertiesCommandResultDto("setParagraphs", null, "primary", true), first.PropertiesResult);
+        Assert.Equal(["orchestration", "renderInputs"], first.ChangeSet.Areas);
+        var expected = new ProjectOrchestrationParagraphsDto("5000000", "1500000");
+        var canonical = input with { Paragraphs = expected };
+        var replay = Accepted(await f.Registry.ExecuteCommandAsync("client", f.Id, request with { Command = canonical }));
+        Assert.Equal(first.ProjectRevision, replay.ProjectRevision);
+        var actual = await Read("1");
+        Assert.Equal(expected, actual.Paragraphs);
+        Assert.Equal(original.DefaultContainerId, actual.DefaultContainerId);
+        Assert.Equal(original.Clips, actual.Clips);
+        Assert.Same(before.Lyrics, f.Workspace.Project.Lyrics);
+        Assert.Equal(1, f.Workspace.History.UndoCount);
+        Assert.False(Accepted(await f.Command("1", canonical)).Changed);
+        var disabled = Accepted(await f.Command("1", new SetOrchestrationParagraphsCommandDto("primary", null)));
+        Assert.True(disabled.Changed);
+        Assert.Null((await Read("2")).Paragraphs);
+        Accepted(await f.Command("2", new("history.undo")));
+        Assert.Equal(expected, (await Read("3")).Paragraphs);
+        Accepted(await f.Command("3", new("history.redo")));
+        Assert.Null((await Read("4")).Paragraphs);
+    }
+
+    [Fact]
     public async Task 节点布局程序属性单次历史精确回显撤销重做与静态闭包持久化保持()
     {
         await using Fixture f = await Fixture.Create();
@@ -119,11 +152,16 @@ public sealed class BackendOrchestrationPropertiesTests
             new SetOrchestrationLayoutSettingsCommandDto(program.DefaultContainerId, Area with { Bottom = double.PositiveInfinity }, .9),
             new SetOrchestrationSlotAnimationCommandDto(program.DefaultContainerId, Animation with { RevealProgress = double.NaN }),
             new SetOrchestrationProgramAnimationPolicyCommandDto("primary", "1"),
+            new SetOrchestrationParagraphsCommandDto("primary", new("0", "0")),
+            new SetOrchestrationParagraphsCommandDto("primary", new("1", "-1")),
+            new SetOrchestrationParagraphsCommandDto("primary", new("+1", "0")),
+            new SetOrchestrationParagraphsCommandDto("primary", new("1", "9223372036854775808")),
             new SetOrchestrationSlotAnimationCommandDto(program.DefaultContainerId, Animation with { RevealMode = "1" }),
         }) Assert.Equal(BackendErrorCode.InvalidRequest, (await f.Command("2", command)).Error!.Code);
         Assert.Equal(BackendErrorCode.RevisionConflict, (await f.Command("0", new SetOrchestrationNodeGeometryCommandDto(program.RootContainerId, Geometry, Rect))).Error!.Code);
         Assert.Equal("TargetStale", (await f.Command("2", new SetOrchestrationNodeGeometryCommandDto("absent", Geometry, Rect))).Error!.FailureCode);
         Assert.Equal("TargetStale", (await f.Command("2", new SetOrchestrationProgramAnimationPolicyCommandDto("absent", null))).Error!.FailureCode);
+        Assert.Equal("TargetStale", (await f.Command("2", new SetOrchestrationParagraphsCommandDto("absent", null))).Error!.FailureCode);
         Assert.Equal("TargetStale", (await f.Command("2", new SetOrchestrationLayoutSettingsCommandDto(program.RootContainerId, Area, .8))).Error!.FailureCode);
         Assert.Same(before, f.Workspace.Project); Assert.Equal(1, f.Workspace.History.RedoCount);
     }
@@ -166,7 +204,9 @@ public sealed class BackendOrchestrationPropertiesTests
     {
         ProjectCommandDto[] valid = [new SetOrchestrationNodeGeometryCommandDto("node", Geometry, Rect),
             new SetOrchestrationLayoutSettingsCommandDto("node", Area, .8), new SetOrchestrationSlotAnimationCommandDto("node", Animation),
-            new SetOrchestrationSlotAnimationCommandDto("node", null), new SetOrchestrationProgramAnimationPolicyCommandDto("primary", null)];
+            new SetOrchestrationSlotAnimationCommandDto("node", null), new SetOrchestrationProgramAnimationPolicyCommandDto("primary", null),
+            new SetOrchestrationParagraphsCommandDto("primary", new("1", "0")), new SetOrchestrationParagraphsCommandDto("primary", null),
+            new SetOrchestrationSlotAnimationCommandDto("node", Animation with { RetentionPolicy = "UntilSlotReplacement" })];
         foreach (var command in valid)
         {
             string raw = JsonSerializer.Serialize(command, Json);

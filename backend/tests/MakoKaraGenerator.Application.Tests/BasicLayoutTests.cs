@@ -20,6 +20,8 @@ public sealed class BasicLayoutTests
         var tree = preview.Result.LyricPresentation;
         var layout = tree.FindNode(tree.FindProgram("primary")!.DefaultContainerId)!.Layout!;
         Assert.Equal(anchors.Length, layout.SlotIds.Length);
+        Assert.Equal(preset == BasicLayoutPreset.KaraokeDouble ? SlotRetentionPolicy.UntilSlotReplacement : SlotRetentionPolicy.UntilLineEnd,
+            layout.SlotAnimation!.RetentionPolicy);
         for (int index = 0; index < anchors.Length; index++)
         {
             var placement = tree.FindNode(layout.SlotIds[index])!.Placement;

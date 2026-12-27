@@ -14,7 +14,8 @@ public sealed partial class ProjectSession
     internal static BackendErrorResponse? CheckOrchestrationPropertiesIntent(ProjectCommandDto command)
     {
         bool recognized = command is SetOrchestrationLayoutDefaultPlacementCommandDto or SetOrchestrationNodeGeometryCommandDto
-            or SetOrchestrationLayoutSettingsCommandDto or SetOrchestrationSlotAnimationCommandDto or SetOrchestrationProgramAnimationPolicyCommandDto;
+            or SetOrchestrationLayoutSettingsCommandDto or SetOrchestrationSlotAnimationCommandDto or SetOrchestrationProgramAnimationPolicyCommandDto
+            or SetOrchestrationParagraphsCommandDto;
         if (!recognized) return null;
         if (command.Target is not null || command.StartUs is not null || command.EndUs is not null || command.AnalysisJobId is not null)
             return PropertiesInvalid("基础编排属性不接受时间或其他目标字段。");
@@ -29,6 +30,7 @@ public sealed partial class ProjectSession
             SetOrchestrationSlotAnimationCommandDto value => value.SlotAnimation is null || TryReadSlotAnimation(value.SlotAnimation, out _),
             SetOrchestrationProgramAnimationPolicyCommandDto value => value.AnimationPolicy is null
                 || TryNamed<LyricBranchAnimationPolicy>(value.AnimationPolicy, out _),
+            SetOrchestrationParagraphsCommandDto value => IsStableId(value.BranchId) && TryReadParagraphs(value.Paragraphs, out _),
             _ => false,
         };
         return valid ? null : PropertiesInvalid("基础编排属性必须完整有效，数值必须有限且枚举必须使用公开名称。");
@@ -47,18 +49,34 @@ public sealed partial class ProjectSession
             SetOrchestrationSlotAnimationCommandDto value => value.ContainerId,
             _ => null,
         };
-        string? branchId = (command as SetOrchestrationProgramAnimationPolicyCommandDto)?.BranchId;
-        if (command is SetOrchestrationProgramAnimationPolicyCommandDto policy)
+        string? branchId = command switch
+        {
+            SetOrchestrationProgramAnimationPolicyCommandDto value => value.BranchId,
+            SetOrchestrationParagraphsCommandDto value => value.BranchId,
+            _ => null,
+        };
+        if (command is SetOrchestrationProgramAnimationPolicyCommandDto or SetOrchestrationParagraphsCommandDto)
         {
             if (!IsStableId(branchId)) { error = PropertiesInvalid("需要稳定branchId。"); return true; }
             var program = tree.FindProgram(branchId!);
             if (program is null) { error = PropertiesStale("显示程序不存在。", "command.branchId"); return true; }
-            LyricBranchAnimationPolicy? next = null;
-            if (policy.AnimationPolicy is { } name) { TryNamed<LyricBranchAnimationPolicy>(name, out var parsed); next = parsed; }
-            if (program.AnimationPolicy != next)
+            LyricDisplayProgram candidate;
+            if (command is SetOrchestrationParagraphsCommandDto paragraphs)
+            {
+                TryReadParagraphs(paragraphs.Paragraphs, out var settings);
+                candidate = program with { Paragraphs = settings };
+            }
+            else
+            {
+                LyricBranchAnimationPolicy? next = null;
+                if (((SetOrchestrationProgramAnimationPolicyCommandDto)command).AnimationPolicy is { } name)
+                { TryNamed<LyricBranchAnimationPolicy>(name, out var parsed); next = parsed; }
+                candidate = program with { AnimationPolicy = next };
+            }
+            if (candidate != program)
             {
                 int index = tree.Programs.IndexOf(program);
-                if (!PresentationEditor.TrySetTree(before, tree with { Programs = tree.Programs.SetItem(index, program with { AnimationPolicy = next }) }, out after, out _))
+                if (!PresentationEditor.TrySetTree(before, tree with { Programs = tree.Programs.SetItem(index, candidate) }, out after, out _))
                 { after = before; error = PropertiesRejected(); return true; }
             }
         }
@@ -115,11 +133,28 @@ public sealed partial class ProjectSession
             value with { SlotAnimation = ProjectSlotAnimation(canonical!) },
         SetOrchestrationProgramAnimationPolicyCommandDto value when value.AnimationPolicy is { } name && TryNamed<LyricBranchAnimationPolicy>(name, out var canonical) =>
             value with { AnimationPolicy = canonical.ToString() },
+        SetOrchestrationParagraphsCommandDto value when TryReadParagraphs(value.Paragraphs, out var settings) =>
+            value with { Paragraphs = ProjectParagraphs(settings) },
         _ => command,
     };
 
     private static bool TryNamed<T>(string? name, out T value) where T : struct, Enum =>
         Enum.TryParse(name, true, out value) && Enum.GetNames<T>().Contains(name, StringComparer.OrdinalIgnoreCase);
+
+    private static bool TryReadParagraphs(ProjectOrchestrationParagraphsDto? input, out LyricParagraphSettings? settings)
+    {
+        settings = null;
+        if (input is null) return true;
+        if (input.GapThresholdUs is null || !input.GapThresholdUs.All(char.IsAsciiDigit)
+            || !TryParseMicroseconds(input.GapThresholdUs, out long gap) || gap <= 0
+            || input.LeadUs is null || !input.LeadUs.All(char.IsAsciiDigit)
+            || !TryParseMicroseconds(input.LeadUs, out long lead)) return false;
+        settings = new() { GapThresholdUs = gap, LeadUs = lead };
+        return true;
+    }
+
+    private static ProjectOrchestrationParagraphsDto? ProjectParagraphs(LyricParagraphSettings? settings) =>
+        settings is null ? null : new(Us(settings.GapThresholdUs), Us(settings.LeadUs));
 
     private static bool TryReadSlotAnimation(ProjectOrchestrationSlotAnimationDto input, out SlotAnimationSpec? result)
     {

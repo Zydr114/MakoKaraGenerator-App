@@ -29,16 +29,25 @@ public sealed class LeadInSamplingTests
         AssertSameScene(singing, LyricSceneSampler.SampleFrame(snapshot,12_000_000));
     }
 
-    [Fact]
-    public void 长间奏目标等到前奏才揭示且沿用第三槽位不复活旧句()
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 2)]
+    public void 自动分段时长间奏目标等到前奏才揭示并重置槽位而关闭后恢复跨间奏预显(bool enabled, int expectedSlot)
     {
-        var project = LeadInFixture.Create(true); var snapshot = ProjectSnapshot.FromProject(project);
+        var project = LeadInFixture.Create(true);
+        var tree = project.LyricPresentation;
+        var program = tree.FindProgram("primary")!;
+        if (!enabled)
+            project = project with { LyricPresentation = tree with
+                { Programs = tree.Programs.Replace(program, program with { Paragraphs = null }) } };
+        var snapshot = ProjectSnapshot.FromProject(project);
         var before = LyricSceneSampler.SampleFrame(snapshot,36_999_999);
-        Assert.Contains(before.Lines,l => l.Frame.Line!.Id=="chorus");
+        if (enabled) Assert.Empty(before.Lines);
+        else Assert.Contains(before.Lines,l => l.Frame.Line!.Id=="chorus");
         var ready = LyricSceneSampler.SampleFrame(snapshot,37_000_000);
         var line = ready.Lines.Single(l => l.Frame.Line!.Id=="chorus");
         Assert.Equal("chorus",line.Frame.Line!.Id);
-        Assert.Equal(project.LyricPresentation.FindNode(line.ContainerId)!.Layout!.SlotIds[2],line.ParentId);
+        Assert.Equal(project.LyricPresentation.FindNode(line.ContainerId)!.Layout!.SlotIds[expectedSlot],line.ParentId);
         var after = LyricSceneSampler.SampleFrame(snapshot,40_000_000);
         Assert.Contains(after.Lines,l => l.BindingId==line.BindingId);
         Assert.Equal(4, line.LeadIn!.Units.Length);

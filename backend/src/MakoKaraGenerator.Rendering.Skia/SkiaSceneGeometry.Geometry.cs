@@ -62,6 +62,13 @@ public sealed partial class SkiaSceneGeometry
         {
             var members = LyricDisplaySegmentResolver.ScheduleMembers(branch, assignedClip is null ? segment : segment with
                 { Clip = assignedClip, Lines = LyricDisplaySegmentResolver.Members(branch, assignedClip) });
+            // 段落边界使用完整调度上下文。先分段再忽略未打轴行，避免在时间未知处误判停唱。
+            int selectedIndex = members.IndexOf(selected);
+            if (selectedIndex >= 0 && program.Paragraphs is { } settings)
+            {
+                var (first, end) = LyricParagraphResolver.Range(members, selectedIndex, settings);
+                members = members.Slice(first, end - first);
+            }
             var timed = members.Where(line => line.Time is { IsValid: true }).ToArray();
             int index = Array.FindIndex(timed, line => line.Id == lineId);
             int count = profile.Slots.Length;
@@ -79,8 +86,23 @@ public sealed partial class SkiaSceneGeometry
                 Add(selected, 0);
                 for (int i = 0; i < Math.Min(count - 1, timed.Length); i++) Add(timed[i], i + 1);
             }
-            else for (int i = start; i < Math.Min(start + count, timed.Length); i++)
-                if (assignedClip is null || assignedClip.LineIds.Contains(timed[i].Id)) Add(timed[i], i % count);
+            else
+            {
+                for (int i = start; i < Math.Min(start + count, timed.Length); i++)
+                    if (assignedClip is null || assignedClip.LineIds.Contains(timed[i].Id)) Add(timed[i], i % count);
+
+                // 末轮不足一屏时只补入本段末句退场前实际留在空槽的行，跳过或提前被替换的行不会复活。
+                int lastCount = timed.Length - start;
+                if (start > 0 && lastCount < count && profile.RetentionPolicy == SlotRetentionPolicy.UntilSlotReplacement)
+                {
+                    var schedule = LyricDisplayScheduleBuilder.Build(branch, program, tree);
+                    var last = schedule.FirstOrDefault(row => row.Line.Id == timed[^1].Id);
+                    if (last is not null && last.Segment.Clip == assignedClip)
+                        foreach (var row in schedule)
+                            if (row.Segment == last.Segment && row.SlotIndex >= lastCount && row.Contains(last.HideTimeUs - 1))
+                                Add(row.Line, row.SlotIndex);
+                }
+            }
         }
         else
         {

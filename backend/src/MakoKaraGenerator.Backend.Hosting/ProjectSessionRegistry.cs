@@ -404,7 +404,7 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
                 }
                 ProjectCommandExecutionResult command = await session.ExecuteCommandAsync(canonicalRequest, CancellationToken.None,
                     (current, jobId) => PrepareAnalysisAdoption(clientId, current, jobId),
-                    _ => assignmentSnapshot).ConfigureAwait(false);
+                    _ => assignmentSnapshot, measureWidths: SlotWidthMeasurement(clientId, canonicalRequest.Command)).ConfigureAwait(false);
                 return command.Accepted ? BackendOperationResult<ProjectCommandResponse>.Success(command.Response!)
                     : BackendOperationResult<ProjectCommandResponse>.Rejected(command.Error!);
             }, cancellationToken).ConfigureAwait(false);

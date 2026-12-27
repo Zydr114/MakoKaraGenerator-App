@@ -241,6 +241,29 @@ public sealed class BackendTokenCommandsTests
     }
 
     [Fact]
+    public async Task 智能布局测量期间可编辑且过期结果不会覆盖新修订()
+    {
+        using Fixture f = await Fixture.Create();
+        var command = new BasicLayoutCommandDto("primary", "KaraokeDouble", null, "双行", ["左", "右"], "选", "留", false, true);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = f.Session.ExecuteCommandAsync(f.Request("0", command), CancellationToken.None,
+            measureWidths: async (_, _, ids, token) =>
+            {
+                entered.SetResult();
+                await resume.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+                return ids.ToDictionary(id => id, _ => .20);
+            });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var manual = new SetLineLocalTransformCommandDto("primary", "one", new(.11, .1, 7, 1));
+        try { Assert.True(Accept(await f.Command("0", manual).WaitAsync(TimeSpan.FromSeconds(5))).Changed); }
+        finally { resume.SetResult(); }
+        Assert.Equal(BackendErrorCode.RevisionConflict, (await work).Error!.Code);
+        Assert.Equal(.11, f.Workspace.Project.LyricPresentation.FindLine("one")!.LocalTransform!.OffsetXRatio);
+        Assert.Equal(1, (await f.History()).UndoCount);
+    }
+
+    [Fact]
     public async Task 快速布局无变化保留redo且错误编号稳定()
     {
         using Fixture f = await Fixture.Create();

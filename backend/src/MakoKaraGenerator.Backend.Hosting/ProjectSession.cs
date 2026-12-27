@@ -108,7 +108,8 @@ public sealed partial class ProjectSession
     internal async Task<ProjectCommandExecutionResult> ExecuteCommandAsync(
         ProjectCommandRequest? request, CancellationToken cancellationToken,
         Func<ProjectSession, string, BackendOperationResult<ProjectAudioAnalysis>>? prepareAnalysis = null,
-        Func<ProjectCommandDto, StyleTemplate?>? resolveTemplate = null)
+        Func<ProjectCommandDto, StyleTemplate?>? resolveTemplate = null,
+        MeasureSlotLineWidths? measureWidths = null)
     {
         await Writer.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -289,6 +290,9 @@ public sealed partial class ProjectSession
                         || slotNames.Any(string.IsNullOrWhiteSpace) || string.IsNullOrWhiteSpace(layout.SelectedSegmentName)
                         || string.IsNullOrWhiteSpace(layout.RetainedSegmentName))
                         return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.InvalidRequest, "快速布局命令字段无效。", "command")));
+                    if (layout.SmartAlignment.HasValue && layout.Preset != nameof(BasicLayoutPreset.KaraokeDouble))
+                        return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.InvalidRequest,
+                            "智能布局开关仅适用于卡拉 OK 双行。", "command.smartAlignment")));
                     if (!Enum.TryParse(layout.Preset, true, out BasicLayoutPreset preset) || !Enum.IsDefined(preset))
                         return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.CommandRejected, "快速布局预设不存在。", "command.preset", FailureCode: BasicLayoutErrorCode.InvalidPreset.ToString())));
                     int expectedSlotCount = BasicLayoutPresets.Placements(preset).Length;
@@ -297,28 +301,37 @@ public sealed partial class ProjectSession
                             $"当前快速布局预设必须提供 {expectedSlotCount} 个槽位名称。", "command.slotNames",
                             FailureCode: BasicLayoutErrorCode.InvalidRange.ToString())));
                     BasicLayoutNames names = new(layout.LayoutName!, ImmutableArray.CreateRange(slotNames), layout.SelectedSegmentName!, layout.RetainedSegmentName!);
+                    // Worker 只读取不可变候选工程。释放写锁让其他命令正常执行，回来后重新核对会话和修订。
+                    bool measure = layout.SmartAlignment == true;
+                    if (measure) Writer.Release();
                     BasicLayoutPreview layoutPreview;
                     BasicLayoutError? layoutError;
                     try
                     {
-                        if (!BasicLayoutOperation.TryPreview(before, layout.BranchId!, preset, layout.SelectedLineIds, names, out layoutPreview, out layoutError))
-                            return Finish(ProjectCommandExecutionResult.Rejected(MapBasicLayoutError(layoutError)));
+                        (layoutPreview, layoutError) = await BasicLayoutOperation.PreviewAsync(before, layout.BranchId!, preset,
+                            layout.SelectedLineIds, names, layout.SmartAlignment, measureWidths, cancellationToken).ConfigureAwait(false);
                     }
-                    catch (ArgumentException exception)
+                    finally
                     {
-                        return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.InvalidRequest, exception.Message, "command.slotNames", FailureCode: BasicLayoutErrorCode.InvalidRange.ToString())));
+                        if (measure) await Writer.WaitAsync(CancellationToken.None).ConfigureAwait(false);
                     }
+                    if (MutationBlocked)
+                        return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionClosing, "工程会话正在关闭。")));
+                    if (IsReadOnly)
+                        return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.ReadOnlySession, "只读工程不能修改。")));
+                    if (ProjectRevision != expectedRevision || !ReferenceEquals(Workspace.Project, before))
+                        return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.RevisionConflict,
+                            "布局预演期间工程已经改变，请重新预演。", "expectedRevision")));
+                    if (layoutError is not null)
+                        return Finish(ProjectCommandExecutionResult.Rejected(MapBasicLayoutError(layoutError)));
                     string scope = layout.SelectedLineIds is null ? "source" : "range";
-                    string? recognized = BasicLayoutOperation.Recognize(layoutPreview.Result.LyricPresentation.WithDefaultPrograms(layoutPreview.Result.Lyrics),
-                        layoutPreview.Result.LyricPresentation.WithDefaultPrograms(layoutPreview.Result.Lyrics).FindProgram(layout.BranchId!)?.DefaultContainerId ?? "")?.ToString();
+                    var basicLayoutTree = layoutPreview.Result.LyricPresentation.WithDefaultPrograms(layoutPreview.Result.Lyrics);
+                    string? recognized = BasicLayoutOperation.Recognize(basicLayoutTree, basicLayoutTree.FindProgram(layout.BranchId!)!.DefaultContainerId)?.ToString();
+                    bool wouldChange = !ReferenceEquals(layoutPreview.Result, before);
                     basicLayoutResult = new(layout.BranchId!, preset.ToString(), scope, recognized, layoutPreview.AffectedLines,
                         layoutPreview.ExistingClips, layoutPreview.PreservedNodes, layoutPreview.SplitClips, false,
-                        layoutPreview.NewClipIds);
-                    if (layout.Preview)
-                    {
-                        after = before; changes = ProjectTimingChangeSet.None; contentChangeSet = new([], [], [], [], false); break;
-                    }
-                    if (ReferenceEquals(layoutPreview.Result, before))
+                        layoutPreview.NewClipIds, wouldChange);
+                    if (layout.Preview || !wouldChange)
                     {
                         after = before; changes = ProjectTimingChangeSet.None; contentChangeSet = new([], [], [], [], false); break;
                     }
@@ -739,7 +752,8 @@ public sealed partial class ProjectSession
 
     private static BackendErrorResponse MapBasicLayoutError(BasicLayoutError? error) => new(
         BackendErrorCode.CommandRejected,
-        error?.Detail ?? "快速布局未通过工程领域校验。",
+        error?.Detail ?? (error?.Code == BasicLayoutErrorCode.MeasurementFailed
+            ? "无法测量歌词行宽，未修改布局。" : "快速布局未通过工程领域校验。"),
         "command",
         FailureCode: error?.Code.ToString());
 

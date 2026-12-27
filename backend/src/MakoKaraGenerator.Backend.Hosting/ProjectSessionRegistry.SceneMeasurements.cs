@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
 
@@ -12,6 +13,41 @@ public sealed partial class ProjectSessionRegistry
     private bool _sceneMeasurementStopping;
     /// <summary>只配置受管理Worker；不回退到Host native。</summary>
     public void ConfigureSceneMeasurements(WorkerProcessOptions? worker) => _sceneMeasurementWorker = worker;
+
+    private MeasureSlotLineWidths? SlotWidthMeasurement(string clientId, ProjectCommandDto? command)
+    {
+        if (command is not BasicLayoutCommandDto { SmartAlignment: true } || _sceneMeasurementWorker is not { } options)
+            return null;
+        return async (candidate, branchId, lineIds, cancellationToken) =>
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _sceneMeasurementShutdown.Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
+            try
+            {
+                // 编排画布可能正在测量当前帧。共用 Worker 名额，等已发出的请求结束再批量测行宽。
+                while (true)
+                {
+                    Task available;
+                    lock (_sceneMeasurementGate)
+                    {
+                        if (ReserveMeasurement(clientId)) break;
+                        if (_sceneMeasurementStopping || Volatile.Read(ref _stopping) != 0) return null;
+                        available = _sceneMeasurementClients.TryGetValue(clientId, out var active) ? active.Task
+                            : Task.WhenAny(_sceneMeasurementClients.Values.Select(done => done.Task));
+                    }
+                    await available.WaitAsync(deadline.Token).ConfigureAwait(false);
+                }
+                try
+                {
+                    await using var worker = new WorkerProcessProxy(options);
+                    return await worker.MeasureSlotLineWidthRatiosAsync(candidate, branchId, lineIds, deadline.Token).ConfigureAwait(false);
+                }
+                finally { ReleaseMeasurement(clientId); }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return null; }
+            catch (WorkerProtocolException) { return null; }
+        };
+    }
 
     /// <summary>固定精确工程修订，在独立受管理Worker中产生一次有界同帧测量。</summary>
     public Task<BackendOperationResult<SceneMeasurementResponse>> MeasureSceneAsync(string clientId, string sessionId,

@@ -91,7 +91,8 @@ public sealed partial class ProjectSessionRegistry
             if (!captured.Accepted) return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionClosing, "模板库正在关闭。"));
             template = captured.Template;
         }
-        return await candidate.ExecuteCommandAsync(input, CancellationToken.None, resolveTemplate: _ => template).ConfigureAwait(false);
+        return await candidate.ExecuteCommandAsync(input, CancellationToken.None, resolveTemplate: _ => template,
+            measureWidths: SlotWidthMeasurement(clientId, input.Command)).ConfigureAwait(false);
     }
 
     private static ProjectChangeSetDto MergeEditChanges(List<ProjectChangeSetDto> edits)

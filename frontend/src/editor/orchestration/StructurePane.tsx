@@ -394,14 +394,17 @@ export function AssignmentSection(props: {
       {view.rangeWarning && <Note className="assign-hint">{view.rangeWarning}</Note>}
       {props.range && (
         <div className="assign-range">
-          <Tag tone="accent">已选{props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>
+          <Tag tone="accent">{view.selectedClipId ? '片段范围 · ' : view.selectedLeadInId ? '前奏目标 · ' : '已选'}
+            {props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>
           {!view.selectedClipId && (
             <Button variant="text" size="sm" isDisabled={!!clipActions.block || clipActions.busy} onPress={clipActions.onNew}>
               为这几句新建片段
             </Button>
           )}
           <span className="spacer" />
-          <IconButton icon="close" size="sm" label="取消选中的句子" onPress={() => store.clearLines()} />
+          <IconButton icon="close" size="sm"
+            label={view.selectedClipId ? '取消选中片段' : view.selectedLeadInId ? '取消选中前奏' : '取消选中的句子'}
+            onPress={() => store.clearLines()} />
         </div>
       )}
       {model && program && panel === 'clips' && (

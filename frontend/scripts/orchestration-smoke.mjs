@@ -452,8 +452,23 @@ try {
   await tab();
   await tab();
   await key(page, 'Enter', 'Enter', 13);
-  await page.waitFor(js(`return !dlg() && Number(revision()) === ${disjointStart + 1} && rangeTag() === '已选第 1～3 句';`), '回车套用一次并高亮实际范围', 15_000);
-  check(true, '确认后高亮第 1～3 句，只有一条历史');
+  await page.waitFor(js(`return !dlg() && Number(revision()) === ${disjointStart + 1} && rangeTag() === '片段范围 · 第 1～3 句' && value('歌词选区') === '第 1、3 句';`), '区分实际套用范围与原歌词选区', 15_000);
+  check(true, '确认后高亮片段第 1～3 句，保留歌词第 1、3 句，只有一条历史');
+  await snapshot(page, 'disjoint-clip');
+  const lyricNumbers = `[...document.querySelectorAll('.line-list .line-row[aria-selected=true] .ll-n')].map(n => n.textContent).join(',')`;
+  await gotoPage(page, 'lyrics', `${lyricNumbers} === '1,3'`);
+  check(await ui.exists(page, 'button', '前往外观页，已选 2 句'), '回到歌词，原不连续选区和外观快捷入口均只包含两句');
+  await gotoPage(page, 'orchestration', treeReady);
+  await ui.click(page, 'button', '在歌词和外观选中这 3 句');
+  await page.waitFor(js(`return rangeTag() === '已选第 1～3 句';`), '主动选择片段里的歌词');
+  await gotoPage(page, 'lyrics', `${lyricNumbers} === '1,2,3'`);
+  await ui.click(page, 'button', '前往外观页，已选 3 句');
+  await page.waitFor(`document.querySelector('.appearance .ihead-name')?.textContent === '第 1～3 行'`, '外观保留三句');
+  await gotoPage(page, 'lyrics', `${lyricNumbers} === '1,2,3'`);
+  await snapshot(page, 'disjoint-synced');
+  await ui.click(page, 'button', '前往编排页，已选 3 句');
+  await page.waitFor(js(`return rangeTag() === '已选第 1～3 句' && Number(revision()) === ${disjointStart + 1};`), '跨页同步没有新增历史');
+  check(true, '主动同步后歌词、外观和编排都选中第 1～3 句，修订不变');
   await undo(page);
   await page.waitFor(js(`return Number(revision()) === ${disjointStart + 2} && rows().length === 2 && clipRows().length === 0;`), '撤销扩展后的布局', 10_000);
   if (await ui.exists(page, 'button', '取消选中的句子')) await ui.click(page, 'button', '取消选中的句子');
@@ -603,7 +618,7 @@ try {
   await page.waitFor(js(`return path() === '主歌词 / 片段 / 歌词段布局' && clipRows().find((c) => c.selected)?.id === ${JSON.stringify(selectedClip?.id)};`), '点片段轨选中片段');
   const bandView = await page.eval(js(`return { tree: rows().find((r) => r.selected)?.name, tag: rangeTag() };`));
   check(
-    keptView.titles.includes('调度上下文') && keptView.tree === '常规' && keptView.original === '第 1～4 句' && keptView.isDefault?.startsWith('是') && bandView.tree === '单行居中' && bandView.tag.includes('已选第 2～3 句'),
+    keptView.titles.includes('调度上下文') && keptView.tree === '常规' && keptView.original === '第 1～4 句' && keptView.isDefault?.startsWith('是') && bandView.tree === '单行居中' && bandView.tag === '片段范围 · 第 2～3 句',
     `列表与片段轨联动：选中保留的片段时结构树选中常规、显示调度上下文（原段 ${keptView.original}，${keptView.tag}）；点片段轨选中“歌词段布局”，结构树选中单行居中（${bandView.tag}）`,
   );
 

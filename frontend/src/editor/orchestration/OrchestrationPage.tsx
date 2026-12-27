@@ -3,6 +3,7 @@ import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, Orches
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
+import { compressNumbers } from '../model/appearance-targets';
 import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
 import {
   clipEditBlock,
@@ -426,6 +427,9 @@ export function OrchestrationPage(props: {
                 actions={clipActions}
                 members={memberActions}
                 canSelectLines={store.propertiesReady(view) && !view.busy}
+                lyricIds={state.branchId === view.branchId
+                  ? session.navigationRange?.lineIds ?? (session.navigationCursor ? [session.navigationCursor.lineId] : undefined)
+                  : undefined}
                 onSelectLines={clip => store.selectClipLines(clip)}
                 onSelectNode={(id) => store.select(id)}
               />
@@ -780,6 +784,7 @@ function ClipInspector(props: {
   actions: ClipActions;
   members: ClipMemberActions;
   canSelectLines: boolean;
+  lyricIds: readonly string[] | undefined;
   onSelectLines: (clip: OrchestrationClip) => void;
   onSelectNode: (id: string) => void;
 }) {
@@ -800,6 +805,14 @@ function ClipInspector(props: {
     return i < 0 ? `${id}（不在来源里）` : `第 ${i + 1} 句`;
   };
   const missing = clip.lineIds.length - (range?.count ?? 0);
+  const selection = useMemo(() => {
+    if (!props.lyricIds?.length) return;
+    const ids = new Set(props.lyricIds);
+    if (ids.size === clip.lineIds.length && clip.lineIds.every(id => ids.has(id))) return;
+    const numbers = lines.flatMap((line, i) => ids.has(line.id) ? [i + 1] : []);
+    if (numbers.length !== ids.size) return '部分句子已不存在，请重新选择';
+    return numbers.length > 8 ? `另选了 ${numbers.length} 句` : `第 ${compressNumbers(numbers)} 句`;
+  }, [props.lyricIds, lines, clip]);
   const containers = containersOf(model, props.program);
   // 目标容器不在来源根下时（结构异常）也列出来，免得下拉框显示空白。
   const options = container && !containers.includes(container) ? [container, ...containers] : containers;
@@ -819,16 +832,18 @@ function ClipInspector(props: {
           onCommit={(value) => void actions.onRename(clip, value)}
         />
       </Group>
-      <Group title="句子" extra={range && !missing && (
-        <Button size="sm" variant="text" isDisabled={!props.canSelectLines} onPress={() => props.onSelectLines(clip)}>
-          {range.count > 1 ? `选中这 ${range.count} 句` : '选中这句歌词'}
-        </Button>
-      )}>
+      <Group title="句子">
         <dl className="dl info-list">
           <Row label="范围" value={range ? `${lineRangeText(range)}${range.count > 1 ? `（${range.count} 句）` : ''}` : '句子都不在来源里'} />
           {missing > 0 && <Row label="不在来源里" value={`${missing} 句`} />}
           <Row label="时间" value={span ? `${formatTime(span.startUs)}～${formatTime(span.endUs)}` : '没有时间'} />
+          {selection && <Row label="歌词选区" value={selection} />}
         </dl>
+        {range && !missing && (
+          <Button size="sm" variant={selection ? 'tonal' : 'outlined'} isDisabled={!props.canSelectLines} onPress={() => props.onSelectLines(clip)}>
+            {range.count > 1 ? `在歌词和外观选中这 ${range.count} 句` : '在歌词和外观选中这句'}
+          </Button>
+        )}
         <ClipMemberButtons model={model} program={props.program} lines={lines} clip={clip} label={name} actions={props.members} />
       </Group>
       <Group

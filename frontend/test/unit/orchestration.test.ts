@@ -476,6 +476,11 @@ describe('快速布局（G18）', () => {
     const clip = store.state.model!.programByBranch.get('primary')!.clips![0]!;
     store.selectClipLines({ ...clip, lineIds: ['l1', 'l2'] });
     expect(session.navigationRange?.lineIds).toEqual(['l2', 'l5']);
+    store.clearLines();
+    expect(store.state.selectedClipId).toBeUndefined();
+    expect(store.state.lineIds).toEqual(['l2', 'l5']);
+    expect(session.navigationRange?.lineIds).toEqual(['l2', 'l5']);
+    store.selectClip(clip.id);
     store.selectClipLines(clip);
     expect(session.navigationRange?.lineIds).toEqual(['l2', 'l3', 'l4', 'l5']);
     expect(store.state.selectedClipId).toBeUndefined();

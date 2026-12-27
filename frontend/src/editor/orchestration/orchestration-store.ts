@@ -312,8 +312,13 @@ export class OrchestrationStore {
     this.patch({ ...NO_LINES, panel: 'leadIns', leadInStyleFocus: true });
   }
 
-  /** 清空选中的句子、片段与前奏。 */
+  /** 取消片段或前奏高亮时恢复原有多选。只有直接取消句子才清空歌词选区。 */
   clearLines(): void {
+    if ((this.state.selectedClipId || this.state.selectedLeadInId) && this.session.navigationRange?.branchId === this.state.branchId) {
+      this.lastCursor = undefined;
+      this.followCurrentLine();
+      return;
+    }
     if (this.session.navigationRange?.branchId === this.state.branchId) this.session.shareLineRange([]);
     this.lastCursor = this.session.navigationCursor;
     this.patch(NO_LINES);

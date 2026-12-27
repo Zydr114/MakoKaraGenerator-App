@@ -284,7 +284,12 @@ try {
     }
   });
 
-  page = await browser.openPage(`${ORIGIN}/`, { width: 1440, height: 900 });
+  const viewport = { width: 1440, height: 900 };
+  page = await browser.openPage(`${ORIGIN}/`, viewport);
+  if (values['desktop-port']) {
+    // 桌面连接复用已有窗口，高 DPI 下歌词列表可能被折叠。与浏览器测试使用相同的逻辑尺寸。
+    await page.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false });
+  }
   await page.send('DOM.enable');
   await shell.requireProjectHome(page);
 
@@ -1614,6 +1619,7 @@ try {
   }
   for (const message of errors) console.error(`  页面异常：${message}`);
 } finally {
+  if (page && values['desktop-port']) await page.send('Emulation.clearDeviceMetricsOverride').catch(() => undefined);
   await browser.close();
   rmSync(assets, { recursive: true, force: true });
 }

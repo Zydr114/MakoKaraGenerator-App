@@ -1,7 +1,8 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.78.0／产品 0.126.0／HTTP 协议 1**（2026-12-28）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.79.0／产品 0.126.0／HTTP 协议 1**（2026-12-28）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
 
+- 工程 Schema v40 为显示程序增加自动分段设置。`orchestration.setParagraphs` 接受 `branchId` 和显式可空的 `paragraphs`，读模型始终返回该字段。完整设置包含正 `gapThresholdUs` 和非负 `leadUs` 两个 Int64 微秒字符串。`orchestration.setSlotAnimation` 的新选项 `UntilSlotReplacement` 使已唱完的歌词保留到同槽替换或段落结束。正反例见 `editing_completion_fixtures.py`。
 - 快速布局的预演和应用命令仅在 `KaraokeDouble` 下接受可选布尔值 `smartAlignment`，回执中的 `wouldChange` 说明套用是否会产生变化。正反例见 `smart_alignment_fixtures.py`。
 - Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
 - 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。

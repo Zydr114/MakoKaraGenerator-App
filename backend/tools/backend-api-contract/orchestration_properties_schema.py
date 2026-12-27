@@ -38,12 +38,15 @@ def extend_orchestration_schemas(schemas, metadata, schema_for, variants, base_c
         "ProjectOrchestrationReferenceRectDto": {"widthRatio": positive, "heightRatio": positive},
         "ProjectOrchestrationSafeAreaDto": {name: {"type": "number", "minimum": 0, "maximum": 1} for name in ("left", "top", "right", "bottom")},
         "ProjectLineLocalTransformDto": {"offsetXRatio": number, "offsetYRatio": number, "rotationDegrees": number, "scale": positive},
+        "ProjectOrchestrationParagraphsDto": {
+            "gapThresholdUs": {**time, "pattern": int64_pattern(True), "description": "正 Int64 微秒字符串，达到此停唱间隔时开始新段。"},
+            "leadUs": time},
         "ProjectOrchestrationSlotAnimationDto": {
             "revealMode": {"type": "string", "enum": ["Progress", "TimeAfterPreviousStart", "LeadBeforeNextStart"]},
             "revealProgress": {"type": "number", "minimum": 0, "maximum": 1},
             "revealDelayUs": time, "revealLeadUs": time, "maxVisibleLines": {"type": "integer", "minimum": 1, "maximum": 2147483647},
             "conflictPolicy": {"type": "string", "enum": ["QueueUntilSlotFree", "AllowOverflow", "ReplacePrevious", "Skip"]},
-            "retentionPolicy": {"type": "string", "enum": ["UntilLineEnd", "UntilNextReveal", "Immediate"]}},
+            "retentionPolicy": {"type": "string", "enum": ["UntilLineEnd", "UntilNextReveal", "Immediate", "UntilSlotReplacement"]}},
     }
     def clr_type(value):
         if "anyOf" in value:
@@ -66,6 +69,7 @@ def extend_orchestration_schemas(schemas, metadata, schema_for, variants, base_c
         ("setLayoutSettings", "SetOrchestrationLayoutSettingsCommandDto", {"containerId": stable, "safeArea": ref("ProjectOrchestrationSafeAreaDtoInput"), "maxWidthRatio": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}}),
         ("setSlotAnimation", "SetOrchestrationSlotAnimationCommandDto", {"containerId": stable, "slotAnimation": nullable(ref("ProjectOrchestrationSlotAnimationDtoInput"))}),
         ("setProgramAnimationPolicy", "SetOrchestrationProgramAnimationPolicyCommandDto", {"branchId": stable, "animationPolicy": nullable({"type": "string", "enum": ["Karaoke", "Static", "FollowPrimary"]})}),
+        ("setParagraphs", "SetOrchestrationParagraphsCommandDto", {"branchId": stable, "paragraphs": nullable(ref("ProjectOrchestrationParagraphsDtoInput"))}),
         ("setLineLocalTransform", "SetLineLocalTransformCommandDto", {"branchId": stable, "lineId": stable, "transform": nullable(ref("ProjectLineLocalTransformDtoInput"))}),
     ]
     for operation, clr, fields in commands:
@@ -100,7 +104,7 @@ def extend_orchestration_schemas(schemas, metadata, schema_for, variants, base_c
     for field in ("width", "height"):
         schemas["ProjectGeometryReferenceDto"]["properties"][field]["exclusiveMinimum"] = 0
     schemas["ProjectGeometryReferenceDto"]["properties"]["worldCorners"].update(minItems=4, maxItems=4)
-    schemas["OrchestrationPropertiesCommandResultDto"]["properties"]["operation"]["enum"] = ["setNodeGeometry", "setLayoutSettings", "setSlotAnimation", "setProgramAnimationPolicy"]
+    schemas["OrchestrationPropertiesCommandResultDto"]["properties"]["operation"]["enum"] = ["setNodeGeometry", "setLayoutSettings", "setSlotAnimation", "setProgramAnimationPolicy", "setParagraphs"]
     for component in ("ProjectOrchestrationSlotAnimationDto",):
         for field, value in definitions[component].items():
             schemas[component]["properties"][field] = copy.deepcopy(value)
@@ -110,6 +114,6 @@ def extend_orchestration_schemas(schemas, metadata, schema_for, variants, base_c
         for field, value in definitions[component].items():
             schemas[component]["properties"][field] = copy.deepcopy(value)
     for field, description in {
-        "propertiesResult": "仅G21-B四种属性/动画命令提供；可空nodeId/branchId省略，canonical值通过orchestration读取。",
+        "propertiesResult": "编排属性命令反馈，可空nodeId/branchId省略，规范值通过orchestration读取。",
         "lineLocalTransformResult": "仅G24命令提供；transform始终出现，显式null表示清除。"}.items():
         schemas["ProjectCommandResponse"]["properties"][field]["description"] = description

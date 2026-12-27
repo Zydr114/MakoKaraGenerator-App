@@ -40,6 +40,10 @@ def extend_editing_completion_schemas(schemas, metadata, schema_for, variants, b
         "durationUs": {**canonical_time, "pattern": "^(?=[1-9])" + int64_pattern()[1:]},
         "excludedLineIds": {"type": "array", "items": {"type": "string", "pattern": r"\S"}, "uniqueItems": True}},
         settings_fields, "response")
+    dto("ProjectOrchestrationParagraphsDto", {
+            "gapThresholdUs": {**canonical_time, "pattern": "^(?=[1-9])" + int64_pattern()[1:]},
+            "leadUs": canonical_time},
+        {"gapThresholdUs": "String", "leadUs": "String"}, "response")
     typography = copy.deepcopy(schemas["StyleTypographyDto"])
     typography.pop("x-clr-type", None)
     typography["additionalProperties"] = False
@@ -142,10 +146,10 @@ def extend_editing_completion_schemas(schemas, metadata, schema_for, variants, b
               {"id": "String", "branchId": "String", "rootContainerId": "String", "defaultContainerId": "String",
                "animationPolicy": "String", "recognizedLayoutPreset": "String", "clips": "ProjectOrchestrationClipDto[]",
                "leadIns": "ProjectOrchestrationLeadInDto[]", "leadInGeneration": "LeadInGenerationSettingsDto",
-               "leadInStyle": "LeadInStyleSpecDto"},
-              nullable_fields=("animationPolicy", "recognizedLayoutPreset", "clips", "leadIns", "leadInGeneration", "leadInStyle"),
-              optional_fields=("recognizedLayoutPreset", "clips", "leadIns", "leadInGeneration", "leadInStyle"),
-              write_null=("leadInGeneration", "leadInStyle"))
+               "leadInStyle": "LeadInStyleSpecDto", "paragraphs": "ProjectOrchestrationParagraphsDto"},
+              nullable_fields=("animationPolicy", "recognizedLayoutPreset", "clips", "leadIns", "leadInGeneration", "leadInStyle", "paragraphs"),
+              optional_fields=("recognizedLayoutPreset", "clips", "leadIns", "leadInGeneration", "leadInStyle", "paragraphs"),
+              write_null=("leadInGeneration", "leadInStyle", "paragraphs"))
     schemas["ProjectOrchestrationProgramDto"]["required"].append("leadIns")
     audit_dto(metadata, "LeadInGenerationCommandResultDto",
               {"operation": "String", "branchId": "String", "settings": "LeadInGenerationSettingsDto",
@@ -162,7 +166,8 @@ def extend_editing_completion_schemas(schemas, metadata, schema_for, variants, b
     candidate["status"]["enum"] = ["New", "Update", "Remove", "Preserved", "Skipped"]
     candidate["reason"]["enum"] = ["None", "MissingLineTime", "UnknownPrecedingTime", "TooShort", "NotEligible", "ExistingManual", "Disabled", "Excluded", "TimingConflict"]
     schemas["LeadInGenerationAnchorDto"]["properties"]["timingStatus"]["enum"] = ["Missing", "Imported", "Estimated", "Edited", "Confirmed", "Invalid"]
-    for component, fields in (("ProjectOrchestrationProgramDto", {"leadInGeneration": "LeadInGenerationSettingsDto", "leadInStyle": "LeadInStyleSpecDto"}),
+    for component, fields in (("ProjectOrchestrationProgramDto", {"leadInGeneration": "LeadInGenerationSettingsDto", "leadInStyle": "LeadInStyleSpecDto",
+                                                                  "paragraphs": "ProjectOrchestrationParagraphsDto"}),
             ("ProjectLinePresentationResponse", {"localTransform": "ProjectLineLocalTransformDto"})):
         for field, typ in fields.items():
             schemas[component]["properties"][field] = nullable(ref(typ))

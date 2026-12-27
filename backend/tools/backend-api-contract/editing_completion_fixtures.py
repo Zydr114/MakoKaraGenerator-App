@@ -13,11 +13,13 @@ def cases():
 
     settings = dict(includeOpening=True, includeLongGaps=True, gapThresholdUs="5000000", durationUs="3000000",
                     excludedLineIds=[])
+    paragraphs = dict(gapThresholdUs="8000000", leadUs="0")
     override = volume_bars_style()
     override["placement"]["position"] = "AboveStart"
     cue_fields = dict(branchId="branch", leadInId="cue", name=None, targetLineId="line", durationUs="3000000",
                       enabled=True, styleOverride=None)
     commands = [
+        ("SetOrchestrationParagraphsCommandDtoInput", dict(type="orchestration.setParagraphs", branchId="branch", paragraphs=paragraphs)),
         ("SetOrchestrationLayoutKindCommandDtoInput", dict(type="orchestration.setLayoutKind", containerId="container", kind="Auto", slotIds=[], newSlotCount=0)),
         ("SetLeadInGenerationCommandDtoInput", dict(type="orchestration.setLeadInGeneration", branchId="branch", settings=settings)),
         ("PreviewLeadInGenerationCommandDtoInput", dict(type="orchestration.previewLeadInGeneration", branchId="branch", settings=settings)),
@@ -45,6 +47,21 @@ def cases():
                 limit = 4096 if field == "leadInId" and operation != "createLeadIn" else 128
                 for suffix, bad in (("blank", " \t"), ("long", "x" * (limit + 1)), ("null", None), ("number", 1)):
                     add(operation + "-" + field + "-" + suffix, schema, {**value, field: bad}, False)
+    paragraph_schema, paragraph_command = by_op["setParagraphs"]
+    add("setParagraphs-clear", paragraph_schema, dict(paragraph_command, paragraphs=None))
+    add("setParagraphs-leading-zeros", paragraph_schema,
+        dict(paragraph_command, paragraphs=dict(gapThresholdUs="08000000", leadUs="001500000")))
+    for label, invalid in (
+        ("missing-gap", dict(leadUs="0")), ("missing-lead", dict(gapThresholdUs="1")),
+        ("zero-gap", dict(paragraphs, gapThresholdUs="00")), ("overflow", dict(paragraphs, gapThresholdUs="9223372036854775808")),
+        ("negative-lead", dict(paragraphs, leadUs="-1")), ("number", dict(paragraphs, leadUs=1)), ("unknown", dict(paragraphs, extra=True))):
+        add("setParagraphs-" + label, paragraph_schema, dict(paragraph_command, paragraphs=invalid), False)
+    add("properties-result-setParagraphs", "OrchestrationPropertiesCommandResultDto",
+        dict(operation="setParagraphs", branchId="branch", changed=True))
+    add("slot-retain-until-replacement", "SetOrchestrationSlotAnimationCommandDtoInput",
+        dict(type="orchestration.setSlotAnimation", containerId="container",
+             slotAnimation=dict(revealMode="Progress", revealProgress=.5, revealDelayUs="0", revealLeadUs="0",
+                                maxVisibleLines=2, conflictPolicy="QueueUntilSlotFree", retentionPolicy="UntilSlotReplacement")))
     for operation in ("createLeadIn", "updateLeadIn"):
         schema, command = by_op[operation]
         add(operation + "-with-override", schema, {**command, "styleOverride": override})
@@ -128,14 +145,15 @@ def cases():
     add("line-presentation-query-extra", "ProjectLinePresentationQuery", {**query, "unknown": "x"}, False)
     cue = dict(id="cue", enabled=True, targetLineId="line", durationUs="3000000", origin="Generated", styleOverride=None)
     program = dict(id="program", branchId="branch", rootContainerId="root", defaultContainerId="container",
-                   clips=[], leadIns=[cue], leadInGeneration=None, leadInStyle=volume_bars_style())
+                   clips=[], leadIns=[cue], leadInGeneration=None, leadInStyle=volume_bars_style(), paragraphs=paragraphs)
     node = dict(id="root", placement=dict(x=-2, y=3, anchor="RightCenter", rotationDegrees=-45, scale=1.5),
                 referenceRect=dict(widthRatio=1, heightRatio=1))
     orchestration = dict(projectSessionId="session", projectRevision="0", nodes=[node], programs=[program], protocolVersion="1")
     add("orchestration-projection", "ProjectOrchestrationResponse", orchestration)
     add("orchestration-empty", "ProjectOrchestrationResponse", {**orchestration, "programs": []})
     add("program-null-style", "ProjectOrchestrationProgramDto", {**program, "leadInStyle": None})
-    for field in ("leadInGeneration", "leadInStyle"):
+    add("program-paragraphs-disabled", "ProjectOrchestrationProgramDto", {**program, "paragraphs": None})
+    for field in ("leadInGeneration", "leadInStyle", "paragraphs"):
         add("program-missing-" + field, "ProjectOrchestrationProgramDto",
             {key: value for key, value in program.items() if key != field}, False)
     add("cue-inherited-style", "ProjectOrchestrationLeadInDto", cue)

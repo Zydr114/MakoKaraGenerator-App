@@ -2,17 +2,13 @@ import { useState } from 'react';
 import type { OrchestrationProgram } from '../../protocol';
 import { LAYOUT_PRESETS, layoutImpactText, layoutIsNoOp, lineRangeText, type LayoutPresetInfo } from '../model/orchestration';
 import { Button } from '../ui/Button';
-import { RadioGroup } from '../ui/choices';
+import { Checkbox, RadioGroup } from '../ui/choices';
 import { FormDialog } from '../ui/FormDialog';
 import type { LayoutPreviewState, LayoutScope, LayoutTarget } from './orchestration-store';
 
-/** 卡片上的示意图（只是图标，不代表后端几何）：每个槽位一条横线，位置大致对应预设。 */
-const SKETCH: Record<LayoutPresetInfo['preset'], readonly { x: number; y: number }[]> = {
+/** 卡片示意图按 160 × 90 绘制。 */
+const SKETCH = {
   SingleCentered: [{ x: 45, y: 64 }],
-  KaraokeDouble: [
-    { x: 10, y: 50 },
-    { x: 80, y: 68 },
-  ],
   DoubleCentered: [
     { x: 45, y: 46 },
     { x: 45, y: 66 },
@@ -23,6 +19,15 @@ const SKETCH: Record<LayoutPresetInfo['preset'], readonly { x: number; y: number
     { x: 45, y: 66 },
   ],
 };
+
+function sketch(preset: LayoutPresetInfo): { x: number; y: number; width?: number }[] {
+  if (preset.preset !== 'KaraokeDouble') return SKETCH[preset.preset];
+  // 用宽度占 30% 的短句展示两个视觉中心与靠边对齐的区别。
+  return [
+    { x: preset.smartAlignment ? 32 : 8, y: 58.2, width: 48 },
+    { x: preset.smartAlignment ? 80 : 104, y: 73.5, width: 48 },
+  ];
+}
 
 /** 任何范围扩大都要显式选择。预设与范围两者齐全才预演，套用时传回同一个回执。 */
 export function QuickLayoutDialog(props: {
@@ -44,10 +49,14 @@ export function QuickLayoutDialog(props: {
   const [scope, setScope] = useState<LayoutScope | null>(target.rangeWarning ? null : !selectedIds.length ? 'source' : needsExtension || !range ? null : 'range');
   const selected = scope === 'range' ? range : undefined;
   const preview = props.preview?.target === target && props.preview.preset === chosen && props.preview.scope === scope ? props.preview : undefined;
-  const already = preview?.status === 'ready' && !!props.program && layoutIsNoOp(props.program, preview.preset, selected?.lineIds, preview.result);
+  const already = preview?.status === 'ready' && layoutIsNoOp(props.program, preview.preset, selected?.lineIds, preview.result);
   const canApply = !busy && !stale && !already && preview?.status === 'ready';
   const request = (preset: LayoutPresetInfo | undefined, next: LayoutScope | null) => {
     if (preset && next && !busy && !stale) props.onPreview(preset, next);
+  };
+  const choose = (preset: LayoutPresetInfo | undefined) => {
+    setChosen(preset);
+    request(preset, scope);
   };
   const sourceOption = { value: 'source' as const, label: `整个${branchName}（共 ${lineCount} 句）` };
   const rangeOption = range && {
@@ -132,20 +141,30 @@ export function QuickLayoutDialog(props: {
             <>
               <svg className="layout-sketch" viewBox="0 0 160 90" aria-hidden="true">
                 <rect x="1" y="1" width="158" height="88" rx="6" className="layout-sketch-canvas" />
-                {SKETCH[preset.preset].map((bar, i) => (
-                  <rect key={i} x={bar.x} y={bar.y} width="70" height="6" rx="3" className="layout-sketch-bar" />
+                {sketch(chosen?.preset === preset.preset ? chosen : preset).map((bar, i) => (
+                  <rect key={i} x={bar.x} y={bar.y} width={bar.width ?? 70} height="6" rx="3" className="layout-sketch-bar" />
                 ))}
               </svg>
               <span>{preset.slots} 个槽位{props.program?.recognizedLayoutPreset === preset.preset ? ' · 当前默认' : ''}</span>
             </>
           ),
         }))}
-        onChange={(value) => {
-          const preset = LAYOUT_PRESETS.find((p) => p.preset === value);
-          setChosen(preset);
-          request(preset, scope);
-        }}
+        onChange={(value) => choose(LAYOUT_PRESETS.find((p) => p.preset === value))}
       />
+      {chosen?.preset === 'KaraokeDouble' && (
+        <div className="layout-alignment">
+          <Checkbox
+            label="智能布局"
+            checked={chosen.smartAlignment}
+            disabled={busy || stale}
+            onChange={(smartAlignment) => choose({ ...chosen, smartAlignment })}
+          />
+          <span className="faint">
+            {chosen.smartAlignment ? '按行宽重算水平偏移，短句向中间收拢。' : '水平偏移归零，上句靠左，下句靠右。'}
+            保留垂直偏移、旋转和缩放。
+          </span>
+        </div>
+      )}
       <div className={`layout-impact${preview?.status === 'error' ? ' err' : ''}`} aria-live="polite">
         {impact()}
       </div>

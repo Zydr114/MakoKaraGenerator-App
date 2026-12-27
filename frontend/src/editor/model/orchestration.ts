@@ -243,17 +243,20 @@ export function percent(ratio: number): string {
 
 // ── 快速布局（G18，W4 设计 §9.3） ──
 
-export interface LayoutPresetInfo {
-  preset: BasicLayoutPreset;
-  label: string;
+/** 卡拉 OK 双行的开关和预设一起保存在预演回执里。 */
+export type LayoutPresetInfo = {
+  readonly label: string;
   /** 后端按预设精确要求的槽位数。 */
-  slots: number;
-}
+  readonly slots: number;
+} & (
+  | { readonly preset: 'KaraokeDouble'; readonly smartAlignment: boolean }
+  | { readonly preset: Exclude<BasicLayoutPreset, 'KaraokeDouble'> }
+);
 
 /** 四个预设，顺序即对话框里卡片的顺序；名称沿用旧版界面。 */
 export const LAYOUT_PRESETS: readonly LayoutPresetInfo[] = [
   { preset: 'SingleCentered', label: '单行居中', slots: 1 },
-  { preset: 'KaraokeDouble', label: '卡拉 OK 双行', slots: 2 },
+  { preset: 'KaraokeDouble', label: '卡拉 OK 双行', slots: 2, smartAlignment: true },
   { preset: 'DoubleCentered', label: '双行居中', slots: 2 },
   { preset: 'TripleCentered', label: '三行居中', slots: 3 },
 ];
@@ -274,6 +277,7 @@ export function basicLayoutFields(branchId: string, preset: LayoutPresetInfo, se
   return {
     branchId,
     preset: preset.preset,
+    ...(preset.preset === 'KaraokeDouble' ? { smartAlignment: preset.smartAlignment } : {}),
     ...(selectedLineIds && selectedLineIds.length > 0 ? { selectedLineIds: [...selectedLineIds] } : {}),
     layoutName: preset.label,
     slotNames: Array.from({ length: preset.slots }, (_, i) => `槽位 ${i + 1}`),
@@ -313,6 +317,7 @@ const LAYOUT_FAILURE_TEXT: Record<string, (label: string) => string> = {
   ReferenceConflict: () => '无法安全维护片段引用，已取消整次操作。',
   ScheduleConflict: () => '无法保留未选歌词的原槽位和显示时钟，已取消整次操作；请在高级编排中检查调度规则。',
   ScheduleFailure: () => '无法为歌词重新排定显示时钟，已取消整次操作。',
+  MeasurementFailed: () => '无法测量歌词行宽，未修改布局。请检查字体和样式后重试。',
 };
 
 /** 失败原因加上后端消息；不认识的代码只显示后端消息。 */
@@ -322,15 +327,17 @@ export function layoutFailureText(failureCode: string | null | undefined, messag
 }
 
 /**
- * 预演的 changed 总是 false。涉及已有片段时，只有所有目标都已匹配预设，
- * BasicLayoutOperation 才会提前返回 existingClips=0，不能只检查默认容器。
+ * 预演的 changed 总是 false，wouldChange 同时考虑槽位和每句的水平偏移。
+ * 旧回执只能推断布局结构是否一致，无法判断双行歌词是否还需重排。
  */
 export function layoutIsNoOp(
-  program: OrchestrationProgram,
+  program: OrchestrationProgram | undefined,
   preset: LayoutPresetInfo,
   selectedLineIds?: readonly string[],
   result?: BasicLayoutCommandResult,
 ): boolean {
+  if (result?.wouldChange !== undefined) return !result.wouldChange;
+  if (!program || preset.preset === 'KaraokeDouble') return false;
   if (selectedLineIds?.length) {
     const assigned = clipByLine(program);
     if (selectedLineIds.some((id) => assigned.has(id))) return result?.existingClips === 0;
@@ -348,7 +355,8 @@ export function layoutImpactText(result: BasicLayoutCommandResult, preset: Layou
     : ` ${result.affectedLines} 句`;
   const parts = [
     `将影响${target}，套用“${preset.label}”（${preset.slots} 个槽位）。`,
-    range ? '默认容器不变，其余句子保持原来的槽位和显示时间。' : '新布局设为默认容器，原有容器保留。',
+    range ? '默认容器不变，其余句子保持原来的槽位和显示时间。'
+      : preset.preset === 'KaraokeDouble' ? '原有容器保留。' : '新布局设为默认容器，原有容器保留。',
   ];
   if (result.existingClips > 0) parts.push(`涉及 ${result.existingClips} 个已有片段${result.splitClips > 0 ? `，其中 ${result.splitClips} 个需要拆分` : ''}。`);
   if (result.clipIds?.length) parts.push(`共新增 ${result.clipIds.length} 个片段。`);

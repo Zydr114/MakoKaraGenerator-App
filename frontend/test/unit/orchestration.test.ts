@@ -414,6 +414,42 @@ describe('快速布局（G18）', () => {
     ...extra,
   });
   const double = LAYOUT_PRESETS.find((p) => p.preset === 'DoubleCentered')!;
+  const karaoke = LAYOUT_PRESETS.find((p) => p.preset === 'KaraokeDouble')!;
+
+  it('卡拉 OK 双行的实际改动以预演为准，已是双行时仍可以重排或归零', () => {
+    const recognized = { ...response().programs[0]!, recognizedLayoutPreset: 'KaraokeDouble' };
+    const preview = result({ preset: karaoke.preset, recognizedPreset: karaoke.preset, wouldChange: true });
+    expect(layoutIsNoOp(recognized, karaoke, undefined, preview)).toBe(false);
+    expect(layoutIsNoOp(recognized, { ...karaoke, smartAlignment: false }, ['l1'], preview)).toBe(false);
+    expect(layoutIsNoOp(recognized, karaoke, undefined, { ...preview, wouldChange: false })).toBe(true);
+    expect(layoutIsNoOp(recognized, karaoke)).toBe(false);
+    expect(layoutImpactText(preview, karaoke, false)).not.toContain('新布局');
+    expect(layoutFailureCodeText('MeasurementFailed', karaoke.label)).toContain('无法测量歌词行宽');
+  });
+
+  it.each([true, false])('预演和应用携带相同的 smartAlignment=%s，切换后不能再应用旧回执', async (smartAlignment) => {
+    const { store, previews, commands } = setup();
+    await tick();
+    store.clickLine('l1', false);
+    store.clickLine('l2', true);
+    const original = await readyLayout(store, { ...karaoke, smartAlignment: !smartAlignment }, 'range');
+    await store.previewLayout(original.target, { ...karaoke, smartAlignment }, 'range');
+    expect(await store.applyLayout(original)).toBe('failed');
+    expect(await store.applyLayout(store.state.layoutPreview!)).toBe('applied');
+    expect(previews[1]).toMatchObject({ preset: 'KaraokeDouble', smartAlignment, selectedLineIds: ['l1', 'l2'] });
+    expect(commands).toEqual([{ ...previews[1], type: 'orchestration.applyBasicLayout' }]);
+    store.dispose();
+  });
+
+  it('双行的槽位和水平偏移均未变化时不发送应用命令', async () => {
+    const { store, commands, control } = setup();
+    await tick();
+    control.preview = async () => ({ basicLayoutResult: result({ preset: karaoke.preset, affectedLines: LINES.length, wouldChange: false }) });
+    const preview = await readyLayout(store, karaoke);
+    expect(await store.applyLayout(preview)).toBe('unchanged');
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
 
   it('命令字段、当前布局、预演文字与失败原因', () => {
     expect(LAYOUT_PRESETS.map((p) => [p.label, p.slots])).toEqual([

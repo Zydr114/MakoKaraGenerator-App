@@ -454,6 +454,10 @@ export class OrchestrationStore {
     const { target, preset, scope } = preview;
     const current = () => preview === this.state.layoutPreview && this.layoutCurrent(target);
     if (preview.status !== 'ready' || this.state.busy || this.session.state.pendingCommands > 0 || !current()) return 'failed';
+    if (preview.result.wouldChange === false) {
+      this.endLayoutPreview();
+      return 'unchanged';
+    }
     const { branchId, revision } = target;
     const lineIds = scope === 'range' ? target.range?.lineIds : undefined;
     if (scope === 'range' && !lineIds?.length) return 'failed';

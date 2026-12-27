@@ -3,7 +3,7 @@ import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { revision } from '../../src/protocol';
-import { LAYOUT_PRESETS, lineRange, linesBetween } from '../../src/editor/model/orchestration';
+import { LAYOUT_PRESETS, lineRange, linesBetween, type LayoutPresetInfo } from '../../src/editor/model/orchestration';
 import { QuickLayoutDialog } from '../../src/editor/orchestration/QuickLayoutDialog';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 async function mount(lineIds: string[], rangeWarning?: string) {
-  const onPreview = vi.fn();
+  const onPreview = vi.fn<Props['onPreview']>();
   const onApply = vi.fn();
   const onClose = vi.fn();
   const onReselect = vi.fn();
@@ -40,11 +40,12 @@ async function mount(lineIds: string[], rangeWarning?: string) {
   };
   await render();
   const double = LAYOUT_PRESETS.find((item) => item.preset === 'DoubleCentered')!;
-  const receipt = (scope: 'source' | 'range'): NonNullable<Props['preview']> => ({
-    target, scope, preset: double, status: 'ready',
+  const receipt = (scope: 'source' | 'range', preset: LayoutPresetInfo = double, wouldChange?: boolean): NonNullable<Props['preview']> => ({
+    target, scope, preset, status: 'ready',
     result: {
-      branchId: target.branchId, preset: double.preset, scope, affectedLines: scope === 'source' ? target.lineCount : target.range!.count,
+      branchId: target.branchId, preset: preset.preset, scope, affectedLines: scope === 'source' ? target.lineCount : target.range!.count,
       existingClips: 0, preservedNodes: 0, splitClips: 0, changed: false, clipIds: scope === 'range' ? ['new-clip'] : [],
+      ...(wouldChange !== undefined ? { wouldChange } : {}),
     },
   });
   return { onPreview, onApply, onClose, onReselect, render, receipt, double };
@@ -59,6 +60,38 @@ async function choose(label: string) {
 }
 
 describe('快速布局范围保护', () => {
+  it('仅卡拉 OK 双行默认勾选智能布局，切换后须以新预演为准', async () => {
+    const { onPreview, onApply, render, receipt } = await mount(['l2', 'l3']);
+    const checkbox = () => dialog().querySelector<HTMLInputElement>('input[type=checkbox]');
+    await choose('双行居中');
+    expect(checkbox()).toBeNull();
+    await choose('卡拉 OK 双行');
+    const smart = LAYOUT_PRESETS.find((preset) => preset.preset === 'KaraokeDouble')!;
+    expect(onPreview).toHaveBeenLastCalledWith(smart, 'range');
+    expect(checkbox()?.checked).toBe(true);
+    expect(dialog().textContent).toContain('按行宽重算水平偏移');
+    await render({ preview: receipt('range', smart, true) });
+    expect(submit().disabled).toBe(false);
+    await act(async () => checkbox()!.click());
+    expect(checkbox()?.checked).toBe(false);
+    expect(dialog().textContent).toContain('水平偏移归零');
+    expect(dialog().textContent).toContain('保留垂直偏移、旋转和缩放');
+    expect(submit().disabled).toBe(true);
+    const classic = onPreview.mock.calls.at(-1)![0];
+    expect(classic).toEqual({ ...smart, smartAlignment: false });
+    expect(onPreview).toHaveBeenLastCalledWith(classic, 'range');
+    await render({ preview: receipt('range', classic, false) });
+    expect(dialog().textContent).toContain('应用不会有变化');
+    expect(submit().disabled).toBe(true);
+    await act(async () => checkbox()!.click());
+    const approved = receipt('range', onPreview.mock.calls.at(-1)![0], true);
+    await render({ preview: approved });
+    await act(async () => submit().click());
+    expect(onApply).toHaveBeenCalledWith(approved);
+    await choose('单行居中');
+    expect(checkbox()).toBeNull();
+  });
+
   it.each([[], ['l2']].map(ids => ({ ids })))('原选区缩减到 $ids 时先重选再预演', async ({ ids }) => {
     const { onPreview, double } = await mount(ids, '请重新确认布局范围。');
     await choose('双行居中');

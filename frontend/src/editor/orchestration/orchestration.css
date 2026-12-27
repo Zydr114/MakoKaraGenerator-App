@@ -518,6 +518,17 @@
 .layout-sketch-bar {
   fill: var(--primary);
 }
+.layout-alignment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.layout-alignment .faint {
+  flex: 1 1 320px;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
 .layout-impact {
   margin: 0;
   text-wrap: balance;

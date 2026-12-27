@@ -9,7 +9,7 @@ public sealed record BasicLayoutPreview(Project Source, Project Result, int Affe
     int PreservedNodes, int SplitClips, string[] NewClipIds);
 
 /// <summary>布局与精确片段拆分在同一工程事务中预演；失败不返回部分修改。</summary>
-public static class BasicLayoutOperation
+public static partial class BasicLayoutOperation
 {
     /// <summary>仅完整匹配固定几何、调度和节点条件时识别布局。</summary>
     public static BasicLayoutPreset? Recognize(LyricPresentationDefinition tree, string containerId)

@@ -22,8 +22,8 @@ public static class BasicLayoutPresets
     public static ScenePlacement[] Placements(BasicLayoutPreset preset) => preset switch
     {
         BasicLayoutPreset.SingleCentered => [ScenePlacement.Create(new(.5, .75))],
-        BasicLayoutPreset.KaraokeDouble => [ScenePlacement.Create(new(.05, .6), ScenePlacementAnchor.LeftCenter),
-            ScenePlacement.Create(new(.95, .8), ScenePlacementAnchor.RightCenter)],
+        BasicLayoutPreset.KaraokeDouble => [ScenePlacement.Create(new(.05, .68), ScenePlacementAnchor.LeftCenter),
+            ScenePlacement.Create(new(.95, .85), ScenePlacementAnchor.RightCenter)],
         BasicLayoutPreset.DoubleCentered => [ScenePlacement.Create(new(.5, .55)), ScenePlacement.Create(new(.5, .77))],
         BasicLayoutPreset.TripleCentered => [ScenePlacement.Create(new(.5, .55)), ScenePlacement.Create(new(.5, .66)), ScenePlacement.Create(new(.5, .77))],
         _ => throw new ArgumentOutOfRangeException(nameof(preset)),

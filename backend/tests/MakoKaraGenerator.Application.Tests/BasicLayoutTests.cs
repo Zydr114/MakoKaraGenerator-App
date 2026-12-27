@@ -10,7 +10,7 @@ public sealed class BasicLayoutTests
 {
     [Theory]
     [InlineData(BasicLayoutPreset.SingleCentered, new double[] { .5, .75 }, new[] { ScenePlacementAnchor.Center })]
-    [InlineData(BasicLayoutPreset.KaraokeDouble, new double[] { .05, .6, .95, .8 }, new[] { ScenePlacementAnchor.LeftCenter, ScenePlacementAnchor.RightCenter })]
+    [InlineData(BasicLayoutPreset.KaraokeDouble, new double[] { .05, .68, .95, .85 }, new[] { ScenePlacementAnchor.LeftCenter, ScenePlacementAnchor.RightCenter })]
     [InlineData(BasicLayoutPreset.DoubleCentered, new double[] { .5, .55, .5, .77 }, new[] { ScenePlacementAnchor.Center, ScenePlacementAnchor.Center })]
     [InlineData(BasicLayoutPreset.TripleCentered, new double[] { .5, .55, .5, .66, .5, .77 }, new[] { ScenePlacementAnchor.Center, ScenePlacementAnchor.Center, ScenePlacementAnchor.Center })]
     public void 四种预设遵循画布坐标和锚点并且只改展示(BasicLayoutPreset preset, double[] coordinates, ScenePlacementAnchor[] anchors)

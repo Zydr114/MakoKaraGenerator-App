@@ -26,6 +26,8 @@ public enum BasicLayoutErrorCode
     ScheduleConflict,
     /// <summary>调度求值失败，保留后端原因。</summary>
     ScheduleFailure,
+    /// <summary>无法取得所选调度行的完整实测宽度。</summary>
+    MeasurementFailed,
 }
 
 /// <summary>完整校验或引用冲突上下文，不包含界面标签。</summary>

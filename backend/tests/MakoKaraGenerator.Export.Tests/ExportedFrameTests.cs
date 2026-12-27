@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
+using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Media;
@@ -75,6 +77,54 @@ public sealed class ExportedFrameTests : IDisposable
         Assert.True(
             painted > 200,
             string.Create(CultureInfo.InvariantCulture, $"画面里几乎没有歌词：与背景不同的像素只有 {painted} 个。"));
+    }
+
+    [Fact]
+    public async Task 智能双行保存重开后成片与原预览保留相同的短句中心()
+    {
+        var lyrics = LyricsDocument.Create([
+            LyricLine.Create("a", "MM", new(0, 800_000), TimingStatus.Edited),
+            LyricLine.Create("b", "MMMM", new(800_000, 1_000_000), TimingStatus.Edited),
+        ]);
+        var source = Project.Create("智能双行", Composition.Create(Width, Height, FrameRate.Fps30, RgbaColor.Black, 1_000_000),
+            lyrics, styleOverride: new() { FontSizePx = 20, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White });
+        using var geometry = new SkiaSceneGeometry();
+        var (layout, error) = await BasicLayoutOperation.PreviewAsync(source, lyrics.PrimaryBranchId, BasicLayoutPreset.KaraokeDouble,
+            null, new("双行", ["左", "右"], "所选", "保留"), true, (candidate, id, _, _) =>
+            {
+                var tree = candidate.LyricPresentation;
+                var rows = LyricDisplayScheduleBuilder.Build(candidate.Lyrics.PrimaryBranch!, tree.FindProgram(id)!, tree);
+                return Task.FromResult<IReadOnlyDictionary<string, double>?>(
+                    geometry.MeasureSlotLineWidthRatios(ProjectSnapshot.FromProject(candidate), id, rows));
+            });
+        Assert.Null(error);
+        using SkiaRenderPipeline pipeline = new();
+        using var preview = pipeline.Render(RenderRequest.At(ProjectSnapshot.FromProject(layout.Result), 500_000));
+
+        ProjectStore.Save(layout.Result, _directory.Path);
+        var restored = ProjectStore.Load(_directory.Path).Project!;
+        string output = Path.Combine(_directory.Path, "smart.mp4"), path = Path.Combine(_directory.Path, "smart.png");
+        var exporter = new VideoExporter(pipeline, new FfmpegMediaProbe(), new FfmpegMediaEncoder());
+        await exporter.ExportAsync(restored, new VideoExportOptions { OutputPath = output, IncludeAudio = false });
+        await ExtractFrameAsync(output, path, 15);
+        using var frame = SKBitmap.Decode(path)!;
+        foreach (var (cx, cy) in new[] { (.35, .68), (.65, .85) })
+        {
+            int left = Width, right = -1, expected = 0, matching = 0;
+            int centerY = (int)Math.Round(cy * Height);
+            for (int y = centerY - 13; y <= centerY + 13; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                if (preview.PixelMemory.Span[y * preview.Stride + x * 4 + 2] < 180) continue;
+                expected++;
+                if (frame.GetPixel(x, y).Red < 120) continue;
+                matching++;
+                left = Math.Min(left, x);
+                right = Math.Max(right, x);
+            }
+            Assert.True(expected > 20 && matching >= expected * .9, $"中心 {cx} 的成片与预览不一致：{matching}/{expected}");
+            Assert.InRange((left + right + 1) / 2d, cx * Width - 2, cx * Width + 2);
+        }
     }
 
     [Theory]

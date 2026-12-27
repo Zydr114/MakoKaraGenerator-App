@@ -40,6 +40,7 @@ public static class WorkerProtocol
         bool isInput = message.Kind is StaticRenderWorkerContract.OpenKind
             or StaticRenderWorkerContract.RenderKind or StaticRenderWorkerContract.CloseKind or StaticRenderWorkerContract.CapabilitiesKind
             or WorkerSceneMeasurementContract.CapabilitiesKind or WorkerSceneMeasurementContract.RequestKind
+            or WorkerSlotWidthContract.RequestKind
             or WorkerValidationContract.RequestKind
             or RuntimeValidationWorkerContract.CapabilitiesKind or RuntimeValidationWorkerContract.RequestKind
             or WorkerExportContract.RequestKind or WorkerExportContract.CapabilitiesKind

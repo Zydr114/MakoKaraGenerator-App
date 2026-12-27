@@ -69,13 +69,10 @@ internal sealed class ProjectRuntimeInput : IDisposable
         !ProjectRuntimeInputCodec.RequiresPackagePreparation(Snapshot) && Snapshot.MediaFeatureInput is null or MediaFeatureInput.AvailableSolid
         ? new(Snapshot, SourceProfile, Source, Compiler) : null;
 
-    internal static async Task<ProjectRuntimeInput> OpenAsync(ReadOnlyMemory<byte> bytes, CancellationToken token,
-        IScriptCompilationService? fixedCompiler = null,
-        FfmpegVideoFrameProvider? sharedVideos = null,
-        EffectPackageContentCache? packageCache = null)
+    // 行宽测量只打开固定包目录，不启动脚本、音频或背景媒体会话。
+    internal static async Task<IReadOnlyDictionary<(string, string), EffectPackageContents>?> ReadPackagesAsync(
+        ReadOnlyMemory<byte> bytes, CancellationToken token, EffectPackageContentCache? packageCache = null)
     {
-        var prepared = fixedCompiler is null ? WorkerScriptInputs.Read(bytes, token) : (Source: bytes, Compiler: fixedCompiler);
-        bytes = prepared.Source;
         Dictionary<(string, string), EffectPackageContents> packages = [];
         EffectPackageContentUsage packageUsage = new();
         foreach (var packageGrant in ProjectRuntimeInputCodec.ReadPackageGrants(bytes))
@@ -99,7 +96,18 @@ internal sealed class ProjectRuntimeInput : IDisposable
             }
             packages.Add(key, package);
         }
-        var input = ProjectRuntimeInputCodec.Decode(bytes, out var spectrumGrant, packages.Count == 0 ? null : packages);
+        return packages.Count == 0 ? null : packages;
+    }
+
+    internal static async Task<ProjectRuntimeInput> OpenAsync(ReadOnlyMemory<byte> bytes, CancellationToken token,
+        IScriptCompilationService? fixedCompiler = null,
+        FfmpegVideoFrameProvider? sharedVideos = null,
+        EffectPackageContentCache? packageCache = null)
+    {
+        var prepared = fixedCompiler is null ? WorkerScriptInputs.Read(bytes, token) : (Source: bytes, Compiler: fixedCompiler);
+        bytes = prepared.Source;
+        var packages = await ReadPackagesAsync(bytes, token, packageCache).ConfigureAwait(false);
+        var input = ProjectRuntimeInputCodec.Decode(bytes, out var spectrumGrant, packages);
         if (input.Grant is { } grant)
         {
             EnsureNoLinks(grant.FilePath);

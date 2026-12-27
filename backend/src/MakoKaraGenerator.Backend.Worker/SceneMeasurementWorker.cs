@@ -4,6 +4,7 @@ using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Media;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Runtime.Hosting;
@@ -13,6 +14,32 @@ namespace MakoKaraGenerator.Backend.Worker;
 
 internal static class SceneMeasurementWorker
 {
+    internal static async Task<byte[]> MeasureSlotWidthsAsync(byte[] payload, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var (branchId, lineIds, source) = WorkerSlotWidthContract.Decode(payload);
+        var packages = await ProjectRuntimeInput.ReadPackagesAsync(source, token).ConfigureAwait(false);
+        var (snapshot, _, grant) = ProjectRuntimeInputCodec.Decode(source, packages);
+        var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
+        if (grant is not null || snapshot.AudioPath is not null || tree.FindProgram(branchId) is not { } program
+            || snapshot.Lyrics.Branches.FirstOrDefault(item => item.Id == branchId) is not { } branch)
+            throw new WorkerProtocolException("行宽测量来源无效。", "SlotWidthInvalid");
+        var requested = lineIds.ToHashSet(StringComparer.Ordinal);
+        var occurrences = LyricDisplayScheduleBuilder.Build(branch, program, tree)
+            .Where(item => requested.Contains(item.Line.Id)).ToArray();
+        if (occurrences.Length != lineIds.Length || occurrences.Any(item => item.SlotIndex < 0))
+            throw new WorkerProtocolException("行宽测量必须指定有效槽位中的歌词。", "SlotWidthInvalid");
+        if (occurrences.Sum(item => (long)item.Line.Text.Length + item.Line.RubyAnnotations
+            .Sum(ruby => ruby.EffectiveSegments.Sum(segment => (long)segment.Text.Length))) > 200_000)
+            throw new WorkerProtocolException("行宽测量文本超过预算。", "SlotWidthBudgetExceeded");
+        token.ThrowIfCancellationRequested();
+        var fonts = ProjectRenderSessionFactory.CollectFonts(snapshot);
+        using var engine = fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
+        using var geometry = new SkiaSceneGeometry(engine);
+        var widths = geometry.MeasureSlotLineWidthRatios(snapshot, branchId, occurrences);
+        return WorkerSlotWidthContract.EncodeWidths(lineIds, widths);
+    }
+
     internal static async Task<byte[]> ExecuteAsync(byte[] payload, CancellationToken token, string? renderBackend = null)
     {
         var prepared = WorkerScriptInputs.Read(payload, token);

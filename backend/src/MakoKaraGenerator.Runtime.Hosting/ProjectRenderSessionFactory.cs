@@ -57,7 +57,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         if (existingSession is not ProjectRenderSession current)
             throw new InvalidOperationException("当前会话不支持原地热替换。");
 
-        ReadOnlyMemory<byte>[] nextFonts = CollectFonts(nextSnapshot);
+        ReadOnlyMemory<byte>[] nextFonts = CollectFonts(nextSnapshot, extraFonts);
         string nextFontIdentity = ProjectRenderSession.ComputeFontIdentity(nextFonts);
 
         if (current.CanFastHotSwap(nextSnapshot, backgroundGrantKey, graphPixelChecks, nextFontIdentity))
@@ -144,7 +144,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         if (enableGpuPreview) backend = backend with { EnableGpuPreview = true, PreviewTransport = transport, ConcurrentDeviceCount = 1 };
         else if (vulkan) backend = backend with { ConcurrentDeviceCount = laneCount };
 
-        ReadOnlyMemory<byte>[] fonts = CollectFonts(snapshot);
+        ReadOnlyMemory<byte>[] fonts = CollectFonts(snapshot, extraFonts);
         SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
         SkiaSceneGeometry.LayoutCache sourceLayouts = borrowedLayouts ?? new();
         bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(snapshot) is not null;
@@ -346,7 +346,8 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         }
     }
 
-    private ReadOnlyMemory<byte>[] CollectFonts(ProjectSnapshot snapshot) =>
+    /// <summary>按正式渲染的优先级提取包内和附加字体，供绘制与独立文字测量共用。</summary>
+    public static ReadOnlyMemory<byte>[] CollectFonts(ProjectSnapshot snapshot, IReadOnlyList<ReadOnlyMemory<byte>>? extraFonts = null) =>
     [
         .. snapshot.Effects.Packages.SelectMany(package => package.Files)
             .Where(file => file.Role == "font").Select(file => file.Content.AsMemory()),

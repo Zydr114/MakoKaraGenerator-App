@@ -81,6 +81,7 @@ internal static class Program
                     case WorkerRenderBackendContract.RequestKind:
                     case WorkerSceneMeasurementContract.CapabilitiesKind:
                     case WorkerSceneMeasurementContract.RequestKind:
+                    case WorkerSlotWidthContract.RequestKind:
                     case StaticRenderWorkerContract.CapabilitiesKind:
                     case StaticRenderWorkerContract.OpenKind:
                     case StaticRenderWorkerContract.RenderKind:
@@ -132,7 +133,8 @@ internal static class Program
                             GpuWorkerWarmupContract.DeviceStateKind => Task.Run(() => RunGpuDeviceStateAsync(message, operationCancellation.Token)),
                             GpuWorkerWarmupContract.RequestKind => Task.Run(() => RunGpuWarmupAsync(message, operationCancellation.Token)),
                             WorkerRenderBackendContract.RequestKind => Task.Run(() => RunRenderBackendVerificationAsync(message, operationCancellation.Token)),
-                            WorkerSceneMeasurementContract.CapabilitiesKind or WorkerSceneMeasurementContract.RequestKind => Task.Run(() => RunSceneMeasurementAsync(message, operationCancellation.Token)),
+                            WorkerSceneMeasurementContract.CapabilitiesKind or WorkerSceneMeasurementContract.RequestKind or WorkerSlotWidthContract.RequestKind
+                                => Task.Run(() => RunSceneMeasurementAsync(message, operationCancellation.Token)),
                             StaticRenderWorkerContract.CapabilitiesKind => RunStaticCapabilitiesAsync(message, operationCancellation.Token),
                             WorkerValidationContract.RequestKind => RunValidationAsync(message, operationCancellation.Token),
                             RuntimeValidationWorkerContract.RequestKind => RunRuntimeValidationAsync(message, operationCancellation.Token),
@@ -241,6 +243,8 @@ internal static class Program
                         StaticProjectSnapshotCodec.EngineIdentity, [StaticProjectSnapshotCodec.Profile, StaticProjectSnapshotCodec.AnalysisProfile,
                             StaticProjectSnapshotCodec.PresetsProfile, PackageProjectSnapshotCodec.Profile, PackagePresetProjectSnapshotCodec.Profile, ProjectRuntimeInputWorkerContract.Profile]));
                 }
+                else if (request.Kind == WorkerSlotWidthContract.RequestKind)
+                    payload = await SceneMeasurementWorker.MeasureSlotWidthsAsync(request.Payload, cancellationToken).ConfigureAwait(false);
                 else payload = await SceneMeasurementWorker.ExecuteAsync(request.Payload, cancellationToken, renderBackend).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 await FinishAsync(new("result", request.RequestId, request.InputSha256, payload,

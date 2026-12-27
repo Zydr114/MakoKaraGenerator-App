@@ -81,6 +81,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
             ? _packageValidationVerifiedProcess
             : kind is ProjectRuntimeInputWorkerContract.CapabilitiesKind or ProjectRuntimeInputWorkerContract.OpenKind
                 or WorkerSceneMeasurementContract.CapabilitiesKind or WorkerSceneMeasurementContract.RequestKind
+                or WorkerSlotWidthContract.RequestKind
                 || IsPackageSessionKind(kind) && _packageSessionOpenKind == ProjectRuntimeInputWorkerContract.OpenKind
                 ? _runtimeInputVerifiedProcess
                 : IsPackageRenderCapabilitiesKind(kind) || kind == PackageRenderWorkerContract.OpenKind || IsPackageSessionKind(kind)

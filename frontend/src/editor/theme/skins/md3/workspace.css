@@ -1,0 +1,290 @@
+/* 播放条与“还没有音频”（界面改版 §2.6）：都在底部区（幕后），和时间轴工具栏同一行。 */
+
+.transport .play {
+  border: 0;
+  border-radius: 12px;
+  background: var(--tertiary);
+  color: var(--on-tertiary);
+  outline: none;
+}
+.transport .play[data-hovered] {
+  background-image: var(--hover);
+}
+.transport .play[data-pressed] {
+  background-image: var(--press);
+}
+.transport .play[data-focus-visible] {
+  box-shadow: var(--focus-ring);
+}
+.transport .play[data-disabled] {
+  background: color-mix(in srgb, var(--stage-ink) 12%, transparent);
+  color: color-mix(in srgb, var(--stage-ink) 38%, transparent);
+}
+
+.transport-time {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.transport-time small {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+  color: var(--stage-ink3);
+}
+.transport-rate-step {
+  border: 1px solid var(--stage-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--stage-ink2);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+.transport-rate-step[data-hovered] {
+  background-image: var(--hover);
+  color: var(--stage-ink);
+}
+.transport-rate-step[data-disabled] {
+  opacity: var(--disabled-opacity);
+}
+
+.transport-help {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink3);
+}
+.transport-help .notice-error {
+  color: var(--error);
+}
+
+.no-audio-bar {
+  color: var(--stage-ink3);
+  font-size: var(--fs-sm);
+}
+.no-audio-text {
+  color: var(--stage-ink);
+  font-weight: var(--fw-medium);
+}
+
+.transport-pitch-button {
+  border: 1px solid var(--stage-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--stage-ink2);
+  font: inherit;
+}
+
+.transport-pitch-button[data-selected] {
+  background: var(--tertiary);
+  color: var(--on-tertiary);
+}
+
+.transport-pitch-button[data-hovered] {
+  background-image: var(--hover);
+}
+
+.transport-pitch-button[data-focus-visible] {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* 时间轴（Overlay Acoustic Stage + Minimap + 多分支参考轨） */
+
+.timeline-toolbar {
+  font-size: var(--fs-sm);
+}
+
+.timeline-sep {
+  background: var(--stage-line);
+}
+
+.timeline-span {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink3);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-canvas {
+  border-radius: var(--radius-row);
+  border: 1px solid var(--stage-line);
+  background: color-mix(in srgb, var(--stage-high) 45%, var(--stage));
+}
+
+/* 顶部 24px 迷你总览条 */
+.timeline-minimap {
+  line-height: 0;
+}
+
+/* 固定播放头脱锁时的「回到播放头」悬浮角标 */
+.timeline-reattach-badge {
+  box-shadow: var(--shadow-badge);
+  border-radius: var(--radius-button);
+}
+
+/* 多分支可垂直滚动参考轨区 */
+.timeline-branches-scroll {
+  border-top: 1px solid var(--stage-line);
+  background: color-mix(in srgb, var(--stage-high) 35%, var(--stage));
+}
+
+.timeline-branch-row {
+  border-bottom: 1px solid color-mix(in srgb, var(--stage-line) 75%, transparent);
+}
+
+.timeline-branch-row:last-child {
+  border-bottom: none;
+}
+
+.timeline-branch-header {
+  background: color-mix(in srgb, var(--stage-high) 90%, var(--stage));
+  border-right: 1px solid var(--stage-line);
+  box-shadow: var(--shadow-sticky-soft);
+}
+
+.timeline-branch-toggle {
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--stage-ink2);
+}
+
+.timeline-branch-toggle:hover:not(:disabled) {
+  background-image: var(--hover);
+  color: var(--on-surface);
+}
+
+.timeline-branch-toggle:disabled {
+  opacity: var(--disabled-opacity);
+}
+
+.timeline-branch-dot {
+  border-radius: 50%;
+}
+
+.timeline-branch-name {
+  line-height: var(--target-min);
+  border: none;
+  background: transparent;
+  color: var(--on-surface);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+
+.timeline-branch-name:hover {
+  color: var(--primary);
+}
+
+.timeline-branch-badge {
+  font-size: var(--fs-xs);
+  line-height: 1.15;
+  border-radius: var(--radius-chip);
+  background: color-mix(in srgb, var(--stage-line) 65%, transparent);
+  color: var(--stage-ink2);
+}
+
+/* 工作区布局（界面改版 §2.6）：面板、幕后拼接、分隔条、窄条与覆盖面板、底部区、状态栏。 */
+
+.work-banner {
+  border-radius: var(--radius-row);
+  background: var(--warn-container);
+  color: var(--on-surface);
+  font-size: var(--fs-sm);
+}
+.work-banner .ic {
+  color: var(--warn);
+}
+.work-dock.join-no-right {
+  border-top-right-radius: 0;
+}
+
+.work-side,
+.work-center,
+.work-dock,
+.work-rail {
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+.work-side.stage-zone,
+.work-center.stage-zone,
+.work-dock {
+  background: var(--stage);
+}
+
+/* ———— 幕后拼接：幕后那一块向下伸进缝里，接缝处补内凹圆角 ———— */
+.joins {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.work-dock.join-right {
+  border-top-right-radius: 0;
+}
+.work-dock .fillet.l {
+  background: radial-gradient(circle at 0 0, transparent calc(var(--gap) - 0.5px), var(--stage) var(--gap));
+}
+.work-dock .fillet.r {
+  background: radial-gradient(circle at 100% 0, transparent calc(var(--gap) - 0.5px), var(--stage) var(--gap));
+}
+
+/* ———— 分隔条：就是面板之间的缝；悬停、拖动、键盘聚焦时显出一条主色细线 ———— */
+.splitter {
+  outline: none;
+}
+.splitter::after {
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color var(--dur-base);
+}
+.splitter:hover::after,
+.splitter.dragging::after,
+.splitter:focus-visible::after {
+  background: var(--primary);
+}
+
+/* ———— 窄条与覆盖面板 ———— */
+.work-rail {
+  border: 0;
+  color: var(--on-surface-variant);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  outline: none;
+}
+.work-rail .rail-label {
+  letter-spacing: 0.12em;
+}
+.work-rail[data-hovered] {
+  background-image: var(--hover);
+}
+.work-rail[data-focus-visible] {
+  box-shadow: var(--focus-ring-inset);
+}
+.work-rail.on {
+  background-color: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+/* 覆盖面板浮在中栏上，贴着自己那一侧 */
+.work-side.overlay {
+  box-shadow: var(--shadow);
+}
+
+/* ———— 状态栏：窗口最下面一条 24px ———— */
+.status-bar {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.status-bar .notice-none,
+.status-bar .notice-info {
+  color: var(--on-surface);
+}
+.status-bar .notice-warning {
+  color: var(--warn);
+}
+.status-bar .notice-error {
+  color: var(--error);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splitter::after {
+    transition: none;
+  }
+}

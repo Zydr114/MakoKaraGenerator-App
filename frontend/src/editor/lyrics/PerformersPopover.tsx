@@ -11,7 +11,6 @@ import { toast } from '../ui/feedback';
 import { ColorPickerPopover, CommitField, TextField } from '../ui/fields';
 import { useObservableSelector } from '../ui/hooks';
 import { Tag } from '../ui/indicators';
-import './performers-popover.css';
 
 const NOOP_SOURCE = { subscribe: () => () => undefined, get: () => undefined as EditorState | undefined };
 

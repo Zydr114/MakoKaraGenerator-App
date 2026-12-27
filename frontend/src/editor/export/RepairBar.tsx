@@ -9,7 +9,6 @@ import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
 import { useObservable, useObservableSelector } from '../ui/hooks';
 import type { ExportStore } from './export-store';
-import './repair-bar.css';
 
 export interface RepairTask {
   store: ExportStore;

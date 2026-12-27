@@ -1,0 +1,1552 @@
+.repair-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 16px;
+}
+.repair-bar > :not(.repair-message) { flex: none; }
+.repair-next { min-width: 5.5em; }
+.repair-message > .btn { margin-inline-start: 8px; }
+.repair-message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.performer-popover {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 24px));
+  overflow: auto;
+  padding: 14px;
+}
+.performer-dialog { display: grid; gap: 12px; }
+.performer-dialog header, .performer-dialog footer, .performer-add {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.performer-dialog header { justify-content: space-between; }
+.performer-dialog h2 { margin: 0; }
+.performer-dialog .seg { flex-wrap: wrap; }
+.performer-roster { max-height: min(38vh, 340px); overflow: auto; }
+.performer-roster p { margin: 8px 0 0; }
+.performer-assignment-status { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.performer-row {
+  display: grid;
+  grid-template-columns: 22px 24px 12px minmax(80px, 1fr);
+  gap: 4px; align-items: center; min-height: 34px; margin-top: 4px;
+}
+.performer-manager { padding-top: 8px; }
+.performer-manager > summary { width: fit-content; cursor: pointer; }
+.performer-manager-list { max-height: min(32vh, 280px); overflow: auto; margin-top: 6px; }
+.performer-manager-list .performer-row { grid-template-columns: 24px minmax(80px, 1fr) repeat(3, 28px); }
+.performer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.performer-swatch { width: 10px; height: 10px; }
+.performer-row .performer-number { padding: 0; min-width: 22px; }
+.performer-add .tf { flex: 1; min-width: 100px; }
+.performer-row .tf { min-width: 0; }
+.performer-popover .color-picker-trigger { width: var(--target-min); height: var(--target-min); padding: 1px; }
+.performer-dialog footer { padding-top: 10px; }
+.performer-dialog footer .filled { margin-inline-start: auto; }
+.performer-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.performer-dots { display: inline-flex; align-items: center; gap: 2px; }
+.performer-dots i { width: 6px; height: 6px; }
+
+.performer-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.performer-target { display: grid; min-width: 86px; gap: 2px; }
+.performer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding-inline-end: 8px;
+}
+.performer-choices, .performer-empty { flex: 1 1 160px; min-width: 0; }
+.performer-choices {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow: auto;
+  padding: 3px;
+  scrollbar-width: thin;
+}
+.performer-choices button {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 7px;
+  min-height: 32px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.performer-choices button:disabled { cursor: default; }
+.performer-choices i { width: 14px; height: 14px; }
+.performer-choices span { max-width: 10em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.dialog.metadata-dialog { width: min(680px, 100%); max-height: calc(100dvh - 48px); }
+.metadata-body, .metadata-block { display: grid; min-width: 0; }
+.metadata-body { margin: 0; padding: 0; gap: 12px; }
+.metadata-block { gap: 6px; padding: 12px; }
+.metadata-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.metadata-bar, .metadata-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.metadata-bar > .btn:last-child { margin-inline-start: auto; }
+.metadata-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: start; }
+.metadata-grid .tf { gap: 3px; }
+.metadata-time small { display: block; margin-top: 2px; }
+.metadata-custom > * { flex: 1; min-width: 0; }
+.metadata-number { display: grid; gap: 4px; }
+.metadata-number input { min-width: 0; padding: 6px 10px; }
+.metadata-text textarea { height: auto; }
+.metadata-help { display: flex; justify-content: space-between; gap: 6px; }
+.metadata-help > :last-child { white-space: nowrap; }
+.metadata-preview, .metadata-tokens { display: flex; gap: 4px; align-items: center; }
+.metadata-preview { gap: 12px; overflow-x: auto; }
+.metadata-tokens span { white-space: pre; padding: 2px 7px; }
+.metadata-body p { margin: 0; }
+.metadata-duration-note { display: block; }
+@media (max-width: 600px) {
+  .metadata-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 歌词页（Phase 3 重构）：左栏行列表、时间输入框与管理来源／翻译关联／重切／导入报告对话框，以及动态歌词画布。 */
+
+/* ———— 左栏 ———— */
+.line-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.lp-head {
+  flex: none;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 10px;
+}
+.srcpick {
+  min-width: 0;
+  height: var(--control);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 6px;
+  cursor: pointer;
+}
+.srcpick-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srcpick .ic {
+  width: 18px;
+  height: 18px;
+}
+.srcpick[data-disabled] {
+  cursor: default;
+}
+
+.bulk-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 8px 6px;
+  padding: 2px 4px 2px 12px;
+}
+
+.lp-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 16px;
+}
+.lp-empty p {
+  margin: 0 0 4px;
+}
+
+.line-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.line-list > .list {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.line-list.drag-select .list,
+.line-list.drag-select .row.line-row,
+.line-list.drag-select .ll {
+  user-select: none;
+}
+.line-list.drag-select .row.line-row {
+  touch-action: pan-y;
+}
+.list .row.line-row {
+  height: 100%;
+  padding: 0 10px 0 0;
+  align-items: stretch;
+}
+.ll {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 30px auto minmax(0, 1fr) 20px;
+  align-items: start;
+  gap: 0 4px;
+  padding: 6px 0;
+}
+.line-list.multi .ll {
+  grid-template-columns: 26px 24px auto minmax(0, 1fr) 20px;
+}
+.ll-performer {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  padding: 0;
+  cursor: pointer;
+}
+.bulk-bar { flex-wrap: wrap; }
+.editing-list .bulk-bar .btn { padding-inline: 6px; }
+.editing-list .bulk-count { white-space: nowrap; }
+.ll-check {
+  justify-self: end;
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ll-check .ic {
+  width: 14px;
+  height: 14px;
+}
+.ll-n {
+  padding: 3px 6px 0 0;
+  text-align: right;
+}
+.ll-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ll-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ll-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ll-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ll-progress {
+  margin-inline-end: 6px;
+}
+.ll-time {
+  flex: none;
+}
+.ll .status-icon {
+  padding-top: 3px;
+}
+
+.status-icon {
+  display: inline-flex;
+}
+.status-icon .ic {
+  width: 16px;
+  height: 16px;
+}
+
+.lp-foot {
+  flex: none;
+  min-height: 36px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 5px 12px;
+}
+.lp-foot > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.lp-foot .ic {
+  width: 14px;
+  height: 14px;
+}
+.lp-foot .lp-trans {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+/* ———— 紧凑时间输入框与弹窗（由 LyricsStageCanvas 底栏与 LyricsToolbar 共用） ———— */
+.tb-time {
+  width: 116px;
+}
+
+.shift-pop {
+  padding: 14px;
+}
+.shift-dialog {
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shift-title {
+  margin: 0;
+}
+.shift-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* 管理来源（右侧面板） */
+.sources-sheet .branch-list {
+  max-height: 280px;
+}
+.branch-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px 0;
+}
+.branch-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.branch-add > .hint {
+  margin: 0;
+}
+
+/* 翻译关联对话框 */
+.dialog.link-dialog {
+  width: min(880px, 100%);
+}
+.link-note {
+  margin: 0;
+}
+.link-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: -4px 0 -8px -10px;
+}
+.link-table {
+  max-height: 55vh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.link-head,
+.link-row {
+  display: grid;
+  grid-template-columns: 2.5em minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+}
+.link-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 8px;
+}
+.link-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 原生下拉画成新输入框的样子：浅底、圆角、右边一个下拉箭头 */
+.link-pick {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.native-select {
+  width: 100%;
+  min-width: 0;
+  height: var(--control-sm);
+  padding: 0 28px 0 10px;
+  cursor: pointer;
+}
+.native-select:disabled {
+  cursor: default;
+}
+.link-caret {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* 重切对话框 */
+.dialog.resplit-dialog {
+  width: min(600px, 100%);
+}
+.resplit-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.resplit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 36px;
+  align-content: flex-start;
+}
+.resplit-chip {
+  padding: 3px 9px;
+  white-space: pre;
+}
+
+/* 导入报告 */
+.dialog.report-dialog {
+  width: min(1040px, 100%);
+}
+.report-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+.report-badge .ic {
+  width: 15px;
+  height: 15px;
+}
+.report-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.report-metric {
+  min-width: 0;
+  padding: 10px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.report-metric-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-metric-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-meta {
+  margin: 0;
+  padding: 9px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.report-meta-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+}
+.report-meta-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.report-clean {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.report-clean .ic {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.report-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.45fr);
+  gap: 12px;
+  height: min(44vh, 440px);
+  min-height: 260px;
+  flex: none;
+}
+.report-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.report-pane-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 12px;
+}
+.report-pane-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.report-pane-title .ic {
+  width: 15px;
+  height: 15px;
+}
+.report-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+}
+.report-wrap-btn {
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.issue-list,
+.source-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.issue-list {
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.issue-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 11px;
+}
+.issue-item.located {
+  cursor: pointer;
+}
+.severity-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+}
+.issue-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.issue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.issue-line {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+}
+.issue-message {
+  overflow-wrap: anywhere;
+}
+.issue-raw {
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 1px;
+  padding: 2px 7px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.source-view {
+  position: relative;
+}
+.source-view > .muted {
+  margin: 14px;
+}
+.source-code {
+  padding: 6px 0 14px;
+  min-width: max-content;
+}
+.source-view.wrapped .source-code {
+  min-width: 0;
+  width: 100%;
+}
+.source-line {
+  display: flex;
+  align-items: stretch;
+  min-width: max-content;
+}
+.source-view.wrapped .source-line {
+  min-width: 0;
+  width: 100%;
+}
+.source-number {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: none;
+  width: 44px;
+  padding: 0 10px 0 6px;
+  text-align: right;
+  user-select: none;
+}
+.source-text {
+  padding: 0 14px 0 12px;
+  white-space: pre;
+}
+.source-view.wrapped .source-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.source-gap {
+  padding: 6px 14px;
+}
+@media (max-width: 820px) {
+  .report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .report-columns {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .report-pane {
+    max-height: 260px;
+  }
+}
+
+/* 导入与粘贴 */
+.import-replace {
+  margin: -6px 0 0;
+  overflow-wrap: anywhere;
+}
+.import-dialog .dfoot .btn.filled {
+  min-width: 0;
+  flex-shrink: 1;
+  height: auto;
+  min-height: var(--control);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Phase 3：顶部快捷工具条、动态滚动卡拉 OK 打轴画布、原地注音浮窗、全文快编与词典管理弹窗样式。 */
+
+/* ── 顶部歌词快捷工具条 ─────────────────────────────────────────── */
+.lyrics-toolbar {
+  flex: none;
+  min-height: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+}
+
+.lt-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+}
+
+.lt-furigana-btn {
+  position: relative;
+}
+
+.lt-dict-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 4px;
+  flex: none;
+}
+
+.lt-scroll-select {
+  width: 112px;
+}
+
+.lt-hidden-trigger {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.lt-prefs-pop {
+  padding: 14px;
+}
+
+.timing-calibration, .timing-calibration details[open] {
+  display: grid;
+  gap: 12px;
+}
+.timing-calibration summary, .lt-prefs-dialog summary { cursor: pointer; }
+.timing-calibration progress { width: 100%; }
+.timing-calibration .lt-fs-presets { flex-wrap: wrap; }
+.calibration-meter { display: flex; gap: 8px; }
+.calibration-meter span { flex: 1; height: 12px; }
+
+.lt-prefs-dialog {
+  width: min(312px, calc(100vw - 56px));
+  max-height: min(75vh, 620px);
+  overflow-y: auto;
+  padding: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lt-fs-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lt-fs-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lt-fs-preset {
+  flex: 1;
+  height: 26px;
+  cursor: pointer;
+}
+
+.lt-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lt-chip {
+  height: var(--control-sm);
+  max-width: 170px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+  cursor: pointer;
+}
+
+.lt-chip .ic {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.lt-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 动态滚动卡拉 OK 打轴画布 ────────────────────────────────────── */
+.lyrics-stage-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.lyrics-stage-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+.stage-empty {
+  height: 100%;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px;
+  text-align: center;
+}
+
+.stage-empty-ic {
+  width: 40px;
+  height: 40px;
+}
+
+.stage-empty h3 {
+  margin: 4px 0 0;
+}
+
+.stage-empty p {
+  margin: 0;
+  max-width: 420px;
+}
+
+.stage-track {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 34vh 36px 42vh;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+/* 保持当前拍居中。舞台放得下上下文时，给相邻行的时间和状态留出底边。 */
+.mode-timing .lyrics-stage-scroll {
+  container: timing-scroll / size;
+}
+@container timing-scroll (min-height: 320px) {
+  .stage-track {
+    gap: clamp(4px, 50cqh - 168px, 32px);
+  }
+}
+
+/* 无卡片、无边框通透行容器：纯靠颜色/透明度、字号与字重区分上下文 */
+.stage-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  padding: 6px 8px;
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 122px;
+}
+
+.stage-line.is-selected,
+.stage-line.has-open-beat-line,
+.stage-line[data-singing='1'],
+.stage-line.is-marked,
+.stage-line.is-inline-editing {
+  content-visibility: visible;
+}
+
+.stage-line-gutter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  padding-top: calc(var(--stage-ctx-ruby-fs) + 12px);
+  user-select: none;
+  cursor: pointer;
+}
+
+.stage-line.is-selected .stage-line-gutter,
+.stage-line.has-open-beat-line .stage-line-gutter,
+.stage-line[data-singing='1'] .stage-line-gutter {
+  padding-top: calc(var(--stage-ruby-fs) + 14px);
+}
+
+.slg-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.slg-edit-btn .ic {
+  width: 15px;
+  height: 15px;
+}
+
+.stage-line-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stage-empty-line {
+  padding: 14px 4px;
+}
+
+/* 词元三层排版（大字号 + 宽字距，兼顾含 Ruby 日文歌词） */
+.stage-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  row-gap: 20px;
+  column-gap: 8px;
+  user-select: none;
+}
+
+.stage-tok {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.stage-tok.kind-content {
+  padding: 4px 6px 6px;
+  cursor: pointer;
+}
+
+/* 相邻拉丁词元之间没有歌词空白时，打轴模式连写自然，编辑模式显示淡虚线以显露音节切点。 */
+.stage-tok.is-latin.has-next-latin {
+  padding-right: 0;
+  margin-right: -8px;
+}
+.stage-tok.is-latin + .stage-tok.is-latin { padding-left: 0; }
+
+.lyrics-stage-shell.mode-edit .stage-tok.is-latin.has-next-latin {
+  padding-right: 2px;
+}
+.lyrics-stage-shell.mode-edit .stage-tok.is-latin + .stage-tok.is-latin {
+  padding-left: 2px;
+}
+
+.stage-tok.kind-ws {
+  min-width: 0.55em;
+  padding: 0 2px 24px;
+}
+
+.stage-tok.kind-ws.is-pause-ws {
+  min-width: 1.05em;
+}
+
+.lyrics-stage-shell.mode-edit .stage-tok.kind-ws {
+  cursor: pointer;
+}
+
+.stage-tok.kind-punct {
+  padding: 4px 2px 24px;
+}
+
+.lyrics-stage-shell.mode-edit .stage-tok.kind-punct {
+  cursor: pointer;
+}
+
+/* Layer 1: 分拍注音（大号清晰 + 未打拍低对比 / 已打拍实色） */
+.st-ruby {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  min-height: 1.35em;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+
+.stage-line.is-selected .st-ruby,
+.stage-line.has-open-beat-line .st-ruby,
+.stage-line[data-singing='1'] .st-ruby {
+  margin-bottom: 5px;
+  gap: 5px;
+}
+
+.st-rseg {
+  padding: 1px 3px;
+}
+
+/* Layer 2: 扫字正文 */
+.st-base {
+  white-space: pre;
+}
+
+/* Layer 3: 字下节奏/停顿点 */
+.st-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 16px;
+  margin-top: 5px;
+}
+
+.st-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 让每个拍点正对自己的读音。保留正文自身宽度，避免扫色渐变被整段注音拉长。 */
+@supports (grid-template-columns: subgrid) {
+  .stage-tok.has-beat-columns {
+    display: inline-grid;
+    column-gap: 5px;
+    justify-content: center;
+  }
+
+  .stage-tok.has-beat-columns > :is(.st-ruby, .st-base, .st-dots) {
+    grid-column: 1 / -1;
+  }
+
+  .stage-tok.has-beat-columns > :is(.st-ruby, .st-dots) {
+    display: grid;
+    grid-template-columns: subgrid;
+    column-gap: inherit;
+    justify-items: center;
+  }
+
+  .stage-tok.has-beat-columns > .st-base { justify-self: center; }
+  .stage-tok.has-beat-columns .st-dot { justify-self: stretch; min-height: 16px; }
+}
+
+/* Ghost 其他分支只读伴随层 */
+.stage-ghost-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 2px;
+}
+
+.stage-ghost {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 6px;
+  cursor: default;
+  user-select: none;
+}
+
+.sg-tag {
+  flex: none;
+  padding: 1px 6px;
+}
+
+.sg-text {
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* 行内原地正文编辑 */
+.stage-inline-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.sie-message {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.sie-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+}
+
+/* 画布底栏：精确时间微调 + 键位速查 */
+.stage-footer {
+  flex: none;
+  min-height: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+}
+
+.sf-timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.sf-name {
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+}
+
+.sf-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+.sf-recover-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+}
+
+.sf-live-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+}
+
+.sf-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.sf-hints kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  margin-right: 2px;
+}
+
+/* ── F2 原地悬浮注音框 ──────────────────────────────────────────── */
+.ruby-inline-popover {
+  position: fixed;
+  z-index: 40;
+  width: min(350px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.rip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rip-base {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rip-badge {
+  padding: 2px 7px;
+}
+
+.rip-input-row {
+  display: flex;
+}
+
+.rip-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+}
+
+.rip-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+}
+
+.rip-preview-kana {
+  padding: 2px 8px;
+}
+
+.rip-chip {
+  padding: 2px 7px;
+}
+
+.rip-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── 全文快编视图 ───────────────────────────────────────────────── */
+.quick-edit {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.qe-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+}
+
+.qe-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.qe-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.qe-editor-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.qe-gutter {
+  flex: none;
+  width: 56px;
+  padding: 12px 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+.qe-gline {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding-right: 8px;
+}
+
+.qe-gmark {
+  width: 10px;
+  text-align: center;
+}
+
+.qe-textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 16px;
+  resize: none;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.qe-diff-side {
+  flex: none;
+  width: min(360px, 38%);
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+}
+
+.qe-diff-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+}
+
+.qe-diff-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+}
+
+.qe-diff-empty {
+  margin: 4px 2px;
+}
+
+.qe-diff-item {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qe-diff-old {
+  word-break: break-word;
+}
+
+.qe-diff-new {
+  word-break: break-word;
+}
+
+/* ── 词典管理弹窗 ───────────────────────────────────────────────── */
+.dialog.dict-manager-dialog {
+  width: min(680px, 100%);
+}
+
+.dict-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.dict-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.dict-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dict-lead-ic {
+  width: 20px;
+  height: 20px;
+}
+
+.dict-notice-text {
+  margin: 0;
+}
+
+.dict-meta {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
+.dict-meta dt {
+  margin-bottom: 2px;
+}
+
+.dict-meta dd {
+  margin: 0;
+}
+
+.dict-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.dict-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+}
+
+.dict-progress-detail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dict-error-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.dict-error-box .ic {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.dict-mirror-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.dict-mirror-row .tf {
+  width: 100%;
+}
+
+.dict-user-hint {
+  margin: 0;
+}
+
+.dict-user-form {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.dict-user-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dict-user-search {
+  width: 220px;
+}
+
+.dict-user-list {
+  max-height: 240px;
+  overflow: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+
+.dict-user-empty {
+  margin: 14px 12px;
+  text-align: center;
+}
+
+.dict-user-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(120px, 2fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.dict-user-segs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dict-seg-chip {
+  padding: 1px 6px;
+}
+
+.dict-user-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slg-heading { display: inline-flex; align-items: center; gap: 4px; }
+.slg-mark { width: 12px; height: 12px; }
+.slg-heading .slg-performer { min-width: var(--target-min); min-height: var(--target-min); height: var(--target-min); padding: 0 3px; }
+.slg-performer:disabled { cursor: default; pointer-events: none; }
+.stage-performer-stripe {
+  position: absolute; inset: 0 1px auto; height: 2.5px; pointer-events: none;
+}
+
+/* Editing uses document order and stable metrics, independent of playback. */
+.mode-edit .stage-track {
+  max-width: none;
+  padding: 4px 12px 16px;
+  gap: 0;
+  user-select: none;
+}
+.mode-edit .stage-line {
+  align-items: center;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 14px;
+  padding: 9px 12px;
+}
+.mode-edit .stage-line-gutter {
+  display: grid;
+  grid-template-columns: 1fr 20px 26px;
+  align-items: center;
+  gap: 1px 6px;
+  padding: 0;
+}
+.mode-edit .slg-heading { justify-content: flex-end; }
+.mode-edit .slg-time { grid-column: 1 / 3; text-align: right; }
+.mode-edit .slg-edit-btn { grid-column: 3; grid-row: 1 / 3; }
+.mode-edit .stage-tokens { gap: 8px 2px; }
+.mode-edit .stage-tok.kind-content { padding: 5px 3px 6px; }
+.mode-edit .stage-tok.is-latin.has-next-latin { margin-right: -2px; }
+.mode-edit .stage-tok:is(.kind-punct, .kind-ws) { padding-bottom: 6px; }
+.mode-edit .stage-tokens:not(.has-ruby) .st-ruby,
+.mode-edit .st-dots { display: none; }
+.mode-edit .st-ruby { margin-bottom: 1px; }
+.mode-edit .stage-inline-editor { user-select: text; }
+
+/* 舞台提示与精确时间区分离，拍点变化不移动编辑控件和时间轴。 */
+.stage-cue {
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 24px);
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+.stage-cue .sf-live-pill {
+  gap: 9px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 16px;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.stage-cue kbd {
+  padding: 1px 6px;
+}
+.stage-cue .sf-review-hint {
+  padding-inline-start: 10px;
+}
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .dot-next { visibility: hidden; }
+.sf-hints > span { white-space: nowrap; }
+.stage-empty-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.lyrics-stage-shell.is-auditioning .dot-next { visibility: hidden; }

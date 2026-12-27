@@ -1,0 +1,546 @@
+/* 播放条与“还没有音频”（界面改版 §2.6）：都在底部区（幕后），和时间轴工具栏同一行。 */
+
+.transport {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.transport .play {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.transport .play .ic {
+  width: 22px;
+  height: 22px;
+}
+.transport .play[data-disabled] {
+  cursor: default;
+}
+
+.transport-time {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  margin: 0 6px 0 8px;
+  contain: layout style;
+}
+.transport-time-slot {
+  position: relative;
+  display: inline-grid;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.transport-time-sizer {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.transport-time-cur {
+  grid-area: 1 / 1;
+  position: absolute;
+  inset: 0;
+  display: block;
+  white-space: nowrap;
+  contain: strict;
+}
+.transport-time small {
+  margin-left: 4px;
+}
+
+.transport-rate-group {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.transport-rate {
+  flex: none;
+  width: 78px;
+}
+.transport-rate-step {
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  cursor: pointer;
+}
+.transport-rate-step[data-disabled] {
+  cursor: default;
+}
+.transport .switch {
+  flex: none;
+  margin-left: 8px;
+}
+
+.transport-help {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.no-audio-bar {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 16px;
+}
+.no-audio-bar > .ic {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.no-audio-bar .hint {
+  margin: 0;
+}
+
+.transport-pitch {
+  flex: none;
+}
+
+.transport-pitch-button {
+  height: 28px;
+  padding: 0 7px;
+  cursor: pointer;
+}
+
+.timeline-toolbar .transport {
+  container-type: inline-size;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-block: 3px;
+}
+
+@container (max-width: 600px) {
+  .transport-time small { display: none; }
+  .transport .switch { margin-left: 2px; }
+  .transport .switch-btn { gap: 4px; }
+}
+
+/* 时间轴（Overlay Acoustic Stage + Minimap + 多分支参考轨） */
+
+.timeline {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline-toolbar {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.timeline-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.timeline-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  flex: none;
+}
+
+.timeline-select {
+  flex: none;
+  min-width: 0;
+}
+
+.timeline-select-view .field.select {
+  min-width: 84px;
+}
+
+.timeline-select-snap .field.select {
+  min-width: 96px;
+}
+
+.timeline-layers-btn {
+  flex: none;
+}
+
+.timeline-fixed-switch {
+  flex: none;
+  margin-left: 2px;
+}
+
+.timeline-toolbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.timeline-span {
+  min-width: 38px;
+  text-align: right;
+  margin: 0 4px;
+}
+
+.timeline-canvas {
+  margin: 0 var(--gap) var(--gap);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 顶部 24px 迷你总览条 */
+.timeline-minimap {
+  width: 100%;
+  flex: none;
+}
+
+.timeline-minimap-canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+}
+
+/* 核心覆盖式声学舞台（底层 + 60fps 顶层双 Canvas） */
+.timeline-stage-wrap {
+  position: relative;
+  width: 100%;
+  flex: none;
+  user-select: none;
+}
+
+.timeline-stage-base,
+.timeline-stage-overlay {
+  display: block;
+  width: 100%;
+  touch-action: none;
+}
+
+.timeline-stage-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* 固定播放头脱锁时的「回到播放头」悬浮角标 */
+.timeline-reattach-badge {
+  position: absolute;
+  top: 28px;
+  right: 10px;
+  z-index: 4;
+}
+
+/* 多分支可垂直滚动参考轨区 */
+.timeline-branches-scroll {
+  max-height: 156px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.timeline-branch-row {
+  position: relative;
+  width: 100%;
+}
+
+.timeline-branch-header {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 4px;
+  box-sizing: border-box;
+}
+
+.timeline-branch-toggle {
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+
+.timeline-branch-toggle:disabled {
+  cursor: default;
+}
+
+.timeline-branch-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+}
+
+.timeline-branch-name {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--target-min);
+  padding: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.timeline-branch-badge {
+  flex: none;
+  padding: 2px 6px;
+}
+
+.timeline-branch-canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+}
+
+/* 工作区布局（界面改版 §2.6）：面板、幕后拼接、分隔条、窄条与覆盖面板、底部区、状态栏。 */
+
+.work-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.work-banner {
+  margin: 0 var(--gap) var(--gap);
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.work-banner .ic {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+/* 五列：左栏 | 缝（分隔条）| 中栏 | 缝 | 右栏；下面一行是底部区。 */
+.work {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--left) var(--gap) minmax(0, 1fr) var(--gap) var(--right);
+  grid-template-rows: minmax(0, 1fr) auto;
+  row-gap: var(--gap);
+  padding: 0 var(--gap);
+}
+
+/* 三列（歌词页重构：合并中右栏给动态滚动卡拉 OK 画布）：左栏 | 缝 | 全宽主画布。 */
+.work.no-right {
+  grid-template-columns: var(--left) var(--gap) minmax(0, 1fr);
+}
+
+.work-side,
+.work-center,
+.work-dock,
+.work-rail {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* 用 clip 只做圆角裁切，不建立滚动容器，杜绝子控件聚焦引发的不可逆幽灵滚动 */
+.work-side,
+.work-center {
+  overflow: clip;
+}
+.work-side[hidden] {
+  display: none;
+}
+.work-side.left {
+  grid-row: 1;
+  grid-column: 1;
+}
+.work-side.right {
+  grid-row: 1;
+  grid-column: 5;
+}
+.work-center {
+  grid-row: 1;
+  grid-column: 3;
+}
+.work-dock {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+/* 栏里原有的 .pane 撑满面板，自己滚动 */
+.work-side > .pane,
+.work-center > .pane {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* ———— 幕后拼接：幕后那一块向下伸进缝里，接缝处补内凹圆角 ———— */
+.joins {
+  margin-bottom: calc(-1 * var(--gap));
+}
+.work-dock .fillet {
+  position: absolute;
+  top: calc(-1 * var(--gap));
+  width: var(--gap);
+  height: var(--gap);
+  pointer-events: none;
+}
+.work-dock.join-center .fillet.l {
+  left: var(--left);
+}
+.work-dock.join-center .fillet.r {
+  right: var(--right);
+}
+.work-dock.join-right .fillet.l {
+  right: var(--right);
+}
+
+/* ———— 分隔条：就是面板之间的缝；悬停、拖动、键盘聚焦时显出一条主色细线 ———— */
+.splitter {
+  position: relative;
+  z-index: 3;
+  touch-action: none;
+}
+.splitter::before {
+  content: '';
+  position: absolute;
+}
+.splitter::after {
+  content: '';
+  position: absolute;
+}
+.splitter.col {
+  grid-row: 1;
+  cursor: col-resize;
+}
+.splitter.col.left {
+  grid-column: 2;
+}
+.splitter.col.right {
+  grid-column: 4;
+}
+/* 命中区比缝宽一点，压住面板边缘 3px */
+.splitter.col::before {
+  inset: 0 -3px;
+}
+.splitter.col::after {
+  top: 16px;
+  bottom: 16px;
+  left: calc(50% - 1px);
+  width: 2px;
+}
+.splitter.row {
+  position: absolute;
+  top: calc(-1 * var(--gap));
+  left: 0;
+  right: 0;
+  height: var(--gap);
+  cursor: row-resize;
+}
+.splitter.row::before {
+  inset: -3px 0;
+}
+.splitter.row::after {
+  left: 16px;
+  right: 16px;
+  top: calc(50% - 1px);
+  height: 2px;
+}
+html[data-resizing='col'],
+html[data-resizing='col'] * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+html[data-resizing='row'],
+html[data-resizing='row'] * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+
+/* ———— 窄条与覆盖面板 ———— */
+.work-rail {
+  grid-row: 1;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.work-rail.left {
+  grid-column: 1;
+}
+.work-rail.right {
+  grid-column: 5;
+}
+.work-rail .ic {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.work-rail .rail-label {
+  writing-mode: vertical-rl;
+}
+
+/* 覆盖面板浮在中栏上，贴着自己那一侧 */
+.work-side.overlay {
+  grid-row: 1;
+  grid-column: 3;
+  z-index: 5;
+}
+.work-side.left.overlay {
+  justify-self: start;
+  width: min(var(--left-w), 100%);
+}
+.work-side.right.overlay {
+  justify-self: end;
+  width: min(var(--right-w), 100%);
+}
+
+/* ———— 状态栏：窗口最下面一条 24px ———— */
+.status-bar {
+  flex: none;
+  height: 24px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+.status-bar .notice {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-bar .status-facts {
+  flex: none;
+}
+
+/* ———— 没有底部区（样式库）：面板占满一行；上面可以有一整条（返回栏） ———— */
+.work.no-dock {
+  grid-template-rows: minmax(0, 1fr);
+}
+.work-top {
+  flex: none;
+  margin: 0 var(--gap) var(--gap);
+}

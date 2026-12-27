@@ -1,12 +1,7 @@
-/* 工程设置面板（界面改版批 3，稿件 #project-settings）。分组、键值列表和按钮排的通用样式在 ui/overlays.css。 */
-
-.project-settings .sbody {
-  gap: 20px;
-}
+/* 工程设置面板（界面改版批 3，稿件 #project-settings）。分组、键值列表和按钮排的通用样式在 overlays.css。 */
 
 /* 面板顶部的一句说明，紧贴标题 */
 .settings-intro {
-  margin: -6px 0 -6px;
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
@@ -23,53 +18,23 @@
 
 /* 背景媒体：缩略图在左，名称、规格和操作在右 */
 .background-media {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 8px;
   border-radius: var(--radius-panel);
   background: var(--dialog-field);
 }
 .background-thumb {
-  flex: none;
-  width: 112px;
-  aspect-ratio: 16 / 9;
   border-radius: 10px;
   background: var(--surface-high);
-  object-fit: contain;
 }
 .background-thumb.placeholder {
-  display: grid;
-  place-items: center;
   color: var(--on-surface-variant);
-}
-.background-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 .background-name {
   font-weight: var(--fw-medium);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .background-facts {
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
-}
-.background-info .btnrow {
-  margin-top: 6px;
-}
-
-/* 输出时长：大号数字加帧数 */
-.duration-line {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
 }
 .duration-value {
   font-size: var(--fs-dialog);
@@ -87,6 +52,5 @@
   font-variant-numeric: tabular-nums;
 }
 .sset > p.duration-warn {
-  margin: -6px 0 0;
   color: var(--warn);
 }

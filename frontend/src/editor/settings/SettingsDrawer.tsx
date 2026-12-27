@@ -40,7 +40,7 @@ import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { useProjectResources, useResourceObjectUrl } from './project-resources';
-import './settings.css';
+import '../theme/settings.css';
 
 /**
  * 工程设置（整体设计 §5.6、W5 设计 §2.5，稿件 #project-settings）：右侧面板，分工程、画布、背景、音频、输出时长五组。

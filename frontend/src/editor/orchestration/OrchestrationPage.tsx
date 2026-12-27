@@ -52,7 +52,7 @@ import { SceneCanvas, type FocusedLine } from './SceneCanvas';
 import { MoveNodeDialog, NewNodeDialog } from './StructureDialogs';
 import { ALL_BLOCKED, AssignmentSection, nodeBlocks, StructurePane, type ClipActions, type StructureActions } from './StructurePane';
 import { NO_PROGRAM } from './parts';
-import './orchestration.css';
+import '../theme/orchestration.css';
 
 const CLIP_COMMANDS = ['orchestration.createClip', 'orchestration.renameClip', 'orchestration.setClipContainer', 'orchestration.deleteClip'] as const;
 const CLIP_MEMBER_COMMANDS = ['orchestration.setClipMembers', 'orchestration.splitClip', 'orchestration.mergeClips'] as const;

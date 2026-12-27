@@ -196,7 +196,7 @@ describe('PhoneticsPopover pure panel layout', () => {
   });
 
   it('小窗口向下滚动正文可达高级操作，主按钮固定在滚动区外', async () => {
-    const css = readFileSync(resolve(import.meta.dirname, '../../src/editor/lyrics/phonetics-popover.css'), 'utf8');
+    const css = readFileSync(resolve(import.meta.dirname, '../../src/editor/theme/layout/timing.css'), 'utf8');
     expect(css).toMatch(/\.pp-scroll\s*\{[^}]*overflow-y:\s*auto;/s);
     expect(css).not.toMatch(/max-height:\s*none\s*!important/);
     const { container, render } = mountInteractive({ state: stubState, dictStatus: { installed: false, backend: 'none' } });

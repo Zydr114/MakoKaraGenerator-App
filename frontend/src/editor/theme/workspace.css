@@ -1,0 +1,3 @@
+/* 多栏工作区与共享的播放、时间轴。 */
+@import './layout/workspace.css';
+@import '@skin/workspace.css';

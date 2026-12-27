@@ -4,7 +4,6 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Select } from '../ui/fields';
 import { DEFAULT_KEYMAP, timingBindings, timingKeyLabel, timingKeyLabels } from './timing-keymap';
-import './timing-key-settings.css';
 
 type Overrides = TimingPreferences['keymapOverrides'];
 const fields = [

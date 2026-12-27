@@ -9,7 +9,6 @@ import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { Tooltip } from '../ui/Tooltip';
 import type { AudioController } from './audio-controller';
-import './audio.css';
 
 const PRESET_RATES = [
   { value: '0.25', label: '0.25×' },

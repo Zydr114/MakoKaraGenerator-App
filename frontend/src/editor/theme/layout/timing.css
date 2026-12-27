@@ -1,0 +1,695 @@
+/* React Aria 按触发器与窗口的可用空间设置浮层高度，只有正文滚动。 */
+.pp-popover {
+  box-sizing: border-box;
+  width: min(694px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pp-dialog {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pp-head,
+.pp-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 16px;
+}
+
+.pp-title {
+  flex: 1;
+  margin: 0;
+}
+
+.pp-scroll {
+  min-height: 0;
+  padding: 2px 16px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.pp-target {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.pp-target .seg {
+  max-width: 100%;
+}
+
+.pp-target .seg.sm .seg-btn {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: var(--control-sm);
+  padding-block: 4px;
+}
+
+.pp-target .seg-btn .ic {
+  flex: none;
+}
+
+.pp-target .seg:first-of-type .seg-btn:last-child {
+  flex: none;
+}
+
+.pp-advanced {
+  margin-top: 8px;
+}
+
+.pp-advanced summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  cursor: pointer;
+  list-style: none;
+}
+
+.pp-advanced summary .ic {
+  width: 16px;
+  height: 16px;
+}
+
+.pp-advanced[open] summary .ic {
+  transform: rotate(90deg);
+}
+
+/* 主双栏主体 */
+.pp-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 14px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.pp-col-presets,
+.pp-col-options {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pp-col-presets {
+  gap: 8px;
+}
+
+.pp-col-options {
+  padding-left: 14px;
+}
+
+.pp-sec-head {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 31px;
+}
+
+.pp-sec-title {
+  white-space: nowrap;
+}
+
+.pp-sec-sub {
+  overflow-wrap: anywhere;
+}
+
+.pp-preset-ex {
+  display: block;
+  margin-top: 2px;
+}
+
+/* 右栏：页签与面板内容 */
+.pp-tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.pp-tabs .tab-list.line {
+  box-sizing: border-box;
+  height: 31px;
+  padding: 0;
+  gap: 4px;
+}
+
+.pp-tabs .tab-list.line .tab {
+  height: 30px;
+  padding: 0 8px;
+}
+
+.pp-tabs .tab-list.line .tab[data-selected]::after {
+  left: 6px;
+  right: 6px;
+  height: 2px;
+}
+
+.pp-tab-body {
+  padding-top: 8px;
+  min-height: 214px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pp-options-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pp-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pp-toggle-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pp-helper {
+  margin: 0;
+}
+
+.pp-lang-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  min-width: 0;
+}
+
+.pp-lang-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pp-lang-selects {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  --label-w: 56px;
+}
+
+/* 右栏 Tab 2：7 项合拍细则 */
+.pp-rules-list {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pp-rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pp-rule-ex {
+  text-align: right;
+}
+
+/* 通栏双层即时预览 */
+.pp-preview {
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 12px;
+  min-width: 0;
+}
+
+.pp-preview-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pp-preview-conflicts {
+  overflow-wrap: anywhere;
+}
+
+.pp-preview-conflicts summary {
+  cursor: pointer;
+}
+
+.pp-preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.pp-chip {
+  display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 2px 7px;
+}
+
+.pp-chip.has-ruby {
+  padding-top: 3px;
+}
+
+.pp-chip.has-candidates {
+  cursor: pointer;
+  min-height: var(--target-min);
+}
+
+.pp-cand-dot.is-confirm {
+  padding: 0 3px;
+}
+
+.pp-preview-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+.pp-cand-line {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pp-chip-ruby {
+  display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.pp-ruby-beat {
+  padding: 0 3px;
+}
+
+.pp-chip-base {
+  display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+
+.pp-boundary-badge {
+  padding: 1px 4px;
+}
+
+.pp-chip.is-more {
+  min-height: var(--target-min);
+  cursor: pointer;
+}
+
+.pp-util-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 8px;
+}
+
+.pp-footer {
+  justify-content: space-between;
+}
+
+.pp-action-group {
+  min-width: 0;
+  max-width: 65%;
+}
+
+.pp-action-group .btn,
+.pp-util-row .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control);
+  padding-block: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pp-action-group .btn .ic,
+.pp-util-row .btn .ic {
+  flex: none;
+}
+
+@media (max-width: 680px) {
+  .pp-target {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .pp-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pp-col-options {
+    padding-left: 0;
+  }
+}
+
+/* 顶栏未注音快捷定位胶囊 */
+.lt-unannotated-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--control-sm);
+  padding: 0 2px 0 8px;
+}
+
+.lt-unannotated-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--target-min);
+  cursor: pointer;
+  padding: 2px 4px 2px 0;
+}
+
+.lt-unannotated-go .ic {
+  width: 15px;
+  height: 15px;
+}
+
+.lt-unannotated-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  cursor: pointer;
+  padding: 0;
+}
+
+.lt-unannotated-close .ic {
+  width: 14px;
+  height: 14px;
+}
+
+/* 按键延迟校准对话框（独立样式，覆盖 lyrics.css 里的基础规则）。 */
+
+.dialog.tc-dialog {
+  width: min(480px, 100%);
+}
+
+.timing-calibration.tc-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* ———— 校准结果摘要 ———— */
+.tc-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+}
+
+.tc-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tc-result-offset {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* ———— 错误提示 ———— */
+.tc-alert {
+  margin: 0;
+}
+
+/* ———— 操作与试听区 ———— */
+.tc-actions-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tc-preview-note {
+  margin: 0;
+}
+
+.tc-preview-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.tc-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ———— 进行中的校准面板 ———— */
+.tc-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.tc-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tc-stage-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tc-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tc-kbd {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+}
+
+.tc-kbd.is-hit {
+  transform: scale(1.06);
+}
+
+.tc-live-hint {
+  margin: 0;
+}
+
+/* ———— 4 拍视觉节拍条（高于 lyrics.css 优先级） ———— */
+.timing-calibration .calibration-meter.tc-meter {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.timing-calibration .calibration-meter.tc-meter > span {
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+
+.timing-calibration .calibration-meter.tc-meter.tc-meter-compact > span {
+  height: 22px;
+}
+
+.timing-calibration .calibration-meter.tc-meter > span[data-lit='true'] {
+  transform: scale(1.02);
+}
+
+.tc-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-stage-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+/* ———— 设备方案折叠区 ———— */
+.timing-calibration details.tc-profiles {
+  overflow: hidden;
+}
+
+.timing-calibration details.tc-profiles[open] {
+  display: block;
+  gap: 0;
+}
+
+.tc-profiles-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  list-style: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.tc-profiles-summary::-webkit-details-marker {
+  display: none;
+}
+
+.tc-profiles-chevron {
+  width: 18px;
+  height: 18px;
+  transform: rotate(-90deg);
+}
+
+.timing-calibration details.tc-profiles[open] .tc-profiles-chevron {
+  transform: rotate(0deg);
+}
+
+.tc-profiles-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.tc-add-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tc-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.tc-profiles-empty {
+  margin: 0;
+}
+
+.tc-profile-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-profile-item {
+  min-width: 0;
+}
+
+.tc-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tc-profile-row .tc-profile-chip {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0 10px;
+}
+
+.tc-profile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-profile-ms {
+  flex: none;
+  white-space: pre;
+}
+
+.tc-profile-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tc-profile-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.timing-key-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}

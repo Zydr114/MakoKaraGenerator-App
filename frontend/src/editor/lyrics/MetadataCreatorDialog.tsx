@@ -18,7 +18,6 @@ import { toast } from '../ui/feedback';
 import { FormDialog } from '../ui/FormDialog';
 import { useObservable } from '../ui/hooks';
 import { submitMetadataDraft, syncFullDurationCustomLines, type MetadataSubmitResult } from './metadata-creator-submit';
-import './metadata-creator.css';
 
 const starters = { both: createIntroAndWatermarkPreset, intro: createIntroOnlyPreset, blank: createBlankBlockPreset };
 const starterOptions = [

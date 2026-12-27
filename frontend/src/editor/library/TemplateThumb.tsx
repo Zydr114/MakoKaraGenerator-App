@@ -19,7 +19,6 @@ import { CostPanel, InspectionLegend, InspectionOverlay, useInspectionPrefs } fr
 import type { InspectionLayer } from './sample-inspection';
 import type { WorkshopStreamViewState } from './workshop-stream-controller';
 // 首页可以直接进入样式库，试样播放条也需要共享的播放控件样式。
-import '../audio/audio.css';
 
 /** 模板缩略图（G17）：固定试样上的一帧，视口懒加载避免首次打开样式库瞬间轰炸后端；后端没有开放试样时不占位。 */
 export function TemplateThumb(props: { thumbnails: TemplateThumbnails; libraryId: TemplateLibraryId; libraryRevision: string; summary: TemplateSummary }) {

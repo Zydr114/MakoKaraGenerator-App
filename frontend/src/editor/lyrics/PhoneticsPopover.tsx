@@ -17,7 +17,6 @@ import { Tabs } from '../ui/Tabs';
 import { PhoneticsPlanPreview } from './PhoneticsPlanPreview';
 import type { LyricsWorkMode } from './timing-keymap';
 import { usePhoneticsPreview, usePhoneticsTarget, type PhoneticsOptions } from './use-phonetics-preview';
-import './phonetics-popover.css';
 
 type RightTab = 'options' | 'rules';
 

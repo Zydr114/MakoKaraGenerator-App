@@ -27,7 +27,6 @@ import { MetadataCreatorDialog } from './MetadataCreatorDialog';
 import { ResplitBranchDialog } from './ResplitDialogs';
 import { SourcesSheet } from './SourcesSheet';
 import { lineHasAnyTiming, type LyricsWorkMode } from './timing-keymap';
-import './lyrics.css';
 
 export type AddLyricsMode = 'import' | 'paste' | 'metadata' | null;
 

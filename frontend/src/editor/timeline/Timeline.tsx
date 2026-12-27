@@ -48,7 +48,6 @@ import {
 import { TimelineHeight } from './timeline-size';
 import { MINIMAP_HEIGHT, TimelineMinimap } from './TimelineMinimap';
 import { TimelineToolbar } from './TimelineToolbar';
-import './timeline.css';
 
 export type TimelineBand = StageBand;
 export type TimelineTrack = StageClipTrack;

@@ -8,7 +8,6 @@ import { FileButton } from '../ui/fields';
 import { useObservableSelector } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/indicators';
-import './audio.css';
 
 /**
  * 工程没有音频时底部区的空态（W5 设计 §1）：“还没有音频 · [选择音频…]”，选好就直接替换音频（一条历史）。

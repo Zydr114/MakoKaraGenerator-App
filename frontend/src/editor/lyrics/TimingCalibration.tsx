@@ -9,7 +9,6 @@ import { NumberField, TextField } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { resolveTimingKeyAction, timingKeyLabel, timingKeyLabels } from './timing-keymap';
-import './timing-calibration.css';
 
 function click(ctx: AudioContext, time: number, hz: number) {
   const source = ctx.createOscillator();

@@ -19,7 +19,7 @@ import {
   type LayoutSizes,
   type Side,
 } from './layout-prefs';
-import './layout.css';
+import '../theme/workspace.css';
 
 export interface WorkSide {
   /** 栏名：写在窄条上，也是窄条按钮、分隔条的可访问名称。 */

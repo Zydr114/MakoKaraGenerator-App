@@ -32,7 +32,7 @@ import {
   stepContentToken,
   type LyricsWorkMode,
 } from '../lyrics/timing-keymap';
-import '../lyrics/lyrics-stage.css';
+import '../theme/lyrics.css';
 import { estimateLineTimes, estimateResultText } from '../model/estimate-timing';
 import { applyWithUndo, undoAction } from '../session/undo-action';
 import { buildBranchTracks } from '../model/branch-tracks';

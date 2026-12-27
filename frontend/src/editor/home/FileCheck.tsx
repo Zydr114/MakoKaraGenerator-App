@@ -6,7 +6,6 @@ import { audioFormatName, audioProbeText, wavFormat, waveBars, type AudioProbe }
 import { cls } from '../ui/cls';
 import { Icon, type IconName } from '../ui/Icon';
 import { Spinner } from '../ui/indicators';
-import './home.css';
 
 const BARS = 110;
 const PREVIEW_LINES = 4;

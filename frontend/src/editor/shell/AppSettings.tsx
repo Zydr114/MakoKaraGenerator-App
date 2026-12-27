@@ -20,7 +20,6 @@ import { ProgressBar, Tag } from '../ui/indicators';
 import { Tabs } from '../ui/Tabs';
 import { cls } from '../ui/cls';
 import { Note } from '../workspace/panel';
-import './shell.css';
 
 const MODES = [
   { value: 'auto', label: '跟随系统', icon: 'brightness_auto' },

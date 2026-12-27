@@ -22,7 +22,6 @@ import { FormDialog } from '../ui/FormDialog';
 import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { Note } from '../workspace/panel';
-import './export.css';
 
 export const LYRICS_EXPORT_FEATURE = 'project-sessions.lyrics-export-plans';
 

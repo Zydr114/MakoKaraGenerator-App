@@ -9,7 +9,6 @@ import { TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { Icon } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
-import './home.css';
 
 type Row = RecoveryCandidate & { id: string };
 

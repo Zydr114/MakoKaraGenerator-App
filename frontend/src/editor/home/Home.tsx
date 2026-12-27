@@ -17,7 +17,6 @@ import { LinePractice } from './LinePractice';
 import { NewProjectDialog } from './NewProjectDialog';
 import { ProjectCompatibilityDialog, type ProjectCompatibilityInfo } from './ProjectCompatibilityDialog';
 import { RecoveryDialog } from './RecoveryDialog';
-import './home.css';
 
 type Selection = { kind: 'session' | 'recent'; id: string };
 

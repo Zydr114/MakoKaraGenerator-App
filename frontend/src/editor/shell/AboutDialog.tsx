@@ -7,7 +7,6 @@ import { Dialog } from '../ui/Dialog';
 import { toast } from '../ui/feedback';
 import { useObservable } from '../ui/hooks';
 import { CONNECTION_TEXT, renderDeviceText } from './StatusChip';
-import './shell.css';
 
 /** 主要第三方组件及其许可（静态清单，界面改版 §2.5 + 歌词重构 Phase 4 补齐）。 */
 const THIRD_PARTY: readonly (readonly [name: string, license: string])[] = [

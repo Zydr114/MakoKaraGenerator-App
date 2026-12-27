@@ -37,7 +37,7 @@ describe('editor interaction state & focus ring design tokens', () => {
 
   it.each(['preset', 'custom'])('keeps the %s swatch selection visible alongside keyboard focus', (kind) => {
     const style = document.createElement('style');
-    style.textContent = readFileSync(join(EDITOR_ROOT, 'shell', 'shell.css'), 'utf8');
+    style.textContent = readFileSync(join(EDITOR_ROOT, 'theme', 'skins', 'md3', 'shell.css'), 'utf8');
     const swatch = document.createElement('button');
     swatch.className = kind === 'preset' ? 'sw' : 'sw custom on color-picker-trigger';
     if (kind === 'preset') swatch.setAttribute('data-selected', '');

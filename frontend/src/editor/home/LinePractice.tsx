@@ -6,7 +6,6 @@ import { loadTimingPreferences } from '../phonetics/timing-preferences';
 import { Button } from '../ui/Button';
 import { isImeKey } from '../ui/is-editing';
 import { Icon } from '../ui/Icon';
-import './line-practice.css';
 
 const WORDS = Array.from('星落指尖');
 

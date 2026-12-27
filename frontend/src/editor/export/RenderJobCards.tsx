@@ -10,7 +10,6 @@ import { Icon } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Group, Note } from '../workspace/panel';
 import type { ExportState, ExportStore, JobTrack } from './export-store';
-import './export.css';
 
 /** 问题列表最多显示多少条；完整报告里的其余条目只写数量。 */
 const MAX_LISTED = 50;

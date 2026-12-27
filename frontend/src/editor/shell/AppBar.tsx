@@ -12,7 +12,6 @@ import { Icon, type IconName } from '../ui/Icon';
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
 import { StatusChip } from './StatusChip';
-import './shell.css';
 
 export type Page = 'home' | 'lyrics' | 'orchestration' | 'appearance' | 'library' | 'market' | 'export';
 export type EditPage = 'lyrics' | 'orchestration' | 'appearance';

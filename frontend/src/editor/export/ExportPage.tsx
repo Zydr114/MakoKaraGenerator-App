@@ -32,7 +32,6 @@ import { EstimateReviewButton } from './EstimateReviewButton';
 import { Group, Note } from '../workspace/panel';
 import type { ExportSample, ExportState, ExportStore } from './export-store';
 import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
-import './export.css';
 import { AudioMatrixGroup, audioMatrixError } from './AudioMatrixGroup';
 import { LYRICS_EXPORT_FEATURE, LyricsExportDialog } from './LyricsExportDialog';
 

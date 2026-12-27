@@ -1,0 +1,116 @@
+/* 各页侧栏与检查器共用：栏头、读取失败、检查器标题与分组、说明、只读信息、底部操作。 */
+
+/* ———— 侧栏的栏头与提示 ———— */
+.pane-head h3 {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+}
+.pane-head .faint {
+  font-size: var(--fs-sm);
+}
+.read-error {
+  border-radius: var(--radius-field);
+  background: var(--error-container);
+  color: var(--on-error-container);
+  font-size: var(--fs-sm);
+}
+
+/* 侧栏下部的一块浅底（编排页的歌词分配、外观页的编排对象） */
+.sect {
+  border-radius: 12px;
+  background: var(--surface-low);
+}
+.sect > header h4 {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--primary);
+}
+
+/* ———— 幕后区顶上的工具条（编排页画布、样式库试样）：标题或模式、说明、右边的选择 ———— */
+.canvas-hint {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink3);
+}
+
+/* ———— 幕后区里的成片预览：标题、画面、说明都用幕后区的颜色 ———— */
+.stage-canvas .preview-title {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink2);
+}
+.stage-canvas .preview-title .pane-title-text {
+  font: inherit;
+}
+.stage-canvas .preview-frame {
+  border-radius: 6px;
+  background: var(--stage-high);
+}
+.stage-canvas .preview-overlay {
+  color: var(--stage-ink2);
+}
+.stage-canvas .preview-panel > .hint,
+.stage-canvas .preview-error {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink3);
+}
+.stage-canvas .preview-error {
+  color: var(--error);
+}
+
+/* ———— 检查器 ———— */
+.crumbs {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.ihead h2 {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+}
+.grp + .grp {
+  border-top: 1px solid var(--line);
+}
+.grp > h4 {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--primary);
+}
+.grp-hint {
+  font-weight: var(--fw-regular);
+  color: var(--on-surface-variant);
+}
+.grp-extra {
+  font-weight: var(--fw-regular);
+}
+.sub {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--on-surface-variant);
+}
+.note {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+  color: var(--on-surface-variant);
+}
+.note.err {
+  color: var(--error);
+}
+.info-list {
+  font-size: var(--fs-sm);
+}
+.insp-foot {
+  border-top: 1px solid var(--line);
+}
+
+/* 成片预览面板（外观页、编排页）：画面区占满剩余高度，画面按预览比例完整放进去，不需要滚动。
+   画面框与叠加说明也用在外观页的模板选择器和样式库的试样里。 */
+.preview-title .pane-title-text {
+  font-variant-numeric: tabular-nums;
+}
+.preview-frame {
+  border-radius: 6px;
+  background: var(--stage-high);
+}
+.preview-overlay {
+  color: var(--stage-ink2);
+}

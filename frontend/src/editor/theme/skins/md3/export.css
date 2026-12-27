@@ -1,0 +1,427 @@
+/* 导出设置和检查并排，进入任务后在侧栏保留设置。任务卡片作者验证页签也用。 */
+.export-form,
+.export-stage {
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+.export-stage {
+  background: var(--stage);
+}
+
+/* 设置可滚动，成片摘要与操作固定。 */
+.export-sections {
+  scrollbar-color: var(--outline-variant) transparent;
+}
+.export-page[data-mode='prepare'] .export-choices {
+  border-right: 1px solid var(--line);
+}
+.export-page[data-mode='prepare'] .grp > h4 {
+  font-size: var(--fs-lg);
+}
+.export-page[data-mode='prepare'] .radio-btn {
+  font-size: var(--fs-lg);
+}
+.export-page[data-mode='monitor'] :is(.export-choices, .export-inspect) {
+  border-top: 1px solid var(--line);
+}
+.export-preview-pref,
+.export-view-toggle {
+  border-top: 1px solid var(--line);
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+}
+.export-view-toggle {
+  border: none;
+}
+.export-go {
+  border-top: 1px solid var(--line);
+}
+.export-sum {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.export-sum strong {
+  color: var(--on-surface);
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+}
+.export-page .export-old {
+  color: var(--warn);
+  font-weight: var(--fw-semibold);
+}
+
+.export-readiness {
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-title);
+  color: var(--on-surface-variant);
+}
+.export-readiness[data-level='ok'] {
+  color: var(--ok);
+}
+.export-readiness[data-level='block'] {
+  color: var(--error);
+}
+.export-readiness[data-level='warning'] {
+  color: var(--warn);
+}
+.export-passed {
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+}
+.export-passed summary {
+  font-weight: var(--fw-medium);
+}
+.export-passed summary:hover {
+  color: var(--primary);
+}
+.export-passed summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-field);
+}
+.export-passed summary > span {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.ck {
+  font-size: var(--fs-sm);
+}
+.ck[data-level='ok'] > .ic {
+  color: var(--ok);
+}
+.ck[data-level='info'] > .ic {
+  color: var(--on-surface-variant);
+}
+.ck[data-level='warning'] > .ic {
+  color: var(--warn);
+}
+.ck[data-level='block'] > .ic {
+  color: var(--error);
+}
+.ck-text {
+  color: var(--on-surface-variant);
+  line-height: 1.45;
+}
+.ck[data-level='warning'],
+.ck[data-level='block'] {
+  font-size: var(--fs);
+  border-radius: var(--radius-row);
+}
+.ck:is([data-level='block'], [data-level='warning']) .ck-title {
+  font-weight: var(--fw-semibold);
+}
+.ck[data-level='warning'] {
+  background: var(--warn-container);
+}
+.ck[data-level='block'] {
+  background: color-mix(in srgb, var(--error-container) 52%, var(--panel));
+}
+.ck[data-level='warning'] .ck-text,
+.ck[data-level='block'] .ck-text {
+  color: inherit;
+}
+
+/* ———— 任务卡片：正式验证、导出、作者验证 ———— */
+.job {
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+}
+.job-device {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.job-progress-text {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.job-ok {
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--ok);
+}
+.job .export-facts {
+  font-size: var(--fs-sm);
+}
+.job-issues {
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--on-surface-variant);
+}
+
+/* ———— 实时导出画面与性能 ———— */
+.export-status {
+  border-radius: var(--radius-status);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  background: var(--sel);
+  color: var(--on-sel);
+}
+.export-status[data-state='succeeded'] {
+  background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+  color: var(--ok);
+}
+.export-status[data-state='failed'] {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+.export-position {
+  font-size: var(--fs-sm);
+  color: var(--stage-ink2);
+}
+.export-live-frame figcaption {
+  color: var(--stage-ink2);
+  font-size: var(--fs-sm);
+}
+.export-frame-placeholder {
+  color: var(--stage-ink2);
+  font-size: var(--fs-sm);
+}
+.export-frame-placeholder strong {
+  color: var(--stage-ink);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-medium);
+}
+.export-performance {
+  scrollbar-color: var(--outline-variant) transparent;
+  background: var(--panel);
+  color: var(--on-surface);
+  border-top: 1px solid var(--line);
+}
+.export-hardware {
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+}
+.export-hardware span {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-field);
+}
+.export-hardware b {
+  font-weight: var(--fw-medium);
+  color: var(--on-surface);
+}
+.export-kpi {
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+}
+.export-kpi span,
+.export-kpi small,
+.export-chart figcaption span,
+.export-chart-axis {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.export-kpi strong {
+  font-size: clamp(var(--fs-title), 2.3cqw, var(--fs-dialog));
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+}
+.export-kpi:last-child strong {
+  font-size: clamp(var(--fs-lg), 1.65cqw, var(--fs-title));
+}
+.export-performance h3 {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.export-chart svg {
+  color: var(--primary);
+  border-bottom: 1px solid var(--line);
+}
+.export-chart p {
+  border-block: 1px solid var(--line);
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+}
+.export-utilization {
+  border-inline-start: 1px solid var(--line);
+}
+.export-util-row {
+  font-size: var(--fs-sm);
+}
+.export-util-row b {
+  font-weight: var(--fw-medium);
+}
+.export-meter {
+  border-radius: 8px;
+  background: var(--surface-container-high, var(--surface-low));
+}
+.export-meter i {
+  background: var(--primary);
+  border-radius: inherit;
+}
+.export-data-table {
+  font-size: var(--fs-sm);
+}
+.export-data-table th,
+.export-data-table td {
+  border-bottom: 1px solid var(--line);
+}
+.export-data-table th {
+  font-weight: var(--fw-medium);
+}
+.export-data-table thead th {
+  background: var(--surface-low);
+  color: var(--on-surface-variant);
+  font-weight: var(--fw-semibold);
+}
+.export-data-table thead th:first-child {
+  border-start-start-radius: var(--radius-row);
+}
+.export-data-table thead th:last-child {
+  border-start-end-radius: var(--radius-row);
+}
+@container (max-width: 390px) {
+  .export-utilization { border: 0; }
+}
+
+/* ———— 导出歌词文件（对话框） ———— */
+.lyrics-export-summary {
+  line-height: 1.5;
+}
+.lyrics-export-plan h4 {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--primary);
+}
+.audio-tag {
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+}
+.audio-preset {
+  background: transparent;
+}
+.audio-preset-title {
+  font-weight: var(--fw-medium);
+  color: var(--on-surface);
+}
+.audio-preset-hint {
+  font-size: var(--fs-xs);
+  color: var(--on-surface-variant);
+}
+.audio-preset[data-hovered] { background-image: var(--hover); }
+.audio-preset[data-selected] {
+  background: var(--secondary-container);
+  border-color: var(--primary);
+  color: var(--on-secondary-container);
+}
+.audio-preset[data-selected] .audio-preset-title,
+.audio-preset[data-selected] .audio-preset-hint {
+  color: var(--on-secondary-container);
+}
+.audio-preset[data-disabled] { opacity: var(--disabled-opacity); }
+.audio-custom-pill {
+  border-radius: var(--radius-chip);
+  background: var(--surface-high);
+  color: var(--on-surface-variant);
+  font-size: var(--fs-xs);
+}
+.audio-preset[data-focus-visible],
+.audio-star[data-focus-visible] {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.audio-axis-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.audio-matrix-scroll:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.audio-dialog-toolbar {
+  border-bottom: 1px solid var(--outline-variant);
+}
+.audio-model-dot {
+  border-radius: 50%;
+  background: transparent;
+}
+.audio-model-dot[data-missing='true'] {
+  background: var(--primary);
+}
+.audio-grid-heading h3 { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.audio-matrix-sub { font-size: var(--fs-sm); color: var(--on-surface-variant); }
+.audio-matrix-scroll {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-field);
+}
+.audio-matrix {
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.audio-matrix thead th { color: var(--on-surface-variant); }
+.audio-matrix tbody tr + tr > * { border-top: 1px solid var(--outline-variant); }
+.audio-matrix th:first-child {
+  background: var(--dialog);
+}
+.audio-matrix td[data-original='true'],
+.audio-matrix thead th[data-original='true'] { background: var(--surface-high); }
+.audio-matrix td[data-default='true'] {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 65%, transparent);
+}
+.audio-axis-btn {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.audio-axis-btn:hover:not(:disabled) {
+  background-image: var(--hover);
+  color: var(--on-surface);
+}
+.audio-axis-btn:disabled { opacity: var(--disabled-opacity); }
+.audio-recipe-btn > span { font-weight: var(--fw-medium); color: var(--on-surface); }
+.audio-recipe-btn > small { font-size: var(--fs-xs); color: var(--on-surface-variant); font-weight: var(--fw-regular); line-height: 1.25; }
+.audio-star {
+  border: 0;
+  border-radius: var(--radius-button);
+  color: var(--on-surface-variant);
+  background: transparent;
+}
+.audio-star[data-selected] { color: var(--primary); }
+.audio-star[data-hovered] { background-image: var(--hover); }
+.audio-matrix-side {
+  border-left: 1px solid var(--outline-variant);
+}
+.audio-side-section + .audio-side-section {
+  border-top: 1px solid var(--outline-variant);
+}
+.audio-side-heading h4 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--on-surface); }
+.audio-side-desc {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.audio-output-list li {
+  border-bottom: 1px solid var(--outline-variant);
+}
+.audio-track-title { font-size: var(--fs-sm); }
+.audio-track-file { font-size: var(--fs-xs); color: var(--on-surface-variant); font-family: var(--font-mono, monospace); }
+.audio-mix[data-inactive='true'], .audio-mix:not([data-inactive='true']) .audio-mix-sub[data-inactive='true'] { opacity: .65; }
+.audio-inline-model {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+}
+.audio-inline-model[data-needed='false'] {
+  opacity: .55;
+}
+.audio-inline-model[data-needed='true'][data-ready='false'] {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--outline-variant));
+}
+.audio-inline-model-meta strong { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.audio-inline-model-meta span { font-size: var(--fs-xs); color: var(--on-surface-variant); }
+.audio-model-ready { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ok); }
+.audio-model-idle { font-size: var(--fs-sm); color: var(--on-surface-variant); }
+.audio-plan {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 850px) {
+  .audio-matrix-side { border-left: 0; border-top: 1px solid var(--outline-variant); }
+}
+@media (max-width: 520px) {
+  .audio-matrix th, .audio-matrix td { font-size: var(--fs-xs); }
+}

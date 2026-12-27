@@ -14,7 +14,6 @@ import { useObservable } from '../ui/hooks';
 import { Tooltip } from '../ui/Tooltip';
 import { fitPreviewSize, PreviewController, type PreviewViewState } from './preview-controller';
 import { GpuPreviewController, type GpuPreviewViewState } from './gpu-preview-controller';
-import './preview.css';
 
 /** 预览用的时刻：播放头，留在音频末尾之前 1 毫秒；没有音频时是 0。 */
 export function previewTimeUs(audio: AudioController | null): number {
@@ -55,7 +54,7 @@ const SharedPreview = createContext<((host: HTMLElement, props: PreviewProps) =>
 export function SharedPreviewProvider({children, active}: {children: ReactNode; active: boolean}) {
   const [host] = useState(() => {
     const element = document.createElement('div');
-    element.style.display = 'contents';
+    element.className = 'preview-host';
     return element;
   });
   const [props, setProps] = useState<PreviewProps>();
@@ -72,7 +71,7 @@ export function PreviewPanel(props: PreviewProps) {
   useLayoutEffect(() => {
     if (register && target.current) register(target.current, props);
   });
-  return register ? <div ref={target} style={{display:'contents'}}/> : <PreviewContent {...props}/>;
+  return register ? <div ref={target} className="preview-host"/> : <PreviewContent {...props}/>;
 }
 
 function PreviewContent(props: PreviewProps) {
@@ -343,7 +342,7 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
       <Select label="GPU 预览规格" labelPlacement="none" size="sm" className="preview-quality" value={quality} options={GPU_QUALITIES} onChange={setQuality}/>
     </div>
     <PreviewStage size={size}>
-      <canvas id="mako-gpu-preview" key={canvasTransport} data-preview-transport={canvasTransport} data-preview-api={effectiveApi} width={size.width} height={size.height} style={{width:'100%',height:'100%',objectFit:'contain'}} aria-label={`${badge} 成片预览`}/>
+      <canvas id="mako-gpu-preview" key={canvasTransport} data-preview-transport={canvasTransport} data-preview-api={effectiveApi} width={size.width} height={size.height} className="preview-video" aria-label={`${badge} 成片预览`}/>
       {!available&&<span className="preview-overlay notice-error">当前后端没有开放桌面连续预览。</span>}
       {available&&!shown&&view.status!=='error'&&<span className="preview-overlay">{`正在准备 ${badge} 预览……`}</span>}
       {view.status==='error'&&<span className="preview-overlay notice-error">{view.error}<RetryButton onRetry={()=>controller?.retry()}/></span>}

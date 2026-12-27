@@ -11,13 +11,9 @@
 }
 .pane-head h3 {
   margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-tight);
 }
 .pane-head .faint {
   margin-left: 8px;
-  font-size: var(--fs-sm);
 }
 .pane-note {
   flex: none;
@@ -34,10 +30,6 @@
   gap: 8px;
   margin: 0 12px 6px;
   padding: 4px 4px 4px 12px;
-  border-radius: var(--radius-field);
-  background: var(--error-container);
-  color: var(--on-error-container);
-  font-size: var(--fs-sm);
 }
 .read-error > span {
   flex: 1;
@@ -56,8 +48,6 @@
   flex-direction: column;
   overflow: hidden;
   margin: 0 8px 8px;
-  border-radius: 12px;
-  background: var(--surface-low);
 }
 .sect > header {
   flex: none;
@@ -69,9 +59,6 @@
 }
 .sect > header h4 {
   margin: 0;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  color: var(--primary);
 }
 
 /* ———— 幕后区顶上的工具条（编排页画布、样式库试样）：标题或模式、说明、右边的选择 ———— */
@@ -89,8 +76,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-sm);
-  color: var(--stage-ink3);
 }
 
 /* ———— 幕后区里的成片预览：标题、画面、说明都用幕后区的颜色 ———— */
@@ -99,27 +84,10 @@
 }
 .stage-canvas .preview-title {
   margin: 0 0 6px;
-  font-size: var(--fs-sm);
-  color: var(--stage-ink2);
-}
-.stage-canvas .preview-title .pane-title-text {
-  font: inherit;
-}
-.stage-canvas .preview-frame {
-  border-radius: 6px;
-  background: var(--stage-high);
-}
-.stage-canvas .preview-overlay {
-  color: var(--stage-ink2);
 }
 .stage-canvas .preview-panel > .hint,
 .stage-canvas .preview-error {
   margin: 6px 0 0;
-  font-size: var(--fs-sm);
-  color: var(--stage-ink3);
-}
-.stage-canvas .preview-error {
-  color: var(--error);
 }
 
 /* ———— 检查器 ———— */
@@ -140,8 +108,6 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  font-size: var(--fs-sm);
-  color: var(--on-surface-variant);
 }
 .crumbs > span {
   display: inline-flex;
@@ -156,9 +122,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-title);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-tight);
 }
 .ihead-name {
   min-width: 0;
@@ -173,18 +136,12 @@
   gap: 8px;
   padding: 8px 16px 12px;
 }
-.grp + .grp {
-  border-top: 1px solid var(--line);
-}
 .grp > h4 {
   margin: 0;
   min-height: 26px;
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  color: var(--primary);
 }
 .grp-title {
   flex: 1;
@@ -192,8 +149,6 @@
 }
 .grp-hint {
   margin-left: 8px;
-  font-weight: var(--fw-regular);
-  color: var(--on-surface-variant);
 }
 .grp .read-error {
   margin: 0;
@@ -202,7 +157,6 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  font-weight: var(--fw-regular);
 }
 .grp > h4 .btn.text {
   margin-right: -8px;
@@ -218,27 +172,15 @@
   align-items: center;
   justify-content: space-between;
   min-height: 28px;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  color: var(--on-surface-variant);
 }
 .sub .btn.text {
   margin-right: -8px;
 }
 .note {
   margin: 0;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-normal);
-  color: var(--on-surface-variant);
-}
-.note.err {
-  color: var(--error);
 }
 ul.note {
   padding-left: 18px;
-}
-.info-list {
-  font-size: var(--fs-sm);
 }
 .info-list dd {
   overflow-wrap: anywhere;
@@ -257,10 +199,58 @@ ul.note {
   flex-direction: column;
   gap: 6px;
   padding: 12px 16px 0;
-  border-top: 1px solid var(--line);
 }
 .insp-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* 成片预览面板（外观页、编排页）：画面区占满剩余高度，画面按预览比例完整放进去，不需要滚动。
+   画面框与叠加说明也用在外观页的模板选择器和样式库的试样里。 */
+
+.preview-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.preview-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* 桌面版 GPU 连续预览的规格（720p24、1440p30），靠右 */
+.preview-title .preview-quality {
+  margin-left: auto;
+}
+.preview-stage {
+  flex: 1;
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.preview-stage > .preview-frame {
+  width: min(100cqw, 100cqh * var(--preview-ratio));
+}
+.preview-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.preview-host {
+  display: contents;
+}
+.preview-video,
+.preview-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.preview-overlay {
+  position: absolute;
+  padding: 0 16px;
+  text-align: center;
 }

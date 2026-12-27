@@ -16,7 +16,6 @@ import { FileBox, Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { ProgressBar } from '../ui/indicators';
 import { FileCheck, useAudioProbe } from './FileCheck';
-import './home.css';
 
 const STEPS = ['文件', '画面与拆分'] as const;
 

@@ -5,7 +5,6 @@ import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { Icon, type IconName } from '../ui/Icon';
 import { Tag } from '../ui/indicators';
-import './panel.css';
 
 /**
  * 小图标按钮（如槽位、标记的上移、下移、删除）：可用时悬停提示写作用；不可用时写明原因。

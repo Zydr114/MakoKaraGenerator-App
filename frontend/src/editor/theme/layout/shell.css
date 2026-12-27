@@ -1,0 +1,378 @@
+/* 外壳（界面改版 §2.5）：顶栏、状态胶囊、应用设置、关于。 */
+
+.app {
+  height: 100%;
+  min-height: 720px;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lazy-page-state {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+/* ———— 顶栏 ———— */
+.app-bar {
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px 0 8px;
+  white-space: nowrap;
+}
+
+.brand {
+  width: 36px;
+  height: 36px;
+  margin-right: 2px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.brand img {
+  width: 36px;
+  height: 36px;
+  display: block;
+}
+
+.app-name {
+  margin-left: 4px;
+}
+
+.bar-title {
+  margin: 0 0 0 6px;
+}
+.bar-title + .project-name {
+  margin-left: 8px;
+}
+
+/* 工程名：点开是工程菜单 */
+.pname {
+  height: var(--control);
+  min-width: 0;
+  max-width: 240px;
+  padding: 0 4px 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.pname .project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pname .ic {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.project-state {
+  margin: 0 10px 0 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.project-state[data-state='dirty']::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+}
+
+/* 页面：歌词、编排、外观 */
+.pages {
+  display: inline-flex;
+  gap: 2px;
+}
+.page-tab {
+  height: var(--control);
+  padding: 0 14px 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.page-tab .ic {
+  width: 20px;
+  height: 20px;
+}
+
+/* 窄窗口：页面只留图标，名字仍给读屏 */
+@media (max-width: 1199px) {
+  .page-tab,
+  .resource-btn {
+    padding: 0 8px;
+  }
+  .page-tab .page-label,
+  .resource-btn .page-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .pname {
+    max-width: 160px;
+  }
+}
+
+/* ———— 状态胶囊：连接与渲染设备 ———— */
+.status-chip {
+  height: 28px;
+  margin-right: 4px;
+  padding: 0 2px 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.status-chip .ic {
+  width: 18px;
+  height: 18px;
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+}
+
+.render-device-menu {
+  min-width: 300px;
+  max-width: 420px;
+}
+
+/* ———— 应用设置 ———— */
+.stabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 20px 8px;
+}
+
+.market-source-settings {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.market-source-settings > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.market-source-info {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.market-source-info > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 2px;
+}
+.market-source-form,
+.market-protocol-status {
+  display: grid;
+  gap: 8px;
+}
+.market-source-form > .btn,
+.market-protocol-status > .tag {
+  justify-self: start;
+}
+.market-protocol-status {
+  overflow-wrap: anywhere;
+}
+.market-protocol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.sw {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.swatch-dot {
+  width: 36px;
+  height: 36px;
+}
+.sw.logo img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+.sw.logo .swatch-dot {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  width: 18px;
+  height: 18px;
+}
+.sw.custom .swatch-dot {
+  display: none;
+}
+.sw.custom.on .swatch-dot {
+  display: block;
+}
+.sw.custom > .ic {
+  width: 24px;
+  height: 24px;
+}
+.sw.custom.on > .ic {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  width: 16px;
+  height: 16px;
+}
+.sw.custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.seedline {
+  --label-w: 36px;
+  width: 160px;
+}
+
+.roles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+.roles > div {
+  display: grid;
+  grid-template-columns: 28px 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+}
+.roles i {
+  width: 28px;
+  height: 28px;
+}
+
+.shortcuts {
+  width: 100%;
+  border-collapse: collapse;
+}
+.shortcuts th,
+.shortcuts td {
+  padding: 7px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.shortcuts th {
+  width: 132px;
+  padding-right: 12px;
+}
+.shortcuts .combo {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 4px 4px 0;
+}
+.shortcuts .or {
+  margin-right: 1px;
+}
+.shortcuts kbd {
+  min-width: 18px;
+  padding: 0 5px;
+  display: inline-block;
+  text-align: center;
+}
+.shortcuts td .faint {
+  display: block;
+  margin-top: 2px;
+}
+
+/* ———— 关于 ———— */
+.dialog.about {
+  width: min(520px, 100%);
+}
+/* 标题只给读屏，画面上是横版标志 */
+.dialog.about .dhead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.dialog.about .dbody {
+  padding-top: 24px;
+  align-items: center;
+  gap: 6px;
+}
+.about .wordmark {
+  width: 320px;
+  height: auto;
+  margin: -6px 0 2px;
+  display: block;
+}
+.about .ver {
+  margin: 0;
+}
+.about .ver + .muted {
+  margin: 0;
+}
+.about-facts {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 14px 0 0;
+  padding: 12px 16px;
+  display: grid;
+  gap: 6px;
+}
+.about-facts > div {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 12px;
+}
+.about-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.about-facts.licenses {
+  margin-top: 4px;
+}
+.about-facts.licenses > div {
+  grid-template-columns: 180px minmax(0, 1fr);
+}
+.about-links {
+  margin-top: 8px;
+  display: flex;
+  gap: 4px;
+}

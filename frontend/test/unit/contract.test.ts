@@ -21,6 +21,8 @@ import {
   COMPOSITE_TEMPLATE_PROPERTIES,
   generation,
   revision,
+  type BasicLayoutCommandResult,
+  type BasicLayoutFields,
   type EditableLyricLine,
   type EditableLyricToken,
   type LyricBranchSummary,
@@ -91,6 +93,36 @@ describe('冻结合同', () => {
       expect(createHash('sha256').update(readFileSync(local)).digest('hex'), name).toBe(sha);
     }
     expect(OPENAPI_PATH).toBe(fileURLToPath(new URL('openapi.json', contractDir)));
+  });
+});
+
+describe('卡拉 OK 双行智能布局合同（1.78.0）', () => {
+  it('预演与应用都接受可省略的布尔开关，并限定双行预设', () => {
+    const fields: BasicLayoutFields = {
+      branchId: 'primary', preset: 'KaraokeDouble', layoutName: '卡拉 OK 双行',
+      slotNames: ['上', '下'], selectedSegmentName: '选中', retainedSegmentName: '保留',
+    };
+    expectTypeOf<BasicLayoutFields['smartAlignment']>().toEqualTypeOf<boolean | undefined>();
+    for (const type of ['orchestration.previewBasicLayout', 'orchestration.applyBasicLayout']) {
+      const command = { type, ...fields };
+      expect(contract.validateNamed('ProjectCommandDtoInput', command)).toEqual([]);
+      for (const smartAlignment of [true, false]) {
+        expect(contract.validateNamed('ProjectCommandDtoInput', { ...command, smartAlignment })).toEqual([]);
+      }
+      for (const smartAlignment of [null, 1, 'true']) {
+        expect(contract.validateNamed('ProjectCommandDtoInput', { ...command, smartAlignment })).not.toEqual([]);
+      }
+      expect(contract.validateNamed('ProjectCommandDtoInput', { ...command, preset: 'DoubleCentered', smartAlignment: false })).not.toEqual([]);
+    }
+  });
+
+  it('预演可报告预计变化，同时保持 changed 为 false', () => {
+    const result: BasicLayoutCommandResult = {
+      branchId: 'primary', preset: 'KaraokeDouble', scope: 'source', affectedLines: 2, existingClips: 0,
+      preservedNodes: 4, splitClips: 0, changed: false, wouldChange: true,
+    };
+    expect(contract.validateNamed('BasicLayoutCommandResultDto', result)).toEqual([]);
+    expect(contract.validateNamed('BasicLayoutCommandResultDto', { ...result, wouldChange: null })).not.toEqual([]);
   });
 });
 

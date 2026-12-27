@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.126.0**、API 合同 **1.77.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 116 个路径、131 个显式方法、105 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.126.0**、API 合同 **1.78.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 116 个路径、131 个显式方法、105 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -114,6 +114,12 @@
 2. 用 `lyrics.setPerformers` 提交唯一的分支、行或词元目标。 `inherit` 与 `clear` 省略 `performerIds`。 `set`、`add`、`remove`、`toggle` 提供有序的非空身份数组。按命令回执的新修订刷新演唱者表与歌词窗口，保留读模型中省略、空数组、非空数组三态。
 3. 调用 `POST /api/v1/style-expressions/evaluate`，提供 `source`、`expectedResult: "color" | "stops"` 和可选的颜色情境。HTTP 200 也可能包含表达式诊断。用 `valid`、`diagnostics` 和各个 `results` 显示求值结果。
 4. 用 `styles.patch` 写入表达式源码。从 `resolved-style.definition` 编辑及另存模板，用 `style` 显示色块。含效果的选区从工程分配的 `snapshot` 取完整配方，从同一修订的 `recipes` 取有效参数与启停，再向个人库提交创建命令。读取 `evaluationDiagnostics` 展示失败属性与原因，允许逐项修改表达式或通过 `styles.restore` 恢复继承。
+
+### 4.3 卡拉 OK 双行智能布局
+
+1. 选择整来源或连续的 `selectedLineIds`，发送 `orchestration.previewBasicLayout`。选择 `KaraokeDouble` 时显式带上 `smartAlignment`，勾选为 `true`，取消勾选为 `false`。其他预设省略此字段。
+2. 用 `basicLayoutResult.wouldChange` 判断是否可以套用。即使当前已经是双行，重算或归零水平偏移也可能产生变化。切换开关、预设或范围后，丢弃旧预演并重新请求。
+3. 使用相同的预设、范围、开关和工程修订发送 `orchestration.applyBasicLayout`。若修订已过期，刷新后重新预演。收到 `MeasurementFailed` 时工程保留原状，可重试测量。
 
 ## 5. 预览、候选与同帧测量
 

@@ -169271,6 +169271,119 @@
       "valid": false
     },
     {
+      "name": "smart-alignment-preserve",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "orchestration.previewBasicLayout",
+        "branchId": "primary",
+        "preset": "KaraokeDouble",
+        "layoutName": "卡拉 OK 双行",
+        "slotNames": [
+          "上",
+          "下"
+        ],
+        "selectedSegmentName": "选中",
+        "retainedSegmentName": "保留"
+      },
+      "valid": true
+    },
+    {
+      "name": "smart-alignment-measure",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "orchestration.previewBasicLayout",
+        "branchId": "primary",
+        "preset": "KaraokeDouble",
+        "layoutName": "卡拉 OK 双行",
+        "slotNames": [
+          "上",
+          "下"
+        ],
+        "selectedSegmentName": "选中",
+        "retainedSegmentName": "保留",
+        "smartAlignment": true
+      },
+      "valid": true
+    },
+    {
+      "name": "smart-alignment-reset",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "orchestration.applyBasicLayout",
+        "branchId": "primary",
+        "preset": "KaraokeDouble",
+        "layoutName": "卡拉 OK 双行",
+        "slotNames": [
+          "上",
+          "下"
+        ],
+        "selectedSegmentName": "选中",
+        "retainedSegmentName": "保留",
+        "selectedLineIds": [
+          "line-1",
+          "line-2"
+        ],
+        "smartAlignment": false
+      },
+      "valid": true
+    },
+    {
+      "name": "smart-alignment-null",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "orchestration.previewBasicLayout",
+        "branchId": "primary",
+        "preset": "KaraokeDouble",
+        "layoutName": "卡拉 OK 双行",
+        "slotNames": [
+          "上",
+          "下"
+        ],
+        "selectedSegmentName": "选中",
+        "retainedSegmentName": "保留",
+        "smartAlignment": null
+      },
+      "valid": false
+    },
+    {
+      "name": "smart-alignment-other-preset",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "orchestration.applyBasicLayout",
+        "branchId": "primary",
+        "preset": "DoubleCentered",
+        "layoutName": "卡拉 OK 双行",
+        "slotNames": [
+          "上",
+          "下"
+        ],
+        "selectedSegmentName": "选中",
+        "retainedSegmentName": "保留",
+        "selectedLineIds": [
+          "line-1",
+          "line-2"
+        ],
+        "smartAlignment": true
+      },
+      "valid": false
+    },
+    {
+      "name": "smart-alignment-preview",
+      "schema": "BasicLayoutCommandResultDto",
+      "value": {
+        "branchId": "primary",
+        "preset": "KaraokeDouble",
+        "scope": "source",
+        "affectedLines": 2,
+        "existingClips": 0,
+        "preservedNodes": 4,
+        "splitClips": 0,
+        "changed": false,
+        "wouldChange": true
+      },
+      "valid": true
+    },
+    {
       "name": "performer-expression-read-query",
       "schema": "ProjectPerformersQuery",
       "valid": true,
@@ -173026,5 +173139,5 @@
       }
     }
   ],
-  "contractVersion": "1.77.0"
+  "contractVersion": "1.78.0"
 }

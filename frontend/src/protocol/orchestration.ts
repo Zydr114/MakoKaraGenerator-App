@@ -253,6 +253,8 @@ export type BasicLayoutPreset = 'SingleCentered' | 'KaraokeDouble' | 'DoubleCent
 export interface BasicLayoutFields {
   branchId: string;
   preset: BasicLayoutPreset;
+  /** 仅 KaraokeDouble 可传。true 按实测行宽重算水平偏移，false 归零，省略保留原偏移。 */
+  smartAlignment?: boolean;
   /**
    * 省略或 null：整个来源，新容器成为默认容器。
    * 非空数组（G19）：按来源顺序连续的几句，新容器只接这几句（新建片段），默认容器不变；乱序或断开 DiscontiguousRange，空、重复或不存在 InvalidRange。
@@ -271,7 +273,7 @@ export interface BasicLayoutFields {
 /**
  * setDefaultContainer：containerId 必须是当前工程里已有的歌词容器；没有“清除默认容器”的语义。
  * previewBasicLayout：只预演，不写历史、修订、dirty、redo，回执只带 basicLayoutResult。
- * applyBasicLayout：一条历史；已经是这个布局时是 no-op。
+ * applyBasicLayout：布局和水平偏移合并为一条历史，两者均未变化时是 no-op。
  * 片段四条命令（G19-B）：只支持独立计时、逐字动画的来源（否则 UnsupportedSource）；每次真实变化一条历史。
  * createClip：clipId 由前端给出；lineIds 是 1～1000 个按来源顺序连续、都有时间的行；容器必须在来源展示根下。
  * renameClip：name 必须出现，null 清除名称；同名是 no-op。
@@ -422,7 +424,7 @@ export interface OrchestrationClipMembersCommandResult {
 /**
  * 快速布局的影响统计。预演时 changed 总是 false；应用真实改变时为 true。
  * 失败（422 commandRejected）的 failureCode：InvalidPreset、SourceMissing、UnsupportedSource（1.18.0：只支持独立计时、逐字动画的来源，翻译等跟随主歌词的来源不行）、
- * InvalidRange、DiscontiguousRange、PresentationInvalid、RecipeConflict、ReferenceConflict、ScheduleConflict、ScheduleFailure。
+ * InvalidRange、DiscontiguousRange、PresentationInvalid、RecipeConflict、ReferenceConflict、ScheduleConflict、ScheduleFailure、MeasurementFailed。
  */
 export interface BasicLayoutCommandResult {
   branchId: string;
@@ -436,6 +438,8 @@ export interface BasicLayoutCommandResult {
   preservedNodes: number;
   splitClips: number;
   changed: boolean;
+  /** 预演和应用均说明候选布局或水平偏移是否有变化。旧版回执可能省略。 */
+  wouldChange?: boolean;
   /** 本次新建的片段 ID（G19，1.18.0）：范围模式里选中几句的片段，以及拆出来的片段。 */
   clipIds?: string[];
 }

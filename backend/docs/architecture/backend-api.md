@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.126.0／HTTP协议1／合同1.77.0**（116 个路径、131 个显式方法、764 个 schemas、105 种具名工程命令）。核心持久格式为工程 Schema **39**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.126.0／HTTP协议1／合同1.78.0**（116 个路径、131 个显式方法、764 个 schemas、105 种具名工程命令）。核心持久格式为工程 Schema **39**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.77.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.78.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -636,6 +636,12 @@ Host 将固定效果包的个人模板库和组件库分别保存在 `state/libr
 ### 13.8 G18 快速布局
 
 `orchestration.previewBasicLayout`（只读预演，不写历史）与 `orchestration.applyBasicLayout`（一次历史，返回 `basicLayoutResult`）共享 `branchId`、`preset`、`layoutName`、`slotNames`、`selectedSegmentName`、`retainedSegmentName` 与可选 `selectedLineIds`（`null`/省略表示整来源，数组表示连续行范围）。片段布局仅支持独立计时 Karaoke 来源，其他来源返回 422 `UnsupportedSource`。
+
+合同 1.78.0 起，仅 `KaraokeDouble` 可附带布尔字段 `smartAlignment`。上下槽中心高度为 68% 和 85%，分别在横向 5% 和 95% 处左对齐和右对齐。旧工程打开时保留原位置，主动套用才更新。
+
+- `true` 按候选工程的实际槽位及有效样式测量行宽占比 `w`，上槽水平偏移设为 `max(0, 0.30 - w / 2)`，下槽反向。短句中心分别位于 35% 和 65%。未进入显示计划的行保留原偏移。测量失败返回 422 `MeasurementFailed`，不写入部分结果。
+- `false` 将范围内各行的水平偏移归零，包括尚未计时的行。省略字段保留原偏移，显式 `null` 无效。上述操作均保留垂直偏移、旋转和缩放。
+- 两条命令均通过 `basicLayoutResult.wouldChange` 报告候选结果是否与原工程不同。预演的 `changed` 恒为 `false`。应用时布局和微调共同计入一次历史，若无变化则不增加修订或历史。
 
 <a id="g19-clip-range"></a>
 ### 13.9 G19 片段范围与编排投影

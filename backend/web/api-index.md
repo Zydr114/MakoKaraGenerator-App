@@ -1,6 +1,6 @@
 # 冻结 API 清单
 
-合同 **1.77.0** · HTTP **1** · 产品 **0.126.0** · 基线 `1aaa01d0bdf1bf71cd38e2b4cdbd781299f140bd` · 2026-12-27。
+合同 **1.78.0** · HTTP **1** · 产品 **0.126.0** · 基线 `024b72f118611b5fe0b51dfe7db69a740e1918b6` · 2026-12-28。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
@@ -216,7 +216,7 @@
 | `orchestration.renameClip` | `branchId/clipId/name`；name必须显式提供，可用null清除 |
 | `orchestration.setClipContainer` | `branchId/clipId/containerId` |
 | `orchestration.deleteClip` | `branchId/clipId` |
-| `orchestration.previewBasicLayout` / `orchestration.applyBasicLayout` | `branchId/preset/layoutName/slotNames/selectedSegmentName/retainedSegmentName`；`selectedLineIds`可省略或显式null表示整来源，非null数组表示连续范围并按G19规则校验；片段布局仅支持独立计时、Karaoke来源，其他来源返回`UnsupportedSource` |
+| `orchestration.previewBasicLayout` / `orchestration.applyBasicLayout` | `branchId/preset/layoutName/slotNames/selectedSegmentName/retainedSegmentName`；`selectedLineIds`可省略或显式null表示整来源，非null数组表示连续范围并按G19规则校验。仅 `KaraokeDouble` 可传可选布尔值 `smartAlignment`，开启重算水平偏移，关闭归零，省略保留。片段布局仅支持独立计时、Karaoke来源，其他来源返回`UnsupportedSource` |
 | `performers.add`／`performers.update`／`performers.reorder`／`performers.remove` | 编辑有序演唱者表；删除后保留歌词标注中的原始身份 |
 | `lyrics.setPerformers` | 批量标注分支、行和词元；支持 inherit、clear、set、add、remove、toggle |
 | `presetApplications.patchRecipeOverride` | applicationId、recipeId，enabled 与 parametersJson 至少一个，参数按键浅合并 |

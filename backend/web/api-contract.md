@@ -1,5 +1,11 @@
 # 前后端 API 执行合同
 
+## 卡拉 OK 双行智能布局
+
+合同 **1.78.0** 给 `orchestration.previewBasicLayout` 和 `orchestration.applyBasicLayout` 增加可选布尔字段 `smartAlignment`。仅 `KaraokeDouble` 接受该字段。传 `true` 时，短句按实测宽度分别对齐画布的 35% 和 65%，行宽达到 60% 后沿用两端锚点。传 `false` 将范围内的水平偏移归零。省略字段保留原偏移，显式 `null` 无效。
+
+两条命令的 `basicLayoutResult.wouldChange` 表示候选布局或偏移是否会变化。`changed` 仅在实际应用变化后为真。预演不写历史，应用时几何和偏移共同撤销。详见[快速布局行为合同](../docs/architecture/backend-api.md#g18-basic-layout)。
+
 ## 工程快门与单次导出
 
 合同 **1.77.0** 对应工程 Schema **39**，只读写当前 Schema。工程默认关闭运动模糊，快门角度 180 度，均匀采样 8 次。创建工程可在 `composition.motionBlur` 提供完整设置，读取 `GET /api/v1/project-sessions/{id}/settings` 总能得到 `motionBlur`。

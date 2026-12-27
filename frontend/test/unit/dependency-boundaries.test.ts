@@ -106,7 +106,7 @@ describe('依赖边界', () => {
       for (const target of imports(file)) {
         if (!target.startsWith('.')) continue;
         const path = relative(SRC, resolve(file, '..', target)).split(sep).join('/');
-        if (/^editor\/theme\/(skins|layout)\//.test(path) ||
+        if (/^editor\/theme\/(skins|components|layout)\//.test(path) ||
             (target.endsWith('.css') && !/^editor\/theme\/[^/]+\.css$/.test(path))) {
           invalid.push(`${source} → ${target}`);
         }

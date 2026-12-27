@@ -1,5 +1,5 @@
 /* 歌词编辑、注音与打轴。 */
 @import './layout/lyrics.css';
 @import './layout/timing.css';
-@import '@skin/lyrics.css';
-@import '@skin/timing.css';
+@import './components/lyrics.css';
+@import './components/timing.css';

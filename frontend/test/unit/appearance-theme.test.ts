@@ -7,7 +7,7 @@ describe('外观检查器的折叠标记', () => {
   it('展开分组只旋转箭头，尺寸不受覆写圆点样式影响', () => {
     const style = document.createElement('style');
     const root = document.createElement('div');
-    style.textContent = ['layout', 'skins/md3'].map(folder =>
+    style.textContent = ['layout', 'components'].map(folder =>
       readFileSync(join(process.cwd(), 'src/editor/theme', folder, 'appearance.css'), 'utf8'),
     ).join('\n');
     root.className = 'appearance-insp';

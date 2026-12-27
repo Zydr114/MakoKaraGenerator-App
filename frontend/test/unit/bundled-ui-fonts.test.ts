@@ -38,11 +38,11 @@ describe('内置跨平台 UI 字体配置与 OFL 许可合规', () => {
     expect(tokens).toMatch(/--font-ja:\s*'Roboto Flex',\s*'Noto Sans JP Variable',\s*'Noto Sans SC Variable'/);
     expect(tokens).toMatch(/--font-mono:\s*'Maple Mono',\s*'Noto Sans SC Variable',\s*'Noto Sans JP Variable'/);
 
-    const lyricsCss = readFileSync(join(FRONTEND_ROOT, 'src/editor/theme/skins/md3/lyrics.css'), 'utf8');
+    const lyricsCss = readFileSync(join(FRONTEND_ROOT, 'src/editor/theme/components/lyrics.css'), 'utf8');
     expect(lyricsCss).not.toContain("'Cascadia Mono'");
     expect(lyricsCss).toContain('font-family: var(--font-mono);');
 
-    const orchestrationCss = readFileSync(join(FRONTEND_ROOT, 'src/editor/theme/skins/md3/orchestration.css'), 'utf8');
+    const orchestrationCss = readFileSync(join(FRONTEND_ROOT, 'src/editor/theme/components/orchestration.css'), 'utf8');
     expect(orchestrationCss).not.toContain('SFMono-Regular');
     expect(orchestrationCss).toContain('font-family: var(--font-mono);');
   });

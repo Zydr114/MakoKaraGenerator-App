@@ -267,7 +267,7 @@
   flex-direction: column;
   gap: 6px;
 }
-/* 一个分配一张简洁 MD3 卡片：图标、名称、启停开关与图标操作 */
+/* 一个分配一张简洁卡片：图标、名称、启停开关与图标操作 */
 .acard {
   display: flex;
   flex-direction: column;
@@ -545,7 +545,7 @@ button.source-row {
   }
 }
 
-/* ———— 外观检查器：顶部模板区 + 三分页 + 按需折叠参数面板（对齐样式库 MD3 风格） ———— */
+/* ———— 外观检查器：顶部模板区 + 三分页 + 按需折叠参数面板 ———— */
 .appearance-insp .template-grp {
   display: flex;
   flex-direction: column;
@@ -757,7 +757,7 @@ button.source-row {
   padding: 10px 12px;
 }
 
-/* ———— 分页 2 & 3：材质参数与效果参数（MD3 分组、折叠卡片与两行完整标签布局） ———— */
+/* ———— 分页 2 & 3：材质参数与效果参数（分组、折叠卡片与两行完整标签布局） ———— */
 .appearance-parameters {
   display: flex;
   flex-direction: column;

@@ -29,7 +29,7 @@ describe('editor interaction state & focus ring design tokens', () => {
     expect(tokens).toMatch(/--dur-base\s*:\s*120ms/);
     expect(tokens).toMatch(/--dur-slow\s*:\s*180ms/);
 
-    const stageZoneMatch = /\.stage-zone\s*\{([^}]*)\}/.exec(tokens);
+    const stageZoneMatch = /\.stage-zone\s*\{([^}]*)\}/.exec(readFileSync(join(EDITOR_ROOT, 'theme', 'components', 'tokens.css'), 'utf8'));
     expect(stageZoneMatch).not.toBeNull();
     expect(stageZoneMatch![1]).toMatch(/--focus-ring\s*:/);
     expect(stageZoneMatch![1]).toMatch(/--focus-ring-inset\s*:/);
@@ -37,7 +37,7 @@ describe('editor interaction state & focus ring design tokens', () => {
 
   it.each(['preset', 'custom'])('keeps the %s swatch selection visible alongside keyboard focus', (kind) => {
     const style = document.createElement('style');
-    style.textContent = readFileSync(join(EDITOR_ROOT, 'theme', 'skins', 'md3', 'shell.css'), 'utf8');
+    style.textContent = readFileSync(join(EDITOR_ROOT, 'theme', 'components', 'shell.css'), 'utf8');
     const swatch = document.createElement('button');
     swatch.className = kind === 'preset' ? 'sw' : 'sw custom on color-picker-trigger';
     if (kind === 'preset') swatch.setAttribute('data-selected', '');

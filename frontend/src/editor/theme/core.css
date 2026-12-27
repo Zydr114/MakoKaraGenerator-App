@@ -4,7 +4,8 @@
 @import './layout/controls.css';
 @import './layout/collections.css';
 @import './layout/overlays.css';
-@import '@skin/tokens.css';
-@import '@skin/controls.css';
-@import '@skin/collections.css';
-@import '@skin/overlays.css';
+@import './components/tokens.css';
+@import './skins/md3/tokens.css';
+@import './components/controls.css';
+@import './components/collections.css';
+@import './components/overlays.css';

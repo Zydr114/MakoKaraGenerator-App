@@ -4,7 +4,7 @@
 @import './layout/panels.css';
 @import './layout/export.css';
 @import './layout/shell.css';
-@import '@skin/home.css';
-@import '@skin/panels.css';
-@import '@skin/export.css';
-@import '@skin/shell.css';
+@import './components/home.css';
+@import './components/panels.css';
+@import './components/export.css';
+@import './components/shell.css';

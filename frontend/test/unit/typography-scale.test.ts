@@ -97,8 +97,8 @@ describe('6 档语义排版阶梯与字重令牌约束', () => {
   });
 
   it('表单顶置标签与分组标题 h4 保持清晰视觉区分', () => {
-    const controls = readFileSync(join(EDITOR_DIR, 'theme/skins/md3/controls.css'), 'utf8');
-    const panel = readFileSync(join(EDITOR_DIR, 'theme/skins/md3/panels.css'), 'utf8');
+    const controls = readFileSync(join(EDITOR_DIR, 'theme/components/controls.css'), 'utf8');
+    const panel = readFileSync(join(EDITOR_DIR, 'theme/components/panels.css'), 'utf8');
 
     const tfLbl = controls.match(/\.tf\s*>\s*\.lbl\s*\{([^}]+)\}/)?.[1] ?? '';
     const radioLbl = controls.match(/\.radio-group\s*>\s*\.lbl\s*\{([^}]+)\}/)?.[1] ?? '';

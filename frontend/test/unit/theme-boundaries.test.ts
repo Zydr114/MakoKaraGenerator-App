@@ -13,17 +13,15 @@ const entries = styles.filter(name => /^theme\/[^/]+\.css$/.test(name));
 const source = files.filter(name => /\.tsx?$/.test(name) && !name.endsWith('.generated.ts'));
 
 describe('编辑器外观边界', () => {
-  it('样式集中在 theme，布局和当前风格的每个分片都由唯一入口引入', () => {
+  it('样式集中在 theme，布局、组件与皮肤的每个分片都由唯一入口引入', () => {
     expect(styles.filter(name => !name.startsWith('theme/'))).toEqual([]);
     const imports: string[] = [];
     for (const entry of entries) {
       for (const [, path] of read(entry).matchAll(/@import\s+['"]([^'"]+)['"]/g)) {
-        expect(path).not.toContain('skins/');
-        if (path!.startsWith('@skin/')) imports.push(path!.replace('@skin/', skin));
-        if (path!.startsWith('./layout/')) imports.push(path!.replace('./', 'theme/'));
+        if (/^\.\/(layout|components|skins)\//.test(path!)) imports.push(path!.replace('./', 'theme/'));
       }
     }
-    const parts = styles.filter(name => name.startsWith(skin) || name.startsWith('theme/layout/'));
+    const parts = styles.filter(name => /^theme\/(layout|components|skins)\//.test(name));
     expect(imports.sort()).toEqual(parts.sort());
     expect(read('theme/editor.css')).toContain("@import './core.css'");
     expect(read('theme/gallery.css')).toContain("@import './core.css'");
@@ -63,6 +61,6 @@ describe('编辑器外观边界', () => {
 
   it('MD3 集中定义圆角与动效时长', () => {
     const literal = /border(?:-[a-z-]+)?-radius\s*:[^;{}]*\dpx|animation(?:-duration)?\s*:[^;{}]*\d(?:ms|s)\b/;
-    expect(styles.filter(name => name.startsWith('theme/skins/md3/') && literal.test(read(name)))).toEqual([]);
+    expect(styles.filter(name => (name.startsWith('theme/components/') || name.startsWith('theme/skins/md3/')) && literal.test(read(name)))).toEqual([]);
   });
 });

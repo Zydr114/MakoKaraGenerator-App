@@ -12,6 +12,7 @@ import { makeWav } from '../support/fixtures';
 let projectsRoot = '';
 const recorder = new ContractRecorder();
 const opened = new Set<string>();
+const PROJECT_SCHEMA_VERSION = 40;
 const size = { width: 320, height: 180 };
 const glow: StyleGlow = { color: { red: 80, green: 180, blue: 255, alpha: 255 }, opacity: 0.75, blurRadiusPx: 8, spreadPx: 2 };
 const leafGlow: StyleGlow = { color: { red: 255, green: 80, blue: 60, alpha: 255 }, opacity: 0.5, blurRadiusPx: 4, spreadPx: 3 };
@@ -199,7 +200,7 @@ describe('保存重开与严格 Schema 门禁', () => {
     expect(closed.state, closed.error?.message).toBe('succeeded');
     opened.delete(id());
     const entry = JSON.parse(await readFile(join(projectsRoot, 'current.mkgproj', 'project.json'), 'utf8'));
-    expect(entry).toMatchObject({ applicationVersion: CONTRACT_PRODUCT_VERSION, schemaVersion: 40, presetApplications: { templateSchemaVersion: 11 } });
+    expect(entry).toMatchObject({ applicationVersion: CONTRACT_PRODUCT_VERSION, schemaVersion: PROJECT_SCHEMA_VERSION, presetApplications: { templateSchemaVersion: 11 } });
     expect(JSON.parse(await readFile(join(projectsRoot, 'current.mkgproj', entry.lyricsFile as string), 'utf8')).schemaVersion).toBe(22);
     await openAndCheckGlow('current.mkgproj', before);
   });
@@ -223,7 +224,8 @@ describe('保存重开与严格 Schema 门禁', () => {
 
   it.each([
     ['project-schema', 30], ['lyrics-schema', 18], ['template-schema', 8],
-    ['project-schema', 38], ['project-schema', 40], ['lyrics-schema', 23], ['template-schema', 12],
+    ['project-schema', PROJECT_SCHEMA_VERSION - 1], ['project-schema', PROJECT_SCHEMA_VERSION + 1],
+    ['lyrics-schema', 23], ['template-schema', 12],
   ] as const)('%s 版本 %i 被拒绝且整个副本的文件集合和摘要保持原样', async (variant, version) => {
     const relative = `${variant}-${version}.mkgproj`;
     const directory = join(projectsRoot, relative);

@@ -84,7 +84,7 @@ describe('编排编辑（真实 Server）', () => {
     const { features } = await client.capabilities();
     const commands = [
       'setNode', 'reparent', 'reorderChildren', 'addSlot', 'removeNode', 'reorderSlots', 'createNode', 'copySubtree',
-      'setLayoutDefaultPlacement', 'setNodeGeometry', 'setLayoutSettings', 'setSlotAnimation', 'setProgramAnimationPolicy',
+      'setLayoutDefaultPlacement', 'setNodeGeometry', 'setLayoutSettings', 'setSlotAnimation', 'setProgramAnimationPolicy', 'setParagraphs',
       'setProgramLeadInStyle', 'createLeadIn', 'updateLeadIn', 'deleteLeadIn', 'setLineLocalTransform',
     ];
     for (const type of commands) expect(features).toContain(`project-sessions.commands.orchestration.${type}`);
@@ -98,6 +98,24 @@ describe('编排编辑（真实 Server）', () => {
     expect(p.leadIns).toEqual([]);
     expect(model.byId.get(p.rootContainerId)!.layout ?? null).toBeNull();
     expect(model.byId.get(p.defaultContainerId)!.layout).toMatchObject({ kind: 'Auto', slotAnimation: null });
+  });
+
+  it('自动分段：可在自动布局来源预配置，重复写入无变化，显式关闭后可撤销', async () => {
+    const initial = await program();
+    expect(initial.paragraphs).toEqual({ gapThresholdUs: '8000000', leadUs: '0' });
+    const edit = {
+      type: 'orchestration.setParagraphs', branchId: primary,
+      paragraphs: { gapThresholdUs: '2500001', leadUs: '500003' },
+    } as const;
+    expect((await changes(edit)).propertiesResult).toMatchObject({ operation: 'setParagraphs', branchId: primary, changed: true });
+    expect((await program()).paragraphs).toEqual(edit.paragraphs);
+    await noop(edit);
+    await changes({ ...edit, paragraphs: null });
+    expect((await program()).paragraphs).toBeNull();
+    await command({ type: 'history.undo' });
+    expect((await program()).paragraphs).toEqual(edit.paragraphs);
+    await command({ type: 'history.undo' });
+    expect(await program()).toEqual(initial);
   });
 
   it('G20-B 新建：组、自动布局容器、轮换容器（同一次带全部槽位与默认调度）；createdNodeIds 新根在前；撤销重做身份不变', async () => {
@@ -242,6 +260,7 @@ describe('编排编辑（真实 Server）', () => {
     const schedule: SlotAnimation = {
       ...(await read()).byId.get(rotation)!.layout!.slotAnimation!,
       revealMode: 'TimeAfterPreviousStart', revealDelayUs: '100000', conflictPolicy: 'ReplacePrevious',
+      retentionPolicy: 'UntilSlotReplacement',
     };
     const setSchedule: ProjectCommand = { type: 'orchestration.setSlotAnimation', containerId: rotation, slotAnimation: schedule };
     await changes(setSchedule);

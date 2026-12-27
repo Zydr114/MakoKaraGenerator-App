@@ -109,6 +109,34 @@ describe('工程编排（真实 Server）', () => {
     expect(error).toMatchObject({ status: 422, code: 'commandRejected' });
   });
 
+  it('卡拉 OK 双行在段尾一起退场，改轴形成间奏后按来源设置从首槽预显新段', async () => {
+    const paragraphs = { gapThresholdUs: '1000000', leadUs: '100000' };
+    await command({ type: 'orchestration.setParagraphs', branchId: primary, paragraphs });
+    await command({ type: 'orchestration.applyBasicLayout', ...layout(primary, 'KaraokeDouble'), smartAlignment: false });
+    const model = buildOrchestration(await read());
+    const program = model.programByBranch.get(primary)!;
+    expect(program).toMatchObject({ recognizedLayoutPreset: 'KaraokeDouble', paragraphs });
+    const rotation = model.byId.get(program.defaultContainerId)!.layout!;
+    expect(rotation.slotAnimation!.retentionPolicy).toBe('UntilSlotReplacement');
+    const lyrics = await client.projects.allLines(id(), primary, current());
+    const visibleLines = async (timeUs: string) => {
+      const { measurement } = await client.projects.measureScene(id(), {
+        expectedRevision: current(), mode: 'time', timeUs, width: 320, height: 180, alphaMode: 'transparent',
+      });
+      return measurement.elements.filter((e) => e.kind === 'line' && e.visible);
+    };
+    expect((await visibleLines('2500000')).map((e) => e.lineId).sort()).toEqual(lyrics.map((line) => line.id).sort());
+    expect(await visibleLines(lyrics[1]!.time.endUs!)).toEqual([]);
+
+    // 第二句仍从 2 秒起唱。缩短首句，恰好停唱 1 秒。
+    await client.projects.setTimeRange(id(), { branchId: primary, lineId: lyrics[0]!.id }, micros(500_000), micros(1_000_000));
+    expect(await visibleLines('1899999')).toEqual([]);
+    expect(await visibleLines('1900000')).toMatchObject([{ lineId: lyrics[1]!.id, slotId: rotation.slotIds[0] }]);
+    await command({ type: 'history.undo' });
+    await command({ type: 'history.undo' });
+    await command({ type: 'history.undo' });
+  });
+
   let frameBefore = '';
   let counts: unknown;
 

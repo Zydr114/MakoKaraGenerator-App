@@ -584,7 +584,11 @@ export class OrchestrationStore {
    */
   async createLeadIn(branchId: string, leadIn: NewLeadIn): Promise<{ result: 'applied'; leadInId: string } | { result: 'failed'; error: string }> {
     const leadInId = `lead-in/${this.randomId()}`;
-    const response = await this.structureCommand(createLeadInCommand(branchId, leadInId, leadIn), LEAD_IN_OPTIONS);
+    const response = await this.structureCommand(createLeadInCommand(branchId, leadInId, leadIn), {
+      ...LEAD_IN_OPTIONS,
+      // 每次尝试都会分配新 ID。按同一轨、同一句关联失败和后续成功的尝试。
+      retryKey: JSON.stringify(['orchestration.createLeadIn', branchId, leadIn.targetLineId]),
+    });
     if (!response) return { result: 'failed', error: this.session.state.notice?.message ?? '添加前奏没有成功。' };
     const id = response.leadInResult?.leadInId ?? leadInId;
     this.whenRead(response.projectRevision, () => {
@@ -596,7 +600,10 @@ export class OrchestrationStore {
 
   /** 修改前奏（§14.3）：完整字段，只换改动的项；值没变时后端是 no-op。 */
   async updateLeadIn(branchId: string, leadIn: OrchestrationLeadIn, patch: LeadInPatch): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand(updateLeadInCommand(branchId, leadIn, patch), LEAD_IN_OPTIONS));
+    return this.outcome(await this.structureCommand(updateLeadInCommand(branchId, leadIn, patch), {
+      ...LEAD_IN_OPTIONS,
+      retryKey: JSON.stringify(['orchestration.updateLeadIn', branchId, leadIn.id]),
+    }));
   }
 
   /** 删除前奏；exclude 时目标句写进自动生成的排除列表。成功后取消前奏选中，选中的句子保留。 */

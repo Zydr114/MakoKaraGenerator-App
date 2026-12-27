@@ -1134,6 +1134,8 @@ try {
   await ui.clickInDialog(page, '添加前奏');
   rev++;
   await page.waitFor(atRevision(`leadInRows().length === 1 && snack('已为第 1 句添加前奏') && path() === '主歌词 / 前奏 / 第 1 句'`), '添加前奏', 10_000);
+  check(await page.eval(js(`return !status().includes('前奏放不下');`)), '修正时长并成功添加后，状态栏没有遗留前奏冲突');
+  await snapshot(page, 'lead-in-recovered');
   const addedLeadIn = await page.eval(js(`return { row: leadInRows()[0], panel: panels()[1]?.text };`));
   const frameLeadAfter = await frameAt(0.3);
   // 前奏轨：先选别的，再点前奏轨上的这一段

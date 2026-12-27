@@ -1162,6 +1162,20 @@ export function Workspace(props: {
           strike={timingKeyLabels('strikeBeat', prefs.keymapOverrides).join(' 或 ')}
           onSelect={selection => { setMarked(new Set()); setEditTokens(null); select(selection); }}
           onEstimate={handleFillMissingTimesClick}
+          onEditRange={lineId => {
+            // 撤销删行时可能恢复到该句的某个字。按用户请求选回整句，再聚焦起点。
+            const source = document.activeElement;
+            const branchId = session.state.branchId;
+            setMarked(new Set());
+            setEditTokens(null);
+            select({ lineId });
+            requestAnimationFrame(() => {
+              const live = session.state;
+              if (live.branchId !== branchId || live.selection?.lineId !== lineId || live.selection.tokenId ||
+                  audio?.playing || document.activeElement !== source) return;
+              stageRootRef.current?.querySelector<HTMLInputElement>('.sf-timing .tb-time input')?.focus();
+            });
+          }}
           onEditText={lineId => { handleModeChange('edit'); setInlineEditingLineId(lineId); }} />
       )}
       stage="center"

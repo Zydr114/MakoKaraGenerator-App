@@ -934,6 +934,8 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   const canSetPerformers = session.supportsCommand('lyrics.setPerformers');
   const canSetLineText = session.supportsCommand('lyrics.setLineText');
   const hideSingleTokenSelection = mode === 'edit' && (marked.size > 0 || !!editTokens);
+  const emptyTrack = !state.lines.length && state.branches && state.branches.length > 1
+    ? state.branches.find(b => b.id === state.branchId)?.name : undefined;
 
   return (
     <div
@@ -964,9 +966,10 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         {state.lines.length === 0 ? (
           <div className="stage-empty">
             <Icon name="lyrics" className="stage-empty-ic" />
-            <h3>{audio ? '已有音频，还缺歌词' : '当前来源还没有歌词'}</h3>
+            <h3>{emptyTrack ? `「${emptyTrack}」还没有歌词` : audio ? '已有音频，还缺歌词' : '当前来源还没有歌词'}</h3>
             {state.summary?.isReadOnly ? <p>当前工程只读，请从左上角的工程菜单关闭并打开可编辑的工程。</p> : <>
-              <p>{audio ? '可以先试听，再添加要跟唱的文字。' : '可以先整理文字，稍后选择音频。'}</p>
+              <p>{emptyTrack ? '可以添加文字，或在左上角切换歌词轨。' :
+                audio ? '可以先试听，再添加要跟唱的文字。' : '可以先整理文字，稍后选择音频。'}</p>
               {props.onAddLyrics && state.branches && <div className="stage-empty-actions">
                 {session.supportsCommand('lyrics.appendText') &&
                   <Button variant="filled" icon="content_paste" onPress={() => props.onAddLyrics?.('paste')}>粘贴歌词</Button>}

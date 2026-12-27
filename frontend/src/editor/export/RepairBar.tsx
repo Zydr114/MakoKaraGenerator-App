@@ -24,6 +24,7 @@ interface RepairProps {
   onSelect: (selection: Selection) => void;
   onEstimate: () => void;
   onEditText: (lineId: string) => void;
+  onEditRange: (lineId: string) => void;
   strike: string;
   play: string;
 }
@@ -45,7 +46,7 @@ export function RepairBar(props: RepairProps) {
   </section>;
 }
 
-function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEstimate, onEditText, play, strike }:
+function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEstimate, onEditText, onEditRange, play, strike }:
   RepairProps & { cursor: TimingSpot; setCursor: (spot: TimingSpot) => void }) {
   const { store } = task;
   const state = useObservable(session.state$);
@@ -90,9 +91,11 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
     ? estimateLineTimes(line) : undefined;
   const skipped = plan?.skipped.find(s => s.token.id === current?.tokenId);
   const canEstimate = plan && !skipped && plan.changes.length > 0 && plan.changes.length <= 1000;
+  const needsRange = current?.reason === 'time' && !current.tokenId && session.supportsCommand('lyrics.setTimeRange');
   const action = state.summary.isReadOnly ? '当前只读，可定位查看'
     : !current ? '这处已无需修复'
     : current.reason === 'empty' ? '正文为空，请修改文字'
+    : needsRange ? '缺整句时间，请在下方填写起点和终点'
     : skipped ? `${skipped.reason}，请在时间轴调整相邻边界`
     : canEstimate ? '缺时间，已有时间会保留'
     : !audio ? '缺时间，可在上方选择音频后跟打'
@@ -106,6 +109,8 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
     </div>
     {current && selected && !state.summary.isReadOnly && current.reason === 'empty' && session.supportsCommand('lyrics.setLineText') &&
       <Button size="sm" variant="tonal" onPress={() => { if (canEdit()) onEditText(current.lineId); }}>编辑本句</Button>}
+    {needsRange && selected && !state.summary.isReadOnly &&
+      <Button size="sm" variant="tonal" onPress={() => { if (canEdit()) onEditRange(current.lineId); }}>填写本句起止</Button>}
     {canEstimate && !state.summary.isReadOnly && <Button size="sm" variant="tonal" onPress={() => {
       if (canEdit()) onEstimate();
     }}>按字数估算本句 {plan.changes.length} 处</Button>}

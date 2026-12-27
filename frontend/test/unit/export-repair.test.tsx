@@ -36,19 +36,19 @@ async function setup() {
   store.setIncludeAudio(false);
   const initial = store.timingReview().spots[0]!;
   const onSelect = vi.fn((selection: NonNullable<EditorState['selection']>) => state$.update(s => ({ ...s, selection })));
-  const onEstimate = vi.fn(), back = vi.fn();
+  const onEstimate = vi.fn(), onEditRange = vi.fn(), back = vi.fn();
   const host = document.createElement('div');
   const root = createRoot(host);
   cleanups.push(() => { act(() => root.unmount()); store.dispose(); });
   await act(async () => root.render(<RepairBar task={{ store, initial, dismiss: vi.fn(), back }} recording={false}
     onSelect={onSelect} session={session as unknown as EditorSession} audio={audio}
-    onEstimate={onEstimate} onEditText={vi.fn()} play="P" strike="F" />));
+    onEstimate={onEstimate} onEditText={vi.fn()} onEditRange={onEditRange} play="P" strike="F" />));
   function press(name: string) {
     const btn = Array.from(host.querySelectorAll('button')).find(b => b.textContent === name);
     expect(btn, host.textContent ?? '').toBeTruthy();
     act(() => btn!.click());
   }
-  return { host, main, other, state$, audioState, store, press, selectBranch, onSelect, onEstimate, back };
+  return { host, main, other, state$, audioState, store, press, selectBranch, onSelect, onEstimate, onEditRange, back };
 }
 
 it('逐处修复不自动移动，支持同句、跨轨、撤销重现和清零，返回不丢选项', async () => {
@@ -64,7 +64,7 @@ it('逐处修复不自动移动，支持同句、跨轨、撤销重现和清零�
   press('下一处');
   expect(selectBranch).toHaveBeenLastCalledWith('b');
   expect(onSelect).toHaveBeenLastCalledWith({ lineId: 'b' });
-  expect(host.textContent).toContain('按 P 播放，听到时按 F');
+  expect(host.textContent).toContain('缺整句时间');
   expect(host.querySelector<HTMLButtonElement>('.repair-next')?.disabled).toBe(true);
   press('下一处');
   expect(onSelect).toHaveBeenCalledTimes(2);
@@ -92,4 +92,22 @@ it('播放时不重算，刷新中与读取失败时不显示完成，不用旧�
   expect(host.textContent).toContain('重新核对');
   expect(host.textContent).not.toContain('已处理完');
   expect(onEstimate).not.toHaveBeenCalled();
+});
+
+it('撤销删除后即使选中了某个字，也能显式选择填写整句时间，换目标或只读时不执行', async () => {
+  const { host, state$, press, onEditRange, onEstimate } = await setup();
+  press('下一处');
+  press('下一处');
+  act(() => state$.update(s => ({ ...s, selection: { lineId: 'b', tokenId: 'b-t0' } })));
+  expect(host.textContent).toContain('和声 第 1 句 · 缺整句时间');
+  expect(host.textContent).not.toContain('听到时');
+  press('填写本句起止');
+  expect(onEditRange).toHaveBeenCalledExactlyOnceWith('b');
+  expect(onEstimate).not.toHaveBeenCalled();
+  act(() => state$.update(s => ({ ...s, selection: { lineId: 'other' } })));
+  expect(host.textContent).not.toContain('填写本句起止');
+  press('回到这处');
+  act(() => state$.update(s => ({ ...s, summary: { ...s.summary, isReadOnly: true } })));
+  expect(host.textContent).not.toContain('填写本句起止');
+  expect(onEditRange).toHaveBeenCalledOnce();
 });

@@ -372,6 +372,7 @@ export function OrchestrationPage(props: {
         <section className="orch-canvas stage-canvas">
           <SceneCanvas
             session={session}
+            leadIn={selectedLeadIn}
             audio={audio}
             view={view}
             properties={properties}

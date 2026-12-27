@@ -12,6 +12,8 @@ import {
   MAX_LEAD_IN_SVG_BYTES,
   createLeadInCommand,
   leadInTimingPreview,
+  leadInPreviewTime,
+  leadInRetention,
   leadInInputUs,
   leadInSecondsBlock,
   leadInSecondsInput,
@@ -77,6 +79,19 @@ const lines: { id: string; text: string; startUs?: number; endUs?: number }[] = 
 ];
 
 describe('前奏（W4 设计 §14.2～§14.4）', () => {
+  it('前奏定位限于有效倒计时，保留规则按独立样式、来源默认、内置默认依次读取', () => {
+    const cue = leadIn('c', 'l1', { startUs: '100000', endUs: '500000' });
+    expect(leadInPreviewTime(cue, 700000)).toBe(400000);
+    expect(leadInPreviewTime(cue, 300000)).toBe(250000);
+    expect(leadInPreviewTime(cue, 100000)).toBeUndefined();
+    expect(leadInPreviewTime({ ...cue, enabled: false }, 700000)).toBeUndefined();
+    expect(leadInPreviewTime(leadIn('c', 'l1'), 700000)).toBeUndefined();
+    const program = scene({ leadInStyle: { ...DEFAULT_LEAD_IN_STYLE, retention: 'DismissAtStart' } }).programs[0]!;
+    expect(leadInRetention(scene().programs[0]!)?.label).toBe('随歌词保留');
+    expect(leadInRetention(program, cue)?.label).toBe('起唱时消失');
+    expect(leadInRetention(program, { ...cue, styleOverride: DEFAULT_LEAD_IN_STYLE })?.label).toBe('随歌词保留');
+  });
+
   it('添加前奏先看首个完整字时间，保留微秒，没字时间才使用行首', () => {
     const program = scene().programs[0]!;
     const line = { branchId: 'primary', id: 'l1', text: '春风', startUs: 500_000, endUs: 1_000_000, ruby: [],

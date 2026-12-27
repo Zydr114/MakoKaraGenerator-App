@@ -20,6 +20,7 @@ import {
   initialGenerationSettings,
   leadInTimingPreview,
   leadInInputUs,
+  leadInRetention,
   leadInSecondsBlock,
   leadInSecondsInput,
   leadInSpan,
@@ -172,6 +173,7 @@ export function LeadInInspector(props: {
   const styleDisabled = actions.busy || !!styleBlock;
   const update = (patch: LeadInPatch, done: string) => actions.onUpdate(leadIn, patch, done);
   const options = useMemo(() => targetOptions(lines, program, leadIn), [lines, program, leadIn]);
+  const retention = leadInRetention(program, leadIn);
 
   return (
     <div className="insp lead-in-inspector">
@@ -209,7 +211,8 @@ export function LeadInInspector(props: {
           <Switch label="启用" checked={leadIn.enabled} disabled={disabled} onChange={(enabled) => update({ enabled }, enabled ? '已启用前奏' : '已停用前奏')} />
         </div>
         <dl className="info-list">
-          <Row label="时间" value={timeText(leadIn)} />
+          <Row label="倒计时" value={timeText(leadIn)} />
+          {retention && <Row label="起唱后" value={retention.label} />}
           <Row label="来源" value={originText(leadIn.origin)} />
         </dl>
         {leadIn.origin === 'Generated' && <Note>修改此条前奏后，它会转为手工前奏。</Note>}
@@ -329,7 +332,7 @@ export function AddLeadInDialog(props: {
       {block && block !== secondsError && <Note>{block}</Note>}
       {advice && <Note error>{advice.message}</Note>}
       {preview && 'startUs' in preview && (
-        <Note>预计显示在 {formatEditableTime(preview.startUs)}～{formatEditableTime(preview.endUs)}，采用默认前奏样式。</Note>
+        <Note>倒计时 {formatEditableTime(preview.startUs)}～{formatEditableTime(preview.endUs)}。采用默认前奏样式。{program && leadInRetention(program)?.description}</Note>
       )}
       {error && <Note error>{error}</Note>}
     </FormDialog>

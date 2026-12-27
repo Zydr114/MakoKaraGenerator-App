@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ObservableValue } from '../../client';
-import type { GeometryPoint, GeometryReference, LineLocalTransform, SceneMeasurement } from '../../protocol';
+import type { GeometryPoint, GeometryReference, LineLocalTransform, OrchestrationLeadIn, SceneMeasurement } from '../../protocol';
 import type { AudioController, AudioState } from '../audio/audio-controller';
 import { client, renderDevice } from '../connection';
 import { nodeDragScopeText, nodeName, selectedLineFrame, type OrchestrationModel } from '../model/orchestration';
-import { lineDragTransform } from '../model/orchestration-lead-ins';
+import { leadInPreviewTime, lineDragTransform } from '../model/orchestration-lead-ins';
 import { geometryCommand, roundTo } from '../model/orchestration-properties';
 import { dragReference, hitLine, hitNode, lineDragReference, overlayShapes, quadPoints, ratioDelta, toCanvasPoint, type LineRef } from '../model/scene-geometry';
 import { PreviewPanel, previewTimeUs, type ShownFrame } from '../preview/PreviewPanel';
@@ -52,6 +52,7 @@ export function SceneCanvas(props: {
   properties: PropertyActions;
   /** 有句子焦点、只选了一句时。 */
   line: FocusedLine | undefined;
+  leadIn?: OrchestrationLeadIn | undefined;
   lineActions: LineActions;
   onSelect: (id: string) => void;
   onFocusLine: (line: LineRef) => void;
@@ -108,6 +109,7 @@ export function SceneCanvas(props: {
   const measured = useObservable(controller?.state$ ?? IDLE_MEASUREMENT);
   const audioState = useObservable(audio?.state$ ?? IDLE_AUDIO);
   const playing = !!audio && audioState.playing;
+  const leadInUs = props.leadIn && leadInPreviewTime(props.leadIn, audioState.durationUs);
   const selected = useMemo(() => !view.rangeWarning && view.lineIds && view.lineIds.length > 1
     ? selectedLineFrame(state.linesByBranch[view.branchId] ?? [], view.lineIds, audioState.durationUs) : undefined,
   [view.rangeWarning, view.lineIds, view.branchId, state.linesByBranch, audioState.durationUs]);
@@ -164,7 +166,14 @@ export function SceneCanvas(props: {
           onSelectedChange={setShowFrames}
           isDisabled={!available}
         />
-        {selected && audio && audioState.status === 'ready' &&
+        {leadInUs !== undefined && audio && audioState.status === 'ready' &&
+          <Button variant="tonal" size="sm" icon="my_location" isDisabled={playing || state.syncing || view.status !== 'ready'}
+            aria-description="切到时间预览，定位到所选前奏的倒计时内" onPress={() => {
+              if (audio.playing || session.latestRevision !== view.revision) return;
+              setMode('time');
+              audio.seek(leadInUs);
+            }}>定位前奏</Button>}
+        {!props.leadIn && selected && audio && audioState.status === 'ready' &&
           <Button variant="tonal" size="sm" icon="my_location" isDisabled={playing || state.syncing}
             aria-description={`在时间预览中定位第 ${selected.number} 句，不改变选区`}
             onPress={() => {

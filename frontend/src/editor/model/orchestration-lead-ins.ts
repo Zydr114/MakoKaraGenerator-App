@@ -71,6 +71,15 @@ export function leadInSpan(leadIn: OrchestrationLeadIn): { startUs: number; endU
   return Number.isFinite(startUs) && Number.isFinite(endUs) && startUs < endUs ? { startUs, endUs } : undefined;
 }
 
+/** 只定位启用且能在音频区间内看到的倒计时，避开开头闪烁与起唱边界。 */
+export function leadInPreviewTime(leadIn: OrchestrationLeadIn, durationUs: number): number | undefined {
+  const span = leadIn.enabled && leadInSpan(leadIn);
+  if (!span) return;
+  const start = Math.max(0, span.startUs);
+  const end = Math.min(durationUs, span.endUs);
+  if (end > start) return start + Math.floor((end - start) * .75);
+}
+
 /** 微秒（字符串或数）显示成“N 秒”。 */
 export function secondsText(us: string | number): string {
   return `${toSeconds(String(us))} 秒`;
@@ -259,6 +268,10 @@ export const LEAD_IN_RETENTION_OPTIONS: readonly LeadInOption<LeadInRetentionMod
   { value: 'StayWithLine', label: '随歌词保留', description: '起唱后仍显示，与歌词一同退场。' },
   { value: 'DismissAtStart', label: '起唱时消失', description: '目标句开始演唱时收起。' },
 ];
+export function leadInRetention(program: OrchestrationProgram, leadIn?: OrchestrationLeadIn) {
+  const style = leadIn?.styleOverride ?? program.leadInStyle ?? DEFAULT_LEAD_IN_STYLE;
+  return LEAD_IN_RETENTION_OPTIONS.find(option => option.value === style.retention);
+}
 export const LEAD_IN_SIZE_OPTIONS: readonly LeadInOption<LeadInSizeMode>[] = [
   { value: 'Auto', label: '自动', description: '随歌词字号调整。' },
   { value: 'FixedPx', label: '固定像素', description: '以画布像素指定。' },

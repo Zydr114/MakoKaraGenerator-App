@@ -1,14 +1,14 @@
 import { autocompletion, type CompletionContext } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
+import { StreamLanguage } from '@codemirror/language';
 import { setDiagnostics } from '@codemirror/lint';
 import { Compartment, EditorState } from '@codemirror/state';
 import { Decoration, EditorView, keymap, MatchDecorator, ViewPlugin, WidgetType, type ViewUpdate } from '@codemirror/view';
-import { tags } from '@lezer/highlight';
 import { useEffect, useRef, useState } from 'react';
 import type { MakoClient } from '../../client';
 import type { StyleExpressionEvaluateResponse } from '../../protocol';
 import { DEFAULT_EXPRESSION_SCENARIOS, MSE_SYMBOLS, type ExpressionPreviewScenario } from '../model/style-expressions';
+import { expressionEditorTheme } from '../theme/codemirror';
 import { Button } from '../ui/Button';
 import { ExpressionPreview, useExpressionPreview } from './ExpressionPreview';
 import './style-expression-editor.css';
@@ -26,13 +26,6 @@ const language = StreamLanguage.define({
     return null;
   },
 });
-const highlighting = HighlightStyle.define([
-  { tag: tags.string, color: 'var(--mk-code-string)' },
-  { tag: [tags.number, tags.bool], color: 'var(--mk-code-number)' },
-  { tag: tags.propertyName, color: 'var(--mk-code-type)' },
-  { tag: tags.function(tags.variableName), color: 'var(--mk-code-definition)' },
-  { tag: tags.operator, color: 'var(--mk-code-keyword)' },
-]);
 
 class ColorWidget extends WidgetType {
   constructor(private readonly hex: string) { super(); }
@@ -108,7 +101,7 @@ export default function StyleExpressionEditor({ scenarios = DEFAULT_EXPRESSION_S
 
   useEffect(() => {
     const editor = new EditorView({ parent: host.current!, doc: latest.current.value, extensions: [
-      language, syntaxHighlighting(highlighting), swatches, history(), EditorView.lineWrapping,
+      language, expressionEditorTheme, swatches, history(), EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': '样式表达式' }),
       writable.of(permissions(latest.current.disabled)),
       keymap.of([{ key: 'Mod-Enter', run: () => { commit(); return true; } }, ...defaultKeymap, ...historyKeymap]),

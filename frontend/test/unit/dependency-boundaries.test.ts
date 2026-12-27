@@ -56,6 +56,7 @@ const UI_PACKAGES = (target: string) => /^(react|react-dom|react-aria-components
 /** 源码与样式表达式编辑器分别按需加载，外部包按入口精确放行。 */
 const CODE_EDITOR = 'editor/library/SourceEditor.tsx';
 const EXPRESSION_EDITOR = 'editor/library/StyleExpressionEditor.tsx';
+const CODEMIRROR_THEME = 'editor/theme/codemirror.ts';
 /** 日语注音引擎（Phase 2）：wanakana 与 @patdx/kuromoji 仅限 editor/phonetics/ 使用，严禁引用 IPADIC dict/。 */
 const PHONETICS_PACKAGES = (target: string, file: string) =>
   file.startsWith('editor/phonetics/') &&
@@ -79,8 +80,9 @@ const EDITOR_PACKAGES = (target: string, file: string) =>
   AUDIO_ANALYSIS_PACKAGES(target, file) ||
   TIMELINE_PACKAGES(target, file) ||
   (file === 'editor/audio/stretch-node.ts' && target === 'signalsmith-stretch?url') ||
-  (file === EXPRESSION_EDITOR && /^(@codemirror\/(state|view|commands|language|autocomplete|lint)|@lezer\/highlight)$/.test(target)) ||
-  (file === CODE_EDITOR && /^(@codemirror\/(state|view|commands|language|legacy-modes|lint)|@lezer\/highlight)(\/|$)/.test(target));
+  (file === EXPRESSION_EDITOR && /^@codemirror\/(state|view|commands|language|autocomplete|lint)$/.test(target)) ||
+  (file === CODE_EDITOR && /^@codemirror\/(state|view|commands|language|legacy-modes|lint)(\/|$)/.test(target)) ||
+  (file === CODEMIRROR_THEME && /^(@codemirror\/(view|language)|@lezer\/highlight)$/.test(target));
 
 describe('依赖边界', () => {
   it('src/protocol 只依赖自身', () => {
@@ -99,6 +101,14 @@ describe('依赖边界', () => {
     const IMPORTER = /(?:import|export)\s[^'"]*?from\s*['"]([^'"]*(?:SourceEditor|StyleExpressionEditor)(?:\.tsx)?)['"]|import\s+['"]([^'"]*(?:SourceEditor|StyleExpressionEditor)(?:\.tsx)?)['"]/g;
     const statics = files(join(SRC, 'editor')).filter((file) => [...readFileSync(file, 'utf8').matchAll(IMPORTER)].length > 0);
     expect(statics.map((file) => relative(SRC, file))).toEqual([]);
+  });
+
+  it('仅两个懒加载编辑器依赖 CodeMirror 主题，避免从主题入口引入编辑引擎', () => {
+    const theme = resolve(SRC, CODEMIRROR_THEME);
+    const consumers = files(join(SRC, 'editor')).filter(file => imports(file).some(target =>
+      target.startsWith('.') && resolve(file, '..', target.replace(/\.(ts|js)$/, '') + '.ts') === theme,
+    ));
+    expect(consumers.map(file => relative(SRC, file).split(sep).join('/')).sort()).toEqual([CODE_EDITOR, EXPRESSION_EDITOR]);
   });
 
   it('懒加载页面、弹窗与静态汉字读音表只被动态 import（不进首屏分块）', () => {

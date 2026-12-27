@@ -3,15 +3,15 @@
 // 每个文件的 EditorState（内容、撤销历史、光标）寄存在 DraftSourceModel 里，切文件、切页签、切草稿都不丢。配色取主题令牌，跟随浅色和深色主题。
 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { bracketMatching, HighlightStyle, indentOnInput, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
+import { bracketMatching, indentOnInput, StreamLanguage } from '@codemirror/language';
 import { csharp, shader } from '@codemirror/legacy-modes/mode/clike';
 import { json } from '@codemirror/legacy-modes/mode/javascript';
 import { xml } from '@codemirror/legacy-modes/mode/xml';
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from '@codemirror/view';
-import { tags } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
+import { sourceEditorTheme } from '../theme/codemirror';
 import type { SourceLanguage } from './draft-source';
 import { diagnosticRange, type SourceMarker } from '../model/compile-diagnostics';
 
@@ -35,43 +35,6 @@ export interface SourceEditorProps {
   /** 跳过了：之后重新挂载（切回页签）不再跳。 */
   onRevealed(nonce: number): void;
 }
-
-const theme = EditorView.theme({
-  '&': {
-    height: '100%',
-    fontSize: '13px',
-    color: 'var(--on-surface)',
-    backgroundColor: 'var(--field)',
-  },
-  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.5' },
-  '.cm-content': { caretColor: 'var(--primary)' },
-  '&.cm-focused': { outline: 'none' },
-  '&.cm-focused .cm-cursor': { borderLeftColor: 'var(--primary)' },
-  '.cm-gutters': {
-    backgroundColor: 'var(--field)',
-    color: 'var(--on-surface-variant)',
-    borderRight: '1px solid var(--line)',
-  },
-  '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--primary) 6%, transparent)' },
-  '.cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--primary) 10%, transparent)' },
-  '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
-    backgroundColor: 'color-mix(in srgb, var(--primary) 22%, transparent)',
-  },
-  '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: 'color-mix(in srgb, var(--tertiary) 25%, transparent)', outline: 'none' },
-  '.cm-nonmatchingBracket, &.cm-focused .cm-nonmatchingBracket': { backgroundColor: 'color-mix(in srgb, var(--error) 25%, transparent)' },
-});
-
-/** 颜色取 library.css 里的 --mk-code-* 变量（浅色、深色两套）。 */
-const highlight = HighlightStyle.define([
-  { tag: [tags.keyword, tags.controlKeyword, tags.modifier], color: 'var(--mk-code-keyword)' },
-  { tag: [tags.string, tags.special(tags.string), tags.character], color: 'var(--mk-code-string)' },
-  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: 'var(--mk-code-comment)', fontStyle: 'italic' },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--mk-code-number)' },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: 'var(--mk-code-type)' },
-  { tag: [tags.definition(tags.variableName), tags.function(tags.variableName)], color: 'var(--mk-code-definition)' },
-  { tag: [tags.meta, tags.annotation, tags.processingInstruction], color: 'var(--mk-code-meta)' },
-  { tag: tags.standard(tags.variableName), color: 'var(--mk-code-builtin)' },
-]);
 
 const languageSlot = new Compartment();
 const listenerSlot = new Compartment();
@@ -115,8 +78,7 @@ export default function SourceEditor(props: SourceEditorProps) {
         highlightActiveLine(),
         lintGutter(),
         languageSlot.of(languages[p.language ?? 'csharp']),
-        syntaxHighlighting(highlight),
-        theme,
+        sourceEditorTheme,
         EditorState.tabSize.of(4),
         keymap.of([
           {

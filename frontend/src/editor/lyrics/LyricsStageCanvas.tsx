@@ -16,7 +16,7 @@ import {
 } from 'react';
 import type { LyricBeatTarget, LyricTimingTarget, PerformerDto, ProjectEditCommand, RubyAnnotation, RubyTextSegment, TimingStatus } from '../../protocol';
 import type { AudioController, AudioState } from '../audio/audio-controller';
-import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
+import { isTimed, timeEditProblem, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
 import { nudgedRange, rubyOf, segmentTarget, selectedSegment, stampedEnd, stampedStart, type TimeRange } from '../model/ruby-segments';
 import { formatEditableTime, formatTime, fromLyricTime, parseTime, toMicros } from '../model/time';
 import { graphemes } from '../model/token-segments';
@@ -1828,6 +1828,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
             title="本行"
             ariaPrefix="行"
             item={line}
+            line={line}
             onApply={setTimeRange({ branchId: line.branchId, lineId: line.id })}
           />
         )}
@@ -1898,7 +1899,7 @@ function FooterTokenTime(props: {
   };
   return (
     <>
-      <CompactTimeEditor itemKey={token.id} title={props.context ?? '词元'} name={token.text} ariaPrefix={`「${token.text}」`} item={token} onApply={props.onApply} />
+      <CompactTimeEditor itemKey={token.id} title={props.context ?? '词元'} name={token.text} ariaPrefix={`「${token.text}」`} item={token} line={line} tokenId={token.id} onApply={props.onApply} />
       <IconButton icon="chevron_left" label="早一帧" size="sm" isDisabled={nudgeOff} onPress={() => runCommand({ type: 'lyrics.nudgeTokenTime', target, frameDelta: -1 })} />
       <IconButton icon="chevron_right" label="晚一帧" size="sm" isDisabled={nudgeOff} onPress={() => runCommand({ type: 'lyrics.nudgeTokenTime', target, frameDelta: 1 })} />
       <IconButton
@@ -2007,6 +2008,8 @@ function CompactTimeEditor(props: {
   name?: string;
   ariaPrefix: string;
   item: { startUs?: number; endUs?: number; status?: TimingStatus };
+  line?: EditorLine;
+  tokenId?: string;
   onApply: (startUs: number, endUs: number) => Promise<unknown>;
 }) {
   const { item } = props;
@@ -2022,13 +2025,17 @@ function CompactTimeEditor(props: {
 
   const startUs = parseTime(start);
   const endUs = parseTime(end);
-  const startError = start && startUs === null ? '起点格式：分:秒.毫秒' : undefined;
-  const endError = end && endUs === null ? '终点格式：分:秒.毫秒' : startUs !== null && endUs !== null && endUs <= startUs ? '终点要晚于起点' : undefined;
   const unchanged = startUs === (item.startUs ?? null) && endUs === (item.endUs ?? null);
-  const canApply = startUs !== null && endUs !== null && !startError && !endError && !unchanged && !busy;
+  const error = start.trim() && startUs === null ? '起点格式示例 0:01.250'
+    : end.trim() && endUs === null ? '终点格式示例 0:02.500'
+    : startUs !== null && startUs < 0 ? '起点不能早于 0'
+    : startUs === null || endUs === null || unchanged ? undefined
+    : endUs <= startUs ? '终点要晚于起点'
+    : props.line ? timeEditProblem(props.line, props.tokenId, startUs, endUs) : undefined;
+  const canApply = startUs !== null && endUs !== null && !error && !unchanged && !busy;
 
   const apply = async () => {
-    if (unchanged && !startError && !endError) return resumeFromTimeEditor();
+    if (unchanged && !error) return resumeFromTimeEditor();
     if (!canApply) return;
     const source = document.activeElement;
     setBusy(true);
@@ -2057,11 +2064,7 @@ function CompactTimeEditor(props: {
       <TextField label="起" ariaLabel={`${props.ariaPrefix}起点`} labelPlacement="none" size="sm" value={start} onChange={setStart} onEnter={() => void apply()} onEscape={reset} className="tb-time" />
       <span className="sf-sep">–</span>
       <TextField label="止" ariaLabel={`${props.ariaPrefix}终点`} labelPlacement="none" size="sm" value={end} onChange={setEnd} onEnter={() => void apply()} onEscape={reset} className="tb-time" />
-      {(startError || endError) && (
-        <span className="tb-err" role="alert">
-          {startError ?? endError}
-        </span>
-      )}
+      {error && <span className="tb-err" role="status">{error}</span>}
       {!unchanged && (
         <Button variant="tonal" size="sm" isDisabled={!canApply} onPress={() => void apply()}>
           应用

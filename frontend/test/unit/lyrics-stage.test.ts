@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeGhostMap } from '../../src/editor/lyrics/LyricsStageCanvas';
 import type { LyricBranchSummary } from '../../src/protocol';
-import type { EditorLine } from '../../src/editor/model/lyrics';
+import { timeEditProblem, type EditorLine } from '../../src/editor/model/lyrics';
 import { toMicros } from '../../src/editor/model/time';
 import {
   computeFullTextDiff,
@@ -420,5 +420,30 @@ describe('打轴画布伴随行', () => {
     } });
     expect(map.get('a')?.map(item => item.lineId)).toEqual(['link', 'linked-trans']);
     expect(map.get('b')?.map(item => item.lineId)).toEqual(['timed-trans']);
+  });
+});
+
+describe('手动修改整句和字的时间', () => {
+  const line = makeLine({ id: 'a', text: '星亮了', startUs: 2500000, endUs: 4000000, tokens: [
+    { id: 'x', lineId: 'a', text: '星', startUs: 2500000, endUs: 3000001 },
+    { id: 'y', lineId: 'a', text: '亮' },
+    { id: 'z', lineId: 'a', text: '了', startUs: 3500000, endUs: 4000000 },
+  ] });
+
+  it('越界给出对应的字和精确时间，允许紧贴相邻字', () => {
+    expect(timeEditProblem(line, undefined, 2700000, 4000000)).toContain('「星」的 0:02.500');
+    expect(timeEditProblem(line, undefined, 2500000, 3950000)).toContain('「了」的 0:04.000');
+    expect(timeEditProblem(line, undefined, 2440000, 4000000)).toBeUndefined();
+    expect(timeEditProblem(line, 'y', 3000000, 3500000)).toContain('「星」的终点 0:03.000001');
+    expect(timeEditProblem(line, 'y', 3000001, 3500001)).toContain('「了」的起点 0:03.500');
+    expect(timeEditProblem(line, 'y', 3000001, 3500000)).toBeUndefined();
+    expect(line.tokens[1]).not.toHaveProperty('startUs');
+  });
+
+  it('缺行时间和越过句首句尾时提供具体修正方向', () => {
+    expect(timeEditProblem({ ...line, endUs: 0 }, 'y', 3000001, 3500000)).toContain('本句起止');
+    expect(timeEditProblem(line, 'x', 2450000, 3000000)).toContain('本句起点 0:02.500');
+    expect(timeEditProblem(line, 'z', 3700000, 4000001)).toContain('本句终点 0:04.000');
+    expect(timeEditProblem(line, 'missing', 1, 2)).toContain('重新选择');
   });
 });

@@ -71,6 +71,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   const state = useObservable(session.state$);
   const [scope, setScope] = useState(() => importScope(state));
   const [file, setFile] = useState<File | null>(null);
+  const [rejected, setRejected] = useState<string>();
   const [choices, setChoices] = useState(NO_CHOICES);
   const [target, setTarget] = useState(() => safeTarget(scope));
   const [editedName, setEditedName] = useState<string>();
@@ -96,13 +97,16 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   const name = editedName ?? source?.name ?? fileStem(file?.name ?? '');
   const role = editedRole ?? NEW_BRANCH_ROLES.find((r) => r === source?.role) ?? 'translation';
 
+  // 换文件（包括拖入失败）或重新识别后必须重新选择覆盖目标。
+  const clearReplacement = () => {
+    if (target !== ALL_SOURCES && target !== NEW_TARGET) setTarget(safeTarget(scope));
+  };
   const replan = (next: PlanChoices) => {
     setChoices(next);
     setEditedSplit(undefined);
     setEstimate(false);
     setError(undefined);
-    // 新素材和重新识别都不沿用上一份结果的替换许可。等待期间保留“不覆盖”选择。
-    if (target !== ALL_SOURCES && target !== NEW_TARGET) setTarget(safeTarget(scope));
+    clearReplacement();
   };
   const chooseFile = (next: File | null) => {
     if (submitting.current) return;
@@ -152,8 +156,9 @@ function ImportLyricsForm(props: ImportLyricsProps) {
     : isNew && newName
       ? { kind: 'newBranch', name: newName, role }
       : replaced ? { kind: 'existing', branchId: replaced.id } : undefined;
-  const ready = !!destination && planReady(lyrics) && !stale && !state.syncing && !state.pendingCommands && !blocked;
-  const submitText = lyrics.loading ? '正在识别…'
+  const ready = !rejected && !!destination && planReady(lyrics) && !stale && !state.syncing && !state.pendingCommands && !blocked;
+  const submitText = rejected ? '请确认文件'
+    : lyrics.loading ? '正在识别…'
     : !file || !plan ? '导入'
     : allSources ? `新增 ${incomingCount} 条歌词轨`
     : isNew ? '新增 1 条歌词轨'
@@ -212,7 +217,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
       className="import-dialog"
       side={
         <div className="file-check">
-          <h3 className="file-check-head">识别结果</h3>
+          <h3 className="file-check-head">{rejected && file ? '原文件的识别结果' : '识别结果'}</h3>
           <LyricsCheck lyrics={file} plan={lyrics} purpose={allSources ? 'allSources' : 'import'} split={split} />
         </div>
       }
@@ -224,10 +229,15 @@ function ImportLyricsForm(props: ImportLyricsProps) {
         file={file}
         emptyText="点“选择…”，或把文件拖到这里"
         rejectText={(f) => `“${f.name}”不是支持的歌词文件。`}
+        rejected={rejected}
+        onRejected={(message) => {
+          setRejected(message);
+          if (message) clearReplacement();
+        }}
         disabled={!!progress}
         onChange={chooseFile}
       />
-      {file && (
+      {file && !rejected && (
         <>
           <PlanChoiceFields plan={plan} choices={choices} onChange={replan} disabled={!!progress} hideSource={allSources} />
           <div className="g2">

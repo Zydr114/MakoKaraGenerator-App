@@ -45,6 +45,8 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
   const [step, setStep] = useState<0 | 1>(0);
   const [audio, setAudio] = useState<File | null>(null);
   const [lyricsFile, setLyricsFile] = useState<File | null>(null);
+  const [audioRejection, setAudioRejection] = useState<string>();
+  const [lyricsRejection, setLyricsRejection] = useState<string>();
   const [choices, setChoices] = useState(NO_CHOICES);
   const [name, setName] = useState('');
   const [suggestion, setSuggestion] = useState<{ defaultName: string; directory: string; displayPath: string } | null>(null);
@@ -65,6 +67,8 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
     setStep(0);
     setAudio(null);
     setLyricsFile(null);
+    setAudioRejection(undefined);
+    setLyricsRejection(undefined);
     setName('');
     setSuggestion(null);
     setPickedLocation(null);
@@ -81,7 +85,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
     setEstimate(false);
   };
 
-  const lyricsReady = !lyricsFile || planReady(lyrics);
+  const filesReady = !audioRejection && !lyricsRejection && (!lyricsFile || planReady(lyrics));
   const kind = newProjectKind(!!audio, !!lyricsFile);
   const fallbackName = defaultProjectName(audio?.name, lyricsFile?.name);
   const projectName = name.trim() || fallbackName;
@@ -132,7 +136,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
   };
 
   const submit = async () => {
-    if (!desktopFiles || !location || !lyricsReady || busy) return;
+    if (!desktopFiles || !location || !filesReady || busy) return;
     if (step === 0) {
       setStep(1);
       return;
@@ -185,7 +189,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
       headline="新建工程"
       headerExtra={<DialogSteps steps={STEPS} current={step} />}
       submitText={step === 0 ? '下一步' : '新建'}
-      submitDisabled={!desktopFiles || !location || !lyricsReady}
+      submitDisabled={!desktopFiles || !location || !filesReady}
       busy={busy !== null}
       onSubmit={() => void submit()}
       onClose={props.onClose}
@@ -201,6 +205,10 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             icon="music_note"
             accept={AUDIO_FILE_ACCEPT}
             file={audio}
+            optional
+            disabled={busy !== null}
+            rejected={audioRejection}
+            onRejected={setAudioRejection}
             detail={formatBytes(audio?.size)}
             emptyText="拖入音频文件，也可稍后在工程设置中添加"
             rejectText={(file) => `“${file.name}”不是音频文件。`}
@@ -211,6 +219,10 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             icon="description"
             accept={LYRICS_FILE_ACCEPT}
             file={lyricsFile}
+            optional
+            disabled={busy !== null}
+            rejected={lyricsRejection}
+            onRejected={setLyricsRejection}
             detail={formatBytes(lyricsFile?.size)}
             emptyText="拖入歌词文件，也可稍后粘贴或导入"
             rejectText={(file) => `“${file.name}”不是可识别的歌词文本文件。`}

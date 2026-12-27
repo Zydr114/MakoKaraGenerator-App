@@ -86,6 +86,14 @@ async function chooseFile(name: string, label = '选择歌词文件') {
   });
 }
 
+async function dropFiles(...names: string[]) {
+  const data = new DataTransfer();
+  for (const name of names) data.items.add(new File(['test'], name));
+  const event = new Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'dataTransfer', { value: data });
+  await act(async () => { document.querySelector('.filebox')!.dispatchEvent(event); });
+}
+
 const field = (label: string) => [...document.querySelectorAll<HTMLElement>('.tf')].find((el) => el.querySelector('.lbl')?.textContent === label)!;
 const submit = () => document.querySelector<HTMLButtonElement>('.import-dialog .dfoot button.filled')!;
 
@@ -97,6 +105,27 @@ async function choose(text: string, label = '导入到') {
 }
 
 describe('导入歌词文件', () => {
+  it('拖错文件或一次拖入多份时禁止提交，继续用原文件也不能沿用替换目标', async () => {
+    const { command } = await mount();
+    await chooseFile('first.ttml');
+    await choose('替换「主歌词」');
+    await dropFiles('click.wav');
+    expect(submit().disabled).toBe(true);
+    expect(document.querySelector('.filebox-error [role="alert"]')?.textContent).toContain('原文件未更换');
+    await act(async () => submit().click());
+    expect(command).not.toHaveBeenCalled();
+    await act(async () => document.querySelector<HTMLButtonElement>('.filebox-error button')!.click());
+    expect(submit().textContent).toBe('新增 1 条歌词轨');
+    await choose('导入全部来源');
+    await dropFiles('second.ttml', 'third.txt');
+    expect(submit().disabled).toBe(true);
+    expect(assets.upload).toHaveBeenCalledTimes(1);
+    await dropFiles('next.ttml');
+    expect(submit().textContent).toBe('新增 2 条歌词轨');
+    await act(async () => submit().click());
+    expect(command.mock.calls[0]?.[0]).toMatchObject({ assetId: 'next.ttml', destination: { kind: 'allSources' } });
+  });
+
   it('文件自带时间时推荐保留原切分，换文件后清除手动拆分和估算', async () => {
     const { command } = await mount();
     await chooseFile('untouched.ttml');
@@ -137,6 +166,10 @@ describe('导入歌词文件', () => {
     expect(document.querySelector('button[aria-label="选择音频"]')).not.toBeNull();
     expect(document.querySelector('button[aria-label="选择歌词"]')).not.toBeNull();
     await chooseFile('first.txt', '选择歌词');
+    await dropFiles('wrong.txt');
+    expect(document.querySelector<HTMLButtonElement>('.new-project-dialog .dfoot .filled')!.disabled).toBe(true);
+    expect(document.querySelector('.filebox-error button')?.textContent).toBe('暂不添加');
+    await act(async () => document.querySelector<HTMLButtonElement>('.filebox-error button')!.click());
     await next();
     expect(field('拆分歌词元素').querySelector('.select-value')?.textContent).toContain('混合（推荐）');
     await act(async () => document.querySelector<HTMLButtonElement>('.switch-btn')!.click());

@@ -450,6 +450,13 @@
 .filebox.disabled {
   opacity: var(--disabled-opacity);
 }
+.filebox-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  overflow-wrap: anywhere;
+}
 .filebox-text {
   flex: 1;
   min-width: 0;

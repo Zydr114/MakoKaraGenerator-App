@@ -178,6 +178,28 @@ public sealed class V2SdkContractTests
     }
 
     [Fact]
+    public void 复用描边快照仍隔离可变参数并逐态输出()
+    {
+        var frame = Frame();
+        var target = frame.Geometry[0].WithRuby;
+        var output = new TextOutput(in frame, ["style.stroke"]);
+        var first = new StrokeValue(2, MaterialValue.Solid(ColorRgba.White));
+        StrokeValue[] buffer = [first];
+        output.SetStrokes(target, TextState.Unsung, buffer);
+        output.SetStrokes(target, TextState.Sung, first);
+        buffer[0] = new StrokeValue(4, MaterialValue.Solid(ColorRgba.White));
+        output.SetStrokes(target, TextState.Both, buffer);
+        output.SetStrokes(target, TextState.Sung);
+        var layers = output.Complete().Writes.Cast<TextWrite.Strokes>().Select(write => write.Layers).ToArray();
+        Assert.Equal(5, layers.Length);
+        Assert.Same(first, Assert.Single(layers[0]));
+        Assert.True(layers[0] == layers[1]);
+        Assert.Same(buffer[0], Assert.Single(layers[2]));
+        Assert.True(layers[2] == layers[3]);
+        Assert.Empty(layers[4]);
+    }
+
+    [Fact]
     public void 两态写入逐态展开且描边层数材质位置与扫字能力受检()
     {
         var frame = Frame(); var target = frame.Geometry[0].WithRuby;

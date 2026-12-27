@@ -200,6 +200,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   // 沿歌词移动指针时只更新提示栏，避免逐字重绘整条轨道。
   const [preview] = useState(() => new ObservableValue<number | undefined>(undefined));
   const [frozen, freeze] = useState<EditorLine | null>();
+  const expandingToken = useRef<HTMLElement | null>(null);
   const drag = useLyricDrag(state.lines, mode === 'edit' && !draft, active => freeze(active ? cutLine ?? null : undefined));
   const { index, mark, marked } = props;
 
@@ -1039,14 +1040,30 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         onContextMenu={handleContextMenu}
         onClickCapture={event => {
           drag.onClickCapture(event);
-          if (!draft || !(event.target instanceof Element) || event.target.closest('[data-split-controls], [data-cut], .stage-ghost-group')) return;
+          if (event.defaultPrevented || !(event.target instanceof Element)) return;
+          // 非当前行第一次点击后展开字距，原指针可能落到另一个词甚至切点上。
+          // 双击沿用第一次点中的词元。detail 由浏览器按系统双击设置提供。
+          const first = expandingToken.current;
+          expandingToken.current = null;
+          if (showCuts && !draft && event.detail === 1 && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+            expandingToken.current = event.target.closest<HTMLElement>('.stage-line:not(.has-cuts) .stage-tok.kind-content');
+          } else if (showCuts && !draft && event.detail === 2 && first && event.currentTarget.contains(first) &&
+              first.closest<HTMLElement>('[data-stage-line]')?.dataset.stageLine === selectedLineId && selectedLineId && first.dataset.tokenId) {
+            event.stopPropagation();
+            expandingToken.current = first;
+            handleTokenSelect({ lineId: selectedLineId, tokenId: first.dataset.tokenId });
+            handleTokenOpenRuby(selectedLineId, first.dataset.tokenId, first);
+            return;
+          }
+          if (!draft || event.target.closest('[data-split-controls], [data-cut], .stage-ghost-group')) return;
           const id = event.target.closest<HTMLElement>('[data-stage-line]')?.dataset.stageLine;
           if (!id) return;
           event.stopPropagation();
           if (id !== draft.source.line.id) onSelect({ lineId: id });
         }}
         onDoubleClickCapture={event => {
-          if (draft && !(event.target as Element).closest('.stage-ghost-group')) event.stopPropagation();
+          if (expandingToken.current || (draft && !(event.target as Element).closest('.stage-ghost-group'))) event.stopPropagation();
+          expandingToken.current = null;
         }}
         onWheel={() => {
           lastScrollTargetRef.current = null;

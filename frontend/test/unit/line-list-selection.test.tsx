@@ -100,6 +100,20 @@ describe('歌词编辑列表', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('.cut-entry')!.click());
     expect(runLine).toHaveBeenCalledWith('resplit', lines[1]);
   });
+  it('双击其他行时即使第二次落在刚展开的切点上，也为原词打开注音', async () => {
+    const { host, openRuby } = await mount('edit');
+    const token = host.querySelectorAll<HTMLElement>('.stage-tok')[3]!;
+    const click = (detail: number) => new MouseEvent('click', { detail, bubbles: true });
+    await act(async () => { token.querySelector('.st-base')!.dispatchEvent(click(1)); });
+    const gap = host.querySelector<HTMLButtonElement>('[data-stage-line="1"] .cut-gap')!;
+    await act(async () => {
+      gap.dispatchEvent(click(2));
+      gap.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
+    });
+    expect(openRuby).toHaveBeenCalledExactlyOnceWith('1', '1', token);
+    expect(host.querySelector('.cut-actions')).toBeNull();
+    expect(gap.getAttribute('aria-pressed')).toBe('true');
+  });
   it('原文和空白连续保留，方向键逐字移动，空格切换，局部撤回和 Esc 不改正文', async () => {
     const text = 'e\u0301  |好';
     const { host } = await mount('edit', [{ ...lines[0]!, text, tokens: [{ id: '0', lineId: '0', text }] }]);

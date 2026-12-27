@@ -1548,7 +1548,7 @@
 .cut-body > :first-child { min-width: 0; flex: 1; }
 .cut-count, .cut-entry { justify-content: center; min-width: 64px; gap: 5px; }
 .cut-count .ic, .cut-entry .ic { width: 16px; height: 16px; }
-.mode-edit .stage-line.has-cuts { align-items: start; }
+.mode-edit .stage-line.has-cuts { align-items: start; content-visibility: visible; }
 .mode-edit .has-cuts .stage-tokens { column-gap: 0; row-gap: 2px; }
 .lyrics-stage-shell.mode-edit .has-cuts .stage-tokens .stage-tok:is(.kind-content, .kind-ws, .kind-punct) {
   max-width: 100%;

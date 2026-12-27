@@ -1212,6 +1212,8 @@ public sealed class CursorDecoration : IPureVisualEffect<CursorDecorationData>
 
 使用 `Mesh.FragmentsPadded(inkBounds, sampleBounds, columns, rows, transforms, opacities)` 同步外扩外围顶点和 UV。采样框须包含原墨迹框，内部切分点不变。留边按样式选择，超出实际捕获范围的部分采样透明。参见[严格模式示例与对照步骤](sdk-v2-p9-manual.md)。
 
+留边使 UV 超出 0 到 1 时，渲染器会实际采样纹理，即使各片变换均为恒等也不会沿用原字绘制。动画静止阶段要逐像素保留原字，可跳过接管申请。已经获权时，应提交覆盖单位 UV 的完整白色恒等网格，例如非空墨迹框上的 `Mesh.Grid(inkBounds, 1, 1)`。
+
 ## 15. 图片与 SVG 资源
 
 ### 15.1 资源目录

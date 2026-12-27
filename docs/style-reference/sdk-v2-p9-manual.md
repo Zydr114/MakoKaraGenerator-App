@@ -61,4 +61,4 @@ public sealed class Bend : IPureKaraokeEffect, IPureVisualEffect
 4. 需要单独控制任意顶点和 UV 时，可将本地定长 Builder 的 `MoveToImmutable()` 结果传给 `new Mesh2D(vertices, indices)`。仅当 Count 等于 Capacity 时使用 `MoveToImmutable()`。非空三角形必须有效，坐标和 UV 转为单精度后仍须有限，顶点最多 65,535，索引最多 393,210。尽量在 `Declare` 中预建固定拓扑。
 5. 相同脚本输入应产生相同绘制命令。复查快门差异时分开比较同会话重复、同序跨会话和乱序请求，关闭快门作对照，记录后端、驱动和编码前像素。不要把单次 PNG 哈希差异直接归因于脚本。
 
-原 `Mesh.Fragments` 继续覆盖单位 UV。采样框等于墨迹框时两种调用产生相同网格。完整的恒等网格仍可沿用原字绘制。
+原 `Mesh.Fragments` 继续覆盖单位 UV。采样框等于墨迹框时两种调用产生相同网格。UV 超出 0 到 1 的留边网格会实际采样纹理。需要在静止段逐像素还原原字时，跳过接管申请，或为已获权的非空目标提交 `Mesh.Grid(r, 1, 1)`。

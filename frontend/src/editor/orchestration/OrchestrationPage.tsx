@@ -259,6 +259,9 @@ export function OrchestrationPage(props: {
   // 句子（G24）：本句微调与进入动画。有句子焦点、只选了一句时属性区显示这一句，画布上可以拖动它。
   const focusedId = view.lineFocus && view.lineIds?.length === 1 ? view.lineIds[0] : undefined;
   const focused = focusedId ? lines.find((l) => l.id === focusedId) : undefined;
+  // 同类对象间连续微调保留滚动，切换属性种类从标题和主要参数开始。
+  const inspectorKind = view.leadInStyleFocus ? 'leadInStyle' : selectedLeadIn ? 'leadIn' : view.selectedClipId ? 'clip'
+    : focused ? 'line' : view.lineFocus && range && range.count > 1 ? 'lines' : 'node';
   const presentation = view.linePresentation;
   const shown = focused && presentation?.branchId === view.branchId && presentation.lineId === focused.id ? presentation : undefined;
   const lineReady = store.lineReady(shown);
@@ -393,7 +396,7 @@ export function OrchestrationPage(props: {
       right={{
         label: '属性',
         content: (
-          <div className="orch-insp">
+          <div className="orch-insp" key={inspectorKind}>
             {view.leadInStyleFocus && program ? (
               <ProgramLeadInInspector
                 key={program.branchId}

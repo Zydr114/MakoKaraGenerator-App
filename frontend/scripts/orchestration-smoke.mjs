@@ -677,7 +677,7 @@ try {
   const frameMoved = await hash('.orchestration', String(rev));
   await undo(page);
   rev++;
-  await page.waitFor(atRevision(`clipRows().find((c) => c.id === '${clipId}')?.text === '副歌 第 2～3 句 → 单行居中'`), '撤销改目标容器', 10_000);
+  await page.waitFor(atRevision(`clipRows().find((c) => c.id === '${clipId}')?.text === '副歌 第 2～3 句 → 单行居中' && rows().find(r => r.selected)?.name === '单行居中'`), '撤销改目标容器，树与片段同步', 10_000);
   const frameMoveUndone = await hash('.orchestration', String(rev));
   check(
     moved.tree === '常规' && moved.snack && frameMoved !== frameAfterRange && frameMoveUndone === frameAfterRange,
@@ -690,13 +690,14 @@ try {
   rev++;
   await page.waitFor(atRevision(`!clipRows().some((c) => c.id === '${clipId}')`), '删除片段', 10_000);
   const deleted = await page.eval(
-    js(`return { unassigned: unassigned(), path: path(), tag: rangeTag(), snack: snack('已删除片段“副歌”，第 2～3 句回到默认容器'), newClip: enabled('为这几句新建片段', '.assign-range') };`),
+    js(`return { tree: rows().find(r => r.selected)?.name, unassigned: unassigned(), path: path(), tag: rangeTag(), snack: snack('已删除片段“副歌”，第 2～3 句回到默认容器'), newClip: enabled('为这几句新建片段', '.assign-range') };`),
   );
   const frameDeleted = await hash('.orchestration', String(rev));
   check(
-    deleted.unassigned === '未单独分配 2 句' && deleted.path === '主歌词 / 画面 / 常规' && deleted.tag.includes('已选第 2～3 句') && deleted.snack && deleted.newClip && frameDeleted !== frameAfterRange,
-    `删除片段：一条历史，第 2～3 句回到默认容器（${deleted.unassigned}），结构树选中常规，选中的句子保留，“为这几句新建片段”可用；帧变化`,
+    deleted.unassigned === '未单独分配 2 句' && deleted.tree === '常规' && deleted.path === '主歌词 / 已选句子' && deleted.tag.includes('已选第 2～3 句') && deleted.snack && deleted.newClip && frameDeleted !== frameAfterRange,
+    `删除片段：一条历史，第 2～3 句回到默认容器（${deleted.unassigned}），结构树选中${deleted.tree}，属性区显示${deleted.path}，“为这几句新建片段”可用；帧变化`,
   );
+  await snapshot(page, 'clip-deleted');
 
   // 已在片段里的句子不能新建：写明原因，按钮不可用
   await clickTimeline(page, 10.5, 'lines');
@@ -1137,6 +1138,9 @@ try {
     return hash('.orchestration', String(rev));
   };
   const leadStart = rev;
+  // 这一段测单句回退，结束前面保留的第 2～3 句歌词多选。
+  await clickTimeline(page, 1.5, 'lines');
+  await page.waitFor(js(`return path() === '主歌词 / 第 1 句';`), '选择前奏的目标句');
   const frameLeadBefore = await frameAt(0.3);
 
   // 默认样式入口与预设立即生效。
@@ -1148,6 +1152,7 @@ try {
   await ui.click(page, 'button', '渐进音量柱', { scope: '.lead-in-style' });
   rev++;
   await page.waitFor(atRevision(`selectText('动画模式') === '闪烁后连续扫色' && !!field('羽化比例')`), '应用渐进音量柱预设');
+  await page.eval(`document.querySelector('.orch-insp').scrollTop = 9999`);
   await ui.click(page, 'button', '添加前奏', { scope: '.lead-in-list' });
   await ui.waitDialog(page, '添加前奏');
   const leadPrefill = await page.eval(js(`return { target: selectText('目标句', '@dialog'), seconds: fieldValue('时长', '@dialog') };`));
@@ -1169,6 +1174,16 @@ try {
   check(await page.eval(js(`return !status().includes('前奏放不下');`)), '修正时长并成功添加后，状态栏没有遗留前奏冲突');
   await snapshot(page, 'lead-in-recovered');
   const addedLeadIn = await page.eval(js(`return { row: leadInRows()[0], panel: panels()[1]?.text };`));
+  check(await page.eval(`document.querySelector('.orch-insp').scrollTop === 0`), '从滚到底的默认样式切换到前奏，首先显示目标句和时长');
+  await undo(page);
+  rev++;
+  await page.waitFor(atRevision(`leadInRows().length === 0 && path() === '主歌词 / 第 1 句'`), '撤销前奏回到对应句子', 10_000);
+  await snapshot(page, 'lead-in-undo');
+  await ui.click(page, 'button', '重做', { scope: '.app-bar' });
+  rev++;
+  await page.waitFor(atRevision(`leadInRows().length === 1 && path() === '主歌词 / 前奏 / 第 1 句' && fieldValue('时长') === '0.4'`), '重做前奏恢复属性', 10_000);
+  check(true, '撤销前奏显示目标句，重做恢复同一条前奏与时长');
+  await snapshot(page, 'lead-in-redo');
   const frameLeadAfter = await frameAt(0.3);
   // 前奏轨：先选别的，再点前奏轨上的这一段
   await clickRow(page, '画面');
@@ -1317,6 +1332,8 @@ try {
   });
   rev++;
   await page.waitFor(atRevision(`snack('已移动第 2 句')`), '拖动第 2 句', 10_000);
+  // 提交回执早于新修订的单句展示。等编辑器重新可用，仍独立核对最终位移。
+  await page.waitFor(atRevision(`!!field('X 偏移', '.line-transform') && !__ui.disabled(field('X 偏移', '.line-transform'))`), '拖动后的单句属性更新', 10_000);
   const lineDragged = await page.eval(js(`return { x: Number(fieldValue('X 偏移', '.line-transform')), y: Number(fieldValue('Y 偏移', '.line-transform')), path: path() };`));
   const expectLineX = (60 / lineBox.w) * 100;
   check(
@@ -1326,7 +1343,7 @@ try {
   await snapshot(page, 'line');
 
   // 连续撤销回到开始时的修订与帧
-  const leadSteps = rev - leadStart;
+  const leadSteps = rev - leadStart - 2; // 核对前奏时的撤销和重做各增加一次修订，不增加历史项。
   for (let i = 0; i < leadSteps; i++) {
     await undo(page);
     rev++;

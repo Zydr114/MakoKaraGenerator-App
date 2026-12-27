@@ -502,16 +502,18 @@ describe('快速布局（G18）', () => {
     store.select('node/s2');
     expect(store.state).toMatchObject({ lineIds: ['l2', 'l5'], lineAnchor: 'l5', selectedId: 'node/s2' });
     store.selectClip(clip.id);
-    control.clips = [{ ...clip, lineIds: ['l3', 'l4'] }];
+    control.clips = [{ ...clip, lineIds: ['l3', 'l4'], containerId: 'branch/primary/display/regular' }];
     store.reload();
     await tick();
     expect(store.state.lineIds).toEqual(['l3', 'l4']);
+    expect(store.state.selectedId).toBe('branch/primary/display/regular');
     for (const clips of [[], [clip]]) {
       control.clips = clips;
       store.reload();
       await tick();
       expect(store.state.selectedClipId).toBeUndefined();
-      expect(store.state).toMatchObject({ lineIds: ['l2', 'l5'], lineAnchor: 'l5' });
+      expect(store.state.selectedId).toBe('node/double');
+      expect(store.state).toMatchObject({ lineIds: ['l2', 'l5'], lineAnchor: 'l5', lineFocus: true });
       store.openLayout();
       expect(store.state.layoutTarget?.selectedIds).toEqual(['l2', 'l5']);
       store.endLayoutPreview();
@@ -1315,10 +1317,44 @@ describe('前奏与句子（G23、G24）', () => {
     expect(commands[2]).toEqual({ type: 'orchestration.deleteLeadInAndExclude', branchId: 'primary', leadInId: 'lead-in/fixed' });
     expect(store.state.selectedLeadInId).toBeUndefined();
     expect(store.state.lineIds).toEqual(['l1']);
+    expect(store.state.lineFocus).toBe(true);
 
     control.reject = 'LeadInTimeConflict';
     const failed = await store.createLeadIn('primary', { targetLineId: 'l2', durationUs: '9000000' });
     expect(failed).toEqual({ result: 'failed', error: `操作被拒绝：${leadInFailureText('LeadInTimeConflict')}` });
+    store.dispose();
+  });
+
+  it.each(['保持', '改选句子', '改选同一句', '点节点', '换目标', '换面板', '原有多选'])('撤销前奏后聚焦原句，重做不抢新选择 · %s', async (action) => {
+    const { store, control, commands } = setup();
+    const item = leadIn('lead-in/a', 'l1');
+    control.leadIns = [item];
+    store.reload();
+    await tick();
+    store.select('node/s2');
+    if (action === '原有多选') store.selectLines(['l2', 'l3'], false);
+    store.selectLeadIn(item.id);
+    control.leadIns = [];
+    store.reload();
+    await tick();
+    const original = action === '原有多选' ? ['l2', 'l3'] : ['l1'];
+    expect(store.state).toMatchObject({ lineFocus: true, lineIds: original });
+    expect(store.state.selectedLeadInId).toBeUndefined();
+    if (action === '改选句子') store.clickLine('l2', false);
+    if (action === '改选同一句') store.clickLine('l1', false);
+    if (action === '点节点') store.select('node/s1');
+    if (action === '换面板') store.showPanel('clips');
+    control.leadIns = [action === '换目标' ? { ...item, targetLineId: 'l3' } : item];
+    store.reload();
+    await tick();
+    if (action === '保持') {
+      expect(store.state.selectedLeadInId).toBe(item.id);
+      expect(store.state.lineFocus).toBeUndefined();
+    } else {
+      expect(store.state.selectedLeadInId).toBeUndefined();
+      expect(store.state.lineIds).toEqual(action === '改选句子' ? ['l2'] : original);
+    }
+    expect(commands).toHaveLength(0);
     store.dispose();
   });
 

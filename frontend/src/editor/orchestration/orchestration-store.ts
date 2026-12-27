@@ -204,6 +204,8 @@ export class OrchestrationStore {
   private readonly randomId: () => string;
   private disposed = false;
   private lastCursor: EditorSession['navigationCursor'] | EditorSession['navigationRange'];
+  /** 前奏被撤销后暂看目标句。只在同一份选区下恢复同一条前奏。 */
+  private missingLeadIn: { id: string; lineIds: string[] } | undefined;
 
   constructor(
     private readonly client: MakoClient,
@@ -923,16 +925,23 @@ export class OrchestrationStore {
       const keep = selectedId !== undefined && model.byId.has(selectedId);
       const program = model.programByBranch.get(branchId);
       const clip = program?.clips?.find(c => c.id === selectedClipId);
-      const leadIn = program?.leadIns?.find(l => l.id === selectedLeadInId);
+      const previous = this.missingLeadIn;
+      this.missingLeadIn = undefined;
+      const restore = previous && this.state.lineFocus && this.state.panel === 'leadIns'
+        && this.state.lineIds === previous.lineIds
+        ? program?.leadIns?.find(l => l.id === previous.id && l.targetLineId === previous.lineIds[0])
+        : undefined;
+      const leadIn = restore ?? program?.leadIns?.find(l => l.id === selectedLeadInId);
       const members = clip?.lineIds ?? (leadIn && [leadIn.targetLineId]);
       const ids = members && lineRange(this.session.linesOf(branchId), members)?.lineIds;
       const changed = members && (ids?.length !== this.state.lineIds?.length || ids?.some((id, i) => id !== this.state.lineIds?.[i]));
       this.patch({
         status: 'ready',
         model,
-        selectedId: keep ? selectedId : program?.defaultContainerId,
+        selectedId: clip?.containerId ?? (keep && !selectedClipId ? selectedId : program?.defaultContainerId),
         selectedClipId: clip?.id,
         selectedLeadInId: leadIn?.id,
+        ...(restore ? { lineFocus: undefined } : {}),
         ...(changed ? { lineIds: ids, lineAnchor: ids?.[0] } : {}),
       });
       this.followDefault(model);
@@ -973,8 +982,14 @@ export class OrchestrationStore {
     const range = this.session.navigationRange;
     const leaving = (this.state.selectedClipId && 'selectedClipId' in partial && !partial.selectedClipId)
       || (this.state.selectedLeadInId && 'selectedLeadInId' in partial && !partial.selectedLeadInId);
-    if (leaving && !('lineIds' in partial) && range?.branchId === this.state.branchId) {
-      partial = { ...partial, ...this.lyricRange(range) };
+    if (leaving && !('lineIds' in partial)) {
+      if (range?.branchId === this.state.branchId) {
+        const original = this.lyricRange(range);
+        partial = { lineFocus: !!original.lineIds, ...partial, ...original };
+      } else if (this.state.selectedLeadInId && !('lineFocus' in partial) && this.state.lineIds?.length === 1) {
+        this.missingLeadIn = { id: this.state.selectedLeadInId, lineIds: this.state.lineIds };
+        partial = { ...partial, lineFocus: true };
+      }
     }
     const next: Record<string, unknown> = { ...this.state$.get() };
     for (const [k, v] of Object.entries(partial)) {

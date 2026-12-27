@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.125.0**、API 合同 **1.75.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 116 个路径、131 个显式方法、104 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.126.0**、API 合同 **1.77.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 116 个路径、131 个显式方法、105 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -84,11 +84,11 @@
 }
 ```
 
-实际字段按 `type` 的 OpenAPI 分支发送。当前 104 个命令包括：
+实际字段按 `type` 的 OpenAPI 分支发送。当前 105 个命令包括：
 
 - 歌词正文、行、来源、元素拆合/重排、TTML/ruby segment 时间轴；
 - token/line 打点、清除、微调、平移和批量时间；
-- composition 画布/帧率/底色/输出时长/音频背景，媒体背景 set/clear/fit/playback；
+- composition 画布/帧率/底色/运动模糊/输出时长/音频背景，媒体背景 set/clear/fit/playback；
 - `project.applyEdits` 原子候选编辑；
 - `styles.patch`/`styles.restore`；
 - `performers.add/update/reorder/remove` 和 `lyrics.setPerformers`；
@@ -97,6 +97,8 @@
 - `audio.replaceAsset`/`audio.clear`、`project.rename`、分析 apply/clear。
 
 命令成功回执带新修订和 changeSet；完整 changeSet 超过预算时返回 `requiresFullRefresh:true`，前端必须重新 GET 相关读模型。错误响应解析 `code`、可选 `failureCode` 和 `field`，不要按 `message` 分支。
+
+编辑运动模糊时先从 `settings.motionBlur` 读取完整快门。把四项参数一起提交，例如 `{"type":"composition.setMotionBlur","motionBlur":{"enabled":true,"shutterAngle":180,"sampleCount":8,"samplePattern":"Uniform"}}`。用新修订刷新预览。若只想改变一次导出，在创建导出任务时提供顶层 `motionBlur` 对象，省略或传 `null` 就继承工程。新任务在 `exportInput.motionBlur` 回显实际快门。
 
 ### 4.1 制作与批量生成前奏
 

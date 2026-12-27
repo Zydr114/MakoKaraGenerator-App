@@ -9,16 +9,30 @@
   --gap: 8px;
   --control: 32px;
   --control-sm: 28px;
+  --target-min: 24px;
   --radius-panel: 16px;
   --radius-row: 12px;
   --radius-field: 8px;
   --radius-tag: 6px;
   --radius-dialog: 28px;
 
+  /* 6 档语义字号阶梯（11 / 12 / 13 / 14 / 16 / 20） */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
   --fs: 13px;
-  --fs-sm: 12.5px;
   --fs-lg: 14px;
-  --fs-title: 18px;
+  --fs-title: 16px;
+  --fs-dialog: 20px;
+
+  /* 3 档标准字重 */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+
+  /* 配套行高 */
+  --lh-tight: 1.25;
+  --lh-normal: 1.45;
+  --lh-relaxed: 1.55;
   --font: 'Roboto Flex', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Source Han Sans CN', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   --font-ja: 'Roboto Flex', 'Noto Sans JP Variable', 'Noto Sans SC Variable', 'Noto Sans CJK JP', 'Source Han Sans JP', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
   --font-mono: 'Maple Mono', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Cascadia Mono', 'JetBrains Mono', ui-monospace, monospace;
@@ -32,14 +46,54 @@
   --wipe-on: var(--tertiary);
   --wipe-off: var(--on-surface);
 
-  /* 状态层：悬停时叠 8% 的当前文字色 */
+  /* 状态层、焦点环与动效时长令牌 */
   --hover: linear-gradient(color-mix(in srgb, currentColor 8%, transparent) 0 0);
   --press: linear-gradient(color-mix(in srgb, currentColor 12%, transparent) 0 0);
-  --focus-ring: 0 0 0 2px var(--panel), 0 0 0 4px var(--primary);
+  --focus-ring: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent);
+  --disabled-opacity: 0.38;
+  --dur-fast: 80ms;
+  --dur-base: 120ms;
+  --dur-slow: 180ms;
 
   --scrim: rgba(0, 0, 0, 0.32);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.1);
   --shadow-menu: 0 1px 2px rgba(0, 0, 0, 0.14), 0 3px 10px rgba(0, 0, 0, 0.12);
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 28%);
+  --shadow-badge: 0 2px 8px rgba(0, 0, 0, 0.24);
+  --shadow-sticky-soft: 4px 0 10px rgba(0, 0, 0, 0.06);
+  --shadow-sticky-strong: 6px 0 10px -6px rgba(0, 0, 0, 0.35);
+
+  /* 语法高亮：映射至 scheme.ts 动态角色（随种子色、明暗与强度联动） */
+  --mk-code-keyword: var(--code-keyword);
+  --mk-code-string: var(--code-string);
+  --mk-code-comment: var(--code-comment);
+  --mk-code-number: var(--code-number);
+  --mk-code-type: var(--code-type);
+  --mk-code-definition: var(--code-definition);
+  --mk-code-meta: var(--code-meta);
+  --mk-code-builtin: var(--code-builtin);
+
+  /* 画布叠加层与调试图例：叠加在任意明暗视频画面上，固定高可见度亮色与暗边投影 */
+  --overlay-shadow: drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
+  --overlay-halo: rgb(0 0 0 / 0.75);
+  --overlay-ink: rgb(255 255 255);
+  --overlay-blue: rgb(79 195 247);
+  --overlay-warn: rgb(255 213 79);
+  --overlay-green: rgb(174 234 0);
+  --overlay-error: rgb(255 82 82);
+  --overlay-error-text: rgb(255 138 128);
+  --overlay-ruby: rgb(206 147 216);
+  --overlay-effect: rgb(255 171 64);
+
+  /* 媒体覆层：叠加在视频/封面之上，保持稳定高对比度 */
+  --on-media: #fff;
+  --on-media-muted: rgba(255, 255, 255, 0.78);
+  --on-media-surface: rgba(255, 255, 255, 0.16);
+  --on-media-surface-hover: rgba(255, 255, 255, 0.28);
+  --media-scrim-strong: rgba(0, 0, 0, 0.78);
+  --media-scrim-play: rgba(0, 0, 0, 0.58);
+  --media-focus-ring: 0 0 0 2px var(--media-scrim-strong), 0 0 0 4px var(--on-media);
 }
 
 :root[data-mode='dark'] {
@@ -47,6 +101,10 @@
   --scrim: rgba(0, 0, 0, 0.5);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
   --shadow-menu: 0 1px 3px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.35);
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 55%);
+  --shadow-badge: 0 2px 10px rgba(0, 0, 0, 0.52);
+  --shadow-sticky-soft: 4px 0 12px rgba(0, 0, 0, 0.28);
+  --shadow-sticky-strong: 6px 0 12px -6px rgba(0, 0, 0, 0.65);
 }
 
 .stage-zone {
@@ -55,6 +113,8 @@
   --accent: var(--tertiary);
   --on-accent: var(--on-tertiary);
   --field: var(--stage-high);
+  --focus-ring: 0 0 0 2px var(--stage), 0 0 0 4px var(--accent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent);
   background: var(--stage);
   color: var(--stage-ink);
 }

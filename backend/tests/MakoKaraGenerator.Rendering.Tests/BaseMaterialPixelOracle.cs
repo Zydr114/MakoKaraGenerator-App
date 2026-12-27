@@ -67,7 +67,7 @@ internal static class BaseMaterialPixelOracle
         {
             Assert.InRange(factor, 0, 1);
             for (int offset = 0; offset < expected.Length; offset += 4)
-                for (int channel = 0; channel < 3; channel++) expected[offset + channel] = Quantize(expected[offset + channel] * factor);
+                for (int channel = 0; channel < 3; channel++) expected[offset + channel] = Quantize(SkiaTestReadback.ScaleLight(expected[offset + channel], expected[offset + 3], factor));
         }
         return expected;
 
@@ -97,9 +97,9 @@ internal static class BaseMaterialPixelOracle
         {
             double coverage = raw[offset + 3] / 255d;
             double alpha = coverage * 160;
-            color[offset] = Quantize(alpha * (204 / 255d) * amount * opacity);
-            color[offset + 1] = Quantize(alpha * (128 / 255d) * amount * opacity);
-            color[offset + 2] = Quantize(alpha * (51 / 255d) * amount * opacity);
+            color[offset] = Quantize(alpha * SkiaTestReadback.Encode(SkiaTestReadback.Decode(204 / 255d) * amount) * opacity);
+            color[offset + 1] = Quantize(alpha * SkiaTestReadback.Encode(SkiaTestReadback.Decode(128 / 255d) * amount) * opacity);
+            color[offset + 2] = Quantize(alpha * SkiaTestReadback.Encode(SkiaTestReadback.Decode(51 / 255d) * amount) * opacity);
             color[offset + 3] = Quantize(alpha * opacity);
         }
         return color;
@@ -110,8 +110,15 @@ internal static class BaseMaterialPixelOracle
         for (int offset = 0; offset < below.Length; offset += 4)
         {
             double inverse = 1 - above[offset + 3] / 255d;
-            for (int channel = 0; channel < 4; channel++)
-                below[offset + channel] = Quantize(above[offset + channel] + below[offset + channel] * inverse);
+            double alpha = above[offset + 3] + below[offset + 3] * inverse;
+            if (alpha == 0) continue;
+            for (int channel = 0; channel < 3; channel++)
+            {
+                double Linear(byte[] pixels) => pixels[offset + 3] == 0 ? 0
+                    : pixels[offset + 3] * SkiaTestReadback.Decode((double)pixels[offset + channel] / pixels[offset + 3]);
+                below[offset + channel] = Quantize(alpha * SkiaTestReadback.Encode((Linear(above) + Linear(below) * inverse) / alpha));
+            }
+            below[offset + 3] = Quantize(alpha);
         }
     }
     internal static int MaximumAlpha(byte[] pixels)
@@ -123,15 +130,7 @@ internal static class BaseMaterialPixelOracle
     internal static void Compare(byte[] expected, RenderFrame actual, int tolerance = 2)
     {
         Assert.Equal(actual.Width * 4, actual.Stride); Assert.Equal(expected.Length, actual.PixelMemory.Length);
-        int maximum = 0, worst = 0, different = 0;
-        for (int offset = 0; offset < expected.Length; offset++)
-        {
-            int delta = Math.Abs(expected[offset] - actual.PixelMemory.Span[offset]);
-            if (delta > tolerance) different++;
-            if (delta > maximum) { maximum = delta; worst = offset; }
-        }
-        int pixel = worst / 4 * 4;
-        Assert.True(maximum <= tolerance, $"raw-geometry/CPU-color oracle: max={maximum}, channels={different}, x={pixel % actual.Stride / 4}, y={pixel / actual.Stride}, expected BGRA={string.Join(',', expected.AsSpan(pixel, 4).ToArray())}, actual BGRA={string.Join(',', actual.PixelMemory.Span.Slice(pixel, 4).ToArray())}");
+        SkiaTestReadback.AssertComposite(expected, actual.PixelMemory.ToArray(), tolerance);
     }
     internal static void Compare(byte[] expected, byte[] actual, int width, int tolerance = 2)
     {

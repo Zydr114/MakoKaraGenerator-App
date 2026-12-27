@@ -12,9 +12,9 @@ public sealed partial class SkiaRenderPipeline
     internal sealed record SceneDrawItem(string NodeId, SceneLineSample? Line, SceneTextMarkSample? Mark);
     // Each part capture selects from the same immutable scene tree.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SceneFrame, CaptureSceneIndex> CaptureIndices = new();
-    private sealed class CaptureSceneIndex(SceneFrame frame)
+    private sealed class CaptureSceneIndex(SceneFrame frame, PreparedRenderFrame? prepared = null)
     {
-        internal readonly SceneDrawItem[] Items = DrawItems(frame).ToArray();
+        internal readonly SceneDrawItem[] Items = OrderScenePlanes(DrawItems(frame).ToArray(), prepared);
         internal readonly Dictionary<string, SceneElementFrame> Nodes = frame.Elements.ToDictionary(item => item.Id, StringComparer.Ordinal);
     }
 
@@ -39,7 +39,7 @@ public sealed partial class SkiaRenderPipeline
             throw new PreparedFrameException("UnsupportedCaptureChannel", "捕获来源或目标区域无效；背景和包图片由独立生产器提供。");
         recipe = BoundCaptureRecipe(target, recipe);
         var frame = request.PreparedFrame?.HierarchyScene ?? _geometry.GetSceneFrame(request.Project, request.TimeUs, request.LayoutLineId);
-        var selected = SelectCaptureItems(frame, target, recipe);
+        var selected = SelectCaptureItems(frame, target, recipe, request.PreparedFrame);
         if (source == GraphInputSource.TargetColor) RejectRawMaterialColor(request, target, selected);
         if (source == GraphInputSource.TargetColor && request.PreparedFrame is { GroupOpacities.IsEmpty: false } prepared)
         {
@@ -74,9 +74,10 @@ public sealed partial class SkiaRenderPipeline
                 }
             });
     }
-    private static ImmutableArray<SceneDrawItem> SelectCaptureItems(SceneFrame frame, SceneCaptureTarget target, SceneCaptureRecipe recipe)
+    private static ImmutableArray<SceneDrawItem> SelectCaptureItems(SceneFrame frame, SceneCaptureTarget target, SceneCaptureRecipe recipe,
+        PreparedRenderFrame? prepared = null)
     {
-        var index = CaptureIndices.GetValue(frame, static scene => new(scene));
+        var index = SceneIndex(frame, prepared);
         var items = index.Items; var nodes = index.Nodes;
         bool Inside(string id, string ancestor)
         {

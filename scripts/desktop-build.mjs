@@ -34,7 +34,7 @@ async function step(command, args, cwd, env = process.env, spawnOptions = {}) {
 export async function nativeSources(root) {
   const { stdout } = await execute(
     'git',
-    ['ls-files', '-co', '--exclude-standard', '--', 'native/gpu-preview', 'native/shm-preview', 'native/skia'],
+    ['ls-files', '-co', '--exclude-standard', '--', 'native/gpu-preview', 'native/gpu-export', 'native/shm-preview', 'native/skia'],
     { cwd: root },
   );
   const files = [...new Set(stdout.trim().split(/\r?\n/).filter(Boolean))].sort();
@@ -99,6 +99,22 @@ export async function buildDesktopNative(root) {
     if (!inside(root, headers)) throw new Error('Native headers escaped App');
     await step('bash', ['native/gpu-preview/build.sh'], root, { ...process.env, VULKAN_INCLUDE_DIR: headers });
     await step('bash', ['native/shm-preview/build.sh'], root);
+    // Linux 零拷贝硬件导出桥接（缺 libav/libva 开发头文件时允许跳过，除非 MAKO_REQUIRE_GPU_EXPORT=1；编译错误不静默跳过）。
+    let hasGpuExport = false;
+    let gpuExportDepsOk = false;
+    try {
+      await execute('pkg-config', ['--exists', 'libavformat', 'libavcodec', 'libavutil', 'libva', 'libva-drm', 'libdrm'], { cwd: root });
+      gpuExportDepsOk = true;
+    } catch {
+      if (process.env.MAKO_REQUIRE_GPU_EXPORT === '1') {
+        throw new Error('Required native/gpu-export pkg-config dependencies (libavformat, libavcodec, libavutil, libva, libva-drm, libdrm) are missing.');
+      }
+      console.log('[desktop-build] Skipping optional native/gpu-export (libav/libva dev headers unavailable).');
+    }
+    if (gpuExportDepsOk) {
+      await step('bash', ['native/gpu-export/build.sh'], root, { ...process.env, VULKAN_INCLUDE_DIR: headers });
+      hasGpuExport = true;
+    }
     if (JSON.stringify(await nativeSources(root)) !== JSON.stringify(sourceInputs)) {
       throw new Error('Native source changed during build; preserve output and rebuild from a stable slice');
     }
@@ -108,12 +124,28 @@ export async function buildDesktopNative(root) {
       'gpu_preview_broker.node': join(root, 'native/gpu-preview/build/gpu_preview_broker.node'),
       'shm_bridge.node': join(root, 'native/shm-preview/build/shm_bridge.node'),
     };
+    if (hasGpuExport) {
+      artifacts['libmako_gpu_export.so'] = join(root, 'native/gpu-export/build/libmako_gpu_export.so');
+    }
     for (const file of Object.values(artifacts)) {
       if (!inside(root, await realpath(file))) throw new Error('Native artifact escaped App');
     }
     await linuxSymbols(artifacts['libSkiaSharp.so'], ['gr_mako_direct_context_flush_surface_vk_state', 'sk_mako_surface_get_vk_image_info']);
     await linuxSymbols(artifacts['libmako_gpu_preview.so'], ['mkg_gpu_pool_create_borrowed', 'mkg_gpu_pool_consumer_released']);
     await linuxSymbols(artifacts['shm_bridge.node'], ['napi_register_module_v1']);
+    if (hasGpuExport) {
+      await linuxSymbols(artifacts['libmako_gpu_export.so'], [
+        'mkg_gpu_export_abi_version',
+        'mkg_gpu_export_create_multi',
+        'mkg_gpu_export_acquire_lane_slot',
+        'mkg_gpu_export_copy_lane_slot',
+        'mkg_gpu_export_enqueue_frame',
+        'mkg_gpu_export_release_lane_slot',
+        'mkg_gpu_export_cancel',
+        'mkg_gpu_export_finish',
+        'mkg_gpu_export_destroy',
+      ]);
+    }
   } else if (process.platform === 'win32') {
     // Windows uses official SkiaSharp.NativeAssets.Win32 + MSVC zero-import-library shm_bridge.node.
     const builtShmAddon = buildShmBridge(join(root, 'native/shm-preview'));
@@ -139,8 +171,8 @@ export async function buildDesktopNative(root) {
 
   const { stdout: sourceCommit } = await execute('git', ['rev-parse', 'HEAD'], { cwd: root });
   const gitStatusArgs = process.platform === 'win32'
-    ? ['-c', 'core.filemode=false', 'status', '--porcelain', '--', 'native/gpu-preview', 'native/shm-preview', 'native/skia']
-    : ['status', '--porcelain', '--', 'native/gpu-preview', 'native/shm-preview', 'native/skia'];
+    ? ['-c', 'core.filemode=false', 'status', '--porcelain', '--', 'native/gpu-preview', 'native/gpu-export', 'native/shm-preview', 'native/skia']
+    : ['status', '--porcelain', '--', 'native/gpu-preview', 'native/gpu-export', 'native/shm-preview', 'native/skia'];
   const { stdout: dirty } = await execute('git', gitStatusArgs, { cwd: root });
   return { platform: rid, sourceInputs, sourceCommit: sourceCommit.trim(), sourceDirty: !!dirty.trim(), artifacts };
 }

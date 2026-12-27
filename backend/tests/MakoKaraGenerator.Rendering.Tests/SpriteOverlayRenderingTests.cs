@@ -18,6 +18,29 @@ public sealed class SpriteOverlayRenderingTests
         using SKPaint paint = new() { Color = new(20, 40, 240, 255) }; canvas.DrawRect(4, 0, 4, 4, paint);
         return SKImage.FromBitmap(bitmap);
     }
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 贴图网格采样归一坐标并保留纹理透明度(bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        using var device = BaseMaterialRuntimeTests.Device(gpu);
+        using var image = Atlas();
+        using var input = SkiaGraphSurface.Borrow(image, new(new(0, 0, 8, 4), GraphCoordinateSpace.Canvas, SceneMatrix.Identity, 1, 1), ShaderSurfaceKind.Color);
+        using SceneImageEffectResources resources = new([], null, [], null, [KeyValuePair.Create(Handle, input)]);
+        using SkiaRenderPipeline renderer = new(null, null, null, resources, false, device, false);
+        var snapshot = VisualTestFixture.Snapshot();
+        PreparedRenderFrame basis = new(snapshot, 18_001, Fx.OutputMode.Transparent, VisualTestFixture.Target(snapshot), renderer.GetSceneFrame(snapshot, 18_001), []);
+        Fx.V2.VisualOutput output = new(new("fx"), [Fx.V2.CapabilityNames.VisualsMesh2D],
+            [new(new("mesh"), Fx.V2.VisualPrimitiveKind.Mesh2D, Fx.V2.VisualLayer.AboveText, 4, Handle)],
+            new Fx.ResourceCatalog("sprites", Handle.Identity.Revision, [], [], ["atlas.png"]));
+        output.DrawMesh2D(new("mesh"), Fx.V2.Mesh.Grid(new(10, 10, 90, 50), 1, 1));
+        var prepared = basis.WithOverlayOutput(output.Complete(), []);
+        using var frame = renderer.Render(RenderRequest.At(snapshot, basis.TimeUs) with { PreparedFrame = prepared, TransparentBackground = true });
+        Assert.True(frame.TryGetPixel(20, 30, out var left)); Assert.Equal(128, left.Alpha); Assert.InRange(left.Red, 198, 202);
+        Assert.True(frame.TryGetPixel(80, 30, out var right)); Assert.Equal(255, right.Alpha); Assert.InRange(right.Blue, 238, 242);
+    }
+
     [Theory]
     [InlineData(320, 180)] [InlineData(640, 360)] [InlineData(640, 180)]
     public void 裁片旋转镜像与图片和Tint透明度各乘一次且三种密度一致(int width, int height)
@@ -38,14 +61,14 @@ public sealed class SpriteOverlayRenderingTests
         using (SKCanvas canvas = new(expected))
         {
             canvas.Scale((float)target.ScaleXOf(snapshot.Composition), (float)target.ScaleYOf(snapshot.Composition));
-            using SKPaint paint = new() { IsAntialias = true, Color = new(100, 100, 25, 64) }; canvas.DrawRect(new(40, 20, 80, 40), paint);
+            using SKPaint paint = new() { IsAntialias = true, Color = new(146, 100, 34, 64) }; canvas.DrawRect(new(40, 20, 80, 40), paint);
             paint.Color = new(20, 40, 240, 255); canvas.DrawRect(new(100, 20, 120, 40), paint); canvas.DrawRect(new(140, 20, 160, 40), paint);
         }
         Marshal.Copy(expected.GetPixels(), expectedBytes, 0, expectedBytes.Length); var actualBytes = frame.PixelMemory.ToArray();
         for (int index = 0; index < expectedBytes.Length; index++)
             if (index % 4 == 3) Assert.Equal(expectedBytes[index], actualBytes[index]);
             else Assert.InRange(Math.Abs(expectedBytes[index] - actualBytes[index]), 0, 2);
-        Pixel(60, 30, 100, 100, 25, 64); Pixel(110, 30, 20, 40, 240, 255); Pixel(150, 30, 20, 40, 240, 255); Pixel(35, 30, 0, 0, 0, 0);
+        Pixel(60, 30, 146, 100, 34, 64); Pixel(110, 30, 20, 40, 240, 255); Pixel(150, 30, 20, 40, 240, 255); Pixel(35, 30, 0, 0, 0, 0);
         void Pixel(int x, int y, int red, int green, int blue, int alpha)
         {
             Assert.True(frame.TryGetPixel((int)(x * target.ScaleXOf(snapshot.Composition)), (int)(y * target.ScaleYOf(snapshot.Composition)), out var pixel));

@@ -3,7 +3,8 @@
 // 两者都归一成 EditorLine；没有的字段为 undefined，界面据此隐藏，不猜测。
 
 import type { EditableLyricLine, LyricLine, RubyAnnotation, TimingStatus } from '../../protocol';
-import { fromLyricTime } from './time';
+import { formatEditableTime, fromLyricTime } from './time';
+import { graphemes } from './token-segments';
 
 export interface EditorToken {
   id: string;
@@ -67,6 +68,33 @@ export function fromEditableLine(line: EditableLyricLine): EditorLine {
 
 export function isTimed(item: { startUs?: number; endUs?: number }): item is { startUs: number; endUs: number } {
   return item.startUs !== undefined && item.endUs !== undefined;
+}
+
+/** 仅在手动修改端点时核对本句已知边界。展示可用的精确值，不裁剪输入、不移动相邻字。 */
+export function timeEditProblem(line: EditorLine, tokenId: string | undefined, start: number, end: number): string | undefined {
+  const index = tokenId === undefined ? -1 : line.tokens.findIndex(t => t.id === tokenId);
+  if (tokenId !== undefined) {
+    if (index < 0) return '原来的字已不存在，请重新选择';
+    if (!isTimed(line) || line.startUs < 0 || line.endUs <= line.startUs) return '请先点行号填写本句起止时间';
+    if (start < line.startUs) return `起点不能早于本句起点 ${formatEditableTime(line.startUs)}`;
+    if (end > line.endUs) return `终点不能晚于本句终点 ${formatEditableTime(line.endUs)}`;
+  }
+  for (const [i, other] of line.tokens.entries()) {
+    if (i === index || !isTimed(other) || other.startUs < 0 || other.endUs <= other.startUs) continue;
+    const label = () => {
+      const chars = graphemes(other.text.trim());
+      return chars.length ? `「${chars.slice(0, 6).join('')}${chars.length > 6 ? '…' : ''}」` : `第 ${i + 1} 个空白`;
+    };
+    if (index < 0) {
+      if (start > other.startUs) return `起点不能晚于${label()}的 ${formatEditableTime(other.startUs)}`;
+      if (end < other.endUs) return `终点不能早于${label()}的 ${formatEditableTime(other.endUs)}`;
+    } else if (i < index && start < other.endUs) {
+      return `起点不能早于${label()}的终点 ${formatEditableTime(other.endUs)}`;
+    } else if (i > index && end > other.startUs) {
+      return `终点不能晚于${label()}的起点 ${formatEditableTime(other.startUs)}`;
+    }
+  }
+  return undefined;
 }
 
 /** 选择：来源内的行，可选该行的一个元素；选了元素时还可以选它的一个注音片段（W6 设计 §2.1）。 */

@@ -12,6 +12,20 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 public sealed class WorkerAnalysisProcessTests
 {
     [Theory]
+    [InlineData("omitted")] [InlineData("excess")] [InlineData("misordered")]
+    [InlineData("wrong-source")] [InlineData("duplicate")] [InlineData("unexpected")]
+    public async Task 频谱与请求不匹配或漏交重复超额时拒绝完整结果(string mode)
+    {
+        using Probe probe = await Probe.CreateAsync(mode);
+        var executor = Executor(probe);
+        int received = 0;
+        var failure = await Assert.ThrowsAsync<RenderSessionFailureException>(() => mode == "unexpected"
+            ? executor.ExecuteAsync(probe.Grant()) : executor.ExecuteWithSpectrumAsync(probe.Grant(), _ => received++));
+        Assert.Equal("WorkerAnalysisProtocolInvalid", failure.Code);
+        Assert.Equal(mode switch { "duplicate" => 1, "excess" => 2, _ => 0 }, received);
+        Assert.False(Alive(await probe.PidAsync()));
+    }
+    [Theory]
     [InlineData("task")] [InlineData("source")] [InlineData("input")] [InlineData("sequence")] [InlineData("samples")]
     [InlineData("time")] [InlineData("stage")] [InlineData("old-frame")] [InlineData("output-sha")] [InlineData("bad-result")]
     public async Task 旧来源和畸形实际进度或结果不能成为完整分析(string mode)
@@ -75,7 +89,7 @@ public sealed class WorkerAnalysisProcessTests
         public async Task<int> ChildAsync() => int.Parse(await File.ReadAllTextAsync(_temp.FilePath("child")), CultureInfo.InvariantCulture);
         public void Dispose() => _temp.Dispose();
         private const string Source = """
-            import base64, hashlib, json, os, struct, subprocess, sys, time
+            import base64, hashlib, json, os, struct, subprocess, sys, time, uuid
             mode,pid_file,child_file,attempt,result_file=sys.argv[1:]
             if hasattr(os, 'setpgid'): os.setpgid(0,0)
             with open(pid_file,'w') as target: target.write(str(os.getpid()))
@@ -107,6 +121,12 @@ public sealed class WorkerAnalysisProcessTests
                     with open(child_file,'w') as target: target.write(str(child.pid))
                     send(message);time.sleep(30)
                 send(message)
+                if mode in ('excess','misordered','wrong-source','duplicate','unexpected'):
+                    data=struct.pack('<i',16 if mode=='misordered' else 0)+bytes(4112*(2 if mode=='excess' else 1))
+                    source='f'*64 if mode=='wrong-source' else common['sourceSha256']
+                    header=b'KAS2'+uuid.UUID(common['requestId']).bytes_le+uuid.UUID(common['taskId']).bytes_le
+                    body=header+bytes.fromhex(common['inputSha256']+source)+hashlib.sha256(data).digest()+data
+                    sys.stdout.buffer.write((struct.pack('<i',len(body))+body)*(2 if mode=='duplicate' else 1));sys.stdout.buffer.flush()
                 send(dict(kind='task-audio-analysis-progress-v1',progressSequence=2,analysisProgress=dict(stage='prepared',completedSamples='960',totalSamples='960',timeUs='20000'),**common))
                 with open(result_file,'rb') as source: payload=source.read()
                 if mode=='bad-result': payload=payload.replace(b'"sampleCount":960',b'"sampleCount":959')

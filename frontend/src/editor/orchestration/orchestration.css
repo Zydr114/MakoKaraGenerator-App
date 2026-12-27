@@ -24,12 +24,12 @@
   align-items: baseline;
   flex-wrap: wrap;
   gap: 2px 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .structure-tree .tree-head .sec-title {
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .structure-tree .tree-head .sec-layout {
@@ -37,7 +37,7 @@
 }
 .structure-tree .tree-head .sec-empty {
   flex-basis: 100%;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .node {
   flex: 1;
@@ -63,13 +63,13 @@
   border-radius: var(--radius-tag);
   background: var(--secondary-container);
   color: var(--on-secondary-container);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 18px;
 }
 .node .role {
   flex: none;
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
 }
 .tree-row[data-selected] .node > .ic,
@@ -78,6 +78,11 @@
 }
 
 /* 歌词分配（放在左栏下部的浅底块 .sect 里） */
+.orch-left .sect.assign {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+}
 .kv {
   flex: none;
   display: flex;
@@ -96,7 +101,7 @@
   gap: 2px 10px;
   margin: 0;
   padding: 0 12px 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .assign-layout {
@@ -114,9 +119,14 @@
   gap: 4px;
   padding: 0 6px 6px 12px;
 }
+.assign-range .tag {
+  flex-shrink: 1;
+  height: auto;
+  min-height: 22px;
+  white-space: normal;
+}
 .assign-list {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: none;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
@@ -133,15 +143,13 @@
   padding: 0 12px 4px;
 }
 .assign-list .list {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
+  overflow: visible;
   padding: 2px 4px 6px;
 }
 .assign-list .list-empty {
   padding: 4px 8px 8px;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .clip {
@@ -177,7 +185,7 @@
 }
 .clip-text .faint,
 .clip > .faint {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .clip > .faint {
   flex: none;
@@ -211,6 +219,13 @@
   display: flex;
   flex-direction: column;
 }
+/* 浮动侧栏展开时，保留完整的画布和工具栏，避免遮住快速布局和可点选的歌词。 */
+.orchestration .work:has(> .work-side.right.overlay) .orch-canvas {
+  margin-inline-end: calc(var(--right-w) + var(--gap));
+}
+.orchestration .work:has(> .work-side.left.overlay) .orch-canvas {
+  margin-inline-start: calc(var(--left-w) + var(--gap));
+}
 .canvas-status {
   flex: none;
   margin: 0;
@@ -226,34 +241,53 @@
   touch-action: none;
   /* 双击选中句子时不要选中文字：按在选区上拖动会变成浏览器的原生拖放（pointercancel）。 */
   user-select: none;
-  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
+  filter: var(--overlay-shadow);
+}
+.canvas-drag-scope {
+  position: absolute;
+  top: 8px;
+  max-width: calc(100% - 16px);
+  padding: 5px 10px;
+  border-radius: var(--radius-row);
+  background: var(--surface-high);
+  color: var(--on-surface);
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow);
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}
+.canvas-drag-scope[data-below] {
+  top: auto;
+  bottom: 8px;
 }
 .canvas-overlay polygon {
   fill: none;
   vector-effect: non-scaling-stroke;
 }
 .overlay-frame {
-  stroke: rgb(255 213 79 / 0.9);
+  stroke: color-mix(in srgb, var(--overlay-warn) 90%, transparent);
   stroke-width: 1;
   stroke-dasharray: 6 4;
 }
 .overlay-ink {
-  stroke: rgb(255 255 255 / 0.6);
+  stroke: color-mix(in srgb, var(--overlay-ink) 60%, transparent);
   stroke-width: 1;
 }
 .overlay-selected {
-  stroke: rgb(79 195 247);
+  stroke: var(--overlay-blue);
   stroke-width: 2.5;
 }
 .overlay-selected-ink {
-  stroke: rgb(79 195 247);
+  stroke: var(--overlay-blue);
   stroke-width: 1.5;
 }
 /* 句子焦点：和节点选中框区分开，画这一句自己的墨迹。 */
 .canvas-overlay .overlay-line {
-  stroke: rgb(174 234 0);
+  stroke: var(--overlay-green);
   stroke-width: 2;
-  fill: rgb(174 234 0 / 0.1);
+  fill: color-mix(in srgb, var(--overlay-green) 10%, transparent);
 }
 
 /* ———— 右栏：检查器 ———— */
@@ -261,6 +295,21 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  container: orch-inspector / size;
+  scroll-padding-block-start: min(30%, 96px);
+}
+/* 同类对象切换时保留属性滚动位置。空间充足时始终显示当前对象，长名称仍可滚动查看。 */
+@container orch-inspector (min-height: 280px) {
+  .orch-insp .ihead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    max-height: min(30cqh, 96px);
+    overflow: auto;
+    scrollbar-width: thin;
+    background: var(--panel);
+    box-shadow: 0 1px var(--line);
+  }
 }
 .line-text {
   margin: 0;
@@ -293,12 +342,12 @@
   padding: 0 2px 0 12px;
   border-radius: 8px;
   background: var(--field);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .slot-n {
   width: 14px;
   flex: none;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
@@ -330,7 +379,7 @@
   cursor: default;
 }
 .slot-poses summary {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   cursor: pointer;
 }
@@ -380,7 +429,7 @@
 .generate-summary {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .generate-candidates {
   max-height: 260px;
@@ -405,16 +454,51 @@
   min-width: 0;
 }
 .generate-facts {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .generate-row.status-Skipped .checkbox {
   opacity: 0.6;
 }
 
-/* 快速布局：预设卡片两列，卡片里是示意图（只是图标，不代表后端几何） */
+/* 新建片段和快速布局的范围选择。 */
+:is(.dialog.new-clip, .dialog.quick-layout) {
+  max-height: calc(100dvh - 48px);
+}
+.new-clip .layout-alert {
+  flex-wrap: wrap;
+}
+.dialog.quick-layout {
+  width: min(720px, 100%);
+  overflow-wrap: anywhere;
+}
+:is(.new-clip, .quick-layout) .dbody > * {
+  flex: none;
+}
+.quick-layout .dfoot .btn.filled {
+  height: auto;
+  min-height: var(--control);
+  min-width: 0;
+  max-width: 60%;
+  white-space: normal;
+}
+.layout-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-panel);
+  color: var(--on-surface);
+  background: var(--dialog-field);
+}
 .layout-presets .radio-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 700px) {
+  .layout-presets .radio-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .layout-presets .radio-desc {
   display: flex;
@@ -436,11 +520,23 @@
 }
 .layout-impact {
   margin: 0;
+  text-wrap: balance;
   padding: 10px 12px;
   border-radius: var(--radius-panel);
   background: var(--dialog-field);
   font-size: var(--fs-sm);
   line-height: 1.5;
+}
+@media (max-height: 575px) {
+  .quick-layout .dhead {
+    padding-block: 16px 8px;
+  }
+  .quick-layout .dbody {
+    gap: 10px;
+  }
+  .quick-layout .dfoot {
+    padding-block: 8px 14px;
+  }
 }
 .layout-impact.err {
   color: var(--error);
@@ -453,7 +549,7 @@
 }
 .lead-in-svg-editor textarea {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
@@ -480,7 +576,7 @@
   flex-wrap: wrap;
 }
 .lead-in-list-meta {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   display: flex;
   flex-direction: column;
   align-items: flex-end;

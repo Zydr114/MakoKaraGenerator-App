@@ -24,9 +24,11 @@ import {
   type AudioExportPlan,
 } from '../../protocol';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
+import { isTimed } from '../model/lyrics';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
 import { renderBackendErrorText } from '../preview/render-device';
-import { errorText, type EditorSession } from '../session/editor-session';
+import { timingProblems, type TimingProblem, type TimingSpot } from '../model/export-readiness';
+import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 
 export type RenderKind = 'validation' | 'export';
 
@@ -59,6 +61,34 @@ export interface ExportSample {
   outputBytes?: number;
 }
 
+interface PreviewFrame {
+  jobId: string;
+  url?: string;
+  sequence: number;
+  frameIndex?: number;
+  timeUs?: number;
+}
+
+/** 只读取任务所在修订的主歌词一次。随抽帧时间前进，最多留一帧，优先避开句首、句尾。 */
+function lyricFrameSelector(state: EditorState, revision: Revision) {
+  if (state.refreshFailed || state.syncing || state.summary.projectRevision !== revision || state.linesRevision !== revision) return;
+  const lines = state.linesByBranch[state.primaryBranchId ?? state.branchId] ?? [];
+  const spans = lines.flatMap(line => isTimed(line) && line.text.trim() && line.endUs > line.startUs
+    ? [{ start: line.startUs, end: line.endUs }] : []).sort((a, b) => b.start - a.start);
+  const margin = 300_000;
+  let best = -1;
+  return (time: number) => {
+    while (spans.length && spans.at(-1)!.end <= time) spans.pop();
+    const span = spans.at(-1);
+    if (!span || time < span.start) return false;
+    const score = Math.min(time - span.start, span.end - time);
+    if (score <= best) return false;
+    best = score;
+    if (score >= margin) spans.length = 0;
+    return true;
+  };
+}
+
 export interface ExportState {
   /** 还没读到时为 undefined；读取失败时为 null。 */
   capabilities?: ExportCapabilities | null | undefined;
@@ -68,15 +98,20 @@ export interface ExportState {
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder;
   includeAudio: boolean;
+  /** 可选高级验证：启用后执行完整逐帧解码验证（ffprobe -count_frames），较慢。 */
+  fullDecodeVerification?: boolean;
   audioMatrix?: AudioMatrix | undefined;
   audioModels?: AudioModelsResponse;
   audioModelsError?: string | undefined;
   audioModelBusy?: string | undefined;
   audioPlan?: AudioExportPlan | undefined;
   /** 编排里各来源的动画策略（按修订读；后端没有编排读取时为空）。 */
-  policies?: { revision: Revision; byBranch: Record<string, string | null | undefined> };
+  policies?: { revision: Revision; byBranch: Record<string, string | null | undefined>; failed?: boolean };
+  /** 仅在这份估算清单内记录用户主动定位到哪里，不表示核对通过。 */
+  estimateVisits?: { targets: NonNullable<EditorState['estimates']>['targets']; count: number };
   livePreviewEnabled: boolean;
-  livePreview?: { jobId: string; url?: string; sequence: number; frameIndex?: number; timeUs?: number };
+  livePreview?: PreviewFrame;
+  lyricPreview?: PreviewFrame | undefined;
   exportTelemetry?: { jobId: string; latest?: ExportMetrics; samples: ExportSample[] };
   /** 正式验证每种输出检查的帧数；未改时用默认值。 */
   validationFrames?: number;
@@ -90,12 +125,26 @@ export interface ExportState {
 
 export const ORCHESTRATION_READ = 'project-sessions.orchestration.read';
 
+export interface TimingReview {
+  problems: readonly TimingProblem[];
+  spots: readonly TimingSpot[];
+  status: 'checking' | 'stale' | 'fallback' | 'ready';
+  revision: Revision;
+}
+
 export class ExportStore {
   readonly state$ = new ObservableValue<ExportState>({ format: 'opaqueMp4', videoEncoder: 'auto', includeAudio: true, livePreviewEnabled: true });
   private readonly abort = new AbortController();
   private previewRequest: AbortController | undefined;
   private wantedSequence = 0;
+  private selectLyricFrame: ((time: number) => boolean) | undefined;
   private policiesRevision: Revision | undefined;
+  private reviewed?: {
+    lines: EditorState['linesByBranch'];
+    branches: EditorState['branches'];
+    policies: ExportState['policies'];
+    value: TimingReview;
+  };
 
   constructor(
     private readonly client: MakoClient,
@@ -154,6 +203,10 @@ export class ExportStore {
     this.patch({ includeAudio });
   }
 
+  setFullDecodeVerification(fullDecodeVerification: boolean): void {
+    this.patch({ fullDecodeVerification });
+  }
+
   planAudioMatrix(matrix: AudioMatrix, signal: AbortSignal): Promise<AudioExportPlan> {
     return this.client.audioExportPlan(matrix, signal);
   }
@@ -204,20 +257,67 @@ export class ExportStore {
     this.patch({ validationFrames: frames });
   }
 
-  /** 读编排里各来源的动画策略：静态来源里没有时间的字不阻断导出（ProjectValidator）。每个修订读一次。 */
+  /** 只在导出或暂停修复时调用，纯计时修订复用已确认的分轨策略。 */
   async loadPolicies(revision: Revision): Promise<void> {
-    if (!this.session.supports(ORCHESTRATION_READ) || this.policiesRevision === revision) return;
+    if (!this.session.supports(ORCHESTRATION_READ) || this.policiesRevision === revision || this.abort.signal.aborted) return;
     this.policiesRevision = revision;
+    const saved = this.state.policies;
+    if (saved && !saved.failed && this.session.hasOnlyTimingChanges(saved.revision, revision)) {
+      this.patch({ policies: { ...saved, revision } });
+      return;
+    }
     try {
       const orchestration = await this.client.projects.orchestration(this.session.projectSessionId, revision);
+      if (this.policiesRevision !== revision) return;
+      if (orchestration.projectRevision !== revision || orchestration.projectSessionId !== this.session.projectSessionId) {
+        throw new Error('编排与当前工程修订不符');
+      }
       const byBranch: Record<string, string | null | undefined> = {};
       for (const program of orchestration.programs) byBranch[program.branchId] = program.animationPolicy;
       this.patch({ policies: { revision, byBranch } });
-    } catch (error) {
-      // 修订已变（409）时等下一次；其他错误按默认策略检查。
-      if (this.policiesRevision === revision) this.policiesRevision = undefined;
-      if (!(error instanceof BackendError && error.code === 'revisionConflict')) this.patch({ policies: { revision, byBranch: {} } });
+    } catch {
+      if (this.policiesRevision !== revision) return;
+      this.policiesRevision = undefined;
+      this.patch({ policies: { revision, byBranch: {}, failed: true } });
     }
+  }
+
+  /** 不订阅音频。遥测、选区和任务进度的变化不重算全曲。 */
+  timingReview(): TimingReview {
+    const state = this.session.state;
+    const revision = state.summary.projectRevision;
+    const latest = this.session.latestRevision;
+    const stale = state.refreshFailed || (latest !== undefined && latest !== revision);
+    const policies = this.state.policies;
+    const pending = this.session.supports(ORCHESTRATION_READ) && policies?.revision !== revision;
+    if (state.pendingCommands || state.syncing || stale || pending) {
+      return { status: stale && !state.syncing && !state.pendingCommands ? 'stale' : 'checking', problems: [], spots: [], revision };
+    }
+    const { branches, linesByBranch: lines } = state;
+    const cached = this.reviewed;
+    if (cached && cached.lines === lines && cached.branches === branches && cached.value.revision === revision && cached.policies === policies) {
+      return cached.value;
+    }
+    const sources = branches ?? [{ id: state.branchId, name: '主歌词', role: 'primary' as const, timingMode: 'independent' as const }];
+    const problems = timingProblems(sources.map(b => ({ ...b, animationPolicy: policies?.byBranch[b.id] })), lines);
+    const value: TimingReview = { status: policies?.failed ? 'fallback' : 'ready', revision, problems, spots: problems.flatMap(p => p.spots) };
+    this.reviewed = { lines, branches, policies, value };
+    return value;
+  }
+
+  get estimateCursor() {
+    const estimates = this.session.state.estimates;
+    if (!estimates?.targets.length || estimates.revision !== this.session.latestRevision) return;
+    const { targets } = estimates;
+    const visits = this.state.estimateVisits;
+    const count = visits?.targets === targets ? visits.count : 0;
+    const index = count % targets.length;
+    return { target: targets[index]!, index, finished: count === targets.length };
+  }
+
+  visitEstimate(index: number): void {
+    const targets = this.session.state.estimates?.targets;
+    if (targets && this.estimateCursor?.index === index) this.patch({ estimateVisits: { targets, count: index + 1 } });
   }
 
   setLivePreviewEnabled(enabled: boolean): void {
@@ -234,7 +334,10 @@ export class ExportStore {
     this.previewRequest?.abort();
     this.previewRequest = undefined;
     this.wantedSequence = 0;
-    if (this.state.livePreview?.url) URL.revokeObjectURL(this.state.livePreview.url);
+    this.selectLyricFrame = undefined;
+    const { livePreview, lyricPreview } = this.state;
+    if (livePreview?.url) URL.revokeObjectURL(livePreview.url);
+    if (lyricPreview?.url && lyricPreview !== livePreview) URL.revokeObjectURL(lyricPreview.url);
   }
 
   private async fetchPreview(): Promise<void> {
@@ -248,8 +351,13 @@ export class ExportStore {
       const current = this.state.livePreview;
       if (request.signal.aborted || current?.jobId !== preview.jobId || !result || result.sequence <= current.sequence) return;
       const { blob, ...metadata } = result;
-      this.patch({ livePreview: { jobId: preview.jobId, url: URL.createObjectURL(blob), ...metadata } });
-      if (current.url) URL.revokeObjectURL(current.url);
+      const retained = this.state.lyricPreview;
+      const frame = { jobId: preview.jobId, url: URL.createObjectURL(blob), ...metadata };
+      const keep = frame.timeUs !== undefined && this.selectLyricFrame?.(frame.timeUs);
+      this.patch({ livePreview: frame, ...(keep && { lyricPreview: frame }) });
+      // 预览和回看可共享同一张 JPEG，无需再次请求或渲染。
+      if (current.url && current !== retained) URL.revokeObjectURL(current.url);
+      if (keep && retained?.url) URL.revokeObjectURL(retained.url);
     } catch {
       // 抽帧读取失败时保留已显示的画面，下一次进度更新可以重试。
     } finally {
@@ -278,7 +386,7 @@ export class ExportStore {
   }
 
   async startExport(includeAudio: boolean): Promise<void> {
-    const { format, quality, videoEncoder, audioMatrix } = this.state;
+    const { format, quality, videoEncoder, audioMatrix, fullDecodeVerification } = this.state;
     await this.start('export', () =>
       this.client.projects.exportVideo(this.session.projectSessionId, {
         format,
@@ -286,6 +394,7 @@ export class ExportStore {
         ...(includeAudio && audioMatrix ? { audioMatrix } : {}),
         ...(quality ? { quality } : {}),
         ...(format === 'opaqueMp4' && videoEncoder ? { videoEncoder } : {}),
+        ...(fullDecodeVerification ? { verificationMode: 'fullDecode' as const } : {}),
         ...renderBackendField(this.device),
       }),
     );
@@ -382,6 +491,9 @@ export class ExportStore {
     }
 
     if (isNewJob) this.clearPreview();
+    if (!this.selectLyricFrame && job.input && (!job.projectSessionId || job.projectSessionId === this.session.projectSessionId)) {
+      this.selectLyricFrame = lyricFrameSelector(this.session.state, job.input.sourceRevision);
+    }
     const telemetry = isNewJob ? undefined : this.state.exportTelemetry;
     let samples = telemetry?.samples ?? [];
     let latest = telemetry?.latest;
@@ -409,7 +521,7 @@ export class ExportStore {
     }
     this.patch({
       exportJob,
-      ...(isNewJob && { livePreview: { jobId: job.jobId, sequence: 0 } }),
+      ...(isNewJob && { livePreview: { jobId: job.jobId, sequence: 0 }, lyricPreview: undefined }),
       exportTelemetry: { jobId: job.jobId, samples, ...(latest && { latest }) },
     });
     if (metrics?.previewSequence) void this.fetchPreview();

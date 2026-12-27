@@ -17,16 +17,16 @@ internal sealed partial class FrameEffectHost
         GraphBindingBudget frameBudget, CancellationToken token)
     {
         if (output.GraphWrites.IsDefault) throw new EffectOutputException("InvalidGraphBindingValue", "图写事务不能是 default。");
-        Dictionary<ImageEffectTarget, ImageEffectBinding> final = [];
+        Dictionary<(ImageEffectTarget, int), ImageEffectBinding> final = [];
         foreach (var write in output.GraphWrites)
         {
             token.ThrowIfCancellationRequested();
-            var binding = new ImageEffectBinding(GraphTarget(write.Target), write.Value);
+            var binding = new ImageEffectBinding(GraphTarget(write.Target), write.Value) { Stage = write.Stage, Weight = write.Weight };
             frameBudget.Charge(write.Value, token);
             // Export ownership, declaration and parameter schema belong to this
             // complete write; shader/node compatibility belongs to final identity.
             ValidatePackageGraphBinding(definition, binding, false, token);
-            final[binding.Target] = binding;
+            final[(binding.Target, binding.Stage)] = binding;
         }
         if (!output.ImageEffects.SequenceEqual(final.Values))
             throw new EffectOutputException("InvalidGraphBindingValue", "图最终绑定必须与完整有序事务的最后完整值一致。");

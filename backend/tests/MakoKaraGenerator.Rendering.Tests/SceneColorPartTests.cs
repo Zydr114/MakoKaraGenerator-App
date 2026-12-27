@@ -30,10 +30,10 @@ public sealed class SceneColorPartTests
     {
         var values = parts.ToArray(); var image = values[0].Surface.Image;
         using var device = SkiaRenderDeviceFactory.Create();
-        using var srgb = SKColorSpace.CreateSrgb(); using var output = device.CreateSurface(new SKImageInfo(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+        using var srgb = SKColorSpace.CreateSrgbLinear(); using var output = device.CreateSurface(new SKImageInfo(image.Width, image.Height, SKColorType.RgbaF16, SKAlphaType.Premul, srgb));
         output.Canvas.ClipRect(new(0, 0, image.Width, image.Height)); output.Canvas.Clear(SKColors.Transparent);
         using var paint = new SKPaint { Color = SKColors.White.WithAlpha(values[0].OpacityByte) };
-        if (grouped) output.Canvas.SaveLayer(paint);
+        if (grouped) output.Canvas.SaveLinearLayer(paint);
         foreach (var value in values)
         {
             var source = value.Surface.ImageForDevice(device, out var raster);
@@ -45,7 +45,7 @@ public sealed class SceneColorPartTests
         using var result = output.Snapshot(); return SkiaTestReadback.Pixels(result);
     }
     private static void Close(byte[] expected, byte[] actual, int tolerance = 2)
-    { Assert.Equal(expected.Length, actual.Length); for (int i = 0; i < expected.Length; i++) Assert.True(Math.Abs(expected[i] - actual[i]) <= tolerance, $"Pixel component {i}: expected {expected[i]}, actual {actual[i]}, tolerance {tolerance}."); }
+    => SkiaTestReadback.AssertComposite(expected, actual, tolerance);
 
     [Theory]
     [InlineData(640, 360)] [InlineData(320, 180)] [InlineData(480, 180)]
@@ -59,7 +59,7 @@ public sealed class SceneColorPartTests
         try
         {
             foreach (var kind in order) parts.Add(Part(renderer, request, target, kind));
-            Assert.All(parts, part => { Assert.Equal(1, part.CommonOpacity); Assert.Equal(parts[0].OpacityByte, part.OpacityByte); Assert.True(Alpha(Bytes(part.Surface)) > 0); Assert.Equal(width / 640d, part.Surface.Descriptor.DensityX); Assert.True(part.Surface.Image.ColorSpace!.IsSrgb); });
+            Assert.All(parts, part => { Assert.Equal(1, part.CommonOpacity); Assert.Equal(parts[0].OpacityByte, part.OpacityByte); Assert.True(Alpha(Bytes(part.Surface)) > 0); Assert.Equal(width / 640d, part.Surface.Descriptor.DensityX); Assert.True(part.Surface.Image.ColorSpace!.GammaIsLinear); });
             using var complete = renderer.CaptureSceneTarget(request, target, new(true, true, true, false, SceneCaptureRegion.FillAndStroke), GraphInputSource.TargetColor, Canvas, GraphExecutionBudget.Default);
             Close(Bytes(complete), Combine(parts));
         }

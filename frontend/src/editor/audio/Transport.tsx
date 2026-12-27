@@ -1,10 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { Button as AriaButton, ToggleButton } from 'react-aria-components';
+import { timingKeyLabels, type LyricsWorkMode } from '../lyrics/timing-keymap';
+import type { TimingActionId, TimingPreferences } from '../phonetics/timing-preferences';
 import { formatTime } from '../model/time';
 import { Switch } from '../ui/choices';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
+import { Tooltip } from '../ui/Tooltip';
 import type { AudioController } from './audio-controller';
 import './audio.css';
 
@@ -29,11 +32,17 @@ function rateOptionsFor(currentRate: number): { value: string; label: string }[]
   return merged.sort((a, b) => Number(a.value) - Number(b.value));
 }
 
+/** 根据音频总时长生成同位宽占位串（数字统一取 '8'），为播放头预留精确稳定的渲染宽度且永不裁切长音频时间。 */
+export function transportTimeReserveText(durationUs: number): string {
+  const safeUs = Number.isFinite(durationUs) && durationUs > 0 ? durationUs + 1000 : 0;
+  return formatTime(safeUs).replace(/\d/g, '8');
+}
+
 /**
  * 播放条：播放／暂停、播放头时间、速度、循环本行、打点模式（外观页没有打点，不传 onStampMode）。
  * 放在时间轴工具栏的最前面（界面改版 §2.6），播放按钮用第三色（幕后）。
  */
-export function Transport(props: {
+export const Transport = memo(function Transport(props: {
   audio: AudioController;
   loopLine: boolean;
   onLoopLine: (on: boolean) => void;
@@ -41,6 +50,9 @@ export function Transport(props: {
   stampMode?: boolean;
   onStampMode?: (on: boolean) => void;
   stampAvailable?: boolean;
+  /** 仅歌词页采用打轴键位，外观、编排沿用各自的快捷键。 */
+  lyricsMode?: LyricsWorkMode;
+  keymapOverrides?: TimingPreferences['keymapOverrides'];
   /** 就绪时的快捷键说明。 */
   help?: string;
   /** 循环开关的文字，缺省“循环本行”（编排页循环选中的几句）。 */
@@ -48,40 +60,72 @@ export function Transport(props: {
 }) {
   const state = useObservable(props.audio.state$);
   const time = useRef<HTMLSpanElement>(null);
+  const sizer = useRef<HTMLSpanElement>(null);
+  const reserveText = transportTimeReserveText(state.durationUs);
 
-  // 播放头文字每帧直接写 DOM，不触发 React 渲染。
+  // 播放头文字直接写 DOM（叠于隐藏占位之上并开启 contain: strict，零全页回流、零裁切），播放中约 30fps 节流，暂停/seek 时即时同步。
   useEffect(() => {
     let frame = 0;
     let last = '';
-    const tick = () => {
-      frame = requestAnimationFrame(tick);
+    let lastStamp = 0;
+    let reserveLen = reserveText.length;
+    const syncText = () => {
       const text = formatTime(props.audio.playheadUs());
+      if (text.length > reserveLen && sizer.current) {
+        sizer.current.textContent = text.replace(/\d/g, '8');
+        reserveLen = text.length;
+      }
       if (text !== last && time.current) {
         time.current.textContent = text;
         last = text;
       }
     };
+    syncText();
+    const unsubReset = props.audio.timelineReset$.subscribe(syncText);
+    if (!state.playing) {
+      return () => unsubReset();
+    }
+    const tick = (now: number) => {
+      frame = requestAnimationFrame(tick);
+      if (now - lastStamp >= 32) {
+        lastStamp = now;
+        syncText();
+      }
+    };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [props.audio]);
+    return () => {
+      unsubReset();
+      cancelAnimationFrame(frame);
+    };
+  }, [props.audio, state.playing, reserveText]);
 
-  const help =
-    state.status === 'ready'
-      ? props.stampMode
-        ? '打点：按住 J 记起点，松开记终点并前进 · ←→ 选元素 · Alt＋←→ 微调一帧 · Delete 清除'
-        : (props.help ?? '空格 播放／暂停 · ←→ 选元素 · ↑↓ 选行')
-      : undefined;
+  const keys = (action: TimingActionId) => timingKeyLabels(action, props.keymapOverrides).join('/');
+  const lyricsKeys = props.lyricsMode === 'timing' || props.lyricsMode === 'edit';
+  const help = state.status !== 'ready' ? undefined
+    : lyricsKeys
+      ? `${keys('togglePlay')} 播放／暂停 · ${keys('speedDown')}/${keys('speedUp')} 调速 · ${keys('seekBack')}/${keys('seekForward')} 快退／快进 · 滚轮缩放波形`
+      : props.lyricsMode === 'quickEdit' ? '全文快编时可点击播放 · 滚轮缩放波形'
+      : props.stampMode ? `按住 ${keys('strikeBeat')} 记起点，松开记终点并前进`
+      : (props.help ?? '空格 播放／暂停 · ←→ 选元素 · ↑↓ 选行');
+  const rateHelp = lyricsKeys
+    ? `播放速度 0.25×～2×，${keys('speedDown')} 减速、${keys('speedUp')} 加速，按住 Shift 每次调 5%`
+    : '播放速度 0.25×～2×，按住 Shift 点击减速或加速，每次调 5%';
 
   return (
     <div className="transport">
-      <AriaButton className="play" isDisabled={state.status !== 'ready'} onPress={() => props.audio.toggle()} aria-label={state.playing ? '暂停' : '播放'}>
-        <Icon name={state.playing ? 'pause' : 'play_arrow'} filled />
-      </AriaButton>
+      <Tooltip label={`${state.playing ? '暂停' : '播放'}（${keys('togglePlay')}）`} disabled={!lyricsKeys} placement="top">
+        <AriaButton className="play" isDisabled={state.status !== 'ready'} onPress={() => props.audio.toggle()} aria-label={state.playing ? '暂停' : '播放'}>
+          <Icon name={state.playing ? 'pause' : 'play_arrow'} filled />
+        </AriaButton>
+      </Tooltip>
       <span className="transport-time">
-        <span ref={time}>0:00.000</span>
+        <span className="transport-time-slot">
+          <span ref={sizer} className="transport-time-sizer" aria-hidden>{reserveText}</span>
+          <span ref={time} className="transport-time-cur">0:00.000</span>
+        </span>
         <small>/ {formatTime(state.durationUs)}</small>
       </span>
-      <div className="transport-rate-group" title="播放速度 0.25×～2×：Q 减速、W 加速，按住 Shift 每次调 5%">
+      <div className="transport-rate-group" title={rateHelp}>
         <AriaButton
           className="transport-rate-step"
           isDisabled={state.rate <= 0.25}
@@ -122,4 +166,4 @@ export function Transport(props: {
       </span>
     </div>
   );
-}
+});

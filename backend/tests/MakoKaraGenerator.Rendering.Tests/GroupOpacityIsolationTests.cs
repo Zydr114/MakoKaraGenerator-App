@@ -40,7 +40,7 @@ public sealed class GroupOpacityIsolationTests
         var bounds = new GraphRect(0, 0, c.CanvasWidth, c.CanvasHeight); var budget = GraphExecutionBudget.Default;
         var recipe = new SceneCaptureRecipe(true, true, true, true, SceneCaptureRegion.FillAndStroke);
         using var primary = native.CaptureSceneTarget(request, new SceneCaptureTarget.Group(new(new(Root(request.Project)))), recipe, GraphInputSource.TargetColor, bounds, budget);
-        using var srgb = SKColorSpace.CreateSrgb(); using var surface = SKSurface.Create(new SKImageInfo(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+        using var srgb = SKColorSpace.CreateSrgbLinear(); using var surface = SKSurface.Create(new SKImageInfo(target.PixelWidth, target.PixelHeight, SKColorType.RgbaF16, SKAlphaType.Premul, srgb));
         surface.Canvas.ClipRect(new(0, 0, target.PixelWidth, target.PixelHeight)); surface.Canvas.Clear(request.TransparentBackground ? SKColors.Transparent : new SKColor(c.BackgroundColor.Red, c.BackgroundColor.Green, c.BackgroundColor.Blue, c.BackgroundColor.Alpha));
         using var paint = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(factor * 255)) };
         surface.Canvas.DrawImage(primary.Image, 0, 0, paint);
@@ -49,7 +49,7 @@ public sealed class GroupOpacityIsolationTests
             using var external = native.CaptureSceneTarget(request, new SceneCaptureTarget.Group(new(new(program.RootContainerId))), recipe, GraphInputSource.TargetColor, bounds, budget);
             surface.Canvas.DrawImage(external.Image, 0, 0);
         }
-        using var image = surface.Snapshot(); using var bitmap = SKBitmap.FromImage(image); return bitmap.Bytes;
+        using var image = surface.Snapshot(); return SkiaTestReadback.Pixels(image);
     }
     [Theory]
     [InlineData(true, 640, 360)] [InlineData(true, 480, 180)] [InlineData(false, 320, 180)]

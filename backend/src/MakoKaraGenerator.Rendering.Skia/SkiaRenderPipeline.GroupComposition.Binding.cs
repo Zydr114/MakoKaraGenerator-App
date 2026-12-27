@@ -12,6 +12,7 @@ public sealed partial class SkiaRenderPipeline
     {
         var scope = (ImageEffectTarget.Group)binding.Binding.Target;
         var context = CompositionContext(request, program.Bounds) with { Parameters = binding.Binding.Parameters, Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+        context = BindObjectCoordinates(request, context, program.Graph.Plan, new SceneCaptureTarget.Group(scope.Target), binding.InstanceId);
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
         Dictionary<(GraphInputSource, SceneCaptureRecipe), SkiaGraphSurface> captures = [];
         Dictionary<GraphInputSource, SkiaGraphSurface?> backgrounds = [];
@@ -87,7 +88,15 @@ public sealed partial class SkiaRenderPipeline
             foreach (var layer in chosen) if (!layer.Sources.IsSubsetOf(selected)) throw PartialFusion();
             if (chosen.Length == 0) throw new PreparedFrameException("GroupCompositionNoSelectedChildren", "非空组绑定没有可选择的实际来源层。");
             state.ScopeBudget?.Result();
-            var result = program.Graph.Execute(context, inputs, state.Resources, request.CancellationToken);
+            var result = program.Graph.ExecuteWeighted(context, inputs, state.Resources, binding.Binding.Weight, Original, request.CancellationToken);
+            SkiaGraphSurface Original()
+            {
+                if (captures.Count == 1 && captures.First().Key.Item1 == GraphInputSource.TargetColor)
+                    return captures.First().Value;
+                var combined = ComposeClosedLayers(request, state, chosen);
+                temporary.Add((combined, combined.Color));
+                return combined.Color;
+            }
             if (!result.Diagnostics.IsEmpty)
             {
                 diagnostics.AddRange(result.Diagnostics.Select(diagnostic => new RenderImageEffectDiagnostic(binding.InstanceId, binding.ArtifactHash,

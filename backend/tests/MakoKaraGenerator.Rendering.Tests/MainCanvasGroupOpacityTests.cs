@@ -18,7 +18,7 @@ public sealed class MainCanvasGroupOpacityTests : MainCanvasImageEffectsTestBase
         var grouped = bound with { PreparedFrame = bound.PreparedFrame!.WithGroupOpacities([new(new("alpha"), "alpha-artifact", new(new(new(root)), factor))]) };
         using var actual = renderer.Render(grouped);
         var expected = original.Pixels.ToArray(); byte[] background = transparent ? [0, 0, 0, 0] : [60, 40, 25, 255];
-        for (int i = 0; i < expected.Length; i++) expected[i] = (byte)Math.Round(background[i % 4] * (1 - factor) + expected[i] * factor);
+        for (int i = 0; i < expected.Length; i++) expected[i] = transparent ? (byte)Math.Round(expected[i] * factor) : SkiaTestReadback.Mix(background[i % 4], expected[i], factor);
         Close(expected, actual.Pixels.ToArray()); Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes);
         using var emptyResources = new SceneImageEffectResources([]); using var missing = new SkiaRenderPipeline(null, null, null, emptyResources);
         var failure = Assert.Throws<EffectFailureException>(() => missing.Render(grouped));
@@ -47,7 +47,7 @@ public sealed class MainCanvasGroupOpacityTests : MainCanvasImageEffectsTestBase
         using var before = renderer.Render(bound); var expected = before.Pixels.ToArray(); byte[] below = [60, 40, 25, 255];
         var root = request.Project.LyricPresentation.FindProgram("primary")!.RootContainerId;
         using var actual = renderer.Render(bound with { PreparedFrame = bound.PreparedFrame!.WithGroupOpacities([new(new("alpha"), "artifact", new(new(new(root)), factor))]) });
-        for (int i = 0; i < expected.Length; i++) expected[i] = (byte)Math.Round(expected[i] * factor + below[i % 4] * (1 - factor));
+        for (int i = 0; i < expected.Length; i++) expected[i] = SkiaTestReadback.Mix(below[i % 4], expected[i], factor);
         Close(expected, actual.Pixels.ToArray()); Assert.False(before.Pixels.SequenceEqual(actual.Pixels));
     }
     [Fact]

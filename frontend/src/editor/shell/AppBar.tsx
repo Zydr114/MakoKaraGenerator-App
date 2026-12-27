@@ -7,7 +7,7 @@ import type { EditorSession } from '../session/editor-session';
 import { logoIcon } from '../theme/logo/logo';
 import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
-import { useObservable } from '../ui/hooks';
+import { useObservableShallow } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
@@ -113,7 +113,13 @@ function useBusy() {
 
 function ProjectBar(props: AppBarProps & { session: EditorSession }) {
   const { session } = props;
-  const summary = useObservable(session.state$).summary;
+  const summary = useObservableShallow(session.state$, (s) => ({
+    name: s.summary.name,
+    isReadOnly: s.summary.isReadOnly,
+    isDirty: s.summary.isDirty,
+    canUndo: s.summary.canUndo,
+    canRedo: s.summary.canRedo,
+  }));
   const [busy, run] = useBusy();
   const [lyricsExportOpen, setLyricsExportOpen] = useState(false);
 
@@ -153,7 +159,11 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
         {EDIT_PAGES.map((p) => {
           const on = props.page === p.value;
           return (
-            <AriaButton key={p.value} className={cls('page-tab', on && 'on')} aria-current={on ? 'page' : false} onPress={() => props.onPage(p.value)}>
+            <AriaButton key={p.value} className={cls('page-tab', on && 'on')} data-page={p.value}
+              aria-current={on ? 'page' : false} onPress={() => {
+                if (on && p.value === 'lyrics') document.getElementById('lyrics-stage')?.focus({ preventScroll: true });
+                props.onPage(p.value);
+              }}>
               <Icon name={p.icon} filled={on} />
               <span className="page-label">{p.label}</span>
             </AriaButton>
@@ -173,9 +183,11 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
       <Button aria-label="保存工程" isDisabled={busy || summary.isReadOnly} onPress={() => void run(() => props.onSave())}>
         保存
       </Button>
-      <Button variant="filled" icon="movie" onPress={() => props.onPage('export')}>
-        导出视频
-      </Button>
+      <Tooltip label="先检查歌词和输出设置，不会开始导出。">
+        <Button variant="filled" icon="movie" onPress={() => props.onPage('export')}>
+          导出视频
+        </Button>
+      </Tooltip>
       <LyricsExportDialog session={session} open={lyricsExportOpen} onClose={() => setLyricsExportOpen(false)} />
     </header>
   );
@@ -184,7 +196,11 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
 /** 导出页的顶栏：返回编辑、标题与工程名，右侧状态胶囊和保存。 */
 function ExportBar(props: AppBarProps & { session: EditorSession }) {
   const { session } = props;
-  const summary = useObservable(session.state$).summary;
+  const summary = useObservableShallow(session.state$, (s) => ({
+    name: s.summary.name,
+    isReadOnly: s.summary.isReadOnly,
+    isDirty: s.summary.isDirty,
+  }));
   const [busy, run] = useBusy();
   return (
     <header className="app-bar">

@@ -12,7 +12,7 @@ public sealed class StyleTemplateTransferTests
     public async Task 纯求值v2模板通过分享自核验后保留实际SDK身份和包闭包()
     {
         using TemporaryDirectory temp = new(); var files = EffectPackageFixture.Files(); var manifest = EffectPackageFixture.Manifest(files);
-        manifest["packageVersion"] = EffectPackageProfiles.V2.PackageVersion; manifest["sdkVersion"] = "2.0.7";
+        manifest["packageVersion"] = EffectPackageProfiles.V2.PackageVersion; manifest["sdkVersion"] = "2.10.7";
         manifest["shaderProfile"] = EffectPackageProfiles.V2.ShaderProfile; manifest["requires"] = new JsonArray("token.affine");
         manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 }; manifest["emitters"] = new JsonArray();
         var package = EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
@@ -22,7 +22,7 @@ public sealed class StyleTemplateTransferTests
         string archive = temp.FilePath("pure.mktpl");
         await StyleTemplateTransfer.WriteArchiveAsync(archive, [template]);
         var restored = Assert.Single(await StyleTemplateTransfer.ReadArchiveAsync(archive));
-        Assert.Equal(template, restored); Assert.Equal("2.0.7", Assert.Single(restored.Packages).Profile.SdkVersion);
+        Assert.Equal(template, restored); Assert.Equal("2.10.7", Assert.Single(restored.Packages).Profile.SdkVersion);
         Assert.Empty(Directory.GetFiles(temp.Path, "*.tmp"));
     }
 

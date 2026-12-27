@@ -3,6 +3,7 @@ import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, Orches
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
+import { compressNumbers } from '../model/appearance-targets';
 import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
 import {
   clipEditBlock,
@@ -16,7 +17,6 @@ import {
   NODE_KIND_TEXT,
   nodeName,
   nodePath,
-  presetLabel,
   programOfNode,
   quickLayoutBlock,
   roleText,
@@ -32,12 +32,13 @@ import { formatTime } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
 import { Timeline, type TimelineBand, type TimelineTrack } from '../timeline/Timeline';
 import { Button } from '../ui/Button';
+import { undoAfter } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { CommitField, Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
-import { isEditing } from '../workspace/Workspace';
+import { isEditing } from '../ui/is-editing';
 import { Group, InspectorHead, Note, Row, ToolButton } from '../workspace/panel';
 import type { OrchestrationState, OrchestrationStore } from './orchestration-store';
 import { clipBands, clipColors } from './clip-bands';
@@ -102,7 +103,8 @@ export function OrchestrationPage(props: {
   const candidates = useMemo(() => sections.flatMap((s) => s.rows.map((r) => r.node)), [sections]);
   const branchNameOf = useCallback((id: string) => branches.find((b) => b.id === id)?.name || undefined, [branches]);
 
-  // 时间轴显示分配条来源的行；选中的句子是编排页自己的，不改歌词页的当前行。
+  // 仅在进入页面时跟随新选中的字或句，保留编排自己的多选和结构目标。
+  useEffect(() => store.followCurrentLine(), [store]);
   const lines = useMemo(() => state.linesByBranch[view.branchId] ?? [], [state.linesByBranch, view.branchId]);
   const program = view.model?.programByBranch.get(view.branchId);
   const clips = useMemo(() => clipsOf(program, lines), [program, lines]);
@@ -123,7 +125,7 @@ export function OrchestrationPage(props: {
     if (!audio) return;
     audio.setLoop(loopLine && loopSpan ? loopSpan : undefined);
   }, [audio, loopLine, loopSpan]);
-  const clickLine = useCallback((selection: Selection, options: { additive: boolean }) => store.clickLine(selection.lineId, options.additive), [store]);
+  const clickLine = useCallback((selection: Selection, options: { additive: boolean }) => store.clickLine(selection.lineId, options.additive, selection.tokenId), [store]);
   const boxLines = useCallback((ids: string[], options: { additive: boolean }) => store.selectLines(ids, options.additive), [store]);
   const selectBand = useCallback((trackId: string, id: string) => (trackId === 'clips' ? store.selectClip(id) : store.selectLeadIn(id)), [store]);
   const [newClipOpen, setNewClipOpen] = useState(false);
@@ -153,7 +155,7 @@ export function OrchestrationPage(props: {
   // 结构编辑（G20）：工程只读、后端没开放时不可用，写明原因。
   const [newNodeOpen, setNewNodeOpen] = useState(false);
   const [moveId, setMoveId] = useState<string | undefined>();
-  const undo = { label: '撤销', run: props.onUndo };
+  const undo = () => undoAfter(session, state.summary.projectRevision);
   const label = (id: string) => {
     const node = view.model?.byId.get(id);
     return node && view.model ? nodeName(view.model, node) : id;
@@ -169,12 +171,12 @@ export function OrchestrationPage(props: {
     onNew: () => setNewNodeOpen(true),
     onCopy: async (id) => {
       const text = label(id);
-      if ((await store.copyNode(id)) === 'applied') toast(`已复制“${text}”`, undo);
+      if ((await store.copyNode(id)) === 'applied') toast(`已复制“${text}”`, undo());
     },
     onReorder: async (id, delta) => {
       const text = label(id);
       const slot = view.model?.slotOf.has(id);
-      if ((await store.reorderNode(id, delta)) === 'applied') toast(slot ? '已调整槽位顺序' : `已${delta < 0 ? '上移' : '下移'}“${text}”`, undo);
+      if ((await store.reorderNode(id, delta)) === 'applied') toast(slot ? '已调整槽位顺序' : `已${delta < 0 ? '上移' : '下移'}“${text}”`, undo());
     },
     onMove: (id) => setMoveId(id),
     onRemove: async (id) => {
@@ -184,13 +186,13 @@ export function OrchestrationPage(props: {
       const slot = model.slotOf.get(id);
       const inside = subtreeIds(model, id).length - 1;
       const text = slot && !node.name ? `已删除槽位 ${slot.index}` : `已删除“${nodeName(model, node)}”${inside > 0 ? `及其中 ${inside} 个节点` : ''}`;
-      if ((await store.removeNode(id)) === 'applied') toast(text, undo);
+      if ((await store.removeNode(id)) === 'applied') toast(text, undo());
     },
     onRename: async (id, name) => {
-      if ((await store.renameNode(id, name)) === 'applied') toast(name.trim() ? `已改名为“${name.trim()}”` : '已清除名称', undo);
+      if ((await store.renameNode(id, name)) === 'applied') toast(name.trim() ? `已改名为“${name.trim()}”` : '已清除名称', undo());
     },
     onAddSlot: async (containerId) => {
-      if ((await store.addSlot(containerId)) === 'applied') toast('已加槽位', undo);
+      if ((await store.addSlot(containerId)) === 'applied') toast('已加槽位', undo());
     },
   };
   // 属性编辑（G21）：工程只读、后端没开放时不可用，写明原因。
@@ -200,10 +202,10 @@ export function OrchestrationPage(props: {
       : !PROPERTY_COMMANDS.every((type) => session.supportsCommand(type))
         ? '后端没有开放属性编辑。'
         : undefined,
-    busy: !!view.busy,
+    busy: !!view.busy || !store.propertiesReady(view) || state.pendingCommands > 0,
     run: async (command, done) => {
-      const result = await store.setProperties(command);
-      if (result === 'applied') toast(done, undo);
+      const result = await store.setProperties(command, view);
+      if (result === 'applied') toast(done, undo());
       return result;
     },
   };
@@ -231,12 +233,12 @@ export function OrchestrationPage(props: {
     onShowStyle: () => store.selectLeadInStyle(),
     onUpdate: async (leadIn, patch, done) => {
       const result = await store.updateLeadIn(view.branchId, leadIn, patch);
-      if (result === 'applied') toast(done, undo);
+      if (result === 'applied') toast(done, undo());
     },
     onDelete: async (leadIn, exclude) => {
       const text = lineNumberText(lines, leadIn.targetLineId);
       if ((await store.deleteLeadIn(view.branchId, leadIn.id, exclude)) === 'applied') {
-        toast(exclude ? `已删除并排除${text}的前奏` : `已删除${text}的前奏`, undo);
+        toast(exclude ? `已删除并排除${text}的前奏` : `已删除${text}的前奏`, undo());
       }
     },
   };
@@ -255,24 +257,28 @@ export function OrchestrationPage(props: {
     : undefined;
 
   // 句子（G24）：本句微调与进入动画。有句子焦点、只选了一句时属性区显示这一句，画布上可以拖动它。
+  const focusedId = view.lineFocus && view.lineIds?.length === 1 ? view.lineIds[0] : undefined;
+  const focused = focusedId ? lines.find((l) => l.id === focusedId) : undefined;
+  // 同类对象间连续微调保留滚动，切换属性种类从标题和主要参数开始。
+  const inspectorKind = view.leadInStyleFocus ? 'leadInStyle' : selectedLeadIn ? 'leadIn' : view.selectedClipId ? 'clip'
+    : focused ? 'line' : view.lineFocus && range && range.count > 1 ? 'lines' : 'node';
+  const presentation = view.linePresentation;
+  const shown = focused && presentation?.branchId === view.branchId && presentation.lineId === focused.id ? presentation : undefined;
+  const lineReady = store.lineReady(shown);
   const lineActions: LineActions = {
     block: readOnly ? '工程只读，不能调整句子。' : !LINE_COMMANDS.every((type) => session.supportsCommand(type)) ? '后端没有开放本句微调与进入动画。' : undefined,
-    busy: !!view.busy,
+    busy: !!view.busy || !lineReady || state.pendingCommands > 0,
     run: async (command, done) => {
-      const result = await store.setLine(command);
-      if (result === 'applied') toast(done, undo);
+      const result = await store.setLine(command, shown);
+      if (result === 'applied') toast(done, undo());
       return result;
     },
   };
-  const focusedId = view.lineFocus && view.lineIds?.length === 1 ? view.lineIds[0] : undefined;
-  const focused = focusedId ? lines.find((l) => l.id === focusedId) : undefined;
-  const presentation = view.linePresentation;
-  const shown = focused && presentation?.branchId === view.branchId && presentation.lineId === focused.id ? presentation : undefined;
   const canvasLine: FocusedLine | undefined = focused && {
     branchId: view.branchId,
     lineId: focused.id,
     transform: shown?.response?.localTransform ?? null,
-    ready: shown?.status === 'ready' && shown.revision === session.latestRevision,
+    ready: lineReady,
     label: lineNumberText(lines, focused.id),
   };
 
@@ -291,15 +297,13 @@ export function OrchestrationPage(props: {
   const changeDefault = async (containerId: string) => {
     const target = view.model?.byId.get(containerId);
     const result = await store.setDefaultContainer(view.branchId, containerId);
-    if (result === 'applied') toast(`默认容器已改为“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo);
+    if (result === 'applied') toast(`默认容器已改为“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo());
   };
-  const [layoutOpen, setLayoutOpen] = useState(false);
+  useEffect(() => () => store.endLayoutPreview(), [store]);
   const canLayout = session.supportsCommand('orchestration.previewBasicLayout') && session.supportsCommand('orchestration.applyBasicLayout') && !readOnly;
   const layoutBlock = !program ? NO_PROGRAM : (quickLayoutBlock(branch, program) ?? (canLayout ? undefined : readOnly ? '工程只读，不能快速布局。' : '后端没有开放快速布局。'));
-  const closeLayout = () => {
-    setLayoutOpen(false);
-    store.endLayoutPreview();
-  };
+  const layoutBusy = !!view.busy || state.pendingCommands > 0 || state.syncing || view.status !== 'ready';
+  const layoutTarget = view.layoutTarget;
 
   const clipActions: ClipActions = {
     block: clipBlock,
@@ -307,17 +311,17 @@ export function OrchestrationPage(props: {
     onNew: () => setNewClipOpen(true),
     onRename: async (clip, name) => {
       const result = await store.renameClip(view.branchId, clip.id, name);
-      if (result === 'applied') toast(name.trim() ? `片段已改名为“${name.trim()}”` : '已清除片段名称', undo);
+      if (result === 'applied') toast(name.trim() ? `片段已改名为“${name.trim()}”` : '已清除片段名称', undo());
     },
     onMove: async (clip, label, containerId) => {
       const target = view.model?.byId.get(containerId);
       const result = await store.setClipContainer(view.branchId, clip.id, containerId);
-      if (result === 'applied') toast(`片段“${label}”已改到“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo);
+      if (result === 'applied') toast(`片段“${label}”已改到“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo());
     },
     onDelete: async (clip, label) => {
       const clipRange = lineRange(lines, clip.lineIds);
       const result = await store.deleteClip(view.branchId, clip.id);
-      if (result === 'applied') toast(`已删除片段“${label}”，${clipRange ? lineRangeText(clipRange) : '这几句'}回到默认容器`, undo);
+      if (result === 'applied') toast(`已删除片段“${label}”，${clipRange ? lineRangeText(clipRange) : '这几句'}回到默认容器`, undo());
     },
   };
   const memberActions: ClipMemberActions = {
@@ -329,7 +333,7 @@ export function OrchestrationPage(props: {
     onMerge: async (clip, label, other, otherLabel) => {
       const merged = mergedRangeText(lines, clip, other);
       const outcome = await store.mergeClips(view.branchId, clip.id, other.id);
-      if (outcome.result === 'applied') toast(`已把片段“${otherLabel}”合并进“${label}”${merged ? `（${merged}）` : ''}`, undo);
+      if (outcome.result === 'applied') toast(`已把片段“${otherLabel}”合并进“${label}”${merged ? `（${merged}）` : ''}`, undo());
     },
   };
 
@@ -371,6 +375,7 @@ export function OrchestrationPage(props: {
         <section className="orch-canvas stage-canvas">
           <SceneCanvas
             session={session}
+            leadIn={selectedLeadIn}
             audio={audio}
             view={view}
             properties={properties}
@@ -380,7 +385,7 @@ export function OrchestrationPage(props: {
             onFocusLine={(line) => store.focusLine(line.branchId, line.lineId)}
             tools={
               <span className="tool-wrap" {...(view.model && layoutBlock ? { title: `快速布局：${layoutBlock}` } : {})}>
-                <Button size="sm" icon="wand_stars" isDisabled={!view.model || !!layoutBlock || !!view.busy} onPress={() => setLayoutOpen(true)}>
+                <Button size="sm" icon="wand_stars" isDisabled={!!layoutBlock || layoutBusy} onPress={() => store.openLayout()}>
                   快速布局…
                 </Button>
               </span>
@@ -391,7 +396,7 @@ export function OrchestrationPage(props: {
       right={{
         label: '属性',
         content: (
-          <div className="orch-insp">
+          <div className="orch-insp" key={inspectorKind}>
             {view.leadInStyleFocus && program ? (
               <ProgramLeadInInspector
                 key={program.branchId}
@@ -402,7 +407,7 @@ export function OrchestrationPage(props: {
                 readLyricAppearance={readLyricAppearance}
                 onChange={async (style) => {
                   const result = await store.setProgramLeadInStyle(program.branchId, style);
-                  if (result === 'applied') toast('已修改默认前奏样式', undo);
+                  if (result === 'applied') toast('已修改默认前奏样式', undo());
                 }}
               />
             ) : selectedLeadIn && program ? (
@@ -425,6 +430,11 @@ export function OrchestrationPage(props: {
                 branchName={branchName}
                 actions={clipActions}
                 members={memberActions}
+                canSelectLines={store.propertiesReady(view) && !view.busy}
+                lyricIds={state.branchId === view.branchId
+                  ? session.navigationRange?.lineIds ?? (session.navigationCursor ? [session.navigationCursor.lineId] : undefined)
+                  : undefined}
+                onSelectLines={clip => store.selectClipLines(clip)}
                 onSelectNode={(id) => store.select(id)}
               />
             ) : focused && view.model ? (
@@ -436,6 +446,7 @@ export function OrchestrationPage(props: {
                 line={focused}
                 lines={lines}
                 presentation={shown}
+                onRetry={() => store.retryPresentation()}
                 session={session}
                 actions={lineActions}
                 leadIns={
@@ -446,7 +457,13 @@ export function OrchestrationPage(props: {
                 onSeek={(us) => audio?.seek(us)}
               />
             ) : view.lineFocus && range && range.count > 1 && view.model ? (
-              <LinesSummary branchName={branchName} range={range} actions={lineActions} clip={{ block: clipActions.block, busy: clipActions.busy, onNew: clipActions.onNew }} />
+              <LinesSummary
+                branchName={branchName}
+                range={range}
+                actions={lineActions}
+                layout={{ block: layoutBlock, busy: layoutBusy, onOpen: () => store.openLayout() }}
+                clip={{ block: clipActions.block, busy: clipActions.busy, onNew: clipActions.onNew }}
+              />
             ) : (
               <NodeInspector
                 view={view}
@@ -465,6 +482,7 @@ export function OrchestrationPage(props: {
           <NoAudioBar session={session} />
           {audio && (
             <Timeline
+              key={state.summary.audioAssetId}
               audio={audio}
               lines={lines}
               selection={anchor}
@@ -482,7 +500,7 @@ export function OrchestrationPage(props: {
                   onLoopLine={setLoopLine}
                   loopAvailable={!!loopSpan}
                   loopLabel="循环选中"
-                  help="空格 播放／暂停 · ↑↓ 在结构里移动 · Delete 删除节点"
+                  help="Shift 连选句子 · 拖动空白处框选 · 空格 播放／暂停 · ↑↓ 选节点 · Delete 删除节点"
                 />
               }
             />
@@ -491,25 +509,28 @@ export function OrchestrationPage(props: {
       }
       status={<StatusBar state={state} />}
     >
-      <QuickLayoutDialog
-        open={layoutOpen}
-        branchName={branchName}
-        lineCount={branch?.lineCount}
-        program={program}
-        range={range}
-        preview={view.layoutPreview?.branchId === view.branchId ? view.layoutPreview : undefined}
-        busy={!!view.busy}
-        onPreview={(preset, lineIds) => void store.previewLayout(view.branchId, preset, lineIds)}
-        onApply={async (preset, lineIds) => {
-          const target = lineIds && range ? lineRangeText(range) : branchName;
-          const result = await store.applyLayout(view.branchId, preset, lineIds);
-          if (result === 'failed') return;
-          closeLayout();
-          if (result === 'applied') toast(`已套用“${presetLabel(preset.preset)}”到${lineIds ? '' : ' '}${target}`, undo);
-          else toast('已经是这个布局，没有变化');
-        }}
-        onClose={closeLayout}
-      />
+      {layoutTarget && (
+        <QuickLayoutDialog
+          target={layoutTarget}
+          program={program}
+          hasTimeline={!!audio}
+          preview={view.layoutPreview}
+          stale={!store.layoutCurrent(layoutTarget) || !!layoutBlock || state.pendingCommands > 0}
+          busy={!!view.busy}
+          onPreview={(preset, scope) => void store.previewLayout(layoutTarget, preset, scope)}
+          onApply={async (preview) => {
+            const target = preview.scope === 'range' && layoutTarget.range ? lineRangeText(layoutTarget.range) : layoutTarget.branchName;
+            const result = await store.applyLayout(preview);
+            if (result === 'applied') toast(`已套用“${preview.preset.label}”到${target}`, undo());
+            else if (result === 'unchanged') toast('已经是这个布局，没有变化');
+          }}
+          onClose={() => store.endLayoutPreview()}
+          onReselect={() => {
+            store.endLayoutPreview();
+            toast(audio ? '在时间轴上点选第一句，再按住 Shift 点选最后一句。' : '添加音频后，可在时间轴上选连续几句。');
+          }}
+        />
+      )}
       <AddLeadInDialog
         open={!!addLeadIn}
         program={program}
@@ -521,7 +542,7 @@ export function OrchestrationPage(props: {
           const outcome = await store.createLeadIn(view.branchId, leadIn);
           if (outcome.result === 'failed') return outcome.error;
           setAddLeadIn(undefined);
-          toast(`已为${lineNumberText(lines, leadIn.targetLineId)}添加前奏`, undo);
+          toast(`已为${lineNumberText(lines, leadIn.targetLineId)}添加前奏`, undo());
           return undefined;
         }}
         onClose={() => setAddLeadIn(undefined)}
@@ -538,7 +559,7 @@ export function OrchestrationPage(props: {
           const outcome = await store.applyGeneration(view.branchId, settings, selected);
           if (outcome.result === 'failed') return outcome.error;
           closeGenerate();
-          if (outcome.result === 'applied') toast(appliedText(result.candidates, selected), undo);
+          if (outcome.result === 'applied') toast(appliedText(result.candidates, selected), undo());
           else toast('没有变化');
           return undefined;
         }}
@@ -546,6 +567,7 @@ export function OrchestrationPage(props: {
       />
       <NewClipDialog
         open={newClipOpen}
+        revision={state.summary.projectRevision}
         branchName={branchName}
         model={view.model}
         program={program}
@@ -557,7 +579,7 @@ export function OrchestrationPage(props: {
           if (outcome.result === 'failed') return outcome.error;
           setNewClipOpen(false);
           const text = first === last ? `第 ${first} 句` : `第 ${first}～${last} 句`;
-          toast(`已为${text}新建片段${clip.name?.trim() ? `“${clip.name.trim()}”` : ''}`, undo);
+          toast(`已为${text}新建片段${clip.name?.trim() ? `“${clip.name.trim()}”` : ''}`, undo());
           return undefined;
         }}
         onClose={() => setNewClipOpen(false)}
@@ -573,7 +595,7 @@ export function OrchestrationPage(props: {
           const outcome = await store.setClipMembers(view.branchId, clip.id, lineIds);
           if (outcome.result === 'failed') return outcome.error;
           setAdjustClipId(undefined);
-          if (outcome.result === 'applied') toast(`片段“${label}”改为${rangeText}`, undo);
+          if (outcome.result === 'applied') toast(`片段“${label}”改为${rangeText}`, undo());
           else toast('没有变化');
           return undefined;
         }}
@@ -591,7 +613,7 @@ export function OrchestrationPage(props: {
           const outcome = await store.splitClip(view.branchId, clip.id, splitLineId);
           if (outcome.result === 'failed') return outcome.error;
           setSplit(undefined);
-          if (outcome.result === 'applied') toast(parts ? `已把片段“${label}”拆成${parts.left}和${parts.right}` : `已拆分片段“${label}”`, undo);
+          if (outcome.result === 'applied') toast(parts ? `已把片段“${label}”拆成${parts.left}和${parts.right}` : `已拆分片段“${label}”`, undo());
           return undefined;
         }}
         onClose={() => setSplit(undefined)}
@@ -609,7 +631,7 @@ export function OrchestrationPage(props: {
           if (outcome.result === 'failed') return outcome.error;
           setNewNodeOpen(false);
           const name = node.name.trim();
-          toast(`已新建${NODE_KIND_TEXT[node.kind]}${name ? `“${name}”` : ''}${node.kind === 'slotSequence' ? `（${node.slotCount ?? 2} 个槽位）` : ''}`, undo);
+          toast(`已新建${NODE_KIND_TEXT[node.kind]}${name ? `“${name}”` : ''}${node.kind === 'slotSequence' ? `（${node.slotCount ?? 2} 个槽位）` : ''}`, undo());
           return undefined;
         }}
         onClose={() => setNewNodeOpen(false)}
@@ -627,7 +649,7 @@ export function OrchestrationPage(props: {
           const result = await store.moveNode(id, parentId);
           if (result === 'failed') return session.state.notice?.message ?? '移动没有成功。';
           setMoveId(undefined);
-          if (result === 'applied') toast(target ? `已把“${text}”移到“${target}”` : `已把“${text}”移到画布根层`, undo);
+          if (result === 'applied') toast(target ? `已把“${text}”移到“${target}”` : `已把“${text}”移到画布根层`, undo());
           return undefined;
         }}
         onClose={() => setMoveId(undefined)}
@@ -673,7 +695,7 @@ function NodeInspector(props: {
 
   return (
     <div className="insp">
-      <InspectorHead crumbs={path.slice(0, -1)} title={path.at(-1) ?? nodeName(model, node)} kind={roleText(model, node)} id={node.id} />
+      <InspectorHead crumbs={path.slice(0, -1)} title={path.at(-1) ?? nodeName(model, node)} kind={layout && !slot ? `容器 · ${roleText(model, node)}` : roleText(model, node)} id={node.id} />
       <Group title="节点">
         <CommitField
           key={node.id}
@@ -765,6 +787,9 @@ function ClipInspector(props: {
   branchName: string;
   actions: ClipActions;
   members: ClipMemberActions;
+  canSelectLines: boolean;
+  lyricIds: readonly string[] | undefined;
+  onSelectLines: (clip: OrchestrationClip) => void;
   onSelectNode: (id: string) => void;
 }) {
   const { actions } = props;
@@ -784,6 +809,14 @@ function ClipInspector(props: {
     return i < 0 ? `${id}（不在来源里）` : `第 ${i + 1} 句`;
   };
   const missing = clip.lineIds.length - (range?.count ?? 0);
+  const selection = useMemo(() => {
+    if (!props.lyricIds?.length) return;
+    const ids = new Set(props.lyricIds);
+    if (ids.size === clip.lineIds.length && clip.lineIds.every(id => ids.has(id))) return;
+    const numbers = lines.flatMap((line, i) => ids.has(line.id) ? [i + 1] : []);
+    if (numbers.length !== ids.size) return '部分句子已不存在，请重新选择';
+    return numbers.length > 8 ? `另选了 ${numbers.length} 句` : `第 ${compressNumbers(numbers)} 句`;
+  }, [props.lyricIds, lines, clip]);
   const containers = containersOf(model, props.program);
   // 目标容器不在来源根下时（结构异常）也列出来，免得下拉框显示空白。
   const options = container && !containers.includes(container) ? [container, ...containers] : containers;
@@ -808,7 +841,13 @@ function ClipInspector(props: {
           <Row label="范围" value={range ? `${lineRangeText(range)}${range.count > 1 ? `（${range.count} 句）` : ''}` : '句子都不在来源里'} />
           {missing > 0 && <Row label="不在来源里" value={`${missing} 句`} />}
           <Row label="时间" value={span ? `${formatTime(span.startUs)}～${formatTime(span.endUs)}` : '没有时间'} />
+          {selection && <Row label="歌词选区" value={selection} />}
         </dl>
+        {range && !missing && (
+          <Button size="sm" variant={selection ? 'tonal' : 'outlined'} isDisabled={!props.canSelectLines} onPress={() => props.onSelectLines(clip)}>
+            {range.count > 1 ? `在歌词和外观选中这 ${range.count} 句` : '在歌词和外观选中这句'}
+          </Button>
+        )}
         <ClipMemberButtons model={model} program={props.program} lines={lines} clip={clip} label={name} actions={props.members} />
       </Group>
       <Group

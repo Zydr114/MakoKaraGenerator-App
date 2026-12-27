@@ -29,6 +29,7 @@ import { acceptsFile } from '../model/media';
 import { formatColor, parseColor, type Rgba } from '../model/settings';
 import { Button, IconButton, type ButtonVariant } from './Button';
 import { cls, defined } from './cls';
+import { isImeKey } from './is-editing';
 import { Icon, type IconName } from './Icon';
 import './controls.css';
 
@@ -70,7 +71,8 @@ export interface TextFieldProps extends FieldLayout {
 export function TextField(props: TextFieldProps) {
   const placement = props.labelPlacement ?? 'top';
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' && props.onEnter && !event.nativeEvent.isComposing) {
+    if (isImeKey(event.nativeEvent)) return;
+    if (event.key === 'Enter' && props.onEnter) {
       event.preventDefault();
       props.onEnter();
     } else if (event.key === 'Escape' && props.onEscape) {
@@ -433,24 +435,30 @@ export function FileBox(props: {
   detail?: string | undefined;
   /** 拖进来的文件不符合 accept 时的说明。 */
   rejectText: (file: File) => string;
+  rejected: string | undefined;
+  onRejected: (message: string | undefined) => void;
+  optional?: boolean;
   disabled?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const [rejected, setRejected] = useState<string>();
+  const { rejected, onRejected } = props;
   const labelId = useId();
   const disabled = !!props.disabled;
   const pick = (file: File | null) => {
-    setRejected(undefined);
+    if (disabled) return;
+    onRejected(undefined);
     props.onChange(file);
   };
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
+    event.stopPropagation();
     setOver(false);
     const file = event.dataTransfer.files[0];
     if (!file || disabled) return;
-    if (acceptsFile(file, props.accept)) pick(file);
-    else setRejected(props.rejectText(file));
+    if (event.dataTransfer.files.length > 1) onRejected('这里只能放一个文件，请单独拖入。');
+    else if (acceptsFile(file, props.accept)) pick(file);
+    else onRejected(props.rejectText(file));
   };
   return (
     <div className="tf">
@@ -464,6 +472,8 @@ export function FileBox(props: {
         onDragOver={(event) => {
           if (disabled || !event.dataTransfer.types.includes('Files')) return;
           event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = 'copy';
           setOver(true);
         }}
         onDragLeave={() => setOver(false)}
@@ -479,12 +489,22 @@ export function FileBox(props: {
         ) : (
           <span className="filebox-text filebox-empty">{props.emptyText}</span>
         )}
-        <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => input.current?.click()}>
+        <Button variant="ghost" size="sm" aria-label={`${props.file ? '更换' : '选择'}${props.label}`}
+          isDisabled={disabled} onPress={() => input.current?.click()}>
           {props.file ? '更换' : '选择…'}
         </Button>
         {props.file && <IconButton icon="close" size="sm" label={`移除${props.label}`} isDisabled={disabled} onPress={() => pick(null)} />}
       </div>
-      {rejected && <span className="help err">{rejected}</span>}
+      {rejected && (
+        <div className="filebox-error">
+          <span className="help err" role="alert">{rejected}{props.file && '原文件未更换。'}</span>
+          {(props.file || props.optional) && (
+            <Button variant="text" size="sm" isDisabled={disabled} onPress={() => onRejected(undefined)}>
+              {props.file ? '继续用原文件' : '暂不添加'}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

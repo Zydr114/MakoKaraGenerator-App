@@ -9,7 +9,7 @@ public sealed partial class SkiaRenderPipeline
     private SkiaGraphSurface SnapshotSceneBelow(SKSurface main, RenderRequest request, GraphRect bounds, ImageObjectState state)
     {
         var output = request.ResolveTarget(); var composition = request.Project.Composition;
-        long bytes = checked((long)output.PixelWidth * output.PixelHeight * 4);
+        long bytes = checked((long)output.PixelWidth * output.PixelHeight * 8);
         using var scratch = state.Resources.Reserve(1, bytes, "SceneBackdropSnapshot");
         state.Resources.ChargeScenePass(request.CancellationToken);
         using var snapshot = main.Snapshot();

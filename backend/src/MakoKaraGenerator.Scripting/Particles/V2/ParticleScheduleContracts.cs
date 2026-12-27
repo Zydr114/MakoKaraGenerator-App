@@ -29,6 +29,7 @@ public sealed record EmissionBurstAnchor(EmitterId EmitterId, int PlanOrdinal, T
 /// <param name="Continuous">真实 Current／bridge 区段。</param><param name="Bursts">真实事件锚点行。</param>
 public sealed record EmissionSourceCatalog(ImmutableArray<EmissionSourceInterval> Continuous, ImmutableArray<EmissionBurstAnchor> Bursts)
 {
+    internal AudioRhythm? Rhythm { get; init; }
     /// <summary>没有可发射来源的目录。</summary>
     public static EmissionSourceCatalog Empty { get; } = new([], []);
 }
@@ -42,5 +43,6 @@ public sealed record ScheduledBirth(ParticleIdentity Id, ParticleSource Source, 
     long BirthUs, long DeathUs, ParticleSpec Spec, CursorAnchorMode AnchorMode)
 {
     internal TimelineEvent? Trigger { get; init; }
+    internal CursorEmissionPlan? Plan { get; init; }
     internal string OriginOrder { get; init; } = "";
 }

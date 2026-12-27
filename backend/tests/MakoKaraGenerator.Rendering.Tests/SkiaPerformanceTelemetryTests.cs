@@ -43,7 +43,7 @@ public sealed class SkiaPerformanceTelemetryTests
         string line = Assert.Single(lines, item => item.Contains("\"Kind\":\"frame\"", StringComparison.Ordinal));
         var record = JsonSerializer.Deserialize<PerformanceEvent>(line[PerformanceTelemetry.Prefix.Length..])!;
         Assert.Equal(6, record.ImageReads);
-        Assert.Equal(6 * 16 * 16 * 4, record.ImageBytes);
+        Assert.Equal(9 * 16 * 16 * 4, record.ImageBytes);
         Assert.Equal(1, record.SurfaceReads);
         Assert.Equal(16 * 16 * 4, record.SurfaceBytes);
         Assert.True(record.GraphMs > 0);
@@ -72,7 +72,7 @@ public sealed class SkiaPerformanceTelemetryTests
         }
         finally { await PerformanceTelemetry.ShutdownAsync(); }
         Assert.Equal(baseline, actual);
-        Assert.Equal("GraphColorNotPremultiplied", actual.Code);
+        Assert.Equal("GraphLinearColorInvalid", actual.Code);
         string line = Assert.Single(lines, item => item.Contains("\"Kind\":\"frame\"", StringComparison.Ordinal));
         var record = JsonSerializer.Deserialize<PerformanceEvent>(line[PerformanceTelemetry.Prefix.Length..])!;
         Assert.Equal(1, record.Errors);
@@ -88,7 +88,7 @@ public sealed class SkiaPerformanceTelemetryTests
             new(new GraphExpansion.Literal(0), 0, 0, GraphEdgeMode.Transparent));
         var definition = new ImageGraphDefinition("invalid-telemetry-test", ImageGraphDefinition.CurrentVersion, [], [], [node],
             GraphReference.Node("output"), GraphCoordinateSpace.Canvas, 0, GraphAnchorMode.ImageOnly, GraphCompositeMode.SourceOver);
-        var shader = new ShaderProgramDefinition("test.sksl", "half4 main(float2 p) { return half4(1,0,0,0); }",
+        var shader = new ShaderProgramDefinition("test.sksl", "half4 main(float2 p) { return half4(-.1,0,0,0); }",
             ShaderProgramDefinition.RasterProfile, [], []);
         using var graph = CompiledImageGraph.Compile(ImageGraphCompiler.Compile(definition, [], [new("program", shader)]), device);
         var frame = new ImageGraphFrameContext(0, 16, 16, new(0, 0, 16, 16), 1, 1, ParameterValues.Empty, false);

@@ -28,7 +28,7 @@ public sealed partial class BackendAuthorV2WorkflowTests
         await using Fixture fixture = await Fixture.CreateAsync();
         AuthorDraftResponse original = await fixture.ReadAsync();
         Assert.Equal(3, original.PackageVersion);
-        Assert.Equal("2.0.0", original.SdkVersion);
+        Assert.Equal(EffectPackageProfiles.V2.SdkVersion, original.SdkVersion);
         AuthorSourceRevisionResponse saved = await fixture.SaveSourceAsync("public class Broken { invalid !!! }");
         AuthorDraftResponse current = await fixture.ReadAsync();
         Assert.Equal(saved.SourceRevision, current.CurrentSourceRevision);

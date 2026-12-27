@@ -21,7 +21,7 @@ public sealed class BackendAuthorSvgWorkflowTests
         await using BackendAuthorSvgWorkflowFixture fixture = await CreateAsync(atlas);
         AuthorDraftResponse original = await fixture.ReadAsync();
         Assert.Equal(3, original.PackageVersion);
-        Assert.Equal("2.0.0", original.SdkVersion);
+        Assert.Equal(EffectPackageProfiles.V2.SdkVersion, original.SdkVersion);
         Assert.True(original.CanCompile);
 
         AuthorDraftSourcesResponse sources = Accepted(await fixture.Registry.ReadAuthorSourcesAsync("client", original.DraftId,

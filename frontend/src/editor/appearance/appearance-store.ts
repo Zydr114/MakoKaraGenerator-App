@@ -19,19 +19,26 @@ import {
 } from '../../protocol';
 import {
   commandTargets,
+  lineTarget,
+  MAX_TARGETS,
   PROJECT_TARGET,
   reconcileTargets,
   targetCountText,
   targetKey,
   targetsSignature,
+  tokenTarget,
   type AppearanceTarget,
 } from '../model/appearance-targets';
+import { undoAction } from '../session/undo-action';
+import { toast } from '../ui/feedback';
+import { parseSourcePath, type SourceContext } from '../model/style-sources';
 import { deepEqual } from '../model/json-text';
 import { appearanceTemplate, colorExpressionPath, effectiveRecipes, propertyValue, resolvedQuery, styleTarget, summarizeStyles, wholeProperties, type StyleSelection } from './appearance-style';
 import type { OrchestrationModel } from '../model/orchestration';
 import { applicationsOn, indexApplications, type ApplicationIndex } from '../model/preset-applications';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
 import type { EditorSession } from '../session/editor-session';
+import type { EditorLine } from '../model/lyrics';
 
 /** 预设预览需要的 Worker 输入（合同 §9）：工程含模板分配时 Host 自动选它。 */
 export const PRESETS_PREVIEW_PROFILE = 'static-lyrics-scene-presets-v1';
@@ -68,6 +75,8 @@ export interface ApplicationsState {
 }
 
 export interface AppearanceState {
+  /** 原选区已消失。需用户重新选择后才能编辑建议目标。 */
+  reselect?: string;
   targets: readonly AppearanceTarget[];
   /** Shift 连选的锚点。 */
   anchorKey?: string;
@@ -135,12 +144,13 @@ export class AppearanceStore {
   /** 编排结构：片段、节点目标的有效性和名称；还没读到时为 undefined。 */
   private orchestration: OrchestrationModel | undefined;
   private disposed = false;
+  private lastCursor: EditorSession['navigationCursor'] | EditorSession['navigationRange'];
 
   constructor(
     readonly client: MakoClient,
     private readonly session: EditorSession,
     /** 渲染设备偏好：候选试看按它传 renderBackend（渲染设备设计 §2.2）。 */
-    private readonly device: RenderBackendRequest = FOLLOW_DEFAULT,
+    readonly device: RenderBackendRequest = FOLLOW_DEFAULT,
   ) {
     this.unsubscribe = session.state$.subscribe(() => this.sync());
     void client.preview.runtimeInfo().then(
@@ -171,12 +181,23 @@ export class AppearanceStore {
    */
   setTargets(targets: readonly AppearanceTarget[], anchorKey?: string): void {
     if (targets.length === 0) return;
-    this.patch({ targets, anchorKey: anchorKey ?? targetKey(targets.at(-1)!) });
+    this.patch({ targets, reselect: undefined, anchorKey: anchorKey ?? targetKey(targets.at(-1)!) });
     const only = targets.length === 1 ? targets[0]! : undefined;
     if (only && (only.kind === 'line' || only.kind === 'token')) {
       this.session.selectBranch(only.branchId);
-      this.session.select({ lineId: only.lineId, ...(only.kind === 'token' ? { tokenId: only.tokenId } : {}) });
+      const cursor = this.session.state.selection;
+      if (!(only.kind === 'token' && cursor?.lineId === only.lineId && cursor.tokenId === only.tokenId)) {
+        this.session.select({ lineId: only.lineId, ...(only.kind === 'token' ? { tokenId: only.tokenId } : {}) });
+      } else if (this.session.navigationRange) this.session.shareLineRange([]);
     } else if (targets[0]?.kind === 'clip') this.session.selectBranch(targets[0].branchId);
+    else if (targets.length > 1 && targets.every(t => t.kind === 'line')) {
+      const branchId = targets[0]!.branchId;
+      if (targets.every(t => t.branchId === branchId)) {
+        this.session.selectBranch(branchId);
+        this.session.shareLineRange(targets.map(t => t.lineId), targets.find(t => targetKey(t) === this.state.anchorKey)?.lineId);
+      }
+    }
+    this.lastCursor = this.session.navigationRange ?? this.session.navigationCursor;
     this.sync();
   }
 
@@ -197,15 +218,44 @@ export class AppearanceStore {
     this.patch({ targets: [{ ...only, includeDescendants }] });
   }
 
-  /** 进入页面时：目标是行或文本单元、而“当前行”在别处被换掉了，就改选当前行。 */
+  /** 从歌词看成片或本句外观。观看某一帧不应取消多选或把当前注音拍退成整句。 */
+  focusLyricLine(line: EditorLine): void {
+    const { state, navigationRange } = this.session;
+    if (!state.lines.includes(line)) return;
+    if (navigationRange) {
+      this.followRange(navigationRange);
+    } else if (state.selection?.lineId === line.id && state.selection.tokenId) {
+      const target = lineTarget(line);
+      this.lastCursor = this.session.navigationCursor;
+      this.patch({ targets: [target], anchorKey: targetKey(target), reselect: undefined });
+      this.sync();
+    } else this.setTargets([lineTarget(line)]);
+  }
+
+  private followRange(selection: NonNullable<EditorSession['navigationRange']>): void {
+    this.lastCursor = selection;
+    const ids = new Set(selection.lineIds);
+    const lines = this.session.state.lines.filter(l => ids.has(l.id));
+    const anchor = lines.find(l => l.id === selection.anchorId) ?? lines[0];
+    if (ids.size > MAX_TARGETS || lines.length !== ids.size) {
+      this.patch({ targets: [anchor ? lineTarget(anchor) : PROJECT_TARGET], anchorKey: undefined,
+        reselect: ids.size > MAX_TARGETS ? `一次最多修改 ${MAX_TARGETS} 行。请重新选择范围。` : '原选区有句子已不存在，请重新选择范围。' });
+    } else {
+      this.patch({ targets: lines.map(lineTarget), anchorKey: targetKey(lineTarget(anchor!)), reselect: undefined });
+    }
+    this.sync();
+  }
+
+  /** 只跟随其他页面的新选择。保留本页主动选中的层级和多选，不改写注音拍。 */
   followCurrentLine(): void {
-    const { targets } = this.state;
-    const selection = this.session.state.selection;
-    const kind = targets[0]?.kind;
-    if (!selection || (kind !== 'line' && kind !== 'token')) return;
-    if (targets.some((t) => (t.kind === 'line' || t.kind === 'token') && t.lineId === selection.lineId)) return;
+    const selection = this.session.navigationRange ?? this.session.navigationCursor;
+    if (this.state.reselect || !selection || this.lastCursor === selection) return;
+    if ('lineIds' in selection) return this.followRange(selection);
+    this.lastCursor = selection;
     const line = this.session.state.lines.find((l) => l.id === selection.lineId);
-    if (line) this.patch({ targets: [{ kind: 'line', branchId: line.branchId, lineId: line.id }], anchorKey: undefined });
+    if (!line || (selection.tokenId && !line.tokens.some(t => t.id === selection.tokenId))) return;
+    const target = selection.tokenId ? tokenTarget(line, selection.tokenId) : lineTarget(line);
+    this.patch({ targets: [target], anchorKey: targetKey(target) });
     this.sync();
   }
 
@@ -214,7 +264,11 @@ export class AppearanceStore {
    * libraryRevision 是读到这个模板时的库修订；后端按它固定模板快照，对不上时 404（字段 command.templateRevision）。
    * branchInputs 要恰好覆盖模板声明的来源输入名（W7 设计 §2.7）；模板没有输入时省略。
    */
-  async apply(libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary, branchInputs?: Record<string, string>): Promise<ApplyResult> {
+  async apply(
+    libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary,
+    branchInputs?: Record<string, string>, guard?: (revision: Revision) => boolean,
+  ): Promise<ApplyResult> {
+    if (this.state.reselect) return 'failed';
     const targets = this.state.targets;
     const result = await this.run({
       type: 'presetApplications.apply',
@@ -223,7 +277,7 @@ export class AppearanceStore {
       templateRevision: libraryRevision,
       targets: commandTargets(targets),
       ...(branchInputs ? { branchInputs } : {}),
-    });
+    }, guard);
     if (result.status === 'applied') this.patch({ lastApplied: { templateName: template.name, targetText: targetCountText(targets, this.orchestration), revision: result.revision } });
     return result.status;
   }
@@ -232,14 +286,17 @@ export class AppearanceStore {
    * 用库里当前的版本更新一个分配（同一模板身份，保留分配 ID 与启用状态）。不带 branchInputs：后端沿用原分配的来源输入映射。
    * 内容相同时后端不产生修订和历史。库修订对不上时与 apply 相同，返回 stale。
    */
-  async update(application: PresetApplication, libraryId: TemplateLibraryId, libraryRevision: string): Promise<ApplyResult> {
+  async update(
+    application: PresetApplication, libraryId: TemplateLibraryId, libraryRevision: string,
+    guard?: (revision: Revision) => boolean,
+  ): Promise<ApplyResult> {
     const result = await this.run({
       type: 'presetApplications.update',
       applicationId: application.applicationId,
       templateLibraryId: libraryId,
       templateId: application.snapshot.templateId,
       templateRevision: libraryRevision,
-    });
+    }, guard);
     if (result.status === 'unchanged') this.session.notify({ level: 'info', message: `“${application.snapshot.name}”已经是库里的当前版本。` });
     return result.status;
   }
@@ -255,11 +312,11 @@ export class AppearanceStore {
     return (await this.run({ type: 'presetApplications.remove', applicationIds: [...applicationIds] })).status !== 'failed';
   }
 
-  private async run(command: ProjectCommand): Promise<{ status: 'applied'; revision: Revision } | { status: Exclude<ApplyResult, 'applied'> }> {
+  private async run(command: ProjectCommand, guard?: (revision: Revision) => boolean): Promise<{ status: 'applied'; revision: Revision } | { status: Exclude<ApplyResult, 'applied'> }> {
     if (this.state.applying) return { status: 'failed' };
     this.patch({ applying: true });
     try {
-      const response = await this.session.command(command);
+      const response = await this.session.command(command, guard ? { guard } : undefined);
       if (!response) {
         if (this.session.state.notice?.code !== 'resourceNotFound' || (command.type !== 'presetApplications.apply' && command.type !== 'presetApplications.update')) {
           return { status: 'failed' };
@@ -344,9 +401,10 @@ export class AppearanceStore {
   }
 
   async undoApply(): Promise<void> {
-    if (!this.canUndoApply) return;
+    const revision = this.state.lastApplied?.revision;
+    if (!revision || !this.canUndoApply || this.session.state.pendingCommands || this.session.latestRevision !== revision) return;
     this.patch({ lastApplied: undefined });
-    await this.session.undo();
+    await this.session.undo({ guard: current => current === revision });
   }
 
   setSourcesOpen(open: boolean): void {
@@ -358,13 +416,20 @@ export class AppearanceStore {
     this.sync();
   }
 
+  get sourceContext(): SourceContext {
+    const { branches, linesByBranch } = this.session.state;
+    const apps = this.state.applications;
+    const applications = apps?.status === 'ready' && apps.revision === this.session.latestRevision ? apps.index?.byId : undefined;
+    return { branches, linesByBranch, applications, model: this.orchestration };
+  }
+
   get canReadSources(): boolean {
     return this.session.supports(RESOLVED_STYLE_READ);
   }
 
   hasFreshStyles(styles: SelectionStyleState | undefined): styles is SelectionStyleState {
     // 选区先发布再加载，存储中的样式键在同步前可能仍指向上一选区。
-    return styles?.status === 'ready' && styles === this.state.styles
+    return !this.state.reselect && styles?.status === 'ready' && styles === this.state.styles
       && (styles.dataKey ?? styles.key) === styles.key && styles.key === styleSelectionKey(this.state.targets)
       && styles.revision === this.session.latestRevision;
   }
@@ -381,32 +446,87 @@ export class AppearanceStore {
     return this.canPatchStyles && this.session.supportsCommand('styles.restore');
   }
 
-  patchStyles(changes: StyleChange[]): Promise<boolean> {
+  patchStyles(changes: StyleChange[], options?: { explicit?: boolean; feedback?: string }): Promise<boolean> {
     if (!this.canPatchStyles || !changes.length) return Promise.resolve(false);
     const selection = this.state.styles!.selection!;
     // 取色器关闭也会触发 onCommit。值未变时保留原继承关系。
-    const edits = changes.filter(c => {
+    const edits = options?.explicit ? changes : changes.filter(c => {
       const expression = colorExpressionPath(c.property);
       return selection.mixed.has(c.property) || (expression && propertyValue(selection.first, expression) != null)
         || !deepEqual(c.value, propertyValue(selection.first, c.property));
     });
     if (!edits.length) return Promise.resolve(true);
-    return this.writeStyle({ type: 'styles.patch', targets: this.state.targets.map(styleTarget), changes: edits });
+    return this.writeStyle({ type: 'styles.patch', targets: this.state.targets.map(styleTarget), changes: edits }, options?.feedback);
   }
 
-  restoreStyles(properties: StylePropertyPath[]): Promise<boolean> {
+  restoreStyles(properties: StylePropertyPath[], feedback?: string): Promise<boolean> {
     if (!this.canRestoreStyles || !properties.length) return Promise.resolve(false);
-    return this.writeStyle({ type: 'styles.restore', targets: this.state.targets.map(styleTarget), properties: wholeProperties(properties) });
+    return this.writeStyle({ type: 'styles.restore', targets: this.state.targets.map(styleTarget), properties: wholeProperties(properties) }, feedback);
   }
 
   restoreAllLocal(): Promise<boolean> {
     return this.restoreStyles([...(this.state.styles?.selection?.local ?? [])]);
   }
 
-  private async writeStyle(command: StyleCommand): Promise<boolean> {
+  /** 只查正在检查的这一句。上限、并发与批量选区相同，未读到的字不能视作继承。 */
+  async lineWordFills(styles: SelectionStyleState, signal: AbortSignal) {
+    const parent = this.state.targets[0];
+    if (parent?.kind !== 'line' || this.state.targets.length !== 1 || !this.hasFreshStyles(styles) || !styles.resolved) return;
+    const line = this.session.state.linesByBranch[parent.branchId]?.find(item => item.id === parent.lineId);
+    if (!line) return;
+    const id = this.session.projectSessionId;
+    const words = line.tokens.slice(0, STYLE_SELECTION_LIMIT);
+    const entries: { index: number; text: string; resolved: ProjectResolvedStyleResponse }[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (!signal.aborted && !this.disposed && this.hasFreshStyles(styles) && next < words.length) {
+        const index = next++;
+        const word = words[index]!;
+        const query = { branchId: parent.branchId, lineId: parent.lineId, tokenId: word.id };
+        try {
+          const resolved = await this.client.projects.resolvedStyle(id, styles.revision, query, signal);
+          const ctx = resolved.context;
+          if (resolved.projectSessionId === id && resolved.projectRevision === styles.revision
+            && ctx.branchId === query.branchId && ctx.lineId === query.lineId && ctx.tokenId === word.id
+            && resolved.sources.some(s => s.property === 'sung.fill')) {
+            entries.push({ index, text: word.text, resolved });
+          }
+        } catch {
+          // 独立字是补充说明。不让一个不可读的字阻塞本句编辑，也不拿父层颜色填空。
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(words.length, STYLE_READ_CONCURRENCY) }, worker));
+    if (signal.aborted || this.disposed || !this.hasFreshStyles(styles)) return;
+    return { entries: entries.sort((a, b) => a.index - b.index), unverified: line.tokens.length - entries.length };
+  }
+
+  /** 在句子面板上只删除点名的字的已唱色。不得将父层选区交给通用「恢复」命令。 */
+  async restoreWordFill(styles: SelectionStyleState, child: ProjectResolvedStyleResponse): Promise<boolean> {
+    const parent = this.state.targets[0];
+    if (parent?.kind !== 'line' || this.state.targets.length !== 1 || !this.canRestoreStyles || !this.hasFreshStyles(styles)
+      || child.projectSessionId !== this.session.projectSessionId || child.projectRevision !== styles.revision) return false;
+    const { branchId, lineId, tokenId } = child.context;
+    if (branchId !== parent.branchId || lineId !== parent.lineId || !tokenId) return false;
+    const word = this.session.state.linesByBranch[branchId]?.find(line => line.id === lineId)?.tokens.find(t => t.id === tokenId);
+    const path = child.sources.find(s => s.property === 'sung.fill')?.sourcePath;
+    const source = path && parseSourcePath(path);
+    if (!word || !source || source.kind !== 'token' || source.branchId !== branchId || source.lineId !== lineId || source.tokenId !== tokenId) return false;
+    return this.writeStyle({ type: 'styles.restore', targets: [{ kind: 'token', branchId, lineId, tokenId }], properties: ['sung.fill'] },
+      `已移除「${word.text.trim() || '空格'}」单独设置的已唱色`);
+  }
+
+  private async writeStyle(command: StyleCommand, feedback?: string): Promise<boolean> {
+    const viewed = this.state.styles;
+    if (!this.hasFreshStyles(viewed)) return false;
     this.patch({ writingStyle: true });
     try {
-      const response = await this.session.command(command);
+      const response = await this.session.command(command, {
+        guard: revision => !this.disposed && revision === viewed.revision && this.hasFreshStyles(viewed),
+      });
+      if (response?.changed && feedback) {
+        toast(feedback, response.canUndo ? undoAction(this.session, response.projectRevision) : undefined);
+      }
       if (!response) this.reloadStyles();
       return !!response;
     } finally {
@@ -544,7 +664,13 @@ export class AppearanceStore {
     const { linesByBranch, branches, branchId } = this.session.state;
     const branchIds = branches?.map((b) => b.id) ?? [branchId];
     const targets = reconcileTargets(this.state.targets, branchIds, linesByBranch, this.orchestration);
-    if (targets !== this.state.targets) this.patch({ targets, anchorKey: undefined });
+    if (targets !== this.state.targets) {
+      const kept = targets.some(target => this.state.targets.includes(target));
+      const reselect = kept ? undefined : targets[0]?.kind === 'line'
+        ? '选中的字已不存在。可以改选原句，或在左侧重新选择。'
+        : '原外观目标已不存在。请重新选择，当前不会修改其他目标。';
+      this.patch({ targets, anchorKey: undefined, reselect });
+    }
     const revision = this.session.latestRevision;
     // 应用进行中不重试：应用成功后选择器就关了。
     if (this.trialRequest && !this.state.applying && this.state.trial?.revision !== revision) void this.runTrial();
@@ -560,6 +686,8 @@ export class AppearanceStore {
       }
     }
 
+    if (this.session.state.syncing && this.session.state.linesRevision !== revision
+        && targets.some(t => t.kind === 'line' || t.kind === 'token')) return;
     const key = styleSelectionKey(targets);
     const current = this.state.styles;
     if (current?.key === key) {

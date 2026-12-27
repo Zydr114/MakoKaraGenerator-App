@@ -13,8 +13,11 @@ internal readonly record struct StrokeRange(int First, int Last);
 internal sealed record CapturePaint(GraphInputSource Source, SceneCaptureRecipe Recipe, string? TokenId,
     ImageSurfaceBudgetFrame? Budget = null, long PixelBytes = 0, SceneColorPart? Part = null, HashSet<string>? ExcludedTokens = null,
     EffectMaterialFallback? MaterialFallback = null, bool? RequestedSungPass = null, bool MaterialOperation = false,
-    CaptureDrawProbe? Probe = null, WipeBandProbe? WipeBand = null, StrokeRange? Range = null)
+    CaptureDrawProbe? Probe = null, WipeBandProbe? WipeBand = null, StrokeRange? Range = null, bool GlowEmissionOnly = false)
 {
+    // 原始几何蒙版不受外观影响。仅在材质验证后使用独立的加权覆盖。
+    internal bool WeightClusters { get; init; }
+    internal bool RawGeometry => IsCoverage || MaterialFallback is not null;
     internal int FirstStroke => Range?.First ?? (OuterStrokeOnly ? 1 : 0);
     internal int LastStroke(int count) => Math.Min(count - 1, Range?.Last ?? int.MaxValue);
     /// <summary>即将在未被剪空的画布上发起部件绘制时记录；未记录即可证明捕获面仍是初始透明。</summary>

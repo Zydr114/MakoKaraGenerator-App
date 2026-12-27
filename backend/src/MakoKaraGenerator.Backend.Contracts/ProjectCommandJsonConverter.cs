@@ -145,6 +145,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             "composition.setFrameRate" => ["type", "numerator", "denominator"],
             "composition.setBackgroundColor" => ["type", "red", "green", "blue", "alpha"],
             "composition.setOutputDuration" => ["type", "durationUs"],
+            "composition.setMotionBlur" => ["type", "motionBlur"],
             "composition.useLyricsEnd" or "composition.useAudioDuration" => ["type"],
             "lyrics.addTranslationBranch" => ["type", "name", "language"],
             "lyrics.configureBranch" => ["type", "branchId", "name", "language", "role", "timingMode"],
@@ -176,7 +177,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             or "lyrics.nudgeTokenTime" or "lyrics.shiftLine" or "lyrics.setTokenTimes"
             or "lyrics.setLineText" or "lyrics.setRubyText" or "lyrics.addLine" or "lyrics.duplicateLine" or "lyrics.removeLine"
             or "composition.setCanvasSize" or "composition.setFrameRate" or "composition.setBackgroundColor"
-            or "composition.setOutputDuration" or "composition.useLyricsEnd" or "composition.useAudioDuration"
+            or "composition.setOutputDuration" or "composition.setMotionBlur" or "composition.useLyricsEnd" or "composition.useAudioDuration"
             or "lyrics.addTranslationBranch" or "lyrics.configureBranch" or "lyrics.removeBranch" or "lyrics.linkPrimaryLine"
             or "orchestration.setDefaultContainer" or "orchestration.setLayoutDefaultPlacement" or "presetApplications.apply" or "presetApplications.update" or "presetApplications.setEnabled" or "presetApplications.remove"
             or "presetApplications.patchRecipeOverride" or "presetApplications.restoreRecipeOverride" or "presetApplications.forkToTargets"
@@ -212,6 +213,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             throw new JsonException("durationUs 必须显式提供，空值表示尚未确定。");
         string[] required = type switch
         {
+            "composition.setMotionBlur" => ["motionBlur"],
             "lyrics.addTranslationBranch" => ["name"],
             "lyrics.configureBranch" => ["branchId", "name", "language", "role", "timingMode"],
             "lyrics.removeBranch" => ["branchId"],
@@ -386,6 +388,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             "composition.setFrameRate" => new SetFrameRateCommandDto(ReadField<int?>("numerator"), ReadField<int?>("denominator")),
             "composition.setBackgroundColor" => new SetBackgroundColorCommandDto(ReadField<byte?>("red"), ReadField<byte?>("green"), ReadField<byte?>("blue"), ReadField<byte?>("alpha")),
             "composition.setOutputDuration" => new SetOutputDurationCommandDto(ReadField<string>("durationUs")),
+            "composition.setMotionBlur" => new SetMotionBlurCommandDto(ReadField<MotionBlurSettingsDto>("motionBlur")),
             "composition.useLyricsEnd" => new UseLyricsEndCommandDto(),
             "composition.useAudioDuration" => new UseAudioDurationCommandDto(),
             "lyrics.addTranslationBranch" => new AddTranslationBranchCommandDto(ReadField<string>("name"), ReadField<string>("language")),
@@ -603,6 +606,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
                 case SetFrameRateCommandDto rate: WriteField("numerator", rate.Numerator); WriteField("denominator", rate.Denominator); break;
                 case SetBackgroundColorCommandDto color:
                     WriteField("red", color.Red); WriteField("green", color.Green); WriteField("blue", color.Blue); WriteField("alpha", color.Alpha); break;
+                case SetMotionBlurCommandDto motion: WriteField("motionBlur", motion.MotionBlur); break;
                 case SetOutputDurationCommandDto duration:
                     // A null duration is an explicit instruction, even when ordinary null response fields are omitted.
                     writer.WritePropertyName("durationUs");

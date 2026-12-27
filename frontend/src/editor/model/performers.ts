@@ -79,30 +79,133 @@ export interface PerformerMarkers {
   lines: ReadonlyMap<string, readonly PerformerDto[]>;
   tokenColors: ReadonlyMap<string, readonly string[]>;
   lineColors: ReadonlyMap<string, readonly string[]>;
+  tokenColorsByLine: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
+}
+
+export const EMPTY_PERFORMER_MARKERS: PerformerMarkers = {
+  lines: new Map(),
+  lineColors: new Map(),
+  tokenColors: new Map(),
+  tokenColorsByLine: new Map(),
+};
+
+function samePerformerList(a: readonly PerformerDto[] | undefined, b: readonly PerformerDto[]): boolean {
+  if (a === b) return true;
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const pa = a[i]!;
+    const pb = b[i]!;
+    if (pa === pb) continue;
+    if (
+      pa.id !== pb.id ||
+      pa.name !== pb.name ||
+      pa.color.red !== pb.color.red ||
+      pa.color.green !== pb.color.green ||
+      pa.color.blue !== pb.color.blue ||
+      pa.color.alpha !== pb.color.alpha
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameRefMap<V>(a: ReadonlyMap<string, V> | undefined, b: ReadonlyMap<string, V>): boolean {
+  if (a === b) return true;
+  if (!a || a.size !== b.size) return false;
+  for (const [k, v] of b) {
+    if (a.get(k) !== v) return false;
+  }
+  return true;
 }
 
 /** Resolve once per lyric/roster update, outside the timeline's repaint loop. */
-export function buildPerformerMarkers(branch: LyricBranchSummary | undefined, lines: readonly EditorLine[], roster: readonly PerformerDto[]): PerformerMarkers {
-  const byId = new Map(roster.map(p => [p.id, p]));
-  const resolve = (ids: readonly string[]) => ids.flatMap(id => byId.get(id) ?? []);
+export function buildPerformerMarkers(
+  branch: LyricBranchSummary | undefined,
+  lines: readonly EditorLine[],
+  roster: readonly PerformerDto[],
+  previous?: PerformerMarkers,
+): PerformerMarkers {
+  if (roster.length === 0 && !branch?.performerIds?.length) {
+    let anyOverride = false;
+    for (let i = 0; i < lines.length && !anyOverride; i++) {
+      const line = lines[i]!;
+      if (line.performerIds !== undefined) {
+        anyOverride = true;
+        break;
+      }
+      for (let j = 0; j < line.tokens.length; j++) {
+        if (line.tokens[j]!.performerIds !== undefined) {
+          anyOverride = true;
+          break;
+        }
+      }
+    }
+    if (!anyOverride) return EMPTY_PERFORMER_MARKERS;
+  }
+  const byId = new Map<string, PerformerDto>();
+  const colorById = new Map<string, string>();
+  for (const p of roster) {
+    byId.set(p.id, p);
+    colorById.set(p.id, formatColor(p.color));
+  }
+  const resolve = (ids: readonly string[]) => {
+    const out: PerformerDto[] = [];
+    for (const id of ids) {
+      const person = byId.get(id);
+      if (person) out.push(person);
+    }
+    return out;
+  };
+  const colorsOf = (peopleList: readonly PerformerDto[]) => peopleList.map(p => colorById.get(p.id) ?? formatColor(p.color));
+
   const people = new Map<string, readonly PerformerDto[]>();
   const lineColors = new Map<string, readonly string[]>();
   const tokenColors = new Map<string, readonly string[]>();
+  const tokenColorsByLine = new Map<string, ReadonlyMap<string, readonly string[]>>();
   const inherited = resolve(branch?.performerIds ?? []);
+  const inheritedColors = colorsOf(inherited);
+
   for (const line of lines) {
-    const assigned = line.performerIds === undefined ? inherited : resolve(line.performerIds);
-    const colors = assigned.map(p => formatColor(p.color));
-    if (assigned.length) {
+    const rawAssigned = line.performerIds === undefined ? inherited : resolve(line.performerIds);
+    const rawColors = line.performerIds === undefined ? inheritedColors : colorsOf(rawAssigned);
+    if (rawAssigned.length) {
+      const prevAssigned = previous?.lines.get(line.id);
+      const assigned = samePerformerList(prevAssigned, rawAssigned) ? prevAssigned! : rawAssigned;
+      const prevLineColors = previous?.lineColors.get(line.id);
+      const colors = sameSequence(prevLineColors, rawColors) ? prevLineColors! : rawColors;
       people.set(line.id, assigned);
       lineColors.set(line.id, colors);
     }
+
+    const prevLineTokenMap = previous?.tokenColorsByLine.get(line.id);
+    let lineTokenMap: Map<string, readonly string[]> | undefined;
     for (const token of line.tokens) {
       if (token.performerIds === undefined) continue;
-      const tokenPalette = resolve(token.performerIds).map(p => formatColor(p.color));
-      if (!token.performerIds.length || !sameSequence(tokenPalette, colors)) tokenColors.set(token.id, tokenPalette);
+      const rawPalette = colorsOf(resolve(token.performerIds));
+      if (!token.performerIds.length || !sameSequence(rawPalette, rawColors)) {
+        const prevPalette = prevLineTokenMap?.get(token.id) ?? previous?.tokenColors.get(token.id);
+        const palette = sameSequence(prevPalette, rawPalette) ? prevPalette! : rawPalette;
+        tokenColors.set(token.id, palette);
+        (lineTokenMap ??= new Map()).set(token.id, palette);
+      }
+    }
+    if (lineTokenMap) {
+      tokenColorsByLine.set(line.id, sameRefMap(prevLineTokenMap, lineTokenMap) ? prevLineTokenMap! : lineTokenMap);
     }
   }
-  return { lines: people, lineColors, tokenColors };
+
+  if (people.size === 0 && lineColors.size === 0 && tokenColors.size === 0) return EMPTY_PERFORMER_MARKERS;
+  if (
+    previous &&
+    sameRefMap(previous.lines, people) &&
+    sameRefMap(previous.lineColors, lineColors) &&
+    sameRefMap(previous.tokenColors, tokenColors) &&
+    sameRefMap(previous.tokenColorsByLine, tokenColorsByLine)
+  ) {
+    return previous;
+  }
+  return { lines: people, lineColors, tokenColors, tokenColorsByLine };
 }
 
 export interface PerformerScope {

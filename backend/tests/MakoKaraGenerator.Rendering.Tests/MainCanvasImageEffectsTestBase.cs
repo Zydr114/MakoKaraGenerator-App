@@ -206,10 +206,10 @@ public abstract class MainCanvasImageEffectsTestBase
         return CompiledImageGraph.Compile(ImageGraphCompiler.Compile(graph, [], [new(id, shader)]));
     }
 
-    private protected static byte[] Pixels(SKImage image) { using var bitmap = SKBitmap.FromImage(image); return bitmap.Bytes; }
+    private protected static byte[] Pixels(SKImage image) { return SkiaTestReadback.Pixels(image); }
 
     private protected static void Close(byte[] expected, byte[] actual, int tolerance = 2)
-    { Assert.Equal(expected.Length, actual.Length); for (int i = 0; i < actual.Length; i++) Assert.True(Math.Abs(expected[i] - actual[i]) <= tolerance, $"字节 {i}: {expected[i]} != {actual[i]}"); }
+    => SkiaTestReadback.AssertComposite(expected, actual, tolerance);
 
     private protected static byte[] ExpectedParts(RenderRequest request, SceneCaptureRecipe recipe, CompiledImageGraph graph)
     {
@@ -224,11 +224,11 @@ public abstract class MainCanvasImageEffectsTestBase
             using var input = capture.AssembleSceneColorParts(request, selected, Bounds, graph.Plan.Budget);
             using var result = graph.Execute(new(request.TimeUs, 640, 360, Bounds, request.ResolveTarget().PixelWidth / 640d, request.ResolveTarget().PixelHeight / 360d, Fx.ParameterValues.Empty, request.TransparentBackground),
                 new Dictionary<string, SkiaGraphInput> { ["color"] = new(input.Surface, GraphInputSource.TargetColor) });
-            using var srgb = SKColorSpace.CreateSrgb(); var output = request.ResolveTarget();
-            using var surface = SKSurface.Create(new SKImageInfo(output.PixelWidth, output.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+            using var srgb = SKColorSpace.CreateSrgbLinear(); var output = request.ResolveTarget();
+            using var surface = SKSurface.Create(new SKImageInfo(output.PixelWidth, output.PixelHeight, SKColorType.RgbaF16, SKAlphaType.Premul, srgb));
             surface.Canvas.ClipRect(new(0, 0, output.PixelWidth, output.PixelHeight)); surface.Canvas.Clear(SKColors.Transparent);
             using var opacity = new SKPaint { Color = SKColors.White.WithAlpha(parts[0].OpacityByte) };
-            surface.Canvas.SaveLayer(opacity);
+            surface.Canvas.SaveLinearLayer(opacity);
             foreach (var part in parts)
                 if (part == selected[^1]) surface.Canvas.DrawImage(result.Output.Image, 0, 0);
                 else if (!selected.Contains(part)) surface.Canvas.DrawImage(part.Surface.Image, 0, 0);

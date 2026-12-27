@@ -7,7 +7,7 @@ namespace MakoKaraGenerator.Core.Effects;
 public static partial class EffectPackageImageGraphs
 {
     private static GraphInputDefinition ReadInput(JsonElement input, string path, ImmutableDictionary<string, EffectPackageFile> files,
-        ImmutableDictionary<string, EffectGraphCapture>.Builder captures)
+        ImmutableDictionary<string, EffectGraphCapture>.Builder captures, ImmutableArray<string> requires)
     {
         string sourceText = RequiredText(input, "source", path), id = RequiredText(input, "id", path);
         string? choice = null; Dictionary<string, GraphInputSource> choices = new(StringComparer.Ordinal);
@@ -25,6 +25,9 @@ public static partial class EffectPackageImageGraphs
         }
         else source = Source(sourceText, path + ".source");
         var sources = choice is null ? [source] : choices.Values.ToArray();
+        if (sources.Any(static item => item is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram)
+            && (!requires.Contains("audio.gpuTexture", StringComparer.Ordinal) || !requires.Contains("graph.surface.float", StringComparer.Ordinal)))
+            throw Error("PackageCapabilityMissing", path + ".source", "音频纹理输入需要 audio.gpuTexture 与 graph.surface.float。");
         bool capture = sources.Any(IsCapture), image = sources.Contains(GraphInputSource.ResourceImage);
         string[] required = ["id", "source", "type", "availability", "backgroundRequirement", "space",
             .. choice is null ? System.Array.Empty<string>() : ["choices"], .. capture ? ["capture"] : System.Array.Empty<string>(),
@@ -78,6 +81,7 @@ public static partial class EffectPackageImageGraphs
         "TargetColor" => GraphInputSource.TargetColor, "BackgroundMedia" => GraphInputSource.BackgroundMedia,
         "BackdropBelow" => GraphInputSource.BackdropBelow, "BackgroundColor" => GraphInputSource.BackgroundColor,
         "ResourceImage" => GraphInputSource.ResourceImage,
+        "AudioSpectrum" => GraphInputSource.AudioSpectrum, "AudioSpectrogram" => GraphInputSource.AudioSpectrogram,
         _ => throw Error("PackageGraphSourceUnsupported", path, "未知图输入来源。"),
     };
 }

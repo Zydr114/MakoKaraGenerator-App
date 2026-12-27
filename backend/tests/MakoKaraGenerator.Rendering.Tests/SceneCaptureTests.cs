@@ -26,7 +26,7 @@ public sealed class SceneCaptureTests
     }
     private static SceneCaptureTarget.Line Line(SceneFrame frame)
         => new(new(new(frame.Lines[0].Frame.Line!.Id), new(frame.Lines[0].BindingId!)));
-    private static byte[] Bytes(SkiaGraphSurface capture) { using var bitmap = SKBitmap.FromImage(capture.Image); return bitmap.Bytes; }
+    private static byte[] Bytes(SkiaGraphSurface capture) => SkiaTestReadback.Pixels(capture.Image);
     private static SkiaGraphSurface Capture(SkiaRenderPipeline pipeline, RenderRequest request, SceneCaptureTarget target,
         GraphInputSource source = GraphInputSource.TargetColor, SceneCaptureRecipe? recipe = null, GraphRect? bounds = null, GraphExecutionBudget? budget = null)
         => pipeline.CaptureSceneTarget(request, target, recipe ?? Full, source, bounds ?? Canvas, budget ?? GraphExecutionBudget.Default);
@@ -40,7 +40,7 @@ public sealed class SceneCaptureTests
         var request = RenderRequest.At(snapshot, time) with { TransparentBackground = true, Target = new() { PixelWidth = width, PixelHeight = height } };
         using var rendered = pipeline.Render(request); using var captured = Capture(pipeline, request, Line(pipeline.GetSceneFrame(snapshot, time)));
         Assert.Equal(rendered.PixelMemory.ToArray(), Bytes(captured)); Assert.True(Alpha(Bytes(captured)) > 100_000);
-        Assert.True(captured.Image.ColorSpace!.IsSrgb); Assert.Equal(width / 640d, captured.Descriptor.DensityX);
+        Assert.Equal(SKColorType.RgbaF16, captured.Image.ColorType); Assert.True(captured.Image.ColorSpace!.GammaIsLinear); Assert.Equal(width / 640d, captured.Descriptor.DensityX);
     }
 
     [Fact]

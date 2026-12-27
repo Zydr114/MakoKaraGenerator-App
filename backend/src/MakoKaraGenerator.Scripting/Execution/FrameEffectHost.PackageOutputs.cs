@@ -15,6 +15,15 @@ internal sealed partial class FrameEffectHost
             if (hasOutput && !declaration.Outputs.Any(item => item.Kind == kind && item.Target == target))
                 throw new EffectOutputException("UndeclaredPackageOutput", "输出类别未在固定包导出中声明：" + kind + "/" + target);
         }
+        foreach (var write in output.TextWrites)
+            if (write is V2.TextWrite.Transform3D or V2.TextWrite.Camera)
+                Require(true, "VisualTransform", write.Target switch
+                {
+                    V2.TextTarget.Family => "tokenFamily", V2.TextTarget.Base => "baseToken",
+                    V2.TextTarget.Cluster => "cluster", V2.TextTarget.Line => "line",
+                    V2.TextTarget.Group => "group", V2.TextTarget.Mark => "textMark",
+                    _ => throw new EffectOutputException("InvalidProjectionTarget", "无效的文字投影目标。"),
+                });
         Require(!output.TokenTransforms.IsEmpty, "VisualTransform", "tokenFamily");
         Require(!output.BaseTransforms.IsEmpty, "VisualTransform", "baseToken");
         Require(!output.ClusterTransforms.IsEmpty, "VisualTransform", "cluster");
@@ -25,6 +34,24 @@ internal sealed partial class FrameEffectHost
         Require(!output.BaseStyles.IsEmpty, "StyleModulation", "baseToken");
         Require(!output.MarkStyles.IsEmpty, "StyleModulation", "textMark");
         Require(!output.GroupOpacities.IsEmpty, "StyleModulation", "group");
+        Require(output.TextWrites.Any(static write => write is V2.TextWrite.Opacity { Target: V2.TextTarget.Line }), "StyleModulation", "line");
+        Require(output.TextWrites.Any(static write => write is V2.TextWrite.Opacity { Target: V2.TextTarget.Cluster }), "StyleModulation", "cluster");
+        foreach (var write in output.TextWrites)
+            if (write is V2.TextWrite.Replacement)
+                Require(true, "VisualTransform", write.Target switch
+                {
+                    V2.TextTarget.Line => "line", V2.TextTarget.Family => "tokenFamily",
+                    V2.TextTarget.Base => "baseToken", V2.TextTarget.Cluster => "cluster",
+                    _ => throw new EffectOutputException("InvalidReplacementTarget", "非法本体替换目标。"),
+                });
+        foreach (var write in output.TransientGlows) RequireDecoration(write.Target);
+        foreach (var write in output.TransientShadows) RequireDecoration(write.Target);
+        foreach (var write in output.TextWrites.OfType<V2.TextWrite.MaterialLayer>()) RequireDecoration(write.Target);
+        void RequireDecoration(V2.TextTarget target) => Require(true, "StyleModulation", target switch
+        {
+            V2.TextTarget.Family => "tokenFamily", V2.TextTarget.Base => "baseToken", V2.TextTarget.Mark => "textMark",
+            _ => throw new EffectOutputException("PropertyTargetUnsupported", "临时装饰目标无效。"),
+        });
         foreach (var binding in output.ImageEffects) ValidatePackageGraphBinding(definition, binding, true, token);
     }
 
@@ -41,7 +68,7 @@ internal sealed partial class FrameEffectHost
         if (!declaration.Outputs.Any(item => item.Kind == "ImageGraph" && item.Target == target))
             throw new EffectOutputException("UndeclaredPackageOutput", "图目标未在固定包控制器输出中声明：" + target);
         var package = definition.PackageDefinition ?? throw new EffectOutputException("PackageDefinitionMissing", "真实图绑定须有完整固定包定义。");
-        if (!package.Contents.Requires.Contains(V2.CapabilityNames.ImageGraph, StringComparer.Ordinal))
+        if (!definition.GrantedCapabilities.Contains(V2.CapabilityNames.ImageGraph, StringComparer.Ordinal))
             throw new EffectOutputException("UndeclaredCapability", "包未声明能力：image.graph");
         var graph = package.GetGraph(binding.Graph.Identity.ExportId);
         if (!graph.BindingKinds.Contains(PackageSdkParameters.BindingKind(definition.Binding), StringComparer.Ordinal))

@@ -15,22 +15,22 @@ public sealed class GraphPixelCheckModeTests
 
     [Theory]
     [InlineData(true)] [InlineData(false)]
-    public void 非预乘节点输出_开启时报原诊断_关闭时不读回不提交且原样输出(bool checks)
+    public void 负线性节点输出_开启时报原诊断_关闭时不读回不提交且原样输出(bool checks)
     {
         using var device = new CountingDevice();
-        using var graph = ShaderGraph(device, checks, "half4 main(float2 p) { return half4(1,0,0,.25); }");
+        using var graph = ShaderGraph(device, checks, "half4 main(float2 p) { return half4(-.25,0,0,.25); }");
         if (checks)
         {
-            Assert.Equal("GraphColorNotPremultiplied", Assert.Throws<ImageGraphException>(
+            Assert.Equal("GraphLinearColorInvalid", Assert.Throws<ImageGraphException>(
                 () => graph.Execute(Frame, new Dictionary<string, SkiaGraphInput>())).Code);
             Assert.True(device.ImageReads > 0); Assert.True(device.Submits > 0);
             return;
         }
         using var result = graph.Execute(Frame, new Dictionary<string, SkiaGraphInput>());
         Assert.Equal(0, device.ImageReads); Assert.Equal(0, device.Submits);
-        // 不静默修正：BGRA 中 R=255 超过 alpha=64。
+        // 关闭调试检查时保持 shader 原始输出。
         byte[] pixel = SkiaTestReadback.Pixel(result.Output.Image, 8, 8);
-        Assert.Equal(255, pixel[2]); Assert.InRange(pixel[3], 63, 65);
+        Assert.InRange(pixel[3], 63, 65);
     }
 
     [Theory]
@@ -111,13 +111,15 @@ public sealed class GraphPixelCheckModeTests
         public int Submits { get; private set; }
         public int SubmitsWithoutWait { get; private set; }
         public int Surfaces { get; private set; }
+        public int TextureUploads { get; private set; }
+        public int Rasterizations { get; private set; }
         public object SynchronizationRoot => _inner.SynchronizationRoot;
         public SkiaRenderDeviceInfo Info => _inner.Info;
         public SKSurface CreateSurface(SKImageInfo imageInfo) { Surfaces++; return _inner.CreateSurface(imageInfo); }
         public void FlushAndSubmit(SKSurface surface) { Submits++; _inner.FlushAndSubmit(surface); }
         public void SubmitWithoutWait(SKSurface surface) { SubmitsWithoutWait++; _inner.SubmitWithoutWait(surface); }
-        public SKImage? RasterizeImage(SKImage image) => _inner.RasterizeImage(image);
-        public SKImage? CreateTextureImage(SKImage image, bool mipmapped) => _inner.CreateTextureImage(image, mipmapped);
+        public SKImage? RasterizeImage(SKImage image) { Rasterizations++; return _inner.RasterizeImage(image); }
+        public SKImage? CreateTextureImage(SKImage image, bool mipmapped) { TextureUploads++; return _inner.CreateTextureImage(image, mipmapped); }
         public bool ReadPixels(SKSurface surface, SKImageInfo imageInfo, IntPtr destination, int rowBytes)
             => _inner.ReadPixels(surface, imageInfo, destination, rowBytes);
         public bool ReadPixels(SKImage image, SKImageInfo imageInfo, IntPtr destination, int rowBytes)

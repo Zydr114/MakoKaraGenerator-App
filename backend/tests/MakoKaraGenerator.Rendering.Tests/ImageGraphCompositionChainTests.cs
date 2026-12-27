@@ -59,9 +59,9 @@ public sealed partial class ImageGraphCompositionChainTests
         Dictionary<string, SkiaGraphInput> result = new() { ["target"] = new(target, GraphInputSource.TargetColor) };
         if (mask is not null) result.Add("mask", new(mask, GraphInputSource.GlyphCoverage)); return result;
     }
-    private static byte[] Bytes(SkiaGraphSurface surface) => SkiaTestReadback.Pixels(surface.Image);
+    private static byte[] Bytes(SkiaGraphSurface surface) => SkiaTestReadback.Pixels(surface.Image, linear: true);
     private static byte[] Pixel(SkiaGraphSurface surface, int x = 8, int y = 8)
-        => SkiaTestReadback.Pixel(surface.Image, x, y);
+        => SkiaTestReadback.Pixel(surface.Image, x, y, linear: true);
 
     [Theory]
     [InlineData(.5, 1)] [InlineData(1, 1)] [InlineData(2, .5)]
@@ -170,7 +170,7 @@ public sealed partial class ImageGraphCompositionChainTests
         Assert.Equal("ImageSurfaceBudgetExceeded", Assert.Throws<ImageSurfaceBudgetException>(() => graph.CompositeChain([first, last], below.Value, frame)).Code);
         Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes); Assert.Equal(0, frame.Usage.ActiveSurfaces);
         Assert.True(first.Output.Image.Handle != nint.Zero); Assert.True(last.Output.Image.Handle != nint.Zero);
-        using var enough = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 6, MaximumBytes = 6 * 16 * 16 * 4 }); using var another = enough.BeginFrame();
+        using var enough = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 6, MaximumBytes = 16 * 16 * (4 * 4 + 2 * 8) }); using var another = enough.BeginFrame();
         using var result = graph.CompositeChain([first, last], below.Value, another);
         Assert.Equal(1, enough.Usage.ActiveSurfaces); Assert.Equal(6, enough.Usage.PeakSurfaces); result.Dispose(); Assert.Equal(0, enough.Usage.ActiveSurfaces);
     }

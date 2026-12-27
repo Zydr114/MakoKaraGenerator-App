@@ -1,9 +1,12 @@
 import { graphemes } from '../model/token-segments';
 import type { FuriganaSpan } from './japanese-furigana';
-import { lookupStaticKanjiReadings } from './kanji-readings';
 import { katakanaToHiragana, splitJapaneseMora, type MoraSplitOptions } from './mora-splitter';
 
 export type Readings = Record<string, string[]>;
+export type StaticKanjiReadingLookup = (kanji: string) => readonly string[];
+
+const EMPTY_READINGS: readonly string[] = [];
+const NO_STATIC_READINGS: StaticKanjiReadingLookup = () => EMPTY_READINGS;
 
 export const SIMPLIFIED_CN_ONLY_RE = /[们这说爱吗你她么为对发时还让给过听梦风辉个从谁请谢欢飞话语词记忆终结开关问间门见现观觉认识变动无长东车电红蓝绿伤离难绝气样经总连远边进运选错钟镜闪阳阴际隐响页顺颗题颜马鸟鸣]/u;
 
@@ -15,11 +18,16 @@ export function containsSimplifiedChineseOnly(text: string): boolean {
   return SIMPLIFIED_CN_ONLY_RE.test(text);
 }
 
-export function fallbackSingleKanjiReading(kanji: string, index: Readings): string | undefined {
-  if (graphemes(kanji).length !== 1 || !/^\p{Script=Han}$/u.test(kanji)) return;
+export function fallbackSingleKanjiReading(
+  kanji: string,
+  index: Readings,
+  lookupStatic: StaticKanjiReadingLookup = NO_STATIC_READINGS,
+): string | undefined {
+  // 孤立的迭字符 々 缺少前字依据，绝不猜读
+  if (kanji === '々' || graphemes(kanji).length !== 1 || !/^\p{Script=Han}$/u.test(kanji)) return;
   const indexed = [...new Set(index[kanji] ?? [])];
   if (indexed.length === 1) return indexed[0];
-  const readings = lookupStaticKanjiReadings(kanji);
+  const readings = lookupStatic(kanji);
   return readings.length === 1 ? readings[0] : undefined;
 }
 
@@ -35,13 +43,21 @@ export function indexReadings(data: string): Readings {
 }
 
 /** 搜索完整读音路径。歧义部分保留词块，绝不按长度均分。 */
-export function alignReading(span: FuriganaSpan, index: Readings, options: MoraSplitOptions): FuriganaSpan[] {
+export function alignReading(
+  span: FuriganaSpan,
+  index: Readings,
+  options: MoraSplitOptions,
+  lookupStatic: StaticKanjiReadingLookup = NO_STATIC_READINGS,
+): FuriganaSpan[] {
   const chars = graphemes(span.surface);
   if (span.source !== 'kuromoji' || !span.rubySegments || chars.length < 2 || chars.length > 32 || !/^\p{Script=Han}+$/u.test(span.surface)) return [span];
+  // 词首为 々 时缺乏前字依据，不执行单字拆分
+  if (chars[0] === '々') return [span];
   const sound = span.rubySegments.join('');
   const candidates = chars.map((char, i) => {
     const key = char === '々' && i > 0 ? chars[i - 1]! : char;
-    const baseValues = new Set([...lookupStaticKanjiReadings(key), ...(index[key] ?? [])]);
+    // 々 必须复用前字汉字；若前字本身不是有效汉字（如 々々），不猜读
+    const baseValues = char === '々' && key === '々' ? new Set<string>() : new Set([...lookupStatic(key), ...(index[key] ?? [])]);
     const set = new Set(baseValues);
     if (i > 0) for (const v of baseValues) {
       if (/^[かきくけこさしすせそたちつてとはひふへほ]/u.test(v)) set.add((v[0] + '\u3099').normalize('NFC') + v.slice(1));
@@ -72,7 +88,13 @@ export function alignReading(span: FuriganaSpan, index: Readings, options: MoraS
   }
   visit(0, sound, []);
   if (!paths.length || budget < 0) return [span];
-  const part = (surface: string, reading: string) => ({ ...span, surface, rubySegments: splitJapaneseMora(reading, { ...options, isKanjiBase: true }) });
+  const part = (surface: string, reading: string) => ({
+    ...span,
+    surface,
+    isKanji: true,
+    ...(surface === '々' ? { iterationHasBasis: true } : {}),
+    rubySegments: splitJapaneseMora(reading, { ...options, isKanjiBase: true }),
+  });
   const first = paths[0]!;
   const fixed = (i: number) => paths.every(p => p[i] === first[i]);
   let a = 0, b = chars.length;

@@ -16,6 +16,18 @@ public sealed class ImageGraphCompilerTests
         => ImageGraphCompiler.Compile(graph, parameters ?? [], programs ?? [], budget);
     private static string Code(Action action) => Assert.Throws<ImageGraphException>(action).Code;
 
+    [Theory]
+    [InlineData(GraphInputSource.AudioSpectrum)]
+    [InlineData(GraphInputSource.AudioSpectrogram)]
+    public void 频谱输入只接受独立于背景的标量表面(GraphInputSource source)
+    {
+        CompiledImageGraphDefinition Build(ShaderSurfaceKind kind, GraphBackgroundRequirement background = GraphBackgroundRequirement.None)
+            => Compile(Graph([], GraphReference.Input("target"), [Input(), new("audio", source, kind, true, background, GraphCoordinateSpace.Canvas)]));
+        Assert.Equal(ShaderSurfaceKind.Scalar, Build(ShaderSurfaceKind.Scalar).Types[GraphReference.Input("audio")]);
+        Assert.Equal("InvalidGraphInput", Code(() => Build(ShaderSurfaceKind.Color)));
+        Assert.Equal("InvalidGraphBackgroundRequirement", Code(() => Build(ShaderSurfaceKind.Scalar, GraphBackgroundRequirement.Media)));
+    }
+
     [Fact]
     public void 后定义边拓扑排序且原集合改变不会改变图()
     {

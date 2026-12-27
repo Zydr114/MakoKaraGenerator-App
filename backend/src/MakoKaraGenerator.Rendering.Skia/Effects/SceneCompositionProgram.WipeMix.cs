@@ -39,8 +39,9 @@ internal sealed partial class SceneCompositionProgram
             var inputs = new[] { unsung.Color, unsung.Erasure, sung.Color, sung.Erasure, glyph, sungCoverage }
                 .DistinctBy(surface => surface.Image.Handle).ToArray();
             using var borrowed = resources.BorrowInputs(inputs);
-            CheckBudget(inputs.Length + 2, checked(inputs.Sum(Bytes) + SizeBytes(bounds, context) * 2));
-            resources.CheckAdditional(2, checked(SizeBytes(bounds, context) * 2), "MixWipePayloads");
+            long pairBytes = checked(SizeBytes(bounds, context) + SizeBytes(bounds, context, ShaderSurfaceKind.Coverage));
+            CheckBudget(inputs.Length + 2, checked(inputs.Sum(Bytes) + pairBytes));
+            resources.CheckAdditional(2, pairBytes, "MixWipePayloads");
             using var glyphShader = InputShader(glyph, GraphEdgeMode.Transparent); using var sungShader = InputShader(sungCoverage, GraphEdgeMode.Transparent);
             using var unsungColor = InputShader(unsung.Color, GraphEdgeMode.Transparent); using var sungColor = InputShader(sung.Color, GraphEdgeMode.Transparent);
             using var unsungErasure = InputShader(unsung.Erasure, GraphEdgeMode.Transparent); using var sungErasure = InputShader(sung.Erasure, GraphEdgeMode.Transparent);

@@ -38,7 +38,7 @@ public sealed partial class WipeFeatherRenderingTests
             if (m is > 0 and < 1 && Enumerable.Range(0, 4).Any(c => Math.Abs(before[offset + c] - after[offset + c]) > 20)) distinct++;
             for (int c = 0; c < 4; c++)
             {
-                double expected = before[offset + c] * (1 - m) + after[offset + c] * m;
+                double expected = SkiaTestReadback.MixPremultiplied(before, after, offset, c, m);
                 Assert.True(Math.Abs(actual[offset + c] - expected) <= tolerance,
                     $"{where}：({x},{y}) 分量 {c} m={m:F3} 期望 {expected:F1}（未唱 {before[offset + c]}，已唱 {after[offset + c]}），实际 {actual[offset + c]}。");
             }

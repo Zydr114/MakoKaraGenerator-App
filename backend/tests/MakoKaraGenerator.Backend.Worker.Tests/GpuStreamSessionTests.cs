@@ -20,6 +20,50 @@ public sealed class GpuStreamSessionTests
     private static GpuRenderFrame Frame(Lease lease, long time = 0) => new(new() { PixelWidth = 16, PixelHeight = 16 }, time, lease);
 
     [Fact]
+    public async Task SwapInputAsyncHotUpdatesGenerationEmitsNotificationDrainsPreviousLeaseAndRendersNewFrame()
+    {
+        using var channel = new Channel();
+        var oldLease = new Lease(1);
+        var newLease = new Lease(2);
+        int newRenderCalls = 0;
+        await using var stream = new GpuStreamSession(Open, Pool, channel,
+            (time, _, _) => ValueTask.FromResult(Frame(oldLease, time)), false);
+
+        channel.Control(1, "initial", 123);
+        var firstFrame = await channel.Wait("frame", 1);
+        Assert.Equal("1", firstFrame.GetProperty("inputGeneration").GetString());
+        Assert.Equal(123, firstFrame.GetProperty("timeUs").GetInt64());
+
+        // 保持旧代次帧尚未归还（在途状态），立即触发热更新到 inputGeneration=2。
+        await stream.SwapInputAsync("2", _ => Task.FromResult<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>(
+            (time, _, _) =>
+            {
+                Interlocked.Increment(ref newRenderCalls);
+                var timings = new PreviewFrameTimings(1, 0);
+                return ValueTask.FromResult(new PreviewRenderFrame(
+                    new() { PixelWidth = 16, PixelHeight = 16 }, time,
+                    DmaBufPreviewPort.AdaptGpuLease(newLease), timings));
+            }), CancellationToken.None);
+
+        var updated = await channel.Wait("input-updated", 1);
+        Assert.Equal("1", updated.GetProperty("previousInputGeneration").GetString());
+        Assert.Equal("2", updated.GetProperty("inputGeneration").GetString());
+
+        // 暂停模式下热更新应自动渲染新代次首帧，无需客户端重发控制包。
+        var secondFrame = await channel.Wait("frame", 2);
+        Assert.Equal("2", secondFrame.GetProperty("inputGeneration").GetString());
+        Assert.Equal(123, secondFrame.GetProperty("timeUs").GetInt64());
+        Assert.Equal(1, Volatile.Read(ref newRenderCalls));
+
+        // 在途旧代次帧与新代次帧均可按各自原 inputGeneration 精确归还。
+        channel.Release(firstFrame);
+        channel.Release(secondFrame);
+        Assert.True(await stream.StopAsync(CancellationToken.None));
+        Assert.True(oldLease.Released);
+        Assert.True(newLease.Released);
+    }
+
+    [Fact]
     public async Task NativeStateMeasuresRenderMailboxTargetsAndActualPoolOccupancy()
     {
         using var channel = new Channel();
@@ -397,6 +441,60 @@ public sealed class GpuStreamSessionTests
         Assert.True(lease.Quarantined); Assert.False(lease.Released);
     }
 
+    [Fact]
+    public async Task PausedSessionStaysIdleUnderTenIterationsAndWakesPromptlyOnControlAndStop()
+    {
+        using var channel = new Channel { AutoReleaseFrames = true };
+        await using var stream = new GpuStreamSession(Open, Pool, channel,
+            (time, seq, _) => ValueTask.FromResult(Frame(new Lease(seq), time)), false);
+
+        // Wait for handshake + clock calibration + initial paused frame to settle.
+        await channel.Wait("clock-calibrated", 1);
+        channel.Control(1, time: 100);
+        await channel.Wait("frame", 1);
+        // Allow release packet to be processed and session to enter idle wait.
+        await Task.Delay(50);
+
+        long beforeIterations = stream.LoopIterations;
+        await Task.Delay(500);
+        long idleIterations = stream.LoopIterations - beforeIterations;
+        Assert.True(idleIterations < 10, $"Expected < 10 idle loop iterations in 500 ms, got {idleIterations}.");
+
+        // Control packet arrival must wake the paused session promptly without waiting for any polling timer.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        channel.Control(2, "seek", 200);
+        await channel.Wait("control-applied", 2);
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 500, $"Expected control wakeup < 500 ms, got {sw.ElapsedMilliseconds} ms.");
+
+        await channel.Wait("frame", 2);
+        await Task.Delay(50);
+
+        // StopAsync must wake the paused session promptly without waiting for any polling timer.
+        sw.Restart();
+        bool stopped = await stream.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
+        sw.Stop();
+        Assert.True(stopped);
+        Assert.True(sw.ElapsedMilliseconds < 500, $"Expected StopAsync wakeup < 500 ms, got {sw.ElapsedMilliseconds} ms.");
+    }
+
+    [Fact]
+    public async Task LeaseTimeoutFiresWithoutIncomingPacketsOnAsyncChannel()
+    {
+        using var channel = new Channel();
+        var lease = new Lease(1);
+        await using var stream = new GpuStreamSession(Open, Pool, channel,
+            (time, _, _) => ValueTask.FromResult(Frame(lease, time)), false, TimeSpan.FromMilliseconds(40));
+
+        channel.Control(1, time: 0);
+        await channel.Wait("frame", 1);
+        // Never release the frame and send no further packets; lease timeout must still fire promptly.
+        var failed = await channel.Wait("failed", 1).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal("WorkerGpuConsumerTimeout", failed.GetProperty("code").GetString());
+        Assert.False(await stream.StopAsync(CancellationToken.None));
+        Assert.True(lease.Quarantined);
+    }
+
     private sealed class Lease(ulong sequence) : GpuFrameLease(new(1, 2, sequence, sequence, (uint)((sequence - 1) % 3)))
     {
         internal bool Exported, Released, Quarantined, Disposed;
@@ -415,17 +513,31 @@ public sealed class GpuStreamSessionTests
     private sealed class Channel : IGpuStreamChannel
     {
         private readonly object _receiveGate = new();
-        internal readonly ConcurrentQueue<byte[]> Incoming = new();
+        private readonly object _packetGate = new();
+        internal readonly NotifyingQueue Incoming;
         private readonly Queue<(long DueNs, byte[] Packet)> _delayed = new();
         internal readonly ConcurrentQueue<JsonElement> Packets = new();
+        private TaskCompletionSource _activity = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource _packetArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool BlockFrames, AutoReleaseFrames;
         /// <summary>前若干次 clock-ping 的回应延后 60 ms 送达，模拟对端一时繁忙（不确定度超过 25 ms）。</summary>
         internal int SlowPongs;
-        public Channel() => Incoming.Enqueue(GpuStreamWorkerContract.Encode(new
+        public Channel()
         {
-            type = "hello", protocolVersion = 1, consumerId = "fixture", consumerEpoch = "1", Open.StreamId,
-            Open.HostInstanceId, producerEpoch = "1", Open.Handshake, senderMonotonicNs = "1",
-        }));
+            Incoming = new NotifyingQueue(SignalActivity);
+            Incoming.Enqueue(GpuStreamWorkerContract.Encode(new
+            {
+                type = "hello", protocolVersion = 1, consumerId = "fixture", consumerEpoch = "1", Open.StreamId,
+                Open.HostInstanceId, producerEpoch = "1", Open.Handshake, senderMonotonicNs = "1",
+            }));
+        }
+        private void SignalActivity()
+        {
+            lock (_receiveGate)
+            {
+                _activity.TrySetResult();
+            }
+        }
         public bool TryAccept(int expectedPid) => expectedPid == 123;
         public byte[]? TryReceive()
         {
@@ -437,12 +549,49 @@ public sealed class GpuStreamSessionTests
                 return null;
             }
         }
+        public Task WaitForActivityAsync(CancellationToken cancellationToken)
+        {
+            Task signalTask;
+            long delayedDueNs = 0;
+            lock (_receiveGate)
+            {
+                if (!Incoming.IsEmpty) return Task.CompletedTask;
+                if (_delayed.Count > 0)
+                {
+                    long now = GpuStreamProtocol.MonotonicNs();
+                    delayedDueNs = _delayed.Peek().DueNs;
+                    if (now >= delayedDueNs) return Task.CompletedTask;
+                }
+                if (_activity.Task.IsCompleted)
+                    _activity = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                signalTask = _activity.Task;
+            }
+
+            if (delayedDueNs > 0)
+            {
+                long remainingMs = Math.Max(1, (delayedDueNs - GpuStreamProtocol.MonotonicNs() + 999_999) / 1_000_000);
+                return WaitSignalOrDelayAsync(signalTask, (int)Math.Min(remainingMs, int.MaxValue), cancellationToken);
+            }
+            return signalTask.WaitAsync(cancellationToken);
+        }
+        private static async Task WaitSignalOrDelayAsync(Task signalTask, int delayMs, CancellationToken cancellationToken)
+        {
+            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task delayTask = Task.Delay(delayMs, delayCts.Token);
+            await Task.WhenAny(signalTask, delayTask).ConfigureAwait(false);
+            delayCts.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
         public bool TrySend(byte[] packet, System.Runtime.InteropServices.SafeHandle? descriptor = null)
         {
             using var document = JsonDocument.Parse(packet);
             if (descriptor is not null && BlockFrames) return false;
             JsonElement outgoing = document.RootElement.Clone();
-            Packets.Enqueue(outgoing);
+            lock (_packetGate)
+            {
+                Packets.Enqueue(outgoing);
+                _packetArrived.TrySetResult();
+            }
             if (outgoing.GetProperty("type").GetString() == "clock-ping")
             {
                 string sender = GpuStreamProtocol.Decimal(GpuStreamProtocol.MonotonicNs());
@@ -451,7 +600,11 @@ public sealed class GpuStreamSessionTests
                     senderReceiveMonotonicNs = sender, senderMonotonicNs = sender });
                 if (Interlocked.Decrement(ref SlowPongs) >= 0)
                 {
-                    lock (_receiveGate) _delayed.Enqueue((GpuStreamProtocol.MonotonicNs() + 60_000_000, pong));
+                    lock (_receiveGate)
+                    {
+                        _delayed.Enqueue((GpuStreamProtocol.MonotonicNs() + 60_000_000, pong));
+                        _activity.TrySetResult();
+                    }
                 }
                 else Incoming.Enqueue(pong);
             }
@@ -459,6 +612,13 @@ public sealed class GpuStreamSessionTests
             return true;
         }
         public void Dispose() { }
+        internal sealed class NotifyingQueue(Action onEnqueue)
+        {
+            private readonly ConcurrentQueue<byte[]> _inner = new();
+            internal bool IsEmpty => _inner.IsEmpty;
+            internal void Enqueue(byte[] item) { _inner.Enqueue(item); onEnqueue(); }
+            internal bool TryDequeue(out byte[]? item) => _inner.TryDequeue(out item);
+        }
         internal void ControlAndReadState(long seq, string reset, long time)
         {
             lock (_receiveGate) { Control(seq, reset, time); ReadState(); }
@@ -477,7 +637,8 @@ public sealed class GpuStreamSessionTests
         internal void Release(JsonElement frame, string? slotEpoch = null) => Incoming.Enqueue(GpuStreamWorkerContract.Encode(new
         {
             type = "release", protocolVersion = 1, Open.StreamId, Open.HostInstanceId, producerEpoch = "1",
-            Open.InputGeneration, consumerEpoch = "1", timelineEpoch = frame.GetProperty("timelineEpoch").GetString(),
+            inputGeneration = frame.GetProperty("inputGeneration").GetString(), consumerEpoch = "1",
+            timelineEpoch = frame.GetProperty("timelineEpoch").GetString(),
             poolGeneration = "2", slotId = frame.GetProperty("slotId").GetUInt32(),
             slotEpoch = slotEpoch ?? frame.GetProperty("slotEpoch").GetString(), frameSeq = frame.GetProperty("frameSeq").GetInt64(),
         }));
@@ -486,9 +647,16 @@ public sealed class GpuStreamSessionTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             while (true)
             {
-                var matching = Packets.Where(packet => packet.GetProperty("type").GetString() == type).ToArray();
-                if (matching.Length >= count) return matching[count - 1];
-                await Task.Delay(2, timeout.Token);
+                Task waitTask;
+                lock (_packetGate)
+                {
+                    var matching = Packets.Where(packet => packet.GetProperty("type").GetString() == type).ToArray();
+                    if (matching.Length >= count) return matching[count - 1];
+                    if (_packetArrived.Task.IsCompleted)
+                        _packetArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    waitTask = _packetArrived.Task;
+                }
+                await waitTask.WaitAsync(timeout.Token).ConfigureAwait(false);
             }
         }
     }

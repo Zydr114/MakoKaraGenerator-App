@@ -30,7 +30,7 @@ public sealed partial class SkiaRenderPipeline
                 throw new PreparedFrameException("SceneColorPartBoundsExceeded", "重组框不能裁掉部件的显式捕获框。");
         }
         var inputs = orderedParts.Select(part => part.Surface).DistinctBy(surface => surface.Image.Handle).ToArray();
-        long inputBytes = inputs.Sum(surface => checked((long)surface.Image.Width * surface.Image.Height * 4));
+        long inputBytes = inputs.Sum(surface => checked((long)surface.Image.Width * surface.Image.Height * surface.Image.Info.BytesPerPixel));
         using var ownFrame = surfaceBudget is null ? _surfaceBudget.BeginFrame() : null;
         var resources = surfaceBudget ?? ownFrame!;
         using var borrowed = resources.BorrowInputs(inputs);

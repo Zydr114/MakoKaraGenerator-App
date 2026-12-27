@@ -186,7 +186,8 @@ public static partial class ScriptV2PurityAnalyzer
                 foreach (IArgumentOperation argument in operation.Arguments)
                 {
                     if (argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out
-                        && !(Unwrap(argument.Value) is ILocalReferenceOperation local && Same(local.Local.ContainingSymbol, _method)))
+                        && !(Unwrap(argument.Value) is ILocalReferenceOperation local && Same(local.Local.ContainingSymbol, _method))
+                        && !LocalSdkResult(method, argument))
                         Report(Mutation, argument, "ref/out " + argument.Syntax);
                     if (ContainsHandle(argument.Value) && !SourceMethod(method) && !IsSdkCall(method))
                         Report(HandleEscape, argument, argument.Syntax.ToString());
@@ -194,6 +195,16 @@ public static partial class ScriptV2PurityAnalyzer
                 }
                 base.VisitInvocation(operation);
             }
+
+            // 只允许受信任的 SDK 查询声明局部结果。成员、索引及 ref 别名仍走普通写入检查。
+            private bool LocalSdkResult(IMethodSymbol method, IArgumentOperation argument)
+                => argument.Parameter?.RefKind == RefKind.Out && IsSdkCall(method)
+                    && (method.ContainingType.Name, method.Name) is ("FrameShapes", "TryGetOutline")
+                        or ("SweepField", "TryArrivalTime" or "TryAge")
+                        or ("GeometrySample" or "TextGeometryMapping", "TryMapBack")
+                    && (argument.Value is IDiscardOperation
+                        || argument.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation result }
+                            && Same(result.Local.ContainingSymbol, _method));
 
             private void CheckMetadataArgument(IMethodSymbol method, IArgumentOperation argument)
             {
@@ -239,7 +250,7 @@ public static partial class ScriptV2PurityAnalyzer
                 }
                 if (IsSdkCall(method))
                 {
-                    if (IsStageHandle(method.ContainingType) && method.MethodKind == MethodKind.Constructor)
+                    if (IsStageHandle(method.ContainingType) && method.ContainingType.Name != "Path2Builder" && method.MethodKind == MethodKind.Constructor)
                         Report(Capability, operation, "宿主阶段句柄构造 " + method.ContainingType.Name);
                     if (method.ContainingType.Name is ("TextOutput" or "VisualOutput" or "ParticleFrame" or "MediaFeatures") && method.Name is ("Complete" or "Invalidate" or "Dispose"))
                         Report(Capability, operation, "宿主输出生命周期 " + method.Name);
@@ -251,7 +262,7 @@ public static partial class ScriptV2PurityAnalyzer
                         && !arguments.Any(static argument => argument.Parameter?.Name is "comparer" or "comparison"))
                         Report(Unsupported, operation, "需要显式确定性 comparer 的集合排序 " + method.Name);
                     if (method.MethodKind == MethodKind.Constructor || Owned(instance)) return;
-                    Report(Mutation, operation, "非局部集合 " + method.ToDisplayString()); return;
+                    Report(Mutation, operation, "无法确认集合属于本次调用，请直接传递局部集合，避免通过字段或属性访问：" + method.ToDisplayString()); return;
                 }
                 if (method.ContainingType.SpecialType == SpecialType.System_Array && method.Name is ("Copy" or "Clear" or "Fill" or "Reverse"))
                 {
@@ -283,7 +294,11 @@ public static partial class ScriptV2PurityAnalyzer
 
             public override void VisitObjectCreation(IObjectCreationOperation operation)
             {
-                if (_evaluating && operation.Type?.IsReferenceType == true) Report(Allocation, operation, operation.Type.ToDisplayString());
+                // Mesh2D 仅封装两份不可变数组，构造器与 Mesh 工厂共用完整预算和几何校验。
+                // 继续访问所有参数，显式创建的数组、可变状态与其他引用类型仍按原规则检查。
+                if (_evaluating && operation.Type?.IsReferenceType == true
+                    && !(operation.Constructor is { ContainingType.Name: "Mesh2D", Parameters.Length: 2 } mesh && IsSdkCall(mesh)))
+                    Report(Allocation, operation, operation.Type.ToDisplayString());
                 if (_analysis.IsPrepared(operation.Type)) _analysis.CheckPrepared(operation.Type!, operation.Syntax.GetLocation());
                 if (operation.Constructor is { } constructor) CheckCall(constructor, null, operation.Arguments, operation);
                 foreach (IArgumentOperation argument in operation.Arguments)
@@ -296,14 +311,24 @@ public static partial class ScriptV2PurityAnalyzer
 
             public override void VisitArrayCreation(IArrayCreationOperation operation)
             {
-                if (_evaluating) Report(Allocation, operation, operation.Type?.ToDisplayString() ?? "array");
+                // 只豁免真实 TextOutput.SetStrokes 的编译器合成参数数组，最多四层。
+                if (_evaluating && !(operation.IsImplicit && operation.Initializer?.ElementValues.Length <= AppearanceView.MaxStrokes
+                    && operation.Parent is IArgumentOperation { ArgumentKind: ArgumentKind.ParamArray,
+                        Parent: IInvocationOperation { TargetMethod: { Name: "SetStrokes", ContainingType.Name: "TextOutput" } writer } }
+                    && IsSdkCall(writer)))
+                    Report(Allocation, operation, operation.Type?.ToDisplayString() ?? "array");
                 if (operation.Initializer?.ElementValues.Any(ContainsHandle) == true) Report(HandleEscape, operation, operation.Syntax.ToString());
                 base.VisitArrayCreation(operation);
             }
 
             public override void VisitCollectionExpression(ICollectionExpressionOperation operation)
             {
-                if (_evaluating) Report(Allocation, operation, operation.Type?.ToDisplayString() ?? "collection");
+                // [motion] 与 ImmutableArray.Create(motion) 的固定单元素分配一致。展开表达式的长度不受此约束。
+                if (_evaluating && !(operation.Elements is [not ISpreadOperation]
+                    && operation.Type is INamedTypeSymbol { Name: "ImmutableArray", TypeArguments: [{ Name: "Affine2" } motion] } array
+                    && array.ContainingAssembly.Name == "System.Collections.Immutable"
+                    && IsTrustedSdk(motion) && motion.ContainingNamespace.ToDisplayString() == "MakoKaraGenerator.Scripting"))
+                    Report(Allocation, operation, operation.Type?.ToDisplayString() ?? "collection");
                 if (operation.Elements.Any(ContainsHandle)) Report(HandleEscape, operation, operation.Syntax.ToString());
                 base.VisitCollectionExpression(operation);
             }

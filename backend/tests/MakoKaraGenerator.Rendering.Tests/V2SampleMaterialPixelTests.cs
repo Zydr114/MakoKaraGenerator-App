@@ -29,7 +29,8 @@ public sealed class V2SampleMaterialPixelTests
         {
             // 默认 frequencyHz=2、amplitude=.15，colorA=(.15,.4,.85,1)、colorB=(.4,.9,.95,1)，按像素中心取逻辑画布坐标。
             double blend = .5 + .15 * Math.Sin(.035 * (x + .5) + .022 * (y + .5) + phase);
-            AssertPixel(pixels, x, y, .15 + .25 * blend, .4 + .5 * blend, .85 + .1 * blend, 1);
+            double Mix(double a, double b) => SkiaTestReadback.Encode(SkiaTestReadback.Decode(a) * (1 - blend) + SkiaTestReadback.Decode(b) * blend);
+            AssertPixel(pixels, x, y, Mix(.15, .4), Mix(.4, .9), Mix(.85, .95), 1);
             checkedPixels++;
         }
         Assert.True(checkedPixels > 500, "字形内部像素太少，无法比较。");
@@ -49,7 +50,11 @@ public sealed class V2SampleMaterialPixelTests
         {
             // 纯色下层模糊后仍是同一颜色，折射偏移不改变取样；默认 highlight=.2、opacity=.75，按 sourceOver 叠在下层上。
             double shine = .2 * (.5 + .5 * Math.Sin(.075 * (x + .5) - .055 * (y + .5) + phase));
-            double Channel(double value) => Math.Clamp(value + shine, 0, 1) * .75 + value * .25;
+            double Channel(double value)
+            {
+                double linear = SkiaTestReadback.Decode(value);
+                return SkiaTestReadback.Encode(Math.Clamp(linear + shine, 0, 1) * .75 + linear * .25);
+            }
             AssertPixel(opaque, x, y, Channel(background[0]), Channel(background[1]), Channel(background[2]), 1);
             checkedPixels++;
         }
@@ -61,12 +66,14 @@ public sealed class V2SampleMaterialPixelTests
         using var white = renderer.Render(RenderRequest.At(ProjectSnapshot.FromProject(TextProject()), TimeUs) with { TransparentBackground = true });
         byte[] coverage = white.PixelMemory.ToArray(); double[] premultiplied = [0xCC, 0x80, 0x33, 0xFF];
         int covered = 0;
+        byte[] fallback = new byte[coverage.Length];
         for (int i = 0; i < coverage.Length; i++)
         {
             double expected = premultiplied[i % 4] * (0xBF / 255d) * (coverage[i - i % 4 + 3] / 255d);
-            Assert.True(Math.Abs(transparent[i] - Math.Round(expected)) <= 1, $"字节{i}：实际 {transparent[i]}，兜底 {expected:F1}");
+            fallback[i] = (byte)Math.Round(expected);
             if (i % 4 == 3 && coverage[i] > 0) covered++;
         }
+        SkiaTestReadback.AssertComposite(fallback, transparent, 2);
         Assert.True(covered > 1000, "字形覆盖像素太少，无法比较。");
     }
 

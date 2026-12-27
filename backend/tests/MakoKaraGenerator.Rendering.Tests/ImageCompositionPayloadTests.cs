@@ -133,10 +133,10 @@ public sealed partial class ImageGraphCompositionChainTests
     {
         using var target = new Surface(SKColors.Red); using var mask = new Surface(new(0, 0, 0, 128), ShaderSurfaceKind.Coverage); using var graph = Graph(true);
         using var result = graph.Execute(Frame(), Inputs(target.Value, mask.Value));
-        using var small = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 3, MaximumBytes = 3 * 16 * 16 * 4 }); using var frame = small.BeginFrame();
+        using var small = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 3, MaximumBytes = 3 * 16 * 16 * 6 }); using var frame = small.BeginFrame();
         Assert.Equal("ImageSurfaceBudgetExceeded", Assert.Throws<ImageSurfaceBudgetException>(() => graph.CaptureCompositionPayload([result], frame)).Code);
         Assert.Equal(0, small.Usage.ActiveSurfaces); Assert.Equal(0, small.Usage.EstimatedBytes);
-        using var enough = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 4, MaximumBytes = 4 * 16 * 16 * 4 }); using var large = enough.BeginFrame();
+        using var enough = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 4, MaximumBytes = 4 * 16 * 16 * 6 }); using var large = enough.BeginFrame();
         using var payload = graph.CaptureCompositionPayload([result], large);
         Assert.Equal(2, enough.Usage.ActiveSurfaces); Assert.Equal(4, enough.Usage.PeakSurfaces);
         payload.Dispose(); Assert.Equal(0, enough.Usage.ActiveSurfaces); Assert.Equal(0, enough.Usage.EstimatedBytes);
@@ -148,10 +148,10 @@ public sealed partial class ImageGraphCompositionChainTests
     {
         using var target = new Surface(SKColors.Red); using var graph = Graph(); using var result = graph.Execute(Frame(), Inputs(target.Value));
         using var a = graph.CaptureCompositionPayload([result]); using var b = graph.CaptureCompositionPayload([result]);
-        using var small = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 5, MaximumBytes = 5 * 16 * 16 * 4 }); using var frame = small.BeginFrame();
+        using var small = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 5, MaximumBytes = 5 * 16 * 16 * 6 }); using var frame = small.BeginFrame();
         Assert.Equal("ImageSurfaceBudgetExceeded", Assert.Throws<ImageSurfaceBudgetException>(() => graph.ComposePayloads([a, b], frame)).Code);
         Assert.Equal(0, small.Usage.ActiveSurfaces);
-        using var tooSmall = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 3, MaximumBytes = 3 * 16 * 16 * 4 }); using var another = tooSmall.BeginFrame();
+        using var tooSmall = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 3, MaximumBytes = 3 * 16 * 16 * 6 }); using var another = tooSmall.BeginFrame();
         Assert.Equal("ImageSurfaceBudgetExceeded", Assert.Throws<ImageSurfaceBudgetException>(() => graph.CompositePayload(a, target.Value, another)).Code);
         Assert.Equal(0, tooSmall.Usage.ActiveSurfaces); Assert.True(a.Color.Image.Handle != nint.Zero); Assert.True(b.Color.Image.Handle != nint.Zero);
     }
@@ -182,9 +182,9 @@ public sealed partial class ImageGraphCompositionChainTests
     {
         using var target = new Surface(new(255, 0, 0, 128)); using var graph = Graph(); using var result = graph.Execute(Frame(), Inputs(target.Value));
         using var payload = graph.CaptureCompositionPayload([result]);
-        using var budget = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 6, MaximumBytes = 6 * 16 * 16 * 4 });
+        using var budget = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 6, MaximumBytes = 6 * 16 * 16 * 6 });
         using var frame = budget.BeginFrame(); using var combined = graph.ComposePayloads([payload, payload, payload], frame);
-        Assert.InRange(Pixel(combined.Color)[3], 222, 224); Assert.Equal(Pixel(combined.Color)[3], Pixel(combined.Erasure)[3]);
+        Assert.InRange(Pixel(combined.Color)[3], 222, 224); Assert.InRange(Math.Abs(Pixel(combined.Color)[3] - Pixel(combined.Erasure)[3]), 0, 1); // 覆盖率每级量化到 8 位。
         Assert.Equal(2, budget.Usage.ActiveSurfaces); Assert.Equal(6, budget.Usage.PeakSurfaces);
         frame.Dispose(); Assert.Equal(2, budget.Usage.ActiveSurfaces);
         using var another = budget.BeginFrame(); using var below = new Surface(SKColors.Blue);
@@ -198,7 +198,7 @@ public sealed partial class ImageGraphCompositionChainTests
     {
         using var target = new Surface(new(255, 0, 0, 128)); using var graph = Graph(); using var result = graph.Execute(Frame(), Inputs(target.Value));
         using var a = graph.CaptureCompositionPayload([result]); using var b = graph.CaptureCompositionPayload([result]); using var c = graph.CaptureCompositionPayload([result]);
-        using var budget = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 9, MaximumBytes = 9 * 16 * 16 * 4 }); using var frame = budget.BeginFrame();
+        using var budget = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 9, MaximumBytes = 9 * 16 * 16 * 6 }); using var frame = budget.BeginFrame();
         Assert.Equal("ImageSurfaceBudgetExceeded", Assert.Throws<ImageSurfaceBudgetException>(() => graph.ComposePayloads([a, b, c], frame)).Code);
         Assert.Equal(8, budget.Usage.PeakSurfaces); Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes);
         Assert.True(a.Color.Image.Handle != nint.Zero); Assert.True(b.Color.Image.Handle != nint.Zero); Assert.True(c.Color.Image.Handle != nint.Zero);
@@ -208,7 +208,7 @@ public sealed partial class ImageGraphCompositionChainTests
     public void 单图局部预算同样限制复制产物不靠宽松的会话账绕过()
     {
         using var target = new Surface(SKColors.Red); using var mask = new Surface(new(0, 0, 0, 128), ShaderSurfaceKind.Coverage);
-        using var graph = Graph(true, budget: new() { MaximumSurfaces = 3, MaximumBytes = 3 * 16 * 16 * 4 });
+        using var graph = Graph(true, budget: new() { MaximumSurfaces = 3, MaximumBytes = 3 * 16 * 16 * 6 });
         using var result = graph.Execute(Frame(), Inputs(target.Value, mask.Value));
         using var budget = new ImageSurfaceBudgetSession(); using var frame = budget.BeginFrame();
         Assert.Equal("GraphSurfaceBudgetExceeded", Assert.Throws<ImageGraphException>(() => graph.CaptureCompositionPayload([result], frame)).Code);

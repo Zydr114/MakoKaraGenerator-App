@@ -14,7 +14,8 @@ public sealed partial class ProjectSession
         after = before; changeSet = null; feedback = null; error = null;
         if (command.Type is not ("lyrics.setLineText" or "lyrics.setRubyText" or "lyrics.addLine"
             or "lyrics.duplicateLine" or "lyrics.removeLine" or "composition.setCanvasSize" or "composition.setFrameRate"
-            or "composition.setBackgroundColor" or "composition.setOutputDuration" or "composition.useLyricsEnd" or "composition.useAudioDuration"))
+            or "composition.setBackgroundColor" or "composition.setMotionBlur" or "composition.setOutputDuration"
+            or "composition.useLyricsEnd" or "composition.useAudioDuration"))
             return false;
         bool content = command.Type.StartsWith("lyrics.", StringComparison.Ordinal);
         if (command.StartUs is not null || command.EndUs is not null || command.AnalysisJobId is not null
@@ -119,6 +120,9 @@ public sealed partial class ProjectSession
             {
                 SetCanvasSizeCommandDto { Width: { } width, Height: { } height } => ProjectSettingsEditUseCase.SetCanvasSize(Workspace,
                     new(Workspace, Workspace.Generation, source.CanvasWidth, source.CanvasHeight, width, height)),
+                SetMotionBlurCommandDto { MotionBlur: { } motion } when motion.ToSettings() is { } settings =>
+                    ProjectSettingsEditUseCase.SetMotionBlur(Workspace,
+                        new(Workspace, Workspace.Generation, source.MotionBlur, settings)),
                 SetFrameRateCommandDto { Numerator: { } numerator, Denominator: { } denominator } => ProjectSettingsEditUseCase.SetFrameRate(Workspace,
                     new(Workspace, Workspace.Generation, source.FrameRate,
                         numerator > 0 && denominator > 0 ? new FrameRate(numerator, denominator) : default)),

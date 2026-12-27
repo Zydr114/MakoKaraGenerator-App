@@ -81,6 +81,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
                 float low = MathF.Min(bridgeLeft, bridgeRight), high = MathF.Max(bridgeLeft, bridgeRight);
                 bool bridgeFirst = lineEdges && (isolatedToken || token.Utf16Start == 0);
                 bool bridgeLast = lineEdges && (isolatedToken || token.Utf16End == shaped.Text.Length);
+                if (bridgeLeft > bridgeRight) (bridgeFirst, bridgeLast) = (bridgeLast, bridgeFirst);
                 if (bridgeFirst) low = Math.Min(low, bounds.Left);
                 if (bridgeLast) high = Math.Max(high, bounds.Right);
                 TokenSample sourceToken = BridgeSourceToken(bridge);
@@ -112,9 +113,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
                 // 没有过渡带的元素按硬切换，与 BuildSungRegions 相同。
                 if (token.Progress <= 0d) continue;
                 float reached = token.IsSung ? advRight : Scripting.TextProgressPath.XAt(inkLeft, inkRight, token.Progress);
-                if (first) advLeft = Math.Min(advLeft, bounds.Left);
-                if (last && token.IsSung) reached = Math.Max(reached, bounds.Right);
-                if (reached > advLeft) wipe.Sung.AddRect(new SKRect(advLeft, bounds.Top, reached, bounds.Bottom));
+                AddHardSpan(wipe.Sung, bounds, advLeft, reached, advRight < advLeft, first, last && token.IsSung);
                 continue;
             }
             AddRamp(wipe, bounds, inkLeft, inkRight, position, width);
@@ -293,13 +292,13 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
         canvas.ClipRegion(band);
         using (capture?.Layer("CaptureWipeBandLayer"))
         {
-            int layer = canvas.SaveLayer();
+            int layer = canvas.SaveLinearLayer();
             pass(false);
             Mask(SKBlendMode.DstOut);
             using (capture?.Layer("CaptureWipeSungLayer"))
             using (var plus = new SKPaint { BlendMode = SKBlendMode.Plus })
             {
-                int sungLayer = canvas.SaveLayer(plus);
+                int sungLayer = canvas.SaveLinearLayer(plus);
                 pass(true);
                 Mask(SKBlendMode.DstIn);
                 canvas.RestoreToCount(sungLayer);
@@ -322,7 +321,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
         {
             using var reservation = capture?.Layer("CaptureWipeMaskLayer");
             using var layerPaint = new SKPaint { BlendMode = blendMode };
-            int maskLayer = canvas.SaveLayer(layerPaint);
+            int maskLayer = canvas.SaveLinearLayer(layerPaint);
             using (var solid = new SKPaint { Color = SKColors.White, IsAntialias = false })
                 canvas.DrawPath(wipe.Sung, solid);
             foreach (WipePiece piece in wipe.Pieces)
@@ -376,8 +375,10 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
                     float bridgeRight = originX + shaped.XAt(token.Utf16End);
                     float low = MathF.Min(bridgeLeft, bridgeRight);
                     float high = MathF.Max(bridgeLeft, bridgeRight);
-                    if (lineEdges && (isolatedToken || token.Utf16Start == 0)) low = Math.Min(low, bounds.Left);
-                    if (lineEdges && (isolatedToken || token.Utf16End == shaped.Text.Length)) high = Math.Max(high, bounds.Right);
+                    bool leftEdge = bridgeLeft > bridgeRight ? token.Utf16End == shaped.Text.Length : token.Utf16Start == 0;
+                    bool rightEdge = bridgeLeft > bridgeRight ? token.Utf16Start == 0 : token.Utf16End == shaped.Text.Length;
+                    if (lineEdges && (isolatedToken || leftEdge)) low = Math.Min(low, bounds.Left);
+                    if (lineEdges && (isolatedToken || rightEdge)) high = Math.Max(high, bounds.Right);
                     if (high > low)
                         regions.AddRect(new SKRect(low, bounds.Top, high, bounds.Bottom));
                 }
@@ -398,13 +399,20 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
             float reached = token.IsSung
                 ? advRight
                 : MakoKaraGenerator.Scripting.TextProgressPath.XAt(inkLeft, inkRight, token.Progress);
-            if (lineEdges && (isolatedToken || token.Utf16Start == 0)) advLeft = Math.Min(advLeft, bounds.Left);
-            if (lineEdges && token.IsSung && (isolatedToken || token.Utf16End == shaped.Text.Length)) reached = Math.Max(reached, bounds.Right);
-            if (reached > advLeft)
-                regions.AddRect(new SKRect(advLeft, bounds.Top, reached, bounds.Bottom));
+            AddHardSpan(regions, bounds, advLeft, reached, advRight < advLeft,
+                lineEdges && (isolatedToken || token.Utf16Start == 0),
+                lineEdges && token.IsSung && (isolatedToken || token.Utf16End == shaped.Text.Length));
         }
 
         return regions;
+    }
+
+    private static void AddHardSpan(SKPath regions, SKRect bounds, float start, float reached, bool reversed, bool first, bool last)
+    {
+        if (first) start = reversed ? Math.Max(start, bounds.Right) : Math.Min(start, bounds.Left);
+        if (last) reached = reversed ? Math.Min(reached, bounds.Left) : Math.Max(reached, bounds.Right);
+        if (reversed) (start, reached) = (reached, start);
+        if (reached > start) regions.AddRect(new SKRect(start, bounds.Top, reached, bounds.Bottom));
     }
 
     private void ClipSungRegions(SKCanvas canvas, SKPath regions, bool sung)

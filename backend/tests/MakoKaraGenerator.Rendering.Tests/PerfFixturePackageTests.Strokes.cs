@@ -31,8 +31,9 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
             int inner = 0, outer = 0;
             for (int i = 0; i < bgra.Length; i += 4)
             {
-                if ((bgra[i], bgra[i + 1], bgra[i + 2], bgra[i + 3]) == (51, 140, 242, 255)) inner++;
-                else if ((bgra[i], bgra[i + 1], bgra[i + 2], bgra[i + 3]) == (230, 20, 20, 255)) outer++;
+                if (bgra[i + 3] != 255) continue;
+                if (bgra[i] is 50 or 51 && bgra[i + 1] == 140 && bgra[i + 2] == 242) inner++;
+                else if (bgra[i] == 230 && bgra[i + 1] is >= 20 and <= 22 && bgra[i + 2] is >= 20 and <= 22) outer++;
             }
             return (inner, outer);
         }

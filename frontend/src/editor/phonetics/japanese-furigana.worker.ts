@@ -2,20 +2,30 @@
 // 从 OPFS / IndexedDB 持久缓存读取用户按需下载或导入的 NAIST-jdic 0.6.3b（BSD-3-Clause）。
 // 绝不引用 @patdx/kuromoji/dict（IPADIC），主线程 60fps 零卡顿。
 
-import { TokenizerBuilder, type IpadicFeatures } from '@patdx/kuromoji';
+import { TokenizerBuilder } from '@patdx/kuromoji';
 import { gunzipBytes, JapaneseDictStore } from './dict-store';
+import {
+  tokenizeWithLatticeReanalysis,
+  type FuriganaWorkerMorpheme,
+  type KuromojiTokenizer,
+  type ReadingCandidateInfo,
+  type ReadingCandidateSource,
+} from './kuromoji-reanalysis';
 import { indexReadings, type Readings } from './reading';
+
+export type { FuriganaWorkerMorpheme, ReadingCandidateInfo, ReadingCandidateSource };
 
 export interface FuriganaWorkerRequest {
   id: number;
   type: 'init' | 'tokenize' | 'reset';
   texts?: string[];
+  /** 可选与 texts 等长的后继行弱语境（用于歌词助词断行重分析）。 */
+  nextContexts?: ReadonlyArray<string | undefined>;
 }
 
-export interface FuriganaWorkerMorpheme {
-  surface_form: string;
-  reading?: string;
-  pos?: string;
+export interface DictCapabilities {
+  schemaVersion: number;
+  hasPosDetail: boolean;
 }
 
 export interface FuriganaWorkerResponse {
@@ -23,15 +33,13 @@ export interface FuriganaWorkerResponse {
   ok: boolean;
   tokensList?: FuriganaWorkerMorpheme[][];
   readings?: Readings;
+  capabilities?: DictCapabilities;
   error?: string;
 }
 
-type KuromojiTokenizer = {
-  tokenize(text: string): IpadicFeatures[];
-};
-
 const store = new JapaneseDictStore();
 let readings: Readings = {};
+let capabilities: DictCapabilities = { schemaVersion: 1, hasPosDetail: false };
 let tokenizerPromise: Promise<KuromojiTokenizer> | undefined;
 
 async function getTokenizer(): Promise<KuromojiTokenizer> {
@@ -50,7 +58,15 @@ async function getTokenizer(): Promise<KuromojiTokenizer> {
               throw new Error(`本地词典缓存缺少文件：${cleanName}`);
             }
             const buffer = await gunzipBytes(raw);
-            if (cleanName === 'tid_pos.dat.gz') readings = indexReadings(new TextDecoder().decode(buffer));
+            if (cleanName === 'tid_pos.dat.gz') {
+              const decoded = new TextDecoder().decode(buffer);
+              readings = indexReadings(decoded);
+              // 动态检测词典是否保留细分词性（pos_detail_1），兼容裁剪旧词典与离线完整词典
+              capabilities = {
+                schemaVersion: 1,
+                hasPosDetail: /(?:^|\0)[^,\0]+,[^,\0]+,([^,\0*]+),/u.test(decoded),
+              };
+            }
             return buffer;
           },
         },
@@ -84,16 +100,13 @@ self.addEventListener('message', (event: MessageEvent<FuriganaWorkerRequest>) =>
 
       if (req.type === 'tokenize') {
         const texts = req.texts ?? [];
-        const tokensList: FuriganaWorkerMorpheme[][] = texts.map((text) =>
-          tokenizer.tokenize(text).map((item) => ({
-            surface_form: item.surface_form,
-            ...(item.reading ? { reading: item.reading } : {}),
-            ...(item.pos ? { pos: item.pos } : {}),
-          })),
+        const nextContexts = req.nextContexts;
+        const tokensList: FuriganaWorkerMorpheme[][] = texts.map((text, idx) =>
+          tokenizeWithLatticeReanalysis(tokenizer, text, nextContexts?.[idx]),
         );
         const subset: Readings = {};
         for (const text of texts) for (const ch of text) if (readings[ch]) subset[ch] = readings[ch];
-        const response: FuriganaWorkerResponse = { id: req.id, ok: true, tokensList, readings: subset };
+        const response: FuriganaWorkerResponse = { id: req.id, ok: true, tokensList, readings: subset, capabilities };
         self.postMessage(response);
       }
     } catch (error) {

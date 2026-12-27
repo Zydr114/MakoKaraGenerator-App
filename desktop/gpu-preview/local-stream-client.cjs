@@ -136,7 +136,7 @@ async function connectLocalStream(endpoint, options = {}) {
     settleWaiter(null, fatalError);
     if (typeof onClose === 'function') {
       try {
-        onClose(fatalError);
+        onClose(fatalError, { intentional });
       } catch (_) {}
     }
   }
@@ -146,11 +146,13 @@ async function connectLocalStream(endpoint, options = {}) {
     try {
       const frames = decoder.push(chunk);
       for (const metadata of frames) {
+        if (closed) break;
         const packet = { metadata, fds: [] };
         if (typeof onPacket === 'function') {
           try {
             onPacket(packet);
           } catch (_) {}
+          continue;
         }
         if (waiting) {
           settleWaiter(packet, null);

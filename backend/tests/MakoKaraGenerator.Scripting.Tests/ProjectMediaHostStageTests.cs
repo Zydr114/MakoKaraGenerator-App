@@ -50,7 +50,7 @@ public sealed class ProjectMediaHostStageTests
         Func<FinalSceneGeometry> geometry = () => new() { TimeUs = 1001, Presentations = new() };
         Action<OverlayBatch> accept = _ => { if (mode == "accept-throw") throw new InvalidOperationException("publish"); };
         Action invoke = () => Call("EvaluatePureVisualStage", active, author, 1001L, OutputMode.Opaque, alive, births,
-            trail, reserve, geometry, accept, VisualOutputBudget.Default, cancellation.Token);
+            trail, reserve, geometry, accept, VisualOutputBudget.Default, null, null, null, cancellation.Token);
         if (mode == "success") invoke();
         else if (mode == "cancel") Assert.Throws<OperationCanceledException>(invoke);
         else Assert.Throws<InvalidOperationException>(invoke);
@@ -102,7 +102,7 @@ public sealed class ProjectMediaHostStageTests
         Func<FinalSceneGeometry> geometry = () => new() { TimeUs = 1001, Presentations = new() };
         Action<OverlayBatch> accept = _ => { };
         Call("EvaluatePureVisualStage", active, author, 1001L, OutputMode.Opaque, ImmutableArray<ParticleView>.Empty,
-            new ParticleBirthWindow(new(0, 1001), []), trail, reserve, geometry, accept, VisualOutputBudget.Default, CancellationToken.None);
+            new ParticleBirthWindow(new(0, 1001), []), trail, reserve, geometry, accept, VisualOutputBudget.Default, null, null, null, CancellationToken.None);
         handles.Add(author.Media!);
         Assert.Equal(new long[] { 3333, 1001, 3333, 1001 }, sampled);
         Assert.Equal(4, handles.Distinct(ReferenceEqualityComparer.Instance).Count());
@@ -156,11 +156,12 @@ public sealed class ProjectMediaHostStageTests
         var package = EffectPackageDefinition.Read(EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files)));
         ContentCatalog content = new([], [], [], []); SceneCatalog scene = new(content, [], [], [], []);
         HostProjectInputs project = new(content, scene, new(320, 240));
-        DeclareContext source = new(content, scene, ParameterValues.Empty, AudioFeatures.NotAnalyzed, ResourceCatalog.Empty,
-            42, TimelineIndex.Empty, project.CanvasSize, new("test"), new SourceIndexes(TimelineIndex.Empty, new EmptyIndexes()), projection?.Catalog ?? MediaQueryCatalog.Empty);
-        var prepared = PreparedEffect.Empty with { GeometrySampling = continuous ? new(GeometrySamplingMode.Continuous120Hz, [new(0, 10000)], []) : GeometrySamplingPolicy.Exact, VisualOutputs = [new(new("manual"), VisualPrimitiveKind.Dots, OverlayLayer.AboveText)] };
         var definition = new CompiledFrameEffect(new("test"), null, null, ParameterValues.Empty, new EffectBinding.Project(), EffectCapabilities.Transforms)
             { PackageDefinition = package, PackageDeclaration = package.GetExport("scale") };
+        DeclareContext source = new(content, scene, ParameterValues.Empty, AudioFeatures.NotAnalyzed, ResourceCatalog.Empty,
+            42, TimelineIndex.Empty, project.CanvasSize, new("test"), new SourceIndexes(TimelineIndex.Empty, new EmptyIndexes()), projection?.Catalog ?? MediaQueryCatalog.Empty)
+            { GrantedCapabilities = definition.GrantedCapabilities };
+        var prepared = PreparedEffect.Empty with { GeometrySampling = continuous ? new(GeometrySamplingMode.Continuous120Hz, [new(0, 10000)], []) : GeometrySamplingPolicy.Exact, VisualOutputs = [new(new("manual"), VisualPrimitiveKind.Dots, OverlayLayer.AboveText)] };
         var type = typeof(FrameEffectHost);
         object pure = New(type.GetNestedType("PureEffectRuntime", BindingFlags.NonPublic)!, author, source, prepared, null, null, null, projection);
         object active = New(type.GetNestedType("ActiveEffect", BindingFlags.NonPublic)!, definition, null,

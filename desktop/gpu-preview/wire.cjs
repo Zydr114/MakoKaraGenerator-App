@@ -8,8 +8,16 @@ function validateWorkerMessage(m,s,config){
   if(m.type==='clock-calibrated'){
     if(!/^-?(0|[1-9]\d*)$/.test(m.workerMinusSenderNs)||!decimal(m.uncertaintyNs)||m.calibrated!==true)throw new Error('Invalid calibrated clock');return;
   }
-  const identity={protocolVersion:1,streamId:s.streamId,hostInstanceId:config.hostInstanceId,producerEpoch:s.producerEpoch,inputGeneration:s.expectedInputGeneration,consumerEpoch:'1'};
-  if(Object.keys(identity).some(key=>m[key]!==identity[key]))throw new Error('Worker response identity mismatch');
+  if(m.type==='input-updated'){
+    const baseIdentity={protocolVersion:1,streamId:s.streamId,hostInstanceId:config.hostInstanceId,producerEpoch:s.producerEpoch,consumerEpoch:'1'};
+    if(Object.keys(baseIdentity).some(key=>m[key]!==baseIdentity[key]))throw new Error('Worker response identity mismatch');
+    if(m.poolGeneration!==s.poolGeneration)throw new Error('Worker pool identity mismatch');
+    if(m.previousInputGeneration!==s.expectedInputGeneration||!decimal(m.inputGeneration)||BigInt(m.inputGeneration)<=BigInt(s.expectedInputGeneration))throw new Error('Worker response identity mismatch');
+    return;
+  }
+  const identity={protocolVersion:1,streamId:s.streamId,hostInstanceId:config.hostInstanceId,producerEpoch:s.producerEpoch,consumerEpoch:'1'};
+  const inputGenMatches=m.inputGeneration===s.expectedInputGeneration||(m.type==='frame'&&s.retiredInputGenerations?.has(m.inputGeneration));
+  if(Object.keys(identity).some(key=>m[key]!==identity[key])||!inputGenMatches)throw new Error('Worker response identity mismatch');
   if(m.type==='hello-accepted'){
     if(m.consumerId!==config.consumerId||m.poolGeneration!==s.poolGeneration||m.echoSenderMonotonicNs!==s.helloNs||!decimal(m.workerMonotonicNs)||m.width!==s.size.width||m.height!==s.size.height||m.slotCount!==3||!Number.isSafeInteger(m.allocationBytes)||m.allocationBytes<1||m.allocationBytes>64*1024**2)throw new Error('Invalid Worker hello');
     if(m.transport!==undefined&&!['dma-buf','shm'].includes(m.transport))throw new Error('Invalid Worker transport');

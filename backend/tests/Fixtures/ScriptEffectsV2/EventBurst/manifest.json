@@ -3,7 +3,7 @@
   "packageId": "makokara.v2.event-burst",
   "name": "真实事件粒子爆发",
   "version": "2.0.0",
-  "sdkVersion": "2.0.0",
+  "sdkVersion": "2.10.0",
   "shaderProfile": "skia-ganesh-3.119.4-v2",
   "files": [
     {

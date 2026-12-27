@@ -34,6 +34,84 @@ import { fitPreviewSize } from '../../src/editor/preview/preview-controller';
 import { revision, STYLE_PROPERTY_PATHS, type TemplateEffectRecipe, type ProjectPresetRecipe, type StyleChange, type StyleTarget, type CanonicalStyle, type OrchestrationNode, type PresetApplication, type PresetApplicationTargetRead, type SceneTextAppearance, type TemplateSummary } from '../../src/protocol';
 
 describe('外观目标', () => {
+  it('首次进入只跟随主动选中的字，同句换字也生效，原拍和本页多选不被改写', () => {
+    const { store, session, commands } = fakeSession();
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([PROJECT_TARGET]);
+    const cursor = { lineId: 'l1', tokenId: 'l1-t0', segmentId: 's1' };
+    const shared = Object.assign(session, { navigationCursor: cursor });
+    const select = vi.spyOn(session, 'select');
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([tokenTarget(LINES[0]!, cursor.tokenId)]);
+    shared.navigationCursor = { ...cursor, tokenId: 'l1-t1' };
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([tokenTarget(LINES[0]!, 'l1-t1')]);
+    const range = LINES.slice(0, 2).map(lineTarget);
+    store.setTargets(range);
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual(range);
+    store.setTargets([PROJECT_TARGET]);
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([PROJECT_TARGET]);
+    expect(select).not.toHaveBeenCalled();
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
+
+  it('同轨多选只传选中的句子，编排页传回不同范围时不会写入样式或截断成可用子集', () => {
+    const { store, session, commands } = fakeSession();
+    store.setTargets([lineTarget(LINES[0]!), lineTarget(LINES[3]!)], 'line:main/l1');
+    expect(session.navigationRange).toEqual({ branchId: 'main', lineIds: ['l1', 'l4'], anchorId: 'l1' });
+    session.shareLineRange(['l3', 'l2'], 'l3');
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual(LINES.slice(1, 3).map(lineTarget));
+    expect(store.state.anchorKey).toBe('line:main/l3');
+    session.shareLineRange(['l3', 'removed']);
+    store.followCurrentLine();
+    expect(store.state.reselect).toContain('重新选择');
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
+
+  it('歌词看成片只定位一帧，保留连续或非连续的多选和锚点，缺行时不改剩余行', () => {
+    const { store, session, commands } = fakeSession();
+    const select = vi.spyOn(session, 'select');
+    for (const lineIds of [['l1', 'l2', 'l3', 'l4'], ['l1', 'l4']]) {
+      session.shareLineRange(lineIds, 'l4');
+      const original = session.navigationRange;
+      store.followCurrentLine();
+      store.setTargets([PROJECT_TARGET]);
+      store.focusLyricLine(LINES[0]!);
+      store.followCurrentLine();
+      expect(store.state.targets).toEqual(LINES.filter(l => lineIds.includes(l.id)).map(lineTarget));
+      expect(store.state.anchorKey).toBe('line:main/l4');
+      expect(session.navigationRange).toBe(original);
+    }
+    session.shareLineRange(['l1', 'gone']);
+    store.focusLyricLine(LINES[0]!);
+    expect(store.state.reselect).toContain('重新选择');
+    expect(select).not.toHaveBeenCalled();
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
+
+  it('从选中的读音拍看整句外观，保留原拍和时间轴光标，切到其他句时才定位那一句', () => {
+    const { store, session, commands } = fakeSession();
+    const cursor = { lineId: 'l1', tokenId: 'l1-t0', segmentId: 's1' };
+    Object.assign(session, { navigationCursor: cursor });
+    const selected = { ...session.state, selection: cursor };
+    session.state$.set(selected);
+    const select = vi.spyOn(session, 'select');
+    store.focusLyricLine(LINES[0]!);
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([lineTarget(LINES[0]!)]);
+    expect(select).not.toHaveBeenCalled();
+    store.focusLyricLine(LINES[1]!);
+    expect(select).toHaveBeenCalledExactlyOnceWith({ lineId: 'l2' });
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
+
   it('点选：加选只在同一层级内，最后一个不能取消；换层级或工程默认时只选一个；Shift 连选取锚点到目标一段', () => {
     const [l1, l2, l3, l4] = LINES.map(lineTarget);
     let targets = pickTarget([l1!], l3!, true);
@@ -120,6 +198,23 @@ const SIZE = { width: 640, height: 360 };
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('外观应用', () => {
+  it('从样式库返回只试看原句的原字，字已删除时不回落到整句或工程', async () => {
+    const { store, session, pending, commands } = trialSession();
+    await flush();
+    const original = [tokenTarget(LINES[1]!, 'l2-t0')];
+    store.setTargets([lineTarget(LINES[3]!)]);
+    expect(store.restoreTargets(original)).toBe(true);
+    store.trial('personal', 'copy-r1', { ...TEMPLATE, kind: 'token' }, 1_200_000, SIZE);
+    await flush();
+    expect(pending[0]?.input.targets).toEqual(original);
+    store.endTrial();
+    store.setTargets([lineTarget(LINES[3]!)]);
+    session.state$.update(state => ({ ...state, linesByBranch: { main: LINES.filter(l => l.id !== 'l2') } }));
+    expect(store.restoreTargets(original)).toBe(false);
+    expect(store.state.targets).toEqual([lineTarget(LINES[3]!)]);
+    expect(commands).toHaveLength(0);
+  });
+
   it('一条命令应用到全部目标，带库修订；之后工程没再变才能一键撤销；库修订对不上时提示重新确认', async () => {
     const { store, commands, control, session } = fakeSession();
     const targets = LINES.slice(0, 2).map(lineTarget);

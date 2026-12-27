@@ -38,9 +38,9 @@ internal static partial class RuntimeShaderReflection
 
     internal static void Validate(SKRuntimeEffect effect, ShaderProgramDefinition definition, CancellationToken cancellationToken)
     {
-        if (effect.Uniforms.Count != definition.Uniforms.Length)
+        if (effect.Uniforms.Count != definition.NativeUniforms.Length)
             throw Error(definition, "ShaderDeclarationMismatch", "uniforms", "清单与原生 uniform 数量不同。");
-        var declarations = definition.Uniforms.ToDictionary(value => value.Name, StringComparer.Ordinal);
+        var declarations = definition.NativeUniforms.ToDictionary(value => value.Name, StringComparer.Ordinal);
         var occupied = new HashSet<int>();
         for (int index = 0; index < effect.Uniforms.Count; index++)
         {
@@ -60,9 +60,9 @@ internal static partial class RuntimeShaderReflection
             for (long position = offset; position < offset + bytes; position += sizeof(float))
                 if (!occupied.Add((int)position)) throw Error(definition, "ShaderNativeAbiMismatch", "uniforms." + name, "原生 uniform 缓冲区重叠。");
         }
-        if (effect.Children.Count != definition.Children.Length)
+        if (effect.Children.Count != definition.NativeChildren.Length)
             throw Error(definition, "ShaderDeclarationMismatch", "children", "清单与原生 child 数量不同。");
-        var children = definition.Children.ToDictionary(value => value.Name, StringComparer.Ordinal);
+        var children = definition.NativeChildren.ToDictionary(value => value.Name, StringComparer.Ordinal);
         for (int index = 0; index < effect.Children.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();

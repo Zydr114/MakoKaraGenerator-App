@@ -14,6 +14,7 @@ import {
   SliderTrack,
   SwitchButton,
   SwitchField,
+  Text,
   ToggleButton,
   ToggleButtonGroup,
 } from 'react-aria-components';
@@ -23,6 +24,7 @@ import './controls.css';
 
 export function Switch(props: {
   label: ReactNode;
+  description?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -34,12 +36,13 @@ export function Switch(props: {
 }) {
   const label = props.hideLabel ? undefined : <span className="switch-label">{props.label}</span>;
   return (
-    <SwitchField isSelected={props.checked} onChange={props.onChange} isDisabled={!!props.disabled} className={cls('switch', props.className)}>
+    <SwitchField isSelected={props.checked} onChange={props.onChange} isDisabled={!!props.disabled} className={cls('switch', !!props.description && 'with-description', props.className)}>
       <SwitchButton className="switch-btn" {...(props.hideLabel && typeof props.label === 'string' ? { 'aria-label': props.label } : {})}>
         {props.labelFirst && label}
         <span className="track" aria-hidden />
         {!props.labelFirst && label}
       </SwitchButton>
+      {props.description && <Text slot="description" className="help">{props.description}</Text>}
     </SwitchField>
   );
 }
@@ -78,7 +81,8 @@ export interface ChoiceOption<T extends string> {
 /** 单选：list 是一列圆点，card 是带说明的卡片（例如导出格式）。 */
 export function RadioGroup<T extends string>(props: {
   label: string;
-  value: T;
+  /** 尚未选择时传 null。传不存在的选项值会让整组失去 Tab 入口。 */
+  value: T | null;
   options: readonly ChoiceOption<T>[];
   onChange: (value: T) => void;
   variant?: 'list' | 'card';
@@ -122,6 +126,8 @@ export function Segmented<T extends string>(props: {
   value: T;
   options: readonly ChoiceOption<T>[];
   onChange: (value: T) => void;
+  /** 仅在实际指针按下并释放后调用。键盘和辅助技术仍由单选组管理焦点。 */
+  onPointerPress?: (value: T, target: Element) => void;
   size?: 'sm' | 'md';
   disabled?: boolean;
   /** 撑满所在宽度，各段等分。 */
@@ -142,7 +148,12 @@ export function Segmented<T extends string>(props: {
       className={cls('seg', props.size === 'sm' && 'sm', props.stretch && 'stretch', props.className)}
     >
       {props.options.map((option) => (
-        <ToggleButton key={option.value} id={option.value} isDisabled={!!option.disabled} className="seg-btn">
+        <ToggleButton key={option.value} id={option.value} isDisabled={!!option.disabled} className="seg-btn"
+          onPress={event => {
+            if (event.pointerType === 'mouse' || event.pointerType === 'touch' || event.pointerType === 'pen') {
+              props.onPointerPress?.(option.value, event.target);
+            }
+          }}>
           {({ isSelected }) => (
             <>
               {isSelected ? <Icon name="check" /> : option.icon && <Icon name={option.icon} />}

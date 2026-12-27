@@ -290,7 +290,7 @@ public static class StaticStyleProjection
         value.Stops.Select(static stop => new GradientStop(stop.Offset, Color(stop.Color))),
         (GradientKind)value.Kind, value.AngleDegrees, (GradientCoordinateSpace)value.CoordinateSpace,
         (GradientColorSpace)value.ColorSpace, (GradientHuePath)value.HuePath, value.CenterX, value.CenterY, value.RadiusX, value.RadiusY);
-    private static FillSpec Fill(Fx.MaterialValue material)
+    internal static FillSpec Fill(Fx.MaterialValue material)
     {
         if (material is Fx.MaterialValue.SolidMaterial solid) return new() { Color = Color(solid.Color) };
         if (material is Fx.MaterialValue.GradientMaterial gradient)
@@ -318,7 +318,7 @@ public static class StaticStyleProjection
         return StrokeSpec.Create(material.Gradient is null ? material.Color : null, Native(value.WidthPx),
             (StrokeJoin)value.Join) with { Gradient = material.Gradient };
     }
-    private static ShadowSpec? Shadow(Fx.ShadowValue? value)
+    internal static ShadowSpec? Shadow(Fx.ShadowValue? value)
     {
         if (value is null) return null;
         Native(value.AngleDegrees * (Math.PI / 180));
@@ -334,6 +334,6 @@ public static class StaticStyleProjection
         return ShadowSpec.Create(Color(value.Color), Native(value.Opacity), value.AngleDegrees, Native(value.DistancePx),
             Native(value.BlurRadiusPx), Native(value.SpreadPx), gradient);
     }
-    private static GlowSpec? Glow(Fx.GlowValue? value) => value is null ? null
+    internal static GlowSpec? Glow(Fx.GlowValue? value) => value is null ? null
         : GlowSpec.Create(Color(value.Color), Native(value.Opacity), Native(value.BlurRadiusPx), Native(value.SpreadPx));
 }

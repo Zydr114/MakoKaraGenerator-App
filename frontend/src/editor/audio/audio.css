@@ -33,8 +33,7 @@
   background-image: var(--press);
 }
 .transport .play[data-focus-visible] {
-  outline: 2px solid var(--tertiary);
-  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 .transport .play[data-disabled] {
   background: color-mix(in srgb, var(--stage-ink) 12%, transparent);
@@ -44,15 +43,38 @@
 
 .transport-time {
   flex: none;
+  display: inline-flex;
+  align-items: baseline;
   margin: 0 6px 0 8px;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
+  contain: layout style;
+}
+.transport-time-slot {
+  position: relative;
+  display: inline-grid;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.transport-time-sizer {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.transport-time-cur {
+  grid-area: 1 / 1;
+  position: absolute;
+  inset: 0;
+  display: block;
+  white-space: nowrap;
+  contain: strict;
 }
 .transport-time small {
   margin-left: 4px;
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
   color: var(--stage-ink3);
 }
 
@@ -74,16 +96,16 @@
   border-radius: 6px;
   background: transparent;
   color: var(--stage-ink2);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
   cursor: pointer;
 }
 .transport-rate-step[data-hovered] {
-  background: var(--hover);
+  background-image: var(--hover);
   color: var(--stage-ink);
 }
 .transport-rate-step[data-disabled] {
-  opacity: 0.35;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 .transport .switch {
@@ -99,7 +121,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: right;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink3);
 }
 .transport-help .notice-error {
@@ -122,7 +144,7 @@
 }
 .no-audio-text {
   color: var(--stage-ink);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .no-audio-bar .hint {
   margin: 0;
@@ -153,8 +175,8 @@
 }
 
 .transport-pitch-button[data-focus-visible] {
-  outline: 2px solid var(--tertiary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .timeline-toolbar .transport {

@@ -17,28 +17,30 @@
 //   同时最多显示 1、出现时机，改回自动布局（槽位留作子节点），再改成轮换时复用，默认容器是轮换时动画不能改静态，
 //   布局参考模式每个槽位一句代表文字、点文字选中槽位，连续撤销回到原样
 // → 内联前奏：默认样式与预设、添加前奏、单条覆写与恢复、自动生成预演与应用、删除并排除
-// → 句子（G24）：时间轴上点一句，改 X 偏移→清除；开启工程默认进入动画（句子开头的帧变化），本句单独设置再关掉；
+// → 句子（G24）：时间轴上点一句，修改偏移、旋转和缩放，再清除本句微调。
 //   画布上单击文字仍选中容器、双击选中这一句、拖动改本句偏移；连续撤销回到原样
 // → 片段成员（第八批）：第 2～3 句的片段调整成第 2～4 句（相同时不能调整），从第 3 句拆开（预填播放头所在句），
 //   拆出的片段扩到原段外时写明原因，选中第 3～4 句的片段与前一个合并，和没有调度上下文的片段不能合并；连续撤销回到原样
 // → 加一个翻译来源后编排结构按新修订重读，新来源有自己的程序（R4 已修复），它的快速布局和片段编辑不可用并写明原因（R7）→ 撤销后新来源消失。
 //
 // 控件按 ARIA 角色和可访问名称找（scripts/ui-query.mjs）；结构树的行、片段与前奏列表、槽位按 data-* 找，检查器的路径在 .ihead 的 data-path 上。
-// 前提：pnpm dev:backend 与 pnpm dev 都在运行。
-// 用法：node scripts/orchestration-smoke.mjs [--url http://localhost:5173] [--screenshot out.png] [--headed]
+// 完整工程路径需在首页的独立 Electron 测试实例和测试 profile 中运行。
+// node scripts/orchestration-smoke.mjs --desktop-port 9386 [--screenshot out.png]
+// Web 端没有本地工程文件桥，--url 只验证该限制。
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { launchChrome } from './cdp.mjs';
+import { connectDesktop, launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
 
 const { values } = parseArgs({
   options: {
     url: { type: 'string', default: 'http://localhost:5173' },
     headed: { type: 'boolean' },
+    'desktop-port': { type: 'string' },
     screenshot: { type: 'string' },
   },
 });
@@ -137,7 +139,6 @@ const PRELUDE = `
   });
   const leadInRows = () => [...document.querySelectorAll('.lead-in-list [role=row]')].filter((r) => r.querySelector('.lead-in')).map((r) => ({ id: r.querySelector('.lead-in')?.dataset.leadInId, text: sq(r.textContent), off: r.classList.contains('is-off') }));
   const slotRows = () => [...(insp()?.querySelectorAll('.slot[data-slot-id]') ?? [])].map((r) => ({ id: r.dataset.slotId, name: r.querySelector('.slot-name').textContent }));
-  const effective = () => insp()?.querySelector('.line-animation-effective')?.textContent ?? '';
   const reasons = () => [...(insp()?.querySelectorAll('.clip-member-reasons li') ?? [])].map((li) => li.textContent);
   const toast = () => document.querySelector('.toast-region .toast-text')?.textContent ?? '';
   const snack = (text) => toast().includes(text);
@@ -187,14 +188,19 @@ async function dismissToast(page) {
   await page.waitFor(`!document.querySelector('.toast-region .toast')`, '提示条消失', 10_000);
 }
 
-const playheadText = `(document.querySelector('.transport-time span')?.textContent ?? '')`;
+const playheadText = `(document.querySelector('.transport-time-cur')?.textContent ?? '')`;
 
 /** 时间轴上的点击：t 秒处，lane 是 ruler／lines／clips／leadIns；modifiers 8 是 Shift。全曲视图下 12 秒铺满画布宽度。 */
+async function timelinePoint(page, t, lane) {
+  const rect = await page.eval(`(() => { const r = document.querySelector('.timeline-stage-base').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+  // 主画布不含顶部缩略图。歌词在标尺下方，片段和前奏分别是底部倒数第二、第一条 22px 轨。
+  const y = { ruler: 11, lines: 22 + 4 + 11, clips: rect.h - 33, leadIns: rect.h - 11 }[lane];
+  return { x: rect.x + rect.w * (t / 12), y: rect.y + y };
+}
 async function clickTimeline(page, t, lane, modifiers = 0) {
   await dismissToast(page);
-  const rect = await page.eval(`(() => { const r = document.querySelector('.timeline-canvas canvas').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; })()`);
-  const y = { ruler: 10, lines: 22 + 72 + 34 + 11, clips: 22 + 72 + 34 + 22 + 11, leadIns: 22 + 72 + 34 + 22 + 22 + 11 }[lane];
-  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: rect.x + rect.w * (t / 12), y: rect.y + y, button: 'left', clickCount: 1, modifiers });
+  const point = await timelinePoint(page, t, lane);
+  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1, modifiers });
 }
 const treeReady = js(`return rows().length > 0;`);
 
@@ -242,12 +248,13 @@ async function canvasClick(page, p) {
 }
 
 /** 从 p 按下，分 6 步拖动 (dx, dy) 屏幕像素后松手。 */
-async function canvasDrag(page, p, dx, dy) {
+async function canvasDrag(page, p, dx, dy, beforeRelease) {
   await mouse(page, 'mousePressed', p.x, p.y);
   for (let i = 1; i <= 6; i++) {
     await mouse(page, 'mouseMoved', p.x + (dx * i) / 6, p.y + (dy * i) / 6);
     await sleep(30);
   }
+  await beforeRelease?.();
   await mouse(page, 'mouseReleased', p.x + dx, p.y + dy);
 }
 
@@ -265,7 +272,7 @@ async function snapshot(page, suffix) {
   await writeFile(values.screenshot.replace(/\.png$/, `-${suffix}.png`), await page.screenshot());
 }
 
-const browser = await launchChrome({ headed: values.headed });
+const browser = values['desktop-port'] ? await connectDesktop({ port: values['desktop-port'] }) : await launchChrome({ headed: values.headed });
 let page;
 const errors = [];
 try {
@@ -278,10 +285,11 @@ try {
 
   page = await browser.openPage(`${ORIGIN}/`, { width: 1440, height: 900 });
   await page.send('DOM.enable');
-  await page.waitFor(shell.connected, '连接 Server');
+  await shell.requireProjectHome(page);
 
   // 1. 新建工程；顶栏页签顺序
-  await shell.newProject(page, { audio: wavPath, lyrics: lrcPath });
+  const fixtureName = `编排冒烟 ${Date.now()}`;
+  await shell.newProject(page, { name: fixtureName, audio: wavPath, lyrics: lrcPath });
   await page.waitFor(`document.querySelectorAll('.line-list .ll-text').length === 4`, '工作区显示 4 行', 120_000);
   const nav = await page.eval(`[...document.querySelectorAll('.app-bar .pages .page-label')].map((t) => t.textContent.trim()).join(',')`);
   check(nav === '歌词,编排,外观', `新建工程（4 行），顶栏页签“编排”位于“歌词”和“外观”之间（${nav}）`);
@@ -343,7 +351,7 @@ try {
       hint: hint(),
       panels: panels(),
       unassigned: unassigned(),
-      canvasHeight: document.querySelector('.timeline-canvas canvas').getBoundingClientRect().height,
+      canvasHeight: document.querySelector('.timeline-stage-base').getBoundingClientRect().height,
       layout: enabled('快速布局…'),
       layoutText: [layoutTag(), ...sectionLayouts()],
       layoutMode: segEnabled('画布模式', '布局参考'),
@@ -356,7 +364,7 @@ try {
   check(bar.containerDisabled && bar.hint.includes('只有一个歌词容器'), `只有一个容器时默认容器不能改，并写明原因（${bar.hint}）`);
   check(leadInPanel?.text === '前奏 0' && leadInPanel.enabled && bar.layoutMode && bar.layout, `“快速布局…”“布局参考”模式和“${leadInPanel?.text}”列表可用`);
   check(
-    clipPanel?.text === '片段 0' && clipPanel.checked && bar.unassigned === '未单独分配 4 句' && bar.canvasHeight === 22 + 72 + 34 + 22 + 22 + 22,
+    clipPanel?.text === '片段 0' && clipPanel.checked && bar.unassigned === '未单独分配 4 句' && bar.canvasHeight >= 22 + 104 + 2 * 22,
     `歌词分配显示“${bar.unassigned}”，下面是“${clipPanel?.text}”列表；时间轴多了片段轨和前奏轨（画布高 ${bar.canvasHeight}）`,
   );
   check(bar.empty.includes('还没有片段') && bar.add, `片段列表写明还没有片段（${bar.empty}）；“新建片段”可用`);
@@ -365,10 +373,14 @@ try {
   // 5. 编排页的成片预览
   const hash = async (scope, rev = '0') => {
     const title = `document.querySelector('${scope} .preview-title')?.textContent ?? ''`;
-    await page.waitFor(`(${title}).includes('修订 ${rev} ·') && !(${title}).includes('渲染中') && !!document.querySelector('${scope} .preview-frame img')`, `${scope} 的预览帧（修订 ${rev}）`, 60_000);
+    const frame = `document.querySelector('${scope} .preview-frame :is(canvas, img)')`;
+    await page.waitFor(`(${title}).includes('修订 ${rev} ·') && !/渲染中|准备中/.test(${title}) && !!${frame}`, `${scope} 的预览帧（修订 ${rev}）`, 60_000);
     await sleep(200);
     return page.eval(`(async () => {
-      const bytes = await (await fetch(document.querySelector('${scope} .preview-frame img').src)).arrayBuffer();
+      const el = ${frame};
+      const blob = el instanceof HTMLCanvasElement ? await new Promise((resolve) => el.toBlob(resolve)) : await (await fetch(el.src)).blob();
+      if (!blob) throw new Error('无法读取当前预览的像素');
+      const bytes = await blob.arrayBuffer();
       return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 8).map((x) => x.toString(16).padStart(2, '0')).join('');
     })()`);
   };
@@ -382,16 +394,104 @@ try {
   await ui.click(page, 'button', '全曲');
   await clickTimeline(page, 4.5, 'ruler');
   await page.waitFor(`${playheadText}.startsWith('0:04.5')`, '定位到 4.5 秒');
+  const span = "document.querySelector('.timeline-span')?.textContent";
+  const all = await page.eval(span);
+  for (let n = 0; n < 3; n++) await ui.click(page, 'button', '放大');
+  await page.waitFor(`${span} !== ${JSON.stringify(all)}`, '放大局部时间轴');
+  const zoomed = await page.eval(span);
   await gotoPage(page, 'lyrics', `!!document.querySelector('.line-list')`);
   const kept = await page.eval(playheadText);
+  const inLyrics = await page.eval(span);
+  await gotoPage(page, 'appearance', `!!document.querySelector('.appearance .timeline-span')`);
+  const inAppearance = await page.eval(span);
   await gotoPage(page, 'orchestration', treeReady);
   const back = await page.eval(playheadText);
   check(kept.startsWith('0:04.5') && back.startsWith('0:04.5'), `切换页面：播放头保持（${kept} → ${back}）`);
+  check(inLyrics === zoomed && inAppearance === zoomed && await page.eval(span) === zoomed,
+    `编排 → 歌词 → 外观 → 编排：保留放大后的时间轴视野（${zoomed}）`);
+
+  // 非连续选区：点第 3 句，再按 Ctrl 从开头空白框入第 1 句。
+  const disjointStart = Number(await page.eval(js(`return revision();`)));
+  await ui.click(page, 'button', '全曲');
+  await clickTimeline(page, 7.5, 'lines');
+  const from = await timelinePoint(page, 0.18, 'lines');
+  const to = await timelinePoint(page, 1.25, 'lines');
+  for (const type of ['mousePressed', 'mouseMoved', 'mouseReleased']) {
+    await page.send('Input.dispatchMouseEvent', {
+      type, ...(type === 'mousePressed' ? from : to), button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, modifiers: 2,
+    });
+  }
+  await page.waitFor(js(`return rangeTag().includes('2 句（不连续）');`), '框选第 1、3 句', 10_000);
+  await ui.click(page, 'button', '为这几句新建片段', { scope: '.assign-range' });
+  await ui.waitDialog(page, '新建片段 · 主歌词');
+  const clipProtected = await page.eval(js(`return !enabled('创建片段', '@dialog') && fieldValue('起句', '@dialog') === '' && fieldValue('止句', '@dialog') === '';`));
+  check(clipProtected, '新建片段不自动填入中间未选的第 2 句');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, '新建片段 · 主歌词');
+
+  const layoutDialog = '快速布局 · 主歌词';
+  await ui.click(page, 'button', '安排这几句…');
+  await ui.waitDialog(page, layoutDialog);
+  await page.waitFor(js(`return !!dlg()?.contains(document.activeElement);`), '焦点进入快速布局');
+  const noScope = await page.eval(js(`return !dlg().querySelector('.layout-scope input:checked') && !enabled('请先选择范围', '@dialog') && inDialog('.layout-alert').includes('已选 2 句，布局需要连续段');`));
+  check(noScope, '第 1、3 句不连续时没有默认范围，不能直接套用');
+  await snapshot(page, 'disjoint');
+  const tab = () => key(page, 'Tab', 'Tab', 9);
+  await tab();
+  await tab();
+  await page.waitFor(js(`return document.activeElement?.value === 'range' && !document.activeElement.checked;`), 'Tab 到扩展选项，不自动确认', 5_000);
+  await key(page, ' ', 'Space', 32);
+  await tab();
+  await page.waitFor(js(`return document.activeElement?.value === 'SingleCentered';`), 'Tab 进入预设', 5_000);
+  await key(page, 'ArrowRight', 'ArrowRight', 39);
+  await key(page, 'ArrowRight', 'ArrowRight', 39);
+  await page.waitFor(js(`return inDialog('.layout-impact').includes('将影响第 1～3 句（3 句）') && enabled('套用到第 1～3 句', '@dialog');`), '键盘扩展后双行预演', 10_000);
+  const explicit = await page.eval(js(`return Number(revision()) === ${disjointStart} && dlg().querySelector('.layout-presets input:checked')?.value === 'DoubleCentered';`));
+  check(explicit, '方向键切换到双行居中，预演只影响第 1～3 句，工程不变');
+  await snapshot(page, 'disjoint-keyboard');
+  await tab();
+  await tab();
+  await key(page, 'Enter', 'Enter', 13);
+  await page.waitFor(js(`return !dlg() && Number(revision()) === ${disjointStart + 1} && rangeTag() === '片段范围 · 第 1～3 句' && value('歌词选区') === '第 1、3 句';`), '区分实际套用范围与原歌词选区', 15_000);
+  check(true, '确认后高亮片段第 1～3 句，保留歌词第 1、3 句，只有一条历史');
+  await snapshot(page, 'disjoint-clip');
+  const expandedId = await page.eval(js(`return clipRows().find(c => c.selected)?.id;`));
+  await undo(page);
+  await page.waitFor(js(`return Number(revision()) === ${disjointStart + 2} && !clipRows().length && rangeTag().includes('2 句（不连续）');`), '撤销后恢复原选两句', 10_000);
+  await ui.click(page, 'button', '快速布局…');
+  await ui.waitDialog(page, layoutDialog);
+  check(await page.eval(js(`return !dlg().querySelector('.layout-scope input:checked') && !enabled('请先选择范围', '@dialog');`)), '撤销后重开布局仍需明确是否扩段');
+  await snapshot(page, 'disjoint-undo');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, layoutDialog);
+  await ui.click(page, 'button', '重做', { scope: '.app-bar' });
+  await page.waitFor(js(`return Number(revision()) === ${disjointStart + 3} && clipRows().some(c => c.id === ${JSON.stringify(expandedId)}) && rangeTag().includes('2 句（不连续）');`), '重做只恢复片段', 10_000);
+  await snapshot(page, 'disjoint-redo');
+  await clickClip(page, expandedId);
+  await page.waitFor(js(`return rangeTag() === '片段范围 · 第 1～3 句' && value('歌词选区') === '第 1、3 句';`), '重选片段可再次核对范围');
+  check(true, '重做布局未扩大歌词选区，重新点选后显示片段和歌词两个范围');
+  const lyricNumbers = `[...document.querySelectorAll('.line-list .line-row[aria-selected=true] .ll-n')].map(n => n.textContent).join(',')`;
+  await gotoPage(page, 'lyrics', `${lyricNumbers} === '1,3'`);
+  check(await ui.exists(page, 'button', '前往外观页，已选 2 句'), '回到歌词，原不连续选区和外观快捷入口均只包含两句');
+  await gotoPage(page, 'orchestration', treeReady);
+  await ui.click(page, 'button', '在歌词和外观选中这 3 句');
+  await page.waitFor(js(`return rangeTag() === '已选第 1～3 句';`), '主动选择片段里的歌词');
+  await gotoPage(page, 'lyrics', `${lyricNumbers} === '1,2,3'`);
+  await ui.click(page, 'button', '前往外观页，已选 3 句');
+  await page.waitFor(`document.querySelector('.appearance .ihead-name')?.textContent === '第 1～3 行'`, '外观保留三句');
+  await gotoPage(page, 'lyrics', `${lyricNumbers} === '1,2,3'`);
+  await snapshot(page, 'disjoint-synced');
+  await ui.click(page, 'button', '前往编排页，已选 3 句');
+  await page.waitFor(js(`return rangeTag() === '已选第 1～3 句' && Number(revision()) === ${disjointStart + 3};`), '跨页同步没有新增历史');
+  check(true, '主动同步后歌词、外观和编排都选中第 1～3 句，修订不变');
+  await undo(page);
+  await page.waitFor(js(`return Number(revision()) === ${disjointStart + 4} && rows().length === 2 && clipRows().length === 0;`), '撤销扩展后的布局', 10_000);
+  if (await ui.exists(page, 'button', '取消选中的句子')) await ui.click(page, 'button', '取消选中的句子');
+  await clickTimeline(page, 4.5, 'ruler');
 
   // 7. 快速布局（G18）：预演不改工程；套用一条历史，新容器成为默认，帧变化；再套同一预设没有变化；撤销后恢复
   const layoutStart = Number(await page.eval(js(`return revision();`)));
   const frameBeforeLayout = await hash('.orchestration', String(layoutStart));
-  const layoutDialog = '快速布局 · 主歌词';
   const impact = js(`return inDialog('.layout-impact');`);
   const presetCards = js(`return [...(dlg()?.querySelectorAll('.layout-presets .radio') ?? [])].map((r) => ({ name: r.querySelector('.radio-label')?.textContent, text: sq(r.textContent) }));`);
   const scopes = js(
@@ -406,12 +506,12 @@ try {
   await page.waitFor(js(`return inDialog('.layout-impact').startsWith('将影响');`), '预演结果', 10_000);
   const previewed = { impact: await page.eval(impact), revision: await page.eval(js(`return revision();`)) };
   check(
-    openedCards.join('、') === '单行居中、卡拉 OK 双行、双行居中、三行居中' && openedScopes[0]?.text === '整个来源（共 4 句）' && openedText.includes('在时间轴上选连续几句'),
-    `快速布局对话框：四个预设，范围是整个来源（共 4 句），写明可以在时间轴上选几句（${openedCards.join('、')}）`,
+    openedCards.join('、') === '单行居中、卡拉 OK 双行、双行居中、三行居中' && openedScopes[0]?.text === '整个主歌词（共 4 句）' && openedText.includes('在时间轴上选连续几句'),
+    `快速布局对话框：四个预设，范围是整个主歌词（共 4 句），写明可以在时间轴上选几句（${openedCards.join('、')}）`,
   );
   check(previewed.impact.includes('将影响 4 句') && previewed.impact.includes('2 个槽位') && Number(previewed.revision) === layoutStart, `预演写明影响且不改工程（修订仍是 ${previewed.revision}）：${previewed.impact}`);
   await snapshot(page, 'layout-dialog');
-  await ui.clickInDialog(page, '套用到 主歌词');
+  await ui.clickInDialog(page, '套用到主歌词（4 句）');
   await page.waitFor(js(`return Number(revision()) === ${layoutStart + 1} && !dlg() && rows().length === 5;`), '套用双行居中', 15_000);
   await page.waitFor(js(`return rows().find((r) => r.selected)?.name === '双行居中';`), '选中新的默认容器', 10_000);
   const applied = await page.eval(js(`return { rows: rows(), layout: [layoutTag(), ...sectionLayouts()], containerDisabled: !selectEnabled('默认容器', '.assign'), hint: hint(), toast: toast() };`));
@@ -425,6 +525,19 @@ try {
   const frameAfterLayout = await hash('.orchestration', String(layoutStart + 1));
   check(frameAfterLayout !== frameBeforeLayout, `成片预览在同一时刻变化（${frameBeforeLayout} → ${frameAfterLayout}）`);
   await snapshot(page, 'layout-applied');
+
+  // 在“常规”已不承担这些歌词时拖动另一个容器里的文字，Esc 既不写历史也不切换检查对象。
+  await clickRow(page, '常规');
+  await page.waitFor(js(`return path() === '主歌词 / 画面 / 常规' && overlay()?.inks > 0;`), '选中原容器');
+  await canvasDrag(page, await page.eval(js(`return inkCenter();`)), 24, -10, async () => {
+    const scope = await page.eval(js(`return document.querySelector('.canvas-drag-scope')?.textContent ?? '';`));
+    check(scope.includes('槽位') && scope.includes('Esc 取消'), `移动另一个节点前写明影响范围（${scope}）`);
+    await snapshot(page, 'drag-other-target');
+    await escape(page);
+  });
+  const original = await page.eval(js(`return path() === '主歌词 / 画面 / 常规' && !document.querySelector('.canvas-overlay g[transform]') && Number(revision()) === ${layoutStart + 1};`));
+  check(original, '取消另一个节点的拖动后仍检查原容器，无位移或新增历史');
+  await clickRow(page, '双行居中');
 
   // 7a. 改默认容器（R6 已修复）：一条历史，帧变化；撤销后恢复
   await ui.choose(page, '默认容器', '常规 · 自动布局', { scope: '.assign' });
@@ -444,7 +557,7 @@ try {
   await ui.click(page, 'radio', '双行居中', { scope: '@dialog' });
   await page.waitFor(js(`return inDialog('.layout-impact').includes('已经是这个布局');`), '同一预设的预演', 10_000);
   const again = await page.eval(
-    js(`return { current: sq([...dlg().querySelectorAll('.layout-presets .radio')].find((r) => r.querySelector('.radio-label')?.textContent === '双行居中')?.textContent).includes('当前'), submit: !enabled('套用到 主歌词', '@dialog'), revision: revision() };`),
+    js(`return { current: sq([...dlg().querySelectorAll('.layout-presets .radio')].find((r) => r.querySelector('.radio-label')?.textContent === '双行居中')?.textContent).includes('当前'), submit: !enabled('套用到主歌词（4 句）', '@dialog'), revision: revision() };`),
   );
   check(again.current && again.submit && Number(again.revision) === layoutStart + 3, '再套同一预设：卡片标“当前”，写明不会变化，套用按钮不可用，修订不变');
   await ui.clickInDialog(page, '取消');
@@ -520,7 +633,7 @@ try {
   await page.waitFor(js(`return path() === '主歌词 / 片段 / 歌词段布局' && clipRows().find((c) => c.selected)?.id === ${JSON.stringify(selectedClip?.id)};`), '点片段轨选中片段');
   const bandView = await page.eval(js(`return { tree: rows().find((r) => r.selected)?.name, tag: rangeTag() };`));
   check(
-    keptView.titles.includes('调度上下文') && keptView.tree === '常规' && keptView.original === '第 1～4 句' && keptView.isDefault?.startsWith('是') && bandView.tree === '单行居中' && bandView.tag.includes('已选第 2～3 句'),
+    keptView.titles.includes('调度上下文') && keptView.tree === '常规' && keptView.original === '第 1～4 句' && keptView.isDefault?.startsWith('是') && bandView.tree === '单行居中' && bandView.tag === '片段范围 · 第 2～3 句',
     `列表与片段轨联动：选中保留的片段时结构树选中常规、显示调度上下文（原段 ${keptView.original}，${keptView.tag}）；点片段轨选中“歌词段布局”，结构树选中单行居中（${bandView.tag}）`,
   );
 
@@ -529,12 +642,11 @@ try {
   await ui.waitDialog(page, layoutDialog);
   await page.waitFor(js(`return !!dlg()?.querySelectorAll('.layout-scope .radio input')[1]?.checked;`), '再次范围快速布局');
   await ui.click(page, 'radio', '单行居中', { scope: '@dialog' });
-  await page.waitFor(js(`return inDialog('.layout-impact').startsWith('将影响第');`), '再次范围预演', 10_000);
-  await ui.clickInDialog(page, '套用到第 2～3 句');
-  await ui.waitDialogClosed(page, layoutDialog, { timeout: 10_000 });
-  await page.waitFor(js(`return snack('已经是这个布局，没有变化');`), '提示没有变化', 10_000);
-  const rangeAgain = await page.eval(js(`return revision();`));
-  check(Number(rangeAgain) === rangeStart + 1, '同一范围再套同一预设：提示“已经是这个布局，没有变化”，修订不变');
+  await page.waitFor(js(`return inDialog('.layout-impact').includes('已经是这个布局');`), '再次范围预演', 10_000);
+  const rangeAgain = await page.eval(js(`return { revision: revision(), disabled: !enabled('套用到第 2～3 句', '@dialog') };`));
+  check(rangeAgain.disabled && Number(rangeAgain.revision) === rangeStart + 1, '同一范围再套同一预设：预演提示没有变化，禁止重复套用，修订不变');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, layoutDialog);
 
   // 7c. 片段编辑（G19-B）：在范围套用后的片段上改名、改目标容器、删除，再新建
   let rev = rangeStart + 1;
@@ -565,7 +677,7 @@ try {
   const frameMoved = await hash('.orchestration', String(rev));
   await undo(page);
   rev++;
-  await page.waitFor(atRevision(`clipRows().find((c) => c.id === '${clipId}')?.text === '副歌 第 2～3 句 → 单行居中'`), '撤销改目标容器', 10_000);
+  await page.waitFor(atRevision(`clipRows().find((c) => c.id === '${clipId}')?.text === '副歌 第 2～3 句 → 单行居中' && rows().find(r => r.selected)?.name === '单行居中'`), '撤销改目标容器，树与片段同步', 10_000);
   const frameMoveUndone = await hash('.orchestration', String(rev));
   check(
     moved.tree === '常规' && moved.snack && frameMoved !== frameAfterRange && frameMoveUndone === frameAfterRange,
@@ -578,13 +690,14 @@ try {
   rev++;
   await page.waitFor(atRevision(`!clipRows().some((c) => c.id === '${clipId}')`), '删除片段', 10_000);
   const deleted = await page.eval(
-    js(`return { unassigned: unassigned(), path: path(), tag: rangeTag(), snack: snack('已删除片段“副歌”，第 2～3 句回到默认容器'), newClip: enabled('为这几句新建片段', '.assign-range') };`),
+    js(`return { tree: rows().find(r => r.selected)?.name, unassigned: unassigned(), path: path(), tag: rangeTag(), snack: snack('已删除片段“副歌”，第 2～3 句回到默认容器'), newClip: enabled('为这几句新建片段', '.assign-range') };`),
   );
   const frameDeleted = await hash('.orchestration', String(rev));
   check(
-    deleted.unassigned === '未单独分配 2 句' && deleted.path === '主歌词 / 画面 / 常规' && deleted.tag.includes('已选第 2～3 句') && deleted.snack && deleted.newClip && frameDeleted !== frameAfterRange,
-    `删除片段：一条历史，第 2～3 句回到默认容器（${deleted.unassigned}），结构树选中常规，选中的句子保留，“为这几句新建片段”可用；帧变化`,
+    deleted.unassigned === '未单独分配 2 句' && deleted.tree === '常规' && deleted.path === '主歌词 / 已选句子' && deleted.tag.includes('已选第 2～3 句') && deleted.snack && deleted.newClip && frameDeleted !== frameAfterRange,
+    `删除片段：一条历史，第 2～3 句回到默认容器（${deleted.unassigned}），结构树选中${deleted.tree}，属性区显示${deleted.path}，“为这几句新建片段”可用；帧变化`,
   );
+  await snapshot(page, 'clip-deleted');
 
   // 已在片段里的句子不能新建：写明原因，按钮不可用
   await clickTimeline(page, 10.5, 'lines');
@@ -825,7 +938,10 @@ try {
 
   // 拖动：右 60、上 40 个屏幕像素，换算成父级参考里的比例
   await page.waitFor(js(`return (overlay()?.inks ?? 0) > 0 && overlay().selected;`), '拖动前叠加层在', 30_000);
-  await canvasDrag(page, await page.eval(js(`return inkCenter();`)), 60, -40);
+  await canvasDrag(page, await page.eval(js(`return inkCenter();`)), 60, -40, async () => {
+    const scope = await page.eval(js(`return document.querySelector('.canvas-drag-scope')?.textContent ?? '';`));
+    check(scope.includes('主歌词全部 4 句') && scope.includes('Esc 取消'), `松手前提示移动容器的范围和取消方法（${scope}）`);
+  });
   rev++;
   await page.waitFor(atRevision(`snack('已移动“常规”')`), '拖动常规', 10_000);
   const dragged = await page.eval(js(`return { x: Number(fieldValue('X', '.node-placement')), y: Number(fieldValue('Y', '.node-placement')) };`));
@@ -848,12 +964,20 @@ try {
   check(undoneFrame === canvasFrame && notMoved.revision === rev && notMoved.x === '50', 'Ctrl+Z 撤销拖动：回到原位，帧与拖动前相同；铺满画布的“常规”在空白处按下拖动不会被移动');
 
   // 播放中隐藏叠加层并写明原因；暂停后回到 1.5 秒，叠加层回来
+  const frameBounds = () => page.eval(`(() => {
+    const r = document.querySelector('.orch-canvas .preview-frame').getBoundingClientRect();
+    return [r.x, r.y, r.width, r.height];
+  })()`);
+  const pausedBounds = await frameBounds();
   await ui.click(page, 'button', '播放');
-  await page.waitFor(js(`return !document.querySelector('.orchestration .canvas-overlay') && (document.querySelector('.canvas-status')?.textContent ?? '').includes('播放中不显示框');`), '播放中隐藏叠加层', 10_000);
+  await page.waitFor(js(`return !document.querySelector('.orchestration .canvas-overlay') && (document.querySelector('.orch-canvas .canvas-hint')?.textContent ?? '').includes('播放中不显示框');`), '播放中隐藏叠加层', 10_000);
+  const playingBounds = await frameBounds();
   await ui.click(page, 'button', '暂停');
   await clickTimeline(page, 1.5, 'ruler');
   await page.waitFor(js(`return previewTitle().includes('· 0:01.500') && (overlay()?.inks ?? 0) > 0;`), '暂停后叠加层回来', 30_000);
-  check(true, '播放中叠加层隐藏，画布下方写明“播放中不显示框”；暂停后叠加层回来');
+  const restoredBounds = await frameBounds();
+  check(pausedBounds.every((n, i) => n === playingBounds[i] && n === restoredBounds[i]),
+    '播放中画布上方写明隐藏框的原因，暂停后叠加层回来，成片位置和大小保持不变');
 
   // 属性：Y 与参考框的宽
   const propertyStart = rev;
@@ -911,32 +1035,35 @@ try {
   await ui.fill(page, '槽位数', '3', { scope: '@dialog' });
   await ui.clickInDialog(page, '改成轮换');
   rev++;
-  await page.waitFor(atRevision(`slotRows().length === 3 && groupTitles().includes('调度') && groupTitles().includes('动画')`), '改成轮换', 10_000);
+  await page.waitFor(atRevision(`slotRows().length === 3 && groupTitles().includes('调度') && !!selectText('已满时') && !!selectText('保留到')`), '改成轮换', 10_000);
   const slotIds = await page.eval(js(`return slotRows().map((r) => r.id);`));
   const toSlots = await page.eval(js(`return { role: rows().find((r) => r.name === '常规')?.role, snack: snack('已改成轮换（3 个槽位）') };`));
   check(
     firstPrefill.value === '2' && firstPrefill.helper.includes('后端新建') && toSlots.role === '轮换·3' && toSlots.snack,
-    `改成轮换：对话框预填 2（${firstPrefill.helper}），填 3 后一条历史，“常规”变成轮换·3，出现槽位列表和“调度”“动画”两组`,
+    `改成轮换：对话框预填 2（${firstPrefill.helper}），填 3 后一条历史，“常规”变成轮换·3，出现槽位列表和调度设置`,
   );
 
-  // 槽位动画：同时最多显示 1；出现时机改成“前一句开始后”，只显示延迟
+  // 槽位调度：同时最多显示 1；出现时机改成“前一句开始后”，只显示延迟
   await commit(page, '同时最多显示', '1');
   rev++;
-  await page.waitFor(atRevision(`fieldValue('同时最多显示') === '1' && snack('已调整槽位动画')`), '同时最多显示 1', 10_000);
+  await page.waitFor(atRevision(`fieldValue('同时最多显示') === '1' && snack('已调整槽位调度')`), '同时最多显示 1', 10_000);
   await ui.choose(page, '出现', '前一句开始后', { scope: '.orch-insp' });
   rev++;
   await page.waitFor(atRevision(`!!field('延迟')`), '改出现时机', 10_000);
   const reveal = await page.eval(js(`return { progress: !!field('进度'), lead: !!field('提前'), max: fieldValue('同时最多显示') };`));
-  await commit(page, '进入', '0.5', '.slot-animation');
+  // 布局只负责调度。模板负责出入场和透明度，不把旧版槽位动画作为必需项。
+  const policy = await page.eval(js(`return { conflict: selectText('已满时'), retention: selectText('保留到') };`));
+  const conflictChoice = policy.conflict === '排队等空位' ? '替换最早的' : '排队等空位';
+  const retention = policy.retention === '句子结束' ? '下一句出现' : '句子结束';
+  await ui.choose(page, '已满时', conflictChoice, { scope: '.slot-schedule' });
   rev++;
-  await page.waitFor(atRevision(`fieldValue('进入', '.slot-animation') === '0.5'`), '改进入时长', 10_000);
-  await page.eval(`document.querySelector('.orch-insp .slot-poses').open = true`);
-  await commit(page, '透明度', '20', '.pose-enterFrom');
+  await page.waitFor(atRevision(`selectText('已满时') === '${conflictChoice}'`), '修改冲突处理方式', 10_000);
+  await ui.choose(page, '保留到', retention, { scope: '.slot-schedule' });
   rev++;
-  await page.waitFor(atRevision(`fieldValue('透明度', '.pose-enterFrom') === '20'`), '改进入起点的透明度', 10_000);
+  await page.waitFor(atRevision(`selectText('保留到') === '${retention}'`), '修改保留策略', 10_000);
   check(
     !reveal.progress && !reveal.lead && reveal.max === '1',
-    '槽位动画：同时最多显示改成 1、出现时机改成“前一句开始后”（只显示用到的“延迟”一项）、进入时长 0.5 秒、进入起点透明度 20%，各一条历史',
+    `槽位调度：同时最多显示 1 句、出现时机改成“前一句开始后”（只显示“延迟”）、已满时${conflictChoice}、保留到${retention}，各一条历史`,
   );
 
   // 改回自动布局：槽位留作普通子节点；再改成轮换时预填并复用
@@ -974,6 +1101,17 @@ try {
     slotIds.every((id) => layoutView.frames.includes(id)) && layoutView.inks >= 3,
     `布局参考：3 个槽位都有参考框，每个一句代表文字（墨迹框 ${layoutView.inks} 个）；点文字选中它所在的槽位（${slotPath}）`,
   );
+  // 拖动槽位，在松手前取消。选择、位置和工程修订都要保留。
+  await canvasDrag(page, await page.eval(js(`return inkCenter(0);`)), 20, -10, async () => {
+    const scope = await page.eval(js(`return document.querySelector('.canvas-drag-scope')?.textContent ?? '';`));
+    check(scope.includes('槽位') && scope.includes('Esc 取消'), `拖动槽位有范围提示（${scope}）`);
+    await snapshot(page, 'slot-drag');
+    await escape(page);
+  });
+  await page.waitFor(js(`return !document.querySelector('.canvas-drag-scope, .canvas-overlay g[transform]');`), '取消拖动后移除位移');
+  const afterCancel = await page.eval(js(`return { path: path(), revision: Number(revision()) };`));
+  check(afterCancel.path === slotPath && afterCancel.revision === rev, 'Esc 取消后保留原槽位选择与位置，不产生工程历史');
+
   // 布局参考里拖动选中的槽位：一条历史，X 变化
   const slotX = await page.eval(js(`return fieldValue('X', '.node-placement');`));
   await page.waitFor(js(`return overlay()?.selected === true;`), '布局参考里选中槽位的框');
@@ -1008,6 +1146,9 @@ try {
     return hash('.orchestration', String(rev));
   };
   const leadStart = rev;
+  // 这一段测单句回退，结束前面保留的第 2～3 句歌词多选。
+  await clickTimeline(page, 1.5, 'lines');
+  await page.waitFor(js(`return path() === '主歌词 / 第 1 句';`), '选择前奏的目标句');
   const frameLeadBefore = await frameAt(0.3);
 
   // 默认样式入口与预设立即生效。
@@ -1019,6 +1160,7 @@ try {
   await ui.click(page, 'button', '渐进音量柱', { scope: '.lead-in-style' });
   rev++;
   await page.waitFor(atRevision(`selectText('动画模式') === '闪烁后连续扫色' && !!field('羽化比例')`), '应用渐进音量柱预设');
+  await page.eval(`document.querySelector('.orch-insp').scrollTop = 9999`);
   await ui.click(page, 'button', '添加前奏', { scope: '.lead-in-list' });
   await ui.waitDialog(page, '添加前奏');
   const leadPrefill = await page.eval(js(`return { target: selectText('目标句', '@dialog'), seconds: fieldValue('时长', '@dialog') };`));
@@ -1026,16 +1168,39 @@ try {
     const first = (await selectOptions(page, '目标句', '@dialog')).find((o) => o.text.startsWith('第 1 句'));
     await ui.choose(page, '目标句', first.text, { scope: '@dialog' });
   }
-  await ui.clickInDialog(page, '添加前奏');
   await page.waitFor(js(`return dialogError() !== '';`), '放不下时写明原因', 10_000);
-  const conflict = await page.eval(js(`return { error: dialogError(), open: !!dlg(), revision: Number(revision()) };`));
-  check(leadPrefill.seconds === '4' && conflict.open && conflict.error.includes('放不下') && conflict.revision === rev,
-    `添加前奏默认 4 秒，时长放不下时保留对话框与工程修订（${conflict.error}）`);
+  const conflict = await page.eval(js(`return { error: dialogError(), blocked: __ui.disabled(__ui.find('button', '添加前奏', false, '@dialog')), revision: Number(revision()) };`));
+  check(leadPrefill.seconds === '4' && conflict.blocked && conflict.error.includes('放不下') && conflict.revision === rev,
+    `添加前奏默认 4 秒，时长放不下时提前拦截并保留工程修订（${conflict.error}）`);
+  await snapshot(page, 'lead-in-limit');
+  await ui.clickInDialog(page, '填入 0.5 秒');
+  await page.waitFor(atRevision(`fieldValue('时长', '@dialog') === '0.5' && !dialogError()`), '填入时长，不自动添加');
   await ui.fill(page, '时长', '0.4', { scope: '@dialog' });
   await ui.clickInDialog(page, '添加前奏');
   rev++;
   await page.waitFor(atRevision(`leadInRows().length === 1 && snack('已为第 1 句添加前奏') && path() === '主歌词 / 前奏 / 第 1 句'`), '添加前奏', 10_000);
+  check(await page.eval(js(`return !status().includes('前奏放不下');`)), '修正时长并成功添加后，状态栏没有遗留前奏冲突');
+  await snapshot(page, 'lead-in-recovered');
   const addedLeadIn = await page.eval(js(`return { row: leadInRows()[0], panel: panels()[1]?.text };`));
+  check(await page.eval(`document.querySelector('.orch-insp').scrollTop === 0`), '从滚到底的默认样式切换到前奏，首先显示目标句和时长');
+  await undo(page);
+  rev++;
+  await page.waitFor(atRevision(`leadInRows().length === 0 && path() === '主歌词 / 第 1 句'`), '撤销前奏回到对应句子', 10_000);
+  await snapshot(page, 'lead-in-undo');
+  await ui.click(page, 'button', '重做', { scope: '.app-bar' });
+  rev++;
+  await page.waitFor(atRevision(`leadInRows().length === 1 && path() === '主歌词 / 前奏 / 第 1 句' && fieldValue('时长') === '0.4'`), '重做前奏恢复属性', 10_000);
+  check(true, '撤销前奏显示目标句，重做恢复同一条前奏与时长');
+  await snapshot(page, 'lead-in-redo');
+  const cuePosition = (where) => atRevision(`document.querySelector('.orch-canvas .canvas-hint')?.textContent === '播放头在倒计时${where}'`);
+  await clickTimeline(page, 1.5, 'ruler');
+  await page.waitFor(cuePosition('后'), '播放头在倒计时后');
+  await snapshot(page, 'lead-in-outside');
+  await ui.click(page, 'button', '定位前奏');
+  await page.waitFor(cuePosition('内'), '定位到倒计时内');
+  await page.waitFor(js(`return previewTitle().includes('· 0:00.400');`), '倒计时内的真实预览', 30_000);
+  check(true, '播放头在前奏外时指出位置，主动定位进入 0.4 秒的倒计时，工程修订不变');
+  await snapshot(page, 'lead-in-located');
   const frameLeadAfter = await frameAt(0.3);
   // 前奏轨：先选别的，再点前奏轨上的这一段
   await clickRow(page, '画面');
@@ -1139,10 +1304,10 @@ try {
   await clickTimeline(page, 4.5, 'lines');
   await page.waitFor(js(`const f = field('X 偏移', '.line-transform'); return path() === '主歌词 / 第 2 句' && !!f && !__ui.disabled(f);`), '属性区显示第 2 句', 10_000);
   const lineView = await page.eval(
-    js(`return { text: insp().querySelector('.line-text')?.textContent, shown: value('显示在'), time: value('时间'), effective: effective(), add: enabled('为这一句添加前奏…', '.orch-insp'), clear: !enabled('清除本句微调', '.orch-insp') };`),
+    js(`return { text: insp().querySelector('.line-text')?.textContent, shown: value('显示在'), time: value('时间'), rotation: fieldValue('旋转', '.line-transform'), scale: fieldValue('缩放', '.line-transform'), add: enabled('为这一句添加前奏…', '.orch-insp'), clear: !enabled('清除本句微调', '.orch-insp') };`),
   );
   check(
-    lineView.text === '青い空見上げ' && lineView.time.startsWith('0:03.000') && lineView.effective.includes('没有进入动画') && lineView.add && lineView.clear,
+    lineView.text === '青い空見上げ' && lineView.time.startsWith('0:03.000') && lineView.rotation === '0' && lineView.scale === '1' && lineView.add && lineView.clear,
     `时间轴上点第 2 句：属性区显示这一句（${lineView.text}，${lineView.time}，显示在：${lineView.shown}），没有微调时“清除本句微调”不可用，可以为它添加前奏`,
   );
   await commit(page, 'X 偏移', '10', '.line-transform');
@@ -1155,23 +1320,17 @@ try {
   const frameCleared = await frameAt(4.5);
   check(frameShifted !== frameLine && frameCleared === frameLine, '本句微调：X 偏移改成 10% 一条历史，帧变化；清除后一条历史，帧回到原样');
 
-  // 进入动画：第 2 句 3.0 秒起唱，看 3.1 秒的帧
-  const frameEnter = await frameAt(3.1);
-  await ui.setChecked(page, 'switch', '开启工程默认进入动画', true, { scope: '.orch-insp' });
+  await commit(page, '旋转', '15', '.line-transform');
   rev++;
-  await page.waitFor(atRevision(`snack('已开启工程默认进入动画') && effective().includes('用工程默认') && !!insp().querySelector('.project-animation')`), '开启工程默认进入动画', 10_000);
-  const frameEnterOn = await frameAt(3.1);
-  const projectEffective = await page.eval(js(`return effective();`));
-  await ui.setChecked(page, 'switch', '本句单独设置', true, { scope: '.orch-insp' });
+  await page.waitFor(atRevision(`fieldValue('旋转', '.line-transform') === '15'`), '改本句旋转', 10_000);
+  await commit(page, '缩放', '1.25', '.line-transform');
   rev++;
-  await page.waitFor(atRevision(`snack('已为这一句单独设置进入动画') && effective().includes('本句单独设置') && !!insp().querySelector('.line-animation')`), '本句单独设置', 10_000);
-  await ui.setChecked(page, 'switch', '本句单独设置', false, { scope: '.orch-insp' });
+  await page.waitFor(atRevision(`fieldValue('缩放', '.line-transform') === '1.25' && fieldValue('旋转', '.line-transform') === '15'`), '改本句缩放', 10_000);
+  const transformed = await frameAt(4.5);
+  await ui.click(page, 'button', '清除本句微调', { scope: '.orch-insp' });
   rev++;
-  await page.waitFor(atRevision(`snack('已清除本句进入动画，改用工程默认') && effective().includes('用工程默认') && !insp().querySelector('.line-animation')`), '清除本句进入动画', 10_000);
-  check(
-    frameEnterOn !== frameEnter && projectEffective.startsWith('0.4 秒'),
-    `进入动画：开启工程默认一条历史，第 2 句写明“${projectEffective}”，3.1 秒（起唱后 0.1 秒）的帧变化；本句单独设置再关掉，各一条历史`,
-  );
+  await page.waitFor(atRevision(`fieldValue('旋转', '.line-transform') === '0' && fieldValue('缩放', '.line-transform') === '1'`), '恢复本句变换', 10_000);
+  check(transformed !== frameLine && await frameAt(4.5) === frameLine, '本句旋转与缩放分别写入，清除后恢复原帧');
 
   // 画布：单击文字仍选中容器；双击选中这一句；拖动改本句偏移
   await frameAt(4.5);
@@ -1184,9 +1343,14 @@ try {
   const focusedOverlay = await page.eval(js(`return { selected: overlay().selected, hint: document.querySelector('.orchestration').textContent.includes('双击文字选中这一句') };`));
   await page.waitFor(js(`const f = field('X 偏移', '.line-transform'); return !!f && !__ui.disabled(f);`), '第 2 句的展示读到');
   const lineBox = await page.eval(js(`return canvasBox();`));
-  await canvasDrag(page, await page.eval(js(`return lineInkCenter();`)), 60, 0);
+  await canvasDrag(page, await page.eval(js(`return lineInkCenter();`)), 60, 0, async () => {
+    const scope = await page.eval(js(`return document.querySelector('.canvas-drag-scope')?.textContent ?? '';`));
+    check(scope.includes('只移动第 2 句'), `本句拖动明确只影响这一句（${scope}）`);
+  });
   rev++;
   await page.waitFor(atRevision(`snack('已移动第 2 句')`), '拖动第 2 句', 10_000);
+  // 提交回执早于新修订的单句展示。等编辑器重新可用，仍独立核对最终位移。
+  await page.waitFor(atRevision(`!!field('X 偏移', '.line-transform') && !__ui.disabled(field('X 偏移', '.line-transform'))`), '拖动后的单句属性更新', 10_000);
   const lineDragged = await page.eval(js(`return { x: Number(fieldValue('X 偏移', '.line-transform')), y: Number(fieldValue('Y 偏移', '.line-transform')), path: path() };`));
   const expectLineX = (60 / lineBox.w) * 100;
   check(
@@ -1196,7 +1360,7 @@ try {
   await snapshot(page, 'line');
 
   // 连续撤销回到开始时的修订与帧
-  const leadSteps = rev - leadStart;
+  const leadSteps = rev - leadStart - 2; // 核对前奏时的撤销和重做各增加一次修订，不增加历史项。
   for (let i = 0; i < leadSteps; i++) {
     await undo(page);
     rev++;
@@ -1389,6 +1553,8 @@ try {
     await writeFile(values.screenshot, await page.screenshot());
     console.log(`  截图已保存：${values.screenshot}`);
   }
+  if (await page.eval(`document.querySelector('.app-bar .project-name')?.textContent`) !== fixtureName) throw new Error('当前工程已切换，停止测试。');
+  await shell.closeProject(page);
   check(errors.length === 0, `页面没有未处理异常${errors.length ? `：${errors.join(' | ')}` : ''}`);
   console.log(`\n${checks.filter((c) => c.ok).length}/${checks.length} 项通过`);
 } catch (error) {

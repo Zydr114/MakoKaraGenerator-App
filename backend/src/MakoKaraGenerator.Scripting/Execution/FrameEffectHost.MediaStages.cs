@@ -10,7 +10,9 @@ internal sealed partial class FrameEffectHost
     private static void EvaluatePureVisualStage(ActiveEffect active, IPureVisualEffect visual, long timeUs, OutputMode outputMode,
         ImmutableArray<ParticleView> alive, ParticleBirthWindow births,
         Func<ParticleIdentity, ImmutableArray<ParticleTrailSample>> readTrail, Action<long> reserveBytes,
-        Func<FinalSceneGeometry> finalGeometry, Action<OverlayBatch> accept, VisualOutputBudget budget, CancellationToken token)
+        Func<FinalSceneGeometry> finalGeometry, Action<OverlayBatch> accept, VisualOutputBudget budget,
+        Func<FinalSceneGeometry, GeometryHistory>? historyFactory, ReplacementGrants? grants,
+        Action<ReplacementDraw>? acceptReplacement, CancellationToken token)
     {
         var pure = active.Pure!;
         MediaFeatures media = pure.MediaProjection?.CreateStage(token) ?? new(pure.Source.Media, pure.Source.CanvasSize, token: token);
@@ -20,16 +22,28 @@ internal sealed partial class FrameEffectHost
             try
             {
                 particles = new(active.Definition.Id, timeUs, alive, births, readTrail, token);
-                output = new(active.Definition.Id, active.Definition.PackageDefinition!.Contents.Requires,
+                output = new(active.Definition.Id, pure.Source.GrantedCapabilities,
                     pure.Prepared.VisualOutputs, active.Definition.Resources, budget, reserveBytes, token);
                 pure.Source.Indexes.SetQueryCancellation(token);
-                VisualFrame frame = new(pure.Source, timeUs, active.Definition.Binding, outputMode, finalGeometry(), particles, media);
+                var scene = finalGeometry();
+                output.History = historyFactory?.Invoke(scene);
+                if (output.History is not null)
+                    output.AcceptsAfterimages = id => active.Definition.PackageDeclaration!.Outputs.Any(item =>
+                        item.Id == id.Value && item.Kind == "Overlay" && item.Target == "canvas"
+                        && item.Requires.Contains(CapabilityNames.VisualsAfterimages, StringComparer.Ordinal));
+                VisualFrame frame = new(pure.Source, timeUs, active.Definition.Binding, outputMode, scene, particles, media)
+                    { History = output.History, Grants = grants };
+                output.Grants = grants;
+                output.Scope = frame.FinalGeometry;
                 using (MeasureAuthor(active, "EvaluateVisuals")) visual.EvaluateVisuals(in frame, pure.Prepared, output);
                 token.ThrowIfCancellationRequested();
                 foreach (var original in output.Complete()) accept(original);
+                if (acceptReplacement is not null)
+                    foreach (var replacement in output.ReplacementDraws) acceptReplacement(replacement);
             }
             finally
             {
+                output?.History?.Invalidate();
                 try { output?.Invalidate(); }
                 finally { particles?.Invalidate(); }
             }

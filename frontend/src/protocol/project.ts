@@ -47,7 +47,19 @@ export interface AssetResponse {
   expiresAtUtc?: IsoDateTime;
 }
 
+/** 工程快门的完整参数。关闭时仍需提供有效值。 */
+export interface MotionBlurSettings {
+  enabled: boolean;
+  /** 角度范围 0 到 360 度。 */
+  shutterAngle: number;
+  /** 1 到 16 的整数。 */
+  sampleCount: number;
+  samplePattern: 'Uniform';
+}
+
 export interface Composition {
+  /** 省略或 null 使用默认关闭、180 度、8 个均匀子样本。 */
+  motionBlur?: MotionBlurSettings | null;
   canvasWidth?: number;
   canvasHeight?: number;
   frameRateNumerator?: number;
@@ -164,7 +176,7 @@ export interface LyricTimingTarget {
 }
 
 /**
- * 当前公开的 104 种工程命令：原五种（规范 §6.3）、六种打轴（§6.5，editing.ts）、
+ * 当前公开的 105 种工程命令：原五种（规范 §6.3）、六种打轴（§6.5，editing.ts）、
  * 正文／行／设置／背景／来源／文本单元结构／导入／注音片段（§6.6～§6.9、§18，lyrics-structure.ts）、两种底层样式（§6.11，style.ts）、
  * 七种预设分配（§13.3，presets.ts）、编排命令（设置默认容器 §13.5、快速布局 §13.8、片段 §13.10、结构 §13.11／§13.17、属性 §13.12／§13.13、前奏 §13.15／§13.19、单句微调 §13.16／§13.18，orchestration.ts），
  * 以及工程改名、音频替换与清除（§17.2、§17.4，合同 1.25.0）、一次提交多条修改（§6.12，合同 1.36.0）。

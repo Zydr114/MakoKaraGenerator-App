@@ -56,6 +56,14 @@ public sealed partial class SkiaSceneGeometry
     internal static bool HasGlow(LyricStyle style) => style.Glow is { IsEnabled: true }
         || style.GlowDiffersByState && style.ResolveSung().Glow is { IsEnabled: true };
 
+    /// <summary>任一态启用了阴影。</summary>
+    internal static bool HasShadow(LyricStyle style) => style.Shadow is { IsEnabled: true }
+        || !style.Sung.Shadow.FollowsUnsung && style.Sung.Shadow.Value is { IsEnabled: true };
+
+    /// <summary>任一态启用了描边。</summary>
+    internal static bool HasStroke(LyricStyle style) => style.Unsung.Strokes.IsEnabled
+        || !style.Sung.Strokes.FollowsUnsung && style.Sung.Strokes.Value is { IsEnabled: true };
+
     /// <summary>单态外扩：旧式部分 min(S + 阴影 + 2, 64)，S 为累计描边宽度；辉光从整体轮廓起算（D-P3-9），排版留白除外。</summary>
     private static float StateDecorationExtent(LyricStyle style, bool layout)
     {

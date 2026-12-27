@@ -3,7 +3,7 @@
   "packageId": "makokara.test.perf.material-media-optional",
   "name": "测试 材质-背景媒体可选",
   "version": "1.0.0",
-  "sdkVersion": "2.0.0",
+  "sdkVersion": "2.10.0",
   "shaderProfile": "skia-ganesh-3.119.4-v2",
   "files": [
     {

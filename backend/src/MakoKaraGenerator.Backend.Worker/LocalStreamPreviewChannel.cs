@@ -15,6 +15,7 @@ internal interface ILocalStreamEndpoint : IDisposable
     bool TryAcceptPeer(int expectedPid);
     int TryRead(Span<byte> destination);
     int TryWrite(ReadOnlySpan<byte> source);
+    Task WaitForActivityAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>纯 .NET 本地流式预览控制通道（4 字节小端长度前缀 + 有界 UTF-8 JSON，SHM 专用，严禁传递附带句柄）。</summary>
@@ -133,6 +134,12 @@ internal sealed class LocalStreamPreviewChannel : IGpuStreamChannel
         return true;
     }
 
+    public Task WaitForActivityAsync(CancellationToken cancellationToken)
+    {
+        if (_disposed) return Task.CompletedTask;
+        return _endpoint.WaitForActivityAsync(cancellationToken);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -176,8 +183,10 @@ internal sealed class LinuxUdsStreamEndpoint : ILocalStreamEndpoint
     }
 
     private readonly string _socketPath;
+    private readonly CancellationTokenSource _disposeCts = new();
     private Socket? _listener;
     private Socket? _peer;
+    private Task? _pendingReadReadyTask;
     private bool _disposed;
 
     internal LinuxUdsStreamEndpoint(string socketPath)
@@ -309,14 +318,60 @@ internal sealed class LinuxUdsStreamEndpoint : ILocalStreamEndpoint
         }
     }
 
+    public async Task WaitForActivityAsync(CancellationToken cancellationToken)
+    {
+        if (_disposed) return;
+        Socket? peer = _peer;
+        if (peer is null)
+        {
+            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        Task? readyTask = _pendingReadReadyTask;
+        if (readyTask is null || readyTask.IsCompleted)
+        {
+            readyTask = WaitPeerReadableAsync(peer, _disposeCts.Token);
+            _pendingReadReadyTask = readyTask;
+        }
+
+        await readyTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (ReferenceEquals(_pendingReadReadyTask, readyTask) && readyTask.IsCompleted)
+        {
+            _pendingReadReadyTask = null;
+        }
+    }
+
+    private static async Task WaitPeerReadableAsync(Socket peer, CancellationToken disposeToken)
+    {
+        try
+        {
+            _ = await peer.ReceiveAsync(Memory<byte>.Empty, SocketFlags.None, disposeToken).ConfigureAwait(false);
+        }
+        catch (SocketException) { }
+        catch (ObjectDisposedException) { }
+        catch (OperationCanceledException) { }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        try { _disposeCts.Cancel(); } catch { }
         try { _peer?.Dispose(); } catch { }
         _peer = null;
         try { _listener?.Dispose(); } catch { }
         _listener = null;
+        Task? pending = _pendingReadReadyTask;
+        _pendingReadReadyTask = null;
+        if (pending is not null)
+        {
+            try { pending.Wait(TimeSpan.FromMilliseconds(100)); } catch { }
+        }
+        if (pending?.IsCompleted ?? true)
+        {
+            try { _disposeCts.Dispose(); } catch { }
+        }
         TryDeleteSocketFile();
     }
 
@@ -577,6 +632,48 @@ internal sealed partial class WindowsNamedPipeStreamEndpoint : ILocalStreamEndpo
         catch
         {
             lock (_writeGate) { _writePumpActive = false; }
+        }
+    }
+
+    public async Task WaitForActivityAsync(CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _pipe is null) return;
+
+        if (!_accepted)
+        {
+            Task? acceptTask = _acceptTask;
+            if (acceptTask is null || acceptTask.IsCompleted) return;
+            try
+            {
+                await acceptTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // Let TryAcceptPeer surface the canonical WorkerProtocolException.
+            }
+            return;
+        }
+
+        if (_readOffset < _readCount) return;
+
+        Task<int> readTask = _pendingReadTask ??= _pipe.ReadAsync(_readBuffer, 0, _readBuffer.Length, _ioCts.Token);
+        if (readTask.IsCompleted) return;
+
+        try
+        {
+            _ = await readTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Let TryRead surface the canonical WorkerProtocolException.
         }
     }
 

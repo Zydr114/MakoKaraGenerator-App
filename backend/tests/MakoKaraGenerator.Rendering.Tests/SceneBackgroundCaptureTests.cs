@@ -31,11 +31,11 @@ public sealed class SceneBackgroundCaptureTests : IDisposable
         Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(color, (int)(16 * dx), (int)(8 * dy)));
         Assert.Equal(new byte[] { 0, 0, 128, 128 }, Pixel(media, (int)(16 * dx), (int)(8 * dy)));
         if (fit != BackgroundFit.Cover) Assert.Equal(new byte[4], Pixel(media, 0, 0));
-        using var srgb = SKColorSpace.CreateSrgb(); using var expected = SKSurface.Create(new SKImageInfo(media.Image.Width, media.Image.Height, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+        using var srgb = SKColorSpace.CreateSrgbLinear(); using var expected = SKSurface.Create(new SKImageInfo(media.Image.Width, media.Image.Height, SKColorType.RgbaF16, SKAlphaType.Premul, srgb));
         expected.Canvas.ClipRect(new(0, 0, media.Image.Width, media.Image.Height)); expected.Canvas.Clear(SKColors.Transparent);
         expected.Canvas.DrawImage(color.Image, 0, 0); expected.Canvas.DrawImage(media.Image, 0, 0);
         using var image = expected.Snapshot(); using var actual = pipeline.Render(request);
-        Assert.Equal(SkiaTestReadback.Pixels(image), actual.Pixels.ToArray()); Assert.True(media.Image.ColorSpace!.IsSrgb);
+        Assert.Equal(SkiaTestReadback.Pixels(image), actual.Pixels.ToArray()); Assert.True(media.Image.ColorSpace!.GammaIsLinear);
     }
 
     [Fact]

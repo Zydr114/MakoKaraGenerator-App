@@ -29,6 +29,7 @@ public static class PureSourceIndexes
         private const int MaximumEntries = 200_000;
         private const int MaximumCacheEntries = 8;
         private const int MaximumCacheValues = 400_000;
+        private readonly TimelineProjection.SharedSourceBase _shared;
         private readonly ProjectSnapshot _snapshot;
         private readonly ProjectSnapshot _sourceSnapshot;
         private readonly TimelineProjection _timeline;
@@ -48,25 +49,28 @@ public static class PureSourceIndexes
         private int _cachedValues;
         private long _stamp;
         private sealed record CachedScene(SceneFrame Scene, int Weight, long Stamp);
-        private sealed record RawLoad(BindingEntered Entered, long? Hide, int Ordinal);
         private sealed record Selection(ImmutableHashSet<LineId> Lines, ImmutableHashSet<TokenId>? Tokens, bool Project);
 
         internal Queries(ProjectSnapshot snapshot, TimelineProjection timeline, ILineGeometryProvider geometry,
             ResolvedSourceSubscription scope, CancellationToken token)
         {
             _sourceSnapshot = snapshot;
-            _snapshot = snapshot with { LyricPresentation = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics) };
+            _shared = timeline.GetSharedSourceBase(snapshot, token);
+            _snapshot = _shared.NormalizedSnapshot;
             _timeline = timeline; _geometry = geometry; _token = token;
             _lines = [.. scope.LineIds]; _tokens = [.. scope.TokenIds];
-            _marks = [.. timeline.Events.OfType<ElementTimelineEvent>().Where(scope.Matches)
-                .Select(static item => item.Element).OfType<SceneElementIdentity.Mark>()
-                .Select(static mark => new TextMarkTarget(mark.NodeId, mark.CueId, mark.Target.BindingId))];
-            _groups = [.. timeline.Scene.Nodes.Where(static node => node.Kind == SceneNodeKind.Group)
-                .Where(node => scope.Matches(new ElementVisible(new SceneElementIdentity.Group(node.Id, node.BranchId), 0,
-                    EventSourceOrder.Global, ReplayReason.Initial))).Select(static node => node.Id)];
-            _sourceLines = _snapshot.Lyrics.Branches
-                .SelectMany(branch => branch.Lines.Select(line => (Key: (new BranchId(branch.Id), new LineId(line.Id)), Line: line)))
-                .ToImmutableDictionary(static item => item.Key, static item => item.Line);
+            var eventIndexes = timeline.Indexes;
+            _marks = eventIndexes.MarkElementEvents.IsEmpty
+                ? ImmutableHashSet<TextMarkTarget>.Empty
+                : [.. eventIndexes.MarkElementEvents.Where(scope.Matches)
+                    .Select(static item => (SceneElementIdentity.Mark)item.Element)
+                    .Select(static mark => new TextMarkTarget(mark.NodeId, mark.CueId, mark.Target.BindingId))];
+            _groups = eventIndexes.GroupNodes.IsEmpty
+                ? ImmutableHashSet<NodeId>.Empty
+                : [.. eventIndexes.GroupNodes
+                    .Where(node => scope.Matches(new ElementVisible(new SceneElementIdentity.Group(node.Id, node.BranchId), 0,
+                        EventSourceOrder.Global, ReplayReason.Initial))).Select(static node => node.Id)];
+            _sourceLines = _shared.SourceLines;
             var loads = BuildPresentations(scope);
             _loads = loads.ToImmutableDictionary(static load => load.Binding.BindingId);
             _presentations = new(loads, static load => load.RevealTimeUs, static load => load.HideTimeUs ?? long.MaxValue, token);
@@ -198,72 +202,26 @@ public static class PureSourceIndexes
 
         private ImmutableArray<SourcePresentationLoad> BuildPresentations(ResolvedSourceSubscription scope)
         {
-            var schedules = new Dictionary<string, (LyricBranch Branch, LyricDisplayOccurrence Occurrence)>(StringComparer.Ordinal);
-            var sourceLines = _snapshot.Lyrics.Branches.SelectMany(branch => branch.Lines.Select(line => (Branch: branch, Line: line)))
-                .ToDictionary(static item => item.Line.Id, StringComparer.Ordinal);
-            foreach (var branch in _snapshot.Lyrics.Branches)
+            var result = ImmutableArray.CreateBuilder<SourcePresentationLoad>();
+            if (scope.LineIds.Length * 4 < _shared.AllLoads.Length)
             {
-                _token.ThrowIfCancellationRequested();
-                if (branch.TimingMode == LyricBranchTimingMode.None) continue;
-                var program = _snapshot.LyricPresentation.FindProgram(branch.Id)!;
-                foreach (var occurrence in LyricDisplayScheduleBuilder.Build(branch, program, _snapshot.LyricPresentation))
+                List<TimelineProjection.IndexedLoad> matched = [];
+                foreach (var lineId in scope.LineIds)
                 {
                     _token.ThrowIfCancellationRequested();
-                    if (schedules.Count >= MaximumEntries) throw Budget("装载显示计划超过二十万个区段。");
-                    string container = occurrence.Segment.ContainerId(program);
-                    string parent = occurrence.SlotIndex < 0 ? container : _snapshot.LyricPresentation.FindNode(container)!.Layout!.SlotIds[occurrence.SlotIndex];
-                    string id = Uri.EscapeDataString(program.Id) + "/binding/" + Uri.EscapeDataString(occurrence.Segment.Identity) + "/"
-                        + Uri.EscapeDataString(parent) + "/" + Uri.EscapeDataString(occurrence.Line.Id);
-                    if (!schedules.TryAdd(id, (branch, occurrence))) throw new PreparedFrameException("InvalidSourceIndex", "装载计划身份重复。");
+                    if (!_shared.LoadsByLineId.TryGetValue(lineId, out var candidates)) continue;
+                    foreach (var item in candidates)
+                        if (scope.Matches(item.Entered)) matched.Add(item);
                 }
+                if (matched.Count > 1)
+                    matched.Sort(static (a, b) => a.Ordinal.CompareTo(b.Ordinal));
+                foreach (var item in matched) result.Add(item.Load);
+                return result.ToImmutable();
             }
-            var rawLoads = new List<RawLoad>();
-            var active = new Dictionary<BindingId, (BindingEntered Entered, int Ordinal)>();
-            int ordinal = 0;
-            foreach (var item in _timeline.Events)
+            foreach (var item in _shared.AllLoads)
             {
                 _token.ThrowIfCancellationRequested();
-                if (item is BindingEntered entered)
-                {
-                    if (ordinal >= MaximumEntries) throw Budget("源装载索引超过二十万个装载。");
-                    if (!active.TryAdd(entered.Binding.BindingId, (entered, ordinal++)))
-                        throw new PreparedFrameException("InvalidSourceIndex", "相同源装载同时重复揭示。");
-                }
-                else if (item is BindingLeft left)
-                {
-                    if (!active.Remove(left.Binding.BindingId, out var previous))
-                        throw new PreparedFrameException("InvalidSourceIndex", "源装载隐藏边界没有对应揭示。");
-                    rawLoads.Add(new(previous.Entered, left.TimeUs, previous.Ordinal));
-                }
-            }
-            foreach (var remaining in active.Values)
-            { _token.ThrowIfCancellationRequested(); rawLoads.Add(new(remaining.Entered, null, remaining.Ordinal)); }
-            var enteredByLine = rawLoads.GroupBy(static load => load.Entered.Binding.LineId)
-                .ToDictionary(static group => group.Key, static group => group.OrderBy(static load => load.Ordinal).ToArray());
-            var result = ImmutableArray.CreateBuilder<SourcePresentationLoad>();
-            foreach (var raw in rawLoads.OrderBy(static load => load.Ordinal))
-            {
-                _token.ThrowIfCancellationRequested(); var entered = raw.Entered;
-                if (!scope.Matches(entered)) continue;
-                long? hide = raw.Hide;
-                bool hasSchedule = schedules.TryGetValue(LyricSceneSampler.SourceBindingKey(entered.Binding.BindingId.Value), out var plan);
-                var original = sourceLines[entered.Binding.LineId.Value];
-                if (!hasSchedule && original.Branch.TimingMode == LyricBranchTimingMode.FollowPrimary && original.Line.PrimaryLineId is { } primaryLine
-                    && enteredByLine.TryGetValue(new(primaryLine), out var associated))
-                {
-                    foreach (var primary in associated)
-                    {
-                        _token.ThrowIfCancellationRequested();
-                        if (primary.Entered.TimeUs > entered.TimeUs || primary.Hide is { } primaryHide && primaryHide <= entered.TimeUs) continue;
-                        if (!schedules.TryGetValue(LyricSceneSampler.SourceBindingKey(primary.Entered.Binding.BindingId.Value), out plan)) continue;
-                        hasSchedule = true;
-                        break;
-                    }
-                }
-                // DisplayPhase follows the loaded lyric's start, even when the cue clock is offset.
-                TimeRange? preparation = hasSchedule && plan.Occurrence.LeadIn is not null && plan.Occurrence.Line.Time is { } lyricRange
-                    ? Clip(entered.TimeUs, lyricRange.StartUs, entered.TimeUs, hide) : null;
-                result.Add(new(entered.Binding, entered.TimeUs, hide, raw.Ordinal, preparation, null));
+                if (scope.Matches(item.Entered)) result.Add(item.Load);
             }
             return result.ToImmutable();
         }
@@ -271,7 +229,7 @@ public static class PureSourceIndexes
         private ImmutableArray<SourceCursorSegment> BuildCursors(ImmutableArray<SourcePresentationLoad> loads)
         {
             var result = ImmutableArray.CreateBuilder<SourceCursorSegment>();
-            var staticCustom = TimelineProjection.StaticCustomBranches(_snapshot);
+            var staticCustom = _shared.StaticCustomBranches;
             foreach (var load in loads)
             {
                 _token.ThrowIfCancellationRequested();

@@ -11,6 +11,7 @@ import type { EditorSession } from '../session/editor-session';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
+import { Tooltip } from '../ui/Tooltip';
 import { fitPreviewSize, PreviewController, type PreviewViewState } from './preview-controller';
 import { GpuPreviewController, type GpuPreviewViewState } from './gpu-preview-controller';
 import './preview.css';
@@ -81,10 +82,48 @@ function PreviewContent(props: PreviewProps) {
   return gpu ? <GpuPreviewPanel {...props} /> : <StaticPreviewPanel {...props} />;
 }
 
+interface ReplayLine {
+  key: string;
+  number: number;
+  startUs: number;
+  endUs: number;
+}
+
+/** 只回放选定的一句，沿用原音频主时钟和循环设置。试调静帧没有播放入口。 */
+function LineReplay({ audio, line, ready }: { audio: AudioController; line: ReplayLine; ready: boolean }) {
+  const state = useObservable(audio.state$);
+  const anchor = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => {
+    anchor.current?.abort();
+    anchor.current = null;
+  }, [audio, line.key, line.startUs, line.endUs]);
+  if (state.status !== 'ready' || line.startUs >= state.durationUs || line.endUs <= 0) return null;
+  const active = state.playing && state.rangeEndUs === Math.min(line.endUs, state.durationUs);
+  const replay = () => {
+    if (active) return audio.pause();
+    const now = audio.playheadUs();
+    const end = Math.min(line.endUs, state.durationUs);
+    const timeUs = now >= line.startUs && now < end ? now : Math.floor((Math.max(0, line.startUs) + end) / 2);
+    anchor.current = new AbortController();
+    audio.playRange(line.startUs, end, { timeUs, signal: anchor.current.signal });
+  };
+  const hint = active ? '暂停后停在当前时刻。'
+    : `从句首播放，唱完回到本句预览位置。要连续播放，${state.loop ? '先关闭循环，再' : ''}点时间轴选起点，按空格播放。`;
+  return <Tooltip label={hint}>
+    <Button variant="tonal" size="sm" icon={active ? 'pause' : 'play_arrow'}
+      isDisabled={!active && !ready} onPress={replay}>
+      {active ? `暂停第 ${line.number} 句` : `只播第 ${line.number} 句`}
+    </Button>
+  </Tooltip>;
+}
+
 function StaticPreviewPanel(props: {
   session: EditorSession;
   audio: AudioController | null;
   warning?: string | undefined;
+  replay?: ReplayLine | undefined;
+  /** 只有真实成片预览才显示定位等操作，试调替换帧不跟随播放头。 */
+  titleAction?: ReactNode;
   replacement?: PreviewReplacement | undefined;
   overlay?: ((shown: ShownFrame | undefined) => ReactNode) | undefined;
 }) {
@@ -163,6 +202,9 @@ function StaticPreviewPanel(props: {
         <span className="muted">
           {view.status === 'rendering' ? '渲染中' : stale && view.status === 'error' ? '这是旧修订的画面' : ''}
         </span>
+        {props.replay && audio && <LineReplay audio={audio} line={props.replay}
+          ready={!!shown && !stale && view.status !== 'error'} />}
+        {available && props.titleAction}
       </div>
       <PreviewStage size={size}>
         {view.frameUrl && <img src={view.frameUrl} alt="成片预览" />}
@@ -295,6 +337,9 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
     <div className="preview-title">
       <span className="pane-title-text">{shown?`成片 · ${badge} · 修订 ${shown.revision} · ${formatTime(shown.timeUs)}`:`成片 · ${badge}`}</span>
       <span className="muted">{view.status==='rendering'?'准备中':''}</span>
+      {props.replay && props.audio && <LineReplay audio={props.audio} line={props.replay}
+        ready={!!shown && shown.revision === state.summary.projectRevision && view.status !== 'error'} />}
+      {available && props.titleAction}
       <Select label="GPU 预览规格" labelPlacement="none" size="sm" className="preview-quality" value={quality} options={GPU_QUALITIES} onChange={setQuality}/>
     </div>
     <PreviewStage size={size}>

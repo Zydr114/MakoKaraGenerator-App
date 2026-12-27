@@ -40,7 +40,7 @@ import {
 import { analysisProgressText, formatColor, formatFrameRate, parseColor, parseDimension, parseFrameRate } from '../../src/editor/model/settings';
 import { BASE_BUCKET_SAMPLES, buildPyramid, chooseLevel, columnPeaks, type PeakPyramid } from '../../src/editor/model/peaks';
 import { BackendPeakSource, CHUNK_BUCKETS, type PeakWindowFetcher, type PeakWindowRequest } from '../../src/editor/model/backend-peaks';
-import { formatTime, frameDurationUs, frameIndexAt, frameStartUs, parseTime, secondsToUs, snapToFrame, toMicros } from '../../src/editor/model/time';
+import { formatEditableTime, formatTime, frameDurationUs, frameIndexAt, frameStartUs, parseTime, secondsToUs, snapToFrame, toMicros } from '../../src/editor/model/time';
 import { clampStart, fitViewport, follow, hitEdges, hitSpan, linkedEdges, shrinkingFirst, tickStepUs, ticks, usAt, xOf, zoomAround } from '../../src/editor/model/timeline';
 import { decodePeakWindow, micros, type LyricsImportIssue, type LyricsImportReport, type ProjectWaveformAvailable } from '../../src/protocol';
 
@@ -66,6 +66,16 @@ describe('时间换算', () => {
     expect(parseTime('1.2345678')).toBeNull();
     expect(parseTime('abc')).toBeNull();
     expect(parseTime('')).toBeNull();
+  });
+
+  it('精调框保留亚毫秒端点，跨分钟或小时也不会因只改另一端而漂移', () => {
+    expect(formatEditableTime(undefined)).toBe('');
+    expect(formatEditableTime(700_000)).toBe('0:00.700');
+    expect(formatEditableTime(666_667)).toBe('0:00.666667');
+    expect(formatEditableTime(59_999_999)).toBe('0:59.999999');
+    for (const us of [0, 1, -10, 35_101, -999_999, 59_999_999, 60_000_003, 3_600_000_001, 70_111_222_333]) {
+      expect(parseTime(formatEditableTime(us))).toBe(us);
+    }
   });
 
   it('formatTime 与 parseTime 在毫秒精度往返', () => {

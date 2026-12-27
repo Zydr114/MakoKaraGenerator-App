@@ -4,31 +4,46 @@ using System.Text.Json;
 
 namespace MakoKaraGenerator.Core.Effects;
 
-/// <summary>开发期显式并存的包合同；不会从产品版本猜测 SDK 或授予未实现能力。</summary>
+/// <summary>宿主与 Worker 使用相同的包身份和能力集合。SDK 次版本必须匹配，允许补丁号不同。</summary>
 public static class EffectPackageProfiles
 {
-    /// <summary>纯求值 SDK v2 包合同；包 profile 与内部 shader 程序 profile 分别校验。</summary>
-    public static EffectPackageProfile V2 { get; } = new(3, "2.0.0", "skia-ganesh-3.119.4-v2");
-    // 只由源码集成开通；不能由清单、环境变量或作者代码绕过未接通执行器。
-    internal const bool EnableV2ParticlesAndVisuals = true;
-    /// <summary>当前已接通的 v2 必须能力；后续能力在实际接通前明确拒绝。</summary>
-    public static IReadOnlySet<string> SupportedV2Capabilities { get; } = BuildV2Capabilities();
+    /// <summary>当前唯一支持的 SDK 2.10 包身份。</summary>
+    public static EffectPackageProfile V2 { get; } = new(3, "2.10.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>与 Worker 握手时声明的身份。</summary>
+    public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2];
 
-    private static ImmutableHashSet<string> BuildV2Capabilities()
-    {
-        var text = ImmutableHashSet.Create(StringComparer.Ordinal,
-        "token.affine", "line.affine", "group.affine", "mark.affine", "cluster.affine", "token.opacity", "group.opacity",
-        "style.fill", "style.stroke", "style.shadow", "style.glow", "style.wipe", "timeline.index", "line.exit",
-        "token.warp", "cluster.warp", "mark.warp", "visuals.paths", "image.graph", "image.graph.group", "material.uniform",
+    /// <summary>当前宿主已接通的能力全集。</summary>
+    public static IReadOnlySet<string> SupportedV2Capabilities { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
+        "token.affine", "line.affine", "group.affine", "mark.affine", "cluster.affine",
+        "token.opacity", "group.opacity", "cluster.opacity", "line.opacity", "timeline.index", "timeline.events.v2", "line.exit",
+        "style.fill", "style.stroke", "style.shadow", "style.glow", "style.wipe", "style.glow.transient", "style.shadow.transient",
+        "token.warp", "cluster.warp", "mark.warp", "geometry.outline", "sweep.ink", "geometry.deformer", "geometry.history", "transform.25d",
+        "image.graph", "image.graph.group", "image.graph.weight", "graph.space.local", "graph.params.dynamic", "shader.stdlib.v1",
+        "graph.surface.float", "graph.nodes.v2", "material.uniform", "material.localUV", "material.glyphSdf", "material.layer.transient",
+        "audio.spectrum", "audio.rhythm", "audio.gpuTexture", "particles.continuous", "particles.burst", "particles.sources.v2", "particles.attachment",
+        "visuals.paths", "visuals.dots", "visuals.segments", "visuals.trails", "visuals.sprites", "visuals.dynamicPath",
+        "visuals.mesh2d", "visuals.ribbon", "visuals.polyline", "visuals.instances", "visuals.layers.extended",
+        "visuals.textSurface", "visuals.afterimages", "visuals.replacement",
         EffectPackageSvgResources.VectorCapability, EffectPackageSvgResources.AtlasCapability, EffectPackageMediaQueries.Capability);
-        return EnableV2ParticlesAndVisuals ? text.Union(["particles.continuous", "particles.burst", "visuals.dots",
-            "visuals.segments", "visuals.trails", "visuals.sprites"]) : text;
+
+    /// <summary>先验证完整包身份，避免向已退出的 SDK 授予当前能力。</summary>
+    public static IReadOnlySet<string> CapabilitiesFor(EffectPackageProfile profile)
+    {
+        RequireSupported(profile);
+        return SupportedV2Capabilities;
     }
 
-    /// <summary>是否是明确支持的 SDK v2 包身份；不只比较 SDK 数字。</summary>
+    /// <summary>包格式、着色器身份与 SDK 主次版本均须匹配。</summary>
     public static bool IsSupported(EffectPackageProfile profile)
         => profile is not null && profile.PackageVersion == V2.PackageVersion && profile.ShaderProfile == V2.ShaderProfile
-            && TryVersion(profile.SdkVersion, out int major, out int minor) && major == 2 && minor == 0;
+            && IsSameMinor(profile.SdkVersion, V2.SdkVersion);
+
+    /// <summary>严格校验两个规范三段 SDK 版本号并比较主次版本是否一致。</summary>
+    public static bool IsSameMinor(string? left, string? right)
+        => left is not null && right is not null
+            && TryVersion(left, out int leftMajor, out int leftMinor)
+            && TryVersion(right, out int rightMajor, out int rightMinor)
+            && leftMajor == rightMajor && leftMinor == rightMinor;
     /// <summary>当前包执行合同采用的独立 SkSL 程序 ABI；不将 v2 的 Vulkan 执行身份当作程序格式。</summary>
     public static string ShaderProgramProfile(EffectPackageProfile profile)
     {
@@ -53,8 +68,6 @@ public static class EffectPackageProfiles
         return V2;
     }
 
-    internal static bool Compatible(EffectPackageProfile actual, EffectPackageProfile supported)
-        => IsSupported(supported) && IsSupported(actual);
     internal static void RequireCapability(string capability, string path)
     {
         if (!SupportedV2Capabilities.Contains(capability))
@@ -79,5 +92,5 @@ public static class EffectPackageProfiles
         major = values[0]; minor = values[1]; return true;
     }
     private static EffectPackageException Mismatch()
-        => new("PackageProfileMismatch", "manifest.json", "包版本、SDK 或 shader profile 不属于明确支持的 v2 合同。");
+        => new("PackageProfileMismatch", "manifest.json", "仅支持 packageVersion 3、SDK 2.10.x 和 skia-ganesh-3.119.4-v2。旧包须迁移并重新验证。");
 }

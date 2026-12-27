@@ -53,7 +53,7 @@ export function readVectorFixture(path, requiredBinaryPath) {
   const manifestBytes = files.get('manifest.json');
   if (!manifestBytes) throw new Error('素材必须有根 manifest.json。');
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
-  if (manifest.packageVersion !== 3 || !/^2\./.test(manifest.sdkVersion) || manifest.exports?.length !== 1
+  if (manifest.packageVersion !== 3 || !manifest.sdkVersion.startsWith('2.10.') || manifest.exports?.length !== 1
     || manifest.exports[0].kind !== 'controller') throw new Error('本轮要求 package3/SDK2 单 controller 素材。');
   if (!Array.isArray(manifest.files) || manifest.files.length + 1 !== files.size) throw new Error('素材 manifest 必须覆盖全部 ZIP 文件。');
   const byPath = new Map();

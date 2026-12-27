@@ -19,8 +19,8 @@ public sealed class PerfFixturePackageAssemblyTests : PerfFixturePackageTestBase
         var (single, singleSurfaces) = await RenderAssembly(decorated, gpu, true);
         Assert.Contains(perLayer, value => value != 0);
         Assert.Equal(perLayer, single);
-        // 这里的层都没有历史：逐层时每层整张复制一次，单遍只画一张。实测 27 → 15（无装饰）／36 → 20（描边、阴影、辉光）。
-        Assert.True(perLayerSurfaces - singleSurfaces >= (decorated ? 16 : 12), $"表面 {perLayerSurfaces} → {singleSurfaces}");
+        // 这里的层都没有历史：逐层时每层整张复制一次，单遍只画一张。实测 27 → 15（无装饰）／30 → 16（描边、阴影、共享整行辉光）。
+        Assert.True(perLayerSurfaces - singleSurfaces >= (decorated ? 14 : 12), $"表面 {perLayerSurfaces} → {singleSurfaces}");
     }
 
     private static async Task<(byte[] Pixels, int Surfaces)> RenderAssembly(bool decorated, bool gpu, bool singlePass)

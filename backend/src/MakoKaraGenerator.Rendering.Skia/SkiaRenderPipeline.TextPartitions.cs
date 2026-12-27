@@ -7,6 +7,7 @@ using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 using static MakoKaraGenerator.Rendering.Skia.SkiaWipeRenderer;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
+using MakoKaraGenerator.Rendering;
 using static MakoKaraGenerator.Rendering.Skia.SkiaTextWarpRenderer;
 
 namespace MakoKaraGenerator.Rendering.Skia;
@@ -16,11 +17,26 @@ public sealed partial class SkiaRenderPipeline
     private static bool HasTextPartitions(PreparedRenderFrame? prepared, string binding, string? token = null)
     {
         if (prepared is null) return false;
+        if (prepared.GetOpacityPartitions(new(binding)) is { } changed && (token is null || changed.Contains(new(token)))) return true;
         foreach (var item in prepared.BaseTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.BaseStyles) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.ClusterTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
+        if (!prepared.TransientGlows.IsEmpty || !prepared.TransientShadows.IsEmpty)
+            foreach (var geometry in prepared.FinalGeometry)
+            {
+                if (!Matches(geometry.WithRuby.TokenId, geometry.WithRuby.BindingId)) continue;
+                if (Active(geometry.BaseOnly) || !geometry.Ruby.IsEmpty && Active(geometry.WithRuby)) return true;
+            }
         return false;
+        bool Active(TextTarget target) => !prepared.GetTransientGlows(target).IsEmpty || !prepared.GetTransientShadows(target).IsEmpty;
         bool Matches(Fx.TokenId source, Fx.BindingId load) => load.Value == binding && (token is null || source.Value == token);
+    }
+
+    private static bool HasBaseDecorations(PreparedRenderFrame? prepared, string binding, string token)
+    {
+        if (prepared is null || prepared.TransientGlows.IsEmpty && prepared.TransientShadows.IsEmpty) return false;
+        BaseTokenTarget target = new(new(token), new(binding));
+        return !prepared.GetTransientGlows(target).IsEmpty || !prepared.GetTransientShadows(target).IsEmpty;
     }
 
     private static bool HasOnlyRubyPartitions(PreparedRenderFrame? prepared, string binding, string token)
@@ -28,105 +44,101 @@ public sealed partial class SkiaRenderPipeline
         if (prepared is null || prepared.BaseTransforms.Any(item => item.Target.BindingId.Value == binding && item.Target.TokenId.Value == token)
             || prepared.BaseStyles.Any(item => item.Target.BindingId.Value == binding && item.Target.TokenId.Value == token)) return false;
         var clusters = prepared.ClusterTransforms.Where(item => item.Target.BindingId.Value == binding && item.Target.TokenId.Value == token).ToArray();
-        return clusters.Length > 0 && clusters.All(static item => item.Target.RubyId is not null);
+        var opacity = prepared.GetOpacityPartitions(new(binding))?[new(token)];
+        return (clusters.Length > 0 || opacity?.Any() == true) && clusters.All(static item => item.Target.RubyId is not null)
+            && opacity?.Any(static item => item.RubyId is null) != true;
     }
 
-    private bool DrawTextPartitions(SKCanvas canvas, PreparedRenderFrame? prepared, SceneLineSample scene,
-        ShapedLine shaped, TextLayoutOptions options, IReadOnlyList<RubyLayout> ruby, LyricFrameSample tokenSample,
-        int tokenIndex, LyricStyle familyStyle, LyricStyle lineStyle, Composition composition,
-        float origin, float baseline, bool antialias, ImmutableArray<int> units, CapturePaint? capture, bool rubyOnly = false)
-    {
-        string tokenId = scene.Frame.Line!.Tokens[tokenIndex].Id;
-        if (!HasTextPartitions(prepared, scene.BindingId!, tokenId)) return false;
-        Fx.BaseTokenTarget target = new(new(tokenId), new(scene.BindingId!));
-        var basic = prepared!.BaseTransforms.FirstOrDefault(item => item.Target == target)?.LocalMatrix ?? Fx.Affine2.Identity;
-        var style = prepared.BaseStyles.Any(item => item.Target == target) ? prepared.GetBaseDrawingStyle(target) : familyStyle;
-        var transforms = prepared.ClusterTransforms.Where(item => item.Target.TokenId.Value == tokenId && item.Target.BindingId.Value == scene.BindingId).ToArray();
-        var baseClusters = transforms.Where(static item => item.Target.RubyId is null).ToDictionary(static item => item.Target.UnitIndex);
-        if (!rubyOnly)
-        {
-            canvas.Save(); Concat(basic);
-            DrawBase([.. units.Where(index => !baseClusters.ContainsKey(index))]);
-            foreach (int index in units.Where(baseClusters.ContainsKey))
-            {
-                canvas.Save(); Concat(baseClusters[index].LocalMatrix); DrawBase([index]); canvas.Restore();
-            }
-            canvas.Restore();
-        }
-        foreach (var annotation in ruby.Where(item => item.TokenIndex == tokenIndex))
-        {
-            var selected = transforms.Where(item => item.Target.RubyId?.Value == annotation.Id).ToDictionary(static item => item.Target.UnitIndex);
-            DrawRuby(canvas, [annotation], scene.Frame, scene.Frame.Line!, lineStyle, composition, origin, baseline, antialias,
-                familyStyle, capture, [.. Enumerable.Range(0, annotation.Shaped.DrawUnits.Length).Where(index => !selected.ContainsKey(index))], SharedGradientSpan(scene));
-            foreach (var (index, transform) in selected.OrderBy(static item => item.Key))
-            {
-                canvas.Save(); Concat(transform.LocalMatrix);
-                DrawRuby(canvas, [annotation], scene.Frame, scene.Frame.Line!, lineStyle, composition, origin, baseline, antialias,
-                    familyStyle, capture, [index], SharedGradientSpan(scene));
-                canvas.Restore();
-            }
-        }
-        return true;
+    // A run is a contiguous slice of the original shaped line or annotation. Its mapping
+    // and unit membership are frozen once and reused by every part and mask pass.
+    private sealed record TextRun(int? Token, RubyLayout? Ruby, LyricStyle Style, ImmutableArray<int> Units,
+        Affine2 Matrix, TextTarget? WarpTarget = null, TextGeometryMapping? Mapping = null,
+        ImmutableArray<PreparedTransientGlow> TransientGlows = default,
+        ImmutableArray<PreparedTransientShadow> TransientShadows = default,
+        bool OwnUnsungGlow = false, bool OwnSungGlow = false, double OpacityFactor = 1, float? OriginalOpacity = null, double Depth = 0);
 
-        void DrawBase(ImmutableArray<int> indices)
+    private static IEnumerable<TextRun> PlanTextRuns(PreparedRenderFrame? prepared, SceneLineSample scene, int index,
+        RubyLayout? ruby, LyricStyle familyStyle, ImmutableArray<int> units, Affine2 family, TokenGeometrySample? warped, bool applyOpacity)
+    {
+        var id = scene.Frame.Line!.Tokens[index].Id;
+        BaseTokenTarget target = new(new(id), new(scene.BindingId!));
+        TextTarget leaf = ruby is null ? new TextTarget.Base(target) : new TextTarget.Family(new(target.TokenId, target.BindingId));
+        var glows = prepared?.GetTransientGlows(leaf) ?? [];
+        var shadows = prepared?.GetTransientShadows(leaf) ?? [];
+        var overlay = scene.Frame.Line.Tokens[index].StyleOverride;
+        var familyUpdate = prepared?.TokenStyles.FirstOrDefault(item => item.Target.BindingId == target.BindingId
+            && item.Target.TokenId == target.TokenId)?.Update;
+        var baseUpdate = ruby is null ? prepared?.BaseStyles.FirstOrDefault(item => item.Target == target)?.Update : null;
+        // 光源由写入的属性决定，单独修改填充、变换或材质不拆开继承的行光。
+        TextRun WithTransients(TextRun value) => value with
         {
-            if (indices.IsEmpty) return;
-            _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, indices, capture);
-            using WipePartition wipe = BuildWipe(tokenSample, shaped, origin, canvas.LocalClipBounds, WipeEdges(style, capture),
-                item => item.Index == tokenIndex ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, scene.Frame.Line!, item), options.FontSizePx, isolatedToken: true);
-            _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(style, capture), capture, sung =>
+            TransientGlows = glows, TransientShadows = shadows,
+            OwnUnsungGlow = overlay?.Glow.IsSet == true || familyUpdate?.Unsung.Glow is not null || baseUpdate?.Unsung.Glow is not null,
+            OwnSungGlow = overlay?.Sung?.Glow.IsSet == true || overlay?.Glow.IsSet == true && familyStyle.Sung.Glow.FollowsUnsung
+                || familyUpdate?.Sung.Glow is not null || baseUpdate?.Sung.Glow is not null,
+        };
+        var style = baseUpdate is not null
+            ? prepared!.GetBaseDrawingStyle(target) : familyStyle;
+        var opacities = !applyOpacity ? null : prepared?.GetOpacityPartitions(target.BindingId)?[target.TokenId]
+            .Where(item => item.RubyId?.Value == ruby?.Id).ToDictionary(item => item.UnitIndex, item => prepared.GetClusterOpacity(item));
+        if (warped is not null)
+        {
+            foreach (var group in MappingRuns(warped.Clusters.Where(cluster => cluster.Target.RubyId?.Value == ruby?.Id), opacities))
             {
-                _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, indices, capture, state: sung);
-                DrawStyledLine(canvas, shaped, options, origin, baseline,
-                    sung ? style.SungColor : style.UnsungColor, sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
-                    style, composition, antialias, indices, capture, sung, lineSpan: SharedGradientSpan(scene));
-            });
+                double factor = opacities?.GetValueOrDefault(group[0].Target.UnitIndex, 1) ?? 1;
+                if (factor != 0)
+                    yield return WithTransients(new(index, ruby, style, [.. group.Select(cluster => cluster.Target.UnitIndex)], Affine2.Identity,
+                        new TextTarget.Cluster(group[0].Target), WithoutWorld(group[0].Geometry.Mapping!), OpacityFactor: factor,
+                        Depth: group[0].Geometry.Mapping!.Plane is null ? 0 : group.Average(c => c.Geometry.Depth)));
+            }
+            yield break;
         }
-        void Concat(Fx.Affine2 matrix) => canvas.Concat(new SKMatrix((float)matrix.A, (float)matrix.C, (float)matrix.Tx,
-            (float)matrix.B, (float)matrix.D, (float)matrix.Ty, 0, 0, 1));
+
+        var matrix = ruby is null && prepared?.BaseTransforms.FirstOrDefault(item => item.Target == target) is { } basic
+            ? family.Compose(basic.LocalMatrix) : family;
+        var transforms = prepared?.ClusterTransforms.Where(item => item.Target.TokenId.Value == id
+            && item.Target.BindingId.Value == scene.BindingId && item.Target.RubyId?.Value == ruby?.Id)
+            .ToDictionary(item => item.Target.UnitIndex);
+        if (transforms is not { Count: > 0 } && opacities is not { Count: > 0 })
+        {
+            yield return WithTransients(new(index, ruby, style, units, matrix));
+            yield break;
+        }
+        var selected = units.IsDefault ? Enumerable.Range(0, ruby!.Shaped.DrawUnits.Length) : units.AsEnumerable();
+        var run = ImmutableArray.CreateBuilder<int>();
+        foreach (int unit in selected)
+        {
+            var cluster = transforms?.GetValueOrDefault(unit);
+            double factor = opacities?.GetValueOrDefault(unit, 1) ?? 1;
+            if (cluster is null && factor == 1) { run.Add(unit); continue; }
+            if (run.Count > 0) { yield return WithTransients(new(index, ruby, style, run.ToImmutable(), matrix)); run.Clear(); }
+            if (factor != 0)
+                yield return WithTransients(new(index, ruby, style, [unit], cluster is null ? matrix : matrix.Compose(cluster.LocalMatrix),
+                    OpacityFactor: factor));
+        }
+        if (run.Count > 0) yield return WithTransients(new(index, ruby, style, run.ToImmutable(), matrix));
     }
 
-    // 此入口的画布只含原有 world 矩阵；叶到族的所有局部变换来自同一准备映射。
-    // 相同映射的单元一起光栅化，演唱裁切、阴影、辉光均发生在源坐标内。
-    private void DrawWarpedPartitions(SKCanvas canvas, RenderRequest request, SceneLineSample scene,
-        ShapedLine shaped, TextLayoutOptions options, IReadOnlyList<RubyLayout> ruby, LyricFrameSample tokenSample,
-        int tokenIndex, LyricStyle familyStyle, LyricStyle lineStyle, Composition composition,
-        float origin, float baseline, bool antialias, CapturePaint? capture, TokenGeometrySample geometry,
-        ImageSurfaceBudgetFrame? resources, bool rubyOnly)
+    private void ProjectTextRun(SKCanvas canvas, RenderRequest request, TextRun run, ShapedLine shaped, float origin,
+        float baseline, ImageSurfaceBudgetFrame? resources, CapturePaint? capture, Action<SKCanvas, CapturePaint?> draw,
+        SKBlendMode meshBlend = SKBlendMode.SrcOver)
     {
-        var prepared = request.PreparedFrame!;
-        var style = prepared.BaseStyles.Any(item => item.Target == geometry.BaseOnly)
-            ? prepared.GetBaseDrawingStyle(geometry.BaseOnly) : familyStyle;
-        if (!rubyOnly) foreach (var group in MappingRuns(geometry.Clusters.Where(static cluster => cluster.Target.RubyId is null)))
+        if (run.Mapping is not null)
         {
-            var indices = group.Select(static cluster => cluster.Target.UnitIndex).ToImmutableArray();
-            var bounds = PreparedRenderFrame.WarpDecoratedBounds(TextSourceBounds(shaped, origin, baseline, indices), style);
-            _textWarp.DrawWarpedTextLayer(_device, _surfaceBudget, canvas, request, new TextTarget.Cluster(group.First().Target), WithoutWorld(group[0].Geometry.Mapping!),
-                bounds, resources ?? capture?.Budget, capture, (source, sourceCapture) =>
-                {
-                    _overlays.DrawLineGlow(source, shaped, options, origin, baseline, style, antialias, indices, sourceCapture);
-                    using var wipe = BuildWipe(tokenSample, shaped, origin, source.LocalClipBounds, WipeEdges(style, sourceCapture),
-                        item => item.Index == tokenIndex ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, scene.Frame.Line!, item), options.FontSizePx, isolatedToken: true);
-                    _wipe.DrawWiped(source, wipe, () => WipeStatesDiffer(style, sourceCapture), sourceCapture, sung =>
-                    {
-                        _overlays.DrawLineGlow(source, shaped, options, origin, baseline, style, antialias, indices, sourceCapture, state: sung);
-                        DrawStyledLine(source, shaped, options, origin, baseline,
-                            sung ? style.SungColor : style.UnsungColor,
-                            sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
-                            style, composition, antialias, indices, sourceCapture, sung, lineSpan: SharedGradientSpan(scene));
-                    });
-                });
+            var frame = request.PreparedFrame!;
+            var target = run.WarpTarget!;
+            var bounds = run.Ruby is { } entry
+                ? frame.WarpDecoratedBounds(TextSourceBounds(entry.Shaped, origin + entry.X,
+                    baseline + entry.Baseline, run.Units), run.Style.ScaleDecorations(entry.Scale), target, entry.Scale)
+                : frame.WarpDecoratedBounds(TextSourceBounds(shaped, origin, baseline, run.Units), run.Style, target);
+            _textWarp.DrawWarpedTextLayer(_device, _surfaceBudget, canvas, request, target,
+                run.Mapping, bounds, resources ?? capture?.Budget, capture, draw, meshBlend);
+            return;
         }
-        foreach (var annotation in ruby.Where(item => item.TokenIndex == tokenIndex))
-        foreach (var group in MappingRuns(geometry.Clusters.Where(cluster => cluster.Target.RubyId?.Value == annotation.Id)))
-        {
-            var indices = group.Select(static cluster => cluster.Target.UnitIndex).ToImmutableArray();
-            var bounds = PreparedRenderFrame.WarpDecoratedBounds(TextSourceBounds(annotation.Shaped,
-                origin + annotation.X, baseline + annotation.Baseline, indices), familyStyle.ScaleDecorations(annotation.Scale));
-            _textWarp.DrawWarpedTextLayer(_device, _surfaceBudget, canvas, request, new TextTarget.Cluster(group.First().Target), WithoutWorld(group[0].Geometry.Mapping!),
-                bounds, resources ?? capture?.Budget, capture, (source, sourceCapture) =>
-                    DrawRuby(source, [annotation], scene.Frame, scene.Frame.Line!, lineStyle, composition, origin, baseline,
-                        antialias, familyStyle, sourceCapture, indices, SharedGradientSpan(scene)));
-        }
+        if (run.Matrix == Affine2.Identity) { draw(canvas, capture); return; }
+        using var restore = new SKAutoCanvasRestore(canvas, true);
+        var m = run.Matrix;
+        canvas.Concat(new SKMatrix((float)m.A, (float)m.C, (float)m.Tx, (float)m.B, (float)m.D, (float)m.Ty, 0, 0, 1));
+        draw(canvas, capture);
     }
 }

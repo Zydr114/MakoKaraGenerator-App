@@ -162,7 +162,7 @@ internal sealed partial class SkiaWipeRenderer
             using SKShader shader = peakEffect.ToShader(peakUniforms, peakChildren)
                 ?? throw new PreparedFrameException("WipeHighlightShaderUnavailable", "无法创建扫字线高亮着色器。");
             using var blendUniforms = new SKRuntimeEffectUniforms(blendEffect);
-            blendUniforms.Add("tint", new[] { peak.Spec.Color.Red / 255f, peak.Spec.Color.Green / 255f, peak.Spec.Color.Blue / 255f });
+            blendUniforms.Add("tint", new[] { SkiaColors.LinearChannel(peak.Spec.Color.Red), SkiaColors.LinearChannel(peak.Spec.Color.Green), SkiaColors.LinearChannel(peak.Spec.Color.Blue) });
             blendUniforms.Add("mode", (int)peak.Spec.Blend);
             using var blendChildren = new SKRuntimeEffectChildren(blendEffect);
             using SKBlender blender = blendEffect.ToBlender(blendUniforms, blendChildren)

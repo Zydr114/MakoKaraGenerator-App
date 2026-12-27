@@ -90,6 +90,15 @@ public sealed class RuntimeDiagnosticSnapshot
         }
         return _array;
     }
+    /// <summary>按首次出现的日志代次合并曝光中的诊断。共享前缀只保留最长快照，不复制历史报告。</summary>
+    public static RuntimeDiagnosticSnapshot Combine(ImmutableArray<RuntimeDiagnosticSnapshot> samples)
+    {
+        if (samples.IsDefaultOrEmpty || samples.All(static item => item.Count == 0)) return Empty;
+        var combined = samples.SelectMany(static item => item.Runs).GroupBy(static run => run.Epoch)
+            .Select(static group => group.MaxBy(static run => run.Count)!).ToImmutableArray();
+        return new(combined, combined.Sum(static run => run.Count), samples.Any(static sample => sample.HasError));
+    }
+
     /// <summary>按完整发生顺序枚举，不复制诊断记录数组。</summary>
     public IEnumerable<RuntimeDiagnosticOccurrence> ReadAll()
     {

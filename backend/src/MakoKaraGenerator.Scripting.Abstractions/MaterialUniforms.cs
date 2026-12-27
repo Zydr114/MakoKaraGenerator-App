@@ -62,10 +62,10 @@ public sealed class GraphUniformValues : IEquatable<GraphUniformValues>
     public bool Equals(GraphUniformValues? other) => ReferenceEquals(this, other) || other is not null && Values.Count == other.Values.Count
         && Values.All(pair => other.Values.TryGetValue(pair.Key, out var value) && ValueEquals(pair.Value, value));
     internal static bool ValueEquals(UniformValue a, UniformValue b) => a.Kind == b.Kind && a.ArrayLength == b.ArrayLength
-        && a.Numbers.SequenceEqual(b.Numbers) && a.Integers.SequenceEqual(b.Integers);
+        && a.Image == b.Image && a.Numbers.SequenceEqual(b.Numbers) && a.Integers.SequenceEqual(b.Integers);
     internal static int ValueHash(UniformValue value)
     {
-        HashCode hash = new(); hash.Add(value.Kind); hash.Add(value.ArrayLength);
+        HashCode hash = new(); hash.Add(value.Kind); hash.Add(value.ArrayLength); hash.Add(value.Image);
         foreach (var number in value.Numbers) hash.Add(number);
         foreach (var integer in value.Integers) hash.Add(integer);
         return hash.ToHashCode();

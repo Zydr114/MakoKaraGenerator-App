@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Button as AriaButton, Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
 import type { AppearanceState, AppearanceStore } from '../appearance/appearance-store';
-import { lineTarget } from '../model/appearance-targets';
 import { lineAppearance, linePlacement } from '../model/line-placement';
 import { isTimed, type EditorLine } from '../model/lyrics';
 import type { OrchestrationModel } from '../model/orchestration';
@@ -9,9 +8,11 @@ import type { ApplicationIndex } from '../model/preset-applications';
 import type { OrchestrationState, OrchestrationStore } from '../orchestration/orchestration-store';
 import type { UnannotatedSpot } from '../phonetics/annotate';
 import type { DictCacheStatus } from '../phonetics/dict-store';
+import type { PhoneticsPreview } from '../phonetics/pipeline';
 import type { ScrollMode, TimingPreferences } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
+import { toast } from '../ui/feedback';
 import { Segmented, SliderField, Switch } from '../ui/choices';
 import { tones, type TapFeedback } from '../audio/tap-feedback';
 import { Dialog } from '../ui/Dialog';
@@ -24,8 +25,9 @@ import type { PerformerScope } from '../model/performers';
 import { PerformersPopover, type PerformerEntry } from './PerformersPopover';
 import { PhoneticsPopover } from './PhoneticsPopover';
 import { TimingCalibration } from './TimingCalibration';
+import { TimingKeySettings } from './TimingKeySettings';
 import { toMicros } from '../model/time';
-import { lineHasAnyTiming, lineHasChildTiming, type LyricsWorkMode } from './timing-keymap';
+import { lineHasAnyTiming, lineHasChildTiming, timingKeyLabels, type LyricsWorkMode } from './timing-keymap';
 
 const STAGE_FONT_PRESETS = [
   { size: 34, label: '标准 34px' },
@@ -44,32 +46,34 @@ const SCROLL_MODE_OPTIONS: ReadonlyArray<{ value: ScrollMode; label: string }> =
 /**
  * 顶部歌词快捷工具条（Phase 3 §5.1）：
  * - 模式切换（打轴 / 编辑 / 全文快编）；
- * - 日语自动注音菜单（当前行 / 整个来源 / 合并汉字内长音与拨音开关 / 词典状态徽标）；
+ * - 切分与注音预览（本句 / 当前轨、语言和合拍细则）；
  * - 词典管理入口；
  * - 时间戳工具（重切本行 / 重切整来源 / 整行平移 / 补全缺失词元时间 / 清除本行时间）；
  * - 滚动模式与按键延迟补偿/悔棋设置弹窗；
  * - 右侧紧凑的外观（样式分配）与显示在（编排容器）快捷跳转芯片（保留原 LineLinks 全部能力）。
  */
-export function LyricsToolbar(props: {
+export const LyricsToolbar = memo(function LyricsToolbar(props: {
+  lineRange?: EditorState['lineRange'];
   performerScopes: readonly PerformerScope[];
   performerEntry: PerformerEntry | null;
   closePerformerEntry: () => void;
-  onUndo: () => void;
   session: EditorSession;
   state: EditorState;
   mode: LyricsWorkMode;
   onModeChange: (mode: LyricsWorkMode) => void;
+  onModePointerPress: (mode: LyricsWorkMode, target: Element) => void;
   selectedLine: EditorLine | undefined;
   dictStatus: DictCacheStatus;
+  englishDictReady?: boolean;
+  dictRevision?: number;
   furiganaBusy: boolean;
   languages: Record<string, Language>;
   onLanguage: (key: string, value: Language) => void;
-  onPrepare: (scope: 'line' | 'branch') => void;
-  onSplit: (scope: 'line' | 'branch') => void;
+  openPhoneticsRequest?: number;
+  onApplyPhonetics: (preview: PhoneticsPreview) => void;
   prefs: TimingPreferences;
   feedback: TapFeedback;
   onUpdatePrefs: (patch: Partial<TimingPreferences>) => void;
-  onAutoFurigana: (scope: 'line' | 'branch') => void;
   unannotatedSpots: readonly UnannotatedSpot[];
   onJumpNextUnannotated: () => void;
   onDismissUnannotated: () => void;
@@ -90,21 +94,24 @@ export function LyricsToolbar(props: {
     mode,
     onModeChange,
     selectedLine,
+    lineRange,
     dictStatus,
     furiganaBusy,
     prefs,
     onUpdatePrefs,
-    onAutoFurigana,
     onOpenDictManager,
     appearance,
     orchestration,
     onOpenPage,
   } = props;
 
+  const rubyKey = timingKeyLabels('openRubyPopover', prefs.keymapOverrides).join('/');
+  const strikeKeys = timingKeyLabels('strikeBeat', prefs.keymapOverrides).join('/');
   const [shiftOpen, setShiftOpen] = useState(false);
   const [shiftText, setShiftText] = useState('');
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [calibrating, setCalibrating] = useState(false);
+  const [editingKeys, setEditingKeys] = useState(false);
 
   const model = useObservableSelector<OrchestrationState | undefined, OrchestrationModel | undefined>(orchestration?.state$ ?? NONE, (s) => s?.model);
   const index = useObservableSelector<AppearanceState | undefined, ApplicationIndex | undefined>(appearance?.state$ ?? NONE, (s) => s?.applications?.index);
@@ -112,10 +119,20 @@ export function LyricsToolbar(props: {
   const branchName = selectedLine ? (state.branches?.find((b) => b.id === selectedLine.branchId)?.name ?? '主歌词') : '主歌词';
   const look = selectedLine && index ? lineAppearance(index, model, selectedLine, lines, branchName) : undefined;
   const placement = selectedLine && model ? linePlacement(model, selectedLine, lines) : undefined;
+  const openRange = (page: 'appearance' | 'orchestration') => {
+    if (!lineRange || session.navigationRange !== lineRange) {
+      toast('选区已变化，请重新确认要编辑的句子。');
+      return;
+    }
+    // 与顶栏共用目标解析、缺失行和数量上限检查。明确从快捷入口跳转时重新聚焦这份选区。
+    session.shareLineRange(lineRange.lineIds, lineRange.anchorId);
+    onOpenPage(page);
+  };
 
   const shiftMs = shiftText.trim() === '' ? null : Number(shiftText);
   const shiftErr = shiftText.trim() !== '' && (shiftMs === null || !Number.isFinite(shiftMs) || shiftMs === 0) ? '请输入非零毫秒数，例如 -120' : undefined;
   const canShift = !!selectedLine && isTimed(selectedLine) && session.supportsCommand('lyrics.shiftLine');
+  const hasAnyBranchTiming = useMemo(() => state.lines.some(lineHasAnyTiming), [state.lines]);
 
   const applyShift = async () => {
     if (!selectedLine || shiftMs === null || shiftErr || !canShift) return;
@@ -131,12 +148,14 @@ export function LyricsToolbar(props: {
   };
 
   return (
-    <header className="lyrics-toolbar" role="toolbar" aria-label="歌词工作区工具栏">
+    // 嵌在 role="toolbar" 中的 React Aria 分段按钮会将方向键交给父级。这里各组独立导航。
+    <div className="lyrics-toolbar" role="group" aria-label="歌词工作区工具栏">
       <Segmented<LyricsWorkMode>
         label="歌词模式"
         size="sm"
         value={mode}
         onChange={onModeChange}
+        onPointerPress={props.onModePointerPress}
         options={[
           { value: 'timing', label: '打轴', icon: 'ads_click' },
           { value: 'edit', label: '编辑', icon: 'edit' },
@@ -148,19 +167,19 @@ export function LyricsToolbar(props: {
 
       {/* 统一入口：切分与注音（预设、实时预览、合拍细则、语言覆盖、一键切分并注音、手动重切与词典管理） */}
       <PhoneticsPopover
+        key={JSON.stringify([session.projectSessionId, state.branchId])}
         session={session}
-        state={state}
         mode={mode}
-        selectedLine={selectedLine}
+        openRequest={props.openPhoneticsRequest ?? 0}
         dictStatus={dictStatus}
+        {...(props.englishDictReady !== undefined ? { englishDictReady: props.englishDictReady } : {})}
+        {...(props.dictRevision !== undefined ? { dictRevision: props.dictRevision } : {})}
         busy={furiganaBusy}
         prefs={prefs}
         languages={props.languages}
         onUpdatePrefs={onUpdatePrefs}
         onLanguage={props.onLanguage}
-        onPrepare={props.onPrepare}
-        onSplitOnly={props.onSplit}
-        onFuriganaOnly={onAutoFurigana}
+        onApply={props.onApplyPhonetics}
         onResplitLine={props.onResplitLine}
         onResplitBranch={props.onResplitBranch}
         onOpenDictManager={onOpenDictManager}
@@ -171,7 +190,7 @@ export function LyricsToolbar(props: {
           <button
             type="button"
             className="lt-unannotated-go"
-            title="点击跳到下一处未注音汉字，按 F2 可手动补充"
+            title={`点击跳到下一处未注音汉字，按 ${rubyKey} 可手动补充`}
             onClick={props.onJumpNextUnannotated}
           >
             <Icon name="warning" />
@@ -209,10 +228,10 @@ export function LyricsToolbar(props: {
           <MenuItem
             id="fillMissing"
             icon="autorenew"
-            disabled={!selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')}
-            description="按字数为本行未打轴的词元分配时间"
+            disabled={state.summary.isReadOnly || !selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')}
+            description={selectedLine && isTimed(selectedLine) ? '只补本句缺失的词元时间，保留已有时间' : '请先设置本句的开始和结束时间'}
           >
-            补全本行词元时间
+            按字数估算缺失时间
           </MenuItem>
           <MenuSeparator />
           <MenuItem
@@ -236,6 +255,7 @@ export function LyricsToolbar(props: {
               !lineHasAnyTiming(selectedLine) ||
               (!session.supportsCommand('lyrics.clearLineTiming') && !session.supportsCommand('lyrics.clearTokenTime'))
             }
+            {...(mode === 'timing' ? { shortcut: timingKeyLabels('clearLineTiming', prefs.keymapOverrides).join('/') } : {})}
             description="包括行时间，回到行首重打"
           >
             清除本行全部时间
@@ -246,7 +266,7 @@ export function LyricsToolbar(props: {
             danger
             disabled={
               state.lines.length === 0 ||
-              !state.lines.some(lineHasAnyTiming) ||
+              !hasAnyBranchTiming ||
               !session.supportsCommand('lyrics.clearBranchTiming')
             }
             description="文本、分段与注音保留"
@@ -296,6 +316,9 @@ export function LyricsToolbar(props: {
             <Heading slot="title" className="shift-title">
               打轴与画布偏好
             </Heading>
+            <Button icon="keyboard" onPress={() => { setPrefsOpen(false); setEditingKeys(true); }}>
+              自定义打轴快捷键…
+            </Button>
             <Select<ScrollMode>
               label="画布滚动模式"
               size="sm"
@@ -347,7 +370,30 @@ export function LyricsToolbar(props: {
               })}
             </>}
             <Switch
-              label="打开注音框（F2）时暂停播放"
+              label={`长按 ${strikeKeys} 录长音（松手收尾）`}
+              checked={prefs.holdToClose}
+              onChange={(holdToClose) => onUpdatePrefs({ holdToClose })}
+            />
+            {prefs.holdToClose && (
+              <NumberField
+                label="长按判定阈值"
+                size="sm"
+                suffix="ms"
+                integer
+                min={80}
+                max={1500}
+                value={prefs.holdThresholdMs}
+                helper="按住超过此时长松手自动收尾，短按保持连打"
+                onCommit={(holdThresholdMs) => onUpdatePrefs({ holdThresholdMs })}
+              />
+            )}
+            <Switch
+              label="显示下一个轴点提示器"
+              checked={prefs.showNextBeatHint}
+              onChange={(showNextBeatHint) => onUpdatePrefs({ showNextBeatHint })}
+            />
+            <Switch
+              label={`打开注音框（${rubyKey}）时暂停播放`}
               checked={prefs.pauseOnRubyPopover}
               onChange={(pauseOnRubyPopover) => onUpdatePrefs({ pauseOnRubyPopover })}
             />
@@ -355,9 +401,16 @@ export function LyricsToolbar(props: {
         </Popover>
       </DialogTrigger>
 
+      {editingKeys && (
+        <TimingKeySettings overrides={prefs.keymapOverrides} onClose={() => setEditingKeys(false)}
+          onApply={keymapOverrides => {
+            onUpdatePrefs({ keymapOverrides });
+            setEditingKeys(false);
+          }} />
+      )}
       {calibrating && <TimingCalibration prefs={prefs} save={onUpdatePrefs} close={() => setCalibrating(false)} />}
       <PerformersPopover hideTrigger={mode === 'edit'} session={session} state={state} scopes={props.performerScopes}
-        entry={props.performerEntry} closeEntry={props.closePerformerEntry} onUndo={props.onUndo} />
+        entry={props.performerEntry} closeEntry={props.closePerformerEntry} />
       <span className="spacer" />
 
       {/* 右侧紧凑的外观与编排跳转芯片（零丢失原 LineLinks） */}
@@ -366,22 +419,26 @@ export function LyricsToolbar(props: {
           {look && appearance && (
             <AriaButton
               className="lt-chip"
-              aria-label={`外观：${look.name ?? '默认样式'}，${look.source}。前往外观页`}
+              aria-label={lineRange ? `前往外观页，已选 ${lineRange.lineIds.length} 句`
+                : `本句外观${look.name ? `，模板「${look.name}」，${look.source}` : ''}。前往外观页`}
               onPress={() => {
-                appearance.setTargets([lineTarget(selectedLine)]);
+                if (lineRange) return openRange('appearance');
+                appearance.focusLyricLine(selectedLine);
                 onOpenPage('appearance');
               }}
             >
               <Icon name="palette" />
-              <span className="lt-chip-text">{look.name ?? '默认样式'}</span>
+              <span className="lt-chip-text">{lineRange ? `外观 · ${lineRange.lineIds.length} 句` : look.name ?? '本句外观'}</span>
               <Icon name="chevron_right" className="lt-chip-go" />
             </AriaButton>
           )}
           {placement && orchestration && (
             <AriaButton
               className="lt-chip"
-              aria-label={`显示在：${placement.title}，${placement.detail}。前往编排页`}
+              aria-label={lineRange ? `前往编排页，已选 ${lineRange.lineIds.length} 句`
+                : `显示在：${placement.title}，${placement.detail}。前往编排页`}
               onPress={() => {
+                if (lineRange) return openRange('orchestration');
                 orchestration.setBranch(selectedLine.branchId);
                 if (placement.clipId) orchestration.selectClip(placement.clipId);
                 else orchestration.select(placement.containerId);
@@ -389,12 +446,12 @@ export function LyricsToolbar(props: {
               }}
             >
               <Icon name="dashboard" />
-              <span className="lt-chip-text">{placement.title}</span>
+              <span className="lt-chip-text">{lineRange ? `编排 · ${lineRange.lineIds.length} 句` : placement.title}</span>
               <Icon name="chevron_right" className="lt-chip-go" />
             </AriaButton>
           )}
         </div>
       )}
-    </header>
+    </div>
   );
-}
+});

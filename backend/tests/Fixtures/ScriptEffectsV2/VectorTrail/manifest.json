@@ -3,7 +3,7 @@
   "packageId": "makokara.v2.vector-trail",
   "name": "解析矢量拖尾",
   "version": "2.0.0",
-  "sdkVersion": "2.0.0",
+  "sdkVersion": "2.10.0",
   "shaderProfile": "skia-ganesh-3.119.4-v2",
   "files": [
     {

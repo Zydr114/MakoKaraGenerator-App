@@ -38,6 +38,10 @@ export function fakeSession(options: {
   const commands: ProjectCommand[] = [];
   const control = { reply: 'ok' as 'ok' | 'stale' };
   const session = {
+    navigationRange: undefined as EditorSession['navigationRange'],
+    shareLineRange(lineIds: readonly string[], anchorId = lineIds[0]!) {
+      this.navigationRange = lineIds.length > 1 ? { branchId: this.state.branchId, lineIds, anchorId } : undefined;
+    },
     state$,
     get state() {
       return state$.get();

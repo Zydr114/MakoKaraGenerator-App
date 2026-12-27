@@ -1,28 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
-import type { EditorLine } from '../model/lyrics';
-import type { DictCacheStatus } from '../phonetics/dict-store';
+import { shortBranchName } from '../model/branches';
+import type { Language } from '../phonetics/language';
 import {
-  detectSingingPreset,
-  SINGING_PRESETS,
-  type SingingPresetId,
-  type SingingRules,
+  detectSingingPreset, formatPresetExample, SINGING_PRESETS, type SingingPresetId, type SingingRules,
 } from '../phonetics/mora-splitter';
-import { languageFor, singingSegments, type Language } from '../phonetics/singing';
+import type { PhoneticsPreview } from '../phonetics/pipeline';
+import type { PhoneticsAction, PhoneticsScope } from '../phonetics/planner';
 import type { TimingPreferences } from '../phonetics/timing-preferences';
-import type { EditorSession, EditorState } from '../session/editor-session';
-import { Button } from '../ui/Button';
-import { cls } from '../ui/cls';
-import { Segmented, Switch } from '../ui/choices';
+import type { EditorSession } from '../session/editor-session';
+import { Button, IconButton } from '../ui/Button';
+import { RadioGroup, Segmented, Switch } from '../ui/choices';
 import { Select } from '../ui/fields';
 import { Icon } from '../ui/Icon';
-import { Tag } from '../ui/indicators';
 import { Tabs } from '../ui/Tabs';
+import { PhoneticsPlanPreview } from './PhoneticsPlanPreview';
 import type { LyricsWorkMode } from './timing-keymap';
+import { usePhoneticsPreview, usePhoneticsTarget, type PhoneticsOptions } from './use-phonetics-preview';
 import './phonetics-popover.css';
 
 type RightTab = 'options' | 'rules';
-type ActionScope = 'line' | 'branch';
 
 interface PresetMeta {
   id: Exclude<SingingPresetId, 'custom'>;
@@ -38,19 +35,19 @@ const PRESET_LIST: readonly PresetMeta[] = [
     label: '标准卡拉 OK',
     badge: '推荐',
     desc: '拗音、小假名与长音符合拍',
-    example: '見ている → 見 | て | い | る',
+    example: formatPresetExample('standard'),
   },
   {
     id: 'compact',
     label: '紧凑演唱拍',
     desc: '合并词内长音假名与拨音',
-    example: '音楽 → おん | がく',
+    example: formatPresetExample('compact'),
   },
   {
     id: 'mora',
     label: '传统逐字',
     desc: '每个假名独立成拍',
-    example: 'きゃー → き | ゃ | ー',
+    example: formatPresetExample('mora'),
   },
 ];
 
@@ -68,13 +65,6 @@ const RULE_ITEMS: ReadonlyArray<{
   { key: 'nasal', label: '合并拨音 ん', example: 'ほん → ほん' },
 ];
 
-const LANGUAGE_LABELS: Record<Language, string> = {
-  auto: '自动',
-  ja: '日语',
-  zh: '中文',
-  en: '英语',
-};
-
 const LANGUAGE_OPTIONS: ReadonlyArray<{ value: Language; label: string }> = [
   { value: 'auto', label: '自动识别' },
   { value: 'ja', label: '强制日语' },
@@ -82,394 +72,347 @@ const LANGUAGE_OPTIONS: ReadonlyArray<{ value: Language; label: string }> = [
   { value: 'en', label: '强制英语（跳过日语注音）' },
 ];
 
-const FALLBACK_PREVIEW = '見ている・世界（Beautiful）';
-const MAX_PREVIEW_CHIPS = 18;
+const PREVIEW_ACTIONS: ReadonlyArray<{ value: PhoneticsAction; label: string }> = [
+  { value: 'prepare', label: '切分并注音' },
+  { value: 'split', label: '仅切分' },
+  { value: 'furigana', label: '仅注音' },
+];
 
-/**
- * 统一的「切分与注音」纯粹浮层面板（无任何横/纵滚动条）：
- * - 左栏：3 组可读性优先的分拍方案预设卡片；
- * - 右栏：通过页签在「选项与语言」与「日语合拍细则（7 项）」间无跳动切换；
- * - 通栏预览：实时展示当前行切分结果，任一栏改动均即时反馈；
- * - 底部动作区：主操作（切分并注音）、分步操作（仅切分 / 仅注音）与手动重切入口。
- */
-export function PhoneticsPopover(props: {
+interface PopoverProps extends PhoneticsOptions {
   session: EditorSession;
-  state: EditorState;
   mode: LyricsWorkMode;
-  selectedLine: EditorLine | undefined;
-  dictStatus: DictCacheStatus;
   busy: boolean;
-  prefs: TimingPreferences;
-  languages: Record<string, Language>;
+  openRequest?: number;
   onUpdatePrefs: (patch: Partial<TimingPreferences>) => void;
   onLanguage: (key: string, value: Language) => void;
-  onPrepare: (scope: 'line' | 'branch') => void;
-  onSplitOnly: (scope: 'line' | 'branch') => void;
-  onFuriganaOnly: (scope: 'line' | 'branch') => void;
+  onApply: (preview: PhoneticsPreview) => void;
   onResplitLine: () => void;
   onResplitBranch: () => void;
   onOpenDictManager: () => void;
-}) {
-  const {
-    session,
-    state,
-    mode,
-    selectedLine,
-    dictStatus,
-    busy,
-    prefs,
-    languages,
-    onUpdatePrefs,
-    onLanguage,
-    onPrepare,
-    onSplitOnly,
-    onFuriganaOnly,
-    onResplitLine,
-    onResplitBranch,
-    onOpenDictManager,
-  } = props;
+}
 
-  const [rightTab, setRightTab] = useState<RightTab>('options');
-  const [scope, setScope] = useState<ActionScope>('line');
+/** 范围和操作在同一轨内保留，切换工程或轨道时由工具栏重新挂载。 */
+export function PhoneticsPopover(props: PopoverProps) {
+  const { session, mode, busy, dictStatus, openRequest = 0 } = props;
+  const [isOpen, setIsOpen] = useState(false);
+  const [scope, setScope] = useState<PhoneticsScope>('branch');
+  const [action, setAction] = useState<PhoneticsAction>('prepare');
+  const previousRequest = useRef(openRequest);
+  const disabled = mode === 'quickEdit' || busy ||
+    (!session.supportsCommand('lyrics.resplitLine') && !session.supportsCommand('lyrics.setRubySegments'));
 
-  const activePreset = detectSingingPreset(prefs.singing);
-  const enabledRuleCount = Object.values(prefs.singing).filter(Boolean).length;
-  const canResplit = session.supportsCommand('lyrics.resplitLine');
-  const canRuby = session.supportsCommand('lyrics.setRubySegments');
-  const canResplitBranch = session.supportsCommand('lyrics.resplitBranch');
-  const hasLines = state.lines.length > 0;
-  const effectiveScope: ActionScope = selectedLine ? scope : 'branch';
-  const canRunScope = effectiveScope === 'line' ? !!selectedLine : hasLines;
-  const scopeDesc = effectiveScope === 'line' ? '当前行' : `整个来源（${state.lines.length} 行）`;
-  const branchContext = state.branches?.find((b) => b.id === state.branchId)?.language ?? '';
-
-  const previewSource = selectedLine?.text.trim() ? selectedLine.text : FALLBACK_PREVIEW;
-  const isUsingFallbackPreview = !selectedLine?.text.trim();
-
-  const { visibleTokens, hiddenCount, totalNonWs } = useMemo(() => {
-    const all = singingSegments(previewSource, prefs);
-    const nonWs = all.filter((t) => t.trim().length > 0).length;
-    if (all.length <= MAX_PREVIEW_CHIPS) {
-      return { visibleTokens: all, hiddenCount: 0, totalNonWs: nonWs };
-    }
-    return {
-      visibleTokens: all.slice(0, MAX_PREVIEW_CHIPS),
-      hiddenCount: all.length - MAX_PREVIEW_CHIPS,
-      totalNonWs: nonWs,
-    };
-  }, [previewSource, prefs]);
-
-  const detectedLang = useMemo(() => {
-    const lineKey = selectedLine ? `line:${state.branchId}:${selectedLine.id}` : '';
-    const overrides: Language[] = [
-      (lineKey && languages[lineKey]) || 'auto',
-      languages[`branch:${state.branchId}`] ?? 'auto',
-      languages.project ?? 'auto',
-    ];
-    return languageFor(previewSource, overrides, branchContext);
-  }, [previewSource, selectedLine, state.branchId, languages, branchContext]);
-
-  const overrideCount = useMemo(() => {
-    let n = 0;
-    if (selectedLine && languages[`line:${state.branchId}:${selectedLine.id}`]) n++;
-    if (languages[`branch:${state.branchId}`]) n++;
-    if (languages.project) n++;
-    return n;
-  }, [selectedLine, state.branchId, languages]);
+  useEffect(() => {
+    if (previousRequest.current === openRequest) return;
+    previousRequest.current = openRequest;
+    if (!disabled) setIsOpen(true);
+  }, [disabled, openRequest]);
 
   return (
-    <DialogTrigger>
+    <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
       <Button
         variant="tonal"
         size="sm"
         icon="translate"
         trailingIcon="arrow_drop_down"
         isPending={busy}
-        isDisabled={mode === 'quickEdit' || busy || (!canResplit && !canRuby)}
+        isDisabled={disabled}
+        aria-label="切分与注音"
         className="lt-furigana-btn"
       >
         <span>切分与注音</span>
         <span
+          aria-hidden="true"
           className={`lt-dict-dot ${dictStatus.installed ? 'ready' : 'missing'}`}
-          title={dictStatus.installed ? 'NAIST-jdic 日语词典已就绪' : '首次注音需按需下载日语词典'}
+          title={dictStatus.installed ? 'NAIST-jdic 日语词典已就绪' : '日语自动注音可按需下载或导入词典'}
         />
       </Button>
       <Popover className="pp-popover" offset={6} placement="bottom start" containerPadding={16}>
         <AriaDialog className="pp-dialog" aria-label="切分与注音">
           {({ close }) => (
-            <>
-              <header className="pp-head">
-                <Heading slot="title" className="pp-title">
-                  切分与注音
-                </Heading>
-                {activePreset === 'custom' && <Tag tone="accent">自定义细则</Tag>}
-                <span className="spacer" />
-                <button
-                  type="button"
-                  className={cls('pp-dict-pill', dictStatus.installed ? 'is-ready' : 'is-missing')}
-                  onClick={() => {
-                    close();
-                    onOpenDictManager();
-                  }}
-                  title="打开词典与自定义读音管理"
-                >
-                  <span className={`lt-dict-dot ${dictStatus.installed ? 'ready' : 'missing'}`} />
-                  <span>{dictStatus.installed ? '词典已就绪' : '下载词典'}</span>
-                  <Icon name="chevron_right" />
-                </button>
-              </header>
-
-              {/* 主双栏区域：左栏分拍方案，右栏页签切换选项/细则，始终等高且无滚动条 */}
-              <div className="pp-body">
-                <section className="pp-col-presets" aria-label="分拍方案">
-                  <div className="pp-sec-head">
-                    <span className="pp-sec-title">分拍方案</span>
-                  </div>
-                  <div className="pp-presets" role="radiogroup" aria-label="日语分拍预设">
-                    {PRESET_LIST.map((preset) => {
-                      const selected = activePreset === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          className={cls('pp-preset-card', selected && 'is-active')}
-                          onClick={() =>
-                            onUpdatePrefs({
-                              groupKana: preset.id !== 'mora',
-                              singing: { ...SINGING_PRESETS[preset.id] },
-                            })
-                          }
-                        >
-                          <span className="pp-preset-radio" aria-hidden />
-                          <span className="pp-preset-content">
-                            <span className="pp-preset-top">
-                              <span className="pp-preset-name">{preset.label}</span>
-                              {preset.badge && <Tag tone="accent">{preset.badge}</Tag>}
-                            </span>
-                            <span className="pp-preset-desc">{preset.desc}</span>
-                            <span className="pp-preset-ex" lang="ja">
-                              {preset.example}
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                <section className="pp-col-options" aria-label="细则与语言选项">
-                  <Tabs<RightTab>
-                    label="切分与语言设置页签"
-                    variant="line"
-                    className="pp-tabs"
-                    panelClassName="pp-tab-body"
-                    value={rightTab}
-                    onChange={setRightTab}
-                    options={[
-                      {
-                        value: 'options',
-                        label: '选项与语言',
-                        badge: overrideCount > 0 ? overrideCount : undefined,
-                      },
-                      {
-                        value: 'rules',
-                        label: '日语合拍细则',
-                        badge: `${enabledRuleCount}/7`,
-                      },
-                    ]}
-                  >
-                    {(tab) =>
-                      tab === 'options' ? (
-                        <div className="pp-options-pane">
-                          <div className="pp-toggles">
-                            <div className="pp-toggle-item">
-                              <Switch
-                                label="假名正文按规则合拍"
-                                checked={prefs.groupKana}
-                                onChange={(groupKana) => onUpdatePrefs({ groupKana })}
-                              />
-                              <span className="pp-helper">
-                                {prefs.groupKana
-                                  ? '正文假名与注音共用合拍细则'
-                                  : '正文逐字切分，合拍细则仅用于注音'}
-                              </span>
-                            </div>
-                            <div className="pp-toggle-item">
-                              <Switch
-                                label="英文按音节切分"
-                                checked={prefs.englishSyllables}
-                                onChange={(englishSyllables) => onUpdatePrefs({ englishSyllables })}
-                              />
-                              <span className="pp-helper">beautiful → beau | ti | ful（需 CMUdict）</span>
-                            </div>
-                          </div>
-
-                          <div className="pp-lang-box">
-                            <div className="pp-lang-head">
-                              <span className="pp-sec-title">语言识别覆盖</span>
-                              <span className="pp-sec-sub">
-                                {overrideCount > 0 ? `已覆盖 ${overrideCount} 项` : `自动：${LANGUAGE_LABELS[detectedLang]}`}
-                              </span>
-                            </div>
-                            <div className="pp-lang-selects">
-                              {(
-                                [
-                                  ...(selectedLine ? [[`line:${state.branchId}:${selectedLine.id}`, '当前行'] as const] : []),
-                                  [`branch:${state.branchId}`, '当前来源'] as const,
-                                  ['project', '整个工程'] as const,
-                                ] as const
-                              ).map(([key, label]) => (
-                                <Select<Language>
-                                  key={key}
-                                  size="sm"
-                                  label={label}
-                                  labelPlacement="side"
-                                  value={languages[key] ?? 'auto'}
-                                  options={LANGUAGE_OPTIONS}
-                                  onChange={(v) => onLanguage(key, v)}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="pp-rules-list">
-                          {RULE_ITEMS.map((item) => (
-                            <div key={item.key} className="pp-rule-row">
-                              <Switch
-                                label={item.label}
-                                checked={prefs.singing[item.key]}
-                                onChange={(v) => onUpdatePrefs({ singing: { ...prefs.singing, [item.key]: v } })}
-                              />
-                              <span className="pp-rule-ex" lang="ja">
-                                {item.example}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )
-                    }
-                  </Tabs>
-                </section>
-              </div>
-
-              {/* 通栏即时预览：改方案或细则时始终可见 */}
-              <section className="pp-preview" aria-label="切分预览">
-                <div className="pp-preview-head">
-                  <span>{isUsingFallbackPreview ? '示例预览' : '当前行预览'}</span>
-                  <span className="pp-preview-meta">
-                    {LANGUAGE_LABELS[detectedLang]} · 共 {totalNonWs} 段
-                  </span>
-                </div>
-                <div className="pp-preview-chips" lang="ja">
-                  {visibleTokens.map((tok, i) => (
-                    <span key={i} className={cls('pp-chip', !tok.trim() && 'is-ws')}>
-                      {!tok.trim() ? '␣' : tok}
-                    </span>
-                  ))}
-                  {hiddenCount > 0 && (
-                    <span className="pp-chip is-more" title={`其余 ${hiddenCount} 段未展开`}>
-                      +{hiddenCount}
-                    </span>
-                  )}
-                </div>
-              </section>
-
-              {/* 底部执行区：范围与操作正交分层（M3 分段按钮 + 描边并列操作 + 填充主操作 + 低层级工具条） */}
-              <footer className="pp-footer">
-                <div className="pp-exec-row">
-                  <div className="pp-scope-group">
-                    <span className="pp-scope-lbl">范围</span>
-                    <Segmented<ActionScope>
-                      label="作用范围"
-                      size="sm"
-                      value={effectiveScope}
-                      onChange={setScope}
-                      options={[
-                        { value: 'line', label: '当前行', disabled: !selectedLine },
-                        { value: 'branch', label: `整个来源 (${state.lines.length})`, disabled: !hasLines },
-                      ]}
-                    />
-                  </div>
-                  <div className="pp-action-group" role="group" aria-label="执行操作">
-                    <Button
-                      variant="outlined"
-                      size="sm"
-                      className="pp-peer-btn"
-                      aria-label={`对${scopeDesc}仅切分`}
-                      isDisabled={!canRunScope || !canResplit}
-                      onPress={() => {
-                        close();
-                        onSplitOnly(effectiveScope);
-                      }}
-                    >
-                      仅切分
-                    </Button>
-                    <Button
-                      variant="outlined"
-                      size="sm"
-                      className="pp-peer-btn"
-                      aria-label={`对${scopeDesc}仅注音`}
-                      isDisabled={!canRunScope || !canRuby}
-                      onPress={() => {
-                        close();
-                        onFuriganaOnly(effectiveScope);
-                      }}
-                    >
-                      仅注音
-                    </Button>
-                    <Button
-                      variant="filled"
-                      size="sm"
-                      icon="wand_stars"
-                      aria-label={`对${scopeDesc}切分并注音`}
-                      isDisabled={!canRunScope || (!canResplit && !canRuby)}
-                      onPress={() => {
-                        close();
-                        onPrepare(effectiveScope);
-                      }}
-                    >
-                      切分并注音
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="pp-util-row">
-                  <span className="pp-util-lbl">高级重切</span>
-                  <div className="pp-util-actions">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="call_split"
-                      isDisabled={!selectedLine || !canResplit}
-                      onPress={() => {
-                        close();
-                        onResplitLine();
-                      }}
-                    >
-                      手动重切当前行…
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="tune"
-                      isDisabled={!hasLines || !canResplitBranch}
-                      onPress={() => {
-                        close();
-                        onResplitBranch();
-                      }}
-                    >
-                      按规则重切整个来源…
-                    </Button>
-                  </div>
-                </div>
-              </footer>
-            </>
+            <PhoneticsPanel {...props} scope={scope} action={action} setScope={setScope} setAction={setAction} close={close} />
           )}
         </AriaDialog>
       </Popover>
     </DialogTrigger>
+  );
+}
+
+function PhoneticsPanel(props: PopoverProps & {
+  scope: PhoneticsScope;
+  action: PhoneticsAction;
+  setScope: (scope: PhoneticsScope) => void;
+  setAction: (action: PhoneticsAction) => void;
+  close: () => void;
+}) {
+  const { session, scope, action, setScope, setAction, close, prefs, languages, onUpdatePrefs, onLanguage } = props;
+  // 工具栏在同句打拍时复用摘要。只有这个展开的面板订阅完整的歌词、修订和选区。
+  const { state, syncing, behind, stale, refresh } = usePhoneticsTarget(session);
+  const { branchName, selectedIndex, selectedLine, lineIndex, plan, preview, loading, failed, retry } =
+    usePhoneticsPreview(state, scope, action, props, !syncing && !behind);
+  const [rightTab, setRightTab] = useState<RightTab>('options');
+  const submitting = useRef(false);
+  const canResplit = session.supportsCommand('lyrics.resplitLine');
+  const canRuby = session.supportsCommand('lyrics.setRubySegments');
+  const supported = action === 'split' ? canResplit : canRuby && (canResplit || (action === 'furigana' && !plan.resplitSegments));
+  const readOnly = state.summary.isReadOnly;
+  const lineName = selectedLine ? `第 ${selectedIndex + 1} 句` : '本句';
+  const shortName = shortBranchName(branchName);
+  const branchLabel = `${shortName} ${state.lines.length} 行`;
+  const targetRows = preview?.targetLineIds.length ?? state.lines.length;
+  const rowLabel = targetRows === state.lines.length ? branchLabel : `${shortName} ${targetRows} 行（跳过空行）`;
+  const actionLabel = PREVIEW_ACTIONS.find((item) => item.value === action)!.label;
+  const submitLabel = scope === 'branch' ? `${actionLabel} · ${rowLabel}`
+    : action === 'furigana' ? `仅给${lineName}注音`
+    : action === 'split' ? `仅切分${lineName}` : `切分并注音 · ${lineName}`;
+  const heading = lineIndex < 0
+    ? scope === 'line' ? '示例预览（未选择句子）' : '示例预览（当前歌词轨为空）'
+    : scope === 'branch' ? `第 ${lineIndex + 1} 句预览（仅统计本句）` : `${lineName}预览`;
+  const missing = plan.missingDictionaries.map((kind) => kind === 'japanese' ? '日语词典 NAIST-jdic' : '英文词典 CMUdict');
+  const missingLabel = missing.length ? `缺少${missing.join('、')}。歌词未改动，安装后点「返回预览」继续。` : undefined;
+  const dictionaryUse = plan.missingDictionaries.map((kind) => kind === 'japanese' ? '日语汉字注音' : '英文音节切分').join('、');
+  const blocked = props.busy || syncing || readOnly || stale || !supported || !preview || props.mode === 'quickEdit';
+  const activePreset = detectSingingPreset(prefs.singing);
+  const enabledRuleCount = Object.values(prefs.singing).filter(Boolean).length;
+  const overrideCount = [
+    selectedLine && languages[`line:${state.branchId}:${selectedLine.id}`], languages[`branch:${state.branchId}`], languages.project,
+  ].filter(Boolean).length;
+  const note = readOnly ? '只读工程，可预览，不能写入。'
+    : syncing ? '正在同步歌词，请稍候。'
+    : behind ? '未能同步到最新歌词，请更新预览。'
+    : stale ? '歌词或选区已变化，请更新预览。'
+    : failed ? '分析失败，歌词未改动。'
+    : loading ? '正在分析本句…'
+    : !supported ? '当前连接不支持此操作。'
+    : !preview ? scope === 'line' ? '请重新选择有文字的句子。' : '这条轨道还没有歌词。'
+    : missingLabel ? `词典用于${dictionaryUse}。`
+    : scope === 'branch' ? '整轨可能分批写入，需要分次撤销。'
+    : action !== 'split' && plan.resplitSegments ? '调整切点和写入注音可能需要分次撤销。'
+    : plan.conflicts.some((conflict) => conflict.reason !== 'timed-ruby') ? '应用后点「查看冲突」可确认替换读音。'
+    : '保留已有时间和冲突读音。';
+
+  const apply = () => {
+    if (!preview || blocked || submitting.current) return;
+    submitting.current = true;
+    close();
+    props.onApply(preview);
+  };
+
+  return (
+    <>
+      <header className="pp-head">
+        <Heading slot="title" className="pp-title">切分与注音</Heading>
+        <Button size="sm" variant="text" onPress={() => { close(); props.onOpenDictManager(); }}>
+          词典与自定义读音
+        </Button>
+        <IconButton icon="close" size="sm" label="关闭切分与注音" onPress={close} />
+      </header>
+
+      <div className="pp-scroll">
+        <div className="pp-target">
+          <span className="pp-scope-lbl" title={branchName}>范围</span>
+          <Segmented<PhoneticsScope>
+            label={shortName === branchName ? '作用范围' : `作用范围 · ${branchName}`}
+            size="sm"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: 'branch', label: branchLabel, disabled: !state.lines.length },
+              { value: 'line', label: lineName, disabled: !selectedLine },
+            ]}
+          />
+          <span className="pp-scope-lbl">操作</span>
+          <Segmented<PhoneticsAction>
+            label="预览与执行操作"
+            size="sm"
+            value={action}
+            onChange={setAction}
+            options={PREVIEW_ACTIONS}
+          />
+        </div>
+
+        {syncing || behind || loading || failed ? (
+          <section className="pp-preview" aria-busy={syncing || !!loading}>
+            <strong>{syncing || behind ? '歌词预览' : heading}</strong>
+            <span>{syncing ? '正在读取最新歌词…'
+              : behind ? '当前歌词版本已变化，更新后可查看切点和读音。'
+              : loading ? '正在分析切点和读音…' : '无法生成预览，请重新分析或检查本地词典。'}</span>
+          </section>
+        ) : (
+          <PhoneticsPlanPreview
+            key={JSON.stringify([plan.snapshot.lineId, plan.snapshot.text, action])}
+            plan={plan}
+            heading={heading}
+            missingDictLabel={missingLabel}
+          />
+        )}
+
+        <details
+          className="pp-advanced"
+          onToggle={(event) => {
+            const section = event.currentTarget;
+            const viewport = section.parentElement;
+            if (!section.open || !viewport) return;
+            // 小窗口里 summary 可能刚好位于滚动区底端。展开后让第一组可操作项进入视口。
+            const sectionRect = section.getBoundingClientRect();
+            const viewportRect = viewport.getBoundingClientRect();
+            if (sectionRect.top > viewportRect.bottom - 140) {
+              viewport.scrollTop += sectionRect.top - viewportRect.top;
+            }
+          }}
+        >
+          <summary>
+            <Icon name="chevron_right" />
+            高级选项
+            <span>{PRESET_LIST.find((preset) => preset.id === activePreset)?.label ?? '自定义细则'} · 语言与分拍 · 手动重切</span>
+          </summary>
+          <div className="pp-body">
+            <section className="pp-col-presets" aria-label="分拍方案">
+              <div className="pp-sec-head">
+                <span className="pp-sec-title">分拍方案</span>
+              </div>
+              <RadioGroup<SingingPresetId>
+                label="日语分拍预设"
+                hideLabel
+                className="pp-presets"
+                variant="card"
+                value={activePreset}
+                onChange={(id) => {
+                  if (id !== 'custom') onUpdatePrefs({ groupKana: id !== 'mora', singing: { ...SINGING_PRESETS[id] } });
+                }}
+                options={PRESET_LIST.map((preset) => ({
+                  value: preset.id,
+                  label: preset.label + (preset.badge ? ` · ${preset.badge}` : ''),
+                  description: <>{preset.desc}<span className="pp-preset-ex" lang="ja">{preset.example}</span></>,
+                }))}
+              />
+            </section>
+            <section className="pp-col-options" aria-label="细则与语言选项">
+              <Tabs<RightTab>
+                label="切分与语言设置页签"
+                variant="line"
+                className="pp-tabs"
+                panelClassName="pp-tab-body"
+                value={rightTab}
+                onChange={setRightTab}
+                options={[
+                  {
+                    value: 'options',
+                    label: '选项与语言',
+                    badge: overrideCount > 0 ? overrideCount : undefined,
+                  },
+                  {
+                    value: 'rules',
+                    label: '日语合拍细则',
+                    badge: `${enabledRuleCount}/7`,
+                  },
+                ]}
+              >
+                {(tab) =>
+                  tab === 'options' ? (
+                    <div className="pp-options-pane">
+                      <div className="pp-toggles">
+                        <div className="pp-toggle-item">
+                          <Switch
+                            label="假名正文按规则合拍"
+                            checked={prefs.groupKana}
+                            onChange={(groupKana) => onUpdatePrefs({ groupKana })}
+                          />
+                          <span className="pp-helper">
+                            {prefs.groupKana
+                              ? '正文假名与注音共用合拍细则'
+                              : '正文逐字切分，合拍细则仅用于注音'}
+                          </span>
+                        </div>
+                        <div className="pp-toggle-item">
+                          <Switch
+                            label="英文按音节切分"
+                            checked={prefs.englishSyllables}
+                            onChange={(englishSyllables) => onUpdatePrefs({ englishSyllables })}
+                          />
+                          <span className="pp-helper">beautiful → beau | ti | ful（需 CMUdict）</span>
+                        </div>
+                      </div>
+
+                      <div className="pp-lang-box">
+                        <div className="pp-lang-head">
+                          <span className="pp-sec-title">语言识别覆盖</span>
+                          <span className="pp-sec-sub">{plan.languageAnalysis.summary.effectiveReason}</span>
+                        </div>
+                        <div className="pp-lang-selects">
+                          {(
+                            [
+                              ...(selectedLine ? [[`line:${state.branchId}:${selectedLine.id}`, '本句'] as const] : []),
+                              [`branch:${state.branchId}`, '当前轨'] as const,
+                              ['project', '整个工程'] as const,
+                            ] as const
+                          ).map(([key, label]) => (
+                            <Select<Language>
+                              key={key}
+                              size="sm"
+                              label={label}
+                              labelPlacement="side"
+                              value={languages[key] ?? 'auto'}
+                              options={LANGUAGE_OPTIONS}
+                              onChange={(v) => onLanguage(key, v)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pp-rules-list">
+                      {RULE_ITEMS.map((item) => (
+                        <div key={item.key} className="pp-rule-row">
+                          <Switch
+                            label={item.label}
+                            checked={prefs.singing[item.key]}
+                            onChange={(v) => onUpdatePrefs({ singing: { ...prefs.singing, [item.key]: v } })}
+                          />
+                          <span className="pp-rule-ex" lang="ja">
+                            {item.example}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                }
+              </Tabs>
+            </section>
+          </div>
+          <div className="pp-util-row">
+            <span className="pp-util-lbl">手动重切</span>
+            <Button
+              variant="ghost" size="sm" icon="call_split"
+              isDisabled={readOnly || stale || syncing || !selectedLine || !canResplit}
+              onPress={() => { close(); props.onResplitLine(); }}
+            >
+              重切{lineName}…
+            </Button>
+            <Button
+              variant="ghost" size="sm" icon="tune"
+              isDisabled={readOnly || stale || syncing || !state.lines.length || !session.supportsCommand('lyrics.resplitBranch')}
+              onPress={() => { close(); props.onResplitBranch(); }}
+            >
+              按规则重切 · {branchLabel}…
+            </Button>
+          </div>
+        </details>
+      </div>
+
+      <footer className="pp-footer">
+        <span className="pp-helper" role="status">{note}</span>
+        <div className="pp-action-group" title={scope === 'branch' && shortName !== branchName ? branchName : undefined}>
+          {stale ? (
+            <Button variant="tonal" isDisabled={syncing} onPress={refresh}>更新预览</Button>
+          ) : failed ? (
+            <Button variant="tonal" onPress={retry}>重新分析</Button>
+          ) : (
+            <Button variant="filled" icon="wand_stars" isDisabled={blocked} onPress={apply}>
+              {missingLabel && preview ? '准备词典…' : submitLabel}
+            </Button>
+          )}
+        </div>
+      </footer>
+    </>
   );
 }

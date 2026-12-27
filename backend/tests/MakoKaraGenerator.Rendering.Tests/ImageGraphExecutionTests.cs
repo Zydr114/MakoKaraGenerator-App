@@ -28,8 +28,9 @@ public sealed class ImageGraphExecutionTests
         public Surface(SKColor color, ShaderSurfaceKind kind = ShaderSurfaceKind.Color, GraphRect? bounds = null, double density = 1, double densityY = 0, Action<SKCanvas>? draw = null)
         {
             var rect = bounds ?? new GraphRect(0, 0, 16, 16); double dy = densityY == 0 ? density : densityY;
-            using var srgb = SKColorSpace.CreateSrgb();
-            _surface = SKSurface.Create(new SKImageInfo((int)Math.Round(rect.Width * density), (int)Math.Round(rect.Height * dy), SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+            using var colorSpace = kind == ShaderSurfaceKind.Color ? SKColorSpace.CreateSrgbLinear() : SKColorSpace.CreateSrgb();
+            SKColorType colorType = kind == ShaderSurfaceKind.Color ? SKColorType.RgbaF16 : SKColorType.Bgra8888;
+            _surface = SKSurface.Create(new SKImageInfo((int)Math.Round(rect.Width * density), (int)Math.Round(rect.Height * dy), colorType, SKAlphaType.Premul, colorSpace));
             var canvas = _surface.Canvas; canvas.ClipRect(new(0, 0, _surface.Canvas.DeviceClipBounds.Width, _surface.Canvas.DeviceClipBounds.Height)); canvas.Clear(color);
             canvas.Scale((float)density, (float)dy); canvas.Translate((float)-rect.Left, (float)-rect.Top); draw?.Invoke(canvas);
             _image = _surface.Snapshot(); Value = SkiaGraphSurface.Borrow(_image, new(rect, GraphCoordinateSpace.Canvas, SceneMatrix.Identity, density, dy), kind);
@@ -60,6 +61,13 @@ public sealed class ImageGraphExecutionTests
         => new("effects/test.sksl", source, ShaderProgramDefinition.RasterProfile, uniforms ?? [], children ?? []);
 
     [Fact]
+    public void 线性F16预乘表面转换到sRGB时保留alpha()
+    {
+        using var surface = new Surface(new(255, 0, 0, 128));
+        Assert.InRange(Pixel(surface.Value, 8, 8).Alpha, (byte)127, (byte)129);
+    }
+
+    [Fact]
     public void 真实shader读取时间画布参数颜色布尔与数组字面量()
     {
         var source = Program("""
@@ -75,16 +83,19 @@ public sealed class ImageGraphExecutionTests
             [new EffectParameterConstraint.Number("amount", 0, 1), new EffectParameterConstraint.Toggle("enabled"), new EffectParameterConstraint.Color("tint")], [new("source", source)]);
         var parameters = new ParameterValues([new("amount", new ParameterValue.Number(.5)), new("enabled", new ParameterValue.Toggle(true)), new("tint", new ParameterValue.Color(new(1, 0, 0, .5)))]);
         using var result = graph.Execute(Frame(parameters: parameters, timeUs: 500_000), new Dictionary<string, SkiaGraphInput>());
-        var pixel = Pixel(result.Output, 8, 8); Assert.InRange(pixel.Red, (byte)63, (byte)65); Assert.InRange(pixel.Alpha, (byte)127, (byte)129);
+        var pixel = Pixel(result.Output, 8, 8); Assert.InRange(pixel.Red, (byte)134, (byte)136); Assert.InRange(pixel.Alpha, (byte)127, (byte)129);
     }
 
     [Fact]
-    public void shader非预乘产物明确失败且后续求值仍可执行()
+    public void 线性发光允许超白并拒绝负值且后续求值仍可执行()
     {
         var shader = new ImageGraphNode.RuntimeShader("ink", "source", ShaderSurfaceKind.Color, [], [], Bounds());
         using var graph = Compile(Definition([shader], GraphReference.Node("ink"), inputs: []), programs: [new("source", Program("half4 main(float2 p) { return half4(1, 0, 0, .25); }"))]);
-        Assert.Equal("GraphColorNotPremultiplied", Code(() => graph.Execute(Frame(), new Dictionary<string, SkiaGraphInput>())));
-        Assert.Equal("GraphColorNotPremultiplied", Code(() => graph.Execute(Frame(timeUs: 500_000), new Dictionary<string, SkiaGraphInput>())));
+        using var glow = graph.Execute(Frame(), new Dictionary<string, SkiaGraphInput>());
+        byte[] glowing = Bytes(glow.Output);
+        Assert.True(glowing[2] > glowing[3], "线性 RGB 大于 alpha 的超白发光值应保留。");
+        using var invalid = Compile(Definition([shader], GraphReference.Node("ink"), inputs: []), programs: [new("source", Program("half4 main(float2 p) { return half4(-.1, 0, 0, .25); }"))]);
+        Assert.Equal("GraphLinearColorInvalid", Code(() => invalid.Execute(Frame(), new Dictionary<string, SkiaGraphInput>())));
         using var good = Compile(Definition([shader], GraphReference.Node("ink"), inputs: []), programs: [new("source", Program("half4 main(float2 p) { return half4(.25, 0, 0, .25); }"))]);
         using var result = good.Execute(Frame(), new Dictionary<string, SkiaGraphInput>());
         byte[] bytes = Bytes(result.Output); Assert.InRange(bytes[2], (byte)63, (byte)65); Assert.InRange(bytes[3], (byte)63, (byte)65);
@@ -126,9 +137,9 @@ public sealed class ImageGraphExecutionTests
         using var graph = Compile(definition); using var result = graph.Execute(Frame(), Inputs(("target", color, GraphInputSource.TargetColor), ("coverage", coverage, GraphInputSource.GlyphCoverage)));
         Assert.InRange(Pixel(result.Output, 8, 8).Alpha, (byte)127, (byte)129);
         using var composite = graph.Composite(result, below.Value);
-        var pixel = Pixel(composite, 8, 8); Assert.InRange(pixel.Red, (byte)127, (byte)129); Assert.InRange(pixel.Blue, (byte)126, (byte)128); Assert.Equal(255, pixel.Alpha);
+        var pixel = Pixel(composite, 8, 8); Assert.InRange(pixel.Red, (byte)187, (byte)189); Assert.InRange(pixel.Blue, (byte)187, (byte)189); Assert.Equal(255, pixel.Alpha);
         using var half = graph.Composite(result, below.Value, .5); var halfPixel = Pixel(half, 8, 8);
-        Assert.InRange(halfPixel.Red, (byte)63, (byte)65); Assert.InRange(halfPixel.Blue, (byte)190, (byte)192);
+        Assert.InRange(halfPixel.Red, (byte)136, (byte)138); Assert.InRange(halfPixel.Blue, (byte)224, (byte)226);
     }
 
     [Theory]
@@ -247,7 +258,7 @@ public sealed class ImageGraphExecutionTests
     public void 合成预算按真实输入身份去重()
     {
         using var target = new Surface(SKColors.Red);
-        using var graph = Compile(Definition([], GraphReference.Input("target")), budget: GraphExecutionBudget.Default with { MaximumSurfaces = 2, MaximumBytes = 2048 });
+        using var graph = Compile(Definition([], GraphReference.Input("target")), budget: GraphExecutionBudget.Default with { MaximumSurfaces = 2, MaximumBytes = 4096 });
         using var result = graph.Execute(Frame(), Inputs(("target", target, GraphInputSource.TargetColor)));
         using var composite = graph.Composite(result, target.Value);
         Assert.Equal(SKColors.Red, Pixel(composite, 8, 8)); Assert.Equal(SKColors.Red, Pixel(target.Value, 8, 8));
@@ -257,12 +268,12 @@ public sealed class ImageGraphExecutionTests
     public void 最后使用后释放中间图保留最终产物且同帧可重绘()
     {
         var nodes = Enumerable.Range(0, 12).Select(index => new ImageGraphNode.Transform("n" + index, index == 0 ? GraphReference.Input("target") : GraphReference.Node("n" + (index - 1)), SceneMatrix.Identity, new(0, 0, 16, 16), Bounds())).ToArray();
-        using var target = new Surface(SKColors.Red); using var graph = Compile(Definition(nodes, GraphReference.Node("n11")), budget: GraphExecutionBudget.Default with { MaximumSurfaces = 3, MaximumBytes = 3072 });
-        using ImageSurfaceBudgetSession budget = new(new() { MaximumSurfaces = 4, MaximumBytes = 4096 }); using var shared = budget.BeginFrame();
+        using var target = new Surface(SKColors.Red); using var graph = Compile(Definition(nodes, GraphReference.Node("n11")), budget: GraphExecutionBudget.Default with { MaximumSurfaces = 3, MaximumBytes = 6144 });
+        using ImageSurfaceBudgetSession budget = new(new() { MaximumSurfaces = 4, MaximumBytes = 8192 }); using var shared = budget.BeginFrame();
         using var a = graph.Execute(Frame(), Inputs(("target", target, GraphInputSource.TargetColor)), shared);
         using var b = graph.Execute(Frame(), Inputs(("target", target, GraphInputSource.TargetColor)), shared);
-        Assert.Equal(3, a.PeakSurfaces); Assert.Equal(3072, a.PeakBytes); Assert.Equal(Bytes(a.Output), Bytes(b.Output));
-        Assert.Equal(4, shared.Usage.PeakSurfaces); Assert.Equal(4096, budget.Usage.PeakBytes); Assert.Equal(2, budget.Usage.ActiveSurfaces);
+        Assert.Equal(3, a.PeakSurfaces); Assert.Equal(6144, a.PeakBytes); Assert.Equal(Bytes(a.Output), Bytes(b.Output));
+        Assert.Equal(4, shared.Usage.PeakSurfaces); Assert.Equal(8192, budget.Usage.PeakBytes); Assert.Equal(2, budget.Usage.ActiveSurfaces);
         graph.Dispose(); Assert.Equal(SKColors.Red, Pixel(a.Output, 8, 8)); Assert.Equal(SKColors.Red, Pixel(target.Value, 8, 8));
     }
 

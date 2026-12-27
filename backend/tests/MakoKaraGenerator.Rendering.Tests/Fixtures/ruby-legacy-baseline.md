@@ -2,6 +2,10 @@
 
 `ruby-legacy-baseline.json` 是 P5 的固定比较输入，不在测试运行时生成。
 
+SDK v2.1 P0 将内部合成切换为线性预乘 RGBA16F 后，使用同一 CPU 探针更新了
+36 帧的 BGRA 和 PNG 哈希。逐项对照确认基础字、注音几何与绘制单元身份均未变化。
+下文保留最初建立基线时的来源记录。
+
 - 旧绘制来源：`39e4586^:src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.Ruby.cs`。
 - Git blob：`490719d70c6542ff8b0b7e3b32f1724fe70d7851`。
 - 旧文件 SHA-256：`576a84e334766cd686c86747bd04fabe18567cb693f315a37f85a02f27806ce3`。

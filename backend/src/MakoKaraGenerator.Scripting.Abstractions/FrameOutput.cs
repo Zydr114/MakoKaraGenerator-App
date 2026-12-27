@@ -46,6 +46,7 @@ public sealed record GroupOpacity(GroupTarget Target, double Factor);
 /// <summary>一次纯求值的不可变输出；不会把可变对象交给渲染器。</summary>
 public sealed partial record FrameOutput
 {
+    internal ImmutableArray<V2.TextWrite> TextWrites { get; init; } = [];
     /// <summary>已经按调用次序组合的元素族变换。</summary>
     public ImmutableArray<TokenFamilyTransform> TokenTransforms { get; init; } = [];
     /// <summary>按目标及调用顺序固定的外观输出；没有可写源样式。</summary>
@@ -60,6 +61,10 @@ public sealed partial record FrameOutput
     public ImmutableArray<GroupTransform> GroupTransforms { get; init; } = [];
     /// <summary>组共同透明度的有限非负乘数；宿主最终校验并隔离合成。</summary>
     public ImmutableArray<GroupOpacity> GroupOpacities { get; init; } = [];
+    /// <summary>按求值顺序保留的独立临时辉光贡献。</summary>
+    public ImmutableArray<V2.TextWrite.TransientGlow> TransientGlows { get; init; } = [];
+    /// <summary>按求值顺序保留的独立临时阴影贡献。</summary>
+    public ImmutableArray<V2.TextWrite.TransientShadow> TransientShadows { get; init; } = [];
     /// <summary>每目标最后一次绑定；不同实例由宿主保留各自输出并串接。</summary>
     public ImmutableArray<ImageEffectBinding> ImageEffects { get; init; } = [];
 }

@@ -24,6 +24,23 @@ public sealed class V2ParticleSdkContractTests
     }
 
     [Fact]
+    public void Declare后的GlowSlot必须唯一属于当前实例并有临时辉光能力()
+    {
+        var source = Source();
+        var slot = source.GlowSlot("entrance", 18, 4);
+        var data = new Data { GlowSlots = [slot] };
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() =>
+            PreparedEffectDeclaration.Validate(data, source, Capabilities, [], [])).Code);
+        PreparedEffectDeclaration.Validate(data, source, Capabilities.Add(CapabilityNames.StyleGlowTransient), [], []);
+        Assert.Equal("InvalidGlowSlot", Assert.Throws<EffectOutputException>(() =>
+            PreparedEffectDeclaration.Validate(data with { GlowSlots = [slot, slot] }, source,
+                Capabilities.Add(CapabilityNames.StyleGlowTransient), [], [])).Code);
+        Assert.Equal("InvalidGlowSlot", Assert.Throws<EffectOutputException>(() =>
+            PreparedEffectDeclaration.Validate(data with { GlowSlots = [new GlowSlot(new("foreign"), "other", 1, 1)] }, source,
+                Capabilities.Add(CapabilityNames.StyleGlowTransient), [], [])).Code);
+    }
+
+    [Fact]
     public void 零率保留启用窗且声明允许未使用的清单发射器()
     {
         var plan = Plan() with { Rate = new([new(new(0, 100), 0, 0), new(new(100, 200), 0, 10)], [new(0, 200)]) };

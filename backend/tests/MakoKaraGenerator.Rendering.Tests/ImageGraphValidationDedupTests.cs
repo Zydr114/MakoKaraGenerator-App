@@ -212,7 +212,7 @@ public sealed class ImageGraphValidationDedupTests
     {
         using var device = new CountingDevice();
         using var good = Graph(device, shader: "half4 main(float2 p) { return half4(.25,0,0,.25); }");
-        using var bad = Graph(device, shader: "half4 main(float2 p) { return p.x < 1 && p.y < 1 ? half4(1,0,0,.25) : half4(.25,0,0,.25); }");
+        using var bad = Graph(device, shader: "half4 main(float2 p) { return p.x < 1 && p.y < 1 ? half4(-1,0,0,.25) : half4(.25,0,0,.25); }");
         using var first = good.Execute(Frame, new Dictionary<string, SkiaGraphInput>());
         using var alias = first.Output.BorrowAs(ShaderSurfaceKind.Color);
         using var consumer = Graph(device);
@@ -221,7 +221,7 @@ public sealed class ImageGraphValidationDedupTests
         for (int attempt = 0; attempt < 2; attempt++)
         {
             var error = Failure(() => bad.Execute(Frame, new Dictionary<string, SkiaGraphInput>()));
-            Assert.Equal("GraphColorNotPremultiplied", error.Code);
+            Assert.Equal("GraphLinearColorInvalid", error.Code);
             Assert.Equal("output", error.Field);
         }
         Assert.Equal(3, device.ImageReads);

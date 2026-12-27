@@ -8,14 +8,18 @@ namespace MakoKaraGenerator.Media;
 public sealed class SharedVideoFrameProvider : IVideoFrameProvider
 {
     private readonly IVideoFrameProvider _inner;
+    private readonly bool _ownsInner;
     private readonly Dictionary<string, SharedSource> _sources = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly Lock _gate = new();
     private bool _disposed;
 
-    /// <summary>Creates a shared cache and takes ownership of the wrapped provider.</summary>
-    public SharedVideoFrameProvider(IVideoFrameProvider inner)
-        => _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+    /// <summary>Creates a shared cache around <paramref name="inner"/>.</summary>
+    public SharedVideoFrameProvider(IVideoFrameProvider inner, bool ownsInner = true)
+    {
+        _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+        _ownsInner = ownsInner;
+    }
 
     /// <inheritdoc/>
     public IVideoFrameSource? Open(string path, out string? failureReason)
@@ -56,7 +60,7 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
                 catch (Exception error) { failures.Add(error); }
             }
             _sources.Clear();
-            _inner.Dispose();
+            if (_ownsInner) _inner.Dispose();
             if (failures.Count != 0) throw new AggregateException(failures);
         }
     }

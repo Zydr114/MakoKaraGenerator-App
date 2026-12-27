@@ -98,7 +98,7 @@
   border-radius: var(--radius-field);
   background: transparent;
   color: var(--on-surface-variant);
-  font: 500 12px / 1 var(--font);
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font);
   cursor: pointer;
 }
 
@@ -111,7 +111,7 @@
   border-color: var(--primary);
   background: var(--primary-container);
   color: var(--on-primary-container);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .lt-links {
@@ -131,7 +131,7 @@
   border-radius: 999px;
   background: var(--surface-high);
   color: var(--on-surface);
-  font: 500 12px / 1 var(--font);
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font);
   cursor: pointer;
   outline: none;
 }
@@ -176,6 +176,11 @@
   position: relative;
 }
 
+.lyrics-stage-shell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .lyrics-stage-scroll {
   position: relative;
   flex: 1 1 auto;
@@ -207,7 +212,7 @@
 .stage-empty h3 {
   margin: 4px 0 0;
   font-size: var(--fs-title);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .stage-empty p {
@@ -224,6 +229,16 @@
   gap: 32px;
 }
 
+/* 保持当前拍居中。舞台放得下上下文时，给相邻行的时间和状态留出底边。 */
+.mode-timing .lyrics-stage-scroll {
+  container: timing-scroll / size;
+}
+@container timing-scroll (min-height: 320px) {
+  .stage-track {
+    gap: clamp(4px, 50cqh - 168px, 32px);
+  }
+}
+
 /* 无卡片、无边框通透行容器：纯靠颜色/透明度、字号与字重区分上下文 */
 .stage-line {
   position: relative;
@@ -237,7 +252,18 @@
   background: transparent;
   box-shadow: none;
   opacity: 0.58;
-  transition: opacity 0.14s ease;
+  transition: opacity var(--dur-base) ease;
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 122px;
+}
+
+.stage-line.is-selected,
+.stage-line.has-open-beat-line,
+.stage-line[data-singing='1'],
+.stage-line.is-marked,
+.stage-line.is-inline-editing {
+  content-visibility: visible;
 }
 
 .stage-line[data-rel='past'] {
@@ -275,19 +301,19 @@
 }
 
 .slg-num {
-  font: 600 13px / 1 var(--font-mono);
+  font: var(--fw-semibold) var(--fs) / 1 var(--font-mono);
   color: var(--stage-ink3);
 }
 
 .stage-line.is-selected .slg-num,
 .stage-line.has-open-beat-line .slg-num,
 .stage-line[data-singing='1'] .slg-num {
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 
 .slg-time {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--stage-ink3);
 }
 
@@ -318,7 +344,7 @@
 }
 
 .slg-edit-btn:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  background-image: var(--hover);
 }
 
 .slg-edit-btn .ic {
@@ -335,7 +361,7 @@
 
 .stage-empty-line {
   padding: 14px 4px;
-  font-size: 20px;
+  font-size: var(--fs-dialog);
 }
 
 /* 词元三层排版（大字号 + 宽字距，兼顾含 Ruby 日文歌词） */
@@ -357,7 +383,7 @@
   align-items: center;
   justify-content: flex-end;
   border-radius: 10px;
-  transition: background-color 0.08s ease;
+  transition: background-color var(--dur-fast) ease;
 }
 
 .stage-tok.kind-content {
@@ -366,14 +392,14 @@
 }
 
 /* 相邻拉丁词元之间没有歌词空白时，打轴模式连写自然，编辑模式显示淡虚线以显露音节切点。 */
-.stage-tok.is-latin:has(+ .stage-tok.is-latin) {
+.stage-tok.is-latin.has-next-latin {
   padding-right: 0;
   margin-right: -8px;
 }
 .stage-tok.is-latin + .stage-tok.is-latin { padding-left: 0; }
 .stage-tok.is-latin .st-base { letter-spacing: 0; }
 
-.lyrics-stage-shell.mode-edit .stage-tok.is-latin:has(+ .stage-tok.is-latin) {
+.lyrics-stage-shell.mode-edit .stage-tok.is-latin.has-next-latin {
   padding-right: 2px;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -413,6 +439,15 @@
 .lyrics-stage-shell.has-open-beat .stage-tok.is-sel:not(.is-open-beat):not(.has-open-rseg) {
   background: color-mix(in srgb, var(--stage-ink) 7%, transparent);
   box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--primary) 32%, transparent);
+}
+
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .stage-tok.is-sel:not(.is-open-beat):not(.has-open-rseg) {
+  background: transparent;
+  box-shadow: none;
+}
+
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .stage-tok.kind-content.is-sel:not(.is-open-beat):not(.has-open-rseg):hover {
+  background: color-mix(in srgb, var(--stage-ink) 7%, transparent);
 }
 
 .stage-tok.in-multi {
@@ -456,7 +491,7 @@
 .stage-tok.kind-ws.is-pause-ws .st-ws-visual {
   color: var(--warn);
   opacity: 0.72;
-  font-size: 14px;
+  font-size: var(--fs-lg);
 }
 
 .stage-tok.kind-punct {
@@ -478,7 +513,7 @@
   margin-bottom: 4px;
   font-size: var(--stage-ctx-ruby-fs);
   line-height: 1.3;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
@@ -486,7 +521,7 @@
 .stage-line.has-open-beat-line .st-ruby,
 .stage-line[data-singing='1'] .st-ruby {
   font-size: var(--stage-ruby-fs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   margin-bottom: 5px;
   gap: 5px;
 }
@@ -499,7 +534,7 @@
   background: linear-gradient(to right, var(--wipe-on) var(--wipe), var(--stage-ink) var(--wipe));
   background-clip: text;
   -webkit-background-clip: text;
-  transition: opacity 0.1s ease, background-color 0.08s ease;
+  transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease;
 }
 
 .st-rseg.is-untimed-seg {
@@ -516,6 +551,15 @@
   box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--primary) 35%, transparent);
 }
 
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .st-rseg.is-sel:not(.is-open-beat) {
+  opacity: 1;
+  box-shadow: none;
+}
+
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .st-rseg.is-untimed-seg.is-sel:not(.is-open-beat) {
+  opacity: 0.48;
+}
+
 .lyrics-stage-shell.has-open-beat .st-rseg.is-open-beat {
   opacity: 1;
   background: linear-gradient(to right, var(--primary) 100%, var(--primary) 100%);
@@ -529,7 +573,7 @@
   --wipe: 0%;
   font-size: var(--stage-ctx-fs);
   line-height: 1.2;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   letter-spacing: 0.06em;
   color: transparent;
   background: linear-gradient(to right, var(--wipe-on) var(--wipe), var(--wipe-off) var(--wipe));
@@ -542,7 +586,7 @@
 .stage-line.has-open-beat-line .st-base,
 .stage-line[data-singing='1'] .st-base {
   font-size: var(--stage-fs);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .stage-tok.kind-content.is-untimed .st-base {
@@ -583,47 +627,70 @@
 }
 
 .st-dot {
-  font-size: 13px;
+  font-size: var(--fs);
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
+/* 让每个拍点正对自己的读音。保留正文自身宽度，避免扫色渐变被整段注音拉长。 */
+@supports (grid-template-columns: subgrid) {
+  .stage-tok.has-beat-columns {
+    display: inline-grid;
+    column-gap: 5px;
+    justify-content: center;
+  }
+
+  .stage-tok.has-beat-columns > :is(.st-ruby, .st-base, .st-dots) {
+    grid-column: 1 / -1;
+  }
+
+  .stage-tok.has-beat-columns > :is(.st-ruby, .st-dots) {
+    display: grid;
+    grid-template-columns: subgrid;
+    column-gap: inherit;
+    justify-items: center;
+  }
+
+  .stage-tok.has-beat-columns > .st-base { justify-self: center; }
+  .stage-tok.has-beat-columns .st-dot { justify-self: stretch; min-height: 16px; }
+}
+
 .st-dot.dot-untimed {
   color: var(--stage-ink3);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 
 .st-dot.dot-timed {
   color: color-mix(in srgb, var(--wipe-on) 78%, var(--stage-ink2));
-  font-size: 14px;
+  font-size: var(--fs-lg);
 }
 
 .st-dot.dot-phrase-hint {
   color: var(--warn);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .st-dot.dot-closed {
   color: var(--ok);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
 }
 
 .st-dot.dot-estimated {
   color: var(--warn);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .st-dot.dot-invalid {
   color: var(--error);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .st-dot.dot-live {
   color: var(--error);
-  font-size: 13px;
+  font-size: var(--fs);
   animation: stage-pulse 0.65s ease-in-out infinite alternate;
 }
 
@@ -654,11 +721,11 @@
   border-radius: 6px;
   color: var(--stage-ink2);
   opacity: 0.62;
-  font-size: 14px;
+  font-size: var(--fs-lg);
   line-height: 1.4;
   cursor: default;
   user-select: none;
-  transition: opacity 0.12s ease, background-color 0.12s ease;
+  transition: opacity var(--dur-base) ease, background-color var(--dur-base) ease;
 }
 
 .stage-ghost:hover {
@@ -672,7 +739,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--stage-line) 75%, transparent);
   color: var(--stage-ink2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-family: var(--font);
 }
 
@@ -684,9 +751,18 @@
 /* 行内原地正文编辑 */
 .stage-inline-editor {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 4px 0;
+}
+
+.sie-message {
+  flex-basis: 100%;
+  color: var(--warn);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .sie-input {
@@ -698,7 +774,7 @@
   border-radius: var(--radius-field);
   background: var(--panel);
   color: var(--on-surface);
-  font: 18px var(--font-ja);
+  font: var(--fs-title) var(--font-ja);
   outline: none;
 }
 
@@ -723,7 +799,7 @@
 }
 
 .sf-lbl {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
 
@@ -732,7 +808,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 600 14px var(--font-ja);
+  font: var(--fw-semibold) var(--fs-lg) var(--font-ja);
 }
 
 .sf-sep {
@@ -754,8 +830,8 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--stage-line) 65%, transparent);
   color: var(--stage-ink);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
@@ -796,7 +872,7 @@
 
 .sf-live-pill b {
   font-family: var(--font-ja);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .sf-hints {
@@ -804,7 +880,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--stage-ink2);
 }
 
@@ -815,7 +891,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--stage-line) 75%, transparent);
   color: var(--stage-ink);
-  font: 600 11px / 1.3 var(--font-mono);
+  font: var(--fw-semibold) var(--fs-xs) / var(--lh-tight) var(--font-mono);
 }
 
 /* ── F2 原地悬浮注音框 ──────────────────────────────────────────── */
@@ -841,7 +917,7 @@
 }
 
 .rip-base {
-  font: 600 17px / 1.2 var(--font-ja);
+  font: var(--fw-semibold) var(--fs-title) / var(--lh-tight) var(--font-ja);
   max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -853,8 +929,8 @@
   border-radius: 999px;
   background: var(--secondary-container);
   color: var(--on-secondary-container);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
 }
 
 .rip-input-row {
@@ -869,7 +945,7 @@
   border-radius: var(--radius-field);
   background: var(--dialog-field, var(--field));
   color: var(--on-surface);
-  font: 15px var(--font-ja);
+  font: var(--fs-lg) var(--font-ja);
   outline: none;
 }
 
@@ -886,7 +962,7 @@
   border-radius: 6px;
   background: var(--primary-container);
   color: var(--on-primary-container);
-  font: 600 13px var(--font-ja);
+  font: var(--fw-semibold) var(--fs) var(--font-ja);
 }
 
 .rip-chip {
@@ -894,11 +970,11 @@
   border-radius: 6px;
   background: var(--surface-high);
   color: var(--on-surface);
-  font: 13px var(--font-ja);
+  font: var(--fs) var(--font-ja);
 }
 
 .rip-preview-hint {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
 }
 
@@ -965,18 +1041,18 @@
   justify-content: flex-end;
   gap: 4px;
   padding-right: 8px;
-  font: 12px / 28px var(--font-mono);
+  font: var(--fs-sm) / 28px var(--font-mono);
   color: var(--outline);
 }
 
 .qe-gline.st-added {
   color: var(--ok);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .qe-gline.st-modified {
   color: var(--warn);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .qe-gmark {
@@ -992,7 +1068,7 @@
   border: 0;
   background: transparent;
   color: var(--on-surface);
-  font: 15px / 28px var(--font-ja);
+  font: var(--fs-lg) / 28px var(--font-ja);
   resize: none;
   outline: none;
   overflow: auto;
@@ -1016,7 +1092,7 @@
   gap: 2px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--outline-variant);
-  font-size: 13px;
+  font-size: var(--fs);
 }
 
 .qe-diff-list {
@@ -1039,7 +1115,7 @@
   border-radius: 8px;
   background: var(--panel);
   border-left: 3px solid var(--outline);
-  font-size: 13px;
+  font-size: var(--fs);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1058,8 +1134,8 @@
 }
 
 .qe-diff-badge {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
 }
 
@@ -1125,14 +1201,14 @@
 }
 
 .dict-meta dt {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
   margin-bottom: 2px;
 }
 
 .dict-meta dd {
   margin: 0;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .dict-actions-row {
@@ -1237,7 +1313,7 @@
 }
 
 .dict-user-surface {
-  font: 600 14px var(--font-ja);
+  font: var(--fw-semibold) var(--fs-lg) var(--font-ja);
 }
 
 .dict-user-segs {
@@ -1250,7 +1326,7 @@
   padding: 1px 6px;
   border-radius: 5px;
   background: var(--panel);
-  font: 13px var(--font-ja);
+  font: var(--fs) var(--font-ja);
 }
 
 .dict-user-note {
@@ -1272,7 +1348,9 @@
 
 .slg-heading { display: inline-flex; align-items: center; gap: 4px; }
 .slg-mark { width: 12px; height: 12px; color: var(--primary); }
-.slg-heading .slg-performer { min-width: 22px; height: 22px; padding: 0 3px; border-radius: 12px; }
+.slg-heading .slg-performer { min-width: var(--target-min); min-height: var(--target-min); height: var(--target-min); padding: 0 3px; border-radius: 12px; }
+.slg-performer:hover:not(:disabled) { background-image: var(--hover); }
+.slg-performer:disabled { opacity: var(--disabled-opacity); cursor: default; pointer-events: none; }
 .slg-unassigned { color: var(--stage-ink3); opacity: .28; }
 .stage-line:hover .slg-unassigned, .slg-performer:focus-visible .slg-unassigned { opacity: 1; }
 .stage-performer-stripe {
@@ -1320,10 +1398,58 @@
 .mode-edit .stage-tokens { gap: 8px 2px; }
 .mode-edit .stage-tok { border-radius: 5px; }
 .mode-edit .stage-tok.kind-content { padding: 5px 3px 6px; }
-.mode-edit .stage-tok.is-latin:has(+ .stage-tok.is-latin) { margin-right: -2px; }
+.mode-edit .stage-tok.is-latin.has-next-latin { margin-right: -2px; }
 .mode-edit .stage-tok:is(.kind-punct, .kind-ws) { padding-bottom: 6px; }
 .mode-edit .stage-line .stage-tok :is(.st-base, .st-rseg) { background: none; color: inherit; }
-.mode-edit .stage-tokens:not(:has(.st-ruby[aria-label])) .st-ruby,
+.mode-edit .stage-tokens:not(.has-ruby) .st-ruby,
 .mode-edit .st-dots { display: none; }
 .mode-edit .st-ruby { margin-bottom: 1px; color: var(--stage-ink2); }
 .mode-edit .stage-inline-editor { user-select: text; }
+
+/* 舞台提示与精确时间区分离，拍点变化不移动编辑控件和时间轴。 */
+.stage-cue {
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 24px);
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+.stage-cue .sf-live-pill {
+  font-size: var(--fs-lg);
+  gap: 9px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 20px;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.stage-cue kbd {
+  font: var(--fw-semibold) var(--fs) var(--font);
+  background: var(--stage-high);
+  color: var(--stage-ink);
+  border: 1px solid var(--stage-line);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.stage-cue .sf-live-pill > b, .stage-cue b {
+  font-size: var(--fs-lg);
+}
+.stage-cue .sf-review-hint {
+  border-inline-start: 1px solid var(--stage-line);
+  padding-inline-start: 10px;
+  font-size: var(--fs);
+  color: var(--stage-ink2);
+}
+.st-dot.dot-next { color: var(--stage-ink); font-size: var(--fs-sm); }
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .dot-next { visibility: hidden; }
+.sf-hints > span { white-space: nowrap; }
+.stage-empty-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.stage-cue .sf-live-pill .btn { font-size: var(--fs); }
+.lyrics-stage-shell.is-auditioning .stage-line.is-selected:not([data-singing='1']) { opacity: .55; }
+.lyrics-stage-shell.is-auditioning .stage-tok.is-sel { background: transparent; box-shadow: none; }
+.lyrics-stage-shell.is-auditioning .dot-next { visibility: hidden; }

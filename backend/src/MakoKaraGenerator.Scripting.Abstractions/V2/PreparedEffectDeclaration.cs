@@ -18,10 +18,20 @@ internal static class PreparedEffectDeclaration
         token.ThrowIfCancellationRequested(); ArgumentNullException.ThrowIfNull(prepared); ArgumentNullException.ThrowIfNull(source);
         if (!source.InstanceId.IsValid || capabilities.IsDefault || emitters.IsDefault || outputs.IsDefault
             || capabilities.Any(string.IsNullOrWhiteSpace) || capabilities.Distinct(StringComparer.Ordinal).Count() != capabilities.Length
-            || prepared.Particles is null || prepared.GeometrySampling is null || prepared.VisualOutputs.IsDefault)
+            || prepared.Particles is null || prepared.GeometrySampling is null || prepared.VisualOutputs.IsDefault || prepared.GlowSlots.IsDefault)
             throw Invalid("固定输入、准备结果或包声明无效。");
         if (emitters.Length > ParticleLimits.MaximumEmitters) throw Budget();
         var packageCapabilities = capabilities.ToImmutableHashSet(StringComparer.Ordinal);
+        if (!source.DeclaredGlows.IsEmpty) RequirePackage(CapabilityNames.StyleGlowTransient);
+        HashSet<string> glowSlotIds = new(StringComparer.Ordinal);
+        foreach (var slot in prepared.GlowSlots)
+        {
+            token.ThrowIfCancellationRequested();
+            if (slot is null || slot.Owner != source.InstanceId || string.IsNullOrWhiteSpace(slot.Id)
+                || !double.IsFinite(slot.MaxBlurPx) || slot.MaxBlurPx < 0 || !double.IsFinite(slot.MaxSpreadPx) || slot.MaxSpreadPx < 0
+                || !glowSlotIds.Add(slot.Id) || source.DeclaredGlows.GetValueOrDefault(slot.Id) != slot)
+                throw new EffectOutputException("InvalidGlowSlot", "辉光槽需要唯一名称、所属当前实例和固定的有限非负外扩范围。");
+        }
         Dictionary<EmitterId, ParticleEmitterDeclaration> manifest = [];
         foreach (var emitter in emitters)
         {
@@ -42,8 +52,8 @@ internal static class PreparedEffectDeclaration
         }
 
         var schedule = prepared.Particles;
-        if (schedule.Continuous.IsDefault || schedule.Bursts.IsDefault) throw Invalid("发射计划不能使用 default 集合。");
-        if ((long)schedule.Continuous.Length + schedule.Bursts.Length > ParticleLimits.MaximumEmitters) throw Budget();
+        if (schedule.Continuous.IsDefault || schedule.Bursts.IsDefault || schedule.Rhythm.IsDefault) throw Invalid("发射计划不能使用 default 集合。");
+        if ((long)schedule.Continuous.Length + schedule.Bursts.Length + schedule.Rhythm.Length > ParticleLimits.MaximumEmitters) throw Budget();
         HashSet<EmitterId> planned = []; Dictionary<EmitterId, (OverlayLayer Layer, ParticleRenderMode Rendering)> renderPolicies = [];
         long rateElements = 0, burstRows = 0;
         foreach (var plan in schedule.Continuous)
@@ -55,6 +65,15 @@ internal static class PreparedEffectDeclaration
                 || plan.Rate.Segments.IsDefault || plan.Rate.EnabledRanges.IsDefault)
                 throw Invalid("连续计划的速率轨、锚点或桥接策略无效。");
             var declaration = RequireEmitter(plan.Id, "cursor", CapabilityNames.ParticlesContinuous);
+            if (!plan.ValidSource) throw Invalid("连续发射源、附着策略和运动空间不兼容。");
+            if (plan.Source is { } geometry)
+            {
+                RequireOutput(new(plan.Id.Value), CapabilityNames.ParticlesSourcesV2);
+                if (plan.Space != ParticleSpace.Canvas || plan.Attachment != Attachment.DetachAtBirth)
+                    RequireOutput(new(plan.Id.Value), CapabilityNames.ParticlesAttachment);
+                if (geometry.IsGlyph)
+                    RequirePackage(geometry.Kind == EmitterSourceKind.SweepInk ? CapabilityNames.SweepInk : CapabilityNames.GeometryOutline);
+            }
             ValidateParticle(plan.Particle, declaration);
             RequireRenderCapability(plan.Id, plan.Particle);
             rateElements += (long)plan.Rate.Segments.Length + plan.Rate.EnabledRanges.Length;
@@ -88,6 +107,17 @@ internal static class PreparedEffectDeclaration
             }
         }
 
+        foreach (var plan in schedule.Rhythm)
+        {
+            token.ThrowIfCancellationRequested();
+            if (plan?.Source is not { IsRhythm: true }) throw Invalid("节奏发射计划需要 AudioBeat 或 AudioOnset。");
+            var declaration = RequireEmitter(plan.Id, "burst", CapabilityNames.ParticlesBurst);
+            RequirePackage(CapabilityNames.AudioRhythm);
+            RequireOutput(new(plan.Id.Value), CapabilityNames.ParticlesSourcesV2);
+            ValidateParticle(plan.Particle, declaration);
+            RequireRenderCapability(plan.Id, plan.Particle);
+        }
+
         HashSet<OutputId> visualIds = [];
         foreach (var output in prepared.VisualOutputs)
         {
@@ -96,6 +126,9 @@ internal static class PreparedEffectDeclaration
                 || !visualIds.Add(output.Id) || manifest.ContainsKey(new EmitterId(output.Id.Value)))
                 throw new EffectOutputException("InvalidVisualDeclaration", "晚期输出需有唯一身份、明确类型和层，不能占用发射器保留身份。");
             RequireOutput(output.Id, VisualCapability(output.Primitive));
+            if (output.IsExtended) RequireOutput(output.Id, CapabilityNames.VisualsLayersExtended);
+            if (output.Texture is { } texture && !source.Resources.Contains(texture))
+                throw new EffectOutputException("InvalidSpriteResource", "网格贴图不属于本实例固定包修订。");
             if (ResourceCapability(output.Resource) is { } resourceCapability) RequireOutput(output.Id, resourceCapability);
         }
         var sampling = prepared.GeometrySampling;
@@ -161,6 +194,12 @@ internal static class PreparedEffectDeclaration
         VisualPrimitiveKind.Dots => CapabilityNames.VisualsDots, VisualPrimitiveKind.Segments => CapabilityNames.VisualsSegments,
         VisualPrimitiveKind.Trails => CapabilityNames.VisualsTrails, VisualPrimitiveKind.Sprites => CapabilityNames.VisualsSprites,
         VisualPrimitiveKind.Paths => CapabilityNames.VisualsPaths,
+        VisualPrimitiveKind.DynamicPath => CapabilityNames.VisualsDynamicPath,
+        VisualPrimitiveKind.Mesh2D => CapabilityNames.VisualsMesh2D,
+        VisualPrimitiveKind.Ribbon => CapabilityNames.VisualsRibbon,
+        VisualPrimitiveKind.Polyline => CapabilityNames.VisualsPolyline,
+        VisualPrimitiveKind.Instances => CapabilityNames.VisualsInstances,
+        VisualPrimitiveKind.TextSurface => CapabilityNames.VisualsTextSurface,
         _ => throw new EffectOutputException("InvalidVisualDeclaration", "未知晚期图元种类。"),
     };
     internal static string? ResourceCapability(VisualResourceKind kind) => kind switch
@@ -172,8 +211,10 @@ internal static class PreparedEffectDeclaration
     };
     internal static bool IsValidVisualDeclaration(VisualOutputDeclaration? output)
         => output is not null && output.Id.IsValid && Enum.IsDefined(output.Primitive) && Enum.IsDefined(output.Layer)
-            && Enum.IsDefined(output.Resource) && (output.Primitive switch
+            && output.ValidPlacement && Enum.IsDefined(output.Resource) && (output.Primitive switch
             {
+                VisualPrimitiveKind.TextSurface => output.Resource == VisualResourceKind.None
+                    && output.Placement is VisualLayer.AboveText or VisualLayer.BehindText,
                 VisualPrimitiveKind.Paths => output.Resource == VisualResourceKind.SvgVector,
                 VisualPrimitiveKind.Sprites => output.Resource is VisualResourceKind.None or VisualResourceKind.SvgAtlas,
                 _ => output.Resource == VisualResourceKind.None,

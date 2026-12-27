@@ -56,7 +56,7 @@ public sealed class VisualOverlayRenderingTests
         using var drawn = renderer.Render(RenderRequest.At(snapshot, output.TimeUs) with { PreparedFrame = output, TransparentBackground = true });
         byte[] expected = basis.PixelMemory.ToArray();
         foreach (var batch in output.DotBatches) expected = OverlayGolden(expected, basis.Width, basis.Height, batch.Dots[0], 1, 1);
-        Assert.Equal(expected, drawn.PixelMemory.ToArray());
+        SkiaTestReadback.AssertComposite(expected, drawn.PixelMemory.ToArray(), 1);
     }
     [Fact]
     public async Task 纯视觉的空输出保持基础帧()

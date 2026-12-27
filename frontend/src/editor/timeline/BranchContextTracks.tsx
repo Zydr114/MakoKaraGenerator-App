@@ -2,7 +2,7 @@
 // 位于主声学舞台下方，固定左侧轨头（DOM），默认全部收起为紧凑行轨（26px），
 // 点击可展开查看并直接编辑独立计时分支的 Token（24px）与 Ruby（18px）；与上方声学舞台共享精确时间坐标。
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { BranchTrackModel, BranchTrackRuby, BranchTrackToken } from '../model/branch-tracks';
 import { TIMING_MODE_TEXT } from '../model/branches';
 import type { FrameRate } from '../model/time';
@@ -62,6 +62,7 @@ type BranchDragTarget =
     };
 
 interface BranchDrag {
+  validateTimeDrag?: (() => boolean) | undefined;
   pointerId: number;
   mode: 'edge' | 'shift';
   targets: BranchDragTarget[];
@@ -149,6 +150,7 @@ function BranchTrackRow(props: {
   snapMode: SnapMode;
   frameRate?: FrameRate | undefined;
   onsetsUs?: Float64Array | undefined;
+  validateTimeDrag?: (() => boolean) | undefined;
   onCommitBranchLine?: ((branchId: string, lineId: string, startUs: number, endUs: number) => void) | undefined;
   onCommitBranchTokens?: ((branchId: string, edits: BranchTokenEdit[]) => void) | undefined;
   onCommitBranchRuby?: ((branchId: string, edits: BranchRubyEdit[]) => void) | undefined;
@@ -468,7 +470,7 @@ function BranchTrackRow(props: {
       dragRef.current = null;
       const p = propsRef.current;
 
-      if (commit && drag.moved) {
+      if (commit && drag.moved && drag.currentUs !== drag.originUs && drag.validateTimeDrag?.() !== false) {
         if (drag.mode === 'shift' && drag.shiftLineId && drag.deltaUs !== 0) {
           p.onShiftBranchLine?.(p.track.branchId, drag.shiftLineId, drag.deltaUs);
         } else if (drag.mode === 'edge') {
@@ -516,6 +518,7 @@ function BranchTrackRow(props: {
     if (hit.kind === 'edge') {
       dragRef.current = {
         pointerId: e.pointerId,
+        validateTimeDrag: propsRef.current.validateTimeDrag,
         mode: 'edge',
         targets: hit.targets,
         startClientX: e.clientX,
@@ -527,6 +530,7 @@ function BranchTrackRow(props: {
     } else {
       dragRef.current = {
         pointerId: e.pointerId,
+        validateTimeDrag: propsRef.current.validateTimeDrag,
         mode: 'shift',
         targets: [],
         shiftLineId: hit.lineId,
@@ -660,7 +664,7 @@ function BranchTrackRow(props: {
   );
 }
 
-export function BranchContextTracks(props: {
+export const BranchContextTracks = memo(function BranchContextTracks(props: {
   tracks: readonly BranchTrackModel[];
   viewport: Viewport;
   playheadUs: number;
@@ -670,6 +674,7 @@ export function BranchContextTracks(props: {
   snapMode: SnapMode;
   frameRate?: FrameRate | undefined;
   onsetsUs?: Float64Array | undefined;
+  validateTimeDrag?: (() => boolean) | undefined;
   onCommitBranchLine?: ((branchId: string, lineId: string, startUs: number, endUs: number) => void) | undefined;
   onCommitBranchTokens?: ((branchId: string, edits: BranchTokenEdit[]) => void) | undefined;
   onCommitBranchRuby?: ((branchId: string, edits: BranchRubyEdit[]) => void) | undefined;
@@ -707,6 +712,7 @@ export function BranchContextTracks(props: {
           snapMode={props.snapMode}
           frameRate={props.frameRate}
           onsetsUs={props.onsetsUs}
+          validateTimeDrag={props.validateTimeDrag}
           onCommitBranchLine={props.onCommitBranchLine}
           onCommitBranchTokens={props.onCommitBranchTokens}
           onCommitBranchRuby={props.onCommitBranchRuby}
@@ -717,4 +723,4 @@ export function BranchContextTracks(props: {
       ))}
     </div>
   );
-}
+});

@@ -1,10 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import type { LyricBranchSummary, PresetApplication, TemplateLibraryId } from '../../protocol';
+import type { LyricBranchSummary } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
-import { templateFacts } from '../connection';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
-import { TEMPLATE_NAME_MAX_LENGTH, type TemplateLibraryStore } from '../library/template-library-store';
+import type { TemplateLibraryStore } from '../library/template-library-store';
 import type { TemplateThumbnails } from '../library/template-thumbnails';
 import {
   clipTarget,
@@ -23,16 +22,18 @@ import {
   type AppearanceTarget,
   type NodeTarget,
 } from '../model/appearance-targets';
-import { sameInputNames } from '../model/branch-inputs';
 import { BRANCH_ROLE_TEXT } from '../model/branches';
 import { isTimed, stepToken, type EditorLine, type Selection } from '../model/lyrics';
 import { clipName, clipsOf, lineRange, lineRangeText, nodeName, programOfNode, roleText, structureSections, type OrchestrationModel } from '../model/orchestration';
-import { applicationNames, type ApplicationIndex, applicationsOn, nodeScopeOf, updateSource } from '../model/preset-applications';
+import { applicationNames, type ApplicationIndex, applicationsOn, nodeScopeOf } from '../model/preset-applications';
 import { Tabs } from '../ui/Tabs';
 import { MaterialParamsTab } from './MaterialParamsTab';
 import { EffectParamsTab } from './EffectParamsTab';
 import { formatColor } from '../model/settings';
+import { AppearanceScope, LocateSelectedLines } from './AppearanceScope';
+import { FillPreview, useFillPreview } from './fill-preview';
 import { BasicStyleTab } from './BasicStyleTab';
+import { TemplateCopyDialog, type CopyOrigin } from './TemplateCopyDialog';
 import { SaveAppearanceTemplate } from './SaveAppearanceTemplate';
 import { sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../model/style-sources';
 import { clipBands, clipColors } from '../orchestration/clip-bands';
@@ -40,21 +41,22 @@ import type { OrchestrationState, OrchestrationStore } from '../orchestration/or
 import { nodeIcon } from '../orchestration/StructurePane';
 import { PreviewPanel, previewTimeUs } from '../preview/PreviewPanel';
 import { fitPreviewSize } from '../preview/preview-controller';
-import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
+import type { EditorSession, EditorState } from '../session/editor-session';
 import { Timeline, type TimelineTrack } from '../timeline/Timeline';
 import { Button, IconButton } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
+import { undoAfter } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { TextField } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
-import { Group, InspectorHead, Note, ReadError } from '../workspace/panel';
+import { Group, Note, ReadError } from '../workspace/panel';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
-import { isEditing } from '../workspace/Workspace';
-import { ApplicationsPanel, type ApplicationActions } from './ApplicationsPanel';
+import { isEditing } from '../ui/is-editing';
+import { ApplicationsPanel, updateBlocked, updateProjectSnapshot, type ApplicationActions } from './ApplicationsPanel';
 import type { AppearanceState, AppearanceStore } from './appearance-store';
 import { TemplatePicker, type TemplateChoice } from './TemplatePicker';
 import './appearance.css';
@@ -71,21 +73,10 @@ export interface EditCopyRequest {
 
 /** 从样式库“保存并返回试看”回来：恢复目标，打开选择器选中这个个人模板。 */
 export interface ReturnTrial {
+  projectSessionId: string;
+  templateRevision: string;
   targets: readonly AppearanceTarget[];
   templateId: string;
-}
-
-/** 编辑副本的来源：分配和它的模板所在的库；库还没读到时 libraryId 为 undefined。 */
-interface CopySource {
-  app: PresetApplication;
-  libraryId: TemplateLibraryId | undefined;
-  blocked?: string;
-}
-
-/** 副本名称：原名加“（副本）”，超长时截短原名。 */
-export function copyName(name: string): string {
-  const suffix = '（副本）';
-  return `${name.slice(0, TEMPLATE_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
 }
 
 /**
@@ -118,11 +109,12 @@ export function AppearancePage(props: {
   const [loopLine, setLoopLine] = useState(false);
   const [picking, setPicking] = useState(false);
   /** 选择器打开时先选中的模板（从样式库返回时）。 */
-  const [pickInitial, setPickInitial] = useState<TemplateChoice | null>(null);
+  const [pickInitial, setPickInitial] = useState<(TemplateChoice & ReturnTrial) | null>(null);
   const canApply = session.supportsCommand('presetApplications.apply') && !state.summary.isReadOnly;
   const canvasWidth = state.settings?.canvasWidth;
   const canvasHeight = state.settings?.canvasHeight;
   const previewSize = useMemo(() => fitPreviewSize(canvasWidth, canvasHeight), [canvasWidth, canvasHeight]);
+  const fill = useFillPreview(store, audio, previewSize);
   const branches = useProjectBranches(state);
 
   useEffect(() => store.followCurrentLine(), [store]);
@@ -132,43 +124,31 @@ export function AppearancePage(props: {
     if (!library.state.personal || !library.state.builtin) void library.load();
   }, [library]);
 
-  const actions = useMemo((): ApplicationActions => {
-    const has = (libraryId: 'builtin' | 'personal', templateId: string) => !!library.summary(libraryId, templateId);
-    return {
-      setEnabled: (app, enabled) => void store.setEnabled(app, enabled),
-      remove: (apps, text) =>
-        void store.remove(apps.map((a) => a.applicationId)).then((ok) => ok && toast(`已移除${text}`, { label: '撤销', run: props.onUndo })),
-      update: (app) =>
-        void (async () => {
-          await library.load();
-          const libraryId = updateSource(app, has);
-          const list = libraryId ? library.state[libraryId] : undefined;
-          const current = libraryId ? library.summary(libraryId, app.snapshot.templateId) : undefined;
-          if (!libraryId || !list || !current) {
-            session.notify({ level: 'warning', message: `库里已经没有“${app.snapshot.name}”，不能更新。` });
-            return;
-          }
-          // 更新沿用原分配的来源输入映射：库里的当前版本要读取的输入名变了时，后端会拒绝，先在这里写明。
-          let names: readonly string[];
-          try {
-            names = await templateFacts.loadBranchInputs(libraryId, list.revision, current);
-          } catch (error) {
-            session.notify({ level: 'error', message: `无法读取“${app.snapshot.name}”所需的来源：${errorText(error)}` });
-            return;
-          }
-          if (!sameInputNames(names, Object.keys(app.branchInputs))) {
-            const text = names.length > 0 ? `需要读取 ${names.join('、')}` : '不再读取其他来源';
-            session.notify({ level: 'warning', message: `库里的“${app.snapshot.name}”现在${text}，和原分配不同，不能直接更新。请用“换模板…”重新应用。` });
-            return;
-          }
-          const result = await store.update(app, libraryId, list.revision);
-          if (result === 'applied') toast(`已按库里的当前版本更新“${app.snapshot.name}”`, { label: '撤销', run: props.onUndo });
-          else if (result === 'stale') await library.load();
-        })(),
-      updateBlocked: (app) => (!libraries.builtin && !libraries.personal ? undefined : updateSource(app, has) ? undefined : '库里已经没有这个模板，不能更新。'),
-    };
-    // libraries 变化时重新判断能否更新。
-  }, [library, libraries, session, store, props.onUndo]);
+  const mountedSession = useRef<EditorSession | null>(null);
+  const updating = useRef(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  useEffect(() => {
+    mountedSession.current = session;
+    return () => { mountedSession.current = null; };
+  }, [session]);
+  const actions = useMemo((): ApplicationActions => ({
+    setEnabled: (app, enabled) => void store.setEnabled(app, enabled),
+    remove: (apps, text) => {
+      const before = session.latestRevision;
+      void store.remove(apps.map((a) => a.applicationId)).then((ok) => ok && toast(`已移除${text}`, undoAfter(session, before)));
+    },
+    updatingId,
+    update: (app) => {
+      if (updating.current) return;
+      updating.current = true;
+      setUpdatingId(app.applicationId);
+      void updateProjectSnapshot(session, store, library, app, () => mountedSession.current === session).finally(() => {
+        updating.current = false;
+        setUpdatingId(null);
+      });
+    },
+    updateBlocked: app => updateBlocked(library, app),
+  }), [library, libraries, session, store, updatingId]);
   useAppearanceKeys({ session, store, audio, onUndo: props.onUndo, onRedo: props.onRedo, onSave: props.onSave });
 
   // 从样式库返回：原目标还在就恢复并打开选择器试看副本，不在了就请用户重新选择。
@@ -176,50 +156,44 @@ export function AppearancePage(props: {
   useEffect(() => {
     if (!returnTrial) return;
     onReturnTrialDone();
-    if (!store.restoreTargets(returnTrial.targets)) {
+    if (returnTrial.projectSessionId !== session.projectSessionId || !store.restoreTargets(returnTrial.targets)) {
       session.notify({ level: 'warning', message: '原来的目标已经不存在。请重新选择目标，再用“选择模板…”试看。' });
       return;
     }
-    setPickInitial({ libraryId: 'personal', templateId: returnTrial.templateId });
+    setPickInitial({ ...returnTrial, libraryId: 'personal' });
     setPicking(true);
   }, [returnTrial, onReturnTrialDone, store, session]);
+  const stillOnTarget = () => !pickInitial || (pickInitial.projectSessionId === session.projectSessionId &&
+    pickInitial.targets.length === store.state.targets.length &&
+    pickInitial.targets.every((target, i) => targetKey(target) === targetKey(store.state.targets[i]!)));
+  const lostTarget = !stillOnTarget();
+  useEffect(() => {
+    if (!lostTarget) return;
+    store.endTrial();
+    setPicking(false);
+    setPickInitial(null);
+    session.notify({ level: 'warning', message: '原试看目标已变化，未应用副本。请重新选择目标。' });
+  }, [lostTarget, session, store]);
 
-  // 在样式库中编辑副本：单选并且有直接分配时可用，按分配快照的模板 ID 在两个库里找原模板。
-  const index = view.applications?.index;
-  const copySource = useMemo((): CopySource | undefined => {
-    if (view.targets.length !== 1 || !index) return undefined;
-    const direct = applicationsOn(index, view.targets);
-    const app = direct.find((a) => a.enabled) ?? direct[0];
-    if (!app) return undefined;
-    if (!libraries.builtin || !libraries.personal) return { app, libraryId: undefined };
-    const libraryId = updateSource(app, (id, templateId) => !!library.summary(id, templateId));
-    return { app, libraryId, ...(libraryId ? {} : { blocked: '库里已经没有这个模板' }) };
-  }, [view.targets, index, libraries, library]);
-  const [copying, setCopying] = useState(false);
-  const editCopy = async () => {
-    if (!copySource?.libraryId || copying) return;
-    const { app, libraryId } = copySource;
-    const targets = store.state.targets;
-    setCopying(true);
-    try {
-      await library.load();
-      const current = library.summary(libraryId, app.snapshot.templateId);
-      if (!current) {
-        session.notify({ level: 'warning', message: `库里已经没有“${app.snapshot.name}”，不能编辑副本。` });
-        return;
-      }
-      const templateId = await library.copy(libraryId, current.templateId, copyName(current.name));
-      if (!templateId) {
-        session.notify({ level: 'error', message: library.state.notice?.message ?? '复制模板失败。' });
-        return;
-      }
-      props.onEditCopy({ targets, targetText: describeTargets(targets, session.state.branches, session.state.linesByBranch, model), templateId });
-    } finally {
-      setCopying(false);
-    }
+  // 只展示当前分配。复制哪一份定义由用户在弹窗确认，找不到库模板时仍能复制工程快照。
+  const [copyOrigin, setCopyOrigin] = useState<CopyOrigin | null>(null);
+  const direct = view.targets.length === 1 && view.applications?.index ? applicationsOn(view.applications.index, view.targets) : [];
+  const copyDisabled = view.applications?.status !== 'ready' || view.applications.revision !== session.latestRevision ||
+    state.syncing || !!state.pendingCommands || !!view.applying || !!view.writingStyle || libraries.busy;
+  const editCopy = () => {
+    if (copyDisabled || !direct.length || view.targets !== store.state.targets) return;
+    setCopyOrigin({
+      projectSessionId: session.projectSessionId, revision: session.latestRevision, targets: view.targets,
+      targetText: describeTargets(view.targets, state.branches, state.linesByBranch, model), applications: direct,
+    });
   };
 
-  const selectedLine = state.selection ? state.lines.find((l) => l.id === state.selection!.lineId) : undefined;
+  const selectedIndex = state.selection ? state.lines.findIndex((l) => l.id === state.selection!.lineId) : -1;
+  const selectedLine = state.lines[selectedIndex];
+  const target = view.targets.length === 1 ? view.targets[0] : undefined;
+  const replay = selectedLine && isTimed(selectedLine) && selectedLine.status !== 'invalid' && selectedLine.endUs > selectedLine.startUs &&
+    (target?.kind === 'line' || target?.kind === 'token') && target.lineId === selectedLine.id && target.branchId === selectedLine.branchId
+    ? { key: targetKey(target), number: selectedIndex + 1, startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined;
   useEffect(() => {
     if (!audio) return;
     audio.setLoop(loopLine && selectedLine && isTimed(selectedLine) ? { startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined);
@@ -287,14 +261,21 @@ export function AppearancePage(props: {
       }}
       center={
         <section className="stage-canvas appearance-canvas">
-          <PreviewPanel session={session} audio={audio} warning={view.presetsPreview === false ? PRESETS_WARNING : undefined} />
+          <PreviewPanel session={session} audio={audio} replay={replay} replacement={fill.replacement}
+            titleAction={audio && view.targets.length > 1 && !view.reselect && (
+              <LocateSelectedLines targets={view.targets} state={state} audio={audio} onLocate={timeUs => {
+                if (store.state.targets === view.targets && session.state.linesByBranch === state.linesByBranch) audio.seek(timeUs);
+              }} />
+            )}
+            warning={view.presetsPreview === false ? PRESETS_WARNING : undefined} />
         </section>
       }
       right={{
         label: '外观检查器',
         content: (
-          <div className="appearance-inspector">
+          <FillPreview value={fill.context}><div className="appearance-inspector">
             <Inspector
+              audio={audio}
               state={state}
               branches={branches}
               view={view}
@@ -312,9 +293,9 @@ export function AppearancePage(props: {
               onSourcesOpen={(open) => store.setSourcesOpen(open)}
               onRetrySources={() => store.reloadStyles()}
               onPickSource={(target) => store.setTargets([target])}
-              copy={copySource && { blocked: copySource.blocked, busy: copying || libraries.busy || !copySource.libraryId, copying, run: () => void editCopy() }}
+              copy={direct.length ? { disabled: copyDisabled, run: editCopy } : undefined}
             />
-          </div>
+          </div></FillPreview>
         ),
       }}
       timeline={!!audio}
@@ -323,6 +304,7 @@ export function AppearancePage(props: {
           <NoAudioBar session={session} />
           {audio && (
             <Timeline
+              key={state.summary.audioAssetId}
               audio={audio}
               lines={state.lines}
               selection={state.selection}
@@ -347,8 +329,12 @@ export function AppearancePage(props: {
       }
       status={<StatusBar state={state} />}
     >
+      {copyOrigin && (
+        <TemplateCopyDialog origin={copyOrigin} store={store} session={session} library={library}
+          onEditCopy={props.onEditCopy} onClose={() => setCopyOrigin(null)} />
+      )}
       <TemplatePicker
-        open={picking}
+        open={picking && !lostTarget}
         initialChoice={pickInitial}
         targetKind={sampleKeyOf(view.targets[0])}
         nodeScope={view.targets[0]?.kind === 'node' ? view.targets[0].includeDescendants : undefined}
@@ -361,12 +347,21 @@ export function AppearancePage(props: {
         busy={!!view.applying}
         previewSize={previewSize}
         canTrial={store.canTrial}
+        applyBlocked={state.summary.isReadOnly ? '工程只读，不能应用模板。' : canApply ? undefined : '当前后端不支持应用模板。'}
         trial={view.trial}
-        onTrial={(libraryId, revision, template, branchInputs) => store.trial(libraryId, revision, template, previewTimeUs(audio), previewSize, branchInputs)}
+        onTrial={(libraryId, revision, template, branchInputs) => {
+          if (stillOnTarget()) store.trial(libraryId, revision, template, previewTimeUs(audio), previewSize, branchInputs);
+        }}
         onEndTrial={() => store.endTrial()}
         onApply={async (libraryId, revision, template, branchInputs) => {
-          const result = await store.apply(libraryId, revision, template, branchInputs);
-          if (result === 'applied') toast(`已应用“${template.name}”到 ${targetCountText(view.targets, model)}`, { label: '撤销', run: () => void store.undoApply() });
+          if (!canApply || !stillOnTarget()) return 'failed';
+          const before = session.latestRevision;
+          const result = await store.apply(libraryId, revision, template, branchInputs, pickInitial ? expected =>
+            mountedSession.current === session && expected === before && !session.state.summary.isReadOnly &&
+            !session.state.syncing && view.targets === store.state.targets && stillOnTarget() &&
+            library.state[libraryId]?.revision === revision &&
+            library.summary(libraryId, template.templateId)?.templateRevision === template.templateRevision : undefined);
+          if (result === 'applied' && mountedSession.current === session) toast(`已应用“${template.name}”到 ${targetCountText(view.targets, model)}`, undoAfter(session, before));
           return result;
         }}
         onClose={() => {
@@ -792,6 +787,7 @@ function inspectorHead(targets: readonly AppearanceTarget[], state: EditorState,
 }
 
 function Inspector(props: {
+  audio: AudioController | null;
   state: EditorState;
   branches: readonly LyricBranchSummary[];
   view: AppearanceState;
@@ -810,7 +806,7 @@ function Inspector(props: {
   onRetrySources: () => void;
   onPickSource: (target: AppearanceTarget) => void;
   /** “在样式库中编辑副本”；目标上没有直接分配时没有。 */
-  copy: { blocked: string | undefined; busy: boolean; copying: boolean; run: () => void } | undefined;
+  copy: { disabled: boolean; run: () => void } | undefined;
 }) {
   const { state, view, model } = props;
   const targets = view.targets;
@@ -828,9 +824,18 @@ function Inspector(props: {
     { value: 'effect' as const, label: '效果参数' },
   ], [localCount]);
 
+  if (view.reselect) return (
+    <div className="appearance-reselect" role="status">
+      <div>{view.reselect}</div>
+      <Button variant="tonal" size="sm" onPress={() => props.store.setTargets(targets)}>
+        {first?.kind === 'line' ? `改选${head.crumbs.at(-1) ?? '所在句'}` : '选择工程默认'}
+      </Button>
+    </div>
+  );
+
   return (
     <div className="insp appearance-insp">
-      <InspectorHead crumbs={head.crumbs} title={head.title} kind={head.kind} />
+      <AppearanceScope head={head} state={state} audio={props.audio} targets={targets} onPick={props.onPickSource} />
       {targets.length === 1 && (first?.kind === 'line' || first?.kind === 'token') && view.styles?.status === 'ready'
         && (view.styles.resolved?.effectivePerformers?.length || view.styles.resolved?.hasExpressions) ? (
         <div className="appearance-performers" aria-label="有效演唱者">
@@ -862,7 +867,7 @@ function Inspector(props: {
             {direct.length > 0 ? '换模板…' : '选择模板…'}
           </Button>
           {props.copy && (
-            <Button variant="text" size="sm" icon="edit" isDisabled={!!props.copy.blocked || props.copy.busy} isPending={props.copy.copying} onPress={props.copy.run}>
+            <Button variant="text" size="sm" icon="edit" isDisabled={props.copy.disabled} onPress={props.copy.run}>
               在样式库中编辑副本
             </Button>
           )}
@@ -870,7 +875,6 @@ function Inspector(props: {
         {direct.length > 0 && first?.kind === 'node' && node && (
           <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
         )}
-        {props.copy?.blocked && <Note>不能编辑副本：{props.copy.blocked}。</Note>}
         {view.lastApplied && props.canUndoApply && (
           <div className="applied-banner" role="status">
             <Icon name="check_circle" />
@@ -891,7 +895,8 @@ function Inspector(props: {
               context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
               canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />
             <div className="appearance-foot">
-              <SaveAppearanceTemplate store={props.store} library={props.library} direct={direct} />
+              <SaveAppearanceTemplate store={props.store} library={props.library} direct={direct}
+                targetText={describeTargets(targets, state.branches, state.linesByBranch, model)} />
             </div>
           </div>
         ) : page === 'material' ? (
@@ -1011,7 +1016,7 @@ function useAppearanceKeys(options: {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditing(event)) return;
+      if (event.defaultPrevented || isEditing(event)) return;
       const { session, store, audio } = latest.current;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
@@ -1033,6 +1038,7 @@ function useAppearanceKeys(options: {
       }
       if (mod) return;
       if (event.key === ' ') {
+        if (event.target instanceof Element && event.target.closest('button:focus-visible, [role="tab"]:focus-visible, [role="switch"], input')) return;
         event.preventDefault();
         if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
         audio?.toggle();

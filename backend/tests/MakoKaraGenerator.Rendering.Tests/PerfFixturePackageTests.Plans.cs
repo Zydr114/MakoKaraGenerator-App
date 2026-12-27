@@ -56,8 +56,9 @@ public sealed class PerfFixturePackagePlansTests : PerfFixturePackageTestBase
         var decoration = skipped.Parts.Where(step => step.Part is SceneColorPart.BaseStroke or SceneColorPart.BaseShadow).ToArray();
         Assert.NotEmpty(decoration);
         Assert.All(decoration, step => Assert.Equal(decorated && step.Member != skipped.Target ? ObjectPartKind.Original : ObjectPartKind.KnownEmpty, step.Kind));
-        // 全部基础字都已交给独立元素族，整行原样成员无需保留空捕获。
-        Assert.All(skipped.Parts.Where(step => step.Member == skipped.Target), step => Assert.Equal(ObjectPartKind.KnownEmpty, step.Kind));
+        // 全部基础字都已交给独立元素族，整行原样成员无需保留空捕获；但材质不接管辉光，有辉光时整行基础辉光仍留在整行成员。
+        Assert.All(skipped.Parts.Where(step => step.Member == skipped.Target),
+            step => Assert.Equal(decorated && step.Part == SceneColorPart.BaseGlow ? ObjectPartKind.Original : ObjectPartKind.KnownEmpty, step.Kind));
         Assert.Equal([(SceneColorPart.BaseFill, false), (SceneColorPart.BaseFill, true)],
             skipped.Parts.Where(step => step.Kind == ObjectPartKind.Material).Select(step => (step.Part, step.Sung!.Value)));
         Assert.All(skipped.Parts.Where(step => step.Kind == ObjectPartKind.KnownEmpty), step => Assert.Null(step.Material));

@@ -18,7 +18,9 @@ import {
   defaultSelection,
   generationSettingsBlock,
   initialGenerationSettings,
+  leadInTimingPreview,
   leadInInputUs,
+  leadInRetention,
   leadInSecondsBlock,
   leadInSecondsInput,
   leadInSpan,
@@ -32,7 +34,7 @@ import {
   type LeadInPatch,
   type NewLeadIn,
 } from '../model/orchestration-lead-ins';
-import { formatTime } from '../model/time';
+import { formatEditableTime, formatTime } from '../model/time';
 import { Button } from '../ui/Button';
 import { Checkbox, Switch } from '../ui/choices';
 import { List } from '../ui/collections';
@@ -171,6 +173,7 @@ export function LeadInInspector(props: {
   const styleDisabled = actions.busy || !!styleBlock;
   const update = (patch: LeadInPatch, done: string) => actions.onUpdate(leadIn, patch, done);
   const options = useMemo(() => targetOptions(lines, program, leadIn), [lines, program, leadIn]);
+  const retention = leadInRetention(program, leadIn);
 
   return (
     <div className="insp lead-in-inspector">
@@ -208,7 +211,8 @@ export function LeadInInspector(props: {
           <Switch label="启用" checked={leadIn.enabled} disabled={disabled} onChange={(enabled) => update({ enabled }, enabled ? '已启用前奏' : '已停用前奏')} />
         </div>
         <dl className="info-list">
-          <Row label="时间" value={timeText(leadIn)} />
+          <Row label="倒计时" value={timeText(leadIn)} />
+          {retention && <Row label="起唱后" value={retention.label} />}
           <Row label="来源" value={originText(leadIn.origin)} />
         </dl>
         {leadIn.origin === 'Generated' && <Note>修改此条前奏后，它会转为手工前奏。</Note>}
@@ -291,6 +295,10 @@ export function AddLeadInDialog(props: {
   const secondsError = leadInSecondsBlock(seconds);
   const block = props.block ?? (program ? newLeadInBlock(program, target, seconds) : '这个来源还没有编排程序。')
     ?? (options.some((option) => option.value === target && !option.disabled) ? undefined : '请选择有时间的目标句。');
+  const line = !block && lines.find(item => item.id === target);
+  const preview = program && line ? leadInTimingPreview(program, line, seconds) : undefined;
+  const advice = preview && 'message' in preview ? preview : undefined;
+  const suggestion = advice?.suggestedSeconds;
   const edit = <T,>(set: (value: T) => void) => (next: T) => {
     set(next);
     setError(undefined);
@@ -298,7 +306,7 @@ export function AddLeadInDialog(props: {
 
   const submit = async () => {
     const durationUs = leadInInputUs(seconds);
-    if (block || props.busy || !target || !durationUs) return;
+    if (block || advice || props.busy || !target || !durationUs) return;
     setError(undefined);
     const failure = await props.onCreate({ targetLineId: target, durationUs, name });
     if (failure) setError(failure);
@@ -309,7 +317,8 @@ export function AddLeadInDialog(props: {
       open={props.open}
       headline="添加前奏"
       submitText="添加前奏"
-      submitDisabled={!!block}
+      submitDisabled={!!block || !!advice}
+      {...(suggestion ? { secondaryAction: { text: `填入 ${suggestion} 秒`, onClick: () => edit(setSeconds)(suggestion) } } : {})}
       busy={props.busy}
       onSubmit={() => void submit()}
       onClose={props.onClose}
@@ -321,6 +330,10 @@ export function AddLeadInDialog(props: {
         <TextField label="名称" value={name} disabled={props.busy} onChange={edit(setName)} placeholder="可以不填" onEnter={() => void submit()} />
       </div>
       {block && block !== secondsError && <Note>{block}</Note>}
+      {advice && <Note error>{advice.message}</Note>}
+      {preview && 'startUs' in preview && (
+        <Note>倒计时 {formatEditableTime(preview.startUs)}～{formatEditableTime(preview.endUs)}。采用默认前奏样式。{program && leadInRetention(program)?.description}</Note>
+      )}
       {error && <Note error>{error}</Note>}
     </FormDialog>
   );

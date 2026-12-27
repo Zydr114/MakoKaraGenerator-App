@@ -58,9 +58,10 @@ internal sealed partial class SceneCompositionProgram
             void PreflightPair(GraphRect bounds)
             {
                 int count = inputs.Length + (owned is null ? 0 : 2);
-                long bytes = checked(inputBytes + (owned is null ? 0 : Bytes(owned.Color) + Bytes(owned.Erasure)) + SizeBytes(bounds, context) * 2);
-                CheckBudget(count + 2, bytes);
-                resources.CheckAdditional(2, checked(SizeBytes(bounds, context) * 2), "ComposePayloads");
+                long pairBytes = checked(SizeBytes(bounds, context) + SizeBytes(bounds, context, ShaderSurfaceKind.Coverage));
+                long bytes = checked(inputBytes + (owned is null ? 0 : Bytes(owned.Color) + Bytes(owned.Erasure)) + pairBytes);
+                    CheckBudget(count + 2, bytes);
+                resources.CheckAdditional(2, pairBytes, "ComposePayloads");
             }
             ImageCompositionPayload RasterPair(GraphRect bounds, SkiaSharp.SKShader color, SkiaSharp.SKShader erasure, double factor)
             {

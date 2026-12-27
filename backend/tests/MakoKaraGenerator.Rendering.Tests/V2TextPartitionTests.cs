@@ -27,6 +27,100 @@ public sealed class V2TextPartitionTests
     }
 
     [Fact]
+    public void 行和字簇按真实装载分别累乘且准备帧复制保留查询()
+    {
+        var snapshot = Source(); using SkiaRenderPipeline renderer = new();
+        var scene = renderer.GetSceneFrame(snapshot, 2_000_000);
+        var line = Assert.Single(scene.LineGeometries).Target;
+        var token = Assert.Single(scene.TokenGeometries);
+        var cluster = token.Clusters[0].Target;
+        var basis = Prepared(snapshot, scene);
+        Assert.Same(basis, basis.WithTextOpacities([(line, 1), (cluster, 1)]));
+        var prepared = basis.WithTextOpacities([(line, .5), (cluster, .6), (line, .5), (cluster, .5)])
+            .WithTextPartitions([], [], [new(cluster, Fx.Affine2.Translation(2, 1))]);
+        Assert.Equal(.25, prepared.GetLineOpacity(line));
+        Assert.Equal(.3, prepared.GetClusterOpacity(cluster));
+        Assert.Equal(1, prepared.GetClusterOpacity(token.Clusters[1].Target));
+        Assert.Equal(cluster, Assert.Single(prepared.GetOpacityPartitions(line.BindingId)![cluster.TokenId]));
+        var stale = line with { BindingId = new("stale") };
+        Assert.Equal(1, prepared.GetLineOpacity(stale));
+        Assert.Throws<PreparedFrameException>(() => basis.WithTextOpacities([(stale, 0)]));
+        Assert.Throws<PreparedFrameException>(() => basis.WithTextOpacities([(cluster, double.NaN)]));
+        Assert.Throws<PreparedFrameException>(() => basis.WithTextOpacities([(line, 1.1)]));
+    }
+
+    [Fact]
+    public void 单簇归零保留另一簇和独立注音且整行归零隐藏二者()
+    {
+        var snapshot = Source(); using SkiaRenderPipeline renderer = new();
+        var scene = renderer.GetSceneFrame(snapshot, 2_000_000);
+        var line = Assert.Single(scene.LineGeometries).Target;
+        var token = Assert.Single(scene.TokenGeometries);
+        var first = token.Clusters.First(item => item.Target.RubyId is null).Target;
+        var ruby = token.Clusters.First(item => item.Target.RubyId is not null).Target;
+        var basis = Prepared(snapshot, scene);
+        RenderFrame Draw(PreparedRenderFrame frame) => renderer.Render(RenderRequest.At(snapshot, scene.TimeUs)
+            with { TransparentBackground = true, PreparedFrame = frame });
+        using var plain = Draw(basis);
+        using var partial = Draw(basis.WithTextOpacities([(first, 0)]));
+        using var hidden = Draw(basis.WithTextOpacities([(line, 0)]));
+        using var dimmed = Draw(basis.WithTextOpacities([(line, .5), (first, 0)]));
+        using var reference = Draw(basis.WithTextPartitions([], [], [new(first, Fx.Affine2.Translation(1000, 0))]));
+        Assert.Equal(reference.PixelMemory.ToArray(), partial.PixelMemory.ToArray());
+        AssertRubyPixelsEqual(plain, partial, token);
+        Assert.InRange(Alpha(dimmed) / (double)Alpha(partial), .49, .51);
+        Assert.Equal(0, Alpha(hidden));
+        using var noRuby = Draw(basis.WithTextOpacities([(ruby, 0)]));
+        using var rubyReference = Draw(basis.WithTextPartitions([], [], [new(ruby, Fx.Affine2.Translation(1000, 0))]));
+        Assert.Equal(rubyReference.PixelMemory.ToArray(), noRuby.PixelMemory.ToArray());
+        Assert.True(Alpha(noRuby) < Alpha(plain));
+    }
+
+    [Theory]
+    [InlineData(SceneColorPart.BaseShadow)]
+    [InlineData(SceneColorPart.RubyShadow)]
+    public void 无描边的经典阴影只乘一次行透明度(SceneColorPart part)
+    {
+        var snapshot = Source() with { StyleOverride = LyricStyleOverride.FromStyle(Source().LyricStyle with
+        { Shadow = ShadowSpec.Create(new(0, 0, 0), angleDegrees: 0, distancePx: 10, blurRadiusPx: 2) }) };
+        using SkiaRenderPipeline renderer = new();
+        var scene = renderer.GetSceneFrame(snapshot, 2_000_000);
+        var line = Assert.Single(scene.LineGeometries).Target;
+        long Shadow(double factor)
+        {
+            var request = RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true,
+                PreparedFrame = Prepared(snapshot, scene).WithTextOpacities([(line, factor)]) };
+            using var capture = renderer.CaptureSceneColorPart(request, new SceneCaptureTarget.Line(line), part,
+                new(0, 0, 640, 360), Core.Effects.GraphExecutionBudget.Default);
+            return SkiaTestReadback.Pixels(capture.Surface.Image).Where((_, i) => i % 4 == 3).Sum(value => (long)value);
+        }
+        Assert.InRange(Shadow(.5) / (double)Shadow(1), .48, .52);
+    }
+
+    [Fact]
+    public void 相邻MM隐藏单簇后不在邻字基础光和临时光中挖洞()
+    {
+        var line = LyricLine.Create("line", "MM", new(0, 5_000_000), TimingStatus.Confirmed,
+            [LyricToken.Create("token", "MM", new(1_000_000, 3_000_000), TimingStatus.Confirmed)]);
+        var snapshot = Source() with { Lyrics = LyricsDocument.Create([line]),
+            StyleOverride = LyricStyleOverride.FromStyle(Source().LyricStyle with
+            { Glow = GlowSpec.Create(new(255, 0, 0, 210), .8f, 16, 3), Shadow = LyricStyle.Default.Shadow }) };
+        using SkiaRenderPipeline renderer = new();
+        var scene = renderer.GetSceneFrame(snapshot, 2_000_000);
+        var token = Assert.Single(scene.TokenGeometries);
+        var last = token.Clusters.Last().Target;
+        var basis = Transient(Prepared(snapshot, scene), token.WithRuby, new(new(0, .5, 1, 1), .8, 12, 2), 1, false);
+        RenderFrame Draw(PreparedRenderFrame frame) => renderer.Render(RenderRequest.At(snapshot, scene.TimeUs)
+            with { TransparentBackground = true, PreparedFrame = frame });
+        using var hidden = Draw(basis.WithTextOpacities([(last, 0)]));
+        using var reference = Draw(basis.WithTextPartitions([], [], [new(last, Fx.Affine2.Translation(1000, 0))]));
+        Assert.True(Alpha(hidden) > 0);
+        Assert.Equal(reference.PixelMemory.ToArray(), hidden.PixelMemory.ToArray());
+        using var none = Draw(basis.WithTextOpacities([(last, 0), (token.Clusters.First().Target, 0)]));
+        Assert.Equal(0, Alpha(none));
+    }
+
+    [Fact]
     public void 基础字仿射实际改变像素而Ruby几何和像素保持原父族基线()
     {
         var snapshot = Source(); using SkiaRenderPipeline renderer = new();
@@ -150,6 +244,8 @@ public sealed class V2TextPartitionTests
         var error = Assert.Throws<PreparedFrameException>(() => Prepared(snapshot, scene).WithTextPartitions([], [], [new(shared.Target, Fx.Affine2.Translation(1, 0))]));
         Assert.Equal("UnsupportedGlyphPartition", error.Code);
         Assert.Equal(new V2.TextTarget.Cluster(shared.Target), error.TextTarget);
+        Assert.Equal("UnsupportedGlyphPartition", Assert.Throws<PreparedFrameException>(() =>
+            Prepared(snapshot, scene).WithTextOpacities([(shared.Target, 0)])).Code);
         var owner = scene.TokenGeometries.First(token => !token.BaseGeometry.CanTransformIndependently);
         var baseError = Assert.Throws<PreparedFrameException>(() => Prepared(snapshot, scene).WithTextPartitions([], [new(owner.BaseOnly, new(opacityFactor: .5))], []));
         Assert.Equal("UnsupportedGlyphPartition", baseError.Code);
@@ -226,6 +322,79 @@ public sealed class V2TextPartitionTests
         using var expected = renderer.Render(RenderRequest.At(expectedSnapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = expectedPrepared });
         using var actual = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = dynamicPrepared });
         Assert.Equal(expected.PixelMemory.ToArray(), actual.PixelMemory.ToArray());
+    }
+
+    [Fact]
+    public void 临时辉光零权重旁路且交叉淡化端点等于基础与目标样式()
+    {
+        var snapshot = Source(); using SkiaRenderPipeline renderer = new();
+        var scene = renderer.GetSceneFrame(snapshot, 2_000_000); var token = Assert.Single(scene.TokenGeometries);
+        Fx.GlowValue glow = new(new(1, .1, .05, 1), .8, 12, 2);
+        var basis = Prepared(snapshot, scene);
+        var addZero = Transient(basis, token.WithRuby, glow, 0, crossFade: false);
+        var fadeZero = Transient(basis, token.WithRuby, glow, 0, crossFade: true);
+        var fadeFull = Transient(basis, token.WithRuby, glow, 1, crossFade: true);
+        var addFull = Transient(basis, token.WithRuby, glow, 1, crossFade: false);
+        var identityPlain = basis.WithTextPartitions([], [],
+            [new(token.Clusters.First(item => item.Target.RubyId is null).Target, Fx.Affine2.Identity)]);
+        var fadePartitioned = fadeFull.WithTextPartitions([], [],
+            [new(token.Clusters.First(item => item.Target.RubyId is null).Target, Fx.Affine2.Identity)]);
+        var staticTarget = new PreparedRenderFrame(snapshot, scene.TimeUs, Fx.OutputMode.Transparent,
+            RenderTarget.FromComposition(snapshot.Composition), scene, [],
+            [new(token.WithRuby, TestStyle.Update(glow: new(glow)))]);
+
+        using var plain = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = basis });
+        using var addZeroFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = addZero });
+        using var fadeZeroFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = fadeZero });
+        using var targetFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = staticTarget });
+        using var addFullFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = addFull });
+        using var fadeFullFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = fadeFull });
+        using var partitionedFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = fadePartitioned });
+        using var identityPlainFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = identityPlain });
+        Assert.Equal(plain.PixelMemory.ToArray(), addZeroFrame.PixelMemory.ToArray());
+        Assert.Equal(plain.PixelMemory.ToArray(), fadeZeroFrame.PixelMemory.ToArray());
+        Assert.Equal(plain.PixelMemory.ToArray(), identityPlainFrame.PixelMemory.ToArray());
+        Assert.Equal(targetFrame.PixelMemory.ToArray(), addFullFrame.PixelMemory.ToArray());
+        Assert.Equal(targetFrame.PixelMemory.ToArray(), fadeFullFrame.PixelMemory.ToArray());
+        Assert.Equal(fadeFullFrame.PixelMemory.ToArray(), partitionedFrame.PixelMemory.ToArray());
+    }
+
+    [Fact]
+    public void 临时阴影零权重旁路且完整权重等于静态阴影()
+    {
+        var snapshot = Source(); using SkiaRenderPipeline renderer = new();
+        var scene = renderer.GetSceneFrame(snapshot, 2_000_000); var token = Assert.Single(scene.TokenGeometries);
+        Fx.ShadowValue shadow = new(new(0, 0, 0, .8), .75, 30, 13, 0, 2);
+        var basis = Prepared(snapshot, scene);
+        var zero = TransientShadow(basis, token.WithRuby, shadow, 0);
+        var full = TransientShadow(basis, token.WithRuby, shadow, 1);
+        var staticTarget = new PreparedRenderFrame(snapshot, scene.TimeUs, Fx.OutputMode.Transparent,
+            RenderTarget.FromComposition(snapshot.Composition), scene, [],
+            [new(token.WithRuby, TestStyle.Update(shadow: new(shadow)))]);
+        using var plain = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = basis });
+        using var zeroFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = zero });
+        using var fullFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = full });
+        using var staticFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = staticTarget });
+        Assert.Equal(plain.PixelMemory.ToArray(), zeroFrame.PixelMemory.ToArray());
+        Assert.Equal(staticFrame.PixelMemory.ToArray(), fullFrame.PixelMemory.ToArray());
+    }
+
+    private static PreparedRenderFrame Transient(PreparedRenderFrame prepared, Fx.TokenFamilyTarget target,
+        Fx.GlowValue glow, double weight, bool crossFade)
+    {
+        var textTarget = new V2.TextTarget.Family(target);
+        return prepared.WithTransientStyles(
+            [new(new("transient-glow"), "artifact", null, textTarget, V2.TextState.Unsung, glow, weight, crossFade),
+                new(new("transient-glow"), "artifact", null, textTarget, V2.TextState.Sung, glow, weight, crossFade)], []);
+    }
+
+    private static PreparedRenderFrame TransientShadow(PreparedRenderFrame prepared, Fx.TokenFamilyTarget target,
+        Fx.ShadowValue shadow, double weight)
+    {
+        var textTarget = new V2.TextTarget.Family(target);
+        return prepared.WithTransientStyles([],
+            [new(new("transient-shadow"), "artifact", null, textTarget, V2.TextState.Unsung, shadow, weight),
+                new(new("transient-shadow"), "artifact", null, textTarget, V2.TextState.Sung, shadow, weight)]);
     }
 
     private static PreparedRenderFrame Prepared(ProjectSnapshot snapshot, SceneFrame scene) => new(snapshot, scene.TimeUs,

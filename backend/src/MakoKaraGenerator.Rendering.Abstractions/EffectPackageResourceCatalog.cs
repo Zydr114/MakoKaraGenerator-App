@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Rendering;
 
@@ -11,11 +12,77 @@ public static class EffectPackageResourceCatalog
     public static ResourceCatalog Create(EffectPackageDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        return new(definition.Contents.PackageId, definition.Contents.Revision,
+        ResourceCatalog catalog = new(definition.Contents.PackageId, definition.Contents.Revision,
             [.. definition.Materials.Select(material => material.Id)],
             [.. definition.Graphs.Select(graph => graph.Id)], definition.ImagePaths,
             [.. definition.SvgResources.ById.Values.Where(resource => resource.Mode == SvgResourceMode.Vector).Select(resource => resource.Id)],
             definition.SvgResources.ById.Values.Where(resource => resource.Mode == SvgResourceMode.Atlas)
                 .ToImmutableDictionary(resource => resource.Id, resource => resource.Variants.Select(variant => variant.Id).ToImmutableArray(), StringComparer.Ordinal));
+        if (!definition.Controllers.Any(controller => controller.Capabilities.Contains(CapabilityNames.GraphParamsDynamic)))
+            return catalog;
+        var metadata = ImmutableDictionary.CreateBuilder<string, ShaderMetadata>(StringComparer.Ordinal);
+        foreach (var graph in definition.Graphs) Add(graph.Id, graph.GraphPath);
+        foreach (var material in definition.Materials) Add(material.Id, material.GraphPath);
+        return catalog.WithShaderDefinitions(metadata.ToImmutable());
+
+        void Add(string exportId, string path)
+        {
+            var slots = ImmutableDictionary.CreateBuilder<(string Node, string Name), UniformValueKind>();
+            var plan = definition.ImageGraphs[path].Plan;
+            foreach (var shader in plan.Nodes.OfType<ImageGraphNode.RuntimeShader>())
+            {
+                foreach (var item in plan.Programs[shader.ProgramId].Uniforms)
+                {
+                    if (item.ArrayLength is not null || !shader.Uniforms.ContainsKey(item.Name)) continue;
+                    UniformValueKind? kind = item.Kind switch
+                    {
+                        ShaderUniformKind.Float => UniformValueKind.Float,
+                        ShaderUniformKind.Float2 => UniformValueKind.Float2,
+                        ShaderUniformKind.Float3 => UniformValueKind.Float3,
+                        ShaderUniformKind.Float4 => UniformValueKind.Float4,
+                        ShaderUniformKind.Color => UniformValueKind.Color,
+                        _ => null,
+                    };
+                    if (kind.HasValue) slots.Add((shader.Id, item.Name), kind.Value);
+                }
+                foreach (var child in shader.Children)
+                    if (MaterialUniformValidation.IsTextureSlot(plan, shader, child.Key))
+                        slots.Add((shader.Id, child.Key), UniformValueKind.Texture);
+            }
+            metadata.Add(exportId, new(ResolveParameters(definition, catalog, exportId), slots.ToImmutable()));
+        }
     }
+
+    /// <summary>按导出声明构造完整 SDK 参数，动态槽默认值与静态绑定执行同一套投影。</summary>
+    public static ParameterValues ResolveParameters(EffectPackageDefinition definition, ResourceCatalog resources,
+        string exportId, ReadOnlyMemory<byte> overrides = default, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(resources);
+        var resolved = definition.ResolveParameters(exportId, overrides, cancellationToken);
+        ParameterValues values = new(resolved.Select(pair => KeyValuePair.Create(pair.Key, ToSdk(pair.Value, resources))));
+        values.ValidateResources(resources);
+        return values;
+    }
+
+    private static ParameterValue ToSdk(EffectParameterValue value, ResourceCatalog resources) => value switch
+    {
+        EffectParameterValue.Number number => new ParameterValue.Number(number.Value),
+        EffectParameterValue.Whole integer => new ParameterValue.Whole(integer.Value),
+        EffectParameterValue.Toggle boolean => new ParameterValue.Toggle(boolean.Value),
+        EffectParameterValue.Duration duration => new ParameterValue.Duration(duration.Value),
+        EffectParameterValue.Choice choice => new ParameterValue.Choice(choice.Value),
+        EffectParameterValue.Text text => new ParameterValue.Text(text.Value),
+        EffectParameterValue.Color color => new ParameterValue.Color(new(color.R, color.G, color.B, color.A)),
+        EffectParameterValue.Asset asset => new ParameterValue.Asset(resources.GetImage(asset.Path)),
+        EffectParameterValue.Curve curve => new ParameterValue.Curve(curve.Value.Kind switch
+        {
+            "easing" => new CurveValue.Easing(curve.Value.Easing switch
+            { "linear" => EasingKind.Linear, "easeOut" => EasingKind.EaseOut, "easeInOut" => EasingKind.EaseInOut, _ => throw new InvalidOperationException() }),
+            "cubicBezier" => new CurveValue.CubicBezier(new(curve.Value.Points[0].X, curve.Value.Points[0].Y), new(curve.Value.Points[1].X, curve.Value.Points[1].Y)),
+            "controlPoints" => new CurveValue.ControlPoints([.. curve.Value.Points.Select(point => new Point2(point.X, point.Y))]),
+            _ => throw new InvalidOperationException(),
+        }),
+        _ => throw new InvalidOperationException("未知参数投影。"),
+    };
 }

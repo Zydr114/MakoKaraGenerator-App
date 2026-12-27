@@ -20,7 +20,7 @@
     <img src="https://img.shields.io/badge/MKFX_DevKit-CLI_%26_AI_Skill-0A7EA4?style=flat-square" alt="MKFX 开发者工具链" />
   </a>
   <a href="https://github.com/Zydr114/MakoKaraGenerator-App/releases">
-    <img src="https://img.shields.io/badge/Version-v0.125.0-1F6FEB?style=flat-square" alt="当前版本 v0.125.0" />
+    <img src="https://img.shields.io/badge/Version-v0.126.0-1F6FEB?style=flat-square" alt="当前版本 v0.126.0" />
   </a>
   <img src="https://img.shields.io/badge/Platform-Windows_x64_%7C_Linux_x64_%7C_Web-2DA44E?style=flat-square" alt="支持平台" />
   <a href="LICENSE">
@@ -43,7 +43,9 @@
 ---
 
 > [!WARNING]
-> **早期积极开发提示**：本项目目前仍处于积极开发阶段，**新版本很可能不兼容旧版 `.mkgproj` 工程或模板数据，且随时可能出现破坏性变更**。升级前请务必备份重要工程与素材。
+> **0.x 版本的工程兼容性**
+>
+> 为减少兼容维护和迁移开发工作，0.x 阶段只支持当前工程格式。**本分支使用 Schema 39，无法打开或自动迁移 Schema 38 及更早版本的 `.mkgproj` 工程。** 升级前请备份工程、模板和素材，并保留能打开旧工程的程序版本。
 
 **MakoKara Generator** 是一款专为音乐视频（MV）、翻唱投稿、歌回字幕与卡拉 OK 歌词动画打造的一体化创作与渲染工具。你可以在同一个 `.mkgproj` 工程里完成**音频与多格式歌词导入**、**微秒级逐字 / Ruby 注音打轴**、**多槽位卡拉 OK 画面编排**、**双态分层样式与 `.mkfx` 可编程 GPU 特效制作**，直至**硬件加速实时预览**与 **MP4 / ProRes 4444 透明背景视频直出**，告别在多个打轴软件、字幕工具与后期软件之间反复折腾。
 
@@ -52,7 +54,7 @@
 </p>
 <p align="center">
   <sub>主工作区（截图采集自 v0.123.0）：硬件加速实时预览、Ruby 注音排版、五层模板指派与覆盖式声学时间轴</sub><br />
-  <sub>当前版本基线：<code>v0.125.0</code> · 工程 Schema <code>v38</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.75.0</code></sub>
+  <sub>当前版本基线：<code>v0.126.0</code> · SDK <code>2.10.0</code> · 工程 Schema <code>v39</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.77.0</code></sub>
 </p>
 
 ---
@@ -62,7 +64,7 @@
 | 资源入口 | 内容亮点 | 适合人群 |
 | --- | --- | --- |
 | **[官方文档与使用指南 (`mako.talium.site`)](https://mako.talium.site/)** | [10 分钟快速上手](https://mako.talium.site/getting-started/overview/) · [下载安装](https://mako.talium.site/getting-started/installation/) · [打轴与 TTML 互通](https://mako.talium.site/lyrics/workspace-and-modes/) · [多槽位画面编排](https://mako.talium.site/orchestration/concepts/) · [五层样式继承](https://mako.talium.site/styling/inheritance/) · [`.mkfx` 特效开发教程](https://mako.talium.site/authoring/mkfx-overview/) · [快捷键与 FAQ](https://mako.talium.site/reference/shortcuts/) | 所有新老用户、MV 创作者与字幕组 |
-| **[官方 MKFX 在线效果市场 (`mkfx.talium.site`)](https://mkfx.talium.site/)**（[源码仓库](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)） | 聚合通过官方工坊 720 帧普通/透明双通道验收的核心 `.mkfx` 效果包，提供深色舞台与透明通道双视频预览、完整参数表、`.mkfx` 下载与 **`makokara://` 浏览器一键唤起安装**，同时已直接接入本软件顶栏独立「效果市场」页面 | 想直接浏览预览并一键套用高品质特效的创作者 |
+| **[官方 MKFX 在线效果市场 (`mkfx.talium.site`)](https://mkfx.talium.site/)**（[源码仓库](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)） | 聚合通过官方工坊普通/透明双通道验收的核心 `.mkfx` 效果包，提供深色舞台与透明通道双视频预览、完整参数表、`.mkfx` 下载与 **`makokara://` 浏览器一键唤起安装**，同时已直接接入本软件顶栏独立「效果市场」页面 | 想直接浏览预览并一键套用高品质特效的创作者 |
 | **[MKFX 开发者工具链与 AI Skill (`MakoKaraGenerator-MkfxDevKit`)](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit)** | 跨平台自包含单文件无头 CLI **`mkfx`**（免装 .NET SDK，内置字库与 .NET 10 脚本参考集，支持 `doctor` / `init` / `check` / `verify --workshop` / `preview` / `pack` / `inspect`）以及面向 AI 编程 Agent 的 **`mkfx-v2-authoring` Skill** | 编写自定义 `.mkfx` 效果包的开发者与 AI 辅助创作者 |
 | **[GitHub Releases](https://github.com/Zydr114/MakoKaraGenerator-App/releases)** | 开箱即用的 Windows x64 自包含便携包、Linux x64 AppImage 与每日 `main` 滚动 Nightly 预发布版（亦支持按下方说明从源码构建桌面端 / 浏览器端） | 桌面端用户与开发者 |
 
@@ -75,7 +77,7 @@
 | **1. 工程与导入** | 单文件 `.mkgproj` ZIP 归档工程（兼容旧目录格式）、首页最近工程与备份恢复；支持 ASS / TTML（兼容 AMLL）/ **春日向注音（Kasuga）** / **NicoKaraMaker 3（`.kra`）** / **增强 LRC（方括号边界）** / ELRC / LRC / SRT / VTT / UltraStar 即时预检，以及新版双栏 **导入报告**（指标摘要 + 诊断明细 + 源文件对照） | [新建工程与素材导入](https://mako.talium.site/getting-started/first-project/) |
 | **2. 逐字打轴** | **覆盖式声学时间轴舞台**（Peak/RMS 双层波形、Mel 频谱、瞬态 Onset、`F0` 人声音高轮廓、全曲 `Minimap`，离线分析上限扩至 **900 秒 / 15 分钟**）与**可折叠展开的多分支参考轨**；`J`/`K` 轮指连打与整拍撤回自动回听、硬件时钟**按键延迟校准**、可选本地**打轴按键音**、独立 **`保调`** 开关、字素级无损 Diff 全文快编、**演唱者管理与批量分色**（常驻工具条、跨行拖选、选区感知右键菜单），以及**统一「切分与注音」浮层**（`NAIST-jdic` + Unihan + `CMUdict` 英文音节切分 + 语言识别覆盖） | [歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/) |
 | **3. 画面编排** | 层级化场景结构树、经典卡拉 OK 双行轮换、片段（Clip）分轨上下文保持、Schema v36 引入的行首内联前奏模块（默认音量柱，支持 9 种图形、6 种动画模式及文字特效联动） | [画面编排系统](https://mako.talium.site/orchestration/concepts/) |
-| **4. 样式、特效与市场** | 未唱 / 已唱双态、**OKLCH 感知色空间渐变**（含色相路径）、**两态最多 4 层独立渐变 / 包材质描边**、硬边/渐变阴影与静态外辉光、五层模板继承（`.mktpl`）与 MD3 弹出式取色器；**外观页右栏三分页**（`基础样式` / `材质参数` / `效果参数`）与就地稀疏样式/配方覆写；**Mako Style Expression（MSE）样式表达式**（按演唱者情境实时求值 + 专用 `.fx` 编辑器弹窗）；C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx` / SDK v2 演唱者分色与多层描边材质槽位 API）、工坊 **5 秒日文注音与模拟演唱者试样、桌面端 60fps GPU/SHM 热切换实时流**、草稿 **300 帧工坊体检**，以及顶栏独立 **MKFX 效果市场**（发现 / 浏览 / 收藏与多维筛选）与 `makokara://` 一键安装 | [样式继承](https://mako.talium.site/styling/inheritance/) · [在线市场](https://mkfx.talium.site/) · [`.mkfx` 开发](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) |
+| **4. 样式、特效与市场** | 未唱 / 已唱双态、**OKLCH 感知色空间渐变**（含色相路径）、**两态最多 4 层独立渐变 / 包材质描边**、硬边/渐变阴影与静态外辉光、五层模板继承（`.mktpl`）与 MD3 弹出式取色器；**外观页右栏三分页**（`基础样式` / `材质参数` / `效果参数`）与就地稀疏样式/配方覆写；**Mako Style Expression（MSE）样式表达式**（按演唱者情境实时求值 + 专用 `.fx` 编辑器弹窗）；C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx` / **SDK v2.1** 线性预乘 `RGBA16F` 合成、临时辉光/阴影、加权图像图、演唱者分色与多层描边材质槽位 API）、工坊 **5 秒日文注音与模拟演唱者试样、桌面端 60fps GPU/SHM 热切换实时流**、草稿 **300 帧工坊体检**，以及顶栏独立 **MKFX 效果市场**（发现 / 浏览 / 收藏与多维筛选）与 `makokara://` 一键安装 | [样式继承](https://mako.talium.site/styling/inheritance/) · [在线市场](https://mkfx.talium.site/) · [`.mkfx` 开发](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) |
 | **5. 预览与导出** | Skia + Vulkan GPU 低延迟实时预览（默认 `720p · 24 fps`，最高支持 `1080p · 120 fps` / `1440p · 60 fps`）；多通道并行渲染、硬件编码（NVENC / VAAPI / QSV / AMF）直出 **MP4（H.264）** 或透明通道 **MOV（ProRes 4444）**，内置 **MDX-Net 两阶段人声分离与多音轨升降调矩阵导出**（支持单文件多音轨与桌面端渲染 1 次输出多个视频到目录） | [视频导出与透明通道指南](https://mako.talium.site/reference/video-export/) |
 
 ---
@@ -187,11 +189,14 @@
 
 #### 可编程 GPU 模板特效引擎（`.mkfx` / SDK v2）
 
+当前开发版仅接收包格式 3、SDK `2.10.x` 的效果包。打开含旧包的工程或模板前，请先备份并阅读[迁移步骤](docs/style-reference/README.md#migration)。
+
 **MakoKara Generator** 内置确定性、纯函数求值的可编程特效渲染管线，支持在同一 `.mkfx` 效果包中自由组合：
 - **纯 JSON + SkSL 材质与声明式图像图（ImageGraph）**：无需编写一行 C#，即可直接实现折射玻璃、磨砂、半调网点、全息棱镜等 GPU 着色器质感；
 - **Roslyn 受控编译的 C# 14 控制器**：精确控制逐字 / 注音 / 字簇（HarfBuzz）局部变换、最高 **`32×32` 网格变形（`GridWarp`）**、`line.exit` 退场副本（`ExitReplica`）、声明式粒子发射与 SVG 图集绘制；
 - **音频节拍与背景画面视觉感知（`media.features`）**：原生读取低频能量、鼓点脉冲与背景视频色彩/亮度/局部光流，让字幕随音乐律动、随画面光影自然融入 MV；
-- **二进制兼容的演唱者分色与色彩工具 API（SDK v2）**：`MakoKaraGenerator.Scripting.Abstractions` 通过 `source.Content` / `frame.Content` 向 `.mkfx` 开放只读演唱者目录与继承解析结果（`PerformerId`、`SourcePerformer`、`ContentCatalog.Performers`）及 `PerformerPalette` 色彩工具，方便编写合唱分色与专属角色动效（SDK 不暴露 MSE）。
+- **线性合成与多包叠加**支持 `optionalRequires` 可选能力分支。渲染器使用统一的 `RenderFramePlan` 和线性预乘 `RGBA16F` 中间表面。可用 `GlowSlot`、`AddGlow`、`CrossFadeGlow`、`AddShadow` 叠加临时光影，用 `AppendGraph` 和 `SetGraphWeight` 控制图像图的混合权重。
+- **演唱者分色与色彩工具**通过 `source.Content` 和 `frame.Content` 提供只读演唱者目录与继承解析结果。可用 `PerformerPalette` 编写合唱分色与专属角色动效。
 
 以下是软件 **实机 GPU 渲染截图**（展示 `.mkfx` 在液态玻璃折射、扫字前沿灼烧、音频律动残影与背景环境光反射等方向的能力）：
 
@@ -224,13 +229,13 @@
 
 > [!TIP]
 > **获取官方效果包 & 编写自定义 `.mkfx`**：
-> - **在线浏览与安装**：打开软件顶栏的 **效果市场**，或直接访问 **[官方 MKFX 效果市场（mkfx.talium.site）](https://mkfx.talium.site/)**（源码维护于 [Zydr114/MakoKaraGenerator-OfficialMkfxSamples](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)），查看全部经 720 帧工坊验收的官方核心效果包（含逐字/逐词缩放强调、扫字线音符与星芒粒子、方向淡入淡出、逐字簇 3D 翻转、风粒子聚散、液态玻璃、毛玻璃、半色调网点、金属箔与全息镭射棱镜材质），一键下载或唤起 App 安装。
+> - **在线浏览与安装**：打开软件顶栏的 **效果市场**，或直接访问 **[官方 MKFX 效果市场（mkfx.talium.site）](https://mkfx.talium.site/)**（源码维护于 [Zydr114/MakoKaraGenerator-OfficialMkfxSamples](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)），查看全部经工坊验收的官方核心效果包（含逐字/逐词缩放强调、扫字线音符与星芒粒子、方向淡入淡出、逐字簇 3D 翻转、风粒子聚散、液态玻璃、毛玻璃、半色调网点、金属箔与全息镭射棱镜材质），一键下载或唤起 App 安装。
 > - **使用官方开发者工具链与 AI Skill**：前往 **[Zydr114/MakoKaraGenerator-MkfxDevKit](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit)** 安装跨平台单文件 CLI **`mkfx`**（免装 .NET SDK，提供初始化、编译纯度校验、Vulkan 真机拼图验收、循环预览视频生成与确定性打包），配合内置的 **`mkfx-v2-authoring` AI Agent Skill** 可直接通过自然语言创作、渲染自检并打包 `.mkfx`。
-> - **查阅教程与 API**：在文档站阅读 **[动态特效包（.mkfx）入门导览](https://mako.talium.site/authoring/mkfx-overview/)** 与 **[样式库草稿工坊](https://mako.talium.site/authoring/draft-workshop/)**，或查阅本仓库完整的 **[脚本 SDK v2 API 参考](docs/style-reference/script-sdk-v2.md)**。
+> - **查阅教程与 API**：在文档站阅读 **[动态特效包（.mkfx）入门导览](https://mako.talium.site/authoring/mkfx-overview/)** 与 **[样式库草稿工坊](https://mako.talium.site/authoring/draft-workshop/)**，或查阅本仓库完整的 **[脚本 SDK v2 API 参考](docs/style-reference/README.md)**。
 
 #### 应用内特效工坊与单帧成本剖析
 
-样式库内置 CodeMirror 6 在线编辑器、基于 **`1920 × 1080` 逻辑画布 / `1280 × 720` 预览**的 **`5 秒` 日文汉字+注音单行与双行交错前奏试样**（支持**视口懒加载缩略图**与**`模拟演唱者`**分色切换），以及桌面端 **`60 fps` GPU / SHM 热切换实时预览流**（开启「叠加层」或「成本」剖析视图时自动切换为静态逐帧检查，关闭后无缝恢复实时流）。**可视化检查叠加层**（字簇、注音归属、播放头、粒子出生点与效果范围）与**单帧分阶段成本剖析面板**（精确拆解准备 / 脚本 / 图像图 / 材质 / 粒子 / 栅格 / 读回耗时与内存分配）配合应用内草稿 **`300 帧` 准入验证**（`1920×1080 · 30 fps · 5 秒` 不透明与透明各 `150 帧`，与 `MkfxDevKit` 外部 CLI 的 `720 帧` 上架全量验收互补），让创作者与特效作者直观调优渲染性能。
+样式库内置 CodeMirror 6 在线编辑器、基于 **`1920 × 1080` 逻辑画布 / `1280 × 720` 预览**的 **`5 秒` 日文汉字+注音单行与双行交错前奏试样**（支持**视口懒加载缩略图**与**`模拟演唱者`**分色切换），以及桌面端 **`60 fps` GPU / SHM 热切换实时预览流**（开启「叠加层」或「成本」剖析视图时自动切换为静态逐帧检查，关闭后无缝恢复实时流）。**可视化检查叠加层**（字簇、注音归属、播放头、粒子出生点与效果范围）与**单帧分阶段成本剖析面板**（精确拆解准备 / 脚本 / 图像图 / 材质 / 粒子 / 栅格 / 读回耗时与内存分配）配合应用内草稿 **`300 帧` 准入验证**（`1920×1080 · 30 fps · 5 秒` 不透明与透明各 `150 帧`，与 `MkfxDevKit` 的 `verify --workshop` 采用相同试样，材质可选逐槽验证），让创作者与特效作者直观调优渲染性能。
 
 <p align="center">
   <img src="docs/images/workspace-style-library.png" alt="样式库与动态特效工坊：5 秒日文注音双行交错样本（桜舞う夜空 / 光る未来）、GPU · DMA-BUF · 60 fps 实时流与单帧成本剖析" width="100%" />
@@ -243,7 +248,7 @@
 
 ### 5. 实时预览、多音轨硬件加速导出与个性化界面
 
-- **GPU 硬件加速实时预览与背景合成**：支持设置纯色、图片或视频作为背景媒体（支持异步帧预取、适配模式与播放同步）；桌面端采用原生共享纹理 / 共享内存管线（Linux 多 GPU 桌面自动默认切换至 `SHM` 传输以保障跨卡稳定呈现），默认以 **`720p · 24 fps`** 启动并支持最高 **`1080p · 120 fps`** / **`1440p · 60 fps`** 多档实时预览预设，同时保留跨平台浏览器入口。
+- **GPU 硬件加速实时预览与背景合成**：支持设置纯色、图片或视频作为背景媒体（支持异步帧预取、适配模式与播放同步）；桌面端采用事件驱动异步唤醒的原生共享纹理（自适应 `DMA-BUF` 退避）与共享内存（`SHM`）管线（Linux 多 GPU 桌面自动默认切换至 `SHM` 传输以保障跨卡稳定呈现），默认以 **`720p · 24 fps`** 启动并支持最高 **`1080p · 120 fps`** / **`1440p · 60 fps`** 多档实时预览预设，同时保留跨平台浏览器入口。
 - **MDX-Net 两阶段人声分离与多音轨调性矩阵导出**（`配置多音轨与调性` 弹窗）：
   - **两阶段人声 / 和声分离**：内置 **`UVR-MDX-NET Inst HQ 3`**（阶段 1 分离伴奏与人声）与 **`UVR MDXNET KARA 2`**（阶段 2 拆出和声与主唱），支持 **Windows DirectML**、**Linux WebGPU ONNX EP** 与 **macOS CoreML** 硬件推理加速（不可用时自动安全回退 CPU），并在导出与分离期间实时展示运行设备、步进进度与预计剩余时间（ETA）遥测。
   - **4 种音轨配方 × 升降调矩阵**：优先使用 **Rubber Band R3** 离线双遍变调（快捷覆盖 `±3` / `±6` / `±12` 半音），自由勾选 **`原唱`**、**`留和声伴奏`**、**`纯伴奏`** 与 **`弱导唱`**（可精细调节和声比例与导唱比例），亦提供 `OnVocal + OffVocal（保留和声）` 等常用预设一键配置。
@@ -254,7 +259,7 @@
   - **MOV 透明（ProRes 4444）**：保留完整的 Alpha 半透明通道（含 SIMD 向量化反预乘加速，覆盖描边、阴影、外辉光与半透明粒子细节），可直接拖入 DaVinci Resolve、Premiere Pro、After Effects 等非编软件叠在 MV 画面上；导出透明通道时，依赖背景像素的材质与图效果会自动触发声明式渐变 / 旁路兜底，确保画面干净无黑块。
   - **实时抽帧预览与性能仪表盘**：导出采用多通道并行帧渲染与共享视频解码缓存；导出期间右侧实时展示渲染抽帧、渲染设备 / 实际编码器 / 并行通道数、实时与峰值 FPS 趋势曲线、文件体积预估、预计剩余时间及 CPU / GPU 占用率，并可切换「性能明细表」查看详细指标。
   - **导出前预检与正式验证**：自动校验画布尺寸、帧率、歌词时间完整性、音轨与背景媒体，并支持在正式输出前对开头片段（最多 600 帧）分别执行普通与透明双通道逐帧验证。
-- **Material 3 动态主题、跨平台内置字体与快捷键**：内置跟随系统 / 浅色 / 深色外观模式，默认从应用标志自动提取配色方案，亦提供精选色板、MD3 弹出式自定义取色器（`ColorPickerPopover`）与柔和 / 鲜明色彩强度切换；随包内置 `Roboto Flex`、`Noto Sans SC`、`Noto Sans JP` 与 `Maple Mono`（OFL-1.1）UI 字体，保障 Windows / Linux / 浏览器一致的中文、日文与等宽代码排版。
+- **Material 3 动态主题、无障碍与启动/打轴性能优化**：内置跟随系统 / 浅色 / 深色外观模式，按 **WCAG 2.2 AA** 校准明暗对比度并统一 `24px` 最小可触控热区；默认从应用标志自动提取配色方案，亦提供精选色板、MD3 弹出式自定义取色器（`ColorPickerPopover`）与柔和 / 鲜明色彩强度切换；非首屏页面、弹窗与汉字读音表按需懒加载，歌词打轴画布与声学时间轴采用增量扫字、离屏缓存与会话批量派发以保持高帧率流畅响应；随包内置 `Roboto Flex`、`Noto Sans SC`、`Noto Sans JP` 与 `Maple Mono`（OFL-1.1）UI 字体，保障 Windows / Linux / 浏览器一致的中文、日文与等宽代码排版。
 
 <p align="center">
   <img src="docs/images/workspace-export.png" alt="视频导出工作区：准备检查、硬件编码器选择、音轨与调性摘要、实时抽帧预览与导出性能仪表盘" width="100%" />
@@ -353,8 +358,9 @@ pnpm package:windows --build
   - [官方使用文档中心（mako.talium.site）](https://mako.talium.site/)
   - [官方 MKFX 在线效果市场（mkfx.talium.site）](https://mkfx.talium.site/) · [市场与官方效果包源码仓库（GitHub）](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)
   - [MKFX 开发者工具链与 AI Skill（MakoKaraGenerator-MkfxDevKit）](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit)
-  - [脚本 SDK v2 完整 API 参考](docs/style-reference/script-sdk-v2.md)
-  - [MKFX SDK v2 实现地图](docs/architecture/mkfx-sdk-v2.md) · [SDK v3 设计与实施计划](docs/plan/mkfx-sdk-v3-plan.md)
+  - **开发者架构文档**：[文档总索引](docs/README.md) · [系统整体架构](docs/architecture/system-overview.md) · [后端架构文档](backend/docs/README.md) · [前端架构文档](frontend/docs/README.md)
+  - [脚本 SDK v2 完整 API 参考](docs/style-reference/README.md)
+  - [MKFX SDK v2 实现地图](docs/architecture/mkfx-sdk-v2.md) · [SDK v2 增强与优化计划](docs/plan/mkfx-sdk-v2-enhancements.md)
   - [GPU 预览流 v1 合同](docs/architecture/gpu-preview-stream-v1.md)
 
 </details>

@@ -51,6 +51,7 @@ interface Palettes {
   primary: TonalPalette;
   tertiary: TonalPalette;
   neutral: TonalPalette;
+  neutralVariant: TonalPalette;
   /** 幕后：第三色色相，低彩度。 */
   stage: TonalPalette;
   /** 片段二：第三色色相再转 80°。 */
@@ -60,6 +61,16 @@ interface Palettes {
   okContainer: TonalPalette;
   warn: TonalPalette;
   warnContainer: TonalPalette;
+  info: TonalPalette;
+  infoContainer: TonalPalette;
+  codeKeyword: TonalPalette;
+  codeString: TonalPalette;
+  codeComment: TonalPalette;
+  codeNumber: TonalPalette;
+  codeType: TonalPalette;
+  codeDefinition: TonalPalette;
+  codeMeta: TonalPalette;
+  codeBuiltin: TonalPalette;
 }
 
 /** 自定义角色：[色调板, 浅色色调, 深色色调]。 */
@@ -75,7 +86,9 @@ const CUSTOM = {
   'stage-high': ['stage', 97, 17],
   'stage-line': ['stage', 84, 22],
   'stage-ink2': ['stage', 35, 74],
-  'stage-ink3': ['stage', 54, 54],
+  'stage-ink3': ['stage', 43, 62],
+  'ink-faint': ['neutralVariant', 45, 67],
+  'control-border': ['neutralVariant', 53, 52],
   wave: ['stage', 70, 33],
   'wave-on': ['tertiary', 48, 67],
   clip2: ['clip2', 88, 25],
@@ -83,10 +96,21 @@ const CUSTOM = {
   // 画面上的选中框：画面是工程内容，始终偏暗，两种模式都用亮的主色。
   'frame-sel': ['primary', 82, 82],
   'frame-sel-ink': ['primary', 19, 19],
-  ok: ['ok', 46, 78],
+  ok: ['ok', 43, 78],
   'ok-container': ['okContainer', 93, 22],
-  warn: ['warn', 48, 80],
+  warn: ['warn', 44, 80],
   'warn-container': ['warnContainer', 94, 20],
+  info: ['info', 43, 80],
+  'info-container': ['infoContainer', 93, 22],
+  // 语法高亮：8 类语义角色在 HCT 空间按明暗与强度生成，保证浅深色背景均满足 >= 4.5:1 对比度。
+  'code-keyword': ['codeKeyword', 41, 80],
+  'code-string': ['codeString', 41, 80],
+  'code-comment': ['codeComment', 44, 72],
+  'code-number': ['codeNumber', 42, 80],
+  'code-type': ['codeType', 41, 80],
+  'code-definition': ['codeDefinition', 40, 82],
+  'code-meta': ['codeMeta', 41, 80],
+  'code-builtin': ['codeBuiltin', 41, 82],
 } satisfies Record<string, readonly [keyof Palettes, number, number]>;
 
 export type ColorRole = keyof typeof STANDARD | keyof typeof CUSTOM;
@@ -108,10 +132,12 @@ export function createScheme(input: SchemeInput): DynamicScheme {
 export function buildScheme(input: SchemeInput): ColorRoles {
   const scheme = createScheme(input);
   const tertiary = scheme.tertiaryPalette;
+  const codeChroma = (soft: number, vivid: number) => (input.vivid ? vivid : soft);
   const palettes: Palettes = {
     primary: scheme.primaryPalette,
     tertiary,
     neutral: scheme.neutralPalette,
+    neutralVariant: scheme.neutralVariantPalette,
     stage: TonalPalette.fromHueAndChroma(tertiary.hue, tertiary.chroma * 0.42),
     clip2: TonalPalette.fromHueAndChroma((tertiary.hue + 80) % 360, tertiary.chroma * 0.75),
     clip2Bar: TonalPalette.fromHueAndChroma((tertiary.hue + 80) % 360, tertiary.chroma * 1.6),
@@ -119,6 +145,16 @@ export function buildScheme(input: SchemeInput): ColorRoles {
     okContainer: TonalPalette.fromHueAndChroma(150, 18),
     warn: TonalPalette.fromHueAndChroma(68, 48),
     warnContainer: TonalPalette.fromHueAndChroma(78, 16),
+    info: TonalPalette.fromHueAndChroma(245, 46),
+    infoContainer: TonalPalette.fromHueAndChroma(245, 18),
+    codeKeyword: TonalPalette.fromHueAndChroma(308, codeChroma(26, 66)),
+    codeString: TonalPalette.fromHueAndChroma(148, codeChroma(28, 60)),
+    codeComment: TonalPalette.fromHueAndChroma(scheme.neutralVariantPalette.hue, codeChroma(6, 12)),
+    codeNumber: TonalPalette.fromHueAndChroma(58, codeChroma(28, 62)),
+    codeType: TonalPalette.fromHueAndChroma(244, codeChroma(24, 62)),
+    codeDefinition: TonalPalette.fromHueAndChroma(274, codeChroma(22, 66)),
+    codeMeta: TonalPalette.fromHueAndChroma(28, codeChroma(22, 64)),
+    codeBuiltin: TonalPalette.fromHueAndChroma(205, codeChroma(22, 58)),
   };
   const roles = {} as ColorRoles;
   for (const role of STANDARD_ROLES) roles[role] = hexFromArgb(STANDARD[role](scheme));

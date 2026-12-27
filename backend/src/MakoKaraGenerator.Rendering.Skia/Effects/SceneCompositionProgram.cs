@@ -8,6 +8,20 @@ namespace MakoKaraGenerator.Rendering.Skia;
 // For an externally borrowed device the existing caller-owned lifetime contract applies.
 internal sealed partial class SceneCompositionProgram : IDisposable
 {
+    private static readonly Lazy<CompiledRuntimeShader> SharedBlendMaterial = new(static () => CompileMaterialBlend(default));
+    private static readonly Lazy<CompiledRuntimeShader> SharedReplace = new(
+        static () => CompiledRuntimeShader.Compile(new("host/scene-payload-apply.sksl",
+            "uniform shader result; uniform shader below; uniform shader coverage; uniform float opacity; half4 main(float2 p) { half4 c=result.eval(p); half e=max(coverage.eval(p).a,c.a); return c*opacity+below.eval(p)*(1-e*opacity); }",
+            ShaderProgramDefinition.RasterProfile, [new("opacity", ShaderUniformKind.Float)],
+            [new("result", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)])),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static readonly Lazy<CompiledRuntimeShader> SharedCoverageUnion = new(
+        static () => CompiledRuntimeShader.Compile(new("host/scene-coverage-max.sksl",
+            "uniform shader a; uniform shader b; half4 main(float2 p) { return half4(0,0,0,max(a.eval(p).a,b.eval(p).a)); }",
+            ShaderProgramDefinition.RasterProfile, [], [new("a", ShaderSurfaceKind.Coverage), new("b", ShaderSurfaceKind.Coverage)])),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
     private readonly object _gate = new();
     private readonly ISkiaRenderDevice _device;
     private readonly SkiaRenderDeviceLifetime? _deviceLifetime;
@@ -15,7 +29,7 @@ internal sealed partial class SceneCompositionProgram : IDisposable
     private readonly GraphExecutionBudget _budget;
     private readonly ImageSurfaceBudgetSession _surfaceBudget;
     private readonly CompositionPayloadPrograms _payloadPrograms;
-    private readonly CompiledRuntimeShader _replace, _coverageUnion;
+    private readonly CompiledRuntimeShader _replace, _coverageUnion, _blendMaterial;
     // 与 CompiledImageGraph 同一开关：关闭时不为颜色预乘检查同步提交或读回。
     private readonly bool _pixelChecks;
     private bool _disposed;
@@ -26,26 +40,20 @@ internal sealed partial class SceneCompositionProgram : IDisposable
         ArgumentNullException.ThrowIfNull(device); ArgumentNullException.ThrowIfNull(budget);
         cancellationToken.ThrowIfCancellationRequested();
         _device = device; _deviceLifetime = lifetime; _budget = budget; _pixelChecks = pixelChecks;
-        CompositionPayloadPrograms? payload = null;
-        CompiledRuntimeShader? replace = null, union = null;
         ImageSurfaceBudgetSession? surfaceBudget = null;
         Action? release = null;
         try
         {
             release = lifetime?.Acquire();
             surfaceBudget = new(budget);
-            payload = new(cancellationToken);
-            replace = CompiledRuntimeShader.Compile(new("host/scene-payload-apply.sksl",
-                "uniform shader result; uniform shader below; uniform shader coverage; uniform float opacity; half4 main(float2 p) { return result.eval(p)*opacity + below.eval(p)*(1-coverage.eval(p).a*opacity); }",
-                ShaderProgramDefinition.RasterProfile, [new("opacity", ShaderUniformKind.Float)],
-                [new("result", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
-            union = CompiledRuntimeShader.Compile(new("host/scene-coverage-max.sksl",
-                "uniform shader a; uniform shader b; half4 main(float2 p) { return half4(0,0,0,max(a.eval(p).a,b.eval(p).a)); }",
-                ShaderProgramDefinition.RasterProfile, [], [new("a", ShaderSurfaceKind.Coverage), new("b", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
-            _surfaceBudget = surfaceBudget; _payloadPrograms = payload; _replace = replace; _coverageUnion = union;
+            _surfaceBudget = surfaceBudget;
+            _payloadPrograms = CompositionPayloadPrograms.Shared;
+            _replace = SharedReplace.Value;
+            _coverageUnion = SharedCoverageUnion.Value;
+            _blendMaterial = SharedBlendMaterial.Value;
             _releaseDeviceLease = release;
         }
-        catch { union?.Dispose(); replace?.Dispose(); payload?.Dispose(); surfaceBudget?.Dispose(); release?.Invoke(); throw; }
+        catch { surfaceBudget?.Dispose(); release?.Invoke(); throw; }
     }
 
     // Same-parent wider capture inherits only that branch's persistent floor:
@@ -65,7 +73,7 @@ internal sealed partial class SceneCompositionProgram : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            try { _coverageUnion.Dispose(); _replace.Dispose(); _payloadPrograms.Dispose(); _surfaceBudget.Dispose(); }
+            try { _surfaceBudget.Dispose(); }
             finally { _releaseDeviceLease?.Invoke(); }
         }
     }

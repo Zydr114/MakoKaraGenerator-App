@@ -10,7 +10,7 @@ body,
 body {
   background: var(--desk);
   color: var(--on-surface);
-  font: var(--fs) / 1.45 var(--font);
+  font: var(--fs) / var(--lh-normal) var(--font);
 }
 
 :lang(ja) {

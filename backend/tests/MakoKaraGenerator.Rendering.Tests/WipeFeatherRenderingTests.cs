@@ -9,7 +9,7 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>
 /// P3 第 5 步：扫字羽化的直绘（P3 设计 §8.1、§10.1）。
-/// 文字用实心方块「█」（每字恰好 100 px 见方），未唱纯红、已唱纯蓝：带内像素的蓝色分量就是 255·m，红色是 255·(1 − m)。
+/// 文字用实心方块「█」（每字恰好 100 px 见方），未唱纯红、已唱纯蓝。状态混合在线性光中进行，再编码为 sRGB。
 /// </summary>
 public sealed partial class WipeFeatherRenderingTests
 {
@@ -73,10 +73,12 @@ public sealed partial class WipeFeatherRenderingTests
     {
         int offset = (y * Width + x) * 4;
         Assert.True(pixels[offset + 3] == 255, $"{where}：({x},{y}) 不是不透明像素。");
-        int expected = (int)Math.Round(255 * mask);
-        Assert.True(Math.Abs(pixels[offset] - expected) <= 1 && Math.Abs(pixels[offset + 2] - (255 - expected)) <= 1,
-            $"{where}：({x},{y}) 期望 m={mask:F3}（蓝 {expected}），实际 蓝 {pixels[offset]} 红 {pixels[offset + 2]}。");
+        int blue = EncodeSrgb(mask), red = EncodeSrgb(1 - mask);
+        Assert.True(Math.Abs(SkiaTestReadback.Decode(pixels[offset] / 255d) - mask) <= .006 && Math.Abs(SkiaTestReadback.Decode(pixels[offset + 2] / 255d) - (1 - mask)) <= .006,
+            $"{where}：({x},{y}) 期望 m={mask:F3}（蓝 {blue}），实际 蓝 {pixels[offset]} 红 {pixels[offset + 2]}。");
     }
+
+    private static int EncodeSrgb(double value) => (int)Math.Round(255 * SkiaTestReadback.Encode(value));
 
     [Fact]
     public void 单元素过渡带以演唱位置为中心线性变化()
@@ -93,7 +95,7 @@ public sealed partial class WipeFeatherRenderingTests
             for (int x = (int)left; x < (int)right; x++) AssertMask(pixels, x, Row, Mask(left, right, time, t, 50, x + .5), $"{name} t={t}");
         }
         // t = s 时 x = L 处 m = 0.5（D-P3-5）。
-        Assert.InRange(Direct(pipeline, project, 1_000_000)[(Row * Width + (int)left) * 4], 120, 134);
+        Assert.InRange(Direct(pipeline, project, 1_000_000)[(Row * Width + (int)left) * 4], EncodeSrgb(120 / 255d), EncodeSrgb(134 / 255d));
     }
 
     [Fact]
@@ -148,7 +150,8 @@ public sealed partial class WipeFeatherRenderingTests
             }
             // 交界两侧的像素：交界那一刻差值只来自半个像素的斜率；之后左快右慢，台阶约为 (v0 − v1)(t − e)/W = 0.2。
             int junction = (int)spans[1].Left;
-            int step = Direct(pipeline, project, t)[(Row * Width + junction - 1) * 4] - pixels[(Row * Width + junction) * 4];
+            double step = 255 * (SkiaTestReadback.Decode(pixels[(Row * Width + junction - 1) * 4] / 255d)
+                - SkiaTestReadback.Decode(pixels[(Row * Width + junction) * 4] / 255d));
             if (t == 1_500_000) Assert.InRange(step, 2, 9);
             else Assert.InRange(step, 55, 64);
         }
@@ -260,7 +263,7 @@ public sealed partial class WipeFeatherRenderingTests
         var feathered = Direct(pipeline, Project(.5, [("█", time), ("█", new TimeRange(2_000_000, 3_000_000))], color, color), 1_950_000);
         Assert.Equal(hard.Length, feathered.Length);
         int worst = hard.Select((value, index) => Math.Abs(value - feathered[index])).Max();
-        Assert.True(worst <= 1, $"两态相同时羽化前后最大差 {worst}。");
+        Assert.True(worst <= 2, $"两态相同时羽化前后最大差 {worst}。");
         // 关掉强制时两态相同直接按硬切换画，逐字节相同。
         pipeline.ForceWipeBand = false;
         Assert.Equal(hard, Direct(pipeline, Project(.5, [("█", time), ("█", new TimeRange(2_000_000, 3_000_000))], color, color), 1_950_000));

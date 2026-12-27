@@ -82,7 +82,7 @@ internal sealed partial class SkiaOverlayRenderer
             double right = Math.Min(Math.Ceiling(bounds.Right) + 1, clip.Right), bottom = Math.Min(Math.Ceiling(bounds.Bottom) + 1, clip.Bottom);
             if (right - left > limits.MaximumPixelDimension || bottom - top > limits.MaximumPixelDimension)
                 throw new PreparedFrameException("SvgRenderBudgetExceeded", "SVG 整体着色裁切后的物理工作面超过固定边长预算。");
-            long layerBytes = right > left && bottom > top ? checked((long)(right - left) * (long)(bottom - top) * 4) : 0;
+            long layerBytes = right > left && bottom > top ? checked((long)(right - left) * (long)(bottom - top) * 8) : 0;
             using var layer = tintLayer && layerBytes > 0 ? resources.Reserve(1, layerBytes, "RenderSvgWholeTint") : null;
             using var filter = tintLayer ? SvgTintFilter(visual.Tint) : null;
             using var paint = tintLayer ? new SKPaint { Color = SKColors.White, ColorFilter = filter } : null;
@@ -93,7 +93,7 @@ internal sealed partial class SkiaOverlayRenderer
                 // SaveLayer bounds are only a hint. This explicit clip bounds both the layer
                 // allocation and actual SVG execution to the preflighted complete Picture region.
                 canvas.ClipRect(program.Bounds);
-                if (tintLayer) canvas.SaveLayer(program.Bounds, paint);
+                if (tintLayer) canvas.SaveLinearLayer(paint);
                 try { request.CancellationToken.ThrowIfCancellationRequested(); canvas.DrawPicture(program.Picture); }
                 finally { if (tintLayer) canvas.Restore(); }
             }

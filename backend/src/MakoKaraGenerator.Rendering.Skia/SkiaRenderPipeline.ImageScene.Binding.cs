@@ -17,6 +17,7 @@ public sealed partial class SkiaRenderPipeline
         var context = new ImageGraphFrameContext(request.TimeUs, composition.CanvasWidth, composition.CanvasHeight, targetBounds,
             output.ScaleXOf(composition), output.ScaleYOf(composition), binding.Binding.Parameters, request.TransparentBackground)
                 { Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+        context = BindObjectCoordinates(request, context, program.Graph.Plan, CaptureTarget(binding.Binding.Target), binding.InstanceId);
         program.Graph.ValidateFrameBindings(context, request.CancellationToken);
         var declarations = program.Graph.ActiveInputs(context, () => _backgroundFrames.BackgroundMediaAvailable(request));
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
@@ -76,7 +77,15 @@ public sealed partial class SkiaRenderPipeline
                     .SelectMany(layer => layer.Sources));
             var chosen = state.Layers.Where(layer => layer.Sources.Overlaps(selected)).ToArray();
             foreach (var layer in chosen) if (!layer.Sources.IsSubsetOf(selected)) throw PartialFusion();
-            var result = program.Graph.Execute(context, inputs, state.Resources, request.CancellationToken);
+            var result = program.Graph.ExecuteWeighted(context, inputs, state.Resources, binding.Binding.Weight, Original, request.CancellationToken);
+            SkiaGraphSurface Original()
+            {
+                if (captures.Count == 1 && captures.First().Key.Item1 == GraphInputSource.TargetColor)
+                    return captures.First().Value;
+                var combined = AssembleImageLayers(request, state, chosen, null);
+                temporary.Add(combined);
+                return combined;
+            }
             if (!result.Diagnostics.IsEmpty)
             {
                 diagnostics.AddRange(result.Diagnostics.Select(diagnostic => new RenderImageEffectDiagnostic(binding.InstanceId, binding.ArtifactHash,

@@ -16,7 +16,13 @@ public static class ProjectAudioProjection
     public static AudioFeatures Create(ProjectSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return Create(snapshot.AudioPath is not null, snapshot.AudioMedia, snapshot.AudioAnalysis);
+        var legacy = Create(snapshot.AudioPath is not null, snapshot.AudioMedia, snapshot.AudioAnalysis);
+        if (snapshot.AudioSpectrum is not { } track) return legacy;
+        if (snapshot.AudioPath is null || snapshot.AudioMedia is { } media && media.Hash != track.SourceHash
+            || snapshot.AudioAnalysis?.Data is { } data && (data.SourceHash != track.SourceHash || data.PcmHash != track.PcmHash))
+            throw new ArgumentException("主音轨与频谱分析身份不符。", nameof(snapshot));
+        return legacy.WithSpectrum(track.DurationUs, track.HopCount, (index, bins) => track.ReadHop(index, bins),
+            track.ReadPcm, track.Digest);
     }
     private static AudioFeatures Create(bool hasAudio, MediaFileRevision? media, ProjectAudioAnalysis? analysis)
     {

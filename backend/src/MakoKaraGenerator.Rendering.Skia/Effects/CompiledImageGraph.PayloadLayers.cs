@@ -21,8 +21,9 @@ public sealed partial class CompiledImageGraph
             var resources = surfaceBudget ?? ownFrame!;
             using var borrowed = resources.BorrowInputs([color]);
             var bounds = Aligned(color.Descriptor.Bounds, context);
-            CheckBudget(3, checked(Bytes(color) + SizeBytes(bounds, context) * 2));
-            resources.CheckAdditional(2, checked(SizeBytes(bounds, context) * 2), "CaptureStaticCompositionPayload");
+            long pairBytes = checked(SizeBytes(bounds, context) + SizeBytes(bounds, context, ShaderSurfaceKind.Coverage));
+            CheckBudget(3, checked(Bytes(color) + pairBytes));
+            resources.CheckAdditional(2, pairBytes, "CaptureStaticCompositionPayload");
             using var foreground = InputShader(color, GraphEdgeMode.Transparent);
             using var rawAlpha = color.BorrowAs(ShaderSurfaceKind.Coverage);
             using var coverage = InputShader(rawAlpha, GraphEdgeMode.Transparent);
@@ -61,7 +62,8 @@ public sealed partial class CompiledImageGraph
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var layer = layers[index]; var bounds = Aligned(layer.Color.Descriptor.Bounds, context);
-                    Preflight(2, checked(SizeBytes(bounds, context) * 2), "ResolveCompositionOpacityLayers");
+                    long pairBytes = checked(SizeBytes(bounds, context) + SizeBytes(bounds, context, ShaderSurfaceKind.Coverage));
+                    Preflight(2, pairBytes, "ResolveCompositionOpacityLayers");
                     using var sourceColor = InputShader(layer.Color, GraphEdgeMode.Transparent);
                     using var sourceErasure = InputShader(layer.Erasure, GraphEdgeMode.Transparent);
                     if (suffix is null)
@@ -76,10 +78,10 @@ public sealed partial class CompiledImageGraph
                             { ["source"] = new(sourceErasure, ShaderSurfaceKind.Coverage), ["suffix"] = new(suffixShader, ShaderSurfaceKind.Coverage) }, cancellationToken);
                         resolved[index] = RasterPayloadPair(bounds, context, colorShader, erasureShader, resources, 1, 1, cancellationToken);
                     }
-                    outputCount += 2; outputBytes = checked(outputBytes + SizeBytes(bounds, context) * 2);
+                    outputCount += 2; outputBytes = checked(outputBytes + pairBytes);
                     if (index == 0) continue;
                     var suffixBounds = Aligned(suffix is null ? bounds : PayloadUnion(bounds, suffix.Descriptor.Bounds), context);
-                    Preflight(1, SizeBytes(suffixBounds, context), "ResolveCompositionOpacitySuffix");
+                    Preflight(1, SizeBytes(suffixBounds, context, ShaderSurfaceKind.Coverage), "ResolveCompositionOpacitySuffix");
                     SkiaGraphSurface nextSuffix;
                     if (suffix is null)
                         nextSuffix = Raster(suffixBounds, context, ShaderSurfaceKind.Coverage, canvas => Draw(canvas, suffixBounds, sourceErasure), resources, cancellationToken);
@@ -121,8 +123,9 @@ public sealed partial class CompiledImageGraph
             var resources = surfaceBudget ?? ownFrame!;
             var inputs = new[] { result.Color, result.Erasure, inherited.Erasure }.DistinctBy(surface => surface.Image.Handle).ToArray();
             using var borrowed = resources.BorrowInputs(inputs);
-            CheckBudget(inputs.Length + 2, checked(inputs.Sum(Bytes) + SizeBytes(bounds, context) * 2));
-            resources.CheckAdditional(2, checked(SizeBytes(bounds, context) * 2), "InheritCompositionErasure");
+            long pairBytes = checked(SizeBytes(bounds, context) + SizeBytes(bounds, context, ShaderSurfaceKind.Coverage));
+            CheckBudget(inputs.Length + 2, checked(inputs.Sum(Bytes) + pairBytes));
+            resources.CheckAdditional(2, pairBytes, "InheritCompositionErasure");
             using var color = InputShader(result.Color, GraphEdgeMode.Transparent);
             using var ownErasure = InputShader(result.Erasure, GraphEdgeMode.Transparent); using var childErasure = InputShader(inherited.Erasure, GraphEdgeMode.Transparent);
             using var erasure = _coverageUnion.CreateShader(UniformValues.Empty, new Dictionary<string, RuntimeShaderInput>

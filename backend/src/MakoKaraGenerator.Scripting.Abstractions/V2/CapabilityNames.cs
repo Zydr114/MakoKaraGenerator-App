@@ -22,6 +22,10 @@ public static class CapabilityNames
     public const string ClusterAffine = "cluster.affine";
     /// <summary>元素族与底字的透明度系数。</summary>
     public const string TokenOpacity = "token.opacity";
+    /// <summary>SDK 2.2 真实可独立字簇的透明度系数。</summary>
+    public const string ClusterOpacity = "cluster.opacity";
+    /// <summary>SDK 2.2 整行装载（含注音）的透明度系数。</summary>
+    public const string LineOpacity = "line.opacity";
     /// <summary>组的隔离透明度系数。</summary>
     public const string GroupOpacity = "group.opacity";
     /// <summary>按态写填充。</summary>
@@ -36,6 +40,8 @@ public static class CapabilityNames
     public const string StyleWipe = "style.wipe";
     /// <summary>声明依赖包含未来源事件的固定事件索引；当前查询没有逐方法门禁。</summary>
     public const string TimelineIndex = "timeline.index";
+    /// <summary>SDK 2.2 中按帧查询已订阅的展示、演唱及播放头事件。</summary>
+    public const string TimelineEventsV2 = "timeline.events.v2";
     /// <summary>声明隐藏后的行退场寿命（清单顶层 <c>lineExit</c>）。</summary>
     public const string LineExit = "line.exit";
     /// <summary>元素族与底字的网格变形。</summary>
@@ -46,6 +52,12 @@ public static class CapabilityNames
     public const string MarkWarp = "mark.warp";
     /// <summary>文字目标的图绑定。</summary>
     public const string ImageGraph = "image.graph";
+    /// <summary>SDK 2.1 可串联的图绑定与逐级权重。</summary>
+    public const string ImageGraphWeight = "image.graph.weight";
+    /// <summary>SDK 2.1 可追加或交叉淡化独立发光贡献。</summary>
+    public const string StyleGlowTransient = "style.glow.transient";
+    /// <summary>SDK 2.1 可追加独立阴影贡献。</summary>
+    public const string StyleShadowTransient = "style.shadow.transient";
     /// <summary>组目标的图绑定。</summary>
     public const string ImageGraphGroup = "image.graph.group";
     /// <summary>包材质节点的逐帧 uniform。</summary>
@@ -71,13 +83,81 @@ public static class CapabilityNames
     /// <summary>媒体特征查询。</summary>
     public const string MediaFeatures = "media.features";
 
+    /// <summary>SDK 2.3 的 geometry.outline 能力。</summary>
+    public const string GeometryOutline = "geometry.outline";
+    /// <summary>SDK 2.3 的 sweep.ink 能力。</summary>
+    public const string SweepInk = "sweep.ink";
+
+    /// <summary>SDK 2.4 的 material.localUV 能力。</summary>
+    public const string MaterialLocalUV = "material.localUV";
+    /// <summary>SDK 2.4 的 graph.space.local 能力。</summary>
+    public const string GraphSpaceLocal = "graph.space.local";
+    /// <summary>SDK 2.4 的 graph.params.dynamic 能力。</summary>
+    public const string GraphParamsDynamic = "graph.params.dynamic";
+    /// <summary>SDK 2.4 的 shader.stdlib.v1 能力。</summary>
+    public const string ShaderStdlibV1 = "shader.stdlib.v1";
+
+    /// <summary>SDK 2.5 的 geometry.deformer 能力。</summary>
+    public const string GeometryDeformer = "geometry.deformer";
+    /// <summary>SDK 2.5 的 visuals.dynamicPath 能力。</summary>
+    public const string VisualsDynamicPath = "visuals.dynamicPath";
+    /// <summary>SDK 2.5 的 visuals.mesh2d 能力。</summary>
+    public const string VisualsMesh2D = "visuals.mesh2d";
+    /// <summary>SDK 2.5 的 visuals.ribbon 能力。</summary>
+    public const string VisualsRibbon = "visuals.ribbon";
+    /// <summary>SDK 2.5 的 visuals.polyline 能力。</summary>
+    public const string VisualsPolyline = "visuals.polyline";
+    /// <summary>SDK 2.5 的 visuals.instances 能力。</summary>
+    public const string VisualsInstances = "visuals.instances";
+    /// <summary>SDK 2.5 的 visuals.layers.extended 能力。</summary>
+    public const string VisualsLayersExtended = "visuals.layers.extended";
+
+    /// <summary>SDK 2.6 的 graph.surface.float 能力。</summary>
+    public const string GraphSurfaceFloat = "graph.surface.float";
+    /// <summary>SDK 2.6 的 material.glyphSdf 能力。</summary>
+    public const string MaterialGlyphSdf = "material.glyphSdf";
+    /// <summary>SDK 2.6 的 material.layer.transient 能力。</summary>
+    public const string MaterialLayerTransient = "material.layer.transient";
+    /// <summary>SDK 2.6 的 graph.nodes.v2 能力。</summary>
+    public const string GraphNodesV2 = "graph.nodes.v2";
+
+    /// <summary>SDK 2.7 的 audio.spectrum 能力。</summary>
+    public const string AudioSpectrum = "audio.spectrum";
+    /// <summary>SDK 2.7 的 audio.rhythm 能力。</summary>
+    public const string AudioRhythm = "audio.rhythm";
+    /// <summary>SDK 2.7 的 audio.gpuTexture 能力。</summary>
+    public const string AudioGpuTexture = "audio.gpuTexture";
+    /// <summary>SDK 2.7 的 particles.sources.v2 能力。</summary>
+    public const string ParticlesSourcesV2 = "particles.sources.v2";
+    /// <summary>SDK 2.7 的 particles.attachment 能力。</summary>
+    public const string ParticlesAttachment = "particles.attachment";
+
+    /// <summary>SDK 2.8 的 transform.25d 能力。</summary>
+    public const string Transform25D = "transform.25d";
+    /// <summary>SDK 2.8 的 visuals.textSurface 能力。</summary>
+    public const string VisualsTextSurface = "visuals.textSurface";
+    /// <summary>SDK 2.8 的 geometry.history 能力。</summary>
+    public const string GeometryHistory = "geometry.history";
+    /// <summary>SDK 2.8 的 visuals.afterimages 能力。</summary>
+    public const string VisualsAfterimages = "visuals.afterimages";
+
+    /// <summary>SDK 2.9 的 visuals.replacement 能力。</summary>
+    public const string VisualsReplacement = "visuals.replacement";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
-        TokenAffine, LineAffine, GroupAffine, MarkAffine, ClusterAffine, TokenOpacity, GroupOpacity,
-        StyleFill, StyleStroke, StyleShadow, StyleGlow, StyleWipe, TimelineIndex, LineExit,
-        TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphGroup, MaterialUniform,
+        TokenAffine, LineAffine, GroupAffine, MarkAffine, ClusterAffine, TokenOpacity, ClusterOpacity, LineOpacity, GroupOpacity,
+        StyleFill, StyleStroke, StyleShadow, StyleGlow, StyleGlowTransient, StyleShadowTransient, StyleWipe, TimelineIndex, TimelineEventsV2, LineExit,
+        TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphWeight, ImageGraphGroup, MaterialUniform,
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,
         SvgVector, SvgAtlas, MediaFeatures,
+        GeometryOutline, SweepInk,
+        MaterialLocalUV, GraphSpaceLocal, GraphParamsDynamic, ShaderStdlibV1,
+        GeometryDeformer, VisualsDynamicPath, VisualsMesh2D, VisualsRibbon, VisualsPolyline, VisualsInstances, VisualsLayersExtended,
+        GraphSurfaceFloat, MaterialGlyphSdf, MaterialLayerTransient, GraphNodesV2,
+        AudioSpectrum, AudioRhythm, AudioGpuTexture, ParticlesSourcesV2, ParticlesAttachment,
+        Transform25D, VisualsTextSurface, GeometryHistory, VisualsAfterimages,
+        VisualsReplacement,
     ];
 }

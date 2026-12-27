@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { Composition, TokenSplitRuleName } from '../../protocol';
 import { client } from '../connection';
 import { planReady, useLyricsPlan, type PlanChoices } from '../lyrics/LyricsPlanPanel';
-import { AUTO, LYRICS_FILE_ACCEPT, chosen, encodingChoices, formatChoices, needsFormatChoice, recommendedSplitRule } from '../model/lyrics-import';
+import { AUTO, LYRICS_FILE_ACCEPT, chosen, encodingChoices, formatChoices, importEstimateOption, needsFormatChoice, recommendedSplitRule } from '../model/lyrics-import';
 import { formatBytes } from '../model/media';
 import { AUDIO_FILE_ACCEPT, KIND_TEXT, defaultProjectName, newProjectKind } from '../model/new-project';
 import { CANVAS_OPTIONS, FPS_OPTIONS } from '../model/settings';
-import { SPLIT_RULES } from '../model/split-rules';
+import { importSplitChoices, SPLIT_RULES } from '../model/split-rules';
 import { EditorSession, errorText } from '../session/editor-session';
 import { createAndSaveProject, currentClientId } from '../session/project-files';
 import { Button } from '../ui/Button';
@@ -18,7 +18,6 @@ import { ProgressBar } from '../ui/indicators';
 import { FileCheck, useAudioProbe } from './FileCheck';
 import './home.css';
 
-const SPLIT_OPTIONS = SPLIT_RULES.map((rule) => ({ value: rule.name, label: rule.label }));
 const STEPS = ['文件', '画面与拆分'] as const;
 
 type CanvasValue = (typeof CANVAS_OPTIONS)[number]['value'];
@@ -46,6 +45,8 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
   const [step, setStep] = useState<0 | 1>(0);
   const [audio, setAudio] = useState<File | null>(null);
   const [lyricsFile, setLyricsFile] = useState<File | null>(null);
+  const [audioRejection, setAudioRejection] = useState<string>();
+  const [lyricsRejection, setLyricsRejection] = useState<string>();
   const [choices, setChoices] = useState(NO_CHOICES);
   const [name, setName] = useState('');
   const [suggestion, setSuggestion] = useState<{ defaultName: string; directory: string; displayPath: string } | null>(null);
@@ -53,40 +54,38 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
   const savePathId = useId();
   const [canvas, setCanvas] = useState<CanvasValue>('1920x1080');
   const [fps, setFps] = useState<FpsValue>('30/1');
-  const [split, setSplit] = useState<TokenSplitRuleName>('mixed');
+  const [editedSplit, setEditedSplit] = useState<TokenSplitRuleName>();
   const [estimate, setEstimate] = useState(false);
-  const splitEdited = useRef(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const lyrics = useLyricsPlan(lyricsFile, choices);
+  const lyrics = useLyricsPlan(props.open ? lyricsFile : null, choices);
   const probe = useAudioProbe(audio);
 
   // 每次打开都从头开始。
   useEffect(() => {
-    if (!props.open) return;
+    if (props.open) return;
     setStep(0);
     setAudio(null);
     setLyricsFile(null);
+    setAudioRejection(undefined);
+    setLyricsRejection(undefined);
     setName('');
     setSuggestion(null);
     setPickedLocation(null);
-    setSplit('mixed');
+    setChoices(NO_CHOICES);
+    setEditedSplit(undefined);
     setEstimate(false);
-    splitEdited.current = false;
     setError(null);
   }, [props.open]);
 
   const chooseLyrics = (file: File | null) => {
     setLyricsFile(file);
     setChoices(NO_CHOICES);
-    splitEdited.current = false;
-    if (!file) {
-      setSplit('mixed');
-      setEstimate(false);
-    }
+    setEditedSplit(undefined);
+    setEstimate(false);
   };
 
-  const lyricsReady = !lyricsFile || planReady(lyrics);
+  const filesReady = !audioRejection && !lyricsRejection && (!lyricsFile || planReady(lyrics));
   const kind = newProjectKind(!!audio, !!lyricsFile);
   const fallbackName = defaultProjectName(audio?.name, lyricsFile?.name);
   const projectName = name.trim() || fallbackName;
@@ -94,7 +93,14 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
   const location = pickedLocation ?? (suggestion?.defaultName === projectName ? suggestion : null);
   const plan = lyrics.plan;
   const showFormats = !!plan && needsFormatChoice(plan);
-  const set = (patch: Partial<PlanChoices>) => setChoices({ ...choices, ...patch });
+  const recommended = useMemo(() => recommendedSplitRule(plan), [plan]);
+  const split = editedSplit ?? recommended;
+  const estimateOption = importEstimateOption(plan, split, estimate);
+  const set = (patch: Partial<PlanChoices>) => {
+    setChoices({ ...choices, ...patch });
+    setEditedSplit(undefined);
+    setEstimate(false);
+  };
 
   useEffect(() => {
     if (!props.open || !desktopFiles || pickedLocation) return;
@@ -107,13 +113,6 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
     });
     return () => { active = false; };
   }, [props.open, desktopFiles, pickedLocation, projectName]);
-
-  useEffect(() => {
-    if (!plan || splitEdited.current) return;
-    const next = recommendedSplitRule(plan);
-    setSplit(next);
-    if (next === 'none') setEstimate(false);
-  }, [plan]);
 
   const chooseLocation = async () => {
     if (!desktopFiles || busy) return;
@@ -138,7 +137,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
   };
 
   const submit = async () => {
-    if (!desktopFiles || !location || !lyricsReady || busy) return;
+    if (!desktopFiles || !location || !filesReady || busy) return;
     if (step === 0) {
       setStep(1);
       return;
@@ -171,7 +170,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
           lyrics: lyricsFile && lyrics.assetId ? { file: lyricsFile, assetId: lyrics.assetId, ...pick('importerId', chosen(choices.importer)), ...pick('encodingName', chosen(choices.encoding)) } : null,
           composition: comp,
           splitRule: SPLIT_RULES.find((rule) => rule.name === split)!.code,
-          estimateSplitTimes: split === 'none' ? false : estimate,
+          estimateSplitTimes: estimateOption.checked,
         },
         targetHandleId,
         setBusy,
@@ -191,13 +190,13 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
       headline="新建工程"
       headerExtra={<DialogSteps steps={STEPS} current={step} />}
       submitText={step === 0 ? '下一步' : '新建'}
-      submitDisabled={!desktopFiles || !location || !lyricsReady}
+      submitDisabled={!desktopFiles || !location || !filesReady}
       busy={busy !== null}
       onSubmit={() => void submit()}
       onClose={props.onClose}
       className="new-project-dialog"
       footerNote={step === 0 ? '下一步设置画布、帧率和文本单元拆分' : undefined}
-      side={<FileCheck audio={audio} probe={probe} lyrics={lyricsFile} plan={lyrics} />}
+      side={<FileCheck audio={audio} probe={probe} lyrics={lyricsFile} plan={lyrics} split={split} />}
       {...(step === 1 ? { secondaryAction: { text: '上一步', onClick: () => setStep(0) } } : {})}
     >
       {step === 0 ? (
@@ -207,8 +206,12 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             icon="music_note"
             accept={AUDIO_FILE_ACCEPT}
             file={audio}
+            optional
+            disabled={busy !== null}
+            rejected={audioRejection}
+            onRejected={setAudioRejection}
             detail={formatBytes(audio?.size)}
-            emptyText="不选：之后可以在工程设置里选择"
+            emptyText="拖入音频文件，也可稍后在工程设置中添加"
             rejectText={(file) => `“${file.name}”不是音频文件。`}
             onChange={setAudio}
           />
@@ -217,8 +220,12 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             icon="description"
             accept={LYRICS_FILE_ACCEPT}
             file={lyricsFile}
+            optional
+            disabled={busy !== null}
+            rejected={lyricsRejection}
+            onRejected={setLyricsRejection}
             detail={formatBytes(lyricsFile?.size)}
-            emptyText="不选：之后可以在歌词页导入"
+            emptyText="拖入歌词文件，也可稍后粘贴或导入"
             rejectText={(file) => `“${file.name}”不是可识别的歌词文本文件。`}
             onChange={chooseLyrics}
           />
@@ -230,7 +237,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
                 <input id={savePathId} readOnly value={location?.displayPath ?? ''} title={location?.displayPath} placeholder="请选择保存位置" />
                 <Button variant="text" size="sm" isDisabled={busy !== null} onPress={() => void chooseLocation()}>选择位置…</Button>
               </div>
-              <span className="help">将保存为单文件 .mkgproj（Schema 36）</span>
+              <span className="help">将保存为单文件 .mkgproj</span>
             </div>
           ) : <p className="help">请在桌面应用中新建工程。</p>}
           {showFormats && (
@@ -251,22 +258,14 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             <Select
               label="拆分歌词元素"
               value={split}
-              options={SPLIT_OPTIONS}
+              options={importSplitChoices(recommended)}
               onChange={(value) => {
-                splitEdited.current = true;
-                setSplit(value);
+                setEditedSplit(value);
                 if (value === 'none') setEstimate(false);
               }}
             />
           )}
-          {lyricsFile && (
-            <Switch
-              label="按字数估算逐字时间（结果标记为“估算”）"
-              checked={estimate}
-              disabled={split === 'none'}
-              onChange={setEstimate}
-            />
-          )}
+          {lyricsFile && <Switch {...estimateOption} onChange={setEstimate} />}
         </div>
       )}
       {busy && (

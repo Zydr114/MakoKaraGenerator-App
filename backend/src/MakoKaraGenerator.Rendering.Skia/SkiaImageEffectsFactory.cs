@@ -59,6 +59,8 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
             var context = new ImageGraphFrameContext(request.TimeUs, composition.CanvasWidth, composition.CanvasHeight, program.Bounds,
                 dx, dy, binding.Binding.Parameters, request.TransparentBackground)
                 { Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+            if (capture is SkiaRenderPipeline pipeline)
+                context = pipeline.BindObjectCoordinates(request, context, program.Graph.Plan, target, binding.InstanceId);
             program.Graph.ValidateFrameBindings(context, request.CancellationToken);
             var declarations = program.Graph.ActiveInputs(context, () => backgrounds.BackgroundMediaAvailable(request), externalInputs);
             if (previousTarget is not null && program.HasPerInputRecipes && declarations.Any(input =>
@@ -77,6 +79,8 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
                     ? declaration.Choices[binding.Binding.Parameters.GetEnum(choice)] : declaration.Source;
                 if (SceneCaptureChannels.IsSupported(source))
                     throw new PreparedFrameException("CaptureInputOverrideForbidden", "真实目标捕获输入不能由外部图片覆盖：" + id);
+                if (source is GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram)
+                    throw new PreparedFrameException("AudioInputOverrideForbidden", "主音轨频谱只能由宿主提供：" + id);
             }
             Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
             Dictionary<GraphInputSource, SkiaGraphSurface?> reused = [];
@@ -110,7 +114,7 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
                     {
                         double width = Math.Ceiling(program.Bounds.Right * dx) - Math.Floor(program.Bounds.Left * dx);
                         double height = Math.Ceiling(program.Bounds.Bottom * dy) - Math.Floor(program.Bounds.Top * dy);
-                        CheckBudget(handles.Count + 1, bytes + width * height * 4);
+                        CheckBudget(handles.Count + 1, bytes + width * height * (source == GraphInputSource.TargetColor ? 8 : 4));
                         surface = capture.CaptureSceneTarget(request, target, recipe, source, program.Bounds, program.Graph.Plan.Budget, resources);
                         captures.Add(surface);
                     }
@@ -118,7 +122,17 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
                 }
                 inputs.Add(declaration.Id, new(surface, source));
             }
-            var result = program.Graph.Execute(context, inputs, resources, request.CancellationToken);
+            var result = program.Graph.ExecuteWeighted(context, inputs, resources, binding.Binding.Weight, Original, request.CancellationToken);
+            SkiaGraphSurface Original()
+            {
+                if (previousTarget is not null) return previousTarget;
+                var colors = reusedCaptures.Where(pair => pair.Key.Item1 == GraphInputSource.TargetColor).Select(pair => pair.Value).ToArray();
+                if (colors.Length == 1) return colors[0];
+                var source = capture.CaptureSceneTarget(request, target, new(true, true, true, false, SceneCaptureRegion.FillAndStroke),
+                    GraphInputSource.TargetColor, program.Bounds, program.Graph.Plan.Budget, resources);
+                captures.Add(source);
+                return source;
+            }
             transferred = true; return new(binding, result, [.. captures]);
             SkiaGraphSurface? Background(GraphInputSource kind)
             {
@@ -132,7 +146,7 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
             void Charge(SkiaGraphSurface surface)
             {
                 if (!handles.Add(surface.Image.Handle)) return;
-                bytes = checked(bytes + (long)surface.Image.Width * surface.Image.Height * 4); CheckBudget(handles.Count, bytes);
+                bytes = checked(bytes + (long)surface.Image.Width * surface.Image.Height * surface.Image.Info.BytesPerPixel); CheckBudget(handles.Count, bytes);
             }
             void CheckBudget(int count, double requestedBytes)
             {

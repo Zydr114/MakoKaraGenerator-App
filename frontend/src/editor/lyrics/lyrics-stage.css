@@ -718,9 +718,18 @@
 /* 行内原地正文编辑 */
 .stage-inline-editor {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 4px 0;
+}
+
+.sie-message {
+  flex-basis: 100%;
+  color: var(--warn);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .sie-input {

@@ -580,6 +580,26 @@ describe('EditorSession', () => {
     expect(await session.applyEdits([])).toEqual({ applied: 0, batches: 0, total: 0 });
   });
 
+  it('只移除同一目标重试成功的旧拒绝提示，不清理其他操作的错误', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    project.rejectBatch = 1;
+    const edit = { type: 'lyrics.removeLine' as const, target: { branchId: 'primary', lineId: 'l1' } };
+    const command = { type: 'project.applyEdits' as const, edits: [edit] };
+    await session.command(command, { retryKey: 'first' });
+    await settle(session);
+    expect(session.state.notice?.code).toBe('TargetStale');
+    await session.command(command, { retryKey: 'other' });
+    await settle(session);
+    expect(session.state.notice?.code).toBe('TargetStale');
+    await session.command(command, { retryKey: 'first' });
+    await settle(session);
+    expect(session.state.notice).toBeUndefined();
+  });
+
   it('revisionConflict：提示工程已在别处修改并重读，返回 undefined', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);

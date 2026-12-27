@@ -32,6 +32,7 @@ export interface EditorNotice {
   message: string;
   /** 后端错误码或 failureCode，供界面就地提示。 */
   code?: string;
+  retryKey?: string;
 }
 
 export interface EditorState {
@@ -96,6 +97,8 @@ export interface CommandOptions {
   onReceipt?: (receipt: ProjectCommandResponse) => void;
   /** 在 FIFO 队列实际发送前检查，不允许把旧目标套用到更新的修订。 */
   guard?: (revision: Revision) => boolean;
+  /** 仅在相同目标的同一操作重试成功时清理原拒绝提示。不传给后端。 */
+  retryKey?: string;
   /** 这条命令的 failureCode 说明；返回 undefined 时用通用说明。 */
   failureText?: (failureCode: string) => string | undefined;
 }
@@ -605,7 +608,10 @@ export class EditorSession {
         }, response.changed ? response.changeSet : undefined, response.previousRevision);
         if (response.changed) {
           // 当前操作已有结果。保留错误、后端诊断和等待期间到来的新提示。
-          if (priorNotice && priorNotice === this.state.notice && !priorNotice.code && priorNotice.level !== 'error') {
+          if (priorNotice && priorNotice === this.state.notice && (
+            (!priorNotice.code && priorNotice.level !== 'error') ||
+            (options?.retryKey && priorNotice.retryKey === options.retryKey)
+          )) {
             this.patch({ notice: undefined });
           }
           this.lastWrite = { before: response.previousRevision, after: response.projectRevision };
@@ -627,7 +633,7 @@ export class EditorSession {
         } else if (error instanceof OutcomeUnknownError) {
           this.patch({ notice: { level: 'warning', message: '请稍候，正在核对结果……' } });
         } else {
-          this.report(error, '操作被拒绝', command.type, options?.failureText);
+          this.report(error, '操作被拒绝', command.type, options);
         }
         void this.refresh();
         this.patch({ pendingCommands: this.state.pendingCommands - 1 });
@@ -698,11 +704,11 @@ export class EditorSession {
     this.selectionVersion = version;
   }
 
-  private report(error: unknown, prefix: string, commandType?: string, failureText?: CommandOptions['failureText']): void {
+  private report(error: unknown, prefix: string, commandType?: string, options?: CommandOptions): void {
     if (this.disposed) return;
     const code = error instanceof BackendError ? (error.failureCode ?? error.code ?? undefined) : undefined;
     const timing = commandType !== undefined && TIMING_COMMANDS.has(commandType);
-    const custom = error instanceof BackendError && error.failureCode ? failureText?.(error.failureCode) : undefined;
+    const custom = error instanceof BackendError && error.failureCode ? options?.failureText?.(error.failureCode) : undefined;
     const message =
       custom ??
       (code === 'DomainValidationFailed' && timing
@@ -710,7 +716,8 @@ export class EditorSession {
         : code === 'resourceTooLarge' && commandType === 'project.applyEdits'
           ? BATCH_TOO_LARGE_TEXT
           : errorText(error));
-    this.patch({ notice: { level: 'error', message: `${prefix}：${message}`, ...(code ? { code } : {}) } });
+    this.patch({ notice: { level: 'error', message: `${prefix}：${message}`, ...(code ? { code } : {}),
+      ...(options?.retryKey && { retryKey: options.retryKey }) } });
   }
 
   private batch(work: () => void): void {

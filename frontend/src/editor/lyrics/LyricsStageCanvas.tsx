@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type RefObject,
@@ -26,7 +25,7 @@ import type { EditorSession, EditorState } from '../session/editor-session';
 import { applyWithUndo } from '../session/undo-action';
 import { clearTiming } from './clear-timing';
 import { Button, IconButton } from '../ui/Button';
-import { isImeKey } from '../ui/is-editing';
+import { InlineLineEditor } from './InlineLineEditor';
 import { cls } from '../ui/cls';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
@@ -945,14 +944,17 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
 
   const handleCommitInlineEdit = useCallback(
     async (line: EditorLine, nextText: string) => {
-      if (nextText !== line.text) {
-        await session.command({
-          type: 'lyrics.setLineText',
-          target: { branchId: line.branchId, lineId: line.id },
-          text: nextText,
-        });
-      }
-      onInlineEditLineRef.current(null);
+      const { projectRevision } = session.state.summary;
+      const result = await session.command({
+        type: 'lyrics.setLineText',
+        target: { branchId: line.branchId, lineId: line.id },
+        text: nextText,
+      }, {
+        retryKey: JSON.stringify(['lyrics.setLineText', line.branchId, line.id]),
+        guard: rev => rev === projectRevision && session.state.branchId === line.branchId &&
+          session.state.lines.find(l => l.id === line.id)?.text === line.text && !session.state.summary.isReadOnly,
+      });
+      return !!result;
     },
     [session],
   );
@@ -1220,7 +1222,7 @@ const StageLineRow = memo(function StageLineRow(props: {
   onOpenLinePerformers: (line: EditorLine, lineIndex: number, anchor: Element) => void;
   onStartInlineEdit: (lineId: string) => void;
   onCancelInlineEdit: () => void;
-  onCommitInlineEdit: (line: EditorLine, nextText: string) => Promise<void>;
+  onCommitInlineEdit: (line: EditorLine, nextText: string) => Promise<boolean>;
   onGhostDoubleClick: (ghost: GhostCompanion) => Promise<void>;
 }) {
   const {
@@ -1326,9 +1328,10 @@ const StageLineRow = memo(function StageLineRow(props: {
       <div className="stage-line-main">
         {isInlineEditing ? (
           <InlineLineEditor
-            line={line}
+            key={line.branchId}
+            current={line.text}
             onCommit={(nextText) => props.onCommitInlineEdit(line, nextText)}
-            onCancel={props.onCancelInlineEdit}
+            onClose={props.onCancelInlineEdit}
           />
         ) : line.tokens.length === 0 ? (
           <div className="stage-empty-line faint" lang="ja">
@@ -1659,58 +1662,6 @@ function BeatIndicatorDot(props: {
     return <span className="st-dot dot-untimed" title="待打拍">▸</span>;
   }
   return <span className="st-dot dot-timed" title="已打轴">•</span>;
-}
-
-/** 行内原地正文输入框（编辑模式双击行号 / Ctrl+Enter）。 */
-function InlineLineEditor(props: {
-  line: EditorLine;
-  onCommit: (text: string) => Promise<void>;
-  onCancel: () => void;
-}) {
-  const [text, setText] = useState(props.line.text);
-  const [busy, setBusy] = useState(false);
-
-  const commit = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await props.onCommit(text);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (isImeKey(e.nativeEvent)) return;
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      void commit();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      props.onCancel();
-    }
-  };
-
-  return (
-    <div className="stage-inline-editor">
-      <input
-        type="text"
-        className="sie-input"
-        value={text}
-        disabled={busy}
-        autoFocus
-        aria-label="修改本行歌词正文"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      <Button variant="filled" size="sm" isDisabled={busy} onPress={() => void commit()}>
-        保存
-      </Button>
-      <Button variant="text" size="sm" isDisabled={busy} onPress={props.onCancel}>
-        取消
-      </Button>
-    </div>
-  );
 }
 
 /** 同步检查当前工程会话是否正有命令执行或读模型同步中，避免基于过期时间数据提交重复绝对时间。 */

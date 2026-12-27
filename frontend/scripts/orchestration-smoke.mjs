@@ -455,6 +455,21 @@ try {
   await page.waitFor(js(`return !dlg() && Number(revision()) === ${disjointStart + 1} && rangeTag() === '片段范围 · 第 1～3 句' && value('歌词选区') === '第 1、3 句';`), '区分实际套用范围与原歌词选区', 15_000);
   check(true, '确认后高亮片段第 1～3 句，保留歌词第 1、3 句，只有一条历史');
   await snapshot(page, 'disjoint-clip');
+  const expandedId = await page.eval(js(`return clipRows().find(c => c.selected)?.id;`));
+  await undo(page);
+  await page.waitFor(js(`return Number(revision()) === ${disjointStart + 2} && !clipRows().length && rangeTag().includes('2 句（不连续）');`), '撤销后恢复原选两句', 10_000);
+  await ui.click(page, 'button', '快速布局…');
+  await ui.waitDialog(page, layoutDialog);
+  check(await page.eval(js(`return !dlg().querySelector('.layout-scope input:checked') && !enabled('请先选择范围', '@dialog');`)), '撤销后重开布局仍需明确是否扩段');
+  await snapshot(page, 'disjoint-undo');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, layoutDialog);
+  await ui.click(page, 'button', '重做', { scope: '.app-bar' });
+  await page.waitFor(js(`return Number(revision()) === ${disjointStart + 3} && clipRows().some(c => c.id === ${JSON.stringify(expandedId)}) && rangeTag().includes('2 句（不连续）');`), '重做只恢复片段', 10_000);
+  await snapshot(page, 'disjoint-redo');
+  await clickClip(page, expandedId);
+  await page.waitFor(js(`return rangeTag() === '片段范围 · 第 1～3 句' && value('歌词选区') === '第 1、3 句';`), '重选片段可再次核对范围');
+  check(true, '重做布局未扩大歌词选区，重新点选后显示片段和歌词两个范围');
   const lyricNumbers = `[...document.querySelectorAll('.line-list .line-row[aria-selected=true] .ll-n')].map(n => n.textContent).join(',')`;
   await gotoPage(page, 'lyrics', `${lyricNumbers} === '1,3'`);
   check(await ui.exists(page, 'button', '前往外观页，已选 2 句'), '回到歌词，原不连续选区和外观快捷入口均只包含两句');
@@ -467,10 +482,10 @@ try {
   await gotoPage(page, 'lyrics', `${lyricNumbers} === '1,2,3'`);
   await snapshot(page, 'disjoint-synced');
   await ui.click(page, 'button', '前往编排页，已选 3 句');
-  await page.waitFor(js(`return rangeTag() === '已选第 1～3 句' && Number(revision()) === ${disjointStart + 1};`), '跨页同步没有新增历史');
+  await page.waitFor(js(`return rangeTag() === '已选第 1～3 句' && Number(revision()) === ${disjointStart + 3};`), '跨页同步没有新增历史');
   check(true, '主动同步后歌词、外观和编排都选中第 1～3 句，修订不变');
   await undo(page);
-  await page.waitFor(js(`return Number(revision()) === ${disjointStart + 2} && rows().length === 2 && clipRows().length === 0;`), '撤销扩展后的布局', 10_000);
+  await page.waitFor(js(`return Number(revision()) === ${disjointStart + 4} && rows().length === 2 && clipRows().length === 0;`), '撤销扩展后的布局', 10_000);
   if (await ui.exists(page, 'button', '取消选中的句子')) await ui.click(page, 'button', '取消选中的句子');
   await clickTimeline(page, 4.5, 'ruler');
 

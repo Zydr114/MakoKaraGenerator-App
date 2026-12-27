@@ -489,6 +489,37 @@ describe('快速布局（G18）', () => {
     store.dispose();
   });
 
+  it('撤销扩段或选择结构节点时恢复歌词原选区，重做与重新打开布局不默认选中间句', async () => {
+    const { store, session, control } = setup();
+    await tick();
+    session.shareLineRange(['l2', 'l5'], 'l5');
+    store.followCurrentLine();
+    const clip = { id: 'clip/expanded', lineIds: ['l2', 'l3', 'l4', 'l5'], containerId: 'node/double' };
+    control.clips = [clip];
+    store.reload();
+    await tick();
+    store.selectClip(clip.id);
+    store.select('node/s2');
+    expect(store.state).toMatchObject({ lineIds: ['l2', 'l5'], lineAnchor: 'l5', selectedId: 'node/s2' });
+    store.selectClip(clip.id);
+    control.clips = [{ ...clip, lineIds: ['l3', 'l4'] }];
+    store.reload();
+    await tick();
+    expect(store.state.lineIds).toEqual(['l3', 'l4']);
+    for (const clips of [[], [clip]]) {
+      control.clips = clips;
+      store.reload();
+      await tick();
+      expect(store.state.selectedClipId).toBeUndefined();
+      expect(store.state).toMatchObject({ lineIds: ['l2', 'l5'], lineAnchor: 'l5' });
+      store.openLayout();
+      expect(store.state.layoutTarget?.selectedIds).toEqual(['l2', 'l5']);
+      store.endLayoutPreview();
+    }
+    expect(session.navigationRange?.lineIds).toEqual(['l2', 'l5']);
+    store.dispose();
+  });
+
   it('选段横跨多个片段时保留提交的全部句子，不把第一个片段当作整段', async () => {
     const { store, control } = setup();
     await tick();
@@ -798,7 +829,8 @@ describe('片段与范围（G19）', () => {
     expect(store.state).toMatchObject({ selectedClipId: 'clip/a', selectedId: 'node/double', lineIds: ['l2', 'l3'], lineAnchor: 'l2' });
     store.select('branch/primary/display');
     expect(store.state.selectedClipId).toBeUndefined();
-    expect(store.state.lineIds).toEqual(['l2', 'l3']);
+    // 离开片段高亮后恢复之前框选的句子，不覆盖歌词页的选区。
+    expect(store.state).toMatchObject({ lineIds: ['l1', 'l3', 'l5'], lineAnchor: 'l1' });
     store.selectClip('clip/a');
     store.clickLine('l1', false);
     expect(store.state.selectedClipId).toBeUndefined();

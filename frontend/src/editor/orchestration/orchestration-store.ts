@@ -229,14 +229,20 @@ export class OrchestrationStore {
     if (branchId !== this.state.branchId) this.setBranch(branchId);
     if ('lineIds' in cursor) {
       this.lastCursor = cursor;
-      const ids = lineRange(this.session.linesOf(branchId), cursor.lineIds)?.lineIds ?? [];
-      const changed = ids.length !== cursor.lineIds.length;
-      this.patch({ ...NO_LINES, lineIds: ids.length ? ids : undefined, lineFocus: !!ids.length,
-        lineAnchor: ids.includes(cursor.anchorId) ? cursor.anchorId : ids[0],
-        rangeWarning: changed ? '原选区有句子已不存在，请重新确认布局范围。' : undefined });
+      const range = this.lyricRange(cursor);
+      this.patch({ ...NO_LINES, ...range, lineFocus: !!range.lineIds });
       return;
     }
     this.focusLine(branchId, cursor.lineId);
+  }
+
+  private lyricRange(cursor: NonNullable<EditorSession['navigationRange']>) {
+    const ids = lineRange(this.session.linesOf(cursor.branchId), cursor.lineIds)?.lineIds;
+    return {
+      lineIds: ids,
+      lineAnchor: ids?.includes(cursor.anchorId) ? cursor.anchorId : ids?.[0],
+      rangeWarning: ids?.length !== cursor.lineIds.length ? '原选区有句子已不存在，请重新确认布局范围。' : undefined,
+    };
   }
 
   private shareRange(ids: string[]): void {
@@ -913,17 +919,21 @@ export class OrchestrationStore {
       if (seq !== this.seq) return;
       const model = buildOrchestration(response);
       const { selectedId, branchId, selectedClipId, selectedLeadInId } = this.state;
-      // 选中的节点不在了（或还没选过）：选当前来源的默认容器。片段、前奏不在了就取消它们的选中，选中的句子保留。
+      // 片段成员、前奏目标也可能因撤销而变化。只高亮新修订内的实际成员。
       const keep = selectedId !== undefined && model.byId.has(selectedId);
       const program = model.programByBranch.get(branchId);
-      const clipKept = selectedClipId !== undefined && !!program?.clips?.some((c) => c.id === selectedClipId);
-      const leadInKept = selectedLeadInId !== undefined && !!program?.leadIns?.some((l) => l.id === selectedLeadInId);
+      const clip = program?.clips?.find(c => c.id === selectedClipId);
+      const leadIn = program?.leadIns?.find(l => l.id === selectedLeadInId);
+      const members = clip?.lineIds ?? (leadIn && [leadIn.targetLineId]);
+      const ids = members && lineRange(this.session.linesOf(branchId), members)?.lineIds;
+      const changed = members && (ids?.length !== this.state.lineIds?.length || ids?.some((id, i) => id !== this.state.lineIds?.[i]));
       this.patch({
         status: 'ready',
         model,
         selectedId: keep ? selectedId : program?.defaultContainerId,
-        selectedClipId: clipKept ? selectedClipId : undefined,
-        selectedLeadInId: leadInKept ? selectedLeadInId : undefined,
+        selectedClipId: clip?.id,
+        selectedLeadInId: leadIn?.id,
+        ...(changed ? { lineIds: ids, lineAnchor: ids?.[0] } : {}),
       });
       this.followDefault(model);
       this.runAfterRead(model);
@@ -951,12 +961,21 @@ export class OrchestrationStore {
       this.selectClip(clip.id);
     } else if (lineIds) {
       const ids = lineRange(this.session.linesOf(follow.branchId), lineIds)?.lineIds;
-      this.patch({ ...NO_LINES, lineIds: ids, lineAnchor: ids?.[0], lineFocus: ids?.length ? true : undefined });
+      const range = this.session.navigationRange;
+      const highlight = range?.branchId === follow.branchId ? this.lyricRange(range) : { lineIds: ids, lineAnchor: ids?.[0] };
+      this.patch({ ...NO_LINES, ...highlight, lineFocus: highlight.lineIds?.length ? true : undefined });
     } else if (!clipId) this.patch({ ...NO_FOCUS, selectedId: program.defaultContainerId });
   }
 
   private patch(partial: { [K in keyof OrchestrationState]?: OrchestrationState[K] | undefined }): void {
     if (this.disposed) return;
+    // 撤销、删除或改选节点可以结束片段/前奏高亮。不能把高亮范围升级为用户选中的歌词。
+    const range = this.session.navigationRange;
+    const leaving = (this.state.selectedClipId && 'selectedClipId' in partial && !partial.selectedClipId)
+      || (this.state.selectedLeadInId && 'selectedLeadInId' in partial && !partial.selectedLeadInId);
+    if (leaving && !('lineIds' in partial) && range?.branchId === this.state.branchId) {
+      partial = { ...partial, ...this.lyricRange(range) };
+    }
     const next: Record<string, unknown> = { ...this.state$.get() };
     for (const [k, v] of Object.entries(partial)) {
       if (v === undefined) delete next[k];

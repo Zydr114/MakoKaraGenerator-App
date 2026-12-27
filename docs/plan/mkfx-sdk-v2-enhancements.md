@@ -1,6 +1,6 @@
 # MKFX SDK v2 增强与优化计划
 
-**开发进度　P0～P8 已收官，当前 SDK 为 2.9.0。** SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
+**开发进度　P0～P8 已收官，当前 SDK 为 2.10.0。** SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
 
 **接手开发请先读[P6～P8 交付记录](#p8-closure)。** 第 0 节记录启动增强计划时的历史问题。第 1～12 节含接口设计草图，已交付的名称与行为以 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)、[实现地图](../architecture/mkfx-sdk-v2.md)和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)为准。
 
@@ -29,6 +29,7 @@
 | SDK 2.7.0 | [API](../style-reference/sdk-v2-p6-api.md) · [潮汐手测](../style-reference/sdk-v2-p6-manual.md) | `feat/sdk-v2-p6` |
 | SDK 2.8.0 | [API](../style-reference/sdk-v2-p7-api.md) · [回澜手测](../style-reference/sdk-v2-p7-manual.md) | `feat/sdk-v2-p7` |
 | SDK 2.9.0 | [API](../style-reference/sdk-v2-p8-api.md) · [碎光与三包镜头](../style-reference/sdk-v2-p8-manual.md) | `feat/sdk-v2-p8`，包含前两批和联调修复 |
+| SDK 2.10.0 | [API](../style-reference/sdk-v2-p9-api.md) · [留边切片](../style-reference/sdk-v2-p9-manual.md) | `feat/sdk-2.10`，显式指定样式外扩，保留原有坐标语义 |
 
 - 主音轨由 Worker 离线分析，独立二进制轨保存线性单侧频谱和 PCM 统计，覆盖当前 15 分钟媒体上限。Mel 频带、频谱特征和节奏事件由固定谱轨按需计算并在内存中共享。主音轨的视觉输入不随导出静音或音轨矩阵改变。
 - 显式切镜和工程边界截断残影与曝光。重装载只隔离相关对象，换句、导出分段和重开会话不额外裁剪曝光。原生透视绘制使用局部线性纹理，未裁剪平面通过角点导数计算密度上界。共享辉光捕获保持流式执行顺序，按深度分配合成位置。

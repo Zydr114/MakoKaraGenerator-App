@@ -1,6 +1,6 @@
 # MKFX SDK v2 实现地图
 
-**适用基线**　SDK 2.9.0，包格式 3。本文面向维护者，记录已接通的行为和扩展边界。编写效果包请查[脚本 SDK v2 API 参考](../style-reference/script-sdk-v2.md)，公开类型以 [Scripting.Abstractions](../../backend/src/MakoKaraGenerator.Scripting.Abstractions) 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)交叉核对。
+**适用基线**　SDK 2.10.0，包格式 3。本文面向维护者，记录已接通的行为和扩展边界。编写效果包请查[脚本 SDK v2 API 参考](../style-reference/script-sdk-v2.md)，公开类型以 [Scripting.Abstractions](../../backend/src/MakoKaraGenerator.Scripting.Abstractions) 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)交叉核对。
 
 判断一项能力是否可用，需要沿着清单读取、编译、Worker 准入、脚本写入、帧合成、后端执行和像素测试逐层确认。例如图文件允许表达多种坐标空间，当前执行器只接受画布空间。
 
@@ -40,7 +40,7 @@
 | --- | --- |
 | `packageId`、包自身 `version`、`revision` | 包名和作者版本用于识别，工程按包 ID 与内容修订固定实际字节。工程实例还保存导出、参数、种子、绑定、订阅、图层等信息 |
 | `packageVersion = 3` | 归档清单格式。现有大量 v2 包已经使用数字 3 |
-| `sdkVersion = 2.0.x 至 2.9.x` | [Core 的选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)检查规范版本及主次版本。Worker 逐档上报能力。同一次版本内补丁号不影响能力，旧清单不会自动取得新权限 |
+| `sdkVersion = 2.0.x 至 2.10.x` | [Core 的选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)检查规范版本及主次版本。Worker 逐档上报能力。同一次版本内补丁号不影响能力，旧清单不会自动取得新权限 |
 | `skia-ganesh-3.119.4-v2` | 包的执行 profile。启用效果实例或引用运行时源材质要求 Vulkan，闲置包本身不触发此设备要求 |
 | `skia-raster-3.119.4-v1` | [包内 shader 程序格式](../../backend/src/MakoKaraGenerator.Core/Effects/ShaderProgramDefinition.cs)，由独立的编译与反射逻辑校验。名称不代表 SDK v2 可以回落 CPU |
 | 工程、HTTP、Worker、编译缓存 | [工程 Schema](../../backend/src/MakoKaraGenerator.Core/Projects/Project.cs) 在本基线为 38。HTTP 合同、Worker 能力、编译规则和产物格式各自演进，与产品版本独立 |
@@ -81,6 +81,7 @@
 - [SDK 2.7](../style-reference/sdk-v2-p6-manual.md) 主音轨按授权启动真实 Worker。KAS2 块写入版本化只读轨，绑定运行时摘要。每跳写 1025 个单侧幅值、RMS、峰值与首样本。节拍与预烘信号按声明在固定轨上建立。图资源按设备和帧共享。几何粒子和附着沿用文字锚点补算预算。
 - [SDK 2.8](../style-reference/sdk-v2-p7-manual.md) 相机域内稳定排序，复用着色文字，以显式硬切和装载身份约束历史几何。
 - [SDK 2.9](../style-reference/sdk-v2-p8-manual.md) 按装载和真实绘制单元仲裁文字接管。工程 Schema 39 与 HTTP 1.77.0 同步快门配置，全帧在线性预乘 RGBA16F 中累积。
+- [SDK 2.10](../style-reference/sdk-v2-p9-manual.md) 新增 `Mesh.FragmentsPadded`。清单次版本参与编译缓存键，编译器按真实 SDK 符号检查最低版本。Worker 需要显式上报 2.10，权限表沿用 2.9。墨迹框、工程 Schema、HTTP 合同和包格式保持不变。
 
 ### SDK 2.2 的索引与生命周期
 

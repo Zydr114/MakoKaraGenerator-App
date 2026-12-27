@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用于 SDK `2.0.x` 至 `2.9.x`，包格式 `3`。本页覆盖 SDK 2.9 作者接口。旧包可保留原清单与调用签名。
+适用于 SDK `2.0.x` 至 `2.10.x`，包格式 `3`。本页覆盖 SDK 2.10 作者接口。旧包可保留原清单与调用签名。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -38,6 +38,8 @@
 - [P6 手测 · SDK 2.7.0 音画联动与粒子](sdk-v2-p6-manual.md) · [新增 API](sdk-v2-p6-api.md)
 - [P7 手测 · SDK 2.8.0 投影、文字表面与残影](sdk-v2-p7-manual.md) · [新增 API](sdk-v2-p7-api.md)
 - [P8 手测 · SDK 2.9.0 本体替换、碎散与快门](sdk-v2-p8-manual.md) · [新增 API](sdk-v2-p8-api.md)
+
+- [P9 手测 · SDK 2.10.0 留边切片](sdk-v2-p9-manual.md) · [新增 API](sdk-v2-p9-api.md)
 
 ## 1. 快速开始
 
@@ -211,7 +213,7 @@ PY
 | --- | --- |
 | `packageVersion` | `3` |
 | `packageId`、`name`、`version` | 包 ID、显示名、包自身版本 |
-| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0`、`2.6.0`、`2.7.0`、`2.8.0` 或 `2.9.0` |
+| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0`、`2.6.0`、`2.7.0`、`2.8.0`、`2.9.0` 或 `2.10.0` |
 | `shaderProfile` | `skia-ganesh-3.119.4-v2` |
 | `files` | 文件条目：`path`、`role`、`sha256`；摘要为 64 位小写十六进制 |
 | `parameters` | 全包参数定义 |
@@ -262,6 +264,7 @@ PY
 | [SDK 2.6 新增](sdk-v2-p5-manual.md) | `graph.nodes.v2`、`graph.surface.float`、`material.glyphSdf`、`material.layer.transient` |
 | [SDK 2.7 新增](sdk-v2-p6-manual.md) | `audio.gpuTexture`、`audio.rhythm`、`audio.spectrum`、`particles.attachment`、`particles.sources.v2` |
 | [SDK 2.8 新增](sdk-v2-p7-manual.md) | `geometry.history`、`transform.25d`、`visuals.afterimages`、`visuals.textSurface` |
+| [SDK 2.10 留边切片](sdk-v2-p9-manual.md) | 沿用 2.9 权限，使用新方法时清单最低为 `2.10.0` |
 | [SDK 2.9 新增](sdk-v2-p8-manual.md) | `visuals.replacement` |
 | [SDK 2.5 新增](sdk-v2-p4-manual.md) | `geometry.deformer`、`visuals.dynamicPath`、`visuals.instances`、`visuals.layers.extended`、`visuals.mesh2d`、`visuals.polyline`、`visuals.ribbon` |
 | [SDK 2.4 新增](sdk-v2-p3-manual.md) | `graph.params.dynamic`、`graph.space.local`、`material.localUV`、`shader.stdlib.v1` |
@@ -720,6 +723,8 @@ output.SetGlow(target, TextState.Sung,
 
 `SetStrokes(target, state, params StrokeValue[] strokes)` 整表替换一态的描边，顺序由内向外，0～4 层。`StrokeValue(widthPx, material, join = StrokeJoin.Round)` 的宽度为正逻辑像素，连接方式可选 `Miter`、`Round`、`Bevel`。每层可独立使用支持 stroke 区域的包材质。整表替换会清除该态各层之前的 uniform 覆盖。
 
+把固定的 `StrokeValue` 放入准备结果。单层可直接写 `output.SetStrokes(target, TextState.Both, data.Edge)`。多个目标共用相同层时，在目标循环外准备一份数组。宿主会为同一帧连续使用的相同层引用复用不可变快照，仍按每个目标和状态验证、计费。
+
 `output.SetStrokes(target, TextState.Both)` 设置空描边表。`SetShadow(..., null)` 和 `SetGlow(..., null)` 关闭对应效果。
 
 SDK 2.1 起，`AddGlow` 和 `CrossFadeGlow` 使用 `style.glow.transient`，`AddShadow` 使用 `style.shadow.transient`。这些临时贡献按权重叠加或交叉淡化。目标为字族、基础字或文字标记。可在 `Declare` 期用 `source.GlowSlot(id, maxBlurPx, maxSpreadPx, scope)` 固定范围，再通过 `output.Glow` 写入。`GlowScope.PerCluster`、`PerFamily`、`Shared` 控制轮廓合并方式，写入目标权限保持不变。
@@ -878,6 +883,10 @@ foreach (var load in frame.LineLoads)
 这个写法使用 `line.exit` 和 `token.opacity`，并声明对应的字族 `StyleModulation` 输出。退场几何进入文字与晚期阶段；源索引保留源场景的正常装载与演唱语义。
 
 ## 12. 时间线与源索引
+
+同槽交接需要在订阅中看见接替装载。绑定决定写入范围，订阅决定可见事件。单行控制器可以订阅整段或工程，在 `Declare` 中用 `BindingEntered` 和 `BindingLeft` 按 `ParentId` 配对，按 `BindingId` 区分具体装载并限制旧句 `ExitReplica` 的持续时间。`Next` 查找严格晚于查询时刻的事件，边界重合时用当前时刻的查询或范围查询。交接时长由效果控制器决定。
+
+30 fps、150°、3 个均匀样本下，4,200 ms 帧会采入约 4,195.37、4,200、4,204.63 ms。要避免两句同时曝光，可调整装载点或局部显隐。`DeclareCut` 需要 `geometry.history`，会同时截断全局快门和历史几何，限用于真正的全局硬切。
 
 `source.Indexes` 与 `frame.Indexes` 包含 `Timeline`、`Presentations`、`Layout`、`Cursors`。`source.Timeline` / `frame.Timeline` 是同一个时间线索引。
 
@@ -1197,6 +1206,12 @@ public sealed class CursorDecoration : IPureVisualEffect<CursorDecorationData>
 
 `Mesh.Fragments` 按行优先切成独立的四顶点片段，保留原表面 UV。每片一个画布坐标仿射矩阵，另可传逐片透明度。单行或单列可制作竖切与横切。完整恒等网格会沿用原字绘制，避免切片接缝。快门配置由工程控制，脚本只读取当前歌曲时间。详见[碎光与贯穿镜头](sdk-v2-p8-manual.md)。
 
+### 14.5 让切片保留外扩样式（SDK 2.10）
+
+`TextSurface.Bounds` 始终是最终画布上的墨迹框，`TextSurfaceParts.All` 选择部件。粗描边、阴影和辉光可以伸到框外。完整的单一仿射可保留外扩，但切片采用不同变换或透明度后，`Mesh.Fragments` 的单位 UV 和目标三角形只能覆盖原框。
+
+使用 `Mesh.FragmentsPadded(inkBounds, sampleBounds, columns, rows, transforms, opacities)` 同步外扩外围顶点和 UV。采样框须包含原墨迹框，内部切分点不变。留边按样式选择，超出实际捕获范围的部分采样透明。参见[严格模式示例与对照步骤](sdk-v2-p9-manual.md)。
+
 ## 15. 图片与 SVG 资源
 
 ### 15.1 资源目录
@@ -1346,7 +1361,9 @@ half4 main(float2 p) {
 
 包级 `shaderProfile` 使用 `skia-ganesh-3.119.4-v2`，程序 JSON 的 `profile` 使用 `skia-raster-3.119.4-v1`，分别填写上述值。SkSL 颜色输出使用已乘 alpha 的 RGBA；半透明输出写成 `half4(rgb * alpha, alpha)`。
 
-`coverageMode: "masked"` 让结果受到目标区域覆盖约束，`"unmasked"` 按材质输出参与合成。
+`coverageMode: "unmasked"` 提交预乘颜色，宿主乘一次字形覆盖率。着色器再乘一次会让细笔画变淡。`"masked"` 提交已覆盖的颜色和可选替换蒙版，二者均须位于实际绑定区域内。依赖 `BackgroundMedia` 的材质在透明输出时可触发 `TransparentBackgroundDependency` 并改用清单里的 `fallback`。请单独验收回退外观。
+
+`sweepDistance` 在演唱完成后仍相对于扫字终点计算。移动高光可以乘 `1.0 - smoothstep(0.9, 1.0, sweepProgress)` 使其在末尾淡出。`targetSize` 跟随实际目标，可能包含排版空白。跨字连续的图案请使用行坐标 `lineUV` 或 `lineLocal`，并按输入声明相应能力。
 
 ### 16.2 图字段与节点
 
@@ -1613,7 +1630,7 @@ frame.Media.Sample(queryId, rect, projectTimeUs) → MediaFeatureSample
 
 “最新源码”“编译的源码”“在用源码”分别标明各操作对应的修订。试样、验证和保存使用已采用的配置与源码；采用操作把选定修订用于后续效果。
 
-作者正式验证使用 640×360、30 fps、12 秒的试样，对不透明与透明输出各检查 360 帧。实际工程验证和导出再按工程的布局、媒体、字体、参数与成片长度运行。
+作者正式验证使用 1920×1080、30 fps、5 秒的试样，不透明与透明输出各检查 150 帧。DevKit 的 `--workshop` 对每个选定导出和槽位单独验收 300 帧。`--all-exports` 遍历导出，材质默认取首个兼容槽位。用 `--material-slot sungFill,stroke` 指定槽位或 `--all-material-slots` 遍历全部兼容槽位。实际工程验证和导出再按工程的布局、媒体、字体、参数与成片长度运行。
 
 帧检查可查看字框、墨迹、字簇、播放头、粒子出生点与单帧成本。编译诊断定位源码，运行诊断标明实例、阶段、时刻和包来源。需要通过 HTTP 集成作者工作流时，可使用文末链接的作者接口参考。
 
@@ -1654,15 +1671,15 @@ frame.Media.Sample(queryId, rect, projectTimeUs) → MediaFeatureSample
 | --- | --- |
 | `MKV2001` | 时间、随机、资源与分析改从 SDK 的固定输入读取 |
 | `MKV2002` | 共享常量使用 `const` 或递归只读值 |
-| `MKV2003` | 把可变计算放在当前调用的局部变量和局部集合中 |
+| `MKV2003` | Builder 保持为局部变量或直接作为辅助方法参数传递。包装在记录属性中可能使分析器无法证明局部所有权 |
 | `MKV2004` | 准备结果及嵌套成员使用只读数据与不可变集合 |
 | `MKV2005` | 上下文、帧、writer 和查询服务在当前阶段使用，把所需只读值放进准备结果 |
-| `MKV2006` | 使用受支持的确定性函数；比较、筛选、排序明确指定 ordinal 规则 |
+| `MKV2006` | 使用受支持的确定性函数，字符串比较指定 ordinal 规则。使用 `Mesh.FragmentsPadded` 时检查清单版本 |
 | `MKV2007` | 使用同步的确定性 C# 计算 |
 | `MKV2008` | 检查逐时刻分配，把固定结果提前准备 |
 | `MKV2009` | 检查逐时刻 LINQ 枚举与分配成本 |
 
-`MKV2001`～`MKV2007` 为编译错误，`MKV2008` / `MKV2009` 为性能提示。
+`MKV2001`～`MKV2007` 为编译错误，`MKV2008` / `MKV2009` 为性能提示。`mkfx check --compile --strict` 把警告视为失败。静态检查不能保证零分配或无 GC 抖动。`sdk2-purity-15` 允许真实 `Mesh2D` 构造器封装已有不可变数组、单元素 `ImmutableArray<Affine2> moves = [motion]` 和 `SetStrokes` 的 0～4 层隐式参数数组。参数中的对象创建、显式数组、展开表达式和外部状态写入仍单独检查。旧工具链请优先使用 `ImmutableArray.Create(motion)` 与规则网格工厂。
 
 ### 19.3 常见运行诊断
 
@@ -5872,11 +5889,19 @@ sealed class TextWrite.MaterialLayer
   method void ReplaceWithMesh(TextTarget target, Mesh2D mesh, TextSurface surface)
 ```
 
+### 20.21 SDK 2.10 扩展成员
+
+#### Mesh
+
+```text
+  method static Mesh2D FragmentsPadded(Rect2 inkBounds, Rect2 sampleBounds, int columns, int rows, ImmutableArray<Affine2> transforms, ImmutableArray<double> opacities = default)
+```
+
 ## 21. 示例与源码索引
 
 ### 21.1 可直接参考的官方效果包与开发工具链
 
-- **官方 MKFX 在线效果市场**：[mkfx.talium.site](https://mkfx.talium.site/)（源码与静态 API 仓库：[Zydr114/MakoKaraGenerator-OfficialMkfxSamples](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)），所有上架包均通过 720 帧（360 普通 + 360 透明）工坊严苛验收，并支持在软件「样式库 → 在线市场」或通过 `makokara://` 深链一键安装。
+- **官方 MKFX 在线效果市场**：[mkfx.talium.site](https://mkfx.talium.site/)（源码与静态 API 仓库：[Zydr114/MakoKaraGenerator-OfficialMkfxSamples](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)），支持在软件「样式库 → 在线市场」或通过 `makokara://` 深链一键安装。
 - **独立开发者工具链与 AI Skill**：[Zydr114/MakoKaraGenerator-MkfxDevKit](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) 提供跨平台单文件无头 CLI `mkfx`（`doctor` / `init` / `check --compile --strict` / `verify --workshop` / `preview` / `pack` / `inspect`）及面向 AI Agent 的 `mkfx-v2-authoring` Skill。
 
 官方市场仓库 `packages/` 下的核心参考效果包：

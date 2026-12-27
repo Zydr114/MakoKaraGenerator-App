@@ -60,21 +60,30 @@ flowchart TB
 
 ### 编辑器样式边界
 
-应用的界面样式集中在 [`src/editor/theme/`](../../src/editor/theme/)。当前构建仅包含 MD3 Compact。浅色、深色、跟随系统、种子色和色彩强度仍是本机偏好。工程中的歌词材质、演唱者颜色和导出画面独立于界面风格。调试控制台保留自己的样式入口。
+在 **应用设置 → 外观 → 界面风格** 中即时切换。新用户默认选择 MD3 Compact，旧版的单个主题色归入 MD3。明暗模式（含跟随系统）和色彩强度由所有风格共用，各自的强调色按风格保存在本机。第一个色块可以恢复当前风格的默认色。小样、图标和时间轴会一起更新，无需重载工程。
+
+| 风格 | 默认强调色种子 | 外观 |
+| --- | --- | --- |
+| MD3 Compact | 标志蓝 `#019BFE` | 圆角面板、胶囊控件与色调表面 |
+| Fluent UI | 微软蓝 `#0078D4` | WinUI 3 风格的细描边、输入框底线与选中指示条 |
+| Adobe 紧凑 | 标志紫 `#873AFB` | 中性灰工作区、紧凑工具条与直角拼接面板 |
+| macOS | 系统蓝 `#007AFF` | 半透明侧栏、轻量分段控件、细线图标 |
+
+种子色是调色器的输入。不同表面、明暗模式和文字对比度要求会产生不同的颜色。工程中的歌词材质、演唱者颜色和导出画面独立于界面风格。调试控制台保留自己的样式入口。
+
+编辑器样式集中在 [`src/editor/theme/`](../../src/editor/theme/)。业务组件使用语义类名和 React Aria 状态，按需传递进度、几何测量和工程色块。通用组件和业务模块都通过公共入口访问风格。
 
 | 改动内容 | 文件与职责 |
 | --- | --- |
-| 加载与分包 | `editor.css` 和 `gallery.css` 共用 `core.css`。工作区、歌词、编排、外观、样式库、市场等按需加载各自的 `theme/*.css` 入口。入口通过 `./layout/` 和 `@skin/` 组合布局与视觉样式。 |
-| 共享布局 | `layout/*.css` 负责网格、弹性盒、定位、滚动、响应式尺寸和可访问性所需的几何规则。涉及点击命中和虚拟列表行高的尺寸需要与组件计算保持一致。 |
-| MD3 外观 | [`skins/md3/tokens.css`](../../src/editor/theme/skins/md3/tokens.css) 定义控件高度、圆角、排版、阴影、交互反馈和动效时长。`controls.css`、`collections.css`、`overlays.css` 处理通用控件，其他同名分片处理对应页面。 |
-| 风格与配色 | `active-skin.ts` 提供构建标识，Vite 将 `@skin` 解析到对应目录。`skin.ts` 注册调色器和图标集。`colors.ts` 定义颜色角色、输入和 CSS 序列化。`scheme.ts` 供运行时和设置色样调用，HCT 算法、默认色和预设只在 [`skins/md3/scheme.ts`](../../src/editor/theme/skins/md3/scheme.ts) 中。 |
-| 首帧 | `theme-store.ts` 管理主题偏好及系统明暗监听。`index.html` 在 React 启动前按风格与缓存版本恢复颜色。改变默认风格时需同步根元素的 `data-skin`，改变配色输出时需同步更新两处缓存版本。 |
-| 图标 | `icons.ts` 声明编辑器需要的图形。`ui/Icon.tsx` 使用风格提供的 SVG 坐标与路径。修改图标名后在仓库根目录运行 `node frontend/scripts/gen-icons.mjs` 更新 MD3 资源。 |
-| 时间轴与代码编辑器 | `timeline.ts` 独立注册各风格的画布调色板，随时间轴加载。`skins/md3/timeline.ts` 提供画笔、字体、圆角和频谱覆层。`codemirror.ts` 集中维护两个代码编辑器的主题与语法高亮。 |
+| 加载与分包 | `editor.css` 和 `gallery.css` 共用 `core.css`，加载各套带作用域的风格。工作区、歌词、编排、外观、样式库和市场仍按需加载各自的 `theme/*.css` 入口。 |
+| 共享布局与控件 | `layout/*.css` 负责布局和交互几何，`components/*.css` 按语义令牌绘制控件、面板与页面。调整点击命中区和虚拟列表时应核对组件计算使用的行高。 |
+| 风格差异 | `skins/<id>/tokens.css` 定义控件高度、圆角、排版、阴影和动效。按需在同目录 `style.css` 中通过 `:root[data-skin='<id>']` 限定特有样式。小样从对应的令牌读取形状。 |
+| 配色 | [`skin.ts`](../../src/editor/theme/skin.ts) 注册各风格的名称、调色器和图标集。`colors.ts` 定义颜色角色及其 CSS 序列化，`scheme.ts` 生成色样。每套风格的算法、默认色与预设保存在自己的 `scheme.ts`，只有 [MD3](../../src/editor/theme/skins/md3/scheme.ts) 使用 Material HCT。 |
+| 本机偏好与首帧 | `theme-store.ts` 管理 `mako.theme` 中的 `skin`、`seeds`、`mode` 和 `vivid`。`index.html` 在 React 启动前恢复风格标识和匹配版本的颜色缓存。添加风格时同步更新首帧支持列表，修改既有配色输出时同步递增两处缓存版本。 |
+| 图标 | `icons.ts` 定义图标接口，`ui/Icon.tsx` 通过 React 上下文即时更换 SVG 坐标、路径和笔画。新增图标时在仓库根目录运行 `node frontend/scripts/gen-icons.mjs` 更新 MD3 资源，并在 `line-icons.ts` 和各风格的 `icons.ts` 中补齐线条图标。 |
+| 时间轴和代码编辑器 | `timeline.ts` 注册各风格的字号、字重和圆角，`timeline-palette.ts` 使用当前颜色角色生成画笔。两者随时间轴加载。`codemirror.ts` 维护两个代码编辑器的主题与语法高亮。 |
 
-业务组件声明语义类名和 React Aria 状态，按需提供进度、几何测量、工程色块等动态数据。新增样式时先检查是否可复用已有分片。新增分片应由对应入口加载，避免基础控件或普通业务组件直接引用风格文件。
-
-不同风格需要分别提供配色、图标和时间轴实现，缺项时没有 MD3 回退。当前风格在构建时确定。依赖与样式边界由 [依赖测试](../../test/unit/dependency-boundaries.test.ts) 和 [样式测试](../../test/unit/theme-boundaries.test.ts) 检查。开发时可在 `/ui-gallery.html?mode=light` 和 `/ui-gallery.html?mode=dark&open=dialog` 对照检查控件与弹层。
+[依赖测试](../../test/unit/dependency-boundaries.test.ts)、[样式测试](../../test/unit/theme-boundaries.test.ts) 和 [偏好与首帧测试](../../test/unit/theme.test.ts) 检查风格隔离、令牌来源与切换后的恢复。开发时可访问 `/ui-gallery.html?skin=fluent&mode=light` 或 `/ui-gallery.html?skin=adobe&mode=dark&open=dialog`。样张和主程序使用同源偏好，地址参数会写入当前风格和明暗模式。
 
 ---
 
@@ -100,7 +109,7 @@ flowchart TB
 | `src/editor/preview/` | `PreviewPanel.tsx`、`gpu-preview-controller.ts`、`preview-controller.ts`、`render-device.ts` | `SharedPreviewProvider` 跨页保活、桌面 GPU/SHM 连续流与静态 PNG 双轨预览控制 |
 | `src/editor/export/` | `ExportPage.tsx`、`AudioMatrixGroup.tsx`、`RenderJobCards.tsx`、`LyricsExportDialog.tsx`、`export-store.ts` | 视频导出准备检查、MDX-Net 多音轨调性矩阵、实时抽帧性能仪表盘与 7 格式歌词导出 |
 | `src/editor/settings/` | `SettingsDrawer.tsx`、`project-resources.ts` | 工程设置抽屉（画布、帧率、背景媒体、输出时长与资源状态） |
-| `src/editor/theme/` & `src/editor/ui/` | `theme-store.ts`、`skin.ts`、`layout/`、`skins/md3/`、`Button.tsx`、`Dialog.tsx`、`Menu.tsx`、`hooks.ts` | [编辑器样式边界](#编辑器样式边界)、内置 OFL 字体和 React Aria 基础组件库 |
+| `src/editor/theme/` & `src/editor/ui/` | `theme-store.ts`、`skin.ts`、`layout/`、`components/`、`skins/`、`Button.tsx`、`Dialog.tsx`、`Menu.tsx`、`hooks.ts` | [编辑器样式边界](#编辑器样式边界)、内置 OFL 字体和 React Aria 基础组件库 |
 | `src/console/` | `App.tsx`、`WorkflowPanel.tsx`、`EventLog.tsx`、`ExchangeLog.tsx` | 独立协议调试台（`/console.html`），直接观察 HTTP 交互与 SSE 事件流 |
 
 ---

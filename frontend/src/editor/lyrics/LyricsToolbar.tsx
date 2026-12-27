@@ -13,6 +13,7 @@ import type { PhoneticsPreview } from '../phonetics/pipeline';
 import type { ScrollMode, TimingPreferences } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
+import { toast } from '../ui/feedback';
 import { Segmented, SliderField, Switch } from '../ui/choices';
 import { tones, type TapFeedback } from '../audio/tap-feedback';
 import { Dialog } from '../ui/Dialog';
@@ -53,6 +54,7 @@ const SCROLL_MODE_OPTIONS: ReadonlyArray<{ value: ScrollMode; label: string }> =
  * - 右侧紧凑的外观（样式分配）与显示在（编排容器）快捷跳转芯片（保留原 LineLinks 全部能力）。
  */
 export const LyricsToolbar = memo(function LyricsToolbar(props: {
+  lineRange?: EditorState['lineRange'];
   performerScopes: readonly PerformerScope[];
   performerEntry: PerformerEntry | null;
   closePerformerEntry: () => void;
@@ -92,6 +94,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
     mode,
     onModeChange,
     selectedLine,
+    lineRange,
     dictStatus,
     furiganaBusy,
     prefs,
@@ -116,6 +119,15 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   const branchName = selectedLine ? (state.branches?.find((b) => b.id === selectedLine.branchId)?.name ?? '主歌词') : '主歌词';
   const look = selectedLine && index ? lineAppearance(index, model, selectedLine, lines, branchName) : undefined;
   const placement = selectedLine && model ? linePlacement(model, selectedLine, lines) : undefined;
+  const openRange = (page: 'appearance' | 'orchestration') => {
+    if (!lineRange || session.navigationRange !== lineRange) {
+      toast('选区已变化，请重新确认要编辑的句子。');
+      return;
+    }
+    // 与顶栏共用目标解析、缺失行和数量上限检查。明确从快捷入口跳转时重新聚焦这份选区。
+    session.shareLineRange(lineRange.lineIds, lineRange.anchorId);
+    onOpenPage(page);
+  };
 
   const shiftMs = shiftText.trim() === '' ? null : Number(shiftText);
   const shiftErr = shiftText.trim() !== '' && (shiftMs === null || !Number.isFinite(shiftMs) || shiftMs === 0) ? '请输入非零毫秒数，例如 -120' : undefined;
@@ -405,22 +417,26 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
           {look && appearance && (
             <AriaButton
               className="lt-chip"
-              aria-label={`外观：${look.name ?? '默认样式'}，${look.source}。前往外观页`}
+              aria-label={lineRange ? `前往外观页，已选 ${lineRange.lineIds.length} 句`
+                : `本句外观${look.name ? `，模板「${look.name}」，${look.source}` : ''}。前往外观页`}
               onPress={() => {
+                if (lineRange) return openRange('appearance');
                 appearance.setTargets([lineTarget(selectedLine)]);
                 onOpenPage('appearance');
               }}
             >
               <Icon name="palette" />
-              <span className="lt-chip-text">{look.name ?? '默认样式'}</span>
+              <span className="lt-chip-text">{lineRange ? `外观 · ${lineRange.lineIds.length} 句` : look.name ?? '本句外观'}</span>
               <Icon name="chevron_right" className="lt-chip-go" />
             </AriaButton>
           )}
           {placement && orchestration && (
             <AriaButton
               className="lt-chip"
-              aria-label={`显示在：${placement.title}，${placement.detail}。前往编排页`}
+              aria-label={lineRange ? `前往编排页，已选 ${lineRange.lineIds.length} 句`
+                : `显示在：${placement.title}，${placement.detail}。前往编排页`}
               onPress={() => {
+                if (lineRange) return openRange('orchestration');
                 orchestration.setBranch(selectedLine.branchId);
                 if (placement.clipId) orchestration.selectClip(placement.clipId);
                 else orchestration.select(placement.containerId);
@@ -428,7 +444,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
               }}
             >
               <Icon name="dashboard" />
-              <span className="lt-chip-text">{placement.title}</span>
+              <span className="lt-chip-text">{lineRange ? `编排 · ${lineRange.lineIds.length} 句` : placement.title}</span>
               <Icon name="chevron_right" className="lt-chip-go" />
             </AriaButton>
           )}

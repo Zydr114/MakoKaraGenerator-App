@@ -138,6 +138,7 @@ export function Workspace(props: {
     lines: s.lines,
     linesByBranch: s.linesByBranch,
     selection: s.selection,
+    lineRange: s.lineRange?.branchId === s.branchId ? s.lineRange : undefined,
     settings: s.settings,
     readModel: s.readModel,
     summaryName: s.summary.name,
@@ -208,16 +209,23 @@ export function Workspace(props: {
 
   const [adding, setAdding] = useState<AddLyricsMode>(null);
   const [mode, setMode] = useState<LyricsWorkMode>('timing');
-  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  // 单行勾选只属于当前列表。多选直接来自会话，跨页返回时左栏、舞台、时间轴和快捷入口共用同一集合。
+  const [localMarks, setLocalMarks] = useState<ReadonlySet<string>>(new Set());
+  const sharedMarks = useMemo(() => slice.lineRange && restoredLineMarks(state.lines, slice.lineRange.lineIds),
+    [slice.lineRange, state.lines]);
+  const marked = sharedMarks ?? localMarks;
+  useEffect(() => {
+    if (slice.lineRange && !sharedMarks) toast('原选区有句子已不存在，请重新选择要编辑的行。');
+  }, [slice.lineRange, sharedMarks]);
   const [editTokens, setEditTokens] = useState<EditTokenSelection | null>(null);
   const [performerEntry, setPerformerEntry] = useState<PerformerEntry | null>(null);
   useEffect(() => {
-    setMarked(new Set());
+    setLocalMarks(new Set());
     setEditTokens(null);
     setPerformerEntry(null);
   }, [session, state.branchId]);
   useEffect(() => {
-    setMarked(current => {
+    setLocalMarks(current => {
       if (!current.size) return current;
       const alive = new Set(state.lines.filter(line => current.has(line.id)).map(line => line.id));
       return alive.size === current.size ? current : alive;
@@ -360,7 +368,7 @@ export function Workspace(props: {
         if (restored) session.select({ lineId: range.anchorId }, { automatic: true });
         else toast('原选区有句子已不存在，请重新选择要编辑的行。');
       } else if (next === 'timing' && range) session.shareLineRange([]);
-      setMarked(restored ?? new Set());
+      setLocalMarks(new Set());
       setPerformerEntry(null);
       clearOpenBeat();
       setRubyAnchor(null);
@@ -461,7 +469,7 @@ export function Workspace(props: {
     setEditTokens(current => current && [...current.ids].some(key => !lyricIndex.tokens.has(key)) ? null : current);
   }, [mode, lyricIndex]);
   const markLines = useCallback((ids: ReadonlySet<string>) => {
-    setMarked(ids);
+    setLocalMarks(ids.size > 1 ? new Set() : ids);
     setEditTokens(null);
     if (mode === 'edit' && ids.size) {
       const cursor = session.state.selection;
@@ -1133,7 +1141,7 @@ export function Workspace(props: {
         markLines(next);
         if (modeRef.current !== 'edit' && next.size === 1) select({ lineId: [...next][0]! });
       } else {
-        setMarked((prev) => (prev.size ? new Set() : prev));
+        setLocalMarks((prev) => (prev.size ? new Set() : prev));
         setEditTokens((prev) => (prev ? null : prev));
         select(selection);
       }
@@ -1170,13 +1178,13 @@ export function Workspace(props: {
         <RepairBar task={props.repair} session={session} audio={audio} recording={!!openBeat}
           play={timingKeyLabels('togglePlay', prefs.keymapOverrides).join(' 或 ')}
           strike={timingKeyLabels('strikeBeat', prefs.keymapOverrides).join(' 或 ')}
-          onSelect={selection => { setMarked(new Set()); setEditTokens(null); select(selection); }}
+          onSelect={selection => { setLocalMarks(new Set()); setEditTokens(null); select(selection); }}
           onEstimate={handleFillMissingTimesClick}
           onEditRange={lineId => {
             // 撤销删行时可能恢复到该句的某个字。按用户请求选回整句，再聚焦起点。
             const source = document.activeElement;
             const branchId = session.state.branchId;
-            setMarked(new Set());
+            setLocalMarks(new Set());
             setEditTokens(null);
             select({ lineId });
             requestAnimationFrame(() => {
@@ -1216,6 +1224,7 @@ export function Workspace(props: {
       center={
         <>
           <LyricsToolbar
+            lineRange={slice.lineRange}
             performerScopes={performerScopes}
             performerEntry={performerEntry}
             closePerformerEntry={handleClosePerformerEntry}

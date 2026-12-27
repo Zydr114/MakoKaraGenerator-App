@@ -316,6 +316,26 @@ describe('EditorSession', () => {
     expect(session.navigationRange).toBeUndefined();
   });
 
+  it('从其他页选中一段时同步发布选区与段内光标，单击同一行会通知列表退出多选', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    installFakeProject(fake, { editable: true, lineCount: 6 });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    session.select({ lineId: 'l6' });
+    const snapshots: string[][] = [];
+    const off = session.state$.subscribe(() => snapshots.push([session.state.selection?.lineId ?? '',
+      ...session.state.lineRange?.lineIds ?? []]));
+    session.shareLineRange(['l2', 'l5'], 'l5');
+    expect(session.navigationCursor).toBeUndefined();
+    expect(session.state.lineRange).toBe(session.navigationRange);
+    session.select({ lineId: 'l5' });
+    off();
+    expect(snapshots).toEqual([['l5', 'l2', 'l5'], ['l5']]);
+    expect(session.navigationCursor?.lineId).toBe('l5');
+    expect(session.navigationRange).toBeUndefined();
+  });
+
   it('新修改清理先前普通操作提示，但不清除错误和在途新消息', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);

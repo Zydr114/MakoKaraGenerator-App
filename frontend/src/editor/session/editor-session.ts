@@ -54,6 +54,8 @@ export interface EditorState {
   /** lines 对应的工程修订。 */
   linesRevision?: Revision;
   selection?: Selection;
+  /** 跨页共享的多行选区。只保存用户明确选中的行，不把片段高亮当作选区。 */
+  lineRange?: { branchId: string; lineIds: readonly string[]; anchorId: string };
   /** 正在重读读模型。 */
   syncing: boolean;
   /** 刷新中断后不能按照旧投影宣称检查通过。 */
@@ -201,7 +203,6 @@ export class EditorSession {
   /** 用户每改一次选择加一；命令的建议选择只在发出命令后用户没再改过选择时应用。 */
   private selectionVersion = 0;
   private chosenCursor: Selection | undefined;
-  private chosenRange: { branchId: string; lineIds: readonly string[]; anchorId: string } | undefined;
   private readonly unsubscribe: Unsubscribe;
 
   private constructor(client: MakoClient, summary: ProjectSessionSummary, features: readonly string[], composition?: Composition) {
@@ -312,8 +313,7 @@ export class EditorSession {
     if (branchId === this.state.branchId) return;
     this.selectionVersion++;
     this.chosenCursor = undefined;
-    this.chosenRange = undefined;
-    this.patch({ branchId, selection: undefined, lines: this.state.linesByBranch[branchId] ?? [] });
+    this.patch({ branchId, selection: undefined, lineRange: undefined, lines: this.state.linesByBranch[branchId] ?? [] });
   }
 
   /** 某来源的行（不存在时为空）。 */
@@ -328,28 +328,42 @@ export class EditorSession {
 
   /** 保持原始 ID 集合，接收页核对是否完整。不要按首尾重建，否则会把间隔中的句子也选上。 */
   get navigationRange() {
-    return this.chosenRange?.branchId === this.state.branchId ? this.chosenRange : undefined;
+    const { lineRange, branchId } = this.state;
+    return lineRange?.branchId === branchId ? lineRange : undefined;
   }
 
   shareLineRange(lineIds: readonly string[], anchorId?: string): void {
     this.selectionVersion++;
     const ids = [...new Set(lineIds)];
-    this.chosenRange = ids.length > 1
-      ? { branchId: this.state.branchId, lineIds: ids, anchorId: anchorId && ids.includes(anchorId) ? anchorId : ids[0]! }
-      : undefined;
+    const { branchId, selection, lines } = this.state;
+    if (ids.length < 2) {
+      if (this.navigationRange) {
+        if (selection && this.navigationRange.lineIds.includes(selection.lineId)) this.chosenCursor = selection;
+        this.patch({ lineRange: undefined });
+      }
+      return;
+    }
+    const anchor = anchorId && ids.includes(anchorId) ? anchorId : ids[0]!;
+    const lineRange = { branchId, lineIds: ids, anchorId: anchor };
+    // 选区内原有字和注音拍照常保留。从别页选中另一段时，不能继续打在范围外的旧句上。
+    if ((!selection || !ids.includes(selection.lineId)) && lines.some(line => line.id === anchor)) {
+      this.chosenCursor = undefined;
+      this.patch({ lineRange, selection: { lineId: anchor } });
+    } else this.patch({ lineRange });
   }
 
   select(selection: Selection | undefined, options?: { automatic: boolean }): void {
     this.selectionVersion++;
-    if (!options?.automatic) this.chosenRange = undefined;
+    const clearRange = !options?.automatic && !!this.state.lineRange;
     const next = reconcileSelection(this.state.lines, selection);
     const cur = this.state.selection;
     if (cur === next || (cur && next && cur.lineId === next.lineId && cur.tokenId === next.tokenId && cur.segmentId === next.segmentId)) {
       if (!options?.automatic && next === selection) this.chosenCursor = cur;
+      if (clearRange) this.patch({ lineRange: undefined });
       return;
     }
     this.chosenCursor = options?.automatic || next !== selection ? undefined : next;
-    this.patch({ selection: next });
+    this.patch({ selection: next, ...(clearRange && { lineRange: undefined }) });
   }
 
   notify(notice: EditorNotice): void {

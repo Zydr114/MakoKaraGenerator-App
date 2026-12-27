@@ -245,7 +245,7 @@ function AppearanceSettings() {
       </section>
       <section className="sset">
         <h4>主题色</h4>
-        <p>每种风格单独保存主题色。首个色块是默认的{palette.presets[0]?.[1]}。</p>
+        <p>每种风格单独保存主题色。点选首个色块可恢复{palette.presets[0]?.[1]}。</p>
         <ToggleButtonGroup
           aria-label="主题色"
           selectionMode="single"
@@ -260,6 +260,7 @@ function AppearanceSettings() {
             <ToggleButton key={hex} id={hex} aria-label={hex === palette.defaultSeed ? `${name}（默认）` : name} className={cls('sw', logoSeed && hex === palette.defaultSeed && 'logo')}>
               {logoSeed && hex === palette.defaultSeed && <img src={logoIcon} alt="" />}
               <span className="swatch-dot" style={dots.get(hex)} />
+              {hex === seed && <Icon name="check" className="sw-tick" />}
             </ToggleButton>
           ))}
           <ColorPickerPopover
@@ -271,6 +272,7 @@ function AppearanceSettings() {
           >
             <span className="swatch-dot" style={dots.get(seed)} />
             <Icon name="colorize" />
+            {!preset && <Icon name="check" className="sw-tick" />}
           </ColorPickerPopover>
         </ToggleButtonGroup>
         <CommitField

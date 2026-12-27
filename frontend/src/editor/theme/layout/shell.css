@@ -242,16 +242,26 @@
 .sw.custom.on .swatch-dot {
   display: block;
 }
-.sw.custom > .ic {
+.sw.custom > .ic:not(.sw-tick) {
   width: 24px;
   height: 24px;
 }
-.sw.custom.on > .ic {
+.sw.custom.on > .ic:not(.sw-tick) {
   position: absolute;
   left: 6px;
   bottom: 6px;
   width: 16px;
   height: 16px;
+}
+.sw > .sw-tick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 14px;
+  height: 14px;
+  padding: 2px;
+  box-sizing: content-box;
+  pointer-events: none;
 }
 .sw.custom input {
   position: absolute;

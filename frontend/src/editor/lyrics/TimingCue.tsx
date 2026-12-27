@@ -50,8 +50,9 @@ function RecoveryCue({ audio, playing, recovering, strike, play, offset, name }:
     <span className="sf-recover-dot" aria-hidden />
     <span ref={banner} key={String(playing)}>{playing ? '回听中…' : moved || start === undefined
       ? `待补打「${name}」 · 按 ${play} 继续播放` : `已撤回一拍，按 ${play} 回听后补打「${name}」`}</span>
-    {moved && <Button size="sm" variant="tonal" icon="play_arrow" onPress={() => {
+    {moved && <Button size="sm" variant="tonal" icon="play_arrow" onPress={event => {
       if (audio.playing) return;
+      event.target.closest<HTMLElement>('.lyrics-stage-shell')?.focus({ preventScroll: true });
       audio.seek(start);
       void audio.play();
     }}>从回听点重播</Button>}

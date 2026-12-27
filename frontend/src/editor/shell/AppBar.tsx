@@ -159,7 +159,11 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
         {EDIT_PAGES.map((p) => {
           const on = props.page === p.value;
           return (
-            <AriaButton key={p.value} className={cls('page-tab', on && 'on')} aria-current={on ? 'page' : false} onPress={() => props.onPage(p.value)}>
+            <AriaButton key={p.value} className={cls('page-tab', on && 'on')} data-page={p.value}
+              aria-current={on ? 'page' : false} onPress={() => {
+                if (on && p.value === 'lyrics') document.getElementById('lyrics-stage')?.focus({ preventScroll: true });
+                props.onPage(p.value);
+              }}>
               <Icon name={p.icon} filled={on} />
               <span className="page-label">{p.label}</span>
             </AriaButton>

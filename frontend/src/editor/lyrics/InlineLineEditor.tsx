@@ -15,10 +15,18 @@ export function InlineLineEditor(props: {
   const input = useRef<HTMLInputElement>(null);
   const inFlight = useRef(false);
   const conflict = original !== props.current && text !== props.current;
+  const close = () => {
+    const field = input.current;
+    if (!field) return;
+    if (field.parentElement?.contains(document.activeElement) || document.activeElement === document.body) {
+      field.closest<HTMLElement>('.lyrics-stage-shell')?.focus({ preventScroll: true });
+    }
+    props.onClose();
+  };
 
   const commit = async () => {
     if (inFlight.current || conflict) return;
-    if (text === props.current) return props.onClose();
+    if (text === props.current) return close();
     inFlight.current = true;
     setBusy(true);
     setFailed(false);
@@ -26,7 +34,7 @@ export function InlineLineEditor(props: {
       const applied = await props.onCommit(text);
       // 等待期间可能已换行、换轨，甚至重新打开过同一行。
       if (!input.current) return;
-      if (applied) props.onClose();
+      if (applied) close();
       else {
         setFailed(true);
         if (document.activeElement === document.body) input.current.focus({ preventScroll: true });
@@ -43,7 +51,7 @@ export function InlineLineEditor(props: {
       event.preventDefault();
       if (event.repeat || inFlight.current) return;
       if (event.key === 'Enter') void commit();
-      else props.onClose();
+      else close();
     }
   };
 
@@ -63,7 +71,7 @@ export function InlineLineEditor(props: {
           {busy ? '应用中…' : failed && text !== props.current ? '重试' : '应用'}
         </Button>
       )}
-      <Button variant="text" size="sm" isDisabled={busy} onPress={props.onClose}>取消</Button>
+      <Button variant="text" size="sm" isDisabled={busy} onPress={close}>取消</Button>
       {!busy && conflict ? (
         <span className="sie-message" role="alert">本行已改为「{props.current}」。应用草稿会替换新版正文，取消可保留新版。</span>
       ) : failed && text !== props.current && (

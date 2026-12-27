@@ -203,6 +203,12 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   }, [state.branchId, state.branches, state.linesByBranch, state.lines, state.primaryBranchId]);
 
   const selectedLineId = state.selection?.lineId;
+  // 仅响应已激活的歌词页签。延迟挂载期间已转到输入框、弹窗等控件时不抢焦点。
+  useLayoutEffect(() => {
+    if (document.activeElement?.matches('[data-page="lyrics"][aria-current="page"]')) {
+      stageRootRef.current?.focus({ preventScroll: true });
+    }
+  }, [stageRootRef]);
   const selectedTokenId = state.selection?.tokenId;
   const selectedSegmentId = state.selection?.segmentId;
   const selectedLineIndex = selectedLineId ? state.lines.findIndex((l) => l.id === selectedLineId) : -1;
@@ -971,6 +977,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       className={cls('lyrics-stage-shell', `mode-${mode}`, liveBeat && 'has-open-beat', audition && 'is-auditioning', !showNextBeatHint && 'hide-next-beat-hint')}
       style={{ '--stage-fs': `${stageFontSize}px` } as CSSProperties}
       ref={stageRootRef}
+      id="lyrics-stage"
       role="region"
       aria-label={mode === 'timing' ? '歌词打轴舞台' : '歌词编辑舞台'}
       tabIndex={-1}

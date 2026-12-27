@@ -442,6 +442,20 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
     }
   });
 
+  it('从歌词导航回到舞台时可直接空格播放，异步到达时不抢走正在输入的焦点', () => {
+    const nav = document.body.appendChild(document.createElement('button'));
+    const field = document.body.appendChild(document.createElement('input'));
+    dispose.push(() => { nav.remove(); field.remove(); });
+    nav.dataset.page = 'lyrics';
+    nav.setAttribute('aria-current', 'page');
+    nav.focus();
+    const host = mountStage(true, false);
+    expect(document.activeElement).toBe(host.querySelector('.lyrics-stage-shell'));
+    field.focus();
+    mountStage(true, false);
+    expect(document.activeElement).toBe(field);
+  });
+
   it('跨句末拍尚未收尾时保持视觉中心，精调仍明确指向下一句', () => {
     const stage = mountStage(true, true, true);
     expect(stage.querySelector<HTMLElement>('[data-stage-line="L1"]')?.dataset.rel).toBe('current');

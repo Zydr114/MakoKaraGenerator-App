@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BackendError, ObservableValue, type MakoClient } from '../../src/client';
+import { geometryCommand } from '../../src/editor/model/orchestration-properties';
 import {
   anchorText,
   basicLayoutFields,
@@ -1114,17 +1115,41 @@ describe('结构编辑（G20）', () => {
     store.dispose();
   });
 
+  it('节点位置和布局按最新的编排结构提交，旧视图、重读过程及排队过期均不写入', async () => {
+    const { store, state$, commands, control } = setup((from, to) => from === '3' && to === '4');
+    await tick();
+    const before = store.state;
+    const command = geometryCommand(before.model!.byId.get('node/double')!, { placement: { rotationDegrees: 15 } });
+    state$.set({ ...state$.get(), summary: { projectRevision: '4' } });
+    expect(store.propertiesReady(before)).toBe(false);
+    expect(store.propertiesReady(store.state)).toBe(true);
+    const reused = store.state;
+    state$.set({ ...state$.get(), summary: { projectRevision: '5' } });
+    expect(store.state.status).toBe('loading');
+    expect(await store.setProperties(command, store.state)).toBe('failed');
+    await tick();
+    expect(await store.setProperties(command, reused)).toBe('failed');
+    control.expectedRevision = '6';
+    expect(await store.setProperties(command, store.state)).toBe('failed');
+    delete control.expectedRevision;
+    expect(commands).toHaveLength(0);
+    expect(await store.setProperties(command, store.state)).toBe('applied');
+    expect(commands).toEqual([command]);
+    store.dispose();
+  });
+
   it('状态：属性命令原样发出，no-op 返回 unchanged，被拒绝时按属性的对照表说明', async () => {
     const { store, commands, control, session } = setup();
     await tick();
     const command = { type: 'orchestration.setProgramAnimationPolicy', branchId: 'primary', animationPolicy: 'Static' } as const;
-    expect(await store.setProperties(command)).toBe('applied');
+    expect(await store.setProperties(command, store.state)).toBe('applied');
     expect(commands).toEqual([command]);
     control.changed = false;
-    expect(await store.setProperties(command)).toBe('unchanged');
+    await tick();
+    expect(await store.setProperties(command, store.state)).toBe('unchanged');
     control.changed = true;
     control.reject = 'ContainerInvalid';
-    expect(await store.setProperties({ type: 'orchestration.setLayoutKind', containerId: 'node/s1', kind: 'Auto', slotIds: [], newSlotCount: 0 })).toBe('failed');
+    expect(await store.setProperties({ type: 'orchestration.setLayoutKind', containerId: 'node/s1', kind: 'Auto', slotIds: [], newSlotCount: 0 }, store.state)).toBe('failed');
     expect(session.state.notice?.message).toBe('操作被拒绝：只有歌词容器能切换布局类型。');
     expect(store.state.busy).toBeUndefined();
     store.dispose();

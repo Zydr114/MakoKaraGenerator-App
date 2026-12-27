@@ -201,9 +201,9 @@ export function OrchestrationPage(props: {
       : !PROPERTY_COMMANDS.every((type) => session.supportsCommand(type))
         ? '后端没有开放属性编辑。'
         : undefined,
-    busy: !!view.busy,
+    busy: !!view.busy || !store.propertiesReady(view) || state.pendingCommands > 0,
     run: async (command, done) => {
-      const result = await store.setProperties(command);
+      const result = await store.setProperties(command, view);
       if (result === 'applied') toast(done, undo());
       return result;
     },

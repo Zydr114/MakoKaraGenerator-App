@@ -714,8 +714,18 @@ export class OrchestrationStore {
    * 属性命令（G21，W4 设计 §13.2～§13.5，画布拖动 §13.7）：位置与参考框、布局类型、布局设置、默认位置、槽位动画、动画策略。
    * 一条历史；值没变时后端是 no-op。命令由 orchestration-properties 组装。
    */
-  async setProperties(command: OrchestrationPropertiesCommand): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand(command, PROPERTY_OPTIONS));
+  propertiesReady(source: OrchestrationState): boolean {
+    // 纯计时变化可复用 model。按视图修订校验，避免把旧位置、参考框或布局随下一项一起写回。
+    return !this.disposed && source.status === 'ready' && !!source.model && source.model === this.state.model
+      && this.state.status === 'ready' && source.revision === this.state.revision && source.revision === this.session.latestRevision;
+  }
+
+  async setProperties(command: OrchestrationPropertiesCommand, source: OrchestrationState): Promise<OrchestrationResult> {
+    if (this.state.busy || !this.propertiesReady(source)) return 'failed';
+    return this.outcome(await this.structureCommand(command, {
+      ...PROPERTY_OPTIONS,
+      guard: expected => expected === source.revision && this.propertiesReady(source),
+    }));
   }
 
   /** 读取失败后重试。 */

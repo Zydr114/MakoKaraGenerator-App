@@ -69,8 +69,9 @@ export interface AuthorDraft {
   lastCompilation?: AuthorCompilationSummary;
   configuration?: AuthorDraftConfiguration;
   sampleOptions?: AuthorDraftSampleOptions;
-  /** 当前固定包的正式格式身份，用于 SDK1／SDK2 作者流程分派。 */
+  /** 当前作者流程接收包格式 3。 */
   packageVersion?: number;
+  /** 固定包声明的 SDK 2.10.x 版本，保留补丁号。 */
   sdkVersion?: string;
   protocolVersion: '1';
 }

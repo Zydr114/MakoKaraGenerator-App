@@ -12672,7 +12672,7 @@
           },
           "sdkVersion": {
             "type": "string",
-            "description": "固定包的正式SDK版本；packageVersion=3且SDK主版本2采用SDK2流程。"
+            "description": "固定包的正式 SDK 版本。当前作者流程接收 packageVersion 3 与 SDK 2.10.x。"
           }
         },
         "required": [
@@ -13288,7 +13288,7 @@
           },
           "sdkVersion": {
             "type": "string",
-            "description": "固定包声明的SDK版本；沿现有profile兼容规则，SDK2补丁版本不收窄为2.0.0。"
+            "description": "固定包声明的 SDK 版本。当前包准入仅接受 SDK 2.10.x，响应保留实际补丁号。"
           },
           "shaderProfile": {
             "type": "string",

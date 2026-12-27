@@ -8,14 +8,14 @@ import type { AuthorSourceInspectionResponse } from '../../src/protocol';
 const A = 'sha256:a'; const B = 'sha256:b';
 function draft(revision = 'r1', source = A): FullDraft {
   return { draftId: 'd1', draftRevision: revision, name: '组件', packageId: 'demo', exportId: 'fx', baseSourceRevision: A,
-    currentSourceRevision: B, canCompile: true, canAdopt: true, protocolVersion: '1', packageVersion: 3, sdkVersion: '2.0.0',
+    currentSourceRevision: B, canCompile: true, canAdopt: true, protocolVersion: '1', packageVersion: 3, sdkVersion: '2.10.0',
     configuration: { name: '组件', packageId: 'demo', packageRevision: source, sourceRevision: source, exportId: 'fx',
       parametersJson: '{}', relativeTarget: 'application', readScope: 'boundSources', overlayLayer: 'package', kind: 'Effect', bindingKinds: [] },
     sampleOptions: { samples: [], materialSlots: [], defaultSampleId: 'workshop-single-line-v1' } };
 }
 function schema(revision: string, source: string): AuthorSourceInspectionResponse {
   return { draftId: 'd1', draftRevision: revision, sourceRevision: source, packageId: 'demo', packageRevision: source,
-    name: '包', version: '1', packageVersion: 3, sdkVersion: '2.0.0', shaderProfile: 'skia-ganesh-3.119.4-v2', structureValid: true,
+    name: '包', version: '1', packageVersion: 3, sdkVersion: '2.10.0', shaderProfile: 'skia-ganesh-3.119.4-v2', structureValid: true,
     parameters: [], exports: [{ id: 'fx', kind: 'controller', name: '效果', parameterIds: [], bindingKinds: [], declaration: {} }],
     bindingKinds: [], inputs: [], files: [], diagnostics: [], protocolVersion: '1' };
 }

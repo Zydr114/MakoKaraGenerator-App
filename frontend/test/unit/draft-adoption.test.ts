@@ -12,14 +12,14 @@ const RAW = '{"ticks":9223372036854775807}';
 const A = 'sha256:a'; const B = 'sha256:b';
 function draft(revision = 'r1', source = A): FullDraft {
   return { draftId: 'd1', draftRevision: revision, packageId: 'demo', name: '组件', exportId: 'fx',
-    baseSourceRevision: A, currentSourceRevision: B, canAdopt: true, canCompile: true, packageVersion: 3, sdkVersion: '2.0.0', protocolVersion: '1',
+    baseSourceRevision: A, currentSourceRevision: B, canAdopt: true, canCompile: true, packageVersion: 3, sdkVersion: '2.10.0', protocolVersion: '1',
     configuration: { name: '组件', packageId: 'demo', packageRevision: source, sourceRevision: source, exportId: 'fx', parametersJson: RAW,
       relativeTarget: 'application', readScope: 'boundSources', overlayLayer: 'package', kind: 'Effect', bindingKinds: [] },
     sampleOptions: { samples: [], materialSlots: [], defaultSampleId: 'workshop-single-line-v1' } };
 }
 function metadata(sent: FullDraft, source = B): AuthorSourceInspectionResponse {
   return { draftId: sent.draftId, draftRevision: sent.draftRevision, sourceRevision: source, packageId: 'demo', packageRevision: source,
-    name: '包', version: '1', packageVersion: 3, sdkVersion: '2.0.0', shaderProfile: 'svg', structureValid: true,
+    name: '包', version: '1', packageVersion: 3, sdkVersion: '2.10.0', shaderProfile: 'svg', structureValid: true,
     parameters: [{ id: 'ticks', type: 'duration', label: '时长', defaultValueJson: '9223372036854775807', maximumJson: '9223372036854775807', options: [] }],
     exports: [{ id: 'fx', name: '效果', kind: 'controller', parameterIds: ['ticks'], bindingKinds: [], declaration: {} }],
     bindingKinds: [], inputs: [], files: [{ path: 'src/main.cs', role: 'csharp', size: 1, sha256: 'h' }], diagnostics: [], protocolVersion: '1' };

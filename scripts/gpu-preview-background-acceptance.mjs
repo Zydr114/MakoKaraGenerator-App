@@ -54,7 +54,7 @@ async function packageArchive(name,enabled){
   const files={'src/PackEffect.cs':enabled?effectSource:effectSource.replace(/foreach[\s\S]*?\);/,'// no binding: same workshop scene counterfactual'),
     'graphs/probe.graph.json':JSON.stringify(graph),'shaders/probe.program.json':JSON.stringify({programVersion:1,source:'shaders/probe.sksl',profile:'skia-raster-3.119.4-v1',uniforms:[{name:'amount',type:'float'}],children:[{name:'original',type:'color'},{name:'background',type:'color'}]}),
     'shaders/probe.sksl':'uniform float amount; uniform shader original; uniform shader background; half4 main(float2 p) { half4 c=original.eval(p); half4 b=background.eval(p); return half4(b.rgb*c.a,c.a); }'};
-  const manifest={packageVersion:3,sdkVersion:'2.0.0',shaderProfile:'skia-ganesh-3.119.4-v2',packageId:'acceptance.background-'+name,name:'Owned background '+name,version:'2.0.0',
+  const manifest={packageVersion:3,sdkVersion:'2.10.0',shaderProfile:'skia-ganesh-3.119.4-v2',packageId:'acceptance.background-'+name,name:'Owned background '+name,version:'2.0.0',
     files:Object.entries(files).map(([path,content])=>({path,role:path.endsWith('.cs')?'csharp':path.endsWith('.graph.json')?'graph':path.endsWith('.program.json')?'shaderProgram':'shader',sha256:sha(content)})),
     parameters:[{id:'amount',type:'number',default:.5,min:0,max:1,label:'Amount'}],
     requires:['image.graph'],lineExit:{durationUs:0},emitters:[],

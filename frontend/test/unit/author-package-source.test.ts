@@ -20,7 +20,7 @@ const initialFiles = [
 
 function draft(): FullDraft {
   return { draftId: 'd1', draftRevision: 'r1', packageId: 'svg.demo', name: 'SVG', exportId: 'svg',
-    packageVersion: 3, sdkVersion: '2.0.0', baseSourceRevision: BASE, currentSourceRevision: BASE,
+    packageVersion: 3, sdkVersion: '2.10.0', baseSourceRevision: BASE, currentSourceRevision: BASE,
     canCompile: true, canAdopt: true, protocolVersion: '1', sampleOptions: { samples: [], materialSlots: [], defaultSampleId: 'workshop-single-line-v1' },
     configuration: { name: 'SVG', packageId: 'svg.demo', packageRevision: BASE, sourceRevision: BASE, exportId: 'svg',
       parametersJson: '{}', relativeTarget: 'application', readScope: 'boundSources', overlayLayer: 'package', kind: 'Effect', bindingKinds: ['project'] } };

@@ -94,7 +94,7 @@ def extend(schemas, metadata, schema_for):
     schemas["AuthorDraftConfigurationRequest"]["description"] = "完整配置按草稿CAS提交；SDK2 C#来源变更须先编译成功，不能绕过采用门禁。"
     schemas["AuthorAdoptSourceRevisionRequest"]["description"] = "显式采用此草稿保留的修订；SDK2 C#目标须有成功编译记录，撤销来源也适用。"
     schemas["AuthorDraftResponse"]["properties"]["packageVersion"]["description"] = "固定包的正式packageVersion；与sdkVersion共同分派作者流程，不能仅据能力标记推断。"
-    schemas["AuthorDraftResponse"]["properties"]["sdkVersion"]["description"] = "固定包的正式SDK版本；packageVersion=3且SDK主版本2采用SDK2流程。"
+    schemas["AuthorDraftResponse"]["properties"]["sdkVersion"]["description"] = "固定包的正式 SDK 版本。当前作者流程接收 packageVersion 3 与 SDK 2.10.x。"
     schemas["AuthorCompilationResponse"]["properties"]["stale"]["description"] = "结果源与提交结果时草稿最新源码不同；同一旧修订的编译成功仍只验证该固定源。"
     for name in ("AuthorDraftSourcesResponse", "AuthorCompilationJobInputDto", "AuthorValidationJobInputDto"):
         if name not in schemas:

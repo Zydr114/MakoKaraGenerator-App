@@ -11,6 +11,7 @@ import type { EditorSession } from '../session/editor-session';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
+import { Tooltip } from '../ui/Tooltip';
 import { fitPreviewSize, PreviewController, type PreviewViewState } from './preview-controller';
 import { GpuPreviewController, type GpuPreviewViewState } from './gpu-preview-controller';
 import './preview.css';
@@ -106,10 +107,14 @@ function LineReplay({ audio, line, ready }: { audio: AudioController; line: Repl
     anchor.current = new AbortController();
     audio.playRange(line.startUs, end, { timeUs, signal: anchor.current.signal });
   };
-  return <Button variant="tonal" size="sm" icon={active ? 'pause' : 'play_arrow'}
-    isDisabled={!active && !ready} onPress={replay}>
-    {active ? `暂停第 ${line.number} 句` : `从第 ${line.number} 句开头播放`}
-  </Button>;
+  const hint = active ? '暂停后停在当前时刻。'
+    : `从句首播放，唱完回到本句预览位置。要连续播放，${state.loop ? '先关闭循环，再' : ''}点时间轴选起点，按空格播放。`;
+  return <Tooltip label={hint}>
+    <Button variant="tonal" size="sm" icon={active ? 'pause' : 'play_arrow'}
+      isDisabled={!active && !ready} onPress={replay}>
+      {active ? `暂停第 ${line.number} 句` : `只播第 ${line.number} 句`}
+    </Button>
+  </Tooltip>;
 }
 
 function StaticPreviewPanel(props: {

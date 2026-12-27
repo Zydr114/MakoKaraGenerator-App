@@ -41,6 +41,6 @@ export function EstimateReviewButton({ store, session, audio, onFix }: {
         (local && session.state.branchId !== branchId) || store.timingReview() !== review) return;
       onFix({ kind: 'estimates', revision });
     }}>
-    {cursor.finished ? '从头核对估算' : cursor.index ? `继续核对估算 · ${cursor.index + 1}/${estimates.targets.length}` : '逐个核对估算'}
+    {cursor.finished ? '从头核对估算' : cursor.index ? `下一处估算 · ${cursor.index + 1}/${estimates.targets.length}` : '逐个核对估算'}
   </Button>;
 }

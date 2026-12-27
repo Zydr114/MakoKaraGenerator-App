@@ -133,10 +133,10 @@ it('歌词侧栏沿用核对进度，播放中、其他轨仍有缺口、改选�
   expect(host.textContent).toContain('逐个核对估算');
   act(() => store.visitEstimate(0));
   act(() => audioState.set(true));
-  press('继续核对估算 · 2/2');
+  press('下一处估算 · 2/2');
   expect(onFix).not.toHaveBeenCalled();
   act(() => audioState.set(false));
-  press('继续核对估算 · 2/2');
+  press('下一处估算 · 2/2');
   expect(onFix).toHaveBeenCalledExactlyOnceWith({ kind: 'estimates', revision: r });
   expect(playRange).not.toHaveBeenCalled();
   expect(store.estimateCursor?.index).toBe(1);
@@ -145,7 +145,7 @@ it('歌词侧栏沿用核对进度，播放中、其他轨仍有缺口、改选�
   act(() => state$.update(s => ({ ...s, branchId: 'main', pendingCommands: 1 })));
   expect(host.querySelector('button')).toBeNull();
   act(() => state$.update(s => ({ ...s, pendingCommands: 0 })));
-  expect(host.textContent).toContain('继续核对估算 · 2/2');
+  expect(host.textContent).toContain('下一处估算 · 2/2');
   act(() => state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: revision('3') } })));
   expect(host.querySelector('button')).toBeNull();
 });

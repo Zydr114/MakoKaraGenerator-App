@@ -113,7 +113,7 @@ describe('导出页', () => {
     change(3);
     act(() => store.visitEstimate(0));
     change(4);
-    expect(button('继续核对估算 · 2/2')).toBeDefined();
+    expect(button('下一处估算 · 2/2')).toBeDefined();
     act(() => store.visitEstimate(1));
     expect(button('从头核对估算')).toBeDefined();
     change(5, [...targets]);

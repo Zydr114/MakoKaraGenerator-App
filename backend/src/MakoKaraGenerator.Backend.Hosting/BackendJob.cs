@@ -13,6 +13,8 @@ internal sealed class BackendJob : IDisposable
     private readonly CancellationTokenSource _cancel = new();
     private Task _execution = Task.CompletedTask;
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // 仅执行任务的线程写入，归还调度名额后、完成信号前排空；绝不重放任务本身。
+    private Queue<IDisposable>? _cleanupRetries;
     private readonly Action<JobResponse> _persist;
     private readonly TimeProvider _time;
     private readonly TimeSpan _retention;
@@ -49,6 +51,11 @@ internal sealed class BackendJob : IDisposable
                 if (!deferRunning) SetState("running", true);
                 await action(this).ConfigureAwait(false);
             }
+            catch (Exception error) when (IsTerminal())
+            {
+                // 例如发布后的 finally 清理失败，不能重新映射成任务失败或取消。
+                LogFailure("BACKEND_JOB_AFTER_TERMINAL", error);
+            }
             catch (OperationCanceledException) when (_cancel.IsCancellationRequested || _failureMapper is null)
             { Finish(null, new(BackendErrorCode.CommandRejected, "任务在发布前取消。"), cancelled: true); }
             catch (Exception error)
@@ -63,13 +70,55 @@ internal sealed class BackendJob : IDisposable
             }
             finally
             {
-                lock (_gate) _execution = Task.CompletedTask;
-                _completion.TrySetResult();
+                try
+                {
+                    if (_cleanupRetries is { } pending)
+                    {
+                        await Task.Delay(100).ConfigureAwait(false);
+                        while (pending.TryDequeue(out var resource))
+                        {
+                            try { resource.Dispose(); }
+                            catch (Exception error) { LogFailure("BACKEND_JOB_CLEANUP_RETRY_FAILED", error); }
+                        }
+                    }
+                }
+                finally
+                {
+                    lock (_gate) _execution = Task.CompletedTask;
+                    _completion.TrySetResult();
+                }
             }
         });
     }
+    private bool IsTerminal()
+    {
+        lock (_gate) return BackendJobLedger.IsTerminal(_response.State);
+    }
+
+    private void LogFailure(string stage, Exception error) =>
+        Console.Error.WriteLine($"{stage} job={Id} kind={_response.Kind} type={error.GetType().Name} hresult={error.HResult:X8}");
+
+    // 仅用于释放失败时仍保留所有权、允许再次 Dispose 的固定输入。
+    internal void ReleaseOrDefer(IDisposable? input)
+    {
+        if (input is null) return;
+        try { input.Dispose(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            (_cleanupRetries ??= new()).Enqueue(input);
+            LogFailure("BACKEND_JOB_CLEANUP_DEFERRED", error);
+        }
+    }
+
     internal void SetState(string state, bool canCancel)
-    { lock (_gate) { _response = _response with { State = state, CanCancel = canCancel }; _publish(ToSummary()); } }
+    {
+        lock (_gate)
+        {
+            if (BackendJobLedger.IsTerminal(_response.State)) return;
+            _response = _response with { State = state, CanCancel = canCancel };
+            _publish(ToSummary());
+        }
+    }
     internal void ReportProgress(BackendJobProgressDto progress)
     {
         lock (_gate)
@@ -105,7 +154,7 @@ internal sealed class BackendJob : IDisposable
     {
         lock (_gate)
         {
-            if (_response.CancellationRequested || _cancel.IsCancellationRequested) return false;
+            if (BackendJobLedger.IsTerminal(_response.State) || _response.CancellationRequested || _cancel.IsCancellationRequested) return false;
             _response = _response with { State = "committing", CanCancel = false,
                 AnalysisProgress = _response.AnalysisProgress is null ? null : _response.AnalysisProgress with { Stage = "committing" },
                 Progress = _response.Progress is null ? null : _response.Progress with { Stage = "committing" } };
@@ -121,6 +170,7 @@ internal sealed class BackendJob : IDisposable
     {
         lock (_gate)
         {
+            if (BackendJobLedger.IsTerminal(_response.State)) return;
             _response = _response with {
             State = cancelled ? "cancelled" : error is null ? "succeeded" : "failed",
             CanCancel = false, Result = result, ProjectSessionId = result?.ProjectSessionId ?? _response.ProjectSessionId,

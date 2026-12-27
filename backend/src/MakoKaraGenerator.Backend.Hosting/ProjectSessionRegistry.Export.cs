@@ -463,7 +463,7 @@ public sealed partial class ProjectSessionRegistry
         }
         finally
         {
-            try { work.Dispose(); }
+            try { work.Release(job); }
             catch (Exception cleanup) when (primary is not null) { primary.Data["ExportInputCleanupFailure"] = cleanup; }
         }
     }
@@ -607,7 +607,7 @@ public sealed partial class ProjectSessionRegistry
         IDisposable? audio, BackendTaskScheduler.Reservation slot, BackendJobArtifactStore.Reservation disk, IBackendExportExecutor executor,
         BackendPreparedProjectRuntimeInput? runtimeInput = null, BackendProjectRuntimeInputLease? runtimeInputLease = null,
         BackendExportAudioGrant? audioGrant = null, string quality = "standard", string? videoEncoder = null,
-        AudioMatrixDto? audioMatrix = null, string? verificationMode = null) : IDisposable
+        AudioMatrixDto? audioMatrix = null, string? verificationMode = null)
     {
         internal ProjectSnapshot? Snapshot = snapshot;
         internal BackendPreparedProjectRuntimeInput? RuntimeInput = runtimeInput;
@@ -628,12 +628,12 @@ public sealed partial class ProjectSessionRegistry
         internal IBackendExportExecutor Executor { get; } = executor;
         private IDisposable? _audio = audio;
         internal void ReleaseAudio() => Interlocked.Exchange(ref _audio, null)?.Dispose();
-        public void Dispose()
+        internal void Release(BackendJob job)
         {
             try { ReleaseAudio(); }
             finally { Snapshot = null; Execution = null;
                 try { Interlocked.Exchange(ref RuntimeInputLease, null)?.Dispose(); }
-                finally { try { Interlocked.Exchange(ref RuntimeInput, null)?.Dispose(); }
+                finally { try { job.ReleaseOrDefer(Interlocked.Exchange(ref RuntimeInput, null)); }
                     finally { try { Interlocked.Exchange(ref Slot, null)?.Dispose(); } finally { Interlocked.Exchange(ref Disk, null)?.Dispose(); } } } }
         }
     }

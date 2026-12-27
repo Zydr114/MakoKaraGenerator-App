@@ -1125,11 +1125,13 @@ try {
     const first = (await selectOptions(page, '目标句', '@dialog')).find((o) => o.text.startsWith('第 1 句'));
     await ui.choose(page, '目标句', first.text, { scope: '@dialog' });
   }
-  await ui.clickInDialog(page, '添加前奏');
   await page.waitFor(js(`return dialogError() !== '';`), '放不下时写明原因', 10_000);
-  const conflict = await page.eval(js(`return { error: dialogError(), open: !!dlg(), revision: Number(revision()) };`));
-  check(leadPrefill.seconds === '4' && conflict.open && conflict.error.includes('放不下') && conflict.revision === rev,
-    `添加前奏默认 4 秒，时长放不下时保留对话框与工程修订（${conflict.error}）`);
+  const conflict = await page.eval(js(`return { error: dialogError(), blocked: __ui.disabled(__ui.find('button', '添加前奏', false, '@dialog')), revision: Number(revision()) };`));
+  check(leadPrefill.seconds === '4' && conflict.blocked && conflict.error.includes('放不下') && conflict.revision === rev,
+    `添加前奏默认 4 秒，时长放不下时提前拦截并保留工程修订（${conflict.error}）`);
+  await snapshot(page, 'lead-in-limit');
+  await ui.clickInDialog(page, '填入 0.5 秒');
+  await page.waitFor(atRevision(`fieldValue('时长', '@dialog') === '0.5' && !dialogError()`), '填入时长，不自动添加');
   await ui.fill(page, '时长', '0.4', { scope: '@dialog' });
   await ui.clickInDialog(page, '添加前奏');
   rev++;

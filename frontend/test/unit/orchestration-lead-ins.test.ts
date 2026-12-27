@@ -11,6 +11,7 @@ import {
   LEAD_IN_STYLE_PRESETS,
   MAX_LEAD_IN_SVG_BYTES,
   createLeadInCommand,
+  leadInTimingPreview,
   leadInInputUs,
   leadInSecondsBlock,
   leadInSecondsInput,
@@ -76,6 +77,31 @@ const lines: { id: string; text: string; startUs?: number; endUs?: number }[] = 
 ];
 
 describe('前奏（W4 设计 §14.2～§14.4）', () => {
+  it('添加前奏先看首个完整字时间，保留微秒，没字时间才使用行首', () => {
+    const program = scene().programs[0]!;
+    const line = { branchId: 'primary', id: 'l1', text: '春风', startUs: 500_000, endUs: 1_000_000, ruby: [],
+      tokens: [{ id: 'x', lineId: 'l1', text: '春' }, { id: 'y', lineId: 'l1', text: '风', startUs: 730_001, endUs: 990_000 }] };
+    expect(leadInTimingPreview(program, line, '4')).toMatchObject({ suggestedSeconds: '0.730001' });
+    expect(leadInTimingPreview(program, line, '0.730001')).toEqual({ startUs: 0, endUs: 730_001 });
+    expect(leadInTimingPreview(program, { ...line, tokens: [] }, '4')).toMatchObject({ suggestedSeconds: '0.5' });
+    expect(leadInTimingPreview(program, { ...line, tokens: [], startUs: 0 }, '4')).toMatchObject({ message: expect.stringContaining('换一个目标句') });
+  });
+
+  it('等待、起唱偏移与同轨前奏限制时长，停用的提示和恰好接在后面的提示不占用', () => {
+    const style = { ...DEFAULT_LEAD_IN_STYLE,
+      animation: { ...DEFAULT_LEAD_IN_STYLE.animation, waitingTimeUs: '200000', timeOffsetUs: '-100000' } };
+    const line = { branchId: 'primary', id: 'l2', text: '风', startUs: 2_000_000, endUs: 3_000_000, tokens: [], ruby: [] };
+    const program = scene({ leadInStyle: style, leadIns: [
+      leadIn('c1', 'l1', { startUs: '0', endUs: '1000000' }),
+      leadIn('c3', 'l3', { startUs: '1900000', endUs: '2400000' }),
+      leadIn('c4', 'l4', { enabled: false, startUs: '1700000', endUs: '2300000' }),
+    ] }).programs[0]!;
+    expect(leadInTimingPreview(program, line, '4')).toMatchObject({ suggestedSeconds: '1.1' });
+    expect(leadInTimingPreview(program, line, '1.1')).toEqual({ startUs: 1_000_000, endUs: 1_900_000 });
+    expect(leadInTimingPreview(program, line, '0.200003')).toMatchObject({ message: expect.stringContaining('0.200004') });
+    expect(leadInTimingPreview(program, line, '0.200004')).toEqual({ startUs: 1_899_996, endUs: 1_900_000 });
+  });
+
   it('列表按目标句的顺序，不在来源里的排最后；时间与句子标签', () => {
     const model = buildOrchestration(scene({ leadIns: [leadIn('a', 'gone'), leadIn('b', 'l4'), leadIn('c', 'l1', { startUs: '2000000', endUs: '4000000' })] }));
     const program = model.programs[0]!;

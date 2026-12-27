@@ -18,6 +18,7 @@ import {
   defaultSelection,
   generationSettingsBlock,
   initialGenerationSettings,
+  leadInTimingPreview,
   leadInInputUs,
   leadInSecondsBlock,
   leadInSecondsInput,
@@ -32,7 +33,7 @@ import {
   type LeadInPatch,
   type NewLeadIn,
 } from '../model/orchestration-lead-ins';
-import { formatTime } from '../model/time';
+import { formatEditableTime, formatTime } from '../model/time';
 import { Button } from '../ui/Button';
 import { Checkbox, Switch } from '../ui/choices';
 import { List } from '../ui/collections';
@@ -291,6 +292,10 @@ export function AddLeadInDialog(props: {
   const secondsError = leadInSecondsBlock(seconds);
   const block = props.block ?? (program ? newLeadInBlock(program, target, seconds) : '这个来源还没有编排程序。')
     ?? (options.some((option) => option.value === target && !option.disabled) ? undefined : '请选择有时间的目标句。');
+  const line = !block && lines.find(item => item.id === target);
+  const preview = program && line ? leadInTimingPreview(program, line, seconds) : undefined;
+  const advice = preview && 'message' in preview ? preview : undefined;
+  const suggestion = advice?.suggestedSeconds;
   const edit = <T,>(set: (value: T) => void) => (next: T) => {
     set(next);
     setError(undefined);
@@ -298,7 +303,7 @@ export function AddLeadInDialog(props: {
 
   const submit = async () => {
     const durationUs = leadInInputUs(seconds);
-    if (block || props.busy || !target || !durationUs) return;
+    if (block || advice || props.busy || !target || !durationUs) return;
     setError(undefined);
     const failure = await props.onCreate({ targetLineId: target, durationUs, name });
     if (failure) setError(failure);
@@ -309,7 +314,8 @@ export function AddLeadInDialog(props: {
       open={props.open}
       headline="添加前奏"
       submitText="添加前奏"
-      submitDisabled={!!block}
+      submitDisabled={!!block || !!advice}
+      {...(suggestion ? { secondaryAction: { text: `填入 ${suggestion} 秒`, onClick: () => edit(setSeconds)(suggestion) } } : {})}
       busy={props.busy}
       onSubmit={() => void submit()}
       onClose={props.onClose}
@@ -321,6 +327,10 @@ export function AddLeadInDialog(props: {
         <TextField label="名称" value={name} disabled={props.busy} onChange={edit(setName)} placeholder="可以不填" onEnter={() => void submit()} />
       </div>
       {block && block !== secondsError && <Note>{block}</Note>}
+      {advice && <Note error>{advice.message}</Note>}
+      {preview && 'startUs' in preview && (
+        <Note>预计显示在 {formatEditableTime(preview.startUs)}～{formatEditableTime(preview.endUs)}，采用默认前奏样式。</Note>
+      )}
       {error && <Note error>{error}</Note>}
     </FormDialog>
   );

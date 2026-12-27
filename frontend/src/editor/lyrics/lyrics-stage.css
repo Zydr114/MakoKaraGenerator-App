@@ -624,6 +624,29 @@
   justify-content: center;
 }
 
+/* 让每个拍点正对自己的读音。保留正文自身宽度，避免扫色渐变被整段注音拉长。 */
+@supports (grid-template-columns: subgrid) {
+  .stage-tok.has-beat-columns {
+    display: inline-grid;
+    column-gap: 5px;
+    justify-content: center;
+  }
+
+  .stage-tok.has-beat-columns > :is(.st-ruby, .st-base, .st-dots) {
+    grid-column: 1 / -1;
+  }
+
+  .stage-tok.has-beat-columns > :is(.st-ruby, .st-dots) {
+    display: grid;
+    grid-template-columns: subgrid;
+    column-gap: inherit;
+    justify-items: center;
+  }
+
+  .stage-tok.has-beat-columns > .st-base { justify-self: center; }
+  .stage-tok.has-beat-columns .st-dot { justify-self: stretch; min-height: 16px; }
+}
+
 .st-dot.dot-untimed {
   color: var(--stage-ink3);
   font-size: var(--fs-xs);

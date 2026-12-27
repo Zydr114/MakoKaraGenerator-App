@@ -185,6 +185,20 @@ try {
     await page.eval(`[...document.querySelectorAll('.stage-tok.is-sel .st-rseg')].map((s) => s.textContent).join('・') === 'ひ・か・り'`),
     'Enter 提交非破坏性多拍注音（ひ・か・り）并立刻呈现在画布上层',
   );
+  const centersMatch = await page.eval(`(() => {
+    const token = document.querySelector('.stage-tok.is-sel');
+    const centers = selector => [...token.querySelectorAll(selector)].map(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.width ? rect.left + rect.width / 2 : NaN;
+    });
+    const ruby = centers('.st-rseg'), dots = centers('.st-dot');
+    return ruby.length === 3 && dots.length === 3 && ruby.every((x, i) => Math.abs(x - dots[i]) < 1);
+  })()`);
+  check(centersMatch, '每个拍点正对自己的读音');
+  await page.eval(`document.querySelectorAll('.stage-tok.is-sel .st-dot')[1].click()`);
+  await page.waitFor(`document.querySelector('.stage-tok.is-sel .st-rseg.is-sel')?.textContent === 'か'`, '第二个拍点定位第二个读音');
+  check(await rev() === before + 1, '点第二拍只定位「か」，不改动工程');
+  await snapshot(page, 'ruby-beats');
 
   // 再开 F2 用 Shift+Enter 保留原文/拼音
   await dispatchKey(page, 'F2', { code: 'F2' });

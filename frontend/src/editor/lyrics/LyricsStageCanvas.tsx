@@ -1527,6 +1527,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
 
   // Content token: 3-layer block
   const beatRuby = ruby?.segments.length ? ruby : undefined;
+  const columns = mode === 'timing' && beatRuby && beatRuby.segments.length > 1 ? beatRuby.segments.length : 0;
   const hasOpenRubySeg = !!beatRuby && !!openBeatSegmentId && beatRuby.segments.some((s) => s.id === openBeatSegmentId);
   const hasSegSel = isSelectedToken && !!beatRuby && !!selectedSegmentId;
 
@@ -1535,6 +1536,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
       ref={setContentTokenRef}
       className={cls(
         'stage-tok kind-content',
+        columns > 0 && 'has-beat-columns',
         props.rubyMenuTarget && 'is-ruby-target',
         isLatin && 'is-latin',
         hasNextLatin && 'has-next-latin',
@@ -1547,6 +1549,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
         isPhraseEnd && 'has-phrase-end',
         unannotatedFlag && !ruby && 'is-unannotated-flag',
       )}
+      style={columns ? { gridTemplateColumns: `repeat(${columns}, max-content)` } : undefined}
       data-token-id={token.id}
       onClick={(e) => {
         e.stopPropagation();
@@ -1604,7 +1607,12 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
       </span>
 
       {/* Layer 3: Rhythm / beat & phrase-end indicators */}
-      <span className="st-dots" aria-hidden>
+      <span className="st-dots" aria-hidden onClick={columns && beatRuby ? e => {
+        // 拍点与注音同序。点击间隙也不能冒泡给正文，把选择意外重置为首拍。
+        e.stopPropagation();
+        const segment = beatRuby.segments[[...e.currentTarget.children].findIndex(dot => dot === e.target)];
+        if (segment) props.onSelect({ lineId, tokenId: token.id, segmentId: segment.id });
+      } : undefined}>
         {beatRuby ? (
           beatRuby.segments.map((seg, segIdx) => {
             const segTime = beatDisplayTime(token, beatRuby, segIdx);

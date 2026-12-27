@@ -6,7 +6,7 @@ import { marketSourcesStore } from '../market/market-sources';
 import { errorText } from '../session/editor-session';
 import { normalizeSeed, type ColorRole } from '../theme/colors';
 import { schemeSwatches } from '../theme/scheme';
-import { palette } from '../theme/skin';
+import { SKINS } from '../theme/skin';
 import { logoIcon } from '../theme/logo/logo';
 import { themeStore, type ThemeMode } from '../theme/theme-store';
 import { Button, IconButton } from '../ui/Button';
@@ -205,9 +205,10 @@ function MarketProtocolSettings({ bridge }: { bridge: MarketBridge }) {
 function AppearanceSettings() {
   const theme = themeStore();
   const state = useObservable(theme.state$);
-  const { seed, dark, vivid } = state;
+  const { skin, seed, dark, vivid } = state;
+  const { palette, logoSeed } = SKINS[skin];
   const preset = palette.presets.some(([hex]) => hex === seed);
-  const dots = useMemo(() => schemeSwatches({ seed, dark, vivid }), [seed, dark, vivid]);
+  const dots = useMemo(() => schemeSwatches({ skin, seed, dark, vivid }), [skin, seed, dark, vivid]);
 
   return (
     <>
@@ -217,7 +218,7 @@ function AppearanceSettings() {
       </section>
       <section className="sset">
         <h4>主题色</h4>
-        <p>默认从软件标志取色。整套界面的颜色都由它推出。</p>
+        <p>每种界面风格单独记住主题色。选择第一个色块可恢复默认色。</p>
         <ToggleButtonGroup
           aria-label="主题色"
           selectionMode="single"
@@ -229,8 +230,8 @@ function AppearanceSettings() {
           className="swatches"
         >
           {palette.presets.map(([hex, name]) => (
-            <ToggleButton key={hex} id={hex} aria-label={hex === palette.defaultSeed ? `${name}（从标志取色，默认）` : name} className={cls('sw', hex === palette.defaultSeed && 'logo')}>
-              {hex === palette.defaultSeed && <img src={logoIcon} alt="" />}
+            <ToggleButton key={hex} id={hex} aria-label={hex === palette.defaultSeed ? `${name}（默认）` : name} className={cls('sw', logoSeed && hex === palette.defaultSeed && 'logo')}>
+              {logoSeed && hex === palette.defaultSeed && <img src={logoIcon} alt="" />}
               <span className="swatch-dot" style={dots.get(hex)} />
             </ToggleButton>
           ))}

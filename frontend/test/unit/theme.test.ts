@@ -5,10 +5,13 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
 import { COLOR_ROLES, normalizeSeed, schemeCss } from '../../src/editor/theme/colors';
-import { buildScheme, schemeSwatches } from '../../src/editor/theme/scheme';
-import { SKIN_ID, palette } from '../../src/editor/theme/skin';
+import { schemeSwatches } from '../../src/editor/theme/scheme';
+import { DEFAULT_SKIN, SKINS } from '../../src/editor/theme/skin';
 import { DEFAULT_SEED, STANDARD_ROLES, createScheme, md3Palette } from '../../src/editor/theme/skins/md3/scheme';
 import { DEFAULT_THEME, THEME_CACHE_KEY, THEME_CACHE_VERSION, THEME_STORAGE_KEY, ThemeStore, parseThemePrefs } from '../../src/editor/theme/theme-store';
+
+const { palette } = SKINS[DEFAULT_SKIN];
+const { buildScheme } = palette;
 
 const CODE_ROLES = [
   'code-keyword',
@@ -28,11 +31,11 @@ const camel = (role: string) => GETTER[role] ?? role.replace(/-(\w)/g, (_, c: st
 
 describe('配色', () => {
   it('当前风格显式选择 MD3，预设与自定义色样覆盖整套语义角色', () => {
-    expect(SKIN_ID).toBe('md3');
+    expect(DEFAULT_SKIN).toBe('md3');
     expect(palette).toBe(md3Palette);
-    expect(DEFAULT_THEME.seed).toBe(palette.defaultSeed);
+    expect(DEFAULT_THEME.skin).toBe(DEFAULT_SKIN);
     const seed = '#123456';
-    const dots = schemeSwatches({ seed, dark: true, vivid: false });
+    const dots = schemeSwatches({ skin: DEFAULT_SKIN, seed, dark: true, vivid: false });
     expect([...dots.keys()]).toEqual([...palette.presets.map(([hex]) => hex), seed]);
     for (const [hex, swatch] of dots) {
       const roles = buildScheme({ seed: hex, dark: true, vivid: false });
@@ -225,8 +228,21 @@ describe('主题偏好', () => {
   it('逐项回退到默认值', () => {
     expect(parseThemePrefs(null)).toEqual(DEFAULT_THEME);
     expect(parseThemePrefs('not json')).toEqual(DEFAULT_THEME);
-    expect(parseThemePrefs('{"mode":"dark","seed":"#ff0000","vivid":true}')).toEqual({ mode: 'dark', seed: '#FF0000', vivid: true });
+    expect(parseThemePrefs('{"mode":"dark","seed":"#ff0000","vivid":true}')).toEqual({ mode: 'dark', skin: 'md3', seeds: { md3: '#FF0000' }, vivid: true });
     expect(parseThemePrefs('{"mode":"dim","seed":"blue","vivid":1}')).toEqual(DEFAULT_THEME);
+    expect(parseThemePrefs('{"skin":"constructor","seeds":{"md3":"abc012","removed":"#222222"}}'))
+      .toEqual({ ...DEFAULT_THEME, seeds: { md3: '#ABC012' } });
+    expect(parseThemePrefs('{"skin":"unknown","seeds":{"md3":42}}')).toEqual(DEFAULT_THEME);
+  });
+
+  it('存储不可用时仍能为当前会话切换配色', () => {
+    const fail = () => { throw new Error('storage unavailable'); };
+    const root = fakeRoot();
+    const store = new ThemeStore({ getItem: fail, setItem: fail }, fakeQuery(false), root);
+    store.set({ mode: 'dark', seed: '#654321' });
+    expect(root.dataset.mode).toBe('dark');
+    expect(store.state.seed).toBe('#654321');
+    store.dispose();
   });
 
   it('跟随系统，改偏好时写入本机并更新首帧缓存', () => {
@@ -235,7 +251,7 @@ describe('主题偏好', () => {
     const root = fakeRoot();
     const store = new ThemeStore(storage, query, root);
     expect(root.dataset.mode).toBe('light');
-    expect(root.dataset.skin).toBe(SKIN_ID);
+    expect(root.dataset.skin).toBe(DEFAULT_SKIN);
     expect(root.vars.get('--panel')).toBe('#ffffff');
 
     query.change(true);
@@ -244,9 +260,9 @@ describe('主题偏好', () => {
 
     store.set({ mode: 'light', seed: '8a5cf6' });
     expect(root.dataset.mode).toBe('light');
-    expect(JSON.parse(storage.map.get(THEME_STORAGE_KEY)!)).toEqual({ mode: 'light', seed: '#8A5CF6', vivid: false });
+    expect(JSON.parse(storage.map.get(THEME_STORAGE_KEY)!)).toEqual({ mode: 'light', skin: 'md3', seeds: { md3: '#8A5CF6' }, vivid: false });
     const cache = JSON.parse(storage.map.get(THEME_CACHE_KEY)!) as { key: string; light: string; dark: string };
-    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${SKIN_ID}:#8A5CF6`);
+    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${DEFAULT_SKIN}:#8A5CF6`);
     expect(cache.light).toContain(`--primary:${buildScheme({ seed: '#8A5CF6', dark: false, vivid: false }).primary};`);
     expect(cache.dark).toContain(`--primary:${buildScheme({ seed: '#8A5CF6', dark: true, vivid: false }).primary};`);
     expect(cache.light).toContain('--info:');
@@ -264,12 +280,12 @@ describe('主题偏好', () => {
   it('首帧脚本仅读取当前版本与风格的缓存，兼容原有主题偏好', () => {
     const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
     const skin = /<html[^>]*data-skin="([^"]+)"/.exec(html)?.[1];
-    expect(skin).toBe(SKIN_ID);
+    expect(skin).toBe(DEFAULT_SKIN);
     const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
     const storage = memoryStorage({ [THEME_STORAGE_KEY]: '{"mode":"auto","seed":"#123456","vivid":true}' });
     const store = new ThemeStore(storage, fakeQuery(false), fakeRoot());
     const cache = JSON.parse(storage.getItem(THEME_CACHE_KEY)!) as { key: string; light: string; dark: string };
-    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${SKIN_ID}:#123456:vivid`);
+    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${DEFAULT_SKIN}:#123456:vivid`);
 
     const boot = (key: string, systemDark: boolean) => {
       const root = { dataset: { skin }, style: { cssText: '' } };
@@ -280,8 +296,8 @@ describe('主题偏好', () => {
     expect(boot(cache.key, false)).toBe(cache.light);
     expect(boot(cache.key, true)).toBe(cache.dark);
     expect(boot('v2:#123456:vivid', false)).toBe('');
-    expect(boot(`old:${SKIN_ID}:#123456:vivid`, true)).toBe('');
-    expect(boot(`${THEME_CACHE_VERSION}:${SKIN_ID}-other:#123456:vivid`, false)).toBe('');
+    expect(boot(`old:${DEFAULT_SKIN}:#123456:vivid`, true)).toBe('');
+    expect(boot(`${THEME_CACHE_VERSION}:${DEFAULT_SKIN}-other:#123456:vivid`, false)).toBe('');
     store.dispose();
   });
 
@@ -293,7 +309,7 @@ describe('主题偏好', () => {
     const root = fakeRoot();
     const store = new ThemeStore(storage, query, root);
     const cache = JSON.parse(storage.map.get(THEME_CACHE_KEY)!) as { key: string; light: string; dark: string };
-    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${SKIN_ID}:${DEFAULT_SEED}`);
+    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${DEFAULT_SKIN}:${DEFAULT_SEED}`);
     expect(cache.light).toContain('--code-keyword:');
     expect(cache.dark).toContain('--code-keyword:');
     expect(root.vars.get('--info')).toMatch(HEX_COLOR);

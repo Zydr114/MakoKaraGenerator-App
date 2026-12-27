@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ICON_NAMES } from '../../src/editor/theme/icons';
-import { icons } from '../../src/editor/theme/skin';
+import { DEFAULT_SKIN, SKINS } from '../../src/editor/theme/skin';
 import { Icon } from '../../src/editor/ui/Icon';
+
+const { icons } = SKINS[DEFAULT_SKIN];
 
 describe('编辑器图标', () => {
   it('当前图标集完整覆盖编辑器声明的图形', () => {

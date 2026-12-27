@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildScheme } from '../../src/editor/theme/scheme';
+import { md3Palette } from '../../src/editor/theme/skins/md3/scheme';
 import { contrastRatio, mixRgb, parseRgbTriplet, rgbCss, type Rgb } from '../../src/editor/theme/rgb';
 import { buildTimelinePalette } from '../../src/editor/theme/timeline';
 
 function schemeVars(seed: string, dark: boolean, vivid = false): (name: string) => string {
-  const roles = buildScheme({ seed, dark, vivid });
+  const roles = md3Palette.buildScheme({ seed, dark, vivid });
   const map = new Map<string, string>();
   map.set('--font', 'Roboto, sans-serif');
   for (const [role, hex] of Object.entries(roles)) {

@@ -14,7 +14,8 @@ import { askReorderSlots, askText, confirmAction, DialogHost } from '../dialogs'
 import { toast, ToastHost } from '../feedback';
 import { ColorField, CommitField, FieldNote, FilePicker, NumberField, Select, TextField } from '../fields';
 import { FormDialog } from '../FormDialog';
-import { Icon } from '../Icon';
+import { Icon, IconProvider } from '../Icon';
+import { isSkinId } from '../../theme/skin';
 import { ProgressBar, Spinner, Tag } from '../indicators';
 import { Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, SubmenuTrigger } from '../Menu';
 import { Tabs } from '../Tabs';
@@ -24,6 +25,8 @@ import '../../theme/gallery.css';
 
 const params = new URLSearchParams(location.search);
 const theme = installTheme();
+const skin = params.get('skin');
+if (isSkinId(skin)) theme.set({ skin });
 const fixedMode = params.get('mode');
 if (fixedMode === 'light' || fixedMode === 'dark') theme.set({ mode: fixedMode });
 const open = params.get('open');
@@ -502,6 +505,6 @@ function Gallery() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Gallery />
+    <IconProvider><Gallery /></IconProvider>
   </StrictMode>,
 );

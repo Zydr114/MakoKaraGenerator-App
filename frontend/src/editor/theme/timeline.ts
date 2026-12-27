@@ -1,6 +1,6 @@
 // Canvas 只消费已解析的颜色、字体和圆角。风格适配器随时间轴加载，不进入首屏。
 import type { LyricBranchRole } from '../../protocol';
-import { SKIN_ID, type SkinId } from './skin';
+import { DEFAULT_SKIN, isSkinId, type SkinId } from './skin';
 import { resolveTimelinePalette } from './timeline-palette';
 import { md3Timeline } from './skins/md3/timeline';
 
@@ -148,14 +148,18 @@ const styles = {
 
 export function buildTimelinePalette(
   getVar: (name: string) => string,
-  { spectrogramBackdrop, skin = SKIN_ID }: { spectrogramBackdrop: boolean; skin?: SkinId },
+  { spectrogramBackdrop, skin = DEFAULT_SKIN }: { spectrogramBackdrop: boolean; skin?: SkinId },
 ): TimelinePalette {
   return resolveTimelinePalette(getVar, spectrogramBackdrop, styles[skin]);
 }
 
 export function readTimelinePalette(spectrogramBackdrop: boolean): TimelinePalette {
   const style = getComputedStyle(document.documentElement);
-  return buildTimelinePalette((name) => style.getPropertyValue(name), { spectrogramBackdrop });
+  const skin = document.documentElement.dataset.skin;
+  return buildTimelinePalette((name) => style.getPropertyValue(name), {
+    spectrogramBackdrop,
+    skin: isSkinId(skin) ? skin : DEFAULT_SKIN,
+  });
 }
 
 /** 主题、明暗、字体变化都会使画布的离屏缓存失效。 */

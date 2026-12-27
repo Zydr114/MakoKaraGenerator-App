@@ -1,25 +1,26 @@
-// 界面主题偏好（界面改版 §2.2）：模式、种子色、强度。记在本机 localStorage，对所有工程生效。
+// 界面主题偏好（界面改版 §2.2）：风格、各自的强调色、共用的明暗模式与强度。记在本机 localStorage，对所有工程生效。
 // 算好的变量写到 <html> 上；同时缓存两套变量串，index.html 的内联脚本在 React 启动前先写上，首帧不闪。
 
 import { ObservableValue } from '../../client';
 import { normalizeSeed, schemeCss } from './colors';
-import { buildScheme } from './scheme';
-import { SKIN_ID, palette } from './skin';
+import { DEFAULT_SKIN, SKIN_IDS, SKINS, isSkinId, type SkinId } from './skin';
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
 
 export interface ThemePrefs {
   mode: ThemeMode;
-  seed: string;
+  skin: SkinId;
+  seeds: Readonly<Partial<Record<SkinId, string>>>;
   vivid: boolean;
 }
 
 export interface ThemeState extends ThemePrefs {
+  seed: string;
   /** 实际用的是不是深色（跟随系统时取系统的）。 */
   dark: boolean;
 }
 
-export const DEFAULT_THEME: ThemePrefs = { mode: 'auto', seed: palette.defaultSeed, vivid: false };
+export const DEFAULT_THEME: ThemePrefs = { mode: 'auto', skin: DEFAULT_SKIN, seeds: {}, vivid: false };
 export const THEME_STORAGE_KEY = 'mako.theme';
 /** 首帧缓存：{ key, light, dark }，每次应用主题时更新。index.html 的内联脚本按明暗取其中一份。 */
 export const THEME_CACHE_KEY = 'mako.theme-cache';
@@ -37,10 +38,19 @@ export function parseThemePrefs(raw: string | null): ThemePrefs {
     value = undefined;
   }
   if (!value || typeof value !== 'object') return { ...DEFAULT_THEME };
-  const { mode, seed, vivid } = value as Record<string, unknown>;
+  const { mode, seed, skin, seeds, vivid } = value as Record<string, unknown>;
+  // 旧版单个 seed 仅属于原有的 MD3 风格。损坏的颜色独立忽略，保留其它风格的偏好。
+  const saved = seeds && typeof seeds === 'object' ? seeds as Record<string, unknown> : { [DEFAULT_SKIN]: seed };
+  const colors: Partial<Record<SkinId, string>> = {};
+  for (const id of SKIN_IDS) {
+    const rawSeed = saved[id];
+    const color = typeof rawSeed === 'string' && normalizeSeed(rawSeed);
+    if (color) colors[id] = color;
+  }
   return {
     mode: MODES.includes(mode as ThemeMode) ? (mode as ThemeMode) : DEFAULT_THEME.mode,
-    seed: (typeof seed === 'string' && normalizeSeed(seed)) || DEFAULT_THEME.seed,
+    skin: isSkinId(skin) ? skin : DEFAULT_SKIN,
+    seeds: colors,
     vivid: typeof vivid === 'boolean' ? vivid : DEFAULT_THEME.vivid,
   };
 }
@@ -58,8 +68,13 @@ export class ThemeStore {
     private readonly query: ColorSchemeQuery | undefined,
     private readonly root: ThemeRoot,
   ) {
-    const prefs = parseThemePrefs(storage?.getItem(THEME_STORAGE_KEY) ?? null);
-    this.state$ = new ObservableValue<ThemeState>({ ...prefs, dark: this.resolveDark(prefs.mode) });
+    let raw: string | null = null;
+    try {
+      raw = storage?.getItem(THEME_STORAGE_KEY) ?? null;
+    } catch {
+      // 即使浏览器禁用持久存储，本次会话仍可切换风格。
+    }
+    this.state$ = new ObservableValue<ThemeState>(this.resolve(parseThemePrefs(raw)));
     this.query?.addEventListener('change', this.onSystemChange);
     this.apply();
   }
@@ -68,17 +83,30 @@ export class ThemeStore {
     return this.state$.get();
   }
 
-  set(patch: Partial<ThemePrefs>): void {
+  set(patch: Partial<Pick<ThemeState, 'mode' | 'skin' | 'seed' | 'vivid'>>): void {
     const current = this.state;
+    const skin = patch.skin ?? current.skin;
+    const seed = patch.seed && normalizeSeed(patch.seed);
     const next: ThemePrefs = {
       mode: patch.mode ?? current.mode,
-      seed: (patch.seed !== undefined && normalizeSeed(patch.seed)) || current.seed,
+      skin,
+      seeds: seed ? { ...current.seeds, [skin]: seed } : current.seeds,
       vivid: patch.vivid ?? current.vivid,
     };
-    if (next.mode === current.mode && next.seed === current.seed && next.vivid === current.vivid) return;
-    this.storage?.setItem(THEME_STORAGE_KEY, JSON.stringify(next));
-    this.state$.set({ ...next, dark: this.resolveDark(next.mode) });
+    const resolved = this.resolve(next);
+    if (skin === current.skin && next.mode === current.mode && resolved.seed === current.seed && next.vivid === current.vivid) return;
+    try {
+      this.storage?.setItem(THEME_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // 本次切换照常生效。
+    }
+    this.state$.set(resolved);
     this.apply();
+  }
+
+  private resolve(prefs: ThemePrefs): ThemeState {
+    const seed = prefs.seeds[prefs.skin] ?? SKINS[prefs.skin].palette.defaultSeed;
+    return { ...prefs, seed, dark: this.resolveDark(prefs.mode) };
   }
 
   dispose(): void {
@@ -97,9 +125,10 @@ export class ThemeStore {
   }
 
   private apply(): void {
-    const { seed, vivid, dark } = this.state;
-    const key = `${THEME_CACHE_VERSION}:${SKIN_ID}:${seed}${vivid ? ':vivid' : ''}`;
+    const { skin, seed, vivid, dark } = this.state;
+    const key = `${THEME_CACHE_VERSION}:${skin}:${seed}${vivid ? ':vivid' : ''}`;
     if (this.cache?.key !== key) {
+      const { buildScheme } = SKINS[skin].palette;
       this.cache = { key, light: schemeCss(buildScheme({ seed, vivid, dark: false })), dark: schemeCss(buildScheme({ seed, vivid, dark: true })) };
       try {
         this.storage?.setItem(THEME_CACHE_KEY, JSON.stringify(this.cache));
@@ -111,7 +140,7 @@ export class ThemeStore {
       const colon = declaration.indexOf(':');
       if (colon > 0) this.root.style.setProperty(declaration.slice(0, colon), declaration.slice(colon + 1));
     }
-    this.root.dataset.skin = SKIN_ID;
+    this.root.dataset.skin = skin;
     this.root.dataset.mode = dark ? 'dark' : 'light';
   }
 }
@@ -120,7 +149,14 @@ let installed: ThemeStore | undefined;
 
 /** 页面启动时调用一次：读偏好、写变量、跟随系统。 */
 export function installTheme(): ThemeStore {
-  installed ??= new ThemeStore(localStorage, matchMedia('(prefers-color-scheme: dark)'), document.documentElement);
+  if (installed) return installed;
+  let storage: Storage | undefined;
+  try {
+    storage = window.localStorage;
+  } catch {
+    // 某些浏览器会在访问 localStorage 属性时直接抛出异常。
+  }
+  installed = new ThemeStore(storage, matchMedia('(prefers-color-scheme: dark)'), document.documentElement);
   return installed;
 }
 

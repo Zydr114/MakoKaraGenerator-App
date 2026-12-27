@@ -1,14 +1,13 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SKIN_ID } from '../../src/editor/theme/active-skin';
+import { SKIN_IDS } from '../../src/editor/theme/skin';
 import { COLOR_ROLES } from '../../src/editor/theme/colors';
 
 const editor = join(process.cwd(), 'src/editor');
 const files = readdirSync(editor, { recursive: true, encoding: 'utf8' }).map(name => name.split(sep).join('/'));
 const read = (file: string) => readFileSync(join(editor, file), 'utf8');
 const styles = files.filter(name => name.endsWith('.css'));
-const skin = `theme/skins/${SKIN_ID}/`;
 const entries = styles.filter(name => /^theme\/[^/]+\.css$/.test(name));
 const source = files.filter(name => /\.tsx?$/.test(name) && !name.endsWith('.generated.ts'));
 
@@ -47,7 +46,8 @@ describe('编辑器外观边界', () => {
     expect(invalid).toEqual([]);
   });
 
-  it('静态 CSS、CodeMirror 和色块引用的必需变量均有来源', () => {
+  it.each(SKIN_IDS)('%s 的静态 CSS、CodeMirror 和色块引用的必需变量均有来源', (id) => {
+    const skin = `theme/skins/${id}/`;
     const css = styles.filter(file => !file.startsWith('theme/skins/') || file.startsWith(skin)).map(read).join('\n');
     const ts = source.map(read).join('\n');
     const known = new Set(COLOR_ROLES.flatMap(role => [`--${role}`, `--${role}-rgb`]));

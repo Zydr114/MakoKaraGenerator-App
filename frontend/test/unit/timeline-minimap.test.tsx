@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Viewport } from '../../src/editor/model/timeline';
-import { buildScheme } from '../../src/editor/theme/scheme';
+import { md3Palette } from '../../src/editor/theme/skins/md3/scheme';
 import { MINIMAP_HEIGHT, TimelineMinimap } from '../../src/editor/timeline/TimelineMinimap';
 import { buildTimelinePalette } from '../../src/editor/theme/timeline';
 
@@ -24,7 +24,7 @@ function mountMinimap(viewport: Viewport, durationUs = 100_000_000) {
   });
 
   const onViewportChange = vi.fn<(next: Viewport) => void>();
-  const roles = buildScheme({ seed: '#2a63b8', dark: false, vivid: false });
+  const roles = md3Palette.buildScheme({ seed: '#2a63b8', dark: false, vivid: false });
   const vars = new Map<string, string>([['--font', 'sans-serif']]);
   for (const [role, hex] of Object.entries(roles)) {
     const n = Number.parseInt(hex.slice(1), 16);

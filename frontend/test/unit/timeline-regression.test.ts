@@ -27,7 +27,7 @@ import {
   reattachPlayhead,
   setFixedPlayheadEnabled,
 } from '../../src/editor/model/timeline-playhead';
-import { buildScheme } from '../../src/editor/theme/scheme';
+import { md3Palette } from '../../src/editor/theme/skins/md3/scheme';
 import { contrastRatio, type Rgb } from '../../src/editor/theme/rgb';
 import { buildTimelinePalette } from '../../src/editor/theme/timeline';
 
@@ -291,7 +291,7 @@ describe('时间轴回归测试：固定播放头与 Minimap 联动及多分支�
   it('M3 鲜明模式（vivid）与柔和模式在亮/暗与深色频谱下保持可读对比度', () => {
     for (const vivid of [false, true]) {
       for (const dark of [false, true]) {
-        const roles = buildScheme({ seed: '#FF5722', dark, vivid });
+        const roles = md3Palette.buildScheme({ seed: '#FF5722', dark, vivid });
         const vars = new Map<string, string>();
         for (const [role, hex] of Object.entries(roles)) {
           const n = Number.parseInt(hex.slice(1), 16);

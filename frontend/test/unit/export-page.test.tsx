@@ -235,6 +235,8 @@ describe('导出页', () => {
       exportJob: track('3'), format: 'transparentProRes4444', includeAudio: false,
     } });
     expect(container.querySelector('.export-sum strong')?.textContent).toContain('已生成 · MP4（H.264） · 标准 · 含音轨');
+    expect(container.querySelector('.export-facts')?.textContent).toContain('成片校验解码帧数、时长和编码符合要求');
+    expect(container.querySelector('[data-check="validation"]')?.textContent).toContain('可选试渲染');
     expect(container.querySelector('.export-sum')?.textContent).toContain('重新导出 · MOV · 透明 · 无音轨');
     expect(container.querySelector('.export-frame-placeholder')?.textContent).not.toContain('透明');
     expect(container.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-27T06:00:00Z');

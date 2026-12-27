@@ -304,7 +304,7 @@ export function readinessChecks(input: ReadinessInput): ReadinessCheck[] {
 
   // 正式验证
   const validation: Record<ReadinessInput['validation'], ReadinessCheck> = {
-    none: { id: 'validation', level: 'info', title: '正式验证', text: '还没有做正式验证（可选）。' },
+    none: { id: 'validation', level: 'info', title: '正式验证', text: '可选试渲染，分别检查普通和透明画面的开头。' },
     running: { id: 'validation', level: 'info', title: '正式验证', text: '正在验证……' },
     passed: ok('validation', '正式验证', '当前修订验证通过。'),
     failed: { id: 'validation', level: 'warning', title: '正式验证', text: '当前修订验证没有通过，导出可能失败。可以先看下面的问题。' },

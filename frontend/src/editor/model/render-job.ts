@@ -171,7 +171,7 @@ export function exportReportFacts(report: ExportReport): { label: string; value:
     ...(report.audioIncluded && report.audioDurationUs !== null ? [{ label: '源音频', value: formatTime(Number(report.audioDurationUs)) }] : []),
     { label: '质量', value: report.actualQuality === report.requestedQuality ? qualityLabel(report.actualQuality) : `${qualityLabel(report.actualQuality)}（要求${qualityLabel(report.requestedQuality)}）` },
     { label: '大小', value: formatBytes(report.mediaSize) ?? `${report.mediaSize} B` },
-    { label: '校验', value: report.strictlyVerified ? '已逐帧校验' : '没有通过严格校验' },
+    { label: '成片校验', value: report.strictlyVerified ? '解码帧数、时长和编码符合要求' : '未确认通过严格校验' },
     { label: '设备', value: recordedBackendText(report.renderBackend) },
     ...(separationDevice ? [{ label: '分离设备', value: separationDevice }] : []),
   ];

@@ -47,6 +47,13 @@ describe('导出音轨报告', () => {
     expect(exportReportFacts(report()).some(fact => fact.label === '透明通道')).toBe(false);
   });
 
+  it('只在正式成片报告确认严格校验时显示通过的项目', () => {
+    const check = (strictlyVerified: boolean) => exportReportFacts(report({ strictlyVerified }))
+      .find(fact => fact.label === '成片校验')?.value;
+    expect(check(true)).toContain('解码帧数、时长和编码符合要求');
+    expect(check(false)).toBe('未确认通过严格校验');
+  });
+
   it('区分原始音轨和成片音轨的实际时长；纯画面不显示源音频', () => {
     const facts = exportReportFacts(report());
     expect(facts.find((fact) => fact.label === '音轨')?.value).toContain('0:03.000');

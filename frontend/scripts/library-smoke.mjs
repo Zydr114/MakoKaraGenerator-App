@@ -181,7 +181,8 @@ try {
 
   // 2. 字体：从目录选；字体检查逐字列出；目录里没有的字体标出
   await ui.fill(page, '字体', 'noto sans', { scope: '.font-family' });
-  await page.waitFor(`document.querySelectorAll('.font-family .font-option').length > 0 || !!document.querySelector('.font-family .font-options-note')`, '字体目录', 30_000);
+  await page.waitFor(`!!document.querySelector('.font-family .font-option') ||
+    document.querySelector('.font-family .font-options-note')?.textContent.includes('字体列表中没有')`, '字体目录加载完毕', 30_000);
   let font = await page.eval(`document.querySelector('.font-family .font-option')?.dataset.family`);
   if (!font) {
     // 没有 Noto Sans 时取目录里的第一个。
@@ -195,9 +196,19 @@ try {
   await ui.fill(page, '再检查一段文字', '朝の光Ж');
   await ui.click(page, 'button', '检查', { scope: '.font-check' });
   await page.waitFor(`document.querySelector('.font-check')?.dataset.status === 'done'`, '字体检查', 30_000);
-  const runs = await page.eval(`document.querySelectorAll('.font-runs tr').length`);
-  const fontPicked = !(await page.eval(`!!document.querySelector('.font-family .font-missing')`));
-  check(fontPicked && runs > 0, `字体：从目录选中“${font}”，没有“后端没有”标记；字体检查逐字列出实际字体（${runs} 行）`);
+  // Skia 只返回回退和缺字诊断。主字体覆盖整段时，逐字结果仍应包含用户输入，且明确说明全部使用主字体。
+  const inspection = await page.eval(`(() => {
+    const root = document.querySelector('.font-check[data-stale="false"] .font-check-result');
+    const runs = [...(root?.querySelectorAll('.font-runs tr') ?? [])];
+    const marked = root?.querySelector('.font-marked');
+    const details = runs.length
+      ? runs.every(row => row.cells[1]?.textContent && ['回退', '缺字'].includes(row.cells[2]?.textContent))
+      : root?.querySelector('.font-check-help')?.textContent.includes('所有文字都用') && !marked?.querySelector('.fallback, .missing');
+    return { runs: runs.length, ok: !document.querySelector('.font-family .font-missing')
+      && !!root?.querySelector('.font-check-summary:not(.err)') && marked?.textContent.endsWith('朝の光Ж') && !!details };
+  })()`);
+  check(inspection.ok, `字体：从目录选中“${font}”，逐字结果含检查文字（${inspection.runs} 行回退或缺字）`);
+  await snapshot(page, 'fonts');
   await ui.fill(page, '字体', '不存在的字体XYZ', { scope: '.font-family', enter: true });
   await page.waitFor(`!!document.querySelector('.font-family .font-missing')`, '缺字体标记');
   const missing = await page.eval(`document.querySelector('.font-family .font-missing').textContent`);

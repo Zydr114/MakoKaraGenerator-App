@@ -254,7 +254,31 @@ public sealed class ScriptV2PurityAnalyzerTests
             """;
         var diagnostics = Analyze(source);
         AssertError(diagnostics, "MKV2003");
-        Assert.DoesNotContain(diagnostics, static value => value.Id == "MKV2003" && value.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("非局部集合", StringComparison.Ordinal));
+        Assert.All(diagnostics.Where(static value => value.Id == "MKV2003"), static value =>
+            Assert.Contains("captured", value.Location.SourceTree!.GetText().ToString(value.Location.SourceSpan), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void 直接传递局部Builder可写但包装在记录中须提示归属不明()
+    {
+        const string source = """
+            public readonly record struct Box(ImmutableArray<int>.Builder Items);
+            public sealed class Probe : IPureKaraokeEffect
+            {
+                public PreparedEffect Declare(DeclareContext source) => PreparedEffect.Empty;
+                private static void Append(ImmutableArray<int>.Builder items) => items.Add(1);
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    var items = ImmutableArray.CreateBuilder<int>(2);
+                    Append(items);
+                    var box = new Box(items);
+                    box.Items.Add(2);
+                }
+            }
+            """;
+        var error = Assert.Single(Analyze(source), static value => value.Id == "MKV2003");
+        Assert.Contains("box.Items.Add", error.Location.SourceTree!.GetText().ToString(error.Location.SourceSpan), StringComparison.Ordinal);
+        Assert.Contains("直接传递局部集合", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
 
     [Fact]

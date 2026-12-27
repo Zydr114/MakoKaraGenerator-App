@@ -23,6 +23,7 @@
 
 ### 2.1 根目录 `docs/` 现有专题文档
 
+- [卡拉 OK 双行智能布局](plan/karaoke-double-smart-layout.md)涵盖短句视觉中心、行宽测量、选区与单句微调。
 - **桌面连续预览流**：[桌面连续预览流 v1 合同与架构](architecture/gpu-preview-stream-v1.md) — `/api/v1/gpu-preview-streams` 身份授权、`dma-buf` / `shm` 传输协商、三槽帧生命周期、硬预算与故障隔离（Quarantine）。
 - **可编程特效引擎（SDK v2）**：
   - [MKFX SDK v2 实现地图](architecture/mkfx-sdk-v2.md) — 从 `.mkfx` 安装包、Roslyn 编译与纯度分析到 `Declare → Evaluate → EvaluateVisuals` 帧合成与像素落盘的维护者导览。

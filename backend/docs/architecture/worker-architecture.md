@@ -44,6 +44,7 @@ Host（`WorkerProcessProxy`）与 `Backend.Worker` 之间通过标准输入输�
 | `GpuStreamWorkerContract` | `PackageRenderSession` + `GpuStreamSession` | 桌面连续预览流（`gpu-stream-open-v1` / `read-v1` / `close-v1`），创建 DMA-BUF 或 SHM 三槽池并开启私有直连通道 |
 | `WorkerAudioPreparationContract` | `AudioPreparationTask` | 新建/打开/恢复/替换音频时的媒体探测、单声道解码与多级波形峰值构建（六家族白名单 + BMFF/MOV 结构门禁） |
 | `FontWorkerContract` | `Program.RunFontsAsync` | 枚举真实运行环境字体目录与 HarfBuzz 逐元素字体整形/回退/缺字检查 |
+| `WorkerSlotWidthContract` | `SceneMeasurementWorker.MeasureSlotWidthsAsync` | [双行智能布局](../../../docs/plan/karaoke-double-smart-layout.md)按候选工程的实际槽位批量测量静态行宽，不生成像素帧 |
 | `WorkerSceneMeasurementContract` | `SceneMeasurementWorker` | 编排画布与布局参考所需的真实墨迹边界、行框与字簇几何测量 |
 | `WorkerValidationContract` / `RuntimeValidationWorkerContract` | `StaticValidationTask` / `RuntimeFrameValidator` | 工程导出前 600 帧正式验证与作者草稿 300 帧工坊准入体检 |
 | `WorkerExportContract` | `StaticExportTask` + `VideoExporter` | 多通道并行帧渲染、硬件/软件编码导出 MP4 / ProRes 4444 与实时抽帧进度回报 |
@@ -62,7 +63,7 @@ Host（`WorkerProcessProxy`）与 `Backend.Worker` 之间通过标准输入输�
    - `WorkerProcessProxy.cs`：进程拉起、stdin/stdout 帧收发、超时与强制终止确认（`TerminationConfirmed`）；
    - `WorkerProcessProxy.RuntimeInput.cs` & `Scripts.cs`：将工程快照、受控媒体路径/SHA-256、已编译 `.mkfx` 产物打包为固定输入（`ProjectRuntimeInput`），Worker 核对完整 SHA-256 与部署身份后方可执行，**失配直接报错，绝不临时重编译**；
    - `WorkerProcessProxy.GpuWarmup.cs` & `GpuStream.cs`：预热握手、设备探活与连续流控制命令；
-   - `WorkerProcessProxy.Fonts.cs`、`Resources.cs`、`RuntimeValidation.cs`、`SceneMeasurements.cs`：字体、资源校验、运行时验证与几何测量。
+   - `WorkerProcessProxy.Fonts.cs`、`Resources.cs`、`RuntimeValidation.cs`、`SceneMeasurements.cs`、`SlotWidths.cs`：字体、资源校验、运行时验证与几何测量。
 2. **专用任务执行器（`WorkerBackend*Executor.cs` + `Worker*ProcessProxy.cs`）**：
    - `WorkerBackendAudioPreparationExecutor`、`WorkerBackendValidationExecutor`、`WorkerBackendExportExecutor`、`WorkerBackendAnalysisExecutor` 分别对接 `BackendTaskScheduler` 与 `BackendJob`，在每次任务前后核对固定输入身份，实时转发进度/抽帧，并在取消或超时时按宽限期（如音频准备 2s 宽限）安全终止 Worker 进程组。
 

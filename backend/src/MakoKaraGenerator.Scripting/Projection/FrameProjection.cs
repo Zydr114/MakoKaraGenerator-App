@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Scripting.Projection;
@@ -37,12 +38,21 @@ public static class FrameProjection
             result.Add(new FrameLine(new(line.Frame.Line!.Id), new(line.Branch.Id), new(line.BindingId!),
                 new(line.SourceElementId), new(line.ExitReplica is { SourceNodePath.Length: >= 2 } exit ? exit.SourceNodePath[^2] : line.ParentId), programId,
                 line.DisplayClipId is { } clip ? new(clip) : null, line.CueId is { } cue ? new(cue) : null,
-                line.DisplayPhase == SceneDisplayPhase.Preparation ? DisplayPhase.Preparing
-                    : line.Frame.Line.Time is { } range && scene.TimeUs >= range.EndUs ? DisplayPhase.Retained : DisplayPhase.Performing,
+                PhaseAt(line.Frame.Line, scene.TimeUs, line.DisplayPhase == SceneDisplayPhase.Preparation,
+                    line.Presentation.SlotSequenceProfile?.RetentionPolicy == SlotRetentionPolicy.UntilSlotReplacement),
                 1d));
         }
         return result.MoveToImmutable();
     }
+
+    // 换槽保留以演唱结束为界，行尾可能留有空白。场景和只读索引共用同一判定。
+    internal static DisplayPhase PhaseAt(LyricLine line, long timeUs, bool preparing, bool untilReplacement)
+    {
+        if (preparing) return DisplayPhase.Preparing;
+        var range = untilReplacement ? LeadInTiming.Occupancy(line) : line.Time;
+        return timeUs >= range?.EndUs ? DisplayPhase.Retained : DisplayPhase.Performing;
+    }
+
     /// <summary>按源顺序投影本帧的前奏与歌词元素；输出绑定由实例再筛选。</summary>
     public static ImmutableArray<FrameToken> Tokens(SceneFrame scene)
     {

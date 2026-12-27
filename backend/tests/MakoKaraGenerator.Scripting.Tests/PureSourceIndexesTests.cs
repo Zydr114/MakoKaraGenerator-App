@@ -14,6 +14,27 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class PureSourceIndexesTests
 {
     [Theory]
+    [InlineData(SlotRetentionPolicy.UntilSlotReplacement, DisplayPhase.Retained)]
+    [InlineData(SlotRetentionPolicy.UntilLineEnd, DisplayPhase.Performing)]
+    public void 逐字唱完早于源行尾时场景和索引按同一保留策略判定阶段(SlotRetentionPolicy retention, DisplayPhase expected)
+    {
+        var first = CursorTransitionProjectionTests.Row("first", 0, 700) with { Time = new(0, 1000) };
+        var project = Project.Create("段尾", lyrics: LyricsDocument.Create([first, CursorTransitionProjectionTests.Row("second", 1000, 2000)]));
+        var snapshot = ProjectSnapshot.FromProject(PresentationEditor.SetBranch(project, new() { BranchId = "primary",
+            SlotSequenceProfile = SlotSequenceAnimationProfile.Default with { RetentionPolicy = retention } }));
+        var timeline = TimelineProjection.Create(snapshot, ReplayReason.Initial);
+        var indexes = Create(snapshot, timeline, new Geometry());
+        Assert.Equal(700, Assert.Single(timeline.Events.OfType<LinePerformanceCompleted>(), e => e.LineId.Value == "first").TimeUs);
+        foreach (long time in new long[] { 699, 700, 999 })
+        {
+            var scene = FrameProjection.Lines(LyricSceneSampler.SampleFrame(snapshot, time), timeline.Scene);
+            var sample = indexes.Presentations.GetAt(time, new SourceFilter.Project()).Single(row => row.Load.Binding.LineId.Value == "first");
+            Assert.Equal(time < 700 ? DisplayPhase.Performing : expected, sample.DisplayPhase);
+            Assert.Equal(sample.DisplayPhase, scene.Single(row => row.BindingId == sample.Load.Binding.BindingId).DisplayPhase);
+        }
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]

@@ -99,9 +99,9 @@ public static class PureSourceIndexes
             {
                 _token.ThrowIfCancellationRequested();
                 if (!selected.Lines.Contains(load.Binding.LineId) || !load.Contains(timeUs)) continue;
-                var line = _timeline.Content.GetLine(load.Binding.LineId);
-                DisplayPhase phase = load.PreparationRange is { } preparation && preparation.Contains(timeUs) ? DisplayPhase.Preparing
-                    : line.TimeRange is { } performance && timeUs >= performance.EndUs ? DisplayPhase.Retained : DisplayPhase.Performing;
+                var line = _sourceLines[(load.Binding.BranchId, load.Binding.LineId)];
+                DisplayPhase phase = FrameProjection.PhaseAt(line, timeUs, load.PreparationRange?.Contains(timeUs) == true,
+                    _shared.RetainingSlots.Contains(load.Binding.ParentId));
                 double exit = load.LayoutExitRange is { } range ? Math.Clamp((double)(timeUs - range.StartUs) / range.DurationUs, 0, 1) : 0;
                 result.Add(new(load, timeUs, phase, exit));
             }

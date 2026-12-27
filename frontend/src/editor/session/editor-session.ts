@@ -374,6 +374,11 @@ export class EditorSession {
     if (this.state.notice) this.patch({ notice: undefined });
   }
 
+  /** 等待命令已经触发的回读，避免为了核对结果再次全量加载。 */
+  async waitForRefresh(): Promise<void> {
+    await this.refreshing;
+  }
+
   /** 整体重读摘要与读模型。与进行中的刷新合并。 */
   refresh(): Promise<void> {
     this.fullRefresh = true;

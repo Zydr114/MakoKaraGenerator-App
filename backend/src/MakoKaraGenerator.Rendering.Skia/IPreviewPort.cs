@@ -100,19 +100,10 @@ internal static class ShmPoolBackingFactory
 /// <summary>解析连续预览传输模式，严格遵守显式语义与零静默降级原则。</summary>
 internal static class PreviewTransportSelector
 {
-    public const string EnvironmentVariableName = "MAKO_PREVIEW_TRANSPORT";
-
-    public static PreviewTransportKind? ReadEnvironmentOverride(string? rawValue = null)
-    {
-        string? configured = rawValue ?? Environment.GetEnvironmentVariable(EnvironmentVariableName);
-        if (string.IsNullOrWhiteSpace(configured)) return null;
-        return PreviewWireConventions.ParseTransport(configured.Trim());
-    }
-
     public static PreviewTransportKind Resolve(string backendApi, PreviewTransportKind? explicitTransport = null, string? envOverride = null)
     {
         string normalizedApi = PreviewWireConventions.NormalizeBackendApi(backendApi);
-        PreviewTransportKind? requested = explicitTransport ?? ReadEnvironmentOverride(envOverride);
+        PreviewTransportKind? requested = explicitTransport ?? PreviewTransportPolicy.ReadEnvironmentOverride(envOverride);
 
         if (requested is { } chosen)
         {
@@ -120,14 +111,7 @@ internal static class PreviewTransportSelector
             return chosen;
         }
 
-        // CPU 光栅设备无 GPU DMA-BUF 纹理，未显式指定传输时固定走跨平台 SHM。
-        if (normalizedApi == PreviewWireConventions.ApiCpu)
-        {
-            return PreviewTransportKind.Shm;
-        }
-
-        // GPU 设备：Linux 默认保留零拷贝 DMA-BUF，Windows 及其他平台默认使用 SHM。
-        return OperatingSystem.IsLinux() ? PreviewTransportKind.DmaBuf : PreviewTransportKind.Shm;
+        return PreviewTransportPolicy.ResolveDefault(normalizedApi);
     }
 
     public static void ValidateSupported(string normalizedBackendApi, PreviewTransportKind transport)

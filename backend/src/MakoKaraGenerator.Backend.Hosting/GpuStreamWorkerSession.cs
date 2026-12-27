@@ -71,8 +71,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         string? envOverride = null)
     {
         string normalizedApi = PreviewWireConventions.NormalizeBackendApi(backendApi ?? PreviewWireConventions.ApiVulkan);
-        string? raw = envOverride ?? Environment.GetEnvironmentVariable("MAKO_PREVIEW_TRANSPORT");
-        PreviewTransportKind? requested = transport ?? (string.IsNullOrWhiteSpace(raw) ? null : PreviewWireConventions.ParseTransport(raw.Trim()));
+        PreviewTransportKind? requested = transport ?? PreviewTransportPolicy.ReadEnvironmentOverride(envOverride);
 
         if (requested is { } chosen)
         {
@@ -92,12 +91,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             return chosen;
         }
 
-        if (normalizedApi == PreviewWireConventions.ApiCpu)
-        {
-            return PreviewTransportKind.Shm;
-        }
-
-        return OperatingSystem.IsLinux() ? PreviewTransportKind.DmaBuf : PreviewTransportKind.Shm;
+        return PreviewTransportPolicy.ResolveDefault(normalizedApi);
     }
 
     /// <summary>若 Worker 进程已死亡，幂等清理可能尚未被消费者映射解链的 SHM 具名文件。</summary>

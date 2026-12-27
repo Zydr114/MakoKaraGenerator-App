@@ -28,8 +28,10 @@ consumer 不是 backend client，不能修改工程或替代 owner；`preload`�
 传输协商由 [desktop/runtime/preview-transport.cjs](../../desktop/runtime/preview-transport.cjs)、[PreviewTransportSelector](../../backend/src/MakoKaraGenerator.Rendering.Skia/IPreviewPort.cs) 与 [GpuStreamWorkerSession.ResolveEffectiveTransport](../../backend/src/MakoKaraGenerator.Backend.Hosting/GpuStreamWorkerSession.cs) 共同遵循**显式语义、零静默降级**原则：
 
 - **默认选择**：
+  - 独立启动时，桌面壳将平台默认值作为渲染进程的 GPU 传输提示，由后端按请求 API 选择传输。仅显式覆写时传入 `MAKO_PREVIEW_TRANSPORT`。开发模式（`--launch-config`）由启动器直接拉起后端，沿用调用方的环境。
   - **Windows**：默认选择 `shm`（适用于 `vulkan` 与 `cpu`）。
   - **Linux**：单硬件 GPU 时 `api: "vulkan"` 默认 `dma-buf`，`api: "cpu"` 固定 `shm`；若 Electron 启动阶段（`app.getGPUInfo('complete')`）枚举到多个硬件 GPU（排除软件厂商 ID `0` 与 `0x1414`），桌面启动层默认选择 `shm`，避免 Vulkan Worker 与 Chromium 选中不同物理 GPU 后 DMA-BUF 导入失败。
+  - 多卡偏好通过内部变量 `MAKO_PREVIEW_TRANSPORT_PREFERENCE=shm` 传递。[PreviewTransportPolicy](../../backend/src/MakoKaraGenerator.Rendering.Abstractions/PreviewTransportPolicy.cs) 在服务端开流和 Worker 预热时统一应用该偏好，仅识别 `shm`，显式覆写优先。
 - **环境变量覆写 `MAKO_PREVIEW_TRANSPORT=shm|dma-buf`**：
   - 显式值优先于自动探测；未知值立即报错。
   - 若显式指定 `dma-buf`，而请求 `api: "cpu"` 或非 Linux x64 平台，服务端明确拒绝（`422 commandNotSupported` / `PreviewTransportUnsupported` 或 `503` / `GpuPreviewUnsupportedPlatform`），**绝不静默回退至 `shm` 或静态 PNG**。

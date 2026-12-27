@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Reflection;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
+using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
@@ -94,6 +95,27 @@ public sealed class GpuStreamFailureTests : PreviewTransportTestBase
     }
 
     [Fact]
+    public void Desktop_shm_preference_only_changes_the_automatic_vulkan_transport()
+    {
+        const string preference = "MAKO_PREVIEW_TRANSPORT_PREFERENCE";
+        string? previous = Environment.GetEnvironmentVariable(preference);
+        try
+        {
+            Environment.SetEnvironmentVariable(preference, "shm");
+            Assert.Equal(PreviewTransportKind.Shm, GpuStreamWorkerSession.ResolveEffectiveTransport("cpu", envOverride: ""));
+            Assert.Equal(PreviewTransportKind.Shm, GpuStreamWorkerSession.ResolveEffectiveTransport("vulkan", envOverride: ""));
+            if (OperatingSystem.IsLinux())
+                Assert.Equal(PreviewTransportKind.DmaBuf, GpuStreamWorkerSession.ResolveEffectiveTransport("vulkan", envOverride: "dma-buf"));
+
+            Environment.SetEnvironmentVariable(preference, "dma-buf");
+            Assert.Equal(PreviewTransportKind.Shm, GpuStreamWorkerSession.ResolveEffectiveTransport("cpu", envOverride: ""));
+            Assert.Equal(OperatingSystem.IsLinux() ? PreviewTransportKind.DmaBuf : PreviewTransportKind.Shm,
+                GpuStreamWorkerSession.ResolveEffectiveTransport("vulkan", envOverride: ""));
+        }
+        finally { Environment.SetEnvironmentVariable(preference, previous); }
+    }
+
+    [Fact]
     public async Task Explicit_dmabuf_transport_rejects_cpu_preview_stream_without_silent_fallback()
     {
         await using Fixture fixture = await Fixture.Create();
@@ -106,9 +128,11 @@ public sealed class GpuStreamFailureTests : PreviewTransportTestBase
             .SetValue(fixture.Service, DesktopConsumerIdentity.Create(consumer, secret, "123"));
 
         string? previous = Environment.GetEnvironmentVariable("MAKO_PREVIEW_TRANSPORT");
+        string? previousPreference = Environment.GetEnvironmentVariable("MAKO_PREVIEW_TRANSPORT_PREFERENCE");
         try
         {
             Environment.SetEnvironmentVariable("MAKO_PREVIEW_TRANSPORT", "dma-buf");
+            Environment.SetEnvironmentVariable("MAKO_PREVIEW_TRANSPORT_PREFERENCE", "shm");
             var result = await fixture.Service.CreateGpuStreamAsync(fixture.Client.ClientId,
                 new(new(640, 360), PreviewAlphaMode.Opaque, "cpu", consumer, Source: fixture.Source, Metadata: fixture.Metadata()));
             Assert.False(result.Accepted);
@@ -127,6 +151,7 @@ public sealed class GpuStreamFailureTests : PreviewTransportTestBase
         finally
         {
             Environment.SetEnvironmentVariable("MAKO_PREVIEW_TRANSPORT", previous);
+            Environment.SetEnvironmentVariable("MAKO_PREVIEW_TRANSPORT_PREFERENCE", previousPreference);
         }
     }
 

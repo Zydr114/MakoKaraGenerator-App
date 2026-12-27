@@ -196,9 +196,13 @@ function setup(hasOnlyTimingChanges: EditorSession['hasOnlyTimingChanges'] = () 
   const previews: ProjectCommand[] = [];
   const presentations: string[] = [];
   const session = {
+    navigationRange: undefined as EditorSession['navigationRange'],
+    shareLineRange(lineIds: readonly string[], anchorId = lineIds[0]!) {
+      this.navigationRange = lineIds.length > 1 ? { branchId: this.state.branchId, lineIds, anchorId } : undefined;
+    },
     state$,
     navigationCursor: undefined as EditorSession['navigationCursor'],
-    select(cursor: EditorSession['navigationCursor']) { this.navigationCursor = cursor; },
+    select(cursor: EditorSession['navigationCursor']) { this.navigationRange = undefined; this.navigationCursor = cursor; },
     selectBranch(branchId: string) {
       if (branchId === this.state.branchId) return;
       this.navigationCursor = undefined;
@@ -686,6 +690,39 @@ describe('片段与范围（G19）', () => {
       '将影响第 1～2 句（2 句），套用“单行居中”（1 个槽位）。默认容器不变，其余句子保持原来的槽位和显示时间。涉及 1 个已有片段，其中 1 个需要拆分。',
     );
     expect(layoutImpactText({ ...result, affectedLines: 1, existingClips: 0, clipIds: ['a', 'b', 'c'] }, single, false, lineRange(LINES, ['l3']))).toContain('共新增 3 个片段。');
+  });
+
+  it('接收多选保留锚点与间隔，Shift 改变范围后传回，不执行布局命令', async () => {
+    const { store, session, commands, previews } = setup();
+    await tick();
+    session.shareLineRange(['l2', 'l3', 'l4', 'l5'], 'l2');
+    store.followCurrentLine();
+    expect(store.state).toMatchObject({ lineFocus: true, lineIds: ['l2', 'l3', 'l4', 'l5'], lineAnchor: 'l2' });
+    store.clickLine('l3', true);
+    expect(session.navigationRange).toEqual({ branchId: 'primary', lineIds: ['l2', 'l3'], anchorId: 'l2' });
+    store.clickLine('l2', false);
+    store.selectLines(['l5'], true);
+    expect(session.navigationRange?.lineIds).toEqual(['l2', 'l5']);
+    session.shareLineRange(['l5', 'l2'], 'l5');
+    store.followCurrentLine();
+    expect(store.state).toMatchObject({ lineIds: ['l2', 'l5'], lineAnchor: 'l5' });
+    store.openLayout();
+    expect(store.state.layoutTarget?.selectedIds).toEqual(['l2', 'l5']);
+    expect([...commands, ...previews]).toHaveLength(0);
+    store.dispose();
+  });
+
+  it('跨页选区有句子消失时不得沿用剩余范围直接预演，清空后不再传递', async () => {
+    const { store, session } = setup();
+    await tick();
+    session.shareLineRange(['l2', 'gone']);
+    store.followCurrentLine();
+    expect(store.state.rangeWarning).toContain('重新确认');
+    store.clearLines();
+    expect(session.navigationRange).toBeUndefined();
+    store.followCurrentLine();
+    expect(store.state.lineIds).toBeUndefined();
+    store.dispose();
   });
 
   it('跨页跟随单句且保留原注音拍，回到编排不覆盖多选或容器，再选其他字时更新', async () => {

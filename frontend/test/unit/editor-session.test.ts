@@ -284,6 +284,27 @@ describe('EditorSession', () => {
     expect(session.navigationCursor).toBeUndefined();
   });
 
+  it('页面共享多选只保留 ID 快照，用户单点同一拍和换轨均结束多选', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const beat = { lineId: 'l1', tokenId: 't1' };
+    session.select(beat);
+    const ids = ['l1', 'l3'];
+    session.shareLineRange(ids, 'l3');
+    ids.push('l4');
+    expect(session.navigationRange).toEqual({ branchId: 'primary', lineIds: ['l1', 'l3'], anchorId: 'l3' });
+    expect(session.navigationCursor).toBe(beat);
+    session.select({ ...beat });
+    expect(session.navigationRange).toBeUndefined();
+    session.shareLineRange(ids);
+    session.selectBranch('translation');
+    session.selectBranch('primary');
+    expect(session.navigationRange).toBeUndefined();
+  });
+
   it('新修改清理先前普通操作提示，但不清除错误和在途新消息', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);

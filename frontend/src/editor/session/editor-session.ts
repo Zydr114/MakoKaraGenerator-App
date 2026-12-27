@@ -180,6 +180,7 @@ export class EditorSession {
   /** 用户每改一次选择加一；命令的建议选择只在发出命令后用户没再改过选择时应用。 */
   private selectionVersion = 0;
   private chosenCursor: Selection | undefined;
+  private chosenRange: { branchId: string; lineIds: readonly string[]; anchorId: string } | undefined;
   private readonly unsubscribe: Unsubscribe;
 
   private constructor(client: MakoClient, summary: ProjectSessionSummary, features: readonly string[], composition?: Composition) {
@@ -290,6 +291,7 @@ export class EditorSession {
     if (branchId === this.state.branchId) return;
     this.selectionVersion++;
     this.chosenCursor = undefined;
+    this.chosenRange = undefined;
     this.patch({ branchId, selection: undefined, lines: this.state.linesByBranch[branchId] ?? [] });
   }
 
@@ -303,8 +305,22 @@ export class EditorSession {
     return this.state.selection === this.chosenCursor ? this.chosenCursor : undefined;
   }
 
+  /** 保持原始 ID 集合，接收页核对是否完整。不要按首尾重建，否则会把间隔中的句子也选上。 */
+  get navigationRange() {
+    return this.chosenRange?.branchId === this.state.branchId ? this.chosenRange : undefined;
+  }
+
+  shareLineRange(lineIds: readonly string[], anchorId?: string): void {
+    this.selectionVersion++;
+    const ids = [...new Set(lineIds)];
+    this.chosenRange = ids.length > 1
+      ? { branchId: this.state.branchId, lineIds: ids, anchorId: anchorId && ids.includes(anchorId) ? anchorId : ids[0]! }
+      : undefined;
+  }
+
   select(selection: Selection | undefined, options?: { automatic: boolean }): void {
     this.selectionVersion++;
+    if (!options?.automatic) this.chosenRange = undefined;
     const next = reconcileSelection(this.state.lines, selection);
     const cur = this.state.selection;
     if (cur === next || (cur && next && cur.lineId === next.lineId && cur.tokenId === next.tokenId && cur.segmentId === next.segmentId)) {

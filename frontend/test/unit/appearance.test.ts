@@ -58,6 +58,21 @@ describe('外观目标', () => {
     store.dispose();
   });
 
+  it('同轨多选只传选中的句子，编排页传回不同范围时不会写入样式或截断成可用子集', () => {
+    const { store, session, commands } = fakeSession();
+    store.setTargets([lineTarget(LINES[0]!), lineTarget(LINES[3]!)], 'line:main/l1');
+    expect(session.navigationRange).toEqual({ branchId: 'main', lineIds: ['l1', 'l4'], anchorId: 'l1' });
+    session.shareLineRange(['l3', 'l2'], 'l3');
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual(LINES.slice(1, 3).map(lineTarget));
+    expect(store.state.anchorKey).toBe('line:main/l3');
+    session.shareLineRange(['l3', 'removed']);
+    store.followCurrentLine();
+    expect(store.state.reselect).toContain('重新选择');
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
+
   it('点选：加选只在同一层级内，最后一个不能取消；换层级或工程默认时只选一个；Shift 连选取锚点到目标一段', () => {
     const [l1, l2, l3, l4] = LINES.map(lineTarget);
     let targets = pickTarget([l1!], l3!, true);

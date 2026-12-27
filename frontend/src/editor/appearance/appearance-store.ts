@@ -20,6 +20,7 @@ import {
 import {
   commandTargets,
   lineTarget,
+  MAX_TARGETS,
   PROJECT_TARGET,
   reconcileTargets,
   targetCountText,
@@ -142,7 +143,7 @@ export class AppearanceStore {
   /** 编排结构：片段、节点目标的有效性和名称；还没读到时为 undefined。 */
   private orchestration: OrchestrationModel | undefined;
   private disposed = false;
-  private lastCursor: EditorSession['navigationCursor'];
+  private lastCursor: EditorSession['navigationCursor'] | EditorSession['navigationRange'];
 
   constructor(
     readonly client: MakoClient,
@@ -186,9 +187,16 @@ export class AppearanceStore {
       const cursor = this.session.state.selection;
       if (!(only.kind === 'token' && cursor?.lineId === only.lineId && cursor.tokenId === only.tokenId)) {
         this.session.select({ lineId: only.lineId, ...(only.kind === 'token' ? { tokenId: only.tokenId } : {}) });
-      }
+      } else if (this.session.navigationRange) this.session.shareLineRange([]);
     } else if (targets[0]?.kind === 'clip') this.session.selectBranch(targets[0].branchId);
-    this.lastCursor = this.session.navigationCursor;
+    else if (targets.length > 1 && targets.every(t => t.kind === 'line')) {
+      const branchId = targets[0]!.branchId;
+      if (targets.every(t => t.branchId === branchId)) {
+        this.session.selectBranch(branchId);
+        this.session.shareLineRange(targets.map(t => t.lineId), targets.find(t => targetKey(t) === this.state.anchorKey)?.lineId);
+      }
+    }
+    this.lastCursor = this.session.navigationRange ?? this.session.navigationCursor;
     this.sync();
   }
 
@@ -211,9 +219,22 @@ export class AppearanceStore {
 
   /** 只跟随其他页面的新选择。保留本页主动选中的层级和多选，不改写注音拍。 */
   followCurrentLine(): void {
-    const selection = this.session.navigationCursor;
+    const selection = this.session.navigationRange ?? this.session.navigationCursor;
     if (this.state.reselect || !selection || this.lastCursor === selection) return;
     this.lastCursor = selection;
+    if ('lineIds' in selection) {
+      const ids = new Set(selection.lineIds);
+      const lines = this.session.state.lines.filter(l => ids.has(l.id));
+      const anchor = lines.find(l => l.id === selection.anchorId) ?? lines[0];
+      if (ids.size > MAX_TARGETS || lines.length !== ids.size) {
+        this.patch({ targets: [anchor ? lineTarget(anchor) : PROJECT_TARGET], anchorKey: undefined,
+          reselect: ids.size > MAX_TARGETS ? `一次最多修改 ${MAX_TARGETS} 行。请重新选择范围。` : '原选区有句子已不存在，请重新选择范围。' });
+      } else {
+        this.patch({ targets: lines.map(lineTarget), anchorKey: targetKey(lineTarget(anchor!)) });
+      }
+      this.sync();
+      return;
+    }
     const line = this.session.state.lines.find((l) => l.id === selection.lineId);
     if (!line || (selection.tokenId && !line.tokens.some(t => t.id === selection.tokenId))) return;
     const target = selection.tokenId ? tokenTarget(line, selection.tokenId) : lineTarget(line);

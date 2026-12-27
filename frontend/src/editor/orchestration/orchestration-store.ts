@@ -202,7 +202,7 @@ export class OrchestrationStore {
   private afterRead: { revision: Revision; run: (model: OrchestrationModel) => void } | undefined;
   private readonly randomId: () => string;
   private disposed = false;
-  private lastCursor: EditorSession['navigationCursor'];
+  private lastCursor: EditorSession['navigationCursor'] | EditorSession['navigationRange'];
 
   constructor(
     private readonly client: MakoClient,
@@ -220,13 +220,28 @@ export class OrchestrationStore {
     return this.state$.get();
   }
 
-  /** 页面间只传递明确的单选。多选、片段、容器继续留在本页，除非在别处选了新目标。 */
+  /** 只接收用户新选的歌词。片段、容器和前奏的关联句不作为新的选区。 */
   followCurrentLine(): void {
-    const cursor = this.session.navigationCursor;
+    const cursor = this.session.navigationRange ?? this.session.navigationCursor;
     if (!cursor || this.lastCursor === cursor || this.state.layoutTarget) return;
     const branchId = this.session.state.branchId;
     if (branchId !== this.state.branchId) this.setBranch(branchId);
+    if ('lineIds' in cursor) {
+      this.lastCursor = cursor;
+      const ids = lineRange(this.session.linesOf(branchId), cursor.lineIds)?.lineIds ?? [];
+      const changed = ids.length !== cursor.lineIds.length;
+      this.patch({ ...NO_LINES, lineIds: ids.length ? ids : undefined, lineFocus: !!ids.length,
+        lineAnchor: ids.includes(cursor.anchorId) ? cursor.anchorId : ids[0],
+        rangeWarning: changed ? '原选区有句子已不存在，请重新确认布局范围。' : undefined });
+      return;
+    }
     this.focusLine(branchId, cursor.lineId);
+  }
+
+  private shareRange(ids: string[]): void {
+    this.session.selectBranch(this.state.branchId);
+    this.session.shareLineRange(ids, this.state.lineAnchor);
+    this.lastCursor = this.session.navigationRange;
   }
 
   private shareLine(lineId: string, tokenId?: string): void {
@@ -235,7 +250,7 @@ export class OrchestrationStore {
     // 只选同一句时保留歌词编辑器内已选的字和读音拍。
     if (cursor?.lineId !== lineId || (tokenId && cursor.tokenId !== tokenId)) {
       this.session.select({ lineId, ...(tokenId ? { tokenId } : {}) });
-    }
+    } else if (this.session.navigationRange) this.session.shareLineRange([]);
     this.lastCursor = this.session.navigationCursor;
   }
 
@@ -251,7 +266,7 @@ export class OrchestrationStore {
 
   /** 换歌词分配条的来源；选中节点跟着换到它的默认容器，清空选中的句子和片段。 */
   setBranch(branchId: string): void {
-    this.lastCursor = this.session.navigationCursor;
+    this.lastCursor = this.session.navigationRange ?? this.session.navigationCursor;
     const program = this.state.model?.programByBranch.get(branchId);
     this.patch({ branchId, ...(branchId !== this.state.branchId ? NO_LINES : {}), ...(program ? { selectedId: program.defaultContainerId } : {}) });
   }
@@ -264,15 +279,19 @@ export class OrchestrationStore {
     if (ids.length === 0) return;
     this.patch({ ...NO_FOCUS, lineIds: ids, rangeWarning: undefined, lineAnchor: anchor !== undefined && ids.length > 1 ? anchor : lineId, lineFocus: true });
     if (ids.length === 1) this.shareLine(lineId, tokenId);
+    else this.shareRange(ids);
   }
 
   /** 时间轴框选：与拖过的时间相交的句子；additive 时加到已选的句子里。取得句子焦点，取消片段与前奏的选中。 */
   selectLines(lineIds: readonly string[], additive: boolean): void {
     const lines = this.session.linesOf(this.state.branchId);
-    const ids = normalizeLineSelection(lines, additive ? [...(this.state.lineIds ?? []), ...lineIds] : lineIds);
+    // 只补上单次框选内部无法直接命中的无时间句。Ctrl 加选的两段之间不补。
+    const box = normalizeLineSelection(lines, lineIds);
+    const ids = additive ? lineRange(lines, [...(this.state.lineIds ?? []), ...box])?.lineIds ?? [] : box;
     if (ids.length === 0) return;
     this.patch({ ...NO_FOCUS, lineIds: ids, rangeWarning: undefined, lineAnchor: additive && this.state.lineAnchor ? this.state.lineAnchor : ids[0], lineFocus: true });
     if (ids.length === 1) this.shareLine(ids[0]!);
+    else this.shareRange(ids);
   }
 
   /** 在画布上双击句子（§14.8）：只选这一句并取得句子焦点；句子属于别的来源时分配条换过去。 */
@@ -294,6 +313,8 @@ export class OrchestrationStore {
 
   /** 清空选中的句子、片段与前奏。 */
   clearLines(): void {
+    if (this.session.navigationRange?.branchId === this.state.branchId) this.session.shareLineRange([]);
+    this.lastCursor = this.session.navigationCursor;
     this.patch(NO_LINES);
   }
 

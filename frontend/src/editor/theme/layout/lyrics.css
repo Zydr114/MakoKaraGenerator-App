@@ -417,22 +417,6 @@
 .dialog.resplit-dialog {
   width: min(600px, 100%);
 }
-.resplit-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.resplit-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-height: 36px;
-  align-content: flex-start;
-}
-.resplit-chip {
-  padding: 3px 9px;
-  white-space: pre;
-}
 
 /* 导入报告 */
 .dialog.report-dialog {
@@ -1550,3 +1534,68 @@
 .sf-hints > span { white-space: nowrap; }
 .stage-empty-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .lyrics-stage-shell.is-auditioning .dot-next { visibility: hidden; }
+
+/* 行内切分。切点状态只影响伪元素，不改变命中区、字距或换行位置。 */
+.stage-body { display: contents; }
+.cut-heading, .cut-body, .cut-buttons, .cut-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cut-heading { flex: none; justify-content: space-between; padding: 6px 20px; }
+.cut-heading > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cut-keys, .cut-count, .cut-entry { flex: none; white-space: nowrap; }
+.cut-body > :first-child { min-width: 0; flex: 1; }
+.cut-count, .cut-entry { justify-content: center; min-width: 64px; gap: 5px; }
+.cut-count .ic, .cut-entry .ic { width: 16px; height: 16px; }
+.mode-edit .stage-line.has-cuts { align-items: start; }
+.mode-edit .has-cuts .stage-tokens { column-gap: 0; row-gap: 2px; }
+.lyrics-stage-shell.mode-edit .has-cuts .stage-tokens .stage-tok:is(.kind-content, .kind-ws, .kind-punct) {
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  margin: 0;
+}
+.has-cuts .st-ruby { max-width: 100%; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; }
+.has-cuts .st-base { display: inline-flex; flex-wrap: wrap; max-width: 100%; }
+.cut-unit { display: inline-flex; align-items: center; min-height: 38px; }
+.cut-space { display: inline-flex; width: calc(var(--stage-ctx-fs) * .85); justify-content: center; }
+.cut-space::after { content: '␣'; }
+.cut-gap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 38px;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.cut-gap.narrow { width: 11px; }
+.cut-gap::before, .cut-gap::after { content: ''; position: absolute; pointer-events: none; }
+.cut-gap::before { width: 1px; height: 10px; }
+.cut-gap[aria-pressed=true]::before { width: 2px; height: 18px; }
+.cut-gap[aria-pressed=true]::after {
+  top: 4px;
+  width: 8px;
+  height: 5px;
+  clip-path: polygon(0 0,100% 0,50% 100%);
+}
+.cut-gap[aria-disabled=true] { cursor: default; }
+.cut-actions { padding: 8px 0 2px; overflow-wrap: anywhere; }
+.lyrics-stage-shell > .cut-actions { padding: 10px 20px; max-height: 50%; overflow: auto; }
+.cut-warning, .cut-summary { max-height: 6em; overflow: auto; margin-bottom: 4px; white-space: pre-wrap; }
+.cut-buttons { flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.cut-buttons .switch { margin-right: auto; }
+@media (pointer: coarse) {
+  .cut-gap, .cut-gap.narrow { width: 26px; height: 44px; }
+  .cut-gap[aria-pressed=true]::after { top: 7px; }
+}
+.mode-edit .lyrics-stage-scroll { container: edit-scroll / inline-size; }
+@container edit-scroll (max-width: 550px) {
+  .mode-edit .stage-line { grid-template-columns: 86px minmax(0, 1fr); gap: 8px; padding-inline: 4px; }
+  .mode-edit .stage-line-gutter { grid-template-columns: 1fr 16px; gap: 2px; }
+  .mode-edit .slg-edit-btn { grid-column: 2; grid-row: 1; }
+  .mode-edit .stage-line-gutter > .status-icon { display: none; }
+  .cut-count, .cut-entry { min-width: 48px; padding-inline: 0; }
+}

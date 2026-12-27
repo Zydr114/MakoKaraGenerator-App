@@ -1,8 +1,4 @@
-// 文本单元结构编辑的前端校验（规范 §6.8）：拆开要求至少两个 Unicode 文本元素；
-// 按规则重切本行时，用户用“|”标出切分位置，片段必须精确拼回原正文且落在文本元素边界上。
-
-import type { EditorLine } from './lyrics';
-
+// 字素工具，以及元数据创建器使用的分隔符输入校验。行内歌词切分直接使用字素位置。
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** Unicode 文本元素（用户看到的“一个字”）。 */
@@ -12,31 +8,6 @@ export function graphemes(text: string): string[] {
 
 /** 切分符号。 */
 export const SEPARATOR = '|';
-
-/**
- * 当前的切分：按文本单元顺序在正文里找，元素之间的原文（空格、标点）并入前一段，开头的并入第一段。
- * 元素拼不回正文时只返回整行一段，不猜测。
- */
-export function currentSegments(line: Pick<EditorLine, 'text' | 'tokens'>): string[] {
-  if (line.text === '') return [];
-  const segments: string[] = [];
-  let cursor = 0;
-  for (const token of line.tokens) {
-    const at = token.text ? line.text.indexOf(token.text, cursor) : -1;
-    if (at < 0) return [line.text];
-    const end = at + token.text.length;
-    if (segments.length === 0) {
-      segments.push(line.text.slice(0, end));
-    } else {
-      segments[segments.length - 1] += line.text.slice(cursor, at);
-      segments.push(token.text);
-    }
-    cursor = end;
-  }
-  if (segments.length === 0) return [line.text];
-  segments[segments.length - 1] += line.text.slice(cursor);
-  return segments;
-}
 
 export type ParsedSegments = { ok: true; segments: string[] } | { ok: false; error: string };
 

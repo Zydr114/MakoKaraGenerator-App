@@ -43,6 +43,8 @@ function RepairGaps({ audio, count, blocked, onPress }: {
   </Button>;
 }
 
+const runImmediately = (run: () => void) => run();
+
 /**
  * 歌词页左栏（界面改版稿件 #lyrics）：标题行是来源选择（含“管理来源…”）、添加歌词、多选、来源操作；
  * 下面是行列表，最下面一行是行数与时间状态的统计。多选时列表上方出现批量操作条。
@@ -65,6 +67,7 @@ export const LinePane = memo(function LinePane(props: {
   selectedLineId?: string | undefined;
   mode: LyricsWorkMode;
   actions: LineActions;
+  requestSwitch?: (run: () => void) => void;
   onOpenLineRuby: (lineId: string, tokenId: string) => void;
   appearance?: AppearanceStore | null;
   orchestration?: OrchestrationStore | null;
@@ -135,7 +138,8 @@ export const LinePane = memo(function LinePane(props: {
   markedRef.current = marked;
   const openPerformersRef = useRef(props.openPerformers);
   openPerformersRef.current = props.openPerformers;
-  const handleSelectLine = useCallback((lineId: string) => session.select({ lineId }), [session]);
+  const requestSwitch = props.requestSwitch ?? runImmediately;
+  const handleSelectLine = useCallback((lineId: string) => requestSwitch(() => session.select({ lineId })), [session, requestSwitch]);
   const handleAssignPerformers = useCallback((line: EditorState['lines'][number], index: number, anchor: HTMLElement) => {
     const currentMarked = markedRef.current;
     openPerformersRef.current({
@@ -145,14 +149,14 @@ export const LinePane = memo(function LinePane(props: {
         : linePerformerScope(line.branchId, [line.id], `第 ${index + 1} 行`),
     });
   }, []);
-  const handleLineContextMenu = useCallback((lineId: string, at: { x: number; y: number }, anchor: HTMLElement) => {
+  const handleLineContextMenu = useCallback((lineId: string, at: { x: number; y: number }, anchor: HTMLElement) => requestSwitch(() => {
     // 右键多选里的行时保留多选（菜单仍只作用于这一行）；否则先选中它
     if (!markedRef.current.has(lineId)) {
       setMarked(new Set());
       session.select({ lineId });
     }
     setMenu({ lineId, at, anchor });
-  }, [session, setMarked]);
+  }), [session, setMarked, requestSwitch]);
   return (
     <aside className={editing ? "line-pane editing-list" : "line-pane"}>
       <header className="lp-head">
@@ -164,8 +168,10 @@ export const LinePane = memo(function LinePane(props: {
           <Menu
             label="歌词来源"
             onAction={(id) => {
-              if (id === 'manage') setSourcesOpen(true);
-              else session.selectBranch(String(id));
+              requestSwitch(() => {
+                if (id === 'manage') setSourcesOpen(true);
+                else session.selectBranch(String(id));
+              });
             }}
           >
             <MenuSection selectionMode="single" selectedKeys={[state.branchId]}>
@@ -197,7 +203,7 @@ export const LinePane = memo(function LinePane(props: {
             </MenuItem>
           </Menu>
         </MenuTrigger>
-        <IconButton icon="checklist" label="多选" size="sm" selected={multi} onSelectedChange={setMultiMode} isDisabled={state.lines.length === 0} />
+        <IconButton icon="checklist" label="多选" size="sm" selected={multi} onSelectedChange={on => requestSwitch(() => setMultiMode(on))} isDisabled={state.lines.length === 0} />
         <MenuTrigger>
           <IconButton icon="more_horiz" label="来源操作" size="sm" />
           <Menu

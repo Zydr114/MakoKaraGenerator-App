@@ -1,7 +1,7 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 
 /** Both lyric views share edge scrolling. Keep ordinary clicks and touch scrolling native. */
-export function useLyricDrag(source: unknown, enabled: boolean) {
+export function useLyricDrag(source: unknown, enabled: boolean, onDrag?: (active: boolean) => void) {
   const stop = useRef<() => void>(() => {});
   const consumed = useRef(false);
   const active = useRef(false);
@@ -36,6 +36,7 @@ export function useLyricDrag(source: unknown, enabled: boolean) {
       x = e.clientX;
       y = e.clientY;
       if (!active.current && Math.hypot(x - clientX, y - clientY) < 5) return;
+      if (!active.current) onDrag?.(true);
       active.current = consumed.current = true;
       if (!frame) sample();
     };
@@ -54,6 +55,7 @@ export function useLyricDrag(source: unknown, enabled: boolean) {
       window.removeEventListener('pointercancel', finish);
       window.removeEventListener('blur', cancel);
       cancelAnimationFrame(frame);
+      if (active.current) onDrag?.(false);
       active.current = false;
     };
     stop.current = cancel;

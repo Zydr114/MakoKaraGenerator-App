@@ -45,9 +45,6 @@ export function splitUnavailable(session: EditorSession) {
 function blocked(session: EditorSession, draft: Draft) {
   if (stale(session, draft)) return '工程或目标已变化，请核对原草稿后取消并重新选择。';
   if (typeof draft.plan === 'string') return draft.plan;
-  if (draft.plan.command.type === 'project.applyEdits' && !session.supportsCommand('project.applyEdits')) {
-    return '当前后端不支持一次提交增加和取消切点，请只做一种改动。';
-  }
   if (session.state.syncing || session.state.pendingCommands) return '正在同步歌词，请稍候。';
   return splitUnavailable(session);
 }
@@ -127,6 +124,7 @@ export function useLineSplit(session: EditorSession) {
     setBusy(true);
     const active = () => mounted.current === session && current.current === d && !session.isDisposed;
     try {
+      // applyEdits 是基础命令，没有单独的 capabilities 标记。若宿主拒绝，保留草稿，绝不拆成两次请求。
       const response = await session.command(d.plan.command, {
         guard: rev => active() && rev === d.revision && !session.state.syncing &&
           !stale(session, d) && !splitUnavailable(session),

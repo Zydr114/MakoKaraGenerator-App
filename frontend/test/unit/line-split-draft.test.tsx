@@ -61,11 +61,11 @@ describe('行内切分草稿', () => {
     expect(split.draft?.estimate).toBe(false);
     expect(command).not.toHaveBeenCalled();
   });
-  it('确认切换可继续编辑或放弃，混合改动缺少批处理能力时禁止提交', async () => {
+  it('确认切换可继续编辑或放弃，混合改动被拒绝后不回退为两次写入', async () => {
     const { click, supportsCommand, command } = await mount();
     supportsCommand.mockImplementation((type?: string) => type !== 'project.applyEdits');
     await click(1);
-    expect(split.problem).toContain('不支持');
+    expect(split.problem).toBeUndefined();
     const go = vi.fn();
     await act(async () => { split.requestSwitch(go); await split.apply(); });
     await act(async () => split.resume());
@@ -73,7 +73,8 @@ describe('行内切分草稿', () => {
     await act(async () => split.requestSwitch(go));
     await act(async () => split.cancel());
     expect(go).toHaveBeenCalledOnce();
-    expect(command).not.toHaveBeenCalled();
+    expect(command).toHaveBeenCalledOnce();
+    expect(command.mock.calls[0]![0].type).toBe('project.applyEdits');
   });
   it.each(['branch', 'revision', 'line', 'selection', 'readonly', 'syncing', 'pending'])('保留原草稿并禁止套用 · %s', async kind => {
     const { state, state$, command, row } = await mount();

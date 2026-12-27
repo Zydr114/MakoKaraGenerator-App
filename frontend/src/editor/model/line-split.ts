@@ -83,8 +83,10 @@ export function planSplit(source: SplitSource, cuts: ReadonlySet<number>, estima
     if (old.length === 1 && parts.length === 1) continue;
     const content = parts.filter(s => classifyToken(s) === 'content');
     const timed = old.length > 0 && old.every(isTimed);
-    const inherits = timed && !estimate && content.length > 0;
-    if (estimate && content.length && (timed || isTimed(line))) {
+    // 两步提交时，仅合并的组在第二步已完全匹配，不会再次估算。
+    const willEstimate = estimate && !(removed && added && parts.length === 1);
+    const inherits = timed && !willEstimate && content.length > 0;
+    if (willEstimate && content.length && (timed || isTimed(line))) {
       warnings.add('「' + text + '」将按字数估算新段时间');
     } else if (inherits) {
       warnings.add('「' + content[0] + '」沿用' + (old.length > 1 ? '合并后的' : '原') + '时间'

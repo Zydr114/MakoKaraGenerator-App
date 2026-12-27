@@ -381,11 +381,11 @@ function PhoneticsPanel(props: PopoverProps & {
           <div className="pp-util-row">
             <span className="pp-util-lbl">手动重切</span>
             <Button
-              variant="ghost" size="sm" icon="call_split"
+              variant="ghost" size="sm" icon="content_cut"
               isDisabled={readOnly || stale || syncing || !selectedLine || !canResplit}
               onPress={() => { close(); props.onResplitLine(); }}
             >
-              重切{lineName}…
+              切分{lineName}
             </Button>
             <Button
               variant="ghost" size="sm" icon="tune"

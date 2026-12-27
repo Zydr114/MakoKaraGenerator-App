@@ -1,5 +1,4 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { Revision } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { estimateLineTimes } from '../model/estimate-timing';
 import { nextTimingSpot, sameTimingSpot, type TimingSpot } from '../model/export-readiness';
@@ -32,32 +31,29 @@ interface RepairProps {
 }
 
 const idle = () => () => {};
-interface ReviewCursor { revision: Revision; count: number }
 
 /** 仅从导出明确进入时出现。打轴过程中保留占位，但不扫描全曲、不触发跳转。 */
 export function RepairBar(props: RepairProps) {
   const { audio, task, recording } = props;
   const playing = useSyncExternalStore(audio?.state$.subscribe ?? idle, () => !!audio?.playing);
   const [cursor, setCursor] = useState(task.initial);
-  const [heard, setHeard] = useState<ReviewCursor>();
   return <section className="repair-bar" aria-label="修复导出问题">
     <b>导出检查</b>
     {playing || recording
       ? <span className="repair-message">{recording ? '本拍收尾并暂停' : '停下'}后继续核对，选区不会自动跳转。</span>
-      : <PausedRepair {...props} cursor={cursor} setCursor={setCursor} heard={heard} setHeard={setHeard} />}
+      : <PausedRepair {...props} cursor={cursor} setCursor={setCursor} />}
     <Button size="sm" variant="outlined" isDisabled={recording} onPress={task.back}>返回导出</Button>
     <IconButton label="结束修复，留在歌词页" icon="close" size="sm" onPress={task.dismiss} />
   </section>;
 }
 
-function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEstimate, onEditText, onEditRange, play, strike,
-  heard, setHeard }: RepairProps & {
+function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEstimate, onEditText, onEditRange, play, strike }: RepairProps & {
     cursor: TimingSpot | undefined; setCursor: (spot: TimingSpot) => void;
-    heard: ReviewCursor | undefined; setHeard: (value: ReviewCursor) => void;
   }) {
   const { store } = task;
   const state = useObservable(session.state$);
   useObservableSelector(store.state$, value => value.policies);
+  useObservableSelector(store.state$, value => value.estimateVisits);
   const { estimates } = state;
   const revision = state.summary.projectRevision;
   useEffect(() => {
@@ -71,11 +67,9 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
   </>;
   const { problems, spots } = review;
   const targets = estimates?.revision === revision ? estimates.targets : undefined;
-  if (!spots.length && targets?.length) {
-    const visited = heard?.revision === revision ? heard.count : 0;
-    const index = visited % targets.length;
-    const finished = visited > 0 && index === 0;
-    const target = targets[index]!;
+  const nextEstimate = store.estimateCursor;
+  if (!spots.length && targets && nextEstimate) {
+    const { target, index, finished } = nextEstimate;
     const line = state.linesByBranch[target.branchId]?.find(l => l.id === target.lineId);
     const token = line?.tokens.find(t => t.id === target.tokenId);
     if (token && isTimed(token)) {
@@ -88,10 +82,11 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
           工程中记为「已修改」。
         </span>
         <Button size="sm" variant="outlined" onPress={() => {
-          if (audio?.playing || store.timingReview() !== review || session.state.estimates !== estimates) return;
+          if (audio?.playing || store.timingReview() !== review || session.state.estimates !== estimates ||
+            store.estimateCursor?.index !== index) return;
           session.selectBranch(target.branchId);
           onSelect({ lineId: target.lineId, tokenId: target.tokenId });
-          setHeard({ revision, count: index + 1 });
+          store.visitEstimate(index);
           if (listen) audio.playRange(Math.max(0, token.startUs - 300_000), token.endUs + 300_000);
         }}>{finished && '重新'}{listen ? '试听' : '定位'}「{label}」 {index + 1}/{targets.length}</Button>
       </>;

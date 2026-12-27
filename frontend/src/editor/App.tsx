@@ -303,16 +303,16 @@ export function App() {
     const review = exporter.timingReview();
     if (target.kind === 'estimates') {
       const recent = session.state.estimates;
-      const first = recent?.targets[0];
-      if (!first || recent?.revision !== target.revision || review.status !== 'ready' ||
+      const next = exporter.estimateCursor?.target;
+      if (!next || recent?.revision !== target.revision || review.status !== 'ready' ||
           review.revision !== target.revision || review.spots.length ||
-          !session.linesOf(first.branchId).find(line => line.id === first.lineId)?.tokens.some(t => t.id === first.tokenId)) {
+          !session.linesOf(next.branchId).find(line => line.id === next.lineId)?.tokens.some(t => t.id === next.tokenId)) {
         toast('歌词已变化，请按最新检查结果核对。');
         return;
       }
       audio?.pause();
-      session.selectBranch(first.branchId);
-      session.select({ lineId: first.lineId, tokenId: first.tokenId });
+      session.selectBranch(next.branchId);
+      session.select({ lineId: next.lineId, tokenId: next.tokenId });
       setRepair({ store: exporter });
       setPage('lyrics');
       return;

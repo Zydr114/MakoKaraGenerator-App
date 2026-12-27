@@ -42,19 +42,24 @@ async function setup() {
   const host = document.createElement('div');
   const root = createRoot(host);
   cleanups.push(() => { act(() => root.unmount()); store.dispose(); });
-  await act(async () => root.render(<RepairBar task={{ store, initial, dismiss: vi.fn(), back }} recording={false}
+  const render = () => root.render(<RepairBar task={{ store, initial, dismiss: vi.fn(), back }} recording={false}
     onSelect={onSelect} session={session as unknown as EditorSession} audio={audio}
-    onEstimate={onEstimate} onEditText={vi.fn()} onEditRange={onEditRange} play="P" strike="F" />));
+    onEstimate={onEstimate} onEditText={vi.fn()} onEditRange={onEditRange} play="P" strike="F" />);
+  await act(async () => render());
+  function reenter() {
+    act(() => root.render(null));
+    act(render);
+  }
   function press(name: string) {
     const btn = Array.from(host.querySelectorAll('button')).find(b => b.textContent === name);
     expect(btn, host.textContent ?? '').toBeTruthy();
     act(() => btn!.click());
   }
-  return { host, main, other, state$, audioState, playRange, store, press, selectBranch, onSelect, onEstimate, onEditRange, back };
+  return { host, main, other, state$, audioState, playRange, store, press, selectBranch, onSelect, onEstimate, onEditRange, back, reenter };
 }
 
 it('按用户要求逐字回听，遍历结束有反馈，修订改变后不再指向原位置', async () => {
-  const { main, state$, press, host, onSelect, playRange, audioState } = await setup();
+  const { main, state$, press, host, onSelect, playRange, audioState, store, reenter } = await setup();
   const token = (i: number) => ({ branchId: 'main', lineId: 'a', tokenId: 'a-t' + i });
   const advance = (n: number) => {
     const r = revision(String(n));
@@ -75,12 +80,18 @@ it('按用户要求逐字回听，遍历结束有反馈，修订改变后不再�
   act(() => audioState.set(true));
   expect(host.textContent).not.toContain('试听');
   act(() => audioState.set(false));
+  press('返回导出');
+  reenter();
+  expect(store.estimateCursor).toEqual({ target: token(2), index: 1, finished: false });
+  expect(playRange).toHaveBeenCalledTimes(1);
   press('试听「星」 2/2');
   expect(onSelect).toHaveBeenLastCalledWith({ lineId: 'a', tokenId: 'a-t2' });
+  reenter();
   expect(host.textContent).toContain('已逐个定位 2 处估算');
   expect(host.textContent).toContain('重新试听「云」 1/2');
   act(() => { advance(3); });
   expect(host.textContent).not.toContain('估算');
+  expect(store.estimateCursor).toBeUndefined();
   act(() => estimated(4, [2]));
   expect(host.textContent).toContain('试听「星」 1/1');
 });

@@ -105,6 +105,8 @@ export interface ExportState {
   audioPlan?: AudioExportPlan | undefined;
   /** 编排里各来源的动画策略（按修订读；后端没有编排读取时为空）。 */
   policies?: { revision: Revision; byBranch: Record<string, string | null | undefined>; failed?: boolean };
+  /** 仅在这份估算清单内记录用户主动定位到哪里，不表示核对通过。 */
+  estimateVisits?: { targets: NonNullable<EditorState['estimates']>['targets']; count: number };
   livePreviewEnabled: boolean;
   livePreview?: PreviewFrame;
   lyricPreview?: PreviewFrame | undefined;
@@ -295,6 +297,21 @@ export class ExportStore {
     const value: TimingReview = { status: policies?.failed ? 'fallback' : 'ready', revision, problems, spots: problems.flatMap(p => p.spots) };
     this.reviewed = { lines, branches, policies, value };
     return value;
+  }
+
+  get estimateCursor() {
+    const estimates = this.session.state.estimates;
+    if (!estimates?.targets.length || estimates.revision !== this.session.latestRevision) return;
+    const { targets } = estimates;
+    const visits = this.state.estimateVisits;
+    const count = visits?.targets === targets ? visits.count : 0;
+    const index = count % targets.length;
+    return { target: targets[index]!, index, finished: count === targets.length };
+  }
+
+  visitEstimate(index: number): void {
+    const targets = this.session.state.estimates?.targets;
+    if (targets && this.estimateCursor?.index === index) this.patch({ estimateVisits: { targets, count: index + 1 } });
   }
 
   setLivePreviewEnabled(enabled: boolean): void {

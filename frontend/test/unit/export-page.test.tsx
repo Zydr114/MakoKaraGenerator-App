@@ -103,6 +103,23 @@ describe('导出页', () => {
     act(() => state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: revision('4') } })));
     expect(button('逐个核对估算')).toBeUndefined();
   });
+  it('按上次主动定位的位置继续，设置时长不丢进度，新清单从第一项开始', async () => {
+    const { button, state$, store } = await mount();
+    const targets = ['t1', 't2'].map(tokenId => ({ branchId: 'main', lineId: 'l1', tokenId }));
+    const change = (n: number, list = targets) => act(() => {
+      const r = revision(String(n));
+      state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: r }, estimates: { revision: r, targets: list } }));
+    });
+    change(3);
+    act(() => store.visitEstimate(0));
+    change(4);
+    expect(button('继续核对估算 · 2/2')).toBeDefined();
+    act(() => store.visitEstimate(1));
+    expect(button('从头核对估算')).toBeDefined();
+    change(5, [...targets]);
+    expect(button('逐个核对估算')).toBeDefined();
+  });
+
   it('已知音频时长可以直接确认，也能去设置自定义；修订或音频改变后旧按钮不能写入', async () => {
     const { button, state$, command, start, onFix } = await mount();
     const setDuration = (us: number, readOnly: boolean) => act(() => {

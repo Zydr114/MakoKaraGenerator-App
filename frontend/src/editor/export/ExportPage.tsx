@@ -84,6 +84,7 @@ function ExportWork(props: WorkProps) {
   useEffect(() => void store.loadPolicies(revision), [store, revision]);
 
   const review = store.timingReview();
+  const estimate = store.estimateCursor;
   const waiting = review.status === 'checking' || review.status === 'stale';
   const input: ReadinessInput = {
     capabilities: exportState.capabilities,
@@ -198,8 +199,10 @@ function ExportWork(props: WorkProps) {
       />
       {review.status === 'ready' && state.estimates?.revision === revision &&
         <Note>本次按字数估算了 {state.estimates.targets.length} 处，工程中记为「已修改」。
-          {!review.spots.length && <Button variant="text" size="sm"
-            onPress={() => props.onFix({ kind: 'estimates', revision })}>逐个核对估算</Button>}
+          {!review.spots.length && estimate && <Button variant="text" size="sm"
+            onPress={() => props.onFix({ kind: 'estimates', revision })}>
+            {estimate.finished ? '从头核对估算' : estimate.index ? `继续核对估算 · ${estimate.index + 1}/${state.estimates.targets.length}` : '逐个核对估算'}
+          </Button>}
         </Note>}
     </Group>
   );

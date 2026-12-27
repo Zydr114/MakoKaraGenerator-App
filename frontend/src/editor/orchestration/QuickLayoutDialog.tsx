@@ -162,6 +162,7 @@ export function QuickLayoutDialog(props: {
           <span className="faint">
             {chosen.smartAlignment ? '按行宽重算水平偏移，短句向中间收拢。' : '水平偏移归零，上句靠左，下句靠右。'}
             保留垂直偏移、旋转和缩放。
+            {props.program?.paragraphs !== undefined && '新建双行时，唱完的歌词默认保留到同槽换句或段尾。'}
           </span>
         </div>
       )}

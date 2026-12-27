@@ -47,7 +47,7 @@ import { AddLeadInDialog, GenerateLeadInsDialog, LeadInInspector, ProgramLeadInI
 import { LineInspector, LinesSummary, type LineActions } from './LineInspector';
 import { NewClipDialog } from './NewClipDialog';
 import { QuickLayoutDialog } from './QuickLayoutDialog';
-import { AnimationPolicyField, GeometrySection, LayoutSection, SlotAnimationSection, type PropertyActions } from './PropertySections';
+import { AnimationPolicyField, GeometrySection, LayoutSection, ParagraphFields, SlotAnimationSection, type PropertyActions } from './PropertySections';
 import { SceneCanvas, type FocusedLine } from './SceneCanvas';
 import { MoveNodeDialog, NewNodeDialog } from './StructureDialogs';
 import { ALL_BLOCKED, AssignmentSection, nodeBlocks, StructurePane, type ClipActions, type StructureActions } from './StructurePane';
@@ -197,6 +197,7 @@ export function OrchestrationPage(props: {
   };
   // 属性编辑（G21）：工程只读、后端没开放时不可用，写明原因。
   const properties: PropertyActions = {
+    supportsParagraphs: session.supportsCommand('orchestration.setParagraphs'),
     block: state.summary.isReadOnly
       ? '工程只读，不能编辑属性。'
       : !PROPERTY_COMMANDS.every((type) => session.supportsCommand(type))
@@ -736,6 +737,7 @@ function NodeInspector(props: {
             <Row label="默认容器" value={programDefault ? nodeName(model, programDefault) : `${program.defaultContainerId}（不存在）`} />
           </dl>
           <AnimationPolicyField key={`policy-${program.id}`} model={model} program={program} primary={isPrimary(program.branchId)} actions={properties} />
+          <ParagraphFields key={`paragraphs-${program.id}`} program={program} actions={properties} />
         </Group>
       )}
     </div>

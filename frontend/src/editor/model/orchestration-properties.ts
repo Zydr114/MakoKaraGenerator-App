@@ -2,6 +2,7 @@
 // 跨字段检查、槽位动画的选项、布局类型切换时可复用的子节点、来源动画策略的预检查、属性命令的失败原因。无 DOM。
 
 import {
+  type LyricParagraphSettings,
   PLACEMENT_ANCHORS,
   type OrchestrationNode,
   type OrchestrationPlacement,
@@ -125,6 +126,7 @@ export const CONFLICT_POLICY_OPTIONS: readonly Option<SlotConflictPolicy>[] = [
 ];
 export const RETENTION_POLICY_OPTIONS: readonly Option<SlotRetentionPolicy>[] = [
   { value: 'UntilLineEnd', label: '句子结束' },
+  { value: 'UntilSlotReplacement', label: '槽位替换或段尾' },
   { value: 'UntilNextReveal', label: '下一句出现' },
   { value: 'Immediate', label: '立即消失' },
 ];
@@ -152,6 +154,19 @@ export function slotAnimationCommand(
       conflictPolicy: animation.conflictPolicy,
       retentionPolicy: animation.retentionPolicy,
       ...patch,
+    },
+  };
+}
+
+/** 自动分段仅改变来源的轮换调度。每次提交完整设置，关闭时显式传 null。 */
+export function paragraphsCommand(program: OrchestrationProgram, patch: Partial<LyricParagraphSettings> | null): OrchestrationPropertiesCommand {
+  const current = program.paragraphs;
+  return {
+    type: 'orchestration.setParagraphs',
+    branchId: program.branchId,
+    paragraphs: patch === null ? null : {
+      gapThresholdUs: patch.gapThresholdUs ?? current?.gapThresholdUs ?? '8000000',
+      leadUs: patch.leadUs ?? current?.leadUs ?? '0',
     },
   };
 }

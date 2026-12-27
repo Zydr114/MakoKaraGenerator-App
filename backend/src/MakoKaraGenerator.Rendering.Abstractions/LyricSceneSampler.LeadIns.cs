@@ -69,16 +69,24 @@ public static partial class LyricSceneSampler
         {
             string containerId = occurrence.Segment.ContainerId(program);
             var presentation = snapshot.LyricPresentation.ResolveDisplay(branch.Id, containerId);
+            var frame = LyricSampler.SampleLine(occurrence.Line, timeUs, occurrence.SourceIndex);
             SceneLineSample sample;
             if (presentation.SlotSequenceProfile is { } profile)
             {
-                int segmentIndex = Array.FindIndex(occurrence.Segment.Lines.ToArray(), line => line.Id == occurrence.Line.Id);
-                sample = CreateSlotSample(snapshot, branch, occurrence.Segment, presentation, profile,
-                    new(segmentIndex, occurrence.Line.Id, occurrence.SlotIndex, 0, occurrence.RevealTimeUs, occurrence.HideTimeUs), timeUs);
+                var slot = profile.Slots[occurrence.SlotIndex];
+                string slotNodeId = snapshot.LyricPresentation.FindNode(containerId)!.Layout!.SlotIds[occurrence.SlotIndex];
+                sample = new()
+                {
+                    Branch = branch, Frame = frame, Presentation = presentation,
+                    LocalTransform = snapshot.LyricPresentation.FindLine(occurrence.Line.Id)?.LocalTransform,
+                    SlotId = slot.Id, Placement = SceneDefinitionBuilder.SlotTextPlacement(slot.Placement),
+                    ParentNodeId = slotNodeId, DisplayContainerId = containerId, DisplayClipId = occurrence.Segment.Clip?.Id,
+                    BindingId = BindingId(program, occurrence.Segment, slotNodeId, occurrence.Line.Id),
+                };
             }
             else
             {
-                sample = CreateSample(snapshot, branch, LyricSampler.SampleLine(occurrence.Line, timeUs, occurrence.SourceIndex)) with
+                sample = CreateSample(snapshot, branch, frame) with
                 { DisplayContainerId = containerId, Presentation = presentation, DisplayClipId = occurrence.Segment.Clip?.Id,
                     Placement = presentation.DefaultPlacement, BindingId = BindingId(program, occurrence.Segment, containerId, occurrence.Line.Id) };
             }
@@ -98,19 +106,4 @@ public static partial class LyricSceneSampler
     private static string BindingId(LyricDisplayProgram program, LyricDisplaySegment segment, string parentId, string lineId) =>
         Uri.EscapeDataString(program.Id) + "/binding/" + Uri.EscapeDataString(segment.Identity) + "/"
         + Uri.EscapeDataString(parentId) + "/" + Uri.EscapeDataString(lineId);
-
-    private static SceneLineSample CreateSlotSample(ProjectSnapshot snapshot, LyricBranch branch, LyricDisplaySegment segment,
-        LyricBranchPresentation presentation, SlotSequenceAnimationProfile profile, SlotSequenceSample entry, long timeUs)
-    {
-        var line = segment.Lines[entry.LineIndex];
-        int sourceIndex = LyricDisplaySegmentResolver.IndexOf(branch, line.Id);
-        string containerId = segment.ContainerId(snapshot.LyricPresentation.FindProgram(branch.Id)!);
-        string slotNodeId = snapshot.LyricPresentation.FindNode(containerId)!.Layout!.SlotIds[entry.SlotIndex];
-        return CreateSample(snapshot, branch, LyricSampler.SampleLine(line, timeUs, sourceIndex)) with
-        {
-            SlotId = profile.Slots[entry.SlotIndex].Id, Placement = SceneDefinitionBuilder.SlotTextPlacement(profile.Slots[entry.SlotIndex].Placement),
-            ParentNodeId = slotNodeId, DisplayContainerId = containerId, Presentation = presentation, DisplayClipId = segment.Clip?.Id,
-            BindingId = BindingId(snapshot.LyricPresentation.FindProgram(branch.Id)!, segment, slotNodeId, line.Id),
-        };
-    }
 }

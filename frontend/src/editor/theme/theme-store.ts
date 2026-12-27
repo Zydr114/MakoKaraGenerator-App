@@ -2,7 +2,9 @@
 // 算好的变量写到 <html> 上；同时缓存两套变量串，index.html 的内联脚本在 React 启动前先写上，首帧不闪。
 
 import { ObservableValue } from '../../client';
-import { DEFAULT_SEED, buildScheme, normalizeSeed, schemeCss } from './scheme';
+import { normalizeSeed, schemeCss } from './colors';
+import { buildScheme } from './scheme';
+import { palette } from './skin';
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
 
@@ -17,7 +19,7 @@ export interface ThemeState extends ThemePrefs {
   dark: boolean;
 }
 
-export const DEFAULT_THEME: ThemePrefs = { mode: 'auto', seed: DEFAULT_SEED, vivid: false };
+export const DEFAULT_THEME: ThemePrefs = { mode: 'auto', seed: palette.defaultSeed, vivid: false };
 export const THEME_STORAGE_KEY = 'mako.theme';
 /** 首帧缓存：{ key, light, dark }，每次应用主题时更新。index.html 的内联脚本按明暗取其中一份。 */
 export const THEME_CACHE_KEY = 'mako.theme-cache';

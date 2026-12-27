@@ -2,7 +2,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
-import { DEFAULT_SEED, STANDARD_ROLES, buildScheme, createScheme, normalizeSeed, schemeCss } from '../../src/editor/theme/scheme';
+import { COLOR_ROLES, normalizeSeed, schemeCss } from '../../src/editor/theme/colors';
+import { buildScheme, schemeSwatches } from '../../src/editor/theme/scheme';
+import { SKIN_ID, palette } from '../../src/editor/theme/skin';
+import { DEFAULT_SEED, STANDARD_ROLES, createScheme, md3Palette } from '../../src/editor/theme/skins/md3/scheme';
 import { DEFAULT_THEME, THEME_CACHE_KEY, THEME_CACHE_VERSION, THEME_STORAGE_KEY, ThemeStore, parseThemePrefs } from '../../src/editor/theme/theme-store';
 
 const CODE_ROLES = [
@@ -22,6 +25,21 @@ const GETTER: Record<string, string> = { 'surface-low': 'surfaceContainerLow', '
 const camel = (role: string) => GETTER[role] ?? role.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
 
 describe('配色', () => {
+  it('当前风格显式选择 MD3，预设与自定义色样覆盖整套语义角色', () => {
+    expect(SKIN_ID).toBe('md3');
+    expect(palette).toBe(md3Palette);
+    expect(DEFAULT_THEME.seed).toBe(palette.defaultSeed);
+    const seed = '#123456';
+    const dots = schemeSwatches({ seed, dark: true, vivid: false });
+    expect([...dots.keys()]).toEqual([...palette.presets.map(([hex]) => hex), seed]);
+    for (const [hex, swatch] of dots) {
+      const roles = buildScheme({ seed: hex, dark: true, vivid: false });
+      expect(Object.keys(roles).sort()).toEqual([...COLOR_ROLES].sort());
+      for (const role of COLOR_ROLES) expect(roles[role], role).toMatch(HEX_COLOR);
+      expect(swatch).toEqual({ '--a': roles.primary, '--b': roles['secondary-container'], '--c': roles.tertiary });
+    }
+  });
+
   it('标志蓝的标准角色与 material-color-utilities 一致', () => {
     for (const dark of [false, true]) {
       for (const vivid of [false, true]) {

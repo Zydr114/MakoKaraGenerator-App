@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { timingKeyLabels } from '../lyrics/timing-keymap';
 import { loadTimingPreferences, type TimingActionId } from '../phonetics/timing-preferences';
 import { marketSourcesStore } from '../market/market-sources';
 import { errorText } from '../session/editor-session';
-import { buildScheme, DEFAULT_SEED, normalizeSeed } from '../theme/scheme';
+import { normalizeSeed, type ColorRole } from '../theme/colors';
+import { schemeSwatches } from '../theme/scheme';
+import { palette } from '../theme/skin';
 import { logoIcon } from '../theme/logo/logo';
 import { themeStore, type ThemeMode } from '../theme/theme-store';
 import { Button, IconButton } from '../ui/Button';
@@ -19,17 +21,6 @@ import { Tabs } from '../ui/Tabs';
 import { cls } from '../ui/cls';
 import { Note } from '../workspace/panel';
 import './shell.css';
-
-/** 主题色色板：第一个是从标志取的默认色，其余取自标志的另外几种颜色，再加绿、橙。 */
-const SEEDS: readonly (readonly [hex: string, name: string])[] = [
-  [DEFAULT_SEED, '标志蓝'],
-  ['#9D41FF', '标志紫'],
-  ['#02C8E8', '标志青'],
-  ['#F03FA8', '标志粉'],
-  ['#F2B705', '标志黄'],
-  ['#3F9A52', '绿'],
-  ['#E8622C', '橙'],
-];
 
 const MODES = [
   { value: 'auto', label: '跟随系统', icon: 'brightness_auto' },
@@ -216,15 +207,8 @@ function AppearanceSettings() {
   const theme = themeStore();
   const state = useObservable(theme.state$);
   const { seed, dark, vivid } = state;
-  const preset = SEEDS.some(([hex]) => hex === seed);
-  // 每个色块按自己的种子画出主色、辅助色和第三色（同 Android 的壁纸取色），跟着当前明暗和强度。
-  const dots = useMemo(() => {
-    const dot = (hex: string) => {
-      const roles = buildScheme({ seed: hex, dark, vivid });
-      return { '--a': roles.primary, '--b': roles['secondary-container'], '--c': roles.tertiary } as CSSProperties;
-    };
-    return new Map([...SEEDS.map(([hex]) => [hex, dot(hex)] as const), [seed, dot(seed)]]);
-  }, [seed, dark, vivid]);
+  const preset = palette.presets.some(([hex]) => hex === seed);
+  const dots = useMemo(() => schemeSwatches({ seed, dark, vivid }), [seed, dark, vivid]);
 
   return (
     <>
@@ -245,9 +229,9 @@ function AppearanceSettings() {
           }}
           className="swatches"
         >
-          {SEEDS.map(([hex, name], i) => (
-            <ToggleButton key={hex} id={hex} aria-label={i === 0 ? `${name}（从标志取色，默认）` : name} className={cls('sw', i === 0 && 'logo')}>
-              {i === 0 && <img src={logoIcon} alt="" />}
+          {palette.presets.map(([hex, name]) => (
+            <ToggleButton key={hex} id={hex} aria-label={hex === palette.defaultSeed ? `${name}（从标志取色，默认）` : name} className={cls('sw', hex === palette.defaultSeed && 'logo')}>
+              {hex === palette.defaultSeed && <img src={logoIcon} alt="" />}
               <span className="swatch-dot" style={dots.get(hex)} />
             </ToggleButton>
           ))}
@@ -279,10 +263,10 @@ function AppearanceSettings() {
       <section className="sset">
         <h4>颜色用在哪里</h4>
         <div className="roles">
-          <Role color="var(--primary)" name="主色" use="主要操作、选中、焦点" />
-          <Role color="var(--secondary-container)" name="辅助色" use="选中的行、当前页、开关按钮" />
-          <Role color="var(--tertiary)" name="第三色" use="播放、播放头、逐字填充" />
-          <Role color="var(--stage)" name="幕后底色" use="预览和时间轴所在的区域" />
+          <Role role="primary" name="主色" use="主要操作、选中、焦点" />
+          <Role role="secondary-container" name="辅助色" use="选中的行、当前页、开关按钮" />
+          <Role role="tertiary" name="第三色" use="播放、播放头、逐字填充" />
+          <Role role="stage" name="幕后底色" use="预览和时间轴所在的区域" />
         </div>
         <p>渲染画面的颜色由样式模板决定，不随界面主题变化。</p>
       </section>
@@ -290,10 +274,10 @@ function AppearanceSettings() {
   );
 }
 
-function Role(props: { color: string; name: string; use: string }) {
+function Role(props: { role: ColorRole; name: string; use: string }) {
   return (
     <div>
-      <i style={{ background: props.color }} />
+      <i data-role={props.role} />
       <b>{props.name}</b>
       <span>{props.use}</span>
     </div>

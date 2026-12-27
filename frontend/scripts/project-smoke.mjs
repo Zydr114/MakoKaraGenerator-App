@@ -310,6 +310,10 @@ try {
   await ui.waitDialogClosed(page, '导出歌词文件');
 
   // 6. 导出页：修复入口、正式验证、导出 MP4 并下载、再导出一次后取消
+  const exportPoint = await ui.read(page, 'button', '导出视频', 'return __ui.point(el);');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: exportPoint.x, y: exportPoint.y });
+  await page.waitFor(`[...document.querySelectorAll('[role="tooltip"]')].some(t => t.textContent.includes('不会开始导出'))`, '顶栏提示先查看检查和设置');
+  check(await page.eval(`!!document.querySelector('.project-name') && !document.querySelector('.export-go')`), '悬停解释导出入口，保留编辑页');
   await shell.goto(page, '导出视频');
   await page.waitFor(`${check$('duration')} === 'block' && ${check$('timing')} === 'ok'`, '导出页：输出时长未定是阻断项', 30_000);
   check(await ui.read(page, 'button', '开始导出', 'return __ui.disabled(el);', { scope: '.export-go' }), '准备检查有阻断项时“开始导出”停用');

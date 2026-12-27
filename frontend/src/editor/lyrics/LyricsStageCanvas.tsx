@@ -969,6 +969,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     >
       {mode === 'timing' && (!props.repairing || audioPlaying || recovering || openBeat) && !hideCue && state.lines.length > 0 && (!state.summary?.isReadOnly || !audioPlaying) && (
         <TimingCue lines={state.lines} selection={state.selection} playing={audioPlaying} audition={audition} audio={audio}
+          staticLine={props.timing?.needsWordTimes === false}
           open={openBeat} recovering={recovering ?? null} hold={holdToClose} keys={props.keymapOverrides}
           offset={props.tagOffsetMs ?? 0} idle={props.pausedCue} onHide={() => changeCue(true)} />
       )}

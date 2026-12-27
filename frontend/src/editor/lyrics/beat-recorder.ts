@@ -18,6 +18,8 @@ export interface RecoveringState {
   target: LyricBeatTarget;
   readyAtUs: number;
   hasPrior: boolean;
+  /** 从本次撤回实际跳到的位置重新回听。前导关闭时不提供。 */
+  replayStartUs?: number;
 }
 
 type Playback = { state: { rate: number; playing?: boolean }; seek(us: number): void };
@@ -176,17 +178,18 @@ export class BeatRecorder {
       this.open = entry.prior;
       this.recovering = true;
       this.publish(this.open?.target ?? null);
+      this.replay = audio && lead > 0 ? Math.max(0, entry.start - Math.round(lead * 1000 * audio.state.rate)) : undefined;
       this.publishRecovering?.({
         target: entry.target,
         readyAtUs: entry.prior?.start ?? entry.start,
         hasPrior: !!entry.prior,
+        ...(this.replay !== undefined && { replayStartUs: this.replay }),
       });
       this.session.select(entry.selection);
-      this.replay = entry.start;
     });
     if (--this.rewinding === 0 && this.replay !== undefined) {
       if (audio && lead > 0) {
-        const start = Math.max(0, this.replay - Math.round(lead * 1000 * audio.state.rate));
+        const start = this.replay;
         audio.seek(start);
         if (audio.state.playing === false) {
           this.session.notify({ level: 'info', message: `已撤回一拍，回听起点 ${formatTime(start)}。` });

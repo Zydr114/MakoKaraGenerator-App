@@ -85,6 +85,7 @@ it('撤回时发布回听恢复状态，下一次落拍或 clear 时清空，并
   expect(publishRecovering).toHaveBeenLastCalledWith({
     target: { branchId: 'b', lineId: 'l', tokenId: '爱' },
     readyAtUs: 2e6,
+    replayStartUs: 3.5e6,
     hasPrior: true,
   });
 
@@ -98,6 +99,7 @@ it('撤回时发布回听恢复状态，下一次落拍或 clear 时清空，并
   expect(publishRecovering).toHaveBeenLastCalledWith({
     target: { branchId: 'b', lineId: 'l', tokenId: '我' },
     readyAtUs: 2e6,
+    replayStartUs: .5e6,
     hasPrior: false,
   });
 
@@ -182,4 +184,12 @@ it('收尾提示以成功回执为准，撤回和外部修订会使它失效', a
   rejected.recorder.tap('close', 1500);
   await rejected.undo();
   expect(rejected.finished).not.toHaveBeenCalledWith('l');
+});
+
+it('关闭前导时不移动播放头，也不提供不存在的回听点', async () => {
+  const { recorder, audio, publishRecovering } = fixture();
+  recorder.tap('strike', 1e6);
+  await recorder.undo(audio, 0);
+  expect(audio.seek).not.toHaveBeenCalled();
+  expect(publishRecovering.mock.calls.at(-1)?.[0]).not.toHaveProperty('replayStartUs');
 });

@@ -1,13 +1,15 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { LyricBeatTarget } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import type { EditorLine, Selection } from '../model/lyrics';
 import { applyTagOffsetUs, type TimingPreferences } from '../phonetics/timing-preferences';
-import { IconButton } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 import type { RecoveringState } from './beat-recorder';
 import { resolveBeatStep, sameBeatTarget, timingKeyLabels, type BeatItem } from './timing-keymap';
 
 type Keys = TimingPreferences['keymapOverrides'];
+const idle = () => () => {};
+const zero = () => 0;
 
 function beatName(beat: BeatItem) {
   return beat.segmentCount > 1
@@ -21,6 +23,11 @@ function RecoveryCue({ audio, playing, recovering, strike, play, offset, name }:
   strike: string; play: string; offset: number; name: string;
 }) {
   const banner = useRef<HTMLSpanElement>(null);
+  const start = recovering.replayStartUs;
+  // 暂停后手动拖动播放头也能重新定位。不订阅逐帧时钟。
+  const resets = !playing && start !== undefined ? audio?.timelineReset$ : undefined;
+  useSyncExternalStore(resets?.subscribe ?? idle, resets?.get ?? zero);
+  const moved = !playing && audio && start !== undefined && Math.abs(audio.playheadUs() - start) > 1_000;
   useEffect(() => {
     if (!audio || !playing) return;
     let frame = 0;
@@ -41,7 +48,13 @@ function RecoveryCue({ audio, playing, recovering, strike, play, offset, name }:
   }, [audio, playing, recovering, offset, strike, name]);
   return <span className="sf-live-pill is-recovering" role="status">
     <span className="sf-recover-dot" aria-hidden />
-    <span ref={banner} key={String(playing)}>{playing ? '回听中…' : `已撤回一拍，按 ${play} 回听后补打「${name}」`}</span>
+    <span ref={banner} key={String(playing)}>{playing ? '回听中…' : moved || start === undefined
+      ? `待补打「${name}」 · 按 ${play} 继续播放` : `已撤回一拍，按 ${play} 回听后补打「${name}」`}</span>
+    {moved && <Button size="sm" variant="tonal" icon="play_arrow" onPress={() => {
+      if (audio.playing) return;
+      audio.seek(start);
+      void audio.play();
+    }}>从回听点重播</Button>}
   </span>;
 }
 
@@ -53,6 +66,7 @@ export function TimingCue(props: {
   recovering: RecoveringState | null;
   playing: boolean;
   audition?: boolean;
+  staticLine?: boolean;
   audio: AudioController | null;
   keys: Keys | undefined;
   offset: number;
@@ -64,7 +78,7 @@ export function TimingCue(props: {
   const strike = timingKeyLabels('strikeBeat', keys).join(' 或 ');
   const play = timingKeyLabels('togglePlay', keys).join(' 或 ');
   const close = timingKeyLabels('closeBeat', keys).join(' 或 ');
-  const { current } = resolveBeatStep(props.lines, props.selection);
+  const { current, next } = resolveBeatStep(props.lines, props.selection);
   const live = open && resolveBeatStep(props.lines, open).current;
   let cue: ReactNode;
   if (recovering) {
@@ -83,6 +97,13 @@ export function TimingCue(props: {
     cue = <span className="sf-live-pill" role="status">正在回放这一句 · 按 <kbd>{play}</kbd> 暂停</span>;
   } else if (!playing && props.idle) {
     cue = props.idle;
+  } else if (playing && props.staticLine) {
+    cue = <span className="sf-live-pill">静态显示 · 按 <kbd>{play}</kbd> 暂停</span>;
+  } else if (playing && current && current.startUs !== undefined && current.endUs !== undefined && current.endUs > current.startUs) {
+    cue = <span className="sf-live-pill">
+      <span>{!next && '末拍'}「{current.text}」已有时间，<kbd>{strike}</kbd> 会重打这一拍</span>
+      <span>按 <kbd>{play}</kbd> 暂停</span>
+    </span>;
   } else if (current && audio) {
     cue = <span className="sf-live-pill">
       {!playing && <span><kbd>{play}</kbd> 播放，</span>}

@@ -16,7 +16,7 @@ const lines: EditorLine[] = [
   ] },
   { id: '2', branchId: 'b', text: '星', tokens: [{ id: 'u', lineId: '2', text: '星' }], ruby: [] },
 ];
-const audio = { keyTimeUs: () => 1_025_000, audibleRate: 1, state: { rate: 1 } } as unknown as AudioController;
+const audio = { playheadUs: () => 0, keyTimeUs: () => 1_025_000, audibleRate: 1, state: { rate: 1 } } as unknown as AudioController;
 const defaults = {
   lines, audio, selection: { ...target, segmentId: '0' }, open: null, recovering: null, playing: false,
   keys: { strikeBeat: ['KeyD', 'f'], closeBeat: ['s'], togglePlay: ['p'] },
@@ -45,7 +45,7 @@ it('收尾提示属于唱到的这一句，光标已经移到下一句也不改�
 });
 it('撤回覆盖正在记录的状态，使用补偿后的时间判定能否补打', () => {
   const props = { open: { ...target, segmentId: '0' }, selection: { ...target, segmentId: '1' },
-    recovering: { target: { ...target, segmentId: '1' }, hasPrior: true, readyAtUs: 1_000_000 } };
+    recovering: { target: { ...target, segmentId: '1' }, hasPrior: true, readyAtUs: 1_000_000, replayStartUs: 0 } };
   expect(show(props)).toContain('按 P 回听后补打「か」');
   const waiting = show({ ...props, playing: true, offset: 35 });
   expect(waiting).toContain('等上一拍开始');
@@ -90,4 +90,32 @@ it('静态来源有整句时间就能预览，不建议重新跟打', () => {
   expect(host.textContent).toContain('静态显示');
   expect(host.textContent).toContain('看第 2 句成片');
   expect(host.textContent).not.toContain('跟打');
+});
+
+it('末拍已有时间或静态轨播放时不引导继续打拍，仍显示改键后的后果', () => {
+  const timed = { ...lines[1]!, tokens: [{ ...lines[1]!.tokens[0]!, startUs: 5, endUs: 10 }] };
+  const props = { lines: [timed], selection: { lineId: '2', tokenId: 'u' }, playing: true };
+  expect(show(props)).toContain('末拍「星」已有时间，D 或 F 会重打这一拍');
+  expect(show(props)).not.toContain('听到');
+  expect(show({ ...props, staticLine: true })).toContain('静态显示');
+  expect(show({ ...props, staticLine: true })).not.toContain('重打');
+});
+
+it('错过回听窗口再暂停后空格继续，显式重播才回到此前起点', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  cleanups.push(() => { act(() => root.unmount()); host.remove(); });
+  const seek = vi.fn(), play = vi.fn();
+  const clock = { ...audio, playheadUs: () => 5e6, seek, play } as unknown as AudioController;
+  const recovering = { target, hasPrior: true, readyAtUs: 2e6, replayStartUs: 0 };
+  act(() => root.render(<TimingCue {...defaults} audio={clock} recovering={recovering} />));
+  expect(host.textContent).toContain('按 P 继续播放');
+  expect(host.textContent).not.toContain('按 P 回听');
+  expect(seek).not.toHaveBeenCalled();
+  const retry = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('从回听点重播'));
+  expect(retry).toBeDefined();
+  act(() => retry!.click());
+  expect(seek).toHaveBeenCalledExactlyOnceWith(0);
+  expect(play).toHaveBeenCalledOnce();
 });

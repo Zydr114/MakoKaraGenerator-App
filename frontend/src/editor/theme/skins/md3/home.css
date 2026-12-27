@@ -61,12 +61,12 @@
   font-weight: var(--fw-semibold);
 }
 .home-open > .btn:first-child {
-  border-start-end-radius: 4px;
-  border-end-end-radius: 4px;
+  border-start-end-radius: var(--radius-key);
+  border-end-end-radius: var(--radius-key);
 }
 .home-open > .btn:last-child {
-  border-start-start-radius: 4px;
-  border-end-start-radius: 4px;
+  border-start-start-radius: var(--radius-key);
+  border-end-start-radius: var(--radius-key);
 }
 
 .home-busy {
@@ -99,7 +99,7 @@
   box-shadow: var(--focus-ring-inset);
 }
 .session-icon {
-  border-radius: 10px;
+  border-radius: var(--radius-tile);
   background: var(--surface-high);
   color: var(--primary);
 }
@@ -148,7 +148,7 @@
   box-shadow: var(--focus-ring-inset);
 }
 .home-row-icon {
-  border-radius: 10px;
+  border-radius: var(--radius-tile);
   background: var(--surface-high);
   color: var(--primary);
 }
@@ -196,7 +196,7 @@
   scrollbar-color: var(--outline-variant) transparent;
 }
 .detail-frame {
-  border-radius: 10px;
+  border-radius: var(--radius-tile);
   background: var(--stage-high);
 }
 .detail-frame img {

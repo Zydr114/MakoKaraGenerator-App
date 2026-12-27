@@ -2,7 +2,7 @@
 
 .transport .play {
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--tertiary);
   color: var(--on-tertiary);
   outline: none;
@@ -33,7 +33,7 @@
 }
 .transport-rate-step {
   border: 1px solid var(--stage-line);
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--stage-ink2);
   font-size: var(--fs-lg);
@@ -66,7 +66,7 @@
 
 .transport-pitch-button {
   border: 1px solid var(--stage-line);
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--stage-ink2);
   font: inherit;
@@ -141,7 +141,7 @@
 
 .timeline-branch-toggle {
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-key);
   background: transparent;
   color: var(--stage-ink2);
 }
@@ -228,7 +228,7 @@
   outline: none;
 }
 .splitter::after {
-  border-radius: 1px;
+  border-radius: var(--radius-line);
   background: transparent;
   transition: background-color var(--dur-base);
 }

@@ -22,7 +22,7 @@
   background: var(--dialog-field);
 }
 .background-thumb {
-  border-radius: 10px;
+  border-radius: var(--radius-tile);
   background: var(--surface-high);
 }
 .background-thumb.placeholder {

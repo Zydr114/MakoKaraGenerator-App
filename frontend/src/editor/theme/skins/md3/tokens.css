@@ -13,6 +13,9 @@
   --button-padding-lg: 20px;
   --button-padding-text: 10px;
   --button-padding-text-sm: 8px;
+  --target-min: 24px;
+
+  /* 圆角按用途分开，改变导航或按钮时不连带改变滑轨与色块。 */
   --radius-button: 999px;
   --radius-tab: 999px;
   --radius-chip: 999px;
@@ -20,12 +23,23 @@
   --radius-segment: 999px;
   --radius-tree: 999px;
   --radius-track: 999px;
-  --target-min: 24px;
   --radius-panel: 16px;
   --radius-row: 12px;
   --radius-field: 8px;
   --radius-tag: 6px;
   --radius-dialog: 28px;
+  --radius-dialog-inner: 20px;
+  --radius-popover: 14px;
+  --radius-tile: 10px;
+  --radius-switch: 10px;
+  --radius-compact: 6px;
+  --radius-chip-sm: 5px;
+  --radius-check: 4px;
+  --radius-key: 4px;
+  --radius-swatch: 4px;
+  --radius-mark: 3px;
+  --radius-bar: 2px;
+  --radius-line: 1px;
 
   /* 6 档语义字号阶梯（11 / 12 / 13 / 14 / 16 / 20） */
   --fs-xs: 11px;
@@ -66,6 +80,17 @@
   --dur-fast: 80ms;
   --dur-base: 120ms;
   --dur-slow: 180ms;
+  --dur-pop-exit: 90ms;
+  --dur-tooltip: 100ms;
+  --dur-overlay: 150ms;
+  --dur-dialog: 200ms;
+  --dur-sheet: 220ms;
+  --dur-stage-pulse: 0.65s;
+  --dur-status-pulse: 1.2s;
+  --dur-spinner: 1s;
+  --dur-progress: 1.4s;
+  --dur-progress-reduced: 3s;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
 
   --scrim: rgba(0, 0, 0, 0.32);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.1);

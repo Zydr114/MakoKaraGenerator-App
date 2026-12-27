@@ -1,5 +1,5 @@
 .repair-bar {
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
   color: var(--on-surface);
   font-size: var(--fs-sm);
@@ -25,7 +25,7 @@
 .performer-roster p { color: var(--on-surface-variant); }
 .performer-manager { border-top: 1px solid var(--outline-variant); }
 .performer-manager > summary { color: var(--on-surface-variant); font-size: var(--fs-sm); }
-.performer-manager > summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 2px; }
+.performer-manager > summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-bar); }
 .performer-swatch { border: 1px solid var(--outline-variant); border-radius: 50%; }
 .performer-row .performer-number { color: var(--on-surface-variant); }
 .performer-popover .color-picker-trigger { border-radius: 50%; }
@@ -44,7 +44,7 @@
   border-inline-end: 1px solid var(--outline-variant);
 }
 .performer-choices button {
-  border-radius: 8px;
+  border-radius: var(--radius-field);
   border: 1px solid var(--outline-variant);
   background: var(--panel);
   color: inherit;
@@ -63,13 +63,13 @@
 .performer-choices kbd { color: var(--on-surface-variant); font: var(--fs-xs) var(--font-mono); }
 
 .metadata-body { border: 0; }
-.metadata-block { border-radius: 12px; background: var(--surface-low); }
+.metadata-block { border-radius: var(--radius-row); background: var(--surface-low); }
 .metadata-heading .field { background: transparent; font-size: var(--fs); font-weight: var(--fw-semibold); }
 .metadata-time small, .metadata-help { color: var(--on-surface-variant); font-size: var(--fs-xs); line-height: 1.4; }
 .metadata-time small { font-variant-numeric: tabular-nums; }
 .metadata-number { font-size: var(--fs-sm); color: var(--on-surface-variant); }
-.metadata-number input { border: 0; border-radius: 6px; font: inherit; background: var(--field); color: var(--on-surface); }
-.metadata-tokens span { border-radius: 6px; font-size: var(--fs-sm); color: var(--on-secondary-container); background: var(--secondary-container); }
+.metadata-number input { border: 0; border-radius: var(--radius-compact); font: inherit; background: var(--field); color: var(--on-surface); }
+.metadata-tokens span { border-radius: var(--radius-tag); font-size: var(--fs-sm); color: var(--on-secondary-container); background: var(--secondary-container); }
 
 /* 歌词页（Phase 3 重构）：左栏行列表、时间输入框与管理来源／翻译关联／重切／导入报告对话框，以及动态歌词画布。 */
 
@@ -122,7 +122,7 @@
 .ll-performer > span:not(.performer-dots) { font-size: var(--fs-title); line-height: 1; }
 .editing-list .bulk-bar { background: var(--surface-low); color: var(--on-surface-variant); }
 .ll-check {
-  border-radius: 4px;
+  border-radius: var(--radius-check);
   box-shadow: inset 0 0 0 2px var(--outline);
 }
 .ll-check.on {
@@ -684,7 +684,7 @@
 
 .slg-edit-btn {
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: var(--stage-ink2);
   opacity: 0.45;
@@ -710,7 +710,7 @@
 
 .stage-tok {
   --wipe: 0%;
-  border-radius: 10px;
+  border-radius: var(--radius-tile);
   transition: background-color var(--dur-fast) ease;
 }
 .stage-tok.is-latin .st-base { letter-spacing: 0; }
@@ -821,7 +821,7 @@
 
 .st-rseg {
   --wipe: 0%;
-  border-radius: 4px;
+  border-radius: var(--radius-key);
   color: transparent;
   background: linear-gradient(to right, var(--wipe-on) var(--wipe), var(--stage-ink) var(--wipe));
   background-clip: text;
@@ -950,7 +950,7 @@
 .st-dot.dot-live {
   color: var(--error);
   font-size: var(--fs);
-  animation: stage-pulse 0.65s ease-in-out infinite alternate;
+  animation: stage-pulse var(--dur-stage-pulse) ease-in-out infinite alternate;
 }
 
 @keyframes stage-pulse {
@@ -965,7 +965,7 @@
 }
 
 .stage-ghost {
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   color: var(--stage-ink2);
   opacity: 0.62;
   font-size: var(--fs-lg);
@@ -979,7 +979,7 @@
 }
 
 .sg-tag {
-  border-radius: 4px;
+  border-radius: var(--radius-key);
   background: color-mix(in srgb, var(--stage-line) 75%, transparent);
   color: var(--stage-ink2);
   font-size: var(--fs-xs);
@@ -1057,7 +1057,7 @@
 .sf-live-dot {
   border-radius: 50%;
   background: var(--error);
-  animation: stage-pulse 0.65s ease-in-out infinite alternate;
+  animation: stage-pulse var(--dur-stage-pulse) ease-in-out infinite alternate;
 }
 
 .sf-live-pill b {
@@ -1071,7 +1071,7 @@
 }
 
 .sf-hints kbd {
-  border-radius: 4px;
+  border-radius: var(--radius-key);
   background: color-mix(in srgb, var(--stage-line) 75%, transparent);
   color: var(--stage-ink);
   font: var(--fw-semibold) var(--fs-xs) / var(--lh-tight) var(--font-mono);
@@ -1079,7 +1079,7 @@
 
 /* ── F2 原地悬浮注音框 ──────────────────────────────────────────── */
 .ruby-inline-popover {
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   background: var(--dialog, var(--panel));
   color: var(--on-surface);
   box-shadow: var(--shadow);
@@ -1108,14 +1108,14 @@
 }
 
 .rip-preview-kana {
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: var(--primary-container);
   color: var(--on-primary-container);
   font: var(--fw-semibold) var(--fs) var(--font-ja);
 }
 
 .rip-chip {
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: var(--surface-high);
   color: var(--on-surface);
   font: var(--fs) var(--font-ja);
@@ -1175,7 +1175,7 @@
 }
 
 .qe-diff-item {
-  border-radius: 8px;
+  border-radius: var(--radius-field);
   background: var(--panel);
   border-left: 3px solid var(--outline);
   font-size: var(--fs);
@@ -1260,7 +1260,7 @@
 }
 
 .dict-user-row {
-  border-radius: 8px;
+  border-radius: var(--radius-field);
 }
 
 .dict-user-row + .dict-user-row {
@@ -1272,7 +1272,7 @@
 }
 
 .dict-seg-chip {
-  border-radius: 5px;
+  border-radius: var(--radius-chip-sm);
   background: var(--panel);
   font: var(--fs) var(--font-ja);
 }
@@ -1288,13 +1288,13 @@
   }
 }
 .slg-mark { color: var(--primary); }
-.slg-heading .slg-performer { border-radius: 12px; }
+.slg-heading .slg-performer { border-radius: var(--radius-row); }
 .slg-performer:hover:not(:disabled) { background-image: var(--hover); }
 .slg-performer:disabled { opacity: var(--disabled-opacity); }
 .slg-unassigned { color: var(--stage-ink3); opacity: .28; }
 .stage-line:hover .slg-unassigned, .slg-performer:focus-visible .slg-unassigned { opacity: 1; }
 .stage-performer-stripe {
-  border-radius: 2px;
+  border-radius: var(--radius-bar);
 }
 .stage-performer-stripe[data-empty=true] {
   background: repeating-linear-gradient(to right, var(--outline) 0 3px, transparent 3px 5px);
@@ -1307,24 +1307,24 @@
   opacity: 1;
   transition: none;
   border-bottom: 1px solid var(--stage-line);
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
 }
 .mode-edit .stage-line:hover { background-image: var(--hover); }
 .mode-edit .stage-line.is-marked { background-color: var(--primary-container); color: var(--on-primary-container); }
 .mode-edit .slg-edit-btn:focus-visible { opacity: 1; }
-.mode-edit .stage-tok { border-radius: 5px; }
+.mode-edit .stage-tok { border-radius: var(--radius-chip-sm); }
 .mode-edit .stage-line .stage-tok :is(.st-base, .st-rseg) { background: none; color: inherit; }
 .mode-edit .st-ruby { color: var(--stage-ink2); }
 .stage-cue .sf-live-pill {
   font-size: var(--fs-lg);
-  border-radius: 20px;
+  border-radius: var(--radius-dialog-inner);
 }
 .stage-cue kbd {
   font: var(--fw-semibold) var(--fs) var(--font);
   background: var(--stage-high);
   color: var(--stage-ink);
   border: 1px solid var(--stage-line);
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
 }
 .stage-cue .sf-live-pill > b, .stage-cue b {
   font-size: var(--fs-lg);

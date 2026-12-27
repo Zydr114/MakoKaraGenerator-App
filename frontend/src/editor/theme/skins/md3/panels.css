@@ -18,7 +18,7 @@
 
 /* 侧栏下部的一块浅底（编排页的歌词分配、外观页的编排对象） */
 .sect {
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--surface-low);
 }
 .sect > header h4 {
@@ -42,7 +42,7 @@
   font: inherit;
 }
 .stage-canvas .preview-frame {
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: var(--stage-high);
 }
 .stage-canvas .preview-overlay {
@@ -108,7 +108,7 @@
   font-variant-numeric: tabular-nums;
 }
 .preview-frame {
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: var(--stage-high);
 }
 .preview-overlay {

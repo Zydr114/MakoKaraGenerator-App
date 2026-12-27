@@ -199,7 +199,7 @@
   box-shadow: var(--focus-ring);
 }
 .color-input .color-picker-trigger {
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
 }
 .color-picker-swatch {
@@ -217,7 +217,7 @@
   opacity: var(--disabled-opacity);
 }
 .color-input .color-picker-trigger .color-picker-swatch {
-  border-radius: 4px;
+  border-radius: var(--radius-swatch);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
 }
 .file-name {
@@ -284,10 +284,10 @@
   outline: none;
 }
 .popover[data-entering] {
-  animation: pop-in 120ms ease-out;
+  animation: pop-in var(--dur-base) ease-out;
 }
 .popover[data-exiting] {
-  animation: pop-in 90ms ease-in reverse;
+  animation: pop-in var(--dur-pop-exit) ease-in reverse;
 }
 .popover.color-popover {
   border: 1px solid var(--control-border);
@@ -439,7 +439,7 @@
   width: 36px;
   height: 20px;
   flex: none;
-  border-radius: 10px;
+  border-radius: var(--radius-switch);
   background: var(--surface-highest);
   box-shadow: inset 0 0 0 2px var(--outline);
   transition: background-color var(--dur-base);
@@ -502,7 +502,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-check);
   box-shadow: inset 0 0 0 2px var(--on-surface-variant);
 }
 .checkbox-btn:is([data-selected], [data-indeterminate]) .box {
@@ -517,7 +517,7 @@
 .checkbox .box .dash {
   width: 10px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--radius-line);
   background: currentColor;
 }
 .radio-group > .lbl {
@@ -587,7 +587,7 @@
   position: absolute;
   top: calc((var(--target-min) - 4px) / 2);
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-bar);
 }
 .slider-rail::before {
   left: 0;
@@ -603,7 +603,7 @@
   top: 50%;
   width: 4px;
   height: 18px;
-  border-radius: 2px;
+  border-radius: var(--radius-bar);
   background: var(--accent);
 }
 .slider-thumb::before {
@@ -641,7 +641,7 @@
   box-shadow: var(--focus-ring-inset);
 }
 .tab .badge {
-  border-radius: 8px;
+  border-radius: var(--radius-field);
   background: var(--surface-high);
   color: var(--on-surface-variant);
   font-size: var(--fs-xs);
@@ -654,7 +654,7 @@
   color: var(--primary);
 }
 .tab-list.line .tab[data-selected]::after {
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--radius-mark) var(--radius-mark) 0 0;
   background: var(--primary);
 }
 .tab-list.pill .tab {
@@ -709,7 +709,7 @@
   bottom: 0;
   right: 0;
   left: min(100%, calc(var(--v) + 4px));
-  border-radius: 2px;
+  border-radius: var(--radius-bar);
   background: var(--sel);
 }
 .progress-fill {
@@ -718,7 +718,7 @@
   bottom: 0;
   left: 0;
   width: max(0px, var(--v));
-  border-radius: 2px;
+  border-radius: var(--radius-bar);
   background: var(--accent);
 }
 .progress.indeterminate .progress-track::after {
@@ -730,7 +730,7 @@
   box-shadow:
     -4px 0 0 var(--panel),
     4px 0 0 var(--panel);
-  animation: progress-slide 1.4s ease-in-out infinite;
+  animation: progress-slide var(--dur-progress) ease-in-out infinite;
 }
 @keyframes progress-slide {
   from {
@@ -750,7 +750,7 @@
 .spinner svg {
   width: 100%;
   height: 100%;
-  animation: spin 1s linear infinite;
+  animation: spin var(--dur-spinner) linear infinite;
 }
 .spinner circle {
   fill: none;
@@ -778,7 +778,7 @@
   font: var(--fs-sm) / var(--lh-normal) var(--font);
 }
 .tooltip[data-entering] {
-  animation: fade-in 100ms ease-out;
+  animation: fade-in var(--dur-tooltip) ease-out;
 }
 @keyframes fade-in {
   from {
@@ -792,6 +792,6 @@
     animation: none !important;
   }
   .progress.indeterminate .progress-fill {
-    animation-duration: 3s;
+    animation-duration: var(--dur-progress-reduced);
   }
 }

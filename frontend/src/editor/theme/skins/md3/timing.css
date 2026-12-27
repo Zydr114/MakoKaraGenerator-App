@@ -11,11 +11,11 @@
 }
 
 .pp-popover[data-entering] {
-  animation: pop-in 120ms ease-out;
+  animation: pop-in var(--dur-base) ease-out;
 }
 
 .pp-popover[data-exiting] {
-  animation: pop-in 90ms ease-in reverse;
+  animation: pop-in var(--dur-pop-exit) ease-in reverse;
 }
 
 .pp-dialog {
@@ -149,7 +149,7 @@
 }
 
 .pp-chip {
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: var(--surface-high);
   border: 1px solid var(--outline-variant);
   font-size: var(--fs-sm);
@@ -188,7 +188,7 @@
 }
 
 .pp-cand-dot.is-confirm {
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   background: color-mix(in srgb, var(--warn) 18%, transparent);
   font-size: var(--fs-sm);
   color: var(--warn);
@@ -197,7 +197,7 @@
 }
 
 .pp-preview-candidates {
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: var(--surface-high);
   border: 1px solid var(--line);
   font-size: var(--fs-xs);
@@ -217,7 +217,7 @@
 }
 
 .pp-ruby-beat {
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
@@ -229,7 +229,7 @@
 .pp-boundary-badge {
   font-size: var(--fs-xs);
   line-height: 1.15;
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
 }

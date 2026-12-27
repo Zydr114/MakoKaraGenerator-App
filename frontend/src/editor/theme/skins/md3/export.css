@@ -244,8 +244,8 @@
   font-weight: var(--fw-medium);
 }
 .export-meter {
-  border-radius: 8px;
-  background: var(--surface-container-high, var(--surface-low));
+  border-radius: var(--radius-field);
+  background: var(--surface-low);
 }
 .export-meter i {
   background: var(--primary);
@@ -287,7 +287,7 @@
 }
 .audio-tag {
   border: 1px solid var(--outline-variant);
-  border-radius: 8px;
+  border-radius: var(--radius-field);
   color: var(--on-surface-variant);
   font-size: var(--fs-sm);
 }
@@ -364,7 +364,7 @@
 }
 .audio-axis-btn {
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: transparent;
   color: inherit;
   font: inherit;

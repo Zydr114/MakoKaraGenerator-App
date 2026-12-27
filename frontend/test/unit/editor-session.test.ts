@@ -580,6 +580,32 @@ describe('EditorSession', () => {
     expect(await session.applyEdits([])).toEqual({ applied: 0, batches: 0, total: 0 });
   });
 
+  it('只记录成功且连续的按字数估算，普通同命令微调或失败后不追加来源', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const update = async (tokenId: string, estimate = true) => {
+      const target = { branchId: 'primary', lineId: 'l1', tokenId };
+      await session.command({ type: 'lyrics.setTokenTimes',
+        changes: [{ target, startUs: micros(0), endUs: micros(1000) }] }, { estimatedByLength: estimate });
+      await settle(session);
+    };
+    await update('t1');
+    await update('t2');
+    const last = session.state.estimates;
+    expect(last?.revision).toBe(session.latestRevision);
+    expect(last?.targets.map(t => t.tokenId)).toEqual(['t1', 't2']);
+    project.conflictNext = true;
+    await update('t3');
+    expect(session.state.estimates).toBe(last);
+    await update('t3', false);
+    expect(session.state.estimates?.revision).not.toBe(session.latestRevision);
+    await update('t4');
+    expect(session.state.estimates?.targets.map(t => t.tokenId)).toEqual(['t4']);
+  });
+
   it('只移除同一目标重试成功的旧拒绝提示，不清理其他操作的错误', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);

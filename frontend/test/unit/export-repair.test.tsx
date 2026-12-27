@@ -53,8 +53,8 @@ async function setup() {
   return { host, main, other, state$, audioState, playRange, store, press, selectBranch, onSelect, onEstimate, onEditRange, back };
 }
 
-it('只记本次连续估算，按用户要求逐字回听，修订改变或旧结果晚到均不再指向原位置', async () => {
-  const { main, state$, store, press, host, onSelect, playRange, audioState } = await setup();
+it('按用户要求逐字回听，遍历结束有反馈，修订改变后不再指向原位置', async () => {
+  const { main, state$, press, host, onSelect, playRange, audioState } = await setup();
   const token = (i: number) => ({ branchId: 'main', lineId: 'a', tokenId: 'a-t' + i });
   const advance = (n: number) => {
     const r = revision(String(n));
@@ -62,10 +62,11 @@ it('只记本次连续估算，按用户要求逐字回听，修订改变或旧�
     state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: r }, lines, linesByBranch: { main: lines } }));
     return r;
   };
-  act(() => {
-    store.recordEstimates(revision('0'), advance(1), [token(0)]);
-    store.recordEstimates(revision('1'), advance(2), [token(2)]);
-  });
+  const estimated = (n: number, ids: number[]) => {
+    const r = advance(n);
+    state$.update(s => ({ ...s, estimates: { revision: r, targets: ids.map(token) } }));
+  };
+  act(() => estimated(2, [0, 2]));
   expect(host.textContent).toContain('按字数估算了 2 处');
   expect(onSelect).not.toHaveBeenCalled();
   expect(playRange).not.toHaveBeenCalled();
@@ -76,12 +77,11 @@ it('只记本次连续估算，按用户要求逐字回听，修订改变或旧�
   act(() => audioState.set(false));
   press('试听「星」 2/2');
   expect(onSelect).toHaveBeenLastCalledWith({ lineId: 'a', tokenId: 'a-t2' });
-  act(() => {
-    advance(3);
-    store.recordEstimates(revision('1'), revision('2'), [token(1)]);
-  });
+  expect(host.textContent).toContain('已逐个定位 2 处估算');
+  expect(host.textContent).toContain('重新试听「云」 1/2');
+  act(() => { advance(3); });
   expect(host.textContent).not.toContain('估算');
-  act(() => store.recordEstimates(revision('3'), advance(4), [token(2)]));
+  act(() => estimated(4, [2]));
   expect(host.textContent).toContain('试听「星」 1/1');
 });
 

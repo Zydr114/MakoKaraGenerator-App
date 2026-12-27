@@ -59,7 +59,7 @@ export function App() {
   const audio = useProjectAudio(session);
   const orchestration = useProjectStore(session, createOrchestration);
   const exporter = useProjectStore(session, createExport);
-  const [repair, setRepair] = useState<{ store: ExportStore; initial: TimingSpot }>();
+  const [repair, setRepair] = useState<{ store: ExportStore; initial?: TimingSpot }>();
   useEffect(() => {
     if (page !== 'lyrics' || repair?.store !== exporter) setRepair(undefined);
   }, [page, exporter, repair]);
@@ -301,6 +301,22 @@ export function App() {
     }
     if (!exporter) return;
     const review = exporter.timingReview();
+    if (target.kind === 'estimates') {
+      const recent = session.state.estimates;
+      const first = recent?.targets[0];
+      if (!first || recent?.revision !== target.revision || review.status !== 'ready' ||
+          review.revision !== target.revision || review.spots.length ||
+          !session.linesOf(first.branchId).find(line => line.id === first.lineId)?.tokens.some(t => t.id === first.tokenId)) {
+        toast('歌词已变化，请按最新检查结果核对。');
+        return;
+      }
+      audio?.pause();
+      session.selectBranch(first.branchId);
+      session.select({ lineId: first.lineId, tokenId: first.tokenId });
+      setRepair({ store: exporter });
+      setPage('lyrics');
+      return;
+    }
     const spot = review.spots.find(s => sameTimingSpot(s, target));
     if (!spot) {
       toast('歌词问题已变化，请按最新检查结果选择。');

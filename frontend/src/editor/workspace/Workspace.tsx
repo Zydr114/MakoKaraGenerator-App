@@ -142,6 +142,7 @@ export function Workspace(props: {
     readModel: s.readModel,
     summaryName: s.summary.name,
     isReadOnly: s.summary.isReadOnly,
+    estimates: s.estimates?.revision === s.summary.projectRevision ? s.estimates : undefined,
   }));
   const docState = useMemo<EditorState>(() => {
     const baseSummary = session.state.summary;
@@ -791,7 +792,6 @@ export function Workspace(props: {
     [jumpToUnannotated, promptConflictOverwrite, runConfirmedConflictOverwrite, session],
   );
 
-  const repairStore = props.repair?.store;
   const handleFillMissingTimes = useCallback(async () => {
     if (!selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')) return;
     const { branchId, lines, summary } = session.state;
@@ -807,11 +807,11 @@ export function Workspace(props: {
       return;
     }
     const response = changes.length ? await session.command({ type: 'lyrics.setTokenTimes', changes }, {
+      estimatedByLength: true,
       guard: rev => rev === summary.projectRevision && session.state.branchId === branchId && session.state.selection?.lineId === selectedLine.id,
     }) : undefined;
     if (changes.length && !response?.changed) return;
     const revision = response?.projectRevision ?? summary.projectRevision;
-    if (response?.changed) repairStore?.recordEstimates(response.previousRevision, revision, changes.map(c => c.target));
     toast(estimateResultText(plan), first ? {
       label: '定位缺口',
       run: () => {
@@ -822,7 +822,7 @@ export function Workspace(props: {
         session.select({ lineId: selectedLine.id, tokenId: first.token.id });
       },
     } : response ? undoAction(session, revision) : undefined);
-  }, [selectedLine, session, repairStore]);
+  }, [selectedLine, session]);
 
   const handleClearLineTiming = useCallback(
     async (line: EditorLine, keepLineTime: boolean) => {
@@ -1258,6 +1258,8 @@ export function Workspace(props: {
               timing={lineTiming}
               onAddLyrics={setAdding}
               repairing={!!props.repair}
+              selectedEstimate={!!slice.estimates?.targets.some(t => t.branchId === slice.branchId &&
+                t.lineId === slice.selection?.lineId && t.tokenId === slice.selection.tokenId && !slice.selection.segmentId)}
               pausedCue={!props.repair && audio && (
                 <PausedCue state={state} session={session} audio={audio} keys={prefs.keymapOverrides} languages={languages}
                   finishedId={finishedId} needsWordTimes={needsWordTimes} onPhonetics={() => setOpenPhoneticsRequest(n => n + 1)} onSelect={select}

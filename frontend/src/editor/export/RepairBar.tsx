@@ -13,7 +13,7 @@ import './repair-bar.css';
 
 export interface RepairTask {
   store: ExportStore;
-  initial: TimingSpot;
+  initial?: TimingSpot;
   dismiss: () => void;
   back: () => void;
 }
@@ -52,13 +52,13 @@ export function RepairBar(props: RepairProps) {
 
 function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEstimate, onEditText, onEditRange, play, strike,
   heard, setHeard }: RepairProps & {
-    cursor: TimingSpot; setCursor: (spot: TimingSpot) => void;
+    cursor: TimingSpot | undefined; setCursor: (spot: TimingSpot) => void;
     heard: ReviewCursor | undefined; setHeard: (value: ReviewCursor) => void;
   }) {
   const { store } = task;
   const state = useObservable(session.state$);
   useObservableSelector(store.state$, value => value.policies);
-  const estimates = useObservableSelector(store.state$, value => value.estimates);
+  const { estimates } = state;
   const revision = state.summary.projectRevision;
   useEffect(() => {
     if (!state.syncing && !state.pendingCommands) void store.loadPolicies(revision);
@@ -72,7 +72,9 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
   const { problems, spots } = review;
   const targets = estimates?.revision === revision ? estimates.targets : undefined;
   if (!spots.length && targets?.length) {
-    const index = heard?.revision === revision ? heard.count % targets.length : 0;
+    const visited = heard?.revision === revision ? heard.count : 0;
+    const index = visited % targets.length;
+    const finished = visited > 0 && index === 0;
     const target = targets[index]!;
     const line = state.linesByBranch[target.branchId]?.find(l => l.id === target.lineId);
     const token = line?.tokens.find(t => t.id === target.tokenId);
@@ -82,22 +84,24 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
       const listen = audio?.state.status === 'ready' && token.startUs < audio.state.durationUs;
       return <>
         <span className="repair-message" role="status">
-          歌词问题已处理完。本次按字数估算了 {targets.length} 处，可逐个核对。保存后标为已修改。
+          {finished ? `已逐个定位 ${targets.length} 处估算，可从头核对。` : `歌词问题已处理完。本次按字数估算了 ${targets.length} 处，可逐个核对。`}
+          工程中记为「已修改」。
         </span>
         <Button size="sm" variant="outlined" onPress={() => {
-          if (audio?.playing || store.timingReview() !== review || store.state.estimates !== estimates) return;
+          if (audio?.playing || store.timingReview() !== review || session.state.estimates !== estimates) return;
           session.selectBranch(target.branchId);
           onSelect({ lineId: target.lineId, tokenId: target.tokenId });
           setHeard({ revision, count: index + 1 });
           if (listen) audio.playRange(Math.max(0, token.startUs - 300_000), token.endUs + 300_000);
-        }}>{listen ? '试听' : '定位'}「{label}」 {index + 1}/{targets.length}</Button>
+        }}>{finished && '重新'}{listen ? '试听' : '定位'}「{label}」 {index + 1}/{targets.length}</Button>
       </>;
     }
   }
   if (!spots.length) return <span className="repair-message" role="status">歌词问题已处理完。返回导出查看其余检查，设置已保留。</span>;
 
-  const current = spots.find(s => sameTimingSpot(s, cursor));
-  const next = nextTimingSpot(spots, cursor, state.branches ?? [], state.linesByBranch)!;
+  const anchor = cursor ?? spots[0]!;
+  const current = spots.find(s => sameTimingSpot(s, anchor));
+  const next = nextTimingSpot(spots, anchor, state.branches ?? [], state.linesByBranch)!;
   const last = !!current && spots.length === 1;
   const visit = (spot: TimingSpot) => {
     if (audio?.playing || store.timingReview() !== review) return;

@@ -135,6 +135,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   showNextBeatHint?: boolean;
   pausedCue?: React.ReactNode;
   repairing?: boolean;
+  selectedEstimate?: boolean;
   onAddLyrics?: (mode: 'paste' | 'import') => void;
   holdToClose?: boolean;
   keymapOverrides?: TimingPreferences['keymapOverrides'];
@@ -1177,7 +1178,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         audio={audio}
         line={selectedLine}
         lineNumber={selectedLineIndex + 1}
-        context={footerTarget}
+        context={footerTarget ?? (props.selectedEstimate ? '按字数估算' : undefined)}
         tokenId={state.selection?.tokenId}
         segmentId={state.selection?.segmentId}
         holdToClose={holdToClose}

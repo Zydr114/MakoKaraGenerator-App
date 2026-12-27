@@ -91,6 +91,18 @@ async function mount({ untimed = false, audio = true, lyrics = true, matrixAvail
 }
 
 describe('导出页', () => {
+  it('估算后可按当前修订重回核对，不触发验证或导出，后续修订不显示旧入口', async () => {
+    const { button, state$, start, onFix, container } = await mount();
+    const r = revision('3');
+    act(() => state$.update(s => ({ ...s, estimates: { revision: r,
+      targets: [{ branchId: 'main', lineId: 'l1', tokenId: 't1' }] } })));
+    expect(container.textContent).toContain('本次按字数估算了 1 处');
+    act(() => button('逐个核对估算')!.click());
+    expect(onFix).toHaveBeenCalledExactlyOnceWith({ kind: 'estimates', revision: r });
+    expect(start).not.toHaveBeenCalled();
+    act(() => state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: revision('4') } })));
+    expect(button('逐个核对估算')).toBeUndefined();
+  });
   it('已知音频时长可以直接确认，也能去设置自定义；修订或音频改变后旧按钮不能写入', async () => {
     const { button, state$, command, start, onFix } = await mount();
     const setDuration = (us: number, readOnly: boolean) => act(() => {

@@ -19,6 +19,7 @@ import {
   type ProjectResolvedStyleResponse,
   type ProjectSettings,
   type Revision,
+  type TokenTarget,
 } from '../../protocol';
 import { editBatches } from '../model/edit-batches';
 import { fromEditableLine, fromMinimalLine, reconcileSelection, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
@@ -37,6 +38,8 @@ export interface EditorNotice {
 
 export interface EditorState {
   summary: ProjectSessionSummary;
+  /** 仅保留本次会话连续估算的成功回执，修订不一致即失效。不改写后端 Edited 状态。 */
+  estimates?: { revision: Revision; targets: readonly TokenTarget[] };
   readModel: ReadModelKind;
   branchId: string;
   branches?: LyricBranchSummary[];
@@ -94,6 +97,8 @@ const FAILURE_TEXT: Record<string, string> = {
 
 export interface CommandOptions {
   batchSize?: number;
+  /** 区分按字数估算与使用同一命令的手动批量微调。 */
+  estimatedByLength?: boolean;
   onReceipt?: (receipt: ProjectCommandResponse) => void;
   /** 在 FIFO 队列实际发送前检查，不允许把旧目标套用到更新的修订。 */
   guard?: (revision: Revision) => boolean;
@@ -615,6 +620,12 @@ export class EditorSession {
             this.patch({ notice: undefined });
           }
           this.lastWrite = { before: response.previousRevision, after: response.projectRevision };
+          if (options?.estimatedByLength && command.type === 'lyrics.setTokenTimes' && response.projectRevision === this.latestRevision) {
+            const previous = this.state.estimates;
+            const targets = command.changes.map(change => change.target);
+            this.patch({ estimates: { revision: response.projectRevision,
+              targets: previous?.revision === response.previousRevision ? [...previous.targets, ...targets] : targets } });
+          }
           refreshed = this.invalidate(response.projectRevision, response.changeSet);
           hint = selectionHint(response);
         } else {

@@ -1,7 +1,7 @@
 // 导出准备检查（W5 设计 §2.3）：由设置、摘要、资源、歌词和导出能力算出每一项检查，以及总帧数与正式验证的默认帧数。
 // 纯函数，不依赖 React。歌词时间按后端的导出领域检查重算（G29：后端拒绝时不说是哪句），规则见 ProjectValidator。
 
-import type { ExportCapabilities, ExportFormat, ExportQuality, ExportVideoEncoder, LyricBranchRole, LyricBranchTimingMode, ProjectResource } from '../../protocol';
+import type { ExportCapabilities, ExportFormat, ExportQuality, ExportVideoEncoder, LyricBranchRole, LyricBranchTimingMode, ProjectResource, Revision } from '../../protocol';
 import type { EditorLine } from './lyrics';
 import { formatBytes, resourceStatusText, resourceUsable } from './media';
 import { formatFrameRate } from './settings';
@@ -13,7 +13,10 @@ export type CheckLevel = 'ok' | 'info' | 'warning' | 'block';
 export type SettingsGroup = 'project' | 'canvas' | 'background' | 'audio' | 'duration';
 
 /** 修复入口：设置面板的某一组，或歌词页的某一句（有字的问题时选中第一个有问题的字）。 */
-export type CheckFix = { kind: 'settings'; group: SettingsGroup } | { kind: 'lyrics'; branchId: string; lineId: string; tokenId?: string };
+export type CheckFix =
+  | { kind: 'settings'; group: SettingsGroup }
+  | { kind: 'lyrics'; branchId: string; lineId: string; tokenId?: string }
+  | { kind: 'estimates'; revision: Revision };
 
 export interface ReadinessCheck {
   id: string;

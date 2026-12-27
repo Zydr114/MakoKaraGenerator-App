@@ -4,6 +4,7 @@
 // 新建工程 → 顶栏“编排”位于“歌词”和“外观”之间 → 结构树（画面 → 常规，默认容器）与可编辑的属性 → ↑↓ 移动选中
 // → 歌词分配（只有一个容器时不能改，未单独分配句数，片段列表为空、可以新建，前奏列表可用）
 // → 编排页的成片预览帧（与外观页相同）→ 切换页面播放头保持
+// → 卡拉 OK 双行：核对智能布局的双中心、关闭后原槽位归零、分两次撤销
 // → 快速布局：预演不改工程，套用双行居中（一条历史，新容器成为默认，帧变化）；改默认容器→撤销（R6 已修复）；再套同一预设没有变化；撤销后恢复
 // → 范围快速布局：时间轴上选第 2～3 句，套单行居中（默认容器不变，片段轨与片段列表出现片段，属性区显示片段，帧变化），
 //   列表与时间轴联动，再套一次没有变化
@@ -487,6 +488,50 @@ try {
   await undo(page);
   await page.waitFor(js(`return Number(revision()) === ${disjointStart + 4} && rows().length === 2 && clipRows().length === 0;`), '撤销扩展后的布局', 10_000);
   if (await ui.exists(page, 'button', '取消选中的句子')) await ui.click(page, 'button', '取消选中的句子');
+
+  // 6a. 在前两句同屏时读时间预览的实际墨迹框，分别验证短句中心和靠边布局。
+  await clickTimeline(page, 2.25, 'ruler');
+  const karaokeStart = Number(await page.eval(js(`return revision();`)));
+  const openKaraoke = async () => {
+    await ui.click(page, 'button', '快速布局…');
+    await ui.waitDialog(page, layoutDialog);
+    await ui.click(page, 'radio', '卡拉 OK 双行', { scope: '@dialog' });
+  };
+  const karaokeInks = async (expected) => {
+    await page.waitFor(js(`return !dlg() && Number(revision()) === ${expected} && rows().length === 5 && overlay()?.inks === 2;`), '双行墨迹框', 30_000);
+    return page.eval(js(`
+      const svg = document.querySelector('.orchestration .canvas-overlay');
+      const { width, height } = svg.viewBox.baseVal;
+      return [...svg.querySelectorAll('.overlay-ink')].map((ink) => {
+        const b = ink.getBBox();
+        return { x: (b.x + b.width / 2) / width, y: (b.y + b.height / 2) / height, left: b.x / width, right: (b.x + b.width) / width };
+      }).sort((a, b) => a.y - b.y);
+    `));
+  };
+  const near = (value, expected) => Math.abs(value - expected) < 0.001;
+  await openKaraoke();
+  await page.waitFor(js(`return enabled('套用到主歌词（4 句）', '@dialog');`), '智能布局预演', 30_000);
+  check(await page.eval(js(`return __ui.find('checkbox', '智能布局', false, '@dialog')?.checked && Number(revision()) === ${karaokeStart};`)),
+    '卡拉 OK 双行默认勾选智能布局，预演不改工程');
+  await snapshot(page, 'karaoke-dialog');
+  await ui.clickInDialog(page, '套用到主歌词（4 句）');
+  const [upper, lower] = await karaokeInks(karaokeStart + 1);
+  check(near(upper.x, 0.35) && near(lower.x, 0.65) && near(upper.y, 0.68) && near(lower.y, 0.85),
+    `短句墨迹中心分别位于 (35%, 68%) 和 (65%, 85%)，实测 ${JSON.stringify([upper, lower])}`);
+  await snapshot(page, 'karaoke-smart');
+  await openKaraoke();
+  await page.waitFor(js(`return inDialog('.layout-impact').includes('已经是这个布局') && !enabled('套用到主歌词（4 句）', '@dialog');`), '重复智能布局无变化', 30_000);
+  await ui.click(page, 'checkbox', '智能布局', { scope: '@dialog' });
+  await page.waitFor(js(`return enabled('套用到主歌词（4 句）', '@dialog');`), '关闭智能布局可重新套用');
+  await ui.clickInDialog(page, '套用到主歌词（4 句）');
+  const [left, right] = await karaokeInks(karaokeStart + 2);
+  check(near(left.left, 0.05) && near(right.right, 0.95), '关闭智能布局后恢复左右各 5% 边距，没有新增容器');
+  await snapshot(page, 'karaoke-classic');
+  await undo(page);
+  const [restoredUpper, restoredLower] = await karaokeInks(karaokeStart + 3);
+  check(near(restoredUpper.x, 0.35) && near(restoredLower.x, 0.65), '撤销归零，一次恢复所有短句的水平偏移');
+  await undo(page);
+  await page.waitFor(js(`return Number(revision()) === ${karaokeStart + 4} && rows().length === 2;`), '撤销卡拉 OK 双行布局');
   await clickTimeline(page, 4.5, 'ruler');
 
   // 7. 快速布局（G18）：预演不改工程；套用一条历史，新容器成为默认，帧变化；再套同一预设没有变化；撤销后恢复

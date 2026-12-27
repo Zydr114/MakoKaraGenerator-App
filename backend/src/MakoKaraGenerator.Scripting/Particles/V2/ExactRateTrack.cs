@@ -16,6 +16,7 @@ internal sealed class ExactParticleContext(ParticleOwner owner, int maximumBits,
     }
     internal void Cancel() => token.ThrowIfCancellationRequested();
     internal void Inversion() { token.ThrowIfCancellationRequested(); query?.Inversion(Owner, timeUs); }
+    internal void Inversions(int count) { token.ThrowIfCancellationRequested(); query?.Inversions(Owner, count, timeUs); }
     internal BigInteger Multiply(BigInteger left, BigInteger right)
     { var result = left * right; Check(result); return result; }
     internal BigInteger Add(BigInteger left, BigInteger right)

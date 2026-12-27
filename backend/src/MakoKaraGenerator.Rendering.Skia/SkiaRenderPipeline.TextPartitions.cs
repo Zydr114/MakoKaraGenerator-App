@@ -17,6 +17,7 @@ public sealed partial class SkiaRenderPipeline
     private static bool HasTextPartitions(PreparedRenderFrame? prepared, string binding, string? token = null)
     {
         if (prepared is null) return false;
+        if (prepared.GetOpacityPartitions(new(binding)) is { } changed && (token is null || changed.Contains(new(token)))) return true;
         foreach (var item in prepared.BaseTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.BaseStyles) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.ClusterTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
@@ -43,19 +44,21 @@ public sealed partial class SkiaRenderPipeline
         if (prepared is null || prepared.BaseTransforms.Any(item => item.Target.BindingId.Value == binding && item.Target.TokenId.Value == token)
             || prepared.BaseStyles.Any(item => item.Target.BindingId.Value == binding && item.Target.TokenId.Value == token)) return false;
         var clusters = prepared.ClusterTransforms.Where(item => item.Target.BindingId.Value == binding && item.Target.TokenId.Value == token).ToArray();
-        return clusters.Length > 0 && clusters.All(static item => item.Target.RubyId is not null);
+        var opacity = prepared.GetOpacityPartitions(new(binding))?[new(token)];
+        return (clusters.Length > 0 || opacity?.Any() == true) && clusters.All(static item => item.Target.RubyId is not null)
+            && opacity?.Any(static item => item.RubyId is null) != true;
     }
 
     // A run is a contiguous slice of the original shaped line or annotation. Its mapping
     // and unit membership are frozen once and reused by every part and mask pass.
     private sealed record TextRun(int? Token, RubyLayout? Ruby, LyricStyle Style, ImmutableArray<int> Units,
-        Affine2 Matrix, TextClusterTarget? WarpTarget = null, TextGeometryMapping? Mapping = null,
+        Affine2 Matrix, TextTarget? WarpTarget = null, TextGeometryMapping? Mapping = null,
         ImmutableArray<PreparedTransientGlow> TransientGlows = default,
         ImmutableArray<PreparedTransientShadow> TransientShadows = default,
-        bool OwnUnsungGlow = false, bool OwnSungGlow = false);
+        bool OwnUnsungGlow = false, bool OwnSungGlow = false, double OpacityFactor = 1, float? OriginalOpacity = null, double Depth = 0);
 
     private static IEnumerable<TextRun> PlanTextRuns(PreparedRenderFrame? prepared, SceneLineSample scene, int index,
-        RubyLayout? ruby, LyricStyle familyStyle, ImmutableArray<int> units, Affine2 family, TokenGeometrySample? warped)
+        RubyLayout? ruby, LyricStyle familyStyle, ImmutableArray<int> units, Affine2 family, TokenGeometrySample? warped, bool applyOpacity)
     {
         var id = scene.Frame.Line!.Tokens[index].Id;
         BaseTokenTarget target = new(new(id), new(scene.BindingId!));
@@ -76,11 +79,18 @@ public sealed partial class SkiaRenderPipeline
         };
         var style = baseUpdate is not null
             ? prepared!.GetBaseDrawingStyle(target) : familyStyle;
+        var opacities = !applyOpacity ? null : prepared?.GetOpacityPartitions(target.BindingId)?[target.TokenId]
+            .Where(item => item.RubyId?.Value == ruby?.Id).ToDictionary(item => item.UnitIndex, item => prepared.GetClusterOpacity(item));
         if (warped is not null)
         {
-            foreach (var group in MappingRuns(warped.Clusters.Where(cluster => cluster.Target.RubyId?.Value == ruby?.Id)))
-                yield return WithTransients(new(index, ruby, style, [.. group.Select(cluster => cluster.Target.UnitIndex)], Affine2.Identity,
-                    group[0].Target, WithoutWorld(group[0].Geometry.Mapping!)));
+            foreach (var group in MappingRuns(warped.Clusters.Where(cluster => cluster.Target.RubyId?.Value == ruby?.Id), opacities))
+            {
+                double factor = opacities?.GetValueOrDefault(group[0].Target.UnitIndex, 1) ?? 1;
+                if (factor != 0)
+                    yield return WithTransients(new(index, ruby, style, [.. group.Select(cluster => cluster.Target.UnitIndex)], Affine2.Identity,
+                        new TextTarget.Cluster(group[0].Target), WithoutWorld(group[0].Geometry.Mapping!), OpacityFactor: factor,
+                        Depth: group[0].Geometry.Mapping!.Plane is null ? 0 : group.Average(c => c.Geometry.Depth)));
+            }
             yield break;
         }
 
@@ -89,7 +99,7 @@ public sealed partial class SkiaRenderPipeline
         var transforms = prepared?.ClusterTransforms.Where(item => item.Target.TokenId.Value == id
             && item.Target.BindingId.Value == scene.BindingId && item.Target.RubyId?.Value == ruby?.Id)
             .ToDictionary(item => item.Target.UnitIndex);
-        if (transforms is not { Count: > 0 })
+        if (transforms is not { Count: > 0 } && opacities is not { Count: > 0 })
         {
             yield return WithTransients(new(index, ruby, style, units, matrix));
             yield break;
@@ -98,9 +108,13 @@ public sealed partial class SkiaRenderPipeline
         var run = ImmutableArray.CreateBuilder<int>();
         foreach (int unit in selected)
         {
-            if (!transforms.TryGetValue(unit, out var cluster)) { run.Add(unit); continue; }
+            var cluster = transforms?.GetValueOrDefault(unit);
+            double factor = opacities?.GetValueOrDefault(unit, 1) ?? 1;
+            if (cluster is null && factor == 1) { run.Add(unit); continue; }
             if (run.Count > 0) { yield return WithTransients(new(index, ruby, style, run.ToImmutable(), matrix)); run.Clear(); }
-            yield return WithTransients(new(index, ruby, style, [unit], matrix.Compose(cluster.LocalMatrix)));
+            if (factor != 0)
+                yield return WithTransients(new(index, ruby, style, [unit], cluster is null ? matrix : matrix.Compose(cluster.LocalMatrix),
+                    OpacityFactor: factor));
         }
         if (run.Count > 0) yield return WithTransients(new(index, ruby, style, run.ToImmutable(), matrix));
     }
@@ -112,7 +126,7 @@ public sealed partial class SkiaRenderPipeline
         if (run.Mapping is not null)
         {
             var frame = request.PreparedFrame!;
-            var target = new TextTarget.Cluster(run.WarpTarget!);
+            var target = run.WarpTarget!;
             var bounds = run.Ruby is { } entry
                 ? frame.WarpDecoratedBounds(TextSourceBounds(entry.Shaped, origin + entry.X,
                     baseline + entry.Baseline, run.Units), run.Style.ScaleDecorations(entry.Scale), target, entry.Scale)

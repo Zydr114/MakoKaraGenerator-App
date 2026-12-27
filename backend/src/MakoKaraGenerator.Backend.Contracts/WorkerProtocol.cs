@@ -11,7 +11,7 @@ public static class WorkerProtocol
     /// <summary>与 Worker 进程匹配的私有协议版本。</summary>
     public const string Version = "worker-1";
 
-    /// <summary>单条消息（JSON 及长度前缀）的最大字节数。</summary>
+    /// <summary>长度前缀后单条消息的最大字节数。</summary>
     public const int MaxMessageBytes = 32 * 1024 * 1024;
 
     /// <summary>单条输入的保守上限，避免 JSON base64 放大后越过消息上限。</summary>
@@ -100,12 +100,13 @@ public static class WorkerProtocol
             throw new WorkerProtocolException("导出失败诊断字段只能属于独立导出错误回执。", "WorkerExportProtocolInvalid");
     }
 
-    /// <summary>写入 4 字节 little-endian 长度前缀和 JSON 消息。</summary>
+    /// <summary>写入 4 字节 little-endian 长度前缀和正文。仅频谱块有独立二进制编码。</summary>
     public static async ValueTask WriteAsync(Stream stream, WorkerMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(stream);
         Validate(message);
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
+        byte[] body = message.Kind == WorkerSpectrumBlock.Kind ? WorkerSpectrumBlock.Encode(message)
+            : JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
         if (body.Length is <= 0 or > MaxMessageBytes)
             throw new WorkerProtocolException("Worker 消息长度超出上限。");
         byte[] prefix = new byte[sizeof(int)];
@@ -129,6 +130,12 @@ public static class WorkerProtocol
         byte[] body = new byte[length];
         if (await ReadAtMostAsync(stream, body, cancellationToken).ConfigureAwait(false) != length)
             throw new WorkerProtocolException("Worker 消息正文不完整。");
+        if (body.AsSpan().StartsWith(WorkerSpectrumBlock.Magic))
+        {
+            WorkerMessage block = WorkerSpectrumBlock.Decode(body);
+            Validate(block);
+            return block;
+        }
         WorkerMessage message;
         try
         {
@@ -142,6 +149,8 @@ public static class WorkerProtocol
                 }
             message = JsonSerializer.Deserialize<WorkerMessage>(body, JsonOptions)
                 ?? throw new WorkerProtocolException("Worker 消息不是有效 JSON。");
+            if (message.Kind == WorkerSpectrumBlock.Kind)
+                throw new WorkerProtocolException("频谱块只接受二进制正文。", "WorkerAnalysisProtocolInvalid");
         }
         catch (JsonException error)
         {

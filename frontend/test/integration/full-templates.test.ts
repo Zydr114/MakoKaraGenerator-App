@@ -257,6 +257,8 @@ describe.skipIf(!samples)('完整模板（真实 Server）', () => {
       // 撤销片段上的分配，第二句回到节点分配。
       await client.projects.undo(id());
       expect(await sourceOf(1, 'unsung.fill')).toBe(appPath(nodeApp));
+      await client.projects.undo(id());
+      expect(await sourceOf(1, 'unsung.fill')).toBe('default');
     });
 
     it('应用后工程预览照常出帧，和应用前不同；撤销后与应用前相同', async (ctx) => {
@@ -270,10 +272,12 @@ describe.skipIf(!samples)('完整模板（真实 Server）', () => {
         expect(frame.verified).toBe(true);
         return frame.sha256;
       };
-      const applied = await still();
-      await client.projects.undo(id());
       const before = await still();
-      expect(before).not.toBe(applied);
+      await apply({ kind: 'node', nodeId: containerId, includeDescendants: true });
+      const applied = await still();
+      expect(applied).not.toBe(before);
+      await client.projects.undo(id());
+      expect(await still()).toBe(before);
       await client.projects.redo(id());
       expect(await still()).toBe(applied);
     });

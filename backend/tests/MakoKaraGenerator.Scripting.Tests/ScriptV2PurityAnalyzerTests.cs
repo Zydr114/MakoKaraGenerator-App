@@ -492,6 +492,11 @@ public sealed class ScriptV2PurityAnalyzerTests
 
     [Theory]
     [InlineData("_ = default(VisualFrame);", "MKV2001")]
+    [InlineData("_ = default(GeometryHistory);", "MKV2001")]
+    [InlineData("_ = default(TextSurface);", "MKV2001")]
+    [InlineData("_ = default(TextSurfaces);", "MKV2001")]
+    [InlineData("_ = default(Replacements);", "MKV2001")]
+    [InlineData("_ = default(FrameEvents);", "MKV2001")]
     [InlineData("_ = new System.Text.StringBuilder().Append(\"other\");", "MKV2006")]
     [InlineData("Action later = () => output.DrawDots(new(\"dots\"), [], OverlayLayer.AboveText); later();", "MKV2005")]
     public void 晚期入口不能伪造阶段或未白名单调用(string body, string code)
@@ -506,6 +511,56 @@ public sealed class ScriptV2PurityAnalyzerTests
             }
             """;
         AssertError(Analyze(source), code);
+    }
+
+    [Fact]
+    public void 作者可准备错峰窗口并在帧内纯采样()
+    {
+        var diagnostics = Analyze("""
+            public sealed record Data(ImmutableArray<Window> Windows) : PreparedEffect;
+            public sealed class Probe : IPureKaraokeEffect
+            {
+                public PreparedEffect Declare(DeclareContext source)
+                    => new Data(new Window(0, 1000).Fit(Stagger.Random(3, source.Random, "order"), 500, 300));
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    var sample = ((Data)data).Windows[0].Sample(frame.TimeUs);
+                    double u = Animation.Enter(frame.TimeUs, 0, durationMs: 500, delayMs: 40);
+                    _ = MathEx.Lerp(0, 100, sample.Phase == WindowPhase.Active ? sample.Progress : Ease.OutCubic(u));
+                    _ = Noise.Curl(u, sample.Progress, frame.Random.GetUInt32("noise", 0)).X;
+                }
+            }
+            """);
+        Assert.DoesNotContain(diagnostics, static value => value.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void 字形与扫字查询只放行SDK局部结果且构建器不能被保存()
+    {
+        const string source = """
+            public sealed record Data(Path2 Path) : PreparedEffect;
+            public sealed class Probe : IPureKaraokeEffect
+            {
+                private long _time;
+                public PreparedEffect Declare(DeclareContext source)
+                    => new Data(new Path2Builder().MoveTo(new(0, 0)).LineTo(new(1, 1)).Build());
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    foreach (var unit in frame.Clusters)
+                    {
+                        if (!frame.Shapes.TryGetOutline(unit, out var outline)) continue;
+                        var sweep = frame.Sweep.Get(unit.Target);
+                        foreach (var span in sweep.GetInkSpans(unit))
+                            if (sweep.TryArrivalTime(span.Center, out var arrival) && sweep.TryAge(span.Center, out _))
+                                _ = outline.Contains(span.Center);
+                    }
+                }
+            }
+            """;
+        Assert.DoesNotContain(Analyze(source), static value => value.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+        AssertError(Analyze(source.Replace("out var arrival", "out _time", StringComparison.Ordinal)), "MKV2003");
+        AssertError(Analyze(source.Replace("Path2 Path", "Path2Builder Path", StringComparison.Ordinal)
+            .Replace(".Build()", "", StringComparison.Ordinal)), "MKV2004");
     }
 
     private static ImmutableArray<Diagnostic> Analyze(string source)

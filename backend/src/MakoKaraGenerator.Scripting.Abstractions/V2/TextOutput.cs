@@ -79,6 +79,8 @@ public sealed partial class TextOutput
         string capability = target switch
         {
             TextTarget.Family or TextTarget.Base => CapabilityNames.TokenOpacity,
+            TextTarget.Cluster => CapabilityNames.ClusterOpacity,
+            TextTarget.Line => CapabilityNames.LineOpacity,
             TextTarget.Group => CapabilityNames.GroupOpacity,
             _ => throw Unsupported(),
         };

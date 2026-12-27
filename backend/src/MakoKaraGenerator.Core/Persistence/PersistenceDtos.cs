@@ -349,7 +349,17 @@ internal sealed class CompositionDto
 
     public string? BackgroundColor { get; set; }
 
+    public MotionBlurDto? MotionBlur { get; set; }
+
     public long? OutputDurationUs { get; set; }
+}
+
+internal sealed class MotionBlurDto
+{
+    public bool? Enabled { get; set; }
+    public double? ShutterAngle { get; set; }
+    public int? SampleCount { get; set; }
+    public string? SamplePattern { get; set; }
 }
 
 /// <summary>

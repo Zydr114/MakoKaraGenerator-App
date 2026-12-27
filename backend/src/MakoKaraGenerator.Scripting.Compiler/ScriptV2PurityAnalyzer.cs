@@ -256,7 +256,9 @@ public static partial class ScriptV2PurityAnalyzer
 
         private static bool IsStageHandle(ITypeSymbol? type)
             => type is not null && IsTrustedSdk(type) && type.ContainingNamespace.ToDisplayString() == V2Namespace
-                && type.Name is "DeclareContext" or "TextFrame" or "TextOutput" or "GraphBindingHandle" or "VisualFrame" or "VisualOutput" or "ParticleFrame"
+                && type.Name is "DeclareContext" or "TextFrame" or "TextOutput" or "GraphBindingHandle" or "ShaderBindingHandle" or "MaterialLayerHandle" or "VisualFrame" or "VisualOutput" or "ParticleFrame"
+                    or "GeometryHistory" or "Replacements" or "TextSurface" or "TextSurfaces" or "TextGeometryIndex" or "TextSelector" or "FrameEvents"
+                    or "FrameShapes" or "Path2Builder" or "SweepIndex" or "SweepField"
                     or "SourceIndexes" or "SourcePresentationIndex" or "SourceLayoutIndex" or "SourceCursorIndex" or "MediaFeatures";
 
         private static bool IsTrustedSdk(ITypeSymbol type) => type.ContainingAssembly?.Name == SdkAssembly;
@@ -271,7 +273,21 @@ public static partial class ScriptV2PurityAnalyzer
             if (type.ContainingNamespace.ToDisplayString() == V2Namespace)
             {
                 string valueName = type.ContainingType?.Name ?? type.Name;
+                if (valueName == "Signal" && type is INamedTypeSymbol { TypeArguments: [var item] })
+                    return item.SpecialType == SpecialType.System_Single || IsTrustedSdk(item)
+                        && item.ContainingNamespace.ToDisplayString() == "MakoKaraGenerator.Scripting"
+                        && item.Name is "Vector2" or "ColorRgba";
+                if (valueName is "Transform3D" or "Camera25D" or "ProjectedPoint25D") return true;
+                if (valueName is "AudioMix" or "AudioRhythm" or "AudioRhythmEvent" or "AudioSpectrumSample"
+                    or "EmitterSource" or "RhythmEmissionPlan" or "Motion" or "SpriteSheet") return true;
+                if (valueName is "Animation" or "Window" or "WindowSample" or "Stagger") return true;
+                if (valueName is "Ease" or "MathEx" or "Noise" or "Deform" or "CurlField") return true;
                 return valueName is "PreparedEffect" or "GlowSlot" or "TimelineIndex" or "TimelineIndexBudget" or "TimelineScope" or "TimelineSelector"
+                    or "FrameEvent" or "FrameEventFilter"
+                    or "ShaderResource" or "GraphResource" or "MaterialResource" or "ShaderSlot" or "FloatSlot"
+                    or "Float2Slot" or "Float3Slot" or "Float4Slot" or "ColorSlot" or "TextureSlot"
+                    or "Mesh" or "Slice" or "Mesh2D" or "Vertex2"
+                    or "GlyphOutline" or "Path2" or "PathSegment" or "PathSample" or "Contour" or "InkSpan" or "SweepSegment"
                     or "SourcePresentationLoad" or "SourcePresentationSample" or "SourceCursorSegment" or "TextTarget" or "TextWrite"
                     or "TextOutputSnapshot" or "TextLineLoad" or "TextClusterTarget" or "TextClusterGeometrySample"
                     or "BaseTokenTransform" or "BaseTokenStyle" or "TextClusterTransform"

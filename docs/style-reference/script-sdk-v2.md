@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用版本：SDK `2.0.x`，包格式 `3`。源码核对日期：2026-12-18；项目版本 `0.123.0`，HTTP 合同 `1.73.0`。
+适用于 SDK `2.0.x` 至 `2.9.x`，包格式 `3`。本页覆盖 SDK 2.9 作者接口。旧包可保留原清单与调用签名。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -27,6 +27,17 @@
 19. [规模与诊断参考](#19-规模与诊断参考)
 20. [完整类型与成员速查](#20-完整类型与成员速查)
 21. [示例与源码索引](#21-示例与源码索引)
+
+- [P2 手测 · SDK 2.3.0 字形轮廓与扫字](sdk-v2-p2-manual.md)
+
+- [P3 手测 · SDK 2.4.0 局部纹理与连续参数](sdk-v2-p3-manual.md)
+
+- [P4 手测 · SDK 2.5.0 变形链与自由绘制](sdk-v2-p4-manual.md)
+
+- [P5 手测 · SDK 2.6.0 临时材质层、浮点表面与字形光照](sdk-v2-p5-manual.md)
+- [P6 手测 · SDK 2.7.0 音画联动与粒子](sdk-v2-p6-manual.md) · [新增 API](sdk-v2-p6-api.md)
+- [P7 手测 · SDK 2.8.0 投影、文字表面与残影](sdk-v2-p7-manual.md) · [新增 API](sdk-v2-p7-api.md)
+- [P8 手测 · SDK 2.9.0 本体替换、碎散与快门](sdk-v2-p8-manual.md) · [新增 API](sdk-v2-p8-api.md)
 
 ## 1. 快速开始
 
@@ -200,17 +211,18 @@ PY
 | --- | --- |
 | `packageVersion` | `3` |
 | `packageId`、`name`、`version` | 包 ID、显示名、包自身版本 |
-| `sdkVersion` | 规范的 `2.0.x` 版本号，例如 `2.0.0` |
+| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0`、`2.6.0`、`2.7.0`、`2.8.0` 或 `2.9.0` |
 | `shaderProfile` | `skia-ganesh-3.119.4-v2` |
 | `files` | 文件条目：`path`、`role`、`sha256`；摘要为 64 位小写十六进制 |
 | `parameters` | 全包参数定义 |
 | `exports` | 一个或多个导出；导出 ID 在包内唯一 |
-| `requires` | 全包使用的能力名 |
+| `requires` | 全包必需的能力名 |
+| `optionalRequires` | 2.1 起可选。同包控制器需提供通过静态校验的回退输出 |
 | `lineExit` | `{"durationUs": 0}`；非零时声明 `line.exit` |
 | `emitters` | 发射器定义；每项有 `id`、`kind`、`maxLifetimeUs` |
 | `mediaQueries` | 背景媒体查询定义；由各导出显式引用 |
 
-除 `mediaQueries` 可按需省略外，表中其余根字段均填写；空集合写 `[]`，零退场写 `{"durationUs":0}`。JSON 对象使用本参考列出的字段，每个键出现一次。后文标为“加入”或“示意”的 JSON 是相应位置的片段。
+除 `mediaQueries` 与 `optionalRequires` 可按需省略外，表中其余根字段均填写；空集合写 `[]`，零退场写 `{"durationUs":0}`。JSON 对象使用本参考列出的字段，每个键出现一次。后文标为“加入”或“示意”的 JSON 是相应位置的片段。
 
 文件路径为包内相对路径，采用 `/` 分隔。`manifest.json` 单独作为清单，其余分发内容列入 `files`。源码和资源按这一份文件集合及摘要共同确定版本。
 
@@ -236,7 +248,7 @@ PY
 | 输出 `kind` | 支持的 `target` | 用途 |
 | --- | --- | --- |
 | `VisualTransform` | `tokenFamily`、`baseToken`、`line`、`group`、`textMark`、`cluster` | 仿射与对应目标的 Warp |
-| `StyleModulation` | `tokenFamily`、`baseToken`、`group`、`textMark` | 对应目标的透明度、外观、扫字或材质参数 |
+| `StyleModulation` | `tokenFamily`、`baseToken`、`group`、`textMark`，2.2 起支持 `cluster` 和 `line` | 对应目标的透明度、外观、扫字或材质参数。组、字簇和行仅支持透明度 |
 | `ImageGraph` | `tokenFamily`、`line`、`group`、`textMark` | 图绑定 |
 | `ImageGraph` | `region` | 材质导出 |
 | `Overlay` | `canvas` | controller 的粒子与晚期图元 |
@@ -247,19 +259,29 @@ PY
 
 | 用途 | `requires` 中的能力名 |
 | --- | --- |
+| [SDK 2.6 新增](sdk-v2-p5-manual.md) | `graph.nodes.v2`、`graph.surface.float`、`material.glyphSdf`、`material.layer.transient` |
+| [SDK 2.7 新增](sdk-v2-p6-manual.md) | `audio.gpuTexture`、`audio.rhythm`、`audio.spectrum`、`particles.attachment`、`particles.sources.v2` |
+| [SDK 2.8 新增](sdk-v2-p7-manual.md) | `geometry.history`、`transform.25d`、`visuals.afterimages`、`visuals.textSurface` |
+| [SDK 2.9 新增](sdk-v2-p8-manual.md) | `visuals.replacement` |
+| [SDK 2.5 新增](sdk-v2-p4-manual.md) | `geometry.deformer`、`visuals.dynamicPath`、`visuals.instances`、`visuals.layers.extended`、`visuals.mesh2d`、`visuals.polyline`、`visuals.ribbon` |
+| [SDK 2.4 新增](sdk-v2-p3-manual.md) | `graph.params.dynamic`、`graph.space.local`、`material.localUV`、`shader.stdlib.v1` |
+| [SDK 2.3 新增](sdk-v2-p2-manual.md) | `geometry.outline`、`sweep.ink` |
 | 仿射 | `token.affine`、`line.affine`、`group.affine`、`mark.affine`、`cluster.affine` |
-| 透明度 | `token.opacity`、`group.opacity` |
+| 透明度 | `token.opacity`、`group.opacity`，2.2 新增 `cluster.opacity`、`line.opacity` |
 | 外观 | `style.fill`、`style.stroke`、`style.shadow`、`style.glow`、`style.wipe` |
+| 临时光与阴影（2.1） | `style.glow.transient`、`style.shadow.transient` |
 | 材质参数 | `material.uniform` |
 | Warp | `token.warp`、`cluster.warp`、`mark.warp` |
-| 时间线与退场 | `timeline.index`、`line.exit` |
+| 时间线与退场 | `timeline.index`、`line.exit`，2.2 新增 `timeline.events.v2` |
 | 粒子 | `particles.continuous`、`particles.burst` |
 | 晚期绘制 | `visuals.dots`、`visuals.segments`、`visuals.trails`、`visuals.sprites`、`visuals.paths` |
 | SVG | `resources.svg.vector`、`resources.svg.atlas` |
-| 图 | `image.graph`、`image.graph.group` |
+| 图 | `image.graph`、`image.graph.group`，2.1 新增 `image.graph.weight` |
 | 背景特征 | `media.features` |
 
-C# 中可用 `CapabilityNames` 的同值常量，`CapabilityNames.All` 列出全集。名称区分大小写。画布输出在自身的 `requires` 中同时列出所用能力；全包 `requires` 覆盖各导出的能力需求。
+C# 中可用 `CapabilityNames` 的同值常量，`CapabilityNames.All` 列出全集。名称区分大小写。画布输出在自身的 `requires` 中同时列出所用能力；包级必需或可选能力覆盖各导出的声明。宿主按清单的 SDK 次版本决定能力，补丁号不扩大权限。
+
+可选能力条目形如 `{"capability":"timeline.events.v2","fallback":{"kind":"authorBranch","outputs":["scale"]}}`。`scale` 必须是同一控制器中已声明的输出，回退集合包含完整依赖且只使用包级必需能力。两条分支均需通过检查。用 `frame.Source.HasCapability("timeline.events.v2")` 判断可用性，未获授权时只执行回退分支。
 
 ## 4. 参数、曲线与随机数
 
@@ -332,6 +354,25 @@ double unit = frame.Random.GetUnitDouble("spark", 10UL);
 ```
 
 `unit` 位于 `[0,1)`。种子、实例、流键和下标一致时，结果一致；每次查询独立，可以按任意顺序调用。为颜色、散布、旋转等用途各取一个清楚的流键，并用稳定的源顺序或粒子来源序号作为下标。
+
+### 4.5 SDK 2.2 动画与噪声
+
+`Animation.Enter(timeUs, revealTimeUs, durationMs, delayMs)` 从 0 升到 1。`Exit` 从 1 降到 0。前两个时间参数为整数微秒，持续时间和延迟用毫秒，分别舍入到微秒，中点取偶。`Since` 返回非负微秒数，`Progress` 按起止微秒求钳制进度。
+
+`new Window(startUs, durationUs).Sample(timeUs)` 返回 `Phase` 和 `Progress`。起点前为 `Waiting`，半开窗口内为 `Active`，终点起为 `Completed`。零时长在起点直接完成。`Normalize` 只取进度。
+
+```csharp
+var ranks = Stagger.CenterOut(units.Length);
+var windows = new Window(load.RevealTimeUs, 500_000).Fit(ranks, 180_000, 40_000);
+for (int i = 0; i < units.Length; i++)
+    output.MultiplyOpacity(units[i].Target, Ease.OutCubic(windows[i].Normalize(frame.TimeUs)));
+```
+
+`Stagger` 返回每个单元对应的零基次序，单次最多 100,000 个单元。`Forward`、`Reverse`、`CenterOut`、`EdgesIn` 按下标排序，`ByPosition` 按有限坐标排序，同距按原序。`Random(count, frame.Random, "stream")` 使用固定随机流。`Fit` 对空集返回空数组，排布超过窗口时等比缩短持续时间和间隔，从绝对起点独立推导各边界。
+
+`Ease` 输入范围为 [0, 1]。`OutBack`、`Elastic`、`Spring` 等可以过冲，写透明度前先用 `Math.Clamp(value, 0, 1)` 限幅。`MathEx` 提供插值、区间映射、平滑、往返、重复和脉冲。
+
+`Noise` 使用显式坐标和可选的 `uint` 种子，例如 `Noise.Fbm(x, y, octaves: 4, seed: frame.Random.GetUInt32("noise", 0))`。分形噪声支持 1 至 16 层，每层坐标绝对值上限为十亿。`Curl` 返回二维向量，`Loop` 的相位周期为 1。改变求值顺序不会推进噪声状态。
 
 ## 5. 入口与准备数据
 
@@ -465,7 +506,9 @@ double unit = frame.Random.GetUnitDouble("spark", 10UL);
 | --- | --- |
 | `Presentations` | 当前输出绑定内的文字和标记 |
 | `LineLoads` | 行的正常装载与退场阶段 |
-| `Geometry` | 各字族的基础几何 |
+| `Geometry` | 各字族的基础几何，保留原数组类型 |
+| `GeometryIndex`、`Text` | 2.2 起按目标查询基础几何和筛选字簇 |
+| `Events` | 2.2 起按订阅查询真实事件，需 `timeline.events.v2` |
 | `Clusters` | 当前真实字簇，按目标身份去重 |
 | `LineGeometry` | 行基础几何 |
 | `MarkGeometry` | 提示文字标记基础几何 |
@@ -533,6 +576,29 @@ double unit = frame.Random.GetUnitDouble("spark", 10UL);
 
 字簇使用字体整形后的实际单元。`UnitIndex` 的编号范围为整行基础字或完整的一段注音；`OwnerTokens` 列出该单元关联的全部源元素，UTF-16 范围用于定位对应源文本，独立动画边界以实际字簇为准。独立动画先检查 `CanTransformIndependently`；共享连字可采用整行变换。基础字共享连字时，关联的注音字簇仍可按自身独立性参与动画。
 
+#### SDK 2.2 几何索引与选择器
+
+`frame.GeometryIndex` 和 `frame.Text` 指向同一只读视图，只在本次文字调用期间有效。每个采样时刻共享基础几何与排序结果，输出范围和退场进度仍按实例区分。`GetLineLoad(bindingId)` 查询装载，缺失时返回 `null`。`Get(target)`、`GetInkBounds`、`GetAdvanceBounds` 和 `GetBaseline` 返回目标的基础几何、墨迹框、排版框和基线起点。组几何使用原有 `GroupGeometry`。
+
+按行查询可用 `GetFamilies`、`ClustersInSourceOrder` 和 `ClustersInVisualOrder`。用 `GetRuby`、`GetChildren` 与 `GetParent` 查询归属，跨词连字没有唯一父目标，完整归属见 `OwnerTokens`。
+
+下面的 `Evaluate` 片段要求 `sdkVersion` 为 `2.2.0`，声明 `cluster.opacity`，输出为 `StyleModulation` 的 `cluster` 目标。
+
+```csharp
+foreach (var load in frame.LineLoads)
+{
+    var units = frame.Text.Select().InLoad(load.Line.BindingId)
+        .BaseOnly().WithInk().IndependentOnly().InVisualOrder();
+    for (int i = 0; i < units.Length; i++)
+    {
+        var t = Animation.Enter(frame.TimeUs, load.RevealTimeUs, durationMs: 500, delayMs: i * 40);
+        output.MultiplyOpacity(units[i].Target, Ease.OutCubic(t));
+    }
+}
+```
+
+`RubyOnly()` 只选注音，`WhereSinger(id)`、`ChorusOnly()`、`WherePhase(phase)` 按所属词元筛选，阶段包括 `Missing`、`Pending`、`Current` 与 `Sung`。视觉序按行内的排版横坐标从左向右，同坐标保留源序。需要源序时改用 `InSourceOrder()`。查询不扩大写范围。
+
 ### 7.3 行、标记和组
 
 `LineGeometrySample` 含 `BranchId`、`Target`、`BaseGeometry`、`ProgressPath`。`TextMarkGeometrySample` 含 `Target`、`Geometry`。`GroupGeometrySample` 含 `Target`、`ReferenceBounds`、`BaseWorldMatrix`、`WorldPivot`、`WorldInkCorners`。
@@ -583,11 +649,11 @@ output.MultiplyOpacity(target, 0.8);
 
 `AppendTransform(TextTarget target, Affine2 localMatrix)` 在目标局部坐标追加矩阵。先写 A、再写 B，结果按 `B * A` 合成。父子层级由宿主统一组合。
 
-`MultiplyOpacity(TextTarget target, double factor)` 的因子位于 `[0,1]`，同一目标的多次写入累乘。字族、Base 与组可使用透明度；组按整体图层合成透明度。
+`MultiplyOpacity(TextTarget target, double factor)` 的因子位于 `[0,1]`，同一目标的多次写入累乘。字族和 Base 使用 `token.opacity`，组按整体图层合成透明度。SDK 2.2 的 `line.opacity` 作用于本次真实行装载的基础字和注音，`cluster.opacity` 只作用于指定整形单元。不可独立的共享连字不能逐簇修改，词元绑定也不能写整行。系数为 0 时该单元的阴影和辉光一起消失，邻字光晕不会被它挖空。
 
 ### 8.3 Warp
 
-`SetWarp(TextTarget target, GridWarp? value)` 设置目标的局部网格；`null` 表示关闭该目标的网格。不写该属性时沿用已有结果。同一层先网格、后仿射。
+`SetWarp(TextTarget target, GridWarp? value)` 设置目标的局部网格；`null` 表示关闭该目标的网格。不写该属性时沿用已有结果。同一层先网格、再执行按序追加的 [SDK 2.5 变形链](sdk-v2-p4-manual.md)、最后应用仿射。
 
 ```csharp
 var warp = new GridWarp(
@@ -616,6 +682,12 @@ output.SetWarp(target, warp);
 `TextGeometryMapping` 按源到父的顺序保存 `Steps`。步骤可为 `new TextGeometryMapping.Affine(matrix)` 或 `new TextGeometryMapping.Grid(warp)`。空步骤数组对应 `TextGeometryMapping.Identity`。
 
 `MapPoint` / `MapVectorAt` 读取完整结果。`MapRectangle(rectangle, budget = null)` 返回经网格分段后的边界顶点；`ProjectRectangle(rectangle, budget = null, cancellationToken = default)` 返回源顶点、目标顶点和三角索引组成的 `TextGeometryProjectionMesh`。结果的 `VertexCount` / `TriangleCount` 可用于自行绘制映射后的内容。`MaximumScale()` 查询映射中的最大缩放估计。
+
+### 8.5 平面投影、倒影与历史轨迹
+
+声明 `transform.25d`，在 Evaluate 对真实装载调用 `AppendTransform3D`、对组调用 `SetCamera`。相机域内按代表深度稳定排序，处于同一深度的平面保留原顺序。用最终几何的朝向与裁剪状态决定是否绘制装饰。
+
+声明 `visuals.textSurface` 和 Overlay 输出。在 EvaluateVisuals 通过 `frame.TextSurfaces.Get(target)` 读取当前着色表面，使用 `DrawTextSurface` 生成倒影。另声明 `geometry.history` 和 `visuals.afterimages` 后，可在 Declare 调用 `DeclareHistory(5, 36_000)`，再用 `DrawAfterimages` 将当前表面投到过去的几何。显式切镜用 `DeclareCut(timeUs)`，边界时刻属于新镜头。详见[回澜手测](sdk-v2-p7-manual.md)。
 
 ## 9. 填充、描边、阴影、辉光与扫字
 
@@ -649,6 +721,8 @@ output.SetGlow(target, TextState.Sung,
 `SetStrokes(target, state, params StrokeValue[] strokes)` 整表替换一态的描边，顺序由内向外，0～4 层。`StrokeValue(widthPx, material, join = StrokeJoin.Round)` 的宽度为正逻辑像素，连接方式可选 `Miter`、`Round`、`Bevel`。每层可独立使用支持 stroke 区域的包材质。整表替换会清除该态各层之前的 uniform 覆盖。
 
 `output.SetStrokes(target, TextState.Both)` 设置空描边表。`SetShadow(..., null)` 和 `SetGlow(..., null)` 关闭对应效果。
+
+SDK 2.1 起，`AddGlow` 和 `CrossFadeGlow` 使用 `style.glow.transient`，`AddShadow` 使用 `style.shadow.transient`。这些临时贡献按权重叠加或交叉淡化。目标为字族、基础字或文字标记。可在 `Declare` 期用 `source.GlowSlot(id, maxBlurPx, maxSpreadPx, scope)` 固定范围，再通过 `output.Glow` 写入。`GlowScope.PerCluster`、`PerFamily`、`Shared` 控制轮廓合并方式，写入目标权限保持不变。
 
 ### 9.3 阴影与辉光默认值
 
@@ -741,6 +815,8 @@ output.BindGraph(target, new GraphBindingValue(
 
 字族、行、标记使用 `image.graph`；组同时使用 `image.graph` 和 `image.graph.group`，并由工程或明确的节点绑定授予组范围。controller 与被引用图导出都声明对应的 `ImageGraph` 目标。当前脚本图使用 `ColorOnly`，其变换改变图像外观，文字几何与播放头继续由文字变换控制。
 
+SDK 2.1 起可额外声明 `image.graph.weight` 并调用 `var handle = output.AppendGraph(target, graph, weight)` 追加阶段，用 `output.SetGraphWeight(handle, weight)` 更新权重，范围为 [0, 1]。句柄只在当前调用中有效。
+
 ### 10.2 逐帧覆盖材质 uniform
 
 ```text
@@ -775,7 +851,7 @@ output.SetMaterialUniform(target, MaterialSlot.SungFill,
 
 在包中设置 `lineExit.durationUs`，并在非零寿命时声明 `line.exit`。行隐藏后，宿主在 `[hide, hide + duration)` 保留退出副本；寿命范围为 0～3,000,000 微秒。
 
-`frame.LineLoads` 的每个 `TextLineLoad` 包含 `Line`、`Target`、`Phase`、`HideTimeUs?`、`ExitDurationUs`、`ExitProgress`。
+`frame.LineLoads` 的每个 `TextLineLoad` 包含 `Line`、`Target`、`Phase`、`RevealTimeUs`（2.2 起）、`HideTimeUs?`、`ExitDurationUs`、`ExitProgress`。
 
 | `Phase` | 几何与时钟 |
 | --- | --- |
@@ -804,6 +880,18 @@ foreach (var load in frame.LineLoads)
 ## 12. 时间线与源索引
 
 `source.Indexes` 与 `frame.Indexes` 包含 `Timeline`、`Presentations`、`Layout`、`Cursors`。`source.Timeline` / `frame.Timeline` 是同一个时间线索引。
+
+### 12.0 SDK 2.2 事件查询
+
+声明 `timeline.events.v2` 后可在 `TextFrame` 和 `VisualFrame` 上使用 `frame.Events`，保留原有 `frame.Timeline` 与粒子事件语义。事件来自固定源订阅，使用稳定身份排序。装载产生 `LineRevealed` 和 `LineHidden`，退场副本沿用同一装载的揭示时刻，重新装载会获得新的 `BindingId`。源演唱的 `TokenStarted`、`TokenCompleted` 不随重装载重复。每个有实际定时的注音分段产生 `RubyStarted`、`RubyCompleted`。`PlaybackHeadChanged` 表示已有光标的语义切换，拖动预览进度不会产生事件。
+
+```csharp
+var filter = new FrameEventFilter(FrameEventKind.TokenStarted);
+var last = frame.Events.Previous(filter);
+var next = frame.Events.Next(filter);
+```
+
+`Previous` 含当前微秒，`Next` 严格晚于它。可传入第二个参数指定绝对时刻。`Query(startUs, endUs, filter)` 与范围计数使用半开区间。`Count(filter)` 包含未来事件，`Nth(filter, index)` 从零开始，`Ordinal(filter, eventId)` 从一开始。筛选器还可指定演唱者、精确原文、重复序号和源事件身份。重复序号在种类、演唱者与原文匹配后从一开始计数，先于时间窗口应用。
 
 ### 12.1 读取范围
 
@@ -1022,6 +1110,8 @@ new GeometrySamplingPolicy(
 
 ## 14. 晚期绘制
 
+SDK 2.5 在旧批次之外增加动态路径、网格、实例、折线和丝带。参阅 [8 个插入点与 DrawProbe](sdk-v2-p4-manual.md)。
+
 ### 14.1 入口与帧
 
 `IPureVisualEffect<TPrepared>` 的 `EvaluateVisuals` 使用文字阶段之后的最终几何和本实例粒子。
@@ -1098,6 +1188,14 @@ public sealed class CursorDecoration : IPureVisualEffect<CursorDecorationData>
 发射器 ID 保留给其粒子输出。`Rendering = Custom` 时，手动绘制使用另一个具名输出，并在 `VisualOutputs` 中声明。
 
 `BehindText` 位于背景之后、文字之前；`AboveText` 位于文字、注音和提示之后。
+
+### 14.4 申请接管文字本体（SDK 2.9）
+
+清单同时声明 `visuals.replacement` 和 `visuals.textSurface`，用匹配申请目标的 `VisualTransform` 输出。在 Evaluate 中调用 `output.RequestReplacement(target)`。目标可为整行、字族、底字或独立字簇。宿主按装载与真实绘制单元仲裁，后写覆盖并报告 `ReplacementConflict`。相同实例不能重复申请同一个单元。最多 256 次申请和 65,536 个展开单元。
+
+在 EvaluateVisuals 中遍历 `frame.Replacements.GrantedTargets`。使用 `frame.TextSurfaces.Get(target, TextSurfaceParts.All)` 读取该目标的上游颜色。调用 `output.ReplaceWithMesh(target, mesh, surface)`，获权后必须完整提交。单纯接管本体不需要 Overlay 输出。只获部分单元时，`IsGranted` 对整行返回 false，可提交宿主给出的子目标。未接管的邻字及未选中的部件继续由原计划绘制。无法独立拆出的连字会明确报错。
+
+`Mesh.Fragments` 按行优先切成独立的四顶点片段，保留原表面 UV。每片一个画布坐标仿射矩阵，另可传逐片透明度。单行或单列可制作竖切与横切。完整恒等网格会沿用原字绘制，避免切片接缝。快门配置由工程控制，脚本只读取当前歌曲时间。详见[碎光与贯穿镜头](sdk-v2-p8-manual.md)。
 
 ## 15. 图片与 SVG 资源
 
@@ -1252,6 +1350,8 @@ half4 main(float2 p) {
 
 ### 16.2 图字段与节点
 
+[SDK 2.6 的 20 个内置图节点](sdk-v2-p5-manual.md)给出参数、输入类型、最大偏移和分辨率限制。材质导出也可用于实例私有的临时层，按两态分别混色。
+
 把上一节图用于独立的整行图效果时，可在 `exports` 加入以下对象，并在包级 `requires` 加入 `image.graph`：
 
 ```json
@@ -1277,7 +1377,7 @@ half4 main(float2 p) {
 
 | 节点 `op` | 专用字段 |
 | --- | --- |
-| `RuntimeShader` | `program`、`children`、`uniforms`、`outputType`（`color` / `coverage`） |
+| `RuntimeShader` | `program`、`children`、`uniforms`、`outputType`（`color` / `coverage`）。2.6 还支持 `format`、`resolutionScale` 与 `distance`、`scalar`、`vector2`、`normal` 输出 |
 | `Blur` | `input`、`sigmaPx`（非负数值或 `parameter:<numberId>`） |
 | `Mask` | `color`、`coverage` |
 | `Transform` | `input`、`matrix: [a,b,c,d,tx,ty]`、`outputBounds: [left,top,right,bottom]` |
@@ -1334,6 +1434,8 @@ half4 main(float2 p) {
 
 ### 16.4 程序、uniform 与 child
 
+[SDK 2.4 的模块、自动输入与类型化槽](sdk-v2-p3-manual.md)按实际目标绑定，自动输入无需手写 uniform。[SDK 2.6 字形距离场](sdk-v2-p5-manual.md)以唯一的 GlyphCoverage 为源。
+
 程序 JSON 有 `programVersion: 1`、`source`、`profile`、`uniforms`、`children` 五个根字段。uniform 名和 child 名共用唯一名字集合，使用 ASCII 标识符。每个 uniform 写 `name`、`type`，定长数组另写正整数 `arrayLength`。
 
 | uniform 类型 | 图中可用绑定 |
@@ -1346,7 +1448,7 @@ half4 main(float2 p) {
 | `matrix3x3` | 按行排列的九数数组 |
 | 定长数组 | 完整的字面量值；向量和矩阵数组按标量展开，颜色数组使用颜色对象 |
 
-程序和 SkSL 按名称、类型、数组形状及长度对应。颜色写作 `layout(color) uniform float4 name;` 或相应 `half4`。child 在程序中声明 `{"name":"image","type":"color"}` 或 `coverage`，在图节点的 `children` 中绑定对应表面引用，SkSL 使用 `uniform shader image;` 读取。
+程序和 SkSL 按名称、类型、数组形状及长度对应。颜色写作 `layout(color) uniform float4 name;` 或相应 `half4`。child 在程序中声明 `{"name":"image","type":"color"}` 或 `coverage`，2.6 起可声明匹配的原始数据类型。在图节点的 `children` 中绑定对应表面引用，SkSL 使用 `uniform shader image;` 读取。
 
 ### 16.5 合成、旁路与 fallback
 
@@ -1381,6 +1483,10 @@ half4 main(float2 p) {
 ## 17. 音频与背景媒体特征
 
 ### 17.1 音频
+
+SDK 2.7 的主音轨接口见[音画联动手测](sdk-v2-p6-manual.md)。在 Declare 中调用 `source.Audio.Mix.Band(40, 140).AttackRelease(24, 140)`，将结果保存为准备记录的 `Signal<float>`。在 Evaluate 或 EvaluateVisuals 中调用 `signal.Sample(frame.TimeUs)`。用 `frame.Audio.Rhythm.Beats(startUs, endUs)` 读取半开区间内的稳定事件。分别声明 `audio.spectrum` 和 `audio.rhythm`。GPU 图的 `AudioSpectrum` 与 `AudioSpectrogram` 输入需 `audio.gpuTexture` 和 `graph.surface.float`。
+
+旧四标量的状态与主音轨分析独立。旧接口如下。
 
 `source.Audio` 与 `frame.Audio` 提供工程固定分析结果。
 
@@ -1609,14 +1715,34 @@ sealed class BaseTokenTransform
 
 ```text
 static class CapabilityNames
+  field const string GraphNodesV2 = "graph.nodes.v2"
+  field const string GraphSurfaceFloat = "graph.surface.float"
+  field const string MaterialGlyphSdf = "material.glyphSdf"
+  field const string MaterialLayerTransient = "material.layer.transient"
+  field const string GeometryDeformer = "geometry.deformer"
+  field const string VisualsDynamicPath = "visuals.dynamicPath"
+  field const string VisualsInstances = "visuals.instances"
+  field const string VisualsLayersExtended = "visuals.layers.extended"
+  field const string VisualsMesh2D = "visuals.mesh2d"
+  field const string VisualsPolyline = "visuals.polyline"
+  field const string VisualsRibbon = "visuals.ribbon"
+  field const string GraphParamsDynamic = "graph.params.dynamic"
+  field const string GraphSpaceLocal = "graph.space.local"
+  field const string MaterialLocalUV = "material.localUV"
+  field const string ShaderStdlibV1 = "shader.stdlib.v1"
+  field const string GeometryOutline = "geometry.outline"
+  field const string SweepInk = "sweep.ink"
   field const string ClusterAffine = "cluster.affine"
+  field const string ClusterOpacity = "cluster.opacity"
   field const string ClusterWarp = "cluster.warp"
   field const string GroupAffine = "group.affine"
   field const string GroupOpacity = "group.opacity"
   field const string ImageGraph = "image.graph"
   field const string ImageGraphGroup = "image.graph.group"
+  field const string ImageGraphWeight = "image.graph.weight"
   field const string LineAffine = "line.affine"
   field const string LineExit = "line.exit"
+  field const string LineOpacity = "line.opacity"
   field const string MarkAffine = "mark.affine"
   field const string MarkWarp = "mark.warp"
   field const string MaterialUniform = "material.uniform"
@@ -1625,11 +1751,14 @@ static class CapabilityNames
   field const string ParticlesContinuous = "particles.continuous"
   field const string StyleFill = "style.fill"
   field const string StyleGlow = "style.glow"
+  field const string StyleGlowTransient = "style.glow.transient"
   field const string StyleShadow = "style.shadow"
+  field const string StyleShadowTransient = "style.shadow.transient"
   field const string StyleStroke = "style.stroke"
   field const string StyleWipe = "style.wipe"
   field const string SvgAtlas = "resources.svg.atlas"
   field const string SvgVector = "resources.svg.vector"
+  field const string TimelineEventsV2 = "timeline.events.v2"
   field const string TimelineIndex = "timeline.index"
   field const string TokenAffine = "token.affine"
   field const string TokenOpacity = "token.opacity"
@@ -1646,6 +1775,9 @@ static class CapabilityNames
 
 ```text
 sealed class DeclareContext
+  method GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx)
+  method GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx, GlowScope scope)
+  method bool HasCapability(string capability)
   property AudioFeatures Audio { get; }
   property ContentCatalog Content { get; }
   property DeterministicRandom Random { get; }
@@ -1714,6 +1846,8 @@ sealed class TextClusterTransform
 
 ```text
 struct TextFrame
+  property FrameShapes Shapes { get; }
+  property SweepIndex Sweep { get; }
   property AudioFeatures Audio { get; }
   property BaselineStyles Baseline { get; }
   property ContentCatalog Content { get; }
@@ -1724,8 +1858,11 @@ struct TextFrame
   property ParameterValues Parameters { get; }
   property ResourceCatalog Resources { get; }
   property DeclareContext Source { get; }
+  property FrameEvents Events { get; }
   property MediaFeatures Media { get; }
   property SourceIndexes Indexes { get; }
+  property TextGeometryIndex GeometryIndex { get; }
+  property TextGeometryIndex Text { get; }
   property TimelineIndex Timeline { get; }
   property Vector2 CanvasSize { get; }
   property ImmutableArray<GroupGeometrySample> GroupGeometry { get; }
@@ -1742,11 +1879,28 @@ struct TextFrame
 
 ```text
 sealed class TextOutput
+  method MaterialLayerHandle AddMaterialLayer(TextTarget target, TextState state, MaterialPart part, MaterialValue material, BlendMode blendMode = 0, double opacity = 1)
+  method MaterialLayerHandle AddMaterialLayer(TextTarget target, TextState state, MaterialPart part, MaterialResource material, BlendMode blendMode = 0, double opacity = 1)
+  method void SetLayerBlendMode(MaterialLayerHandle layer, BlendMode blendMode)
+  method void SetLayerOpacity(MaterialLayerHandle layer, double opacity)
+  method void SetLayerUniform(MaterialLayerHandle layer, string nodeId, string name, UniformValue value)
+  method void AppendDeformer(TextTarget target, TextGeometryMapping.Deformer value)
+  method ShaderBindingHandle AppendGraph(TextTarget target, GraphResource graph, double weight = 1)
+  method ShaderBindingHandle BindMaterial(TextTarget target, MaterialSlot slot, MaterialResource material)
+  method void SetGraphWeight(ShaderBindingHandle binding, double weight)
+  method GraphBindingHandle AppendGraph(TextTarget target, GraphBindingValue graph, double weight = 1)
+  method GraphBindingHandle AppendGraph(TextTarget target, GraphHandle graph, double weight = 1)
+  method void AddGlow(TextTarget target, TextState state, GlowValue glow, double weight = 1)
+  method void AddShadow(TextTarget target, TextState state, ShadowValue shadow, double weight = 1)
   method void AppendTransform(TextTarget target, Affine2 localMatrix)
   method void BindGraph(TextTarget target, GraphBindingValue binding)
+  method void CrossFadeGlow(TextTarget target, TextState state, GlowValue glow, double weight)
+  method void Glow(TextTarget target, TextState state, GlowSlot slot, GlowValue value, double weight = 1)
   method void MultiplyOpacity(TextTarget target, double factor)
   method void SetFill(TextTarget target, TextState state, MaterialValue material)
   method void SetGlow(TextTarget target, TextState state, GlowValue? value)
+  method void SetGraphWeight(GraphBindingHandle binding, double weight)
+  method void SetGraphWeight(TextTarget target, GraphHandle graph, double weight)
   method void SetMaterialUniform(TextTarget target, MaterialSlot slot, MaterialHandle material, string nodeId, string name, UniformValue value)
   method void SetShadow(TextTarget target, TextState state, ShadowValue? value)
   method void SetStrokes(TextTarget target, TextState state, params StrokeValue[] strokes)
@@ -1929,6 +2083,7 @@ struct VisualFrame
   property ParameterValues Parameters { get; }
   property ResourceCatalog Resources { get; }
   property DeclareContext Source { get; }
+  property FrameEvents Events { get; }
   property MediaFeatures Media { get; }
   property ParticleFrame Particles { get; }
   property SourceIndexes Indexes { get; }
@@ -1942,6 +2097,12 @@ struct VisualFrame
 
 ```text
 sealed class VisualOutput
+  method void DrawInstances(OutputId id, Mesh2D mesh, ImmutableArray<Affine2> transforms, TextTarget? target = null)
+  method void DrawMesh2D(OutputId id, Mesh2D mesh, TextTarget? target = null)
+  method void DrawPath(OutputId id, Path2 path, ColorRgba color, PathFillRule fillRule = 0, TextTarget? target = null)
+  method void DrawPolyline(OutputId id, ImmutableArray<Point2> points, double width, ColorRgba color, TextTarget? target = null)
+  method void DrawRibbon(OutputId id, ImmutableArray<Point2> points, double width, ColorRgba color, TextTarget? target = null)
+  method void DrawSprite(OutputId id, Sprite sprite, OverlayLayer layer)
   method void DrawAtlasSprites(OutputId id, ImmutableArray<AtlasSprite> items, OverlayLayer layer)
   method void DrawDots(OutputId id, ImmutableArray<Dot> items, OverlayLayer layer)
   method void DrawPaths(OutputId id, ImmutableArray<VectorVisual> items, OverlayLayer layer)
@@ -2706,6 +2867,11 @@ sealed class FinalSceneGeometry
 
 ```text
 sealed class GeometrySample
+  method Rect2 ProjectBounds(Rect2 bounds)
+  method Vector2 GetLocalScale(Point2 point)
+  method Vector2 MapNormalAt(Point2 point, Vector2 normal)
+  method bool TryMapBack(Point2 canvasPoint, out Point2 localPoint)
+  method double GetLocalRotation(Point2 point)
   ctor ()
   method Point2 MapPoint(Point2 point)
   method Vector2 MapVectorAt(Point2 point, Vector2 vector)
@@ -2869,6 +3035,7 @@ sealed class RubyGeometrySample
 
 ```text
 sealed class TextGeometryMapping
+  method bool TryMapBack(Point2 canvasPoint, out Point2 localPoint)
   ctor (ImmutableArray<TextGeometryMapping.Step> steps)
   method Point2 MapPoint(Point2 point)
   method TextGeometryProjectionMesh ProjectRectangle(Rect2 rectangle, TextGeometryProjectionBudget? budget = null, CancellationToken cancellationToken = default)
@@ -3292,11 +3459,13 @@ enum TransitionMode
 ```text
 sealed class TextLineLoad
   ctor (FrameLine line, TextLinePhase phase = TextLinePhase.Active, long? hideTimeUs = null, long exitDurationUs = 0, double exitProgress = 0)
+  ctor (FrameLine line, TextLinePhase phase, long? hideTimeUs, long exitDurationUs, double exitProgress, long revealTimeUs)
   property FrameLine Line { get; }
   property LineTarget Target { get; }
   property TextLinePhase Phase { get; }
   property double ExitProgress { get; }
   property long ExitDurationUs { get; }
+  property long RevealTimeUs { get; }
   property long? HideTimeUs { get; }
 ```
 
@@ -4391,6 +4560,8 @@ enum OverlayLayer
 
 ```text
 sealed class ResourceCatalog
+  method GraphResource Graph(string exportId, ParameterValues? parameters = null)
+  method MaterialResource Material(string exportId, ParameterValues? parameters = null)
   ctor (string packageId, string revision, ImmutableArray<string> materials, ImmutableArray<string> graphs, ImmutableArray<string> images)
   ctor (string packageId, string revision, ImmutableArray<string> materials, ImmutableArray<string> graphs, ImmutableArray<string> images, ImmutableArray<string> vectors, ImmutableDictionary<string, ImmutableArray<string>> sprites)
   method GraphHandle GetGraph(string exportId)
@@ -4473,6 +4644,7 @@ struct TrailPoint
 
 ```text
 sealed class UniformValue
+  property ImageHandle? Image { get; }
   method static UniformValue Array(IEnumerable<UniformValue> values)
   method static UniformValue Color(ColorRgba value)
   method static UniformValue Float(double value)
@@ -4491,6 +4663,7 @@ sealed class UniformValue
 
 ```text
 enum UniformValueKind
+  value Texture = 7
   value Color = 5
   value Float = 0
   value Float2 = 1
@@ -4504,6 +4677,10 @@ enum UniformValueKind
 
 ```text
 sealed class VisualOutputDeclaration
+  ctor (OutputId id, VisualPrimitiveKind primitive, VisualLayer layer, int maxVertices, ImageHandle? texture = null)
+  property ImageHandle? Texture { get; }
+  property VisualLayer? Placement { get; }
+  property int MaxVertices { get; }
   ctor (OutputId Id, VisualPrimitiveKind Primitive, OverlayLayer Layer, VisualResourceKind Resource = VisualResourceKind.None)
   property OutputId Id { get; init; }
   property OverlayLayer Layer { get; init; }
@@ -4515,6 +4692,11 @@ sealed class VisualOutputDeclaration
 
 ```text
 enum VisualPrimitiveKind
+  value DynamicPath = 5
+  value Instances = 9
+  value Mesh2D = 6
+  value Polyline = 8
+  value Ribbon = 7
   value Dots = 0
   value Paths = 4
   value Segments = 1
@@ -4641,6 +4823,1053 @@ sealed record AudioFeatureTick : TimelineEvent
 SourceSubscription.BoundSources()
 SourceSubscription.Project()
 SourceSubscription.Branch(BranchId id)
+```
+
+### 20.11 作者动画库
+
+#### Animation
+
+```text
+static class Animation
+  method static double Enter(long timeUs, long revealTimeUs, double durationMs, double delayMs = 0)
+  method static double Exit(long timeUs, long hideTimeUs, double durationMs, double delayMs = 0)
+  method static double Progress(long timeUs, long startUs, long endUs)
+  method static long Since(long timeUs, long startUs)
+```
+
+#### Ease
+
+```text
+static class Ease
+  method static double Bounce(double progress)
+  method static double CubicBezier(double progress, Point2 first, Point2 second)
+  method static double Elastic(double progress)
+  method static double InOutExpo(double progress)
+  method static double InQuad(double progress)
+  method static double OutBack(double progress)
+  method static double OutCubic(double progress)
+  method static double Spring(double progress, double frequency = 2, double damping = 6)
+```
+
+#### MathEx
+
+```text
+static class MathEx
+  method static double InverseLerp(double start, double end, double value)
+  method static double Lerp(double start, double end, double amount)
+  method static double PingPong(double value, double length = 1)
+  method static double Pulse(double value, double period = 1, double dutyCycle = 0.5)
+  method static double Remap(double value, double fromStart, double fromEnd, double toStart, double toEnd)
+  method static double Repeat(double value, double period = 1)
+  method static double SmoothStep(double start, double end, double value)
+  method static double SmootherStep(double start, double end, double value)
+```
+
+#### Noise
+
+```text
+static class Noise
+  method static Vector2 Curl(double x, double y, uint seed = 0)
+  method static double Fbm(double x, double y, int octaves = 4, uint seed = 0)
+  method static double Loop(double phase, uint seed = 0)
+  method static double Perlin(double x, double y, uint seed = 0)
+  method static double Simplex(double x, double y, uint seed = 0)
+  method static double Value(double x, double y, uint seed = 0)
+  method static double Voronoi(double x, double y, uint seed = 0)
+```
+
+#### Stagger
+
+```text
+static class Stagger
+  field const int MaximumCount = 100000
+  method static ImmutableArray<int> ByPosition(ImmutableArray<double> positions)
+  method static ImmutableArray<int> CenterOut(int count)
+  method static ImmutableArray<int> EdgesIn(int count)
+  method static ImmutableArray<int> Forward(int count)
+  method static ImmutableArray<int> Random(int count, DeterministicRandom random, string streamKey)
+  method static ImmutableArray<int> Reverse(int count)
+```
+
+#### Window
+
+```text
+struct Window
+  ctor (long startUs, long durationUs)
+  method WindowSample Sample(long timeUs)
+  method ImmutableArray<Window> Fit(ImmutableArray<int> ranks, long durationUs, long intervalUs)
+  method double Normalize(long timeUs)
+  property long DurationUs { get; }
+  property long EndUs { get; }
+  property long StartUs { get; }
+```
+
+#### WindowPhase
+
+```text
+enum WindowPhase
+  value Active = 1
+  value Completed = 2
+  value Waiting = 0
+```
+
+#### WindowSample
+
+```text
+struct WindowSample
+  ctor (WindowPhase Phase, double Progress)
+  property WindowPhase Phase { get; init; }
+  property double Progress { get; init; }
+```
+
+### 20.12 文字、光效与图绑定
+
+#### GlowScope
+
+```text
+enum GlowScope
+  value PerCluster = 0
+  value PerFamily = 1
+  value Shared = 2
+```
+
+#### GlowSlot
+
+```text
+sealed class GlowSlot
+  property GlowScope Scope { get; }
+  property double MaxBlurPx { get; }
+  property double MaxSpreadPx { get; }
+  property string Id { get; }
+```
+
+#### GraphBindingHandle
+
+```text
+sealed class GraphBindingHandle
+```
+
+#### TextGeometryIndex
+
+```text
+sealed class TextGeometryIndex
+  method GeometrySample? Get(TextTarget target)
+  method Point2? GetBaseline(TextTarget target)
+  method Rect2? GetAdvanceBounds(TextTarget target)
+  method Rect2? GetInkBounds(TextTarget target)
+  method TextLineLoad? GetLineLoad(BindingId bindingId)
+  method TextSelector Select()
+  method TextTarget? GetParent(TextTarget target)
+  method ImmutableArray<RubyGeometrySample> GetRuby(TokenFamilyTarget family)
+  method ImmutableArray<TokenGeometrySample> GetFamilies(LineTarget line)
+  method ImmutableArray<TextClusterGeometrySample> ClustersInSourceOrder(LineTarget line)
+  method ImmutableArray<TextClusterGeometrySample> ClustersInVisualOrder(LineTarget line)
+  method ImmutableArray<TextTarget> GetChildren(TextTarget target)
+```
+
+#### TextSelector
+
+```text
+struct TextSelector
+  method TextSelector BaseOnly()
+  method TextSelector ChorusOnly()
+  method TextSelector InLoad(BindingId bindingId)
+  method TextSelector IndependentOnly()
+  method TextSelector RubyOnly()
+  method TextSelector WherePhase(TextSingingPhase phase)
+  method TextSelector WhereSinger(PerformerId singer)
+  method TextSelector WithInk()
+  method ImmutableArray<TextClusterGeometrySample> InSourceOrder()
+  method ImmutableArray<TextClusterGeometrySample> InVisualOrder()
+```
+
+#### TextSingingPhase
+
+```text
+enum TextSingingPhase
+  value Current = 2
+  value Missing = 0
+  value Pending = 1
+  value Sung = 3
+```
+
+#### TextWrite.TransientGlow
+
+```text
+sealed class TextWrite.TransientGlow : TextWrite
+  property GlowValue Value { get; }
+  property GlowScope Scope { get; }
+  property TextState State { get; }
+  property bool CrossFade { get; }
+  property double Weight { get; }
+  property string? SlotId { get; }
+```
+
+#### TextWrite.TransientShadow
+
+```text
+sealed class TextWrite.TransientShadow : TextWrite
+  property ShadowValue Value { get; }
+  property TextState State { get; }
+  property double Weight { get; }
+```
+
+### 20.13 时间线事件
+
+#### FrameEvent
+
+```text
+sealed class FrameEvent
+  property BindingId? BindingId { get; }
+  property BranchId BranchId { get; }
+  property EventId EventId { get; }
+  property LineId LineId { get; }
+  property RubyId? RubyId { get; }
+  property TimelineEvent? SourceEvent { get; }
+  property TokenId? TokenId { get; }
+  property FrameEventKind Kind { get; }
+  property ImmutableArray<PerformerId> PerformerIds { get; }
+  property long TimeUs { get; }
+  property string SourceText { get; }
+  property string? SegmentId { get; }
+```
+
+#### FrameEventFilter
+
+```text
+sealed class FrameEventFilter
+  ctor (FrameEventKind? kind = null, PerformerId? performerId = null, string? sourceText = null, int? repeat = null, EventId? sourceEventId = null)
+  property EventId? SourceEventId { get; }
+  property PerformerId? PerformerId { get; }
+  property FrameEventKind? Kind { get; }
+  property int? Repeat { get; }
+  property string? SourceText { get; }
+```
+
+#### FrameEventKind
+
+```text
+enum FrameEventKind
+  value LineHidden = 1
+  value LineRevealed = 0
+  value PlaybackHeadChanged = 6
+  value RubyCompleted = 5
+  value RubyStarted = 4
+  value TokenCompleted = 3
+  value TokenStarted = 2
+```
+
+#### FrameEvents
+
+```text
+readonly ref struct FrameEvents
+  method FrameEvent? Next(FrameEventFilter? filter = null, long? timeUs = null)
+  method FrameEvent? Nth(FrameEventFilter? filter, int zeroBasedIndex)
+  method FrameEvent? Previous(FrameEventFilter? filter = null, long? timeUs = null)
+  method ImmutableArray<FrameEvent> Query(long startUs, long endUs, FrameEventFilter? filter = null)
+  method int Count(FrameEventFilter? filter = null)
+  method int Count(FrameEventFilter? filter, TimeRange range)
+  method int? Ordinal(FrameEventFilter? filter, EventId eventId)
+```
+
+### 20.14 SDK 2.3 新类型
+
+#### Contour
+
+```text
+sealed class Contour
+  method PathSample Sample(double t)
+  method PathSample SampleByLength(double distance)
+  method Vector2 GetNormal(double t)
+  method Vector2 GetTangent(double t)
+  property bool IsClosed { get; }
+  property ImmutableArray<Point2> Points { get; }
+  property ImmutableArray<PathSegment> Segments { get; }
+  property double Length { get; }
+```
+
+#### FrameShapes
+
+```text
+readonly ref struct FrameShapes
+  method GlyphOutlineStatus GetStatus(TextClusterTarget target)
+  method bool TryGetOutline(TextClusterGeometrySample cluster, out GlyphOutline? outline)
+  method bool TryGetOutline(TextClusterTarget target, out GlyphOutline? outline)
+```
+
+#### GlyphOutline
+
+```text
+sealed class GlyphOutline
+  ctor (Path2 path, PathFillRule fillRule = PathFillRule.NonZero)
+  method Point2 NearestPoint(Point2 point)
+  method bool Contains(Point2 point)
+  method ImmutableArray<Point2> Intersections(Point2 start, Point2 end)
+  method ImmutableArray<Point2> Intersections(PathSegment line)
+  method ImmutableArray<InkSpan> GetInkSpans(Point2 start, Point2 end)
+  method ImmutableArray<InkSpan> GetInkSpans(double x)
+  method double DistanceTo(Point2 point)
+  property Rect2 Bounds { get; }
+  property PathFillRule FillRule { get; }
+  property ImmutableArray<Contour> Contours { get; }
+  property double TotalLength { get; }
+```
+
+#### GlyphOutlineStatus
+
+```text
+enum GlyphOutlineStatus
+  value Available = 1
+  value ExtractionFailed = 5
+  value MissingGlyph = 4
+  value NoVectorOutline = 3
+  value Unavailable = 0
+  value Whitespace = 2
+```
+
+#### InkSpan
+
+```text
+struct InkSpan
+  ctor (Point2 Start, Point2 End)
+  property Point2 Center { get; }
+  property Point2 End { get; init; }
+  property Point2 Start { get; init; }
+```
+
+#### Path2
+
+```text
+sealed class Path2
+  ctor (ImmutableArray<Contour> contours)
+  method Path2 Flatten(double tolerance)
+  method Path2 Offset(double distance)
+  method Path2 Reverse()
+  method Path2 Transform(Affine2 matrix)
+  method Path2 Trim(double start, double end)
+  method PathSample Sample(double t)
+  method PathSample SampleByLength(double distance)
+  method ImmutableArray<PathSample> Resample(int count)
+  property ImmutableArray<Contour> Contours { get; }
+  property double Length { get; }
+```
+
+#### Path2Builder
+
+```text
+sealed class Path2Builder
+  ctor ()
+  field const int MaximumSegments = 65536
+  method Path2 Build(double tolerance = 0.05)
+  method Path2Builder ArcTo(Point2 center, double sweepRadians)
+  method Path2Builder Close()
+  method Path2Builder ConicTo(Point2 control, Point2 end, double weight)
+  method Path2Builder CubicTo(Point2 control1, Point2 control2, Point2 end)
+  method Path2Builder LineTo(Point2 end)
+  method Path2Builder MoveTo(Point2 point)
+  method Path2Builder QuadTo(Point2 control, Point2 end)
+```
+
+#### PathFillRule
+
+```text
+enum PathFillRule
+  value EvenOdd = 1
+  value NonZero = 0
+```
+
+#### PathSample
+
+```text
+struct PathSample
+  ctor (Point2 Position, Vector2 Tangent, Vector2 Normal)
+  property Point2 Position { get; init; }
+  property Vector2 Normal { get; init; }
+  property Vector2 Tangent { get; init; }
+```
+
+#### PathSegment
+
+```text
+struct PathSegment
+  ctor (Point2 Start, Point2 End)
+  property Point2 End { get; init; }
+  property Point2 Start { get; init; }
+  property double Length { get; }
+```
+
+#### SweepField
+
+```text
+readonly ref struct SweepField
+  method bool TryAge(Point2 point, out long ageUs)
+  method bool TryArrivalTime(Point2 point, out long timeUs)
+  method ImmutableArray<InkSpan> GetInkSpans(TextClusterGeometrySample cluster)
+  method ImmutableArray<InkSpan> GetInkSpans(TextClusterTarget cluster)
+  method double Coverage(Point2 point, double featherPx = 0)
+  method double Distance(Point2 point)
+  property Point2 Position { get; }
+  property SweepSegment? Segment { get; }
+  property Vector2 Normal { get; }
+  property Vector2 Tangent { get; }
+  property bool InGap { get; }
+  property bool IsAvailable { get; }
+  property double Progress { get; }
+  property double Speed { get; }
+  property int Direction { get; }
+```
+
+#### SweepIndex
+
+```text
+readonly ref struct SweepIndex
+  method SweepField Get(TextTarget target)
+```
+
+#### SweepSegment
+
+```text
+struct SweepSegment
+  ctor (TimeRange TimeRange, double StartProgress, double EndProgress)
+  property TimeRange TimeRange { get; init; }
+  property double EndProgress { get; init; }
+  property double StartProgress { get; init; }
+```
+
+### 20.15 SDK 2.4 新类型
+
+#### ColorSlot
+
+```text
+sealed class ColorSlot
+```
+
+#### Float2Slot
+
+```text
+sealed class Float2Slot
+```
+
+#### Float3Slot
+
+```text
+sealed class Float3Slot
+```
+
+#### Float4Slot
+
+```text
+sealed class Float4Slot
+```
+
+#### FloatSlot
+
+```text
+sealed class FloatSlot
+```
+
+#### GraphResource
+
+```text
+sealed class GraphResource
+  property GraphHandle Handle { get; }
+```
+
+#### MaterialResource
+
+```text
+sealed class MaterialResource
+  property MaterialHandle Handle { get; }
+  property MaterialValue Value { get; }
+```
+
+#### ShaderBindingHandle
+
+```text
+sealed class ShaderBindingHandle
+  method void Set(ColorSlot slot, ColorRgba value)
+  method void Set(Float2Slot slot, Vector2 value)
+  method void Set(Float2Slot slot, double x, double y)
+  method void Set(Float3Slot slot, double x, double y, double z)
+  method void Set(Float4Slot slot, double x, double y, double z, double w)
+  method void Set(FloatSlot slot, double value)
+  method void Set(TextureSlot slot, ImageHandle image)
+```
+
+#### ShaderResource
+
+```text
+abstract class ShaderResource
+  method ColorSlot Color(string nodeId, string name)
+  method Float2Slot Float2(string nodeId, string name)
+  method Float3Slot Float3(string nodeId, string name)
+  method Float4Slot Float4(string nodeId, string name)
+  method FloatSlot Float(string nodeId, string name)
+  method TextureSlot Texture(string nodeId, string name)
+  property ParameterValues Parameters { get; }
+```
+
+#### ShaderSlot
+
+```text
+abstract class ShaderSlot
+  property string Name { get; }
+  property string NodeId { get; }
+```
+
+#### TextureSlot
+
+```text
+sealed class TextureSlot
+```
+
+### 20.16 SDK 2.5 新类型
+
+#### TextGeometryMapping.Deformer
+
+```text
+sealed class TextGeometryMapping.Deformer
+  property bool IsIdentity { get; }
+```
+
+#### CurlField
+
+```text
+sealed class CurlField
+  method Vector2 Sample(Point2 point)
+  property double Frequency { get; }
+  property uint Seed { get; }
+```
+
+#### Deform
+
+```text
+static class Deform
+  method static TextGeometryMapping.Deformer Bend(double curvature)
+  method static TextGeometryMapping.Deformer Bulge(Point2 center, double radius, double strength)
+  method static TextGeometryMapping.Deformer CageGrid(GridWarp grid)
+  method static TextGeometryMapping.Deformer Displace(CurlField field, double strength)
+  method static TextGeometryMapping.Deformer FollowPath(Path2 path, PathDeformationMode mode = 0, double progress = 0.5)
+  method static TextGeometryMapping.Deformer Pinch(Point2 center, double radius, double strength)
+  method static TextGeometryMapping.Deformer Shear(double x, double y)
+  method static TextGeometryMapping.Deformer Twist(double angle)
+  method static TextGeometryMapping.Deformer Wave(double amplitude, double frequency, double phase = 0)
+  method static CurlField CurlField(double frequency, uint seed = 0)
+```
+
+#### Mesh
+
+```text
+static class Mesh
+  method static Mesh2D Circle(Point2 center, double radius, int segments = 48, ColorRgba? color = null)
+  method static Mesh2D FromPath(Path2 path, ColorRgba? color = null, PathFillRule fillRule = 0)
+  method static Mesh2D Grid(Rect2 bounds, int columns, int rows, ColorRgba? color = null)
+  method static Mesh2D Ribbon(ImmutableArray<Point2> points, double width, ColorRgba? color = null)
+  method static Mesh2D Ring(Point2 center, double innerRadius, double outerRadius, int segments = 48, ColorRgba? color = null)
+```
+
+#### Mesh2D
+
+```text
+sealed class Mesh2D
+  ctor (ImmutableArray<Vertex2> vertices, ImmutableArray<int> indices)
+  field const int MaximumIndices = 393210
+  field const int MaximumVertices = 65535
+  property ImmutableArray<Vertex2> Vertices { get; }
+  property ImmutableArray<int> Indices { get; }
+```
+
+#### PathDeformationMode
+
+```text
+enum PathDeformationMode
+  value Continuous = 0
+  value Rigid = 1
+```
+
+#### Slice
+
+```text
+static class Slice
+  method static ImmutableArray<Rect2> Grid(Rect2 bounds, int columns, int rows)
+  method static ImmutableArray<Rect2> Horizontal(Rect2 bounds, int count)
+  method static ImmutableArray<Rect2> Vertical(Rect2 bounds, int count)
+  method static ImmutableArray<Path2> Radial(Point2 center, double radius, int count, double startRadians = 0)
+```
+
+#### TextWrite.Deform
+
+```text
+sealed class TextWrite.Deform
+  property TextGeometryMapping.Deformer Value { get; }
+```
+
+#### Vertex2
+
+```text
+struct Vertex2
+  ctor (Vector2 Position, Vector2 UV, ColorRgba Color)
+  property ColorRgba Color { get; init; }
+  property Vector2 Position { get; init; }
+  property Vector2 UV { get; init; }
+```
+
+#### VisualLayer
+
+```text
+enum VisualLayer
+  value AboveGroup = 6
+  value AboveLine = 5
+  value AboveText = 4
+  value BehindGroup = 0
+  value BehindLine = 1
+  value BehindText = 2
+  value BetweenStrokeAndFill = 3
+  value Foreground = 7
+```
+
+### 20.17 SDK 2.6 新类型
+
+#### BlendMode
+
+```text
+enum BlendMode
+  value Add = 1
+  value Multiply = 3
+  value Normal = 0
+  value Overlay = 4
+  value Screen = 2
+  value SoftLight = 5
+```
+
+#### MaterialLayerHandle
+
+```text
+sealed class MaterialLayerHandle
+  method void Set(ColorSlot slot, ColorRgba value)
+  method void Set(Float2Slot slot, Vector2 value)
+  method void Set(Float2Slot slot, double x, double y)
+  method void Set(Float3Slot slot, double x, double y, double z)
+  method void Set(Float4Slot slot, double x, double y, double z, double w)
+  method void Set(FloatSlot slot, double value)
+  method void Set(TextureSlot slot, ImageHandle image)
+```
+
+#### MaterialPart
+
+```text
+enum MaterialPart
+  value Fill = 0
+  value Stroke = 1
+  value Stroke2 = 2
+  value Stroke3 = 3
+  value Stroke4 = 4
+```
+
+#### TextWrite.MaterialLayer
+
+```text
+sealed class TextWrite.MaterialLayer
+  property MaterialValue Material { get; }
+  property BlendMode BlendMode { get; }
+  property MaterialPart Part { get; }
+  property TextState State { get; }
+  property double Opacity { get; }
+  property int Id { get; }
+```
+
+### 20.18 SDK 2.7 新类型及扩展成员
+
+#### AudioFeatures
+
+```text
+  property AudioMix Mix { get; }
+  property AudioRhythm Rhythm { get; }
+```
+
+#### ParticleSource.Canvas
+
+```text
+  property Point2 Origin { get; }
+  property EmitterSourceKind Kind { get; }
+  property virtual BindingId BindingId { get; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### ParticleSource.Shape
+
+```text
+  property EmitterSourceKind Kind { get; }
+  property TextClusterTarget Target { get; }
+  property virtual BindingId BindingId { get; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### Trail
+
+```text
+  method static ColorRgba Fade(ColorRgba color, double progress)
+  method static Point2 Sample(ImmutableArray<ParticleTrailSample> samples, long timeUs)
+  method static double Taper(double width, double progress)
+```
+
+#### Attachment
+
+```text
+  value DetachAtBirth = 0
+  value FollowPath = 2
+  value FollowTarget = 1
+```
+
+#### AudioMix
+
+```text
+  method AudioAvailability AvailabilityAt(long timeUs)
+  method AudioSpectrumSample Spectrum(long timeUs, FrequencyScale scale = 0, int binCount = 1025)
+  method Signal<ColorRgba> Color(Signal<float> red, Signal<float> green, Signal<float> blue, Signal<float>? alpha = null)
+  method Signal<Vector2> Vector(Signal<float> x, Signal<float> y)
+  method Signal<float> Band(double lowHz, double highHz)
+  method Signal<float> Peak()
+  method Signal<float> Rms()
+  method Signal<float> SpectralCentroid()
+  method Signal<float> SpectralFlux()
+  method Signal<float> Waveform()
+  method float? Peak(long timeUs)
+  method float? Rms(long timeUs)
+  method float? SpectralCentroid(long timeUs)
+  method float? SpectralFlux(long timeUs)
+  method float? Waveform(long timeUs)
+  property AudioAvailability Availability { get; }
+  property long? DurationUs { get; }
+```
+
+#### AudioRhythm
+
+```text
+  method AudioAvailability AvailabilityAt(long timeUs)
+  method ImmutableArray<AudioRhythmEvent> Beats()
+  method ImmutableArray<AudioRhythmEvent> Beats(long startUs, long endUs)
+  method ImmutableArray<AudioRhythmEvent> Onsets()
+  method ImmutableArray<AudioRhythmEvent> Onsets(long startUs, long endUs)
+  method double? Phase(long timeUs)
+  method float Confidence(long timeUs)
+  method float? Bpm(long timeUs)
+  property AudioAvailability Availability { get; }
+```
+
+#### AudioRhythmEvent
+
+```text
+  ctor (EventId EventId, long TimeUs, float Strength, float Confidence)
+  property EventId EventId { get; init; }
+  property long TimeUs { get; init; }
+  property float Confidence { get; init; }
+  property float Strength { get; init; }
+```
+
+#### AudioSpectrumSample
+
+```text
+  ctor (long TimeUs, AudioAvailability Availability, FrequencyScale Scale, ImmutableArray<float> Bins)
+  method double FrequencyHz(int bin)
+  property AudioAvailability Availability { get; init; }
+  property FrequencyScale Scale { get; init; }
+  property ImmutableArray<float> Bins { get; init; }
+  property long TimeUs { get; init; }
+```
+
+#### CapabilityNames
+
+```text
+  field const string AudioGpuTexture = audio.gpuTexture
+  field const string AudioRhythm = audio.rhythm
+  field const string AudioSpectrum = audio.spectrum
+  field const string ParticlesAttachment = particles.attachment
+  field const string ParticlesSourcesV2 = particles.sources.v2
+```
+
+#### CursorEmissionPlan
+
+```text
+  property Attachment Attachment { get; init; }
+  property EmitterSource? Source { get; init; }
+  property ParticleSpace Space { get; init; }
+  property bool HoldLastAnchor { get; init; }
+```
+
+#### EmitterSource
+
+```text
+  method static EmitterSource AudioBeat(Point2 origin, int count = 1)
+  method static EmitterSource AudioOnset(Point2 origin, int count = 1)
+  method static EmitterSource GlyphInterior(TextClusterTarget? target = null)
+  method static EmitterSource GlyphOutline(TextClusterTarget? target = null)
+  method static EmitterSource Mesh(Mesh2D mesh, TextClusterTarget? target = null)
+  method static EmitterSource Path(Path2 path, TextClusterTarget? target = null)
+  method static EmitterSource SweepInk(TextClusterTarget? target = null)
+  property EmitterSourceKind Kind { get; }
+```
+
+#### EmitterSourceKind
+
+```text
+  value AudioBeat = 0
+  value AudioOnset = 1
+  value GlyphInterior = 3
+  value GlyphOutline = 2
+  value Mesh = 6
+  value Path = 5
+  value SweepInk = 4
+```
+
+#### FrequencyScale
+
+```text
+  value Linear = 0
+  value Logarithmic = 1
+  value Mel = 2
+```
+
+#### Motion
+
+```text
+  method static Point2 CurlNoise(Point2 origin, double amplitude, double frequency, long ageUs, uint seed = 0)
+  method static Point2 Drag(Point2 origin, Vector2 velocity, double dragPerSecond, long ageUs)
+  method static Point2 FollowPath(Path2 path, double startDistance, double speed, long ageUs)
+  method static Point2 Gravity(Point2 origin, Vector2 velocity, Vector2 acceleration, long ageUs)
+  method static Point2 Linear(Point2 origin, Vector2 velocity, long ageUs)
+  method static Point2 Orbit(Point2 center, double radius, double angle, double angularSpeed, long ageUs)
+  method static Point2 Radial(Point2 center, double angle, double speed, long ageUs)
+  method static Point2 Spiral(Point2 center, double radius, double angle, double angularSpeed, double radialSpeed, long ageUs)
+  method static Point2 Spring(Point2 origin, Point2 target, double frequencyHz, double decayPerSecond, long ageUs)
+```
+
+#### ParticleHead.Fixed
+
+```text
+  ctor (ParticleSource Source)
+  property ParticleSource Source { get; init; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### ParticleSchedule
+
+```text
+  property ImmutableArray<RhythmEmissionPlan> Rhythm { get; init; }
+```
+
+#### ParticleSpace
+
+```text
+  value Canvas = 0
+  value Local = 1
+  value Plane25D = 2
+```
+
+#### RhythmEmissionPlan
+
+```text
+  ctor (EmitterId Id, EmitterSource Source, ParticleSpec Particle)
+  property EmitterId Id { get; init; }
+  property EmitterSource Source { get; init; }
+  property ParticleSpec Particle { get; init; }
+```
+
+#### Signal<T>
+
+```text
+  method AudioAvailability AvailabilityAt(long timeUs)
+  method Signal<T> AttackRelease(double attackMs, double releaseMs)
+  method Signal<T> Clamp(double min = 0, double max = 1)
+  method Signal<T> Delay(double delayMs)
+  method Signal<T> Integral()
+  method Signal<T> Mix(Signal<T> other, double amount)
+  method Signal<T> Remap(double inMin, double inMax, double outMin, double outMax)
+  method Signal<T> Smooth(double windowMs)
+  method T? Sample(long timeUs)
+  property AudioAvailability Availability { get; }
+```
+
+#### SpriteSheet
+
+```text
+  method static int FrameAtAge(long ageUs, long frameDurationUs, int frameCount, bool loop = True)
+  method static int FrameBySeed(uint seed, int frameCount)
+```
+
+### 20.19 SDK 2.8 新类型及扩展成员
+
+#### GeometrySample
+
+```text
+  method ProjectedPoint25D Project(Point2 point)
+  property bool IsClipped { get; }
+  property bool IsFrontFacing { get; }
+  property double Depth { get; }
+```
+
+#### Camera25D
+
+```text
+  method static Camera25D Orthographic()
+  method static Camera25D Perspective(double fov, double near = 1, double far = 1000000)
+```
+
+#### CapabilityNames
+
+```text
+  field const string GeometryHistory = geometry.history
+  field const string Transform25D = transform.25d
+  field const string VisualsAfterimages = visuals.afterimages
+  field const string VisualsTextSurface = visuals.textSurface
+```
+
+#### DeclareContext
+
+```text
+  method void DeclareCut(long timeUs)
+  method void DeclareHistory(int count, long intervalUs)
+```
+
+#### GeometryHistory
+
+```text
+  method GeometrySample? At(long timeUs, TextTarget target)
+  method ImmutableArray<GeometrySample> SampleHistory(TextTarget target, int count, long intervalUs)
+```
+
+#### ProjectedPoint25D
+
+```text
+  ctor (Point2 Position, double Depth, bool IsFrontFacing, bool IsClipped)
+  property Point2 Position { get; init; }
+  property bool IsClipped { get; init; }
+  property bool IsFrontFacing { get; init; }
+  property double Depth { get; init; }
+```
+
+#### TextOutput
+
+```text
+  method void AppendTransform3D(TextTarget target, Transform3D transform)
+  method void SetCamera(GroupTarget group, Camera25D camera)
+```
+
+#### TextSurface
+
+```text
+  property Rect2 Bounds { get; }
+  property TextSurfaceParts Parts { get; }
+  property TextTarget Target { get; }
+```
+
+#### TextSurfaceParts
+
+```text
+  value All = 5
+  value Fill = 0
+  value FillAndStroke = 4
+  value Glow = 3
+  value Shadow = 2
+  value Stroke = 1
+```
+
+#### TextSurfaces
+
+```text
+  method TextSurface Get(TextTarget target, TextSurfaceParts parts = 4)
+```
+
+#### TextWrite.Camera
+
+```text
+  property Camera25D Value { get; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### TextWrite.Transform3D
+
+```text
+  property Transform3D Value { get; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### Transform3D
+
+```text
+  method Transform3D Compose(Transform3D child)
+  method static Transform3D Around(Point2 pivot, Transform3D transform)
+  method static Transform3D RotateX(double angle)
+  method static Transform3D RotateY(double angle)
+  method static Transform3D RotateZ(double angle)
+  method static Transform3D Scale(double x, double y, double z)
+  method static Transform3D Translate(double x, double y, double z)
+  property static Transform3D Identity { get; }
+```
+
+#### VisualFrame
+
+```text
+  property GeometryHistory Geometry { get; }
+  property TextSurfaces TextSurfaces { get; }
+```
+
+#### VisualOutput
+
+```text
+  method void DrawAfterimages(OutputId id, TextSurface surface, int count = 6, long intervalUs = 24000, double decay = 0.75)
+  method void DrawMesh2D(OutputId id, Mesh2D mesh, TextSurface surface)
+  method void DrawTextInstances(OutputId id, TextSurface surface, ImmutableArray<Affine2> transforms)
+  method void DrawTextSurface(OutputId id, TextSurface surface, Affine2 transform, double opacity = 1)
+```
+
+#### VisualPrimitiveKind
+
+```text
+  value TextSurface = 10
+```
+
+### 20.20 SDK 2.9 新类型及扩展成员
+
+#### CapabilityNames
+
+```text
+  field const string VisualsReplacement = visuals.replacement
+```
+
+#### Mesh
+
+```text
+  method static Mesh2D Fragments(Rect2 bounds, int columns, int rows, ImmutableArray<Affine2> transforms, ImmutableArray<double> opacities = default)
+```
+
+#### Replacements
+
+```text
+  method bool IsGranted(TextTarget target)
+  property ImmutableArray<TextTarget> GrantedTargets { get; }
+```
+
+#### TextOutput
+
+```text
+  method void RequestReplacement(TextTarget target)
+```
+
+#### TextWrite.Replacement
+
+`RequestReplacement` 产生的写入记录，沿用 `TextWrite.Target`。构造由宿主控制。
+
+#### VisualFrame
+
+```text
+  property Replacements Replacements { get; }
+```
+
+#### VisualOutput
+
+```text
+  method void ReplaceWithMesh(TextTarget target, Mesh2D mesh, TextSurface surface)
 ```
 
 ## 21. 示例与源码索引

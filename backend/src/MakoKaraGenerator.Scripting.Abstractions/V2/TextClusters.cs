@@ -38,6 +38,9 @@ public sealed record TextClusterGeometrySample
             throw new ArgumentException("字簇所属范围或源关联无效。", nameof(ownerTokens));
         Target = target; OwnerTokens = ownerTokens; Utf16Start = utf16Start; Utf16Length = utf16Length; Geometry = geometry;
     }
+    // 仅整形后端能提供。每个 run 共享一个入口，脚本自行构造的几何不能替换宿主数据。
+    internal Func<int, GlyphOutlineResult>? ShapeSource { get; init; }
+
     /// <summary>真实单元目标。</summary>
     public TextClusterTarget Target { get; }
     /// <summary>完整真实源元素范围；多个元素时禁止独立修改。</summary>
@@ -49,7 +52,7 @@ public sealed record TextClusterGeometrySample
     /// <summary>真实字形几何和不可独立原因。</summary>
     public GeometrySample Geometry { get; }
     /// <summary>宿主在父族／基础字和本单元变换合成后保存新的只读几何。</summary>
-    public TextClusterGeometrySample WithGeometry(GeometrySample geometry) => new(Target, OwnerTokens, Utf16Start, Utf16Length, geometry);
+    public TextClusterGeometrySample WithGeometry(GeometrySample geometry) => new(Target, OwnerTokens, Utf16Start, Utf16Length, geometry) { ShapeSource = ShapeSource };
 }
 
 /// <summary>显式只影响基础字的局部仿射，关联 Ruby 保持父族基线。</summary>

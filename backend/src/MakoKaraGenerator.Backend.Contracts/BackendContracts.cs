@@ -193,7 +193,16 @@ public sealed record CompositionDto(
     byte BackgroundGreen = 0,
     byte BackgroundBlue = 0,
     byte BackgroundAlpha = 255,
-    long? OutputDurationUs = null);
+    long? OutputDurationUs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MotionBlurSettingsDto? MotionBlur = null);
+
+/// <summary>完整快门设置。关闭时同样校验角度、采样数与分布。</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record MotionBlurSettingsDto(
+    [property: JsonRequired] bool Enabled,
+    [property: JsonRequired] double ShutterAngle,
+    [property: JsonRequired] int SampleCount,
+    [property: JsonRequired] string SamplePattern);
 
 /// <summary>创建后的最小工程会话摘要。</summary>
 /// <remarks>

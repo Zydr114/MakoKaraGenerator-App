@@ -144,9 +144,12 @@ public static class StaticProjectSnapshotCodec
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.MediaFeatureInput is not null)
             throw new SnapshotContractException("SnapshotMediaFeatureInputUnsupported", "此源快照协议不能传输固定媒体运行输入。");
+        if (snapshot.AudioSpectrum is not null)
+            throw new SnapshotContractException("SnapshotAudioSpectrumUnsupported", "此源快照协议不能传输频谱运行输入。");
         if (!IsSupported(profile, packages, presets))
             throw new SnapshotContractException("SnapshotVersionMismatch", "快照能力不受支持。");
-        string[] modelMembers = typeof(ProjectSnapshot).GetProperties().Where(property => property.SetMethod is not null && property.Name != nameof(ProjectSnapshot.MediaFeatureInput)).Select(property => property.Name).ToArray();
+        string[] modelMembers = typeof(ProjectSnapshot).GetProperties().Where(property => property.SetMethod is not null
+            && property.Name is not (nameof(ProjectSnapshot.MediaFeatureInput) or nameof(ProjectSnapshot.AudioSpectrum))).Select(property => property.Name).ToArray();
         if (!modelMembers.ToHashSet(StringComparer.Ordinal).SetEquals(typeof(Source).GetProperties().Select(property => property.Name)))
             throw new SnapshotContractException("SnapshotTypeUnsupported", "Snapshot源字段与专用合同不匹配。");
         if (snapshot.Performers.IsDefault || snapshot.Effects is null || snapshot.PresetApplications is null || snapshot.Background is null

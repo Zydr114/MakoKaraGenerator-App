@@ -11,6 +11,27 @@ namespace MakoKaraGenerator.Backend.Rendering.Tests;
 public sealed class StaticProjectSnapshotCodecTests
 {
     [Fact]
+    public void 固定快照保留完整快门参数并拒绝缺失越界与未知字段()
+    {
+        var basis = StaticSnapshotFixture.Create();
+        var motion = new MotionBlurSettings { Enabled = true, ShutterAngle = 127.5, SampleCount = 13 };
+        var snapshot = basis with { Composition = basis.Composition with { MotionBlur = motion } };
+        byte[] bytes = StaticProjectSnapshotCodec.Encode(snapshot);
+        Assert.Equal(motion, StaticProjectSnapshotCodec.Decode(bytes).Composition.MotionBlur);
+        Assert.Equal(motion, ProjectRuntimeInputCodec.ReadComposition(bytes).MotionBlur);
+        Assert.NotEqual(ProjectRuntimeInputCodec.ComputeFixedSourceSha256(basis),
+            ProjectRuntimeInputCodec.ComputeFixedSourceSha256(snapshot));
+        foreach (var key in new[] { "missing", "sampleCount", "samplePattern", "unknown" })
+        {
+            var json = JsonNode.Parse(bytes)!;
+            var settings = json["snapshot"]!["composition"]!["motionBlur"]!.AsObject();
+            if (key == "missing") settings.Remove("enabled");
+            else settings[key] = key == "sampleCount" ? 17 : "Unsupported";
+            Assert.Throws<SnapshotContractException>(() => StaticProjectSnapshotCodec.Decode(Encoding.UTF8.GetBytes(json.ToJsonString())));
+        }
+    }
+
+    [Fact]
     public void 全静态源往返保留多来源注音渐变场景和三态覆盖且编码幂等()
     {
         ProjectSnapshot source = StaticSnapshotFixture.Create();
@@ -46,7 +67,8 @@ public sealed class StaticProjectSnapshotCodecTests
         JsonObject root = Root();
         JsonObject source = root["snapshot"]!.AsObject();
         Assert.Equal(15, source.Count);
-        Assert.Equal(typeof(ProjectSnapshot).GetProperties().Where(property => property.SetMethod is not null && property.Name != nameof(ProjectSnapshot.MediaFeatureInput))
+        Assert.Equal(typeof(ProjectSnapshot).GetProperties().Where(property => property.SetMethod is not null
+                && property.Name is not (nameof(ProjectSnapshot.MediaFeatureInput) or nameof(ProjectSnapshot.AudioSpectrum)))
             .Select(property => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(property.Name)).Order(StringComparer.Ordinal),
             source.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(["audioAnalysis", "audioMedia", "audioPath", "background", "composition", "effectInputsFingerprint",

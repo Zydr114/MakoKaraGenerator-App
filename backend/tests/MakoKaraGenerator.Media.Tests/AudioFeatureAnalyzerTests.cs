@@ -101,6 +101,48 @@ public sealed class AudioFeatureAnalyzerTests : IDisposable
         }
         Assert.Equal(273_000, basis!.Features.DurationUs);
     }
+    [Theory]
+    [InlineData(1)]
+    [InlineData(960)]
+    [InlineData(1024)]
+    [InlineData(16384)]
+    public async Task 同次解码的频谱与旧四标量及来源修订严格对齐(int chunk)
+    {
+        string path = Write([0]);
+        float[] pcm = Signal(.201, 48_000, t => .5 * Math.Sin(Math.Tau * 1500 * t));
+        var legacy = await new AudioFeatureAnalyzer(new Probe(), new Reader(pcm, 4096)).AnalyzeAsync(path);
+        int decodes = 0;
+        var analyzer = new AudioFeatureAnalyzer(new Probe(), new Reader(pcm, chunk, before: () => decodes++));
+        List<float[]> spectra = [];
+        var result = await analyzer.AnalyzeWithSpectrumAsync(path, spectra.Add);
+        Assert.Equal(1, decodes);
+        Assert.Equal(legacy.SourceHash, result.SourceHash);
+        Assert.Equal(legacy.PcmHash, result.PcmHash);
+        Assert.Equal(legacy.SampleCount, result.SampleCount);
+        Assert.Equal(legacy.Features.Revision, result.Features.Revision);
+        Assert.Equal(Points(legacy.Features).ToArray(), Points(result.Features).ToArray());
+        Assert.Equal(Points(legacy.Features).Length, spectra.Count);
+        Assert.Equal(11, spectra.Count);
+        Assert.All(spectra, bins => Assert.Equal(1028, bins.Length));
+        Assert.InRange(spectra[5][64], .49999f, .50001f);
+    }
+
+    [Fact]
+    public async Task 无音频不产生频谱且回调中取消或写入失败不能返回成功()
+    {
+        var analyzer = new AudioFeatureAnalyzer(new Probe(), new Reader(new float[4800], 512));
+        var missing = await analyzer.AnalyzeWithSpectrumAsync(null, _ => Assert.Fail("无音源不应产生频谱"));
+        Assert.Equal(AudioAvailability.NoAudio, missing.Features.Availability);
+        string path = Write([0]);
+        using CancellationTokenSource cancellation = new();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            analyzer.AnalyzeWithSpectrumAsync(path, _ => cancellation.Cancel(), cancellation.Token));
+        var failed = await analyzer.AnalyzeWithSpectrumAsync(path, _ => throw new IOException("spectrum write failed"));
+        Assert.Equal(AudioAvailability.AnalysisFailed, failed.Features.Availability);
+        Assert.Null(failed.PcmHash);
+        Assert.Null(failed.Features.Revision);
+    }
+
     [Fact]
     public async Task 无源无流和探测解码失败均明确不可用不返回伪静音()
     {

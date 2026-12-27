@@ -182,7 +182,7 @@ public sealed partial class ProjectSession
             BoundedReadModel(new ProjectSettingsResponse(ProjectSessionId, revision, after.Name,
                 composition.CanvasWidth, composition.CanvasHeight, composition.FrameRate.Numerator, composition.FrameRate.Denominator,
                 color.Red, color.Green, color.Blue, color.Alpha, composition.OutputDurationUs?.ToString(CultureInfo.InvariantCulture),
-                AudioDurationUs.ToString(CultureInfo.InvariantCulture), Background: BackgroundSettings(after.Background)));
+                AudioDurationUs.ToString(CultureInfo.InvariantCulture), composition.MotionBlur.ToDto(), Background: BackgroundSettings(after.Background)));
             ProjectCommandResponse upper = new(ProjectSessionId, RevisionText, revision, changed, changed || Workspace.IsDirty,
                 changed || Workspace.CanUndo, changed ? false : Workspace.CanRedo, changed ? command.Type : Workspace.UndoName,
                 changed ? null : Workspace.RedoName, changes,

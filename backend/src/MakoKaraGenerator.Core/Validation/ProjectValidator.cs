@@ -96,6 +96,11 @@ public static partial class ProjectValidator
                 "composition.canvasHeight");
         }
 
+        if (composition.MotionBlur is not { IsValid: true })
+            Add(issues, DiagnosticCode.InvalidMotionBlur, IssueSeverity.Error,
+                "快门角度必须在 0 至 360 度之间，子样本数必须为 1 至 16，采样分布仅支持 Uniform。",
+                "composition.motionBlur");
+
         long? outputDurationUs = composition.OutputDurationUs;
 
         if (outputDurationUs is null)

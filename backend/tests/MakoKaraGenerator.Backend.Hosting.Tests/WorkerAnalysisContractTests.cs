@@ -7,6 +7,66 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class WorkerAnalysisContractTests
 {
+    [Fact]
+    public void 旧请求保持逐字节兼容且能力探测不能开启频谱()
+    {
+        var meta = new WorkerAnalysisMetadata(WorkerAnalysisContract.Profile, new(HostingTestPlatformHelpers.CrossPlatformRootedPath("/owned/input.wav"), 44, new('a', 64)), HostingTestPlatformHelpers.ContractFfmpegPath, HostingTestPlatformHelpers.ContractFfprobePath);
+        Guid task = Guid.NewGuid();
+        byte[] legacy = WorkerAnalysisContract.EncodeInput(task, meta);
+        byte[] enhanced = WorkerAnalysisContract.EncodeInput(task, meta, capabilities: false, withSpectrum: true);
+        Assert.Equal(1, legacy[4]);
+        Assert.False(WorkerAnalysisContract.DecodeInput(legacy).WithSpectrum);
+        Assert.True(WorkerAnalysisContract.DecodeInput(enhanced).WithSpectrum);
+        Assert.Equal(legacy[5..], enhanced[5..]);
+        Assert.Throws<WorkerProtocolException>(() => WorkerAnalysisContract.EncodeInput(task, meta with { Audio = null }, true, true));
+    }
+
+    [Fact]
+    public async Task 频谱块按固定二进制编码传输且摘要覆盖起始跳号与全部浮点值()
+    {
+        var request = SpectrumRequest();
+        float[] row = new float[WorkerSpectrumBlock.RowValues];
+        row[^1] = -.125f;
+        var block = WorkerSpectrumBlock.Create(request, 0, [row]);
+        using var wire = new MemoryStream();
+        await WorkerProtocol.WriteAsync(wire, block);
+        Assert.True(wire.GetBuffer().AsSpan(4, 4).SequenceEqual("KAS2"u8));
+        wire.Position = 0;
+        var read = Assert.IsType<WorkerMessage>(await WorkerProtocol.ReadAsync(wire));
+        WorkerAnalysisContract.ValidateCorrelation(request, read);
+        Assert.Equal(1, WorkerSpectrumBlock.Consume(read, 0, values => Assert.Equal(row, values), CancellationToken.None));
+        Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Consume(read, 16, _ => { }, CancellationToken.None));
+        wire.GetBuffer()[(int)wire.Length - 1] ^= 1;
+        wire.Position = 0;
+        await Assert.ThrowsAsync<WorkerProtocolException>(async () => await WorkerProtocol.ReadAsync(wire));
+    }
+
+    [Fact]
+    public void 非法频谱值与行数或越界跳号在交付前拒绝()
+    {
+        var request = SpectrumRequest();
+        float[] valid = new float[WorkerSpectrumBlock.RowValues];
+        Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Create(request, 0, []));
+        Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Create(request, 0, [new float[1]]));
+        Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Create(request, 0,
+            Enumerable.Repeat(valid, WorkerSpectrumBlock.RowsPerBlock + 1).ToArray()));
+        Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Create(request, 44992, Enumerable.Repeat(valid, 9).ToArray()));
+        Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Create(request, 1, [valid]));
+        var block = WorkerSpectrumBlock.Create(request, 0, [valid]);
+        int delivered = 0;
+        foreach (float value in new[] { float.NaN, -1, float.PositiveInfinity })
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(block.Payload.AsSpan(sizeof(int)), value);
+            Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Consume(block, 0, _ => delivered++, CancellationToken.None));
+            valid[0] = value;
+            Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Create(request, 0, [valid]));
+        }
+        Assert.Equal(0, delivered);
+    }
+
+    private static WorkerMessage SpectrumRequest() => new(WorkerAnalysisContract.RequestKind,
+        Guid.NewGuid().ToString("N"), new('a', 64), taskId: Guid.NewGuid().ToString("N"), sourceSha256: new('b', 64));
+
     [Theory]
     [InlineData("header")] [InlineData("version")] [InlineData("reserved")] [InlineData("task")] [InlineData("length")]
     public void 分析封包畸形身份预算和inputSHA拒绝(string mode)

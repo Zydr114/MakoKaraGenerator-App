@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
@@ -19,19 +20,27 @@ public sealed class WorkerRenderFrameSessionFactory : IRenderFrameSessionFactory
 {
     private readonly WorkerProcessOptions _options;
     private readonly TimeSpan _timeout;
+    private readonly ConcurrentDictionary<(string Backend, string Profile), bool> _verifiedProfiles;
 
     public string RenderBackend => _options.RenderBackend ?? "cpu";
 
     public IRenderFrameSessionFactory WithRenderBackend(string renderBackend) =>
-        new WorkerRenderFrameSessionFactory(_options with { RenderBackend = renderBackend }, _timeout);
+        new WorkerRenderFrameSessionFactory(_options with { RenderBackend = renderBackend }, _timeout, _verifiedProfiles);
 
     /// <summary>创建受管理 Worker 工厂；每次 open／render／close 有独立且不超过一分钟的 deadline。</summary>
     public WorkerRenderFrameSessionFactory(WorkerProcessOptions options, TimeSpan? operationTimeout = null)
+        : this(options, operationTimeout, new ConcurrentDictionary<(string Backend, string Profile), bool>())
+    {
+    }
+
+    private WorkerRenderFrameSessionFactory(WorkerProcessOptions options, TimeSpan? operationTimeout,
+        ConcurrentDictionary<(string Backend, string Profile), bool> verifiedProfiles)
     {
         ArgumentNullException.ThrowIfNull(options); options.Validate();
         _options = options;
         _timeout = operationTimeout ?? TimeSpan.FromSeconds(20);
         if (_timeout <= TimeSpan.Zero || _timeout > TimeSpan.FromMinutes(1)) throw new ArgumentOutOfRangeException(nameof(operationTimeout));
+        _verifiedProfiles = verifiedProfiles;
     }
 
     /// <summary>在预览会话登记前确认当前 Worker 能消费所选静态来源。</summary>
@@ -39,6 +48,9 @@ public sealed class WorkerRenderFrameSessionFactory : IRenderFrameSessionFactory
     {
         if (!BackendSnapshotProfiles.IsSupported(profile))
             return new(BackendErrorCode.CommandNotSupported, "当前静态预览来源能力不受支持。", "source");
+        var cacheKey = (RenderBackend, profile);
+        if (_verifiedProfiles.ContainsKey(cacheKey))
+            return null;
         try
         {
             await using WorkerProcessProxy proxy = new(_options);
@@ -46,6 +58,7 @@ public sealed class WorkerRenderFrameSessionFactory : IRenderFrameSessionFactory
             if (!capabilities.SourceProfiles.Contains(profile, StringComparer.Ordinal))
                 return new(BackendErrorCode.PreviewUnavailable, "当前预览Worker未提供所选静态来源能力。", "worker",
                     FailureCode: "WorkerStaticProfileMismatch");
+            _verifiedProfiles.TryAdd(cacheKey, true);
             return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

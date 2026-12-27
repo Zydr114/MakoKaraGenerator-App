@@ -6,6 +6,21 @@ namespace MakoKaraGenerator.Core.Tests.Effects;
 public sealed class EffectPackageImageGraphsTests
 {
     [Theory]
+    [InlineData("AudioSpectrum")]
+    [InlineData("AudioSpectrogram")]
+    [InlineData("parameter:mode")]
+    public void 未引用的频谱输入和条件分支也须声明音频纹理能力(string source)
+    {
+        var graph = EffectPackageGraphFixture.Graph();
+        var input = EffectPackageGraphFixture.Input("audio", source, "scalar");
+        input.Remove("capture");
+        if (source == "parameter:mode") input["choices"] = new JsonObject { ["bins"] = "AudioSpectrum", ["history"] = "AudioSpectrogram" };
+        graph["inputs"] = new JsonArray(input);
+        var contents = EffectPackageGraphFixture.Contents(graph, changeManifest: manifest => manifest["requires"]!.AsArray().Add("graph.surface.float"));
+        Assert.Equal("PackageCapabilityMissing", Assert.Throws<EffectPackageException>(() => EffectPackageImageGraphs.Read(contents)).Code);
+    }
+
+    [Theory]
     [InlineData(null, true)] [InlineData(true, true)] [InlineData(false, false)]
     public void 辉光捕获可选省略默认包含且显式开关独立保留(bool? included, bool expected)
     {

@@ -11,6 +11,31 @@ namespace MakoKaraGenerator.Application.Tests;
 public sealed class ProjectSettingsEditUseCaseTests
 {
     [Fact]
+    public void 快门按整组校验和撤销且相同值不增加历史()
+    {
+        Project original = Sample();
+        var workspace = ProjectWorkspace.Adopt(original);
+        var settings = new MotionBlurSettings { Enabled = true, ShutterAngle = 135, SampleCount = 4 };
+        var request = new ProjectMotionBlurEditRequest(workspace, workspace.Generation, original.Composition.MotionBlur, settings);
+        ProjectSettingsEditResult Apply(ProjectMotionBlurEditRequest edit) => ProjectSettingsEditUseCase.SetMotionBlur(workspace, edit);
+        AssertRejected(workspace, () => Apply(request with { MotionBlur = settings with { SampleCount = 0 } }),
+            ProjectSettingsEditErrorCode.InvalidMotionBlur);
+        var changed = Apply(request);
+        Assert.True(changed.Accepted && changed.Changed);
+        Assert.Equal(original.Composition with { MotionBlur = settings }, workspace.Project.Composition);
+        Assert.Equal("composition.motion-blur", workspace.UndoName);
+        AssertRejected(workspace, () => Apply(request), ProjectSettingsEditErrorCode.TargetStale);
+        var same = Apply(request with { ExpectedMotionBlur = settings, MotionBlur = settings with { } });
+        Assert.True(same.Accepted);
+        Assert.False(same.Changed);
+        Assert.Equal(1, workspace.History.UndoCount);
+        Assert.Same(original, workspace.Undo());
+        Assert.Same(changed.Project, workspace.Redo());
+        workspace.StartNew(original);
+        AssertRejected(workspace, () => Apply(request), ProjectSettingsEditErrorCode.WorkspaceStale);
+    }
+
+    [Fact]
     public void 四个字段组独立提交且一次撤销恢复完整旧工程()
     {
         Project source = Sample();

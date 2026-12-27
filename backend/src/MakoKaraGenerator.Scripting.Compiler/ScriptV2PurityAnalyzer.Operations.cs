@@ -186,7 +186,8 @@ public static partial class ScriptV2PurityAnalyzer
                 foreach (IArgumentOperation argument in operation.Arguments)
                 {
                     if (argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out
-                        && !(Unwrap(argument.Value) is ILocalReferenceOperation local && Same(local.Local.ContainingSymbol, _method)))
+                        && !(Unwrap(argument.Value) is ILocalReferenceOperation local && Same(local.Local.ContainingSymbol, _method))
+                        && !LocalSdkResult(method, argument))
                         Report(Mutation, argument, "ref/out " + argument.Syntax);
                     if (ContainsHandle(argument.Value) && !SourceMethod(method) && !IsSdkCall(method))
                         Report(HandleEscape, argument, argument.Syntax.ToString());
@@ -194,6 +195,16 @@ public static partial class ScriptV2PurityAnalyzer
                 }
                 base.VisitInvocation(operation);
             }
+
+            // 只允许受信任的 SDK 查询声明局部结果。成员、索引及 ref 别名仍走普通写入检查。
+            private bool LocalSdkResult(IMethodSymbol method, IArgumentOperation argument)
+                => argument.Parameter?.RefKind == RefKind.Out && IsSdkCall(method)
+                    && (method.ContainingType.Name, method.Name) is ("FrameShapes", "TryGetOutline")
+                        or ("SweepField", "TryArrivalTime" or "TryAge")
+                        or ("GeometrySample" or "TextGeometryMapping", "TryMapBack")
+                    && (argument.Value is IDiscardOperation
+                        || argument.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation result }
+                            && Same(result.Local.ContainingSymbol, _method));
 
             private void CheckMetadataArgument(IMethodSymbol method, IArgumentOperation argument)
             {
@@ -239,7 +250,7 @@ public static partial class ScriptV2PurityAnalyzer
                 }
                 if (IsSdkCall(method))
                 {
-                    if (IsStageHandle(method.ContainingType) && method.MethodKind == MethodKind.Constructor)
+                    if (IsStageHandle(method.ContainingType) && method.ContainingType.Name != "Path2Builder" && method.MethodKind == MethodKind.Constructor)
                         Report(Capability, operation, "宿主阶段句柄构造 " + method.ContainingType.Name);
                     if (method.ContainingType.Name is ("TextOutput" or "VisualOutput" or "ParticleFrame" or "MediaFeatures") && method.Name is ("Complete" or "Invalidate" or "Dispose"))
                         Report(Capability, operation, "宿主输出生命周期 " + method.Name);

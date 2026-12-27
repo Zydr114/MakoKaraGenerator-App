@@ -4,9 +4,10 @@ namespace MakoKaraGenerator.Scripting.Execution;
 
 internal sealed partial class FrameEffectHost
 {
-    public PreparedRenderFrame PreparePureVisuals(PreparedRenderFrame text, RuntimeDiagnosticBuffer diagnostics, CancellationToken token)
+    public PreparedRenderFrame PreparePureVisuals(PreparedRenderFrame text, RuntimeDiagnosticBuffer diagnostics,
+        ReplacementTransaction replacements, CancellationToken token)
     {
-        try { return PreparePureVisualsCore(text, diagnostics, token); }
+        try { return PreparePureVisualsCore(text, diagnostics, replacements, token); }
         catch (EffectFailureException error) when (error.DiagnosticSnapshot is not { HasError: true })
         {
             // Host particle budgets already identify the actual failing owner,

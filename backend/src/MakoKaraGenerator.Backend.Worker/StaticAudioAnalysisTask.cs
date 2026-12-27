@@ -39,9 +39,12 @@ internal static class StaticAudioAnalysisTask
             return Result(WorkerAnalysisContract.CapabilitiesResultKind, WorkerAnalysisContract.EncodeJson(result, 4096), 0);
         }
         var audio = metadata.Audio!;
-        var channel = Channel.CreateBounded<(long Sequence, BackendAnalysisProgressDto Progress)>(new BoundedChannelOptions(1)
-        { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest });
+        // 同一消费端串行发送。普通进度可合并，频谱块与 prepared 不能丢失或被后续进度覆盖。
+        var channel = Channel.CreateBounded<WorkerMessage>(new BoundedChannelOptions(4)
+        { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait });
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        List<float[]>? rows = input.WithSpectrum ? new(WorkerSpectrumBlock.RowsPerBlock) : null;
+        int first = 0;
         long sequence = 0, lastProgress = 0; Exception? primary = null;
         Task pump = PumpAsync();
         try
@@ -54,7 +57,10 @@ internal static class StaticAudioAnalysisTask
                 lastProgress = samples; Report("decoding", samples);
             });
             var probe = new RestrictedProbe(new FfmpegMediaProbe(metadata.FfprobePath), BackendAudioInputProfiles.GetInputFormat(audio.AudioProfile), () => Report("probing", 0));
-            var analysis = await new AudioFeatureAnalyzer(probe, reader).AnalyzeAsync(audio.Path, operation.Token).ConfigureAwait(false);
+            var analyzer = new AudioFeatureAnalyzer(probe, reader);
+            var analysis = input.WithSpectrum
+                ? await analyzer.AnalyzeWithSpectrumAsync(audio.Path, Emit, operation.Token).ConfigureAwait(false)
+                : await analyzer.AnalyzeAsync(audio.Path, operation.Token).ConfigureAwait(false);
             if (analysis.Features.Availability != AudioAvailability.Available)
                 throw Failure(analysis.DiagnosticCode ?? "AudioAnalysisFailed");
             if (analysis.SourceHash != audio.Sha256 || analysis.SampleCount != reader.SampleCount) throw Failure("WorkerAnalysisSourceMismatch");
@@ -62,13 +68,17 @@ internal static class StaticAudioAnalysisTask
             var data = analysis.ToSourceData()?.Data ?? throw Failure("WorkerAnalysisResultInvalid");
             if (data.SampleCount > WorkerAnalysisContract.MaximumSamples || data.Points.Length > WorkerAnalysisContract.MaximumPoints)
                 throw Failure("WorkerAnalysisBudgetExceeded");
-            // Bounded samples imply at most 15k fixed-schema points (<3.1MiB with 32 chars per double).
+            if (rows is not null)
+            {
+                if (first + rows.Count != data.Points.Length) throw Failure("WorkerAnalysisResultInvalid");
+                if (rows.Count != 0) await channel.Writer.WriteAsync(WorkerSpectrumBlock.Create(request, first, rows), operation.Token).ConfigureAwait(false);
+            }
             byte[] bytes = AudioAnalysisJson.Encode(data);
             if (bytes.Length > WorkerAnalysisContract.MaximumResultBytes || WorkerProtocol.ComputeSha256(bytes) != data.ContentHash)
                 throw Failure("WorkerAnalysisBudgetExceeded");
             await ValidateAudioAsync(audio, operation.Token).ConfigureAwait(false);
             operation.Token.ThrowIfCancellationRequested();
-            Report("prepared", reader.SampleCount, prepared: true);
+            await channel.Writer.WriteAsync(Progress("prepared", reader.SampleCount, prepared: true), operation.Token).ConfigureAwait(false);
             channel.Writer.TryComplete(); await pump.ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return Result(WorkerAnalysisContract.ResultKind, bytes, sequence);
@@ -82,19 +92,29 @@ internal static class StaticAudioAnalysisTask
         }
         WorkerMessage Result(string kind, byte[] payload, long finalSequence) => new(kind, request.RequestId, request.InputSha256, payload,
             outputSha256: WorkerProtocol.ComputeSha256(payload), taskId: request.TaskId, sourceSha256: request.SourceSha256, progressSequence: finalSequence);
-        void Report(string stage, long samples, bool prepared = false)
+        void Emit(float[] row)
         {
-            channel.Writer.TryWrite((++sequence, new(stage, Text(samples), prepared ? Text(samples) : null,
-                Text(prepared ? WorkerAnalysisContract.DurationUs(samples) : samples * 1_000_000 / 48000))));
+            rows!.Add(row);
+            if (rows.Count < WorkerSpectrumBlock.RowsPerBlock) return;
+            var block = WorkerSpectrumBlock.Create(request, first, rows);
+            // 同步 PCM 回调只在下游阻塞时等待，最多缓存 4 个消息，不积压整曲。
+            if (!channel.Writer.TryWrite(block))
+                channel.Writer.WriteAsync(block, operation.Token).AsTask().GetAwaiter().GetResult();
+            first += rows.Count;
+            rows.Clear();
         }
+        void Report(string stage, long samples) => channel.Writer.TryWrite(Progress(stage, samples));
+        WorkerMessage Progress(string stage, long samples, bool prepared = false)
+            => new(WorkerAnalysisContract.ProgressKind, request.RequestId, request.InputSha256,
+                taskId: request.TaskId, sourceSha256: request.SourceSha256, progressSequence: ++sequence,
+                analysisProgress: new(stage, Text(samples), prepared ? Text(samples) : null,
+                    Text(prepared ? WorkerAnalysisContract.DurationUs(samples) : samples * 1_000_000 / 48000)));
         async Task PumpAsync()
         {
             try
             {
                 await foreach (var item in channel.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
-                    await send(new(WorkerAnalysisContract.ProgressKind, request.RequestId, request.InputSha256,
-                        taskId: request.TaskId, sourceSha256: request.SourceSha256, progressSequence: item.Sequence,
-                        analysisProgress: item.Progress)).ConfigureAwait(false);
+                    await send(item).ConfigureAwait(false);
             }
             catch { operation.Cancel(); throw; }
         }

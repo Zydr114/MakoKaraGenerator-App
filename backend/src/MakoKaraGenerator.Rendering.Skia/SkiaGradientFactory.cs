@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
@@ -10,6 +11,39 @@ internal static class SkiaGradientFactory
 {
     /// <summary>采样渐变时的均匀取样点数；没有硬边的渐变照旧按这个数取样。</summary>
     private const int GradientSampleCount = 65;
+
+    private static readonly float[] SharedUniformPositions = CreateUniformPositions();
+
+    private static float[] CreateUniformPositions()
+    {
+        var positions = new float[GradientSampleCount];
+        for (int index = 0; index < GradientSampleCount; index++)
+            positions[index] = index / (float)(GradientSampleCount - 1);
+        return positions;
+    }
+
+    private sealed class CachedUniformGradient
+    {
+        public readonly RgbaColor[] RawColors;
+        public readonly SKColor[] OpaqueColors;
+
+        public CachedUniformGradient(GradientSpec gradient)
+        {
+            RawColors = new RgbaColor[GradientSampleCount];
+            OpaqueColors = new SKColor[GradientSampleCount];
+            for (int index = 0; index < GradientSampleCount; index++)
+            {
+                float position = SharedUniformPositions[index];
+                RgbaColor color = gradient.Kind == GradientKind.Linear
+                    ? GradientSampler.Sample(gradient, position)
+                    : GradientSampler.SampleAt(gradient, gradient.CenterX + (position * gradient.RadiusX), gradient.CenterY);
+                RawColors[index] = color;
+                OpaqueColors[index] = ToSkColorWithOpacity(color, 1f);
+            }
+        }
+    }
+
+    private static readonly ConditionalWeakTable<GradientSpec, CachedUniformGradient> UniformGradientCache = new();
 
     /// <summary>整行坐标的横向范围；注音取所属底字整行的范围（P3 设计 §7.2），其余为自身整形宽度。</summary>
     /// <param name="Left">左端横坐标。</param>
@@ -190,21 +224,16 @@ internal static class SkiaGradientFactory
         }
     }
 
-    /// <summary>没有硬边的渐变：沿用均匀取样，像素与 P3 之前相同。</summary>
+    /// <summary>没有硬边的渐变：沿用均匀取样，按不可变 GradientSpec 缓存 65 点颜色表，避免每帧重复颜色空间插值。</summary>
     private static (SKColor[] Colors, float[] Positions) UniformStops(GradientSpec gradient, float opacity)
     {
+        var cached = UniformGradientCache.GetValue(gradient, static spec => new CachedUniformGradient(spec));
+        if (opacity >= 1f)
+            return (cached.OpaqueColors, SharedUniformPositions);
         SKColor[] colors = new SKColor[GradientSampleCount];
-        float[] positions = new float[GradientSampleCount];
         for (int index = 0; index < GradientSampleCount; index++)
-        {
-            float position = index / (float)(GradientSampleCount - 1);
-            RgbaColor color = gradient.Kind == GradientKind.Linear
-                ? GradientSampler.Sample(gradient, position)
-                : GradientSampler.SampleAt(gradient, gradient.CenterX + (position * gradient.RadiusX), gradient.CenterY);
-            colors[index] = ToSkColorWithOpacity(color, opacity);
-            positions[index] = position;
-        }
-        return (colors, positions);
+            colors[index] = ToSkColorWithOpacity(cached.RawColors[index], opacity);
+        return (colors, SharedUniformPositions);
     }
 
     /// <summary>

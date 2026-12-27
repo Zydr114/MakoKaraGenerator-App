@@ -7,24 +7,59 @@ namespace MakoKaraGenerator.Core.Effects;
 /// <summary>开发期显式并存的包合同；不会从产品版本猜测 SDK 或授予未实现能力。</summary>
 public static class EffectPackageProfiles
 {
-    /// <summary>纯求值 SDK v2 包合同；包 profile 与内部 shader 程序 profile 分别校验。</summary>
+    /// <summary>SDK 2.0 的包身份，补丁号在当前次版本内兼容。</summary>
     public static EffectPackageProfile V2Minor0 { get; } = new(3, "2.0.0", "skia-ganesh-3.119.4-v2");
-    /// <summary>当前 SDK v2 合同；公开 API 变化先升次版本，不改包格式或 shader ABI。</summary>
-    public static EffectPackageProfile V2 { get; } = new(3, "2.1.0", "skia-ganesh-3.119.4-v2");
-    /// <summary>宿主与 Worker 显式握手的 SDK v2 次版本支持表；补丁版本在各次版本内兼容。</summary>
-    public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2Minor0, V2];
-    // 只由源码集成开通；不能由清单、环境变量或作者代码绕过未接通执行器。
+    /// <summary>SDK 2.1 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2Minor1 { get; } = new(3, "2.1.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.2 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2Minor2 { get; } = new(3, "2.2.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.3 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2Minor3 { get; } = new(3, "2.3.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.4 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2Minor4 { get; } = new(3, "2.4.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.5 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2Minor5 { get; } = new(3, "2.5.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.6 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2Minor6 { get; } = new(3, "2.6.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.7 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2Minor7 { get; } = new(3, "2.7.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.8 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2Minor8 { get; } = new(3, "2.8.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.9 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2 { get; } = new(3, "2.9.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>与 Worker 握手的次版本支持表，按 minor 排序。</summary>
+    public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2Minor0, V2Minor1, V2Minor2, V2Minor3, V2Minor4, V2Minor5, V2Minor6, V2Minor7, V2Minor8, V2];
     internal const bool EnableV2ParticlesAndVisuals = true;
     private static readonly ImmutableHashSet<string> V20Capabilities = BuildV2Capabilities();
-    /// <summary>当前已接通的 v2 必须能力；后续能力在实际接通前明确拒绝。</summary>
-    public static IReadOnlySet<string> SupportedV2Capabilities { get; } = V20Capabilities.Union([
+    private static readonly ImmutableHashSet<string> V21Capabilities = V20Capabilities.Union([
         "image.graph.weight", "style.glow.transient", "style.shadow.transient"]);
+    private static readonly ImmutableHashSet<string> V22Capabilities = V21Capabilities.Union([
+        "cluster.opacity", "line.opacity", "timeline.events.v2"]);
+    private static readonly ImmutableHashSet<string> V23Capabilities = V22Capabilities.Union([
+        "geometry.outline", "sweep.ink"]);
+    private static readonly ImmutableHashSet<string> V24Capabilities = V23Capabilities.Union([
+        "material.localUV", "graph.space.local", "graph.params.dynamic", "shader.stdlib.v1"]);
+    private static readonly ImmutableHashSet<string> V25Capabilities = V24Capabilities.Union([
+        "geometry.deformer", "visuals.dynamicPath", "visuals.mesh2d", "visuals.ribbon", "visuals.polyline", "visuals.instances", "visuals.layers.extended"]);
+    private static readonly ImmutableHashSet<string> V26Capabilities = V25Capabilities.Union([
+        "graph.surface.float", "material.glyphSdf", "material.layer.transient", "graph.nodes.v2"]);
+    private static readonly ImmutableHashSet<string> V27Capabilities = V26Capabilities.Union([
+        "audio.spectrum", "audio.rhythm", "audio.gpuTexture", "particles.sources.v2", "particles.attachment"]);
+    private static readonly ImmutableHashSet<string> V28Capabilities = V27Capabilities.Union([
+        "transform.25d", "visuals.textSurface", "geometry.history", "visuals.afterimages"]);
+    private static readonly ImmutableHashSet<string> V29Capabilities = V28Capabilities.Union([
+        "visuals.replacement"]);
+    private static readonly ImmutableArray<ImmutableHashSet<string>> ByMinor =
+        [V20Capabilities, V21Capabilities, V22Capabilities, V23Capabilities, V24Capabilities, V25Capabilities, V26Capabilities, V27Capabilities, V28Capabilities, V29Capabilities];
+    /// <summary>当前宿主已接通的能力全集。</summary>
+    public static IReadOnlySet<string> SupportedV2Capabilities => ByMinor[^1];
 
     /// <summary>指定 SDK 次版本实际可用的能力集合，供包准入与 Worker 握手共同使用。</summary>
     public static IReadOnlySet<string> CapabilitiesFor(EffectPackageProfile profile)
     {
-        if (!IsSupported(profile)) throw Mismatch();
-        return SupportsV21(profile) ? SupportedV2Capabilities : V20Capabilities;
+        RequireSupported(profile);
+        TryVersion(profile.SdkVersion, out _, out int minor);
+        return ByMinor[minor];
     }
 
     private static ImmutableHashSet<string> BuildV2Capabilities()
@@ -72,14 +107,16 @@ public static class EffectPackageProfiles
         var profile = new EffectPackageProfile(version, EffectPackageJson.RequiredText(root, "sdkVersion", "manifest.json"),
             EffectPackageJson.RequiredText(root, "shaderProfile", "manifest.json"));
         RequireSupported(profile);
-        return SupportsV21(profile) ? V2 : V2Minor0;
+        return SupportedV2Profiles.First(item => IsSameMinor(item.SdkVersion, profile.SdkVersion));
     }
 
     internal static bool SupportsV21(EffectPackageProfile profile)
         => TryVersion(profile.SdkVersion, out _, out int minor) && minor >= 1;
 
     internal static bool Compatible(EffectPackageProfile actual, EffectPackageProfile supported)
-        => IsSupported(supported) && IsSupported(actual) && (!SupportsV21(actual) || SupportsV21(supported));
+        => IsSupported(supported) && IsSupported(actual)
+            && TryVersion(actual.SdkVersion, out _, out int requiredMinor)
+            && TryVersion(supported.SdkVersion, out _, out int supportedMinor) && requiredMinor <= supportedMinor;
     internal static void RequireCapability(string capability, string path)
     {
         if (!SupportedV2Capabilities.Contains(capability))

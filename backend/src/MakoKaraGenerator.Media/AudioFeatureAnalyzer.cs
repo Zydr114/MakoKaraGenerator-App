@@ -42,7 +42,23 @@ public sealed class AudioFeatureAnalyzer
     /// <summary>使用已有媒体适配器创建离线分析服务。</summary>
     public static AudioFeatureAnalyzer CreateDefault() => new(new FfmpegMediaProbe(), new FfmpegPcmReader());
     /// <summary>分析完整音轨；无源／失败明确不可用，取消仍抛出，不发布部分数据。</summary>
-    public async Task<AudioFeatureAnalysis> AnalyzeAsync(string? filePath, CancellationToken cancellationToken = default)
+    public Task<AudioFeatureAnalysis> AnalyzeAsync(string? filePath, CancellationToken cancellationToken = default)
+        => AnalyzeCoreAsync(filePath, null, cancellationToken);
+
+    /// <summary>在同一次 PCM 解码中保留旧四标量，并按时间顺序输出每个真实 hop 的频谱。</summary>
+    /// <remarks>
+    /// 每个数组归调用方所有，包含从直流到 Nyquist 的 1025 个线性幅值，随后是本跳 RMS、绝对峰值及带符号首样本。回调仅用于暂存，
+    /// 必须等到分析成功且授权音源身份核验完成后才能发布。失败和取消时丢弃全部暂存数据。
+    /// </remarks>
+    public Task<AudioFeatureAnalysis> AnalyzeWithSpectrumAsync(string? filePath, Action<float[]> emit,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(emit);
+        return AnalyzeCoreAsync(filePath, emit, cancellationToken);
+    }
+
+    private async Task<AudioFeatureAnalysis> AnalyzeCoreAsync(string? filePath, Action<float[]>? emit,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (filePath is null) return Unavailable(AudioAvailability.NoAudio, "AudioSourceMissing", "没有音频源。");
@@ -53,12 +69,18 @@ public sealed class AudioFeatureAnalyzer
             if (await _probe.ProbeAsync(filePath, cancellationToken).ConfigureAwait(false) is null)
                 return Unavailable(AudioAvailability.NoAudio, "AudioStreamMissing", "媒体没有音频流。");
             using AudioFeatureBuilder builder = new();
+            AudioSpectrumBuilder? spectrum = emit is null ? null : new(emit);
             long reported = await _reader.ReadMonoSamplesAtRateAsync(filePath, SampleRate, samples =>
-            { builder.Append(samples.Span, cancellationToken); return ValueTask.CompletedTask; }, cancellationToken).ConfigureAwait(false);
+            {
+                builder.Append(samples.Span, cancellationToken);
+                spectrum?.Append(samples.Span, cancellationToken);
+                return ValueTask.CompletedTask;
+            }, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (reported != builder.SampleCount) throw new AudioAnalysisException("AudioSampleCountMismatch", "解码回报数量与实际采样数量不一致。");
             if (sourceHash != await HashFileAsync(filePath, cancellationToken).ConfigureAwait(false))
                 throw new AudioAnalysisException("AudioSourceChanged", "音频文件在分析期间发生变化，请重新分析。");
+            spectrum?.Complete(cancellationToken);
             return builder.Complete(sourceHash, cancellationToken);
         }
         catch (OperationCanceledException) { throw; }

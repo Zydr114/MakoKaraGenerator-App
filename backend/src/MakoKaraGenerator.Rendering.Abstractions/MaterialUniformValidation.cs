@@ -12,12 +12,23 @@ public static class MaterialUniformValidation
         ArgumentNullException.ThrowIfNull(plan); ArgumentNullException.ThrowIfNull(values);
         foreach (var pair in values.Values) Validate(plan, pair.Key.NodeId, pair.Key.Name, pair.Value);
     }
+    internal static bool IsTextureSlot(CompiledImageGraphDefinition plan, ImageGraphNode.RuntimeShader shader, string name)
+        => shader.Children.TryGetValue(name, out var reference) && reference.IsInput
+            && plan.Definition.Inputs.Any(input => input.Id == reference.Id && input.Source == GraphInputSource.ResourceImage
+                && input.ChoiceParameter is null && input.Kind == ShaderSurfaceKind.Color);
+
     /// <summary>校验真实 shader 节点、声明名、七类类型、显式数组长度及固定 float32 范围。</summary>
     public static void Validate(CompiledImageGraphDefinition plan, string nodeId, string name, UniformValue value)
     {
         ArgumentNullException.ThrowIfNull(plan); ArgumentNullException.ThrowIfNull(value);
         if (plan.Nodes.FirstOrDefault(node => node.Id == nodeId) is not ImageGraphNode.RuntimeShader shader)
             throw new EffectOutputException("MaterialUniformNodeInvalid", "uniform 必须指向真实 RuntimeShader 节点：" + nodeId);
+        if (value.Kind == UniformValueKind.Texture)
+        {
+            if (value.Image is null || !IsTextureSlot(plan, shader, name))
+                throw new EffectOutputException("ShaderSlotTypeMismatch", "纹理槽必须指向固定包图片输入：" + nodeId + "." + name);
+            return;
+        }
         var declaration = plan.Programs[shader.ProgramId].Uniforms.FirstOrDefault(item => item.Name == name);
         if (declaration is null)
             throw new EffectOutputException("MaterialUniformUnknown", "节点未声明此 uniform：" + nodeId + "." + name);

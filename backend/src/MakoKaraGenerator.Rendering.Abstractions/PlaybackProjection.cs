@@ -48,32 +48,66 @@ public static class PlaybackProjection
     }
     private static IEnumerable<(Fx.CursorTrackId Track, Fx.CursorIdentity Identity, double Progress)> Sources(ProjectSnapshot snapshot, SceneFrame scene)
     {
+        if (scene.Lines.IsEmpty) yield break;
+        Dictionary<(string BranchId, string LineId), List<SceneLineSample>>? visibleByLine = null;
+        foreach (var sample in scene.Lines)
+        {
+            if (sample.ExitReplica is not null || sample.Frame.Line is null) continue;
+            visibleByLine ??= [];
+            var key = (sample.Branch.Id, sample.Frame.Line.Id);
+            if (!visibleByLine.TryGetValue(key, out var list))
+            {
+                list = [];
+                visibleByLine[key] = list;
+            }
+            list.Add(sample);
+        }
+        if (visibleByLine is null) yield break;
+
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
         foreach (var branch in snapshot.Lyrics.Branches)
         {
-            Fx.BranchId branchId = new(branch.Id);
-            var track = Fx.StableIdentities.CursorTrack(branchId, new(tree.FindProgram(branch.Id)!.Id));
+            Fx.BranchId? branchId = null;
+            Fx.CursorTrackId? track = null;
             foreach (var line in branch.Lines)
             {
-                var performance = LyricSampler.SampleLine(line, scene.TimeUs);
-                foreach (var visible in scene.Lines.Where(sample => sample.ExitReplica is null && sample.Branch.Id == branch.Id && sample.Frame.Line!.Id == line.Id)
-                    .OrderBy(static sample => sample.BindingId, StringComparer.Ordinal))
+                if (!visibleByLine.TryGetValue((branch.Id, line.Id), out var visibleSamples)) continue;
+                branchId ??= new(branch.Id);
+                track ??= Fx.StableIdentities.CursorTrack(branchId.Value, new(tree.FindProgram(branch.Id)!.Id));
+                if (visibleSamples.Count > 1)
+                    visibleSamples.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.BindingId, b.BindingId));
+
+                var first = visibleSamples[0];
+                LyricFrameSample performance = first.AnimationPolicy == LyricBranchAnimationPolicy.Karaoke
+                    && first.Frame.TimeUs == scene.TimeUs
+                    && (first.Frame.LineProgress > 0 || first.Frame.Tokens.Any(static t => t.Source != ProgressSource.Unavailable))
+                    ? first.Frame
+                    : LyricSampler.SampleLine(line, scene.TimeUs);
+                bool hasTimedToken = false;
+                foreach (var token in line.Tokens)
                 {
-                    Fx.LineId lineId = new(line.Id); Fx.BindingId bindingId = new(visible.BindingId!);
-                    if (!line.Tokens.Any(static token => token.Time is not null))
+                    if (token.Time is not null) { hasTimedToken = true; break; }
+                }
+
+                Fx.LineId lineId = new(line.Id);
+                foreach (var visible in visibleSamples)
+                {
+                    Fx.BindingId bindingId = new(visible.BindingId!);
+                    if (!hasTimedToken)
                     {
                         if (branch.Role == LyricBranchRole.Custom && visible.AnimationPolicy == LyricBranchAnimationPolicy.Static) continue;
                         if (line.Time is not { IsValid: true } range || !range.Contains(scene.TimeUs)) continue;
-                        yield return (track, new(branchId, lineId, bindingId, new(range.StartUs, range.EndUs), Fx.ProgressSource.Line), performance.LineProgress);
+                        yield return (track.Value, new(branchId.Value, lineId, bindingId, new(range.StartUs, range.EndUs), Fx.ProgressSource.Line), performance.LineProgress);
                         continue;
                     }
                     if (!performance.TokensMatchLineText) continue;
-                    foreach (var sampled in performance.Tokens.Where(static item => item.IsCurrent && item.Source == ProgressSource.FromToken))
+                    foreach (var sampled in performance.Tokens)
                     {
+                        if (!sampled.IsCurrent || sampled.Source != ProgressSource.FromToken) continue;
                         var source = line.Tokens[sampled.Index]; Fx.TokenId tokenId = new(source.Id);
                         var range = new Fx.TimeRange(source.Time!.Value.StartUs, source.Time.Value.EndUs);
-                        yield return (track, new(branchId, lineId, bindingId, range, Fx.ProgressSource.Token, tokenId,
-                            Fx.StableIdentities.Occurrence(branchId, lineId, tokenId, range)), sampled.Progress);
+                        yield return (track.Value, new(branchId.Value, lineId, bindingId, range, Fx.ProgressSource.Token, tokenId,
+                            Fx.StableIdentities.Occurrence(branchId.Value, lineId, tokenId, range)), sampled.Progress);
                     }
                 }
             }

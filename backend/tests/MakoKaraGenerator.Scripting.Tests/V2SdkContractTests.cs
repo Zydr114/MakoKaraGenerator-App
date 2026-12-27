@@ -240,7 +240,7 @@ public sealed class V2SdkContractTests
         var scoped = new TextOutput(in frame, ["group.affine", "group.opacity", "style.fill", "line.affine"], [group]);
         scoped.AppendTransform(group, Affine2.Identity); scoped.MultiplyOpacity(group, .5);
         Assert.Equal("PropertyTargetUnsupported", Assert.Throws<EffectOutputException>(() => scoped.SetFill(group, TextState.Sung, MaterialValue.Solid(new(1, 1, 1, 1)))).Code);
-        Assert.Equal("PropertyTargetUnsupported", Assert.Throws<EffectOutputException>(() => scoped.MultiplyOpacity(frame.LineLoads[0].Target, .5)).Code);
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => output.MultiplyOpacity(frame.LineLoads[0].Target, .5)).Code);
         Assert.Equal("PropertyTargetUnsupported", Assert.Throws<EffectOutputException>(() => scoped.Complete()).Code);
         var valid = new TextOutput(in frame, ["group.affine", "group.opacity"], [group]);
         valid.AppendTransform(group, Affine2.Identity); valid.MultiplyOpacity(group, .5);
@@ -264,6 +264,17 @@ public sealed class V2SdkContractTests
         var snapshot = output.Complete();
         Assert.IsType<TextTarget.Base>(snapshot.Writes[0].Target); Assert.IsType<TextTarget.Cluster>(snapshot.Writes[1].Target);
         Assert.Equal(cluster, Assert.Single(frame.Clusters).Target);
+
+        var opacity = new TextOutput(in frame, [CapabilityNames.ClusterOpacity, CapabilityNames.LineOpacity]);
+        Assert.Equal("TargetOutsideBinding", Assert.Throws<EffectOutputException>(() => opacity.MultiplyOpacity(forged, 1)).Code);
+        Assert.Equal("InvalidStyleOpacity", Assert.Throws<EffectOutputException>(() => opacity.MultiplyOpacity(cluster, double.PositiveInfinity)).Code);
+        opacity.MultiplyOpacity(cluster, .5);
+        opacity.MultiplyOpacity(frame.LineLoads[0].Target, .25);
+        Assert.Equal([.5, .25], opacity.Complete().Writes.Cast<TextWrite.Opacity>().Select(item => item.Factor));
+        var limited = new TextFrame(source, legacy with { Binding = new EffectBinding.Tokens([cluster.TokenId]) });
+        var scoped = new TextOutput(in limited, [CapabilityNames.LineOpacity]);
+        Assert.Equal("TargetOutsideBinding", Assert.Throws<EffectOutputException>(() => scoped.MultiplyOpacity(frame.LineLoads[0].Target, 0)).Code);
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => scoped.MultiplyOpacity(cluster, 0)).Code);
     }
 
     [Fact]

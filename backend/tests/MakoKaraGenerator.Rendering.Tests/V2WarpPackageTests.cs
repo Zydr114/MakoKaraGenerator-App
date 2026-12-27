@@ -15,7 +15,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed class V2WarpPackageTests
+public sealed partial class V2WarpPackageTests
 {
     private const long TimeUs = 1_250_000;
     private static readonly string[] ParameterIds = ["target", "dx", "dy", "writes", "clear", "badDomain", "cells", "vary"];

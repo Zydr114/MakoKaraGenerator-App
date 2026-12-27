@@ -49,7 +49,7 @@ public abstract record PreparedEffect
 }
 
 /// <summary>一次固定输入的只读准备上下文；没有历史推进、文件路径、设备或输出句柄。</summary>
-public sealed class DeclareContext
+public sealed partial class DeclareContext
 {
     /// <summary>固定宿主已经解析的目录、参数、分析、资源、种子、源事件索引和工程成片时长。</summary>
     internal DeclareContext(ContentCatalog content, SceneCatalog scene, ParameterValues parameters,
@@ -76,6 +76,15 @@ public sealed class DeclareContext
         Media = media;
     }
 
+    internal FrameEventIndex? EventIndex { get; init; }
+
+    internal FrameEvents EventsAt(long timeUs)
+    {
+        if (!HasCapability(CapabilityNames.TimelineEventsV2))
+            throw new EffectOutputException("UndeclaredCapability", "包未声明 timeline.events.v2。");
+        return new(EventIndex ?? throw new EffectOutputException("SourceIndexUnavailable", "当前上下文没有帧事件索引。"), timeUs);
+    }
+
     internal ImmutableArray<string> GrantedCapabilities { get; init; } = [];
     /// <summary>查询当前导出实际获准的必需或可选能力；缺失时应走清单声明的 authorBranch。</summary>
     public bool HasCapability(string capability)
@@ -83,7 +92,12 @@ public sealed class DeclareContext
 
     private bool _declarationsClosed;
     internal ImmutableDictionary<string, GlowSlot> DeclaredGlows { get; private set; } = ImmutableDictionary<string, GlowSlot>.Empty;
-    internal void CloseDeclarations() => _declarationsClosed = true;
+    internal void CloseDeclarations()
+    {
+        _declarationsClosed = true;
+        Audio.CloseDeclarations();
+        Resources.CloseShaderDeclarations();
+    }
 
     /// <summary>在 Declare 内固定临时辉光槽。返回的槽可直接保存在自定义准备记录中。</summary>
     public GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx)

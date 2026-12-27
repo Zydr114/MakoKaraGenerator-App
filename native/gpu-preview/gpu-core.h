@@ -35,7 +35,8 @@ void QueryCapabilities(const Context &context, uint32_t width, uint32_t height,
 void AllocateImage(const Context &context, uint32_t width, uint32_t height,
                    uint64_t remainingBudget, Image &image);
 void DestroyImage(const Context &context, Image &image) noexcept;
-int ExportFd(const Context &context, const Image &image);
+int ExportFd(const Context &context, const Image &image,
+             PFN_vkGetMemoryFdKHR cachedGetFd = nullptr);
 void Acquire(VkCommandBuffer command, const Context &context,
              const Image &image, VkImageLayout layout, VkAccessFlags access,
              VkPipelineStageFlags stage);

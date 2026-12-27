@@ -100,7 +100,7 @@ describe('编排编辑（真实 Server）', () => {
     expect(model.byId.get(p.defaultContainerId)!.layout).toMatchObject({ kind: 'Auto', slotAnimation: null });
   });
 
-  it('G20-B 新建：组、自动布局容器、轮换容器（同一次带全部槽位与默认动画）；createdNodeIds 新根在前；撤销重做身份不变', async () => {
+  it('G20-B 新建：组、自动布局容器、轮换容器（同一次带全部槽位与默认调度）；createdNodeIds 新根在前；撤销重做身份不变', async () => {
     const p = await program();
     const g = await changes({ type: 'orchestration.createNode', kind: 'group', parentId: p.rootContainerId, name: '新组', slotCount: null });
     expect(g.structureResult).toMatchObject({ operation: 'createNode', parentId: p.rootContainerId, changed: true });

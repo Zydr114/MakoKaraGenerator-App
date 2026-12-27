@@ -25,7 +25,7 @@ public sealed record GraphBindingValue
     // GraphUniformValues Equals contract unchanged outside the new binding path.
     internal static bool UniformsEqual(GraphUniformValues? a, GraphUniformValues? b) => ReferenceEquals(a, b) || a is not null && b is not null
         && a.Values.Count == b.Values.Count && a.Values.All(pair => b.Values.TryGetValue(pair.Key, out var value)
-            && pair.Value.Kind == value.Kind && pair.Value.ArrayLength == value.ArrayLength
+            && pair.Value.Kind == value.Kind && pair.Value.ArrayLength == value.ArrayLength && pair.Value.Image == value.Image
             && pair.Value.Numbers.Length == value.Numbers.Length
             && pair.Value.Numbers.Zip(value.Numbers).All(item => BitConverter.DoubleToInt64Bits(item.First) == BitConverter.DoubleToInt64Bits(item.Second))
             && pair.Value.Integers.SequenceEqual(value.Integers));
@@ -35,7 +35,7 @@ public sealed record GraphBindingValue
         HashCode hash = new();
         foreach (var pair in values.Values.OrderBy(pair => pair.Key.NodeId, StringComparer.Ordinal).ThenBy(pair => pair.Key.Name, StringComparer.Ordinal))
         {
-            hash.Add(pair.Key); hash.Add(pair.Value.Kind); hash.Add(pair.Value.ArrayLength);
+            hash.Add(pair.Key); hash.Add(pair.Value.Kind); hash.Add(pair.Value.Image); hash.Add(pair.Value.ArrayLength);
             foreach (double number in pair.Value.Numbers) hash.Add(BitConverter.DoubleToInt64Bits(number));
             foreach (int integer in pair.Value.Integers) hash.Add(integer);
         }

@@ -11,17 +11,19 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    private void DrawLeadIn(SKCanvas canvas, RenderRequest request, SceneLineSample scene, CapturePaint? capture,
+    private void DrawLeadIn(SKCanvas canvas, RenderRequest request, SceneLineSample scene, CapturePaint? capture, double lineOpacity,
         Dictionary<string, Fx.TokenFamilyTransform>? transforms = null,
         Dictionary<string, Fx.TokenFamilyStyle>? styles = null,
         Dictionary<string, Fx.TokenGeometrySample>? warps = null, ImageSurfaceBudgetFrame? resources = null)
     {
         if (scene.LeadIn is not { Geometry: { } geometry, ResolvedStyle: { } appearance } lead
-            || capture?.IncludesGlyph(false) == false) return;
+            || capture?.IncludesGlyph(false) == false
+            || capture?.Budget?.CapturingReplacement == true && !lead.Style.Effects.ParticipateInTextEffects) return;
         bool flatten = capture?.IsCoverage == true || capture?.MaterialFallback is not null;
         if (lead.GroupBlinkOpacity <= .0001 && capture?.IsCoverage != true) return;
         var prepared = request.PreparedFrame;
         bool Visible(SceneLeadInUnitSample unit) => unit.UnitOpacity > .0001
+            && (capture?.Part is not { } part || capture.Budget?.ReplacedUnits?.HidesLeadIn(unit.SyntheticTokenId, part) != true)
             && capture?.ExcludedTokens?.Contains(unit.SyntheticTokenId) != true
             && (capture?.TokenId is not { } selected || selected == unit.SyntheticTokenId);
         bool Changed(SceneLeadInUnitSample unit) => capture?.TokenId == unit.SyntheticTokenId
@@ -49,7 +51,10 @@ public sealed partial class SkiaRenderPipeline
             Fx.BaseTokenTarget target = new(new(id), new(scene.BindingId!));
             var style = prepared?.BaseStyles.Any(s => s.Target == target) == true ? prepared.GetBaseDrawingStyle(target)
                 : styles?.GetValueOrDefault(id) is { } output ? prepared!.GetTokenDrawingStyle(output.Target) : appearance;
-            double opacity = flatten ? 1 : Math.Clamp(unit.UnitOpacity * style.Opacity, 0, 1);
+            var changed = flatten && !capture!.WeightClusters ? null
+                : prepared?.GetOpacityPartitions(target.BindingId)?[target.TokenId].SingleOrDefault();
+            double factor = lineOpacity * (changed is null ? 1 : prepared!.GetClusterOpacity(changed));
+            double opacity = (flatten ? 1 : Math.Clamp(unit.UnitOpacity * style.Opacity, 0, 1)) * factor;
             if (opacity <= .0001) return;
             var rect = geometry.UnitRects[unit.Index];
             int depth = canvas.Save();
@@ -116,6 +121,8 @@ public sealed partial class SkiaRenderPipeline
             return;
         }
         float pad = Math.Max(LayoutDecorationExtent(style), LayoutDecorationExtent(style.ForState(true)));
+        float extraPad = pad + 8f;
+        SKRect unitBounds = new((float)rect.Left - extraPad, (float)rect.Top - extraPad, (float)rect.Right + extraPad, (float)rect.Bottom + extraPad);
         float left = (float)rect.Left - pad, right = (float)rect.Right + pad;
         bool ltr = animation.Direction == LeadInDirection.LeftToRight;
         float split = left + (float)(ltr ? p : 1 - p) * (right - left);
@@ -126,7 +133,7 @@ public sealed partial class SkiaRenderPipeline
             // Add the two complementary premultiplied colors before compositing the unit.
             // SrcOver between the masked passes would make an opaque unit translucent at the split.
             using var layer = capture?.Layer("CaptureLeadInWipeBlend");
-            int depth = canvas.SaveLinearLayer();
+            int depth = canvas.SaveLinearLayer(unitBounds);
             try
             {
                 Masked(false, !ltr);
@@ -153,7 +160,7 @@ public sealed partial class SkiaRenderPipeline
                 return;
             }
             using var reservation = capture?.Layer("CaptureLeadInWipeLayer");
-            int layer = canvas.SaveLinearLayer(blend);
+            int layer = canvas.SaveLinearLayer(unitBounds, blend);
             State(sung);
             using var shader = SKShader.CreateLinearGradient(new(split - feather / 2, 0), new(split + feather / 2, 0),
                 keepLeft ? [SKColors.White, SKColors.Transparent] : [SKColors.Transparent, SKColors.White], [0f, 1f], SKShaderTileMode.Clamp);
@@ -180,7 +187,9 @@ public sealed partial class SkiaRenderPipeline
                 _geometry.LayoutEngine.DrawOutline(surface, shaped, options, x, y,
                     (outline.IsEnabled ? outline.TotalWidthPx : 0) + spread,
                     spread > 0 ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin),
-                    SKColors.White, antialias, default, expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut));
+                    SKColors.White, antialias, default, expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut),
+                ComputeTextLayerBounds(shaped, x, y, default,
+                    (outline.IsEnabled ? outline.TotalWidthPx : 0) * 4.5f + LayoutDecorationExtent(state) + 8f));
             var fill = sung ? state.SungFill : state.UnsungFill;
             var g = lead.Geometry;
             float start = (float)(g.SharedHorizontalGradientLeft ?? g.GroupLeft);

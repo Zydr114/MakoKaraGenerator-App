@@ -110,4 +110,73 @@ public sealed partial class ImageGraphCompositionChainTests
         Assert.Equal("GraphSurfaceBudgetExceeded", Assert.Throws<ImageGraphException>(() => graph.ApplyMaterialCoverage(raw, region.Value, EffectMaterialCoverageMode.Unmasked)).Code);
         Assert.Equal("MaterialRegionGeometryMismatch", Assert.Throws<ImageGraphException>(() => graph.ApplyMaterialCoverage(raw, shifted.Value, EffectMaterialCoverageMode.Masked)).Code);
     }
+
+    [Theory]
+    [InlineData(EffectMaterialCoverageMode.Unmasked, 1)]
+    [InlineData(EffectMaterialCoverageMode.Unmasked, 2)]
+    [InlineData(EffectMaterialCoverageMode.Masked, 1)]
+    [InlineData(EffectMaterialCoverageMode.Masked, 2)]
+    public void 输出框收紧保留合成像素语义且校验模式仍拒绝框外泄漏(EffectMaterialCoverageMode mode, double density)
+    {
+        int w = (int)(16 * density), h = (int)(16 * density);
+        int x0 = (int)(4 * density), y0 = (int)(4 * density), x1 = (int)(10 * density), y1 = (int)(10 * density);
+        var outputBounds = new GraphRect(4, 4, 10, 10);
+        using var below = new Surface(SKColors.Blue, density: density);
+        using var regionImg = new RectSurface(w, h, x0, y0, x1, y1, new SKColor(0, 0, 0, 180), ShaderSurfaceKind.Coverage, density);
+        using var colorImg = new RectSurface(w, h, x0, y0, x1, y1, new SKColor(220, 60, 30, 140), ShaderSurfaceKind.Color, density);
+        using var graph = Graph();
+        using var raw = graph.Execute(Frame(density), Inputs(colorImg.Value));
+        using var full = graph.ApplyMaterialCoverage(raw, regionImg.Value, mode, opacity: 0.75);
+        using var tight = graph.ApplyMaterialCoverage(raw, regionImg.Value, mode, opacity: 0.75, surfaceBudget: null, outputBounds: outputBounds);
+        Assert.Equal(outputBounds, tight.Output.Descriptor.Bounds);
+        Assert.True(tight.Output.Image.Width < full.Output.Image.Width);
+        using var fullComposite = graph.Composite(full, below.Value);
+        using var tightComposite = graph.Composite(tight, below.Value);
+        Assert.Equal(Bytes(fullComposite), Bytes(tightComposite));
+
+        if (mode == EffectMaterialCoverageMode.Masked)
+        {
+            // 像素泄漏发生在 outputBounds 之外，开启像素检查时仍必须在收紧前报错。
+            using var leakedImg = new RectSurface(w, h, 0, 0, (int)(2 * density), (int)(2 * density), new SKColor(255, 0, 0, 255), ShaderSurfaceKind.Color, density);
+            using var leakedRaw = graph.Execute(Frame(density), Inputs(leakedImg.Value));
+            var error = Assert.Throws<ImageGraphException>(() =>
+                graph.ApplyMaterialCoverage(leakedRaw, regionImg.Value, EffectMaterialCoverageMode.Masked, opacity: 1, surfaceBudget: null, outputBounds: outputBounds));
+            Assert.Equal("MaterialOutputOutsideRegion", error.Code);
+        }
+    }
+
+    [Fact]
+    public void 输出框与图结果框不相交时回退最小透明像素框()
+    {
+        using var color = new Surface(SKColors.Red, bounds: new(0, 0, 8, 8));
+        using var region = new Surface(SKColors.White, ShaderSurfaceKind.Coverage, bounds: new(0, 0, 16, 16));
+        using var below = new Surface(SKColors.Blue, bounds: new(0, 0, 16, 16));
+        using var graph = Graph();
+        using var raw = graph.Execute(new(0, 16, 16, new(0, 0, 8, 8), 1, 1, MakoKaraGenerator.Scripting.ParameterValues.Empty, false), Inputs(color.Value));
+        using var tight = graph.ApplyMaterialCoverage(raw, region.Value, EffectMaterialCoverageMode.Unmasked, opacity: 1, surfaceBudget: null, outputBounds: new(10, 10, 14, 14));
+        Assert.Equal(1, tight.Output.Image.Width);
+        Assert.Equal(1, tight.Output.Image.Height);
+        Assert.Equal(new byte[4], Pixel(tight.Output, 0, 0));
+        using var composite = graph.Composite(tight, below.Value);
+        Assert.Equal(Bytes(below.Value), Bytes(composite));
+    }
+
+    private sealed class RectSurface : IDisposable
+    {
+        private readonly SKImage _image;
+        public SkiaGraphSurface Value { get; }
+        public RectSurface(int width, int height, int left, int top, int right, int bottom, SKColor color, ShaderSurfaceKind kind, double density)
+        {
+            var info = kind == ShaderSurfaceKind.Color
+                ? SkiaColorSpaces.LinearColor(width, height)
+                : new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info);
+            surface.Canvas.Clear(SKColors.Transparent);
+            using var paint = new SKPaint { Color = color, BlendMode = SKBlendMode.Src, IsAntialias = false };
+            surface.Canvas.DrawRect(new SKRect(left, top, right, bottom), paint);
+            _image = surface.Snapshot();
+            Value = SkiaGraphSurface.Borrow(_image, new(new(0, 0, width / density, height / density), GraphCoordinateSpace.Canvas, MakoKaraGenerator.Core.Projects.SceneMatrix.Identity, density, density), kind);
+        }
+        public void Dispose() { Value.Dispose(); _image.Dispose(); }
+    }
 }

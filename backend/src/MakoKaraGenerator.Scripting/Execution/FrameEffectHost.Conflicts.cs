@@ -20,6 +20,7 @@ internal sealed partial class FrameEffectHost
                 case TextWrite.Glow glow: Replace(glow.State, nameof(TextWrite.Glow)); break;
                 case TextWrite.Shadow shadow: Replace(shadow.State, nameof(TextWrite.Shadow)); break;
                 case TextWrite.Wipe: Replace(null, nameof(TextWrite.Wipe)); break;
+                case TextWrite.Camera: Replace(null, nameof(TextWrite.Camera), "CameraOverride"); break;
                 case TextWrite.Warp: Replace(null, nameof(TextWrite.Warp), "WarpOverride"); break;
                 case TextWrite.Fill fill: Replace(fill.State, nameof(TextWrite.Fill)); break;
                 case TextWrite.Strokes strokes: Replace(strokes.State, nameof(TextWrite.Strokes)); break;
@@ -41,6 +42,11 @@ internal sealed partial class FrameEffectHost
                 || value is TextWrite.Strokes strokes && strokes.Layers.Any(layer => layer.Material is MaterialValue.PackageMaterial);
         }
 
+        internal void Replacement(EffectConflictWriter previous, EffectConflictWriter current, BindingId binding,
+            ImmutableArray<DrawUnitId> units)
+            => _events.Add(new("ReplacementConflict", "ComposeOutputs", scene.TimeUs, binding, units, current.Write.Target,
+                null, nameof(TextWrite.Replacement), previous, current));
+
         internal void UniformReplaced(CompiledFrameEffect previous, TextWrite.MaterialUniform uniform,
             CompiledFrameEffect owner, TextWrite replacement)
             => Report("MaterialOverride", StrokeSlots.Sung(uniform.Slot) ? TextState.Sung : TextState.Unsung,
@@ -54,6 +60,8 @@ internal sealed partial class FrameEffectHost
             var target = current.Write.Target;
             (BindingId binding, ImmutableArray<DrawUnitId> units) = target switch
             {
+                // 相机属于组，没有唯一文字装载。Target 保留真实组身份。
+                TextTarget.Group => (default, ImmutableArray<DrawUnitId>.Empty),
                 TextTarget.Family family => (family.Value.BindingId,
                     scene.TokenGeometries.First(item => item.WithRuby == family.Value).FamilyGeometry.DrawUnits),
                 TextTarget.Base basic => (basic.Value.BindingId,

@@ -171,6 +171,15 @@ mkg_gpu_status mkg_gpu_channel_receive_control(mkg_gpu_channel *peer,
                                                void *bytes, uint32_t capacity,
                                                uint32_t *out_byte_count,
                                                mkg_gpu_error *error);
+// Event-driven readiness wait on listener or connected peer socket.
+// Returns immediately when readable, errored/closed, woken by mkg_gpu_channel_wake,
+// or when timeout_ms elapses. out_readable is 1 when the socket needs accept/recv.
+mkg_gpu_status mkg_gpu_channel_wait_readable(mkg_gpu_channel *channel,
+                                             int32_t timeout_ms,
+                                             uint32_t *out_readable,
+                                             mkg_gpu_error *error);
+mkg_gpu_status mkg_gpu_channel_wake(mkg_gpu_channel *channel,
+                                    mkg_gpu_error *error);
 mkg_gpu_status mkg_gpu_channel_close(mkg_gpu_channel *channel,
                                      mkg_gpu_error *error);
 

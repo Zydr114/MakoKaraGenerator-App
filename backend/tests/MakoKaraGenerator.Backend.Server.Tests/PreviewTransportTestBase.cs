@@ -305,11 +305,13 @@ public abstract class PreviewTransportTestBase
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal CancellationToken Token; internal int Calls; internal RenderSessionFailureException? Failure;
         internal BackendExportExecutionInput? Input;
+        internal ProjectSnapshot? CapturedSnapshot;
         public Task<BackendExportCapabilities> ProbeAsync(CancellationToken cancellationToken = default) => Task.FromResult(new BackendExportCapabilities(true, true, true));
         public void ValidateInput(ProjectSnapshot snapshot, BackendExportExecutionInput input) { }
         public async Task<ExportReportDto> ExecuteAsync(ProjectSnapshot snapshot, BackendExportExecutionInput input,
             IProgress<BackendJobProgressDto>? progress = null, CancellationToken cancellationToken = default)
         {
+            CapturedSnapshot = snapshot;
             Interlocked.Increment(ref Calls); Token = cancellationToken; Input = input; Entered.TrySetResult(); await Release.Task.WaitAsync(cancellationToken);
             await File.WriteAllBytesAsync(input.CandidatePath, Bytes, cancellationToken);
             if (Failure is not null) throw Failure;

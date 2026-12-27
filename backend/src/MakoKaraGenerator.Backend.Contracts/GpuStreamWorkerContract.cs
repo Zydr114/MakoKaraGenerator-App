@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -10,6 +11,10 @@ public static class GpuStreamWorkerContract
     public const string OpenKind = "gpu-stream-open-v1";
     /// <summary>池实际分配和进程身份。</summary>
     public const string OpenResultKind = "gpu-stream-open-result-v1";
+    /// <summary>在保留活跃池和通道的前提下热替换输入快照。</summary>
+    public const string UpdateInputKind = "gpu-stream-update-input-v1";
+    /// <summary>热替换输入后的活跃代次身份。</summary>
+    public const string UpdateInputResultKind = "gpu-stream-update-input-result-v1";
     /// <summary>停止生产并排空消费者。</summary>
     public const string CloseKind = "gpu-stream-close-v1";
     /// <summary>已停止且池已排空。</summary>
@@ -60,6 +65,34 @@ public static class GpuStreamWorkerContract
             foreach (JsonElement item in value.EnumerateArray()) ValidateUnique(item);
     }
 
+    /// <summary>编码热替换输入载荷：[uint32 headerLen][utf8 headerJson][snapshotBytes]。</summary>
+    public static byte[] EncodeUpdateInput(GpuStreamWorkerUpdateInput header, ReadOnlySpan<byte> snapshotBytes)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        if (snapshotBytes.Length is 0 or > StaticRenderWorkerContract.MaximumSnapshotBytes)
+            throw Invalid();
+        byte[] headerBytes = Encode(header);
+        byte[] result = new byte[4 + headerBytes.Length + snapshotBytes.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(0, 4), headerBytes.Length);
+        headerBytes.CopyTo(result.AsSpan(4));
+        snapshotBytes.CopyTo(result.AsSpan(4 + headerBytes.Length));
+        return result;
+    }
+
+    /// <summary>解码热替换输入载荷。</summary>
+    public static (GpuStreamWorkerUpdateInput Header, byte[] SnapshotBytes) DecodeUpdateInput(ReadOnlySpan<byte> payload)
+    {
+        if (payload.Length < 5) throw Invalid();
+        int headerLength = BinaryPrimitives.ReadInt32LittleEndian(payload[..4]);
+        if (headerLength is <= 0 or > MaximumBytes || payload.Length <= 4 + headerLength)
+            throw Invalid();
+        int snapshotLength = payload.Length - 4 - headerLength;
+        if (snapshotLength > StaticRenderWorkerContract.MaximumSnapshotBytes)
+            throw Invalid();
+        GpuStreamWorkerUpdateInput header = Decode<GpuStreamWorkerUpdateInput>(payload.Slice(4, headerLength));
+        return (header, payload.Slice(4 + headerLength).ToArray());
+    }
+
     private static WorkerProtocolException Invalid() => new("GPU 流私有消息无效。", "WorkerGpuStreamProtocolInvalid");
 }
 
@@ -97,6 +130,28 @@ public sealed record GpuStreamWorkerOpened(string StreamId, string ProducerEpoch
     string PixelFormat = "bgra8888",
     uint StrideBytes = 0,
     string? ShmResourceName = null);
+
+/// <summary>热替换活跃连续预览流输入的请求头（不拆池、不断原生通道）。</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GpuStreamWorkerUpdateInput(
+    string StreamId,
+    string HostInstanceId,
+    string ProducerEpoch,
+    string PreviousInputGeneration,
+    string NextInputGeneration,
+    Guid NextSessionId,
+    string NextSourceSha256,
+    bool TransparentBackground,
+    bool GraphPixelChecks);
+
+/// <summary>热替换输入完成后的活跃池与代次身份。</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GpuStreamWorkerUpdated(
+    string StreamId,
+    string ProducerEpoch,
+    string PoolGeneration,
+    string InputGeneration,
+    int WorkerPid);
 
 /// <summary>关闭请求不暗示消费者已完成。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

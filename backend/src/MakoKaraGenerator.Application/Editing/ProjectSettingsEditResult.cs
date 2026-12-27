@@ -19,6 +19,8 @@ public enum ProjectSettingsEditErrorCode
     MediaDurationUnavailable,
     /// <summary>最终候选的展示校验未通过。</summary>
     DomainValidationFailed,
+    /// <summary>快门参数无效。</summary>
+    InvalidMotionBlur,
 }
 
 /// <summary>共享设置操作的拒绝原因，由客户端负责本地化。</summary>

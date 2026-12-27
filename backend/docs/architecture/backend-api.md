@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.126.0／HTTP协议1／合同1.75.0**（116 个路径、131 个显式方法、760 个 schemas、104 种具名工程命令）。核心持久格式为工程 Schema **38**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.126.0／HTTP协议1／合同1.77.0**（116 个路径、131 个显式方法、764 个 schemas、105 种具名工程命令）。核心持久格式为工程 Schema **39**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.75.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.77.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -219,7 +219,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 摘要示例（也用于 `GET /api/v1/project-sessions/{id}` 与持久化 `job.result`）：
 
 ```json
-{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"0","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":false,"canRedo":false,"eventCursor":"host-H:client-C:1","protocolVersion":"1","hasPath":false,"isReadOnly":false,"schemaVersion":38,"performerCount":0}
+{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"0","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":false,"canRedo":false,"eventCursor":"host-H:client-C:1","protocolVersion":"1","hasPath":false,"isReadOnly":false,"schemaVersion":39,"performerCount":0}
 ```
 
 - 已保存或已打开工程额外返回 `storageKind`（`"archive"` 或 `"directory"`）、`displayPath` 与 `savedProjectRevision`。
@@ -258,7 +258,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 
 领域 no-op 仍返回 200 且 `changed:false`，不改修订／dirty／redo，不产生本操作 `project.changed` 事件；未知命令返回 422 `commandNotSupported`，旧修订返回 409 `revisionConflict`，非法 JSON／字段返回 400，目标／规则拒绝返回 422 `commandRejected`。
 
-当前 **104 种具名命令**完整清单与必填字段见 [冻结清单 §当前工程命令](../../web/api-index.md#当前工程命令)，涵盖：
+当前 **105 种具名命令**完整清单与必填字段见 [冻结清单 §当前工程命令](../../web/api-index.md#当前工程命令)，涵盖：
 
 - 历史与基础：`history.undo`、`history.redo`、`project.rename`、`project.applyEdits`、`audio.analysis.apply`、`audio.analysis.clear`、`audio.replaceAsset`、`audio.clear`；
 - 打轴与歌词结构：§6.5～§6.9、§18.1 及连打/断合行/非破坏性注音与全文快编命令（`lyrics.strikeBeat`、`lyrics.closeBeat`、`lyrics.togglePhraseEndHint`、`lyrics.splitLine`、`lyrics.mergeLines`、`lyrics.setRubySegments`、`lyrics.applyTextDiff`、`lyrics.clearLineTiming`、`lyrics.clearBranchTiming`）；
@@ -302,6 +302,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 | `composition.setFrameRate` | `numerator`、`denominator`（正整数） | 沿原 GCD 约分 |
 | `composition.setBackgroundColor` | `red/green/blue/alpha`（0..255 整数） | 只修改底色，保留当前媒体背景 |
 | `composition.setOutputDuration` | `durationUs`（必填；`null` 或正 Int64 字符串） | `null` 表示未确定，导出/验证前阻断 |
+| `composition.setMotionBlur` | 必填 `motionBlur`，包含 `enabled`、`shutterAngle`、`sampleCount`、`samplePattern` | 原子替换快门设置，支持撤销和重做 |
 | `composition.useLyricsEnd` / `useAudioDuration` | 无 | `useAudioDuration` 使用服务端真实准备时长，不可用返回 422 `MediaDurationUnavailable` |
 
 五种歌词操作可返回 `feedback`（`selection?`、`createdLineId?`、`deletedLineId?`、`insertedIndex?`、`overlapsNext?`、`preservedTokenCount?`、`resetTokenCount?`），设置命令省略 `feedback`。Hosting 提交前用 S1 单行投影预算校验受影响行（≤1 MiB / 20,000 项），超限返回 413 且工程／历史不变。
@@ -392,7 +393,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 `GET /api/v1/file-roots` 返回启动器允许的逻辑根 `rootGrantIds`；`POST /api/v1/file-handles` 申请受限相对目录句柄（`rootGrantId`、`relativePath`、`access:"read"|"readWrite"`、`metadata`），201 返回 `handleId/canWrite`。相对路径禁止 `.`/`..`/绝对路径/链接；默认每 client 128 句柄，已有目录写者返回 409 `writeLeaseConflict`。
 
 **最近工程（合同 1.64.0）：**
-- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（38）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.126.0`）。
+- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（39）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.126.0`）。
 - `POST /api/v1/recent-projects/{entryId}/open-grant`：为最近工程条目申请打开路径句柄，返回 201 `ProjectPathGrantResponse`（`handleId`/`canWrite`/`displayPath`/`peek`）；可选 `access`（默认 `"readWrite"`）与 `metadata`。随后用 `handleId` 提交 `open-jobs`。
 - `DELETE /api/v1/recent-projects/{entryId}` 与 `DELETE /api/v1/recent-projects`：移除单条或清空最近工程记录，返回更新后的 `RecentProjectsResponse`（不删除磁盘上的工程文件）。
 
@@ -400,7 +401,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 
 | 路由 | 除 metadata 外的正文样例 | 语义 |
 |---|---|---|
-| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 38/22 与资源闭包并准备受管理音频后发布新会话 |
+| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 39/22 与资源闭包并准备受管理音频后发布新会话 |
 | `POST /api/v1/project-sessions/recover-jobs` | `{"recoveryId":"<实际候选ID>"}` | 从服务发现的自动保存恢复候选打开工程，不接受任意路径 |
 | `POST /api/v1/project-sessions/{id}/save-jobs` | `{"expectedRevision":"1","targetHandleId":"handle-D"}` | 捕获精确修订保存；已有路径可省略 `targetHandleId`，新工程必须提供可写句柄 |
 | `POST /api/v1/project-sessions/{id}/close` | `{"expectedRevision":"1","policy":"requireClean","activeJobs":"reject"}` | `policy`: `requireClean/save/discard`；`activeJobs`: `reject/wait/cancelAndWait` |
@@ -412,7 +413,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 当前 job `kind` 为 `open`、`save`、`close`、`recover`、`validation`、`export`、`analysis`、`author-compilation`，共用唯一注册表／账本。`GET /api/v1/jobs/{id}` 返回 200 权威状态：
 
 ```json
-{"jobId":"job-J","kind":"save","state":"succeeded","projectSessionId":"project-P","result":{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"2","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":true,"canRedo":false,"hasPath":true,"savedProjectRevision":"1","isReadOnly":false,"schemaVersion":38,"storageKind":"directory","displayPath":"...","performerCount":0,"protocolVersion":"1"},"savedProjectRevision":"1","currentProjectRevision":"2","isDirty":true,"expiresAtUtc":"2026-12-16T11:00:00Z","cancellationRequested":false,"canCancel":false,"diagnostics":[]}
+{"jobId":"job-J","kind":"save","state":"succeeded","projectSessionId":"project-P","result":{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"2","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":true,"canRedo":false,"hasPath":true,"savedProjectRevision":"1","isReadOnly":false,"schemaVersion":39,"storageKind":"directory","displayPath":"...","performerCount":0,"protocolVersion":"1"},"savedProjectRevision":"1","currentProjectRevision":"2","isDirty":true,"expiresAtUtc":"2026-12-16T11:00:00Z","cancellationRequested":false,"canCancel":false,"diagnostics":[]}
 ```
 
 `state` 依次为 `queued`／`running`／`committing` 及终态 `succeeded`／`failed`／`cancelled`／`unknown`。没有通用百分比或 ETA：验证／导出进度使用 `progress`（阶段、帧数、时间及可选的 `phaseCompletedUnits`/`phaseTotalUnits`），音频分析使用 `analysisProgress`。默认每 client 保留 128 个 job、全局持久账本 1024／8 MiB、单记录 32 KiB、完成后保留 1 小时。
@@ -501,6 +502,10 @@ live 验证报告与诊断仅面向当前宿主 live owner，默认完成后保�
 工程必须具有显式正 `composition.outputDurationUs`（普通 MP4 宽高必须偶数）。导出不要求源音频覆盖派生视频时长：完整严格解码并核对文件身份后，短音轨尾部 `apad` 补静音、长音轨按计划 `-t` 截断，`audioDurationUs` 记录真实源解码时长，`actualAudioDurationUs` 记录归一化产物音轨时长（与派生视频时长容差 50 ms）；`includeAudio:false` 禁止源音频 IO 与音轨编码。
 
 ### 11.2 创建、状态与两层提交
+
+合同 1.77.0 起，工程 Schema 39 持久化 `composition.motionBlur`。创建工程时省略或传入 `null` 使用默认值 `{"enabled":false,"shutterAngle":180,"sampleCount":8,"samplePattern":"Uniform"}`。读取工程设置总是返回完整的 `motionBlur`，与预览共用。快门角度允许 0 至 360 度（可含小数），子样本数是 1 至 16 的整数，采样分布只允许 `Uniform`。提供对象时四个字段都必填，关闭时也校验。
+
+导出请求的顶层 `motionBlur` 省略或为 `null` 时继承当前工程。提供对象时仅替换本次任务的快门，普通与透明输出都在捕获固定源和计算 `sourceSha256` 前应用。任务以 `exportInput.motionBlur` 记录实际设置，旧任务可能省略。任务覆盖不增加工程修订或撤销历史，不改变保存状态。
 
 `POST /api/v1/project-sessions/{id}/export-jobs` 接收 `expectedRevision`、`format`（默认 `opaqueMp4`）、`quality`（默认 `standard`）、`includeAudio`（默认 `true`）、可选 `renderBackend`、可选 `audioMatrix`（启用时须 `includeAudio:true` 且工程具有授权音源）与 `metadata`，202 返回 `JobResponse`（`kind:"export"`）。
 

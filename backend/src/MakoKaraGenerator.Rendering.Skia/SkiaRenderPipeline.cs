@@ -46,7 +46,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 /// <see cref="SkiaSceneGeometry" />，不必为此创建绘制管线。
 /// </para>
 /// </remarks>
-public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryProvider, ISceneImageCapture, IDisposable
+public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryProvider, ISceneImageCapture, IFastPixelFormatSupport, IDisposable
 {
     private readonly SkiaSceneGeometry _geometry;
     private readonly IBackgroundFrameSourceResolver _backgroundResolver;
@@ -66,7 +66,69 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     // 关闭时（正式预览／导出）图、材质与空原始部件判定都不为检查同步提交或读回中间产物。
     private readonly bool _graphPixelChecks;
     private readonly SkiaBackgroundFrameController _backgroundFrames;
+    private static readonly Lazy<SKRuntimeEffect> Nv12PackEffect = new(static () =>
+    {
+        const string source = """
+            uniform shader src;
+            uniform float uHeight;
+            half4 main(float2 p) {
+                float px = floor(p.x);
+                float py = floor(p.y);
+                if (py < uHeight) {
+                    float x0 = px * 4.0 + 0.5;
+                    float y = py + 0.5;
+                    float3 c0 = src.eval(float2(x0,       y)).rgb;
+                    float3 c1 = src.eval(float2(x0 + 1.0, y)).rgb;
+                    float3 c2 = src.eval(float2(x0 + 2.0, y)).rgb;
+                    float3 c3 = src.eval(float2(x0 + 3.0, y)).rgb;
+                    const float3 kY = float3(0.25678824, 0.50412941, 0.09790588);
+                    const float offY = 16.0 / 255.0;
+                    return half4(
+                        clamp(dot(c0, kY) + offY, 0.0, 1.0),
+                        clamp(dot(c1, kY) + offY, 0.0, 1.0),
+                        clamp(dot(c2, kY) + offY, 0.0, 1.0),
+                        clamp(dot(c3, kY) + offY, 0.0, 1.0));
+                } else {
+                    float uy = py - uHeight;
+                    float x0 = px * 4.0 + 1.0;
+                    float y0 = uy * 2.0 + 1.0;
+                    float3 a = src.eval(float2(x0,       y0)).rgb;
+                    float3 b = src.eval(float2(x0 + 2.0, y0)).rgb;
+                    const float3 kU = float3(-0.14822353, -0.29099216,  0.43921569);
+                    const float3 kV = float3( 0.43921569, -0.36778824, -0.07142745);
+                    const float offUV = 128.0 / 255.0;
+                    return half4(
+                        clamp(dot(a, kU) + offUV, 0.0, 1.0),
+                        clamp(dot(a, kV) + offUV, 0.0, 1.0),
+                        clamp(dot(b, kU) + offUV, 0.0, 1.0),
+                        clamp(dot(b, kV) + offUV, 0.0, 1.0));
+                }
+            }
+            """;
+        return SKRuntimeEffect.CreateShader(source, out string? error)
+            ?? throw new InvalidOperationException($"无法编译 NV12 打包着色器：{error}");
+    });
+
+    private static readonly Lazy<SKRuntimeEffect> UnpremultiplyEffect = new(static () =>
+    {
+        const string source = """
+            uniform shader src;
+            half4 main(float2 p) {
+                float4 c = src.eval(p);
+                float a = c.a;
+                if (a <= 0.0) return half4(0.0);
+                if (a >= 1.0) return half4(c.rgb, 1.0);
+                return half4(clamp(c.rgb / a, 0.0, 1.0), a);
+            }
+            """;
+        return SKRuntimeEffect.CreateShader(source, out string? error)
+            ?? throw new InvalidOperationException($"无法编译 Straight Alpha 着色器：{error}");
+    });
+
     private SKSurface? _reusableOutputSurface;
+    private SKSurface? _reusableSrgbOutputSurface;
+    private SKSurface? _reusableNv12OutputSurface;
+    private SKSurface? _reusableStraightOutputSurface;
     private (int Width, int Height) _outputSurfaceKey;
     private bool _disposed;
 
@@ -136,28 +198,306 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         ? "Skia（Vulkan Ganesh GPU）" : "Skia（CPU 光栅）";
 
     /// <inheritdoc/>
+    public bool SupportsNv12Output => true;
+
+    /// <inheritdoc/>
+    public bool SupportsStraightBgraOutput => _device is VulkanSkiaRenderDevice;
+
+    /// <inheritdoc/>
     public RenderFrame Render(RenderRequest request) => RenderCore(request, null);
 
-    private RenderFrame RenderCore(RenderRequest request, SceneFrame? measuredScene)
+    private RenderFrame RenderCore(RenderRequest request, SceneFrame? measuredScene, Func<long, SceneFrame>? measureSample = null)
     {
         lock (_device.SynchronizationRoot)
             return RenderToOutput(request, measuredScene, (surface, info, target, diagnostics) =>
             {
-                int stride = checked(target.PixelWidth * 4);
-                byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(stride * target.PixelHeight));
+                bool wantNv12 = request.OutputFormat == PixelFormat.Nv12
+                    && !request.TransparentBackground
+                    && target.PixelWidth % 4 == 0
+                    && target.PixelHeight % 2 == 0;
+                bool wantStraightGpu = request.OutputFormat == PixelFormat.Bgra8888Straight
+                    && request.TransparentBackground
+                    && _device is VulkanSkiaRenderDevice;
+
+                SKSurface srgb = _reusableSrgbOutputSurface ?? _device.CreateSurface(info);
+                _reusableSrgbOutputSurface = null;
                 try
                 {
-                    unsafe
+                    // 先在 GPU / SkRasterPipeline 中将线性 RgbaF16 Blit 到 8-bit sRGB 表面：
+                    // 避免 Skia 直接 ReadPixels(RgbaF16 -> Bgra8888 sRGB) 走慢速 16.6MB PCIe 传回 + 标量 skcms 转换。
+                    using (var image = surface.Snapshot() ?? throw new InvalidOperationException("无法固定线性渲染输出帧。"))
+                    using (var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false })
+                        srgb.Canvas.DrawImage(image, 0, 0, copy);
+
+                    if (wantNv12)
                     {
-                        fixed (byte* pixels = buffer)
-                            if (!_device.ReadPixels(surface, info, (IntPtr)pixels, stride))
-                                throw new InvalidOperationException($"Skia {_device.Info.Backend} 表面 readback 失败（{_device.Info}）。");
+                        if (_device is VulkanSkiaRenderDevice)
+                        {
+                            var frame = ReadGpuPackedNv12Frame(srgb, target, request.TimeUs, diagnostics);
+                            _reusableSrgbOutputSurface = srgb;
+                            return frame;
+                        }
+                        else
+                        {
+                            var frame = ReadCpuConvertedNv12Frame(srgb, info, target, request.TimeUs, diagnostics);
+                            _reusableSrgbOutputSurface = srgb;
+                            return frame;
+                        }
                     }
-                    return new RenderFrame(buffer, target, PixelFormat.Bgra8888Premultiplied, request.TimeUs, pooledBuffer: true)
-                    { MaterialDiagnostics = diagnostics.Materials, ImageEffectDiagnostics = diagnostics.Images, DiagnosticSnapshot = diagnostics.Scene };
+
+                    if (wantStraightGpu)
+                    {
+                        var frame = ReadGpuStraightBgraFrame(srgb, target, request.TimeUs, diagnostics);
+                        _reusableSrgbOutputSurface = srgb;
+                        return frame;
+                    }
+
+                    int stride = checked(target.PixelWidth * 4);
+                    byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(stride * target.PixelHeight));
+                    try
+                    {
+                        unsafe
+                        {
+                            fixed (byte* pixels = buffer)
+                                if (!_device.ReadPixels(srgb, info, (IntPtr)pixels, stride))
+                                    throw new InvalidOperationException($"Skia {_device.Info.Backend} 表面 readback 失败（{_device.Info}）。");
+                        }
+                        _reusableSrgbOutputSurface = srgb;
+                        return new RenderFrame(buffer, target, PixelFormat.Bgra8888Premultiplied, request.TimeUs, pooledBuffer: true)
+                        { MaterialDiagnostics = diagnostics.Materials, ImageEffectDiagnostics = diagnostics.Images, DiagnosticSnapshot = diagnostics.Scene };
+                    }
+                    catch
+                    {
+                        ArrayPool<byte>.Shared.Return(buffer);
+                        throw;
+                    }
                 }
-                catch { ArrayPool<byte>.Shared.Return(buffer); throw; }
+                catch
+                {
+                    srgb.Dispose();
+                    throw;
+                }
+            }, measureSample);
+    }
+
+    private RenderFrame ReadGpuPackedNv12Frame(SKSurface srgbSurface, RenderTarget target, long timeUs, DrawDiagnostics diagnostics)
+    {
+        int width = target.PixelWidth;
+        int height = target.PixelHeight;
+        int packedWidth = width / 4;
+        int packedHeight = height * 3 / 2;
+        SKImageInfo packedInfo = new(packedWidth, packedHeight, SKColorType.Rgba8888, SKAlphaType.Premul);
+        SKSurface nv12Surface = _reusableNv12OutputSurface ?? _device.CreateSurface(packedInfo);
+        _reusableNv12OutputSurface = null;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(width * height * 3 / 2));
+        try
+        {
+            DrawPackedNv12FromSrgb(srgbSurface, nv12Surface, width, height);
+            unsafe
+            {
+                fixed (byte* pixels = buffer)
+                    if (!_device.ReadPixels(nv12Surface, packedInfo, (IntPtr)pixels, width))
+                        throw new InvalidOperationException($"Skia {_device.Info.Backend} NV12 表面 readback 失败（{_device.Info}）。");
+            }
+            _reusableNv12OutputSurface = nv12Surface;
+            return new RenderFrame(buffer, target, PixelFormat.Nv12, timeUs, pooledBuffer: true)
+            { MaterialDiagnostics = diagnostics.Materials, ImageEffectDiagnostics = diagnostics.Images, DiagnosticSnapshot = diagnostics.Scene };
+        }
+        catch
+        {
+            nv12Surface.Dispose();
+            ArrayPool<byte>.Shared.Return(buffer);
+            throw;
+        }
+    }
+
+    private static void DrawPackedNv12FromSrgb(SKSurface srgbSurface, SKSurface nv12Surface, int width, int height)
+    {
+        int packedWidth = width / 4;
+        int packedHeight = height * 3 / 2;
+        using var srgbImage = srgbSurface.Snapshot() ?? throw new InvalidOperationException("无法固定 sRGB 渲染输出帧。");
+        using var srcShader = srgbImage.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp,
+            new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+        var children = new SKRuntimeEffectChildren(Nv12PackEffect.Value) { ["src"] = srcShader };
+        var uniforms = new SKRuntimeEffectUniforms(Nv12PackEffect.Value) { ["uHeight"] = (float)height };
+        using var shader = Nv12PackEffect.Value.ToShader(uniforms, children)
+            ?? throw new InvalidOperationException("无法创建 NV12 打包着色器实例。");
+        using var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src, IsAntialias = false };
+        nv12Surface.Canvas.DrawRect(0, 0, packedWidth, packedHeight, paint);
+    }
+
+    /// <summary>
+    /// 零拷贝导出专用：把整帧直接渲染并打包到原生 Vulkan packed-NV12 目标表面，正常帧零 CPU ReadPixels；
+    /// 仅在低频预览采样时才额外读回一帧 BGRA。
+    /// </summary>
+    internal GpuZeroCopyFrameResult RenderToPackedNv12Target(RenderRequest request, SKSurface packedNv12Surface, bool capturePreviewBgra)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(packedNv12Surface);
+        lock (_device.SynchronizationRoot)
+            return RenderToOutput(request, null, (surface, info, target, diagnostics) =>
+            {
+                SKSurface srgb = _reusableSrgbOutputSurface ?? _device.CreateSurface(info);
+                _reusableSrgbOutputSurface = null;
+                RenderFrame? preview = null;
+                try
+                {
+                    using (var image = surface.Snapshot() ?? throw new InvalidOperationException("无法固定线性渲染输出帧。"))
+                    using (var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false })
+                        srgb.Canvas.DrawImage(image, 0, 0, copy);
+
+                    DrawPackedNv12FromSrgb(srgb, packedNv12Surface, target.PixelWidth, target.PixelHeight);
+
+                    if (capturePreviewBgra)
+                    {
+                        int stride = checked(target.PixelWidth * 4);
+                        byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(stride * target.PixelHeight));
+                        try
+                        {
+                            unsafe
+                            {
+                                fixed (byte* pixels = buffer)
+                                    if (!_device.ReadPixels(srgb, info, (IntPtr)pixels, stride))
+                                        throw new InvalidOperationException($"Skia {_device.Info.Backend} 导出预览 readback 失败。");
+                            }
+                            preview = new RenderFrame(buffer, target, PixelFormat.Bgra8888Premultiplied, request.TimeUs, pooledBuffer: true);
+                        }
+                        catch
+                        {
+                            ArrayPool<byte>.Shared.Return(buffer);
+                            throw;
+                        }
+                    }
+
+                    _reusableSrgbOutputSurface = srgb;
+                    return new GpuZeroCopyFrameResult
+                    {
+                        TimeUs = request.TimeUs,
+                        RepeatedPrevious = false,
+                        MaterialDiagnostics = diagnostics.Materials,
+                        ImageEffectDiagnostics = diagnostics.Images,
+                        DiagnosticSnapshot = diagnostics.Scene,
+                        PreviewFrame = preview,
+                    };
+                }
+                catch
+                {
+                    preview?.Dispose();
+                    srgb.Dispose();
+                    throw;
+                }
             });
+    }
+
+    private RenderFrame ReadCpuConvertedNv12Frame(SKSurface srgbSurface, SKImageInfo srgbInfo, RenderTarget target, long timeUs, DrawDiagnostics diagnostics)
+    {
+        int width = target.PixelWidth;
+        int height = target.PixelHeight;
+        int bgraStride = checked(width * 4);
+        int bgraBytes = checked(bgraStride * height);
+        int nv12Bytes = checked(width * height * 3 / 2);
+        byte[] bgra = ArrayPool<byte>.Shared.Rent(bgraBytes);
+        byte[] nv12 = ArrayPool<byte>.Shared.Rent(nv12Bytes);
+        try
+        {
+            unsafe
+            {
+                fixed (byte* pixels = bgra)
+                    if (!_device.ReadPixels(srgbSurface, srgbInfo, (IntPtr)pixels, bgraStride))
+                        throw new InvalidOperationException($"Skia {_device.Info.Backend} 表面 readback 失败（{_device.Info}）。");
+            }
+            ConvertBgraToNv12Bt601(bgra.AsSpan(0, bgraBytes), nv12.AsSpan(0, nv12Bytes), width, height);
+            return new RenderFrame(nv12, target, PixelFormat.Nv12, timeUs, pooledBuffer: true)
+            { MaterialDiagnostics = diagnostics.Materials, ImageEffectDiagnostics = diagnostics.Images, DiagnosticSnapshot = diagnostics.Scene };
+        }
+        catch
+        {
+            ArrayPool<byte>.Shared.Return(nv12);
+            throw;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(bgra);
+        }
+    }
+
+    private static void ConvertBgraToNv12Bt601(ReadOnlySpan<byte> bgra, Span<byte> nv12, int width, int height)
+    {
+        int yPlaneSize = width * height;
+        int stride = width * 4;
+        Span<byte> yPlane = nv12[..yPlaneSize];
+        Span<byte> uvPlane = nv12[yPlaneSize..];
+
+        for (int y = 0; y < height; y += 2)
+        {
+            int row0 = y * stride;
+            int row1 = row0 + stride;
+            int yOut0 = y * width;
+            int yOut1 = yOut0 + width;
+            int uvOut = (y >> 1) * width;
+
+            for (int x = 0; x < width; x += 2)
+            {
+                int i00 = row0 + (x << 2);
+                int i01 = i00 + 4;
+                int i10 = row1 + (x << 2);
+                int i11 = i10 + 4;
+
+                int b00 = bgra[i00], g00 = bgra[i00 + 1], r00 = bgra[i00 + 2];
+                int b01 = bgra[i01], g01 = bgra[i01 + 1], r01 = bgra[i01 + 2];
+                int b10 = bgra[i10], g10 = bgra[i10 + 1], r10 = bgra[i10 + 2];
+                int b11 = bgra[i11], g11 = bgra[i11 + 1], r11 = bgra[i11 + 2];
+
+                yPlane[yOut0 + x]     = (byte)(((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16);
+                yPlane[yOut0 + x + 1] = (byte)(((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16);
+                yPlane[yOut1 + x]     = (byte)(((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16);
+                yPlane[yOut1 + x + 1] = (byte)(((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16);
+
+                int rAvg = (r00 + r01 + r10 + r11 + 2) >> 2;
+                int gAvg = (g00 + g01 + g10 + g11 + 2) >> 2;
+                int bAvg = (b00 + b01 + b10 + b11 + 2) >> 2;
+
+                uvPlane[uvOut + x]     = (byte)Math.Clamp(((-38 * rAvg - 74 * gAvg + 112 * bAvg + 128) >> 8) + 128, 0, 255);
+                uvPlane[uvOut + x + 1] = (byte)Math.Clamp(((112 * rAvg - 94 * gAvg - 18 * bAvg + 128) >> 8) + 128, 0, 255);
+            }
+        }
+    }
+
+    private RenderFrame ReadGpuStraightBgraFrame(SKSurface srgbSurface, RenderTarget target, long timeUs, DrawDiagnostics diagnostics)
+    {
+        int width = target.PixelWidth;
+        int height = target.PixelHeight;
+        int stride = checked(width * 4);
+        SKImageInfo straightInfo = new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
+        SKSurface straightSurface = _reusableStraightOutputSurface ?? _device.CreateSurface(straightInfo);
+        _reusableStraightOutputSurface = null;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(stride * height));
+        try
+        {
+            using var srgbImage = srgbSurface.Snapshot() ?? throw new InvalidOperationException("无法固定 sRGB 渲染输出帧。");
+            using var srcShader = srgbImage.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp,
+                new SKSamplingOptions(SKFilterMode.Nearest, SKMipmapMode.None));
+            var children = new SKRuntimeEffectChildren(UnpremultiplyEffect.Value) { ["src"] = srcShader };
+            using var shader = UnpremultiplyEffect.Value.ToShader(new SKRuntimeEffectUniforms(UnpremultiplyEffect.Value), children)
+                ?? throw new InvalidOperationException("无法创建 Straight Alpha 着色器实例。");
+            using var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src, IsAntialias = false };
+            straightSurface.Canvas.DrawRect(0, 0, width, height, paint);
+            unsafe
+            {
+                fixed (byte* pixels = buffer)
+                    if (!_device.ReadPixels(straightSurface, straightInfo, (IntPtr)pixels, stride))
+                        throw new InvalidOperationException($"Skia {_device.Info.Backend} Straight Alpha 表面 readback 失败（{_device.Info}）。");
+            }
+            _reusableStraightOutputSurface = straightSurface;
+            return new RenderFrame(buffer, target, PixelFormat.Bgra8888Straight, timeUs, pooledBuffer: true)
+            { MaterialDiagnostics = diagnostics.Materials, ImageEffectDiagnostics = diagnostics.Images, DiagnosticSnapshot = diagnostics.Scene };
+        }
+        catch
+        {
+            straightSurface.Dispose();
+            ArrayPool<byte>.Shared.Return(buffer);
+            throw;
+        }
     }
 
     /// <summary>双阶段预览端口输出：BeginFrame 锁定槽位并录制绘制，Commit 完成单次捕获与拆分计时。</summary>
@@ -168,20 +508,28 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         long startTimestamp = prepareStartTimestamp ?? System.Diagnostics.Stopwatch.GetTimestamp();
         lock (_device.SynchronizationRoot)
         {
+            request = PreparedShutterExposure.ResolveForDrawing(request);
             ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
             SKColorType colorType = PreviewTransportSelector.ToSkColorType(port.PoolInfo.PixelFormat);
             SKImageInfo info = new(target.PixelWidth, target.PixelHeight, colorType, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
-            using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
             using IPreviewFrameTarget frameTarget = port.BeginFrame(_device, info, target);
-            using (var linear = _device.CreateSurface(SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight)))
+            var key = (target.PixelWidth, target.PixelHeight);
+            if (_outputSurfaceKey != key)
+                ReleaseOutputSurface();
+            SKSurface linear = _reusableOutputSurface ?? _device.CreateSurface(SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight));
+            _reusableOutputSurface = null;
+            try
             {
-                DrawDiagnostics diagnostics = DrawSceneToSurface(linear, request, composition, target, null);
+                DrawDiagnostics diagnostics = DrawExposureToSurface(linear, request, composition, target, null);
                 using var image = linear.Snapshot() ?? throw new InvalidOperationException("无法固定线性预览帧。");
                 using var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false };
                 frameTarget.Surface.Canvas.DrawImage(image, 0, 0, copy);
                 long beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
                 PreviewFrameLease lease = frameTarget.Commit();
                 long afterCommit = System.Diagnostics.Stopwatch.GetTimestamp();
+                ReleaseOutputSurface();
+                _outputSurfaceKey = key;
+                _reusableOutputSurface = linear;
                 var timings = new PreviewFrameTimings(
                     ElapsedMicroseconds(startTimestamp, beforeCommit),
                     ElapsedMicroseconds(beforeCommit, afterCommit));
@@ -191,6 +539,11 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
                     ImageEffectDiagnostics = diagnostics.Images,
                     DiagnosticSnapshot = diagnostics.Scene,
                 };
+            }
+            catch
+            {
+                linear.Dispose();
+                throw;
             }
         }
     }
@@ -232,6 +585,10 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
                 MaterialTargetError(new PreparedFrameException("MaterialResourcesRequired", "Base 材质须有固定程序集合。"),
                     new Scripting.V2.TextTarget.Base(binding.Target), "MaterialResourcesRequired"));
         }
+        if (_imageEffects is null && request.PreparedFrame?.MaterialLayers.FirstOrDefault(
+                layer => layer.Write.Opacity > 0 && layer.Write.Material is Scripting.MaterialValue.PackageMaterial) is { } layer)
+            throw layer.Owner.Failure("RenderMaterials", request.TimeUs, "MaterialResourcesRequired",
+                new PreparedFrameException("MaterialResourcesRequired", "临时包材质层须有固定程序集合。"));
         composition = request.Project.Composition;
         target = request.ResolveTarget();
 
@@ -241,8 +598,11 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         }
     }
 
-    private DrawDiagnostics DrawSceneToSurface(SKSurface surface, RenderRequest request, Composition composition, RenderTarget target, SceneFrame? measuredScene)
+    private DrawDiagnostics DrawSceneToSurface(SKSurface surface, RenderRequest request, Composition composition, RenderTarget target,
+        SceneFrame? measuredScene, ImageSurfaceBudgetFrame frameResources, SkiaOverlayRenderer.SvgRenderWorkBudget svgWork,
+        GroupCompositionBudget? sharedWork)
     {
+        using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
         ImmutableArray<RenderImageEffectDiagnostic> imageDiagnostics = [];
         ImmutableArray<RenderMaterialDiagnostic> materialDiagnostics = [];
         RuntimeDiagnosticSnapshot sceneDiagnostics = request.PreparedFrame?.DiagnosticSnapshot ?? RuntimeDiagnosticSnapshot.Empty;
@@ -271,28 +631,40 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
 
         // 主绘制包含材质/图等嵌套阶段，不包含背景取帧、快照复制和最终输出提交/回读。
         using var drawing = PerformanceTelemetry.Measure(PerformancePhase.Draw);
-        using var frameResources = _surfaceBudget.BeginFrame();
         using var spriteImages = _overlays.BorrowSpriteImages(request, frameResources);
         using var svgInputs = _overlays.BorrowSvgInputs(request, frameResources);
-        var svgWork = _overlays.BeginSvgWork();
-        using var backdropFrame = CaptureSceneBackdrop(surface, request, frameResources, svgWork);
-        _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.BehindText, frameResources, svgWork);
+        using var backdropFrame = CaptureSceneBackdrop(surface, request, frameResources, svgWork, sharedWork);
         var plan = BuildRenderFramePlan(request, measuredScene);
+        bool hasSurfaces = request.PreparedFrame?.OverlayBatches.Any(static batch => batch is Scripting.V2.TextSurfaceBatch) == true;
+        bool hasReplacements = request.PreparedFrame is { Replacements.IsEmpty: false }
+            && plan.Objects.Values.Any(static step => step.Replacements is not null);
+        var work = (hasSurfaces || hasReplacements) && backdropFrame is null ? sharedWork ?? new GroupCompositionBudget() : null;
+        using var passes = work is null ? null : frameResources.BeginScenePassBudget(() => work.Pass());
+        if (hasSurfaces || hasReplacements)
+        {
+            var upstream = new ImageSceneRun(request, frameResources, null, surface, plan);
+            frameResources.DrawTextSurface = (destination, batch) => DrawTextSurfaceBatch(destination, upstream, batch);
+        }
+        _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.BehindText, frameResources, svgWork);
         imageDiagnostics = ExecuteFramePlan(plan, surface, request, frameResources, backdropFrame, out var drawingDiagnostics, out materialDiagnostics);
         sceneDiagnostics = sceneDiagnostics.Append(drawingDiagnostics);
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.AboveText, frameResources, svgWork);
+        if (request.PreparedFrame is { } preparedVisuals)
+            foreach (var batch in preparedVisuals.OverlayBatches.OfType<Scripting.V2.DynamicVisualBatch>())
+                if (batch.Placement == Scripting.V2.VisualLayer.Foreground)
+                    _overlays.DrawDynamic(canvas, request, batch);
 
 
         return new(materialDiagnostics, imageDiagnostics, sceneDiagnostics);
     }
 
     private T RenderToOutput<T>(RenderRequest request, SceneFrame? measuredScene,
-        Func<SKSurface, SKImageInfo, RenderTarget, DrawDiagnostics, T> output)
+        Func<SKSurface, SKImageInfo, RenderTarget, DrawDiagnostics, T> output, Func<long, SceneFrame>? measureSample = null)
     {
+        request = PreparedShutterExposure.ResolveForDrawing(request);
         ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
         SKImageInfo outputInfo = new(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
         SKImageInfo info = SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight);
-        using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
         var key = (target.PixelWidth, target.PixelHeight);
         if (_outputSurfaceKey != key)
             ReleaseOutputSurface();
@@ -302,9 +674,9 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         _reusableOutputSurface = null;
         try
         {
-            DrawDiagnostics diagnostics = DrawSceneToSurface(surface, request, composition, target, measuredScene);
+            DrawDiagnostics diagnostics = DrawExposureToSurface(surface, request, composition, target, measuredScene, measureSample);
             T result = output(surface, outputInfo, target, diagnostics);
-            ReleaseOutputSurface();
+            _reusableOutputSurface?.Dispose();
             _outputSurfaceKey = key;
             _reusableOutputSurface = surface;
             return result;
@@ -347,6 +719,12 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     {
         _reusableOutputSurface?.Dispose();
         _reusableOutputSurface = null;
+        _reusableSrgbOutputSurface?.Dispose();
+        _reusableSrgbOutputSurface = null;
+        _reusableNv12OutputSurface?.Dispose();
+        _reusableNv12OutputSurface = null;
+        _reusableStraightOutputSurface?.Dispose();
+        _reusableStraightOutputSurface = null;
     }
 
     private void DisposeCore()
@@ -431,9 +809,16 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         foreach (var style in prepared.TokenStyles)
             if (style.Target.BindingId.Value == binding)
                 (familyStyles ??= new(StringComparer.Ordinal)).Add(style.Target.TokenId.Value, style);
+        var linePlane = prepared.Projections.IsEmpty ? null : prepared.FinalLineGeometry
+            .FirstOrDefault(line => line.Target.BindingId.Value == binding)?.BaseGeometry.Mapping?.Plane;
         foreach (var token in prepared.FinalGeometry)
         {
             if (token.WithRuby.BindingId.Value != binding) continue;
+            // 整行平面保留整形单元与原有批次，尤其不能切开跨 token 连字。
+            if (linePlane is not null && token.Clusters.All(c => c.Geometry.Mapping is { Planar.HasWarp: false } m
+                && m.Plane == linePlane) && token.WithRuby.TokenId.Value is { } id
+                && !prepared.HierarchyScene.Lines.Any(line => line.BindingId == binding
+                    && line.LeadIn?.Units.Any(unit => unit.SyntheticTokenId == id) == true)) continue;
             foreach (var cluster in token.Clusters)
             {
                 if (!HasEffectiveWarp(cluster.Geometry.Mapping)) continue;
@@ -489,6 +874,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     /// <param name="excludedTokens">已经按独立固定单元绘制的源覆盖。</param>
     /// <param name="capture">显式捕获通道；null 保持常规颜色绘制。</param>
     /// <param name="lineSpan">自动行内前奏与歌词共用的渐变横向范围。</param>
+    /// <param name="lineOpacity">在元素覆盖之后应用的行装载因子。</param>
     private void DrawTokenOverrides(
         SKCanvas canvas,
         ShapedLine shaped,
@@ -501,7 +887,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         LyricStyle lineStyle,
         Composition composition,
         bool isSungPass,
-        ImmutableArray<int> drawUnitIndices = default, HashSet<int>? excludedTokens = null, CapturePaint? capture = null, LineSpan? lineSpan = null)
+        ImmutableArray<int> drawUnitIndices = default, HashSet<int>? excludedTokens = null, CapturePaint? capture = null, LineSpan? lineSpan = null, double lineOpacity = 1)
     {
         foreach (TokenSample token in sample.Tokens)
         {
@@ -521,6 +907,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             }
 
             LyricStyle tokenStyle = ResolveElementStyle(lineStyle, overlay);
+            float originalOpacity = tokenStyle.Opacity;
+            if (lineOpacity != 1) tokenStyle = tokenStyle with { Opacity = (float)(tokenStyle.Opacity * lineOpacity) };
 
             RgbaColor color = isSungPass ? tokenStyle.SungColor : tokenStyle.UnsungColor;
             GradientSpec? gradient = isSungPass
@@ -540,7 +928,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
                 tokenStyle,
                 composition,
                 antialias,
-                drawUnitIndices, capture, isSungPass, lineSpan: lineSpan);
+                drawUnitIndices, capture, isSungPass, lineSpan: lineSpan, originalOpacity: originalOpacity);
             canvas.Restore();
         }
     }

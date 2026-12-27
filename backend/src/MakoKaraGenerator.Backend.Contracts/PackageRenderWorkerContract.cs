@@ -6,6 +6,8 @@ namespace MakoKaraGenerator.Backend.Contracts;
 /// <summary>固定效果包 Runtime 会话的私有 Worker 合同；不加入 HTTP 或静态公开能力列表。</summary>
 public static class PackageRenderWorkerContract
 {
+    // 每个次版本都发送完整的能力集合。此上限仅用于私有握手，不影响帧或快照预算。
+    internal const int MaximumCapabilitiesBytes = 16 * 1024;
     private static readonly JsonSerializerOptions CapabilitiesJson = new(JsonSerializerDefaults.Web)
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, MaxDepth = 8 };
     /// <summary>能力探测请求。</summary>
@@ -40,13 +42,13 @@ public static class PackageRenderWorkerContract
         ArgumentNullException.ThrowIfNull(value);
         ValidateCapabilities(value);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(value, CapabilitiesJson);
-        if (bytes.Length > 8192) throw new WorkerProtocolException("包 Worker 能力回执超过预算。", "WorkerPackageCapabilitiesInvalid");
+        if (bytes.Length > MaximumCapabilitiesBytes) throw new WorkerProtocolException("包 Worker 能力回执超过预算。", "WorkerPackageCapabilitiesInvalid");
         return bytes;
     }
     /// <summary>严格读取私有能力回执。</summary>
     public static PackageRenderWorkerCapabilities DecodeCapabilities(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length is <= 0 or > 8192) throw new WorkerProtocolException("包 Worker 能力回执长度无效。", "WorkerPackageCapabilitiesInvalid");
+        if (bytes.Length is <= 0 or > MaximumCapabilitiesBytes) throw new WorkerProtocolException("包 Worker 能力回执长度无效。", "WorkerPackageCapabilitiesInvalid");
         try
         {
             using (JsonDocument document = JsonDocument.Parse(bytes.ToArray(), new JsonDocumentOptions { MaxDepth = 8 }))

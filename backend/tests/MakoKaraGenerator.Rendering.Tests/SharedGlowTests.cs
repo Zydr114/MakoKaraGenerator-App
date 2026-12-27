@@ -155,7 +155,8 @@ public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
         var separateInstances = Draw(GlowScope.Shared, "two");
         Assert.NotEqual(shared, separateInstances);
         Assert.NotEqual(unshared, separateInstances);
-        Assert.Equal(shared, Draw(GlowScope.Shared, shift: .00001));
+        // 让双精度矩阵不同以拆分轮廓合批，转为 Skia 的 float 时平移归零，保持栅格坐标完全一致。
+        Assert.Equal(shared, Draw(GlowScope.Shared, shift: double.Epsilon));
         var full = Draw(GlowScope.Shared, weight: 1);
         var fill = Part(renderer, basis, SceneColorPart.BaseFill);
         int leaks = 0, redPixels = 0, greenPixels = 0;

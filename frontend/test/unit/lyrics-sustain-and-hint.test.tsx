@@ -352,7 +352,8 @@ describe('打轴长音模式（短按连打与长按松手收尾共存）', () =
 });
 
 describe('画布下一个轴点提示器与底栏长音提示', () => {
-  function mountStage(showNextBeatHint: boolean, holdToClose: boolean, tail = false) {
+  function mountStage(showNextBeatHint: boolean, holdToClose: boolean, tail = false,
+    scrollMode: TimingPreferences['scrollMode'] = 'free') {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const lines = [
       {
@@ -396,7 +397,7 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
           performerMarkers={buildPerformerMarkers(undefined, lines, [])}
           mode="timing"
           audio={null}
-          scrollMode="free"
+          scrollMode={scrollMode}
           stageFontSize={42}
           showNextBeatHint={showNextBeatHint}
           holdToClose={holdToClose}
@@ -415,6 +416,29 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
     });
     return host;
   }
+
+  it('缩放只校准跟随和锁定模式，跨句未收尾仍以正在录的字为中心', () => {
+    let resize: () => void;
+    const observe = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(fn: () => void) { resize = fn; }
+      observe = observe;
+      disconnect() {}
+    });
+    mountStage(true, true);
+    expect(observe).not.toHaveBeenCalled();
+    for (const mode of ['follow', 'lock'] as const) {
+      const stage = mountStage(true, true, true, mode);
+      const container = stage.querySelector<HTMLElement>('.lyrics-stage-scroll')!;
+      const target = stage.querySelector<HTMLElement>('[data-stage-line="L1"] .is-open-beat')!;
+      expect(observe).toHaveBeenCalledWith(container);
+      Object.defineProperties(container, { clientHeight: { value: 200 }, scrollHeight: { value: 1000 } });
+      vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 300, 50, 80));
+      const scroll = vi.spyOn(container, 'scrollTo').mockImplementation(() => {});
+      resize!();
+      expect(scroll).toHaveBeenCalledWith({ top: 240, behavior: 'auto' });
+    }
+  });
 
   it('跨句末拍尚未收尾时保持视觉中心，精调仍明确指向下一句', () => {
     const stage = mountStage(true, true, true);

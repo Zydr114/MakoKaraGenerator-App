@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -382,6 +383,22 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     lastScrollTargetRef.current = { top: clamped, at: now };
     container.scrollTo({ top: clamped, behavior: smooth ? 'smooth' : 'auto' });
   }, [registry]);
+
+  // 缩放或分隔栏变化时，padding 和可视高度都会改变。只校正当前可见目标，不移动播放头和选区。
+  const realignStage = useEffectEvent(() => {
+    if (drag.active.current || mode !== 'timing' || scrollMode === 'free') return;
+    const singing = scrollMode === 'follow' && audioPlaying && !openBeat && !recovering
+      ? activeSingingLineIdRef.current : null;
+    if (singing) scrollTargetToCenter(singing, false);
+    else if (displayLineId) scrollTargetToCenter(displayLineId, false, displayTokenId);
+  });
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (mode !== 'timing' || scrollMode === 'free' || !container || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => realignStage());
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [mode, scrollMode]);
 
   // 合并同帧滚动计算到 rAF 中，避免 React commit 后立刻同步 getBoundingClientRect 触发强制回流。
   useEffect(() => {

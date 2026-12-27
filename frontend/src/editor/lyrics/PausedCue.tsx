@@ -88,11 +88,14 @@ export function PausedCue(props: {
   if (guide.kind === 'gap') {
     const { gap } = guide;
     if (gap.selection.lineId !== current.lineId || gap.selection.tokenId !== current.tokenId || gap.selection.segmentId !== current.segmentId) {
-      return <span className="sf-live-pill">已有时间会保留，先找第一处缺失
+      const targetUs = gap.nearUs !== undefined && gap.nearUs >= 0 && gap.nearUs < audio.state.durationUs
+        ? Math.max(0, gap.nearUs - 500_000) : undefined;
+      const hint = guide.wholeLine ? `第 ${guide.number} 句待打` : '已有时间会保留，先找第一处缺失';
+      return <span className="sf-live-pill">{hint}{targetUs === undefined && '，保留播放位置'}
         <Button size="sm" variant="tonal" icon="my_location" onPress={() => {
-          if (session.state.lines !== lines || session.state.branchId !== branchId) return;
+          if (audio.playing || session.state.lines !== lines || session.state.branchId !== branchId) return;
           props.onSelect(gap.selection);
-          audio.seek(Math.max(0, gap.nearUs - 500_000));
+          if (targetUs !== undefined) audio.seek(targetUs);
         }}>定位第 {guide.number} 句「{gap.label}」</Button>
       </span>;
     }
@@ -101,7 +104,7 @@ export function PausedCue(props: {
     <Button size="sm" variant="tonal" icon="translate" onPress={props.onPhonetics}>预览切分与注音</Button>
   </span>;
   const lead = guide.kind === 'lineTimes' ? '已有句首时间，逐字扫色还需跟打'
-    : guide.kind === 'gap' ? '补这一拍，唱完及时收尾'
+    : guide.kind === 'gap' && !guide.wholeLine ? '补这一拍，唱完及时收尾'
     : `第 ${current.lineIndex + 1} 句待打`;
   return <span className="sf-live-pill">
     <span>{lead}</span>

@@ -7,7 +7,8 @@ import { beatDisplayTime, firstBeatSelectionForLine } from './timing-keymap';
 interface Gap {
   selection: Selection;
   label: string;
-  nearUs: number;
+  // 没有定位依据和实际从零点开唱是两种情况。
+  nearUs: number | undefined;
 }
 
 interface Coverage {
@@ -29,7 +30,7 @@ export function lineCoverage(line: EditorLine): Coverage {
   if (saved) return saved;
   const data: Coverage = { hasContent: false, anyTiming: false };
   const tokens = line.tokens.filter(t => t.text && isContentToken(t));
-  let nearUs = line.startUs ?? 0;
+  let nearUs = line.startUs;
   for (const token of tokens) {
     data.hasContent = true;
     const ruby = rubyOf(line, token.id);
@@ -103,7 +104,7 @@ export function statusCounts(lines: readonly EditorLine[], context: LineTimingCo
 export type TimingGuide =
   | { kind: 'empty' }
   | { kind: 'plain' | 'lineTimes'; first: Selection }
-  | { kind: 'gap'; gap: Gap; number: number }
+  | { kind: 'gap'; gap: Gap; number: number; wholeLine: boolean }
   | { kind: 'lineRange'; number: number; line: EditorLine }
   | { kind: 'ready'; number: number; line: EditorLine; previewUs: number };
 
@@ -119,7 +120,7 @@ export function timingGuide(lines: readonly EditorLine[]): TimingGuide {
     first ??= line;
     anyTiming ||= data.anyTiming;
     starts ||= line.startUs !== undefined;
-    if (!missing && data.gap) missing = { kind: 'gap', gap: data.gap, number: index + 1 };
+    if (!missing && data.gap) missing = { kind: 'gap', gap: data.gap, number: index + 1, wholeLine: !data.anyTiming };
     if (anyTiming && missing) return missing;
     if (data.previewUs === undefined && !range) range = { kind: 'lineRange', line, number: index + 1 };
   }

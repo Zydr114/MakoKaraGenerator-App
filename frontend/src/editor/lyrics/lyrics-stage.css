@@ -229,6 +229,16 @@
   gap: 32px;
 }
 
+/* 保持当前拍居中。舞台放得下上下文时，给相邻行的时间和状态留出底边。 */
+.mode-timing .lyrics-stage-scroll {
+  container: timing-scroll / size;
+}
+@container timing-scroll (min-height: 320px) {
+  .stage-track {
+    gap: clamp(4px, 50cqh - 168px, 32px);
+  }
+}
+
 /* 无卡片、无边框通透行容器：纯靠颜色/透明度、字号与字重区分上下文 */
 .stage-line {
   position: relative;

@@ -108,6 +108,41 @@ it('静态来源有整句时间就能预览，不建议重新跟打', () => {
   expect(host.textContent).not.toContain('跟打');
 });
 
+it('看完首句定位下一句只选字，有真实句首才预留半秒，播放中不跳转', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  cleanups.push(() => { act(() => root.unmount()); host.remove(); });
+  const time = { startUs: 452_000, endUs: 1_950_000 };
+  const first = { ...lines[0]!, ...time, tokens: [{ ...lines[0]!.tokens[0]!, ...time }] };
+  const onSelect = vi.fn(), seek = vi.fn();
+  const player = { state: { durationUs: 16_000_000 }, playing: false, playheadUs: () => 1_817_000,
+    state$: { subscribe: () => () => {}, get: () => ({ status: 'ready' }) }, seek };
+  const second = { lineId: '2', tokenId: 'u' };
+  const render = (next: EditorLine, selection: typeof second = target) => {
+    const state = { lines: [first, next], branchId: 'b', selection, summary: {} } as EditorState;
+    act(() => root.render(<PausedCue state={state} audio={player as unknown as AudioController} session={{ state } as EditorSession}
+      languages={{}} keys={{}} needsWordTimes onPreview={vi.fn()} finishedId={null} onSelect={onSelect} onPhonetics={vi.fn()} />));
+  };
+  const locate = () => act(() => [...host.querySelectorAll('button')].find(button => button.textContent === '定位第 2 句「星」')!.click());
+  render(lines[1]!);
+  expect(host.textContent).toContain('保留播放位置');
+  locate();
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(second);
+  expect(seek).not.toHaveBeenCalled();
+  render(lines[1]!, second);
+  expect(host.textContent).toContain('第 2 句待打');
+  expect(host.textContent).not.toContain('补这一拍');
+  render({ ...lines[1]!, startUs: 3_200_000 });
+  player.playing = true;
+  locate();
+  expect(onSelect).toHaveBeenCalledOnce();
+  expect(seek).not.toHaveBeenCalled();
+  player.playing = false;
+  locate();
+  expect(seek).toHaveBeenCalledExactlyOnceWith(2_700_000);
+});
+
 it('末拍已有时间或静态轨播放时不引导继续打拍，仍显示改键后的后果', () => {
   const timed = { ...lines[1]!, tokens: [{ ...lines[1]!.tokens[0]!, startUs: 5, endUs: 10 }] };
   const props = { lines: [timed], selection: { lineId: '2', tokenId: 'u' }, playing: true };

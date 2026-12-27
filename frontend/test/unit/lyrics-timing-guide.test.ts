@@ -23,6 +23,19 @@ it('按会话数据区分空、纯文字、只有句首的普通 LRC、部分已
   expect(timingGuide([{ ...ready, endUs: 0 }]).kind).toBe('lineRange');
   expect(lineCoverage(ready)).toBe(lineCoverage(ready));
 });
+it('未打的整句与缺一拍区分开，只有真实的零点才定位到开头', () => {
+  const ready = { ...line('a', '云', 1), startUs: 200, endUs: 500 };
+  const next = line('b', '星亮了');
+  expect(timingGuide([ready, next])).toMatchObject({
+    kind: 'gap', number: 2, wholeLine: true, gap: { label: '星', nearUs: undefined },
+  });
+  expect(timingGuide([ready, { ...next, startUs: 0 }])).toMatchObject({
+    kind: 'gap', wholeLine: true, gap: { nearUs: 0 },
+  });
+  expect(timingGuide([ready, line('b', '星亮了', 1)])).toMatchObject({
+    kind: 'gap', wholeLine: false, gap: { label: '亮', nearUs: 80 },
+  });
+});
 it('单边端点、无效范围不能当作完整时间，缺失的正文或多拍读音定位到实际拍', () => {
   const first = line('a', '光');
   expect(timingGuide([{ ...first, tokens: [{ ...first.tokens[0]!, startUs: 30 }] }])).toMatchObject({ kind: 'gap', gap: { label: '光' } });

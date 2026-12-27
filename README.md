@@ -229,7 +229,7 @@
 > **获取官方效果包 & 编写自定义 `.mkfx`**：
 > - **在线浏览与安装**：打开软件顶栏的 **效果市场**，或直接访问 **[官方 MKFX 效果市场（mkfx.talium.site）](https://mkfx.talium.site/)**（源码维护于 [Zydr114/MakoKaraGenerator-OfficialMkfxSamples](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)），查看全部经工坊验收的官方核心效果包（含逐字/逐词缩放强调、扫字线音符与星芒粒子、方向淡入淡出、逐字簇 3D 翻转、风粒子聚散、液态玻璃、毛玻璃、半色调网点、金属箔与全息镭射棱镜材质），一键下载或唤起 App 安装。
 > - **使用官方开发者工具链与 AI Skill**：前往 **[Zydr114/MakoKaraGenerator-MkfxDevKit](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit)** 安装跨平台单文件 CLI **`mkfx`**（免装 .NET SDK，提供初始化、编译纯度校验、Vulkan 真机拼图验收、循环预览视频生成与确定性打包），配合内置的 **`mkfx-v2-authoring` AI Agent Skill** 可直接通过自然语言创作、渲染自检并打包 `.mkfx`。
-> - **查阅教程与 API**：在文档站阅读 **[动态特效包（.mkfx）入门导览](https://mako.talium.site/authoring/mkfx-overview/)** 与 **[样式库草稿工坊](https://mako.talium.site/authoring/draft-workshop/)**，或查阅本仓库完整的 **[脚本 SDK v2 API 参考](docs/style-reference/script-sdk-v2.md)**。
+> - **查阅教程与 API**：在文档站阅读 **[动态特效包（.mkfx）入门导览](https://mako.talium.site/authoring/mkfx-overview/)** 与 **[样式库草稿工坊](https://mako.talium.site/authoring/draft-workshop/)**，或查阅本仓库完整的 **[脚本 SDK v2 API 参考](docs/style-reference/README.md)**。
 
 #### 应用内特效工坊与单帧成本剖析
 
@@ -357,7 +357,7 @@ pnpm package:windows --build
   - [官方 MKFX 在线效果市场（mkfx.talium.site）](https://mkfx.talium.site/) · [市场与官方效果包源码仓库（GitHub）](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)
   - [MKFX 开发者工具链与 AI Skill（MakoKaraGenerator-MkfxDevKit）](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit)
   - **开发者架构文档**：[文档总索引](docs/README.md) · [系统整体架构](docs/architecture/system-overview.md) · [后端架构文档](backend/docs/README.md) · [前端架构文档](frontend/docs/README.md)
-  - [脚本 SDK v2 完整 API 参考](docs/style-reference/script-sdk-v2.md)
+  - [脚本 SDK v2 完整 API 参考](docs/style-reference/README.md)
   - [MKFX SDK v2 实现地图](docs/architecture/mkfx-sdk-v2.md) · [SDK v2 增强与优化计划](docs/plan/mkfx-sdk-v2-enhancements.md)
   - [GPU 预览流 v1 合同](docs/architecture/gpu-preview-stream-v1.md)
 

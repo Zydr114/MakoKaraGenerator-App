@@ -26,10 +26,10 @@
 
 | 批次 | 作者参考与复盘 | App 集成分支 |
 | --- | --- | --- |
-| SDK 2.7.0 | [API](../style-reference/sdk-v2-p6-api.md) · [潮汐手测](../style-reference/sdk-v2-p6-manual.md) | `feat/sdk-v2-p6` |
-| SDK 2.8.0 | [API](../style-reference/sdk-v2-p7-api.md) · [回澜手测](../style-reference/sdk-v2-p7-manual.md) | `feat/sdk-v2-p7` |
-| SDK 2.9.0 | [API](../style-reference/sdk-v2-p8-api.md) · [碎光与三包镜头](../style-reference/sdk-v2-p8-manual.md) | `feat/sdk-v2-p8`，包含前两批和联调修复 |
-| SDK 2.10.0 | [API](../style-reference/sdk-v2-p9-api.md) · [留边切片](../style-reference/sdk-v2-p9-manual.md) | `feat/sdk-2.10`，显式指定样式外扩，保留原有坐标语义 |
+| SDK 2.7.0 | [API](../style-reference/08-api-signature-index.md#2018-sdk-27-新类型及扩展成员) · [潮汐手测](../style-reference/guide-audio-reactive-particles.md) | `feat/sdk-v2-p6` |
+| SDK 2.8.0 | [API](../style-reference/08-api-signature-index.md#2019-sdk-28-新类型及扩展成员) · [回澜手测](../style-reference/guide-projection-and-afterimages.md) | `feat/sdk-v2-p7` |
+| SDK 2.9.0 | [API](../style-reference/08-api-signature-index.md#2020-sdk-29-新类型及扩展成员) · [碎光与三包镜头](../style-reference/guide-text-replacement-and-shutter.md) | `feat/sdk-v2-p8`，包含前两批和联调修复 |
+| SDK 2.10.0 | [API](../style-reference/08-api-signature-index.md#2021-sdk-210-扩展成员) · [留边切片](../style-reference/guide-padded-fragments.md) | `feat/sdk-2.10`，显式指定样式外扩，保留原有坐标语义 |
 
 - 主音轨由 Worker 离线分析，独立二进制轨保存线性单侧频谱和 PCM 统计，覆盖当前 15 分钟媒体上限。Mel 频带、频谱特征和节奏事件由固定谱轨按需计算并在内存中共享。主音轨的视觉输入不随导出静音或音轨矩阵改变。
 - 显式切镜和工程边界截断残影与曝光。重装载只隔离相关对象，换句、导出分段和重开会话不额外裁剪曝光。原生透视绘制使用局部线性纹理，未裁剪平面通过角点导数计算密度上界。共享辉光捕获保持流式执行顺序，按深度分配合成位置。
@@ -54,7 +54,7 @@
 | [MkfxDevKit](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit/tree/c8f64ffa1952db29fae852bb5e16853d1e95e781) | `feat/sdk-v2-p2-p5` · `c8f64ff` | CLI、作者文档和 `deps/MakoKaraGenerator-App` 子模块，固定到上述 App 代码 |
 | 同一 DevKit 仓库的[效果示例](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit/tree/4143b79735545c551cdd307fa47c28618fc44387/examples) | `feat/sdk-v2-four-studies` · `4143b79` | `examples/prism` 含熔金与星轨，`examples/studies` 含四包源码、逐字 ASS 与手测说明 |
 
-P2～P5 的实际接口与手测分别见[轮廓](../style-reference/sdk-v2-p2-manual.md)、[局部纹理](../style-reference/sdk-v2-p3-manual.md)、[自由绘制](../style-reference/sdk-v2-p4-manual.md)、[浮点图与临时材质](../style-reference/sdk-v2-p5-manual.md)。P5 已交付浮点表面、字形距离场与法线、实例私有临时层和 20 个图节点。持久化材质栈仍在本计划范围外。
+P2～P5 的实际接口与手测分别见[轮廓](../style-reference/guide-glyph-outline-and-sweep.md)、[局部纹理](../style-reference/guide-local-textures-and-uniforms.md)、[自由绘制](../style-reference/guide-deformation-and-drawing.md)、[浮点图与临时材质](../style-reference/guide-material-layers-and-lighting.md)。P5 已交付浮点表面、字形距离场与法线、实例私有临时层和 20 个图节点。持久化材质栈仍在本计划范围外。
 
 ### 验收依据与回归重点
 
@@ -180,7 +180,7 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 #### P2：真实字形轮廓、通用 `Path2` 与扫字笔画交集
 
 - **解决的缺陷**：打破文字几何与扫字的“矩形框黑盒”，支持沿真实字形轮廓循迹及仅在有墨迹的笔画位置发射粒子/高光。
-- [P2 API 与手测](../style-reference/sdk-v2-p2-manual.md)
+- [P2 API 与手测](../style-reference/guide-glyph-outline-and-sweep.md)
 - **已实现能力**：`geometry.outline`、`sweep.ink`。
 - **核心代码落点**：
   - `MakoKaraGenerator.Text` & `Rendering.Skia`：[SkiaTextLayoutEngine.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaTextLayoutEngine.cs) 从已选定的 glyph 与字体实例提取只读轮廓并按字形键缓存，明确区分空白、位图/彩色字无可用轮廓、缺字及提取失败；原生 `SKPath` 由宿主托管，不暴露给脚本。
@@ -191,7 +191,7 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 #### P3：Local UV、统一连续图/材质参数槽与 SkSL 预处理器
 
 - **解决的缺陷**：彻底消除 `Canvas`-only 空间限制与 42 个包的 `fit` 恒等补丁；消灭 25,088 项查表式的 `GraphSteps`；统一 Graph 与 Material 的参数注入体验；提供 SkSL 标准库复用。
-- [P3 API 与手测](../style-reference/sdk-v2-p3-manual.md)
+- [P3 API 与手测](../style-reference/guide-local-textures-and-uniforms.md)
 - **已实现能力**：`material.localUV`、`graph.space.local`、`graph.params.dynamic`、`shader.stdlib.v1`。
 - **核心代码落点**：
   - `MakoKaraGenerator.Core/Effects` & `Scripting.Compiler`：扩展 [ImageGraphDefinition.cs](../../backend/src/MakoKaraGenerator.Core/Effects/ImageGraphDefinition.cs) 与 Shader 定义；实现 SkSL 预处理器（按需展开 `#include <mako/*>`、自动注入声明用到的 `mako.*` uniform、限制路径/循环/展开规模、保留源文件行映射，将模块版本与展开字节纳入编译键）。
@@ -202,7 +202,7 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 #### P4：解析可组合 Deformer、最终几何映射与自由绘制
 
 - **解决的缺陷**：突破单层覆盖 `GridWarp` 的不可组合性与剪交预算上限；让 `VisualOutput` 支持动态几何、丝带与细粒度层插入。
-- [P4 API 与手测](../style-reference/sdk-v2-p4-manual.md)
+- [P4 API 与手测](../style-reference/guide-deformation-and-drawing.md)
 - **已实现能力**：`geometry.deformer`、`visuals.dynamicPath`、`visuals.mesh2d`、`visuals.ribbon`、`visuals.polyline`、`visuals.instances`、`visuals.layers.extended`。
 - **核心代码落点**：
   - `MakoKaraGenerator.Scripting.Abstractions`：扩展 [TextGeometryMapping.cs](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/TextGeometryMapping.cs) 新增封闭的 `Step.Deformer`（`Wave / Bend / Twist / Bulge / Pinch / Shear / FollowPath / CageGrid / Displace`）；补全 `MapNormalAt / TryMapBack / ProjectBounds / GetLocalScale / GetLocalRotation`；扩展 [VisualOutput.cs](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/VisualOutput.cs) 新增 `DrawPath / DrawMesh2D / DrawRibbon / DrawPolyline / DrawInstances`、`Vertex2` 与 8 档 `VisualLayer`；标准库新增 `Mesh.*` / `Slice.*`。
@@ -212,7 +212,7 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 #### P5：非颜色浮点数据表面、按需 SDF、临时材质层与高频内置图节点
 
 - **解决的缺陷**：消除 24 份 `cov-to-color.sksl` 复制与手动多点采样估算法线；支持多包独立叠加临时材质；补齐发光、模糊、位移、形态学与色彩图节点。
-- [P5 API 与手测](../style-reference/sdk-v2-p5-manual.md)
+- [P5 API 与手测](../style-reference/guide-material-layers-and-lighting.md)
 - **已实现能力**：`graph.surface.float`、`material.glyphSdf`、`material.layer.transient`、`graph.nodes.v2`。
 - **核心代码落点**：
   - `MakoKaraGenerator.Core/Effects`：扩展表面语义为 `Color / Coverage / Distance / Normal / Vector2 / Scalar` 与格式 `R8 / R16F / RG16F / RGBA16F`；注册 20 个候选内置图节点定义与边界声明。

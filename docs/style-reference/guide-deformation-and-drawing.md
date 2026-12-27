@@ -1,6 +1,8 @@
-# P4 手测 · SDK 2.5.0 变形链与自由绘制
+# 变形链与自由绘制
 
-在版本 3 的清单中使用 `sdkVersion: "2.5.0"` 或更新的兼容版本。下列两组测试可以分开做，再叠加 P3 的局部颜色探针。
+[SDK v2 首页](README.md) · [SDK 2.5 接口签名](08-api-signature-index.md#2016-sdk-25-新类型) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
+
+在版本 3 的清单中使用 `sdkVersion: "2.5.0"` 或更新的兼容版本。下列两组测试可以分开做，再叠加[局部纹理示例](guide-local-textures-and-uniforms.md)。
 
 ## 变形与反查
 
@@ -32,14 +34,14 @@ public sealed class WaveProbe : IPureKaraokeEffect
 }
 ```
 
-- 在同一时刻交换两次调用的顺序，对照波峰与基线。拖到另一时间再拖回，重复画面应一致。叠加 [P3 色彩探针](sdk-v2-p3-manual.md)，确认红色贴字、扫字与纹理不分离。
+- 在同一时刻交换两次调用的顺序，对照波峰与基线。拖到另一时间再拖回，重复画面应一致。叠加 [局部颜色示例](guide-local-textures-and-uniforms.md)，确认红色贴字、扫字与纹理不分离。
 - `geometry.deformer` 支持 `VisualTransform` 的 tokenFamily、baseToken、cluster 与 textMark。每层先取最后一次 SetWarp，再按实例与调用顺序追加变形，最后应用仿射。SetWarp(null) 仅清旧网格。变形以目标 AdvanceBounds.Center 为原点，直接构造映射时采用全局原点。
 - `Wave` 沿 Y 起伏，频率为弧度/像素，初相为弧度。`Bend` 的曲率以弧度/像素计，要求 `|k*x| < π` 且 `1-k*y > 0`。`Twist` 自中心向外衰减。`Bulge / Pinch` 要求正半径与非负强度。`Shear` 要求两系数乘积小于 1。
 - `FollowPath` 要求单条非零轮廓，按弧长比例定位。Continuous 连续弯折并延伸端点切线，Rigid 整体与切线对齐。`CageGrid` 保留网格定义域。`Displace(Deform.CurlField(.005, 14), 1)` 用 CPU 采样确定性场，频率为正，单位为格/像素。
 - `Evaluate` 看到基础几何，`EvaluateVisuals` 的 `FinalGeometry` 可查组合结果。将局部中心经 MapPoint 映射再 TryMapBack，应还原原始点位。超出 advance 与 ink 联合范围、奇异或多解时返回 false。MapNormalAt 返回单位法线，GetLocalScale 给出两轴长度，GetLocalRotation 给出 X 轴角度（弧度），ProjectBounds 给出画布轴对齐框。
 - 组合链最多 32 步（含世界矩阵），共享 65,536 顶点预算。用 `Deform.Bend(1)` 替换波浪测试折叠，应有 `InvalidDeformerFold` 诊断。网格越界与细分超限分别报 `WarpOutsideDomain`、`WarpGeometryBudgetExceeded`。
 
-## 自由绘制手测 · DrawProbe
+## 自由绘制示例 · DrawProbe
 
 这个控制器在画布左上角画一排色块和线段。它只使用程序生成的几何，适合先验证包声明、图层顺序和顶点预算，再把位置换成歌词的最终坐标。
 
@@ -115,7 +117,7 @@ mkfx check DrawProbe --compile --strict
 mkfx verify DrawProbe --backend vulkan --no-images
 ```
 
-### 观察与复盘
+### 检查绘制结果
 
 在 App 中导入并绑定到工程，保留包指定的图层，关闭其他效果。用深色背景，先让歌词避开左上角。预览放大后沿逻辑坐标 Y = 20 检查以下位置，坐标原点在画布左上角。
 
@@ -159,181 +161,3 @@ if (frame.FinalGeometry.Lines.Length > 0)
 - `DrawPolyline` 使用平端、圆角连接。`DrawRibbon` 和 `Mesh.Ribbon` 的 U 沿累计弧长归一化，V 横跨带宽，采用平端和斜接，斜接外伸最多一个带宽。输入 2～32,767 个点，相邻点不能重合，原地折返应拆开。
 - `Mesh.Grid`、`Mesh.Circle`、`Mesh.Ring`、`Mesh.Ribbon`、`Mesh.FromPath` 可复用同一网格构造接口。圆与圆环默认 48 段。`FromPath` 支持带孔的闭合轮廓，最多 2,048 条边，交叉边须先拆开。`Slice.Horizontal`、`Vertical`、`Grid` 返回矩形分片，`Slice.Radial` 从指定弧度开始顺时针等分圆面，最多 4,096 片。
 - 同一实例每帧只能写一次同名批次。示例共用 23 个顶点，实例按全部副本收取顶点和索引开销。声明上限、工程帧绘制项预算与累计字节预算同时生效，透明项同样计费。单张精灵可用 `DrawSprite`，沿用 `visuals.sprites`、`VisualPrimitiveKind.Sprites` 和原有两档 `OverlayLayer`。
-
-## 新增公开 API 签名
-
-已有类型只列新增成员。完整签名见 [SDK 参考](script-sdk-v2.md)。
-
-#### GeometrySample
-
-```text
-sealed class GeometrySample
-  method Rect2 ProjectBounds(Rect2 bounds)
-  method Vector2 GetLocalScale(Point2 point)
-  method Vector2 MapNormalAt(Point2 point, Vector2 normal)
-  method bool TryMapBack(Point2 canvasPoint, out Point2 localPoint)
-  method double GetLocalRotation(Point2 point)
-```
-
-#### TextGeometryMapping
-
-```text
-sealed class TextGeometryMapping
-  method bool TryMapBack(Point2 canvasPoint, out Point2 localPoint)
-```
-
-#### TextGeometryMapping.Deformer
-
-```text
-sealed class TextGeometryMapping.Deformer
-  property bool IsIdentity { get; }
-```
-
-#### CapabilityNames
-
-```text
-static class CapabilityNames
-  field const string GeometryDeformer = "geometry.deformer"
-  field const string VisualsDynamicPath = "visuals.dynamicPath"
-  field const string VisualsInstances = "visuals.instances"
-  field const string VisualsLayersExtended = "visuals.layers.extended"
-  field const string VisualsMesh2D = "visuals.mesh2d"
-  field const string VisualsPolyline = "visuals.polyline"
-  field const string VisualsRibbon = "visuals.ribbon"
-```
-
-#### CurlField
-
-```text
-sealed class CurlField
-  method Vector2 Sample(Point2 point)
-  property double Frequency { get; }
-  property uint Seed { get; }
-```
-
-#### Deform
-
-```text
-static class Deform
-  method static TextGeometryMapping.Deformer Bend(double curvature)
-  method static TextGeometryMapping.Deformer Bulge(Point2 center, double radius, double strength)
-  method static TextGeometryMapping.Deformer CageGrid(GridWarp grid)
-  method static TextGeometryMapping.Deformer Displace(CurlField field, double strength)
-  method static TextGeometryMapping.Deformer FollowPath(Path2 path, PathDeformationMode mode = 0, double progress = 0.5)
-  method static TextGeometryMapping.Deformer Pinch(Point2 center, double radius, double strength)
-  method static TextGeometryMapping.Deformer Shear(double x, double y)
-  method static TextGeometryMapping.Deformer Twist(double angle)
-  method static TextGeometryMapping.Deformer Wave(double amplitude, double frequency, double phase = 0)
-  method static CurlField CurlField(double frequency, uint seed = 0)
-```
-
-#### Mesh
-
-```text
-static class Mesh
-  method static Mesh2D Circle(Point2 center, double radius, int segments = 48, ColorRgba? color = null)
-  method static Mesh2D FromPath(Path2 path, ColorRgba? color = null, PathFillRule fillRule = 0)
-  method static Mesh2D Grid(Rect2 bounds, int columns, int rows, ColorRgba? color = null)
-  method static Mesh2D Ribbon(ImmutableArray<Point2> points, double width, ColorRgba? color = null)
-  method static Mesh2D Ring(Point2 center, double innerRadius, double outerRadius, int segments = 48, ColorRgba? color = null)
-```
-
-#### Mesh2D
-
-```text
-sealed class Mesh2D
-  ctor (ImmutableArray<Vertex2> vertices, ImmutableArray<int> indices)
-  field const int MaximumIndices = 393210
-  field const int MaximumVertices = 65535
-  property ImmutableArray<Vertex2> Vertices { get; }
-  property ImmutableArray<int> Indices { get; }
-```
-
-#### PathDeformationMode
-
-```text
-enum PathDeformationMode
-  value Continuous = 0
-  value Rigid = 1
-```
-
-#### Slice
-
-```text
-static class Slice
-  method static ImmutableArray<Rect2> Grid(Rect2 bounds, int columns, int rows)
-  method static ImmutableArray<Rect2> Horizontal(Rect2 bounds, int count)
-  method static ImmutableArray<Rect2> Vertical(Rect2 bounds, int count)
-  method static ImmutableArray<Path2> Radial(Point2 center, double radius, int count, double startRadians = 0)
-```
-
-#### TextOutput
-
-```text
-sealed class TextOutput
-  method void AppendDeformer(TextTarget target, TextGeometryMapping.Deformer value)
-```
-
-#### TextWrite.Deform
-
-```text
-sealed class TextWrite.Deform
-  property TextGeometryMapping.Deformer Value { get; }
-```
-
-#### Vertex2
-
-```text
-struct Vertex2
-  ctor (Vector2 Position, Vector2 UV, ColorRgba Color)
-  property ColorRgba Color { get; init; }
-  property Vector2 Position { get; init; }
-  property Vector2 UV { get; init; }
-```
-
-#### VisualLayer
-
-```text
-enum VisualLayer
-  value AboveGroup = 6
-  value AboveLine = 5
-  value AboveText = 4
-  value BehindGroup = 0
-  value BehindLine = 1
-  value BehindText = 2
-  value BetweenStrokeAndFill = 3
-  value Foreground = 7
-```
-
-#### VisualOutput
-
-```text
-sealed class VisualOutput
-  method void DrawInstances(OutputId id, Mesh2D mesh, ImmutableArray<Affine2> transforms, TextTarget? target = null)
-  method void DrawMesh2D(OutputId id, Mesh2D mesh, TextTarget? target = null)
-  method void DrawPath(OutputId id, Path2 path, ColorRgba color, PathFillRule fillRule = 0, TextTarget? target = null)
-  method void DrawPolyline(OutputId id, ImmutableArray<Point2> points, double width, ColorRgba color, TextTarget? target = null)
-  method void DrawRibbon(OutputId id, ImmutableArray<Point2> points, double width, ColorRgba color, TextTarget? target = null)
-  method void DrawSprite(OutputId id, Sprite sprite, OverlayLayer layer)
-```
-
-#### VisualOutputDeclaration
-
-```text
-sealed class VisualOutputDeclaration
-  ctor (OutputId id, VisualPrimitiveKind primitive, VisualLayer layer, int maxVertices, ImageHandle? texture = null)
-  property ImageHandle? Texture { get; }
-  property VisualLayer? Placement { get; }
-  property int MaxVertices { get; }
-```
-
-#### VisualPrimitiveKind
-
-```text
-enum VisualPrimitiveKind
-  value DynamicPath = 5
-  value Instances = 9
-  value Mesh2D = 6
-  value Polyline = 8
-  value Ribbon = 7
-```

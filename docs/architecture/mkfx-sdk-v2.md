@@ -1,6 +1,6 @@
 # MKFX SDK v2 实现地图
 
-**适用基线**　SDK 2.10.0，包格式 3。本文面向维护者，记录已接通的行为和扩展边界。编写效果包请查[脚本 SDK v2 API 参考](../style-reference/script-sdk-v2.md)，公开类型以 [Scripting.Abstractions](../../backend/src/MakoKaraGenerator.Scripting.Abstractions) 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)交叉核对。
+**适用基线**　SDK 2.10.0，包格式 3。本文面向维护者，记录已接通的行为和扩展边界。编写效果包请查[脚本 SDK v2 API 参考](../style-reference/README.md)，公开类型以 [Scripting.Abstractions](../../backend/src/MakoKaraGenerator.Scripting.Abstractions) 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)交叉核对。
 
 判断一项能力是否可用，需要沿着清单读取、编译、Worker 准入、脚本写入、帧合成、后端执行和像素测试逐层确认。例如图文件允许表达多种坐标空间，当前执行器只接受画布空间。
 
@@ -74,14 +74,14 @@
 
 ### 从输入到像素的分档能力
 
-- [SDK 2.3](../style-reference/sdk-v2-p2-manual.md) 从实际整形结果提取轮廓与分段扫字交点。脚本可保留不可变路径，查询句柄仅供当次求值使用。
-- [SDK 2.4](../style-reference/sdk-v2-p3-manual.md) 在声明期固定图、材质和参数槽。绑定句柄属于当前求值，纹理槽使用包内资源。SkSL 在编译前展开内建模块，按实际引用注入输入并保留源文件行映射。
-- [SDK 2.5](../style-reference/sdk-v2-p4-manual.md) 将可组合的解析变形加入文字投影，按实际输出密度细分。最终几何可供晚期绘制查询，批次沿实际行与组的绘制顺序插入。
-- [SDK 2.6](../style-reference/sdk-v2-p5-manual.md) 将覆盖、颜色和原始数据区分计费。字形距离场按需生成，临时层归属脚本实例，不改变工程持久化样式。
-- [SDK 2.7](../style-reference/sdk-v2-p6-manual.md) 主音轨按授权启动真实 Worker。KAS2 块写入版本化只读轨，绑定运行时摘要。每跳写 1025 个单侧幅值、RMS、峰值与首样本。节拍与预烘信号按声明在固定轨上建立。图资源按设备和帧共享。几何粒子和附着沿用文字锚点补算预算。
-- [SDK 2.8](../style-reference/sdk-v2-p7-manual.md) 相机域内稳定排序，复用着色文字，以显式硬切和装载身份约束历史几何。
-- [SDK 2.9](../style-reference/sdk-v2-p8-manual.md) 按装载和真实绘制单元仲裁文字接管。工程 Schema 39 与 HTTP 1.77.0 同步快门配置，全帧在线性预乘 RGBA16F 中累积。
-- [SDK 2.10](../style-reference/sdk-v2-p9-manual.md) 新增 `Mesh.FragmentsPadded`。清单次版本参与编译缓存键，编译器按真实 SDK 符号检查最低版本。Worker 需要显式上报 2.10，权限表沿用 2.9。墨迹框、工程 Schema、HTTP 合同和包格式保持不变。
+- [SDK 2.3](../style-reference/guide-glyph-outline-and-sweep.md) 从实际整形结果提取轮廓与分段扫字交点。脚本可保留不可变路径，查询句柄仅供当次求值使用。
+- [SDK 2.4](../style-reference/guide-local-textures-and-uniforms.md) 在声明期固定图、材质和参数槽。绑定句柄属于当前求值，纹理槽使用包内资源。SkSL 在编译前展开内建模块，按实际引用注入输入并保留源文件行映射。
+- [SDK 2.5](../style-reference/guide-deformation-and-drawing.md) 将可组合的解析变形加入文字投影，按实际输出密度细分。最终几何可供晚期绘制查询，批次沿实际行与组的绘制顺序插入。
+- [SDK 2.6](../style-reference/guide-material-layers-and-lighting.md) 将覆盖、颜色和原始数据区分计费。字形距离场按需生成，临时层归属脚本实例，不改变工程持久化样式。
+- [SDK 2.7](../style-reference/guide-audio-reactive-particles.md) 主音轨按授权启动真实 Worker。KAS2 块写入版本化只读轨，绑定运行时摘要。每跳写 1025 个单侧幅值、RMS、峰值与首样本。节拍与预烘信号按声明在固定轨上建立。图资源按设备和帧共享。几何粒子和附着沿用文字锚点补算预算。
+- [SDK 2.8](../style-reference/guide-projection-and-afterimages.md) 相机域内稳定排序，复用着色文字，以显式硬切和装载身份约束历史几何。
+- [SDK 2.9](../style-reference/guide-text-replacement-and-shutter.md) 按装载和真实绘制单元仲裁文字接管。工程 Schema 39 与 HTTP 1.77.0 同步快门配置，全帧在线性预乘 RGBA16F 中累积。
+- [SDK 2.10](../style-reference/guide-padded-fragments.md) 新增 `Mesh.FragmentsPadded`。清单次版本参与编译缓存键，编译器按真实 SDK 符号检查最低版本。Worker 需要显式上报 2.10，权限表沿用 2.9。墨迹框、工程 Schema、HTTP 合同和包格式保持不变。
 
 ### SDK 2.2 的索引与生命周期
 
@@ -117,7 +117,7 @@
 | --- | --- |
 | 在 token、line、node 空间执行图 | 图与材质在存在对应目标及授权时可以取局部坐标。颜色表面仍在画布采样，[坐标绑定](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.LocalMapping.cs)使用仿射逆矩阵或源顶点插值。[实测](../../backend/tests/MakoKaraGenerator.Rendering.Tests/LocalMappingTests.cs)覆盖变形链和不同输出密度 |
 | 用图变换同时移动文字和播放头 | [直接图准入](../../backend/src/MakoKaraGenerator.Scripting/Compilation/DirectGraphEffectValidation.cs)与[场景预检](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledImageGraph.ScenePreflight.cs)要求 `ColorOnly`。要同步锚点应写文字几何 |
-| 任意高精度中间数据 | Color 使用线性预乘 RGBA16F。Coverage 与 Distance、Scalar、Vector2、Normal 走原始采样。支持的格式及 [20 个内置节点](../style-reference/sdk-v2-p5-manual.md)受通道、分辨率、采样和预算约束 |
+| 任意高精度中间数据 | Color 使用线性预乘 RGBA16F。Coverage 与 Distance、Scalar、Vector2、Normal 走原始采样。支持的格式及 [20 个内置节点](../style-reference/guide-material-layers-and-lighting.md)受通道、分辨率、采样和预算约束 |
 | 动态自由路径和任意网格 | DrawPaths 保留 SVG 资源。DrawPath、DrawMesh2D、DrawRibbon、DrawPolyline 和 DrawInstances 按声明的顶点限额、资源与插入点验证。网格下标使用 16 位无符号整数 |
 
 有活动背景依赖的图在透明输出中走原图旁路，材质用声明的 fallback，即使该背景输入为 optional 也一样。不透明输出缺少必需背景媒体时同样旁路或回退，可选背景媒体可用工程底色。判断依赖时要考虑实际枚举选择。验证应同时检查预乘颜色、覆盖、合成顺序和诊断。
@@ -126,7 +126,7 @@
 
 ### 5.1 辉光跳变的历史基线
 
-以下测量记录 P0 之前的行为。自 2.1 起，渲染计划合并共享轮廓，作者可以用 `AddGlow`、`CrossFadeGlow` 叠加临时光，或通过 `GlowSlot` 指定合并范围。`SetGlow` 仍保留覆盖语义。
+以下测量记录 SDK 2.1 之前的行为。自 2.1 起，渲染计划合并共享轮廓，作者可以用 `AddGlow`、`CrossFadeGlow` 叠加临时光，或通过 `GlowSlot` 指定合并范围。`SetGlow` 仍保留覆盖语义。
 
 补测基线为 App `5eb7baca` 和 [OfficialMkfxSamples @ f11e824 的「折光记忆」](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples/tree/f11e8247c13911fce39b480d2c0f631e6e2707ae/packages/PossibleWorldTransition/package)（`makokara.official.possible-world-transition`）。同一镜头能分离出两种原因。先查准备帧里谁提供辉光，再查哪些轮廓一起接受模糊。
 
@@ -170,7 +170,7 @@ SDK 2.2 的跨版本回归见[三档效果包同屏与重放](../../backend/test
 | 背景旁路、图绑定、材质归属 | [媒体样例](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2MediaSamplePackageTests.cs)、[材质](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2MaterialUniformPackageTests.cs)、[组图](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2GroupGraphPackageTests.cs) |
 | 宿主与传输变化 | [预览传输](../../backend/tests/MakoKaraGenerator.Backend.Server.Tests/PreviewTransportTests.SdkV2Backend.cs)、[Worker 测试](../../backend/tests/MakoKaraGenerator.Backend.Worker.Tests)、[导出测试](../../backend/tests/MakoKaraGenerator.Export.Tests) |
 
-[随仓库夹具](../../backend/tests/Fixtures/ScriptEffectsV2)用于自动化回归。真实包兼容性还需在独立的官方样例仓库固定归档与修订。[规模边界](../style-reference/script-sdk-v2.md)见参考第 19 节。区分每次写入、同帧累计、准备内存、GPU 峰值和历史查询成本。测试存在不代表已在目标设备执行，GPU 用例须记录设备、驱动和跳过项。
+[随仓库夹具](../../backend/tests/Fixtures/ScriptEffectsV2)用于自动化回归。真实包兼容性还需在独立的官方样例仓库固定归档与修订。[规模与诊断参考](../style-reference/07-limits-and-diagnostics.md#19-规模与诊断参考)列出了各类预算。区分每次写入、同帧累计、准备内存、GPU 峰值和历史查询成本。测试存在不代表已在目标设备执行，GPU 用例须记录设备、驱动和跳过项。
 
 ### 多样本像素差异的复现
 

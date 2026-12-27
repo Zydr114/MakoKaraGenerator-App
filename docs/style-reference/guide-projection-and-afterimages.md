@@ -1,6 +1,8 @@
-# SDK 2.8.0 手测 · 投影、文字表面与残影
+# 投影、文字表面与残影
 
-对照[新增 API](sdk-v2-p7-api.md)。使用包格式 3，示例在 PrismLab 的 `examples/resonance/Echo`。在带 Vulkan 的 DevKit 环境运行 `mkfx verify examples/resonance/Echo --backend vulkan --only-contact-sheet -o .local/echo`。在分开的示例工作树中使用目录的绝对路径。保留两组接触表，分别核对正文与注音。
+[SDK v2 首页](README.md) · [SDK 2.8 接口签名](08-api-signature-index.md#2019-sdk-28-新类型及扩展成员) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
+
+使用包格式 3 和 SDK 2.8.0。若已取得 PrismLab 示例集，可使用其中的 `examples/resonance/Echo`。在带 Vulkan 的 DevKit 环境运行 `mkfx verify examples/resonance/Echo --backend vulkan --only-contact-sheet -o .local/echo`。若当前目录不含示例集，请使用示例的绝对路径。保留普通和透明输出的拼图，分别核对正文与注音。
 
 ## 回澜
 
@@ -13,5 +15,3 @@
 ## 边界和复核
 
 `geometry.history` 允许在 Declare 中声明切镜与等间隔历史，每实例最多 4096 个切镜、32 个不同历史偏移，最大回看 2 秒。非法范围应在准备时失败。历史只重新求值文字与几何，不回放过去的整张画面。表面使用当前时刻的颜色，读取包含下方画面的循环依赖必须失败。
-
-在 backend 目录设置 `MAKO_GPU_SMOKE=1`，运行 `dotnet test tests/MakoKaraGenerator.Rendering.Tests --filter "FullyQualifiedName~Projection|FullyQualifiedName~TextSurface|FullyQualifiedName~GeometryHistory|FullyQualifiedName~SharedGlow|FullyQualifiedName~WarpPixel"`。保存通过、跳过和失败数量。生产脚本宿主需要 Vulkan，CPU 用例检查底层渲染计划。

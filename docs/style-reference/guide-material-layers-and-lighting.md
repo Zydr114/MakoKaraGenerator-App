@@ -1,4 +1,6 @@
-# P5 手测 · SDK 2.6.0 临时材质层、浮点表面与字形光照
+# 临时材质层与字形光照
+
+[SDK v2 首页](README.md) · [SDK 2.6 接口签名](08-api-signature-index.md#2017-sdk-26-新类型) · [能力名速查](01-manifest-and-basics.md#33-能力名速查)
 
 清单使用 `packageVersion: 3` 与 `sdkVersion: "2.6.0"`。以下两个包可在同一行叠加，分开检查颜色、边缘和重放。
 
@@ -37,7 +39,7 @@ public sealed class LayerProbe : IPureKaraokeEffect
 2. 把 Both 换成 Sung，应只染已唱部分。恢复 Both，再挂一个不同颜色的独立实例。切换先后顺序观察 Normal 叠色。禁用其中一项，另一项保留。全部禁用后原样式应恢复。
 3. 在透明输出放大细边缘，检查几何覆盖只应用一次。对照同一时刻的顺播、拖回与导出，避免把上一帧的层带到下一帧。
 
-支持目标 tokenFamily、baseToken、textMark。部位是 Fill、Stroke、Stroke2、Stroke3、Stroke4。混合模式是 Normal、Add、Screen、Multiply、Overlay、SoftLight。层句柄仅在所属实例本次求值有效，不进入工程样式库。可传 MaterialValue，也可用 [P3](sdk-v2-p3-manual.md) 的 MaterialResource。SetLayerUniform 需 material.uniform，用类型化槽还需 graph.params.dynamic。
+支持目标 tokenFamily、baseToken、textMark。部位是 Fill、Stroke、Stroke2、Stroke3、Stroke4。混合模式是 Normal、Add、Screen、Multiply、Overlay、SoftLight。层句柄仅在所属实例本次求值有效，不进入工程样式库。可传 MaterialValue，也可用 [局部纹理示例](guide-local-textures-and-uniforms.md) 的 MaterialResource。SetLayerUniform 需 material.uniform，用类型化槽还需 graph.params.dynamic。
 
 ## 浮点发光和法线 · LightProbe
 
@@ -90,76 +92,3 @@ return half4(outRgb * half3(0.2 + edge * light, 0.25 + 0.6 * light, 0.5), outAlp
 | DistanceField | 覆盖转有符号距离，maxDistancePx 为 1～64 的整数，maxSampleOffsetPx 至少同值 |
 | Gradient | inputType 为 distance 或 scalar，输出 vector2 |
 | NormalFromHeight | inputType 为 distance、scalar 或 vector2，strength 为 0～64。与 Gradient 一样，中心差分偏移至少 1，已给向量时可为 0 |
-
-## 新增公开 API 签名
-
-已有类型只列新增成员。完整签名见 [SDK 参考](script-sdk-v2.md)。
-
-#### BlendMode
-
-```text
-enum BlendMode
-  value Add = 1
-  value Multiply = 3
-  value Normal = 0
-  value Overlay = 4
-  value Screen = 2
-  value SoftLight = 5
-```
-
-#### CapabilityNames
-
-```text
-static class CapabilityNames
-  field const string GraphNodesV2 = "graph.nodes.v2"
-  field const string GraphSurfaceFloat = "graph.surface.float"
-  field const string MaterialGlyphSdf = "material.glyphSdf"
-  field const string MaterialLayerTransient = "material.layer.transient"
-```
-
-#### MaterialLayerHandle
-
-```text
-sealed class MaterialLayerHandle
-  method void Set(ColorSlot slot, ColorRgba value)
-  method void Set(Float2Slot slot, Vector2 value)
-  method void Set(Float2Slot slot, double x, double y)
-  method void Set(Float3Slot slot, double x, double y, double z)
-  method void Set(Float4Slot slot, double x, double y, double z, double w)
-  method void Set(FloatSlot slot, double value)
-  method void Set(TextureSlot slot, ImageHandle image)
-```
-
-#### MaterialPart
-
-```text
-enum MaterialPart
-  value Fill = 0
-  value Stroke = 1
-  value Stroke2 = 2
-  value Stroke3 = 3
-  value Stroke4 = 4
-```
-
-#### TextOutput
-
-```text
-sealed class TextOutput
-  method MaterialLayerHandle AddMaterialLayer(TextTarget target, TextState state, MaterialPart part, MaterialValue material, BlendMode blendMode = 0, double opacity = 1)
-  method MaterialLayerHandle AddMaterialLayer(TextTarget target, TextState state, MaterialPart part, MaterialResource material, BlendMode blendMode = 0, double opacity = 1)
-  method void SetLayerBlendMode(MaterialLayerHandle layer, BlendMode blendMode)
-  method void SetLayerOpacity(MaterialLayerHandle layer, double opacity)
-  method void SetLayerUniform(MaterialLayerHandle layer, string nodeId, string name, UniformValue value)
-```
-
-#### TextWrite.MaterialLayer
-
-```text
-sealed class TextWrite.MaterialLayer
-  property MaterialValue Material { get; }
-  property BlendMode BlendMode { get; }
-  property MaterialPart Part { get; }
-  property TextState State { get; }
-  property double Opacity { get; }
-  property int Id { get; }
-```

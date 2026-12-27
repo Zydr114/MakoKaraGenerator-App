@@ -19,7 +19,7 @@ public sealed class BackendEffectPackageInspectTests
         using TemporaryDirectory directory = new();
         var files = EffectPackageFixture.Files(); var manifest = EffectPackageFixture.Manifest(files);
         manifest["packageVersion"] = EffectPackageProfiles.V2.PackageVersion;
-        manifest["sdkVersion"] = "2.0.7";
+        manifest["sdkVersion"] = "2.10.7";
         manifest["shaderProfile"] = EffectPackageProfiles.V2.ShaderProfile;
         manifest["requires"] = new JsonArray("token.affine");
         manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 };
@@ -33,7 +33,7 @@ public sealed class BackendEffectPackageInspectTests
         registry.ConfigurePersistence(new() { StateRoot = state }); registry.ConfigureScriptConfigurations();
         var inspected = Accepted(await registry.InspectEffectPackageAsync("client", new(asset.AssetId)));
         Assert.True(inspected.StructureValid); Assert.Empty(inspected.Diagnostics);
-        Assert.Equal("2.0.7", inspected.Manifest.GetProperty("sdkVersion").GetString());
+        Assert.Equal("2.10.7", inspected.Manifest.GetProperty("sdkVersion").GetString());
         Assert.Equal(package.Revision, Accepted(await registry.ResolveEffectPackageReferenceAsync("client", inspected.Reference)).Revision);
         var library = Accepted(registry.ReadScriptConfigurations());
         using var lease = Accepted(await registry.OpenScriptConfigurationPackageAsync("v2", library.Revision));

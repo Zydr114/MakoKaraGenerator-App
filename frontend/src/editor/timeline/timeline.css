@@ -120,7 +120,7 @@
   top: 28px;
   right: 10px;
   z-index: 4;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-badge);
   border-radius: 999px;
 }
 
@@ -155,7 +155,7 @@
   padding: 0 var(--space-1-5) 0 var(--space-1);
   background: color-mix(in srgb, var(--stage-high) 90%, var(--stage));
   border-right: 1px solid var(--stage-line);
-  box-shadow: var(--shadow-edge-soft);
+  box-shadow: var(--shadow-sticky-soft);
   box-sizing: border-box;
 }
 
@@ -175,12 +175,12 @@
 }
 
 .timeline-branch-toggle:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  background-image: var(--hover);
   color: var(--on-surface);
 }
 
 .timeline-branch-toggle:disabled {
-  opacity: 0.35;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 

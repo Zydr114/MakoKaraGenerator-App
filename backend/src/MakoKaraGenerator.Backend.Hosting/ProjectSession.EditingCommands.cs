@@ -69,6 +69,7 @@ public sealed partial class ProjectSession
         SetFrameRateCommandDto => command.Type == "composition.setFrameRate",
         SetBackgroundColorCommandDto => command.Type == "composition.setBackgroundColor",
         SetOutputDurationCommandDto => command.Type == "composition.setOutputDuration",
+        SetMotionBlurCommandDto => command.Type == "composition.setMotionBlur",
         UseLyricsEndCommandDto => command.Type == "composition.useLyricsEnd",
         UseAudioDurationCommandDto => command.Type == "composition.useAudioDuration",
         AddTranslationBranchCommandDto or ConfigureBranchCommandDto or RemoveBranchCommandDto or LinkPrimaryLineCommandDto => BranchCommandTypeMatches(command),

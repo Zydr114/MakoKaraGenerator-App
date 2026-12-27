@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { TokenSplitRuleName } from '../../protocol';
 import type { LyricsPlanState } from '../lyrics/LyricsPlanPanel';
-import { encodingLabel, planErrorText, planNotes, planStats, previewRows, type PlanPurpose } from '../model/lyrics-import';
+import { coverageSummary, encodingLabel, planErrorText, planFeedback, planStats, previewRows, splitRecommendation, type PlanPurpose } from '../model/lyrics-import';
 import { audioFormatName, audioProbeText, wavFormat, waveBars, type AudioProbe } from '../model/new-project';
 import { cls } from '../ui/cls';
 import { Icon, type IconName } from '../ui/Icon';
@@ -60,12 +61,12 @@ export function useAudioProbe(file: File | null): AudioProbeState {
  * 新建工程对话框右边的“文件检查”（稿件 #new）：音频的波形和规格，歌词的识别结果、统计、提示和前几行。
  * 都只是查看；格式、编码不对时在左边改选。
  */
-export function FileCheck(props: { audio: File | null; probe: AudioProbeState; lyrics: File | null; plan: LyricsPlanState }) {
+export function FileCheck(props: { audio: File | null; probe: AudioProbeState; lyrics: File | null; plan: LyricsPlanState; split: TokenSplitRuleName }) {
   return (
     <div className="file-check">
       <h3 className="file-check-head">文件检查</h3>
       <AudioCheck audio={props.audio} probe={props.probe} />
-      <LyricsCheck lyrics={props.lyrics} plan={props.plan} />
+      <LyricsCheck lyrics={props.lyrics} plan={props.plan} split={props.split} />
     </div>
   );
 }
@@ -125,22 +126,24 @@ function AudioCheck({ audio, probe }: { audio: File | null; probe: AudioProbeSta
  * 歌词文件的识别结果：格式与编码、统计、提示和前几行。新建工程（create）和歌词页的导入文件（import）共用，
  * 两者只有提示语不同。
  */
-export function LyricsCheck({ lyrics, plan: state, purpose = 'create' }: { lyrics: File | null; plan: LyricsPlanState; purpose?: PlanPurpose }) {
+export function LyricsCheck({ lyrics, plan: state, purpose = 'create', split }: { lyrics: File | null; plan: LyricsPlanState; purpose?: PlanPurpose; split?: TokenSplitRuleName }) {
+  const plan = state.plan;
+  const stats = useMemo(() => plan && planStats(plan), [plan]);
+  const recommendation = useMemo(() => splitRecommendation(plan), [plan]);
+  const feedback = useMemo(() => plan && planFeedback(plan, purpose), [plan, purpose]);
   if (!lyrics)
     return purpose === 'create' ? (
       <Section id="lyrics" level="none" title="没有选歌词">
-        <p className="small">之后可以在歌词页导入。</p>
+        <p className="small">之后可以粘贴歌词或导入文件。</p>
       </Section>
     ) : (
       <Section id="lyrics" level="none" title="还没有选文件">
         <p className="small">选择文件后在这里显示识别结果和前几行。</p>
       </Section>
     );
-  const plan = state.plan;
   if (state.error) return <Section id="lyrics" level="error" title={state.error} />;
-  if (!plan) return <Section id="lyrics" level="loading" title="正在识别歌词文件……" />;
+  if (!plan || !feedback || state.loading) return <Section id="lyrics" level="loading" title="正在识别歌词文件……" />;
   const error = planErrorText(plan);
-  const notes = planNotes(plan, purpose);
   if (error || !plan.report)
     return (
       <Section id="lyrics" level="error" title="无法识别">
@@ -148,34 +151,25 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create' }: { lyric
         <p className="small">可以在左边改选格式或编码再试，或换一个文件。</p>
       </Section>
     );
-  const stats = planStats(plan);
+  const branch = plan.sourceBranches.find((b) => b.id === plan.selectedSourceBranchId);
   const rows = previewRows(plan, PREVIEW_LINES);
   const more = plan.previewLines.length - rows.length;
+  const override = recommendation.rule === 'none' && split !== undefined && split !== 'none';
+  const warn = override || feedback.warn;
   return (
-    <Section id="lyrics" level={state.loading ? 'loading' : notes.length > 0 ? 'warn' : 'ok'} title={`识别为${plan.report.importerName}，${encodingLabel(plan.report.encodingName)}`}>
+    <Section id="lyrics" level={warn ? 'warn' : 'ok'} title={`识别为${plan.report.importerName}，${encodingLabel(plan.report.encodingName)}`}>
       {stats && (
         <div className="stats">
-          <span>
-            <b>{stats.lines}</b>行
-          </span>
-          {stats.wordTimed > 0 && (
-            <span>
-              <b>{stats.wordTimed}</b>行带逐字时间
-            </span>
-          )}
-          {stats.lineTimed > 0 && (
-            <span>
-              <b>{stats.lineTimed}</b>行只有行时间
-            </span>
-          )}
-          {stats.untimed > 0 && (
-            <span>
-              <b>{stats.untimed}</b>行没有时间
-            </span>
-          )}
+          <b>{plan.sourceBranches.length > 1 && branch ? `${branch.name} · ` : ''}{stats.lines} 行</b>
+          <span>{coverageSummary(stats, branch?.role === 'primary')}</span>
         </div>
       )}
-      {notes.map((note) => (
+      {branch && branch.role !== 'primary' && <p className="small">静态显示时无需逐字时间。</p>}
+      <p className="small">
+        {recommendation.reason}
+        {override && ' 重新拆分可能改变原有的歌词单元、时间或注音。'}
+      </p>
+      {feedback.notes.map((note) => (
         <p key={note} className="small check-note">
           {note}
         </p>
@@ -186,9 +180,10 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create' }: { lyric
             <li key={row.id}>
               <span className="found-time">{row.start ?? '—'}</span>
               <span className="found-text">
-                <span className="plan-line-text">{row.text}</span>
+                <span className="plan-line-text" title={row.text}>{row.text}</span>
                 {row.ruby && <span className="plan-line-ruby">{row.ruby}</span>}
               </span>
+              <span className="found-timing">{row.timing}</span>
             </li>
           ))}
         </ol>

@@ -6,18 +6,41 @@ namespace MakoKaraGenerator.Application.Tests;
 
 public sealed class EffectPackageTransferTests
 {
+    [Theory]
+    [InlineData("2.0.0")]
+    [InlineData("2.9.7")]
+    public async Task 目录和归档拒绝已退出的次版本且保留原清单(string sdk)
+    {
+        using TemporaryDirectory temp = new();
+        var files = EffectPackageFixture.Files();
+        var manifest = EffectPackageFixture.Manifest(files);
+        manifest["sdkVersion"] = sdk;
+        byte[] bytes = EffectPackageFixture.Bytes(manifest);
+        string directory = temp.FilePath("old");
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "manifest.json");
+        await File.WriteAllBytesAsync(path, bytes);
+        string archive = temp.FilePath("old.mkfx");
+        ZipFile.CreateFromDirectory(directory, archive);
+        Assert.Equal("PackageProfileMismatch", (await Assert.ThrowsAsync<EffectPackageException>(() =>
+            EffectPackageTransfer.ReadSupportedDirectoryAsync(directory))).Code);
+        Assert.Equal("PackageProfileMismatch", (await Assert.ThrowsAsync<EffectPackageException>(() =>
+            EffectPackageTransfer.ReadSupportedArchiveAsync(archive))).Code);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+    }
+
     [Fact]
     public async Task 显式支持读取器对目录和归档仅接受v2并显式拒绝v1()
     {
         using TemporaryDirectory temp = new();
         var files = EffectPackageFixture.Files(); var manifest = EffectPackageFixture.Manifest(files);
-        manifest["packageVersion"] = EffectPackageProfiles.V2.PackageVersion; manifest["sdkVersion"] = "2.0.7";
+        manifest["packageVersion"] = EffectPackageProfiles.V2.PackageVersion; manifest["sdkVersion"] = "2.10.7";
         manifest["shaderProfile"] = EffectPackageProfiles.V2.ShaderProfile; manifest["requires"] = new JsonArray("token.affine");
         manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 }; manifest["emitters"] = new JsonArray();
         var current = EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
         string directory = temp.FilePath("v2-directory"); MakoKaraGenerator.Core.Persistence.EffectPackageStorage.Publish(directory, current);
         var restoredDirectory = await EffectPackageTransfer.ReadSupportedDirectoryAsync(directory);
-        Assert.Equal(current.Revision, restoredDirectory.Revision); Assert.Equal("2.0.7", restoredDirectory.Profile.SdkVersion);
+        Assert.Equal(current.Revision, restoredDirectory.Revision); Assert.Equal("2.10.7", restoredDirectory.Profile.SdkVersion);
         string zip = temp.FilePath("v2.mkfx"); await EffectPackageTransfer.WriteArchiveAsync(zip, current);
         var restoredArchive = await EffectPackageTransfer.ReadSupportedArchiveAsync(zip);
         Assert.Equal(current.Revision, restoredArchive.Revision); Assert.Equal(current.Profile, restoredArchive.Profile);

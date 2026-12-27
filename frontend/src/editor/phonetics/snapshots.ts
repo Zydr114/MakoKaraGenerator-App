@@ -4,6 +4,8 @@
 import type { Revision } from '../../protocol';
 import { lineHasChildTiming } from '../lyrics/timing-keymap';
 import type { EditorLine } from '../model/lyrics';
+import type { DictCacheStatus } from './dict-store';
+import type { CmuDict } from './english';
 import type { Language } from './language';
 import type { TimingPreferences } from './timing-preferences';
 import type { UserDictionaryEntry } from './user-dictionary';
@@ -40,6 +42,9 @@ export interface RubyConflict {
 }
 
 export interface ConflictOverwriteContext {
+  projectSessionId: string;
+  japanese: DictCacheStatus;
+  englishDict: CmuDict | undefined;
   kind: 'prepare' | 'furigana';
   scope: PhoneticsScope;
   branchId: string;

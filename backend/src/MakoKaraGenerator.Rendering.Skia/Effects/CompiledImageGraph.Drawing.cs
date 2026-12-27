@@ -8,23 +8,45 @@ public sealed partial class CompiledImageGraph
 {
     private SkiaGraphSurface DrawNode(ImageGraphNode node, GraphRect shape, ImageGraphFrameContext frame,
         Dictionary<GraphReference, SkiaGraphSurface> inputs, Dictionary<string, ResolvedGraphTransform> transforms,
-        ImageSurfaceBudgetFrame resources, CancellationToken cancellationToken)
+        ImageSurfaceBudgetFrame resources, TextureInputs? textures, CancellationToken cancellationToken)
     {
         ShaderSurfaceKind kind = Plan.Types[GraphReference.Node(node.Id)];
         if (node is ImageGraphNode.RuntimeShader runtime)
         {
             var children = new Dictionary<string, RuntimeShaderInput>(StringComparer.Ordinal); var owned = new List<SKShader>();
+            IDisposable? localReservation = null, glyphReservation = null;
             try
             {
                 foreach (var pair in runtime.Children)
                 {
-                    var surface = inputs[pair.Value]; var shader = InputShader(surface, node.Bounds.Edge);
+                    var surface = textures?.GetValueOrDefault((runtime.Id, pair.Key)) ?? inputs[pair.Value];
+                    var shader = InputShader(surface, node.Bounds.Edge);
                     owned.Add(shader); children.Add(pair.Key, new(shader, surface.Kind));
                 }
-                using var native = _programs[runtime.ProgramId].CreateShader(ImageGraphBindings.Uniforms(runtime, Plan, frame), children, cancellationToken);
-                return Raster(shape, frame, kind, canvas => Draw(canvas, shape, native), resources, cancellationToken);
+                var program = _programs[runtime.ProgramId];
+                var uniforms = ShaderHostBindings.Bind(ImageGraphBindings.Uniforms(runtime, Plan, frame), program.Definition, frame);
+                if (program.Definition.Expansion?.NeedsLocal == true)
+                {
+                    SKShader localMap;
+                    if (frame.ShaderInputs is SkiaGraphShaderInputs { CreateLocalMap: { } create })
+                        (localMap, localReservation) = create(resources, cancellationToken);
+                    else localMap = SKShader.CreateColor(SKColors.Transparent);
+                    owned.Add(localMap);
+                    children.Add("mkgLocalMap", new(localMap, ShaderSurfaceKind.Coverage));
+                }
+                if (program.Definition.Expansion?.Fields.Contains("glyphLocal") == true)
+                {
+                    SKShader glyphMap;
+                    if (frame.ShaderInputs is SkiaGraphShaderInputs { CreateGlyphMap: { } createGlyph })
+                        (glyphMap, glyphReservation) = createGlyph(resources, cancellationToken);
+                    else glyphMap = SKShader.CreateColor(SKColors.Transparent);
+                    owned.Add(glyphMap);
+                    children.Add("mkgGlyphMap", new(glyphMap, ShaderSurfaceKind.Coverage));
+                }
+                using var native = program.CreateShader(uniforms, children, cancellationToken);
+                return Raster(shape, NodeFrame(node, frame), kind, canvas => Draw(canvas, shape, native), resources, cancellationToken, runtime.Format);
             }
-            finally { foreach (var shader in owned) shader.Dispose(); }
+            finally { foreach (var shader in owned) shader.Dispose(); localReservation?.Dispose(); glyphReservation?.Dispose(); }
         }
         if (node is ImageGraphNode.Mask mask)
         {
@@ -56,18 +78,17 @@ public sealed partial class CompiledImageGraph
         throw Error("UnsupportedGraphOperation", "nodes." + node.Id, "未支持操作。");
     }
     private SkiaGraphSurface Raster(GraphRect shape, ImageGraphFrameContext frame, ShaderSurfaceKind kind, Action<SKCanvas> draw,
-        ImageSurfaceBudgetFrame resources, CancellationToken cancellationToken)
+        ImageSurfaceBudgetFrame resources, CancellationToken cancellationToken, ShaderSurfaceFormat format = ShaderSurfaceFormat.Auto)
     {
         resources.ChargeScenePass(cancellationToken);
         using var performance = PerformanceTelemetry.Measure(PerformancePhase.Raster);
         int width = checked((int)Math.Round(shape.Width * frame.DensityX)), height = checked((int)Math.Round(shape.Height * frame.DensityY));
-        int bytesPerPixel = kind == ShaderSurfaceKind.Color ? 8 : 4;
+        var info = SurfaceInfo(width, height, kind, format);
+        int bytesPerPixel = info.BytesPerPixel;
         ImageSurfaceReservation? reservation = resources.Reserve(1, checked((long)width * height * bytesPerPixel), "ImageGraphRaster");
         try
         {
-            using var surface = _device.CreateSurface(kind == ShaderSurfaceKind.Color
-                ? SkiaColorSpaces.LinearColor(width, height)
-                : new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using var surface = _device.CreateSurface(info);
             var canvas = surface.Canvas; canvas.ClipRect(new(0, 0, width, height)); canvas.Clear(SKColors.Transparent);
             canvas.SetMatrix(Matrix(new(frame.DensityX, 0, 0, frame.DensityY, -shape.Left * frame.DensityX, -shape.Top * frame.DensityY)));
             cancellationToken.ThrowIfCancellationRequested(); draw(canvas); cancellationToken.ThrowIfCancellationRequested();
@@ -106,7 +127,7 @@ public sealed partial class CompiledImageGraph
         }
         try
         {
-            return surface.Kind == ShaderSurfaceKind.Coverage
+            return surface.Kind != ShaderSurfaceKind.Color
                 ? source.ToRawShader(Edge(edge), Edge(edge), sampling, imageToLogical)
                 : source.ToShader(Edge(edge), Edge(edge), sampling, imageToLogical);
         }

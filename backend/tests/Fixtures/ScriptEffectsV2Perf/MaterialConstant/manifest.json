@@ -3,7 +3,7 @@
   "packageId": "makokara.test.perf.material-constant",
   "name": "测试 材质-常量色",
   "version": "1.0.0",
-  "sdkVersion": "2.0.0",
+  "sdkVersion": "2.10.0",
   "shaderProfile": "skia-ganesh-3.119.4-v2",
   "files": [
     {

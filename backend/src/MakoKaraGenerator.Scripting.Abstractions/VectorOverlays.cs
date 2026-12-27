@@ -54,6 +54,41 @@ public sealed record Trail
     }
     /// <summary>世界截面，宽度和颜色由作者纯求值决定。</summary>
     public ImmutableArray<TrailPoint> Points { get; }
+
+    /// <summary>按绝对歌曲时刻插值宿主固定网格的有序拖尾。窗外取最近端点。</summary>
+    public static Point2 Sample(ImmutableArray<ParticleTrailSample> samples, long timeUs)
+    {
+        if (samples.IsDefaultOrEmpty || samples.Length > V2.ParticleLimits.MaximumTrailNodes)
+            throw new ArgumentException("拖尾采样必须非空且有界。", nameof(samples));
+        if (timeUs <= samples[0].TimeUs) return samples[0].Position;
+        if (timeUs >= samples[^1].TimeUs) return samples[^1].Position;
+        int low = 0, high = samples.Length - 1;
+        while (high - low > 1)
+        {
+            int middle = low + (high - low) / 2;
+            if (samples[middle].TimeUs <= timeUs) low = middle;
+            else high = middle;
+        }
+        var a = samples[low];
+        var b = samples[high];
+        return V2.PathMath.Lerp(a.Position, b.Position, (timeUs - a.TimeUs) / (double)(b.TimeUs - a.TimeUs));
+    }
+
+    /// <summary>按从尾端 0 到头部 1 的比例线性淡入，仅改变直乘颜色的透明度。</summary>
+    public static ColorRgba Fade(ColorRgba color, double progress)
+    {
+        V2.PathMath.Unit(progress);
+        return new(color.Red, color.Green, color.Blue, color.Alpha * progress);
+    }
+
+    /// <summary>按从尾端 0 到头部 1 的比例线性增加截面宽度。</summary>
+    public static double Taper(double width, double progress)
+    {
+        Point2.Finite(width);
+        ArgumentOutOfRangeException.ThrowIfNegative(width);
+        V2.PathMath.Unit(progress);
+        return width * progress;
+    }
 }
 
 /// <summary>不可变平端线段批次。</summary>

@@ -1,12 +1,12 @@
 // 连真实 Server 的编排编辑（W4 设计 §12 起）：G20 结构命令（合同 1.20.0，规范 §13.11）、G20-B 节点创建与同父复制（1.23.0，§13.17）、
-// G21 属性与动画（1.21.0／1.22.0，§13.12／§13.13）、G22-A 固定容器参考几何（1.22.0，§13.14）、内联手工前奏（1.63.0）、
+// G21 属性与槽位调度（1.61.0，§13.12／§13.13）、G22-A 固定容器参考几何（1.22.0，§13.14）、内联手工前奏（1.63.0）、
 // G24 单句局部变换（§13.16）。用例按顺序共享一个工程。
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BackendError, MakoClient, MemoryIdentityStore } from '../../src/client';
 import { buildOrchestration } from '../../src/editor/model/orchestration';
 import { LEAD_IN_STYLE_PRESETS } from '../../src/editor/model/orchestration-lead-ins';
-import { micros, type ProjectCommand, type ProjectSessionSummary } from '../../src/protocol';
+import { micros, type ProjectCommand, type ProjectSessionSummary, type SlotAnimation } from '../../src/protocol';
 import { ContractRecorder, startTestBackend, type TestBackend } from '../support/backend';
 import { makeWav } from '../support/fixtures';
 
@@ -100,7 +100,7 @@ describe('编排编辑（真实 Server）', () => {
     expect(model.byId.get(p.defaultContainerId)!.layout).toMatchObject({ kind: 'Auto', slotAnimation: null });
   });
 
-  it('G20-B 新建：组、自动布局容器、轮换容器（同一次带全部槽位与默认动画）；createdNodeIds 新根在前；撤销重做身份不变', async () => {
+  it('G20-B 新建：组、自动布局容器、轮换容器（同一次带全部槽位与默认调度）；createdNodeIds 新根在前；撤销重做身份不变', async () => {
     const p = await program();
     const g = await changes({ type: 'orchestration.createNode', kind: 'group', parentId: p.rootContainerId, name: '新组', slotCount: null });
     expect(g.structureResult).toMatchObject({ operation: 'createNode', parentId: p.rootContainerId, changed: true });
@@ -218,7 +218,7 @@ describe('编排编辑（真实 Server）', () => {
     expect((await read()).byId.get(rotation)!.layout!.slotIds).toEqual(slots);
   });
 
-  it('G21 属性：外层几何、布局设置、默认位置（null 清除）、槽位动画；同值 no-op；帧跟着变', async () => {
+  it('G21 属性：外层几何、布局设置、默认位置（null 清除）、槽位调度；拒绝已移除的入场动画；同值 no-op；帧跟着变', async () => {
     const p = await program();
     const node = (await read()).byId.get(p.defaultContainerId)!;
     const frame = await still();
@@ -239,11 +239,21 @@ describe('编排编辑（真实 Server）', () => {
     await changes({ type: 'orchestration.setLayoutDefaultPlacement', containerId: node.id, placement: null });
     await noop({ type: 'orchestration.setLayoutDefaultPlacement', containerId: node.id, placement: null });
     await noop({ type: 'orchestration.setSlotAnimation', containerId: node.id, slotAnimation: null });
-    const animation = (await read()).byId.get(rotation)!.layout!.slotAnimation!;
-    const faster = { ...animation, enterDurationUs: '100000', conflictPolicy: 'ReplacePrevious' as const };
-    await changes({ type: 'orchestration.setSlotAnimation', containerId: rotation, slotAnimation: faster });
-    expect((await read()).byId.get(rotation)!.layout!.slotAnimation).toEqual(faster);
-    expect(await rejected({ type: 'orchestration.setSlotAnimation', containerId: rotation, slotAnimation: null })).toMatchObject({ status: 422, failureCode: 'PresentationInvalid' });
+    const schedule: SlotAnimation = {
+      ...(await read()).byId.get(rotation)!.layout!.slotAnimation!,
+      revealMode: 'TimeAfterPreviousStart', revealDelayUs: '100000', conflictPolicy: 'ReplacePrevious',
+    };
+    const setSchedule: ProjectCommand = { type: 'orchestration.setSlotAnimation', containerId: rotation, slotAnimation: schedule };
+    await changes(setSchedule);
+    expect((await read()).byId.get(rotation)!.layout!.slotAnimation).toEqual(schedule);
+    await noop(setSchedule);
+    // 合同 1.61.0 起，槽位只负责调度。旧动画字段必须拒绝，不能静默丢弃。
+    const revision = current();
+    const legacy = { ...schedule, enterDurationUs: '100000' };
+    expect(await rejected({ ...setSchedule, slotAnimation: legacy })).toMatchObject({ status: 400 });
+    expect(await rejected({ ...setSchedule, slotAnimation: null })).toMatchObject({ status: 422, failureCode: 'PresentationInvalid' });
+    expect(current()).toBe(revision);
+    expect((await read()).byId.get(rotation)!.layout!.slotAnimation).toEqual(schedule);
   });
 
   it('G21 动画策略：主歌词没有片段与前奏时可以设 Static，有前奏后只能 Karaoke；null 恢复按角色', async () => {

@@ -258,7 +258,7 @@ public sealed class PureSourceIndexesTests
             }
             """);
         var manifest = EffectPackageFixture.Manifest(files);
-        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.0.0"; manifest["shaderProfile"] = EffectPackageProfiles.V2.ShaderProfile;
+        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.10.0"; manifest["shaderProfile"] = EffectPackageProfiles.V2.ShaderProfile;
         manifest["requires"] = new JsonArray("token.affine"); manifest["emitters"] = new JsonArray();
         manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 };
         manifest["exports"]![0]!["bindingKinds"] = new JsonArray("project");

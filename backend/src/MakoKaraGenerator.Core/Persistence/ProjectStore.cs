@@ -92,6 +92,8 @@ public static partial class ProjectStore
     {
         if (project.SchemaVersion != Project.CurrentSchemaVersion)
             throw new EffectPackageException("ProjectSchemaVersionUnsupported", "project.json.schemaVersion", "只能保存当前支持的项目格式。");
+        if (project.Composition.MotionBlur is not { IsValid: true })
+            throw new EffectPackageException("InvalidMotionBlur", "project.json.composition.motionBlur", "无法保存无效的快门设置。");
     }
 
     /// <summary>从指定目录读取项目，并立即按"打开项目"上下文做一次校验。</summary>
@@ -174,7 +176,7 @@ public static partial class ProjectStore
 
         Composition composition = ProjectDtoMapper.MapComposition(projectDto.Composition, issues);
         LyricsDocument? lyrics = LoadLyrics(directoryPath, projectDto.LyricsFile, issues);
-        if (lyrics is null)
+        if (lyrics is null || issues.Any(item => item.Code == DiagnosticCode.InvalidMotionBlur))
         {
             return BuildResult();
         }

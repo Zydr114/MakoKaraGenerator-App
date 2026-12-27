@@ -22,7 +22,7 @@ internal static class V2GroupGraphPackageFixture
     {
         var original = MixedEffectPackageFixture.Contents(pure: direct, controllerSource: Source, graphChange: graphChange, shaderSource: shaderSource, programChange: programChange);
         var manifest = JsonNode.Parse(original.Manifest.AsSpan())!.AsObject();
-        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.0.0"; manifest["shaderProfile"] = "skia-ganesh-3.119.4-v2";
+        manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.10.0"; manifest["shaderProfile"] = "skia-ganesh-3.119.4-v2";
         manifest["requires"] = exitUs == 0 ? new JsonArray("image.graph", GroupCapability) : new JsonArray("image.graph", GroupCapability, "line.exit");
         manifest["lineExit"] = new JsonObject { ["durationUs"] = exitUs }; manifest["emitters"] = new JsonArray();
         manifest["parameters"]!.AsArray().Add(new JsonObject { ["id"] = "node", ["type"] = "text", ["label"] = "源组", ["default"] = "" });

@@ -49,7 +49,7 @@ public sealed partial class EffectPackageDefinition
             var references = Strings(item.GetProperty("parameters"), path + ".parameters");
             foreach (string reference in references)
                 if (!parameterIds.Contains(reference)) throw Error("PackageParameterMissing", path + ".parameters", "引用不存在的参数：" + reference);
-            var outputs = ReadOutputs(item.GetProperty("outputs"), kind, path + ".outputs", true, cancellationToken);
+            var outputs = ReadOutputs(item.GetProperty("outputs"), kind, path + ".outputs", cancellationToken);
             foreach (var output in outputs)
                 foreach (string capability in output.Requires)
                 {
@@ -68,6 +68,12 @@ public sealed partial class EffectPackageDefinition
             }
             string graphPath = RequiredText(item, "graph", path);
             if (!graphs.TryGetValue(graphPath, out var graph)) throw Error("PackageExportGraphMissing", path + ".graph", "须引用同闭包 role:graph 文件。");
+            if (graph.Plan.NeedsLocalMapping || graph.Plan.Definition.Space != GraphCoordinateSpace.Canvas)
+            {
+                string local = kind == "material" ? "material.localUV" : "graph.space.local";
+                if (!contents.Requires.Contains(local, StringComparer.Ordinal))
+                    throw Error("PackageCapabilityMissing", path + ".graph", "局部坐标输入需要 " + local + "。");
+            }
             foreach (string parameter in graph.Plan.Definition.ParameterIds)
                 if (!references.Contains(parameter, StringComparer.Ordinal)) throw Error("PackageExportGraphParameterMissing", path + ".parameters", "遗漏图参数：" + parameter);
             if (kind == "material")
@@ -116,7 +122,7 @@ public sealed partial class EffectPackageDefinition
             throw Error("PackageBindingKindUnsupported", path + ".bindingKinds", "未知绑定种类。");
         return bindings;
     }
-    private static ImmutableArray<EffectOutputDefinition> ReadOutputs(JsonElement value, string exportKind, string path, bool v2, CancellationToken token)
+    private static ImmutableArray<EffectOutputDefinition> ReadOutputs(JsonElement value, string exportKind, string path, CancellationToken token)
     {
         var outputs = ImmutableArray.CreateBuilder<EffectOutputDefinition>(); HashSet<string> ids = new(StringComparer.Ordinal);
         foreach (var output in Array(value, path))
@@ -127,9 +133,9 @@ public sealed partial class EffectPackageDefinition
             if (!ids.Add(id)) throw Error("PackageOutputDuplicate", location + ".id", "输出身份重复。");
             if (kind is not ("StyleModulation" or "VisualTransform" or "GeometryMapping" or "ImageGraph" or "Overlay"))
                 throw Error("PackageOutputKindUnsupported", location + ".kind", "未知输出种类。");
-            bool v2Target = v2 && exportKind == "controller" && (target == "baseToken" && (kind is "VisualTransform" or "StyleModulation")
-                || target == "cluster" && kind == "VisualTransform" || target == "canvas" && kind == "Overlay");
-            if (v2 && kind == "Overlay" && (target != "canvas" || exportKind != "controller"))
+            bool v2Target = exportKind == "controller" && (target == "baseToken" && (kind is "VisualTransform" or "StyleModulation")
+                || target == "cluster" && kind is ("VisualTransform" or "StyleModulation") || target == "canvas" && kind == "Overlay");
+            if (kind == "Overlay" && (target != "canvas" || exportKind != "controller"))
                 throw Error("PackageOutputTargetUnsupported", location + ".target", "SDK v2 Overlay 必须明确使用 controller 的 canvas 目标。");
             if (target is not ("tokenFamily" or "line" or "group" or "textMark") && !(exportKind == "material" && target == "region") && !v2Target)
                 throw Error("PackageOutputTargetUnsupported", location + ".target", "须声明真实目标类别。");

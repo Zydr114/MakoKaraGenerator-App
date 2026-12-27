@@ -55,6 +55,7 @@ public sealed partial class SkiaRenderPipeline
                     }
                     var program = _imageEffects!.GetProgram(binding.Binding.Graph);
                     var context = CompositionContext(request, program.Bounds) with { Parameters = binding.Binding.Parameters, Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+                    context = BindObjectCoordinates(request, context, program.Graph.Plan, new SceneCaptureTarget.Group(target.Target), binding.InstanceId);
                     program.Graph.ValidateScenePreflight(context, _imageEffects.GetImages(program.Handle), program.GetInputRecipe, request.CancellationToken);
                     foreach (var declaration in program.Graph.Plan.Definition.Inputs)
                     {
@@ -237,8 +238,7 @@ public sealed partial class SkiaRenderPipeline
             catch (OperationCanceledException) { throw; }
             catch (Exception error) { throw GroupCompositionFailure(binding, request, error); }
         }
-        foreach (var material in request.PreparedFrame.Materials.Select(ObjectMaterialBinding.From)
-            .Concat(request.PreparedFrame.BaseMaterials.Select(ObjectMaterialBinding.From)))
+        foreach (var material in PackageMaterials(request.PreparedFrame))
         {
             try { bounds = Union(bounds, _imageEffects!.GetMaterial(material.Material.Handle).Bounds); }
             catch (OperationCanceledException) { throw; }

@@ -61,8 +61,10 @@ public sealed class ProjectRuntimePreviewInputTests
         Assert.False(File.Exists(path));
     }
 
-    [Fact]
-    public async Task 准备后的媒体被篡改时真实Worker打开拒绝并排水()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 准备后的媒体被篡改时真实Worker打开拒绝并排水(bool sameLength)
     {
         using TemporaryDirectory directory = new();
         var (_, prepared) = await Prepare(directory.Path);
@@ -70,7 +72,9 @@ public sealed class ProjectRuntimePreviewInputTests
         {
             string path = prepared.Grant!.FilePath;
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            await File.WriteAllBytesAsync(path, [1, 2, 3]);
+            byte[] changed = sameLength ? await File.ReadAllBytesAsync(path) : [1, 2, 3];
+            if (sameLength) changed[^1] ^= 1;
+            await File.WriteAllBytesAsync(path, changed);
             await using var worker = new WorkerProcessProxy(Options());
             var failure = await Assert.ThrowsAsync<WorkerProtocolException>(() => worker.OpenRuntimeInputSessionAsync(prepared.SourceBytes, TimeSpan.FromSeconds(20)));
             Assert.Equal("ProjectRuntimeSourceChanged", failure.Code);

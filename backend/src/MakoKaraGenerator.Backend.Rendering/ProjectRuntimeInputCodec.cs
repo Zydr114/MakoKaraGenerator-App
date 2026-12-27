@@ -36,15 +36,32 @@ public static class ProjectRuntimeInputCodec
     /// <summary>检查二进制固定运行输入标记。</summary>
     public static bool IsRuntimeInput(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Magic);
 
-    /// <summary>Only for already decoded inputs. Grants are not timeline inputs; package revisions remain in the snapshot.</summary>
+    /// <summary>仅用于已校验输入。时间轴依赖频谱内容身份，与临时文件位置无关。</summary>
     public static string PreviewProjectionKey(ReadOnlySpan<byte> bytes)
     {
-        if (IsRuntimeInput(bytes)) bytes = bytes[(8 + BinaryPrimitives.ReadInt32LittleEndian(bytes[4..]))..];
-        if (ColorRange(bytes) is not { } range) return Convert.ToHexStringLower(SHA256.HashData(bytes));
+        string? spectrumDigest = null;
+        if (IsRuntimeInput(bytes))
+        {
+            int length = BinaryPrimitives.ReadInt32LittleEndian(bytes[4..]);
+            var header = new Utf8JsonReader(bytes.Slice(8, length));
+            while (header.Read())
+            {
+                if (header.TokenType != JsonTokenType.PropertyName || header.CurrentDepth != 1 || !header.ValueTextEquals("spectrum"u8)) continue;
+                header.Read();
+                spectrumDigest = JsonSerializer.Deserialize<ProjectRuntimeSpectrumGrant>(ref header, Options)?.Digest;
+                break;
+            }
+            bytes = bytes[(8 + length)..];
+        }
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(bytes[..range.Start]);
-        hash.AppendData([0]);
-        hash.AppendData(bytes[range.End..]);
+        if (spectrumDigest is not null) hash.AppendData(Convert.FromHexString(spectrumDigest));
+        if (ColorRange(bytes) is { } range)
+        {
+            hash.AppendData(bytes[..range.Start]);
+            hash.AppendData([0]);
+            hash.AppendData(bytes[range.End..]);
+        }
+        else hash.AppendData(bytes);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
@@ -77,7 +94,7 @@ public static class ProjectRuntimeInputCodec
         {
             int length = BinaryPrimitives.ReadInt32LittleEndian(source[4..]);
             Metadata prior = JsonSerializer.Deserialize<Metadata>(source.Slice(8, length), Options) ?? throw Invalid();
-            if (prior.Background != null || prior.PackageGrants.Length != 0 ||
+            if (prior.Background != null || prior.PackageGrants.Length != 0 || prior.Spectrum is not null ||
                 prior.Media?.ToInput() is not MediaFeatureInput.AvailableSolid solid) return null;
             media = MediaFeatureInput.CreateAvailableSolid(solid.Context, MediaFeatureSolidSource.Create(
                 solid.Context.RequestedProfile, ProjectRuntimeMediaOutputs.Linear(color)));
@@ -104,7 +121,7 @@ public static class ProjectRuntimeInputCodec
 
     /// <summary>媒体与固定包二进制资源须经同一私有运行输入准备。</summary>
     public static bool RequiresPreparation(ProjectSnapshot snapshot) => snapshot.MediaFeatureInput is not null || snapshot.Background.Kind != BackgroundKind.Color
-        || RequiresPackagePreparation(snapshot);
+        || RequiresPackagePreparation(snapshot) || ProjectRuntimeSpectrumGrant.Required(snapshot);
 
     /// <summary>固定包图片、视频与字体沿原包闭包授权，避免将资源base64挤入消息预算。</summary>
     public static bool RequiresPackagePreparation(ProjectSnapshot snapshot)
@@ -118,7 +135,7 @@ public static class ProjectRuntimeInputCodec
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.EffectInputsFingerprint != Fingerprint(snapshot)) throw FingerprintInvalid();
-        var basis = snapshot with { Background = BackgroundSource.Color, MediaFeatureInput = null };
+        var basis = snapshot with { Background = BackgroundSource.Color, MediaFeatureInput = null, AudioSpectrum = null };
         basis = basis with { EffectInputsFingerprint = Fingerprint(basis) };
         string baseProfile = ProjectSnapshotSourceProfile.Select(basis);
         bool externalPackages = RequiresPackagePreparation(snapshot);
@@ -133,6 +150,8 @@ public static class ProjectRuntimeInputCodec
         hash.AppendData(Encoding.UTF8.GetBytes(baseProfile));
         hash.AppendData("\0"u8);
         hash.AppendData(source);
+        if (ProjectRuntimeSpectrumGrant.Required(snapshot))
+            hash.AppendData(Encoding.UTF8.GetBytes("\0spectrum:" + AudioSpectrumTrack.Profile));
         if (snapshot.Background.Kind != BackgroundKind.Color)
         {
             if (snapshot.Background.Media is not { } media) throw Invalid();
@@ -151,17 +170,19 @@ public static class ProjectRuntimeInputCodec
     /// <param name="grant">固定背景媒体授权。</param>
     /// <param name="packageGrants">固定包目录授权。</param>
     /// <param name="mediaArtifactPath">AvailableFile 媒体输入的私有只读特征轨文件。</param>
+    /// <param name="spectrum">仅当前主音轨的只读频谱制品授权。</param>
     public static byte[] Encode(ProjectSnapshot snapshot, ProjectRuntimeBackgroundGrant? grant, ProjectRuntimePackageGrant[]? packageGrants = null,
-        string? mediaArtifactPath = null)
+        string? mediaArtifactPath = null, ProjectRuntimeSpectrumGrant? spectrum = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         packageGrants ??= [];
         ValidatePackages(packageGrants);
+        ProjectRuntimeSpectrumGrant.Validate(snapshot, spectrum);
         ProjectRuntimeMediaGrant? mediaGrant;
         try { mediaGrant = snapshot.MediaFeatureInput is { } input ? ProjectRuntimeMediaGrant.From(input, mediaArtifactPath) : null; }
         catch (Exception error) when (error is MediaAbException or ArgumentException) { throw Invalid(); }
         if (mediaGrant is null && mediaArtifactPath is not null) throw Invalid();
-        if (grant is null && packageGrants.Length == 0 && mediaGrant is null)
+        if (grant is null && packageGrants.Length == 0 && mediaGrant is null && spectrum is null)
         {
             if (snapshot.Background != BackgroundSource.Color) throw Invalid();
             return ProjectSnapshotSourceProfile.Encode(snapshot);
@@ -177,13 +198,13 @@ public static class ProjectRuntimeInputCodec
         if (packageGrants.Length != 0 && !packageGrants.Select(value => (value.PackageId, value.Revision)).ToHashSet()
             .SetEquals(snapshot.Effects.Packages.Select(value => (value.PackageId, value.Revision)))) throw Invalid();
         if (snapshot.EffectInputsFingerprint != Fingerprint(snapshot)) throw FingerprintInvalid();
-        var basis = snapshot with { Background = BackgroundSource.Color, MediaFeatureInput = null };
+        var basis = snapshot with { Background = BackgroundSource.Color, MediaFeatureInput = null, AudioSpectrum = null };
         basis = basis with { EffectInputsFingerprint = Fingerprint(basis) };
         string baseProfile = ProjectSnapshotSourceProfile.Select(basis);
         byte[] source = packageGrants.Length == 0 ? ProjectSnapshotSourceProfile.Encode(basis)
             : StaticProjectSnapshotCodec.EncodeCore(basis, baseProfile, true, !basis.PresetApplications.Items.IsEmpty, externalPackages: true);
         byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(new Metadata(Profile, StaticProjectSnapshotCodec.EngineIdentity,
-            baseProfile, grant, snapshot.EffectInputsFingerprint, packageGrants, mediaGrant), Options);
+            baseProfile, grant, snapshot.EffectInputsFingerprint, packageGrants, mediaGrant, spectrum), Options);
         if ((long)source.Length + metadata.Length + 8 > MaximumBytes) throw Size();
         byte[] bytes = new byte[source.Length + metadata.Length + 8];
         Magic.CopyTo(bytes); BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), metadata.Length);
@@ -193,9 +214,19 @@ public static class ProjectRuntimeInputCodec
     /// <summary>严格读取固定输入，旧五来源保持原编码。</summary>
     public static (ProjectSnapshot Snapshot, string SourceProfile, ProjectRuntimeBackgroundGrant? Grant) Decode(ReadOnlyMemory<byte> bytes,
         IReadOnlyDictionary<(string, string), EffectPackageContents>? packages = null)
+        => Decode(bytes, out _, packages);
+
+    /// <summary>解码固定源并返回已经与能力及主音轨身份匹配的可选频谱授权。</summary>
+    public static (ProjectSnapshot Snapshot, string SourceProfile, ProjectRuntimeBackgroundGrant? Grant) Decode(ReadOnlyMemory<byte> bytes,
+        out ProjectRuntimeSpectrumGrant? spectrum, IReadOnlyDictionary<(string, string), EffectPackageContents>? packages = null)
     {
+        spectrum = null;
         if (!IsRuntimeInput(bytes.Span))
-        { var source = ProjectSnapshotSourceProfile.Decode(bytes); return (source, ProjectSnapshotSourceProfile.Select(source), null); }
+        {
+            var source = ProjectSnapshotSourceProfile.Decode(bytes);
+            ProjectRuntimeSpectrumGrant.Validate(source, null);
+            return (source, ProjectSnapshotSourceProfile.Select(source), null);
+        }
         if (bytes.Length is < 9 or > MaximumBytes) throw Size();
         try
         {
@@ -219,6 +250,8 @@ public static class ProjectRuntimeInputCodec
             source = source with { EffectInputsFingerprint = Fingerprint(source) };
             if (source.EffectInputsFingerprint != metadata.EffectInputsFingerprint) throw FingerprintInvalid();
             if (metadata.Media is { } media) source = source with { MediaFeatureInput = media.ToInput() };
+            ProjectRuntimeSpectrumGrant.Validate(source, metadata.Spectrum);
+            spectrum = metadata.Spectrum;
             return (source, Profile, grant);
         }
         catch (SnapshotContractException) { throw; }
@@ -263,9 +296,13 @@ public static class ProjectRuntimeInputCodec
                 try { withMedia = snapshot with { MediaFeatureInput = media.ToInput() }; }
                 catch (MediaAbException) { throw Invalid(); }
             }
-            expected = Encode(withMedia, metadata.Background, metadata.PackageGrants, metadata.Media?.ArtifactPath);
+            expected = Encode(withMedia, metadata.Background, metadata.PackageGrants, metadata.Media?.ArtifactPath, metadata.Spectrum);
         }
-        else expected = ProjectSnapshotSourceProfile.Encode(snapshot);
+        else
+        {
+            ProjectRuntimeSpectrumGrant.Validate(snapshot, null);
+            expected = ProjectSnapshotSourceProfile.Encode(snapshot);
+        }
         if (!bytes.Span.SequenceEqual(expected)) throw new SnapshotContractException("ProjectRuntimeSourceMismatch", "固定运行输入不属于同一源快照。");
     }
 
@@ -298,6 +335,7 @@ public static class ProjectRuntimeInputCodec
             var metadata = JsonSerializer.Deserialize<Metadata>(bytes.Span.Slice(8, length), Options) ?? throw Invalid();
             if (metadata.Profile != Profile || metadata.EngineIdentity != StaticProjectSnapshotCodec.EngineIdentity) throw Invalid();
             if (metadata.Background is not null) ValidateGrant(metadata.Background);
+            metadata.Spectrum?.ValidateShape();
             ValidatePackages(metadata.PackageGrants);
             using var source = JsonDocument.Parse(bytes[(8 + length)..]); RejectDuplicateFields(source.RootElement);
             if (source.RootElement.GetProperty("profile").GetString() != metadata.BaseProfile
@@ -332,7 +370,8 @@ public static class ProjectRuntimeInputCodec
     }
     private sealed record Metadata(string Profile, string EngineIdentity, string BaseProfile,
         ProjectRuntimeBackgroundGrant? Background, string? EffectInputsFingerprint, ProjectRuntimePackageGrant[] PackageGrants,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProjectRuntimeMediaGrant? Media = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProjectRuntimeMediaGrant? Media = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProjectRuntimeSpectrumGrant? Spectrum = null);
     private static SnapshotContractException Invalid() => new("ProjectRuntimeInputInvalid", "固定运行输入或私有媒体授权无效。");
     private static SnapshotContractException Size() => new("SnapshotSizeExceeded", "固定运行输入超过 Worker payload 预算。");
     private static SnapshotContractException FingerprintInvalid() => new("SnapshotFingerprintMismatch", "固定运行输入与效果源指纹不匹配。");

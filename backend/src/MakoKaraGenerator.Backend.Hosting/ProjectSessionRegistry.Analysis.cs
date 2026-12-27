@@ -11,6 +11,7 @@ public sealed partial class ProjectSessionRegistry
     private BackendAnalysisOptions? _analysisOptions;
     private BackendAnalysisCapabilities? _analysisDeployment;
     private BackendAnalysisResultStore? _analysisResults;
+    private BackendAudioSpectrumCache? _audioSpectra;
     private int _analysisTimeoutSeconds = 60;
     private string[] _analysisAudioProfiles = [];
     private string[] _analysisSourceProfiles = [];
@@ -33,8 +34,23 @@ public sealed partial class ProjectSessionRegistry
             && sourceProfiles.All(profile => audioProfiles.Any(audio => BackendAudioInputProfiles.GetAnalysisSourceProfile(audio) == profile));
         _analysisExecutor = deployment.GuardAvailable && deployment.ToolStartupVerified && validProfiles ? executor : null;
         if (_analysisExecutor is not null) { _analysisAudioProfiles = [.. audioProfiles]; _analysisSourceProfiles = [.. sourceProfiles]; }
+        if (_analysisExecutor is WorkerBackendAnalysisExecutor worker)
+        {
+            _audioSpectra = new(_persistence.StateRoot, worker);
+            foreach (ProjectSession session in _sessions.Values) session.AudioSpectra = _audioSpectra;
+        }
         _analysisResults = new(_persistence.StateRoot, options); PruneAnalysisResults();
     }
+
+    /// <summary>只用于宿主生成并持有的固定工坊媒体。与工程共用分析服务和版本化制品。</summary>
+    public BackendProjectRuntimeInputLease CreateOwnedTemplateSample(ProjectSnapshot snapshot, string directory)
+    {
+        var lease = BackendProjectRuntimeInputLease.CreateOwnedTemplateSample(snapshot, directory);
+        lease.MediaFeatures = MediaFeatures;
+        lease.AudioSpectra = _audioSpectra;
+        return lease;
+    }
+
     public AnalysisTaskCapabilitiesDto AnalysisCapabilities
     {
         get

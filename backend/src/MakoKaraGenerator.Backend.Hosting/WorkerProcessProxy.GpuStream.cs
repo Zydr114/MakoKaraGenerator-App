@@ -1,5 +1,8 @@
 using System.Globalization;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Backend.Rendering;
+using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Scripting.Compilation;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -52,6 +55,130 @@ public sealed partial class WorkerProcessProxy
             binding.PreparationId != prepared.PreparationId || binding.InitializationId != prepared.InitializationId))
             throw InvalidGpuStream();
         return result!;
+    }
+
+    /// <summary>在保留活跃池与原生通道的前提下热替换输入快照，返回新的会话句柄和确认代次。</summary>
+    internal async Task<(StaticWorkerSessionHandle NextSession, GpuStreamWorkerUpdated Updated)> UpdateGpuStreamInputAsync(
+        StaticWorkerSessionHandle currentSession,
+        BackendPreparedProjectRuntimeInput next,
+        string streamId,
+        string hostInstanceId,
+        string producerEpoch,
+        string previousInputGeneration,
+        string nextInputGeneration,
+        bool transparentBackground,
+        long sequence,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(currentSession);
+        ArgumentNullException.ThrowIfNull(next);
+        if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(1))
+            throw new ArgumentOutOfRangeException(nameof(timeout));
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout);
+
+        var capabilities = await GetRuntimeInputCapabilitiesAsync(timeout, deadline.Token).ConfigureAwait(false);
+        Guid nextSessionId = Guid.NewGuid();
+        bool delta = !transparentBackground && !next.GraphPixelChecks && next.PreviewBaseHash == currentSession.SourceSha256;
+
+        byte[] snapshotEnvelope;
+        string nextSourceHash;
+        ScriptPreparedInputLease? preparedLease = null;
+        EffectPackageProfile[] requiredProfiles = [];
+        if (delta)
+        {
+            WorkerPackageProfileAdmission.RequireInput(capabilities, [.. next.Snapshot.Effects.Packages.Select(p => p.Profile).Distinct()]);
+            if (ProjectSnapshotSourceProfile.IsPackage(next.SourceProfile) &&
+                capabilities.SourceProfiles?.Contains(next.SourceProfile, StringComparer.Ordinal) != true)
+                throw new WorkerProtocolException("Unsupported preview profile.", "WorkerPackageProfileMismatch");
+            long nextGenNum = long.Parse(nextInputGeneration, CultureInfo.InvariantCulture);
+            snapshotEnvelope = PreviewColorDelta.Encode(currentSession.SessionId, currentSession.SourceSha256, nextGenNum,
+                next.Snapshot.Composition.BackgroundColor);
+            nextSourceHash = WorkerProtocol.ComputeSha256(next.SourceBytes.Span);
+        }
+        else
+        {
+            preparedLease = await PrepareScriptInputAsync(next.SourceBytes, deadline.Token, fixedSnapshot: next.Snapshot,
+                captureProfiles: profiles =>
+                {
+                    WorkerPackageProfileAdmission.RequireInput(capabilities, profiles);
+                    requiredProfiles = profiles;
+                }).ConfigureAwait(false);
+            snapshotEnvelope = preparedLease.Envelope;
+            nextSourceHash = preparedLease.SourceSha256;
+        }
+
+        bool rejectedByWorker = false;
+        try
+        {
+            var header = new GpuStreamWorkerUpdateInput(
+                streamId,
+                hostInstanceId,
+                producerEpoch,
+                previousInputGeneration,
+                nextInputGeneration,
+                nextSessionId,
+                nextSourceHash,
+                transparentBackground,
+                next.GraphPixelChecks);
+            byte[] payload = GpuStreamWorkerContract.EncodeUpdateInput(header, snapshotEnvelope);
+            WorkerMessage request = new(GpuStreamWorkerContract.UpdateInputKind, Guid.NewGuid().ToString("N"),
+                WorkerProtocol.ComputeSha256(payload), payload, sessionId: currentSession.SessionId.ToString("N"),
+                sourceSha256: currentSession.SourceSha256, frameSequence: sequence);
+            GpuStreamWorkerUpdated? updated = null;
+            await InvokeTimedMessageAsync(request, GpuStreamWorkerContract.UpdateInputResultKind, timeout, response =>
+            {
+                if (response.Error is not null || response.ErrorCode is not null)
+                {
+                    rejectedByWorker = true;
+                    if (!string.IsNullOrWhiteSpace(response.ErrorCode))
+                        throw new WorkerProtocolException(response.Error ?? "连续预览流热更新输入失败。", response.ErrorCode,
+                            response.Diagnostics, response.PackageDiagnostics);
+                    throw InvalidGpuStream();
+                }
+                if (response.OutputSha256 is null || response.Cancelled)
+                    throw InvalidGpuStream();
+                updated = GpuStreamWorkerContract.Decode<GpuStreamWorkerUpdated>(response.Payload);
+                if (updated.StreamId != streamId || updated.ProducerEpoch != producerEpoch
+                    || updated.InputGeneration != nextInputGeneration || updated.WorkerPid != ProcessId
+                    || !CanonicalUInt64(updated.PoolGeneration))
+                    throw InvalidGpuStream();
+            }, deadline.Token, requirePackageRuntimeGuards: true).ConfigureAwait(false);
+
+            RetainedPreparedScriptInput? nextRetained;
+            if (preparedLease is not null)
+            {
+                RetainPreparedScriptInput(preparedLease);
+                nextRetained = new RetainedPreparedScriptInput(this, ProjectRuntimeInputWorkerContract.OpenKind,
+                    preparedLease, requiredProfiles, next.GraphPixelChecks);
+                if (currentSession.PreparedInput?.Input is { } superseded && !ReferenceEquals(superseded, preparedLease))
+                    RetirePreparedScriptInput(superseded);
+                else
+                    RetirePreparedScriptInput(null);
+            }
+            else
+            {
+                // 增量颜色更新继续依赖基础输入，保留 currentSession.PreparedInput 不释放。
+                nextRetained = currentSession.PreparedInput;
+                RetirePreparedScriptInput(null);
+            }
+            return (new StaticWorkerSessionHandle(nextSessionId, nextSourceHash) { PreparedInput = nextRetained }, updated!);
+        }
+        catch (Exception primary)
+        {
+            if (preparedLease is not null)
+            {
+                if (_process is null || rejectedByWorker)
+                {
+                    try { RetirePreparedScriptInput(preparedLease); }
+                    catch (Exception cleanup) { RetainPreparedScriptInput(preparedLease); primary.Data["PreparedInputCleanupFailure"] = cleanup; }
+                }
+                else RetainPreparedScriptInput(preparedLease);
+            }
+            throw;
+        }
     }
 
     /// <summary>要求 Worker 停止生产并确认所有槽位已排空。</summary>

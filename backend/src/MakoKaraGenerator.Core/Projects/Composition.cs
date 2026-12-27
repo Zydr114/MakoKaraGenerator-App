@@ -23,6 +23,9 @@ public sealed record Composition
     /// <summary>画布背景色。默认不透明黑。</summary>
     public RgbaColor BackgroundColor { get; init; } = RgbaColor.Black;
 
+    /// <summary>以当前歌曲时刻为中心的工程级快门设置。</summary>
+    public MotionBlurSettings MotionBlur { get; init; } = new();
+
     /// <summary>
     /// 输出时长（微秒）。
     /// </summary>
@@ -40,6 +43,7 @@ public sealed record Composition
     public bool IsValid =>
         CanvasWidth > 0
         && CanvasHeight > 0
+        && MotionBlur is { IsValid: true }
         && OutputDurationUs is null or > 0;
 
     /// <summary>创建一个已校验的合成设置。</summary>

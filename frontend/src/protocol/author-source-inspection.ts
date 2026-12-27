@@ -11,6 +11,7 @@ export interface AuthorSourceInspectionResponse extends EffectPackageSchema {
   name: string;
   version: string;
   packageVersion: number;
+  /** 保留原始 SDK 版本字符串。当前包准入仅接受 SDK 2.10.x。 */
   sdkVersion: string;
   shaderProfile: string;
   bindingKinds: string[];

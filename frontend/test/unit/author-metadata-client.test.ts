@@ -16,7 +16,7 @@ describe('固定作者 metadata 和原子采用请求', () => {
     const client = await MakoClient.connect(staticBootstrapProvider({ baseUrl: 'http://127.0.0.1:4000', bootstrapToken: 'boot-token' }),
       { fetch: fake.fetch, identityStore: new MemoryIdentityStore(), environment: null }); clients.push(client);
     fake.route('GET', /\/source-inspection$/, () => json(200, { draftId: ID, draftRevision: REV, sourceRevision: SOURCE,
-      packageId: 'demo', packageRevision: SOURCE, name: '包', version: '1', packageVersion: 3, sdkVersion: '2.0.0', shaderProfile: 'svg',
+      packageId: 'demo', packageRevision: SOURCE, name: '包', version: '1', packageVersion: 3, sdkVersion: '2.10.0', shaderProfile: 'svg',
       structureValid: true, parameters: [{ id: 'duration', type: 'duration', defaultValueJson: '9223372036854775807', options: [] }],
       exports: [], bindingKinds: [], inputs: [], files: [], diagnostics: [], protocolVersion: '1' }));
     const response = await client.drafts.inspectSource(ID, REV, SOURCE);

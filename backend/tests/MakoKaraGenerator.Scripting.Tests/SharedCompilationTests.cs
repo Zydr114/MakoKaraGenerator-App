@@ -15,6 +15,18 @@ public sealed class SharedCompilationTests
     private static ScriptSource[] Sources(string suffix = "") => [new("src/Probe.cs", CompilerTests.Source + suffix)];
 
     [Fact]
+    public void SDK22宿主与Worker共享纯度规则且不能复用旧版本编译产物()
+    {
+        var compiler = new ScriptCompiler(References);
+        var deployment = ScriptCompilationIdentity.ForDeployment(References);
+        Assert.Equal(compiler.Identity, deployment);
+        Assert.Equal(ScriptV2PurityAnalyzer.RuleVersion, deployment.AnalysisRulesVersion);
+        var previous = deployment with { AnalysisRulesVersion = "sdk2-purity-7" };
+        Assert.NotEqual(ScriptCompilationInput.Create(Sources(), ["Probe"], previous).ArtifactHash,
+            ScriptCompilationInput.Create(Sources(), ["Probe"], deployment).ArtifactHash);
+    }
+
+    [Fact]
     public void 身份拒绝无法无损编码的源码路径和入口()
     {
         var compiler = new ScriptCompiler(References);

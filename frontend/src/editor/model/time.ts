@@ -47,6 +47,15 @@ export function formatTime(us: number, options: { millis?: boolean } = {}): stri
   return h > 0 ? `${sign}${h}:${String(m).padStart(2, '0')}:${tail}` : `${sign}${m}:${tail}`;
 }
 
+/** 精调框必须能无损读回原值，避免只改一端时把另一端量化到毫秒。 */
+export function formatEditableTime(us: number | undefined): string {
+  if (us === undefined) return '';
+  const subMs = Math.abs(us) % 1000;
+  if (!subMs) return formatTime(us);
+  const base = formatTime(Math.abs(us) - subMs);
+  return `${us < 0 ? '-' : ''}${base}${String(subMs).padStart(3, '0')}`;
+}
+
 /**
  * 解析用户输入的时间：`ss`、`ss.fff`、`m:ss(.fff)`、`h:mm:ss(.fff)`。
  * 小数部分最多 6 位（微秒）。无法解析返回 null，不猜测。

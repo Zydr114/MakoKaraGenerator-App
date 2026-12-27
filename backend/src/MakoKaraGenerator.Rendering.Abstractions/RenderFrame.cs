@@ -22,20 +22,17 @@ namespace MakoKaraGenerator.Rendering;
 public sealed class RenderFrame : IDisposable
 {
     private readonly bool _pooled;
+    private readonly int _byteLength;
     private byte[]? _buffer;
 
     /// <summary>用一块已有缓冲区构造一帧。</summary>
-    /// <param name="buffer">像素缓冲区，长度必须至少为 <c>width * height * 4</c>。</param>
+    /// <param name="buffer">像素缓冲区，长度必须满足格式要求的最小字节数。</param>
     /// <param name="target">本帧的目标尺寸。</param>
     /// <param name="format">像素格式。</param>
     /// <param name="timeUs">本帧对应的时刻（微秒）。</param>
     /// <param name="pooledBuffer">缓冲区是否来自共享缓冲池（决定 <see cref="Dispose" /> 的行为）。</param>
     /// <exception cref="ArgumentNullException"><paramref name="buffer"/> 或 <paramref name="target"/> 为 <see langword="null"/> 时抛出。</exception>
-    /// <exception cref="ArgumentException">缓冲区长度不足时抛出。</exception>
-    /// <remarks>
-    /// 预留这种构造方式是给渲染后端与测试用的：后端已经从池里租到缓冲区并直接画了进去，
-    /// 再复制一次纯属浪费；测试则可以拿一个普通数组来断言像素。
-    /// </remarks>
+    /// <exception cref="ArgumentException">缓冲区长度不足或尺寸不满足格式对齐要求时抛出。</exception>
     public RenderFrame(
         byte[] buffer,
         RenderTarget target,
@@ -46,8 +43,20 @@ public sealed class RenderFrame : IDisposable
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentNullException.ThrowIfNull(target);
 
-        int stride = checked(target.PixelWidth * 4);
-        int required = checked(stride * target.PixelHeight);
+        int stride;
+        int required;
+        if (format == PixelFormat.Nv12)
+        {
+            if (target.PixelWidth % 2 != 0 || target.PixelHeight % 2 != 0)
+                throw new ArgumentException($"NV12 帧要求偶数宽高，当前为 {target.PixelWidth}×{target.PixelHeight}。", nameof(target));
+            stride = target.PixelWidth;
+            required = checked(target.PixelWidth * target.PixelHeight * 3 / 2);
+        }
+        else
+        {
+            stride = checked(target.PixelWidth * 4);
+            required = checked(stride * target.PixelHeight);
+        }
 
         if (buffer.Length < required)
         {
@@ -58,6 +67,7 @@ public sealed class RenderFrame : IDisposable
 
         _buffer = buffer;
         _pooled = pooledBuffer;
+        _byteLength = required;
         Target = target;
         Format = format;
         TimeUs = timeUs;
@@ -124,13 +134,13 @@ public sealed class RenderFrame : IDisposable
     public ReadOnlyMemory<byte> PixelMemory =>
         _buffer is null
             ? throw new ObjectDisposedException(nameof(RenderFrame))
-            : _buffer.AsMemory(0, Stride * Height);
+            : _buffer.AsMemory(0, _byteLength);
 
-    /// <summary>帧内像素的只读视图，长度等于 <c>Stride × Height</c>。</summary>
+    /// <summary>帧内像素的只读视图。</summary>
     public ReadOnlySpan<byte> Pixels =>
         _buffer is null
             ? throw new ObjectDisposedException(nameof(RenderFrame))
-            : _buffer.AsSpan(0, Stride * Height);
+            : _buffer.AsSpan(0, _byteLength);
 
     /// <summary>取得某一行的像素。</summary>
     /// <param name="y">行号，从 0 开始。</param>
@@ -165,16 +175,23 @@ public sealed class RenderFrame : IDisposable
             return false;
         }
 
+        if (Format == PixelFormat.Nv12)
+        {
+            throw new NotSupportedException("NV12 编码帧不支持逐像素 BGRA 读取。");
+        }
+
         ReadOnlySpan<byte> pixel = GetRow(y).Slice(x * 4, 4);
         byte alpha = pixel[3];
 
-        color = alpha == 0
-            ? RgbaColor.Transparent
-            : new RgbaColor(
-                Unpremultiply(pixel[2], alpha),
-                Unpremultiply(pixel[1], alpha),
-                Unpremultiply(pixel[0], alpha),
-                alpha);
+        color = Format == PixelFormat.Bgra8888Straight
+            ? new RgbaColor(pixel[2], pixel[1], pixel[0], alpha)
+            : alpha == 0
+                ? RgbaColor.Transparent
+                : new RgbaColor(
+                    Unpremultiply(pixel[2], alpha),
+                    Unpremultiply(pixel[1], alpha),
+                    Unpremultiply(pixel[0], alpha),
+                    alpha);
 
         return true;
     }

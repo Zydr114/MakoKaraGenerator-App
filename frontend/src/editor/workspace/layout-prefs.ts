@@ -63,15 +63,17 @@ export function parseLayout(text: string | null, page: LayoutPage = 'lyrics'): L
 
 /**
  * 窗口宽度断点（界面改版 §2.6、§7.1）：
- * ≥ 1440 两栏常驻；1200～1439 右栏改为覆盖面板；< 1200 左右栏都是覆盖面板，同一时间只开一个。
+ * ≥ 1440 两栏常驻。编排和外观在宽屏 150% 缩放下也要让出成片区域，1280 起并排。
+ * 其他工作区 1200～1439 右栏为覆盖面板。< 1200 左右栏都是覆盖面板，同一时间只开一个。
  * < 960 另外在顶部提示换更宽的窗口（布局同 < 1200）。
  */
 export type WidthMode = 'docked' | 'rightOverlay' | 'bothOverlay';
 
 export const NARROW_WIDTH = 960;
 
-export function widthMode(width: number): WidthMode {
-  return width >= 1440 ? 'docked' : width >= 1200 ? 'rightOverlay' : 'bothOverlay';
+export function widthMode(width: number, page?: LayoutPage): WidthMode {
+  const preview = page === 'appearance' || page === 'orchestration';
+  return width >= (preview ? 1280 : 1440) ? 'docked' : width >= 1200 ? 'rightOverlay' : 'bothOverlay';
 }
 
 export function isOverlaySide(mode: WidthMode, side: Side): boolean {

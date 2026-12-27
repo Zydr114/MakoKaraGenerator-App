@@ -1,7 +1,7 @@
 // W5 导出页（W5 设计 §2.3）：总帧数、歌词时间（按后端导出检查重算，G29）、准备检查、任务进度文字。
 
 import { describe, expect, it } from 'vitest';
-import { blocked, defaultValidationFrames, readinessChecks, timingProblems, totalFrames, type ReadinessInput, type TimingBranch } from '../../src/editor/model/export-readiness';
+import { nextTimingSpot, timingProblemText, blocked, defaultValidationFrames, readinessChecks, timingProblems, totalFrames, type ReadinessInput, type TimingBranch } from '../../src/editor/model/export-readiness';
 import type { EditorLine, EditorToken } from '../../src/editor/model/lyrics';
 import { downloadName, failureText, progressFraction, progressText } from '../../src/editor/model/render-job';
 import type { ExportCapabilities } from '../../src/protocol';
@@ -193,4 +193,50 @@ describe('导出：任务文字', () => {
     expect(failureText('exportAudioUnsupported', '后端说明')).not.toContain('工程没有音频');
     expect(failureText('WorkerExportAudioMismatch', '独立导出执行器失败')).toContain('音频');
   });
+});
+
+describe('逐处修复导出歌词', () => {
+  const paths = [primary, { ...translation, animationPolicy: 'Karaoke' }];
+  const first = line('a', [token('1', '明'), token('2', '亮', 100, 140), token('3', '星')], [50, 180]);
+  const second = line('b', [token('4', '云')], [200, 300]);
+  const other = line('c', [token('5', 'wind')], [300, 400]);
+  const all = { p: [first, second], t: [other] };
+  const problems = timingProblems(paths, all);
+  const spots = problems.flatMap(p => p.spots);
+  const a = spots[0]!, b = spots[1]!, c = spots[2]!, d = spots[3]!;
+  it('逐个定位同一句缺口，跨来源后回绕，摘要不重复计句', () => {
+    expect(timingProblemText(problems, id => paths.find(p => p.id === id)!.name)).toContain('3 句待修，4 个字没有时间。先修「主歌词」第 1 句「明」');
+    expect(spots.map(s => [s.lineNumber, s.tokenNumber, s.text])).toEqual([[1, 1, '明'], [1, 3, '星'], [2, 1, '云'], [1, 1, 'wind']]);
+    expect(spots.map(s => nextTimingSpot(spots, s, paths, all))).toEqual([b, c, d, a]);
+    expect(nextTimingSpot([], a, paths, all)).toBeUndefined();
+  });
+  it('修好、撤销、删除原句与来源都从最新问题表定位，不因数组收缩跳过相邻项', () => {
+    expect(nextTimingSpot([b, c, d], a, paths, all)).toBe(b);
+    expect(nextTimingSpot(spots, a, paths, all)).toBe(b);
+    const removedLine = { ...all, p: [second] };
+    const afterDeletion = timingProblems(paths, removedLine).flatMap(p => p.spots);
+    expect(nextTimingSpot(afterDeletion, b, paths, removedLine)?.lineId).toBe('b');
+    const removedBranch = { t: [other] };
+    const newSpots = timingProblems(paths.slice(1), removedBranch).flatMap(p => p.spots);
+    expect(nextTimingSpot(newSpots, b, paths.slice(1), removedBranch)?.branchId).toBe('t');
+  });
+  it('空字不丢失，行与字都缺时间时先定位字，补完只剩行时才回到本句', () => {
+    const rows = { p: [line('a', [token('1', '')]), line('b', [token('2', '云', 100, 140)])] };
+    const points = timingProblems(paths, rows).flatMap(p => p.spots);
+    expect(points).toHaveLength(2);
+    expect(points[0]).toMatchObject({ lineId: 'a', tokenId: '1', reason: 'empty' });
+    expect(points[1]).toMatchObject({ lineId: 'b', reason: 'time' });
+    expect(points[1]!.tokenId).toBeUndefined();
+  });
+});
+
+it('同步未完成或不可用时不宣称歌词通过，超出部署限制可直达相关设置', () => {
+  expect(levels(input({ timingStatus: 'checking' })).timing).toBe('info');
+  expect(levels(input({ timingStatus: 'stale' })).timing).toBe('block');
+  expect(levels(input({ timingStatus: 'fallback' }))).toHaveProperty('timing-policy', 'warning');
+  expect(levels(input({ timingStatus: 'fallback' }))).not.toHaveProperty('timing');
+  for (const [limits, group] of [[{ maxFrames: 3 }, 'duration'], [{ maxFrameRate: 20 }, 'canvas'], [{ maxCanvasHeight: 250 }, 'canvas']] as const) {
+    expect(readinessChecks(input({ capabilities: { ...caps, ...limits } })).find(c => c.id === 'limits')?.fix)
+      .toEqual({ kind: 'settings', group });
+  }
 });

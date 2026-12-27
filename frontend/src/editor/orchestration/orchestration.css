@@ -78,6 +78,11 @@
 }
 
 /* 歌词分配（放在左栏下部的浅底块 .sect 里） */
+.orch-left .sect.assign {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+}
 .kv {
   flex: none;
   display: flex;
@@ -114,9 +119,14 @@
   gap: var(--space-1);
   padding: 0 var(--space-1-5) var(--space-1-5) var(--space-3);
 }
+.assign-range .tag {
+  flex-shrink: 1;
+  height: auto;
+  min-height: 22px;
+  white-space: normal;
+}
 .assign-list {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: none;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
@@ -133,9 +143,7 @@
   padding: 0 var(--space-3) var(--space-1);
 }
 .assign-list .list {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
+  overflow: visible;
   padding: var(--space-0-5) var(--space-1) var(--space-1-5);
 }
 .assign-list .list-empty {
@@ -211,6 +219,13 @@
   display: flex;
   flex-direction: column;
 }
+/* 浮动侧栏展开时，保留完整的画布和工具栏，避免遮住快速布局和可点选的歌词。 */
+.orchestration .work:has(> .work-side.right.overlay) .orch-canvas {
+  margin-inline-end: calc(var(--right-w) + var(--gap));
+}
+.orchestration .work:has(> .work-side.left.overlay) .orch-canvas {
+  margin-inline-start: calc(var(--left-w) + var(--gap));
+}
 .canvas-status {
   flex: none;
   margin: 0;
@@ -226,34 +241,53 @@
   touch-action: none;
   /* 双击选中句子时不要选中文字：按在选区上拖动会变成浏览器的原生拖放（pointercancel）。 */
   user-select: none;
-  filter: drop-shadow(0 0 1px var(--canvas-overlay-shadow));
+  filter: var(--overlay-shadow);
+}
+.canvas-drag-scope {
+  position: absolute;
+  top: 8px;
+  max-width: calc(100% - 16px);
+  padding: var(--space-1-5) var(--space-2-5);
+  border-radius: var(--radius-row);
+  background: var(--surface-high);
+  color: var(--on-surface);
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow);
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}
+.canvas-drag-scope[data-below] {
+  top: auto;
+  bottom: 8px;
 }
 .canvas-overlay polygon {
   fill: none;
   vector-effect: non-scaling-stroke;
 }
 .overlay-frame {
-  stroke: var(--canvas-overlay-frame);
+  stroke: color-mix(in srgb, var(--overlay-warn) 90%, transparent);
   stroke-width: 1;
   stroke-dasharray: 6 4;
 }
 .overlay-ink {
-  stroke: var(--canvas-overlay-ink);
+  stroke: color-mix(in srgb, var(--overlay-ink) 60%, transparent);
   stroke-width: 1;
 }
 .overlay-selected {
-  stroke: var(--canvas-overlay-cluster);
+  stroke: var(--overlay-blue);
   stroke-width: 2.5;
 }
 .overlay-selected-ink {
-  stroke: var(--canvas-overlay-cluster);
+  stroke: var(--overlay-blue);
   stroke-width: 1.5;
 }
 /* 句子焦点：和节点选中框区分开，画这一句自己的墨迹。 */
 .canvas-overlay .overlay-line {
-  stroke: var(--canvas-overlay-particle);
+  stroke: var(--overlay-green);
   stroke-width: 2;
-  fill: var(--canvas-overlay-particle-fill);
+  fill: color-mix(in srgb, var(--overlay-green) 10%, transparent);
 }
 
 /* ———— 右栏：检查器 ———— */
@@ -261,6 +295,21 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  container: orch-inspector / size;
+  scroll-padding-block-start: min(30%, 96px);
+}
+/* 同类对象切换时保留属性滚动位置。空间充足时始终显示当前对象，长名称仍可滚动查看。 */
+@container orch-inspector (min-height: 280px) {
+  .orch-insp .ihead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    max-height: min(30cqh, 96px);
+    overflow: auto;
+    scrollbar-width: thin;
+    background: var(--panel);
+    box-shadow: 0 1px var(--line);
+  }
 }
 .line-text {
   margin: 0;
@@ -411,10 +460,45 @@
   opacity: 0.6;
 }
 
-/* 快速布局：预设卡片两列，卡片里是示意图（只是图标，不代表后端几何） */
+/* 新建片段和快速布局的范围选择。 */
+:is(.dialog.new-clip, .dialog.quick-layout) {
+  max-height: calc(100dvh - 48px);
+}
+.new-clip .layout-alert {
+  flex-wrap: wrap;
+}
+.dialog.quick-layout {
+  width: min(720px, 100%);
+  overflow-wrap: anywhere;
+}
+:is(.new-clip, .quick-layout) .dbody > * {
+  flex: none;
+}
+.quick-layout .dfoot .btn.filled {
+  height: auto;
+  min-height: var(--control);
+  min-width: 0;
+  max-width: 60%;
+  white-space: normal;
+}
+.layout-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-panel);
+  color: var(--on-surface);
+  background: var(--dialog-field);
+}
 .layout-presets .radio-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 700px) {
+  .layout-presets .radio-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .layout-presets .radio-desc {
   display: flex;
@@ -436,11 +520,23 @@
 }
 .layout-impact {
   margin: 0;
+  text-wrap: balance;
   padding: var(--space-2-5) var(--space-3);
   border-radius: var(--radius-panel);
   background: var(--dialog-field);
   font-size: var(--fs-sm);
   line-height: 1.5;
+}
+@media (max-height: 575px) {
+  .quick-layout .dhead {
+    padding-block: 16px 8px;
+  }
+  .quick-layout .dbody {
+    gap: 10px;
+  }
+  .quick-layout .dfoot {
+    padding-block: 8px 14px;
+  }
 }
 .layout-impact.err {
   color: var(--error);

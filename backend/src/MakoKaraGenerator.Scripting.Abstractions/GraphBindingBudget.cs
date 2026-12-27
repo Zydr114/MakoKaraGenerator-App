@@ -103,6 +103,12 @@ internal sealed class GraphBindingBudget
         {
             token.ThrowIfCancellationRequested(); Text(pair.Key.NodeId); Text(pair.Key.Name); Add(0, 96);
             var value = pair.Value;
+            if (value.Image is { } image)
+            {
+                Text(image.Identity.PackageId); Text(image.Identity.Revision); Text(image.Identity.ExportId);
+                Add(1, 8);
+                continue;
+            }
             int components = value.Kind switch
             {
                 UniformValueKind.Float or UniformValueKind.Int => 1, UniformValueKind.Float2 => 2,

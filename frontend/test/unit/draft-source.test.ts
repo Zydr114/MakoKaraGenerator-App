@@ -47,7 +47,7 @@ const notFound = () => new BackendError(404, { code: 'resourceNotFound', message
 /** 假后端：按修订存文件，保存按内容算修订（和最新修订相同是 no-op）；SDK2 保存只推进最新修订，不改变在用修订。 */
 function fakePort(options: { files?: Record<string, AuthorSourceFile[]>; stale?: number; diagnostics?: AuthorCompilationDiagnostic[]; jobState?: JobResponse['state'] } = {}) {
   const sources: Record<string, AuthorSourceFile[]> = options.files ?? { [BASE]: [{ path: 'src/A.cs', text: 'class A {}' }] };
-  let server = draft({ packageVersion: 3, sdkVersion: '2.0.0' });
+  let server = draft({ packageVersion: 3, sdkVersion: '2.10.0' });
   let stale = options.stale ?? 0;
   let revisions = 1;
   const calls: string[] = [];

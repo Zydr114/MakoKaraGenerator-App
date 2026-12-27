@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { ProjectCommand } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
 import type { EditorSession } from '../session/editor-session';
+import { undoAction } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import type { IconName } from '../ui/Icon';
 import { MenuItem } from '../ui/Menu';
@@ -25,7 +26,7 @@ export interface LineActions {
   openLink: (branchId: string, focusLineId?: string) => void;
 }
 
-export function useLineActions(session: EditorSession, onUndo: () => void): { actions: LineActions; dialogs: ReactNode } {
+export function useLineActions(session: EditorSession): { actions: LineActions; dialogs: ReactNode } {
   const [resplitLineId, setResplitLineId] = useState<string | null>(null);
   const [link, setLink] = useState<{ branchId: string; focusLineId?: string } | null>(null);
 
@@ -38,17 +39,17 @@ export function useLineActions(session: EditorSession, onUndo: () => void): { ac
         if (action === 'resplit') setResplitLineId(line.id);
         else if (action === 'link') setLink({ branchId: line.branchId, focusLineId: line.id });
         else if (action === 'insertAfter')
-          void session.command({ type: 'lyrics.addLine', branchId: line.branchId, afterLineId: line.id }).then((r) => r?.changed && toast(`已在第 ${number} 行下方插入空行`));
+          void session.command({ type: 'lyrics.addLine', branchId: line.branchId, afterLineId: line.id }).then((r) => r?.changed && toast(`已在第 ${number} 行下方插入空行`, undoAction(session, r.projectRevision)));
         else if (action === 'duplicate')
           void session.command({ type: 'lyrics.duplicateLine', target }).then((r) => {
             if (!r?.changed) return;
             if (r.feedback?.overlapsNext) session.notify({ level: 'warning', message: `第 ${number} 行的副本与下一行时间重叠，请调整时间。` });
-            toast(`已复制第 ${number} 行`);
+            toast(`已复制第 ${number} 行`, undoAction(session, r.projectRevision));
           });
-        else void session.command({ type: 'lyrics.removeLine', target }).then((r) => r?.changed && toast(`已删除第 ${number} 行`, { label: '撤销', run: onUndo }));
+        else void session.command({ type: 'lyrics.removeLine', target }).then((r) => r?.changed && toast(`已删除第 ${number} 行`, undoAction(session, r.projectRevision)));
       },
     }),
-    [session, onUndo],
+    [session],
   );
 
   const dialogs = (

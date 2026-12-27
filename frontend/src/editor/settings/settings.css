@@ -14,7 +14,7 @@
 /* 从导出页的修复入口打开时短暂高亮那一组 */
 .settings-group {
   border-radius: var(--radius-row);
-  transition: background-color 400ms ease, box-shadow 400ms ease;
+  transition: background-color var(--dur-slow) ease, box-shadow var(--dur-slow) ease;
 }
 .settings-group.settings-group-focus {
   background: color-mix(in srgb, var(--primary) 10%, transparent);

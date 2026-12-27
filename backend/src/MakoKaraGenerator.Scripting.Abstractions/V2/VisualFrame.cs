@@ -23,8 +23,8 @@ public interface IPureVisualEffect<TPrepared> : IPureVisualEffect, IPureKaraokeE
     void IPureVisualEffect.EvaluateVisuals(in VisualFrame frame, PreparedEffect data, VisualOutput output) => EvaluateVisuals(in frame, (TPrepared)data, output);
 }
 
-/// <summary>晚期只读帧；不公开历史、文字写入或其他实例的原始输出。</summary>
-public readonly struct VisualFrame
+/// <summary>晚期只读帧，按声明开放历史几何。</summary>
+public readonly partial struct VisualFrame
 {
     internal VisualFrame(DeclareContext source, long timeUs, EffectBinding binding, OutputMode outputMode,
         FinalSceneGeometry finalGeometry, ParticleFrame particles)
@@ -49,6 +49,8 @@ public readonly struct VisualFrame
     public OutputMode OutputMode { get; }
     /// <summary>完整文字阶段及基础字／字簇合成后的绑定范围只读几何。</summary>
     public FinalSceneGeometry FinalGeometry { get; }
+    internal GeometryHistory? History { get; init; }
+    internal ReplacementGrants? Grants { get; init; }
     /// <summary>本实例存活、完整出生窗与解析拖尾的阶段视图。</summary>
     public ParticleFrame Particles { get; }
     /// <summary>仅本次晚期调用有效的媒体采样句柄；可显式使用最终几何矩形。</summary>
@@ -65,6 +67,8 @@ public readonly struct VisualFrame
     public DeterministicRandom Random => Source.Random;
     /// <summary>真实源事件索引。</summary>
     public TimelineIndex Timeline => Source.Timeline;
+    /// <summary>当前帧的固定订阅事件查询，需声明 timeline.events.v2。</summary>
+    public FrameEvents Events => Source.EventsAt(TimeUs);
     /// <summary>按固定订阅查询的源索引。</summary>
     public SourceIndexes Indexes => Source.Indexes;
     /// <summary>画布逻辑宽高。</summary>
@@ -148,7 +152,7 @@ public sealed class ParticleFrame
         return result;
     }
     internal void Invalidate() { _closed = true; _readTrail = null; _trails.Clear(); }
-    private void RequireOpen()
+    internal void RequireOpen()
     {
         if (_closed) throw new EffectOutputException("InvalidVisualOutputStage", "粒子视图已经离开本次晚期调用。");
         _token.ThrowIfCancellationRequested();
@@ -156,12 +160,15 @@ public sealed class ParticleFrame
     private void ValidateBirth(ParticleBirth birth)
     {
         if (birth?.Id is null || birth.Source is null || birth.Spec is null || birth.Id.InstanceId != _owner
-            || !birth.Id.EmitterId.IsValid || birth.Id.Origin is null || !birth.Source.BindingId.IsValid
+            || !birth.Id.EmitterId.IsValid || birth.Id.Origin is null || birth.Source is not ParticleSource.Canvas && !birth.Source.BindingId.IsValid
             || birth.BirthUs < 0 || birth.DeathUs <= birth.BirthUs
             || birth.DeathUs - birth.BirthUs != birth.Spec.LifetimeUs) throw Invalid();
         birth.Spec.Validate();
         bool validOrigin = birth.Id.Origin switch
         {
+            ParticleOrigin.Continuous { Head: ParticleHead.Fixed head } continuous => birth.EventId is null
+                && head.Source == birth.Source && birth.Source is ParticleSource.Shape or ParticleSource.Canvas
+                && continuous.EpisodeStartUs >= 0 && continuous.EpisodeStartUs <= birth.BirthUs && continuous.SequenceStartingAt1 > 0,
             ParticleOrigin.Continuous { Head: ParticleHead.Normal head } continuous => birth.EventId is null
                 && head.Track.IsValid && head.Binding.IsValid && continuous.EpisodeStartUs >= 0
                 && continuous.EpisodeStartUs <= birth.BirthUs && continuous.SequenceStartingAt1 > 0

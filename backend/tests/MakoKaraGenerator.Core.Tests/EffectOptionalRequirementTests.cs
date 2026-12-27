@@ -20,6 +20,18 @@ public sealed class EffectOptionalRequirementTests
         }));
 
     [Theory]
+    [InlineData("cluster.opacity", "cluster")]
+    [InlineData("line.opacity", "line")]
+    [InlineData("timeline.events.v2", "tokenFamily")]
+    public void 当前版本可选能力通过验证后授予对应输出(string capability, string target)
+    {
+        var current = Assert.Single(Read(capability, manifest =>
+            manifest["exports"]![0]!["outputs"]![1]!["target"] = target).Controllers);
+        Assert.Contains(capability, current.Capabilities);
+        Assert.Equal(2, current.Outputs.Length);
+    }
+
+    [Theory]
     [InlineData("style.glow", true)]
     [InlineData("style.future", false)]
     public void 可选能力只在支持时授予否则限制到已验证回退(string capability, bool enabled)

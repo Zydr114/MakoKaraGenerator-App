@@ -183,6 +183,38 @@ public sealed class WorkerExportContractTests
         var huge = report with { Warnings = [new('x', WorkerExportContract.MaximumReportBytes)] };
         Assert.Throws<WorkerProtocolException>(() => WorkerExportContract.EncodeReport(huge, expected));
     }
+
+    [Fact]
+    public void 导出验证模式合同严格区分快速容器验证与完整逐帧解码验证()
+    {
+        var fastExpected = new WorkerExportReportExpectation("opaqueMp4", false, 320, 180, 30, 1, 30, 1_000_000, VerificationMode: WorkerExportContract.FastVerificationMode);
+        var fullExpected = new WorkerExportReportExpectation("opaqueMp4", false, 320, 180, 30, 1, 30, 1_000_000, VerificationMode: WorkerExportContract.FullDecodeVerificationMode);
+        var fastReport = Report() with { DecodedFrames = null, StrictlyVerified = false, IsVerified = true, VerificationMode = WorkerExportContract.FastVerificationMode, VerifiedPackets = 30 };
+        var fullReport = Report() with { DecodedFrames = 30, StrictlyVerified = true, IsVerified = true, VerificationMode = WorkerExportContract.FullDecodeVerificationMode, VerifiedPackets = null };
+
+        // 正常 fast 与 fullDecode 报告各自通过对应期望。
+        var decodedFast = WorkerExportContract.DecodeReport(WorkerExportContract.EncodeReport(fastReport, fastExpected), fastExpected);
+        Assert.Null(decodedFast.DecodedFrames);
+        Assert.Equal(30, decodedFast.VerifiedPackets);
+        Assert.False(decodedFast.StrictlyVerified);
+        Assert.Equal(WorkerExportContract.FastVerificationMode, decodedFast.VerificationMode);
+
+        var decodedFull = WorkerExportContract.DecodeReport(WorkerExportContract.EncodeReport(fullReport, fullExpected), fullExpected);
+        Assert.Equal(30, decodedFull.DecodedFrames);
+        Assert.True(decodedFull.StrictlyVerified);
+        Assert.Equal(WorkerExportContract.FullDecodeVerificationMode, decodedFull.VerificationMode);
+
+        // fast 报告不得伪称 DecodedFrames 或 StrictlyVerified=true；也不得冒充 fullDecode。
+        Assert.Throws<WorkerProtocolException>(() => WorkerExportContract.ValidateReport(fastReport with { DecodedFrames = 30 }, fastExpected));
+        Assert.Throws<WorkerProtocolException>(() => WorkerExportContract.ValidateReport(fastReport with { StrictlyVerified = true }, fastExpected));
+        Assert.Throws<WorkerProtocolException>(() => WorkerExportContract.ValidateReport(fastReport with { VerifiedPackets = 29 }, fastExpected));
+        Assert.Throws<WorkerProtocolException>(() => WorkerExportContract.ValidateReport(fastReport, fullExpected));
+
+        // fullDecode 报告缺少实际解码帧数或 StrictlyVerified=false 必须拒绝。
+        Assert.Throws<WorkerProtocolException>(() => WorkerExportContract.ValidateReport(fullReport with { DecodedFrames = null }, fullExpected));
+        Assert.Throws<WorkerProtocolException>(() => WorkerExportContract.ValidateReport(fullReport with { StrictlyVerified = false }, fullExpected));
+        Assert.Throws<WorkerProtocolException>(() => WorkerExportContract.ValidateReport(fullReport with { DecodedFrames = 29 }, fullExpected));
+    }
     [Theory]
     [InlineData("float")] [InlineData("channels")] [InlineData("bits")] [InlineData("length")] [InlineData("partial-sample")] [InlineData("playlist")]
     public void 非自闭包PCM16WAV不能从声明获取解码能力(string mode)

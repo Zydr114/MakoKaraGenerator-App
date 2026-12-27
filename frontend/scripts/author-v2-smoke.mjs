@@ -33,7 +33,7 @@ const save = (name, value) => writeFileSync(join(output, name), JSON.stringify(v
 const root = join(resolveBackendRepo(), 'tests', 'Fixtures', 'ScriptEffectsV2', sample);
 const manifestBytes = readFileSync(join(root, 'manifest.json'));
 const manifest = JSON.parse(manifestBytes.toString('utf8'));
-if (manifest.packageVersion !== 3 || !manifest.sdkVersion.startsWith('2.')) throw new Error('测试素材必须是 package3/SDK2。');
+if (manifest.packageVersion !== 3 || !manifest.sdkVersion.startsWith('2.10.')) throw new Error('测试素材必须是 package3/SDK2.10。');
 const files = manifest.files.map((entry) => {
   const data = readFileSync(join(root, entry.path));
   if (sha(data) !== entry.sha256) throw new Error(`SDK2 素材哈希不匹配：${entry.path}`);
@@ -242,9 +242,9 @@ try {
   const created = await network.wait((record) => record.method === 'POST' && record.path === '/api/v1/drafts' && record.status === 201
     && record.body?.draftId === draftId, '实际创建 SDK2 草稿');
   const sourceA = created.body.currentSourceRevision;
-  check(created.body.packageVersion === 3 && created.body.sdkVersion.startsWith('2.')
+  check(created.body.packageVersion === 3 && created.body.sdkVersion.startsWith('2.10.')
     && created.body.configuration.sourceRevision === sourceA && created.body.configuration.packageId === manifest.packageId
-    && created.body.configuration.exportId === entry.id, '导入草稿显示本样例真实 package3/SDK2、导出及初始在用来源 A');
+    && created.body.configuration.exportId === entry.id, '导入草稿显示本样例真实 package3/SDK2.10、导出及初始在用来源 A');
   await page.waitFor(`${JSON.stringify(parameterIds)}.every((id) => [...document.querySelectorAll('.draft-config [data-param]')]
     .some((el) => el.dataset.param === id))`, '本样例实际参数控件加载');
   const renderedParameters = await page.eval(`[...document.querySelectorAll('.draft-config [data-param]')].map((el) => el.dataset.param)`);

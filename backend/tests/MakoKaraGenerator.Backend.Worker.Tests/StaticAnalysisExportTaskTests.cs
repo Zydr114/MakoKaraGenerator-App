@@ -37,9 +37,10 @@ public sealed partial class StaticAnalysisExportTaskTests
         if (snapshot.AudioAnalysis!.Data is { } data)
             Assert.Equal(AudioAnalysisJson.Encode(data), AudioAnalysisJson.Encode(factory.Snapshot.AudioAnalysis!.Data!));
         ExportReportDto report = WorkerExportContract.DecodeReport(response.Payload, new("opaqueMp4", false, 8, 4, 30, 1, 30, 1_000_000));
-        Assert.True(report.StrictlyVerified); Assert.False(report.AudioIncluded); Assert.Null(report.AudioCodec);
+        Assert.True(report.IsVerified); Assert.False(report.StrictlyVerified); Assert.Equal(WorkerExportContract.FastVerificationMode, report.VerificationMode);
+        Assert.False(report.AudioIncluded); Assert.Null(report.AudioCodec);
         Assert.Null(report.AudioDurationUs); Assert.Null(report.ActualAudioDurationUs); Assert.Empty(report.Warnings);
-        Assert.Equal(30, report.DecodedFrames); Assert.Equal(30, report.FramesWritten); Assert.Equal(0, report.FailedFrames);
+        Assert.Null(report.DecodedFrames); Assert.Equal(30, report.VerifiedPackets); Assert.Equal(30, report.FramesWritten); Assert.Equal(0, report.FailedFrames);
         Assert.True(File.Exists(candidate));
         Assert.Equal(sourceExists, File.Exists(audio));
     }
@@ -61,8 +62,9 @@ public sealed partial class StaticAnalysisExportTaskTests
         Assert.Equal(snapshot.AudioAnalysis, factory.Snapshot.AudioAnalysis);
         Assert.Equal(AudioAnalysisJson.Encode(snapshot.AudioAnalysis!.Data!), AudioAnalysisJson.Encode(factory.Snapshot.AudioAnalysis!.Data!));
         ExportReportDto report = WorkerExportContract.DecodeReport(response.Payload, new("opaqueMp4", true, 8, 4, 30, 1, 30, 1_000_000));
-        Assert.True(report.StrictlyVerified); Assert.True(report.AudioIncluded); Assert.Equal("aac", report.AudioCodec);
-        Assert.Equal(30, report.DecodedFrames); Assert.Equal(1, factory.Created); Assert.Equal(1, factory.Disposed);
+        Assert.True(report.IsVerified); Assert.False(report.StrictlyVerified); Assert.Equal(WorkerExportContract.FastVerificationMode, report.VerificationMode);
+        Assert.True(report.AudioIncluded); Assert.Equal("aac", report.AudioCodec);
+        Assert.Null(report.DecodedFrames); Assert.Equal(30, report.VerifiedPackets); Assert.Equal(1, factory.Created); Assert.Equal(1, factory.Disposed);
     }
 
     [Fact]

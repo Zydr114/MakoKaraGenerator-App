@@ -1,12 +1,11 @@
-using System.Security.Cryptography;
 using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
 public sealed partial class ProjectSessionRegistry
 {
-    // Resource references protect retention. These before/after checks do not constitute
-    // an OS snapshot against arbitrary local concurrent replacement or ABA writes.
+    // 受管资源采用首次流式导入建档 + 后续低成本元数据戳记变化检测；
+    // 文件大小或修改时间未变时不重复全片扫描 SHA-256，变化时自动失效并重算哈希。
     private void VerifyFixedAudioSource(string clientId, StoredAsset asset, CancellationToken cancellationToken = default)
     {
         try
@@ -22,7 +21,9 @@ public sealed partial class ProjectSessionRegistry
                 read = _resources.AcquireRead(clientId, asset.AssetId);
                 if (read.Asset.StoragePath != asset.StoragePath || read.Asset.Size != asset.Size || read.Asset.Sha256 != asset.Sha256)
                     throw new IOException("固定音频资源声明已经改变。");
-                VerifyFixedAudioBytes(read.Stream, asset, cancellationToken);
+                if (!MediaIdentityVerificationCache.VerifyOrReuse(asset.StoragePath, asset.Size, asset.Sha256, read.Stream, cancellationToken))
+                    throw new IOException("当前授权音频大小或完整字节不匹配。");
+                ProjectDirectoryHandles.EnsurePathHasNoLinks(asset.StoragePath);
             }
             catch (Exception error) { primary = error; throw; }
             finally
@@ -38,24 +39,5 @@ public sealed partial class ProjectSessionRegistry
             failure.Data["FixedAudioVerificationFailure"] = error;
             throw failure;
         }
-    }
-
-    private static void VerifyFixedAudioBytes(Stream stream, StoredAsset asset, CancellationToken cancellationToken)
-    {
-        ProjectDirectoryHandles.EnsurePathHasNoLinks(asset.StoragePath);
-        if (asset.Size < 0 || stream.Length != asset.Size) throw new IOException("当前授权音频文件大小改变。");
-        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = new byte[64 * 1024]; long remaining = asset.Size;
-        while (remaining > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            int count = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
-            if (count == 0) throw new IOException("当前授权音频文件提前结束。");
-            hash.AppendData(buffer, 0, count); remaining -= count;
-        }
-        cancellationToken.ThrowIfCancellationRequested();
-        if (stream.ReadByte() != -1 || stream.Length != asset.Size || Convert.ToHexStringLower(hash.GetHashAndReset()) != asset.Sha256)
-            throw new IOException("当前授权音频完整字节不匹配。");
-        ProjectDirectoryHandles.EnsurePathHasNoLinks(asset.StoragePath);
     }
 }

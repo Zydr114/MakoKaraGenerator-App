@@ -28,23 +28,28 @@ public static class WorkerAnalysisContract
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
     public static byte[] EncodeInput(Guid taskId, WorkerAnalysisMetadata metadata, bool capabilities = false)
+        => EncodeInput(taskId, metadata, capabilities, withSpectrum: false);
+
+    public static byte[] EncodeInput(Guid taskId, WorkerAnalysisMetadata metadata, bool capabilities, bool withSpectrum)
     {
         if (taskId == Guid.Empty) throw Invalid("分析任务身份为空。");
+        if (capabilities && withSpectrum) throw Invalid("能力探测不能请求频谱流。");
         ValidateMetadata(metadata, capabilities);
         byte[] json = EncodeJson(metadata, MaximumMetadataBytes);
         byte[] bytes = new byte[HeaderBytes + json.Length];
-        "KAN1"u8.CopyTo(bytes); bytes[4] = 1; taskId.TryWriteBytes(bytes.AsSpan(8, 16));
+        // v1 保留原始字节。v2 仅在真实分析请求显式启用，旧 Worker 会拒绝未知版本。
+        "KAN1"u8.CopyTo(bytes); bytes[4] = withSpectrum ? (byte)2 : (byte)1; taskId.TryWriteBytes(bytes.AsSpan(8, 16));
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(24, 4), json.Length); json.CopyTo(bytes.AsSpan(HeaderBytes));
         return bytes;
     }
     public static WorkerAnalysisInput DecodeInput(ReadOnlySpan<byte> bytes, bool capabilities = false)
     {
         if (bytes.Length <= HeaderBytes || bytes.Length > HeaderBytes + MaximumMetadataBytes || !bytes[..4].SequenceEqual("KAN1"u8)
-            || bytes[4] != 1 || bytes[5] != 0 || bytes[6] != 0 || bytes[7] != 0 || BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(28, 4)) != 0
+            || bytes[4] != 1 && (capabilities || bytes[4] != 2) || bytes[5] != 0 || bytes[6] != 0 || bytes[7] != 0 || BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(28, 4)) != 0
             || BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(24, 4)) != bytes.Length - HeaderBytes) throw Invalid("分析封包header无效。");
         Guid task = new(bytes.Slice(8, 16)); if (task == Guid.Empty) throw Invalid("分析任务身份为空。");
         var metadata = DecodeJson<WorkerAnalysisMetadata>(bytes[HeaderBytes..], MaximumMetadataBytes); ValidateMetadata(metadata, capabilities);
-        return new(task, metadata);
+        return new(task, metadata) { WithSpectrum = bytes[4] == 2 };
     }
     public static void ValidateMetadata(WorkerAnalysisMetadata metadata, bool capabilities)
     {
@@ -129,6 +134,9 @@ public static class WorkerAnalysisContract
 public sealed record WorkerAnalysisMetadata(string Profile, WorkerAnalysisAudioGrant? Audio, string FfmpegPath, string FfprobePath);
 public sealed record WorkerAnalysisAudioGrant(string Path, long Size, string Sha256,
     string AudioProfile = BackendAudioInputProfiles.Pcm16Wave);
-public sealed record WorkerAnalysisInput(Guid TaskId, WorkerAnalysisMetadata Metadata);
+public sealed record WorkerAnalysisInput(Guid TaskId, WorkerAnalysisMetadata Metadata)
+{
+    public bool WithSpectrum { get; init; }
+}
 public sealed record WorkerAnalysisCapabilitiesDto(bool GuardAvailable, bool ToolStartupVerified, string? FailureCode = null,
     string? EngineIdentity = null, string[]? AudioProfiles = null, string[]? SourceProfiles = null);

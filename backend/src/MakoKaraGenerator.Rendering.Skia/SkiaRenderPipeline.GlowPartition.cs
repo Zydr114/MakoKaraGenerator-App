@@ -15,8 +15,7 @@ public sealed partial class SkiaRenderPipeline
         ImageObjectState state, SceneColorPart part)
     {
         if (plan.Target is not ImageEffectTarget.Line || !plan.HasGlow) return null;
-        var steps = plan.Parts.Where(step => step.Part == part && step.Kind != ObjectPartKind.KnownEmpty)
-            .OrderBy(step => step.Order).ToArray();
+        var steps = plan.Parts.Where(step => step.Part == part && step.Kind != ObjectPartKind.KnownEmpty).ToArray();
         return steps.Length >= 2 ? new(this, request, plan, state, part, steps) : null;
     }
 

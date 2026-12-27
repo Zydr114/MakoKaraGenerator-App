@@ -40,8 +40,10 @@ public sealed class WorkerRuntimeExportIntegrationTests
         string candidate = temp.FilePath("font.mp4");
         ExportReportDto report = await executor.ExecuteAsync(snapshot,
             new("opaqueMp4", false, candidate, null, RuntimeSource: prepared.SourceBytes));
-        Assert.True(report.StrictlyVerified);
-        Assert.Equal(3, report.DecodedFrames);
+        Assert.True(report.IsVerified);
+        Assert.False(report.StrictlyVerified);
+        Assert.Null(report.DecodedFrames);
+        Assert.Equal(3, report.VerifiedPackets);
         Assert.Equal(WorkerProtocol.ComputeSha256(await File.ReadAllBytesAsync(candidate)), report.Sha256);
     }
 
@@ -69,7 +71,8 @@ public sealed class WorkerRuntimeExportIntegrationTests
         string candidate = temp.FilePath(format == "opaqueMp4" ? "fallback.mp4" : "fallback.mov");
         ExportReportDto report = await executor.ExecuteAsync(snapshot,
             new(format, false, candidate, null, RuntimeSource: prepared.SourceBytes));
-        Assert.True(report.StrictlyVerified);
+        Assert.True(report.IsVerified);
+        Assert.False(report.StrictlyVerified);
         Assert.Equal(3, report.FramesWritten);
         Assert.Equal(WorkerProtocol.ComputeSha256(await File.ReadAllBytesAsync(candidate)), report.Sha256);
         // 兜底只以结构化诊断出现，不再混进文字警告。
@@ -115,8 +118,10 @@ public sealed class WorkerRuntimeExportIntegrationTests
         Assert.Contains(profile, caps.SourceProfiles!);
         Assert.Equal(profile, ProjectSnapshotSourceProfile.Select(snapshot));
         var report = await executor.ExecuteAsync(snapshot, new(format, false, temp.FilePath(format == "opaqueMp4" ? "out.mp4" : "out.mov"), null));
-        Assert.True(report.StrictlyVerified);
-        Assert.Equal(3, report.DecodedFrames);
+        Assert.True(report.IsVerified);
+        Assert.False(report.StrictlyVerified);
+        Assert.Null(report.DecodedFrames);
+        Assert.Equal(3, report.VerifiedPackets);
         Assert.Equal(3, report.FramesWritten);
         Assert.Equal(format != "opaqueMp4", report.HasAlpha);
     }
@@ -163,7 +168,7 @@ public sealed class WorkerRuntimeExportIntegrationTests
         Assert.Contains(ProjectRuntimeInputCodec.Profile, (await executor.ProbeAsync()).SourceProfiles!);
         string candidate = temp.FilePath(format == "opaqueMp4" ? "candidate.mp4" : "candidate.mov");
         ExportReportDto report = await executor.ExecuteAsync(snapshot, new(format, false, candidate, null, RuntimeSource: source));
-        Assert.True(report.StrictlyVerified); Assert.Equal(3, report.DecodedFrames); Assert.Equal(3, report.FramesWritten);
+        Assert.True(report.IsVerified); Assert.False(report.StrictlyVerified); Assert.Null(report.DecodedFrames); Assert.Equal(3, report.VerifiedPackets); Assert.Equal(3, report.FramesWritten);
         Assert.Equal(WorkerProtocol.ComputeSha256(await File.ReadAllBytesAsync(candidate)), report.Sha256);
         using MemoryStream raw = new();
         await Cli.Wrap(TestMediaToolPaths.Ffmpeg).WithArguments(["-v", "error", "-i", candidate, "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"])

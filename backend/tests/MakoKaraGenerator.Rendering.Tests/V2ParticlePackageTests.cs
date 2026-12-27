@@ -333,7 +333,7 @@ public sealed class V2ParticlePackageTests
         byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new
         {
             packageVersion = 3, packageId = "makokara.m08.test-final-text", name = "M08 final text fixture", version = "2.0.0",
-            sdkVersion = "2.0.0", shaderProfile = "skia-ganesh-3.119.4-v2", requires = capabilities,
+            sdkVersion = "2.10.0", shaderProfile = "skia-ganesh-3.119.4-v2", requires = capabilities,
             lineExit = new { durationUs = 0 }, emitters = Array.Empty<object>(),
             files = new[] { new { path = "src/TextOffsets.cs", role = "csharp", sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) } },
             parameters = new[] { new { id = "amount", type = "number", label = "Amount", @default = 1, min = 0, max = 1 } },

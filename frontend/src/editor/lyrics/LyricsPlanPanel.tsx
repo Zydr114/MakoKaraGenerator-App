@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { LyricsImportOptions, LyricsImportPlan } from '../../protocol';
 import { client } from '../connection';
-import { chosen, encodingChoices, formatChoices, planErrorText, sourceChoices } from '../model/lyrics-import';
+import { AUTO, chosen, encodingChoices, formatChoices, planErrorText, sourceChoices } from '../model/lyrics-import';
 import { errorText } from '../session/editor-session';
 import { Select } from '../ui/fields';
 
@@ -32,52 +32,59 @@ export function planOptions(choices: PlanChoices): LyricsImportOptions {
  * 重新规划期间仍显示同一文件上一次的结果（改选用的下拉框不会消失），loading 为 true；换文件或关闭对话框时丢弃。
  */
 export function useLyricsPlan(file: File | null, choices: PlanChoices): LyricsPlanState {
-  const [assetId, setAssetId] = useState<string>();
-  const [uploadError, setUploadError] = useState<string>();
-  const [plan, setPlan] = useState<{ key: string; assetId: string; plan?: LyricsImportPlan; error?: string }>();
+  const [upload, setUpload] = useState<{ file: File; assetId?: string; error?: string }>();
+  const [result, setResult] = useState<{ file: File; assetId: string; options: LyricsImportOptions; plan?: LyricsImportPlan; error?: string }>();
   const { importer, encoding, source } = choices;
   const options = useMemo(() => planOptions({ importer, encoding, source }), [importer, encoding, source]);
 
   useEffect(() => {
-    setAssetId(undefined);
-    setUploadError(undefined);
-    setPlan(undefined);
+    setUpload(undefined);
+    setResult(undefined);
     if (!file) return;
-    let active = true;
-    client.assets.upload(file, { fileName: file.name }).then(
-      (asset) => active && setAssetId(asset.assetId),
-      (error: unknown) => active && setUploadError(`上传失败：${errorText(error)}`),
-    );
-    return () => {
-      active = false;
-    };
-  }, [file]);
-
-  const key = `${assetId}|${importer}|${encoding}|${source}`;
-  useEffect(() => {
-    if (!assetId) return;
     const abort = new AbortController();
-    client.assets.lyricsImportPlan({ assetId, ...(Object.keys(options).length ? { options } : {}) }, abort.signal).then(
-      (result) => !abort.signal.aborted && setPlan({ key, assetId, plan: result }),
-      (error: unknown) => !abort.signal.aborted && setPlan({ key, assetId, error: `识别失败：${errorText(error)}` }),
+    client.assets.upload(file, { fileName: file.name, signal: abort.signal }).then(
+      (asset) => !abort.signal.aborted && setUpload({ file, assetId: asset.assetId }),
+      (error: unknown) => !abort.signal.aborted && setUpload({ file, error: `上传失败：${errorText(error)}` }),
     );
     return () => abort.abort();
-  }, [assetId, options, key]);
+  }, [file]);
+
+  // 换文件的第一帧就隔离旧资源。选项用对象身份区分 A → B → A，不能复用第一次 A 的成功状态。
+  const current = upload?.file === file ? upload : undefined;
+  const assetId = current?.assetId;
+  useEffect(() => {
+    if (!file || !assetId) return;
+    const abort = new AbortController();
+    const request = { file, assetId, options };
+    client.assets.lyricsImportPlan({ assetId, ...(Object.keys(options).length ? { options } : {}) }, abort.signal).then(
+      (plan) => {
+        if (abort.signal.aborted) return;
+        if (plan.assetId !== assetId || (!plan.preparationError && options.sourceBranchId && plan.selectedSourceBranchId !== options.sourceBranchId)) {
+          setResult({ ...request, error: '识别结果与当前文件或来源不符，请重新选择文件。' });
+          return;
+        }
+        setResult({ ...request, plan });
+      },
+      (error: unknown) => !abort.signal.aborted && setResult({ ...request, error: `识别失败：${errorText(error)}` }),
+    );
+    return () => abort.abort();
+  }, [file, assetId, options]);
 
   if (!file) return { loading: false };
-  if (uploadError) return { loading: false, error: uploadError };
-  const current = assetId && plan?.assetId === assetId ? plan : undefined;
+  if (current?.error) return { loading: false, error: current.error };
+  const match = result?.file === file && result.assetId === assetId ? result : undefined;
+  const loading = match?.options !== options;
   return {
-    loading: plan?.key !== key,
+    loading,
     ...(assetId ? { assetId } : {}),
-    ...(current?.plan ? { plan: current.plan } : {}),
-    ...(current?.error ? { error: current.error } : {}),
+    ...(match?.plan ? { plan: match.plan } : {}),
+    ...(!loading && match?.error ? { error: match.error } : {}),
   };
 }
 
 /** 规划可以用来导入：识别成功、资源已上传，没有正在进行的重新识别。 */
 export function planReady(state: LyricsPlanState): boolean {
-  return !state.loading && !!state.assetId && !!state.plan && !planErrorText(state.plan);
+  return !state.loading && !state.error && !!state.assetId && state.plan?.assetId === state.assetId && !!state.plan.report && !planErrorText(state.plan);
 }
 
 /**
@@ -89,13 +96,18 @@ export function PlanChoiceFields(props: { plan: LyricsImportPlan | undefined; ch
   if (!plan) return null;
   const set = (patch: Partial<PlanChoices>) => props.onChange({ ...choices, ...patch });
   const disabled = !!props.disabled;
+  const unavailable = !!chosen(choices.source) && !plan.sourceBranches.some((b) => b.id === choices.source);
   return (
     <>
-      {plan.sourceBranches.length > 1 && !props.hideSource && (
+      {(plan.sourceBranches.length > 1 || unavailable) && !props.hideSource && (
         <Select
           label="导入哪个来源"
           value={chosen(choices.source) ?? plan.selectedSourceBranchId ?? plan.sourceBranches[0]!.id}
-          options={sourceChoices(plan)}
+          options={unavailable ? [
+            { value: choices.source, label: '原来源不可用，请重选', disabled: true },
+            { value: AUTO, label: '使用默认来源' },
+            ...sourceChoices(plan),
+          ] : sourceChoices(plan)}
           disabled={disabled}
           onChange={(source) => set({ source })}
         />

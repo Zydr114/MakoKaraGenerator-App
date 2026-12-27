@@ -124,7 +124,7 @@ export async function packV2Samples(output, names, overrides = {}) {
     const { source, root } = await packageRoot(name);
     let raw = await readFile(join(root, 'manifest.json'));
     const manifest = JSON.parse(raw.toString('utf8'));
-    if (manifest.packageVersion !== 3 || !String(manifest.sdkVersion).startsWith('2.')) fail(`${name} 不是 package3/SDK2`);
+    if (manifest.packageVersion !== 3 || !String(manifest.sdkVersion).startsWith('2.10.')) fail(`${name} 不是 package3/SDK2.10`);
     const parameterOverrides = {};
     for (const [id, value] of Object.entries(overrides)) {
       const parameter = manifest.parameters.find((item) => item.id === id);

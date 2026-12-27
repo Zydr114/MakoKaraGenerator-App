@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import type { OrchestrationProgram } from '../../protocol';
+import type { OrchestrationProgram, Revision } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
 import { clipCreateBlock, containersOf, defaultClipContainer, linesBetween, nodeName, roleText, type LineRange, type OrchestrationModel } from '../model/orchestration';
 import { formatTime } from '../model/time';
+import { Button } from '../ui/Button';
 import { Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { Note } from '../workspace/panel';
@@ -47,29 +48,31 @@ export function ClipRangeFields(props: { first: string; last: string; lines: rea
 export function NewClipDialog(props: {
   open: boolean;
   branchName: string;
+  revision: Revision;
   model: OrchestrationModel | undefined;
   program: OrchestrationProgram | undefined;
   lines: readonly EditorLine[];
-  /** 时间轴上选中的句子：预填范围。 */
+  /** 时间轴上选中的句子，只有连续选区才预填。 */
   range: LineRange | undefined;
   busy: boolean;
   /** 返回后端拒绝的原因；成功时返回 undefined，由调用方关闭对话框。 */
   onCreate: (clip: NewClip, range: { first: number; last: number }) => Promise<string | undefined>;
   onClose: () => void;
 }) {
-  const { model, program, lines } = props;
+  const { model, program, lines, revision, range } = props;
   const [first, setFirst] = useState('1');
   const [last, setLast] = useState('1');
   const [containerId, setContainerId] = useState('');
   const [name, setName] = useState('');
   const [error, setError] = useState<string | undefined>();
-  // 每次打开时重置：有选中的句子就预填它们（不连续时取首尾），目标选第一个不是默认容器的容器。在渲染时调整，不留一帧旧状态。
-  const [opened, setOpened] = useState(false);
-  if (props.open !== opened) {
-    setOpened(props.open);
+  // 用打开时的编排和选区校验范围，避免异步刷新后用旧句号选中另一段。
+  const [opened, setOpened] = useState<{ revision: Revision; program: typeof program; range: LineRange | undefined }>();
+  const disjoint = range && !range.contiguous ? range : undefined;
+  if (props.open !== !!opened) {
+    setOpened(props.open ? { revision, program, range } : undefined);
     if (props.open) {
-      setFirst(String(props.range?.first ?? 1));
-      setLast(String(props.range?.last ?? 1));
+      setFirst(disjoint ? '' : String(range?.first ?? 1));
+      setLast(disjoint ? '' : String(range?.last ?? 1));
       setContainerId((model && program && defaultClipContainer(model, program)) || '');
       setName('');
       setError(undefined);
@@ -80,11 +83,16 @@ export function NewClipDialog(props: {
   const a = parseLineNumber(first);
   const b = parseLineNumber(last);
   const lineIds = linesBetween(lines, a, b);
-  const block = !program
-    ? '这个来源还没有编排程序。'
-    : !lineIds
-      ? rangeInvalidText(lines.length)
-      : clipCreateBlock(program, lines, lineIds);
+  const stale = !!opened && (
+    opened.revision !== revision || opened.program !== program || opened.range?.count !== range?.count ||
+    opened.range?.lineIds.some((id, i) => range?.lineIds[i] !== id)
+  );
+  const block = (() => {
+    if (stale) return '工程或选区已变化，请重新打开新建片段，核对最新范围。';
+    if (!program) return '这个来源还没有编排程序。';
+    if (disjoint && !first && !last) return undefined;
+    return lineIds ? clipCreateBlock(program, lines, lineIds) : rangeInvalidText(lines.length);
+  })();
   const container = containers.find((n) => n.id === containerId);
 
   // 改了输入就去掉上一次后端拒绝的原因。
@@ -105,12 +113,29 @@ export function NewClipDialog(props: {
       open={props.open}
       headline={`新建片段 · ${props.branchName}`}
       submitText="创建片段"
-      submitDisabled={!!block || !container}
+      submitDisabled={!!block || !container || !lineIds}
       busy={props.busy}
       onSubmit={() => void submit()}
       onClose={props.onClose}
       className="orch-dialog new-clip"
     >
+      {disjoint && !stale && !lineIds && (
+        <div className="layout-alert">
+          <span>已选 {disjoint.count} 句，片段需要连续段。可手动填写起止句。</span>
+          <Button
+            variant="text"
+            size="sm"
+            isDisabled={props.busy}
+            onPress={() => {
+              setFirst(String(disjoint.first));
+              setLast(String(disjoint.last));
+              setError(undefined);
+            }}
+          >
+            扩展到第 {disjoint.first}–{disjoint.last} 句，含中间 {disjoint.last - disjoint.first + 1 - disjoint.count} 句
+          </Button>
+        </div>
+      )}
       <ClipRangeFields first={first} last={last} lines={lines} onFirst={edit(setFirst)} onLast={edit(setLast)} />
       {block && (
         <Note error className="new-clip-block">
@@ -125,9 +150,9 @@ export function NewClipDialog(props: {
       />
       <Note>
         {container && container.id === program?.defaultContainerId
-          ? '目标是默认容器：这几句仍在默认容器显示，但单独成一段。'
+          ? '这几句单独成段，仍在默认容器显示。'
           : '这几句改在目标容器里显示。'}
-        对话框里不能新建容器：要放进新容器，先在画面结构里新建，或用“快速布局…”。
+        需要新容器时，可在画面结构里新建或用“快速布局…”。
       </Note>
       <TextField label="名称" value={name} onChange={setName} placeholder="可以不填，显示为“片段 N”" onEnter={() => void submit()} />
       {error && (

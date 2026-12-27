@@ -100,17 +100,24 @@ public sealed class SvgRuntimePackageIntegrationTests
 
     [SkippableTheory]
     [Trait("Category", "GpuSmoke")]
-    [InlineData(false)] [InlineData(true)]
-    public async Task 生产整体Tint只乘一次且native失败属于真实作者并可恢复同会话(bool atlas)
+    [InlineData(false, 1.0, 1.0, 200, 255)]
+    [InlineData(true, 1.0, 1.0, 200, 255)]
+    [InlineData(false, 1.0, 0.5, 200, 128)]
+    [InlineData(true, 1.0, 0.5, 200, 128)]
+    [InlineData(false, 0.5, 0.5, 146, 128)]
+    [InlineData(true, 0.5, 0.5, 146, 128)]
+    public async Task 生产整体Tint只乘一次且native失败属于真实作者并可恢复同会话(
+        bool atlas, double red, double alpha, int expectedRed, int expectedAlpha)
     {
         Skip.If(!SvgRuntimePackageFixture.GpuRequested, SvgRuntimePackageFixture.GpuSkipReason);
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
         var package = SvgRuntimePackageFixture.Package("overlap", atlas);
-        var snapshot = SvgRuntimePackageFixture.Snapshot(package, new { alpha = .5, red = .5, failAtUs = SvgRuntimePackageFixture.FailureTimeUs });
+        var snapshot = SvgRuntimePackageFixture.Snapshot(package, new { alpha, red, failAtUs = SvgRuntimePackageFixture.FailureTimeUs });
         var factory = Factory(Compiler(temp.FilePath("cache")), videos);
         await using var session = await factory.CreateAsync(snapshot);
         using var before = await session.RenderAsync(SvgRuntimePackageFixture.Request(snapshot, 0));
-        foreach (double x in new[] { .15, .5, .85 }) PixelAt(before, 0, x, .5, 100, 100, 50, 128);
+        // #c86432 先转线性再乘 Tint，0.5 红系数编码回 sRGB 为 146。整体 alpha 在重叠区也只乘一次。
+        foreach (double x in new[] { .15, .5, .85 }) PixelAt(before, 0, x, .5, expectedRed, 100, 50, expectedAlpha);
         var error = await Assert.ThrowsAsync<EffectFailureException>(() => session.RenderAsync(SvgRuntimePackageFixture.Request(snapshot,
             SvgRuntimePackageFixture.FailureTimeUs)).AsTask());
         Assert.Equal("UnsupportedNativeOverlay", error.Code); Assert.Equal("RenderOverlays", error.Stage);

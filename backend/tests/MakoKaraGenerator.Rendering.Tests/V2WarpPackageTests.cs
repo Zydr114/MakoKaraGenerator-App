@@ -15,7 +15,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed class V2WarpPackageTests
+public sealed partial class V2WarpPackageTests
 {
     private const long TimeUs = 1_250_000;
     private static readonly string[] ParameterIds = ["target", "dx", "dy", "writes", "clear", "badDomain", "cells", "vary"];
@@ -368,7 +368,7 @@ public sealed class V2WarpPackageTests
         byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new
         {
             packageVersion = 3, packageId = "makokara.m09.test-warp-" + suffix, name = "M09 real Warp fixture", version = "2.0.0",
-            sdkVersion = "2.0.0", shaderProfile = "skia-ganesh-3.119.4-v2", requires = WarpCapabilities,
+            sdkVersion = "2.10.0", shaderProfile = "skia-ganesh-3.119.4-v2", requires = WarpCapabilities,
             lineExit = new { durationUs = 0 }, emitters = Array.Empty<object>(),
             files = new[] { new { path = "src/WarpEffect.cs", role = "csharp", sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) } },
             parameters = parameters.Select(value => new

@@ -32,7 +32,7 @@ public sealed class AcceptanceAuthorError : IPureKaraokeEffect, IPureVisualEffec
 }
 `;
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
-const manifest={packageVersion:3,sdkVersion:'2.0.0',shaderProfile:'skia-ganesh-3.119.4-v2',
+const manifest={packageVersion:3,sdkVersion:'2.10.0',shaderProfile:'skia-ganesh-3.119.4-v2',
   packageId:'acceptance.author-error',name:'Owned author Error acceptance',version:'2.0.0',
   files:[{path:'src/AcceptanceAuthorError.cs',role:'csharp',sha256:sha256(source)}],parameters:[],
   requires:[],lineExit:{durationUs:0},emitters:[],

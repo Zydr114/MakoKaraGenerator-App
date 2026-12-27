@@ -23,6 +23,7 @@ import {
   type EditableLyricLine,
   type EditableLyricToken,
   type LyricBranchSummary,
+  type MotionBlurSettings,
   type PerformersReadModel,
   type StyleExpressionEvaluateRequest,
   type StyleExpressionEvaluateResponse,
@@ -84,6 +85,22 @@ describe('冻结合同', () => {
   });
 });
 
+describe('工程快门合同（1.77.0）', () => {
+  const settings: MotionBlurSettings = { enabled: true, shutterAngle: 135.5, sampleCount: 8, samplePattern: 'Uniform' };
+  it('工程设置、编辑和导出共享严格四字段', () => {
+    expect(contract.validateNamed('CompositionDtoInput', { motionBlur: settings })).toEqual([]);
+    expect(contract.validateNamed('SetMotionBlurCommandDtoInput', { type: 'composition.setMotionBlur', motionBlur: settings })).toEqual([]);
+    expect(contract.validateNamed('MotionBlurSettingsDto', settings)).toEqual([]);
+    for (const value of [
+      { ...settings, shutterAngle: -1 }, { ...settings, shutterAngle: 361 }, { ...settings, sampleCount: 0 },
+      { ...settings, sampleCount: 1.5 }, { ...settings, sampleCount: 17 }, { ...settings, samplePattern: 'random' },
+      { ...settings, extra: 1 }, { enabled: false },
+    ]) {
+      expect(contract.validateNamed('MotionBlurSettingsDtoInput', value).length).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe('未唱辉光与样式属性路径合同（1.50.0）', () => {
   const glow = { color: { red: 80, green: 180, blue: 255, alpha: 255 }, opacity: 0.8, blurRadiusPx: 8, spreadPx: 2 };
 
@@ -138,7 +155,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
     expect([...JOB_STATES].sort()).toEqual([...job.state!.enum].sort());
   });
 
-  it('104 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
+  it('105 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
     const types = commandTypes('ProjectCommandDtoInput');
     const expected = [
       'lyrics.setTimeRange',
@@ -160,6 +177,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'composition.setCanvasSize',
       'composition.setFrameRate',
       'composition.setBackgroundColor',
+      'composition.setMotionBlur',
       'composition.setOutputDuration',
       'composition.useLyricsEnd',
       'composition.useAudioDuration',
@@ -247,7 +265,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.mergeClips',
     ] as const satisfies readonly ProjectCommandType[];
     expectTypeOf<(typeof expected)[number]>().toEqualTypeOf<ProjectCommandType>();
-    expect(types).toHaveLength(104);
+    expect(types).toHaveLength(105);
     expect(types.sort()).toEqual([...expected].sort());
   });
 

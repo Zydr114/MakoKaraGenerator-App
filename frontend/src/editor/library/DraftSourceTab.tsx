@@ -183,7 +183,6 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
             {shown && shown.labels.length > 0 ? `（${revisionLabelText(shown.labels)}）` : ''}
             {dirty ? '，有未保存的改动' : ''}
           </span>
-          <span className="spacer" />
           {active && model.replaceKind(active) === 'svg' && (
             <FileButton label="用文件替换…" accept=".svg,image/svg+xml" variant="text" size="sm" icon="upload_file" disabled={busy || !!state.replacing}
               onPick={(file) => void replace(active.path, file)} />

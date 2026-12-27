@@ -62,6 +62,7 @@ type BranchDragTarget =
     };
 
 interface BranchDrag {
+  validateTimeDrag?: (() => boolean) | undefined;
   pointerId: number;
   mode: 'edge' | 'shift';
   targets: BranchDragTarget[];
@@ -149,6 +150,7 @@ function BranchTrackRow(props: {
   snapMode: SnapMode;
   frameRate?: FrameRate | undefined;
   onsetsUs?: Float64Array | undefined;
+  validateTimeDrag?: (() => boolean) | undefined;
   onCommitBranchLine?: ((branchId: string, lineId: string, startUs: number, endUs: number) => void) | undefined;
   onCommitBranchTokens?: ((branchId: string, edits: BranchTokenEdit[]) => void) | undefined;
   onCommitBranchRuby?: ((branchId: string, edits: BranchRubyEdit[]) => void) | undefined;
@@ -468,7 +470,7 @@ function BranchTrackRow(props: {
       dragRef.current = null;
       const p = propsRef.current;
 
-      if (commit && drag.moved) {
+      if (commit && drag.moved && drag.currentUs !== drag.originUs && drag.validateTimeDrag?.() !== false) {
         if (drag.mode === 'shift' && drag.shiftLineId && drag.deltaUs !== 0) {
           p.onShiftBranchLine?.(p.track.branchId, drag.shiftLineId, drag.deltaUs);
         } else if (drag.mode === 'edge') {
@@ -516,6 +518,7 @@ function BranchTrackRow(props: {
     if (hit.kind === 'edge') {
       dragRef.current = {
         pointerId: e.pointerId,
+        validateTimeDrag: propsRef.current.validateTimeDrag,
         mode: 'edge',
         targets: hit.targets,
         startClientX: e.clientX,
@@ -527,6 +530,7 @@ function BranchTrackRow(props: {
     } else {
       dragRef.current = {
         pointerId: e.pointerId,
+        validateTimeDrag: propsRef.current.validateTimeDrag,
         mode: 'shift',
         targets: [],
         shiftLineId: hit.lineId,
@@ -670,6 +674,7 @@ export const BranchContextTracks = memo(function BranchContextTracks(props: {
   snapMode: SnapMode;
   frameRate?: FrameRate | undefined;
   onsetsUs?: Float64Array | undefined;
+  validateTimeDrag?: (() => boolean) | undefined;
   onCommitBranchLine?: ((branchId: string, lineId: string, startUs: number, endUs: number) => void) | undefined;
   onCommitBranchTokens?: ((branchId: string, edits: BranchTokenEdit[]) => void) | undefined;
   onCommitBranchRuby?: ((branchId: string, edits: BranchRubyEdit[]) => void) | undefined;
@@ -707,6 +712,7 @@ export const BranchContextTracks = memo(function BranchContextTracks(props: {
           snapMode={props.snapMode}
           frameRate={props.frameRate}
           onsetsUs={props.onsetsUs}
+          validateTimeDrag={props.validateTimeDrag}
           onCommitBranchLine={props.onCommitBranchLine}
           onCommitBranchTokens={props.onCommitBranchTokens}
           onCommitBranchRuby={props.onCommitBranchRuby}

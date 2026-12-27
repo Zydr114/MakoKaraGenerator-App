@@ -20,8 +20,9 @@ public sealed partial class SkiaRenderPipeline
         {
             // Trail.ItemCount is its actual point sum, other kinds their native
             // primitives. Native vector expansion and filters use svgWork too.
-            if (batch is not (DotBatch or SegmentBatch or TrailBatch or SpriteBatch or PathBatch or AtlasSpriteBatch))
-                throw new PreparedFrameException("UnsupportedOverlayBatch", "下层重绘只接受六类封闭批次。");
+            if (batch is not (DotBatch or SegmentBatch or TrailBatch or SpriteBatch or PathBatch or AtlasSpriteBatch
+                or Scripting.V2.DynamicVisualBatch or Scripting.V2.TextSurfaceBatch))
+                throw new PreparedFrameException("UnsupportedOverlayBatch", "下层重绘只接受封闭批次。");
             Charge(ref _replayBatches, 1, MaximumReplayBatches, "下层重绘批次");
             long count = batch.ItemCount;
             if (count < 0 || count > MaximumReplayItems - _replayItems)

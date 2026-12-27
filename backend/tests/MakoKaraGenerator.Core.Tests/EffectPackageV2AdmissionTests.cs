@@ -25,28 +25,44 @@ public sealed class EffectPackageV2AdmissionTests
         Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
             EffectPackageContents.Create(oldManifest, EffectPackageFixture.Inputs(files), V1Profile)).Code);
 
-        var current = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.1.7");
-        Assert.Equal("2.1.7", current.Profile.SdkVersion); Assert.True(EffectPackageProfiles.IsSupported(current.Profile));
+        var current = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.10.7");
+        Assert.Equal("2.10.7", current.Profile.SdkVersion); Assert.True(EffectPackageProfiles.IsSupported(current.Profile));
         Assert.Equal(600_000, current.LineExitDurationUs); Assert.Empty(current.Emitters);
         var definition = EffectPackageDefinition.Read(current);
         Assert.Equal(current.Requires, definition.Requires); Assert.Equal(current.LineExitDurationUs, definition.LineExitDurationUs);
         Assert.NotEqual(current.Revision, SdkV2PackageFixture.Contents().Revision);
 
-        var legacy = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.0.7");
-        Assert.True(EffectPackageProfiles.IsSupported(legacy.Profile));
-        Assert.DoesNotContain("image.graph.weight", EffectPackageProfiles.CapabilitiesFor(legacy.Profile));
         Assert.Contains("image.graph.weight", EffectPackageProfiles.CapabilitiesFor(current.Profile));
-        Assert.Equal("PackageCapabilityUnsupported", Assert.Throws<EffectPackageException>(() =>
-            SdkV2PackageFixture.Contents(manifest =>
-            {
-                manifest["sdkVersion"] = "2.0.7";
-                manifest["requires"]!.AsArray().Add("image.graph.weight");
-            })).Code);
+        Assert.Equal(EffectPackageProfiles.V2, Assert.Single(EffectPackageProfiles.SupportedV2Profiles));
+        Assert.Equal(EffectPackageProfiles.V2, EffectPackageProfiles.SelectSupported(current.Manifest.AsMemory()));
+    }
+
+    [Fact]
+    public void 历史次版本及其补丁在选择读取器和显式读取时均被拒绝()
+    {
+        var files = EffectPackageFixture.Files();
+        var manifest = SdkV2PackageFixture.Manifest(files);
+        for (int minor = 0; minor < 10; minor++)
+        foreach (int patch in new[] { 0, 7 })
+        {
+            string sdk = $"2.{minor}.{patch}";
+            manifest["sdkVersion"] = sdk;
+            var bytes = EffectPackageFixture.Bytes(manifest);
+            var old = EffectPackageProfiles.V2 with { SdkVersion = sdk };
+            Assert.False(EffectPackageProfiles.IsSupported(old));
+            Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
+                EffectPackageProfiles.CapabilitiesFor(old)).Code);
+            Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
+                EffectPackageContents.CreateSupported(bytes, EffectPackageFixture.Inputs(files))).Code);
+            foreach (var expected in new[] { old, EffectPackageProfiles.V2 })
+                Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
+                    EffectPackageContents.Create(bytes, EffectPackageFixture.Inputs(files), expected)).Code);
+        }
     }
 
     [Theory]
     [InlineData("sdkVersion", "3.0.0")]
-    [InlineData("sdkVersion", "2.2.0")]
+    [InlineData("sdkVersion", "2.11.0")]
     [InlineData("sdkVersion", "2.0")]
     [InlineData("sdkVersion", "2.00.0")]
     [InlineData("sdkVersion", "2.0.0-preview")]
@@ -139,7 +155,6 @@ public sealed class EffectPackageV2AdmissionTests
     [Theory]
     [InlineData("baseToken", "GeometryMapping")]
     [InlineData("baseToken", "ImageGraph")]
-    [InlineData("cluster", "StyleModulation")]
     [InlineData("cluster", "Overlay")]
     public void v2不授予基础字或簇未接通的输出类型(string target, string kind)
     {
@@ -151,6 +166,38 @@ public sealed class EffectPackageV2AdmissionTests
         Assert.Equal("PackageOutputTargetUnsupported", Assert.Throws<EffectPackageException>(() => EffectPackageDefinition.Read(package)).Code);
     }
 
+    [Theory]
+    [InlineData("cluster")]
+    [InlineData("line")]
+    public void 字簇与行透明度支持必需和可选授权(string target)
+    {
+        string capability = target + ".opacity";
+        var current = SdkV2PackageFixture.Contents(manifest =>
+        {
+            manifest["requires"]!.AsArray().Add(capability);
+            manifest["exports"]![0]!["outputs"]!.AsArray().Add(Output());
+        });
+        var controller = Assert.Single(EffectPackageDefinition.Read(current).Controllers);
+        Assert.Contains(controller.Outputs, item => item.Target == target && item.Kind == "StyleModulation");
+        var fallback = SdkV2PackageFixture.Contents(manifest =>
+        {
+            manifest["optionalRequires"] = new JsonArray(new JsonObject
+            {
+                ["capability"] = capability,
+                ["fallback"] = new JsonObject { ["kind"] = "authorBranch", ["outputs"] = new JsonArray("scale") },
+            });
+            manifest["exports"]![0]!["outputs"]!.AsArray().Add(Output());
+        });
+        var optional = Assert.Single(EffectPackageDefinition.Read(fallback).Controllers);
+        Assert.Contains(optional.Outputs, item => item.Id == "opacity");
+        Assert.Contains(capability, optional.Capabilities);
+        JsonObject Output() => new()
+        {
+            ["id"] = "opacity", ["kind"] = "StyleModulation", ["target"] = target,
+            ["requires"] = new JsonArray(capability), ["dependsOn"] = new JsonArray(),
+        };
+    }
+
     [Fact]
     public void 分派前仍执行清单预算取消与重复身份门禁()
     {
@@ -159,7 +206,7 @@ public sealed class EffectPackageV2AdmissionTests
             manifest, EffectPackageFixture.Inputs(files), new() { MaximumFileBytes = 1 })).Code);
         using var canceled = new CancellationTokenSource(); canceled.Cancel();
         Assert.Throws<OperationCanceledException>(() => EffectPackageContents.CreateSupported(manifest, EffectPackageFixture.Inputs(files), cancellationToken: canceled.Token));
-        string duplicate = Encoding.UTF8.GetString(manifest).Replace("\"sdkVersion\":\"2.1.0\"", "\"sdkVersion\":\"2.1.0\",\"sdkVersion\":\"2.1.0\"", StringComparison.Ordinal);
+        string duplicate = Encoding.UTF8.GetString(manifest).Replace("\"sdkVersion\":", "\"sdkVersion\":null,\"sdkVersion\":", StringComparison.Ordinal);
         Assert.Equal("PackageJsonDuplicateKey", Assert.Throws<EffectPackageException>(() => EffectPackageContents.CreateSupported(
             Encoding.UTF8.GetBytes(duplicate), EffectPackageFixture.Inputs(files))).Code);
     }

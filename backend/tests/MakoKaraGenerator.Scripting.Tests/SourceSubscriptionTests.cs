@@ -78,6 +78,10 @@ public sealed class SourceSubscriptionTests
         Assert.Single(timeline.Events.OfType<TokenStarted>(), selected.Matches);
         var visible = Assert.Single(timeline.Events.OfType<ElementVisible>(), selected.Matches);
         Assert.Equal(ruby.Id, visible.Element.NodeId);
+        Assert.Equal(ruby.RubyId, Assert.Single(selected.SubscribedRuby()).Id);
+        var lineOnly = ResolvedSourceSubscription.Create(timeline, new EffectBinding.Node(ruby.ParentId!.Value, false),
+            new SourceSubscription.BoundSources());
+        Assert.Empty(lineOnly.SubscribedRuby());
         Assert.Single(timeline.Events.OfType<BindingEntered>(), selected.Matches);
     }
 

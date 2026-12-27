@@ -6,6 +6,19 @@ namespace MakoKaraGenerator.Application.Editing;
 /// <remarks>由工作区所有者同步调用；文本解析、非法草稿、输入法与客户端会话由适配层管理。</remarks>
 public static class ProjectSettingsEditUseCase
 {
+    /// <summary>验证原快门参数后原子提交，保留画布和其余合成设置。</summary>
+    public static ProjectSettingsEditResult SetMotionBlur(ProjectWorkspace workspace, ProjectMotionBlurEditRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(request);
+        if (CheckWorkspace(workspace, request.ExpectedWorkspace, request.ExpectedWorkspaceGeneration) is { } error)
+            return Reject(workspace.Project, error);
+        Project source = workspace.Project;
+        if (source.Composition.MotionBlur != request.ExpectedMotionBlur) return Reject(source, ProjectSettingsEditErrorCode.TargetStale);
+        if (request.MotionBlur is not { IsValid: true }) return Reject(source, ProjectSettingsEditErrorCode.InvalidMotionBlur);
+        return Submit(workspace, source, CompositionEditor.SetMotionBlur(source, request.MotionBlur), "composition.motion-blur");
+    }
+
     /// <summary>以原宽高组验证后一次设置正整数画布，奇数尺寸保持合法编辑语义。</summary>
     /// <param name="workspace">当前工作区。</param>
     /// <param name="request">工作区身份、完整宽高原值组及新值。</param>

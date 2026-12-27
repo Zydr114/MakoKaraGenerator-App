@@ -17,11 +17,14 @@ export interface AnalysisRunOptions {
   expectedBranchId?: string;
   /** 校验预期工程修订号；与当前 session.latestRevision / state.linesRevision 不一致时立即中止。 */
   expectedRevision?: Revision;
+  /** 仅在首批真正发送前检查预览输入，后续批次沿用本次操作的修订链。 */
+  canStart?: () => boolean;
 }
 
 export class AnalysisRun {
   readonly branch: string;
   private rev: Revision;
+  private canStart: (() => boolean) | undefined;
   readonly lines: EditorLine[];
   readonly timedLines: EditorLine[];
   readonly allLines: EditorLine[];
@@ -31,6 +34,7 @@ export class AnalysisRun {
     const state = session.state;
     this.branch = state.branchId;
     this.rev = session.latestRevision;
+    this.canStart = options?.canStart;
     if (options?.expectedBranchId && options.expectedBranchId !== state.branchId) {
       throw new Error('目标来源已切换，请重新分析。');
     }
@@ -67,8 +71,11 @@ export class AnalysisRun {
     if (!edits.length) return 0;
     if (!this.current()) throw new Error('分析期间工程已变化，请重新分析。');
     const options: CommandOptions = {
-      guard: rev => this.session.state.branchId === this.branch && rev === this.rev,
-      onReceipt: res => { if (res.previousRevision === this.rev) this.rev = res.projectRevision; },
+      guard: rev => this.session.state.branchId === this.branch && rev === this.rev && (this.canStart?.() ?? true),
+      onReceipt: res => {
+        this.canStart = undefined;
+        if (res.previousRevision === this.rev) this.rev = res.projectRevision;
+      },
     };
     const { applied } = await this.session.applyEdits(edits, { ...options, ...(batchSize ? { batchSize } : {}) });
     await this.session.refresh();

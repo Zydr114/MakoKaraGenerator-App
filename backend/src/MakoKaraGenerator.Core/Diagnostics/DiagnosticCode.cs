@@ -171,4 +171,7 @@ public enum DiagnosticCode
 
     /// <summary>歌词引用已删除的演唱者。</summary>
     MissingPerformer = 59,
+
+    /// <summary>工程级快门设置不完整或超出支持范围。</summary>
+    InvalidMotionBlur = 60,
 }

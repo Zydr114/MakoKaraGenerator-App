@@ -201,6 +201,61 @@ public sealed class FfmpegCommandLineTests
         Assert.Equal((maxBytes + 64L * 1024L).ToString(System.Globalization.CultureInfo.InvariantCulture), list[index + 1]);
     }
 
+    [Fact]
+    public void NV12输入使用_nv12_且VAAPI跳过软件格式转换()
+    {
+        string[] swArgs = [.. FfmpegCommandLine.BuildVideoEncoding(CreateRequest() with
+        {
+            InputPixelFormat = MakoKaraGenerator.Rendering.PixelFormat.Nv12,
+        })];
+        int swInput = Array.IndexOf(swArgs, "pipe:0");
+        int swPixFmt = Array.IndexOf(swArgs, "-pix_fmt");
+        Assert.True(swPixFmt >= 0 && swPixFmt < swInput);
+        Assert.Equal("nv12", swArgs[swPixFmt + 1]);
+
+        string[] vaapiArgs = [.. FfmpegCommandLine.BuildVideoEncoding(CreateRequest() with
+        {
+            InputPixelFormat = MakoKaraGenerator.Rendering.PixelFormat.Nv12,
+            VideoEncoder = ExportVideoEncoder.Vaapi,
+            VaapiDevicePath = "/dev/dri/renderD128",
+        })];
+        int vfIndex = Array.IndexOf(vaapiArgs, "-vf");
+        Assert.True(vfIndex >= 0);
+        Assert.Equal("hwupload", vaapiArgs[vfIndex + 1]);
+        Assert.DoesNotContain("format=nv12,hwupload", vaapiArgs);
+    }
+
+    [Fact]
+    public void 零拷贝音轨封装参数使用视频流复制并保留音频策略()
+    {
+        VideoEncodingRequest copyRequest = CreateRequest() with
+        {
+            AudioPath = "song.aac",
+            AudioPlan = AudioEncodingPlan.Decide("aac"),
+            MaximumOutputBytes = 1024 * 1024,
+        };
+        string[] copyArgs = [.. FfmpegCommandLine.BuildAudioRemux(copyRequest, "video_only.mp4")];
+        Assert.Equal("copy", copyArgs[Array.IndexOf(copyArgs, "-c:v") + 1]);
+        Assert.Equal("copy", copyArgs[Array.IndexOf(copyArgs, "-c:a") + 1]);
+        Assert.Contains("video_only.mp4", copyArgs);
+        Assert.Contains("song.aac", copyArgs);
+        Assert.Contains("+faststart", copyArgs);
+        Assert.Contains("-fs", copyArgs);
+
+        VideoEncodingRequest transcodeRequest = CreateRequest() with
+        {
+            AudioPath = "song.wav",
+            AudioPlan = AudioEncodingPlan.Decide("pcm_s16le"),
+            AudioInputFormat = "wav",
+            NormalizeAudioDuration = true,
+        };
+        string[] transcodeArgs = [.. FfmpegCommandLine.BuildAudioRemux(transcodeRequest, "video_only.mp4")];
+        Assert.Equal("copy", transcodeArgs[Array.IndexOf(transcodeArgs, "-c:v") + 1]);
+        Assert.Equal("aac", transcodeArgs[Array.IndexOf(transcodeArgs, "-c:a") + 1]);
+        Assert.Contains("apad", transcodeArgs);
+        Assert.Contains("wav", transcodeArgs);
+    }
+
     private static VideoEncodingRequest CreateRequest(
         ExportQuality quality = ExportQuality.Standard,
         bool overwrite = true) => new()

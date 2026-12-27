@@ -40,15 +40,17 @@
   height: 18px;
   color: var(--on-surface-variant);
 }
-.srcpick[data-hovered],
-.srcpick[data-pressed] {
+.srcpick[data-hovered] {
   background-image: var(--hover);
+}
+.srcpick[data-pressed] {
+  background-image: var(--press);
 }
 .srcpick[data-focus-visible] {
   box-shadow: var(--focus-ring);
 }
 .srcpick[data-disabled] {
-  opacity: 0.38;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 
@@ -131,8 +133,8 @@
   color: var(--on-surface-variant);
   cursor: pointer;
 }
-.ll-performer:hover, .ll-performer:focus-visible { background: var(--surface-high); border-color: var(--outline-variant); }
-.ll-performer:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.ll-performer:hover { background-image: var(--hover); border-color: var(--outline-variant); }
+.ll-performer:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--outline-variant); }
 .ll-performer > span:not(.performer-dots) { font-size: var(--fs-title); line-height: 1; }
 .bulk-bar { flex-wrap: wrap; }
 .editing-list .bulk-bar { background: var(--surface-low); color: var(--on-surface-variant); }
@@ -190,6 +192,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ll-progress {
+  margin-inline-end: 6px;
+  font-weight: var(--fw-semibold);
+}
 .ll-time {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -229,11 +235,12 @@
 
 .lp-foot {
   flex: none;
-  height: 36px;
+  min-height: 36px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-  padding: 0 var(--space-4);
+  gap: var(--space-0-5) var(--space-2-5);
+  padding: var(--space-1-5) var(--space-3);
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
@@ -266,7 +273,8 @@
 
 /* ———— 紧凑时间输入框与弹窗（由 LyricsStageCanvas 底栏与 LyricsToolbar 共用） ———— */
 .tb-time {
-  width: 92px;
+  width: 116px;
+  font-variant-numeric: tabular-nums;
 }
 .tb-time .field {
   background: var(--panel);
@@ -418,10 +426,10 @@
   background-image: var(--hover);
 }
 .native-select:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 .native-select:disabled {
-  opacity: 0.38;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 .native-select option {
@@ -652,10 +660,10 @@
   font-weight: var(--fw-medium);
   line-height: 1.3;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dur-base) ease, color var(--dur-base) ease, border-color var(--dur-base) ease;
 }
 .report-wrap-btn:hover {
-  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  background-image: var(--hover);
   color: var(--on-surface);
 }
 .report-wrap-btn.active {
@@ -664,8 +672,8 @@
   color: var(--on-secondary-container);
 }
 .report-wrap-btn:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .issue-list,
 .source-view {
@@ -711,7 +719,7 @@
   color: var(--on-secondary-container);
 }
 .issue-item:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 .severity-icon {
   flex: none;
@@ -815,7 +823,7 @@
   color: var(--outline);
   background: var(--surface-low);
   border-right: 1px solid color-mix(in srgb, var(--outline-variant) 45%, transparent);
-  box-shadow: var(--shadow-edge);
+  box-shadow: var(--shadow-sticky-strong);
   font-variant-numeric: tabular-nums;
   user-select: none;
 }
@@ -870,6 +878,16 @@
 /* 导入与粘贴 */
 .import-replace {
   margin: calc(var(--space-1-5) * -1) 0 0;
+  overflow-wrap: anywhere;
+}
+.import-dialog .dfoot .btn.filled {
+  min-width: 0;
+  flex-shrink: 1;
+  height: auto;
+  min-height: var(--control);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-normal);
 }
 .paste-text textarea {
   font-family: var(--font-ja);

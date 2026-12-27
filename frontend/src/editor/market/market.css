@@ -154,8 +154,8 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 40px var(--space-4) var(--space-3-5);
-  background: linear-gradient(transparent, var(--media-scrim));
-  color: var(--media-ink);
+  background: linear-gradient(transparent, var(--media-scrim-strong));
+  color: var(--on-media);
 }
 
 .market-hero-caption {
@@ -175,7 +175,7 @@
 
 .market-hero-caption span {
   font-size: var(--fs-sm);
-  color: var(--media-ink-muted);
+  color: var(--on-media-muted);
 }
 
 .market-hero-controls {
@@ -187,13 +187,13 @@
 
 .market-hero-controls .icon-btn,
 .market-hero-controls .btn {
-  color: var(--media-ink);
-  background: var(--media-btn-bg);
+  color: var(--on-media);
+  background: var(--on-media-surface);
 }
 
 .market-hero-controls .icon-btn[data-hovered],
 .market-hero-controls .btn[data-hovered] {
-  background: var(--media-btn-bg-hover);
+  background: var(--on-media-surface-hover);
 }
 
 .market-hero-detail-btn {
@@ -211,12 +211,12 @@
 }
 
 .market-hero-detail-btn:hover {
-  filter: brightness(1.06);
+  background-image: var(--hover);
 }
 
 .market-hero-detail-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--media-focus-base), 0 0 0 4px var(--tertiary);
+  box-shadow: var(--media-focus-ring);
 }
 
 .market-hero-info {
@@ -471,8 +471,8 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--media-scrim-soft);
-  color: var(--media-ink);
+  background: var(--media-scrim-play);
+  color: var(--on-media);
 }
 
 .market-card-play .ic {
@@ -1158,7 +1158,7 @@
 
 .market-detail-specs-toggle:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 
 .market-detail-specs-toggle .ic {

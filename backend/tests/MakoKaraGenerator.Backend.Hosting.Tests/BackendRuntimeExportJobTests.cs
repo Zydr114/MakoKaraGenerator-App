@@ -13,6 +13,27 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class BackendRuntimeExportJobTests
 {
+    [Fact]
+    public async Task 固定媒体导出单次快门覆盖进入任务哈希与私有快照并保留原工程()
+    {
+        await using Fixture f = await Fixture.Create(runtime: true, kind: BackgroundKind.Image);
+        var before = f.Session.Workspace.Project;
+        var custom = new MotionBlurSettingsDto(true, 225, 6, "Uniform");
+        var started = await f.Registry.StartExportAsync("client", f.SessionId,
+            new("0", IncludeAudio: false, Metadata: f.Meta(), MotionBlur: custom));
+        Assert.True(started.Accepted, started.Error?.Message);
+        var job = started.Response!;
+        var call = await f.Executor.Next();
+        var effective = ProjectRuntimeInputCodec.Decode(call.EncodedImage).Snapshot;
+        Assert.Equal(new MotionBlurSettings { Enabled = true, ShutterAngle = 225, SampleCount = 6 }, effective.Composition.MotionBlur);
+        Assert.Equal(custom, job.ExportInput!.MotionBlur);
+        Assert.Equal(ProjectRuntimeInputCodec.ComputeFixedSourceSha256(effective), job.Input!.SourceSha256);
+        Assert.NotEqual(ProjectRuntimeInputCodec.ComputeFixedSourceSha256(ProjectSnapshot.FromProject(before)), job.Input.SourceSha256);
+        call.Release.TrySetResult(Pass());
+        Assert.Equal("succeeded", (await f.Terminal(job.JobId)).State);
+        Assert.Same(before, f.Session.Workspace.Project);
+    }
+
     [Theory]
     [InlineData(BackgroundKind.Image)]
     [InlineData(BackgroundKind.Video)]

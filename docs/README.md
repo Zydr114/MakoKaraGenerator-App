@@ -2,7 +2,7 @@
 
 本目录面向参与 **MakoKaraGenerator-App** 研发与维护的开发者，提供从系统全局架构、子系统深度设计、HTTP API 合同到 `.mkfx` 特效 SDK 的完整技术参考。
 
-> **当前代码基线**：产品版本 `v0.126.0` · 工程 Schema `v38` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.75.0`（116 路径、131 显式方法、104 种工程命令）。
+> **当前代码基线**：产品版本 `v0.126.0` · 工程 Schema `v39` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.77.0`（116 路径、131 显式方法、105 种工程命令）。
 
 ---
 
@@ -26,7 +26,7 @@
 - **桌面连续预览流**：[桌面连续预览流 v1 合同与架构](architecture/gpu-preview-stream-v1.md) — `/api/v1/gpu-preview-streams` 身份授权、`dma-buf` / `shm` 传输协商、三槽帧生命周期、硬预算与故障隔离（Quarantine）。
 - **可编程特效引擎（SDK v2）**：
   - [MKFX SDK v2 实现地图](architecture/mkfx-sdk-v2.md) — 从 `.mkfx` 安装包、Roslyn 编译与纯度分析到 `Declare → Evaluate → EvaluateVisuals` 帧合成与像素落盘的维护者导览。
-  - [脚本 SDK v2 完整 API 参考](style-reference/script-sdk-v2.md) — 面向特效作者与维护者的公开 API 与规模边界参考。
+  - [SDK v2 作者参考](style-reference/README.md) · [章节目录](style-reference/script-sdk-v2.md) · [类型与成员签名](style-reference/08-api-signature-index.md) · [规模与诊断](style-reference/07-limits-and-diagnostics.md)
 - **性能基线与演进规划**：
   - [歌词切分与注音优化计划（纯词典与可选 CTC 音频辅助）](plan/lyrics-phonetics.md)
   - [Electron 歌词打轴性能基线与优化建议](lyrics-timing-baseline.md)

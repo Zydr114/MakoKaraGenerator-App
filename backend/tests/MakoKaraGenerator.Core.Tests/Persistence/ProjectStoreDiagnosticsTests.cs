@@ -24,6 +24,7 @@ public sealed class ProjectStoreDiagnosticsTests : IDisposable
             "canvasHeight": 1080,
             "frameRate": { "numerator": 30, "denominator": 1 },
             "backgroundColor": "#000000FF",
+            "motionBlur": { "enabled": false, "shutterAngle": 180, "sampleCount": 8, "samplePattern": "Uniform" },
             "outputDurationUs": 5000000
           }
         }

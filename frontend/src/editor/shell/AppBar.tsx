@@ -159,7 +159,11 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
         {EDIT_PAGES.map((p) => {
           const on = props.page === p.value;
           return (
-            <AriaButton key={p.value} className={cls('page-tab', on && 'on')} aria-current={on ? 'page' : false} onPress={() => props.onPage(p.value)}>
+            <AriaButton key={p.value} className={cls('page-tab', on && 'on')} data-page={p.value}
+              aria-current={on ? 'page' : false} onPress={() => {
+                if (on && p.value === 'lyrics') document.getElementById('lyrics-stage')?.focus({ preventScroll: true });
+                props.onPage(p.value);
+              }}>
               <Icon name={p.icon} filled={on} />
               <span className="page-label">{p.label}</span>
             </AriaButton>
@@ -179,9 +183,11 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
       <Button aria-label="保存工程" isDisabled={busy || summary.isReadOnly} onPress={() => void run(() => props.onSave())}>
         保存
       </Button>
-      <Button variant="filled" icon="movie" onPress={() => props.onPage('export')}>
-        导出视频
-      </Button>
+      <Tooltip label="先检查歌词和输出设置，不会开始导出。">
+        <Button variant="filled" icon="movie" onPress={() => props.onPage('export')}>
+          导出视频
+        </Button>
+      </Tooltip>
       <LyricsExportDialog session={session} open={lyricsExportOpen} onClose={() => setLyricsExportOpen(false)} />
     </header>
   );

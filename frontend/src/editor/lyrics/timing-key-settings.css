@@ -1,0 +1,5 @@
+.timing-key-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3-5) var(--space-4);
+}

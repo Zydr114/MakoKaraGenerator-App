@@ -5,6 +5,14 @@ namespace MakoKaraGenerator.Scripting.Execution;
 internal sealed class FrameSession(FrameEffectHost host) : IEvaluatedFrameSource, IEvaluatedFrameInspectionSource
 {
     /// <inheritdoc/>
+    public System.Collections.Immutable.ImmutableArray<long> CutTimesUs { get; } = host.CutTimesUs;
+    /// <inheritdoc/>
+    public IDisposable BeginExposure()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return host.BeginExposure();
+    }
+    /// <inheritdoc/>
     public System.Collections.Immutable.ImmutableArray<RenderEffectInstanceInfo> DescribeEffects() => host.DescribeEffects();
     private readonly SemaphoreSlim _serial = new(1, 1);
     private bool _disposed, _poisoned;
@@ -27,8 +35,10 @@ internal sealed class FrameSession(FrameEffectHost host) : IEvaluatedFrameSource
                     _poisoned = false;
                 }
                 RuntimeDiagnosticBuffer diagnostics = new(host.Diagnostics.Snapshot());
-                PreparedRenderFrame result = host.Evaluate(timeUs, outputMode, target, diagnostics, cancellationToken);
-                result = host.PreparePureVisuals(result, diagnostics, cancellationToken);
+                var replacements = new FrameEffectHost.ReplacementTransaction();
+                PreparedRenderFrame result = host.Evaluate(timeUs, outputMode, target, diagnostics, cancellationToken,
+                    replacements: replacements);
+                result = host.PreparePureVisuals(result, diagnostics, replacements, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 return result;
             }

@@ -252,7 +252,8 @@ describe('设计令牌静态门禁', () => {
       '--border-thin',
       '--border-strong',
       '--dur-fast',
-      '--dur-normal',
+      '--dur-base',
+      '--dur-slow',
       '--ease-standard',
       // 既有语义变量向后兼容
       '--gap',
@@ -263,6 +264,8 @@ describe('设计令牌静态门禁', () => {
       '--radius-tag',
       '--radius-dialog',
       '--focus-ring',
+      '--focus-ring-inset',
+      '--disabled-opacity',
     ];
 
     const missing = requiredTokens.filter((token) => !declared.has(token));

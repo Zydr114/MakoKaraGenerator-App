@@ -104,8 +104,8 @@ async function openPopover({ roster = performers, scopes = [lineScope], lyrics =
   mounted = { root, container };
   await act(async () => {
     root.render(strip ? <PerformerStrip state={state} session={session as unknown as EditorSession}
-      scopes={scopes} onUndo={vi.fn()} /> : <PerformersPopover state={state} session={session as unknown as EditorSession} scopes={scopes}
-      entry={null} closeEntry={vi.fn()} onUndo={vi.fn()} />);
+      scopes={scopes} /> : <PerformersPopover state={state} session={session as unknown as EditorSession} scopes={scopes}
+      entry={null} closeEntry={vi.fn()} />);
   });
   if (strip) return { dialog: container, state, command };
   await click(button(container, `演唱者 ${roster.length}`));

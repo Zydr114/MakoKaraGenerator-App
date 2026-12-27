@@ -75,7 +75,7 @@ public sealed class EffectPackageContents
     /// <summary>已验证的固定发射器声明；能力在执行器开通前明确拒绝。</summary>
     public ImmutableArray<EffectEmitterDefinition> Emitters { get; }
 
-    /// <summary>按明确 v1／v2 身份分派后验证完整闭包，不将未知 SDK 回退为旧执行器。</summary>
+    /// <summary>先校验包身份，再验证完整闭包。</summary>
     public static EffectPackageContents CreateSupported(ReadOnlyMemory<byte> manifest,
         IEnumerable<KeyValuePair<string, ReadOnlyMemory<byte>>> files, EffectPackageContentBudget? budget = null,
         CancellationToken cancellationToken = default)
@@ -106,7 +106,7 @@ public sealed class EffectPackageContents
             if (versionValue.ValueKind != JsonValueKind.Number || !versionValue.TryGetInt32(out int candidateVersion))
                 throw Error("PackageProfileMismatch", "manifest.json", "包版本、SDK 或 shader profile 与明确支持值不一致。");
             var candidate = new EffectPackageProfile(candidateVersion, Text(root, "sdkVersion", "manifest.json"), Text(root, "shaderProfile", "manifest.json"));
-            if (!EffectPackageProfiles.Compatible(candidate, expected))
+            if (!EffectPackageProfiles.IsSupported(candidate))
                 throw Error("PackageProfileMismatch", "manifest.json", "包版本、SDK 或 shader profile 与明确支持值不一致。");
         }
         Keys(root, "manifest.json",
@@ -116,13 +116,13 @@ public sealed class EffectPackageContents
             || !root.GetProperty("packageVersion").TryGetInt32(out int packageVersion))
             throw Error("PackageProfileMismatch", "manifest.json", "包版本、SDK 或 shader profile 与明确支持值不一致。");
         var actual = new EffectPackageProfile(packageVersion, Text(root, "sdkVersion", "manifest.json"), Text(root, "shaderProfile", "manifest.json"));
-        if (!EffectPackageProfiles.Compatible(actual, expected))
+        if (!EffectPackageProfiles.IsSupported(actual))
             throw Error("PackageProfileMismatch", "manifest.json", "包版本、SDK 或 shader profile 与明确支持值不一致。");
         ImmutableArray<string> requires = EffectPackageJson.Strings(root.GetProperty("requires"), "manifest.json.requires");
         foreach (string capability in requires)
-            if (!EffectPackageProfiles.CapabilitiesFor(actual).Contains(capability))
+            if (!EffectPackageProfiles.SupportedV2Capabilities.Contains(capability))
                 throw Error("PackageCapabilityUnsupported", "manifest.json.requires", "声明的 SDK 次版本不支持必须能力：" + capability);
-        var optionalRequires = EffectOptionalRequirement.Read(root, actual, requires, cancellationToken);
+        var optionalRequires = EffectOptionalRequirement.Read(root, requires, cancellationToken);
         var exit = root.GetProperty("lineExit"); Keys(exit, "manifest.json.lineExit", ["durationUs"]);
         if (exit.GetProperty("durationUs").ValueKind != JsonValueKind.Number
             || !exit.GetProperty("durationUs").TryGetInt64(out long lineExitDurationUs) || lineExitDurationUs is < 0 or > 3_000_000)

@@ -18,16 +18,24 @@ public sealed partial class PreparedRenderFrame
     /// <summary>将 v2 基础字／真实字簇输出附加到已完成的父层级与字族计划；校验后才发布。</summary>
     public PreparedRenderFrame WithTextPartitions(ImmutableArray<BaseTokenTransform> baseTransforms,
         ImmutableArray<BaseTokenStyle> baseStyles, ImmutableArray<TextClusterTransform> clusterTransforms,
-        ImmutableArray<PreparedBaseMaterialBinding> materialBindings = default)
+        ImmutableArray<PreparedBaseMaterialBinding> materialBindings = default,
+        bool deferDerivedProjections = false)
     {
         if (baseTransforms.IsDefault || baseStyles.IsDefault || clusterTransforms.IsDefault)
             throw new PreparedFrameException("InvalidPreparedTextPartition", "文字分区输出需要明确不可变集合。");
         if (materialBindings.IsDefault) materialBindings = [];
         if (baseTransforms.IsEmpty && baseStyles.IsEmpty && clusterTransforms.IsEmpty && materialBindings.IsEmpty) return this;
-        var tokens = HierarchyScene.TokenGeometries.ToDictionary(static item => item.BaseOnly);
-        var clusters = HierarchyScene.TokenGeometries.SelectMany(static item => item.Clusters)
-            .DistinctBy(static item => item.Target).ToDictionary(static item => item.Target);
-        HashSet<BaseTokenTarget> seen = [];
+        var tokens = new Dictionary<BaseTokenTarget, TokenGeometrySample>(HierarchyScene.TokenGeometries.Length);
+        foreach (var item in HierarchyScene.TokenGeometries) tokens[item.BaseOnly] = item;
+        Dictionary<TextClusterTarget, TextClusterGeometrySample>? clusters = null;
+        if (!clusterTransforms.IsEmpty)
+        {
+            clusters = [];
+            foreach (var item in HierarchyScene.TokenGeometries)
+                foreach (var cluster in item.Clusters)
+                    clusters.TryAdd(cluster.Target, cluster);
+        }
+        HashSet<BaseTokenTarget> seen = new(baseTransforms.Length);
         foreach (var output in baseTransforms)
         {
             if (output is null || output.Target is null || !seen.Add(output.Target) || !tokens.TryGetValue(output.Target, out var token))
@@ -62,43 +70,72 @@ public sealed partial class PreparedRenderFrame
             catch (PreparedFrameException error) { throw PartitionError(error.Code, error.Message, error.TextTarget ?? textTarget); }
         }
         var validatedMaterials = ResolveBaseMaterials(baseStyles, appearances.ToImmutable(), materialBindings);
-        HashSet<TextClusterTarget> seenClusters = [];
-        foreach (var output in clusterTransforms)
+        if (!clusterTransforms.IsEmpty)
         {
-            if (output is null || output.Target is null || !seenClusters.Add(output.Target) || !clusters.TryGetValue(output.Target, out var cluster))
-                throw PartitionError("InvalidPreparedClusterTarget", "字簇变换需要唯一真实整形单元。",
-                    output?.Target is { } target ? new TextTarget.Cluster(target) : null);
-            TextTarget textTarget = new TextTarget.Cluster(output.Target);
-            Independent(cluster.Geometry, textTarget); Matrix(output.LocalMatrix, textTarget);
-        }
-        var families = TokenTransforms.ToDictionary(static item => item.Target, static item => item.LocalMatrix);
-        var bases = baseTransforms.ToDictionary(static item => item.Target, static item => item.LocalMatrix);
-        var clusterMatrices = clusterTransforms.ToDictionary(static item => item.Target, static item => item.LocalMatrix);
-        var final = HierarchyScene.TokenGeometries.Select(Project).ToImmutableArray();
-        var playback = PlaybackProjection.Create(Snapshot, HierarchyScene, final);
-        if (playback.IsAvailable)
-            playback = new([.. playback.Cursors.Select(cursor =>
+            HashSet<TextClusterTarget> seenClusters = new(clusterTransforms.Length);
+            foreach (var output in clusterTransforms)
             {
-                if (cursor.Identity.TokenId is not { } id) return cursor;
-                var token = final.Single(item => item.WithRuby.TokenId == id && item.WithRuby.BindingId == cursor.Identity.BindingId);
-                double x = cursor.Path.At(cursor.Progress, CursorAnchorMode.Baseline).X;
-                var cluster = token.Clusters.Where(static item => item.Target.RubyId is null && item.OwnerTokens.Length == 1)
-                    .FirstOrDefault(item => x >= item.Geometry.AdvanceBounds.Left && x < item.Geometry.AdvanceBounds.Right);
-                return cluster is null ? cursor : cursor with { WorldMatrix = cluster.Geometry.BaseWorldMatrix };
-            })]);
+                if (output is null || output.Target is null || !seenClusters.Add(output.Target) || !clusters!.TryGetValue(output.Target, out var cluster))
+                    throw PartitionError("InvalidPreparedClusterTarget", "字簇变换需要唯一真实整形单元。",
+                        output?.Target is { } target ? new TextTarget.Cluster(target) : null);
+                TextTarget textTarget = new TextTarget.Cluster(output.Target);
+                Independent(cluster.Geometry, textTarget); Matrix(output.LocalMatrix, textTarget);
+            }
+        }
+        var families = new Dictionary<TokenFamilyTarget, Affine2>(TokenTransforms.Length);
+        foreach (var item in TokenTransforms) families[item.Target] = item.LocalMatrix;
+        var bases = new Dictionary<BaseTokenTarget, Affine2>(baseTransforms.Length);
+        foreach (var item in baseTransforms) bases[item.Target] = item.LocalMatrix;
+        var clusterMatrices = new Dictionary<TextClusterTarget, Affine2>(clusterTransforms.Length);
+        foreach (var item in clusterTransforms) clusterMatrices[item.Target] = item.LocalMatrix;
+        var existingFinalByTarget = new Dictionary<TokenFamilyTarget, TokenGeometrySample>(FinalGeometry.Length);
+        foreach (var item in FinalGeometry) existingFinalByTarget[item.WithRuby] = item;
+
+        var final = HierarchyScene.TokenGeometries.Select(Project).ToImmutableArray();
+        PlaybackFrame playback;
+        ImmutableArray<GroupGeometrySample> groupGeometry;
+        if (deferDerivedProjections)
+        {
+            playback = PlaybackFrame.Unavailable;
+            groupGeometry = HierarchyScene.GroupGeometries;
+        }
+        else
+        {
+            playback = PlaybackProjection.Create(Snapshot, HierarchyScene, final);
+            if (playback.IsAvailable)
+            {
+                var finalByTarget = new Dictionary<TokenFamilyTarget, TokenGeometrySample>(final.Length);
+                foreach (var item in final) finalByTarget[item.WithRuby] = item;
+                playback = new([.. playback.Cursors.Select(cursor =>
+                {
+                    if (cursor.Identity.TokenId is not { } id) return cursor;
+                    var token = finalByTarget[new(id, cursor.Identity.BindingId)];
+                    double x = cursor.Path.At(cursor.Progress, CursorAnchorMode.Baseline).X;
+                    var cluster = token.Clusters.Where(static item => item.Target.RubyId is null && item.OwnerTokens.Length == 1)
+                        .FirstOrDefault(item => x >= item.Geometry.AdvanceBounds.Left && x < item.Geometry.AdvanceBounds.Right);
+                    return cluster is null ? cursor : cursor with { WorldMatrix = cluster.Geometry.BaseWorldMatrix };
+                })]);
+            }
+            groupGeometry = GroupInkProjection.Create(HierarchyScene, final, FinalMarkGeometry);
+        }
         return new(this, OverlayBatches, DiagnosticSnapshot, VisualBudget)
         {
             BaseTransforms = baseTransforms, BaseStyles = baseStyles, ClusterTransforms = clusterTransforms,
             BaseDrawingStyles = drawing.ToImmutable(), BaseAppearances = appearances.ToImmutable(), BaseMaterials = validatedMaterials,
             FinalGeometry = final, Playback = playback,
-            FinalGroupGeometry = GroupInkProjection.Create(HierarchyScene, final, FinalMarkGeometry),
+            FinalGroupGeometry = groupGeometry,
         };
 
         TokenGeometrySample Project(TokenGeometrySample token)
         {
-            if (!bases.ContainsKey(token.BaseOnly) && !drawing.ContainsKey(token.BaseOnly)
-                && !token.Clusters.Any(cluster => clusterMatrices.ContainsKey(cluster.Target)))
-                return FinalGeometry.Single(item => item.WithRuby == token.WithRuby);
+            bool clusterAffected = false;
+            if (clusterMatrices.Count > 0)
+            {
+                foreach (var cluster in token.Clusters)
+                    if (clusterMatrices.ContainsKey(cluster.Target)) { clusterAffected = true; break; }
+            }
+            if (!bases.ContainsKey(token.BaseOnly) && !drawing.ContainsKey(token.BaseOnly) && !clusterAffected)
+                return existingFinalByTarget[token.WithRuby];
             var family = families.GetValueOrDefault(token.WithRuby, Affine2.Identity);
             var basic = bases.GetValueOrDefault(token.BaseOnly, Affine2.Identity);
             var familyWorld = token.BaseGeometry.BaseWorldMatrix.Compose(family);

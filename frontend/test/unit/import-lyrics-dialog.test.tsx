@@ -132,6 +132,10 @@ describe('导入歌词文件', () => {
     const next = () => act(async () => document.querySelector<HTMLButtonElement>('.new-project-dialog .dfoot .filled')!.click());
     await act(async () => root.render(<NewProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />));
     const intro = document.querySelector('.new-project-dialog')?.textContent;
+    expect(intro).toContain('拖入音频文件');
+    expect(intro).toContain('拖入歌词文件');
+    expect(document.querySelector('button[aria-label="选择音频"]')).not.toBeNull();
+    expect(document.querySelector('button[aria-label="选择歌词"]')).not.toBeNull();
     await chooseFile('first.txt', '选择歌词');
     await next();
     expect(field('拆分歌词元素').querySelector('.select-value')?.textContent).toContain('混合（推荐）');

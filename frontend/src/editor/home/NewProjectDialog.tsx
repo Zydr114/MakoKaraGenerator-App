@@ -202,7 +202,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             accept={AUDIO_FILE_ACCEPT}
             file={audio}
             detail={formatBytes(audio?.size)}
-            emptyText="不选：之后可以在工程设置里选择"
+            emptyText="拖入音频文件，也可稍后在工程设置中添加"
             rejectText={(file) => `“${file.name}”不是音频文件。`}
             onChange={setAudio}
           />
@@ -212,7 +212,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             accept={LYRICS_FILE_ACCEPT}
             file={lyricsFile}
             detail={formatBytes(lyricsFile?.size)}
-            emptyText="不选：之后可以在歌词页导入"
+            emptyText="拖入歌词文件，也可稍后粘贴或导入"
             rejectText={(file) => `“${file.name}”不是可识别的歌词文本文件。`}
             onChange={chooseLyrics}
           />

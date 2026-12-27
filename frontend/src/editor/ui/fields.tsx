@@ -484,7 +484,8 @@ export function FileBox(props: {
         ) : (
           <span className="filebox-text filebox-empty">{props.emptyText}</span>
         )}
-        <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => input.current?.click()}>
+        <Button variant="ghost" size="sm" aria-label={`${props.file ? '更换' : '选择'}${props.label}`}
+          isDisabled={disabled} onPress={() => input.current?.click()}>
           {props.file ? '更换' : '选择…'}
         </Button>
         {props.file && <IconButton icon="close" size="sm" label={`移除${props.label}`} isDisabled={disabled} onPress={() => pick(null)} />}

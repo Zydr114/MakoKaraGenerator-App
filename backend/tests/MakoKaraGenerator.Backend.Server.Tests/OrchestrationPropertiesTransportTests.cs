@@ -57,11 +57,20 @@ public sealed class OrchestrationPropertiesTransportTests : PreviewTransportTest
         await Send(new SetOrchestrationProgramAnimationPolicyCommandDto("primary", "Static"));
         Assert.Equal("Static", (await Model()).Programs.Single(p => p.BranchId == "primary").AnimationPolicy);
         await Send(new SetOrchestrationProgramAnimationPolicyCommandDto("primary", null));
+        var paragraphs = new ProjectOrchestrationParagraphsDto("5000000", "1500000");
+        var configured = await Send(new SetOrchestrationParagraphsCommandDto("primary", paragraphs));
+        Assert.Equal(new OrchestrationPropertiesCommandResultDto("setParagraphs", null, "primary", true), configured.PropertiesResult);
+        Assert.Equal(paragraphs, (await Model()).Programs.Single(p => p.BranchId == "primary").Paragraphs);
+        await Send(new SetOrchestrationParagraphsCommandDto("primary", null));
+        var cleared = await f.Http.GetFromJsonAsync<JsonElement>(path + "/orchestration?expectedRevision=" + revision, Json);
+        var primary = cleared.GetProperty("programs").EnumerateArray().Single(p => p.GetProperty("branchId").GetString() == "primary");
+        Assert.Equal(JsonValueKind.Null, primary.GetProperty("paragraphs").ValueKind);
+        await Send(new ProjectCommandDto("history.undo"));
         await Send(new BasicLayoutCommandDto("primary", "KaraokeDouble", null, "HTTP two", ["left", "right"], "selected", "retained", false));
         var layoutModel = await Model(); string container = layoutModel.Programs.Single(p => p.BranchId == "primary").DefaultContainerId;
         var original = layoutModel.Nodes.Single(n => n.Id == container).Layout!;
         var animation = new ProjectOrchestrationSlotAnimationDto("TimeAfterPreviousStart", .4, "10000", "20000", 2,
-            "ReplacePrevious", "Immediate");
+            "ReplacePrevious", "UntilSlotReplacement");
         var changed = await Send(new SetOrchestrationSlotAnimationCommandDto(container, animation));
         Assert.True(changed.Changed);
         Assert.Equal(animation, (await Model()).Nodes.Single(n => n.Id == container).Layout!.SlotAnimation);
@@ -70,6 +79,7 @@ public sealed class OrchestrationPropertiesTransportTests : PreviewTransportTest
         Assert.False(noop.Changed); Assert.True(noop.CanRedo);
         await Send(new ProjectCommandDto("history.redo"));
         var final = await Model();
+        Assert.Equal(paragraphs, final.Programs.Single(p => p.BranchId == "primary").Paragraphs);
         Assert.Equal(animation, final.Nodes.Single(n => n.Id == container).Layout!.SlotAnimation);
         Assert.Equal(original.SlotIds, final.Nodes.Single(n => n.Id == container).Layout!.SlotIds);
         Assert.Equal("PresentationInvalid", (await Reject(new SetOrchestrationSlotAnimationCommandDto(container, null), HttpStatusCode.UnprocessableEntity)).FailureCode);
@@ -91,7 +101,7 @@ public sealed class OrchestrationPropertiesTransportTests : PreviewTransportTest
         Assert.Equal(JsonSerializer.Serialize(final.Nodes, Json), JsonSerializer.Serialize(persisted.Nodes, Json));
         Assert.Equal(JsonSerializer.Serialize(final.Programs, Json), JsonSerializer.Serialize(persisted.Programs, Json));
         var capabilities = (await f.Http.GetFromJsonAsync<BackendCapabilitiesResponse>("/api/v1/capabilities", Json))!;
-        foreach (string command in new[] { "setNodeGeometry", "setLayoutSettings", "setSlotAnimation", "setProgramAnimationPolicy" })
+        foreach (string command in new[] { "setNodeGeometry", "setLayoutSettings", "setSlotAnimation", "setProgramAnimationPolicy", "setParagraphs" })
             Assert.Contains("project-sessions.commands.orchestration." + command, capabilities.Features);
     }
 
@@ -100,6 +110,13 @@ public sealed class OrchestrationPropertiesTransportTests : PreviewTransportTest
     [InlineData("{\"type\":\"orchestration.setLayoutSettings\",\"containerId\":\"x\",\"safeArea\":{\"left\":0,\"top\":0,\"right\":1,\"bottom\":1,\"right\":1},\"maxWidthRatio\":0.9}")]
     [InlineData("{\"type\":\"orchestration.setProgramAnimationPolicy\",\"branchId\":\"primary\",\"animationPolicy\":\"1\"}")]
     [InlineData("{\"type\":\"orchestration.setProgramAnimationPolicy\",\"branchId\":\"primary\"}")]
+    [InlineData("""{"type":"orchestration.setParagraphs","branchId":"primary"}""")]
+    [InlineData("""{"type":"orchestration.setParagraphs","branchId":"primary","paragraphs":{"gapThresholdUs":"01"}}""")]
+    [InlineData("""{"type":"orchestration.setParagraphs","branchId":"primary","paragraphs":{"gapThresholdUs":"00","leadUs":"0"}}""")]
+    [InlineData("""{"type":"orchestration.setParagraphs","branchId":"primary","paragraphs":{"gapThresholdUs":"1","leadUs":0}}""")]
+    [InlineData("""{"type":"orchestration.setParagraphs","branchId":"primary","paragraphs":{"gapThresholdUs":"1","leadUs":"-1"}}""")]
+    [InlineData("""{"type":"orchestration.setParagraphs","branchId":"primary","paragraphs":{"gapThresholdUs":"1","leadUs":"0","leadUs":"0"}}""")]
+    [InlineData("""{"type":"orchestration.setParagraphs","branchId":"primary","paragraphs":{"gapThresholdUs":"1","leadUs":"0","other":"0"}}""")]
     [InlineData("{\"type\":\"orchestration.setSlotAnimation\",\"containerId\":\"x\",\"slotAnimation\":{}}")]
     [InlineData("{\"type\":\"orchestration.setNodeGeometry\",\"nodeId\":\"x\",\"placement\":null,\"referenceRect\":{\"widthRatio\":1,\"heightRatio\":1}}")]
     public async Task 真实HTTP基础编排属性严格形状拒绝且历史修订不变(string raw)

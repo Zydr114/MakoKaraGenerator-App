@@ -175,6 +175,7 @@ internal static partial class ServerEndpoints
                 "project-sessions.commands.orchestration.setLayoutSettings",
                 "project-sessions.commands.orchestration.setSlotAnimation",
                 "project-sessions.commands.orchestration.setProgramAnimationPolicy",
+                "project-sessions.commands.orchestration.setParagraphs",
                 "project-sessions.commands.orchestration.previewBasicLayout", "project-sessions.commands.orchestration.applyBasicLayout",
                 "project-sessions.commands.orchestration.setNode", "project-sessions.commands.orchestration.reparent",
                 "project-sessions.commands.orchestration.createNode", "project-sessions.commands.orchestration.copySubtree",

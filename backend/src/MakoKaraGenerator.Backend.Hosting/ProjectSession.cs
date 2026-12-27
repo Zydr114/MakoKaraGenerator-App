@@ -383,6 +383,7 @@ public sealed partial class ProjectSession
                 case "orchestration.setLayoutSettings":
                 case "orchestration.setSlotAnimation":
                 case "orchestration.setProgramAnimationPolicy":
+                case "orchestration.setParagraphs":
                     TryPrepareOrchestrationProperties(before, request.Command, out after, out propertiesResult, out BackendErrorResponse? propertiesError);
                     if (propertiesError is not null) return Finish(ProjectCommandExecutionResult.Rejected(propertiesError));
                     if (!ReferenceEquals(before, after))

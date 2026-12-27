@@ -26,11 +26,13 @@ public sealed partial class ProjectSession
             {
                 string? recognized = BasicLayoutOperation.Recognize(presentation, program.DefaultContainerId)?.ToString();
                 budget.Item(); budget.Text(program.Id, program.BranchId, program.RootContainerId, program.DefaultContainerId, recognized);
+                if (program.Paragraphs is not null) budget.Item();
                 ProjectOrchestrationClipDto[] clips = [.. program.Clips.Select(clip => ProjectClip(clip, budget))];
                 return new ProjectOrchestrationProgramDto(program.Id, program.BranchId, program.RootContainerId,
                     program.DefaultContainerId, program.AnimationPolicy?.ToString(),
                     recognized, clips, [.. program.LeadIns.Select(cue => ProjectLeadIn(project, program, cue, budget))],
-                    ProjectGenerationSettings(program.LeadInGeneration, budget), ProjectLeadInStyle(program.LeadInStyle, budget));
+                    ProjectGenerationSettings(program.LeadInGeneration, budget), ProjectLeadInStyle(program.LeadInStyle, budget),
+                    ProjectParagraphs(program.Paragraphs));
             })];
             budget.Item();
             return BoundedReadModel(new ProjectOrchestrationResponse(ProjectSessionId, revision, nodes, programs));

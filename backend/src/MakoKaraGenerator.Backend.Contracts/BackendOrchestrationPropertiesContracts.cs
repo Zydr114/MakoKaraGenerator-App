@@ -20,6 +20,13 @@ public sealed record SetOrchestrationSlotAnimationCommandDto(string? ContainerId
 public sealed record SetOrchestrationProgramAnimationPolicyCommandDto(string? BranchId,
     string? AnimationPolicy) : ProjectCommandDto("orchestration.setProgramAnimationPolicy");
 
+/// <summary>按来源设置自动分段规则。显式 null 关闭自动分段，保留所有手动片段。</summary>
+public sealed record SetOrchestrationParagraphsCommandDto(string? BranchId,
+    ProjectOrchestrationParagraphsDto? Paragraphs) : ProjectCommandDto("orchestration.setParagraphs");
+
+/// <summary>自动分段的正停唱间隔和非负段首提前量，均为十进制 Int64 微秒字符串。</summary>
+public sealed record ProjectOrchestrationParagraphsDto(string GapThresholdUs, string LeadUs);
+
 /// <summary>完整槽位调度参数；微秒使用非负十进制字符串，不保存槽位位置。</summary>
 public sealed record ProjectOrchestrationSlotAnimationDto(string RevealMode, double RevealProgress,
     string RevealDelayUs, string RevealLeadUs, int MaxVisibleLines, string ConflictPolicy, string RetentionPolicy);

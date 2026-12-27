@@ -155,4 +155,5 @@ public sealed record ProjectOrchestrationProgramDto(string Id, string BranchId, 
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecognizedLayoutPreset = null,
     ProjectOrchestrationClipDto[]? Clips = null, ProjectOrchestrationLeadInDto[]? LeadIns = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LeadInGenerationSettingsDto? LeadInGeneration = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LeadInStyleSpecDto? LeadInStyle = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LeadInStyleSpecDto? LeadInStyle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] ProjectOrchestrationParagraphsDto? Paragraphs = null);

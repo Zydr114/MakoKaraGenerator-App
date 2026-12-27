@@ -91,6 +91,7 @@ public sealed partial class ProjectSession
         SetOrchestrationLayoutSettingsCommandDto => command.Type == "orchestration.setLayoutSettings",
         SetOrchestrationSlotAnimationCommandDto => command.Type == "orchestration.setSlotAnimation",
         SetOrchestrationProgramAnimationPolicyCommandDto => command.Type == "orchestration.setProgramAnimationPolicy",
+        SetOrchestrationParagraphsCommandDto => command.Type == "orchestration.setParagraphs",
         SetOrchestrationNodeCommandDto => command.Type == "orchestration.setNode",
         CreateOrchestrationNodeCommandDto => command.Type == "orchestration.createNode",
         CopyOrchestrationSubtreeCommandDto => command.Type == "orchestration.copySubtree",
@@ -240,7 +241,8 @@ public sealed partial class ProjectSession
         {
             SetOrchestrationLayoutKindCommandDto => CanonicalLayoutAndLineAnimationCommand(command),
             SetOrchestrationNodeGeometryCommandDto or SetOrchestrationLayoutSettingsCommandDto
-                or SetOrchestrationSlotAnimationCommandDto or SetOrchestrationProgramAnimationPolicyCommandDto => CanonicalOrchestrationPropertiesCommand(command),
+                or SetOrchestrationSlotAnimationCommandDto or SetOrchestrationProgramAnimationPolicyCommandDto
+                or SetOrchestrationParagraphsCommandDto => CanonicalOrchestrationPropertiesCommand(command),
             ApplyPresetApplicationCommandDto or UpdatePresetApplicationCommandDto or SetPresetApplicationEnabledCommandDto or RemovePresetApplicationCommandDto
                 or PatchRecipeOverrideCommandDto or RestoreRecipeOverrideCommandDto or ForkPresetToTargetsCommandDto => ClonePresetApplicationCommand(command),
             ReorderPerformersCommandDto r => r with { PerformerIds = r.PerformerIds?.ToArray()! },

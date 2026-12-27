@@ -366,13 +366,16 @@ interface LineLike {
 /** 只在明确请求时跳到选中段第一句有时间的歌词内，避开句间空隙。 */
 export function selectedLineFrame(
   lines: readonly (LineLike & { status?: string })[], selected: readonly string[], durationUs: number,
-): { number: number; timeUs: number } | undefined {
+): { firstNumber: number; number: number; timeUs: number } | undefined {
   const ids = new Set(selected);
+  let firstNumber: number | undefined;
   for (const [index, line] of lines.entries()) {
-    if (!ids.has(line.id) || line.status === 'invalid' || line.startUs === undefined || line.endUs === undefined) continue;
+    if (!ids.has(line.id)) continue;
+    firstNumber ??= index + 1;
+    if (line.status === 'invalid' || line.startUs === undefined || line.endUs === undefined) continue;
     const start = Math.max(0, line.startUs);
     const end = Math.min(durationUs, line.endUs);
-    if (end > start) return { number: index + 1, timeUs: start + Math.floor((end - start) / 2) };
+    if (end > start) return { firstNumber, number: index + 1, timeUs: start + Math.floor((end - start) / 2) };
   }
   return undefined;
 }

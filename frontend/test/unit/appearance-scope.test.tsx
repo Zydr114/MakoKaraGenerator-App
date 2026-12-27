@@ -22,9 +22,11 @@ it('多选只按需定位到轨道顺序中首个有效时间，播放中或跨�
   const render = (selection: typeof lines) => act(() => root.render(
     <LocateSelectedLines targets={selection.map(lineTarget)} state={session.state as unknown as EditorState} audio={audio} onLocate={onLocate} />));
   try {
-    render([lines[3]!, lines[0]!, lines[2]!]);
+    render([lines[3]!, lines[2]!]);
     const button = host.querySelector('button')!;
-    expect(button.textContent).toBe('定位第 3 句');
+    expect(button.textContent).toBe('跳到选区首句 · 第 3 句');
+    render([lines[3]!, lines[0]!, lines[2]!]);
+    expect(button.textContent).toBe('跳到第 3 句 · 首句无法预览');
     expect(onLocate).not.toHaveBeenCalled();
     act(() => button.click());
     expect(onLocate).toHaveBeenCalledWith(2300);

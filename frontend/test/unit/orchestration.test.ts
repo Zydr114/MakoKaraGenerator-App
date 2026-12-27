@@ -675,8 +675,8 @@ describe('片段与范围（G19）', () => {
   const single = LAYOUT_PRESETS[0]!;
 
   it('看选中段定位第一句可预览的句中，不取整段中点或选择范围以外的歌词', () => {
-    expect(selectedLineFrame(LINES, ['l5', 'l2', 'l4'], 6_000_000)).toEqual({ number: 2, timeUs: 2_500_000 });
-    expect(selectedLineFrame(LINES, ['l3', 'l4'], 4_500_000)).toEqual({ number: 4, timeUs: 4_250_000 });
+    expect(selectedLineFrame(LINES, ['l5', 'l2', 'l4'], 6_000_000)).toEqual({ firstNumber: 2, number: 2, timeUs: 2_500_000 });
+    expect(selectedLineFrame(LINES, ['l3', 'l4'], 4_500_000)).toEqual({ firstNumber: 3, number: 4, timeUs: 4_250_000 });
     expect(selectedLineFrame(LINES, ['l3', 'l4'], 2_000_000)).toBeUndefined();
     expect(selectedLineFrame(LINES, ['deleted'], 6_000_000)).toBeUndefined();
     expect(selectedLineFrame([{ ...LINES[0]!, status: 'invalid' }], ['l1'], 6_000_000)).toBeUndefined();

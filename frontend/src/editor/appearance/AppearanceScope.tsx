@@ -36,7 +36,9 @@ export function LocateSelectedLines({ targets, state, audio, onLocate }: Pick<Sc
   return <Button variant="tonal" size="sm" icon="my_location" isDisabled={playing || state.syncing}
     aria-description="跳到选区中第一句有时间的歌词，保留全部选中项"
     onPress={() => { if (!audio.playing) onLocate(frame.timeUs); }}>
-    定位第 {frame.number} 句
+    {frame.firstNumber === frame.number
+      ? `跳到选区首句 · 第 ${frame.number} 句`
+      : `跳到第 ${frame.number} 句 · 首句无法预览`}
   </Button>;
 }
 

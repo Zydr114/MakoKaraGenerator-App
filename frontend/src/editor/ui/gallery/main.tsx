@@ -20,9 +20,7 @@ import { Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, SubmenuTrigger
 import { Tabs } from '../Tabs';
 import { Tooltip } from '../Tooltip';
 import { logoIcon } from '../../theme/logo/logo';
-import '../../theme/tokens.css';
-import '../../theme/base.css';
-import './gallery.css';
+import '../../theme/gallery.css';
 
 const params = new URLSearchParams(location.search);
 const theme = installTheme();
@@ -120,7 +118,7 @@ function Gallery() {
             { value: 'dark', label: '深色' },
           ]}
         />
-        <CommitField label="主题色" labelPlacement="none" size="sm" value={state.seed} onCommit={(seed) => theme.set({ seed })} style={{ width: 100 }} />
+        <CommitField label="主题色" labelPlacement="none" size="sm" value={state.seed} onCommit={(seed) => theme.set({ seed })} className="g-seed" />
         <Switch label="鲜艳" checked={state.vivid} onChange={(vivid) => theme.set({ vivid })} />
       </header>
 

@@ -5,7 +5,6 @@ import type { ReactNode } from 'react';
 import { Tab, TabList, TabPanel, Tabs as AriaTabs } from 'react-aria-components';
 import { cls } from './cls';
 import { Icon, type IconName } from './Icon';
-import './controls.css';
 
 export interface TabOption<T extends string> {
   value: T;

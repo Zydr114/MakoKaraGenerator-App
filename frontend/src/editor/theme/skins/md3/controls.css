@@ -1,12 +1,4 @@
-/* 控件（界面改版 §2.4）：尺寸与颜色按设计稿 desk-stage.html。状态用 React Aria 的 data-* 属性。 */
-
-.ic {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  display: inline-block;
-  vertical-align: middle;
-}
+/* 按钮、表单、菜单、选择控件与进度指示器的MD3 外观。 */
 
 .muted {
   color: var(--on-surface-variant);
@@ -20,9 +12,7 @@
 .tnum {
   font-variant-numeric: tabular-nums;
 }
-/* 控件下面或段落里的一句说明；提示与错误的文字色 */
 .hint {
-  margin: 8px 0 0;
   font-size: var(--fs-sm);
   line-height: var(--lh-normal);
   color: var(--on-surface-variant);
@@ -33,35 +23,18 @@
 .notice-error {
   color: var(--error);
 }
-.spacer {
-  flex: 1;
-}
 .vsep {
-  width: 1px;
-  height: 20px;
-  flex: none;
-  margin: 0 4px;
   background: var(--outline-variant);
 }
 
 /* ———— 按钮 ———— */
 .btn {
-  position: relative;
-  height: var(--control);
-  padding: 0 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex: none;
-  border-radius: 999px;
+  border-radius: var(--radius-button);
   border: 1px solid var(--control-border);
   background-color: transparent;
   color: var(--on-surface-variant);
   font: var(--fw-medium) var(--fs) / 1 var(--font);
-  white-space: nowrap;
   text-decoration: none;
-  cursor: pointer;
   outline: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -76,19 +49,7 @@
 }
 .btn[data-disabled] {
   opacity: var(--disabled-opacity);
-  cursor: default;
   background-image: none;
-}
-.btn[data-pending] {
-  cursor: progress;
-}
-.btn .ic {
-  width: 18px;
-  height: 18px;
-  margin-left: -3px;
-}
-.btn .ic.trail {
-  margin: 0 -4px 0 0;
 }
 .btn.filled {
   background-color: var(--primary);
@@ -102,12 +63,10 @@
 }
 .btn.text {
   border-color: transparent;
-  padding: 0 10px;
   color: var(--primary);
 }
 .btn.ghost {
   border-color: transparent;
-  padding: 0 10px;
 }
 .btn.danger.filled {
   background-color: var(--error);
@@ -117,47 +76,16 @@
   color: var(--error);
 }
 .btn.sm {
-  height: var(--control-sm);
-  padding: 0 12px;
   font-size: var(--fs-sm);
 }
-.btn.sm.text,
-.btn.sm.ghost {
-  padding: 0 8px;
-}
-.btn.sm .ic {
-  width: 16px;
-  height: 16px;
-}
 .btn.lg {
-  height: 40px;
-  padding: 0 20px;
   font-size: var(--fs-lg);
 }
 .btn.icon {
-  width: var(--control);
-  padding: 0;
   border-color: transparent;
 }
 .btn.icon.outlined {
   border-color: var(--control-border);
-}
-.btn.icon .ic {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-}
-.btn.icon.sm {
-  width: var(--control-sm);
-}
-.btn.icon.sm .ic {
-  width: 18px;
-  height: 18px;
-}
-.btn.icon.lg {
-  width: 40px;
-  height: 40px;
-  padding: 0;
 }
 .btn.icon[data-selected] {
   background-color: var(--sel);
@@ -169,43 +97,20 @@
 }
 
 /* ———— 输入框 ———— */
-.tf {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
 .tf > .lbl {
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
-}
-.tf.side {
-  display: grid;
-  grid-template-columns: var(--label-w, 64px) minmax(0, 1fr);
-  align-items: center;
-  gap: 4px 8px;
 }
 .tf.side > .lbl {
   font-size: var(--fs-sm);
   font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
 }
-.tf.side > .help {
-  grid-column: 2;
-}
-/* 框内标签：标签在框里左边，值跟在后面，单位靠右（编排检查器的两列网格） */
-.tf.inside {
-  gap: 4px;
-}
 .field .in-lbl {
-  flex: none;
-  min-width: 24px;
   font-size: var(--fs-xs);
   font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
-  white-space: nowrap;
 }
 .tf[data-disabled] > .lbl {
   opacity: var(--disabled-opacity);
@@ -220,18 +125,11 @@
 }
 
 .field {
-  height: var(--control);
-  padding: 0 10px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
   border-radius: var(--radius-field);
   background: var(--field);
   color: var(--on-surface);
   font: inherit;
   font-size: var(--fs);
-  white-space: nowrap;
 }
 .field:focus-within,
 .field.select[data-focus-visible],
@@ -249,15 +147,10 @@
   opacity: var(--disabled-opacity);
 }
 .field.sm {
-  height: var(--control-sm);
   font-size: var(--fs-sm);
 }
 .field input,
 .field textarea {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -268,20 +161,10 @@
 .field textarea::placeholder {
   color: var(--ink-faint);
 }
-.field.multi {
-  height: auto;
-  padding: 6px 10px;
-  align-items: stretch;
-}
 .field textarea {
-  resize: vertical;
   line-height: 1.5;
-  white-space: pre-wrap;
 }
 .field .ic.lead {
-  width: 18px;
-  height: 18px;
-  margin-left: -2px;
   color: var(--on-surface-variant);
 }
 .field .unit {
@@ -292,64 +175,34 @@
 .num .field {
   font-variant-numeric: tabular-nums;
 }
-
-/* 下拉选择：触发按钮长得像输入框 */
 .field.select {
-  width: 100%;
   border: 0;
-  text-align: left;
-  cursor: pointer;
   outline: none;
 }
 .field.select[data-hovered] {
   background-image: var(--hover);
 }
-.select-value {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .select-value[data-placeholder] {
   color: var(--ink-faint);
 }
 .field.select .arrow {
-  width: 20px;
-  height: 20px;
-  margin-right: -6px;
   color: var(--on-surface-variant);
 }
 
 /* 颜色：自绘色块触发器与 React Aria 颜色弹层 */
 .color-picker-trigger {
-  box-sizing: border-box;
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  min-width: var(--target-min);
-  min-height: var(--target-min);
-  padding: 0;
   border: 0;
   color: inherit;
-  cursor: pointer;
   outline: none;
 }
 .color-picker-trigger[data-focus-visible] {
   box-shadow: var(--focus-ring);
 }
 .color-input .color-picker-trigger {
-  width: var(--target-min);
-  height: var(--target-min);
-  padding: 2px;
-  margin-left: -6px;
-  margin-right: -2px;
   border-radius: 6px;
   background: transparent;
 }
 .color-picker-swatch {
-  display: block;
-  width: 100%;
-  height: 100%;
   border-radius: inherit;
   background-color: var(--picker-color);
   background-image: linear-gradient(45deg, color-mix(in srgb, var(--on-surface) 12%, transparent) 25%, transparent 25%),
@@ -360,16 +213,6 @@
   background-size: 8px 8px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
 }
-.color-input .field.sm .color-picker-trigger {
-  width: var(--target-min);
-  height: var(--target-min);
-  padding: 3px;
-  margin-left: -7px;
-  margin-right: -3px;
-}
-.color-input .color-picker-trigger[data-disabled] {
-  cursor: default;
-}
 .color-input .color-picker-trigger[data-disabled] .color-picker-swatch {
   opacity: var(--disabled-opacity);
 }
@@ -377,42 +220,15 @@
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
 }
-
-.file-picker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
 .file-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--fs-sm);
 }
-
-/* 提示条：页面、对话框里的一段说明或错误，右边可以有操作 */
 .banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 6px 6px 6px 12px;
   border-radius: var(--radius-row);
   background: var(--secondary-container);
   color: var(--on-secondary-container);
   font-size: var(--fs-sm);
   line-height: var(--lh-normal);
-}
-.banner > .ic {
-  width: 18px;
-  height: 18px;
-  flex: none;
-}
-.banner > span {
-  flex: 1;
-  min-width: 0;
 }
 .banner.error {
   background: var(--error-container);
@@ -425,22 +241,11 @@
 .banner.warn > .ic {
   color: var(--warn);
 }
-
-/* 文件框：选好的文件写在一长条里，可以拖文件进来 */
 .filebox {
-  height: 48px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 0 6px 0 14px;
   border-radius: var(--radius-row);
   background: var(--field);
 }
 .filebox > .ic {
-  width: 20px;
-  height: 20px;
-  flex: none;
   color: var(--primary);
 }
 .filebox.over {
@@ -450,20 +255,6 @@
 .filebox.disabled {
   opacity: var(--disabled-opacity);
 }
-.filebox-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 6px;
-  overflow-wrap: anywhere;
-}
-.filebox-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
 .filebox .file-name {
   font-size: var(--fs);
   font-weight: var(--fw-medium);
@@ -472,46 +263,25 @@
 .filebox-empty {
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .field-note {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--control);
-  padding: 0 2px 0 10px;
   border-radius: var(--radius-field);
   background: var(--surface-low);
   font-size: var(--fs-sm);
 }
 .field-note > .ic {
-  width: 18px;
-  height: 18px;
   color: var(--primary);
-}
-.field-note > span {
-  flex: 1;
-  min-width: 0;
 }
 
 /* ———— 弹出层：下拉列表与菜单 ———— */
 .popover {
-  box-sizing: border-box;
-  min-width: max(var(--trigger-width, 0px), 160px);
-  max-width: 360px;
-  max-height: min(420px, var(--visible-height, 420px));
-  overflow: auto;
-  padding: 4px;
   border-radius: var(--radius-row);
   background: var(--dialog);
   color: var(--on-surface);
   box-shadow: var(--shadow-menu);
   font: var(--fs) / var(--lh-normal) var(--font);
   outline: none;
-  scrollbar-width: thin;
 }
 .popover[data-entering] {
   animation: pop-in 120ms ease-out;
@@ -520,86 +290,45 @@
   animation: pop-in 90ms ease-in reverse;
 }
 .popover.color-popover {
-  width: 260px;
-  min-width: 0;
-  max-width: min(280px, calc(100vw - 24px));
-  max-height: min(420px, var(--visible-height, 420px));
-  overflow: auto;
-  padding: 12px;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-panel);
   background: var(--surface-high);
   box-shadow: var(--shadow-menu);
 }
 .color-picker-dialog {
-  display: grid;
-  gap: 18px;
   outline: none;
 }
 .color-picker-area {
-  position: relative;
-  width: 100%;
-  height: 156px;
   border-radius: var(--radius-field);
-  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--picker-hue) 100% 50%));
-  touch-action: none;
 }
 .color-picker-area-thumb,
 .color-picker-slider-thumb {
-  box-sizing: border-box;
-  width: 18px;
-  height: 18px;
   border: 2px solid var(--surface);
   border-radius: 50%;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-surface) 55%, transparent), var(--shadow-thumb);
   outline: none;
-}
-.color-picker-area-thumb::before,
-.color-picker-slider-thumb::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: var(--target-min);
-  height: var(--target-min);
-  transform: translate(-50%, -50%);
 }
 .color-picker-area-thumb[data-focus-visible],
 .color-picker-slider-thumb[data-focus-visible] {
   box-shadow: var(--focus-ring), var(--shadow-thumb);
 }
 .color-picker-slider {
-  display: grid;
-  gap: 7px;
-  min-width: 0;
   outline: none;
 }
 .color-picker-slider > .lbl {
-  display: block;
   color: var(--on-surface-variant);
   font-size: var(--fs-sm);
   font-weight: var(--fw-regular);
   line-height: var(--lh-tight);
 }
 .color-picker-slider > .react-aria-SliderTrack {
-  position: relative;
-  width: 100%;
-  height: 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-track);
   outline: none;
-  touch-action: none;
-}
-.color-picker-slider.hue > .react-aria-SliderTrack {
-  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
 }
 .color-picker-slider.alpha > .react-aria-SliderTrack {
   background-color: var(--alpha-color);
   background-image: linear-gradient(to right, transparent, var(--alpha-color));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
-}
-.color-picker-slider-thumb {
-  top: 50%;
-  z-index: 1;
 }
 @keyframes pop-in {
   from {
@@ -607,26 +336,11 @@
     transform: translateY(-4px);
   }
 }
-/* 右键菜单的锚点：指针位置上一个看不见的点 */
-.context-anchor {
-  position: fixed;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
 .menu-list {
   outline: none;
-  display: flex;
-  flex-direction: column;
 }
 .menu-item {
-  min-height: var(--control);
-  padding: 4px 10px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
   border-radius: var(--radius-field);
-  cursor: pointer;
   outline: none;
 }
 .menu-item[data-focused],
@@ -645,28 +359,16 @@
 }
 .menu-item[data-disabled] {
   opacity: var(--disabled-opacity);
-  cursor: default;
 }
 .menu-item.danger {
   color: var(--error);
 }
 .menu-item > .ic {
-  width: 18px;
-  height: 18px;
   color: var(--on-surface-variant);
 }
 .menu-item[data-selected] > .ic,
 .menu-item.danger > .ic {
   color: inherit;
-}
-.menu-item .menu-check.off {
-  visibility: hidden;
-}
-.menu-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
 }
 .menu-desc {
   font-size: var(--fs-sm);
@@ -679,52 +381,27 @@
   font: var(--fs-xs) var(--font);
   color: var(--on-surface-variant);
 }
-.menu-check {
-  margin-left: auto;
-}
 .menu-head {
-  padding: 8px 10px 4px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .menu-sep {
-  height: 1px;
-  margin: 4px 6px;
   border: 0;
   background: var(--line);
 }
 
 /* ———— 分段按钮 ———— */
 .seg {
-  display: inline-flex;
-  width: fit-content;
-  flex: none;
   border: 1px solid var(--control-border);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.seg.stretch {
-  display: flex;
-  width: auto;
+  border-radius: var(--radius-segment);
 }
 .seg-btn {
-  height: 30px;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
   border: 0;
   background: transparent;
   color: var(--on-surface);
   font: var(--fw-medium) var(--fs-sm) / 1 var(--font);
-  white-space: nowrap;
-  cursor: pointer;
   outline: none;
-}
-.seg.stretch .seg-btn {
-  flex: 1;
 }
 .seg-btn + .seg-btn {
   border-left: 1px solid var(--control-border);
@@ -744,45 +421,18 @@
 }
 .seg-btn[data-disabled] {
   opacity: var(--disabled-opacity);
-  cursor: default;
-}
-.seg-btn .ic {
-  width: 16px;
-  height: 16px;
-}
-.seg.sm .seg-btn {
-  height: 26px;
-  padding: 0 10px;
 }
 
 /* ———— 开关、复选框、单选 ———— */
-/* 外层是块，里面的 label 是行内弹性盒，会按文字基线对齐，勾、横杠、空框的基线不同就会上下错开 */
-.switch,
-.checkbox,
-.radio {
-  display: flex;
-}
-.switch.with-description {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-/* 作为 React Aria VisuallyHidden 隐藏 input 的定位包含块，防止其逃逸到外层面板并触发意外滚动 */
 .switch-btn,
 .checkbox-btn,
 .radio-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
   color: var(--on-surface);
-  cursor: pointer;
 }
 .switch-btn[data-disabled],
 .checkbox-btn[data-disabled],
 .radio-btn[data-disabled] {
   opacity: var(--disabled-opacity);
-  cursor: default;
 }
 .switch .track {
   position: relative;
@@ -870,26 +520,10 @@
   border-radius: 1px;
   background: currentColor;
 }
-
-.radio-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .radio-group > .lbl {
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
-}
-.radio-options {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.radio-group[data-orientation='horizontal'] .radio-options {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 4px 16px;
 }
 .radio .dot {
   width: 18px;
@@ -904,29 +538,12 @@
     inset 0 0 0 5px transparent,
     inset 0 0 0 9px var(--accent);
 }
-.radio-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
 .radio-desc {
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
-.radio-btn {
-  min-height: var(--control);
-}
 /* 卡片式：每项一块，选中的用选中色 */
-.radio-group.cards .radio-options {
-  gap: 6px;
-}
 .radio-group.cards .radio-btn {
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: start;
-  width: 100%;
-  padding: 10px 14px;
   border-radius: var(--radius-row);
   background: var(--surface-low);
 }
@@ -948,18 +565,6 @@
 }
 
 /* ———— 滑块：活动段与剩余段之间留缝，滑块是一根竖条 ———— */
-.slider-field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.slider-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
 .slider-head .lbl {
   font-size: var(--fs-sm);
   font-weight: var(--fw-regular);
@@ -969,15 +574,8 @@
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
-.slider {
-  position: relative;
-  height: var(--target-min);
-  min-width: 64px;
-  cursor: pointer;
-}
 .slider-field[data-disabled] .slider {
   opacity: var(--disabled-opacity);
-  cursor: default;
 }
 .slider-field[data-disabled] .slider-head,
 .slider-field[data-disabled] .slider-head .lbl {
@@ -1025,25 +623,9 @@
 }
 
 /* ———— 页签 ———— */
-.tabs.with-panels {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.tab-list {
-  display: flex;
-  align-items: center;
-  flex: none;
-}
 .tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   color: var(--on-surface-variant);
   font-weight: var(--fw-medium);
-  white-space: nowrap;
-  cursor: pointer;
   outline: none;
 }
 .tab[data-hovered] {
@@ -1054,89 +636,45 @@
 }
 .tab[data-disabled] {
   opacity: var(--disabled-opacity);
-  cursor: default;
 }
 .tab[data-focus-visible] {
   box-shadow: var(--focus-ring-inset);
 }
-.tab .ic {
-  width: 18px;
-  height: 18px;
-}
 .tab .badge {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  display: inline-grid;
-  place-items: center;
   border-radius: 8px;
   background: var(--surface-high);
   color: var(--on-surface-variant);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
-/* 下划线页签：面板里，下面一条分隔线 */
 .tab-list.line {
-  padding: 0 8px;
   border-bottom: 1px solid var(--line);
-}
-.tab-list.line .tab {
-  height: 40px;
-  padding: 0 12px;
 }
 .tab-list.line .tab[data-selected] {
   color: var(--primary);
 }
 .tab-list.line .tab[data-selected]::after {
-  content: '';
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: -1px;
-  height: 3px;
   border-radius: 3px 3px 0 0;
   background: var(--primary);
 }
-/* 胶囊页签：顶栏的页面、侧边面板 */
-.tab-list.pill {
-  gap: 4px;
-}
 .tab-list.pill .tab {
-  height: var(--control);
-  padding: 0 14px;
-  border-radius: 999px;
-}
-.tab-list.pill .tab:has(.ic) {
-  padding-left: 10px;
+  border-radius: var(--radius-tab);
 }
 .tab-list.pill .tab[data-selected] {
   background-color: var(--secondary-container);
   color: var(--on-secondary-container);
 }
 .tab-panel {
-  flex: 1;
-  min-height: 0;
   outline: none;
 }
 
 /* ———— 标签、进度 ———— */
 .tag {
-  height: 22px;
-  padding: 0 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
   border-radius: var(--radius-tag);
   background: var(--surface-high);
   color: var(--on-surface-variant);
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
-  white-space: nowrap;
-}
-.tag .ic {
-  width: 14px;
-  height: 14px;
 }
 .tag.accent {
   background: var(--sel);
@@ -1154,17 +692,7 @@
   background: var(--error-container);
   color: var(--error);
 }
-
-.progress {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
 .progress-label {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
@@ -1244,13 +772,10 @@
 
 /* ———— 提示 ———— */
 .tooltip {
-  max-width: 280px;
-  padding: 4px 8px;
   border-radius: var(--radius-tag);
   background: var(--inverse-surface);
   color: var(--inverse-on-surface);
   font: var(--fs-sm) / var(--lh-normal) var(--font);
-  pointer-events: none;
 }
 .tooltip[data-entering] {
   animation: fade-in 100ms ease-out;

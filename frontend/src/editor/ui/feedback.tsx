@@ -7,7 +7,6 @@ import type { Revision } from '../../protocol';
 import type { EditorSession } from '../session/editor-session';
 import { Button, IconButton } from './Button';
 import { useObservable } from './hooks';
-import './overlays.css';
 
 interface ToastMessage {
   id: number;

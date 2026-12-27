@@ -18,7 +18,7 @@ function collectCssFiles(dir: string): string[] {
 
 describe('6 档语义排版阶梯与字重令牌约束', () => {
   it('tokens.css 定义完整 6 档字号、3 档字重与 3 档行高令牌，且不含 12.5px 冗余旧档', () => {
-    const tokens = readFileSync(join(EDITOR_DIR, 'theme/tokens.css'), 'utf8');
+    const tokens = readFileSync(join(EDITOR_DIR, 'theme/skins/md3/tokens.css'), 'utf8');
     expect(tokens).toMatch(/--fs-xs:\s*11px;/);
     expect(tokens).toMatch(/--fs-sm:\s*12px;/);
     expect(tokens).toMatch(/--fs:\s*13px;/);
@@ -37,7 +37,7 @@ describe('6 档语义排版阶梯与字重令牌约束', () => {
   });
 
   it('全编辑器 CSS 不含未定义 --fs 变量、碎片字号、非标准字重，且字号令牌覆盖率 >= 95%', () => {
-    const tokens = readFileSync(join(EDITOR_DIR, 'theme/tokens.css'), 'utf8');
+    const tokens = readFileSync(join(EDITOR_DIR, 'theme/skins/md3/tokens.css'), 'utf8');
     const definedFs = new Set(
       [...tokens.matchAll(/(--fs(?:-[a-z]+)?)\s*:/g)].map((m) => m[1]!),
     );
@@ -51,7 +51,7 @@ describe('6 档语义排版阶梯与字重令牌约束', () => {
 
     for (const file of files) {
       const rel = relative(EDITOR_DIR, file);
-      if (rel === 'theme/fonts.css' || rel === 'theme/tokens.css') continue;
+      if (rel === 'theme/fonts.css' || rel === 'theme/skins/md3/tokens.css') continue;
 
       const css = readFileSync(file, 'utf8');
       for (const m of css.matchAll(/var\((--fs(?:-[a-z0-9-]+)?)\)/g)) {
@@ -97,7 +97,7 @@ describe('6 档语义排版阶梯与字重令牌约束', () => {
   });
 
   it('表单顶置标签与分组标题 h4 保持清晰视觉区分', () => {
-    const controls = readFileSync(join(EDITOR_DIR, 'ui/controls.css'), 'utf8');
+    const controls = readFileSync(join(EDITOR_DIR, 'theme/skins/md3/controls.css'), 'utf8');
     const panel = readFileSync(join(EDITOR_DIR, 'workspace/panel.css'), 'utf8');
 
     const tfLbl = controls.match(/\.tf\s*>\s*\.lbl\s*\{([^}]+)\}/)?.[1] ?? '';

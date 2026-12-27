@@ -20,7 +20,6 @@ import {
 } from 'react-aria-components';
 import { cls, defined } from './cls';
 import { Icon, type IconName } from './Icon';
-import './controls.css';
 
 export function Switch(props: {
   label: ReactNode;

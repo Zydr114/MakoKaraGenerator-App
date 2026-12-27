@@ -1,4 +1,4 @@
-/* 列表与树（界面改版 §2.4）：行高、圆角与选中色按设计稿的句子列表和结构树。 */
+/* 列表与树的共用布局。 */
 
 .list {
   display: flex;
@@ -9,9 +9,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   padding: 4px 0;
-  outline: none;
   scrollbar-width: thin;
-  scrollbar-color: var(--outline-variant) transparent;
 }
 /* 虚拟滚动时子元素是 Virtualizer 的绝对定位画布；若保留 flex-direction: column，画布会被默认 flex-shrink: 1 压成视口高度，导致 scrollHeight 随挂载项变化。同时上下内边距已由 ListLayout 给出，横向也不应出滚动条。 */
 .list.list-virtualized {
@@ -23,14 +21,9 @@
 .list.list-virtualized > [role='presentation'] {
   flex: none;
 }
-.list[data-focus-visible] {
-  box-shadow: var(--focus-ring-inset);
-}
 .list-empty {
   padding: 24px 16px;
   text-align: center;
-  font-size: var(--fs-sm);
-  color: var(--on-surface-variant);
 }
 
 .list .row {
@@ -45,33 +38,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  border-radius: var(--radius-row);
   cursor: default;
-  outline: none;
-}
-.list .row[data-hovered] {
-  background-image: var(--hover);
-}
-.list .row[data-selected] {
-  background-color: var(--sel);
-  color: var(--on-sel);
-}
-.list .row[data-focus-visible] {
-  box-shadow: var(--focus-ring-inset);
-}
-.list .row[data-disabled] {
-  opacity: var(--disabled-opacity);
-}
-.list .row[data-dragging] {
-  opacity: 0.5;
-}
-.list .row[data-drop-target] {
-  box-shadow: inset 0 0 0 2px var(--primary);
 }
 /* 选中行里的次要文字跟着选中色 */
-.list .row[data-selected] :is(.muted, .faint) {
-  color: inherit;
-}
 
 /* 拖动把手：悬停或键盘聚焦到行时才显出来 */
 .list .row .drag {
@@ -82,24 +51,7 @@
   display: grid;
   place-items: center;
   padding: 0;
-  border: 0;
-  border-radius: var(--radius-tag);
-  background: none;
-  color: var(--on-surface-variant);
   cursor: grab;
-  opacity: 0;
-  outline: none;
-}
-.list .row[data-hovered] .drag,
-.list .row[data-focus-visible] .drag,
-.list .row .drag[data-focus-visible] {
-  opacity: 1;
-}
-.list .row .drag[data-focus-visible] {
-  box-shadow: var(--focus-ring-inset);
-}
-.list .row[data-selected] .drag {
-  color: inherit;
 }
 .list .row .drag .ic {
   width: 18px;
@@ -108,10 +60,6 @@
 .drop-line {
   height: 0;
   margin: -1px 12px;
-  outline: none;
-}
-.drop-line[data-drop-target] {
-  outline: 1px solid var(--primary);
 }
 
 /* ———— 树 ———— */
@@ -122,12 +70,9 @@
   min-height: 0;
   overflow: auto;
   padding: 4px;
-  outline: none;
   scrollbar-width: thin;
-  scrollbar-color: var(--outline-variant) transparent;
 }
 .tree-row {
-  outline: none;
   cursor: default;
 }
 .tree-cell {
@@ -137,30 +82,11 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  border-radius: 999px;
   white-space: nowrap;
 }
 .tree-cell > .ic {
   width: 18px;
   height: 18px;
-  color: var(--on-surface-variant);
-}
-.tree-row[data-hovered] .tree-cell {
-  background-image: var(--hover);
-}
-.tree-row[data-selected] .tree-cell {
-  background-color: var(--sel);
-  color: var(--on-sel);
-  font-weight: var(--fw-semibold);
-}
-.tree-row[data-selected] .tree-cell :is(.ic, .muted, .faint) {
-  color: inherit;
-}
-.tree-row[data-focus-visible] .tree-cell {
-  box-shadow: var(--focus-ring-inset);
-}
-.tree-row[data-disabled] .tree-cell {
-  opacity: var(--disabled-opacity);
 }
 
 /* 分节标题：不能聚焦、不能选 */
@@ -179,8 +105,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 2px 8px;
-  font-size: var(--fs-sm);
-  color: var(--on-surface-variant);
 }
 
 .tree .caret {
@@ -191,39 +115,19 @@
   display: grid;
   place-items: center;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--on-surface-variant);
   cursor: pointer;
-  outline: none;
-}
-.tree .caret[data-hovered] {
-  background-image: var(--hover);
 }
 .tree .caret .ic {
   width: 16px;
   height: 16px;
-  transition: transform var(--dur-base);
 }
 /* 行和内容之间隔着一层 display: contents 的格子，所以不用子代选择器 */
 .tree-row[data-expanded] .tree-cell .caret .ic {
   transform: rotate(90deg);
 }
-.tree-row[data-selected] .caret {
-  color: inherit;
-}
 .tree .caret.none {
   visibility: hidden;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .tree .caret .ic {
-    transition: none;
-  }
-}
-
-/* 一组卡片或列表上面的小标题：主色的组名，后面浅色的数量 */
 .grouphead {
   height: 32px;
   margin: 0;
@@ -231,11 +135,4 @@
   align-items: flex-end;
   gap: 8px;
   padding: 0 20px 6px;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  color: var(--primary);
-}
-.grouphead span {
-  font-weight: var(--fw-regular);
-  color: var(--on-surface-variant);
 }

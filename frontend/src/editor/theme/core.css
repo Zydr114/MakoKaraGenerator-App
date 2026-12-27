@@ -1,0 +1,10 @@
+/* 主程序与控件样张共用同一套布局和风格。 */
+@import './fonts.css';
+@import './base.css';
+@import './layout/controls.css';
+@import './layout/collections.css';
+@import './layout/overlays.css';
+@import '@skin/tokens.css';
+@import '@skin/controls.css';
+@import '@skin/collections.css';
+@import '@skin/overlays.css';

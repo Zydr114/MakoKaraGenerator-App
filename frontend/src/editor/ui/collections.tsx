@@ -1,5 +1,5 @@
 // 列表与树（界面改版 §2.4）：键盘导航、单选／多选、拖放排序、长列表虚拟滚动都交给 React Aria。
-// 行内容由调用方渲染；选中、悬停、焦点的外观在 collections.css。
+// 行内容由调用方渲染；选中、悬停、焦点的外观由主题控制。
 
 import type { CSSProperties, ReactNode } from 'react';
 import {
@@ -21,7 +21,6 @@ import {
 } from 'react-aria-components';
 import { cls, defined } from './cls';
 import { Icon } from './Icon';
-import './collections.css';
 
 export type { Key };
 

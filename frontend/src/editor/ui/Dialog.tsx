@@ -5,7 +5,6 @@ import { Dialog as AriaDialog, Heading, Modal, ModalOverlay } from 'react-aria-c
 import { IconButton } from './Button';
 import { cls, defined } from './cls';
 import { Icon } from './Icon';
-import './overlays.css';
 
 export function Dialog(props: {
   open: boolean;

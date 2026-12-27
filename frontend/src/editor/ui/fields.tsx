@@ -31,7 +31,6 @@ import { Button, IconButton, type ButtonVariant } from './Button';
 import { cls, defined } from './cls';
 import { isImeKey } from './is-editing';
 import { Icon, type IconName } from './Icon';
-import './controls.css';
 
 export type LabelPlacement = 'top' | 'side' | 'inside' | 'none';
 

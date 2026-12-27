@@ -2,7 +2,6 @@
 
 import type { ReactElement, ReactNode } from 'react';
 import { Tooltip as AriaTooltip, TooltipTrigger } from 'react-aria-components';
-import './controls.css';
 
 export function Tooltip(props: { label: ReactNode; children: ReactElement; placement?: 'top' | 'bottom' | 'start' | 'end'; disabled?: boolean }) {
   return (

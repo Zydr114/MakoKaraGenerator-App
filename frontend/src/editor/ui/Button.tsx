@@ -1,4 +1,4 @@
-// 按钮（界面改版 §2.4）：普通按钮与图标按钮，高 32，紧凑处 28。
+// 按钮（界面改版 §2.4）：普通按钮与图标按钮，尺寸由风格令牌决定。
 
 import type { CSSProperties, ReactNode } from 'react';
 import { Button as AriaButton, ToggleButton, type ButtonProps as AriaButtonProps } from 'react-aria-components';
@@ -6,7 +6,6 @@ import { cls } from './cls';
 import { Icon, type IconName } from './Icon';
 import { Spinner } from './indicators';
 import { Tooltip } from './Tooltip';
-import './controls.css';
 
 export type ButtonVariant = 'filled' | 'tonal' | 'outlined' | 'text' | 'ghost';
 export type ButtonSize = 'sm' | 'md' | 'lg';

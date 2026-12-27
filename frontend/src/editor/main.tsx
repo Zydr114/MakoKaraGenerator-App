@@ -1,9 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installTheme } from './theme/theme-store';
+import './theme/core.css';
 import { App } from './App';
-import './theme/tokens.css';
-import './theme/base.css';
 
 installTheme();
 

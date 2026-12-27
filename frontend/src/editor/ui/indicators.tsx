@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { ProgressBar as AriaProgressBar } from 'react-aria-components';
 import { cls } from './cls';
 import { Icon, type IconName } from './Icon';
-import './controls.css';
 
 export type TagTone = 'neutral' | 'accent' | 'ok' | 'warn' | 'error';
 

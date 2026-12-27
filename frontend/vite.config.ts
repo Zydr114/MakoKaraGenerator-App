@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { SKIN_ID } from './src/editor/theme/active-skin.ts';
 import { checkBootstrapRequest, makoBootstrapPlugin } from './scripts/vite-bootstrap-plugin.ts';
 
 const requireFromConfig = createRequire(import.meta.url);
@@ -152,6 +153,10 @@ export default defineConfig({
     makoProxyPlugin('dict', DEV_HOSTS, dictProxy.handleDictProxyRequest),
     makoProxyPlugin('market', DEV_HOSTS, marketProxy.handleMarketProxyRequest),
   ],
+  // 各页面按原来的加载时机引入同一风格目录下的样式，缺失文件在构建时直接报错。
+  resolve: {
+    alias: { '@skin': fileURLToPath(new URL(`./src/editor/theme/skins/${SKIN_ID}`, import.meta.url)) },
+  },
   optimizeDeps: {
     exclude: ['@patdx/kuromoji/dict'],
   },

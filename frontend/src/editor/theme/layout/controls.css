@@ -1,0 +1,617 @@
+/* 按钮、表单、菜单、选择控件与进度指示器的共用布局。 */
+
+.ic {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+}
+/* 控件下面或段落里的一句说明；提示与错误的文字色 */
+.hint {
+  margin: 8px 0 0;
+}
+.spacer {
+  flex: 1;
+}
+.vsep {
+  width: 1px;
+  height: 20px;
+  flex: none;
+  margin: 0 4px;
+}
+
+/* ———— 按钮 ———— */
+.btn {
+  position: relative;
+  height: var(--control);
+  padding: 0 var(--button-padding);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn[data-disabled] {
+  cursor: default;
+}
+.btn[data-pending] {
+  cursor: progress;
+}
+.btn .ic {
+  width: 18px;
+  height: 18px;
+  margin-left: -3px;
+}
+.btn .ic.trail {
+  margin: 0 -4px 0 0;
+}
+.btn.text {
+  padding: 0 var(--button-padding-text);
+}
+.btn.ghost {
+  padding: 0 var(--button-padding-text);
+}
+.btn.sm {
+  height: var(--control-sm);
+  padding: 0 var(--button-padding-sm);
+}
+.btn.sm.text,
+.btn.sm.ghost {
+  padding: 0 var(--button-padding-text-sm);
+}
+.btn.sm .ic {
+  width: 16px;
+  height: 16px;
+}
+.btn.lg {
+  height: var(--control-lg);
+  padding: 0 var(--button-padding-lg);
+}
+.btn.icon {
+  width: var(--control);
+  padding: 0;
+}
+.btn.icon .ic {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.btn.icon.sm {
+  width: var(--control-sm);
+}
+.btn.icon.sm .ic {
+  width: 18px;
+  height: 18px;
+}
+.btn.icon.lg {
+  width: var(--control-lg);
+  height: var(--control-lg);
+  padding: 0;
+}
+
+/* ———— 输入框 ———— */
+.tf {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.tf.side {
+  display: grid;
+  grid-template-columns: var(--label-w, 64px) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+}
+.tf.side > .help {
+  grid-column: 2;
+}
+/* 框内标签：标签在框里左边，值跟在后面，单位靠右（编排检查器的两列网格） */
+.tf.inside {
+  gap: 4px;
+}
+.field .in-lbl {
+  flex: none;
+  min-width: 24px;
+  white-space: nowrap;
+}
+
+.field {
+  height: var(--control);
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.field.sm {
+  height: var(--control-sm);
+}
+.field input,
+.field textarea {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+}
+.field.multi {
+  height: auto;
+  padding: 6px 10px;
+  align-items: stretch;
+}
+.field textarea {
+  resize: vertical;
+  white-space: pre-wrap;
+}
+.field .ic.lead {
+  width: 18px;
+  height: 18px;
+  margin-left: -2px;
+}
+
+/* 下拉选择：触发按钮长得像输入框 */
+.field.select {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.field.select .arrow {
+  width: 20px;
+  height: 20px;
+  margin-right: -6px;
+}
+.color-picker-trigger {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: 0;
+  cursor: pointer;
+}
+.color-input .color-picker-trigger {
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 2px;
+  margin-left: -6px;
+  margin-right: -2px;
+}
+.color-picker-swatch {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.color-input .field.sm .color-picker-trigger {
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 3px;
+  margin-left: -7px;
+  margin-right: -3px;
+}
+.color-input .color-picker-trigger[data-disabled] {
+  cursor: default;
+}
+
+.file-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 提示条：页面、对话框里的一段说明或错误，右边可以有操作 */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 6px 6px 12px;
+}
+.banner > .ic {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.banner > span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 文件框：选好的文件写在一长条里，可以拖文件进来 */
+.filebox {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 6px 0 14px;
+}
+.filebox > .ic {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.filebox-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  overflow-wrap: anywhere;
+}
+.filebox-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.filebox-detail,
+.filebox-empty {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.field-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control);
+  padding: 0 2px 0 10px;
+}
+.field-note > .ic {
+  width: 18px;
+  height: 18px;
+}
+.field-note > span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ———— 弹出层：下拉列表与菜单 ———— */
+.popover {
+  box-sizing: border-box;
+  min-width: max(var(--trigger-width, 0px), 160px);
+  max-width: 360px;
+  max-height: min(420px, var(--visible-height, 420px));
+  overflow: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+.popover.color-popover {
+  width: 260px;
+  min-width: 0;
+  max-width: min(280px, calc(100vw - 24px));
+  max-height: min(420px, var(--visible-height, 420px));
+  overflow: auto;
+  padding: 12px;
+}
+.color-picker-dialog {
+  display: grid;
+  gap: 18px;
+}
+.color-picker-area {
+  position: relative;
+  width: 100%;
+  height: 156px;
+  touch-action: none;
+}
+.color-picker-area-thumb,
+.color-picker-slider-thumb {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+}
+.color-picker-area-thumb::before,
+.color-picker-slider-thumb::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--target-min);
+  height: var(--target-min);
+  transform: translate(-50%, -50%);
+}
+.color-picker-slider {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.color-picker-slider > .lbl {
+  display: block;
+}
+.color-picker-slider > .react-aria-SliderTrack {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  touch-action: none;
+}
+
+.color-picker-slider-thumb {
+  top: 50%;
+  z-index: 1;
+}
+/* 右键菜单的锚点：指针位置上一个看不见的点 */
+.context-anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.menu-list {
+  display: flex;
+  flex-direction: column;
+}
+.menu-item {
+  min-height: var(--control);
+  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.menu-item[data-disabled] {
+  cursor: default;
+}
+.menu-item > .ic {
+  width: 18px;
+  height: 18px;
+}
+.menu-item .menu-check.off {
+  visibility: hidden;
+}
+.menu-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.menu-check {
+  margin-left: auto;
+}
+.menu-head {
+  padding: 8px 10px 4px;
+}
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+}
+
+/* ———— 分段按钮 ———— */
+.seg {
+  display: inline-flex;
+  width: fit-content;
+  flex: none;
+  overflow: hidden;
+}
+.seg.stretch {
+  display: flex;
+  width: auto;
+}
+.seg-btn {
+  height: calc(var(--control) - 2px);
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seg.stretch .seg-btn {
+  flex: 1;
+}
+.seg-btn[data-disabled] {
+  cursor: default;
+}
+.seg-btn .ic {
+  width: 16px;
+  height: 16px;
+}
+.seg.sm .seg-btn {
+  height: calc(var(--control-sm) - 2px);
+  padding: 0 10px;
+}
+
+/* ———— 开关、复选框、单选 ———— */
+/* 外层是块，里面的 label 是行内弹性盒，会按文字基线对齐，勾、横杠、空框的基线不同就会上下错开 */
+.switch,
+.checkbox,
+.radio {
+  display: flex;
+}
+.switch.with-description {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+/* 作为 React Aria VisuallyHidden 隐藏 input 的定位包含块，防止其逃逸到外层面板并触发意外滚动 */
+.switch-btn,
+.checkbox-btn,
+.radio-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.switch-btn[data-disabled],
+.checkbox-btn[data-disabled],
+.radio-btn[data-disabled] {
+  cursor: default;
+}
+
+.radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.radio-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.radio-group[data-orientation='horizontal'] .radio-options {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.radio-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.radio-btn {
+  min-height: var(--control);
+}
+/* 卡片式：每项一块，选中的用选中色 */
+.radio-group.cards .radio-options {
+  gap: 6px;
+}
+.radio-group.cards .radio-btn {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  width: 100%;
+  padding: 10px 14px;
+}
+
+/* ———— 滑块：活动段与剩余段之间留缝，滑块是一根竖条 ———— */
+.slider-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.slider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.slider {
+  position: relative;
+  height: var(--target-min);
+  min-width: 64px;
+  cursor: pointer;
+}
+.slider-field[data-disabled] .slider {
+  cursor: default;
+}
+
+/* ———— 页签 ———— */
+.tabs.with-panels {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.tab-list {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tab[data-disabled] {
+  cursor: default;
+}
+.tab .ic {
+  width: 18px;
+  height: 18px;
+}
+.tab .badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: inline-grid;
+  place-items: center;
+}
+/* 下划线页签：面板里，下面一条分隔线 */
+.tab-list.line {
+  padding: 0 8px;
+}
+.tab-list.line .tab {
+  height: 40px;
+  padding: 0 12px;
+}
+.tab-list.line .tab[data-selected]::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 3px;
+}
+/* 胶囊页签：顶栏的页面、侧边面板 */
+.tab-list.pill {
+  gap: 4px;
+}
+.tab-list.pill .tab {
+  height: var(--control);
+  padding: 0 14px;
+}
+.tab-list.pill .tab:has(.ic) {
+  padding-left: 10px;
+}
+.tab-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ———— 标签、进度 ———— */
+.tag {
+  height: 22px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  white-space: nowrap;
+}
+.tag .ic {
+  width: 14px;
+  height: 14px;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ———— 提示 ———— */
+.tooltip {
+  max-width: 280px;
+  padding: 4px 8px;
+  pointer-events: none;
+}

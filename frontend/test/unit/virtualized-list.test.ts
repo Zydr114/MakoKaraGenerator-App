@@ -52,7 +52,7 @@ describe('虚拟滚动列表布局（Issue #10 回归）', () => {
   });
 
   it('collections.css 为虚拟列表解除 Flex 压缩、重复内边距与横向滚动条', () => {
-    const css = readFileSync(fileURLToPath(new URL('../../src/editor/ui/collections.css', import.meta.url)), 'utf8');
+    const css = readFileSync(fileURLToPath(new URL('../../src/editor/theme/layout/collections.css', import.meta.url)), 'utf8');
     const virtualizedRule = css.match(/\.list\.list-virtualized\s*\{([^}]*)\}/)?.[1];
     expect(virtualizedRule).toBeDefined();
     expect(virtualizedRule).toMatch(/display:\s*block\b/);

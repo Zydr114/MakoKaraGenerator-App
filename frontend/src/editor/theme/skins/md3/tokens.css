@@ -1,14 +1,23 @@
 /* 设计令牌（界面改版 §2.3）。颜色角色由 theme-store 写到 <html> 上（见 scheme.ts），这里只放与颜色无关的令牌，
    以及由颜色角色组合出的语义变量。台前用主色系；幕后（.stage-zone：预览、时间轴、逐字填充）用第三色。 */
 
-@import './fonts.css';
-
-:root {
+:root[data-skin='md3'] {
   color-scheme: light;
 
   --gap: 8px;
   --control: 32px;
   --control-sm: 28px;
+  --control-lg: 40px;
+  --button-padding: 14px;
+  --button-padding-sm: 12px;
+  --button-padding-lg: 20px;
+  --button-padding-text: 10px;
+  --button-padding-text-sm: 8px;
+  --radius-button: 999px;
+  --radius-tab: 999px;
+  --radius-segment: 999px;
+  --radius-tree: 999px;
+  --radius-track: 999px;
   --target-min: 24px;
   --radius-panel: 16px;
   --radius-row: 12px;
@@ -96,7 +105,7 @@
   --media-focus-ring: 0 0 0 2px var(--media-scrim-strong), 0 0 0 4px var(--on-media);
 }
 
-:root[data-mode='dark'] {
+:root[data-skin='md3'][data-mode='dark'] {
   color-scheme: dark;
   --scrim: rgba(0, 0, 0, 0.5);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
@@ -107,7 +116,7 @@
   --shadow-sticky-strong: 6px 0 12px -6px rgba(0, 0, 0, 0.65);
 }
 
-.stage-zone {
+:where(:root[data-skin='md3']) .stage-zone {
   --sel: var(--tertiary-container);
   --on-sel: var(--on-tertiary-container);
   --accent: var(--tertiary);

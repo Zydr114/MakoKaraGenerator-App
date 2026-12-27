@@ -1,3 +1,9 @@
+@import './core.css';
+
+.g-seed {
+  width: 100px;
+}
+
 /* 控件样张的页面排布，只在开发时用。 */
 .gallery {
   min-height: 100vh;

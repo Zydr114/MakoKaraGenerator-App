@@ -32,8 +32,8 @@ describe('内置跨平台 UI 字体配置与 OFL 许可合规', () => {
   });
 
   it('tokens.css 字体令牌优先命中内置字体族，且歌词与编排样式不硬编码系统等宽栈', () => {
-    const tokens = readFileSync(join(FRONTEND_ROOT, 'src/editor/theme/tokens.css'), 'utf8');
-    expect(tokens).toContain("@import './fonts.css';");
+    const tokens = readFileSync(join(FRONTEND_ROOT, 'src/editor/theme/skins/md3/tokens.css'), 'utf8');
+    expect(readFileSync(join(FRONTEND_ROOT, 'src/editor/theme/core.css'), 'utf8')).toContain("@import './fonts.css';");
     expect(tokens).toMatch(/--font:\s*'Roboto Flex',\s*'Noto Sans SC Variable',\s*'Noto Sans JP Variable'/);
     expect(tokens).toMatch(/--font-ja:\s*'Roboto Flex',\s*'Noto Sans JP Variable',\s*'Noto Sans SC Variable'/);
     expect(tokens).toMatch(/--font-mono:\s*'Maple Mono',\s*'Noto Sans SC Variable',\s*'Noto Sans JP Variable'/);

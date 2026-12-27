@@ -18,8 +18,8 @@ function collectCssFiles(dir: string): string[] {
 describe('editor interaction state & focus ring design tokens', () => {
   const cssFiles = collectCssFiles(EDITOR_ROOT);
 
-  it('defines all required interaction tokens in theme/tokens.css', () => {
-    const tokens = readFileSync(join(EDITOR_ROOT, 'theme', 'tokens.css'), 'utf8');
+  it('defines all required interaction tokens in theme/skins/md3/tokens.css', () => {
+    const tokens = readFileSync(join(EDITOR_ROOT, 'theme', 'skins', 'md3', 'tokens.css'), 'utf8');
     expect(tokens).toMatch(/--hover\s*:/);
     expect(tokens).toMatch(/--press\s*:/);
     expect(tokens).toMatch(/--focus-ring\s*:/);

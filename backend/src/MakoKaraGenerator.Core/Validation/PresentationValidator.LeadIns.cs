@@ -65,13 +65,18 @@ public static partial class PresentationValidator
                 if (branch is null) continue;
                 try
                 {
-                    var schedule = LyricDisplayScheduleBuilder.Build(branch, program, tree);
+                    var scheduledCues = LyricDisplayScheduleBuilder.Build(branch, program, tree)
+                        .Where(entry => entry.LeadIn is not null).ToDictionary(entry => entry.LeadIn!.Id, StringComparer.Ordinal);
                     foreach (var cue in program.LeadIns.Where(cue => cue.Enabled))
                     {
-                        var target = branch.Lines.First(line => line.Id == cue.TargetLineId);
-                        long anchor = LeadInTiming.Anchor(target)!.Value.TimeUs;
-                        if (!schedule.Any(entry => entry.Line.Id == target.Id && entry.Contains(anchor)))
-                            Error("槽位保留或冲突规则使前奏目标在起唱时不可见，请明确调整布局规则。", "programs[" + program.Id + "].leadIns[" + cue.Id + "]", DiagnosticCode.PresentationTimeConflict);
+                        string path = $"programs[{program.Id}].leadIns[{cue.Id}]";
+                        if (!scheduledCues.TryGetValue(cue.Id, out var entry)
+                            || !entry.Contains(LeadInTiming.Anchor(entry.Line)!.Value.TimeUs))
+                            Error("槽位保留或冲突规则使前奏目标在起唱时不可见，请明确调整布局规则。", path, DiagnosticCode.PresentationTimeConflict);
+                        // SDK 在活动区间起点取得目标装载。排队或替换截断前奏时应在编辑阶段拒绝。
+                        else if (entry.Preparation is not { } preparation || entry.RevealTimeUs > preparation.StartUs
+                            || entry.HideTimeUs < preparation.EndUs)
+                            Error("分段或槽位冲突使前奏无法完整显示，请缩短前奏或调整调度规则。", path, DiagnosticCode.PresentationTimeConflict);
                     }
                 }
                 catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or KeyNotFoundException)

@@ -218,6 +218,22 @@ public sealed class LeadInTests
     }
 
     [Fact]
+    public void 同槽排队会截断前奏时在编辑阶段拒绝且精确边界可用()
+    {
+        var project = Project.Create("前奏排队", lyrics: LyricsDocument.Create([
+            LyricLine.Create("a", "A", new(0, 2_000_000), TimingStatus.Edited),
+            LyricLine.Create("b", "B", new(2_000_000, 4_000_000), TimingStatus.Edited),
+            LyricLine.Create("c", "C", new(4_000_000, 6_000_000), TimingStatus.Edited)]));
+        project = PresentationEditor.SetBranch(project, new() { BranchId = "primary", SlotSequenceProfile = SlotSequenceAnimationProfile.Default });
+        string id = project.LyricPresentation.Programs[0].Id;
+        var cue = Cue("c") with { DurationUs = 3_000_000 };
+        Assert.False(LeadInEditor.TrySetLeadIn(project, id, cue, out var unchanged, out var report));
+        Assert.Same(project, unchanged);
+        Assert.Contains("前奏无法完整显示", report.ToSummary());
+        Assert.True(LeadInEditor.TrySetLeadIn(project, id, cue with { DurationUs = 2_000_000 }, out _, out report), report.ToSummary());
+    }
+
+    [Fact]
     public void 槽位跳过策略使目标起唱不可见时拒绝前奏()
     {
         var project = Create();

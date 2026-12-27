@@ -30,7 +30,7 @@ import { Tabs } from '../ui/Tabs';
 import { MaterialParamsTab } from './MaterialParamsTab';
 import { EffectParamsTab } from './EffectParamsTab';
 import { formatColor } from '../model/settings';
-import { AppearanceScope } from './AppearanceScope';
+import { AppearanceScope, LocateSelectedLines } from './AppearanceScope';
 import { FillPreview, useFillPreview } from './fill-preview';
 import { BasicStyleTab } from './BasicStyleTab';
 import { TemplateCopyDialog, type CopyOrigin } from './TemplateCopyDialog';
@@ -261,7 +261,13 @@ export function AppearancePage(props: {
       }}
       center={
         <section className="stage-canvas appearance-canvas">
-          <PreviewPanel session={session} audio={audio} replay={replay} replacement={fill.replacement} warning={view.presetsPreview === false ? PRESETS_WARNING : undefined} />
+          <PreviewPanel session={session} audio={audio} replay={replay} replacement={fill.replacement}
+            titleAction={audio && view.targets.length > 1 && !view.reselect && (
+              <LocateSelectedLines targets={view.targets} state={state} audio={audio} onLocate={timeUs => {
+                if (store.state.targets === view.targets && session.state.linesByBranch === state.linesByBranch) audio.seek(timeUs);
+              }} />
+            )}
+            warning={view.presetsPreview === false ? PRESETS_WARNING : undefined} />
         </section>
       }
       right={{

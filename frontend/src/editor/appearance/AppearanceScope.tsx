@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { AudioController } from '../audio/audio-controller';
 import { branchName, lineTarget, targetKey, tokenTarget, type AppearanceTarget } from '../model/appearance-targets';
 import { isTimed } from '../model/lyrics';
+import { selectedLineFrame } from '../model/orchestration';
 import type { EditorState } from '../session/editor-session';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
+import { useObservable } from '../ui/hooks';
 import { InspectorHead } from '../workspace/panel';
 
 interface ScopeProps {
@@ -13,6 +15,29 @@ interface ScopeProps {
   targets: readonly AppearanceTarget[];
   audio: AudioController | null;
   onPick: (target: AppearanceTarget) => void;
+}
+
+/** 多选时只定位到所选的第一句有效时间，不播放、不改选区。 */
+export function LocateSelectedLines({ targets, state, audio, onLocate }: Pick<ScopeProps, 'targets' | 'state'> & {
+  audio: AudioController; onLocate: (timeUs: number) => void;
+}) {
+  const { durationUs, status, playing } = useObservable(audio.state$);
+  const frame = useMemo(() => {
+    const first = targets[0];
+    if (targets.length < 2 || first?.kind !== 'line') return;
+    const ids: string[] = [];
+    for (const target of targets) {
+      if (target.kind !== 'line' || target.branchId !== first.branchId) return;
+      ids.push(target.lineId);
+    }
+    return selectedLineFrame(state.linesByBranch[first.branchId] ?? [], ids, durationUs);
+  }, [targets, state.linesByBranch, durationUs]);
+  if (!frame || status !== 'ready') return null;
+  return <Button variant="tonal" size="sm" icon="my_location" isDisabled={playing || state.syncing}
+    aria-description="跳到选区中第一句有时间的歌词，保留全部选中项"
+    onPress={() => { if (!audio.playing) onLocate(frame.timeUs); }}>
+    定位第 {frame.number} 句
+  </Button>;
 }
 
 /** 左侧树保留完整层级。这里仅展示同一来源中已经选过的行和它的文本单元。 */

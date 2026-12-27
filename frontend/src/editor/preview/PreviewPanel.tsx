@@ -117,6 +117,8 @@ function StaticPreviewPanel(props: {
   audio: AudioController | null;
   warning?: string | undefined;
   replay?: ReplayLine | undefined;
+  /** 只有真实成片预览才显示定位等操作，试调替换帧不跟随播放头。 */
+  titleAction?: ReactNode;
   replacement?: PreviewReplacement | undefined;
   overlay?: ((shown: ShownFrame | undefined) => ReactNode) | undefined;
 }) {
@@ -197,6 +199,7 @@ function StaticPreviewPanel(props: {
         </span>
         {props.replay && audio && <LineReplay audio={audio} line={props.replay}
           ready={!!shown && !stale && view.status !== 'error'} />}
+        {available && props.titleAction}
       </div>
       <PreviewStage size={size}>
         {view.frameUrl && <img src={view.frameUrl} alt="成片预览" />}
@@ -331,6 +334,7 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
       <span className="muted">{view.status==='rendering'?'准备中':''}</span>
       {props.replay && props.audio && <LineReplay audio={props.audio} line={props.replay}
         ready={!!shown && shown.revision === state.summary.projectRevision && view.status !== 'error'} />}
+      {available && props.titleAction}
       <Select label="GPU 预览规格" labelPlacement="none" size="sm" className="preview-quality" value={quality} options={GPU_QUALITIES} onChange={setQuality}/>
     </div>
     <PreviewStage size={size}>

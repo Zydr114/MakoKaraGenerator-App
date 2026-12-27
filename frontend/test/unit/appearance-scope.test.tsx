@@ -2,11 +2,46 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import { AppearanceScope } from '../../src/editor/appearance/AppearanceScope';
+import { ObservableValue } from '../../src/client/observable';
+import { AppearanceScope, LocateSelectedLines } from '../../src/editor/appearance/AppearanceScope';
 import { lineTarget, PROJECT_TARGET, tokenTarget } from '../../src/editor/model/appearance-targets';
 import type { EditorState } from '../../src/editor/session/editor-session';
 import type { AudioController } from '../../src/editor/audio/audio-controller';
 import { fakeSession, LINES } from '../support/appearance';
+
+it('多选只按需定位到轨道顺序中首个有效时间，播放中或跨轨时不能跳转', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const lines = LINES.map((line, i) => i === 0 ? line : { ...line, startUs: i * 1000, endUs: i * 1000 + 600 });
+  lines[1] = { ...lines[1]!, status: 'invalid' };
+  const { session, store, commands } = fakeSession({ lines });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const state$ = new ObservableValue({ durationUs: 4000, status: 'ready', playing: false });
+  const audio = { state$ } as unknown as AudioController;
+  const onLocate = vi.fn();
+  const render = (selection: typeof lines) => act(() => root.render(
+    <LocateSelectedLines targets={selection.map(lineTarget)} state={session.state as unknown as EditorState} audio={audio} onLocate={onLocate} />));
+  try {
+    render([lines[3]!, lines[0]!, lines[2]!]);
+    const button = host.querySelector('button')!;
+    expect(button.textContent).toBe('定位第 3 句');
+    expect(onLocate).not.toHaveBeenCalled();
+    act(() => button.click());
+    expect(onLocate).toHaveBeenCalledWith(2300);
+    act(() => state$.update(s => ({ ...s, playing: true })));
+    expect(button.disabled).toBe(true);
+    act(() => state$.update(s => ({ ...s, playing: false })));
+    render([lines[0]!, { ...lines[2]!, branchId: 'other' }]);
+    expect(host.querySelector('button')).toBeNull();
+    render([lines[0]!, lines[1]!]);
+    expect(host.querySelector('button')).toBeNull();
+    expect(commands).toHaveLength(0);
+  } finally {
+    act(() => root.unmount());
+    store.dispose();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('选中的字或整句消失时，只提供最近父级的入口，重新选取前不可写入', async () => {
   const { session, store, commands } = fakeSession();

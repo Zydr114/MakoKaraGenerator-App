@@ -26,9 +26,11 @@ public static class EffectPackageProfiles
     /// <summary>SDK 2.8 的包身份，补丁号在当前次版本内兼容。</summary>
     public static EffectPackageProfile V2Minor8 { get; } = new(3, "2.8.0", "skia-ganesh-3.119.4-v2");
     /// <summary>SDK 2.9 的包身份，补丁号在当前次版本内兼容。</summary>
-    public static EffectPackageProfile V2 { get; } = new(3, "2.9.0", "skia-ganesh-3.119.4-v2");
+    public static EffectPackageProfile V2Minor9 { get; } = new(3, "2.9.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.10 新增网格构建方法，沿用 2.9 的所有权限。</summary>
+    public static EffectPackageProfile V2 { get; } = new(3, "2.10.0", "skia-ganesh-3.119.4-v2");
     /// <summary>与 Worker 握手的次版本支持表，按 minor 排序。</summary>
-    public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2Minor0, V2Minor1, V2Minor2, V2Minor3, V2Minor4, V2Minor5, V2Minor6, V2Minor7, V2Minor8, V2];
+    public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2Minor0, V2Minor1, V2Minor2, V2Minor3, V2Minor4, V2Minor5, V2Minor6, V2Minor7, V2Minor8, V2Minor9, V2];
     internal const bool EnableV2ParticlesAndVisuals = true;
     private static readonly ImmutableHashSet<string> V20Capabilities = BuildV2Capabilities();
     private static readonly ImmutableHashSet<string> V21Capabilities = V20Capabilities.Union([
@@ -50,7 +52,7 @@ public static class EffectPackageProfiles
     private static readonly ImmutableHashSet<string> V29Capabilities = V28Capabilities.Union([
         "visuals.replacement"]);
     private static readonly ImmutableArray<ImmutableHashSet<string>> ByMinor =
-        [V20Capabilities, V21Capabilities, V22Capabilities, V23Capabilities, V24Capabilities, V25Capabilities, V26Capabilities, V27Capabilities, V28Capabilities, V29Capabilities];
+        [V20Capabilities, V21Capabilities, V22Capabilities, V23Capabilities, V24Capabilities, V25Capabilities, V26Capabilities, V27Capabilities, V28Capabilities, V29Capabilities, V29Capabilities];
     /// <summary>当前宿主已接通的能力全集。</summary>
     public static IReadOnlySet<string> SupportedV2Capabilities => ByMinor[^1];
 

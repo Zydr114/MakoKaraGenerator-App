@@ -262,7 +262,7 @@ public static partial class ScriptV2PurityAnalyzer
                         && !arguments.Any(static argument => argument.Parameter?.Name is "comparer" or "comparison"))
                         Report(Unsupported, operation, "需要显式确定性 comparer 的集合排序 " + method.Name);
                     if (method.MethodKind == MethodKind.Constructor || Owned(instance)) return;
-                    Report(Mutation, operation, "非局部集合 " + method.ToDisplayString()); return;
+                    Report(Mutation, operation, "无法确认集合属于本次调用，请直接传递局部集合，避免通过字段或属性访问：" + method.ToDisplayString()); return;
                 }
                 if (method.ContainingType.SpecialType == SpecialType.System_Array && method.Name is ("Copy" or "Clear" or "Fill" or "Reverse"))
                 {
@@ -294,7 +294,11 @@ public static partial class ScriptV2PurityAnalyzer
 
             public override void VisitObjectCreation(IObjectCreationOperation operation)
             {
-                if (_evaluating && operation.Type?.IsReferenceType == true) Report(Allocation, operation, operation.Type.ToDisplayString());
+                // Mesh2D 仅封装两份不可变数组，构造器与 Mesh 工厂共用完整预算和几何校验。
+                // 继续访问所有参数，显式创建的数组、可变状态与其他引用类型仍按原规则检查。
+                if (_evaluating && operation.Type?.IsReferenceType == true
+                    && !(operation.Constructor is { ContainingType.Name: "Mesh2D", Parameters.Length: 2 } mesh && IsSdkCall(mesh)))
+                    Report(Allocation, operation, operation.Type.ToDisplayString());
                 if (_analysis.IsPrepared(operation.Type)) _analysis.CheckPrepared(operation.Type!, operation.Syntax.GetLocation());
                 if (operation.Constructor is { } constructor) CheckCall(constructor, null, operation.Arguments, operation);
                 foreach (IArgumentOperation argument in operation.Arguments)
@@ -307,14 +311,24 @@ public static partial class ScriptV2PurityAnalyzer
 
             public override void VisitArrayCreation(IArrayCreationOperation operation)
             {
-                if (_evaluating) Report(Allocation, operation, operation.Type?.ToDisplayString() ?? "array");
+                // 只豁免真实 TextOutput.SetStrokes 的编译器合成参数数组，最多四层。
+                if (_evaluating && !(operation.IsImplicit && operation.Initializer?.ElementValues.Length <= AppearanceView.MaxStrokes
+                    && operation.Parent is IArgumentOperation { ArgumentKind: ArgumentKind.ParamArray,
+                        Parent: IInvocationOperation { TargetMethod: { Name: "SetStrokes", ContainingType.Name: "TextOutput" } writer } }
+                    && IsSdkCall(writer)))
+                    Report(Allocation, operation, operation.Type?.ToDisplayString() ?? "array");
                 if (operation.Initializer?.ElementValues.Any(ContainsHandle) == true) Report(HandleEscape, operation, operation.Syntax.ToString());
                 base.VisitArrayCreation(operation);
             }
 
             public override void VisitCollectionExpression(ICollectionExpressionOperation operation)
             {
-                if (_evaluating) Report(Allocation, operation, operation.Type?.ToDisplayString() ?? "collection");
+                // [motion] 与 ImmutableArray.Create(motion) 的固定单元素分配一致。展开表达式的长度不受此约束。
+                if (_evaluating && !(operation.Elements is [not ISpreadOperation]
+                    && operation.Type is INamedTypeSymbol { Name: "ImmutableArray", TypeArguments: [{ Name: "Affine2" } motion] } array
+                    && array.ContainingAssembly.Name == "System.Collections.Immutable"
+                    && IsTrustedSdk(motion) && motion.ContainingNamespace.ToDisplayString() == "MakoKaraGenerator.Scripting"))
+                    Report(Allocation, operation, operation.Type?.ToDisplayString() ?? "collection");
                 if (operation.Elements.Any(ContainsHandle)) Report(HandleEscape, operation, operation.Syntax.ToString());
                 base.VisitCollectionExpression(operation);
             }

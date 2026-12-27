@@ -563,6 +563,37 @@ public sealed class ScriptV2PurityAnalyzerTests
             .Replace(".Build()", "", StringComparison.Ordinal)), "MKV2004");
     }
 
+    [Theory]
+    [InlineData("var g = Mesh.Grid(new Rect2(0,0,40,40), 1, 1); _ = new Mesh2D(g.Vertices, g.Indices);", 0)]
+    [InlineData("ImmutableArray<Affine2> a = [Affine2.Identity];", 0)]
+    [InlineData("ImmutableArray<Affine2> a = [Affine2.Identity, Affine2.Identity];", 1)]
+    [InlineData("ImmutableArray<Affine2> a = [.. ImmutableArray<Affine2>.Empty];", 1)]
+    [InlineData("output.SetStrokes(t, TextState.Both, d.Edge);", 0)]
+    [InlineData("output.SetStrokes(t, TextState.Both, d.Edge, d.Edge, d.Edge, d.Edge);", 0)]
+    [InlineData("output.SetStrokes(t, TextState.Both, d.Edge, d.Edge, d.Edge, d.Edge, d.Edge);", 1)]
+    [InlineData("output.SetStrokes(t, TextState.Both, new[] {d.Edge});", 1)]
+    [InlineData("SetStrokes(d.Edge);", 1)]
+    [InlineData("_ = new Lookalike.Mesh2D(1, 2);", 1)]
+    public void 仅允许受控SDK网格与固定大小的便捷调用(string body, int allocations)
+    {
+        var diagnostics = Analyze($$"""
+            namespace Lookalike { public sealed class Mesh2D { public Mesh2D(int a, int b) {} } }
+            public sealed record Data(StrokeValue Edge) : PreparedEffect;
+            public sealed class Probe : IPureKaraokeEffect<Data>
+            {
+                public Data Declare(DeclareContext source) => new(new StrokeValue(1, MaterialValue.Solid(ColorRgba.White)));
+                static void SetStrokes(params StrokeValue[] values) {}
+                public void Evaluate(in TextFrame frame, Data d, TextOutput output)
+                {
+                    TextTarget t = frame.Geometry[0].WithRuby;
+                    {{body}}
+                }
+            }
+            """);
+        Assert.Equal(allocations, diagnostics.Length);
+        Assert.All(diagnostics, d => Assert.Equal("MKV2008", d.Id));
+    }
+
     private static ImmutableArray<Diagnostic> Analyze(string source)
     {
         const string usings = "using System;\nusing System.Collections.Generic;\nusing System.Collections.Immutable;\nusing System.Collections.Frozen;\nusing System.Linq;\nusing MakoKaraGenerator.Scripting;\nusing MakoKaraGenerator.Scripting.V2;\n";

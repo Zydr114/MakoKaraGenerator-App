@@ -964,12 +964,20 @@ try {
   check(undoneFrame === canvasFrame && notMoved.revision === rev && notMoved.x === '50', 'Ctrl+Z 撤销拖动：回到原位，帧与拖动前相同；铺满画布的“常规”在空白处按下拖动不会被移动');
 
   // 播放中隐藏叠加层并写明原因；暂停后回到 1.5 秒，叠加层回来
+  const frameBounds = () => page.eval(`(() => {
+    const r = document.querySelector('.orch-canvas .preview-frame').getBoundingClientRect();
+    return [r.x, r.y, r.width, r.height];
+  })()`);
+  const pausedBounds = await frameBounds();
   await ui.click(page, 'button', '播放');
-  await page.waitFor(js(`return !document.querySelector('.orchestration .canvas-overlay') && (document.querySelector('.canvas-status')?.textContent ?? '').includes('播放中不显示框');`), '播放中隐藏叠加层', 10_000);
+  await page.waitFor(js(`return !document.querySelector('.orchestration .canvas-overlay') && (document.querySelector('.orch-canvas .canvas-hint')?.textContent ?? '').includes('播放中不显示框');`), '播放中隐藏叠加层', 10_000);
+  const playingBounds = await frameBounds();
   await ui.click(page, 'button', '暂停');
   await clickTimeline(page, 1.5, 'ruler');
   await page.waitFor(js(`return previewTitle().includes('· 0:01.500') && (overlay()?.inks ?? 0) > 0;`), '暂停后叠加层回来', 30_000);
-  check(true, '播放中叠加层隐藏，画布下方写明“播放中不显示框”；暂停后叠加层回来');
+  const restoredBounds = await frameBounds();
+  check(pausedBounds.every((n, i) => n === playingBounds[i] && n === restoredBounds[i]),
+    '播放中画布上方写明隐藏框的原因，暂停后叠加层回来，成片位置和大小保持不变');
 
   // 属性：Y 与参考框的宽
   const propertyStart = rev;
@@ -1184,6 +1192,15 @@ try {
   await page.waitFor(atRevision(`leadInRows().length === 1 && path() === '主歌词 / 前奏 / 第 1 句' && fieldValue('时长') === '0.4'`), '重做前奏恢复属性', 10_000);
   check(true, '撤销前奏显示目标句，重做恢复同一条前奏与时长');
   await snapshot(page, 'lead-in-redo');
+  const cuePosition = (where) => atRevision(`document.querySelector('.orch-canvas .canvas-hint')?.textContent === '播放头在倒计时${where}'`);
+  await clickTimeline(page, 1.5, 'ruler');
+  await page.waitFor(cuePosition('后'), '播放头在倒计时后');
+  await snapshot(page, 'lead-in-outside');
+  await ui.click(page, 'button', '定位前奏');
+  await page.waitFor(cuePosition('内'), '定位到倒计时内');
+  await page.waitFor(js(`return previewTitle().includes('· 0:00.400');`), '倒计时内的真实预览', 30_000);
+  check(true, '播放头在前奏外时指出位置，主动定位进入 0.4 秒的倒计时，工程修订不变');
+  await snapshot(page, 'lead-in-located');
   const frameLeadAfter = await frameAt(0.3);
   // 前奏轨：先选别的，再点前奏轨上的这一段
   await clickRow(page, '画面');

@@ -4,7 +4,7 @@ import type { GeometryPoint, GeometryReference, LineLocalTransform, Orchestratio
 import type { AudioController, AudioState } from '../audio/audio-controller';
 import { client, renderDevice } from '../connection';
 import { nodeDragScopeText, nodeName, selectedLineFrame, type OrchestrationModel } from '../model/orchestration';
-import { leadInPreviewTime, lineDragTransform } from '../model/orchestration-lead-ins';
+import { leadInPreviewTime, leadInSpan, lineDragTransform } from '../model/orchestration-lead-ins';
 import { geometryCommand, roundTo } from '../model/orchestration-properties';
 import { dragReference, hitLine, hitNode, lineDragReference, overlayShapes, quadPoints, ratioDelta, toCanvasPoint, type LineRef } from '../model/scene-geometry';
 import { PreviewPanel, previewTimeUs, type ShownFrame } from '../preview/PreviewPanel';
@@ -142,7 +142,13 @@ export function SceneCanvas(props: {
     ) : null;
   };
 
-  const status = canvasStatus(available, mode, playing, measured);
+  // 正常播放、测量和暂停共用一行提示，不挤压画面或移动命中区域。错误另起一行完整显示。
+  const error = available && measured.status === 'error' ? measured.error ?? '测量失败。' : undefined;
+  const hint = !available ? NO_MEASUREMENT
+    : mode === 'time' && playing ? '播放中不显示框，暂停后再点选或拖动。'
+    : measured.status === 'measuring' ? '正在测量画面……'
+    : mode === 'time' && props.properties.block ? `点画布上的文字或框选中节点。${props.properties.block}`
+    : MODE_HINT[mode];
   return (
     <>
       <div className="canvasbar">
@@ -156,7 +162,10 @@ export function SceneCanvas(props: {
           ]}
           onChange={setMode}
         />
-        <span className="canvas-hint">{!available ? NO_MEASUREMENT : mode === 'time' && props.properties.block ? `点画布上的文字或框选中节点。${props.properties.block}` : MODE_HINT[mode]}</span>
+        {available && mode === 'time' && !playing && audio && audioState.status === 'ready' &&
+          props.leadIn && leadInUs !== undefined && !error && measured.status !== 'measuring'
+          ? <LeadInPosition audio={audio} leadIn={props.leadIn} />
+          : <span className="canvas-hint" title={hint}>{hint}</span>}
         <span className="spacer" />
         <IconButton
           icon={showFrames && available ? 'visibility' : 'visibility_off'}
@@ -198,22 +207,19 @@ export function SceneCanvas(props: {
             : undefined
         }
       />
-      {status && (
-        <Note error={!!status.error} className="canvas-status">
-          {status.text}
-        </Note>
-      )}
+      {error && <Note error className="canvas-status">{error}</Note>}
     </>
   );
 }
 
-/** 画布下方的测量状态：失败写明原因（叠加层隐藏，不影响预览）；播放中写明不显示框。 */
-function canvasStatus(available: boolean, mode: CanvasMode, playing: boolean, measured: SceneMeasurementViewState): { text: string; error?: boolean } | undefined {
-  if (!available) return undefined;
-  if (measured.status === 'error') return { text: measured.error ?? '测量失败。', error: true };
-  if (mode === 'time' && playing) return { text: '播放中不显示框，暂停后再点选或拖动。' };
-  if (measured.status === 'measuring') return { text: '正在测量画面……' };
-  return undefined;
+/** 选中前奏不移动播放头。暂停时仅在定位后核对位置，不把倒计时结束等同于提示已消失。 */
+function LeadInPosition({ audio, leadIn }: { audio: AudioController; leadIn: OrchestrationLeadIn }) {
+  useObservable(audio.timelineReset$);
+  const span = leadInSpan(leadIn);
+  if (!span) return null;
+  const time = audio.playheadUs();
+  const position = time < span.startUs ? '前' : time >= span.endUs ? '后' : '内';
+  return <span className="canvas-hint">播放头在倒计时{position}</span>;
 }
 
 interface Gesture {

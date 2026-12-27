@@ -248,6 +248,7 @@ test('packaged backend spawn receives absolute bundled tools and private Windows
       assert.equal(env.MAKO_BACKEND_FFPROBE_PATH, resources.ffprobe);
       assert.equal(env.TEMP, cwd);
       assert.equal(env.TMP, cwd);
+      assert.equal(env.ASPNETCORE_TEMP, cwd);
       assert.equal(Object.hasOwn(env, 'Temp'), false);
       throw intercepted;
     },

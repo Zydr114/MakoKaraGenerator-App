@@ -293,7 +293,7 @@ async function validateDesktopDeploymentAsync(distDir, expectedElectron = '45.2.
 function sanitizedBackendEnvironment(source = process.env) {
   const env = {};
   for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined && !key.startsWith('MAKO_BACKEND_')) {
+    if (value !== undefined && !key.toUpperCase().startsWith('MAKO_BACKEND_')) {
       env[key] = value;
     }
   }
@@ -449,15 +449,19 @@ async function startBackendProcess(options = {}) {
   const env = sanitizedBackendEnvironment(process.env);
   if (options.env) {
     for (const [key, value] of Object.entries(options.env)) {
-      if (value !== undefined && !key.startsWith('MAKO_BACKEND_')) {
-        if (process.platform === 'win32' && (key === 'TEMP' || key === 'TMP')) {
-          for (const inheritedKey of Object.keys(env)) {
-            if (inheritedKey.toUpperCase() === key) delete env[inheritedKey];
-          }
-        }
+      if (value !== undefined && !key.toUpperCase().startsWith('MAKO_BACKEND_')) {
         env[key] = value;
       }
     }
+  }
+  if (process.platform === 'win32') {
+    // Worker inputs and script artifacts also use Path.GetTempPath(). Source
+    // launchers have no packaged temp option. Keep those files in their profile.
+    const temp = options.env?.TEMP ?? privateFs.ensurePrivateDir(path.join(profile, 'temp'), { label: 'Backend temp directory' });
+    for (const key of Object.keys(env)) {
+      if (/^(TEMP|TMP|ASPNETCORE_TEMP)$/i.test(key)) delete env[key];
+    }
+    Object.assign(env, { TEMP: temp, TMP: temp, ASPNETCORE_TEMP: temp });
   }
   Object.assign(env, {
     MAKO_BACKEND_RESOURCE_ROOT: path.join(runDir, 'resources'),

@@ -73,6 +73,7 @@ test('sanitizedBackendEnvironment strips MAKO_BACKEND_* except exact synthetic b
       PATH: 'fixture',
       MAKO_BACKEND_GPU_PREVIEW_BENCHMARK: v,
       MAKO_BACKEND_WORKER_PATH: 'foreign',
+      Mako_Backend_State_Root: 'foreign profile',
       MAKO_BACKEND_GPU_PREVIEW_BENCHMARK_OTHER: '1',
     }),
   );
@@ -265,6 +266,12 @@ test('standalone Electron and backend share the private portable root without us
     dist: tmp, origins: ['http://127.0.0.1:5180'], profile: paths.profile, log: () => {},
     spawnProcess(_command, _args, { env }) {
       assert.equal(env.MAKO_BACKEND_STATE_ROOT, join(base, 'profile', 'state'));
+      if (isWindows) {
+        assert.equal(env.TEMP, join(paths.profile, 'temp'));
+        assert.equal(env.TMP, env.TEMP);
+        assert.equal(env.ASPNETCORE_TEMP, env.TEMP);
+        assert.ok(existsSync(env.TEMP));
+      }
       assert.deepEqual(JSON.parse(env.MAKO_BACKEND_ALLOWED_ROOTS), { projects: join(base, 'profile', 'projects') });
       for (const key of ['MAKO_BACKEND_RESOURCE_ROOT', 'MAKO_BACKEND_CREDENTIAL_FILE']) {
         assert.ok(env[key].startsWith(join(base, 'profile', 'runs', 'run-')));

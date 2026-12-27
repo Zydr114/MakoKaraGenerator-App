@@ -164,7 +164,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             "orchestration.renameClip" => ["type", "branchId", "clipId", "name"],
             "orchestration.setClipContainer" => ["type", "branchId", "clipId", "containerId"],
             "orchestration.deleteClip" => ["type", "branchId", "clipId"],
-            "orchestration.previewBasicLayout" or "orchestration.applyBasicLayout" => ["type", "branchId", "preset", "selectedLineIds", "layoutName", "slotNames", "selectedSegmentName", "retainedSegmentName"],
+            "orchestration.previewBasicLayout" or "orchestration.applyBasicLayout" => ["type", "branchId", "preset", "selectedLineIds", "layoutName", "slotNames", "selectedSegmentName", "retainedSegmentName", "smartAlignment"],
             "presetApplications.update" => ["type", "applicationId", "templateLibraryId", "templateId", "templateRevision", "branchInputs"],
             "presetApplications.setEnabled" => ["type", "applicationId", "enabled"],
             "presetApplications.patchRecipeOverride" => ["type", "applicationId", "recipeId", "enabled", "parametersJson"],
@@ -317,6 +317,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             RequireString("branchId"); RequireString("preset"); RequireString("layoutName");
             RequireKind("slotNames", JsonValueKind.Array); RequireKind("selectedSegmentName", JsonValueKind.String);
             RequireKind("retainedSegmentName", JsonValueKind.String);
+            if (fields.ContainsKey("smartAlignment")) RequireBoolean("smartAlignment");
             if (fields["slotNames"].GetArrayLength() is < 1 or > 3 || fields["slotNames"].EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String))
                 throw new JsonException("slotNames 必须包含1至3个字符串。");
             if (fields.TryGetValue("selectedLineIds", out JsonElement selected) && selected.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
@@ -408,8 +409,10 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             "orchestration.renameClip" => new RenameOrchestrationClipCommandDto(ReadField<string>("branchId"), ReadField<string>("clipId"), ReadField<string>("name")),
             "orchestration.setClipContainer" => new SetOrchestrationClipContainerCommandDto(ReadField<string>("branchId"), ReadField<string>("clipId"), ReadField<string>("containerId")),
             "orchestration.deleteClip" => new DeleteOrchestrationClipCommandDto(ReadField<string>("branchId"), ReadField<string>("clipId")),
-            "orchestration.previewBasicLayout" => new BasicLayoutCommandDto(ReadField<string>("branchId"), ReadField<string>("preset"), ReadField<string[]>("selectedLineIds"), ReadField<string>("layoutName"), ReadField<string[]>("slotNames"), ReadField<string>("selectedSegmentName"), ReadField<string>("retainedSegmentName"), true),
-            "orchestration.applyBasicLayout" => new BasicLayoutCommandDto(ReadField<string>("branchId"), ReadField<string>("preset"), ReadField<string[]>("selectedLineIds"), ReadField<string>("layoutName"), ReadField<string[]>("slotNames"), ReadField<string>("selectedSegmentName"), ReadField<string>("retainedSegmentName"), false),
+            "orchestration.previewBasicLayout" or "orchestration.applyBasicLayout" => new BasicLayoutCommandDto(
+                ReadField<string>("branchId"), ReadField<string>("preset"), ReadField<string[]>("selectedLineIds"),
+                ReadField<string>("layoutName"), ReadField<string[]>("slotNames"), ReadField<string>("selectedSegmentName"),
+                ReadField<string>("retainedSegmentName"), type == "orchestration.previewBasicLayout", ReadField<bool?>("smartAlignment")),
             "presetApplications.apply" => new ApplyPresetApplicationCommandDto(ReadField<string>("templateLibraryId"), ReadField<string>("templateId"), ReadField<string>("templateRevision"), ReadField<PresetApplicationTargetDto[]>("targets"), ReadField<Dictionary<string,string>>("branchInputs")),
             "presetApplications.update" => new UpdatePresetApplicationCommandDto(ReadField<string>("applicationId"), ReadField<string>("templateLibraryId"), ReadField<string>("templateId"), ReadField<string>("templateRevision"), ReadField<Dictionary<string,string>>("branchInputs")),
             "presetApplications.setEnabled" => new SetPresetApplicationEnabledCommandDto(ReadField<string>("applicationId"), ReadField<bool?>("enabled")),
@@ -645,7 +648,9 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
                 case BasicLayoutCommandDto layout:
                     WriteField("branchId", layout.BranchId); WriteField("preset", layout.Preset); WriteField("selectedLineIds", layout.SelectedLineIds);
                     WriteField("layoutName", layout.LayoutName); WriteField("slotNames", layout.SlotNames);
-                    WriteField("selectedSegmentName", layout.SelectedSegmentName); WriteField("retainedSegmentName", layout.RetainedSegmentName); break;
+                    WriteField("selectedSegmentName", layout.SelectedSegmentName); WriteField("retainedSegmentName", layout.RetainedSegmentName);
+                    if (layout.SmartAlignment is { } smartAlignment) writer.WriteBoolean("smartAlignment", smartAlignment);
+                    break;
                 case ApplyPresetApplicationCommandDto apply:
                     WriteField("templateLibraryId", apply.TemplateLibraryId); WriteField("templateId", apply.TemplateId); WriteField("templateRevision", apply.TemplateRevision); WriteField("targets", apply.Targets); WriteField("branchInputs", apply.BranchInputs); break;
                 case UpdatePresetApplicationCommandDto update:

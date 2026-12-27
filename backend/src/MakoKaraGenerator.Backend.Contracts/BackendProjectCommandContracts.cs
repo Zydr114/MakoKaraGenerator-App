@@ -121,14 +121,15 @@ public sealed record DeleteOrchestrationClipCommandDto(string? BranchId, string?
 public sealed record OrchestrationClipCommandResultDto(string BranchId, string ClipId, string? Name,
     string[] LineIds, string ContainerId, bool Changed);
 
-/// <summary>整来源快速布局的纯预演或一次历史应用；省略 SelectedLineIds 表示该来源全部歌词。</summary>
+/// <summary>快速布局的纯预演或一次历史应用。仅卡拉 OK 双行允许显式指定 SmartAlignment，省略保留已有水平偏移。</summary>
 [JsonConverter(typeof(ProjectCommandJsonConverter))]
 public sealed record BasicLayoutCommandDto(string? BranchId, string? Preset,
     string[]? SelectedLineIds, string? LayoutName, string[]? SlotNames,
-    string? SelectedSegmentName, string? RetainedSegmentName, bool Preview)
+    string? SelectedSegmentName, string? RetainedSegmentName, bool Preview, bool? SmartAlignment = null)
     : ProjectCommandDto(Preview ? "orchestration.previewBasicLayout" : "orchestration.applyBasicLayout");
 
-/// <summary>快速布局固定失败编号和预演／应用结果。</summary>
+/// <summary>WouldChange 表示候选结果有差异，Changed 仅在实际应用变化时为真。</summary>
 public sealed record BasicLayoutCommandResultDto(string BranchId, string Preset, string Scope,
     string? RecognizedPreset, int AffectedLines, int ExistingClips, int PreservedNodes, int SplitClips, bool Changed,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ClipIds = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ClipIds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? WouldChange = null);

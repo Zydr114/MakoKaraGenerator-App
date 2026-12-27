@@ -212,6 +212,8 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   const endingLine = mode === 'timing' && !recovering && openBeat && openBeat.lineId !== selectedLineId ? openBeat : null;
   const displayLineId = endingLine?.lineId ?? selectedLineId;
   const displayTokenId = endingLine?.tokenId ?? selectedTokenId;
+  // 回听时上一拍仍是后续落笔的起点，但舞台必须突出用户要补打的那一拍。
+  const liveBeat = recovering ? null : openBeat;
 
   const audioPlaying = useObservableSelector<AudioState | undefined, boolean>(
     audio?.state$ ?? NOOP_SOURCE,
@@ -222,6 +224,9 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     audio?.state$ ?? NOOP_SOURCE, s => !!s?.playing && s.rangeEndUs !== undefined,
   );
   const audition = playingRange && !openBeat && !recovering;
+  const footerTarget = recovering ? '待补打' : endingLine ? '下一句' : !liveBeat ? undefined
+    : liveBeat.tokenId !== selectedTokenId || liveBeat.segmentId !== selectedSegmentId ? '下一拍'
+    : audioPlaying ? '正在记录' : '待收尾';
   // Keep refs for zero-React-render rAF wipe loop.
   const linesRef = useRef(state.lines);
   linesRef.current = state.lines;
@@ -960,7 +965,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
 
   return (
     <div
-      className={cls('lyrics-stage-shell', `mode-${mode}`, openBeat && 'has-open-beat', audition && 'is-auditioning', !showNextBeatHint && 'hide-next-beat-hint')}
+      className={cls('lyrics-stage-shell', `mode-${mode}`, liveBeat && 'has-open-beat', audition && 'is-auditioning', !showNextBeatHint && 'hide-next-beat-hint')}
       style={{ '--stage-fs': `${stageFontSize}px` } as CSSProperties}
       ref={stageRootRef}
       role="region"
@@ -1005,7 +1010,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
           <div className="stage-track">
             {state.lines.map((line, lineIndex) => {
               const isSelectedLine = line.id === selectedLineId;
-              const hasOpenBeatLine = openBeat?.lineId === line.id;
+              const hasOpenBeatLine = liveBeat?.lineId === line.id;
               const isMarked = marked.has(line.id);
               const relPos = mode === 'timing'
                 ? (lineIndex < focusLineIndex ? 'past' : lineIndex > focusLineIndex ? 'future' : 'current')
@@ -1026,8 +1031,8 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
                   isLineOnlySelected={mode === 'edit' && !marked.size && isSelectedLine && !selectedTokenId}
                   selectedTokenId={isSelectedLine && !hideSingleTokenSelection ? selectedTokenId : undefined}
                   selectedSegmentId={isSelectedLine && !hideSingleTokenSelection ? selectedSegmentId : undefined}
-                  openBeatTokenId={hasOpenBeatLine ? openBeat?.tokenId : undefined}
-                  openBeatSegmentId={hasOpenBeatLine ? openBeat?.segmentId : undefined}
+                  openBeatTokenId={hasOpenBeatLine ? liveBeat.tokenId : undefined}
+                  openBeatSegmentId={hasOpenBeatLine ? liveBeat.segmentId : undefined}
                   rubyMenuTokenId={menu?.kind === 'ruby' && menu.lineId === line.id ? menu.tokenId : undefined}
                   isInlineEditing={inlineEditingLineId === line.id}
                   ghosts={ghostMap.get(line.id)}
@@ -1170,7 +1175,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         audio={audio}
         line={selectedLine}
         lineNumber={selectedLineIndex + 1}
-        context={recovering ? '待补打' : endingLine ? '下一句' : undefined}
+        context={footerTarget}
         tokenId={state.selection?.tokenId}
         segmentId={state.selection?.segmentId}
         holdToClose={holdToClose}
@@ -2063,6 +2068,7 @@ function CompactTimeEditor(props: {
         </b>
       )}
       {item.status && <StatusIcon status={item.status} />}
+      {item.status === 'estimated' && <span className="sf-lbl">估算</span>}
       <TextField label="起" ariaLabel={`${props.ariaPrefix}起点`} labelPlacement="none" size="sm" value={start} onChange={setStart} onEnter={() => void apply()} onEscape={reset} className="tb-time" />
       <span className="sf-sep">–</span>
       <TextField label="止" ariaLabel={`${props.ariaPrefix}终点`} labelPlacement="none" size="sm" value={end} onChange={setEnd} onEnter={() => void apply()} onEscape={reset} className="tb-time" />

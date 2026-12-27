@@ -353,7 +353,7 @@ describe('打轴长音模式（短按连打与长按松手收尾共存）', () =
 
 describe('画布下一个轴点提示器与底栏长音提示', () => {
   function mountStage(showNextBeatHint: boolean, holdToClose: boolean, tail = false,
-    scrollMode: TimingPreferences['scrollMode'] = 'free') {
+    scrollMode: TimingPreferences['scrollMode'] = 'free', situation?: 'retry' | 'last') {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const lines = [
       {
@@ -368,6 +368,7 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
       },
     ];
     if (tail) lines.push({ id: 'L2', branchId: 'main', text: '星', ruby: [], tokens: [{ id: 'T2', lineId: 'L2', text: '星' }] });
+    if (situation === 'last') Object.assign(lines[0]!.tokens[1]!, { startUs: 40, endUs: 80, status: 'estimated' });
     const state = {
       lines,
       branchId: 'main',
@@ -401,7 +402,8 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
           stageFontSize={42}
           showNextBeatHint={showNextBeatHint}
           holdToClose={holdToClose}
-          openBeat={{ branchId: 'main', lineId: 'L1', tokenId: tail ? 'T1' : 'T0' }}
+          openBeat={{ branchId: 'main', lineId: 'L1', tokenId: tail || situation === 'last' ? 'T1' : 'T0' }}
+          recovering={situation === 'retry' ? { target: { branchId: 'main', lineId: 'L1', tokenId: 'T1' }, readyAtUs: 50, hasPrior: true } : null}
           onSelect={noop}
           openStageMenuRef={createRef()}
           inlineEditingLineId={null}
@@ -450,12 +452,23 @@ describe('画布下一个轴点提示器与底栏长音提示', () => {
     expect(stage.querySelector('.sf-timing')?.textContent).toContain('清除第 2 句时间');
   });
 
+  it('撤回回听时只突出待补拍，不把上一拍标成正在录制；最后一拍暂停显示估算', () => {
+    const retry = mountStage(true, false, false, 'free', 'retry');
+    expect(retry.querySelector('.dot-live, .has-open-beat')).toBeNull();
+    expect(retry.querySelector('.stage-tok.is-sel .st-base')?.textContent).toBe('に');
+    expect(retry.querySelector('.sf-lbl')?.textContent).toBe('待补打');
+    const last = mountStage(true, false, false, 'free', 'last');
+    expect(last.querySelector('.sf-lbl')?.textContent).toBe('待收尾');
+    expect(last.querySelector('.sf-timing')?.textContent).toContain('估算');
+  });
+
   it('开启提示器时不附加 hide-next-beat-hint，关闭后仅隐藏画布淡色框并保留舞台下一拍文字提示', () => {
     const shown = mountStage(true, true);
     const shownShell = shown.querySelector('.lyrics-stage-shell')!;
     expect(shownShell.classList.contains('has-open-beat')).toBe(true);
     expect(shownShell.classList.contains('hide-next-beat-hint')).toBe(false);
     expect(shown.querySelector('.stage-cue')?.textContent).toContain('→ 下一拍 に');
+    expect(shown.querySelector('.sf-lbl')?.textContent).toBe('下一拍');
     expect(shown.querySelector('.stage-footer')?.textContent).toContain('连打 / 长按收尾');
 
     const hidden = mountStage(false, false);

@@ -10,7 +10,7 @@
   line-height: var(--lh-normal);
 }
 .lever-option input { opacity: 0; }
-.lever-option:hover { background: var(--hover); }
+.lever-option:hover { background-image: var(--hover); }
 .lever-option:has(:focus-visible) { box-shadow: var(--focus-ring-inset); }
 .lever-option:has(:checked) {
   font-weight: var(--fw-semibold);

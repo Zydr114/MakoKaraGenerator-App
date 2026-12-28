@@ -35,8 +35,9 @@ export function Switch(props: {
 }) {
   const label = props.hideLabel ? undefined : <span className="switch-label">{props.label}</span>;
   return (
-    <SwitchField isSelected={props.checked} onChange={props.onChange} isDisabled={!!props.disabled} className={cls('switch', !!props.description && 'with-description', props.className)}>
-      <SwitchButton className="switch-btn" {...(props.hideLabel && typeof props.label === 'string' ? { 'aria-label': props.label } : {})}>
+    <SwitchField isSelected={props.checked} onChange={props.onChange} isDisabled={!!props.disabled} className={cls('switch', !!props.description && 'with-description', props.className)}
+      {...(props.hideLabel && typeof props.label === 'string' ? { 'aria-label': props.label } : {})}>
+      <SwitchButton className="switch-btn">
         {props.labelFirst && label}
         <span className="track" aria-hidden />
         {!props.labelFirst && label}

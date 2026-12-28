@@ -40,18 +40,25 @@ const find = (selector: string) => document.querySelector<HTMLElement>('.text-bl
 const click = (selector: string) => act(async () => find(selector).click());
 const input = (selector: string, value: string) => act(async () => {
   const current = find(selector);
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(current, value);
+  const prototype = current instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(current, value);
   current.dispatchEvent(new Event('input', { bubbles: true }));
 });
+const press = (text: string) => act(async () => {
+  [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find(item => item.textContent === text)!.click();
+});
+const toggle = (index: number) => click('.tb-preset:nth-of-type(' + index + ') input[type=checkbox]');
 
 describe('歌曲信息与字幕对话框', () => {
   it('草稿显示预显时间问题，手填信息后按勾选生成，单次保存', async () => {
     const { onSave, onClose } = await mount();
+    await toggle(1);
     expect(find('.tb-generation').textContent).toContain('主歌词尚无可用时间');
     expect(find('.tb-generation').textContent).toContain('暂按音频时长预览');
     await input('.tb-field-list input', '月光');
     expect(find('.tb-sample').textContent).toContain('月光');
-    await click('.tb-preset input[type=checkbox]');
+    await toggle(1);
+    await toggle(2);
     await click('.dfoot button.filled');
     expect(onSave).toHaveBeenCalledTimes(1);
     const [fields, blocks, selected] = onSave.mock.calls[0]!;
@@ -64,8 +71,12 @@ describe('歌曲信息与字幕对话框', () => {
 
   it('先排版能跨块修改，拖动之外也能用按钮调整行序', async () => {
     const { onSave } = await mount();
+    await toggle(1);
+    await toggle(2);
     await click('.tb-generation > button');
-    await click('[aria-label="下移第 1 行"]');
+    await click('[aria-label="第 1 行外观"]');
+    await click('[aria-label="更多文字操作"]');
+    await press('下移第 1 行');
     await input('.tb-content > .tb-line input', '片头署名');
     await click('.dfoot button.filled');
     const [, blocks] = onSave.mock.calls[0]!;
@@ -77,8 +88,9 @@ describe('歌曲信息与字幕对话框', () => {
   it('从画布打开原有块，编辑片段后只保存当前块，标识和原位置不变', async () => {
     const corner = createBlock('corner', 1080);
     const { onSave } = await mount({ initialNodeId: corner.id, nodes: [createBlock('intro', 1080), corner], songFields: draftFields([]) });
+    await press('排版与时间');
     expect(find('.tb-options').textContent).toContain('暂按音频时长预览');
-    await input('.tb-span:nth-child(2) input', ' / ');
+    await input('.it-text', ' / ');
     await click('.dfoot button.filled');
     const [, blocks, selected] = onSave.mock.calls[0]!;
     expect(blocks).toHaveLength(1);
@@ -90,9 +102,10 @@ describe('歌曲信息与字幕对话框', () => {
   it('从行进入字段片段的外观，字号只写在当前片段上', async () => {
     const block = createBlock('intro', 1080);
     const { onSave } = await mount({ initialNodeId: block.id, nodes: [block] });
-    await click('[aria-label="编辑第 2 行"]');
-    await click('[aria-label="片段 2外观"]');
-    expect(find('.tb-options .grp-title').textContent).toContain('第 2 行 · 片段 2');
+    await click('[aria-label="第 2 行外观"]');
+    expect(find('.tb-options').textContent).toContain('行后加距');
+    await click('[aria-label="第 2 行第 2 块字段 演唱"]');
+    expect(find('.tb-options').textContent).toContain('当前文字外观');
     const selector = '.tb-options .lead-in-appearance-group .num input';
     await act(async () => find(selector).focus());
     await input(selector, '54');
@@ -105,8 +118,54 @@ describe('歌曲信息与字幕对话框', () => {
     expect(row.spans[1]?.style).toEqual([{ property: 'typography.fontSizePx', value: 54 }]);
   });
 
+  it('独立成块后只改变选中块，切换字幕保留历史，撤销重做后保存样式', async () => {
+    const { onSave } = await mount({ initialPreset: 'corner' });
+    await input('.it-text', '演唱：林汐');
+    await act(async () => {
+      const el = find('.it-text') as HTMLTextAreaElement;
+      el.focus();
+      el.setSelectionRange(3, 5);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    await press('独立成块');
+    await click('.tb-font-face button');
+    await click('[aria-label="浅蓝"]');
+    await click('.tb-nav button');
+    await press('角标');
+    await click('[aria-label="撤销字幕编辑"]');
+    expect(find('[aria-label="浅蓝"]').getAttribute('aria-pressed')).toBe('false');
+    await act(async () => {
+      find('.it-piece[data-selected=true] textarea').dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, key: 'y', bubbles: true }));
+    });
+    expect(find('[aria-label="浅蓝"]').getAttribute('aria-pressed')).toBe('true');
+    await click('.dfoot button.filled');
+    const [fields, blocks] = onSave.mock.calls[0]!;
+    expect(fields).toEqual([]);
+    const row = blocks[0]!.textBlock.rows[0]!;
+    expect(row.spans[0]).toMatchObject({ text: '演唱：', style: [] });
+    expect(row.spans[1]).toMatchObject({ text: '林汐', style: [
+      { property: 'typography.isBold', value: true }, { property: 'unsung.fill', value: { color: { red: 153, green: 222, blue: 255 } } },
+    ] });
+  });
+
+  it('修改共享值后可转为普通文字，保留原始 ID 和样式', async () => {
+    const block = createBlock('intro', 1080);
+    const original = block.textBlock.rows[0]!.spans[0]!;
+    original.style = [{ property: 'typography.isItalic', value: true }];
+    const { onSave } = await mount({ initialNodeId: block.id, nodes: [block] });
+    await click('.it-link button');
+    await input('.tb-options .tb-line input', '夜航');
+    await press('转为普通文字');
+    expect(find('.tb-sample').textContent).toContain('夜航');
+    await click('.dfoot button.filled');
+    const [fields, edits] = onSave.mock.calls[0]!;
+    expect(fields.find(field => field.id === 'title')?.value).toBe('夜航');
+    expect(edits[0]!.textBlock.rows[0]!.spans[0]).toEqual({ id: original.id, style: original.style, text: '夜航' });
+  });
+
   it('拒绝覆盖后续工程修订，保留未提交的草稿', async () => {
     const { session, onSave, onClose } = await mount();
+    await toggle(1);
     await input('.tb-field-list input', '山风');
     session.latestRevision = revision('2');
     await click('.dfoot button.filled');

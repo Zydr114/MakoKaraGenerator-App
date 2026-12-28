@@ -1,5 +1,5 @@
 .dialog.text-blocks-dialog {
-  width: min(1120px, calc(100dvw - 48px));
+  width: min(1180px, calc(100dvw - 48px));
   height: min(744px, calc(100dvh - 48px));
 }
 .text-blocks-dialog .dbody { padding: 0; }
@@ -19,7 +19,7 @@
 }
 .tb-nav { padding: 14px 10px; }
 .tb-nav h3 { margin: 22px 10px 8px; }
-.tb-nav button, .tb-row-head > button:not(.btn) {
+.tb-nav button {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -28,7 +28,7 @@
   min-width: 0;
 }
 .tb-nav button { width: 100%; min-height: 36px; padding: 6px 10px; }
-.tb-nav button span, .tb-row-head > button span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.tb-nav button span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .tb-nav .ic { width: 18px; height: 18px; }
 .tb-new { margin-top: 10px; padding-top: 10px; }
 .tb-content, .tb-generation { padding: 18px; }
@@ -43,13 +43,13 @@
   min-height: 0;
   padding-top: 14px;
 }
-.tb-inspector > .tb-proof, .tb-inspector > .seg { margin-inline: 14px; }
+.tb-inspector > .seg { margin-inline: 14px; }
 .tb-inspector > .seg { flex: none; }
 .tb-options { flex: 1; min-height: 0; }
-.tb-line, .tb-span, .tb-row-head, .tb-drag, .tb-actions { display: flex; align-items: center; min-width: 0; }
+.tb-line, .tb-actions { display: flex; align-items: center; min-width: 0; }
 .tb-line { gap: 8px; justify-content: space-between; }
-.tb-line > .tf, .tb-span > .tf { flex: 1; min-width: 0; }
-.tb-line > :is(.switch, .btn), .tb-span > .btn { flex: none; }
+.tb-line > .tf { flex: 1; min-width: 0; }
+.tb-line > :is(.switch, .btn) { flex: none; }
 .tb-line > h3 { margin: 0; }
 .tb-preset { display: grid; gap: 8px; }
 .tb-proof { flex: none; padding: 6px; }
@@ -64,13 +64,11 @@
 .tb-sample > div { flex: none; max-width: 100%; }
 .tb-preset:nth-of-type(2) .tb-sample { height: 48px; }
 .tb-proof small { display: block; text-align: center; padding: 3px; }
-.tb-rows { display: grid; gap: 6px; }
-.tb-row { min-width: 0; padding: 4px 6px; }
-.tb-row-head > button:not(.btn) { flex: 1; min-height: 32px; padding: 4px; }
-.tb-row-head .ic { width: 16px; height: 16px; }
-.tb-drag { cursor: grab; padding-right: 6px; }
-.tb-row-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 4px; }
 .tb-actions { flex-wrap: wrap; }
+.tb-edit > .tb-line + .inline-text-editor, .tb-edit > .tb-line + .tb-proof { margin-top: 6px; }
+.tb-edit > .note { margin-top: 6px; }
+.tb-edit > .tb-line { flex-wrap: wrap; }
+.tb-edit > .tb-line > .tf { min-width: 120px; }
 .tb-font-face { display: flex; gap: 4px; align-items: center; }
 .tb-font-face .btn { flex: 1; padding-inline: 4px; }
 .tb-colors { display: flex; flex-wrap: wrap; gap: 6px; }

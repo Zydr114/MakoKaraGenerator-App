@@ -50,9 +50,9 @@ const source: TemplateSummary = {
   properties: ['sung.fill'], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false,
 };
 const copy = { ...source, templateId: 'copy', name: '个人副本' };
-async function testLibrary() {
+async function testLibrary(choices: TemplateSummary[] = [source, copy]) {
   const templates = {
-    listAll: async (id: string) => ({ revision: 'r1', templates: id === 'personal' ? [source, copy] : [] }),
+    listAll: async (id: string) => ({ revision: 'r1', templates: id === 'personal' ? choices : [] }),
     fullDetail: async (libraryId: string, templateId: string) => {
       const summary = templateId === copy.templateId ? copy : source;
       return { libraryId, summary, revision: 'r1', definition: { ...definition, name: summary.name }, packageClosureDetails: [] };
@@ -343,6 +343,42 @@ describe('工程快照发送前再次检查', () => {
       : await store.update(app, 'personal', 'r1', guard);
     expect(command).toHaveBeenCalledOnce();
     expect(result).toBe('failed');
+  });
+});
+
+describe('文本块的效果配方', () => {
+  it.each([true, false])('明确按行或逐字的配方禁止应用，其余由服务端核验（依赖歌词：%s）', async lyricRecipe => {
+    const effect = { ...copy, hasEffectRecipes: true, hasPackages: true, properties: [] };
+    const { library } = await testLibrary([effect]);
+    const thumbs = { state$: new ObservableValue({ available: false }), request: vi.fn(), cancelQueued: vi.fn() } as unknown as TemplateThumbnails;
+    const targets = vi.spyOn(templateFacts, 'targetKeys').mockReturnValue({ status: 'ready', value: ['group'] });
+    const recipes = vi.spyOn(templateFacts, 'hasLyricRecipes').mockReturnValue(lyricRecipe);
+    const inputs = vi.spyOn(templateFacts, 'branchInputs').mockReturnValue({ status: 'ready', value: [] });
+    const apply = vi.fn().mockResolvedValue('failed');
+    const trial = vi.fn();
+    try {
+      await render(<TemplatePicker open targetKind="textBlock" nodeScope={undefined} onNodeScope={vi.fn()}
+        countText="这个文本块" targetPath="字幕与独立节点 / 片头" branches={[]} library={library}
+        thumbnails={thumbs} busy={false} previewSize={{ width: 256, height: 144 }}
+        canTrial trial={undefined} onTrial={trial} onEndTrial={vi.fn()}
+        onApply={apply} applyError={() => '该效果包缺少组输出'} onClose={vi.fn()}
+        initialChoice={{ libraryId: 'personal', templateId: effect.templateId }} />);
+      expect(button('应用到 这个文本块')?.disabled).toBe(lyricRecipe);
+      await click('应用到 这个文本块');
+      if (lyricRecipe) {
+        expect(document.querySelector('.picker-trial')?.textContent).toContain('按歌词行或逐字');
+        expect(trial).not.toHaveBeenCalled();
+        expect(apply).not.toHaveBeenCalled();
+      } else {
+        expect(trial).toHaveBeenCalledOnce();
+        expect(apply).toHaveBeenCalledOnce();
+        expect(document.querySelector('.template-picker')?.textContent).toContain('该效果包缺少组输出');
+      }
+    } finally {
+      targets.mockRestore();
+      recipes.mockRestore();
+      inputs.mockRestore();
+    }
   });
 });
 

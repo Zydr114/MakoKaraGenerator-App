@@ -1,0 +1,118 @@
+// @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppearanceParameterFields } from '../../src/editor/appearance/AppearanceParameterFields';
+import { BasicStyleTab } from '../../src/editor/appearance/BasicStyleTab';
+import { ParameterFields } from '../../src/editor/library/ParameterFields';
+import { SkinContext } from '../../src/editor/theme/SkinProvider';
+import type { InspectorLayout } from '../../src/editor/theme/layout';
+import type { EffectPackageSchema } from '../../src/protocol';
+import { fakeSession, resolvedResponse, STYLE } from '../support/appearance';
+
+const pkg: EffectPackageSchema = {
+  structureValid: true, files: [],
+  exports: [{ id: 'fill', name: '填充', kind: 'material', bindingKinds: [], parameterIds: ['size'], declaration: {} }],
+  parameters: [{ id: 'size', label: '大小', type: 'integer', defaultValueJson: '2', options: [] }],
+};
+const custom: InspectorLayout = {
+  commonGroupOrder: ['position', 'text', 'position'],
+  parameterRows: { appearance: 'inline', library: 'stacked' },
+};
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  container = document.body.appendChild(document.createElement('div'));
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+async function render(content: ReactNode, inspector: InspectorLayout = {}) {
+  await act(async () => root.render(<SkinContext value={{ id: 'md3', layout: { inspector } }}>{content}</SkinContext>));
+}
+
+async function type(input: HTMLInputElement, text: string) {
+  await act(async () => {
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+describe('主题检查器排布', () => {
+  it('按声明调整常用分组，缺省项保持原顺序，重复项、展开状态和编辑草稿互不干扰', async () => {
+    const { store, commands } = fakeSession({ supports: f => f.endsWith('style.read'), projects: {
+      resolvedStyle: async (_, rev) => resolvedResponse(STYLE, rev),
+      style: async (projectSessionId, target, projectRevision) => ({
+        projectSessionId, target, projectRevision, staticHierarchy: STYLE, baseline: STYLE, local: [],
+        hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1',
+      }),
+    } });
+    try {
+      await vi.waitFor(() => expect(store.state.styles?.status).toBe('ready'));
+      const content = <BasicStyleTab store={store} onOpenMaterial={() => {}} />;
+      const titles = () => [...container.querySelectorAll('.basic-group-title')].map(node => node.textContent);
+      const field = () => container.querySelector<HTMLInputElement>('[data-property="typography.fontSizePx"] input')!;
+      await render(content);
+      expect(titles()).toEqual(['填充', '文字', '描边', '注音', '位置与整体']);
+      const input = field();
+      await type(input, '-');
+      await render(content, custom);
+      expect(titles()).toEqual(['位置与整体', '文字', '填充', '描边', '注音']);
+      expect(field()).toBe(input);
+      expect(input.value).toBe('-');
+      expect(container.querySelector('.basic-category-toggle')?.getAttribute('aria-expanded')).toBe('false');
+      expect(commands).toEqual([]);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('外观和样式库的参数排布可分别切换，原文、焦点与校验保留，提交只发生一次', async () => {
+    const props = { pkg, exportId: 'fill', parametersJson: '{}', disabled: false };
+    const onCommit = vi.fn(async () => true);
+    const onChange = vi.fn();
+    const content = <>
+      <AppearanceParameterFields {...props} onCommit={onCommit} />
+      <ParameterFields {...props} issues={[]} onChange={onChange} />
+    </>;
+    const rows = () => [...container.querySelectorAll<HTMLElement>('.param-fields')].map(el => el.dataset.rows);
+    const field = () => container.querySelector<HTMLInputElement>('[data-param="size"] input')!;
+    const label = () => getComputedStyle(container.querySelector('.prm-lbl')!);
+    const css = document.head.appendChild(document.createElement('style'));
+    css.textContent = readFileSync('src/editor/theme/layout/parameters.css', 'utf8');
+    try {
+      await render(content);
+      expect(rows()).toEqual(['stacked', 'inline']);
+      expect(label().whiteSpace).toBe('normal');
+      const input = field();
+      await type(input, '3.5');
+      await render(content, custom);
+      expect(rows()).toEqual(['inline', 'stacked']);
+      expect(label().whiteSpace).toBe('nowrap');
+      expect(field()).toBe(input);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe('3.5');
+      expect(container.textContent).toContain('请输入整数');
+      expect(onCommit).not.toHaveBeenCalled();
+      await type(input, '9007199254740993');
+      await render(content, { parameterRows: { library: 'stacked' } });
+      expect(rows()).toEqual(['stacked', 'stacked']);
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        input.blur();
+      });
+      expect(onCommit).toHaveBeenCalledExactlyOnceWith('{"size":9007199254740993}', { id: 'size', raw: '9007199254740993' });
+      expect(onChange).not.toHaveBeenCalled();
+    } finally {
+      css.remove();
+    }
+  });
+});

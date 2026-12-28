@@ -437,12 +437,7 @@ button.source-row:focus-visible {
   background: var(--surface-low);
 }
 
-/* ———— 分页 2 & 3：材质参数与效果参数（分组、折叠卡片与两行完整标签布局） ———— */
-.appearance-parameters .prm > .prm-lbl {
-  line-height: 1.4;
-  font-size: var(--fs-sm);
-  color: var(--on-surface-variant);
-}
+/* ———— 分页 2 & 3：材质参数与效果参数（分组与折叠卡片） ———— */
 .fx-app-section + .fx-app-section {
   border-top: 1px solid var(--line);
 }

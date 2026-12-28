@@ -8,6 +8,8 @@ import { GradientFields, InlineSlider, StaticMaterialValue, StrokeLayerList } fr
 import { RUBY_VALUE_MAX } from '../model/ruby-style';
 import { STYLE_PROPERTY_TEXT, describeValue } from '../model/style-overrides';
 import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, gradientFrom, solidFrom } from '../model/template-groups';
+import { orderCommonGroups } from '../theme/layout';
+import { useSkin } from '../theme/SkinProvider';
 import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
@@ -101,6 +103,7 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
 };
 
 export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial }: { client?: MakoClient; performers?: readonly PerformerDto[] | undefined; store: AppearanceStore; onOpenMaterial: () => void }) {
+  const { layout } = useSkin();
   const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [onlyLocal, setOnlyLocal] = useState(false);
@@ -110,8 +113,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   if (!styles?.selection) return styles?.status === 'loading' ? <ProgressBar label="正在读取目标样式" /> : <Note className="appearance-pane-note">当前连接无法读取完整的目标样式。</Note>;
   const selection = styles.selection;
   const groups = groupsForTarget(targets[0]!.kind);
-  const commonGroups = groups.filter(g => !ADVANCED.has(g.id))
-    .sort((a, b) => Number(b.id === 'fill') - Number(a.id === 'fill'));
+  const commonGroups = orderCommonGroups(layout, groups.filter(g => !ADVANCED.has(g.id)));
   const advancedGroups = groups.filter(g => ADVANCED.has(g.id));
   const advancedCount = advancedGroups.reduce((sum, group) => sum + groupSummary(group, selection).count, 0);
   const visibleCommon = commonGroups.filter(group => !onlyLocal || groupSummary(group, selection).count);

@@ -43,7 +43,7 @@ export function AppearanceParameterFields(props: {
   if (!props.pkg.exports.some(e => e.id === props.exportId)) return <Note error>效果包中缺少导出 {props.exportId}。</Note>;
   const issues = parametersIssues(shown, props.pkg, props.exportId);
   return <>
-    <ParameterFields key={reset} pkg={props.pkg} exportId={props.exportId} disabled={props.disabled} parametersJson={shown} issues={issues.map(i => ({ parameterId: i.id, message: i.message }))}
+    <ParameterFields key={reset} panel="appearance" pkg={props.pkg} exportId={props.exportId} disabled={props.disabled} parametersJson={shown} issues={issues.map(i => ({ parameterId: i.id, message: i.message }))}
       onChange={next => {
         const change = changedParameter(shown, next);
         if (!change) return;

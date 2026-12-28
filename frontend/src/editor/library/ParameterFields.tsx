@@ -1,4 +1,3 @@
-import { CommitDraftGroup } from '../ui/commit-drafts';
 // 效果包参数控件（W7 设计 §2.4）：按导出的参数表生成，材质页签、效果页签和作者草稿的配置页签共用。
 // 取值以 JSON 原文为准；输入框只拦格式不对的输入，越界等问题照常写进草稿，由本地校验写在控件旁并停用“保存”。
 // 曲线用图形编辑，图片从包里 role=image 的文件里选（W8 设计 §2.9）。
@@ -19,18 +18,20 @@ import {
   withParameter,
 } from '../model/effect-params';
 import { isJsonInteger, isJsonNumber, parseObjectEntries } from '../model/json-text';
+import { parameterRows, type ParameterPanel } from '../theme/layout';
+import { useSkin } from '../theme/SkinProvider';
 import { Button, IconButton } from '../ui/Button';
 import { SliderField, Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
+import { CommitDraftGroup } from '../ui/commit-drafts';
 import { ColorField, CommitField, Select } from '../ui/fields';
 import { Note } from '../workspace/panel';
 import { CurveField } from './CurveField';
+import '../theme/parameters.css';
 
-/**
- * 一行一个参数（.prm）：左边短标签，中间滑块（有范围的数字），右边数值框；没有滑块的控件占中右两格。
- * 末尾一格是“恢复默认”，参数改过时可用。
- */
+/** 各面板复用同一棵参数控件树，切换排布不会卸载输入草稿。 */
 export function ParameterFields(props: {
+  panel?: ParameterPanel;
   pkg: EffectPackageSchema;
   exportId: string;
   parametersJson: string;
@@ -40,6 +41,7 @@ export function ParameterFields(props: {
   disabled: boolean;
 }) {
   const { pkg, exportId, parametersJson, disabled } = props;
+  const rows = parameterRows(useSkin().layout, props.panel ?? 'library');
   const exp = pkg.exports.find((e) => e.id === exportId);
   const parameters = useMemo(() => (exp ? exportParameters(pkg, exp) : []), [pkg, exp]);
   const extra = useMemo(() => {
@@ -53,7 +55,7 @@ export function ParameterFields(props: {
   if (parameters.length === 0 && extra.length === 0) return <Note>这个导出没有参数。</Note>;
   const problems = (id: string) => props.issues.filter((i) => i.parameterId === id);
   return (
-    <div className="param-fields">
+    <div className="param-fields" data-rows={rows}>
       {parameters.map((parameter) => {
         const range = rangeText(parameter);
         const unit = parameter.type === 'duration' ? '毫秒' : parameter.unit;

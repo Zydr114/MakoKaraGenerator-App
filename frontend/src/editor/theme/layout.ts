@@ -9,11 +9,35 @@ export interface WorkspaceLayout {
   rightWidth?: number;
 }
 
+export type ParameterPanel = 'appearance' | 'library';
+
+export interface InspectorLayout {
+  /** 排在前面的常用组。未列出的保留原顺序，不改变可见范围和展开状态。 */
+  commonGroupOrder?: readonly ('text' | 'fill' | 'strokes' | 'ruby' | 'position')[];
+  /** 效果包参数的标签与控件同排或上下排。外观默认上下排，样式库（含作者草稿）默认同排。 */
+  parameterRows?: Partial<Record<ParameterPanel, 'inline' | 'stacked'>>;
+}
+
 export interface SkinLayout {
   workspace?: WorkspaceLayout;
   pages?: Partial<Record<LayoutPage, WorkspaceLayout>>;
+  inspector?: InspectorLayout;
 }
 
 export function workspaceLayout(layout: SkinLayout, page: LayoutPage): WorkspaceLayout {
   return { ...layout.workspace, ...layout.pages?.[page] };
+}
+
+export function parameterRows(layout: SkinLayout, panel: ParameterPanel) {
+  return layout.inspector?.parameterRows?.[panel] ?? (panel === 'appearance' ? 'stacked' : 'inline');
+}
+
+/** 只对可见的组排序。优先级取首次出现的位置，默认“填充”优先，其余保持声明顺序。 */
+export function orderCommonGroups<T extends { id: string }>(layout: SkinLayout, groups: readonly T[]): T[] {
+  const order = [...(layout.inspector?.commonGroupOrder ?? []), 'fill'];
+  const rank = ({ id }: T) => {
+    const index = order.indexOf(id);
+    return index < 0 ? order.length : index;
+  };
+  return groups.toSorted((a, b) => rank(a) - rank(b));
 }

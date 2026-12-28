@@ -22,8 +22,7 @@ internal sealed partial class PreviewBackendService
         PreviewTransportKind? configuredTransport;
         try
         {
-            string? raw = Environment.GetEnvironmentVariable("MAKO_PREVIEW_TRANSPORT");
-            configuredTransport = string.IsNullOrWhiteSpace(raw) ? null : PreviewWireConventions.ParseTransport(raw.Trim());
+            configuredTransport = PreviewTransportPolicy.ReadEnvironmentOverride();
         }
         catch (GpuPreviewException)
         {

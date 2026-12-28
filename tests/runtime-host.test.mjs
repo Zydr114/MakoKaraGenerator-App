@@ -264,7 +264,10 @@ test('standalone Electron and backend share the private portable root without us
   const intercepted = new Error('intercepted before spawn');
   await assert.rejects(backendHost.startBackendProcess({
     dist: tmp, origins: ['http://127.0.0.1:5180'], profile: paths.profile, log: () => {},
+    env: { MAKO_PREVIEW_TRANSPORT_PREFERENCE: 'shm' },
     spawnProcess(_command, _args, { env }) {
+      assert.equal(env.MAKO_PREVIEW_TRANSPORT_PREFERENCE, 'shm');
+      assert.equal(env.MAKO_PREVIEW_TRANSPORT, process.env.MAKO_PREVIEW_TRANSPORT);
       assert.equal(env.MAKO_BACKEND_STATE_ROOT, join(base, 'profile', 'state'));
       if (isWindows) {
         assert.equal(env.TEMP, join(paths.profile, 'temp'));

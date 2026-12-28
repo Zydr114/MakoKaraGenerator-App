@@ -783,7 +783,7 @@ if(singleInstanceGranted)(async()=>{
       signal: startupAbortController.signal,
       env: {
         ...portableBackendOptions?.env,
-        MAKO_PREVIEW_TRANSPORT: previewTransport,
+        ...selectedTransport.backendEnv,
         MAKO_PREVIEW_DIAGNOSTICS: startupLog ? '1' : '0',
         MAKO_DESKTOP_CONSUMER_ID: consumerId,
         MAKO_DESKTOP_CONSUMER_SECRET: consumerSecret,

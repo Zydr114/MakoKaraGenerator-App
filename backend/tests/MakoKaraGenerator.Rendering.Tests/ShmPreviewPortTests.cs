@@ -5,6 +5,29 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
+[Collection("Render backend environment")]
+public sealed class PreviewTransportEnvironmentTests
+{
+    [Fact]
+    public void Worker预热与开流遵循同一多卡偏好且显式覆写优先()
+    {
+        const string preference = "MAKO_PREVIEW_TRANSPORT_PREFERENCE";
+        string? previous = Environment.GetEnvironmentVariable(preference);
+        try
+        {
+            Environment.SetEnvironmentVariable(preference, "shm");
+            Assert.Equal(PreviewTransportKind.Shm, PreviewTransportSelector.Resolve("vulkan", envOverride: ""));
+            Assert.Equal(PreviewTransportKind.Shm, PreviewTransportSelector.Resolve("cpu", envOverride: ""));
+            var unsupported = Assert.Throws<GpuPreviewException>(() =>
+                PreviewTransportSelector.Resolve("cpu", envOverride: "dma-buf"));
+            Assert.Equal("PreviewTransportUnsupported", unsupported.Code);
+            if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+                Assert.Equal(PreviewTransportKind.DmaBuf, PreviewTransportSelector.Resolve("vulkan", envOverride: "dma-buf"));
+        }
+        finally { Environment.SetEnvironmentVariable(preference, previous); }
+    }
+}
+
 public sealed class ShmPreviewPortTests
 {
     [Fact]

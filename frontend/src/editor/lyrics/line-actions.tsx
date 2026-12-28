@@ -7,14 +7,13 @@ import { toast } from '../ui/feedback';
 import type { IconName } from '../ui/Icon';
 import { MenuItem } from '../ui/Menu';
 import { LinkDialog } from './LinkDialog';
-import { ResplitLineDialog } from './ResplitDialogs';
 
 export type LineAction = 'insertAfter' | 'duplicate' | 'remove' | 'resplit' | 'link';
 
 const ACTIONS: ReadonlyArray<{ action: LineAction; label: string; icon: IconName; command: ProjectCommand['type']; danger?: boolean }> = [
   { action: 'insertAfter', label: '在下方插入', icon: 'playlist_add', command: 'lyrics.addLine' },
   { action: 'duplicate', label: '复制本行', icon: 'content_copy', command: 'lyrics.duplicateLine' },
-  { action: 'resplit', label: '按规则重切本行…', icon: 'wand_stars', command: 'lyrics.resplitLine' },
+  { action: 'resplit', label: '切分本行', icon: 'content_cut', command: 'lyrics.resplitLine' },
   { action: 'link', label: '关联到主歌词某行…', icon: 'link', command: 'lyrics.linkPrimaryLine' },
   { action: 'remove', label: '删除本行', icon: 'delete', command: 'lyrics.removeLine', danger: true },
 ];
@@ -26,8 +25,7 @@ export interface LineActions {
   openLink: (branchId: string, focusLineId?: string) => void;
 }
 
-export function useLineActions(session: EditorSession): { actions: LineActions; dialogs: ReactNode } {
-  const [resplitLineId, setResplitLineId] = useState<string | null>(null);
+export function useLineActions(session: EditorSession, openCuts: (line: EditorLine) => void): { actions: LineActions; dialogs: ReactNode } {
   const [link, setLink] = useState<{ branchId: string; focusLineId?: string } | null>(null);
 
   const actions = useMemo<LineActions>(
@@ -36,7 +34,7 @@ export function useLineActions(session: EditorSession): { actions: LineActions; 
       run: (action, line) => {
         const number = session.state.lines.findIndex((l) => l.id === line.id) + 1;
         const target = { branchId: line.branchId, lineId: line.id };
-        if (action === 'resplit') setResplitLineId(line.id);
+        if (action === 'resplit') openCuts(line);
         else if (action === 'link') setLink({ branchId: line.branchId, focusLineId: line.id });
         else if (action === 'insertAfter')
           void session.command({ type: 'lyrics.addLine', branchId: line.branchId, afterLineId: line.id }).then((r) => r?.changed && toast(`已在第 ${number} 行下方插入空行`, undoAction(session, r.projectRevision)));
@@ -49,15 +47,10 @@ export function useLineActions(session: EditorSession): { actions: LineActions; 
         else void session.command({ type: 'lyrics.removeLine', target }).then((r) => r?.changed && toast(`已删除第 ${number} 行`, undoAction(session, r.projectRevision)));
       },
     }),
-    [session],
+    [session, openCuts],
   );
 
-  const dialogs = (
-    <>
-      <ResplitLineDialog session={session} line={session.state.lines.find((l) => l.id === resplitLineId)} open={resplitLineId !== null} onClose={() => setResplitLineId(null)} />
-      <LinkDialog session={session} branchId={link?.branchId ?? null} focusLineId={link?.focusLineId} onClose={() => setLink(null)} />
-    </>
-  );
+  const dialogs = <LinkDialog session={session} branchId={link?.branchId ?? null} focusLineId={link?.focusLineId} onClose={() => setLink(null)} />;
   return { actions, dialogs };
 }
 

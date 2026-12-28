@@ -179,17 +179,17 @@ function RosterAssignment({ session, state, scope, manage = false }: PanelProps 
 }
 
 /** Keep the active selection visible while working down a song. */
-export function PerformerStrip(props: PanelProps) {
+export function PerformerStrip(props: PanelProps & { disabled?: boolean }) {
   const { state, session, scopes } = props;
   const scope = scopes[0]!;
   const branch = state.branches?.find(b => b.id === state.branchId);
   const summary = useMemo(() => summarizePerformerAssignment(scope.targets, branch, state.lines), [scope, branch, state.lines]);
   const sessionBusy = useSessionBusy(session, state);
-  const disabled = state.summary.isReadOnly || sessionBusy ||
+  const disabled = props.disabled || state.summary.isReadOnly || sessionBusy ||
     !session.supportsCommand('lyrics.setPerformers') || !summary.count || summary.count !== scope.targets.length || scope.value === 'branch';
   const status = scope.value === 'branch' ? '选择歌词' :
     ({ inherit: '继承', set: '已分配', clear: '无演唱者', mixed: '混合' } as const)[summary.kind ?? 'inherit'];
-  return <div className="performer-strip" role="group" aria-label="演唱者分色">
+  return <div className="performer-strip" inert={props.disabled} role="group" aria-label="演唱者分色">
     <span className="performer-target" role="status">
       <strong>{scope.value === 'branch' ? '演唱者' : scope.label}</strong>
       <small>{status}</small>

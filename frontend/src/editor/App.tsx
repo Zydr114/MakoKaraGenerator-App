@@ -49,6 +49,11 @@ export function App() {
   const snapshot = useConnection();
   const [session, setSession] = useState<EditorSession | null>(null);
   const [page, setPage] = useState<Page>('home');
+  const splitGuard = useRef<((run: () => void) => void) | null>(null);
+  const leaveLyrics = (run: () => void) => {
+    if (splitGuard.current) splitGuard.current(run);
+    else run();
+  };
   const [homeMessage, setHomeMessage] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<SettingsGroup>();
@@ -349,10 +354,10 @@ export function App() {
         session={session}
         connection={snapshot.state}
         renderDevice={renderDevice}
-        onPage={(next) => void goto(next)}
+        onPage={(next) => { if (page !== next) leaveLyrics(() => void goto(next)); }}
         onBack={() => setPage(editPage)}
         onSave={(saveAs) => (session ? save(session, saveAs) : Promise.resolve(false))}
-        onClose={close}
+        onClose={async () => { if (splitGuard.current) splitGuard.current(() => void close()); else await close(); }}
         onProjectSettings={() => openSettings()}
         onAppSettings={() => openAppSettings()}
         onAbout={() => setAboutOpen(true)}
@@ -362,6 +367,7 @@ export function App() {
         {page === 'lyrics' && session ? (
           <LazyPageBoundary resetKey="lyrics" label="歌词工作区" onRetry={LazyWorkspace.reload}>
             <LazyWorkspace.Component
+              splitGuard={splitGuard}
               library={library}
               session={session}
               audio={audio}
@@ -372,7 +378,7 @@ export function App() {
                 ...repair, dismiss: () => setRepair(undefined), back: () => void goto('export'),
               } : undefined}
               orchestration={orchestration}
-              onOpen={(next) => void goto(next)}
+              onOpen={(next) => leaveLyrics(() => void goto(next))}
               onUndo={() => void session.undo()}
               onRedo={() => void session.redo()}
               onSave={() => void save(session)}

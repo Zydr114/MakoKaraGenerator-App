@@ -1,7 +1,7 @@
 // 编辑器桌面冒烟（W1 设计 §6）：用隔离的 Electron 走一遍编辑器主链路。
 // 新建（上传生成的 WAV＋LRC）→ 选元素改时间（逐字预览跟随）→ 撤销／重做 → 播放中按 J 打点 → 微调／清除
 // → 整行平移、定位 → 时间轴波形读自后端（G11）、拖动边界（相邻元素单边移动）→ 注音、正文、行插入／复制／批量删除
-// → 文本单元重切本行、合并、拆开、整来源重切 → 来源管理与翻译关联 → 粘贴追加、导入文件与导入报告
+// → 行内切分、合并、拆开、整来源重切 → 来源管理与翻译关联 → 粘贴追加、导入文件与导入报告
 // → 工程设置（画布、帧率、背景色、输出时长、音频分析）
 // → 保存 .mkgproj → 刷新后从“正在编辑”接回 → 关闭 → 从最近工程重开并核对时间。
 //
@@ -421,23 +421,27 @@ try {
 
   // 6c. 文本单元结构（S3c）：第 3 行「Hello karaoke」
   await selectRow(page, 3, 'Hello karaoke');
-  await ui.click(page, 'button', '切分与注音');
-  await ui.click(page, '.pp-dialog summary', '高级选项', { partial: true });
-  await ui.click(page, 'button', '重切第 3 句…');
-  await ui.waitDialog(page, '按规则重切 · 主歌词 · 第 3 句');
-  await page.waitFor(uiJs(`return __ui.find('textbox', '切分', false, '@dialog')?.value === 'Hello| |karaoke';`), '重切对话框带出当前切分', 10_000);
-  await ui.fill(page, '切分', 'Hel|lo |karaoke', { scope: '@dialog' });
-  await page.waitFor(`document.querySelectorAll('[role=dialog] .resplit-chip').length === 3`, '切分预览 3 段');
-  await ui.clickInDialog(page, '重切第 3 句');
-  await page.waitFor(`!${dialogOpen} && ${chipTexts}.length === 3 && ${toastHas('已重切第 3 句')}`, '重切本行完成', 10_000);
-  check(true, `按规则重切本行：用“|”切成 3 段（${(await page.eval(chipTexts)).join('|')}），对话框预览切分结果`);
-
-  await selectToken(page, 'Hel');
-  before = await revision();
   await ui.click(page, '[role=radio]', '编辑', { scope: '.lyrics-toolbar' });
+  const groups = (parts) => `JSON.stringify(${chipTexts}) === ${JSON.stringify(JSON.stringify(parts))}`;
+  const originalGroups = groups(['Hello', ' ', 'karaoke']);
+  const newGroups = groups(['Hel', 'lo ', 'karaoke']);
+  await page.waitFor(`${originalGroups} && !!${currentStage}?.querySelector('[data-cut="5"][aria-pressed=true]')`, '行内显示现有切点');
+  before = await revision();
+  await ui.click(page, '.cut-gap[data-cut="5"]', null);
+  await ui.click(page, '.cut-gap[data-cut="3"]', null);
+  await page.waitFor(`${atRevision(before)} && ${originalGroups} && !!document.querySelector('.cut-apply')`, '草稿不写工程');
+  await ui.click(page, 'button', '应用', { scope: '.cut-actions' });
+  await page.waitFor(`${atRevision(before + 1)} && ${newGroups} && !document.querySelector('.cut-actions')`, '按字缝切分完成', 10_000);
+  await undo(page);
+  await page.waitFor(`${atRevision(before + 2)} && ${originalGroups}`, '一次撤销恢复原分组', 10_000);
+  await redo(page);
+  await page.waitFor(`${atRevision(before + 3)} && ${newGroups}`, '重做恢复新分组', 10_000);
+  check(true, '编辑页直接取消和增加切点，段数相同也能应用，一次撤销恢复原分组');
+
+  before = await revision();
   const [first, second] = await page.eval(`[...${currentStage}.querySelectorAll('.st-base')].slice(0, 2).map(el => {
-    const rect = el.getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const rect = el.querySelector('.cut-unit').getBoundingClientRect();
+    return { x: rect.left + 3, y: rect.top + rect.height / 2 };
   })`);
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...first, button: 'left', buttons: 1, clickCount: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...second, button: 'left', buttons: 1 });

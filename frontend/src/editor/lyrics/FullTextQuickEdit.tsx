@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ProjectEditCommand } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
 import { rubyOf } from '../model/ruby-segments';
@@ -22,6 +22,7 @@ export function FullTextQuickEdit(props: {
   branchId: string;
   lines: readonly EditorLine[];
   singing: SingingRules;
+  onDirty?: (dirty: boolean) => void;
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -60,6 +61,11 @@ export function FullTextQuickEdit(props: {
     if (!inlineRuby) return false;
     return draft !== serializeBranchText(lines, true);
   }, [inlineRuby, draft, lines]);
+
+  useLayoutEffect(() => {
+    props.onDirty?.(busy || draft !== serializeBranchText(lines, inlineRuby));
+    return () => props.onDirty?.(false);
+  }, [props.onDirty, busy, draft, lines, inlineRuby]);
 
   const canApply = !busy && (diff.stats.hasTextChanges || hasInlineRubyDiff) && session.supportsCommand('lyrics.applyTextDiff');
 

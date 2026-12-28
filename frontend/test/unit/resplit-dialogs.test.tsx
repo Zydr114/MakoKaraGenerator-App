@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObservableValue } from '../../src/client/observable';
-import { ResplitBranchDialog, ResplitLineDialog } from '../../src/editor/lyrics/ResplitDialogs';
+import { ResplitBranchDialog } from '../../src/editor/lyrics/ResplitDialogs';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { toast } from '../../src/editor/ui/feedback';
 import { revision } from '../../src/protocol';
@@ -21,7 +21,7 @@ afterEach(async () => {
 
 const submit = () => document.querySelector<HTMLButtonElement>('.resplit-dialog .dfoot button.filled')!;
 const estimate = () => document.querySelector<HTMLButtonElement>('.resplit-dialog .switch-btn')!;
-async function mount(single = false) {
+async function mount() {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const lines = ['云', '星'].map((text, i) => ({ id: 'l' + i, branchId: 'b', text, tokens: [{ id: 't' + i, text, lineId: 'l' + i }], ruby: [] }));
   const state = {
@@ -36,8 +36,7 @@ async function mount(single = false) {
   const render = async (open = true, current = session) => act(async () => {
     current.state$.set(current.state);
     const props = { open, session: current as unknown as EditorSession, onClose };
-    root.render(single ? <ResplitLineDialog {...props} line={current.state.lines[1]} />
-      : <ResplitBranchDialog {...props} branchId={current.state.branchId} />);
+    root.render(<ResplitBranchDialog {...props} branchId={current.state.branchId} />);
   });
   await render();
   return { render, command, session, state, onClose };
@@ -74,38 +73,5 @@ describe('手动重切', () => {
     expect(document.querySelector('.resplit-dialog [role=alert]')).toBeTruthy();
     await act(async () => submit().click());
     expect(command).not.toHaveBeenCalled();
-  });
-
-  it('手动单句重切时不跟随新目标，保留旧草稿以供核对', async () => {
-    const { session, state, render } = await mount(true);
-    expect(submit().textContent).toBe('重切第 2 句');
-    session.state = { ...state, lines: [...state.lines].reverse() };
-    await render();
-    expect(document.querySelector<HTMLInputElement>('.resplit-field input')!.value).toBe('星');
-    expect(submit().disabled).toBe(true);
-  });
-
-  it('回车连按只提交一次，排队中目标变化或关闭时拦截，迟到回执不能关闭新弹窗', async () => {
-    const { session, state, render, command, onClose } = await mount(true);
-    let finish!: (value: unknown) => void;
-    command.mockReturnValue(new Promise(resolve => { finish = resolve; }));
-    const input = document.querySelector<HTMLInputElement>('.resplit-field input')!;
-    await act(async () => {
-      for (let i = 0; i < 2; i++) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    expect(command).toHaveBeenCalledOnce();
-    const [payload, { guard }] = command.mock.calls[0]!;
-    expect(payload).toMatchObject({ type: 'lyrics.resplitLine', target: { branchId: 'b', lineId: 'l1' }, segments: ['星'] });
-    expect(guard(revision('4'))).toBe(true);
-    expect(guard(revision('5'))).toBe(false);
-    session.state = { ...state, branchId: 'a' };
-    expect(guard(revision('4'))).toBe(false);
-    session.state = state;
-    await render(false);
-    await render();
-    expect(guard(revision('4'))).toBe(false);
-    await act(async () => finish({ changed: true, tokenResult: {} }));
-    expect(onClose).not.toHaveBeenCalled();
-    expect(toast).not.toHaveBeenCalled();
   });
 });

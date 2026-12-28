@@ -1,8 +1,11 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Button as AriaButton, ToggleButton } from 'react-aria-components';
 import { timingKeyLabels, type LyricsWorkMode } from '../lyrics/timing-keymap';
+import { isTimed, type EditorLine } from '../model/lyrics';
+import type { TimedLine } from '../model/word-preview';
 import type { TimingActionId, TimingPreferences } from '../phonetics/timing-preferences';
 import { formatTime } from '../model/time';
+import { useSkin } from '../theme/SkinProvider';
 import { Switch } from '../ui/choices';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
@@ -37,12 +40,30 @@ export function transportTimeReserveText(durationUs: number): string {
   return formatTime(safeUs).replace(/\d/g, '8');
 }
 
+function TransportKey(props: {
+  icon: 'skip_previous' | 'stop' | 'skip_next';
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Tooltip label={props.label} placement="top">
+      <AriaButton className="btn icon outlined lg transport-key" aria-label={props.label}
+        isDisabled={props.disabled} onPress={props.onPress}>
+        <Icon name={props.icon} filled />
+      </AriaButton>
+    </Tooltip>
+  );
+}
+
 /**
  * 播放条：播放／暂停、播放头时间、速度、循环本行、打点模式（外观页没有打点，不传 onStampMode）。
  * 放在时间轴工具栏的最前面（界面改版 §2.6），播放按钮用第三色（幕后）。
  */
 export const Transport = memo(function Transport(props: {
   audio: AudioController;
+  /** 当前来源的句子，只用于播放头导航，保留工作区选区及编辑状态。 */
+  lines?: readonly EditorLine[];
   loopLine: boolean;
   onLoopLine: (on: boolean) => void;
   loopAvailable: boolean;
@@ -58,6 +79,33 @@ export const Transport = memo(function Transport(props: {
   loopLabel?: string;
 }) {
   const state = useObservable(props.audio.state$);
+  const expanded = useSkin().layout.transport === 'expanded';
+  const { durationUs, loop } = state;
+  const cues = useMemo(() => {
+    if (!expanded || !props.lines) return [];
+    const start = loop?.startUs ?? 0;
+    const end = Math.min(durationUs, loop?.endUs ?? durationUs);
+    return props.lines.filter((line): line is TimedLine => isTimed(line) && line.status !== 'invalid' &&
+      line.endUs > line.startUs && line.startUs >= start && line.startUs < end)
+      .sort((a, b) => a.startUs - b.startUs);
+  }, [expanded, props.lines, durationUs, loop]);
+  const skip = (direction: 'previous' | 'next') => {
+    const now = props.audio.playheadUs();
+    // 句内向前跳到上一句，间奏中向前跳到最近唱完的一句。同一时刻开始的句子只停一次。
+    const last = cues.findLast(line => line.startUs <= now);
+    const target = direction === 'next' ? cues.find(line => line.startUs > now)
+      : last && now < last.endUs ? cues.findLast(line => line.startUs < last.startUs) ?? last : last;
+    if (target) props.audio.seek(target.startUs);
+  };
+  const firstUs = cues[0]?.startUs;
+  const lastUs = cues.at(-1)?.startUs;
+  const [canSkip, setCanSkip] = useState({ previous: false, next: false });
+  // 只在越过首末句起点时更新 React，不在时钟回调里遍历歌词。
+  const syncSkip = useEffectEvent((us: number) => {
+    const previous = firstUs !== undefined && us > firstUs;
+    const next = lastUs !== undefined && us < lastUs;
+    if (previous !== canSkip.previous || next !== canSkip.next) setCanSkip({ previous, next });
+  });
   const time = useRef<HTMLSpanElement>(null);
   const sizer = useRef<HTMLSpanElement>(null);
   const reserveText = transportTimeReserveText(state.durationUs);
@@ -69,7 +117,9 @@ export const Transport = memo(function Transport(props: {
     let lastStamp = 0;
     let reserveLen = reserveText.length;
     const syncText = () => {
-      const text = formatTime(props.audio.playheadUs());
+      const us = props.audio.playheadUs();
+      if (expanded) syncSkip(us);
+      const text = formatTime(us);
       if (text.length > reserveLen && sizer.current) {
         sizer.current.textContent = text.replace(/\d/g, '8');
         reserveLen = text.length;
@@ -96,7 +146,7 @@ export const Transport = memo(function Transport(props: {
       unsubReset();
       cancelAnimationFrame(frame);
     };
-  }, [props.audio, state.playing, reserveText]);
+  }, [props.audio, state.playing, reserveText, expanded, firstUs, lastUs]);
 
   const keys = (action: TimingActionId) => timingKeyLabels(action, props.keymapOverrides).join('/');
   const lyricsKeys = props.lyricsMode === 'timing' || props.lyricsMode === 'edit';
@@ -111,12 +161,20 @@ export const Transport = memo(function Transport(props: {
     : '播放速度 0.25×～2×，按住 Shift 点击减速或加速，每次调 5%';
 
   return (
-    <div className="transport">
+    <div className="transport" data-transport={expanded ? 'expanded' : undefined}>
+      {expanded && <>
+        <TransportKey label="上一句" icon="skip_previous" disabled={state.status !== 'ready' || !canSkip.previous} onPress={() => skip('previous')} />
+        <TransportKey label="停止" icon="stop" disabled={state.status !== 'ready'} onPress={() => {
+          props.audio.pause();
+          props.audio.seek(loop?.startUs ?? 0);
+        }} />
+      </>}
       <Tooltip label={`${state.playing ? '暂停' : '播放'}（${keys('togglePlay')}）`} disabled={!lyricsKeys} placement="top">
-        <AriaButton className="play" isDisabled={state.status !== 'ready'} onPress={() => props.audio.toggle()} aria-label={state.playing ? '暂停' : '播放'}>
+        <AriaButton className={expanded ? 'play transport-key' : 'play'} isDisabled={state.status !== 'ready'} onPress={() => props.audio.toggle()} aria-label={state.playing ? '暂停' : '播放'}>
           <Icon name={state.playing ? 'pause' : 'play_arrow'} filled />
         </AriaButton>
       </Tooltip>
+      {expanded && <TransportKey label="下一句" icon="skip_next" disabled={state.status !== 'ready' || !canSkip.next} onPress={() => skip('next')} />}
       <span className="transport-time">
         <span className="transport-time-slot">
           <span ref={sizer} className="transport-time-sizer" aria-hidden>{reserveText}</span>

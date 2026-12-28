@@ -615,6 +615,13 @@ export class MakoClient extends Emitter<MakoClientEvents> {
 
   // ── 工程 ──────────────────────────────────────────────
 
+  private async readProject<T extends { projectRevision: Revision }>(projectSessionId: string, request: TransportRequest): Promise<T> {
+    const observe = this.queue.revisionObserver(projectSessionId);
+    const { data } = await this.send<T>(request);
+    observe(data.projectRevision);
+    return data;
+  }
+
   readonly projects = {
     /** 同步新建，201 返回摘要（不是 202 job）。服务端会做真实音频准备，可能需要数十秒。 */
     create: async (input: CreateProjectSessionInput, signal?: AbortSignal): Promise<ProjectSessionSummary> => {
@@ -638,6 +645,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     },
 
     get: async (projectSessionId: string, signal?: AbortSignal): Promise<ProjectSessionSummary> => {
+      const observe = this.queue.revisionObserver(projectSessionId);
       const { data } = await this.send<ProjectSessionSummary>({
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}`,
@@ -646,32 +654,28 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         ...(signal ? { signal } : {}),
       });
       checkSummary(data);
-      this.queue.observeRevision(data.projectSessionId, data.projectRevision);
+      observe(data.projectRevision);
       return data;
     },
 
     history: async (projectSessionId: string): Promise<ProjectHistoryResponse> => {
-      const { data } = await this.send<ProjectHistoryResponse>({
+      return this.readProject<ProjectHistoryResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/history`,
         auth: 'access',
         label: 'projects.history',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 读取一个来源的全部最小行／元素投影。没有来源列表入口，新建工程的主来源是 primary。 */
     lyrics: async (projectSessionId: string, branchId = 'primary'): Promise<LyricsLinesResponse> => {
-      const { data } = await this.send<LyricsLinesResponse>({
+      return this.readProject<LyricsLinesResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/lyrics/lines`,
         query: { branchId },
         auth: 'access',
         label: 'projects.lyrics',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     // ── W1 读模型（合同 1.1.0，规范 §6.4） ──
@@ -683,15 +687,13 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       expectedRevision: Revision,
       page: { offset?: number; limit?: number } = {},
     ): Promise<LyricBranchesPage> => {
-      const { data } = await this.send<LyricBranchesPage>({
+      return this.readProject<LyricBranchesPage>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/lyrics/branches`,
         query: { expectedRevision, ...pageQuery(page) },
         auth: 'access',
         label: 'projects.branches',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 一个来源的一页可编辑行（每页最多 100 行）。 */
@@ -701,15 +703,13 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       expectedRevision: Revision,
       page: { offset?: number; limit?: number } = {},
     ): Promise<LyricWindowPage> => {
-      const { data } = await this.send<LyricWindowPage>({
+      return this.readProject<LyricWindowPage>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/lyrics/window`,
         query: { branchId, expectedRevision, ...pageQuery(page) },
         auth: 'access',
         label: 'projects.lyricWindow',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /**
@@ -742,7 +742,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
 
     /** 读取目标本层覆写与静态继承。 */
     style: async (projectSessionId: string, target: StyleTarget, expectedRevision: Revision, signal?: AbortSignal): Promise<ProjectStyleResponse> => {
-      const { data } = await this.send<ProjectStyleResponse>({
+      return this.readProject<ProjectStyleResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/style`,
         query: target.kind === 'clip'
@@ -754,49 +754,42 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         label: 'projects.style',
         ...(signal ? { signal } : {}),
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 工程里的全部模板分配（G15）：失效目标也照常返回；不含库里是否有新版本的判断。 */
     presetApplications: async (projectSessionId: string, expectedRevision: Revision): Promise<ProjectPresetApplicationsResponse> => {
-      const { data } = await this.send<ProjectPresetApplicationsResponse>({
+      return this.readProject<ProjectPresetApplicationsResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/preset-applications`,
         query: { expectedRevision },
         auth: 'access',
         label: 'projects.presetApplications',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     presetApplicationSnapshot: async (projectSessionId: string, applicationId: string, expectedRevision: Revision): Promise<ProjectPresetApplicationSnapshotResponse> => {
-      const { data } = await this.send<ProjectPresetApplicationSnapshotResponse>({
+      return this.readProject<ProjectPresetApplicationSnapshotResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/preset-applications/${enc(applicationId)}/snapshot`,
         query: { expectedRevision },
         auth: 'access',
         label: 'projects.presetApplicationSnapshot',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     presetApplicationRecipes: async (projectSessionId: string, applicationId: string, expectedRevision: Revision): Promise<ProjectPresetApplicationRecipesResponse> => {
-      const { data } = await this.send<ProjectPresetApplicationRecipesResponse>({
+      return this.readProject<ProjectPresetApplicationRecipesResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/preset-applications/${enc(applicationId)}/recipes`,
         query: { expectedRevision },
         auth: 'access',
         label: 'projects.presetApplicationRecipes',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 精确读取当前修订的演唱者表。 */
     performers: async (projectSessionId: string, expectedRevision: Revision, signal?: AbortSignal): Promise<PerformersReadModel> => {
+      const observe = this.queue.revisionObserver(projectSessionId);
       const { data } = await this.send<PerformersReadModel>({
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/performers`,
@@ -805,13 +798,13 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         label: 'projects.performers',
         ...(signal ? { signal } : {}),
       });
-      this.queue.observeRevision(projectSessionId, expectedRevision);
+      observe(expectedRevision);
       return data;
     },
 
     /** 目标的静态样式与逐属性来源，包含模板和本层覆写。 */
     resolvedStyle: async (projectSessionId: string, expectedRevision: Revision, query: ResolvedStyleQuery, signal?: AbortSignal): Promise<ProjectResolvedStyleResponse> => {
-      const { data } = await this.send<ProjectResolvedStyleResponse>({
+      return this.readProject<ProjectResolvedStyleResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/resolved-style`,
         query: { expectedRevision, ...query },
@@ -819,34 +812,28 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         label: 'projects.resolvedStyle',
         ...(signal ? { signal } : {}),
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 编排结构、每个来源的默认容器、片段与前奏：不含画面几何与最终外观。 */
     orchestration: async (projectSessionId: string, expectedRevision: Revision): Promise<ProjectOrchestrationResponse> => {
-      const { data } = await this.send<ProjectOrchestrationResponse>({
+      return this.readProject<ProjectOrchestrationResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/orchestration`,
         query: { expectedRevision },
         auth: 'access',
         label: 'projects.orchestration',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 单节点的固定容器参考几何（G22-A）：画布坐标的四角与世界矩阵；不含文字测量与动画，不是最终像素。 */
     geometryReference: async (projectSessionId: string, expectedRevision: Revision, nodeId: string): Promise<ProjectGeometryReferenceResponse> => {
-      const { data } = await this.send<ProjectGeometryReferenceResponse>({
+      return this.readProject<ProjectGeometryReferenceResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/orchestration/geometry`,
         query: { expectedRevision, nodeId },
         auth: 'access',
         label: 'projects.geometryReference',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 单句局部变换（G24）：transform 为 null 表示没有覆写。 */
@@ -856,15 +843,13 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       branchId: string,
       lineId: string,
     ): Promise<ProjectLineLocalTransformResponse> => {
-      const { data } = await this.send<ProjectLineLocalTransformResponse>({
+      return this.readProject<ProjectLineLocalTransformResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/orchestration/line-local-transform`,
         query: { expectedRevision, branchId, lineId },
         auth: 'access',
         label: 'projects.lineLocalTransform',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 单句展示（1.24.0）：本句的局部变换与进入动画覆盖、实际生效的进入动画和它的来源（本句、工程或没有）。 */
@@ -874,15 +859,13 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       branchId: string,
       lineId: string,
     ): Promise<ProjectLinePresentationResponse> => {
-      const { data } = await this.send<ProjectLinePresentationResponse>({
+      return this.readProject<ProjectLinePresentationResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/orchestration/line-presentation`,
         query: { expectedRevision, branchId, lineId },
         auth: 'access',
         label: 'projects.linePresentation',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /**
@@ -891,6 +874,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
      */
     measureScene: async (projectSessionId: string, request: SceneMeasurementRequest, signal?: AbortSignal): Promise<SceneMeasurementResponse> => {
       signal?.throwIfAborted();
+      const observe = this.queue.revisionObserver(projectSessionId);
       const { data } = await this.send<SceneMeasurementResponse>({
         method: 'POST',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/orchestration/measurements`,
@@ -900,20 +884,18 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         ...(signal ? { signal } : {}),
       });
       signal?.throwIfAborted();
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
+      observe(data.projectRevision);
       return data;
     },
 
     settings: async (projectSessionId: string, expectedRevision: Revision): Promise<ProjectSettings> => {
-      const { data } = await this.send<ProjectSettings>({
+      return this.readProject<ProjectSettings>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/settings`,
         query: { expectedRevision },
         auth: 'access',
         label: 'projects.settings',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 工程音频的波形元数据（G11）。不带修订，与歌词修订无关；不可用时 available:false 并给出原因。 */
@@ -1008,15 +990,13 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       expectedRevision: Revision,
       page: { offset?: number; limit?: number } = {},
     ): Promise<ProjectResourcesResponse> => {
-      const { data } = await this.send<ProjectResourcesResponse>({
+      return this.readProject<ProjectResourcesResponse>(projectSessionId, {
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/resources`,
         query: { expectedRevision, offset: String(page.offset ?? 0), limit: String(page.limit ?? 100) },
         auth: 'access',
         label: 'projects.resources',
       });
-      this.queue.observeRevision(projectSessionId, data.projectRevision);
-      return data;
     },
 
     /** 同一修订下的全部资源；不拼接不同修订（修订变了由服务端 409）。 */

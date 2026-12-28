@@ -16,8 +16,18 @@ interface Task {
 
 interface Lane {
   revision: Revision | undefined;
+  /** 队首保留到结算。等候摘要时仍可丢弃，执行 run 后必须保留回执。 */
   tasks: Task[];
-  running: boolean;
+  sent: boolean;
+}
+
+function advanceRevision(lane: Lane, revision: Revision): Revision {
+  if (lane.revision === undefined || isNewerRevision(revision, lane.revision)) lane.revision = revision;
+  return lane.revision;
+}
+
+function discardUnsent(lane: Lane, reason: unknown): void {
+  for (const task of lane.tasks.splice(lane.sent ? 1 : 0)) task.reject(new CommandDiscardedError(reason));
 }
 
 export interface CommandQueueOptions {
@@ -35,8 +45,15 @@ export class ProjectCommandQueue {
 
   /** 记录观察到的修订（创建、摘要、命令响应、project.* 事件）。只接受更新的值。 */
   observeRevision(projectSessionId: string, revision: Revision): void {
+    advanceRevision(this.lane(projectSessionId), revision);
+  }
+
+  /** 在请求发出前绑定当前队列。关闭或重置后，即使会话 ID 复用，旧响应也不能写入新队列。 */
+  revisionObserver(projectSessionId: string): (revision: Revision) => void {
     const lane = this.lane(projectSessionId);
-    if (isNewerRevision(revision, lane.revision)) lane.revision = revision;
+    return (revision) => {
+      if (this.lanes.get(projectSessionId) === lane) advanceRevision(lane, revision);
+    };
   }
 
   knownRevision(projectSessionId: string): Revision | undefined {
@@ -47,21 +64,18 @@ export class ProjectCommandQueue {
   forget(projectSessionId: string): void {
     const lane = this.lanes.get(projectSessionId);
     if (!lane) return;
-    for (const task of lane.tasks.splice(0)) task.reject(new CommandDiscardedError('工程已关闭'));
+    discardUnsent(lane, '工程已关闭');
     this.lanes.delete(projectSessionId);
   }
 
   /** 主机重启等情况下清空全部状态。 */
   reset(reason: unknown): void {
-    for (const lane of this.lanes.values()) {
-      for (const task of lane.tasks.splice(0)) task.reject(new CommandDiscardedError(reason));
-    }
+    for (const lane of this.lanes.values()) discardUnsent(lane, reason);
     this.lanes.clear();
   }
 
   pendingCount(projectSessionId: string): number {
-    const lane = this.lanes.get(projectSessionId);
-    return lane ? lane.tasks.length + (lane.running ? 1 : 0) : 0;
+    return this.lanes.get(projectSessionId)?.tasks.length ?? 0;
   }
 
   /**
@@ -78,40 +92,45 @@ export class ProjectCommandQueue {
       lane.tasks.push({
         run: async (expected) => {
           const result = await run(expected);
-          const next = nextRevision?.(result);
-          if (next !== undefined) this.observeRevision(projectSessionId, next);
+          if (this.lanes.get(projectSessionId) === lane) {
+            const next = nextRevision?.(result);
+            if (next !== undefined) advanceRevision(lane, next);
+          }
           return result;
         },
         resolve: resolve as (value: unknown) => void,
         reject,
       });
-      void this.drain(projectSessionId, lane);
+      if (lane.tasks.length === 1) void this.drain(projectSessionId, lane);
     });
   }
 
   private async drain(projectSessionId: string, lane: Lane): Promise<void> {
-    if (lane.running) return;
-    lane.running = true;
-    try {
-      for (let task = lane.tasks.shift(); task; task = lane.tasks.shift()) {
-        try {
-          lane.revision ??= await this.readRevision(projectSessionId);
-          task.resolve(await task.run(lane.revision));
-        } catch (error) {
-          task.reject(error);
-          if (error instanceof BackendError && error.code === 'revisionConflict') {
-            for (const pending of lane.tasks.splice(0)) pending.reject(new CommandDiscardedError(error));
-          }
+    for (let task = lane.tasks[0]; task; task = lane.tasks[0]) {
+      try {
+        let expected = lane.revision;
+        if (expected === undefined) {
+          const revision = await this.readRevision(projectSessionId);
+          if (this.lanes.get(projectSessionId) !== lane) return;
+          expected = advanceRevision(lane, revision);
         }
+        lane.sent = true;
+        task.resolve(await task.run(expected));
+      } catch (error) {
+        task.reject(error);
+        if (error instanceof BackendError && error.code === 'revisionConflict') {
+          for (const pending of lane.tasks.splice(1)) pending.reject(new CommandDiscardedError(error));
+        }
+      } finally {
+        lane.tasks.shift();
+        lane.sent = false;
       }
-    } finally {
-      lane.running = false;
     }
   }
 
   private lane(projectSessionId: string): Lane {
     let lane = this.lanes.get(projectSessionId);
-    if (!lane) this.lanes.set(projectSessionId, (lane = { revision: undefined, tasks: [], running: false }));
+    if (!lane) this.lanes.set(projectSessionId, (lane = { revision: undefined, tasks: [], sent: false }));
     return lane;
   }
 }

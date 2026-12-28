@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BackendError, CommandDiscardedError, ProjectCommandQueue } from '../../src/client';
+import {
+  BackendError, CommandDiscardedError, MakoClient, MemoryIdentityStore, ProjectCommandQueue, staticBootstrapProvider,
+} from '../../src/client';
+import { createFakeFetch, installFakeBackend, json, sseResponse } from '../support/fake-fetch';
 import { revision, type Revision } from '../../src/protocol';
 
 function deferred<T>() {
@@ -60,6 +63,57 @@ describe('ProjectCommandQueue', () => {
     expect(queue.knownRevision('p')).toBe('10');
   });
 
+  it('等候首次摘要时收到更新的事件，发出的命令沿用最新修订', async () => {
+    const summary = deferred<Revision>();
+    const queue = new ProjectCommandQueue({ readRevision: () => summary.promise });
+    const command = queue.enqueue('p', async (expected) => expected);
+    queue.observeRevision('p', revision('5'));
+    summary.resolve(revision('3'));
+    await expect(command).resolves.toBe('5');
+    expect(queue.knownRevision('p')).toBe('5');
+  });
+
+  it.each(['forget', 'reset'])('%s 在等候摘要时立即丢弃队首和后续命令，不影响同 ID 新队列', async (action) => {
+    const summary = deferred<Revision>();
+    const queue = new ProjectCommandQueue({ readRevision: () => summary.promise });
+    const sent: string[] = [];
+    const send = async (expected: Revision) => void sent.push(expected);
+    const first = queue.enqueue('p', send);
+    const second = queue.enqueue('p', send);
+    expect(queue.pendingCount('p')).toBe(2);
+
+    const discarded = Promise.allSettled([first, second]);
+    if (action === 'forget') queue.forget('p');
+    else queue.reset('重启');
+    expect(queue.pendingCount('p')).toBe(0);
+    queue.observeRevision('p', revision('1'));
+    const fresh = queue.enqueue('p', send);
+    // 旧摘要仍未返回。两个未发出的调用都应已被拒绝。
+    await expect(Promise.race([discarded, fresh])).resolves.toEqual([
+      { status: 'rejected', reason: expect.any(CommandDiscardedError) },
+      { status: 'rejected', reason: expect.any(CommandDiscardedError) },
+    ]);
+    summary.resolve(revision('9'));
+    await fresh;
+    expect(sent).toEqual(['1']);
+    expect(queue.knownRevision('p')).toBe('1');
+  });
+
+  it.each(['forget', 'reset'])('%s 保留已发命令的结果，但迟到的结果不能重建或更新队列', async (action) => {
+    const response = deferred<Revision>();
+    const queue = new ProjectCommandQueue({ readRevision: async () => revision('0') });
+    queue.observeRevision('p', revision('5'));
+    const command = queue.enqueue('p', () => response.promise, (rev) => rev);
+    if (action === 'forget') queue.forget('p');
+    else {
+      queue.reset('重启');
+      queue.observeRevision('p', revision('1'));
+    }
+    response.resolve(revision('6'));
+    await expect(command).resolves.toBe('6');
+    expect(queue.knownRevision('p')).toBe(action === 'forget' ? undefined : '1');
+  });
+
   it('changed:false（nextRevision 返回 undefined）不更新修订', async () => {
     const queue = new ProjectCommandQueue({ readRevision: async () => revision('4') });
     await queue.enqueue('p', async () => ({ changed: false }), () => undefined);
@@ -109,4 +163,38 @@ describe('ProjectCommandQueue', () => {
     await expect(a).rejects.toMatchObject({ code: 'commandRejected' });
     await expect(b).resolves.toBe('ok');
   });
+});
+
+it('MakoClient 收到 project.closed 后迟到的首次摘要与读模型都不能重建队列或触发写请求', async () => {
+  const fake = createFakeFetch();
+  installFakeBackend(fake);
+  const events = sseResponse();
+  fake.route('GET', '/api/v1/events', () => events.response);
+  const client = await MakoClient.connect(staticBootstrapProvider({ baseUrl: 'http://127.0.0.1:4000', bootstrapToken: 'boot-token' }), {
+    fetch: fake.fetch, identityStore: new MemoryIdentityStore(), environment: null,
+  });
+  const gate = deferred<void>();
+  try {
+    const summary = { projectSessionId: 'p', projectRevision: '3', audioDurationUs: 1000 };
+    const path = '/api/v1/project-sessions/p';
+    fake.route('GET', path, async () => { await gate.promise; return json(200, summary); });
+    fake.route('GET', path + '/history', async () => { await gate.promise; return json(200, { projectRevision: '4' }); });
+    const command = Promise.allSettled([client.projects.undo('p')]);
+    const reads = Promise.all([client.projects.get('p'), client.projects.history('p')]);
+    expect(fake.calls.filter((c) => c.path === path)).toHaveLength(2);
+    const closed = deferred<void>();
+    client.on('event', () => closed.resolve());
+    const event = { eventSeq: '1', eventCursor: 'host-A:client-1:1', hostInstanceId: 'host-A', type: 'project.closed', summary };
+    events.push(`id: 1\nevent: project.closed\ndata: ${JSON.stringify(event)}\n\n`);
+    await closed.promise;
+    gate.resolve();
+    await reads;
+    await expect(command).resolves.toEqual([{ status: 'rejected', reason: expect.any(CommandDiscardedError) }]);
+    expect(client.projects.knownRevision('p')).toBeUndefined();
+    expect(fake.calls.some((c) => c.path.endsWith('/commands'))).toBe(false);
+  } finally {
+    gate.resolve();
+    client.dispose();
+    events.close();
+  }
 });

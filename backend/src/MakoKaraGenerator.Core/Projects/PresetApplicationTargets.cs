@@ -25,7 +25,7 @@ public static class PresetApplicationTargets
             ProjectEffectBindingKind.Lines => lyrics.AllLines.Any(line => line.Id == target.Ids[0]),
             ProjectEffectBindingKind.Tokens => lyrics.AllLines.Any(line => line.Tokens.Any(token => token.Id == target.Ids[0])),
             ProjectEffectBindingKind.Clips => presentation.Programs.Any(program => program.Clips.Any(clip => clip.Id == target.Ids[0])),
-            ProjectEffectBindingKind.Node => presentation.FindNode(target.Id!) is not null,
+            ProjectEffectBindingKind.Node => presentation.FindNode(target.Id!) is { TextBlock: null },
             _ => false,
         };
     }

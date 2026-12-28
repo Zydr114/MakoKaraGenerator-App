@@ -8,6 +8,8 @@ public sealed record LyricPresentationDefinition
 {
     /// <summary>未配置展示树。</summary>
     public static LyricPresentationDefinition Empty { get; } = new();
+    /// <summary>所有独立文本块共享的歌曲信息，保持用户字段顺序。</summary>
+    public ImmutableArray<SongField> SongFields { get; init; } = [];
     /// <summary>唯一的静态容器定义。</summary>
     public ImmutableArray<SceneContainerDefinition> Nodes { get; init; } = [];
     /// <summary>源分支的显示程序。</summary>
@@ -184,12 +186,13 @@ public sealed record LyricPresentationDefinition
         return result == this ? this : result;
     }
     /// <summary>按容器、程序及覆盖内容比较。</summary>
-    public bool Equals(LyricPresentationDefinition? other) => other is not null && Nodes.SequenceEqual(other.Nodes)
+    public bool Equals(LyricPresentationDefinition? other) => other is not null && SongFields.SequenceEqual(other.SongFields) && Nodes.SequenceEqual(other.Nodes)
         && Programs.SequenceEqual(other.Programs) && LineOverrides.SequenceEqual(other.LineOverrides);
     /// <inheritdoc/>
     public override int GetHashCode()
     {
-        HashCode hash = new(); foreach (var node in Nodes) hash.Add(node); foreach (var program in Programs) hash.Add(program);
+        HashCode hash = new(); foreach (var field in SongFields) hash.Add(field);
+        foreach (var node in Nodes) hash.Add(node); foreach (var program in Programs) hash.Add(program);
         foreach (var line in LineOverrides) hash.Add(line); return hash.ToHashCode();
     }
 }

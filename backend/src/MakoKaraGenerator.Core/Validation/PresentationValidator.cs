@@ -42,7 +42,7 @@ public static partial class PresentationValidator
             if (layout.Kind == LyricContainerLayoutKind.SlotSequence)
             {
                 if (slots.Length != layout.SlotIds.Length || slots.Length < 1 || layout.SlotIds.Distinct(StringComparer.Ordinal).Count() != slots.Length
-                    || slots.Any(slot => slot.ParentId != node.Id || slot.Layout is not null)
+                    || slots.Any(slot => slot.ParentId != node.Id || slot.Layout is not null || slot.TextBlock is not null)
                     || layout.SlotAnimation is null || !layout.SlotAnimation.ToProfile(slots).IsValid)
                     Error("槽位必须是有序、唯一的直接子容器，并具有有效调度参数。", path + ".layout.slotIds");
             }
@@ -57,7 +57,7 @@ public static partial class PresentationValidator
             if (string.IsNullOrWhiteSpace(program.Id) || !programIds.Add(program.Id) || !sourceIds.Add(program.BranchId) || branch is null
                 || program.AnimationPolicy is { } policy && !Enum.IsDefined(policy)
                 || !Under(program.DefaultContainerId, program.RootContainerId)
-                || !nodes.TryGetValue(program.DefaultContainerId, out var regular) || regular.Layout is null)
+                || !nodes.TryGetValue(program.DefaultContainerId, out var regular) || regular.Layout is null or { Kind: LyricContainerLayoutKind.Stack })
             { Error("显示程序的源分支或容器关联无效。", path); continue; }
             var effectivePolicy = program.AnimationPolicy ?? (branch.Role == LyricBranchRole.Primary ? LyricBranchAnimationPolicy.Karaoke : LyricBranchAnimationPolicy.Static);
             if (program.Paragraphs is { IsValid: false })
@@ -71,7 +71,7 @@ public static partial class PresentationValidator
                 if (string.IsNullOrWhiteSpace(clip.Id) || !clipIds.Add(clip.Id)
                     || clip.LineIds.Any(id => !lines.Add(id))
                     || !Under(clip.ContainerId, program.RootContainerId)
-                    || !nodes.TryGetValue(clip.ContainerId, out var container) || container.Layout is null
+                    || !nodes.TryGetValue(clip.ContainerId, out var container) || container.Layout is null or { Kind: LyricContainerLayoutKind.Stack }
                     || branch.TimingMode != LyricBranchTimingMode.Independent || effectivePolicy != LyricBranchAnimationPolicy.Karaoke)
                 { Error("片段需要唯一身份、连续有效成员及同展示根下的歌词容器。", clipPath); continue; }
                 try
@@ -97,6 +97,6 @@ public static partial class PresentationValidator
             if (!overrides.Add(line.LineId) || !project.Lyrics.Branches.Any(branch => branch.Id == line.BranchId && branch.Lines.Any(source => source.Id == line.LineId))
                 || line.LocalTransform is { IsValid: false })
                 Error("行覆盖的源关联或位置无效。", "lineOverrides[" + line.LineId + "]", DiagnosticCode.InvalidLinePlacement);
-        return ValidationReport.From(issues).Merge(ValidateLeadIns(project, canBuildSchedule: issues.Count == 0));
+        return ValidationReport.From(issues).Merge(ValidateTextBlocks(tree)).Merge(ValidateLeadIns(project, canBuildSchedule: issues.Count == 0));
     }
 }

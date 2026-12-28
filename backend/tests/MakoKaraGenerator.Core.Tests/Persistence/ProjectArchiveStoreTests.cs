@@ -34,7 +34,7 @@ public sealed class ProjectArchiveStoreTests : IDisposable
             Assert.Equal(ProjectManifest.ManifestFileName, zip.Entries[0].FullName);
             Assert.Equal(zip.Entries.Skip(1).Select(entry => entry.FullName).Order(StringComparer.Ordinal),
                 zip.Entries.Skip(1).Select(entry => entry.FullName));
-            Assert.Equal($"MakoKaraGenerator Project | projectSchema=40 | lyricsSchema=22 | app={ProductVersion.Current}", zip.Comment);
+            Assert.Equal($"MakoKaraGenerator Project | projectSchema=41 | lyricsSchema=22 | app={ProductVersion.Current}", zip.Comment);
             ZipArchiveEntry media = Assert.Single(zip.Entries, entry => entry.FullName.StartsWith("data/media/", StringComparison.Ordinal));
             Assert.Equal(audio.LongLength, media.Length);
             Assert.Equal(media.Length, media.CompressedLength);
@@ -46,9 +46,9 @@ public sealed class ProjectArchiveStoreTests : IDisposable
         Assert.Equal(ProjectSchemaCompatibility.Compatible, peek.Compatibility);
         Assert.Equal("星空", peek.Name);
         Assert.Equal(ProductVersion.Current, peek.ApplicationVersion);
-        Assert.Equal(40, peek.ProjectSchemaVersion);
+        Assert.Equal(41, peek.ProjectSchemaVersion);
         Assert.Equal(22, peek.LyricsSchemaVersion);
-        Assert.Equal(40, peek.RequiredProjectSchemaVersion);
+        Assert.Equal(41, peek.RequiredProjectSchemaVersion);
         Assert.Equal(22, peek.RequiredLyricsSchemaVersion);
         Assert.Equal(TimeSpan.Zero, peek.SavedAtUtc!.Value.Offset);
         Assert.False(Directory.Exists(UnpackPath));
@@ -99,13 +99,13 @@ public sealed class ProjectArchiveStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData(40, 22, ProjectSchemaCompatibility.Compatible)]
-    [InlineData(39, 22, ProjectSchemaCompatibility.TooOld)]
-    [InlineData(41, 22, ProjectSchemaCompatibility.TooNew)]
-    [InlineData(40, 21, ProjectSchemaCompatibility.TooOld)]
-    [InlineData(40, 23, ProjectSchemaCompatibility.TooNew)]
+    [InlineData(41, 22, ProjectSchemaCompatibility.Compatible)]
+    [InlineData(40, 22, ProjectSchemaCompatibility.TooOld)]
+    [InlineData(42, 22, ProjectSchemaCompatibility.TooNew)]
+    [InlineData(41, 21, ProjectSchemaCompatibility.TooOld)]
+    [InlineData(41, 23, ProjectSchemaCompatibility.TooNew)]
     [InlineData(null, 22, ProjectSchemaCompatibility.MissingVersion)]
-    [InlineData(40, null, ProjectSchemaCompatibility.MissingVersion)]
+    [InlineData(41, null, ProjectSchemaCompatibility.MissingVersion)]
     public void 清单提供目录和文件的版本信息(int? projectSchema, int? lyricsSchema, ProjectSchemaCompatibility compatibility)
     {
         string manifest = Manifest(projectSchema, lyricsSchema);
@@ -132,11 +132,11 @@ public sealed class ProjectArchiveStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData("40", ProjectSchemaCompatibility.Compatible)]
-    [InlineData("39", ProjectSchemaCompatibility.TooOld)]
-    [InlineData("41", ProjectSchemaCompatibility.TooNew)]
+    [InlineData("41", ProjectSchemaCompatibility.Compatible)]
+    [InlineData("40", ProjectSchemaCompatibility.TooOld)]
+    [InlineData("42", ProjectSchemaCompatibility.TooNew)]
     [InlineData(null, ProjectSchemaCompatibility.MissingVersion)]
-    [InlineData("\"40\"", ProjectSchemaCompatibility.InvalidFormat)]
+    [InlineData("\"41\"", ProjectSchemaCompatibility.InvalidFormat)]
     public void 没有清单时使用项目文件中的版本(string? schema, ProjectSchemaCompatibility compatibility)
     {
         string versionField = schema is null ? "" : $"\"schemaVersion\": {schema}, ";
@@ -198,9 +198,9 @@ public sealed class ProjectArchiveStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData(39, 22, 40, 39)]
-    [InlineData(40, 23, 40, 40)]
-    [InlineData(40, 22, 39, 39)]
+    [InlineData(40, 22, 41, 40)]
+    [InlineData(41, 23, 41, 41)]
+    [InlineData(41, 22, 40, 40)]
     public void 版本不符时在解包前返回错误(int manifestSchema, int lyricsSchema, int projectSchema, int storedSchema)
     {
         using (ZipArchive zip = ZipFile.Open(ArchivePath, ZipArchiveMode.Create))

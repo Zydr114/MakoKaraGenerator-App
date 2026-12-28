@@ -94,6 +94,8 @@ public static partial class ProjectStore
             throw new EffectPackageException("ProjectSchemaVersionUnsupported", "project.json.schemaVersion", "只能保存当前支持的项目格式。");
         if (project.Composition.MotionBlur is not { IsValid: true })
             throw new EffectPackageException("InvalidMotionBlur", "project.json.composition.motionBlur", "无法保存无效的快门设置。");
+        if (PresentationValidator.ValidateTextBlocks(project.LyricPresentation).HasErrors)
+            throw new EffectPackageException("InvalidDisplayProgram", "project.json.lyricPresentation", "无法保存无效的歌曲字段、文本块或堆叠组。");
         if (project.LyricPresentation.Programs.Any(program => program.Paragraphs is { IsValid: false }))
             throw new EffectPackageException("InvalidDisplayProgram", "project.json.lyricPresentation.programs", "无法保存无效的自动分段设置。");
     }
@@ -227,6 +229,13 @@ public static partial class ProjectStore
                     $"project.lyricPresentation.programs[{program.Id}].paragraphs");
                 return BuildResult();
             }
+        var textReport = PresentationValidator.ValidateTextBlocks(project.LyricPresentation);
+        if (textReport.HasErrors || issues.Any(issue => issue.Severity == IssueSeverity.Error
+            && issue.Location?.Contains(".textBlock", StringComparison.Ordinal) == true))
+        {
+            issues.AddRange(textReport.Issues);
+            return BuildResult();
+        }
         return BuildResult(RemoveLegacyDefaultProgram(project, issues));
 
         ProjectLoadResult BuildResult(Project? loadedProject = null)

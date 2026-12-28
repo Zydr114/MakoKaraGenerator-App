@@ -421,7 +421,7 @@ public sealed class ProjectStoreDiagnosticsTests : IDisposable
                 """);
             data["effects"]!["contractVersion"] = MakoKaraGenerator.Core.Effects.ProjectEffectsJson.CurrentContractVersion;
             data["presetApplications"] = JsonNode.Parse($"{{\"contractVersion\":1,\"templateSchemaVersion\":{StyleTemplateLibrary.CurrentSchemaVersion},\"items\":[]}}");
-            data["lyricPresentation"] ??= new JsonObject { ["nodes"] = new JsonArray(), ["programs"] = new JsonArray(), ["lineOverrides"] = new JsonArray() };
+            data["lyricPresentation"] ??= new JsonObject { ["nodes"] = new JsonArray(), ["programs"] = new JsonArray(), ["songFields"] = new JsonArray(), ["lineOverrides"] = new JsonArray() };
             json = data.ToJsonString(ProjectJson.Options);
         }
         catch (System.Text.Json.JsonException) { }

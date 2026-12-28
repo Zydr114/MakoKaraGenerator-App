@@ -76,7 +76,7 @@
     border-color: color-mix(in srgb, var(--accent) 42%, var(--synth-key-border));
   }
   .btn.filled:not(.danger) {
-    border-color: color-mix(in srgb, var(--accent) 75%, #000);
+    border-color: color-mix(in srgb, var(--primary) 75%, #000);
     box-shadow:
       inset 0 1px rgb(255 255 255 / 26%),
       0 2px 0 var(--synth-key-step);
@@ -240,9 +240,10 @@
     font-weight: var(--fw-semibold);
   }
   .tab-list.line .tab[data-selected]::after {
+    bottom: 0;
     height: 2px;
     border-radius: 0;
-    background-color: var(--accent);
+    background: var(--accent);
   }
 
   /* 硬件拨动开关：方形凹槽 + 带防滑纹理的拨钮，开启时亮起信号色与 LED 刻线。 */

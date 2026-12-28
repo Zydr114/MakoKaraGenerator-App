@@ -36,10 +36,10 @@ function readable(color: Rgb, background: Rgb, towards: Rgb, min = 4.5): Rgb {
 function buildScheme({ seed, dark, vivid }: SchemeInput): ColorRoles {
   const source = rgb(normalizeSeed(seed) ?? SIGNAL_ORANGE);
   const mode = (light: string, night: string) => (dark ? night : light);
-  const panelHex = mode('#f3f2ed', '#232327');
-  const surfaceHighHex = mode('#dcdbd4', '#2d2d32');
-  const stageHex = mode('#e0dfd9', '#161618');
-  const stageHighHex = mode('#efeee8', '#2c2c31');
+  const panelHex = mode('#f5f4ef', '#232327');
+  const surfaceHighHex = mode('#e2e1db', '#2d2d32');
+  const stageHex = mode('#e3e2dc', '#161618');
+  const stageHighHex = mode('#f1f0ea', '#2c2c31');
   const inverseSurfaceHex = mode('#1d1d1f', '#ecebe5');
   const panelRgb = rgb(panelHex);
   const surfaceHighRgb = rgb(surfaceHighHex);
@@ -52,13 +52,14 @@ function buildScheme({ seed, dark, vivid }: SchemeInput): ColorRoles {
   // 柔和态轻微收敛彩度；鲜明态保留编码器全彩度。
   const tune = (color: Rgb, softWeight: number) => mixRgb(color, neutral, vivid ? 1 : softWeight);
   const accent = tune(source, 0.92);
-  // 示波青作为第二硬件编码器辅色，用于时间轴抹色与幕后区。
-  const companion = mixRgb(accent, rgb('#008b94'), 0.48);
+  // 双编码器互补辅色：暖主色配示波青，冷主色配磁带琥珀，避免 sRGB 对半混色发灰。
+  const partner = source[0] >= source[2] ? rgb('#008b94') : rgb('#d87a00');
+  const companion = tune(mixRgb(accent, partner, 0.16), 0.9);
 
-  const primary = readable(tone(accent, dark ? 0.37 : 0.112), surfaceHighRgb, inkEdge, 4.6);
-  const secondary = readable(tone(mixRgb(accent, neutral, 0.62), dark ? 0.39 : 0.115), surfaceHighRgb, inkEdge, 4.6);
+  const primary = readable(tone(accent, dark ? 0.38 : 0.124), surfaceHighRgb, inkEdge, 4.6);
+  const secondary = readable(tone(mixRgb(accent, neutral, 0.62), dark ? 0.4 : 0.124), surfaceHighRgb, inkEdge, 4.6);
   const tertiary = readable(
-    tone(companion, dark ? 0.4 : 0.115),
+    tone(companion, dark ? 0.41 : 0.124),
     dark ? stageHighRgb : surfaceHighRgb,
     inkEdge,
     4.6,
@@ -96,10 +97,10 @@ function buildScheme({ seed, dark, vivid }: SchemeInput): ColorRoles {
     'error-container': mode('#fde8e8', '#4f1e21'),
     'on-error-container': mode('#861219', '#ffc6c4'),
 
-    surface: mode('#e8e7e1', '#1e1e21'),
-    'surface-low': mode('#e2e1db', '#19191c'),
+    surface: mode('#eae9e4', '#1e1e21'),
+    'surface-low': mode('#e5e4de', '#19191c'),
     'surface-high': surfaceHighHex,
-    'surface-highest': mode('#cfcec6', '#37373d'),
+    'surface-highest': mode('#d4d3cc', '#37373d'),
     'on-surface': mode('#181816', '#f0efe9'),
     'on-surface-variant': mode('#494943', '#bfbeb6'),
     outline: mode('#717068', '#908f88'),

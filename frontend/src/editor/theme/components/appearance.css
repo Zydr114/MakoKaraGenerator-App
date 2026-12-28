@@ -522,3 +522,24 @@ button.source-row:focus-visible {
 @media (min-width: 1280px) and (max-height: 810px) {
   .appearance-scope .as-line-name { font-size: var(--fs); }
 }
+
+.basic-style[data-groups='table'] {
+  .basic-heading { background: var(--surface-low); }
+  .basic-property { box-shadow: inset 0 -1px var(--line); }
+  .basic-property:hover { background-image: var(--hover); }
+  .basic-property.overridden > .basic-label { color: var(--on-surface); font-weight: var(--fw-medium); }
+  .basic-label { font-size: var(--fs); }
+}
+.basic-style[data-groups='cards'] {
+  .basic-category { border: none; }
+  .basic-group {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+  }
+  .basic-heading { border-radius: var(--radius-panel); }
+  .basic-group.open > .basic-heading { box-shadow: inset 0 -1px var(--line); }
+  .basic-heading:focus-visible { box-shadow: var(--focus-ring-inset); }
+  .basic-group.open .group-symbol { color: var(--accent); }
+  .basic-property + .basic-property { border-top: 1px solid var(--line); }
+}

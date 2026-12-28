@@ -120,3 +120,9 @@
 .curve-raw {
   overflow-wrap: anywhere;
 }
+
+.param-fields[data-groups='table'][data-rows='inline'] {
+  gap: 0;
+  .prm { min-height: var(--control); padding-block: 3px; gap: 2px 6px; }
+  .prm-lbl { white-space: normal; overflow-wrap: anywhere; }
+}

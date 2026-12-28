@@ -945,3 +945,32 @@ button.source-row {
   .appearance-insp .basic-heading { min-height: 34px; padding-block: 4px; }
   .appearance-insp .basic-toolbar { padding-block: 2px; }
 }
+
+/* 属性表和分组卡片使用同一份字段，改变排版时不替换正在编辑的控件。 */
+.basic-style[data-groups='table'] {
+  .basic-toolbar { min-height: var(--control); padding: 3px 8px; }
+  .basic-category-heading { min-height: 26px; padding: 3px 10px; }
+  .basic-heading { min-height: 28px; padding: 3px 8px; gap: 5px; }
+  .basic-fields { padding: 0 8px 4px; gap: 0; }
+  .basic-property {
+    grid-template-columns: 80px minmax(0, 1fr) 28px;
+    min-height: var(--control);
+    gap: 3px 8px;
+    padding: 2px 0;
+  }
+  .basic-label { position: relative; padding-inline-start: 12px; }
+  .is-leaf .basic-label { padding-inline-start: 18px; }
+  .override-dot { position: absolute; left: 2px; width: 5px; height: 5px; }
+  .basic-sub { padding-block: 0 4px; gap: 4px; }
+}
+.basic-style[data-groups='cards'] {
+  .basic-category { padding: 0 8px 8px; }
+  .basic-category-heading { padding-inline: 6px; }
+  .basic-category-groups { padding-inline-start: 0; }
+  .basic-group + .basic-group { margin-top: 6px; }
+  .basic-heading { padding: 8px 12px; gap: 10px; }
+  .group-symbol { flex: none; width: 18px; height: 18px; }
+  .basic-heading .chev { order: 1; margin-inline-start: auto; }
+  .basic-fields { gap: 0; padding: 0 10px 6px; }
+  .basic-property { padding-block: 6px; min-width: 0; }
+}

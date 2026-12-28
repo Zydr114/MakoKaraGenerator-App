@@ -41,7 +41,8 @@ export function ParameterFields(props: {
   disabled: boolean;
 }) {
   const { pkg, exportId, parametersJson, disabled } = props;
-  const rows = parameterRows(useSkin().layout, props.panel ?? 'library');
+  const { layout } = useSkin();
+  const rows = parameterRows(layout, props.panel ?? 'library');
   const exp = pkg.exports.find((e) => e.id === exportId);
   const parameters = useMemo(() => (exp ? exportParameters(pkg, exp) : []), [pkg, exp]);
   const extra = useMemo(() => {
@@ -55,7 +56,7 @@ export function ParameterFields(props: {
   if (parameters.length === 0 && extra.length === 0) return <Note>这个导出没有参数。</Note>;
   const problems = (id: string) => props.issues.filter((i) => i.parameterId === id);
   return (
-    <div className="param-fields" data-rows={rows}>
+    <div className="param-fields" data-rows={rows} data-groups={layout.inspector?.groupStyle}>
       {parameters.map((parameter) => {
         const range = rangeText(parameter);
         const unit = parameter.type === 'duration' ? '毫秒' : parameter.unit;

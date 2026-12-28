@@ -7,6 +7,7 @@ import { AppearanceParameterFields } from '../../src/editor/appearance/Appearanc
 import { BasicStyleTab } from '../../src/editor/appearance/BasicStyleTab';
 import { ParameterFields } from '../../src/editor/library/ParameterFields';
 import { SkinContext } from '../../src/editor/theme/SkinProvider';
+import { skinLayout } from '../../src/editor/theme/skin';
 import type { InspectorLayout } from '../../src/editor/theme/layout';
 import type { EffectPackageSchema } from '../../src/protocol';
 import { fakeSession, resolvedResponse, STYLE } from '../support/appearance';
@@ -66,6 +67,14 @@ describe('主题检查器排布', () => {
       await type(input, '-');
       await render(content, custom);
       expect(titles()).toEqual(['位置与整体', '文字', '填充', '描边', '注音']);
+      expect(field()).toBe(input);
+      expect(input.value).toBe('-');
+      await render(content, skinLayout('adobe').inspector);
+      expect(titles()).toEqual(['文字', '位置与整体', '填充', '描边', '注音']);
+      expect(container.querySelector('[data-groups="table"] .basic-property')).toBeTruthy();
+      expect(container.querySelector('.paired-switches')).toBeNull();
+      await render(content, { groupStyle: 'cards' });
+      expect(container.querySelectorAll('[data-groups="cards"] .group-symbol')).toHaveLength(5);
       expect(field()).toBe(input);
       expect(input.value).toBe('-');
       expect(container.querySelector('.basic-category-toggle')?.getAttribute('aria-expanded')).toBe('false');

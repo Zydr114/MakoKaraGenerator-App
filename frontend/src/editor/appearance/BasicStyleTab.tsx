@@ -14,7 +14,7 @@ import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
 import { NumberField, Select } from '../ui/fields';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { PropertyOrigin } from './PropertyOrigin';
@@ -34,6 +34,10 @@ const TEXT_ORDER: readonly Path[] = [
   'typography.isBold', 'typography.isItalic', 'typography.fallbackFamilyNames',
 ];
 const ADVANCED = new Set(['shadow', 'glow', 'wipe']);
+const GROUP_ICONS: Record<string, IconName> = {
+  text: 'text_fields', fill: 'palette', strokes: 'layers', ruby: 'translate', position: 'center_focus_strong',
+  shadow: 'contrast', glow: 'light_mode', wipe: 'gradient',
+};
 const MODE_ROOTS: readonly Path[] = ['unsung.shadow', 'sung.shadow', 'unsung.glow', 'sung.glow', 'wipe.highlight'];
 const SHADOW_GRADIENT_OF: Partial<Record<Path, Path>> = {
   'unsung.shadow.color': 'unsung.shadow.gradient',
@@ -104,6 +108,7 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
 
 export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial }: { client?: MakoClient; performers?: readonly PerformerDto[] | undefined; store: AppearanceStore; onOpenMaterial: () => void }) {
   const { layout } = useSkin();
+  const groupStyle = layout.inspector?.groupStyle ?? 'list';
   const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [onlyLocal, setOnlyLocal] = useState(false);
@@ -127,7 +132,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
     const properties = g.id === 'text'
       ? [...g.properties].sort((a, b) => TEXT_ORDER.indexOf(a) - TEXT_ORDER.indexOf(b))
       : g.id === 'fill' ? [...g.properties].reverse() : g.properties;
-    const pairSwitches = g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
+    const pairSwitches = groupStyle !== 'table' && g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
       && (!onlyLocal || (selection.local.has('typography.isBold') && selection.local.has('typography.isItalic')));
     return (
       <section className={cls('basic-group', expanded && 'open')} key={g.id}>
@@ -137,6 +142,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
           aria-expanded={expanded}
           onClick={() => setOpen(old => old.includes(g.id) ? old.filter(id => id !== g.id) : [...old, g.id])}
         >
+          {groupStyle === 'cards' && <Icon name={GROUP_ICONS[g.id] ?? 'tune'} className="group-symbol" />}
           <Icon name="chevron_right" className="chev" />
           <span className="basic-group-title">{g.label}</span>
           <span className="basic-group-summary">{swatches.some(s => s.expression) ? swatches.map((s, i) =>
@@ -162,7 +168,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
     );
   };
   return (
-    <ExpressionFieldsProvider client={client} performers={performers}><div className="basic-style">
+    <ExpressionFieldsProvider client={client} performers={performers}><div className="basic-style" data-groups={groupStyle}>
       <div className="basic-toolbar">
         <Switch label="只看已覆写" checked={onlyLocal} onChange={setOnlyLocal} />
         <Button

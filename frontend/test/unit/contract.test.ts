@@ -105,6 +105,7 @@ describe('字幕模板合同（1.81.0）', () => {
     expect(contract.schema('TextBlockPresetStylesDto').required).toEqual(expect.arrayContaining([...PLAIN_PRESETS]));
     expect(contract.schema('ProjectOrchestrationResponse').required).toContain('textBlockPresetStyles');
     expect(contract.schema('ProjectOrchestrationNodeDto').properties).toHaveProperty('textBlockBaseStyle');
+    expect(contract.schema('ProjectOrchestrationNodeDto').properties).toHaveProperty('newTextBlockPresetStyles');
     for (const preset of PLAIN_PRESETS) {
       const block = createPlainBlock(preset, 1080);
       block.textBlock.rows[0]!.spans[0]!.text = '示例';

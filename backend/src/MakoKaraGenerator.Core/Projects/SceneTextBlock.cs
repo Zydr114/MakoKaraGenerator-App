@@ -123,19 +123,17 @@ public sealed record SceneTextBlock
     public TextBlockTiming Timing { get; init; } = new();
     /// <summary>块内各行纵向排列。</summary>
     public StackLayoutSpec Layout { get; init; } = new();
-    /// <summary>块内文字的基础外观覆写。</summary>
-    public LyricStyleOverride? StyleOverride { get; init; }
     /// <summary>按显示顺序保存的行。</summary>
     public ImmutableArray<TextBlockRow> Rows { get; init; } = [];
 
     /// <inheritdoc/>
     public bool Equals(SceneTextBlock? other) => other is not null && Enabled == other.Enabled && Timing == other.Timing
-        && Layout == other.Layout && StyleOverride == other.StyleOverride && Rows.SequenceEqual(other.Rows);
+        && Layout == other.Layout && Rows.SequenceEqual(other.Rows);
     /// <inheritdoc/>
     public override int GetHashCode()
     {
         HashCode hash = new();
-        hash.Add(Enabled); hash.Add(Timing); hash.Add(Layout); hash.Add(StyleOverride);
+        hash.Add(Enabled); hash.Add(Timing); hash.Add(Layout);
         foreach (var row in Rows) hash.Add(row);
         return hash.ToHashCode();
     }

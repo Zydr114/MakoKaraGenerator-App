@@ -25,7 +25,7 @@ public sealed class MotionBlurPersistenceTests
         Assert.True(project.Composition.IsValid);
         ProjectStore.Save(project, directory.Path);
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(directory.Path, ProjectJson.ProjectFileName)))!;
-        Assert.Equal(41, json["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(42, json["schemaVersion"]!.GetValue<int>());
         var saved = json["composition"]!["motionBlur"]!.AsObject();
         Assert.Equal(4, saved.Count);
         Assert.Equal("Uniform", saved["samplePattern"]!.GetValue<string>());

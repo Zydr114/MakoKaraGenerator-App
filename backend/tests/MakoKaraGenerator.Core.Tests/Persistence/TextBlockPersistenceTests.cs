@@ -23,10 +23,10 @@ public sealed class TextBlockPersistenceTests
         };
         SceneContainerDefinition title = new()
         {
+            StyleOverride = new() { FontSizePx = 32, UnsungColor = RgbaColor.White },
             Id = "intro", ParentId = parent.Id, TextBlock = new()
             {
                 Timing = new() { EndOffsetUs = -500_000 }, Layout = new() { CrossAlign = StackAlignment.End, GapPx = 7 },
-                StyleOverride = new() { FontSizePx = 32, UnsungColor = RgbaColor.White },
                 Rows = [new()
                 {
                     Id = "credit", SpaceAfterPx = 16, StyleOverride = new() { FontWeight = 700 },
@@ -95,6 +95,8 @@ public sealed class TextBlockPersistenceTests
 
     [Theory]
     [InlineData("old")]
+    [InlineData("future")]
+    [InlineData("removed")]
     [InlineData("unknown")]
     [InlineData("missing")]
     [InlineData("badStyle")]
@@ -115,10 +117,12 @@ public sealed class TextBlockPersistenceTests
         var block = nodes[^1]!["textBlock"]!;
         switch (kind)
         {
-            case "old": json["schemaVersion"] = 40; break;
+            case "old": json["schemaVersion"] = 41; break;
+            case "future": json["schemaVersion"] = 43; break;
+            case "removed": block["styleOverride"] = new JsonObject(); break;
             case "unknown": block["animation"] = "fade"; break;
             case "missing": block["timing"]!.AsObject().Remove("mode"); break;
-            case "badStyle": block["styleOverride"]!["scale"] = 2; break;
+            case "badStyle": nodes[^1]!["styleOverride"]!["scale"] = 2; break;
             case "dangling": tree["songFields"]!.AsArray().Clear(); break;
             case "stack": nodes[^2]!["layout"]!["stack"]!["direction"] = "Unknown"; break;
             case "nullFields": tree["songFields"] = null; break;

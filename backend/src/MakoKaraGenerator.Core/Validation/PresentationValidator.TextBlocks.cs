@@ -52,7 +52,7 @@ public static partial class PresentationValidator
                 Error("每个文本块最多允许 256 行。", path + ".rows");
                 continue;
             }
-            var blockStyle = ResolveStyle(LyricStyle.Default, block.StyleOverride, path);
+            var blockStyle = ResolveStyle(LyricStyle.Default, node.StyleOverride, $"nodes[{node.Id}]");
             HashSet<string> rowIds = new(StringComparer.Ordinal);
             int characters = 0;
             foreach (var row in block.Rows)

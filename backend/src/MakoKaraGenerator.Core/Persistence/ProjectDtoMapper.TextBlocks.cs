@@ -28,7 +28,6 @@ internal sealed class SceneTextBlockDto
     public required bool Enabled { get; init; }
     public required TextBlockTimingDto Timing { get; init; }
     public required StackLayoutDto Layout { get; init; }
-    public LyricStyleOverrideDto? StyleOverride { get; init; }
     public required List<TextBlockRowDto> Rows { get; init; }
 }
 
@@ -63,7 +62,7 @@ internal static partial class ProjectDtoMapper
 
     private static SceneTextBlockDto? ToDto(SceneTextBlock? block) => block is null ? null : new()
     {
-        Enabled = block.Enabled, StyleOverride = ToDto(block.StyleOverride), Layout = ToDto(block.Layout)!,
+        Enabled = block.Enabled, Layout = ToDto(block.Layout)!,
         Timing = new()
         {
             Mode = block.Timing.Mode.ToString(), StartUs = block.Timing.StartUs, EndUs = block.Timing.EndUs,
@@ -88,7 +87,7 @@ internal static partial class ProjectDtoMapper
         }
         return new SceneTextBlock
         {
-            Enabled = block.Enabled, Layout = layout, StyleOverride = MapStyleOverride(block.StyleOverride, path + ".styleOverride", issues),
+            Enabled = block.Enabled, Layout = layout,
             Timing = new()
             {
                 Mode = ParseTextEnum<TextBlockTimeMode>(timing.Mode), StartUs = timing.StartUs, EndUs = timing.EndUs,

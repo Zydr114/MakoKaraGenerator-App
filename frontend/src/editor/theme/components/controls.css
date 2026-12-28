@@ -178,6 +178,9 @@
 .num .field {
   font-variant-numeric: tabular-nums;
 }
+.field:has(input[data-scrubbing]) {
+  box-shadow: var(--focus-ring-inset);
+}
 .field.select {
   border: 0;
   outline: none;

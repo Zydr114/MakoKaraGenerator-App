@@ -31,6 +31,9 @@ import { Button, IconButton, type ButtonVariant } from './Button';
 import { cls, defined } from './cls';
 import { isImeKey } from './is-editing';
 import { Icon, type IconName } from './Icon';
+import { useNumericScrub, type NumericScrub } from './numeric-scrub';
+
+export type { NumericScrub };
 
 export type LabelPlacement = 'top' | 'side' | 'inside' | 'none';
 
@@ -67,7 +70,7 @@ export interface TextFieldProps extends FieldLayout {
   autoFocus?: boolean;
 }
 
-export function TextField(props: TextFieldProps) {
+export function TextField(props: TextFieldProps & { gesture?: ReturnType<typeof useNumericScrub> }) {
   const placement = props.labelPlacement ?? 'top';
   const onKeyDown = (event: KeyboardEvent) => {
     if (isImeKey(event.nativeEvent)) return;
@@ -83,7 +86,7 @@ export function TextField(props: TextFieldProps) {
   const inputProps = { placeholder: props.placeholder ?? '', onKeyDown, ...(props.onBlur ? { onBlur: props.onBlur } : {}) };
   return (
     <AriaTextField
-      value={props.value}
+      value={props.gesture?.value ?? props.value}
       onChange={props.onChange}
       isDisabled={!!props.disabled}
       isReadOnly={!!props.readOnly}
@@ -98,7 +101,7 @@ export function TextField(props: TextFieldProps) {
         {placement === 'inside' && <Label className="in-lbl">{props.label}</Label>}
         {props.icon && <Icon name={props.icon} className="lead" />}
         {props.lead}
-        {props.rows ? <TextArea rows={props.rows} {...inputProps} /> : <Input {...inputProps} />}
+        {props.rows ? <TextArea rows={props.rows} {...inputProps} /> : <Input {...inputProps} {...props.gesture?.input} />}
         {props.suffix && <em className="unit">{props.suffix}</em>}
       </div>
       {props.error ? (
@@ -124,6 +127,8 @@ export interface CommitFieldProps extends FieldLayout {
   icon?: IconName;
   lead?: ReactNode;
   suffix?: string;
+  /** 原文可无损表示为数值时，允许未聚焦的输入框通过横拖调整。 */
+  scrub?: NumericScrub | undefined;
   /** 返回错误文案时就地显示，且不提交。只校验与权威值不同的草稿。 */
   validate?: (value: string) => string | undefined;
 }
@@ -132,7 +137,7 @@ export interface CommitFieldProps extends FieldLayout {
  * 提交式输入框（整体设计 §5.2 正文编辑）：草稿留在本地，Enter 或离开输入框时提交，Esc 撤回。
  * 权威值变化（命令成功、撤销、别处修改）时用新值覆盖草稿。
  */
-export function CommitField({ value, onCommit, validate, ...rest }: CommitFieldProps) {
+export function CommitField({ value, onCommit, validate, scrub, ...rest }: CommitFieldProps) {
   const scope = useCommitDraftScope();
   const key = scope ? `${scope.prefix}/${rest.label}` : '';
   const held = scope?.entries[key];
@@ -156,15 +161,19 @@ export function CommitField({ value, onCommit, validate, ...rest }: CommitFieldP
       scope.set(key, text === value ? undefined : { text, base: value, ...(problem ? { problem } : {}) });
     }
   };
-  const commit = () => {
-    const text = current.current;
+  const submit = (text: string) => {
     if (text === value || text === sent.current || validate?.(text)) return;
+    current.current = text;
+    setDraft(text);
     sent.current = text;
     onCommit(text);
     scope?.set(key, undefined);
   };
+  const commit = () => submit(current.current);
+  const gesture = useNumericScrub(value, !rest.disabled && !held && shown === value ? scrub : undefined, submit);
   const escape = () => { current.current = value; setDraft(value); sent.current = null; scope?.set(key, undefined); };
-  return <TextField {...rest} value={shown} onChange={change} onEnter={commit} onBlur={commit} onEscape={escape} error={error} />;
+  return <TextField {...rest} value={shown} gesture={gesture}
+    onChange={change} onEnter={commit} onBlur={commit} onEscape={escape} error={error} />;
 }
 
 /** 数值输入：提交式，按范围校验，不合法时写明原因且不提交；min／max 含端点，greaterThan 不含。单位写在框内。 */
@@ -177,6 +186,7 @@ export function NumberField(
     max?: number;
     greaterThan?: number;
     integer?: boolean;
+    scrub?: NumericScrub | undefined;
     suffix?: string;
     disabled?: boolean;
     helper?: string;
@@ -184,7 +194,11 @@ export function NumberField(
     check?: (value: number) => string | undefined;
   },
 ) {
-  const { value, onCommit, min, max, greaterThan, integer, check, ...rest } = props;
+  const { value, onCommit, min, max, greaterThan, integer, check, scrub, ...rest } = props;
+  // 严格下限至少留一个步长。原值更小时，向左拖也不能反而把数值调大。
+  const scrubMin = scrub && greaterThan !== undefined
+    ? Math.max(min ?? scrub.min ?? -Infinity, Math.min(value, greaterThan + scrub.step))
+    : min;
   const parse = (text: string): number | string => {
     const parsed = Number(text.trim());
     if (!text.trim() || !Number.isFinite(parsed)) return '请输入数字。';
@@ -197,6 +211,7 @@ export function NumberField(
   return (
     <CommitField
       {...rest}
+      scrub={scrub && { ...scrub, ...defined({ min: scrubMin, max, integer }) }}
       className={cls('num', rest.className)}
       value={String(value)}
       validate={(text) => {

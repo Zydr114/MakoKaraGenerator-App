@@ -3,7 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { micros, PLACEMENT_ANCHORS, type TextBlockEdit } from '../../src/protocol';
-import { createBlock } from '../../src/editor/text-blocks/draft';
+import { BlockPreview } from '../../src/editor/text-blocks/BlockPreview';
+import { createBlock, createRow, textSpan } from '../../src/editor/text-blocks/draft';
 import { LayoutTiming } from '../../src/editor/text-blocks/LayoutTiming';
 import { textFrame } from '../../src/editor/text-blocks/placement';
 
@@ -46,7 +47,7 @@ describe('文字在父级参考框内的位置', () => {
   });
 });
 
-describe('位置与显示时间', () => {
+describe('预览、位置与显示时间', () => {
   let host: HTMLElement;
   let root: Root;
   beforeEach(() => {
@@ -63,6 +64,22 @@ describe('位置与显示时间', () => {
       stacked={stacked} timingDefaults={undefined} previewUsesAudio onChange={onChange} />));
     return onChange;
   }
+  it('放大示意保留局部特粗字重，多行居中和底部对齐允许滚动到开头', async () => {
+    const { textBlock } = createBlock('corner', 1080);
+    textBlock.rows = [createRow(textSpan('云海'), textSpan(' LIVE'))];
+    textBlock.style.push({ property: 'typography.isBold', value: true });
+    textBlock.rows[0]!.spans[1]!.style.push({ property: 'typography.fontWeight', value: 900 });
+    textBlock.layout = { ...textBlock.layout, crossAlign: 'Center', mainAlign: 'End' };
+    await act(async () => root.render(<BlockPreview block={textBlock} fields={[]} canvasHeight={1080} />));
+    const sample = host.querySelector<HTMLElement>('.tb-sample')!;
+    const spans = sample.querySelectorAll('span');
+    expect(sample.textContent).toBe('云海 LIVE');
+    expect(Number.parseFloat(spans[0]!.style.fontSize)).toBeGreaterThanOrEqual(15);
+    expect(spans[0]!.style.fontWeight).toBe('700');
+    expect(spans[1]!.style.fontWeight).toBe('900');
+    expect(sample.style.alignItems).toBe('safe center');
+    expect(sample.style.justifyContent).toBe('safe flex-end');
+  });
   it('自定位置打开时不吸附。一次点选改变位置与对齐，重新点选可恢复框内对齐', async () => {
     const block = createBlock('corner', 1280);
     block.placement.x = .23;

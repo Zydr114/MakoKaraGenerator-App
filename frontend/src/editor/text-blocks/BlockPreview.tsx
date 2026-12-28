@@ -21,7 +21,7 @@ function textStyle({ typography, pending, opacity }: StaticTextStyle, scale: num
     fontFamily: [typography.fontFamilyName, ...typography.fallbackFamilyNames].filter(Boolean).map(font => JSON.stringify(font)).concat('sans-serif').join(', '),
     fontSize: typography.fontSizePx * scale,
     fontStyle: typography.isItalic ? 'italic' : 'normal',
-    fontWeight: typography.isBold ? 700 : typography.fontWeight,
+    fontWeight: typography.isBold ? Math.max(700, typography.fontWeight) : typography.fontWeight,
     letterSpacing: typography.letterSpacingPx * scale,
     ...(fill.kind === 'solid' ? { color: cssColor(fill.color) } :
       { background: materialCss(fill), backgroundClip: 'text', color: 'transparent' }),
@@ -35,9 +35,11 @@ export function BlockPreview({ block, fields, canvasHeight }: { block: SceneText
   const values = new Map(fields.map(field => [field.id, field.value]));
   const rows = block.rows.map(row => ({ row, ...rowContent(row, values) })).filter(row => row.visible);
   const style = resolveStyle(SYSTEM_STYLE, block.style);
-  const scale = 340 / canvasHeight;
+  // 固定预览比例，1080p 下 32px 的角标约为 15px，增删文字时不跳变。
+  const scale = 510 / canvasHeight;
   const { crossAlign, mainAlign, paddingPx, gapPx } = block.layout;
-  const align = { Start: 'flex-start', Center: 'center', End: 'flex-end' };
+  // 内部溢出时退回起点，否则居中、末端对齐会把开头挤到无法滚动到的位置。
+  const align = { Start: 'flex-start', Center: 'safe center', End: 'safe flex-end' };
   return <section className="tb-proof" aria-label="文字排版示意">
     <div className="tb-sample" style={{ padding: paddingPx * scale, gap: gapPx * scale, justifyContent: align[mainAlign], alignItems: align[crossAlign] }}>
       {rows.map(({ row, spans }, index) => {

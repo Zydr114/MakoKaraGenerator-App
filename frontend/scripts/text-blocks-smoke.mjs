@@ -19,10 +19,14 @@ const screenshotDir = values.screenshots;
 const errors = [];
 let page;
 
+// 等弹窗入场和结构树选中后的自动滚动完成首帧，避免截图或点击落在旧位置。
+const nextPaint = () => page.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+
 async function screenshot(name) {
   if (!screenshotDir || !page) return;
   await mkdir(screenshotDir, { recursive: true });
   await page.eval('document.fonts.ready.then(() => true)');
+  await nextPaint();
   await page.eval(`Promise.allSettled(document.getAnimations()
     .filter(a => a.effect?.getTiming().iterations !== Infinity && a.playState === 'running')
     .map(a => a.finished)).then(() => true)`);
@@ -49,7 +53,10 @@ function silence() {
 }
 
 const blocksCount = `[...document.querySelectorAll('${tree} .node .role')].filter(e => e.textContent === '文本块').length`;
-const treeRow = name => ui.click(page, '.node-name', name, { scope: tree, timeout: 10_000 });
+async function treeRow(name) {
+  await nextPaint();
+  await ui.click(page, '.node-name', name, { scope: tree, timeout: 10_000 });
+}
 async function history(key) {
   await page.eval('document.activeElement?.blur()');
   for (const type of ['keyDown', 'keyUp']) {
@@ -74,6 +81,8 @@ try {
   });
   page = await browser.openPage();
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  // 低帧率桌面上弹窗动画可能在按下和松开鼠标之间改变命中区域。
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await page.send('DOM.enable');
   await shell.requireProjectHome(page);
   const audio = join(assets, '示例.wav');
@@ -86,8 +95,21 @@ try {
   await shell.goto(page, 'orchestration');
   await ui.menu(page, '添加文字', '角标', { scope: '.orch-left' });
   await ui.waitDialog(page, dialog);
-  await page.waitFor("document.activeElement?.matches('.it-text')", '角标打开时即可输入文字');
-  await page.send('Input.insertText', { text: '晚风电台  LIVE' });
+  await page.waitFor("document.activeElement === document.querySelector('.it-text')", '角标打开时即可输入文字', 5_000);
+  const pieces = () => page.eval("Array.from(document.querySelectorAll('.it-text'), el => el.value)");
+  assert.deepEqual(await pieces(), ['', ' / ', '']);
+  await screenshot('corner-template');
+  await page.send('Input.insertText', { text: '晚风电台' });
+  await page.waitFor("document.querySelector('.tb-sample')?.textContent === '晚风电台 / '", '单边输入保留斜线', 5_000);
+  await ui.clickInDialog(page, '保存更改');
+  await ui.waitDialogClosed(page, dialog, { timeout: 15_000 });
+  await page.waitFor(blocksCount + ' === 1', '只新增一个角标', 10_000);
+  for (const axis of ['X', 'Y']) assert.equal(await ui.value(page, axis, { scope: inspector }), '2');
+  await ui.click(page, 'button', '编辑内容、时间与外观…', { scope: inspector });
+  await ui.waitDialog(page, dialog);
+  assert.deepEqual(await pieces(), ['晚风电台', ' / ', '']);
+  await ui.click(page, 'textbox', '第 1 行第 3 块文字', { scope });
+  await page.send('Input.insertText', { text: '周末 LIVE' });
   await page.waitFor("document.querySelector('.tb-sample')?.innerText.includes('LIVE')", '没有歌曲信息时角标仍然可见');
   for (let i = 0; i < 4; i++) for (const type of ['keyDown', 'keyUp']) {
     await page.send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 8 });
@@ -96,26 +118,50 @@ try {
   await ui.clickInDialog(page, '暖黄');
   await ui.click(page, '.tb-font-face button', '粗体', { scope, partial: true });
   await ui.click(page, '.tb-font-face button', '斜体', { scope, partial: true });
-  assert.equal(await ui.value(page, '第 1 行第 2 块文字', { scope }), 'LIVE');
+  assert.deepEqual(await pieces(), ['晚风电台', ' / ', '周末 ', 'LIVE']);
   await ui.clickInDialog(page, '撤销字幕编辑');
   await ui.clickInDialog(page, '重做字幕编辑');
   await screenshot('corner-style');
   await ui.click(page, '.seg-btn', '排版与时间', { scope });
+  assert.equal(await ui.isSelected(page, 'button', '左上角', { scope }), true);
   await ui.clickInDialog(page, '右上角');
   assert.equal(await ui.isSelected(page, 'button', '右上角', { scope }), true);
   await ui.clickInDialog(page, '保存更改');
   await ui.waitDialogClosed(page, dialog, { timeout: 15_000 });
-  await page.waitFor(blocksCount + ' === 1', '只新增一个角标');
+  await page.waitFor(blocksCount + ' === 1', '编辑角标不会重复创建');
   await ui.click(page, 'button', '编辑内容、时间与外观…', { scope: inspector });
   await ui.waitDialog(page, dialog);
-  await ui.click(page, 'textbox', '第 1 行第 2 块文字', { scope });
+  assert.deepEqual(await pieces(), ['晚风电台', ' / ', '周末 ', 'LIVE']);
+  await ui.click(page, 'textbox', '第 1 行第 4 块文字', { scope });
   assert.equal(await ui.isSelected(page, 'button', '暖黄', { scope }), true);
   assert.equal(await ui.isSelected(page, '.tb-font-face button', '斜体', { scope, partial: true }), true);
   await ui.clickInDialog(page, '取消');
   await ui.waitDialogClosed(page, dialog);
   await history('z');
-  await page.waitFor(blocksCount + ' === 0', '一次撤销角标', 10_000);
+  await page.waitFor(uiJs(`return __ui.find('textbox','X',false,'${inspector}')?.value === '2'`), '撤销换角后恢复左上位置', 10_000);
+  await history('z');
+  await page.waitFor(blocksCount + ' === 0', '撤销新建角标', 10_000);
   console.log('✓ 空工程直接创建角标、局部拆分调色、草稿撤销重做、换角、保存重开');
+  await ui.menu(page, '添加文字', '片头', { scope: '.orch-left' });
+  await ui.waitDialog(page, dialog);
+  await page.waitFor("document.activeElement?.matches('.it-text[placeholder=歌名]')", '片头默认聚焦歌名', 5_000);
+  assert.deepEqual(await pieces(), ['', '演唱：', '', '专辑：', '', '作词：', '', '作曲：', '', '编曲：', '']);
+  await page.send('Input.insertText', { text: '云海来信' });
+  await ui.fill(page, '第 2 行第 2 块文字', '林汐', { scope });
+  await ui.fill(page, '第 4 行第 2 块文字', '陈月', { scope });
+  await page.waitFor("document.querySelector('.tb-sample')?.textContent === '云海来信演唱：林汐作词：陈月'", '跳过未填写的片头署名', 5_000);
+  await screenshot('intro-template');
+  await ui.clickInDialog(page, '保存更改');
+  await ui.waitDialogClosed(page, dialog, { timeout: 15_000 });
+  await page.waitFor(blocksCount + ' === 1', '直接添加一份片头', 10_000);
+  await ui.click(page, 'button', '编辑内容、时间与外观…', { scope: inspector });
+  await ui.waitDialog(page, dialog);
+  assert.deepEqual(await pieces(), ['云海来信', '演唱：', '林汐', '作词：', '陈月']);
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, dialog);
+  await history('z');
+  await page.waitFor(blocksCount + ' === 0', '一次撤销片头', 10_000);
+  console.log('✓ 六行片头模板直接填写，保存重开仅保留填写的署名');
   await ui.menu(page, '添加文字', '歌曲信息与批量生成', { scope: '.orch-left' });
   await ui.waitDialog(page, dialog);
   assert.equal(await page.eval("document.querySelectorAll('.tb-preset input:checked').length"), 0);
@@ -239,6 +285,7 @@ try {
   if (page) console.error((await page.eval("document.body.innerText.slice(-1800)").catch(() => '')), errors);
   throw error;
 } finally {
+  if (page) await page.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
   if (page) await page.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
   await browser.close();
   await rm(assets, { recursive: true, force: true });

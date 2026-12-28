@@ -171,8 +171,8 @@ describe('歌曲信息与字幕对话框', () => {
     await click('[aria-label="右上角"]');
     await click('.dfoot button.filled');
     const moved = onSave.mock.calls[0]![1][0]!;
-    expect(moved.placement.x).toBeCloseTo(.96 - 1080 * .14 / 2 / 480);
-    expect(moved.placement.y).toBeCloseTo(.04 + 480 * .5 / 2 / 1080);
+    expect(moved.placement.x).toBeCloseTo(.98 - 1080 * .14 / 2 / 480);
+    expect(moved.placement.y).toBeCloseTo(.02 + 480 * .5 / 2 / 1080);
     expect(moved.textBlock.layout).toMatchObject({ mainAlign: 'Start', crossAlign: 'End' });
   });
 

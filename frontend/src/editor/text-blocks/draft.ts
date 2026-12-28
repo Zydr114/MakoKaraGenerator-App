@@ -4,6 +4,7 @@ import {
 } from '../../protocol';
 import { formatTime } from '../model/time';
 import { DEFAULT_SHADOW } from '../model/template-groups';
+import { TEXT_EDGE_INSET } from './placement';
 
 export const BUILTIN_FIELDS = [
   ['title', '歌名'], ['artist', '演唱'], ['album', '专辑'],
@@ -88,7 +89,7 @@ function makeBlock(preset: BlockPreset, canvasHeight: number, name: string, pare
   return {
     id: 'node/' + crypto.randomUUID(), name, parentId,
     placement: corner
-      ? { x: .04, y: .04, anchor: 'TopLeft', rotationDegrees: 0, scale: 1 }
+      ? { x: TEXT_EDGE_INSET, y: TEXT_EDGE_INSET, anchor: 'TopLeft', rotationDegrees: 0, scale: 1 }
       : { x: .5, y: .5, anchor: 'Center', rotationDegrees: 0, scale: 1 },
     referenceRect: corner ? { widthRatio: .5, heightRatio: .14 } : { widthRatio: .8, heightRatio: .7 },
     textBlock: {

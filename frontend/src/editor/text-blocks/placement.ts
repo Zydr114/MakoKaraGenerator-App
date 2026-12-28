@@ -6,11 +6,13 @@ const ANCHORS: Record<PlacementAnchor, [number, number]> = {
 };
 
 export const FRACTION = { Start: 0, Center: .5, End: 1 } as const;
+export const TEXT_EDGE_INSET = .02;
 const AXIS = ['Start', 'Center', 'End'] as const;
 
-/** 与角标预设一致，边缘留出父框对应边长的 4%。位置按照旋转后的外接框计算。 */
+/** 与角标预设共用边距。位置按照旋转后的外接框计算。 */
 function axis(length: number, occupied: number) {
-  const centers = { Start: length * .04 + occupied / 2, Center: length / 2, End: length * .96 - occupied / 2 };
+  const start = length * TEXT_EDGE_INSET + occupied / 2;
+  const centers = { Start: start, Center: length / 2, End: length - start };
   return {
     centers,
     match: (value: number, preferred: StackAlignment) =>

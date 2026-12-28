@@ -4,13 +4,22 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { micros, PLACEMENT_ANCHORS, type TextBlockEdit } from '../../src/protocol';
 import { BlockPreview } from '../../src/editor/text-blocks/BlockPreview';
-import { createBlock, createRow, textSpan } from '../../src/editor/text-blocks/draft';
+import { createBlock, createPlainBlock, createRow, textSpan } from '../../src/editor/text-blocks/draft';
 import { LayoutTiming } from '../../src/editor/text-blocks/LayoutTiming';
 import { textFrame } from '../../src/editor/text-blocks/placement';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('文字在父级参考框内的位置', () => {
+  it('直接添加和批量生成的角标默认左上锚点，水平垂直各留 2%，不改写旧位置', () => {
+    for (const block of [createPlainBlock('corner', 1080), createBlock('corner', 1080)]) {
+      expect(block.placement).toMatchObject({ anchor: 'TopLeft', x: .02, y: .02 });
+      const old = { ...block, placement: { ...block.placement, x: .04, y: .04 } };
+      expect(textFrame(old, 1920, 1080)).toMatchObject({ horizontal: undefined, vertical: undefined });
+      expect(old.placement).toMatchObject({ anchor: 'TopLeft', x: .04, y: .04 });
+    }
+  });
+
   it('横竖画面九宫格使用已有锚点，按真实参考框尺寸定位并同步对齐', () => {
     for (const [w, h] of [[1920, 1080], [720, 1280]] as const) {
       const corner = createBlock('corner', h);
@@ -26,8 +35,8 @@ describe('文字在父级参考框内的位置', () => {
         expect(moved.textBlock.timing).toBe(corner.textBlock.timing);
         const result = textFrame(moved, w, h);
         expect(result).toMatchObject({ horizontal, vertical });
-        expect(result.cx / w).toBeCloseTo({ Start: .23, Center: .5, End: .77 }[horizontal]);
-        expect(result.cy / h).toBeCloseTo({ Start: .12, Center: .5, End: .88 }[vertical]);
+        expect(result.cx / w).toBeCloseTo({ Start: .21, Center: .5, End: .79 }[horizontal]);
+        expect(result.cy / h).toBeCloseTo({ Start: .1, Center: .5, End: .9 }[vertical]);
       }
     }
   });
@@ -36,14 +45,14 @@ describe('文字在父级参考框内的位置', () => {
     const corner = createBlock('corner', 500);
     corner.placement = { ...corner.placement, rotationDegrees: 90, scale: .5 };
     const frame = textFrame(corner, 1000, 500);
-    expect(frame.cx).toBeCloseTo(40 - 17.5);
-    expect(frame.cy).toBeCloseTo(20 + 125);
+    expect(frame.cx).toBeCloseTo(20 - 17.5);
+    expect(frame.cy).toBeCloseTo(10 + 125);
     const moved = frame.snap('End', 'Start');
     expect(moved.placement).toMatchObject({ rotationDegrees: 90, scale: .5 });
     expect(moved.referenceRect).toBe(corner.referenceRect);
     const target = textFrame(moved, 1000, 500);
-    expect(target.cx).toBeCloseTo(960 - 17.5);
-    expect(target.cy).toBeCloseTo(20 + 125);
+    expect(target.cx).toBeCloseTo(980 - 17.5);
+    expect(target.cy).toBeCloseTo(10 + 125);
   });
 });
 

@@ -1,0 +1,48 @@
+.dial-field {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+.dial-field[aria-disabled=true] {
+  cursor: default;
+  touch-action: auto;
+}
+.dial-face {
+  display: block;
+  position: relative;
+  width: var(--dial-size, 54px);
+  max-width: 100%;
+  aspect-ratio: 1;
+}
+.dial-face svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.dial-cap,
+.dial-cap::after {
+  position: absolute;
+  inset: 16%;
+}
+.dial-cap::after {
+  content: '';
+  inset: 0;
+  transform: rotate(var(--dial-angle));
+}
+.dial-value {
+  box-sizing: border-box;
+  min-width: min(100%, 6ch);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  white-space: nowrap;
+  padding: 1px 5px;
+}

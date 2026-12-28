@@ -303,3 +303,93 @@ describe('下置快捷面板', () => {
     expect(css('--right')).toBe('520px');
   });
 });
+
+describe('常驻快捷面板与详细参数', () => {
+  const layout: SkinLayout = { workspace: { quickPanel: 'persistent' } };
+  const right = { ...props.right!, quickPanel: <input className="quick-field" /> };
+  const toggle = async () => act(async () => get('.quick-toggle').click());
+  const show = async () => render('fluent', layout, { right });
+  const key = 'mako.layout.fluent.appearance';
+
+  it('两区共用同一画布，开合右栏保留草稿、滚动位置和独立偏好', async () => {
+    localStorage.setItem(key, '{"showQuickPanel":true,"right":390}');
+    await render('md3');
+    Object.defineProperty(get('.work-side.left'), 'clientHeight', { value: 520 });
+    const canvas = get('canvas');
+    const input = get('input') as HTMLInputElement;
+    input.value = '详细参数草稿';
+    await show();
+    const field = get('.quick-strip .quick-field');
+    const details = get('.work-side.right.docked');
+    const button = get('.quick-toggle');
+    expect(field).toBeTruthy();
+    expect(get('.joins, .fillet')).toBeNull();
+    expect(css('--right')).toBe('390px');
+    expect(button.getAttribute('aria-controls')).toBe(details.id);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    details.scrollTop = 68;
+    await toggle();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(details.hidden).toBe(true);
+    expect(get('.no-right .quick-field')).toBe(field);
+    expect(get('.splitter.right, .work-rail.right')).toBeNull();
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ showInspector: false, right: 390 });
+    await toggle();
+    expect(get('.splitter.right')).toBeTruthy();
+    expect(get('.right.docked')).toBe(details);
+    expect(details.hidden).toBe(false);
+    expect(details.scrollTop).toBe(68);
+    expect(get('.right input')).toBe(input);
+    expect(input.value).toBe('详细参数草稿');
+    expect(get('.quick-field')).toBe(field);
+    expect(get('canvas')).toBe(canvas);
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ showInspector: true });
+  });
+
+  it('缺少快捷内容或高度不足时保留右栏入口，恢复后重新应用宽屏偏好', async () => {
+    localStorage.setItem(key, '{"showInspector":false}');
+    await render('md3');
+    const left = get('.work-side.left');
+    Object.defineProperty(left, 'clientHeight', { configurable: true, value: 339 });
+    await show();
+    expect(get('.quick-strip')).toBeNull();
+    expect(get('.right.docked')).toBeTruthy();
+    await render('fluent', layout);
+    Object.defineProperty(left, 'clientHeight', { value: 340 });
+    await show();
+    expect(get('.no-right .quick-toggle')).toBeTruthy();
+    await render('fluent', layout);
+    expect(get('.quick-strip')).toBeNull();
+    expect(get('.right.docked')).toBeTruthy();
+    await render('fluent', layout, { right: { ...right, width: 500 } });
+    expect(get('.quick-strip')).toBeNull();
+    expect(css('--right')).toBe('500px');
+    await show();
+    expect(get('.no-right .quick-toggle')).toBeTruthy();
+  });
+
+  it('窄屏开关联动右侧覆盖栏，与左栏互斥且不记入宽屏偏好', async () => {
+    await width(1080);
+    await render('md3');
+    Object.defineProperty(get('.work-rail.left'), 'clientHeight', { value: 420 });
+    Object.defineProperty(get('.work-side.left'), 'clientHeight', { value: 420 });
+    await show();
+    const field = get('.quick-field');
+    expect(get('.quick-toggle').getAttribute('aria-expanded')).toBe('false');
+    await toggle();
+    expect(get('.right.overlay')).toBeTruthy();
+    expect(get('.work-rail.right').getAttribute('aria-expanded')).toBe('true');
+    await act(async () => get('.work-rail.left').click());
+    expect(get('.left.overlay')).toBeTruthy();
+    expect(get('.quick-toggle').getAttribute('aria-expanded')).toBe('false');
+    await toggle();
+    expect(get('.left.overlay')).toBeNull();
+    expect(get('.right.overlay')).toBeTruthy();
+    await toggle();
+    expect(get('.right.overlay')).toBeNull();
+    await width(1440);
+    expect(get('.right.docked')).toBeTruthy();
+    expect(get('.quick-field')).toBe(field);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+});

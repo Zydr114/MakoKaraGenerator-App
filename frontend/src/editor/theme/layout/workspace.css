@@ -626,16 +626,30 @@ html[data-resizing='row'] * {
   height: 10px;
 }
 
-/* 画布下方的快捷面板释放右栏。原检查器保持挂载，切回后继续编辑。 */
+/* 画布下方的快捷面板独占第二行中栏。窄屏覆盖栏只遮住画布，仍可操作快捷控件。 */
 .work.with-quick-panel {
   grid-template-rows: minmax(0, 1fr) auto auto;
 }
-.with-quick-panel > .work-side.left,
-.with-quick-panel > .splitter.col.left { grid-row: 1 / 3; }
+.with-quick-panel > .work-side.docked,
+.with-quick-panel > .work-rail,
+.with-quick-panel > .splitter.col { grid-row: 1 / 3; }
 .with-quick-panel > .work-dock { grid-row: 3; }
-.work-side.right.bottom {
+.work-side.right.bottom,
+.work-side.quick-strip {
   grid-area: 2 / 3;
   max-height: 148px;
+}
+.work-side.quick-strip {
+  flex-direction: row;
+  align-items: center;
+  padding-inline-end: 10px;
+  gap: 6px;
+}
+.quick-strip .quick-body {
+  flex: 1;
+  min-width: 0;
+  max-height: 148px;
+  container: quick-body / inline-size;
 }
 .work-side.bottom > :not(.quick-bar, .quick-body) { display: none; }
 .quick-body {

@@ -1009,3 +1009,27 @@ button.source-row {
   gap: 4px;
 }
 .quick-style > .quick-property .faint { margin-block: auto; }
+
+/* 按中栏实际剩余宽度收紧控件。极窄时仅控件区滚动，详细参数开关保持可见。 */
+.quick-strip .quick-bank { box-sizing: border-box; }
+.quick-strip .quick-style { justify-content: safe center; }
+@container quick-body (max-width: 670px) {
+  .quick-style {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .quick-bank {
+    min-width: 122px;
+    padding-inline: 6px;
+  }
+  .quick-bank + .quick-bank { min-width: 166px; }
+  .quick-bank .field.sm { padding-inline: 6px; }
+  .quick-bank .quick-property {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px;
+  }
+  .quick-style > .quick-property {
+    min-width: 56px;
+    --dial-size: 46px;
+  }
+}

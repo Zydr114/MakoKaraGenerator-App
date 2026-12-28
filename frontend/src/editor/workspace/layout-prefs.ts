@@ -39,6 +39,8 @@ export interface LayoutSizes {
   pin?: PinPlacement;
   /** 快捷面板与完整右栏二选一。 */
   showQuickPanel?: boolean;
+  /** 常驻快捷栏独立控制的宽屏右栏。临时覆盖、可用高度和旧版快捷选择不改变它。 */
+  showInspector?: boolean;
 }
 
 /** 相对画布右上角的偏移和展开尺寸。临时缩窗时只约束显示，不覆盖首选尺寸。 */
@@ -103,6 +105,8 @@ export function parseLayout(text: string | null, page: LayoutPage = 'lyrics', la
     sizes.pin = raw.pin === 'overlay' || raw.pin === 'rail' ? raw.pin : 'docked';
   } else if (layout.quickPanel === 'bottom') {
     sizes.showQuickPanel = raw.showQuickPanel !== false;
+  } else if (layout.quickPanel === 'persistent') {
+    sizes.showInspector = raw.showInspector !== false;
   }
   return sizes;
 }

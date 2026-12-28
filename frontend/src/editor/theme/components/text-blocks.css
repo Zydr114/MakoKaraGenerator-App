@@ -19,7 +19,7 @@
   background-color: var(--primary-container);
   font-weight: var(--fw-semibold);
 }
-.tb-nav h3, .tb-generation > p, .tb-overrides > summary {
+.tb-nav h3, .tb-generation > p, .tb-options summary {
   color: var(--on-surface-variant);
   font-size: var(--fs-sm);
   line-height: var(--lh-normal);

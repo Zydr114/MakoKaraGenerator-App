@@ -118,6 +118,18 @@ describe('歌曲信息与字幕对话框', () => {
     expect(row.spans[1]?.style).toEqual([{ property: 'typography.fontSizePx', value: 54 }]);
   });
 
+  it('常用样式直接可用，展开检查区才出现辅助输入框', async () => {
+    await mount({ initialPreset: 'corner' });
+    const checks = find('.tb-font-check') as HTMLDetailsElement;
+    expect(checks.open).toBe(false);
+    expect(checks.contains(find('.tb-font-face'))).toBe(false);
+    expect(checks.contains(find('.tb-colors'))).toBe(false);
+    await click('.tb-font-check summary');
+    expect(checks.open).toBe(true);
+    expect(checks.querySelector('.font-check input')).toBeTruthy();
+    expect(checks.querySelector('.font-fallbacks')).toBeTruthy();
+  });
+
   it('独立成块后只改变选中块，切换字幕保留历史，撤销重做后保存样式', async () => {
     const { onSave } = await mount({ initialPreset: 'corner' });
     await input('.it-text', '演唱：林汐');

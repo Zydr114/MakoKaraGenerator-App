@@ -81,7 +81,8 @@
   cursor: pointer;
 }
 .tb-colors span { width: 100%; height: 100%; }
-.tb-overrides > summary { cursor: pointer; }
+.tb-options summary { cursor: pointer; }
+.tb-font-check > summary { margin-bottom: 4px; }
 @media (max-width: 959px) {
   .tb-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .tb-nav { grid-column: 1 / -1; display: flex; gap: 6px; padding: 6px 10px; }

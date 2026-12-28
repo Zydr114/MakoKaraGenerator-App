@@ -182,6 +182,8 @@ export function StaticTextFields(props: {
   const commit = (patch: Partial<StaticTextStyle>) => props.onChange({ ...current, ...patch });
   const commitType = (patch: Partial<StyleTypography>) => commit({ typography: { ...t, ...patch } });
   const commitPending = (patch: Partial<SceneTextAppearance<StaticMaterial>['pending']>) => commit({ pending: { ...current.pending, ...patch } });
+  const fallbacks = <FallbackFonts names={t.fallbackFamilyNames} disabled={locked}
+    onChange={(fallbackFamilyNames) => commitType({ fallbackFamilyNames })} />;
   return (
     <>
       <Group title="字体与透明" className="lead-in-appearance-group">
@@ -194,7 +196,7 @@ export function StaticTextFields(props: {
             disabled={locked}
             onCommit={(fontFamilyName) => commitType({ fontFamilyName })}
           />
-          <FallbackFonts names={t.fallbackFamilyNames} disabled={locked} onChange={(fallbackFamilyNames) => commitType({ fallbackFamilyNames })} />
+          {props.countdown && fallbacks}
         </AppearanceRow>
         <div className="g2">
           <NumberField
@@ -250,7 +252,12 @@ export function StaticTextFields(props: {
           <span className="sub-lbl">不透明度</span>
           <InlineSlider label="独立外观不透明度" value={current.opacity} min={0} max={1} step={0.01} format={percent} disabled={locked} onCommit={(opacity) => commit({ opacity })} />
         </div>
-        <FontCheck typography={t} />
+        {props.countdown ? <FontCheck typography={t} /> :
+          <details className="tb-font-check">
+            <summary>回退字体与缺字检查{t.fallbackFamilyNames.length > 0 && ' · ' + t.fallbackFamilyNames.length + ' 个回退字体'}</summary>
+            {fallbacks}
+            <FontCheck typography={t} />
+          </details>}
       </Group>
 
       <Group title={props.countdown ? '未到（待唱状态）' : '文字外观'} className="lead-in-appearance-group">

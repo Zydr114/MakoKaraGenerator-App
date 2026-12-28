@@ -14,6 +14,10 @@ export interface WorkspaceLayout {
 export type ParameterPanel = 'appearance' | 'library';
 
 export interface InspectorLayout {
+  /** 基础样式分组的排版，默认沿用连续列表。 */
+  groupStyle?: 'list' | 'table' | 'cards';
+  /** 数值框直接输入，或额外允许横向拖动微调。 */
+  numberControl?: 'field' | 'scrub';
   /** 排在前面的常用组。未列出的保留原顺序，不改变可见范围和展开状态。 */
   commonGroupOrder?: readonly ('text' | 'fill' | 'strokes' | 'ruby' | 'position')[];
   /** 效果包参数的标签与控件同排或上下排。外观默认上下排，样式库（含作者草稿）默认同排。 */

@@ -28,8 +28,7 @@ public sealed partial class SkiaRenderPipeline
         if (target is SceneCaptureTarget.Group group && !frame.TextBlocks.Any(block => block.NodeId == group.Target.NodeId.Value)
             || (target is SceneCaptureTarget.Mark or SceneCaptureTarget.Base or SceneCaptureTarget.Group) && ruby)
             throw new PreparedFrameException("UnsupportedSceneColorPartTarget", "普通组没有自己的字形部件，字幕和文字标记没有注音部件。");
-        var recipe = new SceneCaptureRecipe(ruby, IsStrokePart(part),
-            part is SceneColorPart.BaseShadow or SceneColorPart.RubyShadow, false, SceneCaptureRegion.FillAndStroke, part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow);
+        var recipe = ColorPartRecipe(part);
         var item = SelectCaptureItems(frame, target, recipe).Single();
         _ = CaptureMatrix(item.WorldMatrix);
         double opacity = item.Mark is null ? 1d : MarkOpacity();
@@ -54,4 +53,20 @@ public sealed partial class SkiaRenderPipeline
             return mark.Opacity * style.Opacity;
         }
     }
+
+    private static SceneCaptureRecipe ColorPartRecipe(SceneColorPart part)
+        => new(CapturePaint.IsRuby(part), IsStrokePart(part), part is SceneColorPart.BaseShadow or SceneColorPart.RubyShadow,
+            false, SceneCaptureRegion.FillAndStroke, part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow);
+
+    // 仅替换型材质有独立的下层擦除量。按相同片段顺序重绘该部件的 alpha，普通片段也会遮住前面的擦除区。
+    private SkiaGraphSurface CaptureBlockErasure(RenderRequest request, SceneDrawItem item, ObjectPartStep step,
+        GraphRect bounds, ImageObjectState state, BlockMaterialContext context)
+        => RasterSceneSurface(request, bounds, state.Budget, ShaderSurfaceKind.Coverage, state.Resources,
+            "CaptureBlockErasure", (canvas, resources, bytes) =>
+            {
+                // 蒙版为 BGRA8888，绘制过程的 SaveLinearLayer 仍为 RGBA16F。
+                var paint = new CapturePaint(GraphInputSource.TargetColor, ColorPartRecipe(step.Part), null, resources,
+                    checked(bytes * 2), step.Part, Range: step.Range);
+                DrawTextBlock(canvas, request, item, paint, resources, context with { ErasureOnly = true });
+            });
 }

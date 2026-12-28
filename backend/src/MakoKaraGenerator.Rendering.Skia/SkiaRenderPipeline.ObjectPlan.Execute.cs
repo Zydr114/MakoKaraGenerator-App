@@ -231,13 +231,24 @@ public sealed partial class SkiaRenderPipeline
                     _ => null,
                 }
                 : null;
+            BlockMaterialContext? blockMaterials = item.Block is null ? null : new(run, main, state, below);
             var captured = glowPartition is not null
                 ? glowPartition.Take(step, captureBounds, probe)
                 : CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
                     step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range,
-                    blockMaterials: item.Block is null ? null : new(run, main, state, below));
+                    blockMaterials: blockMaterials);
             state.Own(captured);
             SetOpacity(captured.QuantizedOpacity);
+            if (blockMaterials is { NeedsErasure: true })
+            {
+                // 即使前景完全透明，替换型材质仍可擦掉下层，不能按颜色判空或丢失独立擦除量。
+                var context = CompositionContext(request, captureBounds);
+                var erasure = CaptureBlockErasure(request, item, step, captureBounds, state, blockMaterials);
+                var closed = state.Own(new ImageCompositionPayload(captured.TakeSurface(), erasure, context));
+                state.Release(captured);
+                state.Layers.Add(ClosedColorLayer(step.Order, [new(step.Member, step.Part)], closed, null));
+                return false;
+            }
             var surface = captured.Surface;
             bool empty = CapturePaint.IsRuby(step.Part) && item.Line?.Frame.Line?.RubyAnnotations.IsEmpty == true;
             if (!empty && probe is null)

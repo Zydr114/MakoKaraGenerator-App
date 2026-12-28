@@ -23,6 +23,9 @@ async function screenshot(name) {
   if (!screenshotDir || !page) return;
   await mkdir(screenshotDir, { recursive: true });
   await page.eval('document.fonts.ready.then(() => true)');
+  await page.eval(`Promise.allSettled(document.getAnimations()
+    .filter(a => a.effect?.getTiming().iterations !== Infinity && a.playState === 'running')
+    .map(a => a.finished)).then(() => true)`);
   await writeFile(join(screenshotDir, name + '.png'), await page.screenshot());
 }
 
@@ -80,12 +83,6 @@ try {
   const name = '字幕测试 ' + Date.now();
   await shell.newProject(page, { name, lyrics, audio });
   await page.waitFor("document.querySelectorAll('.line-list .ll-text').length === 2", '示例工程就绪');
-  await ui.click(page, 'button', '工程设置');
-  await ui.waitDialog(page, '工程设置');
-  await ui.clickInDialog(page, '按音频时长');
-  await page.waitFor("document.querySelector('.duration-value')?.textContent === '0:12.000'", '采用音频时长', 10_000);
-  await ui.clickInDialog(page, '关闭工程设置');
-  await ui.waitDialogClosed(page, '工程设置');
   await shell.goto(page, 'orchestration');
   await ui.click(page, 'button', dialog);
   await ui.waitDialog(page, dialog);
@@ -96,6 +93,7 @@ try {
   await ui.fill(page, '字段名称', '混音', { scope });
   await ui.fill(page, '混音的值', '青禾', { scope });
   await page.eval('document.activeElement?.blur()');
+  await page.waitFor("document.querySelector('.tb-generation')?.innerText.includes('暂按音频时长预览')", '提示使用临时音频时长');
   await screenshot('song-info');
   await ui.clickInDialog(page, '生成并保存');
   await ui.waitDialogClosed(page, dialog, { timeout: 15_000 });
@@ -167,6 +165,20 @@ try {
   await page.waitFor("document.querySelectorAll('.canvas-overlay .overlay-ink').length >= 2", '查看堆叠结果', 20_000);
   await screenshot('stack');
   console.log('✓ 创建 Stack、切换排列方向并移入两个文本块');
+  await treeRow('常驻角标');
+  const cornerEndsAt = time => page.waitFor(
+    `document.querySelector('${inspector}')?.innerText.includes('全片 · 0:00.000 – ${time}')`,
+    '角标终点 ' + time, 10_000);
+  await cornerEndsAt('0:12.000');
+  await ui.click(page, 'button', '工程设置');
+  await ui.waitDialog(page, '工程设置');
+  await page.waitFor("document.querySelector('.duration-value')?.textContent === '未确定'", '预览不写入输出时长');
+  await ui.fill(page, '自定义时长', '0:10.000', { scope, enter: true });
+  await page.waitFor("document.querySelector('.duration-value')?.textContent === '0:10.000'", '修改输出时长', 10_000);
+  await ui.clickInDialog(page, '关闭工程设置');
+  await ui.waitDialogClosed(page, '工程设置');
+  await cornerEndsAt('0:10.000');
+  console.log('✓ 角标预览临时用 12 秒音频，不修改工程，指定输出时长后随即切换到 10 秒');
   assert.deepEqual(errors, []);
   assert.equal(await page.eval("document.querySelector('.app-bar .project-name')?.textContent"), name, '仅关闭测试工程');
   await shell.closeProject(page);

@@ -233,6 +233,29 @@ try {
   await ui.waitDialogClosed(page, dialog);
   console.log('✓ 双击画布调节对齐与行距，恢复字段片段的继承填充并修改字号，经属性面板重开后保留');
 
+  await ui.click(page, 'button', '模板与效果…', { scope: inspector });
+  await page.waitFor("document.querySelector('.target-objects .object-row[aria-selected=true] .tx')?.textContent === '片头信息'",
+    '外观页直接选中独立字幕', 15_000);
+  await ui.click(page, 'button', '换模板…', { scope: '.template-grp', timeout: 20_000 });
+  await ui.waitDialog(page, '选择模板');
+  await ui.click(page, '.template-card-name', '角标字幕', { scope, timeout: 20_000 });
+  await ui.clickInDialog(page, '应用到 这个文本块', { timeout: 20_000 });
+  await ui.waitDialogClosed(page, '选择模板', { timeout: 30_000 });
+  await page.waitFor("document.querySelector('.target-objects .object-row[aria-selected=true] .asg')?.textContent.includes('角标字幕')",
+    '字幕使用新模板', 15_000);
+  await screenshot('template-applied');
+  await shell.goto(page, 'orchestration');
+  await treeRow('片头信息');
+  await ui.click(page, 'button', '编辑内容、时间与外观…', { scope: inspector, timeout: 10_000 });
+  await ui.waitDialog(page, dialog);
+  assert.equal(await ui.value(page, '字号', { scope }), '32', '整块继承内置角标字幕模板字号');
+  await ui.clickInDialog(page, '第 2 行外观');
+  await ui.clickInDialog(page, '第 2 行第 2 块字段 演唱');
+  assert.equal(await ui.value(page, '字号', { scope }), '56', '局部改动优先于新模板');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, dialog);
+  console.log('✓ 编排页直达外观并换模板，重开字幕继承新字号，局部混排保留');
+
   await ui.click(page, 'button', '新建…');
   await ui.waitDialog(page, '新建');
   await ui.choose(page, '种类', '堆叠容器（Stack）', { scope });

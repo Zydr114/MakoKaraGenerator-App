@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 import { resolveStyle } from '../../src/editor/text-blocks/styles';
+import { emptySong } from '../support/empty-song';
+import { buildOrchestration } from '../../src/editor/model/orchestration';
+import { TextBlockSection } from '../../src/editor/orchestration/TextBlockSection';
 import { STYLE } from '../support/appearance';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { micros, PLACEMENT_ANCHORS, type TextBlockEdit } from '../../src/protocol';
+import { micros, revision, PLACEMENT_ANCHORS, type TextBlockEdit } from '../../src/protocol';
 import { BlockPreview } from '../../src/editor/text-blocks/BlockPreview';
 import { createBlock, createPlainBlock, createRow, textSpan } from '../../src/editor/text-blocks/draft';
 import { LayoutTiming } from '../../src/editor/text-blocks/LayoutTiming';
@@ -69,6 +72,19 @@ describe('预览、位置与显示时间', () => {
     await act(async () => root.unmount());
     host.remove();
   });
+  it('编排检查器直接打开当前字幕的模板和效果，不发送编排修改', async () => {
+    const node = createBlock('intro', 1080);
+    const model = buildOrchestration({
+      ...emptySong(), projectSessionId: 's1', projectRevision: revision('0'), protocolVersion: '1', programs: [], nodes: [node],
+    });
+    const open = vi.fn(), run = vi.fn();
+    await act(async () => root.render(<TextBlockSection node={node} model={model} onEdit={vi.fn()} onOpenAppearance={open}
+      actions={{ block: undefined, supportsParagraphs: false, busy: false, run }} />));
+    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === '模板与效果…')!.click());
+    expect(open).toHaveBeenCalledWith(node.id);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   async function render(block: TextBlockEdit, stacked = false) {
     const onChange = vi.fn<(next: TextBlockEdit) => void>();
     await act(async () => root.render(<LayoutTiming block={block} canvasWidth={720} canvasHeight={1280}

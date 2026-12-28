@@ -95,6 +95,7 @@ const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· �
 export function OrchestrationPage(props: {
   session: EditorSession;
   store: OrchestrationStore;
+  onOpenBlockAppearance: (id: string) => void;
   audio: AudioController | null;
   onUndo: () => void;
   onRedo: () => void;
@@ -505,6 +506,7 @@ export function OrchestrationPage(props: {
                 actions={structure}
                 properties={properties}
                 onEditBlock={openText}
+                onOpenBlockAppearance={props.onOpenBlockAppearance}
                 onAddText={openText && (parentId => openText(undefined, 'blank', parentId))}
                 canvasSize={state.settings ? { width: state.settings.canvasWidth, height: state.settings.canvasHeight } : undefined}
                 onMoveHere={async (id, parentId) => {
@@ -737,6 +739,7 @@ function NodeInspector(props: {
   actions: StructureActions;
   properties: PropertyActions;
   onEditBlock: ((id: string) => void) | undefined;
+  onOpenBlockAppearance: (id: string) => void;
   onAddText: ((parentId: string) => void) | undefined;
   canvasSize: { width: number; height: number } | undefined;
   onMoveHere: (id: string, parentId: string) => void;
@@ -790,7 +793,8 @@ function NodeInspector(props: {
         )}
         {properties.block && <Note className="property-block">{properties.block}</Note>}
       </Group>
-      {node.textBlock && <TextBlockSection key={`text-${node.id}`} model={model} node={node} actions={properties} onEdit={props.onEditBlock} />}
+      {node.textBlock && <TextBlockSection key={`text-${node.id}`} model={model} node={node} actions={properties}
+        onEdit={props.onEditBlock} onOpenAppearance={props.onOpenBlockAppearance} />}
       {layout?.kind === 'Stack' && (
         <StackSection key={`stack-${node.id}`} node={node} actions={properties} model={model} structure={actions}
           canvasSize={props.canvasSize} onSelect={props.onSelect}

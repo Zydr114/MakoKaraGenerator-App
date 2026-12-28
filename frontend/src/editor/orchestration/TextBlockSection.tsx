@@ -14,11 +14,12 @@ const MODES: Record<TextBlockTimeMode, string> = {
 };
 
 /** 画布快速调整与完整编辑器提交同一份静态文本数据，保留所有行与字段的局部覆写。 */
-export function TextBlockSection({ model, node, actions, onEdit }: {
+export function TextBlockSection({ model, node, actions, onEdit, onOpenAppearance }: {
   model: OrchestrationModel;
   node: OrchestrationNode;
   actions: PropertyActions;
   onEdit: ((id: string) => void) | undefined;
+  onOpenAppearance: (id: string) => void;
 }) {
   const block = node.textBlock!;
   const disabled = !!actions.block || actions.busy || !onEdit;
@@ -37,6 +38,9 @@ export function TextBlockSection({ model, node, actions, onEdit }: {
   }>
     <Button icon="text_fields" size="sm" variant="tonal" isDisabled={disabled} onPress={() => onEdit?.(node.id)}>
       编辑内容、时间与外观…
+    </Button>
+    <Button icon="style" size="sm" variant="outlined" isDisabled={actions.busy} onPress={() => onOpenAppearance(node.id)}>
+      模板与效果…
     </Button>
     <Note>{MODES[block.timing.mode]}{span && ` · ${formatTime(span.startUs)} – ${formatTime(span.endUs)}`}</Note>
     {node.textBlockRange?.warning && <Note error>{node.textBlockRange.warning}</Note>}

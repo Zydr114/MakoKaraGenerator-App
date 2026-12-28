@@ -383,11 +383,17 @@ export function App() {
               onSave={() => void save(session)}
             />
           </LazyPageBoundary>
-        ) : page === 'orchestration' && session && orchestration ? (
+        ) : page === 'orchestration' && session && orchestration && appearance ? (
           <LazyPageBoundary resetKey="orchestration" label="编排页" onRetry={LazyOrchestrationPage.reload}>
             <LazyOrchestrationPage.Component
               session={session}
               store={orchestration}
+              onOpenBlockAppearance={nodeId => {
+                // 编排页中新建的字幕可能晚于上次打开外观页时的结构。
+                appearance.setOrchestration(orchestration.state.model);
+                appearance.setTargets([{ kind: 'node', nodeId, includeDescendants: false }]);
+                void goto('appearance');
+              }}
               audio={audio}
               onUndo={() => void session.undo()}
               onRedo={() => void session.redo()}

@@ -37,7 +37,7 @@ export function BlockAppearance({ target }: { target: StyleTarget }) {
       <Button size="sm" variant="text" isDisabled={!target.style.length} onPress={() => target.onChange([])}>
         全部恢复
       </Button>}>
-      <Note>这里只修改选中范围的外观。保存后，前往「外观 → 编排对象 → 结构」选中字幕，即可更换模板或调整 MKFX 效果。</Note>
+      <Note>修改仅作用于当前范围。保存后，点击编排页的「模板与效果…」可更换模板或调整 MKFX 效果。</Note>
       {target.style.length > 0 && <details className="tb-overrides">
         <summary>本层已设 {target.style.length} 项，展开可逐项恢复</summary>
         <div className="tb-actions">

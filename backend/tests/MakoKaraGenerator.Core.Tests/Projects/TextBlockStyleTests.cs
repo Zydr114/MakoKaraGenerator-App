@@ -1,6 +1,7 @@
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.Validation;
 
 namespace MakoKaraGenerator.Core.Tests.Projects;
 
@@ -68,8 +69,11 @@ public sealed class TextBlockStyleTests
         var source = Project.Create("字幕");
         source = source with { LyricPresentation = source.LyricPresentation with { Nodes = [..source.LyricPresentation.Nodes,
             new() { Id = "block", TextBlock = new() }] } };
-        Assert.False(PresetApplicationTargets.CanApply(source, StyleTemplate.Create("test", "演唱", StyleTemplateKind.Line,
-            LyricStyle.Default, [LyricStyleProperty.SungFill]), Target, out _));
+        var sungOnly = StyleTemplate.Create("test", "演唱", StyleTemplateKind.Line, LyricStyle.Default, [LyricStyleProperty.SungFill]);
+        Assert.False(PresetApplicationTargets.CanApply(source, sungOnly, Target, out _));
+        var invalid = source with { PresetApplications = new([new("orphan", Target, sungOnly)]) };
+        Assert.Contains(ProjectValidator.Validate(invalid, ValidationContext.Export).Issues, issue =>
+            issue.Message.Contains("没有可用于文本块的外观属性", StringComparison.Ordinal));
         var package = CompositePresetDefinitionTests.ScopedPackage();
         var template = StyleTemplate.Create("test", "逐字", StyleTemplateKind.Composite, LyricStyle.Default,
             [LyricStyleProperty.Opacity], [new("token", "逐字", TemplateEffectTarget.TokenFamily, package.PackageId, package.Revision, "scale")], [package]);

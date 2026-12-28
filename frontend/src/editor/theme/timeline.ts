@@ -57,6 +57,8 @@ export interface TimelinePalette {
   outline: string;
   grid: string;
   gridSub: string;
+  /** 有颜色时在波形后绘制幅度与时间细分网格。 */
+  waveGrid?: string;
   text: string;
   muted: string;
   /** 波形颜色（普通 / 已播 / RMS 能量芯 / 人声滤波 / 频谱叠加高对比双描边） */
@@ -138,12 +140,20 @@ export interface TimelinePalette {
   bands: readonly string[];
 }
 
+/** 独立波形配色。频谱及其文字、选区保留原有的高对比度画笔。 */
+type WaveformColors = Partial<Pick<TimelinePalette,
+  'trackSurface' | 'rulerBg' | 'gridSub' | 'waveGrid' | 'waveAxis' |
+  'wavePeak' | 'wavePeakPlayed' | 'waveRms' | 'waveRmsPlayed' | 'waveVocal' | 'waveVocalPlayed' |
+  'pitchStroke' | 'pitchGlow' | 'playhead' | 'playheadGlow' | 'minimapBg' | 'minimapWave'
+>>;
+
 export interface TimelineStyle {
   radius: TimelinePalette['radius'];
   labelSize: number;
   tokenSize: number;
   detailSize: number;
   weight: number;
+  waveform?: { light: WaveformColors; dark: WaveformColors };
 }
 
 const styles = {

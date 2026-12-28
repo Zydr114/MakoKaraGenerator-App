@@ -1239,6 +1239,33 @@ describe('结构编辑（G20）', () => {
     store.dispose();
   });
 
+  it('堆叠拖放仅提交一次完整排列，拒绝过期、重复或外部子项', async () => {
+    const { store, commands, control } = setup();
+    const stack = { ...layout('Stack'), stack: {
+      direction: 'Vertical', mainAlign: 'Center', crossAlign: 'Center', gapPx: 12, paddingPx: 0,
+    } } as const;
+    const ordered = ['node/1', 'node/2', 'node/3'];
+    control.nodes = [node('node/stack', { layout: stack }), ...ordered.map(id => node(id, { parentId: 'node/stack' }))];
+    await tick();
+    store.reload();
+    await tick();
+    const view = store.state;
+    const submit = (ids: string[]) => store.reorderChildren('node/stack', ids, view);
+    expect(await submit(ordered)).toBe('unchanged');
+    expect(await submit(ordered.slice(1))).toBe('failed');
+    expect(await submit(['node/2', 'node/2', 'node/3'])).toBe('failed');
+    expect(await submit(['node/2', 'node/3', 'node/lost'])).toBe('failed');
+    const moved = ['node/3', 'node/1', 'node/2'];
+    control.expectedRevision = '5';
+    expect(await submit(moved)).toBe('failed');
+    delete control.expectedRevision;
+    expect(await submit(moved)).toBe('applied');
+    await tick();
+    expect(await submit(moved)).toBe('failed');
+    expect(commands).toEqual([{ type: 'orchestration.reorderChildren', parentId: 'node/stack', orderedIds: moved }]);
+    store.dispose();
+  });
+
   it('节点位置和布局按最新的编排结构提交，旧视图、重读过程及排队过期均不写入', async () => {
     const { store, state$, commands, control } = setup((from, to) => from === '3' && to === '4');
     await tick();

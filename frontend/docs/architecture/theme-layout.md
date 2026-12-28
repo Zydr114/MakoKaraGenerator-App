@@ -8,7 +8,7 @@
 | [macOS](../../src/editor/theme/skins/macos/layout.ts) | 可移动、缩放和停靠的浮窗 | 浮动属性检查器 |
 | [Adobe 紧凑](../../src/editor/theme/skins/adobe/layout.ts) | 全高属性表，横拖数值，效果包参数同排 | 全高右栏，位置与变换数值可横拖 |
 | [Fluent UI](../../src/editor/theme/skins/fluent/layout.ts) | 分组卡片，右栏可取消固定 | 可固定的属性侧栏 |
-| [Synth 工业](../../src/editor/theme/skins/synth/layout.ts) | 预览下方常驻快捷栏，可独立开合的右侧效果机架 | 分栏与独立底部区 |
+| [Synth 工业](../../src/editor/theme/skins/synth/layout.ts) | 联锁拨杆同步切换预览下方的快捷控件与常驻右栏 | 分栏与独立底部区 |
 
 ## 两步接入
 
@@ -47,9 +47,11 @@ export const studioLayout = {
 | `dock` | 默认 `joined` 让画布和底部区连成一片。`separate` 让底部区独立通栏。`beforeRight` 让底部区止于常驻右栏前，右栏占满上下两行。右栏浮动或覆盖时底部区恢复通栏。 |
 | `floatingInspector` | `'floating'` 和 `'docked'` 都允许用户切换，分别指定初次打开时浮动或停靠。默认不提供切换。页面可显式写 `false` 关闭全局开启的浮动功能。 |
 | `pinnableInspector` | 设为 `true` 后首次以固定右栏显示。取消固定可展开覆盖栏，点击工作区其他位置或按 Esc 收起。点击右侧窄条可再次展开并固定。 |
-| `quickPanel` | `'bottom'` 在下方快捷栏和完整右栏间切换。`'persistent'` 保留预览下方的快捷栏，点击「详细参数」可独立开合右栏。默认关闭。 |
+| `quickPanel` | `'bottom'` 在下方快捷栏和完整右栏间切换。`'persistent'` 允许通过「详细参数」独立开合右栏。`'linked'` 让快捷栏和常驻右栏共用当前参数组。默认关闭。 |
 
-外观页通过 `right.quickPanel` 提供快捷控件。使用 `'persistent'` 时，宽屏默认展开右栏，开合偏好记在本机的 `showInspector`。窄屏临时展开覆盖栏，保留宽屏偏好。两种模式在时间轴上方可用高度小于 340 px 或页面未提供快捷控件时都会恢复常规右栏。
+外观页通过 `right.quickPanel` 提供快捷控件。使用 `'persistent'` 时，宽屏默认展开右栏，开合偏好记在本机的 `showInspector`。窄屏临时展开覆盖栏，保留宽屏偏好。
+
+使用 `'linked'` 时，右栏始终停靠，忽略旧的 `showInspector` 记录。外观页宽度低于 1280 CSS 像素时，左栏变成可展开的窄条。时间轴上方的可用高度不足 340 px 或页面没有提供快捷控件时，快捷栏隐藏，右侧「基础样式」通过下拉菜单切换参数组。
 
 每页选择一种右栏交互。如果全局与页面设置叠加后同时启用了多种，按 `floatingInspector`、`pinnableInspector`、`quickPanel` 的顺序取首个启用项。可在页面中将继承的选项设为 `false`。例如全局启用固定侧栏后，外观页可用 `{ pinnableInspector: false, quickPanel: 'bottom' }` 切换为下置机架。
 
@@ -71,7 +73,9 @@ export const studioLayout = {
 
 `inspector.parameterControls` 默认为 `'standard'`。设为 `'rack'` 后，有明确上下限的整数和时长使用旋钮，连续数值使用推子。数值输入框保留精确编辑，时长显示毫秒、提交微秒。无界、越界或拖动会损失精度的参数只显示输入框。外观页的[效果配方](../../src/editor/appearance/EffectParamsTab.tsx)各有独立的折叠面板和旁路开关。打开旁路会停用这一项配方，保留参数。整个模板停用时旁路开关也停用。
 
-[外观快捷面板](../../src/editor/appearance/QuickStylePanel.tsx) 复用外观选区与样式命令。可上下拖动字重、透明度和垂直中心的[旋钮](../../src/editor/ui/DialField.tsx)，也可使用方向键、Page Up、Page Down、Home 和 End。旋钮和数值横拖都支持 Shift 精调、Esc 取消，松手后只提交一次。文本单元只显示允许编辑的属性。多选混合值、表达式、渐变和效果包材质请在「详细参数」中编辑。
+[外观快捷面板](../../src/editor/appearance/QuickStylePanel.tsx) 复用外观选区与样式命令。上下拖动[旋钮](../../src/editor/ui/DialField.tsx)可调节数值，按住 Shift 精调，松手后提交一次。也支持方向键、Page Up、Page Down、Home 和 End。直接编辑[旋钮下方的数值](../../src/editor/appearance/QuickDial.tsx)时，按回车或离开输入框提交，按 Esc 放弃。多选混合值、表达式、渐变和效果包材质在完整检查器中编辑。
+
+联动模式下，[拨杆](../../src/editor/ui/LeverSelector.tsx)可选择文字、填充、描边、阴影、辉光、擦除和注音。点击标签或使用方向键即可切换，切换本身不修改工程。右栏只显示当前组，「重置本组」只移除这一组的本层覆写。样式缩放与字号同组，水平对齐和垂直中心仅在右侧「文字」的「排版」区提供，整体透明度归入「填充」。文本单元不支持文字组，选中时临时回退到填充。材质和效果仍通过右栏页签编辑，拨动任一拨杆即可返回基础样式。
 
 ## 播控、预览与时间轴
 
@@ -85,5 +89,5 @@ export const studioLayout = {
 
 ```sh
 pnpm --dir frontend run typecheck
-pnpm --dir frontend exec vitest run --maxWorkers=4 work-layout inspector-frame inspector-layout layout-prefs pinnable-inspector numeric-scrub dial-field appearance-parameters transport-keys preview-indicators timeline-theme synth-skin theme-boundaries dependency-boundaries
+pnpm --dir frontend exec vitest run --maxWorkers=4 work-layout inspector-frame inspector-layout layout-prefs pinnable-inspector numeric-scrub dial-field lever-selector linked-style-panel appearance-parameters transport-keys preview-indicators timeline-theme synth-skin theme-boundaries dependency-boundaries
 ```

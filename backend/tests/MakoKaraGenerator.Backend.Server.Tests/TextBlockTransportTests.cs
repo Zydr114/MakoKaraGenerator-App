@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
@@ -73,6 +75,30 @@ public sealed class TextBlockTransportTests : PreviewTransportTestBase
         Assert.Equal(2, renamed.Nodes.Count(node => node.TextBlock is not null));
         await Send(new SetStackCommandDto(group, null));
         Assert.Null((await Read()).Nodes.Single(node => node.Id == group).Layout);
+    }
+
+    [Fact]
+    public async Task 首句在零点的基准仍能应用正偏移且实际区间保留警告()
+    {
+        await using Fixture f = await Fixture.Create();
+        var project = Project.Create("零点起唱", new() { OutputDurationUs = 5_000_000 },
+            LyricsDocument.Create([LyricLine.Create("first", "起唱", new(0, 2_000_000), TimingStatus.Edited)]));
+        var session = await f.OpenNoAudioProject(project);
+        string path = $"/api/v1/project-sessions/{session.ProjectSessionId}";
+        var edit = Edit("node/intro", null);
+        var timing = new TextBlockTimingDto("BeforeFirstVisible", "0", "0", "0", "0");
+        var command = new SetTextBlocksCommandDto([new("title", "歌名", "试唱")], [
+            edit with { TextBlock = edit.TextBlock with { Timing = timing } },
+            edit with { Id = "node/shifted", TextBlock = edit.TextBlock with { Timing = timing with { EndOffsetUs = "200000" } } },
+        ]);
+        var metadata = f.Metadata();
+        using var response = await f.Http.PostAsJsonAsync(path + "/commands", new ProjectCommandRequest("0", command,
+            metadata.RequestId, metadata.HostInstanceId, metadata.ValidUntilUtc), Json);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var model = (await f.Http.GetFromJsonAsync<ProjectOrchestrationResponse>(path + "/orchestration?expectedRevision=1", Json))!;
+        Assert.Equal(new TextBlockRangeDto("0", "0", null), model.TextBlockTimingDefaults.BeforeFirstVisible);
+        Assert.NotNull(model.Nodes.Single(n => n.Id == "node/intro").TextBlockRange!.Warning);
+        Assert.Equal(new TextBlockRangeDto("0", "200000", null), model.Nodes.Single(n => n.Id == "node/shifted").TextBlockRange);
     }
 
     [Theory]

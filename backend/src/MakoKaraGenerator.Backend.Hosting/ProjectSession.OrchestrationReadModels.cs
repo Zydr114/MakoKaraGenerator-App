@@ -41,7 +41,11 @@ public sealed partial class ProjectSession
                 budget.Text(field.Id, field.Name, field.Value);
                 return new SongFieldDto(field.Id, field.Name, field.Value);
             })];
-            TextBlockRangeDto Range(TextBlockTimeMode mode) => BlockRange(new() { Mode = mode }, project, presentation);
+            TextBlockRangeDto Range(TextBlockTimeMode mode)
+            {
+                var range = TextBlockResolver.ResolveBaseTime(new() { Mode = mode }, project.Lyrics, presentation, project.Composition);
+                return new(Us(range.StartUs), Us(range.EndUs), range.Warning);
+            }
             return BoundedReadModel(new ProjectOrchestrationResponse(ProjectSessionId, revision, nodes, programs, fields,
                 new(Range(TextBlockTimeMode.BeforeFirstVisible), Range(TextBlockTimeMode.BeforeFirstSung),
                     Range(TextBlockTimeMode.FullDuration), Range(TextBlockTimeMode.AfterLastSung))));

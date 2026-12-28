@@ -974,3 +974,38 @@ button.source-row {
   .basic-fields { gap: 0; padding: 0 10px 6px; }
   .basic-property { padding-block: 6px; min-width: 0; }
 }
+
+/* 快捷面板只呈现当前目标支持的参数，文本单元省略字体和位置。 */
+.quick-style {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 14px 8px;
+}
+.quick-bank {
+  flex: 2;
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  min-width: 184px;
+  max-width: 320px;
+  padding: 6px 16px;
+}
+.quick-bank .quick-property {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.quick-label { display: inline-flex; align-items: center; gap: 4px; }
+.quick-style > .quick-property {
+  flex: 1;
+  min-width: 76px;
+  max-width: 195px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.quick-style > .quick-property .faint { margin-block: auto; }

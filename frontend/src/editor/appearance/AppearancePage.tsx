@@ -33,6 +33,7 @@ import { formatColor } from '../model/settings';
 import { AppearanceScope, LocateSelectedLines } from './AppearanceScope';
 import { FillPreview, useFillPreview } from './fill-preview';
 import { BasicStyleTab } from './BasicStyleTab';
+import { QuickStylePanel } from './QuickStylePanel';
 import { TemplateCopyDialog, type CopyOrigin } from './TemplateCopyDialog';
 import { SaveAppearanceTemplate } from './SaveAppearanceTemplate';
 import { sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../model/style-sources';
@@ -272,6 +273,8 @@ export function AppearancePage(props: {
       }
       right={{
         label: '外观检查器',
+        quickPanel: !view.reselect && view.styles?.selection && !view.styles.evaluationFailures?.length
+          && view.styles.status !== 'error' && view.styles.status !== 'limited' ? <QuickStylePanel store={store} /> : null,
         content: (
           <FillPreview value={fill.context}><div className="appearance-inspector">
             <Inspector

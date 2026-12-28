@@ -5,12 +5,14 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppearanceParameterFields } from '../../src/editor/appearance/AppearanceParameterFields';
 import { BasicStyleTab } from '../../src/editor/appearance/BasicStyleTab';
+import { QuickStylePanel } from '../../src/editor/appearance/QuickStylePanel';
+import { lineTarget, tokenTarget } from '../../src/editor/model/appearance-targets';
 import { ParameterFields } from '../../src/editor/library/ParameterFields';
 import { SkinContext } from '../../src/editor/theme/SkinProvider';
 import { skinLayout } from '../../src/editor/theme/skin';
 import type { InspectorLayout } from '../../src/editor/theme/layout';
 import type { EffectPackageSchema } from '../../src/protocol';
-import { fakeSession, resolvedResponse, STYLE } from '../support/appearance';
+import { fakeSession, LINES, resolvedResponse, STYLE } from '../support/appearance';
 
 const pkg: EffectPackageSchema = {
   structureValid: true, files: [],
@@ -48,6 +50,46 @@ async function type(input: HTMLInputElement, text: string) {
 }
 
 describe('主题检查器排布', () => {
+  it('快捷面板复用样式命令，保护混合值、复杂填充和文本单元的编辑范围', async () => {
+    const { store, commands } = fakeSession({ supports: f => f.endsWith('style.read'), projects: {
+      resolvedStyle: async (_, rev, query) => {
+        const response = resolvedResponse(structuredClone(STYLE), rev);
+        if ('lineId' in query && query.lineId === 'l2') response.definition.opacity = 0.5;
+        response.definition.sung.fill = { kind: 'expression', expression: 'test' };
+        return response;
+      },
+      style: async (projectSessionId, target, projectRevision) => ({
+        projectSessionId, target, projectRevision, baseline: STYLE, staticHierarchy: STYLE, local: [],
+        resolution: 'staticHierarchy', hasPresetApplications: false, protocolVersion: '1',
+      }),
+    } });
+    const show = async () => {
+      await vi.waitFor(() => expect(store.state.styles?.status).toBe('ready'));
+      await render(<QuickStylePanel store={store} />);
+    };
+    try {
+      await show();
+      expect(container.querySelectorAll('[data-quick]')).toHaveLength(7);
+      expect(container.querySelector('[data-quick="sung.fill"] input')).toBeNull();
+      expect(container.querySelector('[data-quick="sung.fill"]')?.textContent).toContain('表达式');
+      expect(container.querySelector('[data-quick="unsung.fill"] input')).toBeTruthy();
+      store.setTargets(LINES.slice(0, 2).map(lineTarget));
+      await show();
+      expect(container.querySelector('[data-quick="opacity"]')?.textContent).toContain('混合值');
+      expect(container.querySelector('[data-quick="opacity"] [role=slider]')).toBeNull();
+      const token = tokenTarget(LINES[0]!, 'l1-t0');
+      store.setTargets([token]);
+      await show();
+      expect(container.querySelectorAll('[data-quick]')).toHaveLength(3);
+      const dial = container.querySelector('[role=slider]')!;
+      expect(dial.getAttribute('aria-label')).toBe('透明度');
+      await act(async () => { dial.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+      expect(commands).toEqual([{ type: 'styles.patch', targets: [token], changes: [{ property: 'opacity', value: 0.99 }] }]);
+    } finally {
+      store.dispose();
+    }
+  });
+
   it('按声明调整常用分组，缺省项保持原顺序，重复项、展开状态和编辑草稿互不干扰', async () => {
     const { store, commands } = fakeSession({ supports: f => f.endsWith('style.read'), projects: {
       resolvedStyle: async (_, rev) => resolvedResponse(STYLE, rev),

@@ -543,3 +543,11 @@ button.source-row:focus-visible {
   .basic-group.open .group-symbol { color: var(--accent); }
   .basic-property + .basic-property { border-top: 1px solid var(--line); }
 }
+.quick-label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+.quick-bank {
+  background: var(--surface-low);
+  border-radius: var(--radius-panel-inset);
+}

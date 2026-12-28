@@ -24,13 +24,15 @@ public sealed partial class SkiaSceneGeometry
         // 不再对每个定义扫描、复制在场行（旧做法随全曲行数×在场行数增长）。
         Dictionary<(string? Branch, string? Line), SceneLineSample> present = [];
         foreach (var line in frame.Lines) present.TryAdd((line.Branch.Id, line.Frame.Line!.Id), line);
-        // 独立文本块仅提供可选中、可测量的几何。祖先组也包含可见的子块，不向歌词采样注入行。
+        // 在测量时一次确定可见集合，绘制、捕获和布局参考都读取这一帧，避免按播放时刻重新筛选。
+        List<ScheduledTextBlock>? blocks = null;
         Dictionary<string, List<CanvasPoint>>? blockInk = null;
         HashSet<string>? leaves = null;
         foreach (var item in TextBlockSchedule.For(snapshot))
         {
             (leaves ??= new(StringComparer.Ordinal)).Add(item.NodeId);
             if (!layoutReference && !item.Range.IsVisible(timeUs)) continue;
+            (blocks ??= []).Add(item);
             var ink = GetBlockLayout(item).Corners(groups[item.NodeId].WorldMatrix);
             blockInk ??= new(StringComparer.Ordinal);
             for (string? id = item.NodeId; id is not null; id = Parent(id))
@@ -66,7 +68,8 @@ public sealed partial class SkiaSceneGeometry
                 WorldMatrix = geometry.WorldMatrix!.Value, Pivot = geometry.Pivot,
                 IsVisible = true, Opacity = 1, WorldCorners = [.. corners] });
         }
-        return frame with { Elements = [.. elements], GroupGeometries = [.. elements.Where(static node => node.Kind == SceneElementKind.Group).Select(node =>
+        return frame with { Elements = [.. elements], TextBlocks = blocks is null ? [] : [.. blocks],
+            GroupGeometries = [.. elements.Where(static node => node.Kind == SceneElementKind.Group).Select(node =>
         {
             var reference = groups[node.Id]; var matrix = node.WorldMatrix;
             return new MakoKaraGenerator.Scripting.GroupGeometrySample { Target = new(new(node.Id)),

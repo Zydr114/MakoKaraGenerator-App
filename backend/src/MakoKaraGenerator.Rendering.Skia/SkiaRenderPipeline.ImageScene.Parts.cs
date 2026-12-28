@@ -49,6 +49,11 @@ public sealed partial class SkiaRenderPipeline
     private static IEnumerable<LyricStyle> ObjectPartStyles(RenderRequest request, SceneDrawItem item, ImageEffectTarget member, HashSet<string> excluded)
     {
         var prepared = request.PreparedFrame!;
+        if (item.Block is { } block)
+        {
+            foreach (var style in block.Styles) yield return style;
+            yield break;
+        }
         if (item.Mark is { } mark)
         {
             var target = prepared.FinalMarkGeometry.Single(value => value.Target.NodeId.Value == mark.NodeId && value.Target.CueId.Value == mark.CueId

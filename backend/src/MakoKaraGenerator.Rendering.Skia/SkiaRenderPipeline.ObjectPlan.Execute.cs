@@ -71,7 +71,7 @@ public sealed partial class SkiaRenderPipeline
         var output = request.ResolveTarget();
         CapturePaint? paint = ReferenceEquals(main, run.SceneSurface) ? null : new(GraphInputSource.TargetColor,
             new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null, resources, checked((long)output.PixelWidth * output.PixelHeight * 8));
-        if (item.Line is { } line) DrawSceneLine(main.Canvas, request, request.Project.Composition, line, paint, resources);
+        DrawSceneTextObject(main.Canvas, request, item, paint, resources, item.Block is null ? null : new(run, main));
     }
 
     /// <summary>照计划分配、捕获、执行并合成一个对象；不再做任何「画什么、多大、什么顺序」的决定。</summary>
@@ -234,7 +234,8 @@ public sealed partial class SkiaRenderPipeline
             var captured = glowPartition is not null
                 ? glowPartition.Take(step, captureBounds, probe)
                 : CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
-                    step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range);
+                    step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range,
+                    blockMaterials: item.Block is null ? null : new(run, main, state, below));
             state.Own(captured);
             SetOpacity(captured.QuantizedOpacity);
             var surface = captured.Surface;

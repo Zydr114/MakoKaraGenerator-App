@@ -36,6 +36,13 @@ public sealed partial class SkiaRenderPipeline
     private GraphRect? ObjectInkRegion(RenderRequest request, SceneDrawItem item, ImageSurfaceBudgetFrame resources, TokenFamilyTarget? family = null,
         bool projectWarp = true)
     {
+        if (item.Block is not null)
+        {
+            // 混排器已联合片段的字形、装饰和等比缩放，节点角点还包含准备帧的整个运行父链变换。
+            var points = item.Node.WorldCorners;
+            return points.IsEmpty ? null : new GraphRect(points.Min(p => p.X), points.Min(p => p.Y),
+                points.Max(p => p.X), points.Max(p => p.Y));
+        }
         var prepared = request.PreparedFrame!;
         var projection = _textWarp.ProjectionBudget(resources);
         GraphRect? region = null;

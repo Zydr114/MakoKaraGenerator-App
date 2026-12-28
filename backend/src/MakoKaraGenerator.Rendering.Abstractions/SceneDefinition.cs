@@ -187,6 +187,8 @@ public sealed record SceneFrame
     public long TimeUs { get; init; }
     /// <summary>可见文本及其绑定、动画、逐字状态和测量几何。</summary>
     public ImmutableArray<SceneLineSample> Lines { get; init; } = [];
+    /// <summary>按场景层序装载的可见独立字幕。与歌词共享节点树，保留各自的文字来源。</summary>
+    public ImmutableArray<ScheduledTextBlock> TextBlocks { get; init; } = [];
     /// <summary>当前可见的行前奏装载。</summary>
     public ImmutableArray<SceneLeadInSample> LeadIns { get; init; } = [];
     /// <summary>已整形测量的场景文字标记，不伪造源歌词身份。</summary>

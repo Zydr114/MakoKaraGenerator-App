@@ -31,7 +31,9 @@ public sealed partial class SkiaRenderPipeline
         foreach (var item in scene.Items)
         {
             request.CancellationToken.ThrowIfCancellationRequested();
-            objects.Add(item, new([.. graphs.Where(binding => Belongs(binding.Binding.Target, item))],
+            // 字幕以自身组标识导出真实部件，图仍由组调度器在子层闭合后执行一次。
+            objects.Add(item, new([.. graphs.Where(binding => binding.Binding.Target is not ImageEffectTarget.Group
+                    && Belongs(binding.Binding.Target, item))],
                 [.. materials.Where(binding => Belongs(binding.Target, item))])
             {
                 Replacements = PlanReplacements(request, item),

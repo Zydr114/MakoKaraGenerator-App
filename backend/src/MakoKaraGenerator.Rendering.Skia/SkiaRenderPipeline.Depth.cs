@@ -17,12 +17,18 @@ public sealed partial class SkiaRenderPipeline
     {
         if (prepared is null || items.Length < 2) return items;
         var lines = prepared.FinalLineGeometry.ToDictionary(line => line.Target.BindingId, line => line.BaseGeometry.Depth);
-        var keys = items.Select(item =>
+        // 只有有装载身份的文字参与相机域排序，字幕保留场景槽位。
+        var slots = Enumerable.Range(0, items.Length).Where(index => items[index].Block is null).ToArray();
+        var keys = slots.Select(index =>
         {
+            var item = items[index];
             var id = new BindingId(item.Line?.BindingId ?? item.Mark!.Geometry.BindingId!);
             return (prepared.CameraDomains.GetValueOrDefault(id), lines.GetValueOrDefault(id));
         }).ToArray();
-        return [.. StablePlaneOrder(keys).Select(i => items[i])];
+        var sorted = StablePlaneOrder(keys);
+        var result = (SceneDrawItem[])items.Clone();
+        for (int i = 0; i < slots.Length; i++) result[slots[i]] = items[slots[sorted[i]]];
+        return result;
     }
 
     // 每个相机域只回填自己在原计划中占据的位置。相等深度由稳定排序保留原顺序。

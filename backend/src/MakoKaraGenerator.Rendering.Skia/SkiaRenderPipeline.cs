@@ -648,7 +648,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.BehindText, frameResources, svgWork);
         imageDiagnostics = ExecuteFramePlan(plan, surface, request, frameResources, backdropFrame, out var drawingDiagnostics, out materialDiagnostics);
         sceneDiagnostics = sceneDiagnostics.Append(drawingDiagnostics);
-        DrawTextBlocks(canvas, request, plan.Scene);
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.AboveText, frameResources, svgWork);
         if (request.PreparedFrame is { } preparedVisuals)
             foreach (var batch in preparedVisuals.OverlayBatches.OfType<Scripting.V2.DynamicVisualBatch>())
@@ -767,8 +766,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         LyricStyle lineStyle = LineBaseStyle(request.Project.LyricStyle, line, scene.Branch);
 
         lineStyle = StaticStyleProjection.DrawingSeed(lineStyle);
-        TextLayoutOptions options = LayoutOptionsFor(lineStyle);
         var layout = _geometry.GetLineLayout(line, lineStyle);
+        TextLayoutOptions options = layout.Run.Options;
         ShapedLine shaped = layout.Shaped;
 
         if (shaped.Elements.Count == 0)

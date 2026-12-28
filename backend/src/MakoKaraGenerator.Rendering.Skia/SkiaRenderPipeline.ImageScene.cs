@@ -111,6 +111,7 @@ public sealed partial class SkiaRenderPipeline
     private static bool HasOriginalGlow(RenderRequest request, SceneDrawItem item)
     {
         var prepared = request.PreparedFrame!;
+        if (item.Block is { } block) return block.Styles.Any(style => style.Unsung.Glow is { IsEnabled: true });
         if (item.Mark is { } mark)
         {
             var target = prepared.FinalMarkGeometry.Single(value => value.Target.NodeId.Value == mark.NodeId && value.Target.CueId.Value == mark.CueId
@@ -134,6 +135,8 @@ public sealed partial class SkiaRenderPipeline
     }
     private GraphRect IncludeOriginalGlowBounds(RenderRequest request, SceneDrawItem item, GraphRect bounds, ImageSurfaceBudgetFrame resources)
     {
+        if (item.Block is not null)
+            return ObjectInkRegion(request, item, resources) is { } blockInk ? Union(bounds, blockInk) : bounds;
         var prepared = request.PreparedFrame!;
         var projection = _textWarp.ProjectionBudget(resources);
         if (item.Line is { } line)
@@ -185,6 +188,7 @@ public sealed partial class SkiaRenderPipeline
         ImageEffectTarget.Token token => item.Line?.BindingId == token.Target.BindingId.Value,
         ImageEffectTarget.Mark mark => item.Mark?.NodeId == mark.Target.NodeId.Value && item.Mark.CueId == mark.Target.CueId.Value
             && item.Mark.Geometry.BindingId == mark.Target.BindingId.Value,
+        ImageEffectTarget.Group group => item.Block?.NodeId == group.Target.NodeId.Value,
         _ => false,
     };
     private static SceneCaptureTarget CaptureTarget(ImageEffectTarget target) => target switch
@@ -192,6 +196,7 @@ public sealed partial class SkiaRenderPipeline
         ImageEffectTarget.Line line => new SceneCaptureTarget.Line(line.Target),
         ImageEffectTarget.Token token => new SceneCaptureTarget.Token(token.Target),
         ImageEffectTarget.Mark mark => new SceneCaptureTarget.Mark(mark.Target),
+        ImageEffectTarget.Group group => new SceneCaptureTarget.Group(group.Target),
         _ => throw new PreparedFrameException("InvalidPreparedImageEffectTarget", "没有此目标的真实字形部件。"),
     };
     private static GraphRect Union(GraphRect a, GraphRect b) => new(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));

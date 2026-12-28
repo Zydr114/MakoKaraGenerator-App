@@ -137,15 +137,17 @@ public sealed record ProjectPresetApplicationsResponse(string ProjectSessionId, 
 
 /// <summary>精确工程修订下的歌词编排结构树与分支默认配置。</summary>
 public sealed record ProjectOrchestrationResponse(string ProjectSessionId, string ProjectRevision,
-    ProjectOrchestrationNodeDto[] Nodes, ProjectOrchestrationProgramDto[] Programs, string ProtocolVersion = BackendProtocol.Version);
+    ProjectOrchestrationNodeDto[] Nodes, ProjectOrchestrationProgramDto[] Programs,
+    SongFieldDto[] SongFields, TextBlockTimingDefaultsDto TextBlockTimingDefaults, string ProtocolVersion = BackendProtocol.Version);
 public sealed record ProjectOrchestrationNodeDto(string Id, string? Name, string? ParentId,
     ProjectOrchestrationPlacementDto Placement, ProjectOrchestrationReferenceRectDto ReferenceRect,
-    ProjectOrchestrationLayoutDto? Layout);
+    ProjectOrchestrationLayoutDto? Layout, SceneTextBlockDto? TextBlock = null, TextBlockRangeDto? TextBlockRange = null);
 public sealed record ProjectOrchestrationPlacementDto(double X, double Y, string Anchor, double RotationDegrees, double Scale);
 public sealed record ProjectOrchestrationReferenceRectDto(double WidthRatio, double HeightRatio);
 public sealed record ProjectOrchestrationLayoutDto(string Kind, ProjectOrchestrationPlacementDto? DefaultPlacement,
     ProjectOrchestrationSafeAreaDto SafeArea, double MaxWidthRatio, string[] SlotIds,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] ProjectOrchestrationSlotAnimationDto? SlotAnimation = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] ProjectOrchestrationSlotAnimationDto? SlotAnimation = null,
+    StackLayoutSpecDto? Stack = null);
 public sealed record ProjectOrchestrationSafeAreaDto(double Left, double Top, double Right, double Bottom);
 public sealed record ProjectOrchestrationClipScheduleContextDto(string[] LineIds, bool IsDefaultSegment,
     string? PreviousLineId, string? NextLineId);

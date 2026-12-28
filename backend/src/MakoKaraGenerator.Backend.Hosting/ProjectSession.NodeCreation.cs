@@ -20,7 +20,7 @@ public sealed partial class ProjectSession
         bool valid = command switch
         {
             CreateOrchestrationNodeCommandDto create => (create.ParentId is null || IsStableId(create.ParentId))
-                && (create.Kind is "group" or "auto" && create.SlotCount is null
+                && (create.Kind is "group" or "auto" or "stack" && create.SlotCount is null
                     || create.Kind == "slotSequence" && create.SlotCount is >= 1 and <= OrchestrationNodeCreationLimits.MaxSlots),
             CopyOrchestrationSubtreeCommandDto copy => IsStableId(copy.NodeId),
             _ => false,
@@ -64,8 +64,8 @@ public sealed partial class ProjectSession
                 {
                     var parent = tree.FindNode(parentId);
                     if (parent is null) { error = StructureRejected("父节点不存在。", "command.parentId", "TargetStale"); return; }
-                    if (parent is not { Layout: null })
-                    { error = StructureRejected("创建父节点必须是已有普通组。", "command.parentId", "ContainerInvalid"); return; }
+                    if (!CanContainNodes(parent))
+                    { error = StructureRejected("创建父节点必须是已有普通组或堆叠组。", "command.parentId", "ContainerInvalid"); return; }
                 }
                 int slots = create.SlotCount ?? 0;
                 if (tree.Nodes.Length + slots + 1 > OrchestrationNodeCreationLimits.MaxNodes) throw new ReadModelBudgetExceededException();
@@ -77,6 +77,7 @@ public sealed partial class ProjectSession
                     Layout = create.Kind switch
                     {
                         "auto" => new LyricContainerLayout(),
+                        "stack" => new LyricContainerLayout { Kind = LyricContainerLayoutKind.Stack, Stack = new() },
                         "slotSequence" => new LyricContainerLayout { Kind = LyricContainerLayoutKind.SlotSequence,
                             SlotIds = [.. added.Select(n => n.Id)], SlotAnimation = new() { MaxVisibleLines = Math.Min(2, slots) } },
                         _ => null,

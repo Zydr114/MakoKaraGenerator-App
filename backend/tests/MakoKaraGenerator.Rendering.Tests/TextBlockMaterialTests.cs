@@ -103,6 +103,10 @@ public sealed class TextBlockMaterialTests
         var error = Assert.Throws<SourceMaterialFailureException>(() => missing.Render(request));
         Assert.Equal("MaterialResourcesRequired", error.Code);
         Assert.StartsWith("presetApplications.", error.Owner.Reference.Path);
+        var isolated = frame.WithGroupOpacities([new(new("fade"), "fade-hash", new(new(new("credit")), .5))]);
+        var groupError = Assert.Throws<SourceMaterialFailureException>(() => missing.Render(request with { PreparedFrame = isolated }));
+        Assert.Equal(error.Code, groupError.Code);
+        Assert.Equal(error.Owner, groupError.Owner);
     }
 
     [Fact]

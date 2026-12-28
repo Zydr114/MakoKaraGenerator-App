@@ -142,16 +142,29 @@ public sealed class TextBlockMaterialTests
         SkiaTestReadback.AssertComposite(direct, actual, tolerance: 2);
     }
 
-    [Fact]
-    public async Task 透明帧的替换材质与多圈描边通过组图后仍按实际覆盖擦除下层()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 透明帧的替换材质与多圈描边通过组图后仍按实际覆盖读取并擦除下层(bool readBelow)
     {
         var package = MixedEffectPackageFixture.Contents(pure: true,
             fallback: new JsonObject { ["kind"] = "solid", ["color"] = "#FFFFFFFF" },
-            shaderSource: "uniform float amount; uniform shader original; half4 main(float2 p) { return original.eval(p) * half(amount); }",
+            shaderSource: readBelow
+                ? "uniform float amount; uniform shader original; uniform shader below; half4 main(float2 p) { return below.eval(p) * original.eval(p).a * half(amount); }"
+                : "uniform float amount; uniform shader original; half4 main(float2 p) { return original.eval(p) * half(amount); }",
+            programChange: program =>
+            {
+                if (readBelow) program["children"]!.AsArray().Add(new JsonObject { ["name"] = "below", ["type"] = "color" });
+            },
             graphChange: graph =>
             {
                 graph["inputs"]!.AsArray().Add(EffectPackageGraphFixture.Input("region", "TargetRegionCoverage", "coverage"));
                 graph["composite"] = new JsonObject { ["mode"] = "replaceCoveredBackdrop", ["coverage"] = "input:region" };
+                if (!readBelow) return;
+                var below = EffectPackageGraphFixture.Input("below", "BackdropBelow");
+                below.Remove("capture");
+                graph["inputs"]!.AsArray().Add(below);
+                graph["nodes"]![0]!["children"]!["below"] = "input:below";
             });
         var ink = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink",
             EffectParameterOverrides.Parse("""{"amount":0.25}"""));
@@ -177,7 +190,7 @@ public sealed class TextBlockMaterialTests
         project = project with
         {
             Effects = new([package, graph], [instance]),
-            LyricPresentation = tree with { Nodes = [.. tree.Nodes, Block("base", new MaterialSpec.Solid(RgbaColor.White)), Block("credit", ink)] },
+            LyricPresentation = tree with { Nodes = [.. tree.Nodes, Block("base", new MaterialSpec.Solid(new(255, 0, 0))), Block("credit", ink)] },
         };
         var snapshot = ProjectSnapshot.FromProject(project);
         var compiled = await SourceMaterialRuntimeTests.Compile(project);
@@ -194,6 +207,8 @@ public sealed class TextBlockMaterialTests
         var actual = V2GroupGraphPackageFixture.Pixels(snapshot, frame, pipeline);
         var direct = V2GroupGraphPackageFixture.Pixels(snapshot, frame.WithImageEffects([]), pipeline);
         Assert.True(Enumerable.Range(0, 640 * 360).Count(i => actual[i * 4 + 3] is >= 63 and <= 65) > 400);
+        if (readBelow) Assert.True(Enumerable.Range(0, 640 * 360).Count(i =>
+            actual[i * 4 + 2] is >= 63 and <= 65 && actual[i * 4 + 1] == 0 && actual[i * 4] == 0) > 400);
         SkiaTestReadback.AssertComposite(direct, actual, tolerance: 2);
         Assert.Equal(0, budget.Usage.ActiveSurfaces);
     }

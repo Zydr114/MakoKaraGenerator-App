@@ -32,7 +32,7 @@ describe('宽度断点', () => {
   });
 });
 
-it('1920 宽屏放大到 150% 时，编排与外观检查器始终与预览并排，不遮挡画面或错误提示', () => {
+it('1920 宽屏放大到 150% 时，编排与外观仍允许停靠或使用主题声明的浮窗', () => {
   for (const page of ['orchestration', 'appearance'] as const) {
     expect(widthMode(1920 / 1.5, page)).toBe('docked');
     expect(widthMode(1366, page)).toBe('docked');

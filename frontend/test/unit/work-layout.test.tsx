@@ -145,6 +145,19 @@ describe('可浮动检查器', () => {
     }
   });
 
+  it('页面可以关闭风格默认的浮动能力，即使本机曾记住浮窗', async () => {
+    const layout: SkinLayout = {
+      workspace: { floatingInspector: 'floating' },
+      pages: { appearance: { floatingInspector: false } },
+    };
+    localStorage.setItem('mako.layout.fluent.appearance', '{"inspector":{"floating":true}}');
+    await render('fluent', layout);
+    expect(get('.right.docked')).toBeTruthy();
+    expect(get('.inspector-bar')).toBeNull();
+    await render('fluent', layout, { page: 'orchestration' });
+    expect(get('.right.floating')).toBeTruthy();
+  });
+
   it('右栏释放网格列，收起、停靠、重新浮动和换肤都使用同一份编辑内容', async () => {
     await render('fluent', floats);
     const input = get('input') as HTMLInputElement;

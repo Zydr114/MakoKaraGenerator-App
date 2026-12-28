@@ -129,11 +129,9 @@
 
 /* 有界的整数和时长共用一排旋钮，其余参数仍然通栏，保持效果包原始顺序。 */
 .param-fields[data-controls='rack'] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(86px, 100%), 1fr));
+  flex-flow: row wrap;
   gap: 8px;
-  .prm { min-width: 0; }
-  .prm:not(.param-dial) { grid-column: 1 / -1; }
+  .prm { min-width: 0; flex: 1 0 100%; }
   .prm-lbl { white-space: normal; overflow-wrap: anywhere; }
   .slider { min-width: 0; }
   .param-number .field { padding-inline: 6px; gap: 3px; }
@@ -143,6 +141,7 @@
     gap: 2px 6px;
   }
   .prm.param-dial {
+    flex: 1 1 86px;
     grid-template-columns: minmax(0, 1fr) var(--target-min);
     gap: 4px 2px;
     align-content: start;

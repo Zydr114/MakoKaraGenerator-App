@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { COLOR_ROLES, type ColorRole } from '../../src/editor/theme/colors';
+import { workspaceLayout } from '../../src/editor/theme/layout';
 import { contrastRatio, type Rgb } from '../../src/editor/theme/rgb';
+import { skinLayout } from '../../src/editor/theme/skin';
 import { synthPalette } from '../../src/editor/theme/skins/synth/scheme';
 
 const { defaultSeed, presets, buildScheme } = synthPalette;
@@ -12,6 +14,15 @@ function color(hex: string): Rgb {
 }
 
 describe('Synth 工业皮肤', () => {
+  it('注册扩展播控、状态灯与效果机架，仅外观页常驻快捷控件', () => {
+    const layout = skinLayout('synth');
+    expect(layout).toMatchObject({ transport: 'expanded', previewIndicators: true, inspector: { parameterControls: 'rack' } });
+    expect(workspaceLayout(layout, 'appearance')).toMatchObject({ dock: 'separate', quickPanel: 'persistent' });
+    for (const page of ['lyrics', 'orchestration', 'library'] as const) {
+      expect(workspaceLayout(layout, page).quickPanel).toBeFalsy();
+    }
+  });
+
   it('信号橙、预设、自定义和非法输入各自解析，机身面板保持哑光中性色', () => {
     expect(defaultSeed).toBe('#EA4E1B');
     expect(presets[0]?.[0]).toBe(defaultSeed);

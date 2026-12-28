@@ -66,7 +66,10 @@ public sealed partial class ProjectSession
                     : command is RestoreStylesCommandDto ? "command.properties" : "command.changes", failure.Detail);
                 return true;
             }
-            changeSet = StyleChanges(changedTargets, candidate.Changed);
+            bool updatesTextBlocks = changedTargets.Any(target => target.Kind is StyleEditTargetKind.Project or StyleEditTargetKind.Node)
+                && candidate.Project.LyricPresentation.Nodes.Any(node => node.TextBlock is not null);
+            if (updatesTextBlocks) _ = BuildOrchestration(candidate.Project, nextRevision);
+            changeSet = StyleChanges(changedTargets, candidate.Changed, updatesTextBlocks);
             styleResult = new(candidate.ChangedTargetCount);
             ValidateEditReceipt(candidate.Changed, prepared.CommandName, changeSet, styleResult);
             // Closing can be requested without waiting for this writer; no mutation follows a late close flag.
@@ -90,10 +93,10 @@ public sealed partial class ProjectSession
     private static BackendErrorResponse StyleBudgetError() => new(BackendErrorCode.ResourceTooLarge,
         "样式意图、新值展开、完整新读投影或完整回执超过预算；工程未改变。", "command");
 
-    private static ProjectChangeSetDto StyleChanges(IReadOnlyList<StyleEditTarget> targets, bool changed)
+    private static ProjectChangeSetDto StyleChanges(IReadOnlyList<StyleEditTarget> targets, bool changed, bool updatesTextBlocks)
     {
         if (!changed) return new([], [], [], [], false);
-        bool presentation = targets.Any(target => target.Kind is StyleEditTargetKind.Clip or StyleEditTargetKind.Node);
+        bool presentation = updatesTextBlocks || targets.Any(target => target.Kind is StyleEditTargetKind.Clip or StyleEditTargetKind.Node);
         ProjectChangeSetDto result = new(presentation ? ["styles", "orchestration", "renderInputs"] : ["styles", "renderInputs"],
             targets.Select(t => t.BranchId).Where(id => id is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray(),
             targets.Select(t => t.LineId).Where(id => id is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray(),

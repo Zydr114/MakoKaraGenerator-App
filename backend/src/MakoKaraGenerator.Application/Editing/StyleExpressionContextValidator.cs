@@ -73,6 +73,14 @@ internal static class StyleExpressionContextValidator
     private static bool HasExpressions(Project project) => PresetStyleResolver.ContainsExpressionDefinitions(
         project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation);
 
+    internal static ProjectStyleEditError? ValidateTextBlocks(Project source, Project candidate, IReadOnlyCollection<string> nodeIds)
+    {
+        if (nodeIds.Count == 0 || !HasExpressions(candidate)) return null;
+        var scope = new Scope();
+        scope.DirectNodes.UnionWith(nodeIds);
+        return Validate(source, candidate, scope);
+    }
+
     private sealed class Scope
     {
         public bool Project;
@@ -142,8 +150,32 @@ internal static class StyleExpressionContextValidator
         foreach (string node in nodes)
         {
             // 旧工程允许保留指向已删除对象的分配，没有实际槽位可验证。
-            if (tree.FindNode(node) is null) continue;
+            if (tree.FindNode(node) is not { } target) continue;
             var path = NodePath(node);
+            if (target.TextBlock is { } block)
+            {
+                // 字幕不继承歌词分支。移动、换模板和编辑行内外观都按稳定标识比较旧上下文。
+                ProjectStyleEditError? CheckBlock(TextBlockRow? row, TextBlockSpan? span, string context) => Check((r, old) =>
+                {
+                    if (!old) return r.ResolveTextBlock(path, row, span);
+                    if (source.LyricPresentation.FindNode(node)?.TextBlock is not { } previousBlock)
+                        return r.ResolveTextBlock(path);
+                    var oldRow = row is null ? null : previousBlock.Rows.FirstOrDefault(item => item.Id == row.Id);
+                    var oldSpan = span is null ? null : oldRow?.Spans.FirstOrDefault(item => item.Id == span.Id);
+                    return r.ResolveTextBlock(LyricStyleContext.NodePath(source.LyricPresentation, node), oldRow, oldSpan);
+                }, context);
+                if (CheckBlock(null, null, $"node {node}") is { } blockError) return blockError;
+                foreach (var row in block.Rows)
+                {
+                    if (row.StyleOverride is not null && CheckBlock(row, null, $"node {node} / row {row.Id}") is { } rowError)
+                        return rowError;
+                    foreach (var span in row.Spans)
+                        if (span.StyleOverride is not null
+                            && CheckBlock(row, span, $"node {node} / row {row.Id} / span {span.Id}") is { } spanError)
+                            return spanError;
+                }
+                continue;
+            }
             var owner = path.AsEnumerable().Reverse().SelectMany(id => roots[id]).FirstOrDefault()?.BranchId;
             if (CheckTarget(owner, path, null, $"node {node}") is { } nodeError) return nodeError;
         }

@@ -83,6 +83,8 @@ public sealed partial class ProjectSession
                 if (!PresetApplicationsEditor.TryApply(updatedProject, preset, targets, null, out updatedProject, out var reason))
                     return StructureRejected(reason, "command.blocks", "PresetInvalid");
             }
+            if (styles.ValidateContext(updatedProject, edited) is { } error)
+                return StyleRejected(error.Code.ToString(), "command.blocks", error.Detail);
             after = updatedProject;
             return null;
         }

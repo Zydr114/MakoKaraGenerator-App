@@ -12,6 +12,10 @@ public static partial class ProjectStyleEditUseCase
     {
         private readonly Dictionary<(string PackageId, string Revision), EffectPackageDefinition> _definitions = [];
 
+        /// <summary>完整树和初始模板确定后，检查变更涉及的表达式是否可在实际字幕上下文中求值。</summary>
+        public ProjectStyleEditError? ValidateContext(Project candidate, IReadOnlyCollection<string> nodeIds) =>
+            StyleExpressionContextValidator.ValidateTextBlocks(source, candidate, nodeIds);
+
         /// <summary>从完整单层编辑值重建节点、行或片段的手动覆写。</summary>
         public LyricStyleOverride? Read(IEnumerable<StyleEditChange> changes)
         {

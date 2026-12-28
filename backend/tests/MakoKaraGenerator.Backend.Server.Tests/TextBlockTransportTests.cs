@@ -34,6 +34,7 @@ public sealed class TextBlockTransportTests : PreviewTransportTestBase
         async Task<ProjectPresetApplicationDto[]> Applications() => (await f.Http.GetFromJsonAsync<ProjectPresetApplicationsResponse>(
             http.Path + "/preset-applications?expectedRevision=" + http.Revision, Json))!.Applications;
 
+        await http.Send(new PatchStylesCommandDto([new ProjectStyleTargetDto()], [new StyleOpacityChangeDto(.63f)]));
         var draft = Edit(id, null);
         var edit = draft with { InitialPreset = "intro", TextBlock = draft.TextBlock with { Style = [] } };
         var command = new SetTextBlocksCommandDto([new("title", "歌名", "试唱")], [edit]);
@@ -46,6 +47,8 @@ public sealed class TextBlockTransportTests : PreviewTransportTestBase
         var model = await http.Read();
         var node = Assert.Single(model.Nodes, n => n.Id == id);
         var baseline = model.TextBlockPresetStyles.Intro;
+        Assert.Equal(.63f, baseline.Opacity);
+        Assert.Equal(baseline.Opacity, node.TextBlockBaseStyle!.Opacity);
         Assert.Equal(baseline.Typography.FontSizePx, node.TextBlockBaseStyle!.Typography.FontSizePx);
         Assert.Empty(node.TextBlock!.Style);
         var resolved = await Resolved();
@@ -105,6 +108,9 @@ public sealed class TextBlockTransportTests : PreviewTransportTestBase
             Rows = [row with { Spans = [row.Spans[0], row.Spans[1] with { Style = [new StyleUnsungFillChangeDto(material)] }] }],
         };
         SetTextBlocksCommandDto Command(SceneTextBlockDto value) => new([new("title", "歌名", "试唱")], [draft with { TextBlock = value }]);
+        var invalid = new StyleUnsungGlowColorExpressionChangeDto("lighten(#112233, 1 / performer.count)");
+        await http.Reject(Command(block with { Rows = [row with { Spans = [row.Spans[0] with { Style = [invalid] }] }] }),
+            HttpStatusCode.UnprocessableEntity, BackendErrorCode.CommandRejected, "InvalidValue");
         await http.Reject(Command(block with { Style = [new StyleUnsungFillChangeDto(material with { ExportId = "missing" })] }),
             HttpStatusCode.UnprocessableEntity, BackendErrorCode.CommandRejected, "PresentationInvalid");
         await http.Send(Command(block));

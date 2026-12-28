@@ -387,6 +387,15 @@
   grid-column: 1 / -1;
 }
 
+/* 工作区只在右栏常驻时启用此排法，窄屏沿用通栏底部区。 */
+.work.full-height-right > .work-side.right,
+.work.full-height-right > .splitter.col.right {
+  grid-row: 1 / -1;
+}
+.work.full-height-right > .work-dock {
+  grid-column: 1 / 4;
+}
+
 /* 栏里原有的 .pane 撑满面板，自己滚动 */
 .work-side > .pane,
 .work-center > .pane {

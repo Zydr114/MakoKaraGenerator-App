@@ -117,8 +117,6 @@
 
   /* 工作区面板直角拼接。窄缝边缘仍保留共享分隔器原有的拖动命中区。 */
   .work, .home { padding-top: var(--gap); }
-  .work .joins { margin-bottom: 0; }
-  .work-dock .fillet { display: none; }
   .work-side:focus-within, .work-center:focus-within, .work-dock:focus-within {
     outline: 1px solid var(--accent);
     outline-offset: -1px;

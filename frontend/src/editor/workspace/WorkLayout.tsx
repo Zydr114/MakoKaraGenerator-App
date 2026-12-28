@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
+import { useSkin } from '../theme/SkinProvider';
+import { workspaceLayout } from '../theme/layout';
+import { useWorkspaceSizes } from './useWorkspaceSizes';
 import { TimelineHeight } from '../timeline/timeline-size';
 import { cls } from '../ui/cls';
 import { Icon } from '../ui/Icon';
@@ -8,15 +11,12 @@ import {
   clampTimeline,
   initialSide,
   isOverlaySide,
-  layoutKey,
   NARROW_WIDTH,
-  parseLayout,
   RAIL_WIDTH,
   SIDE_LIMITS,
   TIMELINE_LIMITS,
   widthMode,
   type LayoutPage,
-  type LayoutSizes,
   type Side,
 } from './layout-prefs';
 import '../theme/workspace.css';
@@ -67,12 +67,15 @@ type Placement = 'docked' | 'rail' | 'overlay';
 
 /**
  * 工作区布局（界面改版 §2.6）：左栏、中栏、右栏三块面板，下面一整条底部区，最下面是状态栏。
- * - 面板之间留 8px 缝，缝就是分隔条：拖动改宽度，双击恢复默认，按页记在本机；
+ * - 面板之间的缝就是分隔条：拖动改宽度，双击恢复默认，按风格和页面记在本机；
  * - 幕后那一块向下伸进缝里，和底部区连成一整块，接缝处补内凹圆角；
  * - 窗口变窄时栏改为覆盖面板：平时是一条 40px 的窄条，点开浮在中栏上；拼接退化为单独的底部区。
  */
 export function WorkLayout(props: WorkLayoutProps) {
   const { page } = props;
+  const skin = useSkin();
+  const layout = workspaceLayout(skin.layout, page);
+  const { sizes, latest, resize, commit } = useWorkspaceSizes(skin.id, page, layout);
   const [mode, setMode] = useState(() => widthMode(window.innerWidth, page));
   const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_WIDTH);
   useEffect(() => {
@@ -91,15 +94,6 @@ export function WorkLayout(props: WorkLayoutProps) {
     setOpenMode(mode);
     setOpen(mode === 'rightOverlay' ? 'right' : null);
   }
-
-  // 最新尺寸：拖动中每次移动都改，松手（或双击、按键）后写进本机。
-  const [sizes, setSizes] = useState<LayoutSizes>(() => parseLayout(localStorage.getItem(layoutKey(page)), page));
-  const latest = useRef(sizes);
-  const commit = () => localStorage.setItem(layoutKey(page), JSON.stringify(latest.current));
-  const resize = (patch: Partial<LayoutSizes>) => {
-    latest.current = { ...latest.current, ...patch };
-    setSizes(latest.current);
-  };
 
   const hasRight = props.right !== undefined;
   const sideOf = (side: Side): WorkSide | undefined => (side === 'left' ? props.left : props.right);
@@ -128,7 +122,9 @@ export function WorkLayout(props: WorkLayoutProps) {
   const left = placement('left');
   const right = placement('right');
   const hasDock = props.dock !== undefined;
-  const joined = !hasDock ? null : props.stage === 'center' ? 'center' : right === 'docked' ? 'right' : null;
+  const fullRight = hasDock && layout.dock === 'beforeRight' && right === 'docked';
+  const joined = hasDock && (layout.dock ?? 'joined') === 'joined' && (props.stage === 'center' || right === 'docked')
+    ? props.stage : null;
   const rightWidth = props.right?.width ?? sizes.right;
   const style = {
     '--left': `${left === 'docked' ? sizes.left : RAIL_WIDTH}px`,
@@ -182,11 +178,12 @@ export function WorkLayout(props: WorkLayoutProps) {
         </div>
       )}
       {props.top && <div className="work-top">{props.top}</div>}
-      <div className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right')} style={style}>
+      <div className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right', fullRight && 'full-height-right')} style={style}>
         {rail('left', left)}
         {sideTile('left', left)}
         {left === 'docked' && (
           <Splitter
+            key={skin.id + page + 'left'}
             className="col left"
             orientation="vertical"
             label={`调整${props.left.label}宽度`}
@@ -197,12 +194,13 @@ export function WorkLayout(props: WorkLayoutProps) {
             start={() => latest.current.left}
             onChange={(px) => resize({ left: clampSide('left', px) })}
             onCommit={commit}
-            onReset={() => resize({ left: initialSide(page, 'left') })}
+            onReset={() => resize({ left: initialSide(page, 'left', layout) })}
           />
         )}
         <div className={cls('work-center', props.stage === 'center' && 'stage-zone', joined === 'center' && 'joins')}>{props.center}</div>
         {props.right && right === 'docked' && props.right.width === undefined && (
           <Splitter
+            key={skin.id + page + 'right'}
             className="col right"
             orientation="vertical"
             label={`调整${props.right.label}宽度`}
@@ -213,7 +211,7 @@ export function WorkLayout(props: WorkLayoutProps) {
             start={() => latest.current.right}
             onChange={(px) => resize({ right: clampSide('right', px) })}
             onCommit={commit}
-            onReset={() => resize({ right: initialSide(page, 'right') })}
+            onReset={() => resize({ right: initialSide(page, 'right', layout) })}
           />
         )}
         {sideTile('right', right)}
@@ -229,6 +227,7 @@ export function WorkLayout(props: WorkLayoutProps) {
             {joined === 'right' && <i className="fillet l" aria-hidden />}
             {props.timeline && (
               <Splitter
+                key={skin.id + page + 'timeline'}
                 className="row"
                 orientation="horizontal"
                 label="调整时间轴高度"

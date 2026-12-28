@@ -1,6 +1,9 @@
 // 工作区布局（界面改版 §2.6）：分栏宽度、时间轴高度的范围与本机记忆，窗口宽度断点。纯函数，不碰 DOM。
 
-export type LayoutPage = 'lyrics' | 'orchestration' | 'appearance' | 'library';
+import type { LayoutPage, WorkspaceLayout } from '../theme/layout';
+import type { SkinId } from '../theme/skin';
+
+export type { LayoutPage };
 export type Side = 'left' | 'right';
 
 /** 分栏宽度（像素）；双击分隔条回到 initial。 */
@@ -12,7 +15,9 @@ export const SIDE_LIMITS: Record<Side, { min: number; max: number; initial: numb
 /** 个别页面的默认宽度另取：样式库的右栏要放下编辑页签。 */
 const PAGE_INITIAL: Partial<Record<LayoutPage, Partial<Record<Side, number>>>> = { library: { right: 400 } };
 
-export function initialSide(page: LayoutPage, side: Side): number {
+export function initialSide(page: LayoutPage, side: Side, layout: WorkspaceLayout = {}): number {
+  const width = side === 'left' ? layout.leftWidth : layout.rightWidth;
+  if (width !== undefined && Number.isFinite(width)) return clampSide(side, width);
   return PAGE_INITIAL[page]?.[side] ?? SIDE_LIMITS[side].initial;
 }
 
@@ -29,7 +34,7 @@ export interface LayoutSizes {
   timeline: number | undefined;
 }
 
-export const layoutKey = (page: LayoutPage) => `mako.layout.${page}`;
+export const layoutKey = (page: LayoutPage, skin: SkinId) => `mako.layout.${skin}.${page}`;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(value)));
 
@@ -42,7 +47,7 @@ export function clampTimeline(px: number): number {
 }
 
 /** 读本机记的尺寸；缺项、坏值、越界都回到默认或夹到范围里。 */
-export function parseLayout(text: string | null, page: LayoutPage = 'lyrics'): LayoutSizes {
+export function parseLayout(text: string | null, page: LayoutPage = 'lyrics', layout: WorkspaceLayout = {}): LayoutSizes {
   let raw: Record<string, unknown> = {};
   try {
     const parsed: unknown = text ? JSON.parse(text) : {};
@@ -55,8 +60,8 @@ export function parseLayout(text: string | null, page: LayoutPage = 'lyrics'): L
   const right = num(raw.right);
   const timeline = num(raw.timeline);
   return {
-    left: left === undefined ? initialSide(page, 'left') : clampSide('left', left),
-    right: right === undefined ? initialSide(page, 'right') : clampSide('right', right),
+    left: left === undefined ? initialSide(page, 'left', layout) : clampSide('left', left),
+    right: right === undefined ? initialSide(page, 'right', layout) : clampSide('right', right),
     timeline: timeline === undefined ? undefined : clampTimeline(timeline),
   };
 }

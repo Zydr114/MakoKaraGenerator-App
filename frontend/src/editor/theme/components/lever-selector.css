@@ -1,0 +1,40 @@
+.lever-legend {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-faint);
+}
+.lever-legend::after { background: var(--outline-variant); }
+.lever-option {
+  border-radius: var(--radius-row);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+.lever-option input { opacity: 0; }
+.lever-option:hover { background: var(--hover); }
+.lever-option:has(:focus-visible) { box-shadow: var(--focus-ring-inset); }
+.lever-option:has(:checked) {
+  font-weight: var(--fw-semibold);
+  color: var(--accent);
+}
+.lever-light,
+.lever-base::before,
+.lever-base::after {
+  border-radius: 50%;
+  background: var(--outline-variant);
+}
+.lever-base::after { background: var(--on-surface-variant); }
+.lever-arm,
+.lever-arm::before {
+  background: var(--outline);
+  border-radius: var(--radius-button);
+}
+.lever-option:has(:checked) .lever-light,
+.lever-option:has(:checked) .lever-arm::before { background: var(--accent); }
+@media (forced-colors: active) {
+  .lever-option:has(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .lever-option:has(:checked) { text-decoration: underline; }
+  .lever-base, .lever-light { forced-color-adjust: none; }
+}

@@ -9,6 +9,8 @@ public enum LyricContainerLayoutKind
     Auto,
     /// <summary>按稳定槽位节点序列轮换。</summary>
     SlotSequence,
+    /// <summary>按子节点顺序排列固定参考框。</summary>
+    Stack,
 }
 
 /// <summary>唯一持久化的通用容器节点；纯组可以没有内部歌词布局。</summary>
@@ -16,6 +18,8 @@ public sealed record SceneContainerDefinition
 {
     /// <summary>容器内的歌词样式覆写。</summary>
     public LyricStyleOverride? StyleOverride { get; init; }
+    /// <summary>独立文本内容，仅可附着在没有歌词布局的叶节点。</summary>
+    public SceneTextBlock? TextBlock { get; init; }
     /// <summary>稳定节点身份。</summary>
     public required string Id { get; init; }
     /// <summary>用户名称；未命名不改变稳定身份。</summary>
@@ -35,6 +39,8 @@ public sealed record LyricContainerLayout
 {
     /// <summary>内部布局类型。</summary>
     public LyricContainerLayoutKind Kind { get; init; }
+    /// <summary>堆叠参数，仅用于 Stack。</summary>
+    public StackLayoutSpec? Stack { get; init; }
     /// <summary>普通行的默认局部位置。</summary>
     public ScenePlacement? DefaultPlacement { get; init; }
     /// <summary>流式布局安全区。</summary>
@@ -46,13 +52,13 @@ public sealed record LyricContainerLayout
     /// <summary>槽位调度及动画参数，不保存槽位位置。</summary>
     public SlotAnimationSpec? SlotAnimation { get; init; }
     /// <summary>配置内容相等。</summary>
-    public bool Equals(LyricContainerLayout? other) => other is not null && Kind == other.Kind
+    public bool Equals(LyricContainerLayout? other) => other is not null && Kind == other.Kind && Stack == other.Stack
         && DefaultPlacement == other.DefaultPlacement && SafeArea == other.SafeArea && MaxWidthRatio == other.MaxWidthRatio
         && SlotIds.SequenceEqual(other.SlotIds) && SlotAnimation == other.SlotAnimation;
     /// <inheritdoc/>
     public override int GetHashCode()
     {
-        HashCode hash = new(); hash.Add(Kind); hash.Add(DefaultPlacement); hash.Add(SafeArea); hash.Add(MaxWidthRatio);
+        HashCode hash = new(); hash.Add(Kind); hash.Add(Stack); hash.Add(DefaultPlacement); hash.Add(SafeArea); hash.Add(MaxWidthRatio);
         hash.Add(SlotAnimation); foreach (var id in SlotIds) hash.Add(id); return hash.ToHashCode();
     }
 }

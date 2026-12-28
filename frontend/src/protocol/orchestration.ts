@@ -13,9 +13,9 @@
 // 1.17.0 起每个歌词来源都有程序（R4）：还没写进工程的来源返回确定的隐含程序。
 
 import type { BackendDiagnostic } from './common';
-import type { Revision } from './int64';
+import type { Micros, Revision } from './int64';
 import type { RenderBackend } from './preview';
-import type { StaticMaterial, StyleAppearance, StyleMaterial, StyleSungAppearance, StyleTypography } from './style';
+import type { StaticMaterial, StyleAppearance, StyleChange, StyleMaterial, StyleSungAppearance, StyleTypography } from './style';
 
 /**
  * 锚点（后端枚举名）。写入只接受这六个（大小写不敏感，回读是标准名）；读模型按字符串处理，未知值原样显示。
@@ -63,9 +63,75 @@ export interface SlotAnimation {
   retentionPolicy: SlotRetentionPolicy;
 }
 
-/** 歌词容器的内部布局（自由布局、槽位轮换等），kind 由后端定义。 */
+/** 歌曲字段的稳定标识与显示名称分离。 */
+export interface SongField {
+  id: string;
+  name: string;
+  value: string;
+}
+
+export type StackDirection = 'Vertical' | 'Horizontal';
+export type StackAlignment = 'Start' | 'Center' | 'End';
+export interface StackLayoutSpec {
+  direction: StackDirection;
+  mainAlign: StackAlignment;
+  crossAlign: StackAlignment;
+  gapPx: number;
+  paddingPx: number;
+}
+
+export type TextBlockTimeMode = 'BeforeFirstVisible' | 'BeforeFirstSung' | 'FullDuration' | 'AfterLastSung' | 'Custom';
+export interface TextBlockTiming {
+  mode: TextBlockTimeMode;
+  startUs: Micros;
+  endUs: Micros;
+  startOffsetUs: Micros;
+  endOffsetUs: Micros;
+}
+
+export interface TextBlockRange {
+  startUs: Micros;
+  endUs: Micros;
+  warning?: string | null;
+}
+
+/** fieldId 与 text 二选一。各层 style 只写静态字形、未唱外观和不透明度。 */
+export interface TextBlockSpan {
+  id: string;
+  fieldId?: string | null;
+  text?: string | null;
+  style: StyleChange[];
+}
+
+export interface TextBlockRow {
+  id: string;
+  hideWhenEmpty: boolean;
+  spaceAfterPx: number;
+  spans: TextBlockSpan[];
+  style: StyleChange[];
+}
+
+export interface SceneTextBlock {
+  enabled: boolean;
+  timing: TextBlockTiming;
+  layout: StackLayoutSpec;
+  rows: TextBlockRow[];
+  style: StyleChange[];
+}
+
+export interface TextBlockEdit {
+  id: string;
+  name: string;
+  parentId: string | null;
+  placement: OrchestrationPlacement;
+  referenceRect: OrchestrationReferenceRect;
+  textBlock: SceneTextBlock;
+}
+
+/** 容器的内部布局，kind 由后端定义。 */
 export interface OrchestrationLayout {
   kind: string;
+  stack?: StackLayoutSpec | null;
   defaultPlacement?: OrchestrationPlacement | null;
   safeArea: OrchestrationSafeArea;
   maxWidthRatio: number;
@@ -160,7 +226,8 @@ export interface OrchestrationNode {
   parentId?: string | null;
   placement: OrchestrationPlacement;
   referenceRect: OrchestrationReferenceRect;
-  /** 只有歌词容器有内部布局。 */
+  textBlock?: SceneTextBlock | null;
+  textBlockRange?: TextBlockRange | null;
   layout?: OrchestrationLayout | null;
 }
 
@@ -244,6 +311,13 @@ export interface OrchestrationProgram {
 }
 
 export interface ProjectOrchestrationResponse {
+  songFields: SongField[];
+  textBlockTimingDefaults: {
+    beforeFirstVisible: TextBlockRange;
+    beforeFirstSung: TextBlockRange;
+    fullDuration: TextBlockRange;
+    afterLastSung: TextBlockRange;
+  };
   projectSessionId: string;
   projectRevision: Revision;
   nodes: OrchestrationNode[];
@@ -315,7 +389,7 @@ export type OrchestrationClipMembersCommand =
   | { type: 'orchestration.mergeClips'; branchId: string; clipIds: string[]; targetClipId: string };
 
 /** 新建节点的种类（大小写精确）：普通组、自动布局容器、轮换容器。 */
-export type CreateNodeKind = 'group' | 'auto' | 'slotSequence';
+export type CreateNodeKind = 'group' | 'auto' | 'slotSequence' | 'stack';
 
 /**
  * 结构命令（G20／G20-B）。所有业务字段都必须出现，null 与省略不同。ID 非空白、最多 128 个 UTF-16 单元；名称最多 256。
@@ -324,7 +398,7 @@ export type CreateNodeKind = 'group' | 'auto' | 'slotSequence';
  * addSlot：给轮换容器追加空槽位，slotId 由前端给出（重复 IdentityConflict）。
  * removeNode：删除节点与子树；仍被程序根、默认容器或片段引用时拒绝，不隐式改绑。
  * reorderSlots：轮换容器的全部槽位各一次。
- * createNode：parentId null 是画布根层，否则必须是普通组；group／auto 的 slotCount 是 null，slotSequence 是 1～64。
+ * createNode：parentId null 是画布根层，否则必须是普通组或 Stack；group／auto／stack 的 slotCount 是 null，slotSequence 是 1～64。
  * copySubtree：同父复制整个子树，name null 清除副本根的名称；不复制歌词、程序、默认归属、片段、前奏、预设分配。
  * 失败：TargetStale（节点不存在）、IdentityConflict、ContainerInvalid（父级不是普通组）、PresentationInvalid（其余结构校验）。
  */
@@ -349,6 +423,9 @@ export type OrchestrationStructureCommand =
  * 后五条回执 propertiesResult。失败：TargetStale（目标不存在或不是布局）、PresentationInvalid。
  */
 export type OrchestrationPropertiesCommand =
+  /** 整表替换歌曲信息，批量创建或更新指定的文本块，未列出的节点不变。 */
+  | { type: 'orchestration.setTextBlocks'; songFields: SongField[]; blocks: TextBlockEdit[] }
+  | { type: 'orchestration.setStack'; containerId: string; stack: StackLayoutSpec | null }
   | { type: 'orchestration.setLayoutDefaultPlacement'; containerId: string; placement: OrchestrationPlacement | null }
   | { type: 'orchestration.setNodeGeometry'; nodeId: string; placement: OrchestrationPlacement; referenceRect: OrchestrationReferenceRect }
   | { type: 'orchestration.setLayoutSettings'; containerId: string; safeArea: OrchestrationSafeArea; maxWidthRatio: number }

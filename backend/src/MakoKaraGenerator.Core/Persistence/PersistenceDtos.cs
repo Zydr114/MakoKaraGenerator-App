@@ -496,6 +496,7 @@ internal sealed class SlotAnimationDto
 
 internal sealed class LyricPresentationDto
 {
+    public required List<SongFieldDto>? SongFields { get; set; }
     public List<SceneContainerDto>? Nodes { get; set; }
     public List<LyricDisplayProgramDto>? Programs { get; set; }
     public List<LinePresentationDto>? LineOverrides { get; set; }
@@ -509,6 +510,7 @@ internal sealed class SceneContainerDto
     public ScenePlacementDto? Placement { get; set; }
     public double ReferenceWidthRatio { get; set; } = 1;
     public double ReferenceHeightRatio { get; set; } = 1;
+    public SceneTextBlockDto? TextBlock { get; set; }
     public LyricContainerLayoutDto? Layout { get; set; }
 }
 internal sealed class LyricContainerLayoutDto
@@ -518,6 +520,7 @@ internal sealed class LyricContainerLayoutDto
     public SafeAreaDto? SafeArea { get; set; }
     public double MaxWidthRatio { get; set; } = .9;
     public List<string>? SlotIds { get; set; }
+    public StackLayoutDto? Stack { get; set; }
     public SlotAnimationDto? SlotAnimation { get; set; }
 }
 internal sealed class LyricParagraphSettingsDto

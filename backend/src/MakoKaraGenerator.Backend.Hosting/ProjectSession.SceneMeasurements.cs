@@ -21,7 +21,7 @@ public sealed partial class ProjectSession
             if (!TryParseRevision(expectedRevision, out long revision)) return (null, new(BackendErrorCode.InvalidRequest, "expectedRevision无效。", "expectedRevision"));
             if (revision != ProjectRevision) return (null, new(BackendErrorCode.RevisionConflict, "工程修订已经改变。", "expectedRevision"));
             var project = Workspace.Project;
-            var snapshot = ProjectSnapshot.FromProject(project);
+            var snapshot = CapturePreviewSnapshot(project);
             var tree = snapshot.LyricPresentation;
             if (tree.Nodes.Length > ProjectGeometryReferenceLimits.MaxNodes || tree.Programs.Length > 1024 || tree.LineOverrides.Length > 20000)
                 return (null, new(BackendErrorCode.ResourceTooLarge, "完整测量源超过预算。", FailureCode: "SceneMeasurementBudgetExceeded"));

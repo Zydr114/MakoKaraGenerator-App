@@ -140,8 +140,10 @@ def extend_editing_completion_schemas(schemas, metadata, schema_for, variants, b
     cue["required"].append("styleOverride")
     audit_dto(metadata, "ProjectOrchestrationNodeDto",
               {"id": "String", "name": "String", "parentId": "String", "placement": "ProjectOrchestrationPlacementDto",
-               "referenceRect": "ProjectOrchestrationReferenceRectDto", "layout": "ProjectOrchestrationLayoutDto"},
-              nullable_fields=("name", "parentId", "layout"))
+               "referenceRect": "ProjectOrchestrationReferenceRectDto", "layout": "ProjectOrchestrationLayoutDto",
+               "textBlock": "SceneTextBlockDto", "textBlockRange": "TextBlockRangeDto"},
+              nullable_fields=("name", "parentId", "layout", "textBlock", "textBlockRange"),
+              optional_fields=("textBlock", "textBlockRange"))
     audit_dto(metadata, "ProjectOrchestrationProgramDto",
               {"id": "String", "branchId": "String", "rootContainerId": "String", "defaultContainerId": "String",
                "animationPolicy": "String", "recognizedLayoutPreset": "String", "clips": "ProjectOrchestrationClipDto[]",

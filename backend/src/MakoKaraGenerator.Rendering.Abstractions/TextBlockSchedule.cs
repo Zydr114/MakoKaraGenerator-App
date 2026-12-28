@@ -1,0 +1,38 @@
+using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using MakoKaraGenerator.Core.Projects;
+
+namespace MakoKaraGenerator.Rendering;
+
+/// <summary>一个独立的文本块。绑定后的文字、时间和参考框只属于当前快照，不生成任何歌词行。</summary>
+public sealed record ScheduledTextBlock(string NodeId, SceneTextBlock Content, TextBlockRange Range, SceneTreeGeometry Reference);
+
+/// <summary>按场景顺序解析启用且有正文的文本块。帧复用、几何和绘制共享同一份时间规则。</summary>
+public static class TextBlockSchedule
+{
+    private sealed record Schedule(ImmutableArray<ScheduledTextBlock> Blocks);
+    private static readonly ConditionalWeakTable<ProjectSnapshot, Schedule> Schedules = new();
+
+    /// <summary>取得不可变快照对应的文本块序列；调用者按时刻筛选，布局参考模式不筛选。</summary>
+    public static ImmutableArray<ScheduledTextBlock> For(ProjectSnapshot snapshot)
+        => Schedules.GetValue(snapshot, static source => Build(source)).Blocks;
+
+    private static Schedule Build(ProjectSnapshot snapshot)
+    {
+        var tree = snapshot.LyricPresentation;
+        if (!tree.Nodes.Any(node => node.TextBlock is { Enabled: true })) return new([]);
+        tree = tree.WithDefaultPrograms(snapshot.Lyrics);
+        var composition = snapshot.Composition;
+        var geometry = SceneTreeGeometryResolver.Resolve(tree.Nodes, composition.CanvasWidth, composition.CanvasHeight);
+        var blocks = ImmutableArray.CreateBuilder<ScheduledTextBlock>();
+        foreach (var node in tree.Nodes)
+        {
+            if (node.TextBlock is not { Enabled: true } block) continue;
+            var rows = TextBlockResolver.ResolveRows(block, tree.SongFields);
+            if (rows.IsEmpty) continue;
+            var range = TextBlockResolver.ResolveTime(block.Timing, snapshot.Lyrics, tree, composition, snapshot.TextBlockPreviewAudioDurationUs);
+            blocks.Add(new(node.Id, block with { Rows = rows }, range, geometry[node.Id]));
+        }
+        return new(blocks.ToImmutable());
+    }
+}

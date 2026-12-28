@@ -101672,6 +101672,1118 @@
       "valid": false
     },
     {
+      "name": "editing-completion-setStack",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "group",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setStack-union",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "group",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setStack-envelope",
+      "schema": "ProjectCommandRequest",
+      "value": {
+        "expectedRevision": "0",
+        "requestId": "fixture",
+        "hostInstanceId": "host",
+        "validUntilUtc": "2026-10-18T10:00:00Z",
+        "command": {
+          "type": "orchestration.setStack",
+          "containerId": "group",
+          "stack": {
+            "direction": "Vertical",
+            "mainAlign": "Start",
+            "crossAlign": "Center",
+            "gapPx": 10,
+            "paddingPx": 8
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setStack-missing-type",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "containerId": "group",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-missing-containerId",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-missing-stack",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "group"
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-extra-unknown",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "group",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        },
+        "unknown": true
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-extra-target",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "group",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        },
+        "target": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-extra-analysisJobId",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "group",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        },
+        "analysisJobId": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-extra-startUs",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "group",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        },
+        "startUs": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-extra-endUs",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "group",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        },
+        "endUs": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-wrong-type",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "Orchestration.setStack",
+        "containerId": "group",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-containerId-blank",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": " \t",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-containerId-long",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-containerId-null",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": null,
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setStack-containerId-number",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": 1,
+        "stack": {
+          "direction": "Vertical",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setTextBlocks",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "type": "orchestration.setTextBlocks",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setTextBlocks-union",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "orchestration.setTextBlocks",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setTextBlocks-envelope",
+      "schema": "ProjectCommandRequest",
+      "value": {
+        "expectedRevision": "0",
+        "requestId": "fixture",
+        "hostInstanceId": "host",
+        "validUntilUtc": "2026-10-18T10:00:00Z",
+        "command": {
+          "type": "orchestration.setTextBlocks",
+          "songFields": [
+            {
+              "id": "title",
+              "name": "歌曲名称",
+              "value": "试唱"
+            }
+          ],
+          "blocks": [
+            {
+              "id": "node/intro",
+              "name": "片头信息",
+              "parentId": null,
+              "textBlock": {
+                "enabled": true,
+                "layout": {
+                  "direction": "Vertical",
+                  "mainAlign": "Start",
+                  "crossAlign": "Center",
+                  "gapPx": 10,
+                  "paddingPx": 8
+                },
+                "timing": {
+                  "mode": "BeforeFirstVisible",
+                  "startUs": "0",
+                  "endUs": "0",
+                  "startOffsetUs": "0",
+                  "endOffsetUs": "-100000"
+                },
+                "rows": [
+                  {
+                    "id": "row",
+                    "hideWhenEmpty": true,
+                    "spaceAfterPx": 6,
+                    "spans": [
+                      {
+                        "id": "value",
+                        "fieldId": "title",
+                        "style": [
+                          {
+                            "property": "typography.isBold",
+                            "value": true
+                          }
+                        ]
+                      }
+                    ],
+                    "style": []
+                  }
+                ],
+                "style": [
+                  {
+                    "property": "typography.fontSizePx",
+                    "value": 64
+                  }
+                ]
+              },
+              "placement": {
+                "x": 0.5,
+                "y": 0.35,
+                "anchor": "Center",
+                "rotationDegrees": 0,
+                "scale": 1
+              },
+              "referenceRect": {
+                "widthRatio": 0.8,
+                "heightRatio": 0.5
+              }
+            }
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-setTextBlocks-missing-type",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setTextBlocks-missing-songFields",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "type": "orchestration.setTextBlocks",
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setTextBlocks-missing-blocks",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "type": "orchestration.setTextBlocks",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setTextBlocks-extra-unknown",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "type": "orchestration.setTextBlocks",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ],
+        "unknown": true
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setTextBlocks-extra-target",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "type": "orchestration.setTextBlocks",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ],
+        "target": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setTextBlocks-extra-analysisJobId",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "type": "orchestration.setTextBlocks",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ],
+        "analysisJobId": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setTextBlocks-extra-startUs",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "type": "orchestration.setTextBlocks",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ],
+        "startUs": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setTextBlocks-extra-endUs",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "type": "orchestration.setTextBlocks",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ],
+        "endUs": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-setTextBlocks-wrong-type",
+      "schema": "SetTextBlocksCommandDtoInput",
+      "value": {
+        "type": "Orchestration.setTextBlocks",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "blocks": [
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "parentId": null,
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
       "name": "editing-completion-setParagraphs",
       "schema": "SetOrchestrationParagraphsCommandDtoInput",
       "value": {
@@ -104237,6 +105349,193 @@
       "valid": false
     },
     {
+      "name": "editing-completion-stack-create",
+      "schema": "CreateOrchestrationNodeCommandDtoInput",
+      "value": {
+        "type": "orchestration.createNode",
+        "kind": "stack",
+        "parentId": null,
+        "name": "署名",
+        "slotCount": null
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-stack-clear",
+      "schema": "SetStackCommandDtoInput",
+      "value": {
+        "type": "orchestration.setStack",
+        "containerId": "group",
+        "stack": null
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-stack-negative",
+      "schema": "StackLayoutSpecDtoInput",
+      "value": {
+        "direction": "Vertical",
+        "mainAlign": "Start",
+        "crossAlign": "Center",
+        "gapPx": -1,
+        "paddingPx": 8
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-span-two-sources",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "value",
+        "fieldId": "title",
+        "style": [
+          {
+            "property": "typography.isBold",
+            "value": true
+          }
+        ],
+        "text": "歌名"
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-span-missing-source",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "x",
+        "style": []
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-span-newline",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "x",
+        "text": "a\nb",
+        "style": []
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-span-duplicate-style",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "value",
+        "fieldId": "title",
+        "style": [
+          {
+            "property": "typography.isBold",
+            "value": true
+          },
+          {
+            "property": "typography.isBold",
+            "value": true
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-span-wipe",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "value",
+        "fieldId": "title",
+        "style": [
+          {
+            "property": "wipe.featherRatio",
+            "value": 0.1
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-text-block-horizontal",
+      "schema": "SceneTextBlockDtoInput",
+      "value": {
+        "enabled": true,
+        "layout": {
+          "direction": "Horizontal",
+          "mainAlign": "Start",
+          "crossAlign": "Center",
+          "gapPx": 10,
+          "paddingPx": 8
+        },
+        "timing": {
+          "mode": "BeforeFirstVisible",
+          "startUs": "0",
+          "endUs": "0",
+          "startOffsetUs": "0",
+          "endOffsetUs": "-100000"
+        },
+        "rows": [
+          {
+            "id": "row",
+            "hideWhenEmpty": true,
+            "spaceAfterPx": 6,
+            "spans": [
+              {
+                "id": "value",
+                "fieldId": "title",
+                "style": [
+                  {
+                    "property": "typography.isBold",
+                    "value": true
+                  }
+                ]
+              }
+            ],
+            "style": []
+          }
+        ],
+        "style": [
+          {
+            "property": "typography.fontSizePx",
+            "value": 64
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-text-block-timing-min",
+      "schema": "TextBlockTimingDtoInput",
+      "value": {
+        "mode": "BeforeFirstVisible",
+        "startUs": "0",
+        "endUs": "0",
+        "startOffsetUs": "0",
+        "endOffsetUs": "-9223372036854775808"
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-text-block-timing-range",
+      "schema": "TextBlockTimingDtoInput",
+      "value": {
+        "mode": "BeforeFirstVisible",
+        "startUs": "0",
+        "endUs": "0",
+        "startOffsetUs": "0",
+        "endOffsetUs": "-9223372036854775809"
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-text-block-timing-numeric",
+      "schema": "TextBlockTimingDtoInput",
+      "value": {
+        "mode": "BeforeFirstVisible",
+        "startUs": "0",
+        "endUs": "0",
+        "startOffsetUs": "0",
+        "endOffsetUs": 1
+      },
+      "valid": false
+    },
+    {
       "name": "editing-completion-setParagraphs-clear",
       "schema": "SetOrchestrationParagraphsCommandDtoInput",
       "value": {
@@ -105705,6 +107004,68 @@
               "widthRatio": 1,
               "heightRatio": 1
             }
+          },
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            },
+            "textBlockRange": {
+              "startUs": "0",
+              "endUs": "1900000"
+            }
           }
         ],
         "programs": [
@@ -105779,7 +107140,32 @@
             }
           }
         ],
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "textBlockTimingDefaults": {
+          "beforeFirstVisible": {
+            "startUs": "0",
+            "endUs": "2000000"
+          },
+          "beforeFirstSung": {
+            "startUs": "0",
+            "endUs": "5000000"
+          },
+          "fullDuration": {
+            "startUs": "0",
+            "endUs": "60000000"
+          },
+          "afterLastSung": {
+            "startUs": "60000000",
+            "endUs": "60000000"
+          }
+        }
       },
       "valid": true
     },
@@ -105803,10 +107189,97 @@
               "widthRatio": 1,
               "heightRatio": 1
             }
+          },
+          {
+            "id": "node/intro",
+            "name": "片头信息",
+            "textBlock": {
+              "enabled": true,
+              "layout": {
+                "direction": "Vertical",
+                "mainAlign": "Start",
+                "crossAlign": "Center",
+                "gapPx": 10,
+                "paddingPx": 8
+              },
+              "timing": {
+                "mode": "BeforeFirstVisible",
+                "startUs": "0",
+                "endUs": "0",
+                "startOffsetUs": "0",
+                "endOffsetUs": "-100000"
+              },
+              "rows": [
+                {
+                  "id": "row",
+                  "hideWhenEmpty": true,
+                  "spaceAfterPx": 6,
+                  "spans": [
+                    {
+                      "id": "value",
+                      "fieldId": "title",
+                      "style": [
+                        {
+                          "property": "typography.isBold",
+                          "value": true
+                        }
+                      ]
+                    }
+                  ],
+                  "style": []
+                }
+              ],
+              "style": [
+                {
+                  "property": "typography.fontSizePx",
+                  "value": 64
+                }
+              ]
+            },
+            "placement": {
+              "x": 0.5,
+              "y": 0.35,
+              "anchor": "Center",
+              "rotationDegrees": 0,
+              "scale": 1
+            },
+            "referenceRect": {
+              "widthRatio": 0.8,
+              "heightRatio": 0.5
+            },
+            "textBlockRange": {
+              "startUs": "0",
+              "endUs": "1900000"
+            }
           }
         ],
         "programs": [],
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "songFields": [
+          {
+            "id": "title",
+            "name": "歌曲名称",
+            "value": "试唱"
+          }
+        ],
+        "textBlockTimingDefaults": {
+          "beforeFirstVisible": {
+            "startUs": "0",
+            "endUs": "2000000"
+          },
+          "beforeFirstSung": {
+            "startUs": "0",
+            "endUs": "5000000"
+          },
+          "fullDuration": {
+            "startUs": "0",
+            "endUs": "60000000"
+          },
+          "afterLastSung": {
+            "startUs": "60000000",
+            "endUs": "60000000"
+          }
+        }
       },
       "valid": true
     },
@@ -173652,5 +175125,5 @@
       }
     }
   ],
-  "contractVersion": "1.79.0"
+  "contractVersion": "1.80.0"
 }

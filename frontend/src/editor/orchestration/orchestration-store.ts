@@ -203,6 +203,7 @@ export class OrchestrationStore {
   private afterRead: { revision: Revision; run: (model: OrchestrationModel) => void } | undefined;
   private readonly randomId: () => string;
   private disposed = false;
+  private trackTextTimes = false;
   private lastCursor: EditorSession['navigationCursor'] | EditorSession['navigationRange'];
   /** 前奏被撤销后暂看目标句。只在同一份选区下恢复同一条前奏。 */
   private missingLeadIn: { id: string; lineIds: string[] } | undefined;
@@ -221,6 +222,14 @@ export class OrchestrationStore {
 
   get state(): OrchestrationState {
     return this.state$.get();
+  }
+
+  /** 歌词打轴可复用结构；进入编排页后，首句出现等动态时间必须跟随最新修订。 */
+  watchTextBlockTimes(): Unsubscribe {
+    this.trackTextTimes = true;
+    const { model, status, revision } = this.state;
+    if (model && status === 'ready' && model.revision !== revision) this.reload();
+    return () => { this.trackTextTimes = false; };
   }
 
   /** 只接收用户新选的歌词。片段、容器和前奏的关联句不作为新的选区。 */
@@ -756,12 +765,17 @@ export class OrchestrationStore {
       && this.state.status === 'ready' && source.revision === this.state.revision && source.revision === this.session.latestRevision;
   }
 
-  async setProperties(command: OrchestrationPropertiesCommand, source: OrchestrationState): Promise<OrchestrationResult> {
+  async setProperties(command: OrchestrationPropertiesCommand, source: OrchestrationState, selectId?: string): Promise<OrchestrationResult> {
     if (this.state.busy || !this.propertiesReady(source)) return 'failed';
-    return this.outcome(await this.structureCommand(command, {
+    const response = await this.structureCommand(command, {
       ...PROPERTY_OPTIONS,
       guard: expected => expected === source.revision && this.propertiesReady(source),
-    }));
+    });
+    if (response && selectId) {
+      if (response.changed) this.selectAfter(response.projectRevision, selectId);
+      else if (this.state.model?.byId.has(selectId)) this.select(selectId);
+    }
+    return this.outcome(response);
   }
 
   /** 读取失败后重试。 */
@@ -905,7 +919,7 @@ export class OrchestrationStore {
     const needsFollowUp = [this.follow, this.afterRead].some((pending) =>
       pending && !isNewerRevision(pending.revision, revision) && isNewerRevision(pending.revision, model?.revision));
     if (this.state.revision !== revision) {
-      if (status === 'ready' && model && !needsFollowUp && this.session.hasOnlyTimingChanges(model.revision, revision)) {
+      if (status === 'ready' && model && !needsFollowUp && !this.trackTextTimes && this.session.hasOnlyTimingChanges(model.revision, revision)) {
         this.patch({ revision });
       } else {
         void this.read(revision);

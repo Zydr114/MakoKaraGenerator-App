@@ -21,7 +21,7 @@ public sealed partial class ProjectSession
             var presentation = project.LyricPresentation.WithDefaultPrograms(project.Lyrics);
             ReadModelBudget budget = new();
             budget.Text(ProjectSessionId, revision);
-            ProjectOrchestrationNodeDto[] nodes = [.. presentation.Nodes.Select(node => ProjectNode(node, budget))];
+            ProjectOrchestrationNodeDto[] nodes = [.. presentation.Nodes.Select(node => ProjectNode(node, budget, project, presentation))];
             ProjectOrchestrationProgramDto[] programs = [.. presentation.Programs.Select(program =>
             {
                 string? recognized = BasicLayoutOperation.Recognize(presentation, program.DefaultContainerId)?.ToString();
@@ -35,10 +35,24 @@ public sealed partial class ProjectSession
                     ProjectParagraphs(program.Paragraphs));
             })];
             budget.Item();
-            return BoundedReadModel(new ProjectOrchestrationResponse(ProjectSessionId, revision, nodes, programs));
+            budget.Item(presentation.SongFields.Length);
+            SongFieldDto[] fields = [.. presentation.SongFields.Select(field =>
+            {
+                budget.Text(field.Id, field.Name, field.Value);
+                return new SongFieldDto(field.Id, field.Name, field.Value);
+            })];
+            TextBlockRangeDto Range(TextBlockTimeMode mode)
+            {
+                var range = TextBlockResolver.ResolveBaseTime(new() { Mode = mode }, project.Lyrics, presentation, project.Composition, AudioDurationUs);
+                return new(Us(range.StartUs), Us(range.EndUs), range.Warning);
+            }
+            return BoundedReadModel(new ProjectOrchestrationResponse(ProjectSessionId, revision, nodes, programs, fields,
+                new(Range(TextBlockTimeMode.BeforeFirstVisible), Range(TextBlockTimeMode.BeforeFirstSung),
+                    Range(TextBlockTimeMode.FullDuration), Range(TextBlockTimeMode.AfterLastSung))));
     }
 
-    private static ProjectOrchestrationNodeDto ProjectNode(SceneContainerDefinition node, ReadModelBudget budget)
+    private ProjectOrchestrationNodeDto ProjectNode(SceneContainerDefinition node, ReadModelBudget budget,
+        Project project, LyricPresentationDefinition presentation)
     {
         budget.Item(); budget.Text(node.Id, node.Name, node.ParentId);
         ProjectOrchestrationLayoutDto? layout = null;
@@ -52,10 +66,13 @@ public sealed partial class ProjectSession
             }
             layout = new(value.Kind.ToString(), value.DefaultPlacement is null ? null : Placement(value.DefaultPlacement),
                 new(value.SafeArea.Left, value.SafeArea.Top, value.SafeArea.Right, value.SafeArea.Bottom), value.MaxWidthRatio,
-                value.SlotIds.ToArray(), value.SlotAnimation is null ? null : ProjectSlotAnimation(value.SlotAnimation));
+                value.SlotIds.ToArray(), value.SlotAnimation is null ? null : ProjectSlotAnimation(value.SlotAnimation),
+                value.Stack is null ? null : ProjectStack(value.Stack));
         }
         return new(node.Id, node.Name, node.ParentId, Placement(node.Placement),
-            new(node.ReferenceRect.WidthRatio, node.ReferenceRect.HeightRatio), layout);
+            new(node.ReferenceRect.WidthRatio, node.ReferenceRect.HeightRatio), layout,
+            node.TextBlock is null ? null : ProjectTextBlock(node.TextBlock, budget),
+            node.TextBlock is null ? null : BlockRange(node.TextBlock.Timing, project, presentation));
     }
 
     private static ProjectOrchestrationLeadInDto ProjectLeadIn(Project project, LyricDisplayProgram program, LyricLeadIn cue, ReadModelBudget budget)

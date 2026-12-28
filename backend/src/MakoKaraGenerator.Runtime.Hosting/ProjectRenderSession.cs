@@ -718,7 +718,11 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             return null;
 
         SceneFrame sampled = LyricSceneSampler.SampleFrame(snapshot, request.TimeUs, request.CancellationToken);
+        var blocks = TextBlockSchedule.For(snapshot);
         emptyScene = sampled.Lines.IsEmpty && sampled.LeadIns.IsEmpty && sampled.TextMarks.IsEmpty;
+        if (emptyScene)
+            foreach (var block in blocks)
+                if (block.Range.IsVisible(request.TimeUs)) { emptyScene = false; break; }
         if (!canDeduplicate)
             return null;
 
@@ -728,6 +732,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             .Append('|').Append(target.PixelWidth).Append('x').Append(target.PixelHeight)
             .Append('|').Append((int)request.Quality)
             .Append('|').Append(sampled.Lines.Length).Append('|').Append(sampled.LeadIns.Length).Append('|').Append(sampled.TextMarks.Length);
+        // 缓存随工程快照更换而清空，固定块序号即可区分片头、角标、片尾等独立可见组合。
+        for (int i = 0; i < blocks.Length; i++)
+            if (blocks[i].Range.IsVisible(request.TimeUs)) sb.Append(";TB:").Append(i);
         foreach (var line in sampled.Lines)
         {
             // 按真实排版宽度与扫字羽化/高亮峰宽精确判定当前是否处于不夹值扫字过渡带内，避免长延音/窄字/宽羽化误复用冻结画面。

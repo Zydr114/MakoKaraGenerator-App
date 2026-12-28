@@ -92,6 +92,15 @@ function inkOwner(e: SceneMeasurementElement, byId: ReadonlyMap<string, SceneMea
   return undefined;
 }
 
+/** 文本块的墨迹直接归属于节点，覆盖歌词时优先选中画面最上层的块。 */
+export function hitTextBlock(measurement: SceneMeasurement, model: OrchestrationModel, point: GeometryPoint): string | undefined {
+  for (let i = measurement.elements.length - 1; i >= 0; i--) {
+    const e = measurement.elements[i]!;
+    if (e.visible && model.byId.get(e.id)?.textBlock?.enabled && quads(e.worldCorners).some(q => pointInQuad(point, q))) return e.id;
+  }
+  return undefined;
+}
+
 /**
  * 在画布上点一下选中哪个节点（W4 设计 §13.7）：
  * 1. 命中句子、注音或标记的墨迹：句子和注音选它所在的容器或槽位，标记选它自己（后画的在上面，先查）；
@@ -100,6 +109,8 @@ function inkOwner(e: SceneMeasurementElement, byId: ReadonlyMap<string, SceneMea
  * 只考虑结构里有的节点。
  */
 export function hitNode(measurement: SceneMeasurement, model: OrchestrationModel, point: GeometryPoint): string | undefined {
+  const block = hitTextBlock(measurement, model, point);
+  if (block) return block;
   const byId = new Map(measurement.elements.map((e) => [e.id, e]));
   for (let i = measurement.elements.length - 1; i >= 0; i--) {
     const e = measurement.elements[i]!;
@@ -110,6 +121,7 @@ export function hitNode(measurement: SceneMeasurement, model: OrchestrationModel
   let best: { id: string; area: number } | undefined;
   for (const e of measurement.elements) {
     if (!FRAME_KINDS.has(e.kind) || !model.byId.has(e.id)) continue;
+    if (model.byId.get(e.id)?.textBlock && !e.visible) continue;
     const frame = frameOf(e);
     if (!frame || coversCanvas(frame, measurement.canvasWidth, measurement.canvasHeight) || !pointInQuad(point, frame)) continue;
     const area = quadArea(frame);
@@ -208,7 +220,7 @@ export function overlayShapes(measurement: SceneMeasurement, model: Orchestratio
       const frame = frameOf(e);
       if (frame) frames.push({ id: e.id, quad: frame });
     }
-    if (hasInk(e)) for (const quad of quads(e.worldCorners)) inks.push({ id: e.id, quad });
+    if (hasInk(e) || (e.visible && model.byId.get(e.id)?.textBlock)) for (const quad of quads(e.worldCorners)) inks.push({ id: e.id, quad });
   }
   const line = focus ? lineElement(measurement, model, focus) : undefined;
   if (line && hasInk(line)) return { frames, inks, selectedInks: quads(line.worldCorners), line: true };

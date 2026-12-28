@@ -93,7 +93,7 @@ flowchart TB
 
 | 目录 | 核心文件示例 | 职责说明 |
 | --- | --- | --- |
-| `src/protocol/` | `common.ts`、`int64.ts`、`client.ts`、`project.ts`、`editing.ts`、`style.ts`、`style-expressions.ts`、`orchestration.ts`、`preview.ts`、`gpu-preview.ts`、`render-jobs.ts`、`audio-matrix.ts`、`author*.ts`、`templates.ts` | 手写 TypeScript 协议类型与 Int64 字符串/序列工具，覆盖 116 条路由与 104 种工程命令 |
+| `src/protocol/` | `common.ts`、`int64.ts`、`client.ts`、`project.ts`、`editing.ts`、`style.ts`、`style-expressions.ts`、`orchestration.ts`、`preview.ts`、`gpu-preview.ts`、`render-jobs.ts`、`audio-matrix.ts`、`author*.ts`、`templates.ts` | 手写 TypeScript 协议类型与 Int64 字符串/序列工具，覆盖 116 条路由与 108 种工程命令 |
 | `src/client/` | `mako-client.ts`、`session.ts`、`transport.ts`、`command-queue.ts`、`event-stream.ts`、`sse-parser.ts`、`job-watcher.ts`、`clock.ts`、`bootstrap.ts`、`observable.ts`、`retry.ts` | 完整后端通信 SDK：认证/续期/重启检测、服务端时钟同步、FIFO 命令队列、SSE 流解析与重连、异步任务监视、轻量响应式原语 |
 | `src/editor/session/` | `editor-session.ts`、`project-files.ts`、`project-media.ts` | 工程级会话状态机、修订刷新与本地/桌面文件打开保存桥接 |
 | `src/editor/model/` | `lyrics.ts`、`time.ts`、`timeline*.ts`、`orchestration*.ts`、`style-*.ts`、`performers.ts`、`export-readiness.ts`、`render-device.ts` | 50+ 纯 TS 领域计算与视图模型转换模块（零外部依赖） |

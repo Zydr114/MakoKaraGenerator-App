@@ -35,7 +35,7 @@ public sealed class LeadInPersistenceTests
         Assert.True(LeadInEditor.TrySetLeadIn(project, program.Id, cue, out project, out report), report.ToSummary());
         ProjectStore.Save(project, directory.Path);
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(directory.Path, ProjectJson.ProjectFileName)))!;
-        Assert.Equal(40, json["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(41, json["schemaVersion"]!.GetValue<int>());
         var saved = json["lyricPresentation"]!["programs"]![0]!;
         Assert.Equal("CustomSvg", saved["leadInStyle"]!["shape"]!["kind"]!.GetValue<string>());
         Assert.Null(saved["leadIns"]![0]!["styleOverride"]);

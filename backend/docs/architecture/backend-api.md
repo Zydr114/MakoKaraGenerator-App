@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.126.0／HTTP协议1／合同1.79.0**（116 个路径、131 个显式方法、767 个 schemas、106 种具名工程命令）。核心持久格式为工程 Schema **40**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.126.0／HTTP协议1／合同1.80.0**（116 个路径、131 个显式方法、785 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **41**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.79.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.80.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -258,7 +258,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 
 领域 no-op 仍返回 200 且 `changed:false`，不改修订／dirty／redo，不产生本操作 `project.changed` 事件；未知命令返回 422 `commandNotSupported`，旧修订返回 409 `revisionConflict`，非法 JSON／字段返回 400，目标／规则拒绝返回 422 `commandRejected`。
 
-当前 **106 种具名命令**完整清单与必填字段见 [冻结清单 §当前工程命令](../../web/api-index.md#当前工程命令)，涵盖：
+当前 **108 种具名命令**完整清单与必填字段见 [冻结清单 §当前工程命令](../../web/api-index.md#当前工程命令)，涵盖：
 
 - 历史与基础：`history.undo`、`history.redo`、`project.rename`、`project.applyEdits`、`audio.analysis.apply`、`audio.analysis.clear`、`audio.replaceAsset`、`audio.clear`；
 - 打轴与歌词结构：§6.5～§6.9、§18.1 及连打/断合行/非破坏性注音与全文快编命令（`lyrics.strikeBeat`、`lyrics.closeBeat`、`lyrics.togglePhraseEndHint`、`lyrics.splitLine`、`lyrics.mergeLines`、`lyrics.setRubySegments`、`lyrics.applyTextDiff`、`lyrics.clearLineTiming`、`lyrics.clearBranchTiming`）；
@@ -401,7 +401,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 
 | 路由 | 除 metadata 外的正文样例 | 语义 |
 |---|---|---|
-| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 40/22 与资源闭包并准备受管理音频后发布新会话 |
+| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 41/22 与资源闭包并准备受管理音频后发布新会话 |
 | `POST /api/v1/project-sessions/recover-jobs` | `{"recoveryId":"<实际候选ID>"}` | 从服务发现的自动保存恢复候选打开工程，不接受任意路径 |
 | `POST /api/v1/project-sessions/{id}/save-jobs` | `{"expectedRevision":"1","targetHandleId":"handle-D"}` | 捕获精确修订保存；已有路径可省略 `targetHandleId`，新工程必须提供可写句柄 |
 | `POST /api/v1/project-sessions/{id}/close` | `{"expectedRevision":"1","policy":"requireClean","activeJobs":"reject"}` | `policy`: `requireClean/save/discard`；`activeJobs`: `reject/wait/cancelAndWait` |
@@ -663,6 +663,19 @@ Host 将固定效果包的个人模板库和组件库分别保存在 `state/libr
 
 `orchestration.setLayoutDefaultPlacement` 显式提供 `containerId` 与 `placement`（完整 `{x,y,anchor,rotationDegrees,scale}` 或 `null` 清除），成功返回 `layoutResult`。
 
+<a id="song-text-stack"></a>
+### 13.12.1 歌曲信息、独立文本块及堆叠组（1.80.0）
+
+`GET orchestration` 总是返回 `songFields` 和 `textBlockTimingDefaults`。字段包括稳定的 `id`、显示名 `name` 与单行 `value`。字段名和值可以修改。内置和自定义字段共享最多 256 个名额，标识和名称最多 128 个 UTF-16 单元，值最多 4096 个单元。歌曲信息仅由用户手填。
+
+- `orchestration.setTextBlocks` 一次替换歌曲字段表并新增或更新 `blocks` 列出的文本节点。未列出的节点保持不变。字段表和文本块共同校验、撤销、重做。传空 `blocks` 可单独改字段。删除仍有引用的字段会拒绝整个命令。删除块使用 `orchestration.removeNode`。
+- 每项提供 `id/name/parentId/placement/referenceRect/textBlock`。新增标识用 `node/` 后接 ASCII 字母、数字、下划线或短横线，整体不超过 128 个单元。父节点是普通组、堆叠组或画布（显式 null）。文本块为叶子节点，无歌词分支或独立词时间。读模型的 `textBlockRange` 是按当前修订解析出的半开区间。
+- `timing.mode` 可选 `BeforeFirstVisible`、`BeforeFirstSung`、`FullDuration`、`AfterLastSung`、`Custom`，分别对应首句实际出现前、首句起唱前、全片、末句结束后和自定义区间。`startUs/endUs` 是必填非负 Int64 微秒字符串，仅自定义时生效。`startOffsetUs/endOffsetUs` 是必填有符号微秒字符串，作用于两端并裁切到成片范围。没有可用时间时 `warning` 说明原因，内容保留，画面不显示。`textBlockTimingDefaults` 提供四种非自定义模式的原始基准，尚未叠加偏移或裁切。基准仅在数据缺失时带有诊断。编排与字幕预览优先使用输出时长。尚未设置时临时采用已准备的音频时长，不写入工程，也不改变导出校验。
+- 块含 `enabled/timing/layout/rows/style`，最多 256 行。行含 `id/hideWhenEmpty/spaceAfterPx/spans/style`，最多 128 个片段。片段使用 `id/style` 加 `text` 或 `fieldId` 二选一。行和片段标识在同一父项内唯一。固定文字最多 4096 个 UTF-16 单元，单块引用展开后最多 65536 个单元。当所引用字段全为空时，`hideWhenEmpty` 可以连同标签隐藏整行。
+- 块、行和片段的 `style` 按层继承，空数组表示本层无覆写。仅支持 `typography.*`、`unsung.fill`、`unsung.strokes`、`unsung.shadow`、`unsung.glow`、`opacity`，每项只出现一次。阴影和辉光按完整对象或 null 读写。只使用静态材质，不接受表达式、包材质与扫色属性。
+- `orchestration.setStack` 传 `containerId` 和 `stack`，可为普通组或堆叠组设置排列方式。显式 null 恢复普通组。`orchestration.createNode` 使用 `kind: "stack"` 直接新建堆叠组。组内按现有子节点顺序排列固定参考框，保留歌词调度。主轴方向 `Vertical/Horizontal`，主轴与交叉轴各自接受 `Start/Center/End`。间距、内边距和行后间距为 0 到 65536 逻辑像素。块内 `layout` 使用同一格式，方向固定为纵向。
+- 两个新命令均返回 `propertiesResult`。普通组与文本块的几何仍走已有接口。完整读模型和树预算与 §13.17 相同。
+
 <a id="g21b-orchestration-properties-0910"></a>
 ### 13.13 G21-B 有限几何、布局与槽位调度属性
 
@@ -708,7 +721,7 @@ Schema v36 起前奏为程序内联模型，不再使用独立倒计时容器或
 <a id="g20b-node-creation-0930"></a>
 ### 13.17 G20-B 有限节点创建与子树复制
 
-- `orchestration.createNode`：显式 `kind`（`group`/`auto`/`slotSequence`）、`parentId`（`null` 为根层，否则为已有普通组）、`name`（可 `null`，≤256 UTF-16 units）与 `slotCount`（`group`/`auto` 为 `null`，`slotSequence` 为 1..64 整数）。
+- `orchestration.createNode`：显式 `kind`（`group`/`auto`/`stack`/`slotSequence`）、`parentId`（`null` 为根层，否则为已有普通组或堆叠组）、`name`（可 `null`，≤256 UTF-16 units）与 `slotCount`（`group`/`auto`/`stack` 为 `null`，`slotSequence` 为 1..64 整数）。
 - `orchestration.copySubtree`：显式 `nodeId` 与 `name`（`null` 清除副本根名），同父完整复制子树（最多 128 节点），不复制歌词或程序/片段/前奏/预设绑定。
 
 成功 `structureResult` 返回 `createdNodeIds`（新根第一，其余按候选新增顺序）。树上限 2000 节点／深度 64／验证输入 20,000 项／累计字符 1 MiB，完整编排读模型 1 MiB / 20,000 项。
@@ -851,7 +864,7 @@ Kestrel 限制：配置单资源大小时请求 body 最多该配置＋64 KiB，
 <a id="ruby-style-01150"></a>
 ## Ruby 大小与距离
 
-静态样式包含 `ruby.relativeScale`（有限正数）与 `ruby.gapPx`（有限非负数），支持 `project/branch/node/clip/line/token` 继承、模板定义与预设应用；标记外观不含这两项。局部 `styles.patch` 传显式 `null` 表示遮蔽上层、使用歌词自身原始参数，`styles.restore` 移除本层覆写恢复继承。工程／歌词／模板当前 Schema 为 **38 / 22 / 11**，不兼容版本按严格拒绝处理。
+静态样式包含 `ruby.relativeScale`（有限正数）与 `ruby.gapPx`（有限非负数），支持 `project/branch/node/clip/line/token` 继承、模板定义与预设应用；标记外观不含这两项。局部 `styles.patch` 传显式 `null` 表示遮蔽上层、使用歌词自身原始参数，`styles.restore` 移除本层覆写恢复继承。工程／歌词／模板当前 Schema 为 **41 / 22 / 11**，不兼容版本按严格拒绝处理。
 
 <a id="preview-transport-01160"></a>
 ## 桌面连续预览多设备与传输协商

@@ -16,7 +16,9 @@ public static class SceneContainerGeometryResolver
     public static IReadOnlyDictionary<string, SceneContainerGeometry> Resolve(SceneDefinition definition, Composition composition)
         => SceneTreeGeometryResolver.Resolve(definition.Elements.Where(node => node.Kind == SceneElementKind.Group)
             .Select(node => new SceneContainerDefinition { Id = node.Id, ParentId = node.ParentId,
-                Placement = node.Placement!, ReferenceRect = node.ReferenceRect }), composition.CanvasWidth, composition.CanvasHeight)
+                Placement = node.Placement!, ReferenceRect = node.ReferenceRect,
+                Layout = node.Stack is null ? null : new() { Kind = LyricContainerLayoutKind.Stack, Stack = node.Stack },
+            }), composition.CanvasWidth, composition.CanvasHeight)
             .ToDictionary(pair => pair.Key, pair => new SceneContainerGeometry(pair.Value.Width, pair.Value.Height,
                 pair.Value.WorldMatrix, pair.Value.Pivot), StringComparer.Ordinal);
 }

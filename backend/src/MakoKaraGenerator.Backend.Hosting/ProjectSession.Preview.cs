@@ -13,6 +13,15 @@ public sealed record BackendPreviewInputCaptureResult(BackendPreviewPinnedInput?
 
 public sealed partial class ProjectSession
 {
+    private ProjectSnapshot CapturePreviewSnapshot(Project project)
+    {
+        var snapshot = ProjectSnapshot.FromProject(project);
+        return project.Composition.OutputDurationUs is null && AudioDurationUs > 0
+            && project.LyricPresentation.Nodes.Any(node => node.TextBlock is not null)
+            ? snapshot with { TextBlockPreviewAudioDurationUs = AudioDurationUs }
+            : snapshot;
+    }
+
     /// <summary>在工程唯一写者闸门内核对来源修订并捕获不可变快照，不暴露工作区。资源回调仅可同步取得引用，不得重入 Writer 或执行编码/Worker 操作。</summary>
     public Task<BackendPreviewInputCaptureResult> CapturePreviewInputAsync(string clientId,
         string expectedProjectRevision, IRenderFrameSessionFactory factory, CancellationToken cancellationToken = default) =>
@@ -53,7 +62,7 @@ public sealed partial class ProjectSession
                 prior.Composition.BackgroundColor != project.Composition.BackgroundColor &&
                 prior with { Composition = prior.Composition with { BackgroundColor = project.Composition.BackgroundColor } } == project;
             ProjectSnapshot snapshot = recolor ? previewBasis!.Snapshot with { Composition = project.Composition }
-                : ProjectSnapshot.FromProject(project);
+                : CapturePreviewSnapshot(project);
             IRenderFrameSessionFactory capturedFactory = captureResourceFactory?.Invoke(AudioAssetId) ?? factory;
             var lease = captureRuntimeSource ? AcquireProjectRuntimeInput(snapshot) : null;
             if (lease != null && recolor) lease.PreviewBasis = previewBasis!.PreparedInput;
@@ -117,7 +126,7 @@ public sealed partial class ProjectSession
             try { ValidatePresetApplicationsProjection(prepared.Result.Project, revision); }
             catch (ReadModelBudgetExceededException)
             { return new(null, new(BackendErrorCode.ResourceTooLarge, "完整候选预设读投影超过预算。", "targets")); }
-            ProjectSnapshot snapshot = ProjectSnapshot.FromProject(prepared.Result.Project);
+            ProjectSnapshot snapshot = CapturePreviewSnapshot(prepared.Result.Project);
             IRenderFrameSessionFactory capturedFactory = captureResourceFactory?.Invoke(AudioAssetId) ?? factory;
             return new(new(new("presetCandidate", ProjectSessionId, revision), snapshot, capturedFactory) { CapturedProjectSession = this }, null,
                 RuntimeInput: AcquireProjectRuntimeInput(snapshot));

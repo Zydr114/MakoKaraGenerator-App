@@ -167,7 +167,7 @@ public sealed partial class ProjectSession
             new(style.Ruby.RelativeScale, style.Ruby.GapPx));
     }
     // 本层原始存在的成员：整体关闭、跟随与整表按整体项报告，非空的部分阴影／辉光／高亮按实际存在的分量展开。
-    private static StyleChangeDto[] ProjectLocalStyle(LyricStyleOverride? own, ReadModelBudget budget)
+    private static StyleChangeDto[] ProjectLocalStyle(LyricStyleOverride? own, ReadModelBudget budget, bool wholeEffects = false)
     {
         if (own is null) return [];
         var values = new List<StyleChangeDto>();
@@ -197,11 +197,15 @@ public sealed partial class ProjectSession
             if (unsung.Shadow.IsSet)
             {
                 if (unsung.Shadow.Value is not { } shadow) values.Add(new StyleUnsungShadowChangeDto(null));
+                else if (wholeEffects) values.Add(new StyleUnsungShadowChangeDto(ProjectShadow(
+                    LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: own).Style.Unsung.Shadow, budget)));
                 else AddShadowLeaves(values, shadow, sung: false, budget);
             }
             if (unsung.Glow.IsSet)
             {
                 if (unsung.Glow.Value is not { } glow) values.Add(new StyleUnsungGlowChangeDto(null));
+                else if (wholeEffects) values.Add(new StyleUnsungGlowChangeDto(ProjectGlow(
+                    LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: own).Style.Unsung.Glow)));
                 else AddGlowLeaves(values, glow, sung: false);
             }
         }

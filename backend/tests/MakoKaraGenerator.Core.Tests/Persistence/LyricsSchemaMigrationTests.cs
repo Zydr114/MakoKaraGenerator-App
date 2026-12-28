@@ -119,7 +119,7 @@ public sealed class LyricsSchemaMigrationTests : IDisposable
             ["audioAnalysis"] = JsonNode.Parse("{\"state\":\"noAudio\"}"),
             ["effects"] = JsonNode.Parse(ProjectEffectsJson.Encode(ProjectEffects.Empty)),
             ["presetApplications"] = JsonNode.Parse($"{{\"contractVersion\":1,\"templateSchemaVersion\":{StyleTemplateLibrary.CurrentSchemaVersion},\"items\":[]}}"),
-            ["lyricPresentation"] = new JsonObject { ["nodes"] = new JsonArray(), ["programs"] = new JsonArray(), ["lineOverrides"] = new JsonArray() },
+            ["lyricPresentation"] = new JsonObject { ["nodes"] = new JsonArray(), ["programs"] = new JsonArray(), ["songFields"] = new JsonArray(), ["lineOverrides"] = new JsonArray() },
         };
 
         _directory.WriteFile(ProjectJson.ProjectFileName, project.ToJsonString(ProjectJson.Options));

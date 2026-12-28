@@ -18,7 +18,17 @@ def cases():
     override["placement"]["position"] = "AboveStart"
     cue_fields = dict(branchId="branch", leadInId="cue", name=None, targetLineId="line", durationUs="3000000",
                       enabled=True, styleOverride=None)
+    stack = dict(direction="Vertical", mainAlign="Start", crossAlign="Center", gapPx=10, paddingPx=8)
+    song_field = dict(id="title", name="歌曲名称", value="试唱")
+    timing = dict(mode="BeforeFirstVisible", startUs="0", endUs="0", startOffsetUs="0", endOffsetUs="-100000")
+    span = dict(id="value", fieldId="title", style=[dict(property="typography.isBold", value=True)])
+    row = dict(id="row", hideWhenEmpty=True, spaceAfterPx=6, spans=[span], style=[])
+    block = dict(enabled=True, layout=stack, timing=timing, rows=[row], style=[dict(property="typography.fontSizePx", value=64)])
+    edit = dict(id="node/intro", name="片头信息", parentId=None, textBlock=block,
+                placement=dict(x=.5, y=.35, anchor="Center", rotationDegrees=0, scale=1), referenceRect=dict(widthRatio=.8, heightRatio=.5))
     commands = [
+        ("SetStackCommandDtoInput", dict(type="orchestration.setStack", containerId="group", stack=stack)),
+        ("SetTextBlocksCommandDtoInput", dict(type="orchestration.setTextBlocks", songFields=[song_field], blocks=[edit])),
         ("SetOrchestrationParagraphsCommandDtoInput", dict(type="orchestration.setParagraphs", branchId="branch", paragraphs=paragraphs)),
         ("SetOrchestrationLayoutKindCommandDtoInput", dict(type="orchestration.setLayoutKind", containerId="container", kind="Auto", slotIds=[], newSlotCount=0)),
         ("SetLeadInGenerationCommandDtoInput", dict(type="orchestration.setLeadInGeneration", branchId="branch", settings=settings)),
@@ -47,6 +57,18 @@ def cases():
                 limit = 4096 if field == "leadInId" and operation != "createLeadIn" else 128
                 for suffix, bad in (("blank", " \t"), ("long", "x" * (limit + 1)), ("null", None), ("number", 1)):
                     add(operation + "-" + field + "-" + suffix, schema, {**value, field: bad}, False)
+    add("stack-create", "CreateOrchestrationNodeCommandDtoInput", dict(type="orchestration.createNode", kind="stack", parentId=None, name="署名", slotCount=None))
+    add("stack-clear", "SetStackCommandDtoInput", dict(type="orchestration.setStack", containerId="group", stack=None))
+    add("stack-negative", "StackLayoutSpecDtoInput", dict(stack, gapPx=-1), False)
+    add("span-two-sources", "TextBlockSpanDtoInput", dict(span, text="歌名"), False)
+    add("span-missing-source", "TextBlockSpanDtoInput", dict(id="x", style=[]), False)
+    add("span-newline", "TextBlockSpanDtoInput", dict(id="x", text="a\nb", style=[]), False)
+    add("span-duplicate-style", "TextBlockSpanDtoInput", dict(span, style=span["style"] * 2), False)
+    add("span-wipe", "TextBlockSpanDtoInput", dict(span, style=[dict(property="wipe.featherRatio", value=.1)]), False)
+    add("text-block-horizontal", "SceneTextBlockDtoInput", dict(block, layout=dict(stack, direction="Horizontal")), False)
+    add("text-block-timing-min", "TextBlockTimingDtoInput", dict(timing, endOffsetUs="-9223372036854775808"))
+    add("text-block-timing-range", "TextBlockTimingDtoInput", dict(timing, endOffsetUs="-9223372036854775809"), False)
+    add("text-block-timing-numeric", "TextBlockTimingDtoInput", dict(timing, endOffsetUs=1), False)
     paragraph_schema, paragraph_command = by_op["setParagraphs"]
     add("setParagraphs-clear", paragraph_schema, dict(paragraph_command, paragraphs=None))
     add("setParagraphs-leading-zeros", paragraph_schema,
@@ -148,7 +170,12 @@ def cases():
                    clips=[], leadIns=[cue], leadInGeneration=None, leadInStyle=volume_bars_style(), paragraphs=paragraphs)
     node = dict(id="root", placement=dict(x=-2, y=3, anchor="RightCenter", rotationDegrees=-45, scale=1.5),
                 referenceRect=dict(widthRatio=1, heightRatio=1))
-    orchestration = dict(projectSessionId="session", projectRevision="0", nodes=[node], programs=[program], protocolVersion="1")
+    defaults = dict(beforeFirstVisible=dict(startUs="0", endUs="2000000"), beforeFirstSung=dict(startUs="0", endUs="5000000"),
+                    fullDuration=dict(startUs="0", endUs="60000000"), afterLastSung=dict(startUs="60000000", endUs="60000000"))
+    caption = {name: value for name, value in edit.items() if value is not None}
+    caption["textBlockRange"] = dict(startUs="0", endUs="1900000")
+    orchestration = dict(projectSessionId="session", projectRevision="0", nodes=[node, caption], programs=[program],
+                         protocolVersion="1", songFields=[song_field], textBlockTimingDefaults=defaults)
     add("orchestration-projection", "ProjectOrchestrationResponse", orchestration)
     add("orchestration-empty", "ProjectOrchestrationResponse", {**orchestration, "programs": []})
     add("program-null-style", "ProjectOrchestrationProgramDto", {**program, "leadInStyle": None})

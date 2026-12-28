@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, OrchestrationNode, OrchestrationProgram, ProjectCommandType } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
+import type { TemplateLibraryStore } from '../library/template-library-store';
+import { LazyDialogBoundary, retryableLazy } from '../shell/LazyBoundary';
 import { Transport } from '../audio/Transport';
 import { compressNumbers } from '../model/appearance-targets';
 import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
@@ -12,6 +14,8 @@ import {
   clipTimeSpan,
   containersOf,
   defaultFor,
+  isPlainGroup,
+  isProgramRoot,
   lineRange,
   lineRangeText,
   NODE_KIND_TEXT,
@@ -41,18 +45,22 @@ import { WorkLayout } from '../workspace/WorkLayout';
 import { isEditing } from '../ui/is-editing';
 import { Group, InspectorHead, Note, Row, ToolButton } from '../workspace/panel';
 import type { OrchestrationState, OrchestrationStore } from './orchestration-store';
-import { clipBands, clipColors } from './clip-bands';
+import { clipBands, clipColors, textBlockBand } from './clip-bands';
 import { ClipMemberButtons, ClipMembersDialog, SplitClipDialog, type ClipMemberActions } from './ClipMemberViews';
 import { AddLeadInDialog, GenerateLeadInsDialog, LeadInInspector, ProgramLeadInInspector, type LeadInActions } from './LeadInViews';
 import { LineInspector, LinesSummary, type LineActions } from './LineInspector';
 import { NewClipDialog } from './NewClipDialog';
 import { QuickLayoutDialog } from './QuickLayoutDialog';
 import { AnimationPolicyField, GeometrySection, LayoutSection, ParagraphFields, SlotAnimationSection, type PropertyActions } from './PropertySections';
+import { StackSection } from './StackSection';
+import { TextBlockSection } from './TextBlockSection';
 import { SceneCanvas, type FocusedLine } from './SceneCanvas';
 import { MoveNodeDialog, NewNodeDialog } from './StructureDialogs';
 import { ALL_BLOCKED, AssignmentSection, nodeBlocks, StructurePane, type ClipActions, type StructureActions } from './StructurePane';
 import { NO_PROGRAM } from './parts';
 import '../theme/orchestration.css';
+
+const LazyTextBlocksDialog = retryableLazy(() => import('../text-blocks/TextBlocksDialog').then(m => ({ default: m.TextBlocksDialog })));
 
 const CLIP_COMMANDS = ['orchestration.createClip', 'orchestration.renameClip', 'orchestration.setClipContainer', 'orchestration.deleteClip'] as const;
 const CLIP_MEMBER_COMMANDS = ['orchestration.setClipMembers', 'orchestration.splitClip', 'orchestration.mergeClips'] as const;
@@ -86,6 +94,7 @@ const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· �
 export function OrchestrationPage(props: {
   session: EditorSession;
   store: OrchestrationStore;
+  library: TemplateLibraryStore;
   audio: AudioController | null;
   onUndo: () => void;
   onRedo: () => void;
@@ -104,6 +113,7 @@ export function OrchestrationPage(props: {
   const branchNameOf = useCallback((id: string) => branches.find((b) => b.id === id)?.name || undefined, [branches]);
 
   // 仅在进入页面时跟随新选中的字或句，保留编排自己的多选和结构目标。
+  useEffect(() => store.watchTextBlockTimes(), [store]);
   useEffect(() => store.followCurrentLine(), [store]);
   const lines = useMemo(() => state.linesByBranch[view.branchId] ?? [], [state.linesByBranch, view.branchId]);
   const program = view.model?.programByBranch.get(view.branchId);
@@ -113,12 +123,16 @@ export function OrchestrationPage(props: {
   const anchor = useMemo(() => (view.lineAnchor ? { lineId: view.lineAnchor } : undefined), [view.lineAnchor]);
   const colors = useMemo(() => (view.model && program ? clipColors(view.model, program) : new Map<string, number>()), [view.model, program]);
   const leadIns = useMemo(() => leadInsOf(program, lines), [program, lines]);
+  const textBand = useMemo(() => view.selectedId && !view.lineFocus && !view.selectedLeadInId && !view.leadInStyleFocus && !view.selectedClipId
+    ? textBlockBand(view.model?.byId.get(view.selectedId)) : undefined,
+  [view.model, view.selectedId, view.lineFocus, view.selectedLeadInId, view.leadInStyleFocus, view.selectedClipId]);
   const tracks = useMemo(
     (): TimelineTrack[] => [
       { id: 'clips', empty: '没有片段', bands: clipBands(clips, lines, colors, new Set(view.selectedClipId ? [view.selectedClipId] : [])) },
       { id: 'leadIns', empty: '没有前奏提示', bands: leadInBands(leadIns, view.selectedLeadInId) },
+      ...(textBand ? [{ id: 'text', empty: '', bands: [textBand] }] : []),
     ],
-    [clips, lines, colors, view.selectedClipId, leadIns, view.selectedLeadInId],
+    [clips, lines, colors, view.selectedClipId, leadIns, view.selectedLeadInId, textBand],
   );
   const loopSpan = useMemo(() => timedSpan(lines, marked), [lines, marked]);
   useEffect(() => {
@@ -127,7 +141,11 @@ export function OrchestrationPage(props: {
   }, [audio, loopLine, loopSpan]);
   const clickLine = useCallback((selection: Selection, options: { additive: boolean }) => store.clickLine(selection.lineId, options.additive, selection.tokenId), [store]);
   const boxLines = useCallback((ids: string[], options: { additive: boolean }) => store.selectLines(ids, options.additive), [store]);
-  const selectBand = useCallback((trackId: string, id: string) => (trackId === 'clips' ? store.selectClip(id) : store.selectLeadIn(id)), [store]);
+  const selectBand = useCallback((trackId: string, id: string) => {
+    if (trackId === 'clips') store.selectClip(id);
+    else if (trackId === 'text') store.select(id);
+    else store.selectLeadIn(id);
+  }, [store]);
   const [newClipOpen, setNewClipOpen] = useState(false);
 
   // 片段编辑（G19-B）：工程只读、后端没开放、来源不支持时不可用，写明原因。
@@ -197,6 +215,7 @@ export function OrchestrationPage(props: {
   };
   // 属性编辑（G21）：工程只读、后端没开放时不可用，写明原因。
   const properties: PropertyActions = {
+    supportsStack: session.supportsCommand('orchestration.setStack'),
     supportsParagraphs: session.supportsCommand('orchestration.setParagraphs'),
     block: state.summary.isReadOnly
       ? '工程只读，不能编辑属性。'
@@ -211,6 +230,14 @@ export function OrchestrationPage(props: {
     },
   };
   const readOnly = state.summary.isReadOnly;
+  // 弹窗草稿固定在打开时的修订。其他窗口、撤销或后台刷新改变修订后，拒绝覆盖新数据。
+  const [textEditor, setTextEditor] = useState<{ source: OrchestrationState; initialNodeId?: string }>();
+  const canEditText = !readOnly && session.supportsCommand('orchestration.setTextBlocks');
+  const openText = canEditText && !properties.busy && view.model && view.model.revision === view.revision
+    ? (id?: string) => {
+      audio?.pause();
+      setTextEditor({ source: view, ...(id ? { initialNodeId: id } : {}) });
+    } : undefined;
   const [addLeadIn, setAddLeadIn] = useState<{ lineId?: string } | undefined>();
   const [generateOpen, setGenerateOpen] = useState(false);
   const leadInBranchBlock = !program ? NO_PROGRAM : leadInEditBlock(branch, program);
@@ -353,6 +380,10 @@ export function OrchestrationPage(props: {
             actions={structure}
             onSelect={(id) => store.select(id)}
             onRetry={() => store.reload()}
+            songInfoAction={
+              <Button className="song-info-action" icon="text_fields" size="sm" variant="tonal"
+                isDisabled={!openText} onPress={() => openText?.()}>歌曲信息与字幕</Button>
+            }
             assignment={
               <AssignmentSection
                 view={view}
@@ -377,6 +408,8 @@ export function OrchestrationPage(props: {
           <SceneCanvas
             session={session}
             leadIn={selectedLeadIn}
+            textBlockUs={textBand && !textBand.dim ? textBand.startUs : undefined}
+            onEditBlock={openText}
             audio={audio}
             view={view}
             properties={properties}
@@ -471,6 +504,7 @@ export function OrchestrationPage(props: {
                 branches={branches}
                 actions={structure}
                 properties={properties}
+                onEditBlock={openText}
                 onSelect={(id) => store.select(id)}
               />
             )}
@@ -510,6 +544,27 @@ export function OrchestrationPage(props: {
       }
       status={<StatusBar state={state} />}
     >
+      {textEditor?.source.model && (
+        <LazyDialogBoundary label="歌曲信息与字幕" onClose={() => setTextEditor(undefined)} onRetry={LazyTextBlocksDialog.reload}>
+          <LazyTextBlocksDialog.Component
+            session={session}
+            library={props.library}
+            nodes={[...textEditor.source.model.byId.values()]}
+            songFields={textEditor.source.model.songFields}
+            timingDefaults={textEditor.source.model.textBlockTimingDefaults}
+            initialNodeId={textEditor.initialNodeId}
+            onClose={() => setTextEditor(undefined)}
+            onSave={async (songFields, blocks, selectedId) => {
+              const source = textEditor.source;
+              if (!store.propertiesReady(source)) throw new Error('工程已变化，请重新打开歌曲信息与字幕。');
+              const result = await store.setProperties({ type: 'orchestration.setTextBlocks', songFields, blocks }, source, selectedId);
+              if (result === 'failed') throw new Error(session.state.notice?.message ?? '未能保存歌曲信息与字幕，请重新读取工程后再试。');
+              if (result === 'applied') toast('已更新歌曲信息与字幕', undo());
+              return true;
+            }}
+          />
+        </LazyDialogBoundary>
+      )}
       {layoutTarget && (
         <QuickLayoutDialog
           target={layoutTarget}
@@ -621,6 +676,7 @@ export function OrchestrationPage(props: {
       />
       <NewNodeDialog
         open={newNodeOpen}
+        supportsStack={!!properties.supportsStack}
         model={view.model}
         candidates={candidates}
         program={program}
@@ -667,6 +723,7 @@ function NodeInspector(props: {
   branches: LyricBranchSummary[];
   actions: StructureActions;
   properties: PropertyActions;
+  onEditBlock: ((id: string) => void) | undefined;
   onSelect: (id: string) => void;
 }) {
   const { view, actions, properties } = props;
@@ -716,8 +773,12 @@ function NodeInspector(props: {
         )}
         {properties.block && <Note className="property-block">{properties.block}</Note>}
       </Group>
+      {node.textBlock && <TextBlockSection key={`text-${node.id}`} model={model} node={node} actions={properties} onEdit={props.onEditBlock} />}
       <GeometrySection key={`geometry-${node.id}`} model={model} node={node} actions={properties} />
-      {layout && (
+      {(layout?.kind === 'Stack' || (properties.supportsStack && isPlainGroup(model, node) && !isProgramRoot(model, node.id))) && (
+        <StackSection key={`stack-${node.id}`} node={node} actions={properties} />
+      )}
+      {layout && layout.kind !== 'Stack' && (
         <LayoutSection
           key={`layout-${node.id}`}
           model={model}
@@ -730,7 +791,7 @@ function NodeInspector(props: {
         />
       )}
       {layout?.slotAnimation && <SlotAnimationSection key={`slots-${node.id}`} node={node} animation={layout.slotAnimation} actions={properties} />}
-      {program && (
+      {program && !node.textBlock && (
         <Group title="来源">
           <dl className="dl info-list">
             <Row label="来源" value={sourceName(program.branchId)} />

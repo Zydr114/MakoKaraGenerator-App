@@ -31,7 +31,7 @@ public static partial class ProjectValidator
         var lines = project.Lyrics.AllLines.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
         var tokens = project.Lyrics.AllLines.SelectMany(l => l.Tokens).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         var clips = project.LyricPresentation.Programs.SelectMany(p => p.Clips).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
-        var nodes = project.LyricPresentation.Nodes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        var nodes = project.LyricPresentation.Nodes.Where(n => n.TextBlock is null).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
         for (int index = 0; index < project.Effects.Instances.Length; index++)
         {
             var instance = project.Effects.Instances[index]; var binding = instance.Binding;

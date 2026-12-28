@@ -4,7 +4,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaSceneGeometry
 {
-    private SceneFrame MeasureFrameElements(ProjectSnapshot snapshot, SceneFrame frame)
+    private SceneFrame MeasureFrameElements(ProjectSnapshot snapshot, SceneFrame frame, long timeUs, bool layoutReference)
     {
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
         var groups = SceneTreeGeometryResolver.Resolve(tree.Nodes, snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight);
@@ -24,6 +24,21 @@ public sealed partial class SkiaSceneGeometry
         // 不再对每个定义扫描、复制在场行（旧做法随全曲行数×在场行数增长）。
         Dictionary<(string? Branch, string? Line), SceneLineSample> present = [];
         foreach (var line in frame.Lines) present.TryAdd((line.Branch.Id, line.Frame.Line!.Id), line);
+        // 独立文本块仅提供可选中、可测量的几何。祖先组也包含可见的子块，不向歌词采样注入行。
+        Dictionary<string, List<CanvasPoint>>? blockInk = null;
+        HashSet<string>? leaves = null;
+        foreach (var item in TextBlockSchedule.For(snapshot))
+        {
+            (leaves ??= new(StringComparer.Ordinal)).Add(item.NodeId);
+            if (!layoutReference && !item.Range.IsVisible(timeUs)) continue;
+            var ink = GetBlockLayout(item).Corners(groups[item.NodeId].WorldMatrix);
+            blockInk ??= new(StringComparer.Ordinal);
+            for (string? id = item.NodeId; id is not null; id = Parent(id))
+            {
+                if (!blockInk.TryGetValue(id, out var points)) blockInk.Add(id, points = []);
+                points.AddRange(ink);
+            }
+        }
         // 定义遍历覆盖全曲每行；循环体本身不含捕获循环变量的委托，组、标记与注音分支在各自函数内处理，
         // 普通文字元素（多数不在场）不再逐个分配闭包。
         SceneElementFrame Group(SceneElementDefinition definition)
@@ -32,10 +47,12 @@ public sealed partial class SkiaSceneGeometry
             var bound = frame.Lines.Where(sample => Inside(sample.ParentId, definition.Id)).ToArray();
             var reference = definition.ParentId is { } parentId ? groups[parentId]
                     : new SceneTreeGeometry(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight, SceneMatrix.Identity, new(0, 0));
+            var extra = blockInk?.GetValueOrDefault(definition.Id);
             return new() { Id = definition.Id, ParentId = Parent(definition.Id), SourceBinding = definition.SourceBinding,
-                Kind = definition.Kind, IsVisible = bound.Length > 0, Pivot = container.Pivot, WorldMatrix = container.WorldMatrix,
+                IsTextBlock = leaves?.Contains(definition.Id) == true,
+                Kind = definition.Kind, IsVisible = bound.Length > 0 || extra is not null, Pivot = container.Pivot, WorldMatrix = container.WorldMatrix,
                 PlacementReference = reference,
-                WorldCorners = [.. bound.Where(sample => sample.Geometry is not null).SelectMany(LineCorners)] };
+                WorldCorners = [.. bound.Where(sample => sample.Geometry is not null).SelectMany(LineCorners), .. extra ?? Enumerable.Empty<CanvasPoint>()] };
         }
         foreach (var definition in frame.Definition.Elements)
         {

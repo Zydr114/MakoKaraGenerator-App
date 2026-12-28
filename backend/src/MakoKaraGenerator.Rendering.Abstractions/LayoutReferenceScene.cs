@@ -29,7 +29,7 @@ public static class LayoutReferenceScene
         var tree = source.LyricPresentation.WithDefaultPrograms(source.Lyrics);
         var additions = source.Lyrics.Branches.ToDictionary(branch => branch.Id, _ => new List<LyricLine>(), StringComparer.Ordinal);
         int count = 0;
-        foreach (var node in tree.Nodes.Where(node => node.Layout is not null))
+        foreach (var node in tree.Nodes.Where(node => node.Layout is { Kind: LyricContainerLayoutKind.Auto or LyricContainerLayoutKind.SlotSequence }))
         {
             var branch = Branch(source, tree, node.Id);
             foreach (string parent in node.Layout!.Kind == LyricContainerLayoutKind.SlotSequence ? node.Layout.SlotIds : [node.Id])
@@ -70,7 +70,7 @@ public static class LayoutReferenceScene
     {
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
         List<SceneLineSample> samples = [];
-        foreach (var node in tree.Nodes.Where(node => node.Layout is not null))
+        foreach (var node in tree.Nodes.Where(node => node.Layout is { Kind: LyricContainerLayoutKind.Auto or LyricContainerLayoutKind.SlotSequence }))
         {
             var branch = Branch(snapshot, tree, node.Id);
             var presentation = tree.ResolveDisplay(branch.Id, node.Id);

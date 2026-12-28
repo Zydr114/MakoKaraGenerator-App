@@ -13,12 +13,15 @@ import type {
   OrchestrationStructureCommand,
   ProjectOrchestrationResponse,
   Revision,
+  SongField,
 } from '../../protocol';
 
-export type NodeRole = 'group' | 'container' | 'slot';
+export type NodeRole = 'group' | 'container' | 'slot' | 'textBlock';
 
 export interface OrchestrationModel {
   revision: Revision;
+  songFields: SongField[];
+  textBlockTimingDefaults: ProjectOrchestrationResponse['textBlockTimingDefaults'];
   byId: ReadonlyMap<string, OrchestrationNode>;
   /** 父 ID → 子节点。 */
   children: ReadonlyMap<string, readonly OrchestrationNode[]>;
@@ -63,6 +66,8 @@ export function buildOrchestration(response: ProjectOrchestrationResponse): Orch
 
   return {
     revision: response.projectRevision,
+    songFields: response.songFields ?? [],
+    textBlockTimingDefaults: response.textBlockTimingDefaults,
     byId,
     children,
     programs: response.programs,
@@ -73,16 +78,19 @@ export function buildOrchestration(response: ProjectOrchestrationResponse): Orch
 }
 
 export function nodeRole(model: OrchestrationModel, node: OrchestrationNode): NodeRole {
+  if (node.textBlock) return 'textBlock';
   if (model.slotOf.has(node.id)) return 'slot';
   if (node.layout) return 'container';
   return 'group';
 }
 
-const LAYOUT_TEXT: Record<string, string> = { Auto: '自动布局', SlotSequence: '轮换' };
+const LAYOUT_TEXT: Record<string, string> = { Auto: '自动布局', SlotSequence: '轮换', Stack: '堆叠' };
 
 /** 角色徽标：组、自动布局、轮换·N、槽位；未知的布局类型原样显示。 */
 export function roleText(model: OrchestrationModel, node: OrchestrationNode): string {
   switch (nodeRole(model, node)) {
+    case 'textBlock':
+      return '文本块';
     case 'slot':
       return '槽位';
     case 'group':
@@ -108,7 +116,7 @@ export function nodeName(model: OrchestrationModel, node: OrchestrationNode): st
   if (model.programs.some((p) => p.defaultContainerId === node.id || `${p.rootContainerId}/regular` === node.id)) return '常规';
   const slot = model.slotOf.get(node.id);
   if (slot) return `槽位 ${slot.index}`;
-  return { group: '未命名组', container: '未命名容器', slot: '槽位' }[nodeRole(model, node)];
+  return { group: '未命名组', container: '未命名容器', slot: '槽位', textBlock: '未命名文本块' }[nodeRole(model, node)];
 }
 
 /** 节点所在的来源程序：沿父级走到顶，顶上是哪个程序的根。 */
@@ -132,7 +140,7 @@ export function ancestors(model: OrchestrationModel, id: string): OrchestrationN
 export function nodePath(model: OrchestrationModel, id: string, branchName: (branchId: string) => string | undefined): string[] {
   const chain = ancestors(model, id).reverse();
   const program = programOfNode(model, id);
-  const head = program ? (branchName(program.branchId) ?? program.branchId) : '其他节点';
+  const head = program ? (branchName(program.branchId) ?? program.branchId) : sceneSectionTitle(model);
   return [head, ...chain.map((n) => nodeName(model, n))];
 }
 
@@ -143,7 +151,7 @@ export function containersOf(model: OrchestrationModel, program: OrchestrationPr
   const walk = (node: OrchestrationNode | undefined) => {
     if (!node || seen.has(node.id)) return;
     seen.add(node.id);
-    if (node.layout && !model.slotOf.has(node.id)) result.push(node);
+    if (node.layout && node.layout.kind !== 'Stack' && !model.slotOf.has(node.id)) result.push(node);
     for (const child of model.children.get(node.id) ?? []) walk(child);
   };
   walk(model.byId.get(program.rootContainerId));
@@ -161,6 +169,10 @@ export function orderedChildren(model: OrchestrationModel, id: string): Orchestr
   if (first.length === 0) return [...raw];
   const ordered = first.flatMap((child) => raw.filter((n) => n.id === child));
   return [...ordered, ...raw.filter((n) => !first.includes(n.id))];
+}
+
+function sceneSectionTitle(model: OrchestrationModel): string {
+  return model.orphans.some(node => node.textBlock || node.layout?.kind === 'Stack') ? '字幕与独立节点' : '其他节点';
 }
 
 export interface StructureRow {
@@ -214,7 +226,7 @@ export function structureSections(model: OrchestrationModel, branches: readonly 
     sections.push({ kind: 'unlisted', key: `program:${program.id}`, title: program.branchId, branchId: program.branchId, program, rows: rowsOf([model.byId.get(program.rootContainerId)]) });
   }
   const orphans = rowsOf(model.orphans);
-  if (orphans.length > 0) sections.push({ kind: 'orphans', key: 'orphans', title: '其他节点', rows: orphans });
+  if (orphans.length > 0) sections.push({ kind: 'orphans', key: 'orphans', title: sceneSectionTitle(model), rows: orphans });
   return sections;
 }
 
@@ -584,7 +596,18 @@ export function defaultClipContainer(model: OrchestrationModel, program: Orchest
 
 /** 普通组：没有布局、没有内容、不是槽位。新建和移动只放进普通组或画布根层。 */
 export function isPlainGroup(model: OrchestrationModel, node: OrchestrationNode): boolean {
-  return !node.layout && !model.slotOf.has(node.id);
+  return !node.layout && !node.textBlock && !model.slotOf.has(node.id);
+}
+
+/** Stack 与普通组都可作为父级；只有纯组可被复用为轮换槽位。 */
+export function acceptsChildren(model: OrchestrationModel, node: OrchestrationNode): boolean {
+  return node.layout?.kind === 'Stack' || isPlainGroup(model, node);
+}
+
+/** 在 Stack 中位置由直接父级排列，缩放、旋转和参考尺寸仍可调整。 */
+export function isStackChild(model: OrchestrationModel, id: string): boolean {
+  const parentId = model.byId.get(id)?.parentId;
+  return !!parentId && model.byId.get(parentId)?.layout?.kind === 'Stack';
 }
 
 export function isProgramRoot(model: OrchestrationModel, id: string): boolean {
@@ -615,9 +638,11 @@ export function nodeDragScopeText(
   const node = model.byId.get(id);
   if (!node) return '影响范围暂不确定';
   const role = nodeRole(model, node);
-  const type = { group: '组', container: '容器', slot: '槽位' }[role];
+  const type = { group: '组', container: '容器', slot: '槽位', textBlock: '文本块' }[role];
   const name = nodeName(model, node);
   const subject = name.startsWith(type) ? name : `${type}“${name}”`;
+  if (node.textBlock) return subject;
+  if (node.layout?.kind === 'Stack') return `${subject} · 堆叠的 ${model.children.get(id)?.length ?? 0} 个子节点`;
   const program = programOfNode(model, id);
   const branch = branches?.find((b) => b.id === program?.branchId);
   const lines = program && linesByBranch[program.branchId];
@@ -706,7 +731,7 @@ export function moveBlock(model: OrchestrationModel, id: string): string | undef
 }
 
 /**
- * 可以移到哪里：candidates（按结构树顺序）里的普通组，去掉自己和后代、当前父级；子树里有某个来源的默认容器、片段目标或前奏提示容器时，
+ * 可以移到哪里：candidates（按结构树顺序）里的普通组或堆叠容器，去掉自己和后代、当前父级；子树里有某个来源的默认容器、片段目标或前奏提示容器时，
  * 只能留在那个来源的根下。canvas 表示能不能移到画布根层。
  */
 export function moveTargets(model: OrchestrationModel, id: string, candidates: readonly OrchestrationNode[]): { groups: OrchestrationNode[]; canvas: boolean } {
@@ -716,7 +741,7 @@ export function moveTargets(model: OrchestrationModel, id: string, candidates: r
   const roots = new Set<string>();
   for (const member of subtree) for (const ref of referencesOf(model, member)) roots.add(ref.program.rootContainerId);
   const under = (target: string) => [...roots].every((root) => ancestors(model, target).some((n) => n.id === root));
-  const groups = candidates.filter((n) => isPlainGroup(model, n) && !subtree.has(n.id) && n.id !== node.parentId && under(n.id));
+  const groups = candidates.filter((n) => acceptsChildren(model, n) && !subtree.has(n.id) && n.id !== node.parentId && under(n.id));
   return { groups, canvas: roots.size === 0 && !!node.parentId };
 }
 
@@ -754,21 +779,21 @@ export function reorderPlan(
   return next ? { command: { type: 'orchestration.reorderChildren', parentId: parent?.id ?? null, orderedIds: next } } : { block: delta < 0 ? '已经在最前。' : '已经在最后。' };
 }
 
-/** 新建的预填父级：选中的节点是普通组就用它，否则用它最近的普通组祖先；都没有时用来源的根。null 是画布根层。 */
+/** 新建的预填父级：优先选中的组或堆叠容器，否则用最近的可用祖先；都没有时用来源的根。null 是画布根层。 */
 export function insertionParent(model: OrchestrationModel, selectedId: string | undefined, program: OrchestrationProgram | undefined): string | null {
-  const group = selectedId ? ancestors(model, selectedId).find((n) => isPlainGroup(model, n)) : undefined;
+  const group = selectedId ? ancestors(model, selectedId).find((n) => acceptsChildren(model, n)) : undefined;
   if (group) return group.id;
   return program && model.byId.has(program.rootContainerId) ? program.rootContainerId : null;
 }
 
-export const NODE_KIND_TEXT: Record<CreateNodeKind, string> = { group: '组', auto: '自动布局容器', slotSequence: '轮换容器' };
-export const NODE_KIND_NAME: Record<CreateNodeKind, string> = { group: '新组', auto: '新容器', slotSequence: '轮换' };
+export const NODE_KIND_TEXT: Record<CreateNodeKind, string> = { group: '组', stack: '堆叠容器（Stack）', auto: '自动布局容器', slotSequence: '轮换容器' };
+export const NODE_KIND_NAME: Record<CreateNodeKind, string> = { group: '新组', stack: '堆叠', auto: '新容器', slotSequence: '轮换' };
 
 /** 结构命令失败的原因（W4 设计 §12.6）。 */
 const STRUCTURE_FAILURE_TEXT: Record<string, string> = {
   TargetStale: '这个节点已经不在了，请重新选择。',
   IdentityConflict: '编号重复，请重试。',
-  ContainerInvalid: '只能放在普通组下（不能放进歌词容器、槽位或内容节点）。',
+  ContainerInvalid: '只能放在普通组或堆叠容器下（不能放进歌词容器、槽位或内容节点）。',
   PresentationInvalid: '结果没有通过画面结构校验，没有修改。',
 };
 

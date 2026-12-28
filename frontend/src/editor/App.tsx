@@ -368,7 +368,6 @@ export function App() {
           <LazyPageBoundary resetKey="lyrics" label="歌词工作区" onRetry={LazyWorkspace.reload}>
             <LazyWorkspace.Component
               splitGuard={splitGuard}
-              library={library}
               session={session}
               audio={audio}
               appearance={appearance}
@@ -387,6 +386,7 @@ export function App() {
         ) : page === 'orchestration' && session && orchestration ? (
           <LazyPageBoundary resetKey="orchestration" label="编排页" onRetry={LazyOrchestrationPage.reload}>
             <LazyOrchestrationPage.Component
+              library={library}
               session={session}
               store={orchestration}
               audio={audio}

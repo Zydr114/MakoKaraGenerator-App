@@ -39,7 +39,7 @@ public sealed partial class SkiaSceneGeometry
             : editingLineId is null ? LyricSceneSampler.SampleFrame(snapshot, timeUs) : SampleEditingFrame(snapshot, editingLineId, editingCueId);
         frame = PresetSceneStyleProjection.ApplyLines(snapshot, frame);
         var arranged = ArrangeStaticRows(snapshot, frame, snapshot.Composition);
-        frame = MeasureFrameElements(snapshot, frame with { Lines = [.. arranged.Select(sample => MeasureSceneGeometry(snapshot, frame, sample, snapshot.Composition, includeWorld: true))] });
+        frame = MeasureFrameElements(snapshot, frame with { Lines = [.. arranged.Select(sample => MeasureSceneGeometry(snapshot, frame, sample, snapshot.Composition, includeWorld: true))] }, timeUs, layoutReference);
         frame = frame with { TokenGeometries = MeasureTokenGeometries(snapshot, frame), LineGeometries = MeasureLineGeometries(snapshot, frame),
             MarkGeometries = [], TextMarks = [] };
         return frame with { GroupGeometries = MeasureGroupInk(frame) };

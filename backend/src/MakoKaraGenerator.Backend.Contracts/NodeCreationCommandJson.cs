@@ -21,8 +21,8 @@ internal static class NodeCreationCommandJson
         if (type == "orchestration.copySubtree")
             return new CopyOrchestrationSubtreeCommandDto(Id("nodeId", false), fields["name"].GetString());
         if (fields["kind"].ValueKind != JsonValueKind.String
-            || fields["kind"].GetString() is not ("group" or "auto" or "slotSequence"))
-            throw new JsonException("kind 必须是 group、auto 或 slotSequence。");
+            || fields["kind"].GetString() is not ("group" or "auto" or "stack" or "slotSequence"))
+            throw new JsonException("kind 必须是 group、auto、stack 或 slotSequence。");
         string kind = fields["kind"].GetString()!;
         int? count = null;
         if (kind == "slotSequence")
@@ -33,7 +33,7 @@ internal static class NodeCreationCommandJson
             count = value;
         }
         else if (fields["slotCount"].ValueKind != JsonValueKind.Null)
-            throw new JsonException("group 和 auto 的 slotCount 必须显式为null。");
+            throw new JsonException("group、auto 和 stack 的 slotCount 必须显式为null。");
         return new CreateOrchestrationNodeCommandDto(kind, Id("parentId", true), fields["name"].GetString(), count);
 
         string? Id(string name, bool nullable)

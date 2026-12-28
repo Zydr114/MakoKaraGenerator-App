@@ -1,6 +1,6 @@
 // 时间轴片段轨的色块（编排页可编辑，外观页只读，W7 设计 §2.7）：颜色按目标容器区分。
 
-import type { OrchestrationClip, OrchestrationProgram } from '../../protocol';
+import type { OrchestrationClip, OrchestrationNode, OrchestrationProgram } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
 import { clipName, clipTimeSpan, containersOf, type OrchestrationModel } from '../model/orchestration';
 import type { TimelineBand } from '../timeline/Timeline';
@@ -21,4 +21,13 @@ export function clipBands(clips: readonly OrchestrationClip[], lines: readonly E
     const span = clipTimeSpan(clip, lines);
     return span ? [{ id: clip.id, ...span, label: clipName(clip, i + 1), color: colors.get(clip.containerId) ?? 0, selected: selected.has(clip.id) }] : [];
   });
+}
+
+/** 只为当前文本块画一条时间轨，避免常驻角标遮住其他字幕。 */
+export function textBlockBand(node: OrchestrationNode | undefined): TimelineBand | undefined {
+  const range = node?.textBlockRange;
+  if (!node?.textBlock || !range || range.warning) return;
+  const startUs = Number(range.startUs), endUs = Number(range.endUs);
+  if (!Number.isSafeInteger(startUs) || !Number.isSafeInteger(endUs) || startUs < 0 || startUs >= endUs) return;
+  return { id: node.id, label: node.name || '文本块', startUs, endUs, color: 2, selected: true, dim: !node.textBlock.enabled };
 }

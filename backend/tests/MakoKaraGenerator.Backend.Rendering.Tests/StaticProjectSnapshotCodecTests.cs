@@ -84,18 +84,18 @@ public sealed class StaticProjectSnapshotCodecTests
     }
 
     [Fact]
-    public void 全部十五源字段都有位置且计算属性和兼容访问外观不参与合同()
+    public void 全部十六源字段都有位置且计算属性和兼容访问外观不参与合同()
     {
         JsonObject root = Root();
         JsonObject source = root["snapshot"]!.AsObject();
-        Assert.Equal(15, source.Count);
+        Assert.Equal(16, source.Count);
         Assert.Equal(typeof(ProjectSnapshot).GetProperties().Where(property => property.SetMethod is not null
                 && property.Name is not (nameof(ProjectSnapshot.MediaFeatureInput) or nameof(ProjectSnapshot.AudioSpectrum)))
             .Select(property => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(property.Name)).Order(StringComparer.Ordinal),
             source.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(["audioAnalysis", "audioMedia", "audioPath", "background", "composition", "effectInputsFingerprint",
             "effects", "lyricPresentation", "lyricStylePresetId", "lyrics", "name", "performers",
-            "presetApplications", "schemaVersion", "styleOverride"], source.Select(pair => pair.Key).Order(StringComparer.Ordinal));
+            "presetApplications", "schemaVersion", "styleOverride", "textBlockPreviewAudioDurationUs"], source.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(["branches", "primaryBranchId", "schemaVersion"], source["lyrics"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));
         JsonObject style = source["styleOverride"]!.AsObject();
         Assert.Null(style["fontFamilyName"]);

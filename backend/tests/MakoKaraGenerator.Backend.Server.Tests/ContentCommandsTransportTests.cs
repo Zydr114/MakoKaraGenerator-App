@@ -22,7 +22,7 @@ public sealed class ContentCommandsTransportTests : PreviewTransportTestBase
             new CreateProjectSessionRequest("motion", Composition: new(MotionBlur: custom), Metadata: f.Metadata()), Json);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var summary = (await created.Content.ReadFromJsonAsync<ProjectSessionSummaryResponse>(Json))!;
-        Assert.Equal(40, summary.SchemaVersion);
+        Assert.Equal(41, summary.SchemaVersion);
         Assert.Equal(custom, await Read(summary.ProjectSessionId, "0"));
         using var invalid = await f.Http.PostAsJsonAsync(sessions, new CreateProjectSessionRequest("invalid",
             Composition: new(MotionBlur: custom with { SampleCount = 17 }), Metadata: f.Metadata()), Json);

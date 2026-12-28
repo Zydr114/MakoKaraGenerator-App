@@ -120,7 +120,9 @@ public sealed class PresetStyleResolver
         styleOverride?.ContainsExpressions == true
         || applications.Items.Any(item => item.Enabled && item.Snapshot.Style.ContainsExpressions
             && StyleBatchEditor.CopyProperties(LyricStyleOverride.Empty, item.Snapshot.Style, item.Snapshot.Properties).ContainsExpressions)
-        || presentation.Nodes.Any(node => node.StyleOverride?.ContainsExpressions == true)
+        || presentation.Nodes.Any(node => node.StyleOverride?.ContainsExpressions == true
+            || node.TextBlock?.Rows.Any(row => row.StyleOverride?.ContainsExpressions == true
+                || row.Spans.Any(span => span.StyleOverride?.ContainsExpressions == true)) == true)
         || presentation.Programs.Any(program => program.Clips.Any(clip => clip.StyleOverride?.ContainsExpressions == true))
         || lyrics.Branches.Any(branch => branch.StyleOverride?.ContainsExpressions == true
             || branch.Lines.Any(line => line.StyleOverride?.ContainsExpressions == true
@@ -167,6 +169,30 @@ public sealed class PresetStyleResolver
     public PresetStyleResolution ResolveTarget(LyricBranch? branch = null, IReadOnlyList<string>? nodePath = null, string? clipId = null)
         => Complete(TargetLayers(branch, nodePath, clipId, includeSelf: clipId is null), branch);
 
+    /// <summary>按真实祖先路径解析独立字幕。目标节点可以略过手动层，得到可恢复的模板基值。</summary>
+    public PresetStyleResolution ResolveTextBlock(IReadOnlyList<string> nodePath, TextBlockRow? row = null,
+        TextBlockSpan? span = null, bool includeNodeOverride = true)
+    {
+        if (nodePath is not { Count: > 0 } || row is null && span is not null)
+            throw new ArgumentException("文本块需要完整节点路径，片段需要所属行。");
+        var layers = TargetLayers(null, nodePath, null, includeSelf: true, textBlock: true, includeNodeOverride: includeNodeOverride);
+        if (row?.StyleOverride is { } rowStyle)
+            layers.Overlay(rowStyle, SourceMaterialCatalog.TextBlockStylePath(nodePath[^1], row));
+        if (span?.StyleOverride is { } spanStyle)
+            layers.Overlay(spanStyle, SourceMaterialCatalog.TextBlockStylePath(nodePath[^1], row!, span));
+        return Complete(layers, null);
+    }
+
+    /// <summary>从已解析的块或行继续应用下一级覆写，复用没有修改的父结果及来源。</summary>
+    public PresetStyleResolution ResolveTextBlockChild(PresetStyleResolution parent, string nodeId, TextBlockRow row, TextBlockSpan? span = null)
+    {
+        var style = span is null ? row.StyleOverride : span.StyleOverride;
+        if (style is null || style.IsEmpty) return parent;
+        var layers = new Layers(parent);
+        layers.Overlay(style, SourceMaterialCatalog.TextBlockStylePath(nodeId, row, span));
+        return Complete(layers, null);
+    }
+
     /// <summary>独立前奏使用目标行的演唱者上下文，并保留源定义与诊断。</summary>
     public PresetStyleResolution ResolveLineAppearance(LyricStyle style, string path, string lineId)
     {
@@ -184,9 +210,10 @@ public sealed class PresetStyleResolver
         return result;
     }
 
-    private Layers TargetLayers(LyricBranch? branch, IReadOnlyList<string>? nodePath, string? clipId, bool includeSelf)
+    private Layers TargetLayers(LyricBranch? branch, IReadOnlyList<string>? nodePath, string? clipId, bool includeSelf,
+        bool textBlock = false, bool includeNodeOverride = true)
     {
-        var layers = new Layers(LyricStyle.Default, "default");
+        var layers = new Layers(LyricStyle.Default, "default", textBlock);
         Apply(layers, new(ProjectEffectBindingKind.Project));
         layers.Overlay(_projectOverride, "styleOverride");
         if (branch is not null)
@@ -194,7 +221,7 @@ public sealed class PresetStyleResolver
             Apply(layers, new(ProjectEffectBindingKind.Branch, id: branch.Id));
             layers.Overlay(branch.StyleOverride, $"lyrics.branches.{branch.Id}.styleOverride");
         }
-        ApplyNodes(layers, nodePath, includeSelf);
+        ApplyNodes(layers, nodePath, includeSelf, includeNodeOverride);
         if (clipId is not null)
         {
             Apply(layers, new(ProjectEffectBindingKind.Clips, ids: [clipId]));
@@ -230,7 +257,7 @@ public sealed class PresetStyleResolver
             application.Snapshot.Style, application.Snapshot.Properties), "presetApplications." + application.Id + ".snapshot.style");
     }
 
-    private void ApplyNodes(Layers layers, IReadOnlyList<string>? path, bool includeSelf)
+    private void ApplyNodes(Layers layers, IReadOnlyList<string>? path, bool includeSelf, bool includeNodeOverride)
     {
         if (path is null) return;
         for (int index = 0; index < path.Count; index++)
@@ -238,8 +265,8 @@ public sealed class PresetStyleResolver
             var target = new ProjectEffectBinding(ProjectEffectBindingKind.Node, id: path[index]);
             if (_applications.Find(target) is { } application &&
                 (includeSelf && index == path.Count - 1 || application.Target.IncludeDescendants)) Apply(layers, target);
-            if (_nodes.TryGetValue(path[index], out var style))
-                layers.Overlay(style, $"lyricPresentation.nodes.{path[index]}.styleOverride");
+            if ((includeNodeOverride || index < path.Count - 1) && _nodes.TryGetValue(path[index], out var style))
+                layers.Overlay(style, SourceMaterialCatalog.NodeStylePath(path[index]));
         }
     }
 
@@ -273,8 +300,18 @@ public sealed class PresetStyleResolver
         private LyricStyle _style;
         private readonly Dictionary<LyricStyleProperty, string> _sources;
 
-        public Layers(LyricStyle style, string path)
+        private readonly bool _textBlock;
+
+        public Layers(PresetStyleResolution parent)
         {
+            _style = parent.Definition;
+            _sources = new(parent.Sources);
+            _textBlock = true;
+        }
+
+        public Layers(LyricStyle style, string path, bool textBlock = false)
+        {
+            _textBlock = textBlock;
             _style = style;
             _sources = LyricStylePropertyExtensions.All.ToDictionary(property => property, _ => path);
         }
@@ -282,6 +319,7 @@ public sealed class PresetStyleResolver
         public void Overlay(LyricStyleOverride? overlay, string path)
         {
             if (overlay is null || overlay.IsEmpty) return;
+            if (_textBlock) overlay = TextBlockStyleSupport.Project(overlay);
             var resolved = LyricStyleResolver.Resolve(_style, lineOverride: overlay);
             foreach (var property in LyricStylePropertyExtensions.All)
                 if (resolved.SourceOf(property) == LyricStyleSource.Line) _sources[property] = path;

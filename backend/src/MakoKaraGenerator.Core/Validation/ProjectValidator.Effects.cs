@@ -31,7 +31,7 @@ public static partial class ProjectValidator
         var lines = project.Lyrics.AllLines.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
         var tokens = project.Lyrics.AllLines.SelectMany(l => l.Tokens).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         var clips = project.LyricPresentation.Programs.SelectMany(p => p.Clips).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
-        var nodes = project.LyricPresentation.Nodes.Where(n => n.TextBlock is null).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        var nodes = project.LyricPresentation.Nodes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
         for (int index = 0; index < project.Effects.Instances.Length; index++)
         {
             var instance = project.Effects.Instances[index]; var binding = instance.Binding;
@@ -44,6 +44,9 @@ public static partial class ProjectValidator
                 var allowed = export switch { EffectControllerDefinition controller => controller.BindingKinds, EffectGraphDefinition graph => graph.BindingKinds, _ => [] };
                 if (!allowed.Contains(ProjectEffectsJson.KindName(binding.Kind), StringComparer.Ordinal))
                     throw new EffectPackageException("EffectBindingUnsupported", path + ".binding", "导出不允许该绑定类型。");
+                if (binding.Kind == ProjectEffectBindingKind.Node && project.LyricPresentation.FindNode(binding.Id!)?.TextBlock is not null
+                    && !TextBlockStyleSupport.SupportsOutput(export))
+                    throw new EffectPackageException("EffectBindingUnsupported", path + ".binding", "文本块需要组输出或图元输出。");
                 _ = definition.ResolveParameters(instance.ExportId, instance.Parameters.Encode());
                 if (instance.OverlayLayer != EffectOverlayLayer.Package && !export.Outputs.Any(output => output.Kind == "Overlay"))
                     throw new EffectPackageException("EffectOverlayLayerUnsupported", path, "图元层覆盖要求实际Overlay输出。");

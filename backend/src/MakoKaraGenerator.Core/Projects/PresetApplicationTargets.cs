@@ -25,7 +25,7 @@ public static class PresetApplicationTargets
             ProjectEffectBindingKind.Lines => lyrics.AllLines.Any(line => line.Id == target.Ids[0]),
             ProjectEffectBindingKind.Tokens => lyrics.AllLines.Any(line => line.Tokens.Any(token => token.Id == target.Ids[0])),
             ProjectEffectBindingKind.Clips => presentation.Programs.Any(program => program.Clips.Any(clip => clip.Id == target.Ids[0])),
-            ProjectEffectBindingKind.Node => presentation.FindNode(target.Id!) is { TextBlock: null },
+            ProjectEffectBindingKind.Node => presentation.FindNode(target.Id!) is not null,
             _ => false,
         };
     }
@@ -41,9 +41,14 @@ public static class PresetApplicationTargets
                 || target.Kind == ProjectEffectBindingKind.Tokens && (preset.Properties.Any(property => !TokenStyleSupport.IsSupported(property))
                     || preset.EffectRecipes.Any(recipe => recipe.Target == TemplateEffectTarget.Line)))
                 throw new ArgumentException("所选预设包含不适用于文字目标的属性或相对配方。");
+            bool block = target.Kind == ProjectEffectBindingKind.Node && project.LyricPresentation.FindNode(target.Id!)?.TextBlock is not null;
+            if (block && preset.EffectRecipes.IsEmpty && !preset.Properties.Any(TextBlockStyleSupport.IsSupported))
+                throw new ArgumentException("所选模板没有可用于文本块的外观属性。");
             foreach (var recipe in preset.EffectRecipes)
             {
                 var configuration = recipe.ToConfiguration(preset.Packages.Single(p => p.PackageId == recipe.PackageId && p.Revision == recipe.Revision));
+                if (block && (recipe.Target != TemplateEffectTarget.Application || !configuration.SupportsTextBlock))
+                    throw new ArgumentException("文本块只接受以应用为目标且具有组输出或图元输出的效果。");
                 var bindings = Resolve(project, target, recipe.Target);
                 if (bindings.Length == 0 || bindings.Any(binding => !configuration.BindingKinds.Contains(ProjectEffectsJson.KindName(binding.Kind), StringComparer.Ordinal)))
                     throw new ArgumentException("所选预设的相对目标没有支持的实际绑定成员。");

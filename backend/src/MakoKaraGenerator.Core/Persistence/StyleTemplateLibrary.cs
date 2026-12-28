@@ -37,6 +37,7 @@ public static partial class StyleTemplateLibrary
     [
         StyleTemplate.Create("builtin:line-classic", "经典整行", StyleTemplateKind.Line, LyricStyle.Default, LyricStylePropertyExtensions.All),
         StyleTemplate.Create("builtin:token-highlight", "逐字强调", StyleTemplateKind.Token, LyricStyle.Default, [LyricStyleProperty.UnsungFill, LyricStyleProperty.SungFill]),
+        .. TextBlockPresets.Keys.Select(key => TextBlockPresets.Create(key, 1080)),
     ];
     /// <summary>从配置根取得当前入口，不读取旧库。</summary>
     public static string ResolvePath(string configurationDirectory)

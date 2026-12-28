@@ -9,7 +9,7 @@ public sealed class TemplateLibraryIdentityTests
     [Fact]
     public void 只读身份允许真实内置但原持久入口仍拒绝且同一writer保持字节()
     {
-        Assert.Equal(2, StyleTemplateLibrary.BuiltIns.Count);
+        Assert.Equal(6, StyleTemplateLibrary.BuiltIns.Count);
         byte[] builtIn = StyleTemplateLibrary.EncodeForIdentity(StyleTemplateLibrary.BuiltIns);
         Assert.Equal(builtIn, StyleTemplateLibrary.EncodeForIdentity(StyleTemplateLibrary.BuiltIns));
         Assert.Throws<ArgumentException>(() => StyleTemplateLibrary.Encode(StyleTemplateLibrary.BuiltIns));

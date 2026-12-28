@@ -87,15 +87,11 @@ public static partial class PresentationValidator
         LyricStyle ResolveStyle(LyricStyle parent, LyricStyleOverride? overlay, string location)
         {
             if (overlay is null) return parent;
-            if (!overlay.ContainsExpressions && overlay is { Ruby: null, Sung: null, Wipe: null,
-                VerticalCenterRatio: null, HorizontalAlignment: null, Scale: null })
+            if (TextBlockStyleSupport.Project(overlay) == overlay)
             {
                 try
                 {
-                    var result = LyricStyleResolver.Resolve(parent, lineOverride: overlay).Style;
-                    if (result.Unsung.Fill.Material is not MaterialSpec.PackageMaterial
-                        && !result.Unsung.Strokes.Any(layer => layer.Material is MaterialSpec.PackageMaterial))
-                        return result;
+                    return LyricStyleResolver.Resolve(parent, lineOverride: overlay).Style;
                 }
                 catch (ArgumentException exception)
                 {
@@ -103,7 +99,7 @@ public static partial class PresentationValidator
                     return parent;
                 }
             }
-            Error("文本块仅支持静态字体、填充、描边、阴影、辉光与不透明度。", location + ".styleOverride");
+            Error("文本块仅支持字体、填充、描边、阴影、辉光与不透明度。", location + ".styleOverride");
             return parent;
         }
     }

@@ -55,6 +55,7 @@ public sealed record ScriptConfiguration
         var definition = EffectPackageDefinition.Read(package);
         var export = definition.GetExport(exportId);
         _ = definition.ResolveParameters(exportId, parameters.Encode());
+        SupportsTextBlock = TextBlockStyleSupport.SupportsOutput(export);
         Kind = export is EffectMaterialDefinition ? ScriptConfigurationKind.Material : ScriptConfigurationKind.Effect;
         BindingKinds = export switch
         {
@@ -88,6 +89,8 @@ public sealed record ScriptConfiguration
         Id = id; Name = name.Trim(); Package = package; ExportId = exportId; Parameters = parameters;
         Target = target; ReadScope = readScope; BranchInput = branchInput; FixedSeed = fixedSeed; OverlayLayer = overlayLayer;
     }
+
+    internal bool SupportsTextBlock { get; }
 
     /// <summary>应用级稳定配置身份。</summary>
     public string Id { get; }

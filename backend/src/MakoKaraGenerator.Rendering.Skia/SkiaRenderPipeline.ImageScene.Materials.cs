@@ -9,7 +9,7 @@ public sealed partial class SkiaRenderPipeline
 {
     private ImageGraphResult? ExecuteObjectMaterial(RenderRequest request, ObjectMaterialBinding binding, SceneMaterialProgram program,
         SceneColorPart part, bool? sung, ImageObjectState state, SkiaGraphSurface? below, WipeBandProbe? wipeBand = null, GraphRect? outputBounds = null,
-        SceneMaterialRegionCapture? layerCapture = null)
+        SceneMaterialRegionCapture? layerCapture = null, BlockPaintUnit? block = null)
     {
         var output = request.ResolveTarget(); var composition = request.Project.Composition;
         var regionKind = PreparedMaterialSlots.IsStroke(binding.Slot) ? SceneCaptureRegion.Stroke : SceneCaptureRegion.Fill;
@@ -17,10 +17,13 @@ public sealed partial class SkiaRenderPipeline
             MaterialTargetBounds(state.TargetRegion, program),
             output.ScaleXOf(composition), output.ScaleYOf(composition), binding.Material.Parameters, request.TransparentBackground)
             { Uniforms = binding.Material.Uniforms };
-        context = BindObjectCoordinates(request, context, program.Graph.Plan, binding.CaptureTarget,
-            (binding.Owner as PreparedMaterialOwner.Script)?.InstanceId, CapturePaint.IsRuby(part));
+        context = block is { } unit
+            ? BindBlockCoordinates(request, context, program.Graph.Plan, unit)
+            : BindObjectCoordinates(request, context, program.Graph.Plan, binding.CaptureTarget,
+                (binding.Owner as PreparedMaterialOwner.Script)?.InstanceId, CapturePaint.IsRuby(part));
         var definition = program.Package.GetMaterialDefinition(binding.Material.Handle);
-        var (opacity, weightClusters) = MaterialWeights(request, binding.CaptureTarget, part);
+        var (opacity, weightClusters) = block is { } run
+            ? ((double)run.Style.Opacity, false) : MaterialWeights(request, binding.CaptureTarget, part);
         int strokeIndex = regionKind == SceneCaptureRegion.Stroke ? PreparedMaterialSlots.StrokeIndex(binding.Slot) : 0;
         var declarations = program.Graph.ActiveInputs(context with { Transparent = false });
         bool transparentFallback = context.Transparent && declarations.Any(input => input.BackgroundRequirement != GraphBackgroundRequirement.None);
@@ -38,7 +41,9 @@ public sealed partial class SkiaRenderPipeline
             && IsMaterialWipeSideDefinitelyEmpty(request, binding.CaptureTarget, part, side))
             return null;
         var coverageProbe = skipEmptyWipeSide ? new CaptureDrawProbe() : null;
-        using var captured = layerCapture is not null ? default(MaterialRegionCaptureResult?) : CaptureSceneMaterialRegionCore(request, binding.CaptureTarget, part, definition.Fallback, sung,
+        using var captured = layerCapture is not null ? default(MaterialRegionCaptureResult?)
+            : block is { } item ? CaptureBlockMaterialRegion(request, item, state, part, strokeIndex, definition.Fallback, needsTargetColor, coverageProbe)
+            : CaptureSceneMaterialRegionCore(request, binding.CaptureTarget, part, definition.Fallback, sung,
             state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex, captureFallbackColor: needsTargetColor,
             coverageProbe: coverageProbe, weightClusters: weightClusters, transparentMaterialBypass: transparentFallback);
         if (coverageProbe is { Drew: false })
@@ -63,7 +68,9 @@ public sealed partial class SkiaRenderPipeline
                     else if (SceneCaptureChannels.IsSupported(source))
                     {
                         var recipe = program.GetInputRecipe(input.Id, regionKind);
-                        var surface = CaptureSceneTargetCore(request, binding.CaptureTarget, recipe, source, state.Bounds, state.Budget, state.Resources, true);
+                        var surface = block is { } text
+                            ? CaptureBlockSurface(request, text, state, new(source, recipe, null))
+                            : CaptureSceneTargetCore(request, binding.CaptureTarget, recipe, source, state.Bounds, state.Budget, state.Resources, true);
                         owned.Add(surface); inputs.Add(input.Id, new(surface, source));
                     }
                     else if (source == GraphInputSource.BackdropBelow)
@@ -80,8 +87,10 @@ public sealed partial class SkiaRenderPipeline
                 }
                 if (fallbackColor is null && CompiledImageGraph.MissingRequiredMedia(context, declarations, inputs).Length > 0)
                 {
-                    fallbackColor = CaptureSceneMaterialFallbackColor(request, binding.CaptureTarget, part, definition.Fallback, sung,
-                        state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex);
+                    fallbackColor = block is { } text
+                        ? CaptureBlockSurface(request, text, state, BlockRegionPaint(part, strokeIndex, definition.Fallback))
+                        : CaptureSceneMaterialFallbackColor(request, binding.CaptureTarget, part, definition.Fallback, sung,
+                            state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex);
                     owned.Add(fallbackColor);
                 }
             }

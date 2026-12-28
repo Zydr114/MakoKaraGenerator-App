@@ -67,6 +67,13 @@ public sealed class PreparedSourceMaterials
     public MaterialValue.PackageMaterial Resolve(MaterialSpec.PackageMaterial material) => _values.TryGetValue(material, out var value) ? value
         : throw new PreparedFrameException("SourceMaterialResourcesRequired", "没有当前源材质的固定参数与资源投影。");
 
+    /// <summary>按真实来源解析材质，供未投影成 SDK 歌词装载目标的文字绘制使用。</summary>
+    public MaterialValue.PackageMaterial ResolveReference(SourceMaterialReference reference)
+    {
+        RequireOrigin(reference);
+        return Resolve(reference.Material);
+    }
+
     /// <summary>按当前真实装载及父树生成区域绑定；来源保留实际快照路径。</summary>
     public ImmutableArray<PreparedMaterialBinding> Bindings(SceneFrame scene)
     {
@@ -127,8 +134,13 @@ public sealed class PreparedSourceMaterials
         var property = stroke ? sung ? LyricStyleProperty.SungStrokes : LyricStyleProperty.UnsungStrokes
             : sung ? LyricStyleProperty.SungFill : LyricStyleProperty.UnsungFill;
         var reference = resolution.MaterialReference(property, stroke ? PreparedMaterialSlots.StrokeIndex(slot) : 0);
-        if (reference is not null && !_references.Contains(reference))
-            throw new PreparedFrameException("SourceMaterialOriginInvalid", "真实材质继承路径不属于源闭包。");
+        if (reference is not null) RequireOrigin(reference);
         return reference;
+    }
+
+    private void RequireOrigin(SourceMaterialReference reference)
+    {
+        if (!_references.Contains(reference))
+            throw new PreparedFrameException("SourceMaterialOriginInvalid", "真实材质继承路径不属于源闭包。");
     }
 }

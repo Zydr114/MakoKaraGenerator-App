@@ -10,13 +10,16 @@ describe('歌曲信息和文本块草稿', () => {
   it.each([
     ['corner', '角标', 'FullDuration'], ['intro', '片头', 'BeforeFirstVisible'],
     ['credits', '片尾署名', 'AfterLastSung'], ['blank', '自由文字', 'Custom'],
-  ] as const)('直接添加%s只创建一行可输入的普通文字，并保留指定父级', (preset, name, mode) => {
+  ] as const)('直接添加%s使用普通文字模板，并保留指定父级', (preset, name, mode) => {
     const block = createPlainBlock(preset, 1080, 'stack');
     expect(block).toMatchObject({ name, parentId: 'stack', textBlock: { timing: { mode } } });
     expect(block.placement.anchor).toBe(preset === 'corner' ? 'TopLeft' : 'Center');
     const [row] = block.textBlock.rows;
-    expect(block.textBlock.rows).toHaveLength(1);
-    expect(row).toMatchObject({ hideWhenEmpty: false, spans: [{ text: '' }] });
+    const rows = block.textBlock.rows;
+    expect(rows.every(line => !line.hideWhenEmpty && line.spans.every(span => span.fieldId == null))).toBe(true);
+    expect(rows.map(line => line.spans.map(span => span.text))).toEqual(preset === 'corner'
+      ? [['', ' / ', '']] : preset === 'intro'
+        ? [[''], ['演唱：', ''], ['专辑：', ''], ['作词：', ''], ['作曲：', ''], ['编曲：', '']] : [['']]);
     row!.spans[0]!.text = 'LIVE';
     expect(validateDraft([], [block])).toBeUndefined();
     expect(fieldsForSave([], draftFields([]), [block])).toEqual([]);
@@ -60,10 +63,10 @@ describe('歌曲信息和文本块草稿', () => {
     const values = new Map(fields.map(field => [field.id, field.value]));
     const lines = () => [intro, corner].map(block => block.textBlock.rows.map(row => rowContent(row, values))
       .filter(row => row.visible).map(row => row.spans.map(span => span.text).join('').trim()));
-    expect(lines()).toEqual([['山 | 海'], ['山 | 海']]);
+    expect(lines()).toEqual([['山 | 海'], ['/ 山 | 海']]);
     values.set('title', '晨雾');
     values.set('artist', '甲');
-    expect(lines()).toEqual([['晨雾', '演唱：甲'], ['甲　晨雾']]);
+    expect(lines()).toEqual([['晨雾', '演唱：甲'], ['甲 / 晨雾']]);
   });
 
   it('自定义字段重命名保留引用，拒绝悬空引用、重名和超长内容', () => {

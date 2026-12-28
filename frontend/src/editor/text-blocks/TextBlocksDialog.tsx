@@ -13,8 +13,8 @@ import { Note } from '../workspace/panel';
 import { BlockEditor } from './BlockEditor';
 import { BlockPreview } from './BlockPreview';
 import {
-  BUILTIN_FIELDS, createBlock, createPlainBlock, draftBlocks, draftFields, fieldsForSave, PLAIN_NAMES, PLAIN_PRESETS,
-  PRESET_NAMES, timingHint, validateDraft, type BlockPreset, type TimingDefaults,
+  BUILTIN_FIELDS, captionOutput, createBlock, createPlainBlock, draftBlocks, draftFields, fieldsForSave, hasCaptionContent,
+  PLAIN_NAMES, PLAIN_PRESETS, plainTemplate, PRESET_NAMES, timingHint, validateDraft, type BlockPreset, type TimingDefaults,
 } from './draft';
 import type { TextEditHistories } from './edit-history';
 import '../theme/text-blocks.css';
@@ -49,6 +49,8 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
     };
   });
   const [first] = useState(() => !initialNodeId && initialPreset ? createPlainBlock(initialPreset, original.height, initialParentId) : undefined);
+  const [templates, setTemplates] = useState(() => new Map(first && initialPreset
+    ? [[first.id, plainTemplate(initialPreset, first)]] : []));
   const [histories] = useState<TextEditHistories>(() => new Map());
   const [fields, setFields] = useState(original.fields);
   const [blocks, setBlocks] = useState(() => first ? [...original.blocks, first] : original.blocks);
@@ -58,8 +60,7 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
   const [error, setError] = useState('');
   const selected = blocks.find(block => block.id === selectedId);
   const changed = blocks.filter(block => original.byId.get(block.id) !== block);
-  const empty = changed.find(block => !original.byId.has(block.id) &&
-    !block.textBlock.rows.some(row => row.spans.some(span => span.fieldId != null || span.text?.trim())));
+  const empty = changed.find(block => !original.byId.has(block.id) && !hasCaptionContent(block, templates.get(block.id)));
   const emptyHint = empty && (empty === selected ? '请先输入文字，或移除空白字幕。' : '请为「' + empty.name + '」输入文字，或移除空白字幕。');
   const additions = BATCH.flatMap(preset => pending[preset] ?? []);
   const generating = additions.length > 0;
@@ -71,6 +72,11 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
   const add = (created: TextBlockEdit[]) => {
     setBlocks([...blocks, ...created]);
     select(created[0]!.id);
+  };
+  const addPlain = (preset: BlockPreset) => {
+    const block = createPlainBlock(preset, original.height, initialParentId);
+    setTemplates(new Map(templates).set(block.id, plainTemplate(preset, block)));
+    add([block]);
   };
   const togglePreset = (preset: BatchPreset, checked: boolean) => {
     const next = { ...pending };
@@ -89,7 +95,7 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
       setError('工程已在别处更改。请关闭编辑器并重新打开。');
       return;
     }
-    const edits = [...changed, ...additions];
+    const edits = [...changed.map(block => captionOutput(block, templates.get(block.id))), ...additions];
     setBusy(true);
     setError('');
     try {
@@ -126,18 +132,22 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
           <div className="tb-new">
             {PLAIN_PRESETS.map(preset =>
               <button type="button" key={preset} aria-label={'添加' + PLAIN_NAMES[preset]}
-                onClick={() => add([createPlainBlock(preset, original.height, initialParentId)])}>
+                onClick={() => addPlain(preset)}>
                 <Icon name="add" /><span>{PLAIN_NAMES[preset]}</span>
               </button>)}
           </div>
         </nav>
         {selected ? <BlockEditor key={selected.id} block={selected} fields={fields} library={library}
+          template={templates.get(selected.id)}
           histories={histories} onChangeFields={setFields} parentSize={referenceSize(original.scene, selected.parentId, original)}
           canvasHeight={original.height} timingDefaults={timingDefaults} previewUsesAudio={original.previewUsesAudio}
           stacked={!!selected.parentId && !!original.scene.byId.get(selected.parentId)?.layout?.stack}
           onChange={next => setBlocks(blocks.map(block => block.id === next.id ? next : block))}
           onDiscard={original.byId.has(selected.id) ? undefined : () => {
             histories.delete(selected.id);
+            const next = new Map(templates);
+            next.delete(selected.id);
+            setTemplates(next);
             setBlocks(blocks.filter(block => block.id !== selected.id));
             select(undefined);
           }} />

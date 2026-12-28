@@ -8,7 +8,7 @@ import { isImeKey } from '../ui/is-editing';
 import { Group, Note } from '../workspace/panel';
 import { BlockAppearance, type StyleTarget } from './BlockAppearance';
 import { BlockPreview } from './BlockPreview';
-import { rowContent, timingHint, type TimingDefaults } from './draft';
+import { captionOutput, rowContent, timingHint, type PlainTemplate, type TimingDefaults } from './draft';
 import { TextEditHistory, type InlineSelection, type TextEditHistories } from './edit-history';
 import { InlineTextEditor } from './InlineTextEditor';
 import { LayoutTiming } from './LayoutTiming';
@@ -16,6 +16,7 @@ import { resolveStyle, SYSTEM_STYLE } from './styles';
 
 interface Props {
   block: TextBlockEdit;
+  template: PlainTemplate | undefined;
   fields: SongField[];
   library: TemplateLibraryStore;
   canvasHeight: number;
@@ -104,14 +105,14 @@ export function BlockEditor(props: Props) {
           <IconButton icon="redo" size="sm" label="重做字幕编辑" isDisabled={!history.can('redo', fields)} onPress={() => restore('redo')} />
         </div>
       </div>
-      <InlineTextEditor block={textBlock} fields={fields} selection={selection} onSelect={select}
+      <InlineTextEditor block={textBlock} fields={fields} selection={selection} onSelect={select} titleId={props.template?.titleId}
         onChange={(rows, next, group) => change({ ...block, textBlock: { ...textBlock, rows } }, next, group)} />
       <Note>点文字改这一块的外观，点行号改整行。选中部分文字后可独立成块。</Note>
       <div className="tb-line">
         <h3>排版预览</h3>
         <Button variant="text" size="sm" icon="tune" onPress={() => setTab('layout')}>{range || '位置与时间'}</Button>
       </div>
-      <BlockPreview block={textBlock} fields={fields} canvasHeight={canvasHeight} />
+      <BlockPreview block={captionOutput(block, props.template).textBlock} fields={fields} canvasHeight={canvasHeight} />
       {warning && tab !== 'layout' && <Note error>{warning}</Note>}
     </section>
     <aside className="tb-inspector" onKeyDown={keyDown}>

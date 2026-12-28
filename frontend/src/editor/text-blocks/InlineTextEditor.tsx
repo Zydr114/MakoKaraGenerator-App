@@ -13,6 +13,7 @@ import '../theme/inline-text.css';
 
 interface Props {
   block: SceneTextBlock;
+  titleId?: string | undefined;
   fields: SongField[];
   selection: InlineSelection;
   onSelect: (selection: InlineSelection) => void;
@@ -32,7 +33,7 @@ function basicStyle({ typography: t }: typeof SYSTEM_STYLE): CSSProperties {
 }
 
 /** 文字选区只用于编辑和拆分。属性栏始终绑定整块或整行的稳定 ID。 */
-export function InlineTextEditor({ block, fields, selection, onSelect, onChange }: Props) {
+export function InlineTextEditor({ block, titleId, fields, selection, onSelect, onChange }: Props) {
   const { rows } = block;
   const root = useRef<HTMLDivElement>(null);
   const focus = useRef<number | undefined>(undefined);
@@ -211,15 +212,16 @@ export function InlineTextEditor({ block, fields, selection, onSelect, onChange 
               }
               const pending = composing?.row === line.id && composing.span === part.id;
               const text = pending ? composing.text : part.text ?? '';
+              const placeholder = part.id === titleId ? '歌名' : '输入文字';
               const updateComposition = (value: string) => compose({ row: line.id, span: part.id, text: value });
               const commit = (input: HTMLTextAreaElement) => {
                 compose(undefined);
                 if (part.text !== input.value) type(index, pos, input.value, input.selectionStart);
               };
               return <div key={part.id} className="it-piece it-literal" data-selected={active} style={basic}
-                data-content={text || '输入文字'}>
-                <textarea className="it-text" aria-label={name + '文字'} placeholder="输入文字" rows={1} value={text}
-                  autoFocus={!text && rows.length === 1 && line.spans.length === 1}
+                data-content={text || placeholder}>
+                <textarea className="it-text" aria-label={name + '文字'} placeholder={placeholder} rows={1} value={text}
+                  autoFocus={!text && index === 0 && pos === 0 && !selection.rowId}
                   onFocus={pick} onClick={pick}
                   onCompositionStart={e => updateComposition(e.currentTarget.value)}
                   onCompositionEnd={e => commit(e.currentTarget)}

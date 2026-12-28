@@ -61,18 +61,20 @@ describe('按用途添加文字', () => {
     const songFields = [{ id: 'mix', name: '混音', value: '青禾' }];
     const { onSave } = await open({ initialPreset: 'corner', songFields });
     expect(get('.tb-generation')).toBeNull();
+    expect(Array.from(document.querySelectorAll<HTMLTextAreaElement>('.it-text'), el => el.value)).toEqual(['', ' / ', '']);
     expect(get(save)).toHaveProperty('disabled', true);
     expect(get('.dnote').textContent).toContain('请先输入文字');
     await typeText('　 ');
     expect(get(save)).toHaveProperty('disabled', true);
     await typeText('LIVE');
+    expect(get('.tb-sample').textContent).toBe('LIVE / ');
     await click(save);
     expect(onSave).toHaveBeenCalledTimes(1);
     const [fields, edits, selected] = onSave.mock.calls[0]!;
     expect(fields).toEqual(songFields);
     expect(edits).toHaveLength(1);
-    expect(edits[0]).toMatchObject({ name: '角标', id: selected, parentId: null, placement: { anchor: 'TopLeft' },
-      textBlock: { timing: { mode: 'FullDuration' }, rows: [{ hideWhenEmpty: false, spans: [{ text: 'LIVE' }] }] } });
+    expect(edits[0]).toMatchObject({ name: '角标', id: selected, parentId: null, placement: { x: .02, y: .02, anchor: 'TopLeft' },
+      textBlock: { timing: { mode: 'FullDuration' }, rows: [{ hideWhenEmpty: false, spans: [{ text: 'LIVE' }, { text: ' / ' }, { text: '' }] }] } });
   });
 
   it('在组内添加文字，切换歌曲信息后保留正文和父级', async () => {

@@ -90,13 +90,50 @@ describe('歌曲信息与字幕对话框', () => {
     const { onSave } = await mount({ initialNodeId: corner.id, nodes: [createBlock('intro', 1080), corner], songFields: draftFields([]) });
     await press('排版与时间');
     expect(find('.tb-options').textContent).toContain('暂按音频时长预览');
-    await input('.it-text', ' / ');
+    await input('.it-text', ' · ');
     await click('.dfoot button.filled');
     const [, blocks, selected] = onSave.mock.calls[0]!;
     expect(blocks).toHaveLength(1);
     expect(blocks[0]).toMatchObject({ id: corner.id, placement: corner.placement });
-    expect(blocks[0]?.textBlock.rows[0]?.spans[1]?.text).toBe(' / ');
+    expect(blocks[0]?.textBlock.rows[0]?.spans[1]?.text).toBe(' · ');
     expect(selected).toBe(corner.id);
+  });
+
+  it('新建片头可直接填写歌名和各项署名，未填的标签不进入预览和保存结果', async () => {
+    const { onSave } = await mount({ initialPreset: 'intro' });
+    expect(find('.it-text').getAttribute('placeholder')).toBe('歌名');
+    expect(document.querySelectorAll('.it-row')).toHaveLength(6);
+    expect(find('.tb-sample').textContent).toBe('');
+    expect(find('.dfoot button.filled')).toHaveProperty('disabled', true);
+    await input('.it-text', '云海来信');
+    await input('[aria-label="第 2 行第 2 块文字"]', '林汐');
+    await input('[aria-label="第 5 行第 2 块文字"]', '明月');
+    expect(find('.tb-sample').textContent).toBe('云海来信演唱：林汐作曲：明月');
+    await click('[aria-label="撤销字幕编辑"]');
+    expect(find('.tb-sample').textContent).toBe('云海来信演唱：林汐');
+    await click('.dfoot button.filled');
+    const [fields, edits] = onSave.mock.calls[0]!;
+    expect(fields).toEqual([]);
+    expect(edits[0]!.textBlock.rows.map(row => row.spans.map(span => span.text))).toEqual([['云海来信'], ['演唱：', '林汐']]);
+  });
+
+  it('侧栏添加的模板允许改写标签和移除斜线，切换字幕后保留手写内容', async () => {
+    const { onSave } = await mount();
+    await click('[aria-label="添加片头"]');
+    await input('[aria-label="第 3 行第 1 块文字"]', '制作人：');
+    await input('[aria-label="第 3 行第 2 块文字"]', '林汐');
+    await click('[aria-label="添加角标"]');
+    expect(find('.dfoot button.filled')).toHaveProperty('disabled', true);
+    await input('[aria-label="第 1 行第 3 块文字"]', 'LIVE');
+    expect(find('.tb-sample').textContent).toBe(' / LIVE');
+    await input('[aria-label="第 1 行第 2 块文字"]', '');
+    expect(find('.tb-sample').textContent).toBe('LIVE');
+    await press('片头');
+    expect(find('.tb-sample').textContent).toBe('制作人：林汐');
+    await click('.dfoot button.filled');
+    const [fields, edits] = onSave.mock.calls[0]!;
+    expect(fields).toEqual([]);
+    expect(edits[1]!.textBlock.rows[0]!.spans.map(span => span.text)).toEqual(['', '', 'LIVE']);
   });
 
   it('从行进入字段片段的外观，字号只写在当前片段上', async () => {

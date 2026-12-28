@@ -82,6 +82,14 @@ describe('行内文字编辑器', () => {
     expect(input().selectionStart).toBe(input().value.length);
   });
 
+  it('多块或多行模板初次打开时聚焦第一个空白输入框', async () => {
+    await mount(createRow(textSpan(), textSpan(' / '), textSpan()), createRow(textSpan('演唱：'), textSpan()));
+    expect(document.activeElement === input()).toBe(true);
+    await type('歌名');
+    expect(result.rows[0]!.spans.map(part => part.text)).toEqual(['歌名', ' / ', '']);
+    expect(result.selection.spanId).toBe(result.rows[0]!.spans[0]!.id);
+  });
+
   it('点行尾或正文下方的留白可以继续输入，不产生额外的文字块', async () => {
     const rows = [createRow(textSpan('演唱：'), textSpan('林汐')), createRow(textSpan('晚风'))];
     await mount(...rows);

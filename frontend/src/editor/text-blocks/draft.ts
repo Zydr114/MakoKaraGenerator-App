@@ -64,15 +64,48 @@ export const PLAIN_NAMES: Record<BlockPreset, string> = { corner: '角标', intr
 export const PRESET_NAMES: Record<BlockPreset, string> = { intro: '片头信息', corner: '常驻角标', credits: '片尾署名', blank: '空白文本块' };
 const PRESET_TIMING: Record<BlockPreset, TextBlockTimeMode> = { intro: 'BeforeFirstVisible', corner: 'FullDuration', credits: 'AfterLastSung', blank: 'Custom' };
 
-/** 直接添加文字只预设位置、字号和时段。歌曲信息由用户在编辑区按需插入。 */
+const CORNER_SEPARATOR = ' / ';
+
+/** 直接添加的模板全部使用可编辑文字，不读取或创建共享字段。 */
 export function createPlainBlock(preset: BlockPreset, canvasHeight: number, parentId: string | null = null): TextBlockEdit {
-  return makeBlock(preset, canvasHeight, PLAIN_NAMES[preset], parentId, [createRow()]);
+  const rows = preset === 'corner' ? [createRow(textSpan(), textSpan(CORNER_SEPARATOR), textSpan())]
+    : preset === 'intro' ? BUILTIN_FIELDS.map(([id, name]) =>
+      id === 'title' ? createRow() : createRow(textSpan(name + '：'), textSpan()))
+    : [createRow()];
+  return makeBlock(preset, canvasHeight, PLAIN_NAMES[preset], parentId, rows);
+}
+
+/** 仅在新建期间按 ID 识别预填内容，避免把用户手写的同名文字当成模板。 */
+export function plainTemplate(preset: BlockPreset, block: TextBlockEdit) {
+  const rows = block.textBlock.rows;
+  const defaults = new Map<string, string>();
+  for (const row of rows) for (const span of row.spans) {
+    if (span.text) defaults.set(span.id, span.text);
+  }
+  return { preset, defaults, titleId: preset === 'intro' ? rows[0]!.spans[0]!.id : undefined };
+}
+export type PlainTemplate = ReturnType<typeof plainTemplate>;
+
+function hasInput(row: TextBlockRow, template?: PlainTemplate) {
+  return row.spans.some(span => span.fieldId != null || (span.text?.trim() && span.text !== template?.defaults.get(span.id)));
+}
+
+export function hasCaptionContent(block: TextBlockEdit, template?: PlainTemplate) {
+  return block.textBlock.rows.some(row => hasInput(row, template));
+}
+
+/** 片头尚未填写的标签只在编辑区显示。角标的分隔符始终按原文保留。 */
+export function captionOutput(block: TextBlockEdit, template?: PlainTemplate): TextBlockEdit {
+  if (template?.preset !== 'intro') return block;
+  const rows = block.textBlock.rows.filter(row =>
+    !row.spans.some(span => template.defaults.has(span.id)) || hasInput(row, template));
+  return { ...block, textBlock: { ...block.textBlock, rows } };
 }
 
 /** 预设只引用字段 ID，改名或改值都不需要重建字幕。 */
 export function createBlock(preset: BlockPreset, canvasHeight: number): TextBlockEdit {
   const rows = preset === 'blank' ? [createRow()] : preset === 'corner'
-    ? [createRow(fieldSpan('artist'), textSpan('　'), fieldSpan('title'))]
+    ? [createRow(fieldSpan('artist'), textSpan(CORNER_SEPARATOR), fieldSpan('title'))]
     : BUILTIN_FIELDS.slice(1).map(([id, name]) => createRow(textSpan(name + '：'), fieldSpan(id)));
   if (preset === 'intro') rows.unshift(createRow(fieldSpan('title')));
   return makeBlock(preset, canvasHeight, PRESET_NAMES[preset], null, rows);

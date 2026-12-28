@@ -224,6 +224,23 @@ ul.note {
 .preview-title .preview-quality {
   margin-left: auto;
 }
+.preview-signals,
+.preview-signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.preview-signals {
+  flex-wrap: wrap;
+  column-gap: 14px;
+}
+.preview-signal {
+  white-space: nowrap;
+}
+.preview-signal i {
+  width: 7px;
+  height: 7px;
+}
 .preview-stage {
   flex: 1;
   min-height: 120px;

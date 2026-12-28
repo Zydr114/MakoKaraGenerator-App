@@ -50,6 +50,62 @@ async function type(input: HTMLInputElement, text: string) {
 }
 
 describe('主题检查器排布', () => {
+  it('常规滑块允许从越界草稿调回，机架保留越界和高精度输入原文', async () => {
+    const schema = { ...pkg, parameters: [{ ...pkg.parameters[0]!, type: 'number' as const, minimumJson: '0', maximumJson: '1' }] };
+    const onChange = vi.fn();
+    for (const raw of ['2', '0.12345']) {
+      const content = <ParameterFields pkg={schema} exportId="fill" parametersJson={`{"size":${raw}}`} issues={[]} disabled={false} onChange={onChange} />;
+      await render(content);
+      expect(container.querySelector('.slider-field')).toBeTruthy();
+      const input = container.querySelector<HTMLInputElement>('.param-number input')!;
+      expect(input.value).toBe(raw);
+      await render(content, { parameterControls: 'rack' });
+      expect(container.querySelector('.slider-field')).toBeNull();
+      expect(container.querySelector('.param-number input')).toBe(input);
+      expect(input.value).toBe(raw);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('参数机架按类型显示旋钮、推子和原文输入，时长以微秒提交，切换布局不丢草稿', async () => {
+    const parameters: EffectPackageSchema['parameters'] = [
+      { id: 'count', label: '数量', type: 'integer', defaultValueJson: '2', minimumJson: '1', maximumJson: '8', options: [] },
+      { id: 'delay', label: '延迟', type: 'duration', defaultValueJson: '1200', minimumJson: '0', maximumJson: '5000', options: [] },
+      { id: 'gain', label: '强度', type: 'number', defaultValueJson: '0.5', minimumJson: '0', maximumJson: '1', options: [] },
+      { id: 'offset', label: '偏移', type: 'integer', defaultValueJson: '0', minimumJson: '0', options: [] },
+      { id: 'seed', label: '种子', type: 'integer', defaultValueJson: '9007199254740993', minimumJson: '0',
+        maximumJson: '9223372036854775807', options: [] },
+      { id: 'decimal', label: '精确值', type: 'number', defaultValueJson: '0.10000000000000001', minimumJson: '0', maximumJson: '1', options: [] },
+    ];
+    const schema = { ...pkg, parameters, exports: [{ ...pkg.exports[0]!, parameterIds: parameters.map(p => p.id) }] };
+    const onChange = vi.fn();
+    const content = <ParameterFields pkg={schema} exportId="fill" parametersJson="{}" issues={[]} disabled={false} onChange={onChange} />;
+    const field = (id: string) => container.querySelector<HTMLInputElement>(`[data-param="${id}"] .param-number input`)!;
+    const rack = { parameterControls: 'rack' } as const;
+    await render(content, rack);
+    expect(container.querySelectorAll('.param-dial [role=slider]')).toHaveLength(2);
+    expect(container.querySelectorAll('.slider-field')).toHaveLength(1);
+    expect(container.querySelector('[data-param="gain"] .slider-field')).toBeTruthy();
+    expect(field('seed').value).toBe('9007199254740993');
+    expect(field('decimal').value).toBe('0.10000000000000001');
+    expect(field('delay').value).toBe('1.2');
+    const dial = container.querySelector('[data-param="delay"] .dial-field')!;
+    expect(dial.getAttribute('aria-valuetext')).toBe('1.2 ms');
+    await act(async () => { dial.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('{"delay":1201}');
+    for (const id of ['delay', 'count']) {
+      const input = field(id);
+      await type(input, '-');
+      await render(content);
+      expect(container.querySelector('.dial-field')).toBeNull();
+      await render(content, rack);
+      expect(field(id)).toBe(input);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe('-');
+    }
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
   it('快捷面板复用样式命令，保护混合值、复杂填充和文本单元的编辑范围', async () => {
     const { store, commands } = fakeSession({ supports: f => f.endsWith('style.read'), projects: {
       resolvedStyle: async (_, rev, query) => {

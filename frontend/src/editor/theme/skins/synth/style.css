@@ -7,8 +7,33 @@
     background-size: 12px 12px;
   }
   .app-bar {
-    background-color: var(--surface-low);
-    box-shadow: inset 0 -1px var(--line), inset 0 1px var(--synth-panel-top);
+    height: 48px;
+    background: var(--synth-face), var(--synth-deck);
+    box-shadow: inset 0 -1px var(--synth-panel-border), inset 0 1px var(--synth-panel-top);
+  }
+  .app-bar .brand,
+  .app-bar .brand img {
+    width: 30px;
+    height: 30px;
+  }
+  .app-bar .btn.filled:not(.danger) {
+    min-height: 30px;
+    border-color: #782600;
+    color: white;
+    background: linear-gradient(#ce450b, #a53004);
+    text-shadow: 0 1px 1px #631b00;
+    font-weight: var(--fw-semibold);
+    box-shadow: inset 0 1px #ffbf87a8, inset 0 -1px #8b260a, 0 2px #5c230d, 0 3px 4px #0004;
+  }
+  .app-bar .btn.filled[data-hovered] {
+    background: linear-gradient(#d44812, #b23400);
+  }
+  .app-bar .btn.filled[data-pressed]:not([data-disabled]) {
+    transform: translateY(2px);
+    box-shadow: var(--synth-depressed);
+  }
+  .app-bar .btn.filled[data-focus-visible] {
+    box-shadow: var(--focus-ring);
   }
   .status-bar {
     background-color: var(--surface-low);
@@ -20,6 +45,7 @@
   .home-detail,
   .work-side:not(.overlay),
   .work-center,
+  .work-dock,
   .work-rail:not([data-focus-visible]),
   .g-panel {
     box-shadow:
@@ -30,6 +56,14 @@
   .work-side.overlay {
     background-color: var(--panel);
     box-shadow: var(--shadow);
+  }
+  .work-center.stage-zone,
+  .work-side.quick-strip,
+  .work-dock.stage-zone {
+    background: var(--synth-face), var(--synth-deck);
+  }
+  .work-side.docked {
+    background-image: var(--synth-face);
   }
   .pane-head,
   .lp-head,
@@ -42,7 +76,7 @@
   .basic-heading,
   .ihead,
   .phead {
-    background-color: var(--surface-low);
+    background: var(--synth-face), var(--synth-deck);
     box-shadow: inset 0 -1px var(--line), inset 0 1px var(--synth-panel-top);
   }
   .pane-head h3,
@@ -59,15 +93,28 @@
   }
 
   /* 机械键帽按钮：顶缘高光 + 实体下台阶，按下时物理下沉 1px。 */
-  .btn:is(.outlined, .tonal, .filled) {
-    box-shadow:
-      inset 0 1px var(--synth-key-top),
-      0 1px 0 var(--synth-key-step);
+  .btn:is(.outlined, .tonal, .filled),
+  .app-bar .resource-btn,
+  .timeline-layers-btn,
+  .transport-rate-step,
+  .transport-pitch-button {
+    transition: transform var(--dur-fast), box-shadow var(--dur-fast);
+    box-shadow: var(--synth-key-shadow);
   }
-  .btn.outlined:not([data-selected], .danger) {
-    background-color: var(--synth-key);
+  .btn.outlined:not([data-selected], .danger),
+  .app-bar .resource-btn,
+  .timeline-layers-btn,
+  .transport-rate-step,
+  .transport-pitch-button:not([data-selected]) {
+    background: var(--synth-bevel), var(--synth-key);
     border-color: var(--synth-key-border);
     color: var(--on-surface);
+  }
+  .btn.outlined[data-hovered]:not([data-selected], .danger),
+  .app-bar .resource-btn[data-hovered],
+  .timeline-layers-btn[data-hovered],
+  .transport-rate-step[data-hovered] {
+    background-image: var(--hover), var(--synth-bevel);
   }
   .btn.tonal:not(.danger) {
     border-color: color-mix(in srgb, var(--accent) 42%, var(--synth-key-border));
@@ -84,11 +131,13 @@
       inset 0 1px rgb(255 255 255 / 22%),
       0 2px 0 var(--synth-key-step);
   }
-  .btn:is(.outlined, .tonal, .filled)[data-pressed]:not([data-disabled]) {
+  :is(.btn.outlined, .btn.tonal, .btn.filled, .resource-btn, .timeline-layers-btn, .transport-rate-step,
+    .transport-pitch-button, .page-tab, .seg-btn, .tab-list.pill .tab)[data-pressed]:not([data-disabled]) {
     transform: translateY(1px);
-    box-shadow: inset 0 1px 2px var(--synth-well-inset);
+    box-shadow: var(--synth-depressed);
   }
-  .btn:is(.outlined, .tonal, .filled)[data-focus-visible] {
+  :is(.btn.outlined, .btn.tonal, .btn.filled, .resource-btn, .timeline-layers-btn,
+    .transport-rate-step, .transport-pitch-button)[data-focus-visible] {
     box-shadow: var(--focus-ring);
   }
   .btn.icon:not(.filled)[data-selected] {
@@ -97,17 +146,30 @@
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
   }
 
-  /* 播控主按钮做成圆形硬件 PLAY/REC 按键，带微凹底座环。 */
-  .transport .play {
-    border-radius: 50%;
-    box-shadow:
-      inset 0 1px rgb(255 255 255 / 28%),
-      0 2px 0 var(--synth-key-step),
-      0 0 0 2px var(--synth-well);
+  /* 磁带机键组与独立时间窗。窄条保留相同触控高度。 */
+  .transport .transport-key {
+    width: clamp(34px, 4.9cqw, 52px);
+    height: 32px;
+    border-radius: var(--radius-button);
+  }
+  .transport .play,
+  .transport-pitch-button[data-selected] {
+    border: 1px solid #06463e;
+    background: linear-gradient(#127c73, #005a52);
+    color: #f5fffb;
+    box-shadow: inset 0 1px #ffffff61, inset 0 -1px #0002, 0 1px #073c36, 0 2px 3px #0004;
+    transition: transform var(--dur-fast), box-shadow var(--dur-fast);
+  }
+  .transport .play[data-hovered],
+  .transport-pitch-button[data-selected][data-hovered] {
+    background-image: linear-gradient(#13857b, #03625a);
+  }
+  .transport .play[data-disabled] {
+    opacity: var(--disabled-opacity);
   }
   .transport .play[data-pressed]:not([data-disabled]) {
     transform: translateY(1px);
-    box-shadow: inset 0 1px 2px var(--synth-well-inset), 0 0 0 2px var(--synth-well);
+    box-shadow: var(--synth-depressed);
   }
   .transport .play[data-focus-visible] {
     box-shadow: var(--focus-ring);
@@ -120,7 +182,7 @@
       inset 0 1px 2px var(--synth-well);
   }
   .field.select {
-    background-color: var(--synth-key);
+    background: var(--synth-bevel), var(--synth-key);
     box-shadow:
       inset 0 0 0 1px var(--synth-key-border),
       inset 0 1px var(--synth-key-top),
@@ -160,11 +222,22 @@
     font-weight: var(--fw-medium);
   }
   .transport-time {
-    padding: 2px 7px;
+    padding: 4px 10px;
     border-radius: var(--radius-field);
-    background-color: var(--field);
-    color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--outline-variant), inset 0 1px 2px var(--synth-well);
+    background: linear-gradient(165deg, #233e34, #0a231e 55%, #19362d);
+    color: #acffde;
+    font-size: 16px;
+    font-weight: var(--fw-medium);
+    text-shadow: 0 0 5px #68ffcc40;
+    box-shadow: inset 0 0 0 1px #05120f, inset 0 2px 4px #0009, 0 1px var(--synth-panel-top);
+  }
+  .transport-time small {
+    color: #d0e9db;
+  }
+  .timeline-canvas {
+    margin-top: 4px;
+    border-color: var(--synth-key-border);
+    box-shadow: 0 1px var(--synth-panel-top), 0 -1px 2px var(--synth-well-inset);
   }
   .shortcuts kbd {
     background-color: var(--synth-key);
@@ -191,13 +264,25 @@
     position: relative;
     border: 0;
     border-radius: var(--radius-tab);
+    background-image: var(--synth-bevel);
+    transition: transform var(--dur-fast), box-shadow var(--dur-fast);
+  }
+  .page-tab {
+    background-color: var(--synth-deck);
+    box-shadow: inset 0 1px var(--synth-panel-top);
+  }
+  .page-tab[data-hovered],
+  .seg-btn[data-hovered],
+  .tab-list.pill .tab[data-hovered] {
+    background-image: var(--hover), var(--synth-bevel);
   }
   .seg-btn + .seg-btn {
     border-left: 0;
   }
   .seg-btn[data-selected],
   .tab-list.pill .tab[data-selected],
-  .page-tab.on {
+  .page-tab.on,
+  .app-bar .resource-btn.on {
     background-color: var(--synth-key);
     color: var(--on-surface);
     font-weight: var(--fw-semibold);
@@ -208,7 +293,9 @@
   }
   .seg-btn[data-selected]::after,
   .tab-list.pill .tab[data-selected]::after,
-  .page-tab.on::after {
+  .page-tab.on::after,
+  .app-bar .resource-btn.on::after,
+  .quick-toggle[aria-expanded='true']::after {
     content: '';
     position: absolute;
     left: 6px;
@@ -379,6 +466,15 @@
   .slider-thumb[data-focus-visible] {
     box-shadow: var(--focus-ring), var(--shadow-thumb);
   }
+  .param-fields .slider {
+    background: repeating-linear-gradient(90deg, var(--outline) 0 1px, transparent 1px 10%)
+      center 2px / calc(100% - 2px) 4px no-repeat;
+  }
+  .param-fields .slider-thumb {
+    background-image:
+      linear-gradient(90deg, transparent 44%, var(--synth-fader-mark) 44% 56%, transparent 56%),
+      linear-gradient(90deg, #0003, #fff8 30%, transparent 55%, #0004);
+  }
 
   /* 电平刻度风格进度条 */
   .progress-track {
@@ -426,9 +522,94 @@
   .tag {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
   }
-  .status-dot {
-    box-shadow: 0 0 0 2px var(--synth-well);
+  /* 指示灯与表框。薄边框留在画面之外，预览坐标和点击区域保持原样。 */
+  .preview-frame {
+    box-shadow: 0 0 0 1px #151614, 0 -1px 0 2px var(--synth-key-step), 0 2px 0 1px var(--synth-panel-top);
   }
+  .preview-panel {
+    container: monitor / inline-size;
+  }
+  @container monitor (min-width: 690px) {
+    .preview-panel > .hint:has(.preview-signals):not(:has(.notice-warning))::after {
+      content: 'MakoKara   MK-01' / '';
+      float: right;
+      padding-inline-end: 52px;
+      color: var(--on-surface);
+      background: linear-gradient(var(--primary) 0 0) right center / 40px 2px no-repeat;
+      font-weight: var(--fw-semibold);
+      letter-spacing: .12em;
+      white-space: pre;
+    }
+  }
+  .preview-signals {
+    color: var(--on-surface);
+    font-weight: var(--fw-medium);
+  }
+  .preview-signal[data-tone='ok'] i,
+  .status-chip[data-tone='ok'] .status-dot,
+  .fx-status[data-enabled='true']::before {
+    background-color: var(--synth-lamp);
+  }
+  .preview-signal[data-tone='pending'] i { background-color: var(--warn); }
+  .preview-signal[data-tone='error'] i { background-color: var(--error); }
+  .preview-signal[data-tone='off'] i,
+  .fx-status[data-enabled='false']::before { background-color: var(--outline); }
+  .preview-signal i,
+  .status-chip[data-tone] .status-dot,
+  .fx-status::before {
+    border-radius: 50%;
+    background-image: radial-gradient(circle at 34% 26%, #fffc, transparent 32%, #0001 55%, #0005);
+    box-shadow: 0 0 0 1px var(--synth-key-border), 0 1px 1px 1px var(--synth-panel-top);
+  }
+
+  .fx-cards .fx-card {
+    border-radius: var(--radius-panel);
+    background: var(--synth-face), var(--synth-deck);
+    box-shadow: inset 0 1px var(--synth-panel-top), 0 0 0 1px var(--synth-panel-border), 0 2px 3px var(--synth-well-inset);
+  }
+  .fx-card-head {
+    background-image: var(--synth-bevel);
+  }
+  .fx-card-number {
+    font: var(--fw-semibold) var(--fs-lg) var(--font-mono);
+    color: var(--stage-ink2);
+  }
+  .fx-card-title { font-weight: var(--fw-semibold); }
+  .fx-card-body { box-shadow: inset 0 1px var(--synth-panel-top); }
+  .fx-bypass-label,
+  .fx-card .fx-status {
+    color: var(--on-surface-variant);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+  }
+  .fx-status::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin: 0 5px 1px 1px;
+  }
+  .appearance-tabs .tab-list.line {
+    background-color: var(--synth-deck);
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .appearance-tabs .tab-list.line .tab {
+    flex: 1;
+    justify-content: center;
+    height: 30px;
+    padding-inline: 4px;
+    background: var(--synth-bevel), var(--synth-key);
+    border-radius: var(--radius-tab);
+    box-shadow: inset 0 0 0 1px var(--synth-key-border), var(--synth-key-shadow);
+  }
+  .appearance-tabs .tab-list.line .tab[data-hovered] {
+    background-image: var(--hover), var(--synth-bevel);
+  }
+  .appearance-tabs .tab-list.line .tab:is([data-selected], [data-pressed]) {
+    box-shadow: inset 0 0 0 1px var(--synth-key-border), var(--synth-depressed);
+  }
+  .appearance-tabs .tab-list.line .tab[data-focus-visible] { box-shadow: var(--focus-ring); }
 
   /* 弹出层、对话框与外观设置色块 */
   .popover {
@@ -473,16 +654,6 @@
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 18%);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .btn:is(.outlined, .tonal, .filled)[data-pressed]:not([data-disabled]),
-    .transport .play[data-pressed]:not([data-disabled]) {
-      transform: none;
-    }
-    .switch .track,
-    .switch .track::after {
-      transition: none;
-    }
-  }
   @media (forced-colors: active) {
     .btn,
     .field,
@@ -497,36 +668,51 @@
       outline: 2px solid Highlight;
     }
   }
-}
 
-:root[data-skin='synth'] {
-  .quick-bar {
-    box-shadow: inset 0 1px var(--synth-panel-top), inset 0 -1px var(--line);
-  }
-  .quick-bar .inspector-title::before {
-    content: '';
-    width: 7px;
-    height: 7px;
-    margin-inline-end: 4px;
-    background: var(--accent);
-    border-radius: 50%;
-    box-shadow: 0 0 0 2px var(--synth-led-ring);
-  }
+  /* 快捷区和效果区共用有滚花边缘的旋钮。指针跟随数值，环境光保持固定。 */
   .quick-bank {
-    background: var(--synth-well);
-    box-shadow: inset 0 1px 2px var(--synth-well-inset), 0 1px var(--synth-panel-top);
+    background: none;
+    border-radius: 0;
+    box-shadow: inset -1px 0 var(--synth-panel-border), 1px 0 var(--synth-panel-top);
   }
-  .quick-label { letter-spacing: .06em; }
-  .quick-style > .quick-property + .quick-property { border-inline-start: 1px solid var(--line); }
-  .quick-style .dial-cap {
-    background: linear-gradient(150deg, var(--synth-fader), var(--synth-key));
-    box-shadow: inset 0 1px var(--synth-key-top), inset 0 -2px var(--synth-key-step), var(--shadow-thumb);
+  .quick-label { font-weight: var(--fw-semibold); }
+  .quick-style > .quick-property { box-shadow: 1px 0 var(--synth-panel-border); }
+  .quick-toggle.btn {
+    min-height: 34px;
+    font-weight: var(--fw-semibold);
   }
-  .quick-style .dial-cap::after {
-    background: linear-gradient(var(--synth-fader-mark) 0 0) 50% 8% / 9% 32% no-repeat;
+  .quick-toggle.btn[aria-expanded='true']:not([data-focus-visible]) {
+    box-shadow: var(--synth-depressed);
   }
-  .quick-style .dial-value {
-    background: var(--synth-well);
-    box-shadow: inset 0 1px 2px var(--synth-well-inset);
+  .quick-toggle.btn[aria-expanded='true']::after {
+    bottom: 3px;
+    left: 30%;
+    right: 30%;
+  }
+  @container quick-body (min-width: 685px) {
+    .quick-style { --dial-size: 64px; }
+  }
+  .dial-cap {
+    background:
+      radial-gradient(circle at 40% 30%, #fff8, transparent 48%),
+      radial-gradient(circle closest-side, var(--synth-knob) 83%, #fffc 85%, #5c524c44 88%, transparent 89%),
+      repeating-conic-gradient(#fff9 0 2deg, #3930224a 3deg 6deg), var(--synth-knob);
+    box-shadow: inset 0 1px #fff9, inset 0 -2px #30220b30, 0 0 0 1px #342b1a55,
+      0 2px 0 #51483888, 0 3px 4px #0005;
+  }
+  .dial-cap::after {
+    background: linear-gradient(#28251f 0 0) 50% 9% / 8% 33% no-repeat;
+  }
+  .dial-value {
+    background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--outline-variant), inset 0 2px 3px var(--synth-well-inset);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :is(.btn, .page-tab, .tab, .seg-btn, .transport-key, .transport-pitch-button, .transport-rate-step),
+    .switch .track,
+    .switch .track::after {
+      transition: none !important;
+    }
+    button[data-pressed] { transform: none !important; }
   }
 }

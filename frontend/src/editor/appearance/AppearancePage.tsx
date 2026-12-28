@@ -320,6 +320,7 @@ export function AppearancePage(props: {
               leading={
                 <Transport
                   audio={audio}
+                  lines={state.lines}
                   loopLine={loopLine}
                   onLoopLine={setLoopLine}
                   loopAvailable={!!selectedLine && isTimed(selectedLine)}

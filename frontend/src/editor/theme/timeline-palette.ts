@@ -7,7 +7,7 @@ import type { TimelinePalette, TimelineStyle } from './timeline';
 export function resolveTimelinePalette(
   getVar: (name: string) => string,
   spectrogramBackdrop: boolean,
-  { radius, labelSize, tokenSize, detailSize, weight }: TimelineStyle,
+  { radius, labelSize, tokenSize, detailSize, weight, waveform }: TimelineStyle,
 ): TimelinePalette {
   const role = (name: ColorRole, fallback: Rgb): Rgb =>
     parseRgbTriplet(getVar(`--${name}-rgb`), fallback);
@@ -39,6 +39,13 @@ export function resolveTimelinePalette(
 
   const surfaceRgb = mixRgb(stageHigh, stage, 0.45);
   const isDarkSurface = relativeLuminance(surfaceRgb) < 0.25;
+  const {
+    trackSurface = rgbCss(surfaceRgb),
+    rulerBg = rgbCss(mixRgb(stage, stageHigh, 0.55)),
+    minimapBg = rgbCss(mixRgb(stage, stageHigh, 0.7)),
+    minimapWave = rgbCss(wave, isDarkSurface ? 0.72 : 0.78),
+    ...waveInks
+  } = waveform?.[isDarkSurface ? 'dark' : 'light'] ?? {};
 
   const darkGlassBg: Rgb = [15, 17, 26];
   const darkGlassBright: Rgb = [244, 246, 255];
@@ -72,12 +79,12 @@ export function resolveTimelinePalette(
     radius: { ...radius },
     isDarkSurface,
     spectrogramBackdrop,
-    surface: spectrogramBackdrop ? rgbCss(darkGlassBg) : rgbCss(surfaceRgb),
+    surface: spectrogramBackdrop ? rgbCss(darkGlassBg) : trackSurface,
     spectrogramSurface: 'rgb(14, 12, 20)',
-    trackSurface: rgbCss(surfaceRgb),
+    trackSurface,
     trackText: rgbCss(onSurface),
     trackMuted: rgbCss(stageInk3),
-    rulerBg: rgbCss(mixRgb(stage, stageHigh, 0.55)),
+    rulerBg,
     rulerText: rgbCss(stageInk3),
     outline: rgbCss(stageLine),
     grid: spectrogramBackdrop ? 'rgba(255, 255, 255, 0.14)' : rgbCss(stageLine, 0.65),
@@ -147,8 +154,8 @@ export function resolveTimelinePalette(
     tooltipText: rgbCss(inverseOnSurface),
     tooltipBorder: rgbCss(stageLine, 0.35),
 
-    minimapBg: rgbCss(mixRgb(stage, stageHigh, 0.7)),
-    minimapWave: rgbCss(wave, isDarkSurface ? 0.72 : 0.78),
+    minimapBg,
+    minimapWave,
     minimapDim: isDarkSurface ? 'rgba(0, 0, 0, 0.38)' : 'rgba(20, 24, 38, 0.12)',
     minimapViewportFill: rgbCss(primary, isDarkSurface ? 0.2 : 0.14),
     minimapViewportBorder: rgbCss(primary, 0.85),
@@ -172,5 +179,6 @@ export function resolveTimelinePalette(
       rgbCss(tertiaryContainer),
       rgbCss(secondaryContainer),
     ],
+    ...(!spectrogramBackdrop && waveInks),
   };
 }

@@ -543,6 +543,7 @@ export function OrchestrationPage(props: {
               leading={
                 <Transport
                   audio={audio}
+                  lines={lines}
                   loopLine={loopLine}
                   onLoopLine={setLoopLine}
                   loopAvailable={!!loopSpan}

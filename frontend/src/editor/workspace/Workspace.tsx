@@ -1214,6 +1214,7 @@ export function Workspace(props: {
       audio ? (
         <Transport
           audio={audio}
+          lines={state.lines}
           loopLine={loopLine}
           onLoopLine={setLoopLine}
           loopAvailable={loopAvailable}
@@ -1221,7 +1222,7 @@ export function Workspace(props: {
           keymapOverrides={prefs.keymapOverrides}
         />
       ) : null,
-    [audio, loopLine, loopAvailable, mode, prefs.keymapOverrides],
+    [audio, state.lines, loopLine, loopAvailable, mode, prefs.keymapOverrides],
   );
   const supportsShiftLine = session.supportsCommand('lyrics.shiftLine');
   const supportsRubySegmentTimes = session.supportsCommand('lyrics.setRubySegmentTimes');

@@ -2,11 +2,28 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AudioAnalysisEngine } from '../../src/editor/audio/audio-analysis-engine';
 import { computeOverlayStageGeometry } from '../../src/editor/model/timeline-overlay-layout';
-import { observeTimelinePalette, readTimelinePalette, type TimelinePalette } from '../../src/editor/theme/timeline';
+import { buildTimelinePalette, observeTimelinePalette, readTimelinePalette, type TimelinePalette } from '../../src/editor/theme/timeline';
 import { drawAcousticBaseLayer } from '../../src/editor/timeline/acoustic-stage-draw';
 import { DEFAULT_TIMELINE_PREFERENCES } from '../../src/editor/timeline/timeline-preferences';
 
 describe('时间轴画布主题', () => {
+  it.each([false, true])('Synth 波形独立配色跟随明暗，频谱保留高对比度画笔 dark=%s', dark => {
+    const vars = (name: string) => ['--stage-rgb', '--stage-high-rgb'].includes(name)
+      ? dark ? '30, 30, 34' : '230, 229, 226' : '';
+    const wave = buildTimelinePalette(vars, { skin: 'synth', spectrogramBackdrop: false });
+    expect(wave.trackSurface).toBe(dark ? '#09241e' : '#faf7ed');
+    expect(wave.surface).toBe(wave.trackSurface);
+    expect(wave.waveGrid).toBeTruthy();
+    expect(wave.waveRms).not.toBe(wave.waveRmsPlayed);
+    expect(wave.playhead).toBe(dark ? '#ff762d' : '#cf4009');
+    const spec = buildTimelinePalette(vars, { skin: 'synth', spectrogramBackdrop: true });
+    expect(spec.trackSurface).toBe(wave.trackSurface);
+    expect(spec.waveGrid).toBeUndefined();
+    expect(spec.surface).not.toBe(wave.surface);
+    expect(spec.pitchStroke).toBe(buildTimelinePalette(vars, { spectrogramBackdrop: true }).pitchStroke);
+    expect(buildTimelinePalette(vars, { spectrogramBackdrop: false }).waveGrid).toBeUndefined();
+  });
+
   it('更新根变量会更换调色板，取消订阅后不再刷新', async () => {
     const root = document.documentElement;
     const updates: TimelinePalette[] = [];
@@ -71,6 +88,7 @@ describe('时间轴画布主题', () => {
     palette.spectrogramSurface = 'teal';
     palette.waveAxis = 'blue';
     palette.waveOverlayAxis = 'pink';
+    palette.waveGrid = 'green';
     const analysis = {
       state: 'ready',
       audioInfo: { sampleRate: 48_000 },
@@ -88,6 +106,7 @@ describe('时间轴画布主题', () => {
     expect(fills.includes(palette.spectrogramSurface)).toBe(viewMode !== 'waveform');
     expect(strokes.includes(palette.waveAxis)).toBe(viewMode === 'waveform' || viewMode === 'split');
     expect(strokes.includes(palette.waveOverlayAxis)).toBe(viewMode === 'overlay');
+    expect(strokes.includes(palette.waveGrid)).toBe(viewMode === 'waveform' || viewMode === 'split');
     expect(ctx.font).toBe(palette.fonts.ruler.css);
   });
 });

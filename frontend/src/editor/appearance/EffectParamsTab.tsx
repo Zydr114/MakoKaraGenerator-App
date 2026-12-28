@@ -5,6 +5,7 @@ import { stringifyObjectEntries } from '../model/json-text';
 import type { OrchestrationModel } from '../model/orchestration';
 import { applicationNames, applicationsOn } from '../model/preset-applications';
 import type { EditorState } from '../session/editor-session';
+import { useSkin } from '../theme/SkinProvider';
 import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
@@ -218,6 +219,10 @@ function InheritedRecipes({ store, app, revision, sourceName, target, stale, occ
 function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFork }: RecipeSource & {
   expanded: Record<string, boolean>; onExpand: (id: string, open: boolean) => void; afterFork: boolean;
 }) {
+  const controls = useSkin().layout.inspector?.parameterControls;
+  const rack = controls === 'rack';
+  // 只在挂载时决定初始展开范围，切换皮肤时不要折叠正在编辑的配方。
+  const [expandAll] = useState(rack);
   const { data, error, retry, fresh } = useRecipes({ store, app, revision });
   if (error !== undefined) return <ReadError error={error} onRetry={retry} />;
   if (!data) return <Note className="appearance-pane-note">正在读取效果配方…</Note>;
@@ -250,10 +255,10 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
         )}
       </div>
       {!writable && <Note>正在更新配方，暂时不能修改。</Note>}
-      <div className="fx-cards">
+      <div className="fx-cards" data-controls={controls}>
         {data.recipes.map((recipe, i) => {
           const key = JSON.stringify([app.applicationId, recipe.recipeId]);
-          const open = expanded[key] ?? (data.recipes.length === 1 || (afterFork && i === 0));
+          const open = expanded[key] ?? (expandAll || data.recipes.length === 1 || (afterFork && i === 0));
           const pkg = data.packages.find(p => p.packageId === recipe.packageId && p.packageRevision === recipe.revision);
           const enabled = recipe.effectiveEnabled;
           return (
@@ -271,19 +276,21 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
                   onClick={() => onExpand(key, !open)}
                 >
                   <Icon name="chevron_right" className="chev" />
-                  <Icon name="wand_stars" className="fx-card-ic" />
+                  {rack ? <span className="fx-card-number" aria-hidden>{String(i + 1).padStart(2, '0')}</span>
+                    : <Icon name="wand_stars" className="fx-card-ic" />}
                   <span className="fx-card-title">{recipe.name}
                     <span className="fx-status" data-enabled={enabled}>{recipeState(app, recipe)}</span>
                   </span>
                   {recipe.hasOverrides && <i className="override-dot" aria-label="已微调" title="已相对模板默认微调" />}
                 </button>
                 <div className="fx-card-controls">
+                  {rack && <span className="fx-bypass-label" aria-hidden>旁路</span>}
                   <Switch
-                    label={`启用 ${recipe.name}`}
+                    label={`${rack ? '旁路' : '启用'} ${recipe.name}`}
                     hideLabel
-                    checked={enabled}
+                    checked={rack ? !(recipe.overrideEnabled ?? recipe.snapshotEnabled) : enabled}
                     disabled={!canPatch || !app.enabled}
-                    onChange={next => { if (current()) void store.patchRecipeOverride(app.applicationId, recipe.recipeId, { enabled: next }); }}
+                    onChange={next => { if (current()) void store.patchRecipeOverride(app.applicationId, recipe.recipeId, { enabled: rack ? !next : next }); }}
                   />
                   <IconButton
                     size="sm"

@@ -797,6 +797,32 @@ function paintBackdropLayer(
   const stageH = geometry.stage.height;
   const acousticAreaTop = geometry.lineBar.bottom;
   const acousticAreaBottom = geometry.showRuby ? geometry.rubyBar.top : geometry.tokenBar.top;
+  const step = tickStepUs(viewport.usPerPx, 84);
+  const frameUs = frameRate ? frameDurationUs(frameRate) : 0;
+  const frameGrid = frameUs / viewport.usPerPx >= 8;
+
+  // 细分线与标尺锁定同一时间原点。分屏只铺波形区，高倍缩放时让位给帧网格。
+  if (palette.waveGrid && (prefs.viewMode === 'waveform' || prefs.viewMode === 'split')) {
+    const bottom = prefs.viewMode === 'split' ? Math.round(stageTop + stageH / 2) : geometry.stage.bottom;
+    ctx.strokeStyle = palette.waveGrid;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (!frameGrid && step / viewport.usPerPx >= 64) {
+      for (const t of ticks(viewport, step / 4)) {
+        if (t % step === 0) continue;
+        const x = Math.round(xOf(viewport, t)) + 0.5;
+        ctx.moveTo(x, stageTop);
+        ctx.lineTo(x, bottom);
+      }
+    }
+    const divisions = (prefs.channelMode === 'stereo' ? 2 : 1) * 8;
+    for (let i = 1; i < divisions; i++) {
+      const y = Math.round(stageTop + (bottom - stageTop) * i / divisions) + 0.5;
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+    ctx.stroke();
+  }
 
   if (prefs.viewMode === 'spectrogram') {
     drawSpectrogramRegion(ctx, viewport, stageTop, stageH, analysis, prefs, palette);
@@ -827,25 +853,19 @@ function paintBackdropLayer(
   }
 
   // 4. 帧网格（高倍放大时每帧 >= 8px 绘制淡网格）
-  if (frameRate) {
-    const frameUs = frameDurationUs(frameRate);
-    if (frameUs / viewport.usPerPx >= 8) {
-      ctx.strokeStyle = palette.gridSub;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      const first = Math.ceil(viewport.startUs / frameUs) * frameUs;
-      const limit = endUs(viewport);
-      for (let t = first; t <= limit; t += frameUs) {
-        const x = Math.round(xOf(viewport, t)) + 0.5;
-        ctx.moveTo(x, stageTop);
-        ctx.lineTo(x, geometry.stage.bottom);
-      }
-      ctx.stroke();
+  if (frameGrid) {
+    ctx.strokeStyle = palette.gridSub;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const t of ticks(viewport, frameUs)) {
+      const x = Math.round(xOf(viewport, t)) + 0.5;
+      ctx.moveTo(x, stageTop);
+      ctx.lineTo(x, geometry.stage.bottom);
     }
+    ctx.stroke();
   }
 
   // 5. 标尺主刻度 + 垂直时间引导线
-  const step = tickStepUs(viewport.usPerPx, 84);
   ctx.strokeStyle = palette.gridSub;
   ctx.lineWidth = 1;
   ctx.beginPath();

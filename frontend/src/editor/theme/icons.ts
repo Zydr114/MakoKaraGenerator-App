@@ -16,7 +16,7 @@ export const ICON_NAMES = [
   'folder', 'folder_open', 'drive_file_move', 'description', 'music_note', 'music_off', 'headphones', 'image', 'wallpaper',
   'graphic_eq', 'library_books', 'deployed_code', 'input', 'audio_file', 'settings_backup_restore',
   // 播放与时间轴
-  'play_arrow', 'play_arrow-fill', 'pause', 'pause-fill', 'repeat', 'zoom_in', 'zoom_out', 'fit_screen', 'my_location',
+  'play_arrow', 'play_arrow-fill', 'pause', 'pause-fill', 'stop', 'stop-fill', 'repeat', 'zoom_in', 'zoom_out', 'fit_screen', 'my_location',
   'straighten', 'ads_click', 'waves', 'equalizer', 'center_focus_strong', 'keep', 'mic', 'splitscreen',
   // 歌词与编排
   'translate', 'content_cut', 'call_split', 'merge', 'playlist_add', 'checklist', 'view_quilt', 'stacks', 'crop_free', 'crop_16_9', 'aspect_ratio',
@@ -25,7 +25,7 @@ export const ICON_NAMES = [
   'text_fields', 'gradient', 'texture', 'wand_stars', 'font_download', 'package_2', 'show_chart',
   // 效果市场
   'storefront', 'storefront-fill', 'bookmark', 'bookmark-fill', 'filter_list', 'verified', 'verified-fill',
-  'explore', 'explore-fill', 'grid_view', 'grid_view-fill', 'skip_previous', 'skip_next',
+  'explore', 'explore-fill', 'grid_view', 'grid_view-fill', 'skip_previous', 'skip_previous-fill', 'skip_next', 'skip_next-fill',
 ] as const;
 
 export type IconName = Exclude<(typeof ICON_NAMES)[number], `${string}-fill`>;

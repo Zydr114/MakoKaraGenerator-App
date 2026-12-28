@@ -385,6 +385,7 @@
 .work-dock {
   grid-row: 2;
   grid-column: 1 / -1;
+  container: playback-dock / inline-size;
 }
 
 /* 工作区只在右栏常驻时启用此排法，窄屏沿用通栏底部区。 */
@@ -394,18 +395,27 @@
 }
 .work.full-height-right > .work-dock {
   grid-column: 1 / 4;
-  container: shorter-dock / inline-size;
 }
-/* 右栏占满高度时按底部区实际宽度分行，避免裁掉循环按钮。 */
-@container shorter-dock (max-width: 1040px) {
+/* 全高右栏或额外的定位键会压缩播控可用宽度。优先让时间轴工具换行。 */
+@container playback-dock (max-width: 1240px) {
+  .timeline-toolbar:has(.transport[data-transport='expanded']) {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: 4px;
+    .transport { flex: 0 0 100%; }
+    .timeline-sep { display: none; }
+  }
+}
+@container playback-dock (max-width: 1040px) {
   .work.full-height-right .timeline-toolbar {
     height: auto;
     flex-wrap: wrap;
     row-gap: 0;
     padding-bottom: 4px;
+    .transport { flex: 0 0 100%; }
+    .timeline-sep { display: none; }
   }
-  .timeline-toolbar .transport { flex: 0 0 100%; }
-  .timeline-toolbar .timeline-sep { display: none; }
 }
 
 /* 栏里原有的 .pane 撑满面板，自己滚动 */
@@ -626,16 +636,30 @@ html[data-resizing='row'] * {
   height: 10px;
 }
 
-/* 画布下方的快捷面板释放右栏。原检查器保持挂载，切回后继续编辑。 */
+/* 画布下方的快捷面板独占第二行中栏。窄屏覆盖栏只遮住画布，仍可操作快捷控件。 */
 .work.with-quick-panel {
   grid-template-rows: minmax(0, 1fr) auto auto;
 }
-.with-quick-panel > .work-side.left,
-.with-quick-panel > .splitter.col.left { grid-row: 1 / 3; }
+.with-quick-panel > .work-side.docked,
+.with-quick-panel > .work-rail,
+.with-quick-panel > .splitter.col { grid-row: 1 / 3; }
 .with-quick-panel > .work-dock { grid-row: 3; }
-.work-side.right.bottom {
+.work-side.right.bottom,
+.work-side.quick-strip {
   grid-area: 2 / 3;
   max-height: 148px;
+}
+.work-side.quick-strip {
+  flex-direction: row;
+  align-items: center;
+  padding-inline-end: 10px;
+  gap: 6px;
+}
+.quick-strip .quick-body {
+  flex: 1;
+  min-width: 0;
+  max-height: 148px;
+  container: quick-body / inline-size;
 }
 .work-side.bottom > :not(.quick-bar, .quick-body) { display: none; }
 .quick-body {

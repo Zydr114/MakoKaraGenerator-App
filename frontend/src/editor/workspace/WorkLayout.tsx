@@ -22,19 +22,19 @@ import '../theme/workspace.css';
 
 export { useWorkSide, type WorkSide } from './SidePanel';
 
-/** 左栏始终占满时间轴上方的高度，不受快捷面板开关影响，避免临界尺寸来回切换。 */
-function useQuickPanelSpace(grid: RefObject<HTMLDivElement | null>, enabled: boolean) {
+/** 左栏或左侧窄条始终占满时间轴上方的高度，不受快捷面板开关影响，避免临界尺寸来回切换。 */
+function useQuickPanelSpace(grid: RefObject<HTMLDivElement | null>, enabled: boolean, leftDocked: boolean) {
   const [fits, setFits] = useState(true);
   useLayoutEffect(() => {
     if (!enabled) return;
-    const side = grid.current?.querySelector<HTMLElement>('.work-side.left');
+    const side = grid.current?.querySelector<HTMLElement>(leftDocked ? '.work-side.left' : '.work-rail.left');
     if (!side) return;
     const check = () => setFits(side.clientHeight >= 340);
     check();
     const observer = new ResizeObserver(check);
     observer.observe(side);
     return () => observer.disconnect();
-  }, [enabled, grid]);
+  }, [enabled, grid, leftDocked]);
   return enabled && fits;
 }
 
@@ -75,8 +75,9 @@ export function WorkLayout(props: WorkLayoutProps) {
   const baseRight = placement('right', props.right, mode, open);
   const center = useRef<HTMLDivElement>(null);
   // 窄屏、受控收起和临时定宽优先。切回常驻断点时恢复浮窗或固定栏的偏好。
-  const adjustable = baseRight === 'docked' && props.stage === 'center' && props.right?.width === undefined
-    && !props.right?.onCollapsedChange;
+  const flexible = props.stage === 'center' && props.right?.width === undefined && !props.right?.onCollapsedChange
+    && !props.right?.collapsed;
+  const adjustable = baseRight === 'docked' && flexible;
   const inspector = adjustable ? sizes.inspector : undefined;
   const pin = adjustable ? sizes.pin : undefined;
   const setPin = (pin: PinPlacement) => { resize({ pin }); commit(); };
@@ -93,13 +94,22 @@ export function WorkLayout(props: WorkLayoutProps) {
     return () => node.removeEventListener('pointerdown', outside, true);
   }, [pin]);
   const hasDock = props.dock !== undefined;
-  const canSwitch = useQuickPanelSpace(grid, adjustable && hasDock && left === 'docked'
-    && sizes.showQuickPanel !== undefined && props.right?.quickPanel != null);
+  const persistent = sizes.showInspector !== undefined;
+  const fits = useQuickPanelSpace(grid, flexible && hasDock && props.right?.quickPanel != null
+    && (persistent || (adjustable && left === 'docked' && sizes.showQuickPanel !== undefined)), left === 'docked');
+  const canSwitch = fits && !persistent;
   const quick = canSwitch && sizes.showQuickPanel;
-  const right = quick ? 'bottom' : inspector?.floating ? 'floating' : pin ?? baseRight;
+  const strip = fits && persistent;
+  const setInspector = (showInspector: boolean) => {
+    if (!adjustable) return setOpen(showInspector ? 'right' : null);
+    resize({ showInspector });
+    commit();
+  };
+  const hideRight = strip && adjustable && !sizes.showInspector;
+  const right = hideRight ? 'none' : quick ? 'bottom' : inspector?.floating ? 'floating' : pin ?? baseRight;
   const hasRight = right !== 'none' && right !== 'floating' && right !== 'bottom';
   const fullRight = hasDock && layout.dock === 'beforeRight' && right === 'docked';
-  const joined = hasDock && !quick && (layout.dock ?? 'joined') === 'joined' && (props.stage === 'center' || right === 'docked')
+  const joined = hasDock && !quick && !strip && (layout.dock ?? 'joined') === 'joined' && (props.stage === 'center' || right === 'docked')
     ? props.stage : null;
   const rightWidth = props.right?.width ?? sizes.right;
   const style = {
@@ -126,7 +136,7 @@ export function WorkLayout(props: WorkLayoutProps) {
         </div>
       )}
       {props.top && <div className="work-top">{props.top}</div>}
-      <div ref={grid} className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right', fullRight && 'full-height-right', quick && 'with-quick-panel')} style={style}>
+      <div ref={grid} className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right', fullRight && 'full-height-right', (quick || strip) && 'with-quick-panel')} style={style}>
         <SidePanel side="left" panel={props.left} where={left} mode={mode} setOpen={setOpen} />
         {left === 'docked' && (
           <Splitter
@@ -164,6 +174,7 @@ export function WorkLayout(props: WorkLayoutProps) {
         {props.right && (
           <SidePanel side="right" panel={props.right} where={right} mode={mode} setOpen={setOpen}
             onPin={pin && setPin}
+            onInspector={strip ? setInspector : undefined}
             onQuickPanel={canSwitch ? showQuickPanel => { resize({ showQuickPanel }); commit(); } : undefined}
             inspector={inspector && {
               center, prefs: inspector, initialWidth: initialSide(page, 'right', layout),

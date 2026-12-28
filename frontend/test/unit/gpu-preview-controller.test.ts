@@ -112,7 +112,7 @@ it.each(['vulkan','cpu'] as const)('resizes the same %s stream and resumes playb
     f.emit({type:'drawn',streamId:'s1',producerEpoch:'1',inputGeneration:'1',timelineResetId:'reset',timeUs:500});
     expect(controller.state$.get().status).toBe('rendering');
     f.emit({type:'drawn',streamId:'s1',producerEpoch:'2',inputGeneration:'2',timelineResetId:'reset',timeUs:600});
-    expect(controller.state$.get()).toMatchObject({status:'ready',frameTimeUs:600});
+    expect(controller.state$.get()).toMatchObject({status:'ready',frameTimeUs:600,frameTimelineResetId:'reset'});
     controller.setSize({...size});
     await flushDesktopPreviewOperations();
     expect(f.resizes).toHaveLength(1);
@@ -260,7 +260,7 @@ it('keeps desktop attachment across in-place hot input updates when producer and
     controller.show(revision('2'),{mode:'paused',mediaTimeUs:0,rate:1,targetFps:60,timelineResetId:'reset',samplePerformanceMs:performance.now()});
     await flushDesktopPreviewOperations();
     expect(calls).toEqual(['create','attach:s-hot:1','playback','hot-replace:2','playback']);
-    expect(controller.state$.get()).toMatchObject({status:'ready',frameRevision:'2',frameTimeUs:777});
+    expect(controller.state$.get()).toMatchObject({status:'ready',frameRevision:'2',frameTimeUs:777,frameTimelineResetId:'reset'});
   }finally{
     controller.dispose();await flushDesktopPreviewOperations();
   }

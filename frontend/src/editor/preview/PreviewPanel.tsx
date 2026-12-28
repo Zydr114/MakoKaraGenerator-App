@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ObservableValue } from '../../client';
 import type { PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
@@ -8,12 +8,14 @@ import { previewFallbackText } from '../model/background-fallback';
 import { previewStreamBadge, RENDER_BACKEND_LABEL, resolveChoice, resolvePreviewStreamApi, usesGpuStream } from '../model/render-device';
 import { formatTime } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
+import { useSkin } from '../theme/SkinProvider';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Tooltip } from '../ui/Tooltip';
-import { fitPreviewSize, PreviewController, type PreviewViewState } from './preview-controller';
+import { fitPreviewSize, PLAYBACK_INTERVAL_MS, PreviewController, type PreviewViewState } from './preview-controller';
 import { GpuPreviewController, type GpuPreviewViewState } from './gpu-preview-controller';
+import { PreviewIndicators } from './PreviewIndicators';
 
 /** 预览用的时刻：播放头，留在音频末尾之前 1 毫秒；没有音频时是 0。 */
 export function previewTimeUs(audio: AudioController | null): number {
@@ -21,9 +23,6 @@ export function previewTimeUs(audio: AudioController | null): number {
   const durationUs = audio.state.durationUs ?? 0;
   return Math.max(0, Math.min(audio.playheadUs(), durationUs > 0 ? durationUs - 1000 : Infinity));
 }
-
-/** 播放中最多每 500 毫秒请求一帧（W1 设计 §4.7，远低于回执容量）。 */
-const PLAYBACK_INTERVAL_MS = 500;
 
 /** 画面上正在显示的成片帧。 */
 export interface ShownFrame {
@@ -127,6 +126,7 @@ function StaticPreviewPanel(props: {
   overlay?: ((shown: ShownFrame | undefined) => ReactNode) | undefined;
 }) {
   const { session, audio } = props;
+  const { previewIndicators } = useSkin().layout;
   const state = useObservable(session.state$);
   const available = session.supports('preview.create.static-project') && session.supports('preview.frame-requests');
   const canvasWidth = state.settings?.canvasWidth;
@@ -224,7 +224,11 @@ function StaticPreviewPanel(props: {
         </p>
       )}
       <p className="hint">
-        {`静态预览 · 画布 ${state.settings ? `${state.settings.canvasWidth}×${state.settings.canvasHeight}` : '未知'} · 预览 ${size.width}×${size.height}。`}
+        {previewIndicators
+          ? <PreviewIndicators available={available} backend={shown && view.frameBackend} status={view.status}
+              current={!!shown && !stale} audio={audio} />
+          : '静态预览'}
+        {` · 画布 ${state.settings ? `${state.settings.canvasWidth}×${state.settings.canvasHeight}` : '未知'} · 预览 ${size.width}×${size.height}。`}
         {props.warning && <span className="notice-warning"> {props.warning}</span>}
       </p>
       {view.fallback && (
@@ -247,7 +251,12 @@ const GPU_QUALITIES = [
   { value: '1080p120', label: '1080p · 120 fps', width: 1920, height: 1080, fps: 120 },
 ] as const;
 
+function playbackResetId(session: EditorSession, audio: AudioController | null) {
+  return `${session.projectSessionId}:${audio?.timelineReset$.get() ?? 0}`;
+}
+
 function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
+  const { previewIndicators } = useSkin().layout;
   const state=useObservable(props.session.state$);
   const device=useObservable(renderDevice.state$);
   const available=props.session.supports('preview.gpu-streams');
@@ -304,7 +313,7 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
       if(audio?.playing && audibleRate!==audio.state.rate && handoffFrame===undefined){
         handoffFrame=requestAnimationFrame(()=>{handoffFrame=undefined;update();});
       }
-      const timelineResetId=`${props.session.projectSessionId}:${audio?.timelineReset$.get()??0}`;
+      const timelineResetId=playbackResetId(props.session, audio);
       const revision=props.session.latestRevision;
       const signature=`${revision}/${mode}/${rate}/${targetFps}/${timelineResetId}/${mode==='paused'?mediaTimeUs:''}`;
       if(signature===lastImmediate&&(!clockCorrection||mode==='paused'))return;
@@ -325,6 +334,10 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
     };
   },[controller,props.audio,props.session,targetFps,visible]);
   const view=useObservable(controller?.state$??GPU_IDLE);
+  const readStreamTimeUs = useCallback(() => {
+    const frame = controller?.state$.get();
+    return frame?.frameTimelineResetId === playbackResetId(props.session, props.audio) ? frame.frameTimeUs : undefined;
+  }, [controller, props.session, props.audio]);
   const effectiveApi: PreviewStreamApi = view.api ?? api;
   const canvasTransport: PreviewStreamTransport = view.transport ?? (effectiveApi === 'cpu' ? 'shm' : defaultTransport);
   const badge = previewStreamBadge(effectiveApi, view.transport ?? canvasTransport);
@@ -348,7 +361,15 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
       {view.status==='error'&&<span className="preview-overlay notice-error">{view.error}<RetryButton onRetry={()=>controller?.retry()}/></span>}
       {props.overlay?.(shown)}
     </PreviewStage>
-    <p className="hint">{`${badge} 连续预览 · 预览 ${size.width}×${size.height} · 音频主时钟。`}{props.warning&&<span className="notice-warning"> {props.warning}</span>}</p>
+    <p className="hint">
+      {previewIndicators ? <>
+        <PreviewIndicators available={available && visible} backend={shown && view.api && (view.api === 'cpu' ? 'cpu' : 'gpu')}
+          status={view.status} current={shown?.revision === state.summary.projectRevision} audio={props.audio}
+          readStreamTimeUs={readStreamTimeUs} />
+        {` · 预览 ${size.width}×${size.height}。`}
+      </> : `${badge} 连续预览 · 预览 ${size.width}×${size.height} · 音频主时钟。`}
+      {props.warning&&<span className="notice-warning"> {props.warning}</span>}
+    </p>
     {fallback&&<p className="hint notice-warning preview-fallback" role="status">{fallback}</p>}
     {!!view.diagnostics?.total&&<div className={view.diagnostics.errorCount?'notice-error':'notice-warning'} role="status">{`渲染诊断：${view.diagnostics.warningCount} 个警告，${view.diagnostics.errorCount} 个错误。`}{view.diagnostics.items.map((item,index)=><p key={index}>{item.code}：{item.message}</p>)}{view.diagnostics.truncated&&<p>其余诊断已省略。</p>}</div>}
   </div>;

@@ -21,6 +21,7 @@ export type NodeRole = 'group' | 'container' | 'slot' | 'textBlock';
 export interface OrchestrationModel {
   revision: Revision;
   songFields: SongField[];
+  textBlockPresetStyles: ProjectOrchestrationResponse['textBlockPresetStyles'];
   textBlockTimingDefaults: ProjectOrchestrationResponse['textBlockTimingDefaults'];
   byId: ReadonlyMap<string, OrchestrationNode>;
   /** 父 ID → 子节点。 */
@@ -67,6 +68,7 @@ export function buildOrchestration(response: ProjectOrchestrationResponse): Orch
   return {
     revision: response.projectRevision,
     songFields: response.songFields ?? [],
+    textBlockPresetStyles: response.textBlockPresetStyles,
     textBlockTimingDefaults: response.textBlockTimingDefaults,
     byId,
     children,

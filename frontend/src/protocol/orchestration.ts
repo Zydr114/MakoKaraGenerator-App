@@ -15,7 +15,7 @@
 import type { BackendDiagnostic } from './common';
 import type { Micros, Revision } from './int64';
 import type { RenderBackend } from './preview';
-import type { StaticMaterial, StyleAppearance, StyleChange, StyleMaterial, StyleSungAppearance, StyleTypography } from './style';
+import type { CanonicalStyle, StaticMaterial, StyleAppearance, StyleChange, StyleMaterial, StyleSungAppearance, StyleTypography } from './style';
 
 /**
  * 锚点（后端枚举名）。写入只接受这六个（大小写不敏感，回读是标准名）；读模型按字符串处理，未知值原样显示。
@@ -116,10 +116,16 @@ export interface SceneTextBlock {
   timing: TextBlockTiming;
   layout: StackLayoutSpec;
   rows: TextBlockRow[];
+  /** 节点手动覆写。未在本层设置的属性继续继承模板和父级。 */
   style: StyleChange[];
 }
 
+export type TextBlockPreset = 'intro' | 'corner' | 'credits' | 'blank';
+export type TextBlockPresetStyles = Record<TextBlockPreset, CanonicalStyle>;
+
 export interface TextBlockEdit {
+  /** 仅新建时传，服务端在同一事务应用内置模板。 */
+  initialPreset?: TextBlockPreset | null;
   id: string;
   name: string;
   parentId: string | null;
@@ -228,6 +234,8 @@ export interface OrchestrationNode {
   referenceRect: OrchestrationReferenceRect;
   textBlock?: SceneTextBlock | null;
   textBlockRange?: TextBlockRange | null;
+  /** 已计入工程、祖先及本节点模板，未叠加 textBlock.style。 */
+  textBlockBaseStyle?: CanonicalStyle | null;
   layout?: OrchestrationLayout | null;
 }
 
@@ -312,6 +320,7 @@ export interface OrchestrationProgram {
 
 export interface ProjectOrchestrationResponse {
   songFields: SongField[];
+  textBlockPresetStyles: TextBlockPresetStyles;
   textBlockTimingDefaults: {
     beforeFirstVisible: TextBlockRange;
     beforeFirstSung: TextBlockRange;

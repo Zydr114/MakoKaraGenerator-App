@@ -1,5 +1,6 @@
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
@@ -22,11 +23,11 @@ public sealed class TextBlockSceneCompositionTests
         var node = new SceneContainerDefinition
         {
             Id = Block, ParentId = Parent,
-            StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with
+            StyleOverride = new()
             {
                 FontFamilyName = "DejaVu Sans", FontSizePx = 60, UnsungColor = RgbaColor.White,
                 Stroke = null, Glow = null, Shadow = null,
-            }),
+            },
             TextBlock = new()
             {
                 Timing = new() { Mode = TextBlockTimeMode.Custom, EndUs = 1_000_000 },
@@ -99,14 +100,31 @@ public sealed class TextBlockSceneCompositionTests
     }
 
     [Theory]
-    [InlineData(true, Block, false)]
-    [InlineData(false, Parent, true)]
-    public async Task 真实组图按节点捕获混排字幕且保持歌词层序和帧预算(bool direct, string target, bool withLyrics)
+    [InlineData(true, Block, false, false)]
+    [InlineData(false, Parent, true, false)]
+    [InlineData(true, Block, true, true)]
+    [InlineData(false, Block, false, true)]
+    public async Task 真实组图按节点捕获混排字幕且保持歌词层序和帧预算(bool direct, string target, bool withLyrics, bool viaTemplate)
     {
         var package = F.Package(direct, graphChange: graph =>
             graph["inputs"]![0]!["capture"]!["includeDescendantGroups"] = target == Parent);
         var effect = F.Instance(package, direct, target, binding: new(ProjectEffectBindingKind.Node, target));
-        var snapshot = ProjectSnapshot.FromProject(Example(withLyrics) with { Effects = new([package], [effect]) });
+        var source = Example(withLyrics);
+        Project project;
+        if (viaTemplate)
+        {
+            var template = StyleTemplate.Create("title-effect", "标题调色", StyleTemplateKind.Composite, LyricStyle.Default, [],
+                [new("tint", "调色", TemplateEffectTarget.Application, package.PackageId, package.Revision, effect.ExportId, effect.Parameters)],
+                [package]);
+            Assert.True(PresetApplicationsEditor.TryApply(source, template, [effect.Binding], null, out var applied, out var reason), reason);
+            using var directory = new TemporaryDirectory();
+            ProjectStore.Save(applied, directory.Path);
+            project = ProjectStore.Load(directory.Path).Project!;
+            Assert.Empty(project.Effects.Instances);
+            Assert.Single(project.PresetApplications.Items);
+        }
+        else project = source with { Effects = new([package], [effect]) };
+        var snapshot = ProjectSnapshot.FromProject(project);
         var compiled = await F.Compile(snapshot);
         await using var session = await F.Factory(snapshot, compiled).CreateAsync(snapshot);
         var prepared = await F.Prepare(session, snapshot, Time);

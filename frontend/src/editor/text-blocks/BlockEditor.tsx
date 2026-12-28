@@ -8,7 +8,7 @@ import { isImeKey } from '../ui/is-editing';
 import { Group, Note } from '../workspace/panel';
 import { BlockAppearance, type StyleTarget } from './BlockAppearance';
 import { BlockPreview } from './BlockPreview';
-import { timingHint, type TimingDefaults } from './draft';
+import { rowContent, timingHint, type TimingDefaults } from './draft';
 import { TextEditHistory, type InlineSelection, type TextEditHistories } from './edit-history';
 import { InlineTextEditor } from './InlineTextEditor';
 import { LayoutTiming } from './LayoutTiming';
@@ -72,6 +72,14 @@ export function BlockEditor(props: Props) {
   const replace = (next: TextBlockSpan) => patchRow({ spans: row!.spans.with(part, next) });
   const base = resolveStyle(SYSTEM_STYLE, textBlock.style);
   const field = fields.find(item => item.id === span?.fieldId);
+  const unlink = () => {
+    if (!row || !span || !field) return;
+    const spans = row.spans.with(part, { id: span.id, text: field.value, style: span.style });
+    // 角标可能只填了歌名。解除唯一有值的引用时，不能让剩余的空引用隐藏这行。
+    const values = new Map(fields.map(item => [item.id, item.value]));
+    const hidden = field.value.trim() && !rowContent({ ...row, spans }, values).visible;
+    patchRow({ spans, hideWhenEmpty: hidden ? false : row.hideWhenEmpty });
+  };
   const rowLabel = '第 ' + (index + 1) + ' 行';
   const target: StyleTarget = row && span
     ? { label: '当前文字', hint: (field?.name || span.text?.trim() || '空白').slice(0, 20),
@@ -122,7 +130,7 @@ export function BlockEditor(props: Props) {
               </div>
             </Group>}
             {span && field && <Group title="歌曲信息" extra={
-              <Button variant="text" size="sm" onPress={() => replace({ id: span.id, text: field.value, style: span.style })}>
+              <Button variant="text" size="sm" onPress={unlink}>
                 转为普通文字
               </Button>}>
               <div className="tb-line">

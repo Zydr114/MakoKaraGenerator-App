@@ -179,6 +179,25 @@ describe('歌曲信息与字幕对话框', () => {
     expect(edits[0]!.textBlock.rows[0]!.spans[0]).toEqual({ id: original.id, style: original.style, text: '夜航' });
   });
 
+  it('角标只填写歌名时转成普通文字不消失，撤销能恢复引用和空行规则', async () => {
+    const block = createBlock('corner', 1080);
+    const { onSave } = await mount({ initialNodeId: block.id, nodes: [block],
+      songFields: [{ id: 'title', name: '歌名', value: '晚风电台' }] });
+    await click('[aria-label="第 1 行第 3 块字段 歌名"]');
+    await press('转为普通文字');
+    expect(find('.tb-sample').textContent).toContain('晚风电台');
+    await click('[aria-label="撤销字幕编辑"]');
+    expect(find('[aria-label="第 1 行第 3 块字段 歌名"]')).toBeTruthy();
+    await click('[aria-label="第 1 行外观"]');
+    expect((find('.tb-options [role=switch]') as HTMLInputElement).checked).toBe(true);
+    await click('[aria-label="重做字幕编辑"]');
+    await click('.dfoot button.filled');
+    const row = onSave.mock.calls[0]![1][0]!.textBlock.rows[0]!;
+    expect(row.hideWhenEmpty).toBe(false);
+    expect(row.spans[0]?.fieldId).toBe('artist');
+    expect(row.spans[2]?.text).toBe('晚风电台');
+  });
+
   it('拒绝覆盖后续工程修订，保留未提交的草稿', async () => {
     const { session, onSave, onClose } = await mount();
     await toggle(1);

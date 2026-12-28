@@ -230,7 +230,8 @@ public static partial class ProjectStore
                 return BuildResult();
             }
         var textReport = PresentationValidator.ValidateTextBlocks(project.LyricPresentation);
-        if (textReport.HasErrors || issues.Any(issue => issue.Severity == IssueSeverity.Error
+        if (projectDto.LyricPresentation is { SongFields: null } || textReport.HasErrors
+            || issues.Any(issue => issue.Severity == IssueSeverity.Error
             && issue.Location?.Contains(".textBlock", StringComparison.Ordinal) == true))
         {
             issues.AddRange(textReport.Issues);

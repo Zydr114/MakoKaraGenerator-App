@@ -51,10 +51,14 @@ internal static partial class ProjectDtoMapper
         CrossAlign = layout.CrossAlign.ToString(), GapPx = layout.GapPx, PaddingPx = layout.PaddingPx,
     };
 
+    // Enum.TryParse 也接受数字和以逗号连接的名称。工程只保存单个枚举名。
+    private static T ParseTextEnum<T>(string? text) where T : struct, Enum =>
+        text is not null && Enum.IsDefined(typeof(T), text) ? Enum.Parse<T>(text) : (T)Enum.ToObject(typeof(T), -1);
+
     private static StackLayoutSpec? MapStack(StackLayoutDto? dto) => dto is null ? null : new()
     {
-        Direction = ParseBranchEnum<StackDirection>(dto.Direction), MainAlign = ParseBranchEnum<StackAlignment>(dto.MainAlign),
-        CrossAlign = ParseBranchEnum<StackAlignment>(dto.CrossAlign), GapPx = dto.GapPx, PaddingPx = dto.PaddingPx,
+        Direction = ParseTextEnum<StackDirection>(dto.Direction), MainAlign = ParseTextEnum<StackAlignment>(dto.MainAlign),
+        CrossAlign = ParseTextEnum<StackAlignment>(dto.CrossAlign), GapPx = dto.GapPx, PaddingPx = dto.PaddingPx,
     };
 
     private static SceneTextBlockDto? ToDto(SceneTextBlock? block) => block is null ? null : new()
@@ -87,7 +91,7 @@ internal static partial class ProjectDtoMapper
             Enabled = block.Enabled, Layout = layout, StyleOverride = MapStyleOverride(block.StyleOverride, path + ".styleOverride", issues),
             Timing = new()
             {
-                Mode = ParseBranchEnum<TextBlockTimeMode>(timing.Mode), StartUs = timing.StartUs, EndUs = timing.EndUs,
+                Mode = ParseTextEnum<TextBlockTimeMode>(timing.Mode), StartUs = timing.StartUs, EndUs = timing.EndUs,
                 StartOffsetUs = timing.StartOffsetUs, EndOffsetUs = timing.EndOffsetUs,
             },
             Rows = [.. block.Rows.Select((row, index) => new TextBlockRow

@@ -100,6 +100,9 @@ public sealed class TextBlockPersistenceTests
     [InlineData("badStyle")]
     [InlineData("dangling")]
     [InlineData("stack")]
+    [InlineData("nullFields")]
+    [InlineData("numericMode")]
+    [InlineData("combinedDirection")]
     [InlineData("nullRow")]
     public void 拒绝旧结构和非法数据且不改写原文件(string kind)
     {
@@ -118,6 +121,9 @@ public sealed class TextBlockPersistenceTests
             case "badStyle": block["styleOverride"]!["scale"] = 2; break;
             case "dangling": tree["songFields"]!.AsArray().Clear(); break;
             case "stack": nodes[^2]!["layout"]!["stack"]!["direction"] = "Unknown"; break;
+            case "nullFields": tree["songFields"] = null; break;
+            case "numericMode": block["timing"]!["mode"] = "1"; break;
+            case "combinedDirection": nodes[^2]!["layout"]!["stack"]!["direction"] = "Horizontal,Vertical"; break;
             case "nullRow": block["rows"]![0] = null; break;
         }
         string edited = json.ToJsonString();

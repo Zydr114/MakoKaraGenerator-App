@@ -593,11 +593,12 @@ html[data-resizing='row'] * {
 }
 .floating .inspector-title { cursor: grab; }
 .floating .inspector-title:active { cursor: grabbing; }
+/* 给手柄单独留出一行，滚动到左下角的控件仍可点击。 */
 .inspector-resize {
-  position: absolute;
-  z-index: 2;
-  bottom: 0;
-  left: 0;
+  position: relative;
+  order: 1;
+  flex: none;
+  align-self: flex-start;
   width: var(--target-min);
   height: var(--target-min);
   cursor: nesw-resize;

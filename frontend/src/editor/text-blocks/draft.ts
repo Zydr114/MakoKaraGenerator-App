@@ -103,7 +103,7 @@ export function validateDraft(fields: SongField[], blocks: TextBlockEdit[]): str
   }
 }
 
-export type TimingDefaults = ProjectOrchestrationResponse['textBlockTimingDefaults'];
+export type TimingDefaults = ProjectOrchestrationResponse['textBlockTimingDefaults'] | undefined;
 
 /** 首次可见、起唱、末句时间都取自后端调度。草稿只演示偏移与裁切。 */
 export function timingHint(timing: TextBlockTiming, defaults: TimingDefaults): { warning?: string; range?: string } {

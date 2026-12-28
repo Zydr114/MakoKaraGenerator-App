@@ -51,6 +51,9 @@ describe('歌曲信息和文本块草稿', () => {
     expect(timingHint({ ...timing, mode: 'BeforeFirstSung' }, defaults).range).toBe('0:00.000 – 0:04.500');
     expect(timingHint({ ...timing, mode: 'Custom', endUs: micros(50_000_000) }, defaults).range).toBe('0:00.000 – 0:18.000');
     expect(timingHint({ ...timing, startOffsetUs: micros(3_000_000) }, defaults).warning).toContain('没有可用');
+    const atZero = { ...defaults, beforeFirstVisible: range(0, 0) };
+    expect(timingHint(timing, atZero).warning).toContain('没有可用');
+    expect(timingHint({ ...timing, endOffsetUs: micros(1_000_000) }, atZero).range).toBe('0:00.000 – 0:01.000');
     expect(timingHint(timing, { ...defaults, beforeFirstVisible: { ...range(0, 0), warning: '请先打轴' } }).warning).toBe('请先打轴');
   });
 });

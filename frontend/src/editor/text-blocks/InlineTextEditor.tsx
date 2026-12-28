@@ -160,7 +160,18 @@ export function InlineTextEditor({ block, fields, selection, onSelect, onChange 
     && (cursor.start !== cursor.end || (cursor.start > 0 && cursor.start < cursor.text.length));
   const canMerge = span?.text != null && row?.spans[s - 1]?.text != null;
   return <div className="inline-text-editor" ref={root} onKeyUp={() => { historyFocus.current = false; }}>
-    <div className="it-lines">
+    <div className="it-lines" onMouseDown={event => {
+      // 行尾和最后一行下方的留白也能落笔，不额外创建空行或空块。
+      if (event.button !== 0 || composing || !(event.target instanceof HTMLElement)
+        || !event.target.matches('.it-lines, .it-row, .it-pieces')) return;
+      const line = event.target.closest('.it-row') ?? event.currentTarget;
+      const pieces = line.querySelectorAll<HTMLElement>('.it-piece :is(textarea,button)');
+      const last = pieces[pieces.length - 1];
+      if (!last) return;
+      event.preventDefault();
+      last.focus();
+      if (last instanceof HTMLTextAreaElement) last.setSelectionRange(last.value.length, last.value.length);
+    }}>
       {rows.map((line, index) => {
         const style = resolveStyle(base, line.style);
         const label = '第 ' + (index + 1) + ' 行';

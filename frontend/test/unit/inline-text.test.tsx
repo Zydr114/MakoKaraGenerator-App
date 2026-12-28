@@ -82,6 +82,24 @@ describe('行内文字编辑器', () => {
     expect(input().selectionStart).toBe(input().value.length);
   });
 
+  it('点行尾或正文下方的留白可以继续输入，不产生额外的文字块', async () => {
+    const rows = [createRow(textSpan('演唱：'), textSpan('林汐')), createRow(textSpan('晚风'))];
+    await mount(...rows);
+    const press = (selector: string) => act(async () => {
+      const element = host.querySelector(selector)!;
+      for (const type of ['mousedown', 'mouseup']) {
+        element.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, cancelable: true }));
+      }
+    });
+    await press('.it-pieces');
+    expect(document.activeElement).toBe(input(1));
+    expect(input(1).selectionStart).toBe(2);
+    await press('.it-lines');
+    expect(document.activeElement).toBe(input(2));
+    expect(input(2).selectionStart).toBe(2);
+    expect(result.rows).toEqual(rows);
+  });
+
   it('候选拼音不写入历史，中文上屏后一次提交，保留更重的粗体', async () => {
     const row = createRow();
     row.style = [{ property: 'typography.isBold', value: true }, { property: 'typography.fontWeight', value: 900 }];

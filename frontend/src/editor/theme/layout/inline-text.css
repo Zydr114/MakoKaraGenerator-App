@@ -1,5 +1,5 @@
 .inline-text-editor { min-width: 0; }
-.it-lines { padding: 10px 8px; min-height: 116px; }
+.it-lines { padding: 10px 8px; min-height: 116px; cursor: text; }
 .it-row { display: flex; gap: 5px; align-items: center; padding: 5px 0; }
 .it-handle {
   display: flex;

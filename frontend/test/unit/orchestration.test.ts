@@ -1,3 +1,4 @@
+import { emptySong } from '../support/empty-song';
 import { describe, expect, it } from 'vitest';
 import { BackendError, ObservableValue, type MakoClient } from '../../src/client';
 import { geometryCommand } from '../../src/editor/model/orchestration-properties';
@@ -90,6 +91,7 @@ const layout = (kind: string, slotIds: string[] = []) => ({ kind, safeArea: { le
 /** 主歌词：画面 → 常规（自动）＋ 双行（轮换·2：上行、槽位 2）；另有一个父级缺失的孤立容器和一对互为父级的节点。 */
 function response(rev = '3'): ProjectOrchestrationResponse {
   return {
+    ...emptySong(),
     projectSessionId: 'p1',
     projectRevision: revision(rev),
     nodes: [

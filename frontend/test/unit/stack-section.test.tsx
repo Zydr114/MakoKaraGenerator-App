@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { emptySong } from '../support/empty-song';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +20,7 @@ const child = node('child', 'parent');
 const nodes = [node('root'), parent, child, node('sibling', 'parent'), node('free')];
 parent.layout = { kind: 'Stack', stack, safeArea: { left: 0, top: 0, right: 1, bottom: 1 }, maxWidthRatio: 1, slotIds: [] };
 const model = buildOrchestration({
+  ...emptySong(),
   protocolVersion: '1', projectSessionId: 'p', projectRevision: revision('1'), nodes,
   programs: [{ id: 'prog', branchId: 'primary', rootContainerId: 'root', defaultContainerId: 'regular', paragraphs: null }],
 });

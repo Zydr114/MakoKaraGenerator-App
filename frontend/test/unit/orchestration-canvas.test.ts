@@ -1,4 +1,5 @@
 // 编排页画布与属性（W4 第六批）：画布几何、属性的换算与命令、同帧测量。
+import { emptySong } from '../support/empty-song';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendError, type MakoClient } from '../../src/client';
 import { buildOrchestration, nodeDragScopeText } from '../../src/editor/model/orchestration';
@@ -73,7 +74,7 @@ const program = (extra: Partial<OrchestrationProgram> = {}): OrchestrationProgra
   ...extra,
 });
 const model = (nodes: OrchestrationNode[], programs: OrchestrationProgram[] = [program()]) =>
-  buildOrchestration({ projectSessionId: 's', projectRevision: revision('3'), nodes, programs, protocolVersion: '1' } as ProjectOrchestrationResponse);
+  buildOrchestration({ ...emptySong(), projectSessionId: 's', projectRevision: revision('3'), nodes, programs, protocolVersion: '1' } as ProjectOrchestrationResponse);
 
 // ── 画布几何 ──
 

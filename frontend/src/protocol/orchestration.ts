@@ -311,8 +311,8 @@ export interface OrchestrationProgram {
 }
 
 export interface ProjectOrchestrationResponse {
-  songFields?: SongField[];
-  textBlockTimingDefaults?: {
+  songFields: SongField[];
+  textBlockTimingDefaults: {
     beforeFirstVisible: TextBlockRange;
     beforeFirstSung: TextBlockRange;
     fullDuration: TextBlockRange;

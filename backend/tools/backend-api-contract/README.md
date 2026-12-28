@@ -1,13 +1,14 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.79.0／产品 0.126.0／HTTP 协议 1**（2026-12-28）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.80.0／产品 0.126.0／HTTP 协议 1**（2026-12-28）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
 
+- 工程 Schema v41 增加歌曲信息、独立文本块和堆叠组。`text_block_schema.py` 审阅字段、时间、静态外观及两条写入命令。`editing_completion_fixtures.py` 包含正反例。
 - 工程 Schema v40 为显示程序增加自动分段设置。`orchestration.setParagraphs` 接受 `branchId` 和显式可空的 `paragraphs`，读模型始终返回该字段。完整设置包含正 `gapThresholdUs` 和非负 `leadUs` 两个 Int64 微秒字符串。`orchestration.setSlotAnimation` 的新选项 `UntilSlotReplacement` 使已唱完的歌词保留到同槽替换或段落结束。正反例见 `editing_completion_fixtures.py`。
 - 快速布局的预演和应用命令仅在 `KaraokeDouble` 下接受可选布尔值 `smartAlignment`，回执中的 `wouldChange` 说明套用是否会产生变化。正反例见 `smart_alignment_fixtures.py`。
 - Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
 - 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。
 - 工程 Schema 39 持久化 `composition.motionBlur`。`composition.setMotionBlur` 支持撤销，导出请求中的 `motionBlur` 只影响本次任务。
-- 当前合同包含 **116 个路径、131 个显式方法、767 个 schema 和 106 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
+- 当前合同包含 **116 个路径、131 个显式方法、785 个 schema 和 108 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
 - `validate.py` 校验 OpenAPI 3.1、全部内部 `$ref`、Draft 2020-12 schema、全量正反例和五个产物 SHA-256。工具支持 `--http-log` 和 `--report`。
 
 ## 检查当前合同
@@ -109,7 +110,7 @@ manifest精确固定库Application用例、原repository/commit lease、Core索�
 
 ## G20-B 有限节点创建与复制（0.93 / 合同1.23）
 
-`node_creation_schema.py` 在当前Contracts反射之后审阅CreateOrchestrationNodeCommandDto与CopyOrchestrationSubtreeCommandDto的全部继承形状、CLR类型、nullable与默认值，分别收窄为全字段必填的strict wire。createNode有group/auto/slotSequence三个互斥闭合分支；前两者slotCount必须null，序列必须1..64整数。kind大小写精确；parentId:null为画布，其余需已有普通组。copySubtree只接受nodeId/name，同父完整复制。name可null且最多256 UTF-16 units；schema的code-point限制只是必要条件。
+`node_creation_schema.py` 在当前Contracts反射之后审阅CreateOrchestrationNodeCommandDto与CopyOrchestrationSubtreeCommandDto的全部继承形状、CLR类型、nullable与默认值，分别收窄为全字段必填的strict wire。createNode有group/auto/stack/slotSequence四个互斥闭合分支；前三者slotCount必须null，序列必须1..64整数。kind大小写精确；parentId:null为画布，其余需已有普通组或堆叠组。copySubtree只接受nodeId/name，同父完整复制。name可null且最多256 UTF-16 units；schema的code-point限制只是必要条件。
 
 structureResult.createdNodeIds沿真实nullable/default-null/JsonIgnore(WhenWritingNull)声明审阅；仅两种新操作必返回完整唯一ID（1..128，新根第一），旧六命令不出现。新操作changed必须true，containerId/orderedIds省略。字段的真实身份、owner追加及内部重映射、Core候选校验、回执重放与单次历史仍须HTTP/Hosting验收。
 

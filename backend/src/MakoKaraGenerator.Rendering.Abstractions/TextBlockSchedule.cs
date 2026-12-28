@@ -5,7 +5,19 @@ using MakoKaraGenerator.Core.Projects;
 namespace MakoKaraGenerator.Rendering;
 
 /// <summary>一个独立的文本块。绑定后的文字、时间和参考框只属于当前快照，不生成任何歌词行。</summary>
-public sealed record ScheduledTextBlock(string NodeId, SceneTextBlock Content, TextBlockRange Range, SceneTreeGeometry Reference);
+public sealed record ScheduledTextBlock(string NodeId, SceneTextBlock Content, TextBlockRange Range, SceneTreeGeometry Reference,
+    ImmutableArray<ImmutableArray<PresetStyleResolution>> SpanStyles)
+{
+    /// <summary>按实际显示顺序枚举各片段的有效外观。捕获和装饰预判使用相同的快照。</summary>
+    public IEnumerable<LyricStyle> Styles
+    {
+        get
+        {
+            foreach (var row in SpanStyles)
+                foreach (var span in row) yield return span.Style;
+        }
+    }
+}
 
 /// <summary>按场景顺序解析启用且有正文的文本块。帧复用、几何和绘制共享同一份时间规则。</summary>
 public static class TextBlockSchedule
@@ -24,6 +36,7 @@ public static class TextBlockSchedule
         tree = tree.WithDefaultPrograms(snapshot.Lyrics);
         var composition = snapshot.Composition;
         var geometry = SceneTreeGeometryResolver.Resolve(tree.Nodes, composition.CanvasWidth, composition.CanvasHeight);
+        var resolver = PresetSceneStyleProjection.Resolver(snapshot);
         var blocks = ImmutableArray.CreateBuilder<ScheduledTextBlock>();
         foreach (var node in tree.Nodes)
         {
@@ -31,7 +44,13 @@ public static class TextBlockSchedule
             var rows = TextBlockResolver.ResolveRows(block, tree.SongFields);
             if (rows.IsEmpty) continue;
             var range = TextBlockResolver.ResolveTime(block.Timing, snapshot.Lyrics, tree, composition, snapshot.TextBlockPreviewAudioDurationUs);
-            blocks.Add(new(node.Id, block with { Rows = rows }, range, geometry[node.Id]));
+            var basis = resolver.ResolveTextBlock(PresetSceneStyleProjection.NodePath(snapshot, node.Id));
+            var styles = rows.Select(row =>
+            {
+                var parent = resolver.ResolveTextBlockChild(basis, node.Id, row);
+                return row.Spans.Select(span => resolver.ResolveTextBlockChild(parent, node.Id, row, span)).ToImmutableArray();
+            }).ToImmutableArray();
+            blocks.Add(new(node.Id, block with { Rows = rows }, range, geometry[node.Id], styles));
         }
         return new(blocks.ToImmutable());
     }

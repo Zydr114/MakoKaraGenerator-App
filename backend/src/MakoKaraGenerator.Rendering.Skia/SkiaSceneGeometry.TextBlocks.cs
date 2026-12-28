@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
-using System.Text;
+using System.Globalization;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
@@ -9,7 +9,13 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaSceneGeometry
 {
-    internal sealed record BlockRun(ShapedLine Shaped, TextLayoutOptions Options, LyricStyle Style, float OffsetX);
+    internal sealed record BlockRun(TextRun Run, PresetStyleResolution Resolution, ImmutableArray<int> DrawUnitIndices)
+    {
+        internal LyricStyle Style => Resolution.Style;
+        internal ShapedLine Shaped => Run.Shaped;
+        internal TextLayoutOptions Options => Run.Options;
+        internal float OffsetX => Run.OffsetX;
+    }
     internal sealed record BlockRow(ImmutableArray<BlockRun> Runs, SKRect Ink, SKRect Decorated, float OriginX = 0, float BaselineY = 0);
     internal sealed record BlockLayout(ImmutableArray<BlockRow> Rows, double Fit, SKRect Bounds)
     {
@@ -31,8 +37,7 @@ public sealed partial class SkiaSceneGeometry
     {
         var block = item.Content;
         var layout = block.Layout;
-        var style = BlockStyle(LyricStyle.Default, block.StyleOverride);
-        var rows = block.Rows.Select(row => ShapeTextRow(row, BlockStyle(style, row.StyleOverride))).ToArray();
+        var rows = block.Rows.Select((row, index) => ShapeTextRow(row, item.SpanStyles[index])).ToArray();
         double width = rows.Max(row => row.Decorated.Width), height = 0;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -67,44 +72,91 @@ public sealed partial class SkiaSceneGeometry
         };
     }
 
-    private static LyricStyle BlockStyle(LyricStyle parent, LyricStyleOverride? overlay)
-        => overlay is null ? parent : LyricStyleResolver.Resolve(parent, lineOverride: overlay).Style;
-
-    private BlockRow ShapeTextRow(TextBlockRow row, LyricStyle style)
+    private BlockRow ShapeTextRow(TextBlockRow row, ImmutableArray<PresetStyleResolution> styles)
     {
         var runs = ImmutableArray.CreateBuilder<BlockRun>();
         SKRect ink = SKRect.Empty, decorated = SKRect.Empty;
-        // 同样式相邻片段整形一次，保留连字和字距。不同字号的片段共享基线。
-        var text = new StringBuilder();
-        float cursor = 0;
-        var current = style;
-        foreach (var span in row.Spans)
+        var text = string.Concat(row.Spans.Select(span => span.Text));
+        // 跨片段的组合音标、代理对或 ZWJ 序列使用首字符的排版，避免在换字号处拆分。
+        var starts = StringInfo.ParseCombiningCharacters(text);
+        var boundaries = new int[row.Spans.Length + 1];
+        int offset = 0;
+        for (int i = 0; i < row.Spans.Length; i++)
         {
-            var next = BlockStyle(style, span.StyleOverride);
-            if (current != next) Flush();
-            current = next;
-            text.Append(span.Text);
+            offset += row.Spans[i].Text!.Length;
+            int position = Array.BinarySearch(starts, offset);
+            boundaries[i + 1] = position >= 0 ? offset : ~position < starts.Length ? starts[~position] : text.Length;
         }
-        Flush();
-        return new(runs.ToImmutable(), ink, decorated);
 
-        void Flush()
+        float cursor = 0;
+        int drawUnitStart = 0;
+        for (int first = 0; first < styles.Length;)
         {
-            if (text.Length == 0) return;
-            var options = LayoutOptionsFor(current);
-            var shaped = GetLayout(text.ToString(), options);
-            text.Clear();
+            if (boundaries[first] == boundaries[first + 1]) { first++; continue; }
+            var style = styles[first].Style;
+            int end = first + 1;
+            while (end < styles.Length && (boundaries[end] == boundaries[end + 1] || styles[end].Style.Typography == style.Typography)) end++;
+            var run = ShapeRun(text[boundaries[first]..boundaries[end]], style, boundaries[first], drawUnitStart, cursor);
+            var shaped = run.Shaped;
             if (!string.IsNullOrWhiteSpace(shaped.Text))
             {
-                var b = shaped.InkBounds ?? new(0, -current.FontSizePx * .85f, shaped.Width, current.FontSizePx * .15f);
-                var rect = new SKRect(cursor + b.Left, b.Top, cursor + b.Right, b.Bottom);
-                ink = runs.Count == 0 ? rect : SKRect.Union(ink, rect);
-                float extent = LayoutDecorationExtent(current);
-                rect.Inflate(extent, extent);
-                decorated = runs.Count == 0 ? rect : SKRect.Union(decorated, rect);
-                runs.Add(new(shaped, options, current, cursor));
+                List<TextSpan> ranges = [];
+                List<PresetStyleResolution> paints = [];
+                for (int i = first; i < end; i++)
+                {
+                    int length = boundaries[i + 1] - boundaries[i];
+                    if (length == 0) continue;
+                    if (paints.Count > 0 && ReferenceEquals(paints[^1], styles[i]))
+                        ranges[^1] = ranges[^1] with { Length = ranges[^1].Length + length };
+                    else
+                    {
+                        ranges.Add(new(boundaries[i] - boundaries[first], length));
+                        paints.Add(styles[i]);
+                    }
+                }
+                if (paints.Count == 1) Add(run, paints[0], default);
+                else
+                {
+                    foreach (var part in run.Partition(ranges))
+                    {
+                        // 连字只交给起始片段绘制一次，保留整形引擎给出的完整字形。
+                        int start = boundaries[first] + ranges[part.SourceIndex].Start;
+                        ImmutableArray<int> owned = [.. part.DrawUnitIndices.Where(i => run.SourceRange(i).Start >= start)];
+                        if (!owned.IsEmpty) Add(run, paints[part.SourceIndex], owned);
+                    }
+                }
             }
-            cursor += shaped.Width + options.LetterSpacingPx;
+            cursor += shaped.Width + run.Options.LetterSpacingPx;
+            drawUnitStart += shaped.DrawUnits.Length;
+            first = end;
+        }
+        return new(runs.ToImmutable(), ink, decorated);
+
+        void Add(TextRun run, PresetStyleResolution resolution, ImmutableArray<int> indices)
+        {
+            SKRect rect = SKRect.Empty;
+            if (indices.IsDefault)
+            {
+                var bounds = run.Shaped.InkBounds ?? new(0, -run.Options.FontSizePx * .85f, run.Shaped.Width, run.Options.FontSizePx * .15f);
+                rect = new(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+            }
+            else
+            {
+                foreach (int index in indices)
+                foreach (var glyph in run.Shaped.DrawUnits[index].Glyphs)
+                    if (glyph.InkBounds is { } b)
+                    {
+                        SKRect glyphRect = new(b.Left, b.Top, b.Right, b.Bottom);
+                        rect = rect.IsEmpty ? glyphRect : SKRect.Union(rect, glyphRect);
+                    }
+                if (rect.IsEmpty) return;
+            }
+            rect.Offset(run.OffsetX, 0);
+            ink = runs.Count == 0 ? rect : SKRect.Union(ink, rect);
+            float extent = LayoutDecorationExtent(resolution.Style);
+            rect.Inflate(extent, extent);
+            decorated = runs.Count == 0 ? rect : SKRect.Union(decorated, rect);
+            runs.Add(new(run, resolution, indices));
         }
     }
 }

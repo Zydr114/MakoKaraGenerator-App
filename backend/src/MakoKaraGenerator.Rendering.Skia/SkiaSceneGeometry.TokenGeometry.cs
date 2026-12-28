@@ -132,14 +132,14 @@ public sealed partial class SkiaSceneGeometry
         }
         var annotations = layout.Ruby;
         var owner = new WeakReference<SkiaSceneGeometry>(this);
-        var baseOutlines = ShapeSource(owner, shaped, LayoutOptionsFor(style), lineGeometry.OriginX, lineGeometry.BaselineY);
+        var baseOutlines = ShapeSource(owner, shaped, layout.Run.Options, lineGeometry.OriginX, lineGeometry.BaselineY);
         int offset = 0;
         TextSpan[] spans = [.. line.Tokens.Select(token =>
         {
             var span = new TextSpan(offset, token.Text.Length); offset = span.End; return span;
         })];
         bool validMapping = sample.Frame.TokensMatchLineText && spans.All(static span => span.Length > 0);
-        var partitions = validMapping ? GlyphPartitioner.Partition(shaped, spans) : [];
+        var partitions = validMapping ? layout.Run.Partition(spans) : [];
         for (int i = 0; i < line.Tokens.Length; i++)
         {
             var token = line.Tokens[i];

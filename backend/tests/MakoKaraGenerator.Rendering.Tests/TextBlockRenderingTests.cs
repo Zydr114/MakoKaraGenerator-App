@@ -12,7 +12,6 @@ public sealed class TextBlockRenderingTests
     {
         Timing = new() { Mode = TextBlockTimeMode.FullDuration },
         Layout = new() { MainAlign = StackAlignment.Start, CrossAlign = StackAlignment.Start, PaddingPx = 18, GapPx = 10 },
-        StyleOverride = new() { FontSizePx = 48, UnsungColor = Red },
         Rows =
         [
             new() { Id = "title", SpaceAfterPx = 6, Spans = [new() { Id = "value", FieldId = "title" }] },
@@ -24,7 +23,7 @@ public sealed class TextBlockRenderingTests
         ],
     };
 
-    private static ProjectSnapshot Snapshot(SceneTextBlock block, string title = "HHHHHH")
+    private static ProjectSnapshot Snapshot(SceneTextBlock block, string title = "HHHHHH", LyricStyleOverride? style = null)
     {
         var project = Project.Create("文字", new() { CanvasWidth = 640, CanvasHeight = 360, OutputDurationUs = 10_000_000 });
         var tree = project.LyricPresentation;
@@ -33,7 +32,8 @@ public sealed class TextBlockRenderingTests
             LyricPresentation = tree with
             {
                 SongFields = [new("title", "歌名", title), new("artist", "歌手", "HH"), new("empty", "作曲", "")],
-                Nodes = [.. tree.Nodes, new() { Id = "block", TextBlock = block }],
+                Nodes = [.. tree.Nodes, new() { Id = "block", TextBlock = block,
+                    StyleOverride = style ?? new() { FontSizePx = 48, UnsungColor = Red } }],
             },
         });
     }
@@ -57,6 +57,58 @@ public sealed class TextBlockRenderingTests
         }
         Assert.True(right >= left && bottom >= top, $"通道 {channel} 没有可见文字。");
         return new(left, top, right + 1, bottom + 1);
+    }
+
+    [Fact]
+    public void 节点透明度为零时各行和片段在透明画布上没有墨迹()
+    {
+        using var pipeline = new SkiaRenderPipeline();
+        using var frame = pipeline.Render(Request(Snapshot(Example(), style: new() { Opacity = 0 })));
+        Assert.False(frame.PixelMemory.Span.ContainsAnyExcept((byte)0));
+    }
+
+    [Fact]
+    public void 同排版跨颜色共享整形且字号改变时保留全行索引()
+    {
+        using var geometry = new SkiaSceneGeometry();
+        var block = Example() with { Rows = [new() { Id = "r", Spans = [
+            new() { Id = "left", Text = "A" },
+            new() { Id = "right", Text = "V", StyleOverride = new() { UnsungColor = Green } },
+            new() { Id = "name", Text = "H", StyleOverride = new() { FontSizePx = 23 } },
+        ] }] };
+        var snapshot = Snapshot(block);
+        var schedule = Assert.Single(TextBlockSchedule.For(snapshot));
+        var row = Assert.Single(geometry.GetBlockLayout(schedule).Rows);
+        Assert.Equal(3, row.Runs.Length);
+        var left = row.Runs[0];
+        var right = row.Runs[1];
+        var name = row.Runs[2];
+        Assert.Same(left.Shaped, right.Shaped);
+        var lyric = LyricLine.Create("line", "AV", new(0, 1_000_000), TimingStatus.Edited);
+        Assert.Same(left.Shaped, geometry.GetLineLayout(lyric, left.Style).Run.Shaped);
+        Assert.Equal(0, Assert.Single(left.DrawUnitIndices));
+        Assert.Equal(1, Assert.Single(right.DrawUnitIndices));
+        Assert.Equal(2, name.Run.SourceRange(0).Start);
+        Assert.Equal(2, name.Run.DrawUnitStart);
+        Assert.Equal(23, name.Options.FontSizePx);
+        Assert.Equal(left.Shaped.Width + left.Options.LetterSpacingPx, name.OffsetX);
+        using var pipeline = new SkiaRenderPipeline();
+        using var frame = pipeline.Render(Request(snapshot));
+        Assert.True(Ink(frame, 1).Left > Ink(frame, 2).Left);
+    }
+
+    [Fact]
+    public void 组合音标跨字号边界不会被拆成独立字形()
+    {
+        using var geometry = new SkiaSceneGeometry();
+        var block = Example() with { Rows = [new() { Id = "r", Spans = [
+            new() { Id = "left", Text = "a" },
+            new() { Id = "right", Text = "\u0301B", StyleOverride = new() { FontSizePx = 24 } },
+        ] }] };
+        var row = Assert.Single(geometry.GetBlockLayout(Assert.Single(TextBlockSchedule.For(Snapshot(block)))).Rows);
+        Assert.Equal("a\u0301", row.Runs[0].Shaped.Text);
+        Assert.Equal("B", row.Runs[1].Shaped.Text);
+        Assert.Equal(2, row.Runs[1].Run.Utf16Start);
     }
 
     [Theory]
@@ -155,7 +207,7 @@ public sealed class TextBlockRenderingTests
         var first = tree.Nodes[^1] with { ParentId = group.Id, ReferenceRect = child.ReferenceRect,
             TextBlock = block with { Timing = new() { Mode = TextBlockTimeMode.Custom, EndUs = 1_000_000 } } };
         var second = new SceneContainerDefinition { Id = "second", ParentId = child.Id,
-            TextBlock = block with { StyleOverride = new() { FontSizePx = 48, UnsungColor = Blue } } };
+            TextBlock = block, StyleOverride = new() { FontSizePx = 48, UnsungColor = Blue } };
         snapshot = snapshot with { LyricPresentation = tree with
             { Nodes = [.. tree.Nodes.RemoveAt(tree.Nodes.Length - 1), group, first, child, second] } };
         using var before = pipeline.MeasureAndRender(Request(snapshot), false);
@@ -175,24 +227,24 @@ public sealed class TextBlockRenderingTests
         using var pipeline = new SkiaRenderPipeline();
         var gradient = GradientSpec.Create([new(0, Red), new(.5, Red), new(.5, Blue), new(1, Blue)],
             coordinateSpace: GradientCoordinateSpace.Line);
+        LyricStyleOverride style = new() { FontSizePx = 60, UnsungGradientSpec = OptionalValue.Set<GradientSpec?>(gradient) };
         var block = Example() with
         {
             Layout = new(),
-            StyleOverride = new() { FontSizePx = 60, UnsungGradientSpec = OptionalValue.Set<GradientSpec?>(gradient) },
             Rows = [new() { Id = "row", Spans = [new() { Id = "label", Text = "HH" },
                 new() { Id = "name", Text = "HH", StyleOverride = new() { IsBold = true } }] }],
         };
-        using var plain = pipeline.Render(Request(Snapshot(block)));
+        using var plain = pipeline.Render(Request(Snapshot(block, style: style)));
         Assert.True(Ink(plain, 2).Right <= Ink(plain, 0).Left + 1);
-        var outlined = block with { StyleOverride = block.StyleOverride with
-            { UnsungStrokes = [StrokeSpec.Create(Green, 2), StrokeSpec.Create(RgbaColor.White, 3)] } };
-        var shadowed = outlined with { StyleOverride = outlined.StyleOverride with
-            { ShadowSpec = OptionalValue.Set<ShadowSpec?>(ShadowSpec.Create(Green, distancePx: 6, blurRadiusPx: 2)) } };
-        var glowing = shadowed with { StyleOverride = shadowed.StyleOverride with
-            { Glow = OptionalValue.Set<GlowSpecOverride?>(new() { Color = Red, BlurRadiusPx = 4, SpreadPx = 2 }) } };
-        using var withStroke = pipeline.Render(Request(Snapshot(outlined)));
-        using var withShadow = pipeline.Render(Request(Snapshot(shadowed)));
-        using var withGlow = pipeline.Render(Request(Snapshot(glowing)));
+        var outlined = style with
+            { UnsungStrokes = [StrokeSpec.Create(Green, 2), StrokeSpec.Create(RgbaColor.White, 3)] };
+        var shadowed = outlined with
+            { ShadowSpec = OptionalValue.Set<ShadowSpec?>(ShadowSpec.Create(Green, distancePx: 6, blurRadiusPx: 2)) };
+        var glowing = shadowed with
+            { Glow = OptionalValue.Set<GlowSpecOverride?>(new() { Color = Red, BlurRadiusPx = 4, SpreadPx = 2 }) };
+        using var withStroke = pipeline.Render(Request(Snapshot(block, style: outlined)));
+        using var withShadow = pipeline.Render(Request(Snapshot(block, style: shadowed)));
+        using var withGlow = pipeline.Render(Request(Snapshot(block, style: glowing)));
         Assert.False(plain.PixelMemory.Span.SequenceEqual(withStroke.PixelMemory.Span));
         Assert.False(withStroke.PixelMemory.Span.SequenceEqual(withShadow.PixelMemory.Span));
         Assert.False(withShadow.PixelMemory.Span.SequenceEqual(withGlow.PixelMemory.Span));

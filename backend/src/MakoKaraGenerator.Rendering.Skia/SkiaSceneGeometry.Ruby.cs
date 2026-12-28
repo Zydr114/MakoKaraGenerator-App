@@ -14,7 +14,10 @@ public sealed partial class SkiaSceneGeometry
 
     internal sealed record RubyLayoutSegment(string Id, float Left, float Right);
 
-    internal sealed record LineLayout(ShapedLine Shaped, ImmutableArray<RubyLayout> Ruby, RubySpacingStatus SpacingStatus);
+    internal sealed record LineLayout(TextRun Run, ImmutableArray<RubyLayout> Ruby, RubySpacingStatus SpacingStatus)
+    {
+        internal ShapedLine Shaped => Run.Shaped;
+    }
 
     internal LineLayout GetLineLayout(LyricLine line, LyricStyle style)
     {
@@ -29,9 +32,10 @@ public sealed partial class SkiaSceneGeometry
 
     private LineLayout BuildLineLayout(LyricLine line, LyricStyle style)
     {
-        ShapedLine shaped = GetLayout(line.Text, LayoutOptionsFor(style));
+        var run = ShapeRun(line.Text, style);
+        ShapedLine shaped = run.Shaped;
         List<RubyLayout> ruby = MeasureRuby(line, style, shaped);
-        if (ruby.Count < 2) return new(shaped, [.. ruby.Select(annotation => annotation with { BaseWidth = shaped.Width })], RubySpacingStatus.Unchanged);
+        if (ruby.Count < 2) return new(run, [.. ruby.Select(annotation => annotation with { BaseWidth = shaped.Width })], RubySpacingStatus.Unchanged);
         int offset = 0;
         TextSpan[] spans = [.. line.Tokens.Select(token =>
         {
@@ -51,7 +55,7 @@ public sealed partial class SkiaSceneGeometry
                     Ink = annotation.Ink with { Left = annotation.Ink.Left + shift, Right = annotation.Ink.Right + shift } };
             })];
         }
-        return new(solved.Basis, [.. ruby.Select(annotation => annotation with { BaseWidth = solved.Basis.Width })], solved.Status);
+        return new(run with { Shaped = solved.Basis }, [.. ruby.Select(annotation => annotation with { BaseWidth = solved.Basis.Width })], solved.Status);
     }
 
     private List<RubyLayout> MeasureRuby(LyricLine line, LyricStyle style, ShapedLine shaped)

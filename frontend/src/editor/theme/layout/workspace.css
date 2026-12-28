@@ -385,6 +385,7 @@
 .work-dock {
   grid-row: 2;
   grid-column: 1 / -1;
+  container: playback-dock / inline-size;
 }
 
 /* 工作区只在右栏常驻时启用此排法，窄屏沿用通栏底部区。 */
@@ -394,10 +395,6 @@
 }
 .work.full-height-right > .work-dock {
   grid-column: 1 / 4;
-}
-.work.full-height-right > .work-dock,
-.work-dock:has(.transport[data-transport='expanded']) {
-  container: playback-dock / inline-size;
 }
 /* 全高右栏或额外的定位键会压缩播控可用宽度。优先让时间轴工具换行。 */
 @container playback-dock (max-width: 1240px) {
@@ -416,9 +413,9 @@
     flex-wrap: wrap;
     row-gap: 0;
     padding-bottom: 4px;
+    .transport { flex: 0 0 100%; }
+    .timeline-sep { display: none; }
   }
-  .timeline-toolbar .transport { flex: 0 0 100%; }
-  .timeline-toolbar .timeline-sep { display: none; }
 }
 
 /* 栏里原有的 .pane 撑满面板，自己滚动 */

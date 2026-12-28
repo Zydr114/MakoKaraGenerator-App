@@ -1,10 +1,53 @@
 import { describe, it, expect } from 'vitest';
 import { micros, type FullTemplateDefinition, type TextBlockTiming } from '../../src/protocol';
 import { STYLE } from '../support/appearance';
-import { createBlock, createRow, draftFields, fieldSpan, rowContent, textSpan, timingHint, validateDraft } from '../../src/editor/text-blocks/draft';
+import {
+  createBlock, createPlainBlock, createRow, draftFields, fieldsForSave, fieldSpan, rowContent, textSpan, timingHint, validateDraft,
+} from '../../src/editor/text-blocks/draft';
 import { mergeStyle, patchStyle, resolveStyle, SYSTEM_STYLE, templateStyle } from '../../src/editor/text-blocks/styles';
 
 describe('歌曲信息和文本块草稿', () => {
+  it.each([
+    ['corner', '角标', 'FullDuration'], ['intro', '片头', 'BeforeFirstVisible'],
+    ['credits', '片尾署名', 'AfterLastSung'], ['blank', '自由文字', 'Custom'],
+  ] as const)('直接添加%s只创建一行可输入的普通文字，并保留指定父级', (preset, name, mode) => {
+    const block = createPlainBlock(preset, 1080, 'stack');
+    expect(block).toMatchObject({ name, parentId: 'stack', textBlock: { timing: { mode } } });
+    expect(block.placement.anchor).toBe(preset === 'corner' ? 'TopLeft' : 'Center');
+    const [row] = block.textBlock.rows;
+    expect(block.textBlock.rows).toHaveLength(1);
+    expect(row).toMatchObject({ hideWhenEmpty: false, spans: [{ text: '' }] });
+    row!.spans[0]!.text = 'LIVE';
+    expect(validateDraft([], [block])).toBeUndefined();
+    expect(fieldsForSave([], draftFields([]), [block])).toEqual([]);
+    row!.spans.push(fieldSpan('artist'));
+    expect(rowContent(row!, new Map()).visible).toBe(true);
+    expect(fieldsForSave([], draftFields([]), [block])).toEqual([{ id: 'artist', name: '演唱', value: '' }]);
+  });
+
+  it('保存保留原有歌曲信息顺序和空值，按需补齐新增或引用的字段，允许删除自定义字段', () => {
+    const original = [{ id: 'custom', name: ' 监制 ', value: '明月' }, { id: 'artist', name: '歌手', value: '' }];
+    const fields = draftFields(original);
+    expect(fieldsForSave(original, fields, [createPlainBlock('corner', 720)])).toEqual(original);
+    const corner = createBlock('corner', 720);
+    const prepared = fields.filter(field => field.id !== 'custom').map(field =>
+      field.id === 'album' ? { ...field, value: '夜色' } : field);
+    expect(fieldsForSave(original, prepared, [corner])).toEqual([
+      original[1], { id: 'title', name: '歌名', value: '' }, { id: 'album', name: '专辑', value: '夜色' },
+    ]);
+  });
+
+  it('行和文字块超限时指出所属字幕与行号', () => {
+    const block = createPlainBlock('blank', 1080);
+    block.textBlock.rows = Array.from({ length: 256 }, () => createRow());
+    block.textBlock.rows[1]!.spans = Array.from({ length: 128 }, () => textSpan('字'));
+    expect(validateDraft([], [block])).toBeUndefined();
+    block.textBlock.rows[1]!.spans.push(textSpan());
+    expect(validateDraft([], [block])).toContain('「自由文字」第 2 行最多可以有 128');
+    block.textBlock.rows.push(createRow());
+    expect(validateDraft([], [block])).toContain('256 行');
+  });
+
   it('新建独立片头、角标和片尾，引用同一份手填字段，无需分支或占位符语法', () => {
     const fields = draftFields([{ id: 'title', name: '歌名', value: '山 | 海' }]);
     const intro = createBlock('intro', 1080);

@@ -17,6 +17,28 @@ export function draftFields(fields: readonly SongField[]): SongField[] {
   ];
 }
 
+/** 命令全量替换歌曲信息。保留原顺序，仅写入填写过或字幕实际引用的新增内置字段。 */
+export function fieldsForSave(source: readonly SongField[], fields: readonly SongField[], blocks: readonly TextBlockEdit[]): SongField[] {
+  const pending = new Map(fields.map(field => [field.id, field]));
+  const result: SongField[] = [];
+  for (const original of source) {
+    const next = pending.get(original.id);
+    if (!next) continue;
+    result.push(next.name === original.name ? next : { ...next, name: next.name.trim() });
+    pending.delete(original.id);
+  }
+  const used = new Set<string>();
+  for (const { textBlock } of blocks) for (const row of textBlock.rows) {
+    for (const span of row.spans) if (span.fieldId != null) used.add(span.fieldId);
+  }
+  for (const field of pending.values()) {
+    if (field.value || used.has(field.id) || !BUILTIN_FIELDS.some(([id]) => id === field.id)) {
+      result.push({ ...field, name: field.name.trim() });
+    }
+  }
+  return result;
+}
+
 export function draftBlocks(nodes: readonly OrchestrationNode[]): TextBlockEdit[] {
   return nodes.flatMap(({ id, name, parentId, placement, referenceRect, textBlock }) => textBlock
     ? [{ id, name: name ?? '文本块', parentId: parentId ?? null, placement, referenceRect, textBlock }] : []);
@@ -31,26 +53,40 @@ export function fieldSpan(fieldId: string): TextBlockSpan {
 }
 
 export function createRow(...spans: TextBlockSpan[]): TextBlockRow {
-  return { id: crypto.randomUUID(), hideWhenEmpty: true, spaceAfterPx: 0, style: [], spans: spans.length ? spans : [textSpan()] };
+  return { id: crypto.randomUUID(), hideWhenEmpty: spans.some(span => span.fieldId != null),
+    spaceAfterPx: 0, style: [], spans: spans.length ? spans : [textSpan()] };
 }
 
-export type BlockPreset = 'intro' | 'corner' | 'credits' | 'blank';
+export const PLAIN_PRESETS = ['corner', 'intro', 'credits', 'blank'] as const;
+export type BlockPreset = typeof PLAIN_PRESETS[number];
+export const PLAIN_NAMES: Record<BlockPreset, string> = { corner: '角标', intro: '片头', credits: '片尾署名', blank: '自由文字' };
 export const PRESET_NAMES: Record<BlockPreset, string> = { intro: '片头信息', corner: '常驻角标', credits: '片尾署名', blank: '空白文本块' };
 const PRESET_TIMING: Record<BlockPreset, TextBlockTimeMode> = { intro: 'BeforeFirstVisible', corner: 'FullDuration', credits: 'AfterLastSung', blank: 'Custom' };
 
+/** 直接添加文字只预设位置、字号和时段。歌曲信息由用户在编辑区按需插入。 */
+export function createPlainBlock(preset: BlockPreset, canvasHeight: number, parentId: string | null = null): TextBlockEdit {
+  return makeBlock(preset, canvasHeight, PLAIN_NAMES[preset], parentId, [createRow()]);
+}
+
 /** 预设只引用字段 ID，改名或改值都不需要重建字幕。 */
 export function createBlock(preset: BlockPreset, canvasHeight: number): TextBlockEdit {
+  const rows = preset === 'blank' ? [createRow()] : preset === 'corner'
+    ? [createRow(fieldSpan('artist'), textSpan('　'), fieldSpan('title'))]
+    : BUILTIN_FIELDS.slice(1).map(([id, name]) => createRow(textSpan(name + '：'), fieldSpan(id)));
+  if (preset === 'intro') rows.unshift(createRow(fieldSpan('title')));
+  return makeBlock(preset, canvasHeight, PRESET_NAMES[preset], null, rows);
+}
+
+function makeBlock(preset: BlockPreset, canvasHeight: number, name: string, parentId: string | null, rows: TextBlockRow[]): TextBlockEdit {
   const px = (at1080: number) => Math.max(1, Math.round(at1080 * canvasHeight / 1080));
   const corner = preset === 'corner';
-  const title = createRow(fieldSpan('title'));
-  title.spaceAfterPx = px(18);
-  title.style = [{ property: 'typography.fontSizePx', value: px(84) }, { property: 'typography.fontWeight', value: 700 }];
-  const credits = BUILTIN_FIELDS.slice(1).map(([id, name]) => createRow(textSpan(name + '：'), fieldSpan(id)));
-  const rows = preset === 'blank' ? [createRow()]
-    : corner ? [createRow(fieldSpan('artist'), textSpan('　'), fieldSpan('title'))]
-    : preset === 'credits' ? credits : [title, ...credits];
+  if (preset === 'intro') {
+    const title = rows[0]!;
+    title.spaceAfterPx = px(18);
+    title.style = [{ property: 'typography.fontSizePx', value: px(84) }, { property: 'typography.fontWeight', value: 700 }];
+  }
   return {
-    id: 'node/' + crypto.randomUUID(), name: PRESET_NAMES[preset], parentId: null,
+    id: 'node/' + crypto.randomUUID(), name, parentId,
     placement: corner
       ? { x: .04, y: .04, anchor: 'TopLeft', rotationDegrees: 0, scale: 1 }
       : { x: .5, y: .5, anchor: 'Center', rotationDegrees: 0, scale: 1 },
@@ -84,6 +120,7 @@ export function validateDraft(fields: SongField[], blocks: TextBlockEdit[]): str
     const name = field.name.trim();
     if (!name || name.length > 128) return '字段名称请填写 1 至 128 个字符。';
     if (names.has(name)) return '歌曲信息中的「' + name + '」重名了。';
+    if (/[\r\n\0]/.test(name + field.value)) return '「' + name + '」的名称和值只能使用单行文字。';
     if (field.value.length > 4096) return '「' + name + '」的值不能超过 4096 个字符。';
     names.add(name);
   }
@@ -91,11 +128,14 @@ export function validateDraft(fields: SongField[], blocks: TextBlockEdit[]): str
   for (const { name, textBlock: { timing, rows } } of blocks) {
     if (!name.trim() || name.length > 128) return '文本块名称请填写 1 至 128 个字符。';
     if (timing.mode === 'Custom' && BigInt(timing.endUs) <= BigInt(timing.startUs)) return '「' + name + '」的结束时间需晚于开始时间。';
+    if (rows.length > 256) return '「' + name + '」最多可以有 256 行。';
     let length = 0;
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
+      if (row.spans.length > 128) return '「' + name + '」第 ' + (index + 1) + ' 行最多可以有 128 个文字块。';
       for (const { text, fieldId } of row.spans) {
         if (fieldId != null && !values.has(fieldId)) return '「' + name + '」引用的歌曲字段已删除。';
-        if (text && text.length > 4096) return '「' + name + '」的单个片段不能超过 4096 个字符。';
+        if (text && /[\r\n\0]/.test(text)) return '「' + name + '」第 ' + (index + 1) + ' 行含无效字符。';
+        if (text && text.length > 4096) return '「' + name + '」第 ' + (index + 1) + ' 行的单个文字块不能超过 4096 个字符。';
         length += fieldId != null ? values.get(fieldId)!.length : text?.length ?? 0;
       }
     }

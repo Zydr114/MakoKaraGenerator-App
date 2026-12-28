@@ -156,6 +156,10 @@
 
 `FramePresentations` 提供 `LinesInBinding`、`TokensInBinding`、`MarksInBinding`，以及真实组目录 `Groups`。
 
+工程 Schema 42 的独立文本块使用现有的 `EffectBinding.Node` 和 `GroupTarget`。要让一个模板既能用在标题字幕上，也能用在带歌词的组上，可把控制器的相对目标设为应用本身，声明支持 `node` 绑定与对应的组输出，在 `TextFrame.GroupGeometry` 中取目标。组变换、透明度和组图像图处理整块结果。文字填充和各层描边也可以使用包材质。
+
+同一行可以有多种字号。排版器会在内部保存每段的字体度量、基线和真实绘制单元。脚本可读取组的实际墨迹范围，不应从单一字号推断整个文本块的尺寸。独立字幕不会产生 `LinesInBinding`、`TokensInBinding`、注音或演唱进度条目。纯字幕帧的歌词集合可以为空，处理组时应独立遍历组几何。只依赖歌词装载或逐字事件的逻辑在这些帧中没有输入。SDK v2 公开接口保持不变。
+
 从工程 Schema v36（0.121.0）起，开启 `ParticipateInTextEffects` 的内联前奏单元以合成字词 `__mako_leadin__/{cueId}/{unitIndex}` 出现在 `TokensInBinding` 中，排在同一行的歌词字词之前。遍历字词的现有文字过渡、强调和材质 `.mkfx` 可直接作用于这些单元。开启 `SyncSingingEmphasis` 时，强调效果可读取各单元推进区间的演唱进度，默认进度来源为 `Missing`。SDK 为二进制兼容保留 `MarksInBinding` 和 `TextMarkTarget`，内联前奏在 `MarksInBinding` 中没有条目。
 
 `FrameLine` 包括 `LineId`、`BranchId`、`BindingId`、`NodeId`、`ParentId`、`ProgramId`、可空的 `ClipId` / `CueId`、`DisplayPhase`、`EnterProgress` 和 `Target`。`DisplayPhase` 为 `Preparing`、`Performing`、`Retained`。

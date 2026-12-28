@@ -8,7 +8,7 @@
 | [macOS](../../src/editor/theme/skins/macos/layout.ts) | 可移动、缩放和停靠的浮窗 | 浮动属性检查器 |
 | [Adobe 紧凑](../../src/editor/theme/skins/adobe/layout.ts) | 全高属性表，横拖数值，效果包参数同排 | 全高右栏，位置与变换数值可横拖 |
 | [Fluent UI](../../src/editor/theme/skins/fluent/layout.ts) | 分组卡片，右栏可取消固定 | 可固定的属性侧栏 |
-| [Synth 工业](../../src/editor/theme/skins/synth/layout.ts) | 联锁拨杆同步切换预览下方的快捷控件与常驻右栏 | 分栏与独立底部区 |
+| [Synth 工业](../../src/editor/theme/skins/synth/layout.ts) | 分类按键同步切换预览下方的快捷控件与常驻右栏 | 分栏与独立底部区 |
 
 ## 两步接入
 
@@ -75,7 +75,7 @@ export const studioLayout = {
 
 [外观快捷面板](../../src/editor/appearance/QuickStylePanel.tsx) 复用外观选区与样式命令。上下拖动[旋钮](../../src/editor/ui/DialField.tsx)可调节数值，按住 Shift 精调，松手后提交一次。也支持方向键、Page Up、Page Down、Home 和 End。直接编辑[旋钮下方的数值](../../src/editor/appearance/QuickDial.tsx)时，按回车或离开输入框提交，按 Esc 放弃。多选混合值、表达式、渐变和效果包材质在完整检查器中编辑。
 
-联动模式下，[拨杆](../../src/editor/ui/LeverSelector.tsx)可选择文字、填充、描边、阴影、辉光、擦除和注音。点击标签或使用方向键即可切换，切换本身不修改工程。右栏只显示当前组，「重置本组」只移除这一组的本层覆写。样式缩放与字号同组，水平对齐和垂直中心仅在右侧「文字」的「排版」区提供，整体透明度归入「填充」。文本单元不支持文字组，选中时临时回退到填充。材质和效果仍通过右栏页签编辑，拨动任一拨杆即可返回基础样式。
+联动模式下，快捷区顶部的[分段按钮](../../src/editor/ui/choices.tsx)可选择文字、填充、描边、阴影、辉光、擦除和注音。点击按键即可切换，也可用左右键移动焦点后按空格确认，切换本身不修改工程。右栏只显示当前组，「重置本组」只移除这一组的本层覆写。样式缩放与字号同组，水平对齐和垂直中心仅在右侧「文字」的「排版」区提供，整体透明度归入「填充」。文本单元不支持文字组，选中时临时回退到填充。材质和效果仍通过右栏页签编辑，点击任一分类按键即可返回基础样式。
 
 ## 播控、预览与时间轴
 
@@ -89,5 +89,5 @@ export const studioLayout = {
 
 ```sh
 pnpm --dir frontend run typecheck
-pnpm --dir frontend exec vitest run --maxWorkers=4 work-layout inspector-frame inspector-layout layout-prefs pinnable-inspector numeric-scrub dial-field lever-selector linked-style-panel appearance-parameters transport-keys preview-indicators timeline-theme synth-skin theme-boundaries dependency-boundaries
+pnpm --dir frontend exec vitest run --maxWorkers=4 work-layout inspector-frame inspector-layout layout-prefs pinnable-inspector numeric-scrub dial-field linked-style-panel appearance-parameters transport-keys preview-indicators timeline-theme synth-skin theme-boundaries dependency-boundaries
 ```

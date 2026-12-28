@@ -120,10 +120,10 @@ export function RadioGroup<T extends string>(props: {
   );
 }
 
-/** 分段按钮：二到五个互斥选项，选中项带对勾。 */
+/** 分段按钮。外部视图暂时接管内容时可传 null，按下任一选项恢复单选。 */
 export function Segmented<T extends string>(props: {
   label: string;
-  value: T;
+  value: T | null;
   options: readonly ChoiceOption<T>[];
   onChange: (value: T) => void;
   /** 仅在实际指针按下并释放后调用。键盘和辅助技术仍由单选组管理焦点。 */
@@ -139,7 +139,7 @@ export function Segmented<T extends string>(props: {
       aria-label={props.label}
       selectionMode="single"
       disallowEmptySelection
-      selectedKeys={[props.value]}
+      selectedKeys={props.value === null ? [] : [props.value]}
       onSelectionChange={(keys) => {
         const [key] = [...keys];
         if (key !== undefined && key !== props.value) props.onChange(key as T);

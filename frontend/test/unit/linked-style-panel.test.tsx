@@ -19,7 +19,8 @@ let host: HTMLDivElement;
 let root: Root;
 const cleanups: (() => void)[] = [];
 const get = (query: string) => host.querySelector<HTMLElement>(query)!;
-const pick = async (id: string) => act(async () => get('.lever-option input[value="' + id + '"]').click());
+const keys = () => [...host.querySelectorAll<HTMLButtonElement>('.quick-groups button[role="radio"]')];
+const pick = async (label: string) => act(async () => keys().find(key => key.textContent === label)!.click());
 const quick = () => [...host.querySelectorAll<HTMLElement>('[data-quick]')].map(n => n.dataset.quick);
 const enter = async (path: string, value: string) => {
   const input = host.querySelector<HTMLInputElement>('[data-quick="' + path + '"] .quick-dial input')!;
@@ -78,7 +79,7 @@ describe('联动外观面板', () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  it('七档只展示当前组，拨杆不写入工程，位置保留在右栏，材质页也能拨回基础样式', async () => {
+  it('七个按键互斥联动，切换不写入工程，位置保留在右栏，材质页也能返回基础样式', async () => {
     const style = structuredClone(STYLE);
     style.unsung.glow = DEFAULT_GLOW;
     style.unsung.shadow = DEFAULT_SHADOW;
@@ -87,10 +88,14 @@ describe('联动外观面板', () => {
     const { commands } = await mount(style);
     const inspector = get('.appearance-inspector');
     expect(get('.quick-toggle')).toBeNull();
+    expect(get('.quick-groups [role="radiogroup"]').getAttribute('aria-label')).toBe('参数选择');
+    expect(keys().map(key => key.textContent)).toEqual(['文字', '填充', '描边', '阴影', '辉光', '擦除', '注音']);
     expect(quick()).toEqual(['typography.fontSizePx', 'typography.fontWeight', 'scale']);
     for (const path of ['horizontalAlignment', 'verticalCenterRatio']) expect(get('[data-property="' + path + '"]')).toBeTruthy();
     for (const group of linkedStyleGroups('project')) {
-      await pick(group.id);
+      const label = group.id === 'wipe' ? '擦除' : group.label;
+      await pick(label);
+      expect(keys().filter(key => key.getAttribute('aria-checked') === 'true').map(key => key.textContent)).toEqual([label]);
       expect(get('.appearance-inspector')).toBe(inspector);
       expect(host.querySelectorAll('.basic-group')).toHaveLength(1);
       expect(get('.basic-group').getAttribute('aria-label')).toBe(group.label);
@@ -103,7 +108,8 @@ describe('联动外观面板', () => {
     await act(async () => material.click());
     expect(get('.linked-style')).toBeNull();
     expect(quick()).toEqual([]);
-    await pick('fill');
+    expect(keys().every(key => key.getAttribute('aria-checked') === 'false')).toBe(true);
+    await pick('填充');
     expect(get('.basic-group').getAttribute('aria-label')).toBe('填充');
     expect(commands).toEqual([]);
   });
@@ -114,7 +120,7 @@ describe('联动外观面板', () => {
     await enter('scale', '123.5');
     expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{ property: 'scale', value: 1.235 }] }]);
     await act(async () => store.setTargets([tokenTarget(LINES[0]!, 'l1-t0')]));
-    expect(get('.lever-option input[value=text]')).toBeNull();
+    expect(keys().map(key => key.textContent)).not.toContain('文字');
     expect(quick()).toEqual(['sung.fill', 'unsung.fill', 'opacity']);
     await act(async () => store.setTargets([lineTarget(LINES[0]!)]));
     expect(get('.basic-group').getAttribute('aria-label')).toBe('文字');
@@ -124,7 +130,7 @@ describe('联动外观面板', () => {
     const style = structuredClone(STYLE);
     style.unsung.strokes = [DEFAULT_STROKE, { ...DEFAULT_STROKE, widthPx: 8 }];
     const { commands } = await mount(style);
-    await pick('strokes');
+    await pick('描边');
     await enter('unsung.strokes', '2.25');
     expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{
       property: 'unsung.strokes', value: [{ ...DEFAULT_STROKE, widthPx: 2.25 }, style.unsung.strokes[1]],
@@ -137,7 +143,7 @@ describe('联动外观面板', () => {
     ]);
     await act(async () => get('.linked-style .basic-toolbar button.btn').click());
     expect(commands).toEqual([{ type: 'styles.restore', targets: [PROJECT_TARGET], properties: ['scale'] }]);
-    await pick('glow');
+    await pick('辉光');
     expect(get('.quick-dial')).toBeNull();
     await act(async () => get('[data-quick="unsung.glow"] button').click());
     expect(commands[1]).toEqual({ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{ property: 'unsung.glow', value: DEFAULT_GLOW }] });

@@ -5,7 +5,7 @@ import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, DEFAULT_STROKE } from 
 import { Button } from '../ui/Button';
 import { ColorField } from '../ui/fields';
 import { InspectorNumberField } from '../ui/InspectorNumberField';
-import { LeverSelector } from '../ui/LeverSelector';
+import { Segmented } from '../ui/choices';
 import { QuickDial } from './QuickDial';
 import { Note } from '../workspace/panel';
 import type { AppearanceStore } from './appearance-store';
@@ -123,11 +123,16 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
     }
   };
   if (linked) return <div className="linked-quick">
-    <LeverSelector label="参数选择" options={linked.groups.map(({ id, label }) => ({ id, label: id === 'wipe' ? '擦除' : label }))}
-      value={tab === 'basic' ? linked.active.id : ''} onChange={linked.select} />
+    <div className="quick-groups" onKeyDown={event => {
+      if (event.key.startsWith('Arrow') || event.key === ' ') event.stopPropagation();
+    }}>
+      <Segmented stretch label="参数选择" value={tab === 'basic' ? linked.active.id : null}
+        options={linked.groups.map(({ id, label }) => ({ value: id, label: id === 'wipe' ? '擦除' : label }))}
+        onChange={linked.select} />
+    </div>
     <div className="quick-style" key={(styles.dataKey ?? styles.key) + '/' + linked.active.id}>
       {tab === 'basic' ? controls(linked.active.id)
-        : <Note>正在编辑{tab === 'material' ? '材质' : '效果'}参数。拨动左侧开关可返回基础样式。</Note>}
+        : <Note>正在编辑{tab === 'material' ? '材质' : '效果'}参数。选择上方任一分组可返回基础样式。</Note>}
     </div>
   </div>;
   return <div className="quick-style" key={styles.dataKey ?? styles.key}>

@@ -401,7 +401,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 
 | 路由 | 除 metadata 外的正文样例 | 语义 |
 |---|---|---|
-| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 40/22 与资源闭包并准备受管理音频后发布新会话 |
+| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 41/22 与资源闭包并准备受管理音频后发布新会话 |
 | `POST /api/v1/project-sessions/recover-jobs` | `{"recoveryId":"<实际候选ID>"}` | 从服务发现的自动保存恢复候选打开工程，不接受任意路径 |
 | `POST /api/v1/project-sessions/{id}/save-jobs` | `{"expectedRevision":"1","targetHandleId":"handle-D"}` | 捕获精确修订保存；已有路径可省略 `targetHandleId`，新工程必须提供可写句柄 |
 | `POST /api/v1/project-sessions/{id}/close` | `{"expectedRevision":"1","policy":"requireClean","activeJobs":"reject"}` | `policy`: `requireClean/save/discard`；`activeJobs`: `reject/wait/cancelAndWait` |
@@ -864,7 +864,7 @@ Kestrel 限制：配置单资源大小时请求 body 最多该配置＋64 KiB，
 <a id="ruby-style-01150"></a>
 ## Ruby 大小与距离
 
-静态样式包含 `ruby.relativeScale`（有限正数）与 `ruby.gapPx`（有限非负数），支持 `project/branch/node/clip/line/token` 继承、模板定义与预设应用；标记外观不含这两项。局部 `styles.patch` 传显式 `null` 表示遮蔽上层、使用歌词自身原始参数，`styles.restore` 移除本层覆写恢复继承。工程／歌词／模板当前 Schema 为 **38 / 22 / 11**，不兼容版本按严格拒绝处理。
+静态样式包含 `ruby.relativeScale`（有限正数）与 `ruby.gapPx`（有限非负数），支持 `project/branch/node/clip/line/token` 继承、模板定义与预设应用；标记外观不含这两项。局部 `styles.patch` 传显式 `null` 表示遮蔽上层、使用歌词自身原始参数，`styles.restore` 移除本层覆写恢复继承。工程／歌词／模板当前 Schema 为 **41 / 22 / 11**，不兼容版本按严格拒绝处理。
 
 <a id="preview-transport-01160"></a>
 ## 桌面连续预览多设备与传输协商

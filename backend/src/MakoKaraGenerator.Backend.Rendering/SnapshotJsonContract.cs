@@ -61,7 +61,7 @@ internal static class SnapshotJsonContract
         [typeof(SongField)] = ["Id", "Name", "Value"],
         [typeof(StackLayoutSpec)] = ["Direction", "MainAlign", "CrossAlign", "GapPx", "PaddingPx"],
         [typeof(TextBlockTiming)] = ["Mode", "StartUs", "EndUs", "StartOffsetUs", "EndOffsetUs"],
-        [typeof(SceneTextBlock)] = ["Enabled", "Timing", "Layout", "StyleOverride", "Rows"],
+        [typeof(SceneTextBlock)] = ["Enabled", "Timing", "Layout", "Rows"],
         [typeof(TextBlockRow)] = ["Id", "HideWhenEmpty", "SpaceAfterPx", "StyleOverride", "Spans"],
         [typeof(TextBlockSpan)] = ["Id", "Text", "FieldId", "StyleOverride"],
         [typeof(SceneContainerDefinition)] = ["Id", "Name", "ParentId", "Placement", "ReferenceRect", "Layout", "StyleOverride", "TextBlock"],

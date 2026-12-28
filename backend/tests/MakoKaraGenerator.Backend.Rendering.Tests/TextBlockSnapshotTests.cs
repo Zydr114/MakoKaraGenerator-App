@@ -18,11 +18,11 @@ public sealed class TextBlockSnapshotTests
         };
         SceneContainerDefinition title = new()
         {
+            StyleOverride = new() { FontWeight = 700 },
             Id = "block", ParentId = group.Id, TextBlock = new()
             {
                 Layout = new() { GapPx = 18, CrossAlign = StackAlignment.Start },
                 Timing = new() { Mode = TextBlockTimeMode.FullDuration, EndOffsetUs = -100 },
-                StyleOverride = new() { FontWeight = 700 },
                 Rows = [new() { Id = "row", HideWhenEmpty = true, SpaceAfterPx = 9, StyleOverride = new() { FontSizePx = 47 },
                     Spans = [new() { Id = "name", FieldId = "title", StyleOverride = new() { UnsungColor = RgbaColor.White } }] }],
             },

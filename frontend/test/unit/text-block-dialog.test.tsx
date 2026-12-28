@@ -18,7 +18,7 @@ const range = { startUs: micros(0), endUs: micros(8_000_000) };
 async function mount(options: Partial<Props> = {}) {
   const onSave = vi.fn<Props['onSave']>().mockResolvedValue(true);
   const onClose = vi.fn();
-  const session = { state: { summary: {}, settings: { canvasHeight: 1080 } }, latestRevision: revision('1') };
+  const session = { state: { summary: {}, settings: { canvasHeight: 1080, audioDurationUs: micros(8_000_000) } }, latestRevision: revision('1') };
   const library = new TemplateLibraryStore({
     templates: { listAll: async () => ({ revision: '1', templates: [] }) },
   } as unknown as MakoClient);
@@ -48,6 +48,7 @@ describe('歌曲信息与字幕对话框', () => {
   it('草稿显示预显时间问题，手填信息后按勾选生成，单次保存', async () => {
     const { onSave, onClose } = await mount();
     expect(find('.tb-generation').textContent).toContain('主歌词尚无可用时间');
+    expect(find('.tb-generation').textContent).toContain('暂按音频时长预览');
     await input('.tb-field-list input', '月光');
     expect(find('.tb-sample').textContent).toContain('月光');
     await click('.tb-preset input[type=checkbox]');
@@ -76,6 +77,7 @@ describe('歌曲信息与字幕对话框', () => {
   it('从画布打开原有块，编辑片段后只保存当前块，标识和原位置不变', async () => {
     const corner = createBlock('corner', 1080);
     const { onSave } = await mount({ initialNodeId: corner.id, nodes: [createBlock('intro', 1080), corner], songFields: draftFields([]) });
+    expect(find('.tb-options').textContent).toContain('暂按音频时长预览');
     await input('.tb-span:nth-child(2) input', ' / ');
     await click('.dfoot button.filled');
     const [, blocks, selected] = onSave.mock.calls[0]!;

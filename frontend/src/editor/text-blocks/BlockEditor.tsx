@@ -22,6 +22,7 @@ interface Props {
   canvasHeight: number;
   timingDefaults: TimingDefaults;
   stacked: boolean;
+  previewUsesAudio: boolean;
   onChange: (block: TextBlockEdit) => void;
   onDiscard: (() => void) | undefined;
 }
@@ -38,7 +39,7 @@ function move<T>(list: T[], from: number, to: number) {
   return next;
 }
 
-export function BlockEditor({ block, fields, library, canvasHeight, timingDefaults, stacked, onChange, onDiscard }: Props) {
+export function BlockEditor({ block, fields, library, canvasHeight, timingDefaults, previewUsesAudio, stacked, onChange, onDiscard }: Props) {
   const { textBlock } = block;
   const { rows } = textBlock;
   const [expanded, expand] = useState(rows[0]?.id);
@@ -123,7 +124,7 @@ export function BlockEditor({ block, fields, library, canvasHeight, timingDefaul
         options={[{ value: 'layout', label: '排版与时间' }, { value: 'appearance', label: '文字外观' }]} />
       <div className="tb-options" key={tab === 'layout' ? tab : key}>
         {tab === 'layout'
-          ? <LayoutTiming block={block} onChange={onChange} stacked={stacked} timingDefaults={timingDefaults} />
+          ? <LayoutTiming block={block} onChange={onChange} stacked={stacked} timingDefaults={timingDefaults} previewUsesAudio={previewUsesAudio} />
           : <BlockAppearance target={target} library={library} />}
       </div>
     </aside>
@@ -173,7 +174,7 @@ const POSITIONS = [
   { label: '右下角', value: 'BottomRight', x: .96, y: .96, mainAlign: 'End', crossAlign: 'End' },
 ] as const;
 
-function LayoutTiming({ block, timingDefaults, stacked, onChange }: Pick<Props, 'block' | 'timingDefaults' | 'stacked' | 'onChange'>) {
+function LayoutTiming({ block, timingDefaults, previewUsesAudio, stacked, onChange }: Pick<Props, 'block' | 'timingDefaults' | 'previewUsesAudio' | 'stacked' | 'onChange'>) {
   const { textBlock, placement } = block;
   const { timing, layout } = textBlock;
   const hint = timingHint(timing, timingDefaults);
@@ -190,7 +191,7 @@ function LayoutTiming({ block, timingDefaults, stacked, onChange }: Pick<Props, 
         {timeField('startUs', '开始', 0)}{timeField('endUs', '结束', 0)}
       </div>}
       <div className="g2">{timeField('startOffsetUs', '起点偏移')}{timeField('endOffsetUs', '终点偏移')}</div>
-      <Note>负值提前，正值推迟。</Note>
+      <Note>负值提前，正值推迟。{previewUsesAudio && '尚未设置输出时长，字幕暂按音频时长预览。'}</Note>
       {hint.warning && <Note error>{hint.warning}</Note>}
     </Group>
     <Group title="块内排版">

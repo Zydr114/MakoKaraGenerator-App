@@ -29,6 +29,7 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
   const [original] = useState(() => ({
     fields: draftFields(songFields), blocks: draftBlocks(nodes), revision: session.latestRevision,
     height: session.state.settings?.canvasHeight ?? 1080,
+    previewUsesAudio: session.state.settings?.outputDurationUs == null && Number(session.state.settings?.audioDurationUs) > 0,
   }));
   const [fields, setFields] = useState(original.fields);
   const [blocks, setBlocks] = useState(original.blocks);
@@ -101,7 +102,7 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
           </div>
         </nav>
         {selected ? <BlockEditor key={selected.id} block={selected} fields={fields} library={library}
-          canvasHeight={original.height} timingDefaults={timingDefaults}
+          canvasHeight={original.height} timingDefaults={timingDefaults} previewUsesAudio={original.previewUsesAudio}
           stacked={nodes.some(node => node.id === selected.parentId && !!node.layout?.stack)}
           onChange={next => setBlocks(blocks.map(block => block.id === next.id ? next : block))}
           onDiscard={original.blocks.some(block => block.id === selected.id) ? undefined : () => {
@@ -116,6 +117,7 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
             {(['intro', 'corner'] as const).map(preset =>
               <Preset key={preset} preset={preset} fields={fields} checked={pending[preset]} timingDefaults={timingDefaults}
                 canvasHeight={original.height} onChange={checked => setPending({ ...pending, [preset]: checked })} />)}
+            {original.previewUsesAudio && <Note>尚未设置输出时长，字幕暂按音频时长预览。</Note>}
             <Button size="sm" variant="tonal" icon="tune" isDisabled={!generating} onPress={() => add(draftPresets())}>先调整排版</Button>
           </aside>
         </>}

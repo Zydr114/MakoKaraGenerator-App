@@ -14,12 +14,16 @@ import { BlockAppearance, type StyleTarget } from './BlockAppearance';
 import { BlockPreview } from './BlockPreview';
 import { createRow, fieldSpan, rowContent, textSpan, timingHint, type TimingDefaults } from './draft';
 import { resolveStyle, SYSTEM_STYLE } from './styles';
+import type { TextEditHistories } from './edit-history';
 
 interface Props {
   block: TextBlockEdit;
   fields: SongField[];
   library: TemplateLibraryStore;
   canvasHeight: number;
+  canvasWidth?: number;
+  histories?: TextEditHistories;
+  onChangeFields?: (fields: SongField[]) => void;
   timingDefaults: TimingDefaults;
   stacked: boolean;
   previewUsesAudio: boolean;

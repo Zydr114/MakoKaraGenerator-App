@@ -219,7 +219,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 摘要示例（也用于 `GET /api/v1/project-sessions/{id}` 与持久化 `job.result`）：
 
 ```json
-{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"0","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":false,"canRedo":false,"eventCursor":"host-H:client-C:1","protocolVersion":"1","hasPath":false,"isReadOnly":false,"schemaVersion":40,"performerCount":0}
+{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"0","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":false,"canRedo":false,"eventCursor":"host-H:client-C:1","protocolVersion":"1","hasPath":false,"isReadOnly":false,"schemaVersion":41,"performerCount":0}
 ```
 
 - 已保存或已打开工程额外返回 `storageKind`（`"archive"` 或 `"directory"`）、`displayPath` 与 `savedProjectRevision`。
@@ -393,7 +393,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 `GET /api/v1/file-roots` 返回启动器允许的逻辑根 `rootGrantIds`；`POST /api/v1/file-handles` 申请受限相对目录句柄（`rootGrantId`、`relativePath`、`access:"read"|"readWrite"`、`metadata`），201 返回 `handleId/canWrite`。相对路径禁止 `.`/`..`/绝对路径/链接；默认每 client 128 句柄，已有目录写者返回 409 `writeLeaseConflict`。
 
 **最近工程（合同 1.64.0）：**
-- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（40）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.126.0`）。
+- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（41）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.126.0`）。
 - `POST /api/v1/recent-projects/{entryId}/open-grant`：为最近工程条目申请打开路径句柄，返回 201 `ProjectPathGrantResponse`（`handleId`/`canWrite`/`displayPath`/`peek`）；可选 `access`（默认 `"readWrite"`）与 `metadata`。随后用 `handleId` 提交 `open-jobs`。
 - `DELETE /api/v1/recent-projects/{entryId}` 与 `DELETE /api/v1/recent-projects`：移除单条或清空最近工程记录，返回更新后的 `RecentProjectsResponse`（不删除磁盘上的工程文件）。
 
@@ -413,7 +413,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 当前 job `kind` 为 `open`、`save`、`close`、`recover`、`validation`、`export`、`analysis`、`author-compilation`，共用唯一注册表／账本。`GET /api/v1/jobs/{id}` 返回 200 权威状态：
 
 ```json
-{"jobId":"job-J","kind":"save","state":"succeeded","projectSessionId":"project-P","result":{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"2","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":true,"canRedo":false,"hasPath":true,"savedProjectRevision":"1","isReadOnly":false,"schemaVersion":40,"storageKind":"directory","displayPath":"...","performerCount":0,"protocolVersion":"1"},"savedProjectRevision":"1","currentProjectRevision":"2","isDirty":true,"expiresAtUtc":"2026-12-16T11:00:00Z","cancellationRequested":false,"canCancel":false,"diagnostics":[]}
+{"jobId":"job-J","kind":"save","state":"succeeded","projectSessionId":"project-P","result":{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"2","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":true,"canRedo":false,"hasPath":true,"savedProjectRevision":"1","isReadOnly":false,"schemaVersion":41,"storageKind":"directory","displayPath":"...","performerCount":0,"protocolVersion":"1"},"savedProjectRevision":"1","currentProjectRevision":"2","isDirty":true,"expiresAtUtc":"2026-12-16T11:00:00Z","cancellationRequested":false,"canCancel":false,"diagnostics":[]}
 ```
 
 `state` 依次为 `queued`／`running`／`committing` 及终态 `succeeded`／`failed`／`cancelled`／`unknown`。没有通用百分比或 ETA：验证／导出进度使用 `progress`（阶段、帧数、时间及可选的 `phaseCompletedUnits`/`phaseTotalUnits`），音频分析使用 `analysisProgress`。默认每 client 保留 128 个 job、全局持久账本 1024／8 MiB、单记录 32 KiB、完成后保留 1 小时。

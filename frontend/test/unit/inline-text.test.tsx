@@ -173,6 +173,12 @@ describe('行内文字编辑器', () => {
     });
     await press('.it-pieces');
     expect(document.activeElement).toBe(gap(2));
+    await act(async () => gap(1).focus());
+    await key('Delete');
+    expect(host.querySelector('.it-piece[data-marked=true]')).toBeTruthy();
+    await press('.it-pieces');
+    expect(host.querySelector('.it-piece[data-marked=true]')).toBeNull();
+    expect(document.activeElement).toBe(gap(2));
     await press('.it-lines');
     expect(document.activeElement).toBe(gap(4));
     expect(result.rows).toEqual(rows);
@@ -234,11 +240,32 @@ describe('行内文字编辑器', () => {
     expect(result.rows).toEqual([row]);
     await key('Escape');
     expect(host.querySelector('.it-piece[data-marked=true]')).toBeNull();
-    await act(async () => gap(1).focus());
+    expect(document.activeElement).toBe(gap(1));
     await key(keyName);
     await key(keyName);
     expect(result.rows[0]!.spans).toEqual([row.spans[1 - index]]);
     expect(document.activeElement).toBe(gap(index));
+  });
+
+  it('复制和剪切选择的整块使用纯文本，可在原处粘贴多行', async () => {
+    await mount(createRow(textSpan('甲'), textSpan(' / '), textSpan('乙'), textSpan('丙')));
+    await act(async () => gap(1).focus());
+    await key('ArrowRight', { shiftKey: true });
+    await key('ArrowRight', { shiftKey: true });
+    for (const kind of ['copy', 'cut']) {
+      const clipboardData = new DataTransfer();
+      const event = Object.assign(new Event(kind, { bubbles: true, cancelable: true }), { clipboardData });
+      await act(async () => document.activeElement!.dispatchEvent(event));
+      expect(event.defaultPrevented).toBe(true);
+      expect(clipboardData.getData('text/plain')).toBe(' / 乙');
+      if (kind === 'copy') expect(result.rows[0]!.spans).toHaveLength(4);
+    }
+    expect(result.rows[0]!.spans.map(span => span.text)).toEqual(['甲', '丙']);
+    expect(document.activeElement).toBe(gap(1));
+    await type(' / 乙\n丁', gap(1));
+    expect(result.rows.map(row => row.spans.map(span => span.text))).toEqual([['甲', ' / 乙'], ['丁', '丙']]);
+    expect(document.activeElement).toBe(input(2));
+    expect(input(2).selectionStart).toBe(1);
   });
 
   it('Shift 加方向键扩选整块，输入一次替换选区，回车将右侧内容移到下一行', async () => {

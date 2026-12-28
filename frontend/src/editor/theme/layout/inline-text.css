@@ -19,13 +19,12 @@
   min-width: 0;
   gap: 3px 0;
 }
-.it-pieces { flex: 1; }
-.it-piece, .it-gap {
-  max-width: 100%;
-  position: relative;
-}
-.it-gap { flex: 0 0 auto; min-width: 6px; }
-.it-gap:last-child { flex-grow: 1; }
+.it-pieces { flex: 1; --it-gap-width: 6px; }
+/* 长文字折行时给两端的插入光标留位，避免光标单独占一行。 */
+.it-piece { position: relative; max-width: calc(100% - 2 * var(--it-gap-width)); }
+.it-gap { position: relative; flex: 0 0 auto; min-width: var(--it-gap-width); max-width: 100%; }
+.it-gap:first-child { align-self: flex-start; }
+.it-gap:last-child { align-self: flex-end; flex-grow: 1; }
 /* 隐形副本与原生输入框使用相同的字形、折行和留白，宽高随内容变化。 */
 .it-literal::before, .it-gap::before, .it-text, .it-gap-input, .it-link button {
   display: block;

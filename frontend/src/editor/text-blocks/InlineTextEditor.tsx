@@ -176,7 +176,7 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
     } else if (e.key === 'Escape' && at !== anchor) {
       e.preventDefault();
       e.stopPropagation();
-      selectGap(index, at);
+      selectGap(index, anchor);
     }
   }
   function keyDown(e: KeyboardEvent<HTMLTextAreaElement | HTMLButtonElement>, index: number, pos?: number, position?: GapSelection) {
@@ -242,12 +242,12 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
       // 点击行尾和最后一行下方的留白，光标落在最后一块之外。
       if (event.button !== 0 || composing || !(event.target instanceof HTMLElement)
         || !event.target.matches('.it-lines, .it-row, .it-pieces')) return;
-      const line = event.target.closest('.it-row') ?? event.currentTarget;
-      const gaps = line.querySelectorAll<HTMLTextAreaElement>('.it-gap-input');
-      const last = gaps[gaps.length - 1];
-      if (!last) return;
+      const line = event.target.closest<HTMLElement>('.it-row');
+      const index = line ? Number(line.dataset.index) : rows.length - 1;
+      const target = rows[index];
+      if (!target) return;
       event.preventDefault();
-      last.focus();
+      selectGap(index, target.spans.length, event.shiftKey && index === r ? gap?.anchor : undefined);
     }}>
       {rows.map((line, index) => {
         const style = resolveStyle(base, line.style);
@@ -305,7 +305,7 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
               onChange={e => pending ? updateComposition(e.currentTarget.value) : commit(e.currentTarget)} />
           </div>;
         };
-        return <div key={line.id} className="it-row" data-selected={line.id === selection.rowId}
+        return <div key={line.id} className="it-row" data-index={index} data-selected={line.id === selection.rowId}
           onDragOver={event => { if (event.dataTransfer.types.includes(ROW_MIME)) event.preventDefault(); }}
           onDrop={event => {
             const from = rows.findIndex(item => item.id === event.dataTransfer.getData(ROW_MIME));

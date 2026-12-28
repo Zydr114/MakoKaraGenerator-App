@@ -117,6 +117,27 @@ describe('歌曲信息与字幕对话框', () => {
     expect(edits[0]!.textBlock.rows.map(row => row.spans.map(span => span.text))).toEqual([['云海来信'], ['演唱：', '林汐']]);
   });
 
+  it('角标块间连续输入一次撤销回到原插入点，重做恢复新块及其内容', async () => {
+    await mount({ initialPreset: 'corner' });
+    const gap = '[aria-label="第 1 行第 1 块后插入文字"]';
+    const second = '[aria-label="第 1 行第 2 块文字"]';
+    const shortcut = (key: string) => act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, cancelable: true, bubbles: true }));
+    });
+    await act(async () => find(gap).focus());
+    await input(gap, '现场');
+    expect(document.activeElement).toBe(find(second));
+    await input(second, '现场版');
+    expect(find('.tb-sample').textContent).toBe('现场版 / ');
+    await shortcut('z');
+    expect(document.activeElement).toBe(find(gap));
+    expect(find(second)).toHaveProperty('value', ' / ');
+    expect(document.querySelectorAll('.it-piece')).toHaveLength(3);
+    await shortcut('y');
+    expect(document.activeElement).toBe(find(second));
+    expect(find(second)).toHaveProperty('value', '现场版');
+  });
+
   it('侧栏添加的模板允许改写标签和移除斜线，切换字幕后保留手写内容', async () => {
     const { onSave } = await mount();
     await click('[aria-label="添加片头"]');

@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SkinContext } from '../../src/editor/theme/SkinProvider';
 import { skinLayout, type SkinId } from '../../src/editor/theme/skin';
-import type { SkinLayout } from '../../src/editor/theme/layout';
+import { workspaceLayout, type SkinLayout } from '../../src/editor/theme/layout';
 import { WorkLayout, type WorkLayoutProps } from '../../src/editor/workspace/WorkLayout';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,6 +49,14 @@ afterEach(async () => {
 });
 
 describe('工作区只消费布局声明', () => {
+  it('合并页面与全局布局时，浮窗和固定栏都优先于联动快捷栏', () => {
+    const workspace = { quickPanel: 'linked' } as const;
+    for (const appearance of [{ floatingInspector: 'docked' }, { pinnableInspector: true }] as const) {
+      expect(workspaceLayout({ workspace, pages: { appearance } }, 'appearance').quickPanel).toBe(false);
+    }
+    expect(workspaceLayout({ workspace }, 'appearance').quickPanel).toBe('linked');
+  });
+
   it('按页覆盖通用声明，切换时保留同一个画布、焦点与输入草稿', async () => {
     await render('md3');
     expect(get('.work-center.joins')).toBeTruthy();

@@ -41,7 +41,10 @@ export interface SkinLayout {
 }
 
 export function workspaceLayout(layout: SkinLayout, page: LayoutPage): WorkspaceLayout {
-  return { ...layout.workspace, ...layout.pages?.[page] };
+  const merged = { ...layout.workspace, ...layout.pages?.[page] };
+  // 页面和工作区必须看到同一有效模式，避免右栏被浮窗或固定栏接管后页面仍只显示单组参数。
+  if (merged.quickPanel && (merged.floatingInspector || merged.pinnableInspector)) merged.quickPanel = false;
+  return merged;
 }
 
 export function parameterRows(layout: SkinLayout, panel: ParameterPanel) {

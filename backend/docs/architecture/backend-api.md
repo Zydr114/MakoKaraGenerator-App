@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.126.0／HTTP协议1／合同1.80.0**（116 个路径、131 个显式方法、785 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **41**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.126.0／HTTP协议1／合同1.81.0**（116 个路径、131 个显式方法、786 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **42**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.80.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.81.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -219,7 +219,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 摘要示例（也用于 `GET /api/v1/project-sessions/{id}` 与持久化 `job.result`）：
 
 ```json
-{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"0","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":false,"canRedo":false,"eventCursor":"host-H:client-C:1","protocolVersion":"1","hasPath":false,"isReadOnly":false,"schemaVersion":41,"performerCount":0}
+{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"0","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":false,"canRedo":false,"eventCursor":"host-H:client-C:1","protocolVersion":"1","hasPath":false,"isReadOnly":false,"schemaVersion":42,"performerCount":0}
 ```
 
 - 已保存或已打开工程额外返回 `storageKind`（`"archive"` 或 `"directory"`）、`displayPath` 与 `savedProjectRevision`。
@@ -393,7 +393,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 `GET /api/v1/file-roots` 返回启动器允许的逻辑根 `rootGrantIds`；`POST /api/v1/file-handles` 申请受限相对目录句柄（`rootGrantId`、`relativePath`、`access:"read"|"readWrite"`、`metadata`），201 返回 `handleId/canWrite`。相对路径禁止 `.`/`..`/绝对路径/链接；默认每 client 128 句柄，已有目录写者返回 409 `writeLeaseConflict`。
 
 **最近工程（合同 1.64.0）：**
-- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（41）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.126.0`）。
+- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（42）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.126.0`）。
 - `POST /api/v1/recent-projects/{entryId}/open-grant`：为最近工程条目申请打开路径句柄，返回 201 `ProjectPathGrantResponse`（`handleId`/`canWrite`/`displayPath`/`peek`）；可选 `access`（默认 `"readWrite"`）与 `metadata`。随后用 `handleId` 提交 `open-jobs`。
 - `DELETE /api/v1/recent-projects/{entryId}` 与 `DELETE /api/v1/recent-projects`：移除单条或清空最近工程记录，返回更新后的 `RecentProjectsResponse`（不删除磁盘上的工程文件）。
 
@@ -401,7 +401,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 
 | 路由 | 除 metadata 外的正文样例 | 语义 |
 |---|---|---|
-| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 41/22 与资源闭包并准备受管理音频后发布新会话 |
+| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 42/22 与资源闭包并准备受管理音频后发布新会话 |
 | `POST /api/v1/project-sessions/recover-jobs` | `{"recoveryId":"<实际候选ID>"}` | 从服务发现的自动保存恢复候选打开工程，不接受任意路径 |
 | `POST /api/v1/project-sessions/{id}/save-jobs` | `{"expectedRevision":"1","targetHandleId":"handle-D"}` | 捕获精确修订保存；已有路径可省略 `targetHandleId`，新工程必须提供可写句柄 |
 | `POST /api/v1/project-sessions/{id}/close` | `{"expectedRevision":"1","policy":"requireClean","activeJobs":"reject"}` | `policy`: `requireClean/save/discard`；`activeJobs`: `reject/wait/cancelAndWait` |
@@ -413,7 +413,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 当前 job `kind` 为 `open`、`save`、`close`、`recover`、`validation`、`export`、`analysis`、`author-compilation`，共用唯一注册表／账本。`GET /api/v1/jobs/{id}` 返回 200 权威状态：
 
 ```json
-{"jobId":"job-J","kind":"save","state":"succeeded","projectSessionId":"project-P","result":{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"2","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":true,"canRedo":false,"hasPath":true,"savedProjectRevision":"1","isReadOnly":false,"schemaVersion":41,"storageKind":"directory","displayPath":"...","performerCount":0,"protocolVersion":"1"},"savedProjectRevision":"1","currentProjectRevision":"2","isDirty":true,"expiresAtUtc":"2026-12-16T11:00:00Z","cancellationRequested":false,"canCancel":false,"diagnostics":[]}
+{"jobId":"job-J","kind":"save","state":"succeeded","projectSessionId":"project-P","result":{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"2","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":true,"canRedo":false,"hasPath":true,"savedProjectRevision":"1","isReadOnly":false,"schemaVersion":42,"storageKind":"directory","displayPath":"...","performerCount":0,"protocolVersion":"1"},"savedProjectRevision":"1","currentProjectRevision":"2","isDirty":true,"expiresAtUtc":"2026-12-16T11:00:00Z","cancellationRequested":false,"canCancel":false,"diagnostics":[]}
 ```
 
 `state` 依次为 `queued`／`running`／`committing` 及终态 `succeeded`／`failed`／`cancelled`／`unknown`。没有通用百分比或 ETA：验证／导出进度使用 `progress`（阶段、帧数、时间及可选的 `phaseCompletedUnits`/`phaseTotalUnits`），音频分析使用 `analysisProgress`。默认每 client 保留 128 个 job、全局持久账本 1024／8 MiB、单记录 32 KiB、完成后保留 1 小时。
@@ -664,15 +664,17 @@ Host 将固定效果包的个人模板库和组件库分别保存在 `state/libr
 `orchestration.setLayoutDefaultPlacement` 显式提供 `containerId` 与 `placement`（完整 `{x,y,anchor,rotationDegrees,scale}` 或 `null` 清除），成功返回 `layoutResult`。
 
 <a id="song-text-stack"></a>
-### 13.12.1 歌曲信息、独立文本块及堆叠组（1.80.0）
+### 13.12.1 歌曲信息、独立文本块及堆叠组（1.81.0）
 
-`GET orchestration` 总是返回 `songFields` 和 `textBlockTimingDefaults`。字段包括稳定的 `id`、显示名 `name` 与单行 `value`。字段名和值可以修改。内置和自定义字段共享最多 256 个名额，标识和名称最多 128 个 UTF-16 单元，值最多 4096 个单元。歌曲信息仅由用户手填。
+`GET orchestration` 总是返回 `songFields`、`textBlockTimingDefaults` 和 `textBlockPresetStyles`。字段包括稳定的 `id`、显示名 `name` 与单行 `value`。字段名和值可以修改。内置和自定义字段共享最多 256 个名额，标识和名称最多 128 个 UTF-16 单元，值最多 4096 个单元。歌曲信息仅由用户手填。
 
 - `orchestration.setTextBlocks` 一次替换歌曲字段表并新增或更新 `blocks` 列出的文本节点。未列出的节点保持不变。字段表和文本块共同校验、撤销、重做。传空 `blocks` 可单独改字段。删除仍有引用的字段会拒绝整个命令。删除块使用 `orchestration.removeNode`。
 - 每项提供 `id/name/parentId/placement/referenceRect/textBlock`。新增标识用 `node/` 后接 ASCII 字母、数字、下划线或短横线，整体不超过 128 个单元。父节点是普通组、堆叠组或画布（显式 null）。文本块为叶子节点，无歌词分支或独立词时间。读模型的 `textBlockRange` 是按当前修订解析出的半开区间。
 - `timing.mode` 可选 `BeforeFirstVisible`、`BeforeFirstSung`、`FullDuration`、`AfterLastSung`、`Custom`，分别对应首句实际出现前、首句起唱前、全片、末句结束后和自定义区间。`startUs/endUs` 是必填非负 Int64 微秒字符串，仅自定义时生效。`startOffsetUs/endOffsetUs` 是必填有符号微秒字符串，作用于两端并裁切到成片范围。没有可用时间时 `warning` 说明原因，内容保留，画面不显示。`textBlockTimingDefaults` 提供四种非自定义模式的原始基准，尚未叠加偏移或裁切。基准仅在数据缺失时带有诊断。编排与字幕预览优先使用输出时长。尚未设置时临时采用已准备的音频时长，不写入工程，也不改变导出校验。
 - 块含 `enabled/timing/layout/rows/style`，最多 256 行。行含 `id/hideWhenEmpty/spaceAfterPx/spans/style`，最多 128 个片段。片段使用 `id/style` 加 `text` 或 `fieldId` 二选一。行和片段标识在同一父项内唯一。固定文字最多 4096 个 UTF-16 单元，单块引用展开后最多 65536 个单元。当所引用字段全为空时，`hideWhenEmpty` 可以连同标签隐藏整行。
-- 块、行和片段的 `style` 按层继承，空数组表示本层无覆写。仅支持 `typography.*`、`unsung.fill`、`unsung.strokes`、`unsung.shadow`、`unsung.glow`、`opacity`，每项只出现一次。阴影和辉光按完整对象或 null 读写。只使用静态材质，不接受表达式、包材质与扫色属性。
+- 新建时可选 `initialPreset` 为 `intro/corner/credits/blank`。在同一次事务内以节点为目标应用对应内置模板，省略或 null 时不新建分配。更新已有节点时传入非空值会拒绝整个命令。新建草稿可按键从 `textBlockPresetStyles` 读取结合当前画布高度与工程公共属性的根级模板预览。
+- `textBlock.style` 是节点手动覆写，与 `styles.patch/restore` 的 `node` 目标共用同一份数据。节点的 `textBlockBaseStyle` 是含工程、祖先、当前节点模板的解析基线，不含当前节点手动值。切换、停用和移除模板走 `presetApplications`，查询最终值和来源走 `resolved-style?targetKind=node&nodeId=…`。不继承歌词分支。效果包按实际节点绑定与导出能力校验，文本块不生成逐字时间。
+- 块、行和片段的 `style` 分层继承，空数组表示本层无覆写。允许 `typography.*`、`unsung.fill`、`unsung.strokes`、`unsung.shadow`、`unsung.glow` 以及其分量和 `opacity`。每项只出现一次。阴影、辉光可读写整项、显式 null 关闭或稀疏叶，同一层同一效果整项与叶互斥。填充和描边支持已注册的效果包材质，颜色表达式在空演唱者上下文中求值。编辑内容时仅回传各层手动值，避免固化模板属性。
 - `orchestration.setStack` 传 `containerId` 和 `stack`，可为普通组或堆叠组设置排列方式。显式 null 恢复普通组。`orchestration.createNode` 使用 `kind: "stack"` 直接新建堆叠组。组内按现有子节点顺序排列固定参考框，保留歌词调度。主轴方向 `Vertical/Horizontal`，主轴与交叉轴各自接受 `Start/Center/End`。间距、内边距和行后间距为 0 到 65536 逻辑像素。块内 `layout` 使用同一格式，方向固定为纵向。
 - 两个新命令均返回 `propertiesResult`。普通组与文本块的几何仍走已有接口。完整读模型和树预算与 §13.17 相同。
 
@@ -864,7 +866,7 @@ Kestrel 限制：配置单资源大小时请求 body 最多该配置＋64 KiB，
 <a id="ruby-style-01150"></a>
 ## Ruby 大小与距离
 
-静态样式包含 `ruby.relativeScale`（有限正数）与 `ruby.gapPx`（有限非负数），支持 `project/branch/node/clip/line/token` 继承、模板定义与预设应用；标记外观不含这两项。局部 `styles.patch` 传显式 `null` 表示遮蔽上层、使用歌词自身原始参数，`styles.restore` 移除本层覆写恢复继承。工程／歌词／模板当前 Schema 为 **41 / 22 / 11**，不兼容版本按严格拒绝处理。
+静态样式包含 `ruby.relativeScale`（有限正数）与 `ruby.gapPx`（有限非负数），支持 `project/branch/node/clip/line/token` 继承、模板定义与预设应用；标记外观不含这两项。局部 `styles.patch` 传显式 `null` 表示遮蔽上层、使用歌词自身原始参数，`styles.restore` 移除本层覆写恢复继承。工程／歌词／模板当前 Schema 为 **42 / 22 / 11**，不兼容版本按严格拒绝处理。
 
 <a id="preview-transport-01160"></a>
 ## 桌面连续预览多设备与传输协商

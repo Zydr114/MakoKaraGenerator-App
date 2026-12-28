@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.80.0",
-    "description": "冻结合同1.80.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.81.0",
+    "description": "冻结合同1.81.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.126.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "b6c15a5889214f5ecbe778153c31a53b2c0db31f",
+  "x-source-baseline": "01740fb5561815fae06bf25e719b72224c156d83",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -32192,6 +32192,9 @@
           },
           "textBlockRange": {
             "$ref": "#/components/schemas/TextBlockRangeDto"
+          },
+          "textBlockBaseStyle": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
           }
         },
         "required": [
@@ -32470,6 +32473,9 @@
           "textBlockTimingDefaults": {
             "$ref": "#/components/schemas/TextBlockTimingDefaultsDto"
           },
+          "textBlockPresetStyles": {
+            "$ref": "#/components/schemas/TextBlockPresetStylesDto"
+          },
           "protocolVersion": {
             "type": "string",
             "const": "1"
@@ -32482,6 +32488,7 @@
           "programs",
           "songFields",
           "textBlockTimingDefaults",
+          "textBlockPresetStyles",
           "protocolVersion"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationResponse"
@@ -37250,7 +37257,7 @@
             "items": {
               "$ref": "#/components/schemas/TextBlockStyleChange"
             },
-            "maxItems": 12,
+            "maxItems": 23,
             "allOf": [
               {
                 "contains": {
@@ -37396,7 +37403,189 @@
                 "contains": {
                   "properties": {
                     "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
                       "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
                     }
                   },
                   "required": [
@@ -37419,6 +37608,65 @@
                 },
                 "minContains": 0,
                 "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -37467,7 +37715,7 @@
             "items": {
               "$ref": "#/components/schemas/TextBlockStyleChange"
             },
-            "maxItems": 12,
+            "maxItems": 23,
             "allOf": [
               {
                 "contains": {
@@ -37613,7 +37861,189 @@
                 "contains": {
                   "properties": {
                     "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
                       "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
                     }
                   },
                   "required": [
@@ -37636,6 +38066,65 @@
                 },
                 "minContains": 0,
                 "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -46970,6 +47459,23 @@
           },
           "textBlock": {
             "$ref": "#/components/schemas/SceneTextBlockDtoInput"
+          },
+          "initialPreset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "intro",
+                  "corner",
+                  "credits",
+                  "blank"
+                ],
+                "description": "仅新建时可指定，原子绑定内置模板。"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -46982,6 +47488,30 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockEditDto",
         "additionalProperties": false
+      },
+      "TextBlockPresetStylesDto": {
+        "type": "object",
+        "properties": {
+          "intro": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
+          },
+          "corner": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
+          },
+          "credits": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
+          },
+          "blank": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
+          }
+        },
+        "required": [
+          "intro",
+          "corner",
+          "credits",
+          "blank"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockPresetStylesDto"
       },
       "TextBlockRangeDto": {
         "type": "object",
@@ -47035,7 +47565,7 @@
             "items": {
               "$ref": "#/components/schemas/TextBlockStyleChange"
             },
-            "maxItems": 12,
+            "maxItems": 23,
             "allOf": [
               {
                 "contains": {
@@ -47181,7 +47711,189 @@
                 "contains": {
                   "properties": {
                     "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
                       "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
                     }
                   },
                   "required": [
@@ -47204,6 +47916,65 @@
                 },
                 "minContains": 0,
                 "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -47246,7 +48017,7 @@
             "items": {
               "$ref": "#/components/schemas/TextBlockStyleChange"
             },
-            "maxItems": 12,
+            "maxItems": 23,
             "allOf": [
               {
                 "contains": {
@@ -47392,7 +48163,189 @@
                 "contains": {
                   "properties": {
                     "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
                       "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
                     }
                   },
                   "required": [
@@ -47415,6 +48368,65 @@
                 },
                 "minContains": 0,
                 "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -47468,7 +48480,7 @@
             "items": {
               "$ref": "#/components/schemas/TextBlockStyleChange"
             },
-            "maxItems": 12,
+            "maxItems": 23,
             "allOf": [
               {
                 "contains": {
@@ -47614,7 +48626,189 @@
                 "contains": {
                   "properties": {
                     "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
                       "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
                     }
                   },
                   "required": [
@@ -47637,6 +48831,65 @@
                 },
                 "minContains": 0,
                 "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -47719,7 +48972,7 @@
             "items": {
               "$ref": "#/components/schemas/TextBlockStyleChange"
             },
-            "maxItems": 12,
+            "maxItems": 23,
             "allOf": [
               {
                 "contains": {
@@ -47865,7 +49118,189 @@
                 "contains": {
                   "properties": {
                     "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
                       "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
                     }
                   },
                   "required": [
@@ -47888,6 +49323,65 @@
                 },
                 "minContains": 0,
                 "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -47965,13 +49459,52 @@
             "$ref": "#/components/schemas/StyleUnsungShadowChangeDtoInput"
           },
           {
+            "$ref": "#/components/schemas/StyleUnsungShadowColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowColorExpressionChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowGradientChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowOpacityChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowAngleChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowDistanceChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowBlurChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowSpreadChangeDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/StyleUnsungGlowChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowColorExpressionChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowOpacityChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowBlurChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowSpreadChangeDtoInput"
           },
           {
             "$ref": "#/components/schemas/StyleOpacityChangeDtoInput"
           }
         ],
-        "description": "各层仅接受静态字形、未唱外观及不透明度。整项读写阴影和辉光。后端拒绝表达式和效果包材质。"
+        "description": "节点、行和片段分别保存稀疏字形、未唱外观及不透明度，支持工程包材质和颜色表达式。同一效果整项与分量互斥。"
       },
       "TextBlockTimingDefaultsDto": {
         "type": "object",

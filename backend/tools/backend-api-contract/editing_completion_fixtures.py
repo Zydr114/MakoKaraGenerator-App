@@ -28,7 +28,7 @@ def cases():
                 placement=dict(x=.5, y=.35, anchor="Center", rotationDegrees=0, scale=1), referenceRect=dict(widthRatio=.8, heightRatio=.5))
     commands = [
         ("SetStackCommandDtoInput", dict(type="orchestration.setStack", containerId="group", stack=stack)),
-        ("SetTextBlocksCommandDtoInput", dict(type="orchestration.setTextBlocks", songFields=[song_field], blocks=[edit])),
+        ("SetTextBlocksCommandDtoInput", dict(type="orchestration.setTextBlocks", songFields=[song_field], blocks=[dict(edit, initialPreset="intro")])),
         ("SetOrchestrationParagraphsCommandDtoInput", dict(type="orchestration.setParagraphs", branchId="branch", paragraphs=paragraphs)),
         ("SetOrchestrationLayoutKindCommandDtoInput", dict(type="orchestration.setLayoutKind", containerId="container", kind="Auto", slotIds=[], newSlotCount=0)),
         ("SetLeadInGenerationCommandDtoInput", dict(type="orchestration.setLeadInGeneration", branchId="branch", settings=settings)),
@@ -65,6 +65,14 @@ def cases():
     add("span-newline", "TextBlockSpanDtoInput", dict(id="x", text="a\nb", style=[]), False)
     add("span-duplicate-style", "TextBlockSpanDtoInput", dict(span, style=span["style"] * 2), False)
     add("span-wipe", "TextBlockSpanDtoInput", dict(span, style=[dict(property="wipe.featherRatio", value=.1)]), False)
+    add("text-block-update", "TextBlockEditDtoInput", edit)
+    add("text-block-unknown-preset", "TextBlockEditDtoInput", dict(edit, initialPreset="other"), False)
+    for effect in ("unsung.shadow", "unsung.glow"):
+        leaf = dict(property=effect + ".opacity", value=.6)
+        add("span-sparse-" + effect, "TextBlockSpanDtoInput", dict(span, style=[leaf]))
+        add("span-conflict-" + effect, "TextBlockSpanDtoInput", dict(span, style=[leaf, dict(property=effect, value=None)]), False)
+    material = dict(kind="package", packageId="ink", revision="sha256:" + "a" * 64, exportId="brush", parametersJson="{}")
+    add("span-material", "TextBlockSpanDtoInput", dict(span, style=[dict(property="unsung.fill", value=material)]))
     add("text-block-horizontal", "SceneTextBlockDtoInput", dict(block, layout=dict(stack, direction="Horizontal")), False)
     add("text-block-timing-min", "TextBlockTimingDtoInput", dict(timing, endOffsetUs="-9223372036854775808"))
     add("text-block-timing-range", "TextBlockTimingDtoInput", dict(timing, endOffsetUs="-9223372036854775809"), False)
@@ -174,8 +182,14 @@ def cases():
                     fullDuration=dict(startUs="0", endUs="60000000"), afterLastSung=dict(startUs="60000000", endUs="60000000"))
     caption = {name: value for name, value in edit.items() if value is not None}
     caption["textBlockRange"] = dict(startUs="0", endUs="1900000")
+    appearance = custom_scene_appearance()
+    base = dict(typography=appearance["typography"], unsung=appearance["pending"], sung=appearance["elapsed"],
+                ruby=dict(relativeScale=None, gapPx=None), wipe=dict(featherRatio=.2, highlight=None),
+                verticalCenterRatio=.5, horizontalAlignment="center", opacity=1, scale=1)
+    caption["textBlockBaseStyle"] = base
     orchestration = dict(projectSessionId="session", projectRevision="0", nodes=[node, caption], programs=[program],
-                         protocolVersion="1", songFields=[song_field], textBlockTimingDefaults=defaults)
+                         protocolVersion="1", songFields=[song_field], textBlockTimingDefaults=defaults,
+                         textBlockPresetStyles={key: base for key in ("intro", "corner", "credits", "blank")})
     add("orchestration-projection", "ProjectOrchestrationResponse", orchestration)
     add("orchestration-empty", "ProjectOrchestrationResponse", {**orchestration, "programs": []})
     add("program-null-style", "ProjectOrchestrationProgramDto", {**program, "leadInStyle": None})

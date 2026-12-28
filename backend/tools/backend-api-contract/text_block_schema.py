@@ -1,4 +1,4 @@
-"""Schema v41 song fields, independent caption nodes and stack layout."""
+"""Schema v42 caption templates, song fields and stack layout."""
 from lead_in_style_schema import audit_dto
 from orchestration_properties_schema import int64_pattern, nullable, obj, ref
 from static_style_schema import CHANGES
@@ -13,6 +13,7 @@ def extend_text_blocks(schemas, metadata, schema_for, variants):
     signed = {**time, "pattern": f"^(?:-?{magnitude}|-0*9223372036854775808)$"}
     align = {"type": "string", "enum": ["Start", "Center", "End"]}
     modes = ["BeforeFirstVisible", "BeforeFirstSung", "FullDuration", "AfterLastSung", "Custom"]
+    presets = ["intro", "corner", "credits", "blank"]
 
     audit_dto(metadata, "StackLayoutSpecDto", dict(direction="String", mainAlign="String", crossAlign="String",
                                                    gapPx="Double", paddingPx="Double"))
@@ -20,6 +21,7 @@ def extend_text_blocks(schemas, metadata, schema_for, variants):
     audit_dto(metadata, "TextBlockTimingDto", {key: "String" for key in ("mode", "startUs", "endUs", "startOffsetUs", "endOffsetUs")})
     audit_dto(metadata, "TextBlockRangeDto", dict(startUs="String", endUs="String", warning="String"), nullable_fields=("warning",))
     audit_dto(metadata, "TextBlockTimingDefaultsDto", {mode[:1].lower() + mode[1:]: "TextBlockRangeDto" for mode in modes[:-1]})
+    audit_dto(metadata, "TextBlockPresetStylesDto", {key: "CanonicalStyleDto" for key in presets})
     audit_dto(metadata, "TextBlockSpanDto", dict(id="String", fieldId="String", text="String", style="StyleChangeDto[]"),
               nullable_fields=("fieldId", "text"))
     audit_dto(metadata, "TextBlockRowDto", dict(id="String", hideWhenEmpty="Boolean", spaceAfterPx="Double",
@@ -28,18 +30,21 @@ def extend_text_blocks(schemas, metadata, schema_for, variants):
                                                  rows="TextBlockRowDto[]", style="StyleChangeDto[]"))
     audit_dto(metadata, "TextBlockEditDto", dict(id="String", name="String", parentId="String",
               placement="ProjectOrchestrationPlacementDto", referenceRect="ProjectOrchestrationReferenceRectDto",
-              textBlock="SceneTextBlockDto"), nullable_fields=("parentId",), write_null=("parentId",))
+              textBlock="SceneTextBlockDto", initialPreset="String"), nullable_fields=("parentId", "initialPreset"),
+              optional_fields=("initialPreset",), write_null=("parentId",))
     schemas["TextBlockRangeDto"]["properties"].update(startUs=time, endUs=time)
 
-    # The caption editor writes entire shadow/glow values. The generic style read
-    # model uses leaf overrides, so the caption wire uses its own closed union.
-    allowed = [(prop, name) for prop, name, *_ in CHANGES if prop.startswith("typography.")
-               or prop in ("unsung.fill", "unsung.strokes", "unsung.shadow", "unsung.glow", "opacity")]
+    allowed = [(prop, name) for prop, name, *_ in CHANGES if prop.startswith(("typography.", "unsung.")) or prop == "opacity"]
     schemas["TextBlockStyleChange"] = {"oneOf": [ref(name + "Input") for _, name in allowed],
-        "description": "各层仅接受静态字形、未唱外观及不透明度。整项读写阴影和辉光。后端拒绝表达式和效果包材质。"}
-    style = {"type": "array", "items": ref("TextBlockStyleChange"), "maxItems": len(allowed),
+        "description": "节点、行和片段分别保存稀疏字形、未唱外观及不透明度，支持工程包材质和颜色表达式。同一效果整项与分量互斥。"}
+    effects = ("unsung.shadow", "unsung.glow")
+    style = {"type": "array", "items": ref("TextBlockStyleChange"), "maxItems": len(allowed) - len(effects),
              "allOf": [{"contains": {"properties": {"property": {"const": prop}}, "required": ["property"]},
                         "minContains": 0, "maxContains": 1} for prop, _ in allowed]}
+    for whole in effects:
+        leaves = [prop for prop, _ in allowed if prop.startswith(whole + ".")]
+        style["allOf"].append({"if": {"contains": {"properties": {"property": {"const": whole}}}},
+                               "then": {"not": {"contains": {"properties": {"property": {"enum": leaves}}}}}})
 
     for mode, suffix in (("request", "Input"), ("response", "")):
         def dto(name, fields):
@@ -67,7 +72,9 @@ def extend_text_blocks(schemas, metadata, schema_for, variants):
         if mode == "request":
             dto("TextBlockEditDto", dict(id={**stable, "pattern": "^node/[A-Za-z0-9_-]+$"}, name=stable,
                 parentId=nullable(stable), placement=ref("ProjectOrchestrationPlacementDtoInput"),
-                referenceRect=ref("ProjectOrchestrationReferenceRectDtoInput"), textBlock=block))
+                referenceRect=ref("ProjectOrchestrationReferenceRectDtoInput"), textBlock=block,
+                initialPreset=nullable({"type": "string", "enum": presets, "description": "仅新建时可指定，原子绑定内置模板。"})))
+            schemas["TextBlockEditDtoInput"]["required"].remove("initialPreset")
         else:
             schemas["ProjectOrchestrationResponse"]["properties"]["songFields"].update(maxItems=256)
 

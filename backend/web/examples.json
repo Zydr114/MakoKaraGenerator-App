@@ -101999,7 +101999,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ]
       },
@@ -102075,7 +102076,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ]
       },
@@ -102156,7 +102158,8 @@
               "referenceRect": {
                 "widthRatio": 0.8,
                 "heightRatio": 0.5
-              }
+              },
+              "initialPreset": "intro"
             }
           ]
         }
@@ -102232,7 +102235,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ]
       },
@@ -102301,7 +102305,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ]
       },
@@ -102392,7 +102397,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ],
         "unknown": true
@@ -102469,7 +102475,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ],
         "target": null
@@ -102546,7 +102553,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ],
         "analysisJobId": null
@@ -102623,7 +102631,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ],
         "startUs": null
@@ -102700,7 +102709,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ],
         "endUs": null
@@ -102777,7 +102787,8 @@
             "referenceRect": {
               "widthRatio": 0.8,
               "heightRatio": 0.5
-            }
+            },
+            "initialPreset": "intro"
           }
         ]
       },
@@ -105452,6 +105463,224 @@
       "valid": false
     },
     {
+      "name": "editing-completion-text-block-update",
+      "schema": "TextBlockEditDtoInput",
+      "value": {
+        "id": "node/intro",
+        "name": "片头信息",
+        "parentId": null,
+        "textBlock": {
+          "enabled": true,
+          "layout": {
+            "direction": "Vertical",
+            "mainAlign": "Start",
+            "crossAlign": "Center",
+            "gapPx": 10,
+            "paddingPx": 8
+          },
+          "timing": {
+            "mode": "BeforeFirstVisible",
+            "startUs": "0",
+            "endUs": "0",
+            "startOffsetUs": "0",
+            "endOffsetUs": "-100000"
+          },
+          "rows": [
+            {
+              "id": "row",
+              "hideWhenEmpty": true,
+              "spaceAfterPx": 6,
+              "spans": [
+                {
+                  "id": "value",
+                  "fieldId": "title",
+                  "style": [
+                    {
+                      "property": "typography.isBold",
+                      "value": true
+                    }
+                  ]
+                }
+              ],
+              "style": []
+            }
+          ],
+          "style": [
+            {
+              "property": "typography.fontSizePx",
+              "value": 64
+            }
+          ]
+        },
+        "placement": {
+          "x": 0.5,
+          "y": 0.35,
+          "anchor": "Center",
+          "rotationDegrees": 0,
+          "scale": 1
+        },
+        "referenceRect": {
+          "widthRatio": 0.8,
+          "heightRatio": 0.5
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-text-block-unknown-preset",
+      "schema": "TextBlockEditDtoInput",
+      "value": {
+        "id": "node/intro",
+        "name": "片头信息",
+        "parentId": null,
+        "textBlock": {
+          "enabled": true,
+          "layout": {
+            "direction": "Vertical",
+            "mainAlign": "Start",
+            "crossAlign": "Center",
+            "gapPx": 10,
+            "paddingPx": 8
+          },
+          "timing": {
+            "mode": "BeforeFirstVisible",
+            "startUs": "0",
+            "endUs": "0",
+            "startOffsetUs": "0",
+            "endOffsetUs": "-100000"
+          },
+          "rows": [
+            {
+              "id": "row",
+              "hideWhenEmpty": true,
+              "spaceAfterPx": 6,
+              "spans": [
+                {
+                  "id": "value",
+                  "fieldId": "title",
+                  "style": [
+                    {
+                      "property": "typography.isBold",
+                      "value": true
+                    }
+                  ]
+                }
+              ],
+              "style": []
+            }
+          ],
+          "style": [
+            {
+              "property": "typography.fontSizePx",
+              "value": 64
+            }
+          ]
+        },
+        "placement": {
+          "x": 0.5,
+          "y": 0.35,
+          "anchor": "Center",
+          "rotationDegrees": 0,
+          "scale": 1
+        },
+        "referenceRect": {
+          "widthRatio": 0.8,
+          "heightRatio": 0.5
+        },
+        "initialPreset": "other"
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-span-sparse-unsung.shadow",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "value",
+        "fieldId": "title",
+        "style": [
+          {
+            "property": "unsung.shadow.opacity",
+            "value": 0.6
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-span-conflict-unsung.shadow",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "value",
+        "fieldId": "title",
+        "style": [
+          {
+            "property": "unsung.shadow.opacity",
+            "value": 0.6
+          },
+          {
+            "property": "unsung.shadow",
+            "value": null
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-span-sparse-unsung.glow",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "value",
+        "fieldId": "title",
+        "style": [
+          {
+            "property": "unsung.glow.opacity",
+            "value": 0.6
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-span-conflict-unsung.glow",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "value",
+        "fieldId": "title",
+        "style": [
+          {
+            "property": "unsung.glow.opacity",
+            "value": 0.6
+          },
+          {
+            "property": "unsung.glow",
+            "value": null
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-span-material",
+      "schema": "TextBlockSpanDtoInput",
+      "value": {
+        "id": "value",
+        "fieldId": "title",
+        "style": [
+          {
+            "property": "unsung.fill",
+            "value": {
+              "kind": "package",
+              "packageId": "ink",
+              "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "exportId": "brush",
+              "parametersJson": "{}"
+            }
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
       "name": "editing-completion-text-block-horizontal",
       "schema": "SceneTextBlockDtoInput",
       "value": {
@@ -107065,6 +107294,63 @@
             "textBlockRange": {
               "startUs": "0",
               "endUs": "1900000"
+            },
+            "textBlockBaseStyle": {
+              "typography": {
+                "fontFamilyName": null,
+                "fallbackFamilyNames": [],
+                "fontSizePx": 32,
+                "fontWeight": 400,
+                "isBold": false,
+                "isItalic": false,
+                "letterSpacingPx": 0
+              },
+              "unsung": {
+                "fill": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 240,
+                    "green": 220,
+                    "blue": 255,
+                    "alpha": 255
+                  }
+                },
+                "strokes": [],
+                "shadow": null,
+                "glow": null
+              },
+              "sung": {
+                "fill": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 240,
+                    "green": 220,
+                    "blue": 255,
+                    "alpha": 255
+                  }
+                },
+                "strokes": {
+                  "kind": "follow"
+                },
+                "shadow": {
+                  "kind": "follow"
+                },
+                "glow": {
+                  "kind": "follow"
+                }
+              },
+              "ruby": {
+                "relativeScale": null,
+                "gapPx": null
+              },
+              "wipe": {
+                "featherRatio": 0.2,
+                "highlight": null
+              },
+              "verticalCenterRatio": 0.5,
+              "horizontalAlignment": "center",
+              "opacity": 1,
+              "scale": 1
             }
           }
         ],
@@ -107165,6 +107451,236 @@
             "startUs": "60000000",
             "endUs": "60000000"
           }
+        },
+        "textBlockPresetStyles": {
+          "intro": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 1,
+            "scale": 1
+          },
+          "corner": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 1,
+            "scale": 1
+          },
+          "credits": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 1,
+            "scale": 1
+          },
+          "blank": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 1,
+            "scale": 1
+          }
         }
       },
       "valid": true
@@ -107250,6 +107766,63 @@
             "textBlockRange": {
               "startUs": "0",
               "endUs": "1900000"
+            },
+            "textBlockBaseStyle": {
+              "typography": {
+                "fontFamilyName": null,
+                "fallbackFamilyNames": [],
+                "fontSizePx": 32,
+                "fontWeight": 400,
+                "isBold": false,
+                "isItalic": false,
+                "letterSpacingPx": 0
+              },
+              "unsung": {
+                "fill": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 240,
+                    "green": 220,
+                    "blue": 255,
+                    "alpha": 255
+                  }
+                },
+                "strokes": [],
+                "shadow": null,
+                "glow": null
+              },
+              "sung": {
+                "fill": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 240,
+                    "green": 220,
+                    "blue": 255,
+                    "alpha": 255
+                  }
+                },
+                "strokes": {
+                  "kind": "follow"
+                },
+                "shadow": {
+                  "kind": "follow"
+                },
+                "glow": {
+                  "kind": "follow"
+                }
+              },
+              "ruby": {
+                "relativeScale": null,
+                "gapPx": null
+              },
+              "wipe": {
+                "featherRatio": 0.2,
+                "highlight": null
+              },
+              "verticalCenterRatio": 0.5,
+              "horizontalAlignment": "center",
+              "opacity": 1,
+              "scale": 1
             }
           }
         ],
@@ -107278,6 +107851,236 @@
           "afterLastSung": {
             "startUs": "60000000",
             "endUs": "60000000"
+          }
+        },
+        "textBlockPresetStyles": {
+          "intro": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 1,
+            "scale": 1
+          },
+          "corner": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 1,
+            "scale": 1
+          },
+          "credits": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 1,
+            "scale": 1
+          },
+          "blank": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 1,
+            "scale": 1
           }
         }
       },
@@ -175125,5 +175928,5 @@
       }
     }
   ],
-  "contractVersion": "1.80.0"
+  "contractVersion": "1.81.0"
 }

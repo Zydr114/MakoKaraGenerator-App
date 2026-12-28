@@ -1,6 +1,6 @@
 # 冻结 API 清单
 
-合同 **1.80.0** · HTTP **1** · 产品 **0.126.0** · 基线 `b6c15a5889214f5ecbe778153c31a53b2c0db31f` · 2026-12-28。
+合同 **1.81.0** · HTTP **1** · 产品 **0.126.0** · 基线 `01740fb5561815fae06bf25e719b72224c156d83` · 2026-12-28。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
@@ -194,7 +194,7 @@
 | `orchestration.createLeadIn` / `orchestration.updateLeadIn` | `branchId/leadInId/name/targetLineId/durationUs/enabled/styleOverride`，全部必填；name可为null，styleOverride为null时继承程序样式 |
 | `orchestration.deleteLeadIn` | `branchId/leadInId` |
 | `orchestration.setLineLocalTransform` | `branchId/lineId/transform`，transform为完整对象或显式null |
-| `orchestration.setTextBlocks` | `songFields/blocks`，一次替换字段表并新建或更新指定的独立文本块，按块、行和片段设置静态外观 |
+| `orchestration.setTextBlocks` | `songFields/blocks`，一次替换字段表并新建或更新指定的独立文本块，新建时可绑定内置模板，按块、行和片段设置稀疏覆写 |
 | `orchestration.setStack` | `containerId/stack`，设置普通组或堆叠组的排列方式，显式 null 恢复普通组 |
 | `orchestration.setParagraphs` | `branchId/paragraphs`，显式 null 关闭自动分段。完整对象包含正 `gapThresholdUs` 和非负 `leadUs` 两个 Int64 微秒字符串，仅影响轮换 |
 | `orchestration.setLayoutKind` | 显式containerId/kind/slotIds/newSlotCount；Auto空槽与0，SlotSequence总1..64 |

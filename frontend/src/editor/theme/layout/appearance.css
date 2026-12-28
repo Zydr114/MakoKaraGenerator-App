@@ -1111,6 +1111,10 @@ button.source-row {
 .linked-fallback { width: 110px; }
 @container quick-body (max-width: 438px) {
   .linked-quick { padding-inline: 4px; }
+  .linked-quick .quick-style { gap: 3px; }
+  .linked-quick .quick-style > .quick-property { min-width: 52px; }
+  .linked-quick .quick-label { gap: 2px; }
+  .linked-quick .override-dot { width: 4px; height: 4px; }
   .quick-font { padding-inline: 1px 4px; }
   .quick-font .field.select { padding-inline: 5px; gap: 2px; }
 }

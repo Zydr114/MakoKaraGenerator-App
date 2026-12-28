@@ -655,7 +655,7 @@
   }
 
   /* 分类键占一整行，沿用分段控件的选中指示条和键盘焦点。 */
-  .quick-groups .seg {
+  .quick-groups.seg {
     padding: 0 0 2px;
     gap: 4px;
     background: none;
@@ -686,6 +686,9 @@
     box-shadow: inset -1px 0 var(--synth-panel-border), 1px 0 var(--synth-panel-top);
   }
   .quick-label { font-weight: var(--fw-semibold); }
+  @container quick-body (max-width: 438px) {
+    .linked-quick .quick-label { font-size: var(--fs-xs); }
+  }
   .quick-font,
   .quick-style > .quick-property:not(:last-child) { box-shadow: 1px 0 var(--synth-panel-border); }
   .quick-toggle.btn {

@@ -89,7 +89,7 @@ describe('联动外观面板', () => {
     const { commands } = await mount(style);
     const inspector = get('.appearance-inspector');
     expect(get('.quick-toggle')).toBeNull();
-    expect(get('.quick-groups [role="radiogroup"]').getAttribute('aria-label')).toBe('参数选择');
+    expect(get('.quick-groups[role="radiogroup"]').getAttribute('aria-label')).toBe('参数选择');
     expect(keys().map(key => key.textContent)).toEqual(['文字', '填充', '描边', '阴影', '辉光', '擦除', '注音']);
     expect(quick()).toEqual(['typography.fontFamilyName', 'typography.isBold', 'typography.isItalic',
       'typography.fontSizePx', 'scale', 'typography.fontWeight', 'typography.letterSpacingPx']);
@@ -113,6 +113,27 @@ describe('联动外观面板', () => {
     expect(keys().every(key => key.getAttribute('aria-checked') === 'false')).toBe(true);
     await pick('填充');
     expect(get('.basic-group').getAttribute('aria-label')).toBe('填充');
+    expect(commands).toEqual([]);
+  });
+
+  it('分类键的方向键与空格不会触发歌词选区或播放快捷键', async () => {
+    const { store, commands } = await mount();
+    const target = lineTarget(LINES[0]!);
+    await act(async () => store.setTargets([target]));
+    const received: string[] = [];
+    const listener = (event: KeyboardEvent) => received.push(event.key);
+    window.addEventListener('keydown', listener);
+    try {
+      await act(async () => {
+        for (const key of ['ArrowUp', 'ArrowDown', ' ']) {
+          keys()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        }
+      });
+    } finally {
+      window.removeEventListener('keydown', listener);
+    }
+    expect(received).toEqual([]);
+    expect(store.state.targets).toEqual([target]);
     expect(commands).toEqual([]);
   });
 

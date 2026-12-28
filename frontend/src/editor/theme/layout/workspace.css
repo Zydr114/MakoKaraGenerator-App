@@ -394,10 +394,23 @@
 }
 .work.full-height-right > .work-dock {
   grid-column: 1 / 4;
-  container: shorter-dock / inline-size;
 }
-/* 右栏占满高度时按底部区实际宽度分行，避免裁掉循环按钮。 */
-@container shorter-dock (max-width: 1040px) {
+.work.full-height-right > .work-dock,
+.work-dock:has(.transport[data-transport='expanded']) {
+  container: playback-dock / inline-size;
+}
+/* 全高右栏或额外的定位键会压缩播控可用宽度。优先让时间轴工具换行。 */
+@container playback-dock (max-width: 1240px) {
+  .timeline-toolbar:has(.transport[data-transport='expanded']) {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: 4px;
+    .transport { flex: 0 0 100%; }
+    .timeline-sep { display: none; }
+  }
+}
+@container playback-dock (max-width: 1040px) {
   .work.full-height-right .timeline-toolbar {
     height: auto;
     flex-wrap: wrap;

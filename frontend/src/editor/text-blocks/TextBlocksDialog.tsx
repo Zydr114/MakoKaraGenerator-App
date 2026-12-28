@@ -35,6 +35,12 @@ const BATCH = ['intro', 'corner', 'credits'] as const;
 type BatchPreset = typeof BATCH[number];
 const WHEN = { intro: '首句出现前', corner: '全片', credits: '末句唱完后' };
 
+function inheritedStyle(block: TextBlockEdit, scene: ReadonlyMap<string, OrchestrationNode>, presets: TextBlockPresetStyles) {
+  if (!block.initialPreset) return scene.get(block.id)?.textBlockBaseStyle;
+  const parent = block.parentId ? scene.get(block.parentId) : undefined;
+  return parent?.newTextBlockPresetStyles?.[block.initialPreset] ?? presets[block.initialPreset];
+}
+
 export function TextBlocksDialog({ session, presetStyles, nodes, songFields, timingDefaults, initialNodeId, initialPreset, initialParentId, onSave, onClose }: Props) {
   const [original] = useState(() => {
     const blocks = draftBlocks(nodes);
@@ -58,8 +64,7 @@ export function TextBlocksDialog({ session, presetStyles, nodes, songFields, tim
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const selected = blocks.find(block => block.id === selectedId);
-  const inherited = selected?.initialPreset ? presetStyles[selected.initialPreset]
-    : selected && original.scene.byId.get(selected.id)?.textBlockBaseStyle;
+  const inherited = selected && inheritedStyle(selected, original.scene.byId, presetStyles);
   const changed = blocks.filter(block => original.byId.get(block.id) !== block);
   const empty = changed.find(block => !original.byId.has(block.id) && !hasCaptionContent(block, templates.get(block.id)));
   const emptyHint = empty && (empty === selected ? '请先输入文字，或移除空白字幕。' : '请为「' + empty.name + '」输入文字，或移除空白字幕。');

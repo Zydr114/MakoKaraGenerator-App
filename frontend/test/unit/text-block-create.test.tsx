@@ -2,6 +2,7 @@
 import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { STYLE } from '../support/appearance';
 import { emptySong } from '../support/empty-song';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { AddTextMenu } from '../../src/editor/text-blocks/AddTextMenu';
@@ -71,6 +72,35 @@ describe('按用途添加文字', () => {
     expect(edits).toHaveLength(1);
     expect(edits[0]).toMatchObject({ name: '角标', id: selected, parentId: null, placement: { x: .02, y: .02, anchor: 'TopLeft' },
       textBlock: { timing: { mode: 'FullDuration' }, rows: [{ hideWhenEmpty: false, spans: [{ text: 'LIVE' }, { text: ' / ' }, { text: '' }] }] } });
+  });
+
+  it.each([true, false])('Stack 下新建文字先用父链基线，缺省时用预设，不把结果写为手动值（有投影 %s）', async projected => {
+    const preset = (fontWeight: number) => ({ ...STYLE, typography: { ...STYLE.typography, fontWeight }, opacity: 0.45 });
+    const presets = { blank: preset(800), corner: preset(500), intro: preset(700), credits: preset(600) };
+    const { onSave } = await open({
+      initialPreset: 'blank', initialParentId: 'stack', nodes: [{
+        id: 'stack', newTextBlockPresetStyles: projected ? presets : null, referenceRect: { widthRatio: 1, heightRatio: 1 },
+        placement: { anchor: 'Center', x: 0.5, y: 0.5, rotationDegrees: 0, scale: 1 },
+        layout: { kind: 'Stack', safeArea: { left: 0, top: 0, right: 1, bottom: 1 }, maxWidthRatio: 1, slotIds: [] },
+      }],
+    });
+    await typeText('LIVE');
+    for (const [name, weight] of [['自由文字', 800], ['角标', 500], ['片头', 700], ['片尾署名', 600]] as const) {
+      if (name !== '自由文字') {
+        await click(`[aria-label="添加${name}"]`);
+        await typeText('LIVE');
+      }
+      const preview = get('.tb-sample span');
+      expect(preview.style.fontWeight).toBe(projected ? String(weight) : '400');
+      expect(preview.style.opacity).toBe(projected ? '0.45' : '1');
+    }
+    await click(save);
+    const [, edits] = onSave.mock.calls[0]!;
+    expect(edits.map(block => block.initialPreset)).toEqual(['blank', 'corner', 'intro', 'credits']);
+    for (const edit of edits) {
+      expect(edit).toMatchObject({ parentId: 'stack', textBlock: { style: [] } });
+      expect(edit).not.toHaveProperty('newTextBlockPresetStyles');
+    }
   });
 
   it('在组内添加文字，切换歌曲信息后保留正文和父级', async () => {

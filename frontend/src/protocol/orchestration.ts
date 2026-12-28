@@ -236,6 +236,8 @@ export interface OrchestrationNode {
   textBlockRange?: TextBlockRange | null;
   /** 已计入工程、祖先及本节点模板，未叠加 textBlock.style。 */
   textBlockBaseStyle?: CanonicalStyle | null;
+  /** Stack 下新建字幕的基线，含祖先与内置模板。与根级相同时可省略。 */
+  newTextBlockPresetStyles?: TextBlockPresetStyles | null;
   layout?: OrchestrationLayout | null;
 }
 

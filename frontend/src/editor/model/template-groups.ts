@@ -443,6 +443,12 @@ export function definitionProblem(definition: FullTemplateDefinition): string | 
   return undefined;
 }
 
+export const STROKE_JOIN_OPTIONS: readonly { value: StyleStroke['join']; label: string }[] = [
+  { value: 'round', label: '圆角' },
+  { value: 'miter', label: '尖角' },
+  { value: 'bevel', label: '斜角' },
+];
+
 /** 描边、阴影、辉光、高亮从“关”打开时的初值（高亮取后端默认：白色、0.25 倍字号、强度 100%、滤色）。 */
 export const DEFAULT_STROKE: StyleStroke<StaticMaterial> = { material: { kind: 'solid', color: { red: 0, green: 0, blue: 0, alpha: 255 } }, widthPx: 4, join: 'round' };
 export const DEFAULT_SHADOW: StyleShadow = { color: { red: 0, green: 0, blue: 0, alpha: 255 }, gradient: null, opacity: 0.5, angleDegrees: 45, distancePx: 4, blurRadiusPx: 4, spreadPx: 0 };

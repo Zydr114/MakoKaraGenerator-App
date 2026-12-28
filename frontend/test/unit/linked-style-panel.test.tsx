@@ -7,7 +7,7 @@ import { groupsForTarget, linkedStyleGroups } from '../../src/editor/appearance/
 import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';
 import { TemplateThumbnails } from '../../src/editor/library/template-thumbnails';
 import { lineTarget, PROJECT_TARGET, tokenTarget } from '../../src/editor/model/appearance-targets';
-import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, DEFAULT_STROKE } from '../../src/editor/model/template-groups';
+import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, DEFAULT_STROKE, gradientFrom } from '../../src/editor/model/template-groups';
 import { OrchestrationStore } from '../../src/editor/orchestration/orchestration-store';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { SkinContext } from '../../src/editor/theme/SkinProvider';
@@ -22,8 +22,8 @@ const get = (query: string) => host.querySelector<HTMLElement>(query)!;
 const keys = () => [...host.querySelectorAll<HTMLButtonElement>('.quick-groups button[role="radio"]')];
 const pick = async (label: string) => act(async () => keys().find(key => key.textContent === label)!.click());
 const quick = () => [...host.querySelectorAll<HTMLElement>('[data-quick]')].map(n => n.dataset.quick);
-const enter = async (path: string, value: string) => {
-  const input = host.querySelector<HTMLInputElement>('[data-quick="' + path + '"] .quick-dial input')!;
+const enter = async (path: string, value: string, selector = '.quick-dial input') => {
+  const input = host.querySelector<HTMLInputElement>('[data-quick="' + path + '"] ' + selector)!;
   await act(async () => {
     input.focus();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
@@ -131,10 +131,52 @@ describe('联动外观面板', () => {
     style.unsung.strokes = [DEFAULT_STROKE, { ...DEFAULT_STROKE, widthPx: 8 }];
     const { commands } = await mount(style);
     await pick('描边');
+    expect(get('.quick-style .select-value').textContent).toBe('圆角');
     await enter('unsung.strokes', '2.25');
     expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{
       property: 'unsung.strokes', value: [{ ...DEFAULT_STROKE, widthPx: 2.25 }, style.unsung.strokes[1]],
     }] }]);
+  });
+
+  it('阴影的角度、扩张和各组纯色按各自的属性提交，不覆盖效果和已唱跟随设置', async () => {
+    const style = structuredClone(STYLE);
+    style.unsung.shadow = DEFAULT_SHADOW;
+    style.unsung.glow = DEFAULT_GLOW;
+    style.wipe.highlight = DEFAULT_HIGHLIGHT;
+    const { commands } = await mount(style);
+    await pick('阴影');
+    expect(quick()).toEqual(['unsung.shadow.color', 'unsung.shadow.opacity', 'unsung.shadow.angleDegrees',
+      'unsung.shadow.distancePx', 'unsung.shadow.blurRadiusPx', 'unsung.shadow.spreadPx']);
+    await enter('unsung.shadow.angleDegrees', '315');
+    await enter('unsung.shadow.spreadPx', '2.5');
+    await enter('unsung.shadow.color', '#12345680', '.color-input input');
+    await pick('辉光');
+    await enter('unsung.glow.color', '#12345680', '.color-input input');
+    await pick('擦除');
+    await enter('wipe.highlight.color', '#12345680', '.color-input input');
+    const color = { red: 18, green: 52, blue: 86, alpha: 128 };
+    expect(commands).toEqual([
+      { property: 'unsung.shadow.angleDegrees', value: 315 },
+      { property: 'unsung.shadow.spreadPx', value: 2.5 },
+      { property: 'unsung.shadow.color', value: color },
+      { property: 'unsung.glow.color', value: color },
+      { property: 'wipe.highlight.color', value: color },
+    ].map(change => ({ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [change] })));
+  });
+
+  it('阴影渐变、辉光与高亮颜色表达式不被快捷改色覆盖', async () => {
+    const style = structuredClone(STYLE);
+    style.unsung.shadow = { ...DEFAULT_SHADOW, gradient: gradientFrom(DEFAULT_SHADOW.color).gradient };
+    style.unsung.glow = { ...DEFAULT_GLOW, colorExpression: 'performer.color' };
+    style.wipe.highlight = { ...DEFAULT_HIGHLIGHT, colorExpression: 'performer.color' };
+    const { commands } = await mount(style);
+    for (const label of ['阴影', '辉光', '擦除']) {
+      await pick(label);
+      expect(get('.quick-style .color-input')).toBeNull();
+      expect(get('.quick-style').textContent).toContain(label === '阴影' ? '渐变' : '表达式');
+      expect(get('.quick-dial')).toBeTruthy();
+    }
+    expect(commands).toEqual([]);
   });
 
   it('重置本组只恢复组内已覆写项，关闭的辉光须显式开启', async () => {

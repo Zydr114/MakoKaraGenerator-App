@@ -33,6 +33,7 @@ import {
   DEFAULT_HIGHLIGHT,
   DEFAULT_SHADOW,
   DEFAULT_STROKE,
+  STROKE_JOIN_OPTIONS,
   addStrokeLayer,
   gradientFrom,
   groupAllowed,
@@ -67,11 +68,6 @@ const ALIGN_OPTIONS: readonly { value: HorizontalAlignment; label: string }[] = 
   { value: 'left', label: '居左' },
   { value: 'center', label: '居中' },
   { value: 'right', label: '居右' },
-];
-const JOIN_OPTIONS: readonly { value: StyleStroke['join']; label: string }[] = [
-  { value: 'round', label: '圆角' },
-  { value: 'miter', label: '尖角' },
-  { value: 'bevel', label: '斜角' },
 ];
 const BLEND_OPTIONS: readonly { value: StyleWipeHighlightBlend; label: string }[] = [
   { value: 'screen', label: '滤色' },
@@ -496,7 +492,7 @@ export function StrokeLayerList(props: {
               <StaticMaterialValue label={`${name}颜色`} material={material} onChange={m => set(i, { ...layer, material: m })} disabled={disabled} compact />}
             <div className="stroke-layer-shape">
               <NumberField label="宽度" labelPlacement="inside" size="sm" suffix="px" value={layer.widthPx} greaterThan={0} onCommit={(widthPx) => set(i, { ...layer, widthPx })} disabled={disabled} />
-              <Select label="转角" labelPlacement="inside" size="sm" value={layer.join} options={JOIN_OPTIONS} onChange={(join) => set(i, { ...layer, join })} disabled={disabled} />
+              <Select label="转角" labelPlacement="inside" size="sm" value={layer.join} options={STROKE_JOIN_OPTIONS} onChange={(join) => set(i, { ...layer, join })} disabled={disabled} />
               <ToolButton icon="arrow_upward" label={`${name}向内移`} reason={strokeMoveProblem(layers, i, -1)} disabled={disabled} onPress={() => props.onChange(moveStrokeLayer(layers, i, -1))} />
               <ToolButton icon="arrow_downward" label={`${name}向外移`} reason={strokeMoveProblem(layers, i, 1)} disabled={disabled} onPress={() => props.onChange(moveStrokeLayer(layers, i, 1))} />
               <IconButton icon="delete" size="sm" label={`删除${name}`} isDisabled={disabled} onPress={() => props.onChange(removeStrokeLayer(layers, i))} />

@@ -100,14 +100,20 @@ interface SummaryPaint {
   layer?: number;
 }
 
+/** 色标和快捷编辑器共用效果的实际着色方式，避免把渐变或表达式下的备用色当作当前纯色。 */
+export function effectMaterial(value: StyleGlow | StyleShadow | StyleWipeHighlight): StyleMaterial {
+  if ('gradient' in value && value.gradient) return { kind: 'gradient', gradient: value.gradient };
+  return value.colorExpression ? { kind: 'expression', expression: value.colorExpression } : { kind: 'solid', color: value.color };
+}
+
 function groupPaints(style: CanonicalStyle, group: string): SummaryPaint[] {
   const effect = (value: StyleGlow | StyleShadow | StyleWipeHighlight | null,
     property: 'unsung.glow' | 'sung.glow' | 'unsung.shadow' | 'sung.shadow' | 'wipe.highlight', label: string): SummaryPaint[] => {
     if (!value) return [];
-    if ('gradient' in value && value.gradient) return [{ property: property + '.gradient' as StylePropertyPath,
-      label, material: { kind: 'gradient', gradient: value.gradient } }];
-    return [{ property: `${property}.color`, label, material: value.colorExpression
-      ? { kind: 'expression', expression: value.colorExpression } : { kind: 'solid', color: value.color } }];
+    const material = effectMaterial(value);
+    const path: StylePropertyPath = material.kind === 'gradient' && (property === 'unsung.shadow' || property === 'sung.shadow')
+      ? `${property}.gradient` : `${property}.color`;
+    return [{ property: path, label, material }];
   };
   switch (group) {
     case 'fill': return [{ property: 'unsung.fill', label: '未唱', material: style.unsung.fill }, { property: 'sung.fill', label: '已唱', material: style.sung.fill }];

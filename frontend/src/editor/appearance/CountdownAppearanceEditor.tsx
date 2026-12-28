@@ -12,6 +12,7 @@ import {
   DEFAULT_GLOW,
   DEFAULT_SHADOW,
   DEFAULT_STROKE,
+  STROKE_JOIN_OPTIONS,
   addStrokeLayer,
   gradientFrom,
   moveStrokeLayer,
@@ -25,12 +26,6 @@ import { Button, IconButton } from '../ui/Button';
 import { ColorField, NumberField, Select } from '../ui/fields';
 import { Group, Note, ToolButton } from '../workspace/panel';
 import '../theme/library.css';
-
-const JOIN_OPTIONS: readonly { value: StyleStroke['join']; label: string }[] = [
-  { value: 'round', label: '圆角' },
-  { value: 'miter', label: '尖角' },
-  { value: 'bevel', label: '斜角' },
-];
 
 const FACE_OPTIONS = [
   { value: 'regular', label: '常规' },
@@ -375,7 +370,7 @@ function StaticStrokeList(props: {
                 disabled={disabled}
                 onCommit={(widthPx) => set(i, { ...layer, widthPx })}
               />
-              <Select label="转角" labelPlacement="inside" size="sm" value={layer.join} options={JOIN_OPTIONS} disabled={disabled} onChange={(join) => set(i, { ...layer, join })} />
+              <Select label="转角" labelPlacement="inside" size="sm" value={layer.join} options={STROKE_JOIN_OPTIONS} disabled={disabled} onChange={(join) => set(i, { ...layer, join })} />
               <ToolButton
                 icon="arrow_upward"
                 label={`${name}向内移`}

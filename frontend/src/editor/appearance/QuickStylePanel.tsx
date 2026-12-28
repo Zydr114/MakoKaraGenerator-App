@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react';
-import type { StyleMaterial, StylePropertyPath } from '../../protocol';
+import type { StyleGlow, StyleMaterial, StylePropertyPath, StyleShadow, StyleStroke, StyleWipeHighlight } from '../../protocol';
 import { RUBY_VALUE_MAX } from '../model/ruby-style';
-import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, DEFAULT_STROKE } from '../model/template-groups';
+import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, DEFAULT_STROKE, STROKE_JOIN_OPTIONS } from '../model/template-groups';
 import { Button } from '../ui/Button';
-import { ColorField } from '../ui/fields';
-import { InspectorNumberField } from '../ui/InspectorNumberField';
 import { Segmented } from '../ui/choices';
-import { QuickDial } from './QuickDial';
+import { ColorField, Select } from '../ui/fields';
+import { InspectorNumberField } from '../ui/InspectorNumberField';
 import { Note } from '../workspace/panel';
 import type { AppearanceStore } from './appearance-store';
-import { groupsForTarget, type LinkedStylePanel } from './appearance-style';
+import { effectMaterial, groupsForTarget, type LinkedStylePanel } from './appearance-style';
+import { QuickDial } from './QuickDial';
 
 const percent = (n: number) => Number((n * 100).toFixed(8));
 
@@ -29,20 +29,26 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
   };
   const field = (path: StylePropertyPath, label: string, control: ReactNode) => {
     if (!allowed.includes(path)) return null;
-    return <div className="quick-property" data-quick={path} key={path}>
+    const shadowColor = path === 'unsung.shadow.color';
+    const overridden = local.has(path) || (shadowColor && local.has('unsung.shadow.gradient'));
+    const isMixed = mixed.has(path) || (shadowColor && mixed.has('unsung.shadow.gradient'));
+    return <div className="quick-property" data-quick={path} key={path + '/' + label}>
       <span className="quick-label">
-        {local.has(path) && <i className="override-dot" aria-label="本层已覆写" />}{label}
+        {overridden && <i className="override-dot" aria-label="本层已覆写" />}{label}
       </span>
-      {mixed.has(path) ? <span className="faint" title="请在详细参数中统一设置">混合值</span> : control}
+      {isMixed ? <span className="faint" title="请在详细参数中统一设置">混合值</span> : control}
     </div>;
   };
-  const paint = (label: string, material: StyleMaterial, write: (next: StyleMaterial) => void) =>
+  const paint = (label: string, material: StyleMaterial, write: (next: Extract<StyleMaterial, { kind: 'solid' }>) => void) =>
     material.kind === 'solid'
       ? <ColorField label={label} labelPlacement="none" size="sm" value={material.color} disabled={disabled}
           onCommit={color => write({ kind: 'solid', color })} />
       : <span className="faint" title="请在详细参数中编辑材质">
           {material.kind === 'gradient' ? '渐变' : material.kind === 'expression' ? '表达式' : '效果包材质'}
         </span>;
+  const effectColor = (path: 'unsung.shadow.color' | 'unsung.glow.color' | 'wipe.highlight.color',
+    label: string, effect: StyleShadow | StyleGlow | StyleWipeHighlight) =>
+    field(path, label, paint(label, effectMaterial(effect), next => commit(path, next.color)));
   const type = first.typography;
   const fills = <>
     {field('sung.fill', '已唱色', paint('已唱色', first.sung.fill, v => commit('sung.fill', v)))}
@@ -73,26 +79,34 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
       case 'fill': return <>{fills}{ratio('opacity', '透明度', first.opacity)}</>;
       case 'strokes': {
         const [inner, ...rest] = first.unsung.strokes;
-        if (!inner) return enable('unsung.strokes', '未唱描边', [DEFAULT_STROKE]);
-        return field('unsung.strokes', '未唱描边 · 第 1 层', <div className="quick-stroke">
-          {paint('描边颜色', inner.material, material => commit('unsung.strokes', [{ ...inner, material }, ...rest]))}
-          <QuickDial label="描边宽度" value={inner.widthPx} greaterThan={0} suffix="px" step={0.5} travel={[0.5, 32]}
-            disabled={disabled} onCommit={widthPx => commit('unsung.strokes', [{ ...inner, widthPx }, ...rest])} />
-        </div>);
+        if (!inner || mixed.has('unsung.strokes')) return enable('unsung.strokes', '未唱描边', [DEFAULT_STROKE]);
+        const edit = (change: Partial<StyleStroke>) => commit('unsung.strokes', [{ ...inner, ...change }, ...rest]);
+        return <>
+          {field('unsung.strokes', '未唱色', paint('描边颜色', inner.material, material => edit({ material })))}
+          {field('unsung.strokes', '第 1 层宽度', <QuickDial label="描边宽度" value={inner.widthPx} greaterThan={0}
+            suffix="px" step={0.5} travel={[0.5, 32]} disabled={disabled} onCommit={widthPx => edit({ widthPx })} />)}
+          {field('unsung.strokes', '转角', <Select label="描边转角" labelPlacement="none" size="sm" value={inner.join}
+            options={STROKE_JOIN_OPTIONS} disabled={disabled} onChange={join => edit({ join })} />)}
+        </>;
       }
       case 'shadow': {
         const shadow = first.unsung.shadow;
         if (!shadow || mixedModes.has('unsung.shadow')) return enable('unsung.shadow', '未唱阴影', DEFAULT_SHADOW);
         return <>
+          {effectColor('unsung.shadow.color', '未唱颜色', shadow)}
           {ratio('unsung.shadow.opacity', '未唱强度', shadow.opacity)}
+          {field('unsung.shadow.angleDegrees', '角度', <QuickDial label="角度" value={shadow.angleDegrees} suffix="°"
+            travel={[0, 360]} disabled={disabled} onCommit={v => commit('unsung.shadow.angleDegrees', v)} />)}
           {pixels('unsung.shadow.distancePx', '距离', shadow.distancePx)}
           {pixels('unsung.shadow.blurRadiusPx', '模糊', shadow.blurRadiusPx)}
+          {pixels('unsung.shadow.spreadPx', '扩张', shadow.spreadPx)}
         </>;
       }
       case 'glow': {
         const glow = first.unsung.glow;
         if (!glow || mixedModes.has('unsung.glow')) return enable('unsung.glow', '未唱辉光', DEFAULT_GLOW);
         return <>
+          {effectColor('unsung.glow.color', '未唱颜色', glow)}
           {ratio('unsung.glow.opacity', '未唱强度', glow.opacity)}
           {pixels('unsung.glow.blurRadiusPx', '模糊', glow.blurRadiusPx)}
           {pixels('unsung.glow.spreadPx', '扩张', glow.spreadPx)}
@@ -100,12 +114,15 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
       }
       case 'wipe': {
         const { featherRatio, highlight } = first.wipe;
+        const feather = ratio('wipe.featherRatio', '羽化', featherRatio, 200);
+        if (!highlight || mixedModes.has('wipe.highlight')) return <>
+          {feather}{enable('wipe.highlight', '扫字线高亮', DEFAULT_HIGHLIGHT)}
+        </>;
         return <>
-          {ratio('wipe.featherRatio', '羽化', featherRatio, 200)}
-          {!highlight || mixedModes.has('wipe.highlight') ? enable('wipe.highlight', '扫字线高亮', DEFAULT_HIGHLIGHT) : <>
-            {ratio('wipe.highlight.widthRatio', '高亮宽度', highlight.widthRatio, 200)}
-            {ratio('wipe.highlight.opacity', '高亮强度', highlight.opacity)}
-          </>}
+          {effectColor('wipe.highlight.color', '高亮颜色', highlight)}
+          {feather}
+          {ratio('wipe.highlight.widthRatio', '高亮宽度', highlight.widthRatio, 200)}
+          {ratio('wipe.highlight.opacity', '高亮强度', highlight.opacity)}
         </>;
       }
       case 'ruby': {

@@ -2,12 +2,12 @@ import type { ReactNode } from 'react';
 import type { StyleMaterial, StylePropertyPath } from '../../protocol';
 import { ColorField } from '../ui/fields';
 import { InspectorNumberField } from '../ui/InspectorNumberField';
-import { DialField } from '../ui/DialField';
+import { QuickDial } from './QuickDial';
 import { Note } from '../workspace/panel';
 import type { AppearanceStore } from './appearance-store';
 import { groupsForTarget } from './appearance-style';
 
-const percent = (n: number) => Math.round(n * 100) + '%';
+const percent = (n: number) => Number((n * 100).toFixed(8));
 
 /** 与完整检查器共用同一选区、可见范围和写入路径。复杂材质和混合值保留原有的确认流程。 */
 export function QuickStylePanel({ store }: { store: AppearanceStore }) {
@@ -47,11 +47,11 @@ export function QuickStylePanel({ store }: { store: AppearanceStore }) {
       {fill('sung.fill', '已唱色', first.sung.fill)}
       {fill('unsung.fill', '未唱色', first.unsung.fill)}
     </div>
-    {field('typography.fontWeight', '字重', <DialField label="字重" value={type.fontWeight} min={100} max={900} step={1}
-      format={String} disabled={disabled} onCommit={v => commit('typography.fontWeight', v)} />)}
-    {field('opacity', '透明度', <DialField label="透明度" value={first.opacity} min={0} max={1} step={0.01}
-      format={percent} disabled={disabled} onCommit={v => commit('opacity', v)} />)}
-    {field('verticalCenterRatio', '垂直中心', <DialField label="垂直中心" value={first.verticalCenterRatio} min={0} max={1} step={0.01}
-      format={percent} disabled={disabled} onCommit={v => commit('verticalCenterRatio', v)} />)}
+    {field('typography.fontWeight', '字重', <QuickDial label="字重" value={type.fontWeight} min={100} max={900}
+      integer travel={[100, 900]} disabled={disabled} onCommit={v => commit('typography.fontWeight', v)} />)}
+    {field('opacity', '透明度', <QuickDial label="透明度" value={percent(first.opacity)} min={0} max={100}
+      suffix="%" travel={[0, 100]} disabled={disabled} onCommit={v => commit('opacity', v / 100)} />)}
+    {field('verticalCenterRatio', '垂直中心', <QuickDial label="垂直中心" value={percent(first.verticalCenterRatio)} min={0} max={100}
+      suffix="%" travel={[0, 100]} disabled={disabled} onCommit={v => commit('verticalCenterRatio', v / 100)} />)}
   </div>;
 }

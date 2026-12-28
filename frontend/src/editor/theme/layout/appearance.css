@@ -1009,6 +1009,26 @@ button.source-row {
   gap: 4px;
 }
 .quick-style > .quick-property .faint { margin-block: auto; }
+.quick-dial {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: min(100%, 82px);
+}
+.quick-dial .tf { width: 100%; gap: 2px; }
+.quick-dial .field.sm { padding-inline: 4px; gap: 2px; }
+.quick-dial input { text-align: center; }
+.quick-dial .dial-field { position: relative; width: 100%; }
+.quick-dial .dial-value { display: none; }
+.quick-dial .dial-field[data-dragging] .dial-value {
+  display: grid;
+  align-items: center;
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  height: var(--control-sm);
+  z-index: 1;
+  pointer-events: none;
+}
 
 /* 按中栏实际剩余宽度收紧控件。极窄时仅控件区滚动，详细参数开关保持可见。 */
 .quick-strip .quick-bank { box-sizing: border-box; }

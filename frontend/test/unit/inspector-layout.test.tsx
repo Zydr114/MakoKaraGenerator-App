@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppearanceParameterFields } from '../../src/editor/appearance/AppearanceParameterFields';
 import { BasicStyleTab } from '../../src/editor/appearance/BasicStyleTab';
 import { QuickStylePanel } from '../../src/editor/appearance/QuickStylePanel';
+import { QuickDial } from '../../src/editor/appearance/QuickDial';
 import { lineTarget, tokenTarget } from '../../src/editor/model/appearance-targets';
 import { ParameterFields } from '../../src/editor/library/ParameterFields';
 import { SkinContext } from '../../src/editor/theme/SkinProvider';
@@ -50,6 +51,36 @@ async function type(input: HTMLInputElement, text: string) {
 }
 
 describe('主题检查器排布', () => {
+  it('旋钮读数支持精确输入，回车和失焦不重复提交，Esc 与非法草稿不写入', async () => {
+    const onCommit = vi.fn();
+    const dial = (value: number, disabled = false) => <QuickDial label="字号" value={value} suffix="px"
+      travel={[1, 144]} greaterThan={0} onCommit={onCommit} disabled={disabled} />;
+    await render(dial(72));
+    const input = container.querySelector<HTMLInputElement>('.quick-dial input')!;
+    const key = async (key: string) => act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+    expect(input.closest('[role=slider]')).toBeNull();
+    expect(input.value).toBe('72');
+    await type(input, '0');
+    await key('Enter');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    await key('Escape');
+    expect(input.value).toBe('72');
+    await type(input, '175.25');
+    expect(onCommit).not.toHaveBeenCalled();
+    await key('Enter');
+    await act(async () => input.blur());
+    expect(onCommit.mock.calls).toEqual([[175.25]]);
+    await render(dial(175.25));
+    expect(container.querySelector('[role=slider]')?.getAttribute('aria-valuemax')).toBe('175.25');
+    await type(input, '64');
+    await act(async () => input.blur());
+    expect(onCommit.mock.calls).toEqual([[175.25], [64]]);
+    await render(dial(64, true));
+    expect(input.disabled).toBe(true);
+  });
+
   it('常规滑块允许从越界草稿调回，机架保留越界和高精度输入原文', async () => {
     const schema = { ...pkg, parameters: [{ ...pkg.parameters[0]!, type: 'number' as const, minimumJson: '0', maximumJson: '1' }] };
     const onChange = vi.fn();

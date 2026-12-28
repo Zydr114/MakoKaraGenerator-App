@@ -884,9 +884,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
 
         // SDK v2 退场效果（ExitReplica）会在 EvaluateFrameAsync 阶段向最终场景补充退场行，
         // 必须以最终准备完成的 Scene / HierarchyScene 为准，且所有覆盖层/材质/粒子/变换/诊断均为空时才可跳过渲染。
-        if (!prepared.Scene.Lines.IsEmpty || !prepared.Scene.LeadIns.IsEmpty || !prepared.Scene.TextMarks.IsEmpty)
+        if (!prepared.Scene.Lines.IsEmpty || !prepared.Scene.LeadIns.IsEmpty || !prepared.Scene.TextMarks.IsEmpty || !prepared.Scene.TextBlocks.IsEmpty)
             return false;
-        if (!prepared.HierarchyScene.Lines.IsEmpty || !prepared.HierarchyScene.LeadIns.IsEmpty || !prepared.HierarchyScene.TextMarks.IsEmpty)
+        if (!prepared.HierarchyScene.Lines.IsEmpty || !prepared.HierarchyScene.LeadIns.IsEmpty || !prepared.HierarchyScene.TextMarks.IsEmpty || !prepared.HierarchyScene.TextBlocks.IsEmpty)
             return false;
         if (!prepared.OverlayBatches.IsEmpty || !prepared.DotBatches.IsEmpty
             || !prepared.ImageEffects.IsEmpty || !prepared.Materials.IsEmpty

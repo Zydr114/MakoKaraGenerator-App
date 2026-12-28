@@ -92,6 +92,13 @@ public sealed class TextBlockFrameCacheTests
             return key;
         }
 
+        using var geometry = new Rendering.Skia.SkiaSceneGeometry();
+        var scene = geometry.GetSceneFrame(snapshot, 0);
+        Assert.Single(scene.TextBlocks);
+        var prepared = new PreparedRenderFrame(snapshot, 0, Scripting.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition), scene, []);
+        var request = RenderRequest.At(snapshot, 0) with { TransparentBackground = true };
+        Assert.False(ProjectRenderSession.IsDefinitelyEmptyTransparentFrame(request, prepared, sampledSceneEmpty: true));
+
         var first = Key(0, false);
         Assert.Equal(first, Key(999_999, false));
         var both = Key(1_000_000, false);

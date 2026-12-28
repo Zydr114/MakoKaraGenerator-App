@@ -138,6 +138,7 @@ describe('依赖边界', () => {
       'LibraryPage',
       'MarketPage',
       'ProjectSettingsDialog',
+      'TextBlocksDialog',
       'AppSettings',
       'AboutDialog',
       'DeepLinkInstallDialog',

@@ -543,7 +543,10 @@ function ObjectSections(props: {
 }) {
   const { orchestration, assigned } = props;
   const model = orchestration.model;
-  const sections = useMemo(() => (model ? structureSections(model, props.branches).filter((s) => s.kind !== 'orphans' && s.branchId) : []), [model, props.branches]);
+  // 静态文本块在歌曲信息编辑器中套用外观，不接受歌词效果绑定。
+  const sections = useMemo(() => (model ? structureSections(model, props.branches)
+    .filter(s => s.kind !== 'orphans' && s.branchId)
+    .map(section => ({ ...section, rows: section.rows.filter(row => !row.node.textBlock) })) : []), [model, props.branches]);
   if (orchestration.status === 'unsupported') return null;
   const clipsBy = new Map(sections.map((s) => [s.key, clipsOf(s.program, props.linesByBranch[s.branchId!] ?? [])]));
   const clipCount = [...clipsBy.values()].reduce((n, clips) => n + clips.length, 0);

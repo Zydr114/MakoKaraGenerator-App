@@ -54,7 +54,9 @@ import type {
   SceneMeasurementResponse,
   SlotAnimation,
 } from '../../src/protocol';
-import { revision } from '../../src/protocol';
+import { micros, revision } from '../../src/protocol';
+import { createBlock } from '../../src/editor/text-blocks/draft';
+import { textBlockBand } from '../../src/editor/orchestration/clip-bands';
 
 const placement = { x: 0.5, y: 0.5, anchor: 'Center', rotationDegrees: 0, scale: 1 };
 const rect = { widthRatio: 1, heightRatio: 1 };
@@ -214,6 +216,22 @@ describe('画布几何', () => {
     element('text/l3', 'line', { parentId: 'k', lineId: 'l3', visible: false, geometryStatus: 'notVisible', worldMatrix: null }),
     element('internal', 'container', { fixedReference: reference(0, 0, 50, 50) }),
   ]);
+
+  it('片头墨迹在重叠歌词上可选中和拖动，时段之外不遮挡歌词，时间轨使用后端区间', () => {
+    const block = createBlock('intro', 1080);
+    const selected = model([node('regular', { layout }), block]);
+    const point = { x: 200, y: 930 };
+    const text = element(block.id, 'container', { worldCorners: lineInk, fixedReference: CANVAS, editReference: CANVAS });
+    const composed = measurement([text, ...scene.elements]);
+    expect(hitNode(composed, selected, point)).toBe(block.id);
+    expect(dragReference(composed, block.id, point)).toBe(CANVAS);
+    expect(overlayShapes(composed, selected, block.id).selectedInks).toEqual(quads(lineInk));
+    text.visible = false;
+    expect(hitNode(composed, selected, point)).toBe('regular');
+    const textBlockRange = { startUs: micros(0), endUs: micros(5_000_000) };
+    expect(textBlockBand({ ...block, textBlockRange })).toMatchObject({ id: block.id, startUs: 0, endUs: 5_000_000 });
+    expect(textBlockBand({ ...block, textBlockRange: { ...textBlockRange, warning: '首句已在画面上' } })).toBeUndefined();
+  });
 
   it('点选顺序：句子的墨迹选它所在的容器或槽位，注音沿父级找到容器；否则选包含这一点、面积最小的参考框；铺满画布的不算；都没有时不选', () => {
     expect(hitNode(scene, m, { x: 200, y: 930 })).toBe('regular');

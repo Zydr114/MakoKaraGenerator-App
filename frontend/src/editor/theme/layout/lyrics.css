@@ -89,31 +89,6 @@
 .performer-choices i { width: 14px; height: 14px; }
 .performer-choices span { max-width: 10em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.dialog.metadata-dialog { width: min(680px, 100%); max-height: calc(100dvh - 48px); }
-.metadata-body, .metadata-block { display: grid; min-width: 0; }
-.metadata-body { margin: 0; padding: 0; gap: 12px; }
-.metadata-block { gap: 6px; padding: 12px; }
-.metadata-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.metadata-bar, .metadata-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.metadata-bar > .btn:last-child { margin-inline-start: auto; }
-.metadata-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: start; }
-.metadata-grid .tf { gap: 3px; }
-.metadata-time small { display: block; margin-top: 2px; }
-.metadata-custom > * { flex: 1; min-width: 0; }
-.metadata-number { display: grid; gap: 4px; }
-.metadata-number input { min-width: 0; padding: 6px 10px; }
-.metadata-text textarea { height: auto; }
-.metadata-help { display: flex; justify-content: space-between; gap: 6px; }
-.metadata-help > :last-child { white-space: nowrap; }
-.metadata-preview, .metadata-tokens { display: flex; gap: 4px; align-items: center; }
-.metadata-preview { gap: 12px; overflow-x: auto; }
-.metadata-tokens span { white-space: pre; padding: 2px 7px; }
-.metadata-body p { margin: 0; }
-.metadata-duration-note { display: block; }
-@media (max-width: 600px) {
-  .metadata-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 /* 歌词页（Phase 3 重构）：左栏行列表、时间输入框与管理来源／翻译关联／重切／导入报告对话框，以及动态歌词画布。 */
 
 /* ———— 左栏 ———— */

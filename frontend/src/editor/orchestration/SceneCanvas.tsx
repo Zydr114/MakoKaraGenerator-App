@@ -6,7 +6,7 @@ import { client, renderDevice } from '../connection';
 import { isStackChild, nodeDragScopeText, nodeName, selectedLineFrame, type OrchestrationModel } from '../model/orchestration';
 import { leadInPreviewTime, leadInSpan, lineDragTransform } from '../model/orchestration-lead-ins';
 import { geometryCommand, roundTo } from '../model/orchestration-properties';
-import { dragReference, hitLine, hitNode, lineDragReference, overlayShapes, quadPoints, ratioDelta, toCanvasPoint, type LineRef } from '../model/scene-geometry';
+import { dragReference, hitLine, hitNode, hitTextBlock, lineDragReference, overlayShapes, quadPoints, ratioDelta, toCanvasPoint, type LineRef } from '../model/scene-geometry';
 import { PreviewPanel, previewTimeUs, type ShownFrame } from '../preview/PreviewPanel';
 import { fitPreviewSize } from '../preview/preview-controller';
 import type { EditorSession, EditorState } from '../session/editor-session';
@@ -29,7 +29,7 @@ const SETTLE_MS = 300;
 const DRAG_THRESHOLD_PX = 2;
 const NO_MEASUREMENT = '后端没有开放画面测量，不能显示框、点选和拖动。';
 const MODE_HINT: Record<CanvasMode, string> = {
-  time: '单击选节点，双击文字选中这一句。',
+  time: '单击选节点，双击编辑文本块或选中歌词。',
   layout: '每个容器和槽位放一句代表文字，不看时刻。',
 };
 
@@ -53,9 +53,11 @@ export function SceneCanvas(props: {
   /** 有句子焦点、只选了一句时。 */
   line: FocusedLine | undefined;
   leadIn?: OrchestrationLeadIn | undefined;
+  textBlockUs: number | undefined;
   lineActions: LineActions;
   onSelect: (id: string) => void;
   onFocusLine: (line: LineRef) => void;
+  onEditBlock: ((id: string) => void) | undefined;
   /** 工具栏右端的操作（快速布局…）。 */
   tools?: ReactNode;
 }) {
@@ -138,6 +140,7 @@ export function SceneCanvas(props: {
         lineActions={props.lineActions}
         onSelect={props.onSelect}
         onFocusLine={props.onFocusLine}
+        onEditBlock={props.onEditBlock}
       />
     ) : null;
   };
@@ -182,7 +185,14 @@ export function SceneCanvas(props: {
               setMode('time');
               audio.seek(leadInUs);
             }}>定位前奏</Button>}
-        {!props.leadIn && selected && audio && audioState.status === 'ready' &&
+        {props.textBlockUs !== undefined && audio && audioState.status === 'ready' && props.textBlockUs < audioState.durationUs &&
+          <Button variant="tonal" size="sm" icon="my_location" isDisabled={playing || state.syncing || view.status !== 'ready'}
+            onPress={() => {
+              if (audio.playing || session.latestRevision !== view.revision || props.textBlockUs === undefined) return;
+              setMode('time');
+              audio.seek(props.textBlockUs);
+            }}>定位字幕</Button>}
+        {!props.leadIn && props.textBlockUs === undefined && selected && audio && audioState.status === 'ready' &&
           <Button variant="tonal" size="sm" icon="my_location" isDisabled={playing || state.syncing}
             aria-description={`在时间预览中定位第 ${selected.number} 句，不改变选区`}
             onPress={() => {
@@ -259,6 +269,7 @@ function CanvasOverlay(props: {
   lineActions: LineActions;
   onSelect: (id: string) => void;
   onFocusLine: (line: LineRef) => void;
+  onEditBlock: ((id: string) => void) | undefined;
 }) {
   const { measurement, model, selectedId, properties, line } = props;
   const { linesByBranch, branches } = props.lyrics;
@@ -322,12 +333,18 @@ function CanvasOverlay(props: {
 
   /** 这一点能拖动谁：先看句子焦点那一句（按在它的墨迹上），再看选中的节点，最后看点中的节点。 */
   const onFocusedLine = (point: GeometryPoint) => {
-    if (!line) return false;
+    if (!line || hitTextBlock(measurement, model, point)) return false;
     const hit = hitLine(measurement, model, point);
     return hit && lineKey(hit) === lineKey(line);
   };
 
   const dragTarget = (point: GeometryPoint): Gesture['drag'] => {
+    const blockId = hitTextBlock(measurement, model, point);
+    if (blockId) {
+      if (!canDrag || isStackChild(model, blockId)) return undefined;
+      const reference = dragReference(measurement, blockId, point);
+      return reference ? { kind: 'node', id: blockId, reference } : undefined;
+    }
     if (line) {
       const reference = lineDragReference(measurement, model, line, point);
       // 本句资料未就绪、没有编辑参考时，不能把这次拖动扩大为整容器移动。
@@ -337,6 +354,7 @@ function CanvasOverlay(props: {
     if (!canDrag) return undefined;
     for (const id of [selectedId, hitNode(measurement, model, point)]) {
       if (id && isStackChild(model, id)) continue;
+      if (id && model.byId.get(id)?.textBlock && !measurement.elements.find(e => e.id === id)?.visible) continue;
       const reference = id ? dragReference(measurement, id, point) : undefined;
       if (id && reference) return { kind: 'node', id, reference };
     }
@@ -426,7 +444,13 @@ function CanvasOverlay(props: {
   };
 
   const onDoubleClick = (event: ReactMouseEvent<SVGSVGElement>) => {
-    const hit = hitLine(measurement, model, pointOf(event));
+    const point = pointOf(event);
+    const blockId = hitTextBlock(measurement, model, point);
+    if (blockId) {
+      props.onEditBlock?.(blockId);
+      return;
+    }
+    const hit = hitLine(measurement, model, point);
     if (hit) props.onFocusLine(hit);
   };
 

@@ -155,7 +155,7 @@ export function branchName(branchId: string, branches: readonly LyricBranchSumma
 
 /** 编排节点是什么：槽位、容器、组。 */
 export function nodeKindText(model: OrchestrationModel, node: OrchestrationNode): string {
-  return { slot: '槽位', container: '容器', group: '组' }[nodeRole(model, node)];
+  return { slot: '槽位', container: '容器', group: '组', textBlock: '文本块' }[nodeRole(model, node)];
 }
 
 /** 来源里片段的显示名（按 clipsOf 的序号命名没有名称的片段）。 */

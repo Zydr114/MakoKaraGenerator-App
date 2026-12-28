@@ -62,15 +62,6 @@
 .performer-choices i { border-radius: 50%; border: 1px solid var(--outline-variant); }
 .performer-choices kbd { color: var(--on-surface-variant); font: var(--fs-xs) var(--font-mono); }
 
-.metadata-body { border: 0; }
-.metadata-block { border-radius: var(--radius-row); background: var(--surface-low); }
-.metadata-heading .field { background: transparent; font-size: var(--fs); font-weight: var(--fw-semibold); }
-.metadata-time small, .metadata-help { color: var(--on-surface-variant); font-size: var(--fs-xs); line-height: 1.4; }
-.metadata-time small { font-variant-numeric: tabular-nums; }
-.metadata-number { font-size: var(--fs-sm); color: var(--on-surface-variant); }
-.metadata-number input { border: 0; border-radius: var(--radius-compact); font: inherit; background: var(--field); color: var(--on-surface); }
-.metadata-tokens span { border-radius: var(--radius-tag); font-size: var(--fs-sm); color: var(--on-secondary-container); background: var(--secondary-container); }
-
 /* 歌词页（Phase 3 重构）：左栏行列表、时间输入框与管理来源／翻译关联／重切／导入报告对话框，以及动态歌词画布。 */
 
 /* ———— 左栏 ———— */

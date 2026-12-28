@@ -109,6 +109,8 @@ function nest(rows: StructureSection['rows']): TreeNode[] {
 /** 节点图标：组、自动布局、轮换、槽位（稿件的结构树）。 */
 export function nodeIcon(model: OrchestrationModel, node: OrchestrationNode): IconName {
   switch (nodeRole(model, node)) {
+    case 'textBlock':
+      return 'text_fields';
     case 'slot':
       return 'crop_16_9';
     case 'container':
@@ -126,6 +128,7 @@ export function StructurePane(props: {
   actions: StructureActions;
   onSelect: (id: string) => void;
   onRetry: () => void;
+  songInfoAction: ReactNode;
   /** 下面的歌词分配。 */
   assignment: ReactNode;
 }) {
@@ -175,6 +178,7 @@ export function StructurePane(props: {
           </>
         )}
       </header>
+      {props.songInfoAction}
       {model && actions.block && <Note className="pane-note">{actions.block}</Note>}
       {view.status === 'error' && <ReadError error={view.error} onRetry={props.onRetry} />}
       <div className="structure-scroll">
@@ -227,7 +231,7 @@ function StructureTree(props: { model: OrchestrationModel; view: OrchestrationSt
   };
 
   const meta = (section: StructureSection) => {
-    if (section.kind === 'orphans') return '不属于任何来源';
+    if (section.kind === 'orphans') return undefined;
     if (section.kind === 'unlisted') return '来源列表里没有';
     const role = props.branches.find((b) => b.id === section.branchId)?.role;
     // 主来源通常就叫“主歌词”，与角色相同时不重复。
@@ -273,6 +277,8 @@ function NodeLabel(props: { model: OrchestrationModel; node: OrchestrationNode }
     <span className="node" data-node-id={node.id}>
       <Icon name={nodeIcon(model, node)} />
       <span className="node-name">{nodeName(model, node)}</span>
+      {node.textBlock && (!node.textBlock.enabled ? <span className="node-badge">已隐藏</span>
+        : node.textBlockRange?.warning && <span className="node-badge" title={node.textBlockRange.warning}>无时段</span>)}
       {isDefault && (
         <span className="node-badge" title="没有单独分配的歌词放在这里">
           默认

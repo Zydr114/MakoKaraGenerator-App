@@ -13,12 +13,15 @@ import type {
   OrchestrationStructureCommand,
   ProjectOrchestrationResponse,
   Revision,
+  SongField,
 } from '../../protocol';
 
-export type NodeRole = 'group' | 'container' | 'slot';
+export type NodeRole = 'group' | 'container' | 'slot' | 'textBlock';
 
 export interface OrchestrationModel {
   revision: Revision;
+  songFields: SongField[];
+  textBlockTimingDefaults: ProjectOrchestrationResponse['textBlockTimingDefaults'];
   byId: ReadonlyMap<string, OrchestrationNode>;
   /** 父 ID → 子节点。 */
   children: ReadonlyMap<string, readonly OrchestrationNode[]>;
@@ -63,6 +66,8 @@ export function buildOrchestration(response: ProjectOrchestrationResponse): Orch
 
   return {
     revision: response.projectRevision,
+    songFields: response.songFields ?? [],
+    textBlockTimingDefaults: response.textBlockTimingDefaults,
     byId,
     children,
     programs: response.programs,
@@ -73,6 +78,7 @@ export function buildOrchestration(response: ProjectOrchestrationResponse): Orch
 }
 
 export function nodeRole(model: OrchestrationModel, node: OrchestrationNode): NodeRole {
+  if (node.textBlock) return 'textBlock';
   if (model.slotOf.has(node.id)) return 'slot';
   if (node.layout) return 'container';
   return 'group';
@@ -83,6 +89,8 @@ const LAYOUT_TEXT: Record<string, string> = { Auto: '自动布局', SlotSequence
 /** 角色徽标：组、自动布局、轮换·N、槽位；未知的布局类型原样显示。 */
 export function roleText(model: OrchestrationModel, node: OrchestrationNode): string {
   switch (nodeRole(model, node)) {
+    case 'textBlock':
+      return '文本块';
     case 'slot':
       return '槽位';
     case 'group':
@@ -108,7 +116,7 @@ export function nodeName(model: OrchestrationModel, node: OrchestrationNode): st
   if (model.programs.some((p) => p.defaultContainerId === node.id || `${p.rootContainerId}/regular` === node.id)) return '常规';
   const slot = model.slotOf.get(node.id);
   if (slot) return `槽位 ${slot.index}`;
-  return { group: '未命名组', container: '未命名容器', slot: '槽位' }[nodeRole(model, node)];
+  return { group: '未命名组', container: '未命名容器', slot: '槽位', textBlock: '未命名文本块' }[nodeRole(model, node)];
 }
 
 /** 节点所在的来源程序：沿父级走到顶，顶上是哪个程序的根。 */
@@ -132,7 +140,7 @@ export function ancestors(model: OrchestrationModel, id: string): OrchestrationN
 export function nodePath(model: OrchestrationModel, id: string, branchName: (branchId: string) => string | undefined): string[] {
   const chain = ancestors(model, id).reverse();
   const program = programOfNode(model, id);
-  const head = program ? (branchName(program.branchId) ?? program.branchId) : '其他节点';
+  const head = program ? (branchName(program.branchId) ?? program.branchId) : sceneSectionTitle(model);
   return [head, ...chain.map((n) => nodeName(model, n))];
 }
 
@@ -161,6 +169,10 @@ export function orderedChildren(model: OrchestrationModel, id: string): Orchestr
   if (first.length === 0) return [...raw];
   const ordered = first.flatMap((child) => raw.filter((n) => n.id === child));
   return [...ordered, ...raw.filter((n) => !first.includes(n.id))];
+}
+
+function sceneSectionTitle(model: OrchestrationModel): string {
+  return model.orphans.some(node => node.textBlock || node.layout?.kind === 'Stack') ? '字幕与独立节点' : '其他节点';
 }
 
 export interface StructureRow {
@@ -214,7 +226,7 @@ export function structureSections(model: OrchestrationModel, branches: readonly 
     sections.push({ kind: 'unlisted', key: `program:${program.id}`, title: program.branchId, branchId: program.branchId, program, rows: rowsOf([model.byId.get(program.rootContainerId)]) });
   }
   const orphans = rowsOf(model.orphans);
-  if (orphans.length > 0) sections.push({ kind: 'orphans', key: 'orphans', title: '其他节点', rows: orphans });
+  if (orphans.length > 0) sections.push({ kind: 'orphans', key: 'orphans', title: sceneSectionTitle(model), rows: orphans });
   return sections;
 }
 
@@ -626,9 +638,10 @@ export function nodeDragScopeText(
   const node = model.byId.get(id);
   if (!node) return '影响范围暂不确定';
   const role = nodeRole(model, node);
-  const type = { group: '组', container: '容器', slot: '槽位' }[role];
+  const type = { group: '组', container: '容器', slot: '槽位', textBlock: '文本块' }[role];
   const name = nodeName(model, node);
   const subject = name.startsWith(type) ? name : `${type}“${name}”`;
+  if (node.textBlock) return subject;
   if (node.layout?.kind === 'Stack') return `${subject} · 堆叠的 ${model.children.get(id)?.length ?? 0} 个子节点`;
   const program = programOfNode(model, id);
   const branch = branches?.find((b) => b.id === program?.branchId);

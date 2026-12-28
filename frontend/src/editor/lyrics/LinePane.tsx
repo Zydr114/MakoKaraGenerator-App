@@ -22,13 +22,11 @@ import { linePerformerScope, type PerformerMarkers } from '../model/performers';
 import type { OpenPerformerEntry } from './PerformersPopover';
 import { LineList, type LineNote } from './LineList';
 import { statusCounts, type LineTimingContext } from './timing-guide';
-import type { TemplateLibraryStore } from '../library/template-library-store';
-import { MetadataCreatorDialog } from './MetadataCreatorDialog';
 import { ResplitBranchDialog } from './ResplitDialogs';
 import { SourcesSheet } from './SourcesSheet';
 import { lineHasAnyTiming, type LyricsWorkMode } from './timing-keymap';
 
-export type AddLyricsMode = 'import' | 'paste' | 'metadata' | null;
+export type AddLyricsMode = 'import' | 'paste' | null;
 
 const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
 const idle = () => () => {};
@@ -57,7 +55,6 @@ export const LinePane = memo(function LinePane(props: {
   setMarked: (ids: ReadonlySet<string>) => void;
   performerMarkers: PerformerMarkers;
   openPerformers: OpenPerformerEntry;
-  library: TemplateLibraryStore;
   session: EditorSession;
   state: EditorState;
   timing: LineTimingContext;
@@ -125,8 +122,6 @@ export const LinePane = memo(function LinePane(props: {
   const notes = useLineNotes(state, isPrimary && showTranslations);
   const canImport = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.importAsset');
   const canPaste = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.appendText');
-  const canMetadata = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.addTranslationBranch')
-    && session.supportsCommand('lyrics.configureBranch') && session.supportsCommand('lyrics.applyTextDiff') && session.supportsCommand('lyrics.setTimeRange');
   const canAddLine = !state.summary.isReadOnly && session.supportsCommand('lyrics.addLine');
   const counts = useMemo(() => statusCounts(state.lines, props.timing), [state.lines, props.timing]);
   const hasAnyLineTiming = useMemo(() => state.lines.some(lineHasAnyTiming), [state.lines]);
@@ -189,15 +184,14 @@ export const LinePane = memo(function LinePane(props: {
         </MenuTrigger>
         <span className="spacer" />
         <MenuTrigger>
-          <IconButton icon="add" label="添加歌词" size="sm" isDisabled={!canImport && !canPaste && !canMetadata && !lastImport} />
-          <Menu label="添加歌词" placement="bottom end" onAction={(id) => (id === 'report' ? setReportOpen(true) : setAdding(id as 'import' | 'paste' | 'metadata'))}>
+          <IconButton icon="add" label="添加歌词" size="sm" isDisabled={!canImport && !canPaste && !lastImport} />
+          <Menu label="添加歌词" placement="bottom end" onAction={(id) => (id === 'report' ? setReportOpen(true) : setAdding(id as 'import' | 'paste'))}>
             <MenuItem id="import" icon="upload_file" disabled={!canImport}>
               导入文件…
             </MenuItem>
             <MenuItem id="paste" icon="content_paste" disabled={!canPaste}>
               粘贴文本…
             </MenuItem>
-            <MenuItem id="metadata" icon="text_fields" disabled={!canMetadata}>创建静态元数据…</MenuItem>
             <MenuItem id="report" icon="description" disabled={!lastImport}>
               查看上次导入报告
             </MenuItem>
@@ -379,13 +373,6 @@ export const LinePane = memo(function LinePane(props: {
           actions.openLink(branchId);
         }}
       />
-      {adding === 'metadata' && <MetadataCreatorDialog session={session} state={state} library={props.library}
-        onClose={() => setAdding(null)} onOpenPage={(page, branchId) => {
-          if (page === 'orchestration') props.orchestration?.setBranch(branchId);
-          else props.appearance?.setTargets([{ kind: 'branch', branchId }]);
-          setAdding(null);
-          props.onOpenPage?.(page);
-        }} />}
       <ImportLyricsDialog
         session={session}
         open={adding === 'import'}

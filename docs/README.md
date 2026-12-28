@@ -2,7 +2,7 @@
 
 本目录面向参与 **MakoKaraGenerator-App** 研发与维护的开发者，提供从系统全局架构、子系统深度设计、HTTP API 合同到 `.mkfx` 特效 SDK 的完整技术参考。
 
-> **当前代码基线**：产品版本 `v0.126.0` · 工程 Schema `v41` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.80.0`（116 路径、131 显式方法、108 种工程命令）。
+> **当前代码基线**：产品版本 `v0.126.0` · 工程 Schema `v42` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.81.0`（116 路径、131 显式方法、108 种工程命令）。
 
 ---
 
@@ -13,7 +13,7 @@
 | **系统全局** | [系统整体架构与全局视角](architecture/system-overview.md) | 顶层子系统划分、桌面/浏览器双模式进程拓扑、端到端数据流与任务调度、构建/CI/打包架构、跨子系统协作规范 |
 | **后端（.NET 10）** | [后端开发者文档索引](../backend/docs/README.md) | 19 个 `.csproj` 分层依赖、单写者会话与异步任务队列、受管 Worker 与 GPU 备用池调度、Skia/Vulkan 渲染管线、HTTP API 完整规范与持久化存储 |
 | **前端（React 19 + TS）** | [前端开发者文档索引](../frontend/docs/README.md) | 严格依赖分层边界、无外部 Router 的 7 页状态路由、轻量 `ObservableValue` 状态管理、`MakoClient` 通信与协议契约、歌词/声学/预览/导出核心链路 |
-| **歌曲信息与字幕** | [制作片头、角标和片尾署名](song-info-and-stack.md) | 字段引用、相对时间、分层文字外观与 Stack 排版 |
+| **歌曲信息与字幕** | [制作片头、角标和片尾署名](song-info-and-stack.md) | 字段引用、相对时间、模板与 MKFX 效果、行内混排与 Stack 排版 |
 | **原生桥接（C++）** | [GPU 预览原生库 README](../native/gpu-preview/README.md) | Linux Vulkan DMA-BUF 共享纹理与 Electron N-API Broker（`gpu_preview_broker.node`）、跨平台 SHM 桥接（`shm_bridge.node`） |
 | **HTTP API 冻结合同** | [API 冻结清单](../backend/web/api-index.md) · [执行合同](../backend/web/api-contract.md) · [前端调用速查](../backend/web/frontend-workflows.md) | 唯一真值源：`openapi.json`、`examples.json`、`contract-manifest.json` |
 | **开发守则** | [AGENTS.md](../AGENTS.md) | 分支模型、发版流程、架构边界、常用构建测试与合同校验命令 |

@@ -77,7 +77,7 @@ flowchart TB
     subgraph BackendTier["后端服务层（.NET 10 Loopback Server）"]
         Server["Backend.Server<br/>ASP.NET Core Minimal API<br/>127.0.0.1:0 + LoopbackSecurity"]
         Hosting["Backend.Hosting<br/>ProjectSessionRegistry / ClientRegistry<br/>BackendTaskScheduler / GpuWorkerPool<br/>MultitrackAudioExport (宿主内 MDX/Rubber Band + 外部 FFmpeg)"]
-        CoreApp["Core + Application + Scripting.Compiler<br/>不可变 Project / Schema v41 / Roslyn 编译"]
+        CoreApp["Core + Application + Scripting.Compiler<br/>不可变 Project / Schema v42 / Roslyn 编译"]
         Server --> Hosting
         Hosting --> CoreApp
     end
@@ -207,12 +207,14 @@ sequenceDiagram
    - `backend/web/`（`openapi.json`、`examples.json`、`contract-manifest.json`、`api-index.md`、`api-contract.md`、`frontend-workflows.md`）是前后端 HTTP 契约的唯一真值源。
    - 修改 `Backend.Contracts`、端点路由、命令或 DTO 后，必须同步更新 `backend/tools/backend-api-contract/` 与 `frontend/src/protocol/`，运行 `python3 backend/tools/backend-api-contract/freeze.py --write`，并通过 `freeze.py --check`、`validate.py` 及前端 `contract.test.ts` 验收。
 2. **布局与动画严格解耦**：
-   - Schema 41 将歌曲字段保存在 `LyricPresentationDefinition.SongFields`，独立文本块保存在场景叶节点的 `TextBlock`。行与片段只持有文字或字段引用以及静态样式覆写。时段通过 `TextBlockResolver` 从主歌词显示计划、演唱时间和合成时长派生。编辑器读取偏移前的边界，预览和导出共用偏移并裁切后的半开区间。
-   - `Stack` 按子节点顺序排列参考框。编辑器与渲染器使用同一 `SceneTreeGeometryResolver`，子项的旋转、缩放影响所占空间，播放时的可见性不影响排布。文本块内部纵向排列非空行，按各行装饰范围测量，超出参考框时整体等比缩小。文本块在歌词之上、`AboveText` 之前绘制，不创建歌词分支或演唱事件。
+   - 歌曲字段保存在 `LyricPresentationDefinition.SongFields`，独立文本块保存在场景叶节点的 `TextBlock`。时段通过 `TextBlockResolver` 从主歌词显示计划、演唱时间和合成时长派生。编辑器读取偏移前的边界，预览和导出共用偏移并裁切后的半开区间。
+   - Schema 42 将整块手动外观统一存入场景节点的 `StyleOverride`。模板按节点绑定，随工程保存固定快照与包资源。`PresetStyleResolver` 按工程、真实祖先链、节点、行、片段依次解析，同一层的手动值覆盖模板声明的对应属性。字幕采用未唱态外观，MSE 使用空演唱者上下文。内容与排版编辑仅提交各层显式改动。
+   - 歌词与字幕共用渲染内部的 `TextRun`，保留整形结果、字体选项、源区间、绘制单元起点和基线偏移。相同排版参数的片段一起整形，跨边界的字簇由首字符所属片段绘制一次。不同字号共用行基线。歌词沿用原有 Token 关联、注音和扫字逻辑。
+   - `Stack` 按子节点顺序排列参考框。编辑器与渲染器使用同一 `SceneTreeGeometryResolver`，子项的旋转、缩放影响所占空间，播放时的可见性不影响排布。文本块内部纵向排列非空行，按各行装饰范围测量，超出参考框时整体等比缩小。文本块与歌词共用 `SceneFrame` 和帧绘制计划，默认在歌词之上、`AboveText` 之前绘制。父组和文本块自身的组效果均可捕获文字。SDK v2 通过已有节点绑定、组目标与材质接口工作，字幕不创建歌词分支或演唱事件。
    - 工程 Schema 40 在每个 `LyricDisplayProgram` 保存可空的 `Paragraphs`。轮换布局按演唱空档派生段界，默认停唱满 8 秒分段。段界重置槽位与预显时钟。卡拉 OK 双行默认使用 `UntilSlotReplacement`，仅延长可见区间，不延长演唱。帧采样、同帧测量和 SDK 时间线共用显示计划。
    - 编排容器与槽位（`Auto`、`SlotSequence` 等）只负责几何排布与可见性调度（`RevealMode`、`MaxVisibleLines`、`ConflictPolicy`、`RetentionPolicy`），**绝不内置入场/退场动画或透明度插值**；所有动态视觉效果统一由 SDK v2 效果组件与模板实现。
 3. **严格持久化与 Schema 演化**：
-   - 修改持久化数据结构或删改字段时必须递增 `Project.CurrentSchemaVersion`（当前 `41`），坚持 `JsonUnmappedMemberHandling.Disallow`，拒绝静默忽略非法或废弃字段。
+   - 修改持久化数据结构或删改字段时必须递增 `Project.CurrentSchemaVersion`（当前 `42`），坚持 `JsonUnmappedMemberHandling.Disallow`，拒绝静默忽略非法或废弃字段。
 4. **SDK v2 二进制兼容**：
    - 修改 `MakoKaraGenerator.Scripting` 投影层时，须保持 `MakoKaraGenerator.Scripting.Abstractions` 公开接口快照（`sdk-v2-public-surface.txt`）向后兼容，避免破坏既有 `.mkfx` 效果包。
 5. **显式设备与传输语义（零静默降级）**：

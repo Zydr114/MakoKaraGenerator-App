@@ -12,6 +12,8 @@ import {
   clipTimeSpan,
   containersOf,
   defaultFor,
+  isPlainGroup,
+  isProgramRoot,
   lineRange,
   lineRangeText,
   NODE_KIND_TEXT,
@@ -48,6 +50,7 @@ import { LineInspector, LinesSummary, type LineActions } from './LineInspector';
 import { NewClipDialog } from './NewClipDialog';
 import { QuickLayoutDialog } from './QuickLayoutDialog';
 import { AnimationPolicyField, GeometrySection, LayoutSection, ParagraphFields, SlotAnimationSection, type PropertyActions } from './PropertySections';
+import { StackSection } from './StackSection';
 import { SceneCanvas, type FocusedLine } from './SceneCanvas';
 import { MoveNodeDialog, NewNodeDialog } from './StructureDialogs';
 import { ALL_BLOCKED, AssignmentSection, nodeBlocks, StructurePane, type ClipActions, type StructureActions } from './StructurePane';
@@ -197,6 +200,7 @@ export function OrchestrationPage(props: {
   };
   // 属性编辑（G21）：工程只读、后端没开放时不可用，写明原因。
   const properties: PropertyActions = {
+    supportsStack: session.supportsCommand('orchestration.setStack'),
     supportsParagraphs: session.supportsCommand('orchestration.setParagraphs'),
     block: state.summary.isReadOnly
       ? '工程只读，不能编辑属性。'
@@ -621,6 +625,7 @@ export function OrchestrationPage(props: {
       />
       <NewNodeDialog
         open={newNodeOpen}
+        supportsStack={!!properties.supportsStack}
         model={view.model}
         candidates={candidates}
         program={program}
@@ -717,7 +722,10 @@ function NodeInspector(props: {
         {properties.block && <Note className="property-block">{properties.block}</Note>}
       </Group>
       <GeometrySection key={`geometry-${node.id}`} model={model} node={node} actions={properties} />
-      {layout && (
+      {(layout?.kind === 'Stack' || (properties.supportsStack && isPlainGroup(model, node) && !isProgramRoot(model, node.id))) && (
+        <StackSection key={`stack-${node.id}`} node={node} actions={properties} />
+      )}
+      {layout && layout.kind !== 'Stack' && (
         <LayoutSection
           key={`layout-${node.id}`}
           model={model}

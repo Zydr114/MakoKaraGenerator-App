@@ -65,7 +65,7 @@ export function nodeBlocks(model: OrchestrationModel, id: string, candidates: re
     copy: copyBlock(model, id),
     up: reorder(-1),
     down: reorder(1),
-    move: moveBlock(model, id) ?? (targets.groups.length === 0 && !targets.canvas ? '没有可以移到的普通组：子树里有被来源引用的节点时，只能留在那个来源的根下。' : undefined),
+    move: moveBlock(model, id) ?? (targets.groups.length === 0 && !targets.canvas ? '没有可以移到的组或堆叠容器。子树里有被来源引用的节点时，只能留在那个来源的根下。' : undefined),
     remove: removeBlock(model, id, branchName),
   };
 }
@@ -112,6 +112,7 @@ export function nodeIcon(model: OrchestrationModel, node: OrchestrationNode): Ic
     case 'slot':
       return 'crop_16_9';
     case 'container':
+      if (node.layout?.kind === 'Stack') return 'layers';
       return node.layout?.kind === 'SlotSequence' ? 'autorenew' : 'crop_free';
     case 'group':
       return 'layers';

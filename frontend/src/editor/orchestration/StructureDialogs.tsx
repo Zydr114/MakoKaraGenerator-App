@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { CreateNodeKind, OrchestrationNode, OrchestrationProgram } from '../../protocol';
-import { insertionParent, isPlainGroup, moveTargets, NODE_KIND_NAME, NODE_KIND_TEXT, nodeName, nodePath, type OrchestrationModel } from '../model/orchestration';
+import { acceptsChildren, insertionParent, moveTargets, NODE_KIND_NAME, NODE_KIND_TEXT, nodeName, nodePath, type OrchestrationModel } from '../model/orchestration';
 import { Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { Note } from '../workspace/panel';
@@ -14,13 +14,14 @@ type BranchName = (branchId: string) => string | undefined;
 const pathOf = (model: OrchestrationModel, node: OrchestrationNode, branchName: BranchName) => nodePath(model, node.id, branchName).join(' / ');
 
 /**
- * 新建节点（G20-B，W4 设计 §12.3）：种类、放在哪个普通组（或画布根层）、名称、轮换的槽位数。
+ * 新建节点（G20-B，W4 设计 §12.3）：种类、选择父级（或画布根层）、名称、轮换的槽位数。
  * 后端拒绝时原因写在对话框里，对话框不关闭。
  */
 export function NewNodeDialog(props: {
   open: boolean;
+  supportsStack: boolean;
   model: OrchestrationModel | undefined;
-  /** 结构树顺序的全部节点：“放在”从里面取普通组。 */
+  /** 结构树顺序的全部节点：“放在”列出可用父级。 */
   candidates: readonly OrchestrationNode[];
   /** 分配条来源的程序：没有选中节点时预填它的根。 */
   program: OrchestrationProgram | undefined;
@@ -50,7 +51,7 @@ export function NewNodeDialog(props: {
     }
   }
 
-  const groups = model ? props.candidates.filter((n) => isPlainGroup(model, n)) : [];
+  const groups = model ? props.candidates.filter((n) => acceptsChildren(model, n)) : [];
   const slotCount = /^\s*\d+\s*$/.test(slots) ? Number(slots) : NaN;
   const slotError = kind === 'slotSequence' && !(slotCount >= 1 && slotCount <= 64) ? '槽位数是 1～64 的整数。' : undefined;
   const fieldError = slotError;
@@ -91,7 +92,7 @@ export function NewNodeDialog(props: {
       <Select
         label="种类"
         value={kind}
-        options={(['group', 'auto', 'slotSequence'] as const).map((k) => ({ value: k, label: NODE_KIND_TEXT[k] }))}
+        options={(['group', 'stack', 'auto', 'slotSequence'] as const).filter(k => k !== 'stack' || props.supportsStack).map((k) => ({ value: k, label: NODE_KIND_TEXT[k] }))}
         onChange={changeKind}
       />
       <Select
@@ -115,8 +116,11 @@ export function NewNodeDialog(props: {
         />
       )}
       <Note>
-        {kind !== 'group' && '歌词容器放在某个来源的根下，才能被选为那个来源的默认容器或片段的目标。'}
-        新节点铺满父级、居中，位置以后在属性区调整。
+        {kind === 'stack' && '按结构树顺序排列子节点。可在属性区切换横向和纵向、设置间距与对齐。'}
+        {(kind === 'auto' || kind === 'slotSequence') && '歌词容器放在某个来源的根下，才能被选为那个来源的默认容器或片段的目标。'}
+        {model?.byId.get(parent)?.layout?.kind === 'Stack'
+          ? '父级按参考框自动排布，请在属性区按需缩小新节点的宽高。'
+          : '新节点默认铺满父级，可在属性区调整参考框。'}
       </Note>
       {error && (
         <Note error className="structure-dialog-error">
@@ -127,7 +131,7 @@ export function NewNodeDialog(props: {
   );
 }
 
-/** 移到另一个普通组或画布根层（G20，W4 设计 §12.4）：后端保持节点在画面上的位置。 */
+/** 切换父级（G20，W4 设计 §12.4）。 */
 export function MoveNodeDialog(props: {
   /** 要移动的节点；undefined 时对话框关闭。 */
   nodeId: string | undefined;
@@ -187,9 +191,9 @@ export function MoveNodeDialog(props: {
           }}
         />
       ) : (
-        <Note error>没有可以移到的普通组：子树里有某个来源的默认容器、片段目标或前奏提示容器时，只能留在那个来源的根下。</Note>
+        <Note error>没有可以移到的组或堆叠容器。子树里有某个来源的默认容器、片段目标或前奏提示容器时，只能留在那个来源的根下。</Note>
       )}
-      <Note>移动后画面上的位置不变。只能放进普通组（没有布局、没有内容）或画布根层；放在画布根层的节点不属于任何来源。</Note>
+      <Note>移动到堆叠容器时按顺序自动排布，移动到普通组或画布根层时保留画面位置。</Note>
       {error && (
         <Note error className="structure-dialog-error">
           {error}

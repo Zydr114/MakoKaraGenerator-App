@@ -3,7 +3,7 @@ import { ObservableValue } from '../../client';
 import type { GeometryPoint, GeometryReference, LineLocalTransform, OrchestrationLeadIn, SceneMeasurement } from '../../protocol';
 import type { AudioController, AudioState } from '../audio/audio-controller';
 import { client, renderDevice } from '../connection';
-import { nodeDragScopeText, nodeName, selectedLineFrame, type OrchestrationModel } from '../model/orchestration';
+import { isStackChild, nodeDragScopeText, nodeName, selectedLineFrame, type OrchestrationModel } from '../model/orchestration';
 import { leadInPreviewTime, leadInSpan, lineDragTransform } from '../model/orchestration-lead-ins';
 import { geometryCommand, roundTo } from '../model/orchestration-properties';
 import { dragReference, hitLine, hitNode, lineDragReference, overlayShapes, quadPoints, ratioDelta, toCanvasPoint, type LineRef } from '../model/scene-geometry';
@@ -336,6 +336,7 @@ function CanvasOverlay(props: {
     }
     if (!canDrag) return undefined;
     for (const id of [selectedId, hitNode(measurement, model, point)]) {
+      if (id && isStackChild(model, id)) continue;
       const reference = id ? dragReference(measurement, id, point) : undefined;
       if (id && reference) return { kind: 'node', id, reference };
     }

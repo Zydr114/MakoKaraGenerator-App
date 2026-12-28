@@ -304,8 +304,8 @@ describe('主题偏好', () => {
   it('升级时保留 MD3 种子，其他风格首次进入用各自的默认色，重载后分别恢复', () => {
     const storage = memoryStorage({ [THEME_STORAGE_KEY]: '{"mode":"dark","seed":"#abcd12","vivid":true}' });
     const store = new ThemeStore(storage, fakeQuery(false), fakeRoot());
-    const expected = { md3: '#ABCD12', fluent: '#0078D4', adobe: '#873AFB', macos: '#007AFF' };
-    const colors = { md3: '#ABCD12', fluent: '#561102', adobe: '#654321', macos: '#ABCDEF' };
+    const expected = { md3: '#ABCD12', fluent: '#0078D4', adobe: '#873AFB', macos: '#007AFF', synth: '#EA4E1B' };
+    const colors = { md3: '#ABCD12', fluent: '#561102', adobe: '#654321', macos: '#ABCDEF', synth: '#189B5B' };
     for (const skin of SKIN_IDS) {
       store.set({ skin });
       expect(store.state.seed).toBe(expected[skin]);
@@ -314,7 +314,7 @@ describe('主题偏好', () => {
     store.dispose();
     const root = fakeRoot();
     const reloaded = new ThemeStore(storage, fakeQuery(false), root);
-    expect(reloaded.state).toMatchObject({ skin: 'macos', seeds: colors, mode: 'dark', dark: true, vivid: true });
+    expect(reloaded.state).toMatchObject({ skin: 'synth', seeds: colors, mode: 'dark', dark: true, vivid: true });
     for (const skin of SKIN_IDS) {
       reloaded.set({ skin });
       expect(reloaded.state.seed).toBe(colors[skin]);

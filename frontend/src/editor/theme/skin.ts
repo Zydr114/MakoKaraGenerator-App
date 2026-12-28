@@ -9,6 +9,8 @@ import { adobePalette } from './skins/adobe/scheme';
 import { adobeIcons } from './skins/adobe/icons';
 import { macosPalette } from './skins/macos/scheme';
 import { macosIcons } from './skins/macos/icons';
+import { synthPalette } from './skins/synth/scheme';
+import { synthIcons } from './skins/synth/icons';
 
 interface Skin {
   name: string;
@@ -22,6 +24,7 @@ export const SKINS = {
   fluent: { name: 'Fluent UI', palette: fluentPalette, icons: fluentIcons, logoSeed: false },
   adobe: { name: 'Adobe 紧凑', palette: adobePalette, icons: adobeIcons, logoSeed: true },
   macos: { name: 'macOS', palette: macosPalette, icons: macosIcons, logoSeed: false },
+  synth: { name: 'Synth 工业', palette: synthPalette, icons: synthIcons, logoSeed: false },
 } satisfies Record<string, Skin>;
 
 export type SkinId = keyof typeof SKINS;

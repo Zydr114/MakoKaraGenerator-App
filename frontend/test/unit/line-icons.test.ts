@@ -3,8 +3,9 @@ import { ICON_NAMES } from '../../src/editor/theme/icons';
 import { adobeIcons } from '../../src/editor/theme/skins/adobe/icons';
 import { fluentIcons } from '../../src/editor/theme/skins/fluent/icons';
 import { macosIcons } from '../../src/editor/theme/skins/macos/icons';
+import { synthIcons } from '../../src/editor/theme/skins/synth/icons';
 
-const sets = { fluent: fluentIcons, adobe: adobeIcons, macos: macosIcons };
+const sets = { fluent: fluentIcons, adobe: adobeIcons, macos: macosIcons, synth: synthIcons };
 
 describe('编辑器线条图标', () => {
   it.each(Object.entries(sets))('%s 为所有普通态和实心选中态提供 24 × 24 图形', (_, icons) => {
@@ -18,11 +19,12 @@ describe('编辑器线条图标', () => {
     }
   });
 
-  it('三套风格分别定义笔画与主要导航图形', () => {
+  it('各套风格分别定义笔画与主要导航图形', () => {
     expect(macosIcons.line!.strokeWidth).toBeLessThan(fluentIcons.line!.strokeWidth);
     expect(adobeIcons.line!.strokeLinejoin).toBe('miter');
+    expect(synthIcons.line!.strokeLinecap).toBe('square');
     for (const name of ['lyrics', 'lyrics-fill', 'dashboard', 'dashboard-fill', 'style', 'style-fill'] as const) {
-      expect(new Set(Object.values(sets).map(icons => icons.paths[name])).size, name).toBe(3);
+      expect(new Set(Object.values(sets).map(icons => icons.paths[name])).size, name).toBe(Object.keys(sets).length);
     }
   });
 });

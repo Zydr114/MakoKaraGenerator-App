@@ -6,6 +6,7 @@ import { md3Timeline } from './skins/md3/timeline';
 import { fluentTimeline } from './skins/fluent/timeline';
 import { adobeTimeline } from './skins/adobe/timeline';
 import { macosTimeline } from './skins/macos/timeline';
+import { synthTimeline } from './skins/synth/timeline';
 
 export interface TimelineFont {
   /** 字号同时用于限定文字裁剪区域。 */
@@ -150,6 +151,7 @@ const styles = {
   fluent: fluentTimeline,
   adobe: adobeTimeline,
   macos: macosTimeline,
+  synth: synthTimeline,
 } satisfies Record<SkinId, TimelineStyle>;
 
 export function buildTimelinePalette(

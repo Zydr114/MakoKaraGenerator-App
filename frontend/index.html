@@ -12,7 +12,7 @@
         var cache = JSON.parse(localStorage.getItem('mako.theme-cache') || 'null');
         var dark = prefs.mode === 'dark' || (prefs.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.mode = dark ? 'dark' : 'light';
-        var skin = ['md3', 'fluent', 'adobe', 'macos'].includes(prefs.skin) ? prefs.skin : 'md3';
+        var skin = ['md3', 'fluent', 'adobe', 'macos', 'synth'].includes(prefs.skin) ? prefs.skin : 'md3';
         document.documentElement.dataset.skin = skin;
         var prefix = 'v3:' + skin + ':';
         if (cache && typeof cache.key === 'string' && cache.key.startsWith(prefix)) {

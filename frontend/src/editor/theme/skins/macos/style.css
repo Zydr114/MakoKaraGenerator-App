@@ -19,7 +19,7 @@
   }
   .home-main,
   .home-detail,
-  .work-side:not(.joins, .overlay),
+  .work-side:not(.joins, .overlay, .floating),
   .work-center:not(.joins),
   .work-rail:not([data-focus-visible]) {
     box-shadow: var(--mac-panel-shadow);
@@ -27,12 +27,40 @@
   .market-card-cover:not(:focus-visible) {
     box-shadow: var(--mac-panel-shadow);
   }
-  .work-side:not(.stage-zone, .overlay),
+  .work-side:not(.stage-zone, .overlay, .floating),
   .home-detail {
     background-color: var(--mac-sidebar);
   }
   .work-side.overlay {
     background-color: var(--surface);
+  }
+  /* 浮窗横跨画面和留白，实色底保证参数可读，也不改变弹出菜单的定位基准。 */
+  .work-side.floating {
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .inspector-bar {
+    background: linear-gradient(var(--surface), var(--surface-low));
+    box-shadow: inset 0 -1px var(--mac-hairline);
+  }
+  .inspector-title {
+    gap: 6px;
+    color: var(--on-surface);
+    border-radius: var(--radius-compact);
+  }
+  .inspector-title .ic,
+  .inspector-resize {
+    color: var(--ink-faint);
+  }
+  .inspector-bar .btn.icon,
+  .inspector-resize:is(:hover, :focus-visible) {
+    color: var(--accent);
+  }
+  .floating .inspector-title:hover {
+    background-color: var(--mac-recess);
+  }
+  .floating.folded .inspector-bar {
+    box-shadow: none;
   }
   .pane-head h3,
   .sset > h4,

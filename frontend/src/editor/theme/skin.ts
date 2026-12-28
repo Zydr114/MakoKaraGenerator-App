@@ -11,6 +11,7 @@ import { adobeIcons } from './skins/adobe/icons';
 import { adobeLayout } from './skins/adobe/layout';
 import { macosPalette } from './skins/macos/scheme';
 import { macosIcons } from './skins/macos/icons';
+import { macosLayout } from './skins/macos/layout';
 import { synthPalette } from './skins/synth/scheme';
 import { synthIcons } from './skins/synth/icons';
 
@@ -26,7 +27,7 @@ export const SKINS = {
   md3: { name: 'MD3 Compact', palette: md3Palette, icons: md3Icons, logoSeed: true },
   fluent: { name: 'Fluent UI', palette: fluentPalette, icons: fluentIcons, logoSeed: false },
   adobe: { name: 'Adobe 紧凑', palette: adobePalette, icons: adobeIcons, logoSeed: true, layout: adobeLayout },
-  macos: { name: 'macOS', palette: macosPalette, icons: macosIcons, logoSeed: false },
+  macos: { name: 'macOS', palette: macosPalette, icons: macosIcons, logoSeed: false, layout: macosLayout },
   synth: { name: 'Synth 工业', palette: synthPalette, icons: synthIcons, logoSeed: false },
 } satisfies Record<string, Skin>;
 

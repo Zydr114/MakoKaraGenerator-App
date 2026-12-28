@@ -127,6 +127,24 @@ describe('可浮动检查器', () => {
     get(selector).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   });
 
+  it('macOS 只在外观和编排启用，两个页面独立记住停靠状态', async () => {
+    await render('macos');
+    expect(get('.right.floating')).toBeTruthy();
+    await press('[aria-label="停靠检查器"]');
+    await render('macos', undefined, { page: 'orchestration' });
+    expect(get('.right.floating')).toBeTruthy();
+    await render('macos', undefined, { page: 'library', dock: undefined });
+    expect(get('.inspector-bar')).toBeNull();
+    expect(get('.right.docked')).toBeTruthy();
+    await render('macos');
+    expect(get('.right.docked')).toBeTruthy();
+    expect(get('[aria-label="浮动检查器"]')).toBeTruthy();
+    for (const id of ['adobe', 'md3', 'fluent', 'synth'] as const) {
+      await render(id);
+      expect(get('.floating, .inspector-bar')).toBeNull();
+    }
+  });
+
   it('右栏释放网格列，收起、停靠、重新浮动和换肤都使用同一份编辑内容', async () => {
     await render('fluent', floats);
     const input = get('input') as HTMLInputElement;

@@ -140,4 +140,35 @@ public sealed class TextBlockSceneCompositionTests
         Assert.Equal(0, budget.Usage.ActiveSurfaces);
         Assert.Equal(0, budget.Usage.EstimatedBytes);
     }
+
+    [Fact]
+    public async Task 收紧组图捕获范围保留超出排版留白的阴影和描边()
+    {
+        var package = F.Package(true);
+        var effect = F.Instance(package, true, Parent, amount: 1, binding: new(ProjectEffectBindingKind.Node, Parent));
+        var project = Example();
+        var tree = project.LyricPresentation;
+        var block = tree.FindNode(Block)!;
+        var style = block.StyleOverride! with
+        {
+            Stroke = StrokeSpec.Create(RgbaColor.Black, 5, Core.Projects.StrokeJoin.Miter),
+            ShadowSpec = ShadowSpec.Create(RgbaColor.White, angleDegrees: 0, distancePx: 85, blurRadiusPx: 12),
+        };
+        var snapshot = ProjectSnapshot.FromProject(project with
+        {
+            Effects = new([package], [effect]),
+            LyricPresentation = tree with { Nodes = tree.Nodes.Replace(block, block with { StyleOverride = style }) },
+        });
+        var compiled = await F.Compile(snapshot);
+        await using var session = await F.Factory(snapshot, compiled).CreateAsync(snapshot);
+        var prepared = await F.Prepare(session, snapshot, Time);
+        using var native = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(package));
+        using var resources = F.Resources(native);
+        using var renderer = new SkiaRenderPipeline(null, null, null, resources) { TightObjectRegions = false };
+        var full = F.Pixels(snapshot, prepared, renderer);
+        renderer.TightObjectRegions = true;
+        var tight = F.Pixels(snapshot, prepared, renderer);
+        Assert.True(full.AsSpan().ContainsAnyExcept((byte)0));
+        SkiaTestReadback.AssertComposite(full, tight, 2);
+    }
 }

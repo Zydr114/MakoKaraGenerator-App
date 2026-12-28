@@ -16,14 +16,18 @@ public sealed partial class SkiaSceneGeometry
         internal TextLayoutOptions Options => Run.Options;
         internal float OffsetX => Run.OffsetX;
     }
-    internal sealed record BlockRow(ImmutableArray<BlockRun> Runs, SKRect Ink, SKRect Decorated, float OriginX = 0, float BaselineY = 0);
-    internal sealed record BlockLayout(ImmutableArray<BlockRow> Rows, double Fit, SKRect Bounds)
+    internal sealed record BlockRow(ImmutableArray<BlockRun> Runs, SKRect Ink, SKRect Decorated, SKRect CaptureBounds,
+        float OriginX = 0, float BaselineY = 0);
+    internal sealed record BlockLayout(ImmutableArray<BlockRow> Rows, double Fit, SKRect Bounds, SKRect CaptureBounds)
     {
-        internal ImmutableArray<CanvasPoint> Corners(SceneMatrix world)
+        internal ImmutableArray<CanvasPoint> Corners(SceneMatrix world) => Map(world, Bounds);
+        internal ImmutableArray<CanvasPoint> CaptureCorners(SceneMatrix world) => Map(world, CaptureBounds);
+
+        private ImmutableArray<CanvasPoint> Map(SceneMatrix world, SKRect box)
         {
             var transform = world * SceneMatrix.RotateScale(0, Fit);
-            return [transform.Map(new(Bounds.Left, Bounds.Top)), transform.Map(new(Bounds.Right, Bounds.Top)),
-                transform.Map(new(Bounds.Right, Bounds.Bottom)), transform.Map(new(Bounds.Left, Bounds.Bottom))];
+            return [transform.Map(new(box.Left, box.Top)), transform.Map(new(box.Right, box.Top)),
+                transform.Map(new(box.Right, box.Bottom)), transform.Map(new(box.Left, box.Bottom))];
         }
     }
 
@@ -50,7 +54,7 @@ public sealed partial class SkiaSceneGeometry
         double fit = Math.Min(1, Math.Min(item.Reference.Width / (width + 2 * padding), item.Reference.Height / (height + 2 * padding)));
         double innerWidth = item.Reference.Width / fit - 2 * padding, innerHeight = item.Reference.Height / fit - 2 * padding;
         double cursor = padding + Align(innerHeight - height, layout.MainAlign);
-        var bounds = SKRect.Empty;
+        SKRect bounds = SKRect.Empty, capture = SKRect.Empty;
         for (int i = 0; i < rows.Length; i++)
         {
             var row = rows[i];
@@ -60,9 +64,12 @@ public sealed partial class SkiaSceneGeometry
             rows[i] = row with { OriginX = x, BaselineY = y };
             box.Offset(x, y);
             bounds = i == 0 ? box : SKRect.Union(bounds, box);
+            var pixels = row.CaptureBounds;
+            pixels.Offset(x, y);
+            capture = i == 0 ? pixels : SKRect.Union(capture, pixels);
             cursor += box.Height + layout.GapPx + block.Rows[i].SpaceAfterPx;
         }
-        return new([.. rows], fit, bounds);
+        return new([.. rows], fit, bounds, capture);
 
         static double Align(double space, StackAlignment alignment) => alignment switch
         {
@@ -75,7 +82,7 @@ public sealed partial class SkiaSceneGeometry
     private BlockRow ShapeTextRow(TextBlockRow row, ImmutableArray<PresetStyleResolution> styles)
     {
         var runs = ImmutableArray.CreateBuilder<BlockRun>();
-        SKRect ink = SKRect.Empty, decorated = SKRect.Empty;
+        SKRect ink = SKRect.Empty, decorated = SKRect.Empty, capture = SKRect.Empty;
         var text = string.Concat(row.Spans.Select(span => span.Text));
         // 跨片段的组合音标、代理对或 ZWJ 序列使用首字符的排版，避免在换字号处拆分。
         var starts = StringInfo.ParseCombiningCharacters(text);
@@ -130,7 +137,7 @@ public sealed partial class SkiaSceneGeometry
             drawUnitStart += shaped.DrawUnits.Length;
             first = end;
         }
-        return new(runs.ToImmutable(), ink, decorated);
+        return new(runs.ToImmutable(), ink, decorated, capture);
 
         void Add(TextRun run, PresetStyleResolution resolution, ImmutableArray<int> indices)
         {
@@ -153,6 +160,12 @@ public sealed partial class SkiaSceneGeometry
             }
             rect.Offset(run.OffsetX, 0);
             ink = runs.Count == 0 ? rect : SKRect.Union(ink, rect);
+            var pixels = rect;
+            float reach = (float)CaptureDecorationExtent(resolution.Style.Unsung);
+            if (!float.IsFinite(reach))
+                throw new PreparedFrameException("UnsupportedNativeStyleValues", "字幕装饰的实际绘制范围超出后端精度。");
+            pixels.Inflate(reach, reach);
+            capture = runs.Count == 0 ? pixels : SKRect.Union(capture, pixels);
             float extent = LayoutDecorationExtent(resolution.Style);
             rect.Inflate(extent, extent);
             decorated = runs.Count == 0 ? rect : SKRect.Union(decorated, rect);

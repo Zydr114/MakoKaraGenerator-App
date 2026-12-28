@@ -55,6 +55,23 @@ export function groupsForTarget(kind: StyleTarget['kind']): BasicGroup[] {
     .filter(g => g.properties.length > 0);
 }
 
+/** 联动工作区沿用基础样式的属性权限，位置并入文字，透明度并入填充。 */
+export function linkedStyleGroups(kind: StyleTarget['kind']): BasicGroup[] {
+  const groups = groupsForTarget(kind);
+  const overall = groups.find(g => g.id === 'position')!.properties;
+  return groups.filter(g => g.id !== 'position').map(g => {
+    if (g.id === 'text') return { ...g, properties: [...g.properties, ...overall.filter(p => p !== 'opacity')] };
+    if (g.id === 'fill') return { ...g, properties: [...g.properties].reverse().concat(overall.filter(p => p === 'opacity')) };
+    return g;
+  });
+}
+
+export interface LinkedStylePanel {
+  groups: readonly BasicGroup[];
+  active: BasicGroup;
+  select: (id: string) => void;
+}
+
 export function propertyValue(style: CanonicalStyle, property: StyleWirePropertyPath): unknown {
   const keys = property.split('.');
   const [side, field, leaf] = keys;

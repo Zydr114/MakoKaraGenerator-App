@@ -1030,6 +1030,60 @@ button.source-row {
   pointer-events: none;
 }
 
+/* 用中栏的可用宽度排布拨杆和当前组。分组变化时固定面板高度，避免预览跳动。 */
+.linked-quick {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: clamp(216px, 43%, 455px) minmax(0, 1fr);
+  align-items: center;
+  height: 134px;
+  padding-inline: 12px;
+  gap: 10px;
+}
+.linked-quick .quick-style {
+  box-sizing: border-box;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  padding: 6px 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.linked-quick .quick-style > .quick-property {
+  justify-content: center;
+  min-height: 100%;
+  gap: 5px;
+}
+.linked-quick .quick-property:has(.quick-stroke) { min-width: 194px; max-width: 360px; }
+.quick-stroke {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 6px;
+  width: 100%;
+}
+.quick-stroke > .tf { flex: 1; }
+.quick-stroke .quick-dial { flex: none; width: min(35%, 82px); }
+.linked-quick .quick-bank { padding-inline: 8px; min-width: 158px; }
+.linked-quick .quick-bank .quick-property { grid-template-columns: auto minmax(0, 1fr); gap: 6px; }
+.linked-style .basic-toolbar { flex-wrap: wrap; gap: 6px; padding: 8px 10px 8px 14px; }
+.linked-style .basic-group-title { padding-inline-start: 9px; }
+.linked-style .basic-fields { padding-top: 12px; }
+.linked-subheading { display: flex; align-items: center; gap: 10px; }
+.linked-subheading::after { content: ''; height: 1px; flex: 1; }
+.work.with-quick-panel .linked-fallback,
+.work:not(.with-quick-panel) .linked-style .basic-toolbar > .basic-group-title { display: none; }
+.linked-fallback { width: 110px; }
+@container quick-body (max-width: 580px) {
+  .linked-quick { grid-template-columns: 216px minmax(0, 1fr); gap: 5px; padding-inline: 4px; }
+  .linked-quick .quick-bank { padding-inline: 2px; }
+  .linked-quick .quick-bank .field.sm { padding-inline: 3px; gap: 3px; }
+}
+@container quick-body (max-width: 438px) {
+  .linked-quick { min-width: 439px; height: 122px; }
+}
+
 /* 按中栏实际剩余宽度收紧控件。极窄时仅控件区滚动，详细参数开关保持可见。 */
 .quick-strip .quick-bank { box-sizing: border-box; }
 .quick-strip .quick-style { justify-content: safe center; }

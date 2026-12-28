@@ -20,7 +20,7 @@ import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { PropertyOrigin } from './PropertyOrigin';
 import { STYLE_SELECTION_LIMIT, type AppearanceStore, type SelectionStyleState } from './appearance-store';
-import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect } from './appearance-style';
+import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect, type LinkedStylePanel } from './appearance-style';
 
 type Path = StylePropertyPath;
 type Writer = (value: unknown) => void;
@@ -31,8 +31,9 @@ interface ControlParts {
 type ValueEditor = (value: unknown, write: Writer) => ControlParts;
 
 const TEXT_ORDER: readonly Path[] = [
-  'typography.fontFamilyName', 'typography.fontSizePx', 'typography.fontWeight', 'typography.letterSpacingPx',
+  'typography.fontFamilyName', 'typography.fontSizePx', 'scale', 'typography.fontWeight', 'typography.letterSpacingPx',
   'typography.isBold', 'typography.isItalic', 'typography.fallbackFamilyNames',
+  'horizontalAlignment', 'verticalCenterRatio',
 ];
 const ADVANCED = new Set(['shadow', 'glow', 'wipe']);
 const GROUP_ICONS: Record<string, IconName> = {
@@ -107,7 +108,13 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
   scale: '缩放',
 };
 
-export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial }: { client?: MakoClient; performers?: readonly PerformerDto[] | undefined; store: AppearanceStore; onOpenMaterial: () => void }) {
+export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial, linked }: {
+  client?: MakoClient;
+  performers?: readonly PerformerDto[] | undefined;
+  store: AppearanceStore;
+  onOpenMaterial: () => void;
+  linked?: LinkedStylePanel | undefined;
+}) {
   const { layout } = useSkin();
   const groupStyle = layout.inspector?.groupStyle ?? 'list';
   const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
@@ -125,16 +132,56 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   const visibleCommon = commonGroups.filter(group => !onlyLocal || groupSummary(group, selection).count);
   const expandedAdvanced = onlyLocal || advancedOpen;
   const fieldsKey = styles.dataKey ?? styles.key;
+  const renderFields = (g: typeof groups[number]) => {
+    const properties = g.id === 'text'
+      ? [...g.properties].sort((a, b) => TEXT_ORDER.indexOf(a) - TEXT_ORDER.indexOf(b))
+      : g.id === 'fill' && !linked ? [...g.properties].reverse() : g.properties;
+    const pairSwitches = groupStyle !== 'table' && g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
+      && (!onlyLocal || (selection.local.has('typography.isBold') && selection.local.has('typography.isItalic')));
+    const visible = properties.filter(p => {
+      if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
+      const paired = SHADOW_GRADIENT_OF[p];
+      return !onlyLocal || selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
+    });
+    const position: Path[] = linked && g.id === 'text' ? visible.filter(p => p === 'horizontalAlignment' || p === 'verticalCenterRatio') : [];
+    const field = (path: Path) => <PropertyField key={path} path={path} styles={styles} store={store}
+      label={linked && path === 'scale' ? '样式缩放' : undefined} onOpenMaterial={onOpenMaterial} />;
+    return (
+      <div className={cls('basic-fields', pairSwitches && 'paired-switches')} key={fieldsKey}>
+        {visible.filter(p => !position.includes(p)).map(field)}
+        {position.length > 0 && <div className="linked-subheading">排版</div>}
+        {position.map(field)}
+        {g.id === 'text' && !onlyLocal && !g.properties.some(p => selection.mixed.has(p)) && (
+          <FontCheck typography={selection.first.typography} />
+        )}
+      </div>
+    );
+  };
+  if (linked) {
+    const { active, groups, select } = linked;
+    const local = active.properties.filter(path => selection.local.has(path));
+    return <ExpressionFieldsProvider client={client} performers={performers}>
+      <div className="basic-style linked-style" data-groups={groupStyle}>
+        <div className="basic-toolbar">
+          <span className="basic-group-title">{String(groups.indexOf(active) + 1).padStart(2, '0')}　{active.label}</span>
+          <Select className="linked-fallback" label="参数选择" size="sm" labelPlacement="none" value={active.id}
+            options={groups.map(g => ({ value: g.id, label: g.label }))} onChange={select} />
+          <Switch label="只看已覆写" checked={onlyLocal} onChange={setOnlyLocal} />
+          <Button variant="text" size="sm" isDisabled={!local.length || !store.canRestoreStyles}
+            onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreStyles(local); }}>
+            重置本组
+          </Button>
+        </div>
+        {onlyLocal && !local.length ? <Note className="appearance-pane-note">本组没有已覆写的样式属性。</Note>
+          : <section className="basic-group open" aria-label={active.label} key={active.id}>{renderFields(active)}</section>}
+      </div>
+    </ExpressionFieldsProvider>;
+  }
   const renderGroup = (g: typeof groups[number]) => {
     const { text, count } = groupSummary(g, selection);
     if (onlyLocal && !count) return null;
     const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved) : [];
     const expanded = open.includes(g.id);
-    const properties = g.id === 'text'
-      ? [...g.properties].sort((a, b) => TEXT_ORDER.indexOf(a) - TEXT_ORDER.indexOf(b))
-      : g.id === 'fill' ? [...g.properties].reverse() : g.properties;
-    const pairSwitches = groupStyle !== 'table' && g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
-      && (!onlyLocal || (selection.local.has('typography.isBold') && selection.local.has('typography.isItalic')));
     return (
       <section className={cls('basic-group', expanded && 'open')} key={g.id}>
         <button
@@ -151,20 +198,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
             : <>{swatches.map((s, i) => <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} /></span>)} {text}</>}</span>
           {count > 0 && <span className="basic-count" aria-label={`${count} 项已覆写`}>{count}</span>}
         </button>
-        {expanded && (
-          <div className={cls('basic-fields', pairSwitches && 'paired-switches')} key={fieldsKey}>
-            {properties.filter(p => {
-              if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
-              const paired = SHADOW_GRADIENT_OF[p];
-              return !onlyLocal || selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
-            }).map(p => (
-              <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
-            ))}
-            {g.id === 'text' && !onlyLocal && !g.properties.some(p => selection.mixed.has(p)) && (
-              <FontCheck typography={selection.first.typography} />
-            )}
-          </div>
-        )}
+        {expanded && renderFields(g)}
       </section>
     );
   };
@@ -207,14 +241,14 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   );
 }
 
-function PropertyField({ path, styles, store, onOpenMaterial }: {
-  path: Path; styles: SelectionStyleState; store: AppearanceStore; onOpenMaterial: () => void;
+function PropertyField({ path, styles, store, onOpenMaterial, label }: {
+  path: Path; styles: SelectionStyleState; store: AppearanceStore; onOpenMaterial: () => void; label?: string | undefined;
 }) {
   const selection = styles.selection!;
   const scrub = useSkin().layout.inspector?.numberControl === 'scrub';
   const [pkgReplaceOpen, setPkgReplaceOpen] = useState(false);
   const fullLabel = STYLE_PROPERTY_TEXT[path];
-  const displayLabel = SHORT_LABEL[path] ?? fullLabel;
+  const displayLabel = label ?? SHORT_LABEL[path] ?? fullLabel;
   const pairedGradient = SHADOW_GRADIENT_OF[path];
   const value = selection.leafSamples.has(path) ? selection.leafSamples.get(path) : propertyValue(selection.first, path);
   const gradientValue = pairedGradient

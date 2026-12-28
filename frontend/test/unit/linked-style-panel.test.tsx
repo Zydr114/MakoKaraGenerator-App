@@ -1,0 +1,144 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppearancePage } from '../../src/editor/appearance/AppearancePage';
+import { groupsForTarget, linkedStyleGroups } from '../../src/editor/appearance/appearance-style';
+import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';
+import { TemplateThumbnails } from '../../src/editor/library/template-thumbnails';
+import { lineTarget, PROJECT_TARGET, tokenTarget } from '../../src/editor/model/appearance-targets';
+import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, DEFAULT_STROKE } from '../../src/editor/model/template-groups';
+import { OrchestrationStore } from '../../src/editor/orchestration/orchestration-store';
+import type { EditorSession } from '../../src/editor/session/editor-session';
+import { SkinContext } from '../../src/editor/theme/SkinProvider';
+import { skinLayout } from '../../src/editor/theme/skin';
+import type { StyleChange } from '../../src/protocol';
+import { fakeSession, LINES, resolvedResponse, STYLE } from '../support/appearance';
+
+let host: HTMLDivElement;
+let root: Root;
+const cleanups: (() => void)[] = [];
+const get = (query: string) => host.querySelector<HTMLElement>(query)!;
+const pick = async (id: string) => act(async () => get('.lever-option input[value="' + id + '"]').click());
+const quick = () => [...host.querySelectorAll<HTMLElement>('[data-quick]')].map(n => n.dataset.quick);
+const enter = async (path: string, value: string) => {
+  const input = host.querySelector<HTMLInputElement>('[data-quick="' + path + '"] .quick-dial input')!;
+  await act(async () => {
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => input.blur());
+};
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  cleanups.splice(0).forEach(dispose => dispose());
+  host.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function mount(style = STYLE, local: StyleChange[] = []) {
+  const { client, session, store, commands } = fakeSession({
+    supports: feature => feature.endsWith('style.read'),
+    projects: {
+      resolvedStyle: async (_, rev) => resolvedResponse(style, rev),
+      style: async (projectSessionId, target, projectRevision) => ({
+        projectSessionId, target, projectRevision, staticHierarchy: style, baseline: STYLE, local,
+        hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1',
+      }),
+    },
+  });
+  const editor = session as unknown as EditorSession;
+  const orchestration = new OrchestrationStore(client, editor);
+  const library = new TemplateLibraryStore(client);
+  const thumbnails = new TemplateThumbnails(client);
+  vi.spyOn(library, 'load').mockResolvedValue(undefined);
+  cleanups.push(() => store.dispose(), () => orchestration.dispose());
+  // 使用另一皮肤的 ID 验证联动完全取决于布局声明。
+  await act(async () => root.render(<SkinContext value={{ id: 'md3', layout: skinLayout('synth') }}>
+    <AppearancePage session={editor} store={store} orchestration={orchestration} library={library}
+      thumbnails={thumbnails} audio={null} returnTrial={null} onReturnTrialDone={vi.fn()}
+      onUndo={vi.fn()} onRedo={vi.fn()} onSave={vi.fn()} onEditCopy={vi.fn()} />
+  </SkinContext>));
+  return { store, commands };
+}
+
+describe('联动外观面板', () => {
+  it.each(['project', 'branch', 'line', 'token', 'node', 'clip'] as const)('%s 的全部合法属性各出现一次', kind => {
+    const paths = linkedStyleGroups(kind).flatMap(g => g.properties);
+    expect(paths.toSorted()).toEqual(groupsForTarget(kind).flatMap(g => g.properties).toSorted());
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+
+  it('七档只展示当前组，拨杆不写入工程，位置保留在右栏，材质页也能拨回基础样式', async () => {
+    const style = structuredClone(STYLE);
+    style.unsung.glow = DEFAULT_GLOW;
+    style.unsung.shadow = DEFAULT_SHADOW;
+    style.unsung.strokes = [DEFAULT_STROKE];
+    style.wipe.highlight = DEFAULT_HIGHLIGHT;
+    const { commands } = await mount(style);
+    const inspector = get('.appearance-inspector');
+    expect(get('.quick-toggle')).toBeNull();
+    expect(quick()).toEqual(['typography.fontSizePx', 'typography.fontWeight', 'scale']);
+    for (const path of ['horizontalAlignment', 'verticalCenterRatio']) expect(get('[data-property="' + path + '"]')).toBeTruthy();
+    for (const group of linkedStyleGroups('project')) {
+      await pick(group.id);
+      expect(get('.appearance-inspector')).toBe(inspector);
+      expect(host.querySelectorAll('.basic-group')).toHaveLength(1);
+      expect(get('.basic-group').getAttribute('aria-label')).toBe(group.label);
+      expect(quick().length).toBeGreaterThan(0);
+      for (const node of host.querySelectorAll<HTMLElement>('[data-property], [data-quick]')) {
+        expect(group.properties).toContain(node.dataset.property ?? node.dataset.quick);
+      }
+    }
+    const material = [...host.querySelectorAll<HTMLElement>('[role=tab]')].find(t => t.textContent === '材质参数')!;
+    await act(async () => material.click());
+    expect(get('.linked-style')).toBeNull();
+    expect(quick()).toEqual([]);
+    await pick('fill');
+    expect(get('.basic-group').getAttribute('aria-label')).toBe('填充');
+    expect(commands).toEqual([]);
+  });
+
+  it('样式缩放按百分数输入，文本单元临时回退填充，切回后恢复文字组', async () => {
+    const { store, commands } = await mount();
+    await enter('scale', '123.5');
+    expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{ property: 'scale', value: 1.235 }] }]);
+    await act(async () => store.setTargets([tokenTarget(LINES[0]!, 'l1-t0')]));
+    expect(get('.lever-option input[value=text]')).toBeNull();
+    expect(quick()).toEqual(['sung.fill', 'unsung.fill', 'opacity']);
+    await act(async () => store.setTargets([lineTarget(LINES[0]!)]));
+    expect(get('.basic-group').getAttribute('aria-label')).toBe('文字');
+  });
+
+  it('仅编辑第一层描边宽度，保留其余层和材质', async () => {
+    const style = structuredClone(STYLE);
+    style.unsung.strokes = [DEFAULT_STROKE, { ...DEFAULT_STROKE, widthPx: 8 }];
+    const { commands } = await mount(style);
+    await pick('strokes');
+    await enter('unsung.strokes', '2.25');
+    expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{
+      property: 'unsung.strokes', value: [{ ...DEFAULT_STROKE, widthPx: 2.25 }, style.unsung.strokes[1]],
+    }] }]);
+  });
+
+  it('重置本组只恢复组内已覆写项，关闭的辉光须显式开启', async () => {
+    const { commands } = await mount(STYLE, [
+      { property: 'scale', value: 1 }, { property: 'opacity', value: 1 },
+    ]);
+    await act(async () => get('.linked-style .basic-toolbar button.btn').click());
+    expect(commands).toEqual([{ type: 'styles.restore', targets: [PROJECT_TARGET], properties: ['scale'] }]);
+    await pick('glow');
+    expect(get('.quick-dial')).toBeNull();
+    await act(async () => get('[data-quick="unsung.glow"] button').click());
+    expect(commands[1]).toEqual({ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{ property: 'unsung.glow', value: DEFAULT_GLOW }] });
+  });
+});

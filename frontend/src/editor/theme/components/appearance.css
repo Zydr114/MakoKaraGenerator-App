@@ -551,3 +551,6 @@ button.source-row:focus-visible {
   background: var(--surface-low);
   border-radius: var(--radius-panel-inset);
 }
+.linked-style .basic-group-title { box-shadow: inset 3px 0 var(--accent); }
+.linked-subheading { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.linked-subheading::after { background: var(--line); }

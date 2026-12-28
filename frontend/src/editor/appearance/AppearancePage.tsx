@@ -34,6 +34,8 @@ import { AppearanceScope, LocateSelectedLines } from './AppearanceScope';
 import { FillPreview, useFillPreview } from './fill-preview';
 import { BasicStyleTab } from './BasicStyleTab';
 import { QuickStylePanel } from './QuickStylePanel';
+import { linkedStyleGroups, type LinkedStylePanel } from './appearance-style';
+import { useLinkedQuickPanel } from '../theme/SkinProvider';
 import { TemplateCopyDialog, type CopyOrigin } from './TemplateCopyDialog';
 import { SaveAppearanceTemplate } from './SaveAppearanceTemplate';
 import { sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../model/style-sources';
@@ -63,6 +65,7 @@ import { TemplatePicker, type TemplateChoice } from './TemplatePicker';
 import '../theme/appearance.css';
 
 const PRESETS_WARNING = '预览暂不支持模板分配，工程中有分配时预览会失败。';
+type InspectorTab = 'basic' | 'material' | 'effect';
 
 /** 在样式库中编辑副本（W7 设计 §2.7）：复制好之后跳到样式库，带上回来时要恢复的目标。 */
 export interface EditCopyRequest {
@@ -104,6 +107,22 @@ export function AppearancePage(props: {
   const { session, store, audio, library } = props;
   const state = useObservable(session.state$);
   const view = useObservable(store.state$);
+  const [tab, setTab] = useState<InspectorTab>('basic');
+  const [groupId, setGroupId] = useState('text');
+  const inspector = useRef<HTMLDivElement>(null);
+  const kind = view.targets[0]?.kind;
+  const linked = useLinkedQuickPanel('appearance');
+  const groups = useMemo(() => linked && kind ? linkedStyleGroups(kind) : [], [linked, kind]);
+  // 文本单元没有文字组，临时显示填充，不覆盖切回整句时的选择。
+  const active = groups.find(g => g.id === groupId) ?? groups[0];
+  const panel: LinkedStylePanel | undefined = active && {
+    groups, active,
+    select: id => {
+      setGroupId(id);
+      setTab('basic');
+      if (inspector.current) inspector.current.scrollTop = 0;
+    },
+  };
   const libraries = useObservable(library.state$);
   const orchestration = useObservable(props.orchestration.state$);
   const model = orchestration.model;
@@ -274,10 +293,14 @@ export function AppearancePage(props: {
       right={{
         label: '外观检查器',
         quickPanel: !view.reselect && view.styles?.selection && !view.styles.evaluationFailures?.length
-          && view.styles.status !== 'error' && view.styles.status !== 'limited' ? <QuickStylePanel store={store} /> : null,
+          && view.styles.status !== 'error' && view.styles.status !== 'limited'
+          ? <QuickStylePanel store={store} linked={panel} tab={tab} /> : null,
         content: (
-          <FillPreview value={fill.context}><div className="appearance-inspector">
+          <FillPreview value={fill.context}><div ref={inspector} className="appearance-inspector">
             <Inspector
+              linked={panel}
+              tab={tab}
+              setTab={setTab}
               audio={audio}
               state={state}
               branches={branches}
@@ -794,6 +817,9 @@ function inspectorHead(targets: readonly AppearanceTarget[], state: EditorState,
 }
 
 function Inspector(props: {
+  linked: LinkedStylePanel | undefined;
+  tab: InspectorTab;
+  setTab: (tab: InspectorTab) => void;
   audio: AudioController | null;
   state: EditorState;
   branches: readonly LyricBranchSummary[];
@@ -818,7 +844,7 @@ function Inspector(props: {
   const { state, view, model } = props;
   const targets = view.targets;
   const first = targets[0];
-  const [tab, setTab] = useState<'basic' | 'material' | 'effect'>('basic');
+  const { tab, setTab, linked } = props;
   const index = view.applications?.index;
   const direct = index ? applicationsOn(index, targets) : [];
   const node = first?.kind === 'node' && targets.length === 1 ? model?.byId.get(first.nodeId) : undefined;
@@ -897,7 +923,8 @@ function Inspector(props: {
       <Tabs label="外观属性" value={tab} options={tabOptions} onChange={setTab} className="appearance-tabs">
         {page => page === 'basic' ? (
           <div className="appearance-tab-body">
-            <BasicStyleTab client={props.store.client} performers={state.performers} store={props.store} onOpenMaterial={() => setTab('material')} />
+            <BasicStyleTab client={props.store.client} performers={state.performers} store={props.store} linked={linked}
+              onOpenMaterial={() => setTab('material')} />
             <StyleSources view={view}
               context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
               canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />

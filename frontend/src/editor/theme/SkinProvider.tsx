@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { DEFAULT_SKIN, skinLayout, type SkinId } from './skin';
 import { themeStore } from './theme-store';
-import type { SkinLayout } from './layout';
+import { workspaceLayout, type LayoutPage, type SkinLayout } from './layout';
 
 export const SkinContext = createContext<{ id: SkinId; layout: SkinLayout }>({
   id: DEFAULT_SKIN, layout: skinLayout(DEFAULT_SKIN),
@@ -17,4 +17,9 @@ export function SkinProvider({ children }: { children: ReactNode }) {
 
 export function useSkin() {
   return useContext(SkinContext);
+}
+
+/** 页面只需要知道是否共用当前参数组，具体皮肤和断点由布局层决定。 */
+export function useLinkedQuickPanel(page: LayoutPage) {
+  return workspaceLayout(useSkin().layout, page).quickPanel === 'linked';
 }

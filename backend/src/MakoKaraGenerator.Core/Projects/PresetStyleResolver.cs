@@ -183,6 +183,16 @@ public sealed class PresetStyleResolver
         return Complete(layers, null);
     }
 
+    /// <summary>预览新建字幕，先解析工程和可继承的祖先层，再投影拟应用的模板属性。</summary>
+    public PresetStyleResolution ResolveTextBlockPreset(StyleTemplate template, IReadOnlyList<string>? ancestors = null)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        var layers = TargetLayers(null, ancestors, null, includeSelf: false, textBlock: true);
+        layers.Overlay(StyleBatchEditor.CopyProperties(LyricStyleOverride.Empty, template.Style, template.Properties),
+            $"templates.{template.Id}.style");
+        return Complete(layers, null);
+    }
+
     /// <summary>从已解析的块或行继续应用下一级覆写，复用没有修改的父结果及来源。</summary>
     public PresetStyleResolution ResolveTextBlockChild(PresetStyleResolution parent, string nodeId, TextBlockRow row, TextBlockSpan? span = null)
     {

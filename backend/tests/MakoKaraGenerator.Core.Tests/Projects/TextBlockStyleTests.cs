@@ -38,7 +38,9 @@ public sealed class TextBlockStyleTests
         project = Apply(project, TextBlockPresets.Create("corner", 1080), Target);
         string[] path = ["stack", "block"];
         var resolver = Resolver(project);
-        Assert.Equal(32, resolver.ResolveTextBlock(path, includeNodeOverride: false).Style.FontSizePx);
+        var preview = resolver.ResolveTextBlockPreset(TextBlockPresets.Create("corner", 1080), ["stack"]);
+        Assert.Equal(32, preview.Style.FontSizePx);
+        Assert.Equal(resolver.ResolveTextBlock(path, includeNodeOverride: false).Style, preview.Style);
         var resolved = resolver.ResolveTextBlock(path, row);
         Assert.Equal(23, resolved.Style.FontSizePx);
         Assert.True(resolved.Style.IsItalic);

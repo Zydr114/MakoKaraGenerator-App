@@ -4,7 +4,7 @@ import {
   type StyleMaterial, type StyleColorExpressionPath, type StyleGlow, type StyleWipeHighlight, type StyleShadow, type StyleTarget, type TemplateKind, type TemplateEffectRecipe, type FullTemplateDefinition,
   type ProjectResolvedStyleResponse, type EffectPackageReference, type ProjectPresetRecipe,
 } from '../../protocol';
-import type { AppearanceTarget } from '../model/appearance-targets';
+import { supportsTextBlockProperty, type AppearanceTarget } from '../model/appearance-targets';
 import { styleMaterials, referenceKey } from '../model/full-template';
 import { deepEqual } from '../model/json-text';
 import { materialCss, materialText, followValue } from '../model/style-text';
@@ -53,7 +53,7 @@ type StylePanelKind = StyleTarget['kind'] | 'textBlock';
 export function groupsForTarget(kind: StylePanelKind): BasicGroup[] {
   if (kind !== 'token' && kind !== 'textBlock') return BASIC_GROUPS;
   const allowed = (p: StylePropertyPath) => kind === 'token' ? TOKEN_TEMPLATE_PROPERTIES.includes(p)
-    : p.startsWith('typography.') || p.startsWith('unsung.') || p === 'opacity';
+    : supportsTextBlockProperty(p);
   return BASIC_GROUPS.map(g => ({ ...g, properties: g.properties.filter(allowed), summary: g.summary.filter(allowed) }))
     .filter(g => g.properties.length > 0);
 }

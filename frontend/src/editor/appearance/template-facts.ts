@@ -17,6 +17,7 @@ export class TemplateFacts {
   /** 每读到或失败一项加一，界面据此重新取值。 */
   readonly version$ = new ObservableValue(0);
   private readonly targets = new Map<string, Fact<Names>>();
+  private readonly lyricRecipes = new Set<string>();
   private readonly inputs = new Map<string, Fact<Names>>();
   private readonly pending = new Map<string, Promise<Names>>();
   /** 每次作废加一；作废前发出的请求回来后不写缓存。 */
@@ -33,6 +34,11 @@ export class TemplateFacts {
   branchInputs(libraryId: TemplateLibraryId, libraryRevision: string, summary: TemplateSummary): Fact<Names> {
     if (!summary.hasEffectRecipes) return NONE;
     return this.peek(this.inputs, 'inputs', libraryId, libraryRevision, summary, () => this.readInputs(libraryId, libraryRevision, summary));
+  }
+
+  /** 选中时复用来源输入的详情读取。只标记明确依赖行或字的配方，其余能力交给后端判断。 */
+  hasLyricRecipes(libraryId: TemplateLibraryId, summary: TemplateSummary): boolean {
+    return this.lyricRecipes.has(keyOf(libraryId, summary));
   }
 
   /** 等读到来源输入名（“更新”分配前用）；读失败时抛出。 */
@@ -54,6 +60,7 @@ export class TemplateFacts {
     this.epoch++;
     this.targets.clear();
     this.inputs.clear();
+    this.lyricRecipes.clear();
     this.pending.clear();
     this.bump();
   }
@@ -104,7 +111,11 @@ export class TemplateFacts {
   }
 
   private async readInputs(libraryId: TemplateLibraryId, libraryRevision: string, summary: TemplateSummary): Promise<Names> {
+    const epoch = this.epoch;
     const detail = await this.client.templates.fullDetail(libraryId, summary.templateId, libraryRevision);
+    if (epoch === this.epoch && detail.definition.effectRecipes.some(recipe => recipe.target === 'line' || recipe.target === 'tokenFamily')) {
+      this.lyricRecipes.add(keyOf(libraryId, summary));
+    }
     return branchInputNames(detail.definition);
   }
 

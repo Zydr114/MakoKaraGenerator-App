@@ -248,6 +248,11 @@ describe('外观应用', () => {
     expect(applicability(effect, 'line')).toBeUndefined();
     expect(applicability(effect, 'token')).toBeUndefined();
     const lineKeys = ['line', 'project', 'branch', 'clip', 'group', 'mark'];
+    expect(applicability(effect, 'textBlock', lineKeys)).toBeUndefined();
+    expect(applicability(effect, 'textBlock', ['line'])).toContain('不支持编排节点');
+    expect(applicability(token, 'textBlock', lineKeys)).toContain('只能用于文本单元');
+    expect(applicability({ ...TEMPLATE, properties: ['wipe.featherRatio', 'sung.fill'] }, 'textBlock', lineKeys)).toContain('没有可用于文本块');
+    expect(applicability({ ...TEMPLATE, properties: ['unsung.shadow.blurRadiusPx', 'sung.fill'] }, 'textBlock', lineKeys)).toBeUndefined();
     expect(applicability(effect, 'token', lineKeys)).toBe('含作用于整行的效果，不能用于文本单元');
     expect(applicability(effect, 'token', [...lineKeys, 'token'])).toBeUndefined();
     expect(applicability(TEMPLATE, 'token', lineKeys)).toBe('含文本单元不能用的属性：字号');

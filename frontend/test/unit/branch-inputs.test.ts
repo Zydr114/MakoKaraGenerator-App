@@ -99,10 +99,13 @@ describe('模板事实', () => {
     expect(facts.branchInputs('personal', 'L2', a).status).toBe('loading');
     await flush();
     expect(facts.branchInputs('personal', 'L2', a)).toEqual({ status: 'ready', value: ['翻译'] });
+    expect(facts.hasLyricRecipes('personal', a)).toBe(true);
+    expect(facts.hasLyricRecipes('personal', { ...a, templateRevision: 'changed' })).toBe(false);
     expect(await facts.loadBranchInputs('personal', 'L2', a)).toEqual(['翻译']);
     expect(calls).toHaveLength(3);
 
     facts.forget();
+    expect(facts.hasLyricRecipes('personal', a)).toBe(false);
     expect(await facts.loadBranchInputs('personal', 'L3', a)).toEqual(['翻译']);
     expect(calls.at(-1)).toBe('detail a L3');
   });

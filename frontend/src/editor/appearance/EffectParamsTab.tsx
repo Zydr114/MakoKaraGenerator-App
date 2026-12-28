@@ -183,7 +183,8 @@ function InheritedRecipes({ store, app, revision, sourceName, target, stale, occ
   onSource: () => void; onCopy: () => Promise<void>;
 }) {
   const { data, error, retry, fresh } = useRecipes({ store, app, revision });
-  const reason = data && !occupied ? effectForkBlock(target, app, data.recipes) : undefined;
+  const textBlock = target.kind === 'node' && !!store.orchestrationModel?.byId.get(target.nodeId)?.textBlock;
+  const reason = data && !occupied ? effectForkBlock(target, app, data.recipes, textBlock) : undefined;
   const enabledCount = data?.recipes.filter(recipe => recipe.effectiveEnabled).length;
   const status = !app.enabled ? '模板已停用' : fresh && data ? `${enabledCount}/${data.recipes.length} 已启用` : '模板已启用';
   return (

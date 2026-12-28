@@ -364,7 +364,8 @@ export function AppearancePage(props: {
       <TemplatePicker
         open={picking && !lostTarget}
         initialChoice={pickInitial}
-        targetKind={sampleKeyOf(view.targets[0])}
+        targetKind={sampleKeyOf(view.targets[0], model)}
+        applyError={() => session.state.notice?.message}
         nodeScope={kind === 'node' && selected?.kind === 'node' ? selected.includeDescendants : undefined}
         onNodeScope={value => store.setIncludeDescendants(value)}
         countText={targetCountText(view.targets, model)}

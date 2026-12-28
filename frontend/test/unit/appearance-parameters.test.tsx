@@ -98,6 +98,7 @@ describe('外观材质参数', () => {
     const follow = packageMaterialSlots({ ...style, sung: STYLE.sung });
     expect(follow.sungFollows).toBe(true);
     expect(follow.slots.map(s => s.property)).toEqual(['unsung.fill', 'unsung.strokes']);
+    expect(packageMaterialSlots(style, true)).toEqual({ slots: [slots[0], slots[2]], sungFollows: false });
     expect(packageMaterialSlots(STYLE)).toEqual({ slots: [], sungFollows: false });
   });
 

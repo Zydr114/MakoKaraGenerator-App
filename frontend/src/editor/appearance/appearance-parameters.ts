@@ -1,6 +1,6 @@
 import { TOKEN_TEMPLATE_PROPERTIES, type PresetApplication, type ProjectPresetRecipe } from '../../protocol';
 import type { CanonicalStyle, EffectPackageSchema, PackageMaterial, ProjectResolvedStyleResponse, ResolvedStyleContext, StyleChange, StyleMaterial } from '../../protocol';
-import { PROJECT_TARGET, targetKey, type AppearanceTarget } from '../model/appearance-targets';
+import { LYRIC_RECIPE_BLOCK, PROJECT_TARGET, targetKey, type AppearanceTarget } from '../model/appearance-targets';
 import { parseObjectEntries, sameJsonValue } from '../model/json-text';
 import type { ApplicationIndex } from '../model/preset-applications';
 
@@ -86,7 +86,8 @@ export function recipeState(app: PresetApplication, recipe: ProjectPresetRecipe)
 }
 
 /** 复制的是完整分配。仅阻止从快照即可确定的不兼容，实际绑定成员仍由后端验证。 */
-export function effectForkBlock(target: AppearanceTarget, app: PresetApplication, recipes: ProjectPresetRecipe[]) {
+export function effectForkBlock(target: AppearanceTarget, app: PresetApplication, recipes: ProjectPresetRecipe[], textBlock = false) {
+  if (textBlock && recipes.some(recipe => recipe.target === 'line' || recipe.target === 'tokenFamily')) return LYRIC_RECIPE_BLOCK;
   if (target.kind !== 'token') return;
   if (recipes.some(recipe => recipe.target === 'line')) return '包含整行效果，不能复制到单个字词。';
   if (app.snapshot.properties.some(property => !TOKEN_TEMPLATE_PROPERTIES.includes(property))) {

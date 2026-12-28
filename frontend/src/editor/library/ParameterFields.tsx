@@ -120,15 +120,21 @@ function exactNumber(raw: string | undefined) {
 
 function parameterAdjustment(p: EffectPackageParameter, raw: string, rack: boolean) {
   if (p.type !== 'integer' && p.type !== 'number' && !(rack && p.type === 'duration')) return;
-  const min = exactNumber(p.minimumJson);
-  const max = exactNumber(p.maximumJson);
-  const value = exactNumber(raw);
-  if (!(max > min && value >= min && value <= max)) return;
+  if (p.minimumJson == null || p.maximumJson == null || !isJsonNumber(raw)) return;
+  const number = rack ? exactNumber : Number;
+  const min = number(p.minimumJson);
+  const max = number(p.maximumJson);
+  const value = number(raw);
+  if (!Number.isFinite(min) || !Number.isFinite(max) || !(max > min)) return;
   const integer = p.type !== 'number';
+  const step = integer ? 1 : (max - min) / 100;
+  // 常规滑块保留越界草稿，滑块停在最近端点，允许拖回有效范围。
+  if (!rack) return { min, max, value: Math.min(max, Math.max(min, value)), step, dial: false };
+  if (!(value >= min && value <= max)) return;
   if (integer && ![min, max, value, max - min].every(Number.isSafeInteger)) return;
   // 连续推子的读写最多保留四位小数，更精细的范围交给原文输入。
-  if (!integer && ((max - min) / 100 < 0.0001 || round(min) !== min || round(max) !== max)) return;
-  return { min, max, value, step: integer ? 1 : (max - min) / 100, dial: rack && integer };
+  if (!integer && (step < 0.0001 || round(min) !== min || round(max) !== max || round(value) !== value)) return;
+  return { min, max, value, step, dial: integer };
 }
 
 function ParameterControl(props: {
@@ -160,14 +166,15 @@ function ParameterControl(props: {
       } : undefined;
       // 保持原文输入框在相同的 React 位置，切换旋钮、推子或纯输入时保留草稿和焦点。
       const Control = adjustment?.dial ? DialField : SliderField;
-      const format = (v: number) => duration ? microsToMillis(String(v)) : String(integer ? v : round(v));
+      const serialize = (v: number) => String(duration || integer ? Math.round(v) : round(v));
+      const format = (v: number) => duration ? microsToMillis(serialize(v)) : serialize(v);
       return (
         <>
           {adjustment && <Control
             label={label} hideLabel
             value={adjustment.value} min={adjustment.min} max={adjustment.max} step={adjustment.step}
             format={v => unit ? `${format(v)} ${unit}` : format(v)}
-            onCommit={v => props.onCommit(String(duration || integer ? v : round(v)))}
+            onCommit={v => props.onCommit(serialize(v))}
             disabled={disabled}
           />}
           <CommitField

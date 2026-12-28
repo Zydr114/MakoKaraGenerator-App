@@ -50,6 +50,23 @@ async function type(input: HTMLInputElement, text: string) {
 }
 
 describe('主题检查器排布', () => {
+  it('常规滑块允许从越界草稿调回，机架保留越界和高精度输入原文', async () => {
+    const schema = { ...pkg, parameters: [{ ...pkg.parameters[0]!, type: 'number' as const, minimumJson: '0', maximumJson: '1' }] };
+    const onChange = vi.fn();
+    for (const raw of ['2', '0.12345']) {
+      const content = <ParameterFields pkg={schema} exportId="fill" parametersJson={`{"size":${raw}}`} issues={[]} disabled={false} onChange={onChange} />;
+      await render(content);
+      expect(container.querySelector('.slider-field')).toBeTruthy();
+      const input = container.querySelector<HTMLInputElement>('.param-number input')!;
+      expect(input.value).toBe(raw);
+      await render(content, { parameterControls: 'rack' });
+      expect(container.querySelector('.slider-field')).toBeNull();
+      expect(container.querySelector('.param-number input')).toBe(input);
+      expect(input.value).toBe(raw);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('参数机架按类型显示旋钮、推子和原文输入，时长以微秒提交，切换布局不丢草稿', async () => {
     const parameters: EffectPackageSchema['parameters'] = [
       { id: 'count', label: '数量', type: 'integer', defaultValueJson: '2', minimumJson: '1', maximumJson: '8', options: [] },

@@ -143,6 +143,62 @@ public sealed class TextBlockMaterialTests
     }
 
     [Fact]
+    public async Task 透明帧的替换材质与多圈描边通过组图后仍按实际覆盖擦除下层()
+    {
+        var package = MixedEffectPackageFixture.Contents(pure: true,
+            fallback: new JsonObject { ["kind"] = "solid", ["color"] = "#FFFFFFFF" },
+            shaderSource: "uniform float amount; uniform shader original; half4 main(float2 p) { return original.eval(p) * half(amount); }",
+            graphChange: graph =>
+            {
+                graph["inputs"]!.AsArray().Add(EffectPackageGraphFixture.Input("region", "TargetRegionCoverage", "coverage"));
+                graph["composite"] = new JsonObject { ["mode"] = "replaceCoveredBackdrop", ["coverage"] = "input:region" };
+            });
+        var ink = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink",
+            EffectParameterOverrides.Parse("""{"amount":0.25}"""));
+        var graph = V2GroupGraphPackageFixture.Package(true);
+        var instance = V2GroupGraphPackageFixture.Instance(graph, true, amount: 1,
+            binding: new(ProjectEffectBindingKind.Node, "credit"));
+        var project = Project.Create("替换材质", new() { CanvasWidth = 640, CanvasHeight = 360, OutputDurationUs = 5_000_000 });
+        var tree = project.LyricPresentation;
+        SceneContainerDefinition Block(string id, MaterialSpec fill) => new()
+        {
+            Id = id,
+            StyleOverride = new()
+            {
+                FontSizePx = 80, UnsungFill = new FillSpecOverride { Material = fill },
+                UnsungStrokes = [new() { Material = fill, WidthPx = 5 }, StrokeSpec.Create(RgbaColor.White, 3)],
+            },
+            TextBlock = new()
+            {
+                Timing = new() { Mode = TextBlockTimeMode.FullDuration },
+                Rows = [new() { Id = "title", Spans = [new() { Id = "value", Text = "HHH" }] }],
+            },
+        };
+        project = project with
+        {
+            Effects = new([package, graph], [instance]),
+            LyricPresentation = tree with { Nodes = [.. tree.Nodes, Block("base", new MaterialSpec.Solid(RgbaColor.White)), Block("credit", ink)] },
+        };
+        var snapshot = ProjectSnapshot.FromProject(project);
+        var compiled = await SourceMaterialRuntimeTests.Compile(project);
+        Assert.True(compiled.Succeeded);
+        await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
+        var frame = await session.PrepareAsync(500_000, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
+        using var native = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(package));
+        using var tint = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(graph));
+        var canvas = new GraphRect(0, 0, 640, 360);
+        using var resources = new SceneImageEffectResources([tint.CreateProgram(tint.Resources.GetGraph("tint"), canvas)], null,
+            [native.CreateMaterialProgram(native.Resources.GetMaterial("ink"), canvas)]);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var pipeline = new SkiaRenderPipeline(null, null, budget, resources) { TightObjectRegions = false };
+        var actual = V2GroupGraphPackageFixture.Pixels(snapshot, frame, pipeline);
+        var direct = V2GroupGraphPackageFixture.Pixels(snapshot, frame.WithImageEffects([]), pipeline);
+        Assert.True(Enumerable.Range(0, 640 * 360).Count(i => actual[i * 4 + 3] is >= 63 and <= 65) > 400);
+        SkiaTestReadback.AssertComposite(direct, actual, tolerance: 2);
+        Assert.Equal(0, budget.Usage.ActiveSurfaces);
+    }
+
+    [Fact]
     public async Task 透明渲染的背景依赖走包内回退并保留行和片段来源()
     {
         var project = ProjectWithMaterials(background: true);

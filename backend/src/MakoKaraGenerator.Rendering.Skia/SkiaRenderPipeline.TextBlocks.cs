@@ -110,25 +110,50 @@ public sealed partial class SkiaRenderPipeline
     {
         int first = paint.FirstStroke, last = paint.LastStroke(unit.Style.Unsung.Strokes.Count);
         if (last < first) return;
-        // 相邻描边圈共享抗锯齿边缘。先在透明层中相加，再整体叠到文字阴影上。
-        using var budget = last > first ? paint.Layer("BlockStrokeRings") : null;
-        int saved = last > first ? canvas.SaveLinearLayer() : -1;
-        using var plus = last > first ? new SKPaint { BlendMode = SKBlendMode.Plus } : null;
-        try
+        if (last == first)
         {
-            for (int index = last; index >= first; --index)
+            DrawRing(first, null, false);
+            return;
+        }
+
+        // 相邻描边圈共享抗锯齿边缘。先在透明层中相加，再整体叠到文字阴影上。
+        bool replace = false;
+        for (int i = first; i <= last; ++i)
+            if (unit.Run.Resolution.MaterialReference(LyricStyleProperty.UnsungStrokes, i) is { } source
+                && materials.Programs[source].Program.Graph.Plan.Definition.Composite == GraphCompositeMode.ReplaceCoveredBackdrop)
+                replace = true;
+        using var plus = new SKPaint { BlendMode = SKBlendMode.Plus };
+        if (replace && materials.Context?.ErasureOnly != true)
+        {
+            // 整组描边的擦除量也是相加，不能让某一层的擦除操作抹去已画的相邻圈。
+            using var erase = new SKPaint { BlendMode = SKBlendMode.DstOut };
+            DrawRings(erase, true);
+            DrawRings(plus, false);
+        }
+        else DrawRings(null, false);
+
+        void DrawRings(SKPaint? blend, bool erase)
+        {
+            using var budget = paint.Layer("BlockStrokeRings");
+            int saved = canvas.SaveLinearLayer(blend);
+            try
             {
-                if (unit.Run.Resolution.MaterialReference(LyricStyleProperty.UnsungStrokes, index) is { } material)
-                    DrawBlockMaterial(canvas, request, unit, paint, materials, material, plus?.BlendMode ?? SKBlendMode.SrcOver);
-                else
-                {
-                    using var layerBudget = plus is null ? null : paint.Layer("BlockStrokeRing");
-                    int layer = plus is null ? -1 : canvas.SaveLinearLayer(plus);
-                    try { PaintBlockUnit(canvas, request, unit, paint with { Range = new(index, index) }); }
-                    finally { if (layer >= 0) canvas.RestoreToCount(layer); }
-                }
+                for (int index = last; index >= first; --index) DrawRing(index, plus, erase);
+            }
+            finally { canvas.RestoreToCount(saved); }
+        }
+
+        void DrawRing(int index, SKPaint? blend, bool erase)
+        {
+            if (unit.Run.Resolution.MaterialReference(LyricStyleProperty.UnsungStrokes, index) is { } material)
+                DrawBlockMaterial(canvas, request, unit, paint, materials, material, blend?.BlendMode ?? SKBlendMode.SrcOver, erase);
+            else
+            {
+                using var layerBudget = blend is null ? null : paint.Layer("BlockStrokeRing");
+                int layer = blend is null ? -1 : canvas.SaveLinearLayer(blend);
+                try { PaintBlockUnit(canvas, request, unit, paint with { Range = new(index, index) }); }
+                finally { if (layer >= 0) canvas.RestoreToCount(layer); }
             }
         }
-        finally { if (saved >= 0) canvas.RestoreToCount(saved); }
     }
 }

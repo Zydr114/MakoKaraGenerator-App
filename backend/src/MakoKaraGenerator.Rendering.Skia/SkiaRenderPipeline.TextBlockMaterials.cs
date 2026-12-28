@@ -63,8 +63,11 @@ public sealed partial class SkiaRenderPipeline
                     ?? throw new PreparedFrameException("MaterialResourcesRequired", "字幕材质需要当前工程固定的包程序。");
                 var target = item.Target;
                 programs.Add(reference, (new(owner, target, CaptureTarget(target), owner.Slot, material), program));
-                if (!request.TransparentBackground && program.Graph.Plan.Definition.Inputs.Any(input =>
-                    SelectedInputSource(input, material.Parameters) == GraphInputSource.BackdropBelow)) readsBelow = true;
+                var inputs = program.Graph.ActiveInputs(CompositionContext(request, program.Bounds) with
+                    { Transparent = false, Parameters = material.Parameters, Uniforms = material.Uniforms });
+                if ((!request.TransparentBackground || inputs.All(input => input.BackgroundRequirement == GraphBackgroundRequirement.None))
+                    && inputs.Any(input => SelectedInputSource(input, material.Parameters) == GraphInputSource.BackdropBelow))
+                    readsBelow = true;
             }
             catch (Exception error) when (error is not OperationCanceledException)
             { throw owner.Failure("RenderMaterials", request.TimeUs, SceneBackdropCode(error), error); }
@@ -72,7 +75,7 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private void DrawBlockMaterial(SKCanvas canvas, RenderRequest request, BlockPaintUnit unit, CapturePaint paint,
-        BlockMaterialPass materials, SourceMaterialReference reference, SKBlendMode mode)
+        BlockMaterialPass materials, SourceMaterialReference reference, SKBlendMode mode, bool eraseRing = false)
     {
         var (binding, program) = materials.Programs[reference];
         try
@@ -86,8 +89,20 @@ public sealed partial class SkiaRenderPipeline
             paint.MarkDrawn(canvas);
             if (IsReplacementResult(result))
             {
-                DrawGraphSurface(canvas, result.Coverage!, SKBlendMode.DstOut);
-                mode = SKBlendMode.Plus;
+                if (materials.Context is { } context) context.NeedsErasure = true;
+                // 覆盖与输出 alpha 可以不同。与歌词一样取二者较大值；独立部件在导出时另传此擦除量。
+                if (eraseRing || materials.Context?.ErasureOnly == true || mode != SKBlendMode.Plus)
+                {
+                    using var pair = _compositionProgram.CaptureCompositionPayload([result], materials.State.Resources,
+                        cancellationToken: request.CancellationToken);
+                    if (eraseRing || materials.Context?.ErasureOnly == true)
+                    {
+                        DrawGraphSurface(canvas, pair.Erasure, mode);
+                        return;
+                    }
+                    DrawGraphSurface(canvas, pair.Erasure, SKBlendMode.DstOut);
+                    mode = SKBlendMode.Plus;
+                }
             }
             DrawGraphSurface(canvas, result.Output, mode);
         }

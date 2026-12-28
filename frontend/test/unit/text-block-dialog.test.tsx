@@ -148,6 +148,22 @@ describe('歌曲信息与字幕对话框', () => {
     ] });
   });
 
+  it('普通组中按上级参考框尺寸为旋转角标设置右上角位置', async () => {
+    const corner = createBlock('corner', 1080);
+    corner.parentId = 'nested';
+    corner.placement.rotationDegrees = 90;
+    const group = { placement: corner.placement, referenceRect: { widthRatio: .5, heightRatio: 1 } };
+    const { onSave } = await mount({ initialNodeId: corner.id,
+      nodes: [{ ...group, id: 'outer' }, { ...group, id: 'nested', parentId: 'outer' }, corner] });
+    await press('排版与时间');
+    await click('[aria-label="右上角"]');
+    await click('.dfoot button.filled');
+    const moved = onSave.mock.calls[0]![1][0]!;
+    expect(moved.placement.x).toBeCloseTo(.96 - 1080 * .14 / 2 / 480);
+    expect(moved.placement.y).toBeCloseTo(.04 + 480 * .5 / 2 / 1080);
+    expect(moved.textBlock.layout).toMatchObject({ mainAlign: 'Start', crossAlign: 'End' });
+  });
+
   it('修改共享值后可转为普通文字，保留原始 ID 和样式', async () => {
     const block = createBlock('intro', 1080);
     const original = block.textBlock.rows[0]!.spans[0]!;

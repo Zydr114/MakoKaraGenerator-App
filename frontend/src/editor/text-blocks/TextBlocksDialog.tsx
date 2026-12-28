@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { OrchestrationNode, SongField, TextBlockEdit } from '../../protocol';
 import type { TemplateLibraryStore } from '../library/template-library-store';
+import { referenceSize } from '../model/orchestration';
 import { errorText, type EditorSession } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
 import { Checkbox } from '../ui/choices';
@@ -42,6 +43,7 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
     return {
       songFields, fields: draftFields(songFields), blocks, revision: session.latestRevision,
       byId: new Map(blocks.map(block => [block.id, block])),
+      scene: { byId: new Map(nodes.map(node => [node.id, node])) },
       width: settings?.canvasWidth ?? 1920, height: settings?.canvasHeight ?? 1080,
       previewUsesAudio: settings?.outputDurationUs == null && Number(settings?.audioDurationUs) > 0,
     };
@@ -130,9 +132,9 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
           </div>
         </nav>
         {selected ? <BlockEditor key={selected.id} block={selected} fields={fields} library={library}
-          histories={histories} onChangeFields={setFields} canvasWidth={original.width}
+          histories={histories} onChangeFields={setFields} parentSize={referenceSize(original.scene, selected.parentId, original)}
           canvasHeight={original.height} timingDefaults={timingDefaults} previewUsesAudio={original.previewUsesAudio}
-          stacked={nodes.some(node => node.id === selected.parentId && !!node.layout?.stack)}
+          stacked={!!selected.parentId && !!original.scene.byId.get(selected.parentId)?.layout?.stack}
           onChange={next => setBlocks(blocks.map(block => block.id === next.id ? next : block))}
           onDiscard={original.byId.has(selected.id) ? undefined : () => {
             histories.delete(selected.id);

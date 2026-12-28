@@ -126,7 +126,7 @@ export function programOfNode(model: OrchestrationModel, id: string): Orchestrat
 }
 
 /** 自己和祖先，从自己到顶。 */
-export function ancestors(model: OrchestrationModel, id: string): OrchestrationNode[] {
+export function ancestors(model: Pick<OrchestrationModel, 'byId'>, id: string): OrchestrationNode[] {
   const chain: OrchestrationNode[] = [];
   const seen = new Set<string>();
   for (let node = model.byId.get(id); node && !seen.has(node.id); node = node.parentId ? model.byId.get(node.parentId) : undefined) {
@@ -134,6 +134,16 @@ export function ancestors(model: OrchestrationModel, id: string): OrchestrationN
     chain.push(node);
   }
   return chain;
+}
+
+/** 节点的局部参考尺寸只逐级乘宽高比例，外部旋转和缩放不改变内部像素单位。 */
+export function referenceSize(model: Pick<OrchestrationModel, 'byId'>, id: string | null, canvas: { width: number; height: number }) {
+  let { width, height } = canvas;
+  if (id) for (const { referenceRect } of ancestors(model, id)) {
+    width *= referenceRect.widthRatio;
+    height *= referenceRect.heightRatio;
+  }
+  return { width, height };
 }
 
 /** 对象路径：“主歌词 / 画面 / 常规”；不属于任何来源的写“其他节点”。 */

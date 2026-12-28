@@ -35,6 +35,8 @@ import { slotSequenceBlock, toSeconds } from '../model/orchestration-properties'
 import { formatTime } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
 import { Timeline, type TimelineBand, type TimelineTrack } from '../timeline/Timeline';
+import { AddTextMenu } from '../text-blocks/AddTextMenu';
+import type { BlockPreset } from '../text-blocks/draft';
 import { Button } from '../ui/Button';
 import { undoAfter } from '../session/undo-action';
 import { toast } from '../ui/feedback';
@@ -231,12 +233,15 @@ export function OrchestrationPage(props: {
   };
   const readOnly = state.summary.isReadOnly;
   // 弹窗草稿固定在打开时的修订。其他窗口、撤销或后台刷新改变修订后，拒绝覆盖新数据。
-  const [textEditor, setTextEditor] = useState<{ source: OrchestrationState; initialNodeId?: string }>();
+  const [textEditor, setTextEditor] = useState<{
+    source: OrchestrationState; initialNodeId?: string; initialPreset?: BlockPreset; initialParentId?: string;
+  }>();
   const canEditText = !readOnly && session.supportsCommand('orchestration.setTextBlocks');
   const openText = canEditText && !properties.busy && view.model && view.model.revision === view.revision
-    ? (id?: string) => {
+    ? (id?: string, preset?: BlockPreset, parentId?: string) => {
       audio?.pause();
-      setTextEditor({ source: view, ...(id ? { initialNodeId: id } : {}) });
+      setTextEditor({ source: view, ...(id && { initialNodeId: id }), ...(preset && { initialPreset: preset }),
+        ...(parentId && { initialParentId: parentId }) });
     } : undefined;
   const [addLeadIn, setAddLeadIn] = useState<{ lineId?: string } | undefined>();
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -380,10 +385,7 @@ export function OrchestrationPage(props: {
             actions={structure}
             onSelect={(id) => store.select(id)}
             onRetry={() => store.reload()}
-            songInfoAction={
-              <Button className="song-info-action" icon="text_fields" size="sm" variant="tonal"
-                isDisabled={!openText} onPress={() => openText?.()}>歌曲信息与字幕</Button>
-            }
+            songInfoAction={<AddTextMenu onOpen={openText && (preset => openText(undefined, preset))} />}
             assignment={
               <AssignmentSection
                 view={view}
@@ -505,6 +507,16 @@ export function OrchestrationPage(props: {
                 actions={structure}
                 properties={properties}
                 onEditBlock={openText}
+                onAddText={openText && (parentId => openText(undefined, 'blank', parentId))}
+                canvasSize={state.settings ? { width: state.settings.canvasWidth, height: state.settings.canvasHeight } : undefined}
+                onMoveHere={async (id, parentId) => {
+                  if (!store.propertiesReady(view) || structure.block || structure.busy) return;
+                  if (await store.moveNode(id, parentId) === 'applied') toast(`已把“${label(id)}”移到“${label(parentId)}”`, undo());
+                }}
+                onReorderChildren={async (parentId, orderedIds) => {
+                  if (structure.block || structure.busy) return;
+                  if (await store.reorderChildren(parentId, orderedIds, view) === 'applied') toast('已调整组内顺序', undo());
+                }}
                 onSelect={(id) => store.select(id)}
               />
             )}
@@ -553,6 +565,8 @@ export function OrchestrationPage(props: {
             songFields={textEditor.source.model.songFields}
             timingDefaults={textEditor.source.model.textBlockTimingDefaults}
             initialNodeId={textEditor.initialNodeId}
+            initialPreset={textEditor.initialPreset}
+            initialParentId={textEditor.initialParentId}
             onClose={() => setTextEditor(undefined)}
             onSave={async (songFields, blocks, selectedId) => {
               const source = textEditor.source;
@@ -724,6 +738,10 @@ function NodeInspector(props: {
   actions: StructureActions;
   properties: PropertyActions;
   onEditBlock: ((id: string) => void) | undefined;
+  onAddText: ((parentId: string) => void) | undefined;
+  canvasSize: { width: number; height: number } | undefined;
+  onMoveHere: (id: string, parentId: string) => void;
+  onReorderChildren: (parentId: string, orderedIds: string[]) => void;
   onSelect: (id: string) => void;
 }) {
   const { view, actions, properties } = props;
@@ -774,8 +792,15 @@ function NodeInspector(props: {
         {properties.block && <Note className="property-block">{properties.block}</Note>}
       </Group>
       {node.textBlock && <TextBlockSection key={`text-${node.id}`} model={model} node={node} actions={properties} onEdit={props.onEditBlock} />}
+      {layout?.kind === 'Stack' && (
+        <StackSection key={`stack-${node.id}`} node={node} actions={properties} model={model} structure={actions}
+          canvasSize={props.canvasSize} onSelect={props.onSelect}
+          onAddText={props.onAddText && (() => props.onAddText?.(node.id))}
+          onMoveHere={id => props.onMoveHere(id, node.id)}
+          onReorderChildren={ids => props.onReorderChildren(node.id, ids)} />
+      )}
       <GeometrySection key={`geometry-${node.id}`} model={model} node={node} actions={properties} />
-      {(layout?.kind === 'Stack' || (properties.supportsStack && isPlainGroup(model, node) && !isProgramRoot(model, node.id))) && (
+      {properties.supportsStack && isPlainGroup(model, node) && !isProgramRoot(model, node.id) && (
         <StackSection key={`stack-${node.id}`} node={node} actions={properties} />
       )}
       {layout && layout.kind !== 'Stack' && (

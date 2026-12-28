@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { OrchestrationNode, StackLayoutSpec } from '../../protocol';
-import { ancestors, moveTargets, nodeName, roleText, type OrchestrationModel } from '../model/orchestration';
+import { ancestors, moveTargets, nodeName, referenceSize, roleText, type OrchestrationModel } from '../model/orchestration';
 import { toPercent } from '../model/orchestration-properties';
 import { Button } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
@@ -85,11 +85,7 @@ export function StackSection(props: StackProps) {
 function overflows(model: OrchestrationModel, id: string, layout: StackLayoutSpec,
   children: readonly OrchestrationNode[], canvas: StackProps['canvasSize']): boolean {
   if (!canvas || !children.length) return false;
-  let { width, height } = canvas;
-  for (const { referenceRect } of ancestors(model, id)) {
-    width *= referenceRect.widthRatio;
-    height *= referenceRect.heightRatio;
-  }
+  const { width, height } = referenceSize(model, id, canvas);
   const vertical = layout.direction === 'Vertical';
   let main = (children.length - 1) * layout.gapPx;
   let cross = 0;

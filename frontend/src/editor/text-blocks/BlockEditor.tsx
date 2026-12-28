@@ -19,7 +19,7 @@ interface Props {
   fields: SongField[];
   library: TemplateLibraryStore;
   canvasHeight: number;
-  canvasWidth: number;
+  parentSize: { width: number; height: number };
   histories: TextEditHistories;
   onChangeFields: (fields: SongField[]) => void;
   timingDefaults: TimingDefaults;
@@ -30,7 +30,7 @@ interface Props {
 }
 
 export function BlockEditor(props: Props) {
-  const { block, fields, library, canvasHeight, canvasWidth, histories, timingDefaults, previewUsesAudio, stacked, onChange, onDiscard } = props;
+  const { block, fields, library, canvasHeight, parentSize, histories, timingDefaults, previewUsesAudio, stacked, onChange, onDiscard } = props;
   const { textBlock } = block;
   const { rows } = textBlock;
   const [history] = useState(() => histories.get(block.id) ?? new TextEditHistory());
@@ -110,8 +110,8 @@ export function BlockEditor(props: Props) {
       <Segmented size="sm" stretch label="编辑选项" value={tab} onChange={setTab}
         options={[{ value: 'appearance', label: '文字外观' }, { value: 'layout', label: '排版与时间' }]} />
       <div className="tb-options" key={tab === 'layout' ? tab : JSON.stringify([row?.id, span?.id])}>
-        {tab === 'layout' ? <LayoutTiming block={block} onChange={change} stacked={stacked} canvasWidth={canvasWidth}
-          canvasHeight={canvasHeight} timingDefaults={timingDefaults} previewUsesAudio={previewUsesAudio} />
+        {tab === 'layout' ? <LayoutTiming block={block} onChange={change} stacked={stacked} canvasWidth={parentSize.width}
+          canvasHeight={parentSize.height} timingDefaults={timingDefaults} previewUsesAudio={previewUsesAudio} />
           : <>
             {row && !span && <Group title="行设置">
               <div className="tb-line">

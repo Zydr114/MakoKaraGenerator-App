@@ -172,12 +172,41 @@ describe('行内文字编辑器', () => {
     expect(result.rows).toHaveLength(1);
     expect(document.activeElement).toBe(input());
   });
+
+  it('在空白块中插入引用时沿用标识和样式，字段不可与普通文字合并', async () => {
+    const row = createRow();
+    const blank = row.spans[0]!;
+    blank.style = [{ property: 'typography.fontSizePx', value: 31 }];
+    await mount(row);
+    await click('插入歌曲信息');
+    await act(async () => document.querySelector<HTMLElement>('[role="menuitem"][data-key="title"]')!.click());
+    expect(result.rows[0]!.spans).toEqual([{ id: blank.id, fieldId: 'title', style: blank.style }]);
+    expect(result.selection.spanId).toBe(blank.id);
+    expect(host.querySelector('.it-link')?.textContent).toContain('歌名（空）');
+    await click('添加一块');
+    expect(button('向左合并').disabled).toBe(true);
+  });
+
+  it('拖动行号仅调整行序，关联信息与样式不变', async () => {
+    const first = createRow(textSpan('演唱：'), fieldSpan('artist'));
+    const second = createRow(textSpan('🎙️ Live'));
+    await mount(first, second);
+    const transfer = new DataTransfer();
+    const drag = (target: Element, kind: string) => act(async () => {
+      target.dispatchEvent(Object.assign(new Event(kind, { bubbles: true }), { dataTransfer: transfer }));
+    });
+    await drag(button('第 1 行外观'), 'dragstart');
+    await drag(host.querySelectorAll('.it-row')[1]!, 'drop');
+    expect(result.rows).toEqual([second, first]);
+    expect(result.selection.rowId).toBe(first.id);
+  });
 });
 
 describe('行内编辑约束', () => {
   it('不会拆分字素、拆解引用、合并跨引用的样式或超限', () => {
     const row = createRow(textSpan('e\u0301字'), fieldSpan('title'));
     expect(splitText([row], 0, 0, 1, 1)).toContain('一个字');
+    expect(splitText([createRow(textSpan('🧑‍🎤歌手'))], 0, 0, 2, 2)).toContain('一个字');
     expect(splitText([row], 0, 1, 1, 1)).toContain('普通文字');
     expect(mergeText([row], 0, 1)).toContain('普通文字');
     expect(mergeText([createRow(textSpan('a'.repeat(4096)), textSpan('b'))], 0, 1)).toContain('4096');

@@ -1,9 +1,8 @@
 import {
   micros, type OrchestrationNode, type ProjectOrchestrationResponse, type SongField, type TextBlockEdit,
-  type TextBlockRow, type TextBlockSpan, type TextBlockTiming, type TextBlockTimeMode,
+  type TextBlockPreset, type TextBlockRow, type TextBlockSpan, type TextBlockTiming, type TextBlockTimeMode,
 } from '../../protocol';
 import { formatTime } from '../model/time';
-import { DEFAULT_SHADOW } from '../model/template-groups';
 import { TEXT_EDGE_INSET } from './placement';
 
 export const BUILTIN_FIELDS = [
@@ -59,7 +58,7 @@ export function createRow(...spans: TextBlockSpan[]): TextBlockRow {
 }
 
 export const PLAIN_PRESETS = ['corner', 'intro', 'credits', 'blank'] as const;
-export type BlockPreset = typeof PLAIN_PRESETS[number];
+export type BlockPreset = TextBlockPreset;
 export const PLAIN_NAMES: Record<BlockPreset, string> = { corner: '角标', intro: '片头', credits: '片尾署名', blank: '自由文字' };
 export const PRESET_NAMES: Record<BlockPreset, string> = { intro: '片头信息', corner: '常驻角标', credits: '片尾署名', blank: '空白文本块' };
 const PRESET_TIMING: Record<BlockPreset, TextBlockTimeMode> = { intro: 'BeforeFirstVisible', corner: 'FullDuration', credits: 'AfterLastSung', blank: 'Custom' };
@@ -117,10 +116,9 @@ function makeBlock(preset: BlockPreset, canvasHeight: number, name: string, pare
   if (preset === 'intro') {
     const title = rows[0]!;
     title.spaceAfterPx = px(18);
-    title.style = [{ property: 'typography.fontSizePx', value: px(84) }, { property: 'typography.fontWeight', value: 700 }];
   }
   return {
-    id: 'node/' + crypto.randomUUID(), name, parentId,
+    id: 'node/' + crypto.randomUUID(), name, parentId, initialPreset: preset,
     placement: corner
       ? { x: TEXT_EDGE_INSET, y: TEXT_EDGE_INSET, anchor: 'TopLeft', rotationDegrees: 0, scale: 1 }
       : { x: .5, y: .5, anchor: 'Center', rotationDegrees: 0, scale: 1 },
@@ -129,11 +127,7 @@ function makeBlock(preset: BlockPreset, canvasHeight: number, name: string, pare
       enabled: true,
       timing: { mode: PRESET_TIMING[preset], startUs: micros(0), endUs: micros(5_000_000), startOffsetUs: micros(0), endOffsetUs: micros(0) },
       layout: { direction: 'Vertical', mainAlign: corner ? 'Start' : 'Center', crossAlign: corner ? 'Start' : 'Center', gapPx: px(12), paddingPx: px(4) },
-      style: [
-        { property: 'typography.fontSizePx', value: px(corner ? 32 : 42) },
-        { property: 'unsung.fill', value: { kind: 'solid', color: { red: 255, green: 255, blue: 255, alpha: 255 } } },
-        { property: 'unsung.shadow', value: { ...DEFAULT_SHADOW, distancePx: px(2), blurRadiusPx: px(5) } },
-      ],
+      style: [],
       rows,
     },
   };

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { STYLE } from '../support/appearance';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -21,7 +22,7 @@ async function mount(...rows: TextBlockRow[]) {
     const [block, change] = useState({ ...draft, rows });
     const [selection, select] = useState<InlineSelection>({});
     return <div onKeyDown={e => { if (e.ctrlKey && e.key === 'z') restore?.(); }}>
-      <InlineTextEditor block={block} selection={selection} fields={draftFields([])} onSelect={select}
+      <InlineTextEditor base={STYLE} block={block} selection={selection} fields={draftFields([])} onSelect={select}
       onChange={(next, selection, group) => {
         result = { rows: next, selection, group };
         restore = () => { change(block); select({ rowId: rows[0]!.id, spanId: rows[0]!.spans[0]!.id }); };

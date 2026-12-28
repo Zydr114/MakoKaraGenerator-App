@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import type { OrchestrationNode, SongField, TextBlockEdit } from '../../protocol';
-import type { TemplateLibraryStore } from '../library/template-library-store';
+import type { OrchestrationNode, SongField, TextBlockEdit, TextBlockPresetStyles } from '../../protocol';
 import { referenceSize } from '../model/orchestration';
 import { errorText, type EditorSession } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
@@ -21,7 +20,7 @@ import '../theme/text-blocks.css';
 
 interface Props {
   session: EditorSession;
-  library: TemplateLibraryStore;
+  presetStyles: TextBlockPresetStyles;
   nodes: readonly OrchestrationNode[];
   songFields: readonly SongField[];
   timingDefaults?: TimingDefaults;
@@ -36,7 +35,7 @@ const BATCH = ['intro', 'corner', 'credits'] as const;
 type BatchPreset = typeof BATCH[number];
 const WHEN = { intro: '首句出现前', corner: '全片', credits: '末句唱完后' };
 
-export function TextBlocksDialog({ session, library, nodes, songFields, timingDefaults, initialNodeId, initialPreset, initialParentId, onSave, onClose }: Props) {
+export function TextBlocksDialog({ session, presetStyles, nodes, songFields, timingDefaults, initialNodeId, initialPreset, initialParentId, onSave, onClose }: Props) {
   const [original] = useState(() => {
     const blocks = draftBlocks(nodes);
     const { settings } = session.state;
@@ -59,6 +58,8 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const selected = blocks.find(block => block.id === selectedId);
+  const inherited = selected?.initialPreset ? presetStyles[selected.initialPreset]
+    : selected && original.scene.byId.get(selected.id)?.textBlockBaseStyle;
   const changed = blocks.filter(block => original.byId.get(block.id) !== block);
   const empty = changed.find(block => !original.byId.has(block.id) && !hasCaptionContent(block, templates.get(block.id)));
   const emptyHint = empty && (empty === selected ? '请先输入文字，或移除空白字幕。' : '请为「' + empty.name + '」输入文字，或移除空白字幕。');
@@ -137,7 +138,8 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
               </button>)}
           </div>
         </nav>
-        {selected ? <BlockEditor key={selected.id} block={selected} fields={fields} library={library}
+        {selected && !inherited ? <Note error>未能读取字幕的继承样式，请重新载入工程。</Note>
+        : selected && inherited ? <BlockEditor key={selected.id} block={selected} fields={fields} inherited={inherited}
           template={templates.get(selected.id)}
           histories={histories} onChangeFields={setFields} parentSize={referenceSize(original.scene, selected.parentId, original)}
           canvasHeight={original.height} timingDefaults={timingDefaults} previewUsesAudio={original.previewUsesAudio}
@@ -157,7 +159,7 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
             <h3>批量生成</h3>
             <p>勾选要生成的字幕。修改歌曲信息后，引用它的文字会一起更新。</p>
             {BATCH.map(preset =>
-              <Preset key={preset} preset={preset} fields={fields} preview={pending[preset]} timingDefaults={timingDefaults}
+              <Preset style={presetStyles[preset]} key={preset} preset={preset} fields={fields} preview={pending[preset]} timingDefaults={timingDefaults}
                 canvasHeight={original.height} onChange={checked => togglePreset(preset, checked)} />)}
             {original.previewUsesAudio && <Note>尚未设置输出时长，字幕暂按音频时长预览。</Note>}
             <Button size="sm" variant="tonal" icon="tune" isDisabled={!generating}
@@ -169,8 +171,8 @@ export function TextBlocksDialog({ session, library, nodes, songFields, timingDe
   );
 }
 
-function Preset({ preset, fields, preview, timingDefaults, canvasHeight, onChange }: {
-  preset: BatchPreset; fields: SongField[]; preview: TextBlockEdit | undefined; timingDefaults: TimingDefaults;
+function Preset({ preset, style, fields, preview, timingDefaults, canvasHeight, onChange }: {
+  preset: BatchPreset; style: TextBlockPresetStyles[BatchPreset]; fields: SongField[]; preview: TextBlockEdit | undefined; timingDefaults: TimingDefaults;
   canvasHeight: number; onChange: (checked: boolean) => void;
 }) {
   const { warning, range } = preview ? timingHint(preview.textBlock.timing, timingDefaults) : {};
@@ -179,7 +181,7 @@ function Preset({ preset, fields, preview, timingDefaults, canvasHeight, onChang
       <Checkbox label={PRESET_NAMES[preset]} checked={!!preview} onChange={onChange} />
       <small>{WHEN[preset]} {range}</small>
     </div>
-    {preview && <BlockPreview block={preview.textBlock} fields={fields} canvasHeight={canvasHeight} />}
+    {preview && <BlockPreview style={style} block={preview.textBlock} fields={fields} canvasHeight={canvasHeight} />}
     {warning && <Note error>{warning}</Note>}
   </section>;
 }

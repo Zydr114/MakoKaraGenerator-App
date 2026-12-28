@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { resolveStyle } from '../../src/editor/text-blocks/styles';
+import { STYLE } from '../support/appearance';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -79,7 +81,7 @@ describe('预览、位置与显示时间', () => {
     textBlock.style.push({ property: 'typography.isBold', value: true });
     textBlock.rows[0]!.spans[1]!.style.push({ property: 'typography.fontWeight', value: 900 });
     textBlock.layout = { ...textBlock.layout, crossAlign: 'Center', mainAlign: 'End' };
-    await act(async () => root.render(<BlockPreview block={textBlock} fields={[]} canvasHeight={1080} />));
+    await act(async () => root.render(<BlockPreview style={resolveStyle(STYLE, textBlock.style)} block={textBlock} fields={[]} canvasHeight={1080} />));
     const sample = host.querySelector<HTMLElement>('.tb-sample')!;
     const spans = sample.querySelectorAll('span');
     expect(sample.textContent).toBe('云海 LIVE');

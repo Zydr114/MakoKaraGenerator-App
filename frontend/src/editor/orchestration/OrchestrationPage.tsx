@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, OrchestrationNode, OrchestrationProgram, ProjectCommandType } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
-import type { TemplateLibraryStore } from '../library/template-library-store';
 import { LazyDialogBoundary, retryableLazy } from '../shell/LazyBoundary';
 import { Transport } from '../audio/Transport';
 import { compressNumbers } from '../model/appearance-targets';
@@ -96,7 +95,6 @@ const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· �
 export function OrchestrationPage(props: {
   session: EditorSession;
   store: OrchestrationStore;
-  library: TemplateLibraryStore;
   audio: AudioController | null;
   onUndo: () => void;
   onRedo: () => void;
@@ -561,7 +559,7 @@ export function OrchestrationPage(props: {
         <LazyDialogBoundary label="歌曲信息与字幕" onClose={() => setTextEditor(undefined)} onRetry={LazyTextBlocksDialog.reload}>
           <LazyTextBlocksDialog.Component
             session={session}
-            library={props.library}
+            presetStyles={textEditor.source.model.textBlockPresetStyles}
             nodes={[...textEditor.source.model.byId.values()]}
             songFields={textEditor.source.model.songFields}
             timingDefaults={textEditor.source.model.textBlockTimingDefaults}

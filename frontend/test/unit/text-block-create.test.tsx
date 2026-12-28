@@ -2,8 +2,7 @@
 import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { MakoClient } from '../../src/client';
-import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';
+import { emptySong } from '../support/empty-song';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { AddTextMenu } from '../../src/editor/text-blocks/AddTextMenu';
 import { TextBlocksDialog } from '../../src/editor/text-blocks/TextBlocksDialog';
@@ -24,11 +23,8 @@ async function render(element: ReactNode) {
 async function open(options: Partial<Props> = {}) {
   const onSave = vi.fn<Props['onSave']>().mockResolvedValue(true);
   const onClose = vi.fn();
-  const library = new TemplateLibraryStore({
-    templates: { listAll: async () => ({ revision: '1', templates: [] }) },
-  } as unknown as MakoClient);
   const session = { state: { summary: {} }, latestRevision: revision('1') } as EditorSession;
-  await render(<TextBlocksDialog session={session} nodes={[]} songFields={[]} library={library}
+  await render(<TextBlocksDialog session={session} nodes={[]} songFields={[]} presetStyles={emptySong().textBlockPresetStyles}
     onSave={onSave} onClose={onClose} {...options} />);
   return { onSave, onClose };
 }

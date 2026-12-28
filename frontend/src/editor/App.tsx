@@ -386,7 +386,6 @@ export function App() {
         ) : page === 'orchestration' && session && orchestration ? (
           <LazyPageBoundary resetKey="orchestration" label="编排页" onRetry={LazyOrchestrationPage.reload}>
             <LazyOrchestrationPage.Component
-              library={library}
               session={session}
               store={orchestration}
               audio={audio}

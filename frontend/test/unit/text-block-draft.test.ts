@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { micros, type FullTemplateDefinition, type TextBlockTiming } from '../../src/protocol';
+import { micros, type StyleChange, type TextBlockTiming } from '../../src/protocol';
+import { DEFAULT_GLOW, DEFAULT_SHADOW } from '../../src/editor/model/template-groups';
 import { STYLE } from '../support/appearance';
 import {
   createBlock, createPlainBlock, createRow, draftFields, fieldsForSave, fieldSpan, rowContent, textSpan, timingHint, validateDraft,
 } from '../../src/editor/text-blocks/draft';
-import { mergeStyle, patchStyle, resolveStyle, SYSTEM_STYLE, templateStyle } from '../../src/editor/text-blocks/styles';
+import { mergeStyle, patchStyle, resolveStyle } from '../../src/editor/text-blocks/styles';
 
 describe('歌曲信息和文本块草稿', () => {
   it.each([
@@ -12,7 +13,8 @@ describe('歌曲信息和文本块草稿', () => {
     ['credits', '片尾署名', 'AfterLastSung'], ['blank', '自由文字', 'Custom'],
   ] as const)('直接添加%s使用普通文字模板，并保留指定父级', (preset, name, mode) => {
     const block = createPlainBlock(preset, 1080, 'stack');
-    expect(block).toMatchObject({ name, parentId: 'stack', textBlock: { timing: { mode } } });
+    expect(block.textBlock.rows.every(row => row.style.length === 0)).toBe(true);
+    expect(block).toMatchObject({ initialPreset: preset, name, parentId: 'stack', textBlock: { style: [], timing: { mode } } });
     expect(block.placement.anchor).toBe(preset === 'corner' ? 'TopLeft' : 'Center');
     const [row] = block.textBlock.rows;
     const rows = block.textBlock.rows;
@@ -106,28 +108,45 @@ describe('歌曲信息和文本块草稿', () => {
 
 describe('三个层级的文字外观', () => {
   it('逐属性继承，局部修改并不固定其他层的外观', () => {
-    const block = resolveStyle(SYSTEM_STYLE, createBlock('intro', 1080).textBlock.style);
+    const block = resolveStyle(STYLE, createBlock('intro', 1080).textBlock.style);
     const row = resolveStyle(block, [{ property: 'typography.fontSizePx', value: 90 }]);
     const change = patchStyle([], row, { ...row, typography: { ...row.typography, fontFamilyName: '宋体' } });
     expect(change).toEqual([{ property: 'typography.fontFamilyName', value: '宋体' }]);
     const span = resolveStyle(row, change);
     expect(span.typography).toMatchObject({ fontSizePx: 90, fontFamilyName: '宋体' });
-    expect(span.pending).toEqual(block.pending);
-    expect(row.typography.fontFamilyName).toBeNull();
+    expect(span.unsung).toEqual(block.unsung);
+    expect(row.typography.fontFamilyName).toBe(STYLE.typography.fontFamilyName);
     expect(mergeStyle(change, [{ property: 'typography.fontFamilyName', value: null }])).toHaveLength(1);
   });
 
-  it('从模板复制选中的静态外观，跳过扫色、位置、表达式及效果包材质', () => {
-    const definition: FullTemplateDefinition = { name: '复合模板', kind: 'line', style: {
-      ...STYLE, unsung: {
-        ...STYLE.unsung,
-        fill: { kind: 'package', packageId: 'fx', exportId: 'a', parametersJson: '{}', revision: '1' },
-        glow: { color: { red: 255, green: 255, blue: 255, alpha: 255 }, colorExpression: 'x', blurRadiusPx: 2, spreadPx: 0, opacity: 1 },
-      },
-    }, properties: ['unsung.fill', 'unsung.glow', 'typography.fontWeight', 'sung.fill', 'horizontalAlignment', 'unsung.shadow'],
-    effectRecipes: [], packages: [] };
-    expect(templateStyle(definition, SYSTEM_STYLE)).toEqual([
-      { property: 'typography.fontWeight', value: 400 }, { property: 'unsung.shadow', value: null },
-    ]);
+  it('更换模板时局部阴影和辉光仅保留手动修改的叶属性，关闭时清除这些叶', () => {
+    const inherited = { ...STYLE, unsung: { ...STYLE.unsung, shadow: DEFAULT_SHADOW, glow: DEFAULT_GLOW } };
+    const next = { ...inherited, unsung: { ...inherited.unsung, shadow: { ...DEFAULT_SHADOW, distancePx: 19 },
+      glow: { ...DEFAULT_GLOW, blurRadiusPx: 31 } } };
+    const patch = patchStyle([], inherited, next);
+    expect(patch).toEqual([{ property: 'unsung.shadow.distancePx', value: 19 }, { property: 'unsung.glow.blurRadiusPx', value: 31 }]);
+    const replaced = resolveStyle({ ...inherited, unsung: { ...inherited.unsung,
+      shadow: { ...DEFAULT_SHADOW, opacity: 0.39 }, glow: { ...DEFAULT_GLOW, spreadPx: 27 } } }, patch);
+    expect(replaced.unsung.shadow).toMatchObject({ distancePx: 19, opacity: 0.39 });
+    expect(replaced.unsung.glow).toMatchObject({ blurRadiusPx: 31, spreadPx: 27 });
+    const off = patchStyle(patch, replaced, { ...replaced, unsung: { ...replaced.unsung, shadow: null, glow: null } });
+    expect(off).toEqual([{ property: 'unsung.shadow', value: null }, { property: 'unsung.glow', value: null }]);
+    expect(resolveStyle(inherited, off).unsung.shadow).toBeNull();
+    expect(resolveStyle(inherited, []).unsung.shadow).toEqual(DEFAULT_SHADOW);
+  });
+
+  it('整项覆写编辑后保持单一表示，包材质、表达式在调整字号时原样保留', () => {
+    const current: StyleChange[] = [
+      { property: 'unsung.fill', value: { kind: 'package', packageId: 'fx', exportId: 'a', revision: '1', parametersJson: '{}' } },
+      { property: 'unsung.shadow', value: DEFAULT_SHADOW },
+      { property: 'unsung.glow.colorExpression', value: 'x' },
+    ];
+    const before = resolveStyle(STYLE, current);
+    expect(before.unsung.glow).toMatchObject({ opacity: 1, colorExpression: 'x', blurRadiusPx: 0 });
+    expect(patchStyle(current, before, { ...before, typography: { ...before.typography, fontSizePx: 49 } }))
+      .toEqual([...current, { property: 'typography.fontSizePx', value: 49 }]);
+    const shadow = { ...DEFAULT_SHADOW, blurRadiusPx: 51 };
+    expect(patchStyle(current, before, { ...before, unsung: { ...before.unsung, shadow } }))
+      .toEqual([current[0], current[2], { property: 'unsung.shadow', value: shadow }]);
   });
 });

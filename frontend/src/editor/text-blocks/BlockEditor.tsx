@@ -1,6 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import type { SceneTextBlock, SongField, TextBlockEdit, TextBlockRow, TextBlockSpan } from '../../protocol';
-import type { TemplateLibraryStore } from '../library/template-library-store';
 import { Button, IconButton } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
 import { NumberField, Select, TextField } from '../ui/fields';
@@ -13,13 +12,13 @@ import { TextEditHistory, type InlineSelection, type TextEditHistories } from '.
 import { InlineTextEditor } from './InlineTextEditor';
 import { gapBounds } from './inline-edit';
 import { LayoutTiming } from './LayoutTiming';
-import { resolveStyle, SYSTEM_STYLE } from './styles';
+import { resolveStyle, type TextBlockStyle } from './styles';
 
 interface Props {
   block: TextBlockEdit;
   template: PlainTemplate | undefined;
   fields: SongField[];
-  library: TemplateLibraryStore;
+  inherited: TextBlockStyle;
   canvasHeight: number;
   parentSize: { width: number; height: number };
   histories: TextEditHistories;
@@ -32,7 +31,7 @@ interface Props {
 }
 
 export function BlockEditor(props: Props) {
-  const { block, fields, library, canvasHeight, parentSize, histories, timingDefaults, previewUsesAudio, stacked, onChange, onDiscard } = props;
+  const { block, fields, inherited, canvasHeight, parentSize, histories, timingDefaults, previewUsesAudio, stacked, onChange, onDiscard } = props;
   const { textBlock } = block;
   const { rows } = textBlock;
   const [history] = useState(() => histories.get(block.id) ?? new TextEditHistory());
@@ -74,7 +73,7 @@ export function BlockEditor(props: Props) {
   const span = row?.spans[part];
   const patchRow = (patch: Partial<TextBlockRow>) => set({ rows: rows.with(index, { ...row!, ...patch }) });
   const replace = (next: TextBlockSpan) => patchRow({ spans: row!.spans.with(part, next) });
-  const base = resolveStyle(SYSTEM_STYLE, textBlock.style);
+  const base = resolveStyle(inherited, textBlock.style);
   const field = fields.find(item => item.id === span?.fieldId);
   const unlink = () => {
     if (!row || !span || !field) return;
@@ -89,7 +88,7 @@ export function BlockEditor(props: Props) {
     ? { label: '当前文字', hint: (field?.name || span.text?.trim() || '空白').slice(0, 20),
       parent: resolveStyle(base, row.style), style: span.style, onChange: style => replace({ ...span, style }) }
     : row ? { label: rowLabel, parent: base, style: row.style, onChange: style => patchRow({ style }) }
-    : { label: '整份字幕', parent: SYSTEM_STYLE, style: textBlock.style, onChange: style => set({ style }) };
+    : { label: '整份字幕', parent: inherited, style: textBlock.style, onChange: style => set({ style }) };
   const { range, warning } = timingHint(textBlock.timing, timingDefaults);
 
   return <>
@@ -108,7 +107,7 @@ export function BlockEditor(props: Props) {
           <IconButton icon="redo" size="sm" label="重做字幕编辑" isDisabled={!history.can('redo', fields)} onPress={() => restore('redo')} />
         </div>
       </div>
-      <InlineTextEditor block={textBlock} fields={fields} selection={selection} onSelect={select} titleId={props.template?.titleId}
+      <InlineTextEditor base={base} block={textBlock} fields={fields} selection={selection} onSelect={select} titleId={props.template?.titleId}
         onChange={(rows, next, group) => change({ ...block, textBlock: { ...textBlock, rows } }, next, group)} />
       <div aria-live="polite">
         <Note>{marked ? '已选中 ' + marked + ' 块。输入可替换，退格或 Delete 删除，Esc 取消选择。'
@@ -119,7 +118,7 @@ export function BlockEditor(props: Props) {
         <h3>排版预览</h3>
         <Button variant="text" size="sm" icon="tune" onPress={() => setTab('layout')}>{range || '位置与时间'}</Button>
       </div>
-      <BlockPreview block={captionOutput(block, props.template).textBlock} fields={fields} canvasHeight={canvasHeight} />
+      <BlockPreview style={base} block={captionOutput(block, props.template).textBlock} fields={fields} canvasHeight={canvasHeight} />
       {warning && tab !== 'layout' && <Note error>{warning}</Note>}
     </section>
     <aside className="tb-inspector" onKeyDown={keyDown}>
@@ -152,7 +151,7 @@ export function BlockEditor(props: Props) {
               </div>
               <Note>修改会同步到所有引用此信息的字幕。只改这里时，请先转为普通文字。</Note>
             </Group>}
-            <BlockAppearance target={target} library={library} />
+            <BlockAppearance target={target} />
           </>}
       </div>
     </aside>

@@ -2,9 +2,9 @@
 import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { MakoClient } from '../../src/client';
+import { STYLE } from '../support/appearance';
+import { emptySong } from '../support/empty-song';
 import { micros, revision } from '../../src/protocol';
-import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { createBlock, draftFields } from '../../src/editor/text-blocks/draft';
 import { TextBlocksDialog } from '../../src/editor/text-blocks/TextBlocksDialog';
@@ -19,15 +19,14 @@ async function mount(options: Partial<Props> = {}) {
   const onSave = vi.fn<Props['onSave']>().mockResolvedValue(true);
   const onClose = vi.fn();
   const session = { state: { summary: {}, settings: { canvasHeight: 1080, audioDurationUs: micros(8_000_000) } }, latestRevision: revision('1') };
-  const library = new TemplateLibraryStore({
-    templates: { listAll: async () => ({ revision: '1', templates: [] }) },
-  } as unknown as MakoClient);
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => root.render(<TextBlocksDialog session={session as unknown as EditorSession} nodes={[]} songFields={[]} library={library}
+  const { nodes = [], ...rest } = options;
+  const scene = nodes.map(node => node.textBlock ? { textBlockBaseStyle: STYLE, ...node } : node);
+  await act(async () => root.render(<TextBlocksDialog session={session as unknown as EditorSession} nodes={scene} songFields={[]} presetStyles={emptySong().textBlockPresetStyles}
     timingDefaults={{ beforeFirstVisible: { ...range, warning: '主歌词尚无可用时间' }, beforeFirstSung: range, fullDuration: range, afterLastSung: range }}
-    onSave={onSave} onClose={onClose} {...options} />));
+    onSave={onSave} onClose={onClose} {...rest} />));
   return { onSave, onClose, session };
 }
 
@@ -64,6 +63,8 @@ describe('歌曲信息与字幕对话框', () => {
     const [fields, blocks, selected] = onSave.mock.calls[0]!;
     expect(fields[0]).toMatchObject({ id: 'title', value: '月光' });
     expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.initialPreset).toBe('corner');
+    expect(blocks[0]?.textBlock.style).toEqual([]);
     expect(blocks[0]?.textBlock.timing.mode).toBe('FullDuration');
     expect(selected).toBe(blocks[0]?.id);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -155,6 +156,30 @@ describe('歌曲信息与字幕对话框', () => {
     const [fields, edits] = onSave.mock.calls[0]!;
     expect(fields).toEqual([]);
     expect(edits[1]!.textBlock.rows[0]!.spans.map(span => span.text)).toEqual(['', '', 'LIVE']);
+  });
+
+  it('现有字幕采用服务端继承值，恢复字号不固化包材质和模板，也不重新绑定预设', async () => {
+    const block = createBlock('intro', 1080);
+    const base = structuredClone(STYLE);
+    base.typography.fontSizePx = 65;
+    base.unsung.fill = { kind: 'package', packageId: 'fx', revision: '1', exportId: 'a', parametersJson: '{}' };
+    base.unsung.strokes = [{ material: base.unsung.fill, join: 'round', widthPx: 3 }];
+    block.textBlock.style = [{ property: 'typography.fontSizePx', value: 80 }];
+    const { onSave } = await mount({ initialNodeId: block.id, nodes: [{ ...block, textBlockBaseStyle: base }] });
+    const fontSize = () => (find('.tb-options .lead-in-appearance-group .num input') as HTMLInputElement).value;
+    expect(fontSize()).toBe('80');
+    expect(find('.tb-options').textContent).toContain('填充使用包材质');
+    expect(find('.tb-options').textContent).toContain('描边使用包材质');
+    await click('.tb-overrides summary');
+    await click('[aria-label="恢复字号"]');
+    expect(fontSize()).toBe('65');
+    await click('[aria-label="第 2 行外观"]');
+    expect(fontSize()).toBe('65');
+    await click('.dfoot button.filled');
+    const [, blocks] = onSave.mock.calls[0]!;
+    expect(blocks[0]).not.toHaveProperty('initialPreset');
+    expect(blocks[0]).not.toHaveProperty('textBlockBaseStyle');
+    expect(blocks[0]!.textBlock.style).toEqual([]);
   });
 
   it('从行进入字段片段的外观，字号只写在当前片段上', async () => {

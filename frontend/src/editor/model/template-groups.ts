@@ -284,13 +284,13 @@ const EFFECT_PARENT: Record<EffectGroupId, TemplateProperty> = {
 
 /** 只选叶且样式里是 null 时的基准（后端部分覆盖从透明色合并，见 StyleBatchEditor）；不会关闭目标上的效果。 */
 const TRANSPARENT: StyleColor = { red: 0, green: 0, blue: 0, alpha: 0 };
-const EFFECT_BASIS: Record<EffectGroupId, EffectValue> = {
+export const EFFECT_BASIS = {
   shadow: { color: TRANSPARENT, gradient: null, opacity: 1, angleDegrees: 0, distancePx: 0, blurRadiusPx: 0, spreadPx: 0 },
   sungShadow: { color: TRANSPARENT, gradient: null, opacity: 1, angleDegrees: 0, distancePx: 0, blurRadiusPx: 0, spreadPx: 0 },
   glow: { color: TRANSPARENT, opacity: 1, spreadPx: 0, blurRadiusPx: 0 },
   sungGlow: { color: TRANSPARENT, opacity: 1, spreadPx: 0, blurRadiusPx: 0 },
   highlight: { color: TRANSPARENT, widthRatio: 0.25, opacity: 1, blend: 'screen' },
-};
+} satisfies Record<EffectGroupId, EffectValue>;
 
 export function isEffectGroup(group: TemplateGroupId): group is EffectGroupId {
   return group in EFFECT_PARENT;

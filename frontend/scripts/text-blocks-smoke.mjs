@@ -215,13 +215,9 @@ try {
   await screenshot('editor');
   await ui.clickInDialog(page, '第 2 行外观');
   await ui.clickInDialog(page, '第 2 行第 2 块字段 演唱');
-  await ui.click(page, 'select', '样式库', { scope });
-  await ui.click(page, 'option', '内置 ·', { partial: true, timeout: 10_000 });
-  await ui.clickInDialog(page, '套用', { timeout: 10_000 });
-  const restore = () => ui.click(page, '.tb-overrides summary', '本层已设', { scope, partial: true });
-  await restore();
+  await ui.clickInDialog(page, '浅蓝');
+  await ui.click(page, '.tb-overrides summary', '本层已设', { scope, partial: true });
   await ui.clickInDialog(page, '恢复填充', { timeout: 5_000 });
-  await restore();
   await ui.fill(page, '字号', '56', { scope, enter: true });
   await page.eval('document.activeElement?.blur()');
   await screenshot('appearance');
@@ -235,7 +231,7 @@ try {
   assert.equal(await ui.value(page, '字号', { scope }), '56');
   await ui.clickInDialog(page, '取消');
   await ui.waitDialogClosed(page, dialog);
-  console.log('✓ 双击画布调节对齐与行距，给字段片段套用样式库并修改字号，经属性面板重开后保留');
+  console.log('✓ 双击画布调节对齐与行距，恢复字段片段的继承填充并修改字号，经属性面板重开后保留');
 
   await ui.click(page, 'button', '新建…');
   await ui.waitDialog(page, '新建');

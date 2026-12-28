@@ -1,12 +1,11 @@
 import type { CSSProperties } from 'react';
 import type { SceneTextBlock, SongField } from '../../protocol';
-import type { StaticTextStyle } from '../appearance/CountdownAppearanceEditor';
 import { cssColor, materialCss } from '../model/style-text';
 import { rowContent } from './draft';
-import { resolveStyle, SYSTEM_STYLE } from './styles';
+import { resolveStyle, type TextBlockStyle } from './styles';
 
-function textStyle({ typography, pending, opacity }: StaticTextStyle, scale: number): CSSProperties {
-  const { fill, shadow, glow, strokes } = pending;
+function textStyle({ typography, unsung, opacity }: TextBlockStyle, scale: number): CSSProperties {
+  const { fill, shadow, glow, strokes } = unsung;
   const outer = strokes.at(-1);
   const angle = (shadow?.angleDegrees ?? 0) * Math.PI / 180;
   const shadows: string[] = [];
@@ -24,17 +23,17 @@ function textStyle({ typography, pending, opacity }: StaticTextStyle, scale: num
     fontWeight: typography.isBold ? Math.max(700, typography.fontWeight) : typography.fontWeight,
     letterSpacing: typography.letterSpacingPx * scale,
     ...(fill.kind === 'solid' ? { color: cssColor(fill.color) } :
-      { background: materialCss(fill), backgroundClip: 'text', color: 'transparent' }),
+      fill.kind === 'gradient' && !fill.gradient.stopsExpression
+        ? { background: materialCss(fill), backgroundClip: 'text', color: 'transparent' } : { color: 'white' }),
     ...(outer?.material.kind === 'solid' && { WebkitTextStroke: outer.widthPx * scale + 'px ' + cssColor(outer.material.color), paintOrder: 'stroke fill' }),
     textShadow: shadows.join(', '),
   };
 }
 
 /** 仅供即时核对文案和层级，精确测量、缩放与字体回退由画布负责。 */
-export function BlockPreview({ block, fields, canvasHeight }: { block: SceneTextBlock; fields: SongField[]; canvasHeight: number }) {
+export function BlockPreview({ block, style, fields, canvasHeight }: { block: SceneTextBlock; style: TextBlockStyle; fields: SongField[]; canvasHeight: number }) {
   const values = new Map(fields.map(field => [field.id, field.value]));
   const rows = block.rows.map(row => ({ row, ...rowContent(row, values) })).filter(row => row.visible);
-  const style = resolveStyle(SYSTEM_STYLE, block.style);
   // 固定预览比例，1080p 下 32px 的角标约为 15px，增删文字时不跳变。
   const scale = 510 / canvasHeight;
   const { crossAlign, mainAlign, paddingPx, gapPx } = block.layout;

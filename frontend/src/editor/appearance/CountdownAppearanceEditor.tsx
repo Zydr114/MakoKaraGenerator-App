@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   MAX_STROKE_LAYERS,
   type SceneTextAppearance,
+  type StyleMaterial,
   type StaticMaterial,
   type StyleGlow,
   type StyleShadow,
@@ -92,7 +93,7 @@ export function CountdownAppearanceEditor(props: {
         {props.syncError && <Note error>{props.syncError}</Note>}
       </Group>
 
-      <StaticTextFields appearance={current} disabled={locked} countdown onChange={(next) => props.onChange({ ...current, ...next })} />
+      <StaticTextFields<StaticMaterial> appearance={current} disabled={locked} countdown onChange={(next) => props.onChange({ ...current, ...next })} />
 
       <Group title="已过（点亮 / 填充状态）" className="lead-in-appearance-group">
         <MaterialRow label="已过填充" material={current.elapsed.fill} disabled={locked} onChange={(fill) => commitElapsed({ fill })} />
@@ -158,15 +159,23 @@ export function CountdownAppearanceEditor(props: {
   );
 }
 
-export type StaticTextStyle = Pick<SceneTextAppearance<StaticMaterial>, 'typography' | 'pending' | 'opacity'>;
+type StaticTextStyle<M extends StyleMaterial> = Pick<SceneTextAppearance<StaticMaterial | M>, 'typography' | 'pending' | 'opacity'>;
+
+function staticPaint(value: StyleMaterial): value is StaticMaterial {
+  return value.kind === 'solid' || (value.kind === 'gradient' && value.gradient.stopsExpression == null);
+}
+
+function staticLayers(layers: StyleStroke[]): layers is StyleStroke<StaticMaterial>[] {
+  return layers.every(layer => staticPaint(layer.material));
+}
 
 /** 文本块与前奏共用字形及静态外观控件。已过状态由前奏编辑器单独维护。 */
-export function StaticTextFields(props: {
-  appearance: StaticTextStyle;
+export function StaticTextFields<M extends StyleMaterial>(props: {
+  appearance: StaticTextStyle<M>;
   disabled: boolean;
   countdown?: boolean;
   fillPresets?: ReactNode;
-  onChange: (next: StaticTextStyle) => void;
+  onChange: (next: StaticTextStyle<M>) => void;
 }) {
   const { disabled: locked, appearance: current } = props;
   const prefix = props.countdown ? '未到' : '';
@@ -174,9 +183,9 @@ export function StaticTextFields(props: {
   const bold = t.isBold || t.fontWeight >= 700;
   const weights = [...new Set([100, 200, 300, 400, 500, 600, 700, 800, 900, t.fontWeight])].sort((a, b) => a - b);
 
-  const commit = (patch: Partial<StaticTextStyle>) => props.onChange({ ...current, ...patch });
+  const commit = (patch: Partial<StaticTextStyle<M>>) => props.onChange({ ...current, ...patch });
   const commitType = (patch: Partial<StyleTypography>) => commit({ typography: { ...t, ...patch } });
-  const commitPending = (patch: Partial<SceneTextAppearance<StaticMaterial>['pending']>) => commit({ pending: { ...current.pending, ...patch } });
+  const commitPending = (patch: Partial<StaticTextStyle<M>['pending']>) => commit({ pending: { ...current.pending, ...patch } });
   const fallbacks = <FallbackFonts names={t.fallbackFamilyNames} disabled={locked}
     onChange={(fallbackFamilyNames) => commitType({ fallbackFamilyNames })} />;
   return (
@@ -256,9 +265,11 @@ export function StaticTextFields(props: {
       </Group>
 
       <Group title={props.countdown ? '未到（待唱状态）' : '文字外观'} className="lead-in-appearance-group">
-        <MaterialRow label={prefix + '填充'} material={current.pending.fill} disabled={locked} onChange={(fill) => commitPending({ fill })} />
+        {staticPaint(current.pending.fill)
+          ? <MaterialRow label={prefix + '填充'} material={current.pending.fill} disabled={locked} onChange={(fill) => commitPending({ fill })} />
+          : <Note>填充使用包材质或表达式，可在外观页调整。</Note>}
         {props.fillPresets}
-        <AppearanceRow label={prefix + '描边'}>
+        {staticLayers(current.pending.strokes) ? <AppearanceRow label={prefix + '描边'}>
           <Select<'on' | 'off'>
             label={prefix + '描边开关'}
             labelPlacement="none"
@@ -277,7 +288,7 @@ export function StaticTextFields(props: {
               onChange={(strokes) => commitPending({ strokes })}
             />
           )}
-        </AppearanceRow>
+        </AppearanceRow> : <Note>描边使用包材质或表达式，可在外观页调整。</Note>}
         <ShadowEditor
           label={prefix + '阴影'}
           shadow={current.pending.shadow}
@@ -422,7 +433,8 @@ function ShadowEditor(props: {
 }) {
   const value = props.mode ?? (props.shadow ? 'on' : 'off');
   const editable = value === 'on' ? props.shadow : null;
-  const material: StaticMaterial | null = editable
+  const dynamic = editable?.colorExpression || editable?.gradient?.stopsExpression;
+  const material: StaticMaterial | null = editable && !dynamic
     ? editable.gradient
       ? { kind: 'gradient', gradient: editable.gradient }
       : { kind: 'solid', color: editable.color }
@@ -455,28 +467,30 @@ function ShadowEditor(props: {
           />
         )}
       </div>
-      {editable && material && (
+      {editable && (
         <>
-          <div className="ctl-row">
-            <span className="sub-lbl">着色</span>
-            <Select
-              label={`${props.label}着色类型`}
-              labelPlacement="none"
-              size="sm"
-              className="w"
-              value={material.kind}
-              options={STATIC_KINDS}
-              disabled={props.disabled}
-              onChange={(kind) => applyMaterial(kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material))}
-            />
-          </div>
-          {editable.gradient && (
-            <GradientFields
-              gradient={editable.gradient}
-              disabled={props.disabled}
-              onChange={(gradient) => props.onChange({ ...editable, gradient })}
-            />
-          )}
+          {material ? <>
+            <div className="ctl-row">
+              <span className="sub-lbl">着色</span>
+              <Select
+                label={`${props.label}着色类型`}
+                labelPlacement="none"
+                size="sm"
+                className="w"
+                value={material.kind}
+                options={STATIC_KINDS}
+                disabled={props.disabled}
+                onChange={(kind) => applyMaterial(kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material))}
+              />
+            </div>
+            {editable.gradient && (
+              <GradientFields
+                gradient={editable.gradient}
+                disabled={props.disabled}
+                onChange={(gradient) => props.onChange({ ...editable, gradient })}
+              />
+            )}
+          </> : <Note>阴影颜色使用表达式，可在外观页调整。</Note>}
           <div className="ctl-row">
             <span className="sub-lbl">不透明度</span>
             <InlineSlider label={`${props.label}不透明度`} value={editable.opacity} min={0} max={1} step={0.01} format={percent} disabled={props.disabled} onCommit={(opacity) => props.onChange({ ...editable, opacity })} />
@@ -519,7 +533,7 @@ function GlowEditor(props: {
           disabled={props.disabled}
           onChange={props.onMode}
         />
-        {editable && (
+        {editable?.colorExpression ? <Note>辉光颜色使用表达式，可在外观页调整。</Note> : editable && (
           <ColorField
             label={`${props.label}颜色`}
             labelPlacement="none"

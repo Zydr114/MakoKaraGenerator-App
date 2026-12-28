@@ -9,11 +9,12 @@ import { createRow, fieldSpan, rowContent, textSpan } from './draft';
 import type { GapSelection, InlineSelection } from './edit-history';
 import { GapInput } from './GapInput';
 import { editGap, gapBounds, MAX_PIECES, MAX_ROWS, mergeText, moved, replacePieces, splitText, typeText, type InlineEdit } from './inline-edit';
-import { resolveStyle, SYSTEM_STYLE } from './styles';
+import { resolveStyle, type TextBlockStyle } from './styles';
 import '../theme/inline-text.css';
 
 interface Props {
   block: SceneTextBlock;
+  base: TextBlockStyle;
   titleId?: string | undefined;
   fields: SongField[];
   selection: InlineSelection;
@@ -23,7 +24,7 @@ interface Props {
 
 const ROW_MIME = 'application/x-mako-text-row';
 
-function basicStyle({ typography: t }: typeof SYSTEM_STYLE): CSSProperties {
+function basicStyle({ typography: t }: TextBlockStyle): CSSProperties {
   const fonts = [t.fontFamilyName, ...t.fallbackFamilyNames].filter(Boolean).map(f => JSON.stringify(f));
   return {
     fontFamily: fonts.length ? [...fonts, 'sans-serif'].join(', ') : 'inherit',
@@ -34,7 +35,7 @@ function basicStyle({ typography: t }: typeof SYSTEM_STYLE): CSSProperties {
 }
 
 /** 文字选区只用于编辑和拆分。属性栏始终绑定整块或整行的稳定 ID。 */
-export function InlineTextEditor({ block, titleId, fields, selection, onSelect, onChange }: Props) {
+export function InlineTextEditor({ block, base, titleId, fields, selection, onSelect, onChange }: Props) {
   const { rows } = block;
   const root = useRef<HTMLDivElement>(null);
   const focus = useRef<number | undefined>(undefined);
@@ -45,7 +46,6 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
   const [error, setError] = useState('');
   const songs = new Map(fields.map(field => [field.id, field]));
   const values = new Map(fields.map(field => [field.id, field.value]));
-  const base = resolveStyle(SYSTEM_STYLE, block.style);
   const r = rows.findIndex(row => row.id === selection.rowId);
   const row = rows[r];
   const s = row?.spans.findIndex(span => span.id === selection.spanId) ?? -1;

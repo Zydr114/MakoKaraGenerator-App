@@ -22,3 +22,17 @@
   width: 14px;
   height: 10px;
 }
+.stack-controls {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.stack-spacing { display: grid; min-width: 0; gap: 8px; }
+.stack-list.list { padding: 0; max-height: 220px; }
+.stack-list.list .row { margin: 0; padding: 4px; gap: 2px; }
+.stack-list.list .row .drag { margin-left: 0; margin-right: 2px; }
+.stack-entry { flex: 1; display: grid; min-width: 0; padding-inline: 4px; }
+.stack-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stack-size { overflow-wrap: anywhere; }
+.stack-add { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }

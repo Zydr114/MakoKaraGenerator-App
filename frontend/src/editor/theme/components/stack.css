@@ -20,3 +20,10 @@
 .alignment-grid button:not(:disabled):hover { background-image: var(--hover); }
 .alignment-grid button:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
 .alignment-grid button:disabled { opacity: var(--disabled-opacity); }
+.stack-list.list .row { background-color: var(--surface); }
+.stack-list.list .row .drag { opacity: 1; }
+.stack-size {
+  font-size: var(--fs-xs);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}

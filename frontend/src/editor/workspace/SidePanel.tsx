@@ -2,6 +2,7 @@ import { createContext, useContext, useRef, useState, useSyncExternalStore, type
 import { Button as AriaButton } from 'react-aria-components';
 import { cls } from '../ui/cls';
 import { Icon } from '../ui/Icon';
+import { InspectorBar, useInspectorFrame, type InspectorControls } from './FloatingInspector';
 import { isOverlaySide, NARROW_WIDTH, widthMode, type LayoutPage, type Side, type WidthMode } from './layout-prefs';
 
 export interface WorkSide {
@@ -25,7 +26,7 @@ export function useWorkSide(): SideApi | undefined {
   return useContext(SideContext);
 }
 
-type Placement = 'docked' | 'rail' | 'overlay' | 'none';
+type Placement = 'docked' | 'rail' | 'overlay' | 'floating' | 'none';
 
 function subscribeResize(notify: () => void) {
   window.addEventListener('resize', notify);
@@ -51,7 +52,7 @@ export function placement(side: Side, panel: WorkSide | undefined, mode: WidthMo
   return panel.collapsed ? 'rail' : 'docked';
 }
 
-export function SidePanel({ side, panel, where, mode, setOpen, stage, joined }: {
+export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, inspector }: {
   side: Side;
   panel: WorkSide;
   where: Placement;
@@ -59,7 +60,10 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined }: 
   setOpen: (side: Side | null) => void;
   stage?: boolean;
   joined?: boolean;
+  inspector?: InspectorControls | undefined;
 }) {
+  const { style, frame, area, setDraft } = useInspectorFrame(inspector);
+  const folded = where === 'floating' && inspector?.prefs.folded;
   const setVisible = (show: boolean) => {
     if (isOverlaySide(mode, side)) setOpen(show ? side : null);
     else panel.onCollapsedChange?.(!show);
@@ -80,10 +84,12 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined }: 
   return <>
     {side === 'left' && rail}
     <div
-      className={cls('work-side', side, where, stage && 'stage-zone', joined && 'joins')}
+      className={cls('work-side', side, where, stage && 'stage-zone', joined && 'joins', folded && 'folded')}
+      style={style}
       hidden={where === 'rail'}
-      {...(expanded ? { role: 'region', 'aria-label': panel.label } : {})}
+      {...(expanded || inspector ? { role: 'region', 'aria-label': panel.label } : {})}
     >
+      {inspector && <InspectorBar label={panel.label} controls={inspector} frame={frame} area={area} setDraft={setDraft} />}
       <SideContext.Provider value={api.current}>{panel.content}</SideContext.Provider>
     </div>
     {side === 'right' && rail}

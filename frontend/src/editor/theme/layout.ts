@@ -7,6 +7,8 @@ export interface WorkspaceLayout {
   /** 默认栏宽，仅在没有本机记录或用户双击恢复时使用。 */
   leftWidth?: number;
   rightWidth?: number;
+  /** 启用右侧检查器的浮动/停靠切换，值为首次打开时的状态。未声明则保持固定分栏。 */
+  floatingInspector?: 'floating' | 'docked';
 }
 
 export type ParameterPanel = 'appearance' | 'library';

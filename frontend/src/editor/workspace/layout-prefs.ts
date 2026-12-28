@@ -32,6 +32,24 @@ export interface LayoutSizes {
   right: number;
   /** undefined：自然高度。 */
   timeline: number | undefined;
+  inspector?: InspectorPrefs;
+}
+
+/** 相对画布右上角的偏移和展开尺寸。临时缩窗时只约束显示，不覆盖首选尺寸。 */
+export interface InspectorPrefs {
+  floating: boolean;
+  folded: boolean;
+  right: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export const INSPECTOR_HEIGHT = { min: 220, max: 900, initial: 440 };
+export const INSPECTOR_INSET = 12;
+
+export function defaultInspector(floating: boolean, width: number): InspectorPrefs {
+  return { floating, folded: false, right: INSPECTOR_INSET, top: 54, width, height: INSPECTOR_HEIGHT.initial };
 }
 
 export const layoutKey = (page: LayoutPage, skin: SkinId) => `mako.layout.${skin}.${page}`;
@@ -59,11 +77,24 @@ export function parseLayout(text: string | null, page: LayoutPage = 'lyrics', la
   const left = num(raw.left);
   const right = num(raw.right);
   const timeline = num(raw.timeline);
-  return {
+  const sizes: LayoutSizes = {
     left: left === undefined ? initialSide(page, 'left', layout) : clampSide('left', left),
     right: right === undefined ? initialSide(page, 'right', layout) : clampSide('right', right),
     timeline: timeline === undefined ? undefined : clampTimeline(timeline),
   };
+  if (layout.floatingInspector) {
+    const saved = raw.inspector && typeof raw.inspector === 'object' ? raw.inspector as Record<string, unknown> : {};
+    const base = defaultInspector(layout.floatingInspector === 'floating', sizes.right);
+    sizes.inspector = {
+      floating: typeof saved.floating === 'boolean' ? saved.floating : base.floating,
+      folded: saved.folded === true,
+      right: Math.max(0, Math.round(num(saved.right) ?? base.right)),
+      top: Math.max(0, Math.round(num(saved.top) ?? base.top)),
+      width: clampSide('right', num(saved.width) ?? base.width),
+      height: clamp(num(saved.height) ?? base.height, INSPECTOR_HEIGHT.min, INSPECTOR_HEIGHT.max),
+    };
+  }
+  return sizes;
 }
 
 /**

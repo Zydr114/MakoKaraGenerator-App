@@ -119,3 +119,95 @@ describe('工作区只消费布局声明', () => {
     expect(get('.full-height-right, .splitter.right, .work-dock')).toBeNull();
   });
 });
+
+describe('可浮动检查器', () => {
+  const floats: SkinLayout = { pages: { appearance: { floatingInspector: 'floating' } } };
+  const press = async (selector: string) => act(async () => get(selector).click());
+  const key = async (selector: string, key: string) => act(async () => {
+    get(selector).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+
+  it('右栏释放网格列，收起、停靠、重新浮动和换肤都使用同一份编辑内容', async () => {
+    await render('fluent', floats);
+    const input = get('input') as HTMLInputElement;
+    input.value = '未提交';
+    const canvas = get('canvas');
+    expect(get('.work.no-right .work-side.right.floating')).toBeTruthy();
+    expect(get('.splitter.right, .work-rail.right, .fillet.r')).toBeNull();
+    await press('[aria-label="收起检查器"]');
+    expect(get('.floating.folded')).toBeTruthy();
+    await press('[aria-label="停靠检查器"]');
+    expect(get('.right.docked')).toBeTruthy();
+    expect(get('.splitter.right')).toBeTruthy();
+    expect(get('.inspector-resize, .folded')).toBeNull();
+    await render('md3');
+    expect(get('.inspector-bar, .floating')).toBeNull();
+    await render('fluent', floats);
+    expect(get('.right.docked')).toBeTruthy();
+    await press('[aria-label="浮动检查器"]');
+    expect(get('.floating')).toBeTruthy();
+    expect(get('input')).toBe(input);
+    expect(input.value).toBe('未提交');
+    expect(get('canvas')).toBe(canvas);
+  });
+
+  it('小窗口沿用覆盖栏，回到宽屏时恢复浮动；固定宽度或没有检查器时不启用', async () => {
+    await render('fluent', floats);
+    await width(1279);
+    expect(get('.right.overlay')).toBeTruthy();
+    expect(get('.inspector-bar, .floating')).toBeNull();
+    await width(1100);
+    expect(get('.right.rail')).toBeTruthy();
+    await width(1280);
+    expect(get('.right.floating')).toBeTruthy();
+    await render('fluent', floats, { right: { ...props.right!, width: 550 } });
+    expect(get('.inspector-bar, .floating')).toBeNull();
+    expect(css('--right')).toBe('550px');
+    await render('fluent', floats, { right: undefined });
+    expect(get('.work-side.right')).toBeNull();
+  });
+
+  it('拖动中不写偏好，Escape 或丢失捕获撤回，松手只保存实际移动', async () => {
+    await render('fluent', { workspace: { floatingInspector: 'docked' } });
+    Object.defineProperties(get('.work-center'), { clientWidth: { value: 1100 }, clientHeight: { value: 340 } });
+    await press('[aria-label="浮动检查器"]');
+    const title = get('.inspector-title');
+    const storageKey = 'mako.layout.fluent.appearance';
+    const saved = () => JSON.parse(localStorage.getItem(storageKey)!).inspector;
+    const pointer = async (type: string, clientX: number) => act(async () => {
+      title.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 3, clientX }));
+    });
+    for (const end of ['escape', 'lostpointercapture', 'pointerup']) {
+      await pointer('pointerdown', 800);
+      await pointer('pointermove', 610);
+      expect(get('.floating').style.right).toBe('202px');
+      expect(saved().right).toBe(12);
+      if (end === 'escape') await key('.inspector-title', 'Escape');
+      else await pointer(end, 610);
+      const right = end === 'pointerup' ? 202 : 12;
+      expect(get('.floating').style.right).toBe(right + 'px');
+      expect(saved()).toMatchObject({ right, height: 440 });
+    }
+  });
+
+  it('标题和尺寸手柄接受键盘移动，Home 恢复默认，不将按键传到页面', async () => {
+    await render('fluent', { workspace: { floatingInspector: 'docked' } });
+    Object.defineProperties(get('.work-center'), { clientWidth: { value: 1100 }, clientHeight: { value: 620 } });
+    await press('[aria-label="浮动检查器"]');
+    const received: string[] = [];
+    const handle = (e: KeyboardEvent) => { received.push(e.key); };
+    window.addEventListener('keydown', handle);
+    try {
+      await key('.inspector-title', 'ArrowLeft');
+      expect(get('.floating').style.right).toBe('20px');
+      await key('.inspector-resize', 'ArrowDown');
+      expect(get('.floating').style.height).toBe('448px');
+      await key('.inspector-title', 'Home');
+      expect(get('.floating').style.right).toBe('12px');
+      expect(get('.floating').style.height).toBe('440px');
+      expect(received).toEqual([]);
+    } finally {
+      window.removeEventListener('keydown', handle);
+    }
+  });
+});

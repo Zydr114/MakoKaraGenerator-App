@@ -55,8 +55,13 @@ export function WorkLayout(props: WorkLayoutProps) {
   const { sizes, latest, resize, commit } = useWorkspaceSizes(skin.id, page, layout);
   const { mode, narrow, open, setOpen } = useSidePanels(page);
   const left = placement('left', props.left, mode, open);
-  const right = placement('right', props.right, mode, open);
-  const hasRight = right !== 'none';
+  const baseRight = placement('right', props.right, mode, open);
+  const center = useRef<HTMLDivElement>(null);
+  // 窄屏、受控收起和临时定宽优先。切回常驻断点时继续使用之前的浮窗。
+  const inspector = baseRight === 'docked' && props.stage === 'center' && props.right?.width === undefined
+    && !props.right?.onCollapsedChange ? sizes.inspector : undefined;
+  const right = inspector?.floating ? 'floating' : baseRight;
+  const hasRight = right !== 'none' && right !== 'floating';
   const hasDock = props.dock !== undefined;
   const fullRight = hasDock && layout.dock === 'beforeRight' && right === 'docked';
   const joined = hasDock && (layout.dock ?? 'joined') === 'joined' && (props.stage === 'center' || right === 'docked')
@@ -104,7 +109,7 @@ export function WorkLayout(props: WorkLayoutProps) {
             onReset={() => resize({ left: initialSide(page, 'left', layout) })}
           />
         )}
-        <div className={cls('work-center', props.stage === 'center' && 'stage-zone', joined === 'center' && 'joins')}>{props.center}</div>
+        <div ref={center} className={cls('work-center', props.stage === 'center' && 'stage-zone', joined === 'center' && 'joins')}>{props.center}</div>
         {props.right && right === 'docked' && props.right.width === undefined && (
           <Splitter
             key={skin.id + page + 'right'}
@@ -123,6 +128,10 @@ export function WorkLayout(props: WorkLayoutProps) {
         )}
         {props.right && (
           <SidePanel side="right" panel={props.right} where={right} mode={mode} setOpen={setOpen}
+            inspector={inspector && {
+              center, prefs: inspector, initialWidth: initialSide(page, 'right', layout),
+              save: next => { resize({ inspector: next }); commit(); },
+            }}
             stage={props.stage === 'right'} joined={joined === 'right'} />
         )}
         {hasDock && (

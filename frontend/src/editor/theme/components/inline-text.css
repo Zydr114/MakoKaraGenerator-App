@@ -36,3 +36,4 @@
 .it-text { outline: none; }
 .it-text::placeholder { color: var(--on-surface-variant); }
 .it-tools { border-top: 1px solid var(--line); }
+.inline-text-editor .it-remove:is([data-hovered], [data-focus-visible], [data-pressed]) { color: var(--error); }

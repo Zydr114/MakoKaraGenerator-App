@@ -90,6 +90,76 @@ describe('行内文字编辑器', () => {
     expect(result.selection.spanId).toBe(result.rows[0]!.spans[0]!.id);
   });
 
+  it('工具栏删除选中块，行尾删除对应整行，最后一行删掉后可直接添加', async () => {
+    const first = createRow(textSpan('风'), textSpan(' / '), textSpan('雨'));
+    const second = createRow(textSpan('演唱：'), fieldSpan('artist'));
+    await mount(first, second);
+    expect(button('删除当前块').disabled).toBe(true);
+    await caret(1, 1);
+    await click('删除当前块');
+    expect(result.rows[0]!.spans.map(part => part.text)).toEqual(['风', '雨']);
+    expect(document.activeElement).toBe(input());
+    await click('删除第 2 行');
+    expect(result.rows).toHaveLength(1);
+    expect(document.activeElement).toBe(button('第 1 行外观'));
+    expect(button('删除当前块').disabled).toBe(true);
+    await click('删除第 1 行');
+    expect(result.rows).toEqual([]);
+    expect(document.activeElement).toBe(button('添加一行'));
+    await click('添加一行');
+    expect(document.activeElement).toBe(input());
+    expect(button('删除当前块').disabled).toBe(true);
+  });
+
+  it.each(['Backspace', 'Delete'])('%s 删除行号对应的行，按住不连删，撤销恢复内容', async keyName => {
+    const rows = [createRow(textSpan('甲')), createRow(textSpan('乙')), createRow(textSpan('丙'))];
+    await mount(...rows);
+    await act(async () => button('第 2 行外观').focus());
+    await click('第 2 行外观');
+    await key(keyName);
+    expect(result.rows).toEqual([rows[0], rows[2]]);
+    expect(document.activeElement).toBe(button(keyName === 'Delete' ? '第 2 行外观' : '第 1 行外观'));
+    await key(keyName, { repeat: true });
+    expect(result.rows).toHaveLength(2);
+    await key('z', { ctrlKey: true });
+    expect(host.querySelectorAll('.it-row')).toHaveLength(3);
+    expect(input(1).value).toBe('乙');
+  });
+
+  it.each(['Backspace', 'Delete'])('%s 删除空块和引用，光标优先移到对应方向的块', async keyName => {
+    const row = createRow(textSpan('前文'), textSpan(), fieldSpan('title'), textSpan('后文'));
+    await mount(row);
+    await caret(1, 0);
+    await key(keyName, { isComposing: true });
+    await key(keyName, { ctrlKey: true });
+    await key(keyName, { repeat: true });
+    expect(result.rows).toEqual([row]);
+    await key(keyName);
+    expect(result.rows[0]!.spans.map(part => part.text)).toEqual(['前文', undefined, '后文']);
+    const link = button('第 1 行第 2 块字段 歌名');
+    expect(document.activeElement).toBe(keyName === 'Delete' ? link : input());
+    await act(async () => link.focus());
+    await key(keyName);
+    expect(result.rows[0]!.spans.map(part => part.text)).toEqual(['前文', '后文']);
+    const target = input(keyName === 'Delete' ? 1 : 0);
+    expect(document.activeElement).toBe(target);
+    expect(target.selectionStart).toBe(keyName === 'Delete' ? 0 : 2);
+  });
+
+  it('有文字或选区时，退格和 Delete 交给原生输入框处理', async () => {
+    const row = createRow(textSpan('甲乙'), textSpan('丙'));
+    await mount(row);
+    for (const [start, end] of [[1, 1], [0, 2]] as const) {
+      await caret(0, start, end);
+      for (const key of ['Delete', 'Backspace']) {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        await act(async () => input().dispatchEvent(event));
+        expect(event.defaultPrevented).toBe(false);
+      }
+    }
+    expect(result.rows).toEqual([row]);
+  });
+
   it('点行尾或正文下方的留白可以继续输入，不产生额外的文字块', async () => {
     const rows = [createRow(textSpan('演唱：'), textSpan('林汐')), createRow(textSpan('晚风'))];
     await mount(...rows);

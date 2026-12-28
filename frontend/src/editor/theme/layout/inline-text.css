@@ -50,4 +50,5 @@
 .it-link button { max-width: 100%; cursor: pointer; }
 .it-link .ic { margin-right: 5px; }
 .it-tools { gap: 2px; padding: 5px; }
+.it-tools .it-remove { margin-inline-start: auto; }
 .inline-text-editor .note { margin: 0 8px 8px; }

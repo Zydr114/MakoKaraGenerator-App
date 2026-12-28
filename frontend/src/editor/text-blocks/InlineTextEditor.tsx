@@ -38,6 +38,7 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
   const root = useRef<HTMLDivElement>(null);
   const focus = useRef<number | undefined>(undefined);
   const historyFocus = useRef(false);
+  const deleting = useRef(false);
   const [composing, compose] = useState<{ row: string; span: string; text: string }>();
   const [range, setRange] = useState<{ row: string; span: string; text: string; start: number; end: number }>();
   const [error, setError] = useState('');
@@ -54,7 +55,7 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
   // 结构编辑和键盘撤销可能移除原来的输入框。普通打字、输入法组字和调参不抢焦点。
   useLayoutEffect(() => {
     if (focus.current === undefined && !historyFocus.current) return;
-    const active = root.current?.querySelector<HTMLElement>('.it-piece[data-selected=true] :is(textarea,button), .it-handle[aria-pressed=true]');
+    const active = root.current?.querySelector<HTMLElement>('.it-piece[data-selected=true] :is(textarea,button), .it-handle[aria-pressed=true], .it-lines > button');
     const caret = focus.current;
     focus.current = undefined;
     historyFocus.current = false;
@@ -92,23 +93,26 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
   function moveRow(from: number, to: number) {
     if (from !== to) apply({ rows: moved(rows, from, to), row: to, piece: from === r ? s : -1 });
   }
-  function deleteRow(index: number) {
+  function deleteRow(index: number, backward = false) {
     const next = rows.toSpliced(index, 1);
-    apply({ rows: next, row: Math.min(index, next.length - 1), piece: -1 });
+    const target = backward && index ? index - 1 : Math.min(index, next.length - 1);
+    apply({ rows: next, row: target, piece: -1, caret: 0 });
   }
-  function deletePiece(index: number, pos: number) {
+  function deletePiece(index: number, pos: number, forward = false) {
     const line = rows[index]!;
     if (line.spans.length === 1 && !index && rows.length === 1 && line.spans[0]?.text === '') return;
     if (line.spans.length === 1 && rows.length > 1) {
       const next = rows.toSpliced(index, 1);
-      const target = Math.max(0, index - 1);
-      const prev = next[target]!.spans;
-      apply({ rows: next, row: target, piece: index ? prev.length - 1 : 0, caret: index ? prev.at(-1)?.text?.length ?? 0 : 0 });
+      const left = index > 0 && (!forward || index === next.length);
+      const target = left ? index - 1 : index;
+      const parts = next[target]!.spans;
+      apply({ rows: next, row: target, piece: left ? parts.length - 1 : 0, caret: left ? parts.at(-1)?.text?.length ?? 0 : 0 });
       return;
     }
     const parts = line.spans.length > 1 ? line.spans.toSpliced(pos, 1) : [textSpan()];
-    const target = Math.max(0, pos - 1);
-    apply({ ...replacePieces(rows, index, parts, target), caret: pos ? parts[target]?.text?.length ?? 0 : 0 });
+    const left = pos > 0 && (!forward || pos === parts.length);
+    const target = left ? pos - 1 : pos;
+    apply({ ...replacePieces(rows, index, parts, target), caret: left ? parts[target]?.text?.length ?? 0 : 0 });
   }
   function movePiece(delta: number) {
     if (row) apply({ ...replacePieces(rows, r, moved(row.spans, s, s + delta), s + delta), caret: 0 });
@@ -119,13 +123,28 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
     const part = rows[index]!.spans[pos]!;
     apply(edit, typeof edit !== 'string' && edit.caret === undefined ? 'type:' + part.id : undefined);
   }
-  function keyDown(e: KeyboardEvent<HTMLTextAreaElement | HTMLButtonElement>, index: number, pos: number) {
+  function keyDown(e: KeyboardEvent<HTMLTextAreaElement | HTMLButtonElement>, index: number, pos?: number) {
     if (isImeKey(e.nativeEvent) || composing) return;
+    if (!e.repeat) deleting.current = false;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase())) {
       historyFocus.current = true;
       return; // 编排历史由父级处理。
     }
     const input = e.currentTarget instanceof HTMLTextAreaElement ? e.currentTarget : undefined;
+    const plainKey = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (plainKey && (e.key === 'Backspace' || e.key === 'Delete')) {
+      // 长按删字时停在空块，单次删除结构后也不能连带删除相邻内容。
+      if (!input?.value || deleting.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
+        deleting.current = true;
+        if (pos === undefined) deleteRow(index, e.key === 'Backspace');
+        else deletePiece(index, pos, e.key === 'Delete');
+        return;
+      }
+    }
+    if (pos === undefined) return;
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       addPiece(textSpan(), index, pos);
@@ -137,12 +156,7 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
       type(index, pos, value.slice(0, start) + '\n' + value.slice(end), start + 1);
       return;
     }
-    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || (input && input.selectionStart !== input.selectionEnd)) return;
-    if ((e.key === 'Backspace' && !input?.value) || (e.key === 'Delete' && !input)) {
-      e.preventDefault();
-      deletePiece(index, pos);
-      return;
-    }
+    if (!plainKey || (input && input.selectionStart !== input.selectionEnd)) return;
     const left = e.key === 'ArrowLeft' || e.key === 'Backspace';
     if (!left && e.key !== 'ArrowRight') return;
     if (input && input.selectionStart !== (left ? 0 : input.value.length)) return;
@@ -160,7 +174,7 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
   const canSplit = cursor && (cursor.start > 0 || cursor.end < cursor.text.length)
     && (cursor.start !== cursor.end || (cursor.start > 0 && cursor.start < cursor.text.length));
   const canMerge = span?.text != null && row?.spans[s - 1]?.text != null;
-  return <div className="inline-text-editor" ref={root} onKeyUp={() => { historyFocus.current = false; }}>
+  return <div className="inline-text-editor" ref={root} onKeyUp={() => { historyFocus.current = false; deleting.current = false; }}>
     <div className="it-lines" onMouseDown={event => {
       // 行尾和最后一行下方的留白也能落笔，不额外创建空行或空块。
       if (event.button !== 0 || composing || !(event.target instanceof HTMLElement)
@@ -186,7 +200,8 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
             moveRow(from, index);
           }}>
           <button type="button" className="it-handle" aria-label={label + '外观'} aria-pressed={r === index && !span}
-            title="点选整行，拖动调整顺序" draggable onDragStart={event => {
+            title="点选整行，拖动调整顺序，按退格或 Delete 删除行" onKeyDown={e => keyDown(e, index)}
+            draggable onDragStart={event => {
               event.dataTransfer.setData(ROW_MIME, line.id);
               event.dataTransfer.effectAllowed = 'move';
             }}
@@ -235,6 +250,8 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
             {!line.spans.length && <Button variant="text" size="sm" icon="add" onPress={() => addPiece(textSpan(), index, -1)}>输入文字</Button>}
           </div>
           {hidden && <span title="这一行的歌曲信息为空，画面中已隐藏"><Icon name="visibility_off" label="空行已隐藏" /></span>}
+          <IconButton className="it-remove" size="sm" icon="delete" label={'删除' + label}
+            onPress={() => deleteRow(index)} />
         </div>;
       })}
       {!rows.length && <Button variant="text" size="sm" icon="add" onPress={() => addRow(0)}>添加一行</Button>}
@@ -262,16 +279,17 @@ export function InlineTextEditor({ block, titleId, fields, selection, onSelect, 
           {row && <>
             <MenuItem id="up" icon="arrow_upward" disabled={!r} onAction={() => moveRow(r, r - 1)}>{'上移' + rowLabel}</MenuItem>
             <MenuItem id="down" icon="arrow_downward" disabled={r === rows.length - 1} onAction={() => moveRow(r, r + 1)}>{'下移' + rowLabel}</MenuItem>
-            <MenuItem id="row-delete" icon="delete" danger onAction={() => deleteRow(r)}>{'删除' + rowLabel}</MenuItem>
           </>}
           {row && span && <>
             <MenuSeparator />
             <MenuItem id="left" icon="chevron_left" disabled={!s} onAction={() => movePiece(-1)}>向左移动一块</MenuItem>
             <MenuItem id="right" icon="chevron_right" disabled={s === row.spans.length - 1} onAction={() => movePiece(1)}>向右移动一块</MenuItem>
-            <MenuItem id="delete" icon="delete" danger onAction={() => deletePiece(r, s)}>删除当前块</MenuItem>
           </>}
         </Menu>
       </MenuTrigger>
+      <Button className="it-remove" size="sm" variant="ghost" icon="delete"
+        isDisabled={!span || (rows.length === 1 && row?.spans.length === 1 && span.text === '')}
+        onPress={() => deletePiece(r, s)}>删除当前块</Button>
     </div>
     {error && <Note error>{error}</Note>}
   </div>;

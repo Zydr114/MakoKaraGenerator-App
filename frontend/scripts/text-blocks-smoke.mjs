@@ -84,8 +84,43 @@ try {
   await shell.newProject(page, { name, lyrics, audio });
   await page.waitFor("document.querySelectorAll('.line-list .ll-text').length === 2", '示例工程就绪');
   await shell.goto(page, 'orchestration');
-  await ui.click(page, 'button', dialog);
+  await ui.menu(page, '添加文字', '角标', { scope: '.orch-left' });
   await ui.waitDialog(page, dialog);
+  await page.waitFor("document.activeElement?.matches('.it-text')", '角标打开时即可输入文字');
+  await page.send('Input.insertText', { text: '晚风电台  LIVE' });
+  await page.waitFor("document.querySelector('.tb-sample')?.innerText.includes('LIVE')", '没有歌曲信息时角标仍然可见');
+  for (let i = 0; i < 4; i++) for (const type of ['keyDown', 'keyUp']) {
+    await page.send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 8 });
+  }
+  await ui.clickInDialog(page, '独立成块', { timeout: 5_000 });
+  await ui.clickInDialog(page, '暖黄');
+  await ui.click(page, '.tb-font-face button', '粗体', { scope, partial: true });
+  await ui.click(page, '.tb-font-face button', '斜体', { scope, partial: true });
+  assert.equal(await ui.value(page, '第 1 行第 2 块文字', { scope }), 'LIVE');
+  await ui.clickInDialog(page, '撤销字幕编辑');
+  await ui.clickInDialog(page, '重做字幕编辑');
+  await screenshot('corner-style');
+  await ui.click(page, '.seg-btn', '排版与时间', { scope });
+  await ui.clickInDialog(page, '右上角');
+  assert.equal(await ui.isSelected(page, 'button', '右上角', { scope }), true);
+  await ui.clickInDialog(page, '保存更改');
+  await ui.waitDialogClosed(page, dialog, { timeout: 15_000 });
+  await page.waitFor(blocksCount + ' === 1', '只新增一个角标');
+  await ui.click(page, 'button', '编辑内容、时间与外观…', { scope: inspector });
+  await ui.waitDialog(page, dialog);
+  await ui.click(page, 'textbox', '第 1 行第 2 块文字', { scope });
+  assert.equal(await ui.isSelected(page, 'button', '暖黄', { scope }), true);
+  assert.equal(await ui.isSelected(page, '.tb-font-face button', '斜体', { scope, partial: true }), true);
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, dialog);
+  await history('z');
+  await page.waitFor(blocksCount + ' === 0', '一次撤销角标', 10_000);
+  console.log('✓ 空工程直接创建角标、局部拆分调色、草稿撤销重做、换角、保存重开');
+  await ui.menu(page, '添加文字', '歌曲信息与批量生成', { scope: '.orch-left' });
+  await ui.waitDialog(page, dialog);
+  assert.equal(await page.eval("document.querySelectorAll('.tb-preset input:checked').length"), 0);
+  await ui.setChecked(page, 'checkbox', '片头信息', true, { scope });
+  await ui.setChecked(page, 'checkbox', '常驻角标', true, { scope });
   for (const [name, value] of [['歌名', '云海来信'], ['演唱', '林汐'], ['作词', '陈月'], ['作曲', '沈星野']]) {
     await ui.fill(page, name, value, { scope });
   }
@@ -112,12 +147,13 @@ try {
   await ui.click(page, 'button', '显示框');
   await doubleClickInk();
   await ui.waitDialog(page, dialog, { timeout: 10_000 });
-  assert.equal(await ui.value(page, '文本块名称', { scope }), '片头信息');
+  assert.equal(await ui.value(page, '字幕名称', { scope }), '片头信息');
+  await ui.click(page, '.seg-btn', '排版与时间', { scope });
   await ui.choose(page, '水平', '左对齐', { scope });
   await ui.fill(page, '行距', '18', { scope, enter: true });
   await screenshot('editor');
   await ui.clickInDialog(page, '第 2 行外观');
-  await ui.clickInDialog(page, '片段 2外观');
+  await ui.clickInDialog(page, '第 2 行第 2 块字段 演唱');
   await ui.click(page, 'select', '样式库', { scope });
   await ui.click(page, 'option', '内置 ·', { partial: true, timeout: 10_000 });
   await ui.clickInDialog(page, '套用', { timeout: 10_000 });
@@ -134,7 +170,7 @@ try {
   await ui.click(page, 'button', '编辑内容、时间与外观…', { scope: inspector });
   await ui.waitDialog(page, dialog);
   await ui.clickInDialog(page, '第 2 行外观');
-  await ui.clickInDialog(page, '片段 2外观');
+  await ui.clickInDialog(page, '第 2 行第 2 块字段 演唱');
   assert.equal(await ui.value(page, '字号', { scope }), '56');
   await ui.clickInDialog(page, '取消');
   await ui.waitDialogClosed(page, dialog);
@@ -147,24 +183,40 @@ try {
   await ui.fill(page, '名称', '字幕组', { scope });
   await ui.clickInDialog(page, '新建');
   await ui.waitDialogClosed(page, '新建');
-  await ui.wait(page, 'button', '横向', { scope: inspector });
-  await ui.click(page, 'button', '横向', { scope: inspector });
+  await ui.click(page, 'button', '横向', { scope: inspector, timeout: 10_000 });
   await page.waitFor(uiJs(`return __ui.find('button','横向',false,'${inspector}')?.getAttribute('aria-checked') === 'true'`), '横向堆叠', 10_000);
   await ui.click(page, 'button', '纵向', { scope: inspector });
   await page.waitFor(uiJs(`return __ui.find('button','纵向',false,'${inspector}')?.getAttribute('aria-checked') === 'true'`), '纵向堆叠', 10_000);
-  for (const name of ['片头信息', '常驻角标']) {
-    await treeRow(name);
-    await ui.menu(page, '结构操作', '移到…');
-    await ui.waitDialog(page, '移动“' + name + '”');
-    await ui.choose(page, '移到', '字幕与独立节点 / 字幕组', { scope });
-    await ui.clickInDialog(page, '移动');
-    await ui.waitDialogClosed(page, '移动“' + name + '”', { timeout: 10_000 });
-    await page.waitFor(`document.querySelector('${inspector}')?.innerText.includes('父级按顺序自动排列')`, '子节点位置由 Stack 控制', 10_000);
-  }
+  await ui.menu(page, '移入已有对象', '片头信息', { scope: inspector, timeout: 10_000 });
+  await page.waitFor("document.querySelector('.stack-list')?.innerText.includes('片头信息')", '组内直接移入片头', 10_000);
+  await treeRow('常驻角标');
+  await ui.menu(page, '结构操作', '移到…');
+  await ui.waitDialog(page, '移动“常驻角标”');
+  await ui.choose(page, '移到', '字幕与独立节点 / 字幕组', { scope });
+  await ui.clickInDialog(page, '移动');
+  await ui.waitDialogClosed(page, '移动“常驻角标”', { timeout: 10_000 });
+  await page.waitFor(`document.querySelector('${inspector}')?.innerText.includes('父级按顺序自动排列')`, '子节点位置由 Stack 控制', 10_000);
   await treeRow('字幕组');
+  await ui.click(page, 'button', '上移常驻角标', { scope: inspector, timeout: 10_000 });
+  await page.waitFor("document.querySelector('.stack-name')?.textContent === '常驻角标'", '面板内上移子项', 10_000);
+  await ui.click(page, 'button', '下移常驻角标', { scope: inspector, timeout: 10_000 });
+  await page.waitFor("document.querySelector('.stack-name')?.textContent === '片头信息'", '面板内下移子项', 10_000);
+  console.log('✓ 创建 Stack、切换排列方向、移入两个字幕并调整顺序');
+  await ui.click(page, 'button', '添加文字', { scope: inspector });
+  await ui.waitDialog(page, dialog);
+  await ui.fill(page, '第 1 行第 1 块文字', '制作名单', { scope });
+  await ui.click(page, '.seg-btn', '排版与时间', { scope });
+  assert.equal(await page.eval("document.querySelector('.tb-options').innerText.includes('位置由上级堆叠容器控制')"), true);
+  await ui.clickInDialog(page, '保存更改');
+  await ui.waitDialogClosed(page, dialog);
+  await page.waitFor(blocksCount + ' === 3', '在堆叠中直接新增字幕');
+  await treeRow('字幕组');
+  await page.waitFor("document.querySelectorAll('.stack-name').length === 3", '三项属于同一组');
+  await history('z');
+  await page.waitFor(blocksCount + ' === 2', '撤销组内添加');
   await page.waitFor("document.querySelectorAll('.canvas-overlay .overlay-ink').length >= 2", '查看堆叠结果', 20_000);
   await screenshot('stack');
-  console.log('✓ 创建 Stack、切换排列方向并移入两个文本块');
+  console.log('✓ 在组内创建文字、检查父级定位并撤销');
   await treeRow('常驻角标');
   const cornerEndsAt = time => page.waitFor(
     `document.querySelector('${inspector}')?.innerText.includes('全片 · 0:00.000 – ${time}')`,

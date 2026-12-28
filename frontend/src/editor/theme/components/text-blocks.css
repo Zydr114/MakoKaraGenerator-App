@@ -35,6 +35,13 @@
   border-radius: var(--radius-row);
 }
 .tb-proof small { color: rgb(255 255 255 / 75%); }
+.tb-colors button, .tb-colors span { border-radius: var(--radius-swatch); }
+.tb-colors button { background: transparent; border: 1px solid transparent; }
+.tb-colors span { border: 1px solid var(--outline-variant); }
+.tb-colors button:hover { background-image: var(--hover); }
+.tb-colors button[aria-pressed=true] { border-color: var(--primary); }
+.tb-colors button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tb-options .grp-hint { overflow-wrap: anywhere; }
 .tb-sample { line-height: 1.18; }
 .text-blocks-dialog .dnote[role="alert"] { color: var(--error); }
 @media (max-width: 959px) {

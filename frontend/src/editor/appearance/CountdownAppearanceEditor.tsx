@@ -170,11 +170,13 @@ export function StaticTextFields(props: {
   appearance: StaticTextStyle;
   disabled: boolean;
   countdown?: boolean;
+  fillPresets?: ReactNode;
   onChange: (next: StaticTextStyle) => void;
 }) {
   const { disabled: locked, appearance: current } = props;
   const prefix = props.countdown ? '未到' : '';
   const t = current.typography;
+  const bold = t.isBold || t.fontWeight >= 700;
   const weights = [...new Set([100, 200, 300, 400, 500, 600, 700, 800, 900, t.fontWeight])].sort((a, b) => a - b);
 
   const commit = (patch: Partial<StaticTextStyle>) => props.onChange({ ...current, ...patch });
@@ -225,7 +227,7 @@ export function StaticTextFields(props: {
             disabled={locked}
             onChange={(v) => commitType({ fontWeight: Number(v) })}
           />
-          <Select<Face>
+          {props.countdown ? <Select<Face>
             label="字形"
             labelPlacement="inside"
             size="sm"
@@ -233,7 +235,16 @@ export function StaticTextFields(props: {
             options={FACE_OPTIONS}
             disabled={locked}
             onChange={(face) => commitType({ isBold: face === 'bold' || face === 'boldItalic', isItalic: face === 'italic' || face === 'boldItalic' })}
-          />
+          /> : <div className="tb-font-face">
+            <Button size="sm" variant={bold ? 'tonal' : 'outlined'} aria-pressed={bold} isDisabled={locked}
+              onPress={() => commitType(bold && t.fontWeight >= 700 ? { isBold: false, fontWeight: 400 } : { isBold: !bold })}>
+              <b aria-hidden>B</b> 粗体
+            </Button>
+            <Button size="sm" variant={t.isItalic ? 'tonal' : 'outlined'} aria-pressed={t.isItalic} isDisabled={locked}
+              onPress={() => commitType({ isItalic: !t.isItalic })}>
+              <i aria-hidden>I</i> 斜体
+            </Button>
+          </div>}
         </div>
         <div className="ctl-row">
           <span className="sub-lbl">不透明度</span>
@@ -244,6 +255,7 @@ export function StaticTextFields(props: {
 
       <Group title={props.countdown ? '未到（待唱状态）' : '文字外观'} className="lead-in-appearance-group">
         <MaterialRow label={prefix + '填充'} material={current.pending.fill} disabled={locked} onChange={(fill) => commitPending({ fill })} />
+        {props.fillPresets}
         <AppearanceRow label={prefix + '描边'}>
           <Select<'on' | 'off'>
             label={prefix + '描边开关'}

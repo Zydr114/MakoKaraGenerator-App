@@ -71,6 +71,18 @@
 .tb-drag { cursor: grab; padding-right: 6px; }
 .tb-row-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 4px; }
 .tb-actions { flex-wrap: wrap; }
+.tb-font-face { display: flex; gap: 4px; align-items: center; }
+.tb-font-face .btn { flex: 1; padding-inline: 4px; }
+.tb-colors { display: flex; flex-wrap: wrap; gap: 6px; }
+.tb-colors button {
+  display: grid;
+  place-items: center;
+  width: max(var(--target-min), 30px);
+  height: max(var(--target-min), 30px);
+  padding: 3px;
+  cursor: pointer;
+}
+.tb-colors span { width: 100%; height: 100%; }
 .tb-overrides > summary { cursor: pointer; }
 @media (max-width: 959px) {
   .tb-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

@@ -4,6 +4,7 @@ import { StaticTextFields, type StaticTextStyle } from '../appearance/CountdownA
 import { client } from '../connection';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { STYLE_PROPERTY_TEXT } from '../model/style-overrides';
+import { cssColor } from '../model/style-text';
 import { errorText } from '../session/editor-session';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/fields';
@@ -11,8 +12,14 @@ import { useObservable } from '../ui/hooks';
 import { Group, Note } from '../workspace/panel';
 import { mergeStyle, patchStyle, resolveStyle, templateStyle } from './styles';
 
+const COLORS = [
+  ['白色', 255, 255, 255], ['浅蓝', 153, 222, 255], ['暖黄', 255, 218, 134],
+  ['珊瑚粉', 255, 167, 182], ['薄荷绿', 179, 237, 193], ['深蓝', 21, 33, 52],
+] as const;
+
 export interface StyleTarget {
   label: string;
+  hint?: string;
   parent: StaticTextStyle;
   style: StyleChange[];
   onChange: (next: StyleChange[]) => void;
@@ -53,8 +60,19 @@ export function BlockAppearance({ target, library }: { target: StyleTarget; libr
 
   const current = resolveStyle(target.parent, target.style);
   const patch = detail ? templateStyle(detail, current) : [];
+  const fill = current.pending.fill;
+  const presets = fill.kind === 'solid' && <div className="tb-colors" role="group" aria-label="常用填充颜色">
+    {COLORS.map(([name, red, green, blue]) => {
+      const color = { red, green, blue, alpha: fill.color.alpha };
+      const selected = red === fill.color.red && green === fill.color.green && blue === fill.color.blue;
+      return <button type="button" key={name} aria-label={name} aria-pressed={selected} title={name}
+        onClick={() => !selected && target.onChange(mergeStyle(target.style, [{ property: 'unsung.fill', value: { kind: 'solid', color } }]))}>
+        <span style={{ backgroundColor: cssColor({ ...color, alpha: 255 }) }} />
+      </button>;
+    })}
+  </div>;
   return <>
-    <Group title={target.label + '外观'} extra={
+    <Group title={target.label + '外观'} hint={target.hint} extra={
       <Button size="sm" variant="text" isDisabled={!target.style.length} onPress={() => target.onChange([])}>
         全部恢复
       </Button>}>
@@ -64,7 +82,7 @@ export function BlockAppearance({ target, library }: { target: StyleTarget; libr
         <Button size="sm" variant="tonal" isDisabled={!patch.length}
           onPress={() => { target.onChange(mergeStyle(target.style, patch)); setSelected(''); }}>套用</Button>
       </div>
-      <Note>只复制模板勾选的静态文字外观，跳过动画、表达式和包材质。</Note>
+      {option && <Note>只复制模板勾选的静态文字外观，跳过动画、表达式和包材质。</Note>}
       {(error || lib.personalError || lib.builtinError) && <Note error>{error ?? lib.personalError ?? lib.builtinError}</Note>}
       {detail && !patch.length && <Note error>此模板没有适用于文本块的静态属性。</Note>}
       {target.style.length > 0 && <details className="tb-overrides">
@@ -78,6 +96,7 @@ export function BlockAppearance({ target, library }: { target: StyleTarget; libr
         </div>
       </details>}
     </Group>
-    <StaticTextFields appearance={current} disabled={false} onChange={next => target.onChange(patchStyle(target.style, current, next))} />
+    <StaticTextFields appearance={current} disabled={false} fillPresets={presets}
+      onChange={next => target.onChange(patchStyle(target.style, current, next))} />
   </>;
 }

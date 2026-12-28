@@ -26,7 +26,7 @@ function basicStyle({ typography: t }: typeof SYSTEM_STYLE): CSSProperties {
   return {
     fontFamily: fonts.length ? [...fonts, 'sans-serif'].join(', ') : 'inherit',
     fontSize: Math.max(14, Math.min(30, Math.round(t.fontSizePx * .29 + 3))),
-    fontWeight: t.isBold ? 700 : t.fontWeight,
+    fontWeight: t.isBold ? Math.max(700, t.fontWeight) : t.fontWeight,
     fontStyle: t.isItalic ? 'italic' : 'normal',
   };
 }
@@ -36,7 +36,8 @@ export function InlineTextEditor({ block, fields, selection, onSelect, onChange 
   const { rows } = block;
   const root = useRef<HTMLDivElement>(null);
   const focus = useRef<number | undefined>(undefined);
-  const composing = useRef(false);
+  const historyFocus = useRef(false);
+  const [composing, compose] = useState<{ row: string; span: string; text: string }>();
   const [range, setRange] = useState<{ row: string; span: string; text: string; start: number; end: number }>();
   const [error, setError] = useState('');
   const songs = new Map(fields.map(field => [field.id, field]));
@@ -49,15 +50,16 @@ export function InlineTextEditor({ block, fields, selection, onSelect, onChange 
   const cursor = range && range.row === row?.id && range.span === span?.id && range.text === span?.text ? range : undefined;
   const rowLabel = '第 ' + (r + 1) + ' 行';
 
-  // 仅结构编辑后移焦。普通打字、输入法组字和属性栏调参都保留原生选区和焦点。
+  // 结构编辑和键盘撤销可能移除原来的输入框。普通打字、输入法组字和调参不抢焦点。
   useLayoutEffect(() => {
-    if (focus.current === undefined) return;
-    const active = root.current?.querySelector<HTMLElement>('.it-piece[data-selected=true] :is(textarea,button)');
+    if (focus.current === undefined && !historyFocus.current) return;
+    const active = root.current?.querySelector<HTMLElement>('.it-piece[data-selected=true] :is(textarea,button), .it-handle[aria-pressed=true]');
     const caret = focus.current;
     focus.current = undefined;
+    historyFocus.current = false;
     active?.focus();
-    if (active instanceof HTMLTextAreaElement) active.setSelectionRange(caret, caret);
-  }, [rows]);
+    if (active instanceof HTMLTextAreaElement && caret !== undefined) active.setSelectionRange(caret, caret);
+  });
 
   function apply(edit: InlineEdit | string, group?: string) {
     if (typeof edit === 'string') { setError(edit); return; }
@@ -117,7 +119,11 @@ export function InlineTextEditor({ block, fields, selection, onSelect, onChange 
     apply(edit, typeof edit !== 'string' && edit.caret === undefined ? 'type:' + part.id : undefined);
   }
   function keyDown(e: KeyboardEvent<HTMLTextAreaElement | HTMLButtonElement>, index: number, pos: number) {
-    if (isImeKey(e.nativeEvent) || composing.current) return;
+    if (isImeKey(e.nativeEvent) || composing) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase())) {
+      historyFocus.current = true;
+      return; // 编排历史由父级处理。
+    }
     const input = e.currentTarget instanceof HTMLTextAreaElement ? e.currentTarget : undefined;
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -153,7 +159,7 @@ export function InlineTextEditor({ block, fields, selection, onSelect, onChange 
   const canSplit = cursor && (cursor.start > 0 || cursor.end < cursor.text.length)
     && (cursor.start !== cursor.end || (cursor.start > 0 && cursor.start < cursor.text.length));
   const canMerge = span?.text != null && row?.spans[s - 1]?.text != null;
-  return <div className="inline-text-editor" ref={root}>
+  return <div className="inline-text-editor" ref={root} onKeyUp={() => { historyFocus.current = false; }}>
     <div className="it-lines">
       {rows.map((line, index) => {
         const style = resolveStyle(base, line.style);
@@ -179,7 +185,6 @@ export function InlineTextEditor({ block, fields, selection, onSelect, onChange 
               const name = label + '第 ' + (pos + 1) + ' 块';
               const field = part.fieldId != null ? songs.get(part.fieldId) : undefined;
               const pick = () => onSelect({ rowId: line.id, spanId: part.id });
-              const text = part.text ?? '';
               const basic = basicStyle(resolveStyle(style, part.style));
               if (part.fieldId != null) {
                 const key = field?.name || '未命名字段';
@@ -193,17 +198,25 @@ export function InlineTextEditor({ block, fields, selection, onSelect, onChange 
                   </button>
                 </div>;
               }
+              const pending = composing?.row === line.id && composing.span === part.id;
+              const text = pending ? composing.text : part.text ?? '';
+              const updateComposition = (value: string) => compose({ row: line.id, span: part.id, text: value });
+              const commit = (input: HTMLTextAreaElement) => {
+                compose(undefined);
+                if (part.text !== input.value) type(index, pos, input.value, input.selectionStart);
+              };
               return <div key={part.id} className="it-piece it-literal" data-selected={active} style={basic}
                 data-content={text || '输入文字'}>
                 <textarea className="it-text" aria-label={name + '文字'} placeholder="输入文字" rows={1} value={text}
                   autoFocus={!text && rows.length === 1 && line.spans.length === 1}
                   onFocus={pick} onClick={pick}
-                  onCompositionStart={() => { composing.current = true; }}
-                  onCompositionEnd={() => { composing.current = false; }}
+                  onCompositionStart={e => updateComposition(e.currentTarget.value)}
+                  onCompositionEnd={e => commit(e.currentTarget)}
+                  onBlur={e => { if (pending) commit(e.currentTarget); }}
                   onKeyDown={e => keyDown(e, index, pos)}
                   onSelect={({ currentTarget: input }) => setRange({ row: line.id, span: part.id, text: input.value,
                     start: input.selectionStart, end: input.selectionEnd })}
-                  onChange={e => type(index, pos, e.currentTarget.value, e.currentTarget.selectionStart)} />
+                  onChange={e => pending ? updateComposition(e.currentTarget.value) : commit(e.currentTarget)} />
               </div>;
             })}
             {!line.spans.length && <Button variant="text" size="sm" icon="add" onPress={() => addPiece(textSpan(), index, -1)}>输入文字</Button>}

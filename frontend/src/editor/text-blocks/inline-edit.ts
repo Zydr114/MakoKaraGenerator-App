@@ -41,7 +41,7 @@ export function typeText(rows: TextBlockRow[], row: number, piece: number, value
 
   const after = current.spans.slice(piece + 1);
   const added = lines.slice(1).map((text, i) => ({
-    ...createRow(copyText(span, text), ...i === lines.length - 2 ? after : []),
+    ...createRow(copyText(span, text), ...(i === lines.length - 2 ? after : [])),
     style: current.style, hideWhenEmpty: current.hideWhenEmpty,
   }));
   const head = { ...current, spans: [...current.spans.slice(0, piece), first] };

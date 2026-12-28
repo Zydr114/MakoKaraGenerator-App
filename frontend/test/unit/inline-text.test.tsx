@@ -16,15 +16,19 @@ let result: { rows: TextBlockRow[]; selection: InlineSelection; group?: string |
 
 async function mount(...rows: TextBlockRow[]) {
   const draft = createBlock('blank', 1080).textBlock;
+  let restore: (() => void) | undefined;
   function Editor() {
     const [block, change] = useState({ ...draft, rows });
     const [selection, select] = useState<InlineSelection>({});
-    return <InlineTextEditor block={block} selection={selection} fields={draftFields([])} onSelect={select}
+    return <div onKeyDown={e => { if (e.ctrlKey && e.key === 'z') restore?.(); }}>
+      <InlineTextEditor block={block} selection={selection} fields={draftFields([])} onSelect={select}
       onChange={(next, selection, group) => {
         result = { rows: next, selection, group };
+        restore = () => { change(block); select({ rowId: rows[0]!.id, spanId: rows[0]!.spans[0]!.id }); };
         change({ ...draft, rows: next });
         select(selection);
-      }} />;
+      }} />
+    </div>;
   }
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -76,6 +80,31 @@ describe('行内文字编辑器', () => {
     await key('Backspace');
     expect(result.rows[0]!.spans).toEqual([{ ...row.spans[0], text: '**LIVE** {{标题}}' }]);
     expect(input().selectionStart).toBe(input().value.length);
+  });
+
+  it('候选拼音不写入历史，中文上屏后一次提交，保留更重的粗体', async () => {
+    const row = createRow();
+    row.style = [{ property: 'typography.isBold', value: true }, { property: 'typography.fontWeight', value: 900 }];
+    await mount(row);
+    expect(host.querySelector<HTMLElement>('.it-piece')!.style.fontWeight).toBe('900');
+    await act(async () => input().dispatchEvent(new Event('compositionstart', { bubbles: true })));
+    await type('pin');
+    await key('Enter');
+    expect(result.rows).toEqual([row]);
+    await type('拼');
+    await act(async () => input().dispatchEvent(new Event('compositionend', { bubbles: true })));
+    expect(result.rows[0]!.spans[0]!.text).toBe('拼');
+    expect(result.rows).toHaveLength(1);
+  });
+
+  it('键盘撤销结构编辑后把原生焦点还给被恢复的文字', async () => {
+    await mount(createRow(textSpan('前后')));
+    await caret(0, 1);
+    await key('Enter');
+    expect(document.activeElement).toBe(input(1));
+    await key('z', { ctrlKey: true });
+    expect(input().value).toBe('前后');
+    expect(document.activeElement).toBe(input());
   });
 
   it('选字不产生新样式，独立成块后只选中间块并能逐个向左合并', async () => {

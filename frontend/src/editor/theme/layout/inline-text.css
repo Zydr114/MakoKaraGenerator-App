@@ -1,6 +1,6 @@
 .inline-text-editor { min-width: 0; }
 .it-lines { padding: 10px 8px; min-height: 116px; cursor: text; }
-.it-row { display: flex; gap: 5px; align-items: center; padding: 5px 0; }
+.it-row { display: flex; gap: 3px; align-items: center; padding: 3px 0; }
 .it-handle {
   display: flex;
   flex: none;
@@ -17,27 +17,28 @@
   align-items: center;
   flex-wrap: wrap;
   min-width: 0;
-  gap: 5px;
+  gap: 3px 0;
 }
 .it-pieces { flex: 1; }
-.it-piece {
-  min-width: 34px;
+.it-piece, .it-gap {
   max-width: 100%;
   position: relative;
 }
+.it-gap { flex: 0 0 auto; min-width: 6px; }
+.it-gap:last-child { flex-grow: 1; }
 /* 隐形副本与原生输入框使用相同的字形、折行和留白，宽高随内容变化。 */
-.it-literal::before, .it-text, .it-link button {
+.it-literal::before, .it-gap::before, .it-text, .it-gap-input, .it-link button {
   display: block;
-  padding: 5px 9px;
+  padding: 0 3px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.it-literal::before {
-  content: attr(data-content);
+.it-literal::before, .it-gap::before {
+  content: attr(data-content) '\200b';
   visibility: hidden;
   pointer-events: none;
 }
-.it-text {
+.it-text, .it-gap-input {
   position: absolute;
   inset: 0;
   margin: 0;
@@ -47,8 +48,9 @@
   overflow: hidden;
   user-select: text;
 }
+.it-gap-input { cursor: text; padding-inline-end: 0; }
 .it-link button { max-width: 100%; cursor: pointer; }
-.it-link .ic { margin-right: 5px; }
+.it-link .ic { margin-right: 3px; width: .9em; height: .9em; }
 .it-tools { gap: 2px; padding: 5px; }
 .it-tools .it-remove { margin-inline-start: auto; }
 .inline-text-editor .note { margin: 0 8px 8px; }

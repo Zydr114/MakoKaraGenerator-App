@@ -11,6 +11,7 @@ import { BlockPreview } from './BlockPreview';
 import { captionOutput, rowContent, timingHint, type PlainTemplate, type TimingDefaults } from './draft';
 import { TextEditHistory, type InlineSelection, type TextEditHistories } from './edit-history';
 import { InlineTextEditor } from './InlineTextEditor';
+import { gapBounds } from './inline-edit';
 import { LayoutTiming } from './LayoutTiming';
 import { resolveStyle, SYSTEM_STYLE } from './styles';
 
@@ -67,7 +68,9 @@ export function BlockEditor(props: Props) {
   const set = (patch: Partial<SceneTextBlock>) => change({ ...block, textBlock: { ...textBlock, ...patch } });
   const index = rows.findIndex(row => row.id === selection.rowId);
   const row = rows[index];
-  const part = row?.spans.findIndex(span => span.id === selection.spanId) ?? -1;
+  const bounds = selection.gap && gapBounds(selection.gap);
+  const marked = bounds ? bounds.to - bounds.from : 0;
+  const part = bounds && marked === 1 ? bounds.from : row?.spans.findIndex(span => span.id === selection.spanId) ?? -1;
   const span = row?.spans[part];
   const patchRow = (patch: Partial<TextBlockRow>) => set({ rows: rows.with(index, { ...row!, ...patch }) });
   const replace = (next: TextBlockSpan) => patchRow({ spans: row!.spans.with(part, next) });
@@ -107,7 +110,11 @@ export function BlockEditor(props: Props) {
       </div>
       <InlineTextEditor block={textBlock} fields={fields} selection={selection} onSelect={select} titleId={props.template?.titleId}
         onChange={(rows, next, group) => change({ ...block, textBlock: { ...textBlock, rows } }, next, group)} />
-      <Note>点文字改这一块的外观，点行号改整行。选中部分文字后可独立成块。</Note>
+      <div aria-live="polite">
+        <Note>{marked ? '已选中 ' + marked + ' 块。输入可替换，退格或 Delete 删除，Esc 取消选择。'
+          : bounds ? '在此输入会新建一块，沿用本行外观。退格或 Delete 先选中相邻块。'
+          : '点文字改外观，点行号改整行。在块间输入可新建一块，选字后可独立成块。'}</Note>
+      </div>
       <div className="tb-line">
         <h3>排版预览</h3>
         <Button variant="text" size="sm" icon="tune" onPress={() => setTab('layout')}>{range || '位置与时间'}</Button>
@@ -121,7 +128,9 @@ export function BlockEditor(props: Props) {
       <div className="tb-options" key={tab === 'layout' ? tab : JSON.stringify([row?.id, span?.id])}>
         {tab === 'layout' ? <LayoutTiming block={block} onChange={change} stacked={stacked} canvasWidth={parentSize.width}
           canvasHeight={parentSize.height} timingDefaults={timingDefaults} previewUsesAudio={previewUsesAudio} />
-          : <>
+          : marked > 1 ? <Group title={'已选中 ' + marked + ' 块'}>
+            <Note>可以复制、剪切或输入文字替换选区。要调整外观，请点选一块文字或行号。</Note>
+          </Group> : <>
             {row && !span && <Group title="行设置">
               <div className="tb-line">
                 <NumberField label="行后加距" suffix="px" min={0} max={65536} size="sm" labelPlacement="inside"

@@ -39,6 +39,9 @@ async function mount(...rows: TextBlockRow[]) {
 function input(index = 0) {
   return host.querySelectorAll<HTMLTextAreaElement>('.it-text')[index]!;
 }
+function gap(index: number) {
+  return host.querySelectorAll<HTMLTextAreaElement>('.it-gap-input')[index]!;
+}
 function button(text: string) {
   return [...host.querySelectorAll('button')].find(item => item.textContent === text || item.getAttribute('aria-label') === text)!;
 }
@@ -49,8 +52,7 @@ const caret = (index: number, from: number, to = from) => act(async () => {
   el.setSelectionRange(from, to);
   document.dispatchEvent(new Event('selectionchange'));
 });
-const type = (text: string) => act(async () => {
-  const el = input();
+const type = (text: string, el = input()) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, text);
   el.setSelectionRange(text.length, text.length);
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -160,7 +162,7 @@ describe('行内文字编辑器', () => {
     expect(result.rows).toEqual([row]);
   });
 
-  it('点行尾或正文下方的留白可以继续输入，不产生额外的文字块', async () => {
+  it('点行尾或正文下方的留白进入块外，输入前不产生额外的文字块', async () => {
     const rows = [createRow(textSpan('演唱：'), textSpan('林汐')), createRow(textSpan('晚风'))];
     await mount(...rows);
     const press = (selector: string) => act(async () => {
@@ -170,12 +172,87 @@ describe('行内文字编辑器', () => {
       }
     });
     await press('.it-pieces');
-    expect(document.activeElement).toBe(input(1));
-    expect(input(1).selectionStart).toBe(2);
+    expect(document.activeElement).toBe(gap(2));
     await press('.it-lines');
-    expect(document.activeElement).toBe(input(2));
-    expect(input(2).selectionStart).toBe(2);
+    expect(document.activeElement).toBe(gap(4));
     expect(result.rows).toEqual(rows);
+    await type('电台', gap(4));
+    expect(result.rows[1]!.spans.map(part => part.text)).toEqual(['晚风', '电台']);
+    expect(document.activeElement).toBe(input(3));
+    expect(input(3).selectionStart).toBe(2);
+  });
+
+  it('方向键在文字与引用之间经过块外光标，连续打字留在同一个新块', async () => {
+    const row = createRow(textSpan('甲'), fieldSpan('title'));
+    await mount(row);
+    await caret(0, 1);
+    await key('ArrowRight');
+    expect(document.activeElement).toBe(gap(1));
+    expect(button('删除当前块').disabled).toBe(true);
+    await key('ArrowRight');
+    expect(document.activeElement).toBe(button('第 1 行第 2 块字段 歌名'));
+    await key('ArrowLeft');
+    expect(document.activeElement).toBe(gap(1));
+    expect(result.rows).toEqual([row]);
+    await type('乙', gap(1));
+    expect(document.activeElement).toBe(input(1));
+    expect(input(1).selectionStart).toBe(1);
+    const group = result.group;
+    await type('乙丙', input(1));
+    expect(result.group).toBe(group);
+    expect(result.rows[0]!.spans).toMatchObject([row.spans[0], { text: '乙丙', style: [] }, row.spans[1]]);
+  });
+
+  it('块外组字只在确认后写入，取消组字不会创建空块', async () => {
+    const row = createRow(textSpan('电台'));
+    await mount(row);
+    const start = gap(0);
+    await act(async () => start.focus());
+    const composition = (name: string) => act(async () => start.dispatchEvent(new Event(name, { bubbles: true })));
+    await composition('compositionstart');
+    await type('wan', start);
+    await key('Enter');
+    expect(result.rows).toEqual([row]);
+    await type('', start);
+    await composition('compositionend');
+    expect(result.rows).toEqual([row]);
+    await composition('compositionstart');
+    await type('晚风', start);
+    await composition('compositionend');
+    expect(result.rows[0]!.spans.map(span => span.text)).toEqual(['晚风', '电台']);
+    expect(document.activeElement).toBe(input());
+  });
+
+  it.each(['Backspace', 'Delete'])('块外 %s 首次只选中相邻块，长按不删除，第二次才删除', async keyName => {
+    const row = createRow(textSpan('甲'), fieldSpan('title'));
+    await mount(row);
+    await act(async () => gap(1).focus());
+    await key(keyName);
+    const index = keyName === 'Backspace' ? 0 : 1;
+    expect(host.querySelectorAll('.it-piece')[index]?.getAttribute('data-marked')).toBe('true');
+    await key(keyName, { repeat: true });
+    expect(result.rows).toEqual([row]);
+    await key('Escape');
+    expect(host.querySelector('.it-piece[data-marked=true]')).toBeNull();
+    await act(async () => gap(1).focus());
+    await key(keyName);
+    await key(keyName);
+    expect(result.rows[0]!.spans).toEqual([row.spans[1 - index]]);
+    expect(document.activeElement).toBe(gap(index));
+  });
+
+  it('Shift 加方向键扩选整块，输入一次替换选区，回车将右侧内容移到下一行', async () => {
+    await mount(createRow(textSpan('甲'), textSpan('乙'), textSpan('丙')));
+    await act(async () => gap(0).focus());
+    await key('ArrowRight', { shiftKey: true });
+    await key('ArrowRight', { shiftKey: true });
+    expect(host.querySelectorAll('.it-piece[data-marked=true]')).toHaveLength(2);
+    await type('新', gap(2));
+    expect(result.rows[0]!.spans.map(span => span.text)).toEqual(['新', '丙']);
+    await key('ArrowRight');
+    await key('Enter');
+    expect(result.rows.map(row => row.spans.map(span => span.text))).toEqual([['新'], ['丙']]);
+    expect(document.activeElement).toBe(gap(2));
   });
 
   it('候选拼音不写入历史，中文上屏后一次提交，保留更重的粗体', async () => {
@@ -221,6 +298,8 @@ describe('行内文字编辑器', () => {
     expect(result.rows[0]!.spans.map(part => part.text)).toEqual(['演唱：林汐', '。']);
     expect(input().selectionStart).toBe(3);
     await caret(0, 5);
+    await key('ArrowRight');
+    expect(document.activeElement).toBe(gap(1));
     await key('ArrowRight');
     expect(document.activeElement).toBe(input(1));
     await click('向左合并');

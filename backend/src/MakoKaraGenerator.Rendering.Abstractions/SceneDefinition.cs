@@ -53,6 +53,8 @@ public sealed record SceneElementDefinition
     public SceneReferenceRect ReferenceRect { get; init; } = SceneReferenceRect.Canvas;
     /// <summary>内部布局策略。</summary>
     public SceneLocalLayout LocalLayout { get; init; }
+    /// <summary>子组的固定参考框堆叠参数，与歌词调度策略独立。</summary>
+    public StackLayoutSpec? Stack { get; init; }
     /// <summary>稳定绘制顺序。</summary>
     public int Order { get; init; }
 }
@@ -108,11 +110,11 @@ public static class SceneDefinitionBuilder
                 || tree.FindNode(item.DefaultContainerId)?.Layout?.SlotIds.Contains(node.Id) == true);
             var branch = lyrics.Branches.FirstOrDefault(source => source.Id == program?.BranchId);
             var layout = node.Layout?.Kind == LyricContainerLayoutKind.SlotSequence ? SceneLocalLayout.SlotSequence
-                : node.Layout is null ? SceneLocalLayout.None
+                : node.Layout is null or { Kind: LyricContainerLayoutKind.Stack } ? SceneLocalLayout.None
                 : branch is not null && tree.Resolve(branch.Id).PolicyFor(branch) == LyricBranchAnimationPolicy.Static ? SceneLocalLayout.TranslationFlow : SceneLocalLayout.FreeLine;
             elements.Add(new() { Id = node.Id, ParentId = node.ParentId, Kind = SceneElementKind.Group,
                 SourceBinding = new(program?.BranchId), Placement = node.Placement, ReferenceRect = node.ReferenceRect,
-                LocalLayout = layout, Order = elements.Count });
+                LocalLayout = layout, Stack = node.Layout?.Stack, Order = elements.Count });
         }
         foreach (var branch in lyrics.Branches)
         {
@@ -204,6 +206,8 @@ public sealed record SceneFrame
 /// <summary>一帧中的场景节点；世界边界只用于读取和命中，不决定容器枢轴。</summary>
 public sealed record SceneElementFrame
 {
+    /// <summary>独立文本块在容器节点上拥有自身的可见墨迹。</summary>
+    public bool IsTextBlock { get; init; }
     /// <summary>稳定节点 ID。</summary>
     public required string Id { get; init; }
     /// <summary>装载别名对应的源节点；正常节点为空并使用 Id。</summary>

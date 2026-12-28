@@ -1,6 +1,8 @@
 import type { SongField, TextBlockEdit } from '../../protocol';
 
-export type InlineSelection = { rowId?: string; spanId?: string };
+/** 两个端点是本行的块间位置，0 为行首，spans.length 为行尾。相等时只显示光标。 */
+export type GapSelection = { anchor: number; at: number };
+export type InlineSelection = { rowId?: string; spanId?: string; gap?: GapSelection };
 export type TextEditHistories = Map<string, TextEditHistory>;
 type Snapshot = { block: TextBlockEdit; selection: InlineSelection };
 type Direction = 'undo' | 'redo';
@@ -24,7 +26,7 @@ export class TextEditHistory {
   }
 
   select(selection: InlineSelection) {
-    if (selection.rowId !== this.selection.rowId || selection.spanId !== this.selection.spanId) delete this.last;
+    if (selection.gap || selection.rowId !== this.selection.rowId || selection.spanId !== this.selection.spanId) delete this.last;
     this.selection = selection;
   }
 

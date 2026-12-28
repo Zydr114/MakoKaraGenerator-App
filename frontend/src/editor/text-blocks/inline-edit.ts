@@ -1,6 +1,7 @@
 import type { TextBlockRow, TextBlockSpan } from '../../protocol';
 import { graphemes } from '../model/token-segments';
 import { createRow, textSpan } from './draft';
+import type { GapSelection } from './edit-history';
 
 export const MAX_ROWS = 256;
 export const MAX_PIECES = 128;
@@ -12,6 +13,7 @@ export interface InlineEdit {
   row: number;
   piece: number;
   caret?: number;
+  gap?: number;
 }
 
 export function moved<T>(items: T[], from: number, to: number) {
@@ -26,6 +28,39 @@ function copyText(span: TextBlockSpan, text: string): TextBlockSpan {
 
 export function replacePieces(rows: TextBlockRow[], row: number, spans: TextBlockSpan[], piece: number): InlineEdit {
   return { rows: rows.with(row, { ...rows[row]!, spans }), row, piece };
+}
+
+export function gapBounds({ anchor, at }: GapSelection) {
+  return { from: Math.min(anchor, at), to: Math.max(anchor, at) };
+}
+
+/** 块外输入与选区替换一次落入历史。空串删除选区，换行只拆开行，不生成占位块。 */
+export function editGap(rows: TextBlockRow[], row: number, gap: GapSelection, value: string | TextBlockSpan): InlineEdit | string {
+  const line = rows[row]!;
+  const { from, to } = gapBounds(gap);
+  const lines = typeof value === 'string' ? value.split(/\r\n?|\n/) : [value];
+  if (rows.length + lines.length - 1 > MAX_ROWS) return '每份字幕最多可以有 256 行。';
+  const left = line.spans.slice(0, from);
+  const right = line.spans.slice(to);
+  const added: TextBlockRow[] = [];
+  let target = 0;
+  for (const [i, chunk] of lines.entries()) {
+    const spans = i === 0 ? left : [];
+    target = spans.length;
+    if (typeof chunk !== 'string') spans.push(chunk);
+    else if (chunk.length) {
+      if (chunk.includes('\0')) return '文字中不能包含空字符。';
+      if (chunk.length > MAX_TEXT) return '单个文字块不能超过 4096 个字符，请拆开后再输入。';
+      spans.push(textSpan(chunk));
+    }
+    if (i === lines.length - 1) spans.push(...right);
+    if (spans.length > MAX_PIECES) return '每行最多可以有 128 块文字。';
+    added.push(i === 0 ? { ...line, spans } : { ...line, id: crypto.randomUUID(), spaceAfterPx: 0, spans });
+  }
+  const result = { rows: rows.toSpliced(row, 1, ...added), row: row + added.length - 1 };
+  const last = lines.at(-1)!;
+  return last === '' ? { ...result, piece: -1, gap: target, caret: 0 }
+    : { ...result, piece: target, caret: typeof last === 'string' ? last.length : 0 };
 }
 
 /** 普通编辑保留原 ID。换行或粘贴时仅切开编辑中的文字，其右侧的块随末行移动。 */

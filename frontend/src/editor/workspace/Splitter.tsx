@@ -45,9 +45,11 @@ export function Splitter(props: {
     if (event.key in keys) next = props.value + props.sign * keys[event.key]!;
     else if (event.key === 'Home') next = props.min;
     else if (event.key === 'End') next = props.max;
-    if (next === undefined) return;
+    // 未使用的方向键、空格和 Delete 也不应触发页面的选择、播放或删除。
+    if (next === undefined && !event.key.startsWith('Arrow') && event.key !== ' ' && event.key !== 'Delete') return;
     event.preventDefault();
     event.stopPropagation();
+    if (next === undefined) return;
     props.onChange(next);
     props.onCommit();
   };

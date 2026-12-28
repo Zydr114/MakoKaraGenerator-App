@@ -81,9 +81,14 @@ export function InspectorBar({ label, controls, frame, area, setDraft }: {
   }, [area, prefs, setDraft]);
 
   const reset = () => save(defaultInspector(true, initialWidth));
-  const commit = (action: InspectorAction, next: InspectorPrefs) => {
-    // 在矮窗口或折叠状态下移动不能把临时高度写成永久偏好。
-    save(action === 'move' ? { ...prefs, right: next.right, top: next.top } : next);
+  const commit = (action: InspectorAction, start: InspectorPrefs, next: InspectorPrefs) => {
+    // 只保存拖动改变的轴，避免把临时适配小窗口的尺寸或位置写入偏好。
+    const axes = action === 'move' ? ['right', 'top'] as const : ['width', 'height'] as const;
+    const updated = { ...prefs };
+    for (const axis of axes) {
+      if (next[axis] !== start[axis]) updated[axis] = next[axis];
+    }
+    save(updated);
   };
   const handle = (action: InspectorAction) => {
     const name = action === 'move' ? '移动' : '调整大小';
@@ -111,11 +116,16 @@ export function InspectorBar({ label, controls, frame, area, setDraft }: {
         const d = drag.current;
         if (!d || d.pointer !== event.pointerId) return;
         drag.current = null;
-        if (d.next) commit(action, d.next);
+        if (d.next) commit(action, d.start, d.next);
       },
       onPointerCancel: cancel,
       onLostPointerCapture: cancel,
       onKeyDown(event: KeyboardEvent) {
+        if (event.key === ' ' || event.key === 'Delete') {
+          event.stopPropagation();
+          event.preventDefault();
+          return;
+        }
         if (!frame || !area) return;
         const step = event.shiftKey ? 40 : 8;
         const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
@@ -124,7 +134,7 @@ export function InspectorBar({ label, controls, frame, area, setDraft }: {
         event.stopPropagation();
         event.preventDefault();
         if (event.key === 'Home') reset();
-        else commit(action, adjustInspector(frame, area, action, dx, dy));
+        else commit(action, frame, adjustInspector(frame, area, action, dx, dy));
       },
     };
   };

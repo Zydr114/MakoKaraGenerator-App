@@ -206,6 +206,9 @@ describe('可浮动检查器', () => {
       expect(get('.floating').style.right).toBe(right + 'px');
       expect(saved()).toMatchObject({ right, height: 440 });
     }
+    expect(get('.floating').style.height).toBe('274px');
+    await key('.inspector-resize', 'ArrowLeft');
+    expect(saved()).toMatchObject({ right: 202, width: 348, height: 440 });
   });
 
   it('标题和尺寸手柄接受键盘移动，Home 恢复默认，不将按键传到页面', async () => {
@@ -223,7 +226,14 @@ describe('可浮动检查器', () => {
       await key('.inspector-title', 'Home');
       expect(get('.floating').style.right).toBe('12px');
       expect(get('.floating').style.height).toBe('440px');
+      for (const selector of ['.inspector-title', '.inspector-resize', '.splitter.col.left']) {
+        await key(selector, 'Delete');
+        await key(selector, ' ');
+      }
+      await key('.splitter.col.left', 'ArrowDown');
       expect(received).toEqual([]);
+      await key('.inspector-resize', 's');
+      expect(received).toEqual(['s']);
     } finally {
       window.removeEventListener('keydown', handle);
     }

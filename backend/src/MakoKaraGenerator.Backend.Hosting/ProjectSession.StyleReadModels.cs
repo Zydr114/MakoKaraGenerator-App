@@ -53,6 +53,13 @@ public sealed partial class ProjectSession
             string? nodeId = target.NodeId ?? clip?.ContainerId;
             if (nodeId is null || tree.FindNode(nodeId) is not { } node) return false;
             var path = StyleNodePath(tree, nodeId);
+            if (node.TextBlock is not null)
+            {
+                own = node.StyleOverride;
+                var resolver = new PresetStyleResolver(project.StyleOverride, project.Lyrics, PresetApplications.Empty, tree);
+                resolved = resolver.ResolveTextBlock(path).Definition;
+                return true;
+            }
             string? branchId = target.BranchId ?? NodeBranchId(tree, path);
             var branchStyle = project.Lyrics.Branches.FirstOrDefault(item => item.Id == branchId)?.StyleOverride;
             resolved = LyricStyleResolver.Resolve(project.LyricStyle, branchOverride: branchStyle).Style;
@@ -197,15 +204,17 @@ public sealed partial class ProjectSession
             if (unsung.Shadow.IsSet)
             {
                 if (unsung.Shadow.Value is not { } shadow) values.Add(new StyleUnsungShadowChangeDto(null));
-                else if (wholeEffects) values.Add(new StyleUnsungShadowChangeDto(ProjectShadow(
-                    LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: own).Style.Unsung.Shadow, budget)));
+                else if (wholeEffects && shadow.IsComplete && shadow.Color.HasValue
+                    && (!shadow.ColorExpression.IsSet || shadow.ColorExpression.Value is not null))
+                    values.Add(new StyleUnsungShadowChangeDto(ProjectShadow(shadow.Apply(null), budget)));
                 else AddShadowLeaves(values, shadow, sung: false, budget);
             }
             if (unsung.Glow.IsSet)
             {
                 if (unsung.Glow.Value is not { } glow) values.Add(new StyleUnsungGlowChangeDto(null));
-                else if (wholeEffects) values.Add(new StyleUnsungGlowChangeDto(ProjectGlow(
-                    LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: own).Style.Unsung.Glow)));
+                else if (wholeEffects && glow.IsComplete && glow.Color.HasValue
+                    && (!glow.ColorExpression.IsSet || glow.ColorExpression.Value is not null))
+                    values.Add(new StyleUnsungGlowChangeDto(ProjectGlow(glow.Apply(null))));
                 else AddGlowLeaves(values, glow, sung: false);
             }
         }

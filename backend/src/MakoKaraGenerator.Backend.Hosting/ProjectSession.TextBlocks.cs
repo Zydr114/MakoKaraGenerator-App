@@ -37,6 +37,7 @@ public sealed partial class ProjectSession
         {
             var nodes = tree.Nodes.ToBuilder();
             var edited = new HashSet<string>(StringComparer.Ordinal);
+            var styles = new ProjectStyleEditUseCase.TextBlockStyleReader(before);
             foreach (var edit in command.Blocks)
             {
                 if (!IsStableId(edit.Id) || !edited.Add(edit.Id) || !IsStableId(edit.Name)
@@ -52,13 +53,16 @@ public sealed partial class ProjectSession
                 }
                 else if (node.TextBlock is null)
                     return StructureRejected("目标标识已用于其他节点。", "command.blocks", "IdentityConflict");
+                else if (edit.InitialPreset is not null)
+                    return PropertiesInvalid("仅新建文本块时可以指定 initialPreset。");
                 if (edit.ParentId is { } parentId && (tree.FindNode(parentId) is not { } parent || !CanContainNodes(parent)))
                     return StructureRejected("文本块的父节点必须是普通组或堆叠组。", "command.blocks", "ContainerInvalid");
                 var updated = (node ?? new SceneContainerDefinition { Id = edit.Id }) with
                 {
                     ParentId = edit.ParentId, Name = edit.Name, Placement = placement!,
                     ReferenceRect = new(edit.ReferenceRect.WidthRatio, edit.ReferenceRect.HeightRatio),
-                    TextBlock = ReadTextBlock(edit.TextBlock),
+                    StyleOverride = styles.Read(edit.TextBlock.Style.Select(CoreStyleChange)),
+                    TextBlock = ReadTextBlock(edit.TextBlock, styles),
                 };
                 if (node is null) nodes.Add(updated);
                 else nodes[tree.Nodes.IndexOf(node)] = updated;
@@ -70,8 +74,16 @@ public sealed partial class ProjectSession
             };
             if (tree == candidate) return null;
             GuardNodeCreationTree(before with { LyricPresentation = candidate });
-            if (!PresentationEditor.TrySetTree(before, candidate, out after, out var report))
+            if (!PresentationEditor.TrySetTree(before, candidate, out var updatedProject, out var report))
                 return StructureRejected(report.Issues.First().Message, "command", "PresentationInvalid");
+            foreach (var group in command.Blocks.Where(edit => edit.InitialPreset is not null).GroupBy(edit => edit.InitialPreset!))
+            {
+                var preset = TextBlockPresets.Create(group.Key, before.Composition.CanvasHeight);
+                var targets = group.Select(edit => new ProjectEffectBinding(ProjectEffectBindingKind.Node, edit.Id));
+                if (!PresetApplicationsEditor.TryApply(updatedProject, preset, targets, null, out updatedProject, out var reason))
+                    return StructureRejected(reason, "command.blocks", "PresetInvalid");
+            }
+            after = updatedProject;
             return null;
         }
         catch (ReadModelBudgetExceededException) { return NodeCreationBudget(); }
@@ -80,12 +92,12 @@ public sealed partial class ProjectSession
         { return PropertiesRejected(); }
     }
 
-    private static SceneTextBlock ReadTextBlock(SceneTextBlockDto value)
+    private static SceneTextBlock ReadTextBlock(SceneTextBlockDto value, ProjectStyleEditUseCase.TextBlockStyleReader styles)
     {
         var timing = value.Timing;
         return new()
         {
-            Enabled = value.Enabled, Layout = ReadStack(value.Layout), StyleOverride = Style(value.Style),
+            Enabled = value.Enabled, Layout = ReadStack(value.Layout),
             Timing = new()
             {
                 Mode = Enum.Parse<TextBlockTimeMode>(timing.Mode),
@@ -101,8 +113,7 @@ public sealed partial class ProjectSession
         };
 
         static long Parse(string us) => long.Parse(us, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-        static LyricStyleOverride? Style(StyleChangeDto[] changes) => changes.Length == 0 ? null
-            : ProjectStyleEditUseCase.ApplyChanges(LyricStyleOverride.Empty, changes.Select(CoreStyleChange));
+        LyricStyleOverride? Style(StyleChangeDto[] changes) => changes.Length == 0 ? null : styles.Read(changes.Select(CoreStyleChange));
     }
 
     private TextBlockRangeDto BlockRange(TextBlockTiming timing, Project project, LyricPresentationDefinition tree)
@@ -111,7 +122,7 @@ public sealed partial class ProjectSession
         return new(Us(range.StartUs), Us(range.EndUs), range.Warning);
     }
 
-    private static SceneTextBlockDto ProjectTextBlock(SceneTextBlock value, ReadModelBudget budget)
+    private static SceneTextBlockDto ProjectTextBlock(SceneTextBlock value, LyricStyleOverride? nodeStyle, ReadModelBudget budget)
     {
         StyleChangeDto[] Style(LyricStyleOverride? style) => ProjectLocalStyle(style, budget, wholeEffects: true);
         budget.Item(value.Rows.Length + 1);
@@ -125,6 +136,6 @@ public sealed partial class ProjectSession
                 budget.Text(span.Id, span.FieldId, span.Text);
                 return new TextBlockSpanDto(span.Id, span.FieldId, span.Text, Style(span.StyleOverride));
             })], Style(row.StyleOverride));
-        })], Style(value.StyleOverride));
+        })], Style(nodeStyle));
     }
 }

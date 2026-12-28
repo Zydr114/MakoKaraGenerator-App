@@ -183,7 +183,9 @@ public sealed partial class ProjectSession
                 var item = candidate.PresetApplications.Items.Single(app => app.Id == patchCommand.ApplicationId);
                 _ = ProjectRecipes(item, checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture), CancellationToken.None);
             }
-            ProjectChangeSetDto changes = prepared.Changed ? new(["presetApplications", "renderInputs"], [], [], [], false)
+            if (prepared.Changed && candidate.LyricPresentation.Nodes.Any(node => node.TextBlock is not null))
+                _ = BuildOrchestration(candidate, checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture));
+            ProjectChangeSetDto changes = prepared.Changed ? PresetChanges(candidate)
                 : new([], [], [], [], false);
             ProjectCommandResponse upper = new(ProjectSessionId, RevisionText,
                 prepared.Changed ? checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture) : RevisionText,
@@ -206,6 +208,10 @@ public sealed partial class ProjectSession
         catch (Exception ex) when (ex is ArgumentException or EffectPackageException)
         { error = new(BackendErrorCode.CommandRejected, ex.Message, "command"); return null; }
     }
+
+    private static ProjectChangeSetDto PresetChanges(Project project) => project.LyricPresentation.Nodes.Any(node => node.TextBlock is not null)
+        ? new(["presetApplications", "orchestration", "renderInputs"], [], [], [], false)
+        : new(["presetApplications", "renderInputs"], [], [], [], false);
 
     private void ValidatePresetApplicationsProjection(Project candidate, string revision)
     {

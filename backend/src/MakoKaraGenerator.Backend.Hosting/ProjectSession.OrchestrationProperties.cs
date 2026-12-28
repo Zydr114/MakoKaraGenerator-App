@@ -132,7 +132,9 @@ public sealed partial class ProjectSession
         {
             string revision = changed ? checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture) : RevisionText;
             _ = BuildOrchestration(after, revision);
-            ProjectChangeSetDto changes = changed ? new(["orchestration", "renderInputs"], [], [], [], true) : new([], [], [], [], false);
+            if (before.PresetApplications != after.PresetApplications)
+                ValidatePresetApplicationsProjection(after, revision);
+            ProjectChangeSetDto changes = changed ? OrchestrationChanges(before, after, command.Type) : new([], [], [], [], false);
             ProjectCommandResponse upper = new(ProjectSessionId, RevisionText, revision, changed, false, false, false,
                 changed ? command.Type : Workspace.UndoName, changed ? null : Workspace.RedoName, changes,
                 EventCursor: HostInstanceId + ":" + OwnerClientId + ":" + long.MaxValue.ToString(CultureInfo.InvariantCulture), PropertiesResult: result);
@@ -142,6 +144,15 @@ public sealed partial class ProjectSession
         catch (ReadModelBudgetExceededException)
         { after = before; error = new(BackendErrorCode.ResourceTooLarge, "完整编排读投影或回执超过预算；工程未改变。", "command"); }
         return true;
+    }
+
+    private static ProjectChangeSetDto OrchestrationChanges(Project before, Project after, string? operation)
+    {
+        List<string> areas = ["orchestration"];
+        if (operation == "orchestration.setTextBlocks") areas.Add("styles");
+        if (!before.PresetApplications.Equals(after.PresetApplications)) areas.Add("presetApplications");
+        areas.Add("renderInputs");
+        return new([.. areas], [], [], [], true);
     }
 
     private static ProjectCommandDto CanonicalOrchestrationPropertiesCommand(ProjectCommandDto command) => command switch

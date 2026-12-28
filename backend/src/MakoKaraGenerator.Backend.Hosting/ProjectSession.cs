@@ -395,7 +395,7 @@ public sealed partial class ProjectSession
                         Project propertiesValidated = after;
                         after = Workspace.Execute(ProjectCommand.Create(request.Command.Type, _ => propertiesValidated));
                         Workspace.History.BreakMergeGroup();
-                        contentChangeSet = new(["orchestration", "renderInputs"], [], [], [], true);
+                        contentChangeSet = OrchestrationChanges(before, after, request.Command.Type);
                         changes = ProjectTimingChangeSet.FullRefresh;
                     }
                     else { contentChangeSet = new([], [], [], [], false); changes = ProjectTimingChangeSet.None; }
@@ -599,9 +599,9 @@ public sealed partial class ProjectSession
                 presetApplicationResult = PresetApplicationResult(request.Command, before, after);
             ProjectChangeSetDto changeSet = contentChangeSet ??
                 (before.LyricPresentation != after.LyricPresentation
-                    ? new(["orchestration", "renderInputs"], [], [], [], true)
+                    ? OrchestrationChanges(before, after, historyName)
                     : !before.PresetApplications.Equals(after.PresetApplications)
-                        ? new(["presetApplications", "renderInputs"], [], [], [], false)
+                        ? PresetChanges(after)
                         : ToChangeSet(changes));
             if (request.Command.Type is "history.undo" or "history.redo")
             {

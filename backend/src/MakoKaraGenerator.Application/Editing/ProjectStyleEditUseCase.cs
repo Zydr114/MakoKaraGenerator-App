@@ -74,7 +74,7 @@ public static partial class ProjectStyleEditUseCase
     private static ProjectStyleEditResult Prepare(Project source, StyleEditTarget[] targets, LyricStyleProperty[] properties,
         StyleEditChange[]? changes, Action<Project, StyleEditTarget>? observer)
     {
-        if (ValidateTargets(source, targets) is { } targetError) return Reject(source, targetError);
+        if (ValidateTargets(source, targets, properties) is { } targetError) return Reject(source, targetError);
         if (ValidateProperties(targets[0].Kind, properties) is { } propertyError)
             return Reject(source, propertyError);
         if (changes is not null)
@@ -111,7 +111,7 @@ public static partial class ProjectStyleEditUseCase
         return new(true, candidate, changedTargets.Count);
     }
 
-    private static ProjectStyleEditError? ValidateTargets(Project source, StyleEditTarget[] targets)
+    private static ProjectStyleEditError? ValidateTargets(Project source, StyleEditTarget[] targets, LyricStyleProperty[] properties)
     {
         if (targets.Length is < 1 or > 1000) return new(ProjectStyleEditErrorCode.InvalidTarget);
         var tree = targets[0]?.Kind == StyleEditTargetKind.Node
@@ -126,7 +126,11 @@ public static partial class ProjectStyleEditUseCase
             { if (targets.Length != 1) return new(ProjectStyleEditErrorCode.InvalidTarget, index); continue; }
             if (target.Kind == StyleEditTargetKind.Node)
             {
-                if (tree.FindNode(target.NodeId!) is null) return new(ProjectStyleEditErrorCode.InvalidTarget, index);
+                if (tree.FindNode(target.NodeId!) is not { } node) return new(ProjectStyleEditErrorCode.InvalidTarget, index);
+                if (node.TextBlock is not null)
+                    foreach (var property in properties)
+                        if (!TextBlockStyleSupport.IsSupported(property))
+                            return new(ProjectStyleEditErrorCode.UnsupportedProperty, index, property);
                 continue;
             }
             if (target.Kind == StyleEditTargetKind.Clip)

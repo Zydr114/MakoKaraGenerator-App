@@ -138,10 +138,12 @@ public sealed record ProjectPresetApplicationsResponse(string ProjectSessionId, 
 /// <summary>精确工程修订下的歌词编排结构树与分支默认配置。</summary>
 public sealed record ProjectOrchestrationResponse(string ProjectSessionId, string ProjectRevision,
     ProjectOrchestrationNodeDto[] Nodes, ProjectOrchestrationProgramDto[] Programs,
-    SongFieldDto[] SongFields, TextBlockTimingDefaultsDto TextBlockTimingDefaults, string ProtocolVersion = BackendProtocol.Version);
+    SongFieldDto[] SongFields, TextBlockTimingDefaultsDto TextBlockTimingDefaults, TextBlockPresetStylesDto TextBlockPresetStyles,
+    string ProtocolVersion = BackendProtocol.Version);
 public sealed record ProjectOrchestrationNodeDto(string Id, string? Name, string? ParentId,
     ProjectOrchestrationPlacementDto Placement, ProjectOrchestrationReferenceRectDto ReferenceRect,
-    ProjectOrchestrationLayoutDto? Layout, SceneTextBlockDto? TextBlock = null, TextBlockRangeDto? TextBlockRange = null);
+    ProjectOrchestrationLayoutDto? Layout, SceneTextBlockDto? TextBlock = null, TextBlockRangeDto? TextBlockRange = null,
+    CanonicalStyleDto? TextBlockBaseStyle = null);
 public sealed record ProjectOrchestrationPlacementDto(double X, double Y, string Anchor, double RotationDegrees, double Scale);
 public sealed record ProjectOrchestrationReferenceRectDto(double WidthRatio, double HeightRatio);
 public sealed record ProjectOrchestrationLayoutDto(string Kind, ProjectOrchestrationPlacementDto? DefaultPlacement,

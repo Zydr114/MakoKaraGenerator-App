@@ -35,14 +35,16 @@ internal static partial class OrchestrationPropertiesCommandJson
 
     private static TextBlockEditDto BlockEdit(JsonElement value)
     {
-        var f = Object(value, ["id", "name", "parentId", "placement", "referenceRect", "textBlock"]);
+        var f = Object(value, ["id", "name", "parentId", "placement", "referenceRect", "textBlock", "initialPreset"]);
         var block = Object(Required(f, "textBlock"), ["enabled", "timing", "layout", "rows", "style"]);
         var timing = Object(Required(block, "timing"), ["mode", "startUs", "endUs", "startOffsetUs", "endOffsetUs"]);
         TextBlockTimingDto range = new(Named(timing, "mode", ["BeforeFirstVisible", "BeforeFirstSung", "FullDuration", "AfterLastSung", "Custom"]),
             Time(timing, "startUs"), Time(timing, "endUs"), Offset(timing, "startOffsetUs"), Offset(timing, "endOffsetUs"));
         return new(Text(f, "id"), Text(f, "name"), Required(f, "parentId").ValueKind == JsonValueKind.Null ? null : Text(f, "parentId"),
             Placement(f), ReferenceRect(f), new(Boolean(block, "enabled"), range, Stack(Required(block, "layout")),
-                Items(block, "rows", 256, Row), Style(block)));
+                Items(block, "rows", 256, Row), Style(block)),
+            f.TryGetValue("initialPreset", out var preset) && preset.ValueKind != JsonValueKind.Null
+                ? Named(f, "initialPreset", ["intro", "corner", "credits", "blank"]) : null);
     }
 
     private static TextBlockRowDto Row(JsonElement value)
@@ -63,12 +65,13 @@ internal static partial class OrchestrationPropertiesCommandJson
 
     private static StyleChangeDto[] Style(Dictionary<string, JsonElement> fields)
     {
-        var changes = Items(fields, "style", 12, StyleCommandJson.Change);
-        if (changes.Select(change => change.Property).Distinct(StringComparer.Ordinal).Count() != changes.Length
-            || changes.Any(change => change is not (StyleFontFamilyChangeDto or StyleFallbackFamiliesChangeDto or StyleFontSizeChangeDto
-                or StyleFontWeightChangeDto or StyleBoldChangeDto or StyleItalicChangeDto or StyleLetterSpacingChangeDto
-                or StyleUnsungFillChangeDto or StyleUnsungStrokesChangeDto or StyleUnsungShadowChangeDto or StyleUnsungGlowChangeDto or StyleOpacityChangeDto)))
-            throw new JsonException("文本块只接受不重复的静态字体、外观及不透明度。");
+        var changes = Items(fields, "style", 23, StyleCommandJson.Change);
+        var names = changes.Select(change => change.Property).ToHashSet(StringComparer.Ordinal);
+        bool Conflicts(string whole) => names.Contains(whole) && names.Any(name => name.StartsWith(whole + ".", StringComparison.Ordinal));
+        if (names.Count != changes.Length || Conflicts("unsung.shadow") || Conflicts("unsung.glow")
+            || names.Any(name => name != "opacity" && !name.StartsWith("typography.", StringComparison.Ordinal)
+                && !name.StartsWith("unsung.", StringComparison.Ordinal)))
+            throw new JsonException("文本块只接受不重复的字形、未唱外观及不透明度。阴影、辉光整项和分量不能同时设置。");
         return changes;
     }
 

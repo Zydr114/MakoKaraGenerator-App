@@ -67,7 +67,8 @@ flowchart TB
 | MD3 Compact | 标志蓝 `#019BFE` | 圆角面板、胶囊控件与色调表面 |
 | Fluent UI | 微软蓝 `#0078D4` | WinUI 3 风格的细描边、输入框底线与选中指示条 |
 | Adobe 紧凑 | 标志紫 `#873AFB` | 中性灰工作区、紧凑工具条与直角拼接面板 |
-| macOS | 系统蓝 `#007AFF` | 半透明侧栏、轻量分段控件、细线图标 |
+| macOS | 系统蓝 `#007AFF` | 半透明侧栏、轻量分段控件、编排和外观的可浮动检查器 |
+| Synth 工业 | 信号橙 `#EA4E1B` | 孔阵底板、硬件面板与等宽读数 |
 
 种子色是调色器的输入。不同表面、明暗模式和文字对比度要求会产生不同的颜色。工程中的歌词材质、演唱者颜色和导出画面独立于界面风格。调试控制台保留自己的样式入口。
 
@@ -77,6 +78,7 @@ flowchart TB
 | --- | --- |
 | 加载与分包 | `editor.css` 和 `gallery.css` 共用 `core.css`，加载各套带作用域的风格。工作区、歌词、编排、外观、样式库和市场仍按需加载各自的 `theme/*.css` 入口。 |
 | 共享布局与控件 | `layout/*.css` 负责布局和交互几何，`components/*.css` 按语义令牌绘制控件、面板与页面。调整点击命中区和虚拟列表时应核对组件计算使用的行高。 |
+| [主题布局接入指南](theme-layout.md) | `skins/<id>/layout.ts` 可声明页面栏宽、底部区、检查器浮动、常用组顺序和参数排布。在 `skin.ts` 注册后由 `SkinProvider` 提供给共享组件。 |
 | 风格差异 | `skins/<id>/tokens.css` 定义控件高度、圆角、排版、阴影和动效。按需在同目录 `style.css` 中通过 `:root[data-skin='<id>']` 限定特有样式。小样从对应的令牌读取形状。 |
 | 配色 | [`skin.ts`](../../src/editor/theme/skin.ts) 注册各风格的名称、调色器和图标集。`colors.ts` 定义颜色角色及其 CSS 序列化，`scheme.ts` 生成色样。每套风格的算法、默认色与预设保存在自己的 `scheme.ts`，只有 [MD3](../../src/editor/theme/skins/md3/scheme.ts) 使用 Material HCT。 |
 | 本机偏好与首帧 | `theme-store.ts` 管理 `mako.theme` 中的 `skin`、`seeds`、`mode` 和 `vivid`。`index.html` 在 React 启动前恢复风格标识和匹配版本的颜色缓存。添加风格时同步更新首帧支持列表，修改既有配色输出时同步递增两处缓存版本。 |

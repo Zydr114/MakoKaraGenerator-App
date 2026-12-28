@@ -61,7 +61,7 @@ public sealed class BackendTemplateLibraryPathTests
         using TemporaryDirectory temp = new(); string legacy = Legacy(temp);
         SeedInvalid(legacy, problem);
         await using var registry = Registry(temp); // Configuration itself must not perform personal I/O.
-        Assert.Equal(2, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
+        Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
         Assert.Equal(2, registry.ReadTemplateLibraries().Libraries.Length);
         Invalid(await registry.ReadTemplatesAsync("personal", null), problem);
         Invalid(await registry.ExecuteTemplateLibraryCommandAsync("client", "personal", Create("missing")), problem);
@@ -76,7 +76,7 @@ public sealed class BackendTemplateLibraryPathTests
         await using var registry = Registry(temp);
         Invalid(await registry.ReadTemplatesAsync("personal", null), problem);
         Invalid(await registry.ExecuteTemplateLibraryCommandAsync("client", "personal", Create("missing")), problem);
-        Assert.Equal(2, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
+        Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
         Assert.False(File.Exists(Legacy(temp)));
     }
 
@@ -90,7 +90,7 @@ public sealed class BackendTemplateLibraryPathTests
         await using var registry = Registry(temp);
         Invalid(await registry.ReadTemplatesAsync("personal", null));
         Invalid(await registry.ExecuteTemplateLibraryCommandAsync("client", "personal", Create("missing")));
-        Assert.Equal(2, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
+        Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
         AssertFiles(legacy, Path.GetDirectoryName(Legacy(temp))!); AssertFiles(current, Path.GetDirectoryName(Current(temp))!);
     }
 
@@ -147,7 +147,7 @@ public sealed class BackendTemplateLibraryPathTests
         try
         {
             await using var registry = Registry(temp);
-            Assert.Equal(2, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
+            Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
             Invalid(await registry.ReadTemplatesAsync("personal", null)); Assert.False(File.Exists(Current(temp)));
         }
         finally

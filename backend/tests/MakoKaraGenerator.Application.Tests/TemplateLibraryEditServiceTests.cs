@@ -52,7 +52,7 @@ public sealed class TemplateLibraryEditServiceTests
         using TemporaryDirectory directory = new(); var repository = new TemplateLibraryRepository(directory.FilePath("index.json"));
         File.WriteAllText(repository.Path, "broken"); var service = new TemplateLibraryEditService(repository);
         Assert.Equal(TemplateLibraryEditFailure.LibraryInvalid, Assert.Throws<TemplateLibraryEditException>(() => service.Read(TemplateLibraryCatalog.Personal)).Failure);
-        var builtIn = service.Read(TemplateLibraryCatalog.BuiltIn); Assert.Equal(2, builtIn.Templates.Length);
+        var builtIn = service.Read(TemplateLibraryCatalog.BuiltIn); Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, builtIn.Templates.Length);
         Assert.NotEqual(LibraryIndexRevision.Missing, builtIn.Revision);
         Assert.Equal(TemplateLibraryEditFailure.ReadOnlyLibrary, Assert.Throws<TemplateLibraryEditException>(() => service.Prepare(builtIn, new TemplateLibraryEdit.Create(Definition()))).Failure);
         Assert.Equal("broken", File.ReadAllText(repository.Path));

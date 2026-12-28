@@ -169,12 +169,12 @@ public sealed class BackendTemplateLibraryTests
     [Fact]
     public async Task 内置复制精确源修订且坏个人库不阻内置与发现()
     {
-        await using Fixture f = new(); var builtIn = Accepted(await f.Registry.ReadTemplatesAsync("builtin", null)); Assert.Equal(2, builtIn.TotalCount);
+        await using Fixture f = new(); var builtIn = Accepted(await f.Registry.ReadTemplatesAsync("builtin", null)); Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, builtIn.TotalCount);
         var request = f.Request("missing", new CopyTemplateCommandDto("builtin", builtIn.Revision, builtIn.Templates[0].TemplateId, "复制"));
         var copied = Accepted(await f.Command(request)); Assert.NotEqual(builtIn.Templates[0].TemplateId, copied.TemplateId);
         Assert.Equal(BackendErrorCode.RevisionConflict, (await f.Command(f.Request(copied.Revision, new CopyTemplateCommandDto("builtin", new('0',64), builtIn.Templates[0].TemplateId, "错源")))).Error?.Code);
         File.WriteAllText(f.Index, "private-machine-path corrupt");
-        Assert.Equal(2, Accepted(await f.Registry.ReadTemplatesAsync("builtin", builtIn.Revision)).TotalCount);
+        Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, Accepted(await f.Registry.ReadTemplatesAsync("builtin", builtIn.Revision)).TotalCount);
         Assert.Equal(2, f.Registry.ReadTemplateLibraries().Libraries.Length);
         var bad = await f.Registry.ReadTemplatesAsync("personal", null);
         Assert.Equal(BackendErrorCode.CommandRejected, bad.Error?.Code); Assert.Equal("LibraryInvalid", bad.Error?.FailureCode);
@@ -218,7 +218,7 @@ public sealed class BackendTemplateLibraryTests
         Assert.True(f.Registry.Receipts.HasUnexpiredReceipt("client", request.Metadata.RequestId));
         fallback[0] = "后来修改"; properties[0] = "scale"; cancellation.Cancel();
         // Builtin reads remain available while the personal owner waits on its external commit lease.
-        Assert.Equal(2, Accepted(await f.Registry.ReadTemplatesAsync("builtin", null).WaitAsync(TimeSpan.FromSeconds(2))).TotalCount);
+        Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, Accepted(await f.Registry.ReadTemplatesAsync("builtin", null).WaitAsync(TimeSpan.FromSeconds(2))).TotalCount);
         var stop = f.Registry.ShutdownAsync().AsTask(); Assert.False(stop.IsCompleted);
         var profile = (IDisposable)typeof(ProjectSessionRegistry).GetField("_profileLease", BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(f.Registry)!;
         Assert.NotNull(profile);

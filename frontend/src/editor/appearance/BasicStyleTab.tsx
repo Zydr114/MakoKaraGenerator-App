@@ -13,7 +13,8 @@ import { useSkin } from '../theme/SkinProvider';
 import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
-import { NumberField, Select } from '../ui/fields';
+import { Select } from '../ui/fields';
+import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
 import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
@@ -210,6 +211,7 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
   path: Path; styles: SelectionStyleState; store: AppearanceStore; onOpenMaterial: () => void;
 }) {
   const selection = styles.selection!;
+  const scrub = useSkin().layout.inspector?.numberControl === 'scrub';
   const [pkgReplaceOpen, setPkgReplaceOpen] = useState(false);
   const fullLabel = STYLE_PROPERTY_TEXT[path];
   const displayLabel = SHORT_LABEL[path] ?? fullLabel;
@@ -419,6 +421,7 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
               labelPlacement="none"
               size="sm"
               value={v as number}
+              step={scale ? 0.01 : 1}
               suffix={scale ? '倍' : 'px'}
               {...(scale ? { greaterThan: 0 } : { min: 0 })}
               max={RUBY_VALUE_MAX}
@@ -430,6 +433,11 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
       };
     }
     if (path === 'opacity' || path.endsWith('.opacity') || path === 'verticalCenterRatio') {
+      if (scrub) return {
+        ctl: <NumberField label={fullLabel} labelPlacement="none" size="sm" suffix="%"
+          value={Number(((v as number) * 100).toFixed(8))} min={0} max={100}
+          onCommit={percent => commit(percent / 100)} disabled={disabled} />,
+      };
       return {
         ctl: (
           <InlineSlider
@@ -513,9 +521,10 @@ function staticMaterialParts(label: string, material: StaticMaterial, commit: Wr
 
 function numericRange(path: Path) {
   if (path === 'typography.fontWeight') return { integer: true, min: 100, max: 900 };
-  if (path === 'scale' || path === 'typography.fontSizePx') return { greaterThan: 0 };
-  if (path === 'wipe.featherRatio') return { min: 0, max: 2, suffix: '×字号' };
-  if (path === 'wipe.highlight.widthRatio') return { greaterThan: 0, max: 2 };
+  if (path === 'scale') return { greaterThan: 0, step: 0.01 };
+  if (path === 'typography.fontSizePx') return { greaterThan: 0 };
+  if (path === 'wipe.featherRatio') return { min: 0, max: 2, step: 0.01, suffix: '×字号' };
+  if (path === 'wipe.highlight.widthRatio') return { greaterThan: 0, max: 2, step: 0.01 };
   if (path.endsWith('angleDegrees')) return { suffix: '°' };
   return { suffix: 'px', ...(path === 'typography.letterSpacingPx' ? {} : { min: 0 }) };
 }

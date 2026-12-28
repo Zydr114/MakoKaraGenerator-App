@@ -44,6 +44,19 @@
     color: var(--accent);
     font-variant-numeric: tabular-nums;
   }
+  .tf .field:has(input[data-scrub]):not(:focus-within) {
+    background: transparent;
+    box-shadow: none;
+  }
+  input[data-scrub] {
+    color: var(--accent);
+    font-weight: var(--fw-medium);
+    font-variant-numeric: tabular-nums;
+  }
+  input[data-scrub]:hover:not(:focus), input[data-scrubbing] {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
   .transport-time { font-family: var(--font-mono); }
   .slider-rail::before, .slider-rail::after {
     height: 2px;

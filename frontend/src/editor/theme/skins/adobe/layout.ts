@@ -8,6 +8,7 @@ export const adobeLayout = {
   },
   inspector: {
     groupStyle: 'table',
+    numberControl: 'scrub',
     commonGroupOrder: ['text', 'position', 'fill', 'strokes'],
     parameterRows: { appearance: 'inline' },
   },

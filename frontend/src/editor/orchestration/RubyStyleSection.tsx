@@ -4,7 +4,8 @@ import { RUBY_VALUE_MAX, rubyStyleCommand, type RubyMode, type RubyProperty } fr
 import { errorText, type EditorSession } from '../session/editor-session';
 import { useObservable } from '../ui/hooks';
 import { Button } from '../ui/Button';
-import { NumberField, Select } from '../ui/fields';
+import { Select } from '../ui/fields';
+import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
 import { Group, Note } from '../workspace/panel';
 
 type ReadState = { local: ProjectStyleResponse; resolved?: ProjectResolvedStyleResponse; resolvedError?: string };

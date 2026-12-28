@@ -36,7 +36,8 @@ import {
 } from '../model/orchestration-properties';
 import { Button } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
-import { CommitField, NumberField, Select, TextField } from '../ui/fields';
+import { CommitField, Select, TextField } from '../ui/fields';
+import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
 import { FormDialog } from '../ui/FormDialog';
 import { Group, Note } from '../workspace/panel';
 import type { OrchestrationResult } from './orchestration-store';
@@ -74,7 +75,7 @@ function PlacementFields(props: { placement: OrchestrationPlacement; disabled: b
         disabled={props.disabled}
         onCommit={(rotationDegrees) => props.onCommit({ rotationDegrees })}
       />
-      <NumberField label="缩放" labelPlacement="inside" suffix="×" value={roundTo(p.scale, 3)} greaterThan={0} disabled={props.disabled} onCommit={(scale) => props.onCommit({ scale })} />
+      <NumberField label="缩放" labelPlacement="inside" step={0.01} suffix="×" value={roundTo(p.scale, 3)} greaterThan={0} disabled={props.disabled} onCommit={(scale) => props.onCommit({ scale })} />
       <Select label="锚点" labelPlacement="inside" value={p.anchor} options={anchorOptions(p.anchor)} disabled={props.disabled} className="span2" onChange={(anchor) => props.onCommit({ anchor })} />
     </div>
   );
@@ -289,10 +290,10 @@ export function SlotAnimationSection(props: { node: OrchestrationNode; animation
           <NumberField label="进度" labelPlacement="inside" suffix="%" value={toPercent(a.revealProgress)} min={0} max={100} disabled={disabled} onCommit={(v) => set({ revealProgress: ratio(v) })} />
         )}
         {a.revealMode === 'TimeAfterPreviousStart' && (
-          <NumberField label="延迟" labelPlacement="inside" suffix="秒" value={toSeconds(a.revealDelayUs)} min={0} disabled={disabled} onCommit={(v) => set({ revealDelayUs: fromSeconds(v) })} />
+          <NumberField label="延迟" labelPlacement="inside" step={0.01} suffix="秒" value={toSeconds(a.revealDelayUs)} min={0} disabled={disabled} onCommit={(v) => set({ revealDelayUs: fromSeconds(v) })} />
         )}
         {a.revealMode === 'LeadBeforeNextStart' && (
-          <NumberField label="提前" labelPlacement="inside" suffix="秒" value={toSeconds(a.revealLeadUs)} min={0} disabled={disabled} onCommit={(v) => set({ revealLeadUs: fromSeconds(v) })} />
+          <NumberField label="提前" labelPlacement="inside" step={0.01} suffix="秒" value={toSeconds(a.revealLeadUs)} min={0} disabled={disabled} onCommit={(v) => set({ revealLeadUs: fromSeconds(v) })} />
         )}
         <NumberField
           label="同时最多显示"

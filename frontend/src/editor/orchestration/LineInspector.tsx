@@ -16,7 +16,7 @@ import {
 import { roundTo, toPercent } from '../model/orchestration-properties';
 import { formatTime } from '../model/time';
 import { Button } from '../ui/Button';
-import { NumberField } from '../ui/fields';
+import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
 import { Group, InspectorHead, Note, Row } from '../workspace/panel';
 import type { LineCommand, LinePresentationState, OrchestrationResult } from './orchestration-store';
 
@@ -167,7 +167,7 @@ function TransformSection(props: { branchId: string; lineId: string; transform: 
         <NumberField label="X 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetXRatio)} disabled={disabled} onCommit={(v) => set({ offsetXRatio: ratio(v) })} />
         <NumberField label="Y 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetYRatio)} disabled={disabled} onCommit={(v) => set({ offsetYRatio: ratio(v) })} />
         <NumberField label="旋转" labelPlacement="inside" suffix="°" value={roundTo(t.rotationDegrees, 2)} disabled={disabled} onCommit={(rotationDegrees) => set({ rotationDegrees })} />
-        <NumberField label="缩放" labelPlacement="inside" suffix="×" value={roundTo(t.scale, 3)} greaterThan={0} disabled={disabled} onCommit={(scale) => set({ scale })} />
+        <NumberField label="缩放" labelPlacement="inside" step={0.01} suffix="×" value={roundTo(t.scale, 3)} greaterThan={0} disabled={disabled} onCommit={(scale) => set({ scale })} />
       </div>
       <Note>偏移按所在容器参考框的宽高算，可以为负；也可以在画布上拖动这一句。</Note>
     </Group>

@@ -64,6 +64,9 @@ describe('主题检查器排布', () => {
       await render(content);
       expect(titles()).toEqual(['填充', '文字', '描边', '注音', '位置与整体']);
       const input = field();
+      expect(input.hasAttribute('data-scrub')).toBe(false);
+      await render(content, skinLayout('adobe').inspector);
+      expect(input.hasAttribute('data-scrub')).toBe(true);
       await type(input, '-');
       await render(content, custom);
       expect(titles()).toEqual(['位置与整体', '文字', '填充', '描边', '注音']);
@@ -73,6 +76,7 @@ describe('主题检查器排布', () => {
       expect(titles()).toEqual(['文字', '位置与整体', '填充', '描边', '注音']);
       expect(container.querySelector('[data-groups="table"] .basic-property')).toBeTruthy();
       expect(container.querySelector('.paired-switches')).toBeNull();
+      expect(input.hasAttribute('data-scrub')).toBe(false);
       await render(content, { groupStyle: 'cards' });
       expect(container.querySelectorAll('[data-groups="cards"] .group-symbol')).toHaveLength(5);
       expect(field()).toBe(input);
@@ -102,6 +106,9 @@ describe('主题检查器排布', () => {
       expect(rows()).toEqual(['stacked', 'inline']);
       expect(label().whiteSpace).toBe('normal');
       const input = field();
+      await render(content, skinLayout('adobe').inspector);
+      expect(rows()).toEqual(['inline', 'inline']);
+      expect(container.querySelectorAll('input[data-scrub]')).toHaveLength(2);
       await type(input, '3.5');
       await render(content, custom);
       expect(rows()).toEqual(['inline', 'stacked']);

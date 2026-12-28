@@ -112,6 +112,7 @@ function ParameterControl(props: {
   disabled: boolean;
 }) {
   const { parameter: p, raw, disabled } = props;
+  const scrub = useSkin().layout.inspector?.numberControl === 'scrub';
   const label = p.label;
   const unit = p.unit && p.type !== 'duration' ? p.unit : undefined;
   const compact = { labelPlacement: 'none', size: 'sm' } as const;
@@ -122,11 +123,18 @@ function ParameterControl(props: {
       const min = p.minimumJson == null ? NaN : Number(p.minimumJson);
       const max = p.maximumJson == null ? NaN : Number(p.maximumJson);
       const slider = Number.isFinite(min) && Number.isFinite(max) && max > min && isJsonNumber(raw);
+      const drag = scrub && !(min >= max) ? {
+        integer,
+        step: integer ? 1 : slider ? Number(((max - min) / 100).toPrecision(6)) : 0.1,
+        ...(Number.isFinite(min) ? { min } : {}),
+        ...(Number.isFinite(max) ? { max } : {}),
+      } : undefined;
       const field = (
         <CommitField
           {...compact}
           label={label}
           className={cls('param-number', !slider && 'wide')}
+          scrub={drag}
           value={raw}
           {...(unit ? { suffix: unit } : {})}
           validate={(v) => (!isJsonNumber(v) ? '请输入数字。' : integer && !isJsonInteger(v) ? '请输入整数。' : undefined)}

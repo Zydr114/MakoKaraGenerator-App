@@ -56,7 +56,8 @@ import {
 import { Button, IconButton } from '../ui/Button';
 import { SliderField, Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
-import { ColorField, CommitField, NumberField, Select } from '../ui/fields';
+import { ColorField, CommitField, Select } from '../ui/fields';
+import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
 import { Icon } from '../ui/Icon';
 import { Group, Note, ToolButton } from '../workspace/panel';
 import { FallbackFonts, FontCheck, FontPicker } from './FontFields';
@@ -332,7 +333,7 @@ function rowFields(
             labelPlacement="none"
             size="sm"
             className="w"
-            suffix="×字号"
+            step={0.01} suffix="×字号"
             value={style.wipe.featherRatio}
             min={0}
             max={2}
@@ -348,7 +349,7 @@ function rowFields(
       };
     case 'scale':
       return {
-        ctl: <NumberField label="缩放" labelPlacement="none" size="sm" className="w" suffix="倍" value={style.scale} greaterThan={0} onCommit={(scale) => setStyle({ scale })} disabled={disabled} />,
+        ctl: <NumberField label="缩放" labelPlacement="none" size="sm" className="w" step={0.01} suffix="倍" value={style.scale} greaterThan={0} onCommit={(scale) => setStyle({ scale })} disabled={disabled} />,
       };
   }
 }
@@ -664,7 +665,7 @@ function highlightFields(highlight: StyleWipeHighlight, set: EffectSetter, disab
         <InlineSlider label="高亮强度" value={highlight.opacity} min={0} max={1} step={0.01} format={percent} onCommit={(opacity) => set({ ...highlight, opacity }, 'opacity')} disabled={disabled} />
       </div>
       <div className="g2">
-        <NumberField label="宽度" labelPlacement="inside" size="sm" suffix="×字号" value={highlight.widthRatio} greaterThan={0} max={2} onCommit={(widthRatio) => set({ ...highlight, widthRatio }, 'widthRatio')} disabled={disabled} />
+        <NumberField label="宽度" labelPlacement="inside" size="sm" step={0.01} suffix="×字号" value={highlight.widthRatio} greaterThan={0} max={2} onCommit={(widthRatio) => set({ ...highlight, widthRatio }, 'widthRatio')} disabled={disabled} />
         <Select label="混合" labelPlacement="inside" size="sm" value={highlight.blend} options={BLEND_OPTIONS} onChange={(blend) => set({ ...highlight, blend }, 'blend')} disabled={disabled} />
       </div>
       <Note>在擦除线上显示一道亮带，叠在填充与描边之上；羽化为 0 时也会显示。</Note>
@@ -766,10 +767,10 @@ export function GradientFields(props: { gradient: StyleGradient; onChange: (grad
         ) : (
           <>
             <span />
-            <NumberField label="中心 X" labelPlacement="inside" size="sm" value={g.centerX} min={0} max={1} onCommit={(centerX) => set({ centerX })} disabled={disabled} />
-            <NumberField label="中心 Y" labelPlacement="inside" size="sm" value={g.centerY} min={0} max={1} onCommit={(centerY) => set({ centerY })} disabled={disabled} />
-            <NumberField label="半径 X" labelPlacement="inside" size="sm" value={g.radiusX} greaterThan={0} onCommit={(radiusX) => set({ radiusX })} disabled={disabled} />
-            <NumberField label="半径 Y" labelPlacement="inside" size="sm" value={g.radiusY} greaterThan={0} onCommit={(radiusY) => set({ radiusY })} disabled={disabled} />
+            <NumberField label="中心 X" labelPlacement="inside" size="sm" step={0.01} value={g.centerX} min={0} max={1} onCommit={(centerX) => set({ centerX })} disabled={disabled} />
+            <NumberField label="中心 Y" labelPlacement="inside" size="sm" step={0.01} value={g.centerY} min={0} max={1} onCommit={(centerY) => set({ centerY })} disabled={disabled} />
+            <NumberField label="半径 X" labelPlacement="inside" size="sm" step={0.01} value={g.radiusX} greaterThan={0} onCommit={(radiusX) => set({ radiusX })} disabled={disabled} />
+            <NumberField label="半径 Y" labelPlacement="inside" size="sm" step={0.01} value={g.radiusY} greaterThan={0} onCommit={(radiusY) => set({ radiusY })} disabled={disabled} />
           </>
         )}
         <Select label="坐标" labelPlacement="inside" size="sm" value={g.coordinateSpace} options={SPACE_OPTIONS} onChange={(coordinateSpace) => set({ coordinateSpace })} disabled={disabled} />

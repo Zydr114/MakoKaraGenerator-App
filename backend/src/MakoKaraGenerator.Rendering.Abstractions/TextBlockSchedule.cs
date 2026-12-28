@@ -30,7 +30,7 @@ public static class TextBlockSchedule
             if (node.TextBlock is not { Enabled: true } block) continue;
             var rows = TextBlockResolver.ResolveRows(block, tree.SongFields);
             if (rows.IsEmpty) continue;
-            var range = TextBlockResolver.ResolveTime(block.Timing, snapshot.Lyrics, tree, composition);
+            var range = TextBlockResolver.ResolveTime(block.Timing, snapshot.Lyrics, tree, composition, snapshot.TextBlockPreviewAudioDurationUs);
             blocks.Add(new(node.Id, block with { Rows = rows }, range, geometry[node.Id]));
         }
         return new(blocks.ToImmutable());

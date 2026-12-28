@@ -43,7 +43,7 @@ public sealed partial class ProjectSession
             })];
             TextBlockRangeDto Range(TextBlockTimeMode mode)
             {
-                var range = TextBlockResolver.ResolveBaseTime(new() { Mode = mode }, project.Lyrics, presentation, project.Composition);
+                var range = TextBlockResolver.ResolveBaseTime(new() { Mode = mode }, project.Lyrics, presentation, project.Composition, AudioDurationUs);
                 return new(Us(range.StartUs), Us(range.EndUs), range.Warning);
             }
             return BoundedReadModel(new ProjectOrchestrationResponse(ProjectSessionId, revision, nodes, programs, fields,
@@ -51,7 +51,7 @@ public sealed partial class ProjectSession
                     Range(TextBlockTimeMode.FullDuration), Range(TextBlockTimeMode.AfterLastSung))));
     }
 
-    private static ProjectOrchestrationNodeDto ProjectNode(SceneContainerDefinition node, ReadModelBudget budget,
+    private ProjectOrchestrationNodeDto ProjectNode(SceneContainerDefinition node, ReadModelBudget budget,
         Project project, LyricPresentationDefinition presentation)
     {
         budget.Item(); budget.Text(node.Id, node.Name, node.ParentId);

@@ -1,7 +1,9 @@
+using System.Globalization;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Rendering;
 using SkiaSharp;
 
@@ -9,6 +11,44 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class ProjectRuntimePreviewInputTests
 {
+    [Theory]
+    [InlineData(null, 12_000_000)]
+    [InlineData(10_000_000L, 10_000_000)]
+    public async Task 未设输出时长时仅字幕预览借用音频长度且编排测量与Worker一致(long? output, long expected)
+    {
+        var project = Project.Create("字幕", new() { OutputDurationUs = output }, LyricsDocument.Create([
+            LyricLine.Create("line", "主歌词", new(1_000_000, 8_000_000), TimingStatus.Edited)]));
+        var tree = project.LyricPresentation;
+        static SceneContainerDefinition Block(string id, TextBlockTimeMode mode) => new()
+        {
+            Id = id, TextBlock = new()
+            {
+                Timing = new() { Mode = mode, EndOffsetUs = -100 },
+                Rows = [new() { Id = "row", Spans = [new() { Id = "content", Text = id }] }],
+            },
+        };
+        project = project with { LyricPresentation = tree with { Nodes = tree.Nodes
+            .Add(Block("corner", TextBlockTimeMode.FullDuration)).Add(Block("credits", TextBlockTimeMode.AfterLastSung)) } };
+        ProjectSession session = new("project", "host", "client", ProjectWorkspace.Adopt(project), "audio", 12_000_000,
+            TimeProvider.System, new(), new("host", 100));
+        var model = (await session.ReadOrchestrationAsync("0", default)).Response!;
+        Assert.Equal(expected.ToString(CultureInfo.InvariantCulture), model.TextBlockTimingDefaults.FullDuration.EndUs);
+        Assert.Equal(expected.ToString(CultureInfo.InvariantCulture), model.TextBlockTimingDefaults.AfterLastSung.EndUs);
+        Assert.All(model.Nodes.Where(node => node.TextBlock is not null),
+            node => Assert.Equal((expected - 100).ToString(CultureInfo.InvariantCulture), node.TextBlockRange!.EndUs));
+        var captured = (await session.CapturePreviewInputAsync("client", "0", new NeverFactory())).Input!.Snapshot;
+        var measurement = (await session.CaptureSceneMeasurementAsync("0", default)).Capture!;
+        using var lease = measurement.RuntimeLease;
+        Assert.Equal(captured, measurement.Snapshot);
+        Assert.Equal(output, captured.Composition.OutputDurationUs);
+        Assert.Equal(output, session.Workspace.Project.Composition.OutputDurationUs);
+        Assert.Equal(0, session.ProjectRevision);
+        var worker = ProjectSnapshotSourceProfile.Decode(ProjectSnapshotSourceProfile.Encode(captured));
+        var scheduled = TextBlockSchedule.For(worker);
+        Assert.Equal(new TextBlockRange(0, expected - 100, null), scheduled.Single(b => b.NodeId == "corner").Range);
+        Assert.Equal(new TextBlockRange(8_000_000, expected - 100, null), scheduled.Single(b => b.NodeId == "credits").Range);
+    }
+
     [Fact]
     public async Task 固定媒体预览会话在调用者归还输入后仍持有文件且关闭Worker后释放()
     {

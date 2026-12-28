@@ -36,15 +36,19 @@ public static class TextBlockResolver
         return new(visible, first, last);
     }
 
+    // 只影响字幕时间。预览可以沿用当前音频长度，不改变工程、导出设置或 MKFX 的合成时间。
+    private static long? Duration(Composition composition, long? previewAudioDurationUs) =>
+        composition.OutputDurationUs ?? (previewAudioDurationUs is > 0 ? previewAudioDurationUs : null);
+
     /// <summary>取得未偏移、未裁切的基准。首句在零点与没有起唱时间是两种不同状态。</summary>
     public static TextBlockRange ResolveBaseTime(TextBlockTiming timing, LyricsDocument lyrics,
-        LyricPresentationDefinition tree, Composition composition)
+        LyricPresentationDefinition tree, Composition composition, long? previewAudioDurationUs = null)
     {
         ArgumentNullException.ThrowIfNull(timing);
         ArgumentNullException.ThrowIfNull(lyrics);
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(composition);
-        long? start = 0, end = composition.OutputDurationUs;
+        long? start = 0, end = Duration(composition, previewAudioDurationUs);
         if (timing.Mode == TextBlockTimeMode.Custom)
         {
             start = timing.StartUs;
@@ -80,11 +84,12 @@ public static class TextBlockResolver
 
     /// <summary>先解析相对时间，再应用有符号偏移并裁切到成片范围，不猜测未确定的时长。</summary>
     public static TextBlockRange ResolveTime(TextBlockTiming timing, LyricsDocument lyrics,
-        LyricPresentationDefinition tree, Composition composition)
+        LyricPresentationDefinition tree, Composition composition, long? previewAudioDurationUs = null)
     {
-        var basis = ResolveBaseTime(timing, lyrics, tree, composition);
+        var basis = ResolveBaseTime(timing, lyrics, tree, composition, previewAudioDurationUs);
         if (basis.Warning is not null) return basis;
-        long Clip(long value, long delta) => (long)Int128.Clamp((Int128)value + delta, 0, composition.OutputDurationUs ?? long.MaxValue);
+        long limit = Duration(composition, previewAudioDurationUs) ?? long.MaxValue;
+        long Clip(long value, long delta) => (long)Int128.Clamp((Int128)value + delta, 0, limit);
         long from = Clip(basis.StartUs, timing.StartOffsetUs);
         long to = Clip(basis.EndUs, timing.EndOffsetUs);
         return to > from ? new(from, to, null)

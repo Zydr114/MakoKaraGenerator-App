@@ -105,9 +105,9 @@ public sealed partial class ProjectSession
             : ProjectStyleEditUseCase.ApplyChanges(LyricStyleOverride.Empty, changes.Select(CoreStyleChange));
     }
 
-    private static TextBlockRangeDto BlockRange(TextBlockTiming timing, Project project, LyricPresentationDefinition tree)
+    private TextBlockRangeDto BlockRange(TextBlockTiming timing, Project project, LyricPresentationDefinition tree)
     {
-        var range = TextBlockResolver.ResolveTime(timing, project.Lyrics, tree, project.Composition);
+        var range = TextBlockResolver.ResolveTime(timing, project.Lyrics, tree, project.Composition, AudioDurationUs);
         return new(Us(range.StartUs), Us(range.EndUs), range.Warning);
     }
 

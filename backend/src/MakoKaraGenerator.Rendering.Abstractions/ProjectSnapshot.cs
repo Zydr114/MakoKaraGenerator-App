@@ -23,6 +23,9 @@ namespace MakoKaraGenerator.Rendering;
 /// </remarks>
 public sealed record ProjectSnapshot
 {
+    /// <summary>未设置输出时长的预览快照可为文本块提供音频时长。仅用于字幕排期。</summary>
+    public long? TextBlockPreviewAudioDurationUs { get; init; }
+
     /// <summary>此快照固定的工程演唱者表。</summary>
     public ImmutableArray<PerformerDefinition> Performers { get; init; } = [];
 

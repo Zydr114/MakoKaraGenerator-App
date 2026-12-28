@@ -60,8 +60,18 @@ public static class SourceMaterialCatalog
             }
         }
         foreach (var node in presentation.Nodes)
+        {
             if (node.StyleOverride is not null)
                 Add(node.StyleOverride, $"lyricPresentation.nodes.{node.Id}.styleOverride");
+            if (node.TextBlock is not { } block) continue;
+            // 收集存储内容，包括未启用、空字段隐藏或当前被片段覆写的行。
+            foreach (var row in block.Rows)
+            {
+                if (row.StyleOverride is not null) Add(row.StyleOverride, TextBlockStylePath(node.Id, row));
+                foreach (var span in row.Spans)
+                    if (span.StyleOverride is not null) Add(span.StyleOverride, TextBlockStylePath(node.Id, row, span));
+            }
+        }
         foreach (var program in presentation.Programs)
         {
             string? path = null;
@@ -116,6 +126,12 @@ public static class SourceMaterialCatalog
         return [.. values];
         void Add(MaterialSpec? material, string location, string region)
         { if (material is MaterialSpec.PackageMaterial package) values.Add(new(location, region, package)); }
+    }
+
+    internal static string TextBlockStylePath(string nodeId, TextBlockRow row, TextBlockSpan? span = null)
+    {
+        string path = $"lyricPresentation.nodes.{nodeId}.textBlock.rows.{row.Id}";
+        return span is null ? path + ".styleOverride" : $"{path}.spans.{span.Id}.styleOverride";
     }
 
     internal const string FillMember = "fill";

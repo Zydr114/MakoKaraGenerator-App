@@ -394,6 +394,18 @@
 }
 .work.full-height-right > .work-dock {
   grid-column: 1 / 4;
+  container: shorter-dock / inline-size;
+}
+/* 右栏占满高度时按底部区实际宽度分行，避免裁掉循环按钮。 */
+@container shorter-dock (max-width: 1040px) {
+  .work.full-height-right .timeline-toolbar {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: 4px;
+  }
+  .timeline-toolbar .transport { flex: 0 0 100%; }
+  .timeline-toolbar .timeline-sep { display: none; }
 }
 
 /* 栏里原有的 .pane 撑满面板，自己滚动 */

@@ -11,8 +11,8 @@ export interface WorkspaceLayout {
   floatingInspector?: 'floating' | 'docked' | false;
   /** 允许将右栏取消固定、临时覆盖或收为窄条。已启用浮窗时优先使用浮窗。 */
   pinnableInspector?: boolean;
-  /** 页面提供快捷面板时，允许在画布下方显示它，并切回完整右栏。 */
-  quickPanel?: 'bottom' | false;
+  /** bottom 在画布下方和右栏间切换，persistent 保留下方快捷控件并独立开合右栏。 */
+  quickPanel?: 'bottom' | 'persistent' | false;
 }
 
 export type ParameterPanel = 'appearance' | 'library';
@@ -22,6 +22,8 @@ export interface InspectorLayout {
   groupStyle?: 'list' | 'table' | 'cards';
   /** 数值框直接输入，或额外允许横向拖动微调。 */
   numberControl?: 'field' | 'scrub';
+  /** rack 将有界参数排成旋钮和推子，保留精确数值输入。 */
+  parameterControls?: 'standard' | 'rack';
   /** 排在前面的常用组。未列出的保留原顺序，不改变可见范围和展开状态。 */
   commonGroupOrder?: readonly ('text' | 'fill' | 'strokes' | 'ruby' | 'position')[];
   /** 效果包参数的标签与控件同排或上下排。外观默认上下排，样式库（含作者草稿）默认同排。 */
@@ -32,6 +34,10 @@ export interface SkinLayout {
   workspace?: WorkspaceLayout;
   pages?: Partial<Record<LayoutPage, WorkspaceLayout>>;
   inspector?: InspectorLayout;
+  /** 扩展播控增加句间定位和停止键。 */
+  transport?: 'compact' | 'expanded';
+  /** 在成片预览旁显示渲染、预览和音频状态。 */
+  previewIndicators?: boolean;
 }
 
 export function workspaceLayout(layout: SkinLayout, page: LayoutPage): WorkspaceLayout {

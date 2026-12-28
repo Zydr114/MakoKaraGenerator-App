@@ -1,0 +1,162 @@
+// @vitest-environment happy-dom
+import { act, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createBlock, createRow, draftFields, fieldSpan, textSpan } from '../../src/editor/text-blocks/draft';
+import { InlineTextEditor } from '../../src/editor/text-blocks/InlineTextEditor';
+import type { InlineSelection } from '../../src/editor/text-blocks/edit-history';
+import { mergeText, splitText, typeText } from '../../src/editor/text-blocks/inline-edit';
+import type { TextBlockRow } from '../../src/protocol';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root;
+let host: HTMLElement;
+let result: { rows: TextBlockRow[]; selection: InlineSelection; group?: string | undefined };
+
+async function mount(...rows: TextBlockRow[]) {
+  const draft = createBlock('blank', 1080).textBlock;
+  function Editor() {
+    const [block, change] = useState({ ...draft, rows });
+    const [selection, select] = useState<InlineSelection>({});
+    return <InlineTextEditor block={block} selection={selection} fields={draftFields([])} onSelect={select}
+      onChange={(next, selection, group) => {
+        result = { rows: next, selection, group };
+        change({ ...draft, rows: next });
+        select(selection);
+      }} />;
+  }
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  result = { rows, selection: {} };
+  await act(async () => root.render(<Editor />));
+}
+
+function input(index = 0) {
+  return host.querySelectorAll<HTMLTextAreaElement>('.it-text')[index]!;
+}
+function button(text: string) {
+  return [...host.querySelectorAll('button')].find(item => item.textContent === text || item.getAttribute('aria-label') === text)!;
+}
+const click = (text: string) => act(async () => button(text).click());
+const caret = (index: number, from: number, to = from) => act(async () => {
+  const el = input(index);
+  el.focus();
+  el.setSelectionRange(from, to);
+  document.dispatchEvent(new Event('selectionchange'));
+});
+const type = (text: string) => act(async () => {
+  const el = input();
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, text);
+  el.setSelectionRange(text.length, text.length);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+const key = (value: string, options: KeyboardEventInit = {}) => act(async () => {
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true, ...options }));
+});
+
+describe('行内文字编辑器', () => {
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
+  it('空白直接输入，普通符号原样保留，组合输入不拆行，Ctrl+Enter 在同行新增', async () => {
+    const row = createRow();
+    await mount(row);
+    expect(document.activeElement).toBe(input());
+    await type('**LIVE** {{标题}}');
+    expect(result.rows[0]?.spans[0]).toMatchObject({ id: row.spans[0]?.id, text: '**LIVE** {{标题}}' });
+    expect(result.group).toBe('type:' + row.spans[0]!.id);
+    await key('Enter', { isComposing: true });
+    expect(result.rows).toHaveLength(1);
+    await key('Enter', { ctrlKey: true });
+    expect(result.rows[0]!.spans).toHaveLength(2);
+    expect(document.activeElement).toBe(input(1));
+    await key('Backspace');
+    expect(result.rows[0]!.spans).toEqual([{ ...row.spans[0], text: '**LIVE** {{标题}}' }]);
+    expect(input().selectionStart).toBe(input().value.length);
+  });
+
+  it('选字不产生新样式，独立成块后只选中间块并能逐个向左合并', async () => {
+    const row = createRow(textSpan('演唱：林汐。'));
+    row.spans[0]!.style = [{ property: 'typography.isItalic', value: true }];
+    await mount(row);
+    await caret(0, 3, 5);
+    expect(host.querySelectorAll('.it-piece')).toHaveLength(1);
+    await click('独立成块');
+    const pieces = result.rows[0]!.spans;
+    expect(pieces.map(part => part.text)).toEqual(['演唱：', '林汐', '。']);
+    expect(pieces[0]?.id).toBe(row.spans[0]!.id);
+    expect(new Set(pieces.map(part => part.id)).size).toBe(3);
+    expect(pieces.every(part => part.style === row.spans[0]?.style)).toBe(true);
+    expect(result.selection).toEqual({ rowId: row.id, spanId: pieces[1]!.id });
+    expect(host.querySelector('.it-piece[data-selected=true] textarea')).toBe(input(1));
+    await click('向左合并');
+    expect(result.rows[0]!.spans.map(part => part.text)).toEqual(['演唱：林汐', '。']);
+    expect(input().selectionStart).toBe(3);
+    await caret(0, 5);
+    await key('ArrowRight');
+    expect(document.activeElement).toBe(input(1));
+    await click('向左合并');
+    expect(result.rows).toEqual([row]);
+  });
+
+  it('光标拆分、行中回车、新增文字都保持编辑焦点，原有引用不受影响', async () => {
+    const linked = fieldSpan('artist');
+    const row = createRow(textSpan('晚风电台'), linked);
+    await mount(row);
+    await caret(0, 2);
+    await click('在此拆分');
+    expect(result.rows[0]!.spans.map(p => p.text)).toEqual(['晚风', '电台', undefined]);
+    expect(input(1).selectionStart).toBe(0);
+    await caret(1, 1);
+    await key('Enter');
+    expect(result.rows.map(r => r.spans.map(s => s.text))).toEqual([['晚风', '电'], ['台', undefined]]);
+    expect(result.rows[1]!.spans.at(-1)).toBe(linked);
+    await click('第 2 行第 2 块字段 演唱');
+    expect(button('向左合并').disabled).toBe(true);
+    await click('添加一块');
+    expect(result.rows[1]!.spans.at(-1)?.text).toBe('');
+    expect(document.activeElement).toBe(input(3));
+  });
+
+  it('多行粘贴保留空行、前缀和行样式，超过限制拒绝整次操作', async () => {
+    const row = createRow(textSpan(), fieldSpan('album'));
+    row.style = [{ property: 'typography.fontSizePx', value: 52 }];
+    await mount(row);
+    await caret(0, 0);
+    await type(' A  | B\n\n  C');
+    expect(result.rows.map(r => r.spans[0]!.text)).toEqual([' A  | B', '', '  C']);
+    expect(result.rows.at(-1)?.spans.at(-1)).toBe(row.spans[1]);
+    expect(result.rows.every(r => r.style === row.style)).toBe(true);
+    expect(input(2).selectionStart).toBe(3);
+    await caret(0, 0);
+    await type('x'.repeat(4097));
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('4096');
+    expect(input().value).toBe(' A  | B');
+  });
+
+  it('空行和无行草稿都能再次添加内容', async () => {
+    await mount();
+    await click('添加一行');
+    expect(result.rows).toHaveLength(1);
+    expect(document.activeElement).toBe(input());
+  });
+});
+
+describe('行内编辑约束', () => {
+  it('不会拆分字素、拆解引用、合并跨引用的样式或超限', () => {
+    const row = createRow(textSpan('e\u0301字'), fieldSpan('title'));
+    expect(splitText([row], 0, 0, 1, 1)).toContain('一个字');
+    expect(splitText([row], 0, 1, 1, 1)).toContain('普通文字');
+    expect(mergeText([row], 0, 1)).toContain('普通文字');
+    expect(mergeText([createRow(textSpan('a'.repeat(4096)), textSpan('b'))], 0, 1)).toContain('4096');
+    expect(typeText([row], 0, 0, 'A\0B', 3)).toContain('空字符');
+    expect(typeText([row], 0, 0, '\n'.repeat(256), 256)).toContain('256');
+    const full = createRow(...Array.from({ length: 127 }, () => textSpan('ABC')));
+    expect(splitText([full], 0, 0, 1, 2)).toContain('128');
+    expect(splitText([full], 0, 0, 1, 1)).toMatchObject({ piece: 1, caret: 0 });
+    expect(full.spans).toHaveLength(127);
+  });
+});

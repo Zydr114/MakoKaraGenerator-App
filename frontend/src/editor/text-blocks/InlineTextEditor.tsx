@@ -1,0 +1,252 @@
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import type { SceneTextBlock, SongField, TextBlockRow, TextBlockSpan } from '../../protocol';
+import { Button, IconButton } from '../ui/Button';
+import { Icon } from '../ui/Icon';
+import { isImeKey } from '../ui/is-editing';
+import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
+import { Note } from '../workspace/panel';
+import { createRow, fieldSpan, rowContent, textSpan } from './draft';
+import type { InlineSelection } from './edit-history';
+import { MAX_PIECES, MAX_ROWS, mergeText, moved, replacePieces, splitText, typeText, type InlineEdit } from './inline-edit';
+import { resolveStyle, SYSTEM_STYLE } from './styles';
+import '../theme/inline-text.css';
+
+interface Props {
+  block: SceneTextBlock;
+  fields: SongField[];
+  selection: InlineSelection;
+  onSelect: (selection: InlineSelection) => void;
+  onChange: (rows: TextBlockRow[], selection: InlineSelection, group?: string) => void;
+}
+
+const ROW_MIME = 'application/x-mako-text-row';
+
+function basicStyle({ typography: t }: typeof SYSTEM_STYLE): CSSProperties {
+  const fonts = [t.fontFamilyName, ...t.fallbackFamilyNames].filter(Boolean).map(f => JSON.stringify(f));
+  return {
+    fontFamily: fonts.length ? [...fonts, 'sans-serif'].join(', ') : 'inherit',
+    fontSize: Math.max(14, Math.min(30, Math.round(t.fontSizePx * .29 + 3))),
+    fontWeight: t.isBold ? 700 : t.fontWeight,
+    fontStyle: t.isItalic ? 'italic' : 'normal',
+  };
+}
+
+/** 文字选区只用于编辑和拆分。属性栏始终绑定整块或整行的稳定 ID。 */
+export function InlineTextEditor({ block, fields, selection, onSelect, onChange }: Props) {
+  const { rows } = block;
+  const root = useRef<HTMLDivElement>(null);
+  const focus = useRef<number | undefined>(undefined);
+  const composing = useRef(false);
+  const [range, setRange] = useState<{ row: string; span: string; text: string; start: number; end: number }>();
+  const [error, setError] = useState('');
+  const songs = new Map(fields.map(field => [field.id, field]));
+  const values = new Map(fields.map(field => [field.id, field.value]));
+  const base = resolveStyle(SYSTEM_STYLE, block.style);
+  const r = rows.findIndex(row => row.id === selection.rowId);
+  const row = rows[r];
+  const s = row?.spans.findIndex(span => span.id === selection.spanId) ?? -1;
+  const span = row?.spans[s];
+  const cursor = range && range.row === row?.id && range.span === span?.id && range.text === span?.text ? range : undefined;
+  const rowLabel = '第 ' + (r + 1) + ' 行';
+
+  // 仅结构编辑后移焦。普通打字、输入法组字和属性栏调参都保留原生选区和焦点。
+  useLayoutEffect(() => {
+    if (focus.current === undefined) return;
+    const active = root.current?.querySelector<HTMLElement>('.it-piece[data-selected=true] :is(textarea,button)');
+    const caret = focus.current;
+    focus.current = undefined;
+    active?.focus();
+    if (active instanceof HTMLTextAreaElement) active.setSelectionRange(caret, caret);
+  }, [rows]);
+
+  function apply(edit: InlineEdit | string, group?: string) {
+    if (typeof edit === 'string') { setError(edit); return; }
+    const line = edit.rows[edit.row];
+    const part = line?.spans[edit.piece];
+    focus.current = edit.caret;
+    setError('');
+    onChange(edit.rows, line ? { rowId: line.id, ...(part && { spanId: part.id }) } : {}, group);
+  }
+
+  function addRow(index: number) {
+    if (rows.length < MAX_ROWS) apply({ rows: rows.toSpliced(index, 0, createRow()), row: index, piece: 0, caret: 0 });
+  }
+  function addPiece(part: TextBlockSpan, index = r >= 0 ? r : rows.length - 1, after = s) {
+    const line = rows[index];
+    if (!line) { apply({ rows: [createRow(part)], row: 0, piece: 0, caret: 0 }); return; }
+    const source = line.spans[after];
+    const blank = source?.text === '' ? source : line.spans.length === 1 && line.spans[0]?.text === '' ? line.spans[0] : undefined;
+    if (blank && part.fieldId != null) {
+      const at = line.spans.indexOf(blank);
+      const linked = { ...part, id: blank.id, style: blank.style };
+      apply({ ...replacePieces(rows, index, line.spans.with(at, linked), at), caret: 0 });
+    } else if (line.spans.length < MAX_PIECES) {
+      const at = after < 0 ? line.spans.length : after + 1;
+      const next = { ...part, style: source?.style ?? [] };
+      apply({ ...replacePieces(rows, index, line.spans.toSpliced(at, 0, next), at), caret: 0 });
+    } else setError('每行最多可以有 128 块文字。');
+  }
+  function moveRow(from: number, to: number) {
+    if (from !== to) apply({ rows: moved(rows, from, to), row: to, piece: from === r ? s : -1 });
+  }
+  function deleteRow(index: number) {
+    const next = rows.toSpliced(index, 1);
+    apply({ rows: next, row: Math.min(index, next.length - 1), piece: -1 });
+  }
+  function deletePiece(index: number, pos: number) {
+    const line = rows[index]!;
+    if (line.spans.length === 1 && !index && rows.length === 1 && line.spans[0]?.text === '') return;
+    if (line.spans.length === 1 && rows.length > 1) {
+      const next = rows.toSpliced(index, 1);
+      const target = Math.max(0, index - 1);
+      const prev = next[target]!.spans;
+      apply({ rows: next, row: target, piece: index ? prev.length - 1 : 0, caret: index ? prev.at(-1)?.text?.length ?? 0 : 0 });
+      return;
+    }
+    const parts = line.spans.length > 1 ? line.spans.toSpliced(pos, 1) : [textSpan()];
+    const target = Math.max(0, pos - 1);
+    apply({ ...replacePieces(rows, index, parts, target), caret: pos ? parts[target]?.text?.length ?? 0 : 0 });
+  }
+  function movePiece(delta: number) {
+    if (row) apply({ ...replacePieces(rows, r, moved(row.spans, s, s + delta), s + delta), caret: 0 });
+  }
+
+  function type(index: number, pos: number, value: string, caret: number) {
+    const edit = typeText(rows, index, pos, value, caret);
+    const part = rows[index]!.spans[pos]!;
+    apply(edit, typeof edit !== 'string' && edit.caret === undefined ? 'type:' + part.id : undefined);
+  }
+  function keyDown(e: KeyboardEvent<HTMLTextAreaElement | HTMLButtonElement>, index: number, pos: number) {
+    if (isImeKey(e.nativeEvent) || composing.current) return;
+    const input = e.currentTarget instanceof HTMLTextAreaElement ? e.currentTarget : undefined;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      addPiece(textSpan(), index, pos);
+      return;
+    }
+    if (input && e.key === 'Enter') {
+      e.preventDefault();
+      const { value, selectionStart: start, selectionEnd: end } = input;
+      type(index, pos, value.slice(0, start) + '\n' + value.slice(end), start + 1);
+      return;
+    }
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || (input && input.selectionStart !== input.selectionEnd)) return;
+    if ((e.key === 'Backspace' && !input?.value) || (e.key === 'Delete' && !input)) {
+      e.preventDefault();
+      deletePiece(index, pos);
+      return;
+    }
+    const left = e.key === 'ArrowLeft' || e.key === 'Backspace';
+    if (!left && e.key !== 'ArrowRight') return;
+    if (input && input.selectionStart !== (left ? 0 : input.value.length)) return;
+    const pieces = [...root.current!.querySelectorAll<HTMLElement>('.it-piece :is(textarea,button)')];
+    const next = pieces[pieces.indexOf(e.currentTarget) + (left ? -1 : 1)];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+    if (next instanceof HTMLTextAreaElement) {
+      const offset = left ? next.value.length : 0;
+      next.setSelectionRange(offset, offset);
+    }
+  }
+
+  const canSplit = cursor && (cursor.start > 0 || cursor.end < cursor.text.length)
+    && (cursor.start !== cursor.end || (cursor.start > 0 && cursor.start < cursor.text.length));
+  const canMerge = span?.text != null && row?.spans[s - 1]?.text != null;
+  return <div className="inline-text-editor" ref={root}>
+    <div className="it-lines">
+      {rows.map((line, index) => {
+        const style = resolveStyle(base, line.style);
+        const label = '第 ' + (index + 1) + ' 行';
+        const hidden = line.spans.some(p => p.fieldId != null) && !rowContent(line, values).visible;
+        return <div key={line.id} className="it-row" data-selected={line.id === selection.rowId}
+          onDragOver={event => { if (event.dataTransfer.types.includes(ROW_MIME)) event.preventDefault(); }}
+          onDrop={event => {
+            const from = rows.findIndex(item => item.id === event.dataTransfer.getData(ROW_MIME));
+            if (from < 0) return;
+            event.preventDefault();
+            moveRow(from, index);
+          }}>
+          <button type="button" className="it-handle" aria-label={label + '外观'} aria-pressed={r === index && !span}
+            title="点选整行，拖动调整顺序" draggable onDragStart={event => {
+              event.dataTransfer.setData(ROW_MIME, line.id);
+              event.dataTransfer.effectAllowed = 'move';
+            }}
+            onClick={() => onSelect({ rowId: line.id })}><Icon name="drag_indicator" />{index + 1}</button>
+          <div className="it-pieces">
+            {line.spans.map((part, pos) => {
+              const active = r === index && s === pos;
+              const name = label + '第 ' + (pos + 1) + ' 块';
+              const field = part.fieldId != null ? songs.get(part.fieldId) : undefined;
+              const pick = () => onSelect({ rowId: line.id, spanId: part.id });
+              const text = part.text ?? '';
+              const basic = basicStyle(resolveStyle(style, part.style));
+              if (part.fieldId != null) {
+                const key = field?.name || '未命名字段';
+                const value = field?.value ?? '';
+                const empty = !value.trim();
+                return <div key={part.id} className="it-piece it-link" data-selected={active} data-empty={empty} style={basic}>
+                  <button type="button" aria-label={name + '字段 ' + key} aria-pressed={active}
+                    title={key + (empty ? '尚未填写' : ' · ' + value)} onClick={pick} onFocus={pick}
+                    onKeyDown={e => keyDown(e, index, pos)}>
+                    <Icon name="link" />{empty ? key + '（空）' : value}
+                  </button>
+                </div>;
+              }
+              return <div key={part.id} className="it-piece it-literal" data-selected={active} style={basic}
+                data-content={text || '输入文字'}>
+                <textarea className="it-text" aria-label={name + '文字'} placeholder="输入文字" rows={1} value={text}
+                  autoFocus={!text && rows.length === 1 && line.spans.length === 1}
+                  onFocus={pick} onClick={pick}
+                  onCompositionStart={() => { composing.current = true; }}
+                  onCompositionEnd={() => { composing.current = false; }}
+                  onKeyDown={e => keyDown(e, index, pos)}
+                  onSelect={({ currentTarget: input }) => setRange({ row: line.id, span: part.id, text: input.value,
+                    start: input.selectionStart, end: input.selectionEnd })}
+                  onChange={e => type(index, pos, e.currentTarget.value, e.currentTarget.selectionStart)} />
+              </div>;
+            })}
+            {!line.spans.length && <Button variant="text" size="sm" icon="add" onPress={() => addPiece(textSpan(), index, -1)}>输入文字</Button>}
+          </div>
+          {hidden && <span title="这一行的歌曲信息为空，画面中已隐藏"><Icon name="visibility_off" label="空行已隐藏" /></span>}
+        </div>;
+      })}
+      {!rows.length && <Button variant="text" size="sm" icon="add" onPress={() => addRow(0)}>添加一行</Button>}
+    </div>
+    <div className="it-tools">
+      <Button size="sm" variant="text" icon="add" onPress={() => addPiece(textSpan())}>添加一块</Button>
+      <Button size="sm" variant="text" icon="content_cut" isDisabled={!canSplit}
+        onPress={() => cursor && apply(splitText(rows, r, s, cursor.start, cursor.end))}>
+        {cursor && cursor.start !== cursor.end ? '独立成块' : '在此拆分'}
+      </Button>
+      <Button size="sm" variant="text" icon="merge" isDisabled={!canMerge} aria-description="保留左边文字的外观"
+        onPress={() => apply(mergeText(rows, r, s))}>向左合并</Button>
+      <MenuTrigger>
+        <IconButton size="sm" icon="link" label="插入歌曲信息" isDisabled={!fields.length} />
+        <Menu label="插入歌曲信息" placement="top start" onAction={id => addPiece(fieldSpan(String(id)))}>
+          {fields.map(field => <MenuItem key={field.id} id={field.id} description={field.value.slice(0, 64) || '未填写'}>
+            {field.name || '未命名字段'}
+          </MenuItem>)}
+        </Menu>
+      </MenuTrigger>
+      <MenuTrigger>
+        <IconButton size="sm" icon="more_horiz" label="更多文字操作" />
+        <Menu label="更多文字操作" placement="top end">
+          <MenuItem id="row-add" icon="add" disabled={rows.length >= MAX_ROWS} onAction={() => addRow(row ? r + 1 : rows.length)}>添加一行</MenuItem>
+          {row && <>
+            <MenuItem id="up" icon="arrow_upward" disabled={!r} onAction={() => moveRow(r, r - 1)}>{'上移' + rowLabel}</MenuItem>
+            <MenuItem id="down" icon="arrow_downward" disabled={r === rows.length - 1} onAction={() => moveRow(r, r + 1)}>{'下移' + rowLabel}</MenuItem>
+            <MenuItem id="row-delete" icon="delete" danger onAction={() => deleteRow(r)}>{'删除' + rowLabel}</MenuItem>
+          </>}
+          {row && span && <>
+            <MenuSeparator />
+            <MenuItem id="left" icon="chevron_left" disabled={!s} onAction={() => movePiece(-1)}>向左移动一块</MenuItem>
+            <MenuItem id="right" icon="chevron_right" disabled={s === row.spans.length - 1} onAction={() => movePiece(1)}>向右移动一块</MenuItem>
+            <MenuItem id="delete" icon="delete" danger onAction={() => deletePiece(r, s)}>删除当前块</MenuItem>
+          </>}
+        </Menu>
+      </MenuTrigger>
+    </div>
+    {error && <Note error>{error}</Note>}
+  </div>;
+}

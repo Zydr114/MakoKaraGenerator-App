@@ -252,3 +252,54 @@ describe('可浮动检查器', () => {
     }
   });
 });
+
+describe('下置快捷面板', () => {
+  const layout: SkinLayout = { workspace: { quickPanel: 'bottom' } };
+  const right = { ...props.right!, quickPanel: <span className="quick-field">常用参数</span> };
+
+  it('按可用高度和断点退让，详细模式按主题记忆，保留编辑内容和预览', async () => {
+    await render('md3');
+    const left = get('.work-side.left');
+    Object.defineProperty(left, 'clientHeight', { configurable: true, value: 520 });
+    const input = get('input') as HTMLInputElement;
+    const canvas = get('canvas');
+    input.value = '草稿';
+    await render('synth', layout, { right });
+    expect(get('.with-quick-panel.no-right .bottom .quick-field')).toBeTruthy();
+    expect(get('.joins, .fillet, .splitter.right')).toBeNull();
+    const toggle = () => act(async () => get('.quick-bar button').click());
+    await toggle();
+    expect(get('.right.docked .quick-bar')).toBeTruthy();
+    expect(get('.splitter.right')).toBeTruthy();
+    expect(get('input')).toBe(input);
+    expect(input.value).toBe('草稿');
+    await render('md3', {}, { right });
+    expect(get('.quick-bar, .quick-field')).toBeNull();
+    await render('synth', layout, { right });
+    expect(get('.right.docked')).toBeTruthy();
+    await toggle();
+    await width(1279);
+    expect(get('.right.overlay')).toBeTruthy();
+    expect(get('.quick-bar')).toBeNull();
+    Object.defineProperty(left, 'clientHeight', { configurable: true, value: 250 });
+    await width(1440);
+    expect(get('.right.docked')).toBeTruthy();
+    expect(get('.quick-bar')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('mako.layout.synth.appearance')!).showQuickPanel).toBe(true);
+    Object.defineProperty(left, 'clientHeight', { value: 500 });
+    await width(1279);
+    await width(1440);
+    expect(get('.right.bottom')).toBeTruthy();
+    expect(get('canvas')).toBe(canvas);
+    expect(get('input')).toBe(input);
+  });
+
+  it('页面没有提供快捷内容或右栏有独立尺寸时，沿用原布局', async () => {
+    await render('synth', layout);
+    expect(get('.quick-bar')).toBeNull();
+    expect(get('.right.docked')).toBeTruthy();
+    await render('synth', layout, { right: { ...right, width: 520 } });
+    expect(get('.quick-bar')).toBeNull();
+    expect(css('--right')).toBe('520px');
+  });
+});

@@ -625,3 +625,27 @@ html[data-resizing='row'] * {
   width: 10px;
   height: 10px;
 }
+
+/* 画布下方的快捷面板释放右栏。原检查器保持挂载，切回后继续编辑。 */
+.work.with-quick-panel {
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+.with-quick-panel > .work-side.left,
+.with-quick-panel > .splitter.col.left { grid-row: 1 / 3; }
+.with-quick-panel > .work-dock { grid-row: 3; }
+.work-side.right.bottom {
+  grid-area: 2 / 3;
+  max-height: 148px;
+}
+.work-side.bottom > :not(.quick-bar, .quick-body) { display: none; }
+.quick-body {
+  min-height: 0;
+  overflow: auto;
+}
+.quick-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: max(30px, var(--control-sm));
+  padding: 1px 8px;
+}

@@ -11,6 +11,8 @@ export interface WorkSide {
   /** 栏名：写在窄条上，也是窄条按钮、分隔条的可访问名称。 */
   label: string;
   content: ReactNode;
+  /** 可选的精简控件，完整内容在切换时保持挂载。 */
+  quickPanel?: ReactNode;
   /** 常驻时也能收起成窄条（歌词页的逐字预览）；受控，和 onCollapsedChange 一起给。 */
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
@@ -28,7 +30,7 @@ export function useWorkSide(): SideApi | undefined {
   return useContext(SideContext);
 }
 
-type Placement = 'docked' | 'rail' | 'overlay' | 'floating' | 'none';
+type Placement = 'docked' | 'rail' | 'overlay' | 'floating' | 'bottom' | 'none';
 
 function subscribeResize(notify: () => void) {
   window.addEventListener('resize', notify);
@@ -58,7 +60,7 @@ function stopPanelShortcuts(event: KeyboardEvent) {
   if (event.key === ' ' || event.key === 'Delete' || event.key.startsWith('Arrow')) event.stopPropagation();
 }
 
-export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, inspector, onPin }: {
+export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, inspector, onPin, onQuickPanel }: {
   side: Side;
   panel: WorkSide;
   where: Placement;
@@ -68,6 +70,7 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
   joined?: boolean;
   inspector?: InspectorControls | undefined;
   onPin?: ((placement: PinPlacement) => void) | undefined;
+  onQuickPanel?: ((show: boolean) => void) | undefined;
 }) {
   const { style, frame, area, setDraft } = useInspectorFrame(inspector);
   const folded = where === 'floating' && inspector?.prefs.folded;
@@ -84,6 +87,7 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
   const api = useRef({ hide: () => hide.current() });
   const expanded = where === 'overlay';
   const peeking = !!onPin && expanded;
+  const quick = where === 'bottom';
   // 右侧窄条在内容之后。键盘展开后把焦点移到面板开头，便于继续 Tab。
   useLayoutEffect(() => {
     if (peeking && document.activeElement === opener.current) region.current?.focus();
@@ -108,7 +112,7 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
       className={cls('work-side', side, where, stage && 'stage-zone', joined && 'joins', folded && 'folded')}
       style={style}
       hidden={where === 'rail'}
-      {...(expanded || inspector || onPin ? { role: 'region', 'aria-label': panel.label } : {})}
+      {...(expanded || inspector || onPin || onQuickPanel ? { role: 'region', 'aria-label': panel.label } : {})}
       tabIndex={peeking ? -1 : undefined}
       onKeyDown={peeking ? event => {
         if (event.target === event.currentTarget) stopPanelShortcuts(event);
@@ -118,6 +122,14 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
         collapse();
       } : undefined}
     >
+      {onQuickPanel && <div className="quick-bar" onKeyDown={stopPanelShortcuts}>
+        <div className="inspector-title"><span>{panel.label}</span></div>
+        <Button size="sm" variant="text" icon={quick ? 'splitscreen' : 'tune'}
+          onPress={() => onQuickPanel(!quick)}>
+          {quick ? '详细参数' : '快捷面板'}
+        </Button>
+      </div>}
+      {quick && <div className="quick-body">{panel.quickPanel}</div>}
       {onPin && <div className="pin-bar" onKeyDown={stopPanelShortcuts}>
         <div className="inspector-title"><span>{panel.label}</span></div>
         <Button size="sm" variant="text" icon="keep" aria-label={(expanded ? '固定' : '取消固定') + panel.label}

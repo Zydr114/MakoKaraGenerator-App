@@ -11,6 +11,8 @@ export interface WorkspaceLayout {
   floatingInspector?: 'floating' | 'docked' | false;
   /** 允许将右栏取消固定、临时覆盖或收为窄条。已启用浮窗时优先使用浮窗。 */
   pinnableInspector?: boolean;
+  /** 页面提供快捷面板时，允许在画布下方显示它，并切回完整右栏。 */
+  quickPanel?: 'bottom' | false;
 }
 
 export type ParameterPanel = 'appearance' | 'library';

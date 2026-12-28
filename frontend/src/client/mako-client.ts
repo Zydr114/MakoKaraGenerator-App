@@ -216,6 +216,10 @@ export interface MakoClientOptions {
 }
 
 interface Connection {
+  signal: AbortSignal;
+  initialized: boolean;
+  probing: Promise<void> | undefined;
+  lastProbeAt: number;
   bootstrap: BootstrapInfo;
   transport: HttpTransport;
   session: ClientSession;
@@ -248,7 +252,18 @@ export interface StillFrameResult {
   preview: PreviewSessionResponse;
 }
 
-const UNUSABLE_STATES = new Set(['needsRegistration', 'hostRestarted', 'failed']);
+function disconnectedSnapshot(state: SessionSnapshot['state'] = 'connecting', reason?: string): MakoSnapshot {
+  return {
+    state,
+    heartbeat: 'idle',
+    resumeCount: 0,
+    serverOffsetMs: 0,
+    events: { status: 'stopped', reconnects: 0, received: 0 },
+    ...(reason ? { reason } : {}),
+  };
+}
+
+const UNUSABLE_STATES = new Set(['needsRegistration', 'hostRestarted', 'failed', 'disposed']);
 
 /**
  * 服务端要同步准备媒体的命令（换音频、设背景媒体）可能要几十秒，单次请求的超时放宽。
@@ -277,11 +292,10 @@ export class MakoClient extends Emitter<MakoClientEvents> {
   private readonly queue: ProjectCommandQueue;
   private readonly jobWatcher: JobWatcher;
   private conn: Connection | undefined;
+  private lifetime: AbortController | undefined;
   private environmentDisposers: Unsubscribe[] = [];
   private disposed = false;
-  private probing: Promise<void> | undefined;
   private initializing: Promise<void> | undefined;
-  private lastProbeAt = 0;
   private transientPreviews = 0;
   private readonly transientWaiters: (() => void)[] = [];
 
@@ -290,13 +304,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     this.provider = provider;
     this.options = options;
     this.identityStore = options.identityStore ?? defaultIdentityStore();
-    this.state$ = new ObservableValue<MakoSnapshot>({
-      state: 'connecting',
-      heartbeat: 'idle',
-      resumeCount: 0,
-      serverOffsetMs: 0,
-      events: { status: 'stopped', reconnects: 0, received: 0 },
-    });
+    this.state$ = new ObservableValue(disconnectedSnapshot());
     this.queue = new ProjectCommandQueue({
       readRevision: async (id) => (await this.projects.get(id)).projectRevision,
     });
@@ -318,8 +326,13 @@ export class MakoClient extends Emitter<MakoClientEvents> {
 
   static async connect(provider: BootstrapProvider, options: MakoClientOptions = {}): Promise<MakoClient> {
     const client = MakoClient.create(provider, options);
-    await client.initialize();
-    return client;
+    try {
+      await client.initialize();
+      return client;
+    } catch (error) {
+      client.dispose();
+      throw error;
+    }
   }
 
   /**
@@ -327,18 +340,65 @@ export class MakoClient extends Emitter<MakoClientEvents> {
    * 并发调用（例如自动重连与手动点击同时发生）共用同一次初始化，避免多登记一个 client。
    */
   initialize(): Promise<void> {
-    this.initializing ??= this.doInitialize().finally(() => {
-      this.initializing = undefined;
-    });
+    return this.startConnection();
+  }
+
+  /** 主机重启或需要重新登记后由页面调用：丢弃旧身份，重新取启动信息并连接。 */
+  reinitialize(reason = '重新初始化'): Promise<void> {
+    return this.startConnection(reason);
+  }
+
+  /** needsRegistration：放弃旧身份，新登记一个 client。 */
+  registerNew(): Promise<void> {
+    return this.startConnection('重新登记', true);
+  }
+
+  private startConnection(reason?: string, registerNew = false): Promise<void> {
+    if (this.disposed) return Promise.reject(new ConnectionUnavailableError('disposed'));
+    if (this.initializing) return this.initializing;
+    this.teardownConnection();
+    const lifetime = new AbortController();
+    this.lifetime = lifetime;
+    // 先记录进行中的操作，再通知订阅者；同步触发的重连也复用本次初始化。
+    this.initializing = Promise.resolve()
+      .then(() => this.doInitialize(lifetime.signal, registerNew))
+      .finally(() => { this.initializing = undefined; });
+    this.state$.set(disconnectedSnapshot());
+    if (reason) this.emit('reset', { reason });
     return this.initializing;
   }
 
-  private async doInitialize(): Promise<void> {
-    this.teardownConnection();
-    const bootstrap = await this.provider.get().catch((error: unknown) => {
-      this.state$.update((s) => ({ ...s, state: 'failed', reason: describe(error) }));
+  private async doInitialize(signal: AbortSignal, registerNew: boolean): Promise<void> {
+    try {
+      signal.throwIfAborted();
+      const bootstrap = await this.provider.get(signal);
+      signal.throwIfAborted();
+      const conn = this.createConnection(bootstrap, signal);
+      await (registerNew ? conn.session.registerNew() : conn.session.initialize());
+      signal.throwIfAborted();
+      await this.readCapabilities(conn);
+      signal.throwIfAborted();
+      const state = await this.readClientState(conn);
+      signal.throwIfAborted();
+      if (UNUSABLE_STATES.has(conn.session.state)) throw new ConnectionUnavailableError(conn.session.state);
+      for (const summary of state.sessions) this.queue.observeRevision(summary.projectSessionId, summary.projectRevision);
+      // 首次 SSE 响应头可能要等到心跳才送达。订阅已启动即可编辑，断线与退避由 events.status 表达。
+      conn.events.start(state.eventCursor);
+      signal.throwIfAborted();
+      conn.initialized = true;
+      this.refreshSnapshot(conn);
+    } catch (error) {
+      if (!signal.aborted) {
+        const session = this.conn?.session.snapshot.get();
+        const lost = session?.state === 'hostRestarted' || session?.state === 'needsRegistration';
+        this.teardownConnection();
+        this.state$.set(disconnectedSnapshot(lost ? session.state : 'failed', lost ? session.reason : describe(error)));
+      }
       throw error;
-    });
+    }
+  }
+
+  private createConnection(bootstrap: BootstrapInfo, signal: AbortSignal): Connection {
     const clock = new ServerClock();
     let session: ClientSession | undefined;
     const transport = new HttpTransport({
@@ -355,6 +415,10 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       log: (message) => this.emit('log', message),
     });
     const conn: Connection = {
+      signal,
+      initialized: false,
+      probing: undefined,
+      lastProbeAt: Number.NEGATIVE_INFINITY,
       bootstrap,
       transport,
       session,
@@ -365,7 +429,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       events: new EventStream({
         transport,
         session,
-        onResync: (reason) => this.resync(reason),
+        onResync: (reason) => this.resync(conn, reason),
         ...(this.options.eventIdleTimeoutMs !== undefined ? { idleTimeoutMs: this.options.eventIdleTimeoutMs } : {}),
       }),
       capabilities: undefined,
@@ -386,37 +450,15 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     );
     this.refreshSnapshot(conn);
 
-    await session.initialize();
-    await this.capabilities(true);
-    const state = await this.clientState();
-    for (const summary of state.sessions) this.queue.observeRevision(summary.projectSessionId, summary.projectRevision);
-    if (this.conn === conn) conn.events.start(state.eventCursor);
-  }
-
-  /** 主机重启或需要重新登记后由页面调用：丢弃旧身份，重新取启动信息并连接。 */
-  async reinitialize(reason = '重新初始化'): Promise<void> {
-    if (this.initializing) return this.initializing;
-    this.queue.reset(reason);
-    this.emit('reset', { reason });
-    await this.initialize();
-  }
-
-  /** needsRegistration：在同一 Server 上放弃旧身份，新登记一个 client。 */
-  async registerNew(): Promise<void> {
-    const conn = this.requireConn();
-    this.queue.reset('重新登记');
-    this.emit('reset', { reason: '重新登记' });
-    await conn.session.registerNew();
-    await this.capabilities(true);
-    const state = await this.clientState();
-    conn.events.stop();
-    conn.events.start(state.eventCursor);
+    return conn;
   }
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     for (const dispose of this.environmentDisposers) dispose();
     this.teardownConnection();
+    this.state$.set(disconnectedSnapshot('disposed'));
   }
 
   // ── 连接与状态 ─────────────────────────────────────────
@@ -424,7 +466,14 @@ export class MakoClient extends Emitter<MakoClientEvents> {
   async capabilities(refresh = false): Promise<BackendCapabilities> {
     const conn = this.requireConn();
     if (conn.capabilities && !refresh) return conn.capabilities;
-    const { data } = await this.send<BackendCapabilities>({ method: 'GET', path: '/api/v1/capabilities', auth: 'access', label: 'capabilities' });
+    return this.readCapabilities(conn);
+  }
+
+  private async readCapabilities(conn: Connection): Promise<BackendCapabilities> {
+    const { data } = await this.sendOnConnection<BackendCapabilities>(conn, {
+      method: 'GET', path: '/api/v1/capabilities', auth: 'access', label: 'capabilities', signal: conn.signal,
+    });
+    conn.signal.throwIfAborted();
     conn.clock.observe(data.serverTimeUtc);
     conn.capabilities = data;
     this.refreshSnapshot(conn);
@@ -484,13 +533,19 @@ export class MakoClient extends Emitter<MakoClientEvents> {
   }
 
   async clientState(): Promise<ClientStateResponse> {
-    const { clientId } = this.requireConn().session.identity;
-    const { data } = await this.send<ClientStateResponse>({
+    return this.readClientState(this.requireConn());
+  }
+
+  private async readClientState(conn: Connection): Promise<ClientStateResponse> {
+    const { clientId } = conn.session.identity;
+    const { data } = await this.sendOnConnection<ClientStateResponse>(conn, {
       method: 'GET',
       path: `/api/v1/clients/${enc(clientId)}/state`,
       auth: 'access',
       label: 'clients.state',
+      signal: conn.signal,
     });
+    conn.signal.throwIfAborted();
     data.sessions.forEach(checkSummary);
     return data;
   }
@@ -525,19 +580,20 @@ export class MakoClient extends Emitter<MakoClientEvents> {
    * （后端交接 §3.4：不能只等待 hostRestarted）。启动信息暂时不可用（Server 正在重启）时保持现状。
    */
   probeServer(): Promise<void> {
-    const now = Date.now();
-    if (this.probing || now - this.lastProbeAt < 3000) return this.probing ?? Promise.resolve();
-    this.lastProbeAt = now;
     const conn = this.conn;
-    this.probing = (async () => {
-      if (!conn || conn.session.state === 'hostRestarted') return;
+    if (!conn || conn.session.state === 'hostRestarted') return Promise.resolve();
+    const now = Date.now();
+    if (conn.probing || now - conn.lastProbeAt < 3000) return conn.probing ?? Promise.resolve();
+    conn.lastProbeAt = now;
+    conn.probing = (async () => {
       let latest: BootstrapInfo;
       try {
-        latest = await this.provider.get();
+        latest = await this.provider.get(conn.signal);
       } catch (error) {
-        this.emit('log', `启动信息暂不可用：${describe(error)}`);
+        if (!conn.signal.aborted) this.emit('log', `启动信息暂不可用：${describe(error)}`);
         return;
       }
+      if (conn.signal.aborted) return;
       const knownHost = conn.session.snapshot.get().hostInstanceId;
       if (
         latest.baseUrl !== conn.bootstrap.baseUrl ||
@@ -546,9 +602,9 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         conn.session.markHostRestarted(`Server 已重启（启动信息已变化：${latest.baseUrl}）`);
       }
     })().finally(() => {
-      this.probing = undefined;
+      conn.probing = undefined;
     });
-    return this.probing;
+    return conn.probing;
   }
 
   get baseUrl(): string | undefined {
@@ -2184,7 +2240,11 @@ export class MakoClient extends Emitter<MakoClientEvents> {
    * 重试一律复用同一 requestId 和同一 deadline，直到 deadline 前 5 秒，之后报告结果未知。
    */
   private async send<T>(request: TransportRequest, receipt?: Receipt): Promise<TransportResponse<T>> {
-    const conn = this.requireConn();
+    return this.sendOnConnection<T>(this.requireConn(), request, receipt);
+  }
+
+  /** 初始化期间，只有读取能力和状态可以直接使用已有凭证、尚未就绪的连接。 */
+  private async sendOnConnection<T>(conn: Connection, request: TransportRequest, receipt?: Receipt): Promise<TransportResponse<T>> {
     let resumed = false;
     for (let attempt = 0; ; attempt++) {
       if (UNUSABLE_STATES.has(conn.session.state)) {
@@ -2195,6 +2255,10 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       } catch (error) {
         if (isAbortError(error)) throw error;
         const decision = decideRetry(error, receipt !== undefined);
+        if (conn.signal.aborted) {
+          if (receipt && (decision === 'retry' || decision === 'unknownOutcome')) throw new OutcomeUnknownError(receipt.requestId, error);
+          throw error;
+        }
         if (decision === 'resume' && !resumed) {
           resumed = true;
           await conn.session.resume();
@@ -2246,8 +2310,9 @@ export class MakoClient extends Emitter<MakoClientEvents> {
   }
 
   /** 事件流 resync：重新 GET client state，通知订阅者重读，返回新游标。 */
-  private async resync(reason: string): Promise<string> {
-    const state = await this.clientState();
+  private async resync(conn: Connection, reason: string): Promise<string> {
+    const state = await this.readClientState(conn);
+    conn.signal.throwIfAborted();
     for (const summary of state.sessions) this.queue.observeRevision(summary.projectSessionId, summary.projectRevision);
     this.emit('resync', { reason, state });
     return state.eventCursor;
@@ -2269,7 +2334,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     if (this.conn !== conn) return;
     const state = conn.session.state;
     if (state === 'ready' && conn.session.snapshot.get().heartbeat === 'failing') void this.probeServer();
-    if (state === 'hostRestarted' || state === 'needsRegistration' || state === 'failed') {
+    if (UNUSABLE_STATES.has(state)) {
       conn.events.stop();
       if (state === 'hostRestarted') {
         this.queue.reset('Server 已重启');
@@ -2285,6 +2350,8 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     const cursor = conn.events.cursor;
     this.state$.set({
       ...session,
+      // 会话 ready 仅表示凭证可用，编辑器还要等待能力、状态与事件订阅。
+      state: conn.initialized || UNUSABLE_STATES.has(session.state) ? session.state : 'connecting',
       baseUrl: conn.bootstrap.baseUrl,
       serverOffsetMs: conn.clock.offset,
       events: { status: conn.events.status, ...(cursor ? { cursor } : {}), ...conn.events.stats },
@@ -2293,14 +2360,17 @@ export class MakoClient extends Emitter<MakoClientEvents> {
   }
 
   private requireConn(): Connection {
-    if (!this.conn || this.disposed) throw new ConnectionUnavailableError(this.disposed ? 'disposed' : 'connecting');
+    if (!this.conn?.initialized || this.disposed) throw new ConnectionUnavailableError(this.disposed ? 'disposed' : this.state$.get().state);
     return this.conn;
   }
 
   private teardownConnection(): void {
     const conn = this.conn;
-    if (!conn) return;
     this.conn = undefined;
+    this.lifetime?.abort();
+    this.lifetime = undefined;
+    if (!conn) return;
+    this.queue.reset('连接已断开');
     conn.events.stop();
     conn.session.dispose();
     for (const dispose of conn.disposers) dispose();
@@ -2316,7 +2386,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       this.environmentDisposers.push(
         env.onPageShow((persisted) => {
           const conn = this.conn;
-          if (!persisted || !conn || conn.session.state !== 'ready') return;
+          if (!persisted || !conn?.initialized || conn.session.state !== 'ready') return;
           conn.session.notifyVisible();
           conn.events.start(conn.events.cursor);
         }),

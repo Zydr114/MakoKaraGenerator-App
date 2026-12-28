@@ -8,7 +8,7 @@ export interface BootstrapInfo {
 }
 
 export interface BootstrapProvider {
-  get(): Promise<BootstrapInfo>;
+  get(signal?: AbortSignal): Promise<BootstrapInfo>;
 }
 
 export function staticBootstrapProvider(info: BootstrapInfo): BootstrapProvider {
@@ -21,8 +21,8 @@ export function staticBootstrapProvider(info: BootstrapInfo): BootstrapProvider 
  */
 export function devServerBootstrapProvider(path = '/__mako/bootstrap'): BootstrapProvider {
   return {
-    async get() {
-      const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin' });
+    async get(signal) {
+      const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) });
       if (!response.ok) {
         const detail = await response.text().catch(() => '');
         throw new Error(

@@ -13,6 +13,7 @@ export const CONNECTION_TEXT: Record<ConnectionState, string> = {
   ready: '已连接',
   refreshing: '正在刷新凭证',
   needsRegistration: '需要重新登记',
+  disposed: '已断开',
   hostRestarted: '后端已重启，正在重新连接',
   failed: '连接失败，正在重试',
 };

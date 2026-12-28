@@ -11,8 +11,10 @@ import type { BackendEvent } from '../../src/protocol';
 import { createFakeFetch, installFakeBackend, problem, sseResponse } from '../support/fake-fetch';
 
 const streams: EventStream[] = [];
+const sessions: ClientSession[] = [];
 afterEach(() => {
   for (const stream of streams.splice(0)) stream.stop();
+  for (const session of sessions.splice(0)) session.dispose();
 });
 
 async function setup(options: { idleTimeoutMs?: number } = {}) {
@@ -27,7 +29,7 @@ async function setup(options: { idleTimeoutMs?: number } = {}) {
     store: new MemoryIdentityStore(),
   });
   await session.initialize();
-  session.dispose(); // 不需要心跳定时器
+  sessions.push(session);
   const resyncs: string[] = [];
   const stream = new EventStream({
     transport,

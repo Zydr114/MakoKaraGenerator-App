@@ -8,7 +8,7 @@
 | [macOS](../../src/editor/theme/skins/macos/layout.ts) | 可移动、缩放和停靠的浮窗 | 浮动属性检查器 |
 | [Adobe 紧凑](../../src/editor/theme/skins/adobe/layout.ts) | 全高属性表，横拖数值，效果包参数同排 | 全高右栏，位置与变换数值可横拖 |
 | [Fluent UI](../../src/editor/theme/skins/fluent/layout.ts) | 分组卡片，右栏可取消固定 | 可固定的属性侧栏 |
-| [Synth 工业](../../src/editor/theme/skins/synth/layout.ts) | 预览下方的快捷机架，可切换完整右栏 | 分栏与独立底部区 |
+| [Synth 工业](../../src/editor/theme/skins/synth/layout.ts) | 预览下方常驻快捷栏，可独立开合的右侧效果机架 | 分栏与独立底部区 |
 
 ## 两步接入
 
@@ -47,7 +47,9 @@ export const studioLayout = {
 | `dock` | 默认 `joined` 让画布和底部区连成一片。`separate` 让底部区独立通栏。`beforeRight` 让底部区止于常驻右栏前，右栏占满上下两行。右栏浮动或覆盖时底部区恢复通栏。 |
 | `floatingInspector` | `'floating'` 和 `'docked'` 都允许用户切换，分别指定初次打开时浮动或停靠。默认不提供切换。页面可显式写 `false` 关闭全局开启的浮动功能。 |
 | `pinnableInspector` | 设为 `true` 后首次以固定右栏显示。取消固定可展开覆盖栏，点击工作区其他位置或按 Esc 收起。点击右侧窄条可再次展开并固定。 |
-| `quickPanel` | 设为 `'bottom'` 后优先展示页面提供的快捷控件，点击「详细参数」回到右栏。目前外观页提供此区域。时间轴上方的可用高度小于 340 px 时临时恢复右栏。 |
+| `quickPanel` | `'bottom'` 在下方快捷栏和完整右栏间切换。`'persistent'` 保留预览下方的快捷栏，点击「详细参数」可独立开合右栏。默认关闭。 |
+
+外观页通过 `right.quickPanel` 提供快捷控件。使用 `'persistent'` 时，宽屏默认展开右栏，开合偏好记在本机的 `showInspector`。窄屏临时展开覆盖栏，保留宽屏偏好。两种模式在时间轴上方可用高度小于 340 px 或页面未提供快捷控件时都会恢复常规右栏。
 
 每页选择一种右栏交互。如果全局与页面设置叠加后同时启用了多种，按 `floatingInspector`、`pinnableInspector`、`quickPanel` 的顺序取首个启用项。可在页面中将继承的选项设为 `false`。例如全局启用固定侧栏后，外观页可用 `{ pinnableInspector: false, quickPanel: 'bottom' }` 切换为下置机架。
 
@@ -67,7 +69,15 @@ export const studioLayout = {
 
 `inspector.parameterRows` 控制效果包参数的标签和控件。外观默认 `stacked`（上下排），样式库及其作者草稿默认 `inline`（同排）。两种排法共用 [ParameterFields](../../src/editor/library/ParameterFields.tsx)，切换时保留输入草稿和校验信息。
 
-[外观快捷面板](../../src/editor/appearance/QuickStylePanel.tsx) 由页面通过 `right.quickPanel` 提供，复用外观选区与样式命令。可上下拖动字重、透明度和垂直中心的[旋钮](../../src/editor/ui/DialField.tsx)，也可使用方向键、Page Up、Page Down、Home 和 End。旋钮和数值横拖都支持 Shift 精调、Esc 取消，松手后只提交一次。文本单元只显示允许编辑的属性。多选混合值、表达式、渐变和效果包材质请在「详细参数」中编辑。
+`inspector.parameterControls` 默认为 `'standard'`。设为 `'rack'` 后，有明确上下限的整数和时长使用旋钮，连续数值使用推子。数值输入框保留精确编辑，时长显示毫秒、提交微秒。无界、越界或拖动会损失精度的参数只显示输入框。外观页的[效果配方](../../src/editor/appearance/EffectParamsTab.tsx)各有独立的折叠面板和旁路开关。打开旁路会停用这一项配方，保留参数。整个模板停用时旁路开关也停用。
+
+[外观快捷面板](../../src/editor/appearance/QuickStylePanel.tsx) 复用外观选区与样式命令。可上下拖动字重、透明度和垂直中心的[旋钮](../../src/editor/ui/DialField.tsx)，也可使用方向键、Page Up、Page Down、Home 和 End。旋钮和数值横拖都支持 Shift 精调、Esc 取消，松手后只提交一次。文本单元只显示允许编辑的属性。多选混合值、表达式、渐变和效果包材质请在「详细参数」中编辑。
+
+## 播控、预览与时间轴
+
+- `SkinLayout.transport` 默认为 `'compact'`。选择 `'expanded'` 后，[播放条](../../src/editor/audio/Transport.tsx)增加上一句、停止、下一句。跳转以播放头和有效歌词时间为准，保留当前编辑选区。循环时只在循环范围内跳转，停止回到循环起点，未循环时停止回到零点。
+- `SkinLayout.previewIndicators` 默认为关闭。启用后，[状态灯](../../src/editor/preview/PreviewIndicators.tsx)显示实际出帧设备、预览模式和音频状态。桌面连续预览播放期间每 500 ms 采样一次最近显示帧与音频播放头的时间差，悬停可查看估算值。浏览器静态预览仅显示音频播放状态。
+- [时间轴样式](../../src/editor/theme/timeline.ts)的可选 `waveform.light` 和 `waveform.dark` 按舞台明暗覆盖部分画笔，缺省值由主题角色生成。设置 `waveGrid` 后会在波形下绘制幅度与时间细分网格。频谱仍使用专用的深色背景和叠加画笔。可参考 [Synth 的暖白和暗绿配色](../../src/editor/theme/skins/synth/timeline.ts)。
 
 ## 验证
 
@@ -75,5 +85,5 @@ export const studioLayout = {
 
 ```sh
 pnpm --dir frontend run typecheck
-pnpm --dir frontend exec vitest run --maxWorkers=4 work-layout inspector-frame inspector-layout layout-prefs pinnable-inspector numeric-scrub dial-field theme-boundaries dependency-boundaries
+pnpm --dir frontend exec vitest run --maxWorkers=4 work-layout inspector-frame inspector-layout layout-prefs pinnable-inspector numeric-scrub dial-field appearance-parameters transport-keys preview-indicators timeline-theme synth-skin theme-boundaries dependency-boundaries
 ```

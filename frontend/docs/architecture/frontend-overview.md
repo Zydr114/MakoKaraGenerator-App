@@ -68,7 +68,7 @@ flowchart TB
 | Fluent UI | 微软蓝 `#0078D4` | WinUI 3 风格的分组卡片、可固定侧栏和选中指示条 |
 | Adobe 紧凑 | 标志紫 `#873AFB` | 中性灰工作区、全高属性表和横拖数值 |
 | macOS | 系统蓝 `#007AFF` | 半透明侧栏、轻量分段控件、编排和外观的可浮动检查器 |
-| Synth 工业 | 信号橙 `#EA4E1B` | 孔阵底板、下置外观机架、旋钮与等宽读数 |
+| Synth 工业 | 信号橙 `#EA4E1B` | 下置快捷栏、右侧效果机架、机械播控、LCD 时间码、状态灯与暖白或暗绿波形 |
 
 种子色是调色器的输入。不同表面、明暗模式和文字对比度要求会产生不同的颜色。工程中的歌词材质、演唱者颜色和导出画面独立于界面风格。调试控制台保留自己的样式入口。
 
@@ -78,12 +78,12 @@ flowchart TB
 | --- | --- |
 | 加载与分包 | `editor.css` 和 `gallery.css` 共用 `core.css`，加载各套带作用域的风格。工作区、歌词、编排、外观、样式库和市场仍按需加载各自的 `theme/*.css` 入口。 |
 | 共享布局与控件 | `layout/*.css` 负责布局和交互几何，`components/*.css` 按语义令牌绘制控件、面板与页面。调整点击命中区和虚拟列表时应核对组件计算使用的行高。 |
-| [主题布局接入指南](theme-layout.md) | `skins/<id>/layout.ts` 可声明页面栏宽、底部区、检查器浮动、常用组顺序和参数排布。在 `skin.ts` 注册后由 `SkinProvider` 提供给共享组件。 |
+| [主题布局接入指南](theme-layout.md) | `skins/<id>/layout.ts` 可声明页面栏宽、底部区、检查器、快捷面板、参数排布、播控和预览状态灯。在 `skin.ts` 注册后由 `SkinProvider` 提供给共享组件。 |
 | 风格差异 | `skins/<id>/tokens.css` 定义控件高度、圆角、排版、阴影和动效。按需在同目录 `style.css` 中通过 `:root[data-skin='<id>']` 限定特有样式。小样从对应的令牌读取形状。 |
 | 配色 | [`skin.ts`](../../src/editor/theme/skin.ts) 注册各风格的名称、调色器和图标集。`colors.ts` 定义颜色角色及其 CSS 序列化，`scheme.ts` 生成色样。每套风格的算法、默认色与预设保存在自己的 `scheme.ts`，只有 [MD3](../../src/editor/theme/skins/md3/scheme.ts) 使用 Material HCT。 |
 | 本机偏好与首帧 | `theme-store.ts` 管理 `mako.theme` 中的 `skin`、`seeds`、`mode` 和 `vivid`。`index.html` 在 React 启动前恢复风格标识和匹配版本的颜色缓存。添加风格时同步更新首帧支持列表，修改既有配色输出时同步递增两处缓存版本。 |
 | 图标 | `icons.ts` 定义图标接口，`ui/Icon.tsx` 通过 React 上下文即时更换 SVG 坐标、路径和笔画。新增图标时在仓库根目录运行 `node frontend/scripts/gen-icons.mjs` 更新 MD3 资源，并在 `line-icons.ts` 和各风格的 `icons.ts` 中补齐线条图标。 |
-| 时间轴和代码编辑器 | `timeline.ts` 注册各风格的字号、字重和圆角，`timeline-palette.ts` 使用当前颜色角色生成画笔。两者随时间轴加载。`codemirror.ts` 维护两个代码编辑器的主题与语法高亮。 |
+| 时间轴和代码编辑器 | `timeline.ts` 注册各风格的字号、字重、圆角和可选的明暗波形配色，`timeline-palette.ts` 使用当前颜色角色生成画笔。两者随时间轴加载。`codemirror.ts` 维护两个代码编辑器的主题与语法高亮。 |
 
 [依赖测试](../../test/unit/dependency-boundaries.test.ts)、[样式测试](../../test/unit/theme-boundaries.test.ts) 和 [偏好与首帧测试](../../test/unit/theme.test.ts) 检查风格隔离、令牌来源与切换后的恢复。开发时可访问 `/ui-gallery.html?skin=fluent&mode=light` 或 `/ui-gallery.html?skin=adobe&mode=dark&open=dialog`。样张和主程序使用同源偏好，地址参数会写入当前风格和明暗模式。
 

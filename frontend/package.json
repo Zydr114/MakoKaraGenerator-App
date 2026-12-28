@@ -16,6 +16,7 @@
     "smoke:appearance": "node scripts/appearance-smoke.mjs",
     "smoke:glow": "node scripts/glow-smoke.mjs",
     "smoke:orchestration": "node scripts/orchestration-smoke.mjs",
+    "smoke:text-blocks": "node scripts/text-blocks-smoke.mjs",
     "smoke:project": "node scripts/project-smoke.mjs",
     "smoke:render": "node scripts/render-device-smoke.mjs",
     "smoke:lyrics": "node scripts/lyrics-smoke.mjs",

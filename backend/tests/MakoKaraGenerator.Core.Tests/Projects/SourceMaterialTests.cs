@@ -54,6 +54,32 @@ public sealed class SourceMaterialTests
     }
 
     [Fact]
+    public void 文本块标识中的点和转义文本不会混淆来源()
+    {
+        var project = Source(MixedEffectPackageFixture.Contents(pure: true));
+        var fill = project.StyleOverride;
+        var tree = project.LyricPresentation;
+        SceneContainerDefinition node = new()
+        {
+            Id = "credit",
+            TextBlock = new()
+            {
+                Rows = [
+                    new() { Id = "a", Spans = [new() { Id = "b", Text = "甲", StyleOverride = fill }] },
+                    new() { Id = "a.spans.b", StyleOverride = fill },
+                    new() { Id = "a%2Espans%2Eb", StyleOverride = fill },
+                ],
+            },
+        };
+        SceneContainerDefinition other = new() { Id = "credit.textBlock.rows.a.spans.b", StyleOverride = fill };
+        var source = project with { StyleOverride = null,
+            LyricPresentation = tree with { Nodes = [.. tree.Nodes, node, other] } };
+        var references = SourceMaterialCatalog.Collect(source);
+        Assert.Equal(4, references.Length);
+        Assert.Distinct(references.Select(reference => reference.Path));
+    }
+
+    [Fact]
     public void 静态颜色只编辑真实首色标关闭渐变不恢复隐藏颜色()
     {
         var fill = new FillSpec { Color = new RgbaColor(0, 255, 0), Gradient = Gradient };

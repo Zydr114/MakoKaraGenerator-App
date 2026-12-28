@@ -62,7 +62,7 @@ public static class SourceMaterialCatalog
         foreach (var node in presentation.Nodes)
         {
             if (node.StyleOverride is not null)
-                Add(node.StyleOverride, $"lyricPresentation.nodes.{node.Id}.styleOverride");
+                Add(node.StyleOverride, NodeStylePath(node.Id));
             if (node.TextBlock is not { } block) continue;
             // 收集存储内容，包括未启用、空字段隐藏或当前被片段覆写的行。
             foreach (var row in block.Rows)
@@ -128,10 +128,16 @@ public static class SourceMaterialCatalog
         { if (material is MaterialSpec.PackageMaterial package) values.Add(new(location, region, package)); }
     }
 
+    // 节点、行与片段的标识可含点和百分号。逐段转义可区分行 "a.spans.b" 和行 "a" 的片段 "b"。
+    private static string Segment(string id) => id.Replace("%", "%25", StringComparison.Ordinal)
+        .Replace(".", "%2E", StringComparison.Ordinal);
+
+    internal static string NodeStylePath(string nodeId) => $"lyricPresentation.nodes.{Segment(nodeId)}.styleOverride";
+
     internal static string TextBlockStylePath(string nodeId, TextBlockRow row, TextBlockSpan? span = null)
     {
-        string path = $"lyricPresentation.nodes.{nodeId}.textBlock.rows.{row.Id}";
-        return span is null ? path + ".styleOverride" : $"{path}.spans.{span.Id}.styleOverride";
+        string path = $"lyricPresentation.nodes.{Segment(nodeId)}.textBlock.rows.{Segment(row.Id)}";
+        return span is null ? path + ".styleOverride" : $"{path}.spans.{Segment(span.Id)}.styleOverride";
     }
 
     internal const string FillMember = "fill";

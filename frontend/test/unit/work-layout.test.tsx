@@ -79,7 +79,21 @@ describe('工作区只消费布局声明', () => {
     expect(css('--right')).toBe('340px');
   });
 
-  it('沿用旧尺寸，拖动与双击重置只写当前风格和页面', async () => {
+  it('窄屏左右栏互斥，打开和关闭不卸载检查器', async () => {
+    await width(1080);
+    await render('md3');
+    const input = get('input');
+    await act(async () => get('.work-rail.right').click());
+    expect(get('.work-side.right.overlay').getAttribute('aria-label')).toBe('检查器');
+    await act(async () => get('.work-rail.left').click());
+    expect(get('.work-side.right').hidden).toBe(true);
+    expect(get('.work-side.left.overlay')).toBeTruthy();
+    await act(async () => get('.work-rail.left').click());
+    expect(get('.work-side.overlay')).toBeNull();
+    expect(get('input')).toBe(input);
+  });
+
+  it('沿用旧尺寸，键盘调整与双击重置只写当前风格和页面', async () => {
     const old = '{"left":330,"right":360,"timeline":200}';
     localStorage.setItem('mako.layout.appearance', old);
     await render('synth', custom);

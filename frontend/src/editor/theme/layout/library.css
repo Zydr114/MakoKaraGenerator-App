@@ -678,6 +678,9 @@
   overflow: auto;
   padding: 4px;
 }
+.popover.font-popover { width: 280px; padding: 8px; }
+.font-popover .font-options { position: static; margin-top: 4px; }
+.font-popover .font-option { height: auto; min-height: 30px; overflow-wrap: anywhere; }
 .font-option {
   height: 30px;
   display: flex;

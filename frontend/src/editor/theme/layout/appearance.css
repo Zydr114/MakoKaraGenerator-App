@@ -1042,6 +1042,27 @@ button.source-row {
 }
 .quick-groups .seg-btn { min-width: 0; padding-inline: 2px; }
 .quick-groups .seg-btn .ic { display: none; }
+.quick-font {
+  flex: 1.7;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  align-self: stretch;
+  gap: 8px 4px;
+  min-width: 114px;
+  padding-inline: 2px 8px;
+}
+.quick-font .quick-property { display: grid; position: relative; min-width: 0; text-align: center; }
+.quick-font .quick-property:first-child { grid-column: 1 / -1; }
+.quick-font .quick-property:has(button) .quick-label {
+  position: absolute;
+  z-index: 1;
+  top: 3px;
+  left: 3px;
+  pointer-events: none;
+}
+.quick-font .seg-btn { min-width: 0; padding-inline: 2px; }
+.quick-font .quick-label { justify-content: center; }
 .linked-quick .quick-style {
   --dial-size: 52px;
   box-sizing: border-box;
@@ -1090,6 +1111,8 @@ button.source-row {
 .linked-fallback { width: 110px; }
 @container quick-body (max-width: 438px) {
   .linked-quick { padding-inline: 4px; }
+  .quick-font { padding-inline: 1px 4px; }
+  .quick-font .field.select { padding-inline: 5px; gap: 2px; }
 }
 
 /* 按中栏实际剩余宽度收紧控件。极窄时仅控件区滚动，详细参数开关保持可见。 */

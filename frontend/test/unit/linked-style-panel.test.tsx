@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppearancePage } from '../../src/editor/appearance/AppearancePage';
 import { groupsForTarget, linkedStyleGroups } from '../../src/editor/appearance/appearance-style';
+import { fonts } from '../../src/editor/connection';
 import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';
 import { TemplateThumbnails } from '../../src/editor/library/template-thumbnails';
 import { lineTarget, PROJECT_TARGET, tokenTarget } from '../../src/editor/model/appearance-targets';
@@ -90,7 +91,8 @@ describe('联动外观面板', () => {
     expect(get('.quick-toggle')).toBeNull();
     expect(get('.quick-groups [role="radiogroup"]').getAttribute('aria-label')).toBe('参数选择');
     expect(keys().map(key => key.textContent)).toEqual(['文字', '填充', '描边', '阴影', '辉光', '擦除', '注音']);
-    expect(quick()).toEqual(['typography.fontSizePx', 'typography.fontWeight', 'scale']);
+    expect(quick()).toEqual(['typography.fontFamilyName', 'typography.isBold', 'typography.isItalic',
+      'typography.fontSizePx', 'scale', 'typography.fontWeight', 'typography.letterSpacingPx']);
     for (const path of ['horizontalAlignment', 'verticalCenterRatio']) expect(get('[data-property="' + path + '"]')).toBeTruthy();
     for (const group of linkedStyleGroups('project')) {
       const label = group.id === 'wipe' ? '擦除' : group.label;
@@ -112,6 +114,26 @@ describe('联动外观面板', () => {
     await pick('填充');
     expect(get('.basic-group').getAttribute('aria-label')).toBe('填充');
     expect(commands).toEqual([]);
+  });
+
+  it('文字组可从弹层选字体、独立切换粗斜体并输入负字距', async () => {
+    const saved = fonts.state;
+    fonts.state$.set({ status: 'ready', families: ['Arial', 'Noto Sans CJK JP'] });
+    cleanups.push(() => fonts.state$.set(saved));
+    const { commands } = await mount();
+    await act(async () => get('.quick-font .field.select').click());
+    await act(async () => document.querySelector<HTMLInputElement>('.font-popover input')!.focus());
+    await act(async () => document.querySelector<HTMLElement>('.font-popover [data-family="Arial"]')!.click());
+    expect(document.querySelector('.font-popover')).toBeNull();
+    await act(async () => get('[data-quick="typography.isBold"] button').click());
+    await act(async () => get('[data-quick="typography.isItalic"] button').click());
+    await enter('typography.letterSpacingPx', '-1.5');
+    expect(commands).toEqual([
+      { property: 'typography.fontFamilyName', value: 'Arial' },
+      { property: 'typography.isBold', value: true },
+      { property: 'typography.isItalic', value: true },
+      { property: 'typography.letterSpacingPx', value: -1.5 },
+    ].map(change => ({ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [change] })));
   });
 
   it('样式缩放按百分数输入，文本单元临时回退填充，切回后恢复文字组', async () => {

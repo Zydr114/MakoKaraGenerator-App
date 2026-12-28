@@ -547,6 +547,8 @@ button.source-row:focus-visible {
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
 }
+.quick-font [data-quick="typography.isBold"] button { font-weight: var(--fw-semibold); }
+.quick-font [data-quick="typography.isItalic"] button { font-style: italic; }
 .quick-bank {
   background: var(--surface-low);
   border-radius: var(--radius-panel-inset);

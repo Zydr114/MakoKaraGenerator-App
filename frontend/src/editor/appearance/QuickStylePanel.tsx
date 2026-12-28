@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { ToggleButton } from 'react-aria-components';
 import type { StyleGlow, StyleMaterial, StylePropertyPath, StyleShadow, StyleStroke, StyleWipeHighlight } from '../../protocol';
+import { FontPickerButton } from '../library/FontFields';
 import { RUBY_VALUE_MAX } from '../model/ruby-style';
 import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, DEFAULT_STROKE, STROKE_JOIN_OPTIONS } from '../model/template-groups';
 import { Button } from '../ui/Button';
@@ -27,15 +29,16 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
   const commit = (property: StylePropertyPath, value: unknown) => {
     if (store.hasFreshStyles(styles)) void store.patchStyles([{ property, value }]);
   };
-  const field = (path: StylePropertyPath, label: string, control: ReactNode) => {
+  const field = (path: StylePropertyPath, label: string, control: ReactNode, placement: 'above' | 'button' = 'above') => {
     if (!allowed.includes(path)) return null;
     const shadowColor = path === 'unsung.shadow.color';
     const overridden = local.has(path) || (shadowColor && local.has('unsung.shadow.gradient'));
     const isMixed = mixed.has(path) || (shadowColor && mixed.has('unsung.shadow.gradient'));
     return <div className="quick-property" data-quick={path} key={path + '/' + label}>
-      <span className="quick-label">
-        {overridden && <i className="override-dot" aria-label="本层已覆写" />}{label}
-      </span>
+      {(placement === 'above' || isMixed || overridden) && <span className="quick-label">
+        {overridden && <i className="override-dot" aria-label="本层已覆写" />}
+        {(placement === 'above' || isMixed) && label}
+      </span>}
       {isMixed ? <span className="faint" title="请在详细参数中统一设置">混合值</span> : control}
     </div>;
   };
@@ -50,6 +53,11 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
     label: string, effect: StyleShadow | StyleGlow | StyleWipeHighlight) =>
     field(path, label, paint(label, effectMaterial(effect), next => commit(path, next.color)));
   const type = first.typography;
+  const faceButton = (key: 'isBold' | 'isItalic', label: string) => {
+    const path = `typography.${key}` as const;
+    return field(path, label, <ToggleButton className="seg-btn" isSelected={type[key]} isDisabled={disabled}
+      onChange={v => commit(path, v)}>{label}</ToggleButton>, 'button');
+  };
   const fills = <>
     {field('sung.fill', '已唱色', paint('已唱色', first.sung.fill, v => commit('sung.fill', v)))}
     {field('unsung.fill', '未唱色', paint('未唱色', first.unsung.fill, v => commit('unsung.fill', v)))}
@@ -70,11 +78,19 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
   const controls = (id: string) => {
     switch (id) {
       case 'text': return <>
+        <div className="quick-font">
+          {field('typography.fontFamilyName', '字体', <FontPickerButton label="字体" placeholder="默认字体"
+            value={type.fontFamilyName} disabled={disabled} onCommit={v => commit('typography.fontFamilyName', v)} />, 'button')}
+          {faceButton('isBold', '粗体')}
+          {faceButton('isItalic', '斜体')}
+        </div>
         {field('typography.fontSizePx', '字号', <QuickDial label="字号" value={type.fontSizePx} greaterThan={0}
           suffix="px" travel={[1, 192]} disabled={disabled} onCommit={v => commit('typography.fontSizePx', v)} />)}
-        {weight}
         {field('scale', '样式缩放', <QuickDial label="样式缩放" value={percent(first.scale)} greaterThan={0}
           suffix="%" travel={[1, 300]} disabled={disabled} onCommit={v => commit('scale', v / 100)} />)}
+        {weight}
+        {field('typography.letterSpacingPx', '字距', <QuickDial label="字距" value={type.letterSpacingPx}
+          suffix="px" travel={[-10, 32]} step={0.5} disabled={disabled} onCommit={v => commit('typography.letterSpacingPx', v)} />)}
       </>;
       case 'fill': return <>{fills}{ratio('opacity', '透明度', first.opacity)}</>;
       case 'strokes': {

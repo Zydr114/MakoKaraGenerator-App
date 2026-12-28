@@ -354,6 +354,7 @@
   background: var(--dialog);
   box-shadow: var(--shadow-menu);
 }
+.font-popover .font-options { box-shadow: none; }
 .font-option {
   border-radius: var(--radius-field);
   font-size: var(--fs);

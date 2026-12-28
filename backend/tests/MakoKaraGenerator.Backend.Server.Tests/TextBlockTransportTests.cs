@@ -34,7 +34,10 @@ public sealed class TextBlockTransportTests : PreviewTransportTestBase
         async Task<ProjectPresetApplicationDto[]> Applications() => (await f.Http.GetFromJsonAsync<ProjectPresetApplicationsResponse>(
             http.Path + "/preset-applications?expectedRevision=" + http.Revision, Json))!.Applications;
 
-        await http.Send(new PatchStylesCommandDto([new ProjectStyleTargetDto()], [new StyleOpacityChangeDto(.63f)]));
+        var projectChange = await http.Send(new PatchStylesCommandDto([new ProjectStyleTargetDto()], [new StyleOpacityChangeDto(.63f)]));
+        Assert.Contains("orchestration", projectChange.ChangeSet.Areas);
+        Assert.Contains("orchestration", (await http.Send(new ProjectCommandDto("history.undo"))).ChangeSet.Areas);
+        Assert.Contains("orchestration", (await http.Send(new ProjectCommandDto("history.redo"))).ChangeSet.Areas);
         var draft = Edit(id, null);
         var edit = draft with { InitialPreset = "intro", TextBlock = draft.TextBlock with { Style = [] } };
         var command = new SetTextBlocksCommandDto([new("title", "歌名", "试唱")], [edit]);
@@ -88,6 +91,38 @@ public sealed class TextBlockTransportTests : PreviewTransportTestBase
         var content = (await http.Read()).Nodes.Single(n => n.Id == id).TextBlock!;
         Assert.Empty(content.Style);
         Assert.Equal(JsonSerializer.Serialize(mixed, Json), JsonSerializer.Serialize(Assert.Single(content.Rows), Json));
+    }
+
+    [Fact]
+    public async Task 堆叠组子字幕四种预设预览与实际继承一致且省略重复的根级基线()
+    {
+        await using Fixture f = await Fixture.Create();
+        NodeHttpHarness http = new(f, (await f.OpenNoAudioProject()).ProjectSessionId);
+        string group = (await http.Send(new CreateOrchestrationNodeCommandDto("group", null, "外层", null))).StructureResult!.NodeId!;
+        string stack = (await http.Send(new CreateOrchestrationNodeCommandDto("stack", group, "署名", null))).StructureResult!.NodeId!;
+        Assert.All((await http.Read()).Nodes, node => Assert.Null(node.NewTextBlockPresetStyles));
+        // 模板已指定字号，单改上层字号不应重复返回四份完整样式。
+        await http.Send(new PatchStylesCommandDto([new NodeStyleTargetDto(group)], [new StyleFontSizeChangeDto(105)]));
+        Assert.Null((await http.Read()).Nodes.Single(n => n.Id == stack).NewTextBlockPresetStyles);
+        await http.Send(new PatchStylesCommandDto([new NodeStyleTargetDto(group)], [new StyleOpacityChangeDto(.45f)]));
+        await http.Send(new PatchStylesCommandDto([new NodeStyleTargetDto(stack)], [new StyleItalicChangeDto(true)]));
+        var model = await http.Read();
+        var preview = Assert.Single(model.Nodes, n => n.NewTextBlockPresetStyles is not null);
+        Assert.Equal(stack, preview.Id);
+        Assert.Null(preview.TextBlockBaseStyle);
+        var presets = preview.NewTextBlockPresetStyles!;
+        var cases = new[] { ("intro", presets.Intro), ("corner", presets.Corner), ("credits", presets.Credits), ("blank", presets.Blank) };
+        await http.Send(new SetTextBlocksCommandDto([new("title", "歌名", "试唱")],
+            [.. cases.Select(pair => Edit("node/" + pair.Item1, stack) with { InitialPreset = pair.Item1 })]));
+        var saved = await http.Read();
+        foreach (var (key, style) in cases)
+        {
+            Assert.True(style.Typography.IsItalic);
+            Assert.Equal(.45f, style.Opacity);
+            var node = saved.Nodes.Single(n => n.Id == "node/" + key);
+            Assert.Null(node.NewTextBlockPresetStyles);
+            Assert.Equal(JsonSerializer.Serialize(style, Json), JsonSerializer.Serialize(node.TextBlockBaseStyle, Json));
+        }
     }
 
     [Fact]

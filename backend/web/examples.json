@@ -107214,6 +107214,274 @@
       "valid": false
     },
     {
+      "name": "editing-completion-stack-new-text-block",
+      "schema": "ProjectOrchestrationNodeDto",
+      "value": {
+        "id": "stack",
+        "placement": {
+          "x": -2,
+          "y": 3,
+          "anchor": "RightCenter",
+          "rotationDegrees": -45,
+          "scale": 1.5
+        },
+        "referenceRect": {
+          "widthRatio": 1,
+          "heightRatio": 1
+        },
+        "newTextBlockPresetStyles": {
+          "intro": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 0.6,
+            "scale": 1
+          },
+          "corner": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 0.6,
+            "scale": 1
+          },
+          "credits": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 0.6,
+            "scale": 1
+          },
+          "blank": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [],
+              "fontSizePx": 32,
+              "fontWeight": 400,
+              "isBold": false,
+              "isItalic": false,
+              "letterSpacingPx": 0
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 240,
+                  "green": 220,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            },
+            "wipe": {
+              "featherRatio": 0.2,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.5,
+            "horizontalAlignment": "center",
+            "opacity": 0.6,
+            "scale": 1
+          }
+        },
+        "layout": {
+          "kind": "Stack",
+          "safeArea": {
+            "left": 0,
+            "top": 0,
+            "right": 1,
+            "bottom": 1
+          },
+          "maxWidthRatio": 0.9,
+          "slotIds": [],
+          "slotAnimation": null,
+          "stack": {
+            "direction": "Vertical",
+            "mainAlign": "Start",
+            "crossAlign": "Center",
+            "gapPx": 10,
+            "paddingPx": 8
+          }
+        }
+      },
+      "valid": true
+    },
+    {
       "name": "editing-completion-orchestration-projection",
       "schema": "ProjectOrchestrationResponse",
       "value": {

@@ -141,9 +141,12 @@ def extend_editing_completion_schemas(schemas, metadata, schema_for, variants, b
     audit_dto(metadata, "ProjectOrchestrationNodeDto",
               {"id": "String", "name": "String", "parentId": "String", "placement": "ProjectOrchestrationPlacementDto",
                "referenceRect": "ProjectOrchestrationReferenceRectDto", "layout": "ProjectOrchestrationLayoutDto",
-               "textBlock": "SceneTextBlockDto", "textBlockRange": "TextBlockRangeDto", "textBlockBaseStyle": "CanonicalStyleDto"},
-              nullable_fields=("name", "parentId", "layout", "textBlock", "textBlockRange", "textBlockBaseStyle"),
-              optional_fields=("textBlock", "textBlockRange", "textBlockBaseStyle"))
+               "textBlock": "SceneTextBlockDto", "textBlockRange": "TextBlockRangeDto", "textBlockBaseStyle": "CanonicalStyleDto",
+               "newTextBlockPresetStyles": "TextBlockPresetStylesDto"},
+              nullable_fields=("name", "parentId", "layout", "textBlock", "textBlockRange", "textBlockBaseStyle", "newTextBlockPresetStyles"),
+              optional_fields=("textBlock", "textBlockRange", "textBlockBaseStyle", "newTextBlockPresetStyles"))
+    schemas["ProjectOrchestrationNodeDto"]["properties"]["newTextBlockPresetStyles"] = {
+        **nullable(ref("TextBlockPresetStylesDto")), "description": "仅堆叠组可返回组内新建字幕的四套预设样式。省略或 null 时使用根级 textBlockPresetStyles。"}
     audit_dto(metadata, "ProjectOrchestrationProgramDto",
               {"id": "String", "branchId": "String", "rootContainerId": "String", "defaultContainerId": "String",
                "animationPolicy": "String", "recognizedLayoutPreset": "String", "clips": "ProjectOrchestrationClipDto[]",

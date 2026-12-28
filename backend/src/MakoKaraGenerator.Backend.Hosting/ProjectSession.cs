@@ -601,10 +601,12 @@ public sealed partial class ProjectSession
                 (before.LyricPresentation != after.LyricPresentation
                     ? OrchestrationChanges(before, after, historyName)
                     : !before.PresetApplications.Equals(after.PresetApplications)
-                        ? PresetChanges(after)
+                        ? PresetChanges(before, after)
                         : ToChangeSet(changes));
             if (request.Command.Type is "history.undo" or "history.redo")
             {
+                if (before.StyleOverride != after.StyleOverride)
+                    changeSet = new(["styles", "orchestration", "renderInputs"], [], [], [], true);
                 if (historyName == "lyrics.setPerformers" || before.Performers != after.Performers)
                     changeSet = PerformerChangeSet(historyName == "lyrics.setPerformers");
                 changeSet = IncludeBasicMediaChanges(before, after, changeSet);

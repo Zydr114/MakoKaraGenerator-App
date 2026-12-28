@@ -143,7 +143,7 @@ public sealed record ProjectOrchestrationResponse(string ProjectSessionId, strin
 public sealed record ProjectOrchestrationNodeDto(string Id, string? Name, string? ParentId,
     ProjectOrchestrationPlacementDto Placement, ProjectOrchestrationReferenceRectDto ReferenceRect,
     ProjectOrchestrationLayoutDto? Layout, SceneTextBlockDto? TextBlock = null, TextBlockRangeDto? TextBlockRange = null,
-    CanonicalStyleDto? TextBlockBaseStyle = null);
+    CanonicalStyleDto? TextBlockBaseStyle = null, TextBlockPresetStylesDto? NewTextBlockPresetStyles = null);
 public sealed record ProjectOrchestrationPlacementDto(double X, double Y, string Anchor, double RotationDegrees, double Scale);
 public sealed record ProjectOrchestrationReferenceRectDto(double WidthRatio, double HeightRatio);
 public sealed record ProjectOrchestrationLayoutDto(string Kind, ProjectOrchestrationPlacementDto? DefaultPlacement,

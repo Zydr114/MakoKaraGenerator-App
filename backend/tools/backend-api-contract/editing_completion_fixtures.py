@@ -187,6 +187,10 @@ def cases():
                 ruby=dict(relativeScale=None, gapPx=None), wipe=dict(featherRatio=.2, highlight=None),
                 verticalCenterRatio=.5, horizontalAlignment="center", opacity=1, scale=1)
     caption["textBlockBaseStyle"] = base
+    add("stack-new-text-block", "ProjectOrchestrationNodeDto", dict(node, id="stack", newTextBlockPresetStyles={
+        key: dict(base, opacity=.6) for key in ("intro", "corner", "credits", "blank")},
+        layout=dict(kind="Stack", safeArea=dict(left=0, top=0, right=1, bottom=1),
+                    maxWidthRatio=.9, slotIds=[], slotAnimation=None, stack=stack)))
     orchestration = dict(projectSessionId="session", projectRevision="0", nodes=[node, caption], programs=[program],
                          protocolVersion="1", songFields=[song_field], textBlockTimingDefaults=defaults,
                          textBlockPresetStyles={key: base for key in ("intro", "corner", "credits", "blank")})

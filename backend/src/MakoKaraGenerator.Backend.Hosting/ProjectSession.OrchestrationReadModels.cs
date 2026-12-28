@@ -1,6 +1,7 @@
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -22,7 +23,26 @@ public sealed partial class ProjectSession
             ReadModelBudget budget = new();
             budget.Text(ProjectSessionId, revision);
             var resolver = new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, presentation);
-            ProjectOrchestrationNodeDto[] nodes = [.. presentation.Nodes.Select(node => ProjectNode(node, budget, project, presentation, resolver))];
+            var templates = TextBlockPresets.Keys.ToDictionary(key => key, key => TextBlockPresets.Create(key, project.Composition.CanvasHeight));
+            var inheritable = presentation.Nodes.Where(node => node.StyleOverride is not null).Select(node => node.Id)
+                .Concat(project.PresetApplications.Items.Where(item => item.Enabled && item.Target.Kind == ProjectEffectBindingKind.Node
+                    && item.Target.IncludeDescendants).Select(item => item.Target.Id!)).ToHashSet(StringComparer.Ordinal);
+            Dictionary<string, LyricStyle> ResolvePresets(IReadOnlyList<string>? path) =>
+                templates.ToDictionary(pair => pair.Key, pair => resolver.ResolveTextBlockPreset(pair.Value, path).Style);
+            TextBlockPresetStylesDto ProjectPresets(Dictionary<string, LyricStyle> styles) => new(
+                ProjectCanonicalStyle(styles["intro"], budget), ProjectCanonicalStyle(styles["corner"], budget),
+                ProjectCanonicalStyle(styles["credits"], budget), ProjectCanonicalStyle(styles["blank"], budget));
+            var root = ResolvePresets(null);
+            TextBlockPresetStylesDto? StackPresets(SceneContainerDefinition node)
+            {
+                if (node.Layout?.Kind != LyricContainerLayoutKind.Stack || inheritable.Count == 0) return null;
+                var path = StyleNodePath(presentation, node.Id);
+                if (!path.Any(inheritable.Contains)) return null;
+                var styles = ResolvePresets(path);
+                return styles.All(pair => root[pair.Key] == pair.Value) ? null : ProjectPresets(styles);
+            }
+            ProjectOrchestrationNodeDto[] nodes = [.. presentation.Nodes.Select(node =>
+                ProjectNode(node, budget, project, presentation, resolver, StackPresets(node)))];
             ProjectOrchestrationProgramDto[] programs = [.. presentation.Programs.Select(program =>
             {
                 string? recognized = BasicLayoutOperation.Recognize(presentation, program.DefaultContainerId)?.ToString();
@@ -47,16 +67,15 @@ public sealed partial class ProjectSession
                 var range = TextBlockResolver.ResolveBaseTime(new() { Mode = mode }, project.Lyrics, presentation, project.Composition, AudioDurationUs);
                 return new(Us(range.StartUs), Us(range.EndUs), range.Warning);
             }
-            CanonicalStyleDto Preset(string key) =>
-                ProjectCanonicalStyle(resolver.ResolveTextBlockPreset(TextBlockPresets.Create(key, project.Composition.CanvasHeight)).Style, budget);
             return BoundedReadModel(new ProjectOrchestrationResponse(ProjectSessionId, revision, nodes, programs, fields,
                 new(Range(TextBlockTimeMode.BeforeFirstVisible), Range(TextBlockTimeMode.BeforeFirstSung),
                     Range(TextBlockTimeMode.FullDuration), Range(TextBlockTimeMode.AfterLastSung)),
-                new(Preset("intro"), Preset("corner"), Preset("credits"), Preset("blank"))));
+                ProjectPresets(root)));
     }
 
     private ProjectOrchestrationNodeDto ProjectNode(SceneContainerDefinition node, ReadModelBudget budget,
-        Project project, LyricPresentationDefinition presentation, PresetStyleResolver resolver)
+        Project project, LyricPresentationDefinition presentation, PresetStyleResolver resolver,
+        TextBlockPresetStylesDto? newTextBlockPresetStyles)
     {
         budget.Item(); budget.Text(node.Id, node.Name, node.ParentId);
         ProjectOrchestrationLayoutDto? layout = null;
@@ -78,7 +97,8 @@ public sealed partial class ProjectSession
             node.TextBlock is null ? null : ProjectTextBlock(node.TextBlock, node.StyleOverride, budget),
             node.TextBlock is null ? null : BlockRange(node.TextBlock.Timing, project, presentation),
             node.TextBlock is null ? null : ProjectCanonicalStyle(
-                resolver.ResolveTextBlock(StyleNodePath(presentation, node.Id), includeNodeOverride: false).Style, budget));
+                resolver.ResolveTextBlock(StyleNodePath(presentation, node.Id), includeNodeOverride: false).Style, budget),
+            newTextBlockPresetStyles);
     }
 
     private static ProjectOrchestrationLeadInDto ProjectLeadIn(Project project, LyricDisplayProgram program, LyricLeadIn cue, ReadModelBudget budget)

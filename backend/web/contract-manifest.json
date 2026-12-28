@@ -8,11 +8,11 @@
   "behaviorSource": "docs/architecture/backend-api.md",
   "scope": "Implemented public HTTP API. Product 0.126.0 / Contract 1.81.0. Includes 108 project commands, schema v42 song fields, template-backed timed text blocks with sparse inline styles and stack groups, automatic paragraph settings, slot retention until replacement, smart alignment for KaraokeDouble, shutter settings and per-export overrides, performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, recent projects, and runtime-project-input-v1 media/package closures.",
   "artifacts": {
-    "web/api-contract.md": "d8b3e41f39a4d6b1df24dc5897c7fee8fd57e24f5425e11611a28297ece22db6",
+    "web/api-contract.md": "900c85020008696c00e85c09d2c6ba41792307d3146710debe1f659a05d1b34f",
     "web/api-index.md": "a4137246853b21bfb7899d5303dcbd6e0954a243a5c424e1cab27f6ef35adfa9",
-    "web/examples.json": "4a613610d87207e259b9c0c6e317eab2129187b00be0b749af68c1e400c8ee68",
-    "web/frontend-workflows.md": "f9befd9933b4ff045672f200a2266e82e2752a13a503081719b0e74e2ec437c9",
-    "web/openapi.json": "6fedfc48df0868c775abe4a1a1dfb8f080796d47b8c341f342dc56d2b5f7bc02"
+    "web/examples.json": "00dbfac05566973b65dec60173bd4d404449afde76d58908c83dd524b09391b3",
+    "web/frontend-workflows.md": "63d2f27efbf524c94d2ae33bb94cd557fb0eb9879bd2e43db50cf5cc438ddd21",
+    "web/openapi.json": "48587c721467c89b5e4eb20330bfc82a15062979e4d5f7b8fd5c1bda6ff8eb4c"
   },
   "guards": "Freeze checks public HTTP route mappings against the operation inventory, checks orchestration and performer/expression capabilities, and generates OpenAPI from reflected CLR Contracts metadata. SHA-256 fingerprints cover only the five frozen contract artifacts under backend/web/. Backend implementation behavior is covered by its regression tests."
 }

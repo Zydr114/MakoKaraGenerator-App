@@ -183,10 +183,10 @@ public sealed partial class ProjectSession
                 var item = candidate.PresetApplications.Items.Single(app => app.Id == patchCommand.ApplicationId);
                 _ = ProjectRecipes(item, checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture), CancellationToken.None);
             }
-            if (prepared.Changed && candidate.LyricPresentation.Nodes.Any(node => node.TextBlock is not null))
-                _ = BuildOrchestration(candidate, checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture));
-            ProjectChangeSetDto changes = prepared.Changed ? PresetChanges(candidate)
+            ProjectChangeSetDto changes = prepared.Changed ? PresetChanges(before, candidate)
                 : new([], [], [], [], false);
+            if (changes.Areas.Contains("orchestration"))
+                _ = BuildOrchestration(candidate, checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture));
             ProjectCommandResponse upper = new(ProjectSessionId, RevisionText,
                 prepared.Changed ? checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture) : RevisionText,
                 prepared.Changed, false, false, false, prepared.Changed ? command.Type : Workspace.UndoName,
@@ -209,9 +209,14 @@ public sealed partial class ProjectSession
         { error = new(BackendErrorCode.CommandRejected, ex.Message, "command"); return null; }
     }
 
-    private static ProjectChangeSetDto PresetChanges(Project project) => project.LyricPresentation.Nodes.Any(node => node.TextBlock is not null)
-        ? new(["presetApplications", "orchestration", "renderInputs"], [], [], [], false)
-        : new(["presetApplications", "renderInputs"], [], [], [], false);
+    private static ProjectChangeSetDto PresetChanges(Project before, Project after)
+    {
+        // 根级预设预览在没有任何字幕时也需要刷新。
+        var root = new ProjectEffectBinding(ProjectEffectBindingKind.Project);
+        return HasTextBlockStyleProjection(after) || !Equals(before.PresetApplications.Find(root), after.PresetApplications.Find(root))
+            ? new(["presetApplications", "orchestration", "renderInputs"], [], [], [], false)
+            : new(["presetApplications", "renderInputs"], [], [], [], false);
+    }
 
     private void ValidatePresetApplicationsProjection(Project candidate, string revision)
     {

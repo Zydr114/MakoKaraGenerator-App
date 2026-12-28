@@ -12,6 +12,9 @@ public sealed partial class ProjectSession
     private static bool CanContainNodes(SceneContainerDefinition node) =>
         node.TextBlock is null && node.Layout is null or { Kind: LyricContainerLayoutKind.Stack };
 
+    private static bool HasTextBlockStyleProjection(Project project) => project.LyricPresentation.Nodes.Any(
+        node => node.TextBlock is not null || node.Layout?.Kind == LyricContainerLayoutKind.Stack);
+
     // In-process callers get the same closed shape, decimal normalization and private
     // immutable input snapshot as HTTP callers, including arrays nested in style values.
     private static ProjectCommandDto CloneTextBlockCommand(ProjectCommandDto command)

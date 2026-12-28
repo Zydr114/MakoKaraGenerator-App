@@ -98,7 +98,7 @@
 
 命令成功回执带新修订和 changeSet；完整 changeSet 超过预算时返回 `requiresFullRefresh:true`，前端必须重新 GET 相关读模型。错误响应解析 `code`、可选 `failureCode` 和 `field`，不要按 `message` 分支。
 
-在画面编排页读取 `orchestration.songFields` 和 `textBlockTimingDefaults`，把手填的字段表和需要新增或修改的片头、角标打包为一次 `orchestration.setTextBlocks`。新建时可从 `textBlockPresetStyles` 选取草稿外观，提交对应 `initialPreset`。更新时省略该字段。提交后按回执修订重读节点，显示 `textBlockRange.warning`。
+在画面编排页读取 `orchestration.songFields` 和 `textBlockTimingDefaults`，把手填的字段表和需要新增或修改的片头、角标打包为一次 `orchestration.setTextBlocks`。新建时可从 `textBlockPresetStyles` 选取草稿外观，提交对应 `initialPreset`。堆叠组内的新建草稿优先使用该组的 `newTextBlockPresetStyles`，省略或为 null 时使用根级预设。更新时省略该字段。提交后按回执修订重读节点，显示 `textBlockRange.warning`。
 
 外观页使用节点 ID 应用或替换模板、修改效果与手动样式。编排页以 `textBlockBaseStyle` 为起点，依次叠加 `textBlock.style`、行和片段的手动覆写。保存时保留原有稀疏叶及包材质，不把计算结果写回。模板应用或上层样式变更后，按新修订重读编排。编辑文本块使用稳定字段 ID。创建堆叠组可用 `orchestration.createNode` 的 `stack` 类型，随后通过 `orchestration.setStack` 设置两轴对齐和间距。详见[歌曲信息与堆叠组](../docs/architecture/backend-api.md#song-text-stack)。
 

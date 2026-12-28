@@ -32195,6 +32195,17 @@
           },
           "textBlockBaseStyle": {
             "$ref": "#/components/schemas/CanonicalStyleDto"
+          },
+          "newTextBlockPresetStyles": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextBlockPresetStylesDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "仅堆叠组可返回组内新建字幕的四套预设样式。省略或 null 时使用根级 textBlockPresetStyles。"
           }
         },
         "required": [

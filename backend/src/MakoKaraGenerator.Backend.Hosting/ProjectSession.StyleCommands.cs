@@ -66,8 +66,8 @@ public sealed partial class ProjectSession
                     : command is RestoreStylesCommandDto ? "command.properties" : "command.changes", failure.Detail);
                 return true;
             }
-            bool updatesTextBlocks = changedTargets.Any(target => target.Kind is StyleEditTargetKind.Project or StyleEditTargetKind.Node)
-                && candidate.Project.LyricPresentation.Nodes.Any(node => node.TextBlock is not null);
+            bool updatesTextBlocks = changedTargets.Any(target => target.Kind == StyleEditTargetKind.Project)
+                || changedTargets.Any(target => target.Kind == StyleEditTargetKind.Node) && HasTextBlockStyleProjection(candidate.Project);
             if (updatesTextBlocks) _ = BuildOrchestration(candidate.Project, nextRevision);
             changeSet = StyleChanges(changedTargets, candidate.Changed, updatesTextBlocks);
             styleResult = new(candidate.ChangedTargetCount);

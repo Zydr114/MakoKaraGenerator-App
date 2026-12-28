@@ -8,7 +8,11 @@ namespace MakoKaraGenerator.Rendering.Skia;
 public sealed partial class SkiaRenderPipeline
 {
     private sealed record BlockMaterialContext(ImageSceneRun Run, SKSurface Main, ImageObjectState? State = null,
-        SkiaGraphSurface? Below = null);
+        SkiaGraphSurface? Below = null)
+    {
+        internal bool NeedsErasure { get; set; }
+        internal bool ErasureOnly { get; init; }
+    }
 
     // 同一字形、绘制单元子集、基线和最终变换同时用于直接绘制、组捕获、材质覆盖及基础外观。
     private readonly record struct BlockPaintUnit(BlockRun Run, LyricStyle Style, float X, float Y,
@@ -21,23 +25,61 @@ public sealed partial class SkiaRenderPipeline
         var layout = _geometry.GetBlockLayout(item.Block!);
         var world = item.WorldMatrix * SceneMatrix.RotateScale(0, layout.Fit);
         using var materials = PrepareBlockMaterials(request, item, layout, paint, resources, blockMaterials);
-        foreach (var row in layout.Rows)
+        // 直接绘制和组图捕获遵循同一层序，避免后一个片段的外描边或辉光挡住前一个片段的填充。
+        if (paint?.Part is not null || paint?.RawGeometry == true ||
+            materials is null && layout.Rows is [{ Runs.Length: 1 }])
         {
-            request.CancellationToken.ThrowIfCancellationRequested();
-            var ink = row.Ink;
-            ink.Offset(row.OriginX, row.BaselineY);
-            var span = new SkiaGradientFactory.LineSpan(ink.Left, ink.Width)
+            DrawPart(paint);
+            return;
+        }
+
+        bool glow = false, shadow = false, stroke = false;
+        foreach (var row in layout.Rows)
+        foreach (var run in row.Runs)
+        {
+            glow |= run.Style.Glow is { IsEnabled: true };
+            shadow |= run.Style.Shadow is { IsEnabled: true };
+            stroke |= run.Style.Unsung.Strokes.IsEnabled;
+        }
+        var output = request.ResolveTarget();
+        long bytes = paint?.PixelBytes ?? checked((long)output.PixelWidth * output.PixelHeight * 8);
+        if (glow && paint?.Recipe.IncludeGlow != false) DrawPart(Part(SceneColorPart.BaseGlow));
+        if (shadow && paint?.Recipe.IncludeShadow != false) DrawPart(Part(SceneColorPart.BaseShadow));
+        if (stroke && paint?.Recipe.IncludeStroke != false) DrawPart(Part(SceneColorPart.BaseStroke));
+        DrawPart(Part(SceneColorPart.BaseFill));
+
+        CapturePaint Part(SceneColorPart part) => new(GraphInputSource.TargetColor,
+            new(false, IsStrokePart(part), part == SceneColorPart.BaseShadow, false,
+                SceneCaptureRegion.FillAndStroke, part == SceneColorPart.BaseGlow),
+            null, resources, bytes, part, Probe: paint?.Probe);
+
+        void DrawPart(CapturePaint? part)
+        {
+            foreach (var row in layout.Rows)
             {
-                GroupBox = new(ink.Left, ink.Top, ink.Right, ink.Bottom),
-            };
-            foreach (var run in row.Runs)
-            {
-                if (run.Style.Opacity <= 0 && paint?.RawGeometry != true) continue;
-                var seed = StaticStyleProjection.DrawingSeed(run.Style);
-                var unit = new BlockPaintUnit(run, seed, row.OriginX + run.OffsetX, row.BaselineY, span, world, layout.Bounds);
-                if (materials is null || ReferenceEquals(seed, run.Style))
-                    PaintBlockUnit(canvas, request, unit, paint);
-                else DrawBlockAppearance(canvas, request, unit, paint, materials);
+                request.CancellationToken.ThrowIfCancellationRequested();
+                var ink = row.Ink;
+                ink.Offset(row.OriginX, row.BaselineY);
+                var span = new SkiaGradientFactory.LineSpan(ink.Left, ink.Width)
+                {
+                    GroupBox = new(ink.Left, ink.Top, ink.Right, ink.Bottom),
+                };
+                foreach (var run in row.Runs)
+                {
+                    if (run.Style.Opacity <= 0 && part?.RawGeometry != true) continue;
+                    if (part?.GlowOnly == true && run.Style.Glow is not { IsEnabled: true }
+                        || part?.ShadowOnly == true && run.Style.Shadow is not { IsEnabled: true }
+                        || part?.StrokeOnly == true && !run.Style.Unsung.Strokes.IsEnabled) continue;
+                    var seed = StaticStyleProjection.DrawingSeed(run.Style);
+                    var unit = new BlockPaintUnit(run, seed, row.OriginX + run.OffsetX, row.BaselineY, span, world, layout.Bounds);
+                    if (materials is not null && part?.Part == SceneColorPart.BaseFill
+                        && run.Resolution.MaterialReference(LyricStyleProperty.UnsungFill) is { } fill)
+                        DrawBlockMaterial(canvas, request, unit, part, materials, fill, SKBlendMode.SrcOver);
+                    else if (materials is not null && part?.StrokeOnly == true
+                        && run.Style.Unsung.Strokes.Any(layer => layer.Material is MaterialSpec.PackageMaterial))
+                        DrawBlockStrokes(canvas, request, unit, part, materials);
+                    else PaintBlockUnit(canvas, request, unit, part);
+                }
             }
         }
     }
@@ -63,57 +105,30 @@ public sealed partial class SkiaRenderPipeline
             antialias, run.DrawUnitIndices, paint, lineSpan: lineSpan);
     }
 
-    private void DrawBlockAppearance(SKCanvas canvas, RenderRequest request, BlockPaintUnit unit, CapturePaint? paint,
+    private void DrawBlockStrokes(SKCanvas canvas, RenderRequest request, BlockPaintUnit unit, CapturePaint paint,
         BlockMaterialPass materials)
     {
-        var run = unit.Run;
-        if (paint is null or { Part: null, Recipe.IncludeGlow: true } && unit.Style.Glow is { IsEnabled: true })
-            PaintBlockUnit(canvas, request, unit, Part(SceneColorPart.BaseGlow));
-        if (paint is null or { Part: null, Recipe.IncludeShadow: true } && unit.Style.Shadow is { IsEnabled: true })
-            PaintBlockUnit(canvas, request, unit, Part(SceneColorPart.BaseShadow));
-        var strokes = run.Style.Unsung.Strokes;
-        if (strokes.IsEnabled && (paint is null || paint.Recipe.IncludeStroke))
+        int first = paint.FirstStroke, last = paint.LastStroke(unit.Style.Unsung.Strokes.Count);
+        if (last < first) return;
+        // 相邻描边圈共享抗锯齿边缘。先在透明层中相加，再整体叠到文字阴影上。
+        using var budget = last > first ? paint.Layer("BlockStrokeRings") : null;
+        int saved = last > first ? canvas.SaveLinearLayer() : -1;
+        using var plus = last > first ? new SKPaint { BlendMode = SKBlendMode.Plus } : null;
+        try
         {
-            var strokePaint = paint?.StrokeOnly == true ? paint : Part(SceneColorPart.BaseStroke);
-            int first = strokePaint.FirstStroke, last = strokePaint.LastStroke(strokes.Count);
-            if (!strokes.Any(layer => layer.Material is MaterialSpec.PackageMaterial))
-                PaintBlockUnit(canvas, request, unit, strokePaint);
-            else if (last >= first)
+            for (int index = last; index >= first; --index)
             {
-                // 相邻描边圈共享抗锯齿边缘。先在透明层中相加，再整体叠到文字阴影上。
-                using var budget = last > first ? strokePaint.Layer("BlockStrokeRings") : null;
-                int saved = last > first ? canvas.SaveLinearLayer() : -1;
-                using var plus = last > first ? new SKPaint { BlendMode = SKBlendMode.Plus } : null;
-                try
+                if (unit.Run.Resolution.MaterialReference(LyricStyleProperty.UnsungStrokes, index) is { } material)
+                    DrawBlockMaterial(canvas, request, unit, paint, materials, material, plus?.BlendMode ?? SKBlendMode.SrcOver);
+                else
                 {
-                    for (int index = last; index >= first; --index)
-                    {
-                        if (run.Resolution.MaterialReference(LyricStyleProperty.UnsungStrokes, index) is { } material)
-                            DrawBlockMaterial(canvas, request, unit, strokePaint, materials, material, plus?.BlendMode ?? SKBlendMode.SrcOver);
-                        else
-                        {
-                            using var layerBudget = plus is null ? null : strokePaint.Layer("BlockStrokeRing");
-                            int layer = plus is null ? -1 : canvas.SaveLinearLayer(plus);
-                            try { PaintBlockUnit(canvas, request, unit, strokePaint with { Range = new(index, index) }); }
-                            finally { if (layer >= 0) canvas.RestoreToCount(layer); }
-                        }
-                    }
+                    using var layerBudget = plus is null ? null : paint.Layer("BlockStrokeRing");
+                    int layer = plus is null ? -1 : canvas.SaveLinearLayer(plus);
+                    try { PaintBlockUnit(canvas, request, unit, paint with { Range = new(index, index) }); }
+                    finally { if (layer >= 0) canvas.RestoreToCount(layer); }
                 }
-                finally { if (saved >= 0) canvas.RestoreToCount(saved); }
             }
         }
-        if (paint?.StrokeOnly == true) return;
-        var fillPaint = paint?.Part == SceneColorPart.BaseFill ? paint : Part(SceneColorPart.BaseFill);
-        if (run.Resolution.MaterialReference(LyricStyleProperty.UnsungFill) is { } fill)
-            DrawBlockMaterial(canvas, request, unit, fillPaint, materials, fill, SKBlendMode.SrcOver);
-        else PaintBlockUnit(canvas, request, unit, fillPaint);
-
-        CapturePaint Part(SceneColorPart part)
-        {
-            var output = request.ResolveTarget();
-            return new(GraphInputSource.TargetColor, new(false, IsStrokePart(part), part == SceneColorPart.BaseShadow,
-                false, SceneCaptureRegion.FillAndStroke, part == SceneColorPart.BaseGlow), null, materials.State.Resources,
-                paint?.PixelBytes ?? checked((long)output.PixelWidth * output.PixelHeight * 8), part, Probe: paint?.Probe);
-        }
+        finally { if (saved >= 0) canvas.RestoreToCount(saved); }
     }
 }

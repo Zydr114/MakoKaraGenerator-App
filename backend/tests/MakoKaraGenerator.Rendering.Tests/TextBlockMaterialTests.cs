@@ -106,6 +106,43 @@ public sealed class TextBlockMaterialTests
     }
 
     [Fact]
+    public async Task 恒等组图捕获保持相邻混排片段的材质及描边层序()
+    {
+        var source = ProjectWithMaterials();
+        var graph = V2GroupGraphPackageFixture.Package(true);
+        var instance = V2GroupGraphPackageFixture.Instance(graph, true, amount: 1,
+            binding: new(ProjectEffectBindingKind.Node, "credit"));
+        var tree = source.LyricPresentation;
+        var node = tree.FindNode("credit")!;
+        var block = node.TextBlock!;
+        var row = block.Rows[1] with { StyleOverride = new()
+        {
+            UnsungStrokes = [new() { Material = new MaterialSpec.Solid(new(255, 255, 0)), WidthPx = 18 }],
+        } };
+        var project = source with
+        {
+            Effects = new([.. source.Effects.Packages, graph], [instance]),
+            LyricPresentation = tree with { Nodes = tree.Nodes.Replace(node, node with { TextBlock = block with { Rows = [row] } }) },
+        };
+        var snapshot = ProjectSnapshot.FromProject(project);
+        var compiled = await SourceMaterialRuntimeTests.Compile(project);
+        Assert.True(compiled.Succeeded);
+        await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
+        var frame = await session.PrepareAsync(500_000, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
+        Assert.Single(frame.ImageEffects);
+        using var ink = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(source.Effects.Packages[0]));
+        using var tint = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(graph));
+        var canvas = new GraphRect(0, 0, 640, 360);
+        using var resources = new SceneImageEffectResources([tint.CreateProgram(tint.Resources.GetGraph("tint"), canvas)], null,
+            [ink.CreateMaterialProgram(ink.Resources.GetMaterial("ink"), canvas)]);
+        // 让组捕获和直接绘制使用同一栅格原点，单独验证片段与部件的层序。
+        using var pipeline = new SkiaRenderPipeline(null, null, null, resources) { TightObjectRegions = false };
+        var actual = V2GroupGraphPackageFixture.Pixels(snapshot, frame, pipeline);
+        var direct = V2GroupGraphPackageFixture.Pixels(snapshot, frame.WithImageEffects([]), pipeline);
+        SkiaTestReadback.AssertComposite(direct, actual, tolerance: 2);
+    }
+
+    [Fact]
     public async Task 透明渲染的背景依赖走包内回退并保留行和片段来源()
     {
         var project = ProjectWithMaterials(background: true);

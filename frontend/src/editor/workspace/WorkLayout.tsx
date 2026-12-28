@@ -16,6 +16,7 @@ import {
   SIDE_LIMITS,
   TIMELINE_LIMITS,
   type LayoutPage,
+  type PinPlacement,
 } from './layout-prefs';
 import '../theme/workspace.css';
 
@@ -57,10 +58,13 @@ export function WorkLayout(props: WorkLayoutProps) {
   const left = placement('left', props.left, mode, open);
   const baseRight = placement('right', props.right, mode, open);
   const center = useRef<HTMLDivElement>(null);
-  // 窄屏、受控收起和临时定宽优先。切回常驻断点时继续使用之前的浮窗。
-  const inspector = baseRight === 'docked' && props.stage === 'center' && props.right?.width === undefined
-    && !props.right?.onCollapsedChange ? sizes.inspector : undefined;
-  const right = inspector?.floating ? 'floating' : baseRight;
+  // 窄屏、受控收起和临时定宽优先。切回常驻断点时恢复浮窗或固定栏的偏好。
+  const adjustable = baseRight === 'docked' && props.stage === 'center' && props.right?.width === undefined
+    && !props.right?.onCollapsedChange;
+  const inspector = adjustable ? sizes.inspector : undefined;
+  const pin = adjustable ? sizes.pin : undefined;
+  const setPin = (pin: PinPlacement) => { resize({ pin }); commit(); };
+  const right = inspector?.floating ? 'floating' : pin ?? baseRight;
   const hasRight = right !== 'none' && right !== 'floating';
   const hasDock = props.dock !== undefined;
   const fullRight = hasDock && layout.dock === 'beforeRight' && right === 'docked';
@@ -91,7 +95,14 @@ export function WorkLayout(props: WorkLayoutProps) {
         </div>
       )}
       {props.top && <div className="work-top">{props.top}</div>}
-      <div className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right', fullRight && 'full-height-right')} style={style}>
+      <div className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right', fullRight && 'full-height-right')} style={style}
+        onPointerDownCapture={pin === 'overlay' ? event => {
+          // 单击工作区其余地方时自动收起，保留弹出菜单、选色器等门户交互。
+          const target = event.target;
+          if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('.work-side.right, .work-rail.right')) {
+            setPin('rail');
+          }
+        } : undefined}>
         <SidePanel side="left" panel={props.left} where={left} mode={mode} setOpen={setOpen} />
         {left === 'docked' && (
           <Splitter
@@ -128,6 +139,7 @@ export function WorkLayout(props: WorkLayoutProps) {
         )}
         {props.right && (
           <SidePanel side="right" panel={props.right} where={right} mode={mode} setOpen={setOpen}
+            onPin={pin && setPin}
             inspector={inspector && {
               center, prefs: inspector, initialWidth: initialSide(page, 'right', layout),
               save: next => { resize({ inspector: next }); commit(); },

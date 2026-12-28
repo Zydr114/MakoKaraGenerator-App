@@ -1,9 +1,11 @@
-import { createContext, useContext, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
+import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { Icon } from '../ui/Icon';
+import { isEditing } from '../ui/is-editing';
 import { InspectorBar, useInspectorFrame, type InspectorControls } from './FloatingInspector';
-import { isOverlaySide, NARROW_WIDTH, widthMode, type LayoutPage, type Side, type WidthMode } from './layout-prefs';
+import { isOverlaySide, NARROW_WIDTH, widthMode, type LayoutPage, type PinPlacement, type Side, type WidthMode } from './layout-prefs';
 
 export interface WorkSide {
   /** 栏名：写在窄条上，也是窄条按钮、分隔条的可访问名称。 */
@@ -52,7 +54,11 @@ export function placement(side: Side, panel: WorkSide | undefined, mode: WidthMo
   return panel.collapsed ? 'rail' : 'docked';
 }
 
-export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, inspector }: {
+function stopPanelShortcuts(event: KeyboardEvent) {
+  if (event.key === ' ' || event.key === 'Delete' || event.key.startsWith('Arrow')) event.stopPropagation();
+}
+
+export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, inspector, onPin }: {
   side: Side;
   panel: WorkSide;
   where: Placement;
@@ -61,20 +67,34 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
   stage?: boolean;
   joined?: boolean;
   inspector?: InspectorControls | undefined;
+  onPin?: ((placement: PinPlacement) => void) | undefined;
 }) {
   const { style, frame, area, setDraft } = useInspectorFrame(inspector);
   const folded = where === 'floating' && inspector?.prefs.folded;
+  const regionId = useId();
+  const region = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const setVisible = (show: boolean) => {
-    if (isOverlaySide(mode, side)) setOpen(show ? side : null);
+    if (onPin && where !== 'docked') onPin(show ? 'overlay' : 'rail');
+    else if (isOverlaySide(mode, side)) setOpen(show ? side : null);
     else panel.onCollapsedChange?.(!show);
   };
   const hide = useRef(() => setVisible(false));
   hide.current = () => setVisible(false);
   const api = useRef({ hide: () => hide.current() });
   const expanded = where === 'overlay';
+  const peeking = !!onPin && expanded;
+  // 右侧窄条在内容之后。键盘展开后把焦点移到面板开头，便于继续 Tab。
+  useLayoutEffect(() => {
+    if (peeking && document.activeElement === opener.current) region.current?.focus();
+  }, [peeking]);
+  const collapse = () => {
+    setVisible(false);
+    opener.current?.focus();
+  };
   const rail = (where === 'rail' || expanded) && (
-    <AriaButton className={cls('work-rail', side, expanded && 'on')} aria-label={panel.label} aria-expanded={expanded}
-      onPress={() => setVisible(!expanded)}>
+    <AriaButton ref={opener} className={cls('work-rail', side, expanded && 'on')} aria-label={panel.label}
+      aria-expanded={expanded} aria-controls={regionId} onKeyDown={stopPanelShortcuts} onPress={() => setVisible(!expanded)}>
       <Icon name={(side === 'left') === expanded ? 'chevron_left' : 'chevron_right'} />
       <span className="rail-label">{panel.label}</span>
     </AriaButton>
@@ -84,11 +104,28 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
   return <>
     {side === 'left' && rail}
     <div
+      ref={region} id={regionId}
       className={cls('work-side', side, where, stage && 'stage-zone', joined && 'joins', folded && 'folded')}
       style={style}
       hidden={where === 'rail'}
-      {...(expanded || inspector ? { role: 'region', 'aria-label': panel.label } : {})}
+      {...(expanded || inspector || onPin ? { role: 'region', 'aria-label': panel.label } : {})}
+      tabIndex={peeking ? -1 : undefined}
+      onKeyDown={peeking ? event => {
+        if (event.target === event.currentTarget) stopPanelShortcuts(event);
+        if (event.key !== 'Escape' || event.defaultPrevented || isEditing(event.nativeEvent)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        collapse();
+      } : undefined}
     >
+      {onPin && <div className="pin-bar" onKeyDown={stopPanelShortcuts}>
+        <div className="inspector-title"><span>{panel.label}</span></div>
+        <Button size="sm" variant="text" icon="keep" aria-label={(expanded ? '固定' : '取消固定') + panel.label}
+          onPress={() => onPin(expanded ? 'docked' : 'overlay')}>
+          {expanded ? '固定' : '取消固定'}
+        </Button>
+        {expanded && <IconButton label={'收起' + panel.label} icon="chevron_right" size="sm" onPress={collapse} />}
+      </div>}
       {inspector && <InspectorBar label={panel.label} controls={inspector} frame={frame} area={area} setDraft={setDraft} />}
       <SideContext.Provider value={api.current}>{panel.content}</SideContext.Provider>
     </div>

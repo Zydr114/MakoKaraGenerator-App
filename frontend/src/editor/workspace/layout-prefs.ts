@@ -27,12 +27,16 @@ export const TIMELINE_LIMITS = { min: 150, max: 480 } as const;
 /** 收起或改成覆盖面板后，栏剩下的窄条宽度。 */
 export const RAIL_WIDTH = 40;
 
+export type PinPlacement = 'docked' | 'overlay' | 'rail';
+
 export interface LayoutSizes {
   left: number;
   right: number;
   /** undefined：自然高度。 */
   timeline: number | undefined;
   inspector?: InspectorPrefs;
+  /** 宽屏右栏的固定、临时展开或收起状态，窄屏覆盖栏不改动它。 */
+  pin?: PinPlacement;
 }
 
 /** 相对画布右上角的偏移和展开尺寸。临时缩窗时只约束显示，不覆盖首选尺寸。 */
@@ -93,6 +97,8 @@ export function parseLayout(text: string | null, page: LayoutPage = 'lyrics', la
       width: clampSide('right', num(saved.width) ?? base.width),
       height: clamp(num(saved.height) ?? base.height, INSPECTOR_HEIGHT.min, INSPECTOR_HEIGHT.max),
     };
+  } else if (layout.pinnableInspector) {
+    sizes.pin = raw.pin === 'overlay' || raw.pin === 'rail' ? raw.pin : 'docked';
   }
   return sizes;
 }

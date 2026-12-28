@@ -6,6 +6,7 @@ import { md3Icons } from './skins/md3/icons.generated';
 import { md3Palette } from './skins/md3/scheme';
 import { fluentPalette } from './skins/fluent/scheme';
 import { fluentIcons } from './skins/fluent/icons';
+import { fluentLayout } from './skins/fluent/layout';
 import { adobePalette } from './skins/adobe/scheme';
 import { adobeIcons } from './skins/adobe/icons';
 import { adobeLayout } from './skins/adobe/layout';
@@ -25,7 +26,7 @@ interface Skin {
 
 export const SKINS = {
   md3: { name: 'MD3 Compact', palette: md3Palette, icons: md3Icons, logoSeed: true },
-  fluent: { name: 'Fluent UI', palette: fluentPalette, icons: fluentIcons, logoSeed: false },
+  fluent: { name: 'Fluent UI', palette: fluentPalette, icons: fluentIcons, logoSeed: false, layout: fluentLayout },
   adobe: { name: 'Adobe 紧凑', palette: adobePalette, icons: adobeIcons, logoSeed: true, layout: adobeLayout },
   macos: { name: 'macOS', palette: macosPalette, icons: macosIcons, logoSeed: false, layout: macosLayout },
   synth: { name: 'Synth 工业', palette: synthPalette, icons: synthIcons, logoSeed: false },

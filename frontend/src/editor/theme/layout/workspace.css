@@ -564,12 +564,14 @@ html[data-resizing='row'] * {
   display: none;
 }
 .inspector-bar,
+.pin-bar,
 .inspector-title {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.inspector-bar {
+.inspector-bar,
+.pin-bar {
   flex: none;
   box-sizing: border-box;
   height: max(32px, calc(var(--control-sm) + 6px));

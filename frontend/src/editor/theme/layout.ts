@@ -9,6 +9,8 @@ export interface WorkspaceLayout {
   rightWidth?: number;
   /** 启用浮动/停靠切换并指定首次打开的状态。默认固定分栏，页面可用 false 关闭全局设置。 */
   floatingInspector?: 'floating' | 'docked' | false;
+  /** 允许将右栏取消固定、临时覆盖或收为窄条。已启用浮窗时优先使用浮窗。 */
+  pinnableInspector?: boolean;
 }
 
 export type ParameterPanel = 'appearance' | 'library';

@@ -23,36 +23,54 @@ public sealed class ProjectWriteLease : IDisposable
         lock (Gate)
         {
             if (!Held.Add(physical)) throw new ProjectWriteLeaseConflictException(physical);
-            IDisposable? handle = null;
-            try
+        }
+
+        // Held reserves just this path while the OS lock is acquired. Other projects
+        // must still be able to acquire or release their leases during contention.
+        IDisposable? handle = null;
+        try
+        {
+            string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+            if (OperatingSystem.IsWindows())
             {
-                string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
-                if (OperatingSystem.IsWindows())
-                {
-                    // Use object lifetime, not thread ownership: an asynchronous save can
-                    // release the final reference on a different thread. All portable
-                    // installations of this user must contend for the same physical path.
-                    handle = new Mutex(false, "MakoKaraGenerator-project-" + digest,
-                        new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false }, out bool created);
-                    if (!created) throw new ProjectWriteLeaseConflictException(physical);
-                }
-                else
-                {
-                    // TMPDIR can differ between installations. Never unlink a live flock inode.
-                    string root = Path.Combine("/tmp", "MakoKaraGenerator-write-leases-" + Environment.UserName);
-                    Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-                    handle = new FileStream(Path.Combine(root, digest + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                }
-                return new(physical, handle);
+                handle = AcquireNamedMutex(physical, digest, Thread.Sleep);
             }
-            catch (Exception error)
+            else
             {
-                handle?.Dispose();
-                Held.Remove(physical);
-                if (error is IOException and not ProjectWriteLeaseConflictException)
-                    throw new ProjectWriteLeaseConflictException(physical, error);
-                throw;
+                // TMPDIR can differ between installations. Never unlink a live flock inode.
+                string root = Path.Combine("/tmp", "MakoKaraGenerator-write-leases-" + Environment.UserName);
+                Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                handle = new FileStream(Path.Combine(root, digest + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
+            return new(physical, handle);
+        }
+        catch (Exception error)
+        {
+            handle?.Dispose();
+            lock (Gate) Held.Remove(physical);
+            if (error is IOException and not ProjectWriteLeaseConflictException)
+                throw new ProjectWriteLeaseConflictException(physical, error);
+            throw;
+        }
+    }
+
+    // The name itself is the lease. An asynchronous save can release its last
+    // reference on another thread, so acquiring thread ownership is unsafe.
+    internal static Mutex AcquireNamedMutex(string physical, string digest, Action<int> delay)
+    {
+        string name = "MakoKaraGenerator-project-" + digest;
+        var options = new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false };
+        ReadOnlySpan<int> retryDelaysMs = [10, 20, 40, 80];
+        for (int attempt = 0; ; attempt++)
+        {
+            var mutex = new Mutex(false, name, options, out bool created);
+            if (created) return mutex;
+
+            // A handle can outlive the writer. Close our probe before backing off
+            // so it cannot keep the old name alive across attempts.
+            mutex.Dispose();
+            if (attempt == retryDelaysMs.Length) throw new ProjectWriteLeaseConflictException(physical);
+            delay(retryDelaysMs[attempt]);
         }
     }
 

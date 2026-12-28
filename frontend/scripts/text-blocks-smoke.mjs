@@ -57,11 +57,15 @@ async function treeRow(name) {
   await nextPaint();
   await ui.click(page, '.node-name', name, { scope: tree, timeout: 10_000 });
 }
+async function pressKey(key, windowsVirtualKeyCode, modifiers = 0) {
+  for (const type of ['keyDown', 'keyUp']) {
+    const code = key.length === 1 ? 'Key' + key.toUpperCase() : key;
+    await page.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, modifiers });
+  }
+}
 async function history(key) {
   await page.eval('document.activeElement?.blur()');
-  for (const type of ['keyDown', 'keyUp']) {
-    await page.send('Input.dispatchKeyEvent', { type, key, code: 'Key' + key.toUpperCase(), windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), modifiers: 2 });
-  }
+  await pressKey(key, key.toUpperCase().charCodeAt(0), 2);
 }
 
 async function doubleClickInk() {
@@ -108,12 +112,23 @@ try {
   await ui.click(page, 'button', '编辑内容、时间与外观…', { scope: inspector });
   await ui.waitDialog(page, dialog);
   assert.deepEqual(await pieces(), ['晚风电台', ' / ', '']);
+  await ui.click(page, 'textbox', '第 1 行第 1 块后插入文字', { scope });
+  await page.send('Input.imeSetComposition', { text: 'xian', selectionStart: 4, selectionEnd: 4 });
+  assert.deepEqual(await pieces(), ['晚风电台', ' / ', ''], '输入法组字期间不新建块');
+  await page.send('Input.insertText', { text: '现场' });
+  await page.send('Input.insertText', { text: '版' });
+  await pressKey('ArrowRight', 39);
+  await pressKey('Backspace', 8);
+  assert.deepEqual(await pieces(), ['晚风电台', '现场版', ' / ', '']);
+  assert.equal(await page.eval("document.querySelector('.it-piece[data-marked=true] textarea')?.value"), '现场版');
+  await screenshot('corner-selection');
+  await pressKey('Backspace', 8);
+  assert.deepEqual(await pieces(), ['晚风电台', ' / ', '']);
+  console.log('✓ 块间中文组字、连续输入和两次退格删除');
   await ui.click(page, 'textbox', '第 1 行第 3 块文字', { scope });
   await page.send('Input.insertText', { text: '周末 LIVE' });
   await page.waitFor("document.querySelector('.tb-sample')?.innerText.includes('LIVE')", '没有歌曲信息时角标仍然可见');
-  for (let i = 0; i < 4; i++) for (const type of ['keyDown', 'keyUp']) {
-    await page.send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 8 });
-  }
+  for (let i = 0; i < 4; i++) await pressKey('ArrowLeft', 37, 8);
   await ui.clickInDialog(page, '独立成块', { timeout: 5_000 });
   await ui.clickInDialog(page, '暖黄');
   await ui.click(page, '.tb-font-face button', '粗体', { scope, partial: true });

@@ -16,7 +16,8 @@ import { QuickDial } from './QuickDial';
 const percent = (n: number) => Number((n * 100).toFixed(8));
 
 /** 与完整检查器共用同一选区、可见范围和写入路径。复杂材质和混合值保留原有的确认流程。 */
-export function QuickStylePanel({ store, linked, tab = 'basic' }: {
+export function QuickStylePanel({ textBlock = false, store, linked, tab = 'basic' }: {
+  textBlock?: boolean;
   store: AppearanceStore;
   linked?: LinkedStylePanel | undefined;
   tab?: 'basic' | 'material' | 'effect';
@@ -24,7 +25,7 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
   const { styles, targets } = store.state;
   if (!styles?.selection || !targets[0]) return <Note>正在读取样式…</Note>;
   const { first, local, mixed, mixedModes } = styles.selection;
-  const allowed = linked?.active.properties ?? groupsForTarget(targets[0].kind).flatMap(g => g.properties);
+  const allowed = linked?.active.properties ?? groupsForTarget(textBlock ? 'textBlock' : targets[0].kind).flatMap(g => g.properties);
   const disabled = !store.canPatchStyles;
   const commit = (property: StylePropertyPath, value: unknown) => {
     if (store.hasFreshStyles(styles)) void store.patchStyles([{ property, value }]);

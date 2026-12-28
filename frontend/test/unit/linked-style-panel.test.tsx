@@ -13,7 +13,10 @@ import { OrchestrationStore } from '../../src/editor/orchestration/orchestration
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { SkinContext } from '../../src/editor/theme/SkinProvider';
 import { skinLayout } from '../../src/editor/theme/skin';
-import type { StyleChange } from '../../src/protocol';
+import { buildOrchestration } from '../../src/editor/model/orchestration';
+import { createBlock } from '../../src/editor/text-blocks/draft';
+import { emptySong } from '../support/empty-song';
+import { revision, type StyleChange } from '../../src/protocol';
 import { fakeSession, LINES, resolvedResponse, STYLE } from '../support/appearance';
 
 let host: HTMLDivElement;
@@ -70,14 +73,40 @@ async function mount(style = STYLE, local: StyleChange[] = []) {
       thumbnails={thumbnails} audio={null} returnTrial={null} onReturnTrialDone={vi.fn()}
       onUndo={vi.fn()} onRedo={vi.fn()} onSave={vi.fn()} onEditCopy={vi.fn()} />
   </SkinContext>));
-  return { store, commands };
+  return { store, commands, orchestration };
 }
 
 describe('联动外观面板', () => {
-  it.each(['project', 'branch', 'line', 'token', 'node', 'clip'] as const)('%s 的全部合法属性各出现一次', kind => {
+  it.each(['project', 'branch', 'line', 'token', 'node', 'clip', 'textBlock'] as const)('%s 的全部合法属性各出现一次', kind => {
     const paths = linkedStyleGroups(kind).flatMap(g => g.properties);
     expect(paths.toSorted()).toEqual(groupsForTarget(kind).flatMap(g => g.properties).toSorted());
     expect(new Set(paths).size).toBe(paths.length);
+  });
+
+  it('无来源的根字幕、堆叠内字幕均可选择模板，按单个节点编辑静态样式', async () => {
+    const { store, commands, orchestration } = await mount();
+    const caption = { ...createBlock('corner', 1080), id: 'corner' };
+    const { placement, referenceRect } = caption;
+    const model = buildOrchestration({
+      ...emptySong(), projectSessionId: 's1', projectRevision: revision('0'), protocolVersion: '1', programs: [],
+      nodes: [caption, { id: 'stack', placement, referenceRect,
+        layout: { kind: 'Stack', safeArea: { left: 0, top: 0, right: 1, bottom: 1 }, maxWidthRatio: 1, slotIds: [] } },
+      { ...createBlock('intro', 1080), parentId: 'stack', id: 'title' }],
+    });
+    await act(async () => orchestration.state$.set({ status: 'ready', branchId: 'main', model }));
+    for (const nodeId of ['corner', 'title']) {
+      await act(async () => get('[data-target-key="node:' + nodeId + '"]').click());
+      expect(store.state.targets).toEqual([{ kind: 'node', nodeId, includeDescendants: false }]);
+      expect(get('.template-actions').textContent).toContain('选择模板');
+      expect(keys().map(key => key.textContent)).toEqual(['文字', '填充', '描边', '阴影', '辉光']);
+      expect(quick()).not.toContain('scale');
+      await pick('填充');
+      expect(quick()).toEqual(['unsung.fill', 'opacity']);
+      await pick('文字');
+    }
+    await enter('typography.fontSizePx', '60');
+    expect(commands).toEqual([{ type: 'styles.patch', targets: [{ kind: 'node', nodeId: 'title' }],
+      changes: [{ property: 'typography.fontSizePx', value: 60 }] }]);
   });
 
   it('七个按键互斥联动，切换不写入工程，位置保留在右栏，材质页也能返回基础样式', async () => {

@@ -13,14 +13,15 @@ export interface MaterialSlot {
   label: string;
 }
 
-export function packageMaterialSlots(style: CanonicalStyle) {
+export function packageMaterialSlots(style: CanonicalStyle, textBlock = false) {
   const slots: MaterialSlot[] = [];
   function add(property: MaterialProperty, material: StyleMaterial | undefined, label: string, layer?: number) {
     if (material?.kind === 'package') slots.push({ property, material, label, ...(layer === undefined ? {} : { layer }) });
   }
   add('unsung.fill', style.unsung.fill, '未唱填充');
-  add('sung.fill', style.sung.fill, '已唱填充');
+  if (!textBlock) add('sung.fill', style.sung.fill, '已唱填充');
   style.unsung.strokes.forEach((stroke, layer) => add('unsung.strokes', stroke.material, layer === 0 ? '未唱描边' : `未唱描边第 ${layer + 1} 层`, layer));
+  if (textBlock) return { slots, sungFollows: false };
   const sung = style.sung.strokes;
   if (sung.kind === 'set') sung.value.forEach((stroke, layer) => add('sung.strokes', stroke.material, layer === 0 ? '已唱描边' : `已唱描边第 ${layer + 1} 层`, layer));
   return { slots, sungFollows: sung.kind === 'follow' && style.unsung.strokes.some(stroke => stroke.material.kind === 'package') };

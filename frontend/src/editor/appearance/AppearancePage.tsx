@@ -110,7 +110,10 @@ export function AppearancePage(props: {
   const [tab, setTab] = useState<InspectorTab>('basic');
   const [groupId, setGroupId] = useState('text');
   const inspector = useRef<HTMLDivElement>(null);
-  const kind = view.targets[0]?.kind;
+  const orchestration = useObservable(props.orchestration.state$);
+  const model = orchestration.model;
+  const selected = view.targets[0];
+  const kind = selected?.kind === 'node' && model?.byId.get(selected.nodeId)?.textBlock ? 'textBlock' : selected?.kind;
   const linked = useLinkedQuickPanel('appearance');
   const groups = useMemo(() => linked && kind ? linkedStyleGroups(kind) : [], [linked, kind]);
   // 文本单元没有文字组，临时显示填充，不覆盖切回整句时的选择。
@@ -124,8 +127,6 @@ export function AppearancePage(props: {
     },
   };
   const libraries = useObservable(library.state$);
-  const orchestration = useObservable(props.orchestration.state$);
-  const model = orchestration.model;
   const [loopLine, setLoopLine] = useState(false);
   const [picking, setPicking] = useState(false);
   /** 选择器打开时先选中的模板（从样式库返回时）。 */
@@ -294,7 +295,7 @@ export function AppearancePage(props: {
         label: '外观检查器',
         quickPanel: !view.reselect && view.styles?.selection && !view.styles.evaluationFailures?.length
           && view.styles.status !== 'error' && view.styles.status !== 'limited'
-          ? <QuickStylePanel store={store} linked={panel} tab={tab} /> : null,
+          ? <QuickStylePanel textBlock={kind === 'textBlock'} store={store} linked={panel} tab={tab} /> : null,
         content: (
           <FillPreview value={fill.context}><div ref={inspector} className="appearance-inspector">
             <Inspector
@@ -364,7 +365,7 @@ export function AppearancePage(props: {
         open={picking && !lostTarget}
         initialChoice={pickInitial}
         targetKind={sampleKeyOf(view.targets[0])}
-        nodeScope={view.targets[0]?.kind === 'node' ? view.targets[0].includeDescendants : undefined}
+        nodeScope={kind === 'node' && selected?.kind === 'node' ? selected.includeDescendants : undefined}
         onNodeScope={value => store.setIncludeDescendants(value)}
         countText={targetCountText(view.targets, model)}
         targetPath={describeTargets(view.targets, state.branches, state.linesByBranch, model)}
@@ -428,7 +429,7 @@ function TargetBrowser(props: {
   const [query, setQuery] = useState('');
   const [openBranches, setOpenBranches] = useState<ReadonlySet<string>>(() => new Set([state.branchId]));
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
-  const [openObjects, setOpenObjects] = useState<ReadonlySet<string>>(() => new Set([state.branchId]));
+  const [openObjects, setOpenObjects] = useState<ReadonlySet<string>>(() => new Set([state.branchId, '']));
   const [objectView, setObjectView] = useState<ObjectView>('structure');
   const selected = useMemo(() => new Set(view.targets.map(targetKey)), [view.targets]);
   const assigned = view.applications?.index;
@@ -443,8 +444,8 @@ function TargetBrowser(props: {
       if (only.kind === 'token') setOpenLines((open) => (open.has(only.lineId) ? open : new Set([...open, only.lineId])));
     } else {
       setObjectView(only.kind === 'clip' ? 'clips' : 'structure');
-      const branchId = only.kind === 'clip' ? only.branchId : model && programOfNode(model, only.nodeId)?.branchId;
-      if (branchId) setOpenObjects((open) => (open.has(branchId) ? open : new Set([...open, branchId])));
+      const branchId = only.kind === 'clip' ? only.branchId : (model && programOfNode(model, only.nodeId)?.branchId) ?? '';
+      setOpenObjects((open) => (open.has(branchId) ? open : new Set([...open, branchId])));
     }
     requestAnimationFrame(() => root.current?.querySelector(`[data-target-key="${CSS.escape(targetKey(only))}"]`)?.scrollIntoView({ block: 'nearest' }));
   }, [only, model]);
@@ -570,12 +571,11 @@ function ObjectSections(props: {
 }) {
   const { orchestration, assigned } = props;
   const model = orchestration.model;
-  // 静态文本块在歌曲信息编辑器中套用外观，不接受歌词效果绑定。
-  const sections = useMemo(() => (model ? structureSections(model, props.branches)
-    .filter(s => s.kind !== 'orphans' && s.branchId)
-    .map(section => ({ ...section, rows: section.rows.filter(row => !row.node.textBlock) })) : []), [model, props.branches]);
+  // 独立字幕没有歌词来源。保留完整结构，只在浏览歌词片段时跳过无来源的分节。
+  const structure = useMemo(() => model ? structureSections(model, props.branches) : [], [model, props.branches]);
   if (orchestration.status === 'unsupported') return null;
-  const clipsBy = new Map(sections.map((s) => [s.key, clipsOf(s.program, props.linesByBranch[s.branchId!] ?? [])]));
+  const sections = props.view === 'structure' ? structure : structure.filter(section => section.branchId);
+  const clipsBy = new Map(sections.map(s => [s.key, s.branchId ? clipsOf(s.program, props.linesByBranch[s.branchId] ?? []) : []]));
   const clipCount = [...clipsBy.values()].reduce((n, clips) => n + clips.length, 0);
   const several = sections.length > 1;
   return (
@@ -603,7 +603,7 @@ function ObjectSections(props: {
       ) : (
         <div className="atree" role="tree" aria-label="编排对象">
           {sections.map((section) => {
-            const branchId = section.branchId!;
+            const branchId = section.branchId ?? '';
             const lines = props.linesByBranch[branchId] ?? [];
             const clips = clipsBy.get(section.key) ?? [];
             const open = !several || props.open.has(branchId);
@@ -623,7 +623,7 @@ function ObjectSections(props: {
                 {open &&
                   props.view === 'structure' &&
                   section.rows.map(({ node, depth }) => {
-                    const target: NodeTarget = { kind: 'node', nodeId: node.id, includeDescendants: nodeScopeOf(assigned, node.id) ?? true };
+                    const target: NodeTarget = { kind: 'node', nodeId: node.id, includeDescendants: !node.textBlock && (nodeScopeOf(assigned, node.id) ?? true) };
                     return (
                       <TreeRow
                         key={node.id}
@@ -905,9 +905,10 @@ function Inspector(props: {
             </Button>
           )}
         </div>
-        {direct.length > 0 && first?.kind === 'node' && node && (
+        {direct.length > 0 && first?.kind === 'node' && node && !node.textBlock && (
           <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
         )}
+        {node?.textBlock && <Note>文本块使用未唱样式，支持组效果与包材质。逐字进度、扫字和注音不适用。行内排版在编排页编辑。</Note>}
         {view.lastApplied && props.canUndoApply && (
           <div className="applied-banner" role="status">
             <Icon name="check_circle" />
@@ -923,7 +924,7 @@ function Inspector(props: {
       <Tabs label="外观属性" value={tab} options={tabOptions} onChange={setTab} className="appearance-tabs">
         {page => page === 'basic' ? (
           <div className="appearance-tab-body">
-            <BasicStyleTab client={props.store.client} performers={state.performers} store={props.store} linked={linked}
+            <BasicStyleTab textBlock={!!node?.textBlock} client={props.store.client} performers={state.performers} store={props.store} linked={linked}
               onOpenMaterial={() => setTab('material')} />
             <StyleSources view={view}
               context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
@@ -935,7 +936,7 @@ function Inspector(props: {
           </div>
         ) : page === 'material' ? (
           <div className="appearance-tab-body">
-            <MaterialParamsTab store={props.store} />
+            <MaterialParamsTab textBlock={!!node?.textBlock} store={props.store} />
           </div>
         ) : (
           <div className="appearance-tab-body">

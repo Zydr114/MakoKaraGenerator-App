@@ -48,15 +48,18 @@ export const BASIC_GROUPS = [
   group('position', '位置与整体', ['opacity', 'scale', 'horizontalAlignment', 'verticalCenterRatio'], ['opacity', 'scale']),
 ];
 
-export function groupsForTarget(kind: StyleTarget['kind']): BasicGroup[] {
-  if (kind !== 'token') return BASIC_GROUPS;
-  const allowed = (p: StylePropertyPath) => TOKEN_TEMPLATE_PROPERTIES.includes(p);
+type StylePanelKind = StyleTarget['kind'] | 'textBlock';
+
+export function groupsForTarget(kind: StylePanelKind): BasicGroup[] {
+  if (kind !== 'token' && kind !== 'textBlock') return BASIC_GROUPS;
+  const allowed = (p: StylePropertyPath) => kind === 'token' ? TOKEN_TEMPLATE_PROPERTIES.includes(p)
+    : p.startsWith('typography.') || p.startsWith('unsung.') || p === 'opacity';
   return BASIC_GROUPS.map(g => ({ ...g, properties: g.properties.filter(allowed), summary: g.summary.filter(allowed) }))
     .filter(g => g.properties.length > 0);
 }
 
 /** 联动工作区沿用基础样式的属性权限，位置并入文字，透明度并入填充。 */
-export function linkedStyleGroups(kind: StyleTarget['kind']): BasicGroup[] {
+export function linkedStyleGroups(kind: StylePanelKind): BasicGroup[] {
   const groups = groupsForTarget(kind);
   const overall = groups.find(g => g.id === 'position')!.properties;
   return groups.filter(g => g.id !== 'position').map(g => {
@@ -128,9 +131,9 @@ function groupPaints(style: CanonicalStyle, group: string): SummaryPaint[] {
   }
 }
 
-export function expressionSwatches(group: string, resolved: ProjectResolvedStyleResponse) {
+export function expressionSwatches(group: string, resolved: ProjectResolvedStyleResponse, textBlock = false) {
   const definitions = groupPaints(resolved.definition, group);
-  return groupPaints(resolved.style, group).map(({ label, material, property, layer }) => {
+  return groupPaints(resolved.style, group).filter(p => !textBlock || p.property.startsWith('unsung.')).map(({ label, material, property, layer }) => {
     // 单色色标折叠后，阴影的求值槽从 gradient 变成 color；用效果根路径关联。
     const slot = (p: string) => p.replace(/\.shadow\.(color|gradient)$/, '.shadow');
     const original = definitions.find(p => slot(p.property) === slot(property) && p.layer === layer);

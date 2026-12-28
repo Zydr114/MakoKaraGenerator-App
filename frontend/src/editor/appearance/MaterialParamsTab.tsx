@@ -7,7 +7,7 @@ import { AppearanceParameterFields, useParameterRead } from './AppearanceParamet
 import { materialParameterChange, packageMaterialSlots, type MaterialSlot } from './appearance-parameters';
 import type { AppearanceStore, SelectionStyleState } from './appearance-store';
 
-export function MaterialParamsTab({ store }: { store: AppearanceStore }) {
+export function MaterialParamsTab({ textBlock = false, store }: { textBlock?: boolean; store: AppearanceStore }) {
   const { targets, styles } = store.state;
   if (targets.length !== 1) return <Note className="appearance-pane-note">选中单个目标以调节包材质参数。</Note>;
   if (styles?.status === 'error') return <ReadError error={styles.error} onRetry={() => store.reloadStyles()} />;
@@ -17,7 +17,7 @@ export function MaterialParamsTab({ store }: { store: AppearanceStore }) {
       : <Note className="appearance-pane-note">当前连接无法读取目标的有效样式。</Note>;
   }
   const { resolved } = styles;
-  const { slots, sungFollows } = packageMaterialSlots(resolved.definition);
+  const { slots, sungFollows } = packageMaterialSlots(resolved.definition, textBlock);
   if (!slots.length) return <Note className="appearance-pane-note">当前目标未使用效果包材质。</Note>;
   const dataKey = styles.dataKey ?? styles.key;
   return (

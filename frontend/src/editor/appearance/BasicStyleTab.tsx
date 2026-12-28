@@ -108,9 +108,10 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
   scale: '缩放',
 };
 
-export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial, linked }: {
+export function BasicStyleTab({ textBlock = false, store, client = store.client, performers, onOpenMaterial, linked }: {
   client?: MakoClient;
   performers?: readonly PerformerDto[] | undefined;
+  textBlock?: boolean;
   store: AppearanceStore;
   onOpenMaterial: () => void;
   linked?: LinkedStylePanel | undefined;
@@ -125,7 +126,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   if (styles?.status === 'error') return <ReadError error={styles.error} onRetry={() => store.reloadStyles()} />;
   if (!styles?.selection) return styles?.status === 'loading' ? <ProgressBar label="正在读取目标样式" /> : <Note className="appearance-pane-note">当前连接无法读取完整的目标样式。</Note>;
   const selection = styles.selection;
-  const groups = groupsForTarget(targets[0]!.kind);
+  const groups = groupsForTarget(textBlock ? 'textBlock' : targets[0]!.kind);
   const commonGroups = orderCommonGroups(layout, groups.filter(g => !ADVANCED.has(g.id)));
   const advancedGroups = groups.filter(g => ADVANCED.has(g.id));
   const advancedCount = advancedGroups.reduce((sum, group) => sum + groupSummary(group, selection).count, 0);
@@ -180,7 +181,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   const renderGroup = (g: typeof groups[number]) => {
     const { text, count } = groupSummary(g, selection);
     if (onlyLocal && !count) return null;
-    const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved) : [];
+    const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved, textBlock) : [];
     const expanded = open.includes(g.id);
     return (
       <section className={cls('basic-group', expanded && 'open')} key={g.id}>

@@ -260,7 +260,7 @@ public sealed partial class ProjectSessionRegistry
                     validationResult: result, failureCode: report.Succeeded ? null : "ValidationFailed");
             }
         }
-        finally { work.Dispose(); }
+        finally { work.Release(job); }
     }
 
     private static BackendErrorResponse ValidationFailure(Exception error) => error switch
@@ -369,7 +369,7 @@ public sealed partial class ProjectSessionRegistry
 
     private sealed class ValidationWork(ProjectSnapshot snapshot, string profile, int framesPerOutput, IDisposable? audio,
         BackendTaskScheduler.Reservation reservation, IBackendValidationExecutor executor,
-        BackendPreparedProjectRuntimeInput? runtimeInput = null, IBackendRuntimeValidationExecutor? runtimeExecutor = null) : IDisposable
+        BackendPreparedProjectRuntimeInput? runtimeInput = null, IBackendRuntimeValidationExecutor? runtimeExecutor = null)
     {
         internal ProjectSnapshot? Snapshot = snapshot;
         internal string Profile { get; } = profile;
@@ -381,7 +381,7 @@ public sealed partial class ProjectSessionRegistry
         internal IBackendRuntimeValidationExecutor? RuntimeExecutor { get; } = runtimeExecutor;
         private IDisposable? _audio = audio;
         internal void ReleaseAudio() => Interlocked.Exchange(ref _audio, null)?.Dispose();
-        public void Dispose()
+        internal void Release(BackendJob job)
         {
             try { ReleaseAudio(); }
             finally
@@ -389,7 +389,7 @@ public sealed partial class ProjectSessionRegistry
                 try { Interlocked.Exchange(ref RuntimeInputLease, null)?.Dispose(); }
                 finally
                 {
-                    try { Interlocked.Exchange(ref RuntimeInput, null)?.Dispose(); }
+                    try { job.ReleaseOrDefer(Interlocked.Exchange(ref RuntimeInput, null)); }
                     finally { Snapshot = null; Interlocked.Exchange(ref Reservation, null)?.Dispose(); }
                 }
             }

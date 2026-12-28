@@ -10,6 +10,51 @@ namespace MakoKaraGenerator.Application.Tests;
 public sealed class ProjectWriteLeaseTests
 {
     [Fact]
+    public void 命名写锁重试前关闭探测句柄且最后一个旧句柄关闭后可以取得()
+    {
+        using TemporaryDirectory directory = new();
+        string path = directory.FilePath("reopen.mkgproj");
+        string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
+        string name = "MakoKaraGenerator-project-" + digest;
+        var options = new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false };
+        using var lastHandle = new Mutex(false, name, options, out bool created);
+        Assert.True(created);
+
+        int retries = 0;
+        using var recovered = ProjectWriteLease.AcquireNamedMutex(path, digest, _ =>
+        {
+            retries++;
+            lastHandle.Dispose();
+            // A leaked probe would keep the previous name alive throughout the wait.
+            using var probe = new Mutex(false, name, options, out bool fresh);
+            Assert.True(fresh);
+        });
+        Assert.Equal(1, retries);
+        using var contender = new Mutex(false, name, options, out bool replaced);
+        Assert.False(replaced);
+    }
+
+    [Fact]
+    public void 命名写锁持续占用时有限重试仍拒绝写入且不遗留探测句柄()
+    {
+        using TemporaryDirectory directory = new();
+        string path = directory.FilePath("busy.mkgproj");
+        string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
+        int delayMs = 0;
+        using (ProjectWriteLease.AcquireNamedMutex(path, digest, _ => Assert.Fail("首次取得不应等待")))
+        {
+            Assert.Throws<ProjectWriteLeaseConflictException>(() =>
+                ProjectWriteLease.AcquireNamedMutex(path, digest, ms =>
+                {
+                    delayMs += ms;
+                    Assert.InRange(delayMs, 1, 150);
+                }));
+        }
+        Assert.InRange(delayMs, 1, 150);
+        using var recovered = ProjectWriteLease.AcquireNamedMutex(path, digest, _ => Assert.Fail("释放后不应再等待"));
+    }
+
+    [Fact]
     public void 同一物理目录拒绝重复写者且失败打开保留旧路径租约()
     {
         using TemporaryDirectory directory = new();

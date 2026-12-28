@@ -102,6 +102,104 @@ public sealed class BackendJobArtifactIntegrityTests
         Assert.Equal(validMedia.Length + reportBytes.Length, store.UsedBytes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 清理失败不改写已发布的成片或账本写失败的未知终态(bool failTerminalWrite)
+    {
+        using TemporaryDirectory root = new();
+        ProjectPersistenceOptions options = new() { StateRoot = root.Path };
+        BackendJobLedger ledger = new("host-1", options, TimeProvider.System);
+        BackendJobArtifactStore store = new(root.Path, new());
+        List<string> writes = [], events = [];
+        int mapped = 0;
+        using BackendJob job = new("client", "export", null, DateTimeOffset.UtcNow.AddHours(1),
+            response =>
+            {
+                writes.Add(response.State);
+                if (failTerminalWrite && response.State == "succeeded") throw new IOException("ledger");
+                ledger.Write(response, "client", null, null, null);
+            }, TimeProvider.System, options.JobRetention, new object(), summary => events.Add(summary.State),
+            failureMapper: _ => { mapped++; return new(BackendErrorCode.TaskExecutionFailed, "export"); });
+        byte[] media = [1, 2, 3], reportBytes = "{}"u8.ToArray();
+        job.PersistQueued();
+        job.Start(async current =>
+        {
+            using var reservation = store.TryReserve()!;
+            string path = store.CreateCandidate(reservation, current.Id, "opaqueMp4");
+            await File.WriteAllBytesAsync(path, media);
+            var report = CreateReport("opaqueMp4", media.Length, Convert.ToHexStringLower(SHA256.HashData(media)));
+            await store.PrepareAsync(reservation, current.Id, report, reportBytes, CancellationToken.None);
+            if (!current.EnterCommitting()) throw new InvalidOperationException();
+            current.Finish(null, exportResult: store.Publish(reservation));
+            throw new IOException("post-commit cleanup");
+        });
+        await job.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+
+        JobResponse response = job.Read();
+        string expected = failTerminalWrite ? "unknown" : "succeeded";
+        Assert.Equal(expected, response.State);
+        Assert.Equal(0, mapped);
+        Assert.Equal(["queued", "committing", "succeeded"], writes);
+        Assert.Equal(["queued", "running", "committing", expected], events);
+        Assert.NotNull(response.ExportResult);
+        store.Prune([response.ExportResult.Artifact.ArtifactId]);
+        Assert.Equal(reportBytes, store.ReadReport(job.Id, response.ExportResult));
+        var recovered = Assert.Single(new BackendJobLedger("host-2", options, TimeProvider.System).ReadRecovered()).Job;
+        Assert.Equal(expected, recovered.State);
+        if (!failTerminalWrite) Assert.Equal(response.ExportResult, recovered.ExportResult);
+    }
+
+    [Fact]
+    public async Task 发布前失败只记录一次且后续回调不能重开任务()
+    {
+        List<string> writes = [], events = [];
+        using BackendJob job = new("client", "export", null, DateTimeOffset.UtcNow.AddHours(1),
+            response => writes.Add(response.State), TimeProvider.System, TimeSpan.FromHours(1), new object(),
+            summary => events.Add(summary.State), failureMapper: _ => new(BackendErrorCode.TaskExecutionFailed, "export"));
+        job.PersistQueued();
+        job.Start(_ => throw new IOException("pre-commit"));
+        await job.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+        job.Finish(null, cancelled: true);
+        job.SetState("running", true);
+        Assert.False(job.EnterCommitting());
+        Assert.Equal("failed", job.Read().State);
+        Assert.Equal(BackendErrorCode.TaskExecutionFailed, job.Read().Error!.Code);
+        Assert.Null(job.Read().ExportResult);
+        Assert.Equal(["queued", "failed"], writes);
+        Assert.Equal(["queued", "running", "failed"], events);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 固定输入清理失败仅重试一次且在完成信号前排空(bool permanent)
+    {
+        var resource = new RetryableInput(permanent);
+        List<string> states = [];
+        using BackendJob job = new("client", "validation", null, DateTimeOffset.UtcNow.AddHours(1),
+            _ => { }, TimeProvider.System, TimeSpan.FromHours(1), new object(), summary => states.Add(summary.State));
+        job.Start(current =>
+        {
+            current.Finish(null);
+            current.ReleaseOrDefer(resource);
+            throw new OperationCanceledException();
+        });
+        await job.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, resource.Attempts);
+        Assert.Equal("succeeded", job.Read().State);
+        Assert.Equal(["running", "succeeded"], states);
+    }
+
+    private sealed class RetryableInput(bool permanent) : IDisposable
+    {
+        internal int Attempts { get; private set; }
+        public void Dispose()
+        {
+            if (++Attempts == 1 || permanent) throw new IOException("fixed input cleanup");
+        }
+    }
+
     private static ExportReportDto CreateReport(
         string format,
         long size,

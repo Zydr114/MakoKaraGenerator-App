@@ -1042,7 +1042,7 @@ button.source-row {
 }
 .linked-quick .quick-style {
   box-sizing: border-box;
-  align-items: center;
+  align-items: safe center;
   min-width: 0;
   height: 100%;
   padding: 6px 0;
@@ -1065,8 +1065,26 @@ button.source-row {
 }
 .quick-stroke > .tf { flex: 1; }
 .quick-stroke .quick-dial { flex: none; width: min(35%, 82px); }
-.linked-quick .quick-bank { padding-inline: 8px; min-width: 158px; }
-.linked-quick .quick-bank .quick-property { grid-template-columns: auto minmax(0, 1fr); gap: 6px; }
+.linked-quick .quick-property > .color-input {
+  width: min(100%, 94px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--dial-size, 54px) var(--control-sm);
+  align-items: center;
+  justify-items: center;
+  gap: 4px;
+}
+.linked-quick .quick-property > .color-input .field { display: contents; }
+.linked-quick .quick-property > .color-input .color-picker-trigger {
+  width: calc(var(--dial-size, 54px) - 10px);
+  height: calc(var(--dial-size, 54px) - 10px);
+  margin: 0;
+}
+.linked-quick .quick-property > .color-input input {
+  box-sizing: border-box;
+  width: 100%;
+  text-align: center;
+}
 .linked-style .basic-toolbar { flex-wrap: wrap; gap: 6px; padding: 8px 10px 8px 14px; }
 .linked-style .basic-group-title { padding-inline-start: 9px; }
 .linked-style .basic-fields { padding-top: 12px; }
@@ -1077,11 +1095,12 @@ button.source-row {
 .linked-fallback { width: 110px; }
 @container quick-body (max-width: 580px) {
   .linked-quick { grid-template-columns: 216px minmax(0, 1fr); gap: 5px; padding-inline: 4px; }
-  .linked-quick .quick-bank { padding-inline: 2px; }
-  .linked-quick .quick-bank .field.sm { padding-inline: 3px; gap: 3px; }
 }
 @container quick-body (max-width: 438px) {
-  .linked-quick { min-width: 439px; height: 122px; }
+  .linked-quick { min-width: 388px; grid-template-columns: 198px minmax(0, 1fr); height: 122px; }
+  .linked-quick .quick-property:has(.quick-stroke) { min-width: 176px; }
+  .quick-stroke { padding-inline: 2px; gap: 4px; }
+  .quick-stroke .field.sm { padding-inline: 6px; }
 }
 
 /* 按中栏实际剩余宽度收紧控件。极窄时仅控件区滚动，详细参数开关保持可见。 */

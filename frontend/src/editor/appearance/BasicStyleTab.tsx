@@ -145,7 +145,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
     });
     const position: Path[] = linked && g.id === 'text' ? visible.filter(p => p === 'horizontalAlignment' || p === 'verticalCenterRatio') : [];
     const field = (path: Path) => <PropertyField key={path} path={path} styles={styles} store={store}
-      label={linked && path === 'scale' ? '样式缩放' : undefined} onOpenMaterial={onOpenMaterial} />;
+      scalePercent={!!linked && path === 'scale'} onOpenMaterial={onOpenMaterial} />;
     return (
       <div className={cls('basic-fields', pairSwitches && 'paired-switches')} key={fieldsKey}>
         {visible.filter(p => !position.includes(p)).map(field)}
@@ -241,14 +241,14 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   );
 }
 
-function PropertyField({ path, styles, store, onOpenMaterial, label }: {
-  path: Path; styles: SelectionStyleState; store: AppearanceStore; onOpenMaterial: () => void; label?: string | undefined;
+function PropertyField({ path, styles, store, onOpenMaterial, scalePercent }: {
+  path: Path; styles: SelectionStyleState; store: AppearanceStore; onOpenMaterial: () => void; scalePercent: boolean;
 }) {
   const selection = styles.selection!;
   const scrub = useSkin().layout.inspector?.numberControl === 'scrub';
   const [pkgReplaceOpen, setPkgReplaceOpen] = useState(false);
-  const fullLabel = STYLE_PROPERTY_TEXT[path];
-  const displayLabel = label ?? SHORT_LABEL[path] ?? fullLabel;
+  const fullLabel = scalePercent ? '样式缩放' : STYLE_PROPERTY_TEXT[path];
+  const displayLabel = scalePercent ? fullLabel : SHORT_LABEL[path] ?? fullLabel;
   const pairedGradient = SHADOW_GRADIENT_OF[path];
   const value = selection.leafSamples.has(path) ? selection.leafSamples.get(path) : propertyValue(selection.first, path);
   const gradientValue = pairedGradient
@@ -466,6 +466,11 @@ function PropertyField({ path, styles, store, onOpenMaterial, label }: {
         } : {}),
       };
     }
+    if (scalePercent) return {
+      ctl: <NumberField label={fullLabel} labelPlacement="none" size="sm" suffix="%"
+        value={Number(((v as number) * 100).toFixed(8))} greaterThan={0}
+        onCommit={percent => commit(percent / 100)} disabled={disabled} />,
+    };
     if (path === 'opacity' || path.endsWith('.opacity') || path === 'verticalCenterRatio') {
       if (scrub) return {
         ctl: <NumberField label={fullLabel} labelPlacement="none" size="sm" suffix="%"

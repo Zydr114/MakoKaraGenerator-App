@@ -110,6 +110,7 @@ describe('联动外观面板', () => {
 
   it('样式缩放按百分数输入，文本单元临时回退填充，切回后恢复文字组', async () => {
     const { store, commands } = await mount();
+    expect(host.querySelector<HTMLInputElement>('[data-property="scale"] input')?.value).toBe('100');
     await enter('scale', '123.5');
     expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{ property: 'scale', value: 1.235 }] }]);
     await act(async () => store.setTargets([tokenTarget(LINES[0]!, 'l1-t0')]));

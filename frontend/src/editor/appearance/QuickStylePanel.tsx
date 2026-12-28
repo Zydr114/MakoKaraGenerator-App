@@ -44,10 +44,10 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
           {material.kind === 'gradient' ? '渐变' : material.kind === 'expression' ? '表达式' : '效果包材质'}
         </span>;
   const type = first.typography;
-  const fills = <div className="quick-bank">
+  const fills = <>
     {field('sung.fill', '已唱色', paint('已唱色', first.sung.fill, v => commit('sung.fill', v)))}
     {field('unsung.fill', '未唱色', paint('未唱色', first.unsung.fill, v => commit('unsung.fill', v)))}
-  </div>;
+  </>;
   const weight = field('typography.fontWeight', '字重', <QuickDial label="字重" value={type.fontWeight} min={100} max={900}
     integer travel={[100, 900]} disabled={disabled} onCommit={v => commit('typography.fontWeight', v)} />);
   const ratio = (path: StylePropertyPath, label: string, value: number, max = 100) =>
@@ -137,7 +137,7 @@ export function QuickStylePanel({ store, linked, tab = 'basic' }: {
       {field('typography.letterSpacingPx', '字距', <InspectorNumberField label="字距" labelPlacement="none" size="sm"
         value={type.letterSpacingPx} suffix="px" disabled={disabled} onCommit={v => commit('typography.letterSpacingPx', v)} />)}
     </div>}
-    {fills}
+    <div className="quick-bank">{fills}</div>
     {weight}
     {ratio('opacity', '透明度', first.opacity)}
     {ratio('verticalCenterRatio', '垂直中心', first.verticalCenterRatio)}

@@ -1,0 +1,99 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { micros, PLACEMENT_ANCHORS, type TextBlockEdit } from '../../src/protocol';
+import { createBlock } from '../../src/editor/text-blocks/draft';
+import { LayoutTiming } from '../../src/editor/text-blocks/LayoutTiming';
+import { textFrame } from '../../src/editor/text-blocks/placement';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('文字在父级参考框内的位置', () => {
+  it('横竖画面九宫格使用已有锚点，按真实参考框尺寸定位并同步对齐', () => {
+    for (const [w, h] of [[1920, 1080], [720, 1280]] as const) {
+      const corner = createBlock('corner', h);
+      corner.referenceRect = { widthRatio: .38, heightRatio: .16 };
+      const frame = textFrame(corner, w, h);
+      expect(frame).toMatchObject({ horizontal: 'Start', vertical: 'Start' });
+      const axis = ['Start', 'Center', 'End'] as const;
+      for (const horizontal of axis) for (const vertical of axis) {
+        const moved = frame.snap(horizontal, vertical);
+        expect(PLACEMENT_ANCHORS).toContain(moved.placement.anchor);
+        expect(moved.textBlock.layout).toEqual({ ...corner.textBlock.layout, mainAlign: vertical, crossAlign: horizontal });
+        expect(moved.textBlock.rows).toBe(corner.textBlock.rows);
+        expect(moved.textBlock.timing).toBe(corner.textBlock.timing);
+        const result = textFrame(moved, w, h);
+        expect(result).toMatchObject({ horizontal, vertical });
+        expect(result.cx / w).toBeCloseTo({ Start: .23, Center: .5, End: .77 }[horizontal]);
+        expect(result.cy / h).toBeCloseTo({ Start: .12, Center: .5, End: .88 }[vertical]);
+      }
+    }
+  });
+
+  it('非中心锚点的旋转缩放按外接框贴边，保留原变换', () => {
+    const corner = createBlock('corner', 500);
+    corner.placement = { ...corner.placement, rotationDegrees: 90, scale: .5 };
+    const frame = textFrame(corner, 1000, 500);
+    expect(frame.cx).toBeCloseTo(40 - 17.5);
+    expect(frame.cy).toBeCloseTo(20 + 125);
+    const moved = frame.snap('End', 'Start');
+    expect(moved.placement).toMatchObject({ rotationDegrees: 90, scale: .5 });
+    expect(moved.referenceRect).toBe(corner.referenceRect);
+    const target = textFrame(moved, 1000, 500);
+    expect(target.cx).toBeCloseTo(960 - 17.5);
+    expect(target.cy).toBeCloseTo(20 + 125);
+  });
+});
+
+describe('位置与显示时间', () => {
+  let host: HTMLElement;
+  let root: Root;
+  beforeEach(() => {
+    host = document.body.appendChild(document.createElement('div'));
+    root = createRoot(host);
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+  async function render(block: TextBlockEdit, stacked = false) {
+    const onChange = vi.fn<(next: TextBlockEdit) => void>();
+    await act(async () => root.render(<LayoutTiming block={block} canvasWidth={720} canvasHeight={1280}
+      stacked={stacked} timingDefaults={undefined} previewUsesAudio onChange={onChange} />));
+    return onChange;
+  }
+  it('自定位置打开时不吸附。一次点选改变位置与对齐，重新点选可恢复框内对齐', async () => {
+    const block = createBlock('corner', 1280);
+    block.placement.x = .23;
+    const change = await render(block);
+    expect(host.querySelector('.tb-position [aria-pressed=true]')).toBeNull();
+    expect(host.querySelector('.tb-position svg')?.getAttribute('viewBox')).toBe('0 0 720 1280');
+    const right = () => host.querySelector<HTMLButtonElement>('.tb-position [aria-label="右上角"]')!;
+    await act(async () => right().click());
+    expect(change).toHaveBeenCalledTimes(1);
+    const moved = change.mock.calls[0]![0];
+    expect(moved.textBlock.layout).toMatchObject({ mainAlign: 'Start', crossAlign: 'End' });
+    const again = await render({ ...moved, textBlock: block.textBlock });
+    expect(right().getAttribute('aria-pressed')).toBe('true');
+    await act(async () => right().click());
+    expect(again).toHaveBeenCalledWith(moved);
+  });
+  it('堆叠内不展示自由位置，修改时间保留位置、父级、文字和布局', async () => {
+    const block = { ...createBlock('blank', 1280), parentId: 'group' };
+    const change = await render(block, true);
+    expect(host.querySelector('.tb-position')).toBeNull();
+    expect(host.textContent).toContain('上级堆叠容器');
+    expect(host.textContent).toContain('暂按音频时长预览');
+    const input = host.querySelectorAll<HTMLInputElement>('[aria-label="显示时间"] input')[2]!;
+    await act(async () => input.focus());
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '-0.125');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => input.blur());
+    expect(change).toHaveBeenCalledWith({ ...block, textBlock: {
+      ...block.textBlock, timing: { ...block.textBlock.timing, startOffsetUs: micros(-125000) },
+    } });
+  });
+});

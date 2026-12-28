@@ -1,0 +1,12 @@
+.tb-position svg {
+  border-radius: var(--radius-compact);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--outline-variant);
+  fill: var(--primary);
+}
+.tb-position-frame {
+  fill: var(--primary-container);
+  stroke: var(--primary);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}

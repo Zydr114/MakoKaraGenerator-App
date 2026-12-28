@@ -1,7 +1,7 @@
 // 编辑器桌面冒烟（W1 设计 §6）：用隔离的 Electron 走一遍编辑器主链路。
 // 新建（上传生成的 WAV＋LRC）→ 选元素改时间（逐字预览跟随）→ 撤销／重做 → 播放中按 J 打点 → 微调／清除
 // → 整行平移、定位 → 时间轴波形读自后端（G11）、拖动边界（相邻元素单边移动）→ 注音、正文、行插入／复制／批量删除
-// → 文本单元重切本行、合并、拆开、整来源重切 → 来源管理与翻译关联 → 粘贴追加、导入文件与导入报告
+// → 行内切分、合并、拆开、整来源重切 → 来源管理与翻译关联 → 粘贴追加、导入文件与导入报告
 // → 工程设置（画布、帧率、背景色、输出时长、音频分析）
 // → 保存 .mkgproj → 刷新后从“正在编辑”接回 → 关闭 → 从最近工程重开并核对时间。
 //
@@ -126,7 +126,7 @@ async function editLine(page, number, text) {
   await ui.click(page, '[role=radio]', '打轴', { scope: '.lyrics-toolbar' });
 }
 
-/** 顶栏的撤销、重做（工程设置面板、提示条里也有“撤销”）。 */
+/** 顶栏的撤销、重做（工程设置弹窗、提示条里也有“撤销”）。 */
 const undo = (page) => ui.click(page, 'button', '撤销', { scope: '.app-bar' });
 const redo = (page) => ui.click(page, 'button', '重做', { scope: '.app-bar' });
 
@@ -421,23 +421,27 @@ try {
 
   // 6c. 文本单元结构（S3c）：第 3 行「Hello karaoke」
   await selectRow(page, 3, 'Hello karaoke');
-  await ui.click(page, 'button', '切分与注音');
-  await ui.click(page, '.pp-dialog summary', '高级选项', { partial: true });
-  await ui.click(page, 'button', '重切第 3 句…');
-  await ui.waitDialog(page, '按规则重切 · 主歌词 · 第 3 句');
-  await page.waitFor(uiJs(`return __ui.find('textbox', '切分', false, '@dialog')?.value === 'Hello| |karaoke';`), '重切对话框带出当前切分', 10_000);
-  await ui.fill(page, '切分', 'Hel|lo |karaoke', { scope: '@dialog' });
-  await page.waitFor(`document.querySelectorAll('[role=dialog] .resplit-chip').length === 3`, '切分预览 3 段');
-  await ui.clickInDialog(page, '重切第 3 句');
-  await page.waitFor(`!${dialogOpen} && ${chipTexts}.length === 3 && ${toastHas('已重切第 3 句')}`, '重切本行完成', 10_000);
-  check(true, `按规则重切本行：用“|”切成 3 段（${(await page.eval(chipTexts)).join('|')}），对话框预览切分结果`);
-
-  await selectToken(page, 'Hel');
-  before = await revision();
   await ui.click(page, '[role=radio]', '编辑', { scope: '.lyrics-toolbar' });
+  const groups = (parts) => `JSON.stringify(${chipTexts}) === ${JSON.stringify(JSON.stringify(parts))}`;
+  const originalGroups = groups(['Hello', ' ', 'karaoke']);
+  const newGroups = groups(['Hel', 'lo ', 'karaoke']);
+  await page.waitFor(`${originalGroups} && !!${currentStage}?.querySelector('[data-cut="5"][aria-pressed=true]')`, '行内显示现有切点');
+  before = await revision();
+  await ui.click(page, '.cut-gap[data-cut="5"]', null);
+  await ui.click(page, '.cut-gap[data-cut="3"]', null);
+  await page.waitFor(`${atRevision(before)} && ${originalGroups} && !!document.querySelector('.cut-apply')`, '草稿不写工程');
+  await ui.click(page, 'button', '应用', { scope: '.cut-actions' });
+  await page.waitFor(`${atRevision(before + 1)} && ${newGroups} && !document.querySelector('.cut-actions')`, '按字缝切分完成', 10_000);
+  await undo(page);
+  await page.waitFor(`${atRevision(before + 2)} && ${originalGroups}`, '一次撤销恢复原分组', 10_000);
+  await redo(page);
+  await page.waitFor(`${atRevision(before + 3)} && ${newGroups}`, '重做恢复新分组', 10_000);
+  check(true, '编辑页直接取消和增加切点，段数相同也能应用，一次撤销恢复原分组');
+
+  before = await revision();
   const [first, second] = await page.eval(`[...${currentStage}.querySelectorAll('.st-base')].slice(0, 2).map(el => {
-    const rect = el.getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const rect = el.querySelector('.cut-unit').getBoundingClientRect();
+    return { x: rect.left + 3, y: rect.top + rect.height / 2 };
   })`);
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...first, button: 'left', buttons: 1, clickCount: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...second, button: 'left', buttons: 1 });
@@ -649,7 +653,7 @@ try {
   check((await branchNames(page)).length === 2, '四次添加歌词各一条历史，逐步撤销后新来源消失，回到主歌词');
 
   // 6f. 工程设置：画布、帧率、背景色、输出时长、音频分析各一条历史；输出时长“未确定”有明确显示；逐步撤销
-  // 面板是模态的：下拉框显示的是选项文字，撤销用面板标题栏里的按钮
+  // 下拉框显示的是选项文字，撤销用弹窗标题栏里的按钮
   const settingsOpen = `!!document.querySelector('.project-settings:not([data-exiting])')`;
   const inSettings = { scope: '.project-settings' };
   const selectShown = (label) => uiJs(`return __ui.find('select', ${JSON.stringify(label)}, false, '.project-settings')?.textContent.trim();`);
@@ -658,7 +662,7 @@ try {
   const analysisText = `(document.querySelector('.project-settings .analysis-status')?.textContent ?? '')`;
   before = await revision();
   await ui.click(page, 'button', '工程设置');
-  await page.waitFor(settingsOpen, '工程设置面板打开');
+  await page.waitFor(settingsOpen, '工程设置弹窗打开');
   await page.waitFor(`${selectShown('尺寸')} === '1920 × 1080' && ${selectShown('帧率')} === '30 fps'`, '显示当前画布与帧率', 10_000);
   const initialDuration = await page.eval(durationText);
   check(initialDuration === '未确定' && (await page.eval(`!!document.querySelector('.duration-value.undetermined')`)), '新工程的输出时长显示“未确定”，并提示导出前必须确定');
@@ -669,7 +673,7 @@ try {
   await ui.fill(page, '底色', '#102030', { ...inSettings, enter: true });
   await page.waitFor(`${atRevision(before + 3)} && ${colorShown} === '#102030' && document.querySelector('.project-settings .color-picker-trigger')?.style.getPropertyValue('--picker-color').trim() === '#102030'`, '改背景色', 10_000);
   const noticeText = await page.eval(`document.querySelector('.status-bar .notice')?.textContent ?? ''`);
-  check(!noticeText.includes('没有变化'), `画布尺寸、帧率、背景色各一条历史（composition.setCanvasSize／setFrameRate／setBackgroundColor），面板显示新值，没有重复发出的空命令（提示：${noticeText || '无'}）`);
+  check(!noticeText.includes('没有变化'), `画布尺寸、帧率、背景色各一条历史（composition.setCanvasSize／setFrameRate／setBackgroundColor），弹窗显示新值，没有重复发出的空命令（提示：${noticeText || '无'}）`);
   await ui.click(page, 'button', '按音频时长', inSettings);
   await page.waitFor(`${atRevision(before + 4)} && ${durationText} === '0:12.000'`, '按音频时长', 10_000);
   await ui.fill(page, '自定义时长', '10.5', { ...inSettings, enter: true });
@@ -692,7 +696,7 @@ try {
     '撤销后设置回到原值',
     10_000,
   );
-  check(true, '清除音频分析；八步设置在面板里逐步撤销后，画布、帧率、背景色、输出时长和音频分析都回到原值');
+  check(true, '清除音频分析；八步设置在弹窗里逐步撤销后，画布、帧率、背景色、输出时长和音频分析都回到原值');
   await ui.click(page, 'button', '关闭工程设置');
   await page.waitFor(`!document.querySelector('.project-settings')`, '关闭工程设置');
 

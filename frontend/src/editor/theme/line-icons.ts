@@ -131,6 +131,7 @@ export const linePaths = {
   splitscreen: 'M3 4h18v6H3ZM3 14h18v6H3Z',
   // 歌词与编排
   translate: 'M2 6h13M8 3v3m4 0q-1 8-9 12M5 9q1 4 6 7M12 21l5-11 5 11M14 18h6',
+  content_cut: 'M9 6a3 3 0 1 1-6 0a3 3 0 1 1 6 0M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0M8 8L21 21M8 16L21 3',
   call_split: 'M12 21v-4Q12 12 4 4M4 9V4h5M12 17q0-5 8-13M15 4h5v5',
   merge: 'M4 20q8-4 8-10V3M20 20q-8-4-8-10M7 8l5-5 5 5',
   playlist_add: 'M3 5h15M3 11h9M3 17h6M17 12v9m-4-4.5h8',

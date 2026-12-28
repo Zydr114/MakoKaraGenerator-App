@@ -213,10 +213,6 @@
 .sset > .seg {
   align-self: flex-start;
 }
-/* 面板里的键值列表放在一块浅底上 */
-.sheet .dl {
-  padding: 10px 14px;
-}
 .sintro {
   margin: 0;
   padding: 0 24px 10px;

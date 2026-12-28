@@ -1,9 +1,11 @@
-/* 工程设置面板（界面改版批 3，稿件 #project-settings）。分组、键值列表和按钮排的通用样式在 overlays.css。 */
+/* 工程设置弹窗。 */
 
-/* 面板顶部的一句说明，紧贴标题 */
-.settings-intro {
+.project-settings .ddesc {
   font-size: var(--fs-sm);
-  color: var(--on-surface-variant);
+}
+.settings-facts {
+  border-radius: var(--radius-panel);
+  background: var(--dialog-field);
 }
 
 /* 从导出页的修复入口打开时短暂高亮那一组 */

@@ -389,7 +389,7 @@ const QUALITY_LABEL={'720p24':'720p · 24 fps','1440p30':'1440p · 30 fps'};
 async function setQuality(page,name) {
   await ui.choose(page,'GPU 预览规格',QUALITY_LABEL[name]);
 }
-/** 工程设置里经「选择图片或视频…」上传背景图片（只读取该文件），等缩略图出现后关闭面板；在计时与 SDK2 内容之前。 */
+/** 工程设置里经「选择图片或视频…」上传背景图片（只读取该文件），等缩略图出现后关闭弹窗；在计时与 SDK2 内容之前。 */
 async function setBackgroundImage(page,path) {
   const bytes=await readFile(path);
   await ui.click(page,'button','工程设置',{scope:'.app-bar'});

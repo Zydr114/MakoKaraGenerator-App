@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AnalysisCapabilities, AnalysisProgress, ProjectCommand, ProjectResource, ProjectSessionSummary, ProjectSettings } from '../../protocol';
 import { client } from '../connection';
 import {
@@ -32,7 +32,7 @@ import { formatTime, parseTime, toMicros } from '../model/time';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 import { replaceAudio, uploadMedia, uploadedName } from '../session/project-media';
 import { Button, IconButton } from '../ui/Button';
-import { Sheet } from '../ui/Dialog';
+import { Dialog } from '../ui/Dialog';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
 import { ColorField, CommitField, FileButton, Select } from '../ui/fields';
@@ -43,55 +43,64 @@ import { useProjectResources, useResourceObjectUrl } from './project-resources';
 import '../theme/settings.css';
 
 /**
- * 工程设置（整体设计 §5.6、W5 设计 §2.5，稿件 #project-settings）：右侧面板，分工程、画布、背景、音频、输出时长五组。
- * 每次修改立即发送，一条历史，可以撤销；值以后端为准，刷新后显示。媒体的大小和状态取自资源清单（面板打开时按修订读）。
+ * 工程设置弹窗。修改立即生效，每次修改可单独撤销。媒体的大小和状态按工程修订读取。
  */
-export function SettingsDrawer(props: { session: EditorSession; open: boolean; focus?: SettingsGroup | undefined; onClose: () => void }) {
+export function ProjectSettingsDialog(props: { session: EditorSession; open: boolean; focus?: SettingsGroup | undefined; onClose: () => void }) {
   const { session } = props;
   const state = useObservable(session.state$);
   const settings = state.settings;
   const { resources } = useProjectResources(session, props.open);
 
   return (
-    <Sheet
+    <Dialog
       open={props.open}
       onClose={props.onClose}
       title="工程设置"
-      closeLabel="关闭工程设置"
+      description={state.summary.isReadOnly ? '工程以只读方式打开，不能修改设置。' : '修改立即生效，每次修改都可以单独撤销。'}
       className="project-settings"
-      headerActions={
-        // 面板是模态的，顶栏的撤销重做被挡住；在这里也放一组，改完可以直接撤销。
-        <>
+      headerExtra={
+        <div className="btnrow">
           <IconButton icon="undo" label="撤销" isDisabled={!state.summary.canUndo} onPress={() => void session.undo()} />
           <IconButton icon="redo" label="重做" isDisabled={!state.summary.canRedo} onPress={() => void session.redo()} />
-        </>
+          <span className="vsep" />
+          <IconButton icon="close" label="关闭工程设置" onPress={props.onClose} />
+        </div>
       }
     >
-      <FocusGroup focus={props.open ? props.focus : undefined} />
-      <p className="settings-intro">{state.summary.isReadOnly ? '工程以只读方式打开，不能修改设置。' : '每次修改立即生效，记一条历史，可以撤销。'}</p>
-      <ProjectGroup session={session} summary={state.summary} />
-      {settings ? (
-        <>
-          <CanvasGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
-          <BackgroundGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} resources={resources} />
-          <AudioGroup session={session} state={state} settings={settings} open={props.open} resources={resources} />
-          <DurationGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
-        </>
-      ) : (
-        <p className="settings-intro">后端没有提供工程设置的读取。</p>
-      )}
-    </Sheet>
+      <SettingsGroups focus={props.focus}>
+        <div className="settings-column">
+          <ProjectGroup session={session} summary={state.summary} />
+          {settings && <CanvasGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />}
+          {settings && <BackgroundGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} resources={resources} />}
+        </div>
+        {settings ? (
+          <div className="settings-column">
+            <AudioGroup session={session} state={state} settings={settings} open={props.open} resources={resources} />
+            <DurationGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
+          </div>
+        ) : (
+          <p className="hint muted">后端没有提供工程设置的读取。</p>
+        )}
+      </SettingsGroups>
+    </Dialog>
   );
 }
 
-/** 从导出页的修复入口打开时，滚到那一组并短暂高亮。放在面板内容里，面板打开、内容挂上之后才找得到那一组。 */
-function FocusGroup(props: { focus: SettingsGroup | undefined }) {
-  const ref = useRef<HTMLSpanElement>(null);
+/** 从导出页打开时，在弹窗内容挂载后滚到相应分组并短暂高亮。 */
+function SettingsGroups(props: { focus: SettingsGroup | undefined; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // 撤销或重做到最后一步会禁用当前按钮，避免焦点落到页面后 Esc 和 Tab 失效。
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) {
+      ref.current?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+    }
+  });
+
   useEffect(() => {
     if (!props.focus) return;
-    const group = ref.current?.parentElement?.querySelector<HTMLElement>(`[data-group="${props.focus}"]`);
+    const group = ref.current?.querySelector<HTMLElement>(`[data-group="${props.focus}"]`);
     if (!group) return;
-    group.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    group.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     group.classList.add('settings-group-focus');
     const timer = window.setTimeout(() => group.classList.remove('settings-group-focus'), 1600);
     return () => {
@@ -99,7 +108,7 @@ function FocusGroup(props: { focus: SettingsGroup | undefined }) {
       group.classList.remove('settings-group-focus');
     };
   }, [props.focus]);
-  return <span ref={ref} hidden />;
+  return <div className="settings-groups" ref={ref}>{props.children}</div>;
 }
 
 /** 一组设置：主色小标题，aria-label 和 data-group 供导出页的修复入口与冒烟脚本定位。 */

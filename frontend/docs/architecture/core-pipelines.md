@@ -95,6 +95,6 @@ flowchart TB
 
 ### 5.2 多音轨硬件加速视频导出（`editor/export/`）
 
-- `ExportPage` + `ExportStore` 在导出前读取工程摘要、设置与 `export-readiness.ts` 预检项（画布尺寸、帧率、歌词时间、输出时长、音频/背景资源），并提供快捷跳转至 `SettingsDrawer` 修复；
+- `ExportPage` + `ExportStore` 在导出前读取工程摘要、设置与 `export-readiness.ts` 预检项（画布尺寸、帧率、歌词时间、输出时长、音频/背景资源），可从「去设置」打开 `ProjectSettingsDialog` 并高亮对应分组；
 - `AudioMatrixGroup` + `audio-matrix-model.ts` 管理 `4 配方 × 半音升降调` 矩阵、和声/导唱混音比例及 MDX-Net 模型下载状态，提交前调用 `POST /api/v1/audio-export-plan` 预览音轨规划；
 - 发起导出后，通过 `JobWatcher` 订阅 SSE 进度与抽帧缩略图（`GET /api/v1/jobs/{id}/export-preview`），实时渲染 FPS 趋势、预计剩余时间、硬件编码器与 CPU/GPU 占用仪表盘；桌面端支持单次视频渲染输出多音轨单文件或多视频到指定目录。

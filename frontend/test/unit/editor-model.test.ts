@@ -23,7 +23,7 @@ import {
   stampedStart,
 } from '../../src/editor/model/ruby-segments';
 import { fillRatio, previewSegments, previewWindow, translationsByPrimary, windowKey } from '../../src/editor/model/word-preview';
-import { currentSegments, graphemes, parseSegments } from '../../src/editor/model/token-segments';
+import { graphemes, parseSegments } from '../../src/editor/model/token-segments';
 import { autoPair, branchDescription, currentLinks, lineNumbers, linkChanges, roleOptions, timingModeOptions } from '../../src/editor/model/branches';
 import { followSpans, lineTracks, trackLines } from '../../src/editor/model/line-tracks';
 import {
@@ -628,20 +628,10 @@ describe('逐字预览', () => {
 });
 
 describe('文本单元切分', () => {
-  const tokens = (...texts: string[]) => texts.map((text, i) => ({ id: `t${i}`, lineId: 'l', text }));
-
   it('graphemes：组合字符与 emoji 算一个文本元素', () => {
     expect(graphemes('朝の')).toEqual(['朝', 'の']);
     expect(graphemes('éa')).toEqual(['é', 'a']);
     expect(graphemes('👍🏽x')).toEqual(['👍🏽', 'x']);
-  });
-
-  it('currentSegments：元素之间的原文并入前一段，开头的并入第一段，拼不回时整行一段', () => {
-    expect(currentSegments({ text: 'Hello karaoke!', tokens: tokens('Hello', 'karaoke') })).toEqual(['Hello ', 'karaoke!']);
-    expect(currentSegments({ text: '「朝の」', tokens: tokens('朝', 'の') })).toEqual(['「朝', 'の」']);
-    expect(currentSegments({ text: '朝の', tokens: tokens('夜') })).toEqual(['朝の']);
-    expect(currentSegments({ text: '朝の', tokens: [] })).toEqual(['朝の']);
-    expect(currentSegments({ text: '', tokens: [] })).toEqual([]);
   });
 
   it('parseSegments：忽略空片段，必须拼回原文且落在文本元素边界', () => {

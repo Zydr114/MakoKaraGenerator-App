@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LyricBeatTarget, ProjectEditCommand, Revision } from '../../protocol';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import type { AudioController } from '../audio/audio-controller';
@@ -7,6 +7,7 @@ import { Transport } from '../audio/Transport';
 import { clearTiming } from '../lyrics/clear-timing';
 import { DictionaryManagerDialog } from '../lyrics/DictionaryManagerDialog';
 import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
+import { useLineSplit, type LineSplit } from '../lyrics/useLineSplit';
 import { useLineActions } from '../lyrics/line-actions';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { firstIncompleteTarget, RepairBar, type RepairTask } from '../export/RepairBar';
@@ -127,6 +128,7 @@ export function Workspace(props: {
   audio: AudioController | null;
   appearance: AppearanceStore | null;
   orchestration: OrchestrationStore | null;
+  splitGuard?: React.RefObject<LineSplit['requestSwitch'] | null>;
   onOpen: (page: 'appearance' | 'orchestration') => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -208,7 +210,15 @@ export function Workspace(props: {
     stableSummaryDocRef.current = docState;
     return docState;
   }, [docState]);
-  const { actions, dialogs } = useLineActions(session);
+  const split = useLineSplit(session);
+  const { requestSwitch } = split;
+  const splitting = !!split.draft;
+  useLayoutEffect(() => {
+    const guard = props.splitGuard;
+    if (!guard || !splitting) return;
+    guard.current = requestSwitch;
+    return () => { guard.current = null; };
+  }, [props.splitGuard, requestSwitch, splitting]);
 
   const [adding, setAdding] = useState<AddLyricsMode>(null);
   const [mode, setMode] = useState<LyricsWorkMode>('timing');
@@ -361,7 +371,7 @@ export function Workspace(props: {
     return () => { unsubscribe(); recorder.reset(); };
   }, [session, recorder]);
 
-  const handleModeChange = useCallback(
+  const changeMode = useCallback(
     (next: LyricsWorkMode) => {
       if (next !== 'quickEdit') setPrevNonQuickMode(next);
       setMode(next);
@@ -379,6 +389,25 @@ export function Workspace(props: {
     },
     [clearOpenBeat, session],
   );
+
+  const handleModeChange = useCallback((next: LyricsWorkMode) => requestSwitch(() => changeMode(next)), [changeMode, requestSwitch]);
+  const quickDirty = useRef(false);
+  const rememberQuickDirty = useCallback((dirty: boolean) => { quickDirty.current = dirty; }, []);
+  const openCuts = useCallback((line: EditorLine) => {
+    if (openBeat || recovering) return toast('请先收尾当前拍，再切分歌词。');
+    if (quickDirty.current || inlineEditingLineId) return toast('请先应用或取消正在编辑的正文。');
+    requestSwitch(() => {
+      if (session.state.branchId !== line.branchId || !session.state.lines.some(l => l.id === line.id)) return;
+      session.select({ lineId: line.id });
+      changeMode('edit');
+      setEditTokens(null);
+      requestAnimationFrame(() => {
+        const row = stageRootRef.current?.querySelector<HTMLElement>('.stage-line.has-cuts');
+        if (row?.dataset.stageLine === line.id) row.querySelector<HTMLButtonElement>('[data-cut]')?.focus();
+      });
+    });
+  }, [session, openBeat, recovering, inlineEditingLineId, requestSwitch, changeMode]);
+  const { actions, dialogs } = useLineActions(session, openCuts);
 
   const handleModePointerPress = useCallback((next: LyricsWorkMode, target: Element) => {
     if (next === 'quickEdit') return;
@@ -491,6 +520,7 @@ export function Workspace(props: {
     if (ids.size > 1) session.shareLineRange([...ids], session.state.selection?.lineId);
     else if (session.navigationRange) session.shareLineRange([]);
   }, [mode, session]);
+  const requestMarks = useCallback((ids: ReadonlySet<string>) => requestSwitch(() => markLines(ids)), [markLines, requestSwitch]);
   const editTokenSelectionId = mode === 'edit' ? state.selection?.tokenId : undefined;
   const performerScopes = useMemo(() => {
     const scopes: PerformerScope[] = [];
@@ -932,6 +962,7 @@ export function Workspace(props: {
 
   // Mode M1 global keyboard state machine.
   useLyricsKeymap({
+    split,
     clearRange: () => markLines(new Set()),
     marked,
     editTokens,
@@ -954,6 +985,7 @@ export function Workspace(props: {
 
   // 在按下指针时保留画布对应的歌词快照。新时间到达后，共用边界可能已属于另一个字。
   const validateTimeDrag = useCallback(() => {
+    if (splitting) return false;
     const current = session.state;
     if (session.isDisposed || current.summary.isReadOnly) return false;
     if (current.refreshFailed || current.syncing || current.pendingCommands ||
@@ -962,7 +994,7 @@ export function Workspace(props: {
       return false;
     }
     return true;
-  }, [session, state.branchId, state.linesByBranch]);
+  }, [session, state.branchId, state.linesByBranch, splitting]);
 
   // Timeline callbacks.
   const commitTokens = useCallback(
@@ -1057,28 +1089,28 @@ export function Workspace(props: {
   );
 
   const openBranch = useCallback(
-    (branchId: string) => {
+    (branchId: string) => requestSwitch(() => {
       session.selectBranch(branchId);
-    },
-    [session],
+    }),
+    [requestSwitch, session],
   );
 
   const openBranchLine = useCallback(
-    (branchId: string, lineId: string) => {
+    (branchId: string, lineId: string) => requestSwitch(() => {
       session.selectBranch(branchId);
       session.select({ lineId });
-    },
-    [session],
+    }),
+    [requestSwitch, session],
   );
 
   const select = useCallback(
-    (selection: Selection) => {
+    (selection: Selection) => requestSwitch(() => {
       clearOpenBeat();
       setFinishedId(null);
       const line = session.state.lines.find(l => l.id === selection.lineId);
       session.select(mode === 'timing' && line ? timingSelection(line, selection) : selection);
-    },
-    [session, clearOpenBeat, mode],
+    }),
+    [requestSwitch, session, clearOpenBeat, mode],
   );
 
   const startRepair = useCallback(() => {
@@ -1161,7 +1193,7 @@ export function Workspace(props: {
   }, [handleClearLineTiming]);
   const handleStageClearLineTiming = useCallback((line: EditorLine) => void handleClearLineTiming(line, false), [handleClearLineTiming]);
   const handleTimelineSelect = useCallback(
-    (selection: Selection, { additive }: { additive: boolean }) => {
+    (selection: Selection, { additive }: { additive: boolean }) => requestSwitch(() => {
       if (additive) {
         const curMarked = markedRef.current;
         const curSel = session.state.selection;
@@ -1175,8 +1207,8 @@ export function Workspace(props: {
         setEditTokens((prev) => (prev ? null : prev));
         select(selection);
       }
-    },
-    [session, markLines, select],
+    }),
+    [session, markLines, select, requestSwitch],
   );
   const loopAvailable = !!selectedLine && isTimed(selectedLine);
   const transportNode = useMemo(
@@ -1224,7 +1256,7 @@ export function Workspace(props: {
               stageRootRef.current?.querySelector<HTMLInputElement>('.sf-timing .tb-time input')?.focus();
             });
           }}
-          onEditText={lineId => { handleModeChange('edit'); setInlineEditingLineId(lineId); }} />
+          onEditText={lineId => requestSwitch(() => { changeMode('edit'); setInlineEditingLineId(lineId); })} />
       )}
       stage="center"
       left={{
@@ -1238,7 +1270,8 @@ export function Workspace(props: {
               !lineTiming.openId && !lineTiming.recoveringId ? props.estimateReview : undefined}
             adding={adding} setAdding={setAdding}
             marked={marked}
-            setMarked={markLines}
+            setMarked={requestMarks}
+            requestSwitch={requestSwitch}
             performerMarkers={performerMarkers}
             openPerformers={setPerformerEntry}
             library={props.library}
@@ -1280,7 +1313,7 @@ export function Workspace(props: {
             prefs={prefs}
             onUpdatePrefs={handleUpdatePrefs}
             unannotatedSpots={activeUnannotatedSpots}
-            onJumpNextUnannotated={handleJumpNextUnannotated}
+            onJumpNextUnannotated={splitting ? () => requestSwitch(handleJumpNextUnannotated) : handleJumpNextUnannotated}
             onDismissUnannotated={handleDismissUnannotated}
             onOpenDictManager={handleOpenDictManager}
             onResplitLine={handleResplitLine}
@@ -1295,9 +1328,10 @@ export function Workspace(props: {
           />
 
           {mode === 'edit' && session.supports('project-sessions.performers.read') &&
-            <PerformerStrip session={session} state={docState} scopes={performerScopes} />}
+            <PerformerStrip session={session} state={docState} scopes={performerScopes} disabled={splitting} />}
           {mode === 'quickEdit' ? (
             <FullTextQuickEdit
+              onDirty={rememberQuickDirty}
               session={session}
               branchId={state.branchId}
               lines={state.lines}
@@ -1307,6 +1341,7 @@ export function Workspace(props: {
             />
           ) : (
             <LyricsStageCanvas
+              {...(mode === 'edit' ? { split } : {})}
               timing={lineTiming}
               finishedId={finishedId}
               onAddLyrics={setAdding}
@@ -1451,6 +1486,7 @@ function strikeKeyId(event: Pick<KeyboardEvent, 'code' | 'key'>): string {
 }
 
 export function useLyricsKeymap(options: {
+  split?: LineSplit;
   clearRange: () => void;
   marked: ReadonlySet<string>;
   editTokens: EditTokenSelection | null;
@@ -1481,7 +1517,7 @@ export function useLyricsKeymap(options: {
   useEffect(() => {
     const overlays = watchShortcutOverlays(document);
     const controlOwnsKey = (event: KeyboardEvent) => isEditing(event) || overlays.active() ||
-      event.composedPath().some(node => node instanceof HTMLElement && (node instanceof HTMLInputElement ||
+      event.composedPath().some(node => node instanceof HTMLElement && (node.matches('[data-cut], [data-split-controls]') || node instanceof HTMLInputElement ||
         ['slider', 'switch', 'checkbox', 'radio'].includes(node.getAttribute('role') ?? '')));
 
     const onPlayback = (event: KeyboardEvent) => {
@@ -1500,7 +1536,7 @@ export function useLyricsKeymap(options: {
       if (event.defaultPrevented || controlOwnsKey(event)) return;
       const { session, mode, prefs, performerScopes } = latest.current;
       const intent = resolveTimingKeyAction(event, mode, prefs.keymapOverrides);
-      if (intent?.kind !== 'assignPerformer' || session.state.summary.isReadOnly || !session.supportsCommand('lyrics.setPerformers')) return;
+      if (latest.current.split?.draft || intent?.kind !== 'assignPerformer' || session.state.summary.isReadOnly || !session.supportsCommand('lyrics.setPerformers')) return;
       const scope = performerScopes[0];
       if (!scope || scope.value === 'branch' || session.state.pendingCommands || session.state.syncing) return;
       const person = session.state.performers[intent.digit - 1];
@@ -1540,6 +1576,15 @@ export function useLyricsKeymap(options: {
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
 
+      const split = latest.current.split;
+      if (split?.draft && (key === 'escape' || (mod && (key === 'z' || key === 'y' || key === 'enter')))) {
+        event.preventDefault();
+        if (key === 'escape') split.draft.switchTo ? split.resume() : split.cancel();
+        else if (key === 'z' && !event.shiftKey) split.undo();
+        else if (key === 'enter') void split.apply();
+        return;
+      }
+
       // Always keep global Undo / Redo / Save intact.
       if (mod && key === 'z') {
         event.preventDefault();
@@ -1567,6 +1612,7 @@ export function useLyricsKeymap(options: {
       if (!intent) return;
 
       const { lines, selection } = session.state;
+      if (split?.draft && intent.kind !== 'prevLine' && intent.kind !== 'nextLine') return;
       if (range && isBulkSelection(marked, editTokens) && !allowsBulkKey(intent)) {
         event.preventDefault();
         return;
@@ -1707,7 +1753,8 @@ export function useLyricsKeymap(options: {
           }
           // 到达首尾也要退出多选，不能让隐藏的旧光标重新生效。
           if (range) clearRange();
-          if (next || range) session.select(next ?? range);
+          if (next && split?.draft) split.requestSwitch(() => session.select(next));
+          else if (next || range) session.select(next ?? range);
           return;
         }
 

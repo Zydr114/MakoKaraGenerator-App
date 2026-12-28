@@ -284,23 +284,7 @@
 .link-caret {
   color: var(--on-surface-variant);
 }
-.resplit-field input {
-  font-family: var(--font-ja);
-}
-.resplit-preview > .lbl {
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  color: var(--on-surface-variant);
-}
-.resplit-chips {
-  font-size: var(--fs-sm);
-}
-.resplit-chip {
-  border-radius: var(--radius-row);
-  background: var(--dialog-field);
-  font-family: var(--font-ja);
-  font-size: var(--fs-lg);
-}
+
 .report-badge {
   border-radius: var(--radius-chip);
   font-size: var(--fs-sm);
@@ -1338,3 +1322,35 @@
 .stage-cue .sf-live-pill .btn { font-size: var(--fs); }
 .lyrics-stage-shell.is-auditioning .stage-line.is-selected:not([data-singing='1']) { opacity: .55; }
 .lyrics-stage-shell.is-auditioning .stage-tok.is-sel { background: transparent; box-shadow: none; }
+
+/* 编辑行的切点与草稿 */
+.cut-heading, .cut-actions, .cut-count { font-size: var(--fs-sm); color: var(--stage-ink2); }
+.cut-heading { border-bottom: 1px solid var(--stage-line); }
+.cut-actions { border-top: 1px solid var(--stage-line); }
+.cut-warning { color: var(--warn); }
+.mode-edit .stage-line.has-cuts {
+  background-color: color-mix(in srgb, var(--primary) 5%, transparent);
+  color: var(--on-surface);
+}
+.cut-heading [role=status], .cut-count, .cut-body .cut-entry, .has-cuts .slg-num { color: var(--primary); }
+.lyrics-stage-shell.mode-edit .has-cuts .stage-tok.is-latin + .stage-tok.is-latin { border-left: none; }
+.mode-edit .has-cuts .st-base { letter-spacing: 0; color: inherit; background: none; }
+.cut-space { font-size: 0; }
+.cut-space::after { color: var(--stage-ink2); font-size: calc(var(--stage-ctx-fs) * .8); }
+.cut-gap {
+  border: none;
+  border-radius: var(--radius-chip-sm);
+  background: transparent;
+  color: color-mix(in srgb, var(--stage-ink2) 60%, transparent);
+}
+.cut-gap::before, .cut-gap::after { background: currentColor; }
+.cut-gap[aria-pressed=true] { color: var(--primary); }
+.cut-gap:not([aria-disabled=true]):is(:hover, :focus-visible) {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+}
+.cut-gap:focus-visible { outline: 1px solid var(--primary); }
+.cut-gap[aria-disabled=true] { opacity: .72; }
+.mode-edit .stage-line.has-cuts:hover { background-image: none; }
+.mode-edit .has-cuts .stage-tok:not(.is-sel):has(.cut-gap:hover),
+.mode-edit .has-cuts .stage-tok.kind-ws:not(.is-sel) { background: transparent; }

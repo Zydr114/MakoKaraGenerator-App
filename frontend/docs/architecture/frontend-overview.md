@@ -108,7 +108,7 @@ flowchart TB
 | `src/editor/market/` | `MarketPage.tsx`、`MarketDiscoverView.tsx`、`MarketBrowseView.tsx`、`MarketDetailDialog.tsx`、`DeepLinkInstallDialog.tsx`、`market-store.ts` | 顶栏独立效果市场（发现/浏览/收藏/详情双视频预览）与 `makokara://` 深链安装确认 |
 | `src/editor/preview/` | `PreviewPanel.tsx`、`gpu-preview-controller.ts`、`preview-controller.ts`、`render-device.ts` | `SharedPreviewProvider` 跨页保活、桌面 GPU/SHM 连续流与静态 PNG 双轨预览控制 |
 | `src/editor/export/` | `ExportPage.tsx`、`AudioMatrixGroup.tsx`、`RenderJobCards.tsx`、`LyricsExportDialog.tsx`、`export-store.ts` | 视频导出准备检查、MDX-Net 多音轨调性矩阵、实时抽帧性能仪表盘与 7 格式歌词导出 |
-| `src/editor/settings/` | `SettingsDrawer.tsx`、`project-resources.ts` | 工程设置抽屉（画布、帧率、背景媒体、输出时长与资源状态） |
+| `src/editor/settings/` | `ProjectSettingsDialog.tsx`、`project-resources.ts` | 工程名旁的独立按钮打开居中弹窗，可调整工程名、画布、帧率、背景、音频和输出时长 |
 | `src/editor/theme/` & `src/editor/ui/` | `theme-store.ts`、`skin.ts`、`layout/`、`components/`、`skins/`、`Button.tsx`、`Dialog.tsx`、`Menu.tsx`、`hooks.ts` | [编辑器样式边界](#编辑器样式边界)、内置 OFL 字体和 React Aria 基础组件库 |
 | `src/console/` | `App.tsx`、`WorkflowPanel.tsx`、`EventLog.tsx`、`ExchangeLog.tsx` | 独立协议调试台（`/console.html`），直接观察 HTTP 交互与 SSE 事件流 |
 

@@ -74,7 +74,7 @@ async function identity(pid){try{const text=await readFile(`/proc/${pid}/stat`,'
 async function remember(pid){if(pid&&!owned.has(pid)){const x=await identity(pid);if(x)owned.set(pid,x);}}
 async function until(fn,label,timeout=30000){const end=Date.now()+timeout;while(Date.now()<end){const x=await fn();if(x)return x;await wait(50);}throw new Error('Timed out: '+label);}
 async function setFile(selector,path){const {root}=await page.send('DOM.getDocument');const {nodeId}=await page.send('DOM.querySelector',{nodeId:root.nodeId,selector});assert.ok(nodeId,selector);await page.send('DOM.setFileInputFiles',{nodeId,files:[path]});}
-// 顶栏“工程设置”打开右侧面板；关闭后等面板退场。
+// 工程名旁的“工程设置”打开弹窗，关闭后等弹窗退场。
 async function openSettings(){await ui.click(page,'button','工程设置',{scope:'.app-bar'});await page.waitFor(`!!document.querySelector('.project-settings:not([data-exiting])')`,'project settings open');}
 async function closeSettings(){await ui.click(page,'button','关闭工程设置');await page.waitFor(`!document.querySelector('.project-settings')`,'project settings closed');}
 async function sample(){const s=await page.eval('window.makoDesktopPreview.readPreviewState()');for(const pid of [s.mainPid,s.rendererPid,s.workerPid,s.device?.chromiumGpuPid])await remember(pid);return s;}

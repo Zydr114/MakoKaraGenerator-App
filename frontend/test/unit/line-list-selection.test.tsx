@@ -2,6 +2,9 @@
 import { act, createRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ObservableValue } from '../../src/client/observable';
+import { revision } from '../../src/protocol';
+import { useLineSplit } from '../../src/editor/lyrics/useLineSplit';
 import { LyricsStageCanvas } from '../../src/editor/lyrics/LyricsStageCanvas';
 import { extendLineMarks, indexLyrics, restoredLineMarks, tokenKey, type EditTokenSelection } from '../../src/editor/lyrics/edit-selection';
 import type { Selection } from '../../src/editor/model/lyrics';
@@ -26,9 +29,9 @@ async function mount(mode: 'edit' | 'timing', lyrics = lines) {
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   dispose.push(() => { act(() => root.unmount()); host.remove(); });
-  const state = { lines: lyrics, branchId: 'main', linesByBranch: { main: lyrics }, selection: { lineId: '0' } } as unknown as EditorState;
+  const state = { summary: { projectRevision: revision('1'), projectSessionId: 'p' }, lines: lyrics, branchId: 'main', linesByBranch: { main: lyrics }, selection: { lineId: '0' } } as unknown as EditorState;
   const applyEdits = vi.fn(async () => ({ applied: 1 }));
-  const session = { state, applyEdits, supportsCommand: () => true } as unknown as EditorSession;
+  const session = { state, latestRevision: revision('1'), state$: new ObservableValue(state), applyEdits, supportsCommand: () => true } as unknown as EditorSession;
   const openStageMenuRef = createRef<() => boolean>();
   const openPerformers = vi.fn();
   const openRuby = vi.fn();
@@ -41,10 +44,11 @@ async function mount(mode: 'edit' | 'timing', lyrics = lines) {
     const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
     const [selection, select] = useState<Selection>({ lineId: '0' });
     const [editTokens, setTokens] = useState<EditTokenSelection | null>(null);
-    return <LyricsStageCanvas state={{ ...state, selection }} session={session} marked={marked} mark={ids => { mark(ids); setMarked(ids); }}
+    const split = useLineSplit(session);
+    return <LyricsStageCanvas split={split} state={{ ...state, selection }} session={session} marked={marked} mark={ids => { mark(ids); setMarked(ids); }}
       index={index} editTokens={editTokens} setEditTokens={value => { selectTokens(value); setTokens(value); }}
       performerMarkers={buildPerformerMarkers(undefined, lyrics, [])}
-      mode={mode} audio={null} scrollMode="free" stageFontSize={42} openBeat={null} onSelect={select}
+      mode={mode} audio={null} scrollMode="free" stageFontSize={42} openBeat={null} onSelect={sel => split.requestSwitch(() => select(sel))}
       openStageMenuRef={openStageMenuRef} inlineEditingLineId={null} onInlineEditLine={noop} onOpenRubyPopover={openRuby}
       lineActions={{ run: runLine, openLink: noop }} onClearLineTiming={clearLine} openPerformers={openPerformers} stageRootRef={createRef()} />;
   }
@@ -75,6 +79,60 @@ const choose = async (id: string) => {
 };
 
 describe('歌词编辑列表', () => {
+  it('切点只出现在当前行。点击和双击不会选词或开注音，草稿拦截切换', async () => {
+    const { host, openRuby, selectTokens, runLine } = await mount('edit');
+    expect(host.querySelectorAll('.cut-entry')).toHaveLength(3);
+    const gap = host.querySelector<HTMLButtonElement>('.cut-gap')!;
+    expect(gap.getAttribute('aria-pressed')).toBe('true');
+    await act(async () => {
+      gap.click();
+      gap.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(gap.getAttribute('aria-pressed')).toBe('false');
+    expect(host.querySelector('.cut-count')?.textContent).toContain('1 段');
+    expect(openRuby).not.toHaveBeenCalled();
+    expect(selectTokens).not.toHaveBeenCalled();
+    await act(async () => host.querySelectorAll<HTMLElement>('.stage-tok')[2]!.click());
+    expect(host.querySelector('.cut-actions')?.textContent).toContain('放弃并切换');
+    await act(async () => host.querySelector<HTMLButtonElement>('.cut-resume')!.click());
+    await act(async () => gap.click());
+    expect(host.querySelector('.cut-actions')).toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('.cut-entry')!.click());
+    expect(runLine).toHaveBeenCalledWith('resplit', lines[1]);
+  });
+  it('双击其他行时即使第二次落在刚展开的切点上，也为原词打开注音', async () => {
+    const { host, openRuby } = await mount('edit');
+    const token = host.querySelectorAll<HTMLElement>('.stage-tok')[3]!;
+    const click = (detail: number) => new MouseEvent('click', { detail, bubbles: true });
+    await act(async () => { token.querySelector('.st-base')!.dispatchEvent(click(1)); });
+    const gap = host.querySelector<HTMLButtonElement>('[data-stage-line="1"] .cut-gap')!;
+    await act(async () => {
+      gap.dispatchEvent(click(2));
+      gap.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
+    });
+    expect(openRuby).toHaveBeenCalledExactlyOnceWith('1', '1', token);
+    expect(host.querySelector('.cut-actions')).toBeNull();
+    expect(gap.getAttribute('aria-pressed')).toBe('true');
+  });
+  it('原文和空白连续保留，方向键逐字移动，空格切换，局部撤回和 Esc 不改正文', async () => {
+    const text = 'e\u0301  |好';
+    const { host } = await mount('edit', [{ ...lines[0]!, text, tokens: [{ id: '0', lineId: '0', text }] }]);
+    const buttons = host.querySelectorAll<HTMLButtonElement>('.cut-gap');
+    expect(buttons).toHaveLength(4);
+    const press = async (i: number, key: string, ctrlKey = false) => act(async () => {
+      buttons[i]!.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, cancelable: true, bubbles: true }));
+    });
+    await press(0, 'ArrowRight');
+    expect(document.activeElement).toBe(buttons[1]);
+    await press(1, ' ');
+    expect(buttons[1]!.getAttribute('aria-pressed')).toBe('true');
+    await press(1, 'z', true);
+    expect(host.querySelector('.cut-actions')).toBeNull();
+    await press(1, ' ');
+    await press(1, 'Escape');
+    expect(host.querySelector('.cut-actions')).toBeNull();
+    expect(host.querySelector('.st-base')?.textContent).toBe(text);
+  });
   it('Shift 反选包含中间空行，Ctrl+Shift 保留附加项，跨页恢复只保留原 ID，失效时不激活部分批量范围', () => {
     expect([...extendLineMarks(lines, 3, 1)]).toEqual(['1', '2', '3']);
     expect([...extendLineMarks(lines, 0, 1, new Set(['3']))]).toEqual(['3', '0', '1']);
@@ -136,6 +194,7 @@ describe('歌词编辑列表', () => {
     const { drag, host, mark, selectTokens } = await mount('edit');
     expect(host.querySelector('.stage-line.is-selected')).toBeNull();
     await drag('.stage-tok');
+    expect(host.querySelector('.cut-gap')).toBeNull();
     const selected = selectTokens.mock.lastCall![0]!;
     expect(index.scope(selected.ids, 'main').targets).toEqual([
       ['0', '1'], ['1', '0'], ['1', '1'], ['3', '0'], ['3', '1'],
@@ -150,6 +209,7 @@ describe('歌词编辑列表', () => {
   });
   it('打轴模式保持当前行和单击行为', async () => {
     const { drag, host, mark, selectTokens, rightClick } = await mount('timing');
+    expect(host.querySelector('.cut-gap, .cut-entry')).toBeNull();
     expect(await rightClick(0, '.slg-performer')).toBe(false);
     expect(menu()).toBeNull();
     expect(host.querySelector('.stage-line.is-selected')).toBeTruthy();

@@ -70,13 +70,14 @@ export function WorkLayout(props: WorkLayoutProps) {
   const skin = useSkin();
   const layout = workspaceLayout(skin.layout, page);
   const { sizes, latest, resize, commit } = useWorkspaceSizes(skin.id, page, layout);
-  const { mode, narrow, open, setOpen } = useSidePanels(page);
+  // 受控收起和临时定宽优先。联动布局始终停靠右栏，包括快捷控件因高度不足或数据加载而暂时不可用时。
+  const flexible = props.stage === 'center' && !!props.right && props.right.width === undefined && !props.right.onCollapsedChange
+    && !props.right.collapsed;
+  const linked = flexible && layout.quickPanel === 'linked' && !sizes.inspector && !sizes.pin;
+  const { mode, narrow, open, setOpen } = useSidePanels(page, linked);
   const left = placement('left', props.left, mode, open);
   const baseRight = placement('right', props.right, mode, open);
   const center = useRef<HTMLDivElement>(null);
-  // 窄屏、受控收起和临时定宽优先。切回常驻断点时恢复浮窗或固定栏的偏好。
-  const flexible = props.stage === 'center' && props.right?.width === undefined && !props.right?.onCollapsedChange
-    && !props.right?.collapsed;
   const adjustable = baseRight === 'docked' && flexible;
   const inspector = adjustable ? sizes.inspector : undefined;
   const pin = adjustable ? sizes.pin : undefined;
@@ -94,7 +95,7 @@ export function WorkLayout(props: WorkLayoutProps) {
     return () => node.removeEventListener('pointerdown', outside, true);
   }, [pin]);
   const hasDock = props.dock !== undefined;
-  const persistent = sizes.showInspector !== undefined;
+  const persistent = linked || sizes.showInspector !== undefined;
   const fits = useQuickPanelSpace(grid, flexible && hasDock && props.right?.quickPanel != null
     && (persistent || (adjustable && left === 'docked' && sizes.showQuickPanel !== undefined)), left === 'docked');
   const canSwitch = fits && !persistent;
@@ -105,7 +106,7 @@ export function WorkLayout(props: WorkLayoutProps) {
     resize({ showInspector });
     commit();
   };
-  const hideRight = strip && adjustable && !sizes.showInspector;
+  const hideRight = strip && adjustable && sizes.showInspector === false;
   const right = hideRight ? 'none' : quick ? 'bottom' : inspector?.floating ? 'floating' : pin ?? baseRight;
   const hasRight = right !== 'none' && right !== 'floating' && right !== 'bottom';
   const fullRight = hasDock && layout.dock === 'beforeRight' && right === 'docked';
@@ -174,7 +175,8 @@ export function WorkLayout(props: WorkLayoutProps) {
         {props.right && (
           <SidePanel side="right" panel={props.right} where={right} mode={mode} setOpen={setOpen}
             onPin={pin && setPin}
-            onInspector={strip ? setInspector : undefined}
+            quickStrip={strip}
+            onInspector={strip && !linked ? setInspector : undefined}
             onQuickPanel={canSwitch ? showQuickPanel => { resize({ showQuickPanel }); commit(); } : undefined}
             inspector={inspector && {
               center, prefs: inspector, initialWidth: initialSide(page, 'right', layout),

@@ -652,9 +652,9 @@ html[data-resizing='row'] * {
 .work-side.quick-strip {
   flex-direction: row;
   align-items: center;
-  padding-inline-end: 10px;
   gap: 6px;
 }
+.quick-strip .quick-toggle { margin-inline-end: 10px; }
 .quick-strip .quick-body {
   flex: 1;
   min-width: 0;

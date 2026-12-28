@@ -14,10 +14,10 @@ function color(hex: string): Rgb {
 }
 
 describe('Synth 工业皮肤', () => {
-  it('注册扩展播控、状态灯与效果机架，仅外观页常驻快捷控件', () => {
+  it('注册扩展播控、状态灯与效果机架，仅外观页联动快捷控件与右栏', () => {
     const layout = skinLayout('synth');
     expect(layout).toMatchObject({ transport: 'expanded', previewIndicators: true, inspector: { parameterControls: 'rack' } });
-    expect(workspaceLayout(layout, 'appearance')).toMatchObject({ dock: 'separate', quickPanel: 'persistent' });
+    expect(workspaceLayout(layout, 'appearance')).toMatchObject({ dock: 'separate', quickPanel: 'linked' });
     for (const page of ['lyrics', 'orchestration', 'library'] as const) {
       expect(workspaceLayout(layout, page).quickPanel).toBeFalsy();
     }

@@ -38,8 +38,8 @@ function subscribeResize(notify: () => void) {
 }
 
 /** 断点切换后重置临时覆盖栏，保留常驻栏的偏好。 */
-export function useSidePanels(page: LayoutPage) {
-  const mode = useSyncExternalStore(subscribeResize, () => widthMode(window.innerWidth, page));
+export function useSidePanels(page: LayoutPage, keepRight: boolean) {
+  const mode = useSyncExternalStore(subscribeResize, () => widthMode(window.innerWidth, page, keepRight));
   const narrow = useSyncExternalStore(subscribeResize, () => window.innerWidth < NARROW_WIDTH);
   const initial = mode === 'rightOverlay' ? 'right' : null;
   const [state, setState] = useState<{ mode: WidthMode; open: Side | null }>({ mode, open: initial });
@@ -60,7 +60,7 @@ function stopPanelShortcuts(event: KeyboardEvent) {
   if (event.key === ' ' || event.key === 'Delete' || event.key.startsWith('Arrow')) event.stopPropagation();
 }
 
-export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, inspector, onPin, onQuickPanel, onInspector }: {
+export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, inspector, onPin, onQuickPanel, quickStrip, onInspector }: {
   side: Side;
   panel: WorkSide;
   where: Placement;
@@ -71,6 +71,7 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
   inspector?: InspectorControls | undefined;
   onPin?: ((placement: PinPlacement) => void) | undefined;
   onQuickPanel?: ((show: boolean) => void) | undefined;
+  quickStrip?: boolean;
   onInspector?: ((show: boolean) => void) | undefined;
 }) {
   const { style, frame, area, setDraft } = useInspectorFrame(inspector);
@@ -109,13 +110,13 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
   // 窄条始终位于最外侧，保留键盘导航顺序。断点切换时不卸载内容。
   return <>
     {side === 'left' && rail}
-    {onInspector && (
+    {quickStrip && (
       <section className="work-side quick-strip" aria-label={panel.label + '快捷面板'} onKeyDown={stopPanelShortcuts}>
         <div className="quick-body">{panel.quickPanel}</div>
-        <Button className="quick-toggle" icon="tune" aria-controls={regionId} aria-expanded={!hidden}
+        {onInspector && <Button className="quick-toggle" icon="tune" aria-controls={regionId} aria-expanded={!hidden}
           onPress={() => onInspector(hidden)}>
           详细参数
-        </Button>
+        </Button>}
       </section>
     )}
     <div
@@ -123,7 +124,7 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
       className={cls('work-side', side, where, stage && 'stage-zone', joined && 'joins', folded && 'folded')}
       style={style}
       hidden={hidden}
-      {...(expanded || inspector || onPin || onQuickPanel || onInspector ? { role: 'region', 'aria-label': panel.label } : {})}
+      {...(expanded || inspector || onPin || onQuickPanel || quickStrip ? { role: 'region', 'aria-label': panel.label } : {})}
       tabIndex={peeking ? -1 : undefined}
       onKeyDown={peeking ? event => {
         if (event.target === event.currentTarget) stopPanelShortcuts(event);

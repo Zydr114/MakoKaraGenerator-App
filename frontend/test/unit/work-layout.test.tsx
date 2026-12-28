@@ -304,6 +304,56 @@ describe('下置快捷面板', () => {
   });
 });
 
+describe('联动快捷面板与常驻右栏', () => {
+  const right = { ...props.right!, quickPanel: <input className="quick-field" /> };
+
+  it('忽略旧版隐藏偏好，保留可调栏宽，快捷面板和右栏同时可用', async () => {
+    const key = 'mako.layout.synth.appearance';
+    localStorage.setItem(key, '{"showInspector":false,"showQuickPanel":false,"right":390}');
+    await render('md3');
+    Object.defineProperty(get('.work-side.left'), 'clientHeight', { value: 420 });
+    const input = get('input') as HTMLInputElement;
+    input.value = '草稿';
+    await render('synth', undefined, { right });
+    expect(get('.with-quick-panel .quick-strip .quick-field')).toBeTruthy();
+    expect(get('.quick-toggle, .quick-bar, .work-rail.right')).toBeNull();
+    expect(get('.right.docked').hidden).toBe(false);
+    expect(get('.right.docked input')).toBe(input);
+    expect(css('--right')).toBe('390px');
+    await act(async () => { get('.splitter.col.right').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(css('--right')).toBe('368px');
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 268, right: 368 });
+    await render('synth');
+    expect(get('.quick-strip')).toBeNull();
+    expect(get('.right.docked input')).toBe(input);
+    expect(input.value).toBe('草稿');
+  });
+
+  it('由布局声明决定联动，缩窄窗口只收左栏，快捷区因高度不足退让时右栏也不卸载', async () => {
+    const linked: SkinLayout = { workspace: { quickPanel: 'linked' } };
+    await width(1279);
+    await render('fluent', linked);
+    const canvas = get('canvas');
+    const details = get('.right.docked');
+    const rail = get('.work-rail.left');
+    Object.defineProperty(rail, 'clientHeight', { configurable: true, value: 340 });
+    await render('fluent', linked, { right });
+    expect(get('.quick-strip')).toBeTruthy();
+    expect(get('.work-rail.right, .quick-toggle')).toBeNull();
+    await width(1024);
+    await act(async () => rail.click());
+    expect(get('.work-side.left.overlay')).toBeTruthy();
+    expect(get('.right.docked')).toBe(details);
+    await width(1280);
+    expect(get('.work-rail.left, .quick-strip')).toBeNull();
+    expect(get('.right.docked')).toBe(details);
+    expect(get('canvas')).toBe(canvas);
+    await width(1080);
+    await render('md3');
+    expect(get('.right.rail[hidden]')).toBe(details);
+  });
+});
+
 describe('常驻快捷面板与详细参数', () => {
   const layout: SkinLayout = { workspace: { quickPanel: 'persistent' } };
   const right = { ...props.right!, quickPanel: <input className="quick-field" /> };

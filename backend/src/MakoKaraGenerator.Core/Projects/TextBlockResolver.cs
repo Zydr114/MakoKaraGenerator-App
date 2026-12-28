@@ -4,7 +4,7 @@ using MakoKaraGenerator.Core.Lyrics;
 
 namespace MakoKaraGenerator.Core.Projects;
 
-/// <summary>已裁切的半开时段。规则暂时没有可用时段时保留工程内容并返回原因。</summary>
+/// <summary>文本块的基准或裁切后时段。规则暂时没有可用时段时保留工程内容并返回原因。</summary>
 public sealed record TextBlockRange(long StartUs, long EndUs, string? Warning)
 {
     /// <summary>指定合成时刻是否落在区间内。</summary>
@@ -19,17 +19,25 @@ public static class TextBlockResolver
 
     private static Boundaries FindBoundaries(LyricBranch primary, LyricPresentationDefinition tree)
     {
-        var times = primary.Lines.Where(line => line.Time is { IsValid: true }).Select(LeadInTiming.Occupancy).ToArray();
-        long? first = times.Min(time => time?.StartUs);
-        if (first is null) return new(null, null, null);
-        var program = tree.FindProgram(primary.Id);
-        long? visible = primary.TimingMode == LyricBranchTimingMode.None ? null : program is null ? primary.Lines.Where(line => line.Time is { IsValid: true }).Min(line => line.Time?.StartUs) :
-            LyricDisplayScheduleBuilder.Build(primary, program, tree).Min(item => (long?)item.RevealTimeUs);
-        return new(visible, first, times.Max(time => time?.EndUs));
+        long? first = null, last = null, visible = null;
+        foreach (var line in primary.Lines)
+        {
+            if (line.Time is not { IsValid: true } time || LeadInTiming.Occupancy(line) is not { } sung) continue;
+            first = Math.Min(first ?? long.MaxValue, sung.StartUs);
+            last = Math.Max(last ?? 0, sung.EndUs);
+            visible = Math.Min(visible ?? long.MaxValue, time.StartUs);
+        }
+        if (primary.TimingMode == LyricBranchTimingMode.None) visible = null;
+        // 普通单行没有预显。仅在实际需要时才为编排读模型创建完整显示计划。
+        else if (first is not null && tree.FindProgram(primary.Id) is { } program
+            && (!program.Clips.IsEmpty || program.LeadIns.Any(cue => cue.Enabled)
+                || tree.FindNode(program.DefaultContainerId)?.Layout?.Kind == LyricContainerLayoutKind.SlotSequence))
+            visible = LyricDisplayScheduleBuilder.Build(primary, program, tree).Min(item => (long?)item.RevealTimeUs);
+        return new(visible, first, last);
     }
 
-    /// <summary>先解析相对时间，再应用有符号偏移并裁切到成片范围，不猜测未确定的时长。</summary>
-    public static TextBlockRange ResolveTime(TextBlockTiming timing, LyricsDocument lyrics,
+    /// <summary>取得未偏移、未裁切的基准。首句在零点与没有起唱时间是两种不同状态。</summary>
+    public static TextBlockRange ResolveBaseTime(TextBlockTiming timing, LyricsDocument lyrics,
         LyricPresentationDefinition tree, Composition composition)
     {
         ArgumentNullException.ThrowIfNull(timing);
@@ -67,9 +75,18 @@ public static class TextBlockResolver
         if (end is null)
             return new(0, 0, "成片时长未设置。请先设置输出时长或改用自定义区间。");
 
+        return new(start.Value, end.Value, null);
+    }
+
+    /// <summary>先解析相对时间，再应用有符号偏移并裁切到成片范围，不猜测未确定的时长。</summary>
+    public static TextBlockRange ResolveTime(TextBlockTiming timing, LyricsDocument lyrics,
+        LyricPresentationDefinition tree, Composition composition)
+    {
+        var basis = ResolveBaseTime(timing, lyrics, tree, composition);
+        if (basis.Warning is not null) return basis;
         long Clip(long value, long delta) => (long)Int128.Clamp((Int128)value + delta, 0, composition.OutputDurationUs ?? long.MaxValue);
-        long from = Clip(start.Value, timing.StartOffsetUs);
-        long to = Clip(end.Value, timing.EndOffsetUs);
+        long from = Clip(basis.StartUs, timing.StartOffsetUs);
+        long to = Clip(basis.EndUs, timing.EndOffsetUs);
         return to > from ? new(from, to, null)
             : new(from, from, "没有可用的显示时间。请调整偏移、歌词时间或显示模式。");
     }

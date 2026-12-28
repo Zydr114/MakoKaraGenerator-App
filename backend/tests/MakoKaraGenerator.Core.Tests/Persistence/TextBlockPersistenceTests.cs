@@ -76,6 +76,23 @@ public sealed class TextBlockPersistenceTests
         Assert.NotNull(TextBlockResolver.ResolveTime(new() { Mode = TextBlockTimeMode.FullDuration }, project.Lyrics, tree, new()).Warning);
     }
 
+    [Fact]
+    public void 零点起唱与缺失歌词时间的偏移提示不同()
+    {
+        var project = Project.Create("测试", lyrics: LyricsDocument.Create([
+            LyricLine.Create("start", "开始", new(0, 4_000_000), TimingStatus.Edited)]));
+        var tree = project.LyricPresentation;
+        var timing = new TextBlockTiming { EndOffsetUs = 500_000 };
+        Assert.Equal(new(0, 0, null), TextBlockResolver.ResolveBaseTime(timing, project.Lyrics, tree, new()));
+        Assert.Equal(new(0, 500_000, null), TextBlockResolver.ResolveTime(timing, project.Lyrics, tree, new()));
+        Assert.NotNull(TextBlockResolver.ResolveTime(new(), project.Lyrics, tree, new()).Warning);
+        Assert.NotNull(TextBlockResolver.ResolveBaseTime(timing, LyricsDocument.Create(), tree, new()).Warning);
+        var outro = new TextBlockTiming { Mode = TextBlockTimeMode.AfterLastSung, StartOffsetUs = -2_000_000 };
+        var composition = new Composition { OutputDurationUs = 3_000_000 };
+        Assert.Equal(new(4_000_000, 3_000_000, null), TextBlockResolver.ResolveBaseTime(outro, project.Lyrics, tree, composition));
+        Assert.Equal(new(2_000_000, 3_000_000, null), TextBlockResolver.ResolveTime(outro, project.Lyrics, tree, composition));
+    }
+
     [Theory]
     [InlineData("old")]
     [InlineData("unknown")]

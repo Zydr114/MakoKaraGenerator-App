@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildOrchestration, containersOf, insertionParent, isPlainGroup, moveTargets, reorderPlan, roleText } from '../../src/editor/model/orchestration';
 import { GeometrySection, type PropertyActions } from '../../src/editor/orchestration/PropertySections';
+import { AlignmentGrid } from '../../src/editor/orchestration/AlignmentGrid';
 import { StackSection } from '../../src/editor/orchestration/StackSection';
 import { revision, type OrchestrationNode, type StackLayoutSpec } from '../../src/protocol';
 
@@ -35,6 +36,31 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+});
+
+describe('九宫格对齐', () => {
+  it('键盘移动只改变焦点，选择后才按屏幕方向同时提交两轴', async () => {
+    const onChange = vi.fn();
+    await act(async () => root.render(<AlignmentGrid label="对齐" horizontal="Start" vertical="Center"
+      disabled={false} onChange={onChange} />));
+    const first = host.querySelector<HTMLButtonElement>('button[aria-pressed=true]')!;
+    expect(first.getAttribute('aria-label')).toBe('左侧居中');
+    await act(async () => first.focus());
+    for (const key of ['ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowRight']) {
+      await act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key })));
+    }
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('右上角');
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => (document.activeElement as HTMLButtonElement).click());
+    expect(onChange).toHaveBeenCalledWith('End', 'Start');
+  });
+
+  it('自由位置没有高亮，禁用时所有格子不可用', async () => {
+    await act(async () => root.render(<AlignmentGrid label="画面位置" horizontal="Center" vertical="Center"
+      active={false} disabled onChange={vi.fn()} />));
+    expect(host.querySelector('[aria-pressed=true]')).toBeNull();
+    expect(host.querySelectorAll('button:disabled')).toHaveLength(9);
+  });
 });
 
 describe('堆叠容器', () => {

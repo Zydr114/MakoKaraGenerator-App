@@ -1,0 +1,24 @@
+.alignment-grid {
+  display: grid;
+  width: fit-content;
+  padding: 3px;
+  grid-template-columns: repeat(3, max(var(--target-min), 30px));
+  gap: 2px;
+}
+.alignment-grid button {
+  display: grid;
+  place-items: center;
+  min-height: var(--target-min);
+  padding: 0;
+  cursor: pointer;
+}
+.alignment-grid button:disabled { cursor: default; }
+.alignment-grid button::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+}
+.alignment-grid button[aria-pressed='true']::before {
+  width: 14px;
+  height: 10px;
+}

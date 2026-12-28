@@ -1,0 +1,22 @@
+.alignment-grid {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+}
+.alignment-grid button {
+  border: 0;
+  border-radius: var(--radius-check);
+  background: transparent;
+  color: var(--on-surface-variant);
+}
+.alignment-grid button::before {
+  border-radius: var(--radius-bar);
+  background: currentColor;
+}
+.alignment-grid button[aria-pressed='true'] {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+.alignment-grid button:not(:disabled):hover { background-image: var(--hover); }
+.alignment-grid button:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
+.alignment-grid button:disabled { opacity: var(--disabled-opacity); }

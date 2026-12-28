@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SkinContext } from '../../src/editor/theme/SkinProvider';
@@ -101,6 +102,25 @@ describe('可固定检查器', () => {
     await press('[aria-label="固定属性"]');
     await press('.hide');
     expect(get('.work-side.right.docked')).toBeTruthy();
+  });
+
+  it('另一个 React 树中的预览门户按物理位置收起覆盖栏，外部菜单不触发收起', async () => {
+    const preview = document.createElement('div');
+    const menu = container.appendChild(document.createElement('aside'));
+    const host = createRoot(document.createElement('div'));
+    try {
+      await render();
+      get('.work-center').append(preview);
+      await act(async () => host.render(<>{createPortal(<img />, preview)}{createPortal(<button />, menu)}</>));
+      await press('[aria-label="取消固定属性"]');
+      const down = (el: Element) => act(async () => { el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+      await down(menu.firstElementChild!);
+      expect(get('.right.overlay')).toBeTruthy();
+      await down(preview.firstElementChild!);
+      expect(get('.right.rail')).toBeTruthy();
+    } finally {
+      await act(async () => host.unmount());
+    }
   });
 
   it('断点与换肤不会改写宽屏偏好，外观、编排各自记忆，定宽和受控右栏不启用', async () => {

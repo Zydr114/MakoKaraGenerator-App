@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, type CSSProperties, type ReactNode } from 'react';
 import { SidePanel, type WorkSide, placement, useSidePanels } from './SidePanel';
 import { Splitter } from './Splitter';
 import { useSkin } from '../theme/SkinProvider';
@@ -64,6 +64,18 @@ export function WorkLayout(props: WorkLayoutProps) {
   const inspector = adjustable ? sizes.inspector : undefined;
   const pin = adjustable ? sizes.pin : undefined;
   const setPin = (pin: PinPlacement) => { resize({ pin }); commit(); };
+  const grid = useRef<HTMLDivElement>(null);
+  const dismiss = useEffectEvent(() => setPin('rail'));
+  useEffect(() => {
+    const node = grid.current;
+    if (!node || pin !== 'overlay') return;
+    // 共享预览由工作区外的 React 门户挂载。按 DOM 边界监听，既包含预览又排除弹出菜单。
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest('.work-side.right, .work-rail.right')) dismiss();
+    };
+    node.addEventListener('pointerdown', outside, true);
+    return () => node.removeEventListener('pointerdown', outside, true);
+  }, [pin]);
   const right = inspector?.floating ? 'floating' : pin ?? baseRight;
   const hasRight = right !== 'none' && right !== 'floating';
   const hasDock = props.dock !== undefined;
@@ -95,14 +107,7 @@ export function WorkLayout(props: WorkLayoutProps) {
         </div>
       )}
       {props.top && <div className="work-top">{props.top}</div>}
-      <div className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right', fullRight && 'full-height-right')} style={style}
-        onPointerDownCapture={pin === 'overlay' ? event => {
-          // 单击工作区其余地方时自动收起，保留弹出菜单、选色器等门户交互。
-          const target = event.target;
-          if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('.work-side.right, .work-rail.right')) {
-            setPin('rail');
-          }
-        } : undefined}>
+      <div ref={grid} className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right', fullRight && 'full-height-right')} style={style}>
         <SidePanel side="left" panel={props.left} where={left} mode={mode} setOpen={setOpen} />
         {left === 'docked' && (
           <Splitter

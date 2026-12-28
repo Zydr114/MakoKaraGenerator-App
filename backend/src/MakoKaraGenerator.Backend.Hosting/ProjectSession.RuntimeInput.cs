@@ -180,9 +180,25 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
     }
 
     /// <summary>复制已授权媒体，完整校验后发布独立固定输入。</summary>
-    public async Task<BackendOperationResult<BackendPreparedProjectRuntimeInput>> PrepareAsync(CancellationToken token = default)
+    public Task<BackendOperationResult<BackendPreparedProjectRuntimeInput>> PrepareAsync(CancellationToken token = default)
+        => PrepareOwnedAsync(null, token);
+
+    // 固定任务在归还原始读取授权前接管成功结果，归还失败也由任务的 finally 负责清理。
+    internal async Task<BackendOperationResult<BackendPreparedProjectRuntimeInput>> PrepareOwnedAsync(
+        Action<BackendPreparedProjectRuntimeInput>? takeOwnership, CancellationToken token)
     {
         ObjectDisposedException.ThrowIf(Interlocked.Exchange(ref _started, 1) != 0 || _releaseRead is null, this);
+        try
+        {
+            var result = await PrepareCoreAsync(token).ConfigureAwait(false);
+            if (result.Accepted) takeOwnership?.Invoke(result.Response!);
+            return result;
+        }
+        finally { ReleaseSource(); }
+    }
+
+    private async Task<BackendOperationResult<BackendPreparedProjectRuntimeInput>> PrepareCoreAsync(CancellationToken token)
+    {
         string? temporary = null;
         IDisposable? transferredAssetReference = null;
         BackendAudioSpectrumCache.Lease? spectrum = null;
@@ -320,24 +336,24 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             }
             finally
             {
-                try { spectrum?.Dispose(); transferredAssetReference?.Dispose(); }
-                finally
-                {
-                    try { Interlocked.Exchange(ref _assetReference, null)?.Dispose(); }
-                    finally { Interlocked.Exchange(ref _releaseRead, null)?.Invoke(); }
-                }
+                try { spectrum?.Dispose(); }
+                finally { transferredAssetReference?.Dispose(); }
             }
         }
     }
+
+    private void ReleaseSource()
+    {
+        try { Interlocked.Exchange(ref _assetReference, null)?.Dispose(); }
+        finally { Interlocked.Exchange(ref _releaseRead, null)?.Invoke(); }
+    }
+
     /// <summary>归还当前独立引用。</summary>
     public void Dispose()
     {
-        if (Interlocked.CompareExchange(ref _started, 1, 0) == 0)
-        {
-            try { Interlocked.Exchange(ref _assetReference, null)?.Dispose(); }
-            finally { Interlocked.Exchange(ref _releaseRead, null)?.Invoke(); }
-        }
+        if (Interlocked.CompareExchange(ref _started, 1, 0) == 0) ReleaseSource();
     }
+
     private static BackendOperationResult<BackendPreparedProjectRuntimeInput> Unavailable() => BackendOperationResult<BackendPreparedProjectRuntimeInput>.Rejected(new(
         BackendErrorCode.CommandNotSupported, "固定媒体授权闭包不可用。", "background", FailureCode: "ProjectRuntimeSourceUnavailable"));
     private static BackendOperationResult<BackendPreparedProjectRuntimeInput> Changed() => BackendOperationResult<BackendPreparedProjectRuntimeInput>.Rejected(new(

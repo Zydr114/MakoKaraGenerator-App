@@ -17,6 +17,48 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class BackendRuntimeSpectrumInputTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 固定任务接管后取消或归还原读取授权失败仍可回收频谱(bool failRelease)
+    {
+        using TemporaryDirectory temp = new();
+        await using var registry = CreateRegistry(temp, out var resources);
+        var session = await CreateSession(temp, registry, resources);
+        var worker = Executor();
+        registry.ConfigureAnalysisTasks(worker, await worker.ProbeAsync());
+        using var cache = new BackendAudioSpectrumCache(temp.FilePath("tiny"), worker, diskBytes: 220_000);
+        using var cancel = new CancellationTokenSource();
+        using var audio = resources.AcquireReference("client", session.AudioAssetId, out var asset);
+        BackendPreparedProjectRuntimeInput? owned = null;
+        using var lease = new BackendProjectRuntimeInputLease(CreateSnapshot(session), null, false, () =>
+        {
+            if (failRelease) throw new IOException("release read");
+            cancel.Cancel();
+        }) { AudioSpectra = cache, SpectrumSourcePath = asset.StoragePath };
+
+        Task<BackendPreparedProjectRuntimeInput> Prepare() =>
+            registry.PrepareJobRuntimeInputAsync(lease, input => owned = input, cancel.Token);
+        string artifact;
+        try
+        {
+            if (failRelease) await Assert.ThrowsAsync<IOException>(Prepare);
+            else await Assert.ThrowsAnyAsync<OperationCanceledException>(Prepare);
+            Assert.NotNull(owned);
+            _ = ProjectRuntimeInputCodec.Decode(owned.SourceBytes, out var grant);
+            artifact = grant!.ArtifactPath;
+            Assert.True(File.Exists(artifact));
+        }
+        finally { owned?.Dispose(); }
+
+        // 容量只够一条频谱。若旧租约泄漏，新音源将得到 AudioSpectrumCacheFull。
+        string path = temp.FilePath("silent.wav");
+        WavWriter.Write(path, new float[48_000], 48_000);
+        using var next = await cache.AcquireAsync(new(path, new FileInfo(path).Length,
+            WorkerProtocol.ComputeSha256(await File.ReadAllBytesAsync(path))));
+        Assert.False(File.Exists(artifact));
+    }
+
     [Fact]
     public async Task 固定主音轨与透明预览共享缓存且最后一次归还前不淘汰()
     {

@@ -161,11 +161,11 @@ public sealed partial class ProjectSessionRegistry
             else
             {
                 // 纯色无外置资源工程准备完全在内存中完成，无磁盘 IO 与媒体分析等待。
-                BackendOperationResult<BackendPreparedProjectRuntimeInput> captured = await lease.PrepareAsync().ConfigureAwait(false);
+                BackendOperationResult<BackendPreparedProjectRuntimeInput> captured = await lease.PrepareOwnedAsync(
+                    input => prepared = input, CancellationToken.None).ConfigureAwait(false);
                 lease.Dispose(); lease = null;
                 if (!captured.Accepted) return BackendOperationResult<JobResponse>.Rejected(captured.Error!);
-                prepared = captured.Response!;
-                if (prepared.SourceBytes.Length > RuntimeValidationWorkerContract.MaximumInputBytes)
+                if (prepared!.SourceBytes.Length > RuntimeValidationWorkerContract.MaximumInputBytes)
                     return Reject<JobResponse>(BackendErrorCode.ResourceTooLarge, "固定Runtime输入超过正式验证封包预算。");
                 sourceProfile = prepared.SourceProfile;
                 sourceSha256 = WorkerProtocol.ComputeSha256(prepared.SourceBytes.Span);
@@ -229,16 +229,8 @@ public sealed partial class ProjectSessionRegistry
             }
             if (Interlocked.Exchange(ref work.RuntimeInputLease, null) is { } lease)
             {
-                BackendOperationResult<BackendPreparedProjectRuntimeInput> captured;
-                try { captured = await lease.PrepareAsync(job.Cancellation).ConfigureAwait(false); }
-                finally { lease.Dispose(); }
-                job.Cancellation.ThrowIfCancellationRequested();
-                if (!captured.Accepted)
-                    throw new RenderSessionFailureException(
-                        captured.Error?.FailureCode ?? captured.Error?.Code.ToString() ?? "ProjectRuntimeSourceUnavailable",
-                        captured.Error?.Message ?? "固定Runtime运行输入准备失败。");
-                BackendPreparedProjectRuntimeInput prepared = captured.Response!;
-                work.RuntimeInput = prepared;
+                var prepared = await PrepareJobRuntimeInputAsync(lease, input => work.RuntimeInput = input,
+                    job.Cancellation).ConfigureAwait(false);
                 if (prepared.SourceBytes.Length > RuntimeValidationWorkerContract.MaximumInputBytes)
                     throw new ValidationTaskException("SnapshotSizeExceeded", "固定Runtime输入超过正式验证封包预算。");
             }

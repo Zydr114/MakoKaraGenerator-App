@@ -13,6 +13,35 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class BackendRuntimeExportJobTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 导出准备成功后取消仍释放输入及任务名额(bool managed)
+    {
+        await using Fixture f = await Fixture.Create();
+        string? managedPath = null;
+        if (managed)
+        {
+            using var bytes = new MemoryStream(new byte[4 * 1024 * 1024 + 1]);
+            var asset = await f.Resources.UploadAsync("client", "large.png", "image/png", bytes);
+            managedPath = asset.StoragePath;
+            IDisposable Pin() => f.Resources.AcquireReference("client", asset.AssetId);
+            f.Session.BindBackground(asset, managedPath, Pin(), Pin);
+            f.Session.Workspace.Replace(f.Session.Workspace.Project with
+            {
+                Background = new() { Kind = BackgroundKind.Image, Path = managedPath,
+                    Media = new(asset.Sha256, asset.Size, "large.png") }
+            });
+        }
+        int baseline = f.ReferenceCount;
+        await RuntimeInputHandoff.CancelAfterPreparationAsync(f.Registry, f.Start, f.Terminal, managedPath);
+        Assert.Equal(0, f.Executor.Calls);
+        Assert.Equal(baseline, f.ReferenceCount);
+        Assert.True(f.Session.DrainPinnedInputReadsAsync().IsCompleted);
+        Assert.Equal(0, f.ArtifactUsedBytes);
+        f.AssertScheduler(0, 0);
+    }
+
     [Fact]
     public async Task 固定媒体导出单次快门覆盖进入任务哈希与私有快照并保留原工程()
     {

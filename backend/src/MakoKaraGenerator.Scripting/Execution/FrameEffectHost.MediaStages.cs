@@ -12,7 +12,7 @@ internal sealed partial class FrameEffectHost
         Func<ParticleIdentity, ImmutableArray<ParticleTrailSample>> readTrail, Action<long> reserveBytes,
         Func<FinalSceneGeometry> finalGeometry, Action<OverlayBatch> accept, VisualOutputBudget budget,
         Func<FinalSceneGeometry, GeometryHistory>? historyFactory, ReplacementGrants? grants,
-        Action<ReplacementDraw>? acceptReplacement, CancellationToken token)
+        Action<ReplacementDraw>? acceptReplacement, ImmutableDictionary<TextClusterTarget, string> fonts, CancellationToken token)
     {
         var pure = active.Pure!;
         MediaFeatures media = pure.MediaProjection?.CreateStage(token) ?? new(pure.Source.Media, pure.Source.CanvasSize, token: token);
@@ -21,7 +21,7 @@ internal sealed partial class FrameEffectHost
             ParticleFrame? particles = null; VisualOutput? output = null;
             try
             {
-                particles = new(active.Definition.Id, timeUs, alive, births, readTrail, token);
+                particles = new(active.Definition.Id, timeUs, alive, births, readTrail, token) { ClusterFonts = fonts };
                 output = new(active.Definition.Id, pure.Source.GrantedCapabilities,
                     pure.Prepared.VisualOutputs, active.Definition.Resources, budget, reserveBytes, token);
                 pure.Source.Indexes.SetQueryCancellation(token);

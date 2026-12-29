@@ -88,6 +88,7 @@ public sealed partial class PreparedRenderFrame
         GroupTransforms = source.GroupTransforms;
         GroupOpacities = source.GroupOpacities;
         LineOpacities = source.LineOpacities; ClusterOpacities = source.ClusterOpacities; OpacityPartitions = source.OpacityPartitions;
+        ClusterFonts = source.ClusterFonts;
         TokenTransforms = source.TokenTransforms; TokenStyles = source.TokenStyles; _styles = source._styles; LoadedSourceStyles = source.LoadedSourceStyles;
         BaseTransforms = source.BaseTransforms; BaseStyles = source.BaseStyles; ClusterTransforms = source.ClusterTransforms;
         BaseDrawingStyles = source.BaseDrawingStyles; BaseAppearances = source.BaseAppearances; BaseMaterials = source.BaseMaterials;

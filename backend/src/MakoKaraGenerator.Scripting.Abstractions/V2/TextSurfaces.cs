@@ -69,6 +69,7 @@ public readonly ref struct TextSurfaces
         if (!Enum.IsDefined(parts)) throw new ArgumentOutOfRangeException(nameof(parts));
         _frame.Particles.RequireOpen();
         var scope = _frame.FinalGeometry;
+        var fonts = _frame.Particles.ClusterFonts;
         Rect2? bounds = null;
         switch (target)
         {
@@ -95,7 +96,7 @@ public readonly ref struct TextSurfaces
                 && parent.Clusters.FirstOrDefault(cluster => cluster.Target == id) is { } unit:
                 Independent(parent.BaseGeometry);
                 Independent(unit.Geometry);
-                Add(unit.Geometry);
+                AddCluster(unit);
                 break;
             default:
                 throw new EffectOutputException("InvalidVisualTarget", "文字表面仅接受绑定范围内的真实行、字族、基础字或字簇。");
@@ -112,7 +113,18 @@ public readonly ref struct TextSurfaces
         {
             if (token.Clusters.IsDefaultOrEmpty) { Add(ruby ? token.FamilyGeometry : token.BaseGeometry); return; }
             foreach (var cluster in token.Clusters)
-                if (ruby || cluster.Target.RubyId is null) Add(cluster.Geometry);
+                if (ruby || cluster.Target.RubyId is null) AddCluster(cluster);
+        }
+
+        void AddCluster(TextClusterGeometrySample cluster)
+        {
+            var geometry = cluster.Geometry;
+            if (cluster.FontInkSource is { } resolve && fonts?.TryGetValue(cluster.Target, out var family) == true)
+            {
+                var ink = resolve(cluster.Target.UnitIndex, family);
+                geometry = geometry with { InkBounds = ink, MappedInkVertices = default };
+            }
+            Add(geometry);
         }
 
         void Add(GeometrySample geometry)

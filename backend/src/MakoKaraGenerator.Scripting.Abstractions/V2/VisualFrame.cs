@@ -87,6 +87,7 @@ public readonly partial struct VisualFrame
 public sealed class ParticleFrame
 {
     private readonly EffectInstanceId _owner;
+    internal ImmutableDictionary<TextClusterTarget, string>? ClusterFonts { get; init; }
     private readonly long _timeUs;
     private readonly ImmutableArray<ParticleView> _alive;
     private readonly ImmutableDictionary<ParticleIdentity, ParticleView> _aliveById;

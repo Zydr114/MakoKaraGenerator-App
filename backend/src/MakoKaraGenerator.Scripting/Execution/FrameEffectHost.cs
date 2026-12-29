@@ -160,6 +160,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<LineTarget, Affine2> lineTransforms = [];
         Dictionary<GroupTarget, Affine2> groupTransforms = [];
         Dictionary<GroupTarget, double> groupOpacities = [];
+        ImmutableDictionary<V2.TextClusterTarget, string>.Builder? clusterFonts = null;
         var textOpacities = ImmutableArray.CreateBuilder<(V2.TextTarget Target, double Factor)>();
         Dictionary<GroupTarget, ActiveEffect> groupOpacityOwners = [];
         var allLines = FrameProjection.Lines(scene, _project.Scene);
@@ -266,6 +267,11 @@ internal sealed partial class FrameEffectHost : IDisposable
                     {
                         graphBudget.ChargeLayer(definition.Id, layer, cancellationToken);
                         materialLayers[(definition.Id, layer.Id)] = PrepareMaterialLayer(definition, layer);
+                    }
+                    if (write is V2.TextWrite.FontFamily { Target: V2.TextTarget.Cluster cluster } font)
+                    {
+                        (clusterFonts ??= ImmutableDictionary.CreateBuilder<V2.TextClusterTarget, string>())[cluster.Value] = font.FamilyName;
+                        partitionOwners[font.Target] = active;
                     }
                     if (write is V2.TextWrite.Opacity { Target: V2.TextTarget.Line or V2.TextTarget.Cluster } opacity)
                     {
@@ -431,6 +437,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                     ComposeBaseMaterials(prepared, baseStyles, baseMaterialOwners, timeUs, diagnostics, cancellationToken),
                     deferDerivedProjections: hasActiveWarps);
             }
+            if (clusterFonts is not null) prepared = prepared.WithClusterFonts(clusterFonts.ToImmutable());
             if (textOpacities.Count > 0) prepared = prepared.WithTextOpacities(textOpacities.ToImmutable());
             if (!finalWarps.IsEmpty)
             {

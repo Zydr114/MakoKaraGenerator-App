@@ -501,7 +501,12 @@ public sealed partial class ProjectSessionRegistry
     }
 
     private static BackendErrorResponse ExportFailure(Exception error) => new(BackendErrorCode.TaskExecutionFailed,
-        error is ExportTaskException ? "导出候选、完整报告或公开提交失败。" : "独立导出执行器失败，未公开新的成片。");
+        error switch
+        {
+            ExportTaskException => "导出候选、完整报告或公开提交失败。",
+            RenderSessionFailureException failure when GraphOutputFailureMessage.From(failure.Code, failure.DiagnosticSnapshot) is { } message => message,
+            _ => "独立导出执行器失败，未公开新的成片。",
+        });
 
     private JobResponse? FindExportJob(string clientId, string jobId, bool recovered) => recovered
         ? ReadRecoveredJobs(clientId).FirstOrDefault(value => value.Job.JobId == jobId)?.Job

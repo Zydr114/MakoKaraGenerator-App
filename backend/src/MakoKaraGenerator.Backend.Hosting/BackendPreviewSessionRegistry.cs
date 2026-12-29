@@ -477,7 +477,8 @@ public sealed class BackendPreviewSessionRegistry : IAsyncDisposable
         }
         if (update.State == BackendPreviewUpdateState.Failed)
         {
-            FailCurrent(entry, update, current.Limits, new(BackendErrorCode.InternalError, "预览渲染失败。"),
+            string message = GraphOutputFailureMessage.From(update.FailureCode, update.FailureDiagnostics) ?? "预览渲染失败。";
+            FailCurrent(entry, update, current.Limits, new(BackendErrorCode.InternalError, message),
                 update.FailureDiagnostics, update.FailureCode, update.FailureSourceDiagnostics, update.FailureImageEffectDiagnostics, update.FailureMaterialDiagnostics);
             return;
         }

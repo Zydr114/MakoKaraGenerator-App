@@ -550,6 +550,25 @@ public sealed class BackendPreviewSessionRegistryTests
     }
 
     [Fact]
+    public async Task 预览状态直接展示预算超限时刻和公开诊断且不泄露原始异常()
+    {
+        await using Fixture fixture = new();
+        Factory factory = new();
+        PreviewSessionResponse session = fixture.Create(Input(factory));
+        const string code = "GraphOutputBudgetExceeded";
+        const string detail = "单目标材质写入次数超限，已用 256，本次申请 1，上限 256。";
+        var snapshot = RuntimeDiagnosticSnapshot.FromArray([new(new("fx-1"), "hash", "Evaluate", 37_333_333,
+            new(DiagnosticSeverity.Error, code, detail))
+            { PackageIdentity = new("fixture", "sha256:" + new string('a', 64), "controller") }]);
+        Assert.True(fixture.Request(session, 1, 1).Accepted);
+        (await factory.Next()).Release.SetException(new RenderSessionFailureException(code, "internal details", snapshot));
+        var failed = await fixture.Wait(session.PreviewId, state => state.Session.State == "failed");
+        Assert.Equal(code, failed.RenderFailureCode);
+        Assert.Equal($"37.333333 s · Evaluate · {detail} · fixture/controller · fx-1", failed.Failure!.Message);
+        Assert.Null(failed.Session.LatestFrame);
+    }
+
+    [Fact]
     public async Task 实际诊断超预算明确失败且不会把截断报告伪装为完整实际快照()
     {
         await using Fixture fixture = new();

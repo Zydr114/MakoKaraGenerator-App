@@ -197,6 +197,26 @@ public sealed partial class BackendExportJobTests
     }
 
     [Fact]
+    public async Task 导出任务保留预算超限详情和完整失败报告()
+    {
+        await using Fixture f = await Fixture.Create();
+        string id = await f.Project("a");
+        const string code = "GraphOutputBudgetExceeded";
+        const string detail = "单目标材质写入次数超限，已用 256，本次申请 1，上限 256。";
+        var snapshot = RuntimeDiagnosticSnapshot.FromArray([new(new("fx-1"), "hash", "ComposeOutputs", 37_333_333,
+            new(DiagnosticSeverity.Error, code, detail))]);
+        f.Exporter.Failure = new(code, "internal details", snapshot);
+        JobResponse job = await f.Start(id); (await f.Exporter.Next()).Release.TrySetResult();
+        JobResponse terminal = await f.Terminal("a", job.JobId);
+        Assert.Equal(code, terminal.FailureCode);
+        Assert.Equal($"37.333333 s · ComposeOutputs · {detail} · fx-1", terminal.Error!.Message);
+        Assert.NotNull(terminal.FailureReportRef);
+        Assert.Null(terminal.ExportResult);
+        var page = f.Registry.ReadExportDiagnostics("a", job.JobId, null, 1).Response!;
+        Assert.Equal(detail, Assert.Single(page.Diagnostics).Message);
+    }
+
+    [Fact]
     public async Task 用户取消已赢闸门时实际失败不发布报告且原primary保留()
     {
         await using Fixture f = await Fixture.Create(); string id = await f.Project("a");

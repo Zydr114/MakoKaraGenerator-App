@@ -806,3 +806,5 @@
   display: block;
   background: var(--picker-color);
 }
+.picker-swatches .btn[aria-pressed=true] { box-shadow: var(--focus-ring-inset); }
+.picker-swatches .color-picker-swatch { border-radius: var(--radius-swatch); }

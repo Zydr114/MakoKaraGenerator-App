@@ -1,3 +1,4 @@
+import { rememberColor } from '../model/color-palette';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
 import type { PerformerDto, SetLyricPerformersCommand } from '../../protocol';
@@ -107,6 +108,7 @@ function RosterAssignment({ session, state, scope, manage = false }: PanelProps 
     if (!canAdd || !name.trim() || name.trim().length > 64 || !parsed.ok) return;
     const id = globalThis.crypto?.randomUUID?.() ?? `performer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     if (await session.command({ type: 'performers.add', id, name: name.trim(), color: parsed.value })) {
+      if (customColor) rememberColor(color);
       setDraft([...selected.filter(value => value !== id), id]);
       setName('');
       setCustomColor(undefined);
@@ -149,7 +151,8 @@ function RosterAssignment({ session, state, scope, manage = false }: PanelProps 
               onCommit={hex => {
                 const next = parseColor(hex);
                 if (next.ok && formatColor(next.value) !== formatColor(p.color))
-                  void session.command({ type: 'performers.update', performerId: p.id, color: next.value });
+                  void session.command({ type: 'performers.update', performerId: p.id, color: next.value })
+                    .then(result => { if (result?.changed) rememberColor(hex); });
               }} />
             <CommitField label={`演唱者名称（${p.name}）`} labelPlacement="none" size="sm" value={p.name}
               disabled={updateDisabled} validate={v => !v.trim() || v.trim().length > 64 ? '名称需为 1–64 个字符' : undefined}

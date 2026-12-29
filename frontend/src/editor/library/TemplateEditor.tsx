@@ -62,6 +62,8 @@ import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField'
 import { Icon } from '../ui/Icon';
 import { Group, Note, ToolButton } from '../workspace/panel';
 import { FallbackFonts, FontCheck, FontPicker } from './FontFields';
+import { StyleColors } from '../ui/ColorPalette';
+import { stylePalette } from '../model/color-palette';
 import { checkTemplateName } from './template-library-store';
 
 const ALIGN_OPTIONS: readonly { value: HorizontalAlignment; label: string }[] = [
@@ -135,7 +137,7 @@ export function TemplateEditor(props: {
   const fontGroup = TEMPLATE_GROUPS.find((g) => g.id === 'font')!;
   const canCheckFont = groupAllowed(fontGroup, d.kind);
   return (
-    <ExpressionFieldsProvider client={props.client}><div className="template-editor">
+    <StyleColors value={stylePalette(d.style)}><ExpressionFieldsProvider client={props.client}><div className="template-editor">
       <p className="pintro">
         右边的开关打开时，这一项保存到模板中；关闭时沿用目标设置。{limit && `${limit}更换用途时会去掉不允许的项。`}
       </p>
@@ -184,7 +186,7 @@ export function TemplateEditor(props: {
           </Group>
         );
       })}
-    </div></ExpressionFieldsProvider>
+    </div></ExpressionFieldsProvider></StyleColors>
   );
 }
 

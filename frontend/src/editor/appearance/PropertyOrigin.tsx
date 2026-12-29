@@ -1,6 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { StyleColor, StyleMaterial, StylePropertyPath } from '../../protocol';
 import { targetKey, type AppearanceTarget } from '../model/appearance-targets';
+import { rememberColor } from '../model/color-palette';
 import { deepEqual } from '../model/json-text';
 import { applicationsOn } from '../model/preset-applications';
 import { formatColor, parseColor } from '../model/settings';
@@ -119,7 +120,8 @@ function ColorTrial({ store, styles, path, color, close }: {
         onPress={e => {
           if (!parsed.ok || !store.hasFreshStyles(styles)) return;
           returnToField(e.target);
-          void store.patchStyles([{ property: path, value: { kind: 'solid', color: parsed.value } }], { feedback: `已应用${label} ${next}` });
+          void store.patchStyles([{ property: path, value: { kind: 'solid', color: parsed.value } }], { feedback: `已应用${label} ${next}` })
+            .then(ok => { if (ok) rememberColor(next); });
         }}>应用{label}</Button>
     </div>
   </section>;

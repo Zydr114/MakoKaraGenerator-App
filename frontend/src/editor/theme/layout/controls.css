@@ -641,3 +641,13 @@
   padding: 4px 8px;
   pointer-events: none;
 }
+
+.picker-groups, .picker-swatches {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.picker-groups .btn { flex: 1; min-width: var(--target-min); padding-inline: 3px; }
+.picker-swatches { max-height: 108px; overflow: auto; padding: 4px; }
+.picker-swatches .btn.ghost { min-width: var(--target-min); padding: 3px; }
+.picker-swatches .color-picker-swatch { width: 22px; height: 22px; }

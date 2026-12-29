@@ -314,7 +314,7 @@ function CanvasGroup({ session, settings, readOnly }: GroupProps) {
 function BackgroundGroup({ session, settings, readOnly, resources }: GroupProps & { resources: ProjectResource[] | null }) {
   const color: Rgba = { red: settings.backgroundRed, green: settings.backgroundGreen, blue: settings.backgroundBlue, alpha: settings.backgroundAlpha };
   const canSet = !readOnly && session.supportsCommand('composition.setBackgroundColor');
-  const setColor = (next: Rgba) => void send(session, { type: 'composition.setBackgroundColor', ...next }, `背景色已改为 ${formatColor(next)}`);
+  const setColor = (next: Rgba) => send(session, { type: 'composition.setBackgroundColor', ...next }, `背景色已改为 ${formatColor(next)}`);
   const background = settings.background;
   const media = background && background.kind !== 'color' ? background : undefined;
   const resource = media && resources ? backgroundResource(resources, media.resourceId) : undefined;

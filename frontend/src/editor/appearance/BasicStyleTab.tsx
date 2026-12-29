@@ -264,26 +264,26 @@ function PropertyField({ path, styles, store, onOpenMaterial, scalePercent }: {
     if (!store.hasFreshStyles(styles)) return;
     if (expressionPath && !pairedGradient) {
       const material = next as StaticMaterial;
-      if (material.kind === 'expression') void store.patchStyles([{ property: expressionPath, value: material.expression }]);
-      if (material.kind === 'solid') void store.patchStyles([{ property: path, value: material.color }]);
+      if (material.kind === 'expression') return store.patchStyles([{ property: expressionPath, value: material.expression }]);
+      if (material.kind === 'solid') return store.patchStyles([{ property: path, value: material.color }]);
       return;
     }
     if (pairedGradient) {
       const material = next as StaticMaterial;
       if (material.kind === 'solid') {
-        void store.patchStyles([{ property: path, value: material.color }, { property: pairedGradient, value: null }]);
+        return store.patchStyles([{ property: path, value: material.color }, { property: pairedGradient, value: null }]);
       } else if (material.kind === 'expression' && expressionPath) {
-        void store.patchStyles([{ property: expressionPath, value: material.expression }, { property: pairedGradient, value: null }]);
+        return store.patchStyles([{ property: expressionPath, value: material.expression }, { property: pairedGradient, value: null }]);
       } else if (material.kind === 'gradient') {
         const fallbackColor = (value as StyleColor | undefined) ?? DEFAULT_SHADOW.color;
-        void store.patchStyles([
+        return store.patchStyles([
           { property: path, value: material.gradient.stops?.[0]?.color ?? fallbackColor },
           { property: pairedGradient, value: material.gradient },
         ]);
       }
       return;
     }
-    void store.patchStyles([{ property: path, value: next }]);
+    return store.patchStyles([{ property: path, value: next }]);
   };
   const restorePaths: Path[] = pairedGradient
     ? [path, pairedGradient].filter(p => selection.local.has(p))

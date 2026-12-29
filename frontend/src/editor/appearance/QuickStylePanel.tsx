@@ -28,7 +28,7 @@ export function QuickStylePanel({ textBlock = false, store, linked, tab = 'basic
   const allowed = linked?.active.properties ?? groupsForTarget(textBlock ? 'textBlock' : targets[0].kind).flatMap(g => g.properties);
   const disabled = !store.canPatchStyles;
   const commit = (property: StylePropertyPath, value: unknown) => {
-    if (store.hasFreshStyles(styles)) void store.patchStyles([{ property, value }]);
+    if (store.hasFreshStyles(styles)) return store.patchStyles([{ property, value }]);
   };
   const field = (path: StylePropertyPath, label: string, control: ReactNode, placement: 'above' | 'button' = 'above') => {
     if (!allowed.includes(path)) return null;

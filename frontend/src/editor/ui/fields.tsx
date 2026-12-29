@@ -18,6 +18,7 @@ import {
   TextArea,
   TextField as AriaTextField,
 } from 'react-aria-components';
+import { rememberColor } from '../model/color-palette';
 import { acceptsFile } from '../model/media';
 import { formatColor, parseColor, type Rgba } from '../model/settings';
 import { Button, IconButton, type ButtonVariant } from './Button';
@@ -228,18 +229,34 @@ export function NumberField(
 }
 
 /** 外部文字在打开弹窗时仍属于原草稿域，取消保留原文，确认才替换。 */
-export function ColorField(props: FieldLayout & { label: string; value: Rgba; onCommit: (color: Rgba) => void; disabled?: boolean; helper?: string;
+export function ColorField(props: FieldLayout & { label: string; value: Rgba; onCommit: (color: Rgba) => unknown; disabled?: boolean; helper?: string;
   onPreview?: (color: Rgba | undefined) => void }) {
   const { value, onCommit, onPreview, ...rest } = props;
   const [preview, setPreview] = useState<string>();
   const base = formatColor(value);
-  const submit = (text: string) => {
+  const [pending, setPending] = useState<{ base: string; text: string }>();
+  const [failed, setFailed] = useState(false);
+  // 只有真正写入的回执才记录最近色。模板、混合值等外层草稿回调没有回执。
+  const submit = async (text: string) => {
     const parsed = parseColor(text);
-    if (parsed.ok && formatColor(parsed.value) !== base) onCommit(parsed.value);
+    if (!parsed.ok || formatColor(parsed.value) === base || pending) return;
+    setFailed(false);
+    const next = formatColor(parsed.value);
+    try {
+      const result = onCommit(parsed.value);
+      if (result instanceof Promise) setPending({ base, text: next });
+      if (await result === true) rememberColor(next);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(undefined);
+    }
   };
-  return <CommitField {...rest} className={cls('color-input', rest.className)} value={base} previewText={preview}
-    colorLead={(inputText, reset) => <ColorPickerPopover label={`选择${props.label}`} value={base}
-      inputText={inputText} isDisabled={!!props.disabled} onChange={text => {
+  const shown = pending?.base === base ? pending.text : preview;
+  return <CommitField {...rest} disabled={!!pending || !!props.disabled} {...(failed && { helper: '颜色未能保存，请重试。' })}
+    className={cls('color-input', rest.className)} value={base} previewText={shown}
+    colorLead={(inputText, reset) => <ColorPickerPopover label={`选择${props.label}`} value={pending?.base === base ? pending.text : base}
+      inputText={inputText} isDisabled={!!props.disabled || !!pending} onChange={text => {
         setPreview(text);
         const color = text && parseColor(text);
         onPreview?.(color && color.ok ? color.value : undefined);

@@ -1,3 +1,4 @@
+import { rememberColor } from '../model/color-palette';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RadioButton, RadioField, RadioGroup, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { timingKeyLabels } from '../lyrics/timing-keymap';
@@ -271,7 +272,7 @@ function AppearanceSettings() {
             className={cls('sw', 'custom', !preset && 'on')}
             identity={skin}
             onChange={value => { setPreviewSeed(value?.toUpperCase()); theme.preview(value); }}
-            onCommit={value => theme.set({ seed: value })}
+            onCommit={value => { theme.set({ seed: value }); rememberColor(value); }}
           >
             <span className="swatch-dot" style={dots.get(seed)} />
             <Icon name="colorize" />

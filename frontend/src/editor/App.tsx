@@ -23,6 +23,7 @@ import { LazyDialogBoundary, LazyPageBoundary, retryableLazy } from './shell/Laz
 import { sameTimingSpot, type CheckFix, type SettingsGroup, type TimingSpot } from './model/export-readiness';
 import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
 import { flushDesktopPreviewOperations, suspendProjectPreviewForClose } from './preview/gpu-preview-controller';
+import { ProjectColorSources } from './session/ProjectColorSources';
 import { SharedPreviewProvider } from './preview/PreviewPanel';
 import { askCloseUnsaved, DialogHost } from './ui/dialogs';
 import { toast, ToastHost } from './ui/feedback';
@@ -362,6 +363,7 @@ export function App() {
         onAppSettings={() => openAppSettings()}
         onAbout={() => setAboutOpen(true)}
       />
+      <ProjectColorSources client={client} session={session}>
       <main className="app-main">
         <SharedPreviewProvider key={session?.projectSessionId ?? 'no-project'} active={page === 'appearance' || page === 'orchestration'}>
         {page === 'lyrics' && session ? (
@@ -466,6 +468,7 @@ export function App() {
           <LazyProjectSettingsDialog.Component key={session.projectSessionId} session={session} open={settingsOpen} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />
         </LazyDialogBoundary>
       )}
+      </ProjectColorSources>
       {appSettingsOpen && (
         <LazyDialogBoundary label="应用设置" onClose={() => setAppSettingsOpen(false)} onRetry={LazyAppSettings.reload}>
           <LazyAppSettings.Component open={appSettingsOpen} initialTab={appSettingsTab} onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />

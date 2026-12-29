@@ -31,6 +31,8 @@ import { MaterialParamsTab } from './MaterialParamsTab';
 import { EffectParamsTab } from './EffectParamsTab';
 import { formatColor } from '../model/settings';
 import { AppearanceScope, LocateSelectedLines } from './AppearanceScope';
+import { StyleColors } from '../ui/ColorPalette';
+import { stylePalette } from '../model/color-palette';
 import { FillPreview, useFillPreview } from './fill-preview';
 import { BasicStyleTab } from './BasicStyleTab';
 import { QuickStylePanel } from './QuickStylePanel';
@@ -136,6 +138,8 @@ export function AppearancePage(props: {
   const canvasHeight = state.settings?.canvasHeight;
   const previewSize = useMemo(() => fitPreviewSize(canvasWidth, canvasHeight), [canvasWidth, canvasHeight]);
   const fill = useFillPreview(store, audio, previewSize);
+  const currentStyle = view.styles?.selection?.first;
+  const colors = useMemo(() => currentStyle ? stylePalette(currentStyle) : [], [currentStyle]);
   const branches = useProjectBranches(state);
 
   useEffect(() => store.followCurrentLine(), [store]);
@@ -295,9 +299,9 @@ export function AppearancePage(props: {
         label: '外观检查器',
         quickPanel: !view.reselect && view.styles?.selection && !view.styles.evaluationFailures?.length
           && view.styles.status !== 'error' && view.styles.status !== 'limited'
-          ? <QuickStylePanel textBlock={kind === 'textBlock'} store={store} linked={panel} tab={tab} /> : null,
+          ? <StyleColors value={colors}><FillPreview value={fill.context}><QuickStylePanel textBlock={kind === 'textBlock'} store={store} linked={panel} tab={tab} /></FillPreview></StyleColors> : null,
         content: (
-          <FillPreview value={fill.context}><div ref={inspector} className="appearance-inspector">
+          <StyleColors value={colors}><FillPreview value={fill.context}><div ref={inspector} className="appearance-inspector">
             <Inspector
               linked={panel}
               tab={tab}
@@ -322,7 +326,7 @@ export function AppearancePage(props: {
               onPickSource={(target) => store.setTargets([target])}
               copy={direct.length ? { disabled: copyDisabled, run: editCopy } : undefined}
             />
-          </div></FillPreview>
+          </div></FillPreview></StyleColors>
         ),
       }}
       timeline={!!audio}

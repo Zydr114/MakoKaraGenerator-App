@@ -38,6 +38,22 @@ $Pins = [ordered]@{
         Sha256 = 'd053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9'
         Urls   = @('https://code.videolan.org/videolan/x264/-/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d/x264-31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz')
     }
+    'x265_4.2.tar.gz' = @{
+        Sha256 = '40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210'
+        Urls   = @('https://download.videolan.org/pub/videolan/x265/x265_4.2.tar.gz')
+    }
+    'libvpx-1.17.0.tar.gz' = @{
+        Sha256 = '1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a'
+        Urls   = @('https://codeload.github.com/webmproject/libvpx/tar.gz/refs/tags/v1.17.0')
+    }
+    'opus-1.6.1.tar.gz' = @{
+        Sha256 = '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1'
+        Urls   = @('https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz')
+    }
+    'perl.tar.zst' = @{
+        Sha256 = 'fe3076e4066df5f34feed3be5a382bb54b631c0f1d80175e2ca29392191b69d3'
+        Urls   = @('https://repo.msys2.org/msys/x86_64/perl-5.42.3-5-x86_64.pkg.tar.zst')
+    }
     'rubberband-3.3.0.tar.gz' = @{
         Sha256 = '2bb837fe00932442ca90e185af8a468f7591df0c002b4a9e27a1bced1563ac84'
         Urls   = @('https://codeload.github.com/breakfastquay/rubberband/tar.gz/refs/tags/v3.3.0')
@@ -206,13 +222,17 @@ if (-not (Test-Path -LiteralPath $CompilerPath -PathType Leaf)) {
     Write-Host "[windows-packaging-tools] Reusing cached llvm-mingw toolchain at $LlvmMingwDir"
 }
 
-# 2. Ensure Windows export media tools bundle (GPL FFmpeg + x264) is built and pinned.
+# 2. Ensure Windows export media tools bundle (GPL FFmpeg + export codecs) is built and pinned.
 if (Test-ExportToolsValid) {
     Write-Host "[windows-packaging-tools] Reusing verified Windows export tools at $ExportToolsDirectory"
 } else {
     foreach ($name in @(
         'ffmpeg-946fcce07b.tar.gz',
         'x264-31e19f92.tar.gz',
+        'x265_4.2.tar.gz',
+        'libvpx-1.17.0.tar.gz',
+        'opus-1.6.1.tar.gz',
+        'perl.tar.zst',
         'rubberband-3.3.0.tar.gz',
         'zlib-1.4.tar.gz',
         'nv-codec-headers-12.1.14.1.tar.gz',

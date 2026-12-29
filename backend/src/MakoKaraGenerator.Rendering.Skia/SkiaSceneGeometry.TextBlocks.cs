@@ -14,13 +14,13 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
         lock (_synchronizationRoot)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var shaped = GetCaptionLayout(row).Shaped;
+            var shaped = GetRichTextLayout(row).Shaped;
             return [.. shaped.DrawUnits.Where(unit => unit.Utf16Length > 1)
                 .Select(unit => (unit.Utf16Start, unit.Utf16End))];
         }
     }
 
-    internal sealed record BlockRun(TextRun Run, PresetStyleResolution Resolution, ImmutableArray<int> DrawUnitIndices)
+    internal sealed record InlineRun(TextRun Run, PresetStyleResolution Resolution, ImmutableArray<int> DrawUnitIndices)
     {
         internal LyricStyle Style => Resolution.Style;
         internal ShapedLine Shaped => Run.Shaped;
@@ -28,21 +28,10 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
         internal float OffsetX => Run.OffsetX;
     }
     // 整形区间包括纯空白，绘制批次可能按颜色拆开同一区间。二者的索引不互换。
-    internal sealed record BlockRow(ImmutableArray<TextRun> ShapeRuns, ImmutableArray<BlockRun> Runs,
-        SKRect Ink, SKRect Decorated, SKRect CaptureBounds,
+    internal sealed record InlineRow(ImmutableArray<TextRun> ShapeRuns, ImmutableArray<InlineRun> Runs,
+        SKRect Ink, SKRect Decorated,
         float OriginX = 0, float BaselineY = 0);
-    internal sealed record BlockLayout(ImmutableArray<BlockRow> Rows, double Fit, SKRect Bounds, SKRect CaptureBounds)
-    {
-        internal ImmutableArray<CanvasPoint> Corners(SceneMatrix world) => Map(world, Bounds);
-        internal ImmutableArray<CanvasPoint> CaptureCorners(SceneMatrix world) => Map(world, CaptureBounds);
-
-        private ImmutableArray<CanvasPoint> Map(SceneMatrix world, SKRect box)
-        {
-            var transform = world * SceneMatrix.RotateScale(0, Fit);
-            return [transform.Map(new(box.Left, box.Top)), transform.Map(new(box.Right, box.Top)),
-                transform.Map(new(box.Right, box.Bottom)), transform.Map(new(box.Left, box.Bottom))];
-        }
-    }
+    internal sealed record BlockLayout(ImmutableArray<InlineRow> Rows, double Fit);
 
     // 字体回退可能依赖当前引擎。仅在本几何实例里复用排版，快照失效后释放关联。
     private readonly ConditionalWeakTable<ScheduledTextBlock, BlockLayout> _blockLayouts = new();
@@ -50,19 +39,17 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
     internal BlockLayout GetBlockLayout(ScheduledTextBlock item)
         => _blockLayouts.GetValue(item, ArrangeTextBlock);
 
-    private readonly ConditionalWeakTable<BlockRow, LineLayout> _captionLines = new();
+    private readonly ConditionalWeakTable<InlineRow, LineLayout> _inlineLayouts = new();
 
-    internal BlockRow GetCaptionRow(TextLinePresentation caption)
-        => GetBlockLayout(caption.Block).Rows[caption.RowIndex];
-
-    internal LineLayout GetCaptionLayout(TextLinePresentation caption)
-        => _captionLines.GetValue(GetCaptionRow(caption), static row => LineLayout.Compose(row.ShapeRuns));
+    internal LineLayout GetRichTextLayout(TextLinePresentation text)
+        => _inlineLayouts.GetValue(GetBlockLayout(text.Block).Rows[text.RowIndex],
+            static row => LineLayout.Compose(row.ShapeRuns) with { InlineRuns = row });
 
     // 复用块内排版的原点、基线和共同缩放。墨迹坐标保持未缩放，父级和 Fit 只体现在世界矩阵中。
-    private SceneLineSample MeasureCaption(SceneLineSample scene, TextLinePresentation caption)
+    private SceneLineSample MeasureRichText(SceneLineSample scene, TextLinePresentation text)
     {
-        var layout = GetBlockLayout(caption.Block);
-        var row = layout.Rows[caption.RowIndex];
+        var layout = GetBlockLayout(text.Block);
+        var row = layout.Rows[text.RowIndex];
         var ink = row.Ink;
         ink.Offset(row.OriginX, row.BaselineY);
         var world = scene.ParentMatrix * SceneMatrix.RotateScale(0, layout.Fit);
@@ -70,7 +57,7 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
         {
             Geometry = new()
             {
-                LineId = caption.Line.Id, ElementId = scene.ElementId, ContainerId = scene.ContainerId, BindingId = scene.BindingId,
+                LineId = text.Line.Id, ElementId = scene.ElementId, ContainerId = scene.ContainerId, BindingId = scene.BindingId,
                 Placement = ScenePlacement.Default, OriginX = row.OriginX, BaselineY = row.BaselineY,
                 Pivot = world.Map(new(ink.MidX, ink.MidY)), WorldMatrix = world, Scale = layout.Fit,
                 TopLeft = new(ink.Left, ink.Top), BottomRight = new(ink.Right, ink.Bottom),
@@ -95,7 +82,6 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
         double fit = Math.Min(1, Math.Min(item.Reference.Width / (width + 2 * padding), item.Reference.Height / (height + 2 * padding)));
         double innerWidth = item.Reference.Width / fit - 2 * padding, innerHeight = item.Reference.Height / fit - 2 * padding;
         double cursor = padding + Align(innerHeight - height, layout.MainAlign);
-        SKRect bounds = SKRect.Empty, capture = SKRect.Empty;
         for (int i = 0; i < rows.Length; i++)
         {
             var row = rows[i];
@@ -103,14 +89,9 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
             float x = (float)(padding + Align(innerWidth - box.Width, layout.CrossAlign)) - box.Left;
             float y = (float)cursor - box.Top;
             rows[i] = row with { OriginX = x, BaselineY = y };
-            box.Offset(x, y);
-            bounds = i == 0 ? box : SKRect.Union(bounds, box);
-            var pixels = row.CaptureBounds;
-            pixels.Offset(x, y);
-            capture = i == 0 ? pixels : SKRect.Union(capture, pixels);
             cursor += box.Height + layout.GapPx + block.Rows[i].SpaceAfterPx;
         }
-        return new([.. rows], fit, bounds, capture);
+        return new([.. rows], fit);
 
         static double Align(double space, StackAlignment alignment) => alignment switch
         {
@@ -120,11 +101,11 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
         };
     }
 
-    private BlockRow ShapeTextRow(TextBlockRow row, ImmutableArray<PresetStyleResolution> styles)
+    private InlineRow ShapeTextRow(TextBlockRow row, ImmutableArray<PresetStyleResolution> styles)
     {
         var shapeRuns = ImmutableArray.CreateBuilder<TextRun>();
-        var runs = ImmutableArray.CreateBuilder<BlockRun>();
-        SKRect ink = SKRect.Empty, decorated = SKRect.Empty, capture = SKRect.Empty;
+        var runs = ImmutableArray.CreateBuilder<InlineRun>();
+        SKRect ink = SKRect.Empty, decorated = SKRect.Empty;
         var text = string.Concat(row.Spans.Select(span => span.Text));
         // 跨片段的组合音标、代理对或 ZWJ 序列使用首字符的排版，避免在换字号处拆分。
         var starts = StringInfo.ParseCombiningCharacters(text);
@@ -180,7 +161,7 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
             drawUnitStart += shaped.DrawUnits.Length;
             first = end;
         }
-        return new(shapeRuns.ToImmutable(), runs.ToImmutable(), ink, decorated, capture);
+        return new(shapeRuns.ToImmutable(), runs.ToImmutable(), ink, decorated);
 
         void Add(TextRun run, PresetStyleResolution resolution, ImmutableArray<int> indices)
         {
@@ -203,12 +184,6 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
             }
             rect.Offset(run.OffsetX, 0);
             ink = runs.Count == 0 ? rect : SKRect.Union(ink, rect);
-            var pixels = rect;
-            float reach = (float)CaptureDecorationExtent(resolution.Style.Unsung);
-            if (!float.IsFinite(reach))
-                throw new PreparedFrameException("UnsupportedNativeStyleValues", "字幕装饰的实际绘制范围超出后端精度。");
-            pixels.Inflate(reach, reach);
-            capture = runs.Count == 0 ? pixels : SKRect.Union(capture, pixels);
             float extent = LayoutDecorationExtent(resolution.Style);
             rect.Inflate(extent, extent);
             decorated = runs.Count == 0 ? rect : SKRect.Union(decorated, rect);

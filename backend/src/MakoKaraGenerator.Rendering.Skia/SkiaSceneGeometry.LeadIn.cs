@@ -8,24 +8,25 @@ public sealed partial class SkiaSceneGeometry
     private SceneLineSample MeasureSceneGeometry(ProjectSnapshot snapshot, SceneFrame frame, SceneLineSample scene,
         Composition composition, bool includeWorld = false)
     {
-        if (scene.Caption is { } caption) return MeasureCaption(scene, caption);
-        if (scene.Frame.Line is not { } line || string.IsNullOrEmpty(line.Text)) return scene;
-        var style = LineBaseStyle(snapshot.LyricStyle, line, scene.Branch);
-        var layout = GetLineLayout(line, style);
+        if (scene.RichText is { } text) return MeasureRichText(scene, text);
+        var line = scene.Content;
+        if (string.IsNullOrEmpty(line.Text)) return scene;
+        var style = LineBaseStyle(snapshot.LyricStyle, scene);
+        var layout = GetLineLayout(scene, style);
         var shaped = layout.Shaped;
         var baseInk = shaped.InkBounds ?? new(0, -style.FontSizePx * .85f, shaped.Width, style.FontSizePx * .15f);
         var groupInk = GroupInk(shaped.InkBounds, layout.Ruby) ?? baseInk;
         var spec = scene.LeadIn?.Style;
         var appearance = scene.LeadIn?.ResolvedStyle;
         LyricPresentationDefinition? tree = null;
-        if (spec is null && scene.CueId is { } id)
+        if (spec is null && scene.CueId is { } id && line.Lyric is { } lyric)
         {
             tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
             if (tree.FindProgram(scene.Branch.Id) is { } program
                 && program.LeadIns.FirstOrDefault(c => c.Enabled && c.Id == id) is { } cue)
             {
                 spec = cue.ResolveStyle(program);
-                appearance = LeadInStyleResolver.ResolveForLine(snapshot, line, program, cue, scene, frame);
+                appearance = LeadInStyleResolver.ResolveForLine(snapshot, lyric, program, cue, scene, frame);
             }
         }
 

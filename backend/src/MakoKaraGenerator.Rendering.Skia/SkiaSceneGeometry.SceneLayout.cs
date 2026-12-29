@@ -12,7 +12,7 @@ public sealed partial class SkiaSceneGeometry
     {
         var result = frame.Lines.ToArray();
         var groups = result.Select((entry, index) => (entry, index)).Where(item =>
-            item.entry.Caption is null && item.entry.AnimationPolicy == LyricBranchAnimationPolicy.Static)
+            item.entry.RichText is null && item.entry.AnimationPolicy == LyricBranchAnimationPolicy.Static)
             .GroupBy(item => item.entry.ContainerId);
         foreach (var group in groups)
         {
@@ -35,7 +35,7 @@ public sealed partial class SkiaSceneGeometry
             var gaps = new double[rows.Length];
             for (int i = 0; i < rows.Length - 1; i++)
                 gaps[i] = custom ? Math.Max(6d, Math.Round(Math.Min(FontSize(i), FontSize(i + 1)) * .25d)) : 6d;
-            double FontSize(int index) => LineBaseStyle(snapshot.LyricStyle, rows[index].entry.Frame.Line!, rows[index].entry.Branch).FontSizePx;
+            double FontSize(int index) => LineBaseStyle(snapshot.LyricStyle, rows[index].entry).FontSizePx;
             double total = heights.Sum() + gaps.Sum();
             double fit = Math.Min(1, (bottom - top) / total);
             double anchorY = (branch.DefaultPlacement?.Position.Y ?? (branch.SafeArea.Top + branch.SafeArea.Bottom) / 2) * height;
@@ -78,10 +78,13 @@ public sealed partial class SkiaSceneGeometry
         internal LyricStyleOverride? BranchOverride { get; } = branchOverride;
         internal LyricStyle Result { get; } = result;
     }
-    private static readonly ConditionalWeakTable<LyricLine, LineBaseStyleMemo> LineBaseStyles = new();
+    private static readonly ConditionalWeakTable<TextLineContent, LineBaseStyleMemo> LineBaseStyles = new();
 
-    internal static LyricStyle LineBaseStyle(LyricStyle style, LyricLine line, LyricBranch branch)
+    internal static LyricStyle LineBaseStyle(LyricStyle style, SceneLineSample scene)
     {
+        var line = scene.Content;
+        if (line.Resolution is { } resolved) return resolved.Style;
+        var branch = scene.Branch;
         if (LineBaseStyles.TryGetValue(line, out var memo) && ReferenceEquals(memo.Style, style)
             && ReferenceEquals(memo.BranchOverride, branch.StyleOverride)) return memo.Result;
         var result = LyricStyleResolver.Resolve(style, lineOverride: line.StyleOverride, branchOverride: branch.StyleOverride).Style;
@@ -91,9 +94,8 @@ public sealed partial class SkiaSceneGeometry
 
     private static double SceneDecorationPadding(ProjectSnapshot snapshot, SceneLineSample scene)
     {
-        var line = scene.Frame.Line!;
-        var style = LineBaseStyle(snapshot.LyricStyle, line, scene.Branch);
-        return line.Tokens.Select(token => token.StyleOverride is { } overlay ? LayoutElementPadding(style, overlay) : LayoutDecorationExtent(style))
+        var style = LineBaseStyle(snapshot.LyricStyle, scene);
+        return scene.Content.Tokens.Select(token => token.StyleOverride is { } overlay ? LayoutElementPadding(style, overlay) : LayoutDecorationExtent(style))
             .Prepend(LayoutDecorationExtent(style)).Max();
     }
 }

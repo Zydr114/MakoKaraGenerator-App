@@ -19,19 +19,18 @@ public sealed class CaptionGeometryTests
             LyricLine.Create("editing", "Example", new(0, 1_500_000), TimingStatus.Confirmed)]) };
         using var geometry = new SkiaSceneGeometry();
         var frame = geometry.GetMeasurementSceneFrame(snapshot, time, layout, layout ? null : "editing");
-        Assert.Empty(frame.TextBlocks);
         Assert.Equal(time, frame.TimeUs);
         var editable = SceneDefinitionBuilder.BuildEditable(layout ? LayoutReferenceScene.CreateSnapshot(snapshot) : snapshot);
         Assert.Equal(editable.Elements.Length + 2, frame.Definition.Elements.Length);
-        var lyric = Assert.Single(frame.Lines, line => line.Caption is null);
+        var lyric = Assert.Single(frame.Lines, line => line.RichText is null);
         Assert.Contains(editable.Elements, element => element.Id == lyric.ElementId);
         if (layout) Assert.Equal(LayoutReferenceScene.Text, lyric.Frame.Line!.Text);
         else Assert.Equal("editing", lyric.Frame.Line!.Id);
-        var rows = frame.Lines.Where(line => line.Caption is not null).ToArray();
+        var rows = frame.Lines.Where(line => line.RichText is not null).ToArray();
         Assert.Equal(visible ? 2 : 0, rows.Length);
         Assert.All(rows, row =>
         {
-            Assert.Equal(row.Caption!.BindingId, row.BindingId);
+            Assert.Equal(row.RichText!.BindingId, row.BindingId);
             Assert.Equal("block", row.ParentId);
             Assert.DoesNotContain(editable.Elements, element => element.Id == row.ElementId);
             Assert.Contains(frame.TokenGeometries, token => token.WithRuby.BindingId.Value == row.BindingId);
@@ -72,18 +71,27 @@ public sealed class CaptionGeometryTests
         });
     }
 
-    [Fact]
-    public void 混排展示行复用块的排版和缩放并按各自字号提取轮廓()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 混排展示行复用块的排版和缩放并按各自字号提取轮廓(bool withEffect)
     {
         var snapshot = Snapshot();
+        if (!withEffect) snapshot = snapshot with { Effects = ProjectEffects.Empty, EffectInputsFingerprint = null };
         using var geometry = new SkiaSceneGeometry();
         Assert.Empty(geometry.GetSceneFrame(snapshot, 99_999).Lines);
         var frame = geometry.GetSceneFrame(snapshot, 100_000);
-        Assert.Empty(frame.TextBlocks);
         Assert.Equal(2, frame.Lines.Length);
         Assert.Equal(2, frame.LineGeometries.Length);
+        Assert.All(frame.Lines, line =>
+        {
+            Assert.Null(line.Branch.Lyric);
+            Assert.Null(line.Content.Lyric);
+            Assert.Null(line.Frame.Line);
+            Assert.Equal(line.Content.Tokens.Length, line.Frame.Tokens.Length);
+        });
         var head = frame.Lines[0];
-        var block = geometry.GetBlockLayout(head.Caption!.Block);
+        var block = geometry.GetBlockLayout(head.RichText!.Block);
         Assert.True(block.Fit < 1);
         var row = block.Rows[0];
         var geometryHead = head.Geometry!;
@@ -108,16 +116,59 @@ public sealed class CaptionGeometryTests
     }
 
     [Fact]
-    public void 跨颜色连字映射到同一字簇且不能被单独变换()
+    public void 无效果与有绑定时均按实际字形合并连字且不改变场景几何()
     {
+        var snapshot = Snapshot();
+        var plain = snapshot with { Effects = ProjectEffects.Empty, EffectInputsFingerprint = null };
         using var geometry = new SkiaSceneGeometry();
-        var frame = geometry.GetSceneFrame(Snapshot(), 200_000);
-        var families = frame.TokenGeometries.Where(token => token.WithRuby.BindingId == frame.LineGeometries[1].Target.BindingId).Take(3).ToArray();
+        var frame = geometry.GetSceneFrame(plain, 200_000);
+        var bound = geometry.GetSceneFrame(snapshot, 200_000);
+        Assert.Equal(frame.Lines.Select(l => l.BindingId), bound.Lines.Select(l => l.BindingId));
+        Assert.Equal(frame.TokenGeometries.Select(t => t.WithRuby), bound.TokenGeometries.Select(t => t.WithRuby));
+        Assert.Equal(frame.TokenGeometries.Select(t => t.BaseGeometry.InkBounds),
+            bound.TokenGeometries.Select(t => t.BaseGeometry.InkBounds));
+        Assert.Equal(frame.LineGeometries.Select(l => l.BaseGeometry.BaseWorldMatrix),
+            bound.LineGeometries.Select(l => l.BaseGeometry.BaseWorldMatrix));
+        foreach (var scene in new[] { frame, bound })
+        {
+            var row = scene.Lines[1];
+            var unit = row.Content.Tokens[0];
+            Assert.Equal("ffi", unit.Text);
+            var family = Assert.Single(scene.TokenGeometries, token => token.WithRuby.TokenId.Value == unit.Id);
+            Assert.True(family.BaseGeometry.CanTransformIndependently);
+            var cluster = Assert.Single(family.Clusters);
+            Assert.Equal(3, cluster.Utf16Length);
+            Assert.Equal(family.WithRuby.TokenId, Assert.Single(cluster.OwnerTokens));
+            Assert.Empty(family.SweepSegments);
+        }
+    }
+
+    [Fact]
+    public void 混排字幕连字合并不改变同帧逐字歌词的扫字和共享字簇()
+    {
+        var lyric = LyricLine.Create("sung", "ffi", new(0, 900_000), TimingStatus.Edited,
+            [LyricToken.Create("one", "f", new(0, 300_000), TimingStatus.Edited),
+             LyricToken.Create("two", "f", new(300_000, 600_000), TimingStatus.Edited),
+             LyricToken.Create("three", "i", new(600_000, 900_000), TimingStatus.Edited)]);
+        var snapshot = Snapshot() with
+        {
+            Lyrics = LyricsDocument.Create([lyric]),
+            StyleOverride = new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 60 },
+        };
+        using var geometry = new SkiaSceneGeometry();
+        var frame = geometry.GetSceneFrame(snapshot, 450_000);
+        var song = Assert.Single(frame.Lines, row => row.Content.Lyric is not null);
+        Assert.Equal(3, song.Content.Tokens.Length);
+        Assert.Equal(.5, song.Frame.Tokens[1].Progress);
+        Assert.Contains(frame.Lines, row => row.Content.Lyric is null && row.Content.Tokens[0].Text == "ffi");
+        var families = frame.TokenGeometries.Where(token => token.WithRuby.BindingId.Value == song.BindingId).ToArray();
+        Assert.Equal(3, families.Length);
         var ligature = Assert.Single(families[0].Clusters);
         Assert.Equal(3, ligature.Utf16Length);
         Assert.Equal(3, ligature.OwnerTokens.Length);
         Assert.All(families, family =>
         {
+            Assert.Single(family.SweepSegments);
             Assert.False(family.BaseGeometry.CanTransformIndependently);
             Assert.Equal(ligature.Target, Assert.Single(family.Clusters).Target);
         });

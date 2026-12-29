@@ -45,7 +45,7 @@ public sealed partial class SkiaSceneGeometry
     internal static TokenWipeSpan ResolveTokenWipeSpan(ShapedLine shaped, int utf16Start, int utf16End)
         => ResolveTokenWipeSpan(shaped, utf16Start, utf16End, null, default);
 
-    // 字幕通常每个字素都是一个单元。复用一份行索引，避免为每个字反复执行 XAt 和全行方向扫描。
+    // 复用一份行索引，避免为每个字反复执行 XAt 和全行方向扫描。
     private sealed class AdvanceIndex
     {
         private readonly float[] _positions;
@@ -194,10 +194,10 @@ public sealed partial class SkiaSceneGeometry
     /// </summary>
     internal static bool HasActiveWipeTransition(SceneLineSample scene, LyricStyle projectLyricStyle, long timeUs, LayoutCache? layouts)
     {
-        if (scene.Frame.Line is not { } line || string.IsNullOrEmpty(line.Text))
+        if (scene.Content.Lyric is not { } line || string.IsNullOrEmpty(line.Text))
             return false;
 
-        LyricStyle lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(projectLyricStyle, line, scene.Branch));
+        LyricStyle lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(projectLyricStyle, scene));
         bool anyNonZeroWipe = EffectiveWipeRatio(lineStyle.Wipe) > 0d;
         if (!anyNonZeroWipe)
         {

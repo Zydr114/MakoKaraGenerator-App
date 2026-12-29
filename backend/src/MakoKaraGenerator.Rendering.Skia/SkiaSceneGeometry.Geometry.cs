@@ -35,11 +35,13 @@ public sealed partial class SkiaSceneGeometry
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        // 先固定实际字体提供的原子区间，普通渲染、编辑测量与效果会话共享文字边界。
+        snapshot = TextPresentationCatalog.Measure(snapshot, this, default);
         SceneFrame frame = layoutReference ? LayoutReferenceScene.Sample(snapshot)
             : editingLineId is null ? LyricSceneSampler.SampleFrame(snapshot, timeUs) : SampleEditingFrame(snapshot, timeUs, editingLineId, editingCueId);
         frame = PresetSceneStyleProjection.ApplyLines(snapshot, frame);
         var arranged = ArrangeStaticRows(snapshot, frame, snapshot.Composition);
-        frame = MeasureFrameElements(snapshot, frame with { Lines = [.. arranged.Select(sample => MeasureSceneGeometry(snapshot, frame, sample, snapshot.Composition, includeWorld: true))] }, timeUs, layoutReference);
+        frame = MeasureFrameElements(snapshot, frame with { Lines = [.. arranged.Select(sample => MeasureSceneGeometry(snapshot, frame, sample, snapshot.Composition, includeWorld: true))] });
         frame = frame with { TokenGeometries = MeasureTokenGeometries(snapshot, frame), LineGeometries = MeasureLineGeometries(snapshot, frame),
             MarkGeometries = [], TextMarks = [] };
         return frame with { GroupGeometries = MeasureGroupInk(frame) };
@@ -132,7 +134,7 @@ public sealed partial class SkiaSceneGeometry
         var leadIn = LeadInAnimationEvaluator.Evaluate(program, cue, selected, range, range.StartUs);
         var updatedLines = bound.Lines.Select(line => line.Frame.Line?.Id == lineId ? line with { CueId = cue.Id, LeadIn = leadIn } : line).ToImmutableArray();
         bound = bound with { Lines = updatedLines };
-        var target = bound.Lines.Single(line => line.Frame.Line!.Id == lineId);
+        var target = bound.Lines.Single(line => line.Content.Id == lineId);
         return bound with { LeadIns = [new() { CueId = cue.Id, ProgramId = program.Id,
             ContainerId = target.DisplayContainerId ?? target.ContainerId, TargetElementId = target.ElementId, TargetBindingId = target.BindingId!,
             BranchId = branch.Id, TargetLineId = lineId, Range = range, ElapsedMarks = leadIn.Units.Count(unit => unit.IsElapsed),

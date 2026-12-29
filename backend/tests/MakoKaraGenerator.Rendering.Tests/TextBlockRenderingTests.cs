@@ -190,11 +190,17 @@ public sealed class TextBlockRenderingTests
         Assert.False(missing.Frame.PixelMemory.Span.ContainsAnyExcept((byte)0));
         var source = snapshot with { Lyrics = LyricsDocument.Create([LyricLine.Create("line", "Hello", new(2_000_000, 4_000_000), TimingStatus.Edited)]) };
         using var before = pipeline.MeasureAndRender(Request(source, 1_499_999), false);
-        Assert.Empty(before.Scene.Lines);
+        Assert.Equal(2, before.Scene.Lines.Length);
+        Assert.All(before.Scene.Lines, row =>
+        {
+            Assert.Equal("block", row.ParentId);
+            Assert.Null(row.Content.Lyric);
+        });
         var element = before.Scene.Elements.Single(item => item.Id == "block");
         Assert.True(element.IsVisible);
-        Assert.Equal(4, element.WorldCorners.Length);
-        Assert.Equal(4, before.Scene.GroupGeometries.Single(group => group.Target.NodeId.Value == "block").WorldInkCorners.Length);
+        Assert.Equal(before.Scene.Lines.SelectMany(row => row.Geometry!.Corners()), element.WorldCorners);
+        Assert.Equal(before.Scene.LineGeometries.SelectMany(line => line.BaseGeometry.WorldInkCorners),
+            before.Scene.GroupGeometries.Single(group => group.Target.NodeId.Value == "block").WorldInkCorners);
         Assert.True(before.Frame.PixelMemory.Span.ContainsAnyExcept((byte)0));
         using var after = pipeline.MeasureAndRender(Request(source, 1_500_000), false);
         Assert.False(after.Frame.PixelMemory.Span.ContainsAnyExcept((byte)0));

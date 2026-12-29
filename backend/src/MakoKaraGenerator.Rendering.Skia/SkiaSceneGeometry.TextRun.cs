@@ -24,6 +24,7 @@ public sealed partial class SkiaSceneGeometry
     // 文字效果、整行捕获、绘制共享同一行坐标。混排时保留每个不可拆字簇的真实字体参数。
     internal sealed record LineLayout(TextRun Run, ImmutableArray<RubyLayout> Ruby, RubySpacingStatus SpacingStatus)
     {
+        internal InlineRow? InlineRuns { get; init; }
         private ImmutableArray<TextLayoutOptions> UnitOptions { get; init; }
         internal ShapedLine Shaped => Run.Shaped;
         internal TextLayoutOptions OptionsAt(int drawUnitIndex)
@@ -67,6 +68,14 @@ public sealed partial class SkiaSceneGeometry
             static TextInkBounds Offset(TextInkBounds box, float x)
                 => box with { Left = box.Left + x, Right = box.Right + x };
         }
+    }
+
+    // 行的内联排版只在此选择，几何、绘制与捕获均读取同一份整形结果。
+    internal LineLayout GetLineLayout(SceneLineSample scene, LyricStyle style)
+    {
+        if (scene.RichText is { } text) return GetRichTextLayout(text);
+        if (scene.Content.Lyric is { } lyric) return GetLineLayout(lyric, style);
+        return new(ShapeRun(scene.Content.Text, style), [], RubySpacingStatus.Unchanged);
     }
 
     private TextRun ShapeRun(string text, LyricStyle style, int utf16Start = 0, int drawUnitStart = 0, float offsetX = 0)

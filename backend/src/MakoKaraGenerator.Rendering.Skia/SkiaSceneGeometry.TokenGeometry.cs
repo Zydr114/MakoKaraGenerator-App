@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using Fx = MakoKaraGenerator.Scripting;
@@ -31,8 +30,8 @@ public sealed partial class SkiaSceneGeometry
         internal LineMeasureKey Key { get; } = key;
         internal T Value { get; } = value;
     }
-    private readonly ConditionalWeakTable<LyricLine, LineMeasure<Fx.LineGeometrySample>> _lineMeasures = new();
-    private readonly ConditionalWeakTable<LyricLine, LineMeasure<ImmutableArray<Fx.TokenGeometrySample>>> _tokenMeasures = new();
+    private readonly ConditionalWeakTable<TextLineContent, LineMeasure<Fx.LineGeometrySample>> _lineMeasures = new();
+    private readonly ConditionalWeakTable<TextLineContent, LineMeasure<ImmutableArray<Fx.TokenGeometrySample>>> _tokenMeasures = new();
 
     private static LineMeasureKey MeasureKey(LyricStyle style, SceneLineSample sample)
     {
@@ -41,7 +40,7 @@ public sealed partial class SkiaSceneGeometry
             geometry.WorldMatrix!.Value, sample.LeadIn?.Style.Effects.ParticipateInTextEffects == true, sample.LeadIn?.CueId, sample.LeadIn?.Geometry);
     }
 
-    private static T Remember<T>(ConditionalWeakTable<LyricLine, LineMeasure<T>> table, LyricLine line, LineMeasureKey key, Func<T> measure)
+    private static T Remember<T>(ConditionalWeakTable<TextLineContent, LineMeasure<T>> table, TextLineContent line, LineMeasureKey key, Func<T> measure)
     {
         if (table.TryGetValue(line, out var memo) && memo.Key == key) return memo.Value;
         var value = measure();
@@ -53,11 +52,11 @@ public sealed partial class SkiaSceneGeometry
     {
         return [.. frame.Lines.Select(sample =>
         {
-            var line = sample.Frame.Line!;
-            var style = LineBaseStyle(snapshot.LyricStyle, line, sample.Branch);
+            var line = sample.Content;
+            var style = LineBaseStyle(snapshot.LyricStyle, sample);
             return Remember(_lineMeasures, line, MeasureKey(style, sample), () =>
             {
-                ShapedLine shaped = (sample.Caption is { } caption ? GetCaptionLayout(caption) : GetLineLayout(line, style)).Shaped;
+                ShapedLine shaped = GetLineLayout(sample, style).Shaped;
                 var geometry = sample.Geometry!; SceneMatrix matrix = geometry.WorldMatrix!.Value;
                 Fx.Affine2 world = new(matrix.A, matrix.B, matrix.C, matrix.D, matrix.Tx, matrix.Ty);
                 var basis = MeasureUnits(shaped, [.. Enumerable.Range(0, shaped.DrawUnits.Length)], geometry.OriginX,
@@ -97,18 +96,18 @@ public sealed partial class SkiaSceneGeometry
         List<Fx.TokenGeometrySample> result = [];
         foreach (SceneLineSample sample in frame.Lines)
         {
-            var line = sample.Frame.Line!;
+            var line = sample.Content;
             if (line.Tokens.IsEmpty && sample.LeadIn is not { Style.Effects.ParticipateInTextEffects: true, Geometry: not null }) continue;
-            var style = LineBaseStyle(snapshot.LyricStyle, line, sample.Branch);
+            var style = LineBaseStyle(snapshot.LyricStyle, sample);
             result.AddRange(Remember(_tokenMeasures, line, MeasureKey(style, sample), () => MeasureLineTokens(sample, line, style)));
         }
         return [.. result];
     }
 
-    private ImmutableArray<Fx.TokenGeometrySample> MeasureLineTokens(SceneLineSample sample, LyricLine line, LyricStyle style)
+    private ImmutableArray<Fx.TokenGeometrySample> MeasureLineTokens(SceneLineSample sample, TextLineContent line, LyricStyle style)
     {
         List<Fx.TokenGeometrySample> result = [];
-        var layout = sample.Caption is { } caption ? GetCaptionLayout(caption) : GetLineLayout(line, style);
+        var layout = GetLineLayout(sample, style);
         ShapedLine shaped = layout.Shaped;
         var lineGeometry = sample.Geometry!;
         SceneMatrix matrix = lineGeometry.WorldMatrix!.Value;
@@ -140,7 +139,7 @@ public sealed partial class SkiaSceneGeometry
         })];
         bool validMapping = sample.Frame.TokensMatchLineText && spans.All(static span => span.Length > 0);
         var partitions = validMapping ? layout.Run.Partition(spans) : [];
-        var advances = sample.Caption is not null && validMapping ? new AdvanceIndex(shaped) : null;
+        var advances = validMapping ? new AdvanceIndex(shaped) : null;
         for (int i = 0; i < line.Tokens.Length; i++)
         {
             var token = line.Tokens[i];
@@ -196,9 +195,10 @@ public sealed partial class SkiaSceneGeometry
             }
             result.Add(new() { BranchId = new(sample.Branch.Id), LineId = new(line.Id), WithRuby = new(tokenId, bindingId),
                 BaseOnly = new(tokenId, bindingId), BaseGeometry = basis, FamilyGeometry = family, Ruby = [.. ruby],
-                Clusters = [.. clusters], SweepSegments = LyricSampler.GetSweepSegments(line, token),
+                Clusters = [.. clusters],
+                SweepSegments = line.Lyric is { } lyric && token.Lyric is { } word ? LyricSampler.GetSweepSegments(lyric, word) : [],
                 ProgressPath = validMapping ? TokenProgressPath(shaped, spans[i].Start, spans[i].End,
-                    lineGeometry, basis, advances, advances is null ? default : unitIndices) : null });
+                    lineGeometry, basis, advances, unitIndices) : null });
         }
         return [.. result];
     }

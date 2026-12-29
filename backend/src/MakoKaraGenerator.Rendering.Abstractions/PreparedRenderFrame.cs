@@ -176,7 +176,7 @@ public sealed partial class PreparedRenderFrame
         }
         FinalLineGeometry = HierarchyScene.LineGeometries;
         (MarkTransforms, MarkStyles, FinalMarkGeometry, _markStyles, _markAppearances) = PrepareMarks(snapshot, HierarchyScene, markTransforms, markStyles, sourceMaterials);
-        ValidateMaterials();
+        ValidateMaterials(geometries);
         if (deferDerivedProjections)
         {
             Playback = PlaybackFrame.Unavailable;

@@ -48,9 +48,11 @@ it('浏览器可以从更多打开方式选择示例，取消不创建工程', a
   await home();
   await openDemos();
   const info = document.querySelector('[role=dialog]')?.textContent;
-  expect(info).toContain('《雪は何色》');
+  expect(info).toContain('《雪为何色》');
   expect(info).toContain('静音');
-  expect(info).toContain('TTML 制作：smzase');
+  expect(info).toContain('演唱：Kotoha');
+  expect(info).toContain('注音');
+  expect(info).not.toMatch(/ttml/i);
   expect(info).toContain('浏览器中仅供试编');
   await click('取消');
   expect(openDemoProject).not.toHaveBeenCalled();

@@ -29,6 +29,7 @@ import { ProjectColorSources } from './session/ProjectColorSources';
 import { SharedPreviewProvider } from './preview/PreviewPanel';
 import { askCloseUnsaved, DialogHost } from './ui/dialogs';
 import { toast, ToastHost } from './ui/feedback';
+import { followBandOnTab } from './timeline/track-navigation';
 import { useObservableSelector } from './ui/hooks';
 
 const LazyWorkspace = retryableLazy(() => import('./workspace/Workspace').then((m) => ({ default: m.Workspace })));
@@ -365,7 +366,15 @@ export function App() {
         session={session}
         connection={snapshot.state}
         renderDevice={renderDevice}
-        onPage={(next) => { if (page !== next) leaveLyrics(() => void goto(next)); }}
+        onPage={next => {
+          if (page === next) return;
+          leaveLyrics(() => {
+            if (audio && orchestration && appearance && pictureSelection) {
+              followBandOnTab(audio, next, orchestration, appearance, pictureSelection);
+            }
+            void goto(next);
+          });
+        }}
         onBack={() => void goto(editPage)}
         onSave={(saveAs) => (session ? save(session, saveAs) : Promise.resolve(false))}
         onClose={async () => { if (splitGuard.current) splitGuard.current(() => void close()); else await close(); }}

@@ -193,7 +193,7 @@ export const Timeline = memo(function Timeline(props: {
     current, active, view, byId, tracks, capacity, references, scrollRef, status,
     activate, pick, expand, setPage, setHidden, branchId,
   } = useTrackView(props.audio, props.session, props.orchestration, viewport.widthPx * viewport.usPerPx,
-    lyricsPage, props.selection, props.selectedBands);
+    props.page, props.selection, props.selectedBands);
   const { lines, followSpans } = useMemo(() => stageLyrics(current), [current]);
   const { performers, branches, readOnly } = useObservableShallow(props.session.state$, state => ({
     performers: state.performers, branches: state.branches, readOnly: state.summary.isReadOnly,
@@ -451,7 +451,8 @@ export const Timeline = memo(function Timeline(props: {
     const run = () => {
       if (props.session.isDisposed) return;
       if (track.branch) {
-        if (!props.session.state.linesByBranch[track.branch.branchId]) return;
+        const { branches, linesByBranch } = props.session.state;
+        if (branches?.length ? !branches.some(item => item.id === track.branchId) : !linesByBranch[track.branch.branchId]) return;
         props.session.selectBranch(track.branch.branchId);
       }
       activate(track, target);

@@ -9,6 +9,7 @@ import { lineRange, normalizeLineSelection, programOfNode } from '../model/orche
 import { boxTimelineTargets, pickTimelineTargets } from '../model/timeline-targets';
 import { nodeScopeOf } from '../model/preset-applications';
 import type { OrchestrationFocus, OrchestrationStore } from '../orchestration/orchestration-store';
+import type { TimelineBandFocus } from '../timeline/track-navigation';
 import type { EditorSession } from '../session/editor-session';
 
 export type PictureFocus =
@@ -22,6 +23,8 @@ export type PictureEntry = { branchId: string; lineId: string } & (
   | { kind: 'layout' }
 );
 
+type SelectionEntry = PictureEntry | { kind: 'band'; target: TimelineBandFocus };
+
 const MISSING = '原选区有对象已不存在。请重新选择，不会修改剩余对象或父级。';
 const TOO_MANY = `一次最多选择 ${MAX_TARGETS} 个对象，请缩小选区。`;
 type Modifiers = { additive: boolean; extend?: boolean };
@@ -31,15 +34,16 @@ export class PictureSelection {
   readonly state$ = new ObservableValue<PictureFocus>({ kind: 'reselect', message: '请在左侧选择对象。' });
   private cursor: EditorSession['navigationRange'] | EditorSession['navigationCursor'];
   private initialized = false;
-  private entry: PictureEntry | undefined;
+  private entry: SelectionEntry | undefined;
 
   /** 歌词分割或快编守卫放行后再登记，实际选中时按稳定 ID 重新找对象。 */
-  request(entry: PictureEntry) {
+  request(entry: SelectionEntry) {
     this.entry = entry;
   }
 
   get openingView(): 'lyrics' | 'structure' | 'assignment' {
     const entry = this.entry;
+    if (entry?.kind === 'band') return entry.target.kind === 'node' ? 'structure' : 'assignment';
     if (entry?.kind !== 'layout') return 'lyrics';
     const clips = this.orchestration.state.model?.programByBranch.get(entry.branchId)?.clips;
     return clips?.some(c => c.lineIds.includes(entry.lineId)) ? 'assignment' : 'structure';
@@ -79,7 +83,11 @@ export class PictureSelection {
     const branch = session.state.branchId;
     const entry = this.entry;
     this.entry = undefined;
-    if (entry) this.openEntry(entry);
+    if (entry?.kind === 'band') {
+      const { kind, id, branchId } = entry.target;
+      if (kind === 'leadIn') this.selectLeadIn(id, branchId);
+      else this.choose([kind === 'clip' ? clipTarget(branchId, id) : { kind, nodeId: id, includeDescendants: false }], undefined, false);
+    } else if (entry) this.openEntry(entry);
     else if (cursor && cursor !== this.cursor) {
       if ('lineIds' in cursor) this.lines(cursor.lineIds, cursor.anchorId, branch, false);
       else this.choose([cursor.tokenId

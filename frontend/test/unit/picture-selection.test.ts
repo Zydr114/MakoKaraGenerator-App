@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { AudioController } from '../../src/editor/audio/audio-controller';
+import { followBandOnTab, registerBandFocus } from '../../src/editor/timeline/track-navigation';
 import { clipTarget, lineTarget, PROJECT_TARGET, tokenTarget } from '../../src/editor/model/appearance-targets';
 import { buildOrchestration } from '../../src/editor/model/orchestration';
 import { OrchestrationStore } from '../../src/editor/orchestration/orchestration-store';
@@ -59,6 +61,47 @@ describe('画面的统一目标', () => {
     expect(orchestration.state.lineIds).toEqual(['l2', 'l4']);
     selection.box(['l1', 'l3'], false);
     expect(store.state.targets).toEqual(LINES.slice(0, 3).map(lineTarget));
+  });
+
+  it('显式点选片段跨页跟随，覆盖旧歌词光标，离开时间轴后不再传递', () => {
+    const { session, selection, store, orchestration, commands } = setup();
+    const audio = {} as AudioController;
+    const track = { kind: 'clip' as const, id: 'clip:main', name: '片段', branchId: 'main', empty: '',
+      bands: [{ id: 'a', startUs: 10, endUs: 20, label: '副歌', color: 0, selected: false }] };
+    session.navigationCursor = { lineId: 'l4' };
+    const release = registerBandFocus(audio, track, 'a', 'main');
+    followBandOnTab(audio, 'picture', orchestration, store, selection);
+    expect(selection.openingView).toBe('assignment');
+    selection.connect()();
+    expect(selection.targets).toEqual([clipTarget('main', 'a')]);
+    orchestration.selectClip('b');
+    followBandOnTab(audio, 'orchestration', orchestration, store, selection);
+    orchestration.followCurrentLine();
+    expect(orchestration.state.selectedClipId).toBe('a');
+    store.projectTargets([PROJECT_TARGET]);
+    followBandOnTab(audio, 'appearance', orchestration, store, selection);
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([clipTarget('main', 'a')]);
+    release?.();
+    store.projectTargets([PROJECT_TARGET]);
+    expect(registerBandFocus(audio, track, 'gone', 'main')).toBeUndefined();
+    followBandOnTab(audio, 'appearance', orchestration, store, selection);
+    expect(store.state.targets).toEqual([PROJECT_TARGET]);
+    expect(session.select).not.toHaveBeenCalled();
+    expect(commands).toEqual([]);
+  });
+
+  it('从波形带前奏进入外观时锁住旧检查器，进入画面则直接选前奏', () => {
+    const { selection, store, orchestration } = setup();
+    const audio = {} as AudioController;
+    const release = registerBandFocus(audio, { id: 'prelude:main', name: '前奏', kind: 'prelude', branchId: 'main', empty: '',
+      bands: [{ id: 'pre', startUs: 10, endUs: 20, label: '倒数', color: 0, selected: false }] }, 'pre', 'main');
+    followBandOnTab(audio, 'appearance', orchestration, store, selection);
+    expect(store.state.reselect).toContain('前奏');
+    followBandOnTab(audio, 'picture', orchestration, store, selection);
+    selection.connect()();
+    expect(selection.focus).toMatchObject({ kind: 'leadIn', id: 'pre' });
+    release?.();
   });
 
   it('片段、前奏只关联成员。命令选中新节点经过同一个入口，离开后恢复旧页行为', () => {

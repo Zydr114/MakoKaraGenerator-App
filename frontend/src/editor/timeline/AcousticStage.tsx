@@ -38,7 +38,7 @@ import {
   type LiveBeatOverlayRange,
   type StageClipTrack,
 } from './acoustic-stage-draw';
-import { buildStageItems, pageForStageItem, stageItemLabel, type StageItem } from './stage-items';
+import { buildStageItems, stageItemLabel, type StageItem } from './stage-items';
 import { xOf } from '../model/timeline';
 import { observeCanvasDevicePixels, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from '../theme/timeline';
@@ -110,7 +110,6 @@ export const AcousticStage = memo(function AcousticStage(props: {
   lineRows?: readonly (readonly string[])[] | undefined;
   trackName?: string | undefined;
   onOpenItem?: ((id: string, startUs: number, selection?: Selection) => void) | undefined;
-  onChangePage?: ((page: number) => void) | undefined;
   viewport: Viewport;
   durationUs: number;
   playheadUs: number;
@@ -174,7 +173,15 @@ export const AcousticStage = memo(function AcousticStage(props: {
     () => visibleLyricRows(props.geometry, props.lineRows, props.lines, props.followSpans),
     [props.geometry, props.lineRows, props.lines, props.followSpans],
   );
-  const hitData = useMemo(() => ({ ...items, rowByLine }), [items, rowByLine]);
+  // 共用注音带时，先选中句子或字就能把对应注音置顶，绘制与指针沿用相同的层序。
+  const frontLine = props.geometry.sharedRuby ? props.liveBeatTarget?.lineId ?? props.selection?.lineId : undefined;
+  const hitData = useMemo(() => {
+    const ruby = frontLine ? [
+      ...items.ruby.filter(band => band.lineId !== frontLine),
+      ...items.ruby.filter(band => band.lineId === frontLine),
+    ] : items.ruby;
+    return { ...items, rowByLine, ruby };
+  }, [items, rowByLine, frontLine]);
   const hitDataRef = useRef(hitData);
   hitDataRef.current = hitData;
   const [announcement, setAnnouncement] = useState('');
@@ -222,7 +229,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       prefs: p.prefs,
       lines: p.lines,
       rowByLine: hitDataRef.current.rowByLine,
-      rubyBands: p.rubyBands,
+      rubyBands: hitDataRef.current.ruby,
       selection: p.selection,
       performerMarkers: p.performerMarkers,
       marked: p.marked,
@@ -921,22 +928,16 @@ export const AcousticStage = memo(function AcousticStage(props: {
     if (!list.length) return;
     event.preventDefault();
     event.stopPropagation();
-    const g = props.geometry;
     const selected = list.findIndex(item => {
       if (item.track) return item.selected;
       const sel = item.selection;
       return sel && sel.lineId === props.selection?.lineId &&
         sel.tokenId === props.selection.tokenId && sel.segmentId === props.selection.segmentId;
     });
-    const first = list.findIndex(item => pageForStageItem(g, item) === g.page);
-    const current = list[selected];
-    const at = current && pageForStageItem(g, current) === g.page ? selected : -1;
     const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? list.length - 1
-      : Math.max(0, Math.min(list.length - 1, at < 0 ? first : at + delta));
+      : Math.max(0, Math.min(list.length - 1, selected + delta));
     const item = list[next]!;
-    const page = pageForStageItem(g, item);
-    if (page !== g.page) props.onChangePage?.(page);
     if (item.span.startUs >= endUs(props.viewport) || item.span.endUs <= props.viewport.startUs) {
       props.onViewportChange(clampStart(follow(props.viewport, item.span.startUs), props.durationUs), true);
     }

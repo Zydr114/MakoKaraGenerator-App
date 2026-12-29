@@ -22,9 +22,6 @@ interface TrackView {
   expanded: ReadonlySet<string>;
   hidden: ReadonlySet<string>;
   picked?: TrackTarget | undefined;
-  // 显式翻组后以组号为准。点选的对象随密度、画布高度变化自动定位。
-  page: number;
-  anchor?: TrackTarget | undefined;
   scroll: { top: number };
 }
 
@@ -32,14 +29,14 @@ const savedViews = new WeakMap<AudioController, TrackView>();
 
 function initialView(branchId: string): TrackView {
   const current = 'branch:' + branchId;
-  return { current, lastLyrics: current, expanded: new Set(), hidden: new Set(), page: 0, scroll: { top: 0 } };
+  return { current, lastLyrics: current, expanded: new Set(), hidden: new Set(), scroll: { top: 0 } };
 }
 
-function showTrack(view: TrackView, current: string, anchor?: TrackTarget): TrackView {
+function showTrack(view: TrackView, current: string): TrackView {
   const hidden = new Set(view.hidden);
   hidden.delete(current);
   return {
-    ...view, hidden, current, page: 0, anchor,
+    ...view, hidden, current,
     lastLyrics: current.startsWith('branch:') ? current : view.lastLyrics,
   };
 }
@@ -133,16 +130,11 @@ export function useTrackView(
     else expanded.add(id);
     return { ...old, expanded };
   }), []);
-  const setPage = useCallback((page: number) => set(old => ({ ...old, page, anchor: undefined })), []);
   const setHidden = useCallback((hidden: ReadonlySet<string>) => set(old => ({ ...old, hidden })), []);
-  const activate = useCallback((track: ContentTrack, target?: TrackTarget) => {
-    set(old => showTrack(old, track.id, target ?? (old.picked?.trackId === track.id ? old.picked : undefined)));
-  }, []);
-  const pick = useCallback((picked?: TrackTarget) => set(old => ({
-    ...old, picked, anchor: picked?.trackId === old.current ? picked : old.anchor,
-  })), []);
+  const activate = useCallback((track: ContentTrack) => set(old => showTrack(old, track.id)), []);
+  const pick = useCallback((picked?: TrackTarget) => set(old => ({ ...old, picked })), []);
   return {
     tracks, byId, current, active, references, capacity, status, scrollRef, view, branchId,
-    expand, setPage, setHidden, activate, pick,
+    expand, setHidden, activate, pick,
   };
 }

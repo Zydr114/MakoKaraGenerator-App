@@ -1,10 +1,10 @@
-// 当前轨命中、悬停和键盘导航共用对象标识。只在轨道数据变化时重建，播放和水平平移不重新分组。
+// 当前轨命中、悬停和键盘导航共用对象标识。只在轨道数据变化时重建，播放和水平平移不重新分行。
 import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
 import type { RubyBand } from '../model/ruby-segments';
 import { formatTime } from '../model/time';
 import type { TimedSpan } from '../model/timeline';
 import type {
-  OverlayHit, OverlayLineSpan, OverlayRubySpan, OverlayStageGeometry, OverlayTokenSpan,
+  OverlayHit, OverlayLineSpan, OverlayTokenSpan,
 } from '../model/timeline-overlay-layout';
 import type { StageClipTrack } from './acoustic-stage-draw';
 
@@ -23,14 +23,6 @@ export function stageItemLabel(item: StageItem): string {
   return [label, status, formatTime(span.startUs) + ' – ' + formatTime(span.endUs)].filter(Boolean).join(' · ');
 }
 
-export function pageForStageItem(g: OverlayStageGeometry, item: StageItem): number {
-  const base = Math.floor(item.row / g.rowsPerPage) * g.pagesPerRow;
-  if (g.pagesPerRow === 1) return base;
-  if (item.selection?.segmentId) return base + 1;
-  if (item.selection?.tokenId && g.pagesPerRow === 3) return base + 2;
-  return base;
-}
-
 export function buildStageItems(
   lines: readonly EditorLine[],
   rubyBands: readonly RubyBand[],
@@ -43,7 +35,7 @@ export function buildStageItems(
   const bySpan = new Map<TimedSpan, StageItem>();
   const lineSpans: OverlayLineSpan[] = [];
   const tokenSpans: OverlayTokenSpan[] = [];
-  const rubySpans: OverlayRubySpan[] = [];
+  const rubySpans: RubyBand[] = [];
   for (const line of lines) {
     const row = indices.get(line.id) ?? 0;
     const follow = follows?.get(line.id);

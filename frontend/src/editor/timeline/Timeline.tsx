@@ -3,7 +3,7 @@ import { buildPerformerMarkers } from '../model/performers';
 import type { EditorSession } from '../session/editor-session';
 import type { OrchestrationStore } from '../orchestration/orchestration-store';
 import type { ContentTrack } from '../model/unified-tracks';
-import { stageLyrics, trackPage, type BandSelection } from './track-layout';
+import { stageLyrics, type BandSelection } from './track-layout';
 import { useTrackView, type TrackTarget } from './use-track-view';
 import { MenuItem, MenuSection } from '../ui/Menu';
 import { toast } from '../ui/feedback';
@@ -194,7 +194,7 @@ export const Timeline = memo(function Timeline(props: {
   const lyricsPage = props.page === 'lyrics';
   const {
     current, active, view, byId, tracks, capacity, references, scrollRef, status,
-    activate, pick, expand, setPage, setHidden, branchId,
+    activate, pick, expand, setHidden, branchId,
   } = useTrackView(props.audio, props.session, props.orchestration, viewport.widthPx * viewport.usPerPx,
     props.page, props.selection, props.selectedBands);
   const { lines, followSpans } = useMemo(() => stageLyrics(current), [current]);
@@ -228,19 +228,10 @@ export const Timeline = memo(function Timeline(props: {
     const item = props.selection ?? pickedLine;
     return props.marked ?? (item ? new Set([item.tokenId ?? item.lineId]) : undefined);
   }, [view.picked, props.selectionBranchId, pickedLine, props.marked, props.selection]);
-  const geometry = useMemo(() => {
-    const options = {
-      totalHeight: stageHeight, rowHeight, showRuby: ruby.length > 0,
-      showTokens: tokens || !!liveBeat, lineRowCount: lineRows?.length ?? 0, clipTrackCount: stageTracks?.length ?? 0,
-    };
-    const layout = computeOverlayStageGeometry({ ...options, page: view.page });
-    const focus = liveBeat ?? (view.anchor?.trackId === current?.id ? view.anchor?.selection : undefined);
-    const id = focus?.lineId ?? (view.anchor?.trackId === current?.id ? view.anchor?.id : undefined);
-    if (!id || layout.pageCount === 1) return layout;
-    const detail = !!focus?.segmentId || (!!focus?.tokenId && layout.page % layout.pagesPerRow > 0);
-    const page = trackPage(active, id, layout.rowsPerPage, layout.pagesPerRow, detail);
-    return layout.page === page ? layout : computeOverlayStageGeometry({ ...options, page });
-  }, [active, current, stageHeight, rowHeight, ruby, tokens, liveBeat, lineRows, stageTracks, view.page, view.anchor]);
+  const geometry = useMemo(() => computeOverlayStageGeometry({
+    totalHeight: stageHeight, rowHeight, showRuby: ruby.length > 0,
+    showTokens: tokens || !!liveBeat, lineRowCount: lineRows?.length ?? 0, clipTrackCount: stageTracks?.length ?? 0,
+  }), [stageHeight, rowHeight, ruby, tokens, liveBeat, lineRows, stageTracks]);
 
   // 首次默认选择不移动视口；之后选中目标变化且暂停时，才将目标温和滚入视野。
   useEffect(() => {
@@ -458,7 +449,7 @@ export const Timeline = memo(function Timeline(props: {
         if (branches?.length ? !branches.some(item => item.id === track.branchId) : !linesByBranch[track.branch.branchId]) return;
         props.session.selectBranch(track.branch.branchId);
       }
-      activate(track, target);
+      activate(track);
       if (target) {
         if (track.branch) props.onSelect(target.selection ?? { lineId: target.id }, { additive: false }, track.branch.branchId);
         else selectBand(track, target.id, { additive: false });
@@ -539,21 +530,14 @@ export const Timeline = memo(function Timeline(props: {
           <div className="timeline-current" data-track-id={current?.id} title={current?.status ?? status ?? current?.name}>
             <span className="timeline-current-hint">当前轨{source?.timingMode === 'followPrimary' ? ' · 跟随' : ''}</span>
             <strong className="timeline-current-name">{current?.name ?? '波形'}</strong>
-            {geometry.pageCount > 1 ? (
-              <div className="timeline-page-control">
-                <button type="button" aria-label="上一组" onClick={() => setPage((geometry.page + geometry.pageCount - 1) % geometry.pageCount)}>‹</button>
-                <span aria-live="polite">{geometry.page + 1}/{geometry.pageCount}</span>
-                <button type="button" aria-label="下一组" onClick={() => setPage((geometry.page + 1) % geometry.pageCount)}>›</button>
-              </div>
-            ) : <span className="timeline-current-hint">
+            <span className="timeline-current-hint">
               {remaining ? '下方还有 ' + remaining + ' 行' : current?.status ?? status}
-            </span>}
+            </span>
           </div>
           <AcousticStage
             key={current?.id}
             lineRows={lineRows}
             trackName={current?.name}
-            onChangePage={setPage}
             onOpenItem={(id, startUs, value) => current && onOpenItem(current.id, id, startUs, value)}
             geometry={geometry}
             viewport={viewport}

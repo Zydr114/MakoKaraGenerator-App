@@ -52,25 +52,6 @@
 
 .timeline-current-name { font-weight: 600; }
 .timeline-current-hint { font-size: 11px; color: var(--stage-ink2); }
-.timeline-page-control {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-}
-.timeline-page-control button {
-  border: none;
-  border-radius: var(--radius-key);
-  background: var(--stage-high);
-  color: var(--stage-ink);
-  padding: 0 4px;
-  height: 20px;
-  line-height: 1;
-  cursor: pointer;
-}
-.timeline-page-control button:hover { background-image: var(--hover); }
-.timeline-page-control button:focus-visible { box-shadow: var(--focus-ring); }
 
 @container (max-width: 860px) {
   .timeline-track-head, .timeline-reference { --timeline-header-width: 84px; }

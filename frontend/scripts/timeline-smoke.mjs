@@ -156,20 +156,26 @@ try {
       }
     }
   }
-  // 新默认高度能同时放下三个角标，手动压到最小高度以覆盖翻组。
+  // 压到最小高度，三个重叠的角标仍能在同一时刻独立点选。
   const splitter = '[role="separator"][aria-label="调整时间轴高度"]';
   await page.eval(`document.querySelector('${splitter}').focus()`);
   await key('Home', 36);
   await expectHeight(150);
-  await ui.click(page, 'button', '下一组');
-  await wait("document.querySelector('.timeline-page-control span')?.textContent === '2/2'", '切换到第三个角标');
+  assert.equal(await page.eval("!!document.querySelector('.timeline-page-control')"), false);
+  await hit('.timeline-stage-base', .4, 1, 30);
+  await wait(`${objectId} === ${JSON.stringify('node:' + targetId)}`, '点击上沿的第一个角标');
+  await hit('.timeline-stage-base', .4, 1, 45);
+  await wait(`${objectId} === ${JSON.stringify(firstTarget)}`, '点击上沿的第二个角标');
+  await hit('.timeline-stage-base', .4, 1, 80);
+  await wait(`${objectId}?.startsWith('node:') && !${JSON.stringify(['node:' + targetId, firstTarget])}.includes(${objectId})`, '点击下沿的第三个角标');
+  const thirdTarget = await page.eval(objectId);
   await go('lyrics');
-  assert.equal(await page.eval("document.querySelector('.timeline-page-control span').textContent"), '2/2');
+  assert.equal(await page.eval(title), '文本块');
   await ui.click(page, 'button', '切换到主歌词');
   await wait(title + " === '主歌词'", '恢复歌词轨');
   await go('appearance');
   await hit(rows + '[data-lane-index="2"] .timeline-branch-canvas', .5, 2);
-  await wait(title + " === '文本块' && document.querySelector('.timeline-page-control span')?.textContent === '2/2'", '双击第三个重叠块直达相应分组');
+  await wait(`${title} === '文本块' && ${objectId} === ${JSON.stringify(thirdTarget)}`, '双击第三个重叠块切轨并选中');
   await hit(splitter, .5, 2);
   await size(1440, 900);
   await expectHeight(384);

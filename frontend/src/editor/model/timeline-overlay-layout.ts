@@ -1,7 +1,7 @@
 // 覆盖式声学舞台（Overlay Acoustic Stage）的纯垂直几何与指针命中判定模型。
 // 分行结果贯穿波形、命中和键盘导航。当前轨的胶囊从两侧向中间排，保留可拖听的核心声学区。
 
-import { hitEdges, hitSpan, linkedEdges, xOf, type TimedSpan, type Viewport } from './timeline';
+import { hitEdges, hitSpan, linkedEdges, usAt, xOf, type TimedSpan, type Viewport } from './timeline';
 
 export const OVERLAY_RULER_HEIGHT = 22;
 export const OVERLAY_LINE_BAR_HEIGHT = 22;
@@ -40,11 +40,8 @@ export interface OverlayStageGeometry {
   clipTrackCount: number;
   showRuby: boolean;
   totalHeight: number;
-  /** 组号和行号均从 0 开始，行号始终指向全曲分行结果，不随翻组变化。 */
-  page: number;
-  pageCount: number;
-  rowsPerPage: number;
-  pagesPerRow: number;
+  /** 紧凑布局允许多行注音共用一条带，歌词和逐字始终各自分行。 */
+  sharedRuby: boolean;
   lyricRows: readonly OverlayLyricRow[];
   clipRows: readonly { index: number; area: VerticalBand }[];
   compactOverlay: boolean;
@@ -63,7 +60,6 @@ interface OverlayStageOptions {
   /** 传入行高启用统一轨道布局。 */
   rowHeight?: number | undefined;
   lineRowCount?: number | undefined;
-  page?: number | undefined;
   showTokens?: boolean | undefined;
 }
 
@@ -72,59 +68,51 @@ function currentTrackGeometry(options: OverlayStageOptions, rowHeight: number): 
   const stage = band(ruler.bottom, (options.totalHeight ?? ruler.bottom + OVERLAY_NATURAL_STAGE_HEIGHT) - ruler.bottom);
   const structure = options.clipTrackCount > 0;
   const count = structure ? options.clipTrackCount : Math.max(1, options.lineRowCount ?? 1);
-  const tokens = !structure && (options.showTokens ?? true);
-  const ruby = !structure && options.showRuby;
-  // 上下各留 2px。字与注音同行时尽量整组放下，极短窗口下一页切换为注音与字。
-  const capacity = Math.max(1, Math.floor((stage.height - 24) / rowHeight));
-  const slots = 1 + Number(tokens) + Number(ruby);
-  const rowsPerPage = Math.max(1, Math.floor(capacity / slots));
-  const pagesPerRow = Math.ceil(slots / capacity);
-  const pageCount = Math.ceil(count / rowsPerPage) * pagesPerRow;
-  const page = Math.min(pageCount - 1, Math.max(0, Math.trunc(options.page ?? 0)));
-  const first = Math.floor(page / pagesPerRow) * rowsPerPage;
-  const visible = Math.min(rowsPerPage, count - first);
-  const part = page % pagesPerRow;
-  const lineVisible = part === 0;
-  const showRuby = ruby && (pagesPerRow === 1 || part === 1);
-  const showTokens = tokens && (capacity > 1 || part === pagesPerRow - 1);
-  const rubyAtTop = showRuby && !lineVisible;
-  const detailCount = Number(showTokens) + Number(showRuby && !rubyAtTop);
-  const upper = detailCount ? Number(lineVisible || rubyAtTop) * visible : Math.ceil(visible / 2);
-  const lower = detailCount ? detailCount * visible : visible - upper;
+  const showTokens = !structure && (options.showTokens ?? true);
+  const showRuby = !structure && options.showRuby;
+  // 每个分行始终可见。上下各留 2px，中间留 20px 给拖听，拥挤时先让注音共用一条带，再等比压低行高。
   const top = stage.top + 2;
   const bottom = stage.bottom - 2;
-  const coreTop = top + upper * rowHeight;
-  const coreBottom = bottom - lower * rowHeight;
+  const minCore = 20;
+  const available = Math.max(0, bottom - top - minCore);
+  const sharedRuby = showRuby && count > 1 && available < count * (2 + Number(showTokens)) * rowHeight;
+  const details = Number(showTokens) + Number(showRuby && !sharedRuby);
+  const upper = showTokens || showRuby ? count : Math.ceil(count / 2);
+  const lower = count - upper + details * count + Number(sharedRuby);
+  const pitch = Math.min(rowHeight, available / (upper + lower));
+  const coreTop = top + upper * pitch;
+  const coreBottom = bottom - lower * pitch;
+  const inset = Math.min(1, pitch / 16);
+  const slot = (y: number) => band(y + inset, pitch - 2 * inset);
   const emptyTop = band(top, 0);
   const emptyBottom = band(bottom, 0);
-  const slot = (y: number) => band(y + 1, rowHeight - 2);
+  const commonRuby = sharedRuby ? slot(coreBottom) : undefined;
   const lyricRows: OverlayLyricRow[] = [];
   const clipRows: OverlayStageGeometry['clipRows'][number][] = [];
-  for (let i = 0; i < visible; i++) {
-    const index = first + i;
-    const area = slot(i < upper ? top + i * rowHeight : coreBottom + (i - upper) * rowHeight);
+  for (let index = 0; index < count; index++) {
+    const area = slot(index < upper ? top + index * pitch : coreBottom + (index - upper) * pitch);
     if (structure) {
       clipRows.push({ index, area });
     } else {
-      const detailTop = coreBottom + i * detailCount * rowHeight;
+      const detailTop = coreBottom + (Number(sharedRuby) + index * details) * pitch;
       lyricRows.push({
         index,
-        lineBar: lineVisible ? area : emptyTop,
-        rubyBar: rubyAtTop ? area : showRuby ? slot(detailTop) : emptyBottom,
-        tokenBar: showTokens ? slot(detailTop + (detailCount - 1) * rowHeight) : emptyBottom,
+        lineBar: area,
+        rubyBar: commonRuby ?? (showRuby ? slot(detailTop) : emptyBottom),
+        tokenBar: showTokens ? slot(detailTop + (details - 1) * pitch) : emptyBottom,
       });
     }
   }
   return {
-    ruler, stage, showRuby, page, pageCount, rowsPerPage, pagesPerRow, lyricRows, clipRows,
+    ruler, stage, showRuby, sharedRuby, lyricRows, clipRows,
     compactOverlay: true,
     totalHeight: stage.bottom,
-    acousticCore: band(coreTop, coreBottom - coreTop),
+    acousticCore: band(coreTop, Math.max(minCore, coreBottom - coreTop)),
     lineBar: lyricRows[0]?.lineBar ?? emptyTop,
     rubyBar: lyricRows[0]?.rubyBar ?? emptyBottom,
     tokenBar: lyricRows[0]?.tokenBar ?? emptyBottom,
     clipsTop: stage.bottom,
-    clipTrackHeight: rowHeight,
+    clipTrackHeight: pitch,
     clipTrackCount: options.clipTrackCount,
   };
 }
@@ -156,7 +144,7 @@ export function computeOverlayStageGeometry(options: OverlayStageOptions): Overl
 
   return {
     compactOverlay: false,
-    page: 0, pageCount: 1, pagesPerRow: 1, rowsPerPage: 1,
+    sharedRuby: false,
     lyricRows: [{ index: 0, lineBar, rubyBar, tokenBar }],
     clipRows: Array.from({ length: clipTrackCount }, (_, index) => ({
       index, area: band(clipsTop + index * OVERLAY_CLIP_TRACK_HEIGHT, OVERLAY_CLIP_TRACK_HEIGHT),
@@ -205,7 +193,7 @@ export interface OverlayHitData {
   clipTracks?: readonly (readonly OverlayClipSpan[])[] | undefined;
 }
 
-/** 只映射当前组。未完成整句打拍时，已有的字和活动拍点仍属于第一行。 */
+/** 绘制与命中共用全曲行号。未完成整句打拍时，已有的字和活动拍点仍属于第一行。 */
 export function visibleLyricRows(
   geometry: OverlayStageGeometry,
   lineRows: readonly (readonly string[])[] | undefined,
@@ -402,7 +390,19 @@ export function hitTestOverlayStage(
 
   // 注音带
   if (inBand(y, row.rubyBar)) {
-    const rubySpans = inRow(data.ruby);
+    // 共用注音带时从最后绘制的片段开始命中。只联动同一句的边界，避免把交叠的另一句一起拖走。
+    let rubySpans: readonly OverlayRubySpan[];
+    if (geometry.sharedRuby) {
+      const us = usAt(viewport, x);
+      const front = data.ruby.findLast(item => {
+        const margin = permissions.rubyEdge && !item.follow ? tolerancePx * viewport.usPerPx : 0;
+        return us >= item.startUs - margin && us < item.endUs + margin;
+      });
+      if (!front) return empty;
+      rubySpans = data.ruby.filter(item => item.lineId === front.lineId);
+    } else {
+      rubySpans = inRow(data.ruby);
+    }
     if (permissions.rubyEdge) {
       const editableRuby = rubySpans.filter((item) => !item.follow);
       const targets = pickEdges(viewport, editableRuby, x, tolerancePx, singleEdgeOnly);

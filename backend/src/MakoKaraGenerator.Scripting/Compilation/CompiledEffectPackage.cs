@@ -162,6 +162,8 @@ public sealed partial class CompiledEffectPackage
                 try
                 {
                     module.ValidateEntry<V2.IPureKaraokeEffect>(controller.EntryType);
+                    if (controller.Outputs.Any(output => output.Requires.Contains(V2.CapabilityNames.TokenTypography, StringComparer.Ordinal)))
+                        module.ValidateEntry<V2.ITokenTypographyEffect>(controller.EntryType);
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 { throw new EffectPackageException("PackageEntryInvalid", "exports." + controller.Id + ".entryType", "真实 DLL 入口缺失或不符合公共 SDK 构造合同。", error); }
@@ -210,8 +212,10 @@ public sealed partial class CompiledEffectPackage
             if (output.Kind == "StyleModulation" && output.Target is "line" or "cluster")
             {
                 string required = output.Target == "line" ? V2.CapabilityNames.LineOpacity : V2.CapabilityNames.ClusterOpacity;
-                if (!controller.Capabilities.Contains(required, StringComparer.Ordinal))
-                    throw new EffectPackageException("PackageCapabilityMissing", path, "透明度输出必须声明能力：" + required);
+                if (!controller.Capabilities.Contains(required, StringComparer.Ordinal)
+                    && !(output.Target == "cluster" && output.Requires.Contains(V2.CapabilityNames.ClusterFont, StringComparer.Ordinal)))
+                    throw new EffectPackageException("PackageCapabilityMissing", path, output.Target == "cluster"
+                        ? "字簇样式输出需要 cluster.opacity 或显式声明 cluster.font。" : "透明度输出必须声明能力：" + required);
             }
             if (output.Kind == "ImageGraph" && output.Target == "group")
             {

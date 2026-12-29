@@ -51,6 +51,7 @@ public static partial class ScriptV2PurityAnalyzer
         private readonly HashSet<ITypeSymbol> _checkedInitializers = new(SymbolEqualityComparer.Default);
         private readonly INamedTypeSymbol? _effectInterface;
         private readonly INamedTypeSymbol? _visualInterface;
+        private readonly INamedTypeSymbol? _typographyInterface;
         private readonly INamedTypeSymbol? _typedEffectInterface;
         private readonly INamedTypeSymbol? _typedVisualInterface;
         private readonly INamedTypeSymbol? _preparedBase;
@@ -62,13 +63,14 @@ public static partial class ScriptV2PurityAnalyzer
             IAssemblySymbol? sdk = compilation.References.Select(compilation.GetAssemblyOrModuleSymbol).OfType<IAssemblySymbol>()
                 .FirstOrDefault(static assembly => assembly.Name == SdkAssembly);
             _effectInterface = sdk?.GetTypeByMetadataName(V2Namespace + ".IPureKaraokeEffect");
+            _typographyInterface = sdk?.GetTypeByMetadataName(V2Namespace + ".ITokenTypographyEffect");
             _visualInterface = sdk?.GetTypeByMetadataName(V2Namespace + ".IPureVisualEffect");
             _typedEffectInterface = sdk?.GetTypeByMetadataName(V2Namespace + ".IPureKaraokeEffect`1");
             _typedVisualInterface = sdk?.GetTypeByMetadataName(V2Namespace + ".IPureVisualEffect`1");
             _preparedBase = sdk?.GetTypeByMetadataName(V2Namespace + ".PreparedEffect");
         }
 
-        private bool IsEntryContract(INamedTypeSymbol contract) => Same(contract, _effectInterface) || Same(contract, _visualInterface)
+        private bool IsEntryContract(INamedTypeSymbol contract) => Same(contract, _effectInterface) || Same(contract, _visualInterface) || Same(contract, _typographyInterface)
             || Same(contract.OriginalDefinition, _typedEffectInterface) || Same(contract.OriginalDefinition, _typedVisualInterface);
 
         private SemanticModel GetSemanticModel(SyntaxTree tree)
@@ -101,7 +103,7 @@ public static partial class ScriptV2PurityAnalyzer
                     foreach (IMethodSymbol member in contract.GetMembers().OfType<IMethodSymbol>())
                     {
                         if (type.FindImplementationForInterfaceMember(member) is IMethodSymbol method)
-                            CheckMethod(method, member.Name != "Declare", [], declaration.GetLocation());
+                            CheckMethod(method, member.Name is not ("Declare" or "ConfigureTypography"), [], declaration.GetLocation());
                     }
                     // An implicit entry constructor still executes its source base
                     // constructors. None of that author code may escape analysis.
@@ -257,7 +259,7 @@ public static partial class ScriptV2PurityAnalyzer
 
         private static bool IsStageHandle(ITypeSymbol? type)
             => type is not null && IsTrustedSdk(type) && type.ContainingNamespace.ToDisplayString() == V2Namespace
-                && type.Name is "DeclareContext" or "TextFrame" or "TextOutput" or "GraphBindingHandle" or "ShaderBindingHandle" or "MaterialLayerHandle" or "VisualFrame" or "VisualOutput" or "ParticleFrame"
+                && type.Name is "DeclareContext" or "TypographyContext" or "TypographyOutput" or "TextFrame" or "TextOutput" or "GraphBindingHandle" or "ShaderBindingHandle" or "MaterialLayerHandle" or "VisualFrame" or "VisualOutput" or "ParticleFrame"
                     or "GeometryHistory" or "Replacements" or "TextSurface" or "TextSurfaces" or "TextGeometryIndex" or "TextSelector" or "FrameEvents"
                     or "FrameShapes" or "Path2Builder" or "SweepIndex" or "SweepField"
                     or "SourceIndexes" or "SourcePresentationIndex" or "SourceLayoutIndex" or "SourceCursorIndex" or "MediaFeatures";
@@ -290,7 +292,7 @@ public static partial class ScriptV2PurityAnalyzer
                     or "Mesh" or "Slice" or "Mesh2D" or "Vertex2"
                     or "GlyphOutline" or "Path2" or "PathSegment" or "PathSample" or "Contour" or "InkSpan" or "SweepSegment"
                     or "SourcePresentationLoad" or "SourcePresentationSample" or "SourceCursorSegment" or "TextTarget" or "TextWrite"
-                    or "TextOutputSnapshot" or "TextLineLoad" or "TextClusterTarget" or "TextClusterGeometrySample"
+                    or "ClusterTypography" or "TextOutputSnapshot" or "TextLineLoad" or "TextClusterTarget" or "TextClusterGeometrySample"
                     or "BaseTokenTransform" or "BaseTokenStyle" or "TextClusterTransform"
                     or "RateSegment" or "RateTrack" or "ParticleSpec" or "BridgePolicy" or "CursorEmissionPlan" or "BurstEventRow"
                     or "EventBurstPlan" or "ParticleSchedule" or "GeometrySamplingPolicy" or "VisualOutputDeclaration" or "ParticleLimits"

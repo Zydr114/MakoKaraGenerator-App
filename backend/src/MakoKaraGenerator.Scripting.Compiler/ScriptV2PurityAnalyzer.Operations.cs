@@ -252,7 +252,7 @@ public static partial class ScriptV2PurityAnalyzer
                 {
                     if (IsStageHandle(method.ContainingType) && method.ContainingType.Name != "Path2Builder" && method.MethodKind == MethodKind.Constructor)
                         Report(Capability, operation, "宿主阶段句柄构造 " + method.ContainingType.Name);
-                    if (method.ContainingType.Name is ("TextOutput" or "VisualOutput" or "ParticleFrame" or "MediaFeatures") && method.Name is ("Complete" or "Invalidate" or "Dispose"))
+                    if (method.ContainingType.Name is ("TextOutput" or "TypographyOutput" or "VisualOutput" or "ParticleFrame" or "MediaFeatures") && method.Name is ("Complete" or "Invalidate" or "Dispose"))
                         Report(Capability, operation, "宿主输出生命周期 " + method.Name);
                     return;
                 }

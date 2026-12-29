@@ -10,6 +10,12 @@ namespace MakoKaraGenerator.Scripting.V2;
 /// </remarks>
 public static class CapabilityNames
 {
+    /// <summary>在基础几何计算前声明歌词元素的字体族与字号。</summary>
+    public const string TokenTypography = "token.typography";
+    /// <summary>在原字位上逐帧替换独立底字字簇的字体族。</summary>
+    public const string ClusterFont = "cluster.font";
+    /// <summary>查询当前装载的实际静态字体和字号。</summary>
+    public const string TypographyRead = "typography.read";
     /// <summary>元素族与底字的局部仿射。</summary>
     public const string TokenAffine = "token.affine";
     /// <summary>整行的局部仿射。</summary>
@@ -147,6 +153,7 @@ public static class CapabilityNames
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
+        TokenTypography, ClusterFont, TypographyRead,
         TokenAffine, LineAffine, GroupAffine, MarkAffine, ClusterAffine, TokenOpacity, ClusterOpacity, LineOpacity, GroupOpacity,
         StyleFill, StyleStroke, StyleShadow, StyleGlow, StyleGlowTransient, StyleShadowTransient, StyleWipe, TimelineIndex, TimelineEventsV2, LineExit,
         TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphWeight, ImageGraphGroup, MaterialUniform,

@@ -14,6 +14,31 @@ public sealed class ScriptV2PurityAnalyzerTests
         return [.. images.Select(static image => MetadataReference.CreateFromImage(image))];
     });
 
+    [Theory]
+    [InlineData("foreach (var token in source.Tokens) output.Set(token.Id, \"Serif\", 96);", null)]
+    [InlineData("_ = DateTime.UtcNow;", "MKV2001")]
+    [InlineData("Func<int> read = () => source.Tokens.Length; _ = read();", "MKV2005")]
+    [InlineData("Action write = () => output.Set(new TokenId(\"test\"), \"A\"); write();", "MKV2005")]
+    public void 排版入口与普通入口同时接受纯度和阶段句柄检查(string body, string? expected)
+    {
+        var diagnostics = Analyze($$"""
+            public sealed class Probe : IPureKaraokeEffect, ITokenTypographyEffect
+            {
+                public void ConfigureTypography(TypographyContext source, TypographyOutput output) { {{body}} }
+                public PreparedEffect Declare(DeclareContext source) => PreparedEffect.Empty;
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    foreach (var unit in frame.Clusters)
+                        if (frame.GetTypography(unit.Target) is { FontSizePx: > 60 })
+                            output.SetFontFamily(unit.Target, "Serif");
+                }
+            }
+            """);
+        if (expected is null)
+            Assert.DoesNotContain(diagnostics, static value => value.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+        else AssertError(diagnostics, expected);
+    }
+
     [Fact]
     public void 准备允许局部LINQ与集合并递归接受只读记录()
     {

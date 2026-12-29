@@ -300,6 +300,72 @@ public sealed class V2SdkContractTests
     }
 
     [Fact]
+    public void 静态排版按属性合并且越界与非法输入使整个结果失效()
+    {
+        var token = new SourceToken(new("token"), new("branch"), new("line"), "喜欢", null, SourceTimingStatus.Missing, 0);
+        var context = new TypographyContext([token], ParameterValues.Empty, 10);
+        var output = new TypographyOutput(context);
+        output.Set(token.Id, "First", 72);
+        output.Set(token.Id, "Second");
+        output.Set(token.Id, fontSizePx: 96);
+        Assert.Equal(new TokenTypography("Second", 96), Assert.Single(output.Complete()).Value);
+        Assert.Equal("InvalidOutputStage", Assert.Throws<EffectOutputException>(() => output.Set(token.Id, "Third")).Code);
+        foreach (Action<TypographyOutput> invalid in new Action<TypographyOutput>[]
+        {
+            o => o.Set(new("other"), "Test"), o => o.Set(token.Id), o => o.Set(token.Id, "  "),
+            o => o.Set(token.Id, new string('x', 257)), o => o.Set(token.Id, "a\0b"),
+            o => o.Set(token.Id, fontSizePx: 0), o => o.Set(token.Id, fontSizePx: float.NaN),
+            o => o.Set(token.Id, fontSizePx: float.PositiveInfinity),
+        })
+        {
+            var failed = new TypographyOutput(context);
+            failed.Set(token.Id, "Initial");
+            var error = Assert.Throws<EffectOutputException>(() => invalid(failed));
+            Assert.Same(error, Assert.Throws<EffectOutputException>(() => failed.Complete()));
+        }
+    }
+
+    [Fact]
+    public void 字体读写独立授权且动态写入仅接受绑定内真实独立底字()
+    {
+        var inputs = LegacyFrame();
+        var token = inputs.Geometry[0];
+        var unit = new DrawUnitId("unit-0");
+        TextClusterTarget target = new(token.WithRuby.TokenId, token.WithRuby.BindingId, unit, 0);
+        var style = new ClusterTypography("Requested", "Resolved", 72, 400, false, true);
+        TextFrame Make(bool read = true, bool independent = true, bool hasFont = true, bool ruby = false)
+        {
+            var geometry = token.BaseGeometry with { DrawUnits = [unit], CanTransformIndependently = independent };
+            var id = ruby ? new TextClusterTarget(target.TokenId, target.BindingId, unit, 0, new RubyId("ruby")) : target;
+            TextClusterGeometrySample cluster = new(id, [target.TokenId], 0, 1, geometry) { Typography = hasFont ? style : null };
+            var source = Frame().Source;
+            var context = new DeclareContext(source.Content, source.Scene, source.Parameters, source.Audio, source.Resources, source.Seed,
+                source.Timeline, source.CanvasSize, source.InstanceId) { GrantedCapabilities = read ? [CapabilityNames.TypographyRead] : [] };
+            return new(context, inputs with { Geometry = [token with { Clusters = [cluster.WithGeometry(geometry)] }] });
+        }
+        var frame = Make();
+        Assert.Same(style, frame.GetTypography(target));
+        var forged = new TextClusterTarget(target.TokenId, target.BindingId, unit, 1);
+        Assert.Null(frame.GetTypography(forged));
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => Make(false).GetTypography(target)).Code);
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() =>
+            new TextOutput(frame, [CapabilityNames.ClusterOpacity]).SetFontFamily(target, "A")).Code);
+        var output = new TextOutput(frame, [CapabilityNames.ClusterFont]);
+        output.SetFontFamily(target, "B");
+        output.SetFontFamily(target, "C");
+        Assert.Equal("C", Assert.IsType<TextWrite.FontFamily>(Assert.Single(output.Complete().Writes)).FamilyName);
+        Assert.Same(style, frame.GetTypography(target));
+        foreach (var invalid in new[] { Make(independent: false), Make(hasFont: false), Make(ruby: true) })
+            Assert.Throws<EffectOutputException>(() =>
+                new TextOutput(invalid, [CapabilityNames.ClusterFont]).SetFontFamily(invalid.Clusters[0].Target, "A"));
+        var failed = new TextOutput(frame, [CapabilityNames.ClusterFont]);
+        Assert.Equal("TargetOutsideBinding", Assert.Throws<EffectOutputException>(() => failed.SetFontFamily(forged, "A")).Code);
+        Assert.Throws<EffectOutputException>(() => failed.Complete());
+        frame.GeometryIndex.Invalidate();
+        Assert.Equal("InvalidTextGeometryStage", Assert.Throws<EffectOutputException>(() => frame.GetTypography(target)).Code);
+    }
+
+    [Fact]
     public void 工程成片时长作为固定输入公开且只接受正值或未知()
     {
         var legacy = LegacyFrame();

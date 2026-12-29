@@ -113,6 +113,20 @@ public sealed class TextPresentationTests
     }
 
     [Fact]
+    public async Task 从连字排版视图派生新快照不会带入旧内容或字簇边界()
+    {
+        var snapshot = LigatureSnapshot(await ClusterExit());
+        using var geometry = new SkiaSceneGeometry();
+        var view = TextPresentationCatalog.Measure(snapshot, geometry, default);
+        Assert.Same(view, TextPresentationCatalog.Measure(view, geometry, default));
+        var edited = view with { LyricPresentation = CaptionProject().LyricPresentation };
+        var frame = geometry.GetSceneFrame(edited, 300_000);
+        Assert.Equal(["Title", "AB"], frame.Lines.Select(line => line.Content.Text));
+        Assert.Equal(7, frame.TokenGeometries.Length);
+        Assert.Equal(4, Assert.Single(TextPresentationCatalog.For(view).Rows).Line.Tokens.Length);
+    }
+
+    [Fact]
     public async Task 缓存管线与内部排版后端提供一致的连字写入目标()
     {
         var snapshot = LigatureSnapshot(await ClusterExit());

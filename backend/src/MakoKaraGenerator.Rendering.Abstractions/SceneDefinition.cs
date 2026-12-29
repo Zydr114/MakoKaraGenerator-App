@@ -96,7 +96,7 @@ public static class SceneDefinitionBuilder
         return TextPresentationCatalog.For(snapshot).Extend(editable);
     }
 
-    /// <summary>编辑器可寻址的节点和歌词定义。保留布局试样的代表行，排除仅供文字效果使用的字幕内部行。</summary>
+    /// <summary>编辑器可寻址的节点和歌词定义。保留布局试样的代表行，排除排版生成的内部展示行。</summary>
     public static SceneDefinition BuildEditable(ProjectSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);

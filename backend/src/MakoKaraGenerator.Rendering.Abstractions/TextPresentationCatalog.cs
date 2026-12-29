@@ -63,13 +63,15 @@ public sealed class TextLinePresentation
 public sealed class TextPresentationCatalog
 {
     private static readonly ConditionalWeakTable<ProjectSnapshot, TextPresentationCatalog> Cache = new();
+    private readonly bool _measured;
     private readonly Dictionary<string, TextBranch?> _owners;
     private readonly ConditionalWeakTable<ITextClusterProvider, ProjectSnapshot> _measurements = new();
     private readonly Dictionary<string, TextLinePresentation> _byLine;
     private readonly ConditionalWeakTable<SceneDefinition, SceneDefinition> _definitions = new();
 
-    private TextPresentationCatalog(ProjectSnapshot snapshot, ImmutableArray<TextLinePresentation> rows)
+    private TextPresentationCatalog(ProjectSnapshot snapshot, ImmutableArray<TextLinePresentation> rows, bool measured = false)
     {
+        _measured = measured;
         _owners = new(StringComparer.Ordinal);
         foreach (var node in snapshot.LyricPresentation.Nodes)
             if (node.TextBlock is not null) _owners.Add(node.Id, null);
@@ -98,16 +100,15 @@ public sealed class TextPresentationCatalog
     public TextLinePresentation? Find(string lineId) => _byLine.GetValueOrDefault(lineId);
 
     /// <summary>取得快照独有的展示行，含当前未显示的行。</summary>
-    public static TextPresentationCatalog For(ProjectSnapshot snapshot) =>
-        snapshot.MeasuredText ?? Cache.GetValue(snapshot, Build);
+    public static TextPresentationCatalog For(ProjectSnapshot snapshot) => Cache.GetValue(snapshot, Build);
 
     /// <summary>在脚本取得源身份前合并共用同一字形的字幕单元。逐字歌词的打轴边界永远保持原样。</summary>
     public static ProjectSnapshot Measure(ProjectSnapshot snapshot, ILineGeometryProvider geometry, CancellationToken cancellationToken)
     {
-        if (geometry is not ITextClusterProvider provider || snapshot.MeasuredText is not null) return snapshot;
+        if (geometry is not ITextClusterProvider provider) return snapshot;
         cancellationToken.ThrowIfCancellationRequested();
         var catalog = For(snapshot);
-        if (catalog.Rows.IsEmpty) return snapshot;
+        if (catalog._measured || catalog.Rows.IsEmpty) return snapshot;
         if (catalog._measurements.TryGetValue(provider, out var cached)) return cached;
         Dictionary<string, bool[]>? joins = null;
         foreach (var row in catalog.Rows)
@@ -122,8 +123,14 @@ public sealed class TextPresentationCatalog
             if (row.Sample(0).Frame.Tokens.Any(unit => joined[unit.Utf16Start]))
                 (joins ??= new(StringComparer.Ordinal)).Add(row.Line.Id, joined);
         }
-        var measured = joins is null ? snapshot : snapshot with { MeasuredText = Build(snapshot, joins) };
-        return catalog._measurements.GetValue(provider, _ => measured);
+        return catalog._measurements.GetValue(provider, _ =>
+        {
+            if (joins is null) return snapshot;
+            // 实际字簇只属于本次排版视图。派生快照可能更换文字、字体或歌词，不能复制旧目录。
+            var view = snapshot with { };
+            Cache.Add(view, Build(snapshot, joins));
+            return view;
+        });
     }
 
     // 字素已含组合音标与连接符。只有实际字形跨越字素边界时才把它们当作同一个脚本目标。
@@ -209,6 +216,6 @@ public sealed class TextPresentationCatalog
             var source = new TextBranch(branchId, block.NodeId, lines.MoveToImmutable());
             for (int i = 0; i < source.Lines.Length; i++) rows.Add(new(block, i, source));
         }
-        return new(snapshot, rows.ToImmutable());
+        return new(snapshot, rows.ToImmutable(), measured: joins is not null);
     }
 }

@@ -91,7 +91,7 @@ export const Timeline = memo(function Timeline(props: {
 }) {
   const audioState = useObservable(props.audio.state$);
   const timelineReset = useObservable(props.audio.timelineReset$);
-  const dockHeight = useContext(TimelineHeight) ?? 320;
+  const dockHeight = useContext(TimelineHeight) ?? 384;
 
   const [prefs, setPrefs] = useState<TimelinePreferences>(() => loadTimelinePreferences());
   const [playheadFollow, setPlayheadFollow] = useState<PlayheadFollowState>(() => {

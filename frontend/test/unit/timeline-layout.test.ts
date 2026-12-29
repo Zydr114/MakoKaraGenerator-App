@@ -3,7 +3,7 @@ import { timelineLayout, resizeTimeline } from '../../src/editor/model/timeline-
 import { endUs, fitViewport, followFixedPlayhead, MIN_US_PER_PX, xOf } from '../../src/editor/model/timeline';
 
 describe('统一时间轴布局', () => {
-  it.each([[640, 196, 20, 76, 4], [720, 232, 20, 92, 5], [900, 320, 24, 130, 6]])(
+  it.each([[640, 235, 20, 95, 5], [720, 278, 20, 138, 5], [900, 384, 24, 146, 8]])(
     '%i 高窗口在固定画布预算内分配波形和参考行', (_, height, row, wave, count) => {
       const ruler = row === 20 ? 20 : 22;
       const result = timelineLayout(height, 100);

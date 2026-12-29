@@ -75,11 +75,13 @@ export function clampTimeline(px: number): number {
 
 /** 给顶栏、预览和播控留出空间。临时缩窗只改变显示范围，不改手调偏好。 */
 export function timelineSize(windowHeight: number, preference?: number) {
-  const max = clampTimeline(windowHeight - 444);
   const responsive = windowHeight <= 720
-    ? 196 + (windowHeight - 640) * (232 - 196) / (720 - 640)
-    : 232 + (Math.min(windowHeight, 900) - 720) * (320 - 232) / (900 - 720);
-  return { value: Math.min(clampTimeline(preference ?? responsive), max), max };
+    ? 235 + (windowHeight - 640) * (278 - 235) / (720 - 640)
+    : 278 + (Math.min(windowHeight, 900) - 720) * (384 - 278) / (900 - 720);
+  // 短窗只把上限放宽到能容纳新默认高度，低于 640px 时优先保留上方工作区。
+  const defaultHeight = clampTimeline(Math.min(responsive, windowHeight - 405));
+  const max = Math.max(defaultHeight, clampTimeline(windowHeight - 444));
+  return { value: preference === undefined ? defaultHeight : Math.min(clampTimeline(preference), max), max };
 }
 
 /** 首次使用只迁移当前风格歌词页的有效值。新键写 null 表示已复位，旧值不再生效。 */

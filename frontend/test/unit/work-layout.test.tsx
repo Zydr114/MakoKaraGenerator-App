@@ -145,7 +145,7 @@ describe('工作区只消费布局声明', () => {
       await render('fluent', undefined, { page, dock });
       expect(actual()).toBe(300);
       await height(640);
-      expect(actual()).toBe(196);
+      expect(actual()).toBe(235);
       await height(900);
       expect(actual()).toBe(300);
     }
@@ -153,9 +153,9 @@ describe('工作区只消费布局声明', () => {
     await act(async () => root.render(null));
     await height(720);
     await render('md3', undefined, { page: 'lyrics', dock });
-    expect(actual()).toBe(232);
+    expect(actual()).toBe(278);
     await height(900);
-    expect(actual()).toBe(320);
+    expect(actual()).toBe(384);
   });
 
   it('无右栏、无底栏和临时定宽仍服从页面约束', async () => {
@@ -233,7 +233,7 @@ describe('画面页', () => {
     const current = () => get('.splitter.row').getAttribute('aria-valuenow');
     await height(640);
     await render('md3', undefined, picture);
-    expect(current()).toBe('196');
+    expect(current()).toBe('235');
     await act(async () => { get('.splitter.col.left').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 288, right: 360 });
     expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('400');
@@ -241,11 +241,11 @@ describe('画面页', () => {
     expect(current()).toBe('400');
     await height(720);
     await act(async () => { get('.splitter.row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(current()).toBe('232');
+    expect(current()).toBe('278');
     expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('null');
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 288, right: 360 });
     await render('md3');
-    expect(current()).toBe('232');
+    expect(current()).toBe('278');
     expect(localStorage.getItem('mako.layout.md3.appearance')).toBe(old);
   });
 

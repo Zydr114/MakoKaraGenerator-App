@@ -30,8 +30,8 @@ describe('工作区尺寸', () => {
   });
 
   it('默认高度线性插值，手调值受当前窗口和全局上下限约束', () => {
-    expect([540, 640, 680, 720, 810, 900, 1080].map(h => timelineSize(h).value)).toEqual([150, 196, 214, 232, 276, 320, 320]);
-    expect(timelineSize(720, 420)).toEqual({ value: 276, max: 276 });
+    expect([540, 640, 680, 720, 810, 900, 1080].map(h => timelineSize(h).value)).toEqual([150, 235, 257, 278, 331, 384, 384]);
+    expect(timelineSize(720, 420)).toEqual({ value: 278, max: 278 });
     expect(timelineSize(1080, 550)).toEqual({ value: 480, max: 480 });
     expect(timelineSize(1080, 40)).toEqual({ value: 150, max: 480 });
   });

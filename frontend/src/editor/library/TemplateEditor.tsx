@@ -240,7 +240,7 @@ function rowFields(
             disabled={disabled}
           />
         ),
-        sub: <FallbackFonts names={t.fallbackFamilyNames} onChange={(fallbackFamilyNames) => setType({ fallbackFamilyNames })} disabled={disabled} />,
+        sub: d.kind !== 'token' && <FallbackFonts names={t.fallbackFamilyNames} onChange={(fallbackFamilyNames) => setType({ fallbackFamilyNames })} disabled={disabled} />,
       };
     case 'size':
       return {

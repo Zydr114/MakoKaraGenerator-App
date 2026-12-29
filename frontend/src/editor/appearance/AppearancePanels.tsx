@@ -162,7 +162,7 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
   const kind = selected?.kind === 'node' && model?.byId.get(selected.nodeId)?.textBlock ? 'textBlock' : selected?.kind;
   const linked = useLinkedQuickPanel(picture ? 'picture' : 'appearance');
   const groups = useMemo(() => linked && kind ? linkedStyleGroups(kind) : [], [linked, kind]);
-  // 文本单元没有文字组，临时显示填充，不覆盖切回整句时的选择。
+  // 目标不支持当前组时临时显示首组，切回原目标后恢复选择。
   const active = groups.find(g => g.id === groupId) ?? groups[0];
   const panel: LinkedStylePanel | undefined = active && {
     groups, active,

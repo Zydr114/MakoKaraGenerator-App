@@ -186,16 +186,28 @@ describe('联动外观面板', () => {
     ].map(change => ({ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [change] })));
   });
 
-  it('样式缩放按百分数输入，文本单元临时回退填充，切回后恢复文字组', async () => {
+  it('样式缩放按百分数输入，文本单元文字组只显示字体与字号，切回恢复全部文字属性', async () => {
     const { store, commands } = await mount();
     expect(host.querySelector<HTMLInputElement>('[data-property="scale"] input')?.value).toBe('100');
     await enter('scale', '123.5');
     expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{ property: 'scale', value: 1.235 }] }]);
     await act(async () => store.setTargets([tokenTarget(LINES[0]!, 'l1-t0')]));
-    expect(keys().map(key => key.textContent)).not.toContain('文字');
-    expect(quick()).toEqual(['sung.fill', 'unsung.fill', 'opacity']);
+    expect(keys().map(key => key.textContent)).toContain('文字');
+    expect(quick()).toEqual(['typography.fontFamilyName', 'typography.fontSizePx']);
+    const saved = fonts.state;
+    await act(async () => fonts.state$.set({ status: 'ready', families: ['Arial'] }));
+    cleanups.push(() => fonts.state$.set(saved));
+    await act(async () => get('.quick-font .field.select').click());
+    await act(async () => document.querySelector<HTMLInputElement>('.font-popover input')!.focus());
+    await act(async () => document.querySelector<HTMLElement>('.font-popover [data-family="Arial"]')!.click());
+    await enter('typography.fontSizePx', '96');
+    expect(commands.slice(1)).toEqual([
+      { property: 'typography.fontFamilyName', value: 'Arial' },
+      { property: 'typography.fontSizePx', value: 96 },
+    ].map(change => ({ type: 'styles.patch', targets: [tokenTarget(LINES[0]!, 'l1-t0')], changes: [change] })));
     await act(async () => store.setTargets([lineTarget(LINES[0]!)]));
     expect(get('.basic-group').getAttribute('aria-label')).toBe('文字');
+    expect(quick()).toContain('typography.letterSpacingPx');
   });
 
   it('仅编辑第一层描边宽度，保留其余层和材质', async () => {

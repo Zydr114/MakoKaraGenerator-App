@@ -1052,7 +1052,7 @@ button.source-row {
   .basic-property { padding-block: 6px; min-width: 0; }
 }
 
-/* 快捷面板只呈现当前目标支持的参数，文本单元省略字体和位置。 */
+/* 快捷面板只呈现当前目标支持的参数，文本单元可调整字体和字号，位置随行。 */
 .quick-style {
   display: flex;
   align-items: stretch;

@@ -103,10 +103,10 @@ const ALLOWED: Record<TemplateKind, ReadonlySet<TemplateProperty> | null> = {
   composite: new Set(COMPOSITE_TEMPLATE_PROPERTIES),
 };
 
-/** 这个用途的模板能否包含这一组。 */
+/** 组内至少一项可用时展示该组，写入时只添加当前用途允许的属性。 */
 export function groupAllowed(group: TemplateGroup, kind: TemplateKind): boolean {
   const allowed = ALLOWED[kind];
-  return !allowed || group.properties.every((p) => allowed.has(p));
+  return !allowed || group.properties.some((p) => allowed.has(p));
 }
 
 /** 组内任一属性在 properties 里就算包含。 */
@@ -117,7 +117,7 @@ export function groupIncluded(group: TemplateGroup, properties: readonly Templat
 /** 用途的说明：哪些组不可用。 */
 export const KIND_LIMIT_TEXT: Record<TemplateKind, string | null> = {
   line: null,
-  token: '文本单元用途可包含注音设置、填充、描边、阴影、辉光、擦除和透明度。',
+  token: '文本单元用途可包含字体、字号、注音设置、填充、描边、阴影、辉光、擦除和透明度。',
   composite: '组合用途不能包含位置。',
 };
 
@@ -164,6 +164,7 @@ export function groupValueText(group: TemplateGroupId, style: AnyStyle, properti
   }
   switch (group) {
     case 'font':
+      if (properties && !properties.includes('typography.fallbackFamilyNames')) return t.fontFamilyName ?? '后端默认字体';
       return [t.fontFamilyName ?? '后端默认字体', ...(t.fallbackFamilyNames.length ? [`回退：${t.fallbackFamilyNames.join('、')}`] : [])].join(' · ');
     case 'size':
       return `${t.fontSizePx} px`;
@@ -246,15 +247,17 @@ export function propertySummary(kind: TemplateKind, properties: readonly Templat
  * 打开或关闭一组。关闭移除整组属性；打开时，原定义（base）就包含这组的恢复它原有的子集，
  * 否则写入整组。结果按固定顺序排列。
  */
-export function setGroupIncluded<D extends { properties: TemplateProperty[] }>(
+export function setGroupIncluded<D extends { kind: TemplateKind; properties: TemplateProperty[] }>(
   definition: D,
   group: TemplateGroup,
   included: boolean,
   baseProperties: readonly TemplateProperty[],
 ): D {
   const rest = definition.properties.filter((p) => !group.properties.includes(p));
-  const original = group.properties.filter((p) => baseProperties.includes(p));
-  const added = included ? (original.length > 0 ? original : group.properties) : [];
+  const allowed = ALLOWED[definition.kind];
+  const available = group.properties.filter((p) => !allowed || allowed.has(p));
+  const original = available.filter((p) => baseProperties.includes(p));
+  const added = included ? (original.length > 0 ? original : available) : [];
   return { ...definition, properties: sortProperties([...rest, ...added]) };
 }
 

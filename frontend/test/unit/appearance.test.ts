@@ -237,11 +237,13 @@ describe('外观应用', () => {
     expect(store.state.applying).toBeUndefined();
   });
 
-  it('适用规则：有试样选项的目标键时以它为准，没有时按本地规则（文本单元用途只能用于文本单元；用于文本单元的模板不能含字体、字号等）', () => {
+  it('适用规则：有试样选项的目标键时以它为准，没有时按本地规则（文本单元用途只能用于文本单元；文本单元可覆盖字体和字号）', () => {
     const token: TemplateSummary = { ...TEMPLATE, kind: 'token', properties: ['sung.fill'] };
     expect(applicability(token, 'line')).toMatch('只能用于文本单元');
     expect(applicability(token, 'token')).toBeUndefined();
-    expect(applicability(TEMPLATE, 'token')).toBe('含文本单元不能用的属性：字号');
+    expect(applicability(TEMPLATE, 'token')).toBeUndefined();
+    expect(applicability({ ...TEMPLATE, properties: ['typography.fontFamilyName'] }, 'token')).toBeUndefined();
+    expect(applicability({ ...TEMPLATE, properties: ['typography.fallbackFamilyNames'] }, 'token')).toBe('含文本单元不能用的属性：字体');
     expect(applicability(TEMPLATE, 'project')).toBeUndefined();
     // 含效果的模板本地不拦，以后端为准。
     const effect: TemplateSummary = { ...TEMPLATE, properties: ['sung.fill'], hasEffectRecipes: true, hasPackages: true };
@@ -258,7 +260,7 @@ describe('外观应用', () => {
     expect(applicability({ ...TEMPLATE, properties: ['unsung.shadow.blurRadiusPx', 'sung.fill'] }, 'textBlock', lineKeys)).toBeUndefined();
     expect(applicability(effect, 'token', lineKeys)).toBe('含作用于整行的效果，不能用于文本单元');
     expect(applicability(effect, 'token', [...lineKeys, 'token'])).toBeUndefined();
-    expect(applicability(TEMPLATE, 'token', lineKeys)).toBe('含文本单元不能用的属性：字号');
+    expect(applicability(TEMPLATE, 'token', lineKeys)).toBe('这个模板不能用于文本单元');
     expect(applicability({ ...TEMPLATE, properties: ['sung.fill'] }, 'branch', ['line'])).toBe('这个模板不能用于来源');
     expect(
       sampleTargetKeys({
@@ -771,7 +773,7 @@ describe('基础样式检查器', () => {
     expect(groups.map(g => g.label)).toEqual(['文字', '填充', '描边', '阴影', '辉光', '擦除与高亮', '注音', '位置与整体']);
     expect(groups.flatMap(g => g.properties).sort()).toEqual([...STYLE_PROPERTY_PATHS].sort());
     const token = groupsForTarget('token');
-    expect(token.map(g => g.label)).not.toContain('文字');
+    expect(token.find(g => g.id === 'text')?.properties).toEqual(['typography.fontFamilyName', 'typography.fontSizePx']);
     expect(token.at(-1)?.properties).toEqual(['opacity']);
     expect(token.find(g => g.id === 'ruby')?.properties).toHaveLength(2);
   });

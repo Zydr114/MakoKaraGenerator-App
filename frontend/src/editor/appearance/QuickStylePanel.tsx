@@ -66,6 +66,8 @@ export function QuickStylePanel({ fillsOnly = false, textBlock = false, store, l
     {field('unsung.fill', '未唱色', <FillPicker store={store} styles={styles} path="unsung.fill">{paint('未唱色', first.unsung.fill, v => commit('unsung.fill', v))}</FillPicker>)}
   </>;
   if (fillsOnly) return <div className="picture-fills">{fills}</div>;
+  const font = <FontPickerButton label="字体" placeholder="默认字体"
+    value={type.fontFamilyName} disabled={disabled} onCommit={v => commit('typography.fontFamilyName', v)} />;
   const weight = field('typography.fontWeight', '字重', <QuickDial label="字重" value={type.fontWeight} min={100} max={900}
     integer travel={[100, 900]} disabled={disabled} onCommit={v => commit('typography.fontWeight', v)} />);
   const ratio = (path: StylePropertyPath, label: string, value: number, max = 100) =>
@@ -83,8 +85,7 @@ export function QuickStylePanel({ fillsOnly = false, textBlock = false, store, l
     switch (id) {
       case 'text': return <>
         <div className="quick-font">
-          {field('typography.fontFamilyName', '字体', <FontPickerButton label="字体" placeholder="默认字体"
-            value={type.fontFamilyName} disabled={disabled} onCommit={v => commit('typography.fontFamilyName', v)} />, 'button')}
+          {field('typography.fontFamilyName', '字体', font, 'button')}
           {faceButton('isBold', '粗体')}
           {faceButton('isItalic', '斜体')}
         </div>
@@ -170,6 +171,7 @@ export function QuickStylePanel({ fillsOnly = false, textBlock = false, store, l
   </div>;
   return <div className="quick-style" key={styles.dataKey ?? styles.key}>
     {allowed.includes('typography.fontSizePx') && <div className="quick-bank">
+      {targets[0].kind === 'token' && field('typography.fontFamilyName', '字体', font)}
       {field('typography.fontSizePx', '字号', <InspectorNumberField label="字号" labelPlacement="none" size="sm"
         value={type.fontSizePx} greaterThan={0} suffix="px" disabled={disabled} onCommit={v => commit('typography.fontSizePx', v)} />)}
       {field('typography.letterSpacingPx', '字距', <InspectorNumberField label="字距" labelPlacement="none" size="sm"

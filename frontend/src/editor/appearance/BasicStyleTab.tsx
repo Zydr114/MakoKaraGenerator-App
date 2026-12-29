@@ -175,7 +175,8 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
     const properties = g.id === 'text'
       ? [...g.properties].sort((a, b) => TEXT_ORDER.indexOf(a) - TEXT_ORDER.indexOf(b))
       : g.id === 'fill' && !linked ? [...g.properties].reverse() : g.properties;
-    const pairSwitches = groupStyle !== 'table' && g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
+    const pairSwitches = groupStyle !== 'table' && g.id === 'text' && properties.includes('typography.isBold')
+      && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
       && (!onlyLocal || (selection.local.has('typography.isBold') && selection.local.has('typography.isItalic')));
     const visible = properties.filter(p => {
       if (picture && COMMON_FIELDS.includes(p)) return false;

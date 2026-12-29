@@ -621,12 +621,12 @@ describe('样式库状态', () => {
 describe('模板属性分组', () => {
   it('用途限制：文本单元包含两态外观与擦除；组合不能有位置', () => {
     const ids = (kind: 'line' | 'token' | 'composite') => TEMPLATE_GROUPS.filter((g) => groupAllowed(g, kind)).map((g) => g.id);
-    expect(ids('token')).toEqual(['rubyScale', 'rubyGap', 'unsung', 'stroke', 'shadow', 'glow', 'sung', 'sungStroke', 'sungShadow', 'sungGlow', 'feather', 'highlight', 'opacity']);
+    expect(ids('token')).toEqual(['font', 'size', 'rubyScale', 'rubyGap', 'unsung', 'stroke', 'shadow', 'glow', 'sung', 'sungStroke', 'sungShadow', 'sungGlow', 'feather', 'highlight', 'opacity']);
     expect(ids('composite')).not.toContain('position');
     expect(ids('line')).toHaveLength(19);
     expect(TEMPLATE_GROUPS.flatMap((g) => g.properties).sort()).toEqual([...TEMPLATE_PROPERTIES].sort());
     expect(propertySummary('token', ['unsung.fill', 'sung.fill'])).toBe('未唱填充、已唱填充');
-    expect(propertySummary('token', ['ruby.relativeScale', 'ruby.gapPx', 'unsung.fill', 'sung.fill', 'unsung.strokes', 'sung.strokes', 'unsung.shadow.color', 'sung.shadow', 'unsung.glow', 'sung.glow.color', 'wipe.featherRatio', 'wipe.highlight', 'opacity'])).toBe('全部属性');
+    expect(propertySummary('token', ['typography.fontFamilyName', 'typography.fontSizePx', 'ruby.relativeScale', 'ruby.gapPx', 'unsung.fill', 'sung.fill', 'unsung.strokes', 'sung.strokes', 'unsung.shadow.color', 'sung.shadow', 'unsung.glow', 'sung.glow.color', 'wipe.featherRatio', 'wipe.highlight', 'opacity'])).toBe('全部属性');
   });
 
   it('开关组：重新打开原来包含的组恢复原子集，新打开的组写整组；换用途去掉不允许的属性', () => {
@@ -648,7 +648,16 @@ describe('模板属性分组', () => {
 
     const line: FullTemplateDefinition = { ...base, kind: 'line', properties: ['typography.fontSizePx', 'wipe.featherRatio', 'verticalCenterRatio', 'opacity', 'scale'] };
     expect(changeKind(line, 'composite').properties).toEqual(['typography.fontSizePx', 'wipe.featherRatio', 'opacity', 'scale']);
-    expect(changeKind(line, 'token').properties).toEqual(['wipe.featherRatio', 'opacity']);
+    expect(changeKind(line, 'token').properties).toEqual(['typography.fontSizePx', 'wipe.featherRatio', 'opacity']);
+    const font = TEMPLATE_GROUPS.find(g => g.id === 'font')!;
+    for (const original of [[], font.properties]) {
+      const selected = setGroupIncluded(base, font, true, original);
+      expect(selected.properties).toEqual(['typography.fontFamilyName', 'unsung.fill', 'sung.fill']);
+      expect(setGroupIncluded(selected, font, false, original).properties).toEqual(base.properties);
+      const typography = { ...STYLE.typography, fontFamilyName: '主字体', fallbackFamilyNames: ['不应显示'] };
+      expect(groupValueText('font', { ...STYLE, typography }, selected.properties)).toBe('主字体');
+    }
+    expect(setGroupIncluded(line, font, true, []).properties).toContain('typography.fallbackFamilyNames');
   });
 
   it('两态取值摘要：描边多层、已唱跟随、羽化与高亮', () => {

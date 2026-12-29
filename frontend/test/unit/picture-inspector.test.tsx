@@ -119,11 +119,12 @@ it('右栏按三个页签显示同一个对象的不同参数，切换不写入�
   expect(commands).toEqual([]);
 });
 
-it('字级不提供编排或字体设置，回到本句直接调整位置', async () => {
+it('字级可设置字体和字号，编排需回到本句调整位置', async () => {
   const { store, onTargets } = await mount('basic');
   await act(async () => store.projectTargets([tokenTarget(first, first.tokens[0]!.id)]));
   expect(control('编排').getAttribute('aria-disabled')).toBe('true');
-  expect(active().querySelector('[data-property^="typography."]')).toBeNull();
+  expect([...active().querySelectorAll('[data-property^="typography."]')].map(el => el.getAttribute('data-property')))
+    .toEqual(['typography.fontFamilyName', 'typography.fontSizePx']);
   await click('回到本句调整位置');
   expect(onTargets).toHaveBeenCalledWith([lineTarget(first)]);
   expect(active().querySelector('[data-position]')).toBeTruthy();

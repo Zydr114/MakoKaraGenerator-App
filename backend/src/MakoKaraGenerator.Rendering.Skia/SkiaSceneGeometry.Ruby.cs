@@ -43,7 +43,7 @@ public sealed partial class SkiaSceneGeometry
             || string.Concat(line.Tokens.Select(token => token.Text)) != line.Text)
             return new(ShapeRun(line.Text, style), [], RubySpacingStatus.Unchanged);
         LyricStyle[] styles = [.. line.Tokens.Select(token => TokenTypography(style, token))];
-        return LineLayout.Compose(ShapeIntervals(line.Text, styles, i => line.Tokens[i].Text.Length));
+        return LineLayout.Compose(ShapeIntervals(line.Text, styles, i => line.Tokens[i].Text.Length), includeTrailingTracking: true);
     }
 
     private LineLayout BuildLineLayout(LyricLine line, LyricStyle style)

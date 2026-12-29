@@ -37,6 +37,11 @@ public sealed class LyricTypographyTests
         Assert.Equal([36f, 72f, 72f, 36f], Enumerable.Range(0, 4).Select(i => layout.OptionsAt(i).FontSizePx));
         Assert.Equal(first.Width + 3, layout.Shaped.XAt(1), 3);
         Assert.Equal(first.Width + second.Width + 6, layout.Shaped.XAt(3), 3);
+        foreach (var unit in layout.Shaped.DrawUnits)
+        {
+            Assert.Equal(layout.Shaped.XAt(unit.Utf16End), unit.X + unit.Advance, 3);
+            Assert.Equal(layout.Shaped.XAt(unit.Utf16End), layout.Shaped.XWithin(unit.Utf16Start, 1), 3);
+        }
         Assert.Equal(second.DrawUnits[0].FamilyName, layout.Shaped.DrawUnits[1].FamilyName);
         Assert.Same(layout, geometry.GetLineLayout(line, style));
     }

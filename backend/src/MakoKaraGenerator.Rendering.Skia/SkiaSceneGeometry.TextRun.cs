@@ -31,15 +31,16 @@ public sealed partial class SkiaSceneGeometry
         internal TextLayoutOptions OptionsAt(int drawUnitIndex)
             => UnitOptions.IsDefault ? Run.Options : UnitOptions[drawUnitIndex];
 
-        internal static LineLayout Compose(ImmutableArray<TextRun> runs)
+        internal static LineLayout Compose(ImmutableArray<TextRun> runs, bool includeTrailingTracking = false)
         {
             if (runs.Length == 1) return new(runs[0], [], RubySpacingStatus.Unchanged);
             var elements = new List<ShapedTextElement>();
             var units = ImmutableArray.CreateBuilder<ShapedDrawUnit>();
             var options = ImmutableArray.CreateBuilder<TextLayoutOptions>();
             TextInkBounds? ink = null;
-            foreach (var run in runs)
+            for (int i = 0; i < runs.Length; i++)
             {
+                var run = runs[i];
                 // 相邻区间的起点已由排版器计入字距，不能按文本长度二次分配。
                 foreach (var element in run.Shaped.Elements)
                     elements.Add(element with { Utf16Start = run.Utf16Start + element.Utf16Start, X = run.OffsetX + element.X });
@@ -55,6 +56,15 @@ public sealed partial class SkiaSceneGeometry
                         })],
                     });
                     options.Add(run.Options);
+                }
+                // 歌词的字位与同一整形区间内一致，前一个字簇的 Advance 包含与后继字簇的字距。
+                // 区间起点已计入这段距离，只改度量，不要再次平移；字幕片段保留原有度量。
+                if (includeTrailingTracking && i + 1 < runs.Length && run.Options.LetterSpacingPx != 0
+                    && !run.Shaped.DrawUnits.IsEmpty && run.Shaped.Elements.Count != 0)
+                {
+                    float spacing = run.Options.LetterSpacingPx;
+                    units[^1] = units[^1] with { Advance = units[^1].Advance + spacing };
+                    elements[^1] = elements[^1] with { Advance = elements[^1].Advance + spacing };
                 }
                 if (run.Shaped.InkBounds is not { } local) continue;
                 var box = Offset(local, run.OffsetX);

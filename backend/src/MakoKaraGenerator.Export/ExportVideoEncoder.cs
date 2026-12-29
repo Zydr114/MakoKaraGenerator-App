@@ -8,12 +8,12 @@ using CliWrap.Buffered;
 
 namespace MakoKaraGenerator.Export;
 
-/// <summary>不透明 MP4 导出的 H.264 编码器。</summary>
+/// <summary>导出预设可选择的视频编码后端。</summary>
 public enum ExportVideoEncoder
 {
     /// <summary>按平台优先级选择可用的硬件编码器，失败时使用软件编码。</summary>
     Auto,
-    /// <summary>FFmpeg 的 libx264 软件编码器。</summary>
+    /// <summary>使用预设指定的软件编码器。</summary>
     Software,
     /// <summary>NVIDIA NVENC 编码器。</summary>
     Nvenc,
@@ -25,7 +25,7 @@ public enum ExportVideoEncoder
     Amf,
 }
 
-/// <summary>用单帧 H.264 编码探测 FFmpeg 和当前驱动支持的硬件编码器。</summary>
+/// <summary>按预设用单帧实编码探测 FFmpeg 和当前驱动支持的硬件编码器。</summary>
 public static class HardwareEncoderProbe
 {
     private static readonly byte[] ProbeFrame = new byte[256 * 256 * 4];
@@ -42,9 +42,15 @@ public static class HardwareEncoderProbe
     {
         if (string.IsNullOrWhiteSpace(ffmpegPath))
             return;
-        Cache.TryRemove(ffmpegPath, out _);
+        foreach (var format in Enum.GetValues<ExportVideoFormat>())
+            InvalidateCache(ffmpegPath, format);
+    }
+
+    internal static void InvalidateCache(string ffmpegPath, ExportVideoFormat format)
+    {
+        Cache.TryRemove(MemoryKey(ffmpegPath, format), out _);
         ExportVideoEncoder[] candidates = DefaultCandidates();
-        if (TryBuildDiskCacheKey(ffmpegPath, candidates) is { } key)
+        if (TryBuildDiskCacheKey(ffmpegPath, format, candidates) is { } key)
         {
             try
             {
@@ -54,6 +60,9 @@ public static class HardwareEncoderProbe
             catch { }
         }
     }
+
+    private static string MemoryKey(string ffmpegPath, ExportVideoFormat format) =>
+        format.Profile().Id + "|" + ffmpegPath;
 
     private static ExportVideoEncoder[] DefaultCandidates() => OperatingSystem.IsWindows()
         ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Amf, ExportVideoEncoder.Qsv]
@@ -65,29 +74,40 @@ public static class HardwareEncoderProbe
 
     /// <summary>复用已有的 FFmpeg 编码器列表探测硬件支持。</summary>
     public static Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput, CancellationToken ct)
-        => ProbeWorkingAsync(ffmpegPath, encodersOutput, DefaultCandidates(), DefaultProbeTimeout, ct);
+        => ProbeWorkingAsync(ffmpegPath, encodersOutput, ExportVideoFormat.OpaqueMp4, ct);
 
-    internal static async Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput,
+    /// <summary>按预设独立探测各硬件后端，并附上实际编入 FFmpeg 的对应软件编码器。</summary>
+    public static Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput,
+        ExportVideoFormat format, CancellationToken ct)
+        => ProbeWorkingAsync(ffmpegPath, encodersOutput, format, DefaultCandidates(), DefaultProbeTimeout, ct);
+
+    internal static Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput,
         ExportVideoEncoder[] candidates, TimeSpan probeTimeout, CancellationToken ct)
+        => ProbeWorkingAsync(ffmpegPath, encodersOutput, ExportVideoFormat.OpaqueMp4, candidates, probeTimeout, ct);
+
+    private static async Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput,
+        ExportVideoFormat format, ExportVideoEncoder[] candidates, TimeSpan probeTimeout, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
         ct.ThrowIfCancellationRequested();
 
+        var profile = format.Profile();
+        string cacheKey = MemoryKey(ffmpegPath, format);
         long now = UtcUnixSecondsProvider();
         bool allowDiskCache = encodersOutput is null;
-        string? diskCacheKey = allowDiskCache ? TryBuildDiskCacheKey(ffmpegPath, candidates) : null;
-        if (Cache.TryGetValue(ffmpegPath, out var cached))
+        string? diskCacheKey = allowDiskCache ? TryBuildDiskCacheKey(ffmpegPath, format, candidates) : null;
+        if (Cache.TryGetValue(cacheKey, out var cached))
         {
             bool keyMatches = !allowDiskCache || string.Equals(cached.DiskCacheKey, diskCacheKey, StringComparison.Ordinal);
             if (keyMatches && IsCacheEntryFresh(cached.CreatedUnixSeconds, cached.Encoders, now))
                 return cached.Encoders;
-            Cache.TryRemove(new KeyValuePair<string, MemoryProbeCacheEntry>(ffmpegPath, cached));
+            Cache.TryRemove(new KeyValuePair<string, MemoryProbeCacheEntry>(cacheKey, cached));
         }
 
         if (diskCacheKey is not null && TryReadDiskCache(diskCacheKey, now) is { } diskCached)
         {
             var entry = new MemoryProbeCacheEntry(diskCacheKey, diskCached.CreatedUnixSeconds, diskCached.Encoders);
-            Cache[ffmpegPath] = entry;
+            Cache[cacheKey] = entry;
             return entry.Encoders;
         }
 
@@ -98,6 +118,30 @@ public static class HardwareEncoderProbe
             encodersOutput = listing.StandardOutput;
         }
 
+        var compiled = CompiledVideoEncoders(encodersOutput);
+
+        var probes = candidates.Where(encoder => profile.SupportsHardware
+                && compiled.Contains(FfmpegCommandLine.HardwareCodecName(profile, encoder)))
+            .Select(async encoder =>
+            {
+                var (result, timedOut) = await RunProbeAsync(ffmpegPath, BuildProbeArguments(encoder, format: format), probeTimeout, ct, ProbeFrame)
+                    .ConfigureAwait(false);
+                return (Encoder: encoder, Working: result is { ExitCode: 0 }, TimedOut: timedOut);
+            });
+        var results = await Task.WhenAll(probes).ConfigureAwait(false);
+        List<ExportVideoEncoder> working = [.. results.Where(result => result.Working).Select(result => result.Encoder)];
+        if (compiled.Contains(profile.SoftwareEncoder)) working.Add(ExportVideoEncoder.Software);
+        ct.ThrowIfCancellationRequested();
+        var available = working.AsReadOnly();
+        if (results.Any(result => result.TimedOut)) return available;
+        long createdAt = UtcUnixSecondsProvider();
+        if (diskCacheKey is not null) TryWriteDiskCache(diskCacheKey, available, createdAt);
+        Cache[cacheKey] = new MemoryProbeCacheEntry(diskCacheKey, createdAt, available);
+        return available;
+    }
+
+    internal static HashSet<string> CompiledVideoEncoders(string encodersOutput)
+    {
         HashSet<string> compiled = new(StringComparer.Ordinal);
         using var reader = new StringReader(encodersOutput);
         while (reader.ReadLine() is { } line)
@@ -107,23 +151,7 @@ public static class HardwareEncoderProbe
                 compiled.Add(name);
         }
 
-        var probes = candidates.Where(encoder => compiled.Contains(FfmpegCommandLine.HardwareCodecName(encoder)))
-            .Select(async encoder =>
-            {
-                var (result, timedOut) = await RunProbeAsync(ffmpegPath, BuildProbeArguments(encoder), probeTimeout, ct, ProbeFrame)
-                    .ConfigureAwait(false);
-                return (Encoder: encoder, Working: result is { ExitCode: 0 }, TimedOut: timedOut);
-            });
-        var results = await Task.WhenAll(probes).ConfigureAwait(false);
-        List<ExportVideoEncoder> working = [.. results.Where(result => result.Working).Select(result => result.Encoder)];
-        if (compiled.Contains("libx264")) working.Add(ExportVideoEncoder.Software);
-        ct.ThrowIfCancellationRequested();
-        var available = working.AsReadOnly();
-        if (results.Any(result => result.TimedOut)) return available;
-        long createdAt = UtcUnixSecondsProvider();
-        if (diskCacheKey is not null) TryWriteDiskCache(diskCacheKey, available, createdAt);
-        Cache[ffmpegPath] = new MemoryProbeCacheEntry(diskCacheKey, createdAt, available);
-        return available;
+        return compiled;
     }
 
     private static bool IsCacheEntryFresh(long createdUnixSeconds, IReadOnlyList<ExportVideoEncoder> encoders, long nowUnixSeconds)
@@ -136,7 +164,7 @@ public static class HardwareEncoderProbe
 
     private sealed record DiskProbeCacheEntry(string Key, long CreatedUnixSeconds, string[] Encoders);
 
-    private static string? TryBuildDiskCacheKey(string ffmpegPath, ExportVideoEncoder[] candidates)
+    private static string? TryBuildDiskCacheKey(string ffmpegPath, ExportVideoFormat format, ExportVideoEncoder[] candidates)
     {
         try
         {
@@ -145,7 +173,7 @@ public static class HardwareEncoderProbe
                 ? $"{resolved}|{new FileInfo(resolved).Length}|{File.GetLastWriteTimeUtc(resolved).Ticks}"
                 : ffmpegPath;
             string vaapi = OperatingSystem.IsLinux() ? TryFindLinuxVaapiDevice() : "";
-            string raw = $"{identity}|{vaapi}|{string.Join(',', candidates)}|{Environment.OSVersion}";
+            string raw = $"{format.Profile().Id}|{identity}|{vaapi}|{string.Join(',', candidates)}|{Environment.OSVersion}";
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
         }
         catch { return null; }
@@ -207,22 +235,28 @@ public static class HardwareEncoderProbe
         catch { /* 缓存写入失败不影响导出正确性。 */ }
     }
 
-    internal static IReadOnlyList<string> BuildProbeArguments(ExportVideoEncoder encoder, string? vaapiDevicePath = null)
+    internal static IReadOnlyList<string> BuildProbeArguments(ExportVideoEncoder encoder, string? vaapiDevicePath = null,
+        ExportVideoFormat format = ExportVideoFormat.OpaqueMp4)
     {
         List<string> args = ["-hide_banner", "-nostdin", "-loglevel", "error"];
         if (encoder == ExportVideoEncoder.Vaapi)
             args.AddRange(["-vaapi_device", vaapiDevicePath ?? TryFindLinuxVaapiDevice()]);
         args.AddRange(["-f", "rawvideo", "-pix_fmt", FfmpegCommandLine.RawPixelFormat, "-s", "256x256", "-r", "25",
-            "-i", "pipe:0", "-frames:v", "1", .. FfmpegCommandLine.HardwareEncodingArguments(encoder, ExportQuality.Standard),
+            "-i", "pipe:0", "-frames:v", "1", .. FfmpegCommandLine.HardwareEncodingArguments(format.Profile(), encoder, ExportQuality.Standard),
             "-f", "null", "-"]);
         return args;
     }
 
     /// <summary>保留显式选择，自动模式下优先使用通过探测的硬件编码器。</summary>
-    public static async Task<ExportVideoEncoder> ResolveBestAsync(string ffmpegPath, ExportVideoEncoder requested, CancellationToken ct)
+    public static Task<ExportVideoEncoder> ResolveBestAsync(string ffmpegPath, ExportVideoEncoder requested, CancellationToken ct)
+        => ResolveBestAsync(ffmpegPath, ExportVideoFormat.OpaqueMp4, requested, ct);
+
+    internal static async Task<ExportVideoEncoder> ResolveBestAsync(string ffmpegPath, ExportVideoFormat format,
+        ExportVideoEncoder requested, CancellationToken ct)
     {
+        if (!format.Profile().SupportsHardware) return ExportVideoEncoder.Software;
         if (requested != ExportVideoEncoder.Auto) return requested;
-        var working = await ProbeWorkingAsync(ffmpegPath, ct).ConfigureAwait(false);
+        var working = await ProbeWorkingAsync(ffmpegPath, null, format, ct).ConfigureAwait(false);
         return working.Count > 0 ? working[0] : ExportVideoEncoder.Software;
     }
 

@@ -141,6 +141,21 @@ describe('导出：准备检查', () => {
     expect(levels(input({ capabilities: { ...caps, maxFrames: 60 } })).limits).toBe('block');
   });
 
+  it('按格式检查 HEVC 最小尺寸、偶数限制和 WebM 透明背景', () => {
+    const format = 'opaqueMp4Hevc';
+    const capabilities = { ...caps, formats: [format, 'transparentWebmVp9'], formatCapabilities: [{
+      format, extension: '.mp4', contentType: 'video/mp4', videoEncoders: ['auto', 'software'], supportsAudio: true,
+      supportsQuality: true, requiresEvenDimensions: true, minWidth: 16, minHeight: 16, hasAlpha: false,
+    }] };
+    expect(levels(input({ capabilities, format, canvasHeight: 14 })).canvas).toBe('block');
+    expect(levels(input({ capabilities, format, canvasWidth: 17 })).canvas).toBe('block');
+    expect(levels(input({ capabilities, format, canvasHeight: 16 })).canvas).toBe('ok');
+    const alpha = input({ capabilities, format: 'transparentWebmVp9', canvasWidth: 1281, hasBackgroundMedia: true });
+    expect(levels(alpha).canvas).toBe('ok');
+    expect(levels(alpha).background).toBeUndefined();
+    expect(levels({ ...alpha, format }).background).toBe('block');
+  });
+
   it('能力不可用或不支持所选格式时阻断；没有音频只是提示', () => {
     expect(levels(input({ capabilities: { ...caps, enabled: false } })).capabilities).toBe('block');
     expect(levels(input({ capabilities: { ...caps, formats: ['opaqueMp4'] }, format: 'transparentProRes4444' })).capabilities).toBe('block');

@@ -106,6 +106,22 @@ public sealed class BoundedMediaProbeTests
     }
 
     [Fact]
+    public async Task ExportRejectsDecodeErrorsEvenWithCompleteFrameCountAndZeroExitCode()
+    {
+        using TemporaryDirectory directory = new();
+        string executable = WriteExecutable(directory, """
+            import sys
+            print('{"streams":[{"codec_type":"video","codec_name":"h264","width":64,"height":64,"r_frame_rate":"30/1","duration":"1.0","pix_fmt":"yuv420p","nb_read_frames":"30","nb_read_packets":"30"}]}')
+            sys.stderr.write('error while decoding MB 0 0')
+            """, "damaged-stream-probe");
+        var probe = new FfmpegMediaProbe(executable);
+        string path = directory.FilePath("damaged.mp4");
+        var error = await Assert.ThrowsAsync<IOException>(() => probe.ProbeExportAsync(
+            path, TestMediaToolPaths.Ffmpeg, ExportProfile.Get("opaqueMp4"), fullDecode: true));
+        Assert.Contains("error while decoding MB", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task 默认探测不增加解码成本而强策略只允许明确容器和文件协议()
     {
         using TemporaryDirectory directory = new();

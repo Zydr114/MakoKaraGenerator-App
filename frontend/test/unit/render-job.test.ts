@@ -13,6 +13,16 @@ const report = (overrides: Partial<ExportReport> = {}): ExportReport => ({
 });
 
 describe('导出音轨报告', () => {
+  it('WebM 报告区分透明和成片，MOV Animation 不显示无效的质量档位', () => {
+    const facts = (format: string) => exportReportFacts(report({ format, hasAlpha: true })).map(f => f.label);
+    expect(facts('transparentWebmVp9')).toContain('透明通道');
+    expect(facts('opaqueWebmVp9')).not.toContain('透明通道');
+    expect(facts('transparentMovAnimation')).toContain('透明通道');
+    expect(facts('transparentMovAnimation')).not.toContain('质量');
+    expect(downloadName(null, '字幕', 'video/webm')).toBe('字幕.webm');
+    expect(downloadName('x.WEBM', '字幕', 'video/mp4')).toBe('字幕.webm');
+  });
+
   it('显示分离阶段进度并从产物 MIME 确定 ZIP 下载名', () => {
     const progress = { stage: 'separating-lead', completedFrames: 0, totalFrames: 90, phaseCompletedUnits: 2, phaseTotalUnits: 5 };
     expect(progressFraction(progress)).toBe(0.4);

@@ -25,7 +25,7 @@ namespace MakoKaraGenerator.Media;
 /// 因此解析时两种形态都要接受，不能直接反序列化成整数属性。
 /// </para>
 /// </remarks>
-public sealed class FfmpegMediaProbe : IMediaProbe
+public sealed partial class FfmpegMediaProbe : IMediaProbe
 {
     /// <summary>默认可执行文件名。</summary>
     public const string DefaultExecutableName = "ffprobe";
@@ -167,14 +167,15 @@ public sealed class FfmpegMediaProbe : IMediaProbe
         arguments.Add("-f"); arguments.Add(forcedInputFormat);
     }
 
-    private async Task<string> ExecuteProbeAsync(IReadOnlyList<string> arguments, CancellationToken token)
+    private async Task<string> ExecuteProbeAsync(IReadOnlyList<string> arguments, CancellationToken token,
+        PipeTarget? target = null, bool rejectErrorOutput = false)
     {
         string output = string.Empty, errors = string.Empty;
         CommandResult result;
         try
         {
             result = await Cli.Wrap(_executablePath).WithArguments(arguments).WithValidation(CommandResultValidation.None)
-                .WithStandardOutputPipe(PipeTarget.Create(async (stream, cancellation) =>
+                .WithStandardOutputPipe(target ?? PipeTarget.Create(async (stream, cancellation) =>
                 {
                     using StreamReader reader = new(stream, Encoding.UTF8);
                     output = await BoundedTextReader.ReadToEndAsync(reader, 1_048_576, true, cancellation).ConfigureAwait(false);
@@ -189,7 +190,9 @@ public sealed class FfmpegMediaProbe : IMediaProbe
         {
             throw new IOException($"无法启动 {_executablePath}：{error.Message}。请确认 FFmpeg 已安装并位于 PATH 中。", error);
         }
-        if (result.ExitCode != 0)
+        // With -v error, ffprobe can report decode errors on stderr yet still return every
+        // expected frame and exit successfully. Only managed exports require a clean decode.
+        if (result.ExitCode != 0 || rejectErrorOutput && !string.IsNullOrWhiteSpace(errors))
             throw new IOException(string.Create(CultureInfo.InvariantCulture,
                 $"{_executablePath} 探测失败（退出码 {result.ExitCode}）：{errors.Trim()}"));
         return output;
@@ -242,8 +245,12 @@ public sealed class FfmpegMediaProbe : IMediaProbe
                     ReadInt(stream, "width"),
                     ReadInt(stream, "height"),
                     ReadFrameRate(stream),
-                    ReadDurationUs(stream, "duration") ?? 0)
+                    ReadDurationUs(stream, "duration") ?? ReadTaggedDurationUs(stream) ?? 0)
                 {
+                    Index = ReadInt(stream, "index"),
+                    SampleRate = ReadInt(stream, "sample_rate"),
+                    IsDefault = stream.TryGetProperty("disposition", out var flags) && ReadInt(flags, "default") == 1,
+                    AlphaDeclared = ReadStreamTag(stream, "alpha_mode") == "1",
                     // 像素格式是透明输出（EXPORT-07）的验收依据：报告要说"产物确实是 yuva…"，
                     // 而不是"文件名叫 .mov"。
                     PixelFormat = ReadString(stream, "pix_fmt"),

@@ -10,7 +10,8 @@ import {
   type JobState,
   type ValidationIssue,
 } from '../../protocol';
-import { formatLabel, qualityLabel } from './export-readiness';
+import { downloadExtension, formatLabel, recordedFormat } from './export-format';
+import { qualityLabel } from './export-readiness';
 import { formatBytes } from './media';
 import { recordedBackendText } from './render-device';
 import { formatFrameRate } from './settings';
@@ -171,13 +172,15 @@ export function exportReportFacts(report: ExportReport): { label: string; value:
           : '未通过容器校验');
   return [
     { label: '格式', value: `${formatLabel(report.format)}${report.videoCodec ? ` · ${report.videoCodec}` : ''}${report.pixelFormat ? ` · ${report.pixelFormat}` : ''}` },
-    ...(report.format === 'transparentProRes4444' ? [{ label: '透明通道', value: report.hasAlpha ? '成片含透明通道（Alpha）' : '未检测到透明通道' }] : []),
+    ...(recordedFormat(report.format)?.hasAlpha ? [{ label: '透明通道', value: report.hasAlpha ? '成片含透明通道（Alpha）' : '未检测到透明通道' }] : []),
     { label: '画面', value: `${report.width} × ${report.height}，${formatFrameRate({ numerator: report.frameRateNumerator, denominator: report.frameRateDenominator })}` },
     { label: '帧数', value: `${report.framesWritten}/${report.expectedFrames}${report.droppedFrames || report.failedFrames ? `（丢 ${report.droppedFrames}，失败 ${report.failedFrames}）` : ''}` },
     { label: '时长', value: formatTime(Number(duration)) },
     { label: '音轨', value: report.audioIncluded ? `有${report.audioCodec ? `（${report.audioCodec}）` : ''}${report.actualAudioDurationUs ? `，${formatTime(Number(report.actualAudioDurationUs))}` : ''}` : '没有' },
     ...(report.audioIncluded && report.audioDurationUs !== null ? [{ label: '源音频', value: formatTime(Number(report.audioDurationUs)) }] : []),
-    { label: '质量', value: report.actualQuality === report.requestedQuality ? qualityLabel(report.actualQuality) : `${qualityLabel(report.actualQuality)}（要求${qualityLabel(report.requestedQuality)}）` },
+    ...(recordedFormat(report.format)?.supportsQuality === false ? [] : [{
+      label: '质量', value: report.actualQuality === report.requestedQuality ? qualityLabel(report.actualQuality) : `${qualityLabel(report.actualQuality)}（要求${qualityLabel(report.requestedQuality)}）`,
+    }]),
     { label: '大小', value: formatBytes(report.mediaSize) ?? `${report.mediaSize} B` },
     { label: '成片校验', value: verificationText },
     { label: '设备', value: recordedBackendText(report.renderBackend) },
@@ -216,6 +219,5 @@ export function validationIssueText(issue: ValidationIssue): string {
 export function downloadName(headerName: string | null, projectName: string, contentType: string): string {
   const safe = projectName.trim().replace(/[\\/:*?"<>|]+/g, '-');
   if (!safe && headerName) return headerName;
-  const extension = headerName?.match(/\.(mp4|mov|zip)$/i)?.[1]?.toLowerCase() ?? (contentType === 'application/zip' ? 'zip' : contentType === 'video/quicktime' ? 'mov' : 'mp4');
-  return `${safe || 'export'}.${extension}`;
+  return `${safe || 'export'}${downloadExtension(headerName, contentType)}`;
 }

@@ -1,40 +1,53 @@
+using System.Collections.Frozen;
+using System.Text.Json;
+using MakoKaraGenerator.Media;
+
 namespace MakoKaraGenerator.Export;
 
-/// <summary>导出成什么格式（决定有没有 Alpha 通道）。</summary>
-/// <remarks>
-/// <para>
-/// docs/development.md §12.3 把输出分成"不透明成片"与"透明歌词视频"两类；
-/// 它们的区别不只是编码器，还包括<b>画布是否从全透明开始</b>——
-/// 透明输出这一档会跳过背景色与背景图（见 <c>RenderRequest.TransparentBackground</c>）。
-/// </para>
-/// <para>
-/// 首期只提供这两档。透明档选择 ProRes 4444（ADR-0031 的决定），
-/// 实测见 docs/decisions.md ADR-0037 的探测结果：本机 <c>libvpx-vp9</c> 无论如何参数
-/// 都会静默丢掉 Alpha，所以 webm 这一档干脆不上架——宁可少一个选项，
-/// 也不要给出一个"看起来透明、其实不透明"的产物。
-/// </para>
-/// </remarks>
+/// <summary>导出预设的强类型标识。名称的 camelCase 写法对应稳定的协议 ID。</summary>
 public enum ExportVideoFormat
 {
-    /// <summary>不透明成片：MP4 容器 + H.264，兼容性最好。</summary>
+    /// <summary>不透明 MP4 / H.264。</summary>
     OpaqueMp4 = 0,
 
-    /// <summary>透明歌词视频：MOV 容器 + ProRes 4444，画布与背景层全透明。</summary>
+    /// <summary>透明 MOV / ProRes 4444。</summary>
     TransparentProRes4444 = 1,
+
+    /// <summary>不透明 MP4 / H.265 (HEVC)。</summary>
+    OpaqueMp4Hevc = 2,
+
+    /// <summary>不透明 WebM / VP9。</summary>
+    OpaqueWebmVp9 = 3,
+
+    /// <summary>透明 WebM / VP9 Alpha。</summary>
+    TransparentWebmVp9 = 4,
+
+    /// <summary>透明 MOV / QuickTime Animation。</summary>
+    TransparentMovAnimation = 5,
 }
 
-/// <summary><see cref="ExportVideoFormat"/> 的取值辅助。</summary>
+/// <summary>在导出库的预设枚举和共享的容器、编码规则之间转换。</summary>
 public static class ExportVideoFormatExtensions
 {
-    /// <summary>该格式是否需要 Alpha 通道（即是否为透明输出）。</summary>
-    /// <param name="format">格式。</param>
-    /// <returns>需要 Alpha 时为 <see langword="true"/>。</returns>
-    public static bool SupportsAlpha(this ExportVideoFormat format) =>
-        format == ExportVideoFormat.TransparentProRes4444;
+    private static readonly FrozenDictionary<ExportVideoFormat, ExportProfile> Profiles =
+        Enum.GetValues<ExportVideoFormat>().ToFrozenDictionary(
+            static format => format,
+            static format => ExportProfile.Get(JsonNamingPolicy.CamelCase.ConvertName(format.ToString())));
 
-    /// <summary>该格式的默认文件扩展名（含点）。</summary>
-    /// <param name="format">格式。</param>
-    /// <returns>默认扩展名。</returns>
-    public static string DefaultExtension(this ExportVideoFormat format) =>
-        format == ExportVideoFormat.TransparentProRes4444 ? ".mov" : ".mp4";
+    private static readonly FrozenDictionary<string, ExportVideoFormat> Formats =
+        Profiles.ToFrozenDictionary(static item => item.Value.Id, static item => item.Key, StringComparer.Ordinal);
+
+    /// <summary>严格按协议 ID 解析预设，未知格式不得回退为其他容器。</summary>
+    public static ExportVideoFormat FromId(string id) => Formats.TryGetValue(id, out var format)
+        ? format : throw new ArgumentException("导出格式不受支持。", nameof(id));
+
+    /// <summary>返回当前预设的共享定义。</summary>
+    public static ExportProfile Profile(this ExportVideoFormat format) => Profiles.TryGetValue(format, out var profile)
+        ? profile : throw new ArgumentOutOfRangeException(nameof(format), format, "导出格式不受支持。");
+
+    /// <summary>当前预设是否需要透明背景。</summary>
+    public static bool SupportsAlpha(this ExportVideoFormat format) => format.Profile().HasAlpha;
+
+    /// <summary>默认扩展名（含点）。</summary>
+    public static string DefaultExtension(this ExportVideoFormat format) => format.Profile().Extension;
 }

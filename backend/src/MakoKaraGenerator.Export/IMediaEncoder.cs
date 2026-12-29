@@ -1,10 +1,11 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Time;
+using MakoKaraGenerator.Media;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Export;
 
-/// <summary>音频进入 MP4 的方式（复制或重编码）。</summary>
+/// <summary>音频进入容器的方式（复制或重编码）。</summary>
 /// <param name="Copy">是否直接复制源音频流。</param>
 /// <param name="CodecName">目标音频编码器名（复制时为源编码器名）。</param>
 /// <param name="Reason">给人看的理由，会进导出报告。</param>
@@ -28,6 +29,37 @@ public sealed record AudioEncodingPlan(bool Copy, string CodecName, string Reaso
 
     /// <summary>重编码时使用的目标音频编码器。</summary>
     public const string FallbackCodecName = "aac";
+
+    internal static AudioEncodingPlan Decide(ExportProfile profile, string? sourceCodecName,
+        bool normalizeDuration, int? bitrateKbps)
+    {
+        if (bitrateKbps.HasValue)
+            return Resolve(profile, null, bitrateKbps);
+        // 补静音使用 apad 滤镜，不能与复制压缩音轨同时使用。
+        if (normalizeDuration)
+            return new(false, profile.AudioCodec, $"为对齐画面时长，音轨重编码为 {profile.AudioCodec}。");
+        if (profile.Muxer == "mp4")
+            return Decide(sourceCodecName);
+        if (profile.Muxer == "webm"
+            && string.Equals(sourceCodecName, profile.AudioCodec, StringComparison.OrdinalIgnoreCase))
+            return new(true, profile.AudioCodec, $"源音频编码 {profile.AudioCodec} 可直接放进 WebM，无损复制。");
+        return Resolve(profile, null);
+    }
+
+    // 兼容旧的 MP4 直接复制策略，其余容器的音轨须满足所选预设。
+    internal static AudioEncodingPlan Resolve(ExportProfile profile, AudioEncodingPlan? requested, int? bitrateKbps = null)
+    {
+        if (bitrateKbps is { } rate)
+            return new(false, profile.AudioCodec, FormattableString.Invariant($"按指定码率将音轨重编码为 {profile.AudioCodec}（{rate} kb/s）。"));
+        if (profile.Muxer == "mp4")
+            return requested ?? Decide(null);
+        if (profile.AudioCodec == "pcm_s16le")
+            return new(false, profile.AudioCodec, "透明 MOV 使用 pcm_s16le 音轨编码，不直接复制源音频流。");
+
+        return requested?.CodecName == profile.AudioCodec
+            ? requested
+            : new(false, profile.AudioCodec, $"音轨重编码为 {profile.AudioCodec}。");
+    }
 
     /// <summary>按源音频编码器决定进入 MP4 的方式。</summary>
     /// <param name="sourceCodecName">源音频编码器名；未知时传 <see langword="null"/>。</param>
@@ -74,6 +106,9 @@ public sealed record VideoEncodingRequest
     /// <summary>计划写出的总帧数。</summary>
     public required int TotalFrames { get; init; }
 
+    /// <summary>本次编码的可选参数，省略则由质量档位决定。</summary>
+    public ExportEncodingOptions? EncodingOptions { get; init; }
+
     /// <summary>质量档位。</summary>
     public ExportQualityPreset Quality { get; init; } = ExportQualityPreset.For(ExportQuality.Standard);
 
@@ -83,7 +118,7 @@ public sealed record VideoEncodingRequest
     /// <summary>喂给编码器的裸帧像素格式；默认保持 BGRA，不透明 MP4 可直接传入 NV12 消除 FFmpeg CPU 色彩转换。</summary>
     public PixelFormat InputPixelFormat { get; init; } = PixelFormat.Bgra8888Premultiplied;
 
-    /// <summary>不透明 MP4 的 H.264 编码器。</summary>
+    /// <summary>当前格式的视频编码后端。</summary>
     public ExportVideoEncoder VideoEncoder { get; init; } = ExportVideoEncoder.Software;
 
     /// <summary>VAAPI 使用的 Linux DRM 渲染设备路径。</summary>

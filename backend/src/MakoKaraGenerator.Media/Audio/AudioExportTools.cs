@@ -117,36 +117,78 @@ public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
         finally { foreach (var source in sources) source.Dispose(); }
     }
 
-    /// <summary>Encode one reusable audio stream to the exact rational video duration.</summary>
-    public Task EncodeAsync(string source, string target, bool alpha, decimal durationSeconds, CancellationToken token) =>
-        RunAsync(ffmpegPath, ["-v", "error", "-nostdin", "-f", "f32le", "-ar", "44100", "-ac", "2", "-i", source,
+    /// <summary>Shared FFmpeg encoder settings for single-track exports and reusable audio tracks.</summary>
+    public static string[] AudioEncodingArguments(ExportProfile profile, int? audioBitrateKbps = null)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (audioBitrateKbps is < 32 or > 320)
+            throw new ArgumentOutOfRangeException(nameof(audioBitrateKbps));
+        string rate = FormattableString.Invariant($"{audioBitrateKbps ?? 192}k");
+        return profile.AudioCodec switch
+        {
+            "pcm_s16le" => ["-c:a", profile.AudioEncoder],
+            "aac" => ["-c:a", profile.AudioEncoder, "-b:a", rate],
+            "opus" => ["-c:a", profile.AudioEncoder, "-ar", "48000", "-b:a", rate],
+            _ => throw new NotSupportedException("导出预设的音频编码不受支持。"),
+        };
+    }
+
+    /// <summary>Encode one reusable track and return the intermediate path chosen for its codec.</summary>
+    public async Task<string> EncodeAsync(string source, string targetStem, ExportProfile profile, decimal durationSeconds,
+        CancellationToken token, int? audioBitrateKbps = null)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var extension = profile.AudioCodec switch
+        {
+            "aac" => ".m4a",
+            "pcm_s16le" => ".wav",
+            "opus" => ".opus",
+            _ => throw new NotSupportedException("导出预设的音频编码不受支持。"),
+        };
+        string target = targetStem + extension;
+        // Preserve the original multi-track AAC bitrate unless the user provided an override.
+        if (profile.AudioCodec == "aac") audioBitrateKbps ??= 256;
+        await RunAsync(ffmpegPath, ["-v", "error", "-nostdin", "-f", "f32le", "-ar", "44100", "-ac", "2", "-i", source,
             "-af", "apad", "-t", durationSeconds.ToString("0.#########", CultureInfo.InvariantCulture),
-            "-c:a", alpha ? "pcm_s16le" : "aac", "-b:a", "256k", "-n", target], token);
+            .. AudioEncodingArguments(profile, audioBitrateKbps), "-n", target], token).ConfigureAwait(false);
+        await RunAsync(ffmpegPath, ["-v", "error", "-nostdin", "-xerror", "-protocol_whitelist", "file,pipe",
+            "-i", target, "-map", "0:a:0", "-f", "null", "-"], token).ConfigureAwait(false);
+        return target;
+    }
 
     /// <summary>Copy the encoded video and audio streams into a final container.</summary>
-    public Task RemuxAsync(string video, IReadOnlyList<(string Path, string Title)> tracks, string target, CancellationToken token, int defaultTrack = 0)
+    public Task RemuxAsync(string video, IReadOnlyList<(string Path, string Title)> tracks, string target,
+        ExportProfile profile, CancellationToken token, int defaultTrack = 0)
     {
+        ArgumentNullException.ThrowIfNull(profile);
         // Relative names keep a full matrix within Windows' command-line limit.
         string workingDirectory = Path.GetDirectoryName(Path.GetFullPath(video))!;
-        List<string> args = ["-v", "error", "-nostdin", "-i", Path.GetFileName(video)];
-        foreach (var track in tracks) args.AddRange(["-i", Path.GetRelativePath(workingDirectory, Path.GetFullPath(track.Path))]);
+        List<string> args = ["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-f", profile.Demuxer,
+            "-i", Path.GetFileName(video)];
+        foreach (var track in tracks)
+            args.AddRange(["-protocol_whitelist", "file,pipe", "-i", Path.GetRelativePath(workingDirectory, Path.GetFullPath(track.Path))]);
         args.AddRange(["-map", "0:v:0"]);
         for (int i = 0; i < tracks.Count; i++)
             args.AddRange(["-map", $"{i + 1}:a:0", $"-metadata:s:a:{i}", $"title={tracks[i].Title}",
                 $"-metadata:s:a:{i}", $"handler_name={tracks[i].Title}", $"-disposition:a:{i}", i == defaultTrack ? "default" : "0"]);
-        args.AddRange(["-c:v", "copy", "-c:a", "copy", "-movflags", "+faststart", "-n", Path.GetFullPath(target)]);
+        args.AddRange(["-c:v", "copy", "-c:a", "copy"]);
+        if (profile.SupportsFastStart) args.AddRange(["-movflags", "+faststart"]);
+        args.AddRange(["-f", profile.Muxer, "-n", Path.GetFullPath(target)]);
         return RunAsync(ffmpegPath, args, token, workingDirectory);
     }
 
-    /// <summary>Inspect remuxed streams and their packet counts without decoding the verified video again.</summary>
-    public Task<string> ProbeAsync(string path, CancellationToken token) => RunAsync(ffprobePath,
-        ["-v", "error", "-count_packets", "-show_streams", "-of", "json", path], token);
-
-    /// <summary>Decode one encoded audio stream before reusing it in remuxes.</summary>
-    public Task VerifyAudioAsync(string path, CancellationToken token) => RunAsync(ffmpegPath,
-        ["-v", "error", "-nostdin", "-xerror", "-i", path, "-map", "0:a:0", "-f", "null", "-"], token);
-
-    /// <summary>Require all output streams to decode fully.</summary>
-    public Task VerifyAsync(string path, CancellationToken token) => RunAsync(ffmpegPath,
-        ["-v", "error", "-nostdin", "-xerror", "-i", path, "-map", "0", "-f", "null", "-"], token);
+    /// <summary>Verify the final container, including all audio tracks and the remuxed video.</summary>
+    public async Task<MediaFileInfo?> ProbeAsync(string path, ExportProfile profile, bool fullDecode, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (fullDecode)
+        {
+            // The libvpx alpha check already decodes every video frame with -xerror in strict mode.
+            string map = profile.Muxer == "webm" && profile.HasAlpha ? "0:a" : "0";
+            await RunAsync(ffmpegPath, ["-v", "error", "-nostdin", "-xerror", "-protocol_whitelist", "file,pipe",
+                "-f", profile.Demuxer, "-i", path, "-map", map, "-f", "null", "-"], token).ConfigureAwait(false);
+        }
+        return await new FfmpegMediaProbe(ffprobePath).ProbeExportAsync(path, ffmpegPath, profile, fullDecode, token)
+            .ConfigureAwait(false);
+    }
 }

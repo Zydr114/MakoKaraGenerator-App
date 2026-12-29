@@ -18,9 +18,6 @@
 .export-page[data-mode='prepare'] .grp > h4 {
   font-size: var(--fs-lg);
 }
-.export-page[data-mode='prepare'] .radio-btn {
-  font-size: var(--fs-lg);
-}
 .export-page[data-mode='monitor'] :is(.export-choices, .export-inspect) {
   border-top: 1px solid var(--line);
 }

@@ -1,6 +1,6 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.82.0／产品 0.127.0／HTTP 协议 1**（2026-12-29）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.83.0／产品 0.127.0／HTTP 协议 1**（2026-12-30）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
 
 - 工程 Schema v42 统一文本块节点和手动外观。新建文本块支持原子绑定内置模板，编排读取预设样式、节点继承基线以及稀疏的行内覆写。`text_block_schema.py` 审阅字段、时间、静态外观及两条写入命令。`editing_completion_fixtures.py` 包含正反例。
 - 工程 Schema v40 为显示程序增加自动分段设置。`orchestration.setParagraphs` 接受 `branchId` 和显式可空的 `paragraphs`，读模型始终返回该字段。完整设置包含正 `gapThresholdUs` 和非负 `leadUs` 两个 Int64 微秒字符串。`orchestration.setSlotAnimation` 的新选项 `UntilSlotReplacement` 使已唱完的歌词保留到同槽替换或段落结束。正反例见 `editing_completion_fixtures.py`。
@@ -8,7 +8,7 @@
 - Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
 - 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。
 - 工程 Schema 39 持久化 `composition.motionBlur`。`composition.setMotionBlur` 支持撤销，导出请求中的 `motionBlur` 只影响本次任务。
-- 当前合同包含 **117 个路径、132 个显式方法、788 个 schema 和 108 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
+- 当前合同包含 **117 个路径、132 个显式方法、792 个 schema 和 108 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
 - `validate.py` 校验 OpenAPI 3.1、全部内部 `$ref`、Draft 2020-12 schema、全量正反例和五个产物 SHA-256。工具支持 `--http-log` 和 `--report`。
 
 ## 检查当前合同

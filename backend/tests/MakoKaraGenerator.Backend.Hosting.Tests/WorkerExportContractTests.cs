@@ -6,6 +6,24 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class WorkerExportContractTests
 {
+    [Fact]
+    public void 编码覆盖严格匹配码率模式格式与音轨()
+    {
+        Assert.True(WorkerExportContract.IsValidEncoding("opaqueMp4Hevc", "software", true, new(51, "slow", AudioBitrateKbps: 320)));
+        Assert.True(WorkerExportContract.IsValidEncoding("transparentWebmVp9", null, true, new(63, "fast", AudioBitrateKbps: 32)));
+        Assert.True(WorkerExportContract.IsValidEncoding("opaqueWebmVp9", "software", false, new(VideoBitrateKbps: 100)));
+        Assert.False(WorkerExportContract.IsValidEncoding("transparentWebmVp9", "nvenc", false, null));
+        Assert.False(WorkerExportContract.IsValidEncoding("opaqueWebmVp9", null, false, new(64)));
+        Assert.False(WorkerExportContract.IsValidEncoding("opaqueMp4Hevc", null, false, new(52)));
+        Assert.False(WorkerExportContract.IsValidEncoding("opaqueMp4Hevc", "vaapi", false, new(12, "fast")));
+        Assert.False(WorkerExportContract.IsValidEncoding("transparentMovAnimation", null, true, new(1)));
+        Assert.False(WorkerExportContract.IsValidEncoding("opaqueMp4", null, false, new(AudioBitrateKbps: 160)));
+        Assert.False(WorkerExportContract.IsValidEncoding("opaqueMp4", null, true, new(20, VideoBitrateKbps: 1000)));
+        Assert.False(WorkerExportContract.IsValidEncoding("opaqueMp4", null, true, new(SpeedPreset: "-preset")));
+        Assert.False(WorkerExportContract.IsValidEncoding("opaqueMp4", null, true, new(VideoBitrateKbps: 200001)));
+        Assert.False(WorkerExportContract.IsValidEncoding("opaqueMp4", null, true, new(AudioBitrateKbps: 31)));
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     [Fact]
     public void 旧WAV音频字段省略保持且未声明质量沿用standard()

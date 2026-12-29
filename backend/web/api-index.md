@@ -1,6 +1,6 @@
 # 冻结 API 清单
 
-合同 **1.82.0** · HTTP **1** · 产品 **0.127.0** · 基线 `494dc8ee1b740129250f7b0ff64ae51bce52a9b4` · 2026-12-29。
+合同 **1.83.0** · HTTP **1** · 产品 **0.127.0** · 基线 `a677f84c407d89bd8e9cd21fc90381ad998b0a9f` · 2026-12-30。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 

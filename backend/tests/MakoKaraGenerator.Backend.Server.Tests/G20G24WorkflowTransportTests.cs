@@ -146,13 +146,21 @@ public sealed class G20G24WorkflowTransportTests : PreviewTransportTestBase
         Assert.Equal(layout.SampleInputFingerprint, (await WorkflowMeasure(f, reopened, "layout", null)).SampleInputFingerprint);
     }
 
-    [Fact]
-    public async Task G23真实HTTP十帧透明纯视频导出完整解码与同帧Worker像素对照()
+    [Theory]
+    [InlineData("transparentProRes4444", "prores", ".mov", "video/quicktime", true)]
+    [InlineData("transparentMovAnimation", "qtrle", ".mov", "video/quicktime", true)]
+    [InlineData("transparentWebmVp9", "vp9", ".webm", "video/webm", true)]
+    [InlineData("opaqueWebmVp9", "vp9", ".webm", "video/webm", false)]
+    [InlineData("opaqueMp4Hevc", "hevc", ".mp4", "video/mp4", false)]
+    [InlineData("opaqueMp4", "h264", ".mp4", "video/mp4", false)]
+    public async Task G23真实HTTP十帧纯视频导出完整解码与同帧Worker像素对照(
+        string format, string codec, string extension, string mime, bool alpha)
     {
         WorkerBackendExportExecutor exporter = new(FindWorkerApphost(), TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe,
             exportOptions: new BackendExportOptions { MaxMediaBytes = WorkerExportContract.MaximumMediaBytes, MaxAudioBytes = WorkerExportContract.MaximumAudioBytes });
         BackendExportCapabilities capabilities = await exporter.ProbeAsync();
-        Assert.True(capabilities.GuardAvailable, capabilities.FailureCode); Assert.True(capabilities.TransparentProRes4444);
+        Assert.True(capabilities.GuardAvailable, capabilities.FailureCode);
+        Assert.Contains(capabilities.FormatCapabilities!, item => item.Format == format);
         await using Fixture f = await Fixture.Create(injectedFactory: new WorkerRenderFrameSessionFactory(new(FindWorkerApphost())),
             injectedExportExecutor: exporter, exportCapabilities: capabilities);
         f.Http.Timeout = TimeSpan.FromSeconds(30);
@@ -176,32 +184,44 @@ public sealed class G20G24WorkflowTransportTests : PreviewTransportTestBase
         Assert.True(WorkflowLine(cueFrame, line).Visible);
         AssertWorkflowPixelsDiffer(cueFrame.Png, lineFrame.Png);
         AssertWorkflowPixelsEqual(cueFrame.Png, await WorkflowPreviewPng(f, project.ProjectSessionId, http.Revision, "600000"));
+        var options = codec is "vp9" or "hevc" or "h264" ? new ExportEncodingOptionsDto(10, "fast") : null;
         using HttpResponseMessage accepted = await f.Http.PostAsJsonAsync(http.Path + "/export-jobs",
-            new ExportJobRequest(http.Revision, "transparentProRes4444", false, f.Metadata()), Json);
+            new ExportJobRequest(http.Revision, format, false, f.Metadata(), EncodingOptions: options), Json);
         JobResponse job = await NodeTerminal(f, accepted);
+        Assert.Equal(options, job.ExportInput!.EncodingOptions);
         using HttpResponseMessage result = await f.Http.GetAsync($"/api/v1/jobs/{job.JobId}/export-result");
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
         ExportReportDto report = (await result.Content.ReadFromJsonAsync<ExportReportDto>(Json))!;
-        Assert.False(report.StrictlyVerified); Assert.True(report.IsVerified); Assert.Equal(WorkerExportContract.FastVerificationMode, report.VerificationMode); Assert.True(report.HasAlpha); Assert.False(report.AudioIncluded);
+        Assert.Equal(format, report.Format); Assert.Equal(codec, report.VideoCodec);
+        Assert.False(report.StrictlyVerified); Assert.True(report.IsVerified); Assert.Equal(WorkerExportContract.FastVerificationMode, report.VerificationMode); Assert.Equal(alpha, report.HasAlpha); Assert.False(report.AudioIncluded);
         Assert.Equal(10, report.ExpectedFrames); Assert.Equal(10, report.FramesWritten); Assert.Null(report.DecodedFrames); Assert.Equal(10, report.VerifiedPackets);
         Assert.Equal(0, report.DroppedFrames); Assert.Equal(0, report.FailedFrames); Assert.Equal(5, report.FrameRateNumerator); Assert.Equal(1, report.FrameRateDenominator);
         using HttpResponseMessage content = await f.Http.GetAsync($"/api/v1/jobs/{job.JobId}/export-content");
         Assert.Equal(HttpStatusCode.OK, content.StatusCode);
+        Assert.Equal(mime, content.Content.Headers.ContentType?.MediaType);
+        Assert.EndsWith(extension, content.Content.Headers.ContentDisposition?.FileName?.Trim('"'), StringComparison.Ordinal);
         byte[] media = await content.Content.ReadAsByteArrayAsync();
         Assert.Equal(report.MediaSize, media.LongLength); Assert.Equal(report.Sha256, Convert.ToHexStringLower(SHA256.HashData(media)));
         using TemporaryDirectory directory = new();
-        string path = directory.FilePath("workflow.mov"); await File.WriteAllBytesAsync(path, media);
-        byte[] decoded = await WorkflowDecodeVideo(path);
+        string path = directory.FilePath("workflow" + extension); await File.WriteAllBytesAsync(path, media);
+        byte[] decoded = await WorkflowDecodeVideo(path, codec == "vp9" && alpha);
         const int frameBytes = 320 * 180 * 4;
         Assert.Equal(10 * frameBytes, decoded.Length);
+        if (!alpha)
+        {
+            Assert.Equal(255, decoded[3]);
+            Assert.False(decoded.AsSpan(3 * frameBytes, frameBytes).SequenceEqual(decoded.AsSpan(7 * frameBytes, frameBytes)));
+            return;
+        }
         // At 5/1 fps, complete decoded frame indices 3 and 7 are exactly 600000us and 1400000us.
         AssertWorkflowExportOracle(cueFrame.Png, decoded.AsSpan(3 * frameBytes, frameBytes));
         AssertWorkflowExportOracle(lineFrame.Png, decoded.AsSpan(7 * frameBytes, frameBytes));
     }
 
-    private static async Task<byte[]> WorkflowDecodeVideo(string path)
+    private static async Task<byte[]> WorkflowDecodeVideo(string path, bool vp9Alpha)
     {
         ProcessStartInfo start = new(TestMediaToolPaths.Ffmpeg) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        if (vp9Alpha) { start.ArgumentList.Add("-c:v"); start.ArgumentList.Add("libvpx-vp9"); }
         foreach (string argument in new[] { "-v", "error", "-threads", "1", "-filter_threads", "1", "-i", path,
             "-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1" }) start.ArgumentList.Add(argument);
         using Process process = Process.Start(start)!;

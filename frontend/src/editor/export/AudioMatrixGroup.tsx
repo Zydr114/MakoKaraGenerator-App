@@ -435,7 +435,7 @@ function AudioMatrixDialog({
                       <div className="audio-track-info">
                         <span className="audio-track-title">{trackLabel(track)}</span>
                         {!single && !plainOriginal && (
-                          <small className="audio-track-file">{outputFileName(track, index, state.format)}</small>
+                          <small className="audio-track-file">{outputFileName(track, index, state.format, state.capabilities)}</small>
                         )}
                       </div>
                       <div className="audio-track-actions">

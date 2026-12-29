@@ -41,7 +41,8 @@ public sealed partial class ExportCommitBoundaryTests : IDisposable
             AssertOriginal(output, original);
             At("ProbeStart");
             // 故意忽略取消，证明上层提交前再次检查，而不是依赖每个后端合作。
-            MediaFileInfo? result = await new FfmpegMediaProbe().ProbeFileAsync(path, CancellationToken.None);
+            MediaFileInfo? result = await new FfmpegMediaProbe().ProbeExportAsync(
+                path, FfmpegMediaEncoder.DefaultExecutableName, format.Profile(), fullDecode: false, CancellationToken.None);
             At("ProbeEnd");
             return result;
         });

@@ -4,5 +4,10 @@
     <AssemblyName>MakoKaraGenerator.Backend.Contracts</AssemblyName>
     <IsPackable>false</IsPackable>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <DefineConstants>$(DefineConstants);EXPORT_CONTRACT</DefineConstants>
   </PropertyGroup>
+  <!-- 合同保持零项目依赖。仅共享无 IO 的预设白名单，不导出额外 CLR 类型。 -->
+  <ItemGroup>
+    <Compile Include="../MakoKaraGenerator.Media/ExportProfile.cs" Link="ExportProfile.cs" />
+  </ItemGroup>
 </Project>

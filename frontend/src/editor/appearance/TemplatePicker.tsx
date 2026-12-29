@@ -134,8 +134,8 @@ function useTemplatePicker(props: TemplatePickerProps | PictureTemplatePickerPro
   const groupsRef = useRef<HTMLDivElement>(null);
   const chosenId = chosen?.templateId;
   useEffect(() => {
-    if (open && chosenId) groupsRef.current?.querySelector('.template-card.selected')?.scrollIntoView({ block: 'nearest' });
-  }, [open, chosenId, expanded]);
+    if (open && chosenId) groupsRef.current?.querySelector('.template-card.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [open, choice?.libraryId, chosenId, expanded]);
   const chosenList = choice ? state[choice.libraryId] : undefined;
   const returnedChanged = choice?.templateRevision !== undefined && chosen?.templateRevision !== choice.templateRevision;
   const returnedProblem = returnedChanged
@@ -234,7 +234,7 @@ function useTemplatePicker(props: TemplatePickerProps | PictureTemplatePickerPro
     setChoice(value);
     if (picture && !picture.showingTrial && choice?.libraryId === value.libraryId && choice.templateId === value.templateId) preview();
   };
-  const counts = { builtin: state.builtin?.templates.length ?? 0, personal: state.personal?.templates.length ?? 0 };
+  const libraries: TemplateLibraryId[] = picture ? ['builtin', 'personal'] : ['personal', 'builtin'];
   const sourceInputs = (
     <>
       {targetKind === 'textBlock' && chosen?.hasEffectRecipes && !blocked && (
@@ -265,9 +265,12 @@ function useTemplatePicker(props: TemplatePickerProps | PictureTemplatePickerPro
       {state.builtinError && <ReadError error={state.builtinError} onRetry={() => void library.load()} />}
       {state.personalError && <ReadError error={state.personalError} onRetry={() => void library.load()} />}
       {message && <Note error>{message}</Note>}
-      {(!picture || expanded) && <div ref={groupsRef} className="picker-groups">
-        <PickerGroup title="内置" count={counts.builtin} libraryId="builtin" list={state.builtin} open={open} thumbnails={props.thumbnails} query={query} kind={kind} targetKind={targetKind} choice={choice} onChoose={choose} />
-        <PickerGroup title="我的" count={counts.personal} libraryId="personal" list={state.personal} open={open} thumbnails={props.thumbnails} query={query} kind={kind} targetKind={targetKind} choice={choice} onChoose={choose} />
+      {(!picture || expanded) && <div ref={groupsRef} className={picture ? 'picker-groups' : 'template-libraries'}>
+        {libraries.map(id => (
+          <PickerGroup key={id} title={(id === 'personal' ? '我的' : '内置') + (picture ? '' : '模板')}
+            libraryId={id} list={state[id]} open={open} thumbnails={props.thumbnails} query={query}
+            kind={kind} targetKind={targetKind} choice={choice} onChoose={choose} />
+        ))}
       </div>}
     </>
   );
@@ -473,7 +476,6 @@ function TrialView(props: { trial: TrialState | undefined; canTrial: boolean; ca
 
 function PickerGroup(props: {
   title: string;
-  count: number;
   libraryId: TemplateLibraryId;
   list: LibraryList | undefined;
   /** 选择器打开时才按后端的试样选项判断适用。 */
@@ -489,10 +491,10 @@ function PickerGroup(props: {
   const templates = useMemo(() => (list ? filterTemplates(list.templates, props.query, props.kind) : []), [list, props.query, props.kind]);
   if (!list) return null;
   return (
-    <section className="picker-group" aria-label={props.title}>
+    <section className="picker-group" data-library={props.libraryId} aria-label={props.title}>
       <div className="grouphead">
         {props.title}
-        <span>{props.count}</span>
+        <span>{templates.length}</span>
       </div>
       {templates.length === 0 ? (
         <Note className="picker-empty">{list.templates.length === 0 ? '还没有模板。' : '没有匹配的模板。'}</Note>

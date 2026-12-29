@@ -50,9 +50,9 @@ const source: TemplateSummary = {
   properties: ['sung.fill'], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false,
 };
 const copy = { ...source, templateId: 'copy', name: '个人副本' };
-async function testLibrary(choices: TemplateSummary[] = [source, copy]) {
+async function testLibrary(choices: TemplateSummary[] = [source, copy], builtin: TemplateSummary[] = []) {
   const templates = {
-    listAll: async (id: string) => ({ revision: 'r1', templates: id === 'personal' ? choices : [] }),
+    listAll: async (id: string) => ({ revision: 'r1', templates: id === 'personal' ? choices : builtin }),
     fullDetail: async (libraryId: string, templateId: string) => {
       const summary = templateId === copy.templateId ? copy : source;
       return { libraryId, summary, revision: 'r1', definition: { ...definition, name: summary.name }, packageClosureDetails: [] };
@@ -344,6 +344,31 @@ describe('工程快照发送前再次检查', () => {
     expect(command).toHaveBeenCalledOnce();
     expect(result).toBe('failed');
   });
+});
+
+it('外观选择器先列个人模板，同一标识在两个库之间切换时按所在库试看', async () => {
+  const { library } = await testLibrary([{ ...copy, templateId: source.templateId }], [source]);
+  const thumbs = { state$: new ObservableValue({ available: false }), request: vi.fn(), cancelQueued: vi.fn() } as unknown as TemplateThumbnails;
+  const targets = vi.spyOn(templateFacts, 'targetKeys').mockReturnValue({ status: 'ready', value: ['line'] });
+  const inputs = vi.spyOn(templateFacts, 'branchInputs').mockReturnValue({ status: 'ready', value: [] });
+  const trial = vi.fn();
+  try {
+    await render(<TemplatePicker open targetKind="line" nodeScope={undefined} onNodeScope={vi.fn()}
+      countText="本行" targetPath="主歌词 / 第 2 行" branches={[]} library={library}
+      thumbnails={thumbs} busy={false} previewSize={{ width: 256, height: 144 }}
+      canTrial trial={undefined} onTrial={trial} onEndTrial={vi.fn()} onApply={vi.fn()} onClose={vi.fn()} />);
+    const groups = [...document.querySelectorAll('.template-picker .picker-group')];
+    expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['我的模板', '内置模板']);
+    for (const group of groups) {
+      const card = group.querySelector<HTMLButtonElement>('.template-card')!;
+      await act(async () => card.click());
+      expect(document.querySelector('.template-picker .template-card[aria-pressed="true"]')).toBe(card);
+    }
+    expect(trial.mock.calls.map(([id]) => id)).toEqual(['personal', 'builtin']);
+  } finally {
+    targets.mockRestore();
+    inputs.mockRestore();
+  }
 });
 
 describe('文本块的效果配方', () => {

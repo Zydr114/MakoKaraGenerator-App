@@ -297,6 +297,32 @@ button.source-row:focus-visible {
   font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
 }
+.template-libraries [data-library="personal"] .grouphead,
+.template-libraries [data-library="personal"] .template-card-name {
+  font-size: var(--fs-lg);
+}
+.template-libraries [data-library="builtin"] {
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.template-libraries [data-library="builtin"] .grouphead,
+.template-libraries [data-library="builtin"] .template-card .small {
+  color: var(--on-surface-variant);
+}
+.template-libraries [data-library="builtin"] .template-card {
+  border-radius: var(--radius-row);
+}
+.template-libraries [data-library="builtin"] .template-card .small {
+  line-height: 32px;
+  opacity: 0;
+}
+.template-libraries [data-library="builtin"] .template-card:hover .small,
+.template-libraries [data-library="builtin"] .tcards:not(:has(.template-card:hover)) .template-card:focus-visible .small {
+  opacity: 1;
+}
+.template-libraries [data-library="builtin"] .template-thumb img {
+  transform: scale(2);
+}
 .picker-trial h3 {
   font-size: var(--fs);
   font-weight: var(--fw-semibold);

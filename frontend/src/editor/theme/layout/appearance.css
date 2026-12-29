@@ -501,6 +501,66 @@ button.source-row {
 .template-card.blocked {
   cursor: default;
 }
+/* 弹窗上方独立滚动个人模板，底部给内置模板保留一行。 */
+.template-libraries {
+  flex: 1 0 240px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.template-libraries .tthumb {
+  width: 100%;
+}
+.template-libraries .tcards {
+  padding: 4px;
+  scrollbar-width: thin;
+}
+.template-libraries .grouphead {
+  flex: none;
+}
+.template-libraries [data-library="personal"] {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.template-libraries [data-library="personal"] .tcards {
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
+  gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.template-libraries [data-library="builtin"] {
+  position: relative;
+  margin-top: auto;
+  flex: none;
+}
+.template-libraries [data-library="builtin"] .tcards {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(80px, (100% - 30px) / 6, 112px);
+  gap: 6px;
+  overflow-x: auto;
+}
+.template-libraries [data-library="builtin"] .template-card {
+  padding: 5px;
+  gap: 3px;
+}
+.template-libraries [data-library="builtin"] .nm {
+  justify-content: center;
+  padding: 0;
+}
+/* 紧凑卡片共用标题行展示用途或不可用原因。 */
+.template-libraries [data-library="builtin"] .template-card .small {
+  position: absolute;
+  inset: 0 8px auto 9em;
+  display: block;
+  margin: 0;
+  text-align: end;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
 /* 右边的试看 */
 .picker-side {
   display: flex;

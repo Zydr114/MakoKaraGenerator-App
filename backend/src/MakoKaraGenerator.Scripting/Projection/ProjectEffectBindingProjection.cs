@@ -58,7 +58,8 @@ public static class ProjectEffectBindingProjection
             }
             var binding = ForExport(snapshot, node, export);
             if (binding is EffectBinding.Lines { Ids.IsEmpty: true } or EffectBinding.Tokens { Ids.IsEmpty: true }
-                || binding is EffectBinding.Node && !TextPresentationCatalog.For(snapshot).Rows.Any(row => row.Block.NodeId == node.Id.Value))
+                || binding is EffectBinding.Node && !TextBlockStyleSupport.HasNonTextOutput(export)
+                    && !TextPresentationCatalog.For(snapshot).Rows.Any(row => row.Block.NodeId == node.Id.Value))
                 continue;
             active.Add(effect with { Binding = binding });
         }

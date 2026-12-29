@@ -21,19 +21,19 @@ public static class TextBlockStyleSupport
     public static ProjectEffectBindingKind? EffectBindingKind(EffectExportDefinition export)
     {
         var kinds = Bindings(export);
-        bool node = kinds.Contains("node");
-        if (export.Outputs.Any(output => output.Target == "group"))
-            return node ? ProjectEffectBindingKind.Node : null;
-        if (!WritesText(export))
-        {
-            if (!export.Outputs.Any(output => output.Kind == "Overlay")) return null;
-            if (node) return ProjectEffectBindingKind.Node;
-        }
+        if (!WritesText(export) && !HasNonTextOutput(export)) return null;
+        // 旧控制器可能按 Binding.Node 识别所属组。节点本身已拥有直接字幕行，优先保持原来的绑定语义。
+        if (kinds.Contains("node")) return ProjectEffectBindingKind.Node;
+        if (export.Outputs.Any(output => output.Target == "group")) return null;
         if (kinds.Contains("lines")) return ProjectEffectBindingKind.Lines;
         if (kinds.Contains("tokens") && !export.Outputs.Any(output => output.Target == "line"))
             return ProjectEffectBindingKind.Tokens;
-        return node ? ProjectEffectBindingKind.Node : null;
+        return null;
     }
+
+    /// <summary>组和画布输出即使没有可寻址文字也可执行，由脚本按可见性决定是否输出。</summary>
+    public static bool HasNonTextOutput(EffectExportDefinition export)
+        => export.Outputs.Any(output => output.Target == "group" || output.Kind == "Overlay");
 
     /// <summary>文字写入和读取展示行的图元需要真实排版。单纯组输出继续走组绘制路径。</summary>
     public static bool RequiresTextLines(EffectExportDefinition export)

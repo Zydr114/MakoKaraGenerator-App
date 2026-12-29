@@ -10,11 +10,22 @@ namespace MakoKaraGenerator.Scripting.Tests;
 
 public sealed class TextPresentationProjectionTests
 {
-    private static ProjectSnapshot Example(string binding = "lines", bool enabled = true)
+    private static ProjectSnapshot Example(string binding = "lines", bool enabled = true, string? companion = null)
     {
         var files = V2PackageTestHelper.Files();
         var manifest = V2PackageTestHelper.Manifest(files);
-        manifest["exports"]![0]!["bindingKinds"] = new JsonArray(binding);
+        var export = manifest["exports"]![0]!;
+        export["bindingKinds"] = new JsonArray(binding);
+        if (companion is not null)
+        {
+            export["bindingKinds"]!.AsArray().Add("node");
+            if (companion == "group") manifest["requires"]!.AsArray().Add("group.affine");
+            export["outputs"]!.AsArray().Add(new JsonObject
+            {
+                ["id"] = "node-output", ["kind"] = companion == "group" ? "VisualTransform" : "Overlay",
+                ["target"] = companion, ["requires"] = new JsonArray(), ["dependsOn"] = new JsonArray(),
+            });
+        }
         var package = EffectPackageContents.CreateSupported(V2PackageTestHelper.Bytes(manifest), V2PackageTestHelper.Inputs(files));
         var line = LyricLine.Create("song", "L", new(0, 3_000_000), TimingStatus.Edited,
             [LyricToken.Create("word", "L", new(0, 3_000_000), TimingStatus.Edited)]);
@@ -137,6 +148,27 @@ public sealed class TextPresentationProjectionTests
         var effect = Assert.Single(effects);
         Assert.Equal(binding, effect.BindingKind);
         Assert.Equal(TextPresentationCatalog.For(snapshot).Rows.Select(row => row.Line.Id), effect.LineIds);
+    }
+
+    [Theory]
+    [InlineData("canvas")]
+    [InlineData("group")]
+    public async Task MixedNodeOutputsKeepNodeIdentityAcrossContentChanges(string companion)
+    {
+        var snapshot = Example(companion: companion);
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var compiled = await CompiledProjectEffects.CompileAsync(snapshot, compiler);
+        Assert.True(compiled.Succeeded);
+        var factory = compiled.CreateFactory(() => new Geometry());
+        var empty = Example(enabled: false, companion: companion);
+        foreach (var source in new[] { snapshot, empty, snapshot })
+        {
+            await using var session = await factory.CreateAsync(source);
+            var effect = Assert.Single(Assert.IsAssignableFrom<IEvaluatedFrameInspectionSource>(session).DescribeEffects());
+            Assert.Equal("node", effect.BindingKind);
+            Assert.Equal(ReferenceEquals(source, empty) ? 0 : 2, effect.LineIds.Length);
+            Assert.DoesNotContain("song", effect.LineIds);
+        }
     }
 
     private sealed class Geometry : ILineGeometryProvider

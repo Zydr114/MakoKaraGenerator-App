@@ -99,6 +99,20 @@ public sealed class TextBlockStyleTests
         return EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
     }
 
+    [Fact]
+    public void 同时允许多个绑定类别时保留原节点且投影真实文字()
+    {
+        var files = EffectPackageFixture.Files();
+        var manifest = EffectPackageFixture.Manifest(files);
+        var declaration = manifest["exports"]![0]!;
+        declaration["bindingKinds"] = new JsonArray("tokens", "lines", "node");
+        var package = EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
+        var export = EffectPackageDefinition.Read(package).GetExport("scale");
+        Assert.Equal(ProjectEffectBindingKind.Node, TextBlockStyleSupport.EffectBindingKind(export));
+        Assert.True(TextBlockStyleSupport.RequiresTextLines(export));
+        Assert.False(TextBlockStyleSupport.HasNonTextOutput(export));
+    }
+
     [Theory]
     [InlineData("lines", ProjectEffectBindingKind.Lines, TemplateEffectTarget.Application, StyleTemplateKind.Composite)]
     [InlineData("lines", ProjectEffectBindingKind.Lines, TemplateEffectTarget.Line, StyleTemplateKind.Line)]

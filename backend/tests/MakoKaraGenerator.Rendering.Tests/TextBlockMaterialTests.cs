@@ -10,10 +10,10 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 public sealed class TextBlockMaterialTests
 {
-    private static Project ProjectWithMaterials(bool background = false)
+    private static Project ProjectWithMaterials(bool background = false, EffectPackageContents? materialPackage = null)
     {
         // 由参数选择纯红或纯绿。作者 shader 和白色基础外观有意不同，避免仅画几何种子也通过。
-        var package = MixedEffectPackageFixture.Contents(pure: true, background: background, backgroundColor: background,
+        var package = materialPackage ?? MixedEffectPackageFixture.Contents(pure: true, background: background, backgroundColor: background,
             fallback: new JsonObject { ["kind"] = "solid", ["color"] = "#FFFFFFFF" },
             shaderSource: background ? null : """
                 uniform float amount;
@@ -143,6 +143,51 @@ public sealed class TextBlockMaterialTests
         Assert.True(Count(image, 1, top: false) > 300);
         Assert.True(Count(image, 2, top: false) > 80);
         Assert.True(Count(image, 0, top: false) > 80);
+    }
+
+    [Theory]
+    [InlineData("line", 2)]
+    [InlineData("token", 0)]
+    public async Task 混排材质以声明空间计算局部坐标并读取真实单元字号(string space, int channel)
+    {
+        // 行空间的 localUV 与 lineUV 相同（红），逐单元空间在每个字起点重置（蓝）。
+        // 同一行中小字号的片段另画成绿色，用以排除沿用整行字号的错误。
+        var package = MixedEffectPackageFixture.Contents(pure: true,
+            fallback: new JsonObject { ["kind"] = "solid", ["color"] = "#FFFFFFFF" },
+            manifestChange: manifest =>
+            {
+                manifest["requires"] = new JsonArray("shader.stdlib.v1", "material.localUV");
+                manifest["exports"]!.AsArray().RemoveAt(1);
+            },
+            graphChange: graph =>
+            {
+                graph["bounds"]!["space"] = space;
+                graph["inputs"]![0]!["space"] = space;
+            },
+            shaderSource: """
+                uniform float amount;
+                uniform shader original;
+                half4 main(float2 p) {
+                    half a = original.eval(p).a;
+                    if (mako.fontSize < 54.0 + amount) return half4(0, a, 0, a);
+                    return abs(mako.localUV.x - mako.lineUV.x) < 0.0001 ? half4(a, 0, 0, a) : half4(0, 0, a, a);
+                }
+                """);
+        var project = ProjectWithMaterials(materialPackage: package);
+        var snapshot = ProjectSnapshot.FromProject(project);
+        var compiled = await SourceMaterialRuntimeTests.Compile(project);
+        Assert.True(compiled.Succeeded);
+        var source = Assert.Single(compiled.Packages);
+        await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
+        var frame = await session.PrepareAsync(500_000, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
+        using var native = CompiledPackageGraphExports.Compile(source.Definition);
+        using var resources = SourceMaterialRuntimeTests.Resources(native, source);
+        using var pipeline = new SkiaRenderPipeline(null, null, null, resources);
+        using var image = pipeline.Render(RenderRequest.At(snapshot, 500_000) with { TransparentBackground = true, PreparedFrame = frame });
+        Assert.Empty(image.MaterialDiagnostics);
+        Assert.True(Count(image, channel, top: true) > 150);
+        Assert.Equal(0, Count(image, 1, top: true));
+        Assert.True(Count(image, 1, top: false) > 80);
     }
 
     [Fact]

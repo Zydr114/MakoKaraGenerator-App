@@ -239,3 +239,26 @@
 .lead-in-list-meta {
   font-size: var(--fs-xs);
 }
+
+.arrangement-lists .assign-default {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.arrangement-lists .list-empty strong {
+  color: var(--on-surface);
+  font-weight: var(--fw-semibold);
+}
+.lead-in-example i {
+  border-radius: var(--radius-mark);
+  background: var(--primary);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lead-in-example i { animation: lead-in-light 3s infinite; }
+  .lead-in-example i:nth-child(2) { animation-delay: .5s; }
+  .lead-in-example i:nth-child(3) { animation-delay: 1s; }
+  .lead-in-example i:nth-child(4) { animation-delay: 1.5s; }
+}
+@keyframes lead-in-light {
+  0%, 45% { opacity: .3; }
+  50%, 95% { opacity: 1; }
+}

@@ -1,4 +1,4 @@
-// 编排页左栏（界面改版稿件 #orchestration）：上面是画面结构树，下面是歌词分配（来源、默认容器，片段或前奏列表）。
+// 编排页左栏（界面改版稿件 #orchestration）：上面是画面结构树，下面是歌词片段与前奏提示。
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, OrchestrationNode } from '../../protocol';
@@ -376,31 +376,47 @@ export function AssignmentSection(props: {
   const hasClips = selectedClipIds.length > 0;
   const onClear = selection?.onClearLines ?? (() => store.clearLines());
 
-  const hint = !model
-    ? undefined
-    : !program
-      ? NO_PROGRAM
-      : blocked
-        ? blocked
-        : options.length < 2
-          ? '只有一个歌词容器。可用“快速布局…”调整。'
-          : slotDefaultBlocked
-            ? `没有单独分配的歌词放在默认容器里。${SLOT_DEFAULT_NEEDS_KARAOKE}`
-            : '没有单独分配的歌词放在默认容器里。';
+  const picture = !!selection;
+  const showClips = panel === 'clips';
+  const remaining = model && program && (picture || showClips) ? unassignedCount(program, props.lines) : 0;
+  const containerHelp = '没有加入片段的歌词显示在默认容器里。';
+  const pictureHint = blocked ?? (options.length < 2
+    ? '只有一个歌词容器。可用“快速布局…”调整。'
+    : '没有单独分配的歌词放在默认容器里。' + (slotDefaultBlocked ? SLOT_DEFAULT_NEEDS_KARAOKE : ''));
+  const hint = !model ? undefined : !program ? NO_PROGRAM : picture ? pictureHint
+    : showClips && slotDefaultBlocked ? SLOT_DEFAULT_NEEDS_KARAOKE : undefined;
+
+  const range = props.range && (
+    <div className="assign-range">
+      <Tag tone="accent">{selectedClipIds.length > 1 ? `${selectedClipIds.length} 个片段 · ` : hasClips ? '片段范围 · ' : view.selectedLeadInId ? '前奏目标 · ' : '已选'}
+        {props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>
+      {!hasClips && (picture ? view.lineFocus : !view.selectedLeadInId) && (
+        <Button variant="text" size="sm" isDisabled={!!clipActions.block || clipActions.busy} onPress={clipActions.onNew}>
+          {picture ? '为这几句新建片段' : '将选中歌词创建为片段'}
+        </Button>
+      )}
+      <span className="spacer" />
+      {!picture && hasClips && <IconButton size="sm" icon="add" label="新建片段"
+        isDisabled={!!clipActions.block || clipActions.busy} onPress={clipActions.onNew} />}
+      <IconButton icon="close" size="sm"
+        label={hasClips ? '取消选中片段' : view.selectedLeadInId ? '取消选中前奏' : '取消选中的句子'}
+        onPress={onClear} />
+    </div>
+  );
 
   return (
-    <section className="sect assign" aria-label="歌词分配">
+    <section className={picture ? 'sect assign' : 'sect assign arrangement-lists'} aria-label={picture ? '歌词分配' : '歌词片段与前奏提示'}>
       <header>
-        <h4>歌词分配</h4>
-        <span className="spacer" />
+        {picture && <><h4>歌词分配</h4><span className="spacer" /></>}
         <Segmented
-          label="歌词分配下面的列表"
+          label={picture ? '歌词分配下面的列表' : '编排列表'}
+          stretch={!picture}
           size="sm"
           value={panel}
           disabled={!program}
           options={[
-            { value: 'clips', label: program ? `片段 ${program.clips?.length ?? 0}` : '片段' },
-            { value: 'leadIns', label: program ? `前奏 ${props.leadIns.length}` : '前奏' },
+            { value: 'clips', label: (picture ? '片段' : '歌词片段') + (program ? ` ${props.clips.length}` : '') },
+            { value: 'leadIns', label: (picture ? '前奏' : '前奏提示') + (program ? ` ${props.leadIns.length}` : '') },
           ]}
           onChange={(next) => store.showPanel(next, !!selection)}
           className="assign-panels"
@@ -408,50 +424,51 @@ export function AssignmentSection(props: {
       </header>
       <div className="kv">
         <Select
-          label="来源"
+          label={picture ? '来源' : '歌词来源'}
           labelPlacement="side"
           size="sm"
           value={view.branchId}
           options={props.branches.map((b) => ({ value: b.id, label: b.name || b.id }))}
           onChange={selection?.onSelectBranch ?? (id => store.setBranch(id))}
         />
-        <Select
-          label="默认容器"
-          labelPlacement="side"
-          size="sm"
-          value={program?.defaultContainerId ?? ''}
-          options={
-            model && program
-              ? options.map((n) => ({ value: n.id, label: `${nodeName(model, n)} · ${roleText(model, n)}`, disabled: n.id !== program.defaultContainerId && !!defaultContainerBlock(program, n, primary) }))
-              : []
-          }
-          disabled={!props.canSetDefault || !program || !!view.busy || options.length < 2}
-          onChange={props.onDefaultContainer}
-        />
+        {(picture || (showClips && program)) && (
+          !picture && options.length === 1 && model && current ? (
+            <div className="assign-default" title={containerHelp}>
+              <span>默认容器</span>
+              <span>{nodeName(model, current)} · {roleText(model, current)}</span>
+            </div>
+          ) : (
+            <div title={picture ? undefined : containerHelp}>
+              <Select
+                label="默认容器"
+                {...(!picture && { title: containerHelp })}
+                labelPlacement="side"
+                size="sm"
+                value={program?.defaultContainerId ?? ''}
+                options={
+                  model && program
+                    ? options.map((n) => ({ value: n.id, label: `${nodeName(model, n)} · ${roleText(model, n)}`, disabled: n.id !== program.defaultContainerId && !!defaultContainerBlock(program, n, primary) }))
+                    : []
+                }
+                disabled={!props.canSetDefault || !program || !!view.busy || options.length < 2}
+                onChange={props.onDefaultContainer}
+              />
+            </div>
+          )
+        )}
       </div>
-      {model && program && (
+      {!picture && remaining > 0 && <p className="assign-meta">
+        <span className="assign-unassigned">{remaining} 句使用默认布局</span>
+      </p>}
+      {picture && model && program && (
         <p className="assign-meta">
           <span className="assign-layout">{currentLayoutText(model, program)}</span>
-          <span className="assign-unassigned">未单独分配 {unassignedCount(program, props.lines)} 句</span>
+          <span className="assign-unassigned">未单独分配 {remaining} 句</span>
         </p>
       )}
       {hint && <Note className="assign-hint">{hint}</Note>}
-      {view.rangeWarning && <Note className="assign-hint">{view.rangeWarning}</Note>}
-      {props.range && (
-        <div className="assign-range">
-          <Tag tone="accent">{selectedClipIds.length > 1 ? `${selectedClipIds.length} 个片段 · ` : hasClips ? '片段范围 · ' : view.selectedLeadInId ? '前奏目标 · ' : '已选'}
-            {props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>
-          {!hasClips && (!selection || view.lineFocus) && (
-            <Button variant="text" size="sm" isDisabled={!!clipActions.block || clipActions.busy} onPress={clipActions.onNew}>
-              为这几句新建片段
-            </Button>
-          )}
-          <span className="spacer" />
-          <IconButton icon="close" size="sm"
-            label={hasClips ? '取消选中片段' : view.selectedLeadInId ? '取消选中前奏' : '取消选中的句子'}
-            onPress={onClear} />
-        </div>
-      )}
+      {(picture || showClips) && view.rangeWarning && <Note className="assign-hint">{view.rangeWarning}</Note>}
+      {(picture || (!showClips && view.selectedLeadInId)) && range}
       {model && program && panel === 'clips' && (
         <ClipList
           model={model}
@@ -460,7 +477,8 @@ export function AssignmentSection(props: {
           colors={props.colors}
           applications={props.applications}
           selectedIds={selectedClipIds}
-          multiple={!!selection}
+          multiple={picture}
+          range={picture || view.selectedLeadInId ? null : range}
           actions={clipActions}
           onSelect={ids => {
             if (selection) {
@@ -470,7 +488,7 @@ export function AssignmentSection(props: {
           }}
         />
       )}
-      {model && program && panel === 'leadIns' && <LeadInList leadIns={props.leadIns} lines={props.lines} selectedId={view.selectedLeadInId} styleFocused={!!view.leadInStyleFocus} actions={props.leadInActions} onSelect={selection?.onSelectLeadIn ?? (id => store.selectLeadIn(id))} />}
+      {model && program && panel === 'leadIns' && <LeadInList picture={picture} leadIns={props.leadIns} lines={props.lines} selectedId={view.selectedLeadInId} styleFocused={!!view.leadInStyleFocus} actions={props.leadInActions} onSelect={selection?.onSelectLeadIn ?? (id => store.selectLeadIn(id))} />}
     </section>
   );
 }
@@ -484,6 +502,7 @@ function ClipList(props: {
   applications: ApplicationIndex | undefined;
   selectedIds: readonly string[];
   multiple: boolean;
+  range: ReactNode;
   actions: ClipActions;
   onSelect: (ids: string[]) => void;
 }) {
@@ -491,11 +510,14 @@ function ClipList(props: {
   const items = props.clips.map((clip, i) => ({ id: clip.id, clip, name: clipName(clip, i + 1) }));
   return (
     <div className="assign-list clip-list">
-      <div className="assign-tools">
-        <Button variant="text" size="sm" icon="add" isDisabled={!!actions.block || actions.busy} onPress={actions.onNew}>
-          新建片段
-        </Button>
-      </div>
+      {props.range}
+      {!props.range && (
+        <div className="assign-tools">
+          <Button variant="text" size="sm" icon="add" isDisabled={!!actions.block || actions.busy} onPress={actions.onNew}>
+            新建片段
+          </Button>
+        </div>
+      )}
       {actions.block && <Note>{actions.block}</Note>}
       <List
         label="片段列表"
@@ -504,7 +526,12 @@ function ClipList(props: {
         selectionMode={props.multiple ? 'multiple' : 'single'}
         selectedKeys={props.selectedIds}
         onSelectionChange={keys => props.onSelect(Array.from(keys, String))}
-        emptyText="这个来源还没有片段。在时间轴上选几句，点“为这几句新建片段”，或给这几句套快速布局。"
+        emptyText={props.multiple ? '这个来源还没有片段。在时间轴上选几句，点“为这几句新建片段”，或给这几句套快速布局。' : (
+          <>
+            <strong>还没有歌词片段</strong>
+            在时间轴上选连续几句创建片段，就能为这几句单独设置布局和外观，比如让副歌换个位置。
+          </>
+        )}
       >
         {({ clip, name }) => {
           const range = lineRange(props.lines, clip.lineIds);

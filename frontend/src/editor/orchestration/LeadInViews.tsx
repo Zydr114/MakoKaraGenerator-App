@@ -81,6 +81,7 @@ function targetOptions(lines: readonly EditorLine[], program: OrchestrationProgr
 }
 
 export function LeadInList(props: {
+  picture: boolean;
   leadIns: readonly OrchestrationLeadIn[];
   lines: readonly EditorLine[];
   selectedId: string | undefined;
@@ -90,17 +91,21 @@ export function LeadInList(props: {
 }) {
   const { actions } = props;
   const unavailable = actions.createBlock ?? actions.generationBlock;
+  const add = (
+    <Button variant="text" size="sm" icon="add" aria-label="添加前奏" isDisabled={actions.busy || !!actions.createBlock} onPress={() => actions.onAdd()}>
+      {props.picture ? '添加前奏' : '添加'}
+    </Button>
+  );
   return (
     <div className="assign-list lead-in-list">
       <div className="assign-tools">
-        <Button variant="text" size="sm" icon="add" isDisabled={actions.busy || !!actions.createBlock} onPress={() => actions.onAdd()}>
-          添加前奏
-        </Button>
-        <Button variant="text" size="sm" icon="wand_stars" isDisabled={actions.busy || !!actions.generationBlock} onPress={actions.onGenerate}>
+        {props.picture && add}
+        <Button variant={props.picture ? 'text' : 'tonal'} size="sm" icon="wand_stars" isDisabled={actions.busy || !!actions.generationBlock} onPress={actions.onGenerate}>
           自动生成…
         </Button>
-        <Button variant={props.styleFocused ? 'tonal' : 'text'} size="sm" icon="tune" onPress={actions.onShowStyle}>
-          默认前奏样式
+        {!props.picture && add}
+        <Button variant={props.styleFocused ? 'tonal' : 'text'} size="sm" icon="tune" aria-label="默认前奏样式" onPress={actions.onShowStyle}>
+          {props.picture ? '默认前奏样式' : '默认样式'}
         </Button>
       </div>
       {unavailable && <Note>{unavailable}</Note>}
@@ -114,7 +119,15 @@ export function LeadInList(props: {
           if (key !== undefined && key !== props.selectedId) props.onSelect(String(key));
         }}
         rowClassName={(leadIn) => (leadIn.enabled ? undefined : 'is-off')}
-        emptyText="暂无前奏。可以为一句歌词添加前奏，或按开头和长间奏自动生成。"
+        emptyText={props.picture ? '暂无前奏。可以为一句歌词添加前奏，或按开头和长间奏自动生成。' : (
+          <>
+            <strong>
+              <span className="lead-in-example" aria-hidden><i /><i /><i /><i /></span>
+              起唱前的倒计时提示
+            </strong>
+            在开头和长间奏后自动提示起唱，也可以为某一句单独添加音量柱、圆点或星标。
+          </>
+        )}
       >
         {(leadIn) => (
           <span className="clip lead-in" data-lead-in-id={leadIn.id}>

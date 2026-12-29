@@ -399,7 +399,7 @@ export class OrchestrationStore {
     const clip = this.state.model?.programByBranch.get(this.state.branchId)?.clips?.find((c) => c.id === clipId);
     if (!clip) return;
     const ids = lineRange(this.session.linesOf(this.state.branchId), clip.lineIds)?.lineIds;
-    this.patch({ ...NO_FOCUS, selectedClipId: clip.id, selectedId: clip.containerId, lineIds: ids, rangeWarning: undefined, lineAnchor: ids?.[0] });
+    this.patch({ ...NO_FOCUS, panel: 'clips', selectedClipId: clip.id, selectedId: clip.containerId, lineIds: ids, rangeWarning: undefined, lineAnchor: ids?.[0] });
   }
 
   /** 片段高亮只说明布局范围。用户明确选择片段内歌词后，才把这些句子带到歌词和外观页。 */

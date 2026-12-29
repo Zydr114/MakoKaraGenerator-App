@@ -1327,13 +1327,13 @@ describe('前奏与句子（G23、G24）', () => {
     store.clickLine('l1', false);
     expect(store.state).toMatchObject({ lineIds: ['l1'], lineFocus: true });
     store.selectLeadIn('lead-in/a');
-    expect(store.state).toMatchObject({ selectedLeadInId: 'lead-in/a', selectedId: 'node/double', lineIds: ['l2'], lineAnchor: 'l2' });
+    expect(store.state).toMatchObject({ panel: 'leadIns', selectedLeadInId: 'lead-in/a', selectedId: 'node/double', lineIds: ['l2'], lineAnchor: 'l2' });
     expect(store.state.lineFocus).toBeUndefined();
     store.selectLines(['l1', 'l2'], false);
     expect(store.state).toMatchObject({ lineIds: ['l1', 'l2'], lineFocus: true });
     expect(store.state.selectedLeadInId).toBeUndefined();
     store.selectClip('clip/a');
-    expect(store.state).toMatchObject({ selectedClipId: 'clip/a', lineIds: ['l4'] });
+    expect(store.state).toMatchObject({ panel: 'clips', selectedClipId: 'clip/a', lineIds: ['l4'] });
     expect(store.state.lineFocus).toBeUndefined();
     store.clickLine('l4', false);
     store.select('node/s2');
@@ -1673,7 +1673,7 @@ describe('片段成员：调整句子、拆分与合并（§15）', () => {
     expect(await store.setClipMembers('primary', 'clip/a', ['l4'])).toEqual({ result: 'applied' });
     expect(commands.at(-1)).toEqual({ type: 'orchestration.setClipMembers', branchId: 'primary', clipId: 'clip/a', lineIds: ['l4'] });
     await tick();
-    expect(store.state).toMatchObject({ selectedClipId: 'clip/a', lineIds: ['l4'] });
+    expect(store.state).toMatchObject({ panel: 'clips', selectedClipId: 'clip/a', lineIds: ['l4'] });
 
     control.clips = [
       { id: 'clip/a', lineIds: ['l1'], containerId: 'node/double' },

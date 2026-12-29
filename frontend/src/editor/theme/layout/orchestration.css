@@ -463,3 +463,77 @@
   gap: 8px;
   align-items: center;
 }
+
+/* 编排列表固定页签与操作栏。短窗口仍给结构树和列表各留出一行。 */
+.orch-left .sect.arrangement-lists {
+  container: arrangement / inline-size;
+  max-height: max(55%, min(280px, 100% - 165px));
+  overflow: auto;
+}
+.arrangement-lists > header {
+  padding-inline: 8px;
+}
+.arrangement-lists .assign-panels {
+  width: 100%;
+}
+.arrangement-lists .assign-default {
+  display: grid;
+  grid-template-columns: var(--label-w) minmax(0, 1fr);
+  gap: 8px;
+}
+.arrangement-lists .assign-default span:last-child {
+  padding-inline-start: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arrangement-lists .assign-list {
+  flex: 1 1 auto;
+  min-height: calc(var(--control-sm) + 56px);
+}
+.arrangement-lists .assign-list:has(> .note) { flex: none; }
+.arrangement-lists .assign-list .list {
+  flex: 1 1 auto;
+  min-height: 46px;
+  overflow: hidden auto;
+}
+.arrangement-lists .assign-tools {
+  align-items: center;
+  padding: 4px 6px;
+}
+.arrangement-lists .lead-in-list .assign-tools {
+  justify-content: space-between;
+}
+.arrangement-lists .assign-range {
+  padding: 4px 6px 4px 10px;
+}
+.arrangement-lists .list-empty strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 3px;
+}
+.lead-in-example {
+  display: inline-flex;
+  align-items: end;
+  height: 1em;
+  gap: 2px;
+}
+.lead-in-example i {
+  width: 3px;
+  height: 40%;
+}
+.lead-in-example i:nth-child(2) { height: 60%; }
+.lead-in-example i:nth-child(3) { height: 80%; }
+.lead-in-example i:nth-child(4) { height: 100%; }
+
+@container arrangement (width < 300px) {
+  .arrangement-lists .seg.sm .seg-btn,
+  .arrangement-lists .assign-tools .btn.sm,
+  .arrangement-lists .assign-range .btn.sm.text { padding-inline: 4px; gap: 3px; }
+  .arrangement-lists .assign-tools .btn[aria-label="默认前奏样式"] .ic { display: none; }
+}
+@container arrangement (width < 260px) {
+  .arrangement-lists .assign-panels .ic,
+  .arrangement-lists .assign-tools .btn.tonal .ic { display: none; }
+}

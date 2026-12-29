@@ -144,7 +144,7 @@ export function LinesSummary(props: {
             安排这几句…
           </Button>
           <Button variant="text" size="sm" icon="add" isDisabled={!!clipBlock || props.clip.busy} onPress={props.clip.onNew}>
-            为这几句新建片段
+            {props.embedded ? '为这几句新建片段' : '将选中歌词创建为片段'}
           </Button>
         </div>
         {!range.contiguous && <Note>选中的句子不连续。打开后可选择连续段。</Note>}

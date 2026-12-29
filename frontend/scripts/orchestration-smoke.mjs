@@ -126,7 +126,6 @@ const PRELUDE = `
   // 左栏下部的歌词分配
   const assign = (label) => selectText(label, '.assign');
   const hint = () => document.querySelector('.assign-hint')?.textContent ?? '';
-  const layoutTag = () => document.querySelector('.assign-layout')?.textContent ?? '';
   const sectionLayouts = () => [...document.querySelectorAll('.structure-tree .sec-layout')].map((e) => e.textContent);
   const unassigned = () => document.querySelector('.assign-unassigned')?.textContent ?? '';
   const rangeTag = () => document.querySelector('.assign-range .tag')?.textContent ?? '';
@@ -334,10 +333,9 @@ try {
   // 4. 歌词分配与入口
   const bar = await page.eval(
     js(`return {
-      source: assign('来源'),
-      container: assign('默认容器'),
-      containerDisabled: !selectEnabled('默认容器', '.assign'),
-      hint: hint(),
+      source: assign('歌词来源'),
+      container: document.querySelector('.assign-default span:last-child')?.textContent,
+      staticContainer: !document.querySelector('.assign-layout') && document.querySelector('.assign-default')?.title.includes('默认容器'),
       panels: panels(),
       unassigned: unassigned(),
       canvasHeight: document.querySelector('.timeline-canvas').getBoundingClientRect().height,
@@ -347,7 +345,7 @@ try {
       lyricsCurrent: !!document.querySelector('.timeline-current[data-track-id^="branch:"]'),
       referenceRows: document.querySelectorAll('.timeline-branch-row').length,
       layout: enabled('快速布局…'),
-      layoutText: [layoutTag(), ...sectionLayouts()],
+      layoutText: sectionLayouts(),
       layoutMode: segEnabled('画布模式', '布局参考'),
       empty: document.querySelector('.clip-list .list-empty')?.textContent ?? '',
       add: enabled('新建片段', '.clip-list'),
@@ -355,10 +353,10 @@ try {
   );
   const [clipPanel, leadInPanel] = bar.panels;
   check(bar.source === tree.sections[0].title && bar.container === '常规 · 自动布局', `歌词分配：来源是主歌词，默认容器是它的常规容器（${bar.source} → ${bar.container}）`);
-  check(bar.containerDisabled && bar.hint.includes('只有一个歌词容器'), `只有一个容器时默认容器不能改，并写明原因（${bar.hint}）`);
-  check(leadInPanel?.text === '前奏 0' && leadInPanel.enabled && bar.layoutMode && bar.layout, `“快速布局…”“布局参考”模式和“${leadInPanel?.text}”列表可用`);
+  check(bar.staticContainer, '只有一个容器时显示静态默认容器与悬停说明，不重复布局标题');
+  check(leadInPanel?.text === '前奏提示 0' && leadInPanel.enabled && bar.layoutMode && bar.layout, `“快速布局…”“布局参考”模式和“${leadInPanel?.text}”列表可用`);
   check(
-    clipPanel?.text === '片段 0' && clipPanel.checked && bar.unassigned === '未单独分配 4 句',
+    clipPanel?.text === '歌词片段 0' && clipPanel.checked && bar.unassigned === '4 句使用默认布局',
     `歌词分配显示“${bar.unassigned}”，下面是“${clipPanel?.text}”列表`,
   );
   check(
@@ -373,8 +371,8 @@ try {
     })`);
     check(view.lyricsCurrent && view.height === bar.canvasHeight, `${label}仍以主歌词为当前轨，画布保持 ${bar.canvasHeight}px（实测 ${view.height}px）`);
   };
-  check(bar.empty.includes('还没有片段') && bar.add, `片段列表写明还没有片段（${bar.empty}）；“新建片段”可用`);
-  check(bar.layoutText.join('、') === '布局：自动布局、布局：自动布局', `歌词分配和结构树的来源标题都显示当前布局（${bar.layoutText.join('、')}）`);
+  check(bar.empty.includes('还没有歌词片段') && bar.add, `片段列表写明还没有歌词片段（${bar.empty}）；“新建片段”可用`);
+  check(bar.layoutText.join('、') === '布局：自动布局', `结构树的来源标题显示当前布局（${bar.layoutText.join('、')}）`);
 
   // 5. 编排页的成片预览
   const hash = async (scope, rev = '0') => {
@@ -430,7 +428,7 @@ try {
     });
   }
   await page.waitFor(js(`return rangeTag().includes('2 句（不连续）');`), '框选第 1、3 句', 10_000);
-  await ui.click(page, 'button', '为这几句新建片段', { scope: '.assign-range' });
+  await ui.click(page, 'button', '将选中歌词创建为片段', { scope: '.assign-range' });
   await ui.waitDialog(page, '新建片段 · 主歌词');
   const clipProtected = await page.eval(js(`return !enabled('创建片段', '@dialog') && fieldValue('起句', '@dialog') === '' && fieldValue('止句', '@dialog') === '';`));
   check(clipProtected, '新建片段不自动填入中间未选的第 2 句');
@@ -566,13 +564,13 @@ try {
   await ui.clickInDialog(page, '套用到主歌词（4 句）');
   await page.waitFor(js(`return Number(revision()) === ${layoutStart + 1} && !dlg() && rows().length === 5;`), '套用双行居中', 15_000);
   await page.waitFor(js(`return rows().find((r) => r.selected)?.name === '双行居中';`), '选中新的默认容器', 10_000);
-  const applied = await page.eval(js(`return { rows: rows(), layout: [layoutTag(), ...sectionLayouts()], containerDisabled: !selectEnabled('默认容器', '.assign'), hint: hint(), toast: toast() };`));
+  const applied = await page.eval(js(`return { rows: rows(), layout: sectionLayouts(), containerDisabled: !selectEnabled('默认容器', '.assign'), hint: hint(), toast: toast() };`));
   const created = applied.rows.find((r) => r.name === '双行居中');
   check(
     !!created && created.role === '轮换·2' && created.isDefault && created.selected && applied.rows.filter((r) => r.name.startsWith('槽位 ')).length === 2 && !applied.rows.find((r) => r.name === '常规')?.isDefault,
     `套用双行居中：一条历史；结构树多出“双行居中”（轮换·2）和 2 个槽位，成为默认并被选中（${applied.rows.map((r) => r.name).join('、')}）；提示“${applied.toast}”`,
   );
-  check(applied.layout.join('、') === '布局：双行居中、布局：双行居中', `歌词分配和来源标题显示“布局：双行居中”（${applied.layout.join('、')}）`);
+  check(applied.layout.join('、') === '布局：双行居中', `来源标题显示“布局：双行居中”（${applied.layout.join('、')}）`);
   check(!applied.containerDisabled && !applied.hint.includes('R6'), `有两个容器后默认容器下拉框可用，不再写 R6（${applied.hint}）`);
   const frameAfterLayout = await hash('.orchestration', String(layoutStart + 1));
   check(frameAfterLayout !== frameBeforeLayout, `成片预览在同一时刻变化（${frameBeforeLayout} → ${frameAfterLayout}）`);
@@ -595,7 +593,7 @@ try {
   await ui.choose(page, '默认容器', '常规 · 自动布局', { scope: '.assign' });
   await page.waitFor(js(`return Number(revision()) === ${layoutStart + 2} && rows().find((r) => r.name === '常规')?.isDefault;`), '默认容器改为常规', 10_000);
   const regularFrame = await hash('.orchestration', String(layoutStart + 2));
-  const switched = await page.eval(js(`return [layoutTag(), ...sectionLayouts()];`));
+  const switched = await page.eval(js(`return sectionLayouts();`));
   await undo(page);
   await page.waitFor(js(`return Number(revision()) === ${layoutStart + 3} && rows().find((r) => r.name === '双行居中')?.isDefault;`), '撤销改默认容器', 10_000);
   const restoredFrame = await hash('.orchestration', String(layoutStart + 3));
@@ -617,10 +615,10 @@ try {
 
   await undo(page);
   await page.waitFor(js(`return Number(revision()) === ${layoutStart + 4} && rows().length === 2;`), '撤销快速布局', 10_000);
-  const undone = await page.eval(js(`return { rows: rows(), layout: [layoutTag(), ...sectionLayouts()] };`));
+  const undone = await page.eval(js(`return { rows: rows(), layout: sectionLayouts() };`));
   const frameAfterUndo = await hash('.orchestration', String(layoutStart + 4));
   check(
-    undone.rows.find((r) => r.name === '常规')?.isDefault && undone.layout.join('、') === '布局：自动布局、布局：自动布局' && frameAfterUndo === frameBeforeLayout,
+    undone.rows.find((r) => r.name === '常规')?.isDefault && undone.layout.join('、') === '布局：自动布局' && frameAfterUndo === frameBeforeLayout,
     `Ctrl+Z 撤销：结构回到“常规”为默认，布局回到自动布局，帧与套用前相同（${frameAfterUndo}）`,
   );
 
@@ -652,7 +650,7 @@ try {
   await page.waitFor(js(`return path() === '主歌词 / 片段 / 歌词段布局' && clipRows().length > 0;`), '选中新片段', 10_000);
   const ranged = await page.eval(
     js(`return {
-      rows: rows(), clips: clipRows(), panel: panels()[0]?.text, unassigned: unassigned(), layout: layoutTag(),
+      rows: rows(), clips: clipRows(), panel: panels()[0]?.text, unassigned: unassigned(), layout: sectionLayouts()[0],
       titles: groupTitles(), range: value('范围'), container: selectText('目标容器') ?? '',
       name: fieldValue('名称'), remove: enabled('删除片段', '.orch-insp'), pending: (insp()?.textContent ?? '').includes('G19-B'),
     };`),
@@ -668,7 +666,7 @@ try {
     !!selectedClip && selectedClip.text === '歌词段布局 第 2～3 句 → 单行居中' && keptClips.length > 0 && keptClips.every((c) => c.name === '保留原布局的歌词段' && c.target === '→ 常规'),
     `片段列表：选中“${selectedClip?.text}”，另有 ${keptClips.length} 个留在常规容器、标“保留原调度”的片段（${ranged.clips.map((c) => c.text).join('；')}）`,
   );
-  check(ranged.panel === `片段 ${ranged.clips.length}` && ranged.unassigned === '未单独分配 0 句', `歌词分配：“${ranged.panel}”，“${ranged.unassigned}”`);
+  check(ranged.panel === `歌词片段 ${ranged.clips.length}` && ranged.unassigned === '', `歌词分配：“${ranged.panel}”，“${ranged.unassigned}”`);
   check(
     ranged.titles.join('、') === '片段、句子、目标容器' && ranged.range === '第 2～3 句（2 句）' && ranged.container.startsWith('单行居中') && ranged.name === '歌词段布局' && ranged.remove && !ranged.pending,
     `属性区显示片段：名称“${ranged.name}”，${ranged.titles.join('、')}，范围 ${ranged.range}，目标 ${ranged.container}；改名、改目标容器、删除可用（G19-B）`,
@@ -681,6 +679,8 @@ try {
   await clickClip(page, keptClips.at(-1).id);
   await page.waitFor(js(`return path() === '主歌词 / 片段 / 保留原布局的歌词段';`), '选中保留的片段');
   const keptView = await page.eval(js(`return { titles: groupTitles(), tree: rows().find((r) => r.selected)?.name, tag: rangeTag(), original: value('原段'), isDefault: value('默认段') };`));
+  await ui.click(page, 'button', '前奏提示 0', { scope: '.assign-panels' });
+  check(await page.eval(`!!document.querySelector('.lead-in-list') && !document.querySelector('.assign-range, .assign-default, .assign-meta, .assign .kv > div:nth-child(2)')`), '前奏页签不显示片段范围、默认容器和布局统计');
   await clickTimeline(page, 4.5, 'clips');
   await page.waitFor(js(`return path() === '主歌词 / 片段 / 歌词段布局' && clipRows().find((c) => c.selected)?.id === ${JSON.stringify(selectedClip?.id)};`), '点片段轨选中片段');
   await checkTimeline('单击片段参考轨后');
@@ -743,19 +743,19 @@ try {
   rev++;
   await page.waitFor(atRevision(`!clipRows().some((c) => c.id === '${clipId}')`), '删除片段', 10_000);
   const deleted = await page.eval(
-    js(`return { tree: rows().find(r => r.selected)?.name, unassigned: unassigned(), path: path(), tag: rangeTag(), snack: snack('已删除片段“副歌”，第 2～3 句回到默认容器'), newClip: enabled('为这几句新建片段', '.assign-range') };`),
+    js(`return { tree: rows().find(r => r.selected)?.name, unassigned: unassigned(), path: path(), tag: rangeTag(), snack: snack('已删除片段“副歌”，第 2～3 句回到默认容器'), newClip: enabled('将选中歌词创建为片段', '.assign-range') };`),
   );
   const frameDeleted = await hash('.orchestration', String(rev));
   check(
-    deleted.unassigned === '未单独分配 2 句' && deleted.tree === '常规' && deleted.path === '主歌词 / 已选句子' && deleted.tag.includes('已选第 2～3 句') && deleted.snack && deleted.newClip && frameDeleted !== frameAfterRange,
-    `删除片段：一条历史，第 2～3 句回到默认容器（${deleted.unassigned}），结构树选中${deleted.tree}，属性区显示${deleted.path}，“为这几句新建片段”可用；帧变化`,
+    deleted.unassigned === '2 句使用默认布局' && deleted.tree === '常规' && deleted.path === '主歌词 / 已选句子' && deleted.tag.includes('已选第 2～3 句') && deleted.snack && deleted.newClip && frameDeleted !== frameAfterRange,
+    `删除片段：一条历史，第 2～3 句回到默认容器（${deleted.unassigned}），结构树选中${deleted.tree}，属性区显示${deleted.path}，“将选中歌词创建为片段”可用；帧变化`,
   );
   await snapshot(page, 'clip-deleted');
 
   // 已在片段里的句子不能新建：写明原因，按钮不可用
   await clickTimeline(page, 10.5, 'lines');
   await page.waitFor(js(`return rangeTag().includes('已选第 4 句');`), '选中第 4 句');
-  await ui.click(page, 'button', '为这几句新建片段', { scope: '.assign-range' });
+  await ui.click(page, 'button', '将选中歌词创建为片段', { scope: '.assign-range' });
   await ui.waitDialog(page, '新建片段 · 主歌词');
   const blocked = await page.eval(js(`return { block: inDialog('.new-clip-block'), submit: !enabled('创建片段', '@dialog') };`));
   check(blocked.block.includes('第 4 句已在片段“保留原布局的歌词段”里') && blocked.submit, `已在片段里的句子不能新建：对话框写明“${blocked.block}”，“创建片段”不可用`);
@@ -766,7 +766,7 @@ try {
   await clickTimeline(page, 4.5, 'lines');
   await clickTimeline(page, 7.5, 'lines', 8);
   await page.waitFor(js(`return rangeTag().includes('已选第 2～3 句');`), '再次选中第 2～3 句');
-  await ui.click(page, 'button', '为这几句新建片段', { scope: '.assign-range' });
+  await ui.click(page, 'button', '将选中歌词创建为片段', { scope: '.assign-range' });
   await ui.waitDialog(page, '新建片段 · 主歌词');
   const form = await page.eval(
     js(`return { first: fieldValue('起句', '@dialog'), last: fieldValue('止句', '@dialog'), target: selectText('目标容器', '@dialog'), block: inDialog('.new-clip-block'), lines: inDialog('.clip-range-lines') };`),
@@ -783,7 +783,7 @@ try {
     `新建片段对话框预填选中的第 ${form.first}～${form.last} 句（${form.lines}），目标默认是另一个容器“${form.target}”`,
   );
   check(
-    newClip.row === '副歌 第 2～3 句 → 单行居中' && newClip.tree === '单行居中' && newClip.unassigned === '未单独分配 0 句' && newClip.snack && frameCreated !== frameDeleted,
+    newClip.row === '副歌 第 2～3 句 → 单行居中' && newClip.tree === '单行居中' && newClip.unassigned === '' && newClip.snack && frameCreated !== frameDeleted,
     `创建片段：一条历史，列表选中“${newClip.row}”，结构树选中单行居中（${newClip.unassigned}），第 2 句时刻的帧变化`,
   );
   await snapshot(page, 'clip-created');
@@ -804,7 +804,7 @@ try {
   const rangeUndone = await page.eval(js(`return { unassigned: unassigned(), panel: panels()[0]?.text };`));
   const frameAfterRangeUndo = await hash('.orchestration', String(rev));
   check(
-    rangeUndone.unassigned === '未单独分配 4 句' && rangeUndone.panel === '片段 0' && frameAfterRangeUndo === frameBeforeLayout,
+    rangeUndone.unassigned === '4 句使用默认布局' && rangeUndone.panel === '歌词片段 0' && frameAfterRangeUndo === frameBeforeLayout,
     `Ctrl+Z 撤销范围套用：片段和容器都消失（${rangeUndone.panel}，${rangeUndone.unassigned}），帧与套用前相同`,
   );
 
@@ -1206,7 +1206,7 @@ try {
 
   // 默认样式入口与预设立即生效。
   const nodeIds = await page.eval(js(`return rows().map((row) => row.id);`));
-  await ui.click(page, 'button', '前奏 0', { scope: '.assign-panels' });
+  await ui.click(page, 'button', '前奏提示 0', { scope: '.assign-panels' });
   await page.waitFor(`!!document.querySelector('.lead-in-list') && !document.querySelector('.clip-list')`, '前奏列表展开');
   await ui.click(page, 'button', '默认前奏样式', { scope: '.lead-in-list' });
   await page.waitFor(js(`return path() === '主歌词 / 前奏 / 默认前奏样式' && selectText('图形') === '音量柱' && fieldValue('单元数量') === '4';`), '显示默认前奏样式');
@@ -1266,7 +1266,7 @@ try {
       addedLeadIn.row.text.includes('0:00.100–0:00.500') &&
       addedLeadIn.row.text.includes('0.4 秒') &&
       addedLeadIn.row.text.includes('手工') &&
-      addedLeadIn.panel === '前奏 1' &&
+      addedLeadIn.panel === '前奏提示 1' &&
       frameLeadAfter !== frameLeadBefore,
     `添加前奏（0.4 秒）：一条历史，选中新前奏；列表一行（${addedLeadIn.row.text}），点前奏轨上的一段也选中它；0.3 秒处的帧变化`,
   );
@@ -1420,14 +1420,14 @@ try {
     rev++;
     await page.waitFor(js(`return Number(revision()) === ${rev};`), `第七批撤销第 ${i + 1} 次`, 10_000);
   }
-  await page.waitFor(js(`return rows().length === 2 && panels()[1]?.text === '前奏 0';`), '第七批回到原样', 10_000);
+  await page.waitFor(js(`return rows().length === 2 && panels()[1]?.text === '前奏提示 0';`), '第七批回到原样', 10_000);
   const frameLeadUndone = await frameAt(0.3);
   const frameLineUndone = await frameAt(4.5);
   check(frameLeadUndone === frameLeadBefore && frameLineUndone === frameLine, `Ctrl+Z ${leadSteps} 次：前奏样式、前奏与句子的改动都撤销，0.3 秒与 4.5 秒的帧与开始时相同`);
   // 后面的步骤按第一批的选择与片段列表检查
   await clickRow(page, '常规');
   await page.waitFor(js(`return path() === '主歌词 / 画面 / 常规';`), '选中常规');
-  await ui.click(page, 'button', '片段 0', { scope: '.assign-panels' });
+  await ui.click(page, 'button', '歌词片段 0', { scope: '.assign-panels' });
   await page.waitFor(`!!document.querySelector('.clip-list') && !document.querySelector('.lead-in-list')`, '回到片段列表');
 
   // 7g. 片段成员（第八批 §15.8）：第 2～3 句新建片段→调整成第 2～4 句（和现在相同时不能调整）→从第 3 句拆开（预填播放头所在句）
@@ -1436,7 +1436,7 @@ try {
   await clickTimeline(page, 4.5, 'lines');
   await clickTimeline(page, 7.5, 'lines', 8);
   await page.waitFor(js(`return rangeTag().includes('已选第 2～3 句');`), '第八批：选中第 2～3 句');
-  await ui.click(page, 'button', '为这几句新建片段', { scope: '.assign-range' });
+  await ui.click(page, 'button', '将选中歌词创建为片段', { scope: '.assign-range' });
   await ui.waitDialog(page, '新建片段 · 主歌词');
   await ui.fill(page, '名称', '副歌', { scope: '@dialog' });
   await ui.clickInDialog(page, '创建片段');
@@ -1540,7 +1540,7 @@ try {
   // 和没有调度上下文的片段（第 1 句新建）不能合并
   await clickTimeline(page, 1.5, 'lines');
   await page.waitFor(js(`return rangeTag().includes('已选第 1 句');`), '选中第 1 句');
-  await ui.click(page, 'button', '为这几句新建片段', { scope: '.assign-range' });
+  await ui.click(page, 'button', '将选中歌词创建为片段', { scope: '.assign-range' });
   await ui.waitDialog(page, '新建片段 · 主歌词');
   await ui.clickInDialog(page, '创建片段');
   rev++;
@@ -1559,7 +1559,7 @@ try {
     rev++;
     await page.waitFor(js(`return Number(revision()) === ${rev};`), `第八批撤销第 ${i + 1} 次`, 10_000);
   }
-  await page.waitFor(js(`return clipRows().length === 0 && unassigned() === '未单独分配 4 句';`), '第八批回到原样', 10_000);
+  await page.waitFor(js(`return clipRows().length === 0 && unassigned() === '4 句使用默认布局';`), '第八批回到原样', 10_000);
   check(memberSteps === 5, `Ctrl+Z ${memberSteps} 次（新建、调整、拆分、合并、新建）：片段都消失，4 句都回到默认容器`);
   await clickRow(page, '常规');
   await page.waitFor(js(`return path() === '主歌词 / 画面 / 常规';`), '选中常规');
@@ -1583,15 +1583,15 @@ try {
     !!translation && translation.rows === 2 && !translation.empty && added.path === '主歌词 / 画面 / 常规',
     `加翻译来源后结构按新修订重读：新来源“中文”有自己的画面和常规容器（R4 已修复）；选中的节点保留（${added.path}）`,
   );
-  await ui.choose(page, '来源', '中文', { scope: '.assign' });
+  await ui.choose(page, '歌词来源', '中文', { scope: '.assign' });
   await page.waitFor(js(`return path() === '中文 / 画面 / 常规';`), '歌词分配切到新来源');
   const r7 = await page.eval(
     js(`return { disabled: !enabled('快速布局…'), title: button('快速布局…')?.closest('.tool-wrap')?.title ?? '', hint: hint(), revision: revision(),
       clip: !enabled('新建片段', '.clip-list'), clipHint: document.querySelector('.clip-list > .note')?.textContent ?? '' };`),
   );
   check(
-    r7.disabled && r7.title.includes('只支持独立计时') && r7.hint.includes('只支持独立计时') && Number(r7.revision) === before + 1,
-    `翻译来源的“快速布局…”不可用，并写明原因（R7）：${r7.hint}`,
+    r7.disabled && r7.title.includes('只支持独立计时') && Number(r7.revision) === before + 1,
+    `翻译来源的“快速布局…”不可用，并写明原因（R7）：${r7.title}`,
   );
   check(r7.clip && r7.clipHint.includes('不能建片段'), `翻译来源的“新建片段”不可用，并写明原因：${r7.clipHint}`);
   await snapshot(page, 'translation');
@@ -1600,7 +1600,7 @@ try {
   await undo(page);
   // 撤销本身也是一个新修订。
   await page.waitFor(js(`return Number(revision()) === ${before + 2} && sections().length === 1;`), '撤销后', 10_000);
-  await page.waitFor(js(`return assign('来源') === '主歌词' && hint().includes('只有一个歌词容器');`), '歌词分配回到主歌词', 10_000);
+  await page.waitFor(js(`return assign('歌词来源') === '主歌词' && !!document.querySelector('.assign-default');`), '歌词分配回到主歌词', 10_000);
   check(true, 'Ctrl+Z 撤销：新来源从结构树消失，歌词分配回到主歌词');
 
   if (values.screenshot) {

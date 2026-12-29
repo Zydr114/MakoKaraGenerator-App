@@ -96,6 +96,20 @@ public sealed class CaptionMarketTests(ITestOutputHelper output)
                 try
                 {
                     var snapshot = ProjectSnapshot.FromProject(Apply(package, export.Id, export is EffectMaterialDefinition));
+                    if (export is EffectMaterialDefinition)
+                    {
+                        var block = Assert.Single(TextBlockSchedule.For(snapshot));
+                        Assert.All(block.SpanStyles.SelectMany(row => row), span =>
+                            Assert.Equal(export.Id, span.MaterialReference(LyricStyleProperty.UnsungFill)?.Material.ExportId));
+                    }
+                    else
+                    {
+                        var effect = Assert.Single(snapshot.Effects.Instances);
+                        Assert.True(effect.Enabled);
+                        Assert.Equal(export.Id, effect.ExportId);
+                        if (TextBlockStyleSupport.RequiresTextLines(export))
+                            Assert.Equal(2, TextPresentationCatalog.For(snapshot).Rows.Length);
+                    }
                     await using var session = await factory.CreateAsync(snapshot);
                     foreach (long time in new long[] { 300_000, 800_000, 1_150_000 })
                     {

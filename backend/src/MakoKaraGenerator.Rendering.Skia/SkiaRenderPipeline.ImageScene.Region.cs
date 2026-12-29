@@ -72,7 +72,7 @@ public sealed partial class SkiaRenderPipeline
                     if (resources.CaptureCluster is { } selected && cluster.Target != selected) continue;
                     if (cluster.Target.RubyId is { } rubyId)
                         Add(familyStyle, cluster.Geometry, null, familyTarget, RubyScale(familyStyle, line, rubyId));
-                    else Add(basic, cluster.Geometry, unit, baseTarget);
+                    else Add(basic, DrawingGeometry(prepared, cluster), unit, baseTarget);
                 }
             }
         }

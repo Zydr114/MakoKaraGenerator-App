@@ -176,7 +176,7 @@ public sealed partial class SkiaRenderPipeline
                 }
                 else foreach (var cluster in token.Clusters)
                     if (cluster.Target.RubyId is { } rubyId) Add(family, cluster.Geometry, familyTarget, RubyScale(family, line, rubyId));
-                    else Add(basic, cluster.Geometry, baseTarget);
+                    else Add(basic, DrawingGeometry(prepared, cluster), baseTarget);
             }
         }
         else

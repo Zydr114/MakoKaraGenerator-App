@@ -1,6 +1,10 @@
+using System.Collections.Immutable;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
+using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.V2;
 using MakoKaraGenerator.Text;
 
 namespace MakoKaraGenerator.Rendering.Tests;
@@ -49,6 +53,42 @@ public sealed class ClusterFontTests
         geometry.Dispose();
         Assert.Null(copy.FontInkSource(1, Monospace));
         Assert.Null(copy.FontShapeSource(1, Monospace).Outline);
+    }
+
+    [Theory]
+    [InlineData("i")]
+    [InlineData("ffi")]
+    public void 替换不影响原始字位与注音且整行和捕获均允许字形自然越界(string text)
+    {
+        var snapshot = Snapshot(text);
+        using var renderer = new SkiaRenderPipeline();
+        var scene = renderer.GetSceneFrame(snapshot, 500_000);
+        var token = Assert.Single(scene.TokenGeometries);
+        var cluster = token.Clusters[0];
+        var request = RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true };
+        var frame = new PreparedRenderFrame(snapshot, scene.TimeUs, OutputMode.Transparent, request.ResolveTarget(), scene, []);
+        var changed = frame.WithClusterFonts(ImmutableDictionary<TextClusterTarget, string>.Empty.Add(cluster.Target, Monospace));
+        var final = Assert.Single(changed.FinalGeometry);
+        Assert.Equal(token.ProgressPath, final.ProgressPath);
+        Assert.Equal(token.BaseGeometry.AdvanceBounds, final.BaseGeometry.AdvanceBounds);
+        Assert.Equal(token.BaseGeometry.InkBounds, final.BaseGeometry.InkBounds);
+        Assert.Equal(token.Ruby[0].Geometry.Baseline, final.Ruby[0].Geometry.Baseline);
+        var before = V2GroupGraphPackageFixture.Pixels(snapshot, frame, renderer);
+        var after = V2GroupGraphPackageFixture.Pixels(snapshot, changed, renderer);
+        Assert.False(before.SequenceEqual(after));
+        Assert.Equal(before, V2GroupGraphPackageFixture.Pixels(snapshot, frame, renderer));
+
+        using var captured = renderer.CaptureSceneTarget(request with { PreparedFrame = changed },
+            new SceneCaptureTarget.Token(token.WithRuby), new(false, false, false, false, SceneCaptureRegion.FillAndStroke),
+            GraphInputSource.GlyphCoverage, new(0, 0, 640, 360), GraphExecutionBudget.Default);
+        var pixels = SkiaTestReadback.Pixels(captured.Image);
+        var expected = cluster.FontInkSource!(0, Monospace)!.Value;
+        var matrix = final.BaseGeometry.BaseWorldMatrix;
+        var xs = Enumerable.Range(0, pixels.Length / 4).Where(i => pixels[4 * i + 3] > 100).Select(i => i % 640).ToArray();
+        Assert.Equal(matrix.Map(new(expected.Left, expected.Top)).X, xs.Min(), 2d);
+        Assert.Equal(matrix.Map(new(expected.Right, expected.Bottom)).X, xs.Max() + 1, 2d);
+        Assert.True(xs.Max() + 1 - xs.Min() > final.BaseGeometry.AdvanceBounds.Width);
+        Assert.Equal(after, V2GroupGraphPackageFixture.Pixels(snapshot, changed, renderer));
     }
 
     [Theory]

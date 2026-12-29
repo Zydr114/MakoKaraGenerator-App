@@ -124,6 +124,9 @@ public sealed partial class SkiaRenderPipeline
     {
         var sample = scene.Frame;
         var line = scene.Content;
+        var basis = layout.Shaped;
+        if (prepared is { ClusterFonts.IsEmpty: false })
+            layout = DrawingLayout(prepared, scene.BindingId!, layout);
         var shaped = layout.Shaped;
         var options = layout.Run.Options;
         var inline = layout.InlineRuns;
@@ -140,7 +143,7 @@ public sealed partial class SkiaRenderPipeline
         bool partitioned = capture?.TokenId is not null || capture?.ExcludedTokens is { Count: > 0 }
             || byToken is not null || byStyle is not null || warpedFamilies is not null || HasTextPartitions(prepared, scene.BindingId!)
             || inline is null && sample.TokensMatchLineText && line.Tokens.Any(HasLocalPaint);
-        var partitions = partitioned ? GetDrawPartitions(line, shaped) : [];
+        var partitions = partitioned ? GetDrawPartitions(line, basis) : [];
         HashSet<int> excludedByCapture = [];
         HashSet<int> changedTokens = [];
         HashSet<int> rubyOnlyTokens = [];
@@ -221,7 +224,7 @@ public sealed partial class SkiaRenderPipeline
             }
         }
         if (inline is not null) runs = ApplyInlinePaint(inline, runs);
-        else if (layout.HasMixedFonts) runs = ApplyLyricFonts(layout, runs);
+        if (layout.HasMixedFonts && (inline is null || !ReferenceEquals(shaped, basis))) runs = ApplyLyricFonts(layout, runs);
         int baseRuns = runs.Count;
         foreach (var entry in ruby)
         {
@@ -307,7 +310,7 @@ public sealed partial class SkiaRenderPipeline
         {
             if (passCapture?.GlowOnly == true)
             {
-                DrawGlowPass(canvas, request, scene, shaped, options, lineStyle, origin, baseline, antialias, resources, passCapture, runs);
+                DrawGlowPass(canvas, request, scene, shaped, basis, options, lineStyle, origin, baseline, antialias, resources, passCapture, runs);
                 return;
             }
             foreach (var run in runs)
@@ -340,7 +343,7 @@ public sealed partial class SkiaRenderPipeline
             }
             var scope = run.Token is { } index ? sample with { Tokens = [sample.Tokens.Single(item => item.Index == index)] } : sample;
             bool transientState = paint?.Recipe.IncludeShadow != false && TransientShadowsDiffer(run.TransientShadows);
-            using var wipe = BuildWipe(scope, shaped, origin, surface.LocalClipBounds, transientState || WipeEdges(style, paint),
+            using var wipe = BuildWipe(scope, basis, origin, surface.LocalClipBounds, transientState || WipeEdges(style, paint),
                 item => item.Index == run.Token ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item),
                 lineStyle.FontSizePx, isolatedToken: run.Token is not null);
             _wipe.DrawWiped(surface, wipe, () => transientState || WipeStatesDiffer(style, paint) || run.Token is null &&

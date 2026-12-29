@@ -52,7 +52,7 @@ public sealed partial class SkiaRenderPipeline
             .Where(c => ruby is null || (c.Target.RubyId is not null) == ruby)
             .DistinctBy(c => c.Target).OrderBy(c => c.Target.RubyId.HasValue)
             .ThenBy(c => c.Geometry.AdvanceBounds.Left).ToArray();
-        var glyph = clusters.Length == 1 ? clusters[0].Geometry : member;
+        var glyph = clusters.Length == 1 ? DrawingGeometry(prepared, clusters[0]) : member;
         var anchor = space == GraphCoordinateSpace.Line && line is not null ? line.BaseGeometry.AdvanceBounds : rect;
         if (glyph is not null && clusters.Length == 1 && !glyph.BaseWorldMatrix.TryInverse(out inverse))
             throw new PreparedFrameException("InvalidGraphTransform", "字形矩阵不可逆。");
@@ -91,7 +91,7 @@ public sealed partial class SkiaRenderPipeline
         };
         if (plan.NeedsLocalMapping && (glyph?.Mapping?.HasWarp == true || clusters.Length > 1))
         {
-            GeometrySample[] units = clusters.Length == 0 && glyph is not null ? [glyph] : [.. clusters.Select(c => c.Geometry)];
+            GeometrySample[] units = clusters.Length == 0 && glyph is not null ? [glyph] : [.. clusters.Select(c => DrawingGeometry(prepared, c))];
             inputs = inputs with
             {
                 CreateLocalMap = (resources, ct) => CreateLocalMap(frame, units, resources, false, ct),

@@ -30,7 +30,7 @@ public sealed partial class SkiaRenderPipeline
 
     internal bool DisableGlowBoundsForTesting { get; set; }
 
-    private void DrawGlowPass(SKCanvas canvas, RenderRequest request, SceneLineSample scene, ShapedLine shaped,
+    private void DrawGlowPass(SKCanvas canvas, RenderRequest request, SceneLineSample scene, ShapedLine shaped, ShapedLine basis,
         TextLayoutOptions options, LyricStyle lineStyle, float origin, float baseline, bool antialias,
         ImageSurfaceBudgetFrame? resources, CapturePaint capture, List<TextRun> runs)
     {
@@ -51,7 +51,7 @@ public sealed partial class SkiaRenderPipeline
             int? token = members[0].Token;
             if (members.Any(run => run.Token != token)) token = null;
             var scope = token is null ? sample : sample with { Tokens = [sample.Tokens.Single(item => item.Index == token)] };
-            using var wipe = BuildWipe(scope, shaped, origin, canvas.LocalClipBounds, true,
+            using var wipe = BuildWipe(scope, basis, origin, canvas.LocalClipBounds, true,
                 item => members.FirstOrDefault(run => run.Token == item.Index)?.Style.Wipe.FeatherRatio
                     ?? FeatherRatio(lineStyle, scene.Content, item), lineStyle.FontSizePx, isolatedToken: token is not null);
             _wipe.DrawWiped(canvas, wipe, () => true, capture, DrawState);

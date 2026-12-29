@@ -37,6 +37,10 @@ public sealed partial class FfmpegMediaProbe
         if (verifyAlpha)
         {
             long count = await VerifyAlphaAsync(filePath, ffmpegPath, profile, fullDecode, cancellationToken).ConfigureAwait(false);
+            // libvpx may end the filtered output early without a non-zero exit code when later
+            // packets have no alpha payload. Every packet in our fixed-rate export needs a frame.
+            if (fullDecode && count != video.PacketCount)
+                throw new IOException("WebM 的 Alpha 解码帧数与视频封包数不匹配。");
             streams[streams.IndexOf(video)] = video with
             {
                 PixelFormat = profile.PixelFormat,

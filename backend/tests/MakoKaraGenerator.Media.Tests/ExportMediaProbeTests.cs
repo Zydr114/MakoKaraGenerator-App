@@ -33,6 +33,27 @@ public sealed class ExportMediaProbeTests
         }
     }
 
+    [Fact]
+    public async Task FullDecodeRejectsWebmWhenOnlyTheFirstSectionHasAlpha()
+    {
+        using TemporaryDirectory directory = new();
+        foreach (string pixelFormat in new[] { "yuva420p", "yuv420p" })
+            await AudioExportTools.RunAsync(TestMediaToolPaths.Ffmpeg,
+                ["-v", "error", "-f", "lavfi", "-i", "color=white@0.5:s=64x64:r=30:d=0.2,format=bgra",
+                    "-c:v", "libvpx-vp9", "-pix_fmt", pixelFormat, directory.FilePath(pixelFormat + ".webm")], CancellationToken.None);
+        string list = directory.FilePath("clips.txt");
+        await File.WriteAllTextAsync(list, "file yuva420p.webm\nfile yuv420p.webm\n");
+        string path = directory.FilePath("partial.webm");
+        await AudioExportTools.RunAsync(TestMediaToolPaths.Ffmpeg,
+            ["-v", "error", "-f", "concat", "-i", list, "-c", "copy", path], CancellationToken.None);
+        var profile = ExportProfile.Get("transparentWebmVp9");
+        var probe = new FfmpegMediaProbe(TestMediaToolPaths.Ffprobe);
+        var fast = await probe.ProbeExportAsync(path, TestMediaToolPaths.Ffmpeg, profile, fullDecode: false);
+        Assert.Equal(12, fast!.Video!.PacketCount);
+        Assert.Null(fast.Video.DecodedFrameCount);
+        await Assert.ThrowsAsync<IOException>(() => probe.ProbeExportAsync(path, TestMediaToolPaths.Ffmpeg, profile, fullDecode: true));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

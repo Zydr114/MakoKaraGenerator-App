@@ -56,7 +56,8 @@ async function mount({ untimed = false, audio = true, lyrics = true, matrixAvail
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const state$ = new ObservableValue({
     summary: { projectRevision: '3', name: '测试工程', audioAssetId: audio ? 'audio' : null },
-    settings: { canvasWidth: 1920, canvasHeight: 1080, frameRateNumerator: 30, frameRateDenominator: 1, outputDurationUs: '1000000' },
+    settings: { canvasWidth: 1920, canvasHeight: 1080, frameRateNumerator: 30, frameRateDenominator: 1, outputDurationUs: '1000000',
+      motionBlur: { enabled: false, shutterAngle: 180, sampleCount: 8, samplePattern: 'Uniform' } },
     branchId: 'main',
     branches: [{ id: 'main', role: 'primary', timingMode: 'independent', name: '主歌词' }],
     linesByBranch: {
@@ -91,6 +92,56 @@ async function mount({ untimed = false, audio = true, lyrics = true, matrixAvail
 }
 
 describe('导出页', () => {
+  it('工程快门随修订更新，单次覆盖不写工程，已有任务使用自己的参数', async () => {
+    const current = track('3');
+    current.job.exportInput!.motionBlur = { enabled: true, shutterAngle: 45, sampleCount: 7, samplePattern: 'Uniform' };
+    const { container, command, store, state$, start } = await mount({ state: { exportJob: current } });
+    const group = () => container.querySelector('[aria-label="导出运动模糊"]')!;
+    const select = async (label: string) =>
+      act(async () => [...group().querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)!.click());
+    expect(group().closest('section')!.querySelector('.grp-hint')!.textContent).toBe('关闭');
+    const motionBlur = { enabled: true, shutterAngle: 135, sampleCount: 3, samplePattern: 'Uniform' as const };
+    act(() => state$.update(s => ({ ...s, settings: { ...s.settings!, motionBlur } })));
+    expect(group().closest('section')!.textContent).toContain('135° · 3 次采样');
+    await select('关闭');
+    expect(store.state.motionBlurOverride).toEqual({ ...motionBlur, enabled: false });
+    await select('自定义');
+    expect(store.state.motionBlurOverride).toEqual(motionBlur);
+    expect(container.querySelector('[aria-label="导出任务"]')!.textContent).toContain('任务运动模糊 · 45° · 7 次采样');
+    await select('继承工程');
+    expect(store.state.motionBlurOverride).toBeUndefined();
+    expect(command).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('无效的自定义快门会阻止导出，修正或切换预设后解除', async () => {
+    const { container, button, store } = await mount();
+    const choose = async (group: string, label: string) => act(async () =>
+      [...container.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] button`)].find(b => b.textContent === label)!.click());
+    const set = async (index: number, text: string) => {
+      const field = container.querySelectorAll<HTMLInputElement>('[aria-label="运动模糊"] .g2 input')[index]!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    };
+    await choose('导出运动模糊', '自定义');
+    await choose('采样质量', '自定义');
+    await set(0, '365');
+    await set(1, '0');
+    expect(button('开始导出')!.disabled).toBe(true);
+    await choose('采样质量', '低');
+    expect(button('开始导出')!.disabled).toBe(true);
+    await set(0, '120.5');
+    expect(button('开始导出')!.disabled).toBe(false);
+    expect(store.state.motionBlurOverride).toEqual({ enabled: true, shutterAngle: 120.5, sampleCount: 4, samplePattern: 'Uniform' });
+    await set(0, '-1');
+    await choose('导出运动模糊', '继承工程');
+    expect(button('开始导出')!.disabled).toBe(false);
+    expect(store.state.motionBlurOverride).toBeUndefined();
+  });
+
   it('估算后可按当前修订重回核对，不触发验证或导出，后续修订不显示旧入口', async () => {
     const { button, state$, start, onFix, container } = await mount();
     const r = revision('3');

@@ -10,7 +10,7 @@ import { isContentToken } from './token-semantics';
 
 export type CheckLevel = 'ok' | 'info' | 'warning' | 'block';
 
-export type SettingsGroup = 'project' | 'canvas' | 'background' | 'audio' | 'duration';
+export type SettingsGroup = 'project' | 'canvas' | 'background' | 'audio' | 'duration' | 'motionBlur';
 
 /** 修复入口：工程设置弹窗的某一组，或歌词页的某一句（有字的问题时选中第一个有问题的字）。 */
 export type CheckFix =

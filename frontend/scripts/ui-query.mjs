@@ -200,7 +200,7 @@ export const ui = {
   },
 };
 
-const PAGE_LABEL = { home: '首页', lyrics: '歌词', orchestration: '编排', appearance: '外观', library: '样式库' };
+const PAGE_LABEL = { home: '首页', lyrics: '歌词', picture: '画面', orchestration: '编排', appearance: '外观', library: '样式库' };
 
 /** 外壳（界面改版 §2.5）：连接就绪的判断、顶栏切页面、工程菜单。 */
 export const shell = {
@@ -231,7 +231,7 @@ export const shell = {
     }
   },
 
-  /** 顶栏切页面：value 是 home、lyrics、orchestration、appearance、library，或者按钮名。 */
+  /** 顶栏切页面：value 是 home、lyrics、picture、orchestration、appearance、library，或者按钮名。 */
   async goto(page, value) {
     await ui.click(page, 'button', PAGE_LABEL[value] ?? value, { scope: '.app-bar' });
     // 真实点击把焦点留在顶栏按钮上，之后关对话框时焦点会回到它，抢走脚本刚聚焦的输入框；切完页面放回 body

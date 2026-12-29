@@ -55,7 +55,7 @@ public sealed class FrozenExitGeometry
             elements.AddRange(frozen.Elements); tokens.AddRange(frozen.Tokens); geometries.Add(frozen.Geometry); groups.AddRange(frozen.Groups);
         }
         token.ThrowIfCancellationRequested();
-        var branchOrder = _snapshot.Lyrics.Branches.Select((branch, order) => (branch.Id, order)).ToDictionary(static value => value.Id, static value => value.order, StringComparer.Ordinal);
+        var branchOrder = TextPresentationProjection.Branches(_snapshot).Select((branch, order) => (branch.Id, order)).ToDictionary(static value => value.Id, static value => value.order, StringComparer.Ordinal);
         var nodeOrder = current.Definition.Elements.Select((node, order) => (node.Id, order)).ToDictionary(static value => value.Id, static value => value.order, StringComparer.Ordinal);
         var result = current with
         {

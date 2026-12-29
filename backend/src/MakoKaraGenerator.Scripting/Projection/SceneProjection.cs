@@ -38,7 +38,7 @@ public static class SceneProjection
             new(node.ReferenceRect.WidthRatio, node.ReferenceRect.HeightRatio),
             node.SourceBinding.BranchId is { } branch ? new(branch) : null, node.SourceBinding.LineId is { } line ? new(line) : null,
             node.SourceBinding.RubyId is { } ruby ? new(ruby) : null, node.Order))],
-            [.. tree.Programs.Select(static program => new SourceProgram(new(program.Id), new(program.BranchId), new(program.RootContainerId), new(program.DefaultContainerId)))],
+            [.. TextPresentationProjection.Programs(snapshot)],
             [.. clips], [.. cues]);
     }
 }

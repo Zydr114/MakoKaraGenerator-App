@@ -26,16 +26,17 @@ public static class ContentProjection
         List<SourceBranch> branches = []; List<SourceLine> lines = [];
         List<SourceToken> tokens = []; List<SourceRuby> ruby = [];
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
-        foreach (var branch in snapshot.Lyrics.Branches)
+        foreach (var branch in TextPresentationProjection.Branches(snapshot))
         {
             BranchId branchId = new(branch.Id);
             var branchPerformers = Resolve(PerformerColorResolver.ResolvePerformerIds(branch));
             var lineIds = ImmutableArray.CreateBuilder<LineId>(branch.Lines.Length);
-            var program = tree.FindProgram(branch.Id)!;
+            var program = tree.FindProgram(branch.Id);
             Dictionary<string, LyricLeadIn> cues = new(StringComparer.Ordinal);
-            foreach (var cue in program.LeadIns)
-                if (cue.Enabled && cue.ResolveStyle(program).Effects.ParticipateInTextEffects)
-                    cues.Add(cue.TargetLineId, cue);
+            if (program is not null)
+                foreach (var cue in program.LeadIns)
+                    if (cue.Enabled && cue.ResolveStyle(program).Effects.ParticipateInTextEffects)
+                        cues.Add(cue.TargetLineId, cue);
 
             foreach (var line in branch.Lines)
             {
@@ -43,7 +44,7 @@ public static class ContentProjection
                 var linePerformers = line.PerformerIds.HasValue
                     ? Resolve(PerformerColorResolver.ResolvePerformerIds(branch, line)) : branchPerformers;
                 List<TokenId> tokenIds = [];
-                if (cues.TryGetValue(line.Id, out var cue)
+                if (program is not null && cues.TryGetValue(line.Id, out var cue)
                     && LeadInTiming.ActiveRange(line, cue.DurationUs, cue.ResolveStyle(program).Animation) is { } activeRange)
                 {
                     var leadIn = LeadInAnimationEvaluator.Evaluate(program, cue, line, activeRange, activeRange.StartUs);

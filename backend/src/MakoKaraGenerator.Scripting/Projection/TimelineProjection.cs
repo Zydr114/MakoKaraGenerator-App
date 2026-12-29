@@ -92,7 +92,7 @@ public sealed class TimelineProjection
         {
             const int MaximumEntries = 200_000;
             NormalizedSnapshot = snapshot with { LyricPresentation = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics) };
-            SourceLines = NormalizedSnapshot.Lyrics.Branches
+            SourceLines = TextPresentationProjection.Branches(NormalizedSnapshot)
                 .SelectMany(branch => branch.Lines.Select(line => (Key: (new BranchId(branch.Id), new LineId(line.Id)), Line: line)))
                 .ToImmutableDictionary(static item => item.Key, static item => item.Line);
             StaticCustomBranches = TimelineProjection.StaticCustomBranches(NormalizedSnapshot);
@@ -102,7 +102,7 @@ public sealed class TimelineProjection
 
             var schedules = new Dictionary<string, (LyricBranch Branch, LyricDisplayOccurrence Occurrence)>(StringComparer.Ordinal);
             var sourceLinesById = new Dictionary<string, (LyricBranch Branch, LyricLine Line)>(StringComparer.Ordinal);
-            foreach (var branch in NormalizedSnapshot.Lyrics.Branches)
+            foreach (var branch in TextPresentationProjection.Branches(NormalizedSnapshot))
             {
                 token.ThrowIfCancellationRequested();
                 foreach (var line in branch.Lines) sourceLinesById[line.Id] = (branch, line);
@@ -208,9 +208,12 @@ public sealed class TimelineProjection
         return _sharedSourceBases.GetValue(snapshot, _ => created);
     }
 
-    private TimelineProjection(ContentCatalog content, SceneCatalog scene, ImmutableArray<TimelineEvent> events)
+    internal ImmutableHashSet<BranchId> CaptionBranches { get; }
+
+    private TimelineProjection(ContentCatalog content, SceneCatalog scene, ImmutableArray<TimelineEvent> events,
+        ImmutableHashSet<BranchId> captionBranches)
     {
-        Content = content; Scene = scene; Events = events;
+        Content = content; Scene = scene; Events = events; CaptionBranches = captionBranches;
         CursorTransitions = [.. events.OfType<CursorTransitionEvent>()];
         _eventIndexes = new Lazy<EventIndexes>(() => new EventIndexes(this), LazyThreadSafetyMode.ExecutionAndPublication);
     }
@@ -246,7 +249,7 @@ public sealed class TimelineProjection
         events.Sort(TimelineEvent.Comparer);
         if (events.Select(static evt => evt.EventId).Distinct().Count() != events.Count)
             throw new PreparedFrameException("DuplicateTimelineEvent", "固定事件表中存在重复身份，不能悄悄去重。");
-        return new(content, scene, [.. events]);
+        return new(content, scene, [.. events], [.. TextPresentationProjection.Blocks(snapshot).Select(row => new BranchId(row.Branch.Id))]);
     }
     private static void AddPerformance(ProjectSnapshot snapshot, ContentCatalog content, ReplayReason reason, List<TimelineEvent> events, CancellationToken cancellationToken)
     {
@@ -282,6 +285,13 @@ public sealed class TimelineProjection
     {
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
         SortedSet<long> boundaries = [0];
+        // 字幕显示区间只产生装载与可见性事件；内容目录中的字和行均保持 Missing。
+        foreach (var row in TextPresentationCatalog.For(snapshot).Rows)
+        {
+            if (row.StartUs >= row.EndUs) continue;
+            boundaries.Add(row.StartUs);
+            boundaries.Add(row.EndUs);
+        }
         foreach (var line in content.Lines)
             if (line.TimeRange is { } range) { boundaries.Add(range.StartUs); boundaries.Add(range.EndUs); }
         // 逐字起止事件不改变行／装载／元素可见性，排除 TokenStarted/TokenCompleted 可将边界采样量削减约 85-90%。

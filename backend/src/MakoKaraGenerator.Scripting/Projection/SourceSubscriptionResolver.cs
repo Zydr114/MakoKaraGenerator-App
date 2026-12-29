@@ -33,7 +33,7 @@ public sealed class ResolvedSourceSubscription
     private ResolvedSourceSubscription(TimelineProjection timeline, EffectBinding binding, SourceSubscription subscription)
     {
         _timeline = timeline; _binding = binding; _subscription = subscription;
-        _nodes = binding is EffectBinding.Node node ? Descendants(timeline.Scene, node) : [];
+        _nodes = binding is EffectBinding.Node node ? Descendants(timeline, node) : [];
         _boundLineSet = binding is EffectBinding.Lines boundLines ? [.. boundLines.Ids] : null;
         _boundTokenSet = binding is EffectBinding.Tokens boundTokens ? [.. boundTokens.Ids] : null;
         _boundClipSet = binding is EffectBinding.Clips boundClips ? [.. boundClips.Ids] : null;
@@ -161,7 +161,7 @@ public sealed class ResolvedSourceSubscription
         if (_subscription is SourceSubscription.Branch branch) return line.BranchId == branch.Id;
         return _binding switch
         {
-            EffectBinding.Project => true,
+            EffectBinding.Project => !_timeline.CaptionBranches.Contains(line.BranchId),
             EffectBinding.Branch selected => line.BranchId == selected.Id,
             EffectBinding.Lines => _boundLineSet!.Contains(line.Id),
             EffectBinding.Tokens => line.TokenIds.Any(_boundTokenSet!.Contains),
@@ -173,7 +173,7 @@ public sealed class ResolvedSourceSubscription
     }
     private bool ContainsBinding(FrameLine binding) => _binding switch
     {
-        EffectBinding.Project => true,
+        EffectBinding.Project => !_timeline.CaptionBranches.Contains(binding.BranchId),
         EffectBinding.Branch branch => binding.BranchId == branch.Id,
         EffectBinding.Lines => _boundLineSet!.Contains(binding.LineId),
         EffectBinding.Tokens => _timeline.Content.GetLine(binding.LineId).TokenIds.Any(_boundTokenSet!.Contains),
@@ -211,9 +211,14 @@ public sealed class ResolvedSourceSubscription
         CursorTransitionEvent transition => transition.From.BranchId,
         _ => null,
     };
-    private static ImmutableHashSet<NodeId> Descendants(SceneCatalog scene, EffectBinding.Node selected)
+    private static ImmutableHashSet<NodeId> Descendants(TimelineProjection timeline, EffectBinding.Node selected)
     {
+        var scene = timeline.Scene;
         ImmutableHashSet<NodeId>.Builder result = ImmutableHashSet.CreateBuilder<NodeId>(); result.Add(selected.Id);
+        if (!selected.IncludeDescendants && !timeline.CaptionBranches.IsEmpty)
+            foreach (var node in scene.Nodes)
+                if (node.ParentId == selected.Id && node.LineId.HasValue && node.BranchId is { } id && timeline.CaptionBranches.Contains(id))
+                    result.Add(node.Id);
         if (selected.IncludeDescendants)
             foreach (var node in scene.Nodes)
             {

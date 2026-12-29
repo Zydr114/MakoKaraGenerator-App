@@ -40,12 +40,12 @@ public sealed class FrameBindingScope
                     && leadIn.Units.Any(unit => unit.SyntheticTokenId == token.TokenId.Value))) return false;
         return binding switch
         {
-            EffectBinding.Project => true,
+            EffectBinding.Project => line.Caption is null,
             EffectBinding.Branch branch => branch.Id == token.BranchId,
             EffectBinding.Lines lines => lines.Ids.Contains(token.LineId),
             EffectBinding.Tokens tokens => tokens.Ids.Contains(token.TokenId),
             EffectBinding.Clips clips => line.DisplayClipId is { } id && clips.Ids.Contains(new(id)),
-            EffectBinding.Node node => Inside(node, line.ElementId, line.ParentId),
+            EffectBinding.Node node => ContainsRow(node, line),
             _ => false,
         };
     }
@@ -57,14 +57,14 @@ public sealed class FrameBindingScope
         if (!IsCurrentLine(line, out var sample)) return false;
         return binding switch
         {
-            EffectBinding.Project => true,
+            EffectBinding.Project => sample!.Caption is null,
             EffectBinding.Branch branch => branch.Id == line.BranchId,
             EffectBinding.Lines lines => lines.Ids.Contains(line.LineId),
             EffectBinding.Tokens tokens => sample!.Frame.Line!.Tokens.Any(token => tokens.Ids.Contains(new(token.Id)))
                 || sample.LeadIn is { Style.Effects.ParticipateInTextEffects: true } leadIn
                     && leadIn.Units.Any(unit => tokens.Ids.Contains(new(unit.SyntheticTokenId))),
             EffectBinding.Clips clips => line.ClipId is { } id && clips.Ids.Contains(id),
-            EffectBinding.Node node => Inside(node, sample!.ElementId, sample.ParentId),
+            EffectBinding.Node node => ContainsRow(node, sample!),
             _ => false,
         };
     }
@@ -100,6 +100,10 @@ public sealed class FrameBindingScope
             && SourceParent(sample) == line.ParentId.Value
             && sample.DisplayClipId == line.ClipId?.Value;
     }
+    // 字幕行是文本块自身的可寻址内容，即使不包含后代也可写。旧工程级歌词绑定不自动扩展到这些行。
+    private bool ContainsRow(EffectBinding.Node binding, SceneLineSample line)
+        => line.Caption?.Block.NodeId == binding.Id.Value || Inside(binding, line.ElementId, line.ParentId);
+
     private bool Inside(EffectBinding.Node binding, string id, string? actualParent = null)
     {
         if (!_elements.TryGetValue(id, out var element))

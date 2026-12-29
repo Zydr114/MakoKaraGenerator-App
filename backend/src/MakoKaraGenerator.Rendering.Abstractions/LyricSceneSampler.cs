@@ -7,19 +7,19 @@ namespace MakoKaraGenerator.Rendering;
 /// <summary>场景中的可见行；不包含颜色或编辑器状态。</summary>
 public sealed record SceneLineSample
 {
-    /// <summary>独立文字的展示来源。歌词继续使用原始分支和演唱采样。</summary>
+    /// <summary>富文本布局信息，包括行相对于整块的排版位置。</summary>
     public TextLinePresentation? RichText { get; init; }
     /// <summary>布局、脚本与绘制的共同文字来源。</summary>
-    public TextLineContent Content => RichText?.Line ?? TextLineContent.FromLyric(Frame.Line!);
+    public TextLineContent Content => Frame.Content ?? throw new InvalidOperationException("可见行缺少文字内容。");
     /// <summary>实际装载起点。仅启用效果时由装载索引填充，重入时重新计时。</summary>
     public long? LoadStartUs { get; init; }
     /// <summary>所属分支。</summary>
     public required TextBranch Branch { get; init; }
     /// <summary>由统一时间采样器生成的逐字状态。</summary>
-    public required LyricFrameSample Frame { get; init; }
+    public required TextFrameSample Frame { get; init; }
     /// <summary>当前展示动画策略。</summary>
-    public LyricBranchAnimationPolicy AnimationPolicy => Branch.Lyric is { } source
-        ? Presentation.PolicyFor(source) : LyricBranchAnimationPolicy.Static;
+    public LyricBranchAnimationPolicy AnimationPolicy => Branch.Lyric is { } source && Presentation is { } presentation
+        ? presentation.PolicyFor(source) : LyricBranchAnimationPolicy.Static;
     /// <summary>所属稳定容器 ID。</summary>
     public string ContainerId => DisplayContainerId ?? LyricSceneIds.Regular(Branch.Id);
     /// <summary>显示程序指定的容器；空值使用默认常规容器。</summary>
@@ -50,8 +50,8 @@ public sealed record SceneLineSample
     public string? DisplayClipId { get; init; }
     /// <summary>本次槽位装载的身份。</summary>
     public string? BindingId { get; init; }
-    /// <summary>当前展示定义。</summary>
-    public required LyricBranchPresentation Presentation { get; init; }
+    /// <summary>歌词分支的布局调度设置。独立文字不参与歌词调度。</summary>
+    public LyricBranchPresentation? Presentation { get; init; }
     /// <summary>统一后端测量的最终几何。</summary>
     public LineRenderGeometry? Geometry { get; init; }
     /// <summary>动态槽位标识；静态分支为空。</summary>
@@ -143,7 +143,7 @@ public static partial class LyricSceneSampler
         if (!frame.HasLine) return [];
         return [RegularSample(frame with { LineIndex = LyricDisplaySegmentResolver.IndexOf(branch, frame.Line!.Id) })];
 
-        SceneLineSample RegularSample(LyricFrameSample frame) => CreateSample(snapshot, branch, frame) with
+        SceneLineSample RegularSample(TextFrameSample frame) => CreateSample(snapshot, branch, frame) with
         {
             DisplayContainerId = containerId, Presentation = presentation, DisplayClipId = segment.Clip?.Id,
             Placement = presentation.DefaultPlacement, BindingId = BindingId(program, segment, containerId, frame.Line!.Id),
@@ -154,7 +154,7 @@ public static partial class LyricSceneSampler
         branch.Role == LyricBranchRole.Custom && branch.TimingMode == LyricBranchTimingMode.Independent
         && presentation.PolicyFor(branch) == LyricBranchAnimationPolicy.Static && presentation.SlotSequenceProfile is null;
 
-    private static SceneLineSample CreateSample(ProjectSnapshot snapshot, LyricBranch branch, LyricFrameSample frame)
+    private static SceneLineSample CreateSample(ProjectSnapshot snapshot, LyricBranch branch, TextFrameSample frame)
     {
         var program = snapshot.LyricPresentation.FindProgram(branch.Id)!;
         var segment = LyricDisplaySegmentResolver.Resolve(branch, program, frame.TimeUs);

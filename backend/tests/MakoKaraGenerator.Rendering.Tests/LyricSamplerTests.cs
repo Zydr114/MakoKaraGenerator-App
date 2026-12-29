@@ -12,7 +12,7 @@ public sealed class LyricSamplerTests
     [Fact]
     public void 首行之前没有可显示的行()
     {
-        LyricFrameSample sample = LyricSampler.Sample(CreateDocument(), Us(500));
+        TextFrameSample sample = LyricSampler.Sample(CreateDocument(), Us(500));
 
         Assert.False(sample.HasLine);
         Assert.Equal(-1, sample.LineIndex);
@@ -63,7 +63,7 @@ public sealed class LyricSamplerTests
             CreateToken("t1", "夜", 0, 1_000_000),
             CreateToken("t2", "空", 1_000_000, 2_000_000));
 
-        LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(1_500_000));
+        TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(1_500_000));
 
         Assert.Equal(2, sample.Tokens.Length);
         Assert.Equal(ProgressSource.FromToken, sample.Tokens[0].Source);
@@ -83,7 +83,7 @@ public sealed class LyricSamplerTests
             CreateToken("t1", "夜", 2_000_000, 3_000_000),
             CreateToken("t2", "空", 4_000_000, 4_500_000));
 
-        LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), timeUs);
+        TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), timeUs);
 
         Assert.True(sample.HasLine);
         Assert.Equal(-1, sample.CurrentTokenIndex);
@@ -102,8 +102,8 @@ public sealed class LyricSamplerTests
             CreateToken("t1", "夜", 1_000_000, 2_000_000),
             CreateToken("t2", "空", 2_000_000, 3_000_000));
 
-        LyricFrameSample atStart = LyricSampler.Sample(CreateDocument(line), Us(1_000_000));
-        LyricFrameSample atEnd = LyricSampler.Sample(CreateDocument(line), Us(2_000_000));
+        TextFrameSample atStart = LyricSampler.Sample(CreateDocument(line), Us(1_000_000));
+        TextFrameSample atEnd = LyricSampler.Sample(CreateDocument(line), Us(2_000_000));
 
         Assert.Equal(0d, atStart.Tokens[0].Progress, 1e-9);
         Assert.True(atStart.Tokens[0].IsCurrent);
@@ -127,7 +127,7 @@ public sealed class LyricSamplerTests
             LyricToken.Create("t3", "中"),
             CreateToken("t4", "星", 3_000_000, 4_000_000));
 
-        LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(1_500_000));
+        TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(1_500_000));
 
         Assert.Equal(ProgressSource.Unavailable, sample.Tokens[1].Source);
         Assert.Equal(ProgressSource.Unavailable, sample.Tokens[2].Source);
@@ -137,7 +137,7 @@ public sealed class LyricSamplerTests
         Assert.Equal(0d, sample.Tokens[3].Progress, 1e-9);
         Assert.Equal(-1, sample.CurrentTokenIndex);
 
-        LyricFrameSample middle = LyricSampler.Sample(CreateDocument(line), Us(2_500_000));
+        TextFrameSample middle = LyricSampler.Sample(CreateDocument(line), Us(2_500_000));
         Assert.Equal(0d, middle.Tokens[1].Progress, 1e-9);
         Assert.Equal(0d, middle.Tokens[2].Progress, 1e-9);
         Assert.Equal(-1, middle.CurrentTokenIndex);
@@ -155,7 +155,7 @@ public sealed class LyricSamplerTests
             LyricToken.Create("t1", "夜"),
             CreateToken("t2", "空", 2_000_000, 4_000_000));
 
-        LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(1_000_000));
+        TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(1_000_000));
 
         Assert.Equal(ProgressSource.Unavailable, sample.Tokens[0].Source);
         Assert.Equal(0d, sample.Tokens[0].Progress, 1e-9);
@@ -175,7 +175,7 @@ public sealed class LyricSamplerTests
             LyricToken.Create("t2", "空", new TimeRange(3_000_000, 1_000_000), TimingStatus.Invalid),
             LyricToken.Create("t3", "中"));
 
-        LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(2_000_000));
+        TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(2_000_000));
 
         Assert.Equal(ProgressSource.Unavailable, sample.Tokens[0].Source);
         Assert.Equal(ProgressSource.Unavailable, sample.Tokens[1].Source);
@@ -193,7 +193,7 @@ public sealed class LyricSamplerTests
             4_000_000,
             LyricToken.Create("t1", "夜", new TimeRange(2_000_000, 2_000_000), TimingStatus.Invalid));
 
-        LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(2_000_000));
+        TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(2_000_000));
 
         Assert.Equal(ProgressSource.Unavailable, sample.Tokens[0].Source);
         Assert.Equal(0d, sample.Tokens[0].Progress);
@@ -233,7 +233,7 @@ public sealed class LyricSamplerTests
 
         for (long timeUs = 0; timeUs < 5_000_000; timeUs += 100_000)
         {
-            LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), timeUs);
+            TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), timeUs);
 
             Assert.Equal(line.Tokens.Length, sample.Tokens.Length);
 
@@ -269,7 +269,7 @@ public sealed class LyricSamplerTests
 
         for (long timeUs = 0; timeUs < 5_000_000; timeUs += 50_000)
         {
-            LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), timeUs);
+            TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), timeUs);
             int boundary = 0;
 
             while (boundary < sample.Tokens.Length && sample.Tokens[boundary].IsSung)
@@ -292,7 +292,7 @@ public sealed class LyricSamplerTests
         // 行文本是"夜空"，但元素只有"夜"——数据被外部改坏过。
         LyricLine line = CreateLine("l1", "夜空", 0, 4_000_000, CreateToken("t1", "夜", 0, 4_000_000));
 
-        LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(1_000_000));
+        TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(1_000_000));
 
         Assert.False(sample.TokensMatchLineText);
     }
@@ -302,7 +302,7 @@ public sealed class LyricSamplerTests
     {
         LyricLine line = CreateLine("l1", "夜空中最亮的星", 0, 4_000_000);
 
-        LyricFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(2_000_000));
+        TextFrameSample sample = LyricSampler.Sample(CreateDocument(line), Us(2_000_000));
 
         Assert.True(sample.HasLine);
         Assert.False(sample.HasTokens);
@@ -330,8 +330,8 @@ public sealed class LyricSamplerTests
     {
         LyricsDocument lyrics = CreateDocument();
 
-        LyricFrameSample first = LyricSampler.Sample(lyrics, Us(2_000_000));
-        LyricFrameSample second = LyricSampler.Sample(lyrics, Us(2_000_000));
+        TextFrameSample first = LyricSampler.Sample(lyrics, Us(2_000_000));
+        TextFrameSample second = LyricSampler.Sample(lyrics, Us(2_000_000));
 
         Assert.Equal(first, second);
         Assert.Equal("夜空中最亮的星", lyrics.Lines[0].Text);
@@ -353,7 +353,7 @@ public sealed class LyricSamplerTests
         { RubyAnnotations = [RubyAnnotation.Create("ruby", "base", "せん") with
             { Segments = [RubyTextSegment.Create("se", "せ", new(1_000, 2_000), TimingStatus.Imported),
                 RubyTextSegment.Create("n", "ん", new(3_000, 4_000), TimingStatus.Imported)] }] };
-        LyricFrameSample sample = LyricSampler.SampleLine(line, 1_500);
+        TextFrameSample sample = LyricSampler.SampleLine(line, 1_500);
         // B1：两拍各 1 字素，第 1 拍进行一半时基础字进度为 0.5 × 0.5 = 0.25。
         Assert.Equal(.25d, sample.Tokens[0].Progress, 10);
         Assert.NotNull(sample.Tokens[0].ActiveSegment);
@@ -363,12 +363,12 @@ public sealed class LyricSamplerTests
         Assert.Equal(0d, sample.RubySegments[1].Progress); Assert.False(sample.RubySegments[1].IsCurrent);
         Assert.Equal(1, sample.RubySegments[1].Utf16Start);
         // 拍间空隙：保持第 1 拍终点权重 0.5 等待下一拍。
-        LyricFrameSample gap = LyricSampler.SampleLine(line, 2_500);
+        TextFrameSample gap = LyricSampler.SampleLine(line, 2_500);
         Assert.Equal(.5d, gap.Tokens[0].Progress, 10);
         Assert.True(gap.Tokens[0].ActiveSegment!.Value.InGap);
         Assert.True(gap.RubySegments[0].IsSung); Assert.False(gap.RubySegments[1].IsCurrent);
         // 第 2 拍进行一半时基础字进度为 0.5 + 0.5 × 0.5 = 0.75。
-        LyricFrameSample second = LyricSampler.SampleLine(line, 3_500);
+        TextFrameSample second = LyricSampler.SampleLine(line, 3_500);
         Assert.Equal(.75d, second.Tokens[0].Progress, 10);
     }
 
@@ -377,7 +377,7 @@ public sealed class LyricSamplerTests
     {
         LyricLine line = CreateLine("line", "字", 0, 10_000, CreateToken("base", "字", 0, 10_000)) with
             { RubyAnnotations = [RubyAnnotation.Create("ruby", "base", "じ")] };
-        LyricFrameSample sample = LyricSampler.SampleLine(line, 5_000);
+        TextFrameSample sample = LyricSampler.SampleLine(line, 5_000);
         Assert.Equal(sample.Tokens[0].Progress, Assert.Single(sample.RubySegments).Progress);
         Assert.Equal(ProgressSource.FromToken, sample.RubySegments[0].Source);
     }

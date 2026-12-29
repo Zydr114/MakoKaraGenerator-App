@@ -54,7 +54,7 @@ public sealed class SdkProjectionTests
     public void 逐字投影复用共享采样器半开边界(long timeUs, bool current, bool sung, double progress)
     {
         LyricLine line = Source().Lyrics.Branches[0].Lines[0];
-        LyricFrameSample source = LyricSampler.SampleLine(line, timeUs);
+        TextFrameSample source = LyricSampler.SampleLine(line, timeUs);
         PerformanceSample actual = ContentProjection.TokenPerformance(line.Tokens[0], source.Tokens[0], timeUs, source.TokensMatchLineText);
         Assert.Equal(current, actual.IsCurrent); Assert.Equal(sung, actual.IsSung);
         Assert.Equal(progress, actual.Progress); Assert.Equal(ProgressSource.Token, actual.ProgressSource);
@@ -71,7 +71,7 @@ public sealed class SdkProjectionTests
         PerformanceSample row = ContentProjection.LinePerformance(line, 3000);
         Assert.Equal(ProgressSource.Line, row.ProgressSource);
         Assert.True(row.IsCurrent);
-        LyricFrameSample source = LyricSampler.SampleLine(line, 1500);
+        TextFrameSample source = LyricSampler.SampleLine(line, 1500);
         PerformanceSample badMapping = ContentProjection.TokenPerformance(line.Tokens[0], source.Tokens[0], 1500, tokensMatchLineText: false);
         Assert.Equal(ProgressSource.Unavailable, badMapping.ProgressSource);
         Assert.Null(badMapping.Progress); Assert.False(badMapping.IsCurrent);

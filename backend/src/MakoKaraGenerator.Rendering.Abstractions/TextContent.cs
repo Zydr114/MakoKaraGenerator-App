@@ -36,7 +36,8 @@ public sealed class TextLineContent
         }
     }
 
-    internal static TextLineContent FromLyric(LyricLine line) => Lyrics.GetValue(line, static source =>
+    /// <summary>复用真实歌词的文字视图，无需为每一帧复制单元。</summary>
+    public static TextLineContent FromLyric(LyricLine line) => Lyrics.GetValue(line, static source =>
         new(source.Id, source.Text, [.. source.Tokens.Select(static token =>
             new TextUnitContent(token.Id, token.Text, token.StyleOverride, null, token))],
             source.StyleOverride, null, source));

@@ -87,7 +87,7 @@ public sealed partial class SkiaSceneGeometry
             int start = index < 0 ? 0 : index / count * count;
             void Add(LyricLine line, int slotIndex)
             {
-                lines.Add(new() { Branch = branch, Presentation = presentation, Frame = StaticSample(line), LocalTransform = tree.FindLine(line.Id)?.LocalTransform,
+                lines.Add(new() { Branch = branch, Presentation = presentation, Frame = TextFrameSample.Untimed(TextLineContent.FromLyric(line)), LocalTransform = tree.FindLine(line.Id)?.LocalTransform,
                     DisplayClipId = assignedClip?.Id,
                     DisplayContainerId = containerId, SlotId = profile.Slots[slotIndex].Id,
                     ParentNodeId = tree.FindNode(containerId)!.Layout!.SlotIds[slotIndex],
@@ -124,7 +124,7 @@ public sealed partial class SkiaSceneGeometry
                 members = segment.Lines.Where(line => line.Time is { IsValid: true } range
                     && range.StartUs < selectedTime.EndUs && selectedTime.StartUs < range.EndUs);
             foreach (var line in members)
-                lines.Add(new() { Branch = branch, Presentation = presentation, Frame = StaticSample(line),
+                lines.Add(new() { Branch = branch, Presentation = presentation, Frame = TextFrameSample.Untimed(TextLineContent.FromLyric(line)),
                     LocalTransform = tree.FindLine(line.Id)?.LocalTransform, DisplayClipId = assignedClip?.Id,
                     DisplayContainerId = containerId, Placement = presentation.DefaultPlacement });
         }
@@ -200,18 +200,5 @@ public sealed partial class SkiaSceneGeometry
             BaseTopLeft = new(origin + baseInk.Left, baseline + baseInk.Top),
             BaseBottomRight = new(origin + baseInk.Right, baseline + baseInk.Bottom),
         };
-    }
-
-    private static LyricFrameSample StaticSample(LyricLine line)
-    {
-        int offset = 0;
-        var tokens = line.Tokens.Select((token, index) =>
-        {
-            TokenSample sample = new(index, offset, token.Text.Length, 0, ProgressSource.Unavailable, false);
-            offset += token.Text.Length;
-            return sample;
-        }).ToImmutableArray();
-        return new LyricFrameSample { Line = line, Tokens = tokens,
-            TokensMatchLineText = string.Concat(line.Tokens.Select(entry => entry.Text)) == line.Text };
     }
 }

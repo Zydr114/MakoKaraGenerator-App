@@ -74,7 +74,7 @@ internal sealed partial class SkiaWipeRenderer
     /// <param name="wipe">元素解析后的扫字样式。</param>
     /// <param name="fontSizePx">行字号；峰宽 = 比例 × 字号。</param>
     /// <returns>有元素正在演唱时只有它的峰；没有时取按时间外推后仍压到自己区间的元素的峰（滑入、滑出）。</returns>
-    internal static IReadOnlyList<HighlightPeak> BuildHighlights(LyricFrameSample sample, ShapedLine shaped,
+    internal static IReadOnlyList<HighlightPeak> BuildHighlights(TextFrameSample sample, ShapedLine shaped,
         Func<TokenSample, WipeSpec> wipe, float fontSizePx)
     {
         if (!sample.HasTokens || !sample.TokensMatchLineText) return Array.Empty<HighlightPeak>();
@@ -107,7 +107,7 @@ internal sealed partial class SkiaWipeRenderer
     }
 
     /// <summary>一段注音的高亮峰，偏移相对注音左端；分段各按自己的进度，宽度按注音字号。</summary>
-    internal static IReadOnlyList<HighlightPeak> BuildRubyHighlights(RubyLayout entry, LyricFrameSample sample, WipeHighlightSpec? spec)
+    internal static IReadOnlyList<HighlightPeak> BuildRubyHighlights(RubyLayout entry, TextFrameSample sample, WipeHighlightSpec? spec)
     {
         if (spec is null) return Array.Empty<HighlightPeak>();
         List<HighlightPeak>? current = null, moving = null;

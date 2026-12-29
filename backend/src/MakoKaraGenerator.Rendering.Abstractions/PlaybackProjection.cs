@@ -78,7 +78,7 @@ public static class PlaybackProjection
                     visibleSamples.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.BindingId, b.BindingId));
 
                 var first = visibleSamples[0];
-                LyricFrameSample performance = first.AnimationPolicy == LyricBranchAnimationPolicy.Karaoke
+                TextFrameSample performance = first.AnimationPolicy == LyricBranchAnimationPolicy.Karaoke
                     && first.Frame.TimeUs == scene.TimeUs
                     && (first.Frame.LineProgress > 0 || first.Frame.Tokens.Any(static t => t.Source != ProgressSource.Unavailable))
                     ? first.Frame

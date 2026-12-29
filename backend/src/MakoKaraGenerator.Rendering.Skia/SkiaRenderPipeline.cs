@@ -869,7 +869,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         SKCanvas canvas,
         ShapedLine shaped,
         TextLayoutOptions options,
-        LyricFrameSample sample,
+        TextFrameSample sample,
         TextLineContent line,
         float originX,
         float baselineY,

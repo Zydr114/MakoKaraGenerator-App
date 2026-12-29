@@ -165,7 +165,7 @@ public sealed class FrozenExitGeometry
         return new(line, cloned, tokenGeometry, lineGeometry, clonedGroups);
     }
 
-    private static LyricFrameSample SampleVisual(SceneLineSample line, long timeUs)
+    private static TextFrameSample SampleVisual(SceneLineSample line, long timeUs)
     {
         if (line.Content.Lyric is not { } lyric) return line.Frame with { TimeUs = timeUs };
         var frame = LyricSampler.SampleLine(lyric, timeUs, line.Frame.LineIndex);

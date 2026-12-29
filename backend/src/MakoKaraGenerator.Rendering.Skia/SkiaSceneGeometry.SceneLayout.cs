@@ -12,13 +12,13 @@ public sealed partial class SkiaSceneGeometry
     {
         var result = frame.Lines.ToArray();
         var groups = result.Select((entry, index) => (entry, index)).Where(item =>
-            item.entry.RichText is null && item.entry.AnimationPolicy == LyricBranchAnimationPolicy.Static)
+            item.entry.Presentation is not null && item.entry.AnimationPolicy == LyricBranchAnimationPolicy.Static)
             .GroupBy(item => item.entry.ContainerId);
         foreach (var group in groups)
         {
             var rows = group.ToArray();
-            if (rows.Length == 1 && rows[0].entry.Presentation.SafeArea == NormalizedSafeArea.Full) continue;
-            var branch = rows[0].entry.Presentation;
+            var branch = rows[0].entry.Presentation!;
+            if (rows.Length == 1 && branch.SafeArea == NormalizedSafeArea.Full) continue;
             if (!branch.SafeArea.IsValid) continue;
             var measured = rows.Select(row => MeasureSceneGeometry(snapshot, frame, row.entry with { LocalTransform = null }, composition).Geometry).ToArray();
             if (measured.Any(geometry => geometry is null)) continue;

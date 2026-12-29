@@ -163,6 +163,9 @@ public sealed class TextPresentationTests
             Assert.All(row.Line.Tokens, token => Assert.Null(token.Lyric));
             Assert.All(row.Line.Tokens, token => Assert.Null(token.Time));
             var sample = Assert.Single(scene.Lines, line => line.BindingId == row.BindingId);
+            Assert.True(sample.Frame.HasLine);
+            Assert.Same(row.Line, sample.Frame.Content);
+            Assert.Null(sample.Presentation);
             Assert.Equal("title", sample.ParentId);
             Assert.Equal(200_000L, sample.LoadStartUs);
             Assert.All(sample.Frame.Tokens, token => Assert.Equal(ProgressSource.Unavailable, token.Source));

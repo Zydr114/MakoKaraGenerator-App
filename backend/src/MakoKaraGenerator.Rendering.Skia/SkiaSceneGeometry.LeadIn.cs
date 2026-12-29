@@ -35,8 +35,9 @@ public sealed partial class SkiaSceneGeometry
         var ink = inline && local is not null ? new TextInkBounds(
             Math.Min(groupInk.Left, (float)local.GroupLeft), Math.Min(groupInk.Top, (float)local.GroupTop),
             Math.Max(groupInk.Right, (float)local.GroupRight), Math.Max(groupInk.Bottom, (float)local.GroupBottom)) : groupInk;
-        var safe = scene.Presentation.SafeArea;
-        double maxWidth = Math.Min(scene.Presentation.MaxWidthRatio, safe.Right - safe.Left);
+        var presentation = scene.Presentation ?? throw new InvalidOperationException("缺少文字行布局。");
+        var safe = presentation.SafeArea;
+        double maxWidth = Math.Min(presentation.MaxWidthRatio, safe.Right - safe.Left);
         LineRenderGeometry Build(ScenePlacement? placement) =>
             BuildGeometry(line.Id, style, shaped, composition, placement, ink, maxWidth, scene, includeWorld);
         var geometry = Build(scene.Placement);

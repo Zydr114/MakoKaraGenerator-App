@@ -213,7 +213,7 @@ public sealed class LyricSceneIntegrationTests
         Assert.Equal(2, scenes.Length);
         Assert.Equal(new(.28, .3), moved.LyricPresentation.FindNode(scenes[0].ParentId)!.Placement.Position);
         Assert.Equal(new(.72, .7), moved.LyricPresentation.FindNode(scenes[1].ParentId)!.Placement.Position);
-        var container = SceneMatrix.Container(scenes[0].Presentation, moved.Composition);
+        var container = SceneMatrix.Container(scenes[0].Presentation!, moved.Composition);
         var firstPivot = container.Map(new(640 * .28, 360 * .3));
         var secondPivot = container.Map(new(640 * .72, 360 * .7));
         Assert.Equal(640 * .352, secondPivot.X - firstPivot.X, 6);

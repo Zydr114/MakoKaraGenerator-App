@@ -39,7 +39,7 @@ public static class FrameProjection
                 new(line.SourceElementId), new(line.ExitReplica is { SourceNodePath.Length: >= 2 } exit ? exit.SourceNodePath[^2] : line.ParentId), programId,
                 line.DisplayClipId is { } clip ? new(clip) : null, line.CueId is { } cue ? new(cue) : null,
                 PhaseAt(line.Content, scene.TimeUs, line.DisplayPhase == SceneDisplayPhase.Preparation,
-                    line.Presentation.SlotSequenceProfile?.RetentionPolicy == SlotRetentionPolicy.UntilSlotReplacement),
+                    line.Presentation?.SlotSequenceProfile?.RetentionPolicy == SlotRetentionPolicy.UntilSlotReplacement),
                 1d));
         }
         return result.MoveToImmutable();
@@ -86,7 +86,7 @@ public static class FrameProjection
             // 演唱输入来自同一个 LyricSampler；Static／FollowPrimary 的绘制状态可能刻意清零。
             // 该视觉策略不能抹去源区间或将静态对象假装为未定时。
             // 无演唱来源的行复用自身的文字单元采样。
-            LyricFrameSample performanceFrame = source.Lyric is not { } lyric || line.ExitReplica is null
+            TextFrameSample performanceFrame = source.Lyric is not { } lyric || line.ExitReplica is null
                 && line.AnimationPolicy == LyricBranchAnimationPolicy.Karaoke
                 && line.Frame.TimeUs == scene.TimeUs
                 && (line.Frame.LineProgress > 0 || line.Frame.Tokens.Any(static t => t.Source != Rendering.ProgressSource.Unavailable))

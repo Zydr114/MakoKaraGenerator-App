@@ -128,61 +128,6 @@ public readonly record struct TokenSample(
 }
 
 /// <summary>
-/// 某一时刻的歌词采样结果：当前显示哪一行、整行与逐元素的进度。
-/// </summary>
-/// <remarks>
-/// <para>
-/// 本类型是"时间 → 画面"的唯一解释（docs/development.md §10.1 的"时间轴采样器"），
-/// 预览与最终渲染都必须用它，不允许各自再算一遍进度（§3.2 硬性约束）。
-/// </para>
-/// <para>
-/// 采样是<b>纯函数</b>：相同的文档与时刻永远得到相同结果，
-/// 因此可以放心地拿去做帧缓存键与金样测试（roadmap RENDER-03 / RENDER-05）。
-/// </para>
-/// </remarks>
-public sealed record LyricFrameSample
-{
-    /// <summary>没有任何可显示内容的采样（时间在首行之前，或文档为空）。</summary>
-    public static LyricFrameSample Empty { get; } = new();
-
-    /// <summary>采样时刻（微秒）。</summary>
-    public long TimeUs { get; init; }
-
-    /// <summary>当前行的下标；<see cref="Empty"/> 为 -1。</summary>
-    public int LineIndex { get; init; } = -1;
-
-    /// <summary>当前行；没有可显示行时为 <see langword="null"/>。</summary>
-    public LyricLine? Line { get; init; }
-
-    /// <summary>整行已演唱的比例，恒在 0 到 1 之间。</summary>
-    public double LineProgress { get; init; }
-
-    /// <summary><see cref="LineProgress"/> 的精度来源。</summary>
-    public ProgressSource LineProgressSource { get; init; } = ProgressSource.Unavailable;
-
-    /// <summary>逐元素状态，按行内顺序。</summary>
-    public ImmutableArray<TokenSample> Tokens { get; init; } = [];
-
-    /// <summary>注音片段状态，按行内注音及片段顺序；不改变 Tokens 语义。</summary>
-    public ImmutableArray<RubyTextSegmentSample> RubySegments { get; init; } = [];
-
-    /// <summary>此刻正在演唱的元素序号；没有则为 -1。</summary>
-    public int CurrentTokenIndex { get; init; } = -1;
-
-    /// <summary>元素的文本拼接是否与行文本完全一致；不一致时逐字高亮不可信。</summary>
-    public bool TokensMatchLineText { get; init; }
-
-    /// <summary>当前行是否已经唱完（整行进度为 1）。</summary>
-    public bool IsLineComplete => LineProgress >= 1d;
-
-    /// <summary>是否有可显示的行。</summary>
-    public bool HasLine => Line is not null;
-
-    /// <summary>当前行是否带有元素。</summary>
-    public bool HasTokens => !Tokens.IsEmpty;
-}
-
-/// <summary>
 /// 把"时间"解释成"画面状态"的采样器。
 /// </summary>
 /// <remarks>
@@ -282,9 +227,9 @@ public static class LyricSampler
     /// <summary>采样某个时刻的画面状态。</summary>
     /// <param name="lyrics">歌词文档。</param>
     /// <param name="timeUs">时刻（微秒）。</param>
-    /// <returns>该时刻的行与元素状态；没有可显示行时是 <see cref="LyricFrameSample.Empty"/>。</returns>
+    /// <returns>该时刻的行与元素状态；没有可显示行时是 <see cref="TextFrameSample.Empty"/>。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="lyrics"/> 为 <see langword="null"/> 时抛出。</exception>
-    public static LyricFrameSample Sample(LyricsDocument lyrics, long timeUs)
+    public static TextFrameSample Sample(LyricsDocument lyrics, long timeUs)
     {
         ArgumentNullException.ThrowIfNull(lyrics);
 
@@ -292,7 +237,7 @@ public static class LyricSampler
 
         if (lineIndex < 0)
         {
-            return LyricFrameSample.Empty with { TimeUs = timeUs };
+            return TextFrameSample.Empty with { TimeUs = timeUs };
         }
 
         return SampleLine(lyrics.Lines[lineIndex], timeUs, lineIndex);
@@ -303,14 +248,14 @@ public static class LyricSampler
     /// <param name="timeUs">时刻。</param>
     /// <param name="lineIndex">行在所属分支中的序号。</param>
     /// <returns>不修改源数据的行进度。</returns>
-    public static LyricFrameSample SampleLine(LyricLine line, long timeUs, int lineIndex = -1)
+    public static TextFrameSample SampleLine(LyricLine line, long timeUs, int lineIndex = -1)
     {
         ArgumentNullException.ThrowIfNull(line);
         LineSamplerMetadata metadata = GetLineMetadata(line);
         (double lineProgress, ProgressSource lineSource) = ComputeLineProgress(line, timeUs);
         ImmutableArray<TokenSample> tokens = SampleTokens(line, metadata, timeUs);
 
-        return new LyricFrameSample
+        return new TextFrameSample
         {
             TimeUs = timeUs,
             LineIndex = lineIndex,

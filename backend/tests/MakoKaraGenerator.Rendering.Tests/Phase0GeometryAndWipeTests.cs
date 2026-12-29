@@ -264,14 +264,14 @@ public sealed class Phase0GeometryAndWipeTests
             RubyAnnotations = [ruby],
         };
 
-        LyricFrameSample atBeat1Mid = LyricSampler.SampleLine(line, 1_100_000);
+        TextFrameSample atBeat1Mid = LyricSampler.SampleLine(line, 1_100_000);
         Assert.Equal(1d / 3d, atBeat1Mid.Tokens[0].Progress, 10);
         Assert.NotNull(atBeat1Mid.Tokens[0].ActiveSegment);
 
-        LyricFrameSample atBeat1End = LyricSampler.SampleLine(line, 1_200_000);
+        TextFrameSample atBeat1End = LyricSampler.SampleLine(line, 1_200_000);
         Assert.Equal(2d / 3d, atBeat1End.Tokens[0].Progress, 10);
 
-        LyricFrameSample atBeat2Mid = LyricSampler.SampleLine(line, 1_600_000);
+        TextFrameSample atBeat2Mid = LyricSampler.SampleLine(line, 1_600_000);
         Assert.Equal(5d / 6d, atBeat2Mid.Tokens[0].Progress, 10);
 
         // 验证羽化过渡带在多拍字上真正产生中间过渡像素（未退化为硬切换），且扫字高亮生效。

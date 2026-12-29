@@ -17,8 +17,7 @@ public interface ITextClusterProvider
 /// <summary>一行独立文字的展示来源。行与单元仅供现有场景和脚本接口寻址，始终没有演唱时间。</summary>
 public sealed class TextLinePresentation
 {
-    private readonly LyricBranchPresentation _presentation;
-    private readonly LyricFrameSample _sample;
+    private readonly TextFrameSample _sample;
 
     internal TextLinePresentation(ScheduledTextBlock block, int index, TextBranch branch)
     {
@@ -26,15 +25,7 @@ public sealed class TextLinePresentation
         RowIndex = index;
         Branch = branch;
         Line = branch.Lines[index];
-        _presentation = new() { BranchId = branch.Id };
-        var units = ImmutableArray.CreateBuilder<TokenSample>(Line.Tokens.Length);
-        int offset = 0;
-        foreach (var unit in Line.Tokens)
-        {
-            units.Add(new(units.Count, offset, unit.Text.Length, 0, ProgressSource.Unavailable, false));
-            offset += unit.Text.Length;
-        }
-        _sample = new() { LineIndex = index, Tokens = units.MoveToImmutable(), TokensMatchLineText = true };
+        _sample = TextFrameSample.Untimed(Line, index);
         BindingId = "caption-load/" + Uri.EscapeDataString(Line.Id);
         ElementId = SceneDefinitionBuilder.TextId(branch.Id, Line.Id);
     }
@@ -62,7 +53,7 @@ public sealed class TextLinePresentation
     /// <summary>展示时钟不会驱动扫字。装载与冻结复用同一份无演唱采样。</summary>
     public SceneLineSample Sample(long timeUs) => new()
     {
-        RichText = this, Branch = Branch, Presentation = _presentation,
+        RichText = this, Branch = Branch,
         BindingId = BindingId, LoadStartUs = StartUs, DisplayContainerId = Block.NodeId,
         Frame = _sample with { TimeUs = timeUs },
     };

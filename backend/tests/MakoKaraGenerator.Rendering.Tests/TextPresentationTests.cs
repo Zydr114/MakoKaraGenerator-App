@@ -3,6 +3,7 @@ using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
+using MakoKaraGenerator.Scripting.Projection;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
@@ -66,9 +67,41 @@ public sealed class TextPresentationTests
     }
 
     [Fact]
-    public async Task 字幕会话先合并真实连字再分配独立写入目标且保持原始快照()
+    public async Task 连字边界相同的导出通道复用时间线而变更边界会失效()
     {
-        var project = Attach(CaptionProject(), await ClusterExit(), "cluster-exit");
+        var snapshot = LigatureSnapshot(await ClusterExit());
+        using var geometry = new SkiaSceneGeometry();
+        var cache = new PreviewProjectionCache();
+        ProjectSnapshot Measure() => PreviewProjectionCache.BindPresentation(snapshot,
+            TextPresentationCatalog.Measure(snapshot, geometry, default));
+        static TimelineProjection Get(ProjectSnapshot view) =>
+            PreviewProjectionCache.Timeline(view, Scripting.AudioFeatures.NotAnalyzed, default);
+        ProjectSnapshot first;
+        TimelineProjection timeline;
+        using (cache.Bind(snapshot, "caption"))
+        {
+            first = Measure();
+            timeline = Get(first);
+            Assert.Same(first, Measure());
+            Assert.Same(timeline, Get(Measure()));
+        }
+        snapshot = snapshot with { };
+        using (cache.Bind(snapshot, "caption", colorContinuation: true))
+        {
+            var next = Measure();
+            Assert.NotSame(first, next);
+            Assert.Same(timeline, Get(next));
+            var split = PreviewProjectionCache.BindPresentation(snapshot, snapshot);
+            Assert.Same(snapshot, split);
+            Assert.NotSame(timeline, Get(split));
+            Assert.Equal(6, Get(split).Content.Tokens.Length);
+            Assert.Equal(4, Get(Measure()).Content.Tokens.Length);
+        }
+    }
+
+    private static ProjectSnapshot LigatureSnapshot(EffectPackageContents package)
+    {
+        var project = Attach(CaptionProject(), package, "cluster-exit");
         var tree = project.LyricPresentation;
         var node = tree.FindNode("title")!;
         var row = new TextBlockRow { Id = "test", Spans = [
@@ -76,8 +109,14 @@ public sealed class TextPresentationTests
         ] };
         var block = node with { TextBlock = node.TextBlock! with { Rows = [row] },
             StyleOverride = node.StyleOverride! with { FontFamilyName = TestFonts.LigatureFfi } };
-        var snapshot = ProjectSnapshot.FromProject(project with
+        return ProjectSnapshot.FromProject(project with
             { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(node, block) } });
+    }
+
+    [Fact]
+    public async Task 字幕会话先合并真实连字再分配独立写入目标且保持原始快照()
+    {
+        var snapshot = LigatureSnapshot(await ClusterExit());
         using var geometry = new SkiaSceneGeometry();
         var view = TextPresentationCatalog.Measure(snapshot, geometry, default);
         var projected = Assert.Single(TextPresentationCatalog.For(view).Rows);

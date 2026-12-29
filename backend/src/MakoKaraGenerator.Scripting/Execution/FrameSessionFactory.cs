@@ -58,7 +58,8 @@ internal sealed class FrameSessionFactory
             if (_sourceGeometryFactory is not null)
                 sourceGeometry = _sourceGeometryFactory() ?? throw new InvalidOperationException("源几何后端工厂返回 null。");
             var renderSnapshot = snapshot;
-            snapshot = TextPresentationCatalog.Measure(snapshot, sourceGeometry ?? geometry, cancellationToken);
+            snapshot = PreviewProjectionCache.BindPresentation(renderSnapshot,
+                TextPresentationCatalog.Measure(snapshot, sourceGeometry ?? geometry, cancellationToken));
             var timeline = PreviewProjectionCache.Timeline(snapshot, _audio, cancellationToken);
             if (timings != null) timings.Timeline = timings.Lap();
             var content = timeline.Content;

@@ -10,6 +10,7 @@ public sealed class PreviewProjectionCache
     private static readonly AsyncLocal<Binding?> Active = new();
     private string? _key;
     private TimelineProjection? _timeline;
+    private ImmutableArray<string> _measuredUnits = [];
     private readonly Dictionary<(EffectBinding, SourceSubscription), TimelineIndex> _indexes = [];
     private readonly Dictionary<(EffectInstanceId, EventId, BurstAnchor), ImmutableArray<ParticleSource>> _burstSources = [];
     private int _sourceCount;
@@ -17,7 +18,8 @@ public sealed class PreviewProjectionCache
     private sealed class Binding(ProjectSnapshot snapshot, PreviewProjectionCache cache) : IDisposable
     {
         private readonly Binding? _previous = Active.Value;
-        internal ProjectSnapshot Snapshot => snapshot;
+        internal ProjectSnapshot Snapshot { get; } = snapshot;
+        internal ProjectSnapshot Session { get; set; } = snapshot;
         internal PreviewProjectionCache Cache => cache;
         public void Dispose() => Active.Value = _previous;
     }
@@ -26,18 +28,43 @@ public sealed class PreviewProjectionCache
     public IDisposable Bind(ProjectSnapshot snapshot, string key, bool colorContinuation = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        if (!colorContinuation || _key != key)
+        if (_key != key)
+        {
+            _key = key;
+            ResetProjection();
+        }
+        else if (!colorContinuation)
         {
             _burstSources.Clear();
             _sourceCount = 0;
         }
-        if (_key != key)
-        {
-            _key = key;
-            _timeline = null;
-            _indexes.Clear();
-        }
         return Active.Value = new(snapshot, this);
+    }
+
+    private void ResetProjection()
+    {
+        _timeline = null;
+        _indexes.Clear();
+        _burstSources.Clear();
+        _sourceCount = 0;
+        _measuredUnits = [];
+    }
+
+    // 字体整形可能把多个字素合成同一目标。工程键相同仍需核对行身份和单元起点。
+    // 只在同一轮 Bind 内复用完整快照，跨轮续接必须保留新快照的颜色等输入。
+    internal static ProjectSnapshot BindPresentation(ProjectSnapshot snapshot, ProjectSnapshot measured)
+    {
+        if (Active.Value is not { } current || !ReferenceEquals(current.Snapshot, snapshot)) return measured;
+        var cache = current.Cache;
+        ImmutableArray<string> units = ReferenceEquals(snapshot, measured) ? [] :
+            [.. TextPresentationCatalog.For(measured).Rows.SelectMany(row => row.Line.Tokens.Select(unit => unit.Id))];
+        if (!cache._measuredUnits.AsSpan().SequenceEqual(units.AsSpan()))
+        {
+            cache.ResetProjection();
+            cache._measuredUnits = units;
+        }
+        else if (!ReferenceEquals(current.Session, snapshot)) return current.Session;
+        return current.Session = measured;
     }
 
     // Base layout only determines which source identities exist. Final anchors, author state,
@@ -61,7 +88,7 @@ public sealed class PreviewProjectionCache
     internal static TimelineProjection Timeline(ProjectSnapshot snapshot, AudioFeatures audio, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var cache = Active.Value is { } current && ReferenceEquals(current.Snapshot, snapshot) ? current.Cache : null;
+        var cache = Active.Value is { } current && ReferenceEquals(current.Session, snapshot) ? current.Cache : null;
         if (cache?._timeline is { } timeline) return timeline;
         var created = TimelineProjection.Create(snapshot, ReplayReason.Initial, audio, token);
         if (cache != null) cache._timeline = created;

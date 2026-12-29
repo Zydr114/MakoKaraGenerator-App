@@ -1,3 +1,5 @@
+using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Text;
 
@@ -6,6 +8,48 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class ClusterFontTests
 {
     private static string Monospace => OperatingSystem.IsWindows() ? "Consolas" : "DejaVu Sans Mono";
+
+    private static ProjectSnapshot Snapshot(string text)
+    {
+        var line = LyricLine.Create("line", text, new(0, 3_000_000), TimingStatus.Confirmed,
+            [LyricToken.Create("token", text, new(0, 3_000_000), TimingStatus.Confirmed)])
+            with { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "o")] };
+        return ProjectSnapshot.FromProject(Project.Create("替换字形", new()
+        {
+            CanvasWidth = 640, CanvasHeight = 360, OutputDurationUs = 3_000_000,
+        }, LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with
+        {
+            FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 72, Shadow = null, Glow = null, Stroke = null,
+            UnsungColor = RgbaColor.White, SungColor = RgbaColor.White,
+        })));
+    }
+
+    [Fact]
+    public void 真实字簇记录字号与可选替换轮廓且保留原轮廓()
+    {
+        var geometry = new SkiaSceneGeometry();
+        var scene = geometry.GetSceneFrame(Snapshot("AffiZ"), 500_000);
+        var clusters = Assert.Single(scene.TokenGeometries).Clusters;
+        var ligature = clusters[1];
+        var ruby = clusters[^1];
+        Assert.Equal(3, ligature.Utf16Length);
+        Assert.Equal(72, ligature.Typography!.FontSizePx);
+        Assert.Equal(TestFonts.LigatureFfi, ligature.Typography.FontFamilyName);
+        Assert.NotNull(ruby.Target.RubyId);
+        Assert.True(ruby.Typography!.FontSizePx < 72);
+        Assert.Null(ruby.FontShapeSource);
+        var original = ligature.ShapeSource!(1).Outline!;
+        var copy = ligature.WithGeometry(ligature.Geometry);
+        var changed = copy.FontShapeSource!(1, Monospace).Outline!;
+        var ink = copy.FontInkSource!(1, Monospace)!.Value;
+        Assert.True(changed.Bounds.Width > original.Bounds.Width);
+        Assert.Equal(ink.Center.X, changed.Bounds.Center.X, 2d);
+        Assert.Equal(ink.Center.Y, changed.Bounds.Center.Y, 2d);
+        Assert.Same(original, ligature.ShapeSource!(1).Outline);
+        geometry.Dispose();
+        Assert.Null(copy.FontInkSource(1, Monospace));
+        Assert.Null(copy.FontShapeSource(1, Monospace).Outline);
+    }
 
     [Theory]
     [InlineData("i", 1)]

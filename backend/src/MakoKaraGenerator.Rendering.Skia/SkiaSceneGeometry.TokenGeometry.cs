@@ -132,6 +132,9 @@ public sealed partial class SkiaSceneGeometry
         var annotations = layout.Ruby;
         var owner = new WeakReference<SkiaSceneGeometry>(this);
         var baseOutlines = ShapeSource(owner, shaped, layout.OptionsAt, lineGeometry.OriginX, lineGeometry.BaselineY);
+        var fonts = new ClusterFontSource(owner, layout, lineGeometry.OriginX, lineGeometry.BaselineY);
+        Func<int, string, V2.GlyphOutlineResult> fontOutlines = fonts.Outline;
+        Func<int, string, Fx.Rect2?> fontInk = fonts.Ink;
         int offset = 0;
         TextSpan[] spans = [.. line.Tokens.Select(token =>
         {
@@ -176,7 +179,11 @@ public sealed partial class SkiaSceneGeometry
                     var measured = MeasureUnits(shaped, [unitIndex], lineGeometry.OriginX, lineGeometry.BaselineY,
                         world, sample.BindingId!, "base", owners.Length == 1 && shaped.MappingIsExact);
                     var target = new V2.TextClusterTarget(owners[0], bindingId, measured.DrawUnits[0], unitIndex);
-                    clusters.Add(new(target, owners, unit.Utf16Start, unit.Utf16Length, measured) { ShapeSource = baseOutlines });
+                    clusters.Add(new(target, owners, unit.Utf16Start, unit.Utf16Length, measured)
+                    {
+                        ShapeSource = baseOutlines, Typography = ReadTypography(layout.OptionsAt(unitIndex), unit),
+                        FontShapeSource = fontOutlines, FontInkSource = fontInk,
+                    });
                 }
                 foreach (RubyLayout annotation in annotations.Where(annotation => annotation.TokenIndex == i))
                 {
@@ -189,7 +196,10 @@ public sealed partial class SkiaSceneGeometry
                             lineGeometry.BaselineY + annotation.Baseline, world, sample.BindingId!, "ruby/" + annotation.Id,
                             annotation.Shaped.MappingIsExact);
                         var target = new V2.TextClusterTarget(tokenId, bindingId, measured.DrawUnits[0], unitIndex, new(annotation.Id));
-                        clusters.Add(new(target, [tokenId], unit.Utf16Start, unit.Utf16Length, measured) { ShapeSource = rubyOutlines });
+                        clusters.Add(new(target, [tokenId], unit.Utf16Start, unit.Utf16Length, measured)
+                        {
+                            ShapeSource = rubyOutlines, Typography = ReadTypography(annotation.Options, unit),
+                        });
                     }
                 }
             }

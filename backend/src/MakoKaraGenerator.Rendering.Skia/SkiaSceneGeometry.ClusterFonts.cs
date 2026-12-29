@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.V2;
 using MakoKaraGenerator.Text;
 
 namespace MakoKaraGenerator.Rendering.Skia;
@@ -9,6 +11,38 @@ public sealed partial class SkiaSceneGeometry
     private LayoutCache? _clusterFonts;
 
     internal readonly record struct ClusterDrawing(ShapedDrawUnit Unit, TextLayoutOptions Options);
+
+    private static ClusterTypography ReadTypography(TextLayoutOptions options, ShapedDrawUnit unit) =>
+        new(options.FamilyName, unit.FamilyName, options.FontSizePx, options.FontWeight, options.IsBold, options.IsItalic);
+
+    // 与原轮廓入口一样按行共享，不在准备帧内持有原生字体或设备。
+    private sealed class ClusterFontSource(WeakReference<SkiaSceneGeometry> owner, LineLayout layout,
+        double origin, double baseline)
+    {
+        internal GlyphOutlineResult Outline(int index, string family)
+        {
+            if (!owner.TryGetTarget(out var scene)) return default;
+            lock (scene._synchronizationRoot)
+            {
+                if (scene._disposed) return default;
+                var drawing = scene.ResolveClusterFont(layout.Shaped, index, layout.OptionsAt(index), family);
+                return scene._layoutEngine.GetOutline(layout.Shaped, drawing.Options, drawing.Unit, origin, baseline);
+            }
+        }
+
+        internal Rect2? Ink(int index, string family)
+        {
+            if (!owner.TryGetTarget(out var scene)) return null;
+            lock (scene._synchronizationRoot)
+            {
+                if (scene._disposed) return null;
+                var drawing = scene.ResolveClusterFont(layout.Shaped, index, layout.OptionsAt(index), family);
+                return Union(null, drawing.Unit.Glyphs.Select(glyph => glyph.InkBounds is { } ink
+                    ? (Rect2?)new Rect2(origin + ink.Left, baseline + ink.Top, origin + ink.Right, baseline + ink.Bottom)
+                    : null));
+            }
+        }
+    }
 
     internal ClusterDrawing ResolveClusterFont(ShapedLine line, int index, TextLayoutOptions options, string family)
     {

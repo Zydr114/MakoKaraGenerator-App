@@ -106,6 +106,25 @@ try {
   await hit(rows + '[data-lane-index="1"] .timeline-branch-canvas', .4);
   await wait("!!document.querySelector('.target-objects .object-row[aria-selected=true]')", '外观检查器切换到文本块');
   assert.equal(await page.eval(title), '主歌词');
+  const objectId = "document.querySelector('.target-objects .object-row[aria-selected=true]')?.dataset.targetKey";
+  const firstTarget = await page.eval(objectId);
+  assert.match(firstTarget, /^node:/);
+  await go('lyrics');
+  await hit(rows + '[data-lane-index="0"] .timeline-branch-canvas', .4);
+  await wait(`!!document.querySelector('${rows}[data-lane-index="0"] .timeline-reference-key[aria-pressed=true]')`, '歌词页选中另一个角标');
+  await go('appearance');
+  await wait(`${objectId}?.startsWith('node:') && ${objectId} !== ${JSON.stringify(firstTarget)}`, '外观检查器跟随歌词页选中的角标');
+  const targetId = (await page.eval(objectId)).slice('node:'.length);
+  await ui.click(page, 'button', '放大', { scope: '.timeline-toolbar' });
+  await wait("document.querySelector('.timeline-span')?.textContent === '5.3s'", '放大时间轴');
+  await go('picture');
+  await go('orchestration');
+  await wait(`document.querySelector('.structure-tree .tree-row[aria-selected=true] .node')?.dataset.nodeId === ${JSON.stringify(targetId)}`,
+    '通过画面页后编排检查器仍指向同一角标');
+  assert.equal((await page.eval(layout)).span, '5.3s');
+  await go('appearance');
+  assert.equal(await page.eval(objectId), 'node:' + targetId);
+  await ui.click(page, 'button', '全曲');
   await hit(rows + ' .timeline-branch-name', .5);
   await wait(title + " === '文本块'", '点轨名切换');
   const pos = await page.eval(position);

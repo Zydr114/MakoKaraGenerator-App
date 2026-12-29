@@ -588,9 +588,16 @@ public sealed class ScriptV2PurityAnalyzerTests
     {
         const string source = """
             public sealed record Data(Path2 Path) : PreparedEffect;
-            public sealed class Probe : IPureKaraokeEffect
+            public sealed class Probe : IPureKaraokeEffect, IPureVisualEffect
             {
                 private long _time;
+                private GlyphOutline? _outline;
+                public void EvaluateVisuals(in VisualFrame frame, PreparedEffect data, VisualOutput output)
+                {
+                    foreach (var token in frame.FinalGeometry.Tokens)
+                        foreach (var unit in token.Clusters)
+                            _ = frame.TryGetDrawnOutline(unit.Target, out var drawn);
+                }
                 public PreparedEffect Declare(DeclareContext source)
                     => new Data(new Path2Builder().MoveTo(new(0, 0)).LineTo(new(1, 1)).Build());
                 public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
@@ -608,6 +615,7 @@ public sealed class ScriptV2PurityAnalyzerTests
             """;
         Assert.DoesNotContain(Analyze(source), static value => value.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
         AssertError(Analyze(source.Replace("out var arrival", "out _time", StringComparison.Ordinal)), "MKV2003");
+        AssertError(Analyze(source.Replace("out var drawn", "out _outline", StringComparison.Ordinal)), "MKV2003");
         AssertError(Analyze(source.Replace("Path2 Path", "Path2Builder Path", StringComparison.Ordinal)
             .Replace(".Build()", "", StringComparison.Ordinal)), "MKV2004");
     }

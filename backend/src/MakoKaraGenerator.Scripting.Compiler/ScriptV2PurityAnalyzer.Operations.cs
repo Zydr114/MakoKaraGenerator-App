@@ -200,6 +200,7 @@ public static partial class ScriptV2PurityAnalyzer
             private bool LocalSdkResult(IMethodSymbol method, IArgumentOperation argument)
                 => argument.Parameter?.RefKind == RefKind.Out && IsSdkCall(method)
                     && (method.ContainingType.Name, method.Name) is ("FrameShapes", "TryGetOutline")
+                        or ("VisualFrame", "TryGetDrawnOutline")
                         or ("SweepField", "TryArrivalTime" or "TryAge")
                         or ("GeometrySample" or "TextGeometryMapping", "TryMapBack")
                     && (argument.Value is IDiscardOperation

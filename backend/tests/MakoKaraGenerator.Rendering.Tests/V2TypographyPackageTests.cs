@@ -15,18 +15,34 @@ public sealed class V2TypographyPackageTests
 {
     private static string Mono => OperatingSystem.IsWindows() ? "Consolas" : "DejaVu Sans Mono";
 
-    [Fact]
-    public async Task 换字体沿用原字号与布局且停止写入即恢复()
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 换字体沿用原字号与布局且停止写入即恢复(bool gpu)
     {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        using var reference = new SkiaSceneGeometry();
+        var middle = Assert.Single(reference.GetSceneFrame(Snapshot(), 1_000_000).TokenGeometries[1].Clusters);
+        double before = middle.ShapeSource!(middle.Target.UnitIndex).Outline!.Bounds.Width;
+        double after = middle.FontShapeSource!(middle.Target.UnitIndex, Mono).Outline!.Bounds.Width;
+        Assert.NotEqual(before, after);
         var snapshot = Snapshot(Package("demo.switch", """
             foreach (var c in frame.Clusters)
                 if (c.Target.UnitIndex == 1 && frame.TimeUs >= 1500000 && frame.GetTypography(c.Target)?.FontSizePx == 64)
                     output.SetFontFamily(c.Target, "MONO");
-            """.Replace("MONO", Mono, StringComparison.Ordinal)));
+            """.Replace("MONO", Mono, StringComparison.Ordinal),
+            visual: FormattableString.Invariant($"""
+                var target = frame.FinalGeometry.Tokens[1].Clusters[0].Target;
+                double expected = frame.TimeUs >= 1500000 ? {after:R} : {before:R};
+                if (!frame.TryGetDrawnOutline(target, out var outline) || System.Math.Abs(outline.Bounds.Width - expected) > 0.001)
+                    throw new System.InvalidOperationException("Wrong drawn outline");
+                """)));
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
         Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
         await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
-        using var renderer = new SkiaRenderPipeline();
+        using var device = BaseMaterialRuntimeTests.Device(gpu);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = new SkiaRenderPipeline(null, null, budget, null, false, device, false);
         var original = await BaseMaterialPackageFixture.Prepare(source, snapshot, 1_000_000);
         var changed = await BaseMaterialPackageFixture.Prepare(source, snapshot, 2_000_000);
         var again = await BaseMaterialPackageFixture.Prepare(source, snapshot, 1_000_000);
@@ -168,16 +184,17 @@ public sealed class V2TypographyPackageTests
         });
     }
 
-    private static EffectPackageContents Package(string id, string evaluate, string? layout = null, string declare = "")
+    private static EffectPackageContents Package(string id, string evaluate, string? layout = null, string declare = "", string? visual = null)
     {
         var files = EffectPackageFixture.Files();
         string? method = layout is null ? null : "public void ConfigureTypography(TypographyContext source, TypographyOutput output) { " + layout + " }";
         files["src/PackEffect.cs"] = Encoding.UTF8.GetBytes($$"""
             using MakoKaraGenerator.Scripting;
             using MakoKaraGenerator.Scripting.V2;
-            public sealed class PackEffect : IPureKaraokeEffect{{(method is null ? "" : ", ITokenTypographyEffect")}}
+            public sealed class PackEffect : IPureKaraokeEffect{{(method is null ? "" : ", ITokenTypographyEffect")}}{{(visual is null ? "" : ", IPureVisualEffect")}}
             {
                 {{method}}
+                {{(visual is null ? "" : "public void EvaluateVisuals(in VisualFrame frame, PreparedEffect data, VisualOutput output) { " + visual + " }")}}
                 public PreparedEffect Declare(DeclareContext source) { {{declare}} return PreparedEffect.Empty; }
                 public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
                 {
@@ -189,6 +206,7 @@ public sealed class V2TypographyPackageTests
         manifest["packageId"] = id;
         manifest["sdkVersion"] = "2.10.7";
         manifest["requires"] = new JsonArray("cluster.font", "typography.read");
+        if (visual is not null) manifest["requires"]!.AsArray().Add("geometry.outline");
         var controller = manifest["exports"]![0]!;
         controller["bindingKinds"] = new JsonArray("project", "tokens");
         controller["outputs"] = new JsonArray(new JsonObject

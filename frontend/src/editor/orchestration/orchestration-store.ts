@@ -190,7 +190,16 @@ const NO_LINES = { lineIds: undefined, rangeWarning: undefined, lineAnchor: unde
 /** 选节点、片段、前奏时结束句子焦点。 */
 const NO_FOCUS = { selectedClipId: undefined, selectedLeadInId: undefined, leadInStyleFocus: undefined, lineFocus: undefined };
 
+export type OrchestrationFocus =
+  | { kind: 'node'; id: string }
+  | { kind: 'clip'; id: string }
+  | { kind: 'leadIn'; id: string }
+  | { kind: 'leadInStyle' }
+  | { kind: 'lines'; ids: string[]; anchor?: string | undefined }
+  | { kind: 'none' };
+
 export class OrchestrationStore {
+  private selectionOwner: ((focus: OrchestrationFocus) => void) | undefined;
   readonly state$: ObservableValue<OrchestrationState>;
   private readonly unsubscribe: Unsubscribe;
   private seq = 0;
@@ -222,6 +231,30 @@ export class OrchestrationStore {
 
   get state(): OrchestrationState {
     return this.state$.get();
+  }
+
+  /** 画面页接管新建、复制、快速布局等命令的选中请求。读模型刷新本身不改变编辑目标。 */
+  routeSelection(select: (focus: OrchestrationFocus) => void): Unsubscribe {
+    this.selectionOwner = select;
+    return () => { this.selectionOwner = undefined; };
+  }
+
+  /** 不写歌词光标。片段/前奏的成员只供高亮，不能取得句子焦点。 */
+  projectSelection(branchId: string, focus: OrchestrationFocus): void {
+    this.lastCursor = this.session.navigationRange ?? this.session.navigationCursor;
+    const program = this.state.model?.programByBranch.get(branchId);
+    const clip = focus.kind === 'clip' ? program?.clips?.find(c => c.id === focus.id) : undefined;
+    const leadIn = focus.kind === 'leadIn' ? this.leadIn(branchId, focus.id) : undefined;
+    const members = clip?.lineIds ?? (leadIn && [leadIn.targetLineId]);
+    const ids = focus.kind === 'lines' ? focus.ids : members && lineRange(this.session.linesOf(branchId), members)?.lineIds;
+    this.patch({
+      ...NO_LINES, branchId, selectedId: focus.kind === 'node' ? focus.id : clip?.containerId,
+      selectedClipId: clip?.id, selectedLeadInId: leadIn?.id,
+      leadInStyleFocus: focus.kind === 'leadInStyle' || undefined,
+      lineIds: ids, lineAnchor: (focus.kind === 'lines' ? focus.anchor : undefined) ?? ids?.[0],
+      lineFocus: focus.kind === 'lines' || undefined,
+      ...(focus.kind === 'leadInStyle' || leadIn ? { panel: 'leadIns' } : clip ? { panel: 'clips' } : {}),
+    });
   }
 
   /** 歌词打轴可复用结构；进入编排页后，首句出现等动态时间必须跟随最新修订。 */
@@ -277,6 +310,7 @@ export class OrchestrationStore {
    * 换了来源时清空选中的句子。
    */
   select(id: string): void {
+    if (this.selectionOwner) return this.selectionOwner({ kind: 'node', id });
     const program = this.state.model ? programOfNode(this.state.model, id) : undefined;
     const other = !!program && program.branchId !== this.state.branchId;
     this.patch({ selectedId: id, ...NO_FOCUS, ...(other ? { branchId: program.branchId, ...NO_LINES } : {}) });
@@ -320,12 +354,13 @@ export class OrchestrationStore {
   }
 
   /** 歌词分配下面改显示片段列表或前奏列表。 */
-  showPanel(panel: 'clips' | 'leadIns'): void {
-    this.patch({ panel, ...(panel === 'clips' ? { leadInStyleFocus: undefined } : {}) });
+  showPanel(panel: 'clips' | 'leadIns', preserveFocus = false): void {
+    this.patch({ panel, ...(panel === 'clips' && !preserveFocus ? { leadInStyleFocus: undefined } : {}) });
   }
 
   /** 在属性区打开当前来源的默认前奏样式。 */
   selectLeadInStyle(): void {
+    if (this.selectionOwner) return this.selectionOwner({ kind: 'leadInStyle' });
     this.patch({ ...NO_LINES, panel: 'leadIns', leadInStyleFocus: true });
   }
 
@@ -343,6 +378,7 @@ export class OrchestrationStore {
 
   /** 选中分配条来源的一个片段：时间轴高亮它的句子，结构树选中它的目标容器。 */
   selectClip(clipId: string): void {
+    if (this.selectionOwner) return this.selectionOwner({ kind: 'clip', id: clipId });
     const clip = this.state.model?.programByBranch.get(this.state.branchId)?.clips?.find((c) => c.id === clipId);
     if (!clip) return;
     const ids = lineRange(this.session.linesOf(this.state.branchId), clip.lineIds)?.lineIds;
@@ -362,6 +398,7 @@ export class OrchestrationStore {
 
   /** 选中分配条来源的一个前奏（§14.2）：时间轴高亮它的目标句。 */
   selectLeadIn(leadInId: string): void {
+    if (this.selectionOwner) return this.selectionOwner({ kind: 'leadIn', id: leadInId });
     const leadIn = this.leadIn(this.state.branchId, leadInId);
     if (!leadIn) return;
     const ids = lineRange(this.session.linesOf(this.state.branchId), [leadIn.targetLineId])?.lineIds;
@@ -969,7 +1006,7 @@ export class OrchestrationStore {
       this.patch({
         status: 'ready',
         model,
-        selectedId: clip?.containerId ?? (keep && !selectedClipId ? selectedId : program?.defaultContainerId),
+        selectedId: clip?.containerId ?? (keep && !selectedClipId ? selectedId : this.selectionOwner ? undefined : program?.defaultContainerId),
         selectedClipId: clip?.id,
         selectedLeadInId: leadIn?.id,
         ...(restore ? { lineFocus: undefined } : {}),
@@ -1003,8 +1040,12 @@ export class OrchestrationStore {
       const ids = lineRange(this.session.linesOf(follow.branchId), lineIds)?.lineIds;
       const range = this.session.navigationRange;
       const highlight = range?.branchId === follow.branchId ? this.lyricRange(range) : { lineIds: ids, lineAnchor: ids?.[0] };
+      if (this.selectionOwner && highlight.lineIds) return this.selectionOwner({ kind: 'lines', ids: highlight.lineIds, anchor: highlight.lineAnchor });
       this.patch({ ...NO_LINES, ...highlight, lineFocus: highlight.lineIds?.length ? true : undefined });
-    } else if (!clipId) this.patch({ ...NO_FOCUS, selectedId: program.defaultContainerId });
+    } else if (!clipId) {
+      if (this.selectionOwner) this.selectionOwner({ kind: 'node', id: program.defaultContainerId });
+      else this.patch({ ...NO_FOCUS, selectedId: program.defaultContainerId });
+    }
   }
 
   private patch(partial: { [K in keyof OrchestrationState]?: OrchestrationState[K] | undefined }): void {

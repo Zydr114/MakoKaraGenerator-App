@@ -132,6 +132,10 @@ function styleSelectionKey(targets: readonly AppearanceTarget[]): string {
   return JSON.stringify(targets.map(styleTarget));
 }
 
+export function templateTrialKey(libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary, signature: string, branchInputs?: Record<string, string>): string {
+  return [libraryId, libraryRevision, template.templateId, template.templateRevision, signature, JSON.stringify(branchInputs ?? {})].join('|');
+}
+
 export class AppearanceStore {
   readonly state$ = new ObservableValue<AppearanceState>({ targets: [PROJECT_TARGET] });
   private readonly unsubscribe: Unsubscribe;
@@ -181,7 +185,7 @@ export class AppearanceStore {
    */
   setTargets(targets: readonly AppearanceTarget[], anchorKey?: string): void {
     if (targets.length === 0) return;
-    this.patch({ targets, reselect: undefined, anchorKey: anchorKey ?? targetKey(targets.at(-1)!) });
+    const anchor = anchorKey ?? targetKey(targets.at(-1)!);
     const only = targets.length === 1 ? targets[0]! : undefined;
     if (only && (only.kind === 'line' || only.kind === 'token')) {
       this.session.selectBranch(only.branchId);
@@ -194,11 +198,23 @@ export class AppearanceStore {
       const branchId = targets[0]!.branchId;
       if (targets.every(t => t.branchId === branchId)) {
         this.session.selectBranch(branchId);
-        this.session.shareLineRange(targets.map(t => t.lineId), targets.find(t => targetKey(t) === this.state.anchorKey)?.lineId);
+        this.session.shareLineRange(targets.map(t => t.lineId), targets.find(t => targetKey(t) === anchor)?.lineId);
       }
     }
+    this.projectTargets(targets, anchor);
+  }
+
+  /** 画面页已统一处理跨页光标。这里仅绑定属性与模板，不能再次导航。 */
+  projectTargets(targets: readonly AppearanceTarget[], anchorKey?: string): void {
+    if (!targets.length) return;
+    this.patch({ targets, reselect: undefined, anchorKey: anchorKey ?? targetKey(targets.at(-1)!) });
     this.lastCursor = this.session.navigationRange ?? this.session.navigationCursor;
     this.sync();
+  }
+
+  requireReselection(message: string): void {
+    this.endTrial();
+    this.patch({ reselect: message });
   }
 
   /** 从样式库返回时恢复原目标（W7 设计 §2.7）：有目标已经不存在时不改选择，返回 false。 */
@@ -341,7 +357,7 @@ export class AppearanceStore {
    */
   trial(libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary, timeUs: number, size: PreviewSize, branchInputs?: Record<string, string>): void {
     const targets = this.state.targets;
-    const key = [libraryId, libraryRevision, template.templateId, template.templateRevision, targetsSignature(targets), JSON.stringify(branchInputs ?? {})].join('|');
+    const key = templateTrialKey(libraryId, libraryRevision, template, targetsSignature(targets), branchInputs);
     const at = Math.max(0, Math.round(timeUs));
     const current = this.trialRequest;
     if (current && current.key === key && current.timeUs === at) return;

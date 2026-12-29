@@ -73,24 +73,24 @@ export function clipTarget(branchId: string, clipId: string): ClipTarget {
  * 点选一个目标。additive（Ctrl／⌘）时在同一层级内加选或取消，最后一个不能取消；片段只能和同一来源的片段一起选。
  * 层级不同、工程默认、节点或不加选时只选它一个。
  */
-export function pickTarget(current: readonly AppearanceTarget[], target: AppearanceTarget, additive: boolean): AppearanceTarget[] {
+export function pickTarget(current: readonly AppearanceTarget[], target: AppearanceTarget, additive: boolean, limit = MAX_TARGETS): AppearanceTarget[] {
   const head = current[0];
   const sameLevel = head?.kind === target.kind && (target.kind !== 'clip' || (head as ClipTarget).branchId === target.branchId);
   if (!additive || target.kind === 'project' || target.kind === 'node' || !sameLevel) return [target];
   const key = targetKey(target);
   const rest = current.filter((t) => targetKey(t) !== key);
   if (rest.length < current.length) return rest.length > 0 ? rest : [...current];
-  return current.length >= MAX_TARGETS ? [...current] : [...current, target];
+  return current.length >= limit ? [...current] : [...current, target];
 }
 
 /** Shift 连选：同一列表里从锚点到目标的一段；锚点不在列表里时只选目标。 */
-export function rangeTargets<T extends AppearanceTarget>(siblings: readonly T[], anchorKey: string | undefined, target: T): T[] {
+export function rangeTargets<T extends AppearanceTarget>(siblings: readonly T[], anchorKey: string | undefined, target: T, limit = MAX_TARGETS): T[] {
   const keys = siblings.map(targetKey);
   const from = anchorKey ? keys.indexOf(anchorKey) : -1;
   const to = keys.indexOf(targetKey(target));
   if (from < 0 || to < 0) return [target];
   const [a, b] = from < to ? [from, to] : [to, from];
-  return siblings.slice(a, Math.min(b + 1, a + MAX_TARGETS));
+  return siblings.slice(a, Math.min(b + 1, a + limit));
 }
 
 /**

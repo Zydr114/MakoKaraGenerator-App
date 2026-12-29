@@ -269,6 +269,8 @@ try {
   const viewport = { width: 1440, height: 900 };
   page = await browser.openPage(`${ORIGIN}/`, viewport);
   if (values['desktop-port']) {
+    // 其他窗口获得系统焦点时，仍让弹出菜单收到键盘操作。
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     // 桌面连接复用已有窗口，高 DPI 下歌词列表可能被折叠。与浏览器测试使用相同的逻辑尺寸。
     await page.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false });
   }
@@ -1687,7 +1689,10 @@ try {
   }
   for (const message of errors) console.error(`  页面异常：${message}`);
 } finally {
-  if (page && values['desktop-port']) await page.send('Emulation.clearDeviceMetricsOverride').catch(() => undefined);
+  if (page && values['desktop-port']) {
+    await page.send('Emulation.clearDeviceMetricsOverride').catch(() => undefined);
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => undefined);
+  }
   await browser.close();
   rmSync(assets, { recursive: true, force: true });
 }

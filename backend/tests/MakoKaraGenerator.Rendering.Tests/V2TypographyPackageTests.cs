@@ -49,6 +49,63 @@ public sealed class V2TypographyPackageTests
         }
     }
 
+    [Fact]
+    public async Task 全部实例的静态声明先于最早的布局查询且逐属性合并()
+    {
+        var snapshot = Snapshot(
+            Package("demo.query", """
+                foreach (var c in frame.Clusters)
+                {
+                    if (c.Target.TokenId.Value != "middle") continue;
+                    if (frame.GetTypography(c.Target)?.FontSizePx != 96)
+                        throw new System.InvalidOperationException("Wrong layout size");
+                    output.SetFontFamily(c.Target, "DYNAMIC");
+                }
+                """.Replace("DYNAMIC", TestFonts.LigatureFfi, StringComparison.Ordinal),
+                declare: """
+                    var basis = source.Indexes.Layout.GetBaseAt(1000000, new SourceFilter.Project());
+                    if (basis.Tokens[1].BaseGeometry.AdvanceBounds.Height <= basis.Tokens[0].BaseGeometry.AdvanceBounds.Height)
+                        throw new System.InvalidOperationException("Declare saw the unmodified line");
+                    """),
+            Package("demo.size", "", """
+                foreach (var t in source.Tokens)
+                    if (t.Text == "i") output.Set(t.Id, fontSizePx: 96);
+                """),
+            Package("demo.family", "", """
+                foreach (var t in source.Tokens)
+                    if (t.Text == "i") output.Set(t.Id, "MONO");
+                """.Replace("MONO", Mono, StringComparison.Ordinal)));
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        Assert.True(compiled.Succeeded, string.Join(Environment.NewLine, compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await BaseMaterialPackageFixture.Prepare(source, snapshot);
+        var units = frame.FinalGeometry.Select(t => Assert.Single(t.Clusters)).ToArray();
+        Assert.Equal([64f, 96f, 64f], units.Select(c => c.Typography!.FontSizePx));
+        Assert.Equal(Mono, units[1].Typography!.FontFamilyName);
+        Assert.Equal(units[1].Target, Assert.Single(frame.ClusterFonts).Key);
+        Assert.Same(snapshot, frame.Snapshot);
+        Assert.Null(snapshot.Lyrics.AllLines.Single().Tokens[1].StyleOverride);
+        Assert.Equal(96f, frame.Scene.Lines[0].Content.Lyric!.Tokens[1].StyleOverride!.FontSizePx);
+    }
+
+    [Fact]
+    public async Task 声明阶段拒绝非源目标且不会泄漏此前写入()
+    {
+        var snapshot = Snapshot(Package("demo.invalid", "", """
+            output.Set(source.Tokens[0].Id, fontSizePx: 98);
+            output.Set(new TokenId("outside"), fontSizePx: 82);
+            """));
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        Assert.True(compiled.Succeeded);
+        var error = await Assert.ThrowsAsync<EffectFailureException>(async () =>
+        {
+            await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        });
+        Assert.Equal("ConfigureTypography", error.Stage);
+        Assert.Equal("TargetOutsideBinding", error.Code);
+        Assert.Null(snapshot.Lyrics.AllLines.Single().Tokens[0].StyleOverride);
+    }
+
     private static ProjectSnapshot Snapshot(params EffectPackageContents[] packages)
     {
         var line = LyricLine.Create("line", "AiZ", new(0, 5_000_000), TimingStatus.Confirmed,
@@ -67,15 +124,17 @@ public sealed class V2TypographyPackageTests
         });
     }
 
-    private static EffectPackageContents Package(string id, string evaluate)
+    private static EffectPackageContents Package(string id, string evaluate, string? layout = null, string declare = "")
     {
         var files = EffectPackageFixture.Files();
+        string? method = layout is null ? null : "public void ConfigureTypography(TypographyContext source, TypographyOutput output) { " + layout + " }";
         files["src/PackEffect.cs"] = Encoding.UTF8.GetBytes($$"""
             using MakoKaraGenerator.Scripting;
             using MakoKaraGenerator.Scripting.V2;
-            public sealed class PackEffect : IPureKaraokeEffect
+            public sealed class PackEffect : IPureKaraokeEffect{{(method is null ? "" : ", ITokenTypographyEffect")}}
             {
-                public PreparedEffect Declare(DeclareContext source) => PreparedEffect.Empty;
+                {{method}}
+                public PreparedEffect Declare(DeclareContext source) { {{declare}} return PreparedEffect.Empty; }
                 public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
                 {
                     {{evaluate}}
@@ -93,6 +152,15 @@ public sealed class V2TypographyPackageTests
             ["id"] = "font", ["target"] = "cluster", ["kind"] = "StyleModulation", ["requires"] = new JsonArray("cluster.font"),
             ["dependsOn"] = new JsonArray(),
         });
+        if (layout is not null)
+        {
+            manifest["requires"]!.AsArray().Add("token.typography");
+            controller["outputs"]!.AsArray().Add(new JsonObject
+            {
+                ["id"] = "layout", ["target"] = "baseToken", ["kind"] = "StyleModulation",
+                ["requires"] = new JsonArray("token.typography"), ["dependsOn"] = new JsonArray(),
+            });
+        }
         return EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
     }
 }

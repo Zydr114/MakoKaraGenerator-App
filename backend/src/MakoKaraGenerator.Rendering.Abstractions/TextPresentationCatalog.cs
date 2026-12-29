@@ -102,6 +102,10 @@ public sealed class TextPresentationCatalog
     /// <summary>取得快照独有的展示行，含当前未显示的行。</summary>
     public static TextPresentationCatalog For(ProjectSnapshot snapshot) => Cache.GetValue(snapshot, Build);
 
+    // 排版视图只改歌词样式，不重新创建宿主已测量的字幕源身份。
+    internal static void ShareMeasuredCatalog(ProjectSnapshot source, ProjectSnapshot view)
+        => Cache.Add(view, For(source));
+
     /// <summary>在脚本取得源身份前合并共用同一字形的字幕单元。逐字歌词的打轴边界永远保持原样。</summary>
     public static ProjectSnapshot Measure(ProjectSnapshot snapshot, ILineGeometryProvider geometry, CancellationToken cancellationToken)
     {

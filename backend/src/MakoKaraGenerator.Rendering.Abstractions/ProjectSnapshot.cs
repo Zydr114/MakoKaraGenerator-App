@@ -23,6 +23,13 @@ namespace MakoKaraGenerator.Rendering;
 /// </remarks>
 public sealed record ProjectSnapshot
 {
+    // 由效果会话绑定，不属于工程或 Worker 传输合同。
+    internal TokenTypographyProjection? TokenTypography { get; init; }
+
+    /// <summary>当前视图是否存在排版前声明。存在时需要按真实装载读取元素样式。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasTokenTypography => TokenTypography is not null;
+
     /// <summary>未设置输出时长的预览快照可为文本块提供音频时长。仅用于字幕排期。</summary>
     public long? TextBlockPreviewAudioDurationUs { get; init; }
 

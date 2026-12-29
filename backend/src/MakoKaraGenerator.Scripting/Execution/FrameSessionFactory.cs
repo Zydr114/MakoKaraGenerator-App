@@ -68,6 +68,7 @@ internal sealed class FrameSessionFactory
             var active = ProjectEffectBindingProjection.ResolvePresentations(snapshot, _effects);
             var subscriptions = active.Select(effect => ResolvedSourceSubscription.Create(timeline, effect.Binding, effect.Subscription)).ToImmutableArray();
             if (timings != null) timings.Subscriptions = timings.Lap();
+            snapshot = FrameEffectHost.ConfigureTypography(snapshot, project.Content, active, subscriptions, cancellationToken);
             bool shared = ReferenceEquals(geometry, sourceGeometry);
             if (!_effects.IsEmpty || shared) geometry = new FixedInputGeometryProvider(snapshot, geometry);
             if (shared) sourceGeometry = geometry;

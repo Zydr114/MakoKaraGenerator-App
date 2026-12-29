@@ -104,7 +104,8 @@ public static class PresetSceneStyleProjection
     public static SceneFrame ApplyLines(ProjectSnapshot snapshot, SceneFrame frame)
     {
         var resolver = Resolver(snapshot);
-        if (!resolver.RequiresProjection && frame.Lines.All(line => line.LeadIn is not { ResolvedStyle: null })) return frame;
+        var typography = snapshot.TokenTypography;
+        if (typography is null && !resolver.RequiresProjection && frame.Lines.All(line => line.LeadIn is not { ResolvedStyle: null })) return frame;
         var memo = AppliedLines.GetValue(resolver, static _ => new());
         ParentIndex? parents = null;
         return frame with { Lines = [.. frame.Lines.Select(sample =>
@@ -112,7 +113,7 @@ public static class PresetSceneStyleProjection
             if (sample.Frame.Line is null) return sample;
             if (sample.LeadIn is { ResolvedStyle: null } leadIn)
                 sample = sample with { LeadIn = leadIn with { ResolvedStyle = LeadInStyleResolver.ResolveForBinding(snapshot, sample, frame, resolver) } };
-            if (!resolver.RequiresProjection) return sample;
+            if (typography is null && !resolver.RequiresProjection) return sample;
             var source = sample.Frame.Line!;
             if (sample.ExitReplica is { } exit)
                 return sample with { Frame = sample.Frame with { Content = Project(source, tokenId => ExitStyle(exit, tokenId)) } };
@@ -121,7 +122,11 @@ public static class PresetSceneStyleProjection
             AppliedLineKey key = new(source, sample.DisplayClipId, path);
             if (!memo.Lines.TryGetValue(key, out var line))
             {
-                line = Project(source, tokenId => resolver.ResolveLyrics(source.Id, tokenId, sample.DisplayClipId, path));
+                line = Project(source, tokenId =>
+                {
+                    var resolved = resolver.ResolveLyrics(source.Id, tokenId, sample.DisplayClipId, path);
+                    return typography?.Resolve(resolved, tokenId, sample.DisplayClipId, path) ?? resolved;
+                });
                 if (Volatile.Read(ref memo.Count) < MaximumAppliedLines && memo.Lines.TryAdd(key, line))
                     Interlocked.Increment(ref memo.Count);
             }

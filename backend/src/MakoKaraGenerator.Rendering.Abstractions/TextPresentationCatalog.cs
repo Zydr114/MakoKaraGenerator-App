@@ -8,6 +8,13 @@ using MakoKaraGenerator.Core.Text;
 
 namespace MakoKaraGenerator.Rendering;
 
+/// <summary>由固定字体环境下的排版后端提供不可拆的源区间。仅在建立效果会话时调用。</summary>
+public interface ITextClusterProvider
+{
+    /// <summary>返回跨 UTF-16 位置的原子区间，完整行上的源坐标，不含绘制顺序。</summary>
+    ImmutableArray<(int Start, int End)> GetIndivisibleRanges(TextLinePresentation row);
+}
+
 /// <summary>一行独立文字的展示来源。行与单元仅供现有场景和脚本接口寻址，始终没有演唱时间。</summary>
 public sealed class TextLinePresentation
 {
@@ -83,7 +90,44 @@ public sealed class TextPresentationCatalog
 
     /// <summary>取得快照独有的展示行，含当前未显示的行。</summary>
     public static TextPresentationCatalog For(ProjectSnapshot snapshot) =>
-        snapshot.Effects.Packages.IsEmpty ? Empty : Cache.GetValue(snapshot, Build);
+        snapshot.MeasuredCaptions ?? (snapshot.Effects.Packages.IsEmpty ? Empty : Cache.GetValue(snapshot, Build));
+
+    /// <summary>在脚本取得源身份前合并共用同一字形的字幕单元。逐字歌词的打轴边界永远保持原样。</summary>
+    public static ProjectSnapshot Measure(ProjectSnapshot snapshot, ILineGeometryProvider geometry, CancellationToken cancellationToken)
+    {
+        if (geometry is not ITextClusterProvider provider) return snapshot;
+        Dictionary<string, bool[]>? joins = null;
+        foreach (var row in For(snapshot).Rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (row.Line.Tokens.Length < 2) continue;
+            var ranges = provider.GetIndivisibleRanges(row);
+            if (ranges.IsEmpty) continue;
+            var joined = new bool[row.Line.Text.Length];
+            foreach (var (start, end) in ranges)
+                joined.AsSpan(start + 1, end - start - 1).Fill(true);
+            if (row.Sample(0).Frame.Tokens.Any(unit => joined[unit.Utf16Start]))
+                (joins ??= new(StringComparer.Ordinal)).Add(row.Line.Id, joined);
+        }
+        return joins is null ? snapshot : snapshot with { MeasuredCaptions = Build(snapshot, joins) };
+    }
+
+    // 字素已含组合音标与连接符。只有实际字形跨越字素边界时才把它们当作同一个脚本目标。
+    private static IEnumerable<TextElementRange> Units(string text, bool[]? joins)
+    {
+        if (joins is null) return GraphemeSplitter.Enumerate(text);
+        return Joined();
+        IEnumerable<TextElementRange> Joined()
+        {
+            int start = 0;
+            foreach (var unit in GraphemeSplitter.Enumerate(text))
+            {
+                if (unit.End < text.Length && joins[unit.End]) continue;
+                yield return new(start, unit.End - start, text[start..unit.End]);
+                start = unit.End;
+            }
+        }
+    }
 
     internal SceneDefinition Extend(SceneDefinition source) => Rows.IsEmpty ? source : _definitions.GetValue(source, definition =>
     {
@@ -133,7 +177,9 @@ public sealed class TextPresentationCatalog
                 yield return block;
     }
 
-    private static TextPresentationCatalog Build(ProjectSnapshot snapshot)
+    private static TextPresentationCatalog Build(ProjectSnapshot snapshot) => Build(snapshot, null);
+
+    private static TextPresentationCatalog Build(ProjectSnapshot snapshot, Dictionary<string, bool[]>? joins)
     {
         var blocks = TextTargets(snapshot).ToArray();
         if (blocks.Length == 0) return Empty;
@@ -172,7 +218,7 @@ public sealed class TextPresentationCatalog
                 var tokens = ImmutableArray.CreateBuilder<LyricToken>();
                 string text = string.Concat(row.Spans.Select(span => span.Text));
                 int spanIndex = 0, end = row.Spans[0].Text!.Length;
-                foreach (var unit in GraphemeSplitter.Enumerate(text))
+                foreach (var unit in Units(text, joins?.GetValueOrDefault(lineId)))
                 {
                     int start = unit.Start;
                     while (start >= end) end += row.Spans[++spanIndex].Text!.Length;

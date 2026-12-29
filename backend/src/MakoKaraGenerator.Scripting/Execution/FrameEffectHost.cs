@@ -19,11 +19,14 @@ internal sealed record HostProjectInputs(
     public AudioFeatures Audio => AudioInput ?? AudioFeatures.NotAnalyzed;
 }
 
-internal readonly record struct FrameEffectPlan(ImmutableArray<CompiledFrameEffect> Source, ImmutableArray<CompiledFrameEffect> Active);
+internal readonly record struct FrameEffectPlan(ImmutableArray<CompiledFrameEffect> Source, ImmutableArray<CompiledFrameEffect> Active,
+    ProjectSnapshot? RenderSnapshot = null);
 
 internal sealed partial class FrameEffectHost : IDisposable
 {
     private readonly ProjectSnapshot _snapshot;
+    // 排版后的字幕分词只在本次效果会话内使用，准备帧仍绑定调用方传入的原始快照。
+    private readonly ProjectSnapshot _renderSnapshot;
     private readonly ProjectMediaFeatureBinding? _mediaBinding;
     private readonly string? _runtimeInputsFingerprint;
     private readonly HostProjectInputs _project;
@@ -57,6 +60,7 @@ internal sealed partial class FrameEffectHost : IDisposable
     {
         ProjectMediaFeatureAdmission.Validate(snapshot, plan.Source, sourceMaterials, mediaBinding, cancellationToken);
         _mediaBinding = mediaBinding; _runtimeInputsFingerprint = ProjectRuntimeEffectInputs.Fingerprint(snapshot);
+        _renderSnapshot = plan.RenderSnapshot ?? snapshot;
         _snapshot = snapshot; _project = project; _frameGeometry = geometry; _definitions = plan.Active; _subscriptions = subscriptions;
         _sourceGeometry = sourceGeometry ?? geometry;
         _syntheticFrame = sourceGeometry is not null;
@@ -400,7 +404,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         foreach (var warp in finalWarps)
             if (warp.HasMapping) { hasActiveWarps = true; break; }
 
-        var prepared = PreparedRenderFrame.CreateWithDiagnosticSnapshot(_snapshot, timeUs, outputMode, target, scene,
+        var prepared = PreparedRenderFrame.CreateWithDiagnosticSnapshot(_renderSnapshot, timeUs, outputMode, target, scene,
             [.. combined.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new TokenFamilyTransform(pair.Key, pair.Value))],
             [.. styles.Select(static pair => new TokenFamilyStyle(pair.Key, pair.Value))], diagnostics.Snapshot(),
             [.. markTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new TextMarkTransform(pair.Key, pair.Value))],

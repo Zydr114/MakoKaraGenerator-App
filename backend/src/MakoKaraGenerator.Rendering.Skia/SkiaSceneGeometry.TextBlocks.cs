@@ -7,8 +7,19 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaSceneGeometry
+public sealed partial class SkiaSceneGeometry : ITextClusterProvider
 {
+    ImmutableArray<(int Start, int End)> ITextClusterProvider.GetIndivisibleRanges(TextLinePresentation row)
+    {
+        lock (_synchronizationRoot)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var shaped = GetCaptionLayout(row).Shaped;
+            return [.. shaped.DrawUnits.Where(unit => unit.Utf16Length > 1)
+                .Select(unit => (unit.Utf16Start, unit.Utf16End))];
+        }
+    }
+
     internal sealed record BlockRun(TextRun Run, PresetStyleResolution Resolution, ImmutableArray<int> DrawUnitIndices)
     {
         internal LyricStyle Style => Resolution.Style;

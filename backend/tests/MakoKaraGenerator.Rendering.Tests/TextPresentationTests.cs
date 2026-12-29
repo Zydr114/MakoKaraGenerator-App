@@ -2,6 +2,7 @@ using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Rendering.Skia;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
@@ -62,6 +63,29 @@ public sealed class TextPresentationTests
         if (descendants)
             Assert.Equal(TextPresentationCatalog.For(snapshot).Rows.Select(row => row.BindingId),
                 TextPresentationCatalog.For(both).Rows.Select(row => row.BindingId));
+    }
+
+    [Fact]
+    public async Task 字幕会话先合并真实连字再分配独立写入目标且保持原始快照()
+    {
+        var project = Attach(CaptionProject(), await ClusterExit(), "cluster-exit");
+        var tree = project.LyricPresentation;
+        var node = tree.FindNode("title")!;
+        var row = new TextBlockRow { Id = "test", Spans = [
+            new() { Id = "start", Text = "of" }, new() { Id = "end", Text = "fice" },
+        ] };
+        var block = node with { TextBlock = node.TextBlock! with { Rows = [row] },
+            StyleOverride = node.StyleOverride! with { FontFamilyName = TestFonts.LigatureFfi } };
+        var snapshot = ProjectSnapshot.FromProject(project with
+            { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(node, block) } });
+        using var geometry = new SkiaSceneGeometry();
+        var view = TextPresentationCatalog.Measure(snapshot, geometry, default);
+        var projected = Assert.Single(TextPresentationCatalog.For(view).Rows);
+        Assert.Equal(["o", "ffi", "c", "e"], projected.Line.Tokens.Select(t => t.Text));
+        Assert.Equal(6, Assert.Single(TextPresentationCatalog.For(snapshot).Rows).Line.Tokens.Length);
+        Assert.All(geometry.GetSceneFrame(view, 300_000).TokenGeometries,
+            token => Assert.True(token.BaseGeometry.CanTransformIndependently));
+        Assert.Same(snapshot.Lyrics, view.Lyrics);
     }
 
     [Fact]

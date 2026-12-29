@@ -41,13 +41,22 @@ public sealed class CaptionMarketTests(ITestOutputHelper output)
         return applied;
     }
 
-    [SkippableFact]
-    public async Task 琉璃碎散原包在重开的双行混排字幕上执行弹性入场和整行接管()
+    [SkippableTheory]
+    [InlineData("AB")]
+    [InlineData("office")]
+    public async Task 琉璃碎散原包在重开的双行混排字幕上执行弹性入场和整行接管(string second)
     {
         const string name = "glass-shatter-exit";
         var package = await EffectPackageTransfer.ReadSupportedArchiveAsync(Path.Combine(Published(), name, name + ".mkfx"));
         using var directory = new TemporaryDirectory();
-        ProjectStore.Save(Apply(package, name), directory.Path);
+        var applied = Apply(package, name);
+        var tree = applied.LyricPresentation;
+        var node = tree.FindNode("title")!;
+        var block = node.TextBlock!;
+        var rows = block.Rows.SetItem(1, block.Rows[1] with { Spans = [new() { Id = "latin", Text = second }] });
+        var mixed = node with { TextBlock = block with { Rows = rows },
+            StyleOverride = node.StyleOverride! with { FontFamilyName = TestFonts.LigatureFfi } };
+        ProjectStore.Save(applied with { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(node, mixed) } }, directory.Path);
         var project = ProjectStore.Load(directory.Path).Project!;
         Assert.Empty(project.Lyrics.AllLines);
         Assert.Equal(package.Revision, Assert.Single(project.Effects.Packages).Revision);

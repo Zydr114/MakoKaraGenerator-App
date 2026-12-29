@@ -4,8 +4,11 @@ using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+public sealed partial class SkiaRenderPipeline : ITextClusterProvider
 {
+    ImmutableArray<(int Start, int End)> ITextClusterProvider.GetIndivisibleRanges(TextLinePresentation row)
+        => ((ITextClusterProvider)_geometry).GetIndivisibleRanges(row);
+
     // 索引沿用合成行的整形单元顺序。每个字簇只归一个静态绘制区间，跨片段连字不会被切开。
     private static readonly ConditionalWeakTable<BlockRow, BlockRun?[]> CaptionOwners = new();
 

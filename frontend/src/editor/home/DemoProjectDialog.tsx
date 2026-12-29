@@ -4,7 +4,7 @@ import { errorText, type EditorSession } from '../session/editor-session';
 import { RadioGroup } from '../ui/choices';
 import { FormDialog } from '../ui/FormDialog';
 import { ProgressBar } from '../ui/indicators';
-import { DEMOS, type DemoKind } from './demo-options';
+import { DEMOS, DEMO_TITLE, DEMO_TTML_AUTHOR, type DemoKind } from './demo-options';
 
 export function DemoProjectDialog(props: {
   ready: boolean;
@@ -32,7 +32,7 @@ export function DemoProjectDialog(props: {
   return (
     <FormDialog
       open headline="打开示例工程" submitText="打开副本" onSubmit={() => void open()} onClose={props.onClose}
-      description={'使用内置练习节拍和逐字歌词。每次打开都是可编辑的独立副本。' +
+      description={`《${DEMO_TITLE}》日语逐字歌词片段，静音。TTML 制作：${DEMO_TTML_AUTHOR}。每次打开都是可编辑的独立副本。` +
         (window.makoDesktopFiles ? '首次保存时选择位置。' : '浏览器中仅供试编，保存工程需要桌面应用。')}
       busy={!!busy} submitDisabled={!props.ready}
     >

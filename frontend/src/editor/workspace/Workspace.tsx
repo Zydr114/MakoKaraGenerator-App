@@ -42,6 +42,7 @@ import { nudgedRange, rubyOf, segmentTarget, selectedSegment } from '../model/ru
 import { fromLyricTime, toMicros } from '../model/time';
 import { graphemes } from '../model/token-segments';
 import { isContentToken } from '../model/token-semantics';
+import { extendLineSelection } from '../model/orchestration';
 import { effectivePolicy } from '../model/orchestration-properties';
 import { lineTimingStatus, type LineTimingContext } from '../lyrics/timing-guide';
 import type { OrchestrationState, OrchestrationStore } from '../orchestration/orchestration-store';
@@ -69,6 +70,7 @@ import {
 } from '../phonetics/timing-preferences';
 import { loadUserDictionary } from '../phonetics/user-dictionary';
 import type { EditorSession, EditorState } from '../session/editor-session';
+import type { TimelineModifiers } from '../timeline/AcousticStage';
 import { Timeline, type RubyTimeEdit, type TokenTimeEdit } from '../timeline/Timeline';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
@@ -1088,10 +1090,13 @@ export function Workspace(props: {
   }, [handleClearLineTiming]);
   const handleStageClearLineTiming = useCallback((line: EditorLine) => void handleClearLineTiming(line, false), [handleClearLineTiming]);
   const handleTimelineSelect = useCallback(
-    (selection: Selection, { additive }: { additive: boolean }, source: string) => requestSwitch(() => {
+    (selection: Selection, { additive, extend }: TimelineModifiers, source: string) => requestSwitch(() => {
       const changed = source !== session.state.branchId;
       if (changed) session.selectBranch(source);
-      if (additive && !changed) {
+      if (extend && !changed) {
+        const anchor = session.navigationRange?.anchorId ?? session.state.selection?.lineId;
+        markLines(new Set(extendLineSelection(session.state.lines, anchor, selection.lineId)));
+      } else if (additive && !changed) {
         const curMarked = markedRef.current;
         const curSel = session.state.selection;
         const next = new Set(curMarked.size ? curMarked : curSel ? [curSel.lineId] : []);

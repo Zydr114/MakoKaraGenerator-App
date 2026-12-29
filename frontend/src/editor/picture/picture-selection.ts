@@ -1,11 +1,12 @@
 import { ObservableValue, type Unsubscribe } from '../../client';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import {
-  clipTarget, lineTarget, MAX_TARGETS, pickTarget, PROJECT_TARGET, rangeTargets, reconcileTargets,
-  targetKey, targetsSignature, tokenTarget, type AppearanceTarget,
+  clipTarget, MAX_TARGETS, PROJECT_TARGET, reconcileTargets,
+  targetKey, targetsSignature, type AppearanceTarget,
 } from '../model/appearance-targets';
 import { linePlacement } from '../model/line-placement';
 import { lineRange, normalizeLineSelection, programOfNode } from '../model/orchestration';
+import { boxTimelineTargets, pickTimelineTargets } from '../model/timeline-targets';
 import { nodeScopeOf } from '../model/preset-applications';
 import type { OrchestrationFocus, OrchestrationStore } from '../orchestration/orchestration-store';
 import type { EditorSession } from '../session/editor-session';
@@ -204,21 +205,19 @@ export class PictureSelection {
   box(ids: readonly string[], additive: boolean, branchId = this.branchId) {
     const selected = normalizeLineSelection(this.session.linesOf(branchId), ids);
     if (!selected.length) return;
-    const previous = additive ? this.targets.filter(t => t.kind === 'line') : [];
-    const extra = selected.filter(id => !previous.some(t => t.branchId === branchId && t.lineId === id));
-    this.choose([...previous, ...extra.map(lineId => ({ kind: 'line', branchId, lineId } as const))],
-      previous.length && this.focus.kind === 'targets' ? this.focus.anchor : targetKey({ kind: 'line', branchId, lineId: selected[0]! }));
+    const { targets, anchor } = boxTimelineTargets(this.timelineSelection, branchId, selected, additive, Infinity);
+    this.choose(targets, anchor ?? targetKey(targets[0]!));
+  }
+
+  private get timelineSelection() {
+    return this.focus.kind === 'targets' ? this.focus : { targets: [] };
   }
 
   pick(target: AppearanceTarget, options: Modifiers = { additive: false }) {
-    if (!options.extend) return this.choose(pickTarget(this.targets, target, options.additive, Infinity));
     const branchId = 'branchId' in target ? target.branchId : this.branchId;
-    const lines = this.session.linesOf(branchId);
-    const siblings = target.kind === 'line' ? lines.map(lineTarget)
-      : target.kind === 'clip' ? this.orchestration.state.model?.programByBranch.get(branchId)?.clips?.map(c => clipTarget(branchId, c.id))
-      : target.kind === 'token' ? lines.flatMap(l => l.tokens.map(k => tokenTarget(l, k.id))) : undefined;
-    const anchor = this.focus.kind === 'targets' ? this.focus.anchor : undefined;
-    this.choose(rangeTargets(siblings ?? [], anchor, target, Infinity), anchor);
+    const { targets, anchor } = pickTimelineTargets(this.timelineSelection, target, options,
+      this.session.linesOf(branchId), this.orchestration.state.model, Infinity);
+    this.choose(targets, anchor);
   }
 
   private fromOrchestration(focus: OrchestrationFocus) {

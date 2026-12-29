@@ -591,7 +591,7 @@ try {
   const tokenCard = `document.querySelector('.template-picker .template-card[data-template-id="builtin:token-highlight"]')`;
   await page.waitFor(`!!${tokenCard}`, '选择器卡片');
   const reason = await page.eval(cardReason(tokenCard));
-  check(reason === '文本单元用途，只能用于文本单元', `不适用的模板灰显并写明原因：“逐字强调”用在行上（${reason}）`);
+  check(reason === '文本单元用途，只能用于文本单元或文本块', `不适用的模板灰显并写明原因：“逐字强调”用在行上（${reason}）`);
   const before = Number(await currentRevision(page));
   await chooseCard(page, cardOf(renamed));
   // 试看（G16）：当前修订、播放头时刻的候选帧，不写工程。

@@ -58,10 +58,6 @@ public static class GroupInkProjection
                     foreach (var ruby in family.Ruby) Add(id, ruby.Geometry.WorldInkCorners);
             }
         }
-        // 静态文本块本身就是叶节点，其四角已随节点的最终矩阵更新。
-        foreach (var node in frame.Elements)
-            if (node.IsTextBlock && node.IsVisible)
-                Add(node.Id, [.. node.WorldCorners.Select(point => new Fx.Point2(point.X, point.Y))]);
         foreach (var mark in marks) Add(mark.Target.NodeId.Value, mark.Geometry.WorldInkCorners);
         return [.. frame.GroupGeometries.Select(group => group with { WorldInkCorners = [.. corners[group.Target.NodeId.Value]] })];
     }

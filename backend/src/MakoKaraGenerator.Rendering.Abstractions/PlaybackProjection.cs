@@ -14,7 +14,7 @@ public static class PlaybackProjection
         ArgumentNullException.ThrowIfNull(snapshot); ArgumentNullException.ThrowIfNull(scene);
         if (finalGeometry.IsDefault) throw new ArgumentException("最终几何不能是 default。", nameof(finalGeometry));
         var lines = scene.LineGeometries.ToDictionary(static item => item.Target);
-        if (scene.Lines.Any(sample => !lines.ContainsKey(new(new(sample.Frame.Line!.Id), new(sample.BindingId!)))))
+        if (scene.Lines.Any(sample => !lines.ContainsKey(new(new(sample.Content.Id), new(sample.BindingId!)))))
             return Fx.PlaybackFrame.Unavailable;
         var tokens = finalGeometry.ToDictionary(static item => item.WithRuby);
         List<Fx.CursorGeometry> cursors = [];

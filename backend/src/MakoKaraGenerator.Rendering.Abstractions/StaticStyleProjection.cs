@@ -33,7 +33,7 @@ public static class StaticStyleProjection
     {
         ArgumentNullException.ThrowIfNull(session); ArgumentNullException.ThrowIfNull(snapshot); ArgumentNullException.ThrowIfNull(scene);
         var resolver = PresetSceneStyleProjection.Resolver(snapshot);
-        var present = scene.Lines.Select(static line => line.Frame.Line!.Id).ToHashSet(StringComparer.Ordinal);
+        var present = scene.Lines.Select(static line => line.Content.Id).ToHashSet(StringComparer.Ordinal);
         List<KeyValuePair<Fx.TokenId, Fx.StyleView>> tokens = [];
         List<KeyValuePair<Fx.LineId, Fx.StyleView>> lines = [];
         foreach (var line in snapshot.Lyrics.AllLines)
@@ -86,7 +86,7 @@ public static class StaticStyleProjection
         SceneFrame? scene, PresetStyleResolver resolver, HashSet<string>? present = null)
     {
         Dictionary<string, Core.Lyrics.LyricLine>? sources = null;
-        var loaded = scene?.Lines.GroupBy(sample => sample.Frame.Line!.Id, StringComparer.Ordinal)
+        var loaded = scene?.Lines.GroupBy(sample => sample.Content.Id, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.FirstOrDefault(sample => sample.ExitReplica is null) ?? group.First(),
                 StringComparer.Ordinal);
         foreach (var program in snapshot.LyricPresentation.Programs)
@@ -125,7 +125,7 @@ public static class StaticStyleProjection
         foreach (var line in scene.Lines)
         {
             Fx.BindingId binding = new(line.BindingId!);
-            foreach (var token in line.Frame.Line!.Tokens)
+            foreach (var token in line.Content.Tokens)
                 styles.Add(new(new(token.Id), binding), PresetSceneStyleProjection.LyricsForBinding(snapshot, line, token.Id, scene, resolver).Style);
             if (line.LeadIn is not { Style.Effects.ParticipateInTextEffects: true } leadIn) continue;
             var style = LeadInStyleResolver.ResolveForBinding(snapshot, line, scene, resolver);
@@ -140,7 +140,7 @@ public static class StaticStyleProjection
     {
         ArgumentNullException.ThrowIfNull(snapshot); ArgumentNullException.ThrowIfNull(scene);
         var resolver = PresetSceneStyleProjection.Resolver(snapshot);
-        return scene.Lines.Select(line => new KeyValuePair<Fx.LineTarget, LyricStyle>(new(new(line.Frame.Line!.Id), new(line.BindingId!)),
+        return scene.Lines.Select(line => new KeyValuePair<Fx.LineTarget, LyricStyle>(new(new(line.Content.Id), new(line.BindingId!)),
             PresetSceneStyleProjection.LyricsForBinding(snapshot, line, null, scene, resolver).Style)).ToImmutableDictionary();
     }
 

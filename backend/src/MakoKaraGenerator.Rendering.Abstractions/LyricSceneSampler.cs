@@ -8,15 +8,18 @@ namespace MakoKaraGenerator.Rendering;
 public sealed record SceneLineSample
 {
     /// <summary>独立文字的展示来源。歌词继续使用原始分支和演唱采样。</summary>
-    public TextLinePresentation? Caption { get; init; }
+    public TextLinePresentation? RichText { get; init; }
+    /// <summary>布局、脚本与绘制的共同文字来源。</summary>
+    public TextLineContent Content => RichText?.Line ?? TextLineContent.FromLyric(Frame.Line!);
     /// <summary>实际装载起点。仅启用效果时由装载索引填充，重入时重新计时。</summary>
     public long? LoadStartUs { get; init; }
     /// <summary>所属分支。</summary>
-    public required LyricBranch Branch { get; init; }
+    public required TextBranch Branch { get; init; }
     /// <summary>由统一时间采样器生成的逐字状态。</summary>
     public required LyricFrameSample Frame { get; init; }
     /// <summary>当前展示动画策略。</summary>
-    public LyricBranchAnimationPolicy AnimationPolicy => Presentation.PolicyFor(Branch);
+    public LyricBranchAnimationPolicy AnimationPolicy => Branch.Lyric is { } source
+        ? Presentation.PolicyFor(source) : LyricBranchAnimationPolicy.Static;
     /// <summary>所属稳定容器 ID。</summary>
     public string ContainerId => DisplayContainerId ?? LyricSceneIds.Regular(Branch.Id);
     /// <summary>显示程序指定的容器；空值使用默认常规容器。</summary>
@@ -24,7 +27,7 @@ public sealed record SceneLineSample
     /// <summary>稳定源文本节点 ID。</summary>
     public string ElementId => RuntimeElementId ?? SourceElementId;
     /// <summary>原始源文字节点身份；退出副本不会制造另一个源节点。</summary>
-    public string SourceElementId => SceneDefinitionBuilder.TextId(Branch.Id, Frame.Line!.Id);
+    public string SourceElementId => SceneDefinitionBuilder.TextId(Branch.Id, Content.Id);
     /// <summary>仅绘制父树使用的装载别名；正常源装载为空。</summary>
     public string? RuntimeElementId { get; init; }
     /// <summary>隐藏左极限冻结的退出副本身份；不参与源布局、事件或播放头。</summary>

@@ -23,8 +23,8 @@ namespace MakoKaraGenerator.Rendering;
 /// </remarks>
 public sealed record ProjectSnapshot
 {
-    // 仅效果会话的只读排版视图使用。工程快照和传输载荷都不保存设备相关的字簇边界。
-    internal TextPresentationCatalog? MeasuredCaptions { get; init; }
+    // 仅固定字体的只读排版视图使用。工程快照和传输载荷都不保存设备相关的字簇边界。
+    internal TextPresentationCatalog? MeasuredText { get; init; }
 
     /// <summary>未设置输出时长的预览快照可为文本块提供音频时长。仅用于字幕排期。</summary>
     public long? TextBlockPreviewAudioDurationUs { get; init; }

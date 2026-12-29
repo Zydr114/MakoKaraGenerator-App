@@ -23,7 +23,7 @@ public static class SceneAffineProjection
     private static SceneFrame ApplyCore(SceneFrame scene, ImmutableArray<Fx.LineTransform> transforms, ImmutableArray<Fx.GroupTransform> groupTransforms)
     {
         var nodes = scene.Elements.ToDictionary(static node => node.Id, StringComparer.Ordinal);
-        var lines = scene.Lines.ToDictionary(static line => new Fx.LineTarget(new(line.Frame.Line!.Id), new(line.BindingId!)));
+        var lines = scene.Lines.ToDictionary(static line => new Fx.LineTarget(new(line.Content.Id), new(line.BindingId!)));
         var lineGeometry = scene.LineGeometries.ToDictionary(static line => line.Target);
         Dictionary<string, Fx.Affine2> own = new(StringComparer.Ordinal);
         HashSet<Fx.GroupTarget> seenGroups = [];

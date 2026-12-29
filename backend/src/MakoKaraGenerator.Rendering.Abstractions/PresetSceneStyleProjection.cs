@@ -74,8 +74,8 @@ public static class PresetSceneStyleProjection
     public static PresetStyleResolution Lyrics(ProjectSnapshot snapshot, string lineId, string? tokenId = null,
         SceneFrame? frame = null, PresetStyleResolver? resolver = null)
     {
-        var sample = frame?.Lines.FirstOrDefault(line => line.Frame.Line!.Id == lineId && line.ExitReplica is null)
-            ?? frame?.Lines.FirstOrDefault(line => line.Frame.Line!.Id == lineId);
+        var sample = frame?.Lines.FirstOrDefault(line => line.Content.Id == lineId && line.ExitReplica is null)
+            ?? frame?.Lines.FirstOrDefault(line => line.Content.Id == lineId);
         if (sample is not null) return LyricsForBinding(snapshot, sample, tokenId, frame!, resolver);
         if (TextPresentationCatalog.For(snapshot).Find(lineId) is { } caption) return caption.StyleFor(tokenId);
         return (resolver ?? Resolver(snapshot)).ResolveLyrics(lineId, tokenId, sample?.DisplayClipId,
@@ -88,10 +88,10 @@ public static class PresetSceneStyleProjection
     {
         ArgumentNullException.ThrowIfNull(sample);
         if (sample.ExitReplica is { } exit) return ExitStyle(exit, tokenId);
-        if (sample.Caption is { } caption) return caption.StyleFor(tokenId);
+        if (sample.Content.Resolution is not null) return sample.Content.StyleFor(tokenId);
         var source = LayoutReferenceScene.StyleSource(snapshot, sample);
         if (!ReferenceEquals(source, snapshot)) resolver = null;
-        return (resolver ?? Resolver(source)).ResolveLyrics(sample.Frame.Line!.Id, tokenId, sample.DisplayClipId,
+        return (resolver ?? Resolver(source)).ResolveLyrics(sample.Content.Id, tokenId, sample.DisplayClipId,
             NodePath(source, sample.ElementId, frame));
     }
 
@@ -109,7 +109,7 @@ public static class PresetSceneStyleProjection
         ParentIndex? parents = null;
         return frame with { Lines = [.. frame.Lines.Select(sample =>
         {
-            if (sample.Caption is not null) return sample;
+            if (sample.Frame.Line is null) return sample;
             if (sample.LeadIn is { ResolvedStyle: null } leadIn)
                 sample = sample with { LeadIn = leadIn with { ResolvedStyle = LeadInStyleResolver.ResolveForBinding(snapshot, sample, frame, resolver) } };
             if (!resolver.RequiresProjection) return sample;

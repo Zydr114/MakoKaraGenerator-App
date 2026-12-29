@@ -196,8 +196,6 @@ public sealed record SceneFrame
     public long TimeUs { get; init; }
     /// <summary>可见文本及其绑定、动画、逐字状态和测量几何。</summary>
     public ImmutableArray<SceneLineSample> Lines { get; init; } = [];
-    /// <summary>按场景层序装载的可见独立字幕。与歌词共享节点树，保留各自的文字来源。</summary>
-    public ImmutableArray<ScheduledTextBlock> TextBlocks { get; init; } = [];
     /// <summary>当前可见的行前奏装载。</summary>
     public ImmutableArray<SceneLeadInSample> LeadIns { get; init; } = [];
     /// <summary>已整形测量的场景文字标记，不伪造源歌词身份。</summary>
@@ -217,8 +215,6 @@ public sealed record SceneFrame
 /// <summary>一帧中的场景节点；世界边界只用于读取和命中，不决定容器枢轴。</summary>
 public sealed record SceneElementFrame
 {
-    /// <summary>独立文本块在容器节点上拥有自身的可见墨迹。</summary>
-    public bool IsTextBlock { get; init; }
     /// <summary>稳定节点 ID。</summary>
     public required string Id { get; init; }
     /// <summary>装载别名对应的源节点；正常节点为空并使用 Id。</summary>

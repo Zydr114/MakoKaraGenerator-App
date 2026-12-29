@@ -10,16 +10,6 @@ public sealed record ScheduledTextBlock(string NodeId, SceneTextBlock Content, T
 {
     /// <summary>各行基准样式，保留片段覆盖前的继承来源。</summary>
     public ImmutableArray<PresetStyleResolution> RowStyles { get; init; } = [];
-
-    /// <summary>按实际显示顺序枚举各片段的有效外观。捕获和装饰预判使用相同的快照。</summary>
-    public IEnumerable<LyricStyle> Styles
-    {
-        get
-        {
-            foreach (var row in SpanStyles)
-                foreach (var span in row) yield return span.Style;
-        }
-    }
 }
 
 /// <summary>按场景顺序解析启用且有正文的文本块。帧复用、几何和绘制共享同一份时间规则。</summary>

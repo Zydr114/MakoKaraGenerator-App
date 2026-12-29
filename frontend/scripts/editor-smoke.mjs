@@ -118,7 +118,10 @@ async function selectRow(page, number, text) {
 async function editLine(page, number, text) {
   const before = await revision();
   await ui.click(page, '[role=radio]', '编辑', { scope: '.lyrics-toolbar' });
-  await ui.click(page, '.slg-num', String(number).padStart(2, '0'), { double: true });
+  await page.waitFor("document.activeElement?.matches('.lyrics-stage-shell.mode-edit')", '编辑模式接管舞台焦点');
+  for (const type of ['keyDown', 'keyUp']) {
+    await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', modifiers: 2, windowsVirtualKeyCode: 13 });
+  }
   await ui.fill(page, '修改本行歌词正文', text);
   await key(page, 'keyDown', 'Enter', 'Enter', 13);
   await key(page, 'keyUp', 'Enter', 'Enter', 13);

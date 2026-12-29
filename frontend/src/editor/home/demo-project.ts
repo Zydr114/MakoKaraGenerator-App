@@ -1,18 +1,23 @@
 import type { MakoClient } from '../../client';
-import { micros, type Composition, type ProjectEditCommand, type StyleChange, type StyleColor } from '../../protocol';
+import { micros, type Composition, type ProjectEditCommand, type StyleChange, type StyleColor, type TextBlockEdit } from '../../protocol';
 import { basicLayoutFields, LAYOUT_PRESETS } from '../model/orchestration';
 import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, gradientFrom } from '../model/template-groups';
 import { EditorSession } from '../session/editor-session';
 import { closeProject, createProject, type ProgressReporter } from '../session/project-files';
 import { createBlock, createRow, fieldSpan, textSpan } from '../text-blocks/draft';
-import { DEMOS, type DemoKind } from './demo-options';
+import { DEMOS, DEMO_TITLE, DEMO_TTML_AUTHOR, type DemoKind } from './demo-options';
 
-const LINES = ['汽笛轻轻响起', '海面揉碎晨星', '灯塔眨着眼睛', '小船驶入黎明'];
+// 《雪は何色》TTML（smzase）L2–L5。每行记录原始逐字起点和末字终点，单位为毫秒。
+const LINES = [
+  { text: 'いつか ぶつけ合い戯れた 結晶', times: [12450, 12750, 12850, 13320, 13540, 13720, 13860, 14070, 14330, 14550, 14850, 15170, 15500, 16390] },
+  { text: '燃えるように綺麗な', times: [16600, 16830, 17020, 17210, 17370, 17530, 17690, 17910, 18220, 18500] },
+  { text: '瞳模様をずっと見ていた', times: [18500, 19080, 19310, 19660, 19880, 20040, 20200, 20360, 20540, 20700, 20850, 21730] },
+  { text: '混ざり合っていくんだ', times: [21790, 22010, 22340, 22550, 22720, 22880, 23000, 23260, 23420, 23590, 23950] },
+] as const;
 const HEIGHT = 1080;
-const BEAT_MS = 500;
 
-// 在本地生成单声道练习节拍。每拍开头是一次短促的噪声点击，字与波形上的峰值对齐。
-function clickTrack(durationMs: number) {
+// 播放和导出需要音轨。仅写入 WAV 头，保留 PCM 数据区的全零初值。
+function silentTrack(durationMs: number) {
   const rate = 16_000;
   const frames = durationMs * rate / 1000;
   const pcm = new DataView(new ArrayBuffer(44 + frames * 2));
@@ -29,39 +34,35 @@ function clickTrack(durationMs: number) {
   pcm.setUint16(34, 16, true);
   ascii(36, 'data');
   pcm.setUint32(40, frames * 2, true);
-  for (let start = 0; start < frames; start += rate * BEAT_MS / 1000) {
-    let noise = 1;
-    for (let i = 0; i < rate * .025; i++) {
-      noise = (noise * 16807) % 2147483647;
-      pcm.setInt16(44 + 2 * (start + i), (noise / 2147483647 - .5) * 16000 * Math.exp(-i / 68), true);
-    }
-  }
-  return new File([pcm.buffer], '练习节拍.wav', { type: 'audio/wav' });
+  return new File([pcm.buffer], DEMO_TITLE + '（静音）.wav', { type: 'audio/wav' });
 }
 
 function demoInput(kind: DemoKind) {
-  const introMs = kind === 'credits' ? 4000 : kind === 'classic' ? 2000 : 0;
-  let at = introMs;
-  // TTML 明确写入每一行的终点，末字不会被延长到片尾署名结束。
-  const lines = LINES.map(line => {
-    const start = at;
-    const spans = Array.from(line, character => {
-      const offset = at - start;
-      at += BEAT_MS;
-      return `<span begin="${offset}ms" dur="${BEAT_MS}ms">${character}</span>`;
-    });
-    return `<p begin="${start}ms" end="${at}ms">${spans.join('')}</p>`;
+  const introMs = kind === 'credits' ? 4000 : kind === 'classic' ? 2000 : 250;
+  const outroMs = kind === 'credits' ? 4500 : kind === 'classic' ? 500 : 250;
+  const shiftMs = introMs - LINES[0].times[0];
+  // AMLL 采用绝对时间。保留原文空格，把它们附在前一字末尾，避免生成未打轴的空白字。
+  const lines = LINES.map(({ text, times }) => {
+    const at = times.map(ms => ms + shiftMs);
+    const spans = text.match(/\S */gu)!.map((token, i) =>
+      `<span begin="${at[i]}ms" end="${at[i + 1]}ms">${token}</span>`);
+    return `<p begin="${at[0]}ms" end="${at.at(-1)}ms">${spans.join('')}</p>`;
   });
-  const lyrics = `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${lines.join('')}</div></body></tt>`;
-  const durationMs = at + (kind === 'credits' ? 4000 : 0);
+  const lyrics = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:amll="http://www.example.com/ns/amll" xml:lang="ja" xml:space="preserve">
+    <head><metadata>
+      <amll:meta key="musicName" value="${DEMO_TITLE}"/>
+      <amll:meta key="ttmlAuthorGithubLogin" value="${DEMO_TTML_AUTHOR}"/>
+    </metadata></head>
+    <body><div>${lines.join('')}</div></body></tt>`;
+  const durationMs = LINES.at(-1)!.times.at(-1)! + shiftMs + outroMs;
   const composition: Composition = {
     canvasWidth: 1920, canvasHeight: HEIGHT, frameRateNumerator: 30, frameRateDenominator: 1,
     outputDurationUs: durationMs * 1000, backgroundAlpha: 255,
     backgroundRed: 11, backgroundGreen: kind === 'neon' ? 10 : 32, backgroundBlue: 49,
   };
   return {
-    composition, introMs, audio: clickTrack(durationMs),
-    file: new File([lyrics], '灯塔.ttml', { type: 'application/ttml+xml' }),
+    composition, introMs, audio: silentTrack(durationMs),
+    file: new File([lyrics], DEMO_TITLE + '（片段）.ttml', { type: 'application/ttml+xml' }),
   };
 }
 
@@ -87,7 +88,7 @@ function lyricStyle(kind: DemoKind): StyleChange[] {
   ];
 }
 
-function credits(stackId: string): ProjectEditCommand[] {
+function creditBlocks(stackId: string) {
   const title = createBlock('intro', HEIGHT);
   title.parentId = stackId;
   title.name = '片头歌名';
@@ -98,20 +99,16 @@ function credits(stackId: string): ProjectEditCommand[] {
   subtitle.parentId = stackId;
   subtitle.name = '片头副标题';
   subtitle.referenceRect.heightRatio = .07;
-  subtitle.textBlock.rows = [createRow(textSpan('练习作品  /  '), fieldSpan('artist'))];
+  subtitle.textBlock.rows = [createRow(textSpan('TTML  /  '), fieldSpan('ttmlAuthor'))];
   subtitle.textBlock.style = [
     { property: 'typography.fontSizePx', value: 38 },
     { property: 'unsung.fill', value: { kind: 'solid', color: color(255, 196, 96) } },
   ];
+  const corner = createBlock('corner', HEIGHT);
+  corner.textBlock.rows = [createRow(fieldSpan('title'), textSpan('  /  TTML  '), fieldSpan('ttmlAuthor'))];
   const ending = createBlock('credits', HEIGHT);
-  ending.textBlock.rows = [createRow(fieldSpan('title')), createRow(textSpan('字幕制作  /  '), fieldSpan('artist'))];
-  return [
-    { type: 'orchestration.setStack', containerId: stackId,
-      stack: { direction: 'Vertical', mainAlign: 'Center', crossAlign: 'Center', gapPx: 12, paddingPx: 0 } },
-    { type: 'orchestration.setTextBlocks',
-      songFields: [{ id: 'title', name: '歌名', value: '灯塔' }, { id: 'artist', name: '演唱', value: '海岸电台' }],
-      blocks: [title, subtitle, createBlock('corner', HEIGHT), ending] },
-  ];
+  ending.textBlock.rows = [createRow(fieldSpan('title')), createRow(textSpan('TTML 制作  /  '), fieldSpan('ttmlAuthor'))];
+  return [title, subtitle, corner, ending];
 }
 
 /** 每次创建未指定保存位置的新会话，不读个人库，不对现有工程发命令。 */
@@ -120,7 +117,7 @@ export async function openDemoProject(client: MakoClient, kind: DemoKind, report
   const { assetId } = await client.assets.upload(file, { fileName: file.name });
   const { label } = DEMOS.find(item => item.value === kind)!;
   const { projectSessionId: id, projectRevision } = await createProject(client, {
-    name: '灯塔 · ' + label, audio, composition, lyrics: { file, assetId, importerId: 'ttml' }, splitRule: 0,
+    name: DEMO_TITLE + ' · ' + label, audio, composition, lyrics: { file, assetId, importerId: 'ttml' }, splitRule: 0,
   }, report);
   try {
     report('正在编排' + label);
@@ -137,13 +134,21 @@ export async function openDemoProject(client: MakoClient, kind: DemoKind, report
       edits.push({ type: 'orchestration.createLeadIn', branchId, leadInId: 'lead-in/demo', name: '开场倒计时',
         targetLineId: first.id, durationUs: micros(introMs * 1000), enabled: true, styleOverride: null });
     }
+    let blocks: TextBlockEdit[] = [];
     if (kind === 'credits') {
       const { structureResult } = await client.projects.command(id, {
         type: 'orchestration.createNode', kind: 'stack', parentId: null, name: '片头排版', slotCount: null,
       });
       if (!structureResult?.nodeId) throw new Error('未能建立片头堆叠容器。');
-      edits.push(...credits(structureResult.nodeId));
+      const stackId = structureResult.nodeId;
+      edits.push({ type: 'orchestration.setStack', containerId: stackId,
+        stack: { direction: 'Vertical', mainAlign: 'Center', crossAlign: 'Center', gapPx: 12, paddingPx: 0 } });
+      blocks = creditBlocks(stackId);
     }
+    edits.push({ type: 'orchestration.setTextBlocks', blocks, songFields: [
+      { id: 'title', name: '歌名', value: DEMO_TITLE },
+      { id: 'ttmlAuthor', name: 'TTML 制作', value: DEMO_TTML_AUTHOR },
+    ] });
     await client.projects.command(id, { type: 'project.applyEdits', edits });
     return await EditorSession.attach(client, id, { composition });
   } catch (error) {

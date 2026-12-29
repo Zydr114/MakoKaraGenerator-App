@@ -16,12 +16,12 @@ import {
   fitViewport,
   follow,
   followFixedPlayhead,
-  maxUsPerPxForDuration,
   panByPixels,
   xOf,
   zoomAround,
   type Viewport,
 } from '../model/timeline';
+import { resizeTimeline } from '../model/timeline-layout';
 import { computeOverlayStageGeometry } from '../model/timeline-overlay-layout';
 import { advanceTimelineSelectionFollow, type TimelineSelectionFollowState } from '../model/timeline-selection-follow';
 import {
@@ -296,11 +296,7 @@ export const Timeline = memo(function Timeline(props: {
 
   const handleWidthChange = useCallback((widthPx: number) => {
     setViewport((prev) => {
-      if (prev.widthPx === widthPx) return prev;
-      const dur = durationRef.current;
-      const max = dur > 0 ? maxUsPerPxForDuration(dur, widthPx) : prev.usPerPx;
-      const usPerPx = Math.min(prev.usPerPx, max);
-      const next: Viewport = dur > 0 && usPerPx >= max ? { startUs: 0, usPerPx, widthPx } : { ...prev, usPerPx, widthPx };
+      const next = resizeTimeline(prev, widthPx, durationRef.current);
       viewportRef.current = next;
       return next;
     });

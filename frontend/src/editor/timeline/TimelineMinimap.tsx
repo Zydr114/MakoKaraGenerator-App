@@ -28,6 +28,7 @@ interface MinimapDrag {
 }
 
 export const TimelineMinimap = memo(function TimelineMinimap(props: {
+  height?: number;
   durationUs: number;
   viewport: Viewport;
   playheadUs: number;
@@ -82,11 +83,12 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const p = propsRef.current;
+    const height = p.height ?? MINIMAP_HEIGHT;
     const { cssWidth: width, backingWidth, backingHeight, scaleX, scaleY } = syncCanvasResolution(
       canvas,
       ctx,
       Math.max(1, p.viewport.widthPx),
-      MINIMAP_HEIGHT,
+      height,
     );
 
     // 1. 维护或命中全曲静态缩略波形离屏缓存
@@ -114,13 +116,13 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
       if (octx) {
         octx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
         octx.fillStyle = p.palette.minimapBg;
-        octx.fillRect(0, 0, width, MINIMAP_HEIGHT);
+        octx.fillRect(0, 0, width, height);
 
         if (p.durationUs > 0) {
           const colCount = Math.max(1, Math.ceil(width));
           const usPerPx = p.durationUs / colCount;
-          const midY = MINIMAP_HEIGHT / 2;
-          const maxAmp = MINIMAP_HEIGHT * 0.42;
+          const midY = height / 2;
+          const maxAmp = height * 0.42;
 
           const analyzed = p.analysis?.queryWaveformColumns('mix', 'mono', 0, usPerPx, colCount);
           const fallback = !analyzed ? p.peaks?.columns(0, usPerPx, colCount) : undefined;
@@ -141,7 +143,7 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
         }
 
         octx.fillStyle = p.palette.outline;
-        octx.fillRect(0, MINIMAP_HEIGHT - 1, width, 1);
+        octx.fillRect(0, height - 1, width, 1);
 
         cache = {
           canvas: offscreen,
@@ -196,33 +198,33 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
       ctx.restore();
     } else {
       ctx.fillStyle = p.palette.minimapBg;
-      ctx.fillRect(0, 0, width, MINIMAP_HEIGHT);
+      ctx.fillRect(0, 0, width, height);
       ctx.fillStyle = p.palette.outline;
-      ctx.fillRect(0, MINIMAP_HEIGHT - 1, width, 1);
+      ctx.fillRect(0, height - 1, width, 1);
     }
 
     if (p.durationUs > 0) {
       // 视口外轻度压暗
       ctx.fillStyle = p.palette.minimapDim;
-      if (x0 > 0) ctx.fillRect(0, 0, x0, MINIMAP_HEIGHT);
-      if (x1 < width) ctx.fillRect(x1, 0, width - x1, MINIMAP_HEIGHT);
+      if (x0 > 0) ctx.fillRect(0, 0, x0, height);
+      if (x1 < width) ctx.fillRect(x1, 0, width - x1, height);
 
       // 视口滑块填充与边框
       ctx.fillStyle = p.palette.minimapViewportFill;
-      ctx.fillRect(x0, 1, Math.max(1, x1 - x0), MINIMAP_HEIGHT - 2);
+      ctx.fillRect(x0, 1, Math.max(1, x1 - x0), height - 2);
       ctx.strokeStyle = p.palette.minimapViewportBorder;
       ctx.lineWidth = 1;
-      ctx.strokeRect(x0 + 0.5, 1.5, Math.max(1, x1 - x0 - 1), MINIMAP_HEIGHT - 3);
+      ctx.strokeRect(x0 + 0.5, 1.5, Math.max(1, x1 - x0 - 1), height - 3);
 
       // 左右缩放手柄小竖条
       ctx.fillStyle = p.palette.minimapHandle;
-      ctx.fillRect(x0 + 1, 3, 2, MINIMAP_HEIGHT - 6);
-      ctx.fillRect(Math.max(x0 + 1, x1 - 3), 3, 2, MINIMAP_HEIGHT - 6);
+      ctx.fillRect(x0 + 1, 3, 2, height - 6);
+      ctx.fillRect(Math.max(x0 + 1, x1 - 3), 3, 2, height - 6);
 
       // 播放头细线
       if (phX >= 0 && phX <= width) {
         ctx.fillStyle = p.palette.playhead;
-        ctx.fillRect(Math.round(phX) - 0.5, 0, 1.5, MINIMAP_HEIGHT);
+        ctx.fillRect(Math.round(phX) - 0.5, 0, 1.5, height);
       }
     }
 
@@ -231,7 +233,7 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
 
   useEffect(() => {
     draw(undefined, true);
-  }, [dpr, durationUs, viewport, playheadUs, peaks, analysis, analysisVersion, palette, draw]);
+  }, [dpr, props.height, durationUs, viewport, playheadUs, peaks, analysis, analysisVersion, palette, draw]);
 
   // 后端峰值分块到达时失效缓存并刷新缩略波形
   useEffect(
@@ -376,7 +378,7 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
         ref={canvasRef}
         className="timeline-minimap-canvas"
         aria-label="全曲总览导览条"
-        style={{ height: MINIMAP_HEIGHT }}
+        style={{ height: props.height ?? MINIMAP_HEIGHT }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

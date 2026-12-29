@@ -167,7 +167,8 @@ describe('主题检查器排布', () => {
       const token = tokenTarget(LINES[0]!, 'l1-t0');
       store.setTargets([token]);
       await show();
-      expect(container.querySelectorAll('[data-quick]')).toHaveLength(3);
+      expect([...container.querySelectorAll<HTMLElement>('[data-quick]')].map(item => item.dataset.quick))
+        .toEqual(['typography.fontFamilyName', 'typography.fontSizePx', 'sung.fill', 'unsung.fill', 'opacity']);
       const dial = container.querySelector('[role=slider]')!;
       expect(dial.getAttribute('aria-label')).toBe('透明度');
       await act(async () => { dial.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });

@@ -11,7 +11,7 @@ import { SKIN_IDS, SKINS, isSkinId } from '../theme/skin';
 import { logoIcon } from '../theme/logo/logo';
 import { themeStore, type ThemeMode } from '../theme/theme-store';
 import { Button, IconButton } from '../ui/Button';
-import { Segmented } from '../ui/choices';
+import { Segmented, Switch } from '../ui/choices';
 import { Sheet } from '../ui/Dialog';
 import { toast } from '../ui/feedback';
 import { ColorPickerPopover, CommitField, TextField } from '../ui/fields';
@@ -33,7 +33,7 @@ const STRENGTHS = [
   { value: 'vivid', label: '鲜明' },
 ] as const;
 
-function currentShortcuts() {
+function currentShortcuts(pictureEnabled: boolean) {
   const prefs = loadTimingPreferences();
   const keys = (...actions: TimingActionId[]) => actions.flatMap(action =>
     timingKeyLabels(action, prefs.keymapOverrides).map(binding => binding.split('+')));
@@ -56,10 +56,10 @@ function currentShortcuts() {
     { keys: keys('closeBeat'), action: '切换停顿标记', scope: '歌词编辑' },
     { keys: [['Alt', '←'], ['Alt', '→']], action: '所选文本单元按帧微调', scope: '歌词编辑' },
     { keys: [['Backspace'], ['Delete']], action: '清除选中时间', scope: '歌词编辑' },
-    { keys: [['空格']], action: '播放／暂停', scope: '画面、编排、外观' },
-    { keys: [['←'], ['→'], ['↑'], ['↓']], action: '选择文本单元或行', scope: '画面、外观' },
+    { keys: [['空格']], action: '播放／暂停', scope: pictureEnabled ? '画面、编排、外观' : '编排、外观' },
+    { keys: [['←'], ['→'], ['↑'], ['↓']], action: '选择文本单元或行', scope: pictureEnabled ? '画面、外观' : '外观' },
     { keys: [['Delete']], action: '删除所选对象', scope: '编排' },
-    { keys: [['Delete']], action: '删除已聚焦的结构树或画布节点', scope: '画面' },
+    ...(pictureEnabled ? [{ keys: [['Delete']], action: '删除已聚焦的结构树或画布节点', scope: '画面' }] : []),
     { keys: [['方向键'], ['Shift', '方向键']], action: '画布聚焦时，所选容器移动 1 px，加 Shift 移动 10 px', scope: '编排' },
     { keys: [['Esc']], action: '撤回输入、取消拖动、关闭弹层', scope: '全局' },
   ];
@@ -71,7 +71,14 @@ export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
  * 应用设置（界面改版 §2.5）：右侧面板，另有“关于”。改动立即生效，记在本机，不需要工程。
  * 外观：界面风格、主题模式、主题色（色板、自定义）、色彩强度，以及各颜色用在哪里。
  */
-export function AppSettings(props: { open: boolean; initialTab?: AppSettingsTab | undefined; onClose: () => void; onAbout: () => void }) {
+export function AppSettings(props: {
+  open: boolean;
+  initialTab?: AppSettingsTab | undefined;
+  pictureEnabled: boolean;
+  onPictureChange: (enabled: boolean) => void;
+  onClose: () => void;
+  onAbout: () => void;
+}) {
   const { open, initialTab } = props;
   const [tab, setTab] = useState<AppSettingsTab>(initialTab ?? 'appearance');
   useEffect(() => {
@@ -102,7 +109,14 @@ export function AppSettings(props: { open: boolean; initialTab?: AppSettingsTab 
         </div>
       }
     >
-      {tab === 'appearance' ? <AppearanceSettings /> : tab === 'market' ? <MarketSettings /> : <Shortcuts />}
+      {tab === 'appearance' ? <>
+        <AppearanceSettings />
+        <section className="sset">
+          <h4>实验性功能</h4>
+          <Switch label="启用实验性画面页面" checked={props.pictureEnabled} onChange={props.onPictureChange}
+            description="在同一页调整编排和外观。关闭时，正在使用的画面页会切换到外观页。" />
+        </section>
+      </> : tab === 'market' ? <MarketSettings /> : <Shortcuts pictureEnabled={props.pictureEnabled} />}
     </Sheet>
   );
 }
@@ -320,8 +334,8 @@ function Role(props: { role: ColorRole; name: string; use: string }) {
   );
 }
 
-function Shortcuts() {
-  const shortcuts = currentShortcuts();
+function Shortcuts({ pictureEnabled }: { pictureEnabled: boolean }) {
+  const shortcuts = currentShortcuts(pictureEnabled);
   return (
     <section className="sset">
       <p>在歌词页的“打轴设置”中可自定义打拍、收尾、撤回和播放键。输入文字时，按键用于输入。</p>

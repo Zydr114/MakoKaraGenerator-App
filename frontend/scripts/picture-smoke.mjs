@@ -23,6 +23,15 @@ const current = () => page.eval(revision);
 const changed = (before, label) => wait(label, revision + ' === ' + (before + 1));
 const size = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
 
+async function setPictureEnabled(enabled) {
+  await ui.click(page, 'button', '应用设置', { scope: '.app-bar' });
+  await ui.setChecked(page, 'switch', '启用实验性画面页面', enabled, { scope: '.app-settings' });
+  for (const type of ['keyDown', 'keyUp']) {
+    await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  await wait('应用设置关闭', "!document.querySelector('.app-settings')");
+}
+
 async function dragLine() {
   const { x, y } = await page.eval(`(() => {
     const r = document.querySelector('.picture .canvas-overlay .overlay-line').getBoundingClientRect();
@@ -53,6 +62,12 @@ try {
   await writeFile(lyrics, '[00:00.50]把晚风装进口袋\n[00:03.00]沿着海岸去散步\n[00:06.00]远方的灯渐渐亮起\n[00:09.00]让星光落在肩头\n');
   await shell.newProject(page, { name, audio, lyrics });
   await wait('导入歌词', "document.querySelectorAll('.line-list [role=row]').length === 4");
+  const originallyEnabled = await ui.exists(page, 'button', '画面（实验性）');
+  if (originallyEnabled) await setPictureEnabled(false);
+  const entries = '.app-bar [data-page="picture"], .lt-links [aria-label^="在画面页"]';
+  assert.equal(await page.eval(`document.querySelectorAll('${entries}').length`), 0);
+  await setPictureEnabled(true);
+  await wait('顶栏和歌词页入口同时显示', `document.querySelectorAll('${entries}').length === 2`);
   for (const label of ['画面（实验性）', '编排', '外观']) assert(await ui.exists(page, 'button', label, { scope: '.app-bar' }));
   const experimentalTag = '.app-bar [data-page="picture"] .tag';
   assert(await ui.exists(page, experimentalTag, '实验性'));
@@ -93,6 +108,8 @@ try {
   assert.equal(await y(), '-4');
   await ui.click(page, 'button', '返回外观', { partial: true, scope: '.picture-heading' });
   await ui.wait(page, 'button', '应用到 1 行');
+  // 返回外观会在下一帧滚动到模板区，等滚动完成再测量按钮坐标。
+  await page.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
   assert.equal(await page.eval(selected), '把晚风装进口袋');
   await ui.click(page, 'button', '应用到 1 行');
   await changed(initial + 2, '应用模板');
@@ -132,6 +149,10 @@ try {
       document.querySelector('.picture-tabs > [role=tabpanel]').clientHeight >= 100 &&
       document.querySelector('.status-bar').getBoundingClientRect().bottom <= innerHeight`));
   }
+  await setPictureEnabled(false);
+  await wait('关闭实验后返回外观页', "!!document.querySelector('.appearance .timeline-stage-base')");
+  assert.equal(await page.eval(`document.querySelectorAll('${entries}').length`), 0);
+  if (originallyEnabled) await setPictureEnabled(true);
   assert.deepEqual(errors, []);
   console.log('旧页面、导出返回、单预览、独立撤销和短窗口检查通过');
   assert.equal(await page.eval("document.querySelector('.app-bar .project-name')?.textContent"), name);

@@ -5,16 +5,16 @@ import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, gradientFrom } from '../model/template
 import { EditorSession } from '../session/editor-session';
 import { closeProject, createProject, type ProgressReporter } from '../session/project-files';
 import { createBlock, createRow, fieldSpan, textSpan } from '../text-blocks/draft';
-import { DEMOS, DEMO_TITLE, DEMO_TTML_AUTHOR, type DemoKind } from './demo-options';
+import demoLyrics from './demo-lyrics.ttml?raw';
+import { DEMOS, DEMO_TITLE, DEMO_ARTIST, type DemoKind } from './demo-options';
 
-// 《雪は何色》TTML（smzase）L2–L5。每行记录原始逐字起点和末字终点，单位为毫秒。
-const LINES = [
-  { text: 'いつか ぶつけ合い戯れた 結晶', times: [12450, 12750, 12850, 13320, 13540, 13720, 13860, 14070, 14330, 14550, 14850, 15170, 15500, 16390] },
-  { text: '燃えるように綺麗な', times: [16600, 16830, 17020, 17210, 17370, 17530, 17690, 17910, 18220, 18500] },
-  { text: '瞳模様をずっと見ていた', times: [18500, 19080, 19310, 19660, 19880, 20040, 20200, 20360, 20540, 20700, 20850, 21730] },
-  { text: '混ざり合っていくんだ', times: [21790, 22010, 22340, 22550, 22720, 22880, 23000, 23260, 23420, 23590, 23950] },
-] as const;
 const HEIGHT = 1080;
+const SOURCE_START_US = 11_328_837;
+const TIMINGS = {
+  classic: { introMs: 2000, durationMs: 15_000 },
+  neon: { introMs: 500, durationMs: 14_000 },
+  credits: { introMs: 4000, durationMs: 21_000 },
+};
 
 // 播放和导出需要音轨。仅写入 WAV 头，保留 PCM 数据区的全零初值。
 function silentTrack(durationMs: number) {
@@ -38,23 +38,14 @@ function silentTrack(durationMs: number) {
 }
 
 function demoInput(kind: DemoKind) {
-  const introMs = kind === 'credits' ? 4000 : kind === 'classic' ? 2000 : 250;
-  const outroMs = kind === 'credits' ? 4500 : kind === 'classic' ? 500 : 250;
-  const shiftMs = introMs - LINES[0].times[0];
-  // AMLL 采用绝对时间。保留原文空格，把它们附在前一字末尾，避免生成未打轴的空白字。
-  const lines = LINES.map(({ text, times }) => {
-    const at = times.map(ms => ms + shiftMs);
-    const spans = text.match(/\S */gu)!.map((token, i) =>
-      `<span begin="${at[i]}ms" end="${at[i + 1]}ms">${token}</span>`);
-    return `<p begin="${at[0]}ms" end="${at.at(-1)}ms">${spans.join('')}</p>`;
-  });
-  const lyrics = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:amll="http://www.example.com/ns/amll" xml:lang="ja" xml:space="preserve">
-    <head><metadata>
-      <amll:meta key="musicName" value="${DEMO_TITLE}"/>
-      <amll:meta key="ttmlAuthorGithubLogin" value="${DEMO_TTML_AUTHOR}"/>
-    </metadata></head>
-    <body><div>${lines.join('')}</div></body></tt>`;
-  const durationMs = LINES.at(-1)!.times.at(-1)! + shiftMs + outroMs;
+  const { introMs, durationMs } = TIMINGS[kind];
+  // 内置片段的行、字和注音都使用绝对秒数。以整数微秒平移，保留原始停顿和行间交叠。
+  const shiftUs = introMs * 1000 - SOURCE_START_US;
+  const lyrics = demoLyrics
+    .replace(/\b(begin|end)="(\d+(?:\.\d+)?)s"/g, (_, attr, seconds) =>
+      `${attr}="${(Math.round(Number(seconds) * 1_000_000) + shiftUs) / 1000}ms"`)
+    // 将字间空格归到前一字，避免生成未打轴的空白字。
+    .replaceAll('</span> <span', ' </span><span');
   const composition: Composition = {
     canvasWidth: 1920, canvasHeight: HEIGHT, frameRateNumerator: 30, frameRateDenominator: 1,
     outputDurationUs: durationMs * 1000, backgroundAlpha: 255,
@@ -99,15 +90,15 @@ function creditBlocks(stackId: string) {
   subtitle.parentId = stackId;
   subtitle.name = '片头副标题';
   subtitle.referenceRect.heightRatio = .07;
-  subtitle.textBlock.rows = [createRow(textSpan('TTML  /  '), fieldSpan('ttmlAuthor'))];
+  subtitle.textBlock.rows = [createRow(textSpan('演唱  /  '), fieldSpan('artist'))];
   subtitle.textBlock.style = [
     { property: 'typography.fontSizePx', value: 38 },
     { property: 'unsung.fill', value: { kind: 'solid', color: color(255, 196, 96) } },
   ];
   const corner = createBlock('corner', HEIGHT);
-  corner.textBlock.rows = [createRow(fieldSpan('title'), textSpan('  /  TTML  '), fieldSpan('ttmlAuthor'))];
+  corner.textBlock.rows = [createRow(fieldSpan('title'), textSpan('  /  '), fieldSpan('artist'))];
   const ending = createBlock('credits', HEIGHT);
-  ending.textBlock.rows = [createRow(fieldSpan('title')), createRow(textSpan('TTML 制作  /  '), fieldSpan('ttmlAuthor'))];
+  ending.textBlock.rows = [createRow(fieldSpan('title')), createRow(textSpan('演唱  /  '), fieldSpan('artist'))];
   return [title, subtitle, corner, ending];
 }
 
@@ -147,7 +138,7 @@ export async function openDemoProject(client: MakoClient, kind: DemoKind, report
     }
     edits.push({ type: 'orchestration.setTextBlocks', blocks, songFields: [
       { id: 'title', name: '歌名', value: DEMO_TITLE },
-      { id: 'ttmlAuthor', name: 'TTML 制作', value: DEMO_TTML_AUTHOR },
+      { id: 'artist', name: '演唱', value: DEMO_ARTIST },
     ] });
     await client.projects.command(id, { type: 'project.applyEdits', edits });
     return await EditorSession.attach(client, id, { composition });

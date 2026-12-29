@@ -39,9 +39,11 @@ it('断开后端时保留离线四拍练习。示例选择取消不创建工程'
   await home();
   await click('示例工程…');
   const info = document.querySelector('[role=dialog]')?.textContent;
-  expect(info).toContain('《雪は何色》');
+  expect(info).toContain('《雪为何色》');
   expect(info).toContain('静音');
-  expect(info).toContain('TTML 制作：smzase');
+  expect(info).toContain('演唱：Kotoha');
+  expect(info).toContain('注音');
+  expect(info).not.toMatch(/ttml/i);
   expect(info).toContain('浏览器中仅供试编');
   await click('取消');
   expect(openDemoProject).not.toHaveBeenCalled();

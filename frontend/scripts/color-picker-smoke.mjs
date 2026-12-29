@@ -73,13 +73,18 @@ try {
     assert.equal(await value('HEX'), '#0000ff');
     await type(channel, '0');
     await type('H°', '120');
-    await type('A%', '50');
+    await drag('.alpha .react-aria-SliderTrack', .5, .5);
+    assert.equal(await value('A%'), '50');
     await type(channel, '100');
     assert.equal(await value('HEX'), '#00ff0080');
     await click('[aria-label="恢复原色"]');
   }
   await drag('.color-picker-area', 1.2, 1.3);
   assert.equal(await value('V%'), '0');
+  await drag('.hue .react-aria-SliderTrack', 1 / 3, .5);
+  await drag('.alpha .react-aria-SliderTrack', .5, .5);
+  await drag('.color-picker-area', 1.1, -.1);
+  assert.equal(await value('HEX'), '#00ff0080');
   await drag('.hue .react-aria-SliderTrack', 1.2, .5);
   await drag('.alpha .react-aria-SliderTrack', .5, .5);
   assert.equal(await value('H°'), '360');
@@ -101,6 +106,11 @@ try {
   await closed('#0000ff');
   await type(null, '#1');
   await open();
+  await click('[aria-label="恢复原色"]');
+  await click('.picker-actions .filled');
+  await closed('#0000ff');
+  await type(null, '#1');
+  await open();
   assert.equal(await value('HEX'), '#1');
   await type('HEX', '#12345680');
   await click('.picker-actions .filled');
@@ -117,7 +127,21 @@ try {
   await type('HEX', 'fa0');
   await click(null);
   await closed('#ffaa00');
-  console.log('C1–C8 通过');
+  await open();
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  for (const [type, x] of [['touchStart', .5], ['touchMove', .9], ['touchCancel']]) {
+    await page.send('Input.dispatchTouchEvent', { type, touchPoints: x ? [await point('.color-picker-area', x, .8)] : [] });
+  }
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await key('Escape', 27);
+  await closed('#ffaa00');
+  await page.waitFor(`document.activeElement === ${node(trigger)}`, '焦点回色块', 2000);
+  await key('Enter', 13);
+  await page.waitFor('!!' + node(body), '键盘打开', 2000);
+  await type('HEX', '#0000ff');
+  await key('Enter', 13);
+  await closed('#0000ff');
+  console.log('C1–C8、触摸取消与键盘确认通过');
   for (const skin of ['md3', 'macos', 'fluent', 'adobe', 'synth']) for (const mode of ['light', 'dark']) {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 510, height: 628, mobile: false, deviceScaleFactor: mode === 'dark' ? 2 : 1 });
     await gallery(skin, mode);
@@ -126,6 +150,13 @@ try {
     await run(node('.picker-actions .filled') + ".scrollIntoView({block:'nearest'})");
     const pos = await point('.picker-actions .filled');
     assert.ok(pos.x < 510 && pos.y < 628 && pos.y > 0);
+    if (shots && skin === 'synth') writeFileSync(join(shots, 'edge-' + mode + '.png'), await page.screenshot());
+    await key('Escape', 27);
+    await closed('#019bfe');
+    await run(`document.body.style.zoom = ''; ${node(trigger)}.scrollIntoView({block:'start'}); window.scrollBy(0,-36)`);
+    await open();
+    const bounds = await run(node(body) + '.getBoundingClientRect().toJSON()');
+    assert.ok(bounds.y > 0 && bounds.bottom <= 628 && bounds.left > 0 && bounds.right <= 510, JSON.stringify(bounds));
     if (shots) writeFileSync(join(shots, skin + '-' + mode + '.png'), await page.screenshot());
     await key('Escape', 27);
     await closed('#019bfe');

@@ -57,6 +57,7 @@ function Gallery() {
   const [search, setSearch] = useState('');
   const [size, setSize] = useState(48);
   const [color, setColor] = useState<Rgba>({ red: 1, green: 155, blue: 254, alpha: 255 });
+  const [stroke, setStroke] = useState<Rgba>({ red: 20, green: 24, blue: 40, alpha: 128 });
   const [align, setAlign] = useState<'left' | 'center' | 'right'>('center');
   const [font, setFont] = useState<'noto' | 'source' | 'yu'>('noto');
   const [format, setFormat] = useState<'mp4' | 'mov' | 'png'>('mp4');
@@ -202,7 +203,7 @@ function Gallery() {
           <div className="g-form side">
             <NumberField label="X" labelPlacement="side" size="sm" value={960} onCommit={() => {}} suffix="px" />
             <NumberField label="Y" labelPlacement="side" size="sm" value={880} onCommit={() => {}} suffix="px" />
-            <ColorField label="描边色" labelPlacement="side" size="sm" value={{ red: 20, green: 24, blue: 40, alpha: 255 }} onCommit={() => {}} />
+            <ColorField label="描边色" labelPlacement="side" size="sm" value={stroke} onCommit={setStroke} />
             <Select
               label="对齐"
               labelPlacement="side"

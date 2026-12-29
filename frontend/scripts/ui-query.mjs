@@ -200,7 +200,7 @@ export const ui = {
   },
 };
 
-const PAGE_LABEL = { home: '首页', lyrics: '歌词', picture: '画面', orchestration: '编排', appearance: '外观', library: '样式库' };
+const PAGE_LABEL = { home: '首页', lyrics: '歌词', picture: '画面（实验性）', orchestration: '编排', appearance: '外观', library: '样式库' };
 
 /** 外壳（界面改版 §2.5）：连接就绪的判断、顶栏切页面、工程菜单。 */
 export const shell = {

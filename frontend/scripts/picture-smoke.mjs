@@ -53,7 +53,9 @@ try {
   await writeFile(lyrics, '[00:00.50]把晚风装进口袋\n[00:03.00]沿着海岸去散步\n[00:06.00]远方的灯渐渐亮起\n[00:09.00]让星光落在肩头\n');
   await shell.newProject(page, { name, audio, lyrics });
   await wait('导入歌词', "document.querySelectorAll('.line-list [role=row]').length === 4");
-  for (const label of ['画面', '编排', '外观']) assert(await ui.exists(page, 'button', label, { scope: '.app-bar' }));
+  for (const label of ['画面（实验性）', '编排', '外观']) assert(await ui.exists(page, 'button', label, { scope: '.app-bar' }));
+  const experimentalTag = '.app-bar [data-page="picture"] .tag';
+  assert(await ui.exists(page, experimentalTag, '实验性'));
   await shell.goto(page, 'picture');
   await ui.click(page, '.picture .atree .line-row', null);
   await ui.click(page, 'button', '定位本句');
@@ -120,9 +122,10 @@ try {
   }
   await switchTab('外观');
   await wait('本层已无分配', "document.querySelector('.picture-template-summary')?.innerText.includes('未分配模板')");
-  for (const [width, height] of [[1280, 720], [1024, 640]]) {
+  for (const [width, height] of [[1280, 720], [1200, 720], [1024, 640]]) {
     await size(width, height);
     await wait('短窗画布可见', "document.querySelector('.preview-frame')?.getBoundingClientRect().height > 150");
+    assert(await ui.exists(page, experimentalTag, '实验性'));
     assert(await page.eval(`document.querySelector('.app-bar').scrollWidth <= innerWidth &&
       document.querySelector('.picture-inspector').getBoundingClientRect().bottom <= innerHeight &&
       document.querySelector('.picture-tabs > .tab-list').scrollWidth <= document.querySelector('.picture-tabs').clientWidth &&

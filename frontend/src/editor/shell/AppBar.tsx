@@ -9,6 +9,7 @@ import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { useObservableShallow } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
+import { Tag } from '../ui/indicators';
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
 import { StatusChip } from './StatusChip';
@@ -159,14 +160,18 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
       <nav className="pages" aria-label="页面">
         {EDIT_PAGES.map((p) => {
           const on = props.page === p.value;
+          const experimental = p.value === 'picture';
+          const label = experimental ? `${p.label}（实验性）` : p.label;
           return (
             <AriaButton key={p.value} className={cls('page-tab', on && 'on')} data-page={p.value}
+              aria-label={label}
               aria-current={on ? 'page' : false} onPress={() => {
                 if (on && p.value === 'lyrics') document.getElementById('lyrics-stage')?.focus({ preventScroll: true });
                 props.onPage(p.value);
               }}>
               <Icon name={p.icon} filled={on} />
               <span className="page-label">{p.label}</span>
+              {experimental && <Tag tone="warn" title={label}>实验性</Tag>}
             </AriaButton>
           );
         })}

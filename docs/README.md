@@ -24,7 +24,7 @@
 
 ### 2.1 根目录 `docs/` 现有专题文档
 
-- [统一波形编辑器设计提案](plan/unified-waveform.md)记录四页实测差异、跨页视野、歌词与文本块的自动分行和验收方式。
+- [统一波形编辑器](plan/unified-waveform.md)说明当前轨叠加、下方多轨对照、自动分行、跨页选区和桌面验收方法。
 - [「画面」工作区设计提案](plan/picture-workspace.md)梳理编排与外观共用的选区、预览、属性和时间轴，并列出组件复用边界与验证方法。
 - [卡拉 OK 双行智能布局](plan/karaoke-double-smart-layout.md)涵盖短句视觉中心、行宽测量、选区与单句微调。
 - **桌面连续预览流**：[桌面连续预览流 v1 合同与架构](architecture/gpu-preview-stream-v1.md) — `/api/v1/gpu-preview-streams` 身份授权、`dma-buf` / `shm` 传输协商、三槽帧生命周期、硬预算与故障隔离（Quarantine）。

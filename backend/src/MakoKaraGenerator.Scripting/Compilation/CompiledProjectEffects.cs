@@ -133,8 +133,10 @@ public sealed class CompiledProjectEffects
             var package = compiled[(instance.PackageId, instance.Revision)]; var export = package.Definition.GetExport(instance.ExportId);
             if (instance.OverlayLayer != EffectOverlayLayer.Package && !export.Outputs.Any(o => o.Kind == "Overlay"))
                 throw new EffectPackageException("EffectOverlayLayerUnsupported", "effects.instances", "层覆盖要求真实Overlay输出。");
-            return package.CreateEffect(instance.ExportId, new(instance.Id), ProjectEffectBindingProjection.ToBinding(instance.Binding), instance.Seed, instance.Parameters.Encode(), ToSubscription(instance.Subscription), cancellationToken)
-                with { OverlayLayerOverride = instance.OverlayLayer switch { EffectOverlayLayer.Package => null, EffectOverlayLayer.BehindText => OverlayLayer.BehindText,
+            var sourceBinding = ProjectEffectBindingProjection.ToBinding(instance.Binding);
+            var binding = ProjectEffectBindingProjection.ForExport(snapshot, sourceBinding, export);
+            return package.CreateEffect(instance.ExportId, new(instance.Id), binding, instance.Seed, instance.Parameters.Encode(), ToSubscription(instance.Subscription), cancellationToken)
+                with { Binding = sourceBinding, OverlayLayerOverride = instance.OverlayLayer switch { EffectOverlayLayer.Package => null, EffectOverlayLayer.BehindText => OverlayLayer.BehindText,
                     EffectOverlayLayer.AboveText => OverlayLayer.AboveText, _ => throw new ArgumentException("图元层无效。") } };
         }
     }

@@ -55,8 +55,8 @@ internal sealed class FrameSessionFactory
         var content = timeline.Content;
         var project = new HostProjectInputs(content, timeline.Scene,
             new(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight), snapshot.Composition.OutputDurationUs, _audio);
-        foreach (var effect in _effects) ResolvedSourceSubscription.ValidateBinding(project.Content, project.Scene, effect.Binding);
-        var subscriptions = _effects.Select(effect => ResolvedSourceSubscription.Create(timeline, effect.Binding, effect.Subscription)).ToImmutableArray();
+        var active = ProjectEffectBindingProjection.ResolvePresentations(snapshot, _effects);
+        var subscriptions = active.Select(effect => ResolvedSourceSubscription.Create(timeline, effect.Binding, effect.Subscription)).ToImmutableArray();
         if (timings != null) timings.Subscriptions = timings.Lap();
         ILineGeometryProvider? geometry = null, sourceGeometry = null;
         FrameEffectHost? host = null;
@@ -70,7 +70,7 @@ internal sealed class FrameSessionFactory
             if (shared) sourceGeometry = geometry;
             else if (sourceGeometry is not null) sourceGeometry = new FixedInputGeometryProvider(snapshot, sourceGeometry);
 
-            host = new(snapshot, project, geometry, _effects, subscriptions, _visualBudget, _sourceMaterials, timeline, _mediaBinding,
+            host = new(snapshot, project, geometry, new FrameEffectPlan(_effects, active), subscriptions, _visualBudget, _sourceMaterials, timeline, _mediaBinding,
                 sourceGeometry, cancellationToken)
             { V2Budgets = _v2Budgets };
             host.Load(cancellationToken);

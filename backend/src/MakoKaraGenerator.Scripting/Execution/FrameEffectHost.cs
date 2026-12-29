@@ -19,6 +19,8 @@ internal sealed record HostProjectInputs(
     public AudioFeatures Audio => AudioInput ?? AudioFeatures.NotAnalyzed;
 }
 
+internal readonly record struct FrameEffectPlan(ImmutableArray<CompiledFrameEffect> Source, ImmutableArray<CompiledFrameEffect> Active);
+
 internal sealed partial class FrameEffectHost : IDisposable
 {
     private readonly ProjectSnapshot _snapshot;
@@ -45,17 +47,17 @@ internal sealed partial class FrameEffectHost : IDisposable
         ImmutableArray<CompiledFrameEffect> definitions, ImmutableArray<ResolvedSourceSubscription> subscriptions, VisualOutputBudget visualBudget,
         PreparedSourceMaterials? sourceMaterials = null, TimelineProjection? timeline = null,
         ProjectMediaFeatureBinding? mediaBinding = null, CancellationToken cancellationToken = default)
-        : this(snapshot, project, geometry, definitions, subscriptions, visualBudget, sourceMaterials, timeline, mediaBinding,
+        : this(snapshot, project, geometry, new FrameEffectPlan(definitions, definitions), subscriptions, visualBudget, sourceMaterials, timeline, mediaBinding,
             sourceGeometry: null, cancellationToken) { }
 
     internal FrameEffectHost(ProjectSnapshot snapshot, HostProjectInputs project, ILineGeometryProvider geometry,
-        ImmutableArray<CompiledFrameEffect> definitions, ImmutableArray<ResolvedSourceSubscription> subscriptions, VisualOutputBudget visualBudget,
+        FrameEffectPlan plan, ImmutableArray<ResolvedSourceSubscription> subscriptions, VisualOutputBudget visualBudget,
         PreparedSourceMaterials? sourceMaterials, TimelineProjection? timeline,
         ProjectMediaFeatureBinding? mediaBinding, ILineGeometryProvider? sourceGeometry, CancellationToken cancellationToken)
     {
-        ProjectMediaFeatureAdmission.Validate(snapshot, definitions, sourceMaterials, mediaBinding, cancellationToken);
+        ProjectMediaFeatureAdmission.Validate(snapshot, plan.Source, sourceMaterials, mediaBinding, cancellationToken);
         _mediaBinding = mediaBinding; _runtimeInputsFingerprint = ProjectRuntimeEffectInputs.Fingerprint(snapshot);
-        _snapshot = snapshot; _project = project; _frameGeometry = geometry; _definitions = definitions; _subscriptions = subscriptions;
+        _snapshot = snapshot; _project = project; _frameGeometry = geometry; _definitions = plan.Active; _subscriptions = subscriptions;
         _sourceGeometry = sourceGeometry ?? geometry;
         _syntheticFrame = sourceGeometry is not null;
         _visualBudget = visualBudget; _timeline = timeline;

@@ -3,6 +3,7 @@ using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.Scripting.Compilation;
 using MakoKaraGenerator.Scripting.Projection;
 
 namespace MakoKaraGenerator.Scripting.Tests;
@@ -85,5 +86,39 @@ public sealed class TextPresentationProjectionTests
         Assert.Empty(index.Query(999_999, 1_400_000));
         Assert.Equal(2, index.Query(1_000_000, 1_400_000).Length);
         Assert.Empty(index.Query(2_400_000, 1_400_000));
+    }
+
+    [Theory]
+    [InlineData("lines", true)]
+    [InlineData("tokens", true)]
+    [InlineData("node", true)]
+    [InlineData("lines", false)]
+    [InlineData("tokens", false)]
+    [InlineData("node", false)]
+    public async Task ProjectCompilationAdmitsDeclaredTargetOnlyAndDisabledCaptionsStayDormant(string binding, bool enabled)
+    {
+        var snapshot = Example(binding, enabled);
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var compiled = await CompiledProjectEffects.CompileAsync(snapshot, compiler);
+        Assert.True(compiled.Succeeded);
+        Assert.Equal(ProjectEffectBindingKind.Node, Assert.Single(compiled.Source.Instances).Binding.Kind);
+        var factory = compiled.CreateFactory(() => new Geometry());
+        await using var session = await factory.CreateAsync(snapshot);
+        var effects = Assert.IsAssignableFrom<IEvaluatedFrameInspectionSource>(session).DescribeEffects();
+        if (!enabled)
+        {
+            Assert.Empty(effects);
+            return;
+        }
+        var effect = Assert.Single(effects);
+        Assert.Equal(binding, effect.BindingKind);
+        Assert.Equal(TextPresentationCatalog.For(snapshot).Rows.Select(row => row.Line.Id), effect.LineIds);
+    }
+
+    private sealed class Geometry : ILineGeometryProvider
+    {
+        public LineRenderGeometry? GetLineGeometry(ProjectSnapshot snapshot, string lineId) => null;
+        public SceneFrame GetSceneFrame(ProjectSnapshot snapshot, long timeUs, string? editingLineId = null)
+            => LyricSceneSampler.SampleFrame(snapshot, timeUs);
     }
 }

@@ -1,7 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ObservableValue } from '../../client';
-import type { PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
+import type { PreviewSize, PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { client, renderDevice } from '../connection';
 import { previewFallbackText } from '../model/background-fallback';
@@ -18,6 +18,7 @@ import { fitPreviewSize, PLAYBACK_INTERVAL_MS, PreviewController, type PreviewVi
 import { GpuPreviewController, type GpuPreviewViewState } from './gpu-preview-controller';
 import { useFrameSource } from './frame-source';
 import { PreviewIndicators } from './PreviewIndicators';
+import { useFrameGuides } from './FrameGuides';
 
 /** 预览用的时刻：播放头，留在音频末尾之前 1 毫秒；没有音频时是 0。 */
 export function previewTimeUs(audio: AudioController | null): number {
@@ -48,7 +49,18 @@ export interface PreviewReplacement {
  * overlay 画在画面上面（编排页的叠加层，W4 设计 §13.6），拿到正在显示的帧；replacement 换掉成片帧。
  * 桌面版按 usesGpuStream 换成 GPU 共享纹理的连续预览；浏览器里始终是静态预览。
  */
-type PreviewProps = Parameters<typeof StaticPreviewPanel>[0];
+interface PreviewProps {
+  session: EditorSession;
+  audio: AudioController | null;
+  hintSlot?: HTMLSpanElement;
+  warning?: string | undefined;
+  replay?: ReplayLine | undefined;
+  /** 只有真实成片预览才显示定位等操作，试调替换帧不跟随播放头。 */
+  titleAction?: ReactNode;
+  replacement?: PreviewReplacement | undefined;
+  overlay?: ((shown: ShownFrame | undefined) => ReactNode) | undefined;
+}
+type PanelProps = PreviewProps & { guides: ReturnType<typeof useFrameGuides> };
 const SharedPreview = createContext<((host: HTMLElement, props: PreviewProps) => void) | null>(null);
 
 /** 保留预览组件和画布，切换编辑页面时将其移到新页面的容器。 */
@@ -86,7 +98,8 @@ function PreviewContent(props: PreviewProps) {
   const device = useObservable(renderDevice.state$);
   useObservable(props.session.state$);
   const gpu = !!window.makoDesktopPreview && usesGpuStream(device.preference, device.backends, props.session.supports('preview.gpu-streams'));
-  return gpu ? <GpuPreviewPanel {...props} /> : <StaticPreviewPanel {...props} />;
+  const guides = useFrameGuides();
+  return gpu ? <GpuPreviewPanel {...props} guides={guides} /> : <StaticPreviewPanel {...props} guides={guides} />;
 }
 
 interface ReplayLine {
@@ -124,17 +137,7 @@ function LineReplay({ audio, line, ready }: { audio: AudioController; line: Repl
   </Tooltip>;
 }
 
-function StaticPreviewPanel(props: {
-  session: EditorSession;
-  audio: AudioController | null;
-  hintSlot?: HTMLSpanElement;
-  warning?: string | undefined;
-  replay?: ReplayLine | undefined;
-  /** 只有真实成片预览才显示定位等操作，试调替换帧不跟随播放头。 */
-  titleAction?: ReactNode;
-  replacement?: PreviewReplacement | undefined;
-  overlay?: ((shown: ShownFrame | undefined) => ReactNode) | undefined;
-}) {
+function StaticPreviewPanel(props: PanelProps) {
   const { session, audio } = props;
   const { previewIndicators } = useSkin().layout;
   const state = useObservable(session.state$);
@@ -185,21 +188,7 @@ function StaticPreviewPanel(props: {
   const replacement = props.replacement;
   const source = useFrameSource(shown, replacement, size, view.frameBackend ?? choice.target);
 
-  if (replacement) {
-    return (
-      <div className="preview-panel">
-        <div className="preview-title">
-          <span className="pane-title-text">{replacement.title}</span>
-        </div>
-        <PreviewStage size={size}>
-          {replacement.imageUrl && <img ref={source.image} src={replacement.imageUrl} alt={replacement.title} />}
-          {!replacement.imageUrl && <span className="preview-overlay">{replacement.placeholder}</span>}
-          {props.overlay?.(undefined)}
-        </PreviewStage>
-        <PreviewHint slot={props.hintSlot}>{replacement.hint}</PreviewHint>
-      </div>
-    );
-  }
+  if (replacement) return <ReplacementPanel {...props} replacement={replacement} image={source.image} size={size} />;
 
   return (
     <div className="preview-panel">
@@ -215,6 +204,7 @@ function StaticPreviewPanel(props: {
         {props.replay && audio && <LineReplay audio={audio} line={props.replay}
           ready={!!shown && !stale && view.status !== 'error'} />}
         {available && props.titleAction}
+        {props.guides.menu}
       </div>
       <PreviewStage size={size}>
         {view.frameUrl && <img ref={source.image} src={view.frameUrl} alt="成片预览" />}
@@ -226,6 +216,7 @@ function StaticPreviewPanel(props: {
             {view.deviceBlocked && <RetryButton onRetry={() => controller?.retry()} />}
           </span>
         )}
+        {shown && props.guides.overlay}
         {props.overlay?.(shown)}
       </PreviewStage>
       {view.status === 'error' && view.frameUrl && (
@@ -266,7 +257,7 @@ function playbackResetId(session: EditorSession, audio: AudioController | null) 
   return `${session.projectSessionId}:${audio?.timelineReset$.get() ?? 0}`;
 }
 
-function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
+function GpuPreviewPanel(props: PanelProps) {
   const { previewIndicators } = useSkin().layout;
   const state=useObservable(props.session.state$);
   const device=useObservable(renderDevice.state$);
@@ -355,8 +346,10 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
   const shown=view.frameRevision!==undefined&&view.frameTimeUs!==undefined?{revision:view.frameRevision,timeUs:view.frameTimeUs}:undefined;
   const fallback=previewFallbackText(view.diagnostics?.items??[]);
   const replacement=props.replacement;
-  const source = useFrameSource(shown, replacement, size, effectiveApi === 'cpu' ? 'cpu' : 'gpu');
-  if(replacement)return <div className="preview-panel"><div className="preview-title"><span className="pane-title-text">{replacement.title}</span></div><PreviewStage size={size}>{replacement.imageUrl?<img ref={source.image} src={replacement.imageUrl} alt={replacement.title}/>:<span className="preview-overlay">{replacement.placeholder}</span>}{props.overlay?.(undefined)}</PreviewStage><PreviewHint slot={props.hintSlot}>{replacement.hint}</PreviewHint></div>;
+  // 布局参考和试调图按静帧尺寸生成，与桌面预览所选分辨率的取整方式不同。
+  const frameSize = replacement ? fitPreviewSize(state.settings?.canvasWidth, state.settings?.canvasHeight) : size;
+  const source = useFrameSource(shown, replacement, frameSize, effectiveApi === 'cpu' ? 'cpu' : 'gpu');
+  if (replacement) return <ReplacementPanel {...props} replacement={replacement} image={source.image} size={frameSize} />;
   return <div className="preview-panel">
     <div className="preview-title">
       <span className="pane-title-text">{shown?`成片 · ${badge} · 修订 ${shown.revision} · ${formatTime(shown.timeUs)}`:`成片 · ${badge}`}</span>
@@ -364,6 +357,7 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
       {props.replay && props.audio && <LineReplay audio={props.audio} line={props.replay}
         ready={!!shown && shown.revision === state.summary.projectRevision && view.status !== 'error'} />}
       {available && props.titleAction}
+      {props.guides.menu}
       <Select label="GPU 预览规格" labelPlacement="none" size="sm" className="preview-quality" value={quality} options={GPU_QUALITIES} onChange={setQuality}/>
     </div>
     <PreviewStage size={size}>
@@ -371,6 +365,7 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
       {!available&&<span className="preview-overlay notice-error">当前后端没有开放桌面连续预览。</span>}
       {available&&!shown&&view.status!=='error'&&<span className="preview-overlay">{`正在准备 ${badge} 预览……`}</span>}
       {view.status==='error'&&<span className="preview-overlay notice-error">{view.error}<RetryButton onRetry={()=>controller?.retry()}/></span>}
+      {shown && props.guides.overlay}
       {props.overlay?.(shown)}
     </PreviewStage>
     <PreviewHint slot={props.warning ? undefined : props.hintSlot}>
@@ -385,6 +380,28 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
     {fallback&&<p className="hint notice-warning preview-fallback" role="status">{fallback}</p>}
     {!!view.diagnostics?.total&&<div className={view.diagnostics.errorCount?'notice-error':'notice-warning'} role="status">{`渲染诊断：${view.diagnostics.warningCount} 个警告，${view.diagnostics.errorCount} 个错误。`}{view.diagnostics.items.map((item,index)=><p key={index}>{item.code}：{item.message}</p>)}{view.diagnostics.truncated&&<p>其余诊断已省略。</p>}</div>}
   </div>;
+}
+
+function ReplacementPanel({ replacement, image, size, ...props }: PanelProps & {
+  replacement: PreviewReplacement;
+  image: RefObject<HTMLImageElement | null>;
+  size: PreviewSize;
+}) {
+  return (
+    <div className="preview-panel">
+      <div className="preview-title">
+        <span className="pane-title-text">{replacement.title}</span>
+        {props.guides.menu}
+      </div>
+      <PreviewStage size={size}>
+        {replacement.imageUrl && <img ref={image} src={replacement.imageUrl} alt={replacement.title} />}
+        {!replacement.imageUrl && <span className="preview-overlay">{replacement.placeholder}</span>}
+        {replacement.imageUrl && props.guides.overlay}
+        {props.overlay?.(undefined)}
+      </PreviewStage>
+      <PreviewHint slot={props.hintSlot}>{replacement.hint}</PreviewHint>
+    </div>
+  );
 }
 
 /** 画面区：占满面板剩余高度，画面按预览比例完整放进去，不需要滚动。 */

@@ -84,6 +84,8 @@ public static class LayoutReferenceScene
                     Placement = parent == node.Id ? presentation.DefaultPlacement : SceneDefinitionBuilder.SlotTextPlacement(tree.FindNode(parent)!.Placement) });
             }
         }
+        // 布局参考展示所有字幕。需要按文字寻址的材质与效果沿用正式排版，不能退回整块绘制。
+        foreach (var row in TextPresentationCatalog.For(snapshot).Rows) samples.Add(row.Sample(0));
         return SceneDefinitionBuilder.BindFrame(new() { Definition = SceneDefinitionBuilder.Build(snapshot), Lines = [.. samples] }, snapshot.Composition);
     }
 

@@ -36,7 +36,7 @@ public sealed partial class SkiaSceneGeometry
         ArgumentNullException.ThrowIfNull(snapshot);
         ObjectDisposedException.ThrowIf(_disposed, this);
         SceneFrame frame = layoutReference ? LayoutReferenceScene.Sample(snapshot)
-            : editingLineId is null ? LyricSceneSampler.SampleFrame(snapshot, timeUs) : SampleEditingFrame(snapshot, editingLineId, editingCueId);
+            : editingLineId is null ? LyricSceneSampler.SampleFrame(snapshot, timeUs) : SampleEditingFrame(snapshot, timeUs, editingLineId, editingCueId);
         frame = PresetSceneStyleProjection.ApplyLines(snapshot, frame);
         var arranged = ArrangeStaticRows(snapshot, frame, snapshot.Composition);
         frame = MeasureFrameElements(snapshot, frame with { Lines = [.. arranged.Select(sample => MeasureSceneGeometry(snapshot, frame, sample, snapshot.Composition, includeWorld: true))] }, timeUs, layoutReference);
@@ -45,11 +45,20 @@ public sealed partial class SkiaSceneGeometry
         return frame with { GroupGeometries = MeasureGroupInk(frame) };
     }
 
-    private static SceneFrame SampleEditingFrame(ProjectSnapshot snapshot, string lineId, string? editingCueId = null)
+    private static SceneFrame SampleEditingFrame(ProjectSnapshot snapshot, long timeUs, string lineId, string? editingCueId = null)
     {
+        var definition = SceneDefinitionBuilder.Build(snapshot);
+        var captions = TextPresentationCatalog.For(snapshot);
+        // 固定编辑行只替换歌词采样，独立字幕仍按同一请求时间筛选，保留自身的绑定身份。
+        SceneFrame Bind(IEnumerable<SceneLineSample> lyrics) => SceneDefinitionBuilder.BindFrame(new()
+        {
+            Definition = definition,
+            Lines = [.. lyrics.Select(line => line with { BindingId = "layout/" + line.ElementId }),
+                .. captions.Rows.Where(row => row.Block.Range.IsVisible(timeUs)).Select(row => row.Sample(timeUs))],
+        }, snapshot.Composition);
         snapshot = snapshot with { LyricPresentation = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics) };
         var branch = snapshot.Lyrics.Branches.FirstOrDefault(item => item.Lines.Any(line => line.Id == lineId));
-        if (branch is null) return new() { Definition = SceneDefinitionBuilder.Build(snapshot) };
+        if (branch is null) return Bind([]);
         var tree = snapshot.LyricPresentation;
         var program = tree.FindProgram(branch.Id)!;
         var selected = branch.Lines.First(line => line.Id == lineId);
@@ -116,9 +125,7 @@ public sealed partial class SkiaSceneGeometry
                     LocalTransform = tree.FindLine(line.Id)?.LocalTransform, DisplayClipId = assignedClip?.Id,
                     DisplayContainerId = containerId, Placement = presentation.DefaultPlacement });
         }
-        var definition = SceneDefinitionBuilder.Build(snapshot);
-        var bound = SceneDefinitionBuilder.BindFrame(new() { Definition = definition,
-            Lines = [.. lines.Select(line => line with { BindingId = "layout/" + line.ElementId })] }, snapshot.Composition);
+        var bound = Bind(lines);
         var cue = program.LeadIns.FirstOrDefault(item => item.Enabled && item.TargetLineId == lineId && (editingCueId is null || item.Id == editingCueId));
         if (cue is null || LeadInTiming.ActiveRange(selected, cue.DurationUs, cue.ResolveStyle(program).Animation) is not { } range) return bound;
         var leadIn = LeadInAnimationEvaluator.Evaluate(program, cue, selected, range, range.StartUs);

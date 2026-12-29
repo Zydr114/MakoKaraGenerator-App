@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
 using F = MakoKaraGenerator.Rendering.Tests.V2DirectAndMaterialPackageFixture;
@@ -7,6 +8,31 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 public sealed class CaptionGeometryTests
 {
+    [Theory]
+    [InlineData(true, 0, true)]
+    [InlineData(false, 99_999, false)]
+    [InlineData(false, 100_000, true)]
+    [InlineData(false, 1_000_000, false)]
+    public void 布局和行编辑参考帧保留字幕自己的展示行和时钟(bool layout, long time, bool visible)
+    {
+        var snapshot = Snapshot() with { Lyrics = LyricsDocument.Create([
+            LyricLine.Create("editing", "Example", new(0, 1_500_000), TimingStatus.Confirmed)]) };
+        using var geometry = new SkiaSceneGeometry();
+        var frame = geometry.GetMeasurementSceneFrame(snapshot, time, layout, layout ? null : "editing");
+        Assert.Empty(frame.TextBlocks);
+        var lyric = Assert.Single(frame.Lines, line => line.Caption is null);
+        if (layout) Assert.Equal(LayoutReferenceScene.Text, lyric.Frame.Line!.Text);
+        else Assert.Equal("editing", lyric.Frame.Line!.Id);
+        var rows = frame.Lines.Where(line => line.Caption is not null).ToArray();
+        Assert.Equal(visible ? 2 : 0, rows.Length);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(row.Caption!.BindingId, row.BindingId);
+            Assert.Equal("block", row.ParentId);
+            Assert.Contains(frame.TokenGeometries, token => token.WithRuby.BindingId.Value == row.BindingId);
+        });
+    }
+
     private static ProjectSnapshot Snapshot()
     {
         var project = Project.Create("字幕混排", new() { CanvasWidth = 320, CanvasHeight = 180, OutputDurationUs = 2_000_000 });

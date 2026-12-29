@@ -7,6 +7,8 @@
   z-index: 1000;
 }
 .scrim {
+  /* 长列表的固有高度不能撑大网格，否则侧栏内弹窗的操作区会落到视口外。 */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   display: grid;
   place-items: center;
   padding: 24px;

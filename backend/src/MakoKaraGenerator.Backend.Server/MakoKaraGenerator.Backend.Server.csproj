@@ -9,7 +9,7 @@
        envelope bridge, exec gate and presentation helper ship in media-tools/. -->
   <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
     <MakoMediaEnvelopeEnabled>true</MakoMediaEnvelopeEnabled>
-    <MakoMediaPresentationEnabled>true</MakoMediaPresentationEnabled>
+    <MakoMediaPresentationEnabled Condition="'$(MakoMediaPresentationEnabled)' == ''">true</MakoMediaPresentationEnabled>
   </PropertyGroup>
   <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(MakoMediaPresentationWindowsDevkitArchive)' != ''">
     <MakoMediaEnvelopeEnabled>true</MakoMediaEnvelopeEnabled>

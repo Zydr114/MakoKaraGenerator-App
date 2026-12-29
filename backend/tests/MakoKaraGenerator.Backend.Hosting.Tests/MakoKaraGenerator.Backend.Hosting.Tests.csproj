@@ -5,7 +5,7 @@
   <!-- 真实媒体特征分析测试需要与 Server 相同的 media-tools/ 部署。 -->
   <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
     <MakoMediaEnvelopeEnabled>true</MakoMediaEnvelopeEnabled>
-    <MakoMediaPresentationEnabled>true</MakoMediaPresentationEnabled>
+    <MakoMediaPresentationEnabled Condition="'$(MakoMediaPresentationEnabled)' == ''">true</MakoMediaPresentationEnabled>
   </PropertyGroup>
   <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(MakoMediaPresentationWindowsDevkitArchive)' != ''">
     <MakoMediaPresentationEnabled Condition="'$(MakoMediaPresentationEnabled)' == ''">true</MakoMediaPresentationEnabled>

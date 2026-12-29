@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState, type ComponentProps } from '
 import type {
   LyricBranchSummary,
   OrchestrationClip,
-  OrchestrationLeadIn,
   OrchestrationNode,
   OrchestrationProgram,
   ProjectCommandType,
@@ -34,12 +33,11 @@ import {
   type OrchestrationModel,
 } from '../model/orchestration';
 import { clipLabel, mergedRangeText, splitParts } from '../model/orchestration-clip-members';
-import { appliedText, leadInEditBlock, leadInsOf, leadInSpan, lineNumberText } from '../model/orchestration-lead-ins';
-import { slotSequenceBlock, toSeconds } from '../model/orchestration-properties';
+import { appliedText, leadInEditBlock, leadInsOf, lineNumberText } from '../model/orchestration-lead-ins';
+import { slotSequenceBlock } from '../model/orchestration-properties';
 import type { ApplicationIndex } from '../model/preset-applications';
 import { formatTime } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
-import { type TimelineBand, type TimelineTrack } from '../timeline/Timeline';
 import { AddTextMenu } from '../text-blocks/AddTextMenu';
 import type { BlockPreset } from '../text-blocks/draft';
 import { Button } from '../ui/Button';
@@ -49,7 +47,7 @@ import { CommitField, Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Group, InspectorHead, Note, Row, ToolButton } from '../workspace/panel';
 import type { OrchestrationState, OrchestrationStore } from './orchestration-store';
-import { clipBands, clipColors, textBlockBand } from './clip-bands';
+import { clipColors, textBlockBand } from './clip-bands';
 import { ClipMemberButtons, ClipMembersDialog, SplitClipDialog, type ClipMemberActions } from './ClipMemberViews';
 import { AddLeadInDialog, GenerateLeadInsDialog, LeadInInspector, ProgramLeadInInspector, type LeadInActions } from './LeadInViews';
 import { LineInspector, LinePosition, LinesSummary, type LineActions } from './LineInspector';
@@ -161,14 +159,11 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   const textBand = useMemo(() => view.selectedId && !view.lineFocus && !view.selectedLeadInId && !view.leadInStyleFocus && !view.selectedClipId
     ? textBlockBand(view.model?.byId.get(view.selectedId)) : undefined,
   [view.model, view.selectedId, view.lineFocus, view.selectedLeadInId, view.leadInStyleFocus, view.selectedClipId]);
-  const tracks = useMemo(
-    (): TimelineTrack[] => [
-      { id: 'clips', empty: '没有片段', bands: clipBands(clips, lines, colors, clipIds) },
-      { id: 'leadIns', empty: '没有前奏提示', bands: leadInBands(leadIns, view.selectedLeadInId) },
-      ...(textBand ? [{ id: 'text', empty: '', bands: [textBand] }] : []),
-    ],
-    [clips, lines, colors, clipIds, leadIns, view.selectedLeadInId, textBand],
-  );
+  const selectedBands = useMemo(() => {
+    if (clipIds.size) return { trackId: 'clip:' + view.branchId, ids: [...clipIds] };
+    if (view.selectedLeadInId) return { trackId: 'prelude:' + view.branchId, ids: [view.selectedLeadInId] };
+    if (textBand) return { trackId: 'textBlock', ids: [textBand.id] };
+  }, [clipIds, view.branchId, view.selectedLeadInId, textBand]);
   const loopSpan = useMemo(() => timedSpan(lines, marked), [lines, marked]);
   const [newClipOpen, setNewClipOpen] = useState(false);
 
@@ -728,8 +723,8 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   return {
     structure: tree,
     assignment: picture ? <div className="orch-left picture-assignment">{assignment}</div> : null,
-    position, layout, dialogs, canvasProps, tracks, loopSpan, onDelete: deleteSelected,
-    state, lines, anchor, marked, sections,
+    position, layout, dialogs, canvasProps, loopSpan, onDelete: deleteSelected,
+    state, lines, anchor, marked, sections, view, selectedBands,
   };
 }
 
@@ -994,14 +989,6 @@ function ClipInspector(props: {
 }
 
 // ── 时间轴 ──
-
-/** 前奏轨的色块：“▸ N 秒”，停用的画淡；算不出时间的不画。 */
-function leadInBands(leadIns: readonly OrchestrationLeadIn[], selectedId: string | undefined): TimelineBand[] {
-  return leadIns.flatMap((leadIn) => {
-    const span = leadInSpan(leadIn);
-    return span ? [{ id: leadIn.id, ...span, label: `▸ ${toSeconds(leadIn.durationUs)} 秒`, color: 1, selected: leadIn.id === selectedId, dim: !leadIn.enabled }] : [];
-  });
-}
 
 /** 选中句子的时间范围（循环选中用）；都没有时间时返回 undefined。 */
 export function timedSpan(lines: readonly EditorLine[], ids: ReadonlySet<string>): { startUs: number; endUs: number } | undefined {

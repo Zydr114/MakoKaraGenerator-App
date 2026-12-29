@@ -1,11 +1,12 @@
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { Button as AriaButton, ToggleButton } from 'react-aria-components';
+import { Button as AriaButton, Dialog, DialogTrigger, Popover, ToggleButton } from 'react-aria-components';
 import { timingKeyLabels, type LyricsWorkMode } from '../lyrics/timing-keymap';
 import { isTimed, type EditorLine } from '../model/lyrics';
 import type { TimedLine } from '../model/word-preview';
 import type { TimingActionId, TimingPreferences } from '../phonetics/timing-preferences';
 import { formatTime } from '../model/time';
 import { useSkin } from '../theme/SkinProvider';
+import { Button } from '../ui/Button';
 import { Switch } from '../ui/choices';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
@@ -152,13 +153,53 @@ export const Transport = memo(function Transport(props: {
   const lyricsKeys = props.lyricsMode === 'timing' || props.lyricsMode === 'edit';
   const help = state.status !== 'ready' ? undefined
     : lyricsKeys
-      ? `${keys('togglePlay')} 播放／暂停 · ${keys('speedDown')}/${keys('speedUp')} 调速 · ${keys('seekBack')}/${keys('seekForward')} 快退／快进 · 滚轮缩放波形`
-      : props.lyricsMode === 'quickEdit' ? '全文快编时可点击播放 · 滚轮缩放波形'
+      ? `${keys('togglePlay')} 播放／暂停 · ${keys('speedDown')}/${keys('speedUp')} 调速 · ${keys('seekBack')}/${keys('seekForward')} 快退／快进 · Ctrl／⌘ + 滚轮缩放波形`
+      : props.lyricsMode === 'quickEdit' ? '全文快编时可点击播放 · Ctrl／⌘ + 滚轮缩放波形'
       : props.stampMode ? `按住 ${keys('strikeBeat')} 记起点，松开记终点并前进`
       : (props.help ?? '空格 播放／暂停 · ←→ 选元素 · ↑↓ 选行');
   const rateHelp = lyricsKeys
     ? `播放速度 0.25×～2×，${keys('speedDown')} 减速、${keys('speedUp')} 加速，按住 Shift 每次调 5%`
     : '播放速度 0.25×～2×，按住 Shift 点击减速或加速，每次调 5%';
+
+  const rates = rateOptionsFor(state.rate);
+  const controls = (
+    <>
+      <div className="transport-rate-group" title={rateHelp}>
+        <AriaButton
+          className="transport-rate-step"
+          isDisabled={state.rate <= 0.25}
+          onPress={(e) => props.audio.stepRate(e.shiftKey ? -0.05 : -0.1)}
+          aria-label="减速"
+        >
+          −
+        </AriaButton>
+        <Select
+          label="速度"
+          labelPlacement="none"
+          size="sm"
+          value={String(state.rate)}
+          options={rates}
+          onChange={(v) => props.audio.setRate(Number(v))}
+          className="transport-rate"
+        />
+        <AriaButton
+          className="transport-rate-step"
+          isDisabled={state.rate >= 2.0}
+          onPress={(e) => props.audio.stepRate(e.shiftKey ? 0.05 : 0.1)}
+          aria-label="加速"
+        >
+          +
+        </AriaButton>
+      </div>
+      <span className="transport-pitch" title="开启：变速不变调。关闭：音高随速度变化，但音质无拉伸失真。">
+        <ToggleButton className="transport-pitch-button" isSelected={state.preservePitch} onChange={(on) => props.audio.setPreservePitch(on)}>
+          保调
+        </ToggleButton>
+      </span>
+      <Switch label={props.loopLabel ?? '循环本行'} checked={props.loopLine} disabled={!props.loopAvailable} onChange={props.onLoopLine} />
+      {props.onStampMode && <Switch label="打点模式" checked={!!props.stampMode} disabled={!props.stampAvailable} onChange={props.onStampMode} />}
+    </>
+  );
 
   return (
     <div className="transport" data-transport={expanded ? 'expanded' : undefined}>
@@ -182,40 +223,17 @@ export const Transport = memo(function Transport(props: {
         </span>
         <small>/ {formatTime(state.durationUs)}</small>
       </span>
-      <div className="transport-rate-group" title={rateHelp}>
-        <AriaButton
-          className="transport-rate-step"
-          isDisabled={state.rate <= 0.25}
-          onPress={(e) => props.audio.stepRate(e.shiftKey ? -0.05 : -0.1)}
-          aria-label="减速"
-        >
-          −
-        </AriaButton>
-        <Select
-          label="速度"
-          labelPlacement="none"
-          size="sm"
-          value={String(state.rate)}
-          options={rateOptionsFor(state.rate)}
-          onChange={(v) => props.audio.setRate(Number(v))}
-          className="transport-rate"
-        />
-        <AriaButton
-          className="transport-rate-step"
-          isDisabled={state.rate >= 2.0}
-          onPress={(e) => props.audio.stepRate(e.shiftKey ? 0.05 : 0.1)}
-          aria-label="加速"
-        >
-          +
-        </AriaButton>
-      </div>
-      <span className="transport-pitch" title="开启：变速不变调。关闭：音高随速度变化，但音质无拉伸失真。">
-        <ToggleButton className="transport-pitch-button" isSelected={state.preservePitch} onChange={(on) => props.audio.setPreservePitch(on)}>
-          保调
-        </ToggleButton>
-      </span>
-      <Switch label={props.loopLabel ?? '循环本行'} checked={props.loopLine} disabled={!props.loopAvailable} onChange={props.onLoopLine} />
-      {props.onStampMode && <Switch label="打点模式" checked={!!props.stampMode} disabled={!props.stampAvailable} onChange={props.onStampMode} />}
+      {controls}
+      <DialogTrigger>
+        <Button size="sm" className="transport-settings" trailingIcon="arrow_drop_down" aria-label="播放设置">
+          {rates.find(item => item.value === String(state.rate))?.label}
+        </Button>
+        <Popover className="popover" placement="top start" offset={4}>
+          <Dialog className="transport-settings-panel" aria-label="播放设置">
+            {controls}
+          </Dialog>
+        </Popover>
+      </DialogTrigger>
       {/* 说明只显示一行，放不下时省略，完整文字在悬停提示里。 */}
       <span className="transport-help" title={state.error ?? help}>
         {state.status === 'loading' && '正在读取音频……'}

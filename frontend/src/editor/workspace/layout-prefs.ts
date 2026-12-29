@@ -23,8 +23,9 @@ export function initialSide(page: LayoutPage, side: Side, layout: WorkspaceLayou
   return PAGE_INITIAL[page]?.[side] ?? SIDE_LIMITS[side].initial;
 }
 
-/** 时间轴画布高度（像素）；没拖过时按轨道数取自然高度。 */
+/** 时间轴画布总高度（像素），不含工具栏。 */
 export const TIMELINE_LIMITS = { min: 150, max: 480 } as const;
+export const TIMELINE_HEIGHT_KEY = 'mako.layout.timelineHeight';
 
 /** 收起或改成覆盖面板后，栏剩下的窄条宽度。 */
 export const RAIL_WIDTH = 40;
@@ -34,8 +35,6 @@ export type PinPlacement = 'docked' | 'overlay' | 'rail';
 export interface LayoutSizes {
   left: number;
   right: number;
-  /** undefined：自然高度。 */
-  timeline: number | undefined;
   inspector?: InspectorPrefs;
   /** 宽屏右栏的固定、临时展开或收起状态，窄屏覆盖栏不改动它。 */
   pin?: PinPlacement;
@@ -74,6 +73,30 @@ export function clampTimeline(px: number): number {
   return clamp(px, TIMELINE_LIMITS.min, TIMELINE_LIMITS.max);
 }
 
+/** 给顶栏、预览和播控留出空间。临时缩窗只改变显示范围，不改手调偏好。 */
+export function timelineSize(windowHeight: number, preference?: number) {
+  const responsive = windowHeight <= 720
+    ? 235 + (windowHeight - 640) * (278 - 235) / (720 - 640)
+    : 278 + (Math.min(windowHeight, 900) - 720) * (384 - 278) / (900 - 720);
+  // 短窗只把上限放宽到能容纳新默认高度，低于 640px 时优先保留上方工作区。
+  const defaultHeight = clampTimeline(Math.min(responsive, windowHeight - 405));
+  const max = Math.max(defaultHeight, clampTimeline(windowHeight - 444));
+  return { value: preference === undefined ? defaultHeight : Math.min(clampTimeline(preference), max), max };
+}
+
+/** 首次使用只迁移当前风格歌词页的有效值。新键写 null 表示已复位，旧值不再生效。 */
+export function parseTimelineHeight(saved: string | null, legacyLyrics: string | null): number | undefined {
+  try {
+    const value: unknown = saved === null ? JSON.parse(legacyLyrics ?? 'null')?.timeline : JSON.parse(saved);
+    if (typeof value === 'number' && value >= TIMELINE_LIMITS.min && value <= TIMELINE_LIMITS.max) {
+      return Math.round(value);
+    }
+  } catch {
+    // 不可读的偏好使用响应式高度。
+  }
+  return undefined;
+}
+
 /** 读本机记的尺寸；缺项、坏值、越界都回到默认或夹到范围里。 */
 export function parseLayout(text: string | null, page: LayoutPage = 'lyrics', layout: WorkspaceLayout = {}): LayoutSizes {
   let raw: Record<string, unknown> = {};
@@ -86,11 +109,9 @@ export function parseLayout(text: string | null, page: LayoutPage = 'lyrics', la
   const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
   const left = num(raw.left);
   const right = num(raw.right);
-  const timeline = num(raw.timeline);
   const sizes: LayoutSizes = {
     left: left === undefined ? initialSide(page, 'left', layout) : clampSide('left', left),
     right: right === undefined ? initialSide(page, 'right', layout) : clampSide('right', right),
-    timeline: timeline === undefined ? undefined : clampTimeline(timeline),
   };
   if (layout.floatingInspector) {
     const saved = raw.inspector && typeof raw.inspector === 'object' ? raw.inspector as Record<string, unknown> : {};

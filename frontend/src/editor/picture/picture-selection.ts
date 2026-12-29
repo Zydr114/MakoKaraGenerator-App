@@ -1,13 +1,15 @@
 import { ObservableValue, type Unsubscribe } from '../../client';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import {
-  clipTarget, lineTarget, MAX_TARGETS, pickTarget, PROJECT_TARGET, rangeTargets, reconcileTargets,
-  targetKey, targetsSignature, tokenTarget, type AppearanceTarget,
+  clipTarget, MAX_TARGETS, PROJECT_TARGET, reconcileTargets,
+  targetKey, targetsSignature, type AppearanceTarget,
 } from '../model/appearance-targets';
 import { linePlacement } from '../model/line-placement';
 import { lineRange, normalizeLineSelection, programOfNode } from '../model/orchestration';
+import { boxTimelineTargets, pickTimelineTargets } from '../model/timeline-targets';
 import { nodeScopeOf } from '../model/preset-applications';
 import type { OrchestrationFocus, OrchestrationStore } from '../orchestration/orchestration-store';
+import type { TimelineBandFocus } from '../timeline/track-navigation';
 import type { EditorSession } from '../session/editor-session';
 
 export type PictureFocus =
@@ -21,6 +23,8 @@ export type PictureEntry = { branchId: string; lineId: string } & (
   | { kind: 'layout' }
 );
 
+type SelectionEntry = PictureEntry | { kind: 'band'; target: TimelineBandFocus };
+
 const MISSING = '原选区有对象已不存在。请重新选择，不会修改剩余对象或父级。';
 const TOO_MANY = `一次最多选择 ${MAX_TARGETS} 个对象，请缩小选区。`;
 type Modifiers = { additive: boolean; extend?: boolean };
@@ -30,15 +34,16 @@ export class PictureSelection {
   readonly state$ = new ObservableValue<PictureFocus>({ kind: 'reselect', message: '请在左侧选择对象。' });
   private cursor: EditorSession['navigationRange'] | EditorSession['navigationCursor'];
   private initialized = false;
-  private entry: PictureEntry | undefined;
+  private entry: SelectionEntry | undefined;
 
   /** 歌词分割或快编守卫放行后再登记，实际选中时按稳定 ID 重新找对象。 */
-  request(entry: PictureEntry) {
+  request(entry: SelectionEntry) {
     this.entry = entry;
   }
 
   get openingView(): 'lyrics' | 'structure' | 'assignment' {
     const entry = this.entry;
+    if (entry?.kind === 'band') return entry.target.kind === 'node' ? 'structure' : 'assignment';
     if (entry?.kind !== 'layout') return 'lyrics';
     const clips = this.orchestration.state.model?.programByBranch.get(entry.branchId)?.clips;
     return clips?.some(c => c.lineIds.includes(entry.lineId)) ? 'assignment' : 'structure';
@@ -78,7 +83,11 @@ export class PictureSelection {
     const branch = session.state.branchId;
     const entry = this.entry;
     this.entry = undefined;
-    if (entry) this.openEntry(entry);
+    if (entry?.kind === 'band') {
+      const { kind, id, branchId } = entry.target;
+      if (kind === 'leadIn') this.selectLeadIn(id, branchId);
+      else this.choose([kind === 'clip' ? clipTarget(branchId, id) : { kind, nodeId: id, includeDescendants: false }], undefined, false);
+    } else if (entry) this.openEntry(entry);
     else if (cursor && cursor !== this.cursor) {
       if ('lineIds' in cursor) this.lines(cursor.lineIds, cursor.anchorId, branch, false);
       else this.choose([cursor.tokenId
@@ -201,23 +210,22 @@ export class PictureSelection {
     this.choose([this.branchId ? { kind: 'branch', branchId: this.branchId } : PROJECT_TARGET]);
   }
 
-  box(ids: readonly string[], additive: boolean) {
-    const selected = normalizeLineSelection(this.session.linesOf(this.branchId), ids);
+  box(ids: readonly string[], additive: boolean, branchId = this.branchId) {
+    const selected = normalizeLineSelection(this.session.linesOf(branchId), ids);
     if (!selected.length) return;
-    const previous = additive ? this.targets.filter(t => t.kind === 'line') : [];
-    const extra = selected.filter(id => !previous.some(t => t.branchId === this.branchId && t.lineId === id));
-    this.choose([...previous, ...extra.map(lineId => ({ kind: 'line', branchId: this.branchId, lineId } as const))],
-      previous.length && this.focus.kind === 'targets' ? this.focus.anchor : targetKey({ kind: 'line', branchId: this.branchId, lineId: selected[0]! }));
+    const { targets, anchor } = boxTimelineTargets(this.timelineSelection, branchId, selected, additive, Infinity);
+    this.choose(targets, anchor ?? targetKey(targets[0]!));
+  }
+
+  private get timelineSelection() {
+    return this.focus.kind === 'targets' ? this.focus : { targets: [] };
   }
 
   pick(target: AppearanceTarget, options: Modifiers = { additive: false }) {
-    if (!options.extend) return this.choose(pickTarget(this.targets, target, options.additive, Infinity));
-    const lines = this.session.linesOf(this.branchId);
-    const siblings = target.kind === 'line' ? lines.map(lineTarget)
-      : target.kind === 'clip' ? this.orchestration.state.model?.programByBranch.get(this.branchId)?.clips?.map(c => clipTarget(this.branchId, c.id))
-      : target.kind === 'token' ? lines.flatMap(l => l.tokens.map(k => tokenTarget(l, k.id))) : undefined;
-    const anchor = this.focus.kind === 'targets' ? this.focus.anchor : undefined;
-    this.choose(rangeTargets(siblings ?? [], anchor, target, Infinity), anchor);
+    const branchId = 'branchId' in target ? target.branchId : this.branchId;
+    const { targets, anchor } = pickTimelineTargets(this.timelineSelection, target, options,
+      this.session.linesOf(branchId), this.orchestration.state.model, Infinity);
+    this.choose(targets, anchor);
   }
 
   private fromOrchestration(focus: OrchestrationFocus) {

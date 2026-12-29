@@ -26,6 +26,7 @@ const EDIT_PAGES: readonly { value: EditPage; label: string; icon: IconName }[] 
 
 export interface AppBarProps {
   page: Page;
+  pictureEnabled: boolean;
   session: EditorSession | null;
   connection: ConnectionState;
   renderDevice: RenderDeviceStore;
@@ -159,6 +160,7 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
       <SaveState readOnly={summary.isReadOnly} dirty={summary.isDirty} />
       <nav className="pages" aria-label="页面">
         {EDIT_PAGES.map((p) => {
+          if (p.value === 'picture' && !props.pictureEnabled) return null;
           const on = props.page === p.value;
           const experimental = p.value === 'picture';
           const label = experimental ? `${p.label}（实验性）` : p.label;

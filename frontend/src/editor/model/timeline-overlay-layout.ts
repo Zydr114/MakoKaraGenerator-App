@@ -1,5 +1,5 @@
 // 覆盖式声学舞台（Overlay Acoustic Stage）的纯垂直几何与指针命中判定模型。
-// 遵循「M3 边缘胶囊 + 全高轻透染色与贯穿切分线」布局：行顶条(22px) · 核心声学区 · 注音带(18px) · Token胶囊条(26px)。
+// 分行结果贯穿波形、命中和键盘导航。当前轨的胶囊从两侧向中间排，保留可拖听的核心声学区。
 
 import { hitEdges, hitSpan, linkedEdges, xOf, type TimedSpan, type Viewport } from './timeline';
 
@@ -19,6 +19,13 @@ export interface VerticalBand {
   bottom: number;
 }
 
+export interface OverlayLyricRow {
+  index: number;
+  lineBar: VerticalBand;
+  rubyBar: VerticalBand;
+  tokenBar: VerticalBand;
+}
+
 export interface OverlayStageGeometry {
   ruler: VerticalBand;
   stage: VerticalBand;
@@ -33,6 +40,14 @@ export interface OverlayStageGeometry {
   clipTrackCount: number;
   showRuby: boolean;
   totalHeight: number;
+  /** 组号和行号均从 0 开始，行号始终指向全曲分行结果，不随翻组变化。 */
+  page: number;
+  pageCount: number;
+  rowsPerPage: number;
+  pagesPerRow: number;
+  lyricRows: readonly OverlayLyricRow[];
+  clipRows: readonly { index: number; area: VerticalBand }[];
+  compactOverlay: boolean;
 }
 
 function band(top: number, height: number): VerticalBand {
@@ -40,13 +55,83 @@ function band(top: number, height: number): VerticalBand {
   return { top, height: safeHeight, bottom: top + safeHeight };
 }
 
-/** 计算覆盖式声学舞台的完整垂直分区几何。 */
-export function computeOverlayStageGeometry(options: {
+interface OverlayStageOptions {
   showRuby: boolean;
   clipTrackCount: number;
-  /** 外部指定的总画布高度（包含标尺与底部片段轨）；缺省时采用自然高度。 */
+  /** 外部指定的总画布高度（包含标尺），缺省时采用自然高度。 */
   totalHeight?: number | undefined;
-}): OverlayStageGeometry {
+  /** 传入行高启用统一轨道布局。 */
+  rowHeight?: number | undefined;
+  lineRowCount?: number | undefined;
+  page?: number | undefined;
+  showTokens?: boolean | undefined;
+}
+
+function currentTrackGeometry(options: OverlayStageOptions, rowHeight: number): OverlayStageGeometry {
+  const ruler = band(0, rowHeight <= 20 ? 20 : 22);
+  const stage = band(ruler.bottom, (options.totalHeight ?? ruler.bottom + OVERLAY_NATURAL_STAGE_HEIGHT) - ruler.bottom);
+  const structure = options.clipTrackCount > 0;
+  const count = structure ? options.clipTrackCount : Math.max(1, options.lineRowCount ?? 1);
+  const tokens = !structure && (options.showTokens ?? true);
+  const ruby = !structure && options.showRuby;
+  // 上下各留 2px。字与注音同行时尽量整组放下，极短窗口下一页切换为注音与字。
+  const capacity = Math.max(1, Math.floor((stage.height - 24) / rowHeight));
+  const slots = 1 + Number(tokens) + Number(ruby);
+  const rowsPerPage = Math.max(1, Math.floor(capacity / slots));
+  const pagesPerRow = Math.ceil(slots / capacity);
+  const pageCount = Math.ceil(count / rowsPerPage) * pagesPerRow;
+  const page = Math.min(pageCount - 1, Math.max(0, Math.trunc(options.page ?? 0)));
+  const first = Math.floor(page / pagesPerRow) * rowsPerPage;
+  const visible = Math.min(rowsPerPage, count - first);
+  const part = page % pagesPerRow;
+  const lineVisible = part === 0;
+  const showRuby = ruby && (pagesPerRow === 1 || part === 1);
+  const showTokens = tokens && (capacity > 1 || part === pagesPerRow - 1);
+  const rubyAtTop = showRuby && !lineVisible;
+  const detailCount = Number(showTokens) + Number(showRuby && !rubyAtTop);
+  const upper = detailCount ? Number(lineVisible || rubyAtTop) * visible : Math.ceil(visible / 2);
+  const lower = detailCount ? detailCount * visible : visible - upper;
+  const top = stage.top + 2;
+  const bottom = stage.bottom - 2;
+  const coreTop = top + upper * rowHeight;
+  const coreBottom = bottom - lower * rowHeight;
+  const emptyTop = band(top, 0);
+  const emptyBottom = band(bottom, 0);
+  const slot = (y: number) => band(y + 1, rowHeight - 2);
+  const lyricRows: OverlayLyricRow[] = [];
+  const clipRows: OverlayStageGeometry['clipRows'][number][] = [];
+  for (let i = 0; i < visible; i++) {
+    const index = first + i;
+    const area = slot(i < upper ? top + i * rowHeight : coreBottom + (i - upper) * rowHeight);
+    if (structure) {
+      clipRows.push({ index, area });
+    } else {
+      const detailTop = coreBottom + i * detailCount * rowHeight;
+      lyricRows.push({
+        index,
+        lineBar: lineVisible ? area : emptyTop,
+        rubyBar: rubyAtTop ? area : showRuby ? slot(detailTop) : emptyBottom,
+        tokenBar: showTokens ? slot(detailTop + (detailCount - 1) * rowHeight) : emptyBottom,
+      });
+    }
+  }
+  return {
+    ruler, stage, showRuby, page, pageCount, rowsPerPage, pagesPerRow, lyricRows, clipRows,
+    compactOverlay: true,
+    totalHeight: stage.bottom,
+    acousticCore: band(coreTop, coreBottom - coreTop),
+    lineBar: lyricRows[0]?.lineBar ?? emptyTop,
+    rubyBar: lyricRows[0]?.rubyBar ?? emptyBottom,
+    tokenBar: lyricRows[0]?.tokenBar ?? emptyBottom,
+    clipsTop: stage.bottom,
+    clipTrackHeight: rowHeight,
+    clipTrackCount: options.clipTrackCount,
+  };
+}
+
+/** 计算覆盖式声学舞台的完整垂直分区几何。 */
+export function computeOverlayStageGeometry(options: OverlayStageOptions): OverlayStageGeometry {
+  if (options.rowHeight) return currentTrackGeometry(options, options.rowHeight);
   const { showRuby, clipTrackCount, totalHeight } = options;
   const clipsHeight = Math.max(0, clipTrackCount) * OVERLAY_CLIP_TRACK_HEIGHT;
   const naturalStage = OVERLAY_NATURAL_STAGE_HEIGHT + (showRuby ? OVERLAY_RUBY_BAR_HEIGHT + OVERLAY_BAND_GAP : 0);
@@ -70,6 +155,12 @@ export function computeOverlayStageGeometry(options: {
   const clipsTop = stage.bottom;
 
   return {
+    compactOverlay: false,
+    page: 0, pageCount: 1, pagesPerRow: 1, rowsPerPage: 1,
+    lyricRows: [{ index: 0, lineBar, rubyBar, tokenBar }],
+    clipRows: Array.from({ length: clipTrackCount }, (_, index) => ({
+      index, area: band(clipsTop + index * OVERLAY_CLIP_TRACK_HEIGHT, OVERLAY_CLIP_TRACK_HEIGHT),
+    })),
     ruler,
     stage,
     lineBar,
@@ -110,7 +201,38 @@ export interface OverlayHitData {
   lines: readonly OverlayLineSpan[];
   tokens: readonly OverlayTokenSpan[];
   ruby: readonly OverlayRubySpan[];
+  rowByLine?: ReadonlyMap<string, OverlayLyricRow> | undefined;
   clipTracks?: readonly (readonly OverlayClipSpan[])[] | undefined;
+}
+
+/** 只映射当前组。未完成整句打拍时，已有的字和活动拍点仍属于第一行。 */
+export function visibleLyricRows(
+  geometry: OverlayStageGeometry,
+  lineRows: readonly (readonly string[])[] | undefined,
+  lines: readonly { id: string; startUs?: number | undefined; endUs?: number | undefined }[],
+  follows?: ReadonlyMap<string, unknown>,
+): ReadonlyMap<string, OverlayLyricRow> | undefined {
+  if (!lineRows) return undefined;
+  const rows = new Map<string, OverlayLyricRow>();
+  for (const row of geometry.lyricRows) {
+    for (const id of lineRows[row.index] ?? []) rows.set(id, row);
+    if (row.index === 0) {
+      for (const line of lines) {
+        if (!follows?.has(line.id) && (line.startUs === undefined || line.endUs === undefined)) rows.set(line.id, row);
+      }
+    }
+  }
+  return rows;
+}
+
+/** 真实色带优先。极窄块的补充热区仅供选中，不作为可编辑的端点。 */
+function hitBlock<T extends TimedSpan>(vp: Viewport, spans: readonly T[], x: number, compact: boolean): T | undefined {
+  const body = hitSpan(vp, spans, x) as T | undefined;
+  if (body || !compact) return body;
+  return spans.find((span) => {
+    const offset = x - xOf(vp, span.startUs);
+    return offset >= 0 && offset < 12 && xOf(vp, span.endUs) > 0;
+  });
 }
 
 export interface OverlayEditPermissions {
@@ -225,7 +347,7 @@ export function tokenEdgeDragBounds<T extends TimedSpan>(
  * 3. 注音带（存在时）：优先命中非跟随注音片段边界，否则命中注音胶囊体
  * 4. Token 胶囊条：优先命中 Token 边界（默认联动相邻共用边界，单边修饰键断开），否则命中 Token 胶囊体
  * 5. 核心声学透视区：优先命中贯穿全高的 Token 边界切分线（悬停浮现 Pill 抓手），否则落入声学空白（拖拽 Scrub 或只读框选）
- * 6. 底部片段/前奏轨：命中具体色块或轨道空白
+ * 6. 结构色块按同一分行几何命中，空白透传给波形
  */
 export function hitTestOverlayStage(
   geometry: OverlayStageGeometry,
@@ -242,29 +364,36 @@ export function hitTestOverlayStage(
     return { kind: 'ruler' };
   }
 
-  if (y >= geometry.clipsTop && geometry.clipTrackCount > 0) {
-    const trackIndex = Math.min(
-      geometry.clipTrackCount - 1,
-      Math.max(0, Math.floor((y - geometry.clipsTop) / geometry.clipTrackHeight)),
-    );
-    const trackSpans = data.clipTracks?.[trackIndex] ?? [];
-    const bandHit = hitSpan(viewport, trackSpans, x);
-    return bandHit
-      ? { kind: 'clipTrack', trackIndex, bandId: bandHit.id }
-      : { kind: 'clipTrack', trackIndex };
+  const clip = geometry.clipRows.find((row) => inBand(y, row.area));
+  if (clip) {
+    const spans = data.clipTracks?.[clip.index] ?? [];
+    const item = hitBlock(viewport, spans, x, geometry.compactOverlay);
+    if (item) return { kind: 'clipTrack', trackIndex: clip.index, bandId: item.bandId };
+    if (!geometry.compactOverlay) return { kind: 'clipTrack', trackIndex: clip.index };
   }
 
+  const empty = { kind: 'acousticEmpty', inLineBand: false } as const;
+  // 多行的同一时刻可能有多条切分线重合。此时仅允许在对应字条上改动，保留中间拖听区域。
+  const row = geometry.lyricRows.length === 1
+    ? geometry.lyricRows[0]
+    : geometry.lyricRows.find((item) => inBand(y, item.lineBar) || inBand(y, item.rubyBar) || inBand(y, item.tokenBar));
+  if (!row) return empty;
+  const inRow = <T extends { lineId: string }>(spans: readonly T[]) => data.rowByLine
+    ? spans.filter((item) => data.rowByLine!.get(item.lineId)?.index === row.index)
+    : spans;
   // 行顶条
-  if (inBand(y, geometry.lineBar)) {
-    const editableLines = data.lines.filter((line) => !line.follow);
+  if (inBand(y, row.lineBar)) {
+    const lines = inRow(data.lines);
+    const line = hitBlock(viewport, lines, x, geometry.compactOverlay);
+    if (line && x > xOf(viewport, line.endUs)) return { kind: 'lineBody', line, shiftable: false };
     if (permissions.lineEdge) {
+      const editableLines = lines.filter((item) => !item.follow);
       const edge = hitEdges(viewport, editableLines, x, tolerancePx)[0];
       if (edge) {
         const line = editableLines.find((item) => item.id === edge.id);
         if (line) return { kind: 'lineEdge', line, edge: edge.edge };
       }
     }
-    const line = hitSpan(viewport, data.lines, x) as OverlayLineSpan | undefined;
     if (line) {
       return { kind: 'lineBody', line, shiftable: permissions.lineShift && !line.follow };
     }
@@ -272,31 +401,34 @@ export function hitTestOverlayStage(
   }
 
   // 注音带
-  if (inBand(y, geometry.rubyBar)) {
-    const editableRuby = data.ruby.filter((item) => !item.follow);
+  if (inBand(y, row.rubyBar)) {
+    const rubySpans = inRow(data.ruby);
     if (permissions.rubyEdge) {
+      const editableRuby = rubySpans.filter((item) => !item.follow);
       const targets = pickEdges(viewport, editableRuby, x, tolerancePx, singleEdgeOnly);
       if (targets.length > 0) return { kind: 'rubyEdge', targets };
     }
-    const ruby = hitSpan(viewport, data.ruby, x) as OverlayRubySpan | undefined;
+    const ruby = hitSpan(viewport, rubySpans, x) as OverlayRubySpan | undefined;
     if (ruby) return { kind: 'rubyBody', ruby };
+    return empty;
   }
 
   // Token 底部胶囊条（单 Token 边缘，不联动相邻 Token）
-  if (inBand(y, geometry.tokenBar)) {
+  if (inBand(y, row.tokenBar)) {
+    const tokens = inRow(data.tokens);
     if (permissions.tokenEdge) {
-      const picked = pickSingleTokenEdge(viewport, data.tokens, x, tolerancePx, permissions.selectedTokenId);
+      const picked = pickSingleTokenEdge(viewport, tokens, x, tolerancePx, permissions.selectedTokenId);
       if (picked) return { kind: 'tokenEdge', targets: [picked], inCore: false };
     }
-    const token = hitSpan(viewport, data.tokens, x) as OverlayTokenSpan | undefined;
+    const token = hitSpan(viewport, tokens, x) as OverlayTokenSpan | undefined;
     if (token) return { kind: 'tokenBody', token };
   }
 
   // 核心声学区（贯穿全高的单 Token 边界切分线，不联动相邻 Token）
-  if (permissions.tokenEdge && y >= geometry.lineBar.bottom && y <= geometry.tokenBar.bottom) {
-    const picked = pickSingleTokenEdge(viewport, data.tokens, x, tolerancePx, permissions.selectedTokenId);
+  if (permissions.tokenEdge && row.tokenBar.height && inBand(y, geometry.acousticCore)) {
+    const picked = pickSingleTokenEdge(viewport, inRow(data.tokens), x, tolerancePx, permissions.selectedTokenId);
     if (picked) return { kind: 'tokenEdge', targets: [picked], inCore: true };
   }
 
-  return { kind: 'acousticEmpty', inLineBand: false };
+  return empty;
 }

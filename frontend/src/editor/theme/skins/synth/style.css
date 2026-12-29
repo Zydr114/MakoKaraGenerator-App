@@ -236,7 +236,7 @@
   }
   .timeline-canvas {
     margin-top: 4px;
-    border-color: var(--synth-key-border);
+    outline-color: var(--synth-key-border);
     box-shadow: 0 1px var(--synth-panel-top), 0 -1px 2px var(--synth-well-inset);
   }
   .shortcuts kbd {

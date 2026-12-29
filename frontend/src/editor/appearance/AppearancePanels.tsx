@@ -105,6 +105,7 @@ export interface ReturnTrial {
 }
 
 export interface AppearancePageProps {
+  onOpenOrchestration?: () => void;
   session: EditorSession;
   store: AppearanceStore;
   /** 编排状态：编排对象目标从这里取结构树和片段。 */

@@ -4,13 +4,12 @@ import { Splitter } from './Splitter';
 import { PreviewHintSlot } from './StatusBar';
 import { useSkin } from '../theme/SkinProvider';
 import { workspaceLayout } from '../theme/layout';
-import { useWorkspaceSizes } from './useWorkspaceSizes';
+import { useTimelineSize, useWorkspaceSizes } from './useWorkspaceSizes';
 import { TimelineHeight } from '../timeline/timeline-size';
 import { cls } from '../ui/cls';
 import { Icon } from '../ui/Icon';
 import {
   clampSide,
-  clampTimeline,
   initialSide,
   NARROW_WIDTH,
   RAIL_WIDTH,
@@ -75,8 +74,9 @@ export function WorkLayout(props: WorkLayoutProps) {
   const flexible = props.stage === 'center' && !!props.right && props.right.width === undefined && !props.right.onCollapsedChange
     && !props.right.collapsed;
   const linked = flexible && layout.quickPanel === 'linked' && !sizes.inspector && !sizes.pin;
-  const { mode, narrow, pictureHeight, open, setOpen } = useSidePanels(page, linked);
-  const short = pictureHeight !== undefined && pictureHeight <= 800;
+  const { mode, narrow, windowHeight, open, setOpen } = useSidePanels(page, linked);
+  const short = page === 'picture' && windowHeight <= 800;
+  const timeline = useTimelineSize(skin.id, page, windowHeight);
   const [target, setTarget] = useState<HTMLSpanElement | null>(null);
   const hintSlot = useMemo(() => short ? { target, setTarget } : null, [short, target]);
   const left = placement('left', props.left, mode, open);
@@ -127,19 +127,6 @@ export function WorkLayout(props: WorkLayoutProps) {
     '--left-w': `${sizes.left}px`,
     '--right-w': `${rightWidth}px`,
   } as CSSProperties;
-
-  const dock = useRef<HTMLDivElement>(null);
-  // 640px 高的画面页给时间轴画布 196px，其余留给外壳、可能换行的播控与预览。
-  // 只约束当前显示和分隔条，不把临时上限写入本机偏好。
-  const timelineMax = pictureHeight === undefined ? TIMELINE_LIMITS.max : clampTimeline(pictureHeight - (640 - 196));
-  const requested = sizes.timeline ?? (short ? 196 : undefined);
-  const timeline = requested === undefined ? undefined : Math.min(requested, timelineMax);
-  const timelineHeightCache = useRef<number>(TIMELINE_LIMITS.min);
-  const timelineNow = () => {
-    const measured = dock.current?.querySelector('.timeline-canvas')?.clientHeight;
-    if (measured && measured > 0) timelineHeightCache.current = Math.round(measured);
-    return timelineHeightCache.current;
-  };
 
   return (
     <div className={cls('work-layout', props.className)} data-width={mode}>
@@ -200,7 +187,7 @@ export function WorkLayout(props: WorkLayoutProps) {
             stage={props.stage === 'right'} joined={joined === 'right'} />
         )}
         {hasDock && (
-          <div ref={dock} className={cls('work-dock', 'stage-zone', joined && `join-${joined}`, !hasRight && joined === 'center' && 'join-no-right')}>
+          <div className={cls('work-dock', 'stage-zone', joined && `join-${joined}`, !hasRight && joined === 'center' && 'join-no-right')}>
             {joined === 'center' && (
               <>
                 <i className="fillet l" aria-hidden />
@@ -214,17 +201,17 @@ export function WorkLayout(props: WorkLayoutProps) {
                 className="row"
                 orientation="horizontal"
                 label="调整时间轴高度"
-                value={timeline ?? Math.min(timelineHeightCache.current, timelineMax)}
+                value={timeline.value}
                 min={TIMELINE_LIMITS.min}
-                max={timelineMax}
+                max={timeline.max}
                 sign={-1}
-                start={() => timeline ?? timelineNow()}
-                onChange={(px) => resize({ timeline: Math.min(clampTimeline(px), timelineMax) })}
-                onCommit={commit}
-                onReset={() => resize({ timeline: undefined })}
+                start={() => timeline.value}
+                onChange={timeline.update}
+                onCommit={timeline.commit}
+                onReset={() => timeline.update()}
               />
             )}
-            <TimelineHeight.Provider value={timeline}>{props.dock}</TimelineHeight.Provider>
+            <TimelineHeight.Provider value={timeline.value}>{props.dock}</TimelineHeight.Provider>
           </div>
         )}
       </div>

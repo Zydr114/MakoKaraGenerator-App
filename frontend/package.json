@@ -22,6 +22,7 @@
     "smoke:text-blocks": "node scripts/text-blocks-smoke.mjs",
     "smoke:project": "node scripts/project-smoke.mjs",
     "smoke:render": "node scripts/render-device-smoke.mjs",
+    "smoke:timeline": "node scripts/timeline-smoke.mjs",
     "smoke:lyrics": "node scripts/lyrics-smoke.mjs",
     "smoke:library": "node scripts/library-smoke.mjs",
     "smoke:author": "node scripts/author-smoke.mjs",

@@ -7,7 +7,8 @@
   flex-direction: column;
 }
 
-.app:has(.work-layout.picture) {
+/* 共享底栏按窗口高度自行分配画布。短窗保留底部轨道与状态栏。 */
+.app:has(.work-layout .work-dock) {
   min-height: 0;
 }
 

@@ -20,6 +20,7 @@ import { OrchestrationStore } from './orchestration/orchestration-store';
 import { EditorSession, errorText, type EditorState } from './session/editor-session';
 import { AppBar, type EditPage, type Page } from './shell/AppBar';
 import type { AppSettingsTab } from './shell/AppSettings';
+import { usePicturePreference } from './shell/usePicturePreference';
 import { LazyDialogBoundary, LazyPageBoundary, retryableLazy } from './shell/LazyBoundary';
 import { sameTimingSpot, type CheckFix, type SettingsGroup, type TimingSpot } from './model/export-readiness';
 import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
@@ -28,6 +29,7 @@ import { ProjectColorSources } from './session/ProjectColorSources';
 import { SharedPreviewProvider } from './preview/PreviewPanel';
 import { askCloseUnsaved, DialogHost } from './ui/dialogs';
 import { toast, ToastHost } from './ui/feedback';
+import { followBandOnTab } from './timeline/track-navigation';
 import { useObservableSelector } from './ui/hooks';
 
 const LazyWorkspace = retryableLazy(() => import('./workspace/Workspace').then((m) => ({ default: m.Workspace })));
@@ -63,6 +65,7 @@ export function App() {
   const settingsTrigger = useRef<HTMLElement | null>(null);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [appSettingsTab, setAppSettingsTab] = useState<AppSettingsTab>();
+  const picture = usePicturePreference();
   const [aboutOpen, setAboutOpen] = useState(false);
   /** 进导出页之前的编辑页，“返回编辑”回到这里。 */
   const [editPage, setEditPage] = useState<EditPage>('lyrics');
@@ -225,6 +228,8 @@ export function App() {
 
   /** 切换页面；离开有未保存草稿的样式库先确认。返回是否切换了。 */
   const goto = async (next: Page): Promise<boolean> => {
+    // 市场、样式库和导出保存的返回目标可能早于开关变更。
+    if (next === 'picture' && !picture.enabled) next = 'appearance';
     if (next === page) return true;
     if (page === 'library' && !(await confirmDiscardTemplate(library))) return false;
     if (page === 'library') {
@@ -357,11 +362,20 @@ export function App() {
     <div className="app">
       <AppBar
         page={page}
+        pictureEnabled={picture.enabled}
         session={session}
         connection={snapshot.state}
         renderDevice={renderDevice}
-        onPage={(next) => { if (page !== next) leaveLyrics(() => void goto(next)); }}
-        onBack={() => setPage(editPage)}
+        onPage={next => {
+          if (page === next) return;
+          leaveLyrics(() => {
+            if (audio && orchestration && appearance && pictureSelection) {
+              followBandOnTab(audio, next, orchestration, appearance, pictureSelection);
+            }
+            void goto(next);
+          });
+        }}
+        onBack={() => void goto(editPage)}
         onSave={(saveAs) => (session ? save(session, saveAs) : Promise.resolve(false))}
         onClose={async () => { if (splitGuard.current) splitGuard.current(() => void close()); else await close(); }}
         onProjectSettings={() => openSettings()}
@@ -385,7 +399,7 @@ export function App() {
               } : undefined}
               orchestration={orchestration}
               onOpen={(next) => leaveLyrics(() => void goto(next))}
-              onOpenPicture={pictureSelection ? entry => leaveLyrics(() => {
+              onOpenPicture={picture.enabled && pictureSelection ? entry => leaveLyrics(() => {
                 pictureSelection.request(entry);
                 void goto('picture');
               }) : undefined}
@@ -415,6 +429,7 @@ export function App() {
           <LazyPageBoundary resetKey={page} label={page === 'picture' ? '画面页' : '外观页'} onRetry={StylePage.reload}>
             <StylePage.Component
               selection={pictureSelection}
+              onOpenOrchestration={() => void goto('orchestration')}
               session={session}
               store={appearance}
               orchestration={orchestration}
@@ -480,7 +495,12 @@ export function App() {
       )}
       {appSettingsOpen && (
         <LazyDialogBoundary label="应用设置" onClose={() => setAppSettingsOpen(false)} onRetry={LazyAppSettings.reload}>
-          <LazyAppSettings.Component open={appSettingsOpen} initialTab={appSettingsTab} onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />
+          <LazyAppSettings.Component open={appSettingsOpen} initialTab={appSettingsTab}
+            pictureEnabled={picture.enabled} onPictureChange={enabled => {
+              picture.change(enabled);
+              if (!enabled && page === 'picture') void goto('appearance');
+            }}
+            onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />
         </LazyDialogBoundary>
       )}
       </ProjectColorSources>

@@ -104,7 +104,8 @@
 
 .timeline-canvas {
   border-radius: var(--radius-row);
-  border: 1px solid var(--stage-line);
+  outline: 1px solid var(--stage-line);
+  outline-offset: -1px;
   background: color-mix(in srgb, var(--stage-high) 45%, var(--stage));
 }
 

@@ -32,7 +32,7 @@ function player(state: Partial<AudioState> = {}) {
   const audio = {
     state$, timelineReset$, playheadUs: () => us,
     seek: vi.fn((time: number) => { us = time; timelineReset$.set(timelineReset$.get() + 1); }),
-    pause: vi.fn(), toggle: vi.fn(),
+    pause: vi.fn(), toggle: vi.fn(), setPreservePitch: vi.fn(), stepRate: vi.fn(),
   };
   const render = async (layout: SkinLayout = { transport: 'expanded' }, source: readonly EditorLine[] = lines) =>
     act(async () => root.render(
@@ -97,4 +97,16 @@ it('遵循循环边界和来源切换，音频未就绪时停用四键', async (
   await act(async () => audio.state$.update(s => ({ ...s, status: 'loading' })));
   await render();
   expect(container.querySelectorAll('.transport-key:disabled')).toHaveLength(4);
+});
+
+it('窄栏播放设置仍可微调速度和切换保调，沿用同一个播放控制器', async () => {
+  const { audio, render } = player();
+  await render();
+  await press('播放设置');
+  const panel = document.querySelector('.transport-settings-panel')!;
+  expect(panel.textContent).toContain('循环本行');
+  await act(async () => panel.querySelector<HTMLButtonElement>('[aria-label="减速"]')!.click());
+  expect(audio.stepRate).toHaveBeenCalledExactlyOnceWith(-0.1);
+  await act(async () => panel.querySelector<HTMLButtonElement>('.transport-pitch-button')!.click());
+  expect(audio.setPreservePitch).toHaveBeenCalledExactlyOnceWith(false);
 });

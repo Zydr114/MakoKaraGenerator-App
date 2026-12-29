@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
+import type { ContentTrack } from '../model/unified-tracks';
 import type { Selection } from '../model/lyrics';
 import type { StructureSection } from '../model/orchestration';
 import { Timeline } from '../timeline/Timeline';
@@ -21,7 +22,7 @@ const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· �
  */
 export function OrchestrationPage(props: OrchestrationPageProps) {
   const { session, store, audio } = props;
-  const { structure, canvasProps, layout, dialogs, onDelete, sections, state, lines, anchor, marked, tracks, loopSpan } = useOrchestrationParts(props);
+  const { structure, canvasProps, layout, dialogs, onDelete, sections, state, lines, anchor, marked, view, loopSpan, selectedBands } = useOrchestrationParts(props);
   const [loopLine, setLoopLine] = useState(false);
   // 仅在进入页面时跟随新选中的字或句，保留编排自己的多选和结构目标。
   useEffect(() => store.followCurrentLine(), [store]);
@@ -29,11 +30,18 @@ export function OrchestrationPage(props: OrchestrationPageProps) {
     if (!audio) return;
     audio.setLoop(loopLine && loopSpan ? loopSpan : undefined);
   }, [audio, loopLine, loopSpan]);
-  const clickLine = useCallback((selection: Selection, options: { additive: boolean }) => store.clickLine(selection.lineId, options.additive, selection.tokenId), [store]);
-  const boxLines = useCallback((ids: string[], options: { additive: boolean }) => store.selectLines(ids, options.additive), [store]);
-  const selectBand = useCallback((trackId: string, id: string) => {
-    if (trackId === 'clips') store.selectClip(id);
-    else if (trackId === 'text') store.select(id);
+  const clickLine = useCallback((selection: Selection, options: { additive: boolean }, branchId: string) => {
+    if (branchId !== store.state.branchId) store.setBranch(branchId);
+    store.clickLine(selection.lineId, options.additive, selection.tokenId);
+  }, [store]);
+  const boxLines = useCallback((ids: string[], options: { additive: boolean }, branchId: string) => {
+    if (branchId !== store.state.branchId) store.setBranch(branchId);
+    store.selectLines(ids, options.additive);
+  }, [store]);
+  const selectBand = useCallback((track: ContentTrack, id: string) => {
+    if (track.branchId && track.branchId !== store.state.branchId) store.setBranch(track.branchId);
+    if (track.kind === 'clip') store.selectClip(id);
+    else if (track.kind === 'textBlock') store.select(id);
     else store.selectLeadIn(id);
   }, [store]);
   useOrchestrationKeys({ store, audio, sections, onUndo: props.onUndo, onRedo: props.onRedo, onSave: props.onSave, onDelete });
@@ -58,13 +66,16 @@ export function OrchestrationPage(props: OrchestrationPageProps) {
             <Timeline
               key={state.summary.audioAssetId}
               audio={audio}
-              lines={lines}
+              page="orchestration"
+              session={session}
+              orchestration={store}
+              selectionBranchId={view.branchId}
               selection={anchor}
               frameRate={session.frameRate}
               marked={marked}
               onSelect={clickLine}
               onSelectLines={boxLines}
-              tracks={tracks}
+              selectedBands={selectedBands}
               onSelectBand={selectBand}
               help={TIMELINE_HELP}
               leading={

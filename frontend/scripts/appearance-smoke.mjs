@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { connectDesktop, launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
+import { clickTimeline } from './timeline-point.mjs';
 import { packSampleEffect, sampleEffectsDir } from './effect-packages.mjs';
 
 const { values } = parseArgs({
@@ -306,22 +307,6 @@ const dirty = `${detailTags}.includes('未保存')`;
 async function saveTemplate(page) {
   await ui.click(page, 'button', '保存', { scope: '.template-actions' });
   await page.waitFor(`${detailTags}[0] === '我的模板' && !${dirty}`, '保存完成', 30_000);
-}
-
-/** 底部的提示条可能盖住时间轴：有就点掉。 */
-async function dismissToast(page) {
-  if (await ui.exists(page, 'button', '关闭提示')) await ui.click(page, 'button', '关闭提示', { timeout: 3_000 }).catch(() => undefined);
-  await page.waitFor(`!document.querySelector('.toast-region .toast')`, '提示条消失', 10_000);
-}
-
-/** 点时间轴：seconds 秒处，y 是相对画布顶部的偏移（负数从底部算）。 */
-async function clickTimeline(page, seconds, y = 10, modifiers = 0) {
-  await dismissToast(page);
-  const r = await page.eval(`(() => { const r = document.querySelector('.timeline-stage-base').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
-  const span = Number(await page.eval(`document.querySelector('.timeline-span')?.textContent.match(/可见 ([\\d.]+) 秒/)?.[1] ?? '12'`));
-  for (const type of ['mousePressed', 'mouseReleased']) {
-    await page.send('Input.dispatchMouseEvent', { type, x: r.x + r.w * (seconds / span), y: y >= 0 ? r.y + y : r.y + r.h + y, button: 'left', clickCount: 1, modifiers });
-  }
 }
 
 async function seek(page, seconds) {
@@ -744,8 +729,8 @@ try {
     // 生产构建没有 Vite 源码入口。用时间轴真实选中两句，预演通过后再建立片段。
     await gotoPage(page, 'orchestration', `!!document.querySelector('.orchestration .timeline-stage-base')`);
     await ui.click(page, 'button', '全曲');
-    await clickTimeline(page, 4.5, 37);
-    await clickTimeline(page, 7.5, 37, 8);
+    await clickTimeline(page, 4.5, 'lines');
+    await clickTimeline(page, 7.5, 'lines', 8);
     await page.waitFor(`document.querySelector('.assign-range .tag')?.textContent === '已选第 2～3 句'`, '选中第 2～3 句');
     await ui.click(page, 'button', '快速布局…');
     await ui.waitDialog(page, '快速布局 · 主歌词');
@@ -843,7 +828,7 @@ try {
     check(k1 !== k0 && k2 === w0, `应用到片段：片段里的第 2 句变化（${k0} → ${k1}），片段外的第 1 句不变`);
 
     await selectRow(page, '工程默认', '工程默认');
-    await clickTimeline(page, 4.5, -10);
+    await clickTimeline(page, 4.5, 'clips');
     await page.waitFor(`${targetRow('歌词段布局')}?.classList.contains('sel')`, '片段轨点选同步', 10_000);
     check(true, '在时间轴片段轨上点选片段，目标浏览器同步选中');
 

@@ -41,6 +41,8 @@ function toKeySet(selection: AriaSelection, all: readonly string[]): Set<string>
 
 export const TimelineToolbar = memo(function TimelineToolbar(props: {
   leading?: ReactNode;
+  /** 与声学图层分开的内容轨菜单分组。 */
+  contentLayers?: ReactNode;
   prefs: TimelinePreferences;
   onUpdatePrefs: (patch: Partial<TimelinePreferences>) => void;
   hasFrameRate: boolean;
@@ -111,6 +113,8 @@ export const TimelineToolbar = memo(function TimelineToolbar(props: {
 
   const dbPreset = currentDbPreset(prefs.spectrogramMinDb, prefs.spectrogramMaxDb);
   const analysisDisabled = !hasAudio || !!analysisUnavailableReason;
+  const snapMode = prefs.snapMode === 'frame' && !hasFrameRate ? 'off' : prefs.snapMode;
+  const layersLabel = props.contentLayers ? '内容轨与声学图层' : '声学辅助层与频谱设置';
 
   return (
     <div className="timeline-toolbar">
@@ -135,11 +139,13 @@ export const TimelineToolbar = memo(function TimelineToolbar(props: {
           icon="layers"
           trailingIcon="arrow_drop_down"
           className="timeline-layers-btn"
-          aria-label="声学辅助层与频谱设置"
+          aria-label={layersLabel}
         >
-          图层{activeLayerCount > 0 ? ` (${activeLayerCount})` : ''}
+          <span>图层{activeLayerCount > 0 ? ` (${activeLayerCount})` : ''}</span>
         </Button>
-        <Menu label="声学辅助层与频谱设置" placement="top start">
+        <Menu label={layersLabel} placement="top start">
+          {props.contentLayers}
+          {props.contentLayers && <MenuSeparator />}
           <MenuSection
             title="声学辅助层"
             selectionMode="multiple"
@@ -193,7 +199,7 @@ export const TimelineToolbar = memo(function TimelineToolbar(props: {
         labelPlacement="none"
         size="sm"
         icon="straighten"
-        value={prefs.snapMode === 'frame' && !hasFrameRate ? 'off' : prefs.snapMode}
+        value={snapMode}
         options={snapOptions}
         onChange={(snapMode) => onUpdatePrefs({ snapMode })}
         className="timeline-select timeline-select-snap"
@@ -206,6 +212,27 @@ export const TimelineToolbar = memo(function TimelineToolbar(props: {
         className="timeline-fixed-switch"
       />
 
+      <MenuTrigger>
+        <IconButton className="timeline-more" icon="more_horiz" label="更多时间轴设置" size="sm" tooltip={false} />
+        <Menu label="更多时间轴设置" placement="top end">
+          <MenuSection title="声学视图" selectionMode="single" selectedKeys={[prefs.viewMode]}>
+            {VIEW_MODE_OPTIONS.map(({ value, label }) => (
+              <MenuItem key={value} id={value} onAction={() => onUpdatePrefs({ viewMode: value })}>{label}</MenuItem>
+            ))}
+          </MenuSection>
+          <MenuSeparator />
+          <MenuSection title="吸附模式" selectionMode="single" selectedKeys={[snapMode]}>
+            {snapOptions.map(({ value, label, disabled }) => (
+              <MenuItem key={value} id={value} disabled={!!disabled} onAction={() => onUpdatePrefs({ snapMode: value })}>{label}</MenuItem>
+            ))}
+          </MenuSection>
+          <MenuSeparator />
+          <MenuSection selectionMode="multiple" selectedKeys={prefs.fixedPlayhead ? ['fixed'] : []}>
+            <MenuItem id="fixed" onAction={() => onUpdatePrefs({ fixedPlayhead: !prefs.fixedPlayhead })}>固定播放头</MenuItem>
+          </MenuSection>
+        </Menu>
+      </MenuTrigger>
+
       <div className="timeline-toolbar-right">
         <IconButton icon="zoom_out" label="缩小" size="sm" onPress={onZoomOut} />
         <IconButton icon="zoom_in" label="放大" size="sm" onPress={onZoomIn} />
@@ -215,8 +242,8 @@ export const TimelineToolbar = memo(function TimelineToolbar(props: {
         <span className="timeline-span" title="当前视口可见时长">
           {spanText}
         </span>
-        <Tooltip label="滚轮平移 · Ctrl+滚轮/双指捏合缩放 · 中键拖移 · 拖行顶条整行平移 · 拖切分线单边调整 Token · Alt 临时关吸附">
-          <IconButton icon="info" label="时间轴操作提示" size="sm" tooltip={false} />
+        <Tooltip label="点轨名切换当前轨 · 单击块选中 · 双击块切轨并定位 · 滚轮平移 · Ctrl／⌘ + 滚轮缩放 · 中键拖移 · Alt 临时关闭吸附">
+          <IconButton className="timeline-tips" icon="info" label="时间轴操作提示" size="sm" tooltip={false} />
         </Tooltip>
       </div>
     </div>

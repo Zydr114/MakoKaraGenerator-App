@@ -1,7 +1,10 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { LayoutPage, WorkspaceLayout } from '../theme/layout';
 import type { SkinId } from '../theme/skin';
-import { layoutKey, parseLayout, type LayoutSizes } from './layout-prefs';
+import {
+  clampTimeline, layoutKey, parseLayout, parseTimelineHeight, TIMELINE_HEIGHT_KEY, timelineSize,
+  type LayoutSizes,
+} from './layout-prefs';
 
 /** 首次读取沿用旧的按页偏好。之后只写当前风格，不污染其他风格的默认值。 */
 function readSizes(key: string, page: LayoutPage, layout: WorkspaceLayout) {
@@ -33,4 +36,46 @@ export function useWorkspaceSizes(skin: SkinId, page: LayoutPage, layout: Worksp
     }
   };
   return { sizes: record.sizes, latest, resize, commit };
+}
+
+// 存储禁用时也让本次运行的各页共享高度。正常路径直接以本机记录为准。
+let memoryHeight: number | undefined;
+
+function readHeight(skin: SkinId) {
+  try {
+    const saved = localStorage.getItem(TIMELINE_HEIGHT_KEY);
+    const legacy = saved === null
+      ? localStorage.getItem(layoutKey('lyrics', skin)) ?? localStorage.getItem('mako.layout.lyrics')
+      : null;
+    return parseTimelineHeight(saved, legacy);
+  } catch {
+    return memoryHeight;
+  }
+}
+
+export function useTimelineSize(skin: SkinId, page: LayoutPage, windowHeight: number) {
+  const [height, setHeight] = useState(() => readHeight(skin));
+  const latest = useRef(height);
+  const commit = () => {
+    try {
+      localStorage.setItem(TIMELINE_HEIGHT_KEY, JSON.stringify(latest.current ?? null));
+    } catch {
+      memoryHeight = latest.current;
+    }
+  };
+  // 首次打开工作区就确定迁移来源，切换风格、修改侧栏或双击复位都不会再回读旧键。
+  useLayoutEffect(() => {
+    if (page === 'library') return;
+    try {
+      if (localStorage.getItem(TIMELINE_HEIGHT_KEY) === null) commit();
+    } catch {
+      // 存储禁用时没有需要迁移的记录。
+    }
+  }, [page]);
+  const { value, max } = timelineSize(windowHeight, height);
+  const update = (px?: number) => {
+    latest.current = px === undefined ? undefined : Math.min(clampTimeline(px), max);
+    setHeight(latest.current);
+  };
+  return { value, max, update, commit };
 }

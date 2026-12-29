@@ -2,6 +2,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildContentTracks } from '../../src/editor/model/unified-tracks';
+import { markBands, packContent } from '../../src/editor/timeline/track-layout';
 import { indexApplications } from '../../src/editor/model/preset-applications';
 import { LINE_PRESENTATION_READ, ORCHESTRATION_READ, OrchestrationStore } from '../../src/editor/orchestration/orchestration-store';
 import { usePictureOrchestration, type PictureOrchestrationOptions } from '../../src/editor/orchestration/OrchestrationPanels';
@@ -152,7 +154,10 @@ describe('画面页复用编排', () => {
     await act(async () => page.store.selectClip('b'));
     expect(page.parts.position).toBeNull();
     expect(page.parts.layout).toBeNull();
-    expect(page.parts.tracks[0]?.bands.filter(b => b.selected).map(b => b.id)).toEqual(['a', 'b']);
+    const tracks = buildContentTracks(page.parts.state, page.parts.view.model);
+    const content = markBands(packContent(tracks, 0), page.parts.selectedBands);
+    const clips = content.find(item => item.track.id === 'clip:main');
+    expect(clips?.bandRows.flat().filter(b => b.selected).map(b => b.id)).toEqual(['a', 'b']);
     expect([...page.parts.marked]).toEqual(['l1', 'l2', 'l4']);
     expect(page.parts.loopSpan).toEqual({ startUs: 0, endUs: 4_000_000 });
     expect(page.host.querySelectorAll('.clip-list [aria-selected=true]')).toHaveLength(2);

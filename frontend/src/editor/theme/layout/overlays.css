@@ -269,6 +269,19 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
+/* 随底部区一起移动，避开分隔条和整幅时间轴。旧浏览器将提示放在顶栏下方。 */
+.work-dock:has(.timeline-canvas) {
+  anchor-name: --timeline-dock;
+}
+main:has(.timeline-canvas) ~ .toast-region {
+  bottom: calc(anchor(--timeline-dock top) + 12px);
+}
+@supports not (bottom: anchor(--timeline-dock top)) {
+  main:has(.timeline-canvas) ~ .toast-region {
+    bottom: auto;
+    top: 72px;
+  }
+}
 .toast {
   box-sizing: border-box;
   min-height: 44px;

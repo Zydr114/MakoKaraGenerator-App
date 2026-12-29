@@ -16,21 +16,13 @@ import type { PeakSource } from '../model/peaks';
 import { rubyBandSelected, type RubyBand } from '../model/ruby-segments';
 import { formatTime, frameDurationUs, type FrameRate } from '../model/time';
 import { endUs, tickStepUs, ticks, xOf, type Viewport } from '../model/timeline';
-import type { OverlayStageGeometry } from '../model/timeline-overlay-layout';
+import type { OverlayLyricRow, OverlayStageGeometry } from '../model/timeline-overlay-layout';
+import type { StageBand } from '../model/unified-tracks';
 import { syncCanvasResolution } from './canvas-dpr';
 import type { TimelineFont, TimelinePalette } from '../theme/timeline';
 import type { TimelinePreferences } from './timeline-preferences';
 
-/** 编排/外观页片段轨色块（与 Timeline.tsx 保持一致）。 */
-export interface StageBand {
-  id: string;
-  startUs: number;
-  endUs: number;
-  label: string;
-  color: number;
-  selected: boolean;
-  dim?: boolean;
-}
+export type { StageBand } from '../model/unified-tracks';
 
 export interface StageClipTrack {
   id: string;
@@ -115,6 +107,7 @@ function drawClippedLabel(
   color: string,
 ): void {
   const { px } = font;
+  x0 = Math.max(0, x0);
   const avail = x1 - x0 - 8;
   if (avail < 8 || !text) return;
   ctx.save();
@@ -730,6 +723,7 @@ export interface AcousticCapsulesCache {
   vpWidthPx: number;
   palette: TimelinePalette;
   lines: readonly EditorLine[];
+  rowByLine: ReadonlyMap<string, OverlayLyricRow> | undefined;
   rubyBands: readonly RubyBand[];
   selection: Selection | undefined;
   marked: ReadonlySet<string> | undefined;
@@ -752,6 +746,7 @@ export interface DrawBaseParams {
   palette: TimelinePalette;
   prefs: TimelinePreferences;
   lines: readonly EditorLine[];
+  rowByLine?: ReadonlyMap<string, OverlayLyricRow> | undefined;
   rubyBands: readonly RubyBand[];
   selection?: Selection | undefined;
   marked?: ReadonlySet<string> | undefined;
@@ -795,8 +790,8 @@ function paintBackdropLayer(
   // 3. 声学主背景（波形 / 频谱 / 叠加 / 分屏）
   const stageTop = geometry.stage.top;
   const stageH = geometry.stage.height;
-  const acousticAreaTop = geometry.lineBar.bottom;
-  const acousticAreaBottom = geometry.showRuby ? geometry.rubyBar.top : geometry.tokenBar.top;
+  const acousticAreaTop = geometry.acousticCore.top;
+  const acousticAreaBottom = geometry.acousticCore.bottom;
   const step = tickStepUs(viewport.usPerPx, 84);
   const frameUs = frameRate ? frameDurationUs(frameRate) : 0;
   const frameGrid = frameUs / viewport.usPerPx >= 8;
@@ -937,6 +932,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     palette,
     prefs,
     lines,
+    rowByLine,
     rubyBands,
     selection,
     marked,
@@ -1085,13 +1081,31 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     const isItemSelected = (id: string, fallback: boolean) => (marked ? marked.has(id) : fallback);
     const shiftOffsetOf = (lineId: string) =>
       drag?.mode === 'lineShift' && drag.shiftLineId === lineId ? drag.deltaUs : 0;
+    const rowFor = (lineId: string) => rowByLine ? rowByLine.get(lineId) : geometry.lyricRows[0];
+    const core = geometry.acousticCore;
+    const drawRange = (x0: number, x1: number, selected: boolean) => {
+      targetCtx.fillStyle = selected ? palette.tokenSelectedTint : palette.tokenTint;
+      targetCtx.fillRect(x0, core.top, Math.max(1, x1 - x0), core.height);
+      cutXs.add(Math.round(x0 * 10) / 10);
+      cutXs.add(Math.round(x1 * 10) / 10);
+    };
 
     // 8. 全高轻透染色与 1px 贯穿 Token 切分线（视觉中心保持通透；按行级时间包络 O(1) 跳过视口外与未计时行）
     const hasDragOverrides = !!drag && drag.overrides.size > 0;
     const cutXs = new Set<number>();
     for (const lineItem of lines) {
+      const row = rowFor(lineItem.id);
+      if (!row) continue;
       const shiftUs = shiftOffsetOf(lineItem.id);
       const isLiveLine = liveBeatTarget?.lineId === lineItem.id;
+      if (geometry.compactOverlay && (!row.tokenBar.height || !getLineTimingPlan(lineItem).hasTiming)) {
+        const range = drag?.overrides.get(`line:${lineItem.id}`) ?? followSpans?.get(lineItem.id)
+          ?? (isTimed(lineItem) ? { startUs: lineItem.startUs + shiftUs, endUs: lineItem.endUs + shiftUs } : undefined);
+        if (range && visible(range.startUs, range.endUs)) {
+          drawRange(xOf(viewport, range.startUs), xOf(viewport, range.endUs), isItemSelected(lineItem.id, selection?.lineId === lineItem.id));
+        }
+        continue;
+      }
       if (!hasDragOverrides && !isLiveLine) {
         const plan = getLineTimingPlan(lineItem);
         if (!plan.hasTiming || !visible(plan.minStartUs + shiftUs, plan.maxEndUs + shiftUs)) continue;
@@ -1106,11 +1120,15 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
         const x0 = xOf(viewport, baseTime.startUs);
         const x1 = xOf(viewport, baseTime.endUs);
         const selected = isItemSelected(token.id, selection?.tokenId === token.id);
-        targetCtx.fillStyle = selected || isLiveToken ? palette.tokenSelectedTint : palette.tokenTint;
-        targetCtx.fillRect(x0, geometry.lineBar.bottom, Math.max(1, x1 - x0), geometry.tokenBar.top - geometry.lineBar.bottom);
-
-        cutXs.add(Math.round(x0 * 10) / 10);
-        cutXs.add(Math.round(x1 * 10) / 10);
+        drawRange(x0, x1, selected || isLiveToken);
+      }
+    }
+    if (geometry.compactOverlay) {
+      for (const { index } of geometry.clipRows) {
+        for (const block of tracks?.[index]?.bands ?? []) {
+          if (!visible(block.startUs, block.endUs)) continue;
+          drawRange(xOf(viewport, block.startUs), xOf(viewport, block.endUs), block.selected);
+        }
       }
     }
 
@@ -1120,14 +1138,16 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       targetCtx.beginPath();
       for (const cx of cutXs) {
         if (cx < 0 || cx > width) continue;
-        targetCtx.moveTo(cx, geometry.lineBar.bottom);
-        targetCtx.lineTo(cx, geometry.tokenBar.bottom);
+        targetCtx.moveTo(cx, geometry.compactOverlay ? geometry.stage.top : geometry.lineBar.bottom);
+        targetCtx.lineTo(cx, geometry.compactOverlay ? geometry.stage.bottom : geometry.tokenBar.bottom);
       }
       targetCtx.stroke();
     }
 
-    // 9. 行顶条（22px 圆角胶囊）
+    // 9. 按当前组的行号绘制行块，其他组不参与绘制与命中。
     for (const lineItem of lines) {
+      const lineBar = rowFor(lineItem.id)?.lineBar;
+      if (!lineBar?.height) continue;
       const followRange = followSpans?.get(lineItem.id);
       const shiftUs = shiftOffsetOf(lineItem.id);
       const override = drag?.overrides.get(`line:${lineItem.id}`);
@@ -1142,11 +1162,11 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
 
       const x0 = xOf(viewport, range.startUs);
       const x1 = xOf(viewport, range.endUs);
-      const w = Math.max(4, x1 - x0 - 1);
+      const w = Math.max(1, x1 - x0 - 1);
       const selected = isItemSelected(lineItem.id, selection?.lineId === lineItem.id);
 
       targetCtx.save();
-      roundedRectPath(targetCtx, x0 + 0.5, geometry.lineBar.top, w, geometry.lineBar.height, palette.radius.line);
+      roundedRectPath(targetCtx, x0 + 0.5, lineBar.top, w, lineBar.height, palette.radius.line);
       if (followRange) {
         targetCtx.fillStyle = palette.lineBarFill;
         targetCtx.globalAlpha = 0.72;
@@ -1166,10 +1186,10 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       const colors = params.performerMarkers?.lineColors.get(lineItem.id);
       if (colors?.length) {
         targetCtx.clip();
-        const height = geometry.lineBar.height / colors.length;
+        const height = lineBar.height / colors.length;
         colors.forEach((color, i) => {
           targetCtx.fillStyle = color;
-          targetCtx.fillRect(x0 + 1, geometry.lineBar.top + height * i, 3, height);
+          targetCtx.fillRect(x0 + 1, lineBar.top + height * i, 3, height);
         });
       }
       targetCtx.restore();
@@ -1180,7 +1200,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
         lineItem.text,
         x0,
         x1,
-        geometry.lineBar.top + geometry.lineBar.height / 2,
+        lineBar.top + lineBar.height / 2,
         selected ? palette.lineBarSelectedText : palette.lineBarText,
       );
     }
@@ -1188,6 +1208,8 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     // 10. 注音带（18px，有注音时浮现）
     if (geometry.showRuby && geometry.rubyBar.height > 0) {
       for (const band of rubyBands) {
+        const rubyBar = rowFor(band.lineId)?.rubyBar;
+        if (!rubyBar?.height) continue;
         const shiftUs = shiftOffsetOf(band.lineId);
         const override = drag?.overrides.get(`ruby:${band.id}`);
         const range = override ?? { startUs: band.startUs + shiftUs, endUs: band.endUs + shiftUs };
@@ -1200,11 +1222,11 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
 
         const x0 = xOf(viewport, range.startUs);
         const x1 = xOf(viewport, range.endUs);
-        const w = Math.max(4, x1 - x0 - 1);
+        const w = Math.max(1, x1 - x0 - 1);
         const selected = rubyBandSelected(band, selection);
 
         targetCtx.save();
-        roundedRectPath(targetCtx, x0 + 0.5, geometry.rubyBar.top, w, geometry.rubyBar.height, palette.radius.ruby);
+        roundedRectPath(targetCtx, x0 + 0.5, rubyBar.top, w, rubyBar.height, palette.radius.ruby);
         if (band.follow && !isLiveRuby) {
           targetCtx.fillStyle = palette.rubyCapsuleFill;
           targetCtx.globalAlpha = 0.65;
@@ -1229,14 +1251,16 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
           band.text,
           x0,
           x1,
-          geometry.rubyBar.top + geometry.rubyBar.height / 2,
+          rubyBar.top + rubyBar.height / 2,
           selected || isLiveRuby ? palette.rubyCapsuleSelectedText : palette.rubyCapsuleText,
         );
       }
     }
 
-    // 11. Token 胶囊条（26px，贴底；按行级时间包络快速跳过视口外与未计时行）
+    // 11. 逐字条随所属行分层
     for (const lineItem of lines) {
+      const tokenBar = rowFor(lineItem.id)?.tokenBar;
+      if (!tokenBar?.height) continue;
       const shiftUs = shiftOffsetOf(lineItem.id);
       const isLiveLine = liveBeatTarget?.lineId === lineItem.id;
       if (!hasDragOverrides && !isLiveLine) {
@@ -1252,12 +1276,12 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
 
         const x0 = xOf(viewport, range.startUs);
         const x1 = xOf(viewport, range.endUs);
-        const w = Math.max(4, x1 - x0 - 1.5);
+        const w = Math.max(1, x1 - x0 - 1.5);
         const selected = isItemSelected(token.id, selection?.tokenId === token.id);
         const isEstimated = token.status === 'estimated' || token.status === 'imported';
 
         targetCtx.save();
-        roundedRectPath(targetCtx, x0 + 0.75, geometry.tokenBar.top, w, geometry.tokenBar.height, palette.radius.token);
+        roundedRectPath(targetCtx, x0 + 0.75, tokenBar.top, w, tokenBar.height, palette.radius.token);
         targetCtx.fillStyle =
           selected || isLiveToken
             ? palette.tokenCapsuleSelectedFill
@@ -1279,15 +1303,15 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
             const segmentWidth = w / colors.length;
             colors.forEach((color, i) => {
               targetCtx.fillStyle = color;
-              targetCtx.fillRect(x0 + 0.75 + segmentWidth * i, geometry.tokenBar.top + 1, segmentWidth, 2);
+              targetCtx.fillRect(x0 + 0.75 + segmentWidth * i, tokenBar.top + 1, segmentWidth, 2);
             });
           } else {
             targetCtx.beginPath();
             targetCtx.setLineDash([3, 2]);
             targetCtx.lineWidth = 2;
             targetCtx.strokeStyle = palette.trackMuted;
-            targetCtx.moveTo(x0 + 1, geometry.tokenBar.top + 2);
-            targetCtx.lineTo(x0 + w, geometry.tokenBar.top + 2);
+            targetCtx.moveTo(x0 + 1, tokenBar.top + 2);
+            targetCtx.lineTo(x0 + w, tokenBar.top + 2);
             targetCtx.stroke();
           }
         }
@@ -1299,37 +1323,46 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
           token.text,
           x0,
           x1,
-          geometry.tokenBar.top + geometry.tokenBar.height / 2,
+          tokenBar.top + tokenBar.height / 2,
           selected || isLiveToken ? palette.tokenCapsuleSelectedText : palette.tokenCapsuleText,
         );
       }
     }
 
-    // 12. 编排页/外观页底部色块轨（片段轨、前奏轨：始终遵循主题明暗表面与文字色，不受频谱深底污染）
+    // 12. 结构轨仅绘制属于当前组的色块，保留底下的波形与频谱。
     if (tracks && tracks.length > 0) {
-      tracks.forEach((track, i) => {
-        const top = geometry.clipsTop + i * geometry.clipTrackHeight;
-        targetCtx.fillStyle = palette.trackSurface;
-        targetCtx.fillRect(0, top, width, geometry.clipTrackHeight);
-        targetCtx.fillStyle = palette.outline;
-        targetCtx.fillRect(0, top, width, 1);
+      for (const { index, area } of geometry.clipRows) {
+        const track = tracks[index];
+        if (!track) continue;
+        const { top, height } = area;
+        if (!geometry.compactOverlay) {
+          targetCtx.fillStyle = palette.trackSurface;
+          targetCtx.fillRect(0, top, width, height);
+          targetCtx.fillStyle = palette.outline;
+          targetCtx.fillRect(0, top, width, 1);
+        }
 
         if (track.bands.length === 0) {
           targetCtx.fillStyle = palette.trackMuted;
           targetCtx.font = palette.fonts.trackHint.css;
           targetCtx.textBaseline = 'middle';
-          targetCtx.fillText(track.empty, 10, Math.round(top + geometry.clipTrackHeight / 2));
-          return;
+          targetCtx.fillText(track.empty, 10, Math.round(top + height / 2));
+          continue;
         }
 
         for (const band of track.bands) {
           if (!visible(band.startUs, band.endUs)) continue;
           const x0 = xOf(viewport, band.startUs);
           const x1 = xOf(viewport, band.endUs);
-          const w = Math.max(3, x1 - x0 - 1);
+          const w = Math.max(1, x1 - x0 - 1);
           targetCtx.save();
           targetCtx.globalAlpha = band.dim ? 0.42 : 1;
-          roundedRectPath(targetCtx, x0 + 0.5, top + 3, w, geometry.clipTrackHeight - 6, palette.radius.band);
+          const pad = geometry.compactOverlay ? 0 : 3;
+          roundedRectPath(targetCtx, x0 + 0.5, top + pad, w, height - 2 * pad, palette.radius.band);
+          if (geometry.compactOverlay) {
+            targetCtx.fillStyle = palette.trackSurface;
+            targetCtx.fill();
+          }
           targetCtx.fillStyle = palette.bands[band.color % palette.bands.length]!;
           targetCtx.fill();
           if (band.selected) {
@@ -1338,9 +1371,9 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
             targetCtx.stroke();
           }
           targetCtx.restore();
-          drawClippedLabel(targetCtx, palette.fonts.band, band.label, x0, x1, top + geometry.clipTrackHeight / 2, palette.trackText);
+          drawClippedLabel(targetCtx, palette.fonts.band, band.label, x0, x1, top + height / 2, palette.trackText);
         }
-      });
+      }
     }
   };
 
@@ -1359,6 +1392,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       cCache.vpWidthPx !== viewport.widthPx ||
       cCache.palette !== palette ||
       cCache.lines !== lines ||
+      cCache.rowByLine !== rowByLine ||
       cCache.rubyBands !== rubyBands ||
       cCache.selection !== selection ||
       cCache.marked !== marked ||
@@ -1391,6 +1425,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
           vpWidthPx: viewport.widthPx,
           palette,
           lines,
+          rowByLine,
           rubyBands,
           selection,
           marked,
@@ -1423,6 +1458,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
 
 export interface LiveBeatOverlayRange {
   kind: 'token' | 'ruby';
+  row?: OverlayLyricRow | undefined;
   startUs: number;
   endUs: number;
 }
@@ -1463,11 +1499,12 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
       const clampedX0 = Math.max(0, x0);
       const clampedX1 = Math.min(width, x1);
       const extW = Math.max(1, clampedX1 - clampedX0);
-      if (liveBeatRange.kind === 'token') {
+      const { tokenBar, rubyBar } = liveBeatRange.row ?? geometry;
+      if (liveBeatRange.kind === 'token' && tokenBar.height > 0) {
         ctx.fillStyle = palette.tokenSelectedTint;
-        ctx.fillRect(clampedX0, geometry.lineBar.bottom, extW, geometry.tokenBar.top - geometry.lineBar.bottom);
+        ctx.fillRect(clampedX0, geometry.acousticCore.top, extW, geometry.acousticCore.height);
         ctx.save();
-        roundedRectPath(ctx, clampedX0, geometry.tokenBar.top, extW, geometry.tokenBar.height, palette.radius.token);
+        roundedRectPath(ctx, clampedX0, tokenBar.top, extW, tokenBar.height, palette.radius.token);
         ctx.fillStyle = palette.tokenCapsuleSelectedFill;
         ctx.globalAlpha = 0.85;
         ctx.fill();
@@ -1476,9 +1513,9 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
         ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.restore();
-      } else if (geometry.showRuby && geometry.rubyBar.height > 0) {
+      } else if (liveBeatRange.kind === 'ruby' && rubyBar.height > 0) {
         ctx.save();
-        roundedRectPath(ctx, clampedX0, geometry.rubyBar.top, extW, geometry.rubyBar.height, palette.radius.ruby);
+        roundedRectPath(ctx, clampedX0, rubyBar.top, extW, rubyBar.height, palette.radius.ruby);
         ctx.fillStyle = palette.rubyCapsuleSelectedFill;
         ctx.globalAlpha = 0.85;
         ctx.fill();

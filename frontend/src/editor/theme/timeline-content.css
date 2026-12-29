@@ -1,0 +1,78 @@
+/* 轨名独占一列，参考区滚动条与总览、标尺、波形保留同宽的尾列。 */
+.timeline-canvas {
+  --timeline-header-width: 112px;
+  flex: none;
+  container-type: inline-size;
+}
+
+.timeline-track-head,
+.timeline-reference {
+  --timeline-header-width: 112px;
+  flex: none;
+  min-width: 0;
+}
+
+.timeline-track-head {
+  display: grid;
+  grid-template-columns: var(--timeline-header-width) minmax(0, 1fr) 10px;
+  background: var(--stage);
+}
+
+.timeline-current,
+.timeline-overview-label {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 9px;
+  border-right: 1px solid var(--stage-line);
+  font-size: var(--fs-sm);
+  color: var(--stage-ink2);
+  background: var(--stage-high);
+}
+
+.timeline-overview-label {
+  box-shadow: inset 0 -1px var(--stage-line);
+}
+
+.timeline-current {
+  gap: 3px;
+  color: var(--stage-ink);
+  border-left: 3px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--stage));
+}
+
+.timeline-current-name,
+.timeline-current-hint {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1.32;
+}
+
+.timeline-current-name { font-weight: 600; }
+.timeline-current-hint { font-size: 11px; color: var(--stage-ink2); }
+.timeline-page-control {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.timeline-page-control button {
+  border: none;
+  border-radius: var(--radius-key);
+  background: var(--stage-high);
+  color: var(--stage-ink);
+  padding: 0 4px;
+  height: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.timeline-page-control button:hover { background-image: var(--hover); }
+.timeline-page-control button:focus-visible { box-shadow: var(--focus-ring); }
+
+@container (max-width: 860px) {
+  .timeline-track-head, .timeline-reference { --timeline-header-width: 84px; }
+  .timeline-current, .timeline-overview-label { padding-inline: 5px; }
+}

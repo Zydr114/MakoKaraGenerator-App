@@ -2,14 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
-import { clipTarget, lineTarget, MAX_TARGETS, pickTarget, targetKey, tokenTarget } from '../model/appearance-targets';
+import { clipTarget, lineTarget, MAX_TARGETS, tokenTarget, type AppearanceTarget } from '../model/appearance-targets';
 import { isTimed, stepToken, type Selection } from '../model/lyrics';
-import { clipsOf } from '../model/orchestration';
+import type { ContentTrack } from '../model/unified-tracks';
 import { LocateSelectedLines } from './AppearanceScope';
-import { clipBands, clipColors } from '../orchestration/clip-bands';
 import { PreviewPanel } from '../preview/PreviewPanel';
 import type { EditorSession } from '../session/editor-session';
-import { Timeline, type TimelineTrack } from '../timeline/Timeline';
+import { boxTimelineTargets, pickTimelineTargets } from '../model/timeline-targets';
+import type { TimelineModifiers } from '../timeline/AcousticStage';
+import { Timeline } from '../timeline/Timeline';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
 import { isEditing } from '../ui/is-editing';
@@ -45,40 +46,44 @@ export function AppearancePage(props: AppearancePageProps) {
     return ids;
   }, [view.targets, state.branchId, state.lines, program]);
 
-  // 只读的片段轨（W7 设计 §2.7）：当前来源的片段，选中的片段高亮；点选片段就选中它。
-  const clips = useMemo(() => clipsOf(program, state.lines), [program, state.lines]);
-  const tracks = useMemo((): TimelineTrack[] | undefined => {
-    if (orchestration.status === 'unsupported') return undefined;
-    const colors = model && program ? clipColors(model, program) : new Map<string, number>();
-    const selected = new Set(view.targets.flatMap((t) => (t.kind === 'clip' ? [t.clipId] : [])));
-    return [{ id: 'clips', empty: '没有片段', bands: clipBands(clips, state.lines, colors, selected) }];
-  }, [orchestration.status, model, program, clips, state.lines, view.targets]);
-  const selectBand = useCallback(
-    (_track: string, clipId: string) => {
-      const branchId = session.state.branchId;
-      store.setTargets([clipTarget(branchId, clipId)]);
-    },
-    [session, store],
-  );
+  const selectedBands = useMemo(() => {
+    const first = view.targets[0];
+    if (view.reselect) return;
+    if (first?.kind === 'node') return { trackId: 'textBlock', ids: [first.nodeId] };
+    if (first?.kind === 'clip') return { trackId: 'clip:' + first.branchId, ids: view.targets.flatMap(t => t.kind === 'clip' ? [t.clipId] : []) };
+  }, [view.targets, view.reselect]);
+  const pick = useCallback((target: AppearanceTarget, options: TimelineModifiers, branchId: string) => {
+    const { targets, anchor } = pickTimelineTargets(
+      { targets: store.state.targets, anchor: store.state.anchorKey }, target, options,
+      session.linesOf(branchId), store.orchestrationModel, MAX_TARGETS,
+    );
+    store.setTargets(targets, anchor);
+  }, [session, store]);
+  const selectBand = useCallback((track: ContentTrack, id: string, options: TimelineModifiers) => {
+    if (track.kind === 'textBlock') store.setTargets([{ kind: 'node', nodeId: id, includeDescendants: false }]);
+    else if (track.kind === 'clip' && track.branchId) pick(clipTarget(track.branchId, id), options, track.branchId);
+    else if (track.kind === 'prelude') store.requireReselection('前奏的时间与样式请到编排页编辑。');
+  }, [store, pick]);
 
   const selectFromTimeline = useCallback(
-    (selection: Selection, options: { additive: boolean }) => {
-      const line = session.state.lines.find((l) => l.id === selection.lineId);
+    (selection: Selection, options: TimelineModifiers, branchId: string) => {
+      const line = session.linesOf(branchId).find((l) => l.id === selection.lineId);
       if (!line) return;
       const target = selection.tokenId ? tokenTarget(line, selection.tokenId) : lineTarget(line);
-      store.setTargets(pickTarget(store.state.targets, target, options.additive));
+      pick(target, options, branchId);
     },
-    [session, store],
+    [session, pick],
   );
 
   const selectLines = useCallback(
-    (lineIds: string[], options: { additive: boolean }) => {
-      const lines = session.state.lines.filter((l) => lineIds.includes(l.id));
-      const current = store.state.targets;
-      const keep = options.additive && current[0]?.kind === 'line' ? current : [];
-      const keys = new Set(keep.map(targetKey));
-      const added = lines.map(lineTarget).filter((t) => !keys.has(targetKey(t)));
-      store.setTargets([...keep, ...added].slice(0, MAX_TARGETS));
+    (lineIds: string[], options: TimelineModifiers, branchId: string) => {
+      const ids = new Set(lineIds);
+      const lines = session.linesOf(branchId).filter(l => ids.has(l.id));
+      const { targets, anchor } = boxTimelineTargets(
+        { targets: store.state.targets, anchor: store.state.anchorKey }, branchId,
+        lines.map(line => line.id), options.additive, MAX_TARGETS,
+      );
+      store.setTargets(targets, anchor);
     },
     [session, store],
   );
@@ -112,13 +117,17 @@ export function AppearancePage(props: AppearancePageProps) {
             <Timeline
               key={state.summary.audioAssetId}
               audio={audio}
-              lines={state.lines}
+              page="appearance"
+              session={session}
+              orchestration={props.orchestration}
+              onOpenOrchestration={props.onOpenOrchestration}
+              selectionBranchId={state.branchId}
               selection={state.selection}
               frameRate={session.frameRate}
               marked={marked}
               onSelect={selectFromTimeline}
               onSelectLines={selectLines}
-              tracks={tracks}
+              selectedBands={selectedBands}
               onSelectBand={selectBand}
               leading={
                 <Transport

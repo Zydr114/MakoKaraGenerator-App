@@ -8,7 +8,7 @@ interface DesktopProjectOpenOptions {
   access?: FileAccess;
 }
 
-export interface DesktopDataDirectories {
+interface DesktopDataDirectories {
   current: string;
   previous: string;
   overlap: boolean;

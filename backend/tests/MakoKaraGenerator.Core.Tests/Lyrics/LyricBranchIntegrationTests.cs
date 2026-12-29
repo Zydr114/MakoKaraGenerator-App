@@ -40,7 +40,7 @@ public sealed class LyricBranchIntegrationTests
         project = PresentationEditor.SetBranch(project, new() { BranchId = intro.Id, DefaultPlacement = ScenePlacement.Create(new(.5, .36)) });
         ProjectStore.Save(project, directory.Path);
         var reopened = ProjectStore.Load(directory.Path).Project!;
-        Assert.Equal(42, reopened.SchemaVersion);
+        Assert.Equal(43, reopened.SchemaVersion);
         Assert.Equal(22, reopened.Lyrics.SchemaVersion);
         Assert.Equal(project, reopened);
     }

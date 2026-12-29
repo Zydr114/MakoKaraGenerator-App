@@ -58,7 +58,8 @@ describe('0.127.0 升级说明', () => {
     expect(guide.textContent).toContain('建议直接手动删除');
     expect(guide.textContent).toContain('备份可用');
     expect(guide.textContent).toContain('SDK 2.10.x');
-    expect(guide.textContent).toContain('Schema 42');
+    expect(guide.textContent).toContain('新版只支持 Schema 43');
+    expect(guide.textContent).toContain('Schema 42 及更早的工程');
     expect(revealInFolder).not.toHaveBeenCalled();
     await click('定位旧版目录');
     expect(guide.textContent).toContain('未找到这个目录');
@@ -92,7 +93,7 @@ describe('0.127.0 升级说明', () => {
       dataDirectories: vi.fn().mockRejectedValue(new Error('unavailable')),
       pickOpenProject: async () => ({
         displayPath: '/test.mkgproj',
-        peek: { exists: true, compatibility: 'tooOld', projectSchemaVersion: 38, requiredProjectSchemaVersion: 42 },
+        peek: { exists: true, compatibility: 'tooOld', projectSchemaVersion: 38, requiredProjectSchemaVersion: 43 },
       }),
     });
     await home();

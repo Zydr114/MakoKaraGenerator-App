@@ -99,7 +99,7 @@ export function UpgradeGuide({ onClose }: { onClose: () => void }) {
       <section className="sset">
         <h4>先用旧版保存工程</h4>
         <p>请用旧版恢复并保存未完成的工程。检查系统「文档」、旧目录下的 profile/projects/ 和自行选择的保存位置。把工程和素材备份到旧目录之外。</p>
-        <p>新版只支持 Schema 42。0.126.0 工程（Schema 38）请继续用旧版打开。要转移歌词和计时，可在旧版工程菜单导出「TTML（整个工程）」再导入新版。画面编排和特效需重新设置。</p>
+        <p>新版只支持 Schema 43。Schema 42 及更早的工程请用对应旧版打开，包括 0.126.0 的 Schema 38 工程。要转移歌词和计时，可在旧版工程菜单导出「TTML（整个工程）」再导入新版。画面编排和特效需重新设置。</p>
       </section>
       <section className="sset">
         <h4>重新安装模板与效果</h4>

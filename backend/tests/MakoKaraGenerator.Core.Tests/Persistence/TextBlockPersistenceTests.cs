@@ -117,8 +117,8 @@ public sealed class TextBlockPersistenceTests
         var block = nodes[^1]!["textBlock"]!;
         switch (kind)
         {
-            case "old": json["schemaVersion"] = 41; break;
-            case "future": json["schemaVersion"] = 43; break;
+            case "old": json["schemaVersion"] = 42; break;
+            case "future": json["schemaVersion"] = 44; break;
             case "removed": block["styleOverride"] = new JsonObject(); break;
             case "unknown": block["animation"] = "fade"; break;
             case "missing": block["timing"]!.AsObject().Remove("mode"); break;

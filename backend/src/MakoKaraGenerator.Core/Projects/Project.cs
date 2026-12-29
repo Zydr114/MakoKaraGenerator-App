@@ -47,9 +47,10 @@ public sealed record Project
     /// v39 保存工程合成快门参数。v40 保存显示程序自动分段设置和同槽替换保留策略。
     /// v41 保存歌曲字段、场景文本块及堆叠布局，歌词仍为 v22。
     /// v42 文本块整块外观统一为节点覆写，行和片段只保存局部变更。
+    /// v43 支持歌词元素按字体族与字号混排，沿用歌词 schema v22 的样式覆盖字段。
     /// 仅支持当前程序版本，不转换旧工程。
     /// </remarks>
-    public const int CurrentSchemaVersion = 42;
+    public const int CurrentSchemaVersion = 43;
 
     /// <summary>项目的 schema 版本。当前只接受当前程序版本和结构，不转换旧工程。</summary>
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;

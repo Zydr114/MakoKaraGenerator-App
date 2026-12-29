@@ -293,6 +293,9 @@
 .detail-actions .grow {
   flex: 1;
 }
+.home-demo {
+  padding: 0 16px 16px;
+}
 
 @media (max-width: 820px) {
   .home {

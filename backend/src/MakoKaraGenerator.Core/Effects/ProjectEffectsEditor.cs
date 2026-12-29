@@ -114,7 +114,7 @@ public static class ProjectEffectsEditor
             _ => [],
         };
         bool block = instance.Binding.Kind == ProjectEffectBindingKind.Node && presentation?.FindNode(instance.Binding.Id!)?.TextBlock is not null;
-        if (block ? TextBlockStyleSupport.EffectBindingKind(export) is null : !allowed.Contains(kind, StringComparer.Ordinal))
+        if (block ? TextEffectTargets.EffectBindingKind(export) is null : !allowed.Contains(kind, StringComparer.Ordinal))
             throw new EffectPackageException("EffectBindingUnsupported", "effects.instances.binding", "导出不允许该绑定类型。");
         _ = definition.ResolveParameters(instance.ExportId, instance.Parameters.Encode());
         if (instance.OverlayLayer != EffectOverlayLayer.Package && !export.Outputs.Any(output => output.Kind == "Overlay"))

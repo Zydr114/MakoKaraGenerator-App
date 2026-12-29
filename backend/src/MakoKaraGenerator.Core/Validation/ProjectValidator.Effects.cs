@@ -43,7 +43,7 @@ public static partial class ProjectValidator
                 var export = definition.GetExport(instance.ExportId);
                 var allowed = export switch { EffectControllerDefinition controller => controller.BindingKinds, EffectGraphDefinition graph => graph.BindingKinds, _ => [] };
                 bool block = binding.Kind == ProjectEffectBindingKind.Node && project.LyricPresentation.FindNode(binding.Id!)?.TextBlock is not null;
-                if (block ? TextBlockStyleSupport.EffectBindingKind(export) is null
+                if (block ? TextEffectTargets.EffectBindingKind(export) is null
                     : !allowed.Contains(ProjectEffectsJson.KindName(binding.Kind), StringComparer.Ordinal))
                     throw new EffectPackageException("EffectBindingUnsupported", path + ".binding", "导出不允许该绑定类型。");
                 _ = definition.ResolveParameters(instance.ExportId, instance.Parameters.Encode());

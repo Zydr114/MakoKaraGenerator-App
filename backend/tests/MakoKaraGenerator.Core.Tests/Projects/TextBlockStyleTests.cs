@@ -108,9 +108,8 @@ public sealed class TextBlockStyleTests
         declaration["bindingKinds"] = new JsonArray("tokens", "lines", "node");
         var package = EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
         var export = EffectPackageDefinition.Read(package).GetExport("scale");
-        Assert.Equal(ProjectEffectBindingKind.Node, TextBlockStyleSupport.EffectBindingKind(export));
-        Assert.True(TextBlockStyleSupport.RequiresTextLines(export));
-        Assert.False(TextBlockStyleSupport.HasNonTextOutput(export));
+        Assert.Equal(ProjectEffectBindingKind.Node, TextEffectTargets.EffectBindingKind(export));
+        Assert.False(TextEffectTargets.HasNonTextOutput(export));
     }
 
     [Theory]
@@ -124,8 +123,7 @@ public sealed class TextBlockStyleTests
         var p = Caption();
         var package = ForBinding(kind);
         var export = EffectPackageDefinition.Read(package).GetExport("scale");
-        Assert.Equal(expected, TextBlockStyleSupport.EffectBindingKind(export));
-        Assert.True(TextBlockStyleSupport.RequiresTextLines(export));
+        Assert.Equal(expected, TextEffectTargets.EffectBindingKind(export));
         var recipe = new TemplateEffectRecipe("entry", "动效", relative, package.PackageId, package.Revision, "scale");
         var template = StyleTemplate.Create("test", "动效", templateKind, LyricStyle.Default, [], [recipe], [package]);
         var group = new ProjectEffectBinding(ProjectEffectBindingKind.Node, "group", includeDescendants: true);

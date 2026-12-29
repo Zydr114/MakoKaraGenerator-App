@@ -55,7 +55,7 @@ public sealed record ScriptConfiguration
         var definition = EffectPackageDefinition.Read(package);
         var export = definition.GetExport(exportId);
         _ = definition.ResolveParameters(exportId, parameters.Encode());
-        SupportsTextBlock = TextBlockStyleSupport.EffectBindingKind(export) is not null;
+        SupportsTextBlock = TextEffectTargets.EffectBindingKind(export) is not null;
         Kind = export is EffectMaterialDefinition ? ScriptConfigurationKind.Material : ScriptConfigurationKind.Effect;
         BindingKinds = export switch
         {

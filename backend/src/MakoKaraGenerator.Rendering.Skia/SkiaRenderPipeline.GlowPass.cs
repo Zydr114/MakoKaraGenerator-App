@@ -26,7 +26,7 @@ public sealed partial class SkiaRenderPipeline
         var sample = scene.Frame;
         bool hasSharedCutout = members.Any(run => !run.OwnUnsungGlow || !run.OwnSungGlow
             || !run.TransientGlows.IsDefaultOrEmpty && run.TransientGlows.Any(item => item.Write.Scope == GlowScope.Shared));
-        if (!members.Any(Differs) && (!hasSharedCutout || !visible.Any(OutlineDiffers)))
+        if (scene.Caption is not null || !members.Any(Differs) && (!hasSharedCutout || !visible.Any(OutlineDiffers)))
         {
             DrawState(false);
             return;

@@ -55,7 +55,8 @@ public sealed partial class SkiaRenderPipeline
         Affine2 Matrix, TextTarget? WarpTarget = null, TextGeometryMapping? Mapping = null,
         ImmutableArray<PreparedTransientGlow> TransientGlows = default,
         ImmutableArray<PreparedTransientShadow> TransientShadows = default,
-        bool OwnUnsungGlow = false, bool OwnSungGlow = false, double OpacityFactor = 1, float? OriginalOpacity = null, double Depth = 0);
+        bool OwnUnsungGlow = false, bool OwnSungGlow = false, double OpacityFactor = 1, float? OriginalOpacity = null, double Depth = 0,
+        TextLayoutOptions? FontOptions = null);
 
     private static IEnumerable<TextRun> PlanTextRuns(PreparedRenderFrame? prepared, SceneLineSample scene, int index,
         RubyLayout? ruby, LyricStyle familyStyle, ImmutableArray<int> units, Affine2 family, TokenGeometrySample? warped, bool applyOpacity)

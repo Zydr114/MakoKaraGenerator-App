@@ -9,7 +9,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    // 一个绘制对象对应一次实际装载，保留来源自身的排版和时序。独立字幕的真实 SDK 目标是自身组。
+    // 每个绘制对象对应一次实际装载。字幕仅在需要文字效果时分解为行，否则以整块输出。
     internal sealed class SceneDrawItem
     {
         internal SceneElementFrame Node { get; }
@@ -43,9 +43,32 @@ public sealed partial class SkiaRenderPipeline
 
     private static IEnumerable<SceneDrawItem> DrawItems(SceneFrame frame, Dictionary<string, SceneElementFrame> nodes)
     {
-        // 保留原有歌词装载顺序（含退场副本），字幕按节点顺序叠放在歌词之后。
-        foreach (var line in frame.Lines) yield return new(nodes[line.ElementId], line);
-        foreach (var block in frame.TextBlocks) yield return new(nodes[block.NodeId], block);
+        // 行效果不能改变字幕的叠层次序。普通字幕与行展示同时存在时，按原节点顺序合并，
+        // 保留同一块内各行装载（含退场副本）的顺序。
+        Dictionary<string, List<SceneLineSample>>? projected = null;
+        foreach (var line in frame.Lines)
+        {
+            if (frame.TextBlocks.IsEmpty || line.Caption is not { } caption)
+            {
+                yield return new(nodes[line.ElementId], line);
+                continue;
+            }
+            projected ??= new(StringComparer.Ordinal);
+            if (!projected.TryGetValue(caption.Block.NodeId, out var rows)) projected.Add(caption.Block.NodeId, rows = []);
+            rows.Add(line);
+        }
+        if (projected is null)
+        {
+            foreach (var block in frame.TextBlocks) yield return new(nodes[block.NodeId], block);
+            yield break;
+        }
+        var blocks = frame.TextBlocks.ToDictionary(block => block.NodeId, StringComparer.Ordinal);
+        foreach (var node in frame.Elements)
+        {
+            if (blocks.TryGetValue(node.Id, out var block)) yield return new(node, block);
+            else if (projected.TryGetValue(node.Id, out var rows))
+                foreach (var row in rows) yield return new(nodes[row.ElementId], row);
+        }
     }
 
     private void DrawSceneTextObject(SKCanvas canvas, RenderRequest request, SceneDrawItem item, CapturePaint? paint,

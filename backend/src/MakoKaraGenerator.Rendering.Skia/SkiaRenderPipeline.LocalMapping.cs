@@ -65,7 +65,9 @@ public sealed partial class SkiaRenderPipeline
         var exit = scene?.ExitReplica;
         long duration = instance is null || exit is null ? 0
             : request.Project.Effects.GetPackage(instance.PackageId, instance.Revision).LineExitDurationUs;
-        double fontSize = scene?.Frame.Line is { } lyric
+        double fontSize = scene?.Caption is { } caption && token is not null
+            ? caption.StyleFor(token.WithRuby.TokenId.Value).Style.FontSizePx
+            : scene?.Frame.Line is { } lyric
             ? SkiaSceneGeometry.LineBaseStyle(request.Project.LyricStyle, lyric, scene.Branch).FontSizePx : request.Project.LyricStyle.FontSizePx;
         var inputs = new SkiaGraphShaderInputs
         {

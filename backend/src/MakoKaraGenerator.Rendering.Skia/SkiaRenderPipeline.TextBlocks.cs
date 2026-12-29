@@ -18,6 +18,13 @@ public sealed partial class SkiaRenderPipeline
     private readonly record struct BlockPaintUnit(BlockRun Run, LyricStyle Style, float X, float Y,
         SkiaGradientFactory.LineSpan LineSpan, SceneMatrix World, SKRect Bounds);
 
+    private static SkiaGradientFactory.LineSpan CaptionGradientSpan(BlockRow row)
+    {
+        var ink = row.Ink;
+        ink.Offset(row.OriginX, row.BaselineY);
+        return new(ink.Left, ink.Width) { GroupBox = new(ink.Left, ink.Top, ink.Right, ink.Bottom) };
+    }
+
     private void DrawTextBlock(SKCanvas canvas, RenderRequest request, SceneDrawItem item, CapturePaint? paint,
         ImageSurfaceBudgetFrame resources, BlockMaterialContext? blockMaterials = null)
     {
@@ -58,12 +65,7 @@ public sealed partial class SkiaRenderPipeline
             foreach (var row in layout.Rows)
             {
                 request.CancellationToken.ThrowIfCancellationRequested();
-                var ink = row.Ink;
-                ink.Offset(row.OriginX, row.BaselineY);
-                var span = new SkiaGradientFactory.LineSpan(ink.Left, ink.Width)
-                {
-                    GroupBox = new(ink.Left, ink.Top, ink.Right, ink.Bottom),
-                };
+                var span = CaptionGradientSpan(row);
                 foreach (var run in row.Runs)
                 {
                     if (run.Style.Opacity <= 0 && part?.RawGeometry != true) continue;

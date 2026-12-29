@@ -755,6 +755,10 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         }
     }
 
+    private LineLayout DrawingLayout(SceneLineSample scene, LyricStyle style) => scene.Caption is { } caption
+        ? _geometry.GetCaptionLayout(caption)
+        : _geometry.GetLineLayout(scene.Frame.Line!, style);
+
     private void DrawSceneLine(SKCanvas canvas, RenderRequest request, Composition composition, SceneLineSample scene, CapturePaint? capture = null, ImageSurfaceBudgetFrame? resources = null)
     {
         LyricFrameSample sample = scene.Frame;
@@ -766,12 +770,19 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         LyricStyle lineStyle = LineBaseStyle(request.Project.LyricStyle, line, scene.Branch);
 
         lineStyle = StaticStyleProjection.DrawingSeed(lineStyle);
-        var layout = _geometry.GetLineLayout(line, lineStyle);
+        var layout = DrawingLayout(scene, lineStyle);
         TextLayoutOptions options = layout.Run.Options;
         ShapedLine shaped = layout.Shaped;
 
         if (shaped.Elements.Count == 0)
         {
+            return;
+        }
+
+        // 独立文字只有展示时钟，既不采样高亮峰，也不将装载时长转换成演唱进度。
+        if (scene.Caption is not null)
+        {
+            DrawSceneLineContent(canvas, request, composition, scene, capture, resources, sample, line, lineStyle, options, layout);
             return;
         }
 

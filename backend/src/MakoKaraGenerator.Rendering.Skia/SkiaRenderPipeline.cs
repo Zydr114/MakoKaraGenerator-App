@@ -771,7 +771,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             {
                 var prepared = PreparedWipes(request.PreparedFrame, scene.BindingId);
                 _wipe.BaseHighlight = BuildHighlights(scene.Frame, layout.Shaped, token => prepared is not null && token.Index < lyric.Tokens.Length
-                    && prepared.TryGetValue(lyric.Tokens[token.Index].Id, out var wipe) ? wipe : ElementWipe(lineStyle, lyric, token), layout.Run.Options.FontSizePx);
+                    && prepared.TryGetValue(lyric.Tokens[token.Index].Id, out var wipe) ? wipe : ElementWipe(lineStyle, lyric, token), lineStyle.FontSizePx);
             }
             else _wipe.BaseHighlight = [];
             DrawSceneLineContent(canvas, request, composition, scene, capture, resources, lineStyle, layout);

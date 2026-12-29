@@ -170,14 +170,19 @@ public sealed partial class SkiaSceneGeometry : ILineGeometryProvider, IDisposab
             string LineId,
             LayoutKey Layout,
             int TokenStructureHash,
+            ImmutableArray<LyricToken> StyledTokens,
             int RubyStructureHash)
         {
             internal static WipeMetricsKey Create(LyricLine line, LyricStyle style)
             {
                 var tokenHash = new HashCode();
                 tokenHash.Add(line.Tokens.Length);
+                bool styled = false;
                 for (int i = 0; i < line.Tokens.Length; i++)
+                {
                     tokenHash.Add(line.Tokens[i].Text.Length);
+                    styled |= line.Tokens[i].StyleOverride?.Typography is { IsEmpty: false };
+                }
 
                 var rubyHash = new HashCode();
                 rubyHash.Add(line.RubyAnnotations.Length);
@@ -198,6 +203,7 @@ public sealed partial class SkiaSceneGeometry : ILineGeometryProvider, IDisposab
                     line.Id,
                     LayoutKey.Create(line.Text, LayoutOptionsFor(style)),
                     tokenHash.ToHashCode(),
+                    styled ? line.Tokens : default,
                     rubyHash.ToHashCode());
             }
         }
@@ -292,7 +298,7 @@ public sealed partial class SkiaSceneGeometry : ILineGeometryProvider, IDisposab
                 // 纯数值扫字几何不含任何 Skia 原生字体句柄，跨引擎与回退字体均可安全共享。
                 _wipeMetrics.Set(metricsKey, BuildLineWipeMetrics(line, style, result));
                 // 动态回退字体的字形身份属于原引擎；只有全部布局可共享时才跨管线复用解算。
-                bool share = engine.CanShareLayout(result.Shaped, LayoutOptionsFor(style))
+                bool share = !result.HasMixedFonts && engine.CanShareLayout(result.Shaped, result.Run.Options)
                     && result.Ruby.All(ruby => engine.CanShareLayout(ruby.Shaped, ruby.Options));
                 var entries = share ? _ruby : local;
                 entries.Set(key, result);

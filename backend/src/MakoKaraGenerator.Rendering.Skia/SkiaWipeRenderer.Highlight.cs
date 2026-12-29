@@ -83,7 +83,7 @@ internal sealed partial class SkiaWipeRenderer
         {
             if (token.Source != ProgressSource.FromToken || wipe(token).Highlight is not { } spec) continue;
             TokenWipeSpan span = ResolveTokenWipeSpan(shaped, token.Utf16Start, token.Utf16End);
-            AddTokenPeak(token, sample.TimeUs, span.InkLeft, span.InkRight, spec, fontSizePx, ref current, ref moving);
+            AddTokenPeak(token, sample.TimeUs, span.InkLeft, span.InkRight, spec, WipeFontSize(sample, token, fontSizePx), ref current, ref moving);
         }
         return current ?? moving ?? (IReadOnlyList<HighlightPeak>)Array.Empty<HighlightPeak>();
     }

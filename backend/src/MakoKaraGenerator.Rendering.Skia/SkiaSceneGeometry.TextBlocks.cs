@@ -101,19 +101,18 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
         };
     }
 
-    private InlineRow ShapeTextRow(TextBlockRow row, ImmutableArray<PresetStyleResolution> styles)
+    // 歌词和独立文字共用区间整形，只有独立文字需要额外生成片段绘制批次。
+    private ImmutableArray<TextRun> ShapeIntervals(string text, LyricStyle[] styles, Func<int, int> lengthAt,
+        Action<TextRun, int[], int, int>? onRun = null)
     {
         var shapeRuns = ImmutableArray.CreateBuilder<TextRun>();
-        var runs = ImmutableArray.CreateBuilder<InlineRun>();
-        SKRect ink = SKRect.Empty, decorated = SKRect.Empty;
-        var text = string.Concat(row.Spans.Select(span => span.Text));
         // 跨片段的组合音标、代理对或 ZWJ 序列使用首字符的排版，避免在换字号处拆分。
         var starts = StringInfo.ParseCombiningCharacters(text);
-        var boundaries = new int[row.Spans.Length + 1];
+        var boundaries = new int[styles.Length + 1];
         int offset = 0;
-        for (int i = 0; i < row.Spans.Length; i++)
+        for (int i = 0; i < styles.Length; i++)
         {
-            offset += row.Spans[i].Text!.Length;
+            offset += lengthAt(i);
             int position = Array.BinarySearch(starts, offset);
             boundaries[i + 1] = position >= 0 ? offset : ~position < starts.Length ? starts[~position] : text.Length;
         }
@@ -123,11 +122,29 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
         for (int first = 0; first < styles.Length;)
         {
             if (boundaries[first] == boundaries[first + 1]) { first++; continue; }
-            var style = styles[first].Style;
+            var style = styles[first];
             int end = first + 1;
-            while (end < styles.Length && (boundaries[end] == boundaries[end + 1] || styles[end].Style.Typography == style.Typography)) end++;
+            while (end < styles.Length && (boundaries[end] == boundaries[end + 1] || styles[end].Typography == style.Typography)) end++;
             var run = ShapeRun(text[boundaries[first]..boundaries[end]], style, boundaries[first], drawUnitStart, cursor);
             shapeRuns.Add(run);
+            onRun?.Invoke(run, boundaries, first, end);
+            cursor += run.Shaped.Width + run.Options.LetterSpacingPx;
+            drawUnitStart += run.Shaped.DrawUnits.Length;
+            first = end;
+        }
+        return shapeRuns.ToImmutable();
+    }
+
+    private InlineRow ShapeTextRow(TextBlockRow row, ImmutableArray<PresetStyleResolution> styles)
+    {
+        var runs = ImmutableArray.CreateBuilder<InlineRun>();
+        SKRect ink = SKRect.Empty, decorated = SKRect.Empty;
+        var text = string.Concat(row.Spans.Select(span => span.Text));
+        var shapeRuns = ShapeIntervals(text, [.. styles.Select(item => item.Style)], i => row.Spans[i].Text!.Length, PaintRun);
+        return new(shapeRuns, runs.ToImmutable(), ink, decorated);
+
+        void PaintRun(TextRun run, int[] boundaries, int first, int end)
+        {
             var shaped = run.Shaped;
             if (!string.IsNullOrWhiteSpace(shaped.Text))
             {
@@ -157,11 +174,7 @@ public sealed partial class SkiaSceneGeometry : ITextClusterProvider
                     }
                 }
             }
-            cursor += shaped.Width + run.Options.LetterSpacingPx;
-            drawUnitStart += shaped.DrawUnits.Length;
-            first = end;
         }
-        return new(shapeRuns.ToImmutable(), runs.ToImmutable(), ink, decorated);
 
         void Add(TextRun run, PresetStyleResolution resolution, ImmutableArray<int> indices)
         {

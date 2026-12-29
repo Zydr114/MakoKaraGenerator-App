@@ -53,7 +53,7 @@ public sealed partial class SkiaRenderPipeline
             var scope = token is null ? sample : sample with { Tokens = [sample.Tokens.Single(item => item.Index == token)] };
             using var wipe = BuildWipe(scope, shaped, origin, canvas.LocalClipBounds, true,
                 item => members.FirstOrDefault(run => run.Token == item.Index)?.Style.Wipe.FeatherRatio
-                    ?? FeatherRatio(lineStyle, scene.Content, item), options.FontSizePx, isolatedToken: token is not null);
+                    ?? FeatherRatio(lineStyle, scene.Content, item), lineStyle.FontSizePx, isolatedToken: token is not null);
             _wipe.DrawWiped(canvas, wipe, () => true, capture, DrawState);
             return;
         }

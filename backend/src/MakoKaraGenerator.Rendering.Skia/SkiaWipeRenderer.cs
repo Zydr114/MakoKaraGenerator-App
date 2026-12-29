@@ -87,7 +87,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
                 TokenSample sourceToken = BridgeSourceToken(bridge);
                 SkiaSceneGeometry.TokenWipeSpan sourceSpan = SkiaSceneGeometry.ResolveTokenWipeSpan(shaped, bridge.SourceUtf16Start, bridge.SourceUtf16End);
                 float srcInkLeft = originX + sourceSpan.InkLeft, srcInkRight = originX + sourceSpan.InkRight;
-                float srcWidth = (float)(featherRatio(sourceToken) * fontSizePx);
+                float srcWidth = (float)(featherRatio(sourceToken) * WipeFontSize(sample, sourceToken, fontSizePx));
                 if (TokenSungPosition(sourceToken, sample.TimeUs, srcInkLeft, srcInkRight, srcWidth) is { } srcPosition)
                 {
                     float srcDirection = srcInkRight > srcInkLeft ? 1f : -1f;
@@ -107,7 +107,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
             float inkLeft = originX + span.InkLeft, inkRight = originX + span.InkRight;
             bool first = lineEdges && (isolatedToken || token.Utf16Start == 0);
             bool last = lineEdges && (isolatedToken || token.Utf16End == shaped.Text.Length);
-            float width = (float)(featherRatio(token) * fontSizePx);
+            float width = (float)(featherRatio(token) * WipeFontSize(sample, token, fontSizePx));
             if (TokenSungPosition(token, sample.TimeUs, inkLeft, inkRight, width) is not { } position)
             {
                 // 没有过渡带的元素按硬切换，与 BuildSungRegions 相同。

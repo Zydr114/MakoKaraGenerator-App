@@ -136,6 +136,10 @@ public sealed partial class SkiaSceneGeometry
             : new(advLeft, advRight, advLeft, advRight);
     }
 
+    internal static float WipeFontSize(TextFrameSample sample, TokenSample token, float defaultSize)
+        => sample.Line is { } line && (uint)token.Index < (uint)line.Tokens.Length
+            ? line.Tokens[token.Index].StyleOverride?.Typography?.FontSizePx ?? defaultSize : defaultSize;
+
     internal sealed record RubyWipeSegmentMetrics(string SegmentId, float Left, float Right);
 
     internal sealed record RubyWipeMetrics(
@@ -229,7 +233,7 @@ public sealed partial class SkiaSceneGeometry
                 double ratio = EffectiveWipeRatio(tokenWipe);
                 if (ratio <= 0d)
                     continue;
-                float widthPx = (float)(ratio * metrics.FontSizePx);
+                float widthPx = (float)(ratio * WipeFontSize(scene.Frame, token, metrics.FontSizePx));
                 float inkWidth = token.Index < metrics.TokenInkWidths.Length ? metrics.TokenInkWidths[token.Index] : 0f;
                 if (!(inkWidth > 0f))
                     continue;

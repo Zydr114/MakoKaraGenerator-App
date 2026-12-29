@@ -25,7 +25,8 @@ public sealed partial class SkiaSceneGeometry
     internal sealed record LineLayout(TextRun Run, ImmutableArray<RubyLayout> Ruby, RubySpacingStatus SpacingStatus)
     {
         internal InlineRow? InlineRuns { get; init; }
-        private ImmutableArray<TextLayoutOptions> UnitOptions { get; init; }
+        internal bool HasMixedFonts => !UnitOptions.IsDefault;
+        internal ImmutableArray<TextLayoutOptions> UnitOptions { get; init; }
         internal ShapedLine Shaped => Run.Shaped;
         internal TextLayoutOptions OptionsAt(int drawUnitIndex)
             => UnitOptions.IsDefault ? Run.Options : UnitOptions[drawUnitIndex];

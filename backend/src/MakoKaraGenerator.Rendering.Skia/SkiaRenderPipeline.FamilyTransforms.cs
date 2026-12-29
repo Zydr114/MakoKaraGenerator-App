@@ -221,6 +221,7 @@ public sealed partial class SkiaRenderPipeline
             }
         }
         if (inline is not null) runs = ApplyInlinePaint(inline, runs);
+        else if (layout.HasMixedFonts) runs = ApplyLyricFonts(layout, runs);
         int baseRuns = runs.Count;
         foreach (var entry in ruby)
         {
@@ -341,7 +342,7 @@ public sealed partial class SkiaRenderPipeline
             bool transientState = paint?.Recipe.IncludeShadow != false && TransientShadowsDiffer(run.TransientShadows);
             using var wipe = BuildWipe(scope, shaped, origin, surface.LocalClipBounds, transientState || WipeEdges(style, paint),
                 item => item.Index == run.Token ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item),
-                font.FontSizePx, isolatedToken: run.Token is not null);
+                lineStyle.FontSizePx, isolatedToken: run.Token is not null);
             _wipe.DrawWiped(surface, wipe, () => transientState || WipeStatesDiffer(style, paint) || run.Token is null &&
                 line.Tokens.Any(token => token.StyleOverride is { } overlay && WipeStatesDiffer(ResolveElementStyle(lineStyle, overlay), paint)),
                 paint, sung =>

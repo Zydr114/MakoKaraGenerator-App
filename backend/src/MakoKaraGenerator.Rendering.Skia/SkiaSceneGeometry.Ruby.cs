@@ -16,21 +16,43 @@ public sealed partial class SkiaSceneGeometry
 
     internal LineLayout GetLineLayout(LyricLine line, LyricStyle style)
     {
-        if (line.RubyAnnotations.IsEmpty)
+        if (line.RubyAnnotations.IsEmpty && !HasTokenTypography(line))
         {
-            LineLayout layout = BuildLineLayout(line, style);
+            LineLayout layout = new(ShapeRun(line.Text, style), [], RubySpacingStatus.Unchanged);
             _layouts.RecordWipeMetrics(line, style, layout);
             return layout;
         }
         return _layouts.GetRuby(line, style, _layoutEngine, () => BuildLineLayout(line, style));
     }
 
+    private static bool HasTokenTypography(LyricLine line) =>
+        line.Tokens.Any(static token => token.StyleOverride?.Typography is { FontFamilyName.IsSet: true } or { FontSizePx: not null });
+
+    // 即使打开了含不支持属性的旧工程，底字和注音也只继承允许逐元素排版的两个属性。
+    private static LyricStyle TokenTypography(LyricStyle style, LyricToken token) =>
+        token.StyleOverride?.Typography is { } typography ? style with
+        {
+            FontFamilyName = typography.FontFamilyName.IsSet ? typography.FontFamilyName.Value : style.FontFamilyName,
+            FontSizePx = typography.FontSizePx ?? style.FontSizePx,
+        } : style;
+
+    private LineLayout ShapeLyrics(LyricLine line, LyricStyle style)
+    {
+        // 原文始终是整形依据。未分词或源区间失配时不能用 Token 列表重新拼出一行。
+        if (!HasTokenTypography(line) || line.Text.Length == 0
+            || string.Concat(line.Tokens.Select(token => token.Text)) != line.Text)
+            return new(ShapeRun(line.Text, style), [], RubySpacingStatus.Unchanged);
+        LyricStyle[] styles = [.. line.Tokens.Select(token => TokenTypography(style, token))];
+        return LineLayout.Compose(ShapeIntervals(line.Text, styles, i => line.Tokens[i].Text.Length));
+    }
+
     private LineLayout BuildLineLayout(LyricLine line, LyricStyle style)
     {
-        var run = ShapeRun(line.Text, style);
-        ShapedLine shaped = run.Shaped;
+        var layout = ShapeLyrics(line, style);
+        if (line.RubyAnnotations.IsEmpty) return layout;
+        ShapedLine shaped = layout.Shaped;
         List<RubyLayout> ruby = MeasureRuby(line, style, shaped);
-        if (ruby.Count < 2) return new(run, [.. ruby.Select(annotation => annotation with { BaseWidth = shaped.Width })], RubySpacingStatus.Unchanged);
+        if (ruby.Count < 2) return layout with { Ruby = [.. ruby.Select(annotation => annotation with { BaseWidth = shaped.Width })] };
         int offset = 0;
         TextSpan[] spans = [.. line.Tokens.Select(token =>
         {
@@ -50,7 +72,12 @@ public sealed partial class SkiaSceneGeometry
                     Ink = annotation.Ink with { Left = annotation.Ink.Left + shift, Right = annotation.Ink.Right + shift } };
             })];
         }
-        return new(run with { Shaped = solved.Basis }, [.. ruby.Select(annotation => annotation with { BaseWidth = solved.Basis.Width })], solved.Status);
+        return layout with
+        {
+            Run = layout.Run with { Shaped = solved.Basis },
+            Ruby = [.. ruby.Select(annotation => annotation with { BaseWidth = solved.Basis.Width })],
+            SpacingStatus = solved.Status,
+        };
     }
 
     private List<RubyLayout> MeasureRuby(LyricLine line, LyricStyle style, ShapedLine shaped)
@@ -79,7 +106,8 @@ public sealed partial class SkiaSceneGeometry
                 ? ResolveElementStyle(style, overlay) : style;
             double scale = elementStyle.Ruby.ResolveScale(annotation);
             double gap = elementStyle.Ruby.ResolveGap(annotation);
-            TextLayoutOptions options = LayoutOptionsFor(style with { FontSizePx = style.FontSizePx * (float)scale });
+            var typography = TokenTypography(style, line.Tokens[index]);
+            TextLayoutOptions options = LayoutOptionsFor(typography with { FontSizePx = typography.FontSizePx * (float)scale });
             ShapedLine ruby = GetLayout(annotation.Text, options);
             if (ruby.InkBounds is not { } ink) continue;
             TokenWipeSpan baseSpan = ResolveTokenWipeSpan(shaped, offset, offset + line.Tokens[index].Text.Length);

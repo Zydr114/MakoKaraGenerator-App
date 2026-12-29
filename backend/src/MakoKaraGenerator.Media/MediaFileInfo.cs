@@ -26,6 +26,15 @@ public sealed record MediaStreamInfo(
     /// </remarks>
     public string? PixelFormat { get; init; }
 
+    /// <summary>是否为容器标记的默认流。</summary>
+    public bool IsDefault { get; init; }
+
+    /// <summary>音频采样率，缺失时为零。</summary>
+    public int SampleRate { get; init; }
+
+    internal int Index { get; init; }
+    internal bool AlphaDeclared { get; init; }
+
     /// <summary>Actual frames decoded by explicit -count_frames probing; null when only container/packet probing ran.</summary>
     public long? DecodedFrameCount { get; init; }
 

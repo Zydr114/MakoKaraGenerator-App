@@ -65,8 +65,8 @@ export function captureFrame(client: MakoClient, session: EditorSession,
     if (element instanceof HTMLImageElement && element.complete && element.currentSrc === element.src) {
       return snapshot(readImage(element), '成片 · ' + time);
     }
-    // SHM 使用 2D。生产 WebGL2 未保留绘图缓冲，直接 drawImage 可能静默返回全黑。
-    if (element instanceof HTMLCanvasElement && element.dataset.previewTransport === 'shm') {
+    // DMA-BUF 使用 2D。SHM 的生产 WebGL2 未保留绘图缓冲，直接 drawImage 可能静默返回全黑。
+    if (element instanceof HTMLCanvasElement && element.dataset.previewTransport === 'dma-buf') {
       try {
         const pixels = element.getContext('2d')?.getImageData(0, 0, element.width, element.height, { colorSpace: 'srgb' });
         if (pixels) return snapshot(pixels, '成片 · ' + time);

@@ -58,3 +58,18 @@ it.each(['shm', 'dma-buf'])('uses the exact frame metadata when %s cannot be rea
   await expect(capture(signal)).rejects.toThrow('当前修订');
   expect(renderStill).toHaveBeenCalledTimes(1);
 });
+
+it('reads a displayed DMA-BUF canvas once without requesting another frame', async () => {
+  const element = document.createElement('canvas');
+  element.dataset.previewTransport = 'dma-buf';
+  const pixels = { width: 2, height: 2, data: new Uint8ClampedArray(16) };
+  const read = vi.fn(() => pixels);
+  vi.spyOn(element, 'getContext').mockReturnValue({ getImageData: read } as unknown as CanvasRenderingContext2D);
+  const session = { latestRevision: revision('4') } as EditorSession;
+  const capture = captureFrame({} as MakoClient, session, () => ({
+    element, backend: 'gpu', size: { width: 2, height: 2 }, replacement: undefined,
+    shown: { revision: revision('4'), timeUs: 524 },
+  }), () => { throw new Error('unexpected'); });
+  expect((await capture(new AbortController().signal)).pixels).toBe(pixels);
+  expect(read).toHaveBeenCalledTimes(1);
+});

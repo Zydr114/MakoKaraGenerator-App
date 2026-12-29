@@ -2,6 +2,7 @@
 // 纯函数，不依赖 React。歌词时间按后端的导出领域检查重算（G29：后端拒绝时不说是哪句），规则见 ProjectValidator。
 
 import type { ExportCapabilities, ExportFormat, ExportQuality, ExportVideoEncoder, LyricBranchRole, LyricBranchTimingMode, ProjectResource, Revision } from '../../protocol';
+import { exportFormat, formatLabel } from './export-format';
 import type { EditorLine } from './lyrics';
 import { formatBytes, resourceStatusText, resourceUsable } from './media';
 import { formatFrameRate } from './settings';
@@ -26,11 +27,6 @@ export interface ReadinessCheck {
   fix?: CheckFix;
 }
 
-export const FORMAT_OPTIONS: { value: ExportFormat; label: string; extension: string }[] = [
-  { value: 'opaqueMp4', label: 'MP4（H.264）', extension: 'mp4' },
-  { value: 'transparentProRes4444', label: 'MOV 透明（ProRes 4444）', extension: 'mov' },
-];
-
 export const QUALITY_OPTIONS: { value: ExportQuality; label: string }[] = [
   { value: 'draft', label: '草稿' },
   { value: 'standard', label: '标准' },
@@ -45,10 +41,6 @@ export const VIDEO_ENCODER_OPTIONS: { value: ExportVideoEncoder; label: string }
   { value: 'qsv', label: 'Intel QSV' },
   { value: 'software', label: '软件编码（x264）' },
 ];
-
-export function formatLabel(format: string): string {
-  return FORMAT_OPTIONS.find((o) => o.value === format)?.label ?? format;
-}
 
 export function qualityLabel(quality: string): string {
   return QUALITY_OPTIONS.find((o) => o.value === quality)?.label ?? quality;
@@ -258,8 +250,8 @@ export function readinessChecks(input: ReadinessInput): ReadinessCheck[] {
 
   // 画布
   const { canvasWidth: w, canvasHeight: h } = input;
-  if (input.format === 'opaqueMp4' && (w % 2 !== 0 || h % 2 !== 0)) {
-    checks.push({ id: 'canvas', level: 'block', title: '画布', text: `MP4 要求宽高都是偶数，现在是 ${w} × ${h}。MOV 透明不受这个限制。`, fix: { kind: 'settings', group: 'canvas' } });
+  if (exportFormat(input.format).requiresEvenDimensions && (w % 2 !== 0 || h % 2 !== 0)) {
+    checks.push({ id: 'canvas', level: 'block', title: '画布', text: `${formatLabel(input.format)} 要求宽高都是偶数，现在是 ${w} × ${h}。`, fix: { kind: 'settings', group: 'canvas' } });
   } else {
     checks.push(ok('canvas', '画布', `${w} × ${h}，${formatFrameRate(input.frameRate)}。`));
   }

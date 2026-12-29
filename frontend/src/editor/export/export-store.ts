@@ -28,6 +28,7 @@ import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '.
 import { isTimed } from '../model/lyrics';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
 import { renderBackendErrorText } from '../preview/render-device';
+import { exportFormat } from '../model/export-format';
 import { timingProblems, type TimingProblem, type TimingSpot } from '../model/export-readiness';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 
@@ -401,7 +402,7 @@ export class ExportStore {
         ...(motionBlurOverride && { motionBlur: motionBlurOverride }),
         ...(includeAudio && audioMatrix ? { audioMatrix } : {}),
         ...(quality ? { quality } : {}),
-        ...(format === 'opaqueMp4' && videoEncoder ? { videoEncoder } : {}),
+        ...(exportFormat(format).selectableEncoder && videoEncoder ? { videoEncoder } : {}),
         ...(fullDecodeVerification ? { verificationMode: 'fullDecode' as const } : {}),
         ...renderBackendField(this.device),
       }),

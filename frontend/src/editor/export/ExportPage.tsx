@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { ExportFormat, ExportQuality, JobResponse, ExportVideoEncoder, ProjectSettings } from '../../protocol';
+import { EXPORT_FORMATS, type ExportFormat, type ExportQuality, type JobResponse, type ExportVideoEncoder, type ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
+import { exportFormat, formatLabel, recordedFormat } from '../model/export-format';
 import {
-  FORMAT_OPTIONS,
   QUALITY_OPTIONS,
   VIDEO_ENCODER_OPTIONS,
-  formatLabel,
   qualityLabel,
   readinessChecks,
   totalFrames,
@@ -37,11 +36,6 @@ import type { ExportSample, ExportState, ExportStore } from './export-store';
 import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
 import { AudioMatrixGroup, audioMatrixError } from './AudioMatrixGroup';
 import { LYRICS_EXPORT_FEATURE, LyricsExportDialog } from './LyricsExportDialog';
-
-const PURPOSE: Record<ExportFormat, { title: string; detail: string }> = {
-  opaqueMp4: { title: '播放或上传', detail: '不透明，使用工程背景' },
-  transparentProRes4444: { title: '叠加到其他视频', detail: '透明背景，文件较大' },
-};
 
 /**
  * 待机时并排显示导出设置和准备检查。任务开始后优先显示进度和性能。
@@ -145,11 +139,11 @@ function ExportWork(props: WorkProps) {
   });
   const blockers = checks.filter((check) => check.level === 'block');
   const separate = includeAudio && exportState.audioMatrix?.outputMode === 'separateFiles';
-  const format = exportState.format;
+  const format = exportFormat(exportState.format);
   const audioSummary = !includeAudio ? '无音轨' : !exportState.audioMatrix ? '含音轨'
     : separate ? `${exportState.audioMatrix.tracks.length} 个独立视频` : `${exportState.audioMatrix.tracks.length} 条音轨`;
   const outputSummary = [
-    format === 'opaqueMp4' ? 'MP4 · 不透明' : 'MOV · 透明', audioSummary,
+    format.container, format.hasAlpha ? '透明' : '不透明', audioSummary,
     ...(motion?.enabled || override ? [`运动模糊 ${motionBlurText(motion)}`] : []),
   ].join(' · ');
   const summary = [
@@ -160,6 +154,7 @@ function ExportWork(props: WorkProps) {
   ].join(' · ');
 
   const sourceFormat = report?.format ?? track?.job.exportInput?.format;
+  const source = recordedFormat(sourceFormat);
   const artifact = report && [
     formatLabel(report.format),
     qualityLabel(report.actualQuality),
@@ -308,8 +303,8 @@ function ExportWork(props: WorkProps) {
           rate={rate}
           frames={frames}
           store={store}
-          backgroundText={sourceFormat === 'transparentProRes4444' ? '透明' : !stale && sourceFormat === 'opaqueMp4' ? BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color'] : undefined}
-          transparent={sourceFormat === 'transparentProRes4444'}
+          backgroundText={source?.hasAlpha ? '透明' : !stale && source ? BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color'] : undefined}
+          transparent={!!source?.hasAlpha}
         />
       )}
       {lyricsOpen && <LyricsExportDialog session={session} open onClose={() => setLyricsOpen(false)} />}
@@ -397,7 +392,10 @@ function ReadinessList(props: { durationAction?: ReactNode; matrixAction?: React
 function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasAudio: boolean; monitor: boolean }) {
   const { store, exportState } = props;
   const caps = exportState.capabilities;
-  const formats = FORMAT_OPTIONS.map((o) => ({ value: o.value, label: `${PURPOSE[o.value].title} · ${o.label}`, description: PURPOSE[o.value].detail, disabled: !!caps && !caps.formats.includes(o.value) }));
+  const formats = EXPORT_FORMATS.map(value => {
+    const format = exportFormat(value);
+    return { value, label: `${format.purpose} · ${format.label}`, description: format.detail, disabled: !!caps && !caps.formats.includes(value) };
+  });
   const qualities = QUALITY_OPTIONS.map((o) => ({ value: o.value, label: o.label, disabled: !!caps?.qualities && !caps.qualities.includes(o.value) }));
   const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => !caps?.videoEncoders || value === 'auto' || value === 'software' || caps.videoEncoders.includes(value));
   return (
@@ -414,7 +412,7 @@ function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasA
         />
         <Switch label="含音轨" checked={props.hasAudio && exportState.includeAudio} disabled={!props.hasAudio} onChange={(v) => store.setIncludeAudio(v)} />
       </div>
-      {exportState.format === 'opaqueMp4' && (
+      {exportFormat(exportState.format).selectableEncoder && (
         <Select<ExportVideoEncoder>
           label="编码器"
           labelPlacement="side"

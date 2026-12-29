@@ -3,6 +3,8 @@ using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting.Compilation;
 using MakoKaraGenerator.Scripting.Loading;
 using MakoKaraGenerator.Scripting.V2;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace MakoKaraGenerator.Scripting.Tests;
 
@@ -51,7 +53,44 @@ public sealed class EffectPackageCompilationTests
         Assert.NotEqual(imported.Revision, changedResource.Revision); Assert.Equal(compiled.ArtifactHash, sameCode.ArtifactHash);
         Assert.True(compiled.PeImage.AsSpan().SequenceEqual(sameCode.PeImage.AsSpan()));
         using ScriptModule module = new(compiled.PeImage.AsMemory(), compiled.PdbImage.AsMemory());
-        var effect = module.CreateInstance<IPureKaraokeEffect>("PackEffect"); TokenFamilyTarget target = new(new("token"), new("binding"));
+        AssertScale(module.CreateInstance<IPureKaraokeEffect>("PackEffect"),
+            new([new("peak", new ParameterValue.Number(1.5))]), 1.5);
+    }
+
+    [Fact]
+    public async Task SDK210原版逐字强调入口能经宿主执行声明和求值()
+    {
+        var definition = V2PackageTestHelper.WordEmphasis();
+        Assert.Equal("2.10.0", definition.Contents.Profile.SdkVersion);
+        string references = Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0");
+        var package = await CompiledEffectPackage.CompileAsync(definition, new ScriptCompiler(references));
+        var instance = package.CreateEffect("word-emphasis", new("word"), new EffectBinding.Project(), 123);
+        Execute(package.Artifact.PeImage.AsMemory());
+
+        // tools/check-sdk-210-compat.py 提供原版 SDK。只读取其元数据，实际执行始终绑定当前宿主。
+        if (Environment.GetEnvironmentVariable("MAKO_TEST_SDK_210_REFERENCE") is { Length: > 0 } baseline)
+        {
+            var old = CSharpCompilation.Create("WordEmphasis210",
+                EffectPackageSources.Read(definition.Contents).Select(source => CSharpSyntaxTree.ParseText(source.Text)),
+                Directory.EnumerateFiles(references, "*.dll").Append(baseline).Select(path => MetadataReference.CreateFromFile(path)),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            using MemoryStream bytes = new();
+            var result = old.Emit(bytes);
+            Assert.True(result.Success, string.Join('\n', result.Diagnostics));
+            Execute(bytes.ToArray());
+        }
+
+        void Execute(ReadOnlyMemory<byte> pe)
+        {
+            using ScriptModule module = new(pe);
+            // 默认峰值 1.25，半程 ease-out 为 0.875。
+            AssertScale(module.CreateInstance<IPureKaraokeEffect>("WordEmphasis"), instance.Parameters, 1.21875);
+        }
+    }
+
+    private static void AssertScale(IPureKaraokeEffect effect, ParameterValues parameters, double expected)
+    {
+        TokenFamilyTarget target = new(new("token"), new("binding"));
         TokenGeometrySample geometry = new() { WithRuby = target, BaseOnly = new(target.TokenId, target.BindingId), BranchId = new("branch"), LineId = new("line"),
             BaseGeometry = new() { AdvanceBounds = new(10, 20, 30, 40), Baseline = new(10, 35), BaseWorldMatrix = Affine2.Identity, CanTransformIndependently = true },
             FamilyGeometry = new() { AdvanceBounds = new(10, 20, 30, 40), Baseline = new(10, 35), BaseWorldMatrix = Affine2.Identity } };
@@ -59,7 +98,6 @@ public sealed class EffectPackageCompilationTests
             WithRuby = target, BaseOnly = geometry.BaseOnly, Performance = new(new(0, 1_000_000), 1_000_000, 500_000, .5, true, false, ProgressSource.Token) };
         ContentCatalog catalog = new([], [], [], []);
         SceneCatalog scene = new(catalog, [], [], [], []);
-        ParameterValues parameters = new([new("peak", new ParameterValue.Number(1.5))]);
         var legacy = new TextFrameHostInputs(500_000, BaselineStyles.Empty, new() { TokensInBinding = [token] },
             [geometry], [], [], [], new EffectBinding.Tokens([target.TokenId]), OutputMode.Opaque);
         DeclareContext declare = new(catalog, scene, parameters, AudioFeatures.NotAnalyzed, ResourceCatalog.Empty, 1, TimelineIndex.Empty, new(640, 360), new("instance"));
@@ -67,7 +105,7 @@ public sealed class EffectPackageCompilationTests
         TextFrame frame = new(declare, legacy);
         TextOutput output = new(in frame, ["token.affine"]); effect.Evaluate(in frame, prepared, output);
         var write = Assert.IsType<TextWrite.Transform>(Assert.Single(output.Complete().Writes));
-        var family = Assert.IsType<TextTarget.Family>(write.Target); Assert.Equal(target, family.Value); Assert.Equal(1.5, write.LocalMatrix.A);
+        var family = Assert.IsType<TextTarget.Family>(write.Target); Assert.Equal(target, family.Value); Assert.Equal(expected, write.LocalMatrix.A);
         Assert.Equal(geometry.BaseGeometry.AdvanceBounds.Center, write.LocalMatrix.Map(geometry.BaseGeometry.AdvanceBounds.Center));
     }
     [Fact]

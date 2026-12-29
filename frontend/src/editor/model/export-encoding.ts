@@ -23,6 +23,11 @@ function parseNumber(text: string, [min, max]: readonly [number, number]) {
   return { range, value: valid ? value : undefined, error: raw && !valid ? `请输入 ${range} 的整数` : undefined };
 }
 
+export function canSetSpeed(format: ReturnType<typeof exportFormat>, encoder?: ExportVideoEncoder): boolean {
+  const selected = selectedEncoder(format, encoder);
+  return selected !== 'vaapi' && (selected !== 'auto' || format.videoEncoders.includes('software'));
+}
+
 /** 设置面板、导出前检查和最终请求共享同一组可见性和校验规则。 */
 export function encodingControls(
   format: ReturnType<typeof exportFormat>,
@@ -32,7 +37,7 @@ export function encodingControls(
 ) {
   if (!format.qualityRange) return;
   const selected = selectedEncoder(format, encoder);
-  const showSpeed = selected !== 'vaapi';
+  const showSpeed = canSetSpeed(format, selected);
   const showAudio = includeAudio && format.supportsAudio;
   const quality = draft.mode === 'quality';
   const video = parseNumber(draft.videoValue, quality ? format.qualityRange : [100, 200000]);

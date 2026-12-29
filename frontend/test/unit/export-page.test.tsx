@@ -165,6 +165,7 @@ describe('导出页', () => {
     expect(button('开始导出')!.disabled).toBe(false);
     act(() => store.setEncodingDraft({ ...store.state.encodingDraft!, speedPreset: 'slow' }));
     expect(panel()?.textContent).toContain('自动模式将使用软件编码器');
+    expect(container.textContent).toContain('自动（软件编码）');
     act(() => store.setVideoEncoder('vaapi'));
     expect(panel()?.textContent).not.toContain('编码速度');
     expect(store.state.encodingDraft?.speedPreset).toBe('default');

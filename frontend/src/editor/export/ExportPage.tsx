@@ -296,7 +296,8 @@ function ExportWork(props: WorkProps) {
           </div>
           <div className="export-commands">
             {!monitor && lyricsButton}
-            <ExportActions store={store} exportState={exportState} stale={stale} projectName={state.summary.name} blocked={waiting || blockers.length > 0} includeAudio={includeAudio} />
+            <ExportActions store={store} exportState={exportState} stale={stale} projectName={state.summary.name}
+              blocked={waiting || !exportState.capabilities || blockers.length > 0} includeAudio={includeAudio} />
             {monitor && lyricsButton}
           </div>
         </div>
@@ -410,11 +411,13 @@ function FormatGroup(props: {
   const formats = profiles.filter(item => item.hasAlpha === current.hasAlpha)
     .map(item => ({ value: item.format, label: item.label, disabled: !item.enabled, description: item.enabled ? item.detail : '当前后端不可用' }));
   const qualities = QUALITY_OPTIONS.map((o) => ({ value: o.value, label: o.label, disabled: !!caps?.qualities && !caps.qualities.includes(o.value) }));
-  const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => current.videoEncoders.includes(value));
+  const hardware = current.videoEncoders.some(value => value !== 'auto' && value !== 'software');
+  const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => current.videoEncoders.includes(value))
+    .map(item => item.value === 'auto' && (encoding?.autoSoftware || !hardware) ? { ...item, label: '自动（软件编码）' } : item);
   const audioAvailable = props.hasAudio && current.supportsAudio;
   return (
     <Group title={props.monitor ? '下次导出的设置' : '视频用途'} hint={current.hasAlpha ? '移除工程背景' : '保留工程背景'}>
-      <Segmented<'alpha' | 'opaque'> label="格式" stretch value={purpose}
+      <Segmented<'alpha' | 'opaque'> label="格式" stretch value={purpose} disabled={!caps?.enabled}
         options={[
           { value: 'opaque', label: '播放或上传', disabled: !profiles.some(item => !item.hasAlpha && item.enabled) },
           { value: 'alpha', label: '透明叠加', disabled: !profiles.some(item => item.hasAlpha && item.enabled) },
@@ -424,7 +427,7 @@ function FormatGroup(props: {
           const target = targetFor(next === 'alpha');
           if (target) store.setFormat(target.format);
         }} />
-      <Select<ExportFormat> label="视频格式" labelPlacement="side" value={exportState.format}
+      <Select<ExportFormat> label="视频格式" labelPlacement="side" value={exportState.format} disabled={!caps?.enabled}
         options={formats} onChange={value => store.setFormat(value)} />
       <Note>{current.detail}</Note>
       <div className="export-opts">

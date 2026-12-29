@@ -28,8 +28,8 @@ import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '.
 import { isTimed } from '../model/lyrics';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
 import { renderBackendErrorText } from '../preview/render-device';
-import { exportFormat, selectedEncoder } from '../model/export-format';
-import { encodingControls, type EncodingDraft } from '../model/export-encoding';
+import { FORMAT_ORDER, exportFormat, selectedEncoder } from '../model/export-format';
+import { canSetSpeed, encodingControls, type EncodingDraft } from '../model/export-encoding';
 import { timingProblems, type TimingProblem, type TimingSpot } from '../model/export-readiness';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 
@@ -141,6 +141,7 @@ export interface TimingReview {
 export class ExportStore {
   readonly state$ = new ObservableValue<ExportState>({ format: 'opaqueMp4', videoEncoder: 'auto', includeAudio: true, livePreviewEnabled: true });
   private readonly abort = new AbortController();
+  private formatInitialized = false;
   private previewRequest: AbortController | undefined;
   private wantedSequence = 0;
   private selectLyricFrame: ((time: number) => boolean) | undefined;
@@ -186,11 +187,16 @@ export class ExportStore {
       ...(exportCaps.status === 'rejected' ? { capabilitiesError: `读取导出能力失败：${errorText(exportCaps.reason)}` } : {}),
     });
     const caps = exportCaps.status === 'fulfilled' ? exportCaps.value : undefined;
-    if (caps && this.state.quality === undefined) this.patch({ quality: isQuality(caps.quality) ? caps.quality : 'standard' });
-    if (caps) this.setFormat(this.state.format);
+    if (!caps) return;
+    if (this.state.quality === undefined) this.patch({ quality: isQuality(caps.quality) ? caps.quality : 'standard' });
+    // 只在尚未选择格式时调整初始选项，较迟返回的能力不能改写用户已做的选择。
+    const { format } = this.state;
+    this.setFormat(!this.formatInitialized && caps.enabled && !caps.formats.includes(format)
+      ? FORMAT_ORDER.find(id => caps.formats.includes(id)) ?? format : format);
   }
 
   setFormat(format: ExportFormat): void {
+    this.formatInitialized = true;
     const profile = exportFormat(format, this.state.capabilities);
     this.patch({
       format,
@@ -205,7 +211,8 @@ export class ExportStore {
 
   setVideoEncoder(videoEncoder: ExportVideoEncoder): void {
     const draft = this.state.encodingDraft;
-    this.patch({ videoEncoder, ...(draft && videoEncoder === 'vaapi' && { encodingDraft: { ...draft, speedPreset: 'default' } }) });
+    const profile = exportFormat(this.state.format, this.state.capabilities);
+    this.patch({ videoEncoder, ...(draft && !canSetSpeed(profile, videoEncoder) && { encodingDraft: { ...draft, speedPreset: 'default' } }) });
   }
 
   setEncodingDraft(encodingDraft: EncodingDraft | undefined): void {

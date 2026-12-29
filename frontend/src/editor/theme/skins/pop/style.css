@@ -26,6 +26,16 @@
   .app-bar {
     background-image: linear-gradient(105deg, var(--primary-container), transparent 35%, transparent 75%, var(--tertiary-container));
   }
+  .app-bar .status-chip {
+    background-color: var(--panel);
+    box-shadow: inset 0 0 0 1.5px var(--control-border);
+    &[data-focus-visible] { box-shadow: var(--focus-ring); }
+  }
+  .status-chip .status-dot {
+    width: 10px;
+    height: 10px;
+    clip-path: var(--pop-star);
+  }
   .app-name {
     font-size: var(--fs-title);
     font-weight: 850;
@@ -92,7 +102,16 @@
 
   /* 导航与主操作使用两层硬投影。键盘焦点保留独立的外圈。 */
   .pages { gap: 5px; }
-  .page-tab, .resource-btn { font-weight: var(--fw-semibold); }
+  .page-tab, .resource-btn {
+    font-weight: var(--fw-semibold);
+    &:not(.on)[data-hovered] {
+      background-color: var(--panel);
+      box-shadow: inset 0 0 0 1.5px var(--pop-edge);
+    }
+  }
+  .page-tab:not(.on) .ic, .resource-btn:not(.on) .ic { color: var(--secondary); }
+  .page-tab[data-page='lyrics']:not(.on) .ic { color: var(--primary); }
+  .page-tab[data-page='appearance']:not(.on) .ic { color: var(--tertiary); }
   .page-tab.on, .app-bar .resource-btn.on {
     background-color: var(--pop-lemon);
     color: var(--pop-ink);
@@ -121,7 +140,18 @@
   }
   .transport .play .ic { filter: drop-shadow(1.5px 1.5px white); }
   .transport .play { border-radius: 50%; }
-  .transport-time-cur { color: var(--tertiary); }
+  .transport-time {
+    font-family: var(--font-mono);
+    font-size: var(--fs-lg);
+    color: var(--tertiary);
+  }
+  .transport-rate-step, .transport-pitch-button {
+    border-color: var(--control-border);
+    background-color: var(--panel);
+    box-shadow: 0 1px var(--pop-edge);
+    font-weight: var(--fw-semibold);
+  }
+  .transport-rate-step:focus-visible { outline: 2px solid var(--accent); }
   .transport-pitch-button[data-selected] {
     background: var(--pop-lemon);
     color: var(--pop-ink);
@@ -139,36 +169,156 @@
     }
   }
   .btn:is(.ghost, .text):not(.danger, .on)[data-hovered] { color: var(--accent); }
-  .skin-choice[data-selected]:not([data-focus-visible]) {
-    box-shadow: inset 0 0 0 2px var(--secondary), 2px 2px var(--pop-shadow);
+  /* 设置和弹窗沿用工作区的色带。小样内容仍由各套风格自己绘制。 */
+  .dhead, .shead {
+    background:
+      linear-gradient(to bottom, transparent 0%, var(--dialog) 100%),
+      var(--pop-dots) 0 0 / 10px 10px,
+      linear-gradient(110deg, var(--primary-container), var(--tertiary-container));
   }
-  .skin-choice[data-selected] > .ic { color: var(--secondary); }
+  .skin-choice, .sw {
+    border-radius: var(--radius-tile);
+    background-color: var(--panel);
+    box-shadow: inset 0 0 0 1.5px var(--control-border);
+    &[data-selected], &.custom.on {
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+      box-shadow: var(--pop-key);
+    }
+    &[data-focus-visible] { outline: 2px solid var(--accent); outline-offset: 2px; }
+  }
+  .skin-choice > .ic, .sw > .sw-tick {
+    background: var(--pop-lemon);
+    color: var(--pop-ink);
+    box-shadow: 0 0 0 1.5px var(--pop-ink);
+    border-radius: 50%;
+  }
+  .sw:not(.logo) .swatch-dot {
+    border-radius: 10px 14px 10px 14px;
+    rotate: -8deg;
+    box-shadow: 0 0 0 2px var(--pop-edge), 2px 3px var(--pop-shadow);
+  }
+  .roles { box-shadow: 0 0 0 1.5px var(--control-border); }
+  .roles i { box-shadow: 0 0 0 1px var(--pop-edge); }
 
-  /* 歌词、检查器与时间轴保留足够空白，选区在原尺寸内描边。 */
+  /* 左栏和控件树都用同一条带网点的选中条。多选、拖放与键盘焦点保留独立提示。 */
   .list:not(.no-current, .multi) .row[data-selected]:not([data-focus-visible], [data-drop-target]),
-  .home-row.is-selected, .session-row.is-sel {
-    box-shadow: inset 0 0 0 1.5px var(--secondary);
+  .tree-row[data-selected]:not([data-focus-visible]) .tree-cell,
+  .at.sel, .home-row.is-selected, .session-row.is-sel {
+    background-color: var(--sel);
+    background-image: linear-gradient(to right, var(--sel) 60%, transparent), var(--pop-dots);
+    background-size: auto, 8px 8px;
+    box-shadow: inset 0 0 0 1.5px var(--secondary), inset 5px 0 var(--secondary);
+  }
+  .line-list:not(.no-current, .multi) .line-row[data-selected] .ll-text { font-weight: var(--fw-semibold); }
+  .line-list .ll-n { color: var(--ink-faint); }
+
+  /* 只给打轴模式的当前句铺底，文本、逐字扫色、注音和命中范围沿用原始排版。 */
+  .lyrics-stage-shell.mode-timing {
+    background-image:
+      linear-gradient(90deg, transparent, var(--stage) 14% 86%, transparent),
+      var(--pop-dots);
+    background-size: auto, 12px 12px;
+  }
+  .mode-timing .stage-line:is(.is-selected, .has-open-beat-line, [data-singing='1']) {
+    border-radius: var(--radius-panel);
+    background: var(--stage-high);
+    box-shadow: inset 0 0 0 2px var(--pop-edge), 3px 4px var(--pop-shadow);
+    @container timing-scroll (max-height: 150px) {
+      box-shadow: inset 0 0 0 2px var(--pop-edge), inset 0 -5px var(--pop-shadow);
+    }
+    .slg-num {
+      color: var(--pop-ink);
+      background-color: var(--pop-lemon);
+      border-radius: var(--radius-check);
+      box-shadow: 0 0 0 3px var(--pop-lemon), 0 0 0 4.5px var(--pop-ink);
+      rotate: -5deg;
+    }
+  }
+  .mode-timing.is-auditioning .stage-line.is-selected:not([data-singing='1']) {
+    background: transparent;
+    box-shadow: none;
+  }
+  .lt-chip {
+    background-color: var(--primary-container);
+    color: var(--on-primary-container);
+    box-shadow: var(--pop-key);
+    &:first-child { background-color: var(--tertiary-container); color: var(--on-tertiary-container); }
+    .ic { color: inherit; }
+    &[data-focus-visible] { outline: 2px solid var(--accent); outline-offset: 2px; }
   }
   .stage-cue .sf-live-pill {
-    box-shadow: 0 0 0 1.5px var(--pop-edge), 2px 2px var(--pop-shadow);
+    border-radius: 15px 15px 15px 4px;
+    box-shadow: var(--pop-key);
   }
-  .stage-cue .sf-live-pill:not(.is-live, .is-recovering) { background-color: var(--stage-high); }
-  .stage-cue .sf-live-pill .btn:not([data-pressed]) { box-shadow: none; border-color: var(--secondary); }
-  .sf-hints kbd {
+  .stage-cue .sf-live-pill:not(.is-live, .is-recovering) {
+    background-color: var(--stage-high);
+    &::before {
+      content: '';
+      width: 16px;
+      height: 16px;
+      background: var(--tertiary);
+      clip-path: var(--pop-star);
+    }
+  }
+  .sf-hints kbd, .shortcuts kbd {
     background: var(--panel);
-    box-shadow: inset 0 0 0 1px var(--control-border), 0 1px var(--control-border);
+    color: var(--on-surface);
+    box-shadow: inset 0 0 0 1.5px var(--control-border), 0 2px var(--control-border);
   }
   .lyrics-stage-shell:not(.has-open-beat, .is-auditioning) .stage-tok.is-sel:not(.is-ruby-target, .is-unannotated-flag) {
     box-shadow: inset 0 0 0 2px var(--primary), 2px 3px var(--primary);
   }
-  .basic-style[data-groups='cards'] {
-    .basic-group { border-color: var(--control-border); }
-    .basic-group.open > .basic-heading {
-      background-color: var(--secondary-container);
-      color: var(--on-secondary-container);
-    }
-    .basic-group.open .group-symbol { color: var(--secondary); }
+  /* 属性分组以色块和图钉式图标区分，收起时保留摘要。 */
+  .appearance-insp .ihead {
+    background: linear-gradient(125deg, var(--secondary-container), var(--panel) 80%);
   }
+  .as-words .btn[aria-pressed] {
+    border-color: var(--control-border);
+    box-shadow: 0 1px var(--control-border);
+    &[aria-pressed='true'] {
+      background-color: var(--pop-lemon);
+      color: var(--pop-ink);
+      border-color: var(--pop-ink);
+    }
+    &[data-focus-visible] { outline: 2px dashed currentColor; outline-offset: -3px; }
+  }
+  .basic-style[data-groups='cards'] {
+    .basic-group {
+      border-radius: var(--radius-tile);
+      border-color: var(--pop-edge);
+      box-shadow: 1px 2px var(--pop-shadow);
+    }
+    .basic-heading { border-radius: var(--radius-tile); }
+    .basic-group.open > .basic-heading {
+      border-radius: var(--radius-tile) var(--radius-tile) 0 0;
+      background-color: var(--secondary-container);
+      box-shadow: inset 0 -1.5px var(--pop-edge);
+      .basic-group-title { color: var(--on-secondary-container); }
+    }
+    .basic-heading:focus-visible { outline: 2px dashed currentColor; outline-offset: -4px; }
+    .basic-heading .group-symbol {
+      color: var(--pop-ink);
+      background-color: var(--pop-sky);
+      border-radius: var(--radius-check);
+      box-shadow: 0 0 0 2px var(--pop-sky), 0 0 0 3.5px var(--pop-ink);
+    }
+    .basic-group.open .group-symbol {
+      background-color: var(--pop-lemon);
+      box-shadow: 0 0 0 2px var(--pop-lemon), 0 0 0 3.5px var(--pop-ink);
+    }
+  }
+  .timeline-overview-label {
+    color: var(--pop-ink);
+    background: var(--pop-sky);
+    font-weight: var(--fw-semibold);
+  }
+  .timeline-current {
+    background: var(--pop-stripes) top / 100% 6px no-repeat, var(--primary-container);
+    color: var(--on-primary-container);
+    border-left-color: var(--pop-edge);
+  }
+  .timeline-current-name { font-weight: 800; }
   .work-dock {
     background-image: linear-gradient(100deg, var(--tertiary-container), var(--stage) 28%, var(--stage) 74%, var(--primary-container));
     background-size: 100% 48px;

@@ -10,6 +10,8 @@ import { SkinContext } from '../../src/editor/theme/SkinProvider';
 import { SKIN_IDS, skinLayout, type SkinId } from '../../src/editor/theme/skin';
 import { workspaceLayout, type SkinLayout } from '../../src/editor/theme/layout';
 import { WorkLayout, type WorkLayoutProps } from '../../src/editor/workspace/WorkLayout';
+import { TIMELINE_HEIGHT_KEY } from '../../src/editor/workspace/layout-prefs';
+import { TimelineHeight } from '../../src/editor/timeline/timeline-size';
 import { StatusBar } from '../../src/editor/workspace/StatusBar';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -111,21 +113,49 @@ describe('工作区只消费布局声明', () => {
     expect(get('input')).toBe(input);
   });
 
-  it('沿用旧尺寸，键盘调整与双击重置只写当前风格和页面', async () => {
+  it('沿用旧栏宽，侧栏只写当前风格和页面，时间轴独立迁移并跨风格复用', async () => {
     const old = '{"left":330,"right":360,"timeline":200}';
     localStorage.setItem('mako.layout.appearance', old);
+    localStorage.setItem('mako.layout.synth.lyrics', '{"timeline":222}');
+    localStorage.setItem('mako.layout.md3.lyrics', '{"timeline":270}');
     await render('synth', custom);
     expect(css('--left')).toBe('330px');
     expect(css('--right')).toBe('360px');
     await act(async () => { get('.splitter.col.right').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
     await act(async () => { get('.splitter.row').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); });
-    expect(JSON.parse(localStorage.getItem('mako.layout.synth.appearance')!)).toEqual({ left: 330, right: 410, timeline: 208 });
+    expect(JSON.parse(localStorage.getItem('mako.layout.synth.appearance')!)).toEqual({ left: 330, right: 410 });
+    expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('230');
     expect(localStorage.getItem('mako.layout.appearance')).toBe(old);
     await render('md3');
     expect(css('--right')).toBe('360px');
-    expect(get('.splitter.row').getAttribute('aria-valuenow')).toBe('200');
+    expect(get('.splitter.row').getAttribute('aria-valuenow')).toBe('230');
     await render('synth', custom);
     expect(css('--right')).toBe('410px');
+  });
+
+  it('同一窗口四页共用画布高度，卸载后仍保留手调值，复位后用响应式高度', async () => {
+    const dock = <TimelineHeight.Consumer>{h => <div className="timeline-canvas">{h}</div>}</TimelineHeight.Consumer>;
+    const actual = () => Number(get('.timeline-canvas').textContent);
+    localStorage.setItem('mako.layout.lyrics', '{"timeline":260}');
+    await render('md3', undefined, { page: 'orchestration', dock });
+    expect(actual()).toBe(260);
+    await act(async () => { get('.splitter.row').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true })); });
+    await act(async () => root.render(null));
+    for (const page of ['lyrics', 'picture', 'appearance', 'orchestration'] as const) {
+      await render('fluent', undefined, { page, dock });
+      expect(actual()).toBe(300);
+      await height(640);
+      expect(actual()).toBe(196);
+      await height(900);
+      expect(actual()).toBe(300);
+    }
+    await act(async () => { get('.splitter.row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    await act(async () => root.render(null));
+    await height(720);
+    await render('md3', undefined, { page: 'lyrics', dock });
+    expect(actual()).toBe(232);
+    await height(900);
+    expect(actual()).toBe(320);
   });
 
   it('无右栏、无底栏和临时定宽仍服从页面约束', async () => {
@@ -195,25 +225,27 @@ describe('画面页', () => {
     expect(get('.full-height-right .right input')).toBe(input);
   });
 
-  it('短窗限制时间轴高度，调整其他分隔条不回写临时上限，恢复时只清除本页偏好', async () => {
+  it('短窗限制时间轴高度，调整其他分隔条不回写临时上限，复位只更新共享高度', async () => {
     const key = 'mako.layout.md3.picture';
     const old = '{"left":320,"timeline":420}';
     localStorage.setItem('mako.layout.md3.appearance', old);
-    localStorage.setItem(key, '{"timeline":400}');
+    localStorage.setItem(TIMELINE_HEIGHT_KEY, '400');
     const current = () => get('.splitter.row').getAttribute('aria-valuenow');
     await height(640);
     await render('md3', undefined, picture);
     expect(current()).toBe('196');
     await act(async () => { get('.splitter.col.left').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
-    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 288, right: 360, timeline: 400 });
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 288, right: 360 });
+    expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('400');
     await height(900);
     expect(current()).toBe('400');
     await height(720);
     await act(async () => { get('.splitter.row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(current()).toBe('196');
+    expect(current()).toBe('232');
+    expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('null');
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 288, right: 360 });
     await render('md3');
-    expect(current()).toBe('420');
+    expect(current()).toBe('232');
     expect(localStorage.getItem('mako.layout.md3.appearance')).toBe(old);
   });
 

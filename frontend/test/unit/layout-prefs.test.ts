@@ -1,11 +1,11 @@
 // 工作区布局（界面改版 §2.6）：本机记的栏宽与时间轴高度，窗口宽度断点。
 
 import { describe, expect, it } from 'vitest';
-import { SIDE_LIMITS, isOverlaySide, parseLayout, widthMode } from '../../src/editor/workspace/layout-prefs';
+import { SIDE_LIMITS, isOverlaySide, parseLayout, parseTimelineHeight, timelineSize, widthMode } from '../../src/editor/workspace/layout-prefs';
 
 describe('工作区尺寸', () => {
-  it('没有记录或记录坏了时用默认值，时间轴是自然高度', () => {
-    const initial = { left: SIDE_LIMITS.left.initial, right: SIDE_LIMITS.right.initial, timeline: undefined };
+  it('没有记录或记录坏了时用默认栏宽', () => {
+    const initial = { left: SIDE_LIMITS.left.initial, right: SIDE_LIMITS.right.initial };
     expect(parseLayout(null)).toEqual(initial);
     expect(parseLayout('{坏')).toEqual(initial);
     expect(parseLayout('[1,2]')).toEqual(initial);
@@ -14,10 +14,26 @@ describe('工作区尺寸', () => {
     expect(parseLayout(null, 'picture')).toEqual({ ...initial, left: 280, right: 360 });
   });
 
-  it('越界的值夹到范围里，小数取整', () => {
-    expect(parseLayout('{"left":100,"right":999,"timeline":180.6}')).toEqual({ left: 240, right: 440, timeline: 181 });
-    expect(parseLayout('{"timeline":40}').timeline).toBe(150);
-    expect(parseLayout('{"timeline":5000}').timeline).toBe(480);
+  it('侧栏尺寸不再保留按页的时间轴高度', () => {
+    expect(parseLayout('{"left":100,"right":999,"timeline":180.6}')).toEqual({ left: 240, right: 440 });
+  });
+
+  it('只迁移有效的旧歌词页高度，显式复位后不再回读', () => {
+    const legacy = '{"timeline":180.6}';
+    expect(parseTimelineHeight(null, legacy)).toBe(181);
+    expect(parseTimelineHeight('320', legacy)).toBe(320);
+    expect(parseTimelineHeight('null', legacy)).toBeUndefined();
+    for (const bad of ['40', '5000', '"300"', 'null', '{}', '坏']) {
+      expect(parseTimelineHeight(null, `{"timeline":${bad}}`)).toBeUndefined();
+      expect(parseTimelineHeight(bad, legacy)).toBeUndefined();
+    }
+  });
+
+  it('默认高度线性插值，手调值受当前窗口和全局上下限约束', () => {
+    expect([540, 640, 680, 720, 810, 900, 1080].map(h => timelineSize(h).value)).toEqual([150, 196, 214, 232, 276, 320, 320]);
+    expect(timelineSize(720, 420)).toEqual({ value: 276, max: 276 });
+    expect(timelineSize(1080, 550)).toEqual({ value: 480, max: 480 });
+    expect(timelineSize(1080, 40)).toEqual({ value: 150, max: 480 });
   });
 });
 

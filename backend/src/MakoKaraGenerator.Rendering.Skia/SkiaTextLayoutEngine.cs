@@ -540,6 +540,8 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
         if (_resolvedFamilyNames.TryGetValue(request, out string? cached)) return cached;
         using SKTypeface probe = CreateUsableTypeface(requestedFamilyName, SKFontStyle.Normal);
         string resolved = probe.FamilyName;
+        // 脚本逐帧请求的族名可能永不重复。字体实例有界时，别让族名别名表无限增长。
+        if (_resolvedFamilyNames.Count >= MaxCachedFontSets) _resolvedFamilyNames.Clear();
         _resolvedFamilyNames[request] = resolved;
         return resolved;
     }

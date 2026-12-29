@@ -16,9 +16,12 @@ public sealed partial class SkiaTextLayoutEngine
 
     internal GlyphOutlineResult GetOutline(ShapedLine line, TextLayoutOptions options, int unitIndex,
         double originX, double baselineY)
+        => GetOutline(line, options, line.DrawUnits[unitIndex], originX, baselineY);
+
+    internal GlyphOutlineResult GetOutline(ShapedLine line, TextLayoutOptions options, ShapedDrawUnit unit,
+        double originX, double baselineY)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var unit = line.DrawUnits[unitIndex];
         if (unit.Glyphs.Any(static glyph => glyph.GlyphId == 0)) return new(GlyphOutlineStatus.MissingGlyph);
         if (line.Text.AsSpan(unit.Utf16Start, unit.Utf16Length).IsWhiteSpace()
             && unit.Glyphs.All(static glyph => glyph.InkBounds is null))

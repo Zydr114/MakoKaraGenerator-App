@@ -9,11 +9,17 @@ export const popTimeline = {
   waveform: {
     light: {
       waveRms: '#6236c3', waveRmsPlayed: '#0067c8',
-      playhead: '#d90869', playheadGlow: 'rgba(255, 36, 134, 0.26)',
+      lineBarFill: '#c6efff', lineBarBorder: '#44629a',
+      tokenCapsuleFill: '#ffc6e8', tokenCapsuleBorder: '#a53b81',
+      rubyCapsuleFill: '#ebd5ff', rubyCapsuleBorder: '#754aae',
+      playheadOutline: '#281947', playhead: '#d90869', playheadGlow: 'rgba(255, 36, 134, 0.26)',
     },
     dark: {
       waveRms: '#e1caff', waveRmsPlayed: '#91edff',
-      playhead: '#ffe347', playheadGlow: 'rgba(255, 227, 71, 0.3)',
+      lineBarFill: '#213e6a', lineBarBorder: '#60cfff',
+      tokenCapsuleFill: '#68295f', tokenCapsuleBorder: '#ff83c9',
+      rubyCapsuleFill: '#48297b', rubyCapsuleBorder: '#bf97ff',
+      playheadOutline: '#130f2f', playhead: '#ffe347', playheadGlow: 'rgba(255, 227, 71, 0.3)',
     },
   },
 } satisfies TimelineStyle;

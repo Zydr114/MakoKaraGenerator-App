@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AudioAnalysisEngine } from '../../src/editor/audio/audio-analysis-engine';
 import { computeOverlayStageGeometry } from '../../src/editor/model/timeline-overlay-layout';
 import { buildTimelinePalette, observeTimelinePalette, readTimelinePalette, type TimelinePalette } from '../../src/editor/theme/timeline';
-import { drawAcousticBaseLayer } from '../../src/editor/timeline/acoustic-stage-draw';
+import { drawAcousticBaseLayer, drawAcousticOverlayLayer } from '../../src/editor/timeline/acoustic-stage-draw';
 import { DEFAULT_TIMELINE_PREFERENCES } from '../../src/editor/timeline/timeline-preferences';
 
 describe('时间轴画布主题', () => {
@@ -22,6 +22,32 @@ describe('时间轴画布主题', () => {
     expect(spec.surface).not.toBe(wave.surface);
     expect(spec.pitchStroke).toBe(buildTimelinePalette(vars, { spectrogramBackdrop: true }).pitchStroke);
     expect(buildTimelinePalette(vars, { spectrogramBackdrop: false }).waveGrid).toBeUndefined();
+  });
+
+  it.each([false, true])('播放头帽只在波形皮肤指定描边时绘制轮廓，频谱=%s', spectrogramBackdrop => {
+    const canvas = document.createElement('canvas');
+    const strokes: string[] = [];
+    const ctx = {
+      strokeStyle: '', stroke() { strokes.push(this.strokeStyle); },
+      save() {}, restore() {}, setTransform() {}, clearRect() {}, fillRect() {}, fill() {},
+      beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+    };
+    Object.defineProperty(canvas, 'getContext', { value: () => ctx });
+    const palette = buildTimelinePalette(() => '', { skin: 'pop', spectrogramBackdrop });
+    const common = buildTimelinePalette(() => '', { spectrogramBackdrop });
+    drawAcousticOverlayLayer({
+      canvas, palette, hover: null, drag: null, playheadUs: 2000,
+      geometry: computeOverlayStageGeometry({ showRuby: false, clipTrackCount: 0 }),
+      viewport: { startUs: 0, widthPx: 400, usPerPx: 20 },
+    });
+    expect(common.playheadOutline).toBeUndefined();
+    if (spectrogramBackdrop) {
+      expect(strokes).toEqual([common.playhead]);
+      expect(palette.tokenCapsuleFill).toBe(common.tokenCapsuleFill);
+    } else {
+      expect(strokes).toEqual([palette.playhead, '#281947']);
+      expect(palette.tokenCapsuleFill).not.toBe(common.tokenCapsuleFill);
+    }
   });
 
   it('更新根变量会更换调色板，取消订阅后不再刷新', async () => {

@@ -1,15 +1,19 @@
-// 时间轴容器：组装紧凑下拉工具栏、16px 顶部 Minimap、分层 Canvas 覆盖式声学舞台与默认紧凑可滚动的多分支参考轨。
-// 四页复用（歌词、画面、编排、外观），严格向后兼容既有 Props 契约与冒烟测试钩子。
-
-import type { PerformerMarkers } from '../model/performers';
+// 四个工作区共用同一时间窗口、轨道集合和交互。页面只提供对象选择与允许提交的编辑命令。
+import { buildPerformerMarkers } from '../model/performers';
+import type { EditorSession } from '../session/editor-session';
+import type { OrchestrationStore } from '../orchestration/orchestration-store';
+import type { ContentTrack } from '../model/unified-tracks';
+import { stageLyrics, trackPage, type BandSelection } from './track-layout';
+import { useTrackView, type TrackTarget } from './use-track-view';
+import { MenuItem, MenuSection } from '../ui/Menu';
+import { toast } from '../ui/feedback';
+import '../theme/timeline-content.css';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { LyricBeatTarget } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
-import type { BranchTrackModel } from '../model/branch-tracks';
-import type { LineTrack } from '../model/line-tracks';
-import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
+import { isTimed, type Selection } from '../model/lyrics';
 import { hasRuby, rubyBands } from '../model/ruby-segments';
-import type { FrameRate } from '../model/time';
+import { formatTime, type FrameRate } from '../model/time';
 import {
   clampStart,
   endUs,
@@ -21,7 +25,7 @@ import {
   zoomAround,
   type Viewport,
 } from '../model/timeline';
-import { resizeTimeline } from '../model/timeline-layout';
+import { resizeTimeline, timelineLayout } from '../model/timeline-layout';
 import { computeOverlayStageGeometry } from '../model/timeline-overlay-layout';
 import { advanceTimelineSelectionFollow, type TimelineSelectionFollowState } from '../model/timeline-selection-follow';
 import {
@@ -35,7 +39,7 @@ import {
   shouldAutoScrollFixedPlayhead,
   type PlayheadFollowState,
 } from '../model/timeline-playhead';
-import { useObservable } from '../ui/hooks';
+import { useObservable, useObservableShallow } from '../ui/hooks';
 import { AcousticStage, type TimelineModifiers, type StageRubyTimeEdit, type StageTokenTimeEdit } from './AcousticStage';
 import type { StageBand, StageClipTrack } from './acoustic-stage-draw';
 import { BranchContextTracks } from './BranchContextTracks';
@@ -46,7 +50,7 @@ import {
   type TimelinePreferences,
 } from './timeline-preferences';
 import { TimelineHeight } from './timeline-size';
-import { MINIMAP_HEIGHT, TimelineMinimap } from './TimelineMinimap';
+import { TimelineMinimap } from './TimelineMinimap';
 import { TimelineToolbar } from './TimelineToolbar';
 
 export type TimelineBand = StageBand;
@@ -59,70 +63,26 @@ const DEFAULT_SPAN_US = 12_000_000;
 // 无需逐帧写缓存，换工程或换音频后自然失效。
 const lastView = new WeakMap<AudioController, { viewport: RefObject<Viewport>; follow: RefObject<PlayheadFollowState> }>();
 
-function legacyLineTracksToBranchModels(tracks: readonly LineTrack[] | undefined): BranchTrackModel[] {
-  if (!tracks || tracks.length === 0) return [];
-  return tracks.map((track) => ({
-    branchId: track.branchId,
-    name: track.name,
-    role: track.name === '主歌词' ? 'primary' : 'translation',
-    timingMode: track.editable ? 'independent' : track.lines.some((l) => l.follow) ? 'followPrimary' : 'none',
-    isPrimary: track.name === '主歌词',
-    editable: track.editable,
-    empty: track.empty,
-    lines: track.lines.map((line) => ({
-      lineId: line.lineId,
-      text: line.text,
-      startUs: line.startUs,
-      endUs: line.endUs,
-      follow: line.follow,
-      tokens: [],
-      ruby: [],
-    })),
-    hasTimedTokens: false,
-    hasTimedRuby: false,
-  }));
-}
-
 export const Timeline = memo(function Timeline(props: {
+  page: 'lyrics' | 'orchestration' | 'appearance' | 'picture';
   audio: AudioController;
-  lines: readonly EditorLine[];
+  session: EditorSession;
+  orchestration: OrchestrationStore | null;
   selection?: Selection | undefined;
+  selectionBranchId: string;
+  selectedBands?: BandSelection | undefined;
   frameRate?: FrameRate | undefined;
-  /** additive：按着 Ctrl／⌘／Shift 点选，用于外观页的多选。 */
-  onSelect: (selection: Selection, options: TimelineModifiers) => void;
-  /** 在按下时捕获，松手提交前检查时间轴是否仍对应同一份歌词。 */
+  marked?: ReadonlySet<string> | undefined;
+  onSelect: (selection: Selection, options: TimelineModifiers, branchId: string) => void;
+  onSelectLines?: (lineIds: string[], options: TimelineModifiers, branchId: string) => void;
+  onSelectBand?: (track: ContentTrack, bandId: string, options: TimelineModifiers) => void;
+  onOpenOrchestration?: (() => void) | undefined;
+  guardSwitch?: (run: () => void) => void;
   validateTimeDrag?: (() => boolean) | undefined;
-  /** 不提供这两个回调时时间轴只读：边界不能拖，点选只改变选择（外观页）。 */
-  onCommitTokens?: (edits: TokenTimeEdit[]) => void;
-  onCommitLine?: (lineId: string, startUs: number, endUs: number) => void;
-  /** 整行平移回调（拖行顶条块体触发 lyrics.shiftLine）。 */
-  onShiftLine?: (lineId: string, deltaUs: number) => void;
-  /** 歌词页：当前来源有注音时在元素轨上方浮现注音带；提供 onCommitRuby 时片段边界可拖。 */
-  showRuby?: boolean;
-  onCommitRuby?: (edits: RubyTimeEdit[]) => void;
-  /** 新版多分支完整模型（Focus + Context）。 */
-  branchTracks?: readonly BranchTrackModel[] | undefined;
   onCommitBranchLine?: (branchId: string, lineId: string, startUs: number, endUs: number) => void;
   onCommitBranchTokens?: (branchId: string, edits: TokenTimeEdit[]) => void;
   onCommitBranchRuby?: (branchId: string, edits: RubyTimeEdit[]) => void;
   onShiftBranchLine?: (branchId: string, lineId: string, deltaUs: number) => void;
-  onOpenBranch?: (branchId: string) => void;
-  onOpenBranchLine?: (branchId: string, lineId: string) => void;
-  /** 旧版翻译行轨/主歌词参考轨（若未传 branchTracks 则自动降级适配）。 */
-  lineTracks?: readonly LineTrack[] | undefined;
-  onCommitTrackLine?: (branchId: string, lineId: string, startUs: number, endUs: number) => void;
-  onOpenTrackLine?: (branchId: string, lineId: string) => void;
-  /** 当前来源跟随主歌词时，行顶条里已关联的行画在主歌词行的位置（虚线框，不能拖）。 */
-  followSpans?: ReadonlyMap<string, { startUs: number; endUs: number }> | undefined;
-  /** 多选时高亮的行和文本单元 ID（外观页）；提供时代替 selection 决定高亮。 */
-  marked?: ReadonlySet<string> | undefined;
-  performerMarkers?: PerformerMarkers | undefined;
-  /** 只读时在声学空白处拖动框选：与时间范围相交的行（外观页/编排页）。 */
-  onSelectLines?: (lineIds: string[], options: { additive: boolean }) => void;
-  /** 提供时在声学舞台下方依次加几条色块轨（编排页的片段轨、前奏轨）。 */
-  tracks?: readonly TimelineTrack[] | undefined;
-  onSelectBand?: (trackId: string, bandId: string, options: TimelineModifiers) => void;
-  /** 工具栏的操作说明（保留兼容）。 */
   help?: string;
   /** 工具栏最前面的内容：播放条（Transport）。 */
   leading?: ReactNode;
@@ -131,7 +91,7 @@ export const Timeline = memo(function Timeline(props: {
 }) {
   const audioState = useObservable(props.audio.state$);
   const timelineReset = useObservable(props.audio.timelineReset$);
-  const dockHeight = useContext(TimelineHeight);
+  const dockHeight = useContext(TimelineHeight) ?? 320;
 
   const [prefs, setPrefs] = useState<TimelinePreferences>(() => loadTimelinePreferences());
   const [playheadFollow, setPlayheadFollow] = useState<PlayheadFollowState>(() => {
@@ -145,6 +105,7 @@ export const Timeline = memo(function Timeline(props: {
   });
   const [playheadUs, setPlayheadUs] = useState(() => props.audio.playheadUs());
   const [analysisVersion, setAnalysisVersion] = useState(0);
+  const [remaining, setRemaining] = useState(0);
   const selectionFollowRef = useRef<TimelineSelectionFollowState>({ initialized: false });
 
   const spectrogramBackdrop = prefs.viewMode === 'spectrogram' || prefs.viewMode === 'overlay';
@@ -175,6 +136,16 @@ export const Timeline = memo(function Timeline(props: {
       setPlayheadFollow((prev) => setFixedPlayheadEnabled(prev, patch.fixedPlayhead!));
     }
   }, []);
+
+  // 音频元数据有时在容器首次测量后才到达。短音频初次显示时铺满绘图区。
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    if (audioState.durationUs > 0 && vp.usPerPx * vp.widthPx > audioState.durationUs + 0.5) {
+      const next = fitViewport(audioState.durationUs, vp.widthPx);
+      viewportRef.current = next;
+      setViewport(next);
+    }
+  }, [audioState.durationUs]);
 
   // 订阅声学分析引擎更新通知（Worker 产物到达即刷新画布）
   useEffect(() => {
@@ -217,35 +188,61 @@ export const Timeline = memo(function Timeline(props: {
     return () => cancelAnimationFrame(raf);
   }, [audioState.playing, props.audio]);
 
-  const rubyShown = useMemo(() => !!props.showRuby && hasRuby(props.lines), [props.showRuby, props.lines]);
-  const ruby = useMemo(() => (rubyShown ? rubyBands(props.lines) : []), [rubyShown, props.lines]);
-
-  const effectiveBranchTracks = useMemo(
-    () => props.branchTracks ?? legacyLineTracksToBranchModels(props.lineTracks),
-    [props.branchTracks, props.lineTracks],
-  );
-
-  // 计算主声学舞台高度：扣除顶部 Minimap 与下方紧凑分支轨占高，其余空间全归主声学舞台
-  const stageTargetTotalHeight = useMemo(() => {
-    if (dockHeight === undefined) return undefined;
-    const reservedBranches = Math.min(110, effectiveBranchTracks.length * 26);
-    return Math.max(126, dockHeight - MINIMAP_HEIGHT - reservedBranches);
-  }, [dockHeight, effectiveBranchTracks.length]);
-
-  const geometry = useMemo(
-    () =>
-      computeOverlayStageGeometry({
-        showRuby: rubyShown,
-        clipTrackCount: props.tracks?.length ?? 0,
-        totalHeight: stageTargetTotalHeight,
-      }),
-    [rubyShown, props.tracks?.length, stageTargetTotalHeight],
-  );
+  const lyricsPage = props.page === 'lyrics';
+  const {
+    current, active, view, byId, tracks, capacity, references, scrollRef, status,
+    activate, pick, expand, setPage, setHidden, branchId,
+  } = useTrackView(props.audio, props.session, props.orchestration, viewport.widthPx * viewport.usPerPx,
+    lyricsPage, props.selection, props.selectedBands);
+  const { lines, followSpans } = useMemo(() => stageLyrics(current), [current]);
+  const { performers, branches, readOnly } = useObservableShallow(props.session.state$, state => ({
+    performers: state.performers, branches: state.branches, readOnly: state.summary.isReadOnly,
+  }));
+  const source = current?.branch;
+  const canEdit = lyricsPage && !readOnly;
+  const editableId = canEdit && source?.editable ? source.branchId : undefined;
+  const performerMarkers = useMemo(() => buildPerformerMarkers(
+    branches?.find(b => b.id === source?.branchId), lines, performers,
+  ), [branches, source, lines, performers]);
+  const liveBeat = props.liveBeatTarget?.branchId === source?.branchId ? props.liveBeatTarget : undefined;
+  const ruby = useMemo(() => hasRuby(lines) ? rubyBands(lines) : [], [lines]);
+  const tokens = useMemo(() => source?.hasTimedTokens || lines.some(line => line.tokens.some(isTimed)), [source, lines]);
+  const lineRows = useMemo(() => active?.rows.map(row => row.map(line => line.lineId)), [active]);
+  const stageTracks = useMemo((): TimelineTrack[] | undefined => {
+    if (!active || active.track.branch) return;
+    const { id, empty } = active.track;
+    return (active.bandRows.length ? active.bandRows : [[]]).map(bands => ({ id, empty, bands }));
+  }, [active]);
+  const { rowHeight, minimapHeight, referenceHeight, stageHeight } = timelineLayout(dockHeight, capacity);
+  const pickedLine = view.picked?.selection;
+  const selection = source?.branchId === props.selectionBranchId ? props.selection
+    : view.picked?.trackId === current?.id ? pickedLine : undefined;
+  const markedTrackId = pickedLine ? view.picked?.trackId : 'branch:' + props.selectionBranchId;
+  const marked = useMemo(() => {
+    if (pickedLine && view.picked?.trackId !== 'branch:' + props.selectionBranchId) {
+      return new Set([pickedLine.tokenId ?? pickedLine.lineId]);
+    }
+    const item = props.selection ?? pickedLine;
+    return props.marked ?? (item ? new Set([item.tokenId ?? item.lineId]) : undefined);
+  }, [view.picked, props.selectionBranchId, pickedLine, props.marked, props.selection]);
+  const geometry = useMemo(() => {
+    const options = {
+      totalHeight: stageHeight, rowHeight, showRuby: ruby.length > 0,
+      showTokens: tokens || !!liveBeat, lineRowCount: lineRows?.length ?? 0, clipTrackCount: stageTracks?.length ?? 0,
+    };
+    const layout = computeOverlayStageGeometry({ ...options, page: view.page });
+    const focus = liveBeat ?? (view.anchor?.trackId === current?.id ? view.anchor?.selection : undefined);
+    const id = focus?.lineId ?? (view.anchor?.trackId === current?.id ? view.anchor?.id : undefined);
+    if (!id || layout.pageCount === 1) return layout;
+    const detail = !!focus?.segmentId || (!!focus?.tokenId && layout.page % layout.pagesPerRow > 0);
+    const page = trackPage(active, id, layout.rowsPerPage, layout.pagesPerRow, detail);
+    return layout.page === page ? layout : computeOverlayStageGeometry({ ...options, page });
+  }, [active, current, stageHeight, rowHeight, ruby, tokens, liveBeat, lineRows, stageTracks, view.page, view.anchor]);
 
   // 首次默认选择不移动视口；之后选中目标变化且暂停时，才将目标温和滚入视野。
   useEffect(() => {
-    const selectionKey = props.selection
-      ? JSON.stringify([props.selection.lineId, props.selection.tokenId ?? null, props.selection.segmentId ?? null])
+    const selectionKey = selection
+      ? JSON.stringify([selection.lineId, selection.tokenId ?? null, selection.segmentId ?? null])
       : undefined;
     const transition = advanceTimelineSelectionFollow(
       selectionFollowRef.current,
@@ -257,16 +254,16 @@ export const Timeline = memo(function Timeline(props: {
       return;
     }
 
-    if (props.audio.playing || !props.selection) return;
-    const { lineId, tokenId, segmentId } = props.selection;
-    const line = props.lines.find((l) => l.id === lineId);
+    if (props.audio.playing || !selection) return;
+    const { lineId, tokenId, segmentId } = selection;
+    const line = lines.find((l) => l.id === lineId);
     if (!line) return;
     selectionFollowRef.current = transition.state;
     const segment = segmentId
       ? ruby.find((b) => b.lineId === lineId && b.tokenId === tokenId && b.segmentId === segmentId)
       : undefined;
     const token = tokenId ? line?.tokens.find((t) => t.id === tokenId) : undefined;
-    const lineSpan = line && isTimed(line) ? line : line ? props.followSpans?.get(line.id) : undefined;
+    const lineSpan = line && isTimed(line) ? line : line ? followSpans?.get(line.id) : undefined;
     const start = segment?.startUs ?? (token && isTimed(token) ? token.startUs : lineSpan?.startUs);
     if (start === undefined) return;
     const vp = viewportRef.current;
@@ -274,7 +271,7 @@ export const Timeline = memo(function Timeline(props: {
     const next = clampStart(follow(vp, start, 0.15), durationRef.current);
     viewportRef.current = next;
     setViewport(next);
-  }, [props.selection, props.lines, props.followSpans, props.audio, audioState.playing, ruby]);
+  }, [selection, lines, followSpans, props.audio, audioState.playing, ruby]);
 
   const handleViewportChange = useCallback(
     (next: Viewport, manualBrowse: boolean) => {
@@ -366,7 +363,7 @@ export const Timeline = memo(function Timeline(props: {
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         if (dy === 0) return;
-        const rect = container.getBoundingClientRect();
+        const rect = (container.querySelector('.timeline-stage-base') ?? container).getBoundingClientRect();
         const clampedDy = Math.max(-240, Math.min(240, dy));
         const factor = Math.exp(clampedDy * 0.0024);
         const vp = viewportRef.current;
@@ -407,6 +404,75 @@ export const Timeline = memo(function Timeline(props: {
     return () => container.removeEventListener('wheel', onWheel);
   }, []);
 
+  const onPan = useCallback((deltaPx: number) => {
+    handleViewportChange(panByPixels(viewportRef.current, deltaPx, durationRef.current), true);
+  }, [handleViewportChange]);
+  const onReveal = useCallback((start: number, end: number) => {
+    const vp = viewportRef.current;
+    if (end <= vp.startUs || start >= endUs(vp)) handleViewportChange(clampStart(follow(vp, start, 0.15), durationRef.current), true);
+  }, [handleViewportChange]);
+
+  const selectBand = useCallback((track: ContentTrack, id: string, options: TimelineModifiers) => {
+    const band = track.bands.find(item => item.id === id);
+    if (!band) return;
+    props.onSelectBand?.(track, id, options);
+    if (!lyricsPage && !(props.page === 'appearance' && track.kind === 'prelude')) return;
+    const store = props.orchestration;
+    const open = props.onOpenOrchestration;
+    if (!store || !open) return;
+    toast(band.label + ' · ' + formatTime(band.startUs) + ' – ' + formatTime(band.endUs), {
+      label: '到编排编辑',
+      run: () => {
+        store.projectSelection(track.branchId ?? store.state.branchId, {
+          kind: track.kind === 'textBlock' ? 'node' : track.kind === 'clip' ? 'clip' : 'leadIn', id,
+        });
+        open();
+      },
+    });
+  }, [props.onSelectBand, props.onOpenOrchestration, props.orchestration, props.page, lyricsPage]);
+
+  const onPick = useCallback((trackId: string, id: string, options: TimelineModifiers, value?: Selection) => {
+    const track = byId.get(trackId);
+    if (!track) return;
+    if (!track.branch) {
+      pick({ trackId, id });
+      selectBand(track, id, options);
+      return;
+    }
+    const target = value ?? { lineId: id };
+    pick({ trackId, id, selection: target });
+    if (lyricsPage && trackId !== current?.id && track.branchId !== branchId) return;
+    props.onSelect(target, options, track.branch.branchId);
+  }, [byId, current, branchId, lyricsPage, props.onSelect, pick, selectBand]);
+
+  const switchTrack = useCallback((trackId: string, target?: TrackTarget, startUs?: number) => {
+    const track = byId.get(trackId);
+    if (!track) return;
+    const run = () => {
+      if (props.session.isDisposed) return;
+      if (track.branch) {
+        if (!props.session.state.linesByBranch[track.branch.branchId]) return;
+        props.session.selectBranch(track.branch.branchId);
+      }
+      activate(track, target);
+      if (target) {
+        if (track.branch) props.onSelect(target.selection ?? { lineId: target.id }, { additive: false }, track.branch.branchId);
+        else selectBand(track, target.id, { additive: false });
+        pick(target);
+      }
+      if (startUs !== undefined) handleSeek(startUs);
+    };
+    if (props.guardSwitch) props.guardSwitch(run);
+    else run();
+  }, [byId, props.session, props.guardSwitch, props.onSelect, selectBand, activate, pick, handleSeek]);
+  const onOpenItem = useCallback((trackId: string, id: string, startUs: number, value?: Selection) =>
+    switchTrack(trackId, { trackId, id, selection: value }, startUs), [switchTrack]);
+  const box = useCallback((id: string, ids: string[], options: TimelineModifiers) => {
+    if (!ids.length) return;
+    pick();
+    props.onSelectLines?.(ids, options, id);
+  }, [props.onSelectLines, pick]);
+
   const visibleSeconds = (viewport.widthPx * viewport.usPerPx) / 1_000_000;
   const spanText =
     visibleSeconds < 1
@@ -422,6 +488,19 @@ export const Timeline = memo(function Timeline(props: {
     <div className="timeline">
       <TimelineToolbar
         leading={props.leading}
+        contentLayers={
+          <MenuSection title={status ? '内容轨 · ' + status : '内容轨'} selectionMode="multiple"
+            selectedKeys={tracks.filter(t => t === current || !view.hidden.has(t.id)).map(t => t.id)}
+            onSelectionChange={keys => setHidden(new Set(tracks.filter(t =>
+              t !== current && keys !== 'all' && !keys.has(t.id)).map(t => t.id)))}>
+            {tracks.map(t => (
+              <MenuItem key={t.id} id={t.id} disabled={t === current}
+                description={[t === current ? '当前轨' : '', t.status].filter(Boolean).join(' · ')}>
+                {t.name}
+              </MenuItem>
+            ))}
+          </MenuSection>
+        }
         prefs={prefs}
         onUpdatePrefs={updatePrefs}
         hasFrameRate={!!props.frameRate}
@@ -433,78 +512,113 @@ export const Timeline = memo(function Timeline(props: {
         onFitAll={fitAll}
       />
 
-      <div className="timeline-canvas" ref={canvasContainerRef}>
-        <TimelineMinimap
-          durationUs={audioState.durationUs}
-          viewport={viewport}
-          playheadUs={playheadUs}
-          playing={audioState.playing}
-          readPlayheadUs={readPlayheadUs}
-          peaks={audioState.peaks}
-          analysis={audioState.analysis}
-          analysisVersion={analysisVersion}
-          palette={palette}
-          onViewportChange={handleMinimapViewportChange}
-        />
-
-        <AcousticStage
-          geometry={geometry}
-          viewport={viewport}
-          durationUs={audioState.durationUs}
-          playheadUs={playheadUs}
-          playing={audioState.playing}
-          readPlayheadUs={readPlayheadUs}
-          palette={palette}
-          prefs={prefs}
-          lines={props.lines}
-          rubyBands={ruby}
-          selection={props.selection}
-          performerMarkers={props.performerMarkers}
-          marked={props.marked}
-          followSpans={props.followSpans}
-          frameRate={props.frameRate}
-          tracks={props.tracks}
-          loop={audioState.loop}
-          peaks={audioState.peaks}
-          peaksFallback={audioState.peaksFallback}
-          peaksError={audioState.peaksError}
-          analysis={audioState.analysis}
-          analysisVersion={analysisVersion}
-          liveBeatTarget={props.liveBeatTarget}
-          playheadDetached={isPlayheadDetached(playheadFollow)}
-          fixedPlayheadLocked={shouldAutoScrollFixedPlayhead(playheadFollow, audioState.playing)}
-          onViewportChange={handleViewportChange}
-          onWidthChange={handleWidthChange}
-          onSeek={handleSeek}
-          onReattachPlayhead={handleReattachPlayhead}
-          onSelect={props.onSelect}
-          validateTimeDrag={props.validateTimeDrag}
-          onCommitTokens={props.onCommitTokens}
-          onCommitLine={props.onCommitLine}
-          onShiftLine={props.onShiftLine}
-          onCommitRuby={props.onCommitRuby}
-          onSelectLines={props.onSelectLines}
-          onSelectBand={props.onSelectBand}
-        />
-
-        <BranchContextTracks
-          tracks={effectiveBranchTracks}
-          viewport={viewport}
-          playheadUs={playheadUs}
-          playing={audioState.playing}
-          readPlayheadUs={readPlayheadUs}
-          palette={palette}
-          snapMode={prefs.snapMode}
-          frameRate={props.frameRate}
-          onsetsUs={onsetsUs}
-          validateTimeDrag={props.validateTimeDrag}
-          onCommitBranchLine={props.onCommitBranchLine ?? props.onCommitTrackLine}
-          onCommitBranchTokens={props.onCommitBranchTokens}
-          onCommitBranchRuby={props.onCommitBranchRuby}
-          onShiftBranchLine={props.onShiftBranchLine}
-          onOpenBranch={props.onOpenBranch}
-          onOpenBranchLine={props.onOpenBranchLine ?? props.onOpenTrackLine}
-        />
+      <div className="timeline-canvas" ref={canvasContainerRef} style={{ height: dockHeight }}>
+        <div className="timeline-track-head">
+          <div className="timeline-overview-label">总览</div>
+          <TimelineMinimap
+            height={minimapHeight}
+            durationUs={audioState.durationUs}
+            viewport={viewport}
+            playheadUs={playheadUs}
+            playing={audioState.playing}
+            readPlayheadUs={readPlayheadUs}
+            peaks={audioState.peaks}
+            analysis={audioState.analysis}
+            analysisVersion={analysisVersion}
+            palette={palette}
+            onViewportChange={handleMinimapViewportChange}
+          />
+        </div>
+        <div className="timeline-track-head">
+          <div className="timeline-current" data-track-id={current?.id} title={current?.status ?? status ?? current?.name}>
+            <span className="timeline-current-hint">当前轨{source?.timingMode === 'followPrimary' ? ' · 跟随' : ''}</span>
+            <strong className="timeline-current-name">{current?.name ?? '波形'}</strong>
+            {geometry.pageCount > 1 ? (
+              <div className="timeline-page-control">
+                <button type="button" aria-label="上一组" onClick={() => setPage((geometry.page + geometry.pageCount - 1) % geometry.pageCount)}>‹</button>
+                <span aria-live="polite">{geometry.page + 1}/{geometry.pageCount}</span>
+                <button type="button" aria-label="下一组" onClick={() => setPage((geometry.page + 1) % geometry.pageCount)}>›</button>
+              </div>
+            ) : <span className="timeline-current-hint">
+              {remaining ? '下方还有 ' + remaining + ' 行' : current?.status ?? status}
+            </span>}
+          </div>
+          <AcousticStage
+            key={current?.id}
+            lineRows={lineRows}
+            trackName={current?.name}
+            onChangePage={setPage}
+            onOpenItem={(id, startUs, value) => current && onOpenItem(current.id, id, startUs, value)}
+            geometry={geometry}
+            viewport={viewport}
+            durationUs={audioState.durationUs}
+            playheadUs={playheadUs}
+            playing={audioState.playing}
+            readPlayheadUs={readPlayheadUs}
+            palette={palette}
+            prefs={prefs}
+            lines={lines}
+            rubyBands={ruby}
+            selection={selection}
+            performerMarkers={performerMarkers}
+            marked={markedTrackId === current?.id ? marked : undefined}
+            followSpans={followSpans}
+            frameRate={props.frameRate}
+            tracks={stageTracks}
+            loop={audioState.loop}
+            peaks={audioState.peaks}
+            peaksFallback={audioState.peaksFallback}
+            peaksError={audioState.peaksError}
+            analysis={audioState.analysis}
+            analysisVersion={analysisVersion}
+            liveBeatTarget={liveBeat}
+            playheadDetached={isPlayheadDetached(playheadFollow)}
+            fixedPlayheadLocked={shouldAutoScrollFixedPlayhead(playheadFollow, audioState.playing)}
+            onViewportChange={handleViewportChange}
+            onWidthChange={handleWidthChange}
+            onSeek={handleSeek}
+            onReattachPlayhead={handleReattachPlayhead}
+            onSelect={(value, mods) => current && onPick(current.id, value.lineId, mods, value)}
+            validateTimeDrag={props.validateTimeDrag}
+            onCommitTokens={editableId && props.onCommitBranchTokens ? edits => props.onCommitBranchTokens!(editableId, edits) : undefined}
+            onCommitLine={editableId && props.onCommitBranchLine ? (id, a, b) => props.onCommitBranchLine!(editableId, id, a, b) : undefined}
+            onShiftLine={editableId && props.onShiftBranchLine ? (id, delta) => props.onShiftBranchLine!(editableId, id, delta) : undefined}
+            onCommitRuby={editableId && props.onCommitBranchRuby ? edits => props.onCommitBranchRuby!(editableId, edits) : undefined}
+            onSelectLines={source && props.onSelectLines ? (ids, mods) => box(source.branchId, ids, mods) : undefined}
+            onSelectBand={onPick}
+          />
+        </div>
+        <div className="timeline-reference" style={{ height: referenceHeight }}>
+          <BranchContextTracks
+            content={references}
+            scrollRef={scrollRef}
+            onRemainingRows={setRemaining}
+            markedTrackId={markedTrackId}
+            rowHeight={rowHeight}
+            expanded={view.expanded}
+            onExpand={expand}
+            onActivate={switchTrack}
+            onPick={onPick}
+            onOpenItem={onOpenItem}
+            onPan={onPan}
+            onReveal={onReveal}
+            onBox={props.onSelectLines ? box : undefined}
+            marked={marked}
+            viewport={viewport}
+            playheadUs={playheadUs}
+            playing={audioState.playing}
+            readPlayheadUs={readPlayheadUs}
+            palette={palette}
+            snapMode={prefs.snapMode}
+            frameRate={props.frameRate}
+            onsetsUs={onsetsUs}
+            validateTimeDrag={props.validateTimeDrag}
+            onCommitBranchLine={canEdit ? props.onCommitBranchLine : undefined}
+            onCommitBranchTokens={canEdit ? props.onCommitBranchTokens : undefined}
+            onCommitBranchRuby={canEdit ? props.onCommitBranchRuby : undefined}
+            onShiftBranchLine={canEdit ? props.onShiftBranchLine : undefined}
+          />
+        </div>
       </div>
     </div>
   );

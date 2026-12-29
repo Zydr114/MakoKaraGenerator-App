@@ -3,6 +3,7 @@ import { usePictureAppearance, type AppearancePageProps } from '../appearance/Ap
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
 import { clipTarget, lineTarget, tokenTarget, type AppearanceTarget } from '../model/appearance-targets';
+import type { ContentTrack } from '../model/unified-tracks';
 import type { Selection } from '../model/lyrics';
 import { usePictureOrchestration, timedSpan } from '../orchestration/OrchestrationPanels';
 import { SceneCanvas } from '../orchestration/SceneCanvas';
@@ -118,16 +119,17 @@ export function PicturePage(props: PicturePageProps) {
     audio?.setLoop(loop && startUs !== undefined && endUs !== undefined ? { startUs, endUs } : undefined);
   }, [audio, loop, startUs, endUs]);
   useEffect(() => () => audio?.setLoop(undefined), [audio]);
-  const pick = useCallback((value: Selection, options: TimelineModifiers) => {
-    const line = lines.find(l => l.id === value.lineId);
+  const pick = useCallback((value: Selection, options: TimelineModifiers, branchId: string) => {
+    const line = session.linesOf(branchId).find(l => l.id === value.lineId);
     if (line) selection.pick(value.tokenId ? tokenTarget(line, value.tokenId) : lineTarget(line), options);
-  }, [selection, lines]);
-  const box = useCallback((ids: string[], options: TimelineModifiers) => selection.box(ids, options.additive), [selection]);
-  const band = useCallback((track: string, id: string, options: TimelineModifiers) => {
-    if (track === 'clips') selection.pick(clipTarget(scene.branchId, id), options);
-    else if (track === 'text') selection.node(id);
-    else if (track === 'leadIns') selection.selectLeadIn(id);
-  }, [selection, scene.branchId]);
+  }, [selection, session]);
+  const box = useCallback((ids: string[], options: TimelineModifiers, branchId: string) =>
+    selection.box(ids, options.additive, branchId), [selection]);
+  const band = useCallback((track: ContentTrack, id: string, options: TimelineModifiers) => {
+    if (track.kind === 'clip' && track.branchId) selection.pick(clipTarget(track.branchId, id), options);
+    else if (track.kind === 'textBlock') selection.node(id);
+    else if (track.kind === 'prelude') selection.selectLeadIn(id, track.branchId);
+  }, [selection]);
   usePictureKeys(props, selection, orch.onDelete);
 
   const inspector = focus.kind === 'reselect'
@@ -156,9 +158,10 @@ export function PicturePage(props: PicturePageProps) {
       timeline={!!audio}
       dock={<>
         <NoAudioBar session={session} />
-        {audio && <Timeline key={state.summary.audioAssetId} audio={audio} lines={lines} selection={anchor}
+        {audio && <Timeline key={state.summary.audioAssetId} audio={audio} page="picture" session={session}
+          orchestration={orchestration} selectionBranchId={scene.branchId} selection={anchor}
           frameRate={session.frameRate} marked={marked} onSelect={pick} onSelectLines={box}
-          tracks={orch.tracks} onSelectBand={band}
+          selectedBands={orch.selectedBands} onSelectBand={band}
           help="点选句子、字或色带 · Shift 连选 · Ctrl／⌘ 加选 · 拖动空白处框选"
           leading={<Transport audio={audio} lines={lines} loopLine={loop} onLoopLine={setLoop}
             loopAvailable={!!span} loopLabel="循环选中" help="空格 播放／暂停 · ↑↓ 选句 · ←→ 选字" />}

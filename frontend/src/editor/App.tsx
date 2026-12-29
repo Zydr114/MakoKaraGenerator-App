@@ -420,6 +420,7 @@ export function App() {
           <LazyPageBoundary resetKey={page} label={page === 'picture' ? '画面页' : '外观页'} onRetry={StylePage.reload}>
             <StylePage.Component
               selection={pictureSelection}
+              onOpenOrchestration={() => void goto('orchestration')}
               session={session}
               store={appearance}
               orchestration={orchestration}

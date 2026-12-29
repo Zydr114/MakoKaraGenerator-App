@@ -201,20 +201,21 @@ export class PictureSelection {
     this.choose([this.branchId ? { kind: 'branch', branchId: this.branchId } : PROJECT_TARGET]);
   }
 
-  box(ids: readonly string[], additive: boolean) {
-    const selected = normalizeLineSelection(this.session.linesOf(this.branchId), ids);
+  box(ids: readonly string[], additive: boolean, branchId = this.branchId) {
+    const selected = normalizeLineSelection(this.session.linesOf(branchId), ids);
     if (!selected.length) return;
     const previous = additive ? this.targets.filter(t => t.kind === 'line') : [];
-    const extra = selected.filter(id => !previous.some(t => t.branchId === this.branchId && t.lineId === id));
-    this.choose([...previous, ...extra.map(lineId => ({ kind: 'line', branchId: this.branchId, lineId } as const))],
-      previous.length && this.focus.kind === 'targets' ? this.focus.anchor : targetKey({ kind: 'line', branchId: this.branchId, lineId: selected[0]! }));
+    const extra = selected.filter(id => !previous.some(t => t.branchId === branchId && t.lineId === id));
+    this.choose([...previous, ...extra.map(lineId => ({ kind: 'line', branchId, lineId } as const))],
+      previous.length && this.focus.kind === 'targets' ? this.focus.anchor : targetKey({ kind: 'line', branchId, lineId: selected[0]! }));
   }
 
   pick(target: AppearanceTarget, options: Modifiers = { additive: false }) {
     if (!options.extend) return this.choose(pickTarget(this.targets, target, options.additive, Infinity));
-    const lines = this.session.linesOf(this.branchId);
+    const branchId = 'branchId' in target ? target.branchId : this.branchId;
+    const lines = this.session.linesOf(branchId);
     const siblings = target.kind === 'line' ? lines.map(lineTarget)
-      : target.kind === 'clip' ? this.orchestration.state.model?.programByBranch.get(this.branchId)?.clips?.map(c => clipTarget(this.branchId, c.id))
+      : target.kind === 'clip' ? this.orchestration.state.model?.programByBranch.get(branchId)?.clips?.map(c => clipTarget(branchId, c.id))
       : target.kind === 'token' ? lines.flatMap(l => l.tokens.map(k => tokenTarget(l, k.id))) : undefined;
     const anchor = this.focus.kind === 'targets' ? this.focus.anchor : undefined;
     this.choose(rangeTargets(siblings ?? [], anchor, target, Infinity), anchor);

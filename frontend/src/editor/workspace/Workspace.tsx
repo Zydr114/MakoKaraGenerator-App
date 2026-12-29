@@ -36,8 +36,6 @@ import {
 import '../theme/lyrics.css';
 import { estimateLineTimes, estimateResultText } from '../model/estimate-timing';
 import { applyWithUndo, undoAction } from '../session/undo-action';
-import { buildBranchTracks } from '../model/branch-tracks';
-import { followSpans } from '../model/line-tracks';
 import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
 import { branchScopeName } from '../model/branches';
 import { nudgedRange, rubyOf, segmentTarget, selectedSegment } from '../model/ruby-segments';
@@ -538,45 +536,6 @@ export function Workspace(props: {
     return scopes;
   }, [mode, mode === 'edit' ? selectedLine : paneSelectedLine, paneSelectedLine, selectedLineIndex, editTokenSelectionId, editTokens, marked, state.branchId, state.branches, state.lines.length, lyricIndex]);
 
-  // Timeline reference tracks (all other branches in Focus + Context layout).
-  const branches = state.branches;
-  const branchTracksCacheRef = useRef<{
-    branches: typeof branches;
-    primaryBranchId: string | undefined;
-    branchId: string;
-    deps: readonly (readonly EditorLine[] | undefined)[];
-    value: ReturnType<typeof buildBranchTracks>;
-  } | null>(null);
-  const branchTracks = useMemo(() => {
-    const others = (branches ?? []).filter((b) => b.id !== state.branchId);
-    const needsPrimary = others.some((b) => b.timingMode === 'followPrimary');
-    const deps: (readonly EditorLine[] | undefined)[] = others.map((b) => state.linesByBranch[b.id]);
-    if (needsPrimary && state.primaryBranchId) deps.push(state.linesByBranch[state.primaryBranchId]);
-    const prev = branchTracksCacheRef.current;
-    if (
-      prev &&
-      prev.branches === branches &&
-      prev.primaryBranchId === state.primaryBranchId &&
-      prev.branchId === state.branchId &&
-      prev.deps.length === deps.length &&
-      prev.deps.every((d, i) => d === deps[i])
-    ) {
-      return prev.value;
-    }
-    const value = buildBranchTracks({
-      branches,
-      primaryBranchId: state.primaryBranchId,
-      activeBranchId: state.branchId,
-      linesByBranch: state.linesByBranch,
-    });
-    branchTracksCacheRef.current = { branches, primaryBranchId: state.primaryBranchId, branchId: state.branchId, deps, value };
-    return value;
-  }, [branches, state.primaryBranchId, state.branchId, state.linesByBranch]);
-  const follows = useMemo(
-    () => followSpans(branches?.find((b) => b.id === state.branchId), state.lines, state.primaryBranchId ? (state.linesByBranch[state.primaryBranchId] ?? []) : []),
-    [branches, state.branchId, state.lines, state.primaryBranchId, state.linesByBranch],
-  );
-
   // Select first line & first content beat on initial load.
   useEffect(() => {
     if (!state.selection && state.lines[0]) {
@@ -997,55 +956,6 @@ export function Workspace(props: {
   }, [session, state.branchId, state.linesByBranch, splitting]);
 
   // Timeline callbacks.
-  const commitTokens = useCallback(
-    (edits: TokenTimeEdit[]) => {
-      const branchOf = (lineId: string) => session.state.lines.find((l) => l.id === lineId)?.branchId ?? session.state.branchId;
-      void session.command({
-        type: 'lyrics.setTokenTimes',
-        changes: edits.map((e) => ({
-          target: { branchId: branchOf(e.lineId), lineId: e.lineId, tokenId: e.tokenId },
-          startUs: toMicros(e.startUs),
-          endUs: toMicros(e.endUs),
-        })),
-      });
-    },
-    [session],
-  );
-
-  const commitLine = useCallback(
-    (lineId: string, startUs: number, endUs: number) => {
-      const line = session.state.lines.find((l) => l.id === lineId);
-      if (!line) return;
-      void session.command({ type: 'lyrics.setTimeRange', target: { branchId: line.branchId, lineId }, startUs: toMicros(startUs), endUs: toMicros(endUs) });
-    },
-    [session],
-  );
-
-  const shiftLine = useCallback(
-    (lineId: string, deltaUs: number) => {
-      if (deltaUs === 0) return;
-      const line = session.state.lines.find((l) => l.id === lineId);
-      if (!line) return;
-      void session.command({ type: 'lyrics.shiftLine', target: { branchId: line.branchId, lineId }, deltaUs: toMicros(deltaUs) });
-    },
-    [session],
-  );
-
-  const commitRuby = useCallback(
-    (edits: RubyTimeEdit[]) => {
-      const branchOf = (lineId: string) => session.state.lines.find((l) => l.id === lineId)?.branchId ?? session.state.branchId;
-      void session.command({
-        type: 'lyrics.setRubySegmentTimes',
-        changes: edits.map((e) => ({
-          target: { branchId: branchOf(e.lineId), lineId: e.lineId, tokenId: e.tokenId, rubyId: e.rubyId, segmentId: e.segmentId },
-          startUs: toMicros(e.startUs),
-          endUs: toMicros(e.endUs),
-        })),
-      });
-    },
-    [session],
-  );
-
   const commitBranchLine = useCallback(
     (branchId: string, lineId: string, startUs: number, endUs: number) =>
       void session.command({ type: 'lyrics.setTimeRange', target: { branchId, lineId }, startUs: toMicros(startUs), endUs: toMicros(endUs) }),
@@ -1086,21 +996,6 @@ export function Workspace(props: {
       void session.command({ type: 'lyrics.shiftLine', target: { branchId, lineId }, deltaUs: toMicros(deltaUs) });
     },
     [session],
-  );
-
-  const openBranch = useCallback(
-    (branchId: string) => requestSwitch(() => {
-      session.selectBranch(branchId);
-    }),
-    [requestSwitch, session],
-  );
-
-  const openBranchLine = useCallback(
-    (branchId: string, lineId: string) => requestSwitch(() => {
-      session.selectBranch(branchId);
-      session.select({ lineId });
-    }),
-    [requestSwitch, session],
   );
 
   const select = useCallback(
@@ -1193,8 +1088,10 @@ export function Workspace(props: {
   }, [handleClearLineTiming]);
   const handleStageClearLineTiming = useCallback((line: EditorLine) => void handleClearLineTiming(line, false), [handleClearLineTiming]);
   const handleTimelineSelect = useCallback(
-    (selection: Selection, { additive }: { additive: boolean }) => requestSwitch(() => {
-      if (additive) {
+    (selection: Selection, { additive }: { additive: boolean }, source: string) => requestSwitch(() => {
+      const changed = source !== session.state.branchId;
+      if (changed) session.selectBranch(source);
+      if (additive && !changed) {
         const curMarked = markedRef.current;
         const curSel = session.state.selection;
         const next = new Set(curMarked.size ? curMarked : curSel ? [curSel.lineId] : []);
@@ -1210,6 +1107,16 @@ export function Workspace(props: {
     }),
     [session, markLines, select, requestSwitch],
   );
+  const handleTimelineBox = useCallback((ids: string[], options: { additive: boolean }, source: string) => {
+    requestSwitch(() => {
+      const same = source === session.state.branchId;
+      if (!same) session.selectBranch(source);
+      const next = new Set(same && options.additive ? markedRef.current : []);
+      for (const id of ids) next.add(id);
+      if (ids[0]) session.select({ lineId: ids[0] });
+      markLines(next);
+    });
+  }, [session, requestSwitch, markLines]);
   const loopAvailable = !!selectedLine && isTimed(selectedLine);
   const transportNode = useMemo(
     () =>
@@ -1444,26 +1351,22 @@ export function Workspace(props: {
             <Timeline
               key={state.summary.audioAssetId}
               marked={marked.size ? marked : undefined}
-              performerMarkers={performerMarkers}
+              page="lyrics"
+              session={session}
+              orchestration={props.orchestration}
+              guardSwitch={requestSwitch}
+              selectionBranchId={state.branchId}
+              onOpenOrchestration={() => props.onOpen('orchestration')}
+              onSelectLines={handleTimelineBox}
               audio={audio}
-              lines={state.lines}
               selection={state.selection}
               frameRate={session.frameRate}
               onSelect={handleTimelineSelect}
               validateTimeDrag={validateTimeDrag}
-              onCommitTokens={commitTokens}
-              onCommitLine={commitLine}
-              {...(supportsShiftLine ? { onShiftLine: shiftLine, onShiftBranchLine: shiftBranchLine } : {})}
-              showRuby
-              {...(supportsRubySegmentTimes
-                ? { onCommitRuby: commitRuby, onCommitBranchRuby: commitBranchRuby }
-                : {})}
-              branchTracks={branchTracks}
-              followSpans={follows}
-              onCommitBranchLine={commitBranchLine}
-              onCommitBranchTokens={commitBranchTokens}
-              onOpenBranch={openBranch}
-              onOpenBranchLine={openBranchLine}
+              {...(supportsShiftLine ? { onShiftBranchLine: shiftBranchLine } : {})}
+              {...(supportsRubySegmentTimes ? { onCommitBranchRuby: commitBranchRuby } : {})}
+              {...(session.supportsCommand('lyrics.setTimeRange') ? { onCommitBranchLine: commitBranchLine } : {})}
+              {...(session.supportsCommand('lyrics.setTokenTimes') ? { onCommitBranchTokens: commitBranchTokens } : {})}
               liveBeatTarget={openBeat}
               leading={transportNode}
             />

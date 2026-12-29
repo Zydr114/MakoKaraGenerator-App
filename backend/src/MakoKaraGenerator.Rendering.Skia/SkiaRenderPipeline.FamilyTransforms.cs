@@ -133,9 +133,13 @@ public sealed partial class SkiaRenderPipeline
         if (lineOpacity == 0) return;
         DrawLeadIn(canvas, request, scene, capture, lineOpacity, byToken, byStyle, warpedFamilies, resources);
 
+        bool HasLocalPaint(TextUnitContent unit) => TokenStyleSupport.HasDrawableOverride(unit.StyleOverride)
+            || HasGlow(lineStyle) && (LocalGlowSource(unit.Resolution, line.Resolution, false) is not null
+                || LocalGlowSource(unit.Resolution, line.Resolution, true) is not null);
+
         bool partitioned = capture?.TokenId is not null || capture?.ExcludedTokens is { Count: > 0 }
             || byToken is not null || byStyle is not null || warpedFamilies is not null || HasTextPartitions(prepared, scene.BindingId!)
-            || inline is null && sample.TokensMatchLineText && line.Tokens.Any(static token => TokenStyleSupport.HasDrawableOverride(token.StyleOverride));
+            || inline is null && sample.TokensMatchLineText && line.Tokens.Any(HasLocalPaint);
         var partitions = partitioned ? GetDrawPartitions(line, shaped) : [];
         HashSet<int> excludedByCapture = [];
         HashSet<int> changedTokens = [];
@@ -157,7 +161,7 @@ public sealed partial class SkiaRenderPipeline
                     || element.ResolveSung().Glow != lineStyle.ResolveSung().Glow
                     || HasGlow(lineStyle) && element.Opacity != lineStyle.Opacity)))
                 throw new PreparedFrameException("UnsupportedGlyphPartition", "共享字簇不能独立应用元素外发光，不能将邻字纳入辉光蒙版。");
-            bool source = inline is null && TokenStyleSupport.HasDrawableOverride(line.Tokens[i].StyleOverride) && partitions[i].CanTransformIndependently;
+            bool source = inline is null && HasLocalPaint(line.Tokens[i]) && partitions[i].CanTransformIndependently;
             if (!effect && !source) continue;
             if (byToken?.ContainsKey(line.Tokens[i].Id) != true && byStyle?.ContainsKey(line.Tokens[i].Id) != true
                 && capture?.TokenId is null

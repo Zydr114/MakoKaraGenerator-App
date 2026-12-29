@@ -38,20 +38,39 @@ public sealed class InlineGlowOwnershipTests
         return project with { LyricPresentation = tree with { Nodes = [.. tree.Nodes, node] } };
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void 单元恒等变换不改变继承或片段独立声明的辉光(bool ownGlow)
+    private static ProjectSnapshot Lyrics(LyricStyleOverride? overlay)
     {
-        var snapshot = ProjectSnapshot.FromProject(Caption(ownGlow));
+        var line = LyricLine.Create("line", "HH", new(0, 2_000_000), TimingStatus.Edited, [
+            LyricToken.Create("a", "H", new(0, 1_000_000), TimingStatus.Edited),
+            LyricToken.Create("b", "H", new(1_000_000, 2_000_000), TimingStatus.Edited) with { StyleOverride = overlay },
+        ]);
+        return ProjectSnapshot.FromProject(Project.Create("歌词", new() { CanvasWidth = 640, CanvasHeight = 360,
+            OutputDurationUs = 2_000_000 }, LyricsDocument.Create([line]), styleOverride: Shared));
+    }
+
+    private static SceneFrame VerifyIdentity(ProjectSnapshot snapshot)
+    {
         using var renderer = new SkiaRenderPipeline();
         var scene = renderer.GetSceneFrame(snapshot, 500_000);
         var target = scene.TokenGeometries[1].WithRuby;
         byte[] Pixels(params TokenFamilyTransform[] transforms) => F.Pixels(snapshot,
             new(snapshot, scene.TimeUs, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition), scene, [.. transforms]), renderer);
         Assert.Equal(Pixels(), Pixels(new TokenFamilyTransform(target, Affine2.Identity)));
+        return scene;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 单元恒等变换不改变继承或片段独立声明的辉光(bool ownGlow)
+    {
+        var scene = VerifyIdentity(ProjectSnapshot.FromProject(Caption(ownGlow)));
         Assert.Equal(ownGlow, Assert.Single(scene.Lines).Content.Tokens[1].StyleOverride!.Glow.IsSet);
     }
+
+    [Fact]
+    public void 歌词显式写入与整行等值的辉光时变换前后保持归属()
+        => VerifyIdentity(Lyrics(new() { Glow = new GlowSpecOverride { Color = RgbaColor.White } }));
 
     [Fact]
     public async Task 混色片段在字簇退场首次写入变换时保持共享辉光()
@@ -73,12 +92,7 @@ public sealed class InlineGlowOwnershipTests
         using var renderer = new SkiaRenderPipeline();
         byte[] Glow(LyricStyleOverride? overlay)
         {
-            var line = LyricLine.Create("line", "HH", new(0, 2_000_000), TimingStatus.Edited, [
-                LyricToken.Create("a", "H", new(0, 1_000_000), TimingStatus.Edited),
-                LyricToken.Create("b", "H", new(1_000_000, 2_000_000), TimingStatus.Edited) with { StyleOverride = overlay },
-            ]);
-            var snapshot = ProjectSnapshot.FromProject(Project.Create("歌词", new() { CanvasWidth = 640, CanvasHeight = 360,
-                OutputDurationUs = 2_000_000 }, LyricsDocument.Create([line]), styleOverride: Shared));
+            var snapshot = Lyrics(overlay);
             var scene = renderer.GetSceneFrame(snapshot, 500_000);
             using var capture = renderer.CaptureSceneColorPart(RenderRequest.At(snapshot, scene.TimeUs),
                 new SceneCaptureTarget.Line(Assert.Single(scene.LineGeometries).Target), SceneColorPart.BaseGlow,

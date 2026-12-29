@@ -14,6 +14,20 @@ public sealed partial class SkiaRenderPipeline
     private readonly record struct GlowCutout(TextRun Run, StrokeLayers Outline);
     private readonly record struct GlowOwner(int? Token, string? Source);
 
+    // 部分覆写也可能只写某个分量。即便它与父级的当前数值相同，声明仍然决定光源归属。
+    private static string? LocalGlowSource(PresetStyleResolution? source, PresetStyleResolution? basis, bool sung)
+    {
+        if (source is null || basis is null || ReferenceEquals(source, basis)) return null;
+        var properties = sung && !source.Style.Sung.Glow.FollowsUnsung
+            ? LyricStylePropertyExtensions.SungGlowProperties : LyricStylePropertyExtensions.UnsungGlowProperties;
+        foreach (var property in properties)
+        {
+            var path = source.Sources[property];
+            if (path != basis.Sources[property]) return path;
+        }
+        return null;
+    }
+
     internal bool DisableGlowBoundsForTesting { get; set; }
 
     private void DrawGlowPass(SKCanvas canvas, RenderRequest request, SceneLineSample scene, ShapedLine shaped,
@@ -65,21 +79,9 @@ public sealed partial class SkiaRenderPipeline
             || !run.TransientGlows.IsDefaultOrEmpty && OutlineDiffers(run);
 
         // 替换辉光的单元独立发光。继承的行光由本行共享，局部光按声明来源聚合，
-        // 同一来源被变换或字簇分批切开时仍然只过滤一次。部分覆写也可能只写某个分量。
-        GlowOwner Owner(TextRun run, bool sung)
-        {
-            if (sung ? run.OwnSungGlow : run.OwnUnsungGlow) return new(run.Token, null);
-            if (run.Resolution is not { } source || scene.Content.Resolution is not { } basis
-                || ReferenceEquals(source, basis)) return default;
-            var properties = sung && !source.Style.Sung.Glow.FollowsUnsung
-                ? LyricStylePropertyExtensions.SungGlowProperties : LyricStylePropertyExtensions.UnsungGlowProperties;
-            foreach (var property in properties)
-            {
-                var path = source.Sources[property];
-                if (path != basis.Sources[property]) return new(null, path);
-            }
-            return default;
-        }
+        // 同一来源被变换或字簇分批切开时仍然只过滤一次。
+        GlowOwner Owner(TextRun run, bool sung) => (sung ? run.OwnSungGlow : run.OwnUnsungGlow)
+            ? new(run.Token, null) : new(null, LocalGlowSource(run.Resolution, scene.Content.Resolution, sung));
 
         void DrawState(bool sung)
         {

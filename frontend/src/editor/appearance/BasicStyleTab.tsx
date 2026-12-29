@@ -112,7 +112,7 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
 
 const COMMON_FIELDS: readonly Path[] = ['typography.fontFamilyName', 'typography.fontSizePx', 'sung.fill', 'unsung.fill'];
 
-/** 常用属性移到页签上方。颜色可原地展开成完整材质字段，保留混合值确认、来源、表达式与恢复继承。 */
+/** 画面页将常用属性放在外观页签顶部。颜色可原地展开成完整材质字段，保留混合值确认、来源、表达式与恢复继承。 */
 export function PictureStyleFields({ textBlock, store, performers, onOpenMaterial }: {
   textBlock: boolean;
   store: AppearanceStore;
@@ -382,7 +382,7 @@ function PropertyField({ path, styles, store, onOpenMaterial, scalePercent }: {
         return {
           ctl: (
             <div className="basic-material-pkg">
-              <button type="button" className="material-link" title={`在材质参数页签调节 ${material.exportId}`} onClick={onOpenMaterial}>
+              <button type="button" className="material-link" title={`调节 ${material.exportId} 的材质参数`} onClick={onOpenMaterial}>
                 <Icon name="texture" />
                 <span>{material.exportId}</span>
                 <Icon name="chevron_right" className="go" />

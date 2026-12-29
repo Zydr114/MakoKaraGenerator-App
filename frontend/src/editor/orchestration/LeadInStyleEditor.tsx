@@ -1,5 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import type { LeadInStyleSpec, SceneTextAppearance, StaticMaterial } from '../../protocol';
+import type { PictureTab } from '../picture/PictureInspectorTabs';
 import { CountdownAppearanceEditor } from '../appearance/CountdownAppearanceEditor';
 import {
   LEAD_IN_ANIMATION_OPTIONS,
@@ -31,12 +32,13 @@ type Appearance = SceneTextAppearance<StaticMaterial>;
 export type ReadLyricAppearance = (current: Appearance) => Promise<Appearance>;
 
 export function LeadInStyleEditor(props: {
+  tab?: PictureTab | undefined;
   style: Style;
   disabled: boolean;
   onChange: (style: Style) => void;
   readLyricAppearance: ReadLyricAppearance | undefined;
 }) {
-  const { style, onChange, readLyricAppearance } = props;
+  const { style, onChange, readLyricAppearance, tab } = props;
   const { placement, retention, shape, animation, appearance, effects } = style;
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string>();
@@ -68,7 +70,7 @@ export function LeadInStyleEditor(props: {
 
   return (
     <div className="lead-in-style">
-      <Group title="预设">
+      {(!tab || tab === 'basic') && <Group title="预设">
         <div className="lead-in-presets">
           {LEAD_IN_STYLE_PRESETS.map((preset) => (
             <Tooltip key={preset.id} label={preset.note}>
@@ -78,9 +80,9 @@ export function LeadInStyleEditor(props: {
             </Tooltip>
           ))}
         </div>
-      </Group>
+      </Group>}
 
-      <Group title="定位与留存">
+      {(!tab || tab === 'layout') && <Group title="定位与留存">
         <Select {...field} label="位置" value={placement.position} options={LEAD_IN_POSITION_OPTIONS} onChange={(position) => setPlacement({ position })} />
         <Select {...field} label="起唱后" value={retention} options={LEAD_IN_RETENTION_OPTIONS} onChange={(retention) => patch({ retention })} />
         <Select {...field} label="与歌词的间距" value={placement.gapMode} options={LEAD_IN_SIZE_OPTIONS} onChange={(gapMode) => setPlacement({ gapMode })} />
@@ -91,9 +93,9 @@ export function LeadInStyleEditor(props: {
           <NumberField {...field} label="水平偏移" suffix="px" value={placement.offsetXPx} min={-2000} max={2000} onCommit={(offsetXPx) => setPlacement({ offsetXPx })} />
           <NumberField {...field} label="垂直偏移" suffix="px" value={placement.offsetYPx} min={-2000} max={2000} onCommit={(offsetYPx) => setPlacement({ offsetYPx })} />
         </div>
-      </Group>
+      </Group>}
 
-      <Group title="图形与尺寸">
+      {(!tab || tab === 'basic') && <Group title="图形与尺寸">
         <Select {...field} label="图形" value={shape.kind} options={LEAD_IN_SHAPE_OPTIONS} onChange={(kind) => setShape({ kind })} />
         <div className="g2">
           <NumberField {...field} label="单元数量" value={shape.count} min={1} max={16} integer onCommit={(count) => setShape({ count })} />
@@ -139,9 +141,9 @@ export function LeadInStyleEditor(props: {
             <LeadInSvgEditor key={shape.svgXml} value={shape.svgXml ?? ''} disabled={disabled} onChange={(svgXml) => setShape({ svgXml })} />
           </>
         )}
-      </Group>
+      </Group>}
 
-      <Group title="倒计时动画">
+      {(!tab || tab === 'effect') && <Group title="倒计时动画">
         <Select {...field} label="动画模式" value={animation.mode} options={LEAD_IN_ANIMATION_OPTIONS} onChange={(mode) => setAnimation({ mode })} />
         <Select {...field} label="推进方向" value={animation.direction} options={LEAD_IN_DIRECTION_OPTIONS} onChange={(direction) => setAnimation({ direction })} />
         {flashes && (
@@ -172,9 +174,9 @@ export function LeadInStyleEditor(props: {
           </div>
           <Note>等待时间从前奏时长中扣除。负偏移让倒计时提前结束。</Note>
         </details>
-      </Group>
+      </Group>}
 
-      <Group title="外观与特效联动">
+      {(!tab || tab === 'effect') && <Group title="外观与特效联动">
         <Select {...field} label="外观模式" value={appearance.mode} options={LEAD_IN_APPEARANCE_OPTIONS} onChange={(mode) => {
           setSyncError(undefined);
           patch({ appearance: { mode } });
@@ -184,8 +186,8 @@ export function LeadInStyleEditor(props: {
         <Switch label="参与文字出入场与材质特效" checked={effects.participateInTextEffects} disabled={disabled} onChange={(participateInTextEffects) => patch({ effects: { participateInTextEffects } })} />
         <Switch label="联动唱字强调" checked={effects.syncSingingEmphasis} disabled={disabled} onChange={(syncSingingEmphasis) => patch({ effects: { syncSingingEmphasis } })} />
         <Note>默认关闭，避免单字退场特效在起唱前提前散开音量柱。</Note>
-      </Group>
-      {appearance.mode === 'Custom' && appearance.custom && (
+      </Group>}
+      {(!tab || tab === 'effect') && appearance.mode === 'Custom' && appearance.custom && (
         <CountdownAppearanceEditor
           appearance={appearance.custom}
           disabled={disabled}

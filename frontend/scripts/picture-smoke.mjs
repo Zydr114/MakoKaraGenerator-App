@@ -16,7 +16,8 @@ let page;
 const errors = [];
 const revision = "Number(document.querySelector('.status-bar')?.textContent.match(/修订 (\\d+)/)?.[1])";
 const selected = "document.querySelector('.picture-heading .as-line-name')?.textContent";
-const y = () => ui.value(page, 'Y 偏移', { scope: '.picture-heading' });
+const switchTab = label => ui.click(page, 'tab', label, { scope: '.picture-tabs' });
+const y = () => ui.value(page, 'Y 偏移', { scope: '.picture-layout' });
 const wait = (what, expression) => page.waitFor(expression, what, 20000);
 const current = () => page.eval(revision);
 const changed = (before, label) => wait(label, revision + ' === ' + (before + 1));
@@ -58,13 +59,17 @@ try {
   await ui.click(page, 'button', '定位本句');
   await wait('只选中第一句，可拖动', "!!document.querySelector('.canvas-overlay .overlay-line')");
   assert.equal(await page.eval(selected), '把晚风装进口袋');
+  assert.equal(await page.eval("document.querySelector('.picture-tabs [aria-selected=true]')?.textContent"), '编排');
   const initial = await current();
   await dragLine();
   await changed(initial, '拖动只写一次本句偏移');
-  await wait('偏移已读回', "document.querySelectorAll('.picture-heading input')[1]?.value < 0");
+  await wait('偏移已读回', "document.querySelectorAll('.picture-layout input')[1]?.value < 0");
   const dragged = await y();
   console.log('已拖动本句，Y 偏移为 ' + dragged + '%');
 
+  await switchTab('材质与效果');
+  await ui.click(page, 'button', '去外观选模板', { scope: '.picture-tabs' });
+  assert.equal(await page.eval("!!document.querySelector('.picture-layout')"), false);
   const cards = '.picture-template-quick .template-card';
   await wait('三个常用模板', `document.querySelectorAll('${cards}').length === 3`);
   for (const n of [2, 3, 1]) {
@@ -76,14 +81,21 @@ try {
   await wait('模板静帧', "!!document.querySelector('.picture .preview-panel img')");
   assert.equal(await current(), initial + 1);
   assert.equal(await page.eval("document.querySelectorAll('.picture .canvas-overlay').length"), 0);
-  await ui.fill(page, 'Y 偏移', '-4', { enter: true, scope: '.picture-heading' });
+  await switchTab('材质与效果');
+  await wait('材质与效果同页', "!!document.querySelector('.picture-parameters [aria-label=材质参数]') && !!document.querySelector('.picture-parameters [aria-label=效果参数]')");
+  await switchTab('编排');
+  assert.equal(await page.eval("!!document.querySelector('.picture .preview-panel img')"), true);
+  assert.equal(await ui.exists(page, 'button', '应用到 1 行'), false);
+  await ui.fill(page, 'Y 偏移', '-4', { enter: true, scope: '.picture-layout' });
   await changed(initial + 1, '候选中的位置修改');
-  await ui.wait(page, 'button', '应用到 1 行');
   assert.equal(await y(), '-4');
+  await ui.click(page, 'button', '返回外观', { partial: true, scope: '.picture-heading' });
+  await ui.wait(page, 'button', '应用到 1 行');
   assert.equal(await page.eval(selected), '把晚风装进口袋');
   await ui.click(page, 'button', '应用到 1 行');
   await changed(initial + 2, '应用模板');
   await wait('同一句显示已应用模板', "document.querySelector('.picture-template-summary')?.innerText.includes('经典整行')");
+  await switchTab('编排');
   assert.equal(await y(), '-4');
   await ui.click(page, 'button', '只播第 1 句');
   await wait('播放中隐藏命中框', "!document.querySelector('.canvas-overlay') && document.querySelector('.preview-title')?.innerText.includes('暂停第 1 句')");
@@ -103,15 +115,18 @@ try {
   for (const [index, expected] of ['-4', dragged, '0'].entries()) {
     await ui.click(page, 'button', '撤销', { scope: '.app-bar' });
     await changed(initial + 3 + index, '单独撤销模板或位置');
-    await wait('撤销后显示原偏移', "document.querySelectorAll('.picture-heading input')[1]?.value === " + JSON.stringify(expected));
+    await wait('撤销后显示原偏移', "document.querySelectorAll('.picture-layout input')[1]?.value === " + JSON.stringify(expected));
     assert.equal(await page.eval(selected), '把晚风装进口袋');
   }
+  await switchTab('外观');
   await wait('本层已无分配', "document.querySelector('.picture-template-summary')?.innerText.includes('未分配模板')");
   for (const [width, height] of [[1280, 720], [1024, 640]]) {
     await size(width, height);
     await wait('短窗画布可见', "document.querySelector('.preview-frame')?.getBoundingClientRect().height > 150");
     assert(await page.eval(`document.querySelector('.app-bar').scrollWidth <= innerWidth &&
       document.querySelector('.picture-inspector').getBoundingClientRect().bottom <= innerHeight &&
+      document.querySelector('.picture-tabs > .tab-list').scrollWidth <= document.querySelector('.picture-tabs').clientWidth &&
+      document.querySelector('.picture-tabs > [role=tabpanel]').clientHeight >= 100 &&
       document.querySelector('.status-bar').getBoundingClientRect().bottom <= innerHeight`));
   }
   assert.deepEqual(errors, []);

@@ -47,6 +47,7 @@ import {
   type OrchestrationModel,
 } from '../model/orchestration';
 import { applicationNames, type ApplicationIndex, applicationsOn, nodeScopeOf } from '../model/preset-applications';
+import { PictureInspectorTabs, type PictureTab } from '../picture/PictureInspectorTabs';
 import { Tabs } from '../ui/Tabs';
 import { MaterialParamsTab } from './MaterialParamsTab';
 import { EffectParamsTab } from './EffectParamsTab';
@@ -85,7 +86,7 @@ import '../theme/appearance.css';
 import '../theme/picture-inspector.css';
 
 const PRESETS_WARNING = '预览暂不支持模板分配，工程中有分配时预览会失败。';
-type InspectorTab = 'basic' | 'material' | 'effect' | 'layout';
+type InspectorTab = PictureTab | 'material';
 
 /** 在样式库中编辑副本（W7 设计 §2.7）：复制好之后跳到样式库，带上回来时要恢复的目标。 */
 export interface EditCopyRequest {
@@ -125,8 +126,8 @@ interface PictureAppearanceOptions {
   onTargets: (targets: readonly AppearanceTarget[], anchorKey?: string) => void;
   position: ReactNode;
   layout: ReactNode;
-  effectRequest?: number;
-  initialLayout?: boolean;
+  tab: PictureTab;
+  onTabChange: (tab: PictureTab) => void;
   enabled: boolean;
   showingTrial: boolean;
   onShowTrial: (show: boolean) => void;
@@ -141,8 +142,15 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
   const { session, store, audio, library } = props;
   const state = useObservable(session.state$);
   const view = useObservable(store.state$);
-  const [selectedTab, setTab] = useState<InspectorTab>(picture?.initialLayout ? 'layout' : 'basic');
-  const tab = selectedTab === 'layout' && !picture?.layout ? 'basic' : selectedTab;
+  const [appearanceTab, setAppearanceTab] = useState<InspectorTab>('basic');
+  // 不支持当前页签时临时显示外观，回到可编辑对象后恢复用户的选择。
+  const tab = !picture ? appearanceTab
+    : (picture.tab === 'layout' && !picture.layout) || (picture.tab === 'effect' && view.targets.length !== 1)
+      ? 'basic' : picture.tab;
+  const setTab = (next: InspectorTab) => {
+    if (picture) picture.onTabChange(next === 'material' ? 'effect' : next);
+    else setAppearanceTab(next);
+  };
   const enabled = picture?.enabled ?? true;
   const onTargets = picture?.onTargets ?? ((targets: readonly AppearanceTarget[], anchor?: string) => store.setTargets(targets, anchor));
   const [groupId, setGroupId] = useState('text');
@@ -160,7 +168,8 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
     select: id => {
       setGroupId(id);
       setTab('basic');
-      if (inspector.current) inspector.current.scrollTop = 0;
+      const scroller = picture ? inspector.current?.querySelector('.picture-appearance')?.parentElement : inspector.current;
+      if (scroller) scroller.scrollTop = 0;
     },
   };
   const libraries = useObservable(library.state$);
@@ -219,6 +228,7 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
   // 从样式库返回：原目标还在就恢复并打开选择器试看副本，不在了就请用户重新选择。
   const { returnTrial, onReturnTrialDone } = props;
   const restorePictureTargets = picture?.onTargets;
+  const selectPictureTab = picture?.onTabChange;
   const handledReturn = useRef<ReturnTrial | null>(null);
   useEffect(() => {
     if (!returnTrial || handledReturn.current === returnTrial) return;
@@ -235,9 +245,10 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
       return;
     }
     restorePictureTargets?.(targets);
+    selectPictureTab?.('basic');
     setPickInitial({ ...returnTrial, libraryId: 'personal' });
     setPicking(true);
-  }, [returnTrial, onReturnTrialDone, store, session, restorePictureTargets, model]);
+  }, [returnTrial, onReturnTrialDone, store, session, restorePictureTargets, selectPictureTab, model]);
   const stillOnTarget = () => !pickInitial || (pickInitial.projectSessionId === session.projectSessionId &&
     pickInitial.targets.length === store.state.targets.length &&
     pickInitial.targets.every((target, i) => targetKey(target) === targetKey(store.state.targets[i]!)));
@@ -333,7 +344,7 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
       view.styles.status !== 'error' && view.styles.status !== 'limited'
     ? withColors(<QuickStylePanel textBlock={kind === 'textBlock'} store={store} linked={panel} tab={tab} />) : null;
   const inspectorContent = enabled ? withColors(
-    <div ref={inspector} className={cls('appearance-inspector', picture && 'picture-inspector')}>
+    <div ref={inspector} className={picture ? 'picture-inspector appearance-insp' : 'appearance-inspector'}>
       <Inspector
         picture={picture}
         picker={picture && <PictureTemplatePicker {...picker} targetSignature={targetsSignature(view.targets)}
@@ -834,43 +845,28 @@ function Inspector(props: {
   const first = targets[0];
   const { tab, setTab, linked, picture } = props;
   const [showAssignments, setShowAssignments] = useState(false);
-  const panel = useRef<HTMLDivElement>(null);
-  const scrollDetails = () => {
-    const container = panel.current?.parentElement;
-    const heading = panel.current?.querySelector('.picture-heading');
-    const details = panel.current?.querySelector('.appearance-tabs');
-    if (container && heading && details) {
-      container.scrollTop += details.getBoundingClientRect().top - heading.getBoundingClientRect().bottom;
-    }
+  const materials = useRef<HTMLDivElement>(null);
+  const templates = useRef<HTMLDivElement>(null);
+  const openMaterial = () => {
+    if (picture && targets.length !== 1) return toast('请先选中单个对象，再调节材质参数。');
+    setTab('material');
+    if (picture) requestAnimationFrame(() => materials.current?.scrollIntoView?.({ block: 'start' }));
   };
-  useEffect(() => {
-    if (!picture?.initialLayout || tab !== 'layout') return;
-    const frame = requestAnimationFrame(scrollDetails);
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const effectRequest = picture?.effectRequest;
-  const previousRequest = useRef(effectRequest);
-  useEffect(() => {
-    if (!effectRequest || previousRequest.current === effectRequest) return;
-    previousRequest.current = effectRequest;
-    setTab('effect');
-    const frame = requestAnimationFrame(scrollDetails);
-    return () => cancelAnimationFrame(frame);
-  }, [effectRequest, setTab]);
+  const openTemplates = () => {
+    setTab('basic');
+    requestAnimationFrame(() => templates.current?.scrollIntoView?.({ block: 'start' }));
+  };
   const index = view.applications?.index;
   const direct = index ? applicationsOn(index, targets) : [];
   const node = first?.kind === 'node' && targets.length === 1 ? model?.byId.get(first.nodeId) : undefined;
   const head = inspectorHead(targets, state, model);
   const busy = !props.canApply || !!view.applying;
   const localCount = view.styles?.selection?.local.size ?? 0;
-  const hasLayout = !!picture?.layout;
-  const combined = !!picture;
   const tabOptions = useMemo(() => [
-    ...(hasLayout ? [{ value: 'layout' as const, label: '布局' }] : []),
-    { value: 'basic' as const, label: combined ? '样式' : '基础样式', ...(localCount > 0 ? { badge: localCount } : {}) },
-    { value: 'material' as const, label: combined ? '材质' : '材质参数' },
-    { value: 'effect' as const, label: combined ? '效果' : '效果参数' },
-  ], [localCount, hasLayout, combined]);
+    { value: 'basic' as const, label: '基础样式', ...(localCount > 0 ? { badge: localCount } : {}) },
+    { value: 'material' as const, label: '材质参数' },
+    { value: 'effect' as const, label: '效果参数' },
+  ], [localCount]);
 
   if (view.reselect) return (
     <div className="appearance-reselect" role="status">
@@ -930,37 +926,12 @@ function Inspector(props: {
   );
 
   const scope = <AppearanceScope head={head} state={state} audio={props.audio} targets={targets}
-    picture={!!picture} onPick={props.onPickSource} />;
-  const containerId = first?.kind === 'branch' && targets.length === 1 && model?.programByBranch.get(first.branchId)?.defaultContainerId;
-  const templateName = applicationNames(direct) ?? (!view.applications ? '无法读取分配'
-    : view.applications.status === 'error' ? '分配读取失败'
-    : !index ? '正在读取分配…' : first?.kind === 'project' ? '未分配模板' : '未分配模板 · 查看继承来源');
-  return (
-    <div ref={panel} className="insp appearance-insp">
-      {picture ? (
-        <div className="picture-heading">
-          {scope}
-          {containerId && model?.byId.has(containerId) && (
-            <Button variant="text" size="sm" icon="layers"
-              onPress={() => props.onPickSource({ kind: 'node', nodeId: containerId, includeDescendants: nodeScopeOf(index, containerId) ?? true })}>
-              选中默认容器
-            </Button>
-          )}
-          {picture.position}
-          <button type="button" className="picture-template-summary" aria-expanded={showAssignments}
-            title={templateName} onClick={() => {
-              if (panel.current?.parentElement) panel.current.parentElement.scrollTop = 0;
-              setShowAssignments(!showAssignments);
-            }}>
-            <Icon name="chevron_right" className="chev" />
-            <span>本层</span><strong>{templateName}</strong>
-            <span>{showAssignments ? '收起' : '管理'}</span>
-          </button>
-        </div>
-      ) : scope}
-      {picture && showAssignments && assignments}
-      {props.picker}
-      {picture && applied}
+    picture={!!picture} onPick={target => {
+      if (picture && first?.kind === 'token' && target.kind === 'line') setTab('layout');
+      props.onPickSource(target);
+    }} />;
+  const diagnostics = (
+    <>
       {targets.length === 1 && (first?.kind === 'line' || first?.kind === 'token') && view.styles?.status === 'ready'
         && (view.styles.resolved?.effectivePerformers?.length || view.styles.resolved?.hasExpressions) ? (
         <div className="appearance-performers" aria-label="有效演唱者">
@@ -978,27 +949,76 @@ function Inspector(props: {
           ))}</ul>
         </div>
       ))}
-      {!picture && assignments}
-      {picture && <PictureStyleFields store={props.store} performers={state.performers} textBlock={!!node?.textBlock}
-        onOpenMaterial={() => { setTab('material'); requestAnimationFrame(scrollDetails); }} />}
+    </>
+  );
+  const basic = <BasicStyleTab picture={!!picture} textBlock={!!node?.textBlock} client={props.store.client}
+    performers={state.performers} store={props.store} linked={linked} onOpenMaterial={openMaterial} />;
+  const material = <MaterialParamsTab textBlock={!!node?.textBlock} store={props.store} />;
+  const effect = <EffectParamsTab store={props.store} state={state} model={model}
+    onPickTemplate={picture ? openTemplates : undefined} />;
+
+  if (!picture) return (
+    <div className="insp appearance-insp">
+      {scope}
+      {diagnostics}
+      {assignments}
       <Tabs label="外观属性" value={tab} options={tabOptions} onChange={setTab} className="appearance-tabs">
-        {page => page === 'layout' ? picture?.layout : page === 'basic' ? (
-          <div className="appearance-tab-body">
-            <BasicStyleTab picture={!!picture} textBlock={!!node?.textBlock} client={props.store.client} performers={state.performers} store={props.store} linked={linked}
-              onOpenMaterial={() => setTab('material')} />
-            {!picture && details}
-          </div>
-        ) : page === 'material' ? (
-          <div className="appearance-tab-body">
-            <MaterialParamsTab textBlock={!!node?.textBlock} store={props.store} />
-          </div>
-        ) : (
-          <div className="appearance-tab-body">
-            <EffectParamsTab store={props.store} state={state} model={model} />
-          </div>
-        )}
+        {page => <div className="appearance-tab-body">
+          {page === 'basic' ? <>{basic}{details}</> : page === 'material' ? material : effect}
+        </div>}
       </Tabs>
     </div>
+  );
+
+  const containerId = first?.kind === 'branch' && targets.length === 1 && model?.programByBranch.get(first.branchId)?.defaultContainerId;
+  const templateName = applicationNames(direct) ?? (!view.applications ? '无法读取分配'
+    : view.applications.status === 'error' ? '分配读取失败'
+    : !index ? '正在读取分配…' : first?.kind === 'project' ? '未分配模板' : '未分配模板 · 查看继承来源');
+  const header = <div className="picture-heading">
+    {scope}
+    {containerId && model?.byId.has(containerId) && (
+      <Button variant="text" size="sm" icon="layers" onPress={() => {
+        setTab('layout');
+        props.onPickSource({ kind: 'node', nodeId: containerId, includeDescendants: nodeScopeOf(index, containerId) ?? true });
+      }}>选中默认容器</Button>
+    )}
+    {view.trial && tab !== 'basic' && (
+      <button type="button" className="picture-template-summary" onClick={openTemplates}>
+        <span>未应用</span><strong>{view.trial.templateName}</strong><span>返回外观</span>
+      </button>
+    )}
+  </div>;
+  return (
+    <PictureInspectorTabs value={tab === 'material' ? 'effect' : tab} onChange={setTab}
+      header={header} canArrange={!!picture.layout} canEditParams={targets.length === 1} keepAppearance>
+      {page => {
+        if (page === 'layout') return <div className="picture-layout">{picture.position}{picture.layout}</div>;
+        if (page === 'effect') return (
+          <div className="picture-parameters">
+            <Group title="效果参数">{effect}</Group>
+            <div ref={materials}><Group title="材质参数">{material}</Group></div>
+          </div>
+        );
+        // 选择器在页签隐藏时仍持有候选、输入映射与试看帧，切换对象才清理。
+        return (
+          <div className="insp picture-appearance">
+            <button type="button" className="picture-template-summary" aria-expanded={showAssignments}
+              title={templateName} onClick={() => setShowAssignments(!showAssignments)}>
+              <Icon name="chevron_right" className="chev" />
+              <span>本层</span><strong>{templateName}</strong>
+              <span>{showAssignments ? '收起' : '管理'}</span>
+            </button>
+            {showAssignments && assignments}
+            <div ref={templates}>{props.picker}</div>
+            {applied}
+            {diagnostics}
+            <PictureStyleFields store={props.store} performers={state.performers} textBlock={!!node?.textBlock}
+              onOpenMaterial={openMaterial} />
+            {basic}
+          </div>
+        );
+      }}
+    </PictureInspectorTabs>
   );
 }
 

@@ -13,6 +13,7 @@ import { Segmented } from '../ui/choices';
 import { useObjectUrl, useObservable } from '../ui/hooks';
 import { StatusBar } from '../workspace/StatusBar';
 import { useWorkSide, WorkLayout } from '../workspace/WorkLayout';
+import { PictureInspectorTabs, type PictureTab } from './PictureInspectorTabs';
 import type { PictureSelection } from './picture-selection';
 import { usePictureKeys } from './picture-keys';
 import '../theme/picture.css';
@@ -47,7 +48,7 @@ export function PicturePage(props: PicturePageProps) {
   const scene = useObservable(orchestration.state$);
   // 仅根据歌词页的明确跳转选择初始面板，后续点选不抢走正在用的视图。
   const [initialView] = useState(() => selection.openingView);
-  const [effectRequest, setEffectRequest] = useState(0);
+  const [tab, setTab] = useState<PictureTab>('layout');
   const [showTrial, setShowTrial] = useState(false);
   const [loop, setLoop] = useState(false);
   useLayoutEffect(() => selection.connect(), [selection]);
@@ -63,9 +64,9 @@ export function PicturePage(props: PicturePageProps) {
     : targets[0]?.kind === 'token' ? '请先回到本句调整布局。' : undefined;
   const orch = usePictureOrchestration({
     ...props, store: orchestration,
-    onOpenBlockAppearance: id => { selection.node(id); setEffectRequest(n => n + 1); },
+    onOpenBlockAppearance: id => { selection.node(id); setTab('effect'); },
   }, {
-    layoutRestriction, selectedClipIds, applications: view.applications?.index,
+    tab, layoutRestriction, selectedClipIds, applications: view.applications?.index,
     onSelectNode: id => selection.node(id),
     onSelectClips: ids => selection.choose(ids.map(id => clipTarget(scene.branchId, id))),
     onSelectBranch: branchId => selection.choose([{ kind: 'branch', branchId }]),
@@ -77,7 +78,7 @@ export function PicturePage(props: PicturePageProps) {
   const enabled = focus.kind === 'targets' && !view.reselect && view.targets === targets;
   const showingTrial = enabled && showTrial && !!view.trial;
   const style = usePictureAppearance(props, {
-    enabled, onTargets, effectRequest, initialLayout: initialView !== 'lyrics', showingTrial, onShowTrial: setShowTrial,
+    enabled, onTargets, tab, onTabChange: setTab, showingTrial, onShowTrial: setShowTrial,
     position: orch.position, layout: orch.layout,
   });
   const { lines, state } = orch;
@@ -95,7 +96,7 @@ export function PicturePage(props: PicturePageProps) {
   const replacement: PreviewReplacement | undefined = style.fillReplacement ?? (trial ? {
     title: `试看 · ${trial.templateName}`, imageUrl,
     placeholder: trial.error ?? '正在生成试看画面……',
-    hint: `${trial.targetText} · 尚未应用。可在右侧调整位置，切回当前画面后可拖动。`,
+    hint: `${trial.targetText} · 尚未应用。切回“当前”后可在画布上拖动。`,
   } : undefined);
 
   const marked = useMemo(() => {
@@ -131,7 +132,11 @@ export function PicturePage(props: PicturePageProps) {
 
   const inspector = focus.kind === 'reselect'
     ? <div className="picture-reselect" role="status">{focus.message}</div>
-    : focus.kind === 'targets' ? style.inspector : orch.layout;
+    : focus.kind === 'targets' ? style.inspector : (
+      <div className="picture-inspector">
+        <PictureInspectorTabs value={tab} onChange={setTab}>{() => orch.layout}</PictureInspectorTabs>
+      </div>
+    );
   return (
     <WorkLayout
       page="picture" className="picture" stage="center"

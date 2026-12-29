@@ -7,6 +7,7 @@ import type {
   OrchestrationProgram,
   ProjectCommandType,
 } from '../../protocol';
+import type { PictureTab } from '../picture/PictureInspectorTabs';
 import type { AudioController } from '../audio/audio-controller';
 import { LazyDialogBoundary, retryableLazy } from '../shell/LazyBoundary';
 import { compressNumbers } from '../model/appearance-targets';
@@ -117,6 +118,7 @@ export interface OrchestrationPageProps {
 }
 
 export interface PictureOrchestrationOptions extends AssignmentSelection {
+  tab: PictureTab;
   layoutRestriction?: string | undefined;
   onSelectNode: (id: string) => void;
   onSelectLeadInStyle: () => void;
@@ -454,6 +456,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   ) : null;
   const inspector = view.leadInStyleFocus && program ? (
     <ProgramLeadInInspector
+      tab={picture?.tab}
       key={program.branchId}
       program={program}
       branchName={branchName}
@@ -467,6 +470,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     />
   ) : selectedLeadIn && program ? (
     <LeadInInspector
+      tab={picture?.tab}
       key={selectedLeadIn.id}
       program={program}
       leadIn={selectedLeadIn}
@@ -544,7 +548,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
       onSelect={onSelectNode}
     />
   );
-  const layout = !picture || inspectorKind === 'leadIn' || inspectorKind === 'leadInStyle'
+  const layout = !picture
     ? <div className="orch-insp" key={inspectorKind}>{inspector}</div>
     : inspector;
   const dialogs = (

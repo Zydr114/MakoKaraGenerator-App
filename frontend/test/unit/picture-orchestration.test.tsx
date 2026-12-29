@@ -44,7 +44,7 @@ async function mount() {
   const session = Object.assign(fake.session, { linesOf: () => lines }) as unknown as EditorSession;
   const store = new OrchestrationStore(fake.client, session);
   const options: PictureOrchestrationOptions = {
-    selectedClipIds: [],
+    tab: 'layout', selectedClipIds: [],
     onSelectClips: vi.fn(), onSelectClipLines: vi.fn(), onSelectBranch: vi.fn(), onSelectNode: vi.fn(),
     onClearLines: vi.fn(), onSelectLeadInStyle: vi.fn(), onSelectLeadIn: vi.fn(),
     applications: indexApplications([{
@@ -66,7 +66,7 @@ async function mount() {
   cleanup.push(() => { act(() => root.unmount()); host.remove(); store.dispose(); fake.store.dispose(); });
   await act(async () => { root.render(<View />); });
   const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label || b.getAttribute('aria-label') === label)!;
-  return { host, options, store, button, get parts() { return parts; } };
+  return { host, options, store, button, render: () => act(async () => root.render(<View />)), get parts() { return parts; } };
 }
 
 describe('画面页复用编排', () => {
@@ -132,6 +132,18 @@ describe('画面页复用编排', () => {
     expect(page.host.querySelector('.clip-list')).toBeTruthy();
     expect(page.host.querySelector('.lead-in-inspector .ihead')?.textContent).toContain('默认前奏样式');
     expect(page.parts.canvasProps.leadIn).toBeUndefined();
+    const inspector = () => page.host.querySelector('.lead-in-inspector')!.textContent;
+    expect(inspector()).toContain('定位与留存');
+    expect(inspector()).not.toContain('倒计时动画');
+    page.options.tab = 'basic';
+    await page.render();
+    expect(inspector()).toContain('图形与尺寸');
+    expect(inspector()).not.toContain('定位与留存');
+    page.options.tab = 'effect';
+    await page.render();
+    expect(inspector()).toContain('倒计时动画');
+    expect(inspector()).toContain('外观与特效联动');
+    expect(inspector()).not.toContain('图形与尺寸');
   });
 
   it('多片段隐藏单片段动作，时间轨和循环合并成员句且不高亮间隔句', async () => {

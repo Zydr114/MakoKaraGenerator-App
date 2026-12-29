@@ -176,8 +176,9 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean; line
       return json(200, { ...receipt, changeSet: { ...receipt.changeSet, lineIds: [...lineIds] } });
     }
     project.revision++;
-    if (command.type === 'composition.useAudioDuration') {
-      return json(200, { ...commandBody(previous, project.revision, true), undoName: 'composition.duration',
+    if (command.type === 'composition.useAudioDuration' || command.type === 'composition.setMotionBlur') {
+      return json(200, { ...commandBody(previous, project.revision, true),
+        undoName: command.type === 'composition.useAudioDuration' ? 'composition.duration' : 'composition.motion-blur',
         changeSet: { ...emptyChangeSet, areas: ['composition', 'timeline', 'renderInputs'], requiresFullRefresh: true } });
     }
     if (project.historyItem && (command.type === 'history.undo' || command.type === 'history.redo')) {
@@ -639,7 +640,7 @@ describe('EditorSession', () => {
     expect(session.state.estimates?.targets.map(t => t.tokenId)).toEqual(['t4']);
   });
 
-  it('估算后修改时长、撤销或重做时长、修改布局均保留核对清单，未知历史和后续设置不能复活它', async () => {
+  it.each(['composition.duration', 'composition.motion-blur'])('估算后修改、撤销、重做 %s 与修改布局均保留核对清单，未知历史和后续设置不能复活它', async historyItem => {
     const fake = createFakeFetch();
     installFakeBackend(fake);
     const project = installFakeProject(fake, { editable: true });
@@ -650,8 +651,11 @@ describe('EditorSession', () => {
       changes: [{ target, startUs: micros(0), endUs: micros(1000) }] }, { estimatedByLength: true });
     await settle(session);
     const targets = session.state.estimates!.targets;
-    project.historyItem = 'composition.duration';
-    for (const command of [{ type: 'composition.useAudioDuration' }, { type: 'history.undo' }, { type: 'history.redo' },
+    project.historyItem = historyItem;
+    const edit: ProjectCommand = historyItem === 'composition.duration' ? { type: 'composition.useAudioDuration' } : {
+      type: 'composition.setMotionBlur', motionBlur: { enabled: true, shutterAngle: 90, sampleCount: 4, samplePattern: 'Uniform' },
+    };
+    for (const command of [edit, { type: 'history.undo' }, { type: 'history.redo' },
       { type: 'orchestration.setDefaultContainer', branchId: 'primary', containerId: 'c2' }] as const) {
       expect((await session.command(command))?.changed).toBe(true);
       await settle(session);

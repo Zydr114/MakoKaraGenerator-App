@@ -156,7 +156,9 @@ function outsideLyrics(changeSet: ProjectChangeSet): boolean {
 }
 
 // 撤销、重做画面设置时服务端只报告 project。只信任回执中刚移到对侧的已知设置历史项。
-const COMPOSITION_HISTORY = new Set(['composition.duration', 'composition.canvas', 'composition.frame-rate', 'composition.background']);
+const COMPOSITION_HISTORY = new Set([
+  'composition.duration', 'composition.canvas', 'composition.frame-rate', 'composition.background', 'composition.motion-blur',
+]);
 function preservesEstimates(type: ProjectCommand['type'], response: ProjectCommandResponse): boolean {
   const change = response.changeSet;
   if (change.lineIds.length || change.tokenIds.length) return false;

@@ -14,28 +14,28 @@
   --target-min: 24px;
 
   /* 圆角按用途分开，改变导航或按钮时不连带改变滑轨与色块。 */
-  --radius-button: 14px;
-  --radius-tab: 13px;
+  --radius-button: 9px;
+  --radius-tab: 10px;
   --radius-chip: 10px;
   --radius-status: 100px;
-  --radius-segment: 13px;
-  --radius-tree: 11px;
+  --radius-segment: 8px;
+  --radius-tree: 8px;
   --radius-track: 999px;
   --radius-panel: 18px;
   --radius-panel-inset: calc(var(--radius-panel) - 4px);
-  --radius-row: 11px;
-  --radius-field: 10px;
-  --radius-tag: 8px;
+  --radius-row: 9px;
+  --radius-field: 7px;
+  --radius-tag: 6px;
   --radius-dialog: 24px;
   --radius-dialog-inner: 16px;
   --radius-popover: 16px;
   --radius-tile: 13px;
-  --radius-switch: 99px;
+  --radius-switch: 7px;
   --radius-compact: 6px;
   --radius-chip-sm: 5px;
-  --radius-check: 6px;
+  --radius-check: 5px;
   --radius-key: 6px;
-  --radius-swatch: 7px;
+  --radius-swatch: 5px;
   --radius-mark: 5px;
   --radius-bar: 4px;
   --radius-line: 1px;
@@ -92,7 +92,14 @@
   --ease-enter: cubic-bezier(0.2, 0.85, 0.25, 1);
 
   /* 硬投影和轮廓分色，深色下仍能看清面板边缘。 */
+  --pop-ink: #241c4b;
   --pop-edge: #292052;
+  --pop-stripes: repeating-linear-gradient(120deg, transparent 0 5px, rgb(255 255 255 / 36%) 5px 8px);
+  --pop-star: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+  --pop-dots: radial-gradient(circle, var(--pop-dot) 1px, transparent 1.2px);
+  --pop-dot: color-mix(in srgb, var(--secondary) 17%, transparent);
+  --pop-key: inset 0 0 0 2px var(--pop-edge), 1px 2px var(--pop-shadow);
+  --pop-key-bright: inset 0 0 0 2px var(--pop-ink), 1px 2px var(--pop-shadow);
   --pop-shadow: #292052;
   --pop-lemon: #ffe347;
   --pop-berry: #ff63bc;

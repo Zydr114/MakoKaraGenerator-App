@@ -13,15 +13,13 @@
 }
 
 :root[data-skin='pop'] {
-  --pop-ink: #241c4b;
   --pop-label: 0 0 0 2px var(--pop-ink), 2px 3px var(--pop-shadow);
   --pop-card: 0 0 0 2px var(--pop-edge), 3px 4px 0 1px var(--pop-shadow);
-  --pop-dot: color-mix(in srgb, var(--secondary) 17%, transparent);
 
   /* 纸面网点只铺在工作台底层，不进入视频或时间轴。 */
   .app {
     background:
-      radial-gradient(circle, var(--pop-dot) 1px, transparent 1.2px) 0 0 / 12px 12px,
+      var(--pop-dots) 0 0 / 12px 12px,
       linear-gradient(112deg, var(--desk) 35%, color-mix(in srgb, var(--secondary-container) 56%, var(--desk)));
   }
   .app-bar, .status-bar { background: var(--desk); }
@@ -88,7 +86,7 @@
     margin-left: .36em;
     vertical-align: -.07em;
     background: var(--pop-berry);
-    clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+    clip-path: var(--pop-star);
     pointer-events: none;
   }
 
@@ -122,7 +120,7 @@
     border: 1px solid var(--pop-ink);
   }
   .transport .play .ic { filter: drop-shadow(1.5px 1.5px white); }
-  .transport .transport-key { border-radius: 50%; }
+  .transport .play { border-radius: 50%; }
   .transport-time-cur { color: var(--tertiary); }
   .transport-pitch-button[data-selected] {
     background: var(--pop-lemon);
@@ -141,27 +139,6 @@
     }
   }
   .btn:is(.ghost, .text):not(.danger, .on)[data-hovered] { color: var(--accent); }
-  .seg {
-    border-color: var(--pop-edge);
-    box-shadow: 0 0 0 1px var(--pop-edge), 1px 2px var(--pop-shadow);
-  }
-  .seg-btn + .seg-btn { border-color: var(--pop-edge); }
-  .seg-btn[data-selected], .tab-list.pill .tab[data-selected] {
-    background-color: var(--primary-container);
-    color: var(--on-primary-container);
-    font-weight: var(--fw-semibold);
-  }
-  .tab-list.line .tab[data-selected]::after { background: var(--tertiary); }
-  .switch-btn[data-selected]:not([data-focus-visible]) .track {
-    box-shadow: inset 0 0 0 1.5px var(--pop-edge);
-  }
-  .switch-btn[data-selected] .track::after {
-    background: var(--pop-lemon);
-    box-shadow: 0 0 0 1px var(--pop-ink);
-  }
-  .tf:not([data-invalid], [data-open]) .field:not(:focus-within, [data-focus-visible]) {
-    box-shadow: inset 0 0 0 1.5px var(--outline-variant);
-  }
   .skin-choice[data-selected]:not([data-focus-visible]) {
     box-shadow: inset 0 0 0 2px var(--secondary), 2px 2px var(--pop-shadow);
   }

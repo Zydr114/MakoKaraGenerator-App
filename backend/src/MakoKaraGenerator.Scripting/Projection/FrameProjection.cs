@@ -35,10 +35,10 @@ public static class FrameProjection
             {
                 if (program.BranchId.Value == line.Branch.Id) { programId = program.Id; break; }
             }
-            result.Add(new FrameLine(new(line.Frame.Line!.Id), new(line.Branch.Id), new(line.BindingId!),
+            result.Add(new FrameLine(new(line.Content.Id), new(line.Branch.Id), new(line.BindingId!),
                 new(line.SourceElementId), new(line.ExitReplica is { SourceNodePath.Length: >= 2 } exit ? exit.SourceNodePath[^2] : line.ParentId), programId,
                 line.DisplayClipId is { } clip ? new(clip) : null, line.CueId is { } cue ? new(cue) : null,
-                PhaseAt(line.Frame.Line, scene.TimeUs, line.DisplayPhase == SceneDisplayPhase.Preparation,
+                PhaseAt(line.Content, scene.TimeUs, line.DisplayPhase == SceneDisplayPhase.Preparation,
                     line.Presentation.SlotSequenceProfile?.RetentionPolicy == SlotRetentionPolicy.UntilSlotReplacement),
                 1d));
         }
@@ -46,10 +46,10 @@ public static class FrameProjection
     }
 
     // 换槽保留以演唱结束为界，行尾可能留有空白。场景和只读索引共用同一判定。
-    internal static DisplayPhase PhaseAt(LyricLine line, long timeUs, bool preparing, bool untilReplacement)
+    internal static DisplayPhase PhaseAt(TextLineContent line, long timeUs, bool preparing, bool untilReplacement)
     {
         if (preparing) return DisplayPhase.Preparing;
-        var range = untilReplacement ? LeadInTiming.Occupancy(line) : line.Time;
+        var range = untilReplacement && line.Lyric is { } lyric ? LeadInTiming.Occupancy(lyric) : line.Time;
         return timeUs >= range?.EndUs ? DisplayPhase.Retained : DisplayPhase.Performing;
     }
 
@@ -60,7 +60,7 @@ public static class FrameProjection
         List<FrameToken> tokens = [];
         foreach (SceneLineSample line in scene.Lines)
         {
-            var source = line.Frame.Line!;
+            var source = line.Content;
             BranchId branchId = new(line.Branch.Id); LineId lineId = new(source.Id);
             BindingId bindingId = new(line.BindingId!);
             if (line.LeadIn is { Style.Effects.ParticipateInTextEffects: true } leadIn)
@@ -85,18 +85,18 @@ public static class FrameProjection
             }
             // 演唱输入来自同一个 LyricSampler；Static／FollowPrimary 的绘制状态可能刻意清零。
             // 该视觉策略不能抹去源区间或将静态对象假装为未定时。
-            // 字幕已持有完整的无时间采样，展示时钟变化不会增加演唱数据。
-            LyricFrameSample performanceFrame = line.Caption is not null || line.ExitReplica is null
+            // 无演唱来源的行复用自身的文字单元采样。
+            LyricFrameSample performanceFrame = source.Lyric is not { } lyric || line.ExitReplica is null
                 && line.AnimationPolicy == LyricBranchAnimationPolicy.Karaoke
                 && line.Frame.TimeUs == scene.TimeUs
                 && (line.Frame.LineProgress > 0 || line.Frame.Tokens.Any(static t => t.Source != Rendering.ProgressSource.Unavailable))
                 ? line.Frame
-                : LyricSampler.SampleLine(source, scene.TimeUs);
+                : LyricSampler.SampleLine(lyric, scene.TimeUs);
             foreach (TokenSample sampled in performanceFrame.Tokens)
             {
                 var token = source.Tokens[sampled.Index];
                 TokenId tokenId = new(token.Id);
-                var performance = ContentProjection.TokenPerformance(token, sampled, scene.TimeUs, performanceFrame.TokensMatchLineText);
+                var performance = ContentProjection.TokenPerformance(token.Time, sampled, scene.TimeUs, performanceFrame.TokensMatchLineText);
                 tokens.Add(new() { TokenId = tokenId, BranchId = branchId, LineId = lineId, BindingId = bindingId,
                     OccurrenceId = performance.TimeRange is { } range
                         ? StableIdentities.Occurrence(branchId, lineId, tokenId, range) : null,

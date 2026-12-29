@@ -161,7 +161,7 @@ public sealed class ResolvedSourceSubscription
         if (_subscription is SourceSubscription.Branch branch) return line.BranchId == branch.Id;
         return _binding switch
         {
-            EffectBinding.Project => !_timeline.CaptionBranches.Contains(line.BranchId),
+            EffectBinding.Project => !_timeline.NodeOwners.ContainsKey(line.BranchId),
             EffectBinding.Branch selected => line.BranchId == selected.Id,
             EffectBinding.Lines => _boundLineSet!.Contains(line.Id),
             EffectBinding.Tokens => line.TokenIds.Any(_boundTokenSet!.Contains),
@@ -173,7 +173,7 @@ public sealed class ResolvedSourceSubscription
     }
     private bool ContainsBinding(FrameLine binding) => _binding switch
     {
-        EffectBinding.Project => !_timeline.CaptionBranches.Contains(binding.BranchId),
+        EffectBinding.Project => !_timeline.NodeOwners.ContainsKey(binding.BranchId),
         EffectBinding.Branch branch => binding.BranchId == branch.Id,
         EffectBinding.Lines => _boundLineSet!.Contains(binding.LineId),
         EffectBinding.Tokens => _timeline.Content.GetLine(binding.LineId).TokenIds.Any(_boundTokenSet!.Contains),
@@ -215,9 +215,10 @@ public sealed class ResolvedSourceSubscription
     {
         var scene = timeline.Scene;
         ImmutableHashSet<NodeId>.Builder result = ImmutableHashSet.CreateBuilder<NodeId>(); result.Add(selected.Id);
-        if (!selected.IncludeDescendants && !timeline.CaptionBranches.IsEmpty)
+        if (!selected.IncludeDescendants && !timeline.NodeOwners.IsEmpty)
             foreach (var node in scene.Nodes)
-                if (node.ParentId == selected.Id && node.LineId.HasValue && node.BranchId is { } id && timeline.CaptionBranches.Contains(id))
+                if (node.LineId.HasValue && node.BranchId is { } id
+                    && timeline.NodeOwners.TryGetValue(id, out var owner) && owner == selected.Id)
                     result.Add(node.Id);
         if (selected.IncludeDescendants)
             foreach (var node in scene.Nodes)

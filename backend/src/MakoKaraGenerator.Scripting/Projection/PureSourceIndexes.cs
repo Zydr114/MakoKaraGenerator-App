@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Scripting.V2;
@@ -43,7 +42,7 @@ public static class PureSourceIndexes
         private readonly ImmutableArray<SourcePresentationLoad> _openPresentations;
         private readonly IntervalTable<SourceCursorSegment> _cursors;
         private readonly ImmutableDictionary<CursorTrackId, IntervalTable<SourceCursorSegment>> _tracks;
-        private readonly ImmutableDictionary<(BranchId BranchId, LineId LineId), LyricLine> _sourceLines;
+        private readonly ImmutableDictionary<(BranchId BranchId, LineId LineId), TextLineContent> _sourceLines;
         private readonly Dictionary<long, CachedScene> _scenes = [];
         private CancellationToken _token;
         private int _cachedValues;
@@ -185,7 +184,7 @@ public static class PureSourceIndexes
                 if (path is null) throw new EffectOutputException("BaseCursorGeometryUnavailable", "基础播放头没有真实整形进度路径。");
                 double progress;
                 if (identity.TokenId is { } progressTokenId
-                    && _sourceLines.TryGetValue((identity.BranchId, identity.LineId), out LyricLine? sourceLine)
+                    && _sourceLines.TryGetValue((identity.BranchId, identity.LineId), out var content) && content.Lyric is { } sourceLine
                     && sourceLine.Tokens.FirstOrDefault(item => item.Id == progressTokenId.Value) is { } sourceToken)
                 {
                     progress = LyricSampler.ComputeTokenProgress(sourceLine, sourceToken, timeUs);

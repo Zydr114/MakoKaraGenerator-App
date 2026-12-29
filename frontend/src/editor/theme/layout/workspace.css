@@ -564,19 +564,23 @@ html[data-resizing='row'] * {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.picture .preview-title .preview-quality {
+  min-width: 112px;
+}
 
 /* 短窗把预览标题和工具并成一行。保留预览规格、重播、错误提示和重试入口。 */
 @media (max-height: 800px) {
   .picture .orch-canvas {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+    container: picture-canvas / inline-size;
+    grid-template-columns: minmax(0, 1fr) fit-content(38%);
     grid-template-rows: auto minmax(0, 1fr);
     padding: 0 8px 8px;
   }
   .picture .orch-canvas .canvasbar {
     height: 40px;
     padding-inline: 0;
-    margin-inline-end: 8px;
+    margin-inline-end: 4px;
   }
   .picture .orch-canvas .preview-panel {
     display: contents;
@@ -585,10 +589,24 @@ html[data-resizing='row'] * {
     margin: 0;
     gap: 4px;
   }
-  .picture .orch-canvas .preview-stage,
   .picture .orch-canvas .preview-panel > :not(.preview-title),
   .picture .orch-canvas .canvas-status {
     grid-column: 1 / -1;
+  }
+  .picture .orch-canvas .preview-panel > :is(.preview-error, [role="status"]),
+  .picture .orch-canvas .canvas-status {
+    max-height: 72px;
+    overflow: auto;
+  }
+  /* 桌面连续预览还要留出规格选择与单句播放。收紧文字按钮，保留纯图标按钮。 */
+  @container picture-canvas (max-width: 720px) {
+    .picture .orch-canvas :is(.canvasbar, .preview-title) {
+      --button-padding-sm: 5px;
+      gap: 2px;
+    }
+    .picture .orch-canvas .canvasbar .seg.sm .seg-btn { padding-inline: 4px; }
+    .picture .orch-canvas .canvas-hint { margin-inline-start: 0; }
+    .picture .orch-canvas :is(.canvasbar, .preview-title) .btn:not(.icon) .ic { display: none; }
   }
 }
 

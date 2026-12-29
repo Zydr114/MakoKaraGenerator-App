@@ -43,9 +43,9 @@
 ---
 
 > [!WARNING]
-> **0.x 版本的工程兼容性**
+> **从 0.126.0 升级前，请保留旧版程序并备份数据**
 >
-> 为减少兼容维护和迁移开发工作，0.x 阶段只支持当前工程格式。**本分支使用 Schema 42，无法打开或自动迁移 Schema 41 及更早版本的 `.mkgproj` 工程。** 升级前请备份工程、模板和素材，并保留能打开旧工程的程序版本。
+> 只支持 Schema 42。**0.126.0 的工程（Schema 38）和其他 Schema 41 及更早的工程无法打开或自动迁移。** 旧个人模板库不能直接复用，效果包只接受 SDK 2.10.x。新版把数据放在程序旁，最近工程和个人库可能为空。请先查看[旧数据位置、备份和清理方法](#便携版数据与升级)。
 
 **MakoKara Generator** 是一款专为音乐视频（MV）、翻唱投稿、歌回字幕与卡拉 OK 歌词动画打造的一体化创作与渲染工具。你可以在同一个 `.mkgproj` 工程里完成**音频与多格式歌词导入**、**微秒级逐字 / Ruby 注音打轴**、**多槽位卡拉 OK 画面编排**、**双态分层样式与 `.mkfx` 可编程 GPU 特效制作**，直至**硬件加速实时预览**与 **MP4 / ProRes 4444 透明背景视频直出**，告别在多个打轴软件、字幕工具与后期软件之间反复折腾。
 
@@ -74,10 +74,10 @@
 
 | 阶段 | 核心能力 | 对应文档 |
 | --- | --- | --- |
-| **1. 工程与导入** | 单文件 `.mkgproj` ZIP 归档工程（兼容旧目录格式）、首页最近工程与备份恢复；支持 ASS / TTML（兼容 AMLL）/ **春日向注音（Kasuga）** / **NicoKaraMaker 3（`.kra`）** / **增强 LRC（方括号边界）** / ELRC / LRC / SRT / VTT / UltraStar 即时预检，以及新版双栏 **导入报告**（指标摘要 + 诊断明细 + 源文件对照） | [新建工程与素材导入](https://mako.talium.site/getting-started/first-project/) |
+| **1. 工程与导入** | 单文件 `.mkgproj` ZIP 归档工程（也支持同一 Schema 的目录工程）、首页最近工程与备份恢复；支持 ASS / TTML（兼容 AMLL）/ **春日向注音（Kasuga）** / **NicoKaraMaker 3（`.kra`）** / **增强 LRC（方括号边界）** / ELRC / LRC / SRT / VTT / UltraStar 即时预检，以及新版双栏 **导入报告**（指标摘要 + 诊断明细 + 源文件对照） | [新建工程与素材导入](https://mako.talium.site/getting-started/first-project/) |
 | **2. 逐字打轴** | **覆盖式声学时间轴舞台**（Peak/RMS 双层波形、Mel 频谱、瞬态 Onset、`F0` 人声音高轮廓、全曲 `Minimap`，离线分析上限扩至 **900 秒 / 15 分钟**）与**可折叠展开的多分支参考轨**；`J`/`K` 轮指连打与整拍撤回自动回听、硬件时钟**按键延迟校准**、可选本地**打轴按键音**、独立 **`保调`** 开关、字素级无损 Diff 全文快编、**演唱者管理与批量分色**（常驻工具条、跨行拖选、选区感知右键菜单），以及**统一「切分与注音」浮层**（`NAIST-jdic` + Unihan + `CMUdict` 英文音节切分 + 语言识别覆盖） | [歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/) |
 | **3. 画面编排** | 层级化场景结构树、经典卡拉 OK 双行轮换、片段（Clip）分轨上下文保持、Schema v36 引入的行首内联前奏模块（默认音量柱，支持 9 种图形、6 种动画模式及文字特效联动） | [画面编排系统](https://mako.talium.site/orchestration/concepts/) |
-| **4. 样式、特效与市场** | 未唱 / 已唱双态、**OKLCH 感知色空间渐变**（含色相路径）、**两态最多 4 层独立渐变 / 包材质描边**、硬边/渐变阴影与静态外辉光、五层模板继承（`.mktpl`）与[取色器、色板和成片吸管](docs/color-picker.md)；**外观页右栏三分页**（`基础样式` / `材质参数` / `效果参数`）与就地稀疏样式/配方覆写；**Mako Style Expression（MSE）样式表达式**（按演唱者情境实时求值 + 专用 `.fx` 编辑器弹窗）；C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx` / **SDK v2.1** 线性预乘 `RGBA16F` 合成、临时辉光/阴影、加权图像图、演唱者分色与多层描边材质槽位 API）、工坊 **5 秒日文注音与模拟演唱者试样、桌面端 60fps GPU/SHM 热切换实时流**、草稿 **300 帧工坊体检**，以及顶栏独立 **MKFX 效果市场**（发现 / 浏览 / 收藏与多维筛选）与 `makokara://` 一键安装 | [样式继承](https://mako.talium.site/styling/inheritance/) · [在线市场](https://mkfx.talium.site/) · [`.mkfx` 开发](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) |
+| **4. 样式、特效与市场** | 未唱 / 已唱双态、**OKLCH 感知色空间渐变**（含色相路径）、**两态最多 4 层独立渐变 / 包材质描边**、硬边/渐变阴影与静态外辉光、五层模板继承（`.mktpl`）与[取色器、色板和成片吸管](docs/color-picker.md)；**外观页右栏三分页**（`基础样式` / `材质参数` / `效果参数`）与就地稀疏样式/配方覆写；**Mako Style Expression（MSE）样式表达式**（按演唱者情境实时求值 + 专用 `.fx` 编辑器弹窗）；C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx` / **SDK 2.10** 线性预乘 `RGBA16F` 合成、临时辉光/阴影、加权图像图、演唱者分色与多层描边材质槽位 API）、工坊 **5 秒日文注音与模拟演唱者试样、桌面端 60fps GPU/SHM 热切换实时流**、草稿 **300 帧工坊体检**，以及顶栏独立 **MKFX 效果市场**（发现 / 浏览 / 收藏与多维筛选）与 `makokara://` 一键安装 | [样式继承](https://mako.talium.site/styling/inheritance/) · [在线市场](https://mkfx.talium.site/) · [`.mkfx` 开发](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) |
 | **5. 预览与导出** | Skia + Vulkan GPU 低延迟实时预览（默认 `720p · 24 fps`，最高支持 `1080p · 120 fps` / `1440p · 60 fps`）；多通道并行渲染、硬件编码（NVENC / VAAPI / QSV / AMF）直出 **MP4（H.264）** 或透明通道 **MOV（ProRes 4444）**，内置 **MDX-Net 两阶段人声分离与多音轨升降调矩阵导出**（支持单文件多音轨与桌面端渲染 1 次输出多个视频到目录） | [视频导出与透明通道指南](https://mako.talium.site/reference/video-export/) |
 
 ---
@@ -86,7 +86,7 @@
 
 ### 1. 工程管理与智能导入预检
 
-- **单文件归档工程与焕新首页**：新工程默认保存为单文件 `.mkgproj`（ZIP 归档容器，完整向后兼容既有 `.mkgproj` 目录工程），新建即选定保存位置；桌面端原生集成系统文件对话框、文件拖入打开、在资源管理器中定位文件夹，以及基于 Schema 版本的兼容提示与备份恢复。
+- **单文件归档工程与焕新首页**：新工程默认保存为单文件 `.mkgproj`（ZIP 归档容器，同一 Schema 也可打开目录工程），新建即选定保存位置；桌面端原生集成系统文件对话框、文件拖入打开、在资源管理器中定位文件夹，以及基于 Schema 版本的兼容提示与备份恢复。
 - **新建向导即时预检与新版双栏「导入报告」**：选入音频与歌词后，右侧面板立即完成解码并展示音频波形、时长与声道信息，同时自动识别歌词编码、格式与逐字时间标记并预览解析结果。导入后可查看重新设计的**导入报告**：顶部展示 4 项关键指标卡（识别格式、歌词行数、逐字计时、文件编码），下方采用双栏对照布局——左栏支持按严重程度筛选 **`诊断明细`**，右栏提供带粘性行号与自动换行的 **`源文件对照`**，点击任意问题即可精准跳转并高亮对应源码行。
 - **主流格式双向互通**（详见文档：[TTML 格式与跨工具互通](https://mako.talium.site/lyrics/ttml-and-formats/)）：
   - **歌词导入**：支持 **ASS / SSA**（含卡拉 OK `\k` / `\kf` / `\ko` 逐字时间与 MakoLrcStudio 打轴注释）、**TTML / XML**（完整兼容 TTML2 `media` 与 Apple Music / AMLL 逐字及 Ruby 结构）、**NicoKaraMaker 3**（`.kra` / `.lrc` / `.txt` 逐字时间与 `@Ruby`）、**春日向注音（Kasuga）**（`.txt` / `.lrc` 单注音 `{正文|[mm:ss:cc]读音}`）、**增强 LRC（`.elrc` / `.lrc`）** 与 **增强 LRC（方括号逐字时间）**、**普通 LRC**、**SRT**、**WebVTT**、**UltraStar** 与**纯文本**。
@@ -195,7 +195,7 @@
 
 #### 可编程 GPU 模板特效引擎（`.mkfx` / SDK v2）
 
-当前开发版仅接收包格式 3、SDK `2.10.x` 的效果包。打开含旧包的工程或模板前，请先备份并阅读[迁移步骤](docs/style-reference/README.md#migration)。
+本版仅接收包格式 3、SDK `2.10.x` 的效果包。打开含旧包的工程或模板前，请先备份并阅读[迁移步骤](docs/style-reference/README.md#migration)。
 
 **MakoKara Generator** 内置确定性、纯函数求值的可编程特效渲染管线，支持在同一 `.mkfx` 效果包中自由组合：
 - **纯 JSON + SkSL 材质与声明式图像图（ImageGraph）**：无需编写一行 C#，即可直接实现折射玻璃、磨砂、半调网点、全息棱镜等 GPU 着色器质感；
@@ -310,9 +310,20 @@ Windows 版默认在 `MakoKaraGenerator.exe` 旁、Linux 版在外层 AppImage �
 
 **升级或搬家**时，先退出程序，备份并保留整个 `MakoKaraGenerator.Data`。在原目录更新程序即可复用数据，换目录时将数据文件夹一同带走。另存到其他位置的工程需要单独备份。不要用新旧版本同时编辑同一工程。
 
-**从旧版升级**时，新版不会自动读取、搬移或删除 Windows 的 `%LOCALAPPDATA%\makokara-generator` 或 Linux 的 `${XDG_DATA_HOME:-~/.local/share}/makokara-generator`。请手动打开兼容的 `.mkgproj` 工程。旧版有未保存的会话时，请先用旧版恢复并保存。含旧 SDK 效果包的工程和模板请先按[迁移步骤](docs/style-reference/README.md#migration)处理，避免将旧库索引直接覆盖到新目录。
+### 从 0.126.0 升级时，旧数据在哪里？
 
-Windows 若已显式设置绝对路径 `MAKO_RUNTIME_HOME`，仍优先使用 `%MAKO_RUNTIME_HOME%\makokara-generator`。源码启动默认使用仓库的 `.local/`，浏览器模式的网页数据仍由浏览器管理。系统协议注册信息由操作系统管理。
+桌面版不会自动搬移或清理旧目录。可把下表的路径粘贴到文件管理器的地址栏。
+
+| 平台 | 旧数据目录 |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\makokara-generator`，通常在 `%USERPROFILE%\AppData\Local\makokara-generator` |
+| Linux | `~/.local/share/makokara-generator`。若设置了绝对路径 `XDG_DATA_HOME`，请查看 `$XDG_DATA_HOME/makokara-generator` |
+
+1. 用[旧版程序](https://github.com/Zydr114/MakoKaraGenerator-App/releases/tag/v0.126.0)恢复并保存未完成的会话。检查旧目录里的 `profile/projects/`、系统「文档」和自选保存位置。把工程、素材、模板和需要保留的旧数据备份到旧目录之外。
+2. 需要沿用歌词时，可在旧版导出「TTML（整个工程）」，在新版新建工程后导入，并核对歌词、注音和时间。画面编排、模板与特效需要重新设置。旧模板库 `profile/state/libraries/templates-v11/` 和组件库 `profile/state/script-configurations-v2/` 不能直接复制到新库。请从市场重新安装兼容包，或按[作者迁移步骤](docs/style-reference/README.md#migration)更新自制包。
+3. 退出新旧程序，确认备份可用、无需回退且新版没有使用旧目录后，**建议直接手动删除上表中的旧 `makokara-generator` 文件夹**，释放缓存和模型占用。请保留父目录和新版 `MakoKaraGenerator.Data`。如果路径共用、互相包含或无法确定，保留原目录。
+
+**Windows 自定义路径例外**。设置过 `MAKO_RUNTIME_HOME` 时，新旧版都可能使用 `%MAKO_RUNTIME_HOME%\makokara-generator`，请勿删除共用目录。源码启动默认使用仓库的 `.local/`，浏览器模式的网页数据仍由浏览器管理。
 
 ## 从源码构建与运行
 

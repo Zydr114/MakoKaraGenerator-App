@@ -14,6 +14,7 @@ import { Tag } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { AppearanceParameterFields, useParameterRead } from './AppearanceParameterFields';
 import { effectForkBlock, inheritedEffectApplications, recipeEffectiveSchema, recipeState, recipeUnavailable } from './appearance-parameters';
+import { useAppearancePick } from './picture-actions';
 import type { AppearanceStore } from './appearance-store';
 
 const scopes = { project: '工程默认', branch: '本条歌词轨', node: '本编排对象', clip: '本片段', line: '本句', token: '本字词' };
@@ -26,6 +27,7 @@ function reveal(element: HTMLElement | null) {
 export function EffectParamsTab({ store, state, model }: {
   store: AppearanceStore; state: EditorState; model: OrchestrationModel | undefined;
 }) {
+  const pick = useAppearancePick(store);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [fork, setFork] = useState<{ templateId: string; revision: Revision }>();
   const [origin, setOrigin] = useState<AppearanceTarget>();
@@ -47,7 +49,7 @@ export function EffectParamsTab({ store, state, model }: {
 
   function navigate(next: AppearanceTarget) {
     navigation.current = targetKey(next);
-    store.setTargets([next]);
+    pick(next);
   }
 
   function targetName(item: AppearanceTarget) {

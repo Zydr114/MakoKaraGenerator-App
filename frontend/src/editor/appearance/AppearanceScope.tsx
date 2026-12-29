@@ -10,6 +10,7 @@ import { useObservable } from '../ui/hooks';
 import { InspectorHead } from '../workspace/panel';
 
 interface ScopeProps {
+  picture?: boolean;
   head: { crumbs: string[]; title: string; kind?: string };
   state: EditorState;
   targets: readonly AppearanceTarget[];
@@ -43,7 +44,7 @@ export function LocateSelectedLines({ targets, state, audio, onLocate }: Pick<Sc
 }
 
 /** 左侧树保留完整层级。这里仅展示同一来源中已经选过的行和它的文本单元。 */
-export function AppearanceScope({ state, head, targets, audio, onPick }: ScopeProps) {
+export function AppearanceScope({ state, head, targets, audio, onPick, picture }: ScopeProps) {
   const first = targets.length === 1 ? targets[0] : undefined;
   const tokens = useRef<HTMLDivElement>(null);
   const key = first && targetKey(first);
@@ -79,8 +80,8 @@ export function AppearanceScope({ state, head, targets, audio, onPick }: ScopePr
         </Button>
         <Icon name="chevron_right" />
         <Button size="sm" variant={first.kind === 'line' ? 'tonal' : 'text'} aria-pressed={first.kind === 'line'}
-          aria-label={`调整第 ${index + 1} 句「${line.text}」`} onPress={() => onPick(lineTarget(line))}>
-          第 {index + 1} 句
+          aria-label={picture && token ? '回到本句调整位置' : `调整第 ${index + 1} 句「${line.text}」`} onPress={() => onPick(lineTarget(line))}>
+          {picture && token ? '回到本句调整位置' : `第 ${index + 1} 句`}
         </Button>
         {canLocate && <Button aria-label={token ? `在预览中定位「${token.text}」` : `在预览中定位第 ${index + 1} 句`}
           icon="my_location" size="sm" variant="text" onPress={() => {

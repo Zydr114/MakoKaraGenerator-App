@@ -12,6 +12,7 @@ import { isImeKey } from '../ui/is-editing';
 import { ColorPickerPopover, TextField } from '../ui/fields';
 import type { AppearanceStore, SelectionStyleState } from './appearance-store';
 import { propertyValue } from './appearance-style';
+import { PictureActions, useAppearancePick } from './picture-actions';
 import { FillPreview, useTrialFrame, type FillPath } from './fill-preview';
 
 /** 只滚动检查器，给顶端固定的范围留出空间。离开页面或换了目标就不追焦。 */
@@ -20,7 +21,7 @@ function revealField(field: HTMLElement | null, focus: HTMLElement | null) {
   if (!field || !field.isConnected || !panel) return;
   focus?.focus({ preventScroll: true });
   const bounds = panel.getBoundingClientRect();
-  const head = panel.querySelector('.ihead')?.getBoundingClientRect();
+  const head = panel.querySelector('.picture-heading, .ihead')?.getBoundingClientRect();
   const top = Math.max(head?.bottom ?? 0, bounds.top) + 8;
   const bottom = bounds.bottom - 8;
   const box = field.getBoundingClientRect();
@@ -130,6 +131,7 @@ function ColorTrial({ store, styles, path, color, close }: {
 type WordFills = Awaited<ReturnType<AppearanceStore['lineWordFills']>>;
 
 function IndependentWords({ store, styles }: { store: AppearanceStore; styles: SelectionStyleState }) {
+  const pick = useAppearancePick(store);
   const [result, setResult] = useState<WordFills>();
   const [all, setAll] = useState(false);
   useEffect(() => {
@@ -164,7 +166,7 @@ function IndependentWords({ store, styles }: { store: AppearanceStore; styles: S
     const restore = resetLabel(store, target, 'sung.fill');
     return [<div key={tokenId} className="word-paint">
       <button className="origin-link" type="button" aria-label={`定位「${label}」，第 ${index + 1} 个文本单元`}
-        onClick={() => { if (store.hasFreshStyles(styles)) store.setTargets([target]); }}>「{label}」</button>
+        onClick={() => { if (store.hasFreshStyles(styles)) pick(target); }}>「{label}」</button>
       <span title={sourceText(parsed, ctx)}>{reason}{dynamic ? ` · ${materialText(definition).replace(/^fx$/, 'MSE 表达式')}` : ''}</span>
       <i style={{ background: materialCss(paint) }} /> {paintLabel(paint)}
       {direct && <Button size="sm" variant="text" isDisabled={!store.canRestoreStyles}
@@ -182,6 +184,8 @@ function IndependentWords({ store, styles }: { store: AppearanceStore; styles: S
 }
 
 export function PropertyOrigin({ store, styles, path }: { store: AppearanceStore; styles: SelectionStyleState; path: StylePropertyPath }) {
+  const pick = useAppearancePick(store);
+  const picture = useContext(PictureActions);
   const [trial, setTrial] = useState(false);
   const active = useContext(FillPreview)?.active;
   if (store.state.targets.length !== 1 || !store.hasFreshStyles(styles) || !styles.resolved) return null;
@@ -189,7 +193,7 @@ export function PropertyOrigin({ store, styles, path }: { store: AppearanceStore
   const origin = originInfo(store, styles, path);
   const source = origin.parent
     ? <button type="button" className="origin-link" title={origin.details}
-        onClick={() => { if (store.hasFreshStyles(styles)) store.setTargets([origin.parent!]); }}>{origin.label}</button>
+        onClick={() => { if (store.hasFreshStyles(styles)) pick(origin.parent!); }}>{origin.label}</button>
     : <span title={origin.details}>{origin.label}</span>;
   if (path !== 'sung.fill' && path !== 'unsung.fill') return <div className="property-origin simple">{source}</div>;
   const local = styles.selection!.local.has(path);
@@ -211,7 +215,7 @@ export function PropertyOrigin({ store, styles, path }: { store: AppearanceStore
       ? <ColorTrial store={store} styles={styles} path={path} color={definition.color} close={() => setTrial(false)} />
       : <div className="origin-actions">
           {definition.kind === 'solid' && <Button size="sm" variant="tonal" isDisabled={!store.canPatchStyles || !!active}
-            onPress={() => setTrial(true)}>试调{subject}</Button>}
+            onPress={() => { picture?.beginFill(); setTrial(true); }}>试调{subject}</Button>}
           {local ? <Button size="sm" variant="text" isDisabled={!store.canRestoreStyles}
             onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreStyles([path], `已移除本层${subject}设置`); }}>{restore}</Button>
             : definition.kind === 'solid' && <Button size="sm" variant="text" isDisabled={!store.canPatchStyles}

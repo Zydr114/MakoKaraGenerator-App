@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import type { LyricBranchSummary } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
@@ -14,10 +14,12 @@ import {
   pickTarget,
   PROJECT_TARGET,
   rangeTargets,
+  reconcileTargets,
   sampleKeyOf,
   TARGET_KIND_TEXT,
   targetCountText,
   targetKey,
+  targetsSignature,
   tokenTarget,
   type AppearanceTarget,
   type NodeTarget,
@@ -34,7 +36,8 @@ import { AppearanceScope, LocateSelectedLines } from './AppearanceScope';
 import { StyleColors } from '../ui/ColorPalette';
 import { stylePalette } from '../model/color-palette';
 import { FillPreview, useFillPreview } from './fill-preview';
-import { BasicStyleTab } from './BasicStyleTab';
+import { BasicStyleTab, PictureStyleFields } from './BasicStyleTab';
+import { PictureActions } from './picture-actions';
 import { QuickStylePanel } from './QuickStylePanel';
 import { linkedStyleGroups, type LinkedStylePanel } from './appearance-style';
 import { useLinkedQuickPanel } from '../theme/SkinProvider';
@@ -62,12 +65,13 @@ import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
 import { isEditing } from '../ui/is-editing';
 import { ApplicationsPanel, updateBlocked, updateProjectSnapshot, type ApplicationActions } from './ApplicationsPanel';
-import type { AppearanceState, AppearanceStore } from './appearance-store';
-import { TemplatePicker, type TemplateChoice } from './TemplatePicker';
+import { templateTrialKey, type AppearanceState, type AppearanceStore } from './appearance-store';
+import { PictureTemplatePicker, TemplatePicker, type TemplateChoice } from './TemplatePicker';
 import '../theme/appearance.css';
+import '../theme/picture-inspector.css';
 
 const PRESETS_WARNING = '预览暂不支持模板分配，工程中有分配时预览会失败。';
-type InspectorTab = 'basic' | 'material' | 'effect';
+type InspectorTab = 'basic' | 'material' | 'effect' | 'layout';
 
 /** 在样式库中编辑副本（W7 设计 §2.7）：复制好之后跳到样式库，带上回来时要恢复的目标。 */
 export interface EditCopyRequest {
@@ -85,11 +89,7 @@ export interface ReturnTrial {
   templateId: string;
 }
 
-/**
- * 外观页（整体设计 §5.4，W3 设计 §2.6、§2.7，W7 设计 §2.7）：左栏目标浏览器（歌词来源和编排对象），中栏成片预览，右栏检查器；
- * 底部是播放条与只读时间轴，点选或框选行、点选片段轨的片段同步目标。
- */
-export function AppearancePage(props: {
+export interface AppearancePageProps {
   session: EditorSession;
   store: AppearanceStore;
   /** 编排状态：编排对象目标从这里取结构树和片段。 */
@@ -105,18 +105,38 @@ export function AppearancePage(props: {
   /** 从样式库返回试看；处理后调用 onReturnTrialDone。 */
   returnTrial: ReturnTrial | null;
   onReturnTrialDone: () => void;
-}) {
+}
+
+interface PictureAppearanceOptions {
+  onTargets: (targets: readonly AppearanceTarget[], anchorKey?: string) => void;
+  position: ReactNode;
+  layout: ReactNode;
+  effectRequest?: number;
+  enabled: boolean;
+  showingTrial: boolean;
+  onShowTrial: (show: boolean) => void;
+}
+
+/** 两页共用同一套目标浏览、属性编辑、分配与模板副本处理。画面页自行管理选区、画布和时间轴。 */
+export function usePictureAppearance(props: AppearancePageProps, options: PictureAppearanceOptions) {
+  return useAppearancePanels(props, options);
+}
+
+function useAppearancePanels(props: AppearancePageProps, picture?: PictureAppearanceOptions) {
   const { session, store, audio, library } = props;
   const state = useObservable(session.state$);
   const view = useObservable(store.state$);
-  const [tab, setTab] = useState<InspectorTab>('basic');
+  const [selectedTab, setTab] = useState<InspectorTab>('basic');
+  const tab = selectedTab === 'layout' && !picture?.layout ? 'basic' : selectedTab;
+  const enabled = picture?.enabled ?? true;
+  const onTargets = picture?.onTargets ?? ((targets: readonly AppearanceTarget[], anchor?: string) => store.setTargets(targets, anchor));
   const [groupId, setGroupId] = useState('text');
   const inspector = useRef<HTMLDivElement>(null);
   const orchestration = useObservable(props.orchestration.state$);
   const model = orchestration.model;
   const selected = view.targets[0];
   const kind = selected?.kind === 'node' && model?.byId.get(selected.nodeId)?.textBlock ? 'textBlock' : selected?.kind;
-  const linked = useLinkedQuickPanel('appearance');
+  const linked = useLinkedQuickPanel(picture ? 'picture' : 'appearance');
   const groups = useMemo(() => linked && kind ? linkedStyleGroups(kind) : [], [linked, kind]);
   // 文本单元没有文字组，临时显示填充，不覆盖切回整句时的选择。
   const active = groups.find(g => g.id === groupId) ?? groups[0];
@@ -129,7 +149,6 @@ export function AppearancePage(props: {
     },
   };
   const libraries = useObservable(library.state$);
-  const [loopLine, setLoopLine] = useState(false);
   const [picking, setPicking] = useState(false);
   /** 选择器打开时先选中的模板（从样式库返回时）。 */
   const [pickInitial, setPickInitial] = useState<(TemplateChoice & ReturnTrial) | null>(null);
@@ -142,8 +161,15 @@ export function AppearancePage(props: {
   const colors = useMemo(() => currentStyle ? stylePalette(currentStyle) : [], [currentStyle]);
   const branches = useProjectBranches(state);
 
-  useEffect(() => store.followCurrentLine(), [store]);
-  useEffect(() => store.setOrchestration(model), [store, model]);
+  const ownsSelection = !picture;
+  useEffect(() => { if (ownsSelection) store.followCurrentLine(); }, [store, ownsSelection]);
+  useEffect(() => { if (ownsSelection) store.setOrchestration(model); }, [store, model, ownsSelection]);
+  useEffect(() => {
+    if (!enabled) {
+      store.endTrial();
+      setPickInitial(null);
+    }
+  }, [enabled, store]);
   // “更新”要知道模板现在在哪个库里：进页面时读一次两个库，更新前再重读。
   useEffect(() => {
     if (!library.state.personal || !library.state.builtin) void library.load();
@@ -174,20 +200,29 @@ export function AppearancePage(props: {
     },
     updateBlocked: app => updateBlocked(library, app),
   }), [library, libraries, session, store, updatingId]);
-  useAppearanceKeys({ session, store, audio, onUndo: props.onUndo, onRedo: props.onRedo, onSave: props.onSave });
 
   // 从样式库返回：原目标还在就恢复并打开选择器试看副本，不在了就请用户重新选择。
   const { returnTrial, onReturnTrialDone } = props;
+  const restorePictureTargets = picture?.onTargets;
+  const handledReturn = useRef<ReturnTrial | null>(null);
   useEffect(() => {
-    if (!returnTrial) return;
+    if (!returnTrial || handledReturn.current === returnTrial) return;
+    handledReturn.current = returnTrial;
     onReturnTrialDone();
-    if (returnTrial.projectSessionId !== session.projectSessionId || !store.restoreTargets(returnTrial.targets)) {
-      session.notify({ level: 'warning', message: '原来的目标已经不存在。请重新选择目标，再用“选择模板…”试看。' });
+    const { targets } = returnTrial;
+    const { linesByBranch, branches, branchId } = session.state;
+    const valid = returnTrial.projectSessionId === session.projectSessionId && targets.length > 0 &&
+      (restorePictureTargets
+        ? reconcileTargets(targets, branches?.map(b => b.id) ?? [branchId], linesByBranch, model) === targets
+        : store.restoreTargets(targets));
+    if (!valid) {
+      session.notify({ level: 'warning', message: '原来的目标已经不存在。请重新选择目标，再试看模板。' });
       return;
     }
+    restorePictureTargets?.(targets);
     setPickInitial({ ...returnTrial, libraryId: 'personal' });
     setPicking(true);
-  }, [returnTrial, onReturnTrialDone, store, session]);
+  }, [returnTrial, onReturnTrialDone, store, session, restorePictureTargets, model]);
   const stillOnTarget = () => !pickInitial || (pickInitial.projectSessionId === session.projectSessionId &&
     pickInitial.targets.length === store.state.targets.length &&
     pickInitial.targets.every((target, i) => targetKey(target) === targetKey(store.state.targets[i]!)));
@@ -219,6 +254,129 @@ export function AppearancePage(props: {
   const replay = selectedLine && isTimed(selectedLine) && selectedLine.status !== 'invalid' && selectedLine.endUs > selectedLine.startUs &&
     (target?.kind === 'line' || target?.kind === 'token') && target.lineId === selectedLine.id && target.branchId === selectedLine.branchId
     ? { key: targetKey(target), number: selectedIndex + 1, startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined;
+  const onNodeScope = (includeDescendants: boolean) => {
+    if (!picture) store.setIncludeDescendants(includeDescendants);
+    else if (selected?.kind === 'node') onTargets([{ ...selected, includeDescendants }]);
+  };
+  const picker: Omit<ComponentProps<typeof TemplatePicker>, 'open'> = {
+    initialChoice: lostTarget ? null : pickInitial,
+    targetKind: sampleKeyOf(selected, model),
+    applyError: () => session.state.notice?.message,
+    nodeScope: kind === 'node' && selected?.kind === 'node' ? selected.includeDescendants : undefined,
+    onNodeScope,
+    countText: targetCountText(view.targets, model),
+    targetPath: describeTargets(view.targets, state.branches, state.linesByBranch, model),
+    branches, library, thumbnails: props.thumbnails,
+    busy: !!view.applying || (!!picture && !!fill.context.active),
+    previewSize,
+    canTrial: store.canTrial,
+    applyBlocked: picture && fill.context.active ? '请先完成颜色试调。' : state.summary.isReadOnly ? '工程只读，不能应用模板。' : canApply ? undefined : '当前后端不支持应用模板。',
+    trial: view.trial,
+    onTrial: (libraryId, revision, template, branchInputs) => {
+      if (!stillOnTarget() || (picture && (fill.context.active || view.targets !== store.state.targets))) return;
+      if (picture) audio?.pause();
+      store.trial(libraryId, revision, template, previewTimeUs(audio), previewSize, branchInputs);
+    },
+    onEndTrial: () => store.endTrial(),
+    onApply: async (libraryId, revision, template, branchInputs) => {
+      if (!canApply || !stillOnTarget() || (picture && fill.context.active)) return 'failed';
+      const before = session.latestRevision;
+      const key = templateTrialKey(libraryId, revision, template, targetsSignature(view.targets), branchInputs);
+      const valid = () => mountedSession.current === session && !session.state.summary.isReadOnly &&
+        !session.state.syncing && view.targets === store.state.targets && stillOnTarget() &&
+        library.state[libraryId]?.revision === revision &&
+        library.summary(libraryId, template.templateId)?.templateRevision === template.templateRevision &&
+        (!picture || (session.latestRevision === before && (!store.canTrial ||
+          (view.trial === store.state.trial && view.trial?.status === 'ready' &&
+            view.trial.key === key && view.trial.revision === before))));
+      if (picture && !valid()) return 'failed';
+      const result = await store.apply(libraryId, revision, template, branchInputs, pickInitial || picture
+        ? expected => expected === before && valid() : undefined);
+      if (result === 'applied' && mountedSession.current === session) toast(`已应用“${template.name}”到 ${targetCountText(view.targets, model)}`, undoAfter(session, before));
+      return result;
+    },
+    onClose: () => {
+      setPicking(false);
+      setPickInitial(null);
+    },
+  };
+
+  const onShowTrial = picture?.onShowTrial;
+  const beginFill = useCallback(() => {
+    if (!store.state.trial) return;
+    store.endTrial();
+    onShowTrial?.(false);
+  }, [store, onShowTrial]);
+  const withColors = (children: ReactNode) => (
+    <StyleColors value={colors}><FillPreview value={fill.context}>
+      <PictureActions value={picture && { onTargets, beginFill }}>{children}</PictureActions>
+    </FillPreview></StyleColors>
+  );
+  const browser = <TargetBrowser state={state} view={view} orchestration={orchestration} onTargets={onTargets}
+    lyricsOnly={!!picture} inactive={!enabled} />;
+  const quickPanel = enabled && !view.reselect && view.styles?.selection && !view.styles.evaluationFailures?.length &&
+      view.styles.status !== 'error' && view.styles.status !== 'limited'
+    ? withColors(<QuickStylePanel textBlock={kind === 'textBlock'} store={store} linked={panel} tab={tab} />) : null;
+  const inspectorContent = enabled ? withColors(
+    <div ref={inspector} className={cls('appearance-inspector', picture && 'picture-inspector')}>
+      <Inspector
+        picture={picture}
+        picker={picture && <PictureTemplatePicker {...picker} targetSignature={targetsSignature(view.targets)}
+          showingTrial={picture.showingTrial} onShowTrial={picture.onShowTrial} />}
+        linked={panel}
+        tab={tab}
+        setTab={setTab}
+        audio={audio}
+        state={state}
+        branches={branches}
+        view={view}
+        model={model}
+        store={store}
+        library={library}
+        onIncludeDescendants={onNodeScope}
+        canApply={canApply}
+        canUndoApply={store.canUndoApply}
+        actions={actions}
+        onPick={() => setPicking(true)}
+        onUndoApply={() => void store.undoApply()}
+        onRetryApplications={() => store.reloadApplications()}
+        canReadSources={store.canReadSources}
+        onSourcesOpen={(open) => store.setSourcesOpen(open)}
+        onRetrySources={() => store.reloadStyles()}
+        onPickSource={target => onTargets([target])}
+        copy={direct.length ? { disabled: copyDisabled, run: editCopy } : undefined}
+      />
+    </div>
+  ) : null;
+  const dialogs = (
+    <>
+      {copyOrigin && (
+        <TemplateCopyDialog origin={copyOrigin} store={store} session={session} library={library}
+          onEditCopy={props.onEditCopy} onClose={() => setCopyOrigin(null)} />
+      )}
+      {!picture && <TemplatePicker {...picker} open={picking && !lostTarget} />}
+    </>
+  );
+  return {
+    state, view, orchestration, browser, inspector: inspectorContent, quickPanel, dialogs,
+    fillReplacement: enabled ? fill.replacement : undefined,
+    fillActive: enabled && !!fill.context.active,
+    replay: enabled ? replay : undefined,
+    warning: view.presetsPreview === false ? PRESETS_WARNING : undefined,
+  };
+}
+
+/**
+ * 外观页（整体设计 §5.4，W3 设计 §2.6、§2.7，W7 设计 §2.7）：左栏目标浏览器（歌词来源和编排对象），中栏成片预览，右栏检查器；
+ * 底部是播放条与只读时间轴，点选或框选行、点选片段轨的片段同步目标。
+ */
+export function AppearancePage(props: AppearancePageProps) {
+  const { session, store, audio } = props;
+  const { state, view, orchestration, browser, inspector, quickPanel, dialogs, replay, fillReplacement, warning } = useAppearancePanels(props);
+  const model = orchestration.model;
+  const [loopLine, setLoopLine] = useState(false);
+  const selectedLine = state.selection ? state.lines.find(l => l.id === state.selection!.lineId) : undefined;
+  useAppearanceKeys(props);
   useEffect(() => {
     if (!audio) return;
     audio.setLoop(loopLine && selectedLine && isTimed(selectedLine) ? { startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined);
@@ -282,53 +440,20 @@ export function AppearancePage(props: {
       stage="center"
       left={{
         label: '外观目标',
-        content: <TargetBrowser state={state} view={view} orchestration={orchestration} onTargets={(targets, anchorKey) => store.setTargets(targets, anchorKey)} />,
+        content: browser,
       }}
       center={
         <section className="stage-canvas appearance-canvas">
-          <PreviewPanel session={session} audio={audio} replay={replay} replacement={fill.replacement}
+          <PreviewPanel session={session} audio={audio} replay={replay} replacement={fillReplacement}
             titleAction={audio && view.targets.length > 1 && !view.reselect && (
               <LocateSelectedLines targets={view.targets} state={state} audio={audio} onLocate={timeUs => {
                 if (store.state.targets === view.targets && session.state.linesByBranch === state.linesByBranch) audio.seek(timeUs);
               }} />
             )}
-            warning={view.presetsPreview === false ? PRESETS_WARNING : undefined} />
+            warning={warning} />
         </section>
       }
-      right={{
-        label: '外观检查器',
-        quickPanel: !view.reselect && view.styles?.selection && !view.styles.evaluationFailures?.length
-          && view.styles.status !== 'error' && view.styles.status !== 'limited'
-          ? <StyleColors value={colors}><FillPreview value={fill.context}><QuickStylePanel textBlock={kind === 'textBlock'} store={store} linked={panel} tab={tab} /></FillPreview></StyleColors> : null,
-        content: (
-          <StyleColors value={colors}><FillPreview value={fill.context}><div ref={inspector} className="appearance-inspector">
-            <Inspector
-              linked={panel}
-              tab={tab}
-              setTab={setTab}
-              audio={audio}
-              state={state}
-              branches={branches}
-              view={view}
-              model={model}
-              store={store}
-              library={library}
-              onIncludeDescendants={(value) => store.setIncludeDescendants(value)}
-              canApply={canApply}
-              canUndoApply={store.canUndoApply}
-              actions={actions}
-              onPick={() => setPicking(true)}
-              onUndoApply={() => void store.undoApply()}
-              onRetryApplications={() => store.reloadApplications()}
-              canReadSources={store.canReadSources}
-              onSourcesOpen={(open) => store.setSourcesOpen(open)}
-              onRetrySources={() => store.reloadStyles()}
-              onPickSource={(target) => store.setTargets([target])}
-              copy={direct.length ? { disabled: copyDisabled, run: editCopy } : undefined}
-            />
-          </div></FillPreview></StyleColors>
-        ),
-      }}
+      right={{ label: '外观检查器', quickPanel, content: inspector }}
       timeline={!!audio}
       dock={
         <>
@@ -361,47 +486,7 @@ export function AppearancePage(props: {
       }
       status={<StatusBar state={state} />}
     >
-      {copyOrigin && (
-        <TemplateCopyDialog origin={copyOrigin} store={store} session={session} library={library}
-          onEditCopy={props.onEditCopy} onClose={() => setCopyOrigin(null)} />
-      )}
-      <TemplatePicker
-        open={picking && !lostTarget}
-        initialChoice={pickInitial}
-        targetKind={sampleKeyOf(view.targets[0], model)}
-        applyError={() => session.state.notice?.message}
-        nodeScope={kind === 'node' && selected?.kind === 'node' ? selected.includeDescendants : undefined}
-        onNodeScope={value => store.setIncludeDescendants(value)}
-        countText={targetCountText(view.targets, model)}
-        targetPath={describeTargets(view.targets, state.branches, state.linesByBranch, model)}
-        branches={branches}
-        library={library}
-        thumbnails={props.thumbnails}
-        busy={!!view.applying}
-        previewSize={previewSize}
-        canTrial={store.canTrial}
-        applyBlocked={state.summary.isReadOnly ? '工程只读，不能应用模板。' : canApply ? undefined : '当前后端不支持应用模板。'}
-        trial={view.trial}
-        onTrial={(libraryId, revision, template, branchInputs) => {
-          if (stillOnTarget()) store.trial(libraryId, revision, template, previewTimeUs(audio), previewSize, branchInputs);
-        }}
-        onEndTrial={() => store.endTrial()}
-        onApply={async (libraryId, revision, template, branchInputs) => {
-          if (!canApply || !stillOnTarget()) return 'failed';
-          const before = session.latestRevision;
-          const result = await store.apply(libraryId, revision, template, branchInputs, pickInitial ? expected =>
-            mountedSession.current === session && expected === before && !session.state.summary.isReadOnly &&
-            !session.state.syncing && view.targets === store.state.targets && stillOnTarget() &&
-            library.state[libraryId]?.revision === revision &&
-            library.summary(libraryId, template.templateId)?.templateRevision === template.templateRevision : undefined);
-          if (result === 'applied' && mountedSession.current === session) toast(`已应用“${template.name}”到 ${targetCountText(view.targets, model)}`, undoAfter(session, before));
-          return result;
-        }}
-        onClose={() => {
-          setPicking(false);
-          setPickInitial(null);
-        }}
-      />
+      {dialogs}
     </WorkLayout>
   );
 }
@@ -423,6 +508,8 @@ const BRANCH_ICON: Record<LyricBranchSummary['role'], IconName> = { primary: 'ly
  * 下面一块浅底是编排对象，在“结构”和“片段”之间切换。
  */
 function TargetBrowser(props: {
+  lyricsOnly: boolean;
+  inactive: boolean;
   state: EditorState;
   view: AppearanceState;
   orchestration: OrchestrationState;
@@ -436,31 +523,35 @@ function TargetBrowser(props: {
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
   const [openObjects, setOpenObjects] = useState<ReadonlySet<string>>(() => new Set([state.branchId, '']));
   const [objectView, setObjectView] = useState<ObjectView>('structure');
-  const selected = useMemo(() => new Set(view.targets.map(targetKey)), [view.targets]);
+  const selected = useMemo(() => new Set(props.inactive ? [] : view.targets.map(targetKey)), [view.targets, props.inactive]);
   const assigned = view.applications?.index;
   const root = useRef<HTMLDivElement>(null);
 
   // 选中的行、文本单元、片段或节点所在的来源和行自动展开（片段、节点切到对应的显示），并滚进视野。
-  const only = view.targets.length === 1 ? view.targets[0] : undefined;
+  const only = !props.inactive && view.targets.length === 1 ? view.targets[0] : undefined;
   useEffect(() => {
     if (!only || only.kind === 'project' || only.kind === 'branch') return;
     if (only.kind === 'line' || only.kind === 'token') {
       setOpenBranches((open) => (open.has(only.branchId) ? open : new Set([...open, only.branchId])));
       if (only.kind === 'token') setOpenLines((open) => (open.has(only.lineId) ? open : new Set([...open, only.lineId])));
     } else {
+      if (props.lyricsOnly) return;
       setObjectView(only.kind === 'clip' ? 'clips' : 'structure');
       const branchId = only.kind === 'clip' ? only.branchId : (model && programOfNode(model, only.nodeId)?.branchId) ?? '';
       setOpenObjects((open) => (open.has(branchId) ? open : new Set([...open, branchId])));
     }
     requestAnimationFrame(() => root.current?.querySelector(`[data-target-key="${CSS.escape(targetKey(only))}"]`)?.scrollIntoView({ block: 'nearest' }));
-  }, [only, model]);
+  }, [only, model, props.lyricsOnly]);
 
   const pick = (event: MouseEvent, target: AppearanceTarget, siblings: () => AppearanceTarget[]) => {
+    // 画面页统一校验选区上限，避免在左栏静默截断后向部分对象写入。
+    const limit = props.lyricsOnly ? Infinity : MAX_TARGETS;
+    const anchor = props.inactive ? undefined : view.anchorKey;
     if (event.shiftKey && target.kind !== 'project' && target.kind !== 'node') {
-      props.onTargets(rangeTargets(siblings(), view.anchorKey, target), view.anchorKey);
+      props.onTargets(rangeTargets(siblings(), anchor, target, limit), anchor);
       return;
     }
-    props.onTargets(pickTarget(view.targets, target, event.ctrlKey || event.metaKey));
+    props.onTargets(pickTarget(props.inactive ? [] : view.targets, target, event.ctrlKey || event.metaKey, limit));
   };
 
   const q = query.trim().toLowerCase();
@@ -469,11 +560,11 @@ function TargetBrowser(props: {
 
   return (
     <div className="appearance-targets" ref={root}>
-      <div className="pane-head">
+      {!props.lyricsOnly && <div className="pane-head">
         <h3>外观目标</h3>
         <span className="spacer" />
         <span className="faint">Ctrl 加选，Shift 连选</span>
-      </div>
+      </div>}
       <div className="tsearch">
         <TextField label="搜索行" labelPlacement="none" icon="search" placeholder="搜索行" size="sm" value={query} onChange={setQuery} onEscape={() => setQuery('')} />
       </div>
@@ -531,7 +622,7 @@ function TargetBrowser(props: {
           <Note className="target-empty">没有匹配的行。</Note>
         )}
       </div>
-      {!q && (
+      {!props.lyricsOnly && !q && (
         <ObjectSections
           orchestration={props.orchestration}
           branches={branches}
@@ -822,6 +913,8 @@ function inspectorHead(targets: readonly AppearanceTarget[], state: EditorState,
 }
 
 function Inspector(props: {
+  picture: PictureAppearanceOptions | undefined;
+  picker: ReactNode;
   linked: LinkedStylePanel | undefined;
   tab: InspectorTab;
   setTab: (tab: InspectorTab) => void;
@@ -849,31 +942,130 @@ function Inspector(props: {
   const { state, view, model } = props;
   const targets = view.targets;
   const first = targets[0];
-  const { tab, setTab, linked } = props;
+  const { tab, setTab, linked, picture } = props;
+  const [showAssignments, setShowAssignments] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const scrollDetails = () => {
+    const container = panel.current?.parentElement;
+    const heading = panel.current?.querySelector('.picture-heading');
+    const details = panel.current?.querySelector('.appearance-tabs');
+    if (container && heading && details) {
+      container.scrollTop += details.getBoundingClientRect().top - heading.getBoundingClientRect().bottom;
+    }
+  };
+  const effectRequest = picture?.effectRequest;
+  const previousRequest = useRef(effectRequest);
+  useEffect(() => {
+    if (!effectRequest || previousRequest.current === effectRequest) return;
+    previousRequest.current = effectRequest;
+    setTab('effect');
+    const frame = requestAnimationFrame(scrollDetails);
+    return () => cancelAnimationFrame(frame);
+  }, [effectRequest, setTab]);
   const index = view.applications?.index;
   const direct = index ? applicationsOn(index, targets) : [];
   const node = first?.kind === 'node' && targets.length === 1 ? model?.byId.get(first.nodeId) : undefined;
   const head = inspectorHead(targets, state, model);
   const busy = !props.canApply || !!view.applying;
   const localCount = view.styles?.selection?.local.size ?? 0;
+  const hasLayout = !!picture?.layout;
+  const combined = !!picture;
   const tabOptions = useMemo(() => [
-    { value: 'basic' as const, label: '基础样式', ...(localCount > 0 ? { badge: localCount } : {}) },
-    { value: 'material' as const, label: '材质参数' },
-    { value: 'effect' as const, label: '效果参数' },
-  ], [localCount]);
+    ...(hasLayout ? [{ value: 'layout' as const, label: '布局' }] : []),
+    { value: 'basic' as const, label: combined ? '样式' : '基础样式', ...(localCount > 0 ? { badge: localCount } : {}) },
+    { value: 'material' as const, label: combined ? '材质' : '材质参数' },
+    { value: 'effect' as const, label: combined ? '效果' : '效果参数' },
+  ], [localCount, hasLayout, combined]);
 
   if (view.reselect) return (
     <div className="appearance-reselect" role="status">
       <div>{view.reselect}</div>
-      <Button variant="tonal" size="sm" onPress={() => props.store.setTargets(targets)}>
+      <Button variant="tonal" size="sm" onPress={() => picture ? picture.onTargets(targets) : props.store.setTargets(targets)}>
         {first?.kind === 'line' ? `改选${head.crumbs.at(-1) ?? '所在句'}` : '选择工程默认'}
       </Button>
     </div>
   );
 
+  const details = <>
+    <StyleSources view={view}
+      context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
+      canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />
+    <div className="appearance-foot">
+      <SaveAppearanceTemplate store={props.store} library={props.library} direct={direct}
+        targetText={describeTargets(targets, state.branches, state.linesByBranch, model)} />
+    </div>
+  </>;
+  const applied = view.lastApplied && props.canUndoApply && (
+    <div className="applied-banner" role="status">
+      <Icon name="check_circle" />
+      <span>
+        已应用“{view.lastApplied.templateName}”到 {view.lastApplied.targetText}
+      </span>
+      <Button variant="text" size="sm" onPress={props.onUndoApply}>
+        撤销
+      </Button>
+    </div>
+  );
+  const assignments = (
+    <section aria-label="模板" className={cls('template-grp', direct.length > 0 && 'assigned')}>
+      <ApplicationsPanel
+        view={view}
+        targets={targets}
+        branches={props.branches}
+        busy={busy}
+        actions={props.actions}
+        onRetry={props.onRetryApplications}
+      />
+      {(!picture || props.copy) && <div className="template-actions">
+        {!picture && <Button variant={direct.length ? 'tonal' : 'ghost'} size="sm" icon={direct.length > 0 ? 'swap_horiz' : 'style'} isDisabled={busy} onPress={props.onPick}>
+          {direct.length > 0 ? '换模板…' : '选择模板…'}
+        </Button>}
+        {props.copy && (
+          <Button variant="text" size="sm" icon="edit" isDisabled={props.copy.disabled} onPress={props.copy.run}>
+            在样式库中编辑副本
+          </Button>
+        )}
+      </div>}
+      {!picture && direct.length > 0 && first?.kind === 'node' && node && !node.textBlock && (
+        <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
+      )}
+      {node?.textBlock && <Note>文本块支持未唱样式、包材质、组、整行和逐字效果。需要演唱进度或注音的效果可能不显示。{!picture && '行内排版在编排页编辑。'}</Note>}
+      {picture ? details : applied}
+    </section>
+  );
+
+  const scope = <AppearanceScope head={head} state={state} audio={props.audio} targets={targets}
+    picture={!!picture} onPick={props.onPickSource} />;
+  const containerId = first?.kind === 'branch' && targets.length === 1 && model?.programByBranch.get(first.branchId)?.defaultContainerId;
+  const templateName = applicationNames(direct) ?? (!view.applications ? '无法读取分配'
+    : view.applications.status === 'error' ? '分配读取失败'
+    : !index ? '正在读取分配…' : first?.kind === 'project' ? '未分配模板' : '未分配模板 · 查看继承来源');
   return (
-    <div className="insp appearance-insp">
-      <AppearanceScope head={head} state={state} audio={props.audio} targets={targets} onPick={props.onPickSource} />
+    <div ref={panel} className="insp appearance-insp">
+      {picture ? (
+        <div className="picture-heading">
+          {scope}
+          {containerId && model?.byId.has(containerId) && (
+            <Button variant="text" size="sm" icon="layers"
+              onPress={() => props.onPickSource({ kind: 'node', nodeId: containerId, includeDescendants: nodeScopeOf(index, containerId) ?? true })}>
+              选中默认容器
+            </Button>
+          )}
+          {picture.position}
+          <button type="button" className="picture-template-summary" aria-expanded={showAssignments}
+            title={templateName} onClick={() => {
+              if (panel.current?.parentElement) panel.current.parentElement.scrollTop = 0;
+              setShowAssignments(!showAssignments);
+            }}>
+            <Icon name="chevron_right" className="chev" />
+            <span>本层</span><strong>{templateName}</strong>
+            <span>{showAssignments ? '收起' : '管理'}</span>
+          </button>
+        </div>
+      ) : scope}
+      {picture && showAssignments && assignments}
+      {props.picker}
+      {picture && applied}
       {targets.length === 1 && (first?.kind === 'line' || first?.kind === 'token') && view.styles?.status === 'ready'
         && (view.styles.resolved?.effectivePerformers?.length || view.styles.resolved?.hasExpressions) ? (
         <div className="appearance-performers" aria-label="有效演唱者">
@@ -891,53 +1083,15 @@ function Inspector(props: {
           ))}</ul>
         </div>
       ))}
-      <section aria-label="模板" className={cls('template-grp', direct.length > 0 && 'assigned')}>
-        <ApplicationsPanel
-          view={view}
-          targets={targets}
-          branches={props.branches}
-          busy={busy}
-          actions={props.actions}
-          onRetry={props.onRetryApplications}
-        />
-        <div className="template-actions">
-          <Button variant={direct.length ? 'tonal' : 'ghost'} size="sm" icon={direct.length > 0 ? 'swap_horiz' : 'style'} isDisabled={busy} onPress={props.onPick}>
-            {direct.length > 0 ? '换模板…' : '选择模板…'}
-          </Button>
-          {props.copy && (
-            <Button variant="text" size="sm" icon="edit" isDisabled={props.copy.disabled} onPress={props.copy.run}>
-              在样式库中编辑副本
-            </Button>
-          )}
-        </div>
-        {direct.length > 0 && first?.kind === 'node' && node && !node.textBlock && (
-          <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
-        )}
-        {node?.textBlock && <Note>文本块支持未唱样式、包材质、组、整行和逐字效果。需要演唱进度或注音的效果可能不显示。行内排版在编排页编辑。</Note>}
-        {view.lastApplied && props.canUndoApply && (
-          <div className="applied-banner" role="status">
-            <Icon name="check_circle" />
-            <span>
-              已应用“{view.lastApplied.templateName}”到 {view.lastApplied.targetText}
-            </span>
-            <Button variant="text" size="sm" onPress={props.onUndoApply}>
-              撤销
-            </Button>
-          </div>
-        )}
-      </section>
+      {!picture && assignments}
+      {picture && <PictureStyleFields store={props.store} performers={state.performers} textBlock={!!node?.textBlock}
+        onOpenMaterial={() => { setTab('material'); requestAnimationFrame(scrollDetails); }} />}
       <Tabs label="外观属性" value={tab} options={tabOptions} onChange={setTab} className="appearance-tabs">
-        {page => page === 'basic' ? (
+        {page => page === 'layout' ? picture?.layout : page === 'basic' ? (
           <div className="appearance-tab-body">
-            <BasicStyleTab textBlock={!!node?.textBlock} client={props.store.client} performers={state.performers} store={props.store} linked={linked}
+            <BasicStyleTab picture={!!picture} textBlock={!!node?.textBlock} client={props.store.client} performers={state.performers} store={props.store} linked={linked}
               onOpenMaterial={() => setTab('material')} />
-            <StyleSources view={view}
-              context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
-              canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />
-            <div className="appearance-foot">
-              <SaveAppearanceTemplate store={props.store} library={props.library} direct={direct}
-                targetText={describeTargets(targets, state.branches, state.linesByBranch, model)} />
-            </div>
+            {!picture && details}
           </div>
         ) : page === 'material' ? (
           <div className="appearance-tab-body">

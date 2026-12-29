@@ -19,6 +19,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { FillPicker } from './FillPicker';
+import { QuickStylePanel } from './QuickStylePanel';
 import { PropertyOrigin } from './PropertyOrigin';
 import { STYLE_SELECTION_LIMIT, type AppearanceStore, type SelectionStyleState } from './appearance-store';
 import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect, type LinkedStylePanel } from './appearance-style';
@@ -109,7 +110,39 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
   scale: '缩放',
 };
 
-export function BasicStyleTab({ textBlock = false, store, client = store.client, performers, onOpenMaterial, linked }: {
+const COMMON_FIELDS: readonly Path[] = ['typography.fontFamilyName', 'typography.fontSizePx', 'sung.fill', 'unsung.fill'];
+
+/** 常用属性移到页签上方。颜色可原地展开成完整材质字段，保留混合值确认、来源、表达式与恢复继承。 */
+export function PictureStyleFields({ textBlock, store, performers, onOpenMaterial }: {
+  textBlock: boolean;
+  store: AppearanceStore;
+  performers: readonly PerformerDto[] | undefined;
+  onOpenMaterial: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { styles, targets } = store.state;
+  if (!styles?.selection || styles.status === 'limited' || styles.status === 'error' || !targets[0]) return null;
+  const groups = groupsForTarget(textBlock ? 'textBlock' : targets[0].kind);
+  const visible = COMMON_FIELDS.filter(path => groups.some(g => g.properties.includes(path)));
+  const mixedFill = visible.some(p => p.endsWith('.fill') && styles.selection!.mixed.has(p));
+  const field = (path: Path) => <PropertyField key={path} path={path} store={store} styles={styles}
+    scalePercent={false} onOpenMaterial={onOpenMaterial} />;
+  return <ExpressionFieldsProvider client={store.client} performers={performers}>
+    <section aria-label="常用样式" className="basic-style picture-common">
+      <div className="basic-fields" key={styles.dataKey ?? styles.key}>
+        {visible.filter(p => p.startsWith('typography.')).map(field)}
+        {expanded || mixedFill
+          ? visible.filter(p => p.endsWith('.fill')).map(field)
+          : <QuickStylePanel store={store} textBlock={textBlock} fillsOnly />}
+        {!mixedFill && <Button variant="text" size="sm" aria-expanded={expanded}
+          onPress={() => setExpanded(!expanded)}>{expanded ? '收起填充详情' : '填充详情'}</Button>}
+      </div>
+    </section>
+  </ExpressionFieldsProvider>;
+}
+
+export function BasicStyleTab({ picture = false, textBlock = false, store, client = store.client, performers, onOpenMaterial, linked }: {
+  picture?: boolean;
   client?: MakoClient;
   performers?: readonly PerformerDto[] | undefined;
   textBlock?: boolean;
@@ -119,7 +152,7 @@ export function BasicStyleTab({ textBlock = false, store, client = store.client,
 }) {
   const { layout } = useSkin();
   const groupStyle = layout.inspector?.groupStyle ?? 'list';
-  const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
+  const [open, setOpen] = useState<readonly string[]>(picture ? [] : ['text', 'fill']);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [onlyLocal, setOnlyLocal] = useState(false);
   const { styles, targets } = store.state;
@@ -127,7 +160,11 @@ export function BasicStyleTab({ textBlock = false, store, client = store.client,
   if (styles?.status === 'error') return <ReadError error={styles.error} onRetry={() => store.reloadStyles()} />;
   if (!styles?.selection) return styles?.status === 'loading' ? <ProgressBar label="正在读取目标样式" /> : <Note className="appearance-pane-note">当前连接无法读取完整的目标样式。</Note>;
   const selection = styles.selection;
-  const groups = groupsForTarget(textBlock ? 'textBlock' : targets[0]!.kind);
+  const allowed = groupsForTarget(textBlock ? 'textBlock' : targets[0]!.kind);
+  const groups = picture ? allowed.map(g => ({
+    ...g, properties: g.properties.filter(p => !COMMON_FIELDS.includes(p)),
+    label: g.id === 'position' ? '对齐与整体' : g.label,
+  })).filter(g => g.properties.length) : allowed;
   const commonGroups = orderCommonGroups(layout, groups.filter(g => !ADVANCED.has(g.id)));
   const advancedGroups = groups.filter(g => ADVANCED.has(g.id));
   const advancedCount = advancedGroups.reduce((sum, group) => sum + groupSummary(group, selection).count, 0);
@@ -141,13 +178,14 @@ export function BasicStyleTab({ textBlock = false, store, client = store.client,
     const pairSwitches = groupStyle !== 'table' && g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
       && (!onlyLocal || (selection.local.has('typography.isBold') && selection.local.has('typography.isItalic')));
     const visible = properties.filter(p => {
+      if (picture && COMMON_FIELDS.includes(p)) return false;
       if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
       const paired = SHADOW_GRADIENT_OF[p];
       return !onlyLocal || selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
     });
     const position: Path[] = linked && g.id === 'text' ? visible.filter(p => p === 'horizontalAlignment' || p === 'verticalCenterRatio') : [];
     const field = (path: Path) => <PropertyField key={path} path={path} styles={styles} store={store}
-      scalePercent={!!linked && path === 'scale'} onOpenMaterial={onOpenMaterial} />;
+      scalePercent={(picture || !!linked) && path === 'scale'} onOpenMaterial={onOpenMaterial} />;
     return (
       <div className={cls('basic-fields', pairSwitches && 'paired-switches')} key={fieldsKey}>
         {visible.filter(p => !position.includes(p)).map(field)}

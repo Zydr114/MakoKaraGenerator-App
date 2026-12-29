@@ -205,14 +205,20 @@ public sealed class BackendStyleCommandsTests
     }
 
     [Theory]
-    [InlineData("typography.fontSizePx")]
+    [InlineData("typography.fallbackFamilyNames")]
     [InlineData("verticalCenterRatio")]
     [InlineData("horizontalAlignment")]
     [InlineData("scale")]
     public async Task 元素不支持的属性领域拒绝且整批历史不变(string property)
     {
         using var f = await Fixture.Create();
-        StyleChangeDto change = property switch { "typography.fontSizePx" => new StyleFontSizeChangeDto(80), "verticalCenterRatio" => new StyleVerticalCenterChangeDto(.7), "horizontalAlignment" => new StyleAlignmentChangeDto(StyleHorizontalAlignment.Left), _ => new StyleScaleChangeDto(2) };
+        StyleChangeDto change = property switch
+        {
+            "typography.fallbackFamilyNames" => new StyleFallbackFamiliesChangeDto(["A", "B"]),
+            "verticalCenterRatio" => new StyleVerticalCenterChangeDto(.7),
+            "horizontalAlignment" => new StyleAlignmentChangeDto(StyleHorizontalAlignment.Left),
+            _ => new StyleScaleChangeDto(2)
+        };
         var source = f.Workspace.Project; var rejected = await f.Command("0", Patch(new TokenStyleTargetDto("secondary", "other", "other-token"), change));
         Assert.Equal(BackendErrorCode.CommandRejected, rejected.Error!.Code); Assert.Equal("UnsupportedProperty", rejected.Error.FailureCode);
         Assert.Same(source, f.Workspace.Project); Assert.Equal(0, (await f.History()).UndoCount);

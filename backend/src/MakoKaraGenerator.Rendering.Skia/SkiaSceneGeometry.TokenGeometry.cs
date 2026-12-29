@@ -167,9 +167,12 @@ public sealed partial class SkiaSceneGeometry
                 foreach (int unitIndex in unitIndices)
                 {
                     var unit = shaped.DrawUnits[unitIndex];
-                    var owners = line.Tokens.Select((item, index) => (item, index))
-                        .Where(item => spans[item.index].Start < unit.Utf16End && unit.Utf16Start < spans[item.index].End)
-                        .Select(static item => new Fx.TokenId(item.item.Id)).ToImmutableArray();
+                    // 相交的源区间必相邻，沿当前所属区间向两侧找完整的连字，无需逐字遍历整行。
+                    int first = i, last = i;
+                    while (first > 0 && spans[first - 1].End > unit.Utf16Start) first--;
+                    while (last + 1 < spans.Length && spans[last + 1].Start < unit.Utf16End) last++;
+                    ImmutableArray<Fx.TokenId> owners = first == last ? [tokenId]
+                        : [.. Enumerable.Range(first, last - first + 1).Select(index => new Fx.TokenId(line.Tokens[index].Id))];
                     var measured = MeasureUnits(shaped, [unitIndex], lineGeometry.OriginX, lineGeometry.BaselineY,
                         world, sample.BindingId!, "base", owners.Length == 1 && shaped.MappingIsExact);
                     var target = new V2.TextClusterTarget(owners[0], bindingId, measured.DrawUnits[0], unitIndex);

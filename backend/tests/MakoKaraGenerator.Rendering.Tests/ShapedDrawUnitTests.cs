@@ -88,6 +88,22 @@ public sealed class ShapedDrawUnitTests
     }
 
     [Fact]
+    public void 逆序和跨区间的字簇按源区间关联并保留绘制顺序()
+    {
+        var line = new ShapedLine("abcde", [], 5, true, 0, drawUnits: [
+            new(4, 1, "f", 0, 1, []), new(2, 2, "f", 1, 2, []), new(0, 1, "f", 3, 1, []),
+            new(1, 1, "f", 4, 1, []),
+        ]);
+        var parts = GlyphPartitioner.Partition(line, [new(0, 2), new(2, 1), new(3, 2)]);
+        Assert.Equal([2, 3], parts[0].DrawUnitIndices.ToArray());
+        Assert.Equal([1], parts[1].DrawUnitIndices.ToArray());
+        Assert.Equal([0, 1], parts[2].DrawUnitIndices.ToArray());
+        Assert.True(parts[0].CanTransformIndependently);
+        Assert.False(parts[1].CanTransformIndependently);
+        Assert.False(parts[2].CanTransformIndependently);
+    }
+
+    [Fact]
     public void 完整合字可绑定一个元素但不能跨元素独立变化()
     {
         using SkiaTextLayoutEngine engine = new();

@@ -34,13 +34,23 @@ public static class GlyphPartitioner
             end = span.End;
         }
         if (end != line.Text.Length) throw new ArgumentException("源区间不能完整关联行文本。", nameof(sourceSpans));
+        // 字幕常按字素提供单元。让每个字簇一次登记全部所属区间，避免每个字素都扫描整行。
+        // 只依赖源区间有序。若整形器按视觉顺序返回字簇，仍按原始绘制次序关联。
+        var members = new List<int>?[sourceSpans.Count];
+        int first = 0;
+        for (int index = 0; index < line.DrawUnits.Length; index++)
+        {
+            var unit = line.DrawUnits[index];
+            while (first > 0 && sourceSpans[first - 1].End > unit.Utf16Start) first--;
+            while (first < sourceSpans.Count && sourceSpans[first].End <= unit.Utf16Start) first++;
+            for (int i = first; i < sourceSpans.Count && sourceSpans[i].Start < unit.Utf16End; i++)
+                (members[i] ??= []).Add(index);
+        }
         ImmutableArray<DrawUnitPartition>.Builder partitions = ImmutableArray.CreateBuilder<DrawUnitPartition>(sourceSpans.Count);
         for (int i = 0; i < sourceSpans.Count; i++)
         {
             TextSpan span = sourceSpans[i];
-            ImmutableArray<int> units = [.. line.DrawUnits.Select((unit, index) => (unit, index))
-                .Where(item => item.unit.Utf16Start < span.End && span.Start < item.unit.Utf16End)
-                .Select(static item => item.index)];
+            ImmutableArray<int> units = members[i] is { } found ? [.. found] : [];
             bool independent = line.MappingIsExact && !units.IsEmpty
                 && units.All(index => line.DrawUnits[index].Utf16Start >= span.Start && line.DrawUnits[index].Utf16End <= span.End);
             partitions.Add(new(i, units, independent, independent ? null : "UnsupportedGlyphPartition"));

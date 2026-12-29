@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ObservableValue, type MakoClient } from '../../src/client';
 import type { TemplateSummary } from '../../src/protocol';
-import { usePictureAppearance, type AppearancePageProps, type ReturnTrial } from '../../src/editor/appearance/AppearancePage';
+import { usePictureAppearance, type AppearancePageProps, type ReturnTrial } from '../../src/editor/appearance/AppearancePanels';
 import type { AudioController } from '../../src/editor/audio/audio-controller';
 import { templateFacts } from '../../src/editor/connection';
 import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';

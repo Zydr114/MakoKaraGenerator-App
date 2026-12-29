@@ -140,6 +140,7 @@ describe('依赖边界', () => {
     const LAZY_MODULES = [
       'Workspace',
       'OrchestrationPage',
+      'PicturePage',
       'AppearancePage',
       'ExportPage',
       'LibraryPage',

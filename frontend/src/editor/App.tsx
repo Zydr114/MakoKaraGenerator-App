@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ObservableValue } from '../client';
-import type { EditCopyRequest, ReturnTrial } from './appearance/AppearancePage';
+import type { EditCopyRequest, ReturnTrial } from './appearance/AppearancePanels';
 import { AppearanceStore } from './appearance/appearance-store';
 import { AudioController } from './audio/audio-controller';
 import { client, renderDevice, useConnection } from './connection';
@@ -15,6 +15,7 @@ import { TemplateLibraryStore } from './library/template-library-store';
 import { TemplateThumbnails } from './library/template-thumbnails';
 import { MarketStore } from './market/market-store';
 import type { MarketDeepLinkInstallRequest } from './market/market-types';
+import { PictureSelection } from './picture/picture-selection';
 import { OrchestrationStore } from './orchestration/orchestration-store';
 import { EditorSession, errorText, type EditorState } from './session/editor-session';
 import { AppBar, type EditPage, type Page } from './shell/AppBar';
@@ -31,6 +32,7 @@ import { useObservableSelector } from './ui/hooks';
 
 const LazyWorkspace = retryableLazy(() => import('./workspace/Workspace').then((m) => ({ default: m.Workspace })));
 const LazyOrchestrationPage = retryableLazy(() => import('./orchestration/OrchestrationPage').then((m) => ({ default: m.OrchestrationPage })));
+const LazyPicturePage = retryableLazy(() => import('./picture/PicturePage').then((m) => ({ default: m.PicturePage })));
 const LazyAppearancePage = retryableLazy(() => import('./appearance/AppearancePage').then((m) => ({ default: m.AppearancePage })));
 const LazyExportPage = retryableLazy(() => import('./export/ExportPage').then((m) => ({ default: m.ExportPage })));
 const LazyLibraryPage = retryableLazy(() => import('./library/LibraryPage').then((m) => ({ default: m.LibraryPage })));
@@ -76,6 +78,9 @@ export function App() {
   }, [page, exporter, repair]);
   const [library] = useState(() => new TemplateLibraryStore(client));
   const appearance = useProjectStore(session, createAppearance);
+  const pictureSelection = useMemo(() => session && appearance && orchestration
+    ? new PictureSelection(session, appearance, orchestration) : null, [session, appearance, orchestration]);
+  const StylePage = page === 'picture' ? LazyPicturePage : LazyAppearancePage;
   const [components] = useState(() => new ComponentLibraryStore(client));
   const [drafts] = useState(() => new AuthorDraftStore(client, components, renderDevice));
   const [market] = useState(() => new MarketStore());
@@ -93,7 +98,7 @@ export function App() {
   const [requestedSection, setRequestedSection] = useState<LibrarySectionRequest>();
   const librarySectionSeq = useRef(0);
   /** 从外观页进样式库编辑副本时的返回栏（只是界面状态，W7 设计 §2.7）；离开样式库或换工程时清掉。 */
-  const [libraryReturn, setLibraryReturn] = useState<(EditCopyRequest & { projectSessionId: string }) | null>(null);
+  const [libraryReturn, setLibraryReturn] = useState<(EditCopyRequest & { projectSessionId: string; page: 'picture' | 'appearance' }) | null>(null);
   const [returnTrial, setReturnTrial] = useState<ReturnTrial | null>(null);
   const endReturnTrial = useCallback(() => setReturnTrial(null), []);
   const [thumbnails] = useState(() => new TemplateThumbnails(client, renderDevice));
@@ -226,7 +231,7 @@ export function App() {
       library.discardDraft();
       setLibraryReturn(null);
     }
-    if (next === 'export' && (page === 'lyrics' || page === 'orchestration' || page === 'appearance')) setEditPage(page);
+    if (next === 'export' && (page === 'lyrics' || page === 'picture' || page === 'orchestration' || page === 'appearance')) setEditPage(page);
     if (next === 'market' && page !== 'market') {
       setMarketReturn({ page, projectSessionId: session?.projectSessionId ?? null });
     }
@@ -240,7 +245,7 @@ export function App() {
       void goto('home');
       return;
     }
-    const isProjectPage = target.page === 'lyrics' || target.page === 'orchestration' || target.page === 'appearance' || target.page === 'export';
+    const isProjectPage = target.page === 'lyrics' || target.page === 'picture' || target.page === 'orchestration' || target.page === 'appearance' || target.page === 'export';
     if (isProjectPage && (!session || session.projectSessionId !== target.projectSessionId)) {
       void goto('home');
       return;
@@ -259,7 +264,7 @@ export function App() {
       targets: pending.targets, projectSessionId: pending.projectSessionId, templateId: pending.templateId,
       templateRevision: detail.summary.templateRevision,
     });
-    if (!(await goto('appearance'))) setReturnTrial(null);
+    if (!(await goto(pending.page))) setReturnTrial(null);
   };
 
   const openSettings = (focus?: SettingsGroup) => {
@@ -365,7 +370,7 @@ export function App() {
       />
       <ProjectColorSources client={client} session={session} audio={audio}>
       <main className="app-main">
-        <SharedPreviewProvider key={session?.projectSessionId ?? 'no-project'} active={page === 'appearance' || page === 'orchestration'}>
+        <SharedPreviewProvider key={session?.projectSessionId ?? 'no-project'} active={page === 'picture' || page === 'appearance' || page === 'orchestration'}>
         {page === 'lyrics' && session ? (
           <LazyPageBoundary resetKey="lyrics" label="歌词工作区" onRetry={LazyWorkspace.reload}>
             <LazyWorkspace.Component
@@ -402,9 +407,10 @@ export function App() {
               onSave={() => void save(session)}
             />
           </LazyPageBoundary>
-        ) : page === 'appearance' && session && appearance && orchestration ? (
-          <LazyPageBoundary resetKey="appearance" label="外观页" onRetry={LazyAppearancePage.reload}>
-            <LazyAppearancePage.Component
+        ) : (page === 'picture' || page === 'appearance') && session && appearance && orchestration && pictureSelection ? (
+          <LazyPageBoundary resetKey={page} label={page === 'picture' ? '画面页' : '外观页'} onRetry={StylePage.reload}>
+            <StylePage.Component
+              selection={pictureSelection}
               session={session}
               store={appearance}
               orchestration={orchestration}
@@ -415,7 +421,7 @@ export function App() {
               onRedo={() => void session.redo()}
               onSave={() => void save(session)}
               onEditCopy={(request) => {
-                setLibraryReturn({ ...request, projectSessionId: session.projectSessionId });
+                setLibraryReturn({ ...request, page, projectSessionId: session.projectSessionId });
                 showLibrarySection('templates');
               }}
               returnTrial={returnTrial}
@@ -439,7 +445,7 @@ export function App() {
               onOpenMarket={() => void goto('market')}
               returnBar={
                 libraryReturn && session?.projectSessionId === libraryReturn.projectSessionId
-                  ? { templateId: libraryReturn.templateId, text: `来自 外观 · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
+                  ? { templateId: libraryReturn.templateId, text: `来自 ${libraryReturn.page === 'picture' ? '画面' : '外观'} · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
                   : undefined
               }
             />

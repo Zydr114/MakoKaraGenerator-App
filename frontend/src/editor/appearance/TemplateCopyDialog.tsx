@@ -8,7 +8,7 @@ import { Select } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { useObservable } from '../ui/hooks';
 import { Note } from '../workspace/panel';
-import type { EditCopyRequest } from './AppearancePage';
+import type { EditCopyRequest } from './AppearancePanels';
 import type { AppearanceStore } from './appearance-store';
 
 export interface CopyOrigin extends AssignmentOrigin {

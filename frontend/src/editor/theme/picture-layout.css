@@ -25,5 +25,5 @@
 }
 .picture-template-mark[data-disabled] {
   color: var(--on-surface-variant);
-  opacity: .6;
+  opacity: var(--disabled-opacity);
 }

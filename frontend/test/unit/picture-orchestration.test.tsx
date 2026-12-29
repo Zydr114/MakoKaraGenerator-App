@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { indexApplications } from '../../src/editor/model/preset-applications';
 import { LINE_PRESENTATION_READ, ORCHESTRATION_READ, OrchestrationStore } from '../../src/editor/orchestration/orchestration-store';
-import { usePictureOrchestration, type PictureOrchestrationOptions } from '../../src/editor/orchestration/OrchestrationPage';
+import { usePictureOrchestration, type PictureOrchestrationOptions } from '../../src/editor/orchestration/OrchestrationPanels';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import type { OrchestrationClip, OrchestrationNode } from '../../src/protocol';
 import { fakeSession, LINES } from '../support/appearance';

@@ -1,0 +1,161 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { usePictureAppearance, type AppearancePageProps } from '../appearance/AppearancePanels';
+import { NoAudioBar } from '../audio/NoAudioBar';
+import { Transport } from '../audio/Transport';
+import { clipTarget, lineTarget, tokenTarget, type AppearanceTarget } from '../model/appearance-targets';
+import { type Selection } from '../model/lyrics';
+import { usePictureOrchestration, timedSpan } from '../orchestration/OrchestrationPanels';
+import { SceneCanvas } from '../orchestration/SceneCanvas';
+import { previewTimeUs, type PreviewReplacement } from '../preview/PreviewPanel';
+import { Timeline } from '../timeline/Timeline';
+import type { TimelineModifiers } from '../timeline/AcousticStage';
+import { Segmented } from '../ui/choices';
+import { useObjectUrl, useObservable } from '../ui/hooks';
+import { StatusBar } from '../workspace/StatusBar';
+import { useWorkSide, WorkLayout } from '../workspace/WorkLayout';
+import type { PictureSelection } from './picture-selection';
+import { usePictureKeys } from './picture-keys';
+import '../theme/picture.css';
+
+type BrowserTab = 'lyrics' | 'structure' | 'assignment';
+type PicturePageProps = AppearancePageProps & { selection: PictureSelection };
+
+function ObjectBrowser({ selection, lyrics, structure, assignment }: {
+  selection: PictureSelection; lyrics: ReactNode; structure: ReactNode; assignment: ReactNode;
+}) {
+  const [tab, setTab] = useState<BrowserTab>('lyrics');
+  const side = useWorkSide();
+  useEffect(() => selection.state$.subscribe(() => side?.hide()), [selection, side]);
+  return (
+    <div className="picture-browser">
+      <Segmented<BrowserTab> label="浏览对象" size="sm" stretch value={tab} onChange={setTab}
+        options={[{ value: 'lyrics', label: '歌词' }, { value: 'structure', label: '结构' }, { value: 'assignment', label: '分配' }]} />
+      <div hidden={tab !== 'lyrics'}>{lyrics}</div>
+      <div hidden={tab !== 'structure'}>{structure}</div>
+      <div hidden={tab !== 'assignment'}>{assignment}</div>
+    </div>
+  );
+}
+
+const EMPTY: readonly AppearanceTarget[] = [];
+
+/** 画面页只挂载一份工作区、预览和时间轴。两套面板提供控件与弹窗，不各自接管导航、循环和快捷键。 */
+export function PicturePage(props: PicturePageProps) {
+  const { audio, session, store, orchestration, selection } = props;
+  const focus = useObservable(selection.state$);
+  const view = useObservable(store.state$);
+  const scene = useObservable(orchestration.state$);
+  const [effectRequest, setEffectRequest] = useState(0);
+  const [showTrial, setShowTrial] = useState(false);
+  const [loop, setLoop] = useState(false);
+  useLayoutEffect(() => selection.connect(), [selection]);
+
+  const targets = focus.kind === 'targets' ? focus.targets : EMPTY;
+  const only = targets.length === 1 ? targets[0] : undefined;
+  const selectedClipIds = useMemo(() => targets.flatMap(t => t.kind === 'clip' ? [t.clipId] : []), [targets]);
+  const onTargets = useCallback((next: readonly AppearanceTarget[], anchor?: string) => selection.choose(next, anchor), [selection]);
+  const orch = usePictureOrchestration({
+    ...props, store: orchestration,
+    onOpenBlockAppearance: id => { selection.node(id); setEffectRequest(n => n + 1); },
+  }, {
+    selectedClipIds, applications: view.applications?.index,
+    onSelectNode: id => selection.node(id),
+    onSelectClips: ids => selection.choose(ids.map(id => clipTarget(scene.branchId, id))),
+    onSelectBranch: branchId => selection.choose([{ kind: 'branch', branchId }]),
+    onSelectLeadIn: id => selection.selectLeadIn(id),
+    onSelectLeadInStyle: () => selection.selectLeadIn(),
+    onSelectClipLines: clip => selection.lines(clip.lineIds, clip.lineIds[0]),
+    onClearLines: () => selection.clearLines(),
+  });
+  const enabled = focus.kind === 'targets' && !view.reselect && view.targets === targets;
+  const showingTrial = enabled && showTrial && !!view.trial;
+  const style = usePictureAppearance(props, {
+    enabled, onTargets, effectRequest, showingTrial, onShowTrial: setShowTrial,
+    position: orch.position, layout: orch.layout,
+  });
+  const { lines, state } = orch;
+
+  // 定位、播放时恢复成片，保留模板选择；再次切到“试看”时按新的播放头重新生成。
+  useEffect(() => {
+    if (!audio) return;
+    const stopPlay = audio.state$.subscribe(s => { if (s.playing) setShowTrial(false); });
+    const stopSeek = audio.timelineReset$.subscribe(() => setShowTrial(false));
+    return () => { stopPlay(); stopSeek(); };
+  }, [audio]);
+  const trial = showingTrial && view.trial?.revision === session.latestRevision &&
+    view.trial.timeUs === Math.round(previewTimeUs(audio)) && !audio?.playing ? view.trial : undefined;
+  const imageUrl = useObjectUrl(trial?.frame);
+  const replacement: PreviewReplacement | undefined = style.fillReplacement ?? (trial ? {
+    title: `试看 · ${trial.templateName}`, imageUrl,
+    placeholder: trial.error ?? '正在生成试看画面……',
+    hint: `${trial.targetText} · 尚未应用。可在右侧调整位置，切回当前画面后可拖动。`,
+  } : undefined);
+
+  const marked = useMemo(() => {
+    const ids = new Set(orch.marked);
+    for (const target of targets) {
+      if (!('branchId' in target) || target.branchId !== scene.branchId) continue;
+      if (target.kind === 'branch') for (const line of lines) ids.add(line.id);
+      if (target.kind === 'line') ids.add(target.lineId);
+      if (target.kind === 'token') ids.add(target.tokenId);
+    }
+    return ids;
+  }, [targets, scene.branchId, orch.marked, lines]);
+  const anchor = only?.kind === 'token' ? { lineId: only.lineId, tokenId: only.tokenId } : orch.anchor;
+  const span = useMemo(() => orch.loopSpan ?? timedSpan(lines,
+    only?.kind === 'token' ? new Set([only.lineId]) : marked), [orch.loopSpan, only, lines, marked]);
+  const startUs = span?.startUs;
+  const endUs = span?.endUs;
+  useEffect(() => {
+    audio?.setLoop(loop && startUs !== undefined && endUs !== undefined ? { startUs, endUs } : undefined);
+  }, [audio, loop, startUs, endUs]);
+  useEffect(() => () => audio?.setLoop(undefined), [audio]);
+  const pick = useCallback((value: Selection, options: TimelineModifiers) => {
+    const line = lines.find(l => l.id === value.lineId);
+    if (line) selection.pick(value.tokenId ? tokenTarget(line, value.tokenId) : lineTarget(line), options);
+  }, [selection, lines]);
+  const box = useCallback((ids: string[], options: TimelineModifiers) => selection.box(ids, options.additive), [selection]);
+  const band = useCallback((track: string, id: string, options: TimelineModifiers) => {
+    if (track === 'clips') selection.pick(clipTarget(scene.branchId, id), options);
+    else if (track === 'text') selection.node(id);
+    else if (track === 'leadIns') selection.selectLeadIn(id);
+  }, [selection, scene.branchId]);
+  usePictureKeys(props, selection, orch.onDelete);
+
+  const inspector = focus.kind === 'reselect'
+    ? <div className="picture-reselect" role="status">{focus.message}</div>
+    : focus.kind === 'targets' ? style.inspector : orch.layout;
+  return (
+    <WorkLayout
+      page="picture" className="picture" stage="center"
+      left={{ label: '画面对象', content: <ObjectBrowser selection={selection} lyrics={style.browser}
+        structure={orch.structure} assignment={orch.assignment} /> }}
+      center={
+        <section className="orch-canvas stage-canvas">
+          <SceneCanvas {...orch.canvasProps} onFocusLine={line => selection.lines([line.lineId], line.lineId, line.branchId)}
+            picture={{
+              drag: enabled && (only?.kind === 'line' || only?.kind === 'node') ? only.kind : 'none',
+              replacement, warning: style.warning, replay: style.replay,
+              onLayout: style.fillActive ? undefined : () => { store.endTrial(); setShowTrial(false); },
+            }} />
+        </section>
+      }
+      right={{ label: '画面属性', quickPanel: style.quickPanel, content: inspector }}
+      timeline={!!audio}
+      dock={<>
+        <NoAudioBar session={session} />
+        {audio && <Timeline key={state.summary.audioAssetId} audio={audio} lines={lines} selection={anchor}
+          frameRate={session.frameRate} marked={marked} onSelect={pick} onSelectLines={box}
+          tracks={orch.tracks} onSelectBand={band}
+          help="点选句子、字或色带 · Shift 连选 · Ctrl／⌘ 加选 · 拖动空白处框选"
+          leading={<Transport audio={audio} lines={lines} loopLine={loop} onLoopLine={setLoop}
+            loopAvailable={!!span} loopLabel="循环选中" help="空格 播放／暂停 · ↑↓ 选句 · ←→ 选字" />}
+        />}
+      </>}
+      status={<StatusBar state={state} />}
+    >
+      {orch.dialogs}
+      {style.dialogs}
+    </WorkLayout>
+  );
+}

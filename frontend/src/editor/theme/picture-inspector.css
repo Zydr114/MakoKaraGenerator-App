@@ -32,6 +32,8 @@
   line-height: 1.35;
 }
 .picture-template-summary {
+  border: 0;
+  border-block: 1px solid var(--line);
   width: 100%;
   display: flex;
   align-items: center;

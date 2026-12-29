@@ -13,11 +13,12 @@ import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
 import { StatusChip } from './StatusChip';
 
-export type Page = 'home' | 'lyrics' | 'orchestration' | 'appearance' | 'library' | 'market' | 'export';
-export type EditPage = 'lyrics' | 'orchestration' | 'appearance';
+export type Page = 'home' | EditPage | 'library' | 'market' | 'export';
+export type EditPage = 'lyrics' | 'picture' | 'orchestration' | 'appearance';
 
 const EDIT_PAGES: readonly { value: EditPage; label: string; icon: IconName }[] = [
   { value: 'lyrics', label: '歌词', icon: 'lyrics' },
+  { value: 'picture', label: '画面', icon: 'image' },
   { value: 'orchestration', label: '编排', icon: 'dashboard' },
   { value: 'appearance', label: '外观', icon: 'palette' },
 ];
@@ -41,7 +42,7 @@ export interface AppBarProps {
 
 /**
  * 顶栏（界面改版 §2.5）：取代原来的顶栏加导航栏。
- * 有工程时：标志（回首页）、工程名菜单、工程设置、保存状态、页面（歌词、编排、外观）、样式库；右侧状态胶囊、撤销重做、
+ * 有工程时：标志（回首页）、工程名菜单、工程设置、保存状态、页面（歌词、画面、编排、外观）、样式库；右侧状态胶囊、撤销重做、
  * 应用设置、保存、导出视频。没有工程时：标志加应用名、样式库、状态胶囊、应用设置、关于。导出页：返回编辑加标题。
  */
 export function AppBar(props: AppBarProps) {

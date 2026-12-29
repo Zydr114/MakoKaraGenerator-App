@@ -47,6 +47,17 @@ export type ExportQuality = (typeof EXPORT_QUALITIES)[number];
 export const EXPORT_VIDEO_ENCODERS = ['auto', 'software', 'nvenc', 'vaapi', 'qsv', 'amf'] as const;
 export type ExportVideoEncoder = (typeof EXPORT_VIDEO_ENCODERS)[number];
 
+export const EXPORT_SPEED_PRESETS = ['fast', 'medium', 'slow'] as const;
+export type ExportSpeedPreset = (typeof EXPORT_SPEED_PRESETS)[number];
+
+/** 单次导出的编码覆盖。质量值与视频码率互斥，未指定的参数沿用档位设置。 */
+export interface ExportEncodingOptions {
+  qualityValue?: number | null;
+  speedPreset?: ExportSpeedPreset | null;
+  videoBitrateKbps?: number | null;
+  audioBitrateKbps?: number | null;
+}
+
 export const EXPORT_VERIFICATION_MODES = ['fast', 'fullDecode'] as const;
 export type ExportVerificationMode = (typeof EXPORT_VERIFICATION_MODES)[number];
 
@@ -129,6 +140,7 @@ export interface ExportJobInput {
   /** 省略为 standard。 */
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder | null;
+  encodingOptions?: ExportEncodingOptions | null;
   /** 导出验证模式：省略或 fast 为快速容器/封包校验，fullDecode 为完整逐帧解码校验（较慢）。 */
   verificationMode?: ExportVerificationMode | null;
   /** 省略为 true；工程没有音频时必须为 false。 */
@@ -162,6 +174,7 @@ export interface ExportJobInputSnapshot {
   includeAudio: boolean;
   quality: ExportQuality;
   videoEncoder?: ExportVideoEncoder | null;
+  encodingOptions?: ExportEncodingOptions | null;
   verificationMode?: ExportVerificationMode | null;
   audio?: { assetId: string; sizeBytes: number; sha256: string; audioProfile?: string } | null;
   /** 固定任务实际采用的快门参数。旧任务可能没有记录。 */

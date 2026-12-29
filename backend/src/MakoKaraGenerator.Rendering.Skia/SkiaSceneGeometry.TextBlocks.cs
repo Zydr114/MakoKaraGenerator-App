@@ -16,7 +16,9 @@ public sealed partial class SkiaSceneGeometry
         internal TextLayoutOptions Options => Run.Options;
         internal float OffsetX => Run.OffsetX;
     }
-    internal sealed record BlockRow(ImmutableArray<BlockRun> Runs, SKRect Ink, SKRect Decorated, SKRect CaptureBounds,
+    // 整形区间包括纯空白，绘制批次可能按颜色拆开同一区间。二者的索引不互换。
+    internal sealed record BlockRow(ImmutableArray<TextRun> ShapeRuns, ImmutableArray<BlockRun> Runs,
+        SKRect Ink, SKRect Decorated, SKRect CaptureBounds,
         float OriginX = 0, float BaselineY = 0);
     internal sealed record BlockLayout(ImmutableArray<BlockRow> Rows, double Fit, SKRect Bounds, SKRect CaptureBounds)
     {
@@ -81,6 +83,7 @@ public sealed partial class SkiaSceneGeometry
 
     private BlockRow ShapeTextRow(TextBlockRow row, ImmutableArray<PresetStyleResolution> styles)
     {
+        var shapeRuns = ImmutableArray.CreateBuilder<TextRun>();
         var runs = ImmutableArray.CreateBuilder<BlockRun>();
         SKRect ink = SKRect.Empty, decorated = SKRect.Empty, capture = SKRect.Empty;
         var text = string.Concat(row.Spans.Select(span => span.Text));
@@ -104,6 +107,7 @@ public sealed partial class SkiaSceneGeometry
             int end = first + 1;
             while (end < styles.Length && (boundaries[end] == boundaries[end + 1] || styles[end].Style.Typography == style.Typography)) end++;
             var run = ShapeRun(text[boundaries[first]..boundaries[end]], style, boundaries[first], drawUnitStart, cursor);
+            shapeRuns.Add(run);
             var shaped = run.Shaped;
             if (!string.IsNullOrWhiteSpace(shaped.Text))
             {
@@ -137,7 +141,7 @@ public sealed partial class SkiaSceneGeometry
             drawUnitStart += shaped.DrawUnits.Length;
             first = end;
         }
-        return new(runs.ToImmutable(), ink, decorated, capture);
+        return new(shapeRuns.ToImmutable(), runs.ToImmutable(), ink, decorated, capture);
 
         void Add(TextRun run, PresetStyleResolution resolution, ImmutableArray<int> indices)
         {

@@ -132,7 +132,7 @@ public sealed partial class SkiaSceneGeometry
         }
         var annotations = layout.Ruby;
         var owner = new WeakReference<SkiaSceneGeometry>(this);
-        var baseOutlines = ShapeSource(owner, shaped, layout.Run.Options, lineGeometry.OriginX, lineGeometry.BaselineY);
+        var baseOutlines = ShapeSource(owner, shaped, layout.OptionsAt, lineGeometry.OriginX, lineGeometry.BaselineY);
         int offset = 0;
         TextSpan[] spans = [.. line.Tokens.Select(token =>
         {
@@ -177,7 +177,7 @@ public sealed partial class SkiaSceneGeometry
                 }
                 foreach (RubyLayout annotation in annotations.Where(annotation => annotation.TokenIndex == i))
                 {
-                    var rubyOutlines = ShapeSource(owner, annotation.Shaped, annotation.Options,
+                    var rubyOutlines = ShapeSource(owner, annotation.Shaped, _ => annotation.Options,
                         lineGeometry.OriginX + annotation.X, lineGeometry.BaselineY + annotation.Baseline);
                     for (int unitIndex = 0; unitIndex < annotation.Shaped.DrawUnits.Length; unitIndex++)
                     {

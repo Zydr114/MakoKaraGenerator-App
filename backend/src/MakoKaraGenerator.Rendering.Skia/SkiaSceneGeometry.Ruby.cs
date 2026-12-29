@@ -14,11 +14,6 @@ public sealed partial class SkiaSceneGeometry
 
     internal sealed record RubyLayoutSegment(string Id, float Left, float Right);
 
-    internal sealed record LineLayout(TextRun Run, ImmutableArray<RubyLayout> Ruby, RubySpacingStatus SpacingStatus)
-    {
-        internal ShapedLine Shaped => Run.Shaped;
-    }
-
     internal LineLayout GetLineLayout(LyricLine line, LyricStyle style)
     {
         if (line.RubyAnnotations.IsEmpty)

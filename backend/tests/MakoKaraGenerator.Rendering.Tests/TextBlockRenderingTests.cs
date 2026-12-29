@@ -98,6 +98,44 @@ public sealed class TextBlockRenderingTests
     }
 
     [Fact]
+    public void 混排行按整形区间组装且保留空白与每个字簇的真实字号()
+    {
+        using var geometry = new SkiaSceneGeometry();
+        var block = Example() with { Rows = [new() { Id = "r", Spans = [
+            new() { Id = "base", Text = "a" },
+            new() { Id = "mark", Text = "\u0301V", StyleOverride = new() { UnsungColor = Green } },
+            new() { Id = "pad", Text = " ", StyleOverride = new() { FontSizePx = 13 } },
+            new() { Id = "name", Text = "HH", StyleOverride = new() { FontSizePx = 23 } },
+        ] }] };
+        var row = Assert.Single(geometry.GetBlockLayout(Assert.Single(TextBlockSchedule.For(Snapshot(block)))).Rows);
+        Assert.Equal(3, row.ShapeRuns.Length);
+        var layout = SkiaSceneGeometry.LineLayout.Compose(row.ShapeRuns);
+        Assert.Equal("a\u0301V HH", layout.Shaped.Text);
+        Assert.Equal(row.ShapeRuns.Sum(run => run.Shaped.DrawUnits.Length), layout.Shaped.DrawUnits.Length);
+        var seen = 0;
+        foreach (var run in row.ShapeRuns)
+        {
+            Assert.Equal(seen, run.DrawUnitStart);
+            foreach (var unit in run.Shaped.DrawUnits)
+            {
+                Assert.Same(run.Options, layout.OptionsAt(seen));
+                var actual = layout.Shaped.DrawUnits[seen++];
+                Assert.Equal(unit.Utf16Start + run.Utf16Start, actual.Utf16Start);
+                Assert.Equal(unit.X + run.OffsetX, actual.X);
+                Assert.Equal(unit.Glyphs.Length, actual.Glyphs.Length);
+                foreach (var (source, glyph) in unit.Glyphs.Zip(actual.Glyphs))
+                {
+                    Assert.Equal(source.GlyphId, glyph.GlyphId);
+                    Assert.Equal(source.X + run.OffsetX, glyph.X);
+                    Assert.Equal(source.InkBounds?.Left + run.OffsetX, glyph.InkBounds?.Left);
+                }
+            }
+        }
+        Assert.Equal(4, layout.Shaped.DrawUnits[^2].Utf16Start);
+        Assert.Equal(23, layout.OptionsAt(seen - 1).FontSizePx);
+    }
+
+    [Fact]
     public void 组合音标跨字号边界不会被拆成独立字形()
     {
         using var geometry = new SkiaSceneGeometry();

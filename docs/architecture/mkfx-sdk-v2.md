@@ -1,6 +1,6 @@
 # MKFX SDK v2 实现地图
 
-**适用基线**　SDK 2.10.0，包格式 3。本文面向维护者，记录已接通的行为和扩展边界。编写效果包请查[脚本 SDK v2 API 参考](../style-reference/README.md)，公开类型以 [Scripting.Abstractions](../../backend/src/MakoKaraGenerator.Scripting.Abstractions) 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)交叉核对。
+**适用基线**　SDK 2.10.0，包格式 3。本文面向维护者，记录已接通的行为和扩展边界。编写效果包请查[脚本 SDK v2 API 参考](../style-reference/README.md)，公开类型以 [Scripting.Abstractions](../../backend/src/MakoKaraGenerator.Scripting.Abstractions)、[原始签名](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)和[兼容扩展签名](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.additions.txt)交叉核对。
 
 判断一项能力是否可用，需要沿着清单读取、编译、Worker 准入、脚本写入、帧合成、后端执行和像素测试逐层确认。例如图文件允许表达多种坐标空间，当前执行器只接受画布空间。
 
@@ -10,6 +10,8 @@
 .mkfx / 作者目录 → 校验完整文件集 → 包修订 → 工程实例或源材质引用
                                               ↓
 工程快照 + 固定分析输入 + 编译产物 → Worker 核对部署身份与资源
+                                              ↓
+             可选 ConfigureTypography → 冻结 Token 排版声明
                                               ↓
                        固定源索引 → Declare → 准备数据与粒子计划
                                               ↓
@@ -40,10 +42,10 @@
 | --- | --- |
 | `packageId`、包自身 `version`、`revision` | 包名和作者版本用于识别，工程按包 ID 与内容修订固定实际字节。工程实例还保存导出、参数、种子、绑定、订阅、图层等信息 |
 | `packageVersion = 3` | 归档清单格式。现有大量 v2 包已经使用数字 3 |
-| `sdkVersion = 2.10.x` | [Core 的选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)检查规范版本及主次版本。Worker 仅上报 2.10，补丁号不影响能力。旧清单在编译前被拒绝 |
+| `sdkVersion = 2.10.x` | [Core 的选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)检查规范版本及主次版本。Worker 仅上报 2.10，补丁号不影响能力。保留现有 2.10.x 清单，其他次版本在编译前被拒绝 |
 | `skia-ganesh-3.119.4-v2` | 包的执行 profile。启用效果实例或引用运行时源材质要求 Vulkan，闲置包本身不触发此设备要求 |
 | `skia-raster-3.119.4-v1` | [包内 shader 程序格式](../../backend/src/MakoKaraGenerator.Core/Effects/ShaderProgramDefinition.cs)，由独立的编译与反射逻辑校验。名称不代表 SDK v2 可以回落 CPU |
-| 工程、HTTP、Worker、编译缓存 | [工程 Schema](../../backend/src/MakoKaraGenerator.Core/Projects/Project.cs) 在本基线为 39。HTTP 合同、Worker 能力、编译规则和产物格式各自演进，与产品版本独立 |
+| 工程、HTTP、Worker、编译缓存 | [工程 Schema](../../backend/src/MakoKaraGenerator.Core/Projects/Project.cs) 43 支持手动设置 Token 字体与字号。HTTP 合同、Worker 能力、编译规则和产物格式各自演进，与产品版本独立 |
 
 ### 三种导出与两类引用
 
@@ -64,6 +66,7 @@
 
 | 阶段 | 输入与输出 | 不能跨越的边界 |
 | --- | --- | --- |
+| [ConfigureTypography](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/Typography.cs) | 在绑定范围内按源歌词 Token 声明字体和字号。静态声明按属性叠加到已解析的工程样式，参与基础整形及扫字 | 只读固定源 Token、参数和种子。不能查询帧或布局。渲染投影不会改写工程 |
 | [Declare](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/PureEffect.cs) | 固定歌词、场景、参数、音频、媒体查询目录、资源、种子、时间线和源索引。返回只读 `PreparedEffect`，可含粒子计划、几何采样策略和画布声明 | 媒体目录只解析查询身份。帧服务和 writer 不得放入准备记录。固定输入变化、重载或失败后重建会再次调用 |
 | [Evaluate](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextFrame.cs) | 整数微秒时刻、演唱与展示、基础几何、基线样式、行装载与退场副本。通过 [TextOutput](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextOutput.cs) 提交有序写入 | 各实例读取基础数据，不能将前一实例的未完成写入当作输入。历史锚点补算可能再次调用 |
 | [宿主合成](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.Pure.cs) | 按目标合成变换、样式、Warp、图和材质槽。生成 [PreparedRenderFrame](../../backend/src/MakoKaraGenerator.Rendering.Abstractions/PreparedRenderFrame.cs) 并校验真实整形分区 | 后写覆盖不会抵消已有写入消耗。材质 uniform 还需匹配整帧最终材质身份 |
@@ -81,7 +84,8 @@
 - [SDK 2.7](../style-reference/guide-audio-reactive-particles.md) 主音轨按授权启动真实 Worker。KAS2 块写入版本化只读轨，绑定运行时摘要。每跳写 1025 个单侧幅值、RMS、峰值与首样本。节拍与预烘信号按声明在固定轨上建立。图资源按设备和帧共享。几何粒子和附着沿用文字锚点补算预算。
 - [SDK 2.8](../style-reference/guide-projection-and-afterimages.md) 相机域内稳定排序，复用着色文字，以显式硬切和装载身份约束历史几何。
 - [SDK 2.9](../style-reference/guide-text-replacement-and-shutter.md) 按装载和真实绘制单元仲裁文字接管。工程 Schema 39 与 HTTP 1.77.0 同步快门配置，全帧在线性预乘 RGBA16F 中累积。
-- [SDK 2.10](../style-reference/guide-padded-fragments.md) 新增 `Mesh.FragmentsPadded`。无留边时将墨迹框传入前两个参数。包准入先于编译，次版本参与编译缓存键。Worker 需要显式上报 2.10，权限表沿用 2.9。墨迹框、工程 Schema、HTTP 合同和包格式保持不变。
+- [SDK 2.10](../style-reference/guide-padded-fragments.md) 新增 `Mesh.FragmentsPadded`。无留边时将墨迹框传入前两个参数。包准入先于编译，次版本参与编译缓存键。Worker 需要显式上报 2.10 和完整能力表。
+- [SDK 2.10 字体扩展](../style-reference/guide-token-typography.md) 按包级 `requires` 授予 `token.typography`、`typography.read` 和 `cluster.font`。两种写入还须检查输出目标。既有可选声明继续走回退分支。静态整形决定字号、字位和扫字路径。[动态字形替换](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaSceneGeometry.ClusterFonts.cs)只改变本帧绘制和相应墨迹。晚期通过 `VisualFrame.TryGetDrawnOutline` 读取实际字形，原有轮廓查询仍读取静态结果。
 
 ### SDK 2.2 的索引与生命周期
 
@@ -160,9 +164,12 @@
 
 SDK 2.10 的回归见[三个效果包同屏与重放](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V22MixedPackageTests.cs)、[透明度与目标权限](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TextOpacityPackageTests.cs)和 [Worker 版本准入](../../backend/tests/MakoKaraGenerator.Backend.Hosting.Tests/WorkerPackageProfileAdmissionTests.cs)。
 
+在本地仓库包含提交 `430a6a5c` 且已还原后端测试依赖时，从仓库根目录执行 `python3 backend/tools/check-sdk-210-compat.py`。该检查在临时目录构建原版 SDK，用原版引用编译未经修改的 `WordEmphasis`，并在当前宿主分别执行这份二进制和当前编译器生成的版本，核对声明、求值和变换。生产环境仍按当前部署身份重新生成缓存，不能将旧编译缓存直接复制到新宿主。
+
 | 变更风险 | 最小定位路径 |
 | --- | --- |
 | 公开接口、分析器或编译键漂移 | [公开 API 快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/SdkV2PublicSurfaceSnapshotTests.cs)、[纯度](../../backend/tests/MakoKaraGenerator.Scripting.Tests/ScriptV2PurityAnalyzerTests.cs)、[共享编译](../../backend/tests/MakoKaraGenerator.Scripting.Tests/SharedCompilationTests.cs) |
+| 同行混排与逐帧字体变化 | [作者示例编译](../../backend/tests/MakoKaraGenerator.Scripting.Tests/TypographyGuideTests.cs)、[歌词混排](../../backend/tests/MakoKaraGenerator.Rendering.Tests/LyricTypographyTests.cs)、[字形替换](../../backend/tests/MakoKaraGenerator.Rendering.Tests/ClusterFontTests.cs)、[整包执行](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TypographyPackageTests.cs) |
 | 文字切片的描边、阴影与辉光被截断 | [外扩网格与预算](../../backend/tests/MakoKaraGenerator.Scripting.Tests/MeshFragmentsPaddedTests.cs)、[弯曲切片的普通和透明帧](../../backend/tests/MakoKaraGenerator.Rendering.Tests/PaddedTextReplacementTests.cs) |
 | 透明输出缺失背景媒体后材质报越界 | [作者输出和宿主回退的覆盖检查](../../backend/tests/MakoKaraGenerator.Rendering.Tests/MaterialCoverageTests.cs)、[多层描边](../../backend/tests/MakoKaraGenerator.Rendering.Tests/MixedEffectPackageTests.ProductionMaterials.cs) |
 | Warp 破坏注音、连字、扫字或透明像素 | [Warp 像素](../../backend/tests/MakoKaraGenerator.Rendering.Tests/WarpPixelRenderingTests.cs)、[分区](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TextPartitionTests.cs) |

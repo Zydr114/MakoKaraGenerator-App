@@ -210,7 +210,8 @@ sequenceDiagram
    - 歌曲字段保存在 `LyricPresentationDefinition.SongFields`，独立文本块保存在场景叶节点的 `TextBlock`。时段通过 `TextBlockResolver` 从主歌词显示计划、演唱时间和合成时长派生。编辑器读取偏移前的边界，预览和导出共用偏移并裁切后的半开区间。
    - Schema 42 将整块手动外观统一存入场景节点的 `StyleOverride`。模板按节点绑定，随工程保存固定快照与包资源。`PresetStyleResolver` 按工程、真实祖先链、节点、行、片段依次解析，同一层的手动值覆盖模板声明的对应属性。字幕采用未唱态外观，MSE 使用空演唱者上下文。内容与排版编辑仅提交各层显式改动。
    - 歌词与字幕共用渲染内部的 `TextRun`，保留整形结果、字体选项、源区间、绘制单元起点和基线偏移。相同排版参数的片段一起整形，跨边界的字簇由首字符所属片段绘制一次。不同字号共用行基线。歌词沿用原有 Token 关联、注音和扫字逻辑。
-   - `Stack` 按子节点顺序排列参考框。编辑器与渲染器使用同一 `SceneTreeGeometryResolver`，子项的旋转、缩放影响所占空间，播放时的可见性不影响排布。文本块内部纵向排列非空行，按各行装饰范围测量，超出参考框时整体等比缩小。文本块与歌词共用 `SceneFrame` 和帧绘制计划，默认在歌词之上、`AboveText` 之前绘制。父组和文本块自身的组效果均可捕获文字。SDK v2 通过已有节点绑定、组目标与材质接口工作，字幕不创建歌词分支或演唱事件。
+   - `Stack` 按子节点顺序排列参考框。编辑器与渲染器使用同一 `SceneTreeGeometryResolver`，子项的旋转、缩放影响所占空间，播放时的可见性不影响排布。文本块内部纵向排列非空行，按各行装饰范围测量，超出参考框时整体等比缩小。文本块与歌词共用 `SceneFrame` 和帧绘制计划，默认在歌词之上、`AboveText` 之前绘制。父组和文本块自身的组效果均可捕获文字。
+   - `TextPresentationCatalog` 为需要文字目标的字幕生成快照内的展示行。歌词与字幕共用 `SceneLineSample`、单元几何、材质和捕获流程。`TextPresentationProjection` 为 SDK v2 提供无演唱时间的临时来源及装载。内部来源不进入工程歌词、打轴界面或可编辑场景定义。布局容器只需提供真实的排版和显示时段。扩展方式见[文字展示模型与 MKFX 兼容性](../plan/text-presentation-and-mkfx.md)。
    - 工程 Schema 40 在每个 `LyricDisplayProgram` 保存可空的 `Paragraphs`。轮换布局按演唱空档派生段界，默认停唱满 8 秒分段。段界重置槽位与预显时钟。卡拉 OK 双行默认使用 `UntilSlotReplacement`，仅延长可见区间，不延长演唱。帧采样、同帧测量和 SDK 时间线共用显示计划。
    - 编排容器与槽位（`Auto`、`SlotSequence` 等）只负责几何排布与可见性调度（`RevealMode`、`MaxVisibleLines`、`ConflictPolicy`、`RetentionPolicy`），**绝不内置入场/退场动画或透明度插值**；所有动态视觉效果统一由 SDK v2 效果组件与模板实现。
 3. **严格持久化与 Schema 演化**：

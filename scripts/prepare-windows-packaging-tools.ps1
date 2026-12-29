@@ -1,6 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
+    [switch]$CheckToolchainOnly,
     [string]$CacheDirectory = (Join-Path $PSScriptRoot '../.local/windows-media-cache'),
     [string]$ExportToolsDirectory = (Join-Path $PSScriptRoot '../.local/windows-export-tools'),
     [string]$DevkitDirectory = (Join-Path $PSScriptRoot '../.local/windows-media-devkit'),
@@ -29,71 +30,19 @@ $CompilerPath = Join-Path $LlvmMingwBin 'x86_64-w64-mingw32-clang.exe'
 $TarExe = Join-Path $env:SystemRoot 'System32/tar.exe'
 $CurlExe = Join-Path $env:SystemRoot 'System32/curl.exe'
 
-$Pins = [ordered]@{
-    'ffmpeg-946fcce07b.tar.gz' = @{
-        Sha256 = '86f82e82456005881d1b97e9ce02f8a40bf2d181c8c958f8ae736886fdba2a34'
-        Urls   = @('https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/946fcce07b')
-    }
-    'x264-31e19f92.tar.gz' = @{
-        Sha256 = 'd053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9'
-        Urls   = @('https://code.videolan.org/videolan/x264/-/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d/x264-31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz')
-    }
-    'x265_4.2.tar.gz' = @{
-        Sha256 = '40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210'
-        Urls   = @('https://download.videolan.org/pub/videolan/x265/x265_4.2.tar.gz')
-    }
-    'libvpx-1.17.0.tar.gz' = @{
-        Sha256 = '1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a'
-        Urls   = @('https://codeload.github.com/webmproject/libvpx/tar.gz/refs/tags/v1.17.0')
-    }
-    'opus-1.6.1.tar.gz' = @{
-        Sha256 = '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1'
-        Urls   = @('https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz')
-    }
-    'perl.tar.zst' = @{
-        Sha256 = 'fe3076e4066df5f34feed3be5a382bb54b631c0f1d80175e2ca29392191b69d3'
-        Urls   = @('https://repo.msys2.org/msys/x86_64/perl-5.42.3-5-x86_64.pkg.tar.zst')
-    }
-    'rubberband-3.3.0.tar.gz' = @{
-        Sha256 = '2bb837fe00932442ca90e185af8a468f7591df0c002b4a9e27a1bced1563ac84'
-        Urls   = @('https://codeload.github.com/breakfastquay/rubberband/tar.gz/refs/tags/v3.3.0')
-    }
-    'zlib-1.4.tar.gz' = @{
-        Sha256 = '02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584'
-        Urls   = @(
-            'https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz',
-            'https://zlib.net/fossils/zlib-1.4.tar.gz'
-        )
-    }
-    'nv-codec-headers-12.1.14.1.tar.gz' = @{
-        Sha256 = '043e46265517855f13bcb98b3a225b2761b2a83983b1645fa1d05876f1c3a781'
-        Urls   = @('https://github.com/FFmpeg/nv-codec-headers/releases/download/n12.1.14.1/nv-codec-headers-12.1.14.1.tar.gz')
-    }
-    'AMF-headers-v1.5.3.tar.gz' = @{
-        Sha256 = '0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be'
-        Urls   = @('https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz')
-    }
-    'llvm-mingw-20261117-ucrt-x86_64.zip' = @{
-        Sha256 = '4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412'
-        Urls   = @('https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip')
-    }
-    'msys2-base-x86_64-20260927.tar.xz' = @{
-        Sha256 = 'ea2f31a0b6ade63914ce441ffb022f0f6aa96982bfefa2326460a26d5fb01322'
-        Urls   = @('https://repo.msys2.org/distrib/x86_64/msys2-base-x86_64-20260927.tar.xz')
-    }
-    'make.tar.zst' = @{
-        Sha256 = 'af0bdba17f06fe037f0194069adaa31a8fe45f1a11381501896aea1fae37bd5d'
-        Urls   = @('https://repo.msys2.org/msys/x86_64/make-4.4.1-3-x86_64.pkg.tar.zst')
-    }
-    'nasm.tar.zst' = @{
-        Sha256 = '1ab3d9d7f86f57a66cc506799648527b9215c3eb1b7bd404d886d59b503a05b7'
-        Urls   = @('https://repo.msys2.org/msys/x86_64/nasm-3.02-1-x86_64.pkg.tar.zst')
-    }
-    'pkgconf.tar.zst' = @{
-        Sha256 = '38efd4928ac0cb06e9bd558baa533fc923c0592115bf9bd44970250f3ae2cb7e'
-        Urls   = @('https://repo.msys2.org/msys/x86_64/pkgconf-2.5.1-1-x86_64.pkg.tar.zst')
-    }
-    'ffmpeg-9.0.2.tar.xz' = @{
+$exportRecipe = Join-Path $PSScriptRoot 'build-windows-export-tools.ps1'
+$exportPins = & $exportRecipe -ListPins -CheckToolchainOnly:$CheckToolchainOnly
+$Pins = @{}
+foreach ($name in $exportPins.Keys) {
+    $hash, $url = $exportPins[$name]
+    $Pins[$name] = @{ Sha256 = $hash; Urls = @($url) }
+}
+if (-not $CheckToolchainOnly) {
+    $Pins['zlib-1.4.tar.gz'].Urls = @(
+        'https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz'
+        $Pins['zlib-1.4.tar.gz'].Urls
+    )
+    $Pins['ffmpeg-9.0.2.tar.xz'] = @{
         Sha256 = '8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e'
         Urls   = @('https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz')
     }
@@ -206,6 +155,12 @@ if ($ninjaDir -and -not ($env:PATH.Split(';') -contains $ninjaDir)) {
     $env:PATH = "$ninjaDir;$env:PATH"
 }
 
+if ($CheckToolchainOnly) {
+    foreach ($name in $exportPins.Keys) { $null = Ensure-PinnedArchive $name }
+    & $exportRecipe -CheckToolchainOnly -CacheDirectory $CacheDirectory -Jobs $Jobs
+    return
+}
+
 # 1. Ensure llvm-mingw compiler is extracted (needed both to build devkit and by dotnet publish).
 if (-not (Test-Path -LiteralPath $CompilerPath -PathType Leaf)) {
     $llvmArchive = Ensure-PinnedArchive 'llvm-mingw-20261117-ucrt-x86_64.zip'
@@ -226,30 +181,14 @@ if (-not (Test-Path -LiteralPath $CompilerPath -PathType Leaf)) {
 if (Test-ExportToolsValid) {
     Write-Host "[windows-packaging-tools] Reusing verified Windows export tools at $ExportToolsDirectory"
 } else {
-    foreach ($name in @(
-        'ffmpeg-946fcce07b.tar.gz',
-        'x264-31e19f92.tar.gz',
-        'x265_4.2.tar.gz',
-        'libvpx-1.17.0.tar.gz',
-        'opus-1.6.1.tar.gz',
-        'perl.tar.zst',
-        'rubberband-3.3.0.tar.gz',
-        'zlib-1.4.tar.gz',
-        'nv-codec-headers-12.1.14.1.tar.gz',
-        'AMF-headers-v1.5.3.tar.gz',
-        'llvm-mingw-20261117-ucrt-x86_64.zip',
-        'msys2-base-x86_64-20260927.tar.xz',
-        'make.tar.zst',
-        'nasm.tar.zst',
-        'pkgconf.tar.zst'
-    )) {
+    foreach ($name in $exportPins.Keys) {
         $null = Ensure-PinnedArchive $name
     }
     if (Test-Path -LiteralPath $ExportToolsDirectory) {
         Remove-Item -LiteralPath $ExportToolsDirectory -Recurse -Force
     }
     Write-Host '[windows-packaging-tools] Building Windows export tools bundle...'
-    & (Join-Path $PSScriptRoot 'build-windows-export-tools.ps1') `
+    & $exportRecipe `
         -CacheDirectory $CacheDirectory `
         -OutputDirectory $ExportToolsDirectory `
         -Jobs $Jobs

@@ -1,6 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
+    [switch]$ListPins,
+    [switch]$CheckToolchainOnly,
     [string]$CacheDirectory = (Join-Path $PSScriptRoot '../.local/windows-media-cache'),
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '../.local/windows-export-tools'),
     [ValidateRange(1, 64)] [int]$Jobs = [Math]::Min(8, [Environment]::ProcessorCount)
@@ -8,9 +10,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
-    throw 'This recipe requires native x64 Windows.'
-}
 
 $pins = [ordered]@{
     'ffmpeg-946fcce07b.tar.gz' = @('86f82e82456005881d1b97e9ce02f8a40bf2d181c8c958f8ae736886fdba2a34', 'https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/946fcce07b')
@@ -24,10 +23,29 @@ $pins = [ordered]@{
     'AMF-headers-v1.5.3.tar.gz' = @('0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be', 'https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz')
     'llvm-mingw-20261117-ucrt-x86_64.zip' = @('4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412', 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip')
     'msys2-base-x86_64-20260927.tar.xz' = @('ea2f31a0b6ade63914ce441ffb022f0f6aa96982bfefa2326460a26d5fb01322', 'https://repo.msys2.org/distrib/x86_64/msys2-base-x86_64-20260927.tar.xz')
+    'diffutils.tar.zst' = @('7902c8ce3d4dd69a0f5e98dc9d5c83c17b23314ba486169db57ef6e2835ce3b6', 'https://repo.msys2.org/msys/x86_64/diffutils-3.12-1-x86_64.pkg.tar.zst')
     'make.tar.zst' = @('af0bdba17f06fe037f0194069adaa31a8fe45f1a11381501896aea1fae37bd5d', 'https://repo.msys2.org/msys/x86_64/make-4.4.1-3-x86_64.pkg.tar.zst')
     'nasm.tar.zst' = @('1ab3d9d7f86f57a66cc506799648527b9215c3eb1b7bd404d886d59b503a05b7', 'https://repo.msys2.org/msys/x86_64/nasm-3.02-1-x86_64.pkg.tar.zst')
     'perl.tar.zst' = @('fe3076e4066df5f34feed3be5a382bb54b631c0f1d80175e2ca29392191b69d3', 'https://repo.msys2.org/msys/x86_64/perl-5.42.3-5-x86_64.pkg.tar.zst')
     'pkgconf.tar.zst' = @('38efd4928ac0cb06e9bd558baa533fc923c0592115bf9bd44970250f3ae2cb7e', 'https://repo.msys2.org/msys/x86_64/pkgconf-2.5.1-1-x86_64.pkg.tar.zst')
+}
+
+$sources = @(
+    'ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'x265_4.2.tar.gz', 'libvpx-1.17.0.tar.gz',
+    'opus-1.6.1.tar.gz', 'rubberband-3.3.0.tar.gz', 'zlib-1.4.tar.gz',
+    'nv-codec-headers-12.1.14.1.tar.gz', 'AMF-headers-v1.5.3.tar.gz'
+)
+
+# Keep the standalone, offline recipe authoritative for both downloads and extraction.
+if ($CheckToolchainOnly) {
+    foreach ($name in $sources) {
+        if ($name -notlike 'libvpx-*') { $pins.Remove($name) }
+    }
+}
+if ($ListPins) { return $pins }
+
+if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+    throw 'This recipe requires native x64 Windows.'
 }
 
 function Assert-Pin([string]$Path, [string]$Hash, [string]$Url) {
@@ -48,7 +66,7 @@ $cache = (Resolve-Path -LiteralPath $CacheDirectory).Path
 $cmakeExe = (Get-Command cmake.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Path
 $ninjaExe = (Get-Command ninja.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Path
 $output = [IO.Path]::GetFullPath($OutputDirectory, (Get-Location).Path)
-if (Test-Path -LiteralPath $output) { throw "Output already exists: $output" }
+if (-not $CheckToolchainOnly -and (Test-Path -LiteralPath $output)) { throw "Output already exists: $output" }
 foreach ($name in $pins.Keys) {
     Assert-Pin (Join-Path $cache $name) @($pins[$name])[0] @($pins[$name])[1]
 }
@@ -88,6 +106,31 @@ unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR \
 target=x86_64-w64-mingw32
 jobs="$1"
 
+# Run the actual binaries under the isolated PATH, including DLL and Perl module loading.
+printf '%s\n' '[windows-export-tools] Checking MSYS2 and LLVM tools'
+failed=0
+# FFmpeg uses the llvm-mingw gcc wrapper for host tools during cross configuration.
+for tool in diff cmp make nasm perl pkg-config awk sed grep gcc \
+    "$target-clang" "$target-clang++" "$target-windres" llvm-ar llvm-nm llvm-ranlib llvm-strip llvm-readobj; do
+    if ! "$tool" --version >/dev/null; then
+        printf '[windows-export-tools] Missing or unusable tool: %s\n' "$tool" >&2
+        failed=1
+    fi
+done
+(( failed == 0 )) || exit 1
+perl -MGetopt::Long -e 1
+
+printf '%s\n' '[windows-export-tools] Building static libvpx'
+cd libvpx-1.17.0
+CROSS="$target-" CC="$target-clang" CXX="$target-clang++" LD="$target-clang" AR=llvm-ar STRIP=llvm-strip \
+    ./configure --target=x86_64-win64-gcc --as=nasm --disable-examples --disable-tools --disable-docs \
+    --disable-unit-tests --disable-vp8 --disable-webm-io --disable-libyuv --disable-shared --enable-static
+make -j"$jobs"
+test -s libvpx.a || { echo "Missing static libvpx.a" >&2; exit 1; }
+cd ..
+
+if [[ "$4" == check ]]; then exit 0; fi
+
 printf '%s\n' '[windows-export-tools] Building static zlib'
 cd zlib-1.4
 make -j"$jobs" -f win32/Makefile.gcc CC="$target-clang" AR=llvm-ar libz.a
@@ -107,7 +150,7 @@ mkdir -p x264-install/include/ffnvcodec
 cp nv-codec-headers-12.1.14.1/include/ffnvcodec/*.h x264-install/include/ffnvcodec/
 sed 's|@@PREFIX@@|../x264-install|g' nv-codec-headers-12.1.14.1/ffnvcodec.pc.in > x264-install/lib/pkgconfig/ffnvcodec.pc
 
-printf '%s\n' '[windows-export-tools] Building static x265, Opus and libvpx'
+printf '%s\n' '[windows-export-tools] Building static x265 and Opus'
 cmake_opts=(-G Ninja "-DCMAKE_MAKE_PROGRAM:FILEPATH=$ninja_native"
     -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release
     -DCMAKE_C_COMPILER="$target-clang" -DCMAKE_CXX_COMPILER="$target-clang++" -DCMAKE_RC_COMPILER="$target-windres")
@@ -117,12 +160,6 @@ cmake_opts=(-G Ninja "-DCMAKE_MAKE_PROGRAM:FILEPATH=$ninja_native"
 "$cmake_exe" -S opus-1.6.1 -B opus-build "${cmake_opts[@]}" \
     -DOPUS_BUILD_SHARED_LIBRARY=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_BUILD_PROGRAMS=OFF
 "$cmake_exe" --build opus-build --target opus --parallel "$jobs"
-cd libvpx-1.17.0
-CROSS="$target-" CC="$target-clang" CXX="$target-clang++" LD="$target-clang" AR=llvm-ar STRIP=llvm-strip \
-    ./configure --target=x86_64-win64-gcc --as=nasm --disable-examples --disable-tools --disable-docs \
-    --disable-unit-tests --disable-vp8 --disable-webm-io --disable-libyuv --disable-shared --enable-static
-make -j"$jobs"
-cd ..
 
 # Relative paths are resolved from FFmpeg's build directory. Keep host libraries out of pkg-config.
 mkdir -p codec-pc
@@ -189,11 +226,18 @@ $rubberBandExports = @(
 Set-Content -LiteralPath (Join-Path $work 'rubberband.def') -Value (@('EXPORTS') + $rubberBandExports) -Encoding ascii
 $recipePath = Join-Path $work 'compile.sh'
 [IO.File]::WriteAllText($recipePath, ($recipe -replace "`r`n", "`n") + "`n")
+$mode = if ($CheckToolchainOnly) { 'check' } else { 'build' }
 Push-Location -LiteralPath $work
 try {
-    Invoke-Checked (Join-Path $msys 'usr/bin/bash.exe') @('--noprofile', '--norc', './compile.sh', "$Jobs", $cmakeExe, $ninjaExe)
+    Invoke-Checked (Join-Path $msys 'usr/bin/bash.exe') @('--noprofile', '--norc', './compile.sh', "$Jobs", $cmakeExe, $ninjaExe, $mode)
 } finally {
     Pop-Location
+}
+
+if ($CheckToolchainOnly) {
+    Remove-Item -LiteralPath $work -Recurse -Force
+    Write-Host '[windows-export-tools] Toolchain and static libvpx verified.'
+    return
 }
 
 $readobj = Join-Path $toolchain 'bin/llvm-readobj.exe'
@@ -257,11 +301,6 @@ foreach ($name in $notices.Keys) {
     Copy-Item -LiteralPath $notices[$name] -Destination (Join-Path $stage.FullName $name)
 }
 
-$sources = @(
-    'ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'x265_4.2.tar.gz', 'libvpx-1.17.0.tar.gz',
-    'opus-1.6.1.tar.gz', 'rubberband-3.3.0.tar.gz', 'zlib-1.4.tar.gz',
-    'nv-codec-headers-12.1.14.1.tar.gz', 'AMF-headers-v1.5.3.tar.gz'
-)
 foreach ($name in $sources) {
     $target = Join-Path $stage.FullName $name
     Copy-Item -LiteralPath (Join-Path $cache $name) -Destination $target

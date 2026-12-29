@@ -1,10 +1,11 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Time;
+using MakoKaraGenerator.Media;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Export;
 
-/// <summary>音频进入 MP4 的方式（复制或重编码）。</summary>
+/// <summary>音频进入容器的方式（复制或重编码）。</summary>
 /// <param name="Copy">是否直接复制源音频流。</param>
 /// <param name="CodecName">目标音频编码器名（复制时为源编码器名）。</param>
 /// <param name="Reason">给人看的理由，会进导出报告。</param>
@@ -28,6 +29,19 @@ public sealed record AudioEncodingPlan(bool Copy, string CodecName, string Reaso
 
     /// <summary>重编码时使用的目标音频编码器。</summary>
     public const string FallbackCodecName = "aac";
+
+    // 兼容旧的 MP4 直接复制策略，其余容器的音轨须满足所选预设。
+    internal static AudioEncodingPlan Resolve(ExportProfile profile, AudioEncodingPlan? requested)
+    {
+        if (profile.Muxer == "mp4")
+            return requested ?? Decide(null);
+        if (profile.AudioCodec == "pcm_s16le")
+            return new(false, profile.AudioCodec, "透明 MOV 使用 pcm_s16le 音轨编码，不直接复制源音频流。");
+
+        return requested?.CodecName == profile.AudioCodec
+            ? requested
+            : new(false, profile.AudioCodec, $"音轨重编码为 {profile.AudioCodec}。");
+    }
 
     /// <summary>按源音频编码器决定进入 MP4 的方式。</summary>
     /// <param name="sourceCodecName">源音频编码器名；未知时传 <see langword="null"/>。</param>
@@ -83,7 +97,7 @@ public sealed record VideoEncodingRequest
     /// <summary>喂给编码器的裸帧像素格式；默认保持 BGRA，不透明 MP4 可直接传入 NV12 消除 FFmpeg CPU 色彩转换。</summary>
     public PixelFormat InputPixelFormat { get; init; } = PixelFormat.Bgra8888Premultiplied;
 
-    /// <summary>不透明 MP4 的 H.264 编码器。</summary>
+    /// <summary>当前格式的视频编码后端。</summary>
     public ExportVideoEncoder VideoEncoder { get; init; } = ExportVideoEncoder.Software;
 
     /// <summary>VAAPI 使用的 Linux DRM 渲染设备路径。</summary>

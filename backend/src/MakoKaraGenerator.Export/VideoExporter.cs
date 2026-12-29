@@ -116,7 +116,8 @@ public sealed class VideoExporter
         IFastPixelFormatSupport? fastFormatSupport = renderSession is not null
             ? renderSession as IFastPixelFormatSupport
             : _pipeline as IFastPixelFormatSupport;
-        PixelFormat exportOutputFormat = !options.Format.SupportsAlpha()
+        ExportProfile profile = options.Format.Profile();
+        PixelFormat exportOutputFormat = !profile.HasAlpha
             ? (useFfmpegFastFormats
                 && fastFormatSupport?.SupportsNv12Output == true
                 && target.PixelWidth % 4 == 0
@@ -138,18 +139,18 @@ public sealed class VideoExporter
             if (!options.Overwrite && File.Exists(options.OutputPath))
                 throw new IOException($"输出文件已存在：{options.OutputPath}");
             audioPlan = audioPath is null ? null
-                : options.AudioEncodingPlanOverride ?? AudioEncodingPlan.Decide(audioInfo?.CodecName);
+                : options.AudioEncodingPlanOverride ?? AudioEncodingPlan.Resolve(profile, AudioEncodingPlan.Decide(audioInfo?.CodecName));
             request = new()
             {
                 OutputPath = options.OutputPath, Width = target.PixelWidth, Height = target.PixelHeight,
                 FrameRate = frameRate, TotalFrames = totalFrames,
                 Quality = ExportQualityPreset.For(options.Quality), Format = options.Format,
                 InputPixelFormat = exportOutputFormat == PixelFormat.Nv12 ? PixelFormat.Nv12 : PixelFormat.Bgra8888Premultiplied,
-                VideoEncoder = options.Format.SupportsAlpha() ? ExportVideoEncoder.Software : options.VideoEncoder,
+                VideoEncoder = profile.SupportsHardware ? options.VideoEncoder : ExportVideoEncoder.Software,
                 AudioPath = audioPath, AudioPlan = audioPlan, NormalizeAudioDuration = options.NormalizeAudioDuration, Overwrite = options.Overwrite, Timeout = options.Timeout,
             };
 
-            if (!options.Format.SupportsAlpha()
+            if (profile.SupportsZeroCopy
                 && renderSession is IGpuZeroCopyExportRenderSession { SupportsGpuZeroCopyExport: true } zeroCopyRender
                 && _encoder is IGpuZeroCopyEncoderBridge zeroCopyBridge)
             {
@@ -200,7 +201,7 @@ public sealed class VideoExporter
         RenderRequest FrameRequest(long timeUs, CancellationToken token) => new()
         {
             Project = snapshot, TimeUs = timeUs, Target = target, Quality = options.RenderQuality,
-            TransparentBackground = options.Format.SupportsAlpha(), OutputFormat = exportOutputFormat,
+            TransparentBackground = profile.HasAlpha, OutputFormat = exportOutputFormat,
             CancellationToken = token,
         };
 
@@ -442,9 +443,8 @@ public sealed class VideoExporter
 
             if (audioPlan is not null)
             {
-                warnings.Add(request.Format.SupportsAlpha()
-                    ? "透明 MOV 使用 pcm_s16le 音轨编码，不直接复制源音频流。"
-                    : audioPlan.Reason);
+                audioPlan = AudioEncodingPlan.Resolve(profile, audioPlan);
+                warnings.Add(audioPlan.Reason);
             }
 
             ReportStage(ExportStage.Verifying, encoding.OutputByteSize);
@@ -854,8 +854,7 @@ public sealed class VideoExporter
 
         if (options.Format.SupportsAlpha())
         {
-            // docs §12.3：透明输出必须验证**实际** Alpha，不能只看扩展名
-            // （本机 libvpx-vp9 就是"扩展名看着对、Alpha 悄悄丢了"的现成例子，见 ADR-0037）。
+            // 透明输出必须验证实际解码出的 Alpha，不能只看扩展名。
             warnings.Add(produced?.Video switch
             {
                 { HasAlpha: true } video => $"透明输出已确认：产物像素格式 {video.PixelFormat}，带 Alpha 通道。",
@@ -924,12 +923,8 @@ public sealed class VideoExporter
             UnconfirmedTokenCount = unconfirmed,
             TokenCount = total,
             Quality = options.Quality,
-            EncoderSettings = request.Format.SupportsAlpha()
-                ? "prores_ks / profile 4444 / yuva444p10le / vendor apl0"
-                : encoding.HardwareEncoderSettings ?? string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"libx264 CRF {request.Quality.Crf} / preset {request.Quality.EncoderPreset}"),
-            AudioCopied = !request.Format.SupportsAlpha() && (audioPlan?.Copy ?? false),
+            EncoderSettings = encoding.HardwareEncoderSettings ?? FfmpegCommandLine.SoftwareVideoEncoding(request).Description,
+            AudioCopied = audioPlan?.Copy ?? false,
             AudioSourcePath = audioPath,
             MissingResources = [.. missing],
             Warnings = [.. warnings],

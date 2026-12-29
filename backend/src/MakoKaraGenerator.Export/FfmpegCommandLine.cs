@@ -1,4 +1,5 @@
 using System.Globalization;
+using MakoKaraGenerator.Media;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Export;
@@ -36,7 +37,8 @@ internal static class FfmpegCommandLine
         ArgumentNullException.ThrowIfNull(request);
 
         bool withAudio = !string.IsNullOrWhiteSpace(request.AudioPath);
-        ExportQualityPreset preset = request.Quality;
+        ExportProfile profile = request.Format.Profile();
+        bool hardware = profile.SupportsHardware && request.VideoEncoder != ExportVideoEncoder.Software;
 
         List<string> arguments =
         [
@@ -48,10 +50,10 @@ internal static class FfmpegCommandLine
             "warning",
         ];
 
-        if (!request.Format.SupportsAlpha() && request.VideoEncoder == ExportVideoEncoder.Vaapi)
+        if (hardware && request.VideoEncoder == ExportVideoEncoder.Vaapi)
             arguments.AddRange(["-vaapi_device", request.VaapiDevicePath ?? HardwareEncoderProbe.TryFindLinuxVaapiDevice()]);
 
-        bool nv12Input = !request.Format.SupportsAlpha() && request.InputPixelFormat == PixelFormat.Nv12;
+        bool nv12Input = !profile.HasAlpha && request.InputPixelFormat == PixelFormat.Nv12;
         string rawPixelFormat = nv12Input ? "nv12" : RawPixelFormat;
 
         arguments.AddRange([
@@ -68,119 +70,36 @@ internal static class FfmpegCommandLine
             "pipe:0",
         ]);
 
-        if (withAudio && request.AudioInputFormat is "mp3" or "flac") arguments.Insert(0, "-xerror");
+        if (withAudio) AddAudioInput(arguments, request);
 
-        if (withAudio)
-        {
-            if (request.AudioInputFormat is { } inputFormat)
-            {
-                if (inputFormat is "mp3" or "flac") arguments.AddRange(["-err_detect", "explode"]);
-                arguments.Add("-protocol_whitelist"); arguments.Add("file,pipe");
-                arguments.Add("-f"); arguments.Add(inputFormat);
-            }
-            arguments.Add("-i");
-            arguments.Add(request.AudioPath!);
-        }
+        arguments.AddRange(["-map", "0:v:0"]);
+        if (withAudio) arguments.AddRange(["-map", "1:a:0"]);
 
-        arguments.Add("-map");
-        arguments.Add("0:v:0");
+        arguments.AddRange(hardware
+            ? HardwareEncodingArguments(profile, request.VideoEncoder, request.Quality.Quality, nv12Input)
+            : SoftwareVideoEncoding(request).Arguments);
+        if (withAudio) AddAudioEncoding(arguments, request);
 
-        if (withAudio)
-        {
-            arguments.Add("-map");
-            arguments.Add("1:a:0");
-        }
-
-        if (request.Format.SupportsAlpha())
-        {
-            // EXPORT-07：ProRes 4444 是首期唯一的透明档（ADR-0031）。
-            // 显式指定 yuva444p10le：不指定的话 ffmpeg 会按"不透明"处理，
-            // 而我们宁可在像素格式不受支持时**报错失败**，也不要静默出一份不透明的成片。
-            arguments.Add("-c:v");
-            arguments.Add("prores_ks");
-            arguments.Add("-profile:v");
-            arguments.Add("4444");
-            arguments.Add("-pix_fmt");
-            arguments.Add("yuva444p10le");
-            arguments.Add("-vendor");
-            arguments.Add("apl0");
-        }
-        else if (request.VideoEncoder == ExportVideoEncoder.Software)
-        {
-            // EXPORT-06：不透明 MP4。yuv420p 是兼容性最好的像素格式，
-            // 代价是宽高必须是偶数（调用方在开始前就会拒绝奇数尺寸）。
-            arguments.Add("-c:v");
-            arguments.Add("libx264");
-            arguments.Add("-pix_fmt");
-            arguments.Add("yuv420p");
-            arguments.Add("-crf");
-            arguments.Add(preset.Crf.ToString(CultureInfo.InvariantCulture));
-            arguments.Add("-preset");
-            arguments.Add(preset.EncoderPreset);
-        }
-        else
-        {
-            arguments.AddRange(HardwareEncodingArguments(request.VideoEncoder, preset.Quality, nv12Input));
-        }
-
-        if (withAudio)
-        {
-            AudioEncodingPlan plan = request.AudioPlan ?? AudioEncodingPlan.Decide(null);
-
-            if (request.Format.SupportsAlpha())
-            {
-                // MOV 里放无损 PCM：透明档的产物通常要进剪辑软件再加工，
-                // 那里对 PCM 的支持比 AAC 更稳，而且 ProRes 4444 的体积本来就不在意这点音频。
-                arguments.Add("-c:a");
-                arguments.Add("pcm_s16le");
-            }
-            else
-            {
-                arguments.Add("-c:a");
-
-                if (plan.Copy)
-                {
-                    arguments.Add("copy");
-                }
-                else
-                {
-                    arguments.Add(plan.CodecName);
-                    arguments.Add("-b:a");
-                    arguments.Add(AudioBitrate);
-                }
-            }
-
-            // The managed policy fills any missing audio tail while -t below
-            // caps both short and long sources at the complete frame plan.
-            if (request.NormalizeAudioDuration) arguments.AddRange(["-af", "apad"]);
-            else if (request.AudioInputFormat is null) arguments.Add("-shortest");
-
-            // PCM交错队列可能先读到视频EOF之后的音频；单靠-shortest会留下半秒尾音。
-            // 按实际请求帧数给输出设置上限，分数帧率也不通过double换算。
-            decimal durationSeconds = (decimal)request.TotalFrames * request.FrameRate.Denominator
-                / request.FrameRate.Numerator;
-            arguments.Add("-t");
-            arguments.Add(durationSeconds.ToString("0.#########", CultureInfo.InvariantCulture));
-        }
-
-        // 边写边能播放（对"导出完就能直接看"很重要）。
-        arguments.Add("-movflags");
-        arguments.Add("+faststart");
-
-        // 机器可读的进度写到 stdout：界面用它报丢帧，日志不掺噪声。
-        arguments.Add("-progress");
-        arguments.Add("pipe:1");
-        arguments.Add("-nostats");
-
-        if (request.MaximumOutputBytes is { } maximum)
-        {
-            arguments.Add("-fs"); arguments.Add(checked(maximum + 64L * 1024L).ToString(CultureInfo.InvariantCulture));
-        }
-
-        arguments.Add(request.Overwrite ? "-y" : "-n");
-        arguments.Add(request.OutputPath);
-
+        AddOutput(arguments, request, reportProgress: true);
         return arguments;
+    }
+
+    // 参数与报告取自同一套编码器设置，固定质量的编码器不继承 x264 的 CRF。
+    internal static (string[] Arguments, string Description) SoftwareVideoEncoding(VideoEncodingRequest request)
+    {
+        var profile = request.Format.Profile();
+        var preset = request.Quality;
+        string codec = profile.SoftwareEncoder;
+        string pixels = profile.PixelFormat;
+        return codec switch
+        {
+            "prores_ks" => (["-c:v", codec, "-profile:v", "4444", "-pix_fmt", pixels, "-vendor", "apl0"],
+                $"{codec} / profile 4444 / {pixels} / vendor apl0"),
+            "libx264" => (["-c:v", codec, "-pix_fmt", pixels, "-crf", preset.Crf.ToString(CultureInfo.InvariantCulture),
+                "-preset", preset.EncoderPreset],
+                FormattableString.Invariant($"{codec} CRF {preset.Crf} / preset {preset.EncoderPreset}")),
+            _ => throw new NotSupportedException($"未实现视频编码器 {codec}。"),
+        };
     }
 
     internal static int HardwareQp(ExportQuality quality) => quality switch
@@ -209,64 +128,65 @@ internal static class FfmpegCommandLine
             videoInputPath,
         ];
 
-        if (request.AudioInputFormat is "mp3" or "flac") arguments.Insert(0, "-xerror");
+        AddAudioInput(arguments, request);
+        arguments.AddRange(["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"]);
+        AddAudioEncoding(arguments, request);
+        AddOutput(arguments, request, reportProgress: false);
+        return arguments;
+    }
 
+    private static void AddAudioInput(List<string> arguments, VideoEncodingRequest request)
+    {
         if (request.AudioInputFormat is { } inputFormat)
         {
-            if (inputFormat is "mp3" or "flac") arguments.AddRange(["-err_detect", "explode"]);
-            arguments.Add("-protocol_whitelist"); arguments.Add("file,pipe");
-            arguments.Add("-f"); arguments.Add(inputFormat);
+            if (inputFormat is "mp3" or "flac")
+            {
+                arguments.Insert(0, "-xerror");
+                arguments.AddRange(["-err_detect", "explode"]);
+            }
+            arguments.AddRange(["-protocol_whitelist", "file,pipe", "-f", inputFormat]);
         }
-        arguments.Add("-i");
-        arguments.Add(request.AudioPath!);
+        arguments.AddRange(["-i", request.AudioPath!]);
+    }
 
-        arguments.AddRange(["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"]);
-
-        AudioEncodingPlan plan = request.AudioPlan ?? AudioEncodingPlan.Decide(null);
-        arguments.Add("-c:a");
-        if (plan.Copy)
-        {
-            arguments.Add("copy");
-        }
-        else
-        {
-            arguments.Add(plan.CodecName);
-            arguments.Add("-b:a");
-            arguments.Add(AudioBitrate);
-        }
+    private static void AddAudioEncoding(List<string> arguments, VideoEncodingRequest request)
+    {
+        var profile = request.Format.Profile();
+        var plan = AudioEncodingPlan.Resolve(profile, request.AudioPlan);
+        arguments.AddRange(["-c:a", plan.Copy ? "copy" : profile.AudioEncoder]);
+        if (!plan.Copy && profile.AudioCodec != "pcm_s16le")
+            arguments.AddRange(["-b:a", AudioBitrate]);
 
         if (request.NormalizeAudioDuration) arguments.AddRange(["-af", "apad"]);
         else if (request.AudioInputFormat is null) arguments.Add("-shortest");
 
+        // 按帧计划裁切音轨尾部，分数帧率不经过 double 换算。
         decimal durationSeconds = (decimal)request.TotalFrames * request.FrameRate.Denominator
             / request.FrameRate.Numerator;
-        arguments.Add("-t");
-        arguments.Add(durationSeconds.ToString("0.#########", CultureInfo.InvariantCulture));
-
-        arguments.Add("-movflags");
-        arguments.Add("+faststart");
-
-        if (request.MaximumOutputBytes is { } maximum)
-        {
-            arguments.Add("-fs");
-            arguments.Add(checked(maximum + 64L * 1024L).ToString(CultureInfo.InvariantCulture));
-        }
-
-        arguments.Add(request.Overwrite ? "-y" : "-n");
-        arguments.Add(request.OutputPath);
-        return arguments;
+        arguments.AddRange(["-t", durationSeconds.ToString("0.#########", CultureInfo.InvariantCulture)]);
     }
 
-    internal static string HardwareCodecName(ExportVideoEncoder encoder) => encoder switch
+    private static void AddOutput(List<string> arguments, VideoEncodingRequest request, bool reportProgress)
     {
-        ExportVideoEncoder.Nvenc => "h264_nvenc",
-        ExportVideoEncoder.Vaapi => "h264_vaapi",
-        ExportVideoEncoder.Qsv => "h264_qsv",
-        ExportVideoEncoder.Amf => "h264_amf",
+        var profile = request.Format.Profile();
+        if (profile.SupportsFastStart) arguments.AddRange(["-movflags", "+faststart"]);
+        if (reportProgress) arguments.AddRange(["-progress", "pipe:1", "-nostats"]);
+        if (request.MaximumOutputBytes is { } maximum)
+            arguments.AddRange(["-fs", checked(maximum + 64L * 1024L).ToString(CultureInfo.InvariantCulture)]);
+
+        arguments.AddRange(["-f", profile.Muxer, request.Overwrite ? "-y" : "-n", request.OutputPath]);
+    }
+
+    internal static string HardwareCodecName(ExportProfile profile, ExportVideoEncoder encoder) => encoder switch
+    {
+        ExportVideoEncoder.Nvenc => profile.VideoCodec + "_nvenc",
+        ExportVideoEncoder.Vaapi => profile.VideoCodec + "_vaapi",
+        ExportVideoEncoder.Qsv => profile.VideoCodec + "_qsv",
+        ExportVideoEncoder.Amf => profile.VideoCodec + "_amf",
         _ => throw new ArgumentOutOfRangeException(nameof(encoder), encoder, "需要已选定的硬件编码器。"),
     };
 
-    internal static string[] HardwareEncodingArguments(ExportVideoEncoder encoder, ExportQuality quality, bool nv12Input = false)
+    internal static string[] HardwareEncodingArguments(ExportProfile profile, ExportVideoEncoder encoder, ExportQuality quality, bool nv12Input = false)
     {
         (string qp, string nvencPreset, string qsvPreset, string amfQuality) = quality switch
         {
@@ -275,7 +195,7 @@ internal static class FfmpegCommandLine
             ExportQuality.High => ("16", "p6", "slower", "quality"),
             _ => throw new ArgumentOutOfRangeException(nameof(quality), quality, "未知的导出质量档位。"),
         };
-        string codec = HardwareCodecName(encoder);
+        string codec = HardwareCodecName(profile, encoder);
         return encoder switch
         {
             ExportVideoEncoder.Nvenc => ["-c:v", codec, "-pix_fmt", nv12Input ? "nv12" : "yuv420p", "-rc", "vbr", "-cq", qp, "-b:v", "0", "-preset", nvencPreset],

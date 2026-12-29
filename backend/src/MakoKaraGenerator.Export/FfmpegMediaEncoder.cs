@@ -51,7 +51,7 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         ArgumentNullException.ThrowIfNull(request);
         Validate(request);
 
-        if (!OperatingSystem.IsLinux() || request.Format.SupportsAlpha())
+        if (!OperatingSystem.IsLinux() || !request.Format.Profile().SupportsZeroCopy)
             return null;
         if (Environment.GetEnvironmentVariable("MAKO_EXPORT_DISABLE_GPU_ZEROCOPY") == "1")
             return null;
@@ -61,7 +61,7 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         ExportVideoEncoder resolved = request.VideoEncoder;
         if (resolved == ExportVideoEncoder.Auto)
         {
-            resolved = await HardwareEncoderProbe.ResolveBestAsync(_executablePath, resolved, cancellationToken)
+            resolved = await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.Format, resolved, cancellationToken)
                 .ConfigureAwait(false);
         }
         if (resolved != ExportVideoEncoder.Vaapi)
@@ -214,7 +214,7 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">
-    /// 画面尺寸不为正、或（不透明 MP4 时）不为偶数、总帧数为零、输出路径为空时抛出。
+    /// 画面尺寸不为正、或不符合预设对齐约束、总帧数为零、输出路径为空时抛出。
     /// </exception>
     /// <exception cref="FileNotFoundException">请求里的音频文件不存在时抛出。</exception>
     /// <exception cref="DirectoryNotFoundException">输出目录不存在时抛出。</exception>
@@ -225,19 +225,23 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         ArgumentNullException.ThrowIfNull(request);
         Validate(request);
 
-        if (!request.Format.SupportsAlpha())
+        if (request.Format.Profile().SupportsHardware)
         {
             if (request.VideoEncoder == ExportVideoEncoder.Auto)
             {
                 // 硬件编码器普遍存在最小分辨率门槛（如 AMD VCN/NVENC 要求 ≥128–145px），极小画布直接走软编更稳更快。
                 var encoder = request.Width >= 256 && request.Height >= 144
-                    ? await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.VideoEncoder, cancellationToken)
+                    ? await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.Format, request.VideoEncoder, cancellationToken)
                         .ConfigureAwait(false)
                     : ExportVideoEncoder.Software;
                 request = request with { VideoEncoder = encoder };
             }
             if (request.VideoEncoder == ExportVideoEncoder.Vaapi && request.VaapiDevicePath is null)
                 request = request with { VaapiDevicePath = HardwareEncoderProbe.TryFindLinuxVaapiDevice() };
+        }
+        else
+        {
+            request = request with { VideoEncoder = ExportVideoEncoder.Software };
         }
 
         FfmpegEncodingSession session = new(_executablePath, request);
@@ -249,7 +253,7 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         catch
         {
             if (request.VideoEncoder is not ExportVideoEncoder.Software and not ExportVideoEncoder.Auto)
-                HardwareEncoderProbe.InvalidateCache(_executablePath);
+                HardwareEncoderProbe.InvalidateCache(_executablePath, request.Format);
             await session.DisposeAsync().ConfigureAwait(false);
             throw;
         }
@@ -263,14 +267,13 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
             throw new ArgumentException("画面尺寸必须为正。", nameof(request));
         }
 
-        // 只有 yuv420p 这条路径要求偶数：ProRes 4444 用 yuva444p10le，奇数尺寸完全合法，
-        // 不该被"另一种格式的限制"挡住。界面上的奇数尺寸提示也照这个分工说话。
-        if (!request.Format.SupportsAlpha() && (request.Width % 2 != 0 || request.Height % 2 != 0))
+        var profile = request.Format.Profile();
+        if (profile.RequiresEvenDimensions && (request.Width % 2 != 0 || request.Height % 2 != 0))
         {
             throw new ArgumentException(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"MP4（yuv420p）要求宽高都是偶数，当前为 {request.Width}×{request.Height}；请在合成设置里改成偶数尺寸。"),
+                    $"{profile.Muxer}（{profile.PixelFormat}）要求宽高都是偶数，当前为 {request.Width}×{request.Height}；请在合成设置里改成偶数尺寸。"),
                 nameof(request));
         }
 
@@ -281,7 +284,7 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
 
         if (request.AudioInputFormat is not (null or "wav" or "mp3" or "flac" or "aac" or "mov" or "ogg"))
             throw new ArgumentException("Restricted audio input format must be wav, mp3, flac, aac, mov or ogg.", nameof(request));
-        if (request.NormalizeAudioDuration && !request.Format.SupportsAlpha() && request.AudioPlan is { Copy: true })
+        if (request.NormalizeAudioDuration && AudioEncodingPlan.Resolve(profile, request.AudioPlan).Copy)
             throw new ArgumentException("Audio duration normalization requires re-encoding.", nameof(request));
         if (request.MaximumOutputBytes is <= 0)
             throw new ArgumentException("Output byte limit must be positive.", nameof(request));
@@ -368,9 +371,9 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
     public int FramesWritten => Volatile.Read(ref _framesWritten);
 
     /// <inheritdoc/>
-    public string ActualVideoEncoder => _request.Format.SupportsAlpha() ? "prores_ks"
-        : _request.VideoEncoder == ExportVideoEncoder.Software ? "libx264"
-        : FfmpegCommandLine.HardwareCodecName(_request.VideoEncoder);
+    public string ActualVideoEncoder => _request.VideoEncoder == ExportVideoEncoder.Software
+        ? _request.Format.Profile().SoftwareEncoder
+        : FfmpegCommandLine.HardwareCodecName(_request.Format.Profile(), _request.VideoEncoder);
 
     /// <inheritdoc/>
     public long CurrentOutputBytes
@@ -594,8 +597,8 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
             LogSnapshot(),
             artifact)
         {
-            HardwareEncoderSettings = !_request.Format.SupportsAlpha() && _request.VideoEncoder != ExportVideoEncoder.Software
-                ? string.Join(' ', FfmpegCommandLine.HardwareEncodingArguments(_request.VideoEncoder, _request.Quality.Quality,
+            HardwareEncoderSettings = _request.VideoEncoder != ExportVideoEncoder.Software
+                ? string.Join(' ', FfmpegCommandLine.HardwareEncodingArguments(_request.Format.Profile(), _request.VideoEncoder, _request.Quality.Quality,
                     _request.InputPixelFormat == PixelFormat.Nv12))
                 : null,
         };
@@ -649,10 +652,9 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
 
     private void InvalidateHardwareEncoderCacheIfApplicable()
     {
-        if (!_request.Format.SupportsAlpha()
-            && _request.VideoEncoder is not ExportVideoEncoder.Software and not ExportVideoEncoder.Auto)
+        if (_request.VideoEncoder is not ExportVideoEncoder.Software and not ExportVideoEncoder.Auto)
         {
-            HardwareEncoderProbe.InvalidateCache(_executablePath);
+            HardwareEncoderProbe.InvalidateCache(_executablePath, _request.Format);
         }
     }
 

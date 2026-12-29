@@ -15,6 +15,10 @@ public sealed class CompressedExportTaskTests
 {
     [Theory]
     [InlineData("opaqueMp4", "aac")]
+    [InlineData("opaqueMp4Hevc", "aac")]
+    [InlineData("opaqueWebmVp9", "opus")]
+    [InlineData("transparentWebmVp9", "opus")]
+    [InlineData("transparentMovAnimation", "pcm_s16le")]
     [InlineData("transparentProRes4444", "pcm_s16le")]
     public void 受信压缩音频计划与实际容器音轨策略及报告理由一致(string format, string codec)
     {
@@ -208,6 +212,29 @@ public sealed class CompressedExportTaskTests
         using CancellationTokenSource cancellation = new(); cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => StaticExportTask.CountCompressedSamplesAsync(
             new SyntheticReader([16]), "/owned/source", 44100, cancellation.Token));
+    }
+
+    [Fact]
+    public async Task 缺少透明解码器和Opus编码器仍能导出普通静音WebM与独立可用的MOV()
+    {
+        // 无硬件与透明探测候选时不应启动子进程。使用独立的路径隔离编码器能力缓存。
+        var formats = await ExportFormatProbe.ProbeAsync(Path.GetRandomFileName(),
+            " V..... libvpx-vp9\n V..... libx265\n V..... qtrle\n A..... pcm_s16le\n A..... libopus_extra",
+            " V..... vp9\n V..... libvpx-vp9_extra\n V..... qtrle",
+            "  E webm\n  E mov\n  E mp4_extra", " D  matroska,webm\n D  mov,mp4,m4a,3gp,3g2,mj2",
+            CancellationToken.None);
+        Assert.Collection(formats,
+            webm =>
+            {
+                Assert.Equal("opaqueWebmVp9", webm.Format);
+                Assert.Equal(["software"], webm.VideoEncoders);
+                Assert.False(webm.SupportsAudio);
+            },
+            mov =>
+            {
+                Assert.Equal("transparentMovAnimation", mov.Format);
+                Assert.True(mov.SupportsAudio);
+            });
     }
 
     [Fact]

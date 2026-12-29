@@ -34,6 +34,24 @@ internal static class GpuStreamDiagnostics
             items.Add(Bound(item, ref truncated));
         }
     }
+    // 桌面预览只转发最多四条摘要。先放本帧预算失败，以免已有的警告挤掉触发原因。
+    internal static GpuStreamDiagnosticSummary? SummarizeFailure(Exception failure, RuntimeDiagnosticSnapshot? snapshot)
+    {
+        if (GraphOutputFailure.Detail(failure) is not { } message)
+            return snapshot is null ? null : Summarize(snapshot);
+        var prior = Summarize(snapshot ?? RuntimeDiagnosticSnapshot.Empty);
+        bool truncated = prior.Truncated || prior.Items.Length == 4;
+        var effect = failure as EffectFailureException;
+        if (effect is not null)
+        {
+            string owner = effect.PackageIdentity is { } package ? Cut(package.PackageId, 40, ref truncated) + " · " : "";
+            message = FormattableString.Invariant($"{effect.TimeUs / 1_000_000m:0.######} s · {owner}{message}");
+        }
+        var error = Bound(new("Error", GraphOutputFailure.Code, message, effect?.InstanceId.Value, effect?.Stage), ref truncated);
+        return new(prior.Total + 1, prior.WarningCount, prior.ErrorCount + 1, truncated,
+            [error, .. prior.Items.Take(3)]);
+    }
+
     internal static GpuStreamDiagnosticSummary Summarize(RuntimeDiagnosticSnapshot snapshot)
     {
         List<GpuStreamDiagnosticItem> items = [];

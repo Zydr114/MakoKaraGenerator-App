@@ -287,7 +287,8 @@ internal static class Program
                 try
                 {
                     diagnostics = error is WorkerProtocolException protocol ? protocol.Diagnostics
-                        : error is EffectFailureException { DiagnosticSnapshot: { } actual } ? StaticRenderSession.EncodeDiagnostics(actual) : null;
+                        : error is EffectFailureException effect && GraphOutputFailure.Snapshot(effect) is { } actual
+                            ? StaticRenderSession.EncodeDiagnostics(actual) : null;
                 }
                 catch (WorkerProtocolException budget) { failure = budget; }
                 string code = failure switch
@@ -552,7 +553,8 @@ internal static class Program
                 try
                 {
                     diagnostics = failure is WorkerProtocolException protocol ? protocol.Diagnostics
-                        : failure is EffectFailureException { DiagnosticSnapshot: { } actual } ? StaticRenderSession.EncodeDiagnostics(actual) : null;
+                        : failure is EffectFailureException effect && GraphOutputFailure.Snapshot(effect) is { } actual
+                            ? StaticRenderSession.EncodeDiagnostics(actual) : null;
                 }
                 catch (WorkerProtocolException budget) { primary = budget; }
                 string code = primary switch

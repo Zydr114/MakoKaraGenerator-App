@@ -309,7 +309,7 @@ internal static class StaticExportTask
         for (Exception? current = failure; current is not null; current = current.InnerException)
         {
             if (current is EffectFailureException effect)
-                return (effect.Code, effect.DiagnosticSnapshot is { Count: > 0 } snap ? snap : null, null);
+                return (effect.Code, GraphOutputFailure.Snapshot(effect) is { Count: > 0 } snap ? snap : null, null);
         }
         for (Exception? current = failure; current is not null; current = current.InnerException)
         {

@@ -361,6 +361,49 @@ public sealed class GpuStreamSessionTests
     }
 
     [Fact]
+    public async Task GraphBudgetFailurePrecedesWarningsAndPreservesItsOwnerDuringDrain()
+    {
+        using var channel = new Channel();
+        const string code = "GraphOutputBudgetExceeded";
+        const string detail = "单目标材质写入次数超限，已用 256，本次申请 1，上限 256。操作 SetFill。";
+        var prior = RuntimeDiagnosticSnapshot.FromArray([.. Enumerable.Range(0, 4).Select(i =>
+            new RuntimeDiagnostic(new("earlier"), "artifact", "Evaluate", i, new(DiagnosticSeverity.Warning, "Earlier", "warning")))]);
+        var failure = new EffectFailureException(new("fx-1"), "artifact", "ComposeOutputs", 37_333_333,
+            code, new PreparedFrameException(code, detail), new("fixture", "sha256:" + new string('a', 64), "controller"))
+            { DiagnosticSnapshot = prior };
+        await using var stream = new GpuStreamSession(Open, Pool, channel, (_, _, _) => throw failure, false);
+        channel.Control(1);
+        var packet = await channel.Wait("failed", 1);
+        Assert.True(packet.GetProperty("drained").GetBoolean());
+        Assert.Equal(code, packet.GetProperty("code").GetString());
+        Assert.Equal(detail, packet.GetProperty("failureDetail").GetString());
+        var diagnostics = packet.GetProperty("diagnostics");
+        Assert.Equal(5, diagnostics.GetProperty("total").GetInt32());
+        Assert.Equal(4, diagnostics.GetProperty("warningCount").GetInt32());
+        Assert.Equal(1, diagnostics.GetProperty("errorCount").GetInt32());
+        Assert.True(diagnostics.GetProperty("truncated").GetBoolean());
+        Assert.Equal(4, diagnostics.GetProperty("items").GetArrayLength());
+        var item = diagnostics.GetProperty("items")[0];
+        Assert.Equal("fx-1", item.GetProperty("sourceId").GetString());
+        Assert.Equal("ComposeOutputs", item.GetProperty("stage").GetString());
+        Assert.Equal(code, item.GetProperty("code").GetString());
+        Assert.Equal($"37.333333 s · fixture · {detail}", item.GetProperty("message").GetString());
+        Assert.True(await stream.StopAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public void AuthorExceptionWithBudgetCodeCannotPublishPrivateDetails()
+    {
+        const string code = "GraphOutputBudgetExceeded";
+        var failure = new EffectFailureException(new("fx-1"), "artifact", "Evaluate", 1,
+            code, new EffectOutputException(code, "private script exception"));
+        Assert.Null(GpuStreamFailure.From(failure).Detail);
+        Assert.Null(GpuStreamDiagnostics.SummarizeFailure(failure, null));
+        Assert.Null(GraphOutputFailure.Snapshot(failure));
+        Assert.Null(StaticExportTask.ClassifyFailure(failure, "fallback").Diagnostics);
+    }
+
+    [Fact]
     public async Task PendingExportHasDeadlineAndIsQuarantined()
     {
         using var channel = new Channel { BlockFrames = true }; var lease = new Lease(1);

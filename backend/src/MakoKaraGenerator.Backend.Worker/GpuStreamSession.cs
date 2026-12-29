@@ -363,8 +363,7 @@ internal sealed class GpuStreamSession : IAsyncDisposable
                     {
                         // Uncommitted BeginFrame targets automatically cancel and return their slot to Free.
                         // Earlier exported leases still require exact consumer completion; no synthetic ACK.
-                        if (DiagnosticSnapshotOf(failure) is { } snapshot)
-                            _diagnostics = GpuStreamDiagnostics.Summarize(snapshot);
+                        _diagnostics = GpuStreamDiagnostics.SummarizeFailure(failure, DiagnosticSnapshotOf(failure)) ?? _diagnostics;
                         _renderFailure = GpuStreamFailure.From(failure);
                         BeginRuntimeFailure(_renderFailure.Code);
                         stopping = true;
@@ -483,13 +482,7 @@ internal sealed class GpuStreamSession : IAsyncDisposable
         {
             _lifetime.Cancel();
             FailPendingSwap(failure);
-            RuntimeDiagnosticSnapshot? actual = failure switch
-            {
-                EffectFailureException actualEffect => actualEffect.DiagnosticSnapshot,
-                RenderSessionFailureException actualSession => actualSession.DiagnosticSnapshot,
-                _ => null,
-            };
-            if (actual is not null) _diagnostics = GpuStreamDiagnostics.Summarize(actual);
+            _diagnostics = GpuStreamDiagnostics.SummarizeFailure(failure, DiagnosticSnapshotOf(failure)) ?? _diagnostics;
             GpuStreamFailure detail = GpuStreamFailure.From(failure);
             _failureCode = detail.Code;
             if (rendering is not null)

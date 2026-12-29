@@ -19,13 +19,14 @@ internal sealed record GpuStreamFailure(string Code, string Type, string? Site, 
         Exception? coded = failure;
         while (coded is not null && CodeOf(coded) is null) coded = coded.InnerException;
         Exception? detailSource = failure;
-        while (detailSource is not null && detailSource is not (GpuPreviewException or ImageGraphException or ImageSurfaceBudgetException))
+        while (detailSource is not null && GraphOutputFailure.Detail(detailSource) is null
+               && detailSource is not (GpuPreviewException or ImageGraphException or ImageSurfaceBudgetException))
             detailSource = detailSource.InnerException;
         Exception root = failure.GetBaseException();
         var site = root.TargetSite ?? failure.TargetSite;
         return new(coded is null ? FallbackCode : CodeOf(coded)!, root.GetType().Name,
             site is null ? null : Bound(site.DeclaringType?.Name + "." + site.Name),
-            detailSource is null ? null : Bound(detailSource.Message));
+            detailSource is null ? null : Bound(GraphOutputFailure.Detail(detailSource) ?? detailSource.Message));
     }
 
     private static string? CodeOf(Exception failure) => failure switch

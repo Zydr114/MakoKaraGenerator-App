@@ -153,6 +153,33 @@ public sealed partial class StaticAnalysisExportTaskTests
         Assert.Same(errorSnapshot, f4.DiagnosticSnapshot);
     }
 
+    [Fact]
+    public void 预算拒绝同时进入预览和导出实际诊断且保留原始发生身份()
+    {
+        const string code = "GraphOutputBudgetExceeded";
+        const string detail = "临时材质层数超限，已用 256，本次申请 1，上限 256。";
+        var warning = new RuntimeDiagnostic(new("fx"), "hash", "Evaluate", 0, new(DiagnosticSeverity.Warning, "Earlier", "warning"));
+        var prior = RuntimeDiagnosticSnapshot.FromArray([warning]);
+        var failure = new EffectFailureException(new("fx"), "hash", "ComposeOutputs", 123, code,
+            new PreparedFrameException(code, detail), new("fixture", "sha256:" + new string('a', 64), "controller"))
+            { DiagnosticSnapshot = prior };
+        var preview = StaticRenderSession.EncodeDiagnostics(GraphOutputFailure.Snapshot(failure)!);
+        var export = StaticExportTask.EncodeDiagnostics(StaticExportTask.ClassifyFailure(failure, "fallback").Diagnostics!);
+        foreach (var packet in new[] { preview, export })
+        {
+            Assert.True(packet.HasError);
+            Assert.Equal(2, packet.Occurrences.Length);
+            Assert.Equal(Assert.Single(prior.ReadAll()).Epoch, packet.Occurrences[0].Epoch);
+            var actual = packet.Occurrences[1].Diagnostic;
+            Assert.Equal("fx", actual.InstanceId);
+            Assert.Equal(123, actual.TimeUs);
+            Assert.Equal("ComposeOutputs", actual.Stage);
+            Assert.Equal("fixture", actual.Package!.PackageId);
+            Assert.Equal(code, actual.Code);
+            Assert.Equal(detail, actual.Message);
+        }
+    }
+
     private static ProjectSnapshot StaticExportSnapshot(long outputDurationUs)
     {
         Project project = Project.Create("diag export",

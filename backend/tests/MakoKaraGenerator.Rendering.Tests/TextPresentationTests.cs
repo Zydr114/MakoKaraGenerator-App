@@ -45,7 +45,7 @@ public sealed class TextPresentationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task 祖先的文字效果只按显式后代范围取得展示行(bool descendants)
+    public async Task 祖先是否要求后代范围都不改变源展示行(bool descendants)
     {
         var project = Attach(CaptionProject(), await ClusterExit(), "cluster-exit");
         var tree = project.LyricPresentation;
@@ -58,12 +58,11 @@ public sealed class TextPresentationTests
             LyricPresentation = tree with { Nodes = [root, child with { ParentId = root.Id }] },
             Effects = new(project.Effects.Packages, [ancestor]),
         });
-        Assert.Equal(descendants ? 2 : 0, TextPresentationCatalog.For(snapshot).Rows.Length);
+        Assert.Equal(2, TextPresentationCatalog.For(snapshot).Rows.Length);
         var both = snapshot with { Effects = new(project.Effects.Packages, [ancestor, effect]) };
         Assert.Equal(2, TextPresentationCatalog.For(both).Rows.Length);
-        if (descendants)
-            Assert.Equal(TextPresentationCatalog.For(snapshot).Rows.Select(row => row.BindingId),
-                TextPresentationCatalog.For(both).Rows.Select(row => row.BindingId));
+        Assert.Equal(TextPresentationCatalog.For(snapshot).Rows.Select(row => row.BindingId),
+            TextPresentationCatalog.For(both).Rows.Select(row => row.BindingId));
     }
 
     [Fact]
@@ -123,7 +122,7 @@ public sealed class TextPresentationTests
         Assert.Equal(["o", "ffi", "c", "e"], projected.Line.Tokens.Select(t => t.Text));
         Assert.Equal(6, Assert.Single(TextPresentationCatalog.For(snapshot).Rows).Line.Tokens.Length);
         var frame = geometry.GetSceneFrame(view, 300_000);
-        var shaped = geometry.GetCaptionLayout(projected).Shaped;
+        var shaped = geometry.GetRichTextLayout(projected).Shaped;
         var originX = (float)Assert.Single(frame.Lines).Geometry!.OriginX;
         int start = 0;
         Assert.Equal(projected.Line.Tokens.Length, frame.TokenGeometries.Length);
@@ -141,7 +140,7 @@ public sealed class TextPresentationTests
     }
 
     [Fact]
-    public async Task 无歌词的展示行保留各片段样式和半开时段且禁用效果后不复用行目录()
+    public async Task 无歌词的展示行保留各片段样式和半开时段且启停效果不改变行目录()
     {
         var project = CaptionProject();
         var snapshot = ProjectSnapshot.FromProject(Attach(project, await ClusterExit(), "cluster-exit"));
@@ -153,11 +152,15 @@ public sealed class TextPresentationTests
         var scene = LyricSceneSampler.SampleFrame(snapshot, 200_000);
         Assert.Equal(2, scene.Lines.Length);
         Assert.Empty(LyricSceneSampler.Sample(snapshot, 1_000_000));
-        Assert.Empty(LyricSceneSampler.Sample(plain, 500_000));
-        Assert.DoesNotContain(SceneDefinitionBuilder.Build(plain).Elements, node => node.Id == rows[0].ElementId);
+        Assert.Equal(rows.Select(row => row.BindingId), LyricSceneSampler.Sample(plain, 500_000).Select(row => row.BindingId));
+        Assert.Contains(SceneDefinitionBuilder.Build(plain).Elements, node => node.Id == rows[0].ElementId);
+        Assert.DoesNotContain(SceneDefinitionBuilder.BuildEditable(plain).Elements, node => node.Id == rows[0].ElementId);
         Assert.All(rows, row =>
         {
+            Assert.Null(row.Branch.Lyric);
+            Assert.Null(row.Line.Lyric);
             Assert.Null(row.Line.Time);
+            Assert.All(row.Line.Tokens, token => Assert.Null(token.Lyric));
             Assert.All(row.Line.Tokens, token => Assert.Null(token.Time));
             var sample = Assert.Single(scene.Lines, line => line.BindingId == row.BindingId);
             Assert.Equal("title", sample.ParentId);

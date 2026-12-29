@@ -23,7 +23,8 @@ public sealed class CaptionKaraokeTests
             BranchId = "primary",
             SlotSequenceProfile = SlotSequenceAnimationProfile.Default with { RetentionPolicy = SlotRetentionPolicy.UntilSlotReplacement },
         });
-        var reference = ProjectSnapshot.FromProject(original);
+        var reference = ProjectSnapshot.FromProject(original with { LyricPresentation = original.LyricPresentation with
+            { Nodes = [.. original.LyricPresentation.Nodes.Where(node => node.TextBlock is null)] } });
         var snapshot = ProjectSnapshot.FromProject(T.Attach(original, await T.ClusterExit(), "cluster-exit"));
         var compiled = await F.Compile(snapshot);
         await using var session = await F.Factory(snapshot, compiled).CreateAsync(snapshot);
@@ -34,7 +35,7 @@ public sealed class CaptionKaraokeTests
             var expected = renderer.GetSceneFrame(reference, time);
             var prepared = await F.Prepare(session, snapshot, time);
             var scene = prepared.Scene;
-            var lyrics = scene.Lines.Where(row => row.Caption is null).ToArray();
+            var lyrics = scene.Lines.Where(row => row.Content.Lyric is not null).ToArray();
             Assert.Equal(expected.Lines.Length, lyrics.Length);
             Assert.Equal(slots && time >= 400_000 ? 2 : 1, lyrics.Length);
             for (int i = 0; i < lyrics.Length; i++)
@@ -53,7 +54,7 @@ public sealed class CaptionKaraokeTests
                 Assert.Equal(token.ProgressPath, actual.ProgressPath);
                 Assert.Equal(token.BaseGeometry.AdvanceBounds, actual.BaseGeometry.AdvanceBounds);
             }
-            var captions = scene.Lines.Where(row => row.Caption is not null).ToArray();
+            var captions = scene.Lines.Where(row => row.Content.Lyric is null).ToArray();
             Assert.Equal(time is >= 200_000 and < 1_600_000 ? 2 : 0, captions.Length);
             Assert.All(captions, row =>
             {

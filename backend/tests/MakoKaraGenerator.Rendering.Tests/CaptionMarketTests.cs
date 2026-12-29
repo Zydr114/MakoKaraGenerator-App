@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Persistence;
@@ -11,7 +13,7 @@ using F = MakoKaraGenerator.Rendering.Tests.V2GroupGraphPackageFixture;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-/// <summary>仅在显式提供受信任的官方发布目录时运行，使用未修改的 .mkfx。</summary>
+/// <summary>仅在显式提供受信任的官方发布目录时运行，对照组只修改内存副本的绑定声明。</summary>
 public sealed class CaptionMarketTests(ITestOutputHelper output)
 {
     private static string Published()
@@ -39,6 +41,39 @@ public sealed class CaptionMarketTests(ITestOutputHelper output)
         Assert.True(PresetApplicationsEditor.TryApply(source, template, [new(ProjectEffectBindingKind.Node, "title")],
             null, out var applied, out var reason), reason);
         return applied;
+    }
+
+    [SkippableFact]
+    public async Task 倒影读取两行几何与可选绑定声明及其他控制器无关()
+    {
+        async Task<EffectPackageContents> Read(string name) => await EffectPackageTransfer.ReadSupportedArchiveAsync(
+            Path.Combine(Published(), name, name + ".mkfx"));
+        var mirror = await Read("mirror-water-reflection");
+        var glass = await Read("glass-shatter-exit");
+        var manifest = JsonNode.Parse(mirror.Manifest.AsSpan())!;
+        manifest["exports"]![0]!["bindingKinds"] = new JsonArray("node");
+        var local = EffectPackageContents.CreateSupported(JsonSerializer.SerializeToUtf8Bytes(manifest),
+            mirror.Files.ToDictionary(file => file.Path, file => (ReadOnlyMemory<byte>)file.Content.ToArray()));
+        string[]? expected = null;
+        foreach (var packages in new[] { new[] { mirror }, new[] { local }, new[] { local, glass } })
+        {
+            var effects = packages.Select((package, i) => new ProjectEffectInstance
+            {
+                Id = "effect" + i, Name = "overlay" + i, PackageId = package.PackageId, Revision = package.Revision,
+                ExportId = EffectPackageDefinition.Read(package).Exports[0].Id, Binding = new(ProjectEffectBindingKind.Node, "title"),
+            });
+            var snapshot = ProjectSnapshot.FromProject(TextPresentationTests.CaptionProject() with
+                { Effects = new([.. packages], [.. effects]) });
+            var compiled = await F.Compile(snapshot);
+            await using var session = await F.Factory(snapshot, compiled).CreateAsync(snapshot);
+            var frame = await F.Prepare(session, snapshot, 300_000);
+            Assert.Equal(2, frame.Scene.LineGeometries.Length);
+            var targets = frame.Scene.TokenGeometries.Select(g => g.WithRuby.TokenId.Value).ToArray();
+            Assert.Equal(7, targets.Length);
+            expected ??= targets;
+            Assert.Equal(expected, targets);
+            Assert.Equal(2, frame.OverlayBatches.OfType<Scripting.V2.TextSurfaceBatch>().Count());
+        }
     }
 
     [SkippableTheory]
@@ -107,8 +142,7 @@ public sealed class CaptionMarketTests(ITestOutputHelper output)
                         var effect = Assert.Single(snapshot.Effects.Instances);
                         Assert.True(effect.Enabled);
                         Assert.Equal(export.Id, effect.ExportId);
-                        if (TextBlockStyleSupport.RequiresTextLines(export))
-                            Assert.Equal(2, TextPresentationCatalog.For(snapshot).Rows.Length);
+                        Assert.Equal(2, TextPresentationCatalog.For(snapshot).Rows.Length);
                     }
                     await using var session = await factory.CreateAsync(snapshot);
                     foreach (long time in new long[] { 300_000, 800_000, 1_150_000 })

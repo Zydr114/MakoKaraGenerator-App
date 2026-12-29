@@ -27,7 +27,7 @@ public sealed partial class FfmpegMediaProbe
         if (fullDecode && !verifyAlpha) args.Add("-count_frames");
         AddInputPolicy(args, profile.Demuxer);
         args.Add(filePath);
-        var info = ParseFile(await ExecuteProbeAsync(args, cancellationToken).ConfigureAwait(false));
+        var info = ParseFile(await ExecuteProbeAsync(args, cancellationToken, rejectErrorOutput: true).ConfigureAwait(false));
         if (!webm || info?.Video is not { } video) return info;
 
         if (video.CodecName != profile.VideoCodec || video.AlphaDeclared != profile.HasAlpha)
@@ -114,7 +114,7 @@ public sealed partial class FfmpegMediaProbe
                     throw new IOException("WebM 音频解码采样数无效。");
                 samples[index] = checked(count + length);
             }
-        })).ConfigureAwait(false);
+        }), rejectErrorOutput: true).ConfigureAwait(false);
         return samples;
     }
 

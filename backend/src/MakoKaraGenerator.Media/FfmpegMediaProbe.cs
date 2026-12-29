@@ -167,7 +167,8 @@ public sealed partial class FfmpegMediaProbe : IMediaProbe
         arguments.Add("-f"); arguments.Add(forcedInputFormat);
     }
 
-    private async Task<string> ExecuteProbeAsync(IReadOnlyList<string> arguments, CancellationToken token, PipeTarget? target = null)
+    private async Task<string> ExecuteProbeAsync(IReadOnlyList<string> arguments, CancellationToken token,
+        PipeTarget? target = null, bool rejectErrorOutput = false)
     {
         string output = string.Empty, errors = string.Empty;
         CommandResult result;
@@ -189,7 +190,9 @@ public sealed partial class FfmpegMediaProbe : IMediaProbe
         {
             throw new IOException($"无法启动 {_executablePath}：{error.Message}。请确认 FFmpeg 已安装并位于 PATH 中。", error);
         }
-        if (result.ExitCode != 0)
+        // With -v error, ffprobe can report decode errors on stderr yet still return every
+        // expected frame and exit successfully. Only managed exports require a clean decode.
+        if (result.ExitCode != 0 || rejectErrorOutput && !string.IsNullOrWhiteSpace(errors))
             throw new IOException(string.Create(CultureInfo.InvariantCulture,
                 $"{_executablePath} 探测失败（退出码 {result.ExitCode}）：{errors.Trim()}"));
         return output;

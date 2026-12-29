@@ -109,8 +109,8 @@ public sealed partial class DeclareContext
         if (_declarationsClosed) throw new EffectOutputException("InvalidOutputStage", "辉光槽只能在 Declare 中声明。");
         var slot = new GlowSlot(InstanceId, id, maxBlurPx, maxSpreadPx, scope);
         if (DeclaredGlows.ContainsKey(id)) throw new EffectOutputException("InvalidGlowSlot", "辉光槽名称重复。");
-        if (DeclaredGlows.Count >= GraphBindingBudget.MaximumWrites)
-            throw new EffectOutputException("GraphOutputBudgetExceeded", "声明的辉光槽超过帧写入上限。");
+        if (DeclaredGlows.Count >= GraphBindingBudget.MaximumDeclaredGlows)
+            throw EffectOutputException.GraphBudget($"声明阶段 GlowSlot 辉光槽数超限，已用 {DeclaredGlows.Count}，本次申请 1，上限 {GraphBindingBudget.MaximumDeclaredGlows}。");
         DeclaredGlows = DeclaredGlows.Add(id, slot);
         return slot;
     }

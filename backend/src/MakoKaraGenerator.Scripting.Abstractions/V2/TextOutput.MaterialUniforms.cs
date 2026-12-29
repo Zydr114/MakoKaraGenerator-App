@@ -19,8 +19,9 @@ public sealed partial class TextOutput
                 throw new EffectOutputException("MaterialUniformTargetPending", "此粒度的独立包材质 uniform 执行尚未接通。");
             RequireIndependentStyle(target);
             if (!_resources.Contains(material)) throw new EffectOutputException("InvalidMaterialResource", "材质不属于本实例固定包修订。");
-            _graphBudget.ChargeMaterialUniform(material, nodeId, name, value, GraphCancellation);
-            _writes.Add(new TextWrite.MaterialUniform(target, slot, material, nodeId, name, value));
+            var write = new TextWrite.MaterialUniform(target, slot, material, nodeId, name, value);
+            _graphBudget.ChargeMaterial(write, GraphCancellation);
+            _writes.Add(write);
         }
         catch (Exception error) { _graphFailure = ExceptionDispatchInfo.Capture(error); throw; }
     }

@@ -9,6 +9,11 @@ public sealed class EffectOutputException : Exception
     public EffectOutputException(string code, string message) : base(message) { Code = code; }
     /// <summary>稳定错误代码。</summary>
     public string Code { get; }
+
+    // 脚本也能构造同名错误。只有引擎生成的预算诊断可以通过 GPU 故障通道。
+    internal bool IsEngineBudgetFailure { get; private init; }
+    internal static EffectOutputException GraphBudget(string message)
+        => new("GraphOutputBudgetExceeded", message) { IsEngineBudgetFailure = true };
 }
 
 /// <summary>宿主指定的输出能力；未声明变换不能写变换。</summary>

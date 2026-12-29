@@ -18,8 +18,11 @@ public sealed partial class PreparedRenderFrame
     public PreparedRenderFrame WithTransientStyles(ImmutableArray<PreparedTransientGlow> glows,
         ImmutableArray<PreparedTransientShadow> shadows)
     {
-        if (glows.IsDefault || shadows.IsDefault || (long)glows.Length + shadows.Length > GraphBindingBudget.MaximumWrites)
-            throw new PreparedFrameException("GraphOutputBudgetExceeded", "临时装饰写入超过固定帧图／材质事务预算。");
+        if (glows.IsDefault || shadows.IsDefault)
+            throw new PreparedFrameException("InvalidPreparedTransientStyle", "临时装饰序列必须初始化。");
+        if ((long)glows.Length + shadows.Length > GraphBindingBudget.MaximumTransientStyles)
+            throw new PreparedFrameException("GraphOutputBudgetExceeded",
+                $"准备帧临时装饰总数超限，辉光 {glows.Length}，阴影 {shadows.Length}，合计上限 {GraphBindingBudget.MaximumTransientStyles}。");
         if (glows.IsEmpty && shadows.IsEmpty && TransientGlows.IsEmpty && TransientShadows.IsEmpty) return this;
         HashSet<TokenFamilyTarget>? familyTargets = null;
         HashSet<BaseTokenTarget>? baseTargets = null;

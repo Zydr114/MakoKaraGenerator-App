@@ -150,7 +150,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         var projections = ImmutableArray.CreateBuilder<PreparedProjectionBinding>();
         var conflicts = anchorBudget is null ? new FrameConflicts(scene) : null;
         TextWarpBudget warpBudget = new();
-        GraphBindingBudget graphBudget = new();
+        GraphBindingBudget graphBudget = new(GraphBindingBudget.Scope.Frame);
         MaterialUniformScopes materialScopes = new();
         Dictionary<TokenFamilyTarget, StyleUpdate> styles = [];
         Dictionary<TokenFamilyTarget, ActiveEffect> styleOwners = [];
@@ -264,7 +264,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                         replacements?.Request(scene, definition, replacement, conflicts.Replacement);
                     if (write is V2.TextWrite.MaterialLayer layer)
                     {
-                        graphBudget.ChargeMaterial(layer.Material, cancellationToken);
+                        graphBudget.ChargeLayer(definition.Id, layer, cancellationToken);
                         materialLayers[(definition.Id, layer.Id)] = PrepareMaterialLayer(definition, layer);
                     }
                     if (write is V2.TextWrite.Opacity { Target: V2.TextTarget.Line or V2.TextTarget.Cluster } opacity)

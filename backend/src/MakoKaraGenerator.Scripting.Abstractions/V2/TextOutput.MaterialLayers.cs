@@ -148,7 +148,7 @@ public sealed partial class TextOutput
     {
         if (!Enum.IsDefined(write.BlendMode)) throw new EffectOutputException("InvalidBlendMode", "未知的材质混合模式。");
         ValidateTransientWeight(write.Opacity);
-        _graphBudget.ChargeMaterial(write.Material, GraphCancellation);
+        _graphBudget.ChargeLayer(_frameInstanceId, write, GraphCancellation);
         _writes.Add(write);
     }
 }

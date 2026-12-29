@@ -21,6 +21,7 @@ internal sealed partial class FrameEffectHost
                 throw new EffectOutputException("UndeclaredPackageOutput", "材质写入须声明真实 StyleModulation 目标：" + target);
             BaseMaterialAction(write.Target, () =>
             {
+                budget.ChargeMaterial(write, token);
                 switch (write)
                 {
                     case TextWrite.Fill fill:
@@ -30,7 +31,6 @@ internal sealed partial class FrameEffectHost
                         {
                             var slot = StrokeSlots.At(strokes.State == TextState.Sung, i);
                             if (i < strokes.Layers.Length) Replacement(strokes.Target, slot, strokes.Layers[i].Material);
-                            else if (i == 0) Replacement(strokes.Target, slot, null);
                             else Reset(strokes.Target, slot);
                         }
                         break;
@@ -39,7 +39,6 @@ internal sealed partial class FrameEffectHost
                             throw new EffectOutputException("MaterialUniformTargetPending", "uniform 只支持真实字族、基础字或标记。");
                         if (!definition.GrantedCapabilities.Contains(V2.CapabilityNames.MaterialUniform, StringComparer.Ordinal))
                             throw new EffectOutputException("UndeclaredCapability", "包未声明 material.uniform。");
-                        budget.ChargeMaterialUniform(uniform.Material, uniform.NodeId, uniform.Name, uniform.Value, token);
                         ValidateMaterialExport(definition, uniform.Material, uniform.Slot, null);
                         var key = (uniform.Target, uniform.Slot);
                         if (!_scopes.TryGetValue(key, out var scope)) _scopes.Add(key, scope = []);
@@ -50,9 +49,8 @@ internal sealed partial class FrameEffectHost
                         break;
                     default: throw new EffectOutputException("InvalidMaterialWrite", "未知材质事务写入。");
                 }
-                void Replacement(TextTarget replacementTarget, MaterialSlot slot, MaterialValue? material)
+                void Replacement(TextTarget replacementTarget, MaterialSlot slot, MaterialValue material)
                 {
-                    budget.ChargeMaterial(material, token);
                     if (material is MaterialValue.PackageMaterial package)
                     {
                         ValidateMaterialExport(definition, package.Handle, slot, package.Parameters);

@@ -101,8 +101,9 @@ public sealed partial class TextOutput
             ArgumentNullException.ThrowIfNull(material); ValidateMaterial(material);
             foreach (var each in States(state))
             {
-                _graphBudget.ChargeMaterial(material, GraphCancellation);
-                _writes.Add(new TextWrite.Fill(target, each, material));
+                var write = new TextWrite.Fill(target, each, material);
+                _graphBudget.ChargeMaterial(write, GraphCancellation);
+                _writes.Add(write);
             }
         }
         catch (Exception error) { _graphFailure = ExceptionDispatchInfo.Capture(error); throw; }
@@ -118,9 +119,9 @@ public sealed partial class TextOutput
             foreach (var layer in layers) ValidateMaterial(layer.Material);
             foreach (var each in States(state))
             {
-                if (layers.IsEmpty) _graphBudget.ChargeMaterial(null, GraphCancellation);
-                foreach (var layer in layers) _graphBudget.ChargeMaterial(layer.Material, GraphCancellation);
-                _writes.Add(new TextWrite.Strokes(target, each, layers));
+                var write = new TextWrite.Strokes(target, each, layers);
+                _graphBudget.ChargeMaterial(write, GraphCancellation);
+                _writes.Add(write);
             }
         }
         catch (Exception error) { _graphFailure = ExceptionDispatchInfo.Capture(error); throw; }

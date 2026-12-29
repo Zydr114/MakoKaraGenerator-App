@@ -100,21 +100,26 @@ public sealed class V2GraphOutputContractTests
     public void 被覆盖的全部写入与数组标量均计费且超限锁存()
     {
         var frame = Frame(); var target = frame.Geometry[0].WithRuby; var output = new TextOutput(frame, ["image.graph"]);
-        for (int i = 0; i < GraphBindingBudget.MaximumWrites; i++) output.BindGraph(target, Value());
-        Assert.Equal(GraphBindingBudget.MaximumWrites, output.Complete().Writes.Length);
+        for (int i = 0; i < GraphBindingBudget.MaximumGraphWrites; i++) output.BindGraph(target, Value());
+        Assert.Equal(GraphBindingBudget.MaximumGraphWrites, output.Complete().Writes.Length);
         var excess = new TextOutput(frame, ["image.graph"]);
         var array = UniformValue.Array(Enumerable.Repeat(UniformValue.Float(1), GraphBindingBudget.MaximumScalars));
         excess.BindGraph(target, Value(uniform: array));
         var error = Assert.Throws<EffectOutputException>(() => excess.BindGraph(target, Value(uniform: UniformValue.Float(1))));
         Assert.Equal("GraphOutputBudgetExceeded", error.Code); Assert.Same(error, Assert.Throws<EffectOutputException>(() => excess.Complete()));
         var writes = new TextOutput(frame, ["image.graph"]);
-        for (int i = 0; i < GraphBindingBudget.MaximumWrites; i++) writes.BindGraph(target, Value());
-        Assert.Equal("GraphOutputBudgetExceeded", Assert.Throws<EffectOutputException>(() => writes.BindGraph(target, Value())).Code);
+        for (int i = 0; i < GraphBindingBudget.MaximumGraphWrites; i++) writes.BindGraph(target, Value());
+        var graphError = Assert.Throws<EffectOutputException>(() => writes.BindGraph(target, Value()));
+        Assert.Equal("GraphOutputBudgetExceeded", graphError.Code);
+        Assert.Contains("图绑定写入次数超限", graphError.Message);
         Assert.Throws<EffectOutputException>(() => writes.Complete());
         var bytes = new TextOutput(frame, ["image.graph"]);
         var textParameters = new ParameterValues([new("text", new ParameterValue.Text(new string('x', (int)(GraphBindingBudget.MaximumBytes / 2))))]);
         var oversized = new GraphBindingValue(Resources.GetGraph("first"), textParameters, GraphUniformValues.Empty, GraphTransformValues.Empty);
-        Assert.Equal("GraphOutputBudgetExceeded", Assert.Throws<EffectOutputException>(() => bytes.BindGraph(target, oversized)).Code);
+        var byteError = Assert.Throws<EffectOutputException>(() => bytes.BindGraph(target, oversized));
+        Assert.Equal("GraphOutputBudgetExceeded", byteError.Code);
+        Assert.Contains("验证字节数超限", byteError.Message);
+        Assert.Contains("上限 8388608", byteError.Message);
         Assert.Throws<EffectOutputException>(() => bytes.Complete());
     }
 

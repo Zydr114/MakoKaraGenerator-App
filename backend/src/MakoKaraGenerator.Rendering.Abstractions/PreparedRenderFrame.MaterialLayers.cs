@@ -43,8 +43,10 @@ public sealed partial class PreparedRenderFrame
     /// <summary>安装一次完整的临时材质层序列。</summary>
     public PreparedRenderFrame WithMaterialLayers(ImmutableArray<PreparedMaterialLayer> layers)
     {
-        if (layers.IsDefault || layers.Length > GraphBindingBudget.MaximumWrites)
-            throw new PreparedFrameException("GraphOutputBudgetExceeded", "材质层超过本帧写入预算。");
+        if (layers.IsDefault) throw new PreparedFrameException("InvalidMaterialLayer", "材质层序列必须初始化。");
+        if (layers.Length > GraphBindingBudget.MaximumMaterialLayers)
+            throw new PreparedFrameException("GraphOutputBudgetExceeded",
+                $"准备帧临时材质层数超限，本次申请 {layers.Length}，上限 {GraphBindingBudget.MaximumMaterialLayers}。");
         if (layers.IsEmpty && MaterialLayers.IsEmpty) return this;
         HashSet<(EffectInstanceId, int)> seen = [];
         foreach (var layer in layers)

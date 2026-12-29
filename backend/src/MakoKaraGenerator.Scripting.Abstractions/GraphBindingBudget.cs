@@ -1,35 +1,96 @@
+using MakoKaraGenerator.Scripting.V2;
+
 namespace MakoKaraGenerator.Scripting;
 
-// Shared by the per-call SDK transaction and the all-instance frame admission.
-// Counts every attempted complete write, including values replaced later.
-internal sealed class GraphBindingBudget
+// 同一套规则在 SDK 单次求值、宿主跨实例合成时各执行一次。原始载荷不因后写覆盖而退费。
+internal sealed class GraphBindingBudget(GraphBindingBudget.Scope scope)
 {
-    internal const int MaximumWrites = 256;
+    internal enum Scope { Evaluation, Frame }
+
+    internal const int MaximumMaterialWritesPerTarget = 256;
+    internal const int MaximumGraphWrites = 256;
+    internal const int MaximumTransientStyles = 256;
+    internal const int MaximumMaterialLayers = 256;
+    internal const int MaximumWritesPerLayer = 256;
+    internal const int MaximumDeclaredGlows = 256;
     internal const int MaximumScalars = 65_536;
     internal const long MaximumBytes = 8 * 1024 * 1024;
-    private int _writes, _scalars;
+
+    private Dictionary<TextTarget, int>? _materialWrites;
+    private Dictionary<(EffectInstanceId Owner, int Layer), int>? _layerWrites;
+    private int _graphWrites, _transientStyles, _scalars;
     private long _bytes;
 
-    internal void Charge(GraphBindingValue binding, CancellationToken token = default)
+    internal void ChargeGraph(TextWrite.GraphBinding write, CancellationToken token)
     {
-        ArgumentNullException.ThrowIfNull(binding);
-        Charge(binding.Graph.Identity, binding.Parameters, binding.Uniforms, binding.Transforms, 0, 0, token);
+        CheckCount(write, "图绑定写入次数", _graphWrites, 1, MaximumGraphWrites, token);
+        var binding = write.Value;
+        ChargePayload(write, binding.Graph.Identity, binding.Parameters, binding.Uniforms, binding.Transforms, 0, 0, token);
+        _graphWrites++;
     }
 
-    internal void ChargeTransientStyle(V2.TextWrite.TransientGlow write, CancellationToken token)
+    // 已唱与未唱在 writer 中展开。字族、基础字、标记及不同装载各自计数，跨实例共享同一目标。
+    internal void ChargeMaterial(TextWrite write, CancellationToken token)
+    {
+        _materialWrites ??= [];
+        int used = _materialWrites.GetValueOrDefault(write.Target);
+        int count = write is TextWrite.Strokes strokes ? Math.Max(1, strokes.Layers.Length) : 1;
+        CheckCount(write, "单目标材质写入次数", used, count, MaximumMaterialWritesPerTarget, token);
+        switch (write)
+        {
+            case TextWrite.Fill fill:
+                ChargeMaterialValue(write, fill.Material, token);
+                break;
+            case TextWrite.Strokes stroke:
+                if (stroke.Layers.IsEmpty) ChargeMaterialValue(write, null, token);
+                foreach (var layer in stroke.Layers) ChargeMaterialValue(write, layer.Material, token);
+                break;
+            case TextWrite.MaterialUniform uniform:
+                ChargePayload(write, uniform.Material.Identity, ParameterValues.Empty,
+                    new([new((uniform.NodeId, uniform.Name), uniform.Value)]), GraphTransformValues.Empty, 0, 0, token);
+                break;
+            default: throw Invalid("未知材质事务写入。");
+        }
+        _materialWrites[write.Target] = used + count;
+    }
+
+    internal void ChargeLayer(EffectInstanceId owner, TextWrite.MaterialLayer write, CancellationToken token)
+    {
+        // 更新句柄不会追加一层，但每个完整快照仍需验证并限制反复改写。
+        _layerWrites ??= [];
+        var key = (owner, write.Id);
+        if (!_layerWrites.TryGetValue(key, out int used))
+            CheckCount(write, "临时材质层数", _layerWrites.Count, 1, MaximumMaterialLayers, token);
+        CheckCount(write, "单层材质写入次数", used, 1, MaximumWritesPerLayer, token);
+        ChargeMaterialValue(write, write.Material, token);
+        _layerWrites[key] = used + 1;
+    }
+
+    internal void ChargeTransientStyle(TextWrite.TransientGlow write, CancellationToken token)
     {
         ValidateExtent(write.Value.SpreadPx + 3d * write.Value.BlurRadiusPx);
-        Charge(null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty,
-            8, 64 + 2L * (write.SlotId?.Length ?? 0), token);
+        ChargeDecoration(write, 8, 64 + 2L * (write.SlotId?.Length ?? 0), token);
     }
 
-    internal void ChargeTransientStyle(V2.TextWrite.TransientShadow write, CancellationToken token)
+    internal void ChargeTransientStyle(TextWrite.TransientShadow write, CancellationToken token)
     {
         var shadow = write.Value;
         ValidateExtent(shadow.DistancePx + shadow.SpreadPx + 3d * shadow.BlurRadiusPx);
         int count = shadow.Gradient?.Stops.Length ?? 0;
-        Charge(null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty,
-            10 + 5 * count, 80L + 40L * count, token);
+        ChargeDecoration(write, 10 + 5L * count, 80L + 40L * count, token);
+    }
+
+    private void ChargeDecoration(TextWrite write, long scalars, long bytes, CancellationToken token)
+    {
+        CheckCount(write, "临时辉光与阴影总数", _transientStyles, 1, MaximumTransientStyles, token);
+        ChargePayload(write, null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty, scalars, bytes, token);
+        _transientStyles++;
+    }
+
+    private void CheckCount(TextWrite write, string dimension, int used, int count, int limit, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (count > limit - used) throw Exceeded(write, dimension, used, count, limit);
     }
 
     private static void ValidateExtent(double extent)
@@ -38,33 +99,29 @@ internal sealed class GraphBindingBudget
             throw new EffectOutputException("UnsupportedNativeStyleValues", "临时装饰外扩超出后端有限像素范围。");
     }
 
-    internal void ChargeMaterial(MaterialValue? material, CancellationToken token = default)
+    private void ChargeMaterialValue(TextWrite write, MaterialValue? material, CancellationToken token)
     {
         switch (material)
         {
             case MaterialValue.PackageMaterial package:
-                Charge(package.Handle.Identity, package.Parameters, package.Uniforms, GraphTransformValues.Empty, 0, 0, token); break;
+                ChargePayload(write, package.Handle.Identity, package.Parameters, package.Uniforms, GraphTransformValues.Empty, 0, 0, token); break;
             case MaterialValue.GradientMaterial gradient:
                 int count = gradient.Value.Stops.Length;
-                if (count > MaximumScalars / 5) throw Exceeded();
-                Charge(null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty, 9 + 5 * count, 128L + 40L * count, token); break;
+                ChargePayload(write, null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty, 9 + 5L * count, 128L + 40L * count, token); break;
             default:
-                Charge(null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty, material is null ? 0 : 4, 32, token); break;
+                ChargePayload(write, null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty, material is null ? 0 : 4, 32, token); break;
         }
     }
-    internal void ChargeMaterialUniform(MaterialHandle handle, string nodeId, string name, UniformValue value, CancellationToken token = default)
-        => Charge(handle.Identity, ParameterValues.Empty, new([new((nodeId, name), value)]), GraphTransformValues.Empty, 0, 0, token);
-
-    private void Charge(ResourceIdentity? identity, ParameterValues parameters, GraphUniformValues uniforms, GraphTransformValues transforms,
-        int extraScalars, long extraBytes, CancellationToken token)
+    private void ChargePayload(TextWrite write, ResourceIdentity? identity, ParameterValues parameters,
+        GraphUniformValues uniforms, GraphTransformValues transforms, long extraScalars, long extraBytes, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
-        if (_writes == MaximumWrites) throw Exceeded();
-        int scalars = 0; long bytes = 256;
-        void Add(int count, long size)
+        long scalars = 0, bytes = 256;
+        void Add(long count, long size)
         {
-            if (count < 0 || size < 0 || count > MaximumScalars - _scalars - scalars || size > MaximumBytes - _bytes - bytes)
-                throw Exceeded();
+            if (count > MaximumScalars - _scalars - scalars)
+                throw Exceeded(write, "验证标量数", _scalars, scalars + count, MaximumScalars);
+            if (size > MaximumBytes - _bytes - bytes)
+                throw Exceeded(write, "验证字节数", _bytes, bytes + size, MaximumBytes);
             scalars += count; bytes += size;
         }
         void Text(string value) { Add(0, checked(24L + 2L * value.Length)); }
@@ -90,7 +147,7 @@ internal sealed class GraphBindingBudget
                         case CurveValue.CubicBezier bezier:
                             Finite(bezier.First.X); Finite(bezier.First.Y); Finite(bezier.Second.X); Finite(bezier.Second.Y); Add(4, 32); break;
                         case CurveValue.ControlPoints control:
-                            Add(checked(control.Points.Length * 2), checked(16L * control.Points.Length));
+                            Add(2L * control.Points.Length, checked(16L * control.Points.Length));
                             foreach (var point in control.Points) { token.ThrowIfCancellationRequested(); Finite(point.X); Finite(point.Y); }
                             break;
                         default: throw Invalid("未知曲线值。");
@@ -116,12 +173,12 @@ internal sealed class GraphBindingBudget
                 UniformValueKind.Matrix3x3 => 9, _ => throw Invalid("未知 uniform 类型。"),
             };
             int length = value.ArrayLength ?? 1;
-            if (length <= 0 || length > MaximumScalars / components) throw Exceeded();
-            int count = checked(length * components);
+            if (length <= 0) throw Invalid("uniform 数组长度必须为正。");
+            long count = (long)length * components;
+            Add(count, 8L * count);
             bool integer = value.Kind == UniformValueKind.Int;
             if (integer ? value.Integers.Length != count || !value.Numbers.IsEmpty : value.Numbers.Length != count || !value.Integers.IsEmpty)
                 throw Invalid("uniform 值自身的类型或数组形状不一致。");
-            Add(count, checked(8L * count));
             foreach (double number in value.Numbers)
             {
                 token.ThrowIfCancellationRequested(); float native = (float)number;
@@ -136,10 +193,35 @@ internal sealed class GraphBindingBudget
             // nonempty bounds validation. Real node identity is final-binding work.
             if (pair.Value is null) throw Invalid("Transform 覆盖不能为空。");
         }
-        _writes++; _scalars += scalars; _bytes += bytes;
+        _scalars += (int)scalars; _bytes += bytes;
     }
     private static void Finite(double value)
     { if (!double.IsFinite(value)) throw Invalid("图参数值必须有限。"); }
     private static EffectOutputException Invalid(string message) => new("InvalidGraphBindingValue", message);
-    private static EffectOutputException Exceeded() => new("GraphOutputBudgetExceeded", "全部图／材质写入、标量、数组或验证字节超过固定帧限值。");
+    private EffectOutputException Exceeded(TextWrite write, string dimension, long used, long requested, long limit)
+    {
+        string range = scope == Scope.Frame ? "整帧跨实例合成" : "单实例求值";
+        string operation = write switch
+        {
+            TextWrite.Fill fill => $"SetFill({fill.State})",
+            TextWrite.Strokes strokes => $"SetStrokes({strokes.State}, {strokes.Layers.Length} 层)",
+            TextWrite.MaterialUniform uniform => $"SetMaterialUniform({uniform.Slot})",
+            TextWrite.MaterialLayer layer => $"临时材质层 #{layer.Id} ({layer.Part}, {layer.State})",
+            TextWrite.TransientGlow glow => glow.SlotId is not null ? "Glow" : glow.CrossFade ? "CrossFadeGlow" : "AddGlow",
+            TextWrite.TransientShadow => "AddShadow",
+            TextWrite.GraphBinding graph => $"图绑定 (阶段 {graph.Stage})",
+            _ => write.GetType().Name,
+        };
+        string target = write.Target switch
+        {
+            TextTarget.Family family => $"字族 {family.Value.TokenId}，装载 {family.Value.BindingId}",
+            TextTarget.Base basic => $"基础字 {basic.Value.TokenId}，装载 {basic.Value.BindingId}",
+            TextTarget.Mark mark => $"标记 {mark.Value.NodeId}，提示 {mark.Value.CueId}，装载 {mark.Value.BindingId}",
+            TextTarget.Line line => $"行 {line.Value.LineId}，装载 {line.Value.BindingId}",
+            TextTarget.Group group => $"组 {group.Value.NodeId}",
+            _ => write.Target.GetType().Name,
+        };
+        return EffectOutputException.GraphBudget(
+            $"{range}的{dimension}超限，已用 {used}，本次申请 {requested}，上限 {limit}。操作 {operation}，目标 {target}。");
+    }
 }

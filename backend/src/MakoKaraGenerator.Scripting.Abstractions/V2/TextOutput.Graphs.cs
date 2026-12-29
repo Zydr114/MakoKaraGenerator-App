@@ -6,7 +6,7 @@ public sealed partial class TextOutput
 {
     private const string ImageGraphCapability = CapabilityNames.ImageGraph;
     private const string GroupImageGraphCapability = CapabilityNames.ImageGraphGroup;
-    private readonly GraphBindingBudget _graphBudget = new();
+    private readonly GraphBindingBudget _graphBudget = new(GraphBindingBudget.Scope.Evaluation);
     private ExceptionDispatchInfo? _graphFailure;
     private readonly Dictionary<(TextTarget Target, int Stage), TextWrite.GraphBinding> _stages = [];
     private int _nextStage;
@@ -72,8 +72,8 @@ public sealed partial class TextOutput
                 throw new EffectOutputException(geometry.DiagnosticCode ?? "UnsupportedGlyphPartition", "共享字形不能独立绑定图效果。");
             if (!_resources.Contains(binding.Graph)) throw new EffectOutputException("InvalidGraphResource", "图导出不属于本实例固定包修订。");
             binding.Parameters.ValidateResources(_resources);
-            _graphBudget.Charge(binding, GraphCancellation);
             var write = new TextWrite.GraphBinding(target, binding) { Stage = stage, Weight = weight };
+            _graphBudget.ChargeGraph(write, GraphCancellation);
             _stages[(target, stage)] = write;
             _writes.Add(write);
         }

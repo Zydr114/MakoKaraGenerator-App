@@ -101,7 +101,7 @@ public sealed class StyleWriterContractTests
     }
 
     [Fact]
-    public void 临时写入共用固定图材质事务预算并累计两态记录()
+    public void 临时装饰累计两态记录并报告独立预算()
     {
         var output = Output(capabilities: [CapabilityNames.StyleGlowTransient]);
         var target = new TextTarget.Family(Target);

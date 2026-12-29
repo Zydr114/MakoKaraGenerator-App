@@ -27,7 +27,7 @@ internal sealed partial class FrameEffectHost
         var graph = active.HostGraph ?? throw new EffectOutputException("InvalidDirectGraphActivity", "缺少宿主直接图活动。");
         var writes = ImmutableArray.CreateBuilder<TextWrite.GraphBinding>();
         Dictionary<ImageEffectTarget, ImageEffectBinding> bindings = [];
-        GraphBindingBudget writerBudget = new();
+        GraphBindingBudget writerBudget = new(GraphBindingBudget.Scope.Evaluation);
         foreach (var declaration in graph.Export.Outputs)
         {
             frame.CancellationToken.ThrowIfCancellationRequested();
@@ -63,8 +63,9 @@ internal sealed partial class FrameEffectHost
         return new() { GraphWrites = writes.ToImmutable(), ImageEffects = [.. bindings.Values] };
         void Add(TextTarget target)
         {
-            frame.CancellationToken.ThrowIfCancellationRequested(); writerBudget.Charge(graph.Binding, frame.CancellationToken);
-            writes.Add(new(target, graph.Binding)); var imageTarget = GraphTarget(target); bindings[imageTarget] = new(imageTarget, graph.Binding);
+            var write = new TextWrite.GraphBinding(target, graph.Binding);
+            writerBudget.ChargeGraph(write, frame.CancellationToken);
+            writes.Add(write); var imageTarget = GraphTarget(target); bindings[imageTarget] = new(imageTarget, graph.Binding);
         }
     }
 }

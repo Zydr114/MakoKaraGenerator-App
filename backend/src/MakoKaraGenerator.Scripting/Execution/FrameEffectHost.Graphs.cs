@@ -22,7 +22,7 @@ internal sealed partial class FrameEffectHost
         {
             token.ThrowIfCancellationRequested();
             var binding = new ImageEffectBinding(GraphTarget(write.Target), write.Value) { Stage = write.Stage, Weight = write.Weight };
-            frameBudget.Charge(write.Value, token);
+            frameBudget.ChargeGraph(write, token);
             // Export ownership, declaration and parameter schema belong to this
             // complete write; shader/node compatibility belongs to final identity.
             ValidatePackageGraphBinding(definition, binding, false, token);

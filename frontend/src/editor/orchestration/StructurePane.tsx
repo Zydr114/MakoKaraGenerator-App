@@ -377,6 +377,12 @@ export function AssignmentSection(props: {
   const onClear = selection?.onClearLines ?? (() => store.clearLines());
 
   const picture = !!selection;
+  const listRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (picture) return;
+    const selected = listRef.current?.querySelector('.assign-list .row[aria-selected=true]');
+    selected?.scrollIntoView({ block: 'nearest' });
+  }, [picture, panel, view.selectedClipId, view.selectedLeadInId]);
   const showClips = panel === 'clips';
   const remaining = model && program && (picture || showClips) ? unassignedCount(program, props.lines) : 0;
   const containerHelp = '没有加入片段的歌词显示在默认容器里。';
@@ -405,7 +411,7 @@ export function AssignmentSection(props: {
   );
 
   return (
-    <section className={picture ? 'sect assign' : 'sect assign arrangement-lists'} aria-label={picture ? '歌词分配' : '歌词片段与前奏提示'}>
+    <section ref={listRef} className={picture ? 'sect assign' : 'sect assign arrangement-lists'} aria-label={picture ? '歌词分配' : '歌词片段与前奏提示'}>
       <header>
         {picture && <><h4>歌词分配</h4><span className="spacer" /></>}
         <Segmented
@@ -423,14 +429,21 @@ export function AssignmentSection(props: {
         />
       </header>
       <div className="kv">
-        <Select
-          label={picture ? '来源' : '歌词来源'}
-          labelPlacement="side"
-          size="sm"
-          value={view.branchId}
-          options={props.branches.map((b) => ({ value: b.id, label: b.name || b.id }))}
-          onChange={selection?.onSelectBranch ?? (id => store.setBranch(id))}
-        />
+        {!picture && props.branches.length === 1 && branch ? (
+          <span className="assign-source" title="歌词来源">{branch.name || branch.id}</span>
+        ) : (
+          <Select
+            label={picture ? '来源' : '歌词来源'}
+            labelPlacement="side"
+            size="sm"
+            value={view.branchId}
+            options={props.branches.map((b) => ({ value: b.id, label: b.name || b.id }))}
+            onChange={selection?.onSelectBranch ?? (id => store.setBranch(id))}
+          />
+        )}
+        {!picture && !showClips && view.selectedLeadInId && (
+          <IconButton icon="close" size="sm" label="取消选中前奏" onPress={onClear} />
+        )}
         {(picture || (showClips && program)) && (
           !picture && options.length === 1 && model && current ? (
             <div className="assign-default" title={containerHelp}>
@@ -457,7 +470,7 @@ export function AssignmentSection(props: {
           )
         )}
       </div>
-      {!picture && remaining > 0 && <p className="assign-meta">
+      {!picture && range && !view.selectedLeadInId && remaining > 0 && <p className="assign-meta">
         <span className="assign-unassigned">{remaining} 句使用默认布局</span>
       </p>}
       {picture && model && program && (
@@ -468,7 +481,7 @@ export function AssignmentSection(props: {
       )}
       {hint && <Note className="assign-hint">{hint}</Note>}
       {(picture || showClips) && view.rangeWarning && <Note className="assign-hint">{view.rangeWarning}</Note>}
-      {(picture || (!showClips && view.selectedLeadInId)) && range}
+      {picture && range}
       {model && program && panel === 'clips' && (
         <ClipList
           model={model}
@@ -479,6 +492,7 @@ export function AssignmentSection(props: {
           selectedIds={selectedClipIds}
           multiple={picture}
           range={picture || view.selectedLeadInId ? null : range}
+          remaining={picture ? 0 : remaining}
           actions={clipActions}
           onSelect={ids => {
             if (selection) {
@@ -503,6 +517,7 @@ function ClipList(props: {
   selectedIds: readonly string[];
   multiple: boolean;
   range: ReactNode;
+  remaining: number;
   actions: ClipActions;
   onSelect: (ids: string[]) => void;
 }) {
@@ -516,6 +531,7 @@ function ClipList(props: {
           <Button variant="text" size="sm" icon="add" isDisabled={!!actions.block || actions.busy} onPress={actions.onNew}>
             新建片段
           </Button>
+          {props.remaining > 0 && <span className="assign-unassigned">{props.remaining} 句使用默认布局</span>}
         </div>
       )}
       {actions.block && <Note>{actions.block}</Note>}
@@ -529,7 +545,7 @@ function ClipList(props: {
         emptyText={props.multiple ? '这个来源还没有片段。在时间轴上选几句，点“为这几句新建片段”，或给这几句套快速布局。' : (
           <>
             <strong>还没有歌词片段</strong>
-            在时间轴上选连续几句创建片段，就能为这几句单独设置布局和外观，比如让副歌换个位置。
+            在时间轴选连续几句创建片段，为副歌等段落单独设置布局和外观。
           </>
         )}
       >

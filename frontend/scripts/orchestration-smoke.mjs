@@ -124,7 +124,7 @@ const PRELUDE = `
   const seg = (label) => sq(document.querySelector('[role=radiogroup][aria-label="' + label + '"] [aria-checked=true]')?.textContent);
   const segEnabled = (label, option) => { const b = [...document.querySelectorAll('[role=radiogroup][aria-label="' + label + '"] [role=radio]')].find((x) => sq(x.textContent) === option); return !!b && !__ui.disabled(b); };
   // 左栏下部的歌词分配
-  const assign = (label) => selectText(label, '.assign');
+  const sourceName = () => document.querySelector('.assign-source')?.textContent ?? selectText('歌词来源', '.assign');
   const hint = () => document.querySelector('.assign-hint')?.textContent ?? '';
   const sectionLayouts = () => [...document.querySelectorAll('.structure-tree .sec-layout')].map((e) => e.textContent);
   const unassigned = () => document.querySelector('.assign-unassigned')?.textContent ?? '';
@@ -333,7 +333,7 @@ try {
   // 4. 歌词分配与入口
   const bar = await page.eval(
     js(`return {
-      source: assign('歌词来源'),
+      source: sourceName(),
       container: document.querySelector('.assign-default span:last-child')?.textContent,
       staticContainer: !document.querySelector('.assign-layout') && document.querySelector('.assign-default')?.title.includes('默认容器'),
       panels: panels(),
@@ -680,7 +680,8 @@ try {
   await page.waitFor(js(`return path() === '主歌词 / 片段 / 保留原布局的歌词段';`), '选中保留的片段');
   const keptView = await page.eval(js(`return { titles: groupTitles(), tree: rows().find((r) => r.selected)?.name, tag: rangeTag(), original: value('原段'), isDefault: value('默认段') };`));
   await ui.click(page, 'button', '前奏提示 0', { scope: '.assign-panels' });
-  check(await page.eval(`!!document.querySelector('.lead-in-list') && !document.querySelector('.assign-range, .assign-default, .assign-meta, .assign .kv > div:nth-child(2)')`), '前奏页签不显示片段范围、默认容器和布局统计');
+  await page.waitFor(`!!document.querySelector('.lead-in-list')`, '从选中的片段切到前奏列表');
+  check(await page.eval(`!document.querySelector('.assign-range, .assign-default, .assign-meta') && !document.querySelector('.assign .kv').textContent.includes('默认容器')`), '前奏页签不显示片段范围、默认容器和布局统计');
   await clickTimeline(page, 4.5, 'clips');
   await page.waitFor(js(`return path() === '主歌词 / 片段 / 歌词段布局' && clipRows().find((c) => c.selected)?.id === ${JSON.stringify(selectedClip?.id)};`), '点片段轨选中片段');
   await checkTimeline('单击片段参考轨后');
@@ -1631,7 +1632,7 @@ try {
   await undo(page);
   // 撤销本身也是一个新修订。
   await page.waitFor(js(`return Number(revision()) === ${before + 2} && sections().length === 1;`), '撤销后', 10_000);
-  await page.waitFor(js(`return assign('歌词来源') === '主歌词' && !!document.querySelector('.assign-default');`), '歌词分配回到主歌词', 10_000);
+  await page.waitFor(js(`return sourceName() === '主歌词' && !!document.querySelector('.assign-default');`), '歌词分配回到主歌词', 10_000);
   check(true, 'Ctrl+Z 撤销：新来源从结构树消失，歌词分配回到主歌词');
 
   if (values.screenshot) {

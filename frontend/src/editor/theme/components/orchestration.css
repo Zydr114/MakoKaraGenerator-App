@@ -240,6 +240,11 @@
   font-size: var(--fs-xs);
 }
 
+.arrangement-lists .assign-source {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.arrangement-lists .assign-unassigned,
 .arrangement-lists .assign-default {
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);

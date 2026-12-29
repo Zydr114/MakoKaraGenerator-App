@@ -467,7 +467,7 @@
 /* 编排列表固定页签与操作栏。短窗口仍给结构树和列表各留出一行。 */
 .orch-left .sect.arrangement-lists {
   container: arrangement / inline-size;
-  max-height: max(55%, min(280px, 100% - 165px));
+  max-height: max(58%, min(280px, 100% - 158px));
   overflow: auto;
 }
 .arrangement-lists > header {
@@ -475,6 +475,33 @@
 }
 .arrangement-lists .assign-panels {
   width: 100%;
+}
+.arrangement-lists .kv:has(.assign-source) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.arrangement-lists .kv:has(> .btn.icon) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.arrangement-lists .assign-source {
+  max-width: 6em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.arrangement-lists .assign-source:only-child {
+  grid-column: 1 / -1;
+  max-width: 100%;
+}
+.arrangement-lists .assign-source + .assign-default {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0;
+}
+.arrangement-lists .assign-tools .assign-unassigned {
+  margin-inline: auto 4px;
 }
 .arrangement-lists .assign-default {
   display: grid;
@@ -489,7 +516,7 @@
 }
 .arrangement-lists .assign-list {
   flex: 1 1 auto;
-  min-height: calc(var(--control-sm) + 56px);
+  min-height: calc(var(--control-sm) + 52px);
 }
 .arrangement-lists .assign-list:has(> .note) { flex: none; }
 .arrangement-lists .assign-list .list {
@@ -534,8 +561,12 @@
   .arrangement-lists .assign-tools .btn[aria-label="默认前奏样式"] .ic { display: none; }
 }
 @container arrangement (width < 260px) {
+  .arrangement-lists .assign-source { max-width: 4em; }
+  .arrangement-lists .assign-source + .assign-default span:last-child { padding-inline-start: 5px; }
   .arrangement-lists .assign-panels .ic,
   .arrangement-lists .assign-tools .btn.tonal .ic { display: none; }
+  .arrangement-lists .assign-range:has(.btn.text) { flex-wrap: wrap; }
+  .arrangement-lists .assign-range .btn.text { order: 1; }
 }
 
 /* 保留两个带文字的入口；窄画布先缩短提示，再收紧按钮。 */

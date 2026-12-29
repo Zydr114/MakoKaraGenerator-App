@@ -46,13 +46,18 @@ export function referenceCapacity(content: readonly PackedTrack[], expanded: Rea
 
 const NO_LINES: readonly EditorLine[] = [];
 
-/** 切换计时模式后原始行可能仍带旧时间。跟随轨只使用关联主行的生效区间。 */
+/** 切换计时模式后原始行可能仍带旧时间。仅对真正关联的行屏蔽原时间、逐字和注音。 */
 export function stageLyrics(track: ContentTrack | undefined) {
   if (!track?.branch || track.branch.timingMode === 'none') return { lines: NO_LINES };
   if (track.branch.timingMode === 'independent') return { lines: track.lines ?? NO_LINES };
-  const followSpans = new Map(track.branch.lines.map(line => [line.lineId, line]));
-  const lines: EditorLine[] = track.branch.lines.map(line => ({
-    id: line.lineId, branchId: track.branch!.branchId, text: line.text, tokens: [], ruby: [],
-  }));
+  const followSpans = new Map(track.branch.lines.filter(line => line.follow).map(line => [line.lineId, line]));
+  const lines: EditorLine[] = [];
+  for (const line of track.lines ?? NO_LINES) {
+    if (followSpans.has(line.id)) {
+      lines.push({ id: line.id, branchId: line.branchId, text: line.text, tokens: [], ruby: [] });
+    } else if (!line.primaryLineId) {
+      lines.push(line);
+    }
+  }
   return { lines, followSpans };
 }

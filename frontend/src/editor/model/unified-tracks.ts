@@ -194,7 +194,9 @@ export function buildContentTracks(source: TrackSource, model?: OrchestrationMod
   const tracks: ContentTrack[] = lyrics.map(branch => {
     const lines = linesByBranch[branch.branchId] ?? [];
     const missing = lines.length - branch.lines.length;
-    const reason = branch.timingMode === 'followPrimary' ? '未关联或主行未打轴' : branch.timingMode === 'none' ? '不计时' : '未打轴';
+    const reason = branch.timingMode === 'none' ? '不计时'
+      : branch.timingMode === 'followPrimary' && missing && lines.some(line => line.primaryLineId)
+        ? '自身或关联主行无有效时间' : '未打轴';
     const status = missing ? `${missing} 行${reason}` : undefined;
     return { id: 'branch:' + branch.branchId, name: branch.name, kind: 'branch', branchId: branch.branchId,
       lines, branch, bands: [], empty: status ?? branch.empty, status };

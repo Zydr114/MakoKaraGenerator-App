@@ -1,7 +1,7 @@
 // 多分支轨模型。当前轨与参考轨复用跟随时间、Token 和 Ruby 的投影。
 
 import type { LyricBranchRole, LyricBranchSummary, LyricBranchTimingMode } from '../../protocol';
-import { trackLines } from './line-tracks';
+import { trackLineResolver } from './line-tracks';
 import { isTimed, type EditorLine } from './lyrics';
 import { rubyBands } from './ruby-segments';
 
@@ -60,47 +60,41 @@ function buildBranchTrackLines(
   primaryLines: readonly EditorLine[],
 ): BranchTrackLine[] {
   if (timingMode === 'none') return [];
-  if (timingMode === 'independent') {
-    const result: BranchTrackLine[] = [];
-    for (const line of lines) {
-      if (!isTimed(line) || !validTrackRange(line)) continue;
-      const tokens: BranchTrackToken[] = [];
-      for (const token of line.tokens) {
-        if (!isTimed(token) || !validTrackRange(token)) continue;
-        tokens.push({
-          id: token.id,
-          lineId: line.id,
-          text: token.text,
-          startUs: token.startUs,
-          endUs: token.endUs,
-          estimated: token.status === 'estimated',
-        });
-      }
-      const ruby: BranchTrackRuby[] = rubyBands([line]).filter(validTrackRange).map((band) => ({
-        id: band.id,
-        lineId: band.lineId,
-        tokenId: band.tokenId,
-        rubyId: band.rubyId,
-        segmentId: band.segmentId,
-        text: band.text,
-        startUs: band.startUs,
-        endUs: band.endUs,
-        follow: band.follow,
-      }));
-      result.push({
+  const resolve = trackLineResolver(timingMode, primaryLines);
+  const result: BranchTrackLine[] = [];
+  for (const line of lines) {
+    const span = resolve(line);
+    if (!span || !validTrackRange(span)) continue;
+    if (span.follow) {
+      result.push({ ...span, tokens: [], ruby: [] });
+      continue;
+    }
+    const tokens: BranchTrackToken[] = [];
+    for (const token of line.tokens) {
+      if (!isTimed(token) || !validTrackRange(token)) continue;
+      tokens.push({
+        id: token.id,
         lineId: line.id,
-        text: line.text,
-        startUs: line.startUs,
-        endUs: line.endUs,
-        follow: false,
-        tokens,
-        ruby,
+        text: token.text,
+        startUs: token.startUs,
+        endUs: token.endUs,
+        estimated: token.status === 'estimated',
       });
     }
-    return result;
+    const ruby: BranchTrackRuby[] = rubyBands([line]).filter(validTrackRange).map((band) => ({
+      id: band.id,
+      lineId: band.lineId,
+      tokenId: band.tokenId,
+      rubyId: band.rubyId,
+      segmentId: band.segmentId,
+      text: band.text,
+      startUs: band.startUs,
+      endUs: band.endUs,
+      follow: band.follow,
+    }));
+    result.push({ ...span, tokens, ruby });
   }
-
-  return trackLines(timingMode, lines, primaryLines).filter(validTrackRange).map(line => ({ ...line, tokens: [], ruby: [] }));
+  return result;
 }
 
 const EMPTY_BRANCH_TRACKS: readonly BranchTrackModel[] = [];

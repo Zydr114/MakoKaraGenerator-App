@@ -89,12 +89,12 @@ function model() {
 }
 
 describe('统一轨道投影', () => {
-  it('所有来源均存在，主歌词优先，跟随分支仅读关联主行的有效时间', () => {
+  it('所有来源均存在，主歌词优先，已关联的跟随行仅读主行的有效时间', () => {
     const tracks = buildContentTracks(source);
     expect(tracks.map(t => t.id)).toEqual(['branch:p', 'branch:zh', 'branch:en', 'branch:n']);
     expect(tracks[1]!.branch!.lines).toMatchObject([{ lineId: 'z1', follow: true, startUs: 1000, endUs: 3000 }]);
     expect(tracks[1]!.lines).toBe(source.linesByBranch.zh);
-    expect(tracks[1]!.status).toContain('1 行未关联');
+    expect(tracks[1]!.status).toContain('1 行自身或关联主行无有效时间');
     expect(tracks[3]!.branch!.lines).toEqual([]);
     expect(tracks[3]!.status).toContain('1 行不计时');
   });

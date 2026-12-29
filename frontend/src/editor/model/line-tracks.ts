@@ -25,19 +25,24 @@ export interface LineTrack {
 }
 
 /**
- * 某来源在时间轴上画的行：独立计时的画自己有时间的行；跟随主歌词的，已关联且主歌词行有时间的画在主歌词行的位置
- * （后端保留的原时间显示时不用，也不画）；不计时的不画。
+ * 跟随策略只替换已关联行的时间。关联失效或主行未打轴时，不回退到关联前的旧时间。
+ * 每条轨只建一次主行索引。
  */
+export function trackLineResolver(mode: LyricBranchTimingMode, primaryLines: readonly EditorLine[]) {
+  const primary = mode === 'followPrimary' ? new Map(primaryLines.map(line => [line.id, line])) : undefined;
+  return (line: EditorLine): TrackLine | undefined => {
+    if (mode === 'none') return;
+    const { primaryLineId } = line;
+    const follow = !!primary && !!primaryLineId;
+    const range = follow ? primary.get(primaryLineId) : line;
+    if (!range || !isTimed(range)) return;
+    return { lineId: line.id, text: line.text, startUs: range.startUs, endUs: range.endUs, follow };
+  };
+}
+
 export function trackLines(mode: LyricBranchTimingMode, lines: readonly EditorLine[], primaryLines: readonly EditorLine[]): TrackLine[] {
-  if (mode === 'none') return [];
-  if (mode === 'independent') {
-    return lines.flatMap((l) => (isTimed(l) ? [{ lineId: l.id, text: l.text, startUs: l.startUs, endUs: l.endUs, follow: false }] : []));
-  }
-  const primary = new Map(primaryLines.map((l) => [l.id, l]));
-  return lines.flatMap((l) => {
-    const p = l.primaryLineId ? primary.get(l.primaryLineId) : undefined;
-    return p && isTimed(p) ? [{ lineId: l.id, text: l.text, startUs: p.startUs, endUs: p.endUs, follow: true }] : [];
-  });
+  const resolve = trackLineResolver(mode, primaryLines);
+  return lines.flatMap(line => resolve(line) ?? []);
 }
 
 /** 歌词页时间轴行轨下面的轨：当前来源是主歌词时，每个角色为“翻译”的来源一条；否则一条只读的主歌词参考轨。 */
@@ -73,7 +78,7 @@ export function followSpans(
   primaryLines: readonly EditorLine[],
 ): ReadonlyMap<string, { startUs: number; endUs: number }> {
   if (branch?.timingMode !== 'followPrimary') return EMPTY_FOLLOW_SPANS;
-  const entries = trackLines('followPrimary', lines, primaryLines);
+  const entries = trackLines('followPrimary', lines, primaryLines).filter(line => line.follow);
   if (entries.length === 0) return EMPTY_FOLLOW_SPANS;
   return new Map(entries.map((l) => [l.lineId, { startUs: l.startUs, endUs: l.endUs }]));
 }

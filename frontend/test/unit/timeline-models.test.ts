@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { micros, type LyricBranchSummary } from '../../src/protocol';
 import { buildBranchTracks } from '../../src/editor/model/branch-tracks';
+import { buildContentTracks } from '../../src/editor/model/unified-tracks';
+import { stageLyrics } from '../../src/editor/timeline/track-layout';
+import { followSpans, trackLines } from '../../src/editor/model/line-tracks';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import {
   DEFAULT_PLAYHEAD_ANCHOR_RATIO,
@@ -251,6 +254,35 @@ describe('多分支参考轨模型（branch-tracks）', () => {
     expect(tracks[0]!.lines[0]!.ruby).toHaveLength(2);
     expect(tracks[2]!.editable).toBe(false);
     expect(tracks[2]!.lines).toEqual([]);
+  });
+
+  it('跟随来源中未关联的背景人声在当前轨和参考轨保留自己的行、逐字和注音时间', () => {
+    const own = { ...linesByBranch.primary![0]!, branchId: 'vocal' };
+    const linked = { ...own, id: 'linked', primaryLineId: 'main', startUs: 10, endUs: 20 };
+    const vocal = [own, linked, { ...linked, id: 'broken', primaryLineId: 'gone' },
+      { branchId: 'vocal', id: 'empty', text: '待打轴', tokens: [], ruby: [] }];
+    const primary = [{ ...own, branchId: 'primary', id: 'main', startUs: 4_000_000, endUs: 5_000_000 }];
+    const branch: LyricBranchSummary = {
+      id: 'vocal', name: '背景Vocal', role: 'custom', timingMode: 'followPrimary', lineCount: vocal.length,
+    };
+    const track = buildContentTracks({
+      branches: [branches[0]!, branch], primaryBranchId: 'primary', linesByBranch: { primary, vocal },
+    })[1]!;
+    expect(track.branch!.lines).toMatchObject([
+      { lineId: own.id, startUs: own.startUs, endUs: own.endUs, follow: false,
+        tokens: [{ id: 'pt1' }, { id: 'pt2' }], ruby: [{ id: 's1' }, { id: 's2' }] },
+      { lineId: 'linked', startUs: primary[0]!.startUs, endUs: primary[0]!.endUs, follow: true, tokens: [], ruby: [] },
+    ]);
+    expect(track.status).toContain('2 行');
+    expect(trackLines('followPrimary', vocal, primary)).toMatchObject([
+      { lineId: own.id, follow: false }, { lineId: 'linked', follow: true },
+    ]);
+    expect([...followSpans(branch, vocal, primary).keys()]).toEqual(['linked']);
+    const stage = stageLyrics(track);
+    expect(stage.lines[0]).toBe(own);
+    expect(stage.lines[1]).toMatchObject({ id: 'linked', tokens: [], ruby: [] });
+    expect(stage.lines.some(line => line.id === 'broken')).toBe(false);
+    expect([...stage.followSpans!.keys()]).toEqual(['linked']);
   });
 
   it('当前在主歌词分支时，翻译跟随主歌词的分支以 follow 虚线方式渲染且不可直接拖', () => {

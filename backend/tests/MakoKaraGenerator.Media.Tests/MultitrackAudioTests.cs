@@ -9,6 +9,20 @@ namespace MakoKaraGenerator.Media.Tests;
 
 public sealed class MultitrackAudioTests
 {
+    [Fact]
+    public void AudioArgumentsFollowTheOutputCodecAndRespectBitrateOverrides()
+    {
+        var aac = ExportProfile.Get("opaqueMp4Hevc");
+        Assert.Equal(["-c:a", "aac", "-b:a", "192k"], AudioExportTools.AudioEncodingArguments(aac));
+        Assert.Equal(["-c:a", "aac", "-b:a", "320k"], AudioExportTools.AudioEncodingArguments(aac, 320));
+        Assert.Equal(["-c:a", "libopus", "-ar", "48000", "-b:a", "96k"],
+            AudioExportTools.AudioEncodingArguments(ExportProfile.Get("transparentWebmVp9"), 96));
+        Assert.Equal(["-c:a", "pcm_s16le"],
+            AudioExportTools.AudioEncodingArguments(ExportProfile.Get("transparentMovAnimation")));
+        Assert.Throws<ArgumentOutOfRangeException>(() => AudioExportTools.AudioEncodingArguments(aac, 321));
+        Assert.Throws<ArgumentOutOfRangeException>(() => AudioExportTools.AudioEncodingArguments(aac, 31));
+    }
+
     [Theory]
     [InlineData(0x1002u, 0x150Eu, OrtHardwareDeviceType.GPU, "WebGPU · AMD GPU (0x1002:0x150E)")]
     [InlineData(0x10DEu, 0x0001u, OrtHardwareDeviceType.GPU, "WebGPU · NVIDIA GPU (0x10DE:0x0001)")]

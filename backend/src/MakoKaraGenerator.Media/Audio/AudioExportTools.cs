@@ -117,6 +117,22 @@ public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
         finally { foreach (var source in sources) source.Dispose(); }
     }
 
+    /// <summary>Shared FFmpeg encoder settings for single-track exports and reusable audio tracks.</summary>
+    public static string[] AudioEncodingArguments(ExportProfile profile, int? audioBitrateKbps = null)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (audioBitrateKbps is < 32 or > 320)
+            throw new ArgumentOutOfRangeException(nameof(audioBitrateKbps));
+        string rate = FormattableString.Invariant($"{audioBitrateKbps ?? 192}k");
+        return profile.AudioCodec switch
+        {
+            "pcm_s16le" => ["-c:a", profile.AudioEncoder],
+            "aac" => ["-c:a", profile.AudioEncoder, "-b:a", rate],
+            "opus" => ["-c:a", profile.AudioEncoder, "-ar", "48000", "-b:a", rate],
+            _ => throw new NotSupportedException("导出预设的音频编码不受支持。"),
+        };
+    }
+
     /// <summary>Encode one reusable audio stream to the exact rational video duration.</summary>
     public Task EncodeAsync(string source, string target, bool alpha, decimal durationSeconds, CancellationToken token) =>
         RunAsync(ffmpegPath, ["-v", "error", "-nostdin", "-f", "f32le", "-ar", "44100", "-ac", "2", "-i", source,

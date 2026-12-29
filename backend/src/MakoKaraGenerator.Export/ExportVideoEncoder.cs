@@ -118,14 +118,7 @@ public static class HardwareEncoderProbe
             encodersOutput = listing.StandardOutput;
         }
 
-        HashSet<string> compiled = new(StringComparer.Ordinal);
-        using var reader = new StringReader(encodersOutput);
-        while (reader.ReadLine() is { } line)
-        {
-            if (line.Split((char[]?)null, 3, StringSplitOptions.RemoveEmptyEntries) is [var flags, var name, ..]
-                && flags.StartsWith('V'))
-                compiled.Add(name);
-        }
+        var compiled = CompiledVideoEncoders(encodersOutput);
 
         var probes = candidates.Where(encoder => profile.SupportsHardware
                 && compiled.Contains(FfmpegCommandLine.HardwareCodecName(profile, encoder)))
@@ -145,6 +138,20 @@ public static class HardwareEncoderProbe
         if (diskCacheKey is not null) TryWriteDiskCache(diskCacheKey, available, createdAt);
         Cache[cacheKey] = new MemoryProbeCacheEntry(diskCacheKey, createdAt, available);
         return available;
+    }
+
+    internal static HashSet<string> CompiledVideoEncoders(string encodersOutput)
+    {
+        HashSet<string> compiled = new(StringComparer.Ordinal);
+        using var reader = new StringReader(encodersOutput);
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Split((char[]?)null, 3, StringSplitOptions.RemoveEmptyEntries) is [var flags, var name, ..]
+                && flags.StartsWith('V'))
+                compiled.Add(name);
+        }
+
+        return compiled;
     }
 
     private static bool IsCacheEntryFresh(long createdUnixSeconds, IReadOnlyList<ExportVideoEncoder> encoders, long nowUnixSeconds)

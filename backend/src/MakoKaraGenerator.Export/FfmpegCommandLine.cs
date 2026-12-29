@@ -25,9 +25,6 @@ internal static class FfmpegCommandLine
     /// <summary>裸像素输入的像素格式名。</summary>
     internal const string RawPixelFormat = "bgra";
 
-    /// <summary>重编码音频时的目标码率。</summary>
-    internal const string AudioBitrate = "192k";
-
     /// <summary>拼出一次视频编码的完整参数表。</summary>
     /// <param name="request">编码请求。</param>
     /// <returns>参数表（不含可执行文件名）。</returns>
@@ -78,6 +75,7 @@ internal static class FfmpegCommandLine
         arguments.AddRange(hardware
             ? HardwareEncodingArguments(profile, request.VideoEncoder, request.Quality.Quality, nv12Input)
             : SoftwareVideoEncoding(request).Arguments);
+        if (profile.VideoCodec == "hevc") arguments.AddRange(["-tag:v", "hvc1"]);
         if (withAudio) AddAudioEncoding(arguments, request);
 
         AddOutput(arguments, request, reportProgress: true);
@@ -91,15 +89,38 @@ internal static class FfmpegCommandLine
         var preset = request.Quality;
         string codec = profile.SoftwareEncoder;
         string pixels = profile.PixelFormat;
-        return codec switch
+        if (codec == "prores_ks")
+            return (["-c:v", codec, "-profile:v", "4444", "-pix_fmt", pixels, "-vendor", "apl0"],
+                $"{codec} / profile 4444 / {pixels} / vendor apl0");
+        if (codec == "qtrle")
+            return (["-c:v", codec, "-pix_fmt", pixels], $"{codec} / {pixels}");
+
+        var (crf, speed) = codec switch
         {
-            "prores_ks" => (["-c:v", codec, "-profile:v", "4444", "-pix_fmt", pixels, "-vendor", "apl0"],
-                $"{codec} / profile 4444 / {pixels} / vendor apl0"),
-            "libx264" => (["-c:v", codec, "-pix_fmt", pixels, "-crf", preset.Crf.ToString(CultureInfo.InvariantCulture),
-                "-preset", preset.EncoderPreset],
-                FormattableString.Invariant($"{codec} CRF {preset.Crf} / preset {preset.EncoderPreset}")),
+            "libx264" => (preset.Crf, preset.EncoderPreset),
+            "libx265" => preset.Quality switch
+            {
+                ExportQuality.Draft => (28, "fast"),
+                ExportQuality.Standard => (23, "medium"),
+                ExportQuality.High => (18, "slow"),
+                _ => throw new ArgumentOutOfRangeException(nameof(request)),
+            },
+            "libvpx-vp9" => preset.Quality switch
+            {
+                ExportQuality.Draft => (30, "5"),
+                ExportQuality.Standard => (20, "3"),
+                ExportQuality.High => (14, "1"),
+                _ => throw new ArgumentOutOfRangeException(nameof(request)),
+            },
             _ => throw new NotSupportedException($"未实现视频编码器 {codec}。"),
         };
+
+        string value = crf.ToString(CultureInfo.InvariantCulture);
+        if (codec == "libvpx-vp9")
+            return (["-c:v", codec, "-pix_fmt", pixels, "-crf", value, "-b:v", "0", "-row-mt", "1", "-cpu-used", speed],
+                $"{codec} CRF {value} / cpu-used {speed} / {pixels}");
+        return (["-c:v", codec, "-pix_fmt", pixels, "-crf", value, "-preset", speed],
+            $"{codec} CRF {value} / preset {speed}");
     }
 
     internal static int HardwareQp(ExportQuality quality) => quality switch
@@ -153,9 +174,8 @@ internal static class FfmpegCommandLine
     {
         var profile = request.Format.Profile();
         var plan = AudioEncodingPlan.Resolve(profile, request.AudioPlan);
-        arguments.AddRange(["-c:a", plan.Copy ? "copy" : profile.AudioEncoder]);
-        if (!plan.Copy && profile.AudioCodec != "pcm_s16le")
-            arguments.AddRange(["-b:a", AudioBitrate]);
+        if (plan.Copy) arguments.AddRange(["-c:a", "copy"]);
+        else arguments.AddRange(AudioExportTools.AudioEncodingArguments(profile));
 
         if (request.NormalizeAudioDuration) arguments.AddRange(["-af", "apad"]);
         else if (request.AudioInputFormat is null) arguments.Add("-shortest");

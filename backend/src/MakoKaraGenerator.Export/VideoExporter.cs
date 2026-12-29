@@ -835,17 +835,27 @@ public sealed class VideoExporter
         CancellationToken cancellationToken)
     {
         MediaFileInfo? produced = null;
+        var profile = request.Format.Profile();
+        bool webm = profile.Muxer == "webm";
 
         try
         {
-            produced = await _probe.ProbeFileAsync(encoding.Artifact.TemporaryPath, cancellationToken).ConfigureAwait(false);
+            // 独立调用导出库时也要通过 libvpx 验证透明平面。Worker 的受限探测器自行执行同一校验。
+            produced = webm && _probe is FfmpegMediaProbe probe && _encoder is FfmpegMediaEncoder encoder
+                ? await probe.ProbeExportAsync(encoding.Artifact.TemporaryPath, encoder.ExecutablePath, profile,
+                    fullDecode: false, cancellationToken).ConfigureAwait(false)
+                : await _probe.ProbeFileAsync(encoding.Artifact.TemporaryPath, cancellationToken).ConfigureAwait(false);
         }
-        catch (IOException exception)
+        catch (IOException exception) when (!webm)
         {
             // 探测告警不改变原严重性；暂存文件仍可发布，报告解释未验证的原因。
             string message = exception.Message.Replace(encoding.Artifact.TemporaryPath, options.OutputPath, StringComparison.Ordinal);
             warnings.Add($"产物校验失败（文件可能仍可播放）：{message}");
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (webm && (produced?.Video is not { } stream || stream.HasAlpha != profile.HasAlpha || stream.CodecName != profile.VideoCodec))
+            throw new IOException("WebM 视频编码或 Alpha 通道校验失败。");
 
         if (produced is null)
         {

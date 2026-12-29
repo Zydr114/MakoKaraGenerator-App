@@ -12,6 +12,18 @@ public enum ExportVideoFormat
 
     /// <summary>透明 MOV / ProRes 4444。</summary>
     TransparentProRes4444 = 1,
+
+    /// <summary>不透明 MP4 / H.265 (HEVC)。</summary>
+    OpaqueMp4Hevc = 2,
+
+    /// <summary>不透明 WebM / VP9。</summary>
+    OpaqueWebmVp9 = 3,
+
+    /// <summary>透明 WebM / VP9 Alpha。</summary>
+    TransparentWebmVp9 = 4,
+
+    /// <summary>透明 MOV / QuickTime Animation。</summary>
+    TransparentMovAnimation = 5,
 }
 
 /// <summary>在导出库的预设枚举和共享的容器、编码规则之间转换。</summary>

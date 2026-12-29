@@ -147,7 +147,7 @@ public sealed class FfmpegCommandLineTests
         List<string> list = [.. arguments];
 
         Assert.Equal(AudioEncodingPlan.FallbackCodecName, list[list.IndexOf("-c:a") + 1]);
-        Assert.Equal(FfmpegCommandLine.AudioBitrate, list[list.IndexOf("-b:a") + 1]);
+        Assert.Equal("192k", list[list.IndexOf("-b:a") + 1]);
     }
 
     [Fact]

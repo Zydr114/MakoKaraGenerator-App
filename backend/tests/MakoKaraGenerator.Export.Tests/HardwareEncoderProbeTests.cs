@@ -34,6 +34,39 @@ public sealed class HardwareEncoderProbeTests
     }
 
     [Fact]
+    public async Task ProbeWorkingAsync_IsolatesHardwareAndSoftwareResultsByFormat()
+    {
+        using TemporaryDirectory directory = new();
+        string executable = CreatePythonWrapper(directory, """
+            import sys
+            if '-encoders' in sys.argv:
+                print(' V..... h264_nvenc')
+                print(' V..... hevc_nvenc')
+                print(' V..... libx265')
+                print(' V..... libvpx-vp9')
+                sys.exit(0)
+            sys.stdin.buffer.read()
+            sys.exit(0 if 'h264_nvenc' in sys.argv else 1)
+            """);
+
+        async Task<IReadOnlyList<ExportVideoEncoder>> Probe(ExportVideoFormat format) =>
+            await HardwareEncoderProbe.ProbeWorkingAsync(executable, null, format, CancellationToken.None);
+
+        try
+        {
+            Assert.Equal<ExportVideoEncoder>([Nvenc], await Probe(ExportVideoFormat.OpaqueMp4));
+            Assert.Equal<ExportVideoEncoder>([Software], await Probe(ExportVideoFormat.OpaqueMp4Hevc));
+            Assert.Equal<ExportVideoEncoder>([Software], await Probe(ExportVideoFormat.TransparentWebmVp9));
+            Assert.Empty(await Probe(ExportVideoFormat.TransparentMovAnimation));
+            Assert.Equal<ExportVideoEncoder>([Nvenc], await Probe(ExportVideoFormat.OpaqueMp4));
+        }
+        finally
+        {
+            HardwareEncoderProbe.InvalidateCache(executable);
+        }
+    }
+
+    [Fact]
     public async Task ProbeWorkingAsync_ProbesInParallelAndReturnsCandidateOrder()
     {
         using TemporaryDirectory directory = new();

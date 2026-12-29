@@ -40,6 +40,8 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         _executablePath = executablePath;
     }
 
+    internal string ExecutablePath => _executablePath;
+
     /// <inheritdoc/>
     public bool SupportsFastPixelFormats => true;
 
@@ -268,15 +270,17 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         }
 
         var profile = request.Format.Profile();
-        if (profile.RequiresEvenDimensions && (request.Width % 2 != 0 || request.Height % 2 != 0))
+        if (!profile.SupportsDimensions(request.Width, request.Height))
         {
             throw new ArgumentException(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{profile.Muxer}（{profile.PixelFormat}）要求宽高都是偶数，当前为 {request.Width}×{request.Height}；请在合成设置里改成偶数尺寸。"),
+                    $"{profile.VideoCodec} 要求偶数尺寸{(profile.VideoCodec == "hevc" ? "，宽高至少为 16" : "")}，当前为 {request.Width}×{request.Height}。"),
                 nameof(request));
         }
 
+        if (profile.HasAlpha && request.InputPixelFormat == PixelFormat.Nv12)
+            throw new ArgumentException("透明输出需要 BGRA 帧。", nameof(request));
         if (request.TotalFrames <= 0)
         {
             throw new ArgumentException("总帧数必须为正。", nameof(request));

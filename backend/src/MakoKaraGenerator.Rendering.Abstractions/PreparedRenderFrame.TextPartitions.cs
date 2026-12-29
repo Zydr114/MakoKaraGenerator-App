@@ -85,9 +85,11 @@ public sealed partial class PreparedRenderFrame
         var families = new Dictionary<TokenFamilyTarget, Affine2>(TokenTransforms.Length);
         foreach (var item in TokenTransforms) families[item.Target] = item.LocalMatrix;
         var bases = new Dictionary<BaseTokenTarget, Affine2>(baseTransforms.Length);
-        foreach (var item in baseTransforms) bases[item.Target] = item.LocalMatrix;
+        foreach (var item in baseTransforms)
+            if (item.LocalMatrix != Affine2.Identity) bases[item.Target] = item.LocalMatrix;
         var clusterMatrices = new Dictionary<TextClusterTarget, Affine2>(clusterTransforms.Length);
-        foreach (var item in clusterTransforms) clusterMatrices[item.Target] = item.LocalMatrix;
+        foreach (var item in clusterTransforms)
+            if (item.LocalMatrix != Affine2.Identity) clusterMatrices[item.Target] = item.LocalMatrix;
         var existingFinalByTarget = new Dictionary<TokenFamilyTarget, TokenGeometrySample>(FinalGeometry.Length);
         foreach (var item in FinalGeometry) existingFinalByTarget[item.WithRuby] = item;
 
@@ -134,7 +136,8 @@ public sealed partial class PreparedRenderFrame
                 foreach (var cluster in token.Clusters)
                     if (clusterMatrices.ContainsKey(cluster.Target)) { clusterAffected = true; break; }
             }
-            if (!bases.ContainsKey(token.BaseOnly) && !drawing.ContainsKey(token.BaseOnly) && !clusterAffected)
+            // 外观和恒等变换沿用已有几何，避免经逆矩阵重建墨迹时引入舍入误差。
+            if (!bases.ContainsKey(token.BaseOnly) && !clusterAffected)
                 return existingFinalByTarget[token.WithRuby];
             var family = families.GetValueOrDefault(token.WithRuby, Affine2.Identity);
             var basic = bases.GetValueOrDefault(token.BaseOnly, Affine2.Identity);

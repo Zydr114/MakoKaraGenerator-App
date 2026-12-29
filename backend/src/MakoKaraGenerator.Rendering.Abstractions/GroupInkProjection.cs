@@ -13,12 +13,10 @@ public static class GroupInkProjection
     {
         ArgumentNullException.ThrowIfNull(frame);
         if (frame.GroupGeometries.IsEmpty) return [];
-        var tokens = finalTokens.IsDefault ? frame.TokenGeometries : finalTokens;
         var marks = finalMarks.IsDefault ? frame.MarkGeometries : finalMarks;
         var parents = frame.Elements.ToDictionary(static element => element.Id, static element => element.ParentId, StringComparer.Ordinal);
         var sources = frame.Elements.Where(static element => element.SourceNodeId is not null)
             .ToDictionary(static element => element.Id, static element => element.SourceNodeId!, StringComparer.Ordinal);
-        var lines = frame.Lines.ToDictionary(static line => line.BindingId!, StringComparer.Ordinal);
         var corners = frame.GroupGeometries.ToDictionary(static group => group.Target.NodeId.Value, static _ => new List<Fx.Point2>(), StringComparer.Ordinal);
         void Add(string? current, ImmutableArray<Fx.Point2> ink)
         {
@@ -31,34 +29,52 @@ public static class GroupInkProjection
                 current = parents.GetValueOrDefault(current);
             }
         }
+        foreach (var (sample, ink) in Lines(frame, finalTokens)) Add(sample.ElementId, ink);
+        foreach (var mark in marks) Add(mark.Target.NodeId.Value, mark.Geometry.WorldInkCorners);
+        return [.. frame.GroupGeometries.Select(group => group with { WorldInkCorners = [.. corners[group.Target.NodeId.Value]] })];
+    }
+
+    /// <summary>组与编辑测量共用的行墨迹。组和整行仿射已在父层合成，仅局部墨迹变化的装载需要展开字族。</summary>
+    public static IEnumerable<(SceneLineSample Line, ImmutableArray<Fx.Point2> Ink)> Lines(SceneFrame frame,
+        ImmutableArray<Fx.TokenGeometrySample> finalTokens = default)
+    {
+        var lines = frame.Lines.ToDictionary(static line => line.BindingId!, StringComparer.Ordinal);
+        var tokens = finalTokens.IsDefault ? frame.TokenGeometries : finalTokens;
+        var byBinding = tokens.ToLookup(static token => token.WithRuby.BindingId);
+        var basis = tokens == frame.TokenGeometries ? null
+            : frame.TokenGeometries.ToDictionary(static token => token.WithRuby, static token => token.FamilyGeometry);
         foreach (var line in frame.LineGeometries)
         {
             var sample = lines[line.Target.BindingId.Value];
-            string id = sample.ElementId;
-            var families = tokens.Where(token => token.WithRuby.BindingId == line.Target.BindingId).ToArray();
-            var units = families.SelectMany(static token => token.BaseGeometry.DrawUnits).ToHashSet();
-            if (!finalTokens.IsDefault && families.Length > 0 && line.BaseGeometry.DrawUnits.All(units.Contains))
+            var families = byBinding[line.Target.BindingId];
+            if (basis is not null && families.Any(token => basis.GetValueOrDefault(token.WithRuby) != token.FamilyGeometry))
             {
-                foreach (var family in families) Add(id, family.FamilyGeometry.WorldInkCorners);
-                if (sample.LeadIn is { Style.Effects.ParticipateInTextEffects: false, Geometry: { } lead } && sample.Geometry is { } geometry)
+                var units = families.SelectMany(static token => token.BaseGeometry.DrawUnits).ToHashSet();
+                if (line.BaseGeometry.DrawUnits.All(units.Contains))
                 {
-                    Add(id, [.. new[]
+                    var ink = ImmutableArray.CreateBuilder<Fx.Point2>();
+                    foreach (var family in families) ink.AddRange(family.FamilyGeometry.WorldInkCorners);
+                    if (sample.LeadIn is { Style.Effects.ParticipateInTextEffects: false, Geometry: { } lead } && sample.Geometry is { } geometry)
                     {
-                        new CanvasPoint(lead.GroupLeft, lead.GroupTop),
-                        new(lead.GroupRight, lead.GroupTop),
-                        new(lead.GroupRight, lead.GroupBottom),
-                        new(lead.GroupLeft, lead.GroupBottom),
-                    }.Select(point => { var mapped = geometry.Transform(point); return new Fx.Point2(mapped.X, mapped.Y); })]);
+                        void Corner(double x, double y)
+                        {
+                            var mapped = geometry.Transform(new(x, y));
+                            ink.Add(new(mapped.X, mapped.Y));
+                        }
+                        Corner(lead.GroupLeft, lead.GroupTop);
+                        Corner(lead.GroupRight, lead.GroupTop);
+                        Corner(lead.GroupRight, lead.GroupBottom);
+                        Corner(lead.GroupLeft, lead.GroupBottom);
+                    }
+                    yield return (sample, ink.DrainToImmutable());
+                    continue;
                 }
             }
-            else
-            {
-                Add(id, line.BaseGeometry.WorldInkCorners);
-                foreach (var family in families)
-                    foreach (var ruby in family.Ruby) Add(id, ruby.Geometry.WorldInkCorners);
-            }
+            var full = line.BaseGeometry.WorldInkCorners;
+            ImmutableArray<Fx.Point2>.Builder? annotated = null;
+            foreach (var family in families)
+                foreach (var ruby in family.Ruby) (annotated ??= full.ToBuilder()).AddRange(ruby.Geometry.WorldInkCorners);
+            yield return (sample, annotated?.DrainToImmutable() ?? full);
         }
-        foreach (var mark in marks) Add(mark.Target.NodeId.Value, mark.Geometry.WorldInkCorners);
-        return [.. frame.GroupGeometries.Select(group => group with { WorldInkCorners = [.. corners[group.Target.NodeId.Value]] })];
     }
 }

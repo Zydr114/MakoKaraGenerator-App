@@ -167,7 +167,7 @@ public sealed partial class PreparedRenderFrame
             foreach (var item in transforms) byTarget[item.Target] = item.LocalMatrix;
             FinalGeometry = [.. HierarchyScene.TokenGeometries.Select(item =>
             {
-                if (!byTarget.TryGetValue(item.WithRuby, out var local)) return item;
+                if (!byTarget.TryGetValue(item.WithRuby, out var local) || local == Affine2.Identity) return item;
                 GeometrySample Final(GeometrySample basis) => basis with { BaseWorldMatrix = basis.BaseWorldMatrix.Compose(local) };
                 return item with { BaseGeometry = Final(item.BaseGeometry), FamilyGeometry = Final(item.FamilyGeometry),
                     Ruby = [.. item.Ruby.Select(ruby => ruby with { Geometry = Final(ruby.Geometry) })],

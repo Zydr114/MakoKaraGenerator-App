@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { LyricBeatTarget, ProjectEditCommand, Revision } from '../../protocol';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import type { AudioController } from '../audio/audio-controller';
+import { isPlaybackSpace, watchPlaybackShortcut } from '../audio/playback-shortcut';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
 import { clearTiming } from '../lyrics/clear-timing';
@@ -74,7 +75,7 @@ import type { TimelineModifiers } from '../timeline/AcousticStage';
 import { Timeline, type RubyTimeEdit, type TokenTimeEdit } from '../timeline/Timeline';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
-import { isEditing, watchShortcutOverlays } from '../ui/is-editing';
+import { isEditing } from '../ui/is-editing';
 import { useObservableSelector, useObservableShallow } from '../ui/hooks';
 import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
@@ -1427,21 +1428,17 @@ export function useLyricsKeymap(options: {
   }, [options.mode, options.recorder]);
 
   useEffect(() => {
-    const overlays = watchShortcutOverlays(document);
-    const controlOwnsKey = (event: KeyboardEvent) => isEditing(event) || overlays.active() ||
-      event.composedPath().some(node => node instanceof HTMLElement && (node.matches('[data-cut], [data-split-controls]') || node instanceof HTMLInputElement ||
+    const isControl = (event: KeyboardEvent) => event.composedPath().some(node => node instanceof HTMLElement &&
+      (node.matches('[data-cut], [data-split-controls]') || node instanceof HTMLInputElement ||
         ['slider', 'switch', 'checkbox', 'radio'].includes(node.getAttribute('role') ?? '')));
-
-    const onPlayback = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isTimingPlayKey(event, latest.current.prefs.keymapOverrides)) return;
-      if (event.target instanceof Element && event.target.closest('.performer-strip')) return;
-      if (controlOwnsKey(event)) return;
-      if (event.key === ' ' && event.target instanceof Element &&
-          event.target.closest('button:focus-visible, [role="button"]:focus-visible, [role="tab"]:focus-visible, summary:focus-visible')) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!event.repeat) latest.current.audio?.toggle();
-    };
+    const playback = watchPlaybackShortcut(() => latest.current.audio?.toggle(), event => {
+      if (!isTimingPlayKey(event, latest.current.prefs.keymapOverrides)) return false;
+      const target = event.target instanceof Element ? event.target : undefined;
+      // 仅字间切点用空格切换。自定义播放键仍让出控件和演唱者栏的本地按键。
+      if (isPlaybackSpace(event)) return !target?.closest('[data-cut]');
+      return !target?.closest('.performer-strip') && !isControl(event);
+    });
+    const controlOwnsKey = (event: KeyboardEvent) => isEditing(event) || playback.overlayActive() || isControl(event);
 
     const onPerformerKey = (event: KeyboardEvent) => {
       if (!/^Digit[0-9]$/.test(event.code) && (event.code || !/^[0-9]$/.test(event.key))) return;
@@ -1820,15 +1817,13 @@ export function useLyricsKeymap(options: {
     };
 
     window.addEventListener('keydown', onPerformerKey, true);
-    window.addEventListener('keydown', onPlayback, true);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     return () => {
-      overlays.dispose();
+      playback.dispose();
       heldStrikesRef.current.clear();
       window.removeEventListener('keydown', onPerformerKey, true);
-      window.removeEventListener('keydown', onPlayback, true);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);

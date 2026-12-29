@@ -103,7 +103,7 @@ it('跨行词元选区拦截单目标快捷键，保留菜单和左右导航', (
   expect(state.selection).toEqual({ lineId: '3', tokenId: '0' });
 });
 
-it('切点和草稿按钮获得焦点时，工作区不抢占播放、断行、注音或撤销快捷键', () => {
+it('空格保留切点切换，但不会点击草稿按钮，其他切分快捷键仍由局部处理', () => {
   const { state, command, openEditor } = mount([], { lineId: '2', tokenId: '0' });
   for (const attr of ['data-cut', 'data-split-controls']) {
     const button = document.body.appendChild(document.createElement('button'));
@@ -111,7 +111,7 @@ it('切点和草稿按钮获得焦点时，工作区不抢占播放、断行、�
     for (const key of [' ', 'ArrowRight', 'Enter', 'F2', 'z']) {
       const event = new KeyboardEvent('keydown', { key, ctrlKey: key === 'Enter' || key === 'z', cancelable: true, bubbles: true });
       act(() => { button.dispatchEvent(event); });
-      expect(event.defaultPrevented).toBe(false);
+      expect(event.defaultPrevented).toBe(key === ' ' && attr === 'data-split-controls');
     }
     button.remove();
   }

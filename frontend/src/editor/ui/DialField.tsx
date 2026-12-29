@@ -60,7 +60,7 @@ export function DialField({ label, value, min, max, step, format, onCommit, disa
       case 'PageDown': next = value - step * 10; break;
       case 'Home': next = min; break;
       case 'End': next = max; break;
-      // 编排页的删除与播放快捷键不能穿透控件。
+      // 阻止误删和未被播放快捷键接管的空格滚动页面。
       case 'Delete': case ' ':
         event.stopPropagation();
         event.preventDefault();

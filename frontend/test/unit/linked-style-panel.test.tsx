@@ -145,7 +145,7 @@ describe('联动外观面板', () => {
     expect(commands).toEqual([]);
   });
 
-  it('分类键的方向键与空格不会触发歌词选区或播放快捷键', async () => {
+  it('分类键的方向键和播放空格都不会改变歌词选区或冒泡到页面', async () => {
     const { store, commands } = await mount();
     const target = lineTarget(LINES[0]!);
     await act(async () => store.setTargets([target]));

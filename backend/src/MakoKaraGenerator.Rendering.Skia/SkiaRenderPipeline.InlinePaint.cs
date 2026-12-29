@@ -55,6 +55,7 @@ public sealed partial class SkiaRenderPipeline : ITextClusterProvider
                     result.Add(run with
                     {
                         Style = run.Token.HasValue ? run.Style : StaticStyleProjection.DrawingSeed(owner.Style),
+                        Resolution = owner.Resolution,
                         FontOptions = owner.Options,
                         Units = units,
                     });

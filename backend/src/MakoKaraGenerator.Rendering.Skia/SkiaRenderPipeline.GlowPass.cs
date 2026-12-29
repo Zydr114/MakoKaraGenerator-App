@@ -12,6 +12,7 @@ public sealed partial class SkiaRenderPipeline
 {
     private readonly record struct GlowMember(TextRun Run, StrokeLayers Outline, GlowContribution Light);
     private readonly record struct GlowCutout(TextRun Run, StrokeLayers Outline);
+    private readonly record struct GlowOwner(int? Token, string? Source);
 
     internal bool DisableGlowBoundsForTesting { get; set; }
 
@@ -59,15 +60,32 @@ public sealed partial class SkiaRenderPipeline
         static bool OutlineDiffers(TextRun run)
             => !run.Style.Unsung.Strokes.SameOutline(run.Style.ResolveSung().Strokes);
 
-        static bool Differs(TextRun run) => run.Style.GlowDiffersByState || run.OwnUnsungGlow != run.OwnSungGlow
+        bool Differs(TextRun run) => run.Style.GlowDiffersByState || Owner(run, false) != Owner(run, true)
             || TransientGlowsDifferByState(run.TransientGlows)
             || !run.TransientGlows.IsDefaultOrEmpty && OutlineDiffers(run);
+
+        // 替换辉光的单元独立发光。继承的行光由本行共享，局部光按声明来源聚合，
+        // 同一来源被变换或字簇分批切开时仍然只过滤一次。部分覆写也可能只写某个分量。
+        GlowOwner Owner(TextRun run, bool sung)
+        {
+            if (sung ? run.OwnSungGlow : run.OwnUnsungGlow) return new(run.Token, null);
+            if (run.Resolution is not { } source || scene.Content.Resolution is not { } basis
+                || ReferenceEquals(source, basis)) return default;
+            var properties = sung && !source.Style.Sung.Glow.FollowsUnsung
+                ? LyricStylePropertyExtensions.SungGlowProperties : LyricStylePropertyExtensions.UnsungGlowProperties;
+            foreach (var property in properties)
+            {
+                var path = source.Sources[property];
+                if (path != basis.Sources[property]) return new(null, path);
+            }
+            return default;
+        }
 
         void DrawState(bool sung)
         {
             if (canvas.IsClipEmpty || capture.RequestedSungPass is { } side && side != sung) return;
-            Dictionary<int, List<GlowMember>> inherited = [];
-            Dictionary<int, List<GlowCutout>> inheritedCutouts = [];
+            Dictionary<GlowOwner, List<GlowMember>> inherited = [];
+            Dictionary<GlowOwner, List<GlowCutout>> inheritedCutouts = [];
             List<GlowCutout> sharedCutouts = new(visible.Length);
             List<GlowMember> additions = [];
             foreach (var run in visible)
@@ -76,7 +94,7 @@ public sealed partial class SkiaRenderPipeline
                 var style = run.Style.ScaleDecorations(scale).ForState(sung);
                 var cutout = new GlowCutout(run, style.Unsung.Strokes);
                 sharedCutouts.Add(cutout);
-                var owner = (sung ? run.OwnSungGlow : run.OwnUnsungGlow) ? run.Token!.Value : -1;
+                var owner = Owner(run, sung);
                 if (!inheritedCutouts.TryGetValue(owner, out var ownerCutouts)) inheritedCutouts.Add(owner, ownerCutouts = []);
                 ownerCutouts.Add(cutout);
                 if (!SkiaSceneGeometry.HasGlow(run.Style) && run.TransientGlows.IsDefaultOrEmpty) continue;

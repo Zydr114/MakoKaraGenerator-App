@@ -56,24 +56,26 @@ public sealed partial class SkiaRenderPipeline
         ImmutableArray<PreparedTransientGlow> TransientGlows = default,
         ImmutableArray<PreparedTransientShadow> TransientShadows = default,
         bool OwnUnsungGlow = false, bool OwnSungGlow = false, double OpacityFactor = 1, float? OriginalOpacity = null, double Depth = 0,
-        TextLayoutOptions? FontOptions = null);
+        TextLayoutOptions? FontOptions = null, PresetStyleResolution? Resolution = null);
 
     private static IEnumerable<TextRun> PlanTextRuns(PreparedRenderFrame? prepared, SceneLineSample scene, int index,
         RubyLayout? ruby, LyricStyle familyStyle, ImmutableArray<int> units, Affine2 family, TokenGeometrySample? warped, bool applyOpacity)
     {
-        var id = scene.Content.Tokens[index].Id;
+        var token = scene.Content.Tokens[index];
+        var id = token.Id;
         BaseTokenTarget target = new(new(id), new(scene.BindingId!));
         TextTarget leaf = ruby is null ? new TextTarget.Base(target) : new TextTarget.Family(new(target.TokenId, target.BindingId));
         var glows = prepared?.GetTransientGlows(leaf) ?? [];
         var shadows = prepared?.GetTransientShadows(leaf) ?? [];
-        var overlay = scene.Content.Tokens[index].StyleOverride;
+        // 未经过预设投影的单元直接保留作者覆写。经过投影的分区由属性来源判断静态光源。
+        var overlay = token.Resolution is null ? token.StyleOverride : null;
         var familyUpdate = prepared?.TokenStyles.FirstOrDefault(item => item.Target.BindingId == target.BindingId
             && item.Target.TokenId == target.TokenId)?.Update;
         var baseUpdate = ruby is null ? prepared?.BaseStyles.FirstOrDefault(item => item.Target == target)?.Update : null;
         // 光源由写入的属性决定，单独修改填充、变换或材质不拆开继承的行光。
         TextRun WithTransients(TextRun value) => value with
         {
-            TransientGlows = glows, TransientShadows = shadows,
+            TransientGlows = glows, TransientShadows = shadows, Resolution = token.Resolution,
             OwnUnsungGlow = overlay?.Glow.IsSet == true || familyUpdate?.Unsung.Glow is not null || baseUpdate?.Unsung.Glow is not null,
             OwnSungGlow = overlay?.Sung?.Glow.IsSet == true || overlay?.Glow.IsSet == true && familyStyle.Sung.Glow.FollowsUnsung
                 || familyUpdate?.Sung.Glow is not null || baseUpdate?.Sung.Glow is not null,

@@ -207,9 +207,8 @@ public sealed class TextPresentationCatalog
                     while (start >= end) end += row.Spans[++spanIndex].Text!.Length;
                     // 修改颜色或拆分片段不会改变文字单元身份。跨片段字素由首字符的样式负责。
                     string id = Allocate(lineId + "/unit/" + start.ToString(CultureInfo.InvariantCulture));
-                    var resolution = resolutions[spanIndex];
-                    tokens.Add(new(id, unit.Text, resolution.Style == basis
-                        ? null : LyricStyleOverride.FromStyle(resolution.Style), resolution, null));
+                    // 局部覆写只描述该片段声明的属性。完整有效样式与继承来源由 resolution 保存。
+                    tokens.Add(new(id, unit.Text, row.Spans[spanIndex].StyleOverride, resolutions[spanIndex], null));
                 }
                 lines.Add(new(lineId, text, tokens.ToImmutable(), LyricStyleOverride.FromStyle(basis), block.RowStyles[lines.Count]));
             }

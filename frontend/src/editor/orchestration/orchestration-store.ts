@@ -53,6 +53,7 @@ import {
 } from '../model/orchestration-lead-ins';
 import { propertyFailureText } from '../model/orchestration-properties';
 import { lyricStyleToLeadInAppearance } from '../model/style-overrides';
+import { hasDynamicTrackTimes } from '../model/unified-tracks';
 import type { CommandOptions, EditorSession } from '../session/editor-session';
 
 export const ORCHESTRATION_READ = 'project-sessions.orchestration.read';
@@ -65,6 +66,8 @@ export interface OrchestrationState {
   revision?: Revision;
   /** 读取期间和读取失败时保留上一份。 */
   model?: OrchestrationModel;
+  /** 仅计时发生变化，动态文本与前奏时间正等待合并读回。 */
+  trackTimesPending?: boolean;
   error?: string;
   /** 结构树里选中的节点。 */
   selectedId?: string;
@@ -212,7 +215,10 @@ export class OrchestrationStore {
   private afterRead: { revision: Revision; run: (model: OrchestrationModel) => void } | undefined;
   private readonly randomId: () => string;
   private disposed = false;
-  private trackTextTimes = false;
+  private textEditors = 0;
+  private trackReaders = 0;
+  private dynamicTrackTimes = false;
+  private timingTimer: ReturnType<typeof setTimeout> | undefined;
   private lastCursor: EditorSession['navigationCursor'] | EditorSession['navigationRange'];
   /** 前奏被撤销后暂看目标句。只在同一份选区下恢复同一条前奏。 */
   private missingLeadIn: { id: string; lineIds: string[] } | undefined;
@@ -257,12 +263,23 @@ export class OrchestrationStore {
     });
   }
 
-  /** 歌词打轴可复用结构；进入编排页后，首句出现等动态时间必须跟随最新修订。 */
+  /** 编排编辑器创建第一个文本块时也依赖最新默认区间。 */
   watchTextBlockTimes(): Unsubscribe {
-    this.trackTextTimes = true;
+    this.textEditors++;
     const { model, status, revision } = this.state;
     if (model && status === 'ready' && model.revision !== revision) this.reload();
-    return () => { this.trackTextTimes = false; };
+    return () => { this.textEditors--; };
+  }
+
+  /** 时间轴只在有动态文本或前奏时需要服务端重新解析时间。 */
+  watchTrackTimes(): Unsubscribe {
+    this.trackReaders++;
+    const { trackTimesPending, status, revision } = this.state;
+    if (trackTimesPending && status === 'ready' && revision && this.timingTimer === undefined) {
+      if (revision === this.session.latestRevision) void this.read(revision, true);
+      else this.sync();
+    }
+    return () => { this.trackReaders--; };
   }
 
   /** 只接收用户新选的歌词。片段、容器和前奏的关联句不作为新的选区。 */
@@ -836,6 +853,8 @@ export class OrchestrationStore {
 
   dispose(): void {
     this.disposed = true;
+    clearTimeout(this.timingTimer);
+    this.seq++;
     this.unsubscribe();
   }
 
@@ -969,8 +988,21 @@ export class OrchestrationStore {
     const needsFollowUp = [this.follow, this.afterRead].some((pending) =>
       pending && !isNewerRevision(pending.revision, revision) && isNewerRevision(pending.revision, model?.revision));
     if (this.state.revision !== revision) {
-      if (status === 'ready' && model && !needsFollowUp && !this.trackTextTimes && this.session.hasOnlyTimingChanges(model.revision, revision)) {
-        this.patch({ revision });
+      if ((status === 'ready' || this.state.trackTimesPending) && model && !needsFollowUp && !this.textEditors
+        && this.session.hasOnlyTimingChanges(model.revision, revision)) {
+        // 连打期间仅保留最后一次时间读回。旧请求即使晚到，也不能把上一拍的时段发布给画布。
+        this.seq++;
+        clearTimeout(this.timingTimer);
+        this.timingTimer = undefined;
+        if (this.dynamicTrackTimes && this.trackReaders) {
+          this.timingTimer = setTimeout(() => {
+            this.timingTimer = undefined;
+            if (this.disposed || !this.trackReaders) return;
+            if (revision !== this.session.latestRevision) return this.sync();
+            void this.read(revision, true);
+          }, 400);
+        }
+        this.patch({ revision, status: 'ready', trackTimesPending: this.dynamicTrackTimes || undefined });
       } else {
         void this.read(revision);
       }
@@ -981,13 +1013,20 @@ export class OrchestrationStore {
     this.refreshPresentation();
   }
 
-  private async read(revision: Revision): Promise<void> {
+  private async read(revision: Revision, timingOnly = false): Promise<void> {
+    clearTimeout(this.timingTimer);
+    this.timingTimer = undefined;
     const seq = ++this.seq;
-    this.patch({ revision, status: 'loading', error: undefined });
+    this.patch({ revision, status: 'loading', error: undefined, trackTimesPending: timingOnly || undefined });
     try {
       const response = await this.client.projects.orchestration(this.session.projectSessionId, revision);
       if (seq !== this.seq) return;
+      if (revision !== this.session.latestRevision) return this.sync();
+      if (response.projectSessionId !== this.session.projectSessionId || response.projectRevision !== revision) {
+        throw new Error('返回的编排结构与当前工程或修订不一致。');
+      }
       const model = buildOrchestration(response);
+      this.dynamicTrackTimes = hasDynamicTrackTimes(model);
       const { selectedId, branchId, selectedClipId, selectedLeadInId } = this.state;
       // 片段成员、前奏目标也可能因撤销而变化。只高亮新修订内的实际成员。
       const keep = selectedId !== undefined && model.byId.has(selectedId);
@@ -1005,6 +1044,7 @@ export class OrchestrationStore {
       const changed = members && (ids?.length !== this.state.lineIds?.length || ids?.some((id, i) => id !== this.state.lineIds?.[i]));
       this.patch({
         status: 'ready',
+        trackTimesPending: undefined,
         model,
         selectedId: clip?.containerId ?? (keep && !selectedClipId ? selectedId : this.selectionOwner ? undefined : program?.defaultContainerId),
         selectedClipId: clip?.id,
@@ -1018,7 +1058,7 @@ export class OrchestrationStore {
       if (seq !== this.seq) return;
       // 修订已过期：工程刷新后按新修订重读。
       if (error instanceof BackendError && error.code === 'revisionConflict') return;
-      this.patch({ status: 'error', error: `读取编排结构失败：${error instanceof Error ? error.message : String(error)}` });
+      this.patch({ status: 'error', trackTimesPending: undefined, error: `读取编排结构失败：${error instanceof Error ? error.message : String(error)}` });
     }
   }
 

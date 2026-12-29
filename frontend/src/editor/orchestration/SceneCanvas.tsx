@@ -14,7 +14,6 @@ import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
 import { Segmented } from '../ui/choices';
 import { useObservable } from '../ui/hooks';
-import { Note } from '../workspace/panel';
 import type { LineActions } from './LineInspector';
 import type { OrchestrationState } from './orchestration-store';
 import type { PropertyActions } from './PropertySections';
@@ -160,7 +159,7 @@ export function SceneCanvas(props: {
     ) : null;
   };
 
-  // 正常播放、测量和暂停共用一行提示，不挤压画面或移动命中区域。错误另起一行完整显示。
+  // 正常播放、测量和暂停共用一行提示，不挤压画面或移动命中区域。测量和渲染错误共用画面下方的提示。
   const error = available && !replacing && measured.status === 'error' ? measured.error ?? '测量失败。' : undefined;
   const hint = replacing ? '试调静帧，可在属性栏修改位置。'
     : !available ? NO_MEASUREMENT
@@ -227,18 +226,18 @@ export function SceneCanvas(props: {
         overlay={available && !replacing ? overlay : undefined}
         replay={picture?.replay}
         warning={picture?.warning}
+        measurementError={error}
         replacement={
           mode === 'layout'
             ? {
                 title: result ? `布局参考 · 修订 ${result.want.revision}` : '布局参考',
                 imageUrl: result?.imageUrl,
-                placeholder: measured.status === 'error' ? (measured.error ?? '测量失败。') : '正在测量布局……',
+                placeholder: '正在测量布局……',
                 hint: `画布 ${canvasWidth && canvasHeight ? `${canvasWidth}×${canvasHeight}` : '未知'} · 时间轴和播放不影响画布。`,
               }
             : picture?.replacement
         }
       />
-      {error && <Note error className="canvas-status">{error}</Note>}
     </>
   );
 }

@@ -96,7 +96,7 @@ export function PicturePage(props: PicturePageProps) {
   const imageUrl = useObjectUrl(trial?.frame);
   const replacement: PreviewReplacement | undefined = style.fillReplacement ?? (trial ? {
     title: `试看 · ${trial.templateName}`, imageUrl,
-    placeholder: trial.error ?? '正在生成试看画面……',
+    placeholder: '正在生成试看画面……', error: trial.error,
     hint: `${trial.targetText} · 尚未应用。切回“当前”后可在画布上拖动。`,
   } : undefined);
 

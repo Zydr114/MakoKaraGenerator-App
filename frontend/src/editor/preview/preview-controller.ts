@@ -298,7 +298,10 @@ export class PreviewController {
 }
 
 function describe(error: unknown): string {
-  if (error instanceof PreviewFailedError) return `渲染失败：${error.message}`;
+  if (error instanceof PreviewFailedError) {
+    const code = error.renderFailureCode ?? error.failure?.failureCode;
+    return code && !error.message.includes(code) ? `渲染失败（${code}）：${error.message}` : `渲染失败：${error.message}`;
+  }
   if (error instanceof BackendError) return `${error.message}（${error.code ?? error.status}）`;
   return error instanceof Error ? error.message : String(error);
 }

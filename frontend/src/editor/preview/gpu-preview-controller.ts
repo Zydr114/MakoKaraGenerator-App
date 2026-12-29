@@ -154,8 +154,15 @@ export class GpuPreviewController {
         return;
       }
       if(event.streamId!==undefined&&(!current||event.streamId!==current.streamId||event.producerEpoch!==current.producerEpoch||event.inputGeneration!==current.inputGeneration))return;
+      if (event.type === 'failed') {
+        this.blocked = true;
+        this.needsRecreate = true;
+        this.needsReconcile = true;
+        this.applyErrorState(knownRenderFailureText(event.code) ?? event.code ?? '连续预览失败', event.diagnostics);
+        return;
+      }
+      if (this.blocked) return;
       if(event.diagnostics)this.state$.set({...this.state$.get(),diagnostics:event.diagnostics});
-      if(event.type==='failed'){this.blocked=true;this.needsRecreate=true;this.needsReconcile=true;this.state$.set({...this.state$.get(),status:'error',error:knownRenderFailureText(event.code)??event.code??'连续预览失败'});}
       if(event.type==='drawn'&&this.attached&&current&&event.streamId===current.streamId&&event.producerEpoch===current.producerEpoch&&event.inputGeneration===current.inputGeneration&&event.timelineResetId===this.want?.playback.timelineResetId&&event.timeUs!==undefined){
         const prev=this.state$.get();
         const isPlaying=this.want?.playback.mode==='playing';
@@ -271,9 +278,11 @@ export class GpuPreviewController {
     this.sent=undefined;
     return {hadStreams:streams.length>0};
   }
-  private applyErrorState(message: string): void {
-    const failedTransport=this.stream?.transport??this.state$.get().transport;
-    this.state$.set({...this.state$.get(),status:'error',api:this.stream?.api??this.api,...(failedTransport?{transport:failedTransport}:{}),error:message});
+  private applyErrorState(message: string, diagnostics?: GpuDiagnosticsSummary): void {
+    const { diagnostics: _old, ...view } = this.state$.get();
+    const transport = this.stream?.transport ?? view.transport;
+    this.state$.set({ ...view, status: 'error', api: this.stream?.api ?? this.api, error: message,
+      ...(transport ? { transport } : {}), ...(diagnostics ? { diagnostics } : {}) });
   }
   private async run(): Promise<void> {
     let autoRecovered=false;
@@ -302,7 +311,8 @@ export class GpuPreviewController {
             const size=this.size;
             if(!want||!size||this.blocked)return;
             if(!this.stream){
-              this.state$.set({...this.state$.get(),status:'rendering',api:this.api});
+              const { diagnostics: _old, error: _error, ...view } = this.state$.get();
+              this.state$.set({ ...view, status: 'rendering', api: this.api });
               const consumerId=await this.bridge.consumerId();
               if(this.disposed||!this.enabled||this.size!==size||this.want?.revision!==want.revision)continue;
               // This is the full composition preview. Straight alpha requests a

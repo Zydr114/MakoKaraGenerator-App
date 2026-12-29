@@ -169,11 +169,6 @@
 .orchestration .work:has(> .work-side.left.overlay) .orch-canvas {
   margin-inline-start: calc(var(--left-w) + var(--gap));
 }
-.canvas-status {
-  flex: none;
-  margin: 0;
-  padding: 0 24px 8px;
-}
 
 /* 画布叠加层（W4 设计 §13.6）：坐标是画布坐标，线宽按屏幕像素。画面背景不定，用固定的亮色加一圈暗边。 */
 .canvas-overlay {

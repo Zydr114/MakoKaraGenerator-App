@@ -608,12 +608,10 @@ html[data-resizing='row'] * {
     margin: 0;
     gap: 4px;
   }
-  .picture .orch-canvas .preview-panel > :not(.preview-title),
-  .picture .orch-canvas .canvas-status {
+  .picture .orch-canvas .preview-panel > :not(.preview-title) {
     grid-column: 1 / -1;
   }
-  .picture .orch-canvas .preview-panel > :is(.preview-error, [role="status"]),
-  .picture .orch-canvas .canvas-status {
+  .picture .orch-canvas .preview-panel > [role="status"] {
     max-height: 72px;
     overflow: auto;
   }

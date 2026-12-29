@@ -2,7 +2,7 @@
 // 会话一定关闭：创建在途时释放、等帧时释放、代次冲突丢弃会话，都关掉服务端会话（W7 验收发现的名额泄漏）。
 
 import { describe, expect, it, vi } from 'vitest';
-import { BackendError, type MakoClient } from '../../src/client';
+import { BackendError, PreviewFailedError, type MakoClient } from '../../src/client';
 import { revision, type CreatePreviewInput, type PreviewFrameRequestInput, type PreviewRenderBackendInput, type RenderBackend } from '../../src/protocol';
 import { PreviewController } from '../../src/editor/preview/preview-controller';
 
@@ -15,7 +15,7 @@ function fakeClient(
     switchFails?: () => boolean;
     createGate?: Promise<void>;
     frameGate?: Promise<void>;
-    frameFails?: () => BackendError | undefined;
+    frameFails?: () => BackendError | PreviewFailedError | undefined;
     /** 诊断页的条目；缺省时假客户端没有 diagnostics 方法（读失败不提示）。 */
     diagnostics?: () => { code: string; message: string }[];
   } = {},
@@ -199,4 +199,19 @@ describe('成片预览会话一定关闭', () => {
     await vi.waitFor(() => expect(controller.state$.get().fallback).toBeUndefined());
     controller.dispose();
   });
+});
+
+it('静帧错误保留预算码与后端详情', async () => {
+  const message = 'Evaluate，目标 token-1，写入 256 + 1 / 256';
+  const { client } = fakeClient({ frameFails: () => new PreviewFailedError(
+    { code: 'failed', protocolVersion: '1', message }, 'GraphOutputBudgetExceeded') });
+  const controller = new PreviewController(client, 'p1', { width: 320, height: 180 });
+  try {
+    controller.show(500_000, revision('3'));
+    await settled(controller);
+    expect(controller.state$.get().error).toContain('GraphOutputBudgetExceeded');
+    expect(controller.state$.get().error).toContain(message);
+  } finally {
+    controller.dispose();
+  }
 });

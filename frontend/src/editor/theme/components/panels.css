@@ -48,13 +48,25 @@
 .stage-canvas .preview-overlay {
   color: var(--stage-ink2);
 }
-.stage-canvas .preview-panel > .hint,
-.stage-canvas .preview-error {
+.stage-canvas .preview-panel > .hint {
   font-size: var(--fs-sm);
   color: var(--stage-ink3);
 }
-.stage-canvas .preview-error {
-  color: var(--error);
+.preview-notice {
+  border-radius: var(--radius-field);
+  background: var(--warn-container);
+  color: var(--warn);
+  font-size: var(--fs-sm);
+}
+.preview-notice.preview-error {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+.preview-notice .btn.text {
+  color: inherit;
+}
+.preview-notice-detail {
+  line-height: var(--lh-relaxed);
 }
 
 /* ———— 检查器 ———— */

@@ -464,3 +464,27 @@ it('auto-recovers from a recoverable runtime failure when project revision chang
     controller.dispose();await flushDesktopPreviewOperations();
   }
 });
+
+it('连续流失败只显示本次诊断，迟到的显示回执和状态不能覆盖，重试清除过期错误', async () => {
+  const f = fixture();
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    const identity = { streamId: 's1', producerEpoch: '1', inputGeneration: '1', timelineResetId: 'reset' };
+    const code = 'GraphOutputBudgetExceeded';
+    const diagnostics = { total: 1, errorCount: 1, warningCount: 0, truncated: false,
+      items: [{ code, severity: 'Error', stage: 'Evaluate', sourceId: 'fx:1', message: '写入 256 + 1 / 256' }] };
+    f.emit({ ...identity, type: 'failed', code, diagnostics });
+    f.emit({ ...identity, type: 'state', diagnostics: { total: 0, errorCount: 0, warningCount: 0, truncated: false, items: [] } });
+    f.emit({ ...identity, type: 'drawn', timeUs: 0 });
+    expect(controller.state$.get()).toMatchObject({ status: 'error', error: code, diagnostics });
+    controller.retry();
+    await flushDesktopPreviewOperations();
+    expect(controller.state$.get().diagnostics).toBeUndefined();
+    expect(controller.state$.get().error).toBeUndefined();
+  } finally {
+    controller.dispose();
+    await flushDesktopPreviewOperations();
+  }
+});

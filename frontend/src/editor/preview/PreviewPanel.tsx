@@ -18,6 +18,7 @@ import { fitPreviewSize, PLAYBACK_INTERVAL_MS, PreviewController, type PreviewVi
 import { GpuPreviewController, type GpuPreviewViewState } from './gpu-preview-controller';
 import { useFrameSource } from './frame-source';
 import { PreviewIndicators } from './PreviewIndicators';
+import { PreviewNotice } from './PreviewNotice';
 import { useFrameGuides } from './FrameGuides';
 
 /** 预览用的时刻：播放头，留在音频末尾之前 1 毫秒；没有音频时是 0。 */
@@ -39,6 +40,7 @@ export interface PreviewReplacement {
   imageUrl: string | undefined;
   /** 还没有图时画面中间的文字。 */
   placeholder: string;
+  error?: string | undefined;
   hint: string;
 }
 
@@ -54,6 +56,7 @@ interface PreviewProps {
   audio: AudioController | null;
   hintSlot?: HTMLSpanElement;
   warning?: string | undefined;
+  measurementError?: string | undefined;
   replay?: ReplayLine | undefined;
   /** 只有真实成片预览才显示定位等操作，试调替换帧不跟随播放头。 */
   titleAction?: ReactNode;
@@ -208,23 +211,15 @@ function StaticPreviewPanel(props: PanelProps) {
       </div>
       <PreviewStage size={size}>
         {view.frameUrl && <img ref={source.image} src={view.frameUrl} alt="成片预览" />}
-        {!available && <span className="preview-overlay">后端没有开放预览（未配置渲染 Worker）。</span>}
         {available && !view.frameUrl && view.status !== 'error' && <span className="preview-overlay">正在准备预览……</span>}
-        {view.status === 'error' && !view.frameUrl && (
-          <span className="preview-overlay notice-error">
-            {view.error}
-            {view.deviceBlocked && <RetryButton onRetry={() => controller?.retry()} />}
-          </span>
-        )}
         {shown && props.guides.overlay}
         {props.overlay?.(shown)}
       </PreviewStage>
-      {view.status === 'error' && view.frameUrl && (
-        <p className="notice-error preview-error">
-          {view.deviceBlocked ? view.error : `预览失败：${view.error}`}
-          {view.deviceBlocked && <RetryButton onRetry={() => controller?.retry()} />}
-        </p>
-      )}
+      <PreviewNotice
+        error={!available ? '后端没有开放预览（未配置渲染 Worker）。' : view.status === 'error' ? view.error : undefined}
+        measurementError={props.measurementError}
+        onRetry={view.status === 'error' && view.deviceBlocked ? () => controller?.retry() : undefined}
+      />
       <PreviewHint slot={props.warning ? undefined : props.hintSlot}>
         {previewIndicators
           ? <PreviewIndicators available={available} backend={shown && view.frameBackend} status={view.status}
@@ -362,12 +357,16 @@ function GpuPreviewPanel(props: PanelProps) {
     </div>
     <PreviewStage size={size}>
       <canvas ref={source.canvas} id="mako-gpu-preview" key={canvasTransport} data-preview-transport={canvasTransport} data-preview-api={effectiveApi} width={size.width} height={size.height} className="preview-video" aria-label={`${badge} 成片预览`}/>
-      {!available&&<span className="preview-overlay notice-error">当前后端没有开放桌面连续预览。</span>}
       {available&&!shown&&view.status!=='error'&&<span className="preview-overlay">{`正在准备 ${badge} 预览……`}</span>}
-      {view.status==='error'&&<span className="preview-overlay notice-error">{view.error}<RetryButton onRetry={()=>controller?.retry()}/></span>}
       {shown && props.guides.overlay}
       {props.overlay?.(shown)}
     </PreviewStage>
+    <PreviewNotice
+      error={!available ? '当前后端没有开放桌面连续预览。' : view.status === 'error' ? view.error : undefined}
+      measurementError={props.measurementError}
+      diagnostics={view.diagnostics}
+      onRetry={view.status === 'error' ? () => controller?.retry() : undefined}
+    />
     <PreviewHint slot={props.warning ? undefined : props.hintSlot}>
       {previewIndicators ? <>
         <PreviewIndicators available={available && visible} backend={shown && view.api && (view.api === 'cpu' ? 'cpu' : 'gpu')}
@@ -378,7 +377,6 @@ function GpuPreviewPanel(props: PanelProps) {
       {props.warning&&<span className="notice-warning"> {props.warning}</span>}
     </PreviewHint>
     {fallback&&<p className="hint notice-warning preview-fallback" role="status">{fallback}</p>}
-    {!!view.diagnostics?.total&&<div className={view.diagnostics.errorCount?'notice-error':'notice-warning'} role="status">{`渲染诊断：${view.diagnostics.warningCount} 个警告，${view.diagnostics.errorCount} 个错误。`}{view.diagnostics.items.map((item,index)=><p key={index}>{item.code}：{item.message}</p>)}{view.diagnostics.truncated&&<p>其余诊断已省略。</p>}</div>}
   </div>;
 }
 
@@ -395,10 +393,11 @@ function ReplacementPanel({ replacement, image, size, ...props }: PanelProps & {
       </div>
       <PreviewStage size={size}>
         {replacement.imageUrl && <img ref={image} src={replacement.imageUrl} alt={replacement.title} />}
-        {!replacement.imageUrl && <span className="preview-overlay">{replacement.placeholder}</span>}
+        {!replacement.imageUrl && !replacement.error && !props.measurementError && <span className="preview-overlay">{replacement.placeholder}</span>}
         {replacement.imageUrl && props.guides.overlay}
         {props.overlay?.(undefined)}
       </PreviewStage>
+      <PreviewNotice error={replacement.error} measurementError={props.measurementError} />
       <PreviewHint slot={props.hintSlot}>{replacement.hint}</PreviewHint>
     </div>
   );
@@ -413,15 +412,6 @@ function PreviewStage(props: { size: { width: number; height: number }; children
         {props.children}
       </div>
     </div>
-  );
-}
-
-/** 设备错误后预览停住，点这里再试一次（渲染设备设计 §2.3）。 */
-function RetryButton(props: { onRetry: () => void }) {
-  return (
-    <Button variant="text" size="sm" className="preview-retry" onPress={props.onRetry}>
-      重试
-    </Button>
   );
 }
 

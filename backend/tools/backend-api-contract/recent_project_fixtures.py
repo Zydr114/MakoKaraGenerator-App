@@ -4,11 +4,11 @@ PREFIX = "recent-project-"
 
 
 def fixtures(product_version):
-    versions = {"requiredProjectSchemaVersion": 42, "requiredLyricsSchemaVersion": 22}
+    versions = {"requiredProjectSchemaVersion": 43, "requiredLyricsSchemaVersion": 22}
     display_path = "/projects/song.mkgproj"
     opened_at = "2026-12-06T04:00:00Z"
     peek = {**versions, "exists": True, "storageKind": "archive", "name": "示例歌曲",
-            "projectSchemaVersion": 42, "lyricsSchemaVersion": 22, "applicationVersion": product_version,
+            "projectSchemaVersion": 43, "lyricsSchemaVersion": 22, "applicationVersion": product_version,
             "savedAtUtc": opened_at, "compatibility": "compatible", "message": "工程格式兼容。"}
     entry = {"entryId": "0123456789abcdef", "name": "示例歌曲", "displayPath": display_path,
              "lastOpenedAtUtc": opened_at, "peek": peek}
@@ -18,7 +18,7 @@ def fixtures(product_version):
     summary = {"projectSessionId": "project-P", "hostInstanceId": "host-H", "projectRevision": "1",
                "name": "示例歌曲", "audioAssetId": "", "lyricsLineCount": 0, "isDirty": False, "canUndo": False,
                "canRedo": False, "protocolVersion": "1", "hasPath": True, "isReadOnly": True,
-               "schemaVersion": 42, "storageKind": "archive", "displayPath": display_path}
+               "schemaVersion": 43, "storageKind": "archive", "displayPath": display_path}
     return [
         {"name": PREFIX + name, "schema": schema, "value": value, "valid": valid}
         for name, schema, value, valid in (

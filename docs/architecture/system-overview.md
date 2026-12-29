@@ -77,7 +77,7 @@ flowchart TB
     subgraph BackendTier["后端服务层（.NET 10 Loopback Server）"]
         Server["Backend.Server<br/>ASP.NET Core Minimal API<br/>127.0.0.1:0 + LoopbackSecurity"]
         Hosting["Backend.Hosting<br/>ProjectSessionRegistry / ClientRegistry<br/>BackendTaskScheduler / GpuWorkerPool<br/>MultitrackAudioExport (宿主内 MDX/Rubber Band + 外部 FFmpeg)"]
-        CoreApp["Core + Application + Scripting.Compiler<br/>不可变 Project / Schema v42 / Roslyn 编译"]
+        CoreApp["Core + Application + Scripting.Compiler<br/>不可变 Project / Schema v43 / Roslyn 编译"]
         Server --> Hosting
         Hosting --> CoreApp
     end
@@ -208,6 +208,7 @@ sequenceDiagram
    - 修改 `Backend.Contracts`、端点路由、命令或 DTO 后，必须同步更新 `backend/tools/backend-api-contract/` 与 `frontend/src/protocol/`，运行 `python3 backend/tools/backend-api-contract/freeze.py --write`，并通过 `freeze.py --check`、`validate.py` 及前端 `contract.test.ts` 验收。
 2. **布局与动画严格解耦**：
    - 歌曲字段保存在 `LyricPresentationDefinition.SongFields`，独立文本块保存在场景叶节点的 `TextBlock`。时段通过 `TextBlockResolver` 从主歌词显示计划、演唱时间和合成时长派生。编辑器读取偏移前的边界，预览和导出共用偏移并裁切后的半开区间。
+   - Schema 43 允许按歌词 Token 覆盖字体族和字号，沿用歌词 Schema 22 与模板库 Schema 11。SDK 排版只影响渲染投影。
    - Schema 42 将整块手动外观统一存入场景节点的 `StyleOverride`。模板按节点绑定，随工程保存固定快照与包资源。`PresetStyleResolver` 按工程、真实祖先链、节点、行、片段依次解析，同一层的手动值覆盖模板声明的对应属性。字幕采用未唱态外观，MSE 使用空演唱者上下文。内容与排版编辑仅提交各层显式改动。
    - 歌词与字幕共用渲染内部的 `TextRun`，保留整形结果、字体选项、源区间、绘制单元起点和基线偏移。相同排版参数的片段一起整形，跨边界的字簇由首字符所属片段绘制一次。不同字号共用行基线。歌词沿用原有 Token 关联、注音和扫字逻辑。
    - `Stack` 按子节点顺序排列参考框。编辑器与渲染器使用同一 `SceneTreeGeometryResolver`，子项的旋转、缩放影响所占空间，播放时的可见性不影响排布。文本块内部纵向排列非空行，按各行装饰范围测量，超出参考框时整体等比缩小。文本块与歌词共用 `SceneFrame` 和帧绘制计划，默认在歌词之上、`AboveText` 之前绘制。父组和文本块自身的组效果均可捕获文字。

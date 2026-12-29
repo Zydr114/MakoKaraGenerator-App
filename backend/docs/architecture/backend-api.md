@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.83.0**（117 个路径、132 个显式方法、792 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **42**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.84.0**（117 个路径、132 个显式方法、792 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.83.0** 共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.84.0** 共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -224,7 +224,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 摘要示例（也用于 `GET /api/v1/project-sessions/{id}` 与持久化 `job.result`）：
 
 ```json
-{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"0","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":false,"canRedo":false,"eventCursor":"host-H:client-C:1","protocolVersion":"1","hasPath":false,"isReadOnly":false,"schemaVersion":42,"performerCount":0}
+{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"0","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":false,"canRedo":false,"eventCursor":"host-H:client-C:1","protocolVersion":"1","hasPath":false,"isReadOnly":false,"schemaVersion":43,"performerCount":0}
 ```
 
 - 已保存或已打开工程额外返回 `storageKind`（`"archive"` 或 `"directory"`）、`displayPath` 与 `savedProjectRevision`。
@@ -370,7 +370,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 - 共 **54 条 wire 属性路径**（`StyleEditingLimits.PropertyCount = 54`），覆盖排版 7 项、注音 2 项（`ruby.relativeScale`/`ruby.gapPx`）、`unsung.fill`/`sung.fill`、`unsung.strokes`/`sung.strokes`（0..4 层，由内到外，join 为 `miter/round/bevel`；`sung` 支持 `follow` 或 `set`）、`unsung.shadow`/`sung.shadow` 及各自叶子（`color`/`colorExpression`/`gradient`/`opacity`/`angleDegrees`/`distancePx`/`blurRadiusPx`/`spreadPx`）、`unsung.glow`/`sung.glow` 及各自叶子（`color`/`colorExpression`/`opacity`/`blurRadiusPx`/`spreadPx`）、`wipe.featherRatio`、`wipe.highlight` 及叶子（`color`/`colorExpression`/`widthRatio`/`opacity`/`blend`）、`verticalCenterRatio`/`horizontalAlignment`/`opacity`/`scale`。
 - 对应同一槽位的 `color` 与 `colorExpression` 共享同一个持久属性（共 **49 个持久属性**），同批 `patch`/`restore` 中不能同时出现父项与叶子或互斥的 `color` 与 `colorExpression`；渐变的 `coordinateSpace` 仅允许 `canvas/line/glyph`。
 - `fill` 与第 0 层描边可写入 `solid`、`gradient`、`expression` 或工程已注册的 `package` 材质（校验包修订、导出区域与 `parametersJson`）。
-- 元素（`token`）仅允许两态填充、描边、阴影、辉光、`wipe.*` 与整体 `opacity`；工程（`project`）不可 `restore`（返回 422 `UnsupportedProperty`）。
+- 元素（`token`）支持两态填充、描边、阴影、辉光、`wipe.*`、注音、整体 `opacity`，以及 `typography.fontFamilyName` 与 `typography.fontSizePx`。同一 Token 的所有文字使用同一组排版参数。字体族传 `null` 显式选择默认字体，`restore` 恢复继承。工程（`project`）不可 `restore`（返回 422 `UnsupportedProperty`）。
 - 预算：单条命令 canonical JSON ≤ 64 KiB，`changes` 展开乘目标数及改变目标总投影 ≤ 16 MiB，完整回执 ≤ 64 KiB；字体名 ≤ 256 UTF-16 code units、fallback ≤ 32 项、色标 ≤ 256 个、表达式源码 ≤ 2048 UTF-16 code units。超限整批拒绝 413。
 
 ## 6.12 P1 输入、背景、字体与编辑候选
@@ -398,7 +398,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 `GET /api/v1/file-roots` 返回启动器允许的逻辑根 `rootGrantIds`；`POST /api/v1/file-handles` 申请受限相对目录句柄（`rootGrantId`、`relativePath`、`access:"read"|"readWrite"`、`metadata`），201 返回 `handleId/canWrite`。相对路径禁止 `.`/`..`/绝对路径/链接；默认每 client 128 句柄，已有目录写者返回 409 `writeLeaseConflict`。
 
 **最近工程（合同 1.64.0）：**
-- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（42）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.127.0`）。
+- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（43）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.127.0`）。
 - `POST /api/v1/recent-projects/{entryId}/open-grant`：为最近工程条目申请打开路径句柄，返回 201 `ProjectPathGrantResponse`（`handleId`/`canWrite`/`displayPath`/`peek`）；可选 `access`（默认 `"readWrite"`）与 `metadata`。随后用 `handleId` 提交 `open-jobs`。
 - `DELETE /api/v1/recent-projects/{entryId}` 与 `DELETE /api/v1/recent-projects`：移除单条或清空最近工程记录，返回更新后的 `RecentProjectsResponse`（不删除磁盘上的工程文件）。
 
@@ -406,7 +406,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 
 | 路由 | 除 metadata 外的正文样例 | 语义 |
 |---|---|---|
-| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 42/22 与资源闭包并准备受管理音频后发布新会话 |
+| `POST /api/v1/project-sessions/open-jobs` | `{"projectDirectoryHandleId":"handle-D","access":"readWrite"}` | 加载实际工程、校验 Schema 43/22 与资源闭包并准备受管理音频后发布新会话 |
 | `POST /api/v1/project-sessions/recover-jobs` | `{"recoveryId":"<实际候选ID>"}` | 从服务发现的自动保存恢复候选打开工程，不接受任意路径 |
 | `POST /api/v1/project-sessions/{id}/save-jobs` | `{"expectedRevision":"1","targetHandleId":"handle-D"}` | 捕获精确修订保存；已有路径可省略 `targetHandleId`，新工程必须提供可写句柄 |
 | `POST /api/v1/project-sessions/{id}/close` | `{"expectedRevision":"1","policy":"requireClean","activeJobs":"reject"}` | `policy`: `requireClean/save/discard`；`activeJobs`: `reject/wait/cancelAndWait` |
@@ -418,7 +418,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 当前 job `kind` 为 `open`、`save`、`close`、`recover`、`validation`、`export`、`analysis`、`author-compilation`，共用唯一注册表／账本。`GET /api/v1/jobs/{id}` 返回 200 权威状态：
 
 ```json
-{"jobId":"job-J","kind":"save","state":"succeeded","projectSessionId":"project-P","result":{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"2","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":true,"canRedo":false,"hasPath":true,"savedProjectRevision":"1","isReadOnly":false,"schemaVersion":42,"storageKind":"directory","displayPath":"...","performerCount":0,"protocolVersion":"1"},"savedProjectRevision":"1","currentProjectRevision":"2","isDirty":true,"expiresAtUtc":"2026-12-16T11:00:00Z","cancellationRequested":false,"canCancel":false,"diagnostics":[]}
+{"jobId":"job-J","kind":"save","state":"succeeded","projectSessionId":"project-P","result":{"projectSessionId":"project-P","hostInstanceId":"host-H","projectRevision":"2","name":"示例歌曲","audioAssetId":"asset-A","lyricsLineCount":2,"audioDurationUs":3000000,"isDirty":true,"canUndo":true,"canRedo":false,"hasPath":true,"savedProjectRevision":"1","isReadOnly":false,"schemaVersion":43,"storageKind":"directory","displayPath":"...","performerCount":0,"protocolVersion":"1"},"savedProjectRevision":"1","currentProjectRevision":"2","isDirty":true,"expiresAtUtc":"2026-12-16T11:00:00Z","cancellationRequested":false,"canCancel":false,"diagnostics":[]}
 ```
 
 `state` 依次为 `queued`／`running`／`committing` 及终态 `succeeded`／`failed`／`cancelled`／`unknown`。没有通用百分比或 ETA：验证／导出进度使用 `progress`（阶段、帧数、时间及可选的 `phaseCompletedUnits`/`phaseTotalUnits`），音频分析使用 `analysisProgress`。默认每 client 保留 128 个 job、全局持久账本 1024／8 MiB、单记录 32 KiB、完成后保留 1 小时。
@@ -889,7 +889,7 @@ Kestrel 限制：配置单资源大小时请求 body 最多该配置＋64 KiB，
 <a id="ruby-style-01150"></a>
 ## Ruby 大小与距离
 
-静态样式包含 `ruby.relativeScale`（有限正数）与 `ruby.gapPx`（有限非负数），支持 `project/branch/node/clip/line/token` 继承、模板定义与预设应用；标记外观不含这两项。局部 `styles.patch` 传显式 `null` 表示遮蔽上层、使用歌词自身原始参数，`styles.restore` 移除本层覆写恢复继承。工程／歌词／模板当前 Schema 为 **42 / 22 / 11**，不兼容版本按严格拒绝处理。
+静态样式包含 `ruby.relativeScale`（有限正数）与 `ruby.gapPx`（有限非负数），支持 `project/branch/node/clip/line/token` 继承、模板定义与预设应用；标记外观不含这两项。局部 `styles.patch` 传显式 `null` 表示遮蔽上层、使用歌词自身原始参数，`styles.restore` 移除本层覆写恢复继承。工程／歌词／模板当前 Schema 为 **43 / 22 / 11**，不兼容版本按严格拒绝处理。
 
 <a id="preview-transport-01160"></a>
 ## 桌面连续预览多设备与传输协商

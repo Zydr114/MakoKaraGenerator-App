@@ -16,9 +16,10 @@ export type TemplateKind = 'line' | 'token' | 'composite';
 export const TEMPLATE_PROPERTIES = STYLE_PROPERTY_PATHS;
 export type TemplateProperty = StylePropertyPath;
 
-/** 元素模板不能含字体排印、垂直中心、水平对齐与缩放（OpenAPI StaticTemplateDefinitionDto 的 allOf）；文本单元目标也只接受这个范围内的模板。 */
+/** 元素模板的排版可选字体族和字号，禁用垂直中心、水平对齐与缩放（OpenAPI StaticTemplateDefinitionDto 的 allOf）；文本单元目标也只接受这个范围内的模板。 */
 export const TOKEN_TEMPLATE_PROPERTIES: readonly TemplateProperty[] = TEMPLATE_PROPERTIES.filter(
-  (p) => !p.startsWith('typography.') && p !== 'verticalCenterRatio' && p !== 'horizontalAlignment' && p !== 'scale',
+  (p) => (!p.startsWith('typography.') || p === 'typography.fontFamilyName' || p === 'typography.fontSizePx')
+    && p !== 'verticalCenterRatio' && p !== 'horizontalAlignment' && p !== 'scale',
 );
 /** 组合模板不能含垂直中心与水平对齐。 */
 export const COMPOSITE_TEMPLATE_PROPERTIES: readonly TemplateProperty[] = TEMPLATE_PROPERTIES.filter(

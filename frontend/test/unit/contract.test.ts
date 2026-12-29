@@ -248,6 +248,20 @@ describe('未唱辉光与样式属性路径合同（1.50.0）', () => {
     expect(contract.validateNamed('RestoreStylesCommandDtoInput', { ...command, targets: [{ kind: 'project' }] })).toEqual([]);
   });
 
+  it('Token 能混排字体族和字号，其他排版项仍按行设置', () => {
+    const targets = [{ kind: 'token', branchId: 'b', lineId: 'l', tokenId: 't' }];
+    const changes = [{ property: 'typography.fontFamilyName', value: 'Source Han Serif SC' },
+      { property: 'typography.fontSizePx', value: 96 }];
+    const patch = { type: 'styles.patch', targets, changes };
+    expect(contract.validateNamed('PatchStylesCommandDtoInput', patch)).toEqual([]);
+    expect(contract.validateNamed('RestoreStylesCommandDtoInput', {
+      type: 'styles.restore', targets, properties: changes.map(change => change.property),
+    })).toEqual([]);
+    expect(contract.validateNamed('PatchStylesCommandDtoInput', {
+      ...patch, changes: [{ property: 'typography.fontWeight', value: 700 }],
+    }).length).toBeGreaterThan(0);
+  });
+
   it('49 项属性路径及 token、composite 范围与冻结合同一致', () => {
     expect([...STYLE_PROPERTY_PATHS]).toHaveLength(49);
     expect([...STYLE_PROPERTY_PATHS].sort()).toEqual([...(contract.schema('StylePropertyPath').enum as string[])].sort());

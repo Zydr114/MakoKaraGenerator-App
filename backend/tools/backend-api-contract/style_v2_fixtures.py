@@ -41,7 +41,7 @@ TEMPLATE_PATHS = {
 }
 LEGACY_SOURCES = list(TEMPLATE_PATHS)
 LEGACY_TEMPLATE_PROPERTIES = tuple(TEMPLATE_PATHS)
-LEGACY_TEMPLATE_TOKEN_PROPERTIES = tuple(p for p in TEMPLATE_PATHS if p not in (*TYPOGRAPHY, "verticalCenterRatio", "horizontalAlignment", "scale"))
+LEGACY_TEMPLATE_TOKEN_PROPERTIES = tuple(p for p in TEMPLATE_PATHS if all(path in CURRENT_TOKEN_PROPERTIES for path in TEMPLATE_PATHS[p]))
 # Source of each path in a migrated resolved-style read: the legacy primary property.
 SOURCE_OF = {path: legacy for legacy, paths in reversed(list(TEMPLATE_PATHS.items())) for path in paths}
 SOURCE_OF.update({"unsung.shadow.color": "shadowColor", "unsung.shadow.blurRadiusPx": "shadowBlurPx",
@@ -294,7 +294,7 @@ def fixtures():
     add("restore-all-leaves", "ProjectCommandDtoInput", {"type": "styles.restore", "targets": line, "properties": leaves_only})
     add("restore-all-paths", "ProjectCommandDtoInput", {"type": "styles.restore", "targets": line, "properties": PROPERTIES}, False)
     add("restore-token-wipe", "ProjectCommandDtoInput", {"type": "styles.restore", "targets": token, "properties": ["wipe.featherRatio", "sung.strokes"]})
-    add("restore-token-typography", "ProjectCommandDtoInput", {"type": "styles.restore", "targets": token, "properties": ["typography.fontSizePx"]}, False)
+    add("restore-token-typography", "ProjectCommandDtoInput", {"type": "styles.restore", "targets": token, "properties": ["typography.fontSizePx", "typography.fontFamilyName"]})
     for parent in ("unsung.shadow", "sung.shadow", "unsung.glow", "sung.glow", "wipe.highlight"):
         child = next(p for p in PROPERTIES if p.startswith(parent + "."))
         add("patch-conflict-" + parent, "ProjectCommandDtoInput", {"type": "styles.patch", "targets": line,

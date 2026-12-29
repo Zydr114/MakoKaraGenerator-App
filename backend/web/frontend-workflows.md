@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.127.0**、API 合同 **1.83.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 117 个路径、132 个显式方法、108 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.127.0**、API 合同 **1.84.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 117 个路径、132 个显式方法、108 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -90,7 +90,7 @@
 - token/line 打点、清除、微调、平移和批量时间；
 - composition 画布/帧率/底色/运动模糊/输出时长/音频背景，媒体背景 set/clear/fit/playback；
 - `project.applyEdits` 原子候选编辑；
-- `styles.patch`/`styles.restore`；
+- 歌词 Token 可用 `styles.patch` 修改 `typography.fontFamilyName` 和 `typography.fontSizePx`，用 `styles.restore` 逐项恢复继承。修改会触发整行重排。
 - `performers.add/update/reorder/remove` 和 `lyrics.setPerformers`；
 - `presetApplications.apply/update/setEnabled/remove/patchRecipeOverride/restoreRecipeOverride/forkToTargets`；
 - 编排节点、独立文本块、歌曲信息、堆叠组、槽位、自动分段、片段、内联前奏、布局、动画和快速布局；

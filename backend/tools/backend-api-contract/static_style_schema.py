@@ -72,7 +72,7 @@ CHANGES = [
 ]
 WIRE_PROPERTIES = [p for p, *_ in CHANGES]
 PROPERTIES = [p for p in WIRE_PROPERTIES if not p.endswith(".colorExpression")]
-TOKEN_PROPERTIES = [p for p in PROPERTIES if not p.startswith("typography.")
+TOKEN_PROPERTIES = [p for p in PROPERTIES if (not p.startswith("typography.") or p in ("typography.fontFamilyName", "typography.fontSizePx"))
                     and p not in ("verticalCenterRatio", "horizontalAlignment", "scale")]
 # Whole members whose leaves cannot be written in the same batch.
 PARENTS = ("unsung.shadow", "sung.shadow", "unsung.glow", "sung.glow", "wipe.highlight")
@@ -89,7 +89,7 @@ ENUMS = {
 }
 TOKEN_WIRE_PROPERTIES = TOKEN_PROPERTIES + [p for p in WIRE_PROPERTIES if p.endswith(".colorExpression")]
 EXPRESSION = {"type": "string", "minLength": 1, "maxLength": 2048, "pattern": r"\S", "x-max-utf16-code-units": 2048}
-assert len(WIRE_PROPERTIES) == 54 and len(PROPERTIES) == 49 and len(TOKEN_PROPERTIES) == 39
+assert len(WIRE_PROPERTIES) == 54 and len(PROPERTIES) == 49 and len(TOKEN_PROPERTIES) == 41
 TARGETS = [("project", "ProjectStyleTargetDto", []), ("branch", "BranchStyleTargetDto", ["branchId"]),
            ("node", "NodeStyleTargetDto", ["nodeId"]),
            ("clip", "ClipStyleTargetDto", ["branchId", "clipId"]),

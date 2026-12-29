@@ -5872,9 +5872,9 @@
       }
     },
     {
-      "name": "style-token-forbidden-typography.fontFamilyName",
+      "name": "style-token-typography.fontFamilyName",
       "schema": "ProjectCommandDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "type": "styles.patch",
         "targets": [
@@ -6093,9 +6093,9 @@
       }
     },
     {
-      "name": "style-token-forbidden-typography.fontSizePx",
+      "name": "style-token-typography.fontSizePx",
       "schema": "ProjectCommandDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "type": "styles.patch",
         "targets": [
@@ -21401,9 +21401,9 @@
       }
     },
     {
-      "name": "style-restore-token-forbidden-font",
+      "name": "style-restore-token-font",
       "schema": "ProjectCommandDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "type": "styles.restore",
         "targets": [
@@ -29466,7 +29466,7 @@
     {
       "name": "template-library-token-property-fontFamilyName",
       "schema": "StaticTemplateDefinitionDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "name": "  自有模板 é 🎵  ",
         "kind": "token",
@@ -29898,7 +29898,7 @@
     {
       "name": "template-library-token-property-fontSizePx",
       "schema": "StaticTemplateDefinitionDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "name": "  自有模板 é 🎵  ",
         "kind": "token",
@@ -133748,7 +133748,7 @@
     {
       "name": "style-v2-token-typography.fontFamilyName",
       "schema": "ProjectCommandDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "type": "styles.patch",
         "targets": [
@@ -133832,7 +133832,7 @@
     {
       "name": "style-v2-token-typography.fontSizePx",
       "schema": "ProjectCommandDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "type": "styles.patch",
         "targets": [
@@ -137767,7 +137767,7 @@
     {
       "name": "style-v2-restore-token-typography",
       "schema": "ProjectCommandDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "type": "styles.restore",
         "targets": [
@@ -137779,7 +137779,8 @@
           }
         ],
         "properties": [
-          "typography.fontSizePx"
+          "typography.fontSizePx",
+          "typography.fontFamilyName"
         ]
       }
     },
@@ -171690,7 +171691,7 @@
       "name": "recent-project-list",
       "schema": "RecentProjectsResponse",
       "value": {
-        "requiredProjectSchemaVersion": 42,
+        "requiredProjectSchemaVersion": 43,
         "requiredLyricsSchemaVersion": 22,
         "currentApplicationVersion": "0.127.0",
         "entries": [
@@ -171700,12 +171701,12 @@
             "displayPath": "/projects/song.mkgproj",
             "lastOpenedAtUtc": "2026-12-06T04:00:00Z",
             "peek": {
-              "requiredProjectSchemaVersion": 42,
+              "requiredProjectSchemaVersion": 43,
               "requiredLyricsSchemaVersion": 22,
               "exists": true,
               "storageKind": "archive",
               "name": "示例歌曲",
-              "projectSchemaVersion": 42,
+              "projectSchemaVersion": 43,
               "lyricsSchemaVersion": 22,
               "applicationVersion": "0.127.0",
               "savedAtUtc": "2026-12-06T04:00:00Z",
@@ -171722,7 +171723,7 @@
       "name": "recent-project-empty-list",
       "schema": "RecentProjectsResponse",
       "value": {
-        "requiredProjectSchemaVersion": 42,
+        "requiredProjectSchemaVersion": 43,
         "requiredLyricsSchemaVersion": 22,
         "currentApplicationVersion": "0.127.0",
         "entries": [],
@@ -171734,7 +171735,7 @@
       "name": "recent-project-missing-peek",
       "schema": "ProjectContainerPeekDto",
       "value": {
-        "requiredProjectSchemaVersion": 42,
+        "requiredProjectSchemaVersion": 43,
         "requiredLyricsSchemaVersion": 22,
         "exists": false,
         "storageKind": "unknown",
@@ -171786,12 +171787,12 @@
         "canWrite": false,
         "displayPath": "/projects/song.mkgproj",
         "peek": {
-          "requiredProjectSchemaVersion": 42,
+          "requiredProjectSchemaVersion": 43,
           "requiredLyricsSchemaVersion": 22,
           "exists": true,
           "storageKind": "archive",
           "name": "示例歌曲",
-          "projectSchemaVersion": 42,
+          "projectSchemaVersion": 43,
           "lyricsSchemaVersion": 22,
           "applicationVersion": "0.127.0",
           "savedAtUtc": "2026-12-06T04:00:00Z",
@@ -171818,7 +171819,7 @@
         "protocolVersion": "1",
         "hasPath": true,
         "isReadOnly": true,
-        "schemaVersion": 42,
+        "schemaVersion": 43,
         "storageKind": "archive",
         "displayPath": "/projects/song.mkgproj",
         "performerCount": 0
@@ -171841,7 +171842,7 @@
         "protocolVersion": "1",
         "hasPath": true,
         "isReadOnly": true,
-        "schemaVersion": 42,
+        "schemaVersion": 43,
         "storageKind": "unknown",
         "displayPath": "/projects/song.mkgproj",
         "performerCount": 0
@@ -172680,7 +172681,7 @@
         "protocolVersion": "1",
         "hasPath": true,
         "isReadOnly": true,
-        "schemaVersion": 42,
+        "schemaVersion": 43,
         "storageKind": "archive",
         "displayPath": "/projects/song.mkgproj",
         "performerCount": 1
@@ -176367,5 +176368,5 @@
       }
     }
   ],
-  "contractVersion": "1.83.0"
+  "contractVersion": "1.84.0"
 }

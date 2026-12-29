@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.83.0",
-    "description": "冻结合同1.83.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.84.0",
+    "description": "冻结合同1.84.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.127.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "a677f84c407d89bd8e9cd21fc90381ad998b0a9f",
+  "x-source-baseline": "430a6a5cb835f614ba2b7c1e9f760c8a702e2cfd",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -20680,6 +20680,8 @@
                 "properties": {
                   "items": {
                     "enum": [
+                      "typography.fontFamilyName",
+                      "typography.fontSizePx",
                       "ruby.relativeScale",
                       "ruby.gapPx",
                       "unsung.fill",
@@ -20873,6 +20875,8 @@
                 "properties": {
                   "items": {
                     "enum": [
+                      "typography.fontFamilyName",
+                      "typography.fontSizePx",
                       "ruby.relativeScale",
                       "ruby.gapPx",
                       "unsung.fill",
@@ -36824,6 +36828,8 @@
                 "properties": {
                   "items": {
                     "enum": [
+                      "typography.fontFamilyName",
+                      "typography.fontSizePx",
                       "ruby.relativeScale",
                       "ruby.gapPx",
                       "unsung.fill",
@@ -40818,6 +40824,8 @@
                 "properties": {
                   "items": {
                     "enum": [
+                      "typography.fontFamilyName",
+                      "typography.fontSizePx",
                       "ruby.relativeScale",
                       "ruby.gapPx",
                       "unsung.fill",
@@ -40986,6 +40994,8 @@
                 "properties": {
                   "items": {
                     "enum": [
+                      "typography.fontFamilyName",
+                      "typography.fontSizePx",
                       "ruby.relativeScale",
                       "ruby.gapPx",
                       "unsung.fill",
@@ -44328,6 +44338,12 @@
       },
       "StyleTokenChangeInput": {
         "oneOf": [
+          {
+            "$ref": "#/components/schemas/StyleFontFamilyChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleFontSizeChangeDtoInput"
+          },
           {
             "$ref": "#/components/schemas/StyleRubyRelativeScaleChangeDtoInput"
           },

@@ -1,5 +1,9 @@
 # 前后端 API 执行合同
 
+## 歌词 Token 混排
+
+合同 **1.84.0** 将 `typography.fontFamilyName` 与 `typography.fontSizePx` 加入 Token 目标的 `styles.patch`、`styles.restore` 和元素模板。字号为有限正数，单位为画布像素。元素可用 41 个持久属性，含颜色表达式共 46 条写入路径。工程 Schema 升至 43，仅接受当前版本，旧工程不自动迁移。歌词与模板库分别保持 22 和 11。SDK 声明仅参与渲染，不写回工程。
+
 ## 视频导出预设与编码选项
 
 合同 **1.83.0** 在原有 MP4/H.264 和 MOV/ProRes 4444 基础上增加 MP4/HEVC、WebM/VP9、透明 WebM/VP9 和 MOV/Animation。客户端按 `formatCapabilities` 选择设备支持的组合。任务可通过 `encodingOptions` 覆盖质量值或目标视频码率、编码速度和音频码率，选项保存在任务输入，工程 Schema 保持 42。详见[导出行为](../docs/architecture/backend-api.md#export-formats)。

@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
-const { appRuntimePaths, standaloneDataDir } = require('./app-paths.cjs');
+const { appRuntimePaths, standaloneDataDir, dataDirectories } = require('./app-paths.cjs');
 
 test('Windows runtime override isolates bootstrap and profile from repository builds', { skip: process.platform !== 'win32' }, () => {
   const repo = path.join(os.tmpdir(), 'app-repo');
@@ -45,4 +45,27 @@ test('AppImage data follows the outer image across version changes, never the mo
   }
   assert.throws(() => standaloneDataDir({ ...options, env: { APPIMAGE: 'relative' } }), /绝对路径/);
   assert.equal(standaloneDataDir({ ...options, env: {}, execPath: '/opt/unpacked/electron' }), '/opt/unpacked/MakoKaraGenerator.Data');
+});
+
+test('upgrade guide resolves 0.126 Windows locations and protects shared data roots', () => {
+  const resolve = (env, current = 'D:\\portable\\MakoKaraGenerator.Data') =>
+    dataDirectories(current, { platform: 'win32', env, home: 'C:\\Users\\alice' });
+  assert.equal(resolve({}).previous, 'C:\\Users\\alice\\AppData\\Local\\makokara-generator');
+  const env = { XDG_DATA_HOME: 'E:/data', LOCALAPPDATA: 'C:/local' };
+  assert.equal(resolve(env).previous, 'C:\\local\\makokara-generator');
+  assert.equal(resolve({ ...env, LOCALAPPDATA: 'relative' }).previous, 'E:\\data\\makokara-generator');
+  assert.equal(resolve(env).overlap, false);
+  const shared = resolve({ ...env, MAKO_RUNTIME_HOME: 'D:/shared' }, 'd:/SHARED/makokara-generator');
+  assert.equal(shared.previous, 'D:\\shared\\makokara-generator');
+  assert.equal(shared.overlap, true);
+});
+
+test('upgrade guide follows absolute XDG roots and distinguishes nested paths from similar names', () => {
+  const resolve = (xdg, current = '/opt/app/MakoKaraGenerator.Data') =>
+    dataDirectories(current, { platform: 'linux', env: { XDG_DATA_HOME: xdg, LOCALAPPDATA: '/unrelated' }, home: '/home/alice' });
+  assert.equal(resolve('relative').previous, '/home/alice/.local/share/makokara-generator');
+  assert.equal(resolve('/tmp/data').previous, '/tmp/data/makokara-generator');
+  assert.equal(resolve('/tmp/data', '/tmp/data/makokara-generator/app/MakoKaraGenerator.Data').overlap, true);
+  assert.equal(resolve('/tmp/data', '/tmp/data').overlap, true);
+  assert.equal(resolve('/tmp/data', '/tmp/data/makokara-generator-new').overlap, false);
 });

@@ -8,7 +8,14 @@ interface DesktopProjectOpenOptions {
   access?: FileAccess;
 }
 
+export interface DesktopDataDirectories {
+  current: string;
+  previous: string;
+  overlap: boolean;
+}
+
 interface DesktopProjectFiles {
+  dataDirectories?(): Promise<DesktopDataDirectories>;
   pickOpenProject(options: DesktopProjectOpenOptions): Promise<ProjectPathGrantResponse | null>;
   pickOpenProjectDirectory(options: DesktopProjectOpenOptions): Promise<ProjectPathGrantResponse | null>;
   pickSaveProject(options: {

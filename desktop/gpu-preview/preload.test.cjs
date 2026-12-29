@@ -58,6 +58,14 @@ test('desktop file bridge resolves drops through webUtils and forwards file IPC'
   await assert.rejects(withoutWebUtils.files.grantDroppedProject(file, options), /拖入文件的路径/);
 });
 
+test('desktop upgrade guide can query host locations without passing a path', async () => {
+  const locations = { current: '/app/MakoKaraGenerator.Data', previous: '/old/makokara-generator', overlap: false };
+  const calls = [];
+  const { files } = await fixture({ fileInvoke: (...args) => { calls.push(args); return locations; } });
+  assert.equal(await files.dataDirectories('/untrusted'), locations);
+  assert.deepEqual(calls, [['mako-files:data-directories']]);
+});
+
 test('desktop market bridge forwards IPC and subscribes to deep links without exposing the IPC event', async () => {
   const calls = [];
   const link = { kind: 'market-install', catalogUrl: 'https://example.com/catalog.json', packageId: 'sparkle', slug: 'sparkle' };

@@ -34,7 +34,7 @@ async function launch({ platform = 'linux', devices, override, development = fal
       loadURL() { loaded.resolve(this.webContents); }
     },
   };
-  const session = () => ({ profile: __dirname });
+  const session = () => ({ base: path.join(__dirname, development ? '.local' : 'MakoKaraGenerator.Data'), profile: __dirname });
   const stubs = {
     electron,
     'node:fs': { ...fs, existsSync: () => true },
@@ -68,7 +68,7 @@ async function launch({ platform = 'linux', devices, override, development = fal
   });
   const sender = await loaded.promise;
   const config = handlers.get('mako-gpu:config')({ sender, senderFrame: sender.mainFrame });
-  return { hint: config.transport, backendEnvs };
+  return { hint: config.transport, backendEnvs, sender, readDirectories: handlers.get('mako-files:data-directories') };
 }
 
 const single = [{ vendorId: 0x1002 }];
@@ -96,3 +96,13 @@ for (const [name, options, hint, forced, preference] of [
     if (options.platform === 'win32') assert.equal(env.TEMP, __dirname);
   });
 }
+
+test('upgrade guide only exposes the actual session root to the authorized main frame', async () => {
+  for (const development of [false, true]) {
+    const { sender, readDirectories } = await launch({ development, devices: single });
+    assert.throws(() => readDirectories({ sender, senderFrame: { ...sender.mainFrame } }), /Unexpected desktop caller/);
+    const directories = readDirectories({ sender, senderFrame: sender.mainFrame }, { current: 'ignored' });
+    assert.equal(directories.current, path.join(__dirname, development ? '.local' : 'MakoKaraGenerator.Data'));
+    assert.equal(path.basename(directories.previous), 'makokara-generator');
+  }
+});

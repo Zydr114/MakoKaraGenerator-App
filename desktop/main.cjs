@@ -14,6 +14,7 @@ const { prepareDesktopSession } = require('./gpu-preview/session-paths.cjs');
 const { createStartupLog, firstFrameWatch, diagnosticsEnabled } = require('./gpu-preview/startup-log.cjs');
 const { resolvePreviewTransport } = require('./runtime/preview-transport.cjs');
 const { prepareStandaloneSession, configureDesktopPaths } = require('./runtime/standalone-paths.cjs');
+const { dataDirectories } = require('./runtime/app-paths.cjs');
 const privateFs = require('./runtime/private-fs.cjs');
 const {
   EXPECTED_PRODUCT_VERSION,
@@ -288,6 +289,7 @@ for (const [channel, handler] of Object.entries({
   'mako-files:pick-export-directory': exportFiles.pickDirectory,
   'mako-files:write-export-files': exportFiles.writeFiles,
   'mako-files:reveal-in-folder': projectFiles.revealInFolder,
+  'mako-files:data-directories': () => dataDirectories(sessionPaths.base),
   'mako-market:consume-pending-deep-link': marketController.consumePendingDeepLink,
   'mako-market:protocol-status': marketController.getProtocolStatus,
   'mako-market:register-protocol': marketController.registerProtocol,

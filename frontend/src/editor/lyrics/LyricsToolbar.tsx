@@ -1,3 +1,4 @@
+import type { PictureEntry } from '../picture/picture-selection';
 import { memo, useMemo, useState } from 'react';
 import { Button as AriaButton, Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
 import type { AppearanceState, AppearanceStore } from '../appearance/appearance-store';
@@ -86,6 +87,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   onClearBranchTiming: () => void;
   appearance: AppearanceStore | null;
   orchestration: OrchestrationStore | null;
+  onOpenPicture?: ((entry: PictureEntry) => void) | undefined;
   onOpenPage: (page: 'appearance' | 'orchestration') => void;
 }) {
   const {
@@ -416,6 +418,17 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
       {/* 右侧紧凑的外观与编排跳转芯片（零丢失原 LineLinks） */}
       {selectedLine && (look || placement) && (
         <div className="lt-links" role="group" aria-label="关联的外观与编排">
+          {props.onOpenPicture && (
+            <AriaButton className="lt-chip" aria-label={lineRange ? `在画面页调整选中的 ${lineRange.lineIds.length} 句` : '在画面页调整本句'}
+              onPress={() => {
+                if (lineRange && session.navigationRange !== lineRange) return toast('选区已变化，请重新确认要编辑的句子。');
+                props.onOpenPicture?.(lineRange
+                  ? { kind: 'lines', branchId: lineRange.branchId, lineId: lineRange.anchorId, lineIds: lineRange.lineIds }
+                  : { kind: 'lines', branchId: selectedLine.branchId, lineId: selectedLine.id });
+              }}>
+              <Icon name="image" /><span className="lt-chip-text">调整画面</span><Icon name="chevron_right" className="lt-chip-go" />
+            </AriaButton>
+          )}
           {look && appearance && (
             <AriaButton
               className="lt-chip"

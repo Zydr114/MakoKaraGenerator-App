@@ -385,6 +385,10 @@ export function App() {
               } : undefined}
               orchestration={orchestration}
               onOpen={(next) => leaveLyrics(() => void goto(next))}
+              onOpenPicture={pictureSelection ? entry => leaveLyrics(() => {
+                pictureSelection.request(entry);
+                void goto('picture');
+              }) : undefined}
               onUndo={() => void session.undo()}
               onRedo={() => void session.redo()}
               onSave={() => void save(session)}

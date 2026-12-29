@@ -4,6 +4,7 @@ import {
   clipTarget, lineTarget, MAX_TARGETS, pickTarget, PROJECT_TARGET, rangeTargets, reconcileTargets,
   targetKey, targetsSignature, tokenTarget, type AppearanceTarget,
 } from '../model/appearance-targets';
+import { linePlacement } from '../model/line-placement';
 import { lineRange, normalizeLineSelection, programOfNode } from '../model/orchestration';
 import { nodeScopeOf } from '../model/preset-applications';
 import type { OrchestrationFocus, OrchestrationStore } from '../orchestration/orchestration-store';
@@ -15,6 +16,11 @@ export type PictureFocus =
   | { kind: 'leadInStyle'; branchId: string }
   | { kind: 'reselect'; message: string };
 
+export type PictureEntry = { branchId: string; lineId: string } & (
+  | { kind: 'lines'; lineIds?: readonly string[] }
+  | { kind: 'layout' }
+);
+
 const MISSING = '原选区有对象已不存在。请重新选择，不会修改剩余对象或父级。';
 const TOO_MANY = `一次最多选择 ${MAX_TARGETS} 个对象，请缩小选区。`;
 type Modifiers = { additive: boolean; extend?: boolean };
@@ -24,6 +30,27 @@ export class PictureSelection {
   readonly state$ = new ObservableValue<PictureFocus>({ kind: 'reselect', message: '请在左侧选择对象。' });
   private cursor: EditorSession['navigationRange'] | EditorSession['navigationCursor'];
   private initialized = false;
+  private entry: PictureEntry | undefined;
+
+  /** 歌词分割或快编守卫放行后再登记，实际选中时按稳定 ID 重新找对象。 */
+  request(entry: PictureEntry) {
+    this.entry = entry;
+  }
+
+  private openEntry(entry: PictureEntry) {
+    const { branchId, lineId } = entry;
+    if (entry.kind === 'lines') {
+      if (entry.lineIds && entry.lineIds.length > MAX_TARGETS) return this.invalidate(TOO_MANY);
+      return this.lines(entry.lineIds ?? [lineId], lineId, branchId);
+    }
+    const { model } = this.orchestration.state;
+    const lines = this.session.linesOf(branchId);
+    const line = lines.find(l => l.id === lineId);
+    const found = model && line && linePlacement(model, line, lines);
+    if (!found || (!found.clipId && !model?.byId.has(found.containerId))) return this.invalidate('无法定位这句歌词的布局。请在结构或分配中重新选择。');
+    if (found.clipId) this.choose([clipTarget(branchId, found.clipId)]);
+    else this.node(found.containerId);
+  }
 
   constructor(
     private readonly session: EditorSession,
@@ -42,7 +69,10 @@ export class PictureSelection {
     appearance.setOrchestration(orchestration.state.model);
     const cursor = this.navigation;
     const branch = session.state.branchId;
-    if (cursor && cursor !== this.cursor) {
+    const entry = this.entry;
+    this.entry = undefined;
+    if (entry) this.openEntry(entry);
+    else if (cursor && cursor !== this.cursor) {
       if ('lineIds' in cursor) this.lines(cursor.lineIds, cursor.anchorId, branch, false);
       else this.choose([cursor.tokenId
         ? { kind: 'token', branchId: branch, lineId: cursor.lineId, tokenId: cursor.tokenId }
@@ -54,7 +84,7 @@ export class PictureSelection {
     else if (this.focus.kind === 'reselect') this.invalidate(this.focus.message);
     else this.selectLeadIn(this.focus.kind === 'leadIn' ? this.focus.id : undefined, this.focus.branchId);
     this.initialized = true;
-    this.cursor = cursor;
+    this.cursor = this.navigation;
     const unsession = session.state$.subscribe(() => this.check());
     const unmodel = orchestration.state$.subscribe(({ model }) => {
       if (model === appearance.orchestrationModel) return;
@@ -102,7 +132,7 @@ export class PictureSelection {
     const first = targets[0];
     if (!first) return;
     if (targets.length > MAX_TARGETS) {
-      if (!navigate) this.invalidate(TOO_MANY);
+      if (!navigate || !this.initialized) this.invalidate(TOO_MANY);
       else this.session.notify({ level: 'warning', message: TOO_MANY });
       return;
     }
@@ -136,7 +166,7 @@ export class PictureSelection {
     const node = this.orchestration.state.model?.byId.get(id);
     if (!node) return;
     const current = this.targets[0];
-    if (current?.kind === 'node' && current.nodeId === id) return;
+    if (current?.kind === 'node' && current.nodeId === id && this.appearance.state.targets === this.targets && this.orchestration.state.selectedId === id) return;
     this.choose([{ kind: 'node', nodeId: id,
       includeDescendants: !node.textBlock && (nodeScopeOf(this.appearance.state.applications?.index, id) ?? true) }]);
   }

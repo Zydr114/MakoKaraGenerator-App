@@ -89,6 +89,28 @@ describe('画面的统一目标', () => {
     expect(commands).toEqual([]);
   });
 
+  it('歌词入口区分调整本句、选中范围与所属布局，优先使用明确请求', () => {
+    const { session, selection, orchestration } = setup();
+    session.navigationCursor = { lineId: 'l2', tokenId: 'l2-t0', segmentId: 's1' };
+    selection.request({ kind: 'lines', branchId: 'main', lineId: 'l2' });
+    selection.connect()();
+    expect(selection.targets).toEqual([lineTarget(LINES[1]!)]);
+    expect(session.select).not.toHaveBeenCalled();
+    selection.request({ kind: 'layout', branchId: 'main', lineId: 'l2' });
+    selection.connect()();
+    expect(selection.targets).toEqual([clipTarget('main', 'a')]);
+    selection.request({ kind: 'layout', branchId: 'main', lineId: 'l1' });
+    selection.connect()();
+    expect(selection.targets[0]).toMatchObject({ kind: 'node', nodeId: 'root' });
+    selection.request({ kind: 'lines', branchId: 'main', lineId: 'l4', lineIds: ['l1', 'l4'] });
+    selection.connect()();
+    expect(orchestration.state.lineIds).toEqual(['l1', 'l4']);
+    expect(session.navigationRange?.anchorId).toBe('l4');
+    selection.request({ kind: 'layout', branchId: 'main', lineId: 'missing' });
+    selection.connect()();
+    expect(selection.focus.kind).toBe('reselect');
+  });
+
   it('切页保留工程级目标，歌词页主动改选后跟随新目标', () => {
     const { session, selection } = setup();
     session.navigationCursor = { lineId: 'l1' };

@@ -79,8 +79,12 @@ public sealed class StackGeometryTests
         var source = ProjectSnapshot.FromProject(project);
         var before = LyricSceneSampler.SampleFrame(source, 499_999);
         var after = LyricSceneSampler.SampleFrame(source, 500_000);
-        Assert.Empty(before.Lines);
+        var caption = Assert.Single(before.Lines);
+        Assert.Equal(title.Id, caption.ParentId);
+        Assert.Null(caption.Content.Lyric);
+        Assert.Equal("曲名", caption.Content.Text);
         var line = Assert.Single(after.Lines);
+        Assert.NotNull(line.Content.Lyric);
         var group = SceneTreeGeometryResolver.Resolve(tree.Nodes, 1000, 400);
         Assert.Equal(group[program.DefaultContainerId].WorldMatrix, line.ContainerMatrix);
         Assert.Equal(new(492, 120), line.ContainerMatrix.Map(new(0, 0)));

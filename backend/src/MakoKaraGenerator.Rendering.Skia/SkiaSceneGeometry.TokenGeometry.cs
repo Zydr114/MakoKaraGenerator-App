@@ -85,9 +85,9 @@ public sealed partial class SkiaSceneGeometry
     }
 
     private static Fx.TextProgressPath TokenProgressPath(ShapedLine shaped, int start, int end,
-        LineRenderGeometry line, Fx.GeometrySample basis)
+        LineRenderGeometry line, Fx.GeometrySample basis, AdvanceIndex? advances, ImmutableArray<int> indices)
     {
-        TokenWipeSpan span = ResolveTokenWipeSpan(shaped, start, end);
+        TokenWipeSpan span = ResolveTokenWipeSpan(shaped, start, end, advances, indices);
         return new((float)line.OriginX + span.InkLeft, (float)line.OriginX + span.InkRight,
             (float)line.BaselineY, basis.AdvanceBounds.Center.Y);
     }
@@ -140,6 +140,7 @@ public sealed partial class SkiaSceneGeometry
         })];
         bool validMapping = sample.Frame.TokensMatchLineText && spans.All(static span => span.Length > 0);
         var partitions = validMapping ? layout.Run.Partition(spans) : [];
+        var advances = sample.Caption is not null && validMapping ? new AdvanceIndex(shaped) : null;
         for (int i = 0; i < line.Tokens.Length; i++)
         {
             var token = line.Tokens[i];
@@ -196,7 +197,8 @@ public sealed partial class SkiaSceneGeometry
             result.Add(new() { BranchId = new(sample.Branch.Id), LineId = new(line.Id), WithRuby = new(tokenId, bindingId),
                 BaseOnly = new(tokenId, bindingId), BaseGeometry = basis, FamilyGeometry = family, Ruby = [.. ruby],
                 Clusters = [.. clusters], SweepSegments = LyricSampler.GetSweepSegments(line, token),
-                ProgressPath = validMapping ? TokenProgressPath(shaped, spans[i].Start, spans[i].End, lineGeometry, basis) : null });
+                ProgressPath = validMapping ? TokenProgressPath(shaped, spans[i].Start, spans[i].End,
+                    lineGeometry, basis, advances, advances is null ? default : unitIndices) : null });
         }
         return [.. result];
     }

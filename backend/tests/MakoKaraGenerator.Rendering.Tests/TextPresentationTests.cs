@@ -83,8 +83,21 @@ public sealed class TextPresentationTests
         var projected = Assert.Single(TextPresentationCatalog.For(view).Rows);
         Assert.Equal(["o", "ffi", "c", "e"], projected.Line.Tokens.Select(t => t.Text));
         Assert.Equal(6, Assert.Single(TextPresentationCatalog.For(snapshot).Rows).Line.Tokens.Length);
-        Assert.All(geometry.GetSceneFrame(view, 300_000).TokenGeometries,
-            token => Assert.True(token.BaseGeometry.CanTransformIndependently));
+        var frame = geometry.GetSceneFrame(view, 300_000);
+        var shaped = geometry.GetCaptionLayout(projected).Shaped;
+        var originX = (float)Assert.Single(frame.Lines).Geometry!.OriginX;
+        int start = 0;
+        Assert.Equal(projected.Line.Tokens.Length, frame.TokenGeometries.Length);
+        for (int i = 0; i < frame.TokenGeometries.Length; i++)
+        {
+            var token = frame.TokenGeometries[i];
+            Assert.True(token.BaseGeometry.CanTransformIndependently);
+            int end = start + projected.Line.Tokens[i].Text.Length;
+            var span = SkiaSceneGeometry.ResolveTokenWipeSpan(shaped, start, end);
+            Assert.Equal(originX + span.InkLeft, token.ProgressPath!.StartX);
+            Assert.Equal(originX + span.InkRight, token.ProgressPath.EndX);
+            start = end;
+        }
         Assert.Same(snapshot.Lyrics, view.Lyrics);
     }
 

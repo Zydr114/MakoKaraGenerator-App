@@ -43,8 +43,35 @@ public sealed partial class SkiaSceneGeometry
     /// 统一使用本函数，守住「播放头横坐标 == 逐字换色像素边界」不变量并防止斜体墨迹越界。
     /// </remarks>
     internal static TokenWipeSpan ResolveTokenWipeSpan(ShapedLine shaped, int utf16Start, int utf16End)
+        => ResolveTokenWipeSpan(shaped, utf16Start, utf16End, null, default);
+
+    // 字幕通常每个字素都是一个单元。复用一份行索引，避免为每个字反复执行 XAt 和全行方向扫描。
+    private sealed class AdvanceIndex
     {
-        var (advLeft, advRight) = SweepAdvance(shaped, utf16Start, utf16End);
+        private readonly float[] _positions;
+        public bool Forward { get; } = true;
+
+        public AdvanceIndex(ShapedLine shaped)
+        {
+            _positions = new float[shaped.Text.Length + 1];
+            Array.Fill(_positions, shaped.Width);
+            for (int i = shaped.Elements.Count - 1; i >= 0; i--)
+            {
+                var element = shaped.Elements[i];
+                if (i > 0 && element.X < shaped.Elements[i - 1].X) Forward = false;
+                _positions.AsSpan(element.Utf16Start, element.Utf16Length).Fill(element.X);
+            }
+        }
+
+        public (float, float) Span(ShapedLine shaped, int start, int end) =>
+            start == 0 && end == shaped.Text.Length ? SweepAdvance(shaped, start, end)
+                : (_positions[start], _positions[end]);
+    }
+
+    private static TokenWipeSpan ResolveTokenWipeSpan(ShapedLine shaped, int utf16Start, int utf16End,
+        AdvanceIndex? advances, ImmutableArray<int> indices)
+    {
+        var (advLeft, advRight) = advances?.Span(shaped, utf16Start, utf16End) ?? SweepAdvance(shaped, utf16Start, utf16End);
 
         // 非正向（RTL / 零宽）或缺少绘制单元时回退至原始 Advance 区间。
         if (utf16End <= utf16Start || !(advRight > advLeft) || shaped.DrawUnits.IsDefaultOrEmpty)
@@ -53,20 +80,20 @@ public sealed partial class SkiaSceneGeometry
         }
 
         // 视觉 RTL / 非单调排版行（如希伯来文、阿拉伯文）保守回退至原始 Advance 区间。
-        for (int i = 1; i < shaped.Elements.Count; i++)
-        {
-            if (shaped.Elements[i].X < shaped.Elements[i - 1].X)
-            {
-                return new(advLeft, advRight, advLeft, advRight);
-            }
-        }
+        if (advances is { Forward: false }) return new(advLeft, advRight, advLeft, advRight);
+        if (advances is null)
+            for (int i = 1; i < shaped.Elements.Count; i++)
+                if (shaped.Elements[i].X < shaped.Elements[i - 1].X)
+                    return new(advLeft, advRight, advLeft, advRight);
 
         float rawInkLeft = float.PositiveInfinity;
         float rawInkRight = float.NegativeInfinity;
         bool hasInk = false;
 
-        foreach (ShapedDrawUnit unit in shaped.DrawUnits)
+        int count = indices.IsDefault ? shaped.DrawUnits.Length : indices.Length;
+        for (int i = 0; i < count; i++)
         {
+            var unit = shaped.DrawUnits[indices.IsDefault ? i : indices[i]];
             if (unit.Utf16End <= utf16Start || unit.Utf16Start >= utf16End)
             {
                 continue;

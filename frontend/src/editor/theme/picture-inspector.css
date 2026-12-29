@@ -1,5 +1,6 @@
 /* 范围、几何和本层模板入口在同一滚动区内常驻。窄屏只压缩间距，不压缩输入框的点击区。 */
 .picture-inspector {
+  overflow-anchor: none;
   min-width: 0;
   container: picture-inspector / size;
 }

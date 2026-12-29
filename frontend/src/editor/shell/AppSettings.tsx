@@ -56,9 +56,10 @@ function currentShortcuts() {
     { keys: keys('closeBeat'), action: '切换停顿标记', scope: '歌词编辑' },
     { keys: [['Alt', '←'], ['Alt', '→']], action: '所选文本单元按帧微调', scope: '歌词编辑' },
     { keys: [['Backspace'], ['Delete']], action: '清除选中时间', scope: '歌词编辑' },
-    { keys: [['空格']], action: '播放／暂停', scope: '编排、外观' },
-    { keys: [['←'], ['→'], ['↑'], ['↓']], action: '选择文本单元或行', scope: '外观' },
+    { keys: [['空格']], action: '播放／暂停', scope: '画面、编排、外观' },
+    { keys: [['←'], ['→'], ['↑'], ['↓']], action: '选择文本单元或行', scope: '画面、外观' },
     { keys: [['Delete']], action: '删除所选对象', scope: '编排' },
+    { keys: [['Delete']], action: '删除已聚焦的结构树或画布节点', scope: '画面' },
     { keys: [['方向键'], ['Shift', '方向键']], action: '画布聚焦时，所选容器移动 1 px，加 Shift 移动 10 px', scope: '编排' },
     { keys: [['Esc']], action: '撤回输入、取消拖动、关闭弹层', scope: '全局' },
   ];

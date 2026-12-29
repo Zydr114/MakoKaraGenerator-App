@@ -90,3 +90,14 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* 内置单行试样的文字在 320×180 帧中央，宽约 30～62 px。只放大快捷卡片，展开时保留完整试样。 */
+.picture-template-quick .tthumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2.3;
+}
+.picture-template-quick .template-card[data-template-id^="builtin:"] .template-thumb img {
+  transform: scale(4);
+}
+.picture-template-quick .template-card .nm { justify-content: center; }

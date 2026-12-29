@@ -13,7 +13,7 @@ import { Timeline, type TimelineTrack } from '../timeline/Timeline';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
 import { isEditing } from '../ui/is-editing';
-import { type AppearanceStore } from './appearance-store';
+import type { AppearanceStore } from './appearance-store';
 import { useAppearancePanels, type AppearancePageProps } from './AppearancePanels';
 
 /**

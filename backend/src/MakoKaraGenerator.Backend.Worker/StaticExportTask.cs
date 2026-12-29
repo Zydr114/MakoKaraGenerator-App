@@ -47,6 +47,7 @@ internal static class StaticExportTask
             var supported = await ProbeCapabilitiesAsync(metadata, token).ConfigureAwait(false);
             return Result(WorkerExportContract.CapabilitiesResultKind, WorkerExportContract.EncodeJson(supported, 4096), 0);
         }
+        var outputProfile = ExportProfile.Get(metadata.Format);
         bool compressedAudio = metadata.ExecutionProfile == WorkerExportContract.CompressedExecutionProfile;
         var prepared = WorkerScriptInputs.Read(inputSnapshot, token); inputSnapshot = prepared.Source;
         using ProjectRuntimeInput runtimeInput = await ProjectRuntimeInput.OpenAsync(inputSnapshot, token, prepared.Compiler).ConfigureAwait(false);
@@ -90,10 +91,8 @@ internal static class StaticExportTask
                     throw Fail("WorkerExportAudioUnsupported");
                 sourceAudioDuration = actual.DurationUs;
             }
-            bool alphaFormat = metadata.Format == "transparentProRes4444";
-            string targetAudioCodec = alphaFormat ? "pcm_s16le" : "aac";
-            canCopyAudio = actual is not null
-                && string.Equals(actual.CodecName, targetAudioCodec, StringComparison.Ordinal)
+            canCopyAudio = actual is not null && metadata.EncodingOptions?.AudioBitrateKbps is null
+                && string.Equals(actual.CodecName, outputProfile.AudioCodec, StringComparison.Ordinal)
                 && sourceAudioDuration is { } dur && Math.Abs(dur - plan.VideoDurationUs) <= 50_000;
             project = project with { AudioPath = audio.Path, AudioMedia = project.AudioMedia ?? new(audio.Sha256, audio.Size, "audio.wav") };
         }
@@ -111,7 +110,7 @@ internal static class StaticExportTask
         };
         BackendFallbackDiagnosticCollector fallback = new();
         ExportRuntimeDiagnosticCollector runtimeDiagnostics = new();
-        var strict = new StrictFactory(factory, metadata, snapshot, fallback, runtimeDiagnostics);
+        var strict = new StrictFactory(factory, outputProfile, snapshot, fallback, runtimeDiagnostics);
         var probe = new StrictProbe(new FfmpegMediaProbe(metadata.FfprobePath), metadata, plan, snapshot.Composition, decodedAudio);
         var encoder = new StrictEncoder(new FfmpegMediaEncoder(metadata.FfmpegPath), metadata, plan, effectiveMaxMediaBytes);
         var channelOptions = new BoundedChannelOptions(1)
@@ -127,12 +126,14 @@ internal static class StaticExportTask
         {
             ExportReport original = await new VideoExporter(new NoFallbackPipeline(), probe, encoder, strict).ExportAsync(project,
                 new() { OutputPath = metadata.CandidatePath!, IncludeAudio = metadata.IncludeAudio, Overwrite = false,
-                    Format = metadata.Format == "opaqueMp4" ? ExportVideoFormat.OpaqueMp4 : ExportVideoFormat.TransparentProRes4444,
+                    Format = ExportVideoFormatExtensions.FromId(metadata.Format),
                     VideoEncoder = ParseVideoEncoder(metadata.VideoEncoder),
+                    EncodingOptions = metadata.EncodingOptions is { } settings ? new ExportEncodingOptions(
+                        settings.QualityValue, settings.SpeedPreset, settings.VideoBitrateKbps, settings.AudioBitrateKbps) : null,
                     OnPreviewSample = EnqueuePreview,
                     Quality = Quality(metadata.Quality), RenderQuality = RenderQuality.Final, Timeout = metadata.ResourcePolicy?.OperationTimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : Timeout.InfiniteTimeSpan,
                     AudioEncodingPlanOverride = canCopyAudio
-                        ? new AudioEncodingPlan(true, metadata.Format == "transparentProRes4444" ? "pcm_s16le" : "aac", "音频编码与时长已匹配容器，直接流复制。")
+                        ? new AudioEncodingPlan(true, outputProfile.AudioCodec, "音频编码与时长已匹配容器，直接流复制。")
                         : compressedAudio ? CompressedAudioEncodingPlan(metadata.Format) : null,
                     NormalizeAudioDuration = metadata.IncludeAudio && !canCopyAudio, FallbackWarnings = false },
                 new InlineProgress(value => progressChannel.Writer.TryWrite(new(WorkerExportContract.ProgressKind,
@@ -354,9 +355,10 @@ internal static class StaticExportTask
     };
 
     internal static AudioEncodingPlan CompressedAudioEncodingPlan(string format)
-        => format == "transparentProRes4444"
-            ? new(false, "pcm_s16le", "固定压缩音频重编码为 pcm_s16le。")
-            : new(false, AudioEncodingPlan.FallbackCodecName, "固定压缩音频重编码为 aac。");
+    {
+        string codec = ExportProfile.Get(format).AudioCodec;
+        return new(false, codec, $"固定压缩音频重编码为 {codec}。");
+    }
 
     internal static CompositionFramePlan ValidatePlan(ProjectSnapshot snapshot, string format, WorkerExportResourcePolicy? policy = null)
     {
@@ -572,18 +574,21 @@ internal static class StaticExportTask
         public async Task<MediaFileInfo?> ProbeFileAsync(string filePath, CancellationToken cancellationToken = default)
         {
             bool fullDecode = WorkerExportContract.NormalizeVerificationMode(metadata.VerificationMode) == WorkerExportContract.FullDecodeVerificationMode;
-            var value = fullDecode
-                ? await inner.ProbeFileAsync(filePath, countFrames: true, "mov", cancellationToken).ConfigureAwait(false)
-                : await inner.ProbeFilePacketsAsync(filePath, "mov", cancellationToken).ConfigureAwait(false);
+            var profile = ExportProfile.Get(metadata.Format);
+            MediaFileInfo? value;
+            try
+            {
+                value = await inner.ProbeExportAsync(filePath, metadata.FfmpegPath, profile, fullDecode, cancellationToken).ConfigureAwait(false);
+            }
+            catch (IOException error) { throw Fail("WorkerExportMediaVerificationFailed", error); }
             var video = value?.Video; var audio = value?.Audio;
-            bool alpha = metadata.Format == "transparentProRes4444";
             long? observedCount = fullDecode ? video?.DecodedFrameCount : video?.PacketCount;
-            if (video is null || observedCount != plan.TotalFrames || video.HasAlpha != alpha
-                || video.CodecName != (alpha ? "prores" : "h264") || video.Width != composition.CanvasWidth || video.Height != composition.CanvasHeight
+            if (video is null || observedCount != plan.TotalFrames || video.HasAlpha != profile.HasAlpha || !profile.MatchesPixelFormat(video.PixelFormat)
+                || video.CodecName != profile.VideoCodec || video.Width != composition.CanvasWidth || video.Height != composition.CanvasHeight
                 || video.FrameRateNumerator < 1 || video.FrameRateDenominator < 1
                 || (long)video.FrameRateNumerator * composition.FrameRate.Denominator != (long)composition.FrameRate.Numerator * video.FrameRateDenominator
                 || Math.Abs((video.DurationUs > 0 ? video.DurationUs : value!.DurationUs) - plan.VideoDurationUs) > 200_000
-                || metadata.IncludeAudio && (audio is null || audio.CodecName != (alpha ? "pcm_s16le" : "aac")
+                || metadata.IncludeAudio && (audio is null || audio.CodecName != profile.AudioCodec
                     || audio.DurationUs <= 0 || Math.Abs(audio.DurationUs - plan.VideoDurationUs) > 50_000)
                 || !metadata.IncludeAudio && audio is not null) throw Fail("WorkerExportMediaVerificationFailed");
             Produced = value; return value;
@@ -629,7 +634,7 @@ internal static class StaticExportTask
         }
     }
 
-    private sealed class StrictFactory(IRenderFrameSessionFactory inner, WorkerExportMetadata metadata,
+    private sealed class StrictFactory(IRenderFrameSessionFactory inner, ExportProfile profile,
         ProjectSnapshot runtime, BackendFallbackDiagnosticCollector fallback,
         ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IParallelRenderFrameSessionFactory
     {
@@ -654,7 +659,7 @@ internal static class StaticExportTask
                 var session = maxConcurrency > 1 && inner is IParallelRenderFrameSessionFactory parallel
                     ? await parallel.CreateParallelAsync(snapshot, maxConcurrency, cancellationToken).ConfigureAwait(false)
                     : await inner.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
-                return new Session(session, metadata, exporter, snapshot, fallback, runtimeDiagnostics);
+                return new Session(session, profile, exporter, snapshot, fallback, runtimeDiagnostics);
             }
             catch (Exception failure) when (failure is not OperationCanceledException and not RenderSessionFailureException)
             {
@@ -664,7 +669,7 @@ internal static class StaticExportTask
                 { SourceMaterialFailure = source };
             }
         }
-        private sealed class Session(IRenderFrameSession inner, WorkerExportMetadata metadata,
+        private sealed class Session(IRenderFrameSession inner, ExportProfile profile,
             ProjectSnapshot exporter, ProjectSnapshot fixedInput, BackendFallbackDiagnosticCollector fallback,
             ExportRuntimeDiagnosticCollector runtimeDiagnostics)
             : IConcurrentRenderFrameSession, IRenderSessionDiagnostics, IFastPixelFormatSupport, IGpuZeroCopyExportRenderSession
@@ -677,7 +682,7 @@ internal static class StaticExportTask
             public bool SupportsNv12Output => (inner as IFastPixelFormatSupport)?.SupportsNv12Output ?? false;
             public bool SupportsStraightBgraOutput => (inner as IFastPixelFormatSupport)?.SupportsStraightBgraOutput ?? false;
             public bool SupportsGpuZeroCopyExport =>
-                metadata.Format != "transparentProRes4444"
+                profile.SupportsZeroCopy
                 && (inner as IGpuZeroCopyExportRenderSession)?.SupportsGpuZeroCopyExport == true;
 
             public async ValueTask<IGpuZeroCopyExportChannel?> TryOpenGpuZeroCopyExportAsync(
@@ -687,7 +692,7 @@ internal static class StaticExportTask
                 if (!SupportsGpuZeroCopyExport || inner is not IGpuZeroCopyExportRenderSession zeroCopy)
                     return null;
                 IGpuZeroCopyExportChannel? channel = await zeroCopy.TryOpenGpuZeroCopyExportAsync(config, cancellationToken).ConfigureAwait(false);
-                return channel is null ? null : new StrictGpuZeroCopyChannel(channel, metadata, exporter, fixedInput, fallback, runtimeDiagnostics);
+                return channel is null ? null : new StrictGpuZeroCopyChannel(channel, profile, exporter, fixedInput, fallback, runtimeDiagnostics);
             }
 
             public async ValueTask<RenderFrame> RenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
@@ -725,7 +730,7 @@ internal static class StaticExportTask
                     if (frame.DiagnosticSnapshot.HasError) throw new RenderSessionFailureException("WorkerRuntimeDiagnosticError", "实际Error禁止导出。", frame.DiagnosticSnapshot);
                     // 非 Error 诊断（Info/Warning，如逐帧编排提示）跨帧去重并封顶，不因长视频帧数超过 512 而中断导出。
                     runtimeDiagnostics.Add(frame.DiagnosticSnapshot);
-                    bool transparent = metadata.Format == "transparentProRes4444";
+                    bool transparent = profile.HasAlpha;
                     bool allowedFormat = transparent
                         ? request.OutputFormat is PixelFormat.Bgra8888Premultiplied or PixelFormat.Bgra8888Straight
                         : request.OutputFormat is PixelFormat.Bgra8888Premultiplied or PixelFormat.Nv12;
@@ -756,7 +761,7 @@ internal static class StaticExportTask
 
             private sealed class StrictGpuZeroCopyChannel(
                 IGpuZeroCopyExportChannel innerChannel,
-                WorkerExportMetadata metadata,
+                ExportProfile profile,
                 ProjectSnapshot exporter,
                 ProjectSnapshot fixedInput,
                 BackendFallbackDiagnosticCollector fallback,
@@ -804,7 +809,7 @@ internal static class StaticExportTask
                             throw new RenderSessionFailureException("WorkerRuntimeDiagnosticError", "实际Error禁止导出。", result.DiagnosticSnapshot);
                         runtimeDiagnostics.Add(result.DiagnosticSnapshot);
                         if (result.TimeUs != request.TimeUs || request.Quality != RenderQuality.Final
-                            || request.TransparentBackground || metadata.Format == "transparentProRes4444")
+                            || request.TransparentBackground || !profile.SupportsZeroCopy)
                             throw Fail("WorkerExportFrameMismatch");
                         fallback.Add(result.ImageEffectDiagnostics, result.MaterialDiagnostics);
                         return result;
@@ -830,19 +835,21 @@ internal static class StaticExportTask
         {
             string encoders = await ToolAsync(metadata.FfmpegPath, ["-hide_banner", "-encoders"], token).ConfigureAwait(false);
             StaticAudioAnalysisTask.RequireTools(await ToolAsync(metadata.FfmpegPath, ["-hide_banner", "-demuxers"], token).ConfigureAwait(false), ["wav", "mp3", "flac", "aac", "mov", "ogg"]);
-            StaticAudioAnalysisTask.RequireTools(await ToolAsync(metadata.FfmpegPath, ["-hide_banner", "-decoders"], token).ConfigureAwait(false), ["pcm_s16le", "mp3", "flac", "aac", "vorbis", "opus"], decoders: true);
-            StaticAudioAnalysisTask.RequireTools(await ToolAsync(metadata.FfprobePath, ["-hide_banner", "-demuxers"], token).ConfigureAwait(false), ["wav", "mp3", "flac", "aac", "mov", "ogg"]);
-            bool pcm = encoders.Contains("pcm_s16le", StringComparison.Ordinal);
-            bool libx264 = encoders.Contains("libx264", StringComparison.Ordinal);
-            var working = await HardwareEncoderProbe.ProbeWorkingAsync(metadata.FfmpegPath, encoders, token).ConfigureAwait(false);
-            return new(true, pcm && libx264 && encoders.Contains(" aac ", StringComparison.Ordinal),
-                pcm && encoders.Contains("prores_ks", StringComparison.Ordinal), EngineIdentity: StaticProjectSnapshotCodec.EngineIdentity,
+            string decoders = await ToolAsync(metadata.FfmpegPath, ["-hide_banner", "-decoders"], token).ConfigureAwait(false);
+            StaticAudioAnalysisTask.RequireTools(decoders, ["pcm_s16le", "mp3", "flac", "aac", "vorbis", "opus"], decoders: true);
+            string demuxers = await ToolAsync(metadata.FfprobePath, ["-hide_banner", "-demuxers"], token).ConfigureAwait(false);
+            StaticAudioAnalysisTask.RequireTools(demuxers, ["wav", "mp3", "flac", "aac", "mov", "ogg"]);
+            string muxers = await ToolAsync(metadata.FfmpegPath, ["-hide_banner", "-muxers"], token).ConfigureAwait(false);
+            var formats = await ExportFormatProbe.ProbeAsync(metadata.FfmpegPath, encoders, decoders, muxers, demuxers, token).ConfigureAwait(false);
+            var h264 = formats.FirstOrDefault(item => item.Format == "opaqueMp4");
+            return new(true, h264 is not null, formats.Any(item => item.Format == "transparentProRes4444"),
+                EngineIdentity: StaticProjectSnapshotCodec.EngineIdentity,
                 SourceProfiles: [BackendSnapshotProfiles.StaticLyricsScene, BackendSnapshotProfiles.StaticLyricsSceneAnalysis, BackendSnapshotProfiles.StaticLyricsScenePresets,
                     BackendSnapshotProfiles.PackageLyricsScene, BackendSnapshotProfiles.PackageLyricsScenePresets, ProjectRuntimeInputCodec.Profile],
                 AudioProfiles: [BackendAudioInputProfiles.Pcm16Wave, BackendAudioInputProfiles.Mp3, BackendAudioInputProfiles.Flac,
                     BackendAudioInputProfiles.Aac, BackendAudioInputProfiles.Mov, BackendAudioInputProfiles.Ogg],
                 ExecutionProfiles: [WorkerExportContract.ExecutionProfile, WorkerExportContract.CompressedExecutionProfile],
-                VideoEncoders: working.Count == 0 && libx264 ? ["software"] : [.. working.Select(encoder => encoder.ToString().ToLowerInvariant())]);
+                VideoEncoders: h264?.VideoEncoders ?? [], FormatCapabilities: formats);
         }
         catch (Exception failure) when (failure is IOException or System.ComponentModel.Win32Exception)
         { return new(true, false, false, "WorkerExportToolUnavailable", StaticProjectSnapshotCodec.EngineIdentity,

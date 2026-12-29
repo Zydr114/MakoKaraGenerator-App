@@ -206,6 +206,7 @@ function AppearanceSettings() {
   const theme = themeStore();
   const state = useObservable(theme.state$);
   const { skin, seed, seeds, dark, vivid } = state;
+  const [previewSeed, setPreviewSeed] = useState<string>();
   const previews = useMemo(() => SKIN_IDS.map(id => ({
     id,
     name: SKINS[id].name,
@@ -268,7 +269,9 @@ function AppearanceSettings() {
             value={seed}
             outputFormat="hex"
             className={cls('sw', 'custom', !preset && 'on')}
-            identity={skin} onCommit={(value) => theme.set({ seed: value })}
+            identity={skin}
+            onChange={value => { setPreviewSeed(value?.toUpperCase()); theme.preview(value); }}
+            onCommit={value => theme.set({ seed: value })}
           >
             <span className="swatch-dot" style={dots.get(seed)} />
             <Icon name="colorize" />
@@ -281,6 +284,7 @@ function AppearanceSettings() {
           labelPlacement="side"
           size="sm"
           className="seedline"
+          previewText={previewSeed}
           value={seed}
           validate={(text) => (normalizeSeed(text) ? undefined : '格式是 #RRGGBB')}
           onCommit={(text) => theme.set({ seed: text })}

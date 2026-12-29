@@ -61,6 +61,9 @@ type ThemeRoot = { style: Pick<CSSStyleDeclaration, 'setProperty'>; dataset: DOM
 
 export class ThemeStore {
   readonly state$: ObservableValue<ThemeState>;
+  private frame: number | undefined;
+  private pending: string | undefined;
+  private displayed: string | undefined;
   private cache: { key: string; light: string; dark: string } | undefined;
 
   constructor(
@@ -83,7 +86,39 @@ export class ThemeStore {
     return this.state$.get();
   }
 
+  /** 瞬时主题只影响根节点。偏好、订阅者与首帧两套配色保持权威值。 */
+  preview(seed: string | undefined) {
+    const next = seed && normalizeSeed(seed);
+    if (!next) {
+      this.endPreview();
+      return;
+    }
+    if (this.pending === next) return;
+    this.pending = next;
+    if (this.frame !== undefined) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = undefined;
+      if (this.pending && this.pending !== (this.displayed ?? this.state.seed)) this.paintPreview(this.pending);
+    });
+  }
+
+  private paintPreview(seed: string) {
+    const { skin, dark, vivid } = this.state;
+    this.displayed = seed;
+    this.paint(schemeCss(SKINS[skin].palette.buildScheme({ seed, dark, vivid })));
+  }
+
+  private endPreview() {
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+    this.frame = this.pending = undefined;
+    if (this.displayed !== undefined) {
+      this.displayed = undefined;
+      this.apply();
+    }
+  }
+
   set(patch: Partial<Pick<ThemeState, 'mode' | 'skin' | 'seed' | 'vivid'>>): void {
+    this.endPreview();
     const current = this.state;
     const skin = patch.skin ?? current.skin;
     const seed = patch.seed && normalizeSeed(patch.seed);
@@ -110,6 +145,7 @@ export class ThemeStore {
   }
 
   dispose(): void {
+    this.endPreview();
     this.query?.removeEventListener('change', this.onSystemChange);
   }
 
@@ -117,7 +153,8 @@ export class ThemeStore {
     const dark = this.resolveDark(this.state.mode);
     if (dark === this.state.dark) return;
     this.state$.set({ ...this.state, dark });
-    this.apply();
+    if (this.displayed) this.paintPreview(this.displayed);
+    else this.apply();
   };
 
   private resolveDark(mode: ThemeMode): boolean {
@@ -136,7 +173,12 @@ export class ThemeStore {
         // 存不下只影响首帧，忽略。
       }
     }
-    for (const declaration of this.cache[dark ? 'dark' : 'light'].split(';')) {
+    this.paint(this.cache[dark ? 'dark' : 'light']);
+  }
+
+  private paint(css: string) {
+    const { skin, dark } = this.state;
+    for (const declaration of css.split(';')) {
       const colon = declaration.indexOf(':');
       if (colon > 0) this.root.style.setProperty(declaration.slice(0, colon), declaration.slice(colon + 1));
     }

@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
 import { COLOR_ROLES, normalizeSeed, schemeCss } from '../../src/editor/theme/colors';
 import { schemeSwatches, skinPreview } from '../../src/editor/theme/scheme';
@@ -364,4 +364,52 @@ describe('主题偏好', () => {
     expect(root.vars.get('--code-keyword')).toMatch(HEX_COLOR);
     store.dispose();
   });
+});
+
+it('coalesces seed previews and writes each storage key only once on apply', () => {
+  const storage = memoryStorage();
+  const query = fakeQuery(false);
+  const root = fakeRoot();
+  const store = new ThemeStore(storage, query, root);
+  const original = root.vars.get('--primary');
+  const writes = vi.spyOn(storage, 'setItem');
+  const builds = vi.spyOn(palette, 'buildScheme');
+  vi.useFakeTimers();
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => setTimeout(run, 16));
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+  try {
+    for (let i = 0; i < 100; i++) store.preview('#ff00' + i.toString(16).padStart(2, '0'));
+    expect(builds).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(16);
+    expect(builds).toHaveBeenCalledExactlyOnceWith({ seed: '#FF0063', dark: false, vivid: false });
+    store.preview('#ff0063');
+    vi.advanceTimersByTime(16);
+    expect(builds).toHaveBeenCalledTimes(1);
+    expect(root.vars.get('--primary')).not.toBe(original);
+    query.change(true);
+    expect(builds).toHaveBeenLastCalledWith({ seed: '#FF0063', dark: true, vivid: false });
+    query.change(false);
+    store.preview('#ffff00');
+    store.preview(undefined);
+    vi.advanceTimersByTime(16);
+    expect(root.vars.get('--primary')).toBe(original);
+    store.set({ seed: store.state.seed });
+    expect(writes).not.toHaveBeenCalled();
+    store.preview('#123456');
+    vi.advanceTimersByTime(16);
+    expect(writes).not.toHaveBeenCalled();
+    store.set({ seed: '#123456' });
+    expect(writes.mock.calls.map(([key]) => key)).toEqual([THEME_STORAGE_KEY, THEME_CACHE_KEY]);
+    expect(new ThemeStore(storage, query, fakeRoot()).state.seed).toBe('#123456');
+    store.preview('#ff9900');
+    store.set({ skin: 'synth' });
+    const primary = root.vars.get('--primary');
+    vi.advanceTimersByTime(16);
+    expect(root.vars.get('--primary')).toBe(primary);
+  } finally {
+    store.dispose();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
 });

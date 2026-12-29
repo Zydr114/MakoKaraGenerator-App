@@ -801,3 +801,8 @@
     animation-duration: var(--dur-progress-reduced);
   }
 }
+
+.sw.custom.color-picker-trigger[aria-expanded=true] .swatch-dot {
+  display: block;
+  background: var(--picker-color);
+}

@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Media;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.Json;
@@ -85,7 +86,7 @@ public static class WorkerExportContract
         if (metadata is null || metadata.Quality is not ("draft" or "standard" or "high") || !BackendSnapshotProfiles.IsExportSupported(metadata.CodecProfile)
             || !IsValidVideoEncoder(metadata.VideoEncoder)
             || !IsValidVerificationMode(metadata.VerificationMode)
-            || !PathValue(metadata.FfmpegPath) || !PathValue(metadata.FfprobePath) || metadata.Format is not ("opaqueMp4" or "transparentProRes4444")
+            || !PathValue(metadata.FfmpegPath) || !PathValue(metadata.FfprobePath) || !ExportProfile.TryGet(metadata.Format, out _)
             || capabilities && (metadata.CandidatePath is not null || metadata.Audio is not null || metadata.IncludeAudio || metadata.ExecutionProfile != ExecutionProfile)
             || !capabilities && (!PathValue(metadata.CandidatePath) || metadata.IncludeAudio != (metadata.Audio is not null))
             || !BackendAudioInputProfiles.TryResolveExportAudioProfile(metadata.Audio?.AudioProfile, out string audioProfile)
@@ -145,7 +146,7 @@ public static class WorkerExportContract
     }
     public static void ValidateReport(ExportReportDto report, WorkerExportReportExpectation expected)
     {
-        if (expected is null || expected.Quality is not ("draft" or "standard" or "high")) throw Invalid("导出报告缺少固定计划或质量无效。");
+        if (expected is null || !ExportProfile.TryGet(expected.Format, out var profile) || expected.Quality is not ("draft" or "standard" or "high")) throw Invalid("导出报告缺少固定计划或质量无效。");
         ValidateAudioMatrixReport(report, expected);
         if (!BackendAudioInputProfiles.TryResolveExportAudioProfile(expected.AudioProfile, out string audioProfile)
             || !expected.IncludeAudio && audioProfile != BackendAudioInputProfiles.Pcm16Wave)
@@ -191,10 +192,9 @@ public static class WorkerExportContract
                 || report.VerifiedPackets != expected.TotalFrames)
                 throw Invalid("导出报告快速容器验证字段或严格标记语义无效。");
         }
-        bool alpha = expected.Format == "transparentProRes4444";
-        if (report.HasAlpha != alpha || report.VideoCodec != (alpha ? "prores" : "h264")
-            || (alpha ? !report.PixelFormat.StartsWith("yuva444", StringComparison.Ordinal) : report.PixelFormat != "yuv420p")
-            || expected.IncludeAudio && (report.AudioCodec != (alpha ? "pcm_s16le" : "aac")
+        if (report.HasAlpha != profile.HasAlpha || report.VideoCodec != profile.VideoCodec
+            || !profile.MatchesPixelFormat(report.PixelFormat)
+            || expected.IncludeAudio && (report.AudioCodec != profile.AudioCodec
                 || !Number(report.AudioDurationUs, out long audio)
                 || expected.ResourcePolicy?.MaxCompressedAudioDurationUs is { } compressedLimit
                     && expected.AudioProfile is not null && expected.AudioProfile != BackendAudioInputProfiles.Pcm16Wave && audio > compressedLimit)
@@ -253,7 +253,7 @@ public static class WorkerExportContract
                 || string.IsNullOrWhiteSpace(track.Title) || !double.IsFinite(track.MixGain) || track.MixGain is <= 0 or > 1)
                 throw Invalid("音轨配方或削波保护增益无效。");
         }
-        string extension = expected.Format == "opaqueMp4" ? ".mp4" : ".mov";
+        string extension = ExportProfile.Get(expected.Format).Extension;
         if (matrix.Files.Any(file => file is null || string.IsNullOrEmpty(file.FileName)
                 || file.FileName.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '+'))
                 || !file.FileName.EndsWith(extension, StringComparison.Ordinal)
@@ -278,7 +278,7 @@ public static class WorkerExportContract
             || width > policy?.MaxCanvasWidth || height > policy?.MaxCanvasHeight
             || (long)width * height * 4 > policy?.MaxRawFrameBytes
             || numerator > (long?)policy?.MaxFrameRate * denominator || frames > policy?.MaxFrames || videoDuration > policy?.MaxDurationUs
-            || format is not ("opaqueMp4" or "transparentProRes4444") || format == "opaqueMp4" && (width % 2 != 0 || height % 2 != 0))
+            || !ExportProfile.TryGet(format, out var profile) || !profile.SupportsDimensions(width, height))
             throw new WorkerProtocolException("派生正式导出计划超过静态能力。", "WorkerExportInputRejected");
     }
     public static byte[] EncodeJson<T>(T value, int maximumBytes)

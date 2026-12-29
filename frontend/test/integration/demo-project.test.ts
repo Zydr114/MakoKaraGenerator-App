@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore } from '../../src/client';
-import { openDemoProject, type DemoKind } from '../../src/editor/home/demo-project';
+import { DEMOS } from '../../src/editor/home/demo-options';
+import { openDemoProject } from '../../src/editor/home/demo-project';
 import { closeProject } from '../../src/editor/session/project-files';
 import { micros } from '../../src/protocol';
 import { startTestBackend, type TestBackend } from '../support/backend';
@@ -18,7 +19,7 @@ afterAll(async () => {
   await backend?.stop();
 });
 
-it.each<DemoKind>(['classic', 'neon', 'credits'])('首页示例 %s 使用真实逐字时间、可编辑场景和独立会话', async kind => {
+it.each(DEMOS.map(item => item.value))('首页示例 %s 使用真实逐字时间、可编辑场景和独立会话', async kind => {
   const session = await openDemoProject(client, kind, () => undefined);
   const { projectSessionId: id, latestRevision: revision } = session;
   try {

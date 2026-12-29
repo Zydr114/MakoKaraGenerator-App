@@ -5,8 +5,7 @@ import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, gradientFrom } from '../model/template
 import { EditorSession } from '../session/editor-session';
 import { closeProject, createProject, type ProgressReporter } from '../session/project-files';
 import { createBlock, createRow, fieldSpan, textSpan } from '../text-blocks/draft';
-
-export type DemoKind = 'classic' | 'neon' | 'credits';
+import { DEMOS, type DemoKind } from './demo-options';
 
 const LINES = ['汽笛轻轻响起', '海面揉碎晨星', '灯塔眨着眼睛', '小船驶入黎明'];
 const HEIGHT = 1080;
@@ -119,7 +118,7 @@ function credits(stackId: string): ProjectEditCommand[] {
 export async function openDemoProject(client: MakoClient, kind: DemoKind, report: ProgressReporter): Promise<EditorSession> {
   const { audio, composition, file, introMs } = demoInput(kind);
   const { assetId } = await client.assets.upload(file, { fileName: file.name });
-  const label = { classic: '经典双行', neon: '动感歌词', credits: '字幕包装' }[kind];
+  const { label } = DEMOS.find(item => item.value === kind)!;
   const { projectSessionId: id, projectRevision } = await createProject(client, {
     name: '灯塔 · ' + label, audio, composition, lyrics: { file, assetId, importerId: 'ttml' }, splitRule: 0,
   }, report);

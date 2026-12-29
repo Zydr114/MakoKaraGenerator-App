@@ -13,6 +13,7 @@ import { TextField } from '../ui/fields';
 import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Menu, MenuItem, MenuTrigger } from '../ui/Menu';
+import { DemoProjectDialog } from './DemoProjectDialog';
 import { LinePractice } from './LinePractice';
 import { NewProjectDialog } from './NewProjectDialog';
 import { ProjectCompatibilityDialog, type ProjectCompatibilityInfo } from './ProjectCompatibilityDialog';
@@ -33,7 +34,7 @@ export function Home(props: {
   ready: boolean;
   current: EditorSession | null;
   notice?: string | null;
-  onEnter: (session: EditorSession) => void;
+  onEnter: (session: EditorSession, page?: 'orchestration' | 'appearance') => void;
   onResume: () => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -42,7 +43,7 @@ export function Home(props: {
   const openSessions = sessions ?? [];
   const [recentData, setRecentData] = useState<RecentProjectsResponse | null>();
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [dialog, setDialog] = useState<'new' | 'recover' | 'upgrade' | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'recover' | 'upgrade' | 'demo' | null>(null);
   const upgrade = useUpgradeNotice();
   const [compatibility, setCompatibility] = useState<ProjectCompatibilityInfo | null>(null);
   const [practicing, setPracticing] = useState(false);
@@ -446,8 +447,14 @@ export function Home(props: {
             note="在左边单击工程查看详情，双击直接打开。"
           />
         )}
+        {!practicing && (
+          <div className="detail-actions home-demo">
+            <Button className="grow" icon="library_books" isDisabled={disabled} onPress={() => setDialog('demo')}>示例工程…</Button>
+          </div>
+        )}
       </aside>
 
+      {dialog === 'demo' && <DemoProjectDialog ready={props.ready} onClose={() => setDialog(null)} onEnter={props.onEnter} />}
       <NewProjectDialog open={dialog === 'new'} onClose={() => setDialog(null)} onCreated={enterFromDialog} />
       <RecoveryDialog open={dialog === 'recover'} onClose={() => setDialog(null)} onRecovered={enterFromDialog} />
       <ProjectCompatibilityDialog info={compatibility} onClose={() => setCompatibility(null)} onUpgrade={() => {

@@ -202,14 +202,14 @@ export function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [session]);
 
-  const enter = useCallback((next: EditorSession) => {
+  const enter = useCallback((next: EditorSession, start: EditPage = 'lyrics') => {
     setHomeMessage(null);
     setSession((current) => {
       if (current && current !== next) current.dispose();
       return next;
     });
-    setPage('lyrics');
-    setEditPage('lyrics');
+    setPage(start);
+    setEditPage(start);
     setLibraryReturn(null);
     setReturnTrial(null);
   }, []);

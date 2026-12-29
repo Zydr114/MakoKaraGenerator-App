@@ -909,7 +909,8 @@ function Inspector(props: {
         onRetry={props.onRetryApplications}
       />
       {(!picture || props.copy) && <div className="template-actions">
-        {!picture && <Button variant={direct.length ? 'tonal' : 'ghost'} size="sm" icon={direct.length > 0 ? 'swap_horiz' : 'style'} isDisabled={busy} onPress={props.onPick}>
+        {!picture && <Button className="template-pick" variant="filled" size={direct.length ? 'md' : 'lg'}
+          icon={direct.length ? 'swap_horiz' : 'style'} aria-haspopup="dialog" isDisabled={busy} onPress={props.onPick}>
           {direct.length > 0 ? '换模板…' : '选择模板…'}
         </Button>}
         {props.copy && (

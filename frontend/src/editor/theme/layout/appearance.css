@@ -550,11 +550,11 @@ button.source-row {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 2px 16px 10px;
+  padding: 10px 12px 12px;
 }
 .appearance-insp .template-grp.assigned {
-  margin: 0 12px 10px;
-  padding: 10px 12px;
+  margin: 10px 12px 12px;
+  padding: 10px;
 }
 .template-actions {
   display: flex;
@@ -562,8 +562,25 @@ button.source-row {
   align-items: center;
   gap: 6px;
 }
-.appearance-insp .template-grp:not(.assigned) .template-actions {
-  margin-left: -6px;
+.template-actions .template-pick {
+  flex: 1 0 auto;
+}
+.appearance-inspector .acard-top {
+  flex-wrap: wrap;
+}
+.appearance-inspector .ainfo {
+  flex-basis: 7em;
+}
+.appearance-inspector .acard-controls {
+  margin-inline-start: auto;
+}
+.appearance-inspector .acard-ic {
+  width: 22px;
+  height: 22px;
+}
+.appearance-inspector .application-name {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .appearance-tabs {
@@ -939,7 +956,7 @@ button.source-row {
 .as-path .btn:last-child:not(:first-child) { margin-inline-start: auto; }
 @media (min-width: 1280px) and (max-height: 810px) {
   .appearance-insp .appearance-scope { gap: 2px; padding-block: 4px; }
-  .appearance-insp .template-grp:not(.assigned) { padding-block: 2px 4px; }
+  .appearance-inspector .template-grp:not(.assigned) { padding-block: 6px 8px; }
   .appearance-tabs > .tab-list.line .tab { height: 34px; }
   .appearance-insp .basic-category-heading { min-height: 28px; padding-block: 4px; }
   .appearance-insp .basic-heading { min-height: 34px; padding-block: 4px; }

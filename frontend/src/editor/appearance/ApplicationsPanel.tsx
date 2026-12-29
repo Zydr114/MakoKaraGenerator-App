@@ -185,7 +185,8 @@ function MultiSummary(props: { targets: number; applications: readonly PresetApp
   return (
     <div className="application-summary">
       <p>
-        {props.targets} 个目标上有 {applications.length} 个直接分配：{counts.map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join('、')}
+        {props.targets} 个目标上有 {applications.length} 个直接分配：
+        <span className="application-name">{counts.map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join('、')}</span>
       </p>
       <Button variant="text" size="sm" icon="delete" isDisabled={props.busy} onPress={() => props.actions.remove(applications, `${applications.length} 个分配`)}>
         全部移除

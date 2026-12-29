@@ -330,6 +330,16 @@ button.source-row:focus-visible {
   border-radius: var(--radius-row);
   background: var(--surface-low);
 }
+.appearance-inspector .template-grp.assigned {
+  border: 1px solid color-mix(in srgb, var(--primary) 55%, var(--line));
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface-low));
+  border-radius: var(--radius-panel);
+}
+.appearance-inspector .application-name {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  color: var(--primary);
+}
 .appearance-tabs > .tab-list.line {
   border-bottom: 1px solid var(--line);
 }

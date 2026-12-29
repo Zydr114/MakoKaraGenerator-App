@@ -97,7 +97,7 @@ describe('联动外观面板', () => {
     for (const nodeId of ['corner', 'title']) {
       await act(async () => get('[data-target-key="node:' + nodeId + '"]').click());
       expect(store.state.targets).toEqual([{ kind: 'node', nodeId, includeDescendants: false }]);
-      expect(get('.template-actions').textContent).toContain('选择模板');
+      expect(get('.template-actions .btn.filled[aria-haspopup="dialog"]').textContent).toContain('选择模板');
       expect(keys().map(key => key.textContent)).toEqual(['文字', '填充', '描边', '阴影', '辉光']);
       expect(quick()).not.toContain('scale');
       await pick('填充');

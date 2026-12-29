@@ -221,6 +221,19 @@ public sealed class WorkerPackageSessionFactoryTests(ITestOutputHelper output)
         await probe.AssertAllGoneAsync(output);
     }
 
+    [Fact]
+    public async Task 打开包会话等待回执时进程退出应报告Worker不可用并保留原始异常()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()) return;
+        using Probe probe = await Probe.CreateAsync("exit-on-open");
+        var failure = await Assert.ThrowsAsync<RenderSessionFailureException>(() => CreateAndDisposeAsync(probe.Factory()));
+        Assert.True(probe.OpenSeen);
+        Assert.False(probe.UnverifiedOpenSeen);
+        Assert.Equal("WorkerPackageUnavailable", failure.Code);
+        Assert.IsType<EndOfStreamException>(failure.InnerException);
+        await probe.AssertAllGoneAsync(output);
+    }
+
     [Theory]
     [InlineData("session")]
     [InlineData("source")]
@@ -622,6 +635,7 @@ public sealed class WorkerPackageSessionFactoryTests(ITestOutputHelper output)
                     if '-open-' in kind:
                         open(path('open'), 'w').close()
                         if not capability_seen: open(path('unverified-open'), 'w').close()
+                        if mode == 'exit-on-open': os._exit(0)
                     reply = correlated(message, kind.replace('-open-v1', '-result-v1').replace('-close-v1', '-result-v1'))
                     if kind == 'project-image-preview-session-open-v1': reply['kind'] = 'package-render-session-result-v1'
                     if '-open-' in kind and mode == 'open-foreign-frame': reply['frameWidth'] = 8

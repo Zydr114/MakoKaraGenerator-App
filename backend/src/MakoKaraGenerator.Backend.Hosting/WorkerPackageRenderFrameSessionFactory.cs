@@ -133,7 +133,8 @@ public sealed class WorkerPackageRenderFrameSessionFactory : IRenderFrameSession
                     failure.PackageDiagnostics is null ? [] : DecodeSourceFailure(mapper, failure.PackageDiagnostics));
             if (error is PreparedFrameException prepared)
                 throw new RenderSessionFailureException(prepared.Code, prepared.Message, innerException: prepared);
-            if (error is Win32Exception or FileNotFoundException or DirectoryNotFoundException)
+            // Worker 可能在通过进程检查之后、返回会话回执之前退出，读取管道时才会发现。
+            if (error is Win32Exception or FileNotFoundException or DirectoryNotFoundException or EndOfStreamException)
                 throw new RenderSessionFailureException("WorkerPackageUnavailable", "包 Worker 不可用。", innerException: error);
             throw;
         }

@@ -117,16 +117,40 @@
 }
 
 .timeline-toolbar .transport {
-  container-type: inline-size;
+  container: transport-controls / inline-size;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   padding-block: 3px;
 }
 
-@container (max-width: 600px) {
+.transport-settings-panel {
+  display: grid;
+  gap: 10px;
+  padding: 8px;
+}
+.transport .transport-settings,
+.timeline-toolbar .timeline-more {
+  display: none;
+}
+
+@container transport-controls (max-width: 760px) {
+  .transport-help:not(:has(.notice-error)) { display: none; }
+}
+@container transport-controls (max-width: 700px) {
   .transport-time small { display: none; }
   .transport .switch { margin-left: 2px; }
   .transport .switch-btn { gap: 4px; }
+}
+/* 窄栏用当前速度作为播放设置入口。弹层保留微调、保调与循环操作。 */
+@container transport-controls (max-width: 600px) {
+  .transport[data-transport='expanded'] {
+    > :is(.transport-rate-group, .transport-pitch, .switch) { display: none; }
+    .transport-settings { display: inline-flex; }
+  }
+}
+@container transport-controls (max-width: 436px) {
+  .transport > :is(.transport-rate-group, .transport-pitch, .switch) { display: none; }
+  .transport .transport-settings { display: inline-flex; }
 }
 
 /* 时间轴（Overlay Acoustic Stage + Minimap + 多分支参考轨） */
@@ -396,26 +420,21 @@
 .work.full-height-right > .work-dock {
   grid-column: 1 / 4;
 }
-/* 全高右栏或额外的定位键会压缩播控可用宽度。优先让时间轴工具换行。 */
-@container playback-dock (max-width: 1240px) {
-  .timeline-toolbar:has(.transport[data-transport='expanded']) {
-    height: auto;
-    flex-wrap: wrap;
-    row-gap: 0;
-    padding-bottom: 4px;
-    .transport { flex: 0 0 100%; }
-    .timeline-sep { display: none; }
-  }
+/* 按实际底栏宽度收起低频设置，四页始终使用同一行高。 */
+@container playback-dock (max-width: 1080px) {
+  .timeline-toolbar :is(.timeline-select, .timeline-fixed-switch) { display: none; }
+  .timeline-toolbar .timeline-more { display: inline-flex; }
 }
-@container playback-dock (max-width: 1040px) {
-  .work.full-height-right .timeline-toolbar {
-    height: auto;
-    flex-wrap: wrap;
-    row-gap: 0;
-    padding-bottom: 4px;
-    .transport { flex: 0 0 100%; }
-    .timeline-sep { display: none; }
-  }
+@container playback-dock (max-width: 800px) {
+  .timeline-span, .timeline-toolbar .timeline-tips, .timeline-sep { display: none; }
+  .timeline-toolbar { gap: 3px; padding-inline: 6px; }
+  .timeline-layers-btn .trail { display: none; }
+}
+@container playback-dock (max-width: 600px) {
+  .timeline-layers-btn > span, .transport-settings .trail { display: none; }
+  .timeline-toolbar .transport { gap: 2px; }
+  .transport-time { margin-inline: 2px; }
+  .transport .transport-settings { padding-inline: 5px; }
 }
 
 /* 栏里原有的 .pane 撑满面板，自己滚动 */

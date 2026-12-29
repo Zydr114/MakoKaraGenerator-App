@@ -39,7 +39,12 @@ it.each(['shm', 'dma-buf'])('uses the exact frame metadata when %s cannot be rea
   });
   const close = vi.fn();
   vi.stubGlobal('createImageBitmap', async () => ({ width: 2, height: 2, close }));
-  const renderStill = vi.fn(async () => ({ blob: new Blob() }));
+  const receipt = {
+    blob: new Blob(), verified: true,
+    preview: { source: { kind: 'project', sourceId: 's', sourceRevision: '4' } },
+    frame: { sourceRevision: '4', timeUs: '524', width: 320, height: 180, renderBackend: 'gpu' },
+  };
+  const renderStill = vi.fn(async () => receipt);
   const session = { projectSessionId: 's', latestRevision: revision('4'), supports: () => true };
   const frame: FrameInput = { element, backend: 'gpu', size: { width: 320, height: 180 },
     shown: { revision: revision('4'), timeUs: 524 }, replacement: undefined };
@@ -57,6 +62,10 @@ it.each(['shm', 'dma-buf'])('uses the exact frame metadata when %s cannot be rea
   session.latestRevision = revision('5');
   await expect(capture(signal)).rejects.toThrow('当前修订');
   expect(renderStill).toHaveBeenCalledTimes(1);
+  session.latestRevision = revision('4');
+  receipt.frame.timeUs = '520';
+  await expect(capture(signal)).rejects.toThrow('匹配');
+  expect(read).toHaveBeenCalledTimes(1);
 });
 
 it('reads a displayed DMA-BUF canvas once without requesting another frame', async () => {

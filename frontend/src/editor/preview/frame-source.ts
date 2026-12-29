@@ -79,6 +79,13 @@ export function captureFrame(client: MakoClient, session: EditorSession,
       size, ...(backend && { renderBackend: backend }), signal,
     });
     signal.throwIfAborted();
+    const { source: receipt } = still.preview;
+    if (!still.verified || receipt.kind !== 'project' || receipt.sourceId !== session.projectSessionId ||
+      receipt.sourceRevision !== revision || still.frame.sourceRevision !== revision ||
+      still.frame.timeUs !== micros(timeUs) || still.frame.width !== size.width || still.frame.height !== size.height ||
+      (backend && still.frame.renderBackend !== backend)) {
+      throw new Error('未取得与当前预览匹配的静帧，请稍后重试。');
+    }
     const bitmap = await createImageBitmap(still.blob);
     try {
       return snapshot(readImage(bitmap), '重新渲染的成片静帧 · ' + time);

@@ -24,6 +24,7 @@ interface PickerProps {
   outputFormat?: 'hex' | 'hexa';
   identity?: string;
   inputText?: string;
+  onResetText?: () => void;
 }
 
 interface Edit {
@@ -67,7 +68,9 @@ export function ColorPickerPopover(props: PickerProps) {
     setSample(undefined);
     setEdit(undefined);
     preview.current?.(undefined);
-    if (apply && valid && !invalid && text !== colorText(edit.original)) props.onCommit(text);
+    if (!apply || !valid || invalid) return;
+    if (text !== colorText(edit.original)) props.onCommit(text);
+    else if (props.inputText !== props.value) props.onResetText?.();
   };
   useLayoutEffect(() => {
     if (edit && !valid) close(false);
@@ -176,7 +179,11 @@ export function ColorPickerPopover(props: PickerProps) {
             <label className="field sm"><span className="in-lbl">HEX</span>
               <input aria-label="HEX" value={edit?.input?.field === 'HEX' ? edit.input.text : text}
                 aria-invalid={edit?.input?.field === 'HEX' && !!invalid} spellCheck={false}
-                onChange={e => type('HEX', e.target.value)} />
+                onChange={e => type('HEX', e.target.value)}
+                onBlur={() => {
+                  if (rgbOnly && edit?.input?.field === 'HEX' && !invalid && active.current)
+                    setEdit({ original: edit.original, color, identity });
+                }} />
             </label>
             {!rgbOnly && numeric('A')}
           </div>
@@ -186,7 +193,7 @@ export function ColorPickerPopover(props: PickerProps) {
             {(hsv ? ['H', 'S', 'V'] as const : ['R', 'G', 'B'] as const).map(numeric)}
           </div>
           {invalid && <span className="help err" role="alert">{invalid}</span>}
-          <ColorPalette value={text} select={hex => change(importColor(hex, rgbOnly, color)!)} />
+          {valid && <ColorPalette value={text} rgbOnly={rgbOnly} select={hex => change(importColor(hex, rgbOnly, color)!)} />}
           {valid && feedback?.(invalid ? '' : text, colorText(edit.original))}
           <div className="picker-actions">
             <Button size="sm" variant="text" onPress={() => close(false)}>取消</Button>

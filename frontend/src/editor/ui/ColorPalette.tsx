@@ -13,7 +13,7 @@ export interface ColorSources {
 export const ProjectColors = createContext<ColorSources | null>(null);
 export const StyleColors = createContext<readonly Swatch[]>([]);
 
-export function ColorPalette({ value, select }: { value: string; select: (hex: string) => void }) {
+export function ColorPalette({ value, rgbOnly, select }: { value: string; rgbOnly: boolean; select: (hex: string) => void }) {
   const context = useContext(ProjectColors);
   const style = useContext(StyleColors);
   const [group, setGroup] = useState('');
@@ -50,7 +50,7 @@ export function ColorPalette({ value, select }: { value: string; select: (hex: s
       {!colors.length && <span className="hint" role="status">{group === '工程' && !palette
         ? error ? '读取失败，请收起后重试。' : '正在读取工程色板…' : '暂无颜色'}</span>}
       {colors.slice(0, limit).map(({ name, hex }, i) =>
-        <Button size="sm" key={i} variant="ghost" aria-pressed={value === hex}
+        <Button size="sm" key={i} variant="ghost" aria-pressed={value === (rgbOnly ? hex.slice(0, 7) : hex)}
           aria-label={name + ' ' + hex} onPress={() => select(hex)}>
           <span title={name + ' ' + hex} className="color-picker-swatch" style={{ '--picker-color': hex } as CSSProperties} />
         </Button>)}

@@ -165,7 +165,9 @@ export function CommitField({ value, onCommit, validate, scrub, colorLead, previ
     setDraft(text);
     sent.current = text;
     onCommit(text);
-    scope?.set(key, undefined);
+    // 颜色输入由 ColorField 独立保留在途值。清空原文和发送标记，失败后允许重试相同颜色。
+    if (colorLead) escape();
+    else scope?.set(key, undefined);
   };
   const commit = (event?: React.FocusEvent) => {
     if (colorLead && event?.relatedTarget instanceof Element && event.relatedTarget.matches('.color-picker-trigger')
@@ -260,7 +262,7 @@ export function ColorField(props: FieldLayout & { label: string; value: Rgba; on
         setPreview(text);
         const color = text && parseColor(text);
         onPreview?.(color && color.ok ? color.value : undefined);
-      }} onCommit={text => { reset(); submit(text); }} />}
+      }} onResetText={reset} onCommit={text => { reset(); void submit(text); }} />}
     validate={text => {
       const parsed = parseColor(text);
       return parsed.ok ? undefined : parsed.error;

@@ -398,7 +398,10 @@ export function App() {
                 ...repair, dismiss: () => setRepair(undefined), back: () => void goto('export'),
               } : undefined}
               orchestration={orchestration}
-              onOpen={(next) => leaveLyrics(() => void goto(next))}
+              onOpen={(next, leadIn) => leaveLyrics(() => {
+                if (leadIn) orchestration?.requestLineLeadIn(leadIn);
+                void goto(next);
+              })}
               onOpenPicture={picture.enabled && pictureSelection ? entry => leaveLyrics(() => {
                 pictureSelection.request(entry);
                 void goto('picture');

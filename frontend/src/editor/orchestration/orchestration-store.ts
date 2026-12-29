@@ -43,8 +43,11 @@ import {
   type OrchestrationModel,
 } from '../model/orchestration';
 import { clipMembersFailureText, type ClipMembersOperation } from '../model/orchestration-clip-members';
+import { isTimed } from '../model/lyrics';
 import {
   createLeadInCommand,
+  leadInEditBlock,
+  leadInOfLine,
   leadInFailureText,
   setProgramLeadInStyleCommand,
   updateLeadInCommand,
@@ -370,7 +373,40 @@ export class OrchestrationStore {
     this.shareLine(lineId);
   }
 
-  /** 歌词分配下面改显示片段列表或前奏列表。 */
+  /** 歌词页通过草稿检查后请求打开一次，返回编排页不再重复弹窗。 */
+  private requestedLeadIn: { branchId: string; lineId: string } | undefined;
+
+  lineLeadInAction(branchId: string, lineId: string) {
+    const program = this.state.model?.programByBranch.get(branchId);
+    const line = this.session.linesOf(branchId).find(l => l.id === lineId);
+    if (!this.propertiesReady(this.state) || !line || !program) return { block: '当前歌词或编排不可用。' };
+    const existing = leadInOfLine(program, lineId);
+    if (existing) return { existing };
+    const branch = this.session.state.branches?.find(b => b.id === branchId);
+    const block = leadInEditBlock(branch, program)
+      ?? (!isTimed(line) ? '这一句没有时间。'
+        : this.session.state.summary.isReadOnly ? '工程只读，不能编辑前奏。'
+        : !this.session.supportsCommand('orchestration.createLeadIn') ? '后端没有开放前奏创建。' : undefined);
+    return { block };
+  }
+
+  requestLineLeadIn(target: { branchId: string; lineId: string }) {
+    this.requestedLeadIn = target;
+  }
+
+  takeLineLeadIn() {
+    const target = this.requestedLeadIn;
+    this.requestedLeadIn = undefined;
+    if (!target) return;
+    const { branchId, lineId } = target;
+    const action = this.lineLeadInAction(branchId, lineId);
+    if (action.block) return { block: action.block };
+    this.focusLine(branchId, lineId);
+    this.showPanel('leadIns');
+    return { lineId, existing: action.existing };
+  }
+
+  /** 切换片段列表或前奏列表。 */
   showPanel(panel: 'clips' | 'leadIns', preserveFocus = false): void {
     this.patch({ panel, ...(panel === 'clips' && !preserveFocus ? { leadInStyleFocus: undefined } : {}) });
   }

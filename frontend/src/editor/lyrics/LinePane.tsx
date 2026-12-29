@@ -129,7 +129,8 @@ export const LinePane = memo(function LinePane(props: {
   const hasAnyLineTiming = useMemo(() => state.lines.some(lineHasAnyTiming), [state.lines]);
   const bulk = multi || marked.size > 1;
   const editing = props.mode === 'edit';
-  const rubyTarget = menu && state.lines.find(l => l.id === menu.lineId)?.tokens.find(isContentToken);
+  const menuLine = menu && state.lines.find(l => l.id === menu.lineId);
+  const rubyTarget = menuLine?.tokens.find(isContentToken);
 
   const markedRef = useRef(marked);
   markedRef.current = marked;
@@ -355,6 +356,7 @@ export const LinePane = memo(function LinePane(props: {
         }}
       >
         {props.mode !== 'quickEdit' && rubyTarget && <MenuItem id="ruby" icon="translate">从行首编辑注音…</MenuItem>}
+        {menuLine && actions.leadInItem?.(menuLine)}
         {lineActionItems(session, isPrimary)}
         <MenuItem id="performers" icon="palette" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>
         {props.onOpenPage && (props.appearance || props.orchestration) && (

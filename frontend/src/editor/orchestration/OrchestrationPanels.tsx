@@ -148,7 +148,6 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   const candidates = useMemo(() => sections.flatMap((s) => s.rows.map((r) => r.node)), [sections]);
   const branchNameOf = useCallback((id: string) => branches.find((b) => b.id === id)?.name || undefined, [branches]);
 
-  useEffect(() => store.watchTextBlockTimes(), [store]);
   const lines = useMemo(() => state.linesByBranch[view.branchId] ?? [], [state.linesByBranch, view.branchId]);
   const program = view.model?.programByBranch.get(view.branchId);
   const clips = useMemo(() => clipsOf(program, lines), [program, lines]);
@@ -267,6 +266,17 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     } : undefined;
   const [addLeadIn, setAddLeadIn] = useState<{ lineId?: string } | undefined>();
   const [generateOpen, setGenerateOpen] = useState(false);
+  useEffect(() => {
+    if (picture) return;
+    const request = store.takeLineLeadIn();
+    if (!request) return;
+    if (request.block) return void toast(request.block);
+    if (request.existing) {
+      store.selectLeadIn(request.existing.id);
+      revealSideRef.current?.('right');
+    } else if (request.lineId) setAddLeadIn({ lineId: request.lineId });
+  }, [picture, store]);
+  useEffect(() => store.watchTextBlockTimes(), [store]);
   const leadInBranchBlock = !program ? NO_PROGRAM : leadInEditBlock(branch, program);
   const leadInReadOnly = readOnly ? '工程只读，不能编辑前奏。' : undefined;
   const leadInBusy = !!view.busy || view.status !== 'ready' || state.pendingCommands > 0;

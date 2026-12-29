@@ -1185,6 +1185,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
             )}
             {!multiLine && <MenuItem id="ruby" icon="translate" disabled={!rubyTarget}>从行首编辑注音…</MenuItem>}
             {mode === 'edit' && <MenuItem id="performers" icon="mic" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>}
+            {!multiLine && lineActions.leadInItem?.(menuLine)}
             {multiLine && <MenuItem id="deselect" icon="close">取消多选</MenuItem>}
             {!multiLine && mode === 'timing' && lineHasAnyTiming(menuLine) && (
               <MenuItem id="clearLine" icon="schedule" danger disabled={session.state.pendingCommands > 0 ||

@@ -170,7 +170,7 @@ function setup(hasOnlyTimingChanges: EditorSession['hasOnlyTimingChanges'] = () 
   const state$ = new ObservableValue({
     summary: { projectRevision: '3' },
     branchId: 'primary',
-    branches: [{ id: 'primary' }, { id: 'tr' }],
+    branches: [{ id: 'primary', role: 'primary', timingMode: 'independent' }, { id: 'tr' }],
     linesByBranch: { primary: LINES } as Record<string, readonly { id: string; startUs?: number; endUs?: number }[]>,
     notice: undefined as { message: string } | undefined,
   });
@@ -220,6 +220,7 @@ function setup(hasOnlyTimingChanges: EditorSession['hasOnlyTimingChanges'] = () 
       return state$.get().summary.projectRevision;
     },
     hasOnlyTimingChanges,
+    supportsCommand: () => true,
     supports: (feature: string): boolean => feature === 'project-sessions.orchestration.read' || feature === LINE_PRESENTATION_READ,
     linesOf: (branchId: string) => state$.get().linesByBranch[branchId] ?? [],
     async command(command: ProjectCommand, options?: CommandOptions) {
@@ -1315,6 +1316,26 @@ describe('前奏与句子（G23、G24）', () => {
     enabled: true,
     origin: 'Manual',
     ...extra,
+  });
+
+  it('歌词行前奏请求只消费一次，目标失效时不改选其他句子，已有前奏时直接查看', async () => {
+    const { store, control, commands } = setup();
+    control.leadIns = [leadIn('lead-in/b', 'l2')];
+    store.reload();
+    await tick();
+    store.requestLineLeadIn({ branchId: 'primary', lineId: 'l4' });
+    expect(store.takeLineLeadIn()?.lineId).toBe('l4');
+    expect(store.takeLineLeadIn()).toBeUndefined();
+    expect(store.state).toMatchObject({ lineIds: ['l4'], panel: 'leadIns' });
+    for (const lineId of ['l3', 'missing']) {
+      store.requestLineLeadIn({ branchId: 'primary', lineId });
+      expect(store.takeLineLeadIn()?.block).toBeTruthy();
+      expect(store.state.lineIds).toEqual(['l4']);
+    }
+    store.requestLineLeadIn({ branchId: 'primary', lineId: 'l2' });
+    expect(store.takeLineLeadIn()?.existing?.id).toBe('lead-in/b');
+    expect(commands).toEqual([]);
+    store.dispose();
   });
 
   it('选择：点句子取得句子焦点；选前奏高亮目标句并保留结构选择；选节点、片段时焦点结束；前奏不在了取消选中；两个列表一次只展开一个', async () => {

@@ -129,7 +129,7 @@ export function Workspace(props: {
   orchestration: OrchestrationStore | null;
   splitGuard?: React.RefObject<LineSplit['requestSwitch'] | null>;
   onOpenPicture?: ((entry: PictureEntry) => void) | undefined;
-  onOpen: (page: 'appearance' | 'orchestration') => void;
+  onOpen: (page: 'appearance' | 'orchestration', leadIn?: { branchId: string; lineId: string }) => void;
   onUndo: () => void;
   onRedo: () => void;
   onSave: () => void;
@@ -407,7 +407,9 @@ export function Workspace(props: {
       });
     });
   }, [session, openBeat, recovering, inlineEditingLineId, requestSwitch, changeMode]);
-  const { actions, dialogs } = useLineActions(session, openCuts);
+  const openLeadIn = useCallback((target: { branchId: string; lineId: string }) =>
+    props.onOpen('orchestration', target), [props.onOpen]);
+  const { actions, dialogs } = useLineActions(session, openCuts, props.orchestration, openLeadIn);
 
   const handleModePointerPress = useCallback((next: LyricsWorkMode, target: Element) => {
     if (next === 'quickEdit') return;

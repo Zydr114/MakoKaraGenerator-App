@@ -29,6 +29,50 @@ public sealed class ClusterFontTests
     }
 
     [Fact]
+    public void 混排行内单个字簇换字体沿用元素字号并保留邻字像素()
+    {
+        var line = LyricLine.Create("line", "歌ffi声", new(0, 3_000_000), TimingStatus.Confirmed,
+        [
+            LyricToken.Create("a", "歌", new(0, 1_000_000), TimingStatus.Confirmed),
+            LyricToken.Create("b", "ffi", new(1_000_000, 2_000_000), TimingStatus.Confirmed) with
+                { StyleOverride = new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 96 } },
+            LyricToken.Create("c", "声", new(2_000_000, 3_000_000), TimingStatus.Confirmed),
+        ]);
+        var snapshot = Snapshot("歌") with
+        {
+            Lyrics = LyricsDocument.Create([line]),
+            StyleOverride = new() { FontFamilyName = TestFonts.Cjk, FontSizePx = 36, Stroke = null, Shadow = null },
+        };
+        using var renderer = new SkiaRenderPipeline();
+        var scene = renderer.GetSceneFrame(snapshot, 1_500_000);
+        var request = RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true };
+        var frame = new PreparedRenderFrame(snapshot, scene.TimeUs, OutputMode.Transparent, request.ResolveTarget(), scene, []);
+        var middle = Assert.Single(scene.TokenGeometries[1].Clusters);
+        Assert.Equal(96, middle.Typography!.FontSizePx);
+        var changed = frame.WithClusterFonts(ImmutableDictionary<TextClusterTarget, string>.Empty.Add(middle.Target, Monospace));
+        byte[] Coverage(PreparedRenderFrame prepared, int index)
+        {
+            using var captured = renderer.CaptureSceneTarget(request with { PreparedFrame = prepared },
+                new SceneCaptureTarget.Token(scene.TokenGeometries[index].WithRuby),
+                new(false, false, false, false, SceneCaptureRegion.FillAndStroke),
+                GraphInputSource.GlyphCoverage, new(0, 0, 640, 360), GraphExecutionBudget.Default);
+            return SkiaTestReadback.Pixels(captured.Image);
+        }
+        foreach (int index in new[] { 0, 2 })
+        {
+            var before = Coverage(frame, index);
+            Assert.True(before.AsSpan().ContainsAnyExcept((byte)0));
+            Assert.Equal(before, Coverage(changed, index));
+        }
+        var after = Coverage(changed, 1);
+        Assert.False(after.SequenceEqual(Coverage(frame, 1)));
+        using var engine = new SkiaTextLayoutEngine();
+        var expected = engine.Shape("ffi", new() { FamilyName = Monospace, FontSizePx = 96 }).InkBounds!.Value;
+        var ys = Enumerable.Range(0, after.Length / 4).Where(i => after[4 * i + 3] > 100).Select(i => i / 640).ToArray();
+        Assert.Equal((expected.Bottom - expected.Top) * middle.Geometry.BaseWorldMatrix.D, ys.Max() - ys.Min() + 1, 2d);
+    }
+
+    [Fact]
     public void 真实字簇记录字号与可选替换轮廓且保留原轮廓()
     {
         var geometry = new SkiaSceneGeometry();

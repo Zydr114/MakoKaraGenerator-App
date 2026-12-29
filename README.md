@@ -321,7 +321,7 @@
   <img src="docs/images/mako-pop-dark.png" alt="Mako POP 深色歌词工作区，黄色播放头" width="49%" />
 </p>
 <p align="center">
-  <sub>Mako POP 的贴纸式页签与双色波形。切换明暗模式时，波形区的播放头会在糖果粉和柠檬黄之间切换。</sub>
+  <sub>Mako POP 桌面版宽屏截图。打轴时，黄色行号贴纸标出当前句，波形区的播放头在浅色模式下为糖果粉，深色模式下为柠檬黄。</sub>
 </p>
 
 ---

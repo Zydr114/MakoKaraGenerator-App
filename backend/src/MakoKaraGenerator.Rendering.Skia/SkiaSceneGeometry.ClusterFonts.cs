@@ -19,14 +19,26 @@ public sealed partial class SkiaSceneGeometry
     private sealed class ClusterFontSource(WeakReference<SkiaSceneGeometry> owner, LineLayout layout,
         double origin, double baseline)
     {
+        // 历史粒子可在一次查询内多次采到同一字簇。按点数和族名数量同时限制每行缓存。
+        private Dictionary<(int Index, string Family), GlyphOutlineResult>? _outlines;
+        private int _remainingPoints = Path2Builder.MaximumSegments;
+
         internal GlyphOutlineResult Outline(int index, string family)
         {
             if (!owner.TryGetTarget(out var scene)) return default;
             lock (scene._synchronizationRoot)
             {
                 if (scene._disposed) return default;
+                if (_outlines is not null && _outlines.TryGetValue((index, family), out var cached)) return cached;
                 var drawing = scene.ResolveClusterFont(layout.Shaped, index, layout.OptionsAt(index), family);
-                return scene._layoutEngine.GetOutline(layout.Shaped, drawing.Options, drawing.Unit, origin, baseline);
+                var result = scene._layoutEngine.GetOutline(layout.Shaped, drawing.Options, drawing.Unit, origin, baseline);
+                int points = result.Outline?.Contours.Sum(static contour => contour.Points.Length) ?? 1;
+                if (_outlines is not { Count: >= 128 } && points <= _remainingPoints)
+                {
+                    (_outlines ??= []).Add((index, family), result);
+                    _remainingPoints -= points;
+                }
+                return result;
             }
         }
 

@@ -160,6 +160,10 @@ internal sealed partial class FrameEffectHost
         }
         return null;
 
-        static GlyphOutline? Read(TextClusterGeometrySample cluster) => cluster.ShapeSource?.Invoke(cluster.Target.UnitIndex).Outline;
+        // 采样出生时刻所有实例已合成的实际笔画。扫字位置和附着映射仍取固定排版。
+        GlyphOutline? Read(TextClusterGeometrySample cluster) =>
+            cluster.FontShapeSource is { } resolve && frame.ClusterFonts.TryGetValue(cluster.Target, out var family)
+                ? resolve(cluster.Target.UnitIndex, family).Outline
+                : cluster.ShapeSource?.Invoke(cluster.Target.UnitIndex).Outline;
     }
 }

@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
@@ -88,6 +90,58 @@ public sealed partial class V2ParticleBoundaryTests
         Assert.NotEmpty(gone.V2Particles);
         var last = await Prepare(session, snapshot, 999_999);
         Assert.Equal(last.V2Particles.Select(p => p.Position), gone.V2Particles.Select(p => p.Position));
+    }
+
+    [Theory]
+    [InlineData("GlyphOutline()")]
+    [InlineData("GlyphInterior()")]
+    [InlineData("SweepInk()")]
+    public async Task GeometryParticle_按出生帧读取其他包的动态字体并保留静态轮廓(string emitter)
+    {
+        string family = OperatingSystem.IsWindows() ? "Consolas" : "DejaVu Sans Mono";
+        var font = V2RenderPackageHelper.CreateControllerContents($$"""
+            using MakoKaraGenerator.Scripting.V2;
+            public sealed class PackEffect : IPureKaraokeEffect
+            {
+                public PreparedEffect Declare(DeclareContext source) => PreparedEffect.Empty;
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    if (frame.TimeUs < 250000)
+                        foreach (var cluster in frame.Clusters) output.SetFontFamily(cluster.Target, "{{family}}");
+                }
+            }
+            """, ["cluster.font"], outputs: new JsonArray(V2RenderPackageHelper.Output("font", "StyleModulation", "cluster", "cluster.font")));
+        var geo = GeometryEmitter(emitter, "DetachAtBirth").Effects.Packages.Single();
+        var line = LyricLine.Create("line", "ffi", new(0, 500_000), TimingStatus.Confirmed,
+            [LyricToken.Create("token", "ffi", new(0, 500_000), TimingStatus.Confirmed)]);
+        var snapshot = ProjectSnapshot.FromProject(BoundaryProject() with
+        {
+            Lyrics = LyricsDocument.Create([line]),
+            StyleOverride = new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 72 },
+            Effects = new([geo, font], [Instance(geo, "geo"), Instance(font, "font")]),
+        });
+        await using var session = await Factory(snapshot, await Compile(snapshot)).CreateAsync(snapshot);
+        var frame = await Prepare(session, snapshot, 475_000);
+        Assert.Empty(frame.ClusterFonts);
+        var cluster = Assert.Single(Assert.Single(frame.FinalGeometry).Clusters);
+        var original = cluster.ShapeSource!(0).Outline!;
+        var changed = cluster.FontShapeSource!(0, family).Outline!;
+        Assert.Same(original, cluster.ShapeSource(0).Outline);
+        Assert.True(cluster.Geometry.BaseWorldMatrix.TryInverse(out var inverse));
+        Assert.Contains(frame.V2Particles, particle => particle.BirthUs < 250_000);
+        Assert.Contains(frame.V2Particles, particle => particle.BirthUs >= 250_000);
+        foreach (var particle in frame.V2Particles)
+        {
+            // 发射器在当前帧的平移相对出生时多出这一段。
+            var birth = particle.Birth.BirthPosition;
+            var point = inverse.Map(new(birth.X + (frame.TimeUs - particle.BirthUs) / 10000d, birth.Y));
+            var expected = particle.BirthUs < 250_000 ? changed : original;
+            if (emitter == "GlyphOutline()") Assert.InRange(expected.DistanceTo(point), 0, 1e-6);
+            else Assert.True(expected.Contains(point));
+        }
+        await Prepare(session, snapshot, 175_000);
+        var replay = await Prepare(session, snapshot, 475_000);
+        Assert.Equal(frame.V2Particles.ToArray(), replay.V2Particles.ToArray());
     }
 
     private static ProjectSnapshot GeometryEmitter(string expression, string attachment, string space = "Canvas", bool hold = false)

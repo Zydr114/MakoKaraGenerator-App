@@ -1,0 +1,118 @@
+/* 轨名和时间绘图区并列，滚动条宽度已由上方波形预留。 */
+.timeline-reference-body {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.timeline-reference-body .timeline-branches-scroll {
+  height: 100%;
+  max-height: none;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  border: 0;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.timeline-reference-body .timeline-branches-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+.timeline-reference-body .timeline-branch-row {
+  display: grid;
+  grid-template-columns: var(--timeline-header-width, 112px) minmax(0, 1fr);
+  border: 0;
+}
+
+.timeline-reference-body .timeline-branch-header {
+  position: static;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 5px;
+  box-shadow: inset 0 1px var(--stage-line);
+}
+
+.timeline-reference-name,
+.timeline-reference-caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.timeline-reference-body .timeline-branch-dot {
+  width: 3px;
+  height: 58%;
+  border-radius: var(--radius-key);
+}
+
+.timeline-reference-body .timeline-branch-toggle {
+  width: 16px;
+  height: 100%;
+  min-height: 0;
+}
+
+.timeline-reference-body .timeline-branch-toggle .ic {
+  width: 16px;
+  height: 16px;
+}
+
+.timeline-reference-body .timeline-branch-name {
+  min-height: 0;
+  height: 100%;
+  line-height: 1.15;
+}
+
+.timeline-reference-body .timeline-branch-name:hover {
+  text-decoration: underline;
+}
+
+.timeline-reference-body .timeline-branch-badge {
+  padding: 1px 3px;
+  font-size: var(--fs-xxs, 11px);
+}
+
+.timeline-reference-caption,
+.timeline-reference-name small {
+  font-size: var(--fs-xxs, 11px);
+  color: var(--stage-ink2);
+}
+.timeline-reference-caption { padding-left: 12px; }
+
+.timeline-reference-content {
+  position: relative;
+}
+
+.timeline-reference-playhead {
+  position: absolute;
+  left: var(--timeline-header-width, 112px);
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  pointer-events: none;
+}
+
+.timeline-reference-key {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  padding: 0 8px;
+  text-align: left;
+  font: var(--fs-xs) / 1.15 var(--font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--stage-ink2);
+  background: var(--stage-high);
+  border: 0;
+  pointer-events: none;
+}
+.timeline-reference-key:not(:focus) {
+  opacity: 0;
+}
+.timeline-reference-body :is(.timeline-branch-name, .timeline-branch-toggle, .timeline-reference-key):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}

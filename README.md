@@ -285,7 +285,7 @@
   - **MOV 透明（ProRes 4444）**：保留完整的 Alpha 半透明通道（含 SIMD 向量化反预乘加速，覆盖描边、阴影、外辉光与半透明粒子细节），可直接拖入 DaVinci Resolve、Premiere Pro、After Effects 等非编软件叠在 MV 画面上；导出透明通道时，依赖背景像素的材质与图效果会自动触发声明式渐变 / 旁路兜底，确保画面干净无黑块。
   - **实时抽帧预览与性能仪表盘**：导出采用多通道并行帧渲染与共享视频解码缓存；导出期间右侧实时展示渲染抽帧、渲染设备 / 实际编码器 / 并行通道数、实时与峰值 FPS 趋势曲线、文件体积预估、预计剩余时间及 CPU / GPU 占用率，并可切换「性能明细表」查看详细指标。
   - **导出前预检与正式验证**：自动校验画布尺寸、帧率、歌词时间完整性、音轨与背景媒体，并支持在正式输出前对开头片段（最多 600 帧）分别执行普通与透明双通道逐帧验证。
-- **五种界面风格**可在「应用设置」中切换。MD3 Compact、Fluent UI、Adobe 紧凑、macOS 和 Synth 工业分别保存主题色，支持跟随系统、浅色和深色模式。使用色板、[自定义取色器](docs/color-picker.md)或吸管选色。
+- **六种界面风格**可在「应用设置 → 外观 → 界面风格」中切换。MD3 Compact、Fluent UI、Adobe 紧凑、macOS、Synth 工业和 Mako POP 分别保存主题色，支持跟随系统、浅色和深色模式。使用色板、[自定义取色器](docs/color-picker.md)或吸管选色。
 - **可读性与性能**。明暗对比度按 WCAG 2.2 AA 校准，最小触控热区为 `24px`。随包提供 `Roboto Flex`、`Noto Sans SC`、`Noto Sans JP` 与 `Maple Mono`（OFL-1.1）字体。非首屏页面、弹窗和汉字读音表按需加载。打轴画布与声学时间轴使用增量绘制和离屏缓存。
 
 <p align="center">
@@ -314,6 +314,14 @@
 </p>
 <p align="center">
   <sub>MD3 Compact 的外观设置与取色器。其他界面风格可分别设置主题色。</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/mako-pop-light.png" alt="Mako POP 浅色歌词工作区，粉色播放头" width="49%" />
+  <img src="docs/images/mako-pop-dark.png" alt="Mako POP 深色歌词工作区，黄色播放头" width="49%" />
+</p>
+<p align="center">
+  <sub>Mako POP 的贴纸式页签与双色波形。切换明暗模式时，波形区的播放头会在糖果粉和柠檬黄之间切换。</sub>
 </p>
 
 ---

@@ -8,6 +8,9 @@ namespace MakoKaraGenerator.Rendering;
 public sealed record ScheduledTextBlock(string NodeId, SceneTextBlock Content, TextBlockRange Range, SceneTreeGeometry Reference,
     ImmutableArray<ImmutableArray<PresetStyleResolution>> SpanStyles)
 {
+    /// <summary>各行基准样式，保留片段覆盖前的继承来源。</summary>
+    public ImmutableArray<PresetStyleResolution> RowStyles { get; init; } = [];
+
     /// <summary>按实际显示顺序枚举各片段的有效外观。捕获和装饰预判使用相同的快照。</summary>
     public IEnumerable<LyricStyle> Styles
     {
@@ -45,12 +48,13 @@ public static class TextBlockSchedule
             if (rows.IsEmpty) continue;
             var range = TextBlockResolver.ResolveTime(block.Timing, snapshot.Lyrics, tree, composition, snapshot.TextBlockPreviewAudioDurationUs);
             var basis = resolver.ResolveTextBlock(PresetSceneStyleProjection.NodePath(snapshot, node.Id));
-            var styles = rows.Select(row =>
+            var parents = rows.Select(row => resolver.ResolveTextBlockChild(basis, node.Id, row)).ToImmutableArray();
+            var styles = rows.Select((row, index) =>
             {
-                var parent = resolver.ResolveTextBlockChild(basis, node.Id, row);
+                var parent = parents[index];
                 return row.Spans.Select(span => resolver.ResolveTextBlockChild(parent, node.Id, row, span)).ToImmutableArray();
             }).ToImmutableArray();
-            blocks.Add(new(node.Id, block with { Rows = rows }, range, geometry[node.Id], styles));
+            blocks.Add(new(node.Id, block with { Rows = rows }, range, geometry[node.Id], styles) { RowStyles = parents });
         }
         return new(blocks.ToImmutable());
     }

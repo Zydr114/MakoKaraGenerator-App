@@ -1,0 +1,96 @@
+using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Persistence;
+using MakoKaraGenerator.Core.Projects;
+
+namespace MakoKaraGenerator.Rendering.Tests;
+
+public sealed class TextPresentationTests
+{
+    internal static Project CaptionProject(LyricsDocument? lyrics = null)
+    {
+        var project = Project.Create("标题", new() { CanvasWidth = 640, CanvasHeight = 360, OutputDurationUs = 3_000_000 }, lyrics);
+        var tree = project.LyricPresentation;
+        var node = new SceneContainerDefinition
+        {
+            Id = "title", StyleOverride = new() { FontFamilyName = "DejaVu Sans", FontSizePx = 48,
+                UnsungColor = RgbaColor.White, Stroke = null, Glow = null, Shadow = null },
+            TextBlock = new()
+            {
+                Timing = new() { Mode = TextBlockTimeMode.Custom, StartUs = 200_000, EndUs = 1_000_000 },
+                Rows = [
+                    new() { Id = "first", Spans = [
+                        new() { Id = "large", Text = "Ti" },
+                        new() { Id = "small", Text = "tle", StyleOverride = new() { FontSizePx = 24 } },
+                    ] },
+                    new() { Id = "second", Spans = [new() { Id = "credits", Text = "AB" }] },
+                ],
+            },
+        };
+        return project with { LyricPresentation = tree with { Nodes = [.. tree.Nodes, node] } };
+    }
+
+    internal static Task<EffectPackageContents> ClusterExit() => EffectPackageStorage.ReadSupportedDirectoryAsync(
+        Path.Combine(AppContext.BaseDirectory, "effect-packages-v2", "ClusterExit"));
+
+    internal static Project Attach(Project source, EffectPackageContents package, string export) =>
+        source with { Effects = new([package], [new()
+        {
+            Id = "caption-effect", Name = "caption", PackageId = package.PackageId, Revision = package.Revision,
+            ExportId = export, Binding = new(ProjectEffectBindingKind.Node, "title"),
+        }]) };
+
+    [Fact]
+    public async Task 无歌词的展示行保留各片段样式和半开时段且禁用效果后不复用行目录()
+    {
+        var project = CaptionProject();
+        var snapshot = ProjectSnapshot.FromProject(Attach(project, await ClusterExit(), "cluster-exit"));
+        var plain = snapshot with { Effects = ProjectEffects.Empty };
+        var rows = TextPresentationCatalog.For(snapshot).Rows;
+        Assert.Equal(2, rows.Length);
+        Assert.Empty(snapshot.Lyrics.AllLines);
+        Assert.Empty(LyricSceneSampler.Sample(snapshot, 199_999));
+        var scene = LyricSceneSampler.SampleFrame(snapshot, 200_000);
+        Assert.Equal(2, scene.Lines.Length);
+        Assert.Empty(LyricSceneSampler.Sample(snapshot, 1_000_000));
+        Assert.Empty(LyricSceneSampler.Sample(plain, 500_000));
+        Assert.DoesNotContain(SceneDefinitionBuilder.Build(plain).Elements, node => node.Id == rows[0].ElementId);
+        Assert.All(rows, row =>
+        {
+            Assert.Null(row.Line.Time);
+            Assert.All(row.Line.Tokens, token => Assert.Null(token.Time));
+            var sample = Assert.Single(scene.Lines, line => line.BindingId == row.BindingId);
+            Assert.Equal("title", sample.ParentId);
+            Assert.Equal(200_000L, sample.LoadStartUs);
+            Assert.All(sample.Frame.Tokens, token => Assert.Equal(ProgressSource.Unavailable, token.Source));
+            Assert.Equal(ProgressSource.Unavailable, sample.Frame.LineProgressSource);
+            Assert.Contains(scene.Definition.Elements, element => element.Id == sample.ElementId && element.ParentId == "title");
+        });
+        var styles = StaticStyleProjection.LoadedSourceStyles(snapshot, scene);
+        Assert.Equal([48f, 48f, 24f, 24f, 24f], rows[0].Line.Tokens.Select(token =>
+            styles[new(new(token.Id), new(rows[0].BindingId))].FontSizePx));
+    }
+
+    [Fact]
+    public async Task 跨片段扩展字素不拆分且行与元素身份不受片段划分影响()
+    {
+        var project = Attach(CaptionProject(), await ClusterExit(), "cluster-exit");
+        var tree = project.LyricPresentation;
+        var node = tree.FindNode("title")!;
+        var first = node.TextBlock!.Rows[0];
+        TextLinePresentation Row(params string[] parts)
+        {
+            var row = first with { Spans = [.. parts.Select((text, i) => new TextBlockSpan { Id = "s" + i, Text = text })] };
+            var block = node.TextBlock with { Rows = [row] };
+            return Assert.Single(TextPresentationCatalog.For(ProjectSnapshot.FromProject(project with
+            {
+                LyricPresentation = tree with { Nodes = tree.Nodes.Replace(node, node with { TextBlock = block }) },
+            })).Rows);
+        }
+        var split = Row("a", "\u0301", "👩", "\u200d", "🔬");
+        var whole = Row("a\u0301👩\u200d🔬");
+        Assert.Equal(whole.BindingId, split.BindingId);
+        Assert.Equal(["a\u0301", "👩\u200d🔬"], split.Line.Tokens.Select(token => token.Text));
+        Assert.Equal(whole.Line.Tokens.Select(token => token.Id), split.Line.Tokens.Select(token => token.Id));
+    }
+}

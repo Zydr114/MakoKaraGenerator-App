@@ -58,7 +58,9 @@ public static class StaticStyleProjection
         ArgumentNullException.ThrowIfNull(snapshot);
         var resolver = PresetSceneStyleProjection.Resolver(snapshot);
         return snapshot.Lyrics.AllLines.Select(line => new KeyValuePair<Fx.LineId, LyricStyle>(new(line.Id),
-            PresetSceneStyleProjection.Lyrics(snapshot, line.Id, frame: scene, resolver: resolver).Style)).ToImmutableDictionary();
+            PresetSceneStyleProjection.Lyrics(snapshot, line.Id, frame: scene, resolver: resolver).Style))
+            .Concat(TextPresentationCatalog.For(snapshot).Rows.Select(row =>
+                new KeyValuePair<Fx.LineId, LyricStyle>(new(row.Line.Id), row.StyleFor().Style))).ToImmutableDictionary();
     }
     /// <summary>行内前奏使用文字族样式，独立标记目录为空。</summary>
     public static ImmutableDictionary<Fx.NodeId, LyricStyle> MarkStyles(ProjectSnapshot snapshot, SceneFrame? scene = null)
@@ -75,6 +77,8 @@ public static class StaticStyleProjection
         return snapshot.Lyrics.AllLines.SelectMany(line => line.Tokens.Select(token =>
             new KeyValuePair<Fx.TokenId, LyricStyle>(new(token.Id),
                 PresetSceneStyleProjection.Lyrics(snapshot, line.Id, token.Id, scene, resolver).Style)))
+            .Concat(TextPresentationCatalog.For(snapshot).Rows.SelectMany(row => row.Line.Tokens.Select(token =>
+                new KeyValuePair<Fx.TokenId, LyricStyle>(new(token.Id), row.StyleFor(token.Id).Style))))
             .Concat(LeadInSourceStyles(snapshot, scene, resolver)).ToImmutableDictionary();
     }
 

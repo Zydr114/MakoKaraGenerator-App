@@ -7,6 +7,8 @@ namespace MakoKaraGenerator.Rendering;
 /// <summary>场景中的可见行；不包含颜色或编辑器状态。</summary>
 public sealed record SceneLineSample
 {
+    /// <summary>独立文字的展示来源。歌词继续使用原始分支和演唱采样。</summary>
+    public TextLinePresentation? Caption { get; init; }
     /// <summary>实际装载起点。仅启用效果时由装载索引填充，重入时重新计时。</summary>
     public long? LoadStartUs { get; init; }
     /// <summary>所属分支。</summary>
@@ -78,10 +80,15 @@ public static partial class LyricSceneSampler
         ArgumentNullException.ThrowIfNull(snapshot);
         cancellationToken.ThrowIfCancellationRequested();
         var identities = NeedsLoadIdentities(snapshot) ? LoadIdentities(snapshot, cancellationToken) : null;
+        var definition = SceneDefinitionBuilder.Build(snapshot);
+        var captions = TextPresentationCatalog.For(snapshot);
         snapshot = snapshot with { LyricPresentation = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics) };
-        var frame = SceneDefinitionBuilder.BindFrame(new() { Definition = SceneDefinitionBuilder.Build(snapshot),
-            TimeUs = timeUs, Lines = identities is null ? SampleLines(snapshot, timeUs)
-                : identities.Apply(SampleLines(snapshot, timeUs), timeUs) }, snapshot.Composition);
+        var lines = SampleLines(snapshot, timeUs);
+        if (identities is not null) lines = identities.Apply(lines, timeUs);
+        if (!captions.Rows.IsEmpty)
+            lines = lines.AddRange(captions.Rows.Where(row => row.Block.Range.IsVisible(timeUs)).Select(row => row.Sample(timeUs)));
+        var frame = SceneDefinitionBuilder.BindFrame(new() { Definition = definition,
+            TimeUs = timeUs, Lines = lines }, snapshot.Composition);
         return frame with { LeadIns = SampleLeadIns(snapshot, frame) };
     }
 

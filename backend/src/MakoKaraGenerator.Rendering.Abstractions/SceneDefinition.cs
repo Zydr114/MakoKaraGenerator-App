@@ -89,15 +89,17 @@ public static class SceneDefinitionBuilder
     }
     private static readonly ConditionalWeakTable<LyricsDocument, BuiltDefinition> Definitions = new();
 
-    /// <summary>生成当前工程定义；不依赖播放时间。同一歌词与展示树引用返回同一不可变定义。</summary>
+    /// <summary>生成当前工程定义；不依赖播放时间。普通歌词基表按歌词与展示树复用，字幕行按快照扩展。</summary>
     public static SceneDefinition Build(ProjectSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
-        if (Definitions.TryGetValue(snapshot.Lyrics, out var built) && ReferenceEquals(built.Tree, tree)) return built.Definition;
-        var definition = Build(snapshot.Lyrics, tree);
-        Definitions.AddOrUpdate(snapshot.Lyrics, new(tree, definition));
-        return definition;
+        if (!Definitions.TryGetValue(snapshot.Lyrics, out var built) || !ReferenceEquals(built.Tree, tree))
+        {
+            built = new(tree, Build(snapshot.Lyrics, tree));
+            Definitions.AddOrUpdate(snapshot.Lyrics, built);
+        }
+        return TextPresentationCatalog.For(snapshot).Extend(built.Definition);
     }
 
     private static SceneDefinition Build(LyricsDocument lyrics, LyricPresentationDefinition tree)

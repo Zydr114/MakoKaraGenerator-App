@@ -77,6 +77,7 @@ public static class PresetSceneStyleProjection
         var sample = frame?.Lines.FirstOrDefault(line => line.Frame.Line!.Id == lineId && line.ExitReplica is null)
             ?? frame?.Lines.FirstOrDefault(line => line.Frame.Line!.Id == lineId);
         if (sample is not null) return LyricsForBinding(snapshot, sample, tokenId, frame!, resolver);
+        if (TextPresentationCatalog.For(snapshot).Find(lineId) is { } caption) return caption.StyleFor(tokenId);
         return (resolver ?? Resolver(snapshot)).ResolveLyrics(lineId, tokenId, sample?.DisplayClipId,
             sample is null ? null : NodePath(snapshot, sample.ElementId, frame));
     }
@@ -87,6 +88,7 @@ public static class PresetSceneStyleProjection
     {
         ArgumentNullException.ThrowIfNull(sample);
         if (sample.ExitReplica is { } exit) return ExitStyle(exit, tokenId);
+        if (sample.Caption is { } caption) return caption.StyleFor(tokenId);
         var source = LayoutReferenceScene.StyleSource(snapshot, sample);
         if (!ReferenceEquals(source, snapshot)) resolver = null;
         return (resolver ?? Resolver(source)).ResolveLyrics(sample.Frame.Line!.Id, tokenId, sample.DisplayClipId,
@@ -107,6 +109,7 @@ public static class PresetSceneStyleProjection
         ParentIndex? parents = null;
         return frame with { Lines = [.. frame.Lines.Select(sample =>
         {
+            if (sample.Caption is not null) return sample;
             if (sample.LeadIn is { ResolvedStyle: null } leadIn)
                 sample = sample with { LeadIn = leadIn with { ResolvedStyle = LeadInStyleResolver.ResolveForBinding(snapshot, sample, frame, resolver) } };
             if (!resolver.RequiresProjection) return sample;

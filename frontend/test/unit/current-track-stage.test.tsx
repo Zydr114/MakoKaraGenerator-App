@@ -128,28 +128,45 @@ describe('当前轨叠加层', () => {
     expect(stage.onCommitLine).toHaveBeenCalledTimes(1);
   });
 
-  it('选中逐字后，对应注音可在完全重合时置顶点选与拖动', () => {
-    const geometry = computeOverlayStageGeometry({ ...compact, showRuby: true, lineRowCount: 3 });
+  it.each([
+    { height: 90, selected: 'a', beat: undefined },
+    { height: 130, selected: 'b', beat: undefined },
+    { height: 280, selected: 'a', beat: 'b' },
+  ])('高度 $height 时选中句或打拍目标的逐字与注音共同置顶，可悬停、点选和拖动', ({ height, selected, beat }) => {
+    const geometry = computeOverlayStageGeometry({ ...compact, totalHeight: height, showRuby: true, lineRowCount: 3 });
     const rubyBands = lines.map(line => ({
       id: line.id, lineId: line.id, tokenId: 't' + line.id, rubyId: 'r' + line.id, segmentId: 's' + line.id,
-      text: line.id, startUs: line.startUs, endUs: line.endUs, status: 'imported' as const, follow: false,
+      text: 'r' + line.id, startUs: line.startUs, endUs: line.endUs, status: 'imported' as const, follow: false,
     }));
     const onCommitRuby = vi.fn();
-    const selection = { lineId: 'a', tokenId: 'ta' };
-    const stage = mount({ geometry, rubyBands, selection, onCommitRuby });
-    const y = center(geometry.rubyBar);
-    stage.click(150, y);
-    expect(stage.onSelect).toHaveBeenCalledWith({ ...selection, segmentId: 'sa' }, { additive: false });
-    stage.pointer('pointerdown', 100, y);
-    stage.pointer('pointermove', 110, y);
-    stage.pointer('pointerup', 110, y);
-    stage.pointer('pointerdown', 300, y);
-    stage.pointer('pointermove', 290, y);
-    stage.pointer('pointerup', 290, y);
-    expect(onCommitRuby.mock.calls).toEqual([
-      [[{ ...selection, rubyId: 'ra', segmentId: 'sa', startUs: 1_100_000, endUs: 3_000_000 }]],
-      [[{ ...selection, rubyId: 'ra', segmentId: 'sa', startUs: 1_000_000, endUs: 2_900_000 }]],
-    ]);
+    const onCommitTokens = vi.fn();
+    const selection = { lineId: selected };
+    const liveBeatTarget = beat ? { branchId: 'primary', lineId: beat, tokenId: 't' + beat } : undefined;
+    const stage = mount({ geometry, rubyBands, selection, liveBeatTarget, onCommitRuby, onCommitTokens });
+    const lineId = beat ?? selected;
+    const token = { lineId, tokenId: 't' + lineId };
+    const segment = { ...token, segmentId: 's' + lineId };
+    for (const [area, label, target] of [
+      [geometry.tokenBar, 't' + lineId, token], [geometry.rubyBar, 'r' + lineId, segment],
+    ] as const) {
+      const y = center(area);
+      stage.pointer('pointermove', 150, y);
+      expect(stage.canvas.title).toContain(label + ' · ');
+      stage.click(150, y);
+      expect(stage.onSelect).toHaveBeenLastCalledWith(target, { additive: false });
+      stage.pointer('pointerdown', 100, y);
+      stage.pointer('pointermove', 110, y);
+      stage.pointer('pointerup', 110, y);
+      stage.pointer('pointerdown', 300, y);
+      stage.pointer('pointermove', 290, y);
+      stage.pointer('pointerup', 290, y);
+    }
+    for (const [callback, target] of [[onCommitTokens, token], [onCommitRuby, { ...segment, rubyId: 'r' + lineId }]] as const) {
+      expect(callback.mock.calls).toEqual([
+        [[{ ...target, startUs: 1_100_000, endUs: 3_000_000 }]],
+        [[{ ...target, startUs: 1_000_000, endUs: 2_900_000 }]],
+      ]);
+    }
   });
 
   it('同一时刻交叠的句子和字同时绘制，结构色带与命中区域对齐', () => {
@@ -171,7 +188,7 @@ describe('当前轨叠加层', () => {
     drawAcousticBaseLayer({ ...base, geometry, lines, rowByLine });
     expect(labels.filter(([label]) => /^t?[abc]$/.test(label))).toEqual([
       ...lines.map(line => [line.text, center(rowByLine!.get(line.id)!.lineBar)]),
-      ...lines.map(line => ['t' + line.text, center(rowByLine!.get(line.id)!.tokenBar)]),
+      ...lines.map(line => ['t' + line.text, center(geometry.tokenBar)]),
     ]);
     const structure = computeOverlayStageGeometry({ ...compact, clipTrackCount: 3 });
     drawAcousticBaseLayer({ ...base, geometry: structure, lines: [], tracks });

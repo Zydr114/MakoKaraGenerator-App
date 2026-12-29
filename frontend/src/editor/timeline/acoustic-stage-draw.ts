@@ -1206,7 +1206,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       );
     }
 
-    // 10. 注音带，紧凑时多行可重叠。
+    // 10. 所有行共用注音带，允许重叠。
     if (geometry.showRuby && geometry.rubyBar.height > 0) {
       for (const band of rubyBands) {
         const rubyBar = rowFor(band.lineId)?.rubyBar;
@@ -1258,7 +1258,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       }
     }
 
-    // 11. 逐字条随所属行分层
+    // 11. 所有行共用逐字带，与注音层序一致。
     for (const lineItem of lines) {
       const tokenBar = rowFor(lineItem.id)?.tokenBar;
       if (!tokenBar?.height) continue;

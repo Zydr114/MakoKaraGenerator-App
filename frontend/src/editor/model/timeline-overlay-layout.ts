@@ -40,8 +40,6 @@ export interface OverlayStageGeometry {
   clipTrackCount: number;
   showRuby: boolean;
   totalHeight: number;
-  /** 紧凑布局允许多行注音共用一条带，歌词和逐字始终各自分行。 */
-  sharedRuby: boolean;
   lyricRows: readonly OverlayLyricRow[];
   clipRows: readonly { index: number; area: VerticalBand }[];
   compactOverlay: boolean;
@@ -70,15 +68,14 @@ function currentTrackGeometry(options: OverlayStageOptions, rowHeight: number): 
   const count = structure ? options.clipTrackCount : Math.max(1, options.lineRowCount ?? 1);
   const showTokens = !structure && (options.showTokens ?? true);
   const showRuby = !structure && options.showRuby;
-  // 每个分行始终可见。上下各留 2px，中间留 20px 给拖听，拥挤时先让注音共用一条带，再等比压低行高。
+  // 只有句子分行。所有句子共用下沿的一条注音带和一条逐字带，剩余空间留给拖听。
   const top = stage.top + 2;
   const bottom = stage.bottom - 2;
   const minCore = 20;
   const available = Math.max(0, bottom - top - minCore);
-  const sharedRuby = showRuby && count > 1 && available < count * (2 + Number(showTokens)) * rowHeight;
-  const details = Number(showTokens) + Number(showRuby && !sharedRuby);
-  const upper = showTokens || showRuby ? count : Math.ceil(count / 2);
-  const lower = count - upper + details * count + Number(sharedRuby);
+  const details = Number(showTokens) + Number(showRuby);
+  const upper = details ? count : Math.ceil(count / 2);
+  const lower = count - upper + details;
   const pitch = Math.min(rowHeight, available / (upper + lower));
   const coreTop = top + upper * pitch;
   const coreBottom = bottom - lower * pitch;
@@ -86,7 +83,8 @@ function currentTrackGeometry(options: OverlayStageOptions, rowHeight: number): 
   const slot = (y: number) => band(y + inset, pitch - 2 * inset);
   const emptyTop = band(top, 0);
   const emptyBottom = band(bottom, 0);
-  const commonRuby = sharedRuby ? slot(coreBottom) : undefined;
+  const rubyBar = showRuby ? slot(coreBottom) : emptyBottom;
+  const tokenBar = showTokens ? slot(bottom - pitch) : emptyBottom;
   const lyricRows: OverlayLyricRow[] = [];
   const clipRows: OverlayStageGeometry['clipRows'][number][] = [];
   for (let index = 0; index < count; index++) {
@@ -94,23 +92,17 @@ function currentTrackGeometry(options: OverlayStageOptions, rowHeight: number): 
     if (structure) {
       clipRows.push({ index, area });
     } else {
-      const detailTop = coreBottom + (Number(sharedRuby) + index * details) * pitch;
-      lyricRows.push({
-        index,
-        lineBar: area,
-        rubyBar: commonRuby ?? (showRuby ? slot(detailTop) : emptyBottom),
-        tokenBar: showTokens ? slot(detailTop + (details - 1) * pitch) : emptyBottom,
-      });
+      lyricRows.push({ index, lineBar: area, rubyBar, tokenBar });
     }
   }
   return {
-    ruler, stage, showRuby, sharedRuby, lyricRows, clipRows,
+    ruler, stage, showRuby, lyricRows, clipRows,
     compactOverlay: true,
     totalHeight: stage.bottom,
     acousticCore: band(coreTop, Math.max(minCore, coreBottom - coreTop)),
     lineBar: lyricRows[0]?.lineBar ?? emptyTop,
-    rubyBar: lyricRows[0]?.rubyBar ?? emptyBottom,
-    tokenBar: lyricRows[0]?.tokenBar ?? emptyBottom,
+    rubyBar,
+    tokenBar,
     clipsTop: stage.bottom,
     clipTrackHeight: pitch,
     clipTrackCount: options.clipTrackCount,
@@ -144,7 +136,6 @@ export function computeOverlayStageGeometry(options: OverlayStageOptions): Overl
 
   return {
     compactOverlay: false,
-    sharedRuby: false,
     lyricRows: [{ index: 0, lineBar, rubyBar, tokenBar }],
     clipRows: Array.from({ length: clipTrackCount }, (_, index) => ({
       index, area: band(clipsTop + index * OVERLAY_CLIP_TRACK_HEIGHT, OVERLAY_CLIP_TRACK_HEIGHT),
@@ -388,21 +379,23 @@ export function hitTestOverlayStage(
     return { kind: 'acousticEmpty', inLineBand: true };
   }
 
+  // 逐字与注音都按绘制顺序从上层往下找。先锁定句子，再判断边缘，防止拖动重叠的另一句。
+  const frontSpans = <T extends TimedSpan & { lineId: string; follow?: boolean | undefined }>(
+    spans: readonly T[], editable: boolean,
+  ) => {
+    if (geometry.lyricRows.length === 1) return inRow(spans);
+    const us = usAt(viewport, x);
+    const front = spans.findLast(item => {
+      if (data.rowByLine && !data.rowByLine.has(item.lineId)) return false;
+      const margin = editable && !item.follow ? tolerancePx * viewport.usPerPx : 0;
+      return us >= item.startUs - margin && us < item.endUs + margin;
+    });
+    return front ? spans.filter(item => item.lineId === front.lineId) : [];
+  };
+
   // 注音带
   if (inBand(y, row.rubyBar)) {
-    // 共用注音带时从最后绘制的片段开始命中。只联动同一句的边界，避免把交叠的另一句一起拖走。
-    let rubySpans: readonly OverlayRubySpan[];
-    if (geometry.sharedRuby) {
-      const us = usAt(viewport, x);
-      const front = data.ruby.findLast(item => {
-        const margin = permissions.rubyEdge && !item.follow ? tolerancePx * viewport.usPerPx : 0;
-        return us >= item.startUs - margin && us < item.endUs + margin;
-      });
-      if (!front) return empty;
-      rubySpans = data.ruby.filter(item => item.lineId === front.lineId);
-    } else {
-      rubySpans = inRow(data.ruby);
-    }
+    const rubySpans = frontSpans(data.ruby, permissions.rubyEdge);
     if (permissions.rubyEdge) {
       const editableRuby = rubySpans.filter((item) => !item.follow);
       const targets = pickEdges(viewport, editableRuby, x, tolerancePx, singleEdgeOnly);
@@ -415,7 +408,7 @@ export function hitTestOverlayStage(
 
   // Token 底部胶囊条（单 Token 边缘，不联动相邻 Token）
   if (inBand(y, row.tokenBar)) {
-    const tokens = inRow(data.tokens);
+    const tokens = frontSpans(data.tokens, permissions.tokenEdge);
     if (permissions.tokenEdge) {
       const picked = pickSingleTokenEdge(viewport, tokens, x, tolerancePx, permissions.selectedTokenId);
       if (picked) return { kind: 'tokenEdge', targets: [picked], inCore: false };

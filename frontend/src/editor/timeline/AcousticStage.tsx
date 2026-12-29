@@ -38,7 +38,7 @@ import {
   type LiveBeatOverlayRange,
   type StageClipTrack,
 } from './acoustic-stage-draw';
-import { buildStageItems, stageItemLabel, type StageItem } from './stage-items';
+import { buildStageItems, lineOnTop, stageItemLabel, type StageItem } from './stage-items';
 import { xOf } from '../model/timeline';
 import { observeCanvasDevicePixels, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from '../theme/timeline';
@@ -173,15 +173,14 @@ export const AcousticStage = memo(function AcousticStage(props: {
     () => visibleLyricRows(props.geometry, props.lineRows, props.lines, props.followSpans),
     [props.geometry, props.lineRows, props.lines, props.followSpans],
   );
-  // 共用注音带时，先选中句子或字就能把对应注音置顶，绘制与指针沿用相同的层序。
-  const frontLine = props.geometry.sharedRuby ? props.liveBeatTarget?.lineId ?? props.selection?.lineId : undefined;
-  const hitData = useMemo(() => {
-    const ruby = frontLine ? [
-      ...items.ruby.filter(band => band.lineId !== frontLine),
-      ...items.ruby.filter(band => band.lineId === frontLine),
-    ] : items.ruby;
-    return { ...items, rowByLine, ruby };
-  }, [items, rowByLine, frontLine]);
+  // 已选句子的逐字和注音一起置顶。打拍期间优先显示正在打拍的句子。
+  const frontLine = props.geometry.lyricRows.length > 1 ? props.liveBeatTarget?.lineId ?? props.selection?.lineId : undefined;
+  const hitData = useMemo(() => ({
+    ...items, rowByLine,
+    paintLines: lineOnTop(props.lines, frontLine),
+    tokens: lineOnTop(items.tokens, frontLine),
+    ruby: lineOnTop(items.ruby, frontLine),
+  }), [items, rowByLine, props.lines, frontLine]);
   const hitDataRef = useRef(hitData);
   hitDataRef.current = hitData;
   const [announcement, setAnnouncement] = useState('');
@@ -227,7 +226,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       viewport: p.viewport,
       palette: p.palette,
       prefs: p.prefs,
-      lines: p.lines,
+      lines: hitDataRef.current.paintLines,
       rowByLine: hitDataRef.current.rowByLine,
       rubyBands: hitDataRef.current.ruby,
       selection: p.selection,

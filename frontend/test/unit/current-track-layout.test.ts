@@ -56,8 +56,9 @@ describe('当前轨在波形内分行', () => {
       expect(hitTestOverlayStage(g, vp, x, center(row.lineBar), data, editable)).toMatchObject({ kind: 'lineBody', line });
     }
     const [a, b] = g.lyricRows;
-    expect(a!.rubyBar).toEqual(b!.rubyBar);
-    const areas = [a!.lineBar, b!.lineBar, g.acousticCore, a!.rubyBar, a!.tokenBar, b!.tokenBar];
+    expect(a!.rubyBar).toBe(b!.rubyBar);
+    expect(a!.tokenBar).toBe(b!.tokenBar);
+    const areas = [a!.lineBar, b!.lineBar, g.acousticCore, g.rubyBar, g.tokenBar];
     for (const [i, area] of areas.entries()) {
       expect(area.height).toBeGreaterThanOrEqual(8);
       expect(area.top).toBeGreaterThanOrEqual(i ? areas[i - 1]!.bottom : g.ruler.bottom);
@@ -81,7 +82,7 @@ describe('当前轨在波形内分行', () => {
     expect(hit(g, data, 11, g.lineBar).kind).toBe('lineEdge');
   });
 
-  it('同一时刻的重叠行、字与端点分别命中，无关行不联动', () => {
+  it('仅句子错开，逐字重叠时只命中最上层的字和端点', () => {
     const g = computeOverlayStageGeometry({ ...compact, rowHeight: 24, totalHeight: 152, lineRowCount: 3 });
     const lines = ['a', 'b', 'c'].map(id => ({ id, lineId: id, startUs: 1_000_000, endUs: 3_000_000 }));
     const tokens = lines.map(line => ({ ...line, id: 't' + line.id, tokenId: 't' + line.id }));
@@ -92,9 +93,10 @@ describe('当前轨在波形内分行', () => {
       const line = lines[row.index]!;
       expect(hit(g, data, 150, row.lineBar)).toMatchObject({ kind: 'lineBody', line });
       expect(hit(g, data, 100, row.lineBar)).toMatchObject({ kind: 'lineEdge', line });
-      expect(hit(g, data, 150, row.tokenBar)).toMatchObject({ kind: 'tokenBody', token: tokens[row.index] });
-      expect(hit(g, data, 100, row.tokenBar)).toMatchObject({ kind: 'tokenEdge', targets: [{ span: tokens[row.index] }] });
+      expect(row.tokenBar).toBe(g.tokenBar);
     }
+    expect(hit(g, data, 150, g.tokenBar)).toMatchObject({ kind: 'tokenBody', token: tokens[2] });
+    expect(hit(g, data, 100, g.tokenBar)).toMatchObject({ kind: 'tokenEdge', targets: [{ span: tokens[2] }] });
     expect(hit(g, data, 100, g.acousticCore).kind).toEqual('acousticEmpty');
   });
 
@@ -115,14 +117,18 @@ describe('当前轨在波形内分行', () => {
     });
   });
 
-  it('单行紧凑窗口同时保留歌词、注音、逐字，空间足够时各行注音独占一条带', () => {
+  it('紧凑时保留歌词、注音、逐字，拉高后也只有一条注音带和一条逐字带', () => {
     const g = computeOverlayStageGeometry({ ...compact, showRuby: true });
     expect(g.lineBar.height).toBeGreaterThan(0);
     expect(g.rubyBar.top).toBeGreaterThan(g.acousticCore.bottom);
     expect(g.tokenBar.top).toBeGreaterThan(g.rubyBar.bottom);
     const large = computeOverlayStageGeometry({ ...compact, totalHeight: 200, rowHeight: 24, lineRowCount: 2, showRuby: true });
-    expect(large.lyricRows[1]!.rubyBar.top).toBeGreaterThan(large.tokenBar.bottom);
-    expect(large.lyricRows[1]!.tokenBar.top).toBeGreaterThan(large.lyricRows[1]!.rubyBar.bottom);
+    const single = computeOverlayStageGeometry({ ...compact, totalHeight: 200, rowHeight: 24, showRuby: true });
+    for (const row of large.lyricRows) {
+      expect(row.rubyBar).toEqual(single.rubyBar);
+      expect(row.tokenBar).toEqual(single.tokenBar);
+    }
+    expect(large.lyricRows[1]!.lineBar.top).toBeGreaterThan(large.lineBar.bottom);
   });
 
   it('显示所有跟随译文，尚未完成打轴的行仍可显示已打拍的字', () => {

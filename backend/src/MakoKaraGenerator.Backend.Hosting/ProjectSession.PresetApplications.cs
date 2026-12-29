@@ -58,6 +58,11 @@ public sealed partial class ProjectSession
         budget.Item(item.Snapshot.EffectRecipes.Length);
         List<ProjectPresetRecipeDto> recipes = [];
         Dictionary<(string, string), EffectPackageSchemaDto> packages = [];
+        var presentation = Workspace.Project.LyricPresentation;
+        // 字幕允许只应用模板的一部分。读取保留的配方时以实际执行投影为准，快照和覆写原值不动。
+        var running = item.Target.Kind == ProjectEffectBindingKind.Node && presentation.FindNode(item.Target.Id!)?.TextBlock is not null
+            ? item.ProjectInstances(presentation).Where(instance => instance.Enabled).Select(instance => instance.Id).ToHashSet(StringComparer.Ordinal)
+            : null;
         foreach (var recipe in item.Snapshot.EffectRecipes)
         {
             var overlay = item.RecipeOverrides.GetValueOrDefault(recipe.RecipeId);
@@ -65,7 +70,8 @@ public sealed partial class ProjectSession
             budget.Text(recipe.RecipeId, recipe.Name, recipe.PackageId, recipe.Revision, recipe.ExportId, recipe.Parameters.Json, parameters);
             string effective = recipe.Parameters.Merge(overlay?.Parameters).Json;
             budget.Text(effective);
-            bool enabled = item.IsRecipeEnabled(recipe);
+            bool enabled = running is null ? item.IsRecipeEnabled(recipe)
+                : item.Identities.Any(identity => identity.RecipeId == recipe.RecipeId && running.Contains(identity.InstanceId));
             recipes.Add(new(recipe.RecipeId, recipe.Name, (TemplateEffectTargetDto)recipe.Target, recipe.PackageId,
                 recipe.Revision, recipe.ExportId, recipe.Enabled, overlay?.Enabled, enabled,
                 recipe.Parameters.Json, parameters, effective, overlay is not null));

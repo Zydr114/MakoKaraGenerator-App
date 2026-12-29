@@ -14,7 +14,7 @@ public static class ProjectSnapshotSourceProject
         var sourceIds = snapshot.PresetApplications.Items.SelectMany(item => item.Identities).Select(item => item.InstanceId).ToHashSet(StringComparer.Ordinal);
         var projected = snapshot.PresetApplications.Items
             .Where(item => PresetApplicationTargets.Exists(snapshot.Lyrics, snapshot.LyricPresentation, item.Target))
-            .SelectMany(item => item.ProjectInstances()).ToDictionary(item => item.Id, StringComparer.Ordinal);
+            .SelectMany(item => item.ProjectInstances(snapshot.LyricPresentation)).ToDictionary(item => item.Id, StringComparer.Ordinal);
         var actual = snapshot.Effects.Instances.Where(item => sourceIds.Contains(item.Id)).ToArray();
         if (actual.Length != projected.Count || actual.Any(item => !projected.TryGetValue(item.Id, out var expected) || !item.Equals(expected)))
             throw new SnapshotContractException("SnapshotPresetInvalid", "固定快照的预设投影实例与源身份不一致。");

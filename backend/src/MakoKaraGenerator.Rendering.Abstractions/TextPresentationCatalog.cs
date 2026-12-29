@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.Text;
 
 namespace MakoKaraGenerator.Rendering;
 
@@ -45,6 +46,9 @@ public sealed class TextLinePresentation
     /// <summary>可见区间终点，不包括退场续播。</summary>
     public long EndUs => Block.Range.EndUs;
 
+    /// <summary>给宿主校验当前可寻址单元，不按身份前缀猜测归属。</summary>
+    public bool ContainsUnit(string id) => _styles.ContainsKey(id);
+
     /// <summary>解析独立文字的样式和材质来源。整行基准不覆盖片段的局部排版。</summary>
     public PresetStyleResolution StyleFor(string? tokenId = null) =>
         tokenId is null ? Block.RowStyles[RowIndex] : _styles[tokenId];
@@ -79,7 +83,7 @@ public sealed class TextPresentationCatalog
 
     /// <summary>取得快照独有的展示行，含当前未显示的行。</summary>
     public static TextPresentationCatalog For(ProjectSnapshot snapshot) =>
-        snapshot.Effects.Instances.IsEmpty ? Empty : Cache.GetValue(snapshot, Build);
+        snapshot.Effects.Packages.IsEmpty ? Empty : Cache.GetValue(snapshot, Build);
 
     internal SceneDefinition Extend(SceneDefinition source) => Rows.IsEmpty ? source : _definitions.GetValue(source, definition =>
     {
@@ -93,21 +97,46 @@ public sealed class TextPresentationCatalog
         return definition with { Elements = elements.ToImmutable() };
     });
 
-    private static TextPresentationCatalog Build(ProjectSnapshot snapshot)
+    // 节点上的文字导出可以显式涵盖后代。需要逐元素坐标的材质也必须使用同一份行和字形几何。
+    private static IEnumerable<ScheduledTextBlock> TextTargets(ProjectSnapshot snapshot)
     {
         var blocks = TextBlockSchedule.For(snapshot);
-        if (blocks.IsEmpty) return Empty;
-        var targets = new HashSet<string>(StringComparer.Ordinal);
+        if (blocks.IsEmpty) yield break;
+        var direct = new HashSet<string>(StringComparer.Ordinal);
+        var inherited = new HashSet<string>(StringComparer.Ordinal);
+        var packages = new Dictionary<(string, string), EffectPackageDefinition>();
+        EffectPackageDefinition Read(string id, string revision)
+        {
+            if (!packages.TryGetValue((id, revision), out var package))
+                packages.Add((id, revision), package = EffectPackageDefinition.Read(snapshot.Effects.GetPackage(id, revision)));
+            return package;
+        }
+        bool RequiresUnits(SourceMaterialReference reference)
+        {
+            var material = reference.Material;
+            var package = Read(material.PackageId, material.Revision);
+            var export = package.GetMaterial(material.ExportId);
+            return package.ImageGraphs[export.GraphPath].Plan.Definition.Space == GraphCoordinateSpace.Token;
+        }
         foreach (var effect in snapshot.Effects.Instances)
         {
             if (!effect.Enabled || effect.Binding.Kind != ProjectEffectBindingKind.Node) continue;
-            var nodeId = effect.Binding.Id!;
-            if (targets.Contains(nodeId) || !blocks.Any(block => block.NodeId == nodeId)) continue;
-            var package = snapshot.Effects.GetPackage(effect.PackageId, effect.Revision);
-            if (TextBlockStyleSupport.RequiresTextLines(EffectPackageDefinition.Read(package).GetExport(effect.ExportId)))
-                targets.Add(nodeId);
+            var export = Read(effect.PackageId, effect.Revision).GetExport(effect.ExportId);
+            if (!TextBlockStyleSupport.RequiresTextLines(export)) continue;
+            direct.Add(effect.Binding.Id!);
+            if (effect.Binding.IncludeDescendants) inherited.Add(effect.Binding.Id!);
         }
-        if (targets.Count == 0) return Empty;
+        foreach (var block in blocks)
+            if (direct.Contains(block.NodeId)
+                || inherited.Count != 0 && PresetSceneStyleProjection.NodePath(snapshot, block.NodeId).Any(inherited.Contains)
+                || block.Styles.Any(style => SourceMaterialCatalog.Collect(style).Any(RequiresUnits)))
+                yield return block;
+    }
+
+    private static TextPresentationCatalog Build(ProjectSnapshot snapshot)
+    {
+        var blocks = TextTargets(snapshot).ToArray();
+        if (blocks.Length == 0) return Empty;
 
         // 工程允许用户自定义来源 ID。即使与内部候选名相同，也不给脚本跨来源的写权。
         var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -130,7 +159,6 @@ public sealed class TextPresentationCatalog
         var rows = ImmutableArray.CreateBuilder<TextLinePresentation>();
         foreach (var block in blocks)
         {
-            if (!targets.Contains(block.NodeId)) continue;
             string branchId = Allocate("caption/" + Uri.EscapeDataString(block.NodeId));
             var lines = ImmutableArray.CreateBuilder<LyricLine>(block.Content.Rows.Length);
             var styles = new List<Dictionary<string, PresetStyleResolution>>();
@@ -144,16 +172,15 @@ public sealed class TextPresentationCatalog
                 var tokens = ImmutableArray.CreateBuilder<LyricToken>();
                 string text = string.Concat(row.Spans.Select(span => span.Text));
                 int spanIndex = 0, end = row.Spans[0].Text!.Length;
-                var units = StringInfo.GetTextElementEnumerator(text);
-                while (units.MoveNext())
+                foreach (var unit in GraphemeSplitter.Enumerate(text))
                 {
-                    int start = units.ElementIndex;
+                    int start = unit.Start;
                     while (start >= end) end += row.Spans[++spanIndex].Text!.Length;
                     // 修改颜色或拆分片段不会改变文字单元身份。跨片段字素由首字符的样式负责。
                     string id = Allocate(lineId + "/unit/" + start.ToString(CultureInfo.InvariantCulture));
                     var resolution = resolutions[spanIndex];
                     unitStyles.Add(id, resolution);
-                    tokens.Add(LyricToken.Create(id, units.GetTextElement(), styleOverride: resolution.Style == basis
+                    tokens.Add(LyricToken.Create(id, unit.Text, styleOverride: resolution.Style == basis
                         ? null : LyricStyleOverride.FromStyle(resolution.Style)));
                 }
                 styles.Add(unitStyles);

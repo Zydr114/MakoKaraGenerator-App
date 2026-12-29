@@ -40,6 +40,30 @@ public sealed class TextPresentationTests
             ExportId = export, Binding = new(ProjectEffectBindingKind.Node, "title"),
         }]) };
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task 祖先的文字效果只按显式后代范围取得展示行(bool descendants)
+    {
+        var project = Attach(CaptionProject(), await ClusterExit(), "cluster-exit");
+        var tree = project.LyricPresentation;
+        var child = tree.FindNode("title")!;
+        var root = new SceneContainerDefinition { Id = "credits" };
+        var effect = Assert.Single(project.Effects.Instances);
+        var ancestor = effect with { Id = "ancestor", Binding = new(ProjectEffectBindingKind.Node, root.Id, includeDescendants: descendants) };
+        var snapshot = ProjectSnapshot.FromProject(project with
+        {
+            LyricPresentation = tree with { Nodes = [root, child with { ParentId = root.Id }] },
+            Effects = new(project.Effects.Packages, [ancestor]),
+        });
+        Assert.Equal(descendants ? 2 : 0, TextPresentationCatalog.For(snapshot).Rows.Length);
+        var both = snapshot with { Effects = new(project.Effects.Packages, [ancestor, effect]) };
+        Assert.Equal(2, TextPresentationCatalog.For(both).Rows.Length);
+        if (descendants)
+            Assert.Equal(TextPresentationCatalog.For(snapshot).Rows.Select(row => row.BindingId),
+                TextPresentationCatalog.For(both).Rows.Select(row => row.BindingId));
+    }
+
     [Fact]
     public async Task 无歌词的展示行保留各片段样式和半开时段且禁用效果后不复用行目录()
     {

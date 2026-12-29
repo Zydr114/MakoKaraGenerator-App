@@ -1,6 +1,6 @@
 # SDK 2.10 扩展计划：歌词 Token 混排与动态换字体
 
-实施基于主线 `430a6a5c`。范围已扩展到编辑器、样式命令与模板。继续支持现有 SDK 2.10.x 效果包。下文的新增入口和能力名均为设计草案。
+实施基于主线 `430a6a5c`。范围已扩展到编辑器、样式命令与模板。继续支持现有 SDK 2.10.x 效果包。[作者指南](../style-reference/guide-token-typography.md)列出了正式接口、清单权限与可编译示例。
 
 ## 一、已确认的行为
 
@@ -29,9 +29,9 @@
 
 [LoadPure](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.Pure.cs) 在调用 `Declare` 前已创建源索引，[LayoutAt](../../backend/src/MakoKaraGenerator.Scripting/Projection/PureSourceIndexes.cs) 可查询场景。若在普通 `Declare` 中边查几何边改排版，不同效果可能看到不同的基础行。
 
-建议新增独立、可选的排版前入口。先收集全部已授权实例的声明并冻结，再让现有 `Declare`、源索引、编辑参考帧、几何采样和逐帧求值使用同一结果。
+独立、可选的排版前入口为 `ITokenTypographyEffect.ConfigureTypography`。先收集全部已授权实例的声明并冻结，再让现有 `Declare`、源索引、编辑参考帧、几何采样和逐帧求值使用同一结果。
 
-1. 只读输入限于固定源 Token、绑定范围、参数、字体资源和确定性种子。禁止读取当前帧、历史和待求解的几何。按固定输入求值，参数、绑定、源内容或资源修订变化时失效。
+1. 只读输入限于写入绑定内的源歌词 Token、参数和确定性种子。禁止读取当前帧、历史和待求解的几何。按固定输入求值，参数、绑定、源内容或资源修订变化时失效。
 2. 输出为按来源和绑定限定的稀疏字体族、字号覆盖。验证目标归属、字号为有限正值、字体引用和输出预算。按属性处理冲突，沿用宿主确定性顺序和诊断机制，禁止依赖线程完成顺序。失败时撤回该实例的无效输出。
 3. 在实际装载的行样式和预设解析完成后应用覆盖。复用 [ShapeTextRow](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaSceneGeometry.TextBlocks.cs) 的字素边界和连续区间合并逻辑。仅在有效排版参数变化处划分整形区间，相同参数跨 Token 一起整形，保留字偶距与连字。跨边界字素采用起始元素的排版。
 4. [LineLayout.Compose](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaSceneGeometry.TextRun.cs) 合并原文偏移、字位、墨迹和逐单元字体参数。歌词仍保留演唱、逐字覆盖和 Ruby 绘制路径。按底字实际字号计算注音比例和扫字羽化。复核行间距、布局适配、退场副本及预览与导出的一致性。
@@ -42,7 +42,7 @@
 - **入口**　为 `TextOutput` 增加只接受目标和字体的写入。只读查询提供静态请求字体、实际回退字体和有效字号。先检查绑定、能力、输出声明及 [字簇独立性](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextClusters.cs)。跨 Token 共享字簇拒绝局部改写并给出诊断。底字换字体不联动替换注音。
 - **替换**　以完整源字簇整形目标字体，继承该字位的字号、字重和斜体。按原分配宽度与新字形组宽度之差的一半平移，保持原基线。一个原始绘制单元可以承载多个新字形，保留原 `DrawUnitId` 与源区间。不得把原字体的 glyph ID 直接交给新字体绘制。下一帧未写入即恢复静态字形。
 - **几何**　保持基础布局与原轮廓查询稳定。绘制、描边、阴影、发光、变形、文字表面捕获使用替换字形和实际墨迹。按新墨迹扩展必要的中间表面并计入资源预算，避免溢出部分被内部裁掉。需要替换后轮廓的下游效果通过新增只读查询获取，避免同一阶段读回尚未合成的输出。
-- **资源**　复用 [会话字体收集](../../backend/src/MakoKaraGenerator.Runtime.Hosting/ProjectRenderSessionFactory.cs) 和字体回退。包字体句柄限定到资源修订，不开放文件路径或原生句柄。覆盖系统缺字、包字体缺失和无轮廓字形的降级与诊断。按字体身份、静态参数、源字簇和必要上下文做有界缓存，禁止逐帧重排整行或污染静态布局缓存。
+- **资源**　复用[会话字体收集](../../backend/src/MakoKaraGenerator.Runtime.Hosting/ProjectRenderSessionFactory.cs)和字体回退。按固定包修订加载角色为 `font` 的文件，SDK 使用字体内部族名，不开放文件路径或原生句柄。按字体身份、静态参数和源字簇做有界缓存，避免逐帧重排整行或污染静态布局缓存。
 
 ## 五、实施顺序与验收
 

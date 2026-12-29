@@ -83,6 +83,7 @@ SDK 对每次求值检查写入，宿主再对整帧所有实例执行相同检�
 | `UndeclaredPackageOutput` | 对齐清单输出与准备数据中的输出 ID、类型、图层及资源种类 |
 | `UnsupportedGlyphPartition` | 检查单元的独立性，使用独立字簇或整行变换 |
 | `InvalidTypography`、`InvalidFontSize` | 每次 `Set` 至少指定字体或字号。字号须为有限正数，单位为画布像素 |
+| `TypographyBudgetExceeded` | 一次会话所有实例合计最多声明 200,000 条 Token 排版覆盖。同一实例多次写入同一 Token 合并为一条 |
 | `InvalidFontFamily` | 填写非空白的字体族名，最长 256 个 UTF-16 单元，不含控制字符 |
 | `PropertyTargetUnsupported` | 动态换字体时仅传入绑定内有真实字体的独立底字字簇。参见[字簇筛选示例](guide-token-typography.md) |
 | `WarpOutsideDomain` | 扩大网格定义域以覆盖字框、装饰和实际映射范围 |

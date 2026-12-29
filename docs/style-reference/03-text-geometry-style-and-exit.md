@@ -39,6 +39,10 @@
 
 字簇使用字体整形后的实际单元。`UnitIndex` 的编号范围为整行基础字或完整的一段注音；`OwnerTokens` 列出该单元关联的全部源元素，UTF-16 范围用于定位对应源文本，独立动画边界以实际字簇为准。独立动画先检查 `CanTransformIndependently`；共享连字可采用整行变换。基础字共享连字时，关联的注音字簇仍可按自身独立性参与动画。
 
+#### SDK 2.10 字体与字号
+
+在 `ConfigureTypography` 中用 `output.Set` 指定 Token 的静态排版。用 `frame.GetTypography(target)` 查询字簇的静态字号和实际字体。播放时可以用 `output.SetFontFamily(target, family)` 替换独立底字字簇的字体。字号、字位、基线和扫字路径保持不变，新墨迹可伸出原字位。晚期用 `VisualFrame.TryGetDrawnOutline` 获取实际绘制轮廓。完整控制器与权限声明见[歌词混排与动态换字体](guide-token-typography.md)。
+
 #### SDK 2.2 几何索引与选择器
 
 `frame.GeometryIndex` 和 `frame.Text` 指向同一只读视图，只在本次文字调用期间有效。每个采样时刻共享基础几何与排序结果，输出范围和退场进度仍按实例区分。`GetLineLoad(bindingId)` 查询装载，缺失时返回 `null`。`Get(target)`、`GetInkBounds`、`GetAdvanceBounds` 和 `GetBaseline` 返回目标的基础几何、墨迹框、排版框和基线起点。组几何使用原有 `GroupGeometry`。

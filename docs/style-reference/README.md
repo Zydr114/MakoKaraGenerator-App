@@ -33,10 +33,13 @@
 | [投影、文字表面与残影](guide-projection-and-afterimages.md) | 制作文字倒影，在切镜和重新装载时重置轨迹 | [SDK 2.8](08-api-signature-index.md#2019-sdk-28-新类型及扩展成员) |
 | [文字替换、碎散与快门](guide-text-replacement-and-shutter.md) | 申请接管文字，协调退场、换句与多样本曝光 | [SDK 2.9](08-api-signature-index.md#2020-sdk-29-新类型及扩展成员) |
 | [留边切片](guide-padded-fragments.md) | 让弯曲的文字切片保留框外描边、阴影和辉光 | [SDK 2.10](08-api-signature-index.md#2021-sdk-210-扩展成员) |
+| [歌词混排与动态换字体](guide-token-typography.md) | 按 Token 排版，播放时在原字位切换字体，读取实际绘制轮廓 | [SDK 2.10 扩展](08-api-signature-index.md#2021-sdk-210-扩展成员) |
 
 <a id="migration"></a>
 
 ## 迁移到 2.10
+
+已有 2.10.x 包可原样使用。字体扩展沿用当前包格式和 SDK 版本。使用扩展时请核对宿主、Worker 和开发工具是否支持[新增能力](guide-token-typography.md)。以下步骤适用于 2.10 之前的包。
 
 1. 保留原包和工程副本。App、Worker 和 DevKit 只接收包格式 3、`sdkVersion` 为 `2.10.x`、`shaderProfile` 为 `skia-ganesh-3.119.4-v2` 的清单。2.0～2.9 的包会触发 `PackageProfileMismatch`，内嵌旧包的工程和模板也会受影响。
 2. 在源码副本中将 `sdkVersion` 设为 `"2.10.0"`，核对实际使用的 `requires`、`optionalRequires` 和输出。原先走回退分支的可选能力可能已启用。作者自己的 `version` 与 SDK 版本独立。

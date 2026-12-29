@@ -32,6 +32,8 @@
 
 ## 7. [几何、注音与播放头](03-text-geometry-style-and-exit.md#7-几何注音与播放头)
 
+[歌词混排与动态换字体（SDK 2.10 扩展）](guide-token-typography.md) · [排版接口签名](08-api-signature-index.md#2021-sdk-210-扩展成员)
+
 [字族与几何字段](03-text-geometry-style-and-exit.md#71-字族与几何字段) · [字簇](03-text-geometry-style-and-exit.md#72-字簇) · [行、标记和组](03-text-geometry-style-and-exit.md#73-行标记和组) · [最终播放头](03-text-geometry-style-and-exit.md#74-最终播放头)
 
 ## 8. [文字变换与网格变形](03-text-geometry-style-and-exit.md#8-文字变换与网格变形)

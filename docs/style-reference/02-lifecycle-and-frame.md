@@ -12,12 +12,15 @@
 
 固定输入准备时调用一次 `Declare`。对请求时刻，宿主按需要依次执行文字阶段、合成文字结果、解析粒子，再执行晚期绘制阶段。预览跳转、重复取帧和乱序取帧都通过目标歌曲时刻直接求值。
 
+启用[歌词混排](guide-token-typography.md)时，宿主先收集所有已授权实例的 `ConfigureTypography` 声明，再向普通 `Declare` 开放布局查询。静态入口只能读取固定源 Token、参数和种子。播放中的换字体写在 `Evaluate` 中。
+
 | 接口 | 作者实现的方法 |
 | --- | --- |
 | `IPureKaraokeEffect<TPrepared>` | `TPrepared Declare(DeclareContext source)`；`void Evaluate(in TextFrame frame, TPrepared data, TextOutput output)` |
 | `IPureVisualEffect<TPrepared>` | 上述两个方法，加 `void EvaluateVisuals(in VisualFrame frame, TPrepared data, VisualOutput output)` |
 | `IPureKaraokeEffect` | 相同入口，准备类型统一写成 `PreparedEffect` |
 | `IPureVisualEffect` | 使用 `PreparedEffect` 的晚期入口，搭配非泛型文字入口 |
+| `ITokenTypographyEffect` | 在文字入口之外实现 `void ConfigureTypography(TypographyContext source, TypographyOutput output)` |
 
 泛型入口的 `TPrepared` 派生自 `PreparedEffect`，文字与晚期阶段共用同一个准备类型。接口负责泛型与非泛型调用之间的转接。
 
@@ -156,7 +159,7 @@
 
 `FramePresentations` 提供 `LinesInBinding`、`TokensInBinding`、`MarksInBinding`，以及真实组目录 `Groups`。
 
-在工程 Schema 42 中，独立文本块的模板绑定保存在节点上。宿主依据导出声明选择 SDK v2 的既有目标。已支持 `node` 的控制器仍接收节点绑定。仅支持 `lines` 或 `tokens` 且能在块内执行的控制器，接收该块对应的行或文字单元。SDK v2 的公开签名保持不变。
+在工程 Schema 43 中，独立文本块的模板绑定保存在节点上。宿主依据导出声明选择 SDK v2 的既有目标。已支持 `node` 的控制器仍接收节点绑定。仅支持 `lines` 或 `tokens` 且能在块内执行的控制器，接收该块对应的行或文字单元。
 
 - 处理整块变换、透明度和组图像图时，从 `TextFrame.GroupGeometry` 取 `GroupTarget`。填充和各层描边也可以使用包材质。
 - 仅声明 `node` 绑定的控制器也能读取绑定范围内正在展示的文字。例如，倒影效果可以读取最终文字几何并向 Overlay 绘制，无须额外声明行或单元写入。空块或尚未装载的块没有当前展示行。读取范围不会扩大效果的写入权限。

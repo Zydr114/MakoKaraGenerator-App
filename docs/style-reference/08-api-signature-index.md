@@ -30,7 +30,7 @@
 | [20.18 SDK 2.7 新类型及扩展成员](#2018-sdk-27-新类型及扩展成员) | [`AudioFeatures`](#audiofeatures-1)、[`ParticleSource.Canvas`](#particlesourcecanvas)、[`ParticleSource.Shape`](#particlesourceshape)、[`Trail`](#trail-1)、[`Attachment`](#attachment)、[`AudioMix`](#audiomix)、[`AudioRhythm`](#audiorhythm)、[`AudioRhythmEvent`](#audiorhythmevent)、[`AudioSpectrumSample`](#audiospectrumsample)、[`CapabilityNames`](#capabilitynames-1)、[`CursorEmissionPlan`](#cursoremissionplan-1)、[`EmitterSource`](#emittersource)、[`EmitterSourceKind`](#emittersourcekind)、[`FrequencyScale`](#frequencyscale)、[`Motion`](#motion)、[`ParticleHead.Fixed`](#particleheadfixed)、[`ParticleSchedule`](#particleschedule-1)、[`ParticleSpace`](#particlespace)、[`RhythmEmissionPlan`](#rhythmemissionplan)、[`Signal<T>`](#signalt)、[`SpriteSheet`](#spritesheet) |
 | [20.19 SDK 2.8 新类型及扩展成员](#2019-sdk-28-新类型及扩展成员) | [`GeometrySample`](#geometrysample-1)、[`Camera25D`](#camera25d)、[`CapabilityNames`](#capabilitynames-2)、[`DeclareContext`](#declarecontext-1)、[`GeometryHistory`](#geometryhistory)、[`ProjectedPoint25D`](#projectedpoint25d)、[`TextOutput`](#textoutput-1)、[`TextSurface`](#textsurface)、[`TextSurfaceParts`](#textsurfaceparts)、[`TextSurfaces`](#textsurfaces)、[`TextWrite.Camera`](#textwritecamera)、[`TextWrite.Transform3D`](#textwritetransform3d)、[`Transform3D`](#transform3d)、[`VisualFrame`](#visualframe-1)、[`VisualOutput`](#visualoutput-1)、[`VisualPrimitiveKind`](#visualprimitivekind-1) |
 | [20.20 SDK 2.9 新类型及扩展成员](#2020-sdk-29-新类型及扩展成员) | [`CapabilityNames`](#capabilitynames-3)、[`Replacements`](#replacements)、[`TextOutput`](#textoutput-2)、[`TextWrite.Replacement`](#textwritereplacement)、[`VisualFrame`](#visualframe-2)、[`VisualOutput`](#visualoutput-2) |
-| [20.21 SDK 2.10 扩展成员](#2021-sdk-210-扩展成员) | [`Mesh`](#mesh-1) |
+| [20.21 SDK 2.10 扩展成员](#2021-sdk-210-扩展成员) | [`Mesh`](#mesh-1)、[`ITokenTypographyEffect`](#itokentypographyeffect)、[`TypographyContext`](#typographycontext)、[`TypographyOutput`](#typographyoutput)、[`ClusterTypography`](#clustertypography)、[`TextFrame`](#textframe-1)、[`TextOutput`](#textoutput-3)、[`TextWrite.FontFamily`](#textwritefontfamily)、[`VisualFrame`](#visualframe-3)、[`CapabilityNames`](#capabilitynames-4) |
 
 ## 20. 完整类型与成员速查
 
@@ -4257,12 +4257,76 @@ sealed class TextWrite.MaterialLayer
 
 ### 20.21 SDK 2.10 扩展成员
 
-[示例与使用说明 · 留边切片](guide-padded-fragments.md)
+[留边切片](guide-padded-fragments.md) · [歌词混排与动态换字体](guide-token-typography.md)
 
 #### Mesh
 
 ```text
   method static Mesh2D FragmentsPadded(Rect2 inkBounds, Rect2 sampleBounds, int columns, int rows, ImmutableArray<Affine2> transforms, ImmutableArray<double> opacities = default)
+```
+
+#### ITokenTypographyEffect
+
+```text
+  method void ConfigureTypography(TypographyContext source, TypographyOutput output)
+```
+
+#### TypographyContext
+
+```text
+  property ImmutableArray<SourceToken> Tokens { get; }
+  property ParameterValues Parameters { get; }
+  property ulong Seed { get; }
+```
+
+#### TypographyOutput
+
+```text
+  method void Set(TokenId tokenId, string? fontFamilyName = null, float? fontSizePx = null)
+```
+
+#### ClusterTypography
+
+```text
+  ctor (string? FontFamilyName, string ResolvedFamilyName, float FontSizePx, int FontWeight, bool IsBold, bool IsItalic)
+  property string? FontFamilyName { get; init; }
+  property string ResolvedFamilyName { get; init; }
+  property float FontSizePx { get; init; }
+  property int FontWeight { get; init; }
+  property bool IsBold { get; init; }
+  property bool IsItalic { get; init; }
+```
+
+#### TextFrame
+
+```text
+  method ClusterTypography? GetTypography(TextClusterTarget target)
+```
+
+#### TextOutput
+
+```text
+  method void SetFontFamily(TextClusterTarget target, string fontFamilyName)
+```
+
+#### TextWrite.FontFamily
+
+```text
+  property string FamilyName { get; }
+```
+
+#### VisualFrame
+
+```text
+  method bool TryGetDrawnOutline(TextClusterTarget target, out GlyphOutline? outline)
+```
+
+#### CapabilityNames
+
+```text
+  const string TokenTypography = "token.typography"
+  const string TypographyRead = "typography.read"
+  const string ClusterFont = "cluster.font"
 ```
 
 ## 21. 示例与源码索引
@@ -4300,5 +4364,5 @@ sealed class TextWrite.MaterialLayer
 - [包与能力版本](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)、[包参数格式](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageParameterParser.cs)
 - [图文件格式](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageImageGraphs.cs)、[程序格式](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageShaderPrograms.cs)、[SVG 格式](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageSvgResources.Parser.cs)
 - [媒体查询](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/MediaFeatures.cs)、[音频特征](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/AudioFeatures.cs)
-- [公开签名核对文件](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)
+- [2.10 原始签名](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)、[兼容扩展签名](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.additions.txt)、[排版入口与逐帧写入](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/Typography.cs)
 - [冻结 HTTP API 清单](../../backend/web/api-index.md)与[行为合同](../../backend/web/api-contract.md)

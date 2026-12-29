@@ -205,6 +205,7 @@ PY
 | `csharp` | C# 源码 |
 | `asset` | README 等一般附属文件 |
 | `image` | 包图片 |
+| `font` | 包字体文件，按字体内部的族名引用 |
 | `svg` | SVG 源文件 |
 | `svgResource` | SVG 使用描述文件 |
 | `graph` | 图 JSON |
@@ -222,7 +223,7 @@ PY
 | 输出 `kind` | 支持的 `target` | 用途 |
 | --- | --- | --- |
 | `VisualTransform` | `tokenFamily`、`baseToken`、`line`、`group`、`textMark`、`cluster` | 仿射与对应目标的 Warp |
-| `StyleModulation` | `tokenFamily`、`baseToken`、`group`、`textMark`，2.2 起支持 `cluster` 和 `line` | 对应目标的透明度、外观、扫字或材质参数。组、字簇和行仅支持透明度 |
+| `StyleModulation` | `tokenFamily`、`baseToken`、`group`、`textMark`，2.2 起支持 `cluster` 和 `line` | 对应目标的透明度、外观、扫字或材质参数。组和行仅支持透明度。底字可声明静态排版，字簇可写透明度或字体 |
 | `ImageGraph` | `tokenFamily`、`line`、`group`、`textMark` | 图绑定 |
 | `ImageGraph` | `region` | 材质导出 |
 | `Overlay` | `canvas` | controller 的粒子与晚期图元 |
@@ -258,6 +259,7 @@ PY
 | `2.8.0` | [投影、文字表面与残影](guide-projection-and-afterimages.md) | `geometry.history`、`transform.25d`、`visuals.afterimages`、`visuals.textSurface` |
 | `2.9.0` | [文字替换、碎散与快门](guide-text-replacement-and-shutter.md) | `visuals.replacement` |
 | `2.10.0` | [留边切片](guide-padded-fragments.md) | 沿用 2.9 的权限 |
+| `2.10.x` 扩展 | [歌词混排与动态换字体](guide-token-typography.md) | `token.typography`、`typography.read`、`cluster.font`。使用包级必需能力，两项写入还须列入对应输出 |
 
 C# 中可用 `CapabilityNames` 的同值常量，`CapabilityNames.All` 列出全集。名称区分大小写。画布输出在自身的 `requires` 中同时列出所用能力；包级必需或可选能力覆盖各导出的声明。补丁号不扩大权限。
 

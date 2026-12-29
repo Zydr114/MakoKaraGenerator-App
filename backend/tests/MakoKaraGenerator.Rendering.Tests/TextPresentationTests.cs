@@ -113,6 +113,20 @@ public sealed class TextPresentationTests
     }
 
     [Fact]
+    public async Task 缓存管线与内部排版后端提供一致的连字写入目标()
+    {
+        var snapshot = LigatureSnapshot(await ClusterExit());
+        using var renderer = new SkiaRenderPipeline();
+        var cached = new CachedRenderPipeline(renderer);
+        var view = TextPresentationCatalog.Measure(snapshot, cached, default);
+        var row = Assert.Single(TextPresentationCatalog.For(view).Rows);
+        var frame = cached.GetSceneFrame(snapshot, 300_000);
+        Assert.Equal(["o", "ffi", "c", "e"], row.Line.Tokens.Select(unit => unit.Text));
+        Assert.Equal(row.Line.Tokens.Select(unit => unit.Id),
+            frame.TokenGeometries.Select(geometry => geometry.WithRuby.TokenId.Value));
+    }
+
+    [Fact]
     public async Task 字幕会话先合并真实连字再分配独立写入目标且保持原始快照()
     {
         var snapshot = LigatureSnapshot(await ClusterExit());

@@ -78,22 +78,26 @@ public sealed class VideoExporterTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task 音频报告与普通复制或透明PCM的实际产物一致(bool transparent, bool aacSource)
+    [InlineData(ExportVideoFormat.OpaqueMp4, null, false, false)]
+    [InlineData(ExportVideoFormat.OpaqueMp4, "aac", false, true)]
+    [InlineData(ExportVideoFormat.OpaqueMp4Hevc, "aac", true, false)]
+    [InlineData(ExportVideoFormat.TransparentProRes4444, null, false, false)]
+    [InlineData(ExportVideoFormat.TransparentProRes4444, "aac", false, false)]
+    [InlineData(ExportVideoFormat.OpaqueWebmVp9, "libopus", false, true)]
+    [InlineData(ExportVideoFormat.TransparentWebmVp9, "libopus", true, false)]
+    public async Task 音频报告与各容器的实际复制或重编码结果一致(ExportVideoFormat format, string? sourceEncoder,
+        bool normalize, bool expectedCopy)
     {
         string source = CreateWav();
-        if (aacSource)
+        if (sourceEncoder is not null)
         {
-            string encoded = Path.Combine(_directory.Path, "source.m4a");
+            string encoded = Path.Combine(_directory.Path, sourceEncoder == "aac" ? "source.m4a" : "source.ogg");
             ProcessStartInfo start = new("ffmpeg")
             {
                 RedirectStandardError = true, UseShellExecute = false,
             };
             foreach (string argument in new[] { "-nostdin", "-hide_banner", "-loglevel", "error",
-                "-i", source, "-c:a", "aac", "-b:a", "192k", encoded })
+                "-i", source, "-c:a", sourceEncoder, "-b:a", "192k", encoded })
                 start.ArgumentList.Add(argument);
             using Process process = Process.Start(start)!;
             string error = await process.StandardError.ReadToEndAsync();
@@ -105,24 +109,27 @@ public sealed class VideoExporterTests : IDisposable
         using SkiaRenderPipeline pipeline = new(new SkiaTextLayoutEngine());
         FfmpegMediaProbe probe = new();
         VideoExporter exporter = new(pipeline, probe, new FfmpegMediaEncoder());
-        string output = Path.Combine(_directory.Path, transparent ? "actual.mov" : "actual.mp4");
+        var profile = format.Profile();
+        string output = Path.Combine(_directory.Path, "actual" + profile.Extension);
         ExportReport report = await exporter.ExportAsync(CreateProject(source), new VideoExportOptions
         {
             OutputPath = output, IncludeAudio = true,
-            Format = transparent ? ExportVideoFormat.TransparentProRes4444 : ExportVideoFormat.OpaqueMp4,
+            Format = format, NormalizeAudioDuration = normalize,
         });
         MediaFileInfo actual = (await probe.ProbeFileAsync(output))!;
         Assert.True(report.IsVerified);
-        Assert.Equal(transparent ? "pcm_s16le" : "aac", actual.Audio!.CodecName);
+        Assert.Equal(profile.AudioCodec, actual.Audio!.CodecName);
         Assert.Equal(actual.Audio.CodecName, report.AudioCodecName);
-        Assert.Equal(!transparent && aacSource, report.AudioCopied);
-        if (transparent)
+        Assert.Equal(expectedCopy, report.AudioCopied);
+        if (profile.AudioCodec == "pcm_s16le")
         {
             Assert.Contains(report.Warnings, warning => warning.Contains("透明 MOV 使用 pcm_s16le", StringComparison.Ordinal));
             Assert.DoesNotContain(report.Warnings, warning => warning.Contains("MP4", StringComparison.Ordinal)
                 || warning.Contains("无损复制", StringComparison.Ordinal));
         }
-        else Assert.Contains(report.Warnings, warning => warning.Contains(aacSource ? "无损复制" : "重编码为 aac", StringComparison.Ordinal));
+        else Assert.Contains(report.Warnings, warning => warning.Contains(expectedCopy ? "无损复制" : $"重编码为 {profile.AudioCodec}", StringComparison.Ordinal));
+        if (profile.Muxer == "webm")
+            Assert.DoesNotContain(report.Warnings, warning => warning.Contains("MP4", StringComparison.Ordinal));
     }
 
     [Theory]

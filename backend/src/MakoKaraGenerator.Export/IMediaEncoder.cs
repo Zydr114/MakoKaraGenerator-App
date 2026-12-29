@@ -30,6 +30,22 @@ public sealed record AudioEncodingPlan(bool Copy, string CodecName, string Reaso
     /// <summary>重编码时使用的目标音频编码器。</summary>
     public const string FallbackCodecName = "aac";
 
+    internal static AudioEncodingPlan Decide(ExportProfile profile, string? sourceCodecName,
+        bool normalizeDuration, int? bitrateKbps)
+    {
+        if (bitrateKbps.HasValue)
+            return Resolve(profile, null, bitrateKbps);
+        // 补静音使用 apad 滤镜，不能与复制压缩音轨同时使用。
+        if (normalizeDuration)
+            return new(false, profile.AudioCodec, $"为对齐画面时长，音轨重编码为 {profile.AudioCodec}。");
+        if (profile.Muxer == "mp4")
+            return Decide(sourceCodecName);
+        if (profile.Muxer == "webm"
+            && string.Equals(sourceCodecName, profile.AudioCodec, StringComparison.OrdinalIgnoreCase))
+            return new(true, profile.AudioCodec, $"源音频编码 {profile.AudioCodec} 可直接放进 WebM，无损复制。");
+        return Resolve(profile, null);
+    }
+
     // 兼容旧的 MP4 直接复制策略，其余容器的音轨须满足所选预设。
     internal static AudioEncodingPlan Resolve(ExportProfile profile, AudioEncodingPlan? requested, int? bitrateKbps = null)
     {

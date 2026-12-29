@@ -139,8 +139,8 @@ public sealed class VideoExporter
             if (!options.Overwrite && File.Exists(options.OutputPath))
                 throw new IOException($"输出文件已存在：{options.OutputPath}");
             audioPlan = audioPath is null ? null
-                : options.AudioEncodingPlanOverride ?? AudioEncodingPlan.Resolve(profile, AudioEncodingPlan.Decide(audioInfo?.CodecName),
-                    options.EncodingOptions?.AudioBitrateKbps);
+                : options.AudioEncodingPlanOverride ?? AudioEncodingPlan.Decide(profile, audioInfo?.CodecName,
+                    options.NormalizeAudioDuration, options.EncodingOptions?.AudioBitrateKbps);
             request = new()
             {
                 OutputPath = options.OutputPath, Width = target.PixelWidth, Height = target.PixelHeight,

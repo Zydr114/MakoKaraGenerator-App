@@ -25,3 +25,39 @@ export function colorBytes(color: Color): Rgba {
 export function colorText(color: Color) {
   return formatColor(colorBytes(color));
 }
+
+const channels = { R: 'red', G: 'green', B: 'blue', H: 'hue', S: 'saturation', V: 'brightness', A: 'alpha' } as const;
+export type Channel = keyof typeof channels;
+export type InputDraft = { field: Channel | 'HEX'; text: string; error?: string };
+
+export function channelValue(color: Color, field: Channel) {
+  const value = field === 'R' || field === 'G' || field === 'B'
+    ? colorBytes(color)[channels[field]]
+    : color.getChannelValue(channels[field]) * (field === 'A' ? 100 : 1);
+  return Number(value.toFixed(2));
+}
+
+export function maxChannel(field: Channel) {
+  return field === 'H' ? 360 : ['R', 'G', 'B'].includes(field) ? 255 : 100;
+}
+
+export function editInput(color: Color, field: InputDraft['field'], text: string, rgbOnly: boolean) {
+  let next: Color | undefined;
+  let error: string;
+  if (field === 'HEX') {
+    next = importColor(text, rgbOnly, color);
+    error = '请输入 3、6 或 8 位十六进制颜色。';
+  } else {
+    const max = maxChannel(field);
+    const value = Number(text);
+    const byte = field === 'R' || field === 'G' || field === 'B';
+    error = `${field} 请输入 0–${max} ${byte ? '的整数' : '之间的数值'}。`;
+    if (/^(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) && value <= max && (!byte || Number.isInteger(value))) {
+      if (byte) {
+        const bytes = { ...colorBytes(color), [channels[field]]: value };
+        next = importColor(formatColor(bytes), rgbOnly, color)?.withChannelValue('alpha', color.getChannelValue('alpha'));
+      } else next = color.withChannelValue(channels[field], field === 'A' ? value / 100 : value);
+    }
+  }
+  return { color: next ?? color, input: { field, text, ...(!next && { error }) } };
+}

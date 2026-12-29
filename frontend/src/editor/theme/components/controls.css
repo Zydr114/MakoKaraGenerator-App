@@ -208,15 +208,13 @@
   border-radius: var(--radius-compact);
   background: transparent;
 }
+.color-picker-swatch, .picker-alpha-track {
+  --checks: repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 10px 10px;
+  background: var(--checks);
+}
 .color-picker-swatch {
   border-radius: inherit;
-  background-color: var(--picker-color);
-  background-image: linear-gradient(45deg, color-mix(in srgb, var(--on-surface) 12%, transparent) 25%, transparent 25%),
-    linear-gradient(-45deg, color-mix(in srgb, var(--on-surface) 12%, transparent) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--on-surface) 12%, transparent) 75%),
-    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--on-surface) 12%, transparent) 75%);
-  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
-  background-size: 8px 8px;
+  background: linear-gradient(var(--picker-color), var(--picker-color)), var(--checks);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
 }
 .color-input .color-picker-trigger[data-disabled] .color-picker-swatch {
@@ -327,13 +325,15 @@
   font-weight: var(--fw-regular);
   line-height: var(--lh-tight);
 }
-.color-picker-slider > .react-aria-SliderTrack {
+.picker-alpha-track, .color-picker-slider .react-aria-SliderTrack {
   border-radius: var(--radius-track);
   outline: none;
 }
-.color-picker-slider.alpha > .react-aria-SliderTrack {
-  background-color: var(--alpha-color);
-  background-image: linear-gradient(to right, transparent, var(--alpha-color));
+.picker-pair { font-size: var(--fs-sm); }
+.picker-pair .color-picker-swatch { border-radius: var(--radius-swatch); }
+.picker-body .field:has([aria-invalid=true]) { box-shadow: inset 0 0 0 1px var(--error); }
+.color-picker-slider.alpha .react-aria-SliderTrack {
+  background: linear-gradient(to right, transparent, var(--alpha-color));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
 }
 @keyframes pop-in {

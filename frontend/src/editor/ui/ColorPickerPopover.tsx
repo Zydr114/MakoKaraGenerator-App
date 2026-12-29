@@ -5,7 +5,7 @@ import {
 } from 'react-aria-components';
 import { Button } from './Button';
 import { cls } from './cls';
-import { colorText, importColor } from './color-draft';
+import { channelValue, colorText, editInput, importColor, maxChannel, type Channel, type InputDraft } from './color-draft';
 import { isImeKey } from './is-editing';
 
 interface PickerProps {
@@ -25,7 +25,7 @@ interface Edit {
   original: Color;
   color: Color;
   identity: string;
-  input?: string;
+  input?: InputDraft;
 }
 
 export function ColorPickerPopover(props: PickerProps) {
@@ -40,15 +40,15 @@ export function ColorPickerPopover(props: PickerProps) {
   const valid = !props.isDisabled && edit?.identity === identity;
   const color = valid ? edit.color : original;
   const text = colorText(color);
-  const invalid = edit?.input !== undefined && !importColor(edit.input, rgbOnly);
+  const invalid = edit?.input?.error;
+  const [hsv, setHsv] = useState(false);
 
   const open = () => {
     if (active.current || props.isDisabled) return;
     active.current = true;
     outside.current = false;
     const input = props.inputText;
-    const initial = input !== undefined ? importColor(input, rgbOnly, original) : undefined;
-    setEdit({ original, color: initial ?? original, identity, ...(input !== undefined && { input }) });
+    setEdit({ original, color: original, identity, ...(input !== undefined && input !== props.value && editInput(original, 'HEX', input, rgbOnly)) });
   };
   const close = (apply: boolean) => {
     if (!active.current) return;
@@ -64,12 +64,35 @@ export function ColorPickerPopover(props: PickerProps) {
     if (active.current) preview.current?.(undefined);
     active.current = false;
   }, []);
-  const change = (next: Color, input?: string) => {
+  const change = (next: Color, input?: InputDraft) => {
     if (!valid || !active.current) return;
     setEdit({ original: edit.original, color: next, identity, ...(input !== undefined && { input }) });
     preview.current?.(colorText(next));
   };
 
+  const type = (field: InputDraft['field'], raw: string) => {
+    const next = editInput(color, field, raw, rgbOnly);
+    change(next.color, next.input);
+  };
+  const numeric = (field: Channel) => {
+    const value = channelValue(color, field);
+    const max = maxChannel(field);
+    const unit = max === 100 ? '%' : field === 'H' ? '°' : '';
+    return <label key={field} className="field sm">
+      <span className="in-lbl">{field}</span>
+      <input aria-label={field + unit} inputMode={max === 255 ? 'numeric' : 'decimal'}
+        value={edit?.input?.field === field ? edit.input.text : value}
+        aria-invalid={edit?.input?.field === field && !!invalid}
+        onChange={e => type(field, e.target.value)}
+        onKeyDown={e => {
+          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+          e.preventDefault();
+          const step = (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1);
+          type(field, String(Math.max(0, Math.min(max, Number((value + step).toFixed(2))))));
+        }} />
+      {unit && <span className="unit">{unit}</span>}
+    </label>;
+  };
   return <DialogTrigger isOpen={!!valid} onOpenChange={show => show ? open() : close(outside.current)}>
     <AriaButton aria-label={props.label} className={cls('color-picker-trigger', props.className)}
       isDisabled={!!props.isDisabled} style={{ '--picker-color': text } as CSSProperties}>
@@ -99,15 +122,32 @@ export function ColorPickerPopover(props: PickerProps) {
             {!rgbOnly && <ColorSlider channel="alpha" colorSpace="hsb" className="color-picker-slider alpha"
               style={{ '--alpha-color': color.toString('hex') } as CSSProperties}>
               <Label className="lbl">不透明度</Label>
-              <SliderTrack><ColorThumb className="color-picker-slider-thumb" /></SliderTrack>
+              <div className="picker-alpha-track">
+                <SliderTrack><ColorThumb className="color-picker-slider-thumb" /></SliderTrack>
+              </div>
             </ColorSlider>}
           </ColorPicker>
-          <label className="field sm"><span className="in-lbl">HEX</span>
-            <input aria-label="HEX" value={edit?.input ?? text} aria-invalid={!!invalid} spellCheck={false}
-              onChange={e => change(importColor(e.target.value, rgbOnly, color) ?? color, e.target.value)} />
-          </label>
-          {invalid && <span className="help err" role="alert">请输入 3、6 或 8 位十六进制颜色。</span>}
-          <div className="btnrow">
+          <div className="picker-pair">
+            <Button size="sm" variant="ghost" onPress={() => change(original)} aria-label="恢复原色">
+              <span className="color-picker-swatch" style={{ '--picker-color': colorText(original) } as CSSProperties} />原色
+            </Button>
+            <span><span className="color-picker-swatch" style={{ '--picker-color': text } as CSSProperties} />当前</span>
+          </div>
+          <div className="picker-inputs">
+            <label className="field sm"><span className="in-lbl">HEX</span>
+              <input aria-label="HEX" value={edit?.input?.field === 'HEX' ? edit.input.text : text}
+                aria-invalid={edit?.input?.field === 'HEX' && !!invalid} spellCheck={false}
+                onChange={e => type('HEX', e.target.value)} />
+            </label>
+            {!rgbOnly && numeric('A')}
+          </div>
+          <div className="picker-channels">
+            <Button variant="tonal" size="sm" aria-label="切换 RGB / HSV" isDisabled={!!invalid}
+              onPress={() => setHsv(!hsv)}>{hsv ? 'HSV' : 'RGB'}</Button>
+            {(hsv ? ['H', 'S', 'V'] as const : ['R', 'G', 'B'] as const).map(numeric)}
+          </div>
+          {invalid && <span className="help err" role="alert">{invalid}</span>}
+          <div className="picker-actions">
             <Button size="sm" variant="text" onPress={() => close(false)}>取消</Button>
             <Button size="sm" variant="filled" isDisabled={!!invalid} onPress={() => close(true)}>应用</Button>
           </div>

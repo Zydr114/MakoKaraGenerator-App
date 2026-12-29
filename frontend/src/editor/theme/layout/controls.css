@@ -301,21 +301,42 @@
   scrollbar-width: thin;
 }
 .popover.color-popover {
-  width: 260px;
+  width: 310px;
   min-width: 0;
-  max-width: min(280px, calc(100vw - 24px));
-  max-height: min(420px, var(--visible-height, 420px));
+  max-width: calc(100vw - 24px);
+  max-height: min(calc(100dvh - 24px), var(--visible-height, 100dvh));
   overflow: auto;
   padding: 12px;
 }
 .picker-body {
   display: grid;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
+.picker-body .color-picker-slider {
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--target-min);
+}
+.picker-actions, .picker-pair, .picker-pair > span, .picker-inputs, .picker-channels {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.picker-actions { justify-content: flex-end; }
+.picker-pair > span { margin-inline-end: auto; }
+.picker-pair .color-picker-swatch { width: 36px; height: 22px; }
+.picker-inputs .field, .picker-channels .field { flex: 1; padding: 0 5px; gap: 2px; }
+.picker-inputs .field:first-child { flex: 1.65; }
+.picker-channels .btn { padding-inline: 6px; min-width: var(--target-min); }
+.picker-body .field .in-lbl { min-width: 0; }
+.picker-body .field input { width: 0; }
+.picker-body .field .unit { margin: 0; }
+
 .color-picker-area {
   position: relative;
   width: 100%;
-  height: 156px;
+  height: clamp(100px, 20vh, 156px);
   touch-action: none;
 }
 .color-picker-area-thumb,
@@ -342,7 +363,7 @@
 .color-picker-slider > .lbl {
   display: block;
 }
-.color-picker-slider > .react-aria-SliderTrack {
+.color-picker-slider .react-aria-SliderTrack {
   position: relative;
   width: 100%;
   height: 10px;

@@ -34,6 +34,9 @@ public sealed class EffectOptionalRequirementTests
     [Theory]
     [InlineData("style.glow", true)]
     [InlineData("style.future", false)]
+    [InlineData("cluster.font", false)]
+    [InlineData("token.typography", false)]
+    [InlineData("typography.read", false)]
     public void 可选能力只在支持时授予否则限制到已验证回退(string capability, bool enabled)
     {
         var definition = Read(capability);
@@ -44,6 +47,25 @@ public sealed class EffectOptionalRequirementTests
         Assert.Equal(enabled ? 2 : 1, controller.Outputs.Length);
         Assert.Equal("scale", controller.Outputs[0].Id);
         Assert.Equal(controller.Outputs.ToArray(), controller.TopologicalOutputs.ToArray());
+    }
+
+    [Theory]
+    [InlineData("token.typography", "baseToken", "cluster")]
+    [InlineData("cluster.font", "cluster", "baseToken")]
+    public void 排版写权限要求顶层声明与正确输出目标(string capability, string target, string wrong)
+    {
+        EffectPackageDefinition Parse(string kind, bool required) => EffectPackageDefinition.Read(SdkV2PackageFixture.Contents(manifest =>
+        {
+            if (required) manifest["requires"]!.AsArray().Add(capability);
+            manifest["exports"]![0]!["outputs"]!.AsArray().Add(new JsonObject
+            {
+                ["id"] = "type", ["kind"] = "StyleModulation", ["target"] = kind,
+                ["requires"] = new JsonArray(capability), ["dependsOn"] = new JsonArray(),
+            });
+        }));
+        Assert.Contains(capability, Assert.Single(Parse(target, true).Controllers).Capabilities);
+        Assert.Equal("PackageOutputTargetUnsupported", Assert.Throws<EffectPackageException>(() => Parse(wrong, true)).Code);
+        Assert.Equal("PackageCapabilityMissing", Assert.Throws<EffectPackageException>(() => Parse(target, false)).Code);
     }
 
     [Theory]

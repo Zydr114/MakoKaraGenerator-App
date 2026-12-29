@@ -14,6 +14,7 @@ public static class EffectPackageProfiles
 
     /// <summary>当前宿主已接通的能力全集。</summary>
     public static IReadOnlySet<string> SupportedV2Capabilities { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
+        "token.typography", "cluster.font", "typography.read",
         "token.affine", "line.affine", "group.affine", "mark.affine", "cluster.affine",
         "token.opacity", "group.opacity", "cluster.opacity", "line.opacity", "timeline.index", "timeline.events.v2", "line.exit",
         "style.fill", "style.stroke", "style.shadow", "style.glow", "style.wipe", "style.glow.transient", "style.shadow.transient",

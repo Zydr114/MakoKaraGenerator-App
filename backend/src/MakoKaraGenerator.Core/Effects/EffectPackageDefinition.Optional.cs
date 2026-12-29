@@ -11,6 +11,9 @@ public sealed partial class EffectPackageDefinition
         if (contents.OptionalRequires.IsEmpty) return;
         var controllers = exports.OfType<EffectControllerDefinition>().ToArray();
         var available = EffectPackageProfiles.CapabilitiesFor(contents.Profile);
+        // 新排版权限要求显式顶层 requires，既有 2.10 包对未知可选能力的回退保持原样。
+        bool Granted(string capability) => capability is not ("token.typography" or "cluster.font" or "typography.read")
+            && available.Contains(capability);
         var byController = new Dictionary<string, List<EffectOptionalRequirement>>(StringComparer.Ordinal);
         foreach (var item in contents.OptionalRequires)
         {
@@ -31,12 +34,12 @@ public sealed partial class EffectPackageDefinition
         for (int i = 0; i < exports.Count; i++)
         {
             if (exports[i] is not EffectControllerDefinition controller || !byController.TryGetValue(controller.Id, out var branch)) continue;
-            var missing = branch.Where(item => !available.Contains(item.Capability)).ToArray();
+            var missing = branch.Where(item => !Granted(item.Capability)).ToArray();
             var fallback = missing.SelectMany(item => item.FallbackOutputs).ToHashSet(StringComparer.Ordinal);
             bool Active(EffectOutputDefinition output) => missing.Length == 0 || fallback.Contains(output.Id);
             exports[i] = new EffectControllerDefinition(controller.Id, controller.Name, controller.EntryType, controller.ParameterIds,
                 controller.BindingKinds, [.. controller.Outputs.Where(Active)], [.. controller.TopologicalOutputs.Where(Active)],
-                controller.MediaQueries, [.. contents.Requires, .. branch.Select(item => item.Capability).Where(available.Contains)]);
+                controller.MediaQueries, [.. contents.Requires, .. branch.Select(item => item.Capability).Where(Granted)]);
         }
     }
 }

@@ -54,6 +54,10 @@ public sealed partial class EffectPackageDefinition
                 foreach (string capability in output.Requires)
                 {
                     if (kind == "controller" && contents.OptionalRequires.Any(item => item.Capability == capability)) continue;
+                    if (capability is "token.typography" or "cluster.font" &&
+                        (kind != "controller" || output.Kind != "StyleModulation" ||
+                         output.Target != (capability == "token.typography" ? "baseToken" : "cluster")))
+                        throw Error("PackageOutputTargetUnsupported", path + ".outputs." + output.Id, "排版或换字体输出目标与能力不匹配。");
                     EffectPackageProfiles.RequireKnownCapability(capability, path + ".outputs." + output.Id + ".requires");
                     if (!contents.Requires.Contains(capability, StringComparer.Ordinal))
                         throw Error("PackageCapabilityMissing", path + ".outputs." + output.Id + ".requires", "输出能力必须同时在包 requires 中声明。");

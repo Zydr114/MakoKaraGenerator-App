@@ -208,12 +208,11 @@ public sealed class TimelineProjection
         return _sharedSourceBases.GetValue(snapshot, _ => created);
     }
 
-    internal ImmutableHashSet<BranchId> CaptionBranches { get; }
+    internal ImmutableHashSet<BranchId> CaptionBranches { get; private init; } = [];
 
-    private TimelineProjection(ContentCatalog content, SceneCatalog scene, ImmutableArray<TimelineEvent> events,
-        ImmutableHashSet<BranchId> captionBranches)
+    private TimelineProjection(ContentCatalog content, SceneCatalog scene, ImmutableArray<TimelineEvent> events)
     {
-        Content = content; Scene = scene; Events = events; CaptionBranches = captionBranches;
+        Content = content; Scene = scene; Events = events;
         CursorTransitions = [.. events.OfType<CursorTransitionEvent>()];
         _eventIndexes = new Lazy<EventIndexes>(() => new EventIndexes(this), LazyThreadSafetyMode.ExecutionAndPublication);
     }
@@ -249,7 +248,10 @@ public sealed class TimelineProjection
         events.Sort(TimelineEvent.Comparer);
         if (events.Select(static evt => evt.EventId).Distinct().Count() != events.Count)
             throw new PreparedFrameException("DuplicateTimelineEvent", "固定事件表中存在重复身份，不能悄悄去重。");
-        return new(content, scene, [.. events], [.. TextPresentationProjection.Blocks(snapshot).Select(row => new BranchId(row.Branch.Id))]);
+        return new(content, scene, [.. events])
+        {
+            CaptionBranches = [.. TextPresentationProjection.Blocks(snapshot).Select(row => new BranchId(row.Branch.Id))],
+        };
     }
     private static void AddPerformance(ProjectSnapshot snapshot, ContentCatalog content, ReplayReason reason, List<TimelineEvent> events, CancellationToken cancellationToken)
     {

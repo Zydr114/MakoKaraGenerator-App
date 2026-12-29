@@ -73,7 +73,7 @@ async function sampleChanged(page, before, label) {
   await page.waitFor(`!!${sampleImg} && ${sampleImg}.dataset.sha !== ${JSON.stringify(before)}`, label, 60_000);
   return page.eval(`${sampleImg}.dataset.sha`);
 }
-const sampleSha = (page) => page.eval(`${sampleImg}?.dataset.sha`);
+const sampleSha = (page) => page.waitFor(`${sampleImg}?.dataset.sha`, '当前试样画面', 60_000);
 
 async function selectTemplate(page, templateId, name) {
   await clickAt(page, `[role=row]:has([data-template-id="${templateId}"])`);
@@ -216,6 +216,31 @@ try {
   await page.waitFor(`!document.querySelector('.font-family .font-missing')`, '改回目录里的字体');
   check(!!missing, `目录里没有的字体照常保留并标出（${missing}）`);
 
+  const recent = await page.eval("localStorage.getItem('mako.recentColors')");
+  const pick = async (selector, text, action = '应用') => {
+    await ui.click(page, selector, null, { timeout: 5000 });
+    await ui.fill(page, 'HEX', text, { scope: '.color-picker-dialog', timeout: 5000 });
+    await ui.click(page, 'button', action, { scope: '.color-picker-dialog' });
+    await page.waitFor("!document.querySelector('.color-picker-dialog')", '退出模板取色', 5000);
+  };
+  await ui.choose(page, '未唱颜色模式', '跟随演唱者');
+  await pick('[aria-label="选择默认回退色"]', '#4020807f');
+  check(await ui.value(page, '默认回退色') === '#4020807f' &&
+    await ui.read(page, 'select', '未唱颜色模式', "return el.textContent.includes('跟随演唱者');"),
+    '修改模板表达式回退色后保留跟随模式和 Alpha');
+  await ui.choose(page, '未唱颜色的类型', '渐变');
+  const stop = '[aria-label="选择色标 1 的颜色"]';
+  const strip = "document.querySelector('.template-editor .gradient-strip')?.style.background";
+  const originalStrip = await page.eval(strip);
+  await ui.click(page, stop, null);
+  await ui.fill(page, 'HEX', '#19c04080', { scope: '.color-picker-dialog' });
+  await page.waitFor(`${strip} !== ${JSON.stringify(originalStrip)}`, '渐变缩略条即时变化', 5000);
+  await ui.click(page, 'button', '取消', { scope: '.color-picker-dialog' });
+  await page.waitFor(`${strip} === ${JSON.stringify(originalStrip)} && !document.querySelector('.color-picker-dialog')`, '取消恢复色标', 5000);
+  await pick(stop, '#19c04080');
+  check(await ui.value(page, '色标 1 的颜色') === '#19c04080' && await ui.exists(page, 'textbox', '色标 2 的颜色'),
+    '渐变色标可试调、取消和确认，保留其余色标');
+
   // 3. 材质：导入“自定义波纹材质”作未唱填充
   await ui.click(page, 'tab', '材质');
   await page.waitFor(`!!document.querySelector('.slot-material')`, '材质页签');
@@ -226,6 +251,11 @@ try {
   await page.waitFor(`${sampleFocus} === 'unsungFill' && ${sampleText}.includes('未保存的修改') && !!${sampleImg}`, '试样焦点', 60_000);
   const params = await page.eval(`[...document.querySelectorAll('.material-params [data-param]')].map((r) => r.dataset.param).join(',')`);
   check(params === 'frequencyHz,amplitude,colorA,colorB', `材质：导入 CustomInk 作未唱填充，参数控件 ${params}；试样后端回显焦点“未唱填充”`);
+  const colorParam = '.material-params [data-param=colorA]';
+  await pick(colorParam + ' .color-picker-trigger', '#407860fe');
+  check(await page.eval(`document.querySelector('${colorParam} input').value === '#407860fe' && localStorage.getItem('mako.recentColors') === ${JSON.stringify(recent)}`),
+    '效果包颜色参数保留 Alpha，内层确认不会写入最近色');
+  await ui.click(page, 'button', '恢复默认', { partial: true, scope: colorParam });
 
   const amplitude = '.material-params [data-param=amplitude]';
   let sha = await sampleSha(page);

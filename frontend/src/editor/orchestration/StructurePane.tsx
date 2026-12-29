@@ -441,7 +441,7 @@ export function AssignmentSection(props: {
         <div className="assign-range">
           <Tag tone="accent">{selectedClipIds.length > 1 ? `${selectedClipIds.length} 个片段 · ` : hasClips ? '片段范围 · ' : view.selectedLeadInId ? '前奏目标 · ' : '已选'}
             {props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>
-          {!hasClips && (
+          {!hasClips && (!selection || view.lineFocus) && (
             <Button variant="text" size="sm" isDisabled={!!clipActions.block || clipActions.busy} onPress={clipActions.onNew}>
               为这几句新建片段
             </Button>

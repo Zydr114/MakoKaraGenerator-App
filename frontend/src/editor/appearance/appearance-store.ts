@@ -148,6 +148,7 @@ export class AppearanceStore {
   /** 编排结构：片段、节点目标的有效性和名称；还没读到时为 undefined。 */
   private orchestration: OrchestrationModel | undefined;
   private disposed = false;
+  private targetsPaused = false;
   private lastCursor: EditorSession['navigationCursor'] | EditorSession['navigationRange'];
 
   constructor(
@@ -210,6 +211,12 @@ export class AppearanceStore {
     this.patch({ targets, reselect: undefined, anchorKey: anchorKey ?? targetKey(targets.at(-1)!) });
     this.lastCursor = this.session.navigationRange ?? this.session.navigationCursor;
     this.sync();
+  }
+
+  /** 前奏没有通用样式目标。保留外观页原选择，同时拒绝迟到的属性写入和候选请求。 */
+  pauseTargets(paused: boolean): void {
+    this.targetsPaused = paused;
+    if (paused) this.endTrial();
   }
 
   requireReselection(message: string): void {
@@ -284,7 +291,7 @@ export class AppearanceStore {
     libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary,
     branchInputs?: Record<string, string>, guard?: (revision: Revision) => boolean,
   ): Promise<ApplyResult> {
-    if (this.state.reselect) return 'failed';
+    if (this.targetsPaused || this.state.reselect) return 'failed';
     const targets = this.state.targets;
     const result = await this.run({
       type: 'presetApplications.apply',
@@ -356,6 +363,7 @@ export class AppearanceStore {
    * 只保留最新一次：换模板时中止上一次。工程修订变了（含 409）时按新修订重新生成。
    */
   trial(libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary, timeUs: number, size: PreviewSize, branchInputs?: Record<string, string>): void {
+    if (this.targetsPaused || this.state.reselect) return;
     const targets = this.state.targets;
     const key = templateTrialKey(libraryId, libraryRevision, template, targetsSignature(targets), branchInputs);
     const at = Math.max(0, Math.round(timeUs));
@@ -445,7 +453,7 @@ export class AppearanceStore {
 
   hasFreshStyles(styles: SelectionStyleState | undefined): styles is SelectionStyleState {
     // 选区先发布再加载，存储中的样式键在同步前可能仍指向上一选区。
-    return !this.state.reselect && styles?.status === 'ready' && styles === this.state.styles
+    return !this.targetsPaused && !this.state.reselect && styles?.status === 'ready' && styles === this.state.styles
       && (styles.dataKey ?? styles.key) === styles.key && styles.key === styleSelectionKey(this.state.targets)
       && styles.revision === this.session.latestRevision;
   }

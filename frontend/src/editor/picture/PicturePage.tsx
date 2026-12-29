@@ -3,7 +3,7 @@ import { usePictureAppearance, type AppearancePageProps } from '../appearance/Ap
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
 import { clipTarget, lineTarget, tokenTarget, type AppearanceTarget } from '../model/appearance-targets';
-import { type Selection } from '../model/lyrics';
+import type { Selection } from '../model/lyrics';
 import { usePictureOrchestration, timedSpan } from '../orchestration/OrchestrationPanels';
 import { SceneCanvas } from '../orchestration/SceneCanvas';
 import { previewTimeUs, type PreviewReplacement } from '../preview/PreviewPanel';
@@ -54,11 +54,16 @@ export function PicturePage(props: PicturePageProps) {
   const only = targets.length === 1 ? targets[0] : undefined;
   const selectedClipIds = useMemo(() => targets.flatMap(t => t.kind === 'clip' ? [t.clipId] : []), [targets]);
   const onTargets = useCallback((next: readonly AppearanceTarget[], anchor?: string) => selection.choose(next, anchor), [selection]);
+  // 片段成员、前奏目标只是高亮，跨来源也不能只改当前来源的子集。
+  const layoutRestriction = focus.kind !== 'targets' || targets.some(t => 'branchId' in t && t.branchId !== scene.branchId)
+    ? '请先选择同一来源的歌词。'
+    : selectedClipIds.length ? '请先选中要编排的片段内歌词。'
+    : targets[0]?.kind === 'token' ? '请先回到本句调整布局。' : undefined;
   const orch = usePictureOrchestration({
     ...props, store: orchestration,
     onOpenBlockAppearance: id => { selection.node(id); setEffectRequest(n => n + 1); },
   }, {
-    selectedClipIds, applications: view.applications?.index,
+    layoutRestriction, selectedClipIds, applications: view.applications?.index,
     onSelectNode: id => selection.node(id),
     onSelectClips: ids => selection.choose(ids.map(id => clipTarget(scene.branchId, id))),
     onSelectBranch: branchId => selection.choose([{ kind: 'branch', branchId }]),

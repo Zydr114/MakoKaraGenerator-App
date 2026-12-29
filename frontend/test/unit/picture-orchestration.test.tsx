@@ -123,6 +123,7 @@ describe('画面页复用编排', () => {
     await act(async () => page.store.selectLeadIn('intro'));
     expect(page.parts.position).toBeNull();
     expect(page.parts.canvasProps.leadIn?.id).toBe('intro');
+    expect(page.host.querySelector('.assign-range')?.textContent).not.toContain('为这几句新建片段');
     expect(page.host.querySelector('.lead-in-inspector .ihead')?.textContent).toContain('前奏提示');
     await act(async () => page.button('查看默认前奏样式').click());
     expect(page.options.onSelectLeadInStyle).toHaveBeenCalledOnce();

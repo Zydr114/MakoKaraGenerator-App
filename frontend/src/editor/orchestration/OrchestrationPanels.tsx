@@ -117,6 +117,7 @@ export interface OrchestrationPageProps {
 }
 
 export interface PictureOrchestrationOptions extends AssignmentSelection {
+  layoutRestriction?: string | undefined;
   onSelectNode: (id: string) => void;
   onSelectLeadInStyle: () => void;
   onSelectClipLines: (clip: OrchestrationClip) => void;
@@ -355,7 +356,8 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   };
   useEffect(() => () => store.endLayoutPreview(), [store]);
   const canLayout = session.supportsCommand('orchestration.previewBasicLayout') && session.supportsCommand('orchestration.applyBasicLayout') && !readOnly;
-  const layoutBlock = !program ? NO_PROGRAM : (quickLayoutBlock(branch, program) ?? (canLayout ? undefined : readOnly ? '工程只读，不能快速布局。' : '后端没有开放快速布局。'));
+  const layoutBlock = !program ? NO_PROGRAM : picture?.layoutRestriction ?? quickLayoutBlock(branch, program)
+    ?? (canLayout ? undefined : readOnly ? '工程只读，不能快速布局。' : '后端没有开放快速布局。');
   const layoutBusy = !!view.busy || state.pendingCommands > 0 || state.syncing || view.status !== 'ready';
   const layoutTarget = view.layoutTarget;
 
@@ -633,7 +635,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
         model={view.model}
         program={program}
         lines={lines}
-        range={range}
+        range={!picture || view.lineFocus ? range : undefined}
         busy={!!view.busy}
         onCreate={async (clip, { first, last }) => {
           const outcome = await store.createClip(view.branchId, clip);

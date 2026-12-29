@@ -91,7 +91,7 @@ export class PictureSelection {
       appearance.setOrchestration(model);
       this.check();
     });
-    return () => { unsession(); unmodel(); unroute(); appearance.endTrial(); };
+    return () => { unsession(); unmodel(); unroute(); appearance.endTrial(); appearance.pauseTargets(false); };
   }
 
   private valid(targets: readonly AppearanceTarget[]) {
@@ -110,6 +110,7 @@ export class PictureSelection {
 
   private invalidate(message: string) {
     this.state$.set({ kind: 'reselect', message });
+    this.appearance.pauseTargets(false);
     this.appearance.requireReselection(message);
     this.orchestration.projectSelection(this.session.state.branchId, { kind: 'none' });
   }
@@ -158,6 +159,7 @@ export class PictureSelection {
     if (navigate) this.share(targets, branch, geometry);
     this.cursor = this.navigation;
     this.state$.set({ kind: 'targets', targets, anchor });
+    appearance.pauseTargets(false);
     appearance.projectTargets(targets, anchor);
     orchestration.projectSelection(branch, geometry);
   }
@@ -172,7 +174,7 @@ export class PictureSelection {
   }
 
   selectLeadIn(id?: string, branchId = this.branchId) {
-    this.appearance.endTrial();
+    this.appearance.pauseTargets(true);
     const focus = id ? { kind: 'leadIn', branchId, id } as const : { kind: 'leadInStyle', branchId } as const;
     this.state$.set(focus);
     this.orchestration.projectSelection(branchId, focus);

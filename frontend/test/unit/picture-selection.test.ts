@@ -4,7 +4,7 @@ import { buildOrchestration } from '../../src/editor/model/orchestration';
 import { OrchestrationStore } from '../../src/editor/orchestration/orchestration-store';
 import { PictureSelection } from '../../src/editor/picture/picture-selection';
 import type { EditorSession } from '../../src/editor/session/editor-session';
-import { revision } from '../../src/protocol';
+import { revision, type TemplateSummary } from '../../src/protocol';
 import { fakeSession, LINES, line } from '../support/appearance';
 import { emptySong } from '../support/empty-song';
 
@@ -87,6 +87,24 @@ describe('画面的统一目标', () => {
     orchestration.selectClip('b');
     expect(store.state.targets[0]?.kind).toBe('node');
     expect(commands).toEqual([]);
+  });
+
+  it('前奏不接受上一个通用目标的试看或应用，切回旧页恢复之前的目标', async () => {
+    const { selection, store, commands } = setup();
+    const template: TemplateSummary = {
+      name: '试样', templateId: 't', templateRevision: 'v1', kind: 'line',
+      properties: ['sung.fill'], hasEffectRecipes: false, hasPackages: false, hasPackageMaterials: false,
+    };
+    const stop = selection.connect();
+    selection.lines(['l1']);
+    selection.selectLeadIn('pre');
+    store.trial('builtin', 'r1', template, 0, { width: 320, height: 180 });
+    expect(store.state.trial).toBeUndefined();
+    expect(await store.apply('builtin', 'r1', template)).toBe('failed');
+    expect(commands).toEqual([]);
+    stop();
+    expect(await store.apply('builtin', 'r1', template)).toBe('applied');
+    expect(commands[0]).toMatchObject({ targets: [lineTarget(LINES[0]!)] });
   });
 
   it('歌词入口区分调整本句、选中范围与所属布局，优先使用明确请求', () => {

@@ -45,15 +45,16 @@ export function useObservableShallow<T, S extends Record<string, unknown>>(
 
 /** 为一段字节建 object URL，字节换了或组件卸载时释放。 */
 export function useObjectUrl(blob: Blob | undefined): string | undefined {
-  const [url, setUrl] = useState<string>();
+  const [source, setSource] = useState<{ blob: Blob; url: string }>();
   useEffect(() => {
     if (!blob) {
-      setUrl(undefined);
+      setSource(undefined);
       return;
     }
     const next = URL.createObjectURL(blob);
-    setUrl(next);
+    setSource({ blob, url: next });
     return () => URL.revokeObjectURL(next);
   }, [blob]);
-  return url;
+  // 新 Blob 与旧 URL 不能配对。试调、切换候选时连一帧也不显示过期画面。
+  return source && source.blob === blob ? source.url : undefined;
 }

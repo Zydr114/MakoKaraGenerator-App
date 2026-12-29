@@ -1394,7 +1394,7 @@ try {
   await page.waitFor(js(`return path() === '主歌词 / 画面 / 常规';`), '单击文字选中常规', 10_000);
   await canvasDoubleClick(page, await page.eval(js(`return inkCenter();`)));
   await page.waitFor(js(`return path() === '主歌词 / 第 2 句' && !!document.querySelector('.orchestration .canvas-overlay .overlay-line');`), '双击选中第 2 句', 10_000);
-  const focusedOverlay = await page.eval(js(`return { selected: overlay().selected, hint: document.querySelector('.orchestration').textContent.includes('双击文字选中这一句') };`));
+  const focusedOverlay = await page.eval(js(`return { selected: overlay().selected, hint: document.querySelector('.orch-canvas .canvas-hint')?.textContent.includes('双击编辑文本块或选中歌词') };`));
   await page.waitFor(js(`const f = field('X 偏移', '.line-transform'); return !!f && !__ui.disabled(f);`), '第 2 句的展示读到');
   const lineBox = await page.eval(js(`return canvasBox();`));
   await canvasDrag(page, await page.eval(js(`return lineInkCenter();`)), 60, 0, async () => {

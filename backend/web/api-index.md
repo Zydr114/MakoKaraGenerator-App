@@ -1,10 +1,10 @@
 # 冻结 API 清单
 
-合同 **1.81.0** · HTTP **1** · 产品 **0.126.0** · 基线 `01740fb5561815fae06bf25e719b72224c156d83` · 2026-12-28。
+合同 **1.82.0** · HTTP **1** · 产品 **0.126.0** · 基线 `fde3647069eed0cbcfe2c488d8c98a6ee3f36fff` · 2026-12-29。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
-共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
+共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
 
 | 方法 | 路径 | 认证 | 请求 | 成功响应 | 行为源章节 |
 |---|---|---|---|---|---|
@@ -31,6 +31,7 @@
 | POST | `/api/v1/style-expressions/evaluate` | access + clientId | StyleExpressionEvaluateRequestDto | 200 · StyleExpressionEvaluateResponseDto | §30 |
 | GET | `/api/v1/project-sessions/{id}/resolved-style` | access + clientId | - | 200 · ProjectResolvedStyleResponse | §17 |
 | GET | `/api/v1/project-sessions/{id}/resources` | access + clientId | - | 200 · ProjectResourcesResponse | §17 |
+| GET | `/api/v1/project-sessions/{id}/colors` | access + clientId | - | 200 · ProjectColorsResponse | §6 |
 | GET | `/api/v1/project-sessions/{id}/style` | access + clientId | - | 200 · ProjectStyleResponse | §6 |
 | GET | `/api/v1/project-sessions/{id}/orchestration` | access + clientId | - | 200 · ProjectOrchestrationResponse | §13 |
 | GET | `/api/v1/project-sessions/{id}/orchestration/geometry` | access + clientId | - | 200 · ProjectGeometryReferenceResponse | §13 |

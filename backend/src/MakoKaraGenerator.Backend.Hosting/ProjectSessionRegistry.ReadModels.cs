@@ -4,6 +4,12 @@ namespace MakoKaraGenerator.Backend.Hosting;
 
 public sealed partial class ProjectSessionRegistry
 {
+    public Task<BackendOperationResult<ProjectColorsResponse>> ReadColorsAsync(string clientId, string sessionId,
+        string? expectedRevision, CancellationToken cancellationToken = default) =>
+        TryGet(clientId, sessionId, out ProjectSession session)
+            ? session.ReadColorsAsync(expectedRevision, cancellationToken)
+            : Task.FromResult(BackendOperationResult<ProjectColorsResponse>.Rejected(MissingSessionError(sessionId)));
+
     public Task<BackendOperationResult<PerformersReadModelDto>> ReadPerformersAsync(string clientId, string sessionId,
         string? expectedRevision, CancellationToken cancellationToken = default) =>
         TryGet(clientId, sessionId, out ProjectSession session)

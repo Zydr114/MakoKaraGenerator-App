@@ -9,6 +9,7 @@ internal static partial class ServerEndpoints
     private static void ConfigureReadModelEndpoints(WebApplication app)
     {
         app.MapPost("/api/v1/style-expressions/evaluate", EvaluateStyleExpressionAsync);
+        app.MapGet("/api/v1/project-sessions/{id}/colors", GetColorsAsync);
         app.MapGet("/api/v1/project-sessions/{id}/performers", GetPerformersAsync);
         app.MapGet("/api/v1/project-sessions/{id}/lyrics/branches", GetLyricBranchesAsync);
         app.MapGet("/api/v1/project-sessions/{id}/lyrics/window", GetLyricsWindowAsync);
@@ -21,6 +22,12 @@ internal static partial class ServerEndpoints
         app.MapGet("/api/v1/project-sessions/{id}/preset-applications/{applicationId}/snapshot", GetPresetApplicationSnapshotAsync);
         app.MapGet("/api/v1/project-sessions/{id}/preset-applications/{applicationId}/recipes", GetPresetApplicationRecipesAsync);
         app.MapGet("/api/v1/project-sessions/{id}/preset-applications", GetPresetApplicationsAsync);
+    }
+
+    private static async Task<IResult> GetColorsAsync(string id, HttpRequest request, ProjectSessionRegistry registry)
+    {
+        if (request.Query["expectedRevision"].Count != 1 || request.Query.Count != 1) return InvalidWindow();
+        return Result(await registry.ReadColorsAsync(Client(request), id, request.Query["expectedRevision"][0], request.HttpContext.RequestAborted));
     }
 
     private static async Task<IResult> GetPerformersAsync(string id, HttpRequest request, ProjectSessionRegistry registry)

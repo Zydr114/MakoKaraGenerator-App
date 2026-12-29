@@ -54,7 +54,7 @@
 </p>
 <p align="center">
   <sub>主工作区（截图采集自 v0.123.0）：硬件加速实时预览、Ruby 注音排版、五层模板指派与覆盖式声学时间轴</sub><br />
-  <sub>当前版本基线：<code>v0.126.0</code> · SDK <code>2.10.0</code> · 工程 Schema <code>v42</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.81.0</code></sub>
+  <sub>当前版本基线：<code>v0.126.0</code> · SDK <code>2.10.0</code> · 工程 Schema <code>v42</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.82.0</code></sub>
 </p>
 
 ---

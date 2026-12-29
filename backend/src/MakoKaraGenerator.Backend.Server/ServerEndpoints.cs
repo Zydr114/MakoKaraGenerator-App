@@ -199,7 +199,7 @@ internal static partial class ServerEndpoints
                 "project-sessions.commands.presetApplications.patchRecipeOverride", "project-sessions.commands.presetApplications.restoreRecipeOverride",
                 "project-sessions.commands.presetApplications.forkToTargets",
                 "project-sessions.commands.presetApplications.setEnabled", "project-sessions.commands.presetApplications.remove",
-                "project-sessions.performers.read", "style-expressions.evaluate", "template-preview.simulated-performers",
+                "project-sessions.colors.read", "project-sessions.performers.read", "style-expressions.evaluate", "template-preview.simulated-performers",
                 "project-sessions.commands.performers.add", "project-sessions.commands.performers.update",
                 "project-sessions.commands.performers.reorder", "project-sessions.commands.performers.remove",
                 "project-sessions.commands.lyrics.setPerformers", "project-sessions.style.read", "project-sessions.commands.styles.patch", "project-sessions.commands.styles.restore",

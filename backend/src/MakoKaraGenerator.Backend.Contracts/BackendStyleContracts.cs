@@ -305,3 +305,9 @@ public enum StyleHorizontalAlignment
     /// <summary>Right。</summary>
     Right,
 }
+
+/// <summary>规范化 RGBA 和按工程顺序遇到的第一个静态来源。</summary>
+public sealed record ProjectColorDto(StyleColorDto Color, string Source);
+
+/// <summary>精确修订的静态工程色板，不执行表达式和包代码。</summary>
+public sealed record ProjectColorsResponse(string ProjectSessionId, string ProjectRevision, ProjectColorDto[] Colors);

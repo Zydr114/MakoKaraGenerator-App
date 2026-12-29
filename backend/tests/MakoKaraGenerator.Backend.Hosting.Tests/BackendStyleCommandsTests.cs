@@ -17,6 +17,26 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 public sealed class BackendStyleCommandsTests
 {
     [Fact]
+    public async Task 工程色板覆盖非选中行渐变并按完整字节去重且只读()
+    {
+        using var f = await Fixture.Create();
+        var gradient = new StyleGradientDto(StyleGradientKind.Linear, 0, .5, .5, .5, .5,
+            StyleGradientCoordinateSpace.Line, StyleGradientColorSpace.LinearRgb, StyleGradientHuePath.Shorter,
+            [new(0, new(1, 2, 3, 127)), new(.5, new(1, 2, 3, 128)), new(1, new(1, 2, 3, 127))]);
+        Accepted(await f.Command("0", Patch(Line, new StyleUnsungFillChangeDto(new GradientStyleMaterialDto(gradient)))));
+        var id = f.Session.ProjectSessionId;
+        Assert.Equal(BackendErrorCode.SessionNotFound, (await f.Registry.ReadColorsAsync("other", id, "1")).Error!.Code);
+        Assert.Equal(BackendErrorCode.RevisionConflict, (await f.Registry.ReadColorsAsync("client", id, "0")).Error!.Code);
+        var result = (await f.Registry.ReadColorsAsync("client", id, "1")).Response!;
+        Assert.Equal("1", result.ProjectRevision);
+        Assert.Equal("工程底色", result.Colors[0].Source);
+        Assert.Equal([127, 128], result.Colors.Where(c => c.Color is { Red: 1, Green: 2, Blue: 3 })
+            .Select(c => (int)c.Color.Alpha).ToArray());
+        Assert.Contains(result.Colors, c => c.Source.Contains("未唱填充 · 色标 2", StringComparison.Ordinal));
+        Assert.Equal(1, (await f.History()).UndoCount);
+    }
+
+    [Fact]
     public async Task 辉光读回关闭恢复及无操作保留重做()
     {
         using var f = await Fixture.Create();

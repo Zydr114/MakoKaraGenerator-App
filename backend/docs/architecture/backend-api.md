@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.126.0／HTTP协议1／合同1.81.0**（116 个路径、131 个显式方法、786 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **42**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.126.0／HTTP协议1／合同1.82.0**（117 个路径、132 个显式方法、788 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **42**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.81.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.82.0** 共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -209,6 +209,11 @@ data: {"eventSeq":"7","eventCursor":"host-H:client-C:7","type":"project.changed"
 `GET|HEAD /api/v1/assets/{id}/content` 读取不可变字节，服务持 read lease 至响应结束。返回实际 MIME、`Content-Length`、`ETag:"<sha256>"`、`Accept-Ranges: bytes`；支持单个 `bytes=start-end`／`start-`／`-suffix` Range，匹配 `If-Range` 才走 206，否则完整 200；`If-None-Match` 支持列表、`*` 及同 hash 弱 tag，命中 304。头字段对允许 Origin 暴露。未知 404、越 client 401、已知过期 410；416 规则见 §1.4。
 
 ## 6. 工程创建、查询与具名命令
+
+### 工程静态色板（1.82.0）
+
+有 `project-sessions.colors.read` 能力时可调用 `GET /api/v1/project-sessions/{id}/colors?expectedRevision=R`。只接受唯一的精确修订，错误查询返回 400，修订过期返回 409。响应携带会话、修订和按首次出现顺序排列的 `colors`。每项包含四个字节组成的 `color` 和首个来源说明 `source`。先读取工程底色及基础样式，随后按保存顺序遍历来源、句、字、节点、行内外观、片段、前奏和有效且启用的模板分配。模板仅计入勾选属性。颜色包括固定填充、各层描边、阴影、辉光、扫字线和静态渐变色标。跳过动态表达式与包材质。完整结果超过 20000 色或 1 MiB 时返回 413，不截断。读取不改变历史或修订。
+
 
 ### 6.1 创建与摘要
 

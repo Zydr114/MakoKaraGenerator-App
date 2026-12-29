@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.126.0**、API 合同 **1.81.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 116 个路径、131 个显式方法、108 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.126.0**、API 合同 **1.82.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 117 个路径、132 个显式方法、108 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -278,3 +278,5 @@ full definition 的 `parametersJson`、`fixedSeed` 和 Int64 字符串必须无�
 - Linux x64 发布/ready/退出：`tools/backend-web-host/README.md` 和 `docs/architecture/backend-api.md §15`。
 
 合同 freeze/validate、真实 HTTP、Worker/媒体结果、像素比较和浏览器验收是不同证据层。不要用生成合同、单元测试、产品版本、能力字段或一个有限 HTTP probe 推断完整 Web 产品、跨平台支持或性能达标。
+
+工程色板在用户展开时调用 `projects.colors`，按工程会话和修订复用结果。选择色样复制 RGBA 值，不创建演唱者绑定。

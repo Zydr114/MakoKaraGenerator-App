@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.81.0",
-    "description": "冻结合同1.81.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.82.0",
+    "description": "冻结合同1.82.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.126.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "01740fb5561815fae06bf25e719b72224c156d83",
+  "x-source-baseline": "fde3647069eed0cbcfe2c488d8c98a6ee3f36fff",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -6342,6 +6342,79 @@
           }
         },
         "x-receipt-location": "metadata"
+      }
+    },
+    "/api/v1/project-sessions/{id}/colors": {
+      "get": {
+        "operationId": "projectColors",
+        "summary": "读取精确修订的工程静态色板，按RGBA去重并保留首个来源",
+        "tags": [
+          "section-6"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §6。",
+        "x-behavior-section": "6",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          },
+          {
+            "name": "expectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "x-int64-string": true
+            },
+            "description": "精确工程修订；不匹配返回409 revisionConflict。重复查询参数返回400。"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectColorsResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-read-model-limits": {
+          "maxResponseBytes": 1048576,
+          "maxItems": 20000,
+          "description": "最多20000个不同RGBA值，完整JSON最多1MiB，超过预算返回413。"
+        },
+        "x-capability": "project-sessions.colors.read",
+        "x-query-validation": {
+          "rejectUnknown": true,
+          "rejectDuplicates": true,
+          "required": [
+            "expectedRevision"
+          ]
+        },
+        "x-receipt-location": "none"
       }
     },
     "/api/v1/project-sessions/{id}/commands": {
@@ -30112,6 +30185,48 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectChangeSetDto",
         "description": "完整默认JSON超过16KiB时保留areas，所有ID数组为空且requiresFullRefresh=true；否则返回精确目标，不返回部分ID假装完整。"
+      },
+      "ProjectColorDto": {
+        "type": "object",
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/StyleColorDto"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "source"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectColorDto"
+      },
+      "ProjectColorsResponse": {
+        "type": "object",
+        "properties": {
+          "projectSessionId": {
+            "type": "string"
+          },
+          "projectRevision": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "x-int64-string": true,
+            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
+          },
+          "colors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectColorDto"
+            }
+          }
+        },
+        "required": [
+          "projectSessionId",
+          "projectRevision",
+          "colors"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectColorsResponse"
       },
       "ProjectCommandDtoInput": {
         "oneOf": [

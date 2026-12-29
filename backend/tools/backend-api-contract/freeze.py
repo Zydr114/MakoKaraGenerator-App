@@ -34,10 +34,10 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.81.0"
-BASELINE = "01740fb5561815fae06bf25e719b72224c156d83"
+CONTRACT = "1.82.0"
+BASELINE = "fde3647069eed0cbcfe2c488d8c98a6ee3f36fff"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
-FREEZE_DATE = "2026-12-28"
+FREEZE_DATE = "2026-12-29"
 BEHAVIOR = "docs/architecture/backend-api.md"
 TOOL = Path(__file__).resolve().parent
 
@@ -67,6 +67,7 @@ GET|/api/v1/project-sessions/{id}/performers|projectPerformers|-|PerformersReadM
 POST|/api/v1/style-expressions/evaluate|evaluateStyleExpression|StyleExpressionEvaluateRequestDto|StyleExpressionEvaluateResponseDto|200|30|校验并按演唱者情境求值
 GET|/api/v1/project-sessions/{id}/resolved-style|projectResolvedStyle|-|ProjectResolvedStyleResponse|200|17|读取真实上下文静态预设样式与逐属性来源
 GET|/api/v1/project-sessions/{id}/resources|projectResources|-|ProjectResourcesResponse|200|17|读取精确修订的当前工程资源引用页
+GET|/api/v1/project-sessions/{id}/colors|projectColors|-|ProjectColorsResponse|200|6|读取精确修订的工程静态色板，按RGBA去重并保留首个来源
 GET|/api/v1/project-sessions/{id}/style|projectStyle|-|ProjectStyleResponse|200|6|读取精确修订的canonical静态样式继承投影
 GET|/api/v1/project-sessions/{id}/orchestration|projectOrchestration|-|ProjectOrchestrationResponse|200|13|读取精确修订的工程编排结构投影
 GET|/api/v1/project-sessions/{id}/orchestration/geometry|projectGeometryReference|-|ProjectGeometryReferenceResponse|200|13|读取精确修订的单节点固定容器参考
@@ -289,7 +290,7 @@ def generate(metadata):
         if item["operationId"] in ("templateList", "templateDetail"):
             op["parameters"] += template_query_parameters(detail=item["operationId"] == "templateDetail")
             op["x-template-library-limits"] = copy.deepcopy(TEMPLATE_LIMITS)
-        if item["operationId"] in ("lyricBranches", "lyricsWindow", "projectSettings", "projectOrchestration", "presetApplications", "presetApplicationRecipes", "presetApplicationSnapshot"):
+        if item["operationId"] in ("lyricBranches", "lyricsWindow", "projectSettings", "projectColors", "projectOrchestration", "presetApplications", "presetApplicationRecipes", "presetApplicationSnapshot"):
             op["parameters"].append({"name": "expectedRevision", "in": "query", "required": True,
                                      "schema": {"type": "string", "pattern": r"^[0-9]+$", "x-int64-string": True},
                                      "description": "精确工程修订；不匹配返回409 revisionConflict。重复查询参数返回400。"})
@@ -303,6 +304,10 @@ def generate(metadata):
                 op["parameters"].append({"name": "branchId", "in": "query", "required": True, "schema": {"type": "string", "minLength": 1}})
             op["x-read-model-limits"] = {"maxResponseBytes": 1048576, "maxItems": 20000,
                                          "description": "完整UTF-8 JSON envelope最多1MiB，来源/行/元素/注音组/注音片段合计最多20000条。超限413 resourceTooLarge，不截断单行；预算内也不混合修订。"}
+            if item["operationId"] == "projectColors":
+                op["x-capability"] = "project-sessions.colors.read"
+                op["x-read-model-limits"]["description"] = "最多20000个不同RGBA值，完整JSON最多1MiB，超过预算返回413。"
+                op["x-query-validation"] = {"rejectUnknown": True, "rejectDuplicates": True, "required": ["expectedRevision"]}
             if item["operationId"] == "projectOrchestration":
                 op["x-read-model-limits"]["description"] = "完整UTF-8 JSON envelope最多1MiB，编排nodes/programs合计最多20000个JSON值。超限413 resourceTooLarge，不截断。"
             if item["operationId"] == "presetApplicationSnapshot":

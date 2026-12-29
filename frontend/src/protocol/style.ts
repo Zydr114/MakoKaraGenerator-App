@@ -245,6 +245,12 @@ export interface CanonicalStyle<M = StyleMaterial> {
 }
 
 /** GET .../style：按目标静态继承，模板分配见 resolved-style。 */
+export interface ProjectColorsResponse {
+  projectSessionId: string;
+  projectRevision: Revision;
+  colors: { color: StyleColor; source: string }[];
+}
+
 export interface ProjectStyleResponse {
   projectSessionId: string;
   projectRevision: Revision;

@@ -1,5 +1,9 @@
 # 前后端 API 执行合同
 
+## 工程色板
+
+合同 **1.82.0** 新增只读 `GET /api/v1/project-sessions/{id}/colors?expectedRevision=R`。一次读取跨目标静态 RGBA 与首个来源，能力名为 `project-sessions.colors.read`。工程 Schema 仍为 **42**。详见[色板读取规则](../docs/architecture/backend-api.md#工程静态色板1820)。
+
 ## 文本块模板和行内外观
 
 合同 **1.81.0** 对应工程 Schema **42**、歌词 Schema **22**。工程仅接受当前版本。`orchestration.setTextBlocks` 新建时可用 `initialPreset` 同步绑定内置模板。编排读模型返回 `textBlockPresetStyles`、文本节点的 `textBlockBaseStyle` 以及堆叠组按需返回的 `newTextBlockPresetStyles`。`textBlock.style` 与通用节点手动样式共用存储，块、行和片段支持阴影与辉光分量、表达式及工程包材质。模板更换、参数和生效来源沿用节点接口。详见[文本块样式继承和编辑](../docs/architecture/backend-api.md#song-text-stack)。

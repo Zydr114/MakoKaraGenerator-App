@@ -100,7 +100,7 @@ describe('冻结合同', () => {
   });
 });
 
-describe('字幕模板合同（1.81.0）', () => {
+describe('字幕模板合同（1.82.0）', () => {
   it('为每个新建预设返回继承基线，并可携带稀疏样式创建字幕', () => {
     expect(contract.schema('TextBlockPresetStylesDto').required).toEqual(expect.arrayContaining([...PLAIN_PRESETS]));
     expect(contract.schema('ProjectOrchestrationResponse').required).toContain('textBlockPresetStyles');

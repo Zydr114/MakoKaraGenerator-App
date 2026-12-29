@@ -91,6 +91,7 @@ import {
   type ProjectLinePresentationResponse,
   type ProjectOrchestrationResponse,
   type ProjectStyleResponse,
+  type ProjectColorsResponse,
   type RecentProjectOpenGrantRequest,
   type RecentProjectsResponse,
   type RecoverProjectInput,
@@ -795,6 +796,12 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         offset = page.nextOffset;
       }
     },
+
+    colors: (projectSessionId: string, expectedRevision: Revision, signal?: AbortSignal) =>
+      this.readProject<ProjectColorsResponse>(projectSessionId, {
+        method: 'GET', path: `/api/v1/project-sessions/${enc(projectSessionId)}/colors`, query: { expectedRevision },
+        auth: 'access', label: 'projects.colors', ...(signal && { signal }),
+      }),
 
     /** 读取目标本层覆写与静态继承。 */
     style: async (projectSessionId: string, target: StyleTarget, expectedRevision: Revision, signal?: AbortSignal): Promise<ProjectStyleResponse> => {

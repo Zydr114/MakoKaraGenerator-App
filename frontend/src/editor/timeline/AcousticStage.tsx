@@ -2,7 +2,7 @@
 // 分层 Canvas（底层声学与胶囊 + 顶层 60fps 播放头/抓手/读数气泡）+ @use-gesture/react 统一手势 + 固定播放头脱锁角标。
 
 import type { PerformerMarkers } from '../model/performers';
-import { memo, useCallback, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useGesture } from '@use-gesture/react';
 import type { LyricBeatTarget } from '../../protocol';
 import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
@@ -12,6 +12,8 @@ import type { RubyBand } from '../model/ruby-segments';
 import type { FrameRate } from '../model/time';
 import {
   clampStart,
+  endUs,
+  follow,
   shrinkingFirst,
   snapTargetUs,
   usAt,
@@ -21,13 +23,9 @@ import {
 import {
   hitTestOverlayStage,
   tokenEdgeDragBounds,
-  type OverlayClipSpan,
+  visibleLyricRows,
   type OverlayHit,
-  type OverlayHitData,
-  type OverlayLineSpan,
-  type OverlayRubySpan,
   type OverlayStageGeometry,
-  type OverlayTokenSpan,
 } from '../model/timeline-overlay-layout';
 import { Button } from '../ui/Button';
 import {
@@ -40,7 +38,7 @@ import {
   type LiveBeatOverlayRange,
   type StageClipTrack,
 } from './acoustic-stage-draw';
-import { getLineTimingPlan } from '../lyrics/stage-wipe-engine';
+import { buildStageItems, pageForStageItem, stageItemLabel, type StageItem } from './stage-items';
 import { xOf } from '../model/timeline';
 import { observeCanvasDevicePixels, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from '../theme/timeline';
@@ -109,6 +107,10 @@ interface ActiveDrag {
 
 export const AcousticStage = memo(function AcousticStage(props: {
   geometry: OverlayStageGeometry;
+  lineRows?: readonly (readonly string[])[] | undefined;
+  trackName?: string | undefined;
+  onOpenItem?: ((id: string, startUs: number, selection?: Selection) => void) | undefined;
+  onChangePage?: ((page: number) => void) | undefined;
   viewport: Viewport;
   durationUs: number;
   playheadUs: number;
@@ -163,42 +165,18 @@ export const AcousticStage = memo(function AcousticStage(props: {
   const propsRef = useRef(props);
   propsRef.current = props;
 
-  // 组装纯命中数据（跳过完全未计时行的 tokens 扫描）
-  const hitData = useMemo<OverlayHitData>(() => {
-    const lineSpans: OverlayLineSpan[] = [];
-    const tokenSpans: OverlayTokenSpan[] = [];
-    for (const line of props.lines) {
-      const followRange = props.followSpans?.get(line.id);
-      if (followRange) {
-        lineSpans.push({ id: line.id, lineId: line.id, startUs: followRange.startUs, endUs: followRange.endUs, follow: true });
-      } else if (isTimed(line)) {
-        lineSpans.push({ id: line.id, lineId: line.id, startUs: line.startUs, endUs: line.endUs, follow: false });
-      }
-      if (getLineTimingPlan(line).hasTiming) {
-        for (const token of line.tokens) {
-          if (isTimed(token)) {
-            tokenSpans.push({ id: token.id, lineId: line.id, tokenId: token.id, startUs: token.startUs, endUs: token.endUs });
-          }
-        }
-      }
-    }
-    const rubySpans: OverlayRubySpan[] = props.rubyBands.map((band) => ({
-      id: band.id,
-      lineId: band.lineId,
-      tokenId: band.tokenId,
-      rubyId: band.rubyId,
-      segmentId: band.segmentId,
-      startUs: band.startUs,
-      endUs: band.endUs,
-      follow: band.follow,
-    }));
-    const clipTracks: OverlayClipSpan[][] = (props.tracks ?? []).map((track) =>
-      track.bands.map((band) => ({ id: band.id, bandId: band.id, startUs: band.startUs, endUs: band.endUs })),
-    );
-    return { lines: lineSpans, tokens: tokenSpans, ruby: rubySpans, clipTracks };
-  }, [props.lines, props.followSpans, props.rubyBands, props.tracks]);
+  const items = useMemo(
+    () => buildStageItems(props.lines, props.rubyBands, props.tracks, props.followSpans, props.lineRows),
+    [props.lines, props.rubyBands, props.tracks, props.followSpans, props.lineRows],
+  );
+  const rowByLine = useMemo(
+    () => visibleLyricRows(props.geometry, props.lineRows, props.lines, props.followSpans),
+    [props.geometry, props.lineRows, props.lines, props.followSpans],
+  );
+  const hitData = useMemo(() => ({ ...items, rowByLine }), [items, rowByLine]);
   const hitDataRef = useRef(hitData);
   hitDataRef.current = hitData;
+  const [announcement, setAnnouncement] = useState('');
 
   const buildDragVisual = (drag: ActiveDrag | null): DragVisualState | null => {
     if (!drag) return null;
@@ -242,6 +220,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       palette: p.palette,
       prefs: p.prefs,
       lines: p.lines,
+      rowByLine: hitDataRef.current.rowByLine,
       rubyBands: p.rubyBands,
       selection: p.selection,
       performerMarkers: p.performerMarkers,
@@ -268,16 +247,18 @@ export const AcousticStage = memo(function AcousticStage(props: {
   const liveBeatRange = useMemo<LiveBeatOverlayRange | null>(() => {
     const target = props.liveBeatTarget;
     if (!target) return null;
+    const row = rowByLine?.get(target.lineId);
+    if (rowByLine && !row) return null;
     if (target.segmentId) {
       const band = props.rubyBands.find(
         (b) => b.lineId === target.lineId && b.tokenId === target.tokenId && b.segmentId === target.segmentId,
       );
-      return band ? { kind: 'ruby', startUs: band.startUs, endUs: band.endUs } : null;
+      return band ? { kind: 'ruby', row, startUs: band.startUs, endUs: band.endUs } : null;
     }
     const line = props.lines.find((l) => l.id === target.lineId);
     const tok = line?.tokens.find((t) => t.id === target.tokenId);
-    return tok && isTimed(tok) ? { kind: 'token', startUs: tok.startUs, endUs: tok.endUs } : null;
-  }, [props.liveBeatTarget, props.lines, props.rubyBands]);
+    return tok && isTimed(tok) ? { kind: 'token', row, startUs: tok.startUs, endUs: tok.endUs } : null;
+  }, [props.liveBeatTarget, props.lines, props.rubyBands, rowByLine]);
   const liveBeatRangeRef = useRef(liveBeatRange);
   liveBeatRangeRef.current = liveBeatRange;
 
@@ -356,6 +337,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
     scheduleRepaint(true, false);
   }, [
     dpr,
+    rowByLine,
     props.geometry,
     props.viewport,
     props.palette,
@@ -459,7 +441,8 @@ export const AcousticStage = memo(function AcousticStage(props: {
         const loUs = usAt(p.viewport, Math.min(drag.boxStartX, drag.boxCurrentX));
         const hiUs = usAt(p.viewport, Math.max(drag.boxStartX, drag.boxCurrentX));
         const ids = hitDataRef.current.lines
-          .filter((line) => line.endUs >= loUs && line.startUs <= hiUs)
+          .filter((line) => (!hitDataRef.current.rowByLine || hitDataRef.current.rowByLine.has(line.lineId))
+            && line.endUs >= loUs && line.startUs <= hiUs)
           .map((line) => line.lineId);
         if (ids.length > 0) p.onSelectLines?.(ids, { additive: drag.additive });
       } else if (!drag.moved && drag.clickHit) {
@@ -533,8 +516,13 @@ export const AcousticStage = memo(function AcousticStage(props: {
         finishDrag(false);
       }
     };
+    const cancel = () => finishDrag(false);
+    window.addEventListener('blur', cancel);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('blur', cancel);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [finishDrag]);
 
   const computeHit = (x: number, y: number, shiftKey: boolean): OverlayHit => {
@@ -553,6 +541,10 @@ export const AcousticStage = memo(function AcousticStage(props: {
   const updateCursorAndHover = (canvas: HTMLCanvasElement, x: number, y: number, shiftKey: boolean) => {
     const p = propsRef.current;
     const hit = computeHit(x, y, shiftKey);
+    const item = items.itemAt(hit);
+    const title = item ? stageItemLabel(item) : '';
+    if (canvas.title !== title) canvas.title = title;
+    const row = item?.selection ? rowByLine?.get(item.selection.lineId) ?? p.geometry : p.geometry;
     let cutEdge: HoverVisualState['cutEdge'];
     let cursor = 'default';
 
@@ -561,8 +553,8 @@ export const AcousticStage = memo(function AcousticStage(props: {
       const edgeUs = first.edge === 'start' ? first.span.startUs : first.span.endUs;
       cutEdge = {
         us: edgeUs,
-        bandTop: p.geometry.lineBar.bottom,
-        bandBottom: p.geometry.tokenBar.bottom,
+        bandTop: hit.inCore ? p.geometry.acousticCore.top : row.tokenBar.top,
+        bandBottom: row.tokenBar.bottom,
         inCore: hit.inCore,
       };
       cursor = 'ew-resize';
@@ -570,8 +562,8 @@ export const AcousticStage = memo(function AcousticStage(props: {
       const edgeUs = hit.edge === 'start' ? hit.line.startUs : hit.line.endUs;
       cutEdge = {
         us: edgeUs,
-        bandTop: p.geometry.lineBar.top,
-        bandBottom: p.geometry.lineBar.bottom,
+        bandTop: row.lineBar.top,
+        bandBottom: row.lineBar.bottom,
         inCore: false,
       };
       cursor = 'ew-resize';
@@ -580,8 +572,8 @@ export const AcousticStage = memo(function AcousticStage(props: {
       const edgeUs = first.edge === 'start' ? first.span.startUs : first.span.endUs;
       cutEdge = {
         us: edgeUs,
-        bandTop: p.geometry.rubyBar.top,
-        bandBottom: p.geometry.rubyBar.bottom,
+        bandTop: row.rubyBar.top,
+        bandBottom: row.rubyBar.bottom,
         inCore: false,
       };
       cursor = 'ew-resize';
@@ -591,7 +583,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       cursor = 'pointer';
     } else if (hit.kind === 'ruler') {
       cursor = 'col-resize';
-    } else if (hit.kind === 'acousticEmpty' && !p.onCommitTokens && p.onSelectLines) {
+    } else if (hit.kind === 'acousticEmpty' && (!p.geometry.compactOverlay || hit.inLineBand) && !p.onCommitTokens && p.onSelectLines) {
       cursor = 'crosshair';
     }
 
@@ -634,6 +626,10 @@ export const AcousticStage = memo(function AcousticStage(props: {
 
     const additive = e.ctrlKey || e.metaKey || e.shiftKey;
     const hit = computeHit(x, y, e.shiftKey);
+    const clickHit = hit.kind === 'lineEdge' || hit.kind === 'tokenEdge' || hit.kind === 'rubyEdge'
+      ? hitTestOverlayStage(p.geometry, p.viewport, x, y, hitData, {
+          lineEdge: false, lineShift: false, tokenEdge: false, rubyEdge: false,
+        }) : undefined;
     canvas.setPointerCapture(e.pointerId);
 
     if (hit.kind === 'lineEdge') {
@@ -642,6 +638,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
         pointerId: e.pointerId,
         validateTimeDrag: p.validateTimeDrag,
         mode: 'lineEdge',
+        clickHit, extend: e.shiftKey,
         targets: [
           {
             kind: 'line',
@@ -672,6 +669,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
         pointerId: e.pointerId,
         validateTimeDrag: p.validateTimeDrag,
         mode: 'tokenEdge',
+        clickHit, extend: e.shiftKey,
         targets: hit.targets.map((t) => ({
           kind: 'token',
           lineId: t.span.lineId,
@@ -701,6 +699,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
         pointerId: e.pointerId,
         validateTimeDrag: p.validateTimeDrag,
         mode: 'rubyEdge',
+        clickHit, extend: e.shiftKey,
         targets: hit.targets.map((t) => ({
           kind: 'ruby',
           lineId: t.span.lineId,
@@ -774,7 +773,8 @@ export const AcousticStage = memo(function AcousticStage(props: {
     }
 
     // 标尺或空白声学区：只读且支持框选时启动框选，否则直接 Scrub/Seek
-    const isReadOnlyBox = hit.kind === 'acousticEmpty' && !p.onCommitTokens && !!p.onSelectLines;
+    const isReadOnlyBox = hit.kind === 'acousticEmpty' && (!p.geometry.compactOverlay || hit.inLineBand)
+      && !p.onCommitTokens && !!p.onSelectLines;
     const pointerUs = Math.max(0, usAt(p.viewport, x));
     if (!isReadOnlyBox) {
       p.onSeek(pointerUs);
@@ -889,10 +889,10 @@ export const AcousticStage = memo(function AcousticStage(props: {
 
   const handlePointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (dragRef.current?.pointerId !== e.pointerId) return;
+    finishDrag(true);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    finishDrag(true);
     const rect = e.currentTarget.getBoundingClientRect();
     updateCursorAndHover(e.currentTarget, e.clientX - rect.left, e.clientY - rect.top, e.shiftKey);
   };
@@ -902,6 +902,41 @@ export const AcousticStage = memo(function AcousticStage(props: {
       hoverRef.current = null;
       repaintOverlay();
     }
+  };
+
+  const openItem = (item: StageItem) => {
+    props.onOpenItem?.(item.selection?.lineId ?? item.span.id, item.span.startUs, item.selection);
+  };
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLCanvasElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || dragRef.current) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(event.key)) return;
+    const list = items.keyboardItems();
+    if (!list.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const g = props.geometry;
+    const selected = list.findIndex(item => {
+      if (item.track) return item.selected;
+      const sel = item.selection;
+      return sel && sel.lineId === props.selection?.lineId &&
+        sel.tokenId === props.selection.tokenId && sel.segmentId === props.selection.segmentId;
+    });
+    const first = list.findIndex(item => pageForStageItem(g, item) === g.page);
+    const current = list[selected];
+    const at = current && pageForStageItem(g, current) === g.page ? selected : -1;
+    const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? list.length - 1
+      : Math.max(0, Math.min(list.length - 1, at < 0 ? first : at + delta));
+    const item = list[next]!;
+    const page = pageForStageItem(g, item);
+    if (page !== g.page) props.onChangePage?.(page);
+    if (item.span.startUs >= endUs(props.viewport) || item.span.endUs <= props.viewport.startUs) {
+      props.onViewportChange(clampStart(follow(props.viewport, item.span.startUs), props.durationUs), true);
+    }
+    if (event.key === 'Enter') openItem(item);
+    else if (item.selection) props.onSelect(item.selection, { additive: false });
+    else if (item.track) props.onSelectBand?.(item.track.id, item.span.id, { additive: false });
+    setAnnouncement([props.trackName, stageItemLabel(item)].filter(Boolean).join(' · '));
   };
 
   const stageStyleHeight = props.geometry.totalHeight;
@@ -919,14 +954,31 @@ export const AcousticStage = memo(function AcousticStage(props: {
         ref={baseCanvasRef}
         className="timeline-stage-base"
         aria-label="时间轴"
+        aria-description={props.onOpenItem ? [props.trackName, '左右键选择，回车定位'].filter(Boolean).join(' · ') : undefined}
+        tabIndex={props.onOpenItem ? 0 : undefined}
+        onKeyDown={props.onOpenItem ? handleKeyDown : undefined}
+        onMouseDown={(e) => e.preventDefault()}
+        onDoubleClick={props.onOpenItem && ((e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const item = items.itemAt(hitTestOverlayStage(props.geometry, props.viewport, e.clientX - rect.left, e.clientY - rect.top, hitData, {
+            lineEdge: false, lineShift: false, tokenEdge: false, rubyEdge: false,
+          }));
+          if (item) openItem(item);
+        })}
         data-waveform={props.peaks?.kind ?? (props.analysis?.state === 'ready' ? 'browser' : 'none')}
-        style={{ height: stageStyleHeight }}
+        style={{ height: stageStyleHeight, outlineOffset: -2 }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={() => finishDrag(false)}
+        onLostPointerCapture={() => finishDrag(false)}
         onPointerLeave={handlePointerLeave}
       />
+      {props.onOpenItem && (
+        <span aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>
+          {announcement}
+        </span>
+      )}
       <canvas
         ref={overlayCanvasRef}
         className="timeline-stage-overlay"

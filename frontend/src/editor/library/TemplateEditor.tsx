@@ -4,7 +4,8 @@
 // 两态（合同 1.50.0）：未唱、已唱各有填充、描边、阴影、辉光，已唱的描边、阴影、辉光可跟随未唱；擦除的羽化与高亮两态共享。
 // 外观按状态分组（2026-11-13 用户选定）：未唱、已唱各一组；描边是由内到外的层列表，最多 4 层。
 
-import type { MakoClient } from '../../client';
+import { useObservable } from '../ui/hooks';
+import { ObservableValue, type MakoClient } from '../../client';
 import { ExpressionColorField, ExpressionFieldsProvider, ExpressionStopsField } from './ExpressionFields';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import {
@@ -720,8 +721,19 @@ export function StaticMaterialValue(props: { label: string; material: StaticMate
   return <GradientFields gradient={material.gradient} onChange={(gradient) => props.onChange({ kind: 'gradient', gradient })} disabled={disabled} />;
 }
 
+// 仅通知同一渐变的缩略条。编辑期间不替换模板草稿，也不生成模板历史。
+const gradients = new WeakMap<StyleGradient, ObservableValue<StyleGradient>>();
+function gradientDraft(value: StyleGradient) {
+  let current = gradients.get(value);
+  if (!current) {
+    current = new ObservableValue(value);
+    gradients.set(value, current);
+  }
+  return current;
+}
+
 function GradientStrip(props: { gradient: StyleGradient }) {
-  const material = { kind: 'gradient' as const, gradient: props.gradient };
+  const material = { kind: 'gradient' as const, gradient: useObservable(gradientDraft(props.gradient)) };
   return <span className="gradient-strip" style={{ background: materialCss(material) }} title={materialText(material)} />;
 }
 
@@ -755,7 +767,9 @@ export function GradientFields(props: { gradient: StyleGradient; onChange: (grad
   const set = (patch: Partial<Omit<StaticStyleGradient, 'stops' | 'stopsExpression'>>) => props.onChange({ ...g, ...patch });
   const problem = gradientProblem(g);
   const last = (g.stops?.length ?? 0) - 1;
-  const material = { kind: 'gradient' as const, gradient: g };
+  const draft = gradientDraft(g);
+  const shown = useObservable(draft);
+  const material = { kind: 'gradient' as const, gradient: shown };
   return (
     <div className="gradient-editor">
       <div className="g2">
@@ -788,7 +802,7 @@ export function GradientFields(props: { gradient: StyleGradient; onChange: (grad
       <ExpressionStopsField gradient={g} onChange={props.onChange} disabled={disabled}>
         {g.stopsExpression == null && <>
           <div className="grad" style={{ background: materialCss(material) }} title={materialText(material)} aria-hidden>
-            {g.stops.map((stop, i) => (
+            {shown.stops?.map((stop, i) => (
               <i key={i} style={{ '--x': `${stop.offset * 100}%`, '--c': materialCss({ kind: 'solid', color: stop.color }) } as CSSProperties} />
             ))}
           </div>
@@ -806,7 +820,8 @@ export function GradientFields(props: { gradient: StyleGradient; onChange: (grad
                   onCommit={(v) => props.onChange(setStopOffset(g, i, v / 100))}
                   disabled={disabled || i === 0 || i === last}
                 />
-                <ColorField label={`色标 ${i + 1} 的颜色`} labelPlacement="none" size="sm" value={stop.color} onCommit={(color) => props.onChange(setStopColor(g, i, color))} disabled={disabled} />
+                <ColorField label={`色标 ${i + 1} 的颜色`} labelPlacement="none" size="sm" value={stop.color}
+                  onPreview={color => draft.set(color ? setStopColor(g, i, color) : g)} onCommit={(color) => props.onChange(setStopColor(g, i, color))} disabled={disabled} />
                 {i === 0 || i === last ? (
                   <span />
                 ) : (

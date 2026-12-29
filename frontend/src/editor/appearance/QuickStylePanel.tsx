@@ -11,6 +11,7 @@ import { InspectorNumberField } from '../ui/InspectorNumberField';
 import { Note } from '../workspace/panel';
 import type { AppearanceStore } from './appearance-store';
 import { effectMaterial, groupsForTarget, type LinkedStylePanel } from './appearance-style';
+import { FillPicker } from './FillPicker';
 import { QuickDial } from './QuickDial';
 
 const percent = (n: number) => Number((n * 100).toFixed(8));
@@ -60,8 +61,8 @@ export function QuickStylePanel({ textBlock = false, store, linked, tab = 'basic
       onChange={v => commit(path, v)}>{label}</ToggleButton>, 'button');
   };
   const fills = <>
-    {field('sung.fill', '已唱色', paint('已唱色', first.sung.fill, v => commit('sung.fill', v)))}
-    {field('unsung.fill', '未唱色', paint('未唱色', first.unsung.fill, v => commit('unsung.fill', v)))}
+    {field('sung.fill', '已唱色', <FillPicker store={store} styles={styles} path="sung.fill">{paint('已唱色', first.sung.fill, v => commit('sung.fill', v))}</FillPicker>)}
+    {field('unsung.fill', '未唱色', <FillPicker store={store} styles={styles} path="unsung.fill">{paint('未唱色', first.unsung.fill, v => commit('unsung.fill', v))}</FillPicker>)}
   </>;
   const weight = field('typography.fontWeight', '字重', <QuickDial label="字重" value={type.fontWeight} min={100} max={900}
     integer travel={[100, 900]} disabled={disabled} onCommit={v => commit('typography.fontWeight', v)} />);

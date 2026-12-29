@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PropertyOrigin } from '../../src/editor/appearance/PropertyOrigin';
-import { fillCandidate } from '../../src/editor/appearance/fill-preview';
+import { FillPreview, useTrialFrame, fillCandidate } from '../../src/editor/appearance/fill-preview';
 import { lineTarget, tokenTarget } from '../../src/editor/model/appearance-targets';
 import { fakeSession, LINES, resolvedResponse, STYLE } from '../support/appearance';
 
@@ -185,4 +185,48 @@ it('有时间的句子只能为未被本层覆盖的属性请求同一修订的�
   const own = await inspector(direct, true);
   vi.spyOn(own.store, 'canTrial', 'get').mockReturnValue(true);
   expect(fillCandidate(own.store, own.store.state.styles!, 'sung.fill', pink)).toMatch('盖住');
+});
+
+it('试调只发布最后一帧，播放和关闭释放画布，迟到的响应不会创建 URL', async () => {
+  const { store, session, client, commands } = lineSession();
+  await vi.waitFor(() => expect(store.canPatchStyles).toBe(true));
+  const timed = [{ ...LINES[0]!, startUs: 2500000, endUs: 4000000 }];
+  session.state$.update(s => ({ ...s, lines: timed, linesByBranch: { main: timed } }));
+  vi.spyOn(store, 'canTrial', 'get').mockReturnValue(true);
+  const styles = store.state.styles!;
+  const requests: { signal: AbortSignal; finish: () => void }[] = [];
+  client.preview.renderCandidateStill = (_session, input) =>
+    new Promise(resolve => requests.push({ signal: input.signal!, finish: () => resolve({ blob: new Blob() } as never) }));
+  const size = { width: 320, height: 180 };
+  const publish = vi.fn();
+  const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  function Edit({ value }: { value: string }) {
+    return <span>{useTrialFrame(store, styles, 'sung.fill', value, '#000000')}</span>;
+  }
+  const root = createRoot(document.createElement('div'));
+  const render = (value: string, playing = false) => act(() => root.render(
+    <FillPreview value={{ publish, playing, active: undefined, size }}><Edit value={value} /></FillPreview>,
+  ));
+  vi.useFakeTimers();
+  try {
+    await render('#ff0000');
+    await act(() => { vi.advanceTimersByTime(240); });
+    await render('#00ff00');
+    await act(() => { vi.advanceTimersByTime(240); });
+    expect(requests[0]!.signal.aborted).toBe(true);
+    await act(async () => requests[1]!.finish());
+    await act(async () => requests[0]!.finish());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls.at(-1)?.[0].replacement.title).toContain('#00ff00');
+    await render('#00ff00', true);
+    expect(revoke).toHaveBeenCalledWith('blob:test');
+    expect(publish.mock.calls.at(-1)?.[0].replacement).toBeUndefined();
+    expect(commands).toEqual([]);
+  } finally {
+    act(() => root.unmount());
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }
+  expect(publish.mock.calls.at(-1)?.[0]).toBeUndefined();
 });

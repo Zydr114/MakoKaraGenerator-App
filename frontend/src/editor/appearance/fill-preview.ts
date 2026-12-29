@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { micros, type PreviewSize, type StyleColor } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { staticDefinition } from '../model/full-template';
@@ -38,8 +38,8 @@ export function useFillPreview(store: AppearanceStore, audio: AudioController | 
  */
 export function fillCandidate(store: AppearanceStore, styles: SelectionStyleState, path: FillPath, color: StyleColor) {
   const target = store.state.targets[0];
-  if (!store.canTrial || !store.hasFreshStyles(styles) || !styles.resolved || !styles.local) return '当前连接不支持试调帧';
   if (store.state.targets.length !== 1 || (target?.kind !== 'line' && target?.kind !== 'token')) return '单选有时间的句子或字可看试调帧';
+  if (!store.canTrial || !store.hasFreshStyles(styles) || !styles.resolved || !styles.local) return '当前连接不支持试调帧';
   if (styles.selection?.local.has(path)) return '本层已有独立颜色，会盖住试调帧';
   const apps = store.state.applications;
   if (styles.local.hasPresetApplications && (!apps?.index || apps.status !== 'ready' || apps.revision !== styles.revision)) return '本层模板尚未核对';
@@ -48,6 +48,7 @@ export function fillCandidate(store: AppearanceStore, styles: SelectionStyleStat
   const sample = target.kind === 'token' ? line?.tokens.find(t => t.id === target.tokenId) : line;
   if (!sample || !isTimed(sample) || sample.endUs <= sample.startUs) return '目标还没有完整时间';
   const side = path === 'sung.fill' ? 'sung' : 'unsung';
+  if (styles.resolved.definition[side].fill.kind !== 'solid') return '动态材质或渐变仅比较色样';
   const timeUs = Math.floor(sample.startUs + (sample.endUs - sample.startUs) * (side === 'sung' ? 0.8 : 0.2));
   const definition = staticDefinition(appearanceTemplate('颜色试调', target.kind, styles.resolved, []));
   if (!definition) return '含包材质的目标仅比较色样';
@@ -64,31 +65,35 @@ export function useTrialFrame(store: AppearanceStore, styles: SelectionStyleStat
   const publish = context?.publish;
   const size = context?.size;
   const playing = context?.playing;
+  const owner = useMemo(() => ({ styles, path }), [styles, path]);
+  const sequence = useRef(0);
   const [note, setNote] = useState('');
   const available = store.canTrial;
   const apps = store.state.applications;
   useLayoutEffect(() => {
-    if (!publish || !size) return;
-    const clear = () => publish(undefined);
-    const owner = { styles, path };
+    if (!publish) return;
     publish(owner);
+  }, [publish, owner]);
+  useLayoutEffect(() => {
+    if (!publish || !size) return;
+    const request = ++sequence.current;
     const parsed = parseColor(hex);
     if (!parsed.ok || !store.hasFreshStyles(styles)) {
       setNote('请输入有效的颜色。');
-      return clear;
+      return;
     }
     if (hex === initial) {
       setNote('选择颜色后比较。取消或切换目标会丢弃试调。');
-      return clear;
+      return;
     }
     if (playing) {
       setNote('播放中显示原成片，暂停后查看试调。');
-      return clear;
+      return;
     }
     const candidate = fillCandidate(store, styles, path, parsed.value);
     if (typeof candidate === 'string') {
       setNote(candidate + '。应用后看成片预览。');
-      return clear;
+      return;
     }
     const { target, timeUs, definition, session } = candidate;
     const abort = new AbortController();
@@ -102,7 +107,8 @@ export function useTrialFrame(store: AppearanceStore, styles: SelectionStyleStat
           source: { kind: 'draft', draftRevision: `fill-${++draftSequence}`, definition },
           timeUs: micros(timeUs), size, signal: abort.signal, ...renderBackendField(store.device),
         });
-        if (abort.signal.aborted || !store.hasFreshStyles(styles)) return;
+        if (abort.signal.aborted || request !== sequence.current || !store.hasFreshStyles(styles)
+          || styles.resolved?.projectSessionId !== session) return;
         url = URL.createObjectURL(frame.blob);
         const label = path === 'sung.fill' ? '已唱色' : '未唱色';
         publish({ ...owner, replacement: {
@@ -118,9 +124,13 @@ export function useTrialFrame(store: AppearanceStore, styles: SelectionStyleStat
     return () => {
       clearTimeout(timer);
       abort.abort();
-      clear();
-      if (url) URL.revokeObjectURL(url);
+      if (url) {
+        publish(owner);
+        URL.revokeObjectURL(url);
+      }
     };
-  }, [publish, size, styles, path, hex, store, playing, available, apps, initial]);
+  }, [publish, size, styles, path, hex, store, playing, available, apps, initial, owner]);
+  // 清除已显示的 URL 后再释放所有权，避免旧清理函数重新占用画布。
+  useLayoutEffect(() => () => publish?.(undefined), [publish, owner]);
   return note;
 }

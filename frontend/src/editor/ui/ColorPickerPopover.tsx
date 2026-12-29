@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Button as AriaButton, ColorArea, ColorPicker, ColorSlider, ColorThumb, Dialog, DialogTrigger, Label,
   Popover, SliderTrack, type Color,
@@ -8,6 +8,8 @@ import { Button } from './Button';
 import { cls } from './cls';
 import { channelValue, colorText, editInput, importColor, maxChannel, type Channel, type InputDraft } from './color-draft';
 import { isImeKey } from './is-editing';
+
+export const PickerFeedback = createContext<((value: string, initial: string) => ReactNode) | null>(null);
 
 interface PickerProps {
   label: string;
@@ -33,6 +35,7 @@ export function ColorPickerPopover(props: PickerProps) {
   const rgbOnly = props.outputFormat === 'hex';
   const original = importColor(props.value, rgbOnly)!;
   const project = useContext(ProjectColors);
+  const feedback = useContext(PickerFeedback);
   const identity = JSON.stringify([project?.identity, props.identity, props.label, rgbOnly, colorText(original)]);
   const [edit, setEdit] = useState<Edit>();
   const active = useRef(false);
@@ -150,6 +153,7 @@ export function ColorPickerPopover(props: PickerProps) {
           </div>
           {invalid && <span className="help err" role="alert">{invalid}</span>}
           <ColorPalette value={text} select={hex => change(importColor(hex, rgbOnly, color)!)} />
+          {valid && feedback?.(invalid ? '' : text, colorText(edit.original))}
           <div className="picker-actions">
             <Button size="sm" variant="text" onPress={() => close(false)}>取消</Button>
             <Button size="sm" variant="filled" isDisabled={!!invalid} onPress={() => close(true)}>应用</Button>

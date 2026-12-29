@@ -18,6 +18,7 @@ import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField'
 import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
+import { FillPicker } from './FillPicker';
 import { PropertyOrigin } from './PropertyOrigin';
 import { STYLE_SELECTION_LIMIT, type AppearanceStore, type SelectionStyleState } from './appearance-store';
 import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect, type LinkedStylePanel } from './appearance-style';
@@ -378,7 +379,8 @@ function PropertyField({ path, styles, store, onOpenMaterial, scalePercent }: {
         };
       }
       // 类型与渐变条固定在首行，编辑控件使用整宽次行。
-      return staticMaterialParts(fullLabel, material, commit, disabled);
+      const fields = staticMaterialParts(fullLabel, material, commit, disabled);
+      return { ...fields, sub: <FillPicker store={store} styles={styles} path={path}>{fields.sub}</FillPicker> };
     }
     if (path === 'unsung.strokes' || path === 'sung.strokes') {
       const sung = path === 'sung.strokes';

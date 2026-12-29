@@ -1,0 +1,211 @@
+/* 即使正在使用别的风格，小样也要呈现 POP 的小贴纸和偏移投影。 */
+.skin-sample[data-preview='pop'] {
+  box-shadow: 0 0 0 1.5px var(--sample-ink), 2px 3px var(--sample-ink);
+
+  .sample-body::after {
+    background: var(--pop-lemon);
+    box-shadow: 0 0 0 1px #292052, 1px 2px #292052;
+    rotate: -6deg;
+  }
+  .sample-pane::before {
+    box-shadow: 0 7px var(--pop-berry), 0 14px var(--pop-sky);
+  }
+}
+
+:root[data-skin='pop'] {
+  --pop-ink: #241c4b;
+  --pop-label: 0 0 0 2px var(--pop-ink), 2px 3px var(--pop-shadow);
+  --pop-card: 0 0 0 2px var(--pop-edge), 3px 4px 0 1px var(--pop-shadow);
+  --pop-dot: color-mix(in srgb, var(--secondary) 17%, transparent);
+
+  /* 纸面网点只铺在工作台底层，不进入视频或时间轴。 */
+  .app {
+    background:
+      radial-gradient(circle, var(--pop-dot) 1px, transparent 1.2px) 0 0 / 12px 12px,
+      linear-gradient(112deg, var(--desk) 35%, color-mix(in srgb, var(--secondary-container) 56%, var(--desk)));
+  }
+  .app-bar, .status-bar { background: var(--desk); }
+  .app-bar {
+    background-image: linear-gradient(105deg, var(--primary-container), transparent 35%, transparent 75%, var(--tertiary-container));
+  }
+  .app-name {
+    font-size: var(--fs-title);
+    font-weight: 850;
+    letter-spacing: -.025em;
+  }
+  .brand img { rotate: -6deg; }
+  .home-main, .home-detail, .work-side:not(.overlay), .work-center, .work-dock, .g-panel {
+    box-shadow: var(--pop-card);
+  }
+  .work-rail:not([data-focus-visible]) { box-shadow: var(--pop-card); }
+  .home-head, .pane-head, .lyrics-toolbar {
+    background-color: var(--panel);
+    background-image: linear-gradient(100deg, var(--primary-container), transparent 60%);
+    box-shadow: inset 0 -2px var(--line);
+  }
+  .home-head, .pane-head {
+    background-image: linear-gradient(100deg, var(--secondary-container), transparent 75%);
+  }
+  .detail-frame {
+    background:
+      url('../../logo/logo-wide-640.webp') center / 84% auto no-repeat,
+      radial-gradient(circle, rgb(255 255 255 / 48%) 1.5px, transparent 1.8px) 0 0 / 12px 12px,
+      linear-gradient(120deg, var(--pop-sky), #bb92ff 54%, var(--pop-berry));
+    box-shadow: var(--pop-label);
+  }
+  .detail-frame img { visibility: hidden; }
+  .home-row, .session-row, .home-empty, .sect {
+    box-shadow: inset 0 0 0 1.5px var(--line);
+  }
+  .home-row-icon, .session-icon {
+    color: var(--secondary);
+    background: var(--secondary-container);
+    box-shadow: inset 0 0 0 1.5px var(--secondary);
+  }
+
+  /* 圆角标签像从贴纸纸张上撕下。装饰星不参与读屏或命中测试。 */
+  .home-head h2, .pane-head h3, .sset > h4, .srcpick {
+    width: fit-content;
+    background: var(--pop-lemon);
+    color: var(--pop-ink);
+    border-radius: 8px 12px 8px 12px;
+    padding: 3px 9px;
+    font-weight: 800;
+  }
+  :is(.home-head h2, .sset > h4) {
+    box-shadow: var(--pop-label);
+    rotate: -2deg;
+  }
+  .pane-head h3, .srcpick:not([data-focus-visible]) {
+    box-shadow: inset 0 0 0 1.5px var(--pop-ink), 1px 2px var(--pop-shadow);
+  }
+  .srcpick .ic { color: inherit; }
+  .shead h2::after, .dhead h2::after, .app-name::after {
+    content: '';
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    margin-left: .36em;
+    vertical-align: -.07em;
+    background: var(--pop-berry);
+    clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+    pointer-events: none;
+  }
+
+  /* 导航与主操作使用两层硬投影。键盘焦点保留独立的外圈。 */
+  .pages { gap: 5px; }
+  .page-tab, .resource-btn { font-weight: var(--fw-semibold); }
+  .page-tab.on, .app-bar .resource-btn.on {
+    background-color: var(--pop-lemon);
+    color: var(--pop-ink);
+    box-shadow: var(--pop-label);
+  }
+  .page-tab.on[data-page='orchestration'] { background-color: var(--pop-sky); }
+  .page-tab.on[data-page='appearance'] { background-color: var(--pop-berry); }
+  .page-tab.on .ic, .app-bar .resource-btn.on .ic {
+    filter: drop-shadow(1.5px 1.5px white);
+    rotate: -8deg;
+  }
+  .btn.filled, .btn.tonal, .btn.outlined, .transport .play {
+    border-color: var(--pop-edge);
+    font-weight: var(--fw-semibold);
+    box-shadow: inset 0 0 0 1px var(--pop-edge), 2px 2px var(--pop-shadow);
+  }
+  .btn.outlined:not([data-selected]):not(.on) { background-color: var(--panel); }
+  .btn.filled:not(.danger, [data-selected]), .transport .play:not([data-disabled]) {
+    --pop-edge: var(--pop-ink);
+    color: var(--pop-ink);
+    background-color: color-mix(in srgb, var(--primary) 25%, var(--pop-sky));
+  }
+  .transport .play:not([data-disabled]) {
+    background-color: var(--pop-berry);
+    border: 1px solid var(--pop-ink);
+  }
+  .transport .play .ic { filter: drop-shadow(1.5px 1.5px white); }
+  .transport .transport-key { border-radius: 50%; }
+  .transport-time-cur { color: var(--tertiary); }
+  .transport-pitch-button[data-selected] {
+    background: var(--pop-lemon);
+    color: var(--pop-ink);
+    border-color: var(--pop-ink);
+  }
+  :is(.btn.filled, .btn.tonal, .btn.outlined, .page-tab, .resource-btn, .transport .play) {
+    transition: translate var(--dur-fast) var(--ease-enter), box-shadow var(--dur-fast);
+    &[data-pressed]:not([data-disabled]) {
+      translate: 1px 2px;
+      box-shadow: inset 0 0 0 2px var(--pop-edge);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+  }
+  .btn:is(.ghost, .text):not(.danger, .on)[data-hovered] { color: var(--accent); }
+  .seg {
+    border-color: var(--pop-edge);
+    box-shadow: 0 0 0 1px var(--pop-edge), 1px 2px var(--pop-shadow);
+  }
+  .seg-btn + .seg-btn { border-color: var(--pop-edge); }
+  .seg-btn[data-selected], .tab-list.pill .tab[data-selected] {
+    background-color: var(--primary-container);
+    color: var(--on-primary-container);
+    font-weight: var(--fw-semibold);
+  }
+  .tab-list.line .tab[data-selected]::after { background: var(--tertiary); }
+  .switch-btn[data-selected]:not([data-focus-visible]) .track {
+    box-shadow: inset 0 0 0 1.5px var(--pop-edge);
+  }
+  .switch-btn[data-selected] .track::after {
+    background: var(--pop-lemon);
+    box-shadow: 0 0 0 1px var(--pop-ink);
+  }
+  .tf:not([data-invalid], [data-open]) .field:not(:focus-within, [data-focus-visible]) {
+    box-shadow: inset 0 0 0 1.5px var(--outline-variant);
+  }
+  .skin-choice[data-selected]:not([data-focus-visible]) {
+    box-shadow: inset 0 0 0 2px var(--secondary), 2px 2px var(--pop-shadow);
+  }
+  .skin-choice[data-selected] > .ic { color: var(--secondary); }
+
+  /* 歌词、检查器与时间轴保留足够空白，选区在原尺寸内描边。 */
+  .list:not(.no-current, .multi) .row[data-selected]:not([data-focus-visible], [data-drop-target]),
+  .home-row.is-selected, .session-row.is-sel {
+    box-shadow: inset 0 0 0 1.5px var(--secondary);
+  }
+  .stage-cue .sf-live-pill {
+    box-shadow: 0 0 0 1.5px var(--pop-edge), 2px 2px var(--pop-shadow);
+  }
+  .stage-cue .sf-live-pill:not(.is-live, .is-recovering) { background-color: var(--stage-high); }
+  .stage-cue .sf-live-pill .btn:not([data-pressed]) { box-shadow: none; border-color: var(--secondary); }
+  .sf-hints kbd {
+    background: var(--panel);
+    box-shadow: inset 0 0 0 1px var(--control-border), 0 1px var(--control-border);
+  }
+  .lyrics-stage-shell:not(.has-open-beat, .is-auditioning) .stage-tok.is-sel:not(.is-ruby-target, .is-unannotated-flag) {
+    box-shadow: inset 0 0 0 2px var(--primary), 2px 3px var(--primary);
+  }
+  .basic-style[data-groups='cards'] {
+    .basic-group { border-color: var(--control-border); }
+    .basic-group.open > .basic-heading {
+      background-color: var(--secondary-container);
+      color: var(--on-secondary-container);
+    }
+    .basic-group.open .group-symbol { color: var(--secondary); }
+  }
+  .work-dock {
+    background-image: linear-gradient(100deg, var(--tertiary-container), var(--stage) 28%, var(--stage) 74%, var(--primary-container));
+    background-size: 100% 48px;
+    background-repeat: no-repeat;
+  }
+  .timeline-canvas:not(:focus-visible) {
+    outline: 1.5px solid var(--control-border);
+    outline-offset: -1.5px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :is(.btn, .page-tab, .resource-btn, .transport .play) {
+      transition: none;
+      &[data-pressed]:not([data-disabled]) { translate: none; }
+    }
+  }
+}

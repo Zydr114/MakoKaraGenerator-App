@@ -108,11 +108,9 @@ internal static class SceneMeasurementWorker
                 element is null ? [] : element.WorldCorners.Select(Point).ToArray(), persistent is null ? null : Reference(persistent), parent is null ? null : Reference(parent));
         }).ToArray();
         byte[] png = EncodePng(measured.Frame);
-        // 准备帧与字幕使用请求时钟。行编辑回执仍遵循 line-reference-v1，报告固定歌词的参考时刻。
-        long referenceTime = input.EditingLineId is null ? scene.TimeUs : scene.LeadIns.SingleOrDefault()?.Range.StartUs ?? 0;
         var data = new SceneMeasurementDataDto(input.SourceSha256, input.SampleInputFingerprint, runtimeInput.SourceProfile,
             request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile : input.EditingLineId is null ? SceneMeasurementContract.TimedProfile : "line-reference-v1",
-            request.Mode, request.Mode == "layout" ? null : referenceTime.ToString(CultureInfo.InvariantCulture), snapshot.Composition.CanvasWidth,
+            request.Mode, request.Mode == "layout" ? null : scene.TimeUs.ToString(CultureInfo.InvariantCulture), snapshot.Composition.CanvasWidth,
             snapshot.Composition.CanvasHeight, request.Width, request.Height, request.AlphaMode, output, WorkerProtocol.ComputeSha256(png), png,
             FallbackDiagnostics: fallback.ToArray());
         return SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data));

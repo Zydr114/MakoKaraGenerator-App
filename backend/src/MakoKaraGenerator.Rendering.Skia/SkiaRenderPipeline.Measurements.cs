@@ -19,6 +19,14 @@ public sealed partial class SkiaRenderPipeline
 
     private MeasuredRenderFrame MeasureAndRenderCore(RenderRequest request, bool layoutReference, string? editingLineId, string? editingCueId)
     {
+        // 准备与绘制使用请求时钟，字幕按该时刻筛选。绘制后的行编辑结果遵循 line-reference-v1。
+        SceneFrame Report(SceneFrame rendered)
+        {
+            if (editingLineId is null || layoutReference) return rendered;
+            long referenceUs = rendered.LeadIns.SingleOrDefault()?.Range.StartUs ?? 0;
+            return rendered.TimeUs == referenceUs ? rendered : rendered with { TimeUs = referenceUs };
+        }
+
         if (request.PreparedFrame is { } prepared)
         {
             var actual = prepared.HierarchyScene with { TokenGeometries = prepared.FinalGeometry,
@@ -66,7 +74,7 @@ public sealed partial class SkiaRenderPipeline
                 request.Project.Composition.CanvasWidth, request.Project.Composition.CanvasHeight, actualReferences).ToDictionary();
             foreach (var element in actual.Elements)
                 if (actualNodes.TryGetValue(element.Id, out var node)) actualNodes[element.Id] = node with { WorldMatrix = element.WorldMatrix, Pivot = element.Pivot };
-            return new(RenderCore(request, actual), actual, actualNodes, actualReferences);
+            return new(RenderCore(request, actual), Report(actual), actualNodes, actualReferences);
         }
         if (ProjectRuntimeEffectInputs.Fingerprint(request.Project) is not null)
             throw new PreparedFrameException("SceneMeasurementUnsupported", "效果测量需要同一 Runtime 准备帧。");
@@ -77,6 +85,6 @@ public sealed partial class SkiaRenderPipeline
             snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight, references);
         var draw = ReferenceEquals(snapshot, request.Project) ? request : request with { Project = snapshot, Exposure = null };
         return new(RenderCore(draw, scene, time => _geometry.MeasureSceneFrame(snapshot, time, editingLineId, layoutReference, editingCueId)),
-            scene, nodes, references);
+            Report(scene), nodes, references);
     }
 }

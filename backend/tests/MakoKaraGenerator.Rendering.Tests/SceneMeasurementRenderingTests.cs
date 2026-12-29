@@ -92,14 +92,16 @@ public sealed class SceneMeasurementRenderingTests
         Assert.True(count > 100);
     }
 
-    [Fact]
-    public void 编辑前奏使用真实目标装载和活动起点()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(350_000)]
+    public void 编辑前奏使用真实目标装载和活动起点(long requestUs)
     {
         var project = LeadInFixture.Create(true); var tree = project.LyricPresentation;
         var program = tree.FindProgram("primary")!; var cue = program.LeadIns[0];
         var snapshot = ProjectSnapshot.FromProject(project);
         using SkiaRenderPipeline pipeline = new();
-        using var measured = pipeline.MeasureAndRender(RenderRequest.At(snapshot, 0), false, cue.TargetLineId, cue.Id);
+        using var measured = pipeline.MeasureAndRender(RenderRequest.At(snapshot, requestUs), false, cue.TargetLineId, cue.Id);
         var target = measured.Scene.Lines.Single(line => line.CueId == cue.Id);
         Assert.Equal(target.BindingId, Assert.Single(measured.Scene.LeadIns).TargetBindingId);
         Assert.Equal(target.LeadIn!.ActiveRange.StartUs, measured.Scene.TimeUs);

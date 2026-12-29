@@ -1958,7 +1958,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
   );
 });
 
-/** 点击或按键执行一次后，空格应当试听，不能再次执行修改。Tab 进入按钮时仍按标准键盘语义激活。 */
+/** 完成精调后把焦点还给舞台，便于继续使用打轴快捷键。 */
 function resumeFromTimeEditor(source = document.activeElement): void {
   if (!source || source !== document.activeElement || !source.closest('.sf-timing')) return;
   source.closest<HTMLElement>('.lyrics-stage-shell')?.focus({ preventScroll: true });

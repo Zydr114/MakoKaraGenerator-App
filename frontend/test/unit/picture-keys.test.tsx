@@ -66,6 +66,30 @@ it('播放、撤销、重做、保存及选句只分发一次，输入法和弹�
   } finally { await page.close(); }
 });
 
+it('空格优先于树、页签和普通按钮的局部按键，输入、组合键和弹窗仍由控件处理', async () => {
+  const page = await mount(lineTarget(LINES[0]!));
+  try {
+    const tree = page.host.querySelector('.structure-tree')!;
+    tree.setAttribute('role', 'treegrid');
+    tree.innerHTML = '<button>操作</button><button role="tab">布局</button><input type="checkbox" role="switch">';
+    const local = vi.fn();
+    tree.addEventListener('keydown', local);
+    for (const selector of ['button', '[role=tab]', '[role=switch]']) {
+      page.press(' ', {}, selector);
+      page.press(' ', { repeat: true }, selector);
+    }
+    expect(local).not.toHaveBeenCalled();
+    page.press(' ', {}, 'input');
+    page.press(' ', { ctrlKey: true }, 'button');
+    page.press(' ', { isComposing: true }, 'button');
+    page.press('Enter', {}, 'button');
+    tree.setAttribute('role', 'dialog');
+    page.press(' ', {}, 'button');
+    expect(local).toHaveBeenCalledTimes(4);
+    expect(page.toggle).toHaveBeenCalledTimes(3);
+  } finally { await page.close(); }
+});
+
 it('Delete 只删除结构树或画布上明确选中的节点，关联容器不响应', async () => {
   for (const target of [{ kind: 'node', nodeId: 'node', includeDescendants: true } as const, lineTarget(LINES[1]!)]) {
     const page = await mount(target);

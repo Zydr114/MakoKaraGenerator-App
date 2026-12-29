@@ -1,15 +1,17 @@
 import { useEffect, useEffectEvent } from 'react';
 import type { AppearancePageProps } from '../appearance/AppearancePanels';
+import { watchPlaybackShortcut } from '../audio/playback-shortcut';
 import { lineTarget, tokenTarget } from '../model/appearance-targets';
 import { stepToken } from '../model/lyrics';
-import { isEditing, watchShortcutOverlays } from '../ui/is-editing';
+import { isEditing } from '../ui/is-editing';
 import type { PictureSelection } from './picture-selection';
 
-/** 集合和输入控件优先。只有结构树和可命中的画布可以发出删除节点命令。 */
+/** 方向键优先交给集合和输入控件。只有结构树和可命中的画布可以发出删除节点命令。 */
 export function usePictureKeys(props: AppearancePageProps, selection: PictureSelection, onDelete: () => void) {
+  const toggle = useEffectEvent(() => props.audio?.toggle());
   const handle = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.altKey || isEditing(event)) return;
-    const { audio, session, store, orchestration } = props;
+    const { session, store, orchestration } = props;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     const target = event.target instanceof Element ? event.target : undefined;
@@ -34,11 +36,6 @@ export function usePictureKeys(props: AppearancePageProps, selection: PictureSel
       return;
     }
     if (target?.closest('[role="treegrid"], [role="grid"], [role="tablist"], [role="slider"], [role="switch"], input, button:focus-visible')) return;
-    if (key === ' ' && audio) {
-      event.preventDefault();
-      if (!event.repeat) audio.toggle();
-      return;
-    }
     if (!only || (only.kind !== 'line' && only.kind !== 'token')) return;
     const lines = session.linesOf(only.branchId);
     const index = lines.findIndex(l => l.id === only.lineId);
@@ -56,9 +53,9 @@ export function usePictureKeys(props: AppearancePageProps, selection: PictureSel
     }
   });
   useEffect(() => {
-    const overlays = watchShortcutOverlays(document);
-    const onKey = (event: KeyboardEvent) => { if (!overlays.active()) handle(event); };
+    const playback = watchPlaybackShortcut(toggle);
+    const onKey = (event: KeyboardEvent) => { if (!playback.overlayActive()) handle(event); };
     window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); overlays.dispose(); };
+    return () => { window.removeEventListener('keydown', onKey); playback.dispose(); };
   }, []);
 }

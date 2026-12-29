@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AudioController } from '../audio/audio-controller';
+import { watchPlaybackShortcut } from '../audio/playback-shortcut';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
 import type { ContentTrack } from '../model/unified-tracks';
@@ -121,9 +122,10 @@ function useOrchestrationKeys(options: {
   latest.current = options;
 
   useEffect(() => {
+    const playback = watchPlaybackShortcut(() => latest.current.audio?.toggle());
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditing(event)) return;
-      const { store, audio, sections } = latest.current;
+      const { store, sections } = latest.current;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       if (mod && key === 'z') {
@@ -143,12 +145,6 @@ function useOrchestrationKeys(options: {
         return;
       }
       if (mod) return;
-      if (event.key === ' ') {
-        event.preventDefault();
-        if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
-        audio?.toggle();
-        return;
-      }
       if (event.key === 'Delete') {
         event.preventDefault();
         latest.current.onDelete();
@@ -166,6 +162,9 @@ function useOrchestrationKeys(options: {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      playback.dispose();
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 }

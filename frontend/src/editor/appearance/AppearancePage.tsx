@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioController } from '../audio/audio-controller';
+import { watchPlaybackShortcut } from '../audio/playback-shortcut';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
 import { clipTarget, lineTarget, MAX_TARGETS, tokenTarget, type AppearanceTarget } from '../model/appearance-targets';
@@ -165,9 +166,10 @@ function useAppearanceKeys(options: {
   latest.current = options;
 
   useEffect(() => {
+    const playback = watchPlaybackShortcut(() => latest.current.audio?.toggle());
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isEditing(event)) return;
-      const { session, store, audio } = latest.current;
+      const { session, store } = latest.current;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       if (mod && key === 'z') {
@@ -187,13 +189,6 @@ function useAppearanceKeys(options: {
         return;
       }
       if (mod) return;
-      if (event.key === ' ') {
-        if (event.target instanceof Element && event.target.closest('button:focus-visible, [role="tab"]:focus-visible, [role="switch"], input')) return;
-        event.preventDefault();
-        if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
-        audio?.toggle();
-        return;
-      }
 
       const { lines } = session.state;
       const only = store.state.targets.length === 1 ? store.state.targets[0]! : undefined;
@@ -212,6 +207,9 @@ function useAppearanceKeys(options: {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      playback.dispose();
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 }

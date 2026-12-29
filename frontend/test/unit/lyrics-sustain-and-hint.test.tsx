@@ -222,11 +222,38 @@ describe('打轴快捷键的输入边界', () => {
     expect(h.sent.map(command => command.type)).toEqual(['lyrics.strikeBeat']);
   });
 
-  it('输入、CodeMirror、辅助技术控件与菜单拥有自己的按键，组合结束不会误收尾', async () => {
+  it('焦点停在普通控件时空格只播放一次，打轴键仍让给开关和滑块', () => {
     const h = mountKeymap();
-    for (const element of ['<input>', '<input type="range">', '<textarea></textarea>', '<select></select>',
+    const host = document.body.appendChild(document.createElement('div'));
+    host.innerHTML = '<button>保存</button><div class="performer-strip"><button>成员</button></div>' +
+      '<input type="range"><input type="checkbox" role="switch"><button role="radio">选项</button>';
+    const local = vi.fn();
+    host.addEventListener('keydown', local);
+    host.addEventListener('keyup', local);
+    try {
+      const controls = host.querySelectorAll<HTMLElement>('button, input');
+      for (const control of controls) {
+        control.focus();
+        for (const e of [createKeyEvent('keydown', ' ', 100), createKeyEvent('keydown', ' ', 150, { repeat: true }), createKeyEvent('keyup', ' ', 200)]) {
+          control.dispatchEvent(e);
+          expect(e.defaultPrevented).toBe(true);
+        }
+        expect(document.activeElement).toBe(control);
+      }
+      expect(local).not.toHaveBeenCalled();
+      expect(h.audio.toggle).toHaveBeenCalledTimes(controls.length);
+      for (const el of host.querySelectorAll('input, [role=radio]')) {
+        for (const key of ['j', 'k', 'l']) el.dispatchEvent(createKeyEvent('keydown', key, 250));
+      }
+      expect(h.sent).toEqual([]);
+    } finally { host.remove(); }
+  });
+
+  it('输入、CodeMirror 和菜单拥有自己的按键，组合结束不会误收尾', async () => {
+    const h = mountKeymap();
+    for (const element of ['<input>', '<textarea></textarea>', '<select></select>',
       '<div role="textbox"></div>', '<div role="combobox"></div>', '<div role="menu"></div>',
-      '<div class="cm-editor"></div>', '<div contenteditable="plaintext-only"></div>', '<div role="switch"></div>']) {
+      '<div class="cm-editor"></div>', '<div contenteditable="plaintext-only"></div>']) {
       const host = document.createElement('div');
       host.innerHTML = element;
       document.body.appendChild(host);

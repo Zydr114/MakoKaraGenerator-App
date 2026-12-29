@@ -40,7 +40,7 @@ const control = (label: string) => [...host.querySelectorAll<HTMLElement>('butto
   .find(el => el.textContent?.trim() === label)!;
 const click = (label: string) => act(async () => control(label).click());
 
-async function mount() {
+async function mount(initialLayout = false) {
   const { client, session, store, commands } = fakeSession({
     supports: feature => feature.endsWith('style.read'),
     projects: {
@@ -73,7 +73,7 @@ async function mount() {
   function Workspace({ enabled, effectRequest, returnTrial }: { enabled: boolean; effectRequest: number; returnTrial: ReturnTrial | null }) {
     const [showingTrial, onShowTrial] = useState(false);
     const panels = usePictureAppearance({ ...props, returnTrial }, {
-      enabled, effectRequest, showingTrial, onShowTrial, onTargets,
+      enabled, effectRequest, initialLayout, showingTrial, onShowTrial, onTargets,
       position: <span data-position>本句位置</span>, layout: <span data-layout>布局详情</span>,
     });
     return <>{panels.browser}{panels.inspector}{panels.dialogs}</>;
@@ -152,4 +152,11 @@ it('从模板试看开始颜色试调后释放画布，取消颜色也不恢复�
   expect(store.state.trial).toBeUndefined();
   expect(still).toHaveBeenCalledOnce();
   expect(commands).toEqual([]);
+});
+
+it('从所属布局进入时直接展示布局详情，保留位置与模板入口', async () => {
+  await mount(true);
+  expect(host.querySelector('[data-layout]')).toBeTruthy();
+  expect(host.querySelector('[data-position]')).toBeTruthy();
+  expect(host.querySelector('.picture-template-picker')).toBeTruthy();
 });

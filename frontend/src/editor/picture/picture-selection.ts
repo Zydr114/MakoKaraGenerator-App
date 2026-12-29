@@ -37,6 +37,13 @@ export class PictureSelection {
     this.entry = entry;
   }
 
+  get openingView(): 'lyrics' | 'structure' | 'assignment' {
+    const entry = this.entry;
+    if (entry?.kind !== 'layout') return 'lyrics';
+    const clips = this.orchestration.state.model?.programByBranch.get(entry.branchId)?.clips;
+    return clips?.some(c => c.lineIds.includes(entry.lineId)) ? 'assignment' : 'structure';
+  }
+
   private openEntry(entry: PictureEntry) {
     const { branchId, lineId } = entry;
     if (entry.kind === 'lines') {

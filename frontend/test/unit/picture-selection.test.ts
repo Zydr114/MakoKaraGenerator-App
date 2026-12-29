@@ -115,9 +115,11 @@ describe('画面的统一目标', () => {
     expect(selection.targets).toEqual([lineTarget(LINES[1]!)]);
     expect(session.select).not.toHaveBeenCalled();
     selection.request({ kind: 'layout', branchId: 'main', lineId: 'l2' });
+    expect(selection.openingView).toBe('assignment');
     selection.connect()();
     expect(selection.targets).toEqual([clipTarget('main', 'a')]);
     selection.request({ kind: 'layout', branchId: 'main', lineId: 'l1' });
+    expect(selection.openingView).toBe('structure');
     selection.connect()();
     expect(selection.targets[0]).toMatchObject({ kind: 'node', nodeId: 'root' });
     selection.request({ kind: 'lines', branchId: 'main', lineId: 'l4', lineIds: ['l1', 'l4'] });

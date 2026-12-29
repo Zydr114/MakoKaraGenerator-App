@@ -20,10 +20,10 @@ import '../theme/picture.css';
 type BrowserTab = 'lyrics' | 'structure' | 'assignment';
 type PicturePageProps = AppearancePageProps & { selection: PictureSelection };
 
-function ObjectBrowser({ selection, lyrics, structure, assignment }: {
-  selection: PictureSelection; lyrics: ReactNode; structure: ReactNode; assignment: ReactNode;
+function ObjectBrowser({ selection, initialView, lyrics, structure, assignment }: {
+  initialView: BrowserTab; selection: PictureSelection; lyrics: ReactNode; structure: ReactNode; assignment: ReactNode;
 }) {
-  const [tab, setTab] = useState<BrowserTab>('lyrics');
+  const [tab, setTab] = useState<BrowserTab>(initialView);
   const side = useWorkSide();
   useEffect(() => selection.state$.subscribe(() => side?.hide()), [selection, side]);
   return (
@@ -45,6 +45,8 @@ export function PicturePage(props: PicturePageProps) {
   const focus = useObservable(selection.state$);
   const view = useObservable(store.state$);
   const scene = useObservable(orchestration.state$);
+  // 仅根据歌词页的明确跳转选择初始面板，后续点选不抢走正在用的视图。
+  const [initialView] = useState(() => selection.openingView);
   const [effectRequest, setEffectRequest] = useState(0);
   const [showTrial, setShowTrial] = useState(false);
   const [loop, setLoop] = useState(false);
@@ -75,7 +77,7 @@ export function PicturePage(props: PicturePageProps) {
   const enabled = focus.kind === 'targets' && !view.reselect && view.targets === targets;
   const showingTrial = enabled && showTrial && !!view.trial;
   const style = usePictureAppearance(props, {
-    enabled, onTargets, effectRequest, showingTrial, onShowTrial: setShowTrial,
+    enabled, onTargets, effectRequest, initialLayout: initialView !== 'lyrics', showingTrial, onShowTrial: setShowTrial,
     position: orch.position, layout: orch.layout,
   });
   const { lines, state } = orch;
@@ -133,7 +135,7 @@ export function PicturePage(props: PicturePageProps) {
   return (
     <WorkLayout
       page="picture" className="picture" stage="center"
-      left={{ label: '画面对象', content: <ObjectBrowser selection={selection} lyrics={style.browser}
+      left={{ label: '画面对象', content: <ObjectBrowser selection={selection} initialView={initialView} lyrics={style.browser}
         structure={orch.structure} assignment={orch.assignment} /> }}
       center={
         <section className="orch-canvas stage-canvas">

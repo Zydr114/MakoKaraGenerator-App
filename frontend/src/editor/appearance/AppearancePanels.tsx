@@ -126,6 +126,7 @@ interface PictureAppearanceOptions {
   position: ReactNode;
   layout: ReactNode;
   effectRequest?: number;
+  initialLayout?: boolean;
   enabled: boolean;
   showingTrial: boolean;
   onShowTrial: (show: boolean) => void;
@@ -140,7 +141,7 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
   const { session, store, audio, library } = props;
   const state = useObservable(session.state$);
   const view = useObservable(store.state$);
-  const [selectedTab, setTab] = useState<InspectorTab>('basic');
+  const [selectedTab, setTab] = useState<InspectorTab>(picture?.initialLayout ? 'layout' : 'basic');
   const tab = selectedTab === 'layout' && !picture?.layout ? 'basic' : selectedTab;
   const enabled = picture?.enabled ?? true;
   const onTargets = picture?.onTargets ?? ((targets: readonly AppearanceTarget[], anchor?: string) => store.setTargets(targets, anchor));
@@ -842,6 +843,11 @@ function Inspector(props: {
       container.scrollTop += details.getBoundingClientRect().top - heading.getBoundingClientRect().bottom;
     }
   };
+  useEffect(() => {
+    if (!picture?.initialLayout || tab !== 'layout') return;
+    const frame = requestAnimationFrame(scrollDetails);
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const effectRequest = picture?.effectRequest;
   const previousRequest = useRef(effectRequest);
   useEffect(() => {

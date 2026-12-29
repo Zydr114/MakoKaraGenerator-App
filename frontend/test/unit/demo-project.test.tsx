@@ -32,12 +32,21 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-it('断开后端时保留离线四拍练习。示例选择取消不创建工程', async () => {
-  await home(false);
-  expect(button('示例工程…').disabled).toBe(true);
-  expect(button('试做一句').disabled).toBe(false);
+async function openDemos() {
+  expect(host.textContent).not.toMatch(/示例工程|试做一句|打轴练习/);
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="更多打开方式"]')!.click());
+  const options = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  expect(options.map(o => o.dataset.key)).toEqual(['directory', 'read-file', 'read-directory', 'demo']);
+  for (const item of options.slice(0, 3)) {
+    expect(item.getAttribute('aria-disabled') === 'true').toBe(!window.makoDesktopFiles);
+  }
+  expect(options.at(-1)?.textContent).toContain('示例工程…');
+  await act(async () => options.at(-1)!.click());
+}
+
+it('浏览器可以从更多打开方式选择示例，取消不创建工程', async () => {
   await home();
-  await click('示例工程…');
+  await openDemos();
   const info = document.querySelector('[role=dialog]')?.textContent;
   expect(info).toContain('《雪は何色》');
   expect(info).toContain('静音');
@@ -55,7 +64,7 @@ it.each([
 ])('%s 仅在创建副本成功后进入对应的工作区', async (name, kind, page) => {
   vi.stubGlobal('makoDesktopFiles', {});
   await home();
-  await click('示例工程…');
+  await openDemos();
   expect(document.querySelector('[role=dialog]')?.textContent).toContain('首次保存时选择位置');
   const option = [...document.querySelectorAll<HTMLElement>('.radio-btn')].find(el => el.textContent?.includes(name));
   await act(async () => option!.click());

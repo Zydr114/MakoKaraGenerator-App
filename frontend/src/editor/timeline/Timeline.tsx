@@ -1,5 +1,5 @@
 // 时间轴容器：组装紧凑下拉工具栏、16px 顶部 Minimap、分层 Canvas 覆盖式声学舞台与默认紧凑可滚动的多分支参考轨。
-// 三页复用（歌词页、编排页、外观页），严格向后兼容既有 Props 契约与冒烟测试钩子。
+// 四页复用（歌词、画面、编排、外观），严格向后兼容既有 Props 契约与冒烟测试钩子。
 
 import type { PerformerMarkers } from '../model/performers';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -36,7 +36,7 @@ import {
   type PlayheadFollowState,
 } from '../model/timeline-playhead';
 import { useObservable } from '../ui/hooks';
-import { AcousticStage, type StageRubyTimeEdit, type StageTokenTimeEdit } from './AcousticStage';
+import { AcousticStage, type TimelineModifiers, type StageRubyTimeEdit, type StageTokenTimeEdit } from './AcousticStage';
 import type { StageBand, StageClipTrack } from './acoustic-stage-draw';
 import { BranchContextTracks } from './BranchContextTracks';
 import { observeTimelinePalette, readTimelinePalette, type TimelinePalette } from '../theme/timeline';
@@ -89,7 +89,7 @@ export const Timeline = memo(function Timeline(props: {
   selection?: Selection | undefined;
   frameRate?: FrameRate | undefined;
   /** additive：按着 Ctrl／⌘／Shift 点选，用于外观页的多选。 */
-  onSelect: (selection: Selection, options: { additive: boolean }) => void;
+  onSelect: (selection: Selection, options: TimelineModifiers) => void;
   /** 在按下时捕获，松手提交前检查时间轴是否仍对应同一份歌词。 */
   validateTimeDrag?: (() => boolean) | undefined;
   /** 不提供这两个回调时时间轴只读：边界不能拖，点选只改变选择（外观页）。 */
@@ -121,7 +121,7 @@ export const Timeline = memo(function Timeline(props: {
   onSelectLines?: (lineIds: string[], options: { additive: boolean }) => void;
   /** 提供时在声学舞台下方依次加几条色块轨（编排页的片段轨、前奏轨）。 */
   tracks?: readonly TimelineTrack[] | undefined;
-  onSelectBand?: (trackId: string, bandId: string) => void;
+  onSelectBand?: (trackId: string, bandId: string, options: TimelineModifiers) => void;
   /** 工具栏的操作说明（保留兼容）。 */
   help?: string;
   /** 工具栏最前面的内容：播放条（Transport）。 */

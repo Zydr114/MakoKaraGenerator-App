@@ -110,6 +110,39 @@ public sealed class TextBlockMaterialTests
     }
 
     [Fact]
+    public async Task 展示行使用固定模板材质且实际经过行后处理()
+    {
+        var source = ProjectWithMaterials();
+        var graph = V2DirectAndMaterialPackageFixture.Package(direct: true);
+        var instance = V2DirectAndMaterialPackageFixture.Instance(graph, direct: true, amount: 1)
+            with { Binding = new(ProjectEffectBindingKind.Node, "credit") };
+        var project = source with { Effects = new([.. source.Effects.Packages, graph], [instance]) };
+        var snapshot = ProjectSnapshot.FromProject(project);
+        var compiled = await SourceMaterialRuntimeTests.Compile(project);
+        Assert.True(compiled.Succeeded);
+        await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
+        var frame = await session.PrepareAsync(500_000, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
+        Assert.Equal(2, frame.ImageEffects.Length);
+        Assert.All(frame.ImageEffects, output => Assert.IsType<ImageEffectTarget.Line>(output.Binding.Target));
+        Assert.NotEmpty(frame.Materials);
+        Assert.Empty(frame.Scene.TextBlocks);
+        using var ink = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(source.Effects.Packages[0]));
+        using var tint = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(graph));
+        var canvas = new GraphRect(0, 0, 640, 360);
+        using var resources = new SceneImageEffectResources([tint.CreateProgram(tint.Resources.GetGraph("tint"), canvas)], null,
+            [ink.CreateMaterialProgram(ink.Resources.GetMaterial("ink"), canvas)]);
+        using var pipeline = new SkiaRenderPipeline(null, null, null, resources);
+        using var image = pipeline.Render(RenderRequest.At(snapshot, 500_000) with { TransparentBackground = true, PreparedFrame = frame });
+        Assert.Empty(image.MaterialDiagnostics);
+        Assert.True(Count(image, 2, top: true) > 150);
+        Assert.True(Count(image, 1, top: true) > 150);
+        Assert.Equal(0, Count(image, 0, top: true));
+        Assert.True(Count(image, 1, top: false) > 300);
+        Assert.True(Count(image, 2, top: false) > 80);
+        Assert.True(Count(image, 0, top: false) > 80);
+    }
+
+    [Fact]
     public async Task 恒等组图捕获保持相邻混排片段的材质及描边层序()
     {
         var source = ProjectWithMaterials();

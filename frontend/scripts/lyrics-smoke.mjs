@@ -17,7 +17,7 @@ import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { PROJECT_TTML } from './lyrics-fixture.mjs';
+import { makeWav, PROJECT_TTML } from './lyrics-fixture.mjs';
 import { connectDesktop, launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
 
@@ -30,28 +30,6 @@ const { values } = parseArgs({
   },
 });
 const ORIGIN = new URL(values.url).origin;
-
-function makeWav(seconds = 8, sampleRate = 22050) {
-  const samples = seconds * sampleRate;
-  const buffer = Buffer.alloc(44 + samples * 2);
-  buffer.write('RIFF', 0, 'ascii');
-  buffer.writeUInt32LE(36 + samples * 2, 4);
-  buffer.write('WAVEfmt ', 8, 'ascii');
-  buffer.writeUInt32LE(16, 16);
-  buffer.writeUInt16LE(1, 20);
-  buffer.writeUInt16LE(1, 22);
-  buffer.writeUInt32LE(sampleRate, 24);
-  buffer.writeUInt32LE(sampleRate * 2, 28);
-  buffer.writeUInt16LE(2, 32);
-  buffer.writeUInt16LE(16, 34);
-  buffer.write('data', 36, 'ascii');
-  buffer.writeUInt32LE(samples * 2, 40);
-  for (let i = 0; i < samples; i++) {
-    const t = i / sampleRate;
-    buffer.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 330 * t) * 10000 * Math.exp(-(t % 1) * 4)), 44 + i * 2);
-  }
-  return buffer;
-}
 
 const assets = mkdtempSync(join(tmpdir(), 'mako-lyrics-smoke-'));
 const wavPath = join(assets, '歌词冒烟.wav');

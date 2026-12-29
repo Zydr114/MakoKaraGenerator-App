@@ -4,8 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseArgs } from 'node:util';
-import { makeWav } from '../test/support/fixtures.ts';
-import { PROJECT_TTML } from './lyrics-fixture.mjs';
+import { makeWav, PROJECT_TTML } from './lyrics-fixture.mjs';
 import { connectDesktop } from './cdp.mjs';
 import { shell, ui } from './ui-query.mjs';
 
@@ -25,11 +24,23 @@ const rows = '.timeline-branch-row[data-track-id="textBlock"]';
 const shot = async name => {
   if (values.screenshot) await writeFile(values.screenshot.replace(/\.png$/, '-' + name + '.png'), await page.screenshot());
 };
+async function toggleLayer(name, expectedRows) {
+  await ui.menu(page, '内容轨与声学图层', name);
+  await wait("document.querySelectorAll('.timeline-branch-row').length === " + expectedRows, '切换' + name + '可见性');
+  if (await page.eval("!!document.querySelector('[role=menu]')")) await key('Escape', 27);
+  await wait("!document.querySelector('[role=menu]')", '关闭图层');
+}
+async function expectHeight(target) {
+  await wait(`Math.abs(document.querySelector('.timeline-canvas').getBoundingClientRect().height - ${target}) <= 1`, '时间轴高度 ' + target);
+}
+async function key(key, windowsVirtualKeyCode) {
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode });
+}
 async function settings(skin, picture) {
   await ui.click(page, 'button', '应用设置', { scope: '.app-bar' });
   if (skin) await ui.click(page, '.skin-choice:has(.skin-sample[data-preview="' + skin + '"])', null, { scope: '.app-settings' });
   if (picture !== undefined) await ui.setChecked(page, 'switch', '启用实验性画面页面', picture, { scope: '.app-settings' });
-  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await key('Escape', 27);
   await wait("!document.querySelector('.app-settings')", '关闭设置');
 }
 async function go(name) {
@@ -70,7 +81,7 @@ try {
   await shell.requireProjectHome(page);
   await size(1440, 900);
   const audio = join(dir, '多轨.wav'), lyrics = join(dir, '多轨.ttml');
-  await writeFile(audio, makeWav(8, 22050, 330));
+  await writeFile(audio, makeWav());
   await writeFile(lyrics, PROJECT_TTML);
   await shell.newProject(page, { name: '时间轴验收 ' + Date.now(), audio, lyrics });
   await wait(title + " === '主歌词'", '初始主歌词');
@@ -108,7 +119,7 @@ try {
       let baseline;
       for (const name of ['lyrics','picture','orchestration','appearance']) {
         await go(name);
-        await wait(`Math.abs(document.querySelector('.timeline-canvas').getBoundingClientRect().height - ${target}) <= 1`, name + ' 高度');
+        await expectHeight(target);
         await wait('(' + layout + ').aligned', name + ' 参考轨和波形共用坐标');
         const result = await page.eval(layout);
         assert.equal(result.current, '文本块');
@@ -120,7 +131,10 @@ try {
         else baseline = result;
       }
       console.log(skin, w, h, '四页画布', baseline.height, '工具栏', baseline.bar, '窗口', baseline.span);
-      if (skin === 'md3') await shot('text-' + h);
+      if (skin === 'md3' && values.screenshot) {
+        await page.waitFor("!document.querySelector('.preview-overlay')", '预览首帧', 4000).catch(() => {});
+        await shot('text-' + h);
+      }
     }
   }
   await ui.click(page, 'button', '下一组');
@@ -132,6 +146,27 @@ try {
   await go('appearance');
   await hit(rows + '[data-lane-index="2"] .timeline-branch-canvas', .5, 2);
   await wait(title + " === '文本块' && document.querySelector('.timeline-page-control span')?.textContent === '2/2'", '双击第三个重叠块直达相应分组');
+  await size(1440, 900);
+  await expectHeight(320);
+  await toggleLayer('英文', 2);
+  const splitter = '[role="separator"][aria-label="调整时间轴高度"]';
+  await page.eval(`document.querySelector('${splitter}').focus()`);
+  await key('ArrowUp', 38);
+  await expectHeight(328);
+  await go('lyrics');
+  await expectHeight(328);
+  assert.equal((await page.eval(layout)).reference.length, 2);
+  await size(1024, 640);
+  await expectHeight(196);
+  await go('orchestration');
+  await size(1440, 900);
+  await expectHeight(328);
+  await hit(splitter, .5, 2);
+  await expectHeight(320);
+  await toggleLayer('英文', 3);
+  await go('appearance');
+  await expectHeight(320);
+  console.log('参考轨显隐、手调高度、缩窗上限和双击复位跨页通过');
   await ui.click(page, 'button', '切换到中文');
   await wait(title + " === '中文'", '跟随译文叠在波形上');
   await shot('follow');
@@ -146,6 +181,7 @@ try {
   console.error(await page.eval(layout).catch(() => '画布不可用'), errors);
   throw error;
 } finally {
+  await page.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
   await browser.close();
   await rm(dir, { recursive: true, force: true });
 }

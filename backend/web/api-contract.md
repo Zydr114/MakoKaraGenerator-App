@@ -1,5 +1,9 @@
 # 前后端 API 执行合同
 
+## 视频导出预设与编码选项
+
+合同 **1.83.0** 在原有 MP4/H.264 和 MOV/ProRes 4444 基础上增加 MP4/HEVC、WebM/VP9、透明 WebM/VP9 和 MOV/Animation。客户端按 `formatCapabilities` 选择设备支持的组合。任务可通过 `encodingOptions` 覆盖质量值或目标视频码率、编码速度和音频码率，选项保存在任务输入，工程 Schema 保持 42。详见[导出行为](../docs/architecture/backend-api.md#export-formats)。
+
 ## 工程色板
 
 合同 **1.82.0**（产品 **0.127.0**，HTTP 协议 **1**）新增只读 `GET /api/v1/project-sessions/{id}/colors?expectedRevision=R`。一次读取跨目标静态 RGBA 与首个来源，能力名为 `project-sessions.colors.read`。工程 Schema 仍为 **42**。详见[色板读取规则](../docs/architecture/backend-api.md#工程静态色板1820)。
@@ -54,7 +58,7 @@
 - `POST /api/v1/audio-export-plan` 以 `AudioMatrixDto` 计算去重后的配方、分离阶段、变调依赖、编码次数与视频数。计划阶段无媒体处理。合同 **1.75.0** 起，原唱（`original`）直接使用完整混音，非零半音的 `stemShifts` 只增加对应的 `mix` 变调，不要求分离模型。其他配方按需增加分离阶段。
 - `GET /api/v1/audio-models` 返回此宿主已知的模型与本地可用状态。使用 `POST /api/v1/audio-models/{id}/download` 获取目录中的模型，或以 `application/octet-stream` 调用 `POST /api/v1/audio-models/{id}/content` 导入已登记模型。自定义文件先通过 `POST /api/v1/audio-models` 登记参数和 SHA-256。模型路由与计划路由使用常规访问认证。
 - 导出请求含 `audioMatrix` 时须开启 `includeAudio` 并具有授权音源。配方取 `original`、`backing`、`instrumental`、`guide`，半音为整数 −12 至 +12。和声增益默认 0 dB，导唱默认 −18 dB，各以 −60 dB 表示静音。已接受任务的 `exportInput.audioMatrix` 固定矩阵。单文件模式可用 `defaultTrack` 指定选中的默认轨，`tracks` 顺序决定封装顺序。
-- 任务进度可包含 `phaseCompletedUnits` 与 `phaseTotalUnits`。成片报告的 `audioMatrix` 返回实际配方、削波保护增益、执行计划及各输出文件身份。 `multitrack` 产出 MP4 或 MOV，`separateFiles` 发布独立视频。报告以 `fileSet: "files-v1"` 标识本次文件集，并列出逐文件名称、长度与 SHA-256。文件集的报告大小是各视频长度之和，报告 SHA-256 基于按清单顺序排列的 UTF-8 记录，每行由文件名、十进制长度、SHA-256 以制表符连接，记录以 LF 连接。通过 `GET/HEAD /api/v1/jobs/{id}/export-files/{fileName}` 认证读取各视频，支持 Range 和 ETag。
+- 任务进度可包含 `phaseCompletedUnits` 与 `phaseTotalUnits`。成片报告的 `audioMatrix` 返回实际配方、削波保护增益、执行计划及各输出文件身份。 `multitrack` 产出 MP4、MOV 或 WebM，`separateFiles` 发布独立视频。报告以 `fileSet: "files-v1"` 标识本次文件集，并列出逐文件名称、长度与 SHA-256。文件集的报告大小是各视频长度之和，报告 SHA-256 基于按清单顺序排列的 UTF-8 记录，每行由文件名、十进制长度、SHA-256 以制表符连接，记录以 LF 连接。通过 `GET/HEAD /api/v1/jobs/{id}/export-files/{fileName}` 认证读取各视频，支持 Range 和 ETag。
 
 [完整字段](openapi.json) · [使用顺序](frontend-workflows.md#62-多音轨批量导出)
 

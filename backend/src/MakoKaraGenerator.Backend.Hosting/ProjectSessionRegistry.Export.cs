@@ -6,6 +6,7 @@ using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Validation;
 using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.Media;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -57,13 +58,32 @@ public sealed partial class ProjectSessionRegistry
         _exportArtifacts = new(_persistence.StateRoot, options); PruneExportArtifacts();
     }
 
+    // Older trusted executors have only the original flags. New Workers report each probed profile separately.
+    private ExportFormatCapabilityDto[] AvailableExportFormats()
+    {
+        if (_exportDeployment is not { } deployment) return [];
+        WorkerExportFormatCapability[] available = deployment.FormatCapabilities ??
+        [
+            .. deployment.OpaqueMp4 ? new[] { new WorkerExportFormatCapability("opaqueMp4", deployment.VideoEncoders ?? ["software"], true) } : [],
+            .. deployment.TransparentProRes4444 ? new[] { new WorkerExportFormatCapability("transparentProRes4444", ["software"], true) } : [],
+        ];
+        return available.Select(item =>
+        {
+            var profile = ExportProfile.Get(item.Format);
+            string[] encoders = profile.SupportsHardware ? ["auto", .. item.VideoEncoders] : [.. item.VideoEncoders];
+            return new ExportFormatCapabilityDto(item.Format, encoders, item.SupportsAudio, profile.SupportsQuality,
+                profile.RequiresEvenDimensions, profile.HasAlpha, profile.Extension, profile.ContentType,
+                profile.MinWidth, profile.MinHeight);
+        }).ToArray();
+    }
+
     public ExportTaskCapabilitiesDto ExportCapabilities
     {
         get
         {
             BackendExportOptions options = _exportOptions ?? new(); BackendTaskSchedulingOptions scheduling = _taskScheduler?.Options ?? new();
-            string[] formats = [.. (_exportDeployment?.OpaqueMp4 == true ? new[] { "opaqueMp4" } : []),
-                .. (_exportDeployment?.TransparentProRes4444 == true ? new[] { "transparentProRes4444" } : [])];
+            var formatCapabilities = AvailableExportFormats();
+            string[] formats = [.. formatCapabilities.Select(item => item.Format)];
             bool enabled = _exportExecutor is not null && formats.Length != 0 && !_persistenceStopping;
             return new(enabled, StaticProjectSnapshotCodec.Profile, formats, enabled ? [.. _exportAudioProfiles] : [], "standard", "final",
                 options.MaxFrames, options.MaxDurationUs?.ToString(CultureInfo.InvariantCulture), options.MaxFrameRate,
@@ -83,7 +103,8 @@ public sealed partial class ProjectSessionRegistry
                 AudioMatrixAvailable: enabled && _multitrackAudio is not null,
                 RubberBandAvailable: _multitrackAudio?.RubberBandAvailable == true,
                 AudioMatrixMessage: _multitrackAudio?.RubberBandAvailable == true ? null
-                    : "升降调需要 Rubber Band R3 动态库或带 rubberband 滤镜的 FFmpeg，请安装后重启。");
+                    : "升降调需要 Rubber Band R3 动态库或带 rubberband 滤镜的 FFmpeg，请安装后重启。",
+                FormatCapabilities: formatCapabilities);
         }
     }
 
@@ -116,10 +137,20 @@ public sealed partial class ProjectSessionRegistry
         }
         if (request.Quality is not ("draft" or "standard" or "high"))
             return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "导出质量必须为 draft、standard 或 high。");
-        if (request.Format is not ("opaqueMp4" or "transparentProRes4444"))
+        if (!ExportProfile.TryGet(request.Format, out _))
             return Reject<JobResponse>(BackendErrorCode.CommandNotSupported, "导出格式不受支持。");
-        if (request.Format == "opaqueMp4" && !_exportDeployment!.OpaqueMp4 || request.Format == "transparentProRes4444" && !_exportDeployment!.TransparentProRes4444)
-            return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "当前部署缺少此格式的真实编码能力。");
+        if (!WorkerExportContract.IsValidEncoding(request.Format, request.VideoEncoder, request.IncludeAudio, request.EncodingOptions))
+            return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "当前格式、编码器或音轨不支持所选编码参数，或参数超出范围。");
+        var capability = AvailableExportFormats().SingleOrDefault(item => item.Format == request.Format);
+        if (capability is null || request.VideoEncoder is not (null or "auto")
+                && !capability.VideoEncoders.Contains(request.VideoEncoder, StringComparer.Ordinal))
+            return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "当前部署缺少此格式或编码器的真实编码能力。");
+        if (request.EncodingOptions?.SpeedPreset is not null && request.VideoEncoder is null or "auto")
+        {
+            if (!capability.VideoEncoders.Contains("software", StringComparer.Ordinal))
+                return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "自动模式指定编码速度需要可用的软件编码器。");
+            request = request with { VideoEncoder = "software" };
+        }
         if (!TryGet(clientId, sessionId, out ProjectSession session)) return Reject<JobResponse>(BackendErrorCode.SessionNotFound, "工程会话不存在。");
         var selection = await SelectTaskRenderBackendAsync(_exportExecutor!, request.RenderBackend, cancellationToken).ConfigureAwait(false);
         if (!selection.Accepted) return BackendOperationResult<JobResponse>.Rejected(selection.Error!);
@@ -156,8 +187,8 @@ public sealed partial class ProjectSessionRegistry
             if (sourceReport.HasErrors) return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "工程存在阻断导出的领域错误，需先修正歌词或工程设置。");
             CompositionFramePlan plan = ValidateExportPlan(snapshot, request.Format);
             request = NormalizeMissingExportAudio(request, snapshot, session.AudioAssetId);
-            if (request.AudioMatrix is not null && !request.IncludeAudio)
-                return Reject<JobResponse>(BackendErrorCode.ExportAudioUnsupported, "多音轨导出需要工程音频。");
+            if (ExportAudioIssue(request) is { } issue)
+                return Reject<JobResponse>(BackendErrorCode.ExportAudioUnsupported, issue);
             BackendExportAudioGrant? grant = null; BackendExportAudioReferenceDto? audioReference = null; StoredAsset? capturedAudio = null;
             if (request.IncludeAudio)
             {
@@ -193,12 +224,12 @@ public sealed partial class ProjectSessionRegistry
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
                     VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode,
-                    MotionBlur: snapshot.Composition.MotionBlur.ToDto()), beforeRegistration: job =>
+                    MotionBlur: snapshot.Composition.MotionBlur.ToDto(), EncodingOptions: request.EncodingOptions), beforeRegistration: job =>
                 {
                     string candidate = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format);
                     work.Execution = new(request.Format, request.IncludeAudio, candidate, grant, request.Quality,
                         _exportOptions!.ResourcePolicy(work.Disk!.MaximumMediaBytes, _exportTimeoutSeconds), VideoEncoder: request.VideoEncoder,
-                        AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode);
+                        AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode, EncodingOptions: request.EncodingOptions);
                     try { work.Executor.ValidateInput(snapshot, work.Execution); return null; }
                     catch (Exception error) when (error is WorkerProtocolException or SnapshotContractException or RenderSessionFailureException or ArgumentException)
                     { return new(error is WorkerProtocolException { Code: "WorkerSnapshotBudgetExceeded" }
@@ -252,8 +283,8 @@ public sealed partial class ProjectSessionRegistry
                 return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "工程存在阻断导出的领域错误。");
             CompositionFramePlan plan = ValidateExportPlan(snapshot, request.Format);
             request = NormalizeMissingExportAudio(request, snapshot, session.AudioAssetId);
-            if (request.AudioMatrix is not null && !request.IncludeAudio)
-                return Reject<JobResponse>(BackendErrorCode.ExportAudioUnsupported, "多音轨导出需要工程音频。");
+            if (ExportAudioIssue(request) is { } issue)
+                return Reject<JobResponse>(BackendErrorCode.ExportAudioUnsupported, issue);
             StoredAsset? capturedAudio = null;
             BackendExportAudioGrant? grant = null;
             BackendExportAudioReferenceDto? audioReference = null;
@@ -280,7 +311,7 @@ public sealed partial class ProjectSessionRegistry
             // 同步准入阶段只计算固定源身份并占位，将大背景复制与媒体特征分析等待移入异步导出任务，避免阻塞 HTTP 202。
             string sourceSha256 = ProjectRuntimeInputCodec.ComputeFixedSourceSha256(snapshot);
             inputLease = session.AcquireProjectRuntimeInput(snapshot);
-            inputLease.TransparentOutput = request.Format == "transparentProRes4444";
+            inputLease.TransparentOutput = ExportProfile.Get(request.Format).HasAlpha;
             inputLease.WaitForMediaFeatures = true;
             PruneExportArtifacts();
             disk = _exportArtifacts!.TryReserve();
@@ -294,14 +325,14 @@ public sealed partial class ProjectSessionRegistry
                 snapshot.Composition.OutputDurationUs!.Value.ToString(CultureInfo.InvariantCulture), RenderBackend: request.RenderBackend);
             ExportWork work = new(snapshot, request.Format, request.IncludeAudio, clientId, capturedAudio,
                 audioPin, slot, disk, executor, runtimeInputLease: inputLease, audioGrant: grant, quality: request.Quality,
-                videoEncoder: request.VideoEncoder, audioMatrix: request.AudioMatrix, verificationMode: request.VerificationMode);
+                videoEncoder: request.VideoEncoder, audioMatrix: request.AudioMatrix, verificationMode: request.VerificationMode, encodingOptions: request.EncodingOptions);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "export", session.ProjectSessionId,
                 job => RunExportAsync(work, job), input: input, failureMapper: ExportFailure, cancelOnShutdown: true, deferRunning: true,
                 exportInput: new(request.Format, request.IncludeAudio, audioReference,
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
                     VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode,
-                    MotionBlur: snapshot.Composition.MotionBlur.ToDto()),
+                    MotionBlur: snapshot.Composition.MotionBlur.ToDto(), EncodingOptions: request.EncodingOptions),
                 beforeRegistration: job =>
                 {
                     work.CandidatePath = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format);
@@ -334,6 +365,15 @@ public sealed partial class ProjectSessionRegistry
         }
     }
 
+    private string? ExportAudioIssue(ExportJobRequest request)
+    {
+        if (request.IncludeAudio && !AvailableExportFormats().Single(item => item.Format == request.Format).SupportsAudio)
+            return "此格式在当前环境只能导出静音视频。";
+        if (!request.IncludeAudio && request.EncodingOptions?.AudioBitrateKbps is not null)
+            return "工程没有可设置码率的音轨。";
+        return request.AudioMatrix is not null && !request.IncludeAudio ? "多音轨导出需要工程音频。" : null;
+    }
+
     // A project without a declared or managed source produces a pure video even when audio was requested.
     // A declared source with a missing grant remains an error; it must not be mistaken for an audio-free project.
     private static ExportJobRequest NormalizeMissingExportAudio(ExportJobRequest request, ProjectSnapshot snapshot, string audioAssetId)
@@ -347,7 +387,7 @@ public sealed partial class ProjectSessionRegistry
             || composition.FrameRate.Value > options.MaxFrameRate || composition.CanvasWidth < 1 || composition.CanvasHeight < 1
             || composition.CanvasWidth > options.MaxCanvasWidth || composition.CanvasHeight > options.MaxCanvasHeight
             || checked((long)composition.CanvasWidth * composition.CanvasHeight * 4) > options.MaxRawFrameBytes
-            || format == "opaqueMp4" && (composition.CanvasWidth % 2 != 0 || composition.CanvasHeight % 2 != 0))
+            || !ExportProfile.Get(format).SupportsDimensions(composition.CanvasWidth, composition.CanvasHeight))
             throw new ArgumentOutOfRangeException(nameof(snapshot));
         CompositionFramePlan plan = CompositionFramePlan.Create(duration, composition.FrameRate);
         if (plan.TotalFrames > options.MaxFrames || plan.VideoDurationUs > options.MaxDurationUs) throw new ArgumentOutOfRangeException(nameof(snapshot));
@@ -389,7 +429,7 @@ public sealed partial class ProjectSessionRegistry
                 if (work.AudioAsset is { } audio) VerifyFixedAudioSource(work.ClientId, audio, job.Cancellation);
                 work.Execution = new(work.Format, work.IncludeAudio, work.CandidatePath!, work.AudioGrant, work.Quality,
                     _exportOptions!.ResourcePolicy(work.Disk!.MaximumMediaBytes, _exportTimeoutSeconds), prepared.SourceBytes, work.VideoEncoder,
-                    work.AudioMatrix, work.VerificationMode);
+                    work.AudioMatrix, work.VerificationMode, work.EncodingOptions);
                 try { work.Executor.ValidateInput(work.Snapshot!, work.Execution); }
                 catch (Exception error) when (error is WorkerProtocolException or SnapshotContractException or RenderSessionFailureException or ArgumentException)
                 {
@@ -527,7 +567,8 @@ public sealed partial class ProjectSessionRegistry
 
     internal static bool ValidExportSourceProfile(string sourceProfile, BackendExportInputDto input) =>
         BackendSnapshotProfiles.IsExportSupported(sourceProfile) && input.TaskProfile is null && input.BaseSourceProfile is null
-        && (input.MotionBlur is null || input.MotionBlur.ToSettings() is not null);
+        && (input.MotionBlur is null || input.MotionBlur.ToSettings() is not null)
+        && WorkerExportContract.IsValidEncoding(input.Format, input.VideoEncoder, input.IncludeAudio, input.EncodingOptions);
 
     private static bool ValidExportAudioReference(BackendExportInputDto input)
     {
@@ -599,7 +640,7 @@ public sealed partial class ProjectSessionRegistry
         IDisposable? audio, BackendTaskScheduler.Reservation slot, BackendJobArtifactStore.Reservation disk, IBackendExportExecutor executor,
         BackendPreparedProjectRuntimeInput? runtimeInput = null, BackendProjectRuntimeInputLease? runtimeInputLease = null,
         BackendExportAudioGrant? audioGrant = null, string quality = "standard", string? videoEncoder = null,
-        AudioMatrixDto? audioMatrix = null, string? verificationMode = null)
+        AudioMatrixDto? audioMatrix = null, string? verificationMode = null, ExportEncodingOptionsDto? encodingOptions = null)
     {
         internal ProjectSnapshot? Snapshot = snapshot;
         internal BackendPreparedProjectRuntimeInput? RuntimeInput = runtimeInput;
@@ -613,6 +654,7 @@ public sealed partial class ProjectSessionRegistry
         internal string? VideoEncoder { get; } = videoEncoder;
         internal AudioMatrixDto? AudioMatrix { get; } = audioMatrix;
         internal string? VerificationMode { get; } = verificationMode;
+        internal ExportEncodingOptionsDto? EncodingOptions { get; } = encodingOptions;
         internal string? CandidatePath;
         internal BackendExportExecutionInput? Execution;
         internal BackendTaskScheduler.Reservation? Slot = slot;

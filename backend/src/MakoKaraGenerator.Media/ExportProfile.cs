@@ -97,10 +97,29 @@ sealed class ExportProfile
     /// <summary>是否可调整质量档位。</summary>
     public bool SupportsQuality => VideoCodec is "h264" or "hevc" or "vp9";
 
+    /// <summary>允许的最小编码宽度。</summary>
+    public int MinWidth => VideoCodec == "hevc" ? 16 : RequiresEvenDimensions ? 2 : 1;
+    /// <summary>允许的最小编码高度。</summary>
+    public int MinHeight => MinWidth;
+
+    /// <summary>检查本次任务的手动覆盖值，避免无效组合进入编码器。</summary>
+    public bool IsValidEncoding(string? encoder, bool includeAudio, int? qualityValue, string? speedPreset,
+        int? videoBitrateKbps, int? audioBitrateKbps)
+    {
+        if (!SupportsQuality || speedPreset is not (null or "fast" or "medium" or "slow")
+            || encoder == "vaapi" && speedPreset is not null
+            || videoBitrateKbps is < 100 or > 200_000 || audioBitrateKbps is < 32 or > 320
+            || audioBitrateKbps is not null && (!includeAudio || AudioCodec == "pcm_s16le")
+            || videoBitrateKbps is not null && qualityValue is not null)
+            return false;
+        return VideoCodec == "vp9"
+            ? qualityValue is not (< 0 or > 63)
+            : qualityValue is not (< 1 or > 51);
+    }
+
     /// <summary>编码格式与画布尺寸是否兼容。</summary>
-    public bool SupportsDimensions(int width, int height) => width > 0 && height > 0
-        && (!RequiresEvenDimensions || (width % 2 == 0 && height % 2 == 0))
-        && (VideoCodec != "hevc" || (width >= 16 && height >= 16));
+    public bool SupportsDimensions(int width, int height) => width >= MinWidth && height >= MinHeight
+        && (!RequiresEvenDimensions || (width % 2 == 0 && height % 2 == 0));
 
     /// <summary>匹配实际解码像素格式，ProRes 解码可返回 12 位数据。</summary>
     public bool MatchesPixelFormat(string? actual) => actual == PixelFormat

@@ -81,7 +81,7 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
         capabilities || input.Audio is null ? null : new(input.Audio.Path, input.Audio.Size, input.Audio.Sha256,
             input.Audio.AudioProfile == BackendAudioInputProfiles.Pcm16Wave ? null : input.Audio.AudioProfile), _ffmpeg, _ffprobe,
         input.Quality, input.ResourcePolicy ?? _resourcePolicy, input.VideoEncoder,
-        capabilities ? null : input.VerificationMode);
+        capabilities ? null : input.VerificationMode, capabilities ? null : input.EncodingOptions);
     public Task<BackendExportCapabilities> ProbeAsync(CancellationToken cancellationToken = default)
         => ProbeAsync(null, cancellationToken);
 
@@ -93,6 +93,14 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
             byte[] payload = WorkerExportContract.EncodeInput(Guid.NewGuid(), Metadata(new("opaqueMp4", false, "", null), true), []);
             var message = await InvokeAsync(payload, true, 0, null, cancellationToken, sharedProxy: sharedProxy).ConfigureAwait(false);
             var value = WorkerExportContract.DecodeJson<WorkerExportCapabilitiesDto>(message.Payload, 4096);
+            if (value.FormatCapabilities is { } formats
+                && (formats.Any(item => item is null || !Media.ExportProfile.TryGet(item.Format, out _)
+                        || item.VideoEncoders is not { Length: > 0 }
+                        || item.VideoEncoders.Distinct(StringComparer.Ordinal).Count() != item.VideoEncoders.Length
+                        || item.VideoEncoders.Any(encoder => encoder is null or "auto"
+                            || !WorkerExportContract.IsValidEncoding(item.Format, encoder, false, null)))
+                    || formats.Select(item => item.Format).Distinct(StringComparer.Ordinal).Count() != formats.Length))
+                return new(false, false, false, "WorkerExportProfileMismatch", [], []);
             if (value.EngineIdentity != StaticProjectSnapshotCodec.EngineIdentity || value.SourceProfiles is not { Length: > 0 }
                 || value.SourceProfiles.Distinct(StringComparer.Ordinal).Count() != value.SourceProfiles.Length
                 || !value.SourceProfiles.All(BackendSnapshotProfiles.IsExportSupported)
@@ -111,7 +119,7 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
                 return new(false, false, false, "WorkerExportProfileMismatch", [], []);
             Volatile.Write(ref _sourceProfiles, [.. value.SourceProfiles]);
             return new(value.GuardAvailable, value.OpaqueMp4, value.TransparentProRes4444, value.FailureCode,
-                value.AudioProfiles, value.ExecutionProfiles, [.. value.SourceProfiles], value.VideoEncoders);
+                value.AudioProfiles, value.ExecutionProfiles, [.. value.SourceProfiles], value.VideoEncoders, value.FormatCapabilities);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (RenderSessionFailureException failure) when (cancellationToken.IsCancellationRequested)

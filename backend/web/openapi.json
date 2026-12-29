@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.82.0",
-    "description": "冻结合同1.82.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.83.0",
+    "description": "冻结合同1.83.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.127.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "494dc8ee1b740129250f7b0ff64ae51bce52a9b4",
+  "x-source-baseline": "a677f84c407d89bd8e9cd21fc90381ad998b0a9f",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -3637,6 +3637,12 @@
                   "format": "binary"
                 }
               },
+              "video/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
               "application/zip": {
                 "schema": {
                   "type": "string",
@@ -3742,6 +3748,12 @@
                 }
               },
               "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/webm": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -4074,6 +4086,12 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "video/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -4174,6 +4192,12 @@
                 }
               },
               "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/webm": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -15402,6 +15426,9 @@
           },
           "motionBlur": {
             "$ref": "#/components/schemas/MotionBlurSettingsDto"
+          },
+          "encodingOptions": {
+            "$ref": "#/components/schemas/ExportEncodingOptionsDto"
           }
         },
         "required": [
@@ -15485,6 +15512,9 @@
           },
           "motionBlur": {
             "$ref": "#/components/schemas/MotionBlurSettingsDtoRaw"
+          },
+          "encodingOptions": {
+            "$ref": "#/components/schemas/ExportEncodingOptionsDtoRaw"
           }
         },
         "required": [
@@ -19172,6 +19202,179 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ExportDiagnosticsPageDto"
       },
+      "ExportEncodingOptionsDto": {
+        "type": "object",
+        "properties": {
+          "qualityValue": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 63
+          },
+          "speedPreset": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "medium",
+              "slow"
+            ]
+          },
+          "videoBitrateKbps": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 100,
+            "maximum": 200000
+          },
+          "audioBitrateKbps": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 32,
+            "maximum": 320
+          }
+        },
+        "required": [],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ExportEncodingOptionsDto",
+        "description": "单次任务编码覆盖，质量值与目标视频码率互斥。H.264/HEVC 为 1–51，VP9 为 0–63。固定质量格式不接收覆盖，VAAPI 不接收速度预设。",
+        "not": {
+          "required": [
+            "qualityValue",
+            "videoBitrateKbps"
+          ],
+          "properties": {
+            "qualityValue": {
+              "type": "integer"
+            },
+            "videoBitrateKbps": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "ExportEncodingOptionsDtoInput": {
+        "type": "object",
+        "properties": {
+          "qualityValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0,
+                "maximum": 63
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "speedPreset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fast",
+                  "medium",
+                  "slow"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "videoBitrateKbps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 100,
+                "maximum": 200000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audioBitrateKbps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 32,
+                "maximum": 320
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ExportEncodingOptionsDto",
+        "description": "单次任务编码覆盖，质量值与目标视频码率互斥。H.264/HEVC 为 1–51，VP9 为 0–63。固定质量格式不接收覆盖，VAAPI 不接收速度预设。",
+        "not": {
+          "required": [
+            "qualityValue",
+            "videoBitrateKbps"
+          ],
+          "properties": {
+            "qualityValue": {
+              "type": "integer"
+            },
+            "videoBitrateKbps": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "ExportEncodingOptionsDtoRaw": {
+        "type": "object",
+        "properties": {
+          "qualityValue": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 63
+          },
+          "speedPreset": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "medium",
+              "slow"
+            ]
+          },
+          "videoBitrateKbps": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 100,
+            "maximum": 200000
+          },
+          "audioBitrateKbps": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 32,
+            "maximum": 320
+          }
+        },
+        "required": [],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ExportEncodingOptionsDto",
+        "description": "单次任务编码覆盖，质量值与目标视频码率互斥。H.264/HEVC 为 1–51，VP9 为 0–63。固定质量格式不接收覆盖，VAAPI 不接收速度预设。",
+        "not": {
+          "required": [
+            "qualityValue",
+            "videoBitrateKbps"
+          ],
+          "properties": {
+            "qualityValue": {
+              "type": "integer"
+            },
+            "videoBitrateKbps": {
+              "type": "integer"
+            }
+          }
+        }
+      },
       "ExportFailureReportDtoRaw": {
         "type": "object",
         "properties": {
@@ -19204,6 +19407,91 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ExportFailureReportDto"
       },
+      "ExportFormatCapabilityDto": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "opaqueMp4",
+              "transparentProRes4444",
+              "opaqueMp4Hevc",
+              "opaqueWebmVp9",
+              "transparentWebmVp9",
+              "transparentMovAnimation"
+            ]
+          },
+          "videoEncoders": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "software",
+                "nvenc",
+                "vaapi",
+                "qsv",
+                "amf"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "supportsAudio": {
+            "type": "boolean"
+          },
+          "supportsQuality": {
+            "type": "boolean"
+          },
+          "requiresEvenDimensions": {
+            "type": "boolean"
+          },
+          "hasAlpha": {
+            "type": "boolean"
+          },
+          "extension": {
+            "type": "string",
+            "enum": [
+              ".mp4",
+              ".mov",
+              ".webm"
+            ]
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "video/mp4",
+              "video/quicktime",
+              "video/webm"
+            ]
+          },
+          "minWidth": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "minHeight": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "format",
+          "videoEncoders",
+          "supportsAudio",
+          "supportsQuality",
+          "requiresEvenDimensions",
+          "hasAlpha",
+          "extension",
+          "contentType",
+          "minWidth",
+          "minHeight"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ExportFormatCapabilityDto"
+      },
       "ExportJobRequest": {
         "type": "object",
         "properties": {
@@ -19218,7 +19506,11 @@
             "default": "opaqueMp4",
             "enum": [
               "opaqueMp4",
-              "transparentProRes4444"
+              "transparentProRes4444",
+              "opaqueMp4Hevc",
+              "opaqueWebmVp9",
+              "transparentWebmVp9",
+              "transparentMovAnimation"
             ]
           },
           "includeAudio": {
@@ -19304,6 +19596,16 @@
               }
             ],
             "description": "省略或 null 继承工程设置。完整对象仅覆盖本次导出的固定快照。"
+          },
+          "encodingOptions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportEncodingOptionsDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -19631,8 +19933,17 @@
           "formats": {
             "type": "array",
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "enum": [
+                "opaqueMp4",
+                "transparentProRes4444",
+                "opaqueMp4Hevc",
+                "opaqueWebmVp9",
+                "transparentWebmVp9",
+                "transparentMovAnimation"
+              ]
+            },
+            "uniqueItems": true
           },
           "audioProfiles": {
             "type": "array",
@@ -19844,6 +20155,12 @@
           },
           "audioMatrixMessage": {
             "type": "string"
+          },
+          "formatCapabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportFormatCapabilityDto"
+            }
           }
         },
         "required": [

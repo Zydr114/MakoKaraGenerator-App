@@ -81,12 +81,22 @@ public static class WorkerExportContract
     public static string NormalizeVerificationMode(string? value) =>
         string.IsNullOrEmpty(value) ? FastVerificationMode : value;
 
+    /// <summary>Host 和 Worker 都只接受预设支持的强类型编码参数，禁止透传命令行。</summary>
+    public static bool IsValidEncoding(string format, string? encoder, bool includeAudio, ExportEncodingOptionsDto? options)
+    {
+        if (!ExportProfile.TryGet(format, out var profile) || !IsValidVideoEncoder(encoder)
+            || !profile.SupportsHardware && encoder is not (null or "auto" or "software"))
+            return false;
+        return options is null || profile.IsValidEncoding(encoder, includeAudio, options.QualityValue,
+            options.SpeedPreset, options.VideoBitrateKbps, options.AudioBitrateKbps);
+    }
+
     public static void ValidateMetadata(WorkerExportMetadata metadata, bool capabilities)
     {
         if (metadata is null || metadata.Quality is not ("draft" or "standard" or "high") || !BackendSnapshotProfiles.IsExportSupported(metadata.CodecProfile)
-            || !IsValidVideoEncoder(metadata.VideoEncoder)
+            || !IsValidEncoding(metadata.Format, metadata.VideoEncoder, metadata.IncludeAudio, metadata.EncodingOptions)
             || !IsValidVerificationMode(metadata.VerificationMode)
-            || !PathValue(metadata.FfmpegPath) || !PathValue(metadata.FfprobePath) || !ExportProfile.TryGet(metadata.Format, out _)
+            || !PathValue(metadata.FfmpegPath) || !PathValue(metadata.FfprobePath)
             || capabilities && (metadata.CandidatePath is not null || metadata.Audio is not null || metadata.IncludeAudio || metadata.ExecutionProfile != ExecutionProfile)
             || !capabilities && (!PathValue(metadata.CandidatePath) || metadata.IncludeAudio != (metadata.Audio is not null))
             || !BackendAudioInputProfiles.TryResolveExportAudioProfile(metadata.Audio?.AudioProfile, out string audioProfile)
@@ -329,7 +339,8 @@ public sealed record WorkerExportMetadata(string ExecutionProfile, string CodecP
     string? CandidatePath, WorkerExportAudioGrant? Audio, string FfmpegPath, string FfprobePath, string Quality = "standard",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkerExportResourcePolicy? ResourcePolicy = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VerificationMode = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VerificationMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportEncodingOptionsDto? EncodingOptions = null);
 public sealed record WorkerExportAudioGrant(string Path, long Size, string Sha256,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AudioProfile = null);
 public sealed record WorkerExportInput(Guid TaskId, WorkerExportMetadata Metadata, byte[] SnapshotBytes, string SourceSha256);
@@ -339,4 +350,7 @@ public sealed record WorkerExportReportExpectation(string Format, bool IncludeAu
     string? VerificationMode = null);
 public sealed record WorkerExportCapabilitiesDto(bool GuardAvailable, bool OpaqueMp4, bool TransparentProRes4444, string? FailureCode = null,
     string? EngineIdentity = null, string[]? SourceProfiles = null, string[]? AudioProfiles = null, string[]? ExecutionProfiles = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? VideoEncoders = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? VideoEncoders = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkerExportFormatCapability[]? FormatCapabilities = null);
+
+public sealed record WorkerExportFormatCapability(string Format, string[] VideoEncoders, bool SupportsAudio);

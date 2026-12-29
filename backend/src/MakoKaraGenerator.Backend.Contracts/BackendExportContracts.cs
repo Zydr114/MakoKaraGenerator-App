@@ -8,7 +8,8 @@ public sealed record ExportJobRequest(string ExpectedRevision, string Format = "
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixDto? AudioMatrix = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VerificationMode = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MotionBlurSettingsDto? MotionBlur = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MotionBlurSettingsDto? MotionBlur = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportEncodingOptionsDto? EncodingOptions = null);
 
 /// <summary>导出进度采样时可用的运行指标。</summary>
 /// <param name="InstantFps">最近采样的帧率。</param>
@@ -72,7 +73,8 @@ public sealed record BackendExportInputDto(string Format, bool IncludeAudio, Bac
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixDto? AudioMatrix = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VerificationMode = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MotionBlurSettingsDto? MotionBlur = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MotionBlurSettingsDto? MotionBlur = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportEncodingOptionsDto? EncodingOptions = null);
 public sealed record BackendExportArtifactReferenceDto(string ArtifactId, string ContentType, long SizeBytes, string Sha256);
 public sealed record ExportJobResultDto(BackendExportArtifactReferenceDto Artifact, BackendJobReportReferenceDto Report,
     int FallbackDiagnosticCount = 0);
@@ -93,7 +95,20 @@ public sealed record ExportTaskCapabilitiesDto(bool Enabled, string SourceProfil
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImageTaskProfile = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ImageBaseProfiles = null, string[]? Qualities = null, long? MaxAudioBytes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? VideoEncoders = null,
-    bool AudioMatrixAvailable = false, bool RubberBandAvailable = false, string? AudioMatrixMessage = null);
+    bool AudioMatrixAvailable = false, bool RubberBandAvailable = false, string? AudioMatrixMessage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportFormatCapabilityDto[]? FormatCapabilities = null);
+
+public sealed record ExportFormatCapabilityDto(string Format, string[] VideoEncoders, bool SupportsAudio,
+    bool SupportsQuality, bool RequiresEvenDimensions, bool HasAlpha, string Extension, string ContentType,
+    int MinWidth, int MinHeight);
+
+/// <summary>本次导出的有界覆盖项。质量值与目标视频码率互斥，音频码率独立控制。</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ExportEncodingOptionsDto(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? QualityValue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SpeedPreset = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? VideoBitrateKbps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? AudioBitrateKbps = null);
 
 public sealed record ExportFailureReportDto(string Kind, string FailureCode, BackendJobInputDto Source,
     BackendExportInputDto Input, BackendDiagnosticDto[] Diagnostics);

@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.127.0**、API 合同 **1.82.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 117 个路径、132 个显式方法、108 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.127.0**、API 合同 **1.83.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 117 个路径、132 个显式方法、108 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -177,7 +177,7 @@ HTTP seek 会创建新 generation，旧 generation 的迟到帧不会发布。�
 
 每个任务在接受时固定工程修订和输入快照；随后编辑不会改变任务。工程/作者验证与所有导出来源还在准入时固定解析后的renderBackend，并在job input和报告回显；音频分析不使用该渲染开关。任务结果可能是 `failed`，完整报告/分析 JSON 按原始字节读取并校验返回的 size/SHA。导出和分析内容支持认证 Range/HEAD/ETag；验证完整报告没有 Range 合同。取消用 `POST /jobs/{id}/cancel`，先检查 `canCancel`，再等待真实终态和资源排水。
 
-导出前必须先通过 `composition.setOutputDuration` 写入正的 `outputDurationUs`；省略或 `null` 会使正式导出请求被拒绝，服务不会自动采用音频时长或歌词末端。创建导出请求时从 `export-capabilities.formats` 选择已公布的 `opaqueMp4` 或 `transparentProRes4444`，`quality` 选择 `draft`、`standard` 或 `high`（省略时为 `standard`），并按工程是否要音轨设置 `includeAudio`。格式、质量、音频 profile 以及画布/fps/时长限制均以本次部署返回的 capabilities 为准；支持一种格式不代表另一种格式可用。
+导出前必须先通过 `composition.setOutputDuration` 写入正的 `outputDurationUs`；省略或 `null` 会使正式导出请求被拒绝，服务不会自动采用音频时长或歌词末端。创建导出请求时从 `export-capabilities.formats` 选择已公布的预设，按 `formatCapabilities` 限制编码器、音频、最小尺寸和宽高对齐。仅 `supportsQuality` 为真时展示专业编码覆盖项，切换格式时清理不兼容的设置。`quality` 选择 `draft`、`standard` 或 `high`（省略时为 `standard`），并按工程是否要音轨设置 `includeAudio`。格式、质量、音频 profile 以及画布/fps/时长限制均以本次部署返回的 capabilities 为准；支持一种格式不代表另一种格式可用。
 
 ### 6.1 重启后的读取
 

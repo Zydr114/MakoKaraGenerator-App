@@ -132,6 +132,51 @@ describe('导出页', () => {
     expect(store.state.format).toBe('transparentProRes4444');
   });
 
+  it('专业参数默认关闭，按编码器、音轨和质量范围联动，已登记的任务参数独立显示', async () => {
+    const { store, container, button } = await mount();
+    const toggle = () => [...container.querySelectorAll<HTMLElement>('.switch-btn')].find(el => el.textContent === '专业参数');
+    expect(toggle()).toBeUndefined();
+    act(() => store.state$.update(s => ({
+      ...s, capabilities: { ...s.capabilities!, formatCapabilities: [{
+        format: 'opaqueMp4', extension: '.mp4', contentType: 'video/mp4', hasAlpha: false,
+        videoEncoders: ['auto', 'software', 'vaapi'], supportsAudio: true, supportsQuality: true,
+        requiresEvenDimensions: true, minWidth: 2, minHeight: 2,
+      }] },
+    })));
+    const panel = () => container.querySelector('.export-encoding');
+    const edit = (index: number, value: string) => act(() => {
+      const input = panel()!.querySelectorAll<HTMLInputElement>('.tf input')[index]!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(panel()).toBeNull();
+    act(() => toggle()!.click());
+    edit(0, '0');
+    expect(button('开始导出')!.disabled).toBe(true);
+    expect(panel()?.textContent).toContain('1–51');
+    act(() => button('目标码率')!.click());
+    expect(store.state.encodingDraft?.videoValue).toBe('');
+    expect(button('开始导出')!.disabled).toBe(false);
+    edit(0, '5000');
+    edit(1, '321');
+    expect(button('开始导出')!.disabled).toBe(true);
+    act(() => store.setIncludeAudio(false));
+    expect(panel()?.textContent).not.toContain('音频码率');
+    expect(button('开始导出')!.disabled).toBe(false);
+    act(() => store.setEncodingDraft({ ...store.state.encodingDraft!, speedPreset: 'slow' }));
+    expect(panel()?.textContent).toContain('自动模式将使用软件编码器');
+    act(() => store.setVideoEncoder('vaapi'));
+    expect(panel()?.textContent).not.toContain('编码速度');
+    expect(store.state.encodingDraft?.speedPreset).toBe('default');
+    act(() => button('透明叠加')!.click());
+    expect(toggle()).toBeUndefined();
+    expect(store.state.encodingDraft).toBeUndefined();
+    const job = track('3');
+    job.job.exportInput!.encodingOptions = { qualityValue: 12, speedPreset: 'slow' };
+    act(() => store.state$.update(s => ({ ...s, exportJob: job })));
+    expect(container.textContent).toContain('任务专业参数 · 质量值 12 · 编码速度 慢');
+  });
+
   it('工程快门随修订更新，单次覆盖不写工程，已有任务使用自己的参数', async () => {
     const current = track('3');
     current.job.exportInput!.motionBlur = { enabled: true, shutterAngle: 45, sampleCount: 7, samplePattern: 'Uniform' };

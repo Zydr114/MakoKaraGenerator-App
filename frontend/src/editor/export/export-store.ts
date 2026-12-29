@@ -29,6 +29,7 @@ import { isTimed } from '../model/lyrics';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
 import { renderBackendErrorText } from '../preview/render-device';
 import { exportFormat, selectedEncoder } from '../model/export-format';
+import { encodingControls, type EncodingDraft } from '../model/export-encoding';
 import { timingProblems, type TimingProblem, type TimingSpot } from '../model/export-readiness';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 
@@ -99,6 +100,7 @@ export interface ExportState {
   format: ExportFormat;
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder;
+  encodingDraft?: EncodingDraft | undefined;
   includeAudio: boolean;
   /** 只用于下一次成功登记的导出。省略时由后端固定当前工程的快门设置。 */
   motionBlurOverride?: MotionBlurSettings | undefined;
@@ -190,7 +192,11 @@ export class ExportStore {
 
   setFormat(format: ExportFormat): void {
     const profile = exportFormat(format, this.state.capabilities);
-    this.patch({ format, ...(profile.selectableEncoder && { videoEncoder: selectedEncoder(profile, this.state.videoEncoder) }) });
+    this.patch({
+      format,
+      ...(profile.selectableEncoder && { videoEncoder: selectedEncoder(profile, this.state.videoEncoder) }),
+      ...(format !== this.state.format || !profile.qualityRange ? { encodingDraft: undefined } : {}),
+    });
   }
 
   setQuality(quality: ExportQuality): void {
@@ -198,11 +204,17 @@ export class ExportStore {
   }
 
   setVideoEncoder(videoEncoder: ExportVideoEncoder): void {
-    this.patch({ videoEncoder });
+    const draft = this.state.encodingDraft;
+    this.patch({ videoEncoder, ...(draft && videoEncoder === 'vaapi' && { encodingDraft: { ...draft, speedPreset: 'default' } }) });
+  }
+
+  setEncodingDraft(encodingDraft: EncodingDraft | undefined): void {
+    this.patch({ encodingDraft });
   }
 
   setIncludeAudio(includeAudio: boolean): void {
-    this.patch({ includeAudio });
+    const draft = this.state.encodingDraft;
+    this.patch({ includeAudio, ...(draft && !includeAudio && { encodingDraft: { ...draft, audioBitrate: '' } }) });
   }
 
   setMotionBlurOverride(motionBlurOverride: MotionBlurSettings | undefined): void {
@@ -395,6 +407,11 @@ export class ExportStore {
     const { format, quality, videoEncoder, audioMatrix, fullDecodeVerification, motionBlurOverride } = this.state;
     const profile = exportFormat(format, this.state.capabilities);
     const withAudio = includeAudio && profile.supportsAudio;
+    const encoding = encodingControls(profile, videoEncoder, withAudio, this.state.encodingDraft);
+    if (encoding?.error) {
+      this.patch({ submitError: { kind: 'export', text: encoding.error } });
+      return;
+    }
     await this.start('export', () =>
       this.client.projects.exportVideo(this.session.projectSessionId, {
         format,
@@ -403,6 +420,7 @@ export class ExportStore {
         ...(withAudio && audioMatrix ? { audioMatrix } : {}),
         ...(profile.supportsQuality && quality ? { quality } : {}),
         ...(profile.selectableEncoder ? { videoEncoder: selectedEncoder(profile, videoEncoder) } : {}),
+        ...(encoding?.options && { encodingOptions: encoding.options }),
         ...(fullDecodeVerification ? { verificationMode: 'fullDecode' as const } : {}),
         ...renderBackendField(this.device),
       }),

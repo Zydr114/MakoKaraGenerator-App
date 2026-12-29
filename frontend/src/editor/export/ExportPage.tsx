@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ExportFormat, ExportQuality, JobResponse, ExportVideoEncoder, ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
 import { FORMAT_ORDER, exportFormat, formatLabel, recordedFormat, selectedEncoder } from '../model/export-format';
+import { DEFAULT_ENCODING, encodingControls } from '../model/export-encoding';
+import { EncodingFields } from './EncodingFields';
 import {
   QUALITY_OPTIONS,
   VIDEO_ENCODER_OPTIONS,
@@ -103,6 +105,8 @@ function ExportWork(props: WorkProps) {
     validation: validationStatus(exportState, revision),
   };
   const checks = readinessChecks(input);
+  const encoding = encodingControls(format, exportState.videoEncoder, includeAudio, exportState.encodingDraft);
+  if (encoding?.error) checks.push({ id: 'encoding', level: 'block', title: '专业参数', text: encoding.error });
   const [motionDrafts, setMotionDrafts] = useState<Record<string, CommitDraft>>({});
   const override = exportState.motionBlurOverride;
   const motion = override ?? settings.motionBlur;
@@ -144,6 +148,7 @@ function ExportWork(props: WorkProps) {
     : separate ? `${exportState.audioMatrix.tracks.length} 个独立视频` : `${exportState.audioMatrix.tracks.length} 条音轨`;
   const outputSummary = [
     format.label, audioSummary,
+    ...(encoding?.options ? ['自定义编码'] : []),
     ...(motion?.enabled || override ? [`运动模糊 ${motionBlurText(motion)}`] : []),
   ].join(' · ');
   const summary = [
@@ -157,7 +162,7 @@ function ExportWork(props: WorkProps) {
   const source = recordedFormat(sourceFormat);
   const artifact = report && [
     formatLabel(report.format),
-    ...(source?.supportsQuality === false ? [] : [qualityLabel(report.actualQuality)]),
+    ...(source?.supportsQuality === false ? [] : [track?.job.exportInput?.encodingOptions ? '自定义编码' : qualityLabel(report.actualQuality)]),
     report.audioMatrix?.fileSet === 'files-v1' ? `${report.audioMatrix.files.length} 个独立视频` : report.audioIncluded ? '含音轨' : '无音轨',
   ].join(' · ');
   const lyricsButton = session.supports(LYRICS_EXPORT_FEATURE) && (
@@ -224,7 +229,7 @@ function ExportWork(props: WorkProps) {
           )}
           {monitor && readiness}
           <div className="export-choices">
-            <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} monitor={monitor} />
+            <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} monitor={monitor} encoding={encoding} />
             {settings.motionBlur && (
               <Group title={monitor ? '下次导出的运动模糊' : '运动模糊'} hint={motionBlurText(motion)}>
                 <Segmented<'inherit' | 'off' | 'custom'>
@@ -389,8 +394,10 @@ function ReadinessList(props: { durationAction?: ReactNode; matrixAction?: React
   );
 }
 
-function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasAudio: boolean; monitor: boolean }) {
-  const { store, exportState } = props;
+function FormatGroup(props: {
+  store: ExportStore; exportState: ExportState; hasAudio: boolean; monitor: boolean; encoding: ReturnType<typeof encodingControls>;
+}) {
+  const { store, exportState, encoding } = props;
   const caps = exportState.capabilities;
   const current = exportFormat(exportState.format, caps);
   const profiles = FORMAT_ORDER.map(value => exportFormat(value, caps));
@@ -442,11 +449,20 @@ function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasA
           onChange={(v) => store.setVideoEncoder(v)}
         />
       )}
-      <Switch
-        label="完整解码验证（较慢）"
-        checked={Boolean(exportState.fullDecodeVerification)}
-        onChange={(v) => store.setFullDecodeVerification(v)}
-      />
+      <div className="export-opts">
+        {encoding && (
+          <Switch label="专业参数" checked={!!exportState.encodingDraft}
+            onChange={enabled => store.setEncodingDraft(enabled ? DEFAULT_ENCODING : undefined)} />
+        )}
+        <Switch
+          label="完整解码验证（较慢）"
+          checked={Boolean(exportState.fullDecodeVerification)}
+          onChange={(v) => store.setFullDecodeVerification(v)}
+        />
+      </div>
+      {encoding && exportState.encodingDraft && (
+        <EncodingFields controls={encoding} draft={exportState.encodingDraft} onChange={draft => store.setEncodingDraft(draft)} />
+      )}
     </Group>
   );
 }

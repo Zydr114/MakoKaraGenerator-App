@@ -172,9 +172,16 @@
 /* 视频用途与预设，下面一行是质量与音轨 */
 .export-opts {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px 16px;
+}
+.export-encoding {
+  --label-w: 72px;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
 }
 .export-quality {
   --label-w: 36px;

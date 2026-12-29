@@ -150,6 +150,41 @@ it('各预设独立选择编码器，隐藏的质量、设备和音轨设置不�
   store.dispose();
 });
 
+it('专业参数保留 VP9 的零质量值，目标码率与质量互斥，隐藏和空白参数不发送', async () => {
+  const { client, exportVideo } = makeClient({
+    exportVideo: vi.fn().mockResolvedValue(makeJob()),
+    waitForTerminal: vi.fn().mockResolvedValue(makeJob({ state: 'cancelled' })),
+  });
+  const store = new ExportStore(client, makeSession());
+  await store.loadCapabilities();
+  store.state$.update(s => ({ ...s, capabilities: {
+    ...s.capabilities!, formats: [...EXPORT_FORMATS],
+    formatCapabilities: [{
+      format: 'transparentWebmVp9', extension: '.webm', contentType: 'video/webm', hasAlpha: true,
+      supportsAudio: true, supportsQuality: true, requiresEvenDimensions: false, minWidth: 1, minHeight: 1,
+      videoEncoders: ['software'],
+    }],
+  } }));
+  store.setFormat('transparentWebmVp9');
+  store.setEncodingDraft({ mode: 'quality', videoValue: '0', speedPreset: 'fast', audioBitrate: '128' });
+  await store.startExport(true);
+  expect(exportVideo.mock.calls[0]![1].encodingOptions).toEqual({ qualityValue: 0, speedPreset: 'fast', audioBitrateKbps: 128 });
+  for (const videoValue of ['64', '1.2', '1e1']) {
+    store.setEncodingDraft({ ...store.state.encodingDraft!, videoValue });
+    await store.startExport(true);
+  }
+  store.setEncodingDraft({ ...store.state.encodingDraft!, mode: 'bitrate', videoValue: '99' });
+  await store.startExport(true);
+  expect(exportVideo).toHaveBeenCalledTimes(1);
+  store.setEncodingDraft({ ...store.state.encodingDraft!, speedPreset: 'default', videoValue: '100' });
+  await store.startExport(false);
+  expect(exportVideo.mock.calls[1]![1].encodingOptions).toEqual({ videoBitrateKbps: 100 });
+  store.setEncodingDraft({ ...store.state.encodingDraft!, videoValue: ' ', audioBitrate: '' });
+  await store.startExport(true);
+  expect(exportVideo.mock.calls[2]![1]).not.toHaveProperty('encodingOptions');
+  store.dispose();
+});
+
 describe('ExportStore 音轨矩阵', () => {
   it('进入渲染阶段后保留分离设备，新任务开始时重置', async () => {
     const firstTerminal = deferred<JobResponse>();

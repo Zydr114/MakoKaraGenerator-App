@@ -13,33 +13,33 @@ interface FormatInfo {
   detail: string;
   hasAlpha: boolean;
   requiresEvenDimensions: boolean;
-  supportsQuality: boolean;
+  qualityRange?: readonly [number, number];
 }
 
 const FORMATS: Record<ExportFormat, FormatInfo> = {
   opaqueMp4: {
     container: 'MP4', label: 'MP4（H.264）', detail: '通用播放与投稿，兼容大多数设备。',
-    hasAlpha: false, requiresEvenDimensions: true, supportsQuality: true,
+    hasAlpha: false, requiresEvenDimensions: true, qualityRange: [1, 51],
   },
   opaqueMp4Hevc: {
     container: 'MP4', label: 'MP4（H.265 / HEVC）', detail: '适合压缩高清成片，播放设备需支持 HEVC。',
-    hasAlpha: false, requiresEvenDimensions: true, supportsQuality: true,
+    hasAlpha: false, requiresEvenDimensions: true, qualityRange: [1, 51],
   },
   opaqueWebmVp9: {
     container: 'WebM', label: 'WebM（VP9）', detail: '适合网页播放，音轨采用 Opus。',
-    hasAlpha: false, requiresEvenDimensions: false, supportsQuality: true,
+    hasAlpha: false, requiresEvenDimensions: false, qualityRange: [0, 63],
   },
   transparentWebmVp9: {
     container: 'WebM', label: 'WebM 透明（VP9）', detail: '文件较小。请确认播放器或剪辑软件支持 VP9 透明通道。',
-    hasAlpha: true, requiresEvenDimensions: false, supportsQuality: true,
+    hasAlpha: true, requiresEvenDimensions: false, qualityRange: [0, 63],
   },
   transparentMovAnimation: {
     container: 'MOV', label: 'MOV 透明（Animation）', detail: '无损保留字幕边缘，适合固定位置的扫色歌词。',
-    hasAlpha: true, requiresEvenDimensions: false, supportsQuality: false,
+    hasAlpha: true, requiresEvenDimensions: false,
   },
   transparentProRes4444: {
     container: 'MOV', label: 'MOV 透明（ProRes 4444）', detail: '适合高质量合成与后期剪辑，文件较大。',
-    hasAlpha: true, requiresEvenDimensions: false, supportsQuality: false,
+    hasAlpha: true, requiresEvenDimensions: false,
   },
 };
 
@@ -54,7 +54,10 @@ export function exportFormat(format: ExportFormat, caps?: ExportCapabilities | n
     ?? (format === 'opaqueMp4' ? ['auto', 'software', ...(caps?.videoEncoders ?? [])] : ['software']);
   const videoEncoders = EXPORT_VIDEO_ENCODERS.filter(encoder => encoders.includes(encoder));
   return {
-    ...info, ...CONTAINERS[info.container], supportsAudio: true, minWidth: 1, minHeight: 1, ...available,
+    ...info, ...CONTAINERS[info.container], supportsAudio: true, supportsQuality: !!info.qualityRange,
+    minWidth: 1, minHeight: 1, ...available,
+    // 老版本只有全局档位，不能向其提交 1.83 才有的 encodingOptions。
+    qualityRange: available?.supportsQuality ? info.qualityRange : undefined,
     format, videoEncoders, selectableEncoder: videoEncoders.length > 1,
     enabled: !caps || caps.formats?.includes(format),
   };

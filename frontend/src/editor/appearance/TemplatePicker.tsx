@@ -9,6 +9,7 @@ import { branchInputsField, defaultInputMapping, missingInputs } from '../model/
 import { BRANCH_ROLE_TEXT } from '../model/branches';
 import { propertySummary } from '../model/template-groups';
 import { formatTime } from '../model/time';
+import { PreviewNotice } from '../preview/PreviewNotice';
 import { cls } from '../ui/cls';
 import { Button } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
@@ -460,8 +461,8 @@ function TrialView(props: { trial: TrialState | undefined; canTrial: boolean; ca
               {url && shown?.status === 'ready' && <img src={url} alt="试看画面" data-sha={shown.sha256} data-time-us={shown.timeUs} />}
               {!shown && <span className="preview-overlay">{props.idleText ?? '选择模板后在这里试看。'}</span>}
               {shown?.status === 'loading' && !url && <span className="preview-overlay">正在生成试看……</span>}
-              {shown?.status === 'error' && <span className="preview-overlay err">{shown.error}</span>}
             </div>
+            <PreviewNotice error={shown?.status === 'error' ? shown.error : undefined} />
           </div>
           {shown && (
             <p className="pvcap">

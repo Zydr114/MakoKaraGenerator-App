@@ -325,7 +325,7 @@ try {
     await ui.click(page, 'button', '选择模板…', { scope: '.template-grp' });
     await ui.waitDialog(page, '选择模板');
     await ui.click(page, '.template-picker .template-card[data-template-id="builtin:line-classic"]', null);
-    await page.waitFor(`document.querySelector('.picker-trial img[data-sha]')?.naturalWidth > 0 || !!document.querySelector('.picker-trial .preview-overlay.err')`, '试看画面', 60_000);
+    await page.waitFor(`document.querySelector('.picker-trial img[data-sha]')?.naturalWidth > 0 || !!document.querySelector('.picker-trial .preview-error')`, '试看画面', 60_000);
     check(await page.eval(`!!document.querySelector('.picker-trial img[data-sha]')`), '外观页选择器的候选试看在 GPU 下出图');
     await snapshot(page, 'gpu-trial');
     await ui.clickInDialog(page, '取消');

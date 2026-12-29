@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { MakoClient } from '../../src/client';
 import type { TemplateSummary } from '../../src/protocol';
-import { TemplateThumb } from '../../src/editor/library/TemplateThumb';
+import { TemplateWorkshop } from '../../src/editor/library/template-workshop';
+import { SampleView, TemplateThumb } from '../../src/editor/library/TemplateThumb';
 import { TemplateThumbnails } from '../../src/editor/library/template-thumbnails';
 
 it('列表只观察有布局尺寸的缩略图本体，进入可见范围才触发试样，移出后取消排队', () => {
@@ -41,4 +42,35 @@ it('列表只观察有布局尺寸的缩略图本体，进入可见范围才触�
     vi.unstubAllGlobals();
   }
   expect(disconnect).toHaveBeenCalled();
+});
+
+it('试样错误、详情和重试保留在静态或连续画面之外', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const workshop = new TemplateWorkshop({} as MakoClient);
+  const retry = vi.spyOn(workshop, 'retryStream');
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const code = 'GraphOutputBudgetExceeded';
+  try {
+    workshop.state$.set({ ...workshop.state, frame: { status: 'error', message: '静帧预算超限',
+      lastGood: { frame: new Blob(), sha256: 'prev', timeUs: 10 } } });
+    await act(async () => root.render(<SampleView workshop={workshop} />));
+    expect(host.querySelector('.sample-stage img[data-stale]')).toBeTruthy();
+    expect(host.querySelector('.sample-stage .preview-overlay')).toBeNull();
+    expect(host.querySelector('.sample-stage + .preview-error')?.textContent).toContain('静帧预算超限');
+    await act(async () => workshop.state$.set({ ...workshop.state, streamMode: true,
+      stream: { status: 'error', error: code, diagnostics: { total: 1, errorCount: 1, warningCount: 0, truncated: false,
+        items: [{ severity: 'error', code, stage: 'Evaluate', message: '写入 256 + 1 / 256' }] } } }));
+    expect(host.querySelector('.sample-stage canvas')).toBeTruthy();
+    expect(host.querySelector('.sample-stage .preview-overlay')).toBeNull();
+    await act(async () => host.querySelector<HTMLElement>('.preview-retry')!.click());
+    expect(retry).toHaveBeenCalledOnce();
+    await act(async () => host.querySelector<HTMLElement>('[aria-label="查看预览详情"]')!.click());
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('写入 256 + 1 / 256');
+  } finally {
+    await act(async () => root.unmount());
+    workshop.dispose();
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 });

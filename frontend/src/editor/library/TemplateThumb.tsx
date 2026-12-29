@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Button as AriaButton } from 'react-aria-components';
 import { TEMPLATE_WORKSHOP_SAMPLE_IDS, type PreviewFrameInspectionResponse, type PreviewStreamTransport, type WorkshopSimulatedPerformers, type TemplateLibraryId, type TemplateSummary } from '../../protocol';
 import { shortRevision, SLOT_LABEL } from '../model/full-template';
+import { PreviewNotice } from '../preview/PreviewNotice';
 import { previewStreamBadge } from '../model/render-device';
 import { Button } from '../ui/Button';
 import { SliderField, Switch } from '../ui/choices';
@@ -146,8 +147,9 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
   const streamMode = state.streamMode === true;
   const stream = state.stream;
   const durationUs = workshop.durationUs;
-  const streamFailureCode = streamMode && stream?.status === 'error' ? stream.failureCode : undefined;
-  const effectiveFailureCode = streamFailureCode ?? (state.frame?.status === 'error' ? state.frame.failureCode : undefined);
+  const failed = streamMode ? stream?.status === 'error' : state.frame?.status === 'error';
+  const effectiveFailureCode = failed ? (streamMode ? stream?.failureCode : state.frame?.failureCode) : undefined;
+  const error = failed ? (streamMode ? stream?.error : state.frame?.message) : undefined;
   const streamBadge = streamMode && stream?.api ? `${previewStreamBadge(stream.api, stream.transport)} · 60 fps` : undefined;
   return (
     <section className="template-sample" aria-label="试样" data-focus={state.echoedSlot} data-title={workshopTitle(state)}>
@@ -200,7 +202,6 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
           <SampleStreamCanvas
             stream={stream}
             blocked={props.blocked}
-            onRetry={() => workshop.retryStream()}
           />
         ) : (
           <SampleImage
@@ -212,6 +213,11 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
           />
         )}
       </div>
+      <PreviewNotice
+        error={props.blocked ?? error}
+        diagnostics={streamMode && !props.blocked && failed ? stream?.diagnostics : undefined}
+        onRetry={streamMode && !props.blocked && failed ? () => workshop.retryStream() : undefined}
+      />
       {inspect.overlay && !idle && (
         <InspectionLegend
           inspection={inspection}
@@ -251,7 +257,7 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
 }
 
 /** 桌面 60fps 连续预览流画布：与工程成片预览复用 #mako-gpu-preview 原生 DMA-BUF/SHM 管线。 */
-function SampleStreamCanvas(props: { stream: WorkshopStreamViewState | undefined; blocked?: string | undefined; onRetry: () => void }) {
+function SampleStreamCanvas(props: { stream: WorkshopStreamViewState | undefined; blocked?: string | undefined }) {
   const { stream, blocked } = props;
   const [defaultTransport, setDefaultTransport] = useState<PreviewStreamTransport>('dma-buf');
   useEffect(() => {
@@ -267,7 +273,6 @@ function SampleStreamCanvas(props: { stream: WorkshopStreamViewState | undefined
   const canvasTransport: PreviewStreamTransport = stream?.transport ?? (effectiveApi === 'cpu' ? 'shm' : defaultTransport);
   const status = stream?.status ?? 'loading';
   const tone = status === 'error' ? ' error' : '';
-  const overlay = blocked ?? (status === 'error' ? stream?.error : status === 'loading' && stream?.frameTimeUs === undefined ? '正在准备试样预览……' : undefined);
   return (
     <span
       className={`preview-frame${tone}`}
@@ -284,16 +289,8 @@ function SampleStreamCanvas(props: { stream: WorkshopStreamViewState | undefined
         height={SAMPLE_SIZE.height}
         aria-label="试样连续预览"
       />
-      {overlay && (
-        <span className="preview-overlay">
-          {overlay}
-          {!blocked && status === 'error' && (
-            <Button variant="text" size="sm" onPress={props.onRetry}>
-              重试
-            </Button>
-          )}
-        </span>
-      )}
+      {!blocked && status === 'loading' && stream?.frameTimeUs === undefined &&
+        <span className="preview-overlay">正在准备试样预览……</span>}
     </span>
   );
 }
@@ -373,14 +370,14 @@ function SampleImage(props: {
   hidden?: readonly InspectionLayer[];
 }) {
   const { frame } = props;
-  // 失败时画面仍是上一张成功的帧（变淡，叠上失败原因）；它不是这次请求的结果，状态保持 error。
+  // 失败时画面仍是上一张成功的帧（变淡，失败原因在画面下方）；它不是这次请求的结果，状态保持 error。
   const stale = frame?.status === 'error' && !props.compact ? frame.lastGood : undefined;
   const shown = stale ?? frame;
   const url = useObjectUrl(shown?.frame);
-  const overlay = props.blocked ?? overlayText(frame, !!props.compact);
+  const overlay = !props.blocked && overlayText(frame, !!props.compact);
   const tone = frame?.status === 'error' ? ' error' : frame?.status === 'unsupported' ? ' unsupported' : '';
   return (
-    <span ref={props.ref} className={`${props.className}${tone}`} style={props.style} title={frame?.message} data-status={frame?.status} data-blocked={props.blocked ? '' : undefined} data-stale={stale ? '' : undefined}>
+    <span ref={props.ref} className={`${props.className}${tone}`} style={props.style} title={props.compact ? frame?.message : undefined} data-status={frame?.status} data-blocked={props.blocked ? '' : undefined} data-stale={stale ? '' : undefined}>
       {url && <img src={url} alt={props.compact ? '' : stale ? '上一张成功的试样画面' : '试样画面'} data-sha={shown?.sha256} data-time={shown?.timeUs} data-revision={shown?.revision} data-stale={stale ? '' : undefined} />}
       {url && !stale && props.inspection && <InspectionOverlay inspection={props.inspection} hidden={props.hidden ?? []} />}
       {overlay && <span className="preview-overlay">{overlay}</span>}
@@ -418,6 +415,6 @@ function overlayText(frame: SampleFrame | undefined, compact: boolean): string |
     case 'unsupported':
       return frame.message;
     case 'error':
-      return compact ? '试样失败' : frame.message;
+      return compact ? '试样失败' : undefined;
   }
 }

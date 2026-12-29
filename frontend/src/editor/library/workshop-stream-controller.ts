@@ -131,20 +131,24 @@ export class WorkshopStreamController {
       ) {
         return;
       }
-      if (event.diagnostics) {
-        this.state$.set({ ...this.state$.get(), diagnostics: event.diagnostics });
-      }
       if (event.type === 'failed') {
         this.blocked = true;
         this.needsRecreate = true;
         this.needsReconcile = true;
         const message = knownRenderFailureText(event.code) ?? event.code ?? '试样连续预览失败';
+        const { diagnostics: _old, failureCode: _failureCode, ...previous } = this.state$.get();
         this.state$.set({
-          ...this.state$.get(),
+          ...previous,
           status: 'error',
           error: `试样失败：${message}`,
           ...(event.code ? { failureCode: event.code } : {}),
+          ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
         });
+        return;
+      }
+      if (this.blocked) return;
+      if (event.diagnostics) {
+        this.state$.set({ ...this.state$.get(), diagnostics: event.diagnostics });
       }
       if (
         event.type === 'drawn' &&
@@ -350,7 +354,7 @@ export class WorkshopStreamController {
               ? { templateSource: target.payload.templateSource }
               : { source: target.payload.source };
             if (!this.stream) {
-              const prev = this.state$.get();
+              const { diagnostics: _old, error: _error, failureCode: _failureCode, ...prev } = this.state$.get();
               this.state$.set({ ...prev, status: 'loading', api: target.api });
               const consumerId = await this.bridge.consumerId();
               if (this.disposed || !this.enabled || this.wantTarget !== target) continue;

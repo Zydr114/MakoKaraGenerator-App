@@ -335,9 +335,6 @@ button.source-row:focus-visible {
   font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
-.pvf .preview-overlay.err {
-  color: var(--error);
-}
 .pvcap,
 .pvnote {
   font-size: var(--fs-sm);

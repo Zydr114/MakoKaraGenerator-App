@@ -97,14 +97,8 @@
   font-size: var(--fs);
   color: var(--stage-ink2);
 }
-.sample-stage .preview-frame.error .preview-overlay {
-  color: var(--error);
-}
 .sample-stage [data-stale] img {
   opacity: 0.4;
-}
-.sample-stage .preview-frame[data-stale] .preview-overlay {
-  background: color-mix(in srgb, var(--stage-high) 70%, transparent);
 }
 .sample-identity {
   font-size: var(--fs-sm);

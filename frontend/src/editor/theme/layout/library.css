@@ -262,8 +262,8 @@
   padding: 16px;
   text-align: center;
 }
-.sample-stage .preview-frame.error .preview-overlay {
-  white-space: pre-line;
+.template-sample > .preview-notice {
+  margin: 4px 24px;
 }
 .sample-identity {
   flex: none;

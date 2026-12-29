@@ -14,6 +14,7 @@
     "smoke:browser": "node scripts/browser-smoke.mjs",
     "smoke:editor": "node scripts/editor-smoke.mjs",
     "smoke:color-picker": "node scripts/color-picker-smoke.mjs",
+    "smoke:color-workflow": "node scripts/color-workflow-smoke.mjs",
     "smoke:appearance": "node scripts/appearance-smoke.mjs",
     "smoke:glow": "node scripts/glow-smoke.mjs",
     "smoke:orchestration": "node scripts/orchestration-smoke.mjs",

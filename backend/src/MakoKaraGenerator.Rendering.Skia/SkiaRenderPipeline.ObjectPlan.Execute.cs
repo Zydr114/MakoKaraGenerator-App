@@ -96,6 +96,11 @@ public sealed partial class SkiaRenderPipeline
         // 先处理整行／标记自身部件（保持层准入序），再按独立元素族流式执行「部件捕获／材质 → 该元素族图执行并立即释放旧层」，
         // 最后执行整行／标记级图；避免把所有元素族的原始部件同时留在内存里。
         AddMemberParts(plan.Target);
+        // 同一部件按成员源序连续写入。每批完成后即可合并普通图层，释放逐字产物。
+        int pendingMembers = 0;
+        int batchSize = Math.Max(1, state.Budget.MaximumSurfaces / (2 * ColorPartOrder.Length));
+        int stride = plan.TokenTargets.Length + 1;
+        bool canCompact = plan.TokenTargets.Length > batchSize && InCompositionOrder(plan.Parts, stride);
         int graphIndex = 0;
         foreach (var token in plan.TokenTargets)
         {
@@ -111,6 +116,11 @@ public sealed partial class SkiaRenderPipeline
             AddMemberParts(token);
             while (graphIndex < plan.Graphs.Length && plan.Graphs[graphIndex].Binding.Binding.Target == token)
                 ApplyGraph(plan.Graphs[graphIndex++]);
+            if (canCompact && ++pendingMembers == batchSize)
+            {
+                CompactCompletedLayers(request, state, stride);
+                pendingMembers = 0;
+            }
         }
         state.Backgrounds.Dispose();
 
@@ -276,6 +286,47 @@ public sealed partial class SkiaRenderPipeline
             if (!opacityKnown) { state.Opacity = value; opacityKnown = true; }
             else if (state.Opacity != value) throw new PreparedFrameException("SceneColorPartFrameMismatch", "对象部件共同透明度不一致。");
         }
+    }
+
+    // 深度投影可能把后处理的字插入先处理的字之间，此时不能提前合成。
+    private static bool InCompositionOrder(ImmutableArray<ObjectPartStep> parts, int stride)
+    {
+        int previous = -1;
+        foreach (var part in parts)
+        {
+            int slot = part.Order % stride;
+            if (slot < previous) return false;
+            previous = slot;
+        }
+        return true;
+    }
+
+    // 已执行完成员级图，后续整行、组捕获只按部件选择。严格保留跨部件图、擦除历史及扫字闭合对。
+    private void CompactCompletedLayers(RenderRequest request, ImageObjectState state, int stride)
+    {
+        foreach (var band in state.Layers.GroupBy(layer => layer.Order / stride).ToArray())
+        {
+            var layers = band.OrderBy(layer => layer.Order).ToArray();
+            if (layers.Length < 2 || layers.Any(layer => layer.ClosedPayload is not null
+                || layer.History.Any(IsReplacementResult)
+                || layer.Sources.Any(source => source.Part != ColorPartOrder[band.Key]))) continue;
+            var active = layers.Where(layer => !ReferenceEquals(layer.Surface, state.Empty)).ToArray();
+            if (active.Length < 2) continue;
+            var color = state.Own(AssembleImageLayers(request, state, active, null));
+            var sources = layers.SelectMany(layer => layer.Sources).ToImmutableHashSet();
+            state.Layers.RemoveAll(layer => layer.Order / stride == band.Key);
+            state.Layers.Add(new(layers[^1].Order, sources, color, [], null, active[^1].Owner));
+            foreach (var layer in active)
+            {
+                if (layer.History.IsEmpty)
+                {
+                    state.ReleaseOriginal(layer.Surface);
+                    state.Release(layer.Surface);
+                }
+                foreach (var result in layer.History) state.Release(result);
+            }
+        }
+        state.SetLayerBudget(state.Layers.Count);
     }
 
     // 同一字形的各圈共用抗锯齿边界。分开 SrcOver 会把两侧各 50% 的覆盖降为 75%。

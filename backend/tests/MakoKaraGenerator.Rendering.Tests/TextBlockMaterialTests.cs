@@ -68,6 +68,36 @@ public sealed class TextBlockMaterialTests
         return applied;
     }
 
+    [Fact]
+    public async Task 长行保留逐字材质绑定且完成合成后释放中间表面()
+    {
+        var project = ProjectWithMaterials();
+        var tree = project.LyricPresentation;
+        var node = tree.FindNode("credit")!;
+        var block = node.TextBlock!;
+        var row = block.Rows[0] with { Spans = [block.Rows[0].Spans[0] with { Text = new string('H', 200) }] };
+        project = project with { LyricPresentation = tree with
+            { Nodes = tree.Nodes.Replace(node, node with { TextBlock = block with { Rows = [row] } }) } };
+        var snapshot = ProjectSnapshot.FromProject(project);
+        var compiled = await SourceMaterialRuntimeTests.Compile(project);
+        Assert.True(compiled.Succeeded);
+        var package = Assert.Single(compiled.Packages);
+        await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
+        var frame = await session.PrepareAsync(500_000, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
+        Assert.Equal(200, frame.FinalGeometry.Length);
+        Assert.Equal(200, frame.Materials.Select(binding => binding.Target).Distinct().Count());
+        using var native = CompiledPackageGraphExports.Compile(package.Definition);
+        using var resources = SourceMaterialRuntimeTests.Resources(native, package);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var pipeline = new SkiaRenderPipeline(null, null, budget, resources);
+        var request = RenderRequest.At(snapshot, 500_000) with { TransparentBackground = true, PreparedFrame = frame };
+        using var image = pipeline.Render(request);
+        Assert.Empty(image.MaterialDiagnostics);
+        Assert.Contains(image.PixelMemory.ToArray(), value => value != 0);
+        Assert.Equal(0, budget.Usage.ActiveSurfaces);
+        Assert.Equal(0, budget.Usage.EstimatedBytes);
+    }
+
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 2)]

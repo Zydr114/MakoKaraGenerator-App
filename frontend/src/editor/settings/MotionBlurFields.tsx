@@ -4,9 +4,11 @@ import { motionBlurText } from '../model/motion-blur';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { undoAction } from '../session/undo-action';
 import { Segmented, Switch } from '../ui/choices';
+import { useCommitDraftScope } from '../ui/commit-drafts';
 import { toast } from '../ui/feedback';
 import { NumberField } from '../ui/fields';
 
+const SAMPLE_LABEL = '每帧采样';
 const PRESETS = [
   { value: '4', label: '低' }, { value: '8', label: '中' }, { value: '16', label: '高' },
 ] as const;
@@ -17,6 +19,7 @@ export function MotionBlurFields({ value, disabled = false, onChange }: {
   disabled?: boolean;
   onChange: (value: MotionBlurSettings) => void;
 }) {
+  const drafts = useCommitDraftScope();
   const [custom, setCustom] = useState(false);
   const quality = custom ? 'custom' : PRESETS.find(p => Number(p.value) === value.sampleCount)?.value ?? 'custom';
   return (
@@ -26,13 +29,15 @@ export function MotionBlurFields({ value, disabled = false, onChange }: {
         options={[...PRESETS, { value: 'custom', label: '自定义' }]} value={quality}
         onChange={next => {
           setCustom(next === 'custom');
-          if (next !== 'custom' && Number(next) !== value.sampleCount) onChange({ ...value, sampleCount: Number(next) });
+          if (next === 'custom') return;
+          drafts?.set(`${drafts.prefix}/${SAMPLE_LABEL}`, undefined);
+          if (Number(next) !== value.sampleCount) onChange({ ...value, sampleCount: Number(next) });
         }}
       />
       <div className="g2">
         <NumberField label="快门角度" suffix="°" min={0} max={360} disabled={disabled}
           value={value.shutterAngle} onCommit={shutterAngle => onChange({ ...value, shutterAngle })} />
-        <NumberField key={quality} label="每帧采样" suffix="次" min={1} max={16} integer disabled={disabled || quality !== 'custom'}
+        <NumberField key={quality} label={SAMPLE_LABEL} suffix="次" min={1} max={16} integer disabled={disabled || quality !== 'custom'}
           value={value.sampleCount} onCommit={sampleCount => onChange({ ...value, sampleCount })} />
       </div>
       <p className="note">{value.shutterAngle === 0 || value.sampleCount === 1

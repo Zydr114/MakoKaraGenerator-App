@@ -22,6 +22,31 @@ public sealed class ProjectStylePersistenceTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     [Fact]
+    public void 元素混排通过既有样式覆盖保存并保留继承和显式默认字体()
+    {
+        var project = Project.Create("混排", styleOverride: new() { FontFamilyName = "Main", FontSizePx = 48 },
+            lyrics: LyricsDocument.Create([LyricLine.Create("l", "我喜欢你", tokens:
+            [
+                LyricToken.Create("a", "我"),
+                LyricToken.Create("b", "喜欢"),
+                LyricToken.Create("c", "你", styleOverride: new() { FontFamilyName = null }),
+            ])]));
+        var mixed = StyleBatchEditor.Apply(project, StyleTargetLevel.Token, [new(0, 1)],
+            project.LyricStyle with { FontFamilyName = "Alternate", FontSizePx = 96 },
+            [LyricStyleProperty.FontFamilyName, LyricStyleProperty.FontSizePx]);
+        var loaded = RoundTrip(mixed);
+        Assert.Equal(project.SchemaVersion, loaded.SchemaVersion);
+        var tokens = loaded.Lyrics.Lines[0].Tokens;
+        Assert.Null(tokens[0].StyleOverride);
+        Assert.Equal("喜欢", tokens[1].Text);
+        Assert.Equal("Alternate", tokens[1].StyleOverride!.FontFamilyName.Value);
+        Assert.Equal(96, tokens[1].StyleOverride!.FontSizePx);
+        Assert.True(tokens[2].StyleOverride!.FontFamilyName.IsSet);
+        Assert.Null(tokens[2].StyleOverride!.FontFamilyName.Value);
+        Assert.Null(tokens[2].StyleOverride!.FontSizePx);
+    }
+
+    [Fact]
     public void 注音布局样式与覆盖三态持久化往返()
     {
         var project = Project.Create("注音", styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { Ruby = new() { RelativeScale = .65, GapPx = 4 } }),

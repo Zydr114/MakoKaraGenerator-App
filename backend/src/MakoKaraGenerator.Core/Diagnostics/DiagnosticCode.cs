@@ -100,7 +100,7 @@ public enum DiagnosticCode
     /// <summary>样式值非法（字号非正、纵向位置越界或颜色无法解析）。</summary>
     InvalidStyleValue = 35,
 
-    /// <summary>元素级样式覆盖设置了当前渲染不支持的属性（只有颜色是元素级可用的）。</summary>
+    /// <summary>元素级样式覆盖设置了当前渲染不支持的属性。</summary>
     UnsupportedTokenStyleOverride = 36,
 
     /// <summary>旧版本项目文件已经过迁移。</summary>

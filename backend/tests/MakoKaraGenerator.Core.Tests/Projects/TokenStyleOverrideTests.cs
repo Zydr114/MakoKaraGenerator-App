@@ -121,7 +121,6 @@ public sealed class TokenStyleOverrideTests
     public void 支持范围与校验器一致()
     {
         // 界面与校验器必须看同一份事实：否则会出现"界面允许改、一保存就报错"的组合。
-        // 这里用两个代表性属性把两边钉在一起（一个支持、一个不支持）。
         Project project = BuildProject();
 
         Project withOpacity = LyricStyleEditor.SetTokenOverride(
@@ -139,10 +138,11 @@ public sealed class TokenStyleOverrideTests
             project,
             0,
             0,
-            new LyricStyleOverride { FontSizePx = 120f });
+            new LyricStyleOverride { FontSizePx = 120f, FontFamilyName = "Mixed" });
 
-        Assert.False(TokenStyleSupport.IsSupported(LyricStyleProperty.FontSizePx));
-        Assert.Contains(
+        Assert.True(TokenStyleSupport.IsSupported(LyricStyleProperty.FontFamilyName));
+        Assert.True(TokenStyleSupport.IsSupported(LyricStyleProperty.FontSizePx));
+        Assert.DoesNotContain(
             ProjectValidator.Validate(withFontSize, ValidationContext.Open).Issues,
             static issue => issue.Code == DiagnosticCode.UnsupportedTokenStyleOverride);
     }
@@ -150,12 +150,10 @@ public sealed class TokenStyleOverrideTests
     [Fact]
     public void 不支持的元素级属性包括整行字体参数()
     {
-        // 整行排版（字体/字号/纵向位置/对齐）与整体变换（缩放）不能套在单个元素上。
+        // 整行排版（字重/字距/纵向位置/对齐）与整体变换（缩放）不能套在单个元素上。
         Assert.Equal(
             [
-                LyricStyleProperty.FontFamilyName,
                 LyricStyleProperty.FallbackFamilyNames,
-                LyricStyleProperty.FontSizePx,
                 LyricStyleProperty.FontWeight,
                 LyricStyleProperty.IsBold,
                 LyricStyleProperty.IsItalic,

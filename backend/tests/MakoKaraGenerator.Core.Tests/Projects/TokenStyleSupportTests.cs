@@ -167,14 +167,14 @@ public sealed class TokenStyleSupportTests
     }
 
     [Fact]
-    public void 只能改整行排版属性的覆盖在元素级被拒()
+    public void 元素可混排字号但不能叠加整行缩放()
     {
         LyricStyleOverride overlay = new() { FontSizePx = 40f, Scale = 1.5f };
 
         Assert.Equal(
-            [LyricStyleProperty.FontSizePx, LyricStyleProperty.Scale],
+            [LyricStyleProperty.Scale],
             TokenStyleSupport.UnsupportedSet(overlay));
-        Assert.False(TokenStyleSupport.HasDrawableOverride(overlay));
+        Assert.True(TokenStyleSupport.HasDrawableOverride(overlay));
     }
 
     [Fact]

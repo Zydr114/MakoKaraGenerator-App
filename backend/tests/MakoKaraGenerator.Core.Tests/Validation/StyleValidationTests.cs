@@ -79,17 +79,15 @@ public sealed class StyleValidationTests
     }
 
     [Theory]
-    [InlineData("font")]
-    [InlineData("size")]
+    [InlineData("weight")]
+    [InlineData("spacing")]
     [InlineData("ratio")]
-    public void 元素级非颜色覆盖被明确报出来而不是静默忽略(string kind)
+    public void 元素级不支持整行排版属性(string kind)
     {
-        // 整行只整形一次，逐元素改字号/字体/位置会改变整行度量，
-        // 因此这些覆盖目前不参与绘制——但必须说出来，不能让用户以为生效了。
         LyricStyleOverride tokenOverride = kind switch
         {
-            "font" => new LyricStyleOverride { FontFamilyName = "Some Font" },
-            "size" => new LyricStyleOverride { FontSizePx = 48f },
+            "weight" => new LyricStyleOverride { FontWeight = 700 },
+            "spacing" => new LyricStyleOverride { LetterSpacingPx = 3 },
             _ => new LyricStyleOverride { VerticalCenterRatio = 0.2d },
         };
 
@@ -103,16 +101,13 @@ public sealed class StyleValidationTests
     }
 
     [Fact]
-    public void 元素级覆盖成默认字体同样被报出来()
+    public void 元素级可显式使用默认字体()
     {
         Project project = BuildProject(null, new LyricStyleOverride { FontFamilyName = null });
 
         ValidationReport report = ProjectValidator.Validate(project, ValidationContext.Open);
 
-        Assert.Contains(
-            report.Issues,
-            static issue => issue.Code == DiagnosticCode.UnsupportedTokenStyleOverride
-                && issue.Message.Contains("fontFamilyName", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Issues, static issue => issue.Code == DiagnosticCode.UnsupportedTokenStyleOverride);
     }
 
     /// <summary>

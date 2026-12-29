@@ -364,7 +364,7 @@ public sealed class PresetApplicationsTests
         Assert.Equal(ProjectEffectBindingKind.Branch, branchInstance.Binding.Kind); Assert.Equal("primary", branchInstance.Subscription.BranchId);
         Assert.False(PresetApplicationsEditor.TryApply(source, preset, [new(ProjectEffectBindingKind.Project)], null, out var rejected, out _)); Assert.Same(source, rejected);
         Assert.True(PresetApplicationTargets.CanApply(source, Global(), new(ProjectEffectBindingKind.Tokens, ids: ["t1"]), out _));
-        Assert.False(PresetApplicationTargets.CanApply(source, Static("font", RgbaColor.Black, LyricStyleProperty.FontSizePx), new(ProjectEffectBindingKind.Tokens, ids: ["t1"]), out _));
+        Assert.True(PresetApplicationTargets.CanApply(source, Static("font", RgbaColor.Black, LyricStyleProperty.FontSizePx), new(ProjectEffectBindingKind.Tokens, ids: ["t1"]), out _));
         var node = new ProjectEffectBinding(ProjectEffectBindingKind.Node, id: source.LyricPresentation.Nodes[0].Id, includeDescendants: true);
         var nodeProject = Apply(source, preset, node, new Dictionary<string, string> { ["count"] = "primary" });
         Assert.Equal(node, Assert.Single(PresetApplicationsProjection.Effects(nodeProject).Instances).Binding);

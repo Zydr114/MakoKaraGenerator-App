@@ -3,10 +3,8 @@ namespace MakoKaraGenerator.Core.Projects;
 /// <summary>元素级样式覆盖能用哪些属性（roadmap P1「元素级覆盖的界面作用范围」）。</summary>
 /// <remarks>
 /// <para>
-/// 元素级覆盖<b>不是</b>行级覆盖的缩小版：字号、字体、纵向位置、水平对齐属于"整行排版"
-/// （整行只整形一次、整行一起移动），缩放属于"整体变换"（靠画布变换实现），
-/// 这几项套到单个元素上没有意义，甚至会把整行一起改掉。校验器会拒绝它们
-/// （<see cref="Diagnostics.DiagnosticCode.UnsupportedTokenStyleOverride" />）。
+/// 元素可指定字体族、字号，参与静态混排。其余排版参数、整行位置、对齐和缩放
+/// 由行与上层样式控制，元素级设置会触发 <see cref="Diagnostics.DiagnosticCode.UnsupportedTokenStyleOverride" />。
 /// </para>
 /// <para>
 /// 这份清单是<b>界面与校验器共用的同一份事实</b>：界面据此把不能用的控件说明白，
@@ -19,9 +17,7 @@ public static class TokenStyleSupport
     /// <summary>元素级覆盖<b>不支持</b>的属性。</summary>
     public static IReadOnlyList<LyricStyleProperty> UnsupportedAtTokenLevel { get; } =
     [
-        LyricStyleProperty.FontFamilyName,
         LyricStyleProperty.FallbackFamilyNames,
-        LyricStyleProperty.FontSizePx,
         LyricStyleProperty.FontWeight,
         LyricStyleProperty.IsBold,
         LyricStyleProperty.IsItalic,
@@ -67,10 +63,7 @@ public static class TokenStyleSupport
     /// <param name="styleOverride">样式覆盖。</param>
     /// <returns>需要为这个元素重画一遍时为 <see langword="true"/>。</returns>
     /// <remarks>
-    /// 渲染器用它决定"这个元素要不要单独重画"：颜色族、描边、阴影、不透明度都算，
-    /// 整行排版与整体变换（字号/字体/纵向位置/对齐/缩放）不算——那几项由
-    /// <see cref="IsSupported"/> 判定为不支持，这里自动跟着排除，
-    /// 因此渲染侧不需要再维护第三份清单。
+    /// 影响绘制的元素级属性包括参与混排的字体族和字号。
     /// </remarks>
     public static bool HasDrawableOverride(LyricStyleOverride? styleOverride) =>
         SetProperties(styleOverride).Any(IsSupported);

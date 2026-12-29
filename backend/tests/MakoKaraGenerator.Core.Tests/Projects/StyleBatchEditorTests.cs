@@ -28,7 +28,7 @@ public sealed class StyleBatchEditorTests
     {
         var project = CreateProject();
         Assert.Throws<ArgumentOutOfRangeException>(() => StyleBatchEditor.Apply(project, StyleTargetLevel.Line, [new(0), new(80)], LyricStyle.Default, [LyricStyleProperty.Scale]));
-        Assert.Throws<ArgumentException>(() => StyleBatchEditor.Apply(project, StyleTargetLevel.Token, [new(0, 0)], LyricStyle.Default, [LyricStyleProperty.FontSizePx]));
+        Assert.Throws<ArgumentException>(() => StyleBatchEditor.Apply(project, StyleTargetLevel.Token, [new(0, 0)], LyricStyle.Default, [LyricStyleProperty.FontWeight]));
         Assert.Null(project.Lyrics.Lines[0].StyleOverride);
     }
 

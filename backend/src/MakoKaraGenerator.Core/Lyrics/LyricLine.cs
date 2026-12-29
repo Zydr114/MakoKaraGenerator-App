@@ -11,7 +11,7 @@ namespace MakoKaraGenerator.Core.Lyrics;
 /// <remarks>
 /// <para>
 /// 行同时保存整行文本与可选的文本元素列表。按 docs/development.md §9.4，
-/// 渲染必须使用<b>整行文本</b>做一次整形与布局，再在稳定布局上施加逐字裁切；
+/// 渲染必须使用<b>整行文本</b>按相邻相同排版参数分段整形并统一布局，再在稳定布局上施加逐字裁切；
 /// 因此 <see cref="Text"/> 不是 <see cref="Tokens"/> 的冗余副本，而是布局的权威来源。
 /// </para>
 /// <para>

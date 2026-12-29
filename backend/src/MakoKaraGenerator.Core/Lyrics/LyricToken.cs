@@ -59,9 +59,8 @@ public sealed record LyricToken
     /// 本元素的样式覆盖；<see langword="null"/> 表示完全继承行与基线样式。
     /// </summary>
     /// <remarks>
-    /// 元素级目前只有<b>颜色</b>会真正参与绘制：整行只整形一次是"高亮不跳动"的前提，
-    /// 逐元素改字号/字体/纵向位置会改变整行度量（docs/development.md §9.4）。
-    /// 设置了这些属性不会被静默忽略，而是由校验器报出来。
+    /// 元素级字体族和字号在行布局前合并，扫字随时间推进时复用同一份布局。
+    /// 允许覆盖的属性见 <see cref="TokenStyleSupport"/>。
     /// </remarks>
     public LyricStyleOverride? StyleOverride { get; init; }
 

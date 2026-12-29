@@ -306,10 +306,7 @@ public static partial class ProjectValidator
     /// <param name="effectiveFontSizePx">当前层级的有效正文字号（像素）。</param>
     /// <param name="issues">诊断收集器。</param>
     /// <remarks>
-    /// 元素级覆盖支持颜色族（含渐变）、描边、阴影与不透明度——这些能按元素裁切绘制；
-    /// 字号、字体、纵向位置、对齐与缩放属于整行排版与整体变换，元素级套上去会改变整行度量
-    /// （docs/development.md §9.4）。支持范围只由 <c>TokenStyleSupport</c> 判定，这里不重复列。
-    /// 这里刻意报出来而不是默默忽略，否则用户会以为设置生效了。
+    /// 元素级字体族和字号参与静态排版。支持范围由 <c>TokenStyleSupport</c> 判定。
     /// </remarks>
     private static void ValidateStyleOverride(
         LyricStyleOverride? styleOverride,
@@ -438,9 +435,7 @@ public static partial class ProjectValidator
                 issues,
                 DiagnosticCode.UnsupportedTokenStyleOverride,
                 IssueSeverity.Warning,
-                "元素级样式覆盖支持颜色族（含渐变）与描边、阴影、不透明度——这些能按元素裁切绘制；"
-                + $"以下属性属于整行排版与整体变换，元素级会被忽略：{string.Join('、', unsupported)}。"
-                + "整行只整形一次，逐元素改字号/字体/位置/缩放会改变整行度量。",
+                $"以下属性不支持元素级覆盖，请在行或上层样式中设置：{string.Join('、', unsupported)}。",
                 location);
         }
     }

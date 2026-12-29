@@ -52,7 +52,7 @@ public sealed class StyleTemplateApplicatorTests
         StyleTemplate template = StyleTemplate.Create("token-blue", "蓝色元素", StyleTemplateKind.Token,
             project.LyricStyle, [LyricStyleProperty.UnsungFill]) with
         {
-            Properties = ImmutableArray.Create(LyricStyleProperty.FontSizePx),
+            Properties = ImmutableArray.Create(LyricStyleProperty.FontWeight),
         };
 
         Assert.False(StyleTemplateApplicator.TryPreview(project, template, null, null, true,

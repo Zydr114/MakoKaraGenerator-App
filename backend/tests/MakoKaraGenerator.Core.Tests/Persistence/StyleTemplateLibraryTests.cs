@@ -113,9 +113,12 @@ public sealed class StyleTemplateLibraryTests
     [Fact]
     public void 元素模板拒绝整行排版属性()
     {
+        var template = StyleTemplate.Create("mixed", "混排", StyleTemplateKind.Token, LyricStyle.Default,
+            [LyricStyleProperty.FontFamilyName, LyricStyleProperty.FontSizePx]);
+        Assert.Equal(2, template.Properties.Length);
         Assert.Throws<ArgumentException>(() => StyleTemplate.Create(
             "token-1", "错误", StyleTemplateKind.Token, LyricStyle.Default,
-            [LyricStyleProperty.FontSizePx]));
+            [LyricStyleProperty.FontWeight]));
     }
 
     [Theory]

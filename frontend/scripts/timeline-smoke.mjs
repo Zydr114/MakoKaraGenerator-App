@@ -48,13 +48,16 @@ async function go(name) {
   await wait(name === 'lyrics' ? "!!document.querySelector('.lyrics-stage-shell')" :
     "!!document.querySelector('." + name + " .timeline-stage-base')", '进入 ' + name);
 }
-async function hit(selector, ratio, count = 1, offsetY) {
-  const { x, y } = await page.eval(`(() => {
+async function point(selector, ratio, offsetY) {
+  return page.eval(`(() => {
     const el = document.querySelector('${selector}');
     el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     const r = el.getBoundingClientRect();
     return {x:r.left + r.width * ${ratio},y:r.top + ${offsetY ?? 'r.height/2'}};
   })()`);
+}
+async function hit(selector, ratio, count = 1, offsetY) {
+  const { x, y } = await point(selector, ratio, offsetY);
   for (let n = 1; n <= count; n++) for (const type of ['mouseMoved','mousePressed','mouseReleased']) {
     await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: n });
   }
@@ -156,20 +159,32 @@ try {
       }
     }
   }
-  // 新默认高度能同时放下三个角标，手动压到最小高度以覆盖翻组。
+  // 压到最小高度，三个重叠的角标仍能在同一时刻独立点选。
   const splitter = '[role="separator"][aria-label="调整时间轴高度"]';
   await page.eval(`document.querySelector('${splitter}').focus()`);
   await key('Home', 36);
   await expectHeight(150);
-  await ui.click(page, 'button', '下一组');
-  await wait("document.querySelector('.timeline-page-control span')?.textContent === '2/2'", '切换到第三个角标');
+  assert.equal(await page.eval("!!document.querySelector('.timeline-page-control')"), false);
+  await hit('.timeline-stage-base', .4, 1, 30);
+  await wait(`${objectId} === ${JSON.stringify('node:' + targetId)}`, '点击上沿的第一个角标');
+  await hit('.timeline-stage-base', .4, 1, 45);
+  await wait(`${objectId} === ${JSON.stringify(firstTarget)}`, '点击上沿的第二个角标');
+  await hit('.timeline-stage-base', .4, 1, 80);
+  await wait(`${objectId}?.startsWith('node:') && !${JSON.stringify(['node:' + targetId, firstTarget])}.includes(${objectId})`, '点击下沿的第三个角标');
+  const thirdTarget = await page.eval(objectId);
   await go('lyrics');
-  assert.equal(await page.eval("document.querySelector('.timeline-page-control span').textContent"), '2/2');
+  assert.equal(await page.eval(title), '文本块');
   await ui.click(page, 'button', '切换到主歌词');
   await wait(title + " === '主歌词'", '恢复歌词轨');
+  // 8 秒全曲，最短画布的两句共用底部逐字带，注音就在上一条带。
+  for (const [seconds, y, label] of [[.8, 80, 'の'], [2.7, 80, '声'], [.4, 65, '注音']]) {
+    const pos = await point('.timeline-stage-base', seconds / 8, y);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pos });
+    await wait(`document.querySelector('.timeline-stage-base')?.title.includes('${label}')`, '悬停命中' + label);
+  }
   await go('appearance');
   await hit(rows + '[data-lane-index="2"] .timeline-branch-canvas', .5, 2);
-  await wait(title + " === '文本块' && document.querySelector('.timeline-page-control span')?.textContent === '2/2'", '双击第三个重叠块直达相应分组');
+  await wait(`${title} === '文本块' && ${objectId} === ${JSON.stringify(thirdTarget)}`, '双击第三个重叠块切轨并选中');
   await hit(splitter, .5, 2);
   await size(1440, 900);
   await expectHeight(384);
@@ -199,7 +214,7 @@ try {
   await size(1440, 900);
   await settings(original.skin, original.picture);
   await shell.closeProject(page);
-  console.log('多来源、重叠角标、只选中、切轨和分组通过，工程修订保持不变');
+  console.log('多来源、重叠角标、只选中、切轨和同屏分行通过，工程修订保持不变');
 } catch (error) {
   await shot('failure');
   console.error(await page.eval(layout).catch(() => '画布不可用'), errors);

@@ -2,7 +2,7 @@
 import { act, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computeOverlayStageGeometry, visibleLyricRows } from '../../src/editor/model/timeline-overlay-layout';
+import { computeOverlayStageGeometry, visibleLyricRows, type VerticalBand } from '../../src/editor/model/timeline-overlay-layout';
 import { readTimelinePalette } from '../../src/editor/theme/timeline';
 import { AcousticStage } from '../../src/editor/timeline/AcousticStage';
 import { drawAcousticBaseLayer, type StageClipTrack } from '../../src/editor/timeline/acoustic-stage-draw';
@@ -14,6 +14,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+const center = (band: VerticalBand) => Math.round(band.top + band.height / 2);
 const compact = { totalHeight: 96, rowHeight: 20, showRuby: false, clipTrackCount: 0 };
 const viewport = { widthPx: 800, usPerPx: 10_000, startUs: 0 };
 const tracks: StageClipTrack[] = ['全片角标', '片头', '署名'].map((label, i) => ({
@@ -34,7 +35,7 @@ function mount(patch: Partial<ComponentProps<typeof AcousticStage>>) {
     host.remove();
   });
   const callbacks = {
-    onSeek: vi.fn(), onSelect: vi.fn(), onSelectBand: vi.fn(), onOpenItem: vi.fn(), onChangePage: vi.fn(),
+    onSeek: vi.fn(), onSelect: vi.fn(), onSelectBand: vi.fn(), onOpenItem: vi.fn(),
     onSelectLines: vi.fn(), onCommitLine: vi.fn(), onShiftLine: vi.fn(),
   };
   const props = {
@@ -83,22 +84,21 @@ describe('当前轨叠加层', () => {
     expect(stage.onSelectLines).not.toHaveBeenCalled();
   });
 
-  it('键盘可以切到下一组，悬停能读到文本和时间', () => {
+  it('键盘可以选中下沿的第三行，悬停能读到文本和时间', () => {
     const g = computeOverlayStageGeometry({ ...compact, clipTrackCount: 3 });
     const stage = mount({ lines: [], lineRows: [], tracks, geometry: g, trackName: '文本块' });
     stage.pointer('pointermove', 250, g.clipRows[1]!.area.top + 4);
     expect(stage.canvas.title).toContain('片头 · 0:01.000');
     stage.dispatch(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
-    expect(stage.onChangePage).toHaveBeenCalledWith(1);
     expect(stage.onSelectBand).toHaveBeenCalledWith('textBlock', '2', { additive: false });
     expect(stage.canvas.parentElement?.textContent).toContain('文本块 · 署名');
   });
 
-  it('歌词右键命中当前组的目标句，不触发定位或拖动', () => {
+  it('歌词右键命中目标句，不触发定位或拖动', () => {
     const onLineMenu = vi.fn();
-    const geometry = computeOverlayStageGeometry({ ...compact, lineRowCount: 3, page: 1 });
+    const geometry = computeOverlayStageGeometry({ ...compact, lineRowCount: 3 });
     const stage = mount({ geometry, onLineMenu });
-    const y = geometry.lineBar.top + 5;
+    const y = center(geometry.lyricRows[1]!.lineBar);
     for (const x of [150, 500]) stage.dispatch(new MouseEvent('contextmenu', {
       bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y,
     }));
@@ -107,11 +107,11 @@ describe('当前轨叠加层', () => {
     expect(stage.onCommitLine).not.toHaveBeenCalled();
   });
 
-  it('相同时间只拖当前组的行，失焦及修订失效取消提交', () => {
+  it('相同时间只拖命中行，失焦及修订失效取消提交', () => {
     const validate = vi.fn(() => true);
-    const g = computeOverlayStageGeometry({ ...compact, lineRowCount: 3, page: 1 });
+    const g = computeOverlayStageGeometry({ ...compact, lineRowCount: 3 });
     const stage = mount({ geometry: g, validateTimeDrag: validate });
-    const y = g.lineBar.top + 5;
+    const y = center(g.lyricRows[1]!.lineBar);
     stage.pointer('pointerdown', 100, y);
     stage.pointer('pointermove', 110, y);
     stage.pointer('pointerup', 110, y);
@@ -128,7 +128,48 @@ describe('当前轨叠加层', () => {
     expect(stage.onCommitLine).toHaveBeenCalledTimes(1);
   });
 
-  it('同一时刻交叠的句子和字只绘制当前组，结构色带与命中区域对齐', () => {
+  it.each([
+    { height: 90, selected: 'a', beat: undefined },
+    { height: 130, selected: 'b', beat: undefined },
+    { height: 280, selected: 'a', beat: 'b' },
+  ])('高度 $height 时选中句或打拍目标的逐字与注音共同置顶，可悬停、点选和拖动', ({ height, selected, beat }) => {
+    const geometry = computeOverlayStageGeometry({ ...compact, totalHeight: height, showRuby: true, lineRowCount: 3 });
+    const rubyBands = lines.map(line => ({
+      id: line.id, lineId: line.id, tokenId: 't' + line.id, rubyId: 'r' + line.id, segmentId: 's' + line.id,
+      text: 'r' + line.id, startUs: line.startUs, endUs: line.endUs, status: 'imported' as const, follow: false,
+    }));
+    const onCommitRuby = vi.fn();
+    const onCommitTokens = vi.fn();
+    const selection = { lineId: selected };
+    const liveBeatTarget = beat ? { branchId: 'primary', lineId: beat, tokenId: 't' + beat } : undefined;
+    const stage = mount({ geometry, rubyBands, selection, liveBeatTarget, onCommitRuby, onCommitTokens });
+    const lineId = beat ?? selected;
+    const token = { lineId, tokenId: 't' + lineId };
+    const segment = { ...token, segmentId: 's' + lineId };
+    for (const [area, label, target] of [
+      [geometry.tokenBar, 't' + lineId, token], [geometry.rubyBar, 'r' + lineId, segment],
+    ] as const) {
+      const y = center(area);
+      stage.pointer('pointermove', 150, y);
+      expect(stage.canvas.title).toContain(label + ' · ');
+      stage.click(150, y);
+      expect(stage.onSelect).toHaveBeenLastCalledWith(target, { additive: false });
+      stage.pointer('pointerdown', 100, y);
+      stage.pointer('pointermove', 110, y);
+      stage.pointer('pointerup', 110, y);
+      stage.pointer('pointerdown', 300, y);
+      stage.pointer('pointermove', 290, y);
+      stage.pointer('pointerup', 290, y);
+    }
+    for (const [callback, target] of [[onCommitTokens, token], [onCommitRuby, { ...segment, rubyId: 'r' + lineId }]] as const) {
+      expect(callback.mock.calls).toEqual([
+        [[{ ...target, startUs: 1_100_000, endUs: 3_000_000 }]],
+        [[{ ...target, startUs: 1_000_000, endUs: 2_900_000 }]],
+      ]);
+    }
+  });
+
+  it('同一时刻交叠的句子和字同时绘制，结构色带与命中区域对齐', () => {
     const canvas = document.createElement('canvas');
     const labels: [string, number][] = [];
     const ctx = {
@@ -142,12 +183,15 @@ describe('当前轨叠加层', () => {
       canvas, viewport, prefs: DEFAULT_TIMELINE_PREFERENCES, palette: readTimelinePalette(false),
       playheadUs: 0, playing: false, drag: null, rubyBands: [],
     };
-    const geometry = computeOverlayStageGeometry({ ...compact, lineRowCount: 3, page: 1 });
+    const geometry = computeOverlayStageGeometry({ ...compact, lineRowCount: 3 });
     const rowByLine = visibleLyricRows(geometry, [['a'], ['b'], ['c']], lines);
     drawAcousticBaseLayer({ ...base, geometry, lines, rowByLine });
-    expect(labels.filter(([label]) => /^[t]?[abc]$/.test(label))).toEqual([['b', 32], ['tb', 84]]);
+    expect(labels.filter(([label]) => /^t?[abc]$/.test(label))).toEqual([
+      ...lines.map(line => [line.text, center(rowByLine!.get(line.id)!.lineBar)]),
+      ...lines.map(line => ['t' + line.text, center(geometry.tokenBar)]),
+    ]);
     const structure = computeOverlayStageGeometry({ ...compact, clipTrackCount: 3 });
     drawAcousticBaseLayer({ ...base, geometry: structure, lines: [], tracks });
-    expect(labels.slice(-2)).toEqual([['全片角标', 32], ['片头', 84]]);
+    expect(labels.slice(-3)).toEqual(tracks.map((track, i) => [track.bands[0]!.label, center(structure.clipRows[i]!.area)]));
   });
 });

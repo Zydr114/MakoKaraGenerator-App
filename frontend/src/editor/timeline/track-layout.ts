@@ -56,10 +56,3 @@ export function stageLyrics(track: ContentTrack | undefined) {
   }));
   return { lines, followSpans };
 }
-
-export function trackPage(track: PackedTrack | undefined, id: string, rowsPerPage: number, pagesPerRow: number, ruby: boolean) {
-  const row = track?.track.branch
-    ? track.rows.findIndex(items => items.some(item => item.lineId === id))
-    : track?.bandRows.findIndex(items => items.some(item => item.id === id)) ?? -1;
-  return Math.floor(Math.max(0, row) / rowsPerPage) * pagesPerRow + (ruby ? pagesPerRow - 1 : 0);
-}

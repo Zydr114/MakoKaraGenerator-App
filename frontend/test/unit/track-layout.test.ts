@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markBands, packContent, referenceCapacity, stageLyrics, trackPage } from '../../src/editor/timeline/track-layout';
+import { markBands, packContent, referenceCapacity, stageLyrics } from '../../src/editor/timeline/track-layout';
 import type { ContentTrack } from '../../src/editor/model/unified-tracks';
 
 const text: ContentTrack = {
@@ -24,13 +24,11 @@ describe('当前轨与参考轨使用同一份分行', () => {
     expect(stageLyrics(follow).followSpans?.get('a')).toMatchObject({ startUs: 1, endUs: 2 });
     expect(stageLyrics({ ...follow, branch: { ...follow.branch!, timingMode: 'none' } }).lines).toHaveLength(0);
   });
-  it('只为其余轨预留空间，重叠文本块在不同画布高度下定位到正确分组', () => {
+  it('只为其余轨预留空间，重叠文本块保持稳定行号', () => {
     const content = packContent([text, follow], 0);
     expect(referenceCapacity(content, new Set())).toBe(3);
     expect(referenceCapacity(content.slice(0, 1), new Set())).toBe(0);
-    expect(trackPage(content[0], 'C', 2, 1, false)).toBe(1);
-    expect(trackPage(content[0], 'C', 4, 1, false)).toBe(0);
-    expect(trackPage(content[1], 'a', 1, 2, true)).toBe(1);
+    expect(content[0]!.bandRows.map(row => row.map(item => item.id))).toEqual([['A'], ['B', 'D'], ['C']]);
     const highlighted = markBands(content, { trackId: 'textBlock', ids: ['C'] });
     expect(highlighted[0]!.bandRows[2]![0]).toMatchObject({id:'C', selected:true});
     expect(highlighted[1]).toBe(content[1]);

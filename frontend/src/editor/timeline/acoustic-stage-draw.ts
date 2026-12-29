@@ -16,7 +16,7 @@ import type { PeakSource } from '../model/peaks';
 import { rubyBandSelected, type RubyBand } from '../model/ruby-segments';
 import { formatTime, frameDurationUs, type FrameRate } from '../model/time';
 import { endUs, tickStepUs, ticks, xOf, type Viewport } from '../model/timeline';
-import type { OverlayLyricRow, OverlayStageGeometry } from '../model/timeline-overlay-layout';
+import type { OverlayLyricRow, OverlayStageGeometry, VerticalBand } from '../model/timeline-overlay-layout';
 import type { StageBand } from '../model/unified-tracks';
 import { syncCanvasResolution } from './canvas-dpr';
 import type { TimelineFont, TimelinePalette } from '../theme/timeline';
@@ -103,19 +103,20 @@ function drawClippedLabel(
   text: string,
   x0: number,
   x1: number,
-  centerY: number,
+  area: VerticalBand,
   color: string,
 ): void {
-  const { px } = font;
+  const px = Math.min(font.px, Math.floor(area.height));
+  const centerY = area.top + area.height / 2;
   x0 = Math.max(0, x0);
   const avail = x1 - x0 - 8;
-  if (avail < 8 || !text) return;
+  if (avail < 8 || px < 7 || !text) return;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x0 + 4, Math.floor(centerY - px), avail, Math.ceil(px * 2));
+  ctx.rect(x0 + 4, area.top, avail, area.height);
   ctx.clip();
   ctx.fillStyle = color;
-  ctx.font = font.css;
+  ctx.font = px === font.px ? font.css : font.css.replace(`${font.px}px`, `${px}px`);
   ctx.textBaseline = 'middle';
   // 水平 X 与外框共用连续浮点坐标防固定播放头滚屏时相对外框抖动；垂直 Y 取整保持字形锐利
   ctx.fillText(text, x0 + 5, Math.round(centerY));
@@ -1144,7 +1145,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       targetCtx.stroke();
     }
 
-    // 9. 按当前组的行号绘制行块，其他组不参与绘制与命中。
+    // 9. 按全曲分行结果绘制行块。
     for (const lineItem of lines) {
       const lineBar = rowFor(lineItem.id)?.lineBar;
       if (!lineBar?.height) continue;
@@ -1200,12 +1201,12 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
         lineItem.text,
         x0,
         x1,
-        lineBar.top + lineBar.height / 2,
+        lineBar,
         selected ? palette.lineBarSelectedText : palette.lineBarText,
       );
     }
 
-    // 10. 注音带（18px，有注音时浮现）
+    // 10. 所有行共用注音带，允许重叠。
     if (geometry.showRuby && geometry.rubyBar.height > 0) {
       for (const band of rubyBands) {
         const rubyBar = rowFor(band.lineId)?.rubyBar;
@@ -1251,13 +1252,13 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
           band.text,
           x0,
           x1,
-          rubyBar.top + rubyBar.height / 2,
+          rubyBar,
           selected || isLiveRuby ? palette.rubyCapsuleSelectedText : palette.rubyCapsuleText,
         );
       }
     }
 
-    // 11. 逐字条随所属行分层
+    // 11. 所有行共用逐字带，与注音层序一致。
     for (const lineItem of lines) {
       const tokenBar = rowFor(lineItem.id)?.tokenBar;
       if (!tokenBar?.height) continue;
@@ -1323,13 +1324,13 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
           token.text,
           x0,
           x1,
-          tokenBar.top + tokenBar.height / 2,
+          tokenBar,
           selected || isLiveToken ? palette.tokenCapsuleSelectedText : palette.tokenCapsuleText,
         );
       }
     }
 
-    // 12. 结构轨仅绘制属于当前组的色块，保留底下的波形与频谱。
+    // 12. 结构轨各行叠在波形与频谱上。
     if (tracks && tracks.length > 0) {
       for (const { index, area } of geometry.clipRows) {
         const track = tracks[index];
@@ -1371,7 +1372,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
             targetCtx.stroke();
           }
           targetCtx.restore();
-          drawClippedLabel(targetCtx, palette.fonts.band, band.label, x0, x1, top + height / 2, palette.trackText);
+          drawClippedLabel(targetCtx, palette.fonts.band, band.label, x0, x1, area, palette.trackText);
         }
       }
     }

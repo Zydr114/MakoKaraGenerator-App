@@ -232,6 +232,8 @@ async function frameHash(page, label) {
  * 尺寸向页面已连接的正式客户端请求工程静帧，完整比对两张 PNG，不以流的近似色值放宽检查。
  */
 async function appliedStill(page, request, timeUs) {
+  // 时间轴定位可落在毫秒之间。核对显示时刻，再用候选帧的完整微秒值渲染同一帧。
+  if (Math.round(timeUs / 1000) !== 1500) throw new Error(`候选时刻不在 0:01.500，实际为 ${timeUs} µs`);
   const revision = await currentRevision(page);
   return page.eval(`(async () => {
     const url = performance.getEntriesByType('resource').map(e => e.name).find(name =>
@@ -598,7 +600,7 @@ try {
   await page.waitFor(`!!document.querySelector('.picker-trial img[data-sha]') && ${readyThumbs('.template-picker')} >= 2`, '试看画面与卡片缩略图', 60_000);
   const trial = await page.eval(`(() => {
     const t = document.querySelector('.picker-trial');
-    return { title: t.querySelector('h3').textContent, tag: t.querySelector('.tag')?.textContent ?? '', caption: t.querySelector('.pvcap')?.textContent ?? '', sha: t.querySelector('img').dataset.sha, revision: ${revision} };
+    return { title: t.querySelector('h3').textContent, tag: t.querySelector('.tag')?.textContent ?? '', caption: t.querySelector('.pvcap')?.textContent ?? '', sha: t.querySelector('img').dataset.sha, timeUs: Number(t.querySelector('img').dataset.timeUs), revision: ${revision} };
   })()`);
   const request = candidate;
   await snapshot(page, 'picker');
@@ -608,7 +610,7 @@ try {
   await ui.waitDialogClosed(page, '选择模板', { timeout: 30_000 });
   await page.waitFor(`${assignedLines} === 2`, '应用后');
   const h1 = await frameHash(page, '应用后的帧');
-  const appliedPng = await appliedStill(page, request, 1_500_000);
+  const appliedPng = await appliedStill(page, request, trial.timeUs);
   check(
     trial.title === `试看 · ${renamed}` &&
       trial.tag === '没有写入工程' &&
@@ -763,14 +765,14 @@ try {
     const w0 = await frameHash(page, '应用前的帧');
     await chooseCard(page, await pickTemplate(page, waveName));
     await page.waitFor(`!!document.querySelector('.picker-trial img[data-sha]')`, '试看画面', 60_000);
-    const waveTrial = await page.eval(`document.querySelector('.picker-trial img[data-sha]').dataset.sha`);
+    const { sha: waveTrial, timeUs } = await page.eval(`({ ...document.querySelector('.picker-trial img[data-sha]').dataset })`);
     const waveRequest = candidate;
     const wr = Number(await currentRevision(page));
     await ui.clickInDialog(page, '应用到 1 行');
     await ui.waitDialogClosed(page, '选择模板', { timeout: 30_000 });
     await page.waitFor(`Number(${revision}) === ${wr + 1}`, '应用波纹');
     const w1 = await frameHash(page, '应用后的帧');
-    const wavePng = await appliedStill(page, waveRequest, 1_500_000);
+    const wavePng = await appliedStill(page, waveRequest, Number(timeUs));
     check(w1 !== w0 && waveTrial === wavePng, `含效果的模板应用到行：试看与应用后的工程静帧 PNG 相同（${waveTrial.slice(0, 16)} → ${wavePng.slice(0, 16)}），一条历史（修订 ${wr} → ${wr + 1}），连续预览画面变化`);
     await openSources(page);
     // 组里各属性来源相同时合成一行：“未唱填充”组写一行“分配“…”（第 1 行）”（“来自……”和属性路径在悬停说明里）。

@@ -302,7 +302,7 @@ function TrialView(props: { trial: TrialState | undefined; canTrial: boolean; ca
         <>
           <div className="pvf">
             <div className="preview-frame" style={{ aspectRatio: `${props.size.width} / ${props.size.height}` }}>
-              {url && shown?.status === 'ready' && <img src={url} alt="试看画面" data-sha={shown.sha256} />}
+              {url && shown?.status === 'ready' && <img src={url} alt="试看画面" data-sha={shown.sha256} data-time-us={shown.timeUs} />}
               {!shown && <span className="preview-overlay">{props.idleText ?? '选择模板后在这里试看。'}</span>}
               {shown?.status === 'loading' && !url && <span className="preview-overlay">正在生成试看……</span>}
               {shown?.status === 'error' && <span className="preview-overlay err">{shown.error}</span>}

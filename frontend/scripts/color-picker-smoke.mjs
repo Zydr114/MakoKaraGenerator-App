@@ -142,7 +142,7 @@ try {
   await key('Enter', 13);
   await closed('#0000ff');
   console.log('C1–C8、触摸取消与键盘确认通过');
-  for (const skin of ['md3', 'macos', 'fluent', 'adobe', 'synth']) for (const mode of ['light', 'dark']) {
+  for (const skin of ['md3', 'macos', 'fluent', 'adobe', 'synth', 'pop']) for (const mode of ['light', 'dark']) {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 510, height: 628, mobile: false, deviceScaleFactor: mode === 'dark' ? 2 : 1 });
     await gallery(skin, mode);
     await run("document.body.style.zoom='1.1'");

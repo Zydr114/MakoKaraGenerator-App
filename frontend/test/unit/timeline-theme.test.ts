@@ -57,7 +57,7 @@ describe('时间轴画布主题', () => {
     const stop = observeTimelinePalette(false, p => updates.push(p));
     try {
       expect(updates.at(-1)?.radius.line).toBe(6);
-      for (const [skin, line, size] of [['fluent', 4, 12], ['adobe', 1, 11], ['macos', 5, 11.5], ['synth', 2, 11.5]] as const) {
+      for (const [skin, line, size] of [['fluent', 4, 12], ['adobe', 1, 11], ['macos', 5, 11.5], ['synth', 2, 11.5], ['pop', 9, 12]] as const) {
         root.dataset.skin = skin;
         await vi.waitFor(() => {
           expect(updates.at(-1)?.radius.line).toBe(line);

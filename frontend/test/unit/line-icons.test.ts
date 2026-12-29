@@ -4,8 +4,9 @@ import { adobeIcons } from '../../src/editor/theme/skins/adobe/icons';
 import { fluentIcons } from '../../src/editor/theme/skins/fluent/icons';
 import { macosIcons } from '../../src/editor/theme/skins/macos/icons';
 import { synthIcons } from '../../src/editor/theme/skins/synth/icons';
+import { popIcons } from '../../src/editor/theme/skins/pop/icons';
 
-const sets = { fluent: fluentIcons, adobe: adobeIcons, macos: macosIcons, synth: synthIcons };
+const sets = { fluent: fluentIcons, adobe: adobeIcons, macos: macosIcons, synth: synthIcons, pop: popIcons };
 
 describe('编辑器线条图标', () => {
   it.each(Object.entries(sets))('%s 为所有普通态和实心选中态提供 24 × 24 图形', (_, icons) => {

@@ -1,0 +1,114 @@
+.skin-sample[data-preview='pop'],
+:root[data-skin='pop'] {
+  color-scheme: light;
+
+  --gap: 9px;
+  --control: 32px;
+  --control-sm: 27px;
+  --control-lg: 40px;
+  --button-padding: 13px;
+  --button-padding-sm: 10px;
+  --button-padding-lg: 20px;
+  --button-padding-text: 10px;
+  --button-padding-text-sm: 8px;
+  --target-min: 24px;
+
+  /* 圆角按用途分开，改变导航或按钮时不连带改变滑轨与色块。 */
+  --radius-button: 14px;
+  --radius-tab: 13px;
+  --radius-chip: 10px;
+  --radius-status: 100px;
+  --radius-segment: 13px;
+  --radius-tree: 11px;
+  --radius-track: 999px;
+  --radius-panel: 18px;
+  --radius-panel-inset: calc(var(--radius-panel) - 4px);
+  --radius-row: 11px;
+  --radius-field: 10px;
+  --radius-tag: 8px;
+  --radius-dialog: 24px;
+  --radius-dialog-inner: 16px;
+  --radius-popover: 16px;
+  --radius-tile: 13px;
+  --radius-switch: 99px;
+  --radius-compact: 6px;
+  --radius-chip-sm: 5px;
+  --radius-check: 6px;
+  --radius-key: 6px;
+  --radius-swatch: 7px;
+  --radius-mark: 5px;
+  --radius-bar: 4px;
+  --radius-line: 1px;
+
+  /* 6 档语义字号阶梯（11 / 12 / 13 / 14 / 16 / 20） */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs: 13px;
+  --fs-lg: 14px;
+  --fs-title: 16px;
+  --fs-dialog: 20px;
+
+  /* 3 档标准字重 */
+  --fw-regular: 450;
+  --fw-medium: 600;
+  --fw-semibold: 750;
+
+  /* 配套行高 */
+  --lh-tight: 1.25;
+  --lh-normal: 1.45;
+  --lh-relaxed: 1.55;
+  --font: 'Roboto Flex', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Source Han Sans CN', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --font-ja: 'Roboto Flex', 'Noto Sans JP Variable', 'Noto Sans SC Variable', 'Noto Sans CJK JP', 'Source Han Sans JP', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
+  --font-mono: 'Maple Mono', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Cascadia Mono', 'JetBrains Mono', ui-monospace, monospace;
+
+  /* 选中、强调、输入框底色：幕后作用域里改写 */
+  --sel: var(--secondary-container);
+  --on-sel: var(--on-secondary-container);
+  --accent: var(--primary);
+  --on-accent: var(--on-primary);
+  --stage-ink: var(--on-surface);
+  --wipe-on: var(--tertiary);
+  --wipe-off: var(--on-surface);
+
+  /* 状态层、焦点环与动效时长令牌 */
+  --hover: linear-gradient(color-mix(in srgb, currentColor 8%, transparent) 0 0);
+  --press: linear-gradient(color-mix(in srgb, currentColor 12%, transparent) 0 0);
+  --focus-ring: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent);
+  --disabled-opacity: 0.38;
+  --dur-fast: 80ms;
+  --dur-base: 120ms;
+  --dur-slow: 180ms;
+  --dur-pop-exit: 90ms;
+  --dur-tooltip: 100ms;
+  --dur-overlay: 150ms;
+  --dur-dialog: 200ms;
+  --dur-sheet: 220ms;
+  --dur-stage-pulse: 0.65s;
+  --dur-status-pulse: 1.2s;
+  --dur-spinner: 1s;
+  --dur-progress: 1.4s;
+  --dur-progress-reduced: 3s;
+  --ease-enter: cubic-bezier(0.2, 0.85, 0.25, 1);
+
+  /* 硬投影和轮廓分色，深色下仍能看清面板边缘。 */
+  --pop-edge: #292052;
+  --pop-shadow: #292052;
+  --pop-lemon: #ffe347;
+  --pop-berry: #ff63bc;
+  --pop-sky: #42d6ff;
+  --scrim: rgb(26 15 63 / 38%);
+  --shadow: 0 0 0 2px var(--pop-edge), 5px 6px 0 1px var(--pop-shadow);
+  --shadow-menu: 0 0 0 2px var(--pop-edge), 3px 4px 0 1px var(--pop-shadow);
+  --shadow-thumb: 0 0 0 2px var(--pop-edge), 1px 2px var(--pop-shadow);
+  --shadow-badge: 1px 2px var(--pop-shadow);
+  --shadow-sticky-soft: 4px 0 8px rgb(31 20 64 / 10%);
+  --shadow-sticky-strong: 6px 0 10px -6px rgb(31 20 64 / 45%);
+}
+
+:root[data-skin='pop'][data-mode='dark'] {
+  color-scheme: dark;
+  --pop-edge: #a99cdc;
+  --pop-shadow: #08061c;
+  --scrim: rgb(6 3 24 / 60%);
+}

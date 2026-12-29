@@ -16,6 +16,9 @@ import { macosLayout } from './skins/macos/layout';
 import { synthPalette } from './skins/synth/scheme';
 import { synthIcons } from './skins/synth/icons';
 import { synthLayout } from './skins/synth/layout';
+import { popPalette } from './skins/pop/scheme';
+import { popIcons } from './skins/pop/icons';
+import { popLayout } from './skins/pop/layout';
 
 interface Skin {
   name: string;
@@ -31,6 +34,7 @@ export const SKINS = {
   adobe: { name: 'Adobe 紧凑', palette: adobePalette, icons: adobeIcons, logoSeed: true, layout: adobeLayout },
   macos: { name: 'macOS', palette: macosPalette, icons: macosIcons, logoSeed: false, layout: macosLayout },
   synth: { name: 'Synth 工业', palette: synthPalette, icons: synthIcons, logoSeed: false, layout: synthLayout },
+  pop: { name: 'Mako POP', palette: popPalette, icons: popIcons, logoSeed: true, layout: popLayout },
 } satisfies Record<string, Skin>;
 
 export type SkinId = keyof typeof SKINS;

@@ -7,6 +7,7 @@ import { fluentTimeline } from './skins/fluent/timeline';
 import { adobeTimeline } from './skins/adobe/timeline';
 import { macosTimeline } from './skins/macos/timeline';
 import { synthTimeline } from './skins/synth/timeline';
+import { popTimeline } from './skins/pop/timeline';
 
 export interface TimelineFont {
   /** 字号同时用于限定文字裁剪区域。 */
@@ -162,6 +163,7 @@ const styles = {
   adobe: adobeTimeline,
   macos: macosTimeline,
   synth: synthTimeline,
+  pop: popTimeline,
 } satisfies Record<SkinId, TimelineStyle>;
 
 export function buildTimelinePalette(

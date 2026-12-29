@@ -183,7 +183,7 @@ describe('工作区只消费布局声明', () => {
 describe('画面页', () => {
   const picture = { page: 'picture', className: 'picture' } as const;
 
-  it('五种皮肤初始为 280 / 360 全高右栏，中等宽度只收左栏，极窄时恢复双侧覆盖', async () => {
+  it('各皮肤初始为 280 / 360 全高右栏，中等宽度只收左栏，极窄时恢复双侧覆盖', async () => {
     for (const id of SKIN_IDS) {
       await render(id, undefined, picture);
       expect(get('.picture .full-height-right .right.docked')).toBeTruthy();

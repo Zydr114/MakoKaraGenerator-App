@@ -220,6 +220,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v5
@@ -246,6 +248,22 @@ jobs:
       - name: Run backend-web-host Python tests (Windows)
         if: runner.os == 'Windows'
         run: python -m unittest backend/tools/backend-web-host/test_host.py
+
+      - name: Build libvpx with the isolated Windows packaging toolchain
+        if: runner.os == 'Windows' && github.event_name != 'push'
+        shell: pwsh
+        run: |
+          # On PRs compare the tested merge with its base parent. Manual CI always checks.
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $paths = @(
+              'scripts/build-windows-export-tools.ps1', 'scripts/prepare-windows-packaging-tools.ps1',
+              '.github/workflows/package.yml', '.github/workflows/ci.yml'
+            )
+            $changed = git diff --name-only HEAD^1 HEAD -- @paths
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to check Windows packaging changes.' }
+            if (-not $changed) { exit 0 }
+          }
+          ./scripts/prepare-windows-packaging-tools.ps1 -CheckToolchainOnly
 
   contract:
     name: API Contract (ubuntu-latest)

@@ -651,3 +651,13 @@
 .picker-swatches { max-height: 108px; overflow: auto; padding: 4px; }
 .picker-swatches .btn.ghost { min-width: var(--target-min); padding: 3px; }
 .picker-swatches .color-picker-swatch { width: 22px; height: 22px; }
+
+.picker-body[hidden] { display: none; }
+.frame-sampler { display: grid; gap: 10px; min-width: 0; }
+.pixel-source { position: relative; justify-self: center; max-width: 100%; overflow: hidden; }
+.pixel-source canvas { display: block; width: auto; max-width: 100%; max-height: 36dvh; object-fit: contain; cursor: crosshair; }
+.pixel-source i { position: absolute; transform: translate(-50%, -50%); pointer-events: none; width: 14px; height: 14px; }
+.sample-detail { display: flex; align-items: center; gap: 16px; }
+.sample-detail .color-picker-swatch { width: 42px; height: 26px; display: block; }
+.sample-lens { position: relative; display: flex; }
+.sample-lens::after { content: ''; position: absolute; inset: 50px; }

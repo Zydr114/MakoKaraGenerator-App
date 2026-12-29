@@ -808,3 +808,10 @@
 }
 .picker-swatches .btn[aria-pressed=true] { box-shadow: var(--focus-ring-inset); }
 .picker-swatches .color-picker-swatch { border-radius: var(--radius-swatch); }
+.frame-sampler:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.pixel-source canvas, .sample-lens { background: repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 10px 10px; }
+.pixel-source i {
+  background: linear-gradient(#fff, #fff) center / 100% 1px no-repeat, linear-gradient(#fff, #fff) center / 1px 100% no-repeat;
+  filter: drop-shadow(0 0 1px #000);
+}
+.sample-lens::after { box-shadow: inset 0 0 0 1px #fff, 0 0 0 1px #000; }

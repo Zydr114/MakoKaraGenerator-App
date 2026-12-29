@@ -4,6 +4,8 @@ import {
   Popover, SliderTrack, type Color,
 } from 'react-aria-components';
 import { ColorPalette, ProjectColors } from './ColorPalette';
+import type { FrozenFrame } from '../model/frame-sample';
+import { FrameSampler } from './FrameSampler';
 import { Button } from './Button';
 import { cls } from './cls';
 import { channelValue, colorText, editInput, importColor, maxChannel, type Channel, type InputDraft } from './color-draft';
@@ -46,6 +48,9 @@ export function ColorPickerPopover(props: PickerProps) {
   const color = valid ? edit.color : original;
   const text = colorText(color);
   const invalid = edit?.input?.error;
+  const [sample, setSample] = useState<{ frame?: FrozenFrame; error?: string }>();
+  const capture = useRef<AbortController | null>(null);
+  const dropper = useRef<HTMLElement>(null);
   const [hsv, setHsv] = useState(false);
 
   const open = () => {
@@ -58,6 +63,8 @@ export function ColorPickerPopover(props: PickerProps) {
   const close = (apply: boolean) => {
     if (!active.current) return;
     active.current = false;
+    capture.current?.abort();
+    setSample(undefined);
     setEdit(undefined);
     preview.current?.(undefined);
     if (apply && valid && !invalid && text !== colorText(edit.original)) props.onCommit(text);
@@ -66,6 +73,7 @@ export function ColorPickerPopover(props: PickerProps) {
     if (edit && !valid) close(false);
   });
   useLayoutEffect(() => () => {
+    capture.current?.abort();
     if (active.current) preview.current?.(undefined);
     active.current = false;
   }, []);
@@ -74,6 +82,30 @@ export function ColorPickerPopover(props: PickerProps) {
     setEdit({ original: edit.original, color: next, identity, ...(input !== undefined && { input }) });
     preview.current?.(colorText(next));
   };
+
+  const startSample = async () => {
+    if (!project || !valid) return;
+    capture.current?.abort();
+    const abort = capture.current = new AbortController();
+    setSample({});
+    try {
+      const frame = await project.capture(abort.signal);
+      if (!abort.signal.aborted) setSample({ frame });
+    } catch (error) {
+      if (!abort.signal.aborted) setSample({ error: error instanceof Error ? error.message : '当前没有可读取的画面。' });
+    }
+  };
+  const finishSample = (value?: string) => {
+    capture.current?.abort();
+    setSample(undefined);
+    if (value) change(importColor(value, rgbOnly, color)!);
+  };
+  useLayoutEffect(() => {
+    if (capture.current && !sample) {
+      capture.current = null;
+      if (active.current) dropper.current?.focus();
+    }
+  }, [sample]);
 
   const type = (field: InputDraft['field'], raw: string) => {
     const next = editInput(color, field, raw, rgbOnly);
@@ -98,7 +130,7 @@ export function ColorPickerPopover(props: PickerProps) {
       {unit && <span className="unit">{unit}</span>}
     </label>;
   };
-  return <DialogTrigger isOpen={!!valid} onOpenChange={show => show ? open() : close(outside.current)}>
+  return <DialogTrigger isOpen={!!valid} onOpenChange={show => show ? open() : sample ? finishSample() : close(outside.current)}>
     <AriaButton aria-label={props.label} className={cls('color-picker-trigger', props.className)}
       isDisabled={!!props.isDisabled} style={{ '--picker-color': text } as CSSProperties}>
       {props.children ?? <span className="color-picker-swatch" aria-hidden />}
@@ -106,7 +138,8 @@ export function ColorPickerPopover(props: PickerProps) {
     <Popover className="popover color-popover" offset={6} placement="bottom start"
       shouldCloseOnInteractOutside={() => { outside.current = true; return true; }}>
       <Dialog aria-label={props.label} className="color-picker-dialog">
-        <div className="picker-body" onKeyDownCapture={event => {
+        {sample && <FrameSampler sample={sample} finish={finishSample} />}
+        <div hidden={!!sample} className="picker-body" onKeyDownCapture={event => {
           if (isImeKey(event.nativeEvent)) { event.stopPropagation(); return; }
           if (event.key === 'Escape' || (event.key === 'Enter' && event.target instanceof HTMLInputElement)) {
             event.preventDefault();
@@ -137,6 +170,7 @@ export function ColorPickerPopover(props: PickerProps) {
               <span className="color-picker-swatch" style={{ '--picker-color': colorText(original) } as CSSProperties} />原色
             </Button>
             <span><span className="color-picker-swatch" style={{ '--picker-color': text } as CSSProperties} />当前</span>
+            {project && <Button variant="tonal" size="sm" icon="colorize" onPress={event => { dropper.current = event.target as HTMLElement; void startSample(); }}>吸管</Button>}
           </div>
           <div className="picker-inputs">
             <label className="field sm"><span className="in-lbl">HEX</span>

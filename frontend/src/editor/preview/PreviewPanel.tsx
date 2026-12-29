@@ -15,6 +15,7 @@ import { useObservable } from '../ui/hooks';
 import { Tooltip } from '../ui/Tooltip';
 import { fitPreviewSize, PLAYBACK_INTERVAL_MS, PreviewController, type PreviewViewState } from './preview-controller';
 import { GpuPreviewController, type GpuPreviewViewState } from './gpu-preview-controller';
+import { useFrameSource } from './frame-source';
 import { PreviewIndicators } from './PreviewIndicators';
 
 /** 预览用的时刻：播放头，留在音频末尾之前 1 毫秒；没有音频时是 0。 */
@@ -173,6 +174,7 @@ function StaticPreviewPanel(props: {
   const stale = view.frameRevision !== undefined && view.frameRevision !== state.summary.projectRevision;
   const shown = view.frameUrl && view.frameRevision !== undefined && view.frameTimeUs !== undefined ? { revision: view.frameRevision, timeUs: view.frameTimeUs } : undefined;
   const replacement = props.replacement;
+  const source = useFrameSource(shown, replacement, size, view.frameBackend ?? choice.target);
 
   if (replacement) {
     return (
@@ -181,7 +183,7 @@ function StaticPreviewPanel(props: {
           <span className="pane-title-text">{replacement.title}</span>
         </div>
         <PreviewStage size={size}>
-          {replacement.imageUrl && <img src={replacement.imageUrl} alt={replacement.title} />}
+          {replacement.imageUrl && <img ref={source.image} src={replacement.imageUrl} alt={replacement.title} />}
           {!replacement.imageUrl && <span className="preview-overlay">{replacement.placeholder}</span>}
           {props.overlay?.(undefined)}
         </PreviewStage>
@@ -206,7 +208,7 @@ function StaticPreviewPanel(props: {
         {available && props.titleAction}
       </div>
       <PreviewStage size={size}>
-        {view.frameUrl && <img src={view.frameUrl} alt="成片预览" />}
+        {view.frameUrl && <img ref={source.image} src={view.frameUrl} alt="成片预览" />}
         {!available && <span className="preview-overlay">后端没有开放预览（未配置渲染 Worker）。</span>}
         {available && !view.frameUrl && view.status !== 'error' && <span className="preview-overlay">正在准备预览……</span>}
         {view.status === 'error' && !view.frameUrl && (
@@ -344,7 +346,8 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
   const shown=view.frameRevision!==undefined&&view.frameTimeUs!==undefined?{revision:view.frameRevision,timeUs:view.frameTimeUs}:undefined;
   const fallback=previewFallbackText(view.diagnostics?.items??[]);
   const replacement=props.replacement;
-  if(replacement)return <div className="preview-panel"><div className="preview-title"><span className="pane-title-text">{replacement.title}</span></div><PreviewStage size={size}>{replacement.imageUrl?<img src={replacement.imageUrl} alt={replacement.title}/>:<span className="preview-overlay">{replacement.placeholder}</span>}{props.overlay?.(undefined)}</PreviewStage><p className="hint">{replacement.hint}</p></div>;
+  const source = useFrameSource(shown, replacement, size, effectiveApi === 'cpu' ? 'cpu' : 'gpu');
+  if(replacement)return <div className="preview-panel"><div className="preview-title"><span className="pane-title-text">{replacement.title}</span></div><PreviewStage size={size}>{replacement.imageUrl?<img ref={source.image} src={replacement.imageUrl} alt={replacement.title}/>:<span className="preview-overlay">{replacement.placeholder}</span>}{props.overlay?.(undefined)}</PreviewStage><p className="hint">{replacement.hint}</p></div>;
   return <div className="preview-panel">
     <div className="preview-title">
       <span className="pane-title-text">{shown?`成片 · ${badge} · 修订 ${shown.revision} · ${formatTime(shown.timeUs)}`:`成片 · ${badge}`}</span>
@@ -355,7 +358,7 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
       <Select label="GPU 预览规格" labelPlacement="none" size="sm" className="preview-quality" value={quality} options={GPU_QUALITIES} onChange={setQuality}/>
     </div>
     <PreviewStage size={size}>
-      <canvas id="mako-gpu-preview" key={canvasTransport} data-preview-transport={canvasTransport} data-preview-api={effectiveApi} width={size.width} height={size.height} className="preview-video" aria-label={`${badge} 成片预览`}/>
+      <canvas ref={source.canvas} id="mako-gpu-preview" key={canvasTransport} data-preview-transport={canvasTransport} data-preview-api={effectiveApi} width={size.width} height={size.height} className="preview-video" aria-label={`${badge} 成片预览`}/>
       {!available&&<span className="preview-overlay notice-error">当前后端没有开放桌面连续预览。</span>}
       {available&&!shown&&view.status!=='error'&&<span className="preview-overlay">{`正在准备 ${badge} 预览……`}</span>}
       {view.status==='error'&&<span className="preview-overlay notice-error">{view.error}<RetryButton onRetry={()=>controller?.retry()}/></span>}

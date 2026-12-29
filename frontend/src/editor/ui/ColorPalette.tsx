@@ -1,11 +1,13 @@
 import { createContext, useContext, useEffect, useState, type CSSProperties } from 'react';
 import { clearRecentColors, recentColors, type Swatch } from '../model/color-palette';
+import type { CaptureFrame } from '../model/frame-sample';
 import { MATERIAL_COLOR_SAMPLES } from '../model/style-text';
 import { Button } from './Button';
 
 export interface ColorSources {
   identity: string;
   performers: Swatch[];
+  capture: CaptureFrame;
   project?: (signal: AbortSignal) => Promise<Swatch[]>;
 }
 export const ProjectColors = createContext<ColorSources | null>(null);

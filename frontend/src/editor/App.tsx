@@ -363,7 +363,7 @@ export function App() {
         onAppSettings={() => openAppSettings()}
         onAbout={() => setAboutOpen(true)}
       />
-      <ProjectColorSources client={client} session={session}>
+      <ProjectColorSources client={client} session={session} audio={audio}>
       <main className="app-main">
         <SharedPreviewProvider key={session?.projectSessionId ?? 'no-project'} active={page === 'appearance' || page === 'orchestration'}>
         {page === 'lyrics' && session ? (
@@ -468,12 +468,12 @@ export function App() {
           <LazyProjectSettingsDialog.Component key={session.projectSessionId} session={session} open={settingsOpen} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />
         </LazyDialogBoundary>
       )}
-      </ProjectColorSources>
       {appSettingsOpen && (
         <LazyDialogBoundary label="应用设置" onClose={() => setAppSettingsOpen(false)} onRetry={LazyAppSettings.reload}>
           <LazyAppSettings.Component open={appSettingsOpen} initialTab={appSettingsTab} onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />
         </LazyDialogBoundary>
       )}
+      </ProjectColorSources>
       {aboutOpen && (
         <LazyDialogBoundary label="关于" onClose={() => setAboutOpen(false)} onRetry={LazyAboutDialog.reload}>
           <LazyAboutDialog.Component open={aboutOpen} onClose={() => setAboutOpen(false)} />

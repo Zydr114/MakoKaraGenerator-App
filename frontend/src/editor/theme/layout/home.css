@@ -397,3 +397,18 @@
 .recovery-empty {
   margin: 0;
 }
+
+.dialog.upgrade-guide {
+  width: min(660px, 100%);
+}
+.upgrade-guide .dbody > * {
+  flex: none;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.upgrade-guide summary {
+  cursor: pointer;
+}
+.upgrade-guide details .dl {
+  margin-top: 8px;
+}

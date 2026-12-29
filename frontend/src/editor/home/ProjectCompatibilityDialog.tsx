@@ -12,7 +12,7 @@ export interface ProjectCompatibilityInfo {
 function explanation(peek: ProjectContainerPeek): string {
   switch (peek.compatibility) {
     case 'tooOld':
-      return `这个工程是用较早版本格式保存的，当前程序只支持 Schema ${peek.requiredProjectSchemaVersion}。原文件没有改动。`;
+      return `这个工程是用较早版本格式保存的，当前程序只支持 Schema ${peek.requiredProjectSchemaVersion}。原文件没有改动。请用保存它的旧版打开。要转移歌词和计时，可从旧版导出「TTML（整个工程）」，画面编排和特效需重新设置。`;
     case 'tooNew':
       return '这个工程是用更新版本的程序保存的，请先更新软件再打开。';
     case 'missingVersion':
@@ -22,7 +22,7 @@ function explanation(peek: ProjectContainerPeek): string {
   }
 }
 
-export function ProjectCompatibilityDialog({ info, onClose }: { info: ProjectCompatibilityInfo | null; onClose: () => void }) {
+export function ProjectCompatibilityDialog({ info, onClose, onUpgrade }: { info: ProjectCompatibilityInfo | null; onClose: () => void; onUpgrade: () => void }) {
   if (!info) return null;
   const { displayPath, peek, currentApplicationVersion } = info;
   return (
@@ -31,7 +31,12 @@ export function ProjectCompatibilityDialog({ info, onClose }: { info: ProjectCom
       onClose={onClose}
       title="无法打开这个工程"
       description={explanation(peek)}
-      actions={<Button variant="filled" onPress={onClose}>知道了</Button>}
+      actions={
+        <>
+          {peek.compatibility === 'tooOld' && <Button variant="ghost" onPress={onUpgrade}>升级说明</Button>}
+          <Button variant="filled" onPress={onClose}>知道了</Button>
+        </>
+      }
     >
       <dl className="dl">
         {displayPath && (

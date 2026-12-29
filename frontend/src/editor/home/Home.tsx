@@ -17,6 +17,7 @@ import { LinePractice } from './LinePractice';
 import { NewProjectDialog } from './NewProjectDialog';
 import { ProjectCompatibilityDialog, type ProjectCompatibilityInfo } from './ProjectCompatibilityDialog';
 import { RecoveryDialog } from './RecoveryDialog';
+import { UpgradeGuide, UpgradeNotice, useUpgradeNotice } from './UpgradeGuide';
 
 type Selection = { kind: 'session' | 'recent'; id: string };
 
@@ -41,7 +42,8 @@ export function Home(props: {
   const openSessions = sessions ?? [];
   const [recentData, setRecentData] = useState<RecentProjectsResponse | null>();
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [dialog, setDialog] = useState<'new' | 'recover' | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'recover' | 'upgrade' | null>(null);
+  const upgrade = useUpgradeNotice();
   const [compatibility, setCompatibility] = useState<ProjectCompatibilityInfo | null>(null);
   const [practicing, setPracticing] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -277,6 +279,7 @@ export function Home(props: {
         )}
 
         <div className="home-body">
+          {desktop && !upgrade.dismissed && <UpgradeNotice onOpen={() => setDialog('upgrade')} onDismiss={upgrade.dismiss} />}
           {openSessions.length > 0 && (
             <section aria-label="正在编辑">
               <h3 className="grouphead">
@@ -327,6 +330,9 @@ export function Home(props: {
                 最近打开
                 <span>{recentStatus}</span>
               </h3>
+              {desktop && upgrade.dismissed && (
+                <Button variant="ghost" size="sm" icon="info" onPress={() => setDialog('upgrade')}>升级说明</Button>
+              )}
               {recent.length > 0 && (
                 <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => void clearRecent()}>
                   清空
@@ -444,7 +450,14 @@ export function Home(props: {
 
       <NewProjectDialog open={dialog === 'new'} onClose={() => setDialog(null)} onCreated={enterFromDialog} />
       <RecoveryDialog open={dialog === 'recover'} onClose={() => setDialog(null)} onRecovered={enterFromDialog} />
-      <ProjectCompatibilityDialog info={compatibility} onClose={() => setCompatibility(null)} />
+      <ProjectCompatibilityDialog info={compatibility} onClose={() => setCompatibility(null)} onUpgrade={() => {
+        setCompatibility(null);
+        setDialog('upgrade');
+      }} />
+      {dialog === 'upgrade' && <UpgradeGuide onClose={() => {
+        setDialog(null);
+        upgrade.dismiss();
+      }} />}
     </div>
   );
 }

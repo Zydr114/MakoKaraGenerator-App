@@ -78,7 +78,7 @@ export function TimingKeySettings({ overrides, onApply, onClose }: {
 
   return (
     <Dialog open onClose={onClose} title="自定义打轴快捷键"
-      description="只在本机生效，首页练习同步使用。收尾键在歌词编辑模式下切换停顿标记。"
+      description="打轴按键只在本机生效。收尾键在歌词编辑模式下切换停顿标记。"
       actions={<>
         <Button className="dialog-secondary-action" variant="text" onPress={reset}>恢复默认</Button>
         <Button variant="text" onPress={onClose}>取消</Button>

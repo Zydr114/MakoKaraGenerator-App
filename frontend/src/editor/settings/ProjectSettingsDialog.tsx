@@ -40,6 +40,7 @@ import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { useProjectResources, useResourceObjectUrl } from './project-resources';
+import { ProjectMotionBlur } from './MotionBlurFields';
 import '../theme/settings.css';
 
 /**
@@ -77,6 +78,9 @@ export function ProjectSettingsDialog(props: { session: EditorSession; open: boo
           <div className="settings-column">
             <AudioGroup session={session} state={state} settings={settings} open={props.open} resources={resources} />
             <DurationGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
+            <Group title="运动模糊" id="motionBlur">
+              <ProjectMotionBlur session={session} state={state} />
+            </Group>
           </div>
         ) : (
           <p className="hint muted">后端没有提供工程设置的读取。</p>

@@ -19,6 +19,7 @@ if (!samples) console.warn('[skipped] 找不到后端的 tests/Fixtures/ScriptEf
 let backend: TestBackend;
 let client: MakoClient;
 let project: ProjectSessionSummary;
+let gpuAvailable: boolean;
 let templateId = '';
 const recorder = new ContractRecorder();
 const id = () => project.projectSessionId;
@@ -28,6 +29,7 @@ beforeAll(async () => {
   if (!samples) return;
   backend = await startTestBackend('background-fallback');
   client = await MakoClient.connect(backend.provider, { identityStore: new MemoryIdentityStore(), environment: null, onExchange: recorder.observer, jobPollIntervalMs: 500 });
+  gpuAvailable = (await client.preview.renderBackends()).backends.some(b => b.renderBackend === 'gpu' && b.available);
 
   const asset = await client.assets.upload(new Blob([packSampleEffect('GlassInk')]), { fileName: 'GlassInk.mkfx' });
   const glass = await client.effectPackages.inspect({ packageAssetId: asset.assetId });
@@ -87,6 +89,10 @@ describe.skipIf(!samples)('缺背景兜底（真实 Server）', () => {
     try {
       controller.show(500_000, current());
       await vi.waitFor(() => expect(['ready', 'error']).toContain(controller.state$.get().status), { timeout: 60_000, interval: 200 });
+      if (!gpuAvailable) {
+        expect(controller.state$.get()).toMatchObject({ status: 'error', deviceBlocked: true, error: expect.stringContaining('RenderBackendUnavailable') });
+        return;
+      }
       expect(controller.state$.get().error).toBeUndefined();
       await vi.waitFor(() => expect(controller.state$.get().fallback).toMatch(/^缺背景：这一帧有 [1-9]\d* 处/), { timeout: 10_000, interval: 100 });
     } finally {
@@ -95,6 +101,10 @@ describe.skipIf(!samples)('缺背景兜底（真实 Server）', () => {
   });
 
   it('不透明导出：成功，报告写明没有可用的背景媒体与涉及帧数', async () => {
+    if (!gpuAvailable) {
+      await expect(exportReport('opaqueMp4')).rejects.toMatchObject({ status: 503, field: 'renderBackend', failureCode: 'RenderBackendUnavailable' });
+      return;
+    }
     const report = await exportReport('opaqueMp4');
     expect(report.fallbackFrameCount).toBeGreaterThan(0);
     expect(report.fallbackDiagnostics?.[0]).toMatchObject({ code: 'BackgroundMediaUnavailable', originKind: 'material', severity: 'warning' });
@@ -104,6 +114,10 @@ describe.skipIf(!samples)('缺背景兜底（真实 Server）', () => {
   });
 
   it('透明导出：成功，原因是透明输出没有背景', async () => {
+    if (!gpuAvailable) {
+      await expect(exportReport('transparentProRes4444')).rejects.toMatchObject({ status: 503, field: 'renderBackend', failureCode: 'RenderBackendUnavailable' });
+      return;
+    }
     const report = await exportReport('transparentProRes4444');
     expect(report.fallbackDiagnostics?.[0]).toMatchObject({ code: 'TransparentBackgroundDependency', originKind: 'material' });
     expect(exportFallbackText(report)).toMatch(/^透明输出没有背景：/);
@@ -111,6 +125,11 @@ describe.skipIf(!samples)('缺背景兜底（真实 Server）', () => {
 
   it('JSON 响应符合冻结 OpenAPI', () => {
     expect(recorder.issues).toEqual([]);
+    if (!gpuAvailable) {
+      expect([...recorder.validated].some((v) => v.includes('/render-backends 200'))).toBe(true);
+      expect(recorder.records.filter(r => r.status === 503)).toHaveLength(3);
+      return;
+    }
     expect([...recorder.validated].some((v) => v.includes('/diagnostics 200'))).toBe(true);
     expect([...recorder.validated].some((v) => v.includes('/export-result 200'))).toBe(true);
   });

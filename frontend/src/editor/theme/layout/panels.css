@@ -220,9 +220,22 @@ ul.note {
   align-items: center;
   gap: 8px;
 }
-/* 桌面版 GPU 连续预览的规格（720p24、1440p30），靠右 */
-.preview-title .preview-quality {
-  margin-left: auto;
+.preview-title .pane-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 辅助线开关与桌面预览规格靠右。 */
+.preview-title .preview-guides-button {
+  margin-inline-start: auto;
+}
+.preview-guides {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 .preview-signals,
 .preview-signal {

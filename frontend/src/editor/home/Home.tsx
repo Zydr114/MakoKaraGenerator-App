@@ -13,10 +13,11 @@ import { TextField } from '../ui/fields';
 import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Menu, MenuItem, MenuTrigger } from '../ui/Menu';
-import { LinePractice } from './LinePractice';
+import { DemoProjectDialog } from './DemoProjectDialog';
 import { NewProjectDialog } from './NewProjectDialog';
 import { ProjectCompatibilityDialog, type ProjectCompatibilityInfo } from './ProjectCompatibilityDialog';
 import { RecoveryDialog } from './RecoveryDialog';
+import { UpgradeGuide, UpgradeNotice, useUpgradeNotice } from './UpgradeGuide';
 
 type Selection = { kind: 'session' | 'recent'; id: string };
 
@@ -32,7 +33,7 @@ export function Home(props: {
   ready: boolean;
   current: EditorSession | null;
   notice?: string | null;
-  onEnter: (session: EditorSession) => void;
+  onEnter: (session: EditorSession, page?: 'orchestration' | 'appearance') => void;
   onResume: () => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -41,9 +42,9 @@ export function Home(props: {
   const openSessions = sessions ?? [];
   const [recentData, setRecentData] = useState<RecentProjectsResponse | null>();
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [dialog, setDialog] = useState<'new' | 'recover' | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'recover' | 'upgrade' | 'demo' | null>(null);
+  const upgrade = useUpgradeNotice();
   const [compatibility, setCompatibility] = useState<ProjectCompatibilityInfo | null>(null);
-  const [practicing, setPracticing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -52,7 +53,7 @@ export function Home(props: {
   const disabled = !props.ready || busy !== null;
   const pickerDisabled = disabled || !desktop;
   // React 门户内的拖放也会冒泡到首页。弹窗只处理自己的素材，不授予打开工程的权限。
-  const projectDropDisabled = pickerDisabled || !!dialog || !!compatibility || practicing;
+  const projectDropDisabled = pickerDisabled || !!dialog || !!compatibility;
 
   useEffect(() => {
     if (!props.ready) return;
@@ -196,13 +197,7 @@ export function Home(props: {
   const selectedRecent = selection?.kind === 'recent' ? shownRecent.find((entry) => entry.entryId === selection.id) : undefined;
   const detailSession = selectedSession ?? (selectedRecent ? undefined : openSessions.find((session) => session.projectSessionId === currentSessionId) ?? openSessions[0]);
   const detailRecent = detailSession ? undefined : selectedRecent ?? shownRecent[0];
-  // 离线练习中恢复连接时，不让晚到的列表打断练习。主动选择工程则退出。
   const pending = props.ready && (recentData === undefined || sessions === undefined);
-  const showPractice = practicing || (!pending && !currentSessionId && !detailSession && !recent.length);
-  const choose = (next: Selection) => {
-    setPracticing(false);
-    setSelection(next);
-  };
   const recentStatus = !props.ready ? '尚未连接' : recentData === null ? '读取失败' : !recentData ? '正在读取…'
     : recent.length ? `${recent.length} 项 · 单击看详情，双击打开` : '0 项';
 
@@ -232,11 +227,12 @@ export function Home(props: {
               打开工程…
             </Button>
             <MenuTrigger>
-              <IconButton icon="keyboard_arrow_down" variant="tonal" label="更多打开方式" isDisabled={pickerDisabled} />
+              <IconButton icon="keyboard_arrow_down" variant="tonal" label="更多打开方式" isDisabled={disabled} />
               <Menu label="更多打开方式" placement="bottom end">
-                <MenuItem id="directory" icon="folder" onAction={() => void pickOpen('directory', 'readWrite')}>打开工程文件夹…</MenuItem>
-                <MenuItem id="read-file" icon="lock" onAction={() => void pickOpen('archive', 'read')}>只读打开工程…</MenuItem>
-                <MenuItem id="read-directory" icon="lock" onAction={() => void pickOpen('directory', 'read')}>只读打开工程文件夹…</MenuItem>
+                <MenuItem id="directory" icon="folder" disabled={pickerDisabled} onAction={() => void pickOpen('directory', 'readWrite')}>打开工程文件夹…</MenuItem>
+                <MenuItem id="read-file" icon="lock" disabled={pickerDisabled} onAction={() => void pickOpen('archive', 'read')}>只读打开工程…</MenuItem>
+                <MenuItem id="read-directory" icon="lock" disabled={pickerDisabled} onAction={() => void pickOpen('directory', 'read')}>只读打开工程文件夹…</MenuItem>
+                <MenuItem id="demo" icon="library_books" onAction={() => setDialog('demo')}>示例工程…</MenuItem>
               </Menu>
             </MenuTrigger>
           </div>
@@ -277,6 +273,7 @@ export function Home(props: {
         )}
 
         <div className="home-body">
+          {desktop && !upgrade.dismissed && <UpgradeNotice onOpen={() => setDialog('upgrade')} onDismiss={upgrade.dismiss} />}
           {openSessions.length > 0 && (
             <section aria-label="正在编辑">
               <h3 className="grouphead">
@@ -294,7 +291,7 @@ export function Home(props: {
                         className="session-main"
                         disabled={!props.ready}
                         aria-pressed={selected}
-                        onClick={() => choose({ kind: 'session', id })}
+                        onClick={() => setSelection({ kind: 'session', id })}
                         onDoubleClick={() => void attach(id)}
                       >
                         <span className="session-icon">
@@ -327,6 +324,9 @@ export function Home(props: {
                 最近打开
                 <span>{recentStatus}</span>
               </h3>
+              {desktop && upgrade.dismissed && (
+                <Button variant="ghost" size="sm" icon="info" onPress={() => setDialog('upgrade')}>升级说明</Button>
+              )}
               {recent.length > 0 && (
                 <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => void clearRecent()}>
                   清空
@@ -344,7 +344,7 @@ export function Home(props: {
                     missing={!entry.peek.exists}
                     incompatible={entry.peek.exists && entry.peek.compatibility !== 'compatible'}
                     selected={entry.entryId === detailRecent?.entryId}
-                    onSelect={() => choose({ kind: 'recent', id: entry.entryId })}
+                    onSelect={() => setSelection({ kind: 'recent', id: entry.entryId })}
                     onOpen={() => void openRecent(entry)}
                     actions={
                       <>
@@ -370,11 +370,11 @@ export function Home(props: {
             ) : (
               <div className="home-empty">
                 <p>
-                  {!props.ready ? `连接后可以查看最近工程。${showPractice ? '现在可以在右侧离线试做一句。' : ''}`
+                  {!props.ready ? '连接后可以查看最近工程。'
                     : recentData === null ? '读取最近工程失败。'
                     : !recentData ? '正在读取最近工程…'
                     : recent.length > 0 ? '没有找到匹配的工程。'
-                    : !desktop ? (showPractice ? '还没有最近工程。可以在右侧试做一句。' : '还没有最近工程。')
+                    : !desktop ? '还没有最近工程。'
                     : '还没有最近工程。点“新建工程”导入素材，或直接拖入 .mkgproj 文件。'}
                 </p>
               </div>
@@ -384,9 +384,7 @@ export function Home(props: {
       </main>
 
       <aside className="home-detail stage-zone" aria-label="详情">
-        {showPractice ? (
-          <LinePractice open={practicing} onOpenChange={setPracticing} />
-        ) : detailSession ? (
+        {detailSession ? (
           <Detail
             name={detailSession.name}
             tag={detailSession.projectSessionId === currentSessionId ? <Tag tone="accent">正在编辑</Tag> : <Tag>{sessionState(detailSession)}</Tag>}
@@ -442,9 +440,17 @@ export function Home(props: {
         )}
       </aside>
 
+      {dialog === 'demo' && <DemoProjectDialog ready={props.ready} onClose={() => setDialog(null)} onEnter={props.onEnter} />}
       <NewProjectDialog open={dialog === 'new'} onClose={() => setDialog(null)} onCreated={enterFromDialog} />
       <RecoveryDialog open={dialog === 'recover'} onClose={() => setDialog(null)} onRecovered={enterFromDialog} />
-      <ProjectCompatibilityDialog info={compatibility} onClose={() => setCompatibility(null)} />
+      <ProjectCompatibilityDialog info={compatibility} onClose={() => setCompatibility(null)} onUpgrade={() => {
+        setCompatibility(null);
+        setDialog('upgrade');
+      }} />
+      {dialog === 'upgrade' && <UpgradeGuide onClose={() => {
+        setDialog(null);
+        upgrade.dismiss();
+      }} />}
     </div>
   );
 }

@@ -433,6 +433,7 @@ contextBridge.exposeInMainWorld('makoDesktopFiles', Object.freeze({
   pickExportDirectory: () => ipcRenderer.invoke('mako-files:pick-export-directory'),
   writeExportFiles: options => ipcRenderer.invoke('mako-files:write-export-files', options),
   revealInFolder: options => ipcRenderer.invoke('mako-files:reveal-in-folder', options),
+  dataDirectories: () => ipcRenderer.invoke('mako-files:data-directories'),
 }));
 
 contextBridge.exposeInMainWorld('makoDesktopMarket', Object.freeze({

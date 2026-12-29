@@ -203,6 +203,32 @@ describe('ExportStore 音轨矩阵', () => {
   });
 });
 
+describe('单次导出运动模糊', () => {
+  it.each([true, false])('覆盖 enabled=%s 只在提交成功时消费，拒绝后可重试，后续任务继承工程', async enabled => {
+    const motionBlur = { enabled, shutterAngle: 150.25, sampleCount: 5, samplePattern: 'Uniform' as const };
+    const { client, exportVideo } = makeClient({
+      exportVideo: vi.fn().mockRejectedValueOnce(new Error('输入已过期')).mockResolvedValue(makeJob()),
+      waitForTerminal: vi.fn().mockResolvedValue(makeJob({ state: 'cancelled' })),
+    });
+    const store = new ExportStore(client, makeSession());
+    store.setFormat('transparentProRes4444');
+    store.setMotionBlurOverride(motionBlur);
+    await store.startExport(false);
+    expect(store.state.motionBlurOverride).toEqual(motionBlur);
+    const accepted = store.startExport(false);
+    store.setMotionBlurOverride({ ...motionBlur, sampleCount: 3 });
+    expect(store.state.motionBlurOverride).toEqual(motionBlur);
+    await accepted;
+    expect(store.state.motionBlurOverride).toBeUndefined();
+    await store.startExport(false);
+    for (const index of [0, 1]) {
+      expect(exportVideo.mock.calls[index]![1]).toMatchObject({ format: 'transparentProRes4444', motionBlur });
+    }
+    expect(exportVideo.mock.calls[2]![1]).not.toHaveProperty('motionBlur');
+    store.dispose();
+  });
+});
+
 describe('ExportStore 提交反馈与结果未知核对', () => {
   it('点击开始导出立即进入 submitting 状态并阻止重复并发提交', async () => {
     const createGate = deferred<JobResponse>();
@@ -245,6 +271,7 @@ describe('ExportStore 提交反馈与结果未知核对', () => {
     });
     const store = new ExportStore(client, makeSession());
 
+    store.setMotionBlurOverride({ enabled: true, shutterAngle: 180, sampleCount: 8, samplePattern: 'Uniform' });
     const run = store.startExport(true);
     await Promise.resolve();
     expect(store.state.submitting?.export).toBe('reconciling');
@@ -272,6 +299,7 @@ describe('ExportStore 提交反馈与结果未知核对', () => {
     expect(waitForTerminal).toHaveBeenCalledWith('job-recovered-1', expect.any(Object));
     expect(store.state.submitting).toBeUndefined();
     expect(store.state.submitError).toBeUndefined();
+    expect(store.state.motionBlurOverride).toBeUndefined();
     expect(store.state.exportJob?.job.jobId).toBe('job-recovered-1');
     expect(store.state.exportJob?.exportReport?.framesWritten).toBe(30);
     store.dispose();

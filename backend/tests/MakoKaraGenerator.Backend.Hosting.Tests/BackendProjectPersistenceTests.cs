@@ -31,11 +31,11 @@ public sealed class BackendProjectPersistenceTests
         await fixture.EditAsync("0", "100000", "900000");
         JobResponse saving = (await fixture.Registry.StartSaveAsync("client", fixture.SessionId,
             new("1", handle, fixture.Meta()))).Response!;
-        await fixture.Storage!.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await fixture.StorageEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("committing", fixture.Registry.ReadJob("client", saving.JobId).Response!.State);
         Assert.Equal(BackendErrorCode.OperationNotCancellable, fixture.Registry.CancelJob("client", saving.JobId).Error!.Code);
         Assert.True((await fixture.EditAsync("1", "200000", "1000000")).Accepted);
-        fixture.Storage.Release.Set();
+        fixture.Storage!.Release.Set();
         JobResponse saved = await fixture.WaitAsync(saving);
         Assert.Equal("succeeded", saved.State); Assert.Equal("1", saved.SavedProjectRevision);
         Assert.Equal("2", saved.CurrentProjectRevision); Assert.True(saved.IsDirty); Assert.True(saved.Result!.HasPath);
@@ -114,6 +114,46 @@ public sealed class BackendProjectPersistenceTests
         Assert.Equal("succeeded", writable.State);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 另存失败释放候选租约且恢复会话后才发布终态(bool close)
+    {
+        using Fixture fixture = await Fixture.CreateAsync(blockSave: true);
+        const string file = "candidate.mkgproj";
+        string handle = await fixture.HandleAsync(file);
+        JobResponse job = (close
+            ? await fixture.Registry.StartCloseAsync("client", fixture.SessionId, new("0", "save", handle, Metadata: fixture.Meta()))
+            : await fixture.Registry.StartSaveAsync("client", fixture.SessionId, new("0", handle, fixture.Meta()))).Response!;
+        await fixture.StorageEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        ControlledStorage storage = fixture.Storage!;
+
+        // 用写门挡住会话恢复，等待候选租约确已释放，确定性地观察清理与发布之间的状态。
+        Assert.True(await fixture.Session.Writer.WaitAsync(TimeSpan.FromSeconds(5)));
+        try
+        {
+            storage.Fail = true;
+            storage.Release.Set();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (true)
+            {
+                try { using var lease = ProjectWriteLease.Acquire(Path.Combine(fixture.Root, file)); break; }
+                catch (ProjectWriteLeaseConflictException) { await Task.Delay(10, timeout.Token); }
+            }
+            Assert.True(close ? fixture.Session.MutationBlocked : fixture.Session.SaveOutstanding);
+            Assert.Equal("committing", fixture.Registry.ReadJob("client", job.JobId).Response!.State);
+        }
+        finally { fixture.Session.Writer.Release(); }
+
+        JobResponse failed = await fixture.WaitAsync(job);
+        Assert.Equal("failed", failed.State);
+        Assert.Equal(BackendErrorCode.ProjectLoadFailed, failed.Error!.Code);
+        Assert.True((await fixture.EditAsync("0", "100000", "900000")).Accepted);
+        var retry = await fixture.Registry.StartSaveAsync("client", fixture.SessionId, new("1", handle, fixture.Meta()));
+        Assert.True(retry.Accepted);
+        Assert.Equal("succeeded", (await fixture.WaitAsync(retry.Response!)).State);
+    }
+
     [Fact]
     public async Task 失败保存保留旧入口和旧租约关闭失败恢复写能力默认拒绝活动任务()
     {
@@ -128,8 +168,9 @@ public sealed class BackendProjectPersistenceTests
         Assert.Equal("failed", failure.State); Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(fixture.Root, "saved.mkgproj", "project.json")));
         Assert.True((await fixture.EditAsync("1", "200000", "1000000")).Accepted);
         fixture.Storage.Release.Reset();
+        fixture.StorageEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         JobResponse saving = (await fixture.Registry.StartSaveAsync("client", fixture.SessionId, new("2", Metadata: fixture.Meta()))).Response!;
-        await Task.Delay(50);
+        await fixture.StorageEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(BackendErrorCode.ActiveJobs, (await fixture.Registry.StartCloseAsync("client", fixture.SessionId,
             new("2", "discard", Metadata: fixture.Meta()))).Error!.Code);
         JobResponse closing = (await fixture.Registry.StartCloseAsync("client", fixture.SessionId,
@@ -165,8 +206,10 @@ public sealed class BackendProjectPersistenceTests
         internal string UploadRoot => _directory.FilePath("uploads");
         private string State => _directory.FilePath("profile");
         internal ProjectSessionRegistry Registry { get; private set; } = null!;
-        internal string SessionId { get; private set; } = null!;
+        internal ProjectSession Session { get; private set; } = null!;
+        internal string SessionId => Session.ProjectSessionId;
         internal ControlledStorage? Storage { get; private set; }
+        internal TaskCompletionSource StorageEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private string _host = "host-one";
         internal static async Task<Fixture> CreateAsync(bool blockSave = false)
         {
@@ -175,7 +218,7 @@ public sealed class BackendProjectPersistenceTests
             StoredAsset audio = await store.UploadAsync("client", "song.wav", "audio/wav", new MemoryStream(AudioBytes));
             StoredAsset lyrics = await store.UploadAsync("client", "song.lrc", "text/plain", new MemoryStream(Encoding.UTF8.GetBytes("[00:00.00]hello\n")));
             ProjectSessionCreateResult created = await fixture.Registry.CreateAsync("client", new("saved", audio.AssetId, lyrics.AssetId));
-            Assert.True(created.Accepted); fixture.SessionId = created.Session!.ProjectSessionId; return fixture;
+            Assert.True(created.Accepted); fixture.Session = created.Session!; return fixture;
         }
         private ResourceStore? _store;
         private void CreateRegistry(bool blockSave)
@@ -183,7 +226,7 @@ public sealed class BackendProjectPersistenceTests
             _store = new(new() { ResourceRoot = UploadRoot });
             Registry = new(_host, _store, new((_, _) => Task.FromResult<LoadedWaveform?>(Sample())));
             Registry.ConfigurePersistence(new() { StateRoot = State, AllowedProjectRoots = new Dictionary<string, string> { ["projects"] = Root } },
-                blockSave ? root => Storage = new(root) : null, (_, _) => Task.FromResult<LoadedWaveform?>(Sample()));
+                blockSave ? root => Storage = new(root, () => StorageEntered.TrySetResult()) : null, (_, _) => Task.FromResult<LoadedWaveform?>(Sample()));
         }
         internal void Restart() { _host = "host-two"; CreateRegistry(false); }
         internal RequestMetadataDto Meta() => new(Guid.NewGuid().ToString("N"), _host, DateTimeOffset.UtcNow.AddMinutes(5));
@@ -209,14 +252,13 @@ public sealed class BackendProjectPersistenceTests
         private static LoadedWaveform Sample()
         { WaveformPeakBuilder builder = new(); builder.Append(new float[24000]); return new(new(3000000, 8000, 1, "pcm", "wav"), builder.Build(8000)); }
     }
-    internal sealed class ControlledStorage(string root) : IProjectSaveStorage, IDisposable
+    internal sealed class ControlledStorage(string root, Action entered) : IProjectSaveStorage, IDisposable
     {
         internal readonly ManualResetEventSlim Release = new();
-        internal readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool Fail;
         public IReadOnlyList<ProjectIssue> WriteProject(ProjectSaveSnapshot snapshot, string directoryPath)
         {
-            Entered.TrySetResult();
+            entered();
             if (!Release.Wait(TimeSpan.FromSeconds(8))) throw new IOException("受控保存未释放。");
             if (Fail) { Fail = false; throw new IOException("注入旧入口发布前失败。"); }
             List<ProjectIssue> issues = []; ProjectStore.Save(snapshot.Project, directoryPath, issues); return issues;

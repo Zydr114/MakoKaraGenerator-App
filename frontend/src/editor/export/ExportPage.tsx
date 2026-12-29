@@ -15,15 +15,18 @@ import {
 } from '../model/export-readiness';
 import { BACKGROUND_KIND_TEXT, audioResource, backgroundResource, formatBytes } from '../model/media';
 import { RENDER_BACKEND_LABEL, availabilityOf, recordedBackendText, resolveChoice } from '../model/render-device';
+import { motionBlurText } from '../model/motion-blur';
 import { formatFrameRate } from '../model/settings';
 import { downloadName, exportFooterMode, isTerminal, jobStateText, stageText } from '../model/render-job';
 import { formatTime, frameStartUs, type FrameRate } from '../model/time';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 import { undoAction } from '../session/undo-action';
 import { toast } from '../ui/feedback';
+import { MotionBlurFields } from '../settings/MotionBlurFields';
 import { useProjectResources } from '../settings/project-resources';
 import { Button } from '../ui/Button';
 import { RadioGroup, Segmented, Switch } from '../ui/choices';
+import { CommitDraftProvider, type CommitDraft } from '../ui/commit-drafts';
 import { saveBlob } from '../ui/download';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
@@ -105,6 +108,12 @@ function ExportWork(props: WorkProps) {
     validation: validationStatus(exportState, revision),
   };
   const checks = readinessChecks(input);
+  const [motionDrafts, setMotionDrafts] = useState<Record<string, CommitDraft>>({});
+  const override = exportState.motionBlurOverride;
+  const motion = override ?? settings.motionBlur;
+  if (override?.enabled && Object.values(motionDrafts).some(draft => draft.problem)) {
+    checks.push({ id: 'motionBlur', level: 'block', title: '运动模糊', text: '请修正快门角度或采样次数。' });
+  }
   const desktop = !!window.makoDesktopFiles?.pickExportDirectory;
   const matrixError = includeAudio ? audioMatrixError(exportState, desktop) : undefined;
   if (matrixError) checks.push({ id: 'matrix', title: '多音轨', text: matrixError, level: 'block' });
@@ -139,7 +148,10 @@ function ExportWork(props: WorkProps) {
   const format = exportState.format;
   const audioSummary = !includeAudio ? '无音轨' : !exportState.audioMatrix ? '含音轨'
     : separate ? `${exportState.audioMatrix.tracks.length} 个独立视频` : `${exportState.audioMatrix.tracks.length} 条音轨`;
-  const outputSummary = [format === 'opaqueMp4' ? 'MP4 · 不透明' : 'MOV · 透明', audioSummary].join(' · ');
+  const outputSummary = [
+    format === 'opaqueMp4' ? 'MP4 · 不透明' : 'MOV · 透明', audioSummary,
+    ...(motion?.enabled || override ? [`运动模糊 ${motionBlurText(motion)}`] : []),
+  ].join(' · ');
   const summary = [
     outputSummary,
     `${settings.canvasWidth} × ${settings.canvasHeight}`,
@@ -218,6 +230,32 @@ function ExportWork(props: WorkProps) {
           {monitor && readiness}
           <div className="export-choices">
             <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} monitor={monitor} />
+            {settings.motionBlur && (
+              <Group title={monitor ? '下次导出的运动模糊' : '运动模糊'} hint={motionBlurText(motion)}>
+                <Segmented<'inherit' | 'off' | 'custom'>
+                  label="导出运动模糊" size="sm" stretch disabled={!!exportState.submitting?.export}
+                  options={[{ value: 'inherit', label: '继承工程' }, { value: 'off', label: '关闭' }, { value: 'custom', label: '自定义' }]}
+                  value={!override ? 'inherit' : override.enabled ? 'custom' : 'off'}
+                  onChange={mode => {
+                    setMotionDrafts({});
+                    store.setMotionBlurOverride(mode === 'inherit' ? undefined : { ...motion, enabled: mode === 'custom' });
+                  }}
+                />
+                {override?.enabled && (
+                  <CommitDraftProvider entries={motionDrafts} clear={() => setMotionDrafts({})}
+                    set={(key, draft) => setMotionDrafts(previous => {
+                      const next = { ...previous };
+                      if (draft) next[key] = draft;
+                      else delete next[key];
+                      return next;
+                    })}>
+                    <MotionBlurFields value={override} disabled={!!exportState.submitting?.export}
+                      onChange={value => store.setMotionBlurOverride(value)} />
+                  </CommitDraftProvider>
+                )}
+                {override && <Note>仅覆盖一次导出，任务提交成功后恢复继承工程。</Note>}
+              </Group>
+            )}
             <AudioMatrixGroup
               store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop}
               open={matrixOpen} onOpen={openMatrix} onClose={() => setMatrixOpen(false)}

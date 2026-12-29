@@ -286,39 +286,45 @@ public sealed partial class ProjectSessionRegistry
     private async Task SaveCoreAsync(ProjectSession session, ProjectSaveSnapshot snapshot, long revision, SaveTarget target,
         ProjectWriteLeaseReservation reservation, BackendJob job)
     {
-        using (reservation)
+        ProjectSaveResult saved;
+        ProjectSessionSummaryResponse? summary = null;
+        BackendErrorResponse? failure = null;
+        try
         {
-            try
+            using (reservation)
             {
                 if (!job.EnterCommitting()) throw new OperationCanceledException(job.Cancellation);
                 // Capture happened inside Writer. IO is owned by the coordinator and never holds Writer.
-                ProjectSaveResult saved = await SaveToTargetAsync(session, snapshot, target, reservation).ConfigureAwait(false);
-                ProjectSessionSummaryResponse? summary = null; BackendErrorResponse? failure = null;
-                await session.Writer.WaitAsync().ConfigureAwait(false);
-                try
+                saved = await SaveToTargetAsync(session, snapshot, target, reservation).ConfigureAwait(false);
+                if (saved.Error is not null) failure = new(BackendErrorCode.ProjectLoadFailed, "保存失败，原工程入口保持。");
+                else
                 {
-                    if (saved.Error is not null) failure = new(BackendErrorCode.ProjectLoadFailed, "保存失败，原工程入口保持。");
-                    else if (!session.Workspace.AcceptSave(snapshot, target.Path, saved.Issues, reservation))
-                        failure = new(BackendErrorCode.SessionConflict, "保存已落盘，但工作区身份已经改变。");
-                    else
+                    await session.Writer.WaitAsync().ConfigureAwait(false);
+                    try
                     {
-                        session.SavedRevision = revision;
-                        session.PublishEvent("project.saved");
-                        summary = session.BuildSummary();
+                        if (!session.Workspace.AcceptSave(snapshot, target.Path, saved.Issues, reservation))
+                            failure = new(BackendErrorCode.SessionConflict, "保存已落盘，但工作区身份已经改变。");
+                        else
+                        {
+                            session.SavedRevision = revision;
+                            session.PublishEvent("project.saved");
+                            summary = session.BuildSummary();
+                        }
                     }
+                    finally { session.Writer.Release(); }
+                    if (summary is not null) RecordRecentProject(target.Path, snapshot.Project.Name);
                 }
-                finally { session.Writer.Release(); }
-                if (summary is not null) RecordRecentProject(target.Path, snapshot.Project.Name);
-                job.Finish(summary, failure, savedRevision: summary is not null ? Revision(revision) : null,
-                    diagnostics: ToDiagnostics(saved.Issues));
-            }
-            finally
-            {
-                await session.Writer.WaitAsync().ConfigureAwait(false);
-                try { session.SaveOutstanding = false; }
-                finally { session.Writer.Release(); }
             }
         }
+        finally
+        {
+            await session.Writer.WaitAsync().ConfigureAwait(false);
+            try { session.SaveOutstanding = false; }
+            finally { session.Writer.Release(); }
+        }
+        // 终态一旦可见，客户端就能立即重试同一路径，候选租约和保存标记都必须先释放。
+        job.Finish(summary, failure, savedRevision: summary is not null ? Revision(revision) : null,
+            diagnostics: ToDiagnostics(saved.Issues));
     }
 
     public Task<BackendOperationResult<JobResponse>> StartCloseAsync(string clientId, string sessionId, CloseProjectRequest request,
@@ -362,6 +368,7 @@ public sealed partial class ProjectSessionRegistry
         BackendJob[] active, BackendJob job)
     {
         bool closed = false;
+        BackendErrorResponse? closeFailure = null;
         try
         {
             if (request.ActiveJobs == "cancelAndWait")
@@ -375,7 +382,7 @@ public sealed partial class ProjectSessionRegistry
                 session.IsClosing = true;
                 revision = session.ProjectRevision;
                 if (request.Policy == "requireClean" && session.Workspace.IsDirty)
-                { job.Finish(null, new(BackendErrorCode.DirtySession, "工程尚有未保存改动，关闭未完成。")); return; }
+                { closeFailure = new(BackendErrorCode.DirtySession, "工程尚有未保存改动，关闭未完成。"); return; }
                 InitializeSessionPersistence(session);
                 if (target is { } saveTarget)
                 {
@@ -385,13 +392,15 @@ public sealed partial class ProjectSessionRegistry
                 }
             }
             finally { session.Writer.Release(); }
+            ProjectSessionSummaryResponse summary; string? savedRevisionText;
+            BackendDiagnosticDto[]? cleanupWarnings = null;
             using (reservation)
             {
                 if (!job.EnterCommitting()) throw new OperationCanceledException(job.Cancellation);
                 if (snapshot is not null && target is { } saveTarget)
                 {
                     ProjectSaveResult saved = await SaveToTargetAsync(session, snapshot, saveTarget, reservation!).ConfigureAwait(false);
-                    if (saved.Error is not null) { job.Finish(null, new(BackendErrorCode.ProjectLoadFailed, "关闭前保存失败，会话保留。")); return; }
+                    if (saved.Error is not null) { closeFailure = new(BackendErrorCode.ProjectLoadFailed, "关闭前保存失败，会话保留。"); return; }
                     await session.Writer.WaitAsync().ConfigureAwait(false);
                     try
                     {
@@ -404,7 +413,6 @@ public sealed partial class ProjectSessionRegistry
                 }
                 await session.Saves!.StopAsync(clearRecovery: true).ConfigureAwait(false);
                 await session.DrainPinnedInputReadsAsync().ConfigureAwait(false);
-                ProjectSessionSummaryResponse summary; string? savedRevisionText;
                 await session.Writer.WaitAsync().ConfigureAwait(false);
                 try
                 {
@@ -420,12 +428,11 @@ public sealed partial class ProjectSessionRegistry
                 finally { session.Writer.Release(); }
                 await RemoveClosedSessionAsync(session).ConfigureAwait(false);
                 await NotifyProjectClosedAsync(session.OwnerClientId, session.ProjectSessionId).ConfigureAwait(false);
-                BackendDiagnosticDto[]? cleanupWarnings = null;
                 try { await ReleasePinnedInputAsync(session.PinnedInputDirectory).ConfigureAwait(false); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 { cleanupWarnings = [new("PinnedInputCleanupFailed", "Warning", "会话已关闭，固定输入清理失败，将在下一次独占profile启动时重试。", null)]; }
-                job.Finish(summary, savedRevision: savedRevisionText, diagnostics: cleanupWarnings);
             }
+            job.Finish(summary, savedRevision: savedRevisionText, diagnostics: cleanupWarnings);
         }
         finally
         {
@@ -434,6 +441,8 @@ public sealed partial class ProjectSessionRegistry
                 await session.Writer.WaitAsync().ConfigureAwait(false);
                 try { session.IsClosing = false; session.ClosePending = false; session.Saves?.Resume(); }
                 finally { session.Writer.Release(); }
+                // 先恢复写入能力，再报告关闭失败。异常和取消由 BackendJob 在本方法退出后处理。
+                if (closeFailure is not null) job.Finish(null, closeFailure);
             }
         }
     }

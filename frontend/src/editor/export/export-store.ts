@@ -16,6 +16,7 @@ import {
   type ExportVideoEncoder,
   type JobResponse,
   type JobSummary,
+  type MotionBlurSettings,
   type Revision,
   type ValidationCapabilities,
   type ValidationReport,
@@ -98,6 +99,8 @@ export interface ExportState {
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder;
   includeAudio: boolean;
+  /** 只用于下一次成功登记的导出。省略时由后端固定当前工程的快门设置。 */
+  motionBlurOverride?: MotionBlurSettings | undefined;
   /** 可选高级验证：启用后执行完整逐帧解码验证（ffprobe -count_frames），较慢。 */
   fullDecodeVerification?: boolean;
   audioMatrix?: AudioMatrix | undefined;
@@ -201,6 +204,10 @@ export class ExportStore {
 
   setIncludeAudio(includeAudio: boolean): void {
     this.patch({ includeAudio });
+  }
+
+  setMotionBlurOverride(motionBlurOverride: MotionBlurSettings | undefined): void {
+    if (!this.submitting('export')) this.patch({ motionBlurOverride });
   }
 
   setFullDecodeVerification(fullDecodeVerification: boolean): void {
@@ -386,11 +393,12 @@ export class ExportStore {
   }
 
   async startExport(includeAudio: boolean): Promise<void> {
-    const { format, quality, videoEncoder, audioMatrix, fullDecodeVerification } = this.state;
+    const { format, quality, videoEncoder, audioMatrix, fullDecodeVerification, motionBlurOverride } = this.state;
     await this.start('export', () =>
       this.client.projects.exportVideo(this.session.projectSessionId, {
         format,
         includeAudio,
+        ...(motionBlurOverride && { motionBlur: motionBlurOverride }),
         ...(includeAudio && audioMatrix ? { audioMatrix } : {}),
         ...(quality ? { quality } : {}),
         ...(format === 'opaqueMp4' && videoEncoder ? { videoEncoder } : {}),
@@ -431,6 +439,8 @@ export class ExportStore {
         return;
       }
     }
+    // 拒绝和结果仍未知时保留草稿供重试。登记成功（含核对接管）后才恢复继承。
+    if (kind === 'export' && this.state.motionBlurOverride) this.patch({ motionBlurOverride: undefined });
     this.setSubmitting(kind, undefined);
     if (this.abort.signal.aborted) return;
     this.setTrack(kind, { kind, job, cancelling: false, settled: false });

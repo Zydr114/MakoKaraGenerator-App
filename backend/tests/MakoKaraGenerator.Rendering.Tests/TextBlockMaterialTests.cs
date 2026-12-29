@@ -74,7 +74,8 @@ public sealed class TextBlockMaterialTests
     [InlineData(false, true, 10)]
     [InlineData(false, true, 200)]
     [InlineData(true, true, 64)]
-    public async Task 长行保留逐字材质绑定且完成合成后释放中间表面(bool replace, bool group, int count)
+    [InlineData(false, true, 2, 20)]
+    public async Task 长行保留逐字材质绑定且完成合成后释放中间表面(bool replace, bool group, int count, int rows = 1)
     {
         var project = ProjectWithMaterials(materialPackage: replace ? ReplacementMaterial(false) : null);
         var inkPackage = Assert.Single(project.Effects.Packages);
@@ -88,16 +89,20 @@ public sealed class TextBlockMaterialTests
         var tree = project.LyricPresentation;
         var node = tree.FindNode("credit")!;
         var block = node.TextBlock!;
-        var row = block.Rows[0] with { Spans = [block.Rows[0].Spans[0] with { Text = new string('H', count) }] };
-        project = project with { LyricPresentation = tree with
-            { Nodes = tree.Nodes.Replace(node, node with { TextBlock = block with { Rows = [row] } }) } };
+        block = block with
+        {
+            Layout = block.Layout with { GapPx = 0 },
+            Rows = [.. Enumerable.Range(0, rows).Select(i => new TextBlockRow
+                { Id = $"row{i}", Spans = [new() { Id = $"span{i}", Text = new string('H', count) }] })],
+        };
+        project = project with { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(node, node with { TextBlock = block }) } };
         var snapshot = ProjectSnapshot.FromProject(project);
         var compiled = await SourceMaterialRuntimeTests.Compile(project);
         Assert.True(compiled.Succeeded);
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
         var frame = await session.PrepareAsync(500_000, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
-        Assert.Equal(count, frame.FinalGeometry.Length);
-        Assert.Equal(count, frame.Materials.Select(binding => binding.Target).Distinct().Count());
+        Assert.Equal(count * rows, frame.FinalGeometry.Length);
+        Assert.Equal(count * rows, frame.Materials.Select(binding => binding.Target).Distinct().Count());
         Assert.Equal(group ? 1 : 0, frame.ImageEffects.Length);
         using var native = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(inkPackage));
         using var tint = group ? CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(graph)) : null;

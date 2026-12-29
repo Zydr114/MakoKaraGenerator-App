@@ -268,7 +268,7 @@ function AppearanceSettings() {
             value={seed}
             outputFormat="hex"
             className={cls('sw', 'custom', !preset && 'on')}
-            onChange={(value) => theme.set({ seed: value })}
+            identity={skin} onCommit={(value) => theme.set({ seed: value })}
           >
             <span className="swatch-dot" style={dots.get(seed)} />
             <Icon name="colorize" />

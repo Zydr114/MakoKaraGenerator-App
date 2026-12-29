@@ -6,12 +6,6 @@ import { useCommitDraftScope } from './commit-drafts';
 import { useEffect, useId, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   Button as AriaButton,
-  ColorArea,
-  ColorPicker,
-  ColorSlider,
-  ColorThumb,
-  Dialog,
-  DialogTrigger,
   FieldError,
   Input,
   Label,
@@ -20,7 +14,6 @@ import {
   Popover,
   Select as AriaSelect,
   SelectValue,
-  SliderTrack,
   Text,
   TextArea,
   TextField as AriaTextField,
@@ -28,6 +21,8 @@ import {
 import { acceptsFile } from '../model/media';
 import { formatColor, parseColor, type Rgba } from '../model/settings';
 import { Button, IconButton, type ButtonVariant } from './Button';
+import { ColorPickerPopover } from './ColorPickerPopover';
+export { ColorPickerPopover };
 import { cls, defined } from './cls';
 import { isImeKey } from './is-editing';
 import { Icon, type IconName } from './Icon';
@@ -51,7 +46,7 @@ export interface TextFieldProps extends FieldLayout {
   onChange: (value: string) => void;
   onEnter?: () => void;
   onEscape?: () => void;
-  onBlur?: () => void;
+  onBlur?: (event: React.FocusEvent) => void;
   helper?: string;
   error?: string | undefined;
   disabled?: boolean;
@@ -129,6 +124,8 @@ export interface CommitFieldProps extends FieldLayout {
   suffix?: string;
   /** 原文可无损表示为数值时，允许未聚焦的输入框通过横拖调整。 */
   scrub?: NumericScrub | undefined;
+  colorLead?: (text: string, reset: () => void) => ReactNode;
+  previewText?: string | undefined;
   /** 返回错误文案时就地显示，且不提交。只校验与权威值不同的草稿。 */
   validate?: (value: string) => string | undefined;
 }
@@ -137,7 +134,7 @@ export interface CommitFieldProps extends FieldLayout {
  * 提交式输入框（整体设计 §5.2 正文编辑）：草稿留在本地，Enter 或离开输入框时提交，Esc 撤回。
  * 权威值变化（命令成功、撤销、别处修改）时用新值覆盖草稿。
  */
-export function CommitField({ value, onCommit, validate, scrub, ...rest }: CommitFieldProps) {
+export function CommitField({ value, onCommit, validate, scrub, colorLead, previewText, ...rest }: CommitFieldProps) {
   const scope = useCommitDraftScope();
   const key = scope ? `${scope.prefix}/${rest.label}` : '';
   const held = scope?.entries[key];
@@ -169,10 +166,14 @@ export function CommitField({ value, onCommit, validate, scrub, ...rest }: Commi
     onCommit(text);
     scope?.set(key, undefined);
   };
-  const commit = () => submit(current.current);
+  const commit = (event?: React.FocusEvent) => {
+    if (colorLead && event?.relatedTarget instanceof Element && event.relatedTarget.matches('.color-picker-trigger')
+      && event.currentTarget.parentElement?.contains(event.relatedTarget)) return;
+    submit(current.current);
+  };
   const gesture = useNumericScrub(value, !rest.disabled && !held && shown === value ? scrub : undefined, submit);
   const escape = () => { current.current = value; setDraft(value); sent.current = null; scope?.set(key, undefined); };
-  return <TextField {...rest} value={shown} gesture={gesture}
+  return <TextField {...rest} value={previewText ?? shown} gesture={gesture} lead={colorLead?.(shown, escape) ?? rest.lead}
     onChange={change} onEnter={commit} onBlur={commit} onEscape={escape} error={error} />;
 }
 
@@ -226,117 +227,28 @@ export function NumberField(
   );
 }
 
-/**
- * 颜色：框内左边是项目样式的色块弹层，右边是十六进制；弹层关闭时提交一次，输入框接受 #RRGGBB 或 #RRGGBBAA。
- */
-export function ColorField(props: FieldLayout & { label: string; value: Rgba; onCommit: (color: Rgba) => void; disabled?: boolean; helper?: string }) {
-  const { value, onCommit, ...rest } = props;
-  return (
-    <CommitField
-      {...rest}
-      className={cls('color-input', rest.className)}
-      value={formatColor(value)}
-      lead={
-        <ColorPickerPopover
-          label={`选择${props.label}`}
-          value={formatColor(value)}
-          isDisabled={!!props.disabled}
-          onCommit={(text) => {
-            const parsed = parseColor(text);
-            if (parsed.ok) onCommit(parsed.value);
-          }}
-        />
-      }
-      validate={(text) => {
-        const parsed = parseColor(text);
-        return parsed.ok ? undefined : parsed.error;
-      }}
-      onCommit={(text) => {
-        const parsed = parseColor(text);
-        if (parsed.ok) onCommit(parsed.value);
-      }}
-    />
-  );
-}
-
-/** 项目配色的颜色弹层，使用 React Aria 管理颜色状态、键盘交互和视口内定位。 */
-export function ColorPickerPopover(props: {
-  label: string;
-  value: string;
-  onChange?: (value: string) => void;
-  onCommit?: (value: string) => void;
-  isDisabled?: boolean;
-  className?: string;
-  children?: ReactNode;
-  outputFormat?: 'hex' | 'hexa';
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [draft, setDraft] = useState(props.value);
-  const outputFormat = props.outputFormat ?? 'hexa';
-
-  useEffect(() => {
-    if (!isOpen) setDraft(props.value);
-  }, [isOpen, props.value]);
-
-  return (
-    <ColorPicker
-      value={draft}
-      onChange={(color) => {
-        const next = color.toString(outputFormat);
-        setDraft(next);
-        props.onChange?.(next);
-      }}
-    >
-      <DialogTrigger
-        isOpen={isOpen}
-        onOpenChange={(open) => {
-          if (open) setDraft(props.value);
-          else props.onCommit?.(draft);
-          setIsOpen(open);
-        }}
-      >
-        <AriaButton
-          aria-label={props.label}
-          className={cls('color-picker-trigger', props.className)}
-          isDisabled={!!props.isDisabled}
-          style={{ '--picker-color': props.value } as CSSProperties}
-        >
-          {props.children ?? <span className="color-picker-swatch" aria-hidden />}
-        </AriaButton>
-        <Popover className="popover color-popover" offset={6} placement="bottom start">
-          <Dialog aria-label={props.label} className="color-picker-dialog">
-            <ColorArea
-              aria-label="饱和度和亮度"
-              colorSpace="hsb"
-              xChannel="saturation"
-              yChannel="brightness"
-              className="color-picker-area"
-              style={({ state }) => ({ '--picker-hue': `${state.value.getChannelValue('hue')}deg` } as CSSProperties)}
-            >
-              <ColorThumb className="color-picker-area-thumb" />
-            </ColorArea>
-            <ColorSlider channel="hue" colorSpace="hsb" className="color-picker-slider hue">
-              <Label className="lbl">色相</Label>
-              <SliderTrack>
-                <ColorThumb className="color-picker-slider-thumb" />
-              </SliderTrack>
-            </ColorSlider>
-            <ColorSlider
-              channel="alpha"
-              colorSpace="rgb"
-              className="color-picker-slider alpha"
-              style={({ state }) => ({ '--alpha-color': state.value.toString('hex') } as CSSProperties)}
-            >
-              <Label className="lbl">不透明度</Label>
-              <SliderTrack>
-                <ColorThumb className="color-picker-slider-thumb" />
-              </SliderTrack>
-            </ColorSlider>
-          </Dialog>
-        </Popover>
-      </DialogTrigger>
-    </ColorPicker>
-  );
+/** 外部文字在打开弹窗时仍属于原草稿域，取消保留原文，确认才替换。 */
+export function ColorField(props: FieldLayout & { label: string; value: Rgba; onCommit: (color: Rgba) => void; disabled?: boolean; helper?: string;
+  onPreview?: (color: Rgba | undefined) => void }) {
+  const { value, onCommit, onPreview, ...rest } = props;
+  const [preview, setPreview] = useState<string>();
+  const base = formatColor(value);
+  const submit = (text: string) => {
+    const parsed = parseColor(text);
+    if (parsed.ok && formatColor(parsed.value) !== base) onCommit(parsed.value);
+  };
+  return <CommitField {...rest} className={cls('color-input', rest.className)} value={base} previewText={preview}
+    colorLead={(inputText, reset) => <ColorPickerPopover label={`选择${props.label}`} value={base}
+      inputText={inputText} isDisabled={!!props.disabled} onChange={text => {
+        setPreview(text);
+        const color = text && parseColor(text);
+        onPreview?.(color && color.ok ? color.value : undefined);
+      }} onCommit={text => { reset(); submit(text); }} />}
+    validate={text => {
+      const parsed = parseColor(text);
+      return parsed.ok ? undefined : parsed.error;
+    }}
+    onCommit={submit} />;
 }
 
 export interface SelectOption<T extends string> {

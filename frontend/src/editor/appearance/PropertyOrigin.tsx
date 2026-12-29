@@ -83,7 +83,8 @@ function ColorTrial({ store, styles, path, color, close }: {
 }) {
   const initial = formatColor(color);
   const [text, setText] = useState(initial);
-  const parsed = parseColor(text);
+  const [preview, setPreview] = useState<string>();
+  const parsed = parseColor(preview ?? text);
   const next = parsed.ok ? formatColor(parsed.value) : initial;
   const label = path === 'sung.fill' ? '已唱色' : '未唱色';
   const note = useTrialFrame(store, styles, path, parsed.ok ? next : '', initial);
@@ -104,9 +105,9 @@ function ColorTrial({ store, styles, path, color, close }: {
       <span><i style={{ background: initial }} />原色 {initial}</span>
       <span><i style={{ background: next }} />试调 {next}</span>
     </div>
-    <TextField label={`试调${label}色值`} labelPlacement="none" size="sm" value={text} onChange={setText}
+    <TextField label={`试调${label}色值`} labelPlacement="none" size="sm" value={preview ?? text} onChange={setText}
       {...(!parsed.ok && { error: parsed.error })}
-      lead={<ColorPickerPopover label="选择试调颜色" value={next} onChange={setText} />} />
+      lead={<ColorPickerPopover label="选择试调颜色" value={text && parseColor(text).ok ? text : initial} inputText={text} onChange={setPreview} onCommit={setText} />} />
     <div className="trial-palette" role="group" aria-label="常用色">
       {MATERIAL_COLOR_SAMPLES.map(([name, hex]) => <Button key={hex} size="sm" variant={next === hex ? 'tonal' : 'ghost'}
         aria-pressed={next === hex} onPress={() => setText(hex)}><i style={{ background: hex }} />{name}</Button>)}

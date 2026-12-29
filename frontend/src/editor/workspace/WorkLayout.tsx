@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { SidePanel, type WorkSide, placement, useSidePanels } from './SidePanel';
 import { Splitter } from './Splitter';
+import { PreviewHintSlot } from './StatusBar';
 import { useSkin } from '../theme/SkinProvider';
 import { workspaceLayout } from '../theme/layout';
 import { useWorkspaceSizes } from './useWorkspaceSizes';
@@ -23,24 +24,24 @@ import '../theme/workspace.css';
 export { useWorkSide, type WorkSide } from './SidePanel';
 
 /** 左栏或左侧窄条始终占满时间轴上方的高度，不受快捷面板开关影响，避免临界尺寸来回切换。 */
-function useQuickPanelSpace(grid: RefObject<HTMLDivElement | null>, enabled: boolean, leftDocked: boolean) {
+function useQuickPanelSpace(grid: RefObject<HTMLDivElement | null>, enabled: boolean, leftDocked: boolean, minHeight: number) {
   const [fits, setFits] = useState(true);
   useLayoutEffect(() => {
     if (!enabled) return;
     const side = grid.current?.querySelector<HTMLElement>(leftDocked ? '.work-side.left' : '.work-rail.left');
     if (!side) return;
-    const check = () => setFits(side.clientHeight >= 340);
+    const check = () => setFits(side.clientHeight >= minHeight);
     check();
     const observer = new ResizeObserver(check);
     observer.observe(side);
     return () => observer.disconnect();
-  }, [enabled, grid, leftDocked]);
+  }, [enabled, grid, leftDocked, minHeight]);
   return enabled && fits;
 }
 
 export interface WorkLayoutProps {
   page: LayoutPage;
-  /** 页面根节点的类名（workspace、orchestration、appearance、library），冒烟脚本靠它找页面。 */
+  /** 页面根节点的类名（workspace、orchestration、appearance、picture、library），冒烟脚本靠它找页面。 */
   className: string;
   /** 幕后那一块：歌词页合并中右栏时中栏即画布；编排、外观也是中栏（连成 T 形或右侧无缝拼接）。 */
   stage: 'center' | 'right';
@@ -74,11 +75,15 @@ export function WorkLayout(props: WorkLayoutProps) {
   const flexible = props.stage === 'center' && !!props.right && props.right.width === undefined && !props.right.onCollapsedChange
     && !props.right.collapsed;
   const linked = flexible && layout.quickPanel === 'linked' && !sizes.inspector && !sizes.pin;
-  const { mode, narrow, open, setOpen } = useSidePanels(page, linked);
+  const { mode, narrow, pictureHeight, open, setOpen } = useSidePanels(page, linked);
+  const short = pictureHeight !== undefined && pictureHeight <= 800;
+  const [target, setTarget] = useState<HTMLSpanElement | null>(null);
+  const hintSlot = useMemo(() => short ? { target, setTarget } : null, [short, target]);
   const left = placement('left', props.left, mode, open);
   const baseRight = placement('right', props.right, mode, open);
   const center = useRef<HTMLDivElement>(null);
-  const adjustable = baseRight === 'docked' && flexible;
+  // 画面页中等宽度只允许左侧覆盖。暂时停靠右栏，不覆盖宽屏时记住的浮窗或固定偏好。
+  const adjustable = baseRight === 'docked' && flexible && (page !== 'picture' || mode === 'docked');
   const inspector = adjustable ? sizes.inspector : undefined;
   const pin = adjustable ? sizes.pin : undefined;
   const setPin = (pin: PinPlacement) => { resize({ pin }); commit(); };
@@ -96,8 +101,11 @@ export function WorkLayout(props: WorkLayoutProps) {
   }, [pin]);
   const hasDock = props.dock !== undefined;
   const persistent = linked || sizes.showInspector !== undefined;
+  // 画面页还要容纳画布工具和预览标题。联动区让位后右栏内的分组选择器会接替它。
   const fits = useQuickPanelSpace(grid, flexible && hasDock && props.right?.quickPanel != null
-    && (persistent || (adjustable && left === 'docked' && sizes.showQuickPanel !== undefined)), left === 'docked');
+    && (page !== 'picture' || (!short && !narrow))
+    && (persistent || (adjustable && left === 'docked' && sizes.showQuickPanel !== undefined)),
+    left === 'docked', page === 'picture' ? 480 : 340);
   const canSwitch = fits && !persistent;
   const quick = canSwitch && sizes.showQuickPanel;
   const strip = fits && persistent;
@@ -109,7 +117,7 @@ export function WorkLayout(props: WorkLayoutProps) {
   const hideRight = strip && adjustable && sizes.showInspector === false;
   const right = hideRight ? 'none' : quick ? 'bottom' : inspector?.floating ? 'floating' : pin ?? baseRight;
   const hasRight = right !== 'none' && right !== 'floating' && right !== 'bottom';
-  const fullRight = hasDock && layout.dock === 'beforeRight' && right === 'docked';
+  const fullRight = hasDock && !strip && layout.dock === 'beforeRight' && right === 'docked';
   const joined = hasDock && !quick && !strip && (layout.dock ?? 'joined') === 'joined' && (props.stage === 'center' || right === 'docked')
     ? props.stage : null;
   const rightWidth = props.right?.width ?? sizes.right;
@@ -121,6 +129,11 @@ export function WorkLayout(props: WorkLayoutProps) {
   } as CSSProperties;
 
   const dock = useRef<HTMLDivElement>(null);
+  // 640px 高的画面页给时间轴画布 196px，其余留给外壳、可能换行的播控与预览。
+  // 只约束当前显示和分隔条，不把临时上限写入本机偏好。
+  const timelineMax = pictureHeight === undefined ? TIMELINE_LIMITS.max : clampTimeline(pictureHeight - (640 - 196));
+  const requested = sizes.timeline ?? (short ? 196 : undefined);
+  const timeline = requested === undefined ? undefined : Math.min(requested, timelineMax);
   const timelineHeightCache = useRef<number>(TIMELINE_LIMITS.min);
   const timelineNow = () => {
     const measured = dock.current?.querySelector('.timeline-canvas')?.clientHeight;
@@ -155,7 +168,9 @@ export function WorkLayout(props: WorkLayoutProps) {
             onReset={() => resize({ left: initialSide(page, 'left', layout) })}
           />
         )}
-        <div ref={center} className={cls('work-center', props.stage === 'center' && 'stage-zone', joined === 'center' && 'joins')}>{props.center}</div>
+        <div ref={center} className={cls('work-center', props.stage === 'center' && 'stage-zone', joined === 'center' && 'joins')}>
+          <PreviewHintSlot value={hintSlot}>{props.center}</PreviewHintSlot>
+        </div>
         {props.right && right === 'docked' && props.right.width === undefined && (
           <Splitter
             key={skin.id + page + 'right'}
@@ -199,21 +214,21 @@ export function WorkLayout(props: WorkLayoutProps) {
                 className="row"
                 orientation="horizontal"
                 label="调整时间轴高度"
-                value={sizes.timeline ?? timelineHeightCache.current}
+                value={timeline ?? Math.min(timelineHeightCache.current, timelineMax)}
                 min={TIMELINE_LIMITS.min}
-                max={TIMELINE_LIMITS.max}
+                max={timelineMax}
                 sign={-1}
-                start={() => latest.current.timeline ?? timelineNow()}
-                onChange={(px) => resize({ timeline: clampTimeline(px) })}
+                start={() => timeline ?? timelineNow()}
+                onChange={(px) => resize({ timeline: Math.min(clampTimeline(px), timelineMax) })}
                 onCommit={commit}
                 onReset={() => resize({ timeline: undefined })}
               />
             )}
-            <TimelineHeight.Provider value={sizes.timeline}>{props.dock}</TimelineHeight.Provider>
+            <TimelineHeight.Provider value={timeline}>{props.dock}</TimelineHeight.Provider>
           </div>
         )}
       </div>
-      {props.status}
+      <PreviewHintSlot value={hintSlot}>{props.status}</PreviewHintSlot>
       {props.children}
     </div>
   );

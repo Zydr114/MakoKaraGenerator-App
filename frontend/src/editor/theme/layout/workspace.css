@@ -546,6 +546,52 @@ html[data-resizing='row'] * {
   width: min(var(--right-w), 100%);
 }
 
+/* 画面页侧栏展开时，画布随可见区域缩放，避免挡住歌词和拖动手柄。 */
+.picture .work:has(> .work-side.left.overlay) .orch-canvas {
+  margin-inline-start: calc(var(--left-w) + var(--gap));
+}
+.picture .work:has(> .work-side.right.overlay) .orch-canvas {
+  margin-inline-end: calc(var(--right-w) + var(--gap));
+}
+.picture .orch-canvas .canvasbar,
+.picture .orch-canvas .preview-title {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+.picture .preview-title .pane-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 短窗把预览标题和工具并成一行。保留预览规格、重播、错误提示和重试入口。 */
+@media (max-height: 800px) {
+  .picture .orch-canvas {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+    grid-template-rows: auto minmax(0, 1fr);
+    padding: 0 8px 8px;
+  }
+  .picture .orch-canvas .canvasbar {
+    height: 40px;
+    padding-inline: 0;
+    margin-inline-end: 8px;
+  }
+  .picture .orch-canvas .preview-panel {
+    display: contents;
+  }
+  .picture .orch-canvas .preview-title {
+    margin: 0;
+    gap: 4px;
+  }
+  .picture .orch-canvas .preview-stage,
+  .picture .orch-canvas .preview-panel > :not(.preview-title),
+  .picture .orch-canvas .canvas-status {
+    grid-column: 1 / -1;
+  }
+}
+
 /* ———— 状态栏：窗口最下面一条 24px ———— */
 .status-bar {
   flex: none;
@@ -565,6 +611,15 @@ html[data-resizing='row'] * {
 }
 .status-bar .status-facts {
   flex: none;
+}
+.status-preview {
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-preview .preview-signals {
+  flex-wrap: nowrap;
 }
 
 /* ———— 没有底部区（样式库）：面板占满一行；上面可以有一整条（返回栏） ———— */

@@ -11,6 +11,7 @@ describe('工作区尺寸', () => {
     expect(parseLayout('[1,2]')).toEqual(initial);
     expect(parseLayout('{"left":"300","timeline":null}')).toEqual(initial);
     expect(parseLayout(null, 'library')).toEqual({ ...initial, right: 400 });
+    expect(parseLayout(null, 'picture')).toEqual({ ...initial, left: 280, right: 360 });
   });
 
   it('越界的值夹到范围里，小数取整', () => {
@@ -21,6 +22,15 @@ describe('工作区尺寸', () => {
 });
 
 describe('宽度断点', () => {
+  it('画面页仅在 960 以下收起右栏，包括联动皮肤', () => {
+    for (const linked of [false, true]) {
+      expect(widthMode(1280, 'picture', linked)).toBe('docked');
+      expect(widthMode(1279, 'picture', linked)).toBe('leftOverlay');
+      expect(widthMode(960, 'picture', linked)).toBe('leftOverlay');
+      expect(widthMode(959, 'picture', linked)).toBe('bothOverlay');
+    }
+  });
+
   it('≥1440 两栏常驻，1200～1439 右栏覆盖，更窄时两栏都覆盖', () => {
     expect(widthMode(1440)).toBe('docked');
     expect(widthMode(1439)).toBe('rightOverlay');

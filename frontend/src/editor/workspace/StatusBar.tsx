@@ -1,6 +1,12 @@
-import { memo } from 'react';
+import { createContext, memo, useContext } from 'react';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { useObservableShallow } from '../ui/hooks';
+
+/** 短窗可把预览说明放在状态栏中间，通知和同步状态仍保留各自的位置。 */
+export const PreviewHintSlot = createContext<{
+  target: HTMLSpanElement | null;
+  setTarget: (element: HTMLSpanElement | null) => void;
+} | null>(null);
 
 type StatusSnapshot = {
   notice: EditorState['notice'];
@@ -11,11 +17,13 @@ type StatusSnapshot = {
 };
 
 function StatusBarView(props: StatusSnapshot) {
+  const slot = useContext(PreviewHintSlot);
   return (
     <footer className="status-bar">
       <span className={`notice notice-${props.notice?.level ?? 'none'}`} title={props.notice?.message}>
         {props.notice?.message ?? '就绪'}
       </span>
+      {slot && <span className="status-preview" ref={slot.setTarget} />}
       <span className="status-facts">
         {props.syncing ? '同步中 · ' : ''}
         {props.pendingCommands > 0 ? `${props.pendingCommands} 条命令进行中 · ` : ''}修订 {props.projectRevision}

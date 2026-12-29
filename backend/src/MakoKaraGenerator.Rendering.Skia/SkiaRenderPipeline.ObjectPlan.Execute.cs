@@ -101,6 +101,7 @@ public sealed partial class SkiaRenderPipeline
         int batchSize = Math.Max(1, state.Budget.MaximumSurfaces / (2 * ColorPartOrder.Length));
         int stride = plan.TokenTargets.Length + 1;
         bool canCompact = plan.TokenTargets.Length > batchSize && InCompositionOrder(plan.Parts, stride);
+        bool needsHistory = plan.Graphs.Any(step => step.Binding.Binding.Target == plan.Target);
         int graphIndex = 0;
         foreach (var token in plan.TokenTargets)
         {
@@ -118,7 +119,7 @@ public sealed partial class SkiaRenderPipeline
                 ApplyGraph(plan.Graphs[graphIndex++]);
             if (canCompact && ++pendingMembers == batchSize)
             {
-                CompactCompletedLayers(request, state, stride);
+                CompactCompletedLayers(request, state, stride, needsHistory);
                 pendingMembers = 0;
             }
         }
@@ -143,6 +144,9 @@ public sealed partial class SkiaRenderPipeline
             }
             return;
         }
+        // 整行图已消费逐成员来源，父组只按部件读取。插在描边和填充间的视觉层始终独立。
+        if (plan.ClosedExport && !plan.TokenTargets.IsEmpty)
+            CompactCompletedLayers(request, state, stride, needsHistory: false);
         if (run.Plan.Objects[item].Visuals?.Middle is { Count: > 0 } middle)
         {
             // Order is stable. The inserted layer follows the final base stroke at this
@@ -154,7 +158,12 @@ public sealed partial class SkiaRenderPipeline
             state.Changed = true;
         }
         if (!state.Changed && !plan.ClosedExport) { DrawOriginalObject(run, main, item); return; }
-        if (plan.ClosedExport) { state.SetLayerBudget(state.Layers.Count); ExportClosedImageObject(request, state, export!); return; }
+        if (plan.ClosedExport)
+        {
+            state.SetLayerBudget(state.Layers.Count);
+            ExportClosedImageObject(request, state, export!);
+            return;
+        }
 
         using var processed = AssembleImageLayers(request, state, state.Layers, below!);
         if (state.Opacity >= 1d)
@@ -203,7 +212,7 @@ public sealed partial class SkiaRenderPipeline
             owner.Value = new(binding.Owner, "RenderMaterials", binding.TextTarget);
             // Admit the actual additional source layer before any material input is captured.
             state.SetLayerBudget(checked(state.Layers.Count + 1));
-            state.ScopeBudget?.Result();
+            state.ReserveMaterialResult();
             // 仅收紧最终材质产物的像素存储，输入捕获、着色器坐标与采样仍保持完整对象工作框语义。
             var outputBounds = TightObjectRegions
                 ? (memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources))
@@ -211,13 +220,14 @@ public sealed partial class SkiaRenderPipeline
             var executed = ExecuteObjectMaterial(request, binding, step.MaterialProgram!, step.Part, step.Sung, state, below, band, outputBounds);
             if (executed is null)
             {
+                state.ReleaseMaterialResult();
                 // 本扫字侧未绘制任何字形像素：直接复用共享空层，跳过整个作者材质图与覆盖合成。
                 state.Empty ??= state.Own(RasterSceneSurface(request, EmptySurfaceBounds(request, bounds), state.Budget, ShaderSurfaceKind.Color, resources,
                     "CaptureSceneColorPart", static (_, _, _) => { }));
                 state.Layers.Add(new(step.Order, [new(step.Member, step.Part)], state.Empty, [], null, null));
                 return;
             }
-            var result = state.Own(executed);
+            var result = state.OwnMaterialResult(executed);
             foreach (var diagnostic in result.Diagnostics)
                 run.MaterialWarnings.Add(new(binding.Owner, binding.Material.Handle, diagnostic.InputId, diagnostic.Reason));
             SetOpacity(MaterialCommonOpacity(request, step.Member));
@@ -301,24 +311,44 @@ public sealed partial class SkiaRenderPipeline
         return true;
     }
 
-    // 已执行完成员级图，后续整行、组捕获只按部件选择。严格保留跨部件图、擦除历史及扫字闭合对。
-    private void CompactCompletedLayers(RenderRequest request, ImageObjectState state, int stride)
+    // 已执行完成员级图，后续整行、组捕获只按部件选择。跨部件图仍保持独立。
+    private void CompactCompletedLayers(RenderRequest request, ImageObjectState state, int stride, bool needsHistory)
     {
         foreach (var band in state.Layers.GroupBy(layer => layer.Order / stride).ToArray())
         {
             var layers = band.OrderBy(layer => layer.Order).ToArray();
-            if (layers.Length < 2 || layers.Any(layer => layer.ClosedPayload is not null
-                || layer.History.Any(IsReplacementResult)
-                || layer.Sources.Any(source => source.Part != ColorPartOrder[band.Key]))) continue;
+            if (layers.Length < 2 || layers.Any(layer => layer.Sources.Any(source => source.Part != ColorPartOrder[band.Key]))) continue;
             var active = layers.Where(layer => !ReferenceEquals(layer.Surface, state.Empty)).ToArray();
-            if (active.Length < 2) continue;
-            var color = state.Own(AssembleImageLayers(request, state, active, null));
             var sources = layers.SelectMany(layer => layer.Sources).ToImmutableHashSet();
+            if (active.Length < 2)
+            {
+                var retained = active.Length == 0 ? layers[^1] : active[0];
+                state.Layers.RemoveAll(layer => layer.Order / stride == band.Key);
+                state.Layers.Add(retained with { Sources = sources, Order = layers[^1].Order });
+                continue;
+            }
+            ColorLayer combined;
+            if (active.Any(layer => layer.ClosedPayload is not null || layer.History.Any(IsReplacementResult)))
+            {
+                // 同目标的后续图仍须读取历史替换范围。已闭合的独立成员可以直接按源序合成前景与擦除量。
+                if (needsHistory) continue;
+                var context = CompositionContext(request, state.Bounds);
+                var inputs = active.Select(layer => CloseColorLayer(request, state, layer, context)).ToArray();
+                var payload = state.Own(_compositionProgram.ComposePayloads(inputs, state.Resources,
+                    cancellationToken: request.CancellationToken));
+                combined = ClosedColorLayer(layers[^1].Order, sources, payload, active[^1].Owner);
+                foreach (var input in inputs) state.Release(input);
+            }
+            else
+            {
+                var color = state.Own(AssembleImageLayers(request, state, active, null));
+                combined = new(layers[^1].Order, sources, color, [], null, active[^1].Owner);
+            }
             state.Layers.RemoveAll(layer => layer.Order / stride == band.Key);
-            state.Layers.Add(new(layers[^1].Order, sources, color, [], null, active[^1].Owner));
+            state.Layers.Add(combined);
             foreach (var layer in active)
             {
-                if (layer.History.IsEmpty)
+                if (layer.History.IsEmpty && layer.ClosedPayload is null)
                 {
                     state.ReleaseOriginal(layer.Surface);
                     state.Release(layer.Surface);

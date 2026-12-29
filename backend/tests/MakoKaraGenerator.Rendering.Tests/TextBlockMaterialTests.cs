@@ -68,26 +68,42 @@ public sealed class TextBlockMaterialTests
         return applied;
     }
 
-    [Fact]
-    public async Task 长行保留逐字材质绑定且完成合成后释放中间表面()
+    [Theory]
+    [InlineData(false, false, 200)]
+    [InlineData(true, false, 200)]
+    [InlineData(false, true, 10)]
+    [InlineData(false, true, 200)]
+    [InlineData(true, true, 64)]
+    public async Task 长行保留逐字材质绑定且完成合成后释放中间表面(bool replace, bool group, int count)
     {
-        var project = ProjectWithMaterials();
+        var project = ProjectWithMaterials(materialPackage: replace ? ReplacementMaterial(false) : null);
+        var inkPackage = Assert.Single(project.Effects.Packages);
+        var graph = V2GroupGraphPackageFixture.Package(true);
+        if (group)
+        {
+            var instance = V2GroupGraphPackageFixture.Instance(graph, true, amount: 1,
+                binding: new(ProjectEffectBindingKind.Node, "credit"));
+            project = project with { Effects = new([inkPackage, graph], [instance]) };
+        }
         var tree = project.LyricPresentation;
         var node = tree.FindNode("credit")!;
         var block = node.TextBlock!;
-        var row = block.Rows[0] with { Spans = [block.Rows[0].Spans[0] with { Text = new string('H', 200) }] };
+        var row = block.Rows[0] with { Spans = [block.Rows[0].Spans[0] with { Text = new string('H', count) }] };
         project = project with { LyricPresentation = tree with
             { Nodes = tree.Nodes.Replace(node, node with { TextBlock = block with { Rows = [row] } }) } };
         var snapshot = ProjectSnapshot.FromProject(project);
         var compiled = await SourceMaterialRuntimeTests.Compile(project);
         Assert.True(compiled.Succeeded);
-        var package = Assert.Single(compiled.Packages);
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
         var frame = await session.PrepareAsync(500_000, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
-        Assert.Equal(200, frame.FinalGeometry.Length);
-        Assert.Equal(200, frame.Materials.Select(binding => binding.Target).Distinct().Count());
-        using var native = CompiledPackageGraphExports.Compile(package.Definition);
-        using var resources = SourceMaterialRuntimeTests.Resources(native, package);
+        Assert.Equal(count, frame.FinalGeometry.Length);
+        Assert.Equal(count, frame.Materials.Select(binding => binding.Target).Distinct().Count());
+        Assert.Equal(group ? 1 : 0, frame.ImageEffects.Length);
+        using var native = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(inkPackage));
+        using var tint = group ? CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(graph)) : null;
+        var canvas = new GraphRect(0, 0, 640, 360);
+        using var resources = new SceneImageEffectResources(tint is null ? [] : [tint.CreateProgram(tint.Resources.GetGraph("tint"), canvas)],
+            null, [native.CreateMaterialProgram(native.Resources.GetMaterial("ink"), canvas)]);
         using var budget = new ImageSurfaceBudgetSession();
         using var pipeline = new SkiaRenderPipeline(null, null, budget, resources);
         var request = RenderRequest.At(snapshot, 500_000) with { TransparentBackground = true, PreparedFrame = frame };
@@ -257,12 +273,8 @@ public sealed class TextBlockMaterialTests
         SkiaTestReadback.AssertComposite(direct, actual, tolerance: 2);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task 透明帧的替换材质与多圈描边通过组图后仍按实际覆盖读取并擦除下层(bool readBelow)
-    {
-        var package = MixedEffectPackageFixture.Contents(pure: true,
+    private static EffectPackageContents ReplacementMaterial(bool readBelow) =>
+        MixedEffectPackageFixture.Contents(pure: true,
             fallback: new JsonObject { ["kind"] = "solid", ["color"] = "#FFFFFFFF" },
             shaderSource: readBelow
                 ? "uniform float amount; uniform shader original; uniform shader below; half4 main(float2 p) { return below.eval(p) * original.eval(p).a * half(amount); }"
@@ -281,6 +293,13 @@ public sealed class TextBlockMaterialTests
                 graph["inputs"]!.AsArray().Add(below);
                 graph["nodes"]![0]!["children"]!["below"] = "input:below";
             });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 透明帧的替换材质与多圈描边通过组图后仍按实际覆盖读取并擦除下层(bool readBelow)
+    {
+        var package = ReplacementMaterial(readBelow);
         var ink = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink",
             EffectParameterOverrides.Parse("""{"amount":0.25}"""));
         var graph = V2GroupGraphPackageFixture.Package(true);

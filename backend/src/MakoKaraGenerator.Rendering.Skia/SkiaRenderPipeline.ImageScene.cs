@@ -59,14 +59,35 @@ public sealed partial class SkiaRenderPipeline
         internal MaterialAuthorGraphCache AuthorGraphs { get; } = new(resources);
         internal ObjectBackgroundCache Backgrounds { get; } = new(resources);
         internal T Own<T>(T value) where T : IDisposable { Owned.Add(value); return value; }
-        internal void Release(IDisposable value) { if (Owned.Remove(value)) value.Dispose(); }
+        private HashSet<ImageGraphResult>? _materialResults;
+        internal void ReserveMaterialResult() => ScopeBudget?.Result();
+        internal void ReleaseMaterialResult() => ScopeBudget?.ReleaseMaterials(1);
+        internal ImageGraphResult OwnMaterialResult(ImageGraphResult result)
+        {
+            if (ScopeBudget is not null) (_materialResults ??= []).Add(result);
+            return Own(result);
+        }
+        internal void Release(IDisposable value)
+        {
+            if (!Owned.Remove(value)) return;
+            if (value is ImageGraphResult result && _materialResults?.Remove(result) == true) ReleaseMaterialResult();
+            value.Dispose();
+        }
         internal void ReleaseOriginal(SkiaGraphSurface surface)
         {
             if (ReferenceEquals(surface, Empty) || Layers.Any(layer => ReferenceEquals(layer.Surface, surface))) return;
             var captured = Owned.OfType<SceneColorPartResult>().FirstOrDefault(value => ReferenceEquals(value.Surface, surface));
             if (captured is not null) Release(captured);
         }
-        public void Dispose() { try { Backgrounds.Dispose(); AuthorGraphs.Dispose(); for (int i = Owned.Count - 1; i >= 0; i--) Owned[i].Dispose(); } finally { SetLayerBudget(0); } }
+        public void Dispose()
+        {
+            try { Backgrounds.Dispose(); AuthorGraphs.Dispose(); for (int i = Owned.Count - 1; i >= 0; i--) Owned[i].Dispose(); }
+            finally
+            {
+                if (_materialResults is not null) ScopeBudget!.ReleaseMaterials(_materialResults.Count);
+                SetLayerBudget(0);
+            }
+        }
     }
 
     internal sealed class OriginalAlphaReadbackBuffer : IDisposable

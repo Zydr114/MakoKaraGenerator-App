@@ -39,6 +39,34 @@ public sealed partial class SkiaSceneGeometry
     internal BlockLayout GetBlockLayout(ScheduledTextBlock item)
         => _blockLayouts.GetValue(item, ArrangeTextBlock);
 
+    private readonly ConditionalWeakTable<BlockRow, LineLayout> _captionLines = new();
+
+    internal BlockRow GetCaptionRow(TextLinePresentation caption)
+        => GetBlockLayout(caption.Block).Rows[caption.RowIndex];
+
+    internal LineLayout GetCaptionLayout(TextLinePresentation caption)
+        => _captionLines.GetValue(GetCaptionRow(caption), static row => LineLayout.Compose(row.ShapeRuns));
+
+    // 复用块内排版的原点、基线和共同缩放。墨迹坐标保持未缩放，父级和 Fit 只体现在世界矩阵中。
+    private SceneLineSample MeasureCaption(SceneLineSample scene, TextLinePresentation caption)
+    {
+        var layout = GetBlockLayout(caption.Block);
+        var row = layout.Rows[caption.RowIndex];
+        var ink = row.Ink;
+        ink.Offset(row.OriginX, row.BaselineY);
+        var world = scene.ParentMatrix * SceneMatrix.RotateScale(0, layout.Fit);
+        return scene with
+        {
+            Geometry = new()
+            {
+                LineId = caption.Line.Id, ElementId = scene.ElementId, ContainerId = scene.ContainerId, BindingId = scene.BindingId,
+                Placement = ScenePlacement.Default, OriginX = row.OriginX, BaselineY = row.BaselineY,
+                Pivot = world.Map(new(ink.MidX, ink.MidY)), WorldMatrix = world, Scale = layout.Fit,
+                TopLeft = new(ink.Left, ink.Top), BottomRight = new(ink.Right, ink.Bottom),
+            },
+        };
+    }
+
     private BlockLayout ArrangeTextBlock(ScheduledTextBlock item)
     {
         var block = item.Content;

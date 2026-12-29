@@ -57,7 +57,7 @@ public sealed partial class SkiaSceneGeometry
             var style = LineBaseStyle(snapshot.LyricStyle, line, sample.Branch);
             return Remember(_lineMeasures, line, MeasureKey(style, sample), () =>
             {
-                ShapedLine shaped = GetLineLayout(line, style).Shaped;
+                ShapedLine shaped = (sample.Caption is { } caption ? GetCaptionLayout(caption) : GetLineLayout(line, style)).Shaped;
                 var geometry = sample.Geometry!; SceneMatrix matrix = geometry.WorldMatrix!.Value;
                 Fx.Affine2 world = new(matrix.A, matrix.B, matrix.C, matrix.D, matrix.Tx, matrix.Ty);
                 var basis = MeasureUnits(shaped, [.. Enumerable.Range(0, shaped.DrawUnits.Length)], geometry.OriginX,
@@ -108,7 +108,7 @@ public sealed partial class SkiaSceneGeometry
     private ImmutableArray<Fx.TokenGeometrySample> MeasureLineTokens(SceneLineSample sample, LyricLine line, LyricStyle style)
     {
         List<Fx.TokenGeometrySample> result = [];
-        var layout = GetLineLayout(line, style);
+        var layout = sample.Caption is { } caption ? GetCaptionLayout(caption) : GetLineLayout(line, style);
         ShapedLine shaped = layout.Shaped;
         var lineGeometry = sample.Geometry!;
         SceneMatrix matrix = lineGeometry.WorldMatrix!.Value;

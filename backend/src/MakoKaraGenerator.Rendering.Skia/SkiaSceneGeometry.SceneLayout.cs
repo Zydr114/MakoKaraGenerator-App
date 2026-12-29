@@ -12,7 +12,7 @@ public sealed partial class SkiaSceneGeometry
     {
         var result = frame.Lines.ToArray();
         var groups = result.Select((entry, index) => (entry, index)).Where(item =>
-            item.entry.AnimationPolicy == LyricBranchAnimationPolicy.Static)
+            item.entry.Caption is null && item.entry.AnimationPolicy == LyricBranchAnimationPolicy.Static)
             .GroupBy(item => item.entry.ContainerId);
         foreach (var group in groups)
         {

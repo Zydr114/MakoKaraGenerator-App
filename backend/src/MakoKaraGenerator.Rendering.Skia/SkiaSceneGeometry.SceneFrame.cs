@@ -23,13 +23,20 @@ public sealed partial class SkiaSceneGeometry
         // 定义含全曲每行及注音；按（分支，行）一次建立在场行索引，取各行在帧中的第一个装载，
         // 不再对每个定义扫描、复制在场行（旧做法随全曲行数×在场行数增长）。
         Dictionary<(string? Branch, string? Line), SceneLineSample> present = [];
-        foreach (var line in frame.Lines) present.TryAdd((line.Branch.Id, line.Frame.Line!.Id), line);
+        HashSet<string>? projected = null;
+        foreach (var line in frame.Lines)
+        {
+            present.TryAdd((line.Branch.Id, line.Frame.Line!.Id), line);
+            if (line.Caption is { } caption) (projected ??= new(StringComparer.Ordinal)).Add(caption.Block.NodeId);
+        }
         // 在测量时一次确定可见集合，绘制、捕获和布局参考都读取这一帧，避免按播放时刻重新筛选。
         List<ScheduledTextBlock>? blocks = null;
         Dictionary<string, List<CanvasPoint>>? blockInk = null;
         HashSet<string>? leaves = null;
         foreach (var item in TextBlockSchedule.For(snapshot))
         {
+            // 已由展示行提供绘制和组几何的块不再作为静态叶节点重复加入。
+            if (projected?.Contains(item.NodeId) == true) continue;
             (leaves ??= new(StringComparer.Ordinal)).Add(item.NodeId);
             if (!layoutReference && !item.Range.IsVisible(timeUs)) continue;
             (blocks ??= []).Add(item);

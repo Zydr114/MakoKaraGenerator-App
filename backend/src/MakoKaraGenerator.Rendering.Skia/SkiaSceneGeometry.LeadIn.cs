@@ -8,6 +8,7 @@ public sealed partial class SkiaSceneGeometry
     private SceneLineSample MeasureSceneGeometry(ProjectSnapshot snapshot, SceneFrame frame, SceneLineSample scene,
         Composition composition, bool includeWorld = false)
     {
+        if (scene.Caption is { } caption) return MeasureCaption(scene, caption);
         if (scene.Frame.Line is not { } line || string.IsNullOrEmpty(line.Text)) return scene;
         var style = LineBaseStyle(snapshot.LyricStyle, line, scene.Branch);
         var layout = GetLineLayout(line, style);

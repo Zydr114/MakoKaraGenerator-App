@@ -181,10 +181,18 @@ try {
   await wait('!!' + node('.picker-swatches button[aria-label*="#02304080"]'), '取到其他页面设置的底色');
   assert.equal(reads, 2);
   await shot('palette');
+  await button('吸管');
+  await wait('!!' + node('.frame-sampler output'), '歌词页按播放头渲染成片');
+  assert.match(await read(node('.frame-sampler [role=status]') + '.innerText'), /重新渲染的成片静帧/);
+  await key('Escape', 27);
+  await wait('!' + node('.frame-sampler'), '取消静帧取色');
   await key('Escape', 27);
   await wait('!' + hex + ' && !!' + node('.performer-dialog'), '只退出取色器');
   assert.equal(await read(revision), rev + 5);
-  console.log('工程底色、跨页修订失效、同色双演唱者与嵌套取消通过');
+  await key('Escape', 27);
+  await wait('!' + node('.performer-dialog'), '退出演唱者管理');
+  await shell.closeProject(page);
+  console.log('工程底色、跨页修订失效、同色双演唱者、静帧回退与嵌套取消通过');
 } catch (error) {
   await shot('failure');
   console.error(await read("document.body.innerText.slice(-740).replaceAll('\\n',' ')"));

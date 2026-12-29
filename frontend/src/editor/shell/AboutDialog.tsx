@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { CONTRACT_VERSION } from '../../protocol';
 import { client, renderDevice } from '../connection';
-import { logoWide } from '../theme/logo/logo';
+import { useSkin } from '../theme/SkinProvider';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { toast } from '../ui/feedback';
 import { useObservable } from '../ui/hooks';
+import { usePopLive } from './PopLive';
 import { CONNECTION_TEXT, renderDeviceText } from './StatusChip';
 
 /** 主要第三方组件及其许可（静态清单，界面改版 §2.5 + 歌词重构 Phase 4 补齐）。 */
@@ -32,6 +33,8 @@ function runtimeText(): string {
  * 以及主要第三方组件的许可。仓库加入许可证、公开源代码之后再加“许可证”一行和“源代码”链接。
  */
 export function AboutDialog(props: { open: boolean; onClose: () => void }) {
+  const skin = useSkin();
+  const live = usePopLive(skin.id === 'pop' && props.open);
   const snapshot = useObservable(client.state$);
   const device = useObservable(renderDevice.state$);
   const [licenses, setLicenses] = useState(false);
@@ -58,43 +61,45 @@ export function AboutDialog(props: { open: boolean; onClose: () => void }) {
     <Dialog
       open={props.open}
       onClose={props.onClose}
-      title="关于 MakoKara Generator"
-      className="about"
-      actions={
+      title={live.stage ? 'Mako POP! LIVE' : '关于 MakoKara Generator'}
+      className={live.stage ? 'about live-show' : 'about'}
+      actions={live.actions ||
         <Button variant="tonal" onPress={props.onClose}>
           关闭
         </Button>
       }
     >
-      <img className="wordmark" src={logoWide} alt="MakoKara Generator マコカラ" />
-      <p className="ver">版本 {product}</p>
-      <p className="muted">把歌词、音频和样式做成卡拉 OK 字幕视频。</p>
-      <dl className="about-facts">
-        {facts.map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
-          </div>
-        ))}
-      </dl>
-      {licenses && (
-        <dl className="about-facts licenses" aria-label="第三方许可">
-          {THIRD_PARTY.map(([name, license]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{license}</dd>
+      {live.stage || <>
+        {live.logo}
+        <p className="ver">版本 {product}</p>
+        <p className="muted">把歌词、音频和样式做成卡拉 OK 字幕视频。</p>
+        <dl className="about-facts">
+          {facts.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
             </div>
           ))}
         </dl>
-      )}
-      <div className="about-links">
-        <Button variant="ghost" size="sm" icon="license" aria-expanded={licenses} onPress={() => setLicenses((v) => !v)}>
-          第三方许可
-        </Button>
-        <Button variant="ghost" size="sm" icon="content_copy" onPress={() => void copy()}>
-          复制版本信息
-        </Button>
-      </div>
+        {licenses && (
+          <dl className="about-facts licenses" aria-label="第三方许可">
+            {THIRD_PARTY.map(([name, license]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{license}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <div className="about-links">
+          <Button variant="ghost" size="sm" icon="license" aria-expanded={licenses} onPress={() => setLicenses((v) => !v)}>
+            第三方许可
+          </Button>
+          <Button variant="ghost" size="sm" icon="content_copy" onPress={() => void copy()}>
+            复制版本信息
+          </Button>
+        </div>
+      </>}
     </Dialog>
   );
 }

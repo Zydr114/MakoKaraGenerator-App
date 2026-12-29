@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { SidePanel, type WorkSide, placement, useSidePanels } from './SidePanel';
 import { Splitter } from './Splitter';
 import { PreviewHintSlot } from './StatusBar';
@@ -45,6 +45,8 @@ export interface WorkLayoutProps {
   /** 幕后那一块：歌词页合并中右栏时中栏即画布；编排、外观也是中栏（连成 T 形或右侧无缝拼接）。 */
   stage: 'center' | 'right';
   left: WorkSide;
+  /** 供显式的工具栏命令展开目标侧栏，不随普通选中抢占画布。 */
+  revealSideRef?: RefObject<((side: 'left' | 'right') => void) | null>;
   center: ReactNode;
   /** 可选右栏：歌词页重构后合并中右栏给动态画布，不传 right 即铺满右侧全部宽度。 */
   right?: WorkSide | undefined;
@@ -116,6 +118,13 @@ export function WorkLayout(props: WorkLayoutProps) {
   };
   const hideRight = strip && adjustable && sizes.showInspector === false;
   const right = hideRight ? 'none' : quick ? 'bottom' : inspector?.floating ? 'floating' : pin ?? baseRight;
+  useImperativeHandle(props.revealSideRef, () => side => {
+    if (side === 'right' && pin === 'rail') setPin('overlay');
+    else if (side === 'right' && inspector?.floating && inspector.folded) {
+      resize({ inspector: { ...inspector, folded: false } });
+      commit();
+    } else if ((side === 'left' ? left : right) === 'rail') setOpen(side);
+  });
   const hasRight = right !== 'none' && right !== 'floating' && right !== 'bottom';
   const fullRight = hasDock && !strip && layout.dock === 'beforeRight' && right === 'docked';
   const joined = hasDock && !quick && !strip && (layout.dock ?? 'joined') === 'joined' && (props.stage === 'center' || right === 'docked')

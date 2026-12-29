@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import type {
   LyricBranchSummary,
   OrchestrationClip,
@@ -33,7 +33,7 @@ import {
   type OrchestrationModel,
 } from '../model/orchestration';
 import { clipLabel, mergedRangeText, splitParts } from '../model/orchestration-clip-members';
-import { appliedText, leadInEditBlock, leadInsOf, lineNumberText } from '../model/orchestration-lead-ins';
+import { appliedText, leadInEditBlock, leadInOfLine, leadInsOf, lineNumberText } from '../model/orchestration-lead-ins';
 import { slotSequenceBlock } from '../model/orchestration-properties';
 import type { ApplicationIndex } from '../model/preset-applications';
 import { formatTime } from '../model/time';
@@ -49,7 +49,7 @@ import { Group, InspectorHead, Note, Row, ToolButton } from '../workspace/panel'
 import type { OrchestrationState, OrchestrationStore } from './orchestration-store';
 import { clipColors, textBlockBand } from './clip-bands';
 import { ClipMemberButtons, ClipMembersDialog, SplitClipDialog, type ClipMemberActions } from './ClipMemberViews';
-import { AddLeadInDialog, GenerateLeadInsDialog, LeadInInspector, ProgramLeadInInspector, type LeadInActions } from './LeadInViews';
+import { AddLeadInDialog, GenerateLeadInsDialog, LeadInInspector, LeadInMenu, ProgramLeadInInspector, type LeadInActions } from './LeadInViews';
 import { LineInspector, LinePosition, LinesSummary, type LineActions } from './LineInspector';
 import { NewClipDialog } from './NewClipDialog';
 import { QuickLayoutDialog } from './QuickLayoutDialog';
@@ -134,7 +134,11 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   const state = useObservable(session.state$);
   const view = useObservable(store.state$);
   const onSelectNode = picture?.onSelectNode ?? ((id: string) => store.select(id));
-  const onSelectLeadIn = picture?.onSelectLeadIn ?? ((id: string) => store.selectLeadIn(id));
+  const revealSideRef = useRef<((side: 'left' | 'right') => void) | null>(null);
+  const onSelectLeadIn = picture?.onSelectLeadIn ?? ((id: string) => {
+    store.selectLeadIn(id);
+    revealSideRef.current?.('right');
+  });
   const branches = useMemo(
     (): LyricBranchSummary[] => state.branches ?? [{ id: state.branchId, name: '歌词', role: 'primary', timingMode: 'independent', lineCount: state.lines.length }],
     [state.branches, state.branchId, state.lines.length],
@@ -280,7 +284,10 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     busy: leadInBusy,
     onAdd: (lineId) => setAddLeadIn(lineId ? { lineId } : {}),
     onGenerate: () => setGenerateOpen(true),
-    onShowStyle: picture?.onSelectLeadInStyle ?? (() => store.selectLeadInStyle()),
+    onShowStyle: picture?.onSelectLeadInStyle ?? (() => {
+      store.selectLeadInStyle();
+      revealSideRef.current?.('right');
+    }),
     onUpdate: async (leadIn, patch, done) => {
       const result = await store.updateLeadIn(view.branchId, leadIn, patch);
       if (result === 'applied') toast(done, undo());
@@ -435,11 +442,28 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     onSelect: onSelectNode,
     onFocusLine: line => store.focusLine(line.branchId, line.lineId),
     tools: (
-      <span className="tool-wrap" {...(view.model && layoutBlock ? { title: `快速布局：${layoutBlock}` } : {})}>
-        <Button size="sm" icon="wand_stars" isDisabled={!!layoutBlock || layoutBusy} onPress={() => store.openLayout()}>
-          快速布局…
-        </Button>
-      </span>
+      <>
+        {!picture && <LeadInMenu
+          actions={leadInActions}
+          branchName={branchName}
+          count={leadIns.length}
+          branchBlock={leadInBranchBlock}
+          target={focused && {
+            id: focused.id, label: lineNumberText(lines, focused.id), timed: isTimed(focused),
+            existingId: program && leadInOfLine(program, focused.id)?.id,
+          }}
+          onManage={() => {
+            store.showPanel('leadIns');
+            revealSideRef.current?.('left');
+          }}
+          onSelect={onSelectLeadIn}
+        />}
+        <span className="tool-wrap" {...(view.model && layoutBlock ? { title: `快速布局：${layoutBlock}` } : {})}>
+          <Button size="sm" icon="wand_stars" isDisabled={!!layoutBlock || layoutBusy} onPress={() => store.openLayout()}>
+            快速布局…
+          </Button>
+        </span>
+      </>
     ),
   };
 
@@ -721,7 +745,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   );
 
   return {
-    structure: tree,
+    structure: tree, revealSideRef,
     assignment: picture ? <div className="orch-left picture-assignment">{assignment}</div> : null,
     position, layout, dialogs, canvasProps, loopSpan, onDelete: deleteSelected,
     state, lines, anchor, marked, sections, view, selectedBands,

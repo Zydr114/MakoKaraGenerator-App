@@ -42,6 +42,7 @@ import { List } from '../ui/collections';
 import { CommitField, Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { Icon } from '../ui/Icon';
+import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Group, InspectorHead, Note, Row } from '../workspace/panel';
 import { LeadInStyleEditor, type ReadLyricAppearance } from './LeadInStyleEditor';
@@ -78,6 +79,47 @@ function targetOptions(lines: readonly EditorLine[], program: OrchestrationProgr
     options.unshift({ value: current.targetLineId, label: lineNumberText(lines, current.targetLineId), disabled: true });
   }
   return options;
+}
+
+/** 编排画布常驻入口。始终允许打开菜单，便于在只读工程、跟随来源里了解限制。 */
+export function LeadInMenu(props: {
+  actions: LeadInActions;
+  branchName: string;
+  count: number;
+  target: { id: string; label: string; timed: boolean; existingId?: string | undefined } | undefined;
+  branchBlock: string | undefined;
+  onManage: () => void;
+  onSelect: (id: string) => void;
+}) {
+  const { actions, target, branchBlock } = props;
+  const reason = actions.createBlock ?? (target && !target.timed ? '这一句没有时间。' : undefined);
+  const existing = target?.existingId;
+  return (
+    <MenuTrigger>
+      <Button size="sm" variant="tonal" icon="schedule" trailingIcon="arrow_drop_down">前奏提示</Button>
+      <Menu label="前奏提示" placement="bottom end">
+        <MenuItem id="generate" icon="wand_stars" disabled={actions.busy || !!actions.generationBlock}
+          description={actions.generationBlock ?? `${props.branchName} · 开头和长间奏后`} onAction={actions.onGenerate}>
+          自动生成前奏…
+        </MenuItem>
+        {existing ? (
+          <MenuItem id="view" icon="schedule" onAction={() => props.onSelect(existing)}>{`查看${target.label}的前奏`}</MenuItem>
+        ) : (
+          <MenuItem id="add" icon="add" disabled={actions.busy || !!reason} description={reason !== actions.generationBlock && reason}
+            onAction={() => actions.onAdd(target?.id)}>
+            {target ? `为${target.label}添加前奏…` : '添加前奏…'}
+          </MenuItem>
+        )}
+        <MenuSeparator />
+        <MenuItem id="manage" icon="checklist" description={`${props.branchName} · ${props.count} 条`} onAction={props.onManage}>
+          管理前奏
+        </MenuItem>
+        <MenuItem id="style" icon="tune" disabled={!!branchBlock} onAction={actions.onShowStyle}>
+          默认前奏样式
+        </MenuItem>
+      </Menu>
+    </MenuTrigger>
+  );
 }
 
 export function LeadInList(props: {

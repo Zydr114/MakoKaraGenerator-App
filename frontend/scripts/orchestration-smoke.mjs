@@ -1206,9 +1206,14 @@ try {
 
   // 默认样式入口与预设立即生效。
   const nodeIds = await page.eval(js(`return rows().map((row) => row.id);`));
-  await ui.click(page, 'button', '前奏提示 0', { scope: '.assign-panels' });
+  await ui.menu(page, '前奏提示', '为第 1 句添加前奏…');
+  await ui.waitDialog(page, '添加前奏');
+  check(await page.eval(js(`return selectText('目标句', '@dialog').includes('第 1 句');`)), '顶部前奏菜单预填所选歌词');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, '添加前奏');
+  await ui.menu(page, '前奏提示', '管理前奏');
   await page.waitFor(`!!document.querySelector('.lead-in-list') && !document.querySelector('.clip-list')`, '前奏列表展开');
-  await ui.click(page, 'button', '默认前奏样式', { scope: '.lead-in-list' });
+  await ui.menu(page, '前奏提示', '默认前奏样式');
   await page.waitFor(js(`return path() === '主歌词 / 前奏 / 默认前奏样式' && selectText('图形') === '音量柱' && fieldValue('单元数量') === '4';`), '显示默认前奏样式');
   await ui.click(page, 'button', '渐进音量柱', { scope: '.lead-in-style' });
   rev++;
@@ -1305,7 +1310,7 @@ try {
 
   // 自动生成：默认 4 秒时第 1 句起唱前不够；改成 0.4 秒后新增
   const previewDone = js(`return !!dlg() && genSummary() !== '' && !genSummary().includes('正在');`);
-  await ui.click(page, 'button', '自动生成…', { scope: '.lead-in-list' });
+  await ui.menu(page, '前奏提示', '自动生成前奏…');
   await ui.waitDialog(page, '自动生成前奏');
   await page.waitFor(previewDone, '自动生成的预演', 15_000);
   const gen1 = await page.eval(js(`return { summary: genSummary(), rows: genRows(), gap: fieldValue('间奏阈值', '@dialog'), duration: fieldValue('提示时长', '@dialog'), revision: Number(revision()) };`));
@@ -1594,6 +1599,10 @@ try {
     `翻译来源的“快速布局…”不可用，并写明原因（R7）：${r7.title}`,
   );
   check(r7.clip && r7.clipHint.includes('不能建片段'), `翻译来源的“新建片段”不可用，并写明原因：${r7.clipHint}`);
+  await ui.click(page, 'button', '前奏提示');
+  check(await page.eval(js(`const item = __ui.find('menuitem', '自动生成前奏…', false, '@menu');
+    return __ui.disabled(item) && item.textContent.includes('只支持独立计时');`)), '跟随来源保留前奏菜单，并提示禁用原因');
+  await key(page, 'Escape', 'Escape', 27);
   await snapshot(page, 'translation');
 
   // 9. 撤销：新来源消失，歌词分配回到主歌词

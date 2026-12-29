@@ -537,3 +537,20 @@
   .arrangement-lists .assign-panels .ic,
   .arrangement-lists .assign-tools .btn.tonal .ic { display: none; }
 }
+
+/* 保留两个带文字的入口；窄画布先缩短提示，再收紧按钮。 */
+.orchestration .orch-canvas { container: arrangement-canvas / inline-size; }
+@container arrangement-canvas (width < 600px) {
+  .orchestration .canvasbar { gap: 2px; padding-inline: 4px; }
+  .orchestration .canvasbar .canvas-hint { margin-left: 0; }
+  .orchestration .canvasbar .seg.sm .seg-btn,
+  .orchestration .canvasbar .btn.sm:not(.icon) { gap: 3px; padding-inline: 5px; }
+}
+@container arrangement-canvas (width < 490px) {
+  .orchestration .canvasbar .seg-btn .ic,
+  .orchestration .canvasbar .btn:not(.icon) .ic:not(.trail) { display: none; }
+}
+@container arrangement-canvas (width < 400px) {
+  .orchestration .canvasbar { height: auto; min-height: 46px; flex-wrap: wrap; padding-block: 4px; }
+  .orchestration .canvasbar .canvas-hint { display: none; }
+}

@@ -16,13 +16,13 @@ import { useOrchestrationParts, type OrchestrationPageProps } from './Orchestrat
 const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· 行轨空白处拖动框选 · 点片段轨、前奏轨选片段、前奏';
 
 /**
- * 编排页（整体设计 §5.3，W4 设计 §2.6、§10～§14，界面改版稿件 #orchestration）：左栏上面是画面结构，下面是歌词分配与片段、前奏列表；
+ * 编排页（整体设计 §5.3，W4 设计 §2.6、§10～§14，界面改版稿件 #orchestration）：左栏上面是画面结构，下面是歌词片段和前奏提示；
  * 中栏是画布（工具栏、成片预览与叠加层），右栏是前奏、片段、句子或节点的属性；底部是播放条与只读时间轴（分配来源的行、片段轨和前奏轨）。
  * 编排直接生效，撤销靠工程历史（整体设计 §11）。
  */
 export function OrchestrationPage(props: OrchestrationPageProps) {
   const { session, store, audio } = props;
-  const { structure, canvasProps, layout, dialogs, onDelete, sections, state, lines, anchor, marked, view, loopSpan, selectedBands } = useOrchestrationParts(props);
+  const { structure, revealSideRef, canvasProps, layout, dialogs, onDelete, sections, state, lines, anchor, marked, view, loopSpan, selectedBands } = useOrchestrationParts(props);
   const [loopLine, setLoopLine] = useState(false);
   // 仅在进入页面时跟随新选中的字或句，保留编排自己的多选和结构目标。
   useEffect(() => store.followCurrentLine(), [store]);
@@ -51,6 +51,7 @@ export function OrchestrationPage(props: OrchestrationPageProps) {
       page="orchestration"
       className="orchestration"
       stage="center"
+      revealSideRef={revealSideRef}
       left={{ label: '画面结构', content: structure }}
       center={
         <section className="orch-canvas stage-canvas">

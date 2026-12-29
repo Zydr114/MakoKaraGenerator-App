@@ -99,6 +99,18 @@ describe('工作区只消费布局声明', () => {
     expect(css('--right')).toBe('340px');
   });
 
+  it('编排工具栏可重复打开被收起的管理列表或样式检查器', async () => {
+    await width(1080);
+    const revealSideRef: NonNullable<WorkLayoutProps['revealSideRef']> = { current: null };
+    await render('md3', undefined, { page: 'orchestration', revealSideRef });
+    await act(async () => revealSideRef.current!('left'));
+    expect(get('.work-side.left.overlay')).toBeTruthy();
+    await act(async () => revealSideRef.current!('right'));
+    await act(async () => revealSideRef.current!('right'));
+    expect(get('.work-side.left').hidden).toBe(true);
+    expect(get('.work-side.right.overlay')).toBeTruthy();
+  });
+
   it('窄屏左右栏互斥，打开和关闭不卸载检查器', async () => {
     await width(1080);
     await render('md3');

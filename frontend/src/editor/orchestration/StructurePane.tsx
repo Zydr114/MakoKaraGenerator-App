@@ -26,6 +26,7 @@ import {
   type StructureSection,
 } from '../model/orchestration';
 import { defaultContainerBlock, SLOT_DEFAULT_NEEDS_KARAOKE } from '../model/orchestration-properties';
+import { applicationNames, type ApplicationIndex } from '../model/preset-applications';
 import { Button, IconButton } from '../ui/Button';
 import { Segmented } from '../ui/choices';
 import { List, Tree, type Key } from '../ui/collections';
@@ -123,6 +124,9 @@ export function nodeIcon(model: OrchestrationModel, node: OrchestrationNode): Ic
 
 export function StructurePane(props: {
   view: OrchestrationState;
+  /** 行高亮可以是片段的关联容器，工具栏只操作允许直接编辑的节点。 */
+  actionNodeId: string | undefined;
+  applications: ApplicationIndex | undefined;
   sections: StructureSection[];
   branches: LyricBranchSummary[];
   actions: StructureActions;
@@ -134,7 +138,7 @@ export function StructurePane(props: {
 }) {
   const { view, actions } = props;
   const model = view.model;
-  const id = view.selectedId;
+  const id = props.actionNodeId;
   const blocks = id ? actions.blocks(id) : ALL_BLOCKED;
   const reason = (own: string | undefined) => actions.block ?? own;
   const run = (key: Key) => {
@@ -187,7 +191,7 @@ export function StructurePane(props: {
         ) : !model ? (
           view.status !== 'error' && <ProgressBar label="正在读取编排结构" className="pane-progress" />
         ) : (
-          <StructureTree model={model} view={view} sections={props.sections} branches={props.branches} onSelect={props.onSelect} />
+          <StructureTree model={model} view={view} applications={props.applications} sections={props.sections} branches={props.branches} onSelect={props.onSelect} />
         )}
       </div>
       {props.assignment}
@@ -195,7 +199,14 @@ export function StructurePane(props: {
   );
 }
 
-function StructureTree(props: { model: OrchestrationModel; view: OrchestrationState; sections: StructureSection[]; branches: LyricBranchSummary[]; onSelect: (id: string) => void }) {
+function StructureTree(props: {
+  model: OrchestrationModel;
+  view: OrchestrationState;
+  applications: ApplicationIndex | undefined;
+  sections: StructureSection[];
+  branches: LyricBranchSummary[];
+  onSelect: (id: string) => void;
+}) {
   const { model, view } = props;
   const items = useMemo(() => props.sections.map((s) => ({ section: s, items: nest(s.rows) })), [props.sections]);
   // 收起的节点；选中的节点（↑↓、画布点选、换来源时）所在的分支自动展开。
@@ -222,7 +233,7 @@ function StructureTree(props: { model: OrchestrationModel; view: OrchestrationSt
   }, [selectedId]);
 
   // 选中片段、前奏或句子时，结构树高亮的是相关的节点；再点这一行回到节点本身。选择没变时 React Aria 不发事件，这里自己接。
-  const related = !!(view.selectedClipId || view.selectedLeadInId || view.lineFocus);
+  const related = !!(view.selectedClipId || view.selectedLeadInId || view.leadInStyleFocus || view.lineFocus);
   const reselect = (target: EventTarget) => {
     const el = target as HTMLElement;
     if (!related || el.closest('.caret')) return;
@@ -263,13 +274,25 @@ function StructureTree(props: { model: OrchestrationModel; view: OrchestrationSt
         expandedKeys={parents.filter((p) => !collapsed.has(p))}
         onExpandedChange={(keys) => setCollapsed(new Set(parents.filter((p) => !keys.has(p))))}
       >
-        {(item) => <NodeLabel model={model} node={item.node} />}
+        {(item) => <NodeLabel model={model} node={item.node} applications={props.applications} />}
       </Tree>
     </div>
   );
 }
 
-function NodeLabel(props: { model: OrchestrationModel; node: OrchestrationNode }) {
+function TemplateMark(props: { applications: ApplicationIndex | undefined; target: string }) {
+  const apps = props.applications?.byTarget.get(props.target);
+  const names = applicationNames(apps);
+  if (!names) return null;
+  const label = `模板：${names}`;
+  return (
+    <span className="picture-template-mark" title={label} data-disabled={apps?.every(app => !app.enabled) || undefined}>
+      <Icon name="palette" label={label} />
+    </span>
+  );
+}
+
+function NodeLabel(props: { model: OrchestrationModel; node: OrchestrationNode; applications: ApplicationIndex | undefined }) {
   const { model, node } = props;
   const isDefault = defaultFor(model, node.id).length > 0;
   const clipCount = model.programs.reduce((n, p) => n + (p.clips ?? []).filter((c) => c.containerId === node.id).length, 0);
@@ -277,6 +300,7 @@ function NodeLabel(props: { model: OrchestrationModel; node: OrchestrationNode }
     <span className="node" data-node-id={node.id}>
       <Icon name={nodeIcon(model, node)} />
       <span className="node-name">{nodeName(model, node)}</span>
+      <TemplateMark applications={props.applications} target={`node:${node.id}`} />
       {node.textBlock && (!node.textBlock.enabled ? <span className="node-badge">已隐藏</span>
         : node.textBlockRange?.warning && <span className="node-badge" title={node.textBlockRange.warning}>无时段</span>)}
       {isDefault && (
@@ -306,6 +330,15 @@ export interface ClipActions {
   onDelete: (clip: OrchestrationClip, label: string) => Promise<void>;
 }
 
+/** 画面页的主目标由工作区统一维护，编排页沿用自己的单选。 */
+export interface AssignmentSelection {
+  selectedClipIds: readonly string[];
+  onSelectClips: (ids: string[]) => void;
+  onSelectBranch: (branchId: string) => void;
+  onSelectLeadIn: (id: string) => void;
+  onClearLines: () => void;
+}
+
 /**
  * 歌词分配（稿件左栏下部）：来源、默认容器、当前布局与未单独分配的句数；选了句子时可以为它们新建片段；
  * 下面是片段或前奏列表（与时间轴的片段轨、前奏轨是同一份数据，联动选中）。
@@ -313,6 +346,8 @@ export interface ClipActions {
 export function AssignmentSection(props: {
   view: OrchestrationState;
   store: OrchestrationStore;
+  selection: AssignmentSelection | undefined;
+  applications: ApplicationIndex | undefined;
   branches: LyricBranchSummary[];
   /** 分配条来源的行。 */
   lines: readonly EditorLine[];
@@ -325,7 +360,7 @@ export function AssignmentSection(props: {
   leadInActions: LeadInActions;
   onDefaultContainer: (containerId: string) => void;
 }) {
-  const { view, store, clipActions } = props;
+  const { view, store, clipActions, selection } = props;
   const model = view.model;
   const program = model?.programByBranch.get(view.branchId);
   const branch = props.branches.find((b) => b.id === view.branchId);
@@ -337,6 +372,9 @@ export function AssignmentSection(props: {
   const primary = branch?.role === 'primary';
   const slotDefaultBlocked = !!program && options.some((n) => n.id !== program.defaultContainerId && !!defaultContainerBlock(program, n, primary));
   const panel = view.panel ?? 'clips';
+  const selectedClipIds = selection?.selectedClipIds ?? (view.selectedClipId ? [view.selectedClipId] : []);
+  const hasClips = selectedClipIds.length > 0;
+  const onClear = selection?.onClearLines ?? (() => store.clearLines());
 
   const hint = !model
     ? undefined
@@ -364,7 +402,7 @@ export function AssignmentSection(props: {
             { value: 'clips', label: program ? `片段 ${program.clips?.length ?? 0}` : '片段' },
             { value: 'leadIns', label: program ? `前奏 ${props.leadIns.length}` : '前奏' },
           ]}
-          onChange={(next) => store.showPanel(next)}
+          onChange={(next) => store.showPanel(next, !!selection)}
           className="assign-panels"
         />
       </header>
@@ -375,7 +413,7 @@ export function AssignmentSection(props: {
           size="sm"
           value={view.branchId}
           options={props.branches.map((b) => ({ value: b.id, label: b.name || b.id }))}
-          onChange={(id) => store.setBranch(id)}
+          onChange={selection?.onSelectBranch ?? (id => store.setBranch(id))}
         />
         <Select
           label="默认容器"
@@ -401,23 +439,38 @@ export function AssignmentSection(props: {
       {view.rangeWarning && <Note className="assign-hint">{view.rangeWarning}</Note>}
       {props.range && (
         <div className="assign-range">
-          <Tag tone="accent">{view.selectedClipId ? '片段范围 · ' : view.selectedLeadInId ? '前奏目标 · ' : '已选'}
+          <Tag tone="accent">{selectedClipIds.length > 1 ? `${selectedClipIds.length} 个片段 · ` : hasClips ? '片段范围 · ' : view.selectedLeadInId ? '前奏目标 · ' : '已选'}
             {props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>
-          {!view.selectedClipId && (
+          {!hasClips && (
             <Button variant="text" size="sm" isDisabled={!!clipActions.block || clipActions.busy} onPress={clipActions.onNew}>
               为这几句新建片段
             </Button>
           )}
           <span className="spacer" />
           <IconButton icon="close" size="sm"
-            label={view.selectedClipId ? '取消选中片段' : view.selectedLeadInId ? '取消选中前奏' : '取消选中的句子'}
-            onPress={() => store.clearLines()} />
+            label={hasClips ? '取消选中片段' : view.selectedLeadInId ? '取消选中前奏' : '取消选中的句子'}
+            onPress={onClear} />
         </div>
       )}
       {model && program && panel === 'clips' && (
-        <ClipList model={model} clips={props.clips} lines={props.lines} colors={props.colors} selectedId={view.selectedClipId} actions={clipActions} onSelect={(id) => store.selectClip(id)} />
+        <ClipList
+          model={model}
+          clips={props.clips}
+          lines={props.lines}
+          colors={props.colors}
+          applications={props.applications}
+          selectedIds={selectedClipIds}
+          multiple={!!selection}
+          actions={clipActions}
+          onSelect={ids => {
+            if (selection) {
+              if (ids.length) selection.onSelectClips(ids);
+              else onClear();
+            } else if (ids[0] && ids[0] !== view.selectedClipId) store.selectClip(ids[0]);
+          }}
+        />
       )}
-      {model && program && panel === 'leadIns' && <LeadInList leadIns={props.leadIns} lines={props.lines} selectedId={view.selectedLeadInId} styleFocused={!!view.leadInStyleFocus} actions={props.leadInActions} onSelect={(id) => store.selectLeadIn(id)} />}
+      {model && program && panel === 'leadIns' && <LeadInList leadIns={props.leadIns} lines={props.lines} selectedId={view.selectedLeadInId} styleFocused={!!view.leadInStyleFocus} actions={props.leadInActions} onSelect={selection?.onSelectLeadIn ?? (id => store.selectLeadIn(id))} />}
     </section>
   );
 }
@@ -428,9 +481,11 @@ function ClipList(props: {
   clips: readonly OrchestrationClip[];
   lines: readonly EditorLine[];
   colors: ReadonlyMap<string, number>;
-  selectedId: string | undefined;
+  applications: ApplicationIndex | undefined;
+  selectedIds: readonly string[];
+  multiple: boolean;
   actions: ClipActions;
-  onSelect: (id: string) => void;
+  onSelect: (ids: string[]) => void;
 }) {
   const { model, actions } = props;
   const items = props.clips.map((clip, i) => ({ id: clip.id, clip, name: clipName(clip, i + 1) }));
@@ -446,11 +501,9 @@ function ClipList(props: {
         label="片段列表"
         items={items}
         textValue={(item) => item.name}
-        selectedKeys={props.selectedId ? [props.selectedId] : []}
-        onSelectionChange={(keys) => {
-          const [key] = keys;
-          if (key !== undefined && key !== props.selectedId) props.onSelect(String(key));
-        }}
+        selectionMode={props.multiple ? 'multiple' : 'single'}
+        selectedKeys={props.selectedIds}
+        onSelectionChange={keys => props.onSelect(Array.from(keys, String))}
         emptyText="这个来源还没有片段。在时间轴上选几句，点“为这几句新建片段”，或给这几句套快速布局。"
       >
         {({ clip, name }) => {
@@ -466,6 +519,7 @@ function ClipList(props: {
                   {clip.scheduleContext && <span title="从原来的一段拆出，保持原来的槽位和显示时钟"> · 保留原调度</span>}
                 </span>
               </span>
+              <TemplateMark applications={props.applications} target={`clip:${clip.id}`} />
               <span className="faint tnum">{range ? lineRangeText(range) : '句子不在来源里'}</span>
             </span>
           );

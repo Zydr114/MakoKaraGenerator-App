@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, OrchestrationNode, OrchestrationProgram, ProjectCommandType } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
@@ -31,6 +31,7 @@ import {
 import { clipLabel, mergedRangeText, splitParts } from '../model/orchestration-clip-members';
 import { appliedText, leadInEditBlock, leadInsOf, leadInSpan, lineNumberText } from '../model/orchestration-lead-ins';
 import { slotSequenceBlock, toSeconds } from '../model/orchestration-properties';
+import type { ApplicationIndex } from '../model/preset-applications';
 import { formatTime } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
 import { Timeline, type TimelineBand, type TimelineTrack } from '../timeline/Timeline';
@@ -49,17 +50,18 @@ import type { OrchestrationState, OrchestrationStore } from './orchestration-sto
 import { clipBands, clipColors, textBlockBand } from './clip-bands';
 import { ClipMemberButtons, ClipMembersDialog, SplitClipDialog, type ClipMemberActions } from './ClipMemberViews';
 import { AddLeadInDialog, GenerateLeadInsDialog, LeadInInspector, ProgramLeadInInspector, type LeadInActions } from './LeadInViews';
-import { LineInspector, LinesSummary, type LineActions } from './LineInspector';
+import { LineInspector, LinePosition, LinesSummary, type LineActions } from './LineInspector';
 import { NewClipDialog } from './NewClipDialog';
 import { QuickLayoutDialog } from './QuickLayoutDialog';
-import { AnimationPolicyField, GeometrySection, LayoutSection, ParagraphFields, SlotAnimationSection, type PropertyActions } from './PropertySections';
+import { AnimationPolicyField, GeometrySection, LayoutSection, ParagraphFields, PlacementSection, ReferenceSection, SlotAnimationSection, type PropertyActions } from './PropertySections';
 import { StackSection } from './StackSection';
 import { TextBlockSection } from './TextBlockSection';
 import { SceneCanvas, type FocusedLine } from './SceneCanvas';
 import { MoveNodeDialog, NewNodeDialog } from './StructureDialogs';
-import { ALL_BLOCKED, AssignmentSection, nodeBlocks, StructurePane, type ClipActions, type StructureActions } from './StructurePane';
+import { ALL_BLOCKED, AssignmentSection, nodeBlocks, StructurePane, type AssignmentSelection, type ClipActions, type StructureActions } from './StructurePane';
 import { NO_PROGRAM } from './parts';
 import '../theme/orchestration.css';
+import '../theme/picture-layout.css';
 
 const LazyTextBlocksDialog = retryableLazy(() => import('../text-blocks/TextBlocksDialog').then(m => ({ default: m.TextBlocksDialog })));
 
@@ -87,12 +89,7 @@ const GENERATION_COMMANDS = ['orchestration.setLeadInGeneration', 'orchestration
 const LINE_COMMANDS = ['orchestration.setLineLocalTransform'] as const;
 const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· 行轨空白处拖动框选 · 点片段轨、前奏轨选片段、前奏';
 
-/**
- * 编排页（整体设计 §5.3，W4 设计 §2.6、§10～§14，界面改版稿件 #orchestration）：左栏上面是画面结构，下面是歌词分配与片段、前奏列表；
- * 中栏是画布（工具栏、成片预览与叠加层），右栏是前奏、片段、句子或节点的属性；底部是播放条与只读时间轴（分配来源的行、片段轨和前奏轨）。
- * 编排直接生效，撤销靠工程历史（整体设计 §11）。
- */
-export function OrchestrationPage(props: {
+export interface OrchestrationPageProps {
   session: EditorSession;
   store: OrchestrationStore;
   onOpenBlockAppearance: (id: string) => void;
@@ -100,42 +97,26 @@ export function OrchestrationPage(props: {
   onUndo: () => void;
   onRedo: () => void;
   onSave: () => void;
-}) {
-  const { session, store, audio } = props;
-  const state = useObservable(session.state$);
-  const view = useObservable(store.state$);
-  const [loopLine, setLoopLine] = useState(false);
-  const branches = useMemo(
-    (): LyricBranchSummary[] => state.branches ?? [{ id: state.branchId, name: '歌词', role: 'primary', timingMode: 'independent', lineCount: state.lines.length }],
-    [state.branches, state.branchId, state.lines.length],
-  );
-  const sections = useMemo(() => (view.model ? structureSections(view.model, branches) : []), [view.model, branches]);
-  const candidates = useMemo(() => sections.flatMap((s) => s.rows.map((r) => r.node)), [sections]);
-  const branchNameOf = useCallback((id: string) => branches.find((b) => b.id === id)?.name || undefined, [branches]);
+}
 
+export interface PictureOrchestrationOptions extends AssignmentSelection {
+  onSelectNode: (id: string) => void;
+  onSelectLeadInStyle: () => void;
+  onSelectClipLines: (clip: OrchestrationClip) => void;
+  applications: ApplicationIndex | undefined;
+}
+
+/**
+ * 编排页（整体设计 §5.3，W4 设计 §2.6、§10～§14，界面改版稿件 #orchestration）：左栏上面是画面结构，下面是歌词分配与片段、前奏列表；
+ * 中栏是画布（工具栏、成片预览与叠加层），右栏是前奏、片段、句子或节点的属性；底部是播放条与只读时间轴（分配来源的行、片段轨和前奏轨）。
+ * 编排直接生效，撤销靠工程历史（整体设计 §11）。
+ */
+export function OrchestrationPage(props: OrchestrationPageProps) {
+  const { session, store, audio } = props;
+  const { structure, canvasProps, layout, dialogs, onDelete, sections, state, lines, anchor, marked, tracks, loopSpan } = useOrchestrationParts(props);
+  const [loopLine, setLoopLine] = useState(false);
   // 仅在进入页面时跟随新选中的字或句，保留编排自己的多选和结构目标。
-  useEffect(() => store.watchTextBlockTimes(), [store]);
   useEffect(() => store.followCurrentLine(), [store]);
-  const lines = useMemo(() => state.linesByBranch[view.branchId] ?? [], [state.linesByBranch, view.branchId]);
-  const program = view.model?.programByBranch.get(view.branchId);
-  const clips = useMemo(() => clipsOf(program, lines), [program, lines]);
-  const range = useMemo(() => (view.lineIds ? lineRange(lines, view.lineIds) : undefined), [lines, view.lineIds]);
-  const marked = useMemo(() => new Set(view.lineIds ?? []), [view.lineIds]);
-  const anchor = useMemo(() => (view.lineAnchor ? { lineId: view.lineAnchor } : undefined), [view.lineAnchor]);
-  const colors = useMemo(() => (view.model && program ? clipColors(view.model, program) : new Map<string, number>()), [view.model, program]);
-  const leadIns = useMemo(() => leadInsOf(program, lines), [program, lines]);
-  const textBand = useMemo(() => view.selectedId && !view.lineFocus && !view.selectedLeadInId && !view.leadInStyleFocus && !view.selectedClipId
-    ? textBlockBand(view.model?.byId.get(view.selectedId)) : undefined,
-  [view.model, view.selectedId, view.lineFocus, view.selectedLeadInId, view.leadInStyleFocus, view.selectedClipId]);
-  const tracks = useMemo(
-    (): TimelineTrack[] => [
-      { id: 'clips', empty: '没有片段', bands: clipBands(clips, lines, colors, new Set(view.selectedClipId ? [view.selectedClipId] : [])) },
-      { id: 'leadIns', empty: '没有前奏提示', bands: leadInBands(leadIns, view.selectedLeadInId) },
-      ...(textBand ? [{ id: 'text', empty: '', bands: [textBand] }] : []),
-    ],
-    [clips, lines, colors, view.selectedClipId, leadIns, view.selectedLeadInId, textBand],
-  );
-  const loopSpan = useMemo(() => timedSpan(lines, marked), [lines, marked]);
   useEffect(() => {
     if (!audio) return;
     audio.setLoop(loopLine && loopSpan ? loopSpan : undefined);
@@ -147,6 +128,103 @@ export function OrchestrationPage(props: {
     else if (trackId === 'text') store.select(id);
     else store.selectLeadIn(id);
   }, [store]);
+  useOrchestrationKeys({ store, audio, sections, onUndo: props.onUndo, onRedo: props.onRedo, onSave: props.onSave, onDelete });
+
+  return (
+    <WorkLayout
+      page="orchestration"
+      className="orchestration"
+      stage="center"
+      left={{ label: '画面结构', content: structure }}
+      center={
+        <section className="orch-canvas stage-canvas">
+          <SceneCanvas {...canvasProps} />
+        </section>
+      }
+      right={{ label: '属性', content: layout }}
+      timeline={!!audio}
+      dock={
+        <>
+          <NoAudioBar session={session} />
+          {audio && (
+            <Timeline
+              key={state.summary.audioAssetId}
+              audio={audio}
+              lines={lines}
+              selection={anchor}
+              frameRate={session.frameRate}
+              marked={marked}
+              onSelect={clickLine}
+              onSelectLines={boxLines}
+              tracks={tracks}
+              onSelectBand={selectBand}
+              help={TIMELINE_HELP}
+              leading={
+                <Transport
+                  audio={audio}
+                  lines={lines}
+                  loopLine={loopLine}
+                  onLoopLine={setLoopLine}
+                  loopAvailable={!!loopSpan}
+                  loopLabel="循环选中"
+                  help="Shift 连选句子 · 拖动空白处框选 · 空格 播放／暂停 · ↑↓ 选节点 · Delete 删除节点"
+                />
+              }
+            />
+          )}
+        </>
+      }
+      status={<StatusBar state={state} />}
+    >
+      {dialogs}
+    </WorkLayout>
+  );
+}
+
+/** 画面页自行管理主目标、快捷键和播放，只复用编排的面板、动作与对话框。 */
+export function usePictureOrchestration(props: OrchestrationPageProps, options: PictureOrchestrationOptions) {
+  return useOrchestrationParts(props, options);
+}
+
+function useOrchestrationParts(props: OrchestrationPageProps, picture?: PictureOrchestrationOptions) {
+  const { session, store, audio } = props;
+  const state = useObservable(session.state$);
+  const view = useObservable(store.state$);
+  const onSelectNode = picture?.onSelectNode ?? ((id: string) => store.select(id));
+  const onSelectLeadIn = picture?.onSelectLeadIn ?? ((id: string) => store.selectLeadIn(id));
+  const branches = useMemo(
+    (): LyricBranchSummary[] => state.branches ?? [{ id: state.branchId, name: '歌词', role: 'primary', timingMode: 'independent', lineCount: state.lines.length }],
+    [state.branches, state.branchId, state.lines.length],
+  );
+  const sections = useMemo(() => (view.model ? structureSections(view.model, branches) : []), [view.model, branches]);
+  const candidates = useMemo(() => sections.flatMap((s) => s.rows.map((r) => r.node)), [sections]);
+  const branchNameOf = useCallback((id: string) => branches.find((b) => b.id === id)?.name || undefined, [branches]);
+
+  useEffect(() => store.watchTextBlockTimes(), [store]);
+  const lines = useMemo(() => state.linesByBranch[view.branchId] ?? [], [state.linesByBranch, view.branchId]);
+  const program = view.model?.programByBranch.get(view.branchId);
+  const clips = useMemo(() => clipsOf(program, lines), [program, lines]);
+  const clipIds = useMemo(() => new Set(picture?.selectedClipIds ?? (view.selectedClipId ? [view.selectedClipId] : [])), [picture?.selectedClipIds, view.selectedClipId]);
+  const selectedLines = useMemo(() => clipIds.size > 1
+    ? clips.flatMap(clip => clipIds.has(clip.id) ? clip.lineIds : [])
+    : view.lineIds, [clips, clipIds, view.lineIds]);
+  const range = useMemo(() => selectedLines ? lineRange(lines, selectedLines) : undefined, [lines, selectedLines]);
+  const marked = useMemo(() => new Set(selectedLines), [selectedLines]);
+  const anchor = useMemo(() => (view.lineAnchor ? { lineId: view.lineAnchor } : undefined), [view.lineAnchor]);
+  const colors = useMemo(() => (view.model && program ? clipColors(view.model, program) : new Map<string, number>()), [view.model, program]);
+  const leadIns = useMemo(() => leadInsOf(program, lines), [program, lines]);
+  const textBand = useMemo(() => view.selectedId && !view.lineFocus && !view.selectedLeadInId && !view.leadInStyleFocus && !view.selectedClipId
+    ? textBlockBand(view.model?.byId.get(view.selectedId)) : undefined,
+  [view.model, view.selectedId, view.lineFocus, view.selectedLeadInId, view.leadInStyleFocus, view.selectedClipId]);
+  const tracks = useMemo(
+    (): TimelineTrack[] => [
+      { id: 'clips', empty: '没有片段', bands: clipBands(clips, lines, colors, clipIds) },
+      { id: 'leadIns', empty: '没有前奏提示', bands: leadInBands(leadIns, view.selectedLeadInId) },
+      ...(textBand ? [{ id: 'text', empty: '', bands: [textBand] }] : []),
+    ],
+    [clips, lines, colors, clipIds, leadIns, view.selectedLeadInId, textBand],
+  );
+  const loopSpan = useMemo(() => timedSpan(lines, marked), [lines, marked]);
   const [newClipOpen, setNewClipOpen] = useState(false);
 
   // 片段编辑（G19-B）：工程只读、后端没开放、来源不支持时不可用，写明原因。
@@ -262,7 +340,7 @@ export function OrchestrationPage(props: {
     busy: leadInBusy,
     onAdd: (lineId) => setAddLeadIn(lineId ? { lineId } : {}),
     onGenerate: () => setGenerateOpen(true),
-    onShowStyle: () => store.selectLeadInStyle(),
+    onShowStyle: picture?.onSelectLeadInStyle ?? (() => store.selectLeadInStyle()),
     onUpdate: async (leadIn, patch, done) => {
       const result = await store.updateLeadIn(view.branchId, leadIn, patch);
       if (result === 'applied') toast(done, undo());
@@ -314,15 +392,17 @@ export function OrchestrationPage(props: {
     label: lineNumberText(lines, focused.id),
   };
 
+  // 画面页只允许操作主目标。片段关联的容器等仍可在树中高亮。
+  const nodeId = picture && (inspectorKind !== 'node' || clipIds.size || view.lineFocus || view.selectedLeadInId) ? undefined : view.selectedId;
+
   // Delete 键等同于工具栏的“删除”；不能删时在状态栏写明原因。
   const deleteSelected = () => {
-    const id = view.selectedId;
+    const id = nodeId;
     if (!id || structure.busy) return;
     const reason = structure.block ?? structure.blocks(id).remove;
     if (reason) session.notify({ level: 'warning', message: `不能删除：${reason}` });
     else void structure.onRemove(id);
   };
-  useOrchestrationKeys({ store, audio, sections, onUndo: props.onUndo, onRedo: props.onRedo, onSave: props.onSave, onDelete: deleteSelected });
 
   // 歌词分配：改默认容器；快速布局（画布工具栏）。
   const canSetDefault = session.supportsCommand('orchestration.setDefaultContainer') && !readOnly;
@@ -369,194 +449,162 @@ export function OrchestrationPage(props: {
     },
   };
 
-  return (
-    <WorkLayout
-      page="orchestration"
-      className="orchestration"
-      stage="center"
-      left={{
-        label: '画面结构',
-        content: (
-          <StructurePane
-            view={view}
-            sections={sections}
-            branches={branches}
-            actions={structure}
-            onSelect={(id) => store.select(id)}
-            onRetry={() => store.reload()}
-            songInfoAction={<AddTextMenu onOpen={openText && (preset => openText(undefined, preset))} />}
-            assignment={
-              <AssignmentSection
-                view={view}
-                store={store}
-                branches={branches}
-                lines={lines}
-                range={range}
-                clips={clips}
-                colors={colors}
-                leadIns={leadIns}
-                canSetDefault={canSetDefault}
-                clipActions={clipActions}
-                leadInActions={leadInActions}
-                onDefaultContainer={(id) => void changeDefault(id)}
-              />
-            }
-          />
-        ),
+  const assignment = (
+    <AssignmentSection
+      view={view}
+      store={store}
+      selection={picture}
+      applications={picture?.applications}
+      branches={branches}
+      lines={lines}
+      range={range}
+      clips={clips}
+      colors={colors}
+      leadIns={leadIns}
+      canSetDefault={canSetDefault}
+      clipActions={clipActions}
+      leadInActions={leadInActions}
+      onDefaultContainer={(id) => void changeDefault(id)}
+    />
+  );
+  const tree = (
+    <StructurePane
+      view={view}
+      actionNodeId={nodeId}
+      applications={picture?.applications}
+      sections={sections}
+      branches={branches}
+      actions={structure}
+      onSelect={onSelectNode}
+      onRetry={() => store.reload()}
+      songInfoAction={<AddTextMenu onOpen={openText && (preset => openText(undefined, preset))} />}
+      assignment={picture ? null : assignment}
+    />
+  );
+  const canvasProps: ComponentProps<typeof SceneCanvas> = {
+    session,
+    leadIn: selectedLeadIn,
+    textBlockUs: textBand && !textBand.dim ? textBand.startUs : undefined,
+    onEditBlock: openText,
+    audio,
+    view,
+    properties,
+    line: canvasLine,
+    lineActions,
+    onSelect: onSelectNode,
+    onFocusLine: line => store.focusLine(line.branchId, line.lineId),
+    tools: (
+      <span className="tool-wrap" {...(view.model && layoutBlock ? { title: `快速布局：${layoutBlock}` } : {})}>
+        <Button size="sm" icon="wand_stars" isDisabled={!!layoutBlock || layoutBusy} onPress={() => store.openLayout()}>
+          快速布局…
+        </Button>
+      </span>
+    ),
+  };
+
+  const node = nodeId && view.model?.byId.get(nodeId);
+  const position = picture && focused && view.model ? (
+    <LinePosition branchId={view.branchId} line={focused} presentation={shown} onRetry={() => store.retryPresentation()} actions={lineActions} />
+  ) : picture && node && view.model ? (
+    <PlacementSection key={node.id} model={view.model} node={node} actions={properties} />
+  ) : null;
+  const inspector = view.leadInStyleFocus && program ? (
+    <ProgramLeadInInspector
+      key={program.branchId}
+      program={program}
+      branchName={branchName}
+      block={leadInActions.styleBlock}
+      busy={leadInActions.busy}
+      readLyricAppearance={readLyricAppearance}
+      onChange={async (style) => {
+        const result = await store.setProgramLeadInStyle(program.branchId, style);
+        if (result === 'applied') toast('已修改默认前奏样式', undo());
       }}
-      center={
-        <section className="orch-canvas stage-canvas">
-          <SceneCanvas
-            session={session}
-            leadIn={selectedLeadIn}
-            textBlockUs={textBand && !textBand.dim ? textBand.startUs : undefined}
-            onEditBlock={openText}
-            audio={audio}
-            view={view}
-            properties={properties}
-            line={canvasLine}
-            lineActions={lineActions}
-            onSelect={(id) => store.select(id)}
-            onFocusLine={(line) => store.focusLine(line.branchId, line.lineId)}
-            tools={
-              <span className="tool-wrap" {...(view.model && layoutBlock ? { title: `快速布局：${layoutBlock}` } : {})}>
-                <Button size="sm" icon="wand_stars" isDisabled={!!layoutBlock || layoutBusy} onPress={() => store.openLayout()}>
-                  快速布局…
-                </Button>
-              </span>
-            }
-          />
-        </section>
+    />
+  ) : selectedLeadIn && program ? (
+    <LeadInInspector
+      key={selectedLeadIn.id}
+      program={program}
+      leadIn={selectedLeadIn}
+      lines={lines}
+      branchName={branchName}
+      actions={leadInActions}
+      readLyricAppearance={readLyricAppearance}
+    />
+  ) : clipIds.size > 1 ? null : view.selectedClipId && view.model && program && clips.some((c) => c.id === view.selectedClipId) ? (
+    <ClipInspector
+      embedded={!!picture}
+      model={view.model}
+      program={program}
+      clips={clips}
+      clipId={view.selectedClipId}
+      lines={lines}
+      branchName={branchName}
+      actions={clipActions}
+      members={memberActions}
+      canSelectLines={store.propertiesReady(view) && !view.busy}
+      lyricIds={state.branchId === view.branchId
+        ? session.navigationRange?.lineIds ?? (session.navigationCursor ? [session.navigationCursor.lineId] : undefined)
+        : undefined}
+      onSelectLines={picture?.onSelectClipLines ?? (clip => store.selectClipLines(clip))}
+      onSelectNode={onSelectNode}
+    />
+  ) : focused && view.model ? (
+    <LineInspector
+      embedded={!!picture}
+      model={view.model}
+      program={program}
+      branchId={view.branchId}
+      branchName={branchName}
+      line={focused}
+      lines={lines}
+      presentation={shown}
+      onRetry={() => store.retryPresentation()}
+      session={session}
+      actions={lineActions}
+      leadIns={
+        program && !leadInEditBlock(branch, program)
+          ? { block: leadInActions.createBlock, busy: leadInActions.busy, onAdd: (lineId) => leadInActions.onAdd(lineId), onSelect: (leadIn) => onSelectLeadIn(leadIn.id) }
+          : undefined
       }
-      right={{
-        label: '属性',
-        content: (
-          <div className="orch-insp" key={inspectorKind}>
-            {view.leadInStyleFocus && program ? (
-              <ProgramLeadInInspector
-                key={program.branchId}
-                program={program}
-                branchName={branchName}
-                block={leadInActions.styleBlock}
-                busy={leadInActions.busy}
-                readLyricAppearance={readLyricAppearance}
-                onChange={async (style) => {
-                  const result = await store.setProgramLeadInStyle(program.branchId, style);
-                  if (result === 'applied') toast('已修改默认前奏样式', undo());
-                }}
-              />
-            ) : selectedLeadIn && program ? (
-              <LeadInInspector
-                key={selectedLeadIn.id}
-                program={program}
-                leadIn={selectedLeadIn}
-                lines={lines}
-                branchName={branchName}
-                actions={leadInActions}
-                readLyricAppearance={readLyricAppearance}
-              />
-            ) : view.selectedClipId && view.model && program && clips.some((c) => c.id === view.selectedClipId) ? (
-              <ClipInspector
-                model={view.model}
-                program={program}
-                clips={clips}
-                clipId={view.selectedClipId}
-                lines={lines}
-                branchName={branchName}
-                actions={clipActions}
-                members={memberActions}
-                canSelectLines={store.propertiesReady(view) && !view.busy}
-                lyricIds={state.branchId === view.branchId
-                  ? session.navigationRange?.lineIds ?? (session.navigationCursor ? [session.navigationCursor.lineId] : undefined)
-                  : undefined}
-                onSelectLines={clip => store.selectClipLines(clip)}
-                onSelectNode={(id) => store.select(id)}
-              />
-            ) : focused && view.model ? (
-              <LineInspector
-                model={view.model}
-                program={program}
-                branchId={view.branchId}
-                branchName={branchName}
-                line={focused}
-                lines={lines}
-                presentation={shown}
-                onRetry={() => store.retryPresentation()}
-                session={session}
-                actions={lineActions}
-                leadIns={
-                  program && !leadInEditBlock(branch, program)
-                    ? { block: leadInActions.createBlock, busy: leadInActions.busy, onAdd: (lineId) => leadInActions.onAdd(lineId), onSelect: (leadIn) => store.selectLeadIn(leadIn.id) }
-                    : undefined
-                }
-                onSeek={(us) => audio?.seek(us)}
-              />
-            ) : view.lineFocus && range && range.count > 1 && view.model ? (
-              <LinesSummary
-                branchName={branchName}
-                range={range}
-                actions={lineActions}
-                layout={{ block: layoutBlock, busy: layoutBusy, onOpen: () => store.openLayout() }}
-                clip={{ block: clipActions.block, busy: clipActions.busy, onNew: clipActions.onNew }}
-              />
-            ) : (
-              <NodeInspector
-                view={view}
-                branches={branches}
-                actions={structure}
-                properties={properties}
-                onEditBlock={openText}
-                onOpenBlockAppearance={props.onOpenBlockAppearance}
-                onAddText={openText && (parentId => openText(undefined, 'blank', parentId))}
-                canvasSize={state.settings ? { width: state.settings.canvasWidth, height: state.settings.canvasHeight } : undefined}
-                onMoveHere={async (id, parentId) => {
-                  if (!store.propertiesReady(view) || structure.block || structure.busy) return;
-                  if (await store.moveNode(id, parentId) === 'applied') toast(`已把“${label(id)}”移到“${label(parentId)}”`, undo());
-                }}
-                onReorderChildren={async (parentId, orderedIds) => {
-                  if (structure.block || structure.busy) return;
-                  if (await store.reorderChildren(parentId, orderedIds, view) === 'applied') toast('已调整组内顺序', undo());
-                }}
-                onSelect={(id) => store.select(id)}
-              />
-            )}
-          </div>
-        ),
+      onSeek={(us) => audio?.seek(us)}
+    />
+  ) : view.lineFocus && range && range.count > 1 && view.model ? (
+    <LinesSummary
+      embedded={!!picture}
+      branchName={branchName}
+      range={range}
+      actions={lineActions}
+      layout={{ block: layoutBlock, busy: layoutBusy, onOpen: () => store.openLayout() }}
+      clip={{ block: clipActions.block, busy: clipActions.busy, onNew: clipActions.onNew }}
+    />
+  ) : picture && !nodeId ? null : (
+    <NodeInspector
+      embedded={!!picture}
+      view={view}
+      branches={branches}
+      actions={structure}
+      properties={properties}
+      onEditBlock={openText}
+      onOpenBlockAppearance={props.onOpenBlockAppearance}
+      onAddText={openText && (parentId => openText(undefined, 'blank', parentId))}
+      canvasSize={state.settings ? { width: state.settings.canvasWidth, height: state.settings.canvasHeight } : undefined}
+      onMoveHere={async (id, parentId) => {
+        if (!store.propertiesReady(view) || structure.block || structure.busy) return;
+        if (await store.moveNode(id, parentId) === 'applied') toast(`已把“${label(id)}”移到“${label(parentId)}”`, undo());
       }}
-      timeline={!!audio}
-      dock={
-        <>
-          <NoAudioBar session={session} />
-          {audio && (
-            <Timeline
-              key={state.summary.audioAssetId}
-              audio={audio}
-              lines={lines}
-              selection={anchor}
-              frameRate={session.frameRate}
-              marked={marked}
-              onSelect={clickLine}
-              onSelectLines={boxLines}
-              tracks={tracks}
-              onSelectBand={selectBand}
-              help={TIMELINE_HELP}
-              leading={
-                <Transport
-                  audio={audio}
-                  lines={lines}
-                  loopLine={loopLine}
-                  onLoopLine={setLoopLine}
-                  loopAvailable={!!loopSpan}
-                  loopLabel="循环选中"
-                  help="Shift 连选句子 · 拖动空白处框选 · 空格 播放／暂停 · ↑↓ 选节点 · Delete 删除节点"
-                />
-              }
-            />
-          )}
-        </>
-      }
-      status={<StatusBar state={state} />}
-    >
+      onReorderChildren={async (parentId, orderedIds) => {
+        if (structure.block || structure.busy) return;
+        if (await store.reorderChildren(parentId, orderedIds, view) === 'applied') toast('已调整组内顺序', undo());
+      }}
+      onSelect={onSelectNode}
+    />
+  );
+  const layout = !picture || inspectorKind === 'leadIn' || inspectorKind === 'leadInStyle'
+    ? <div className="orch-insp" key={inspectorKind}>{inspector}</div>
+    : inspector;
+  const dialogs = (
+    <>
       {textEditor?.source.model && (
         <LazyDialogBoundary label="歌曲信息与字幕" onClose={() => setTextEditor(undefined)} onRetry={LazyTextBlocksDialog.reload}>
           <LazyTextBlocksDialog.Component
@@ -726,14 +774,22 @@ export function OrchestrationPage(props: {
         }}
         onClose={() => setMoveId(undefined)}
       />
-    </WorkLayout>
+    </>
   );
+
+  return {
+    structure: tree,
+    assignment: picture ? <div className="orch-left picture-assignment">{assignment}</div> : null,
+    position, layout, dialogs, canvasProps, tracks, loopSpan, onDelete: deleteSelected,
+    state, lines, anchor, marked, sections,
+  };
 }
 
 // ── 属性 ──
 
 /** 节点的属性（W4 设计 §12、§13、§14.6）：名称、位置与变换、参考框、内部布局与槽位、调度与动画、来源。 */
 function NodeInspector(props: {
+  embedded: boolean;
   view: OrchestrationState;
   branches: LyricBranchSummary[];
   actions: StructureActions;
@@ -773,7 +829,7 @@ function NodeInspector(props: {
 
   return (
     <div className="insp">
-      <InspectorHead crumbs={path.slice(0, -1)} title={path.at(-1) ?? nodeName(model, node)} kind={layout && !slot ? `容器 · ${roleText(model, node)}` : roleText(model, node)} id={node.id} />
+      {!props.embedded && <InspectorHead crumbs={path.slice(0, -1)} title={path.at(-1) ?? nodeName(model, node)} kind={layout && !slot ? `容器 · ${roleText(model, node)}` : roleText(model, node)} id={node.id} />}
       <Group title="节点">
         <CommitField
           key={node.id}
@@ -802,7 +858,9 @@ function NodeInspector(props: {
           onMoveHere={id => props.onMoveHere(id, node.id)}
           onReorderChildren={ids => props.onReorderChildren(node.id, ids)} />
       )}
-      <GeometrySection key={`geometry-${node.id}`} model={model} node={node} actions={properties} />
+      {props.embedded
+        ? <ReferenceSection key={`reference-${node.id}`} model={model} node={node} actions={properties} />
+        : <GeometrySection key={`geometry-${node.id}`} model={model} node={node} actions={properties} />}
       {properties.supportsStack && isPlainGroup(model, node) && !isProgramRoot(model, node.id) && (
         <StackSection key={`stack-${node.id}`} node={node} actions={properties} />
       )}
@@ -870,6 +928,7 @@ function SlotList(props: { model: OrchestrationModel; container: OrchestrationNo
 
 /** 片段的属性（W4 设计 §10.5、§11.3～§11.5、§15.2）：名称、句子、时间、目标容器、调度上下文；改名、调整句子、拆分、合并、改目标容器、删除。 */
 function ClipInspector(props: {
+  embedded: boolean;
   model: OrchestrationModel;
   program: OrchestrationProgram;
   clips: readonly OrchestrationClip[];
@@ -914,7 +973,7 @@ function ClipInspector(props: {
 
   return (
     <div className="insp clip-inspector">
-      <InspectorHead crumbs={[props.branchName, '片段']} title={name} kind="片段" id={clip.id} />
+      {!props.embedded && <InspectorHead crumbs={[props.branchName, '片段']} title={name} kind="片段" id={clip.id} />}
       <Group title="片段">
         <CommitField
           key={clip.id}
@@ -936,7 +995,7 @@ function ClipInspector(props: {
         </dl>
         {range && !missing && (
           <Button size="sm" variant={selection ? 'tonal' : 'outlined'} isDisabled={!props.canSelectLines} onPress={() => props.onSelectLines(clip)}>
-            {range.count > 1 ? `在歌词和外观选中这 ${range.count} 句` : '在歌词和外观选中这句'}
+            {props.embedded ? '选中片段内歌词' : range.count > 1 ? `在歌词和外观选中这 ${range.count} 句` : '在歌词和外观选中这句'}
           </Button>
         )}
         <ClipMemberButtons model={model} program={props.program} lines={lines} clip={clip} label={name} actions={props.members} />
@@ -946,7 +1005,7 @@ function ClipInspector(props: {
         extra={
           container && (
             <Button variant="text" size="sm" onPress={() => props.onSelectNode(container.id)}>
-              在结构树里查看
+              {props.embedded ? '选中容器' : '在结构树里查看'}
             </Button>
           )
         }

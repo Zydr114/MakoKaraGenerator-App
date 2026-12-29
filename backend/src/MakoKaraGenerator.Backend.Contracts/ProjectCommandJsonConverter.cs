@@ -551,7 +551,8 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
         if (value is CreateOrchestrationNodeCommandDto or CopyOrchestrationSubtreeCommandDto)
         { NodeCreationCommandJson.Write(writer, value, options); return; }
         if (value is SetOrchestrationNodeGeometryCommandDto or SetOrchestrationLayoutSettingsCommandDto
-            or SetOrchestrationSlotAnimationCommandDto or SetOrchestrationProgramAnimationPolicyCommandDto or SetOrchestrationParagraphsCommandDto)
+            or SetOrchestrationSlotAnimationCommandDto or SetOrchestrationProgramAnimationPolicyCommandDto or SetOrchestrationParagraphsCommandDto
+            or SetTextBlocksCommandDto or SetStackCommandDto)
         { OrchestrationPropertiesCommandJson.Write(writer, value, options); return; }
         if (value is SetLineLocalTransformCommandDto local)
         { LineLocalTransformCommandJson.Write(writer, local); return; }

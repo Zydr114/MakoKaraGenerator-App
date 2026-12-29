@@ -8,6 +8,8 @@ export interface GpuPreviewViewState {
   transport?: PreviewStreamTransport;
   frameRevision?: Revision;
   frameTimeUs?: number;
+  /** 与 frameTimeUs 一起记录，避免寻址后用上一代次的画面估计时钟偏差。 */
+  frameTimelineResetId?: string | undefined;
   error?: string;
   diagnostics?: GpuDiagnosticsSummary;
 }
@@ -157,11 +159,11 @@ export class GpuPreviewController {
       if(event.type==='drawn'&&this.attached&&current&&event.streamId===current.streamId&&event.producerEpoch===current.producerEpoch&&event.inputGeneration===current.inputGeneration&&event.timelineResetId===this.want?.playback.timelineResetId&&event.timeUs!==undefined){
         const prev=this.state$.get();
         const isPlaying=this.want?.playback.mode==='playing';
-        const sameMeta=prev.status==='ready'&&prev.api===current.api&&prev.transport===current.transport&&prev.frameRevision===current.source.sourceRevision&&event.diagnostics===undefined;
+        const sameMeta=prev.status==='ready'&&prev.api===current.api&&prev.transport===current.transport&&prev.frameRevision===current.source.sourceRevision&&prev.frameTimelineResetId===event.timelineResetId&&event.diagnostics===undefined;
         const nowMs=performance.now();
         if(!isPlaying||!sameMeta||nowMs-this.lastPlayingStateUpdateMs>=80){
           this.lastPlayingStateUpdateMs=nowMs;
-          this.state$.set({status:'ready',api:current.api,transport:current.transport,frameRevision:current.source.sourceRevision as Revision,frameTimeUs:event.timeUs,...(event.diagnostics?{diagnostics:event.diagnostics}:{})});
+          this.state$.set({status:'ready',api:current.api,transport:current.transport,frameRevision:current.source.sourceRevision as Revision,frameTimeUs:event.timeUs,frameTimelineResetId:event.timelineResetId,...(event.diagnostics?{diagnostics:event.diagnostics}:{})});
         }
       }
     });
@@ -335,7 +337,7 @@ export class GpuPreviewController {
                 }else if(this.earlyDrawn&&this.earlyDrawn.streamId===nextStream.streamId&&this.earlyDrawn.producerEpoch===nextStream.producerEpoch&&this.earlyDrawn.inputGeneration===nextStream.inputGeneration&&this.earlyDrawn.timelineResetId===this.want?.playback.timelineResetId){
                   const early=this.earlyDrawn;
                   this.earlyDrawn=undefined;
-                  this.state$.set({status:'ready',api:nextStream.api,transport:nextStream.transport,frameRevision:nextStream.source.sourceRevision as Revision,frameTimeUs:early.timeUs,...(early.diagnostics?{diagnostics:early.diagnostics}:{})});
+                  this.state$.set({status:'ready',api:nextStream.api,transport:nextStream.transport,frameRevision:nextStream.source.sourceRevision as Revision,frameTimeUs:early.timeUs,frameTimelineResetId:early.timelineResetId,...(early.diagnostics?{diagnostics:early.diagnostics}:{})});
                 }
               }
             }

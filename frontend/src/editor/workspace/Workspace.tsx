@@ -9,7 +9,6 @@ import { DictionaryManagerDialog } from '../lyrics/DictionaryManagerDialog';
 import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
 import { useLineSplit, type LineSplit } from '../lyrics/useLineSplit';
 import { useLineActions } from '../lyrics/line-actions';
-import type { TemplateLibraryStore } from '../library/template-library-store';
 import { firstIncompleteTarget, RepairBar, type RepairTask } from '../export/RepairBar';
 import type { TimingSpot } from '../model/export-readiness';
 import { PausedCue } from '../lyrics/PausedCue';
@@ -123,7 +122,6 @@ export function Workspace(props: {
   repair?: RepairTask | undefined;
   onStartRepair?: ((initial: TimingSpot) => void) | undefined;
   estimateReview?: ReactNode;
-  library: TemplateLibraryStore;
   session: EditorSession;
   audio: AudioController | null;
   appearance: AppearanceStore | null;
@@ -1216,6 +1214,7 @@ export function Workspace(props: {
       audio ? (
         <Transport
           audio={audio}
+          lines={state.lines}
           loopLine={loopLine}
           onLoopLine={setLoopLine}
           loopAvailable={loopAvailable}
@@ -1223,7 +1222,7 @@ export function Workspace(props: {
           keymapOverrides={prefs.keymapOverrides}
         />
       ) : null,
-    [audio, loopLine, loopAvailable, mode, prefs.keymapOverrides],
+    [audio, state.lines, loopLine, loopAvailable, mode, prefs.keymapOverrides],
   );
   const supportsShiftLine = session.supportsCommand('lyrics.shiftLine');
   const supportsRubySegmentTimes = session.supportsCommand('lyrics.setRubySegmentTimes');
@@ -1274,7 +1273,6 @@ export function Workspace(props: {
             requestSwitch={requestSwitch}
             performerMarkers={performerMarkers}
             openPerformers={setPerformerEntry}
-            library={props.library}
             session={session}
             state={paneDocState}
             selectedLineId={recoveringId ?? openId ?? state.selection?.lineId}

@@ -1,0 +1,62 @@
+.param-fields[data-rows='stacked'] .prm-lbl {
+  line-height: 1.4;
+}
+.prm-lbl,
+.param-unknown {
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.curve {
+  border-radius: var(--radius-field);
+  background: var(--field);
+}
+.curve-graph:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.curve-frame {
+  fill: none;
+  stroke: var(--outline-variant);
+}
+.curve-grid,
+.curve-diagonal {
+  fill: none;
+  stroke: var(--outline-variant);
+  stroke-width: 1;
+}
+.curve-diagonal {
+  stroke-dasharray: 3 3;
+}
+.curve-area {
+  fill: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.curve-line {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+.curve-arm {
+  stroke: var(--outline);
+}
+.curve-anchor {
+  fill: var(--outline);
+}
+.curve-handle {
+  fill: var(--panel);
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+.curve-handle.selected {
+  fill: var(--primary);
+}
+.curve-raw {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.param-fields[data-groups='table'] .prm {
+  box-shadow: inset 0 -1px var(--line);
+}
+.param-fields[data-groups='table'] .prm:hover {
+  background-image: var(--hover);
+}

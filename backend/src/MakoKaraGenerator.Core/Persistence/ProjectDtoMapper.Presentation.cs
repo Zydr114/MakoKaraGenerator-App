@@ -8,10 +8,11 @@ internal static partial class ProjectDtoMapper
 {
     private static LyricPresentationDto ToDto(LyricPresentationDefinition tree) => new()
     {
+        SongFields = [.. tree.SongFields.Select(field => new SongFieldDto(field.Id, field.Name, field.Value))],
         Nodes = [.. tree.Nodes.Select(node => new SceneContainerDto { Id = node.Id, Name = node.Name, ParentId = node.ParentId,
-            StyleOverride = ToDto(node.StyleOverride), Placement = ToDto(node.Placement), ReferenceWidthRatio = node.ReferenceRect.WidthRatio,
+            TextBlock = ToDto(node.TextBlock), StyleOverride = ToDto(node.StyleOverride), Placement = ToDto(node.Placement), ReferenceWidthRatio = node.ReferenceRect.WidthRatio,
             ReferenceHeightRatio = node.ReferenceRect.HeightRatio, Layout = node.Layout is not { } layout ? null : new()
-            { Kind = layout.Kind.ToString(), DefaultPlacement = ToDto(layout.DefaultPlacement), SafeArea = ToDto(layout.SafeArea),
+            { Kind = layout.Kind.ToString(), Stack = ToDto(layout.Stack), DefaultPlacement = ToDto(layout.DefaultPlacement), SafeArea = ToDto(layout.SafeArea),
                 MaxWidthRatio = layout.MaxWidthRatio, SlotIds = [.. layout.SlotIds], SlotAnimation = ToDto(layout.SlotAnimation) } })],
         Programs = [.. tree.Programs.Select(program => new LyricDisplayProgramDto { Id = program.Id, BranchId = program.BranchId,
             RootContainerId = program.RootContainerId, DefaultContainerId = program.DefaultContainerId,
@@ -30,19 +31,21 @@ internal static partial class ProjectDtoMapper
 
     internal static LyricPresentationDefinition MapPresentation(LyricPresentationDto? dto, List<ProjectIssue> issues)
     {
-        if (dto?.Nodes is null || dto.Programs is null || dto.LineOverrides is null)
+        if (dto?.SongFields is null || dto.Nodes is null || dto.Programs is null || dto.LineOverrides is null)
         {
             DiagnosticList.Add(issues, DiagnosticCode.InvalidDisplayProgram, IssueSeverity.Error,
-                "缺少通用展示树、显示程序或行覆盖集合。", "project.lyricPresentation");
+                "缺少歌曲信息、通用展示树、显示程序或行覆盖集合。", "project.lyricPresentation");
             return LyricPresentationDefinition.Empty;
         }
         return new()
         {
+            SongFields = [.. dto.SongFields.Select(field => field is null ? new SongField("", "", "") : new SongField(field.Id, field.Name, field.Value))],
             Nodes = [.. dto.Nodes.Select((node, index) => new SceneContainerDefinition { Id = node.Id ?? string.Empty, Name = node.Name, ParentId = node.ParentId,
+                TextBlock = MapTextBlock(node.TextBlock, $"lyricPresentation.nodes[{index}].textBlock", issues),
                 StyleOverride = MapStyleOverride(node.StyleOverride, $"lyricPresentation.nodes.{node.Id}.styleOverride", issues),
                 Placement = MapRequiredPlacement(node.Placement, $"project.lyricPresentation.nodes[{index}].placement", issues),
                 ReferenceRect = new(node.ReferenceWidthRatio, node.ReferenceHeightRatio), Layout = node.Layout is not { } layout ? null : new()
-                { Kind = ParseBranchEnum<LyricContainerLayoutKind>(layout.Kind), DefaultPlacement = MapPlacement(layout.DefaultPlacement, "project.lyricPresentation.nodes.layout.defaultPlacement", issues),
+                { Kind = ParseBranchEnum<LyricContainerLayoutKind>(layout.Kind), Stack = MapStack(layout.Stack), DefaultPlacement = MapPlacement(layout.DefaultPlacement, "project.lyricPresentation.nodes.layout.defaultPlacement", issues),
                     SafeArea = MapSafeArea(layout.SafeArea), MaxWidthRatio = layout.MaxWidthRatio, SlotIds = layout.SlotIds is null ? [] : [.. layout.SlotIds],
                     SlotAnimation = MapSlotAnimation(layout.SlotAnimation) } })],
             Programs = [.. dto.Programs.Select(program => new LyricDisplayProgram { Id = program.Id ?? string.Empty, BranchId = program.BranchId ?? string.Empty,

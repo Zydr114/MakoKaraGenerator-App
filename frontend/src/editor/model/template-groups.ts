@@ -284,13 +284,13 @@ const EFFECT_PARENT: Record<EffectGroupId, TemplateProperty> = {
 
 /** 只选叶且样式里是 null 时的基准（后端部分覆盖从透明色合并，见 StyleBatchEditor）；不会关闭目标上的效果。 */
 const TRANSPARENT: StyleColor = { red: 0, green: 0, blue: 0, alpha: 0 };
-const EFFECT_BASIS: Record<EffectGroupId, EffectValue> = {
+export const EFFECT_BASIS = {
   shadow: { color: TRANSPARENT, gradient: null, opacity: 1, angleDegrees: 0, distancePx: 0, blurRadiusPx: 0, spreadPx: 0 },
   sungShadow: { color: TRANSPARENT, gradient: null, opacity: 1, angleDegrees: 0, distancePx: 0, blurRadiusPx: 0, spreadPx: 0 },
   glow: { color: TRANSPARENT, opacity: 1, spreadPx: 0, blurRadiusPx: 0 },
   sungGlow: { color: TRANSPARENT, opacity: 1, spreadPx: 0, blurRadiusPx: 0 },
   highlight: { color: TRANSPARENT, widthRatio: 0.25, opacity: 1, blend: 'screen' },
-};
+} satisfies Record<EffectGroupId, EffectValue>;
 
 export function isEffectGroup(group: TemplateGroupId): group is EffectGroupId {
   return group in EFFECT_PARENT;
@@ -442,6 +442,12 @@ export function definitionProblem(definition: FullTemplateDefinition): string | 
   }
   return undefined;
 }
+
+export const STROKE_JOIN_OPTIONS: readonly { value: StyleStroke['join']; label: string }[] = [
+  { value: 'round', label: '圆角' },
+  { value: 'miter', label: '尖角' },
+  { value: 'bevel', label: '斜角' },
+];
 
 /** 描边、阴影、辉光、高亮从“关”打开时的初值（高亮取后端默认：白色、0.25 倍字号、强度 100%、滤色）。 */
 export const DEFAULT_STROKE: StyleStroke<StaticMaterial> = { material: { kind: 'solid', color: { red: 0, green: 0, blue: 0, alpha: 255 } }, widthPx: 4, join: 'round' };

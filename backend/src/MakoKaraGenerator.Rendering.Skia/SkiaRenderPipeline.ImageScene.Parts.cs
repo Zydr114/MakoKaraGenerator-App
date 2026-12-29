@@ -57,9 +57,9 @@ public sealed partial class SkiaRenderPipeline
             yield break;
         }
         var scene = item.Line!;
-        var line = scene.Frame.Line!;
+        var line = scene.Content;
         string binding = scene.BindingId!;
-        var lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, line, scene.Branch));
+        var lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, scene));
         yield return lineStyle;
         if (scene.LeadIn is { ResolvedStyle: { } hintStyle } lead && lead.Units.Any(unit => Includes(unit.SyntheticTokenId)))
             yield return hintStyle;

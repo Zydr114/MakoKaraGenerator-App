@@ -83,6 +83,7 @@ public sealed partial class SkiaRenderPipeline
             }
             catch (OperationCanceledException) { throw; }
             catch (EffectFailureException) { throw; }
+            catch (SourceMaterialFailureException) { throw; }
             catch (Exception error)
             {
                 string code = error switch { PreparedFrameException e => e.Code, ImageGraphException e => e.Code,

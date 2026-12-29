@@ -39,7 +39,7 @@ public sealed partial class SkiaRenderPipeline
         var recipe = new SceneCaptureRecipe(ruby, stroke, false, false, stroke ? SceneCaptureRegion.Stroke : SceneCaptureRegion.Fill, IncludeGlow: false);
         var frame = request.PreparedFrame?.HierarchyScene ?? _geometry.GetSceneFrame(request.Project, request.TimeUs, request.LayoutLineId);
         var item = SelectCaptureItems(frame, target, recipe).Single();
-        _ = CaptureMatrix(item.Line?.Geometry?.WorldMatrix ?? item.Mark!.Geometry.WorldMatrix!.Value);
+        _ = CaptureMatrix(item.WorldMatrix);
         using var ownFrame = surfaceBudget is null ? _surfaceBudget.BeginFrame() : null;
         var sharedBudget = surfaceBudget ?? ownFrame!;
         SkiaGraphSurface? region = null, weighted = null;

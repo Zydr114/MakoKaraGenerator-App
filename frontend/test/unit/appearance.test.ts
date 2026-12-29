@@ -1,3 +1,4 @@
+import { emptySong } from '../support/empty-song';
 import { BRANCHES, BY_BRANCH, LINES, GROUP_APPEARANCE, STYLE, fakeSession, line, resolvedResponse } from '../support/appearance';
 import { describe, expect, it, vi } from 'vitest';
 import { BackendError, type MakoClient } from '../../src/client';
@@ -247,6 +248,14 @@ describe('外观应用', () => {
     expect(applicability(effect, 'line')).toBeUndefined();
     expect(applicability(effect, 'token')).toBeUndefined();
     const lineKeys = ['line', 'project', 'branch', 'clip', 'group', 'mark'];
+    expect(applicability(effect, 'textBlock', lineKeys)).toBeUndefined();
+    expect(applicability(effect, 'textBlock', ['line'])).toBeUndefined();
+    expect(applicability(effect, 'textBlock', [])).toBeUndefined();
+    expect(applicability({ ...token, properties: ['unsung.fill'] }, 'textBlock', ['token'])).toBeUndefined();
+    expect(applicability({ ...token, hasEffectRecipes: true }, 'textBlock', ['token'])).toBeUndefined();
+    expect(applicability(token, 'textBlock', lineKeys)).toContain('没有可用于文本块');
+    expect(applicability({ ...TEMPLATE, properties: ['wipe.featherRatio', 'sung.fill'] }, 'textBlock', lineKeys)).toContain('没有可用于文本块');
+    expect(applicability({ ...TEMPLATE, properties: ['unsung.shadow.blurRadiusPx', 'sung.fill'] }, 'textBlock', lineKeys)).toBeUndefined();
     expect(applicability(effect, 'token', lineKeys)).toBe('含作用于整行的效果，不能用于文本单元');
     expect(applicability(effect, 'token', [...lineKeys, 'token'])).toBeUndefined();
     expect(applicability(TEMPLATE, 'token', lineKeys)).toBe('含文本单元不能用的属性：字号');
@@ -385,6 +394,7 @@ const rect = { widthRatio: 1, heightRatio: 1 };
 const onode = (id: string, extra: Partial<OrchestrationNode> = {}): OrchestrationNode => ({ id, placement, referenceRect: rect, ...extra });
 /** 主歌词：画面 → 常规（自动）与副歌组；两个片段，读模型里“c2”在前。 */
 const MODEL = buildOrchestration({
+  ...emptySong(),
   projectSessionId: 's1',
   projectRevision: revision('3'),
   nodes: [
@@ -495,7 +505,7 @@ describe('编排对象目标', () => {
     expect(read.mock.calls.map(call => call[1])).toContainEqual({ kind: 'node', nodeId: 'chorus' });
     expect(read.mock.calls.map(call => call[1])).toContainEqual(clipTarget('main', 'c1'));
 
-    store.setOrchestration(buildOrchestration({ projectSessionId: 's1', projectRevision: revision('4'), nodes: [onode('main/display')], programs: [], protocolVersion: '1' }));
+    store.setOrchestration(buildOrchestration({ ...emptySong(), projectSessionId: 's1', projectRevision: revision('4'), nodes: [onode('main/display')], programs: [], protocolVersion: '1' }));
     expect(store.state.targets).toEqual([PROJECT_TARGET]);
   });
 });
@@ -726,6 +736,7 @@ function styleSession(options: Parameters<typeof fakeSession>[0] = {}, local = l
 function lineStyleTimingSession(firstContext: 'container' | 'scheduledSlot', secondLayout: 'Auto' | 'SlotSequence') {
   const targets = LINES.slice(0, 2).map(lineTarget);
   const layoutModel = (kind: typeof secondLayout, rev: string) => buildOrchestration({
+    ...emptySong(),
     projectSessionId: 's1', projectRevision: revision(rev), programs: [], protocolVersion: '1',
     nodes: ['l1', 'l2'].map(lineId => {
       const layoutKind = lineId === 'l1' ? (firstContext === 'scheduledSlot' ? 'SlotSequence' : 'Auto') : kind;

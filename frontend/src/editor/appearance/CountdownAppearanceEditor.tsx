@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   MAX_STROKE_LAYERS,
   type SceneTextAppearance,
+  type StyleMaterial,
   type StaticMaterial,
   type StyleGlow,
   type StyleShadow,
@@ -12,6 +13,7 @@ import {
   DEFAULT_GLOW,
   DEFAULT_SHADOW,
   DEFAULT_STROKE,
+  STROKE_JOIN_OPTIONS,
   addStrokeLayer,
   gradientFrom,
   moveStrokeLayer,
@@ -25,12 +27,6 @@ import { Button, IconButton } from '../ui/Button';
 import { ColorField, NumberField, Select } from '../ui/fields';
 import { Group, Note, ToolButton } from '../workspace/panel';
 import '../theme/library.css';
-
-const JOIN_OPTIONS: readonly { value: StyleStroke['join']; label: string }[] = [
-  { value: 'round', label: '圆角' },
-  { value: 'miter', label: '尖角' },
-  { value: 'bevel', label: '斜角' },
-];
 
 const FACE_OPTIONS = [
   { value: 'regular', label: '常规' },
@@ -71,13 +67,8 @@ export function CountdownAppearanceEditor(props: {
   onSyncLyric: () => void;
 }) {
   const { disabled: locked, appearance: current } = props;
-  const t = current.typography;
-  const weights = [...new Set([100, 200, 300, 400, 500, 600, 700, 800, 900, t.fontWeight])].sort((a, b) => a - b);
-
-  const commit = (patch: Partial<SceneTextAppearance<StaticMaterial>>) => props.onChange({ ...current, ...patch });
-  const commitType = (patch: Partial<StyleTypography>) => commit({ typography: { ...t, ...patch } });
-  const commitPending = (patch: Partial<SceneTextAppearance<StaticMaterial>['pending']>) => commit({ pending: { ...current.pending, ...patch } });
-  const commitElapsed = (patch: Partial<SceneTextAppearance<StaticMaterial>['elapsed']>) => commit({ elapsed: { ...current.elapsed, ...patch } });
+  const commitElapsed = (patch: Partial<SceneTextAppearance<StaticMaterial>['elapsed']>) =>
+    props.onChange({ ...current, elapsed: { ...current.elapsed, ...patch } });
 
   const elapsedStrokesMode =
     current.elapsed.strokes.kind === 'follow' ? 'follow' : current.elapsed.strokes.value.length > 0 ? 'on' : 'off';
@@ -102,105 +93,7 @@ export function CountdownAppearanceEditor(props: {
         {props.syncError && <Note error>{props.syncError}</Note>}
       </Group>
 
-      <Group title="字体与透明" className="lead-in-appearance-group">
-        <AppearanceRow label="字体">
-          <FontPicker
-            label="前奏字体"
-            className="font-family"
-            value={t.fontFamilyName}
-            placeholder="默认字体"
-            disabled={locked}
-            onCommit={(fontFamilyName) => commitType({ fontFamilyName })}
-          />
-          <FallbackFonts names={t.fallbackFamilyNames} disabled={locked} onChange={(fallbackFamilyNames) => commitType({ fallbackFamilyNames })} />
-        </AppearanceRow>
-        <div className="g2">
-          <NumberField
-            label="字号"
-            labelPlacement="inside"
-            size="sm"
-            suffix="px"
-            value={t.fontSizePx}
-            greaterThan={0}
-            disabled={locked}
-            onCommit={(fontSizePx) => commitType({ fontSizePx })}
-          />
-          <NumberField
-            label="字距"
-            labelPlacement="inside"
-            size="sm"
-            suffix="px"
-            value={t.letterSpacingPx}
-            disabled={locked}
-            onCommit={(letterSpacingPx) => commitType({ letterSpacingPx })}
-          />
-        </div>
-        <div className="g2">
-          <Select
-            label="字重"
-            labelPlacement="inside"
-            size="sm"
-            value={String(t.fontWeight)}
-            options={weights.map((w) => ({ value: String(w), label: w === 400 ? '常规（400）' : w === 700 ? '粗（700）' : String(w) }))}
-            disabled={locked}
-            onChange={(v) => commitType({ fontWeight: Number(v) })}
-          />
-          <Select<Face>
-            label="字形"
-            labelPlacement="inside"
-            size="sm"
-            value={faceOf(t)}
-            options={FACE_OPTIONS}
-            disabled={locked}
-            onChange={(face) => commitType({ isBold: face === 'bold' || face === 'boldItalic', isItalic: face === 'italic' || face === 'boldItalic' })}
-          />
-        </div>
-        <div className="ctl-row">
-          <span className="sub-lbl">整体透明度</span>
-          <InlineSlider label="独立外观不透明度" value={current.opacity} min={0} max={1} step={0.01} format={percent} disabled={locked} onCommit={(opacity) => commit({ opacity })} />
-        </div>
-        <FontCheck typography={t} />
-      </Group>
-
-      <Group title="未到（待唱状态）" className="lead-in-appearance-group">
-        <MaterialRow label="未到填充" material={current.pending.fill} disabled={locked} onChange={(fill) => commitPending({ fill })} />
-        <AppearanceRow label="未到描边">
-          <Select<'on' | 'off'>
-            label="未到描边开关"
-            labelPlacement="none"
-            size="sm"
-            className="w"
-            value={current.pending.strokes.length > 0 ? 'on' : 'off'}
-            options={BINARY_STROKE_OPTIONS}
-            disabled={locked}
-            onChange={(mode) => commitPending({ strokes: mode === 'off' ? [] : current.pending.strokes.length > 0 ? current.pending.strokes : [DEFAULT_STROKE] })}
-          />
-          {current.pending.strokes.length > 0 && (
-            <StaticStrokeList
-              label="未到描边"
-              layers={current.pending.strokes}
-              disabled={locked}
-              onChange={(strokes) => commitPending({ strokes })}
-            />
-          )}
-        </AppearanceRow>
-        <ShadowEditor
-          label="未到阴影"
-          shadow={current.pending.shadow}
-          follow={false}
-          disabled={locked}
-          onMode={(mode) => commitPending({ shadow: mode === 'on' ? current.pending.shadow ?? DEFAULT_SHADOW : null })}
-          onChange={(shadow) => commitPending({ shadow })}
-        />
-        <GlowEditor
-          label="未到辉光"
-          glow={current.pending.glow}
-          follow={false}
-          disabled={locked}
-          onMode={(mode) => commitPending({ glow: mode === 'on' ? current.pending.glow ?? DEFAULT_GLOW : null })}
-          onChange={(glow) => commitPending({ glow })}
-        />
-      </Group>
+      <StaticTextFields<StaticMaterial> appearance={current} disabled={locked} countdown onChange={(next) => props.onChange({ ...current, ...next })} />
 
       <Group title="已过（点亮 / 填充状态）" className="lead-in-appearance-group">
         <MaterialRow label="已过填充" material={current.elapsed.fill} disabled={locked} onChange={(fill) => commitElapsed({ fill })} />
@@ -263,6 +156,157 @@ export function CountdownAppearanceEditor(props: {
         />
       </Group>
     </div>
+  );
+}
+
+type StaticTextStyle<M extends StyleMaterial> = Pick<SceneTextAppearance<StaticMaterial | M>, 'typography' | 'pending' | 'opacity'>;
+
+function staticPaint(value: StyleMaterial): value is StaticMaterial {
+  return value.kind === 'solid' || (value.kind === 'gradient' && value.gradient.stopsExpression == null);
+}
+
+function staticLayers(layers: StyleStroke[]): layers is StyleStroke<StaticMaterial>[] {
+  return layers.every(layer => staticPaint(layer.material));
+}
+
+/** 文本块与前奏共用字形及静态外观控件。已过状态由前奏编辑器单独维护。 */
+export function StaticTextFields<M extends StyleMaterial>(props: {
+  appearance: StaticTextStyle<M>;
+  disabled: boolean;
+  countdown?: boolean;
+  fillPresets?: ReactNode;
+  onChange: (next: StaticTextStyle<M>) => void;
+}) {
+  const { disabled: locked, appearance: current } = props;
+  const prefix = props.countdown ? '未到' : '';
+  const t = current.typography;
+  const bold = t.isBold || t.fontWeight >= 700;
+  const weights = [...new Set([100, 200, 300, 400, 500, 600, 700, 800, 900, t.fontWeight])].sort((a, b) => a - b);
+
+  const commit = (patch: Partial<StaticTextStyle<M>>) => props.onChange({ ...current, ...patch });
+  const commitType = (patch: Partial<StyleTypography>) => commit({ typography: { ...t, ...patch } });
+  const commitPending = (patch: Partial<StaticTextStyle<M>['pending']>) => commit({ pending: { ...current.pending, ...patch } });
+  const fallbacks = <FallbackFonts names={t.fallbackFamilyNames} disabled={locked}
+    onChange={(fallbackFamilyNames) => commitType({ fallbackFamilyNames })} />;
+  return (
+    <>
+      <Group title="字体与透明" className="lead-in-appearance-group">
+        <AppearanceRow label="字体">
+          <FontPicker
+            label={props.countdown ? '前奏字体' : '字体名称'}
+            className="font-family"
+            value={t.fontFamilyName}
+            placeholder="默认字体"
+            disabled={locked}
+            onCommit={(fontFamilyName) => commitType({ fontFamilyName })}
+          />
+          {props.countdown && fallbacks}
+        </AppearanceRow>
+        <div className="g2">
+          <NumberField
+            label="字号"
+            labelPlacement="inside"
+            size="sm"
+            suffix="px"
+            value={t.fontSizePx}
+            greaterThan={0}
+            disabled={locked}
+            onCommit={(fontSizePx) => commitType({ fontSizePx })}
+          />
+          <NumberField
+            label="字距"
+            labelPlacement="inside"
+            size="sm"
+            suffix="px"
+            value={t.letterSpacingPx}
+            disabled={locked}
+            onCommit={(letterSpacingPx) => commitType({ letterSpacingPx })}
+          />
+        </div>
+        <div className="g2">
+          <Select
+            label="字重"
+            labelPlacement="inside"
+            size="sm"
+            value={String(t.fontWeight)}
+            options={weights.map((w) => ({ value: String(w), label: w === 400 ? '常规（400）' : w === 700 ? '粗（700）' : String(w) }))}
+            disabled={locked}
+            onChange={(v) => commitType({ fontWeight: Number(v) })}
+          />
+          {props.countdown ? <Select<Face>
+            label="字形"
+            labelPlacement="inside"
+            size="sm"
+            value={faceOf(t)}
+            options={FACE_OPTIONS}
+            disabled={locked}
+            onChange={(face) => commitType({ isBold: face === 'bold' || face === 'boldItalic', isItalic: face === 'italic' || face === 'boldItalic' })}
+          /> : <div className="tb-font-face">
+            <Button size="sm" variant={bold ? 'tonal' : 'outlined'} aria-pressed={bold} isDisabled={locked}
+              onPress={() => commitType(bold && t.fontWeight >= 700 ? { isBold: false, fontWeight: 400 } : { isBold: !bold })}>
+              <b aria-hidden>B</b> 粗体
+            </Button>
+            <Button size="sm" variant={t.isItalic ? 'tonal' : 'outlined'} aria-pressed={t.isItalic} isDisabled={locked}
+              onPress={() => commitType({ isItalic: !t.isItalic })}>
+              <i aria-hidden>I</i> 斜体
+            </Button>
+          </div>}
+        </div>
+        <div className="ctl-row">
+          <span className="sub-lbl">不透明度</span>
+          <InlineSlider label="独立外观不透明度" value={current.opacity} min={0} max={1} step={0.01} format={percent} disabled={locked} onCommit={(opacity) => commit({ opacity })} />
+        </div>
+        {props.countdown ? <FontCheck typography={t} /> :
+          <details className="tb-font-check">
+            <summary>回退字体与缺字检查{t.fallbackFamilyNames.length > 0 && ' · ' + t.fallbackFamilyNames.length + ' 个回退字体'}</summary>
+            {fallbacks}
+            <FontCheck typography={t} />
+          </details>}
+      </Group>
+
+      <Group title={props.countdown ? '未到（待唱状态）' : '文字外观'} className="lead-in-appearance-group">
+        {staticPaint(current.pending.fill)
+          ? <MaterialRow label={prefix + '填充'} material={current.pending.fill} disabled={locked} onChange={(fill) => commitPending({ fill })} />
+          : <Note>填充使用包材质或表达式，可在外观页调整。</Note>}
+        {props.fillPresets}
+        {staticLayers(current.pending.strokes) ? <AppearanceRow label={prefix + '描边'}>
+          <Select<'on' | 'off'>
+            label={prefix + '描边开关'}
+            labelPlacement="none"
+            size="sm"
+            className="w"
+            value={current.pending.strokes.length > 0 ? 'on' : 'off'}
+            options={BINARY_STROKE_OPTIONS}
+            disabled={locked}
+            onChange={(mode) => commitPending({ strokes: mode === 'off' ? [] : current.pending.strokes.length > 0 ? current.pending.strokes : [DEFAULT_STROKE] })}
+          />
+          {current.pending.strokes.length > 0 && (
+            <StaticStrokeList
+              label={prefix + '描边'}
+              layers={current.pending.strokes}
+              disabled={locked}
+              onChange={(strokes) => commitPending({ strokes })}
+            />
+          )}
+        </AppearanceRow> : <Note>描边使用包材质或表达式，可在外观页调整。</Note>}
+        <ShadowEditor
+          label={prefix + '阴影'}
+          shadow={current.pending.shadow}
+          follow={false}
+          disabled={locked}
+          onMode={(mode) => commitPending({ shadow: mode === 'on' ? current.pending.shadow ?? DEFAULT_SHADOW : null })}
+          onChange={(shadow) => commitPending({ shadow })}
+        />
+        <GlowEditor
+          label={prefix + '辉光'}
+          glow={current.pending.glow}
+          follow={false}
+          disabled={locked}
+          onMode={(mode) => commitPending({ glow: mode === 'on' ? current.pending.glow ?? DEFAULT_GLOW : null })}
+          onChange={(glow) => commitPending({ glow })}
+        />
+      </Group>
+    </>
   );
 }
 
@@ -337,7 +381,7 @@ function StaticStrokeList(props: {
                 disabled={disabled}
                 onCommit={(widthPx) => set(i, { ...layer, widthPx })}
               />
-              <Select label="转角" labelPlacement="inside" size="sm" value={layer.join} options={JOIN_OPTIONS} disabled={disabled} onChange={(join) => set(i, { ...layer, join })} />
+              <Select label="转角" labelPlacement="inside" size="sm" value={layer.join} options={STROKE_JOIN_OPTIONS} disabled={disabled} onChange={(join) => set(i, { ...layer, join })} />
               <ToolButton
                 icon="arrow_upward"
                 label={`${name}向内移`}
@@ -389,7 +433,8 @@ function ShadowEditor(props: {
 }) {
   const value = props.mode ?? (props.shadow ? 'on' : 'off');
   const editable = value === 'on' ? props.shadow : null;
-  const material: StaticMaterial | null = editable
+  const dynamic = editable?.colorExpression || editable?.gradient?.stopsExpression;
+  const material: StaticMaterial | null = editable && !dynamic
     ? editable.gradient
       ? { kind: 'gradient', gradient: editable.gradient }
       : { kind: 'solid', color: editable.color }
@@ -422,28 +467,30 @@ function ShadowEditor(props: {
           />
         )}
       </div>
-      {editable && material && (
+      {editable && (
         <>
-          <div className="ctl-row">
-            <span className="sub-lbl">着色</span>
-            <Select
-              label={`${props.label}着色类型`}
-              labelPlacement="none"
-              size="sm"
-              className="w"
-              value={material.kind}
-              options={STATIC_KINDS}
-              disabled={props.disabled}
-              onChange={(kind) => applyMaterial(kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material))}
-            />
-          </div>
-          {editable.gradient && (
-            <GradientFields
-              gradient={editable.gradient}
-              disabled={props.disabled}
-              onChange={(gradient) => props.onChange({ ...editable, gradient })}
-            />
-          )}
+          {material ? <>
+            <div className="ctl-row">
+              <span className="sub-lbl">着色</span>
+              <Select
+                label={`${props.label}着色类型`}
+                labelPlacement="none"
+                size="sm"
+                className="w"
+                value={material.kind}
+                options={STATIC_KINDS}
+                disabled={props.disabled}
+                onChange={(kind) => applyMaterial(kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material))}
+              />
+            </div>
+            {editable.gradient && (
+              <GradientFields
+                gradient={editable.gradient}
+                disabled={props.disabled}
+                onChange={(gradient) => props.onChange({ ...editable, gradient })}
+              />
+            )}
+          </> : <Note>阴影颜色使用表达式，可在外观页调整。</Note>}
           <div className="ctl-row">
             <span className="sub-lbl">不透明度</span>
             <InlineSlider label={`${props.label}不透明度`} value={editable.opacity} min={0} max={1} step={0.01} format={percent} disabled={props.disabled} onCommit={(opacity) => props.onChange({ ...editable, opacity })} />
@@ -486,7 +533,7 @@ function GlowEditor(props: {
           disabled={props.disabled}
           onChange={props.onMode}
         />
-        {editable && (
+        {editable?.colorExpression ? <Note>辉光颜色使用表达式，可在外观页调整。</Note> : editable && (
           <ColorField
             label={`${props.label}颜色`}
             labelPlacement="none"

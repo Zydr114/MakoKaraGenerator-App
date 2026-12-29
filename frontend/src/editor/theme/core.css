@@ -15,3 +15,5 @@
 @import './skins/adobe/style.css';
 @import './skins/macos/tokens.css';
 @import './skins/macos/style.css';
+@import './skins/synth/tokens.css';
+@import './skins/synth/style.css';

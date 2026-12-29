@@ -757,33 +757,24 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
 
     private void DrawSceneLine(SKCanvas canvas, RenderRequest request, Composition composition, SceneLineSample scene, CapturePaint? capture = null, ImageSurfaceBudgetFrame? resources = null)
     {
-        LyricFrameSample sample = scene.Frame;
-        if (sample.Line is not { } line || string.IsNullOrEmpty(line.Text))
-        {
-            return;
-        }
+        var line = scene.Content;
+        if (string.IsNullOrEmpty(line.Text)) return;
+        var lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, scene));
+        var layout = _geometry.GetLineLayout(scene, lineStyle);
+        if (layout.Shaped.Elements.Count == 0) return;
 
-        LyricStyle lineStyle = LineBaseStyle(request.Project.LyricStyle, line, scene.Branch);
-
-        lineStyle = StaticStyleProjection.DrawingSeed(lineStyle);
-        TextLayoutOptions options = LayoutOptionsFor(lineStyle);
-        var layout = _geometry.GetLineLayout(line, lineStyle);
-        ShapedLine shaped = layout.Shaped;
-
-        if (shaped.Elements.Count == 0)
-        {
-            return;
-        }
-
-        // 扫字线高亮的峰按整行采样求出，正文各条绘制路径共用（P3 设计 §10.3）；注音在 DrawRuby 里另求。
-        IReadOnlyList<HighlightPeak> previousHighlight = _wipe.BaseHighlight;
-        // 脚本写过扫字样式的元素按准备后的绘制描述取高亮（底字输出优先于元素族），其余按元素覆盖与行样式。
-        var prepared = PreparedWipes(request.PreparedFrame, scene.BindingId);
-        _wipe.BaseHighlight = BuildHighlights(sample, shaped, token => prepared is not null && token.Index < line.Tokens.Length
-            && prepared.TryGetValue(line.Tokens[token.Index].Id, out var wipe) ? wipe : ElementWipe(lineStyle, line, token), options.FontSizePx);
+        // 扫字高亮仅使用演唱来源。排版分区和文字目标不决定这一行是否有演唱状态。
+        var previousHighlight = _wipe.BaseHighlight;
         try
         {
-            DrawSceneLineContent(canvas, request, composition, scene, capture, resources, sample, line, lineStyle, options, layout);
+            if (line.Lyric is { } lyric)
+            {
+                var prepared = PreparedWipes(request.PreparedFrame, scene.BindingId);
+                _wipe.BaseHighlight = BuildHighlights(scene.Frame, layout.Shaped, token => prepared is not null && token.Index < lyric.Tokens.Length
+                    && prepared.TryGetValue(lyric.Tokens[token.Index].Id, out var wipe) ? wipe : ElementWipe(lineStyle, lyric, token), layout.Run.Options.FontSizePx);
+            }
+            else _wipe.BaseHighlight = [];
+            DrawSceneLineContent(canvas, request, composition, scene, capture, resources, lineStyle, layout);
         }
         finally
         {
@@ -830,9 +821,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     }
 
     private void DrawSceneLineContent(SKCanvas canvas, RenderRequest request, Composition composition, SceneLineSample scene, CapturePaint? capture,
-        ImageSurfaceBudgetFrame? resources, LyricFrameSample sample, LyricLine line, LyricStyle lineStyle, TextLayoutOptions options, LineLayout layout)
+        ImageSurfaceBudgetFrame? resources, LyricStyle lineStyle, LineLayout layout)
     {
-        ShapedLine shaped = layout.Shaped;
         ImmutableArray<RubyLayout> ruby = capture?.Recipe.IncludeRuby == false ? [] : layout.Ruby;
         LineRenderGeometry geometry = scene.Geometry!;
         float originX = (float)geometry.OriginX;
@@ -847,7 +837,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         bool antialias = request.Quality != RenderQuality.Draft;
 
         var families = GetLineFamilies(request.PreparedFrame, scene.BindingId);
-        ExecuteLinePlan(canvas, request, request.PreparedFrame, scene, shaped, options, ruby,
+        ExecuteLinePlan(canvas, request, request.PreparedFrame, scene, layout, ruby,
             lineStyle, composition, originX, baselineY, antialias, families?.Transforms, families?.Styles, capture, families?.Warps, resources ?? capture?.Budget);
         canvas.Restore();
     }
@@ -879,8 +869,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         SKCanvas canvas,
         ShapedLine shaped,
         TextLayoutOptions options,
-        LyricFrameSample sample,
-        LyricLine line,
+        TextFrameSample sample,
+        TextLineContent line,
         float originX,
         float baselineY,
         bool antialias,
@@ -934,13 +924,13 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     }
 
     /// <summary>这个元素要脱离整行、按自己的样式重画的覆盖；不需要重画时为 <see langword="null"/>。</summary>
-    private static LyricStyleOverride? ElementOverlay(LyricLine line, TokenSample token) =>
+    private static LyricStyleOverride? ElementOverlay(TextLineContent line, TokenSample token) =>
         token.Index < line.Tokens.Length && TokenStyleSupport.HasDrawableOverride(line.Tokens[token.Index].StyleOverride)
             ? line.Tokens[token.Index].StyleOverride
             : null;
 
     /// <summary>元素解析后的羽化比例：元素覆盖写了就用覆盖的值，否则用行样式的。</summary>
-    private static double FeatherRatio(LyricStyle lineStyle, LyricLine line, TokenSample token) =>
+    private static double FeatherRatio(LyricStyle lineStyle, TextLineContent line, TokenSample token) =>
         token.Index < line.Tokens.Length && line.Tokens[token.Index].StyleOverride?.Wipe?.FeatherRatio is { } ratio
             ? ratio : lineStyle.Wipe.FeatherRatio;
 

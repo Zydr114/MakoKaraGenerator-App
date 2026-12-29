@@ -68,6 +68,7 @@ public sealed class PresetApplicationTransportTests : PreviewTransportTestBase
         Assert.True(appliedBody.Changed);
         Assert.Equal("1", appliedBody.ProjectRevision);
         Assert.Contains("presetApplications", appliedBody.ChangeSet.Areas);
+        Assert.Contains("orchestration", appliedBody.ChangeSet.Areas);
         Assert.NotNull(appliedBody.PresetApplicationResult);
         Assert.Single(appliedBody.PresetApplicationResult!.ApplicationIds);
         ProjectPresetApplicationsResponse applications = (await f.Http.GetFromJsonAsync<ProjectPresetApplicationsResponse>(

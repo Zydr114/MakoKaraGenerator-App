@@ -30,24 +30,32 @@ public static class PresetApplicationTargets
         };
     }
 
-    /// <summary>验证外观与相对配方可完整应用；失败不给出部分绑定。</summary>
+    /// <summary>校验对象与实际执行范围。字幕可保留未执行的配方，但必须有可用外观或效果。</summary>
     public static bool CanApply(Project project, StyleTemplate preset, ProjectEffectBinding target, out string reason)
     {
         ArgumentNullException.ThrowIfNull(preset); reason = string.Empty;
         try
         {
             if (!Exists(project, target)) throw new ArgumentException("应用对象已失效。");
-            if (preset.Kind == StyleTemplateKind.Token && target.Kind != ProjectEffectBindingKind.Tokens
+            bool block = target.Kind == ProjectEffectBindingKind.Node && project.LyricPresentation.FindNode(target.Id!)?.TextBlock is not null;
+            if (!block && preset.Kind == StyleTemplateKind.Token && target.Kind != ProjectEffectBindingKind.Tokens
                 || target.Kind == ProjectEffectBindingKind.Tokens && (preset.Properties.Any(property => !TokenStyleSupport.IsSupported(property))
                     || preset.EffectRecipes.Any(recipe => recipe.Target == TemplateEffectTarget.Line)))
                 throw new ArgumentException("所选预设包含不适用于文字目标的属性或相对配方。");
+            bool applicable = !block || preset.Properties.Any(TextBlockStyleSupport.IsSupported);
             foreach (var recipe in preset.EffectRecipes)
             {
                 var configuration = recipe.ToConfiguration(preset.Packages.Single(p => p.PackageId == recipe.PackageId && p.Revision == recipe.Revision));
+                if (block)
+                {
+                    applicable |= configuration.SupportsTextBlock;
+                    continue;
+                }
                 var bindings = Resolve(project, target, recipe.Target);
                 if (bindings.Length == 0 || bindings.Any(binding => !configuration.BindingKinds.Contains(ProjectEffectsJson.KindName(binding.Kind), StringComparer.Ordinal)))
                     throw new ArgumentException("所选预设的相对目标没有支持的实际绑定成员。");
             }
+            if (!applicable) throw new ArgumentException("所选模板没有可用于文本块的外观属性或效果。");
             return true;
         }
         catch (Exception error) when (error is ArgumentException or EffectPackageException) { reason = error.Message; return false; }

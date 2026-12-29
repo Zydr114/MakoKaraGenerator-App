@@ -235,7 +235,7 @@ public sealed partial class ProjectSession
                     var program = orchestrationTree.FindProgram(orchestration.BranchId!);
                     var container = orchestrationTree.FindNode(orchestration.ContainerId!);
                     if (program is null) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.CommandRejected, "来源程序不存在。", "command.branchId")));
-                    if (container is null || container.Layout is null) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.CommandRejected, "默认容器必须是当前工程中存在的歌词容器。", "command.containerId")));
+                    if (container?.Layout is null or { Kind: LyricContainerLayoutKind.Stack }) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.CommandRejected, "默认容器必须是当前工程中存在的歌词容器。", "command.containerId")));
                     if (program.DefaultContainerId == container.Id) { after = before; orchestrationResult = new(orchestration.BranchId!, container.Id, false); contentChangeSet = new([], [], [], [], false); changes = ProjectTimingChangeSet.None; break; }
                     var updatedTree = orchestrationTree with { Programs = orchestrationTree.Programs.Replace(program, program with { DefaultContainerId = container.Id }) };
                     if (!PresentationEditor.TrySetTree(before, updatedTree, out after, out _)) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.CommandRejected,
@@ -256,7 +256,7 @@ public sealed partial class ProjectSession
                             "orchestration.setLayoutDefaultPlacement需要有效containerId和placement。", "command")));
                     var layoutTree = before.LyricPresentation.WithDefaultPrograms(before.Lyrics);
                     var layoutNode = layoutTree.FindNode(layoutPlacement.ContainerId!);
-                    if (layoutNode?.Layout is null)
+                    if (layoutNode?.Layout is null or { Kind: LyricContainerLayoutKind.Stack })
                         return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.CommandRejected,
                             "目标节点不是歌词内部布局容器。", "command.containerId", FailureCode: "TargetStale")));
                     ScenePlacement? nextPlacement = null;
@@ -384,6 +384,8 @@ public sealed partial class ProjectSession
                 case "orchestration.setSlotAnimation":
                 case "orchestration.setProgramAnimationPolicy":
                 case "orchestration.setParagraphs":
+                case "orchestration.setTextBlocks":
+                case "orchestration.setStack":
                     TryPrepareOrchestrationProperties(before, request.Command, out after, out propertiesResult, out BackendErrorResponse? propertiesError);
                     if (propertiesError is not null) return Finish(ProjectCommandExecutionResult.Rejected(propertiesError));
                     if (!ReferenceEquals(before, after))
@@ -393,7 +395,7 @@ public sealed partial class ProjectSession
                         Project propertiesValidated = after;
                         after = Workspace.Execute(ProjectCommand.Create(request.Command.Type, _ => propertiesValidated));
                         Workspace.History.BreakMergeGroup();
-                        contentChangeSet = new(["orchestration", "renderInputs"], [], [], [], true);
+                        contentChangeSet = OrchestrationChanges(before, after, request.Command.Type);
                         changes = ProjectTimingChangeSet.FullRefresh;
                     }
                     else { contentChangeSet = new([], [], [], [], false); changes = ProjectTimingChangeSet.None; }
@@ -597,12 +599,14 @@ public sealed partial class ProjectSession
                 presetApplicationResult = PresetApplicationResult(request.Command, before, after);
             ProjectChangeSetDto changeSet = contentChangeSet ??
                 (before.LyricPresentation != after.LyricPresentation
-                    ? new(["orchestration", "renderInputs"], [], [], [], true)
+                    ? OrchestrationChanges(before, after, historyName)
                     : !before.PresetApplications.Equals(after.PresetApplications)
-                        ? new(["presetApplications", "renderInputs"], [], [], [], false)
+                        ? PresetChanges(before, after)
                         : ToChangeSet(changes));
             if (request.Command.Type is "history.undo" or "history.redo")
             {
+                if (before.StyleOverride != after.StyleOverride)
+                    changeSet = new(["styles", "orchestration", "renderInputs"], [], [], [], true);
                 if (historyName == "lyrics.setPerformers" || before.Performers != after.Performers)
                     changeSet = PerformerChangeSet(historyName == "lyrics.setPerformers");
                 changeSet = IncludeBasicMediaChanges(before, after, changeSet);

@@ -50,9 +50,9 @@ const source: TemplateSummary = {
   properties: ['sung.fill'], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false,
 };
 const copy = { ...source, templateId: 'copy', name: '个人副本' };
-async function testLibrary() {
+async function testLibrary(choices: TemplateSummary[] = [source, copy]) {
   const templates = {
-    listAll: async (id: string) => ({ revision: 'r1', templates: id === 'personal' ? [source, copy] : [] }),
+    listAll: async (id: string) => ({ revision: 'r1', templates: id === 'personal' ? choices : [] }),
     fullDetail: async (libraryId: string, templateId: string) => {
       const summary = templateId === copy.templateId ? copy : source;
       return { libraryId, summary, revision: 'r1', definition: { ...definition, name: summary.name }, packageClosureDetails: [] };
@@ -343,6 +343,36 @@ describe('工程快照发送前再次检查', () => {
       : await store.update(app, 'personal', 'r1', guard);
     expect(command).toHaveBeenCalledOnce();
     expect(result).toBe('failed');
+  });
+});
+
+describe('文本块的效果配方', () => {
+  it('字幕的行和逐字配方可直接试看，实际绑定由后端核验', async () => {
+    const effect = { ...copy, hasEffectRecipes: true, hasPackages: true, properties: [] };
+    const { library } = await testLibrary([effect]);
+    const thumbs = { state$: new ObservableValue({ available: false }), request: vi.fn(), cancelQueued: vi.fn() } as unknown as TemplateThumbnails;
+    const targets = vi.spyOn(templateFacts, 'targetKeys').mockReturnValue({ status: 'ready', value: ['group'] });
+    const inputs = vi.spyOn(templateFacts, 'branchInputs').mockReturnValue({ status: 'ready', value: [] });
+    const apply = vi.fn().mockResolvedValue('failed');
+    const trial = vi.fn();
+    try {
+      await render(<TemplatePicker open targetKind="textBlock" nodeScope={undefined} onNodeScope={vi.fn()}
+        countText="这个文本块" targetPath="字幕与独立节点 / 片头" branches={[]} library={library}
+        thumbnails={thumbs} busy={false} previewSize={{ width: 256, height: 144 }}
+        canTrial trial={undefined} onTrial={trial} onEndTrial={vi.fn()}
+        onApply={apply} applyError={() => '该模板没有可用配方'} onClose={vi.fn()}
+        initialChoice={{ libraryId: 'personal', templateId: effect.templateId }} />);
+      expect(button('应用到 这个文本块')?.disabled).toBe(false);
+      expect(document.querySelector('.template-picker')?.textContent).toContain('文本块没有演唱进度');
+      expect(targets).not.toHaveBeenCalled();
+      await click('应用到 这个文本块');
+      expect(trial).toHaveBeenCalledOnce();
+      expect(apply).toHaveBeenCalledOnce();
+      expect(document.querySelector('.template-picker')?.textContent).toContain('该模板没有可用配方');
+    } finally {
+      targets.mockRestore();
+      inputs.mockRestore();
+    }
   });
 });
 

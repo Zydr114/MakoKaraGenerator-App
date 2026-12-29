@@ -55,7 +55,7 @@ public sealed class FrozenExitGeometry
             elements.AddRange(frozen.Elements); tokens.AddRange(frozen.Tokens); geometries.Add(frozen.Geometry); groups.AddRange(frozen.Groups);
         }
         token.ThrowIfCancellationRequested();
-        var branchOrder = _snapshot.Lyrics.Branches.Select((branch, order) => (branch.Id, order)).ToDictionary(static value => value.Id, static value => value.order, StringComparer.Ordinal);
+        var branchOrder = TextPresentationCatalog.For(_snapshot).Branches.Select((branch, order) => (branch.Id, order)).ToDictionary(static value => value.Id, static value => value.order, StringComparer.Ordinal);
         var nodeOrder = current.Definition.Elements.Select((node, order) => (node.Id, order)).ToDictionary(static value => value.Id, static value => value.order, StringComparer.Ordinal);
         var result = current with
         {
@@ -96,7 +96,7 @@ public sealed class FrozenExitGeometry
         SceneFrame source = _geometry.GetSceneFrame(_snapshot, occurrence.HideTimeUs - 1);
         token.ThrowIfCancellationRequested();
         var line = source.Lines.SingleOrDefault(value => value.BindingId == occurrence.Binding.BindingId.Value);
-        if (line?.Geometry is null || line.Frame.Line?.Id != occurrence.Binding.LineId.Value || line.SourceElementId != occurrence.Binding.NodeId.Value)
+        if (line?.Geometry is null || line.Content.Id != occurrence.Binding.LineId.Value || line.SourceElementId != occurrence.Binding.NodeId.Value)
             throw new PreparedFrameException("ExitReplicaGeometryUnavailable", "隐藏左极限缺少原装载的生产行几何。");
         LineTarget target = new(occurrence.Binding.LineId, occurrence.Binding.BindingId);
         var lineGeometry = source.LineGeometries.SingleOrDefault(value => value.Target == target)
@@ -128,13 +128,13 @@ public sealed class FrozenExitGeometry
             ParentId = node.ParentId is null ? null : Alias(node.ParentId),
         }).ToImmutableArray();
         var resolver = PresetSceneStyleProjection.Resolver(_snapshot);
-        var frozenStyles = line.Frame.Line.Tokens.ToImmutableDictionary(tokenValue => new TokenId(tokenValue.Id), tokenValue =>
+        var frozenStyles = line.Content.Tokens.ToImmutableDictionary(tokenValue => new TokenId(tokenValue.Id), tokenValue =>
             PresetSceneStyleProjection.LyricsForBinding(_snapshot, line, tokenValue.Id, source, resolver));
-        if (line.LeadIn is { } stayLeadIn)
+        if (line.LeadIn is { } stayLeadIn && line.Content.Lyric is { } lyric)
         {
             var program = _snapshot.LyricPresentation.FindProgram(line.Branch.Id)!;
             var cue = program.LeadIns.Single(item => item.Id == stayLeadIn.CueId);
-            var style = stayLeadIn.ResolvedStyle ?? LeadInStyleResolver.ResolveForLine(_snapshot, line.Frame.Line,
+            var style = stayLeadIn.ResolvedStyle ?? LeadInStyleResolver.ResolveForLine(_snapshot, lyric,
                 program, cue, line, source, resolver, stayLeadIn.Geometry?.UnitSizePx);
             line = line with { LeadIn = stayLeadIn with { ResolvedStyle = style } };
             if (stayLeadIn.Style.Effects.ParticipateInTextEffects)
@@ -142,7 +142,7 @@ public sealed class FrozenExitGeometry
                 PresetStyleResolution resolution;
                 if (stayLeadIn.Style.Appearance.Mode == LeadInAppearanceMode.Auto)
                 {
-                    var first = line.Frame.Line.Tokens.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Text));
+                    var first = lyric.Tokens.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Text));
                     var inherited = PresetSceneStyleProjection.LyricsForBinding(_snapshot, line, first?.Id, source, resolver);
                     resolution = inherited.WithStyle(style);
                 }
@@ -150,7 +150,7 @@ public sealed class FrozenExitGeometry
                 {
                     string path = "lyricPresentation.programs." + program.Id + (cue.StyleOverride is null ? ".leadInStyle"
                         : ".leadIns." + cue.Id + ".styleOverride") + ".appearance.custom";
-                    resolution = resolver.ResolveLineAppearance(stayLeadIn.Style.Appearance.Custom!.ToLyricStyle(), path, line.Frame.Line.Id).WithStyle(style);
+                    resolution = resolver.ResolveLineAppearance(stayLeadIn.Style.Appearance.Custom!.ToLyricStyle(), path, lyric.Id).WithStyle(style);
                 }
                 frozenStyles = frozenStyles.AddRange(stayLeadIn.Units.Select(unit =>
                     KeyValuePair.Create(new TokenId(unit.SyntheticTokenId), resolution)));
@@ -165,9 +165,10 @@ public sealed class FrozenExitGeometry
         return new(line, cloned, tokenGeometry, lineGeometry, clonedGroups);
     }
 
-    private static LyricFrameSample SampleVisual(SceneLineSample line, long timeUs)
+    private static TextFrameSample SampleVisual(SceneLineSample line, long timeUs)
     {
-        var frame = LyricSampler.SampleLine(line.Frame.Line!, timeUs, line.Frame.LineIndex);
+        if (line.Content.Lyric is not { } lyric) return line.Frame with { TimeUs = timeUs };
+        var frame = LyricSampler.SampleLine(lyric, timeUs, line.Frame.LineIndex);
         // Preserve the shared sampler's static / FollowPrimary drawing policy. Author
         // Performance remains a separate true source-time projection in FrameProjection.
         return line.AnimationPolicy == LyricBranchAnimationPolicy.Karaoke ? frame : frame with

@@ -704,6 +704,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         }
     }
 
+    private static bool HasNoText(SceneFrame scene) =>
+        scene.Lines.IsEmpty && scene.LeadIns.IsEmpty && scene.TextMarks.IsEmpty;
+
     internal static string? TryComputeStaticFrameKey(ProjectSnapshot snapshot, RenderRequest request, RenderTarget target,
         SkiaSceneGeometry.LayoutCache? layouts, out bool emptyScene)
     {
@@ -718,7 +721,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             return null;
 
         SceneFrame sampled = LyricSceneSampler.SampleFrame(snapshot, request.TimeUs, request.CancellationToken);
-        emptyScene = sampled.Lines.IsEmpty && sampled.LeadIns.IsEmpty && sampled.TextMarks.IsEmpty;
+        emptyScene = HasNoText(sampled);
         if (!canDeduplicate)
             return null;
 
@@ -730,13 +733,15 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             .Append('|').Append(sampled.Lines.Length).Append('|').Append(sampled.LeadIns.Length).Append('|').Append(sampled.TextMarks.Length);
         foreach (var line in sampled.Lines)
         {
+            sb.Append(";L:").Append(line.ElementId).Append('|').Append(line.ParentId).Append('|').Append(line.SlotId ?? "")
+                .Append('|').Append(line.DisplayClipId ?? "").Append('|').Append(line.BindingId ?? "")
+                .Append('|').Append((int)line.DisplayPhase).Append('|').Append(line.CueId ?? "");
+            // 快照切换会清空缓存。没有演唱来源的行在同一装载内不需要逐字记录进度。
+            if (line.Content.Lyric is null && line.LeadIn is null) continue;
             // 按真实排版宽度与扫字羽化/高亮峰宽精确判定当前是否处于不夹值扫字过渡带内，避免长延音/窄字/宽羽化误复用冻结画面。
             if (SkiaSceneGeometry.HasActiveWipeTransition(line, snapshot.LyricStyle, request.TimeUs, layouts))
                 return null;
-            sb.Append(";L:").Append(line.ElementId).Append('|').Append(line.ParentId).Append('|').Append(line.SlotId ?? "")
-                .Append('|').Append(line.DisplayClipId ?? "").Append('|').Append(line.BindingId ?? "")
-                .Append('|').Append((int)line.DisplayPhase).Append('|').Append(line.CueId ?? "")
-                .Append('|').Append(BitConverter.DoubleToInt64Bits(line.Frame.LineProgress));
+            sb.Append('|').Append(BitConverter.DoubleToInt64Bits(line.Frame.LineProgress));
             foreach (var tok in line.Frame.Tokens)
             {
                 sb.Append(',').Append(tok.Index)
@@ -877,9 +882,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
 
         // SDK v2 退场效果（ExitReplica）会在 EvaluateFrameAsync 阶段向最终场景补充退场行，
         // 必须以最终准备完成的 Scene / HierarchyScene 为准，且所有覆盖层/材质/粒子/变换/诊断均为空时才可跳过渲染。
-        if (!prepared.Scene.Lines.IsEmpty || !prepared.Scene.LeadIns.IsEmpty || !prepared.Scene.TextMarks.IsEmpty)
-            return false;
-        if (!prepared.HierarchyScene.Lines.IsEmpty || !prepared.HierarchyScene.LeadIns.IsEmpty || !prepared.HierarchyScene.TextMarks.IsEmpty)
+        if (!HasNoText(prepared.Scene) || !HasNoText(prepared.HierarchyScene))
             return false;
         if (!prepared.OverlayBatches.IsEmpty || !prepared.DotBatches.IsEmpty
             || !prepared.ImageEffects.IsEmpty || !prepared.Materials.IsEmpty

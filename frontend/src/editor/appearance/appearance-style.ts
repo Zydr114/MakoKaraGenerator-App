@@ -4,7 +4,7 @@ import {
   type StyleMaterial, type StyleColorExpressionPath, type StyleGlow, type StyleWipeHighlight, type StyleShadow, type StyleTarget, type TemplateKind, type TemplateEffectRecipe, type FullTemplateDefinition,
   type ProjectResolvedStyleResponse, type EffectPackageReference, type ProjectPresetRecipe,
 } from '../../protocol';
-import type { AppearanceTarget } from '../model/appearance-targets';
+import { supportsTextBlockProperty, type AppearanceTarget } from '../model/appearance-targets';
 import { styleMaterials, referenceKey } from '../model/full-template';
 import { deepEqual } from '../model/json-text';
 import { materialCss, materialText, followValue } from '../model/style-text';
@@ -48,11 +48,31 @@ export const BASIC_GROUPS = [
   group('position', '位置与整体', ['opacity', 'scale', 'horizontalAlignment', 'verticalCenterRatio'], ['opacity', 'scale']),
 ];
 
-export function groupsForTarget(kind: StyleTarget['kind']): BasicGroup[] {
-  if (kind !== 'token') return BASIC_GROUPS;
-  const allowed = (p: StylePropertyPath) => TOKEN_TEMPLATE_PROPERTIES.includes(p);
+type StylePanelKind = StyleTarget['kind'] | 'textBlock';
+
+export function groupsForTarget(kind: StylePanelKind): BasicGroup[] {
+  if (kind !== 'token' && kind !== 'textBlock') return BASIC_GROUPS;
+  const allowed = (p: StylePropertyPath) => kind === 'token' ? TOKEN_TEMPLATE_PROPERTIES.includes(p)
+    : supportsTextBlockProperty(p);
   return BASIC_GROUPS.map(g => ({ ...g, properties: g.properties.filter(allowed), summary: g.summary.filter(allowed) }))
     .filter(g => g.properties.length > 0);
+}
+
+/** 联动工作区沿用基础样式的属性权限，位置并入文字，透明度并入填充。 */
+export function linkedStyleGroups(kind: StylePanelKind): BasicGroup[] {
+  const groups = groupsForTarget(kind);
+  const overall = groups.find(g => g.id === 'position')!.properties;
+  return groups.filter(g => g.id !== 'position').map(g => {
+    if (g.id === 'text') return { ...g, properties: [...g.properties, ...overall.filter(p => p !== 'opacity')] };
+    if (g.id === 'fill') return { ...g, properties: [...g.properties].reverse().concat(overall.filter(p => p === 'opacity')) };
+    return g;
+  });
+}
+
+export interface LinkedStylePanel {
+  groups: readonly BasicGroup[];
+  active: BasicGroup;
+  select: (id: string) => void;
 }
 
 export function propertyValue(style: CanonicalStyle, property: StyleWirePropertyPath): unknown {
@@ -83,14 +103,20 @@ interface SummaryPaint {
   layer?: number;
 }
 
+/** 色标和快捷编辑器共用效果的实际着色方式，避免把渐变或表达式下的备用色当作当前纯色。 */
+export function effectMaterial(value: StyleGlow | StyleShadow | StyleWipeHighlight): StyleMaterial {
+  if ('gradient' in value && value.gradient) return { kind: 'gradient', gradient: value.gradient };
+  return value.colorExpression ? { kind: 'expression', expression: value.colorExpression } : { kind: 'solid', color: value.color };
+}
+
 function groupPaints(style: CanonicalStyle, group: string): SummaryPaint[] {
   const effect = (value: StyleGlow | StyleShadow | StyleWipeHighlight | null,
     property: 'unsung.glow' | 'sung.glow' | 'unsung.shadow' | 'sung.shadow' | 'wipe.highlight', label: string): SummaryPaint[] => {
     if (!value) return [];
-    if ('gradient' in value && value.gradient) return [{ property: property + '.gradient' as StylePropertyPath,
-      label, material: { kind: 'gradient', gradient: value.gradient } }];
-    return [{ property: `${property}.color`, label, material: value.colorExpression
-      ? { kind: 'expression', expression: value.colorExpression } : { kind: 'solid', color: value.color } }];
+    const material = effectMaterial(value);
+    const path: StylePropertyPath = material.kind === 'gradient' && (property === 'unsung.shadow' || property === 'sung.shadow')
+      ? `${property}.gradient` : `${property}.color`;
+    return [{ property: path, label, material }];
   };
   switch (group) {
     case 'fill': return [{ property: 'unsung.fill', label: '未唱', material: style.unsung.fill }, { property: 'sung.fill', label: '已唱', material: style.sung.fill }];
@@ -105,9 +131,9 @@ function groupPaints(style: CanonicalStyle, group: string): SummaryPaint[] {
   }
 }
 
-export function expressionSwatches(group: string, resolved: ProjectResolvedStyleResponse) {
+export function expressionSwatches(group: string, resolved: ProjectResolvedStyleResponse, textBlock = false) {
   const definitions = groupPaints(resolved.definition, group);
-  return groupPaints(resolved.style, group).map(({ label, material, property, layer }) => {
+  return groupPaints(resolved.style, group).filter(p => !textBlock || p.property.startsWith('unsung.')).map(({ label, material, property, layer }) => {
     // 单色色标折叠后，阴影的求值槽从 gradient 变成 color；用效果根路径关联。
     const slot = (p: string) => p.replace(/\.shadow\.(color|gradient)$/, '.shadow');
     const original = definitions.find(p => slot(p.property) === slot(property) && p.layer === layer);

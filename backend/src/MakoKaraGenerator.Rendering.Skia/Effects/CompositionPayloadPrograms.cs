@@ -63,8 +63,9 @@ internal sealed class CompositionPayloadPrograms : IDisposable
                 "uniform shader color; uniform shader coverage; uniform int sourceOver; uniform float opacity; half4 main(float2 p) { return half4(0,0,0,max(coverage.eval(p).a,sourceOver==1 ? color.eval(p).a : half(0))*opacity); }",
                 ShaderProgramDefinition.RasterProfile, [new("sourceOver", ShaderUniformKind.Int), new("opacity", ShaderUniformKind.Float)],
                 [new("color", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
+            // 8 位擦除量可能向下量化。前景至少遮住自身的 F16 alpha，同时保留更大的显式擦除范围。
             color = CompiledRuntimeShader.Compile(new("host/payload-color.sksl",
-                "uniform shader first; uniform shader next; uniform shader erase; half4 main(float2 p) { return next.eval(p)+first.eval(p)*(1-erase.eval(p).a); }",
+                "uniform shader first; uniform shader next; uniform shader erase; half4 main(float2 p) { half4 c=next.eval(p); return c+first.eval(p)*(1-max(erase.eval(p).a,c.a)); }",
                 ShaderProgramDefinition.RasterProfile, [], [new("first", ShaderSurfaceKind.Color), new("next", ShaderSurfaceKind.Color), new("erase", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
             erasure = CompiledRuntimeShader.Compile(new("host/payload-erasure.sksl",
                 "uniform shader first; uniform shader next; half4 main(float2 p) { half a=first.eval(p).a; half b=next.eval(p).a; return half4(0,0,0,b+a*(1-b)); }",

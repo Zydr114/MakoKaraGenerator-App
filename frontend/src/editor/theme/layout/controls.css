@@ -138,6 +138,11 @@
   height: 100%;
   padding: 0;
 }
+.field input[data-scrub]:not(:focus) {
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+}
 .field.multi {
   height: auto;
   padding: 6px 10px;

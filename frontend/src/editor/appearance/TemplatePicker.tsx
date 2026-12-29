@@ -38,7 +38,7 @@ const NO_INPUTS: Fact<readonly string[]> = { status: 'ready', value: [] };
 
 /** 模板能不能用于这类目标：选择器打开时按后端的试样选项判断（W7 设计 §2.7），还没读到或读失败时按本地规则。 */
 function reasonOf(open: boolean, libraryId: TemplateLibraryId, list: LibraryList, summary: TemplateSummary, kind: SampleTargetKey): string | undefined {
-  if (!open) return applicability(summary, kind);
+  if (!open || kind === 'textBlock') return applicability(summary, kind);
   const fact = templateFacts.targetKeys(libraryId, list.revision, summary);
   return applicability(summary, kind, fact.status === 'ready' ? fact.value : undefined);
 }
@@ -66,6 +66,7 @@ export function TemplatePicker(props: {
   previewSize: PreviewSize;
   canTrial: boolean;
   applyBlocked?: string | undefined;
+  applyError?: () => string | undefined;
   trial: TrialState | undefined;
   onTrial: (libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary, branchInputs: Record<string, string> | undefined) => void;
   onEndTrial: () => void;
@@ -148,9 +149,12 @@ export function TemplatePicker(props: {
     else if (result === 'stale') {
       await library.load();
       setMessage('模板库已更新，已重新读取。请确认后再应用。');
+    } else if (targetKind === 'textBlock') {
+      setMessage(props.applyError?.() ?? '模板未应用。请检查文本块是否存在，以及模板中是否有可用样式或效果。');
     }
   };
 
+  const choose = (value: Choice) => { setMessage(null); setChoice(value); };
   const counts = { builtin: state.builtin?.templates.length ?? 0, personal: state.personal?.templates.length ?? 0 };
   return (
     <FormDialog
@@ -179,8 +183,11 @@ export function TemplatePicker(props: {
             active={!!trialKey}
             size={props.previewSize}
             name={chosen && !blocked ? chosen.name : undefined}
-            idleText={returnedProblem ?? (chosen && !blocked && inputsFact.status !== 'loading' && !inputsReady ? '选好来源后即可试看。' : undefined)}
+            idleText={blocked ?? (chosen && !blocked && inputsFact.status !== 'loading' && !inputsReady ? '选好来源后即可试看。' : undefined)}
           />
+          {targetKind === 'textBlock' && chosen?.hasEffectRecipes && !blocked && (
+            <Note>文本块没有演唱进度。无法绑定到文本块的配方会保留在模板中，应用后可在效果参数中查看。</Note>
+          )}
           {choice && chosen && !blocked && (
             <BranchInputs
               fact={inputsFact}
@@ -225,8 +232,8 @@ export function TemplatePicker(props: {
       {state.personalError && <ReadError error={state.personalError} onRetry={() => void library.load()} />}
       {message && <Note error>{message}</Note>}
       <div className="picker-groups">
-        <PickerGroup title="内置" count={counts.builtin} libraryId="builtin" list={state.builtin} open={props.open} thumbnails={props.thumbnails} query={query} kind={kind} targetKind={targetKind} choice={choice} onChoose={setChoice} />
-        <PickerGroup title="我的" count={counts.personal} libraryId="personal" list={state.personal} open={props.open} thumbnails={props.thumbnails} query={query} kind={kind} targetKind={targetKind} choice={choice} onChoose={setChoice} />
+        <PickerGroup title="内置" count={counts.builtin} libraryId="builtin" list={state.builtin} open={props.open} thumbnails={props.thumbnails} query={query} kind={kind} targetKind={targetKind} choice={choice} onChoose={choose} />
+        <PickerGroup title="我的" count={counts.personal} libraryId="personal" list={state.personal} open={props.open} thumbnails={props.thumbnails} query={query} kind={kind} targetKind={targetKind} choice={choice} onChoose={choose} />
       </div>
     </FormDialog>
   );

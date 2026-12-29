@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Scripting.Projection;
@@ -29,23 +30,31 @@ public sealed class FrameBindingScope
         }
     }
 
+    // 文字单元绑定可能含整块的所有字素。大集合按不可变绑定复用，避免每个字再扫描所有字。
+    private static readonly ConditionalWeakTable<EffectBinding.Tokens, HashSet<TokenId>> TokenSets = new();
+    private static bool IsBound(EffectBinding.Tokens binding, TokenId id) => binding.Ids.Length <= 16
+        ? binding.Ids.Contains(id)
+        : TokenSets.GetValue(binding, static value => [.. value.Ids]).Contains(id);
+
     /// <summary>查询当前真实元素族的输出绑定；过期装载或不存在的源元素不匹配。</summary>
     public bool ContainsToken(EffectBinding binding, FrameToken token)
     {
         ArgumentNullException.ThrowIfNull(binding); ArgumentNullException.ThrowIfNull(token);
         if (!_lines.TryGetValue(token.BindingId.Value, out var line)
-            || line.Frame.Line is not { } source || line.Branch.Id != token.BranchId.Value || source.Id != token.LineId.Value
-            || !(source.Tokens.Any(item => item.Id == token.TokenId.Value)
+            || line.Branch.Id != token.BranchId.Value || line.Content.Id != token.LineId.Value
+            || !token.TokenId.IsValid) return false;
+        bool present = line.Content.ContainsUnit(token.TokenId.Value)
                 || line.LeadIn is { Style.Effects.ParticipateInTextEffects: true } leadIn
-                    && leadIn.Units.Any(unit => unit.SyntheticTokenId == token.TokenId.Value))) return false;
+                    && leadIn.Units.Any(unit => unit.SyntheticTokenId == token.TokenId.Value);
+        if (!present) return false;
         return binding switch
         {
-            EffectBinding.Project => true,
+            EffectBinding.Project => line.Branch.OwnerNodeId is null,
             EffectBinding.Branch branch => branch.Id == token.BranchId,
             EffectBinding.Lines lines => lines.Ids.Contains(token.LineId),
-            EffectBinding.Tokens tokens => tokens.Ids.Contains(token.TokenId),
+            EffectBinding.Tokens tokens => IsBound(tokens, token.TokenId),
             EffectBinding.Clips clips => line.DisplayClipId is { } id && clips.Ids.Contains(new(id)),
-            EffectBinding.Node node => Inside(node, line.ElementId, line.ParentId),
+            EffectBinding.Node node => ContainsRow(node, line),
             _ => false,
         };
     }
@@ -57,14 +66,14 @@ public sealed class FrameBindingScope
         if (!IsCurrentLine(line, out var sample)) return false;
         return binding switch
         {
-            EffectBinding.Project => true,
+            EffectBinding.Project => sample!.Branch.OwnerNodeId is null,
             EffectBinding.Branch branch => branch.Id == line.BranchId,
             EffectBinding.Lines lines => lines.Ids.Contains(line.LineId),
-            EffectBinding.Tokens tokens => sample!.Frame.Line!.Tokens.Any(token => tokens.Ids.Contains(new(token.Id)))
+            EffectBinding.Tokens tokens => sample!.Content.Tokens.Any(token => IsBound(tokens, new(token.Id)))
                 || sample.LeadIn is { Style.Effects.ParticipateInTextEffects: true } leadIn
-                    && leadIn.Units.Any(unit => tokens.Ids.Contains(new(unit.SyntheticTokenId))),
+                    && leadIn.Units.Any(unit => IsBound(tokens, new(unit.SyntheticTokenId))),
             EffectBinding.Clips clips => line.ClipId is { } id && clips.Ids.Contains(id),
-            EffectBinding.Node node => Inside(node, sample!.ElementId, sample.ParentId),
+            EffectBinding.Node node => ContainsRow(node, sample!),
             _ => false,
         };
     }
@@ -95,11 +104,15 @@ public sealed class FrameBindingScope
     private bool IsCurrentLine(FrameLine line, out SceneLineSample? sample)
     {
         if (!_lines.TryGetValue(line.BindingId.Value, out sample)) return false;
-        return sample.Branch.Id == line.BranchId.Value && sample.Frame.Line!.Id == line.LineId.Value
+        return sample.Branch.Id == line.BranchId.Value && sample.Content.Id == line.LineId.Value
             && sample.SourceElementId == line.NodeId.Value
             && SourceParent(sample) == line.ParentId.Value
             && sample.DisplayClipId == line.ClipId?.Value;
     }
+    // 节点自身的文字直接属于该节点，子节点的文字仍须显式开启后代范围。
+    private bool ContainsRow(EffectBinding.Node binding, SceneLineSample line)
+        => line.Branch.OwnerNodeId == binding.Id.Value || Inside(binding, line.ElementId, line.ParentId);
+
     private bool Inside(EffectBinding.Node binding, string id, string? actualParent = null)
     {
         if (!_elements.TryGetValue(id, out var element))

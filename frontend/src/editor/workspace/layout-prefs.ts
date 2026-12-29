@@ -1,6 +1,9 @@
 // 工作区布局（界面改版 §2.6）：分栏宽度、时间轴高度的范围与本机记忆，窗口宽度断点。纯函数，不碰 DOM。
 
-export type LayoutPage = 'lyrics' | 'orchestration' | 'appearance' | 'library';
+import type { LayoutPage, WorkspaceLayout } from '../theme/layout';
+import type { SkinId } from '../theme/skin';
+
+export type { LayoutPage };
 export type Side = 'left' | 'right';
 
 /** 分栏宽度（像素）；双击分隔条回到 initial。 */
@@ -12,7 +15,9 @@ export const SIDE_LIMITS: Record<Side, { min: number; max: number; initial: numb
 /** 个别页面的默认宽度另取：样式库的右栏要放下编辑页签。 */
 const PAGE_INITIAL: Partial<Record<LayoutPage, Partial<Record<Side, number>>>> = { library: { right: 400 } };
 
-export function initialSide(page: LayoutPage, side: Side): number {
+export function initialSide(page: LayoutPage, side: Side, layout: WorkspaceLayout = {}): number {
+  const width = side === 'left' ? layout.leftWidth : layout.rightWidth;
+  if (width !== undefined && Number.isFinite(width)) return clampSide(side, width);
   return PAGE_INITIAL[page]?.[side] ?? SIDE_LIMITS[side].initial;
 }
 
@@ -22,14 +27,40 @@ export const TIMELINE_LIMITS = { min: 150, max: 480 } as const;
 /** 收起或改成覆盖面板后，栏剩下的窄条宽度。 */
 export const RAIL_WIDTH = 40;
 
+export type PinPlacement = 'docked' | 'overlay' | 'rail';
+
 export interface LayoutSizes {
   left: number;
   right: number;
   /** undefined：自然高度。 */
   timeline: number | undefined;
+  inspector?: InspectorPrefs;
+  /** 宽屏右栏的固定、临时展开或收起状态，窄屏覆盖栏不改动它。 */
+  pin?: PinPlacement;
+  /** 快捷面板与完整右栏二选一。 */
+  showQuickPanel?: boolean;
+  /** 常驻快捷栏独立控制的宽屏右栏。临时覆盖、可用高度和旧版快捷选择不改变它。 */
+  showInspector?: boolean;
 }
 
-export const layoutKey = (page: LayoutPage) => `mako.layout.${page}`;
+/** 相对画布右上角的偏移和展开尺寸。临时缩窗时只约束显示，不覆盖首选尺寸。 */
+export interface InspectorPrefs {
+  floating: boolean;
+  folded: boolean;
+  right: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export const INSPECTOR_HEIGHT = { min: 220, max: 900, initial: 440 };
+export const INSPECTOR_INSET = 12;
+
+export function defaultInspector(floating: boolean, width: number): InspectorPrefs {
+  return { floating, folded: false, right: INSPECTOR_INSET, top: 54, width, height: INSPECTOR_HEIGHT.initial };
+}
+
+export const layoutKey = (page: LayoutPage, skin: SkinId) => `mako.layout.${skin}.${page}`;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(value)));
 
@@ -42,7 +73,7 @@ export function clampTimeline(px: number): number {
 }
 
 /** 读本机记的尺寸；缺项、坏值、越界都回到默认或夹到范围里。 */
-export function parseLayout(text: string | null, page: LayoutPage = 'lyrics'): LayoutSizes {
+export function parseLayout(text: string | null, page: LayoutPage = 'lyrics', layout: WorkspaceLayout = {}): LayoutSizes {
   let raw: Record<string, unknown> = {};
   try {
     const parsed: unknown = text ? JSON.parse(text) : {};
@@ -54,28 +85,49 @@ export function parseLayout(text: string | null, page: LayoutPage = 'lyrics'): L
   const left = num(raw.left);
   const right = num(raw.right);
   const timeline = num(raw.timeline);
-  return {
-    left: left === undefined ? initialSide(page, 'left') : clampSide('left', left),
-    right: right === undefined ? initialSide(page, 'right') : clampSide('right', right),
+  const sizes: LayoutSizes = {
+    left: left === undefined ? initialSide(page, 'left', layout) : clampSide('left', left),
+    right: right === undefined ? initialSide(page, 'right', layout) : clampSide('right', right),
     timeline: timeline === undefined ? undefined : clampTimeline(timeline),
   };
+  if (layout.floatingInspector) {
+    const saved = raw.inspector && typeof raw.inspector === 'object' ? raw.inspector as Record<string, unknown> : {};
+    const base = defaultInspector(layout.floatingInspector === 'floating', sizes.right);
+    sizes.inspector = {
+      floating: typeof saved.floating === 'boolean' ? saved.floating : base.floating,
+      folded: saved.folded === true,
+      right: Math.max(0, Math.round(num(saved.right) ?? base.right)),
+      top: Math.max(0, Math.round(num(saved.top) ?? base.top)),
+      width: clampSide('right', num(saved.width) ?? base.width),
+      height: clamp(num(saved.height) ?? base.height, INSPECTOR_HEIGHT.min, INSPECTOR_HEIGHT.max),
+    };
+  } else if (layout.pinnableInspector) {
+    sizes.pin = raw.pin === 'overlay' || raw.pin === 'rail' ? raw.pin : 'docked';
+  } else if (layout.quickPanel === 'bottom') {
+    sizes.showQuickPanel = raw.showQuickPanel !== false;
+  } else if (layout.quickPanel === 'persistent') {
+    sizes.showInspector = raw.showInspector !== false;
+  }
+  return sizes;
 }
 
 /**
  * 窗口宽度断点（界面改版 §2.6、§7.1）：
  * ≥ 1440 两栏常驻。编排和外观在宽屏 150% 缩放下也要让出成片区域，1280 起并排。
  * 其他工作区 1200～1439 右栏为覆盖面板。< 1200 左右栏都是覆盖面板，同一时间只开一个。
- * < 960 另外在顶部提示换更宽的窗口（布局同 < 1200）。
+ * 联动布局在并排断点以下仅左栏覆盖，右栏始终可见。< 960 另外提示换更宽的窗口。
  */
-export type WidthMode = 'docked' | 'rightOverlay' | 'bothOverlay';
+export type WidthMode = 'docked' | 'leftOverlay' | 'rightOverlay' | 'bothOverlay';
 
 export const NARROW_WIDTH = 960;
 
-export function widthMode(width: number, page?: LayoutPage): WidthMode {
+export function widthMode(width: number, page?: LayoutPage, keepRight = false): WidthMode {
   const preview = page === 'appearance' || page === 'orchestration';
-  return width >= (preview ? 1280 : 1440) ? 'docked' : width >= 1200 ? 'rightOverlay' : 'bothOverlay';
+  if (width >= (preview ? 1280 : 1440)) return 'docked';
+  if (keepRight) return 'leftOverlay';
+  return width >= 1200 ? 'rightOverlay' : 'bothOverlay';
 }
 
 export function isOverlaySide(mode: WidthMode, side: Side): boolean {
-  return mode === 'bothOverlay' || (mode === 'rightOverlay' && side === 'right');
+  return mode === 'bothOverlay' || mode === `${side}Overlay`;
 }

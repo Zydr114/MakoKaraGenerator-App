@@ -59,14 +59,15 @@ public sealed partial class SkiaRenderPipeline
         var local = member?.InkBounds;
         var source = token?.ProgressPath ?? line?.ProgressPath;
         ImmutableArray<SweepSegment> segments = token?.SweepSegments ?? [];
-        if (token is null && scene?.Frame.Line?.Time is { } range && range.EndUs > range.StartUs)
+        if (token is null && scene?.Content.Time is { } range && range.EndUs > range.StartUs)
             segments = [new(new(range.StartUs, range.EndUs), 0, 1)];
         var sweep = SweepSample.At(source, segments, request.TimeUs);
         var exit = scene?.ExitReplica;
         long duration = instance is null || exit is null ? 0
             : request.Project.Effects.GetPackage(instance.PackageId, instance.Revision).LineExitDurationUs;
-        double fontSize = scene?.Frame.Line is { } lyric
-            ? SkiaSceneGeometry.LineBaseStyle(request.Project.LyricStyle, lyric, scene.Branch).FontSizePx : request.Project.LyricStyle.FontSizePx;
+        double fontSize = token is not null ? prepared.GetEffectiveTokenDrawingStyle(token.WithRuby).FontSizePx
+            : scene is not null ? SkiaSceneGeometry.LineBaseStyle(request.Project.LyricStyle, scene).FontSizePx
+            : request.Project.LyricStyle.FontSizePx;
         var inputs = new SkiaGraphShaderInputs
         {
             AudioSpectrum = spectrum,
@@ -77,7 +78,7 @@ public sealed partial class SkiaRenderPipeline
             VisualIndex = token is null ? 0 : prepared.FinalGeometry.Count(t => t.WithRuby.BindingId == token.WithRuby.BindingId
                 && t.BaseGeometry.AdvanceBounds.Left < token.BaseGeometry.AdvanceBounds.Left),
             ClusterCount = clusters.Length, Seed = instance?.Seed ?? 0,
-            RevealProgress = scene?.LoadStartUs is long start && scene.Frame.Line?.Time is { } performance && performance.StartUs > start
+            RevealProgress = scene?.LoadStartUs is long start && scene.Content.Time is { } performance && performance.StartUs > start
                 ? Math.Clamp((double)(request.TimeUs - start) / (performance.StartUs - start), 0, 1) : 1,
             ExitProgress = exit is null ? 0 : duration == 0 ? 1 : Math.Clamp((double)(request.TimeUs - exit.HideTimeUs) / duration, 0, 1),
             SingingProgress = sweep.Progress, SweepProgress = sweep.Progress, SweepSpeed = sweep.Speed,

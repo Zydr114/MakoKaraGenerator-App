@@ -437,12 +437,7 @@ button.source-row:focus-visible {
   background: var(--surface-low);
 }
 
-/* ———— 分页 2 & 3：材质参数与效果参数（分组、折叠卡片与两行完整标签布局） ———— */
-.appearance-parameters .prm > .prm-lbl {
-  line-height: 1.4;
-  font-size: var(--fs-sm);
-  color: var(--on-surface-variant);
-}
+/* ———— 分页 2 & 3：材质参数与效果参数（分组与折叠卡片） ———— */
 .fx-app-section + .fx-app-section {
   border-top: 1px solid var(--line);
 }
@@ -526,4 +521,49 @@ button.source-row:focus-visible {
 .appearance-reselect { background: var(--surface-low); font-size: var(--fs-sm); }
 @media (min-width: 1280px) and (max-height: 810px) {
   .appearance-scope .as-line-name { font-size: var(--fs); }
+}
+
+.basic-style[data-groups='table'] {
+  .basic-heading { background: var(--surface-low); }
+  .basic-property { box-shadow: inset 0 -1px var(--line); }
+  .basic-property:hover { background-image: var(--hover); }
+  .basic-property.overridden > .basic-label { color: var(--on-surface); font-weight: var(--fw-medium); }
+  .basic-label { font-size: var(--fs); }
+}
+.basic-style[data-groups='cards'] {
+  .basic-category { border: none; }
+  .basic-group {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+  }
+  .basic-heading { border-radius: var(--radius-panel); }
+  .basic-group.open > .basic-heading { box-shadow: inset 0 -1px var(--line); }
+  .basic-heading:focus-visible { box-shadow: var(--focus-ring-inset); }
+  .basic-group.open .group-symbol { color: var(--accent); }
+  .basic-property + .basic-property { border-top: 1px solid var(--line); }
+}
+.quick-label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+.quick-font [data-quick="typography.isBold"] button { font-weight: var(--fw-semibold); }
+.quick-font [data-quick="typography.isItalic"] button { font-style: italic; }
+.quick-bank {
+  background: var(--surface-low);
+  border-radius: var(--radius-panel-inset);
+}
+.linked-style .basic-group-title { box-shadow: inset 3px 0 var(--accent); }
+.linked-subheading { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.linked-subheading::after { background: var(--line); }
+.linked-quick .quick-property > .color-input {
+  input, .color-picker-trigger {
+    border-radius: var(--radius-field);
+    background-color: var(--field);
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  input { font: var(--fs-sm) var(--font-mono); color: var(--accent); }
+  input:focus, .color-picker-trigger[data-focus-visible] { box-shadow: var(--focus-ring-inset); }
+  input[aria-invalid=true] { box-shadow: inset 0 0 0 1px var(--error); }
+  &[data-disabled] { opacity: var(--disabled-opacity); }
 }

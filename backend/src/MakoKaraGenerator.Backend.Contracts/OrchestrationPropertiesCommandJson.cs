@@ -3,11 +3,11 @@ using System.Text.Json;
 
 namespace MakoKaraGenerator.Backend.Contracts;
 
-internal static class OrchestrationPropertiesCommandJson
+internal static partial class OrchestrationPropertiesCommandJson
 {
     internal static bool IsType(string? type) => type is "orchestration.setNodeGeometry"
         or "orchestration.setLayoutSettings" or "orchestration.setSlotAnimation" or "orchestration.setProgramAnimationPolicy"
-        or "orchestration.setParagraphs";
+        or "orchestration.setParagraphs" or "orchestration.setStack" or "orchestration.setTextBlocks";
 
     internal static ProjectCommandDto Read(JsonElement root, string type)
     {
@@ -15,12 +15,15 @@ internal static class OrchestrationPropertiesCommandJson
         {
             case "orchestration.setNodeGeometry":
                 var geometry = Object(root, ["type", "nodeId", "placement", "referenceRect"]);
-                var placement = Object(Required(geometry, "placement"), ["x", "y", "anchor", "rotationDegrees", "scale"]);
-                var rect = Object(Required(geometry, "referenceRect"), ["widthRatio", "heightRatio"]);
-                return new SetOrchestrationNodeGeometryCommandDto(Text(geometry, "nodeId"),
-                    new(Number(placement, "x"), Number(placement, "y"), Named(placement, "anchor", ["Center", "TopLeft", "TopCenter", "BottomRight", "LeftCenter", "RightCenter"]),
-                        Number(placement, "rotationDegrees"), Positive(placement, "scale")),
-                    new(Positive(rect, "widthRatio"), Positive(rect, "heightRatio")));
+                return new SetOrchestrationNodeGeometryCommandDto(Text(geometry, "nodeId"), Placement(geometry), ReferenceRect(geometry));
+            case "orchestration.setStack":
+                var group = Object(root, ["type", "containerId", "stack"]);
+                var stack = Required(group, "stack");
+                return new SetStackCommandDto(Text(group, "containerId"), stack.ValueKind == JsonValueKind.Null ? null : Stack(stack));
+            case "orchestration.setTextBlocks":
+                var text = Object(root, ["type", "songFields", "blocks"]);
+                return new SetTextBlocksCommandDto(Items(text, "songFields", 256, Field),
+                    Items(text, "blocks", OrchestrationNodeCreationLimits.MaxNodes, BlockEdit));
             case "orchestration.setLayoutSettings":
                 var settings = Object(root, ["type", "containerId", "safeArea", "maxWidthRatio"]);
                 var area = Object(Required(settings, "safeArea"), ["left", "top", "right", "bottom"]);
@@ -66,6 +69,11 @@ internal static class OrchestrationPropertiesCommandJson
     {
         switch (command)
         {
+            case SetStackCommandDto value:
+                writer.WriteStartObject(); writer.WriteString("type", value.Type); writer.WriteString("containerId", value.ContainerId);
+                writer.WritePropertyName("stack"); JsonSerializer.Serialize(writer, value.Stack, options); writer.WriteEndObject(); break;
+            case SetTextBlocksCommandDto value:
+                JsonSerializer.Serialize(writer, new { type = value.Type, songFields = value.SongFields, blocks = value.Blocks }, options); break;
             case SetOrchestrationNodeGeometryCommandDto value:
                 JsonSerializer.Serialize(writer, new { type = value.Type, nodeId = value.NodeId, placement = value.Placement, referenceRect = value.ReferenceRect }, options); break;
             case SetOrchestrationLayoutSettingsCommandDto value:

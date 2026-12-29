@@ -58,6 +58,11 @@ public sealed partial class ProjectSession
         budget.Item(item.Snapshot.EffectRecipes.Length);
         List<ProjectPresetRecipeDto> recipes = [];
         Dictionary<(string, string), EffectPackageSchemaDto> packages = [];
+        var presentation = Workspace.Project.LyricPresentation;
+        // 字幕允许只应用模板的一部分。读取保留的配方时以实际执行投影为准，快照和覆写原值不动。
+        var running = item.Target.Kind == ProjectEffectBindingKind.Node && presentation.FindNode(item.Target.Id!)?.TextBlock is not null
+            ? item.ProjectInstances(presentation).Where(instance => instance.Enabled).Select(instance => instance.Id).ToHashSet(StringComparer.Ordinal)
+            : null;
         foreach (var recipe in item.Snapshot.EffectRecipes)
         {
             var overlay = item.RecipeOverrides.GetValueOrDefault(recipe.RecipeId);
@@ -65,7 +70,8 @@ public sealed partial class ProjectSession
             budget.Text(recipe.RecipeId, recipe.Name, recipe.PackageId, recipe.Revision, recipe.ExportId, recipe.Parameters.Json, parameters);
             string effective = recipe.Parameters.Merge(overlay?.Parameters).Json;
             budget.Text(effective);
-            bool enabled = item.IsRecipeEnabled(recipe);
+            bool enabled = running is null ? item.IsRecipeEnabled(recipe)
+                : item.Identities.Any(identity => identity.RecipeId == recipe.RecipeId && running.Contains(identity.InstanceId));
             recipes.Add(new(recipe.RecipeId, recipe.Name, (TemplateEffectTargetDto)recipe.Target, recipe.PackageId,
                 recipe.Revision, recipe.ExportId, recipe.Enabled, overlay?.Enabled, enabled,
                 recipe.Parameters.Json, parameters, effective, overlay is not null));
@@ -183,8 +189,10 @@ public sealed partial class ProjectSession
                 var item = candidate.PresetApplications.Items.Single(app => app.Id == patchCommand.ApplicationId);
                 _ = ProjectRecipes(item, checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture), CancellationToken.None);
             }
-            ProjectChangeSetDto changes = prepared.Changed ? new(["presetApplications", "renderInputs"], [], [], [], false)
+            ProjectChangeSetDto changes = prepared.Changed ? PresetChanges(before, candidate)
                 : new([], [], [], [], false);
+            if (changes.Areas.Contains("orchestration"))
+                _ = BuildOrchestration(candidate, checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture));
             ProjectCommandResponse upper = new(ProjectSessionId, RevisionText,
                 prepared.Changed ? checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture) : RevisionText,
                 prepared.Changed, false, false, false, prepared.Changed ? command.Type : Workspace.UndoName,
@@ -205,6 +213,15 @@ public sealed partial class ProjectSession
         { error = new(BackendErrorCode.InvalidRequest, ex.Message, "command.targets"); return null; }
         catch (Exception ex) when (ex is ArgumentException or EffectPackageException)
         { error = new(BackendErrorCode.CommandRejected, ex.Message, "command"); return null; }
+    }
+
+    private static ProjectChangeSetDto PresetChanges(Project before, Project after)
+    {
+        // 根级预设预览在没有任何字幕时也需要刷新。
+        var root = new ProjectEffectBinding(ProjectEffectBindingKind.Project);
+        return HasTextBlockStyleProjection(after) || !Equals(before.PresetApplications.Find(root), after.PresetApplications.Find(root))
+            ? new(["presetApplications", "orchestration", "renderInputs"], [], [], [], false)
+            : new(["presetApplications", "renderInputs"], [], [], [], false);
     }
 
     private void ValidatePresetApplicationsProjection(Project candidate, string revision)

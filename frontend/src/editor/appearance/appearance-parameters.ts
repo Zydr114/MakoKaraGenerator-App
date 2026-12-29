@@ -13,14 +13,15 @@ export interface MaterialSlot {
   label: string;
 }
 
-export function packageMaterialSlots(style: CanonicalStyle) {
+export function packageMaterialSlots(style: CanonicalStyle, textBlock = false) {
   const slots: MaterialSlot[] = [];
   function add(property: MaterialProperty, material: StyleMaterial | undefined, label: string, layer?: number) {
     if (material?.kind === 'package') slots.push({ property, material, label, ...(layer === undefined ? {} : { layer }) });
   }
   add('unsung.fill', style.unsung.fill, '未唱填充');
-  add('sung.fill', style.sung.fill, '已唱填充');
+  if (!textBlock) add('sung.fill', style.sung.fill, '已唱填充');
   style.unsung.strokes.forEach((stroke, layer) => add('unsung.strokes', stroke.material, layer === 0 ? '未唱描边' : `未唱描边第 ${layer + 1} 层`, layer));
+  if (textBlock) return { slots, sungFollows: false };
   const sung = style.sung.strokes;
   if (sung.kind === 'set') sung.value.forEach((stroke, layer) => add('sung.strokes', stroke.material, layer === 0 ? '已唱描边' : `已唱描边第 ${layer + 1} 层`, layer));
   return { slots, sungFollows: sung.kind === 'follow' && style.unsung.strokes.some(stroke => stroke.material.kind === 'package') };
@@ -77,8 +78,14 @@ export function inheritedEffectApplications(target: AppearanceTarget, index: App
     .map(app => ({ source, app })));
 }
 
+/** 快照指定启用但后端没有为当前节点生成实例。过渡帧没有可见输出不影响此状态。 */
+export function recipeUnavailable(app: PresetApplication, recipe: ProjectPresetRecipe) {
+  return app.target.kind === 'node' && app.enabled && (recipe.overrideEnabled ?? recipe.snapshotEnabled) && !recipe.effectiveEnabled;
+}
+
 /** 整个分配优先，配方是否有效取后端计算结果。此处没有逐帧可见性数据。 */
 export function recipeState(app: PresetApplication, recipe: ProjectPresetRecipe) {
+  if (recipeUnavailable(app, recipe)) return '已保留，当前文本块不支持';
   if (!app.enabled && (recipe.overrideEnabled ?? recipe.snapshotEnabled)) return '随模板停用';
   if (recipe.effectiveEnabled) return recipe.overrideEnabled === true ? '单独启用' : '已启用';
   return recipe.overrideEnabled === false ? '单独停用' : '默认停用';

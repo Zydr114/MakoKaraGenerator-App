@@ -7,6 +7,31 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed partial class ImageGraphCompositionChainTests
 {
     [Fact]
+    public void 擦除量向下量化时前景仍按实际浮点透明度遮挡下层()
+    {
+        using var device = new CpuSkiaRenderDevice();
+        using var host = new SceneCompositionProgram(device, GraphExecutionBudget.Default);
+        var bounds = new GraphRect(0, 0, 1, 1);
+        var context = Frame(bounds: bounds);
+        using var blue = new Surface(SKColors.Blue, bounds: bounds);
+        using var red = new Surface(SKColors.Red, bounds: bounds);
+        using var below = host.CaptureCompositionPayload(blue.Value, context);
+        // 129/256 可由 F16 精确表示，写入 8 位擦除表面后仅剩 128/255。
+        const double alpha = 129d / 256;
+        using var above = host.CaptureCompositionPayload(red.Value, context, opacity: alpha);
+        Assert.Equal(128, Pixel(above.Erasure, 0, 0)[3]);
+
+        using var output = host.ComposePayloads([below, above]);
+        // 直接检查线性预乘色，转为 8 位会掩盖越界的 alpha 和多透出的蓝色。
+        using var pixel = new SKBitmap(SkiaColorSpaces.LinearColor(1, 1));
+        Assert.True(output.Color.Image.ReadPixels(pixel.Info, pixel.GetPixels(), pixel.RowBytes, 0, 0));
+        var rgba = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Half>(pixel.Bytes.AsSpan());
+        Assert.Equal((Half)alpha, rgba[0]);
+        Assert.Equal((Half)(1 - alpha), rgba[2]);
+        Assert.Equal((Half)1, rgba[3]);
+    }
+
+    [Fact]
     public void G0_Host_独立宿主无需作者Graph计划也能保持闭合payload像素()
     {
         using var device = new CpuSkiaRenderDevice();

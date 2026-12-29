@@ -83,12 +83,17 @@ internal static class SceneMeasurementWorker
         fallback.Add(measured.Frame);
         if (fallback.Truncated) throw new WorkerProtocolException("测量兜底诊断超过预算。", "SceneMeasurementBudgetExceeded");
         var scene = measured.Scene;
-        if (scene.Definition.Elements.Length > SceneMeasurementContract.MaximumElements
-            || scene.Elements.Sum(element => (long)element.WorldCorners.Length) > SceneMeasurementContract.MaximumCorners)
+        // 可编辑定义是回执的唯一身份集合。内部展示行参与渲染，几何只通过所属容器返回。
+        var renderSnapshot = request.Mode == "layout" ? LayoutReferenceScene.CreateSnapshot(snapshot) : snapshot;
+        var definitions = SceneDefinitionBuilder.BuildEditable(renderSnapshot).Elements;
+        if (definitions.Length > SceneMeasurementContract.MaximumElements)
+            throw new WorkerProtocolException("完整测量定义超过预算。", "SceneMeasurementBudgetExceeded");
+        var editable = definitions.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        var elements = scene.Elements.Where(item => editable.Contains(item.Id)).ToDictionary(item => item.Id, StringComparer.Ordinal);
+        if (elements.Values.Sum(element => (long)element.WorldCorners.Length) > SceneMeasurementContract.MaximumCorners)
             throw new WorkerProtocolException("完整测量几何超过预算。", "SceneMeasurementBudgetExceeded");
-        var elements = scene.Elements.ToDictionary(element => element.Id, StringComparer.Ordinal);
-        var lines = scene.Lines.ToDictionary(line => line.ElementId, StringComparer.Ordinal);
-        var output = scene.Definition.Elements.Select(definition => {
+        var lines = scene.Lines.Where(line => editable.Contains(line.ElementId)).ToDictionary(line => line.ElementId, StringComparer.Ordinal);
+        var output = definitions.Select(definition => {
             elements.TryGetValue(definition.Id, out var element);
             lines.TryGetValue(definition.Id, out var line);
             var persistent = measured.Nodes.GetValueOrDefault(definition.Id);

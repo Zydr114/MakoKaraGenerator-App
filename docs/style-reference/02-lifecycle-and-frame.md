@@ -156,6 +156,14 @@
 
 `FramePresentations` 提供 `LinesInBinding`、`TokensInBinding`、`MarksInBinding`，以及真实组目录 `Groups`。
 
+在工程 Schema 42 中，独立文本块的模板绑定保存在节点上。宿主依据导出声明选择 SDK v2 的既有目标。已支持 `node` 的控制器仍接收节点绑定。仅支持 `lines` 或 `tokens` 且能在块内执行的控制器，接收该块对应的行或文字单元。SDK v2 的公开签名保持不变。
+
+- 处理整块变换、透明度和组图像图时，从 `TextFrame.GroupGeometry` 取 `GroupTarget`。填充和各层描边也可以使用包材质。
+- 仅声明 `node` 绑定的控制器也能读取绑定范围内正在展示的文字。例如，倒影效果可以读取最终文字几何并向 Overlay 绘制，无须额外声明行或单元写入。空块或尚未装载的块没有当前展示行。读取范围不会扩大效果的写入权限。
+- 处理文字时，按 `LinesInBinding`、`TokensInBinding` 和 `TextFrame.LineLoads` 读取当前展示。每个非空行有自己的装载。文本块自身的节点绑定可访问本块的展示行，祖先节点需要开启后代范围。工程级歌词效果不会自动扩展到这些行。
+- 同一行可有多种字体与字号。样式片段边界不决定动画单元。宿主在整形后合并无法独立移动的连字，脚本应读取真实绘制单元及几何，避免按字符数或首个字号估算。临时行与单元身份仅用于本次工程快照，勿写入工程或解析其前缀。
+- 字幕按显示区间装载、隐藏。使用声明的退场时长时，宿主保留隐藏前的几何供效果继续读取。同一时刻最多允许 128 个退出副本，歌词与字幕共用此预算。字幕不提供演唱进度、演唱者和注音。若效果需要这些输入，请检查可用性，或用装载时钟实现入场与退场。
+
 从工程 Schema v36（0.121.0）起，开启 `ParticipateInTextEffects` 的内联前奏单元以合成字词 `__mako_leadin__/{cueId}/{unitIndex}` 出现在 `TokensInBinding` 中，排在同一行的歌词字词之前。遍历字词的现有文字过渡、强调和材质 `.mkfx` 可直接作用于这些单元。开启 `SyncSingingEmphasis` 时，强调效果可读取各单元推进区间的演唱进度，默认进度来源为 `Missing`。SDK 为二进制兼容保留 `MarksInBinding` 和 `TextMarkTarget`，内联前奏在 `MarksInBinding` 中没有条目。
 
 `FrameLine` 包括 `LineId`、`BranchId`、`BindingId`、`NodeId`、`ParentId`、`ProgramId`、可空的 `ClipId` / `CueId`、`DisplayPhase`、`EnterProgress` 和 `Target`。`DisplayPhase` 为 `Preparing`、`Performing`、`Retained`。

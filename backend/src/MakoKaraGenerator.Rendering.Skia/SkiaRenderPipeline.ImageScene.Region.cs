@@ -11,8 +11,6 @@ public sealed partial class SkiaRenderPipeline
 {
     /// <summary>逻辑像素的抗锯齿与取整余量。</summary>
     private const double ObjectRegionMarginPx = 2;
-    /// <summary>Skia 默认斜接上限；描边按 2 倍宽外扩绘制，尖角最远伸出 MiterLimit × 宽。</summary>
-    private const double StrokeMiterLimit = 4;
 
     /// <summary>按对象实际区域收紧材质框（O7）与图导出的目标框（第 12 条）；仅测试关闭以对照整屏框的像素。</summary>
     internal bool TightObjectRegions { get; set; } = true;
@@ -162,29 +160,13 @@ public sealed partial class SkiaRenderPipeline
         {
             var appearance = scaled.Appearance(state == TextState.Sung);
             double reach = target is null ? 0 : scale * prepared.TransientDecorationExtent(target, state, !glowOnly);
-            if (appearance.Glow is { IsEnabled: true } halo) reach = Math.Max(reach, ValidateGlow(halo));
-            if (!glowOnly && appearance.Shadow is { IsEnabled: true } shade)
-                reach = Math.Max(reach, Math.Max(Math.Abs(shade.OffsetXPx), Math.Abs(shade.OffsetYPx)) + 3d * shade.BlurRadiusPx + shade.SpreadPx);
-            return glowOnly && reach == 0 ? 0 : OutlineExtent(appearance.Strokes) + reach;
+            return CaptureDecorationExtent(appearance, reach, glowOnly);
         }
     }
 
     private static double RubyScale(LyricStyle style, SceneLineSample line, RubyId rubyId)
-        => line.Frame.Line?.RubyAnnotations.FirstOrDefault(annotation => annotation.Id == rubyId.Value) is { } annotation
+        => line.Content.RubyAnnotations.FirstOrDefault(annotation => annotation.Id == rubyId.Value) is { } annotation
             ? style.Ruby.ResolveScale(annotation) : 1d;
-
-    /// <summary>整体轮廓画到字框之外的像素数：各层累计宽度乘该层拐角系数（斜接按上限）的最大值；不绘制时为 0。</summary>
-    private static double OutlineExtent(MakoKaraGenerator.Core.Projects.StrokeLayers strokes)
-    {
-        if (!strokes.IsEnabled) return 0;
-        double outline = 0, reach = 0;
-        foreach (var layer in strokes)
-        {
-            reach += layer.WidthPx;
-            outline = Math.Max(outline, reach * (layer.Join == MakoKaraGenerator.Core.Projects.StrokeJoin.Miter ? StrokeMiterLimit : 1));
-        }
-        return outline;
-    }
 
     /// <summary>
     /// 材质工作框：目标框加图声明外扩，不超出程序框（与收紧前整框一致的上限）。

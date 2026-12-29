@@ -82,7 +82,7 @@ public sealed class TimelineProjection
     internal sealed class SharedSourceBase
     {
         public readonly ProjectSnapshot NormalizedSnapshot;
-        public readonly ImmutableDictionary<(BranchId BranchId, LineId LineId), LyricLine> SourceLines;
+        public readonly ImmutableDictionary<(BranchId BranchId, LineId LineId), TextLineContent> SourceLines;
         public readonly HashSet<BranchId> StaticCustomBranches;
         public readonly HashSet<NodeId> RetainingSlots;
         public readonly ImmutableArray<IndexedLoad> AllLoads;
@@ -92,7 +92,7 @@ public sealed class TimelineProjection
         {
             const int MaximumEntries = 200_000;
             NormalizedSnapshot = snapshot with { LyricPresentation = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics) };
-            SourceLines = NormalizedSnapshot.Lyrics.Branches
+            SourceLines = TextPresentationCatalog.For(snapshot).Branches
                 .SelectMany(branch => branch.Lines.Select(line => (Key: (new BranchId(branch.Id), new LineId(line.Id)), Line: line)))
                 .ToImmutableDictionary(static item => item.Key, static item => item.Line);
             StaticCustomBranches = TimelineProjection.StaticCustomBranches(NormalizedSnapshot);
@@ -100,12 +100,14 @@ public sealed class TimelineProjection
                 .Where(node => node.Layout?.SlotAnimation?.RetentionPolicy == SlotRetentionPolicy.UntilSlotReplacement)
                 .SelectMany(node => node.Layout!.SlotIds).Select(id => new NodeId(id))];
 
-            var schedules = new Dictionary<string, (LyricBranch Branch, LyricDisplayOccurrence Occurrence)>(StringComparer.Ordinal);
-            var sourceLinesById = new Dictionary<string, (LyricBranch Branch, LyricLine Line)>(StringComparer.Ordinal);
-            foreach (var branch in NormalizedSnapshot.Lyrics.Branches)
+            var schedules = new Dictionary<string, LyricDisplayOccurrence>(StringComparer.Ordinal);
+            var followPrimary = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var branch in snapshot.Lyrics.Branches)
             {
                 token.ThrowIfCancellationRequested();
-                foreach (var line in branch.Lines) sourceLinesById[line.Id] = (branch, line);
+                if (branch.TimingMode == LyricBranchTimingMode.FollowPrimary)
+                    foreach (var line in branch.Lines)
+                        if (line.PrimaryLineId is { } primaryId) followPrimary.Add(line.Id, primaryId);
                 if (branch.TimingMode == LyricBranchTimingMode.None) continue;
                 var program = NormalizedSnapshot.LyricPresentation.FindProgram(branch.Id)!;
                 foreach (var occurrence in LyricDisplayScheduleBuilder.Build(branch, program, NormalizedSnapshot.LyricPresentation))
@@ -117,7 +119,7 @@ public sealed class TimelineProjection
                     string parent = occurrence.SlotIndex < 0 ? container : NormalizedSnapshot.LyricPresentation.FindNode(container)!.Layout!.SlotIds[occurrence.SlotIndex];
                     string id = Uri.EscapeDataString(program.Id) + "/binding/" + Uri.EscapeDataString(occurrence.Segment.Identity) + "/"
                         + Uri.EscapeDataString(parent) + "/" + Uri.EscapeDataString(occurrence.Line.Id);
-                    if (!schedules.TryAdd(id, (branch, occurrence)))
+                    if (!schedules.TryAdd(id, occurrence))
                         throw new PreparedFrameException("InvalidSourceIndex", "装载计划身份重复。");
                 }
             }
@@ -165,8 +167,7 @@ public sealed class TimelineProjection
                 var entered = raw.Entered;
                 long? hide = raw.Hide;
                 bool hasSchedule = schedules.TryGetValue(LyricSceneSampler.SourceBindingKey(entered.Binding.BindingId.Value), out var plan);
-                var original = sourceLinesById[entered.Binding.LineId.Value];
-                if (!hasSchedule && original.Branch.TimingMode == LyricBranchTimingMode.FollowPrimary && original.Line.PrimaryLineId is { } primaryLine
+                if (!hasSchedule && followPrimary.TryGetValue(entered.Binding.LineId.Value, out var primaryLine)
                     && enteredByLine.TryGetValue(new(primaryLine), out var associated))
                 {
                     foreach (var primary in associated)
@@ -178,7 +179,7 @@ public sealed class TimelineProjection
                         break;
                     }
                 }
-                TimeRange? preparation = hasSchedule && plan.Occurrence.LeadIn is not null && plan.Occurrence.Line.Time is { } lyricRange
+                TimeRange? preparation = hasSchedule && plan!.LeadIn is not null && plan.Line.Time is { } lyricRange
                     ? Clip(entered.TimeUs, lyricRange.StartUs, entered.TimeUs, hide) : null;
                 var load = new SourcePresentationLoad(entered.Binding, entered.TimeUs, hide, raw.Ordinal, preparation, null);
                 var indexed = new IndexedLoad(entered, load, raw.Ordinal);
@@ -207,6 +208,8 @@ public sealed class TimelineProjection
         var created = new SharedSourceBase(snapshot, this, token);
         return _sharedSourceBases.GetValue(snapshot, _ => created);
     }
+
+    internal ImmutableDictionary<BranchId, NodeId> NodeOwners { get; private init; } = ImmutableDictionary<BranchId, NodeId>.Empty;
 
     private TimelineProjection(ContentCatalog content, SceneCatalog scene, ImmutableArray<TimelineEvent> events)
     {
@@ -246,7 +249,12 @@ public sealed class TimelineProjection
         events.Sort(TimelineEvent.Comparer);
         if (events.Select(static evt => evt.EventId).Distinct().Count() != events.Count)
             throw new PreparedFrameException("DuplicateTimelineEvent", "固定事件表中存在重复身份，不能悄悄去重。");
-        return new(content, scene, [.. events]);
+        return new(content, scene, [.. events])
+        {
+            NodeOwners = TextPresentationCatalog.For(snapshot).Branches
+                .Where(static branch => branch.OwnerNodeId is not null)
+                .ToImmutableDictionary(static branch => new BranchId(branch.Id), static branch => new NodeId(branch.OwnerNodeId!)),
+        };
     }
     private static void AddPerformance(ProjectSnapshot snapshot, ContentCatalog content, ReplayReason reason, List<TimelineEvent> events, CancellationToken cancellationToken)
     {
@@ -282,6 +290,13 @@ public sealed class TimelineProjection
     {
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
         SortedSet<long> boundaries = [0];
+        // 独立显示区间只引入可见性边界。演唱事件始终由真实定时数据派生。
+        foreach (var row in TextPresentationCatalog.For(snapshot).Rows)
+        {
+            if (row.StartUs >= row.EndUs) continue;
+            boundaries.Add(row.StartUs);
+            boundaries.Add(row.EndUs);
+        }
         foreach (var line in content.Lines)
             if (line.TimeRange is { } range) { boundaries.Add(range.StartUs); boundaries.Add(range.EndUs); }
         // 逐字起止事件不改变行／装载／元素可见性，排除 TokenStarted/TokenCompleted 可将边界采样量削减约 85-90%。

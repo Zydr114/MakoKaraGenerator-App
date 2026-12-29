@@ -29,7 +29,7 @@ public sealed class LyricBranchIntegrationTests
     }
 
     [Fact]
-    public void 静态多行片头保存重开保留工程38和歌词22及分支行序()
+    public void 静态多行自定义歌词分支重开保留当前工程与歌词版本及行序()
     {
         using TemporaryDirectory directory = new();
         var project = Example();
@@ -40,7 +40,7 @@ public sealed class LyricBranchIntegrationTests
         project = PresentationEditor.SetBranch(project, new() { BranchId = intro.Id, DefaultPlacement = ScenePlacement.Create(new(.5, .36)) });
         ProjectStore.Save(project, directory.Path);
         var reopened = ProjectStore.Load(directory.Path).Project!;
-        Assert.Equal(40, reopened.SchemaVersion);
+        Assert.Equal(42, reopened.SchemaVersion);
         Assert.Equal(22, reopened.Lyrics.SchemaVersion);
         Assert.Equal(project, reopened);
     }

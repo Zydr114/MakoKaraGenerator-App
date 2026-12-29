@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { createPlainBlock, PLAIN_PRESETS } from '../../src/editor/text-blocks/draft';
 import { marketPackageIncompatibility } from '../../src/editor/market/market-compatibility';
 import { paragraphsCommand, RETENTION_POLICY_OPTIONS } from '../../src/editor/model/orchestration-properties';
 import { MakoClient, MemoryIdentityStore, staticBootstrapProvider } from '../../src/client';
@@ -96,6 +97,23 @@ describe('冻结合同', () => {
       expect(createHash('sha256').update(readFileSync(local)).digest('hex'), name).toBe(sha);
     }
     expect(OPENAPI_PATH).toBe(fileURLToPath(new URL('openapi.json', contractDir)));
+  });
+});
+
+describe('字幕模板合同（1.81.0）', () => {
+  it('为每个新建预设返回继承基线，并可携带稀疏样式创建字幕', () => {
+    expect(contract.schema('TextBlockPresetStylesDto').required).toEqual(expect.arrayContaining([...PLAIN_PRESETS]));
+    expect(contract.schema('ProjectOrchestrationResponse').required).toContain('textBlockPresetStyles');
+    expect(contract.schema('ProjectOrchestrationNodeDto').properties).toHaveProperty('textBlockBaseStyle');
+    expect(contract.schema('ProjectOrchestrationNodeDto').properties).toHaveProperty('newTextBlockPresetStyles');
+    for (const preset of PLAIN_PRESETS) {
+      const block = createPlainBlock(preset, 1080);
+      block.textBlock.rows[0]!.spans[0]!.text = '示例';
+      block.textBlock.style = [{ property: 'unsung.glow.opacity', value: 0.8 }];
+      const schema = 'TextBlockEditDtoInput';
+      expect(contract.validateNamed(schema, block)).toEqual([]);
+      expect(contract.validateNamed(schema, { ...block, initialPreset: 'bad' })).not.toEqual([]);
+    }
   });
 });
 
@@ -223,7 +241,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
     expect([...JOB_STATES].sort()).toEqual([...job.state!.enum].sort());
   });
 
-  it('106 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
+  it('108 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
     const types = commandTypes('ProjectCommandDtoInput');
     const expected = [
       'lyrics.setTimeRange',
@@ -287,6 +305,8 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.setSlotAnimation',
       'orchestration.setProgramAnimationPolicy',
       'orchestration.setParagraphs',
+      'orchestration.setStack',
+      'orchestration.setTextBlocks',
       'orchestration.setProgramLeadInStyle',
       'orchestration.createLeadIn',
       'orchestration.updateLeadIn',
@@ -334,7 +354,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.mergeClips',
     ] as const satisfies readonly ProjectCommandType[];
     expectTypeOf<(typeof expected)[number]>().toEqualTypeOf<ProjectCommandType>();
-    expect(types).toHaveLength(106);
+    expect(types).toHaveLength(108);
     expect(types.sort()).toEqual([...expected].sort());
   });
 

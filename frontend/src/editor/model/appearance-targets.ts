@@ -7,6 +7,7 @@ import {
   type LyricBranchSummary,
   type OrchestrationNode,
   type PresetApplicationTarget,
+  type StylePropertyPath,
   type StyleTarget,
   type TemplatePreviewOptionsResponse,
   type TemplateSummary,
@@ -155,7 +156,7 @@ export function branchName(branchId: string, branches: readonly LyricBranchSumma
 
 /** 编排节点是什么：槽位、容器、组。 */
 export function nodeKindText(model: OrchestrationModel, node: OrchestrationNode): string {
-  return { slot: '槽位', container: '容器', group: '组' }[nodeRole(model, node)];
+  return { slot: '槽位', container: '容器', group: '组', textBlock: '文本块' }[nodeRole(model, node)];
 }
 
 /** 来源里片段的显示名（按 clipsOf 的序号命名没有名称的片段）。 */
@@ -251,15 +252,15 @@ export function targetCountText(targets: readonly AppearanceTarget[], model?: Or
   }
 }
 
-/** 试样选项里的目标键（W7 设计 §2.7）：节点使用 group。 */
-export type SampleTargetKey = 'project' | 'branch' | 'line' | 'token' | 'clip' | 'group';
+/** 文本块可同时承载组、展示行和文字单元，单独标识。 */
+export type SampleTargetKey = 'project' | 'branch' | 'line' | 'token' | 'clip' | 'group' | 'textBlock';
 
-export const SAMPLE_KEY_TEXT: Record<SampleTargetKey, string> = { project: '工程默认', branch: '来源', line: '行', token: '文本单元', clip: '片段', group: '容器或组' };
+export const SAMPLE_KEY_TEXT: Record<SampleTargetKey, string> = { project: '工程默认', branch: '来源', line: '行', token: '文本单元', clip: '片段', group: '容器或组', textBlock: '文本块' };
 
 /** 目标在试样选项里对应的目标键。 */
-export function sampleKeyOf(target: AppearanceTarget | undefined): SampleTargetKey {
+export function sampleKeyOf(target: AppearanceTarget | undefined, model?: OrchestrationModel): SampleTargetKey {
   if (!target) return 'project';
-  if (target.kind === 'node') return 'group';
+  if (target.kind === 'node') return model?.byId.get(target.nodeId)?.textBlock ? 'textBlock' : 'group';
   return target.kind;
 }
 
@@ -275,15 +276,24 @@ export function sampleTargetKeys(options: Pick<TemplatePreviewOptionsResponse, '
  */
 export function applicability(summary: TemplateSummary, key: SampleTargetKey, targetKeys?: readonly string[]): string | undefined {
   const local = localApplicability(summary, key);
-  if (!targetKeys) return local;
+  // 普通组、歌词行和单个字的试样都无法代表混合配方的字幕。由真实对象试看和应用校验可执行部分。
+  if (!targetKeys || key === 'textBlock') return local;
   if (targetKeys.includes(key)) return undefined;
   if (local) return local;
   if (key === 'token' && summary.hasEffectRecipes) return '含作用于整行的效果，不能用于文本单元';
   return `这个模板不能用于${SAMPLE_KEY_TEXT[key]}`;
 }
 
+export function supportsTextBlockProperty(path: StylePropertyPath) {
+  return path.startsWith('typography.') || path.startsWith('unsung.') || path === 'opacity';
+}
+
 function localApplicability(summary: TemplateSummary, key: SampleTargetKey): string | undefined {
-  if (summary.kind === 'token' && key !== 'token') return '文本单元用途，只能用于文本单元';
+  if (key === 'textBlock') {
+    return summary.hasEffectRecipes || summary.properties.some(supportsTextBlockProperty)
+      ? undefined : '模板中没有可用于文本块的文字、未唱样式或透明度';
+  }
+  if (summary.kind === 'token' && key !== 'token') return '文本单元用途，只能用于文本单元或文本块';
   if (key === 'token') {
     const allowed = new Set(TOKEN_TEMPLATE_PROPERTIES);
     const groups = TEMPLATE_GROUPS.filter((g) => groupIncluded(g, summary.properties) && g.properties.some((p) => summary.properties.includes(p) && !allowed.has(p)));

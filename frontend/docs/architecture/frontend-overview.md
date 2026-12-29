@@ -65,9 +65,10 @@ flowchart TB
 | 风格 | 默认强调色种子 | 外观 |
 | --- | --- | --- |
 | MD3 Compact | 标志蓝 `#019BFE` | 圆角面板、胶囊控件与色调表面 |
-| Fluent UI | 微软蓝 `#0078D4` | WinUI 3 风格的细描边、输入框底线与选中指示条 |
-| Adobe 紧凑 | 标志紫 `#873AFB` | 中性灰工作区、紧凑工具条与直角拼接面板 |
-| macOS | 系统蓝 `#007AFF` | 半透明侧栏、轻量分段控件、细线图标 |
+| Fluent UI | 微软蓝 `#0078D4` | WinUI 3 风格的分组卡片、可固定侧栏和选中指示条 |
+| Adobe 紧凑 | 标志紫 `#873AFB` | 中性灰工作区、全高属性表和横拖数值 |
+| macOS | 系统蓝 `#007AFF` | 半透明侧栏、轻量分段控件、编排和外观的可浮动检查器 |
+| Synth 工业 | 信号橙 `#EA4E1B` | 分类按键、可输入数值的旋钮、常驻右栏、机械播控、LCD 时间码、状态灯与暖白或暗绿波形 |
 
 种子色是调色器的输入。不同表面、明暗模式和文字对比度要求会产生不同的颜色。工程中的歌词材质、演唱者颜色和导出画面独立于界面风格。调试控制台保留自己的样式入口。
 
@@ -77,11 +78,12 @@ flowchart TB
 | --- | --- |
 | 加载与分包 | `editor.css` 和 `gallery.css` 共用 `core.css`，加载各套带作用域的风格。工作区、歌词、编排、外观、样式库和市场仍按需加载各自的 `theme/*.css` 入口。 |
 | 共享布局与控件 | `layout/*.css` 负责布局和交互几何，`components/*.css` 按语义令牌绘制控件、面板与页面。调整点击命中区和虚拟列表时应核对组件计算使用的行高。 |
+| [主题布局接入指南](theme-layout.md) | `skins/<id>/layout.ts` 可声明页面栏宽、底部区、检查器、快捷面板、参数排布、播控和预览状态灯。在 `skin.ts` 注册后由 `SkinProvider` 提供给共享组件。 |
 | 风格差异 | `skins/<id>/tokens.css` 定义控件高度、圆角、排版、阴影和动效。按需在同目录 `style.css` 中通过 `:root[data-skin='<id>']` 限定特有样式。小样从对应的令牌读取形状。 |
 | 配色 | [`skin.ts`](../../src/editor/theme/skin.ts) 注册各风格的名称、调色器和图标集。`colors.ts` 定义颜色角色及其 CSS 序列化，`scheme.ts` 生成色样。每套风格的算法、默认色与预设保存在自己的 `scheme.ts`，只有 [MD3](../../src/editor/theme/skins/md3/scheme.ts) 使用 Material HCT。 |
 | 本机偏好与首帧 | `theme-store.ts` 管理 `mako.theme` 中的 `skin`、`seeds`、`mode` 和 `vivid`。`index.html` 在 React 启动前恢复风格标识和匹配版本的颜色缓存。添加风格时同步更新首帧支持列表，修改既有配色输出时同步递增两处缓存版本。 |
 | 图标 | `icons.ts` 定义图标接口，`ui/Icon.tsx` 通过 React 上下文即时更换 SVG 坐标、路径和笔画。新增图标时在仓库根目录运行 `node frontend/scripts/gen-icons.mjs` 更新 MD3 资源，并在 `line-icons.ts` 和各风格的 `icons.ts` 中补齐线条图标。 |
-| 时间轴和代码编辑器 | `timeline.ts` 注册各风格的字号、字重和圆角，`timeline-palette.ts` 使用当前颜色角色生成画笔。两者随时间轴加载。`codemirror.ts` 维护两个代码编辑器的主题与语法高亮。 |
+| 时间轴和代码编辑器 | `timeline.ts` 注册各风格的字号、字重、圆角和可选的明暗波形配色，`timeline-palette.ts` 使用当前颜色角色生成画笔。两者随时间轴加载。`codemirror.ts` 维护两个代码编辑器的主题与语法高亮。 |
 
 [依赖测试](../../test/unit/dependency-boundaries.test.ts)、[样式测试](../../test/unit/theme-boundaries.test.ts) 和 [偏好与首帧测试](../../test/unit/theme.test.ts) 检查风格隔离、令牌来源与切换后的恢复。开发时可访问 `/ui-gallery.html?skin=fluent&mode=light` 或 `/ui-gallery.html?skin=adobe&mode=dark&open=dialog`。样张和主程序使用同源偏好，地址参数会写入当前风格和明暗模式。
 
@@ -91,7 +93,7 @@ flowchart TB
 
 | 目录 | 核心文件示例 | 职责说明 |
 | --- | --- | --- |
-| `src/protocol/` | `common.ts`、`int64.ts`、`client.ts`、`project.ts`、`editing.ts`、`style.ts`、`style-expressions.ts`、`orchestration.ts`、`preview.ts`、`gpu-preview.ts`、`render-jobs.ts`、`audio-matrix.ts`、`author*.ts`、`templates.ts` | 手写 TypeScript 协议类型与 Int64 字符串/序列工具，覆盖 116 条路由与 104 种工程命令 |
+| `src/protocol/` | `common.ts`、`int64.ts`、`client.ts`、`project.ts`、`editing.ts`、`style.ts`、`style-expressions.ts`、`orchestration.ts`、`preview.ts`、`gpu-preview.ts`、`render-jobs.ts`、`audio-matrix.ts`、`author*.ts`、`templates.ts` | 手写 TypeScript 协议类型与 Int64 字符串/序列工具，覆盖 116 条路由与 108 种工程命令 |
 | `src/client/` | `mako-client.ts`、`session.ts`、`transport.ts`、`command-queue.ts`、`event-stream.ts`、`sse-parser.ts`、`job-watcher.ts`、`clock.ts`、`bootstrap.ts`、`observable.ts`、`retry.ts` | 完整后端通信 SDK：认证/续期/重启检测、服务端时钟同步、FIFO 命令队列、SSE 流解析与重连、异步任务监视、轻量响应式原语 |
 | `src/editor/session/` | `editor-session.ts`、`project-files.ts`、`project-media.ts` | 工程级会话状态机、修订刷新与本地/桌面文件打开保存桥接 |
 | `src/editor/model/` | `lyrics.ts`、`time.ts`、`timeline*.ts`、`orchestration*.ts`、`style-*.ts`、`performers.ts`、`export-readiness.ts`、`render-device.ts` | 50+ 纯 TS 领域计算与视图模型转换模块（零外部依赖） |

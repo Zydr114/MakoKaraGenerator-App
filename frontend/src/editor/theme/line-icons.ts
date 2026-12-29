@@ -115,6 +115,8 @@ export const linePaths = {
   play_arrow: play,
   'play_arrow-fill': play,
   pause: 'M6 4h3v16H6ZM15 4h3v16h-3Z',
+  stop: 'M6 6h12v12H6Z',
+  'stop-fill': 'M5 5h14v14H5Z',
   'pause-fill': 'M5 5q0-1 1-1h3q1 0 1 1v14q0 1-1 1H6q-1 0-1-1ZM14 5q0-1 1-1h3q1 0 1 1v14q0 1-1 1h-3q-1 0-1-1Z',
   repeat: 'M3 11V9q0-3 3-3h14l-3-3m3 3-3 3M21 13v2q0 3-3 3H4l3 3m-3-3 3-3',
   zoom_in: magnifier + 'M7 10h6m-3-3v6',
@@ -164,5 +166,7 @@ export const linePaths = {
   grid_view: grid,
   'grid_view-fill': grid,
   skip_previous: 'M5 5v14M19 5 9 12l10 7Z',
+  'skip_previous-fill': 'M4 5h3v14H4ZM20 5 9 12l11 7Z',
   skip_next: 'M19 5v14M5 5l10 7-10 7Z',
+  'skip_next-fill': 'M17 5h3v14h-3ZM4 5l11 7-11 7Z',
 } as const satisfies Record<(typeof ICON_NAMES)[number], string>;

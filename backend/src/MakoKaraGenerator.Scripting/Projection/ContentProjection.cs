@@ -26,27 +26,28 @@ public static class ContentProjection
         List<SourceBranch> branches = []; List<SourceLine> lines = [];
         List<SourceToken> tokens = []; List<SourceRuby> ruby = [];
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
-        foreach (var branch in snapshot.Lyrics.Branches)
+        foreach (var branch in TextPresentationCatalog.For(snapshot).Branches)
         {
             BranchId branchId = new(branch.Id);
-            var branchPerformers = Resolve(PerformerColorResolver.ResolvePerformerIds(branch));
+            var branchPerformers = Resolve(branch.Lyric is { } source ? PerformerColorResolver.ResolvePerformerIds(source) : []);
             var lineIds = ImmutableArray.CreateBuilder<LineId>(branch.Lines.Length);
-            var program = tree.FindProgram(branch.Id)!;
+            var program = branch.Lyric is null ? null : tree.FindProgram(branch.Id);
             Dictionary<string, LyricLeadIn> cues = new(StringComparer.Ordinal);
-            foreach (var cue in program.LeadIns)
-                if (cue.Enabled && cue.ResolveStyle(program).Effects.ParticipateInTextEffects)
-                    cues.Add(cue.TargetLineId, cue);
+            if (program is not null)
+                foreach (var cue in program.LeadIns)
+                    if (cue.Enabled && cue.ResolveStyle(program).Effects.ParticipateInTextEffects)
+                        cues.Add(cue.TargetLineId, cue);
 
             foreach (var line in branch.Lines)
             {
                 LineId lineId = new(line.Id);
-                var linePerformers = line.PerformerIds.HasValue
-                    ? Resolve(PerformerColorResolver.ResolvePerformerIds(branch, line)) : branchPerformers;
+                var linePerformers = line.Lyric is { PerformerIds: not null } lyric
+                    ? Resolve(PerformerColorResolver.ResolvePerformerIds(branch.Lyric!, lyric)) : branchPerformers;
                 List<TokenId> tokenIds = [];
-                if (cues.TryGetValue(line.Id, out var cue)
-                    && LeadInTiming.ActiveRange(line, cue.DurationUs, cue.ResolveStyle(program).Animation) is { } activeRange)
+                if (program is not null && line.Lyric is { } leadInLine && cues.TryGetValue(line.Id, out var cue)
+                    && LeadInTiming.ActiveRange(leadInLine, cue.DurationUs, cue.ResolveStyle(program).Animation) is { } activeRange)
                 {
-                    var leadIn = LeadInAnimationEvaluator.Evaluate(program, cue, line, activeRange, activeRange.StartUs);
+                    var leadIn = LeadInAnimationEvaluator.Evaluate(program, cue, leadInLine, activeRange, activeRange.StartUs);
                     foreach (var unit in leadIn.Units)
                     {
                         var time = leadIn.Style.Effects.SyncSingingEmphasis ? Range(unit.ActiveSlice) : null;
@@ -56,10 +57,10 @@ public static class ContentProjection
                 }
                 foreach (var token in line.Tokens)
                 {
-                    var tokenPerformers = token.PerformerIds.HasValue
-                        ? Resolve(PerformerColorResolver.ResolvePerformerIds(branch, line, token)) : linePerformers;
-                    AddToken(new(token.Id), token.Text, Range(token.Time), Status(token.TimingStatus),
-                        tokenPerformers, token.PerformerIds.HasValue);
+                    var tokenPerformers = token.Lyric is { PerformerIds: not null } word
+                        ? Resolve(PerformerColorResolver.ResolvePerformerIds(branch.Lyric!, line.Lyric!, word)) : linePerformers;
+                    AddToken(new(token.Id), token.Text, Range(token.Time), Status(token.Lyric?.TimingStatus ?? TimingStatus.Missing),
+                        tokenPerformers, token.Lyric?.PerformerIds is not null);
                 }
 
                 var rubyIds = ImmutableArray.CreateBuilder<RubyId>(line.RubyAnnotations.Length);
@@ -74,11 +75,11 @@ public static class ContentProjection
                         { Segments = segments.MoveToImmutable() });
                     rubyIds.Add(id);
                 }
-                lines.Add(new(lineId, branchId, line.Text, Range(line.Time), Status(line.TimingStatus), lineIds.Count,
+                lines.Add(new(lineId, branchId, line.Text, Range(line.Time), Status(line.Lyric?.TimingStatus ?? TimingStatus.Missing), lineIds.Count,
                     [.. tokenIds], rubyIds.MoveToImmutable())
                 {
                     PerformerIds = linePerformers.Ids, PerformerColors = linePerformers.Colors,
-                    HasExplicitPerformers = line.PerformerIds.HasValue,
+                    HasExplicitPerformers = line.Lyric?.PerformerIds is not null,
                 });
                 lineIds.Add(lineId);
 
@@ -95,7 +96,7 @@ public static class ContentProjection
             branches.Add(new(branchId, branch.Name, branch.Role.ToString(), branches.Count, lineIds.MoveToImmutable())
             {
                 PerformerIds = branchPerformers.Ids, PerformerColors = branchPerformers.Colors,
-                HasExplicitPerformers = branch.PerformerIds.HasValue,
+                HasExplicitPerformers = branch.Lyric?.PerformerIds is not null,
             });
         }
         return new([.. branches], [.. lines], [.. tokens], [.. ruby], performers.MoveToImmutable());
@@ -119,8 +120,13 @@ public static class ContentProjection
     public static PerformanceSample TokenPerformance(LyricToken token, TokenSample sample, long timeUs, bool tokensMatchLineText)
     {
         ArgumentNullException.ThrowIfNull(token);
+        return TokenPerformance(token.Time, sample, timeUs, tokensMatchLineText);
+    }
+
+    internal static PerformanceSample TokenPerformance(Core.Time.TimeRange? timeRange, TokenSample sample, long timeUs, bool tokensMatchLineText)
+    {
         ArgumentOutOfRangeException.ThrowIfNegative(timeUs);
-        TimeRange? range = Range(token.Time);
+        TimeRange? range = Range(timeRange);
         bool available = tokensMatchLineText && range is not null
             && sample.Source == Rendering.ProgressSource.FromToken;
         return new(range, range?.DurationUs, range is { } time ? timeUs - time.StartUs : null,

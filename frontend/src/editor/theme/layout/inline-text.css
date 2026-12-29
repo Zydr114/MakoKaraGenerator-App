@@ -1,0 +1,55 @@
+.inline-text-editor { min-width: 0; }
+.it-lines { padding: 10px 8px; min-height: 116px; cursor: text; }
+.it-row { display: flex; gap: 3px; align-items: center; padding: 3px 0; }
+.it-handle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  gap: 1px;
+  min-width: 30px;
+  min-height: 28px;
+  padding: 0 4px 0 0;
+  cursor: grab;
+}
+.it-pieces, .it-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 3px 0;
+}
+.it-pieces { flex: 1; --it-gap-width: 6px; }
+/* 长文字折行时给两端的插入光标留位，避免光标单独占一行。 */
+.it-piece { position: relative; max-width: calc(100% - 2 * var(--it-gap-width)); }
+.it-gap { position: relative; flex: 0 0 auto; min-width: var(--it-gap-width); max-width: 100%; }
+.it-gap:first-child { align-self: flex-start; }
+.it-gap:last-child { align-self: flex-end; flex-grow: 1; }
+/* 隐形副本与原生输入框使用相同的字形、折行和留白，宽高随内容变化。 */
+.it-literal::before, .it-gap::before, .it-text, .it-gap-input, .it-link button {
+  display: block;
+  padding: 0 3px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.it-literal::before, .it-gap::before {
+  content: attr(data-content) '\200b';
+  visibility: hidden;
+  pointer-events: none;
+}
+.it-text, .it-gap-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+  user-select: text;
+}
+.it-gap-input { cursor: text; padding-inline-end: 0; }
+.it-link button { max-width: 100%; cursor: pointer; }
+.it-link .ic { margin-right: 3px; width: .9em; height: .9em; }
+.it-tools { gap: 2px; padding: 5px; }
+.it-tools .it-remove { margin-inline-start: auto; }
+.inline-text-editor .note { margin: 0 8px 8px; }

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { emptySong } from '../support/empty-song';
 import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ const lines = Array.from({ length: 6 }, (_, i) => ({
   id: 'l' + (i + 1), text: String(i + 1), branchId: 'primary', startUs: i * 1000, endUs: i * 1000 + 500, tokens: [], ruby: [],
 }));
 const model = buildOrchestration({
+  ...emptySong(),
   projectSessionId: 'p1', projectRevision: revision('3'), protocolVersion: '1',
   nodes: [{
     id: 'root',

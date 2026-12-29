@@ -26,7 +26,7 @@ public sealed partial class SkiaSceneGeometry
             foreach (var sample in frame.Lines)
             {
                 var geometry = MeasureSceneGeometry(snapshot, frame, sample, snapshot.Composition).Geometry;
-                widths.Add(sample.Frame.Line!.Id, geometry is null ? 0 :
+                widths.Add(sample.Content.Id, geometry is null ? 0 :
                     (geometry.BottomRight.X - geometry.TopLeft.X) * geometry.Scale / sample.ParentReferenceWidth);
             }
             return widths;

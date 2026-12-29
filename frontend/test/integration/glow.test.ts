@@ -12,7 +12,7 @@ import { makeWav } from '../support/fixtures';
 let projectsRoot = '';
 const recorder = new ContractRecorder();
 const opened = new Set<string>();
-const PROJECT_SCHEMA_VERSION = 40;
+const PROJECT_SCHEMA_VERSION = 42;
 const size = { width: 320, height: 180 };
 const glow: StyleGlow = { color: { red: 80, green: 180, blue: 255, alpha: 255 }, opacity: 0.75, blurRadiusPx: 8, spreadPx: 2 };
 const leafGlow: StyleGlow = { color: { red: 255, green: 80, blue: 60, alpha: 255 }, opacity: 0.5, blurRadiusPx: 4, spreadPx: 3 };

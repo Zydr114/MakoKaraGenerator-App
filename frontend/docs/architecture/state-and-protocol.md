@@ -20,7 +20,8 @@
 | --- | --- | --- | --- |
 | **模块级单例** | `client`（`MakoClient`） | `editor/connection.ts` | 全局唯一后端连接门面 |
 | **模块级单例** | `renderDevice`（`RenderDeviceStore`） | `editor/preview/render-device.ts` | CPU / Vulkan 渲染设备探测、偏好持久化与后端切换 |
-| **模块级单例** | `ThemeStore` | `editor/theme/theme-store.ts` | Material 3 深浅色模式、色板与自定义主题色 |
+| **模块级单例** | `ThemeStore` | `editor/theme/theme-store.ts` | 界面风格、明暗模式、色彩强度和各风格的强调色 |
+| **工作区** | `useWorkspaceSizes` | `editor/workspace/useWorkspaceSizes.ts` | 按[主题和页面](theme-layout.md)记忆栏宽、时间轴高度、浮窗、侧栏固定和快捷面板状态 |
 | **应用级（跨工程存活）** | `TemplateLibraryStore` | `editor/library/template-library-store.ts` | 独立 `.mktpl` 样式模板库读写、分组与导入导出 |
 | **应用级（跨工程存活）** | `ComponentLibraryStore` | `editor/library/component-library-store.ts` | 已安装 `.mkfx` 效果包与脚本配置库管理 |
 | **应用级（跨工程存活）** | `AuthorDraftStore` | `editor/library/author-draft-store.ts` | 作者草稿、源码修订、编译/300 帧工坊体检与采纳 |

@@ -61,6 +61,108 @@ public sealed class WorkerSceneMeasurementTests(ITestOutputHelper output)
         Assert.Contains(result.Measurement.Elements, element => element.Kind == "line" && element.LineId == "first" && element.Visible);
     }
 
+    [Theory]
+    [InlineData("layout", null)]
+    [InlineData("time", null)]
+    [InlineData("time", "actual-line")]
+    public Task 真实Worker无效果的字幕保留可编辑容器与歌词身份(string mode, string? editingLine)
+        => CheckTextBlockMeasurementAsync(mode, editingLine);
+
+    [Theory]
+    [Trait("Category", "RequiresVulkan")]
+    [InlineData("layout", null)]
+    [InlineData("time", null)]
+    [InlineData("time", "actual-line")]
+    public async Task 真实Worker逐字材质字幕参与测量但内部展示行不可编辑(string mode, string? editingLine)
+    {
+        var package = MixedEffectPackageFixture.Contents(pure: true, graphChange: graph =>
+        {
+            graph["bounds"]!["space"] = "token";
+            graph["inputs"]![0]!["space"] = "token";
+        }, manifestChange: manifest =>
+        {
+            manifest["exports"]!.AsArray().RemoveAt(1);
+            manifest["requires"]!.AsArray().Add("material.localUV");
+        });
+        await CheckTextBlockMeasurementAsync(mode, editingLine, package);
+    }
+
+    private static async Task CheckTextBlockMeasurementAsync(string mode, string? editingLine, EffectPackageContents? package = null)
+    {
+        var style = new LyricStyleOverride { FontSizePx = 36 };
+        if (package is not null)
+            style = style with { UnsungFill = new FillSpecOverride
+                { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } };
+        var original = Snapshot();
+        var project = Project.Create("字幕", original.Composition with { OutputDurationUs = 2_000_000 }, original.Lyrics);
+        var tree = project.LyricPresentation.WithDefaultPrograms(project.Lyrics);
+        var block = new SceneContainerDefinition
+        {
+            Id = "caption",
+            StyleOverride = style,
+            TextBlock = new()
+            {
+                Timing = new() { Mode = TextBlockTimeMode.Custom, StartUs = 100_000, EndUs = 900_000 },
+                Rows = [new() { Id = "row", Spans = [new() { Id = "span", Text = "HH" }] }],
+            },
+        };
+        var snapshot = ProjectSnapshot.FromProject(project with
+        {
+            Effects = package is null ? ProjectEffects.Empty : new([package], []),
+            LyricPresentation = tree with { Nodes = tree.Nodes.Add(block) },
+        });
+        var row = Assert.Single(TextPresentationCatalog.For(snapshot).Rows);
+        byte[] source = ProjectSnapshotSourceProfile.Encode(snapshot);
+        var request = new SceneMeasurementRequest("0", mode, mode == "time" ? "250000" : null, 320, 180, "transparent");
+        var input = new WorkerSceneMeasurementInput(request, WorkerProtocol.ComputeSha256(source), "", editingLine);
+        input = input with { SampleInputFingerprint = WorkerSceneMeasurementContract.Fingerprint(source, input) };
+        await using var worker = new WorkerProcessProxy(Options() with { RenderBackend = package is null ? "cpu" : "gpu" });
+        var data = (await worker.MeasureSceneAsync(input, source, CancellationToken.None)).Measurement;
+        var caption = Assert.Single(data.Elements, element => element.Id == block.Id);
+        Assert.Equal("container", caption.Kind);
+        Assert.True(caption.Visible);
+        Assert.NotEmpty(caption.WorldCorners);
+        Assert.Null(caption.LineId);
+        Assert.False(caption.Representative);
+        Assert.DoesNotContain(data.Elements, element => element.Id == row.ElementId || element.LineId == row.Line.Id);
+        Assert.Equal(editingLine is null ? request.TimeUs : "0", data.TimeUs);
+        Assert.Equal(mode == "layout", data.Elements.Any(element => element.Representative));
+        Assert.Empty(data.FallbackDiagnostics);
+    }
+
+    [Fact]
+    public async Task 内部行不消耗测量协议的可编辑元素预算()
+    {
+        var project = Project.Create("字幕", new() { OutputDurationUs = 2_000_000 });
+        var tree = project.LyricPresentation;
+        const int rowsPerBlock = 256;
+        var blocks = Enumerable.Range(0, SceneMeasurementContract.MaximumElements / rowsPerBlock + 1).Select(index =>
+            new SceneContainerDefinition
+            {
+                Id = "title" + index,
+                TextBlock = new()
+                {
+                    Timing = new() { Mode = TextBlockTimeMode.Custom, StartUs = 500_000, EndUs = 1_000_000 },
+                    Rows = [.. Enumerable.Range(0, rowsPerBlock).Select(i => new TextBlockRow
+                    {
+                        Id = "row" + i, Spans = [new() { Id = "value", Text = "M" }],
+                    })],
+                },
+            });
+        var snapshot = ProjectSnapshot.FromProject(project with
+        {
+            LyricPresentation = tree with { Nodes = tree.Nodes.AddRange(blocks) },
+        });
+        Assert.True(SceneDefinitionBuilder.Build(snapshot).Elements.Length > SceneMeasurementContract.MaximumElements);
+        byte[] source = StaticProjectSnapshotCodec.Encode(snapshot);
+        var input = Input(source, new("0", "time", "0", 320, 180, "transparent"));
+        await using var worker = new WorkerProcessProxy(Options());
+        var data = (await worker.MeasureSceneAsync(input, source, CancellationToken.None)).Measurement;
+        var expected = SceneDefinitionBuilder.BuildEditable(snapshot).Elements;
+        Assert.Equal(expected.Select(item => item.Id), data.Elements.Select(item => item.Id));
+        Assert.All(data.Elements, item => Assert.Null(item.LineId));
+    }
+
     [Fact]
     public async Task 默认隐式树和已保存槽位均按投影节点身份分类()
     {

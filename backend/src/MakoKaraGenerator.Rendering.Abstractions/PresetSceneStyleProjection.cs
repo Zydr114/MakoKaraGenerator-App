@@ -18,7 +18,7 @@ public static class PresetSceneStyleProjection
     private const int MaximumAppliedLines = 8_192;
     private sealed class AppliedLineMemo
     {
-        internal ConcurrentDictionary<AppliedLineKey, Core.Lyrics.LyricLine> Lines { get; } = new(AppliedLineKeyComparer.Instance);
+        internal ConcurrentDictionary<AppliedLineKey, TextLineContent> Lines { get; } = new(AppliedLineKeyComparer.Instance);
         internal int Count;
     }
     private readonly record struct AppliedLineKey(Core.Lyrics.LyricLine Source, string? ClipId, ImmutableArray<string> Path);
@@ -74,9 +74,10 @@ public static class PresetSceneStyleProjection
     public static PresetStyleResolution Lyrics(ProjectSnapshot snapshot, string lineId, string? tokenId = null,
         SceneFrame? frame = null, PresetStyleResolver? resolver = null)
     {
-        var sample = frame?.Lines.FirstOrDefault(line => line.Frame.Line!.Id == lineId && line.ExitReplica is null)
-            ?? frame?.Lines.FirstOrDefault(line => line.Frame.Line!.Id == lineId);
+        var sample = frame?.Lines.FirstOrDefault(line => line.Content.Id == lineId && line.ExitReplica is null)
+            ?? frame?.Lines.FirstOrDefault(line => line.Content.Id == lineId);
         if (sample is not null) return LyricsForBinding(snapshot, sample, tokenId, frame!, resolver);
+        if (TextPresentationCatalog.For(snapshot).Find(lineId) is { } caption) return caption.StyleFor(tokenId);
         return (resolver ?? Resolver(snapshot)).ResolveLyrics(lineId, tokenId, sample?.DisplayClipId,
             sample is null ? null : NodePath(snapshot, sample.ElementId, frame));
     }
@@ -87,9 +88,10 @@ public static class PresetSceneStyleProjection
     {
         ArgumentNullException.ThrowIfNull(sample);
         if (sample.ExitReplica is { } exit) return ExitStyle(exit, tokenId);
+        if (sample.Content.Resolution is not null) return sample.Content.StyleFor(tokenId);
         var source = LayoutReferenceScene.StyleSource(snapshot, sample);
         if (!ReferenceEquals(source, snapshot)) resolver = null;
-        return (resolver ?? Resolver(source)).ResolveLyrics(sample.Frame.Line!.Id, tokenId, sample.DisplayClipId,
+        return (resolver ?? Resolver(source)).ResolveLyrics(sample.Content.Id, tokenId, sample.DisplayClipId,
             NodePath(source, sample.ElementId, frame));
     }
 
@@ -107,12 +109,13 @@ public static class PresetSceneStyleProjection
         ParentIndex? parents = null;
         return frame with { Lines = [.. frame.Lines.Select(sample =>
         {
+            if (sample.Frame.Line is null) return sample;
             if (sample.LeadIn is { ResolvedStyle: null } leadIn)
                 sample = sample with { LeadIn = leadIn with { ResolvedStyle = LeadInStyleResolver.ResolveForBinding(snapshot, sample, frame, resolver) } };
             if (!resolver.RequiresProjection) return sample;
             var source = sample.Frame.Line!;
             if (sample.ExitReplica is { } exit)
-                return sample with { Frame = sample.Frame with { Line = Project(source, tokenId => ExitStyle(exit, tokenId)) } };
+                return sample with { Frame = sample.Frame with { Content = Project(source, tokenId => ExitStyle(exit, tokenId)) } };
             // 同一装载的行与各文字对象共用一条实际父链，每行只求一次。
             var path = (parents ??= Parents(snapshot, frame)).Path(sample.ElementId);
             AppliedLineKey key = new(source, sample.DisplayClipId, path);
@@ -122,20 +125,27 @@ public static class PresetSceneStyleProjection
                 if (Volatile.Read(ref memo.Count) < MaximumAppliedLines && memo.Lines.TryAdd(key, line))
                     Interlocked.Increment(ref memo.Count);
             }
-            return sample with { Frame = sample.Frame with { Line = line } };
+            return sample with { Frame = sample.Frame with { Content = line } };
         })] };
     }
 
-    private static Core.Lyrics.LyricLine Project(Core.Lyrics.LyricLine source, Func<string?, PresetStyleResolution> resolve)
+    private static TextLineContent Project(Core.Lyrics.LyricLine source, Func<string?, PresetStyleResolution> resolve)
     {
-        var lineStyle = resolve(null).Style;
-        var tokens = source.Tokens.Select(token =>
+        // 演唱采样保留完整投影。文字行同时保留逐属性来源，避免把投影中继承的值误认成单元写入。
+        var line = resolve(null);
+        var tokens = ImmutableArray.CreateBuilder<Core.Lyrics.LyricToken>(source.Tokens.Length);
+        var units = ImmutableArray.CreateBuilder<TextUnitContent>(source.Tokens.Length);
+        foreach (var token in source.Tokens)
         {
-            var style = resolve(token.Id).Style;
-            return token with { StyleOverride = style == lineStyle ? null :
-                StyleBatchEditor.CopyProperties(LyricStyleOverride.Empty, style, TokenStyleSupport.SupportedAtTokenLevel) };
-        }).ToImmutableArray();
-        return source with { StyleOverride = LyricStyleOverride.FromStyle(lineStyle), Tokens = tokens };
+            var resolution = resolve(token.Id);
+            var overlay = resolution.Style == line.Style ? null :
+                StyleBatchEditor.CopyProperties(LyricStyleOverride.Empty, resolution.Style, TokenStyleSupport.SupportedAtTokenLevel);
+            var projected = token with { StyleOverride = overlay };
+            tokens.Add(projected);
+            units.Add(new(token.Id, token.Text, overlay, resolution, projected));
+        }
+        var lyric = source with { StyleOverride = LyricStyleOverride.FromStyle(line.Style), Tokens = tokens.MoveToImmutable() };
+        return new(source.Id, source.Text, units.MoveToImmutable(), lyric.StyleOverride, line, lyric);
     }
 
     private static PresetStyleResolution ExitStyle(ExitReplicaMetadata exit, string? tokenId)

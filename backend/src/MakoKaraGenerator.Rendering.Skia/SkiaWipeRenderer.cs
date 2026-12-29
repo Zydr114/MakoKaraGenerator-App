@@ -61,7 +61,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
     /// 行首元素之前、行尾元素之后的延伸部分取区间端点处的 m（P3 设计 §10.1 第 1～5 条）。
     /// 未定时、零宽、零长或时间与进度对不上的元素照硬切换处理。
     /// </remarks>
-    internal static WipePartition BuildWipe(LyricFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges,
+    internal static WipePartition BuildWipe(TextFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges,
         Func<TokenSample, double> featherRatio, float fontSizePx, bool isolatedToken = false)
     {
         if (!sample.HasTokens || !sample.TokensMatchLineText
@@ -357,7 +357,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
     /// 不在字框边被竖直切开（P3 设计 §4）；两态装饰相同时不延，行两端字框外的填充溢出保持原样。
     /// </remarks>
     private static SKPath BuildSungRegions(
-        LyricFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges = false, bool isolatedToken = false)
+        TextFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges = false, bool isolatedToken = false)
     {
         SKPath regions = new();
         if (!sample.HasTokens || !sample.TokensMatchLineText)

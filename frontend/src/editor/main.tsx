@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installTheme } from './theme/theme-store';
 import './theme/editor.css';
-import { IconProvider } from './ui/Icon';
+import { SkinProvider } from './theme/SkinProvider';
 import { App } from './App';
 
 installTheme();
@@ -12,6 +12,6 @@ if (!root) throw new Error('找不到 #root 挂载点。');
 
 createRoot(root).render(
   <StrictMode>
-    <IconProvider><App /></IconProvider>
+    <SkinProvider><App /></SkinProvider>
   </StrictMode>,
 );

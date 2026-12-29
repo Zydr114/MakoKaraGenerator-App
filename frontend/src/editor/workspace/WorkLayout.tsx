@@ -1,5 +1,9 @@
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { Button as AriaButton } from 'react-aria-components';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { SidePanel, type WorkSide, placement, useSidePanels } from './SidePanel';
+import { Splitter } from './Splitter';
+import { useSkin } from '../theme/SkinProvider';
+import { workspaceLayout } from '../theme/layout';
+import { useWorkspaceSizes } from './useWorkspaceSizes';
 import { TimelineHeight } from '../timeline/timeline-size';
 import { cls } from '../ui/cls';
 import { Icon } from '../ui/Icon';
@@ -7,29 +11,31 @@ import {
   clampSide,
   clampTimeline,
   initialSide,
-  isOverlaySide,
-  layoutKey,
   NARROW_WIDTH,
-  parseLayout,
   RAIL_WIDTH,
   SIDE_LIMITS,
   TIMELINE_LIMITS,
-  widthMode,
   type LayoutPage,
-  type LayoutSizes,
-  type Side,
+  type PinPlacement,
 } from './layout-prefs';
 import '../theme/workspace.css';
 
-export interface WorkSide {
-  /** 栏名：写在窄条上，也是窄条按钮、分隔条的可访问名称。 */
-  label: string;
-  content: ReactNode;
-  /** 常驻时也能收起成窄条（歌词页的逐字预览）；受控，和 onCollapsedChange 一起给。 */
-  collapsed?: boolean;
-  onCollapsedChange?: (collapsed: boolean) => void;
-  /** 暂时定宽（样式库作者草稿的源码页签）：常驻时不能拖，也不改本机记的宽度。 */
-  width?: number | undefined;
+export { useWorkSide, type WorkSide } from './SidePanel';
+
+/** 左栏或左侧窄条始终占满时间轴上方的高度，不受快捷面板开关影响，避免临界尺寸来回切换。 */
+function useQuickPanelSpace(grid: RefObject<HTMLDivElement | null>, enabled: boolean, leftDocked: boolean) {
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const side = grid.current?.querySelector<HTMLElement>(leftDocked ? '.work-side.left' : '.work-rail.left');
+    if (!side) return;
+    const check = () => setFits(side.clientHeight >= 340);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(side);
+    return () => observer.disconnect();
+  }, [enabled, grid, leftDocked]);
+  return enabled && fits;
 }
 
 export interface WorkLayoutProps {
@@ -53,82 +59,59 @@ export interface WorkLayoutProps {
   children?: ReactNode;
 }
 
-interface SideApi {
-  hide: () => void;
-}
-const SideContext = createContext<SideApi | undefined>(undefined);
-
-/** 栏里的内容收起自己所在的栏：常驻可收起时收成窄条，覆盖面板时关上。不在栏里时是 undefined。 */
-export function useWorkSide(): SideApi | undefined {
-  return useContext(SideContext);
-}
-
-type Placement = 'docked' | 'rail' | 'overlay';
-
 /**
  * 工作区布局（界面改版 §2.6）：左栏、中栏、右栏三块面板，下面一整条底部区，最下面是状态栏。
- * - 面板之间留 8px 缝，缝就是分隔条：拖动改宽度，双击恢复默认，按页记在本机；
+ * - 面板之间的缝就是分隔条：拖动改宽度，双击恢复默认，按风格和页面记在本机；
  * - 幕后那一块向下伸进缝里，和底部区连成一整块，接缝处补内凹圆角；
  * - 窗口变窄时栏改为覆盖面板：平时是一条 40px 的窄条，点开浮在中栏上；拼接退化为单独的底部区。
  */
 export function WorkLayout(props: WorkLayoutProps) {
   const { page } = props;
-  const [mode, setMode] = useState(() => widthMode(window.innerWidth, page));
-  const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_WIDTH);
+  const skin = useSkin();
+  const layout = workspaceLayout(skin.layout, page);
+  const { sizes, latest, resize, commit } = useWorkspaceSizes(skin.id, page, layout);
+  // 受控收起和临时定宽优先。联动布局始终停靠右栏，包括快捷控件因高度不足或数据加载而暂时不可用时。
+  const flexible = props.stage === 'center' && !!props.right && props.right.width === undefined && !props.right.onCollapsedChange
+    && !props.right.collapsed;
+  const linked = flexible && layout.quickPanel === 'linked' && !sizes.inspector && !sizes.pin;
+  const { mode, narrow, open, setOpen } = useSidePanels(page, linked);
+  const left = placement('left', props.left, mode, open);
+  const baseRight = placement('right', props.right, mode, open);
+  const center = useRef<HTMLDivElement>(null);
+  const adjustable = baseRight === 'docked' && flexible;
+  const inspector = adjustable ? sizes.inspector : undefined;
+  const pin = adjustable ? sizes.pin : undefined;
+  const setPin = (pin: PinPlacement) => { resize({ pin }); commit(); };
+  const grid = useRef<HTMLDivElement>(null);
+  const dismiss = useEffectEvent(() => setPin('rail'));
   useEffect(() => {
-    const onResize = () => {
-      setMode(widthMode(window.innerWidth, page));
-      setNarrow(window.innerWidth < NARROW_WIDTH);
+    const node = grid.current;
+    if (!node || pin !== 'overlay') return;
+    // 共享预览由工作区外的 React 门户挂载。按 DOM 边界监听，既包含预览又排除弹出菜单。
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest('.work-side.right, .work-rail.right')) dismiss();
     };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [page]);
-
-  // 覆盖面板：右栏单独覆盖时默认打开；更窄时都先关着，同一时间只开一个。换断点时重置。
-  const [open, setOpen] = useState<Side | null>(() => (mode === 'rightOverlay' ? 'right' : null));
-  const [openMode, setOpenMode] = useState(mode);
-  if (openMode !== mode) {
-    setOpenMode(mode);
-    setOpen(mode === 'rightOverlay' ? 'right' : null);
-  }
-
-  // 最新尺寸：拖动中每次移动都改，松手（或双击、按键）后写进本机。
-  const [sizes, setSizes] = useState<LayoutSizes>(() => parseLayout(localStorage.getItem(layoutKey(page)), page));
-  const latest = useRef(sizes);
-  const commit = () => localStorage.setItem(layoutKey(page), JSON.stringify(latest.current));
-  const resize = (patch: Partial<LayoutSizes>) => {
-    latest.current = { ...latest.current, ...patch };
-    setSizes(latest.current);
-  };
-
-  const hasRight = props.right !== undefined;
-  const sideOf = (side: Side): WorkSide | undefined => (side === 'left' ? props.left : props.right);
-  const placement = (side: Side): Placement | 'none' => {
-    const def = sideOf(side);
-    if (!def) return 'none';
-    return isOverlaySide(mode, side) ? (open === side ? 'overlay' : 'rail') : def.collapsed ? 'rail' : 'docked';
-  };
-  const toggle = (side: Side) => {
-    const def = sideOf(side);
-    if (!def) return;
-    if (isOverlaySide(mode, side)) setOpen((current) => (current === side ? null : side));
-    else def.onCollapsedChange?.(false);
-  };
-  const hide = (side: Side) => {
-    const def = sideOf(side);
-    if (!def) return;
-    if (isOverlaySide(mode, side)) setOpen(null);
-    else def.onCollapsedChange?.(true);
-  };
-  // 给内容的收起接口保持同一个对象，免得 memo 过的内容跟着重渲染。
-  const hideRef = useRef(hide);
-  hideRef.current = hide;
-  const sideApis = useRef({ left: { hide: () => hideRef.current('left') }, right: { hide: () => hideRef.current('right') } });
-
-  const left = placement('left');
-  const right = placement('right');
+    node.addEventListener('pointerdown', outside, true);
+    return () => node.removeEventListener('pointerdown', outside, true);
+  }, [pin]);
   const hasDock = props.dock !== undefined;
-  const joined = !hasDock ? null : props.stage === 'center' ? 'center' : right === 'docked' ? 'right' : null;
+  const persistent = linked || sizes.showInspector !== undefined;
+  const fits = useQuickPanelSpace(grid, flexible && hasDock && props.right?.quickPanel != null
+    && (persistent || (adjustable && left === 'docked' && sizes.showQuickPanel !== undefined)), left === 'docked');
+  const canSwitch = fits && !persistent;
+  const quick = canSwitch && sizes.showQuickPanel;
+  const strip = fits && persistent;
+  const setInspector = (showInspector: boolean) => {
+    if (!adjustable) return setOpen(showInspector ? 'right' : null);
+    resize({ showInspector });
+    commit();
+  };
+  const hideRight = strip && adjustable && sizes.showInspector === false;
+  const right = hideRight ? 'none' : quick ? 'bottom' : inspector?.floating ? 'floating' : pin ?? baseRight;
+  const hasRight = right !== 'none' && right !== 'floating' && right !== 'bottom';
+  const fullRight = hasDock && layout.dock === 'beforeRight' && right === 'docked';
+  const joined = hasDock && !quick && !strip && (layout.dock ?? 'joined') === 'joined' && (props.stage === 'center' || right === 'docked')
+    ? props.stage : null;
   const rightWidth = props.right?.width ?? sizes.right;
   const style = {
     '--left': `${left === 'docked' ? sizes.left : RAIL_WIDTH}px`,
@@ -145,34 +128,6 @@ export function WorkLayout(props: WorkLayoutProps) {
     return timelineHeightCache.current;
   };
 
-  // 栏的内容一直挂着（收起时只是隐藏），换断点、开关覆盖面板都不丢状态。
-  const sideTile = (side: Side, where: Placement | 'none') => {
-    const def = sideOf(side);
-    if (!def || where === 'none') return null;
-    return (
-      <div
-        className={cls('work-side', side, where, props.stage === side && 'stage-zone', joined === side && 'joins')}
-        hidden={where === 'rail'}
-        {...(where === 'overlay' ? { role: 'region', 'aria-label': def.label } : {})}
-      >
-        <SideContext.Provider value={sideApis.current[side]}>{def.content}</SideContext.Provider>
-      </div>
-    );
-  };
-
-  const rail = (side: Side, where: Placement | 'none') => {
-    const def = sideOf(side);
-    if (!def || where === 'none' || where === 'docked') return null;
-    const expanded = where === 'overlay';
-    const toward = (side === 'left') === expanded ? 'chevron_left' : 'chevron_right';
-    return (
-      <AriaButton className={cls('work-rail', side, expanded && 'on')} aria-label={def.label} aria-expanded={expanded} onPress={() => toggle(side)}>
-        <Icon name={toward} />
-        <span className="rail-label">{def.label}</span>
-      </AriaButton>
-    );
-  };
-
   return (
     <div className={cls('work-layout', props.className)} data-width={mode}>
       {narrow && (
@@ -182,11 +137,11 @@ export function WorkLayout(props: WorkLayoutProps) {
         </div>
       )}
       {props.top && <div className="work-top">{props.top}</div>}
-      <div className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right')} style={style}>
-        {rail('left', left)}
-        {sideTile('left', left)}
+      <div ref={grid} className={cls('work', !hasDock && 'no-dock', !hasRight && 'no-right', fullRight && 'full-height-right', (quick || strip) && 'with-quick-panel')} style={style}>
+        <SidePanel side="left" panel={props.left} where={left} mode={mode} setOpen={setOpen} />
         {left === 'docked' && (
           <Splitter
+            key={skin.id + page + 'left'}
             className="col left"
             orientation="vertical"
             label={`调整${props.left.label}宽度`}
@@ -197,12 +152,13 @@ export function WorkLayout(props: WorkLayoutProps) {
             start={() => latest.current.left}
             onChange={(px) => resize({ left: clampSide('left', px) })}
             onCommit={commit}
-            onReset={() => resize({ left: initialSide(page, 'left') })}
+            onReset={() => resize({ left: initialSide(page, 'left', layout) })}
           />
         )}
-        <div className={cls('work-center', props.stage === 'center' && 'stage-zone', joined === 'center' && 'joins')}>{props.center}</div>
+        <div ref={center} className={cls('work-center', props.stage === 'center' && 'stage-zone', joined === 'center' && 'joins')}>{props.center}</div>
         {props.right && right === 'docked' && props.right.width === undefined && (
           <Splitter
+            key={skin.id + page + 'right'}
             className="col right"
             orientation="vertical"
             label={`调整${props.right.label}宽度`}
@@ -213,11 +169,21 @@ export function WorkLayout(props: WorkLayoutProps) {
             start={() => latest.current.right}
             onChange={(px) => resize({ right: clampSide('right', px) })}
             onCommit={commit}
-            onReset={() => resize({ right: initialSide(page, 'right') })}
+            onReset={() => resize({ right: initialSide(page, 'right', layout) })}
           />
         )}
-        {sideTile('right', right)}
-        {rail('right', right)}
+        {props.right && (
+          <SidePanel side="right" panel={props.right} where={right} mode={mode} setOpen={setOpen}
+            onPin={pin && setPin}
+            quickStrip={strip}
+            onInspector={strip && !linked ? setInspector : undefined}
+            onQuickPanel={canSwitch ? showQuickPanel => { resize({ showQuickPanel }); commit(); } : undefined}
+            inspector={inspector && {
+              center, prefs: inspector, initialWidth: initialSide(page, 'right', layout),
+              save: next => { resize({ inspector: next }); commit(); },
+            }}
+            stage={props.stage === 'right'} joined={joined === 'right'} />
+        )}
         {hasDock && (
           <div ref={dock} className={cls('work-dock', 'stage-zone', joined && `join-${joined}`, !hasRight && joined === 'center' && 'join-no-right')}>
             {joined === 'center' && (
@@ -229,6 +195,7 @@ export function WorkLayout(props: WorkLayoutProps) {
             {joined === 'right' && <i className="fillet l" aria-hidden />}
             {props.timeline && (
               <Splitter
+                key={skin.id + page + 'timeline'}
                 className="row"
                 orientation="horizontal"
                 label="调整时间轴高度"
@@ -249,90 +216,5 @@ export function WorkLayout(props: WorkLayoutProps) {
       {props.status}
       {props.children}
     </div>
-  );
-}
-
-/**
- * 分隔条：role=separator，指针拖动、方向键（Shift 大步）、Home／End、双击恢复默认。
- * sign：指针往右（往下）移动时值是增（1）还是减（-1）。
- */
-function Splitter(props: {
-  className: string;
-  orientation: 'vertical' | 'horizontal';
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  sign: 1 | -1;
-  start: () => number;
-  onChange: (px: number) => void;
-  onCommit: () => void;
-  onReset: () => void;
-}) {
-  const drag = useRef<{ id: number; origin: number; start: number } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const vertical = props.orientation === 'vertical';
-  const coord = (event: PointerEvent) => (vertical ? event.clientX : event.clientY);
-
-  useEffect(() => {
-    if (!dragging) return;
-    document.documentElement.dataset.resizing = vertical ? 'col' : 'row';
-    return () => {
-      delete document.documentElement.dataset.resizing;
-    };
-  }, [dragging, vertical]);
-
-  const end = () => {
-    if (!drag.current) return;
-    drag.current = null;
-    setDragging(false);
-    props.onCommit();
-  };
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    const step = event.shiftKey ? 40 : 8;
-    const keys: Record<string, number> = vertical ? { ArrowLeft: -step, ArrowRight: step } : { ArrowUp: -step, ArrowDown: step };
-    let next: number | undefined;
-    if (event.key in keys) next = props.value + props.sign * keys[event.key]!;
-    else if (event.key === 'Home') next = props.min;
-    else if (event.key === 'End') next = props.max;
-    if (next === undefined) return;
-    event.preventDefault();
-    props.onChange(next);
-    props.onCommit();
-  };
-
-  return (
-    <div
-      className={cls('splitter', props.className, dragging && 'dragging')}
-      role="separator"
-      aria-orientation={props.orientation}
-      aria-label={props.label}
-      aria-valuenow={props.value}
-      aria-valuemin={props.min}
-      aria-valuemax={props.max}
-      tabIndex={0}
-      title="拖动调整，双击恢复默认"
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { id: event.pointerId, origin: coord(event), start: props.start() };
-        setDragging(true);
-      }}
-      onPointerMove={(event) => {
-        const d = drag.current;
-        if (!d || d.id !== event.pointerId) return;
-        props.onChange(d.start + props.sign * (coord(event) - d.origin));
-      }}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onLostPointerCapture={end}
-      onDoubleClick={() => {
-        props.onReset();
-        props.onCommit();
-      }}
-      onKeyDown={onKeyDown}
-    />
   );
 }

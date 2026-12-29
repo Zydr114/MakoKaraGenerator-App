@@ -32,6 +32,12 @@ public sealed partial class SkiaRenderPipeline
         internal void Unit() => Charge(ref _units, 1, MaximumUnits, "运行单元");
         internal void Binding() => Charge(ref _bindings, 1, MaximumBindings, "图绑定");
         internal void Result() => Charge(ref _results, 1, MaximumResults, "图历史结果");
+        // 材质已经合并并释放后，不再占用活动图历史。实际栅格工作仍逐次计入整帧 Pass。
+        internal void ReleaseMaterials(int count)
+        {
+            if ((uint)count > (uint)_results) throw new InvalidOperationException("材质历史归还量超过已登记结果数。");
+            _results -= count;
+        }
         internal void Pass(int count = 1) => Charge(ref _passes, count, MaximumPasses, "捕获／图／合成 pass");
         internal static void Layers(int count)
         { if (count > MaximumLayers) throw Exceeded("作用域来源层", count, MaximumLayers); }

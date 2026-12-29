@@ -6,7 +6,7 @@ import type {
   OrchestrationPropertiesCommand,
   SlotAnimation,
 } from '../../protocol';
-import { animationPolicyText, layoutText, nodeName, type OrchestrationModel } from '../model/orchestration';
+import { animationPolicyText, isStackChild, layoutText, nodeName, type OrchestrationModel } from '../model/orchestration';
 import { leadInInputUs, leadInSecondsBlock, leadInSecondsInput } from '../model/orchestration-lead-ins';
 import {
   anchorOptions,
@@ -36,7 +36,8 @@ import {
 } from '../model/orchestration-properties';
 import { Button } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
-import { CommitField, NumberField, Select, TextField } from '../ui/fields';
+import { CommitField, Select, TextField } from '../ui/fields';
+import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
 import { FormDialog } from '../ui/FormDialog';
 import { Group, Note } from '../workspace/panel';
 import type { OrchestrationResult } from './orchestration-store';
@@ -46,6 +47,7 @@ export interface PropertyActions {
   block: string | undefined;
   busy: boolean;
   supportsParagraphs: boolean;
+  supportsStack?: boolean;
   run: (command: OrchestrationPropertiesCommand, done: string) => Promise<OrchestrationResult>;
 }
 
@@ -60,12 +62,12 @@ const ratio = (percent: number) => percent / 100;
 const kindBlockOf = (block: string | undefined, node: OrchestrationNode) => (node.layout?.kind === 'SlotSequence' ? undefined : block);
 
 /** 位置（X、Y、旋转、缩放、锚点）：外层位置与内部布局的默认位置共用。 */
-function PlacementFields(props: { placement: OrchestrationPlacement; disabled: boolean; className: string; onCommit: (patch: Partial<OrchestrationPlacement>) => void }) {
+function PlacementFields(props: { placement: OrchestrationPlacement; stacked?: boolean; disabled: boolean; className: string; onCommit: (patch: Partial<OrchestrationPlacement>) => void }) {
   const p = props.placement;
   return (
     <div className={`g2 ${props.className}`}>
-      <NumberField label="X" labelPlacement="inside" suffix="%" value={toPercent(p.x)} disabled={props.disabled} onCommit={(v) => props.onCommit({ x: ratio(v) })} />
-      <NumberField label="Y" labelPlacement="inside" suffix="%" value={toPercent(p.y)} disabled={props.disabled} onCommit={(v) => props.onCommit({ y: ratio(v) })} />
+      {!props.stacked && <NumberField label="X" labelPlacement="inside" suffix="%" value={toPercent(p.x)} disabled={props.disabled} onCommit={(v) => props.onCommit({ x: ratio(v) })} />}
+      {!props.stacked && <NumberField label="Y" labelPlacement="inside" suffix="%" value={toPercent(p.y)} disabled={props.disabled} onCommit={(v) => props.onCommit({ y: ratio(v) })} />}
       <NumberField
         label="旋转"
         labelPlacement="inside"
@@ -74,7 +76,7 @@ function PlacementFields(props: { placement: OrchestrationPlacement; disabled: b
         disabled={props.disabled}
         onCommit={(rotationDegrees) => props.onCommit({ rotationDegrees })}
       />
-      <NumberField label="缩放" labelPlacement="inside" suffix="×" value={roundTo(p.scale, 3)} greaterThan={0} disabled={props.disabled} onCommit={(scale) => props.onCommit({ scale })} />
+      <NumberField label="缩放" labelPlacement="inside" step={0.01} suffix="×" value={roundTo(p.scale, 3)} greaterThan={0} disabled={props.disabled} onCommit={(scale) => props.onCommit({ scale })} />
       <Select label="锚点" labelPlacement="inside" value={p.anchor} options={anchorOptions(p.anchor)} disabled={props.disabled} className="span2" onChange={(anchor) => props.onCommit({ anchor })} />
     </div>
   );
@@ -86,16 +88,20 @@ export function GeometrySection(props: { model: OrchestrationModel; node: Orches
   const commit = commitWith(actions);
   const disabled = !!actions.block || actions.busy;
   const name = nodeName(props.model, node);
+  const stacked = isStackChild(props.model, node.id);
   return (
     <>
       <Group title="位置与变换">
         <PlacementFields
           placement={node.placement}
+          stacked={stacked}
           disabled={disabled}
           className="node-placement"
           onCommit={(placement) => commit(geometryCommand(node, { placement }), `已调整“${name}”的位置`)}
         />
-        <Note>X、Y 是锚点在父级参考框里的位置，可以超出 0～100%（在父级参考框外）。</Note>
+        <Note>{stacked
+          ? '父级按顺序自动排列。可在结构树中上移、下移，或调整下方参考框的尺寸。'
+          : 'X、Y 是锚点在父级参考框里的位置，可以超出 0～100%（在父级参考框外）。'}</Note>
       </Group>
       <Group title="参考框">
         <div className="g2 node-reference">
@@ -289,10 +295,10 @@ export function SlotAnimationSection(props: { node: OrchestrationNode; animation
           <NumberField label="进度" labelPlacement="inside" suffix="%" value={toPercent(a.revealProgress)} min={0} max={100} disabled={disabled} onCommit={(v) => set({ revealProgress: ratio(v) })} />
         )}
         {a.revealMode === 'TimeAfterPreviousStart' && (
-          <NumberField label="延迟" labelPlacement="inside" suffix="秒" value={toSeconds(a.revealDelayUs)} min={0} disabled={disabled} onCommit={(v) => set({ revealDelayUs: fromSeconds(v) })} />
+          <NumberField label="延迟" labelPlacement="inside" step={0.01} suffix="秒" value={toSeconds(a.revealDelayUs)} min={0} disabled={disabled} onCommit={(v) => set({ revealDelayUs: fromSeconds(v) })} />
         )}
         {a.revealMode === 'LeadBeforeNextStart' && (
-          <NumberField label="提前" labelPlacement="inside" suffix="秒" value={toSeconds(a.revealLeadUs)} min={0} disabled={disabled} onCommit={(v) => set({ revealLeadUs: fromSeconds(v) })} />
+          <NumberField label="提前" labelPlacement="inside" step={0.01} suffix="秒" value={toSeconds(a.revealLeadUs)} min={0} disabled={disabled} onCommit={(v) => set({ revealLeadUs: fromSeconds(v) })} />
         )}
         <NumberField
           label="同时最多显示"

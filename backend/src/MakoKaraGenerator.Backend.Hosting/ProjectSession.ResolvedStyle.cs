@@ -38,11 +38,12 @@ public sealed partial class ProjectSession
                     if (clipId is not null && targetClip is null || targetNode is not null && tree.FindNode(targetNode) is null)
                         return Reject(BackendErrorCode.ResourceNotFound, "目标片段或节点不存在。", "target");
                     List<string> targetPath = targetNode is null ? [] : StyleNodePath(tree, targetNode);
-                    branchId ??= NodeBranchId(tree, targetPath);
+                    bool isTextBlock = targetNode is not null && tree.FindNode(targetNode)?.TextBlock is not null;
+                    if (!isTextBlock) branchId ??= NodeBranchId(tree, targetPath);
                     var owner = project.Lyrics.Branches.FirstOrDefault(item => item.Id == branchId);
                     if (branchId is not null && owner is null)
                         return Reject(BackendErrorCode.ResourceNotFound, "目标分支不存在。", "branchId");
-                    return Resolve(new(branchId, null, null, clipId, targetClip?.ContainerId, targetNode, null, [.. targetPath], targetKind), owner);
+                    return Resolve(new(branchId, null, null, clipId, targetClip?.ContainerId, targetNode, null, [.. targetPath], targetKind), owner, isTextBlock);
                 }
                 var branch = project.Lyrics.Branches.FirstOrDefault(item => item.Id == branchId);
                 var line = branch?.Lines.FirstOrDefault(item => item.Id == lineId);
@@ -70,7 +71,7 @@ public sealed partial class ProjectSession
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or MakoKaraGenerator.Core.StyleExpressions.StyleExpressionException)
             { return Reject(BackendErrorCode.CommandRejected, "静态样式上下文或来源无效：" + error.Message, "target"); }
 
-            BackendOperationResult<ProjectResolvedStyleResponse> Resolve(ResolvedStyleContextDto context, LyricBranch? owner)
+            BackendOperationResult<ProjectResolvedStyleResponse> Resolve(ResolvedStyleContextDto context, LyricBranch? owner, bool isTextBlock = false)
             {
                 ReadModelBudget budget = new();
                 budget.Item(project.PresetApplications.Items.Length + context.NodePath.Length);
@@ -80,7 +81,8 @@ public sealed partial class ProjectSession
                 foreach (var application in project.PresetApplications.Items)
                 { budget.Text(application.Id); budget.Item(application.Identities.Length + application.Snapshot.Properties.Length); }
                 var resolver = new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation, project.Performers);
-                var resolved = context.LineId is null ? resolver.ResolveTarget(owner, context.NodePath, context.ClipId)
+                var resolved = isTextBlock ? resolver.ResolveTextBlock(context.NodePath)
+                    : context.LineId is null ? resolver.ResolveTarget(owner, context.NodePath, context.ClipId)
                     : resolver.ResolveLyrics(context.LineId, context.TokenId, context.ClipId, context.NodePath);
                 ResolvedStylePropertySourceDto[] sources = [.. LyricStylePropertyExtensions.All.Select(property =>
                 {

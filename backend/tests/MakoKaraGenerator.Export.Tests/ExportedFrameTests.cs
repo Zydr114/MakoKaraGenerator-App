@@ -80,6 +80,42 @@ public sealed class ExportedFrameTests : IDisposable
     }
 
     [Fact]
+    public async Task 无歌词的混排片头保存重开后按展示区间导出()
+    {
+        var project = Project.Create("Title", Composition.Create(Width, Height, FrameRate.Fps30, RgbaColor.Black, 1_000_000));
+        var tree = project.LyricPresentation;
+        var title = new SceneContainerDefinition
+        {
+            Id = "card",
+            StyleOverride = new() { FontSizePx = 32, UnsungColor = RgbaColor.White },
+            TextBlock = new()
+            {
+                Timing = new() { Mode = TextBlockTimeMode.Custom, StartUs = 0, EndUs = 500_000 },
+                Rows = [new() { Id = "title", Spans = [
+                    new() { Id = "name", Text = "Title" },
+                    new() { Id = "version", Text = " 2026", StyleOverride = new() { FontSizePx = 18 } },
+                ] }],
+            },
+        };
+        ProjectStore.Save(project with { LyricPresentation = tree with { Nodes = tree.Nodes.Add(title) } }, _directory.Path);
+        var restored = ProjectStore.Load(_directory.Path).Project!;
+        Assert.Empty(restored.Lyrics.AllLines);
+
+        using var pipeline = new SkiaRenderPipeline();
+        var exporter = new VideoExporter(pipeline, new FfmpegMediaProbe(), new FfmpegMediaEncoder());
+        string output = Path.Combine(_directory.Path, "title.mp4");
+        await exporter.ExportAsync(restored, new VideoExportOptions { OutputPath = output, IncludeAudio = false });
+        foreach (int frame in new[] { 14, 15 })
+        {
+            string path = Path.Combine(_directory.Path, $"title-{frame}.png");
+            await ExtractFrameAsync(output, path, frame);
+            using var image = SKBitmap.Decode(path)!;
+            bool visible = image.Pixels.Any(pixel => pixel.Red > 128);
+            Assert.Equal(frame < 15, visible);
+        }
+    }
+
+    [Fact]
     public async Task 智能双行保存重开后成片与原预览保留相同的短句中心()
     {
         var lyrics = LyricsDocument.Create([

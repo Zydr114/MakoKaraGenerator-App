@@ -288,3 +288,34 @@
     transition: none;
   }
 }
+
+.work-side.floating {
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.inspector-bar,
+.pin-bar {
+  background: var(--surface-low);
+  box-shadow: inset 0 -1px var(--line);
+}
+.inspector-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.inspector-title .ic,
+.inspector-resize {
+  color: var(--on-surface-variant);
+}
+.inspector-resize::after {
+  background: repeating-linear-gradient(45deg, transparent 0 2px, currentColor 2px 3px, transparent 3px 4px);
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+}
+.inspector-title:focus-visible,
+.inspector-resize:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.quick-bar {
+  background: var(--surface-low);
+  box-shadow: inset 0 -1px var(--line);
+}

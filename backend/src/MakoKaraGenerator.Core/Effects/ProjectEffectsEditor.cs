@@ -22,22 +22,22 @@ public static class ProjectEffectsEditor
     }
 
     /// <summary>在执行顺序末尾加入一个已经通过包语义检查的实例。</summary>
-    public static ProjectEffects AddInstance(ProjectEffects effects, ProjectEffectInstance instance)
+    public static ProjectEffects AddInstance(ProjectEffects effects, ProjectEffectInstance instance, LyricPresentationDefinition? presentation = null)
     {
         ArgumentNullException.ThrowIfNull(effects); ArgumentNullException.ThrowIfNull(instance);
         if (effects.Instances.Any(item => item.Id == instance.Id))
             throw new EffectPackageException("EffectInstanceDuplicate", "effects.instances", "效果实例 ID 已存在。");
-        ValidateInstance(effects, instance);
+        ValidateInstance(effects, instance, presentation);
         return new(effects.Packages, effects.Instances.Add(instance), effects.Budgets);
     }
 
     /// <summary>替换一个实例的源数据，保持它在执行顺序中的位置。</summary>
-    public static ProjectEffects ReplaceInstance(ProjectEffects effects, ProjectEffectInstance instance)
+    public static ProjectEffects ReplaceInstance(ProjectEffects effects, ProjectEffectInstance instance, LyricPresentationDefinition? presentation = null)
     {
         ArgumentNullException.ThrowIfNull(effects); ArgumentNullException.ThrowIfNull(instance);
         int index = IndexOf(effects.Instances, instance.Id);
         if (index < 0) throw new EffectPackageException("EffectInstanceMissing", "effects.instances", "效果实例不存在。");
-        ValidateInstance(effects, instance);
+        ValidateInstance(effects, instance, presentation);
         var instances = effects.Instances.SetItem(index, instance);
         return effects.Instances.SequenceEqual(instances) ? effects : new(effects.Packages, instances, effects.Budgets);
     }
@@ -101,7 +101,7 @@ public static class ProjectEffectsEditor
         return effects.Equals(result) ? effects : result;
     }
 
-    private static void ValidateInstance(ProjectEffects effects, ProjectEffectInstance instance)
+    private static void ValidateInstance(ProjectEffects effects, ProjectEffectInstance instance, LyricPresentationDefinition? presentation)
     {
         EffectPackageContents package = effects.GetPackage(instance.PackageId, instance.Revision);
         EffectPackageDefinition definition = EffectPackageDefinition.Read(package);
@@ -113,7 +113,8 @@ public static class ProjectEffectsEditor
             EffectGraphDefinition graph => graph.BindingKinds,
             _ => [],
         };
-        if (!allowed.Contains(kind, StringComparer.Ordinal))
+        bool block = instance.Binding.Kind == ProjectEffectBindingKind.Node && presentation?.FindNode(instance.Binding.Id!)?.TextBlock is not null;
+        if (block ? TextEffectTargets.EffectBindingKind(export) is null : !allowed.Contains(kind, StringComparer.Ordinal))
             throw new EffectPackageException("EffectBindingUnsupported", "effects.instances.binding", "导出不允许该绑定类型。");
         _ = definition.ResolveParameters(instance.ExportId, instance.Parameters.Encode());
         if (instance.OverlayLayer != EffectOverlayLayer.Package && !export.Outputs.Any(output => output.Kind == "Overlay"))

@@ -469,7 +469,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
         ProjectStore.Save(Project.Create("稀疏", styleOverride: new() { Opacity = .5f }), _directory.Path);
         string path = Path.Combine(_directory.Path, ProjectJson.ProjectFileName);
         var root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(40, root["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(42, root["schemaVersion"]!.GetValue<int>());
         Assert.False(root.ContainsKey("lyricStyle"));
         Assert.Equal("opacity", Assert.Single(root["styleOverride"]!.AsObject()).Key);
         var loaded = ProjectStore.Load(_directory.Path);
@@ -514,7 +514,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
                 },
             },
             ["programs"] = new JsonArray(),
-            ["lineOverrides"] = new JsonArray(),
+            ["songFields"] = new JsonArray(), ["lineOverrides"] = new JsonArray(),
         };
         File.WriteAllText(path, root.ToJsonString(ProjectJson.Options));
 

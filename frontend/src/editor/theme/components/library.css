@@ -354,6 +354,7 @@
   background: var(--dialog);
   box-shadow: var(--shadow-menu);
 }
+.font-popover .font-options { box-shadow: none; }
 .font-option {
   border-radius: var(--radius-field);
   font-size: var(--fs);
@@ -500,61 +501,6 @@
   .slot-pick .slot-buttons:has(.seg-btn:nth-child(3)) .seg-btn:nth-child(n + 3) {
     border-top: 1px solid var(--outline-variant);
   }
-}
-.prm-lbl {
-  font-size: var(--fs-sm);
-  color: var(--on-surface-variant);
-}
-.param-unknown {
-  font-size: var(--fs-sm);
-  color: var(--on-surface-variant);
-}
-.curve {
-  border-radius: var(--radius-field);
-  background: var(--field);
-}
-.curve-graph:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring-inset);
-}
-.curve-frame {
-  fill: none;
-  stroke: var(--outline-variant);
-}
-.curve-grid,
-.curve-diagonal {
-  fill: none;
-  stroke: var(--outline-variant);
-  stroke-width: 1;
-}
-.curve-diagonal {
-  stroke-dasharray: 3 3;
-}
-.curve-area {
-  fill: color-mix(in srgb, var(--primary) 12%, transparent);
-}
-.curve-line {
-  fill: none;
-  stroke: var(--primary);
-  stroke-width: 2;
-}
-.curve-arm {
-  stroke: var(--outline);
-}
-.curve-anchor {
-  fill: var(--outline);
-}
-.curve-handle {
-  fill: var(--panel);
-  stroke: var(--primary);
-  stroke-width: 2;
-}
-.curve-handle.selected {
-  fill: var(--primary);
-}
-.curve-raw {
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
 }
 .pkg {
   border-radius: var(--radius-row);

@@ -98,6 +98,13 @@ describe('依赖边界', () => {
     expect(violations('editor', { allowed: ['editor', 'client', 'protocol'], packages: EDITOR_PACKAGES, tsx: true })).toEqual([]);
   });
 
+  it('皮肤声明不依赖 React、工作区组件或业务层', () => {
+    expect(violations('editor/theme/skins', {
+      allowed: ['editor/theme'],
+      packages: (target, file) => file === 'editor/theme/skins/md3/scheme.ts' && target === '@material/material-color-utilities',
+    })).toEqual([]);
+  });
+
   it('业务组件只能使用主题公共入口，不能直接引用风格实现或布局分片', () => {
     const invalid: string[] = [];
     for (const file of files(join(SRC, 'editor'))) {
@@ -138,6 +145,7 @@ describe('依赖边界', () => {
       'LibraryPage',
       'MarketPage',
       'ProjectSettingsDialog',
+      'TextBlocksDialog',
       'AppSettings',
       'AboutDialog',
       'DeepLinkInstallDialog',

@@ -757,59 +757,10 @@ button.source-row {
   padding: 10px 12px;
 }
 
-/* ———— 分页 2 & 3：材质参数与效果参数（分组、折叠卡片与两行完整标签布局） ———— */
+/* ———— 分页 2 & 3：材质参数与效果参数（分组与折叠卡片） ———— */
 .appearance-parameters {
   display: flex;
   flex-direction: column;
-}
-.appearance-parameters .param-fields {
-  gap: 12px;
-}
-/* 外观页参数面板采用舒展的两行布局：首行完整显示参数名称（零截断）+ 右上角恢复图标，次行全宽承载滑块与输入框 */
-.appearance-parameters .prm {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px 28px;
-  gap: 4px 8px;
-  align-items: center;
-  min-height: 0;
-}
-.appearance-parameters .prm > .prm-lbl {
-  grid-column: 1 / 3;
-  grid-row: 1;
-  padding-top: 0;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
-}
-.appearance-parameters .prm > .param-reset,
-.appearance-parameters .prm > .btn {
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: end;
-}
-.appearance-parameters .prm > .slider-field {
-  grid-column: 1;
-  grid-row: 2;
-}
-.appearance-parameters .prm > .tf > .field {
-  grid-column: 2 / -1;
-  grid-row: 2;
-  min-width: 0;
-}
-.appearance-parameters .prm > .tf.wide > .field,
-.appearance-parameters .prm > .wide,
-.appearance-parameters .prm > .curve-field {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  min-width: 0;
-}
-.appearance-parameters .prm > .switch.wide {
-  justify-self: start;
-}
-.appearance-parameters .prm > .tf > .help,
-.appearance-parameters .prm > .param-problem {
-  grid-column: 1 / -1;
 }
 .param-section {
   padding: 12px 16px 16px;
@@ -993,4 +944,201 @@ button.source-row {
   .appearance-insp .basic-category-heading { min-height: 28px; padding-block: 4px; }
   .appearance-insp .basic-heading { min-height: 34px; padding-block: 4px; }
   .appearance-insp .basic-toolbar { padding-block: 2px; }
+}
+
+/* 属性表和分组卡片使用同一份字段，改变排版时不替换正在编辑的控件。 */
+.basic-style[data-groups='table'] {
+  .basic-toolbar { min-height: var(--control); padding: 3px 8px; }
+  .basic-category-heading { min-height: 26px; padding: 3px 10px; }
+  .basic-heading { min-height: 28px; padding: 3px 8px; gap: 5px; }
+  .basic-fields { padding: 0 8px 4px; gap: 0; }
+  .basic-property {
+    grid-template-columns: 80px minmax(0, 1fr) 28px;
+    min-height: var(--control);
+    gap: 3px 8px;
+    padding: 2px 0;
+  }
+  .basic-label { position: relative; padding-inline-start: 12px; }
+  .is-leaf .basic-label { padding-inline-start: 18px; }
+  .override-dot { position: absolute; left: 2px; width: 5px; height: 5px; }
+  .basic-sub { padding-block: 0 4px; gap: 4px; }
+}
+.basic-style[data-groups='cards'] {
+  .basic-category { padding: 0 8px 8px; }
+  .basic-category-heading { padding-inline: 6px; }
+  .basic-category-groups { padding-inline-start: 0; }
+  .basic-group + .basic-group { margin-top: 6px; }
+  .basic-heading { padding: 8px 12px; gap: 10px; }
+  .group-symbol { flex: none; width: 18px; height: 18px; }
+  .basic-heading .chev { order: 1; margin-inline-start: auto; }
+  .basic-fields { gap: 0; padding: 0 10px 6px; }
+  .basic-property { padding-block: 6px; min-width: 0; }
+}
+
+/* 快捷面板只呈现当前目标支持的参数，文本单元省略字体和位置。 */
+.quick-style {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 14px 8px;
+}
+.quick-bank {
+  flex: 2;
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  min-width: 184px;
+  max-width: 320px;
+  padding: 6px 16px;
+}
+.quick-bank .quick-property {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.quick-label { display: inline-flex; align-items: center; gap: 4px; }
+.quick-style > .quick-property {
+  flex: 1;
+  min-width: 76px;
+  max-width: 195px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.quick-style > .quick-property .faint { margin-block: auto; }
+.quick-dial {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: min(100%, 82px);
+}
+.quick-dial .tf { width: 100%; gap: 2px; }
+.quick-dial .field.sm { padding-inline: 4px; gap: 2px; }
+.quick-dial input { text-align: center; }
+.quick-dial .dial-field { position: relative; width: 100%; }
+.quick-dial .dial-value { display: none; }
+.quick-dial .dial-field[data-dragging] .dial-value {
+  display: grid;
+  align-items: center;
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  height: var(--control-sm);
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* 分类键保持在上方，只有下方控件区可滚动。固定高度避免切换分组时预览跳动。 */
+.linked-quick {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 146px;
+  padding: 5px 8px;
+  gap: 5px;
+}
+.quick-groups .seg-btn { min-width: 0; padding-inline: 2px; }
+.quick-groups .seg-btn .ic { display: none; }
+.quick-font {
+  flex: 1.7;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  align-self: stretch;
+  gap: 8px 4px;
+  min-width: 114px;
+  padding-inline: 2px 8px;
+}
+.quick-font .quick-property { display: grid; position: relative; min-width: 0; text-align: center; }
+.quick-font .quick-property:first-child { grid-column: 1 / -1; }
+.quick-font .quick-property:has(button) .quick-label {
+  position: absolute;
+  z-index: 1;
+  top: 3px;
+  left: 3px;
+  pointer-events: none;
+}
+.quick-font .seg-btn { min-width: 0; padding-inline: 2px; }
+.quick-font .quick-label { justify-content: center; }
+.linked-quick .quick-style {
+  --dial-size: 52px;
+  box-sizing: border-box;
+  align-items: safe center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.linked-quick .quick-style > .quick-property {
+  justify-content: center;
+  min-height: 100%;
+  max-width: none;
+  gap: 3px;
+}
+.linked-quick .quick-property > .tf:has(.select) { width: min(92%, 120px); }
+.linked-quick .quick-style > .quick-property:has(.color-input) { min-width: 74px; }
+.linked-quick .quick-property > .color-input {
+  width: min(100%, 94px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--dial-size, 54px) var(--control-sm);
+  align-items: center;
+  justify-items: center;
+  gap: 4px;
+}
+.linked-quick .quick-property > .color-input .field { display: contents; }
+.linked-quick .quick-property > .color-input .color-picker-trigger {
+  width: calc(var(--dial-size, 54px) - 10px);
+  height: calc(var(--dial-size, 54px) - 10px);
+  margin: 0;
+}
+.linked-quick .quick-property > .color-input input {
+  box-sizing: border-box;
+  width: 100%;
+  text-align: center;
+}
+.linked-style .basic-toolbar { flex-wrap: wrap; gap: 6px; padding: 8px 10px 8px 14px; }
+.linked-style .basic-group-title { padding-inline-start: 9px; }
+.linked-style .basic-fields { padding-top: 12px; }
+.linked-subheading { display: flex; align-items: center; gap: 10px; }
+.linked-subheading::after { content: ''; height: 1px; flex: 1; }
+.work.with-quick-panel .linked-fallback,
+.work:not(.with-quick-panel) .linked-style .basic-toolbar > .basic-group-title { display: none; }
+.linked-fallback { width: 110px; }
+@container quick-body (max-width: 438px) {
+  .linked-quick { padding-inline: 4px; }
+  .linked-quick .quick-style { gap: 3px; }
+  .linked-quick .quick-style > .quick-property { min-width: 52px; }
+  .linked-quick .quick-label { gap: 2px; }
+  .linked-quick .override-dot { width: 4px; height: 4px; }
+  .quick-font { padding-inline: 1px 4px; }
+  .quick-font .field.select { padding-inline: 5px; gap: 2px; }
+}
+
+/* 按中栏实际剩余宽度收紧控件。极窄时仅控件区滚动，详细参数开关保持可见。 */
+.quick-strip .quick-bank { box-sizing: border-box; }
+.quick-strip .quick-style { justify-content: safe center; }
+@container quick-body (max-width: 670px) {
+  .quick-style {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .quick-bank {
+    min-width: 122px;
+    padding-inline: 6px;
+  }
+  .quick-bank + .quick-bank { min-width: 166px; }
+  .quick-bank .field.sm { padding-inline: 6px; }
+  .quick-bank .quick-property {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px;
+  }
+  .quick-style > .quick-property {
+    min-width: 56px;
+    --dial-size: 46px;
+  }
 }

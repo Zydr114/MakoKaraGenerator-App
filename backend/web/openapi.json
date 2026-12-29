@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.79.0",
-    "description": "冻结合同1.79.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.81.0",
+    "description": "冻结合同1.81.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.126.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "94ab80d7852f9546836c1daa34f9a34575e5c2ff",
+  "x-source-baseline": "01740fb5561815fae06bf25e719b72224c156d83",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -13936,6 +13936,8 @@
               "project-sessions.commands.orchestration.setProgramAnimationPolicy",
               "project-sessions.commands.orchestration.setProgramLeadInStyle",
               "project-sessions.commands.orchestration.setSlotAnimation",
+              "project-sessions.commands.orchestration.setStack",
+              "project-sessions.commands.orchestration.setTextBlocks",
               "project-sessions.commands.orchestration.splitClip",
               "project-sessions.commands.orchestration.updateLeadIn"
             ],
@@ -17746,6 +17748,7 @@
             "enum": [
               "group",
               "auto",
+              "stack",
               "slotSequence"
             ]
           },
@@ -17761,7 +17764,7 @@
                 "type": "null"
               }
             ],
-            "description": "必填；显式null表示画布根层，否则必须为已有普通组。"
+            "description": "必填；显式null表示画布根层，否则必须为已有普通组或堆叠组。"
           },
           "name": {
             "anyOf": [
@@ -17826,6 +17829,16 @@
             "properties": {
               "kind": {
                 "const": "auto"
+              },
+              "slotCount": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "stack"
               },
               "slotCount": {
                 "type": "null"
@@ -25994,6 +26007,8 @@
               "setSlotAnimation",
               "setProgramAnimationPolicy",
               "setParagraphs",
+              "setStack",
+              "setTextBlocks",
               "setLayoutKind"
             ]
           },
@@ -30296,6 +30311,12 @@
             "$ref": "#/components/schemas/RestoreStylesCommandDtoInput"
           },
           {
+            "$ref": "#/components/schemas/SetStackCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/SetTextBlocksCommandDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/SetOrchestrationLayoutKindCommandDtoInput"
           },
           {
@@ -30487,6 +30508,8 @@
             "orchestration.copySubtree": "#/components/schemas/CopyOrchestrationSubtreeCommandDtoInput",
             "styles.patch": "#/components/schemas/PatchStylesCommandDtoInput",
             "styles.restore": "#/components/schemas/RestoreStylesCommandDtoInput",
+            "orchestration.setStack": "#/components/schemas/SetStackCommandDtoInput",
+            "orchestration.setTextBlocks": "#/components/schemas/SetTextBlocksCommandDtoInput",
             "orchestration.setLayoutKind": "#/components/schemas/SetOrchestrationLayoutKindCommandDtoInput",
             "orchestration.setProgramLeadInStyle": "#/components/schemas/SetProgramLeadInStyleCommandDtoInput",
             "orchestration.createLeadIn": "#/components/schemas/CreateOrchestrationLeadInCommandDtoInput",
@@ -31081,6 +31104,12 @@
           },
           {
             "$ref": "#/components/schemas/RestoreStylesCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/SetStackCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/SetTextBlocksCommandDtoInput"
           },
           {
             "$ref": "#/components/schemas/SetOrchestrationLayoutKindCommandDtoInput"
@@ -32054,6 +32083,9 @@
                 "type": "null"
               }
             ]
+          },
+          "stack": {
+            "$ref": "#/components/schemas/StackLayoutSpecDto"
           }
         },
         "required": [
@@ -32154,6 +32186,26 @@
           },
           "layout": {
             "$ref": "#/components/schemas/ProjectOrchestrationLayoutDto"
+          },
+          "textBlock": {
+            "$ref": "#/components/schemas/SceneTextBlockDto"
+          },
+          "textBlockRange": {
+            "$ref": "#/components/schemas/TextBlockRangeDto"
+          },
+          "textBlockBaseStyle": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
+          },
+          "newTextBlockPresetStyles": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextBlockPresetStylesDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "仅堆叠组可返回组内新建字幕的四套预设样式。省略或 null 时使用根级 textBlockPresetStyles。"
           }
         },
         "required": [
@@ -32422,6 +32474,19 @@
               "$ref": "#/components/schemas/ProjectOrchestrationProgramDto"
             }
           },
+          "songFields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SongFieldDto"
+            },
+            "maxItems": 256
+          },
+          "textBlockTimingDefaults": {
+            "$ref": "#/components/schemas/TextBlockTimingDefaultsDto"
+          },
+          "textBlockPresetStyles": {
+            "$ref": "#/components/schemas/TextBlockPresetStylesDto"
+          },
           "protocolVersion": {
             "type": "string",
             "const": "1"
@@ -32432,6 +32497,9 @@
           "projectRevision",
           "nodes",
           "programs",
+          "songFields",
+          "textBlockTimingDefaults",
+          "textBlockPresetStyles",
           "protocolVersion"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationResponse"
@@ -37165,6 +37233,923 @@
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SceneTextAppearanceDto",
         "description": "前奏独立外观：字形、待唱与已过两态外观及不透明度；写入材质接受静态solid/gradient。"
       },
+      "SceneTextBlockDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/TextBlockTimingDto"
+          },
+          "layout": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StackLayoutSpecDto"
+              },
+              {
+                "properties": {
+                  "direction": {
+                    "const": "Vertical"
+                  }
+                }
+              }
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockRowDto"
+            },
+            "maxItems": 256
+          },
+          "style": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockStyleChange"
+            },
+            "maxItems": 23,
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontFamilyName"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fallbackFamilyNames"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontSizePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontWeight"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isBold"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isItalic"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.letterSpacingPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.fill"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.strokes"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "timing",
+          "layout",
+          "rows",
+          "style"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SceneTextBlockDto"
+      },
+      "SceneTextBlockDtoInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/TextBlockTimingDtoInput"
+          },
+          "layout": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StackLayoutSpecDtoInput"
+              },
+              {
+                "properties": {
+                  "direction": {
+                    "const": "Vertical"
+                  }
+                }
+              }
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockRowDtoInput"
+            },
+            "maxItems": 256
+          },
+          "style": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockStyleChange"
+            },
+            "maxItems": 23,
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontFamilyName"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fallbackFamilyNames"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontSizePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontWeight"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isBold"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isItalic"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.letterSpacingPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.fill"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.strokes"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "timing",
+          "layout",
+          "rows",
+          "style"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SceneTextBlockDto",
+        "additionalProperties": false
+      },
       "ScriptConfigurationCommandDtoInput": {
         "oneOf": [
           {
@@ -38849,6 +39834,70 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetRubyTextCommandDto"
       },
+      "SetStackCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "orchestration.setStack"
+          },
+          "containerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "stack": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StackLayoutSpecDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "containerId",
+          "stack"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetStackCommandDto",
+        "x-capability": "project-sessions.commands.orchestration.setStack"
+      },
+      "SetTextBlocksCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "orchestration.setTextBlocks"
+          },
+          "songFields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SongFieldDtoInput"
+            },
+            "maxItems": 256
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockEditDtoInput"
+            },
+            "maxItems": 2000
+          }
+        },
+        "required": [
+          "type",
+          "songFields",
+          "blocks"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetTextBlocksCommandDto",
+        "x-capability": "project-sessions.commands.orchestration.setTextBlocks"
+      },
       "SetTimeRangeCommand": {
         "type": "object",
         "properties": {
@@ -38966,6 +40015,63 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SolidStyleMaterialDto"
+      },
+      "SongFieldDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 4096,
+            "pattern": "^[^\\r\\n\\u0000]*$"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "value"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SongFieldDto"
+      },
+      "SongFieldDtoInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 4096,
+            "pattern": "^[^\\r\\n\\u0000]*$"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "value"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SongFieldDto",
+        "additionalProperties": false
       },
       "SplitLineCommandDtoInput": {
         "type": "object",
@@ -39087,6 +40193,99 @@
           "maxPreparedBranchBytes": 16777216,
           "description": "提交前验证完整候选；来源操作累计改变行的完整单行投影最多16MiB，超限413且整批不变。不是字符截断或部分提交。"
         }
+      },
+      "StackLayoutSpecDto": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "Vertical",
+              "Horizontal"
+            ]
+          },
+          "mainAlign": {
+            "type": "string",
+            "enum": [
+              "Start",
+              "Center",
+              "End"
+            ]
+          },
+          "crossAlign": {
+            "type": "string",
+            "enum": [
+              "Start",
+              "Center",
+              "End"
+            ]
+          },
+          "gapPx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 65536
+          },
+          "paddingPx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 65536
+          }
+        },
+        "required": [
+          "direction",
+          "mainAlign",
+          "crossAlign",
+          "gapPx",
+          "paddingPx"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StackLayoutSpecDto"
+      },
+      "StackLayoutSpecDtoInput": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "Vertical",
+              "Horizontal"
+            ]
+          },
+          "mainAlign": {
+            "type": "string",
+            "enum": [
+              "Start",
+              "Center",
+              "End"
+            ]
+          },
+          "crossAlign": {
+            "type": "string",
+            "enum": [
+              "Start",
+              "Center",
+              "End"
+            ]
+          },
+          "gapPx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 65536
+          },
+          "paddingPx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 65536
+          }
+        },
+        "required": [
+          "direction",
+          "mainAlign",
+          "crossAlign",
+          "gapPx",
+          "paddingPx"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StackLayoutSpecDto",
+        "additionalProperties": false
       },
       "StampTokenEndCommandDtoInput": {
         "type": "object",
@@ -46234,6 +47433,2200 @@
           }
         ],
         "description": "模板归档的 schemaVersion 不受支持；message 包含实际版本与预期版本。"
+      },
+      "TextBlockEditDtoInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^node/[A-Za-z0-9_-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "parentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placement": {
+            "$ref": "#/components/schemas/ProjectOrchestrationPlacementDtoInput"
+          },
+          "referenceRect": {
+            "$ref": "#/components/schemas/ProjectOrchestrationReferenceRectDtoInput"
+          },
+          "textBlock": {
+            "$ref": "#/components/schemas/SceneTextBlockDtoInput"
+          },
+          "initialPreset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "intro",
+                  "corner",
+                  "credits",
+                  "blank"
+                ],
+                "description": "仅新建时可指定，原子绑定内置模板。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "parentId",
+          "placement",
+          "referenceRect",
+          "textBlock"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockEditDto",
+        "additionalProperties": false
+      },
+      "TextBlockPresetStylesDto": {
+        "type": "object",
+        "properties": {
+          "intro": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
+          },
+          "corner": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
+          },
+          "credits": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
+          },
+          "blank": {
+            "$ref": "#/components/schemas/CanonicalStyleDto"
+          }
+        },
+        "required": [
+          "intro",
+          "corner",
+          "credits",
+          "blank"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockPresetStylesDto"
+      },
+      "TextBlockRangeDto": {
+        "type": "object",
+        "properties": {
+          "startUs": {
+            "type": "string",
+            "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true
+          },
+          "endUs": {
+            "type": "string",
+            "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startUs",
+          "endUs"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockRangeDto"
+      },
+      "TextBlockRowDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "hideWhenEmpty": {
+            "type": "boolean"
+          },
+          "spaceAfterPx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 65536
+          },
+          "spans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockSpanDto"
+            },
+            "maxItems": 128
+          },
+          "style": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockStyleChange"
+            },
+            "maxItems": 23,
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontFamilyName"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fallbackFamilyNames"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontSizePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontWeight"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isBold"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isItalic"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.letterSpacingPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.fill"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.strokes"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "hideWhenEmpty",
+          "spaceAfterPx",
+          "spans",
+          "style"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockRowDto"
+      },
+      "TextBlockRowDtoInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "hideWhenEmpty": {
+            "type": "boolean"
+          },
+          "spaceAfterPx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 65536
+          },
+          "spans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockSpanDtoInput"
+            },
+            "maxItems": 128
+          },
+          "style": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockStyleChange"
+            },
+            "maxItems": 23,
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontFamilyName"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fallbackFamilyNames"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontSizePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontWeight"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isBold"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isItalic"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.letterSpacingPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.fill"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.strokes"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "hideWhenEmpty",
+          "spaceAfterPx",
+          "spans",
+          "style"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockRowDto",
+        "additionalProperties": false
+      },
+      "TextBlockSpanDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "fieldId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "pattern": "^[^\\r\\n\\u0000]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "style": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockStyleChange"
+            },
+            "maxItems": 23,
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontFamilyName"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fallbackFamilyNames"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontSizePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontWeight"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isBold"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isItalic"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.letterSpacingPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.fill"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.strokes"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "style"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockSpanDto",
+        "oneOf": [
+          {
+            "properties": {
+              "fieldId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "text": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "fieldId"
+            ]
+          },
+          {
+            "properties": {
+              "fieldId": {
+                "type": "null"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4096,
+                "pattern": "^[^\\r\\n\\u0000]*$"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          }
+        ]
+      },
+      "TextBlockSpanDtoInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "fieldId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "pattern": "^[^\\r\\n\\u0000]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "style": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextBlockStyleChange"
+            },
+            "maxItems": 23,
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontFamilyName"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fallbackFamilyNames"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontSizePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.fontWeight"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isBold"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.isItalic"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "typography.letterSpacingPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.fill"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.strokes"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.gradient"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.angleDegrees"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.distancePx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.shadow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.blurRadiusPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "unsung.glow.spreadPx"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "opacity"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.shadow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.shadow.color",
+                            "unsung.shadow.colorExpression",
+                            "unsung.shadow.gradient",
+                            "unsung.shadow.opacity",
+                            "unsung.shadow.angleDegrees",
+                            "unsung.shadow.distancePx",
+                            "unsung.shadow.blurRadiusPx",
+                            "unsung.shadow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "contains": {
+                    "properties": {
+                      "property": {
+                        "const": "unsung.glow"
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "contains": {
+                      "properties": {
+                        "property": {
+                          "enum": [
+                            "unsung.glow.color",
+                            "unsung.glow.colorExpression",
+                            "unsung.glow.opacity",
+                            "unsung.glow.blurRadiusPx",
+                            "unsung.glow.spreadPx"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "style"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockSpanDto",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "fieldId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "text": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "fieldId"
+            ]
+          },
+          {
+            "properties": {
+              "fieldId": {
+                "type": "null"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4096,
+                "pattern": "^[^\\r\\n\\u0000]*$"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          }
+        ]
+      },
+      "TextBlockStyleChange": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/StyleFontFamilyChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleFallbackFamiliesChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleFontSizeChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleFontWeightChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleBoldChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleItalicChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleLetterSpacingChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungFillChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungStrokesChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowColorExpressionChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowGradientChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowOpacityChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowAngleChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowDistanceChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowBlurChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungShadowSpreadChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowColorExpressionChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowOpacityChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowBlurChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleUnsungGlowSpreadChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleOpacityChangeDtoInput"
+          }
+        ],
+        "description": "节点、行和片段分别保存稀疏字形、未唱外观及不透明度，支持工程包材质和颜色表达式。同一效果整项与分量互斥。"
+      },
+      "TextBlockTimingDefaultsDto": {
+        "type": "object",
+        "properties": {
+          "beforeFirstVisible": {
+            "$ref": "#/components/schemas/TextBlockRangeDto"
+          },
+          "beforeFirstSung": {
+            "$ref": "#/components/schemas/TextBlockRangeDto"
+          },
+          "fullDuration": {
+            "$ref": "#/components/schemas/TextBlockRangeDto"
+          },
+          "afterLastSung": {
+            "$ref": "#/components/schemas/TextBlockRangeDto"
+          }
+        },
+        "required": [
+          "beforeFirstVisible",
+          "beforeFirstSung",
+          "fullDuration",
+          "afterLastSung"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockTimingDefaultsDto"
+      },
+      "TextBlockTimingDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "BeforeFirstVisible",
+              "BeforeFirstSung",
+              "FullDuration",
+              "AfterLastSung",
+              "Custom"
+            ]
+          },
+          "startUs": {
+            "type": "string",
+            "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true
+          },
+          "endUs": {
+            "type": "string",
+            "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true
+          },
+          "startOffsetUs": {
+            "type": "string",
+            "pattern": "^(?:-?0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)|-0*9223372036854775808)$",
+            "x-int64-string": true
+          },
+          "endOffsetUs": {
+            "type": "string",
+            "pattern": "^(?:-?0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)|-0*9223372036854775808)$",
+            "x-int64-string": true
+          }
+        },
+        "required": [
+          "mode",
+          "startUs",
+          "endUs",
+          "startOffsetUs",
+          "endOffsetUs"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockTimingDto"
+      },
+      "TextBlockTimingDtoInput": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "BeforeFirstVisible",
+              "BeforeFirstSung",
+              "FullDuration",
+              "AfterLastSung",
+              "Custom"
+            ]
+          },
+          "startUs": {
+            "type": "string",
+            "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true
+          },
+          "endUs": {
+            "type": "string",
+            "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true
+          },
+          "startOffsetUs": {
+            "type": "string",
+            "pattern": "^(?:-?0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)|-0*9223372036854775808)$",
+            "x-int64-string": true
+          },
+          "endOffsetUs": {
+            "type": "string",
+            "pattern": "^(?:-?0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)|-0*9223372036854775808)$",
+            "x-int64-string": true
+          }
+        },
+        "required": [
+          "mode",
+          "startUs",
+          "endUs",
+          "startOffsetUs",
+          "endOffsetUs"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TextBlockTimingDto",
+        "additionalProperties": false
       },
       "TextDiffLineDtoInput": {
         "type": "object",

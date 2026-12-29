@@ -53,6 +53,8 @@ public sealed record SceneElementDefinition
     public SceneReferenceRect ReferenceRect { get; init; } = SceneReferenceRect.Canvas;
     /// <summary>内部布局策略。</summary>
     public SceneLocalLayout LocalLayout { get; init; }
+    /// <summary>子组的固定参考框堆叠参数，与歌词调度策略独立。</summary>
+    public StackLayoutSpec? Stack { get; init; }
     /// <summary>稳定绘制顺序。</summary>
     public int Order { get; init; }
 }
@@ -87,15 +89,24 @@ public static class SceneDefinitionBuilder
     }
     private static readonly ConditionalWeakTable<LyricsDocument, BuiltDefinition> Definitions = new();
 
-    /// <summary>生成当前工程定义；不依赖播放时间。同一歌词与展示树引用返回同一不可变定义。</summary>
+    /// <summary>生成当前工程定义；不依赖播放时间。普通歌词基表按歌词与展示树复用，字幕行按快照扩展。</summary>
     public static SceneDefinition Build(ProjectSnapshot snapshot)
+    {
+        var editable = BuildEditable(snapshot);
+        return TextPresentationCatalog.For(snapshot).Extend(editable);
+    }
+
+    /// <summary>编辑器可寻址的节点和歌词定义。保留布局试样的代表行，排除排版生成的内部展示行。</summary>
+    public static SceneDefinition BuildEditable(ProjectSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
-        if (Definitions.TryGetValue(snapshot.Lyrics, out var built) && ReferenceEquals(built.Tree, tree)) return built.Definition;
-        var definition = Build(snapshot.Lyrics, tree);
-        Definitions.AddOrUpdate(snapshot.Lyrics, new(tree, definition));
-        return definition;
+        if (!Definitions.TryGetValue(snapshot.Lyrics, out var built) || !ReferenceEquals(built.Tree, tree))
+        {
+            built = new(tree, Build(snapshot.Lyrics, tree));
+            Definitions.AddOrUpdate(snapshot.Lyrics, built);
+        }
+        return built.Definition;
     }
 
     private static SceneDefinition Build(LyricsDocument lyrics, LyricPresentationDefinition tree)
@@ -108,11 +119,11 @@ public static class SceneDefinitionBuilder
                 || tree.FindNode(item.DefaultContainerId)?.Layout?.SlotIds.Contains(node.Id) == true);
             var branch = lyrics.Branches.FirstOrDefault(source => source.Id == program?.BranchId);
             var layout = node.Layout?.Kind == LyricContainerLayoutKind.SlotSequence ? SceneLocalLayout.SlotSequence
-                : node.Layout is null ? SceneLocalLayout.None
+                : node.Layout is null or { Kind: LyricContainerLayoutKind.Stack } ? SceneLocalLayout.None
                 : branch is not null && tree.Resolve(branch.Id).PolicyFor(branch) == LyricBranchAnimationPolicy.Static ? SceneLocalLayout.TranslationFlow : SceneLocalLayout.FreeLine;
             elements.Add(new() { Id = node.Id, ParentId = node.ParentId, Kind = SceneElementKind.Group,
                 SourceBinding = new(program?.BranchId), Placement = node.Placement, ReferenceRect = node.ReferenceRect,
-                LocalLayout = layout, Order = elements.Count });
+                LocalLayout = layout, Stack = node.Layout?.Stack, Order = elements.Count });
         }
         foreach (var branch in lyrics.Branches)
         {

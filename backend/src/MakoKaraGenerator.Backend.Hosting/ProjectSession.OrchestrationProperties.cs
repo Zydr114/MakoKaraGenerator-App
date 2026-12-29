@@ -15,10 +15,17 @@ public sealed partial class ProjectSession
     {
         bool recognized = command is SetOrchestrationLayoutDefaultPlacementCommandDto or SetOrchestrationNodeGeometryCommandDto
             or SetOrchestrationLayoutSettingsCommandDto or SetOrchestrationSlotAnimationCommandDto or SetOrchestrationProgramAnimationPolicyCommandDto
-            or SetOrchestrationParagraphsCommandDto;
+            or SetOrchestrationParagraphsCommandDto or SetStackCommandDto or SetTextBlocksCommandDto;
         if (!recognized) return null;
         if (command.Target is not null || command.StartUs is not null || command.EndUs is not null || command.AnalysisJobId is not null)
             return PropertiesInvalid("基础编排属性不接受时间或其他目标字段。");
+        if (command is SetStackCommandDto or SetTextBlocksCommandDto)
+        {
+            try { _ = CloneTextBlockCommand(command); return null; }
+            catch (ReadModelBudgetExceededException) { return NodeCreationBudget(); }
+            catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException)
+            { return PropertiesInvalid("文本块或堆叠布局的字段无效。"); }
+        }
         bool valid = command switch
         {
             SetOrchestrationLayoutDefaultPlacementCommandDto value => value.Placement is null || TryReadPlacement(value.Placement, out _),
@@ -45,6 +52,7 @@ public sealed partial class ProjectSession
         string? nodeId = command switch
         {
             SetOrchestrationNodeGeometryCommandDto value => value.NodeId,
+            SetStackCommandDto value => value.ContainerId,
             SetOrchestrationLayoutSettingsCommandDto value => value.ContainerId,
             SetOrchestrationSlotAnimationCommandDto value => value.ContainerId,
             _ => null,
@@ -55,7 +63,12 @@ public sealed partial class ProjectSession
             SetOrchestrationParagraphsCommandDto value => value.BranchId,
             _ => null,
         };
-        if (command is SetOrchestrationProgramAnimationPolicyCommandDto or SetOrchestrationParagraphsCommandDto)
+        if (command is SetTextBlocksCommandDto blocks)
+        {
+            error = PrepareTextBlocks(before, tree, blocks, out after);
+            if (error is not null) return true;
+        }
+        else if (command is SetOrchestrationProgramAnimationPolicyCommandDto or SetOrchestrationParagraphsCommandDto)
         {
             if (!IsStableId(branchId)) { error = PropertiesInvalid("需要稳定branchId。"); return true; }
             var program = tree.FindProgram(branchId!);
@@ -92,11 +105,17 @@ public sealed partial class ProjectSession
                     TryReadPlacement(geometry.Placement!, out var placement);
                     candidate = node with { Placement = placement!, ReferenceRect = new(geometry.ReferenceRect!.WidthRatio, geometry.ReferenceRect.HeightRatio) };
                     break;
-                case SetOrchestrationLayoutSettingsCommandDto settings when node.Layout is { } layout:
+                case SetStackCommandDto stack:
+                    if (!CanContainNodes(node) || tree.Nodes.Any(parent => parent.Layout?.SlotIds.Contains(node.Id) == true))
+                    { error = PropertiesStale("只能对普通组或堆叠组设置堆叠布局。", "command.containerId"); return true; }
+                    candidate = node with { Layout = stack.Stack is null ? null
+                        : new LyricContainerLayout { Kind = LyricContainerLayoutKind.Stack, Stack = ReadStack(stack.Stack) } };
+                    break;
+                case SetOrchestrationLayoutSettingsCommandDto settings when node.Layout is { Kind: not LyricContainerLayoutKind.Stack } layout:
                     var area = settings.SafeArea!;
                     candidate = node with { Layout = layout with { SafeArea = new(area.Left, area.Top, area.Right, area.Bottom), MaxWidthRatio = settings.MaxWidthRatio } };
                     break;
-                case SetOrchestrationSlotAnimationCommandDto animation when node.Layout is { } layout:
+                case SetOrchestrationSlotAnimationCommandDto animation when node.Layout is { Kind: not LyricContainerLayoutKind.Stack } layout:
                     SlotAnimationSpec? spec = null;
                     if (animation.SlotAnimation is { } input) TryReadSlotAnimation(input, out spec);
                     candidate = node with { Layout = layout with { SlotAnimation = spec } };
@@ -113,7 +132,9 @@ public sealed partial class ProjectSession
         {
             string revision = changed ? checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture) : RevisionText;
             _ = BuildOrchestration(after, revision);
-            ProjectChangeSetDto changes = changed ? new(["orchestration", "renderInputs"], [], [], [], true) : new([], [], [], [], false);
+            if (before.PresetApplications != after.PresetApplications)
+                ValidatePresetApplicationsProjection(after, revision);
+            ProjectChangeSetDto changes = changed ? OrchestrationChanges(before, after, command.Type) : new([], [], [], [], false);
             ProjectCommandResponse upper = new(ProjectSessionId, RevisionText, revision, changed, false, false, false,
                 changed ? command.Type : Workspace.UndoName, changed ? null : Workspace.RedoName, changes,
                 EventCursor: HostInstanceId + ":" + OwnerClientId + ":" + long.MaxValue.ToString(CultureInfo.InvariantCulture), PropertiesResult: result);
@@ -123,6 +144,15 @@ public sealed partial class ProjectSession
         catch (ReadModelBudgetExceededException)
         { after = before; error = new(BackendErrorCode.ResourceTooLarge, "完整编排读投影或回执超过预算；工程未改变。", "command"); }
         return true;
+    }
+
+    private static ProjectChangeSetDto OrchestrationChanges(Project before, Project after, string? operation)
+    {
+        List<string> areas = ["orchestration"];
+        if (operation == "orchestration.setTextBlocks") areas.Add("styles");
+        if (!before.PresetApplications.Equals(after.PresetApplications)) areas.Add("presetApplications");
+        areas.Add("renderInputs");
+        return new([.. areas], [], [], [], true);
     }
 
     private static ProjectCommandDto CanonicalOrchestrationPropertiesCommand(ProjectCommandDto command) => command switch

@@ -19,7 +19,7 @@ public sealed class TemplateLibraryTransportTests : PreviewTransportTestBase
         await using var f = await TemplateFixture();
         var descriptors = (await f.Http.GetFromJsonAsync<TemplateLibrariesResponse>(TemplateRoot, Json))!;
         Assert.Equal(["builtin", "personal"], descriptors.Libraries.Select(l => l.LibraryId)); Assert.True(descriptors.Libraries[0].ReadOnly);
-        var builtins = await TemplateList(f, "builtin"); Assert.Equal(2, builtins.TotalCount); Assert.Matches("^[0-9a-f]{64}$", builtins.Revision);
+        var builtins = await TemplateList(f, "builtin"); Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, builtins.TotalCount); Assert.Matches("^[0-9a-f]{64}$", builtins.Revision);
         var empty = await TemplateList(f); Assert.Equal("missing", empty.Revision); Assert.Empty(empty.Templates);
         string create = "{\"type\":\"create\",\"definition\":" + TemplateLibraryWireTests.Definition("  我的模板  ") + "}";
         var metadata = f.Metadata(); using var createdResponse = await TemplatePost(f, "missing", create, metadata); var created = await TemplateSuccess(createdResponse);
@@ -106,7 +106,7 @@ public sealed class TemplateLibraryTransportTests : PreviewTransportTestBase
         string state = (string)persistence.GetType().GetProperty("StateRoot")!.GetValue(persistence)!;
         string index = StyleTemplateLibrary.ResolvePath(LibraryStoragePath.ForCurrentSdk(state)); Directory.CreateDirectory(Path.GetDirectoryName(index)!); await File.WriteAllTextAsync(index, "{broken");
         using var descriptors = await f.Http.GetAsync(TemplateRoot); Assert.Equal(HttpStatusCode.OK, descriptors.StatusCode);
-        Assert.Equal(2, (await TemplateList(f, "builtin")).TotalCount);
+        Assert.Equal(StyleTemplateLibrary.BuiltIns.Count, (await TemplateList(f, "builtin")).TotalCount);
         using var personal = await f.Http.GetAsync(TemplateRoot + "/personal/templates"); await Error(personal, HttpStatusCode.UnprocessableEntity, BackendErrorCode.CommandRejected);
         Assert.DoesNotContain(state, await personal.Content.ReadAsStringAsync());
         using var mutation = await TemplatePost(f, "missing", "{\"type\":\"create\",\"definition\":" + TemplateLibraryWireTests.Definition() + "}");

@@ -18,7 +18,7 @@ public sealed partial class SkiaRenderPipeline
             output.ScaleXOf(composition), output.ScaleYOf(composition), binding.Material.Parameters, request.TransparentBackground)
             { Uniforms = binding.Material.Uniforms };
         context = BindObjectCoordinates(request, context, program.Graph.Plan, binding.CaptureTarget,
-            (binding.Owner as PreparedMaterialOwner.Script)?.InstanceId, CapturePaint.IsRuby(part));
+                (binding.Owner as PreparedMaterialOwner.Script)?.InstanceId, CapturePaint.IsRuby(part));
         var definition = program.Package.GetMaterialDefinition(binding.Material.Handle);
         var (opacity, weightClusters) = MaterialWeights(request, binding.CaptureTarget, part);
         int strokeIndex = regionKind == SceneCaptureRegion.Stroke ? PreparedMaterialSlots.StrokeIndex(binding.Slot) : 0;
@@ -38,7 +38,8 @@ public sealed partial class SkiaRenderPipeline
             && IsMaterialWipeSideDefinitelyEmpty(request, binding.CaptureTarget, part, side))
             return null;
         var coverageProbe = skipEmptyWipeSide ? new CaptureDrawProbe() : null;
-        using var captured = layerCapture is not null ? default(MaterialRegionCaptureResult?) : CaptureSceneMaterialRegionCore(request, binding.CaptureTarget, part, definition.Fallback, sung,
+        using var captured = layerCapture is not null ? default(MaterialRegionCaptureResult?)
+            : CaptureSceneMaterialRegionCore(request, binding.CaptureTarget, part, definition.Fallback, sung,
             state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex, captureFallbackColor: needsTargetColor,
             coverageProbe: coverageProbe, weightClusters: weightClusters, transparentMaterialBypass: transparentFallback);
         if (coverageProbe is { Drew: false })
@@ -81,7 +82,7 @@ public sealed partial class SkiaRenderPipeline
                 if (fallbackColor is null && CompiledImageGraph.MissingRequiredMedia(context, declarations, inputs).Length > 0)
                 {
                     fallbackColor = CaptureSceneMaterialFallbackColor(request, binding.CaptureTarget, part, definition.Fallback, sung,
-                        state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex);
+                            state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex);
                     owned.Add(fallbackColor);
                 }
             }
@@ -128,7 +129,7 @@ public sealed partial class SkiaRenderPipeline
         if (target is not null)
         {
             var line = prepared.HierarchyScene.Lines.Single(item => item.BindingId == target.BindingId.Value);
-            opacity *= prepared.GetLineOpacity(new(new(line.Frame.Line!.Id), target.BindingId));
+            opacity *= prepared.GetLineOpacity(new(new(line.Content.Id), target.BindingId));
             if (LeadInSyntheticTokenId.TryParse(target.TokenId.Value, out var cue, out int index)
                 && line.LeadIn is { } lead && lead.CueId == cue && index < lead.Units.Length)
                 opacity *= lead.GroupBlinkOpacity * lead.Units[index].UnitOpacity;
@@ -215,12 +216,14 @@ public sealed partial class SkiaRenderPipeline
             return false;
         }
 
-        if (!line.Frame.HasTokens || !line.Frame.TokensMatchLineText || line.Frame.Line is not { } lyricLine) return false;
+        if (!line.Frame.HasTokens || !line.Frame.TokensMatchLineText) return false;
+        var source = line.Content;
+        if (source.Lyric is null) return sungSide;
         long timeUs = request.TimeUs;
         int tokenIdx = -1;
-        for (int i = 0; i < lyricLine.Tokens.Length; i++)
+        for (int i = 0; i < source.Tokens.Length; i++)
         {
-            if (string.Equals(lyricLine.Tokens[i].Id, tokenId, StringComparison.Ordinal)) { tokenIdx = i; break; }
+            if (string.Equals(source.Tokens[i].Id, tokenId, StringComparison.Ordinal)) { tokenIdx = i; break; }
         }
         if (tokenIdx < 0) return false;
 
@@ -233,7 +236,7 @@ public sealed partial class SkiaRenderPipeline
 
         var sample = line.Frame.Tokens[samplePos];
         if (sample.Source != ProgressSource.FromToken || sample.Bridge is not null || sample.ActiveSegment is not null) return false;
-        var range = sample.Time ?? lyricLine.Tokens[tokenIdx].Time;
+        var range = sample.Time ?? source.Tokens[tokenIdx].Time;
         if (range is not { } tr || tr.EndUs <= tr.StartUs) return false;
         // 按元素自身持续时间放大羽化安全边际（覆盖极窄字符长延音下的大羽化带宽）。
         long durationUs = tr.EndUs - tr.StartUs;

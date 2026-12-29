@@ -1,0 +1,732 @@
+:root[data-skin='synth'] {
+  /* 阳极机身底板带极淡的博朗扬声器孔阵纹理，各功能模块如独立硬件面板卡入机架。 */
+  .app,
+  .gallery {
+    background-color: var(--desk);
+    background-image: radial-gradient(var(--synth-dot) 1px, transparent 1px);
+    background-size: 12px 12px;
+  }
+  .app-bar {
+    height: 48px;
+    background: var(--synth-face), var(--synth-deck);
+    box-shadow: inset 0 -1px var(--synth-panel-border), inset 0 1px var(--synth-panel-top);
+  }
+  .app-bar .brand,
+  .app-bar .brand img {
+    width: 30px;
+    height: 30px;
+  }
+  .app-bar .btn.filled:not(.danger) {
+    min-height: 30px;
+    border-color: #782600;
+    color: white;
+    background: linear-gradient(#ce450b, #a53004);
+    text-shadow: 0 1px 1px #631b00;
+    font-weight: var(--fw-semibold);
+    box-shadow: inset 0 1px #ffbf87a8, inset 0 -1px #8b260a, 0 2px #5c230d, 0 3px 4px #0004;
+  }
+  .app-bar .btn.filled[data-hovered] {
+    background: linear-gradient(#d44812, #b23400);
+  }
+  .app-bar .btn.filled[data-pressed]:not([data-disabled]) {
+    transform: translateY(2px);
+    box-shadow: var(--synth-depressed);
+  }
+  .app-bar .btn.filled[data-focus-visible] {
+    box-shadow: var(--focus-ring);
+  }
+  .status-bar {
+    background-color: var(--surface-low);
+    box-shadow: inset 0 1px var(--line);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+  }
+  .home-main,
+  .home-detail,
+  .work-side:not(.overlay),
+  .work-center,
+  .work-dock,
+  .work-rail:not([data-focus-visible]),
+  .g-panel {
+    box-shadow:
+      inset 0 1px var(--synth-panel-top),
+      0 0 0 1px var(--synth-panel-border),
+      0 1px 0 var(--synth-well);
+  }
+  .work-side.overlay {
+    background-color: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .work-center.stage-zone,
+  .work-side.quick-strip,
+  .work-dock.stage-zone {
+    background: var(--synth-face), var(--synth-deck);
+  }
+  .work-side.docked {
+    background-image: var(--synth-face);
+  }
+  .pane-head,
+  .lp-head,
+  .canvasbar,
+  .sect > header,
+  .timeline-toolbar,
+  .lyrics-toolbar,
+  .home-head,
+  .market-toolbar,
+  .basic-heading,
+  .ihead,
+  .phead {
+    background: var(--synth-face), var(--synth-deck);
+    box-shadow: inset 0 -1px var(--line), inset 0 1px var(--synth-panel-top);
+  }
+  .pane-head h3,
+  .sset > h4,
+  .sect > header h4,
+  .grp > h4,
+  .grouphead,
+  .tree-head,
+  .menu-head,
+  .g-panel > h3 {
+    color: var(--on-surface);
+    font-weight: var(--fw-semibold);
+    letter-spacing: 0.04em;
+  }
+
+  /* 机械键帽按钮：顶缘高光 + 实体下台阶，按下时物理下沉 1px。 */
+  .btn:is(.outlined, .tonal, .filled),
+  .app-bar .resource-btn,
+  .timeline-layers-btn,
+  .transport-rate-step,
+  .transport-pitch-button {
+    transition: transform var(--dur-fast), box-shadow var(--dur-fast);
+    box-shadow: var(--synth-key-shadow);
+  }
+  .btn.outlined:not([data-selected], .danger),
+  .app-bar .resource-btn,
+  .timeline-layers-btn,
+  .transport-rate-step,
+  .transport-pitch-button:not([data-selected]) {
+    background: var(--synth-bevel), var(--synth-key);
+    border-color: var(--synth-key-border);
+    color: var(--on-surface);
+  }
+  .btn.outlined[data-hovered]:not([data-selected], .danger),
+  .app-bar .resource-btn[data-hovered],
+  .timeline-layers-btn[data-hovered],
+  .transport-rate-step[data-hovered] {
+    background-image: var(--hover), var(--synth-bevel);
+  }
+  .btn.tonal:not(.danger) {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--synth-key-border));
+  }
+  .btn.filled:not(.danger) {
+    border-color: color-mix(in srgb, var(--primary) 75%, #000);
+    box-shadow:
+      inset 0 1px rgb(255 255 255 / 26%),
+      0 2px 0 var(--synth-key-step);
+  }
+  .btn.danger.filled {
+    border-color: color-mix(in srgb, var(--error) 75%, #000);
+    box-shadow:
+      inset 0 1px rgb(255 255 255 / 22%),
+      0 2px 0 var(--synth-key-step);
+  }
+  :is(.btn.outlined, .btn.tonal, .btn.filled, .resource-btn, .timeline-layers-btn, .transport-rate-step,
+    .transport-pitch-button, .page-tab, .seg-btn, .tab-list.pill .tab)[data-pressed]:not([data-disabled]) {
+    transform: translateY(1px);
+    box-shadow: var(--synth-depressed);
+  }
+  :is(.btn.outlined, .btn.tonal, .btn.filled, .resource-btn, .timeline-layers-btn,
+    .transport-rate-step, .transport-pitch-button)[data-focus-visible] {
+    box-shadow: var(--focus-ring);
+  }
+  .btn.icon:not(.filled)[data-selected] {
+    background-color: var(--sel);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+
+  /* 磁带机键组与独立时间窗。窄条保留相同触控高度。 */
+  .transport .transport-key {
+    width: clamp(34px, 4.9cqw, 52px);
+    height: 32px;
+    border-radius: var(--radius-button);
+  }
+  .transport .play,
+  .transport-pitch-button[data-selected] {
+    border: 1px solid #06463e;
+    background: linear-gradient(#127c73, #005a52);
+    color: #f5fffb;
+    box-shadow: inset 0 1px #ffffff61, inset 0 -1px #0002, 0 1px #073c36, 0 2px 3px #0004;
+    transition: transform var(--dur-fast), box-shadow var(--dur-fast);
+  }
+  .transport .play[data-hovered],
+  .transport-pitch-button[data-selected][data-hovered] {
+    background-image: linear-gradient(#13857b, #03625a);
+  }
+  .transport .play[data-disabled] {
+    opacity: var(--disabled-opacity);
+  }
+  .transport .play[data-pressed]:not([data-disabled]) {
+    transform: translateY(1px);
+    box-shadow: var(--synth-depressed);
+  }
+  .transport .play[data-focus-visible] {
+    box-shadow: var(--focus-ring);
+  }
+
+  /* 内凹参数窗与等宽读数：与凸起按键形成清晰操作语义对比。 */
+  .field:not(.select) {
+    box-shadow:
+      inset 0 0 0 1px var(--outline-variant),
+      inset 0 1px 2px var(--synth-well);
+  }
+  .field.select {
+    background: var(--synth-bevel), var(--synth-key);
+    box-shadow:
+      inset 0 0 0 1px var(--synth-key-border),
+      inset 0 1px var(--synth-key-top),
+      0 1px 0 var(--synth-key-step);
+  }
+  .field.select[data-pressed] {
+    box-shadow:
+      inset 0 0 0 1px var(--synth-key-border),
+      inset 0 1px 2px var(--synth-well-inset);
+  }
+  .field:focus-within,
+  .field.select[data-focus-visible],
+  .tf[data-open] .field.select {
+    box-shadow: var(--focus-ring-inset);
+  }
+  .tf[data-invalid] .field {
+    box-shadow: inset 0 0 0 1px var(--error), inset 0 1px 2px var(--synth-well);
+  }
+  .tf[data-invalid] .field:focus-within {
+    box-shadow: inset 0 0 0 2px var(--error);
+  }
+  .num .field input,
+  .slider-value,
+  .transport-time,
+  .duration-value,
+  .duration-frames,
+  .g-time,
+  .tag,
+  .menu-kbd,
+  .shortcuts kbd {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .num .field input,
+  .slider-value {
+    color: var(--accent);
+    font-weight: var(--fw-medium);
+  }
+  .transport-time {
+    padding: 4px 10px;
+    border-radius: var(--radius-field);
+    background: linear-gradient(165deg, #233e34, #0a231e 55%, #19362d);
+    color: #acffde;
+    font-size: 16px;
+    font-weight: var(--fw-medium);
+    text-shadow: 0 0 5px #68ffcc40;
+    box-shadow: inset 0 0 0 1px #05120f, inset 0 2px 4px #0009, 0 1px var(--synth-panel-top);
+  }
+  .transport-time small {
+    color: #d0e9db;
+  }
+  .timeline-canvas {
+    margin-top: 4px;
+    border-color: var(--synth-key-border);
+    box-shadow: 0 1px var(--synth-panel-top), 0 -1px 2px var(--synth-well-inset);
+  }
+  .shortcuts kbd {
+    background-color: var(--synth-key);
+    box-shadow:
+      inset 0 0 0 1px var(--synth-key-border),
+      inset 0 1px var(--synth-key-top),
+      0 1px 0 var(--synth-key-step);
+  }
+
+  /* 分段开关排与顶部模式切换：内凹槽体 + 实体选中键帽 + 顶部 LED 指示灯条。 */
+  .seg,
+  .tab-list.pill,
+  .pages {
+    border: 0;
+    border-radius: var(--radius-segment);
+    background-color: var(--synth-well);
+    box-shadow: inset 0 0 0 1px var(--outline-variant), inset 0 1px 2px var(--synth-well);
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg-btn,
+  .tab-list.pill .tab,
+  .page-tab {
+    position: relative;
+    border: 0;
+    border-radius: var(--radius-tab);
+    background-image: var(--synth-bevel);
+    transition: transform var(--dur-fast), box-shadow var(--dur-fast);
+  }
+  .page-tab {
+    background-color: var(--synth-deck);
+    box-shadow: inset 0 1px var(--synth-panel-top);
+  }
+  .page-tab[data-hovered],
+  .seg-btn[data-hovered],
+  .tab-list.pill .tab[data-hovered] {
+    background-image: var(--hover), var(--synth-bevel);
+  }
+  .seg-btn + .seg-btn {
+    border-left: 0;
+  }
+  .seg-btn[data-selected],
+  .tab-list.pill .tab[data-selected],
+  .page-tab.on,
+  .app-bar .resource-btn.on {
+    background-color: var(--synth-key);
+    color: var(--on-surface);
+    font-weight: var(--fw-semibold);
+    box-shadow:
+      inset 0 0 0 1px var(--synth-key-border),
+      inset 0 1px var(--synth-key-top),
+      0 1px 0 var(--synth-key-step);
+  }
+  .seg-btn[data-selected]::after,
+  .tab-list.pill .tab[data-selected]::after,
+  .page-tab.on::after,
+  .app-bar .resource-btn.on::after,
+  .quick-toggle[aria-expanded='true']::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 2px;
+    height: 2px;
+    border-radius: var(--radius-mark);
+    background-color: var(--accent);
+    box-shadow: 0 0 6px var(--synth-led-ring);
+    pointer-events: none;
+  }
+  .tab-list.pill .tab[data-selected] .ic,
+  .page-tab.on .ic {
+    color: var(--accent);
+  }
+  .seg-btn[data-focus-visible],
+  .tab-list.pill .tab[data-focus-visible],
+  .page-tab[data-focus-visible] {
+    box-shadow: var(--focus-ring-inset);
+  }
+  .tab-list.line {
+    background-color: var(--surface-low);
+  }
+  .tab-list.line .tab[data-selected] {
+    color: var(--on-surface);
+    font-weight: var(--fw-semibold);
+  }
+  .tab-list.line .tab[data-selected]::after {
+    bottom: 0;
+    height: 2px;
+    border-radius: 0;
+    background: var(--accent);
+  }
+
+  /* 硬件拨动开关：方形凹槽 + 带防滑纹理的拨钮，开启时亮起信号色与 LED 刻线。 */
+  .switch .track {
+    width: 38px;
+    height: 20px;
+    border-radius: var(--radius-switch);
+    background-color: var(--synth-well);
+    box-shadow: inset 0 0 0 1px var(--control-border), inset 0 1px 3px var(--synth-well-inset);
+  }
+  .switch .track::after {
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 2px;
+    background-color: var(--synth-fader);
+    background-image: linear-gradient(
+      90deg,
+      transparent 4px,
+      var(--outline-variant) 4px 5px,
+      transparent 5px 7px,
+      var(--outline-variant) 7px 8px,
+      transparent 8px 10px,
+      var(--outline-variant) 10px 11px,
+      transparent 11px
+    );
+    box-shadow: var(--shadow-thumb);
+  }
+  .switch-btn[data-selected] .track {
+    background-color: var(--accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 65%, #000), inset 0 1px 2px rgb(0 0 0 / 28%);
+  }
+  .switch-btn[data-selected] .track::after {
+    top: 2px;
+    left: 20px;
+    width: 16px;
+    height: 16px;
+    background-color: var(--synth-fader);
+  }
+  .switch-btn[data-pressed] .track::after {
+    transform: none;
+  }
+  .switch-btn[data-focus-visible] .track {
+    box-shadow: inset 0 0 0 1px var(--control-border), var(--focus-ring);
+  }
+  .switch-btn[data-selected][data-focus-visible] .track {
+    box-shadow: var(--focus-ring);
+  }
+
+  /* 机械复选与同心旋钮式单选 */
+  .checkbox .box {
+    width: 17px;
+    height: 17px;
+    border-radius: var(--radius-check);
+    background-color: var(--field);
+    box-shadow: inset 0 0 0 1px var(--control-border), inset 0 1px 2px var(--synth-well);
+  }
+  .checkbox-btn:is([data-selected], [data-indeterminate]) .box {
+    background-color: var(--accent);
+    color: var(--on-accent);
+    box-shadow: inset 0 1px rgb(255 255 255 / 24%), 0 1px 0 var(--synth-key-step);
+  }
+  .radio .dot {
+    width: 17px;
+    height: 17px;
+    background-color: var(--field);
+    box-shadow: inset 0 0 0 1px var(--control-border), inset 0 1px 2px var(--synth-well);
+  }
+  .radio-btn[data-selected] .dot {
+    background-color: var(--synth-key);
+    box-shadow:
+      inset 0 0 0 1px var(--accent),
+      inset 0 0 0 4px var(--synth-key),
+      inset 0 0 0 9px var(--accent);
+  }
+  .radio-btn[data-selected][data-focus-visible] .dot {
+    box-shadow:
+      inset 0 0 0 1px var(--accent),
+      inset 0 0 0 4px var(--synth-key),
+      inset 0 0 0 9px var(--accent),
+      var(--focus-ring);
+  }
+  .radio-group.cards .radio-btn {
+    border-radius: var(--radius-row);
+    background-color: var(--surface-low);
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  .radio-group.cards .radio-btn[data-selected] {
+    background-color: var(--sel);
+    color: var(--on-sel);
+    box-shadow: inset 0 0 0 1px var(--accent), inset 3px 0 var(--accent);
+  }
+
+  /* 调音台推子滑块：内凹滑槽 + 带中线刻度的实体推子帽。 */
+  .slider-rail::before,
+  .slider-rail::after {
+    top: calc((var(--target-min) - 5px) / 2);
+    height: 5px;
+    border-radius: var(--radius-track);
+  }
+  .slider-rail::before {
+    width: var(--v);
+    background-color: var(--accent);
+    box-shadow: inset 0 1px 1px rgb(0 0 0 / 25%);
+  }
+  .slider-rail::after {
+    left: var(--v);
+    background-color: var(--synth-well);
+    box-shadow: inset 0 0 0 1px var(--outline-variant), inset 0 1px 2px var(--synth-well-inset);
+  }
+  .slider-thumb {
+    width: 13px;
+    height: 20px;
+    border-radius: 3px;
+    background-color: var(--synth-fader);
+    background-image: linear-gradient(
+      90deg,
+      transparent calc(50% - 1px),
+      var(--synth-fader-mark) calc(50% - 1px) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    );
+    box-shadow: var(--shadow-thumb);
+  }
+  .slider-thumb:is([data-hovered], [data-dragging]) {
+    background-image: linear-gradient(
+      90deg,
+      transparent calc(50% - 1px),
+      var(--accent) calc(50% - 1px) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    );
+  }
+  .slider-thumb[data-dragging] {
+    width: 13px;
+  }
+  .slider-thumb[data-focus-visible] {
+    box-shadow: var(--focus-ring), var(--shadow-thumb);
+  }
+  .param-fields .slider {
+    background: repeating-linear-gradient(90deg, var(--outline) 0 1px, transparent 1px 10%)
+      center 2px / calc(100% - 2px) 4px no-repeat;
+  }
+  .param-fields .slider-thumb {
+    background-image:
+      linear-gradient(90deg, transparent 44%, var(--synth-fader-mark) 44% 56%, transparent 56%),
+      linear-gradient(90deg, #0003, #fff8 30%, transparent 55%, #0004);
+  }
+
+  /* 电平刻度风格进度条 */
+  .progress-track {
+    height: 6px;
+    border-radius: var(--radius-track);
+    background-color: var(--synth-well);
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  .progress-track::after {
+    content: none;
+  }
+  .progress-fill {
+    border-radius: var(--radius-bar);
+    background-color: var(--accent);
+    background-image: repeating-linear-gradient(
+      90deg,
+      transparent 0 6px,
+      color-mix(in srgb, var(--panel) 32%, transparent) 6px 8px
+    );
+  }
+
+  /* 列表、树与最近工程：左侧 LED 选中指示条 */
+  .list .row[data-selected]:not([data-focus-visible], [data-drop-target]),
+  .tree-row[data-selected]:not([data-focus-visible]) .tree-cell,
+  .home-row.is-selected,
+  .session-row.is-sel {
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .home-row,
+  .session-row {
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .home-row-icon,
+  .session-icon {
+    background-color: var(--surface-high);
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  .detail-frame,
+  .sect,
+  .roles,
+  .filebox,
+  .field-note {
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  .tag {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+  }
+  /* 指示灯与表框。薄边框留在画面之外，预览坐标和点击区域保持原样。 */
+  .preview-frame {
+    box-shadow: 0 0 0 1px #151614, 0 -1px 0 2px var(--synth-key-step), 0 2px 0 1px var(--synth-panel-top);
+  }
+  .preview-signals {
+    color: var(--on-surface);
+    font-weight: var(--fw-medium);
+  }
+  .preview-signal[data-tone='ok'] i,
+  .status-chip[data-tone='ok'] .status-dot,
+  .fx-status[data-enabled='true']::before {
+    background-color: var(--synth-lamp);
+  }
+  .preview-signal[data-tone='pending'] i { background-color: var(--warn); }
+  .preview-signal[data-tone='error'] i { background-color: var(--error); }
+  .preview-signal[data-tone='off'] i,
+  .fx-status[data-enabled='false']::before { background-color: var(--outline); }
+  .preview-signal i,
+  .status-chip[data-tone] .status-dot,
+  .fx-status::before {
+    border-radius: 50%;
+    background-image: radial-gradient(circle at 34% 26%, #fffc, transparent 32%, #0001 55%, #0005);
+    box-shadow: 0 0 0 1px var(--synth-key-border), 0 1px 1px 1px var(--synth-panel-top);
+  }
+
+  .fx-cards .fx-card {
+    border-radius: var(--radius-panel);
+    background: var(--synth-face), var(--synth-deck);
+    box-shadow: inset 0 1px var(--synth-panel-top), 0 0 0 1px var(--synth-panel-border), 0 2px 3px var(--synth-well-inset);
+  }
+  .fx-card-head {
+    background-image: var(--synth-bevel);
+  }
+  .fx-card-number {
+    font: var(--fw-semibold) var(--fs-lg) var(--font-mono);
+    color: var(--stage-ink2);
+  }
+  .fx-card-title { font-weight: var(--fw-semibold); }
+  .fx-card-body { box-shadow: inset 0 1px var(--synth-panel-top); }
+  .fx-bypass-label,
+  .fx-card .fx-status {
+    color: var(--on-surface-variant);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+  }
+  .fx-status::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin: 0 5px 1px 1px;
+  }
+  .appearance-tabs .tab-list.line {
+    background-color: var(--synth-deck);
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .appearance-tabs .tab-list.line .tab {
+    flex: 1;
+    justify-content: center;
+    height: 30px;
+    padding-inline: 4px;
+    background: var(--synth-bevel), var(--synth-key);
+    border-radius: var(--radius-tab);
+    box-shadow: inset 0 0 0 1px var(--synth-key-border), var(--synth-key-shadow);
+  }
+  .appearance-tabs .tab-list.line .tab[data-hovered] {
+    background-image: var(--hover), var(--synth-bevel);
+  }
+  .appearance-tabs .tab-list.line .tab:is([data-selected], [data-pressed]) {
+    box-shadow: inset 0 0 0 1px var(--synth-key-border), var(--synth-depressed);
+  }
+  .appearance-tabs .tab-list.line .tab[data-focus-visible] { box-shadow: var(--focus-ring); }
+
+  /* 弹出层、对话框与外观设置色块 */
+  .popover {
+    border-radius: var(--radius-popover);
+    background-color: var(--dialog);
+    box-shadow: var(--shadow-menu);
+  }
+  .menu-item[data-selected] {
+    box-shadow: inset 2px 0 var(--accent);
+  }
+  .dhead,
+  .shead {
+    background-color: var(--surface-low);
+    box-shadow: inset 0 -1px var(--line);
+  }
+  .dfoot {
+    background-color: var(--surface-low);
+    box-shadow: inset 0 1px var(--line);
+  }
+  .sheet {
+    background-color: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .stabs {
+    background-color: var(--surface-low);
+    box-shadow: inset 0 -1px var(--line);
+  }
+  .sheet .sw {
+    background-color: var(--synth-key);
+    box-shadow:
+      inset 0 0 0 1px var(--synth-key-border),
+      inset 0 1px var(--synth-key-top),
+      0 1px 0 var(--synth-key-step);
+  }
+  .sheet .sw[data-selected],
+  .sheet .sw.custom.on {
+    background-color: var(--sel);
+    box-shadow: inset 0 0 0 2px var(--primary);
+  }
+  .sheet .swatch-dot {
+    border-radius: var(--radius-swatch);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 18%);
+  }
+
+  @media (forced-colors: active) {
+    .btn,
+    .field,
+    .slider-thumb,
+    .switch .track,
+    .checkbox .box,
+    .radio .dot {
+      outline: 1px solid ButtonText;
+    }
+    .field:focus-within,
+    [data-focus-visible] {
+      outline: 2px solid Highlight;
+    }
+  }
+
+  /* 分类键占一整行，沿用分段控件的选中指示条和键盘焦点。 */
+  .quick-groups.seg {
+    padding: 0 0 2px;
+    gap: 4px;
+    background: none;
+    box-shadow: none;
+  }
+  .linked-quick .seg-btn {
+    height: var(--control);
+    background-color: var(--synth-key);
+    box-shadow: inset 0 0 0 1px var(--synth-key-border), var(--synth-key-shadow);
+    letter-spacing: .06em;
+  }
+  .linked-quick .seg-btn:is([data-selected], [data-pressed]) {
+    color: var(--accent);
+    background-color: var(--field);
+    background-image: none;
+    box-shadow: inset 0 0 0 1px var(--synth-key-border), var(--synth-depressed);
+  }
+  .linked-quick .seg-btn[data-selected]::after {
+    width: min(56%, 44px);
+    margin-inline: auto;
+  }
+  .linked-quick .seg-btn[data-focus-visible] { box-shadow: var(--focus-ring-inset); }
+
+  /* 快捷区和效果区共用有滚花边缘的旋钮。指针跟随数值，环境光保持固定。 */
+  .quick-bank {
+    background: none;
+    border-radius: 0;
+    box-shadow: inset -1px 0 var(--synth-panel-border), 1px 0 var(--synth-panel-top);
+  }
+  .quick-label { font-weight: var(--fw-semibold); }
+  @container quick-body (max-width: 438px) {
+    .linked-quick .quick-label { font-size: var(--fs-xs); }
+  }
+  .quick-font,
+  .quick-style > .quick-property:not(:last-child) { box-shadow: 1px 0 var(--synth-panel-border); }
+  .quick-toggle.btn {
+    min-height: 34px;
+    font-weight: var(--fw-semibold);
+  }
+  .quick-toggle.btn[aria-expanded='true']:not([data-focus-visible]) {
+    box-shadow: var(--synth-depressed);
+  }
+  .quick-toggle.btn[aria-expanded='true']::after {
+    bottom: 3px;
+    left: 30%;
+    right: 30%;
+  }
+  @container quick-body (min-width: 685px) {
+    .quick-body > .quick-style { --dial-size: 64px; }
+  }
+  .dial-cap {
+    background:
+      radial-gradient(circle at 40% 30%, #fff8, transparent 48%),
+      radial-gradient(circle closest-side, var(--synth-knob) 83%, #fffc 85%, #5c524c44 88%, transparent 89%),
+      repeating-conic-gradient(#fff9 0 2deg, #3930224a 3deg 6deg), var(--synth-knob);
+    box-shadow: inset 0 1px #fff9, inset 0 -2px #30220b30, 0 0 0 1px #342b1a55,
+      0 2px 0 #51483888, 0 3px 4px #0005;
+  }
+  .dial-cap::after {
+    background: linear-gradient(#28251f 0 0) 50% 9% / 8% 33% no-repeat;
+  }
+  .dial-value {
+    background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--outline-variant), inset 0 2px 3px var(--synth-well-inset);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :is(.btn, .page-tab, .tab, .seg-btn, .transport-key, .transport-pitch-button, .transport-rate-step),
+    .switch .track,
+    .switch .track::after {
+      transition: none !important;
+    }
+    button[data-pressed] { transform: none !important; }
+  }
+}

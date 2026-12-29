@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using Fx = MakoKaraGenerator.Scripting;
@@ -31,8 +30,8 @@ public sealed partial class SkiaSceneGeometry
         internal LineMeasureKey Key { get; } = key;
         internal T Value { get; } = value;
     }
-    private readonly ConditionalWeakTable<LyricLine, LineMeasure<Fx.LineGeometrySample>> _lineMeasures = new();
-    private readonly ConditionalWeakTable<LyricLine, LineMeasure<ImmutableArray<Fx.TokenGeometrySample>>> _tokenMeasures = new();
+    private readonly ConditionalWeakTable<TextLineContent, LineMeasure<Fx.LineGeometrySample>> _lineMeasures = new();
+    private readonly ConditionalWeakTable<TextLineContent, LineMeasure<ImmutableArray<Fx.TokenGeometrySample>>> _tokenMeasures = new();
 
     private static LineMeasureKey MeasureKey(LyricStyle style, SceneLineSample sample)
     {
@@ -41,7 +40,7 @@ public sealed partial class SkiaSceneGeometry
             geometry.WorldMatrix!.Value, sample.LeadIn?.Style.Effects.ParticipateInTextEffects == true, sample.LeadIn?.CueId, sample.LeadIn?.Geometry);
     }
 
-    private static T Remember<T>(ConditionalWeakTable<LyricLine, LineMeasure<T>> table, LyricLine line, LineMeasureKey key, Func<T> measure)
+    private static T Remember<T>(ConditionalWeakTable<TextLineContent, LineMeasure<T>> table, TextLineContent line, LineMeasureKey key, Func<T> measure)
     {
         if (table.TryGetValue(line, out var memo) && memo.Key == key) return memo.Value;
         var value = measure();
@@ -53,11 +52,11 @@ public sealed partial class SkiaSceneGeometry
     {
         return [.. frame.Lines.Select(sample =>
         {
-            var line = sample.Frame.Line!;
-            var style = LineBaseStyle(snapshot.LyricStyle, line, sample.Branch);
+            var line = sample.Content;
+            var style = LineBaseStyle(snapshot.LyricStyle, sample);
             return Remember(_lineMeasures, line, MeasureKey(style, sample), () =>
             {
-                ShapedLine shaped = GetLineLayout(line, style).Shaped;
+                ShapedLine shaped = GetLineLayout(sample, style).Shaped;
                 var geometry = sample.Geometry!; SceneMatrix matrix = geometry.WorldMatrix!.Value;
                 Fx.Affine2 world = new(matrix.A, matrix.B, matrix.C, matrix.D, matrix.Tx, matrix.Ty);
                 var basis = MeasureUnits(shaped, [.. Enumerable.Range(0, shaped.DrawUnits.Length)], geometry.OriginX,
@@ -85,9 +84,9 @@ public sealed partial class SkiaSceneGeometry
     }
 
     private static Fx.TextProgressPath TokenProgressPath(ShapedLine shaped, int start, int end,
-        LineRenderGeometry line, Fx.GeometrySample basis)
+        LineRenderGeometry line, Fx.GeometrySample basis, AdvanceIndex? advances, ImmutableArray<int> indices)
     {
-        TokenWipeSpan span = ResolveTokenWipeSpan(shaped, start, end);
+        TokenWipeSpan span = ResolveTokenWipeSpan(shaped, start, end, advances, indices);
         return new((float)line.OriginX + span.InkLeft, (float)line.OriginX + span.InkRight,
             (float)line.BaselineY, basis.AdvanceBounds.Center.Y);
     }
@@ -97,18 +96,18 @@ public sealed partial class SkiaSceneGeometry
         List<Fx.TokenGeometrySample> result = [];
         foreach (SceneLineSample sample in frame.Lines)
         {
-            var line = sample.Frame.Line!;
+            var line = sample.Content;
             if (line.Tokens.IsEmpty && sample.LeadIn is not { Style.Effects.ParticipateInTextEffects: true, Geometry: not null }) continue;
-            var style = LineBaseStyle(snapshot.LyricStyle, line, sample.Branch);
+            var style = LineBaseStyle(snapshot.LyricStyle, sample);
             result.AddRange(Remember(_tokenMeasures, line, MeasureKey(style, sample), () => MeasureLineTokens(sample, line, style)));
         }
         return [.. result];
     }
 
-    private ImmutableArray<Fx.TokenGeometrySample> MeasureLineTokens(SceneLineSample sample, LyricLine line, LyricStyle style)
+    private ImmutableArray<Fx.TokenGeometrySample> MeasureLineTokens(SceneLineSample sample, TextLineContent line, LyricStyle style)
     {
         List<Fx.TokenGeometrySample> result = [];
-        var layout = GetLineLayout(line, style);
+        var layout = GetLineLayout(sample, style);
         ShapedLine shaped = layout.Shaped;
         var lineGeometry = sample.Geometry!;
         SceneMatrix matrix = lineGeometry.WorldMatrix!.Value;
@@ -132,14 +131,15 @@ public sealed partial class SkiaSceneGeometry
         }
         var annotations = layout.Ruby;
         var owner = new WeakReference<SkiaSceneGeometry>(this);
-        var baseOutlines = ShapeSource(owner, shaped, LayoutOptionsFor(style), lineGeometry.OriginX, lineGeometry.BaselineY);
+        var baseOutlines = ShapeSource(owner, shaped, layout.OptionsAt, lineGeometry.OriginX, lineGeometry.BaselineY);
         int offset = 0;
         TextSpan[] spans = [.. line.Tokens.Select(token =>
         {
             var span = new TextSpan(offset, token.Text.Length); offset = span.End; return span;
         })];
         bool validMapping = sample.Frame.TokensMatchLineText && spans.All(static span => span.Length > 0);
-        var partitions = validMapping ? GlyphPartitioner.Partition(shaped, spans) : [];
+        var partitions = validMapping ? layout.Run.Partition(spans) : [];
+        var advances = validMapping ? new AdvanceIndex(shaped) : null;
         for (int i = 0; i < line.Tokens.Length; i++)
         {
             var token = line.Tokens[i];
@@ -167,9 +167,12 @@ public sealed partial class SkiaSceneGeometry
                 foreach (int unitIndex in unitIndices)
                 {
                     var unit = shaped.DrawUnits[unitIndex];
-                    var owners = line.Tokens.Select((item, index) => (item, index))
-                        .Where(item => spans[item.index].Start < unit.Utf16End && unit.Utf16Start < spans[item.index].End)
-                        .Select(static item => new Fx.TokenId(item.item.Id)).ToImmutableArray();
+                    // 相交的源区间必相邻，沿当前所属区间向两侧找完整的连字，无需逐字遍历整行。
+                    int first = i, last = i;
+                    while (first > 0 && spans[first - 1].End > unit.Utf16Start) first--;
+                    while (last + 1 < spans.Length && spans[last + 1].Start < unit.Utf16End) last++;
+                    ImmutableArray<Fx.TokenId> owners = first == last ? [tokenId]
+                        : [.. Enumerable.Range(first, last - first + 1).Select(index => new Fx.TokenId(line.Tokens[index].Id))];
                     var measured = MeasureUnits(shaped, [unitIndex], lineGeometry.OriginX, lineGeometry.BaselineY,
                         world, sample.BindingId!, "base", owners.Length == 1 && shaped.MappingIsExact);
                     var target = new V2.TextClusterTarget(owners[0], bindingId, measured.DrawUnits[0], unitIndex);
@@ -177,7 +180,7 @@ public sealed partial class SkiaSceneGeometry
                 }
                 foreach (RubyLayout annotation in annotations.Where(annotation => annotation.TokenIndex == i))
                 {
-                    var rubyOutlines = ShapeSource(owner, annotation.Shaped, annotation.Options,
+                    var rubyOutlines = ShapeSource(owner, annotation.Shaped, _ => annotation.Options,
                         lineGeometry.OriginX + annotation.X, lineGeometry.BaselineY + annotation.Baseline);
                     for (int unitIndex = 0; unitIndex < annotation.Shaped.DrawUnits.Length; unitIndex++)
                     {
@@ -192,8 +195,10 @@ public sealed partial class SkiaSceneGeometry
             }
             result.Add(new() { BranchId = new(sample.Branch.Id), LineId = new(line.Id), WithRuby = new(tokenId, bindingId),
                 BaseOnly = new(tokenId, bindingId), BaseGeometry = basis, FamilyGeometry = family, Ruby = [.. ruby],
-                Clusters = [.. clusters], SweepSegments = LyricSampler.GetSweepSegments(line, token),
-                ProgressPath = validMapping ? TokenProgressPath(shaped, spans[i].Start, spans[i].End, lineGeometry, basis) : null });
+                Clusters = [.. clusters],
+                SweepSegments = line.Lyric is { } lyric && token.Lyric is { } word ? LyricSampler.GetSweepSegments(lyric, word) : [],
+                ProgressPath = validMapping ? TokenProgressPath(shaped, spans[i].Start, spans[i].End,
+                    lineGeometry, basis, advances, unitIndices) : null });
         }
         return [.. result];
     }

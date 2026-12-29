@@ -2,7 +2,7 @@
 
 本目录收录 **MakoKaraGenerator-App** 前端应用（React 19 + TypeScript + Vite 8）的整体架构、严格依赖边界、状态管理与路由设计、后端接口交互协议以及核心编辑/声学/预览渲染链路参考。
 
-> **当前基线**：React `19.3.0` · TypeScript `7.0.2` · Vite `8.3.4` · Vitest `5.0.4` · 协议合同 `1.79.0`。
+> **当前基线**：React `19.3.0` · TypeScript `7.0.2` · Vite `8.3.4` · Vitest `5.0.4` · 协议合同 `1.81.0`。
 
 ---
 

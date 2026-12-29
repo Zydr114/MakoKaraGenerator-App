@@ -1,3 +1,4 @@
+import { emptySong } from '../support/empty-song';
 import { describe, expect, it } from 'vitest';
 import { buildOrchestration } from '../../src/editor/model/orchestration';
 import {
@@ -59,6 +60,7 @@ const leadIn = (id: string, targetLineId: string, extra: Partial<OrchestrationLe
 
 function scene(program: Partial<OrchestrationProgram> = {}): ProjectOrchestrationResponse {
   return {
+    ...emptySong(),
     projectSessionId: 'p',
     projectRevision: revision('7'),
     nodes: [

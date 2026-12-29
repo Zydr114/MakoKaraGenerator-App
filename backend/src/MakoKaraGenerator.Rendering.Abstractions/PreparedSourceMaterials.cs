@@ -90,12 +90,20 @@ public sealed class PreparedSourceMaterials
 
     /// <summary>准备帧源绑定须匹配当前真实装载及源路径，不能含脚本uniform覆盖。</summary>
     public bool MatchesSource(PreparedMaterialBinding binding, SceneFrame scene)
+        => MatchesSource(binding, scene, null, null);
+
+    // 批量校验时复用准备帧的几何索引与装载表，逐字材质的每个槽仍核对实际继承来源。
+    internal bool MatchesSource(PreparedMaterialBinding binding, SceneFrame scene,
+        IReadOnlyDictionary<TokenFamilyTarget, TokenGeometrySample>? geometries,
+        IReadOnlyDictionary<string, SceneLineSample>? loaded)
     {
         if (binding.Owner is not PreparedMaterialOwner.Source source) return false;
         PresetStyleResolution? resolution = binding.Target switch
         {
-            ImageEffectTarget.Token token when scene.TokenGeometries.Any(item => item.WithRuby == token.Target)
-                => TokenSource(scene.Lines.Single(line => line.BindingId == token.Target.BindingId.Value), token.Target.TokenId, scene),
+            ImageEffectTarget.Token token when geometries?.ContainsKey(token.Target)
+                ?? scene.TokenGeometries.Any(item => item.WithRuby == token.Target)
+                => TokenSource(loaded?[token.Target.BindingId.Value]
+                    ?? scene.Lines.Single(line => line.BindingId == token.Target.BindingId.Value), token.Target.TokenId, scene),
             ImageEffectTarget.Mark mark when scene.MarkGeometries.Any(item => item.Target == mark.Target)
                 => PresetSceneStyleProjection.Mark(_snapshot, mark.Target.NodeId.Value, scene, _resolver),
             _ => null,
@@ -127,8 +135,13 @@ public sealed class PreparedSourceMaterials
         var property = stroke ? sung ? LyricStyleProperty.SungStrokes : LyricStyleProperty.UnsungStrokes
             : sung ? LyricStyleProperty.SungFill : LyricStyleProperty.UnsungFill;
         var reference = resolution.MaterialReference(property, stroke ? PreparedMaterialSlots.StrokeIndex(slot) : 0);
-        if (reference is not null && !_references.Contains(reference))
-            throw new PreparedFrameException("SourceMaterialOriginInvalid", "真实材质继承路径不属于源闭包。");
+        if (reference is not null) RequireOrigin(reference);
         return reference;
+    }
+
+    private void RequireOrigin(SourceMaterialReference reference)
+    {
+        if (!_references.Contains(reference))
+            throw new PreparedFrameException("SourceMaterialOriginInvalid", "真实材质继承路径不属于源闭包。");
     }
 }

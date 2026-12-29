@@ -115,13 +115,14 @@ public sealed partial class PreparedRenderFrame
     private static bool ContainsPackageMaterial(StyleUpdate update) => update.MaterialEdits.Any(static edit =>
         edit is MaterialEdit.ReplaceMaterial { Material: MaterialValue.PackageMaterial });
     private bool HasMaterial(ImageEffectTarget target) => Materials.Any(binding => binding.Target == target);
-    private void ValidateMaterials()
+    private void ValidateMaterials(IReadOnlyDictionary<TokenFamilyTarget, TokenGeometrySample>? geometries)
     {
         if (Materials.IsDefault) throw new PreparedFrameException("InvalidPreparedMaterial", "材质归属集合不能是default。");
         Dictionary<(ImageEffectTarget, PreparedMaterialSlot), MaterialValue.PackageMaterial> expected = [];
         foreach (var pair in _appearances) Add(new ImageEffectTarget.Token(pair.Key), pair.Value);
         foreach (var pair in _markAppearances) Add(new ImageEffectTarget.Mark(pair.Key), pair.Value);
         HashSet<(ImageEffectTarget, PreparedMaterialSlot)> seen = [];
+        Dictionary<string, SceneLineSample>? loaded = null;
         foreach (var binding in Materials)
         {
             if (binding is null || binding.Owner is not { IsValid: true }
@@ -129,8 +130,11 @@ public sealed partial class PreparedRenderFrame
                 || !seen.Add((binding.Target, binding.Slot)) || !expected.TryGetValue((binding.Target, binding.Slot), out var material)
                 || material != binding.Material)
                 throw new PreparedFrameException("InvalidPreparedMaterial", "材质归属须逐属性唯一且与真实最终样式匹配。");
-            if (binding.Owner is PreparedMaterialOwner.Source source && (source.Slot != binding.Slot
-                || SourceMaterials is null || !SourceMaterials.MatchesSource(binding, HierarchyScene)))
+            if (binding.Owner is not PreparedMaterialOwner.Source source) continue;
+            if (binding.Target is ImageEffectTarget.Token)
+                loaded ??= HierarchyScene.Lines.ToDictionary(static line => line.BindingId!, StringComparer.Ordinal);
+            if (source.Slot != binding.Slot || SourceMaterials is null
+                || !SourceMaterials.MatchesSource(binding, HierarchyScene, geometries, loaded))
                 throw new PreparedFrameException("InvalidPreparedSourceMaterial", "源材质绑定必须属于当前固定源集合及真实继承路径。");
         }
         if (seen.Count != expected.Count) throw new PreparedFrameException("MaterialOwnershipRequired", "包材质缺少逐属性真实写入者。");

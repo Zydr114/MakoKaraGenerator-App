@@ -16,6 +16,13 @@ public sealed class SceneColorPartResult : IDisposable
     public long TimeUs => Request.TimeUs;
     /// <summary>拥有的真实 sRGB 表面，已释放时失败。</summary>
     public SkiaGraphSurface Surface { get { ObjectDisposedException.ThrowIf(_disposed, this); return _surface; } }
+    /// <summary>将原始捕获直接交给颜色与擦除量的闭合对，避免额外复制一张颜色表面。</summary>
+    internal SkiaGraphSurface TakeSurface()
+    {
+        var result = Surface;
+        _disposed = true;
+        return result;
+    }
     /// <summary>尚未应用的原共同透明度；行入场或标记整体透明度。</summary>
     public double CommonOpacity { get; }
     /// <summary>与生产 SaveLayer 相同的 8 bit 量化透明度，组合后应用一次。</summary>

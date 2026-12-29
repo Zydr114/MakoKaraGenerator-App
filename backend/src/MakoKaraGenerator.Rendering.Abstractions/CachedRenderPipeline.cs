@@ -16,7 +16,7 @@ namespace MakoKaraGenerator.Rendering;
 /// 这是预览侧的性能优化，不改变渲染语义；缓存未命中时完全交给内部管线处理。
 /// </para>
 /// </remarks>
-public sealed class CachedRenderPipeline : IRenderPipeline, ILineGeometryProvider
+public sealed class CachedRenderPipeline : IRenderPipeline, ILineGeometryProvider, ITextClusterProvider
 {
     private readonly IRenderPipeline _inner;
     private readonly int _capacity;
@@ -51,6 +51,9 @@ public sealed class CachedRenderPipeline : IRenderPipeline, ILineGeometryProvide
         _inner is ILineGeometryProvider provider ? provider.GetSceneFrame(snapshot, timeUs, editingLineId)
             : LyricSceneSampler.SampleFrame(snapshot, timeUs);
 
+    // 效果准备阶段与实际渲染必须使用同一套不可拆字簇边界。
+    ImmutableArray<(int Start, int End)> ITextClusterProvider.GetIndivisibleRanges(TextLinePresentation row) =>
+        _inner is ITextClusterProvider provider ? provider.GetIndivisibleRanges(row) : [];
 
     /// <summary>清除全部缓存帧。</summary>
     public void Clear()

@@ -6,8 +6,12 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    // Only this boundary observes existing leaf History. Each independent output is
-    // copied to C/E and exported without History, Graph or ChainTarget.
+    // 将已执行完毕的独立图链转为前景色和擦除量，保持两者不同的覆盖范围。
+    private ImageCompositionPayload CloseColorLayer(RenderRequest request, ImageObjectState state,
+        ColorLayer layer, ImageGraphFrameContext context) => layer.ClosedPayload ?? state.Own(layer.History.IsEmpty
+        ? _compositionProgram.CaptureCompositionPayload(layer.Surface, context, state.Resources, cancellationToken: request.CancellationToken)
+        : _compositionProgram.CaptureCompositionPayload(layer.History, state.Resources, cancellationToken: request.CancellationToken));
+
     private void ExportClosedImageObject(RenderRequest request, ImageObjectState leaf, ImageObjectState destination)
     {
         var ordered = leaf.Layers.OrderBy(layer => layer.Order).ToArray();
@@ -15,9 +19,21 @@ public sealed partial class SkiaRenderPipeline
         destination.SetLayerBudget(checked(destination.Layers.Count + ordered.Length));
         var context = CompositionContext(request, leaf.Bounds);
         // 扫字两侧合并层本身就是闭合对（P3 设计 §10.2 第 4 条），已在 leaf 的拥有表中，直接导出。
-        var closed = ordered.Select(layer => layer.ClosedPayload ?? leaf.Own(layer.History.IsEmpty
-            ? _compositionProgram.CaptureCompositionPayload(layer.Surface, context, leaf.Resources, cancellationToken: request.CancellationToken)
-            : _compositionProgram.CaptureCompositionPayload(layer.History, leaf.Resources, cancellationToken: request.CancellationToken))).ToArray();
+        // 空部件仍可被组图按来源选中，但其前景和擦除始终为零，同一对象只需一对透明表面。
+        var closed = new List<ImageCompositionPayload>(ordered.Length);
+        var slots = new int[ordered.Length];
+        int empty = -1;
+        for (int index = 0; index < ordered.Length; index++)
+        {
+            var layer = ordered[index];
+            if (ReferenceEquals(layer.Surface, leaf.Empty) && !Composited(layer))
+            {
+                if (empty >= 0) { slots[index] = empty; continue; }
+                empty = closed.Count;
+            }
+            slots[index] = closed.Count;
+            closed.Add(CloseColorLayer(request, leaf, layer, context));
+        }
         // Every closed pair is now an independent copy. The original captures,
         // Below surfaces, material author cache and graph results no longer serve
         // any input: only ordered Sources/Owner metadata is used below. Release
@@ -38,7 +54,7 @@ public sealed partial class SkiaRenderPipeline
         foreach (var payload in effective) destination.Own(payload);
         int first = destination.Layers.Count;
         for (int index = 0; index < ordered.Length; index++)
-            destination.Layers.Add(ClosedColorLayer(destination.Layers.Count, ordered[index].Sources, effective[index], ordered[index].Owner));
+            destination.Layers.Add(ClosedColorLayer(destination.Layers.Count, ordered[index].Sources, effective[slots[index]], ordered[index].Owner));
         destination.ExactRanges.Add(new([.. destination.Layers.Skip(first)], aggregate));
         destination.SetLayerBudget(destination.Layers.Count);
     }

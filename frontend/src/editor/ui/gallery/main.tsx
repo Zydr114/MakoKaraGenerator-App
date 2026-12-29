@@ -14,7 +14,8 @@ import { askReorderSlots, askText, confirmAction, DialogHost } from '../dialogs'
 import { toast, ToastHost } from '../feedback';
 import { ColorField, CommitField, FieldNote, FilePicker, NumberField, Select, TextField } from '../fields';
 import { FormDialog } from '../FormDialog';
-import { Icon, IconProvider } from '../Icon';
+import { Icon } from '../Icon';
+import { SkinProvider } from '../../theme/SkinProvider';
 import { isSkinId } from '../../theme/skin';
 import { ProgressBar, Spinner, Tag } from '../indicators';
 import { Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, SubmenuTrigger } from '../Menu';
@@ -505,6 +506,6 @@ function Gallery() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <IconProvider><Gallery /></IconProvider>
+    <SkinProvider><Gallery /></SkinProvider>
   </StrictMode>,
 );

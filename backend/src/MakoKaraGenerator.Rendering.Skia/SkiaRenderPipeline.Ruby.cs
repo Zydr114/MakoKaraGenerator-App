@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using MakoKaraGenerator.Rendering;
@@ -12,8 +11,8 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    private void DrawRuby(SKCanvas canvas, IReadOnlyList<RubyLayout> ruby, LyricFrameSample sample,
-        LyricLine line, LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias, LyricStyle? familyStyle = null,
+    private void DrawRuby(SKCanvas canvas, IReadOnlyList<RubyLayout> ruby, TextFrameSample sample,
+        TextLineContent line, LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias, LyricStyle? familyStyle = null,
         CapturePaint? capture = null, ImmutableArray<int> drawUnitIndices = default, LineSpan? lineSpan = null,
         ImmutableArray<PreparedTransientShadow> transientShadows = default, float? originalOpacity = null)
     {
@@ -55,7 +54,7 @@ public sealed partial class SkiaRenderPipeline
         }
     }
 
-    private void DrawRubyWipe(SKCanvas canvas, RubyLayout entry, LyricFrameSample sample, LyricStyle style, float x,
+    private void DrawRubyWipe(SKCanvas canvas, RubyLayout entry, TextFrameSample sample, LyricStyle style, float x,
         SKRect bounds, bool edges, bool statesDiffer, CapturePaint? capture, Action<bool> draw)
     {
         // Aggregate shaping is shared by all segments; only sung/unsung clips vary.

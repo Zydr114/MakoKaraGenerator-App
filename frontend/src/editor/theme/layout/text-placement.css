@@ -1,0 +1,11 @@
+.tb-position {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  place-items: center;
+  gap: 12px;
+}
+.tb-position svg {
+  max-width: 100%;
+  height: auto;
+  overflow: hidden;
+}

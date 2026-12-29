@@ -15,7 +15,7 @@ namespace MakoKaraGenerator.Backend.Rendering;
 /// snapshot-v1 的静态歌词/场景源合同；独立于工程文件格式，没有文件读写或执行能力。
 /// </summary>
 /// <remarks>
-/// 全部十五个 Snapshot 源字段都有明确位置；原能力的预设 null 槽和拒绝语义保持。
+/// 快照单独传递字幕预览使用的音频时长，保留原有的合成输出时长与预设约束。
 /// 独立纯静态预设能力保留完整固定记录；效果包与背景媒体仍明确拒绝。
 /// 音频路径和媒体身份仅作为声明性源信息保留，
 /// 本 codec 不访问路径、读取媒体或授予文件能力；Hosting 必须另行持有授权资源租约。
@@ -152,6 +152,8 @@ public static class StaticProjectSnapshotCodec
             && property.Name is not (nameof(ProjectSnapshot.MediaFeatureInput) or nameof(ProjectSnapshot.AudioSpectrum))).Select(property => property.Name).ToArray();
         if (!modelMembers.ToHashSet(StringComparer.Ordinal).SetEquals(typeof(Source).GetProperties().Select(property => property.Name)))
             throw new SnapshotContractException("SnapshotTypeUnsupported", "Snapshot源字段与专用合同不匹配。");
+        if (snapshot.TextBlockPreviewAudioDurationUs is <= 0)
+            throw new SnapshotContractException("SnapshotInvalid", "文本块预览音频时长必须为正。");
         if (snapshot.Performers.IsDefault || snapshot.Effects is null || snapshot.PresetApplications is null || snapshot.Background is null
             || snapshot.Composition is null || snapshot.Lyrics is null || snapshot.LyricPresentation is null)
             throw new SnapshotContractException("SnapshotInvalid", "快照必填源不能为空。");
@@ -260,7 +262,7 @@ public static class StaticProjectSnapshotCodec
         LyricPresentationDefinition LyricPresentation, LyricStyleOverride? StyleOverride, string? LyricStylePresetId,
         BackgroundSource Background, string? AudioPath,
         MediaFileRevision? AudioMedia, JsonElement? AudioAnalysis, JsonElement? Effects,
-        JsonElement? PresetApplications, string? EffectInputsFingerprint)
+        JsonElement? PresetApplications, string? EffectInputsFingerprint, long? TextBlockPreviewAudioDurationUs)
     {
         internal static Source FromSnapshot(ProjectSnapshot snapshot, bool packages, bool includeEffects = true, bool presets = false, bool externalPackages = false) => new(
             snapshot.Name, snapshot.SchemaVersion, snapshot.Composition, snapshot.Lyrics, snapshot.Performers,
@@ -269,7 +271,8 @@ public static class StaticProjectSnapshotCodec
             packages && includeEffects ? externalPackages ? SnapshotEffectSourceCodec.EncodeExternal(snapshot.Effects, PackageOptions)
                 : SnapshotEffectSourceCodec.Encode(snapshot.Effects, PackageOptions) : null,
             presets ? SnapshotPresetApplicationsSourceCodec.Encode(snapshot.PresetApplications,
-                packages ? PackagePresetOptions : PresetOptions, packages ? snapshot.Effects : null) : null, snapshot.EffectInputsFingerprint);
+                packages ? PackagePresetOptions : PresetOptions, packages ? snapshot.Effects : null) : null, snapshot.EffectInputsFingerprint,
+            snapshot.TextBlockPreviewAudioDurationUs);
 
         internal ProjectSnapshot ToSnapshot(string profile, bool packages, bool presets,
             IReadOnlyDictionary<(string, string), EffectPackageContents>? externalPackages = null)
@@ -284,6 +287,7 @@ public static class StaticProjectSnapshotCodec
             return new()
             {
                 Name = Name, SchemaVersion = SchemaVersion, Composition = Composition, Lyrics = Lyrics, Performers = Performers,
+                TextBlockPreviewAudioDurationUs = TextBlockPreviewAudioDurationUs,
                 LyricPresentation = LyricPresentation, StyleOverride = StyleOverride, LyricStylePresetId = LyricStylePresetId,
                 Background = Background, AudioPath = AudioPath,
                 AudioMedia = AudioMedia, AudioAnalysis = SnapshotAudioAnalysisSourceCodec.Decode(AudioAnalysis, AudioMedia?.Hash), Effects = effects,

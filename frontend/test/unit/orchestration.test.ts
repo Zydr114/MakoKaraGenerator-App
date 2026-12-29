@@ -1,3 +1,4 @@
+import { emptySong } from '../support/empty-song';
 import { describe, expect, it } from 'vitest';
 import { BackendError, ObservableValue, type MakoClient } from '../../src/client';
 import { geometryCommand } from '../../src/editor/model/orchestration-properties';
@@ -67,6 +68,7 @@ import type {
   ProjectOrchestrationResponse,
 } from '../../src/protocol';
 import { revision } from '../../src/protocol';
+import { createBlock, draftFields } from '../../src/editor/text-blocks/draft';
 import { DEFAULT_LEAD_IN_STYLE, LEAD_IN_STYLE_PRESETS, leadInFailureText } from '../../src/editor/model/orchestration-lead-ins';
 import {
   clipMembersFailureText,
@@ -89,6 +91,7 @@ const layout = (kind: string, slotIds: string[] = []) => ({ kind, safeArea: { le
 /** 主歌词：画面 → 常规（自动）＋ 双行（轮换·2：上行、槽位 2）；另有一个父级缺失的孤立容器和一对互为父级的节点。 */
 function response(rev = '3'): ProjectOrchestrationResponse {
   return {
+    ...emptySong(),
     projectSessionId: 'p1',
     projectRevision: revision(rev),
     nodes: [
@@ -319,6 +322,43 @@ describe('编排状态', () => {
     await tick();
     expect(reads).toEqual(['3', '5']);
     expect(store.state).toMatchObject({ status: 'ready', revision: '5', model: { revision: '5' } });
+    store.dispose();
+  });
+
+  it('编排页重读首句出现时间，离开编排后纯打轴不反复请求', async () => {
+    const { store, reads, state$ } = setup(() => true);
+    await tick();
+    const advance = async (projectRevision: string) => {
+      state$.set({ ...state$.get(), summary: { projectRevision } });
+      await tick();
+    };
+    await advance('4');
+    expect(reads).toEqual(['3']);
+    const stop = store.watchTextBlockTimes();
+    await tick();
+    await advance('5');
+    stop();
+    await advance('6');
+    expect(reads).toEqual(['3', '4', '5']);
+    store.dispose();
+  });
+
+  it('歌曲信息与两块字幕只提交一次，成功后选中目标，旧草稿无法覆盖新修订', async () => {
+    const { store, commands, control } = setup();
+    await tick();
+    const source = store.state;
+    const intro = createBlock('intro', 1080), corner = createBlock('corner', 1080);
+    const songFields = draftFields([{ id: 'title', name: '歌名', value: '海' }]);
+    const command: ProjectCommand = { type: 'orchestration.setTextBlocks', songFields, blocks: [intro, corner] };
+    control.nodes = [intro, corner];
+    expect(await store.setProperties(command, source, corner.id)).toBe('applied');
+    await tick();
+    expect(store.state.selectedId).toBe(corner.id);
+    const model = store.state.model!;
+    expect(roleText(model, corner)).toBe('文本块');
+    expect(moveTargets(model, intro.id, [corner]).groups).toEqual([]);
+    expect(await store.setProperties(command, source)).toBe('failed');
+    expect(commands).toEqual([command]);
     store.dispose();
   });
 
@@ -1196,6 +1236,33 @@ describe('结构编辑（G20）', () => {
     expect(await store.removeNode('node/s2')).toBe('applied');
     expect(commands.at(-1)).toEqual({ type: 'orchestration.removeNode', nodeId: 'node/s2' });
     expect(store.state.selectedId).toBe('node/double');
+    store.dispose();
+  });
+
+  it('堆叠拖放仅提交一次完整排列，拒绝过期、重复或外部子项', async () => {
+    const { store, commands, control } = setup();
+    const stack = { ...layout('Stack'), stack: {
+      direction: 'Vertical', mainAlign: 'Center', crossAlign: 'Center', gapPx: 12, paddingPx: 0,
+    } } as const;
+    const ordered = ['node/1', 'node/2', 'node/3'];
+    control.nodes = [node('node/stack', { layout: stack }), ...ordered.map(id => node(id, { parentId: 'node/stack' }))];
+    await tick();
+    store.reload();
+    await tick();
+    const view = store.state;
+    const submit = (ids: string[]) => store.reorderChildren('node/stack', ids, view);
+    expect(await submit(ordered)).toBe('unchanged');
+    expect(await submit(ordered.slice(1))).toBe('failed');
+    expect(await submit(['node/2', 'node/2', 'node/3'])).toBe('failed');
+    expect(await submit(['node/2', 'node/3', 'node/lost'])).toBe('failed');
+    const moved = ['node/3', 'node/1', 'node/2'];
+    control.expectedRevision = '5';
+    expect(await submit(moved)).toBe('failed');
+    delete control.expectedRevision;
+    expect(await submit(moved)).toBe('applied');
+    await tick();
+    expect(await submit(moved)).toBe('failed');
+    expect(commands).toEqual([{ type: 'orchestration.reorderChildren', parentId: 'node/stack', orderedIds: moved }]);
     store.dispose();
   });
 

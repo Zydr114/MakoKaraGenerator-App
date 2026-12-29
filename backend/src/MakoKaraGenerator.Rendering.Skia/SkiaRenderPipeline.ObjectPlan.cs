@@ -6,7 +6,7 @@ using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-// 对象级渲染计划：主计划 §4.4 RenderExecutionPlan 限于图场景单个对象（一行或一个文字标记）的最小形态。
+// 对象级渲染计划：主计划 §4.4 RenderExecutionPlan 限于图场景单个对象（歌词行、独立字幕或文字标记）的最小形态。
 // 计划只含数据，先建后执行：建计划读取本帧准备结果与图声明，不分配表面、不绘制；执行器只照计划分配与绘制。
 //
 // 建计划分几步，每一步只改计划：
@@ -67,8 +67,8 @@ public sealed partial class SkiaRenderPipeline
     internal sealed record ObjectGraphStep(PreparedImageEffectBinding Binding, SceneImageGraphProgram Program, GraphRect TargetBounds);
 
     /// <summary>一个对象本帧的完整计划。</summary>
-    /// <param name="Item">被绘制的行或文字标记。</param>
-    /// <param name="Target">对象自身的目标（整行或标记）。</param>
+    /// <param name="Item">被绘制的场景文字对象。</param>
+    /// <param name="Target">对象自身的目标（整行、字幕节点或标记）。</param>
     /// <param name="TokenTargets">有自己图或材质的元素族，按行内顺序。</param>
     /// <param name="ExcludedTokens">上述元素族的元素 ID；对象成员的部件不含它们。</param>
     /// <param name="Parts">部件层，按建立顺序：对象成员在前，各元素族按行内顺序在后。</param>
@@ -128,9 +128,7 @@ public sealed partial class SkiaRenderPipeline
     {
         var programs = bindings.Select(binding => { owner.Value = new(binding); return _imageEffects!.GetProgram(binding.Binding.Graph); }).ToArray();
         var materialPrograms = materials.Select(binding => { owner.Value = new(binding.Owner, "RenderMaterials", binding.TextTarget); return _imageEffects!.GetMaterial(binding.Material.Handle); }).ToArray();
-        var target = item.Line is { } line
-            ? (ImageEffectTarget)new ImageEffectTarget.Line(new(new(line.Frame.Line!.Id), new(line.BindingId!)))
-            : new ImageEffectTarget.Mark(new(new(item.Mark!.NodeId), new(item.Mark.CueId), new(item.Mark.Geometry.BindingId!)));
+        var target = item.Target;
         var layers = run.Plan.Objects[item].Layers;
         var tokenTargets = bindings.Select(binding => binding.Binding.Target).Concat(materials.Select(binding => binding.Target))
             .Concat(layers.Select(layer => layer.Target)).OfType<ImageEffectTarget.Token>()
@@ -154,7 +152,7 @@ public sealed partial class SkiaRenderPipeline
 
         int TokenIndex(string id)
         {
-            var tokens = item.Line!.Frame.Line!.Tokens;
+            var tokens = item.Line!.Content.Tokens;
             for (int i = 0; i < tokens.Length; i++) if (tokens[i].Id == id) return i;
             return -1;
         }
@@ -295,7 +293,7 @@ public sealed partial class SkiaRenderPipeline
             for (int partOrder = 0; partOrder < ColorPartOrder.Length; partOrder++)
             {
                 var part = ColorPartOrder[partOrder];
-                if (member is ImageEffectTarget.Mark && CapturePaint.IsRuby(part)) continue;
+                if (member is ImageEffectTarget.Mark or ImageEffectTarget.Group && CapturePaint.IsRuby(part)) continue;
                 if (part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow)
                 {
                     var excluded = part == SceneColorPart.BaseGlow ? baseGlow : rubyGlow;
@@ -383,7 +381,7 @@ public sealed partial class SkiaRenderPipeline
     /// </summary>
     private static ObjectRenderPlan MarkKnownEmptyParts(RenderRequest request, ObjectRenderPlan plan)
     {
-        var line = plan.Item.Line?.Frame.Line;
+        var line = plan.Item.Line?.Content;
         // 同一成员的样式只枚举一次；两侧只在这个小集合上分别判定，不按部件重新扫描整行。
         var members = plan.Parts.Select(step => step.Member).Distinct().ToDictionary(member => member, member =>
         {
@@ -403,7 +401,7 @@ public sealed partial class SkiaRenderPipeline
         });
         // 整行文字完全由独立成员接管时，原样成员已没有基础字；保留不能独立分区时原捕获的明确错误。
         var geometry = request.PreparedFrame!.FinalGeometry;
-        bool noOriginalBase = plan.Item.Line is { Frame: { TokensMatchLineText: true, Line: { } source } }
+        bool noOriginalBase = plan.Item.Line is { Frame.TokensMatchLineText: true, Content: { } source }
             && !source.Tokens.IsEmpty && source.Tokens.All(token => plan.ExcludedTokens.Contains(token.Id))
             && (plan.Item.Line.LeadIn is null || plan.Item.Line.LeadIn.Style.Effects.ParticipateInTextEffects
                 && plan.Item.Line.LeadIn.Units.All(unit => plan.ExcludedTokens.Contains(unit.SyntheticTokenId)))

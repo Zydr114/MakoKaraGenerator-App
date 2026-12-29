@@ -1,8 +1,17 @@
 # 前后端 API 执行合同
 
+## 文本块模板和行内外观
+
+合同 **1.81.0** 对应工程 Schema **42**、歌词 Schema **22**。工程仅接受当前版本。`orchestration.setTextBlocks` 新建时可用 `initialPreset` 同步绑定内置模板。编排读模型返回 `textBlockPresetStyles`、文本节点的 `textBlockBaseStyle` 以及堆叠组按需返回的 `newTextBlockPresetStyles`。`textBlock.style` 与通用节点手动样式共用存储，块、行和片段支持阴影与辉光分量、表达式及工程包材质。模板更换、参数和生效来源沿用节点接口。详见[文本块样式继承和编辑](../docs/architecture/backend-api.md#song-text-stack)。
+
+## 歌曲信息、独立文本块与堆叠组
+
+合同 **1.80.0** 对应工程 Schema **41**、歌词 Schema **22**。仅支持当前格式，不导入 v40。画面编排新增 `songFields`、`textBlockTimingDefaults`、节点文本块与解析时段、堆叠布局。`orchestration.setTextBlocks` 原子写入歌曲字段和指定文本块。`orchestration.setStack` 设置或清除堆叠组布局。`orchestration.createNode` 可创建 `stack`。详见[读写规则、静态外观与时间边界](../docs/architecture/backend-api.md#song-text-stack)。
+
+
 ## 轮换布局自动分段与段尾保留
 
-合同 **1.79.0** 对应工程 Schema **40**，歌词 Schema 仍为 **22**。仅支持当前工程格式。编排读模型新增必返可空的 `program.paragraphs`。使用 `orchestration.setParagraphs` 按来源设置停唱阈值和段首提前量，传 `paragraphs: null` 关闭自动分段。新显示程序默认停唱满 8 秒分段，段首提前量为 0。
+合同 **1.79.0** 对应工程 Schema **40**，歌词 Schema **22**。编排读模型新增必返可空的 `program.paragraphs`。使用 `orchestration.setParagraphs` 按来源设置停唱阈值和段首提前量，传 `paragraphs: null` 关闭自动分段。新显示程序默认停唱满 8 秒分段，段首提前量为 0。
 
 新套用的卡拉 OK 双行默认使用 `UntilSlotReplacement`。同槽新句出现时替换唱完的旧句。段尾一起隐藏，间奏后由首槽重新开始。详见[属性与调度规则](../docs/architecture/backend-api.md#g21b-orchestration-properties-0910)。
 
@@ -165,7 +174,7 @@ OpenAPI使用[固定3.1.0标准](https://spec.openapis.org/oas/v3.1.0.html)及JS
 
 ## 3. 冻结范围与已知限制
 
-当前 106 种工程命令，见[列表](api-index.md)及[时间动作行为§6.5](../docs/architecture/backend-api.md#65-时间动作与严格命令分型0770)。精确修订、一次历史/no-op保redo、回执和领域门禁保持。四个背景命令和`project.applyEdits`复用原编辑用例；编辑候选只读，不写工程历史。
+当前 108 种工程命令，见[列表](api-index.md)及[时间动作行为§6.5](../docs/architecture/backend-api.md#65-时间动作与严格命令分型0770)。精确修订、一次历史/no-op保redo、回执和领域门禁保持。四个背景命令和`project.applyEdits`复用原编辑用例；编辑候选只读，不写工程历史。
 
 各任务的当前输入范围读取对应`sourceProfiles`，不能从兼容单值`sourceProfile`、其他任务能力或版本推断。原静态、直接包、包与预设来源保留；需准备的图片、视频、包字体等闭包使用`runtime-project-input-v1`。Host在Writer下固定领域源与授权引用，在Writer外准备不可变输入，Worker核验完整身份并交原Runtime；HTTP不接主机路径或私有grant。旧图片profile的2MiB/4096等预算属于其独立历史路径。导出`quality`可为draft/standard/high；帧数、时长、媒体、音频及存储限额由实际部署能力公布，可空字段省略表示未设置该限额。源码实现、离线合同校验、真实Worker/HTTP、像素和浏览器验收分别登记。
 
@@ -198,7 +207,7 @@ W4首个有限切片见[行为§13.5](../docs/architecture/backend-api.md#135-�
 
 ## 5. 验证边界
 
-当前冻结检查覆盖 116 个路径、131 个显式方法、767 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 106 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状；完整原始报告、Range、SSE仍需按业务验收场景验证。例子只说明wire形状，不能验证身份、修订、租约、时序、真实像素或canonical SHA。
+当前冻结检查覆盖 116 个路径、131 个显式方法、786 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 108 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状；完整原始报告、Range、SSE仍需按业务验收场景验证。例子只说明wire形状，不能验证身份、修订、租约、时序、真实像素或canonical SHA。
 
 1.23.0新增G20-B有限createNode/copySubtree、两个capability与createdNodeIds；1.22.0新增G21-B四种属性/动画命令、G22-A固定几何参考GET、G23四种手工前奏/提示容器命令与完整leadIns投影、G24单句局部微调GET/set；两个新增读取均严格唯一query/精确修订，line transform与layout.slotAnimation保留显式null。1.21.0新增G21内部布局默认位置命令、layoutResult与capability，placement可显式null清除且仅作用于已有容器内部布局；1.20.0新增G20六种有限结构命令、structureResult与capability，见[行为§13.11](../docs/architecture/backend-api.md#g20-structure-0910)及实施§53；1.19.0含G19-B四种片段生命周期命令、clipResult、capability声明及当前生成的schema与正反例，见行为§13.10及实施记录§52；1.18.0为上一版G19片段范围与编排投影，见行为§13.9及实施记录§51；1.17.0为上一版G18快速布局，1.15.0为上一版G16候选试看，见G16候选试看行为§13.6及实施记录；1.14.0为上一版R3/W4合同历史。R3固定 `ProjectPresetApplicationSourceDto` 的 nullable source 字段 wire schema，并公布 `project-sessions.preset-applications.read` capability；1.13.0为W4/G15上一版合同历史，保留其编排读模型与默认容器命令说明。模板库1.9.0的schema／例子及0.83旧264 schema／756例逐项保持；1.10.0新增四种工程命令和严格四类目标union，1.12.0新增工程预设分配读模型及严格精确修订读取。G11的382回归／340HTTP保持§39，S3d的602相关回归/5089HTTP保持§38，其他历史分别保留§32～37，不累加。
 

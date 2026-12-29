@@ -9,6 +9,37 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed partial class BackendPresetApplicationCommandTests
 {
+    [Fact]
+    public async Task 文本块分配的不可用配方仍可读且实际开关与快照投影一致()
+    {
+        await using Fixture f = await Fixture.CreateAsync();
+        var files = EffectPackageFixture.Files();
+        var manifest = EffectPackageFixture.Manifest(files);
+        manifest["exports"]![0]!["bindingKinds"] = new System.Text.Json.Nodes.JsonArray("branch");
+        var branch = EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
+        var units = EffectPackageFixture.Contents();
+        var template = StyleTemplate.Create("multi", "文字效果", StyleTemplateKind.Composite, LyricStyle.Default, [],
+            [new("units", "逐字", TemplateEffectTarget.TokenFamily, units.PackageId, units.Revision, "scale"),
+             new("branch", "来源", TemplateEffectTarget.Application, branch.PackageId, branch.Revision, "scale")], [units, branch]);
+        var source = f.SessionProject;
+        var tree = source.LyricPresentation;
+        source = source with { LyricPresentation = tree with { Nodes = [..tree.Nodes,
+            new() { Id = "caption", TextBlock = new() { Rows = [new() { Id = "row", Spans = [new() { Id = "s", Text = "作者" }] }] } }] } };
+        Assert.True(PresetApplicationsEditor.TryApply(source, template, [new(ProjectEffectBindingKind.Node, "caption")], null,
+            out var applied, out string reason), reason);
+        f.Session.Workspace.Replace(applied);
+        var app = Assert.Single(applied.PresetApplications.Items);
+        var detail = await f.Registry.ReadPresetApplicationRecipesAsync("client", f.Session.ProjectSessionId, f.SessionRevision, app.Id);
+        Assert.All(detail.Response!.Recipes, recipe => Assert.True(recipe.SnapshotEnabled));
+        Assert.True(detail.Response.Recipes[0].EffectiveEnabled);
+        Assert.False(detail.Response.Recipes[1].EffectiveEnabled);
+        var snapshot = MakoKaraGenerator.Rendering.ProjectSnapshot.FromProject(applied);
+        Assert.Equal(app.Identities[0].InstanceId, Assert.Single(snapshot.Effects.Instances).Id);
+        var restored = MakoKaraGenerator.Backend.Rendering.ProjectSnapshotSourceProject.Restore(snapshot);
+        Assert.Equal(app, Assert.Single(restored.PresetApplications.Items));
+        Assert.Empty(restored.Effects.Instances);
+    }
+
     [Theory]
     [InlineData("{\"kind\":\"node\"}")]
     [InlineData("{\"kind\":\"node\",\"nodeId\":\"mark\"}")]

@@ -25,7 +25,7 @@ public sealed class ParagraphPersistenceTests
         var project = source with { LyricPresentation = tree with { Programs = [changed] } };
         ProjectStore.Save(project, directory.Path);
         var root = JsonNode.Parse(File.ReadAllText(directory.FilePath(ProjectJson.ProjectFileName)))!;
-        Assert.Equal(40, root["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(42, root["schemaVersion"]!.GetValue<int>());
         var saved = root["lyricPresentation"]!["programs"]![0]!;
         if (enabled)
         {

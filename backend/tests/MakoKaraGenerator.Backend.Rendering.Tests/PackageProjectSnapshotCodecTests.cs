@@ -71,15 +71,16 @@ public sealed class PackageProjectSnapshotCodecTests
     }
 
     [Fact]
-    public void 十五源字段与完整包原字节全部直接实例和预算无损往返()
+    public void 十六源字段与完整包原字节全部直接实例和预算无损往返()
     {
-        ProjectSnapshot source = PackageSnapshotContractFixture.Create();
+        ProjectSnapshot source = PackageSnapshotContractFixture.Create() with { TextBlockPreviewAudioDurationUs = 12_000_000 };
         byte[] encoded = PackageProjectSnapshotCodec.Encode(source);
         ProjectSnapshot copy = PackageProjectSnapshotCodec.Decode(encoded);
         Assert.NotSame(source, copy);
         Assert.Equal(source.Name, copy.Name);
         Assert.Equal(source.SchemaVersion, copy.SchemaVersion);
         Assert.Equal(source.Composition, copy.Composition);
+        Assert.Equal(source.TextBlockPreviewAudioDurationUs, copy.TextBlockPreviewAudioDurationUs);
         Assert.Equal(source.Lyrics, copy.Lyrics);
         Assert.Equal(source.LyricPresentation, copy.LyricPresentation);
         Assert.Equal(source.LyricStyle, copy.LyricStyle);

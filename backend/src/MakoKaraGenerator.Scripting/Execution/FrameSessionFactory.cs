@@ -50,14 +50,6 @@ internal sealed class FrameSessionFactory
         _sourceMaterials?.ValidateSnapshot(snapshot);
         var timings = PreviewTimings.Current;
         timings?.Lap();
-        var timeline = PreviewProjectionCache.Timeline(snapshot, _audio, cancellationToken);
-        if (timings != null) timings.Timeline = timings.Lap();
-        var content = timeline.Content;
-        var project = new HostProjectInputs(content, timeline.Scene,
-            new(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight), snapshot.Composition.OutputDurationUs, _audio);
-        foreach (var effect in _effects) ResolvedSourceSubscription.ValidateBinding(project.Content, project.Scene, effect.Binding);
-        var subscriptions = _effects.Select(effect => ResolvedSourceSubscription.Create(timeline, effect.Binding, effect.Subscription)).ToImmutableArray();
-        if (timings != null) timings.Subscriptions = timings.Lap();
         ILineGeometryProvider? geometry = null, sourceGeometry = null;
         FrameEffectHost? host = null;
         try
@@ -65,12 +57,23 @@ internal sealed class FrameSessionFactory
             geometry = _geometryFactory() ?? throw new InvalidOperationException("几何后端工厂返回 null。");
             if (_sourceGeometryFactory is not null)
                 sourceGeometry = _sourceGeometryFactory() ?? throw new InvalidOperationException("源几何后端工厂返回 null。");
+            var renderSnapshot = snapshot;
+            snapshot = PreviewProjectionCache.BindPresentation(renderSnapshot,
+                TextPresentationCatalog.Measure(snapshot, sourceGeometry ?? geometry, cancellationToken));
+            var timeline = PreviewProjectionCache.Timeline(snapshot, _audio, cancellationToken);
+            if (timings != null) timings.Timeline = timings.Lap();
+            var content = timeline.Content;
+            var project = new HostProjectInputs(content, timeline.Scene,
+                new(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight), snapshot.Composition.OutputDurationUs, _audio);
+            var active = ProjectEffectBindingProjection.ResolvePresentations(snapshot, _effects);
+            var subscriptions = active.Select(effect => ResolvedSourceSubscription.Create(timeline, effect.Binding, effect.Subscription)).ToImmutableArray();
+            if (timings != null) timings.Subscriptions = timings.Lap();
             bool shared = ReferenceEquals(geometry, sourceGeometry);
             if (!_effects.IsEmpty || shared) geometry = new FixedInputGeometryProvider(snapshot, geometry);
             if (shared) sourceGeometry = geometry;
             else if (sourceGeometry is not null) sourceGeometry = new FixedInputGeometryProvider(snapshot, sourceGeometry);
 
-            host = new(snapshot, project, geometry, _effects, subscriptions, _visualBudget, _sourceMaterials, timeline, _mediaBinding,
+            host = new(snapshot, project, geometry, new FrameEffectPlan(_effects, active, renderSnapshot), subscriptions, _visualBudget, _sourceMaterials, timeline, _mediaBinding,
                 sourceGeometry, cancellationToken)
             { V2Budgets = _v2Budgets };
             host.Load(cancellationToken);

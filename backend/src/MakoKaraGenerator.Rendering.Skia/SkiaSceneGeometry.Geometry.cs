@@ -35,8 +35,10 @@ public sealed partial class SkiaSceneGeometry
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        // 先固定实际字体提供的原子区间，普通渲染、编辑测量与效果会话共享文字边界。
+        snapshot = TextPresentationCatalog.Measure(snapshot, this, default);
         SceneFrame frame = layoutReference ? LayoutReferenceScene.Sample(snapshot)
-            : editingLineId is null ? LyricSceneSampler.SampleFrame(snapshot, timeUs) : SampleEditingFrame(snapshot, editingLineId, editingCueId);
+            : editingLineId is null ? LyricSceneSampler.SampleFrame(snapshot, timeUs) : SampleEditingFrame(snapshot, timeUs, editingLineId, editingCueId);
         frame = PresetSceneStyleProjection.ApplyLines(snapshot, frame);
         var arranged = ArrangeStaticRows(snapshot, frame, snapshot.Composition);
         frame = MeasureFrameElements(snapshot, frame with { Lines = [.. arranged.Select(sample => MeasureSceneGeometry(snapshot, frame, sample, snapshot.Composition, includeWorld: true))] });
@@ -45,11 +47,21 @@ public sealed partial class SkiaSceneGeometry
         return frame with { GroupGeometries = MeasureGroupInk(frame) };
     }
 
-    private static SceneFrame SampleEditingFrame(ProjectSnapshot snapshot, string lineId, string? editingCueId = null)
+    private static SceneFrame SampleEditingFrame(ProjectSnapshot snapshot, long timeUs, string lineId, string? editingCueId = null)
     {
+        var definition = SceneDefinitionBuilder.Build(snapshot);
+        var captions = TextPresentationCatalog.For(snapshot);
+        // 固定编辑行只替换歌词采样，独立字幕仍按同一请求时间筛选，保留自身的绑定身份。
+        SceneFrame Bind(IEnumerable<SceneLineSample> lyrics) => SceneDefinitionBuilder.BindFrame(new()
+        {
+            Definition = definition,
+            TimeUs = timeUs,
+            Lines = [.. lyrics.Select(line => line with { BindingId = "layout/" + line.ElementId }),
+                .. captions.Rows.Where(row => row.Block.Range.IsVisible(timeUs)).Select(row => row.Sample(timeUs))],
+        }, snapshot.Composition);
         snapshot = snapshot with { LyricPresentation = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics) };
         var branch = snapshot.Lyrics.Branches.FirstOrDefault(item => item.Lines.Any(line => line.Id == lineId));
-        if (branch is null) return new() { Definition = SceneDefinitionBuilder.Build(snapshot) };
+        if (branch is null) return Bind([]);
         var tree = snapshot.LyricPresentation;
         var program = tree.FindProgram(branch.Id)!;
         var selected = branch.Lines.First(line => line.Id == lineId);
@@ -75,7 +87,7 @@ public sealed partial class SkiaSceneGeometry
             int start = index < 0 ? 0 : index / count * count;
             void Add(LyricLine line, int slotIndex)
             {
-                lines.Add(new() { Branch = branch, Presentation = presentation, Frame = StaticSample(line), LocalTransform = tree.FindLine(line.Id)?.LocalTransform,
+                lines.Add(new() { Branch = branch, Presentation = presentation, Frame = TextFrameSample.Untimed(TextLineContent.FromLyric(line)), LocalTransform = tree.FindLine(line.Id)?.LocalTransform,
                     DisplayClipId = assignedClip?.Id,
                     DisplayContainerId = containerId, SlotId = profile.Slots[slotIndex].Id,
                     ParentNodeId = tree.FindNode(containerId)!.Layout!.SlotIds[slotIndex],
@@ -112,20 +124,18 @@ public sealed partial class SkiaSceneGeometry
                 members = segment.Lines.Where(line => line.Time is { IsValid: true } range
                     && range.StartUs < selectedTime.EndUs && selectedTime.StartUs < range.EndUs);
             foreach (var line in members)
-                lines.Add(new() { Branch = branch, Presentation = presentation, Frame = StaticSample(line),
+                lines.Add(new() { Branch = branch, Presentation = presentation, Frame = TextFrameSample.Untimed(TextLineContent.FromLyric(line)),
                     LocalTransform = tree.FindLine(line.Id)?.LocalTransform, DisplayClipId = assignedClip?.Id,
                     DisplayContainerId = containerId, Placement = presentation.DefaultPlacement });
         }
-        var definition = SceneDefinitionBuilder.Build(snapshot);
-        var bound = SceneDefinitionBuilder.BindFrame(new() { Definition = definition,
-            Lines = [.. lines.Select(line => line with { BindingId = "layout/" + line.ElementId })] }, snapshot.Composition);
+        var bound = Bind(lines);
         var cue = program.LeadIns.FirstOrDefault(item => item.Enabled && item.TargetLineId == lineId && (editingCueId is null || item.Id == editingCueId));
         if (cue is null || LeadInTiming.ActiveRange(selected, cue.DurationUs, cue.ResolveStyle(program).Animation) is not { } range) return bound;
         var leadIn = LeadInAnimationEvaluator.Evaluate(program, cue, selected, range, range.StartUs);
         var updatedLines = bound.Lines.Select(line => line.Frame.Line?.Id == lineId ? line with { CueId = cue.Id, LeadIn = leadIn } : line).ToImmutableArray();
         bound = bound with { Lines = updatedLines };
-        var target = bound.Lines.Single(line => line.Frame.Line!.Id == lineId);
-        return bound with { TimeUs = range.StartUs, LeadIns = [new() { CueId = cue.Id, ProgramId = program.Id,
+        var target = bound.Lines.Single(line => line.Content.Id == lineId);
+        return bound with { LeadIns = [new() { CueId = cue.Id, ProgramId = program.Id,
             ContainerId = target.DisplayContainerId ?? target.ContainerId, TargetElementId = target.ElementId, TargetBindingId = target.BindingId!,
             BranchId = branch.Id, TargetLineId = lineId, Range = range, ElapsedMarks = leadIn.Units.Count(unit => unit.IsElapsed),
             NormalizedProgress = leadIn.NormalizedProgress, BlinkOpacity = leadIn.GroupBlinkOpacity }] };
@@ -190,18 +200,5 @@ public sealed partial class SkiaSceneGeometry
             BaseTopLeft = new(origin + baseInk.Left, baseline + baseInk.Top),
             BaseBottomRight = new(origin + baseInk.Right, baseline + baseInk.Bottom),
         };
-    }
-
-    private static LyricFrameSample StaticSample(LyricLine line)
-    {
-        int offset = 0;
-        var tokens = line.Tokens.Select((token, index) =>
-        {
-            TokenSample sample = new(index, offset, token.Text.Length, 0, ProgressSource.Unavailable, false);
-            offset += token.Text.Length;
-            return sample;
-        }).ToImmutableArray();
-        return new LyricFrameSample { Line = line, Tokens = tokens,
-            TokensMatchLineText = string.Concat(line.Tokens.Select(entry => entry.Text)) == line.Text };
     }
 }

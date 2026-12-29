@@ -20,8 +20,8 @@ def extend_node_creation_schemas(schemas, metadata, schema_for, variants, base_c
         component = schema_for(clr, "request")["$ref"].split("/")[-1]
         props = {"type": {"type": "string", "const": "orchestration." + operation}}
         if operation == "createNode":
-            props.update(kind={"type": "string", "enum": ["group", "auto", "slotSequence"]},
-                         parentId={"anyOf": [copy.deepcopy(stable), {"type": "null"}], "description": "必填；显式null表示画布根层，否则必须为已有普通组。"},
+            props.update(kind={"type": "string", "enum": ["group", "auto", "stack", "slotSequence"]},
+                         parentId={"anyOf": [copy.deepcopy(stable), {"type": "null"}], "description": "必填；显式null表示画布根层，否则必须为已有普通组或堆叠组。"},
                          name=copy.deepcopy(name), slotCount={"anyOf": [{"type": "integer", "minimum": 1, "maximum": 64}, {"type": "null"}]})
         else:
             props.update(nodeId=copy.deepcopy(stable), name=copy.deepcopy(name))
@@ -35,7 +35,7 @@ def extend_node_creation_schemas(schemas, metadata, schema_for, variants, base_c
                           "description": "maxSlots只限制createNode初始slotCount，copy完整子树最多128节点。源/候选验证输入20000项包含节点/程序/引用/覆盖及歌词branch/line/token遍历项，累计身份/名称/标记文本最多1048576 UTF-16 units；长歌词也可能超限。完整编排输出另限1MiB/20000项，实际完整回执预算在提交前验证。schema不证明真实树/预算/身份安全。"}}
         if operation == "createNode":
             definition["oneOf"] = [
-                {"properties": {"kind": {"const": kind}, "slotCount": {"type": "null"}}} for kind in ("group", "auto")
+                {"properties": {"kind": {"const": kind}, "slotCount": {"type": "null"}}} for kind in ("group", "auto", "stack")
             ] + [{"properties": {"kind": {"const": "slotSequence"}, "slotCount": {"type": "integer", "minimum": 1, "maximum": 64}}}]
         schemas[component] = definition
         variants.append({"$ref": "#/components/schemas/" + component})

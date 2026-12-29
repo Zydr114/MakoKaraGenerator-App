@@ -8,16 +8,19 @@ import { GradientFields, InlineSlider, StaticMaterialValue, StrokeLayerList } fr
 import { RUBY_VALUE_MAX } from '../model/ruby-style';
 import { STYLE_PROPERTY_TEXT, describeValue } from '../model/style-overrides';
 import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, gradientFrom, solidFrom } from '../model/template-groups';
+import { orderCommonGroups } from '../theme/layout';
+import { useSkin } from '../theme/SkinProvider';
 import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
-import { NumberField, Select } from '../ui/fields';
-import { Icon } from '../ui/Icon';
+import { Select } from '../ui/fields';
+import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
+import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { PropertyOrigin } from './PropertyOrigin';
 import { STYLE_SELECTION_LIMIT, type AppearanceStore, type SelectionStyleState } from './appearance-store';
-import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect } from './appearance-style';
+import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect, type LinkedStylePanel } from './appearance-style';
 
 type Path = StylePropertyPath;
 type Writer = (value: unknown) => void;
@@ -28,10 +31,15 @@ interface ControlParts {
 type ValueEditor = (value: unknown, write: Writer) => ControlParts;
 
 const TEXT_ORDER: readonly Path[] = [
-  'typography.fontFamilyName', 'typography.fontSizePx', 'typography.fontWeight', 'typography.letterSpacingPx',
+  'typography.fontFamilyName', 'typography.fontSizePx', 'scale', 'typography.fontWeight', 'typography.letterSpacingPx',
   'typography.isBold', 'typography.isItalic', 'typography.fallbackFamilyNames',
+  'horizontalAlignment', 'verticalCenterRatio',
 ];
 const ADVANCED = new Set(['shadow', 'glow', 'wipe']);
+const GROUP_ICONS: Record<string, IconName> = {
+  text: 'text_fields', fill: 'palette', strokes: 'layers', ruby: 'translate', position: 'center_focus_strong',
+  shadow: 'contrast', glow: 'light_mode', wipe: 'gradient',
+};
 const MODE_ROOTS: readonly Path[] = ['unsung.shadow', 'sung.shadow', 'unsung.glow', 'sung.glow', 'wipe.highlight'];
 const SHADOW_GRADIENT_OF: Partial<Record<Path, Path>> = {
   'unsung.shadow.color': 'unsung.shadow.gradient',
@@ -100,7 +108,16 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
   scale: '缩放',
 };
 
-export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial }: { client?: MakoClient; performers?: readonly PerformerDto[] | undefined; store: AppearanceStore; onOpenMaterial: () => void }) {
+export function BasicStyleTab({ textBlock = false, store, client = store.client, performers, onOpenMaterial, linked }: {
+  client?: MakoClient;
+  performers?: readonly PerformerDto[] | undefined;
+  textBlock?: boolean;
+  store: AppearanceStore;
+  onOpenMaterial: () => void;
+  linked?: LinkedStylePanel | undefined;
+}) {
+  const { layout } = useSkin();
+  const groupStyle = layout.inspector?.groupStyle ?? 'list';
   const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [onlyLocal, setOnlyLocal] = useState(false);
@@ -109,24 +126,63 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   if (styles?.status === 'error') return <ReadError error={styles.error} onRetry={() => store.reloadStyles()} />;
   if (!styles?.selection) return styles?.status === 'loading' ? <ProgressBar label="正在读取目标样式" /> : <Note className="appearance-pane-note">当前连接无法读取完整的目标样式。</Note>;
   const selection = styles.selection;
-  const groups = groupsForTarget(targets[0]!.kind);
-  const commonGroups = groups.filter(g => !ADVANCED.has(g.id))
-    .sort((a, b) => Number(b.id === 'fill') - Number(a.id === 'fill'));
+  const groups = groupsForTarget(textBlock ? 'textBlock' : targets[0]!.kind);
+  const commonGroups = orderCommonGroups(layout, groups.filter(g => !ADVANCED.has(g.id)));
   const advancedGroups = groups.filter(g => ADVANCED.has(g.id));
   const advancedCount = advancedGroups.reduce((sum, group) => sum + groupSummary(group, selection).count, 0);
   const visibleCommon = commonGroups.filter(group => !onlyLocal || groupSummary(group, selection).count);
   const expandedAdvanced = onlyLocal || advancedOpen;
   const fieldsKey = styles.dataKey ?? styles.key;
+  const renderFields = (g: typeof groups[number]) => {
+    const properties = g.id === 'text'
+      ? [...g.properties].sort((a, b) => TEXT_ORDER.indexOf(a) - TEXT_ORDER.indexOf(b))
+      : g.id === 'fill' && !linked ? [...g.properties].reverse() : g.properties;
+    const pairSwitches = groupStyle !== 'table' && g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
+      && (!onlyLocal || (selection.local.has('typography.isBold') && selection.local.has('typography.isItalic')));
+    const visible = properties.filter(p => {
+      if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
+      const paired = SHADOW_GRADIENT_OF[p];
+      return !onlyLocal || selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
+    });
+    const position: Path[] = linked && g.id === 'text' ? visible.filter(p => p === 'horizontalAlignment' || p === 'verticalCenterRatio') : [];
+    const field = (path: Path) => <PropertyField key={path} path={path} styles={styles} store={store}
+      scalePercent={!!linked && path === 'scale'} onOpenMaterial={onOpenMaterial} />;
+    return (
+      <div className={cls('basic-fields', pairSwitches && 'paired-switches')} key={fieldsKey}>
+        {visible.filter(p => !position.includes(p)).map(field)}
+        {position.length > 0 && <div className="linked-subheading">排版</div>}
+        {position.map(field)}
+        {g.id === 'text' && !onlyLocal && !g.properties.some(p => selection.mixed.has(p)) && (
+          <FontCheck typography={selection.first.typography} />
+        )}
+      </div>
+    );
+  };
+  if (linked) {
+    const { active, groups, select } = linked;
+    const local = active.properties.filter(path => selection.local.has(path));
+    return <ExpressionFieldsProvider client={client} performers={performers}>
+      <div className="basic-style linked-style" data-groups={groupStyle}>
+        <div className="basic-toolbar">
+          <span className="basic-group-title">{String(groups.indexOf(active) + 1).padStart(2, '0')}　{active.label}</span>
+          <Select className="linked-fallback" label="参数选择" size="sm" labelPlacement="none" value={active.id}
+            options={groups.map(g => ({ value: g.id, label: g.label }))} onChange={select} />
+          <Switch label="只看已覆写" checked={onlyLocal} onChange={setOnlyLocal} />
+          <Button variant="text" size="sm" isDisabled={!local.length || !store.canRestoreStyles}
+            onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreStyles(local); }}>
+            重置本组
+          </Button>
+        </div>
+        {onlyLocal && !local.length ? <Note className="appearance-pane-note">本组没有已覆写的样式属性。</Note>
+          : <section className="basic-group open" aria-label={active.label} key={active.id}>{renderFields(active)}</section>}
+      </div>
+    </ExpressionFieldsProvider>;
+  }
   const renderGroup = (g: typeof groups[number]) => {
     const { text, count } = groupSummary(g, selection);
     if (onlyLocal && !count) return null;
-    const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved) : [];
+    const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved, textBlock) : [];
     const expanded = open.includes(g.id);
-    const properties = g.id === 'text'
-      ? [...g.properties].sort((a, b) => TEXT_ORDER.indexOf(a) - TEXT_ORDER.indexOf(b))
-      : g.id === 'fill' ? [...g.properties].reverse() : g.properties;
-    const pairSwitches = g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
-      && (!onlyLocal || (selection.local.has('typography.isBold') && selection.local.has('typography.isItalic')));
     return (
       <section className={cls('basic-group', expanded && 'open')} key={g.id}>
         <button
@@ -135,6 +191,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
           aria-expanded={expanded}
           onClick={() => setOpen(old => old.includes(g.id) ? old.filter(id => id !== g.id) : [...old, g.id])}
         >
+          {groupStyle === 'cards' && <Icon name={GROUP_ICONS[g.id] ?? 'tune'} className="group-symbol" />}
           <Icon name="chevron_right" className="chev" />
           <span className="basic-group-title">{g.label}</span>
           <span className="basic-group-summary">{swatches.some(s => s.expression) ? swatches.map((s, i) =>
@@ -142,25 +199,12 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
             : <>{swatches.map((s, i) => <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} /></span>)} {text}</>}</span>
           {count > 0 && <span className="basic-count" aria-label={`${count} 项已覆写`}>{count}</span>}
         </button>
-        {expanded && (
-          <div className={cls('basic-fields', pairSwitches && 'paired-switches')} key={fieldsKey}>
-            {properties.filter(p => {
-              if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
-              const paired = SHADOW_GRADIENT_OF[p];
-              return !onlyLocal || selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
-            }).map(p => (
-              <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
-            ))}
-            {g.id === 'text' && !onlyLocal && !g.properties.some(p => selection.mixed.has(p)) && (
-              <FontCheck typography={selection.first.typography} />
-            )}
-          </div>
-        )}
+        {expanded && renderFields(g)}
       </section>
     );
   };
   return (
-    <ExpressionFieldsProvider client={client} performers={performers}><div className="basic-style">
+    <ExpressionFieldsProvider client={client} performers={performers}><div className="basic-style" data-groups={groupStyle}>
       <div className="basic-toolbar">
         <Switch label="只看已覆写" checked={onlyLocal} onChange={setOnlyLocal} />
         <Button
@@ -198,13 +242,14 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   );
 }
 
-function PropertyField({ path, styles, store, onOpenMaterial }: {
-  path: Path; styles: SelectionStyleState; store: AppearanceStore; onOpenMaterial: () => void;
+function PropertyField({ path, styles, store, onOpenMaterial, scalePercent }: {
+  path: Path; styles: SelectionStyleState; store: AppearanceStore; onOpenMaterial: () => void; scalePercent: boolean;
 }) {
   const selection = styles.selection!;
+  const scrub = useSkin().layout.inspector?.numberControl === 'scrub';
   const [pkgReplaceOpen, setPkgReplaceOpen] = useState(false);
-  const fullLabel = STYLE_PROPERTY_TEXT[path];
-  const displayLabel = SHORT_LABEL[path] ?? fullLabel;
+  const fullLabel = scalePercent ? '样式缩放' : STYLE_PROPERTY_TEXT[path];
+  const displayLabel = scalePercent ? fullLabel : SHORT_LABEL[path] ?? fullLabel;
   const pairedGradient = SHADOW_GRADIENT_OF[path];
   const value = selection.leafSamples.has(path) ? selection.leafSamples.get(path) : propertyValue(selection.first, path);
   const gradientValue = pairedGradient
@@ -411,6 +456,7 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
               labelPlacement="none"
               size="sm"
               value={v as number}
+              step={scale ? 0.01 : 1}
               suffix={scale ? '倍' : 'px'}
               {...(scale ? { greaterThan: 0 } : { min: 0 })}
               max={RUBY_VALUE_MAX}
@@ -421,7 +467,17 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
         } : {}),
       };
     }
+    if (scalePercent) return {
+      ctl: <NumberField label={fullLabel} labelPlacement="none" size="sm" suffix="%"
+        value={Number(((v as number) * 100).toFixed(8))} greaterThan={0}
+        onCommit={percent => commit(percent / 100)} disabled={disabled} />,
+    };
     if (path === 'opacity' || path.endsWith('.opacity') || path === 'verticalCenterRatio') {
+      if (scrub) return {
+        ctl: <NumberField label={fullLabel} labelPlacement="none" size="sm" suffix="%"
+          value={Number(((v as number) * 100).toFixed(8))} min={0} max={100}
+          onCommit={percent => commit(percent / 100)} disabled={disabled} />,
+      };
       return {
         ctl: (
           <InlineSlider
@@ -505,9 +561,10 @@ function staticMaterialParts(label: string, material: StaticMaterial, commit: Wr
 
 function numericRange(path: Path) {
   if (path === 'typography.fontWeight') return { integer: true, min: 100, max: 900 };
-  if (path === 'scale' || path === 'typography.fontSizePx') return { greaterThan: 0 };
-  if (path === 'wipe.featherRatio') return { min: 0, max: 2, suffix: '×字号' };
-  if (path === 'wipe.highlight.widthRatio') return { greaterThan: 0, max: 2 };
+  if (path === 'scale') return { greaterThan: 0, step: 0.01 };
+  if (path === 'typography.fontSizePx') return { greaterThan: 0 };
+  if (path === 'wipe.featherRatio') return { min: 0, max: 2, step: 0.01, suffix: '×字号' };
+  if (path === 'wipe.highlight.widthRatio') return { greaterThan: 0, max: 2, step: 0.01 };
   if (path.endsWith('angleDegrees')) return { suffix: '°' };
   return { suffix: 'px', ...(path === 'typography.letterSpacingPx' ? {} : { min: 0 }) };
 }

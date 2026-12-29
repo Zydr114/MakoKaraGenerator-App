@@ -6,12 +6,13 @@ import { BackendError, type MakoClient } from '../../src/client';
 import { BasicStyleTab } from '../../src/editor/appearance/BasicStyleTab';
 import { EffectParamsTab } from '../../src/editor/appearance/EffectParamsTab';
 import { MaterialParamsTab } from '../../src/editor/appearance/MaterialParamsTab';
-import { inheritedEffectApplications, materialParameterChange, packageMaterialSlots, recipeEffectiveSchema } from '../../src/editor/appearance/appearance-parameters';
+import { effectForkBlock, inheritedEffectApplications, materialParameterChange, packageMaterialSlots, recipeEffectiveSchema, recipeState } from '../../src/editor/appearance/appearance-parameters';
 import type { AppearanceStore } from '../../src/editor/appearance/appearance-store';
 import { lineTarget, PROJECT_TARGET, tokenTarget } from '../../src/editor/model/appearance-targets';
 import { parameterRaw } from '../../src/editor/model/effect-params';
 import { indexApplications } from '../../src/editor/model/preset-applications';
 import type { EditorState } from '../../src/editor/session/editor-session';
+import { SkinContext } from '../../src/editor/theme/SkinProvider';
 import { useObservable } from '../../src/editor/ui/hooks';
 import { revision, type CanonicalStyle, type EffectPackageInspectResponse, type EffectPackageSchema, type PresetApplication, type ProjectPresetRecipe,
   type ResolvedLineStyleContext } from '../../src/protocol';
@@ -97,6 +98,7 @@ describe('外观材质参数', () => {
     const follow = packageMaterialSlots({ ...style, sung: STYLE.sung });
     expect(follow.sungFollows).toBe(true);
     expect(follow.slots.map(s => s.property)).toEqual(['unsung.fill', 'unsung.strokes']);
+    expect(packageMaterialSlots(style, true)).toEqual({ slots: [slots[0], slots[2]], sungFollows: false });
     expect(packageMaterialSlots(STYLE)).toEqual({ slots: [], sungFollows: false });
   });
 
@@ -136,6 +138,49 @@ describe('外观材质参数', () => {
 });
 
 describe('外观效果参数', () => {
+  it('字幕允许复制整行和逐字配方，跳过的效果与手动停用分开显示', () => {
+    const target = { kind: 'node' as const, nodeId: 'caption', includeDescendants: false };
+    const caption = app('caption', target);
+    const skipped = { ...recipe, overrideEnabled: null };
+    expect(effectForkBlock(target, caption, [recipe, { ...recipe, target: 'tokenFamily' }])).toBeUndefined();
+    expect(recipeState(caption, skipped)).toContain('已保留，当前文本块不支持');
+    expect(recipeState(caption, recipe)).toBe('单独停用');
+    expect(recipeState({ ...caption, enabled: false }, skipped)).toBe('随模板停用');
+  });
+
+  it('机架旁路仅反转对应配方的启停，整份模板停用时保留旁路位置并禁止操作', async () => {
+    const { store, session, commands } = fakeSession({ supports: () => true, projects: {
+      presetApplications: async (projectSessionId, projectRevision) => ({
+        projectSessionId, projectRevision, protocolVersion: '1',
+        applications: [{ ...app('own', { kind: 'project' }), enabled: projectRevision !== '2' }],
+      }),
+      presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => ({
+        projectSessionId, applicationId, projectRevision, protocolVersion: '1', packages: [packageSchema],
+        recipes: [
+          { ...recipe, overrideEnabled: projectRevision !== '0', effectiveEnabled: projectRevision === '1' },
+          { ...recipe, recipeId: 'blur', name: '模糊', overrideEnabled: projectRevision === '2' ? false : null, effectiveEnabled: projectRevision !== '2' },
+        ],
+      }),
+    } });
+    store.setTargets([PROJECT_TARGET]);
+    const view = await mount(store, () => <SkinContext value={{ id: 'md3', layout: { inspector: { parameterControls: 'rack' } } }}>
+      <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />
+    </SkinContext>);
+    const bypass = () => view.querySelector<HTMLInputElement>('[role="switch"][aria-label="旁路 波纹"]')!;
+    expect(view.querySelectorAll('.fx-card.open')).toHaveLength(2);
+    expect(bypass().checked).toBe(true);
+    await click(bypass());
+    expect(bypass().checked).toBe(false);
+    await click(view.querySelector<HTMLElement>('[role="switch"][aria-label="旁路 模糊"]')!);
+    expect(bypass().checked).toBe(false);
+    expect(bypass().disabled).toBe(true);
+    await click(bypass());
+    expect(commands).toEqual([
+      { type: 'presetApplications.patchRecipeOverride', applicationId: 'own', recipeId: 'wave', enabled: true },
+      { type: 'presetApplications.patchRecipeOverride', applicationId: 'own', recipeId: 'blur', enabled: false },
+    ]);
+  });
+
   it('模板快照叠加包默认，长整数保留原文，单配方 Schema 不污染同包其他配方', () => {
     const schema = recipeEffectiveSchema(pkg, '{"size":9007199254740993}');
     expect(schema.parameters.map(p => parameterRaw('{}', p))).toEqual(['9007199254740993', '"原名"']);

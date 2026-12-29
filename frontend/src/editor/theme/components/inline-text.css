@@ -1,0 +1,54 @@
+.inline-text-editor {
+  border: 1px solid var(--line);
+  background: var(--surface-low);
+  border-radius: var(--radius-row);
+}
+.it-handle, .it-text, .it-link button, .it-gap-input {
+  font: inherit;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 0;
+}
+.it-handle {
+  border-radius: var(--radius-field);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--on-surface-variant);
+}
+.it-handle:hover { background-image: var(--hover); }
+.it-row[data-selected=true] .it-handle { color: var(--primary); }
+.it-handle[aria-pressed=true] { background-color: var(--primary-container); color: var(--on-primary-container); }
+.it-handle:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.it-piece, .it-gap { line-height: 1.6; }
+/* 按行高重复底色，长块折行后每行仍有独立的高亮带。 */
+.it-piece {
+  --it-ink: var(--primary);
+  --it-mark: color-mix(in srgb, var(--it-ink) 11%, transparent);
+  --it-edge: transparent;
+  background: repeating-linear-gradient(to bottom,
+    transparent 0 .26em, var(--it-mark) .26em 1.3em,
+    var(--it-edge) 1.3em 1.39em, transparent 1.39em 1.6em);
+}
+.it-link { --it-ink: var(--tertiary); }
+.it-link .ic { color: var(--it-ink); }
+.it-piece:hover { --it-mark: color-mix(in srgb, var(--it-ink) 18%, transparent); }
+.it-piece[data-selected=true], .it-piece:focus-within {
+  --it-mark: color-mix(in srgb, var(--it-ink) 26%, transparent);
+  --it-edge: var(--it-ink);
+}
+.it-piece[data-marked=true] {
+  --it-mark: var(--primary);
+  --it-edge: var(--primary);
+  color: var(--on-primary);
+}
+.it-link[data-marked=true] .ic, .it-piece[data-marked=true] .it-text::placeholder { color: inherit; }
+.it-text, .it-gap-input, .it-link button { outline: none; }
+.it-text::placeholder, .it-gap-input::placeholder, .it-link[data-empty=true]:not([data-marked=true]) { color: var(--on-surface-variant); }
+.it-gap-input { caret-color: var(--primary); }
+.it-gap-input[data-marked=true] { caret-color: transparent; }
+.it-gap-input:hover:not(:focus) {
+  background: linear-gradient(var(--outline), var(--outline)) no-repeat 3px center / 1px 1.1em;
+}
+.it-tools { border-top: 1px solid var(--line); }
+.inline-text-editor .it-remove:is([data-hovered], [data-focus-visible], [data-pressed]) { color: var(--error); }

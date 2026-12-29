@@ -18,6 +18,68 @@ public sealed class SourceMaterialTests
     ])) with { Effects = new([package], []), StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with { UnsungFill = new() { Material = Material(package) } }) };
 
     [Fact]
+    public void 未显示文本块也按节点行片段的稳定来源保留材质依赖()
+    {
+        var package = MixedEffectPackageFixture.Contents(pure: true);
+        var material = Material(package);
+        var project = Source(package) with { StyleOverride = null };
+        var fill = new LyricStyleOverride { UnsungFill = OptionalValue.Set<FillSpecOverride?>(new()
+            { Material = OptionalValue.Set<MaterialSpec?>(material) }) };
+        var stroke = new LyricStyleOverride { UnsungStrokes = [StrokeSpec.Create(RgbaColor.White, 1),
+            new() { WidthPx = 2, Material = material }] };
+        SceneContainerDefinition node = new()
+        {
+            Id = "credit", StyleOverride = fill,
+            TextBlock = new()
+            {
+                Enabled = false,
+                Rows = [new() { Id = "cast", StyleOverride = stroke,
+                    Spans = [new() { Id = "name", Text = "甲", StyleOverride = fill }] }],
+            },
+        };
+        var tree = project.LyricPresentation;
+        project = project with { LyricPresentation = tree with { Nodes = tree.Nodes.Add(node) } };
+        SourceMaterialReference[] expected =
+        [
+            new("lyricPresentation.nodes.credit.styleOverride.unsung.fill", "fill", material),
+            new("lyricPresentation.nodes.credit.textBlock.rows.cast.styleOverride.unsung.strokes.1.material", "stroke", material),
+            new("lyricPresentation.nodes.credit.textBlock.rows.cast.spans.name.styleOverride.unsung.fill", "fill", material),
+        ];
+        Assert.Equal(expected, SourceMaterialCatalog.Collect(project).ToArray());
+        Assert.Equal(expected, SourceMaterialCatalog.CollectForRuntime(project.StyleOverride, project.Lyrics,
+            project.LyricPresentation, project.PresetApplications).ToArray());
+        var localOnly = project with { LyricPresentation = tree with { Nodes = tree.Nodes.Add(node with { StyleOverride = null }) } };
+        Assert.Equal("SourceMaterialPackageMissing", Assert.Throws<EffectPackageException>(() =>
+            SourceMaterialCatalog.RequireResources(localOnly with { Effects = new([], []) })).Code);
+    }
+
+    [Fact]
+    public void 文本块标识中的点和转义文本不会混淆来源()
+    {
+        var project = Source(MixedEffectPackageFixture.Contents(pure: true));
+        var fill = project.StyleOverride;
+        var tree = project.LyricPresentation;
+        SceneContainerDefinition node = new()
+        {
+            Id = "credit",
+            TextBlock = new()
+            {
+                Rows = [
+                    new() { Id = "a", Spans = [new() { Id = "b", Text = "甲", StyleOverride = fill }] },
+                    new() { Id = "a.spans.b", StyleOverride = fill },
+                    new() { Id = "a%2Espans%2Eb", StyleOverride = fill },
+                ],
+            },
+        };
+        SceneContainerDefinition other = new() { Id = "credit.textBlock.rows.a.spans.b", StyleOverride = fill };
+        var source = project with { StyleOverride = null,
+            LyricPresentation = tree with { Nodes = [.. tree.Nodes, node, other] } };
+        var references = SourceMaterialCatalog.Collect(source);
+        Assert.Equal(4, references.Length);
+        Assert.Distinct(references.Select(reference => reference.Path));
+    }
+
+    [Fact]
     public void 静态颜色只编辑真实首色标关闭渐变不恢复隐藏颜色()
     {
         var fill = new FillSpec { Color = new RgbaColor(0, 255, 0), Gradient = Gradient };

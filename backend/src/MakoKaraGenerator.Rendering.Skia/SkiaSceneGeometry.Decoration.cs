@@ -33,6 +33,25 @@ public sealed partial class SkiaSceneGeometry
     /// <summary>排版留白用的装饰外扩：辉光项保持 P3 之前的扩张 + 3σ + 2，已有工程的行距不变（P3 设计 §10.6 第 3 条）。</summary>
     internal static float LayoutDecorationExtent(LyricStyle style) => MaxOverStates(style, static state => StateDecorationExtent(state, layout: true));
 
+    /// <summary>捕获真实像素时保留斜接尖角、整体轮廓上的阴影和辉光。排版用的有限留白不能代替此范围。</summary>
+    internal static double CaptureDecorationExtent(TextAppearance appearance, double reach = 0, bool glowOnly = false)
+    {
+        if (appearance.Glow is { IsEnabled: true } halo) reach = Math.Max(reach, ValidateGlow(halo));
+        if (!glowOnly && appearance.Shadow is { IsEnabled: true } shade)
+            reach = Math.Max(reach, Math.Max(Math.Abs(shade.OffsetXPx), Math.Abs(shade.OffsetYPx)) + 3d * shade.BlurRadiusPx + shade.SpreadPx);
+        if (glowOnly && reach == 0) return 0;
+        if (!appearance.Strokes.IsEnabled) return reach;
+        // 描边按两倍宽度绘制，尖角最远可达 Skia 默认斜接上限乘以该层累计宽度。
+        const double miterLimit = 4;
+        double outline = 0, width = 0;
+        foreach (var layer in appearance.Strokes)
+        {
+            width += layer.WidthPx;
+            outline = Math.Max(outline, width * (layer.Join == StrokeJoin.Miter ? miterLimit : 1));
+        }
+        return outline + reach;
+    }
+
     /// <summary>两态中任一态满足条件；已唱装饰全部跟随时只看一次。</summary>
     /// <param name="style">可含两态装饰的样式。</param>
     /// <param name="predicate">按未唱一侧访问器读取的单态条件。</param>

@@ -2,6 +2,7 @@
 // 字体检查用试样文字加一段自己的文字调用 fonts/inspect，逐段列出实际字体，回退的标黄，缺字的标红。
 
 import { useEffect, useState } from 'react';
+import { Button as AriaButton, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import type { FontInspectResponse, StyleTypography } from '../../protocol';
 import { catalogName, fontCheckText, fontRuns, hasFamily, markText, MAX_FALLBACKS, MAX_FAMILY_LENGTH, searchFamilies } from '../model/fonts';
 import { client, fonts } from '../connection';
@@ -19,19 +20,39 @@ function useFontCatalog() {
   return state;
 }
 
-/**
- * 可以搜索的字体输入：聚焦时在下面列出目录里的字体，输入时筛选；点一项或按 Enter 提交，Esc 撤回。
- * clearOnCommit 时提交后清空（“添加回退字体”）。标签只作可访问名称，框很紧凑（放在外观页签的一行里）。
- */
-export function FontPicker(props: {
+interface FontPickerProps {
   label: string;
   value: string | null;
   onCommit: (family: string | null) => void;
   disabled: boolean;
   placeholder?: string;
+}
+
+/** 受高度限制的工具栏用弹层容纳搜索和候选列表。点到外面关闭时丢弃搜索词。 */
+export function FontPickerButton(props: FontPickerProps) {
+  const name = props.value ?? props.placeholder ?? '默认字体';
+  return <DialogTrigger>
+    <AriaButton className="field select" isDisabled={props.disabled} aria-label={props.label + '，' + name}>
+      <span className="select-value" title={name}>{name}</span>
+      <Icon name="arrow_drop_down" className="arrow" />
+    </AriaButton>
+    <Popover className="popover font-popover" placement="top start" offset={4}>
+      <Dialog aria-label={props.label}>
+        {({ close }) => <FontPicker {...props} onFinish={close} />}
+      </Dialog>
+    </Popover>
+  </DialogTrigger>;
+}
+
+/**
+ * 可以搜索的字体输入：聚焦时在下面列出目录里的字体，输入时筛选；点一项或按 Enter 提交，Esc 撤回。
+ * clearOnCommit 时提交后清空（“添加回退字体”）。标签只作可访问名称，框很紧凑（放在外观页签的一行里）。
+ */
+export function FontPicker(props: FontPickerProps & {
   helper?: string;
   clearOnCommit?: boolean;
   className?: string;
+  onFinish?: () => void;
 }) {
   const catalog = useFontCatalog();
   const shown = props.value ?? '';
@@ -50,6 +71,7 @@ export function FontPicker(props: {
     }
     setText(name);
     if ((name || null) !== props.value) props.onCommit(name || null);
+    props.onFinish?.();
   };
   // 显示的是当前值时列出整个目录，改了文字再按文字筛选。
   const { items, total } = searchFamilies(catalog.families, text === shown ? '' : text);
@@ -58,9 +80,12 @@ export function FontPicker(props: {
   return (
     <div
       className={cls('font-picker', props.className)}
-      onFocus={() => setOpen(true)}
+      onFocus={event => {
+        setOpen(true);
+        if (props.onFinish && event.target instanceof HTMLInputElement) event.target.select();
+      }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) commit(text);
+        if (!props.onFinish && !event.currentTarget.contains(event.relatedTarget as Node | null)) commit(text);
       }}
     >
       <TextField
@@ -68,6 +93,7 @@ export function FontPicker(props: {
         labelPlacement="none"
         size="sm"
         value={text}
+        autoFocus={!!props.onFinish}
         onChange={(v) => {
           setText(v);
           setOpen(true);
@@ -76,6 +102,7 @@ export function FontPicker(props: {
         onEscape={() => {
           setText(shown);
           setOpen(false);
+          props.onFinish?.();
         }}
         placeholder={props.placeholder ?? ''}
         {...(props.helper ? { helper: props.helper } : {})}

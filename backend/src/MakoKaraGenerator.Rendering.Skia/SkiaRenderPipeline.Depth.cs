@@ -22,7 +22,7 @@ public sealed partial class SkiaRenderPipeline
             var id = new BindingId(item.Line?.BindingId ?? item.Mark!.Geometry.BindingId!);
             return (prepared.CameraDomains.GetValueOrDefault(id), lines.GetValueOrDefault(id));
         }).ToArray();
-        return [.. StablePlaneOrder(keys).Select(i => items[i])];
+        return [.. StablePlaneOrder(keys).Select(index => items[index])];
     }
 
     // 每个相机域只回填自己在原计划中占据的位置。相等深度由稳定排序保留原顺序。

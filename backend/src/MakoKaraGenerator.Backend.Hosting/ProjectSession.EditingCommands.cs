@@ -91,6 +91,8 @@ public sealed partial class ProjectSession
         SetOrchestrationLayoutSettingsCommandDto => command.Type == "orchestration.setLayoutSettings",
         SetOrchestrationSlotAnimationCommandDto => command.Type == "orchestration.setSlotAnimation",
         SetOrchestrationProgramAnimationPolicyCommandDto => command.Type == "orchestration.setProgramAnimationPolicy",
+        SetStackCommandDto => command.Type == "orchestration.setStack",
+        SetTextBlocksCommandDto => command.Type == "orchestration.setTextBlocks",
         SetOrchestrationParagraphsCommandDto => command.Type == "orchestration.setParagraphs",
         SetOrchestrationNodeCommandDto => command.Type == "orchestration.setNode",
         CreateOrchestrationNodeCommandDto => command.Type == "orchestration.createNode",
@@ -240,6 +242,7 @@ public sealed partial class ProjectSession
         return command switch
         {
             SetOrchestrationLayoutKindCommandDto => CanonicalLayoutAndLineAnimationCommand(command),
+            SetTextBlocksCommandDto or SetStackCommandDto => CloneTextBlockCommand(command),
             SetOrchestrationNodeGeometryCommandDto or SetOrchestrationLayoutSettingsCommandDto
                 or SetOrchestrationSlotAnimationCommandDto or SetOrchestrationProgramAnimationPolicyCommandDto
                 or SetOrchestrationParagraphsCommandDto => CanonicalOrchestrationPropertiesCommand(command),

@@ -14,6 +14,9 @@ import { RENDER_BACKEND_LABEL, type RenderBackendChoice } from '../model/render-
 import { toMicros } from '../model/time';
 import { renderBackendErrorText } from './render-device';
 
+/** 播放时静帧请求间隔，也是桌面连续预览按音频主时钟校正的周期。 */
+export const PLAYBACK_INTERVAL_MS = 500;
+
 export interface PreviewViewState {
   status: 'idle' | 'rendering' | 'ready' | 'error';
   /** 当前显示的帧（object URL），以及它对应的时刻与修订。 */

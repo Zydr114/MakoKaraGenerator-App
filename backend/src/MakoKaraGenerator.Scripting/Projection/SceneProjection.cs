@@ -38,7 +38,24 @@ public static class SceneProjection
             new(node.ReferenceRect.WidthRatio, node.ReferenceRect.HeightRatio),
             node.SourceBinding.BranchId is { } branch ? new(branch) : null, node.SourceBinding.LineId is { } line ? new(line) : null,
             node.SourceBinding.RubyId is { } ruby ? new(ruby) : null, node.Order))],
-            [.. tree.Programs.Select(static program => new SourceProgram(new(program.Id), new(program.BranchId), new(program.RootContainerId), new(program.DefaultContainerId)))],
+            [.. Programs(tree, TextPresentationCatalog.For(snapshot))],
             [.. clips], [.. cues]);
+    }
+
+    private static IEnumerable<SourceProgram> Programs(LyricPresentationDefinition tree, TextPresentationCatalog catalog)
+    {
+        foreach (var program in tree.Programs)
+            yield return new(new(program.Id), new(program.BranchId), new(program.RootContainerId), new(program.DefaultContainerId));
+
+        // SDK v2 按分支索引节目，节点本地的文字采用自身的容器。工程内的编号可能是任意合法 ID。
+        var ids = tree.Programs.Select(static program => program.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var branch in catalog.Branches)
+        {
+            if (branch.OwnerNodeId is not { } ownerId) continue;
+            string id = branch.Id;
+            while (!ids.Add(id)) id += "#";
+            var node = new NodeId(ownerId);
+            yield return new(new(id), new(branch.Id), node, node);
+        }
     }
 }

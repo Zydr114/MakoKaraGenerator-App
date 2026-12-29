@@ -1,0 +1,151 @@
+/* 工业音频工作台（Braun × Teenage Engineering）：哑光铝/阳极黑机身、实体键帽倒角、推子滑块与 LED 指示条。 */
+.skin-sample[data-preview='synth'],
+:root[data-skin='synth'] {
+  color-scheme: light;
+  --gap: 6px;
+  --control: 28px;
+  --control-sm: 24px;
+  --control-lg: 34px;
+  --button-padding: 11px;
+  --button-padding-sm: 9px;
+  --button-padding-lg: 16px;
+  --button-padding-text: 8px;
+  --button-padding-text-sm: 6px;
+  --target-min: 24px;
+
+  --radius-button: 4px;
+  --radius-tab: 3px;
+  --radius-chip: 3px;
+  --radius-status: 4px;
+  --radius-segment: 4px;
+  --radius-tree: 3px;
+  --radius-track: 2px;
+  --radius-panel: 4px;
+  --radius-panel-inset: 3px;
+  --radius-row: 3px;
+  --radius-field: 3px;
+  --radius-tag: 3px;
+  --radius-dialog: 6px;
+  --radius-dialog-inner: 4px;
+  --radius-popover: 4px;
+  --radius-tile: 4px;
+  --radius-switch: 3px;
+  --radius-compact: 3px;
+  --radius-chip-sm: 2px;
+  --radius-check: 2px;
+  --radius-key: 3px;
+  --radius-swatch: 3px;
+  --radius-mark: 1px;
+  --radius-bar: 1px;
+  --radius-line: 1px;
+
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs: 12.5px;
+  --fs-lg: 13.5px;
+  --fs-title: 15px;
+  --fs-dialog: 16px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --lh-tight: 1.25;
+  --lh-normal: 1.4;
+  --lh-relaxed: 1.5;
+  --font: 'Inter', 'Helvetica Neue', 'Roboto Flex', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --font-ja: 'Inter', 'Helvetica Neue', 'Roboto Flex', 'Noto Sans JP Variable', 'Noto Sans SC Variable', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
+  --font-mono: 'Maple Mono', 'JetBrains Mono', 'SF Mono', 'Noto Sans SC Variable', 'Noto Sans JP Variable', ui-monospace, monospace;
+
+  --sel: var(--secondary-container);
+  --on-sel: var(--on-secondary-container);
+  --accent: var(--primary);
+  --on-accent: var(--on-primary);
+  --stage-ink: var(--on-surface);
+  --wipe-on: var(--tertiary);
+  --wipe-off: var(--on-surface);
+
+  --hover: linear-gradient(color-mix(in srgb, currentColor 7%, transparent) 0 0);
+  --press: linear-gradient(color-mix(in srgb, currentColor 13%, transparent) 0 0);
+  --focus-ring: 0 0 0 1px var(--panel), 0 0 0 3px var(--accent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent);
+  --disabled-opacity: 0.42;
+  --dur-fast: 60ms;
+  --dur-base: 95ms;
+  --dur-slow: 140ms;
+  --dur-pop-exit: 70ms;
+  --dur-tooltip: 70ms;
+  --dur-overlay: 110ms;
+  --dur-dialog: 140ms;
+  --dur-sheet: 170ms;
+  --dur-stage-pulse: 0.65s;
+  --dur-status-pulse: 1.2s;
+  --dur-spinner: 0.9s;
+  --dur-progress: 1.25s;
+  --dur-progress-reduced: 3s;
+  --ease-enter: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* 硬件表面与键帽材质令牌 */
+  --synth-key: #f7f4eb;
+  --synth-key-top: rgb(255 255 255 / 80%);
+  --synth-key-border: rgb(55 45 31 / 42%);
+  --synth-key-step: rgb(52 40 25 / 35%);
+  --synth-well: rgb(24 24 22 / 7%);
+  --synth-well-inset: rgb(24 24 22 / 14%);
+  --synth-panel-top: rgb(255 255 255 / 65%);
+  --synth-panel-border: rgb(46 36 24 / 28%);
+  --synth-dot: rgb(24 24 22 / 9%);
+  --synth-fader: #fbfaf6;
+  --synth-fader-mark: #262622;
+  --synth-led-ring: color-mix(in srgb, var(--accent) 26%, transparent);
+  --synth-face: linear-gradient(154deg, #fff6, transparent 52%, #5d482009);
+  --synth-bevel: linear-gradient(#fff5, transparent 46%, #674d241e);
+  --synth-deck: #e6e2d9;
+  --synth-key-shadow: inset 0 1px var(--synth-key-top), inset 0 -1px #0001,
+    0 1px 0 var(--synth-key-step), 0 2px 3px #0002;
+  --synth-depressed: inset 0 1px 3px #0004, 0 1px var(--synth-panel-top);
+  --synth-knob: #ebe6d9;
+  --synth-lamp: #008347;
+
+  --scrim: rgb(20 20 18 / 32%);
+  --shadow: 0 0 0 1px var(--synth-panel-border), 0 2px 0 rgb(0 0 0 / 6%), 0 14px 36px rgb(0 0 0 / 20%);
+  --shadow-menu: 0 0 0 1px var(--synth-panel-border), 0 2px 0 rgb(0 0 0 / 8%), 0 8px 22px rgb(0 0 0 / 16%);
+  --shadow-thumb: 0 0 0 1px var(--synth-key-border), 0 2px 0 var(--synth-key-step), 0 2px 4px rgb(0 0 0 / 16%);
+  --shadow-badge: 0 2px 6px rgb(0 0 0 / 20%);
+  --shadow-sticky-soft: 3px 0 6px rgb(0 0 0 / 8%);
+  --shadow-sticky-strong: 5px 0 8px -4px rgb(0 0 0 / 28%);
+}
+
+:root[data-skin='synth'][data-mode='dark'] {
+  color-scheme: dark;
+  --synth-key: #353536;
+  --synth-key-top: rgb(255 255 255 / 16%);
+  --synth-key-border: rgb(0 0 0 / 68%);
+  --synth-key-step: rgb(0 0 0 / 62%);
+  --synth-well: rgb(0 0 0 / 34%);
+  --synth-well-inset: rgb(0 0 0 / 56%);
+  --synth-panel-top: rgb(255 255 255 / 6%);
+  --synth-panel-border: rgb(255 255 255 / 11%);
+  --synth-dot: rgb(255 255 255 / 7%);
+  --synth-fader: #d9d5ca;
+  --synth-fader-mark: #292927;
+  --synth-face: linear-gradient(154deg, #fff1, transparent 56%, #0002);
+  --synth-bevel: linear-gradient(#fff1, transparent 55%, #0003);
+  --synth-deck: #1e1f21;
+  --synth-knob: #d4d2cb;
+  --synth-lamp: #77f39f;
+  --synth-led-ring: color-mix(in srgb, var(--accent) 34%, transparent);
+
+  --scrim: rgb(0 0 0 / 54%);
+  --shadow: 0 0 0 1px var(--synth-panel-border), 0 2px 0 rgb(0 0 0 / 45%), 0 18px 48px rgb(0 0 0 / 58%);
+  --shadow-menu: 0 0 0 1px var(--synth-panel-border), 0 2px 0 rgb(0 0 0 / 42%), 0 10px 28px rgb(0 0 0 / 48%);
+  --shadow-thumb: 0 0 0 1px var(--synth-key-border), 0 2px 0 var(--synth-key-step), 0 2px 6px rgb(0 0 0 / 48%);
+  --shadow-badge: 0 2px 8px rgb(0 0 0 / 54%);
+  --shadow-sticky-soft: 3px 0 8px rgb(0 0 0 / 28%);
+  --shadow-sticky-strong: 5px 0 10px -4px rgb(0 0 0 / 64%);
+}
+
+@media (prefers-contrast: more) {
+  :root[data-skin='synth'] {
+    --synth-dot: transparent;
+    --synth-led-ring: transparent;
+  }
+}

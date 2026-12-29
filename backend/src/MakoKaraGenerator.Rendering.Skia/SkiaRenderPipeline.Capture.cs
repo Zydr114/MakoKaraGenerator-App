@@ -9,19 +9,40 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    internal sealed record SceneDrawItem(string NodeId, SceneLineSample? Line, SceneTextMarkSample? Mark);
+    // 每个绘制对象对应一次实际装载，组由它的可见装载合成。
+    internal sealed class SceneDrawItem
+    {
+        internal SceneElementFrame Node { get; }
+        internal string NodeId => Node.Id;
+        internal SceneMatrix WorldMatrix => Line?.Geometry?.WorldMatrix ?? Mark?.Geometry.WorldMatrix ?? Node.WorldMatrix;
+        internal SceneLineSample? Line { get; }
+        internal SceneTextMarkSample? Mark { get; }
+        internal SceneDrawItem(SceneElementFrame node, SceneLineSample line) => (Node, Line) = (node, line);
+        internal SceneDrawItem(SceneElementFrame node, SceneTextMarkSample mark) => (Node, Mark) = (node, mark);
+
+        internal Fx.ImageEffectTarget Target => Line is { } line
+            ? new Fx.ImageEffectTarget.Line(new(new(line.Content.Id), new(line.BindingId!)))
+            : new Fx.ImageEffectTarget.Mark(new(new(Mark!.NodeId), new(Mark.CueId), new(Mark.Geometry.BindingId!)));
+    }
     // Each part capture selects from the same immutable scene tree.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SceneFrame, CaptureSceneIndex> CaptureIndices = new();
-    private sealed class CaptureSceneIndex(SceneFrame frame, PreparedRenderFrame? prepared = null)
+    private sealed class CaptureSceneIndex
     {
-        internal readonly SceneDrawItem[] Items = OrderScenePlanes(DrawItems(frame).ToArray(), prepared);
-        internal readonly Dictionary<string, SceneElementFrame> Nodes = frame.Elements.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        internal readonly SceneDrawItem[] Items;
+        internal readonly Dictionary<string, SceneElementFrame> Nodes;
+        internal CaptureSceneIndex(SceneFrame frame, PreparedRenderFrame? prepared = null)
+        {
+            Nodes = frame.Elements.ToDictionary(item => item.Id, StringComparer.Ordinal);
+            Items = OrderScenePlanes([.. frame.Lines.Select(line => new SceneDrawItem(Nodes[line.ElementId], line))], prepared);
+        }
     }
 
-    private static IEnumerable<SceneDrawItem> DrawItems(SceneFrame frame)
+    private void DrawSceneTextObject(SKCanvas canvas, RenderRequest request, SceneDrawItem item, CapturePaint? paint,
+        ImageSurfaceBudgetFrame resources)
     {
-        foreach (var line in frame.Lines) yield return new(line.ElementId, line, null);
+        if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint, resources);
     }
+
     /// <summary>使用生产固定字形／最终变换捕获真实目标；源数据只读，返回图像由调用方释放。</summary>
     /// <remarks>框为显式 Canvas 逻辑框；Coverage 不包含外观或入场 alpha。产物和显式 SaveLayer 接入固定会话／可共享帧账。</remarks>
     public SkiaGraphSurface CaptureSceneTarget(RenderRequest request, SceneCaptureTarget target, SceneCaptureRecipe recipe,
@@ -61,7 +82,7 @@ public sealed partial class SkiaRenderPipeline
             }
         }
         foreach (var item in selected)
-            _ = CaptureMatrix(item.Line?.Geometry?.WorldMatrix ?? item.Mark!.Geometry.WorldMatrix!.Value);
+            _ = CaptureMatrix(item.WorldMatrix);
         return RasterSceneSurface(request, bounds, budget,
             source == GraphInputSource.TargetColor ? ShaderSurfaceKind.Color : ShaderSurfaceKind.Coverage,
             surfaceBudget, "CaptureSceneTarget", (canvas, resources, pixelBytes) =>
@@ -70,7 +91,7 @@ public sealed partial class SkiaRenderPipeline
                 foreach (var item in selected)
                 {
                     request.CancellationToken.ThrowIfCancellationRequested();
-                    if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
+                    DrawSceneTextObject(canvas, request, item, paint, resources);
                 }
             });
     }
@@ -94,7 +115,7 @@ public sealed partial class SkiaRenderPipeline
         }
         if (target is SceneCaptureTarget.Line { Target: { } line } && line.LineId.IsValid && line.BindingId.IsValid)
         {
-            var item = items.SingleOrDefault(item => item.Line?.Frame.Line?.Id == line.LineId.Value && item.Line.BindingId == line.BindingId.Value)
+            var item = items.SingleOrDefault(item => item.Line?.Content.Id == line.LineId.Value && item.Line.BindingId == line.BindingId.Value)
                 ?? throw Missing();
             if (!recipe.IncludeDescendantGroups) return [item];
             return [.. items.Where(candidate => candidate == item || recipe.IncludeDescendantGroups && Inside(candidate.NodeId, item.NodeId))];
@@ -120,7 +141,7 @@ public sealed partial class SkiaRenderPipeline
         if (target is SceneCaptureTarget.Group { Target: { } group } && group.NodeId.IsValid
             && frame.Elements.Any(item => item.Id == group.NodeId.Value && item.Kind == SceneElementKind.Group))
             return [.. items.Where(item => recipe.IncludeDescendantGroups ? Inside(item.NodeId, group.NodeId.Value)
-                : nodes.TryGetValue(item.NodeId, out var node) && node.ParentId is { } parent
+                : item.Node.ParentId is { } parent
                     && (parent == group.NodeId.Value || nodes.GetValueOrDefault(parent)?.SourceNodeId == group.NodeId.Value))];
         throw Missing();
         static PreparedFrameException Missing() => new("CaptureTargetUnavailable", "捕获目标不是本帧真实装载；不从旧 Binding／Cue 或任意 ID 猜测。");

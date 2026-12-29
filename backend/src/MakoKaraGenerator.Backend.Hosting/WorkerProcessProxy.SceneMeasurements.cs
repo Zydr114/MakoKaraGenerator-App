@@ -58,7 +58,7 @@ public sealed partial class WorkerProcessProxy
             || !BackendFallbackDiagnosticsContract.IsValid(data.FallbackDiagnostics))
             throw new WorkerProtocolException("测量回执不属于当前固定输入。");
         var renderSnapshot = input.Request.Mode == "layout" ? MakoKaraGenerator.Rendering.LayoutReferenceScene.CreateSnapshot(snapshot) : snapshot;
-        var definitions = MakoKaraGenerator.Rendering.SceneDefinitionBuilder.Build(renderSnapshot).Elements.ToDictionary(element => element.Id, StringComparer.Ordinal);
+        var definitions = SceneDefinitionBuilder.BuildEditable(renderSnapshot).Elements.ToDictionary(element => element.Id, StringComparer.Ordinal);
         var originalLines = snapshot.Lyrics.AllLines.Select(line => line.Id).ToHashSet(StringComparer.Ordinal);
         var representativeLines = renderSnapshot.Lyrics.AllLines.Where(line => !originalLines.Contains(line.Id)).Select(line => line.Id).ToHashSet(StringComparer.Ordinal);
         var projected = renderSnapshot.LyricPresentation.WithDefaultPrograms(renderSnapshot.Lyrics);

@@ -29,7 +29,7 @@ public static class LayoutReferenceScene
         var tree = source.LyricPresentation.WithDefaultPrograms(source.Lyrics);
         var additions = source.Lyrics.Branches.ToDictionary(branch => branch.Id, _ => new List<LyricLine>(), StringComparer.Ordinal);
         int count = 0;
-        foreach (var node in tree.Nodes.Where(node => node.Layout is not null))
+        foreach (var node in tree.Nodes.Where(node => node.Layout is { Kind: LyricContainerLayoutKind.Auto or LyricContainerLayoutKind.SlotSequence }))
         {
             var branch = Branch(source, tree, node.Id);
             foreach (string parent in node.Layout!.Kind == LyricContainerLayoutKind.SlotSequence ? node.Layout.SlotIds : [node.Id])
@@ -70,7 +70,7 @@ public static class LayoutReferenceScene
     {
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
         List<SceneLineSample> samples = [];
-        foreach (var node in tree.Nodes.Where(node => node.Layout is not null))
+        foreach (var node in tree.Nodes.Where(node => node.Layout is { Kind: LyricContainerLayoutKind.Auto or LyricContainerLayoutKind.SlotSequence }))
         {
             var branch = Branch(snapshot, tree, node.Id);
             var presentation = tree.ResolveDisplay(branch.Id, node.Id);
@@ -84,6 +84,8 @@ public static class LayoutReferenceScene
                     Placement = parent == node.Id ? presentation.DefaultPlacement : SceneDefinitionBuilder.SlotTextPlacement(tree.FindNode(parent)!.Placement) });
             }
         }
+        // 布局参考展示所有字幕。需要按文字寻址的材质与效果沿用正式排版，不能退回整块绘制。
+        foreach (var row in TextPresentationCatalog.For(snapshot).Rows) samples.Add(row.Sample(0));
         return SceneDefinitionBuilder.BindFrame(new() { Definition = SceneDefinitionBuilder.Build(snapshot), Lines = [.. samples] }, snapshot.Composition);
     }
 

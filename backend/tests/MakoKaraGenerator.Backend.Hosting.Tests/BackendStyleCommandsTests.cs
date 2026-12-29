@@ -69,7 +69,11 @@ public sealed class BackendStyleCommandsTests
         {
             var changed = Accepted(await f.Command(index.ToString(CultureInfo.InvariantCulture), Patch(targets[index], new StyleOpacityChangeDto(.8f - index * .1f))));
             Assert.True(changed.Changed); Assert.Equal(1, changed.StyleResult!.ChangedTargetCount); Assert.Equal("styles.patch", changed.UndoName);
-            Assert.Equal(["styles", "renderInputs"], changed.ChangeSet.Areas); Assert.True(changed.ChangeSet.RequiresFullRefresh);
+            // 工程默认值也决定首个字幕的预设预览。歌词分支、行与字的覆写不影响独立字幕。
+            string[] areas = targets[index] is ProjectStyleTargetDto
+                ? ["styles", "orchestration", "renderInputs"] : ["styles", "renderInputs"];
+            Assert.Equal(areas, changed.ChangeSet.Areas);
+            Assert.True(changed.ChangeSet.RequiresFullRefresh);
             var read = await f.Read(targets[index], (index + 1).ToString(CultureInfo.InvariantCulture));
             Assert.Equal(.8f - index * .1f, Assert.IsType<StyleOpacityChangeDto>(Assert.Single(read.Local)).Value);
             Assert.Equal(.8f - index * .1f, read.StaticHierarchy.Opacity); Assert.Equal("staticHierarchy", read.Resolution);

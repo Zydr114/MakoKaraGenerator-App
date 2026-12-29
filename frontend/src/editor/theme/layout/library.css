@@ -678,6 +678,9 @@
   overflow: auto;
   padding: 4px;
 }
+.popover.font-popover { width: 280px; padding: 8px; }
+.font-popover .font-options { position: static; margin-top: 4px; }
+.font-popover .font-option { height: auto; min-height: 30px; overflow-wrap: anywhere; }
 .font-option {
   height: 30px;
   display: flex;
@@ -915,87 +918,6 @@
 }
 .material-off .note {
   flex: 1;
-}
-
-/* 参数：标签｜滑块｜数值｜恢复默认；没有滑块的控件占中间两格 */
-.param-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.prm {
-  display: grid;
-  grid-template-columns: var(--param-label-width, 64px) minmax(0, 1fr) 84px 28px;
-  gap: 2px 8px;
-  align-items: center;
-  min-height: 32px;
-}
-.prm.top {
-  align-items: start;
-}
-.prm.top > .prm-lbl {
-  padding-top: 6px;
-}
-.prm-lbl {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* 输入框拆开排进行网格：框在数值格，错误提示另起一行 */
-.prm > .tf {
-  display: contents;
-}
-.prm > .tf > .field {
-  grid-column: 3;
-  min-width: 0;
-}
-.prm > .tf.wide > .field,
-.prm > .wide {
-  grid-column: 2 / 4;
-  min-width: 0;
-}
-.prm > .tf > .help,
-.prm > .param-problem {
-  grid-column: 2 / -1;
-}
-.prm > .slider-field {
-  grid-column: 2;
-}
-.prm > .switch.wide {
-  justify-self: start;
-}
-.prm > .param-reset {
-  grid-column: 4;
-  grid-row: 1;
-}
-
-/* 曲线：类型与缓动、铺满宽度的图、数值 */
-.curve-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.curve {
-  overflow: hidden;
-}
-.curve-graph {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 300 / 132;
-  touch-action: none;
-  user-select: none;
-}
-.curve-handle {
-  cursor: grab;
-}
-.curve-numbers {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.curve-raw {
-  overflow-wrap: anywhere;
 }
 
 /* 效果包：一个包一张卡片；导入后的检查结果 */

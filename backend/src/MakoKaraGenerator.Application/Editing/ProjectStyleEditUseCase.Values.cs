@@ -7,6 +7,32 @@ namespace MakoKaraGenerator.Application.Editing;
 
 public static partial class ProjectStyleEditUseCase
 {
+    /// <summary>一次文本块编辑共用包定义缓存，逐层重建稀疏手动值并执行与样式面板相同的值校验。</summary>
+    public sealed class TextBlockStyleReader(Project source)
+    {
+        private readonly Dictionary<(string PackageId, string Revision), EffectPackageDefinition> _definitions = [];
+
+        /// <summary>完整树和初始模板确定后，检查变更涉及的表达式是否可在实际字幕上下文中求值。</summary>
+        public ProjectStyleEditError? ValidateContext(Project candidate, IReadOnlyCollection<string> nodeIds) =>
+            StyleExpressionContextValidator.ValidateTextBlocks(source, candidate, nodeIds);
+
+        /// <summary>从完整单层编辑值重建节点、行或片段的手动覆写。</summary>
+        public LyricStyleOverride? Read(IEnumerable<StyleEditChange> changes)
+        {
+            var overlay = LyricStyleOverride.Empty;
+            // 原始覆写可能同时存储颜色与表达式，先写静态回退色，防止它清除后写的表达式。
+            foreach (var change in changes.OrderBy(change => change is StyleEditChange.EffectColorExpression))
+            {
+                if (!TextBlockStyleSupport.IsSupported(change.Property))
+                    throw new ArgumentException("文本块不支持此属性。", nameof(changes));
+                if (ValidateChange(source, change, _definitions) is { } error)
+                    throw new ArgumentException(error.Detail ?? "文本块样式值无效。", nameof(changes));
+                overlay = SetValue(overlay, change);
+            }
+            return overlay.IsEmpty ? null : overlay.Normalize();
+        }
+    }
+
     private static ProjectStyleEditError? ValidateChange(Project project, StyleEditChange change,
         Dictionary<(string PackageId, string Revision), EffectPackageDefinition> definitions)
     {

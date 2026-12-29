@@ -42,11 +42,10 @@ public static partial class ProjectValidator
                     throw new EffectPackageException("EffectPackageInvalid", path, "实例没有完整、语义有效的固定包修订。");
                 var export = definition.GetExport(instance.ExportId);
                 var allowed = export switch { EffectControllerDefinition controller => controller.BindingKinds, EffectGraphDefinition graph => graph.BindingKinds, _ => [] };
-                if (!allowed.Contains(ProjectEffectsJson.KindName(binding.Kind), StringComparer.Ordinal))
+                bool block = binding.Kind == ProjectEffectBindingKind.Node && project.LyricPresentation.FindNode(binding.Id!)?.TextBlock is not null;
+                if (block ? TextBlockStyleSupport.EffectBindingKind(export) is null
+                    : !allowed.Contains(ProjectEffectsJson.KindName(binding.Kind), StringComparer.Ordinal))
                     throw new EffectPackageException("EffectBindingUnsupported", path + ".binding", "导出不允许该绑定类型。");
-                if (binding.Kind == ProjectEffectBindingKind.Node && project.LyricPresentation.FindNode(binding.Id!)?.TextBlock is not null
-                    && !TextBlockStyleSupport.SupportsOutput(export))
-                    throw new EffectPackageException("EffectBindingUnsupported", path + ".binding", "文本块需要组输出或图元输出。");
                 _ = definition.ResolveParameters(instance.ExportId, instance.Parameters.Encode());
                 if (instance.OverlayLayer != EffectOverlayLayer.Package && !export.Outputs.Any(output => output.Kind == "Overlay"))
                     throw new EffectPackageException("EffectOverlayLayerUnsupported", path, "图元层覆盖要求实际Overlay输出。");

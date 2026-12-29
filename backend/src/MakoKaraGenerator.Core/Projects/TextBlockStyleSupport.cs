@@ -17,8 +17,43 @@ public static class TextBlockStyleSupport
     internal static LyricStyleOverride Project(LyricStyleOverride style)
         => new() { Typography = style.Typography, Unsung = style.Unsung, Opacity = style.Opacity };
 
-    internal static bool SupportsOutput(EffectExportDefinition export)
-        => export.Outputs.Any(output => output.Target == "group" || output.Kind == "Overlay");
+    /// <summary>只选择导出实际支持的字幕内范围。工程保存节点身份，运行时才解析展示行或文字单元。</summary>
+    public static ProjectEffectBindingKind? EffectBindingKind(EffectExportDefinition export)
+    {
+        var kinds = Bindings(export);
+        bool node = kinds.Contains("node");
+        if (export.Outputs.Any(output => output.Target == "group"))
+            return node ? ProjectEffectBindingKind.Node : null;
+        if (!WritesText(export))
+        {
+            if (!export.Outputs.Any(output => output.Kind == "Overlay")) return null;
+            if (node) return ProjectEffectBindingKind.Node;
+        }
+        if (kinds.Contains("lines")) return ProjectEffectBindingKind.Lines;
+        if (kinds.Contains("tokens") && !export.Outputs.Any(output => output.Target == "line"))
+            return ProjectEffectBindingKind.Tokens;
+        return node ? ProjectEffectBindingKind.Node : null;
+    }
+
+    /// <summary>文字写入和读取展示行的图元需要真实排版。单纯组输出继续走组绘制路径。</summary>
+    public static bool RequiresTextLines(EffectExportDefinition export)
+        => EffectBindingKind(export) switch
+        {
+            ProjectEffectBindingKind.Lines or ProjectEffectBindingKind.Tokens => true,
+            ProjectEffectBindingKind.Node => WritesText(export)
+                || export.Outputs.All(output => output.Kind == "Overlay") && Bindings(export).Contains("lines"),
+            _ => false,
+        };
+
+    private static bool WritesText(EffectExportDefinition export)
+        => export.Outputs.Any(output => output.Target is "line" or "tokenFamily" or "baseToken" or "cluster");
+
+    private static ImmutableArray<string> Bindings(EffectExportDefinition export) => export switch
+    {
+        EffectControllerDefinition controller => controller.BindingKinds,
+        EffectGraphDefinition graph => graph.BindingKinds,
+        _ => [],
+    };
 }
 
 /// <summary>独立字幕的初始外观。工程应用固定创建时的画布字号。</summary>

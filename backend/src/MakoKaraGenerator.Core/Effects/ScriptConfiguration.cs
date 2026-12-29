@@ -55,7 +55,7 @@ public sealed record ScriptConfiguration
         var definition = EffectPackageDefinition.Read(package);
         var export = definition.GetExport(exportId);
         _ = definition.ResolveParameters(exportId, parameters.Encode());
-        SupportsTextBlock = TextBlockStyleSupport.SupportsOutput(export);
+        SupportsTextBlock = TextBlockStyleSupport.EffectBindingKind(export) is not null;
         Kind = export is EffectMaterialDefinition ? ScriptConfigurationKind.Material : ScriptConfigurationKind.Effect;
         BindingKinds = export switch
         {
@@ -131,10 +131,17 @@ public sealed record ScriptConfiguration
 
     /// <summary>固定配置投影为真实实例；工程级绑定保持一个实例。</summary>
     public ProjectEffectInstance CreateInstance(string instanceId, ProjectEffectBinding binding, ulong applicationSeed,
-        IReadOnlyDictionary<string, string>? branchInputs = null)
+        IReadOnlyDictionary<string, string>? branchInputs = null, LyricPresentationDefinition? presentation = null)
+        => CreateInstanceCore(instanceId, binding, applicationSeed, branchInputs,
+            binding.Kind == ProjectEffectBindingKind.Node && presentation?.FindNode(binding.Id!)?.TextBlock is not null);
+
+    internal ProjectEffectInstance CreateInstanceCore(string instanceId, ProjectEffectBinding binding, ulong applicationSeed,
+        IReadOnlyDictionary<string, string>? branchInputs, bool textBlock)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(instanceId); ArgumentNullException.ThrowIfNull(binding);
-        if (Kind != ScriptConfigurationKind.Effect || !BindingKinds.Contains(ProjectEffectsJson.KindName(binding.Kind), StringComparer.Ordinal)
+        bool supported = textBlock ? binding.Kind == ProjectEffectBindingKind.Node && SupportsTextBlock
+            : BindingKinds.Contains(ProjectEffectsJson.KindName(binding.Kind), StringComparer.Ordinal);
+        if (Kind != ScriptConfigurationKind.Effect || !supported
             || Target == ScriptRelativeTarget.Line && binding.Kind is not (ProjectEffectBindingKind.Lines or ProjectEffectBindingKind.Project or ProjectEffectBindingKind.Branch or ProjectEffectBindingKind.Node)
             || Target == ScriptRelativeTarget.TokenFamily && binding.Kind is not (ProjectEffectBindingKind.Tokens or ProjectEffectBindingKind.Project or ProjectEffectBindingKind.Branch or ProjectEffectBindingKind.Node))
             throw new ArgumentException("配置与应用绑定不匹配。", nameof(binding));

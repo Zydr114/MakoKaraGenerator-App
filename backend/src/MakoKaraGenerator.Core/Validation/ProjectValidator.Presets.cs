@@ -23,7 +23,7 @@ public static partial class ProjectValidator
                 foreach (var package in item.Snapshot.Packages) _ = project.Effects.GetPackage(package.PackageId, package.Revision);
                 if (!targetExists) continue;
                 // 载入或恢复场景节点时，既有快照也应满足新目标的输出能力。
-                if (item.Target.Kind == ProjectEffectBindingKind.Node && project.LyricPresentation.FindNode(item.Target.Id!)?.TextBlock is not null
+                if (item.Target.Kind == ProjectEffectBindingKind.Node
                     && !PresetApplicationTargets.CanApply(project, item.Snapshot, item.Target, out string reason))
                     throw new ArgumentException(reason);
                 if (item.BranchInputs.Values.Any(id => !project.Lyrics.Branches.Any(branch => branch.Id == id))) throw new ArgumentException("预设的订阅输入分支已失效。");

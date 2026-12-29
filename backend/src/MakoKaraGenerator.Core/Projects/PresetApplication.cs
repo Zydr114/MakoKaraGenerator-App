@@ -54,7 +54,7 @@ public sealed record PresetApplication
         ArgumentException.ThrowIfNullOrWhiteSpace(id); ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(snapshot);
         _ = PresetApplications.ObjectKey(target);
         _ = StyleTemplate.Create(snapshot.Id, snapshot.Name, snapshot.Kind, snapshot.Style, snapshot.Properties, snapshot.EffectRecipes, snapshot.Packages);
-        if (snapshot.Kind == StyleTemplateKind.Token && target.Kind != ProjectEffectBindingKind.Tokens
+        if (snapshot.Kind == StyleTemplateKind.Token && target.Kind is not (ProjectEffectBindingKind.Tokens or ProjectEffectBindingKind.Node)
             || target.Kind == ProjectEffectBindingKind.Tokens && (snapshot.Properties.Any(property => !TokenStyleSupport.IsSupported(property))
                 || snapshot.EffectRecipes.Any(recipe => recipe.Target == TemplateEffectTarget.Line)))
             throw new ArgumentException("快照的属性或相对配方不支持该具体对象。", nameof(snapshot));
@@ -111,18 +111,24 @@ public sealed record PresetApplication
     public bool IsRecipeEnabled(TemplateEffectRecipe recipe) =>
         Enabled && (RecipeOverrides.GetValueOrDefault(recipe.RecipeId)?.Enabled ?? recipe.Enabled);
 
-    /// <summary>按配方顺序投影实例；不读取外部库，不重建身份或种子。</summary>
-    public ImmutableArray<ProjectEffectInstance> ProjectInstances()
+    /// <summary>按配方顺序投影实例。传入展示树以区分字幕与普通组，未执行的配方和身份仍保留在快照中。</summary>
+    public ImmutableArray<ProjectEffectInstance> ProjectInstances(LyricPresentationDefinition? presentation = null)
     {
+        var node = Target.Kind == ProjectEffectBindingKind.Node ? presentation?.FindNode(Target.Id!) : null;
         List<ProjectEffectInstance> values = [];
         foreach (var recipe in Snapshot.EffectRecipes)
         {
             var overlay = RecipeOverrides.GetValueOrDefault(recipe.RecipeId);
             var package = Snapshot.Packages.Single(p => p.PackageId == recipe.PackageId && p.Revision == recipe.Revision);
             var configuration = recipe.ToConfiguration(package, overlay?.Parameters);
+            // 构造快照或保留孤儿时无法判断节点种类，暂按可用范围验证。应用和恢复时再以真实节点校验。
+            bool caption = Target.Kind == ProjectEffectBindingKind.Node &&
+                (node?.TextBlock is not null || node is null && !configuration.BindingKinds.Contains("node"));
+            if (caption && !configuration.SupportsTextBlock) continue;
+            if (node is { TextBlock: null } && !configuration.BindingKinds.Contains("node")) continue;
             bool enabled = IsRecipeEnabled(recipe);
             foreach (var identity in Identities.Where(member => member.RecipeId == recipe.RecipeId))
-                values.Add(configuration.CreateInstance(identity.InstanceId, identity.Binding, identity.Seed, BranchInputs)
+                values.Add(configuration.CreateInstanceCore(identity.InstanceId, identity.Binding, identity.Seed, BranchInputs, caption)
                     with { Enabled = enabled, Seed = identity.Seed });
         }
         return [.. values];

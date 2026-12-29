@@ -32,7 +32,7 @@ public static class PresetApplicationsProjection
         var instances = project.PresetApplications.Items.Select((item, index) => (item, index))
             .Where(pair => includeMissingTargets || PresetApplicationTargets.Exists(project, pair.item.Target))
             .OrderBy(pair => Scope(pair.item.Target.Kind)).ThenBy(pair => NodeDepth(project, pair.item.Target)).ThenBy(pair => pair.index)
-            .SelectMany(pair => pair.item.ProjectInstances());
+            .SelectMany(pair => pair.item.ProjectInstances(project.LyricPresentation));
         return new(project.Effects.Packages, project.Effects.Instances.Concat(instances), project.Effects.Budgets);
     }
 

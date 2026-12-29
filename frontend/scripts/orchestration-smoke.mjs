@@ -2,7 +2,7 @@
 // 第二批（G18 快速布局）、第三批（G19 范围快速布局与片段）、第四批（G19-B 片段编辑）、第五批（G20 结构编辑）、第六批（G21 属性、G22 画布）、
 // 第七批（G23 前奏提示、G24 本句微调与进入动画）与第八批（片段成员）的验收链路。
 // 新建工程 → 顶栏“编排”位于“歌词”和“外观”之间 → 结构树（画面 → 常规，默认容器）与可编辑的属性 → ↑↓ 移动选中
-// → 歌词分配（只有一个容器时不能改，未单独分配句数，片段列表为空、可以新建，前奏列表可用）
+// → 歌词片段（单个容器以文字显示，使用默认布局的句数，片段列表为空、可以新建，前奏列表可用）
 // → 编排页的成片预览帧（与外观页相同）→ 切换页面播放头保持
 // → 卡拉 OK 双行：核对智能布局的双中心、关闭后原槽位归零、分两次撤销
 // → 快速布局：预演不改工程，套用双行居中（一条历史，新容器成为默认，帧变化）；改默认容器→撤销（R6 已修复）；再套同一预设没有变化；撤销后恢复
@@ -123,7 +123,7 @@ const PRELUDE = `
   // 分段按钮：选中的一段、某一段是否可用
   const seg = (label) => sq(document.querySelector('[role=radiogroup][aria-label="' + label + '"] [aria-checked=true]')?.textContent);
   const segEnabled = (label, option) => { const b = [...document.querySelectorAll('[role=radiogroup][aria-label="' + label + '"] [role=radio]')].find((x) => sq(x.textContent) === option); return !!b && !__ui.disabled(b); };
-  // 左栏下部的歌词分配
+  // 左栏下部的歌词片段
   const sourceName = () => document.querySelector('.assign-source')?.textContent ?? selectText('歌词来源', '.assign');
   const hint = () => document.querySelector('.assign-hint')?.textContent ?? '';
   const sectionLayouts = () => [...document.querySelectorAll('.structure-tree .sec-layout')].map((e) => e.textContent);
@@ -330,7 +330,7 @@ try {
   await page.waitFor(js(`return path() === '主歌词 / 画面 / 常规';`), '↓ 回到常规');
   check(groupOnly === '节点、位置与变换、参考框、来源', `↑↓ 在结构树里移动：组没有“内部布局”一节（${groupOnly}）`);
 
-  // 4. 歌词分配与入口
+  // 4. 歌词片段与入口
   const bar = await page.eval(
     js(`return {
       source: sourceName(),
@@ -352,12 +352,12 @@ try {
     };`),
   );
   const [clipPanel, leadInPanel] = bar.panels;
-  check(bar.source === tree.sections[0].title && bar.container === '常规 · 自动布局', `歌词分配：来源是主歌词，默认容器是它的常规容器（${bar.source} → ${bar.container}）`);
+  check(bar.source === tree.sections[0].title && bar.container === '常规 · 自动布局', `歌词片段：来源是主歌词，默认容器是它的常规容器（${bar.source} → ${bar.container}）`);
   check(bar.staticContainer, '只有一个容器时显示静态默认容器与悬停说明，不重复布局标题');
   check(leadInPanel?.text === '前奏提示 0' && leadInPanel.enabled && bar.layoutMode && bar.layout, `“快速布局…”“布局参考”模式和“${leadInPanel?.text}”列表可用`);
   check(
     clipPanel?.text === '歌词片段 0' && clipPanel.checked && bar.unassigned === '4 句使用默认布局',
-    `歌词分配显示“${bar.unassigned}”，下面是“${clipPanel?.text}”列表`,
+    `歌词片段显示“${bar.unassigned}”，下面是“${clipPanel?.text}”列表`,
   );
   check(
     bar.lyricsCurrent && bar.referenceRows === 0 && bar.canvasHeight >= 170 &&
@@ -666,7 +666,7 @@ try {
     !!selectedClip && selectedClip.text === '歌词段布局 第 2～3 句 → 单行居中' && keptClips.length > 0 && keptClips.every((c) => c.name === '保留原布局的歌词段' && c.target === '→ 常规'),
     `片段列表：选中“${selectedClip?.text}”，另有 ${keptClips.length} 个留在常规容器、标“保留原调度”的片段（${ranged.clips.map((c) => c.text).join('；')}）`,
   );
-  check(ranged.panel === `歌词片段 ${ranged.clips.length}` && ranged.unassigned === '', `歌词分配：“${ranged.panel}”，“${ranged.unassigned}”`);
+  check(ranged.panel === `歌词片段 ${ranged.clips.length}` && ranged.unassigned === '', `显示“${ranged.panel}”，没有未分段歌词时隐藏默认布局计数`);
   check(
     ranged.titles.join('、') === '片段、句子、目标容器' && ranged.range === '第 2～3 句（2 句）' && ranged.container.startsWith('单行居中') && ranged.name === '歌词段布局' && ranged.remove && !ranged.pending,
     `属性区显示片段：名称“${ranged.name}”，${ranged.titles.join('、')}，范围 ${ranged.range}，目标 ${ranged.container}；改名、改目标容器、删除可用（G19-B）`,
@@ -1612,7 +1612,7 @@ try {
     `加翻译来源后结构按新修订重读：新来源“中文”有自己的画面和常规容器（R4 已修复）；选中的节点保留（${added.path}）`,
   );
   await ui.choose(page, '歌词来源', '中文', { scope: '.assign' });
-  await page.waitFor(js(`return path() === '中文 / 画面 / 常规';`), '歌词分配切到新来源');
+  await page.waitFor(js(`return path() === '中文 / 画面 / 常规';`), '歌词片段切到新来源');
   const r7 = await page.eval(
     js(`return { disabled: !enabled('快速布局…'), title: button('快速布局…')?.closest('.tool-wrap')?.title ?? '', hint: hint(), revision: revision(),
       clip: !enabled('新建片段', '.clip-list'), clipHint: document.querySelector('.clip-list > .note')?.textContent ?? '' };`),
@@ -1628,12 +1628,44 @@ try {
   await key(page, 'Escape', 'Escape', 27);
   await snapshot(page, 'translation');
 
-  // 9. 撤销：新来源消失，歌词分配回到主歌词
+  // 9. 撤销：新来源消失，歌词片段回到主歌词
   await undo(page);
   // 撤销本身也是一个新修订。
   await page.waitFor(js(`return Number(revision()) === ${before + 2} && sections().length === 1;`), '撤销后', 10_000);
-  await page.waitFor(js(`return sourceName() === '主歌词' && !!document.querySelector('.assign-default');`), '歌词分配回到主歌词', 10_000);
-  check(true, 'Ctrl+Z 撤销：新来源从结构树消失，歌词分配回到主歌词');
+  await page.waitFor(js(`return sourceName() === '主歌词' && !!document.querySelector('.assign-default');`), '歌词片段回到主歌词', 10_000);
+  check(true, 'Ctrl+Z 撤销：新来源从结构树消失，歌词片段回到主歌词');
+
+  // 从歌词行右键进入编排，目标只消费一次，已有前奏时直接定位到相应检查器。
+  await gotoPage(page, 'lyrics', `document.querySelectorAll('.line-list .ll-text').length === 4`);
+  await ui.click(page, 'row', '3 Hello karaoke', { right: true, scope: '.line-list' });
+  await ui.click(page, 'menuitem', '添加前奏提示…', { scope: '@menu', timeout: 10_000 });
+  await ui.waitDialog(page, '添加前奏');
+  check(await page.eval(js(`return selectText('目标句', '@dialog').includes('第 3 句') && !!document.querySelector('.lead-in-list');`)), '歌词行右键菜单进入编排并预填目标句');
+  await ui.clickInDialog(page, '添加前奏');
+  await ui.waitDialogClosed(page, '添加前奏');
+  await page.waitFor(js(`return path() === '主歌词 / 前奏 / 第 3 句';`), '添加第 3 句前奏', 10_000);
+  await gotoPage(page, 'lyrics', `document.querySelectorAll('.line-list .ll-text').length === 4`);
+  await ui.click(page, 'row', '3 Hello karaoke', { right: true, scope: '.line-list' });
+  await ui.click(page, 'menuitem', '查看前奏提示', { scope: '@menu', timeout: 10_000 });
+  await page.waitFor(js(`return !dlg() && path() === '主歌词 / 前奏 / 第 3 句' && leadInRows().length === 1;`), '查看已有前奏', 10_000);
+  check(true, '再次从歌词行进入显示原有前奏，不打开重复创建对话框');
+
+  if (values['desktop-port']) {
+    for (const width of [1280, 1024]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height: 720, deviceScaleFactor: 1, mobile: false });
+      await ui.menu(page, '前奏提示', '管理前奏');
+      await page.waitFor(`!!document.querySelector('.work-side.left:not([hidden]) .lead-in-list')`, '展开前奏管理栏');
+      const fits = await page.eval(`(() => {
+        const toolbar = document.querySelector('.canvasbar');
+        const panel = document.querySelector('.arrangement-lists');
+        const row = panel.querySelector('.lead-in-list .row').getBoundingClientRect();
+        return toolbar.scrollWidth <= toolbar.clientWidth && panel.scrollHeight <= panel.clientHeight + 1
+          && row.bottom <= panel.getBoundingClientRect().bottom + 1;
+      })()`);
+      check(fits, `窗口 ${width}×720 时前奏操作栏和首条提示完整可见`);
+    }
+    await page.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false });
+  }
 
   if (values.screenshot) {
     await writeFile(values.screenshot, await page.screenshot());

@@ -465,6 +465,23 @@
 }
 
 /* 编排列表固定页签与操作栏。短窗口仍给结构树和列表各留出一行。 */
+.orchestration .orch-left {
+  container: arrangement-sidebar / size;
+}
+@container arrangement-sidebar (height < 370px) {
+  .orch-left > .structure-scroll {
+    min-height: 42px;
+    padding-bottom: 2px;
+  }
+  .orch-left .sect.arrangement-lists > header { height: calc(var(--control-sm) + 8px); }
+  .orch-left .arrangement-lists .kv { gap: 3px 6px; padding-bottom: 2px; }
+  .orch-left .arrangement-lists .assign-tools,
+  .orch-left .arrangement-lists .assign-range { padding-block: 1px; }
+  .orch-left .arrangement-lists .assign-meta { padding-bottom: 1px; }
+  .orch-left .arrangement-lists .list { padding-block: 1px 2px; }
+  .orch-left .arrangement-lists .list-empty { padding-block: 0 2px; }
+}
+
 .orch-left .sect.arrangement-lists {
   container: arrangement / inline-size;
   max-height: max(58%, min(280px, 100% - 158px));

@@ -409,7 +409,11 @@ function FormatGroup(props: {
     return choices.find(item => item.format === previous.current[alpha ? 'alpha' : 'opaque']) ?? choices[0];
   };
   const formats = profiles.filter(item => item.hasAlpha === current.hasAlpha)
-    .map(item => ({ value: item.format, label: item.label, disabled: !item.enabled, description: item.enabled ? item.detail : '当前后端不可用' }));
+    .map(item => ({
+      value: item.format, label: item.label, disabled: !item.enabled,
+      // SelectValue 复用菜单项内容，当前格式的说明已在下方单独显示。
+      ...(item.format !== current.format && { description: item.enabled ? item.detail : '当前后端不可用' }),
+    }));
   const qualities = QUALITY_OPTIONS.map((o) => ({ value: o.value, label: o.label, disabled: !!caps?.qualities && !caps.qualities.includes(o.value) }));
   const hardware = current.videoEncoders.some(value => value !== 'auto' && value !== 'software');
   const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => current.videoEncoders.includes(value))

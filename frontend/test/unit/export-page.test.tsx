@@ -109,7 +109,7 @@ describe('导出页', () => {
     expect(settings().textContent).toContain('编码器');
     choose('透明叠加');
     expect(store.state.format).toBe('transparentWebmVp9');
-    expect(settings().textContent).toContain('VP9 透明通道');
+    expect(settings().textContent?.match(/VP9 透明通道/g)).toHaveLength(1);
     expect(settings().textContent).not.toContain('编码器');
     expect(container.querySelector('.export-quality')).toBeTruthy();
     expect(button('配置多音轨与调性')).toBeUndefined();

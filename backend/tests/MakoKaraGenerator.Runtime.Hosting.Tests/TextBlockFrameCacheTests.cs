@@ -94,7 +94,14 @@ public sealed class TextBlockFrameCacheTests
 
         using var geometry = new Rendering.Skia.SkiaSceneGeometry();
         var scene = geometry.GetSceneFrame(snapshot, 0);
-        Assert.Single(scene.TextBlocks);
+        var row = Assert.Single(scene.Lines);
+        Assert.Equal("intro", row.ParentId);
+        Assert.Equal("intro", row.Content.Text);
+        Assert.Null(row.Content.Lyric);
+        Assert.Null(row.Frame.Line);
+        Assert.Null(row.Branch.Lyric);
+        Assert.Equal(row.Content.Id, Assert.Single(scene.LineGeometries).Target.LineId.Value);
+        Assert.Equal(row.Content.Tokens.Length, scene.TokenGeometries.Length);
         var prepared = new PreparedRenderFrame(snapshot, 0, Scripting.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition), scene, []);
         var request = RenderRequest.At(snapshot, 0) with { TransparentBackground = true };
         Assert.False(ProjectRenderSession.IsDefinitelyEmptyTransparentFrame(request, prepared, sampledSceneEmpty: true));
@@ -105,5 +112,83 @@ public sealed class TextBlockFrameCacheTests
         var second = Key(2_000_000, false);
         var blank = Key(3_000_000, true);
         Assert.Equal(4, new[] { first, both, second, blank }.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task 同一文字行在热切换快照后重用身份但不沿用内容和排版缓存()
+    {
+        var project = Project.Create("字幕热切换", new() { CanvasWidth = 320, CanvasHeight = 180, OutputDurationUs = 1_000_000 });
+        var tree = project.LyricPresentation;
+        ProjectSnapshot Snapshot(string name, float size)
+        {
+            var block = new SceneContainerDefinition
+            {
+                Id = "credit",
+                TextBlock = new()
+                {
+                    Timing = new() { Mode = TextBlockTimeMode.Custom, StartUs = 0, EndUs = 1_000_000 },
+                    Rows = [new() { Id = "row", Spans = [
+                        new() { Id = "name", Text = name, StyleOverride = new() { FontSizePx = size } },
+                    ] }],
+                },
+            };
+            return ProjectSnapshot.FromProject(project with { LyricPresentation = tree with { Nodes = tree.Nodes.Add(block) } });
+        }
+
+        using var videos = new FfmpegVideoFrameProvider();
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var factory = new ProjectRenderSessionFactory(compiler, videos, renderBackend: "cpu", graphPixelChecks: false);
+        var first = Snapshot("AAA", 20);
+        await using var session = (ProjectRenderSession)await factory.CreateAsync(first);
+        async Task<byte[]> Render(ProjectSnapshot snapshot)
+        {
+            using var frame = await session.RenderAsync(RenderRequest.At(snapshot, 100_000) with { TransparentBackground = true });
+            Assert.True(frame.Pixels.ContainsAnyExcept((byte)0));
+            return frame.Pixels.ToArray();
+        }
+
+        var previous = await Render(first);
+        var bindingId = Assert.Single(LyricSceneSampler.Sample(first, 100_000)).BindingId;
+        foreach (var snapshot in new[] { Snapshot("BBB", 20), Snapshot("BBB", 40) })
+        {
+            Assert.Equal(bindingId, Assert.Single(LyricSceneSampler.Sample(snapshot, 100_000)).BindingId);
+            Assert.Null(await session.CommitFastHotSwapAsync(snapshot, null, CancellationToken.None));
+            var current = await Render(snapshot);
+            Assert.False(previous.AsSpan().SequenceEqual(current));
+            Assert.Equal(current, await Render(snapshot));
+            previous = current;
+        }
+    }
+
+    [Fact]
+    public void 无演唱时钟的混排长行按装载复用缓存()
+    {
+        var project = Project.Create("纯文字", new() { OutputDurationUs = 1_000_000 });
+        var tree = project.LyricPresentation;
+        var block = new SceneContainerDefinition
+        {
+            Id = "credits",
+            TextBlock = new()
+            {
+                Timing = new() { Mode = TextBlockTimeMode.Custom, StartUs = 0, EndUs = 1_000_000 },
+                Rows = [new() { Id = "name", Spans = [
+                    new() { Id = "role", Text = "Title" },
+                    new() { Id = "description", Text = new string('a', 4096), StyleOverride = new() { FontSizePx = 24 } },
+                ] }],
+            },
+        };
+        var snapshot = ProjectSnapshot.FromProject(project with { LyricPresentation = tree with { Nodes = tree.Nodes.Add(block) } });
+        string Key(long timeUs)
+        {
+            var request = RenderRequest.At(snapshot, timeUs) with { TransparentBackground = true };
+            var key = ProjectRenderSession.TryComputeStaticFrameKey(snapshot, request, request.ResolveTarget(), null, out bool empty);
+            Assert.False(empty);
+            Assert.NotNull(key);
+            return key;
+        }
+
+        var key = Key(0);
+        Assert.Equal(key, Key(999_999));
+        Assert.True(key.Length < 4096);
     }
 }

@@ -85,7 +85,8 @@ public static class FrameProjection
             }
             // 演唱输入来自同一个 LyricSampler；Static／FollowPrimary 的绘制状态可能刻意清零。
             // 该视觉策略不能抹去源区间或将静态对象假装为未定时。
-            LyricFrameSample performanceFrame = line.ExitReplica is null
+            // 字幕已持有完整的无时间采样，展示时钟变化不会增加演唱数据。
+            LyricFrameSample performanceFrame = line.Caption is not null || line.ExitReplica is null
                 && line.AnimationPolicy == LyricBranchAnimationPolicy.Karaoke
                 && line.Frame.TimeUs == scene.TimeUs
                 && (line.Frame.LineProgress > 0 || line.Frame.Tokens.Any(static t => t.Source != Rendering.ProgressSource.Unavailable))

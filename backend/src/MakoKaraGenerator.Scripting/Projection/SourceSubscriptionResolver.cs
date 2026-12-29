@@ -242,7 +242,7 @@ public sealed class ResolvedSourceSubscription
             EffectBinding.Lines lines => !lines.Ids.IsDefaultOrEmpty && lines.Ids.Distinct().Count() == lines.Ids.Length
                 && lines.Ids.All(id => content.Lines.Any(item => item.Id == id)),
             EffectBinding.Tokens tokens => !tokens.Ids.IsDefaultOrEmpty && tokens.Ids.Distinct().Count() == tokens.Ids.Length
-                && tokens.Ids.All(id => content.Tokens.Any(item => item.Id == id)),
+                && tokens.Ids.All(id => content.TryGetToken(id, out _)),
             EffectBinding.Clips clips => !clips.Ids.IsDefaultOrEmpty && clips.Ids.Distinct().Count() == clips.Ids.Length
                 && clips.Ids.All(id => scene.Clips.Any(item => item.Id == id)),
             EffectBinding.Node node => scene.Nodes.Any(item => item.Id == node.Id),

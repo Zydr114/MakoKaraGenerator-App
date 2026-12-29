@@ -92,7 +92,7 @@ public sealed class TimelineProjection
         {
             const int MaximumEntries = 200_000;
             NormalizedSnapshot = snapshot with { LyricPresentation = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics) };
-            SourceLines = TextPresentationProjection.Branches(NormalizedSnapshot)
+            SourceLines = TextPresentationProjection.Branches(snapshot)
                 .SelectMany(branch => branch.Lines.Select(line => (Key: (new BranchId(branch.Id), new LineId(line.Id)), Line: line)))
                 .ToImmutableDictionary(static item => item.Key, static item => item.Line);
             StaticCustomBranches = TimelineProjection.StaticCustomBranches(NormalizedSnapshot);
@@ -102,7 +102,7 @@ public sealed class TimelineProjection
 
             var schedules = new Dictionary<string, (LyricBranch Branch, LyricDisplayOccurrence Occurrence)>(StringComparer.Ordinal);
             var sourceLinesById = new Dictionary<string, (LyricBranch Branch, LyricLine Line)>(StringComparer.Ordinal);
-            foreach (var branch in TextPresentationProjection.Branches(NormalizedSnapshot))
+            foreach (var branch in TextPresentationProjection.Branches(snapshot))
             {
                 token.ThrowIfCancellationRequested();
                 foreach (var line in branch.Lines) sourceLinesById[line.Id] = (branch, line);

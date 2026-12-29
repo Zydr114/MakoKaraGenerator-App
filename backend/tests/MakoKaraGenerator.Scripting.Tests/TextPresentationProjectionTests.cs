@@ -88,6 +88,30 @@ public sealed class TextPresentationProjectionTests
         Assert.Empty(index.Query(2_400_000, 1_400_000));
     }
 
+    [Fact]
+    public void LongTokenBindingsCannotGrantAnUnrelatedLineOrUnit()
+    {
+        var snapshot = Example("tokens");
+        var tree = snapshot.LyricPresentation;
+        var original = tree.FindNode("title")!;
+        var first = original.TextBlock!.Rows[0];
+        var extended = first with { Spans = [first.Spans[0] with { Text = new string('A', 100) }] };
+        var node = original with { TextBlock = original.TextBlock with { Rows = [extended, original.TextBlock.Rows[1]] } };
+        var modified = snapshot with { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(original, node) } };
+        var scene = LyricSceneSampler.SampleFrame(modified, 300_000);
+        var timeline = TimelineProjection.Create(modified, ReplayReason.Initial);
+        var tokens = FrameProjection.Tokens(scene);
+        var caption = TextPresentationCatalog.For(modified).Rows[0];
+        var binding = new EffectBinding.Tokens([.. caption.Line.Tokens.Select(token => new TokenId(token.Id))]);
+        ResolvedSourceSubscription.ValidateBinding(timeline.Content, timeline.Scene, binding);
+        var scope = new FrameBindingScope(scene);
+        Assert.Equal(100, tokens.Count(token => scope.ContainsToken(binding, token)));
+        Assert.Equal(caption.Line.Id, Assert.Single(FrameProjection.Lines(scene, timeline.Scene),
+            line => scope.ContainsLine(binding, line)).LineId.Value);
+        var unit = tokens.First(token => token.LineId.Value == caption.Line.Id);
+        Assert.False(scope.ContainsToken(new EffectBinding.Node(new("title"), false), unit with { TokenId = new("word") }));
+    }
+
     [Theory]
     [InlineData("lines", true)]
     [InlineData("tokens", true)]

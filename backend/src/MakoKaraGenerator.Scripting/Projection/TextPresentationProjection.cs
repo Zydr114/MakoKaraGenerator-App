@@ -7,7 +7,7 @@ namespace MakoKaraGenerator.Scripting.Projection;
 internal static class TextPresentationProjection
 {
     internal static IEnumerable<TextLinePresentation> Blocks(ProjectSnapshot snapshot)
-        => TextPresentationCatalog.For(snapshot).Rows.DistinctBy(static row => row.Block.NodeId, StringComparer.Ordinal);
+        => TextPresentationCatalog.For(snapshot).Rows.Where(static row => row.RowIndex == 0);
 
     internal static IEnumerable<LyricBranch> Branches(ProjectSnapshot snapshot)
         => snapshot.Lyrics.Branches.Concat(Blocks(snapshot).Select(static row => row.Branch));

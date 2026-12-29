@@ -167,6 +167,7 @@ public sealed class FrozenExitGeometry
 
     private static LyricFrameSample SampleVisual(SceneLineSample line, long timeUs)
     {
+        if (line.Caption is not null) return line.Frame with { TimeUs = timeUs };
         var frame = LyricSampler.SampleLine(line.Frame.Line!, timeUs, line.Frame.LineIndex);
         // Preserve the shared sampler's static / FollowPrimary drawing policy. Author
         // Performance remains a separate true source-time projection in FrameProjection.

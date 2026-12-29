@@ -33,7 +33,7 @@ import {
   type OrchestrationModel,
 } from '../model/orchestration';
 import { clipLabel, mergedRangeText, splitParts } from '../model/orchestration-clip-members';
-import { appliedText, leadInEditBlock, leadInOfLine, leadInsOf, lineNumberText } from '../model/orchestration-lead-ins';
+import { appliedText, leadInEditBlock, leadInOfLine, leadInPreviewTime, leadInsOf, lineNumberText } from '../model/orchestration-lead-ins';
 import { slotSequenceBlock } from '../model/orchestration-properties';
 import type { ApplicationIndex } from '../model/preset-applications';
 import { formatTime } from '../model/time';
@@ -41,6 +41,7 @@ import type { EditorSession } from '../session/editor-session';
 import { AddTextMenu } from '../text-blocks/AddTextMenu';
 import type { BlockPreset } from '../text-blocks/draft';
 import { Button } from '../ui/Button';
+import { ContextMenu, MenuItem } from '../ui/Menu';
 import { undoAfter } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { CommitField, Select } from '../ui/fields';
@@ -274,6 +275,23 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     : leadInBusy && !view.busy ? '正在更新编排结构…' : undefined;
   const leadInBlock = (type: ProjectCommandType, unavailable: string) =>
     leadInReadOnly ?? leadInBranchBlock ?? (session.supportsCommand(type) ? undefined : unavailable);
+  const timePreviewRef = useRef<(() => void) | null>(null);
+  const previewLeadIn = useCallback((branchId: string, id: string, seek: (us: number) => void) => {
+    const current = store.state;
+    if (!audio || audio.state.status !== 'ready' || session.state.syncing ||
+      current.status !== 'ready' || current.revision !== session.latestRevision || current.trackTimesPending) return;
+    const leadIn = current.model?.programByBranch.get(branchId)?.leadIns?.find(item => item.id === id);
+    const time = leadIn && leadInPreviewTime(leadIn, audio.state.durationUs);
+    if (time === undefined) return;
+    timePreviewRef.current?.();
+    seek(time);
+  }, [audio, session, store]);
+
+  const [lineMenu, setLineMenu] = useState<{ branchId: string; id: string; at: { x: number; y: number } }>();
+  const openLineMenu = useCallback((branchId: string, id: string, at: { x: number; y: number }) => {
+    store.focusLine(branchId, id);
+    setLineMenu({ branchId, id, at });
+  }, [store]);
   const leadInActions: LeadInActions = {
     createBlock: leadInBlock('orchestration.createLeadIn', '后端没有开放前奏创建。'),
     updateBlock: leadInBlock('orchestration.updateLeadIn', '后端没有开放前奏修改。'),
@@ -282,6 +300,12 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     generationBlock: leadInReadOnly ?? leadInBranchBlock ?? (GENERATION_COMMANDS.every((type) => session.supportsCommand(type)) ? undefined : '后端没有开放自动生成。'),
     styleBlock: leadInReadOnly ?? (!program ? NO_PROGRAM : session.supportsCommand('orchestration.setProgramLeadInStyle') ? undefined : '后端没有开放前奏样式编辑。'),
     busy: leadInBusy,
+    ...(!picture && audio && {
+      onPreview: (id: string) => {
+        store.selectLeadIn(id);
+        previewLeadIn(view.branchId, id, us => audio.seek(us));
+      },
+    }),
     onAdd: (lineId) => setAddLeadIn(lineId ? { lineId } : {}),
     onGenerate: () => setGenerateOpen(true),
     onShowStyle: picture?.onSelectLeadInStyle ?? (() => {
@@ -316,6 +340,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   // 句子（G24）：本句微调与进入动画。有句子焦点、只选了一句时属性区显示这一句，画布上可以拖动它。
   const focusedId = view.lineFocus && view.lineIds?.length === 1 ? view.lineIds[0] : undefined;
   const focused = focusedId ? lines.find((l) => l.id === focusedId) : undefined;
+  const focusedLeadIn = program && focused ? leadInOfLine(program, focused.id) : undefined;
   // 同类对象间连续微调保留滚动，切换属性种类从标题和主要参数开始。
   const inspectorKind = view.leadInStyleFocus ? 'leadInStyle' : selectedLeadIn ? 'leadIn' : view.selectedClipId ? 'clip'
     : focused ? 'line' : view.lineFocus && range && range.count > 1 ? 'lines' : 'node';
@@ -431,7 +456,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   );
   const canvasProps: ComponentProps<typeof SceneCanvas> = {
     session,
-    leadIn: selectedLeadIn,
+    leadIn: selectedLeadIn, timePreviewRef,
     textBlockUs: textBand && !textBand.dim ? textBand.startUs : undefined,
     onEditBlock: openText,
     audio,
@@ -450,7 +475,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
           branchBlock={leadInBranchBlock}
           target={focused && {
             id: focused.id, label: lineNumberText(lines, focused.id), timed: isTimed(focused),
-            existingId: program && leadInOfLine(program, focused.id)?.id,
+            existingId: focusedLeadIn?.id,
           }}
           onManage={() => {
             store.showPanel('leadIns');
@@ -617,6 +642,19 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
           }}
         />
       )}
+      {!picture && lineMenu && lineMenu.branchId === view.branchId && lineMenu.id === focused?.id && (
+        <ContextMenu label="歌词行操作" at={lineMenu.at} onClose={() => setLineMenu(undefined)}
+          onAction={() => {
+            setLineMenu(undefined);
+            if (focusedLeadIn) onSelectLeadIn(focusedLeadIn.id);
+            else leadInActions.onAdd(lineMenu.id);
+          }}>
+          {focusedLeadIn
+            ? <MenuItem id="view" icon="schedule">查看前奏提示</MenuItem>
+            : <MenuItem id="add" icon="schedule" disabled={leadInBusy || !!leadInActions.createBlock || !isTimed(focused)}
+                description={leadInActions.createBlock ?? (!isTimed(focused) && '这一句没有时间。')}>添加前奏提示…</MenuItem>}
+        </ContextMenu>
+      )}
       <AddLeadInDialog
         open={!!addLeadIn}
         program={program}
@@ -745,7 +783,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   );
 
   return {
-    structure: tree, revealSideRef,
+    structure: tree, revealSideRef, openLineMenu, previewLeadIn,
     assignment: picture ? <div className="orch-left picture-assignment">{assignment}</div> : null,
     position, layout, dialogs, canvasProps, loopSpan, onDelete: deleteSelected,
     state, lines, anchor, marked, sections, view, selectedBands,

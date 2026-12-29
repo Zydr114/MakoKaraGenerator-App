@@ -2,7 +2,7 @@
 // 分层 Canvas（底层声学与胶囊 + 顶层 60fps 播放头/抓手/读数气泡）+ @use-gesture/react 统一手势 + 固定播放头脱锁角标。
 
 import type { PerformerMarkers } from '../model/performers';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useGesture } from '@use-gesture/react';
 import type { LyricBeatTarget } from '../../protocol';
 import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
@@ -146,6 +146,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
   onShiftLine?: ((lineId: string, deltaUs: number) => void) | undefined;
   onCommitRuby?: ((edits: StageRubyTimeEdit[]) => void) | undefined;
   onSelectLines?: ((lineIds: string[], options: { additive: boolean }) => void) | undefined;
+  onLineMenu?: ((lineId: string, at: { x: number; y: number }) => void) | undefined;
   onSelectBand?: ((trackId: string, bandId: string, options: TimelineModifiers) => void) | undefined;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -904,6 +905,12 @@ export const AcousticStage = memo(function AcousticStage(props: {
     }
   };
 
+  const itemUnderPointer = (e: ReactMouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return items.itemAt(hitTestOverlayStage(props.geometry, props.viewport, e.clientX - rect.left, e.clientY - rect.top, hitData, {
+      lineEdge: false, lineShift: false, tokenEdge: false, rubyEdge: false,
+    }));
+  };
   const openItem = (item: StageItem) => {
     props.onOpenItem?.(item.selection?.lineId ?? item.span.id, item.span.startUs, item.selection);
   };
@@ -958,11 +965,14 @@ export const AcousticStage = memo(function AcousticStage(props: {
         tabIndex={props.onOpenItem ? 0 : undefined}
         onKeyDown={props.onOpenItem ? handleKeyDown : undefined}
         onMouseDown={(e) => e.preventDefault()}
+        onContextMenu={props.onLineMenu && (e => {
+          const line = itemUnderPointer(e)?.selection;
+          if (!line) return;
+          e.preventDefault();
+          props.onLineMenu?.(line.lineId, { x: e.clientX, y: e.clientY });
+        })}
         onDoubleClick={props.onOpenItem && ((e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const item = items.itemAt(hitTestOverlayStage(props.geometry, props.viewport, e.clientX - rect.left, e.clientY - rect.top, hitData, {
-            lineEdge: false, lineShift: false, tokenEdge: false, rubyEdge: false,
-          }));
+          const item = itemUnderPointer(e);
           if (item) openItem(item);
         })}
         data-waveform={props.peaks?.kind ?? (props.analysis?.state === 'ready' ? 'browser' : 'none')}

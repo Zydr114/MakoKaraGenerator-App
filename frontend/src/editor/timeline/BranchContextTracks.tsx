@@ -41,6 +41,7 @@ interface TrackControls {
   onExpand?: ((trackId: string) => void) | undefined;
   onActivate?: ((trackId: string) => void) | undefined;
   onPick?: ((trackId: string, id: string, mods: TimelineModifiers, selection?: Selection) => void) | undefined;
+  onLineMenu?: ((branchId: string, lineId: string, at: { x: number; y: number }) => void) | undefined;
   onOpenItem?: ((trackId: string, id: string, startUs: number, selection?: Selection) => void) | undefined;
   onBox?: ((branchId: string, lineIds: string[], options: { additive: boolean }) => void) | undefined;
   onPan?: ((deltaPx: number) => void) | undefined;
@@ -360,6 +361,13 @@ function ReferenceLane(props: LaneProps) {
           onPointerCancel={e => { if (dragRef.current?.pointerId === e.pointerId) finish(false); }}
           onLostPointerCapture={e => { if (dragRef.current?.pointerId === e.pointerId) finish(false); }}
           onAuxClick={e => { if (e.button === 1) e.preventDefault(); }}
+          onContextMenu={branch && props.onLineMenu && (e => {
+            const { item } = hit(e, e.clientX - e.currentTarget.getBoundingClientRect().left);
+            const line = item && itemSelection(item);
+            if (!line) return;
+            e.preventDefault();
+            props.onLineMenu?.(branch.branchId, line.lineId, { x: e.clientX, y: e.clientY });
+          })}
           onDoubleClick={e => {
             const { item } = hit(e, e.clientX - e.currentTarget.getBoundingClientRect().left);
             if (item) open(props, item);

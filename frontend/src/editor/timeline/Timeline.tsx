@@ -76,6 +76,9 @@ export const Timeline = memo(function Timeline(props: {
   onSelect: (selection: Selection, options: TimelineModifiers, branchId: string) => void;
   onSelectLines?: (lineIds: string[], options: TimelineModifiers, branchId: string) => void;
   onSelectBand?: (track: ContentTrack, bandId: string, options: TimelineModifiers) => void;
+  onLineMenu?: (branchId: string, lineId: string, at: { x: number; y: number }) => void;
+  /** 编排页打开前奏时定位到能看清提示的帧，其他页面仍使用轨道起点。 */
+  onOpenLeadIn?: (branchId: string, id: string, seek: (us: number) => void) => void;
   onOpenOrchestration?: (() => void) | undefined;
   guardSwitch?: (run: () => void) => void;
   validateTimeDrag?: (() => boolean) | undefined;
@@ -461,11 +464,13 @@ export const Timeline = memo(function Timeline(props: {
         else selectBand(track, target.id, { additive: false });
         pick(target);
       }
-      if (startUs !== undefined) handleSeek(startUs);
+      if (target && track.kind === 'prelude' && track.branchId && props.onOpenLeadIn) {
+        props.onOpenLeadIn(track.branchId, target.id, handleSeek);
+      } else if (startUs !== undefined) handleSeek(startUs);
     };
     if (props.guardSwitch) props.guardSwitch(run);
     else run();
-  }, [byId, props.session, props.guardSwitch, props.onSelect, selectBand, activate, pick, handleSeek]);
+  }, [byId, props.session, props.guardSwitch, props.onSelect, props.onOpenLeadIn, selectBand, activate, pick, handleSeek]);
   const onOpenItem = useCallback((trackId: string, id: string, startUs: number, value?: Selection) =>
     switchTrack(trackId, { trackId, id, selection: value }, startUs), [switchTrack]);
   const box = useCallback((id: string, ids: string[], options: TimelineModifiers) => {
@@ -586,6 +591,7 @@ export const Timeline = memo(function Timeline(props: {
             onShiftLine={editableId && props.onShiftBranchLine ? (id, delta) => props.onShiftBranchLine!(editableId, id, delta) : undefined}
             onCommitRuby={editableId && props.onCommitBranchRuby ? edits => props.onCommitBranchRuby!(editableId, edits) : undefined}
             onSelectLines={source && props.onSelectLines ? (ids, mods) => box(source.branchId, ids, mods) : undefined}
+            onLineMenu={source && props.onLineMenu ? (id, at) => props.onLineMenu!(source.branchId, id, at) : undefined}
             onSelectBand={onPick}
           />
         </div>
@@ -600,6 +606,7 @@ export const Timeline = memo(function Timeline(props: {
             onExpand={expand}
             onActivate={switchTrack}
             onPick={onPick}
+            onLineMenu={props.onLineMenu}
             onOpenItem={onOpenItem}
             onPan={onPan}
             onReveal={onReveal}

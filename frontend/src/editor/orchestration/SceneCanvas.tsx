@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { ObservableValue } from '../../client';
 import type { GeometryPoint, GeometryReference, LineLocalTransform, OrchestrationLeadIn, SceneMeasurement } from '../../protocol';
 import type { AudioController, AudioState } from '../audio/audio-controller';
@@ -61,6 +61,7 @@ export function SceneCanvas(props: {
   onEditBlock: ((id: string) => void) | undefined;
   /** 工具栏右端的操作（快速布局…）。 */
   tools?: ReactNode;
+  timePreviewRef?: RefObject<(() => void) | null>;
   /** 画面页的候选和试调图没有对应几何，只允许拖动明确选中的主目标。 */
   picture?: {
     drag: 'line' | 'node' | 'none';
@@ -74,6 +75,7 @@ export function SceneCanvas(props: {
   const state = useObservable(session.state$);
   const available = session.supports(SCENE_MEASUREMENT);
   const [requestedMode, setMode] = useState<CanvasMode>('time');
+  useImperativeHandle(props.timePreviewRef, () => () => setMode('time'), []);
   const replacing = !!picture?.replacement;
   const mode = replacing ? 'time' : requestedMode;
   useEffect(() => { if (replacing) setMode('time'); }, [replacing]);

@@ -94,6 +94,19 @@ describe('当前轨叠加层', () => {
     expect(stage.canvas.parentElement?.textContent).toContain('文本块 · 署名');
   });
 
+  it('歌词右键命中当前组的目标句，不触发定位或拖动', () => {
+    const onLineMenu = vi.fn();
+    const geometry = computeOverlayStageGeometry({ ...compact, lineRowCount: 3, page: 1 });
+    const stage = mount({ geometry, onLineMenu });
+    const y = geometry.lineBar.top + 5;
+    for (const x of [150, 500]) stage.dispatch(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y,
+    }));
+    expect(onLineMenu.mock.calls).toEqual([['b', { x: 150, y }]]);
+    expect(stage.onSeek).not.toHaveBeenCalled();
+    expect(stage.onCommitLine).not.toHaveBeenCalled();
+  });
+
   it('相同时间只拖当前组的行，失焦及修订失效取消提交', () => {
     const validate = vi.fn(() => true);
     const g = computeOverlayStageGeometry({ ...compact, lineRowCount: 3, page: 1 });

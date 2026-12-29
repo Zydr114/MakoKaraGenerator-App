@@ -128,6 +128,15 @@ describe('统一时间轴参考区', () => {
     expect(ui.onOpenItem).toHaveBeenCalledWith('textBlock', 'D', 200_000, undefined);
   });
 
+  it('歌词右键菜单保留参考轨来源，文本块不能触发', () => {
+    const onLineMenu = vi.fn();
+    const ui = mount({ onLineMenu });
+    pointer(ui.canvasOf('branch:zh'), 'contextmenu', 16);
+    pointer(ui.canvasOf('textBlock', 1), 'contextmenu', 225);
+    expect(onLineMenu.mock.calls).toEqual([['zh', 'C1', { x: 128, y: 130 }]]);
+    expect(ui.onOpenItem).not.toHaveBeenCalled();
+  });
+
   it('最左侧译文可选，跟随计时禁止整行平移及边界编辑', () => {
     const ui = mount();
     const canvas = ui.canvasOf('branch:zh');

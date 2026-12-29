@@ -13,7 +13,7 @@ import type { OrchestrationStore } from './orchestration-store';
 import { SceneCanvas } from './SceneCanvas';
 import { useOrchestrationParts, type OrchestrationPageProps } from './OrchestrationPanels';
 
-const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· 行轨空白处拖动框选 · 点片段轨、前奏轨选片段、前奏';
+const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· 行轨空白处拖动框选 · 右键歌词添加前奏提示 · 双击前奏定位';
 
 /**
  * 编排页（整体设计 §5.3，W4 设计 §2.6、§10～§14，界面改版稿件 #orchestration）：左栏上面是画面结构，下面是歌词片段和前奏提示；
@@ -22,7 +22,7 @@ const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· �
  */
 export function OrchestrationPage(props: OrchestrationPageProps) {
   const { session, store, audio } = props;
-  const { structure, revealSideRef, canvasProps, layout, dialogs, onDelete, sections, state, lines, anchor, marked, view, loopSpan, selectedBands } = useOrchestrationParts(props);
+  const { structure, revealSideRef, openLineMenu, previewLeadIn, canvasProps, layout, dialogs, onDelete, sections, state, lines, anchor, marked, view, loopSpan, selectedBands } = useOrchestrationParts(props);
   const [loopLine, setLoopLine] = useState(false);
   // 仅在进入页面时跟随新选中的字或句，保留编排自己的多选和结构目标。
   useEffect(() => store.followCurrentLine(), [store]);
@@ -78,6 +78,8 @@ export function OrchestrationPage(props: OrchestrationPageProps) {
               onSelectLines={boxLines}
               selectedBands={selectedBands}
               onSelectBand={selectBand}
+              onLineMenu={openLineMenu}
+              onOpenLeadIn={previewLeadIn}
               help={TIMELINE_HELP}
               leading={
                 <Transport

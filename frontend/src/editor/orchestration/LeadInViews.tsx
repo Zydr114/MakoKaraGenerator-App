@@ -59,6 +59,7 @@ export interface LeadInActions {
   onAdd: (lineId?: string) => void;
   onGenerate: () => void;
   onShowStyle: () => void;
+  onPreview?: (id: string) => void;
   onUpdate: (leadIn: OrchestrationLeadIn, patch: LeadInPatch, done: string) => void;
   onDelete: (leadIn: OrchestrationLeadIn, exclude: boolean) => void;
 }
@@ -153,6 +154,7 @@ export function LeadInList(props: {
       {unavailable && <Note>{unavailable}</Note>}
       <List
         label="前奏列表"
+        {...(actions.onPreview && { onAction: (id) => actions.onPreview?.(String(id)) })}
         items={props.leadIns}
         textValue={(leadIn) => lineLabel(props.lines, leadIn.targetLineId)}
         selectedKeys={props.selectedId ? [props.selectedId] : []}

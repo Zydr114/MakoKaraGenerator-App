@@ -1206,6 +1206,16 @@ try {
 
   // 默认样式入口与预设立即生效。
   const nodeIds = await page.eval(js(`return rows().map((row) => row.id);`));
+  const linePoint = await timelinePoint(page, 4.5, 'lines');
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await page.send('Input.dispatchMouseEvent', { type, ...linePoint, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 });
+  }
+  await ui.click(page, 'menuitem', '添加前奏提示…', { scope: '@menu' });
+  await ui.waitDialog(page, '添加前奏');
+  check(await page.eval(js(`return selectText('目标句', '@dialog').includes('第 2 句');`)), '右键在当前歌词轨添加前奏，目标是点击的句子');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, '添加前奏');
+  await clickTimeline(page, 1.5, 'lines');
   await ui.menu(page, '前奏提示', '为第 1 句添加前奏…');
   await ui.waitDialog(page, '添加前奏');
   check(await page.eval(js(`return selectText('目标句', '@dialog').includes('第 1 句');`)), '顶部前奏菜单预填所选歌词');
@@ -1275,6 +1285,18 @@ try {
       frameLeadAfter !== frameLeadBefore,
     `添加前奏（0.4 秒）：一条历史，选中新前奏；列表一行（${addedLeadIn.row.text}），点前奏轨上的一段也选中它；0.3 秒处的帧变化`,
   );
+
+  const leadRow = await page.eval(`(() => {
+    const r = document.querySelector('.lead-in-list [data-lead-in-id]').getBoundingClientRect();
+    return { x: r.x + 20, y: r.y + 10 };
+  })()`);
+  await canvasDoubleClick(page, leadRow);
+  await page.waitFor(js(`return previewTitle().includes('· 0:00.400');`), '双击列表前奏定位', 10_000);
+  await clickTimeline(page, 1.5, 'ruler');
+  await canvasDoubleClick(page, await timelinePoint(page, 0.3, 'leadIns'));
+  await page.waitFor(js(`return previewTitle().includes('· 0:00.400');`), '双击前奏轨定位', 10_000);
+  check(true, '列表和时间轴双击均定位到倒计时内');
+  await ui.click(page, 'button', '切换到主歌词');
 
   // 前奏属性：时长、停用、启用、改名
   await commit(page, '时长', '0.3', '.lead-in-inspector');

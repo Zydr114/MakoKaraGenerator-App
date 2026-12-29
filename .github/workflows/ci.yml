@@ -59,12 +59,15 @@ jobs:
             cmake \
             pkg-config \
             libsystemd-dev \
-            ffmpeg \
             fonts-noto-cjk \
             fonts-noto-color-emoji \
             fonts-dejavu-core \
             libfontconfig1 \
             libfreetype6
+
+      - name: Install and verify FFmpeg for export tests (Linux)
+        if: runner.os == 'Linux'
+        run: bash scripts/setup-ci-ffmpeg.sh
 
       - name: Verify native media-envelope CTests (Linux)
         if: runner.os == 'Linux'
@@ -321,12 +324,15 @@ jobs:
             cmake \
             pkg-config \
             libsystemd-dev \
-            ffmpeg \
             fonts-noto-cjk \
             fonts-noto-color-emoji \
             fonts-dejavu-core \
             libfontconfig1 \
             libfreetype6
+
+      - name: Install and verify FFmpeg for export tests (Linux)
+        if: runner.os == 'Linux'
+        run: bash scripts/setup-ci-ffmpeg.sh
 
       - name: Install integration dependencies (Windows)
         if: runner.os == 'Windows'

@@ -43,8 +43,10 @@ function Invoke-Checked([string]$Command, [string[]]$Arguments) {
 }
 
 $cache = (Resolve-Path -LiteralPath $CacheDirectory).Path
-$cmakeBin = Split-Path -Parent (Get-Command cmake.exe -CommandType Application -ErrorAction Stop).Source
-$ninjaBin = Split-Path -Parent (Get-Command ninja.exe -CommandType Application -ErrorAction Stop).Source
+# Hosted runners can expose multiple installations. Passing an array to
+# Invoke-Checked's string[] would join the matches into one invalid path.
+$cmakeExe = (Get-Command cmake.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Path
+$ninjaExe = (Get-Command ninja.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Path
 $output = [IO.Path]::GetFullPath($OutputDirectory, (Get-Location).Path)
 if (Test-Path -LiteralPath $output) { throw "Output already exists: $output" }
 foreach ($name in $pins.Keys) {
@@ -74,7 +76,12 @@ foreach ($name in $pins.Keys) {
 $recipe = @'
 set -euo pipefail
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0
-export PATH="$PWD/llvm-mingw-20261117-ucrt-x86_64/bin:/usr/bin:$(/usr/bin/cygpath -u "$2"):$(/usr/bin/cygpath -u "$3")"
+export PATH="$PWD/llvm-mingw-20261117-ucrt-x86_64/bin:/usr/bin"
+cmake_exe=$(cygpath -u "$2")
+ninja_exe=$(cygpath -u "$3")
+ninja_native=$(cygpath -m "$3")
+"$cmake_exe" --version
+"$ninja_exe" --version
 unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR \
     MAKEFLAGS MFLAGS MAKEFILES CC CXX AR AS LD NM RANLIB STRIP RC CL C_INCLUDE_PATH \
     CPLUS_INCLUDE_PATH CPATH LIBRARY_PATH INCLUDE LIB LIBPATH
@@ -101,14 +108,15 @@ cp nv-codec-headers-12.1.14.1/include/ffnvcodec/*.h x264-install/include/ffnvcod
 sed 's|@@PREFIX@@|../x264-install|g' nv-codec-headers-12.1.14.1/ffnvcodec.pc.in > x264-install/lib/pkgconfig/ffnvcodec.pc
 
 printf '%s\n' '[windows-export-tools] Building static x265, Opus and libvpx'
-cmake_opts=(-G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release
+cmake_opts=(-G Ninja "-DCMAKE_MAKE_PROGRAM:FILEPATH=$ninja_native"
+    -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release
     -DCMAKE_C_COMPILER="$target-clang" -DCMAKE_CXX_COMPILER="$target-clang++" -DCMAKE_RC_COMPILER="$target-windres")
-cmake -S x265_4.2/source -B x265-build "${cmake_opts[@]}" -DGIT_ARCHETYPE=1 \
+"$cmake_exe" -S x265_4.2/source -B x265-build "${cmake_opts[@]}" -DGIT_ARCHETYPE=1 \
     -DENABLE_CLI=OFF -DENABLE_SHARED=OFF -DENABLE_ASSEMBLY=ON
-cmake --build x265-build --target x265-static --parallel "$jobs"
-cmake -S opus-1.6.1 -B opus-build "${cmake_opts[@]}" \
+"$cmake_exe" --build x265-build --target x265-static --parallel "$jobs"
+"$cmake_exe" -S opus-1.6.1 -B opus-build "${cmake_opts[@]}" \
     -DOPUS_BUILD_SHARED_LIBRARY=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_BUILD_PROGRAMS=OFF
-cmake --build opus-build --target opus --parallel "$jobs"
+"$cmake_exe" --build opus-build --target opus --parallel "$jobs"
 cd libvpx-1.17.0
 CROSS="$target-" CC="$target-clang" CXX="$target-clang++" LD="$target-clang" AR=llvm-ar STRIP=llvm-strip \
     ./configure --target=x86_64-win64-gcc --as=nasm --disable-examples --disable-tools --disable-docs \
@@ -183,7 +191,7 @@ $recipePath = Join-Path $work 'compile.sh'
 [IO.File]::WriteAllText($recipePath, ($recipe -replace "`r`n", "`n") + "`n")
 Push-Location -LiteralPath $work
 try {
-    Invoke-Checked (Join-Path $msys 'usr/bin/bash.exe') @('--noprofile', '--norc', './compile.sh', "$Jobs", $cmakeBin, $ninjaBin)
+    Invoke-Checked (Join-Path $msys 'usr/bin/bash.exe') @('--noprofile', '--norc', './compile.sh', "$Jobs", $cmakeExe, $ninjaExe)
 } finally {
     Pop-Location
 }

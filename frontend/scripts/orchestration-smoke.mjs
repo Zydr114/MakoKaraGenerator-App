@@ -36,6 +36,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { connectDesktop, launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
+import { clickTimeline, timelinePoint } from './timeline-point.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -183,26 +184,8 @@ async function gotoPage(page, value, ready) {
   await page.waitFor(ready, `进入 ${value}`);
 }
 
-/** 底部的提示条可能盖住时间轴：有就点掉。 */
-async function dismissToast(page) {
-  if (await ui.exists(page, 'button', '关闭提示')) await ui.click(page, 'button', '关闭提示', { timeout: 3_000 }).catch(() => undefined);
-  await page.waitFor(`!document.querySelector('.toast-region .toast')`, '提示条消失', 10_000);
-}
-
 const playheadText = `(document.querySelector('.transport-time-cur')?.textContent ?? '')`;
 
-/** 时间轴上的点击：t 秒处，lane 是 ruler／lines／clips／leadIns；modifiers 8 是 Shift。全曲视图下 12 秒铺满画布宽度。 */
-async function timelinePoint(page, t, lane) {
-  const rect = await page.eval(`(() => { const r = document.querySelector('.timeline-stage-base').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
-  // 主画布不含顶部缩略图。歌词在标尺下方，片段和前奏分别是底部倒数第二、第一条 22px 轨。
-  const y = { ruler: 11, lines: 22 + 4 + 11, clips: rect.h - 33, leadIns: rect.h - 11 }[lane];
-  return { x: rect.x + rect.w * (t / 12), y: rect.y + y };
-}
-async function clickTimeline(page, t, lane, modifiers = 0) {
-  await dismissToast(page);
-  const point = await timelinePoint(page, t, lane);
-  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1, modifiers });
-}
 const treeReady = js(`return rows().length > 0;`);
 
 /** 提交式输入框：填值按回车，再把焦点放回 body。scope 是 CSS 选择器或 '@dialog'。 */
@@ -357,7 +340,12 @@ try {
       hint: hint(),
       panels: panels(),
       unassigned: unassigned(),
-      canvasHeight: document.querySelector('.timeline-stage-base').getBoundingClientRect().height,
+      canvasHeight: document.querySelector('.timeline-canvas').getBoundingClientRect().height,
+      assignedHeight: Number(document.querySelector('.splitter[aria-label="调整时间轴高度"]').getAttribute('aria-valuenow')),
+      contentHeight: document.querySelector('.timeline-stage-base').getBoundingClientRect().height
+        + document.querySelector('.timeline-minimap-canvas').getBoundingClientRect().height,
+      lyricsCurrent: !!document.querySelector('.timeline-current[data-track-id^="branch:"]'),
+      referenceRows: document.querySelectorAll('.timeline-branch-row').length,
       layout: enabled('快速布局…'),
       layoutText: [layoutTag(), ...sectionLayouts()],
       layoutMode: segEnabled('画布模式', '布局参考'),
@@ -370,9 +358,21 @@ try {
   check(bar.containerDisabled && bar.hint.includes('只有一个歌词容器'), `只有一个容器时默认容器不能改，并写明原因（${bar.hint}）`);
   check(leadInPanel?.text === '前奏 0' && leadInPanel.enabled && bar.layoutMode && bar.layout, `“快速布局…”“布局参考”模式和“${leadInPanel?.text}”列表可用`);
   check(
-    clipPanel?.text === '片段 0' && clipPanel.checked && bar.unassigned === '未单独分配 4 句' && bar.canvasHeight >= 22 + 104 + 2 * 22,
-    `歌词分配显示“${bar.unassigned}”，下面是“${clipPanel?.text}”列表；时间轴多了片段轨和前奏轨（画布高 ${bar.canvasHeight}）`,
+    clipPanel?.text === '片段 0' && clipPanel.checked && bar.unassigned === '未单独分配 4 句',
+    `歌词分配显示“${bar.unassigned}”，下面是“${clipPanel?.text}”列表`,
   );
+  check(
+    bar.lyricsCurrent && bar.referenceRows === 0 && bar.canvasHeight >= 170 &&
+      Math.abs(bar.canvasHeight - bar.assignedHeight) <= 1 && Math.abs(bar.canvasHeight - bar.contentHeight) <= 1,
+    `只有主歌词时，总览和波形占满 ${bar.canvasHeight}px 的画布，不预留空片段和前奏轨`,
+  );
+  const checkTimeline = async (label) => {
+    const view = await page.eval(`({
+      height: document.querySelector('.timeline-canvas').getBoundingClientRect().height,
+      lyricsCurrent: !!document.querySelector('.timeline-current[data-track-id^="branch:"]'),
+    })`);
+    check(view.lyricsCurrent && view.height === bar.canvasHeight, `${label}仍以主歌词为当前轨，画布保持 ${bar.canvasHeight}px（实测 ${view.height}px）`);
+  };
   check(bar.empty.includes('还没有片段') && bar.add, `片段列表写明还没有片段（${bar.empty}）；“新建片段”可用`);
   check(bar.layoutText.join('、') === '布局：自动布局、布局：自动布局', `歌词分配和结构树的来源标题都显示当前布局（${bar.layoutText.join('、')}）`);
 
@@ -406,9 +406,11 @@ try {
   await page.waitFor(`${span} !== ${JSON.stringify(all)}`, '放大局部时间轴');
   const zoomed = await page.eval(span);
   await gotoPage(page, 'lyrics', `!!document.querySelector('.line-list')`);
+  await checkTimeline('切到歌词页后');
   const kept = await page.eval(playheadText);
   const inLyrics = await page.eval(span);
   await gotoPage(page, 'appearance', `!!document.querySelector('.appearance .timeline-span')`);
+  await checkTimeline('切到外观页后');
   const inAppearance = await page.eval(span);
   await gotoPage(page, 'orchestration', treeReady);
   const back = await page.eval(playheadText);
@@ -624,7 +626,7 @@ try {
 
   // 7b. 范围快速布局（G19）：时间轴上选第 2～3 句，只给这几句套单行居中
   const rangeStart = layoutStart + 4;
-  // 切换页面后时间轴重新挂载、缩放回到缺省，先回到全曲视图。
+  // 切换页面会保留缩放，按素材秒数点击前先确认全曲视图。
   await ui.click(page, 'button', '全曲');
   await clickTimeline(page, 4.5, 'lines');
   await clickTimeline(page, 7.5, 'lines', 8);
@@ -681,6 +683,7 @@ try {
   const keptView = await page.eval(js(`return { titles: groupTitles(), tree: rows().find((r) => r.selected)?.name, tag: rangeTag(), original: value('原段'), isDefault: value('默认段') };`));
   await clickTimeline(page, 4.5, 'clips');
   await page.waitFor(js(`return path() === '主歌词 / 片段 / 歌词段布局' && clipRows().find((c) => c.selected)?.id === ${JSON.stringify(selectedClip?.id)};`), '点片段轨选中片段');
+  await checkTimeline('单击片段参考轨后');
   const bandView = await page.eval(js(`return { tree: rows().find((r) => r.selected)?.name, tag: rangeTag() };`));
   check(
     keptView.titles.includes('调度上下文') && keptView.tree === '常规' && keptView.original === '第 1～4 句' && keptView.isDefault?.startsWith('是') && bandView.tree === '单行居中' && bandView.tag === '片段范围 · 第 2～3 句',
@@ -1257,6 +1260,7 @@ try {
   await page.waitFor(js(`return path() === '主歌词 / 画面';`), '选中画面');
   await clickTimeline(page, 0.3, 'leadIns');
   await page.waitFor(js(`return path() === '主歌词 / 前奏 / 第 1 句';`), '点前奏轨选中前奏', 10_000);
+  await checkTimeline('单击前奏参考轨后');
   check(
     addedLeadIn.row.text.includes('第 1 句') &&
       addedLeadIn.row.text.includes('0:00.100–0:00.500') &&

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
+import { clickTimeline } from './timeline-point.mjs';
 import { createWebProject } from './web-project.mjs';
 
 const { values } = parseArgs({ options: {
@@ -95,19 +96,14 @@ async function previewHash(page, description) {
     return [...digest].map((value) => value.toString(16).padStart(2, '0')).join('');
   })()`);
 }
-async function clickStage(page, laneY) {
-  // 标尺和歌词在主画布内，不能把顶部全曲缩略条当作标尺。
-  const point = await page.eval(`(() => { const r = document.querySelector('.orchestration .timeline-stage-base').getBoundingClientRect(); return { x: r.x + r.width * 1.5 / 12, y: r.y + ${laneY} }; })()`);
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
-}
 async function seekLine(page) {
-  await clickStage(page, 11);
+  await clickTimeline(page, 1.5, 'ruler');
   await page.waitFor(`${playhead}.startsWith('0:01.5')`, '定位播放头至 1.5 秒', 30_000);
 }
 async function clickLine(page) {
   if (await ui.exists(page, 'button', '关闭提示')) await ui.click(page, 'button', '关闭提示');
   await ui.click(page, 'button', '全曲');
-  await clickStage(page, 22 + 4 + 11);
+  await clickTimeline(page, 1.5, 'lines');
   await page.waitFor(`document.querySelector('.line-inspector .line-text')?.textContent.includes('朝光')`, '选中第一句', 30_000);
 }
 

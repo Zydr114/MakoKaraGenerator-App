@@ -78,8 +78,8 @@ public static class PresetSceneStyleProjection
             ?? frame?.Lines.FirstOrDefault(line => line.Content.Id == lineId);
         if (sample is not null) return LyricsForBinding(snapshot, sample, tokenId, frame!, resolver);
         if (TextPresentationCatalog.For(snapshot).Find(lineId) is { } caption) return caption.StyleFor(tokenId);
-        return (resolver ?? Resolver(snapshot)).ResolveLyrics(lineId, tokenId, sample?.DisplayClipId,
-            sample is null ? null : NodePath(snapshot, sample.ElementId, frame));
+        var basis = (resolver ?? Resolver(snapshot)).ResolveLyrics(lineId, tokenId, null, null);
+        return snapshot.TokenTypography?.Resolve(basis, tokenId, null, []) ?? basis;
     }
 
     /// <summary>按真实装载解析源外观；退出副本使用隐藏左极限的固定来源，不读取当前槽位。</summary>
@@ -91,8 +91,9 @@ public static class PresetSceneStyleProjection
         if (sample.Content.Resolution is not null) return sample.Content.StyleFor(tokenId);
         var source = LayoutReferenceScene.StyleSource(snapshot, sample);
         if (!ReferenceEquals(source, snapshot)) resolver = null;
-        return (resolver ?? Resolver(source)).ResolveLyrics(sample.Content.Id, tokenId, sample.DisplayClipId,
-            NodePath(source, sample.ElementId, frame));
+        var path = NodePath(source, sample.ElementId, frame);
+        var basis = (resolver ?? Resolver(source)).ResolveLyrics(sample.Content.Id, tokenId, sample.DisplayClipId, path);
+        return source.TokenTypography?.Resolve(basis, tokenId, sample.DisplayClipId, path) ?? basis;
     }
 
     /// <summary>真实提示组／标记来源及其节点自身样式应用；与歌词工程／分支／槽位预设解耦。</summary>

@@ -83,9 +83,53 @@ public sealed class V2TypographyPackageTests
         Assert.Equal([64f, 96f, 64f], units.Select(c => c.Typography!.FontSizePx));
         Assert.Equal(Mono, units[1].Typography!.FontFamilyName);
         Assert.Equal(units[1].Target, Assert.Single(frame.ClusterFonts).Key);
+        Assert.Empty(frame.ConflictDiagnostics);
         Assert.Same(snapshot, frame.Snapshot);
         Assert.Null(snapshot.Lyrics.AllLines.Single().Tokens[1].StyleOverride);
         Assert.Equal(96f, frame.Scene.Lines[0].Content.Lyric!.Tokens[1].StyleOverride!.FontSizePx);
+    }
+
+    [Fact]
+    public async Task 工程订阅不扩大排版绑定且仅报告实际发生冲突的属性()
+    {
+        var snapshot = Snapshot(
+            Package("demo.first", "", """
+                foreach (var t in source.Tokens)
+                    if (t.Text == "i") output.Set(t.Id, fontSizePx: 72);
+                """),
+            Package("demo.last", "", """
+                if (source.Tokens.Length != 1 || source.Tokens[0].Text != "i")
+                    throw new System.InvalidOperationException("Wrong output scope");
+                output.Set(source.Tokens[0].Id, fontSizePx: 96);
+                """));
+        var line = snapshot.Lyrics.AllLines.Single();
+        var manual = line.Tokens[1] with { StyleOverride = new() { FontFamilyName = Mono, FontSizePx = 52 } };
+        var effects = snapshot.Effects;
+        var bound = effects.Instances[1] with
+        {
+            Binding = new(ProjectEffectBindingKind.Tokens, ids: ["middle"]),
+            Subscription = new("project"),
+        };
+        snapshot = snapshot with
+        {
+            Lyrics = LyricsDocument.Create([line with { Tokens = line.Tokens.SetItem(1, manual) }]),
+            Effects = new(effects.Packages, [effects.Instances[0], bound]),
+        };
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await BaseMaterialPackageFixture.Prepare(source, snapshot);
+        var middle = frame.FinalGeometry[1];
+        var typography = Assert.Single(middle.Clusters).Typography!;
+        Assert.Equal(96f, typography.FontSizePx);
+        Assert.Equal(Mono, typography.FontFamilyName);
+        Assert.Equal(52f, snapshot.Lyrics.AllLines.Single().Tokens[1].StyleOverride!.FontSizePx);
+        var conflict = Assert.Single(frame.ConflictDiagnostics);
+        Assert.Equal("ConfigureTypography", conflict.Stage);
+        Assert.Equal("FontSizePx", conflict.Property);
+        Assert.Equal("demo.first", conflict.Previous.InstanceId.Value);
+        Assert.Equal("demo.last", conflict.Effective.InstanceId.Value);
+        Assert.Equal(middle.BaseGeometry.DrawUnits, conflict.DrawUnits);
     }
 
     [Fact]
@@ -146,7 +190,7 @@ public sealed class V2TypographyPackageTests
         manifest["sdkVersion"] = "2.10.7";
         manifest["requires"] = new JsonArray("cluster.font", "typography.read");
         var controller = manifest["exports"]![0]!;
-        controller["bindingKinds"] = new JsonArray("project");
+        controller["bindingKinds"] = new JsonArray("project", "tokens");
         controller["outputs"] = new JsonArray(new JsonObject
         {
             ["id"] = "font", ["target"] = "cluster", ["kind"] = "StyleModulation", ["requires"] = new JsonArray("cluster.font"),

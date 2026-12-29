@@ -48,7 +48,7 @@ internal sealed partial class FrameEffectHost
                         rules ??= ImmutableArray.CreateBuilder<TokenTypographyRule>();
                         if (rules.Count >= 200_000)
                             throw new EffectOutputException("TypographyBudgetExceeded", "排版声明总量超过二十万条。");
-                        rules.Add(new(id, definition.Binding, value.FontFamilyName, value.FontSizePx));
+                        rules.Add(new(id, definition.Binding, value.FontFamilyName, value.FontSizePx, i));
                     }
                 }
                 finally { output.Invalidate(); }

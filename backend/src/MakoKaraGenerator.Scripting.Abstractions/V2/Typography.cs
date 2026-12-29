@@ -126,6 +126,10 @@ public sealed partial class TextOutput
 
 public abstract partial record TextWrite
 {
+    // 仅用于在实际装载上记录静态声明冲突。帧内的 TextOutput 不能生成这类写入。
+    internal sealed record TypographyDeclaration(TextTarget.Base Base, string? FontFamilyName, float? FontSizePx)
+        : TextWrite(Base);
+
     /// <summary>保留静态几何的底字字簇换字体请求。</summary>
     public sealed record FontFamily : TextWrite
     {

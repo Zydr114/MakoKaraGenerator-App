@@ -15,6 +15,7 @@
     后端实现在 ../MakoKaraGenerator.Rendering.Skia。
   -->
   <ItemGroup>
+    <InternalsVisibleTo Include="MakoKaraGenerator.Scripting" />
     <ProjectReference Include="../MakoKaraGenerator.Core/MakoKaraGenerator.Core.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Scripting.Abstractions/MakoKaraGenerator.Scripting.Abstractions.csproj" />
   </ItemGroup>

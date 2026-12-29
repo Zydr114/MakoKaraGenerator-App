@@ -129,7 +129,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (!synthetic) scene = ExtendExitReplicas(scene, cancellationToken);
         FrameBindingScope scope = new(scene);
-        bool sessionStyles = !_snapshot.HasTokenTypography && !PresetSceneStyleProjection.Resolver(_snapshot).RequiresProjection && !scene.Lines.Any(static line =>
+        bool sessionStyles = _snapshot.TokenTypography is null && !PresetSceneStyleProjection.Resolver(_snapshot).RequiresProjection && !scene.Lines.Any(static line =>
             line.ExitReplica is not null || line.LeadIn is { Style.Effects.ParticipateInTextEffects: true });
         var loadedStyles = sessionStyles ? null : StaticStyleProjection.LoadedSourceStyles(_snapshot, scene);
         var sourceMarkStyles = _snapshot.PresetApplications.Items.IsEmpty ? _sourceMarkStyles : StaticStyleProjection.MarkStyles(_snapshot, scene);
@@ -149,6 +149,8 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<V2.TextTarget, PreparedTextWarpBinding> textWarps = [];
         var projections = ImmutableArray.CreateBuilder<PreparedProjectionBinding>();
         var conflicts = anchorBudget is null ? new FrameConflicts(scene) : null;
+        if (conflicts is not null && _snapshot.TokenTypography?.CompetingRules is { } competing)
+            conflicts.ObserveTypography(_snapshot, _definitions, competing);
         TextWarpBudget warpBudget = new();
         GraphBindingBudget graphBudget = new(GraphBindingBudget.Scope.Frame);
         MaterialUniformScopes materialScopes = new();

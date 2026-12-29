@@ -13,6 +13,39 @@ internal sealed partial class FrameEffectHost
         private readonly List<EffectConflictDiagnostic> _events = [];
         internal ImmutableArray<EffectConflictDiagnostic> Complete() => [.. _events];
 
+        internal void ObserveTypography(ProjectSnapshot snapshot, ImmutableArray<CompiledFrameEffect> owners,
+            IReadOnlyDictionary<string, TokenTypographyRule[]> competing)
+        {
+            var lines = scene.Lines.ToDictionary(line => new BindingId(line.BindingId!));
+            foreach (var sample in scene.TokenGeometries)
+            {
+                var token = sample.BaseOnly;
+                if (!competing.TryGetValue(token.TokenId.Value, out var rules) ||
+                    !lines.TryGetValue(token.BindingId, out var line)) continue;
+                var path = line.ExitReplica?.SourceNodePath ?? PresetSceneStyleProjection.NodePath(snapshot, line.ElementId, scene);
+                TokenTypographyRule? family = null, size = null;
+                foreach (var rule in rules)
+                {
+                    if (!rule.Applies(line.DisplayClipId, path)) continue;
+                    if (rule.FamilyName is not null) Record(ref family, rule, nameof(ClusterTypography.FontFamilyName));
+                    if (rule.SizePx is not null) Record(ref size, rule, nameof(ClusterTypography.FontSizePx));
+                }
+
+                void Record(ref TokenTypographyRule? latest, TokenTypographyRule current, string property)
+                {
+                    if (latest is { } previous)
+                    {
+                        var target = new TextTarget.Base(token);
+                        EffectConflictWriter Declaration(TokenTypographyRule rule) => Writer(owners[rule.OwnerIndex],
+                            new TextWrite.TypographyDeclaration(target, rule.FamilyName, rule.SizePx));
+                        _events.Add(new("PropertyOverride", "ConfigureTypography", scene.TimeUs, token.BindingId,
+                            sample.BaseGeometry.DrawUnits, target, null, property, Declaration(previous), Declaration(current)));
+                    }
+                    latest = current;
+                }
+            }
+        }
+
         internal void Observe(CompiledFrameEffect owner, TextWrite write)
         {
             switch (write)

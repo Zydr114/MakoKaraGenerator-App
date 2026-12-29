@@ -30,6 +30,7 @@ if (!samples) console.warn('[skipped] 找不到后端的 tests/Fixtures/ScriptEf
 
 let backend: TestBackend;
 let client: MakoClient;
+let gpuAvailable: boolean;
 const recorder = new ContractRecorder();
 const stamp = Date.now().toString(36);
 /** 本文件写进个人库的模板，结束时删除。 */
@@ -47,6 +48,7 @@ beforeAll(async () => {
     onExchange: recorder.observer,
     jobPollIntervalMs: 1000,
   });
+  gpuAvailable = (await client.preview.renderBackends()).backends.some(b => b.renderBackend === 'gpu' && b.available);
 });
 
 afterAll(async () => {
@@ -161,6 +163,10 @@ describe.skipIf(!samples)('完整模板（真实 Server）', () => {
     const size = { width: 320, height: 180 };
     const still = (source: TemplatePreviewSource) =>
       client.preview.renderTemplateStill({ source, sampleId: 'workshop-single-line-v1', targetKey: 'line', materialSlot: 'sungFill', size, timeUs: micros(3_000_000), renderBackend: 'gpu' });
+    if (!gpuAvailable) {
+      await expect(still(saved)).rejects.toMatchObject({ status: 503, field: 'renderBackend', failureCode: 'RenderBackendUnavailable' });
+      return;
+    }
     const frame = await still(saved);
     expect(frame.verified).toBe(true);
     expect(frame.preview).toMatchObject({ previewKind: 'template', committable: false, source: { kind: 'template', templateSample: { sampleId: 'workshop-single-line-v1', targetKey: 'line', materialSlot: 'sungFill' } } });
@@ -272,6 +278,10 @@ describe.skipIf(!samples)('完整模板（真实 Server）', () => {
         expect(frame.verified).toBe(true);
         return frame.sha256;
       };
+      if (!gpuAvailable) {
+        await expect(still()).rejects.toMatchObject({ status: 503, field: 'renderBackend', failureCode: 'RenderBackendUnavailable' });
+        return;
+      }
       const before = await still();
       await apply({ kind: 'node', nodeId: containerId, includeDescendants: true });
       const applied = await still();

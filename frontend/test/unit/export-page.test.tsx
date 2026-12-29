@@ -9,7 +9,7 @@ import { ExportPage } from '../../src/editor/export/ExportPage';
 import { ExportStore, type ExportState, type JobTrack } from '../../src/editor/export/export-store';
 import * as readiness from '../../src/editor/model/export-readiness';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
-import { micros, revision, type AudioExportPlan, type AudioMatrixTrack, type IsoDateTime } from '../../src/protocol';
+import { EXPORT_FORMATS, micros, revision, type AudioExportPlan, type AudioMatrixTrack, type IsoDateTime } from '../../src/protocol';
 
 function track(sourceRevision: string, running = false): JobTrack {
   const result: JobTrack = {
@@ -92,6 +92,92 @@ async function mount({ untimed = false, audio = true, lyrics = true, matrixAvail
 }
 
 describe('导出页', () => {
+  it('用途切换优先轻量透明 WebM，记住已选格式并按能力调整音轨、编码器和质量控件', async () => {
+    const { store, container, button, start } = await mount();
+    act(() => store.state$.update(s => ({
+      ...s, capabilities: {
+        ...s.capabilities!, formats: [...EXPORT_FORMATS],
+        formatCapabilities: [{
+          format: 'transparentWebmVp9', extension: '.webm', contentType: 'video/webm', hasAlpha: true,
+          videoEncoders: ['software'], supportsAudio: false, supportsQuality: true,
+          requiresEvenDimensions: false, minWidth: 1, minHeight: 1,
+        }],
+      },
+    })));
+    const choose = (label: string) => act(() => button(label)!.click());
+    const settings = () => container.querySelector('[aria-label="视频用途"]')!;
+    expect(settings().textContent).toContain('编码器');
+    choose('透明叠加');
+    expect(store.state.format).toBe('transparentWebmVp9');
+    expect(settings().textContent?.match(/VP9 透明通道/g)).toHaveLength(1);
+    expect(settings().textContent).not.toContain('编码器');
+    expect(container.querySelector('.export-quality')).toBeTruthy();
+    expect(button('配置多音轨与调性')).toBeUndefined();
+    expect(container.querySelector('.export-sum')?.textContent).toContain('WebM 透明（VP9） · 无音轨');
+    await act(async () => { button('开始导出')!.click(); });
+    expect(start).toHaveBeenCalledWith(false);
+    act(() => store.setFormat('transparentMovAnimation'));
+    expect(container.querySelector('.export-quality')).toBeNull();
+    expect(button('配置多音轨与调性')).toBeTruthy();
+    choose('播放或上传');
+    expect(store.state.format).toBe('opaqueMp4');
+    choose('透明叠加');
+    expect(store.state.format).toBe('transparentMovAnimation');
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('选择透明叠加时跳过部署未启用的预设', async () => {
+    const { store, button } = await mount();
+    act(() => button('透明叠加')!.click());
+    expect(store.state.format).toBe('transparentProRes4444');
+  });
+
+  it('专业参数默认关闭，按编码器、音轨和质量范围联动，已登记的任务参数独立显示', async () => {
+    const { store, container, button } = await mount();
+    const toggle = () => [...container.querySelectorAll<HTMLElement>('.switch-btn')].find(el => el.textContent === '专业参数');
+    expect(toggle()).toBeUndefined();
+    act(() => store.state$.update(s => ({
+      ...s, capabilities: { ...s.capabilities!, formatCapabilities: [{
+        format: 'opaqueMp4', extension: '.mp4', contentType: 'video/mp4', hasAlpha: false,
+        videoEncoders: ['auto', 'software', 'vaapi'], supportsAudio: true, supportsQuality: true,
+        requiresEvenDimensions: true, minWidth: 2, minHeight: 2,
+      }] },
+    })));
+    const panel = () => container.querySelector('.export-encoding');
+    const edit = (index: number, value: string) => act(() => {
+      const input = panel()!.querySelectorAll<HTMLInputElement>('.tf input')[index]!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(panel()).toBeNull();
+    act(() => toggle()!.click());
+    edit(0, '0');
+    expect(button('开始导出')!.disabled).toBe(true);
+    expect(panel()?.textContent).toContain('1–51');
+    act(() => button('目标码率')!.click());
+    expect(store.state.encodingDraft?.videoValue).toBe('');
+    expect(button('开始导出')!.disabled).toBe(false);
+    edit(0, '5000');
+    edit(1, '321');
+    expect(button('开始导出')!.disabled).toBe(true);
+    act(() => store.setIncludeAudio(false));
+    expect(panel()?.textContent).not.toContain('音频码率');
+    expect(button('开始导出')!.disabled).toBe(false);
+    act(() => store.setEncodingDraft({ ...store.state.encodingDraft!, speedPreset: 'slow' }));
+    expect(panel()?.textContent).toContain('自动模式将使用软件编码器');
+    expect(container.textContent).toContain('自动（软件编码）');
+    act(() => store.setVideoEncoder('vaapi'));
+    expect(panel()?.textContent).not.toContain('编码速度');
+    expect(store.state.encodingDraft?.speedPreset).toBe('default');
+    act(() => button('透明叠加')!.click());
+    expect(toggle()).toBeUndefined();
+    expect(store.state.encodingDraft).toBeUndefined();
+    const job = track('3');
+    job.job.exportInput!.encodingOptions = { qualityValue: 12, speedPreset: 'slow' };
+    act(() => store.state$.update(s => ({ ...s, exportJob: job })));
+    expect(container.textContent).toContain('任务专业参数 · 质量值 12 · 编码速度 慢');
+  });
+
   it('工程快门随修订更新，单次覆盖不写工程，已有任务使用自己的参数', async () => {
     const current = track('3');
     current.job.exportInput!.motionBlur = { enabled: true, shutterAngle: 45, sampleCount: 7, samplePattern: 'Uniform' };
@@ -201,7 +287,7 @@ describe('导出页', () => {
     const { container, start, button } = await mount();
     expect(container.querySelector('.export-stage')).toBeNull();
     expect(container.querySelector('[aria-label="格式"]')?.textContent).toContain('播放或上传');
-    expect(container.querySelector('.export-sum')?.textContent).toContain('MP4 · 不透明 · 含音轨');
+    expect(container.querySelector('.export-sum')?.textContent).toContain('MP4（H.264） · 含音轨');
     expect(container.querySelector('.export-sum')?.textContent).toContain('导出不会保存工程修改');
     expect(container.querySelector('details[open]')).toBeNull();
     expect(container.querySelector('details [data-check="duration"][data-level="ok"]')).toBeTruthy();
@@ -228,7 +314,7 @@ describe('导出页', () => {
     const { button, container, start } = await mount({ audio: false, lyrics: false, state: { format: 'transparentProRes4444' } });
     expect(button('导出歌词文件')).toBeUndefined();
     expect(button('配置多音轨与调性')).toBeUndefined();
-    expect(container.querySelector('.export-sum')?.textContent).toContain('MOV · 透明 · 无音轨');
+    expect(container.querySelector('.export-sum')?.textContent).toContain('MOV 透明（ProRes 4444） · 无音轨');
     await act(async () => { button('开始导出')!.click(); });
     expect(start).toHaveBeenCalledWith(false);
   });
@@ -288,7 +374,7 @@ describe('导出页', () => {
     expect(container.querySelector('.export-sum strong')?.textContent).toContain('已生成 · MP4（H.264） · 标准 · 含音轨');
     expect(container.querySelector('.export-facts')?.textContent).toContain('成片校验解码帧数、时长和编码符合要求');
     expect(container.querySelector('[data-check="validation"]')?.textContent).toContain('可选试渲染');
-    expect(container.querySelector('.export-sum')?.textContent).toContain('重新导出 · MOV · 透明 · 无音轨');
+    expect(container.querySelector('.export-sum')?.textContent).toContain('重新导出 · MOV 透明（ProRes 4444） · 无音轨');
     expect(container.querySelector('.export-frame-placeholder')?.textContent).not.toContain('透明');
     expect(container.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-27T06:00:00Z');
     await act(async () => { button('调整导出设置')!.click(); });

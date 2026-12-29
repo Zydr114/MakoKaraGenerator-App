@@ -131,7 +131,7 @@ try {
   await hit(rows + ' .timeline-branch-name', .5);
   await wait(title + " === '文本块'", '点轨名切换');
   const pos = await page.eval(position);
-  const skins = values['all-skins'] ? ['md3', 'fluent', 'macos', 'adobe', 'synth'] : ['md3'];
+  const skins = values['all-skins'] ? ['md3', 'fluent', 'macos', 'adobe', 'synth', 'pop'] : ['md3'];
   for (const skin of skins) {
     await size(1440, 900);
     if (skin !== 'md3') await settings(skin);

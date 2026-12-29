@@ -47,7 +47,7 @@ Host（`WorkerProcessProxy`）与 `Backend.Worker` 之间通过标准输入输�
 | `WorkerSlotWidthContract` | `SceneMeasurementWorker.MeasureSlotWidthsAsync` | [双行智能布局](../../../docs/plan/karaoke-double-smart-layout.md)按候选工程的实际槽位批量测量静态行宽，不生成像素帧 |
 | `WorkerSceneMeasurementContract` | `SceneMeasurementWorker` | 编排画布与布局参考所需的真实墨迹边界、行框与字簇几何测量 |
 | `WorkerValidationContract` / `RuntimeValidationWorkerContract` | `StaticValidationTask` / `RuntimeFrameValidator` | 工程导出前 600 帧正式验证与作者草稿 300 帧工坊准入体检 |
-| `WorkerExportContract` | `StaticExportTask` + `VideoExporter` | 多通道并行帧渲染、硬件/软件编码导出 MP4 / ProRes 4444 与实时抽帧进度回报 |
+| `WorkerExportContract` | `StaticExportTask` + `VideoExporter` | 按 ExportProfile 探测 MP4、WebM、MOV 的编码与音轨能力，多通道并行渲染、回报进度并验证成片及透明通道 |
 | `WorkerAnalysisContract` | `StaticAudioAnalysisTask` | 48kHz 单声道离线节拍包络分析（`bass-pulse-rbj-v1`） |
 | `PackageResourceWorkerContract` | `PackageResourceTask` | 作者包图片/SVG/着色器资源的隔离合法性校验 |
 

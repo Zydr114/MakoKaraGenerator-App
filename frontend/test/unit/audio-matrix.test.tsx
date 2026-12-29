@@ -11,6 +11,7 @@ import {
   missingModelsForStages,
   mixUsage,
   moveMatrixTrack,
+  outputFileName,
   toDb,
   toPercent,
   toggleBatchTracks,
@@ -229,4 +230,13 @@ describe('AudioMatrixGroup', () => {
 
     expect(audioMatrixError(baseState, true)).toBeUndefined();
   });
+});
+
+
+it('分文件预览采用对应预设的扩展名', () => {
+  const track = { recipe: 'guide', semitones: 2 } as const;
+  expect(outputFileName(track, 1, 'opaqueMp4Hevc')).toBe('02-guide-+2.mp4');
+  expect(outputFileName(track, 1, 'transparentMovAnimation')).toBe('02-guide-+2.mov');
+  expect(outputFileName(track, 1, 'opaqueWebmVp9')).toBe('02-guide-+2.webm');
+  expect(outputFileName(track, 1, 'transparentWebmVp9')).toBe('02-guide-+2.webm');
 });

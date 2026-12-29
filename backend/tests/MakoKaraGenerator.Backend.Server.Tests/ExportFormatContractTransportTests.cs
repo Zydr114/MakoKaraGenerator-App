@@ -6,6 +6,35 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 
 public sealed class ExportFormatContractTransportTests : PreviewTransportTestBase
 {
+    [Fact]
+    public async Task 专业编码覆盖经过准入校验及收据进入固定任务()
+    {
+        await using Fixture f = await Fixture.Create(exportFixture: true);
+        string route = $"/api/v1/project-sessions/{f.Project.ProjectSessionId}/export-jobs";
+        var caps = (await f.Http.GetFromJsonAsync<ExportTaskCapabilitiesDto>("/api/v1/export-capabilities", Json))!;
+        Assert.Equal(caps.Formats, caps.FormatCapabilities!.Select(item => item.Format));
+        Assert.DoesNotContain(caps.FormatCapabilities!, item => item.HasAlpha && item.SupportsQuality);
+        using var rejected = await f.Http.PostAsJsonAsync(route, new ExportJobRequest("0", IncludeAudio: false,
+            Metadata: f.Metadata(), EncodingOptions: new(22, VideoBitrateKbps: 2400)), Json);
+        await Error(rejected, HttpStatusCode.UnprocessableEntity, BackendErrorCode.ExportInputRejected);
+        using var fixedQuality = await f.Http.PostAsJsonAsync(route, new ExportJobRequest("0", "transparentProRes4444",
+            false, f.Metadata(), EncodingOptions: new(20)), Json);
+        await Error(fixedQuality, HttpStatusCode.UnprocessableEntity, BackendErrorCode.ExportInputRejected);
+        Assert.Equal(0, f.Exporter.Calls);
+        var options = new ExportEncodingOptionsDto(17, "slow");
+        using var accepted = await f.Http.PostAsJsonAsync(route, new ExportJobRequest("0", IncludeAudio: false,
+            Metadata: f.Metadata(), EncodingOptions: options), Json);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var job = (await accepted.Content.ReadFromJsonAsync<JobResponse>(Json))!;
+        Assert.Equal(options, job.ExportInput!.EncodingOptions);
+        await f.Exporter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.Equal(options, f.Exporter.Input!.EncodingOptions);
+        Assert.Equal("software", f.Exporter.Input.VideoEncoder);
+        using var cancel = await f.Http.PostAsJsonAsync($"/api/v1/jobs/{job.JobId}/cancel", f.Metadata(), Json);
+        Assert.True(cancel.IsSuccessStatusCode);
+        await WaitUntil(() => f.Projects.ReadJob(f.Client.ClientId, job.JobId).Response!.State == "cancelled");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

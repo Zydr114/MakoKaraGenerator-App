@@ -20,8 +20,11 @@ public sealed record EncoderAvailability(
     bool HasH264Encoder,
     string? Problem)
 {
-    /// <summary>能否开始导出。</summary>
-    public bool CanExport => IsAvailable && HasH264Encoder;
+    /// <summary>已编入软件视频编码器的预设。完整能力还需 Worker 验证封装器与解码器。</summary>
+    public IReadOnlyList<ExportVideoFormat> SoftwareFormats { get; init; } = [];
+
+    /// <summary>是否至少编入一种受支持的软件视频编码器。</summary>
+    public bool CanExport => IsAvailable && (HasH264Encoder || SoftwareFormats.Count > 0);
 
     /// <summary>探测本机 FFmpeg。</summary>
     /// <param name="executablePath">可执行文件名或路径。</param>
@@ -33,8 +36,7 @@ public sealed record EncoderAvailability(
     /// 而不是一个需要自己包装的底层异常。
     /// </para>
     /// <para>
-    /// 分两步探测：<c>-version</c> 确认能启动；<c>-encoders</c> 确认 H.264 编码器在
-    /// ——装了 FFmpeg 但没编进 libx264 的发行版确实存在（某些精简构建）。
+    /// 用 <c>-version</c> 确认能启动，再用 <c>-encoders</c> 匹配各预设的软件编码器。
     /// </para>
     /// </remarks>
     public static async Task<EncoderAvailability> ProbeAsync(
@@ -95,16 +97,18 @@ public sealed record EncoderAvailability(
                 .ExecuteBufferedAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            bool hasH264 = encodersResult.StandardOutput.Contains("libx264", StringComparison.Ordinal);
+            var encoders = HardwareEncoderProbe.CompiledVideoEncoders(encodersResult.StandardOutput);
+            var formats = Enum.GetValues<ExportVideoFormat>().Where(format => encoders.Contains(format.Profile().SoftwareEncoder)).ToArray();
 
             return new EncoderAvailability(
                 IsAvailable: true,
                 ExecutablePath: executablePath,
                 Version: version,
-                HasH264Encoder: hasH264,
-                Problem: hasH264
-                    ? null
-                    : "本机 FFmpeg 没有 libx264 编码器，无法导出 MP4；请改用带 libx264 的构建。");
+                HasH264Encoder: encoders.Contains("libx264"),
+                Problem: formats.Length == 0 ? "本机 FFmpeg 没有可用的软件视频编码器。" : null)
+            {
+                SoftwareFormats = Array.AsReadOnly(formats),
+            };
         }
         catch (Win32Exception exception)
         {

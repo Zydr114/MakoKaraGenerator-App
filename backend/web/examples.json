@@ -110286,6 +110286,177 @@
       "valid": false
     },
     {
+      "name": "p1p2-export-opaqueMp4Hevc",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": false,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "opaqueMp4Hevc"
+      },
+      "valid": true
+    },
+    {
+      "name": "p1p2-export-opaqueWebmVp9",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": false,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "opaqueWebmVp9"
+      },
+      "valid": true
+    },
+    {
+      "name": "p1p2-export-transparentWebmVp9",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": false,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "transparentWebmVp9"
+      },
+      "valid": true
+    },
+    {
+      "name": "p1p2-export-transparentMovAnimation",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": false,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "transparentMovAnimation"
+      },
+      "valid": true
+    },
+    {
+      "name": "p1p2-export-options-custom",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": true,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "opaqueMp4Hevc",
+        "encodingOptions": {
+          "qualityValue": 17,
+          "speedPreset": "slow",
+          "audioBitrateKbps": 160
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "p1p2-export-options-target",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": true,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "opaqueMp4Hevc",
+        "encodingOptions": {
+          "videoBitrateKbps": 6400
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "p1p2-export-options-conflict",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": true,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "opaqueMp4Hevc",
+        "encodingOptions": {
+          "qualityValue": 20,
+          "videoBitrateKbps": 6400
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "p1p2-export-options-speed",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": true,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "opaqueMp4Hevc",
+        "encodingOptions": {
+          "speedPreset": "ultra"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "p1p2-export-options-bitrate",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": true,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "opaqueMp4Hevc",
+        "encodingOptions": {
+          "audioBitrateKbps": 321
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "p1p2-export-options-unknown",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "0",
+        "includeAudio": true,
+        "metadata": {
+          "requestId": "p1p2-export",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "format": "opaqueMp4Hevc",
+        "encodingOptions": {
+          "arguments": "-y"
+        }
+      },
+      "valid": false
+    },
+    {
       "name": "p1p2-PreviewRuntimeInfoResponse-runtime-profiles",
       "schema": "PreviewRuntimeInfoResponse",
       "value": {
@@ -176196,5 +176367,5 @@
       }
     }
   ],
-  "contractVersion": "1.82.0"
+  "contractVersion": "1.83.0"
 }

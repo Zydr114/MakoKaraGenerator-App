@@ -35,7 +35,10 @@ export interface ValidationCapabilities {
   disabledReason?: BackendErrorResponse;
 }
 
-export const EXPORT_FORMATS = ['opaqueMp4', 'transparentProRes4444'] as const;
+export const EXPORT_FORMATS = [
+  'opaqueMp4', 'transparentProRes4444', 'opaqueMp4Hevc',
+  'opaqueWebmVp9', 'transparentWebmVp9', 'transparentMovAnimation',
+] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 export const EXPORT_QUALITIES = ['draft', 'standard', 'high'] as const;
@@ -44,8 +47,33 @@ export type ExportQuality = (typeof EXPORT_QUALITIES)[number];
 export const EXPORT_VIDEO_ENCODERS = ['auto', 'software', 'nvenc', 'vaapi', 'qsv', 'amf'] as const;
 export type ExportVideoEncoder = (typeof EXPORT_VIDEO_ENCODERS)[number];
 
+export const EXPORT_SPEED_PRESETS = ['fast', 'medium', 'slow'] as const;
+export type ExportSpeedPreset = (typeof EXPORT_SPEED_PRESETS)[number];
+
+/** 单次导出的编码覆盖。质量值与视频码率互斥，未指定的参数沿用档位设置。 */
+export interface ExportEncodingOptions {
+  qualityValue?: number | null;
+  speedPreset?: ExportSpeedPreset | null;
+  videoBitrateKbps?: number | null;
+  audioBitrateKbps?: number | null;
+}
+
 export const EXPORT_VERIFICATION_MODES = ['fast', 'fullDecode'] as const;
 export type ExportVerificationMode = (typeof EXPORT_VERIFICATION_MODES)[number];
+
+/** 单一预设实测可用的编码器和输出约束。extension 包含起始的点。 */
+export interface ExportFormatCapability {
+  format: string;
+  videoEncoders: string[];
+  supportsAudio: boolean;
+  supportsQuality: boolean;
+  requiresEvenDimensions: boolean;
+  minWidth: number;
+  minHeight: number;
+  hasAlpha: boolean;
+  extension: string;
+  contentType: string;
+}
 
 /**
  * GET /api/v1/export-capabilities。限制类字段省略（或 null）表示部署没有施加这一维度的限制。
@@ -60,7 +88,9 @@ export interface ExportCapabilities {
   /** 省略 quality 时的默认档位。 */
   quality: string;
   qualities?: string[];
+  /** 旧后端的 H.264 编码器列表。 */
   videoEncoders?: string[];
+  formatCapabilities?: ExportFormatCapability[];
   audioMatrixAvailable?: boolean;
   rubberBandAvailable?: boolean;
   audioMatrixMessage?: string;
@@ -110,6 +140,7 @@ export interface ExportJobInput {
   /** 省略为 standard。 */
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder | null;
+  encodingOptions?: ExportEncodingOptions | null;
   /** 导出验证模式：省略或 fast 为快速容器/封包校验，fullDecode 为完整逐帧解码校验（较慢）。 */
   verificationMode?: ExportVerificationMode | null;
   /** 省略为 true；工程没有音频时必须为 false。 */
@@ -143,6 +174,7 @@ export interface ExportJobInputSnapshot {
   includeAudio: boolean;
   quality: ExportQuality;
   videoEncoder?: ExportVideoEncoder | null;
+  encodingOptions?: ExportEncodingOptions | null;
   verificationMode?: ExportVerificationMode | null;
   audio?: { assetId: string; sizeBytes: number; sha256: string; audioProfile?: string } | null;
   /** 固定任务实际采用的快门参数。旧任务可能没有记录。 */
@@ -168,7 +200,7 @@ export interface ValidationJobResult {
 
 export interface ExportArtifactReference {
   artifactId: string;
-  /** video/mp4 或 video/quicktime。 */
+  /** 视频 MIME 类型或分文件的 application/zip。 */
   contentType: string;
   sizeBytes: number;
   sha256: string;

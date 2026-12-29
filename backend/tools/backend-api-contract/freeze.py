@@ -34,10 +34,10 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.82.0"
-BASELINE = "494dc8ee1b740129250f7b0ff64ae51bce52a9b4"
+CONTRACT = "1.83.0"
+BASELINE = "a677f84c407d89bd8e9cd21fc90381ad998b0a9f"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
-FREEZE_DATE = "2026-12-29"
+FREEZE_DATE = "2026-12-30"
 BEHAVIOR = "docs/architecture/backend-api.md"
 TOOL = Path(__file__).resolve().parent
 
@@ -426,7 +426,7 @@ def generate(metadata):
                 headers["X-Mako-Preview-Expires-At"] = {"schema": {"type": "string", "format": "date-time"}}
             if response in ("video", "videoFile", "analysis", "lyricsContent", "templateArchive"):
                 headers["Content-Disposition"] = {"schema": {"type": "string"}}
-            media = {"asset": ["*/*"], "png": ["image/png"], "video": ["video/mp4", "video/quicktime", "application/zip"], "videoFile": ["video/mp4", "video/quicktime"], "analysis": ["application/json"], "lyricsContent": ["text/plain"], "templateArchive": ["application/octet-stream"]}[response]
+            media = {"asset": ["*/*"], "png": ["image/png"], "video": ["video/mp4", "video/quicktime", "video/webm", "application/zip"], "videoFile": ["video/mp4", "video/quicktime", "video/webm"], "analysis": ["application/json"], "lyricsContent": ["text/plain"], "templateArchive": ["application/octet-stream"]}[response]
             content = {m: {"schema": ref("AudioAnalysisCanonical") if response == "analysis" else {"type": "string", "format": "binary"}} for m in media}
             success = {"description": "完整不可变内容；必须认证。HEAD无body。", "headers": headers}
             if method != "HEAD":
@@ -941,6 +941,7 @@ def generate(metadata):
     font["description"] = "八字段均必填；family/fallbackFamilies/sessionId/expectedRevision允许null。检查真实Worker环境，不修改样式；sessionId非null时须提供匹配expectedRevision。UTF-16长度及字体闭包能力由服务验证。"
     schemas["ProjectCommandDtoInput"] = {"oneOf": variants, "discriminator": {"propertyName": "type", "mapping": {schemas[v["$ref"].split("/")[-1]]["properties"]["type"]["const"]: v["$ref"] for v in variants}}}
     schemas["PresetApplicationTargetDtoInput"] = preset_target_union()
+    export_formats = ["opaqueMp4", "transparentProRes4444", "opaqueMp4Hevc", "opaqueWebmVp9", "transparentWebmVp9", "transparentMovAnimation"]
     project_storage_kinds = ["archive", "directory"]
     enums = {
         ("ClientRegistrationRequest", "protocolVersion"): ["1"],
@@ -957,7 +958,10 @@ def generate(metadata):
         ("PreviewSourceDtoInput", "kind"): ["project", "authorDraft"],
         ("PreviewSessionRequest", "purpose"): ["preview"],
         ("PreviewFrameCommandRequest", "intent"): ["playback", "seek"],
-        ("ExportJobRequest", "format"): ["opaqueMp4", "transparentProRes4444"],
+        ("ExportJobRequest", "format"): export_formats,
+        ("ExportFormatCapabilityDto", "format"): export_formats,
+        ("ExportFormatCapabilityDto", "contentType"): ["video/mp4", "video/quicktime", "video/webm"],
+        ("ExportFormatCapabilityDto", "extension"): [".mp4", ".mov", ".webm"],
     }
     for (component, prop), values in enums.items():
         schemas[component]["properties"][prop]["enum"] = values
@@ -1025,6 +1029,18 @@ def generate(metadata):
     extend_validation_package_schemas(schemas)
 
     video_encoders = ["auto", "software", "nvenc", "vaapi", "qsv", "amf"]
+    schemas["ExportFormatCapabilityDto"]["properties"]["videoEncoders"].update(items={"type": "string", "enum": video_encoders}, minItems=1, uniqueItems=True)
+    schemas["ExportTaskCapabilitiesDto"]["properties"]["formats"].update(items={"type": "string", "enum": export_formats}, uniqueItems=True)
+    for component in ("ExportEncodingOptionsDto", "ExportEncodingOptionsDtoInput", "ExportEncodingOptionsDtoRaw"):
+        options = schemas[component]
+        options["description"] = "单次任务编码覆盖，质量值与目标视频码率互斥。H.264/HEVC 为 1–51，VP9 为 0–63。固定质量格式不接收覆盖，VAAPI 不接收速度预设。"
+        for field, limits in (("qualityValue", (0, 63)), ("videoBitrateKbps", (100, 200000)), ("audioBitrateKbps", (32, 320))):
+            value = options["properties"][field]
+            value.get("anyOf", [value])[0].update(minimum=limits[0], maximum=limits[1])
+        speed = options["properties"]["speedPreset"]
+        speed.get("anyOf", [speed])[0]["enum"] = ["fast", "medium", "slow"]
+        options["not"] = {"required": ["qualityValue", "videoBitrateKbps"],
+                          "properties": {"qualityValue": {"type": "integer"}, "videoBitrateKbps": {"type": "integer"}}}
     schemas["ExportJobRequest"]["properties"]["videoEncoder"]["anyOf"][0]["enum"] = video_encoders
     for component in ("BackendExportInputDto", "BackendExportInputDtoRaw"):
         schemas[component]["properties"]["videoEncoder"]["enum"] = video_encoders

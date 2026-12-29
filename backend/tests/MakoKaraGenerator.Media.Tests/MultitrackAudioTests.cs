@@ -9,6 +9,52 @@ namespace MakoKaraGenerator.Media.Tests;
 
 public sealed class MultitrackAudioTests
 {
+    [Fact]
+    public void AudioArgumentsFollowTheOutputCodecAndRespectBitrateOverrides()
+    {
+        var aac = ExportProfile.Get("opaqueMp4Hevc");
+        Assert.Equal(["-c:a", "aac", "-b:a", "192k"], AudioExportTools.AudioEncodingArguments(aac));
+        Assert.Equal(["-c:a", "aac", "-b:a", "320k"], AudioExportTools.AudioEncodingArguments(aac, 320));
+        Assert.Equal(["-c:a", "libopus", "-ar", "48000", "-b:a", "96k"],
+            AudioExportTools.AudioEncodingArguments(ExportProfile.Get("transparentWebmVp9"), 96));
+        Assert.Equal(["-c:a", "pcm_s16le"],
+            AudioExportTools.AudioEncodingArguments(ExportProfile.Get("transparentMovAnimation")));
+        Assert.Throws<ArgumentOutOfRangeException>(() => AudioExportTools.AudioEncodingArguments(aac, 321));
+        Assert.Throws<ArgumentOutOfRangeException>(() => AudioExportTools.AudioEncodingArguments(aac, 31));
+    }
+
+    [Fact]
+    public async Task RemuxKeepsVp9AlphaBothOpusTracksAndSelectedDefault()
+    {
+        using TemporaryDirectory directory = new();
+        string pcm = directory.FilePath("source.pcm");
+        string silent = directory.FilePath("silent.webm");
+        string target = directory.FilePath("result.webm");
+        await File.WriteAllBytesAsync(pcm, new byte[4410 * 2 * sizeof(float)]);
+        var tools = new AudioExportTools(TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe);
+        var profile = ExportProfile.Get("transparentWebmVp9");
+        await AudioExportTools.RunAsync(TestMediaToolPaths.Ffmpeg,
+            ["-v", "error", "-f", "lavfi", "-i", "color=white@0.5:s=64x64:r=30000/1001,format=bgra",
+                "-frames:v", "6", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", silent], CancellationToken.None);
+        string audio = await tools.EncodeAsync(pcm, directory.FilePath("track"), profile, 0.2002m, CancellationToken.None, 96);
+        await tools.RemuxAsync(silent, [(audio, "原唱"), (audio, "伴奏")], target, profile, CancellationToken.None, defaultTrack: 1);
+        var result = await tools.ProbeAsync(target, profile, fullDecode: true, CancellationToken.None);
+        Assert.True(result!.Video!.HasAlpha);
+        Assert.Equal(6, result.Video.DecodedFrameCount);
+        Assert.Equal(30_000, result.Video.FrameRateNumerator);
+        Assert.Equal(1_001, result.Video.FrameRateDenominator);
+        var tracks = result.Streams.Where(s => s.IsAudio).ToArray();
+        Assert.Equal(2, tracks.Length);
+        Assert.False(tracks[0].IsDefault);
+        Assert.True(tracks[1].IsDefault);
+        Assert.All(tracks, track =>
+        {
+            Assert.Equal("opus", track.CodecName);
+            Assert.Equal(48_000, track.SampleRate);
+            Assert.InRange(track.DurationUs, 200_175, 200_225);
+        });
+    }
+
     [Theory]
     [InlineData(0x1002u, 0x150Eu, OrtHardwareDeviceType.GPU, "WebGPU · AMD GPU (0x1002:0x150E)")]
     [InlineData(0x10DEu, 0x0001u, OrtHardwareDeviceType.GPU, "WebGPU · NVIDIA GPU (0x10DE:0x0001)")]

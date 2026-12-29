@@ -1,0 +1,199 @@
+:root[data-skin='pop'] {
+  /* 输入像纸签，选择框右侧是独立色块。状态描边始终画在原有尺寸内。 */
+  .field {
+    --pop-rule: var(--control-border);
+    background-color: var(--panel);
+    border-radius: var(--radius-field) var(--radius-field) var(--radius-field) 3px;
+    box-shadow: inset 0 0 0 1.5px var(--pop-rule), inset 0 -4px var(--line);
+  }
+  .field:has(:read-only:is(input, textarea)) { background-color: var(--surface-low); }
+  .field :is(.unit, .in-lbl) { font-weight: var(--fw-semibold); }
+  .field.select {
+    background-color: var(--field);
+    box-shadow: inset 0 0 0 1.5px var(--pop-rule), 1px 1px var(--pop-rule);
+    .arrow {
+      margin-right: -6px;
+      border-radius: var(--radius-check);
+      color: var(--pop-ink);
+      background: var(--pop-sky);
+    }
+  }
+  .select-value .menu-text {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .select-value .menu-desc { margin-inline-start: 6px; }
+  .field.select.sm .arrow { width: 17px; height: 17px; }
+  .field:focus-within, .field[data-focus-visible], .tf[data-open] .field {
+    box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 2px var(--sel);
+  }
+  .tf[data-open] .field .arrow { rotate: 180deg; background: var(--pop-lemon); }
+  .tf[data-invalid] .field, .field:has([aria-invalid='true']) {
+    box-shadow: inset 0 0 0 2px var(--error);
+    background-color: var(--error-container);
+  }
+  .tf[data-invalid] .field:focus-within, .field:has([aria-invalid='true']):focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .color-input .color-picker-trigger .color-picker-swatch, .picker-pair .color-picker-swatch {
+    box-shadow: 0 0 0 1.5px var(--pop-edge), 1px 2px var(--pop-shadow);
+  }
+  .filebox:not(.over) { outline: 2px dashed var(--control-border); outline-offset: -2px; }
+
+  /* 分段键与页签。压下的键和翻开的页签使用相同的丝印色。 */
+  .seg {
+    background: var(--panel);
+    border-color: var(--pop-edge);
+    box-shadow: 0 0 0 1px var(--pop-edge), 1px 2px var(--pop-shadow);
+  }
+  .seg-btn + .seg-btn { border-color: var(--pop-edge); }
+  .seg-btn[data-selected] {
+    background-color: var(--pop-sky);
+    color: var(--pop-ink);
+    font-weight: var(--fw-semibold);
+  }
+  .stage-zone .seg-btn[data-selected] { background-color: var(--pop-lemon); }
+  .tab-list.line { border-color: var(--control-border); }
+  .tab-list.line .tab {
+    align-self: stretch;
+    border-radius: 10px 10px 0 0;
+  }
+  .tab-list.line .tab[data-selected] {
+    background: var(--pop-lemon);
+    color: var(--pop-ink);
+    box-shadow: inset 0 0 0 2px var(--pop-ink);
+    font-weight: var(--fw-semibold);
+    &::after { content: none; }
+  }
+  .tab-list.pill .tab[data-selected], .btn.icon[data-selected]:not(.filled, .danger) {
+    color: var(--pop-ink);
+    background-color: var(--pop-lemon);
+    box-shadow: var(--pop-key-bright);
+    font-weight: var(--fw-semibold);
+  }
+  .tab .badge {
+    background: var(--pop-berry);
+    color: var(--pop-ink);
+    box-shadow: 0 0 0 1px var(--pop-ink);
+  }
+  .seg-btn[data-focus-visible], .tab-list .tab[data-focus-visible], .btn.icon[data-selected][data-focus-visible] {
+    outline: 2px dashed currentColor;
+    outline-offset: -4px;
+  }
+
+  /* 拨键左挡是短横线，右挡是星星，黑白下也有不同形状。 */
+  .switch-btn .track {
+    background: var(--surface-high);
+    box-shadow: var(--pop-key);
+    &::after {
+      top: 3px;
+      left: 3px;
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      background: linear-gradient(currentColor 0 0) center / 8px 2px no-repeat, var(--panel);
+      box-shadow: inset 0 0 0 1.5px var(--pop-edge);
+    }
+  }
+  .switch-btn[data-selected] .track {
+    background: var(--pop-sky);
+    box-shadow: var(--pop-key-bright);
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 4px auto auto 5px;
+      width: 12px;
+      height: 12px;
+      background: var(--pop-ink);
+      clip-path: var(--pop-star);
+    }
+    &::after {
+      left: 19px;
+      background: var(--pop-lemon);
+      box-shadow: inset 0 0 0 1.5px var(--pop-ink);
+    }
+  }
+  .checkbox .box, .radio .dot {
+    background: var(--panel);
+    box-shadow: var(--pop-key);
+  }
+  .checkbox-btn:is([data-selected], [data-indeterminate]) .box {
+    color: var(--pop-ink);
+    background: var(--pop-lemon);
+    box-shadow: var(--pop-key-bright);
+  }
+  .checkbox-btn .box .ic { width: 13px; height: 13px; stroke-width: 3; }
+  .checkbox-btn[data-indeterminate] .box { background: var(--pop-sky); }
+  .radio-btn[data-selected] .dot {
+    background: var(--pop-berry);
+    box-shadow: var(--pop-key-bright);
+    display: grid;
+    place-items: center;
+    &::after {
+      content: '';
+      width: 12px;
+      height: 12px;
+      background: var(--pop-ink);
+      clip-path: var(--pop-star);
+    }
+  }
+  .radio-group.cards .radio-btn { box-shadow: inset 0 0 0 1.5px var(--control-border); }
+  .radio-group.cards .radio-btn[data-selected] {
+    background-color: var(--primary-container);
+    color: var(--on-primary-container);
+    box-shadow: var(--pop-key);
+  }
+  :is(.radio-btn, .checkbox-btn, .switch-btn)[data-focus-visible] :is(.dot, .box, .track) {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  /* 一条连续的糖果条，滑块坐标和拖动热区仍由 React Aria 管理。 */
+  .slider { margin-inline: 8px; min-width: 48px; }
+  .slider-rail::before, .progress-track {
+    height: 8px;
+    border-radius: var(--radius-bar);
+    box-shadow: 0 0 0 1.5px var(--pop-edge);
+    background: var(--surface-high);
+  }
+  .slider-rail::before {
+    top: calc(50% - 4px);
+    width: 100%;
+    background: var(--pop-stripes) left / var(--v) 100% no-repeat,
+      linear-gradient(to right, var(--accent) var(--v), var(--surface-high) var(--v));
+  }
+  .slider-rail::after, .progress-track::after { content: none; }
+  .progress-fill { background: var(--pop-stripes), var(--accent); }
+  .slider-thumb {
+    width: 16px;
+    height: 18px;
+    background: var(--pop-lemon);
+    border-radius: 6px;
+    box-shadow: var(--pop-key-bright);
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 5px 7px;
+      background: var(--pop-ink);
+    }
+    &[data-dragging] { background: var(--pop-berry); }
+    &[data-focus-visible] { outline: 2px solid var(--accent); outline-offset: 3px; }
+  }
+
+  .tag, .menu-kbd {
+    font-weight: var(--fw-semibold);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 64%, transparent);
+  }
+  .menu-kbd { padding: 2px 5px; border-radius: var(--radius-key); }
+  .menu-item[data-selected] {
+    background-color: var(--primary-container);
+    color: var(--on-primary-container);
+    box-shadow: inset 0 0 0 1.5px var(--primary);
+  }
+  .menu-item[data-focus-visible] { outline: 2px dashed currentColor; outline-offset: -3px; }
+  .field-note, .banner { box-shadow: inset 4px 0 currentColor; }
+  .tooltip { box-shadow: 2px 2px var(--pop-berry); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .switch .track, .switch .track::after { transition: none; }
+  }
+}

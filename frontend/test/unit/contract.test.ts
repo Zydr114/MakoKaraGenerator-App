@@ -13,6 +13,9 @@ import {
   BACKEND_ERROR_CODES,
   CONTRACT_PRODUCT_VERSION,
   CONTRACT_VERSION,
+  EXPORT_FORMATS,
+  EXPORT_SPEED_PRESETS,
+  EXPORT_VIDEO_ENCODERS,
   JOB_KINDS,
   JOB_STATES,
   RENDER_BACKENDS,
@@ -27,6 +30,10 @@ import {
   type BasicLayoutFields,
   type EditableLyricLine,
   type EditableLyricToken,
+  type ExportEncodingOptions,
+  type ExportFormatCapability,
+  type ExportJobInput,
+  type ExportJobInputSnapshot,
   type LyricBranchSummary,
   type LyricParagraphSettings,
   type MotionBlurSettings,
@@ -97,6 +104,35 @@ describe('冻结合同', () => {
       expect(createHash('sha256').update(readFileSync(local)).digest('hex'), name).toBe(sha);
     }
     expect(OPENAPI_PATH).toBe(fileURLToPath(new URL('openapi.json', contractDir)));
+  });
+});
+
+describe('多格式视频导出合同（1.83.0）', () => {
+  it('请求格式与逐格式能力的枚举一致，包含画布约束和文件类型', () => {
+    expect(contract.schema('ExportJobRequest').properties).toMatchObject({ format: { enum: EXPORT_FORMATS } });
+    expect(contract.schema('ExportTaskCapabilitiesDto').properties).toHaveProperty('formatCapabilities');
+    const schema = contract.schema('ExportFormatCapabilityDto');
+    expect(schema.properties).toMatchObject({ format: { enum: EXPORT_FORMATS }, videoEncoders: { items: { enum: EXPORT_VIDEO_ENCODERS } } });
+    const capability: ExportFormatCapability = {
+      format: 'transparentWebmVp9', videoEncoders: ['software'], supportsAudio: true, supportsQuality: true,
+      requiresEvenDimensions: false, hasAlpha: true, minWidth: 1, minHeight: 1, extension: '.webm', contentType: 'video/webm',
+    };
+    expect(schema.required).toEqual(expect.arrayContaining(Object.keys(capability)));
+    expect(contract.validate(schema, capability)).toEqual([]);
+  });
+
+  it('任务请求与快照保留编码覆盖并限制范围和互斥参数', () => {
+    expectTypeOf<ExportJobInput['encodingOptions']>().toEqualTypeOf<ExportEncodingOptions | null | undefined>();
+    expectTypeOf<ExportJobInputSnapshot['encodingOptions']>().toEqualTypeOf<ExportJobInput['encodingOptions']>();
+    expect(contract.schema('ExportJobRequest').properties).toHaveProperty('encodingOptions');
+    expect(contract.schema('BackendExportInputDto').properties).toHaveProperty('encodingOptions');
+    expect(contract.schema('ExportEncodingOptionsDto').properties).toMatchObject({ speedPreset: { enum: EXPORT_SPEED_PRESETS } });
+    for (const schema of ['ExportEncodingOptionsDtoInput', 'ExportEncodingOptionsDto']) {
+      expect(contract.validateNamed(schema, { qualityValue: 0, speedPreset: 'slow', audioBitrateKbps: 320 })).toEqual([]);
+      expect(contract.validateNamed(schema, { videoBitrateKbps: 200000 })).toEqual([]);
+      expect(contract.validateNamed(schema, { qualityValue: 12, videoBitrateKbps: 2000 })).not.toEqual([]);
+      expect(contract.validateNamed(schema, { audioBitrateKbps: 31 })).not.toEqual([]);
+    }
   });
 });
 

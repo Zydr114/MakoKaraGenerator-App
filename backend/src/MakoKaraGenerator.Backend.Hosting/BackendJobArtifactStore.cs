@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Media;
 using System.Security.Cryptography;
 using MakoKaraGenerator.Backend.Contracts;
 
@@ -99,7 +100,7 @@ internal sealed class BackendJobArtifactStore
         using (FileStream output = new(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         { output.Write(reportBytes); output.Flush(flushToDisk: true); }
         string id = "artifact-" + ValidateJobId(jobId);
-        string mime = fileSet ? AudioExportFileSet.ContentType : report.Format == "opaqueMp4" ? "video/mp4" : "video/quicktime";
+        string mime = fileSet ? AudioExportFileSet.ContentType : ExportProfile.Get(report.Format).ContentType;
         reservation.PreparedResult = new(new(id, mime, report.MediaSize, report.Sha256),
             new("report-" + ValidateJobId(jobId), reportBytes.LongLength, WorkerProtocol.ComputeSha256(reportBytes)),
             report.FallbackDiagnostics.Length);
@@ -192,14 +193,14 @@ internal sealed class BackendJobArtifactStore
             string media = result.Artifact.ContentType switch
             {
                 AudioExportFileSet.ContentType when item is not null => item.FileName,
-                "video/mp4" when item is null => "media.mp4",
-                "video/quicktime" when item is null => "media.mov",
                 "application/zip" when item is null => "media.zip",
+                var mime when item is null && ExportProfile.All.Any(profile => profile.ContentType == mime)
+                    => "media" + ExportProfile.ExtensionForContentType(mime),
                 _ => throw new IOException("产物媒体类型无效。"),
             };
             var artifact = item is null ? result.Artifact : result.Artifact with
             {
-                ContentType = media.EndsWith(".mov", StringComparison.Ordinal) ? "video/quicktime" : "video/mp4",
+                ContentType = ExportProfile.ContentTypeForFile(media),
                 SizeBytes = item.SizeBytes, Sha256 = item.Sha256,
             };
             string path = Path.Combine(bundle.Path, media); FileInfo file = new(path);
@@ -266,8 +267,7 @@ internal sealed class BackendJobArtifactStore
     {
         if (reservation.Released || reservation.Committed) throw new InvalidOperationException("产物预留已经释放或提交。");
     }
-    private static string MediaFile(string format) => format switch
-    { "opaqueMp4" => "media.mp4", "transparentProRes4444" => "media.mov", _ => throw new ArgumentException("导出格式不受支持。", nameof(format)) };
+    private static string MediaFile(string format) => "media" + ExportProfile.Get(format).Extension;
     private static string ValidateJobId(string id)
     {
         if (!id.StartsWith("job-", StringComparison.Ordinal) || !Guid.TryParseExact(id.AsSpan(4), "N", out _)) throw new IOException("任务身份无效。");

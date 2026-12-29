@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ExportFormat, ExportQuality, JobResponse, ExportVideoEncoder, ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
+import { FORMAT_ORDER, exportFormat, formatLabel, recordedFormat, selectedEncoder } from '../model/export-format';
+import { DEFAULT_ENCODING, encodingControls } from '../model/export-encoding';
+import { EncodingFields } from './EncodingFields';
 import {
-  FORMAT_OPTIONS,
   QUALITY_OPTIONS,
   VIDEO_ENCODER_OPTIONS,
-  formatLabel,
   qualityLabel,
   readinessChecks,
   totalFrames,
@@ -25,7 +26,7 @@ import { toast } from '../ui/feedback';
 import { MotionBlurFields } from '../settings/MotionBlurFields';
 import { useProjectResources } from '../settings/project-resources';
 import { Button } from '../ui/Button';
-import { RadioGroup, Segmented, Switch } from '../ui/choices';
+import { Segmented, Switch } from '../ui/choices';
 import { CommitDraftProvider, type CommitDraft } from '../ui/commit-drafts';
 import { saveBlob } from '../ui/download';
 import { Select } from '../ui/fields';
@@ -37,11 +38,6 @@ import type { ExportSample, ExportState, ExportStore } from './export-store';
 import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
 import { AudioMatrixGroup, audioMatrixError } from './AudioMatrixGroup';
 import { LYRICS_EXPORT_FEATURE, LyricsExportDialog } from './LyricsExportDialog';
-
-const PURPOSE: Record<ExportFormat, { title: string; detail: string }> = {
-  opaqueMp4: { title: '播放或上传', detail: '不透明，使用工程背景' },
-  transparentProRes4444: { title: '叠加到其他视频', detail: '透明背景，文件较大' },
-};
 
 /**
  * 待机时并排显示导出设置和准备检查。任务开始后优先显示进度和性能。
@@ -81,7 +77,8 @@ function ExportWork(props: WorkProps) {
   const durationUs = settings.outputDurationUs !== undefined ? Number(settings.outputDurationUs) : undefined;
   const frames = durationUs !== undefined && durationUs > 0 ? totalFrames(durationUs, rate) : undefined;
   const hasAudio = !!state.summary.audioAssetId;
-  const includeAudio = hasAudio && exportState.includeAudio;
+  const format = exportFormat(exportState.format, exportState.capabilities);
+  const includeAudio = hasAudio && exportState.includeAudio && format.supportsAudio;
   const background = settings.background && settings.background.kind !== 'color' ? settings.background : undefined;
 
   useEffect(() => void store.loadPolicies(revision), [store, revision]);
@@ -108,6 +105,8 @@ function ExportWork(props: WorkProps) {
     validation: validationStatus(exportState, revision),
   };
   const checks = readinessChecks(input);
+  const encoding = encodingControls(format, exportState.videoEncoder, includeAudio, exportState.encodingDraft);
+  if (encoding?.error) checks.push({ id: 'encoding', level: 'block', title: '专业参数', text: encoding.error });
   const [motionDrafts, setMotionDrafts] = useState<Record<string, CommitDraft>>({});
   const override = exportState.motionBlurOverride;
   const motion = override ?? settings.motionBlur;
@@ -145,11 +144,11 @@ function ExportWork(props: WorkProps) {
   });
   const blockers = checks.filter((check) => check.level === 'block');
   const separate = includeAudio && exportState.audioMatrix?.outputMode === 'separateFiles';
-  const format = exportState.format;
   const audioSummary = !includeAudio ? '无音轨' : !exportState.audioMatrix ? '含音轨'
     : separate ? `${exportState.audioMatrix.tracks.length} 个独立视频` : `${exportState.audioMatrix.tracks.length} 条音轨`;
   const outputSummary = [
-    format === 'opaqueMp4' ? 'MP4 · 不透明' : 'MOV · 透明', audioSummary,
+    format.label, audioSummary,
+    ...(encoding?.options ? ['自定义编码'] : []),
     ...(motion?.enabled || override ? [`运动模糊 ${motionBlurText(motion)}`] : []),
   ].join(' · ');
   const summary = [
@@ -160,9 +159,10 @@ function ExportWork(props: WorkProps) {
   ].join(' · ');
 
   const sourceFormat = report?.format ?? track?.job.exportInput?.format;
+  const source = recordedFormat(sourceFormat);
   const artifact = report && [
     formatLabel(report.format),
-    qualityLabel(report.actualQuality),
+    ...(source?.supportsQuality === false ? [] : [track?.job.exportInput?.encodingOptions ? '自定义编码' : qualityLabel(report.actualQuality)]),
     report.audioMatrix?.fileSet === 'files-v1' ? `${report.audioMatrix.files.length} 个独立视频` : report.audioIncluded ? '含音轨' : '无音轨',
   ].join(' · ');
   const lyricsButton = session.supports(LYRICS_EXPORT_FEATURE) && (
@@ -229,7 +229,7 @@ function ExportWork(props: WorkProps) {
           )}
           {monitor && readiness}
           <div className="export-choices">
-            <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} monitor={monitor} />
+            <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} monitor={monitor} encoding={encoding} />
             {settings.motionBlur && (
               <Group title={monitor ? '下次导出的运动模糊' : '运动模糊'} hint={motionBlurText(motion)}>
                 <Segmented<'inherit' | 'off' | 'custom'>
@@ -257,7 +257,7 @@ function ExportWork(props: WorkProps) {
               </Group>
             )}
             <AudioMatrixGroup
-              store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop}
+              store={store} state={exportState} hasAudio={hasAudio && format.supportsAudio} projectName={state.summary.name} desktop={desktop}
               open={matrixOpen} onOpen={openMatrix} onClose={() => setMatrixOpen(false)}
             />
             {!monitor && (
@@ -296,7 +296,8 @@ function ExportWork(props: WorkProps) {
           </div>
           <div className="export-commands">
             {!monitor && lyricsButton}
-            <ExportActions store={store} exportState={exportState} stale={stale} projectName={state.summary.name} blocked={waiting || blockers.length > 0} includeAudio={includeAudio} />
+            <ExportActions store={store} exportState={exportState} stale={stale} projectName={state.summary.name}
+              blocked={waiting || !exportState.capabilities || blockers.length > 0} includeAudio={includeAudio} />
             {monitor && lyricsButton}
           </div>
         </div>
@@ -308,8 +309,8 @@ function ExportWork(props: WorkProps) {
           rate={rate}
           frames={frames}
           store={store}
-          backgroundText={sourceFormat === 'transparentProRes4444' ? '透明' : !stale && sourceFormat === 'opaqueMp4' ? BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color'] : undefined}
-          transparent={sourceFormat === 'transparentProRes4444'}
+          backgroundText={source?.hasAlpha ? '透明' : !stale && source ? BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color'] : undefined}
+          transparent={!!source?.hasAlpha}
         />
       )}
       {lyricsOpen && <LyricsExportDialog session={session} open onClose={() => setLyricsOpen(false)} />}
@@ -394,40 +395,81 @@ function ReadinessList(props: { durationAction?: ReactNode; matrixAction?: React
   );
 }
 
-function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasAudio: boolean; monitor: boolean }) {
-  const { store, exportState } = props;
+function FormatGroup(props: {
+  store: ExportStore; exportState: ExportState; hasAudio: boolean; monitor: boolean; encoding: ReturnType<typeof encodingControls>;
+}) {
+  const { store, exportState, encoding } = props;
   const caps = exportState.capabilities;
-  const formats = FORMAT_OPTIONS.map((o) => ({ value: o.value, label: `${PURPOSE[o.value].title} · ${o.label}`, description: PURPOSE[o.value].detail, disabled: !!caps && !caps.formats.includes(o.value) }));
+  const current = exportFormat(exportState.format, caps);
+  const profiles = FORMAT_ORDER.map(value => exportFormat(value, caps));
+  const purpose = current.hasAlpha ? 'alpha' : 'opaque';
+  const previous = useRef<Partial<Record<'alpha' | 'opaque', ExportFormat>>>({});
+  const targetFor = (alpha: boolean) => {
+    const choices = profiles.filter(item => item.hasAlpha === alpha && item.enabled);
+    return choices.find(item => item.format === previous.current[alpha ? 'alpha' : 'opaque']) ?? choices[0];
+  };
+  const formats = profiles.filter(item => item.hasAlpha === current.hasAlpha)
+    .map(item => ({
+      value: item.format, label: item.label, disabled: !item.enabled,
+      // SelectValue 复用菜单项内容，当前格式的说明已在下方单独显示。
+      ...(item.format !== current.format && { description: item.enabled ? item.detail : '当前后端不可用' }),
+    }));
   const qualities = QUALITY_OPTIONS.map((o) => ({ value: o.value, label: o.label, disabled: !!caps?.qualities && !caps.qualities.includes(o.value) }));
-  const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => !caps?.videoEncoders || value === 'auto' || value === 'software' || caps.videoEncoders.includes(value));
+  const hardware = current.videoEncoders.some(value => value !== 'auto' && value !== 'software');
+  const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => current.videoEncoders.includes(value))
+    .map(item => item.value === 'auto' && (encoding?.autoSoftware || !hardware) ? { ...item, label: '自动（软件编码）' } : item);
+  const audioAvailable = props.hasAudio && current.supportsAudio;
   return (
-    <Group title={props.monitor ? '下次导出的设置' : '视频用途'}>
-      <RadioGroup<ExportFormat> label="格式" hideLabel variant="card" value={exportState.format} options={formats} onChange={(v) => store.setFormat(v)} />
+    <Group title={props.monitor ? '下次导出的设置' : '视频用途'} hint={current.hasAlpha ? '移除工程背景' : '保留工程背景'}>
+      <Segmented<'alpha' | 'opaque'> label="格式" stretch value={purpose} disabled={!caps?.enabled}
+        options={[
+          { value: 'opaque', label: '播放或上传', disabled: !profiles.some(item => !item.hasAlpha && item.enabled) },
+          { value: 'alpha', label: '透明叠加', disabled: !profiles.some(item => item.hasAlpha && item.enabled) },
+        ]}
+        onChange={next => {
+          previous.current[purpose] = exportState.format;
+          const target = targetFor(next === 'alpha');
+          if (target) store.setFormat(target.format);
+        }} />
+      <Select<ExportFormat> label="视频格式" labelPlacement="side" value={exportState.format} disabled={!caps?.enabled}
+        options={formats} onChange={value => store.setFormat(value)} />
+      <Note>{current.detail}</Note>
       <div className="export-opts">
-        <Select<ExportQuality>
-          label="质量"
-          labelPlacement="side"
-          className="export-quality"
-          value={exportState.quality ?? 'standard'}
-          options={qualities}
-          onChange={(v) => store.setQuality(v)}
-        />
-        <Switch label="含音轨" checked={props.hasAudio && exportState.includeAudio} disabled={!props.hasAudio} onChange={(v) => store.setIncludeAudio(v)} />
+        {current.supportsQuality ? (
+          <Select<ExportQuality>
+            label="质量"
+            labelPlacement="side"
+            className="export-quality"
+            value={exportState.quality ?? 'standard'}
+            options={qualities}
+            onChange={(v) => store.setQuality(v)}
+          />
+        ) : <Note>固定编码质量</Note>}
+        <Switch label="含音轨" checked={audioAvailable && exportState.includeAudio} disabled={!audioAvailable} onChange={(v) => store.setIncludeAudio(v)} />
       </div>
-      {exportState.format === 'opaqueMp4' && (
+      {current.selectableEncoder && (
         <Select<ExportVideoEncoder>
           label="编码器"
           labelPlacement="side"
-          value={exportState.videoEncoder ?? 'auto'}
+          value={selectedEncoder(current, exportState.videoEncoder)}
           options={encoders}
           onChange={(v) => store.setVideoEncoder(v)}
         />
       )}
-      <Switch
-        label="完整解码验证（较慢）"
-        checked={Boolean(exportState.fullDecodeVerification)}
-        onChange={(v) => store.setFullDecodeVerification(v)}
-      />
+      <div className="export-opts">
+        {encoding && (
+          <Switch label="专业参数" checked={!!exportState.encodingDraft}
+            onChange={enabled => store.setEncodingDraft(enabled ? DEFAULT_ENCODING : undefined)} />
+        )}
+        <Switch
+          label="完整解码验证（较慢）"
+          checked={Boolean(exportState.fullDecodeVerification)}
+          onChange={(v) => store.setFullDecodeVerification(v)}
+        />
+      </div>
+      {encoding && exportState.encodingDraft && (
+        <EncodingFields controls={encoding} draft={exportState.encodingDraft} onChange={draft => store.setEncodingDraft(draft)} />
+      )}
     </Group>
   );
 }
@@ -596,8 +638,8 @@ function stageLabel(job: JobResponse | undefined): string {
 
 function encoderLabel(encoder: string | undefined): string {
   if (!encoder) return EMPTY;
-  if (encoder === 'libx264') return encoder + ' · 软件';
-  if (['h264_nvenc', 'h264_vaapi', 'h264_qsv', 'h264_amf'].includes(encoder)) return encoder + ' · 硬件';
+  if (['libx264', 'libx265', 'libvpx-vp9', 'qtrle', 'prores_ks'].includes(encoder)) return encoder + ' · 软件';
+  if (/^(h264|hevc)_(nvenc|vaapi|qsv|amf)$/.test(encoder)) return encoder + ' · 硬件';
   return encoder;
 }
 

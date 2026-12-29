@@ -1604,6 +1604,10 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
     ctx.lineTo(rx - 5.5, 11);
     ctx.closePath();
     ctx.fill();
+    if (palette.playheadOutline) {
+      ctx.strokeStyle = palette.playheadOutline;
+      ctx.stroke();
+    }
   }
 
   // 4. 拖拽时间与 ±ms 读数气泡

@@ -142,9 +142,11 @@ try {
   await key('Enter', 13);
   await closed('#0000ff');
   console.log('C1–C8、触摸取消与键盘确认通过');
-  for (const skin of ['md3', 'macos', 'fluent', 'adobe', 'synth']) for (const mode of ['light', 'dark']) {
+  for (const skin of ['md3', 'macos', 'fluent', 'adobe', 'synth', 'pop']) for (const mode of ['light', 'dark']) {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 510, height: 628, mobile: false, deviceScaleFactor: mode === 'dark' ? 2 : 1 });
     await gallery(skin, mode);
+    assert.equal(await run('document.documentElement.dataset.skin'), skin);
+    assert.equal(await run('document.documentElement.dataset.mode'), mode);
     await run("document.body.style.zoom='1.1'");
     await open();
     await run(node('.picker-actions .filled') + ".scrollIntoView({block:'nearest'})");
@@ -161,7 +163,7 @@ try {
     await key('Escape', 27);
     await closed('#019bfe');
   }
-  console.log('五套皮肤深浅色与边缘滚动通过');
+  console.log('各套皮肤深浅色与边缘滚动通过');
 } finally {
   await browser.close();
 }

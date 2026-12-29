@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.82.0**（117 个路径、132 个显式方法、788 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **42**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.83.0**（117 个路径、132 个显式方法、792 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **42**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.82.0** 共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.83.0** 共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -494,7 +494,7 @@ live 验证报告与诊断仅面向当前宿主 live owner，默认完成后保�
 ### 11.1 能力、来源与计划
 
 `GET /api/v1/export-capabilities` 返回当前部署配置，包括：
-- 渲染与封装：`enabled`、`sourceProfiles`、`formats`（`opaqueMp4`、`transparentProRes4444`）、`qualities`（`draft/standard/high`）、`audioProfiles`（六音轨家族）、`executionProfiles`（`static-export-pcmwav-v1`、`static-export-compressed-audio-v1`）、`outputFileGuard`（Linux 配置媒体上限时为 `linux-x64-rlimit-fsize`）及各部署上限（默认均为 `null` 表示不施加对应部署限制）。
+- 渲染与封装：`enabled`、`sourceProfiles`、`formats` 和每种格式的 `formatCapabilities`、`qualities`（`draft/standard/high`）、`audioProfiles`（六音轨家族）、`executionProfiles`（`static-export-pcmwav-v1`、`static-export-compressed-audio-v1`）、`outputFileGuard`（Linux 配置媒体上限时为 `linux-x64-rlimit-fsize`）及各部署上限（默认均为 `null` 表示不施加对应部署限制）。
 - **多音轨批量导出能力（合同 1.68.0）：** `audioMatrixAvailable`、`rubberBandAvailable` 与可选说明 `audioMatrixMessage`。
 
 相关音频模型与计划路由（常规 client 认证）：
@@ -504,7 +504,24 @@ live 验证报告与诊断仅面向当前宿主 live owner，默认完成后保�
 - `POST /api/v1/audio-models/{id}/download`：按需下载并校验目录模型。
 - `POST /api/v1/audio-export-plan`：提交 `AudioMatrixDto`（`outputMode`: `"multitrack"|"separateFiles"`、`tracks`: 1..100 个 `{recipe, semitones}`、`stage1ModelId`、`stage2ModelId`、`backingGainDb`: `-60..+6` 默认 0、`guideGainDb`: `-60..0` 默认 -18，`-60` 表示静音、`defaultTrack?` 仅 `multitrack` 允许），纯计算返回去重后的 `tracks`、`separationStages`、`stemShifts`、`videoRenderCount`、`audioEncodeCount` 与 `outputFileCount`，不执行媒体处理。原唱（`original`）直接使用完整混音，非零半音的 `stemShifts` 只增加对应的 `mix` 变调，不要求分离模型。其他配方按需增加分离阶段。
 
-工程必须具有显式正 `composition.outputDurationUs`（普通 MP4 宽高必须偶数）。导出不要求源音频覆盖派生视频时长：完整严格解码并核对文件身份后，短音轨尾部 `apad` 补静音、长音轨按计划 `-t` 截断，`audioDurationUs` 记录真实源解码时长，`actualAudioDurationUs` 记录归一化产物音轨时长（与派生视频时长容差 50 ms）；`includeAudio:false` 禁止源音频 IO 与音轨编码。
+工程必须具有显式正 `composition.outputDurationUs`（两种 MP4 均要求偶数宽高，HEVC 至少 16×16）。导出不要求源音频覆盖派生视频时长：完整严格解码并核对文件身份后，短音轨尾部 `apad` 补静音、长音轨按计划 `-t` 截断，`audioDurationUs` 记录真实源解码时长，`actualAudioDurationUs` 记录归一化产物音轨时长（与派生视频时长容差 50 ms）；`includeAudio:false` 禁止源音频 IO 与音轨编码。
+
+<a id="export-formats"></a>
+
+**导出格式与参数（合同 1.83.0）**
+
+| format | 容器和视频 | 音频 | 透明 |
+|---|---|---|---|
+| `opaqueMp4` | MP4 / H.264 | AAC | 否 |
+| `opaqueMp4Hevc` | MP4 / HEVC | AAC | 否 |
+| `opaqueWebmVp9` | WebM / VP9 | Opus | 否 |
+| `transparentWebmVp9` | WebM / VP9 | Opus | 是 |
+| `transparentMovAnimation` | MOV / Animation | PCM | 是 |
+| `transparentProRes4444` | MOV / ProRes 4444 | PCM | 是 |
+
+客户端使用 `formatCapabilities` 中各项的 `videoEncoders`、`supportsAudio`、`supportsQuality`、`hasAlpha`、`minWidth`、`minHeight`、`requiresEvenDimensions`、`extension`（含点）和 `contentType` 约束选项和下载。旧的顶层 `videoEncoders` 保留 H.264 语义。透明预设隔离工程背景。WebM 透明验证显式使用 libvpx 提取原生 Alpha 平面，快速模式检查一帧并计封包，完整模式检查全部解码帧。WebM 音频采用 48 kHz Opus。
+
+仅 H.264、HEVC 和 VP9 接受可选 `encodingOptions`。整数 `qualityValue`（H.264/HEVC 1–51，VP9 0–63）与整数 `videoBitrateKbps`（100–200000）互斥。可选 `speedPreset` 为 `fast`、`medium`、`slow`，显式 VAAPI 不支持，自动选择时指定速度将使用软件编码。整数 `audioBitrateKbps`（32–320）要求有效音轨，并强制重编码。未覆盖项使用所选档位的默认值。参数仅记录在任务 `exportInput`，不写入工程。
 
 ### 11.2 创建、状态与两层提交
 
@@ -529,7 +546,7 @@ live 验证报告与诊断仅面向当前宿主 live owner，默认完成后保�
 
 ### 11.4 成片读取、实时预览帧与保留
 
-- `GET|HEAD /api/v1/jobs/{id}/export-content`：严格 live owner 读取单文件成片（MP4/MOV），支持 200／单 Range 206／`If-None-Match` 304／`If-Range`／`ETag`／`HEAD`。
+- `GET|HEAD /api/v1/jobs/{id}/export-content`：严格 live owner 读取单文件成片（MP4/MOV/WebM），支持 200／单 Range 206／`If-None-Match` 304／`If-Range`／`ETag`／`HEAD`。
 - `GET|HEAD /api/v1/jobs/{id}/export-files/{fileName}`：按 `export-result.audioMatrix.files` 清单中的文件名认证读取独立视频文件，同样支持 Range／ETag／HEAD。
 - `GET /api/v1/jobs/{id}/export-preview`：读取正在导出或最近缓存的最新 JPEG 预览帧（200 `image/jpeg` 带 `X-Mako-Preview-Seq`、`X-Mako-Frame-Index`、`X-Mako-Time-Us` 头；尚无帧返回 204）。
 

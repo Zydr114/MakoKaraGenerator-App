@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { ExportReport, JobResponse } from '../../protocol';
 import { backgroundFallbackLine, exportFallbackText } from '../model/background-fallback';
 import { defaultValidationFrames } from '../model/export-readiness';
+import { encodingSummary } from '../model/export-encoding';
 import { diagnosticText, exportReportFacts, isTerminal, progressFraction, progressText, validationIssueText } from '../model/render-job';
 import { motionBlurText } from '../model/motion-blur';
 import { recordedBackendText } from '../model/render-device';
@@ -133,6 +134,9 @@ export function ExportJobCard(props: { store: ExportStore; exportState: ExportSt
         <div className="job">
           <JobDevice track={track} />
           <p className="job-device">任务运动模糊 · {motionBlurText(track.job.exportInput?.motionBlur)}</p>
+          {track.job.exportInput?.encodingOptions && (
+            <p className="job-device">任务专业参数 · {encodingSummary(track.job.exportInput.encodingOptions)}</p>
+          )}
           <ExportResult track={track} store={store} revision={props.revision} />
         </div>
       )}

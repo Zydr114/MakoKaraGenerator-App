@@ -58,6 +58,17 @@ def fixtures():
     for quality in ("draft", "standard", "high"):
         add("export-quality-" + quality, "ExportJobRequest", {**export, "quality": quality})
     add("export-quality-invalid", "ExportJobRequest", {**export, "quality": "ultra"}, False)
+    for fmt in ("opaqueMp4Hevc", "opaqueWebmVp9", "transparentWebmVp9", "transparentMovAnimation"):
+        add("export-" + fmt, "ExportJobRequest", dict(export, format=fmt))
+    for name, settings, valid in (
+        ("custom", dict(qualityValue=17, speedPreset="slow", audioBitrateKbps=160), True),
+        ("target", dict(videoBitrateKbps=6400), True),
+        ("conflict", dict(qualityValue=20, videoBitrateKbps=6400), False),
+        ("speed", dict(speedPreset="ultra"), False),
+        ("bitrate", dict(audioBitrateKbps=321), False),
+        ("unknown", dict(arguments="-y"), False),
+    ):
+        add("export-options-" + name, "ExportJobRequest", dict(export, format="opaqueMp4Hevc", includeAudio=True, encodingOptions=settings), valid)
     from p1p2_runtime_schema import RUNTIME, PACKAGE_PRESETS, PREVIEW, VALIDATION, EXPORT
     from editing_completion_fixtures import package_measurement_cases
     preview_runtime = dict(enabled=True, status="configured-unverified", sourceProfile="static-lyrics-scene-v1",

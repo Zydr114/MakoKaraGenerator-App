@@ -1,6 +1,6 @@
 // W5 工程闭环与导出在真实 Server 上的往返（W5 设计 §2.2、§4 第 2 步）：
 // 四种新建组合与导入规划、改名、背景图片与视频、替换与清除音频、资源清单；
-// 保存到目录、另存为、目录浏览、只读打开；歌词导出四种格式；正式验证；MP4／MOV 导出与下载、取消；恢复候选与恢复。
+// 保存到目录、另存为、目录浏览、只读打开；歌词导出四种格式；正式验证；MP4／WebM／MOV 导出与下载、取消；恢复候选与恢复。
 // 测试按顺序共享状态；每个真实 JSON 响应都用冻结 OpenAPI 校验。
 
 import { execFileSync } from 'node:child_process';
@@ -478,6 +478,29 @@ describe('正式验证与导出', () => {
     const report = await client.jobs.exportResult(job.jobId);
     if (isExportFailureReport(report)) throw new Error(report.failureCode);
     expect(report).toMatchObject({ format: 'transparentProRes4444', audioIncluded: false, hasAlpha: true, audioCodec: null });
+  });
+
+  it.each([
+    ['opaqueMp4Hevc', 'hevc', 'aac', false, { videoBitrateKbps: 850, speedPreset: 'fast', audioBitrateKbps: 128 }],
+    ['opaqueWebmVp9', 'vp9', 'opus', false, { qualityValue: 24, speedPreset: 'fast', audioBitrateKbps: 128 }],
+    ['transparentWebmVp9', 'vp9', 'opus', true, { qualityValue: 16, audioBitrateKbps: 160 }],
+    ['transparentMovAnimation', 'qtrle', 'pcm_s16le', true, undefined],
+  ] as const)('逐格式能力、专业参数、完整验证与下载 %s', async (format, videoCodec, audioCodec, hasAlpha, encodingOptions) => {
+    const caps = await client.exportCapabilities();
+    const profile = caps.formatCapabilities?.find(item => item.format === format);
+    expect(profile).toMatchObject({ hasAlpha, supportsAudio: true, supportsQuality: !!encodingOptions });
+    const job = await finish(await client.projects.exportVideo(state.main, {
+      format, includeAudio: true, verificationMode: 'fullDecode', ...(encodingOptions && { encodingOptions }),
+    }), 180_000);
+    expect(job.state, job.error?.message ?? job.failureCode).toBe('succeeded');
+    expect(job.exportInput?.encodingOptions ?? undefined).toEqual(encodingOptions);
+    const report = await client.jobs.exportResult(job.jobId);
+    if (isExportFailureReport(report)) throw new Error(report.failureCode);
+    expect(report).toMatchObject({ format, videoCodec, audioCodec, hasAlpha, strictlyVerified: true, decodedFrames: 30 });
+    const content = await client.jobs.exportContent(job.jobId);
+    expect(content.fileName?.endsWith(profile!.extension)).toBe(true);
+    expect(content.blob!.type).toBe(profile!.contentType);
+    expect(sha(await content.blob!.arrayBuffer())).toBe(report.sha256);
   });
 
   it('没有音频的工程：没有输出时长时拒绝；有时长时无论是否请求音轨都导出纯画面', async () => {

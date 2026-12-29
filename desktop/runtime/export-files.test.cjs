@@ -45,10 +45,23 @@ test('writes verified independent videos under the selected directory without ov
   await assert.rejects(service.writeFiles(options), /请选择有效的输出目录/);
 });
 
+test('preserves WebM file names and verifies every track in a split export', async context => {
+  const files = ['01-original-0.webm', '02-guide-+2.webm'].map(fileName => ({ ...file, fileName }));
+  const { service, options, requested } = await fixture(context, files);
+  const result = await service.writeFiles(options);
+  assert.equal(result.fileCount, files.length);
+  for (const { fileName } of files) {
+    assert.deepEqual(await readFile(path.join(result.displayPath, fileName)), sample);
+    assert.ok(requested.includes(`/api/v1/jobs/${jobId}/export-files/${encodeURIComponent(fileName)}`));
+  }
+});
+
 test('rejects unsafe names and removes partial output after a verification failure', async context => {
-  const invalid = await fixture(context, [{ ...file, fileName: '../escape.mp4' }]);
-  await assert.rejects(invalid.service.writeFiles(invalid.options), /清单/);
-  assert.deepEqual(await readdir(invalid.directory), []);
+  for (const fileName of ['../escape.mp4', '../escape.webm', '01-original-0.webm.exe']) {
+    const invalid = await fixture(context, [{ ...file, fileName }]);
+    await assert.rejects(invalid.service.writeFiles(invalid.options), /清单/);
+    assert.deepEqual(await readdir(invalid.directory), []);
+  }
   const corrupt = await fixture(context, [file], Buffer.alloc(sample.length));
   await assert.rejects(corrupt.service.writeFiles(corrupt.options), /校验失败/);
   assert.deepEqual(await readdir(corrupt.directory), []);

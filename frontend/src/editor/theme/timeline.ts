@@ -7,6 +7,7 @@ import { fluentTimeline } from './skins/fluent/timeline';
 import { adobeTimeline } from './skins/adobe/timeline';
 import { macosTimeline } from './skins/macos/timeline';
 import { synthTimeline } from './skins/synth/timeline';
+import { popTimeline } from './skins/pop/timeline';
 
 export interface TimelineFont {
   /** 字号同时用于限定文字裁剪区域。 */
@@ -114,6 +115,8 @@ export interface TimelinePalette {
   /** 播放头、循环区、框选、悬停准星与读数气泡 */
   playhead: string;
   playheadGlow: string;
+  /** 可选的播放头帽轮廓色。 */
+  playheadOutline?: string;
   loopFill: string;
   loopBorder: string;
   selectionBoxFill: string;
@@ -144,7 +147,8 @@ export interface TimelinePalette {
 type WaveformColors = Partial<Pick<TimelinePalette,
   'trackSurface' | 'rulerBg' | 'gridSub' | 'waveGrid' | 'waveAxis' |
   'wavePeak' | 'wavePeakPlayed' | 'waveRms' | 'waveRmsPlayed' | 'waveVocal' | 'waveVocalPlayed' |
-  'pitchStroke' | 'pitchGlow' | 'playhead' | 'playheadGlow' | 'minimapBg' | 'minimapWave'
+  'lineBarFill' | 'lineBarBorder' | 'tokenCapsuleFill' | 'tokenCapsuleBorder' | 'rubyCapsuleFill' | 'rubyCapsuleBorder' |
+  'pitchStroke' | 'pitchGlow' | 'playhead' | 'playheadGlow' | 'playheadOutline' | 'minimapBg' | 'minimapWave'
 >>;
 
 export interface TimelineStyle {
@@ -162,6 +166,7 @@ const styles = {
   adobe: adobeTimeline,
   macos: macosTimeline,
   synth: synthTimeline,
+  pop: popTimeline,
 } satisfies Record<SkinId, TimelineStyle>;
 
 export function buildTimelinePalette(

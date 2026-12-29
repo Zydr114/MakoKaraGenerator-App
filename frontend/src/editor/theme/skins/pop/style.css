@@ -1,0 +1,338 @@
+/* 即使正在使用别的风格，小样也要呈现 POP 的小贴纸和偏移投影。 */
+.skin-sample[data-preview='pop'] {
+  box-shadow: 0 0 0 1.5px var(--sample-ink), 2px 3px var(--sample-ink);
+
+  .sample-body::after {
+    background: var(--pop-lemon);
+    box-shadow: 0 0 0 1px #292052, 1px 2px #292052;
+    rotate: -6deg;
+  }
+  .sample-pane::before {
+    box-shadow: 0 7px var(--pop-berry), 0 14px var(--pop-sky);
+  }
+}
+
+:root[data-skin='pop'] {
+  --pop-label: 0 0 0 2px var(--pop-ink), 2px 3px var(--pop-shadow);
+  --pop-card: 0 0 0 2px var(--pop-edge), 3px 4px 0 1px var(--pop-shadow);
+
+  /* 纸面网点只铺在工作台底层，不进入视频或时间轴。 */
+  .app {
+    background:
+      var(--pop-dots) 0 0 / 12px 12px,
+      linear-gradient(112deg, var(--desk) 35%, color-mix(in srgb, var(--secondary-container) 56%, var(--desk)));
+  }
+  .app-bar, .status-bar { background: var(--desk); }
+  .app-bar {
+    background-image: linear-gradient(105deg, var(--primary-container), transparent 35%, transparent 75%, var(--tertiary-container));
+  }
+  .app-bar .status-chip {
+    background-color: var(--panel);
+    box-shadow: inset 0 0 0 1.5px var(--control-border);
+    &[data-focus-visible] { box-shadow: var(--focus-ring); }
+  }
+  .status-chip .status-dot {
+    width: 10px;
+    height: 10px;
+    clip-path: var(--pop-star);
+  }
+  .app-name {
+    font-size: var(--fs-title);
+    font-weight: 850;
+    letter-spacing: -.025em;
+  }
+  .brand img { rotate: -6deg; }
+  .home-main, .home-detail, .work-side:not(.overlay), .work-center, .work-dock, .g-panel {
+    box-shadow: var(--pop-card);
+  }
+  .work-rail:not([data-focus-visible]) { box-shadow: var(--pop-card); }
+  .home-head, .pane-head, .lyrics-toolbar {
+    background-color: var(--panel);
+    background-image: linear-gradient(100deg, var(--primary-container), transparent 60%);
+    box-shadow: inset 0 -2px var(--line);
+  }
+  .home-head, .pane-head {
+    background-image: linear-gradient(100deg, var(--secondary-container), transparent 75%);
+  }
+  .detail-frame {
+    background:
+      url('../../logo/logo-wide-640.webp') center / 84% auto no-repeat,
+      radial-gradient(circle, rgb(255 255 255 / 48%) 1.5px, transparent 1.8px) 0 0 / 12px 12px,
+      linear-gradient(120deg, var(--pop-sky), #bb92ff 54%, var(--pop-berry));
+    box-shadow: var(--pop-label);
+  }
+  .detail-frame img { visibility: hidden; }
+  .home-row, .session-row, .home-empty, .sect {
+    box-shadow: inset 0 0 0 1.5px var(--line);
+  }
+  .home-row-icon, .session-icon {
+    color: var(--secondary);
+    background: var(--secondary-container);
+    box-shadow: inset 0 0 0 1.5px var(--secondary);
+  }
+
+  /* 圆角标签像从贴纸纸张上撕下。装饰星不参与读屏或命中测试。 */
+  .home-head h2, .pane-head h3, .sset > h4, .srcpick {
+    width: fit-content;
+    background: var(--pop-lemon);
+    color: var(--pop-ink);
+    border-radius: 8px 12px 8px 12px;
+    padding: 3px 9px;
+    font-weight: 800;
+  }
+  :is(.home-head h2, .sset > h4) {
+    box-shadow: var(--pop-label);
+    rotate: -2deg;
+  }
+  .pane-head h3, .srcpick:not([data-focus-visible]) {
+    box-shadow: inset 0 0 0 1.5px var(--pop-ink), 1px 2px var(--pop-shadow);
+  }
+  .srcpick .ic { color: inherit; }
+  .shead h2::after, .dhead h2::after, .app-name::after {
+    content: '';
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    margin-left: .36em;
+    vertical-align: -.07em;
+    background: var(--pop-berry);
+    clip-path: var(--pop-star);
+    pointer-events: none;
+  }
+
+  /* 导航与主操作使用两层硬投影。键盘焦点保留独立的外圈。 */
+  .pages { gap: 5px; }
+  .page-tab, .resource-btn {
+    font-weight: var(--fw-semibold);
+    &:not(.on)[data-hovered] {
+      background-color: var(--panel);
+      box-shadow: inset 0 0 0 1.5px var(--pop-edge);
+    }
+  }
+  .page-tab:not(.on) .ic, .resource-btn:not(.on) .ic { color: var(--secondary); }
+  .page-tab[data-page='lyrics']:not(.on) .ic { color: var(--primary); }
+  .page-tab[data-page='appearance']:not(.on) .ic { color: var(--tertiary); }
+  .page-tab.on, .app-bar .resource-btn.on {
+    background-color: var(--pop-lemon);
+    color: var(--pop-ink);
+    box-shadow: var(--pop-label);
+  }
+  .page-tab.on[data-page='orchestration'] { background-color: var(--pop-sky); }
+  .page-tab.on[data-page='appearance'] { background-color: var(--pop-berry); }
+  .page-tab.on .ic, .app-bar .resource-btn.on .ic {
+    filter: drop-shadow(1.5px 1.5px white);
+    rotate: -8deg;
+  }
+  .btn.filled, .btn.tonal, .btn.outlined, .transport .play {
+    border-color: var(--pop-edge);
+    font-weight: var(--fw-semibold);
+    box-shadow: inset 0 0 0 1px var(--pop-edge), 2px 2px var(--pop-shadow);
+  }
+  .btn.outlined:not([data-selected]):not(.on) { background-color: var(--panel); }
+  .btn.filled:not(.danger, [data-selected]), .transport .play:not([data-disabled]) {
+    --pop-edge: var(--pop-ink);
+    color: var(--pop-ink);
+    background-color: color-mix(in srgb, var(--primary) 25%, var(--pop-sky));
+  }
+  .transport .play:not([data-disabled]) {
+    background-color: var(--pop-berry);
+    border: 1px solid var(--pop-ink);
+  }
+  .transport .play .ic { filter: drop-shadow(1.5px 1.5px white); }
+  .transport .play { border-radius: 50%; }
+  .transport-time {
+    font-family: var(--font-mono);
+    font-size: var(--fs-lg);
+    color: var(--tertiary);
+  }
+  .transport-rate-step, .transport-pitch-button {
+    border-color: var(--control-border);
+    background-color: var(--panel);
+    box-shadow: 0 1px var(--pop-edge);
+    font-weight: var(--fw-semibold);
+  }
+  .transport-rate-step:focus-visible { outline: 2px solid var(--accent); }
+  .transport-pitch-button[data-selected] {
+    background: var(--pop-lemon);
+    color: var(--pop-ink);
+    border-color: var(--pop-ink);
+  }
+  :is(.btn.filled, .btn.tonal, .btn.outlined, .page-tab, .resource-btn, .transport .play) {
+    transition: translate var(--dur-fast) var(--ease-enter), box-shadow var(--dur-fast);
+    &[data-pressed]:not([data-disabled]) {
+      translate: 1px 2px;
+      box-shadow: inset 0 0 0 2px var(--pop-edge);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+  }
+  .btn:is(.ghost, .text):not(.danger, .on)[data-hovered] { color: var(--accent); }
+  /* 设置和弹窗沿用工作区的色带。小样内容仍由各套风格自己绘制。 */
+  .dhead, .shead {
+    background:
+      linear-gradient(to bottom, transparent 0%, var(--dialog) 100%),
+      var(--pop-dots) 0 0 / 10px 10px,
+      linear-gradient(110deg, var(--primary-container), var(--tertiary-container));
+  }
+  .skin-choice, .sw {
+    border-radius: var(--radius-tile);
+    background-color: var(--panel);
+    box-shadow: inset 0 0 0 1.5px var(--control-border);
+    &[data-selected], &.custom.on {
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+      box-shadow: var(--pop-key);
+    }
+    &[data-focus-visible] { outline: 2px solid var(--accent); outline-offset: 2px; }
+  }
+  .skin-choice > .ic, .sw > .sw-tick {
+    background: var(--pop-lemon);
+    color: var(--pop-ink);
+    box-shadow: 0 0 0 1.5px var(--pop-ink);
+    border-radius: 50%;
+  }
+  .sw:not(.logo) .swatch-dot {
+    border-radius: 10px 14px 10px 14px;
+    rotate: -8deg;
+    box-shadow: 0 0 0 2px var(--pop-edge), 2px 3px var(--pop-shadow);
+  }
+  .roles { box-shadow: 0 0 0 1.5px var(--control-border); }
+  .roles i { box-shadow: 0 0 0 1px var(--pop-edge); }
+
+  /* 左栏和控件树都用同一条带网点的选中条。多选、拖放与键盘焦点保留独立提示。 */
+  .list:not(.no-current, .multi) .row[data-selected]:not([data-focus-visible], [data-drop-target]),
+  .tree-row[data-selected]:not([data-focus-visible]) .tree-cell,
+  .at.sel, .home-row.is-selected, .session-row.is-sel {
+    background-color: var(--sel);
+    background-image: linear-gradient(to right, var(--sel) 60%, transparent), var(--pop-dots);
+    background-size: auto, 8px 8px;
+    box-shadow: inset 0 0 0 1.5px var(--secondary), inset 5px 0 var(--secondary);
+  }
+  .line-list:not(.no-current, .multi) .line-row[data-selected] .ll-text { font-weight: var(--fw-semibold); }
+  .line-list .ll-n { color: var(--ink-faint); }
+
+  /* 只给打轴模式的当前句铺底，文本、逐字扫色、注音和命中范围沿用原始排版。 */
+  .lyrics-stage-shell.mode-timing {
+    background-image:
+      linear-gradient(90deg, transparent, var(--stage) 14% 86%, transparent),
+      var(--pop-dots);
+    background-size: auto, 12px 12px;
+  }
+  .mode-timing .stage-line:is(.is-selected, .has-open-beat-line, [data-singing='1']) {
+    border-radius: var(--radius-panel);
+    background: var(--stage-high);
+    box-shadow: inset 0 0 0 2px var(--pop-edge), 3px 4px var(--pop-shadow);
+    @container timing-scroll (max-height: 150px) {
+      box-shadow: inset 0 0 0 2px var(--pop-edge), inset 0 -5px var(--pop-shadow);
+    }
+    .slg-num {
+      color: var(--pop-ink);
+      background-color: var(--pop-lemon);
+      border-radius: var(--radius-check);
+      box-shadow: 0 0 0 3px var(--pop-lemon), 0 0 0 4.5px var(--pop-ink);
+      rotate: -5deg;
+    }
+  }
+  .mode-timing.is-auditioning .stage-line.is-selected:not([data-singing='1']) {
+    background: transparent;
+    box-shadow: none;
+  }
+  .lt-chip {
+    background-color: var(--primary-container);
+    color: var(--on-primary-container);
+    box-shadow: var(--pop-key);
+    &:first-child { background-color: var(--tertiary-container); color: var(--on-tertiary-container); }
+    .ic { color: inherit; }
+    &[data-focus-visible] { outline: 2px solid var(--accent); outline-offset: 2px; }
+  }
+  .stage-cue .sf-live-pill {
+    border-radius: 15px 15px 15px 4px;
+    box-shadow: var(--pop-key);
+  }
+  .stage-cue .sf-live-pill:not(.is-live, .is-recovering) {
+    background-color: var(--stage-high);
+    &::before {
+      content: '';
+      width: 16px;
+      height: 16px;
+      background: var(--tertiary);
+      clip-path: var(--pop-star);
+    }
+  }
+  .sf-hints kbd, .shortcuts kbd {
+    background: var(--panel);
+    color: var(--on-surface);
+    box-shadow: inset 0 0 0 1.5px var(--control-border), 0 2px var(--control-border);
+  }
+  .lyrics-stage-shell:not(.has-open-beat, .is-auditioning) .stage-tok.is-sel:not(.is-ruby-target, .is-unannotated-flag) {
+    box-shadow: inset 0 0 0 2px var(--primary), 2px 3px var(--primary);
+  }
+  /* 属性分组以色块和图钉式图标区分，收起时保留摘要。 */
+  .appearance-insp .ihead {
+    background: linear-gradient(125deg, var(--secondary-container), var(--panel) 80%);
+  }
+  .as-words .btn[aria-pressed] {
+    border-color: var(--control-border);
+    box-shadow: 0 1px var(--control-border);
+    &[aria-pressed='true'] {
+      background-color: var(--pop-lemon);
+      color: var(--pop-ink);
+      border-color: var(--pop-ink);
+    }
+    &[data-focus-visible] { outline: 2px dashed currentColor; outline-offset: -3px; }
+  }
+  .basic-style[data-groups='cards'] {
+    .basic-group {
+      border-radius: var(--radius-tile);
+      border-color: var(--pop-edge);
+      box-shadow: 1px 2px var(--pop-shadow);
+    }
+    .basic-heading { border-radius: var(--radius-tile); }
+    .basic-group.open > .basic-heading {
+      border-radius: var(--radius-tile) var(--radius-tile) 0 0;
+      background-color: var(--secondary-container);
+      box-shadow: inset 0 -1.5px var(--pop-edge);
+      .basic-group-title { color: var(--on-secondary-container); }
+    }
+    .basic-heading:focus-visible { outline: 2px dashed currentColor; outline-offset: -4px; }
+    .basic-heading .group-symbol {
+      color: var(--pop-ink);
+      background-color: var(--pop-sky);
+      border-radius: var(--radius-check);
+      box-shadow: 0 0 0 2px var(--pop-sky), 0 0 0 3.5px var(--pop-ink);
+    }
+    .basic-group.open .group-symbol {
+      background-color: var(--pop-lemon);
+      box-shadow: 0 0 0 2px var(--pop-lemon), 0 0 0 3.5px var(--pop-ink);
+    }
+  }
+  .timeline-overview-label {
+    color: var(--pop-ink);
+    background: var(--pop-sky);
+    font-weight: var(--fw-semibold);
+  }
+  .timeline-current {
+    background: var(--pop-stripes) top / 100% 6px no-repeat, var(--primary-container);
+    color: var(--on-primary-container);
+    border-left-color: var(--pop-edge);
+  }
+  .timeline-current-name { font-weight: 800; }
+  .work-dock {
+    background-image: linear-gradient(100deg, var(--tertiary-container), var(--stage) 28%, var(--stage) 74%, var(--primary-container));
+    background-size: 100% 48px;
+    background-repeat: no-repeat;
+  }
+  .timeline-canvas:not(:focus-visible) {
+    outline: 1.5px solid var(--control-border);
+    outline-offset: -1.5px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :is(.btn, .page-tab, .resource-btn, .transport .play) {
+      transition: none;
+      &[data-pressed]:not([data-disabled]) { translate: none; }
+    }
+  }
+}

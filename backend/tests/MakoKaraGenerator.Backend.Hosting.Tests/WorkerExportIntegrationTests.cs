@@ -92,6 +92,57 @@ public sealed class WorkerExportIntegrationTests(ITestOutputHelper output)
         Assert.False(Directory.Exists(temp.FilePath("unused-cache")));
         output.WriteLine($"Real {format}: decodedFrames={report.DecodedFrames}, audioSamples={decodedSamples}, glyph={matching}/{glyph}, alpha={report.HasAlpha}, bytes={report.MediaSize}");
     }
+    [Theory]
+    [InlineData("opaqueMp4Hevc", "hevc", "aac", false, "fullDecode")]
+    [InlineData("opaqueWebmVp9", "vp9", "opus", false, "fast")]
+    [InlineData("transparentWebmVp9", "vp9", "opus", true, "fast")]
+    [InlineData("transparentWebmVp9", "vp9", "opus", true, "fullDecode")]
+    [InlineData("transparentMovAnimation", "qtrle", "pcm_s16le", true, "fullDecode")]
+    public async Task 真实Worker按已探测预设编码并验证透明度音轨和分数帧率(
+        string format, string codec, string audioCodec, bool alpha, string verification)
+    {
+        using TemporaryDirectory temp = new();
+        var executor = Executor();
+        var deployment = await executor.ProbeAsync();
+        var capability = Assert.Single(deployment.FormatCapabilities!, item => item.Format == format);
+        Assert.True(capability.SupportsAudio);
+        Assert.Contains("software", capability.VideoEncoders);
+        if (codec != "hevc") Assert.Equal(["software"], capability.VideoEncoders);
+        var profile = ExportProfile.Get(format);
+        var snapshot = Snapshot(new(30000, 1001), audio: true);
+        string source = temp.FilePath("short.wav");
+        await File.WriteAllBytesAsync(source, Wave(2, 1));
+        var grant = new BackendExportAudioGrant(source, new FileInfo(source).Length,
+            WorkerProtocol.ComputeSha256(await File.ReadAllBytesAsync(source)));
+        string candidate = temp.FilePath("result" + profile.Extension);
+        ExportEncodingOptionsDto? options = codec switch
+        {
+            "hevc" => new(SpeedPreset: "fast", VideoBitrateKbps: 800, AudioBitrateKbps: 128),
+            "vp9" => new(18, "fast", AudioBitrateKbps: 160),
+            _ => null,
+        };
+        var report = await executor.ExecuteAsync(snapshot, new(format, true, candidate, grant,
+            VideoEncoder: "software", VerificationMode: verification, EncodingOptions: options));
+        Assert.Equal(codec, report.VideoCodec);
+        Assert.Equal(audioCodec, report.AudioCodec);
+        Assert.Equal(profile.PixelFormat, report.PixelFormat);
+        Assert.Equal(alpha, report.HasAlpha);
+        Assert.Equal(60, report.FramesWritten);
+        Assert.Equal(verification == "fullDecode", report.StrictlyVerified);
+        Assert.Equal(verification == "fullDecode" ? 60 : (int?)null, report.DecodedFrames);
+        Assert.Equal(verification == "fast" ? 60 : (int?)null, report.VerifiedPackets);
+        Assert.InRange(long.Parse(report.ActualAudioDurationUs!, CultureInfo.InvariantCulture), 1_952_000, 2_052_000);
+        Assert.True(report.IsVerified);
+        var pixels = await FrameAsync(candidate, 15, alpha && codec == "vp9");
+        Assert.Equal(320 * 180 * 4, pixels.Length);
+        if (alpha)
+        {
+            Assert.Equal(0, pixels[3]);
+            Assert.True(Enumerable.Range(0, pixels.Length / 4).Count(index => pixels[index * 4 + 3] is > 50 and < 230) > 100);
+        }
+        else Assert.Equal(255, pixels[3]);
+    }
+
     [Fact]
     public async Task 显式纯视频不会读取音频声明且取消真实导出后同执行器可再次工作()
     {
@@ -170,10 +221,11 @@ public sealed class WorkerExportIntegrationTests(ITestOutputHelper output)
             BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(44 + (sample * channels + channel) * 2, 2), (short)(Math.Sin(sample * 2 * Math.PI * 440 / rate) * 10000));
         return bytes;
     }
-    private static async Task<byte[]> FrameAsync(string path, int index)
+    private static readonly string[] Vp9AlphaDecoder = ["-c:v", "libvpx-vp9"];
+    private static async Task<byte[]> FrameAsync(string path, int index, bool vp9Alpha = false)
     {
         using MemoryStream data = new(); using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
-        var result = await Cli.Wrap(TestMediaToolPaths.Ffmpeg).WithArguments(["-v", "error", "-i", path, "-vf", $"select=eq(n\\,{index.ToString(CultureInfo.InvariantCulture)})",
+        var result = await Cli.Wrap(TestMediaToolPaths.Ffmpeg).WithArguments(["-v", "error", .. vp9Alpha ? Vp9AlphaDecoder : Array.Empty<string>(), "-i", path, "-vf", $"select=eq(n\\,{index.ToString(CultureInfo.InvariantCulture)})",
             "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"]).WithStandardOutputPipe(PipeTarget.ToStream(data))
             .ExecuteAsync(deadline.Token);
         Assert.Equal(0, result.ExitCode); return data.ToArray();

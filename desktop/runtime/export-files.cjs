@@ -7,7 +7,7 @@ const path = require('node:path');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
-const safeName = /^[a-z0-9][a-z0-9+.-]*\.(?:mp4|mov)$/i;
+const safeName = /^[a-z0-9][a-z0-9+.-]*\.(?:mp4|mov|webm)$/i;
 
 function folderName(value) {
   const name = String(value ?? '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').trim()

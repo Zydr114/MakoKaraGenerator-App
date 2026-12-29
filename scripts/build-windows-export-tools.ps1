@@ -15,6 +15,9 @@ if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitec
 $pins = [ordered]@{
     'ffmpeg-946fcce07b.tar.gz' = @('86f82e82456005881d1b97e9ce02f8a40bf2d181c8c958f8ae736886fdba2a34', 'https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/946fcce07b')
     'x264-31e19f92.tar.gz' = @('d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9', 'https://code.videolan.org/videolan/x264/-/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d/x264-31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz')
+    'x265_4.2.tar.gz' = @('40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210', 'https://download.videolan.org/pub/videolan/x265/x265_4.2.tar.gz')
+    'libvpx-1.17.0.tar.gz' = @('1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a', 'https://codeload.github.com/webmproject/libvpx/tar.gz/refs/tags/v1.17.0')
+    'opus-1.6.1.tar.gz' = @('6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1', 'https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz')
     'rubberband-3.3.0.tar.gz' = @('2bb837fe00932442ca90e185af8a468f7591df0c002b4a9e27a1bced1563ac84', 'https://codeload.github.com/breakfastquay/rubberband/tar.gz/refs/tags/v3.3.0')
     'zlib-1.4.tar.gz' = @('02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584', 'https://zlib.net/fossils/zlib-1.4.tar.gz')
     'nv-codec-headers-12.1.14.1.tar.gz' = @('043e46265517855f13bcb98b3a225b2761b2a83983b1645fa1d05876f1c3a781', 'https://github.com/FFmpeg/nv-codec-headers/releases/download/n12.1.14.1/nv-codec-headers-12.1.14.1.tar.gz')
@@ -23,6 +26,7 @@ $pins = [ordered]@{
     'msys2-base-x86_64-20260927.tar.xz' = @('ea2f31a0b6ade63914ce441ffb022f0f6aa96982bfefa2326460a26d5fb01322', 'https://repo.msys2.org/distrib/x86_64/msys2-base-x86_64-20260927.tar.xz')
     'make.tar.zst' = @('af0bdba17f06fe037f0194069adaa31a8fe45f1a11381501896aea1fae37bd5d', 'https://repo.msys2.org/msys/x86_64/make-4.4.1-3-x86_64.pkg.tar.zst')
     'nasm.tar.zst' = @('1ab3d9d7f86f57a66cc506799648527b9215c3eb1b7bd404d886d59b503a05b7', 'https://repo.msys2.org/msys/x86_64/nasm-3.02-1-x86_64.pkg.tar.zst')
+    'perl.tar.zst' = @('fe3076e4066df5f34feed3be5a382bb54b631c0f1d80175e2ca29392191b69d3', 'https://repo.msys2.org/msys/x86_64/perl-5.42.3-5-x86_64.pkg.tar.zst')
     'pkgconf.tar.zst' = @('38efd4928ac0cb06e9bd558baa533fc923c0592115bf9bd44970250f3ae2cb7e', 'https://repo.msys2.org/msys/x86_64/pkgconf-2.5.1-1-x86_64.pkg.tar.zst')
 }
 
@@ -39,6 +43,8 @@ function Invoke-Checked([string]$Command, [string[]]$Arguments) {
 }
 
 $cache = (Resolve-Path -LiteralPath $CacheDirectory).Path
+$cmakeBin = Split-Path -Parent (Get-Command cmake.exe -CommandType Application -ErrorAction Stop).Source
+$ninjaBin = Split-Path -Parent (Get-Command ninja.exe -CommandType Application -ErrorAction Stop).Source
 $output = [IO.Path]::GetFullPath($OutputDirectory, (Get-Location).Path)
 if (Test-Path -LiteralPath $output) { throw "Output already exists: $output" }
 foreach ($name in $pins.Keys) {
@@ -68,7 +74,7 @@ foreach ($name in $pins.Keys) {
 $recipe = @'
 set -euo pipefail
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0
-export PATH="$PWD/llvm-mingw-20261117-ucrt-x86_64/bin:/usr/bin"
+export PATH="$PWD/llvm-mingw-20261117-ucrt-x86_64/bin:/usr/bin:$(/usr/bin/cygpath -u "$2"):$(/usr/bin/cygpath -u "$3")"
 unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR \
     MAKEFLAGS MFLAGS MAKEFILES CC CXX AR AS LD NM RANLIB STRIP RC CL C_INCLUDE_PATH \
     CPLUS_INCLUDE_PATH CPATH LIBRARY_PATH INCLUDE LIB LIBPATH
@@ -94,6 +100,46 @@ mkdir -p x264-install/include/ffnvcodec
 cp nv-codec-headers-12.1.14.1/include/ffnvcodec/*.h x264-install/include/ffnvcodec/
 sed 's|@@PREFIX@@|../x264-install|g' nv-codec-headers-12.1.14.1/ffnvcodec.pc.in > x264-install/lib/pkgconfig/ffnvcodec.pc
 
+printf '%s\n' '[windows-export-tools] Building static x265, Opus and libvpx'
+cmake_opts=(-G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_C_COMPILER="$target-clang" -DCMAKE_CXX_COMPILER="$target-clang++" -DCMAKE_RC_COMPILER="$target-windres")
+cmake -S x265_4.2/source -B x265-build "${cmake_opts[@]}" -DGIT_ARCHETYPE=1 \
+    -DENABLE_CLI=OFF -DENABLE_SHARED=OFF -DENABLE_ASSEMBLY=ON
+cmake --build x265-build --target x265-static --parallel "$jobs"
+cmake -S opus-1.6.1 -B opus-build "${cmake_opts[@]}" \
+    -DOPUS_BUILD_SHARED_LIBRARY=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_BUILD_PROGRAMS=OFF
+cmake --build opus-build --target opus --parallel "$jobs"
+cd libvpx-1.17.0
+CROSS="$target-" CC="$target-clang" CXX="$target-clang++" LD="$target-clang" AR=llvm-ar STRIP=llvm-strip \
+    ./configure --target=x86_64-win64-gcc --as=nasm --disable-examples --disable-tools --disable-docs \
+    --disable-unit-tests --disable-vp8 --disable-webm-io --disable-libyuv --disable-shared --enable-static
+make -j"$jobs"
+cd ..
+
+# Relative paths are resolved from FFmpeg's build directory. Keep host libraries out of pkg-config.
+mkdir -p codec-pc
+cat > codec-pc/x265.pc <<'PC'
+Name: x265
+Description: HEVC encoder
+Version: 4.2
+Libs: -L../x265-build -lx265 -lc++ -lunwind
+Cflags: -I../x265_4.2/source -I../x265-build
+PC
+cat > codec-pc/opus.pc <<'PC'
+Name: opus
+Description: Opus codec
+Version: 1.6.1
+Libs: -L../opus-build -lopus
+Cflags: -I../opus-1.6.1/include
+PC
+cat > codec-pc/vpx.pc <<'PC'
+Name: vpx
+Description: WebM VP9 encoder and decoder
+Version: 1.17.0
+Libs: -L../libvpx-1.17.0 -lvpx -lpthread
+Cflags: -I../libvpx-1.17.0
+PC
+
 printf '%s\n' '[windows-export-tools] Building Rubber Band for FFmpeg and offline R3'
 mkdir -p rubberband-install/lib/pkgconfig
 "$target-clang++" -std=c++17 -O2 -Irubberband-3.3.0 -Irubberband-3.3.0/src \
@@ -113,12 +159,13 @@ printf '%s\n' '[windows-export-tools] Configuring GPL FFmpeg and FFprobe'
 cd FFmpeg-946fcce07b
 # The pinned toolchain uses libc++. The rubberband.pc above declares its runtime.
 sed -i '/^enabled librubberband /s/ -lstdc++ \&\& append librubberband_extralibs "-lstdc++"//' configure
-export PKG_CONFIG_LIBDIR=../x264-install/lib/pkgconfig:../rubberband-install/lib/pkgconfig
+export PKG_CONFIG_LIBDIR=../x264-install/lib/pkgconfig:../rubberband-install/lib/pkgconfig:../codec-pc
 ./configure --arch=x86_64 --target-os=mingw32 --enable-cross-compile \
     --cc="$target-clang" --cxx="$target-clang++" --ar=llvm-ar --nm=llvm-nm \
     --ranlib=llvm-ranlib --strip=llvm-strip --windres="$target-windres" \
     --disable-autodetect --enable-static --disable-shared --disable-pthreads \
     --enable-w32threads --enable-gpl --enable-libx264 --enable-librubberband --enable-zlib --disable-ffplay \
+    --enable-libx265 --enable-libvpx --enable-libopus \
     --enable-ffnvcodec --enable-nvenc --enable-amf \
     --disable-avdevice --disable-network --disable-doc --disable-debug \
     --pkg-config-flags=--static --extra-cflags='-I../zlib-1.4 -I../amf-headers-v1.5.3' \
@@ -136,7 +183,7 @@ $recipePath = Join-Path $work 'compile.sh'
 [IO.File]::WriteAllText($recipePath, ($recipe -replace "`r`n", "`n") + "`n")
 Push-Location -LiteralPath $work
 try {
-    Invoke-Checked (Join-Path $msys 'usr/bin/bash.exe') @('--noprofile', '--norc', './compile.sh', "$Jobs")
+    Invoke-Checked (Join-Path $msys 'usr/bin/bash.exe') @('--noprofile', '--norc', './compile.sh', "$Jobs", $cmakeBin, $ninjaBin)
 } finally {
     Pop-Location
 }
@@ -171,9 +218,12 @@ $evidence = foreach ($tool in 'ffmpeg', 'ffprobe', 'rubberband') {
         $filters = (Invoke-Checked $binary @('-hide_banner', '-filters')) -join "`n"
         if ($filters -notmatch '(?m)^\s*[.A-Z]+\s+rubberband\s') { throw 'Missing filter: rubberband' }
         $encoders = (Invoke-Checked $binary @('-hide_banner', '-encoders')) -join "`n"
-        foreach ($encoder in 'h264_nvenc', 'h264_amf') {
+        foreach ($encoder in 'h264_nvenc', 'h264_amf', 'hevc_nvenc', 'hevc_amf', 'libx265', 'libvpx-vp9', 'qtrle') {
             if ($encoders -notmatch "(?m)^\s*V[.A-Z]{5}\s+$encoder\s") { throw "Missing encoder: $encoder" }
         }
+        if ($encoders -notmatch '(?m)^\s*A[.A-Z]{5}\s+libopus\s') { throw 'Missing encoder: libopus' }
+        $decoders = (Invoke-Checked $binary @('-hide_banner', '-decoders')) -join "`n"
+        if ($decoders -notmatch '(?m)^\s*V[.A-Z]{5}\s+libvpx-vp9\s') { throw 'Missing Alpha decoder: libvpx-vp9' }
     }
     Copy-Item -LiteralPath $binary -Destination $stage.FullName
     "$tool.exe Windows imports: $($imports -join ', ')"
@@ -185,16 +235,25 @@ $notices = [ordered]@{
     'FFmpeg-LICENSE.txt' = (Join-Path $ffmpegSource 'LICENSE.md')
     'FFmpeg-COPYING.GPLv2.txt' = (Join-Path $ffmpegSource 'COPYING.GPLv2')
     'x264-COPYING.txt' = (Join-Path $x264Source 'COPYING')
+    'x265-COPYING.txt' = (Join-Path $work 'x265_4.2/COPYING')
+    'libvpx-LICENSE.txt' = (Join-Path $work 'libvpx-1.17.0/LICENSE')
+    'libvpx-PATENTS.txt' = (Join-Path $work 'libvpx-1.17.0/PATENTS')
+    'opus-COPYING.txt' = (Join-Path $work 'opus-1.6.1/COPYING')
     'RubberBand-COPYING.txt' = (Join-Path $work 'rubberband-3.3.0/COPYING')
     'zlib-LICENSE.txt' = (Join-Path $zlibSource 'LICENSE')
     'LLVM-LICENSE.txt' = (Join-Path $toolchain 'LICENSE.TXT')
     'MinGW-w64-runtime-LICENSE.txt' = (Join-Path $toolchain 'x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt')
+    'winpthreads-LICENSE.txt' = (Join-Path $toolchain 'x86_64-w64-mingw32/share/mingw32/COPYING.winpthreads.txt')
 }
 foreach ($name in $notices.Keys) {
     Copy-Item -LiteralPath $notices[$name] -Destination (Join-Path $stage.FullName $name)
 }
 
-$sources = @('ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'rubberband-3.3.0.tar.gz', 'zlib-1.4.tar.gz', 'nv-codec-headers-12.1.14.1.tar.gz', 'AMF-headers-v1.5.3.tar.gz')
+$sources = @(
+    'ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'x265_4.2.tar.gz', 'libvpx-1.17.0.tar.gz',
+    'opus-1.6.1.tar.gz', 'rubberband-3.3.0.tar.gz', 'zlib-1.4.tar.gz',
+    'nv-codec-headers-12.1.14.1.tar.gz', 'AMF-headers-v1.5.3.tar.gz'
+)
 foreach ($name in $sources) {
     $target = Join-Path $stage.FullName $name
     Copy-Item -LiteralPath (Join-Path $cache $name) -Destination $target
@@ -207,17 +266,19 @@ $provenance = @(
     ''
     'The application launches these executables as separate processes; it does not link to them.'
     'The backend loads rubberband.dll (Rubber Band 3.3.0, GPL v2 or later, used under GPL v3) for offline pitch shifting.'
-    'FFmpeg (946fcce07b6dcd0331c8cc609192aeff5e1924f8) with x264 (31e19f92f00c7003fa115047ce50978bc98c3a0d) and Rubber Band 3.3.0 is GPL version 2 or later.'
+    'FFmpeg (946fcce07b6dcd0331c8cc609192aeff5e1924f8) with x264 (31e19f92f00c7003fa115047ce50978bc98c3a0d), x265 4.2 and Rubber Band 3.3.0 is GPL version 2 or later.'
+    'This build includes libvpx 1.17.0 for VP9 video and Opus 1.6.1 for audio.'
     'NVENC uses nv-codec-headers 12.1.14.1 (MIT) and requires NVIDIA driver >= 531.61 on Windows. AMF uses AMF headers v1.5.3 (MIT).'
-    'See FFmpeg-LICENSE.txt, FFmpeg-COPYING.GPLv2.txt, x264-COPYING.txt, RubberBand-COPYING.txt, and zlib-LICENSE.txt.'
-    'LLVM-LICENSE.txt and MinGW-w64-runtime-LICENSE.txt cover the toolchain runtime components.'
+    'See FFmpeg-LICENSE.txt, FFmpeg-COPYING.GPLv2.txt, x264-COPYING.txt, x265-COPYING.txt, RubberBand-COPYING.txt and zlib-LICENSE.txt.'
+    'The WebM and Opus notices are in libvpx-LICENSE.txt, libvpx-PATENTS.txt and opus-COPYING.txt.'
+    'LLVM-LICENSE.txt, MinGW-w64-runtime-LICENSE.txt and winpthreads-LICENSE.txt cover the toolchain runtime components.'
     'The backend media-presentation helper is a separate build with its own notices.'
     ''
-    'The upstream source archives for FFmpeg, x264, Rubber Band, zlib, nv-codec-headers, and AMF headers are in this directory.'
+    'The upstream source archives for FFmpeg, x264, x265, libvpx, Opus, Rubber Band, zlib, nv-codec-headers and AMF headers are in this directory.'
     'The build recipe adjusts the Rubber Band configure check to use the pinned LLVM C++ runtime.'
-    'Build on x64 Windows with PowerShell 7 using this directory and the pinned build inputs below:'
+    'Build on x64 Windows with PowerShell 7, CMake and Ninja on PATH using the pinned build inputs below.'
     '  pwsh -NoProfile -File .\build-windows-export-tools.ps1 -CacheDirectory <cache> -OutputDirectory <new-output-dir>'
-    'Put all eleven archives (including the six supplied source archives) in <cache> using the listed names.'
+    "Put all $($pins.Count) archives (including the $($sources.Count) supplied source archives) in <cache> using the listed names."
     'The recipe contains the compiler, linker and configure settings and does not need WSL or network access.'
     ''
     'Pinned build inputs (SHA-256, filename, origin):'

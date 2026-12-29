@@ -9,6 +9,7 @@
 | [Adobe 紧凑](../../src/editor/theme/skins/adobe/layout.ts) | 全高属性表，横拖数值，效果包参数同排 | 全高右栏，位置与变换数值可横拖 |
 | [Fluent UI](../../src/editor/theme/skins/fluent/layout.ts) | 分组卡片，右栏可取消固定 | 可固定的属性侧栏 |
 | [Synth 工业](../../src/editor/theme/skins/synth/layout.ts) | 分类按键同步切换预览下方的快捷控件与常驻右栏 | 分栏与独立底部区 |
+| [Mako POP](../../src/editor/theme/skins/pop/layout.ts) | 填充和描边优先的分组卡片，独立通栏时间轴 | 独立通栏时间轴和扩展播控 |
 
 ## 两步接入
 

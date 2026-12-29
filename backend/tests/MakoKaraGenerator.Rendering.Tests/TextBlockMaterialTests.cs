@@ -83,7 +83,10 @@ public sealed class TextBlockMaterialTests
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
         var output = new RenderTarget { PixelWidth = 640 * density, PixelHeight = 360 * density };
         var frame = await session.PrepareAsync(500_000, transparent ? OutputMode.Transparent : OutputMode.Opaque, output);
-        Assert.Empty(frame.FinalGeometry); Assert.Empty(frame.FinalLineGeometry);
+        Assert.Equal(2, frame.FinalLineGeometry.Length);
+        Assert.Equal(9, frame.FinalGeometry.Length);
+        Assert.All(frame.Scene.Lines, line => Assert.Null(line.Content.Lyric));
+        Assert.All(frame.Materials, binding => Assert.IsType<ImageEffectTarget.Token>(binding.Target));
         using var native = CompiledPackageGraphExports.Compile(package.Definition);
         using var resources = SourceMaterialRuntimeTests.Resources(native, package);
         using var budget = new ImageSurfaceBudgetSession();
@@ -125,7 +128,7 @@ public sealed class TextBlockMaterialTests
         Assert.Equal(2, frame.ImageEffects.Length);
         Assert.All(frame.ImageEffects, output => Assert.IsType<ImageEffectTarget.Line>(output.Binding.Target));
         Assert.NotEmpty(frame.Materials);
-        Assert.Empty(frame.Scene.TextBlocks);
+        Assert.Equal(2, frame.Scene.Lines.Length);
         using var ink = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(source.Effects.Packages[0]));
         using var tint = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(graph));
         var canvas = new GraphRect(0, 0, 640, 360);

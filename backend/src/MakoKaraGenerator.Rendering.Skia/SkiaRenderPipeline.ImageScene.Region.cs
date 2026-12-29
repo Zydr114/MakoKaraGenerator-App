@@ -34,13 +34,6 @@ public sealed partial class SkiaRenderPipeline
     private GraphRect? ObjectInkRegion(RenderRequest request, SceneDrawItem item, ImageSurfaceBudgetFrame resources, TokenFamilyTarget? family = null,
         bool projectWarp = true)
     {
-        if (item.Block is { } block)
-        {
-            // 捕获框与排版框共享基线、等比缩放和最终父链变换，但需保留超出排版留白的装饰。
-            var points = _geometry.GetBlockLayout(block).CaptureCorners(item.WorldMatrix);
-            return points.IsEmpty ? null : new GraphRect(points.Min(p => p.X), points.Min(p => p.Y),
-                points.Max(p => p.X), points.Max(p => p.Y));
-        }
         var prepared = request.PreparedFrame!;
         var projection = _textWarp.ProjectionBudget(resources);
         GraphRect? region = null;
@@ -172,7 +165,7 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private static double RubyScale(LyricStyle style, SceneLineSample line, RubyId rubyId)
-        => line.Frame.Line?.RubyAnnotations.FirstOrDefault(annotation => annotation.Id == rubyId.Value) is { } annotation
+        => line.Content.RubyAnnotations.FirstOrDefault(annotation => annotation.Id == rubyId.Value) is { } annotation
             ? style.Ruby.ResolveScale(annotation) : 1d;
 
     /// <summary>

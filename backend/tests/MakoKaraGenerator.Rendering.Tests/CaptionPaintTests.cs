@@ -64,15 +64,18 @@ public sealed class CaptionPaintTests
         return (left, top, bottom - top + 1);
     }
 
-    [Fact]
-    public void 文字单元移动只作用于对应片段且不改变混排字号或生成已唱覆盖()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 文字单元移动只作用于对应片段且不改变混排字号或生成已唱覆盖(bool withGraph)
     {
         var snapshot = Example();
+        if (!withGraph) snapshot = snapshot with { Effects = ProjectEffects.Empty, EffectInputsFingerprint = null };
         using var renderer = new SkiaRenderPipeline();
         var scene = renderer.GetSceneFrame(snapshot, 500_000);
         var request = RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true };
         var line = Assert.Single(scene.Lines);
-        var target = scene.TokenGeometries.Single(token => token.WithRuby.TokenId.Value == line.Frame.Line!.Tokens[2].Id).WithRuby;
+        var target = scene.TokenGeometries.Single(token => token.WithRuby.TokenId.Value == line.Content.Tokens[2].Id).WithRuby;
         PreparedRenderFrame Prepare(params TokenFamilyTransform[] transforms)
             => new(snapshot, scene.TimeUs, OutputMode.Transparent, request.ResolveTarget(), scene, [.. transforms]);
         var before = V2GroupGraphPackageFixture.Pixels(snapshot, Prepare(), renderer);
@@ -111,8 +114,9 @@ public sealed class CaptionPaintTests
         var scene = renderer.GetSceneFrame(snapshot, 500_000);
         var prepared = new PreparedRenderFrame(snapshot, scene.TimeUs, OutputMode.Transparent,
             RenderTarget.FromComposition(snapshot.Composition), scene, []);
-        Assert.Single(scene.TextBlocks);
-        Assert.Single(scene.Lines);
+        string[] expectedOrder = staticOnTop ? ["caption", "still"] : ["still", "caption"];
+        Assert.Equal(expectedOrder, scene.Lines.Select(line => line.ParentId));
+        Assert.All(scene.Lines, line => Assert.Null(line.Content.Lyric));
         var pixels = V2GroupGraphPackageFixture.Pixels(snapshot, prepared, renderer);
         // 两块完全重叠，首字只有动态块为红色，按显示顺序决定是否存在纯红色墨迹。
         Assert.Equal(!staticOnTop, Enumerable.Range(0, pixels.Length / 4).Any(i => pixels[i * 4 + 2] > 240));

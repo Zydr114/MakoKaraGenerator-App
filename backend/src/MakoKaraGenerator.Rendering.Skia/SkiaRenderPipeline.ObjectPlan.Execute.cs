@@ -71,7 +71,7 @@ public sealed partial class SkiaRenderPipeline
         var output = request.ResolveTarget();
         CapturePaint? paint = ReferenceEquals(main, run.SceneSurface) ? null : new(GraphInputSource.TargetColor,
             new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null, resources, checked((long)output.PixelWidth * output.PixelHeight * 8));
-        DrawSceneTextObject(main.Canvas, request, item, paint, resources, item.Block is null ? null : new(run, main));
+        DrawSceneTextObject(main.Canvas, request, item, paint, resources);
     }
 
     /// <summary>照计划分配、捕获、执行并合成一个对象；不再做任何「画什么、多大、什么顺序」的决定。</summary>
@@ -231,26 +231,14 @@ public sealed partial class SkiaRenderPipeline
                     _ => null,
                 }
                 : null;
-            BlockMaterialContext? blockMaterials = item.Block is null ? null : new(run, main, state, below);
             var captured = glowPartition is not null
                 ? glowPartition.Take(step, captureBounds, probe)
                 : CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
-                    step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range,
-                    blockMaterials: blockMaterials);
+                    step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range);
             state.Own(captured);
             SetOpacity(captured.QuantizedOpacity);
-            if (blockMaterials is { NeedsErasure: true })
-            {
-                // 即使前景完全透明，替换型材质仍可擦掉下层，不能按颜色判空或丢失独立擦除量。
-                var context = CompositionContext(request, captureBounds);
-                var erasure = CaptureBlockErasure(request, item, step, captureBounds, state, blockMaterials);
-                var closed = state.Own(new ImageCompositionPayload(captured.TakeSurface(), erasure, context));
-                state.Release(captured);
-                state.Layers.Add(ClosedColorLayer(step.Order, [new(step.Member, step.Part)], closed, null));
-                return false;
-            }
             var surface = captured.Surface;
-            bool empty = CapturePaint.IsRuby(step.Part) && item.Line?.Frame.Line?.RubyAnnotations.IsEmpty == true;
+            bool empty = CapturePaint.IsRuby(step.Part) && item.Line?.Content.RubyAnnotations.IsEmpty == true;
             if (!empty && probe is null)
             {
                 empty = IsEmptyOriginalSurface(surface, request.CancellationToken);

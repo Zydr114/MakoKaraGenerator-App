@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using MakoKaraGenerator.Rendering;
@@ -13,7 +12,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 public sealed partial class SkiaRenderPipeline
 {
     private void DrawRuby(SKCanvas canvas, IReadOnlyList<RubyLayout> ruby, LyricFrameSample sample,
-        LyricLine line, LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias, LyricStyle? familyStyle = null,
+        TextLineContent line, LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias, LyricStyle? familyStyle = null,
         CapturePaint? capture = null, ImmutableArray<int> drawUnitIndices = default, LineSpan? lineSpan = null,
         ImmutableArray<PreparedTransientShadow> transientShadows = default, float? originalOpacity = null)
     {

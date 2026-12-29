@@ -152,7 +152,7 @@ public sealed partial class SkiaRenderPipeline
 
         int TokenIndex(string id)
         {
-            var tokens = item.Line!.Frame.Line!.Tokens;
+            var tokens = item.Line!.Content.Tokens;
             for (int i = 0; i < tokens.Length; i++) if (tokens[i].Id == id) return i;
             return -1;
         }
@@ -381,7 +381,7 @@ public sealed partial class SkiaRenderPipeline
     /// </summary>
     private static ObjectRenderPlan MarkKnownEmptyParts(RenderRequest request, ObjectRenderPlan plan)
     {
-        var line = plan.Item.Line?.Frame.Line;
+        var line = plan.Item.Line?.Content;
         // 同一成员的样式只枚举一次；两侧只在这个小集合上分别判定，不按部件重新扫描整行。
         var members = plan.Parts.Select(step => step.Member).Distinct().ToDictionary(member => member, member =>
         {
@@ -401,7 +401,7 @@ public sealed partial class SkiaRenderPipeline
         });
         // 整行文字完全由独立成员接管时，原样成员已没有基础字；保留不能独立分区时原捕获的明确错误。
         var geometry = request.PreparedFrame!.FinalGeometry;
-        bool noOriginalBase = plan.Item.Line is { Frame: { TokensMatchLineText: true, Line: { } source } }
+        bool noOriginalBase = plan.Item.Line is { Frame.TokensMatchLineText: true, Content: { } source }
             && !source.Tokens.IsEmpty && source.Tokens.All(token => plan.ExcludedTokens.Contains(token.Id))
             && (plan.Item.Line.LeadIn is null || plan.Item.Line.LeadIn.Style.Effects.ParticipateInTextEffects
                 && plan.Item.Line.LeadIn.Units.All(unit => plan.ExcludedTokens.Contains(unit.SyntheticTokenId)))

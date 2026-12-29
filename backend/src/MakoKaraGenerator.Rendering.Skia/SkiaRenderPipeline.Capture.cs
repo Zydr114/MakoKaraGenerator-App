@@ -9,7 +9,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    // 每个绘制对象对应一次实际装载。字幕仅在需要文字效果时分解为行，否则以整块输出。
+    // 每个绘制对象对应一次实际装载，组由它的可见装载合成。
     internal sealed class SceneDrawItem
     {
         internal SceneElementFrame Node { get; }
@@ -17,16 +17,12 @@ public sealed partial class SkiaRenderPipeline
         internal SceneMatrix WorldMatrix => Line?.Geometry?.WorldMatrix ?? Mark?.Geometry.WorldMatrix ?? Node.WorldMatrix;
         internal SceneLineSample? Line { get; }
         internal SceneTextMarkSample? Mark { get; }
-        internal ScheduledTextBlock? Block { get; }
         internal SceneDrawItem(SceneElementFrame node, SceneLineSample line) => (Node, Line) = (node, line);
         internal SceneDrawItem(SceneElementFrame node, SceneTextMarkSample mark) => (Node, Mark) = (node, mark);
-        internal SceneDrawItem(SceneElementFrame node, ScheduledTextBlock block) => (Node, Block) = (node, block);
 
         internal Fx.ImageEffectTarget Target => Line is { } line
-            ? new Fx.ImageEffectTarget.Line(new(new(line.Frame.Line!.Id), new(line.BindingId!)))
-            : Mark is { } mark
-                ? new Fx.ImageEffectTarget.Mark(new(new(mark.NodeId), new(mark.CueId), new(mark.Geometry.BindingId!)))
-                : new Fx.ImageEffectTarget.Group(new(new(NodeId)));
+            ? new Fx.ImageEffectTarget.Line(new(new(line.Content.Id), new(line.BindingId!)))
+            : new Fx.ImageEffectTarget.Mark(new(new(Mark!.NodeId), new(Mark.CueId), new(Mark.Geometry.BindingId!)));
     }
     // Each part capture selects from the same immutable scene tree.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SceneFrame, CaptureSceneIndex> CaptureIndices = new();
@@ -37,45 +33,14 @@ public sealed partial class SkiaRenderPipeline
         internal CaptureSceneIndex(SceneFrame frame, PreparedRenderFrame? prepared = null)
         {
             Nodes = frame.Elements.ToDictionary(item => item.Id, StringComparer.Ordinal);
-            Items = OrderScenePlanes(DrawItems(frame, Nodes).ToArray(), prepared);
-        }
-    }
-
-    private static IEnumerable<SceneDrawItem> DrawItems(SceneFrame frame, Dictionary<string, SceneElementFrame> nodes)
-    {
-        // 行效果不能改变字幕的叠层次序。普通字幕与行展示同时存在时，按原节点顺序合并，
-        // 保留同一块内各行装载（含退场副本）的顺序。
-        Dictionary<string, List<SceneLineSample>>? projected = null;
-        foreach (var line in frame.Lines)
-        {
-            if (frame.TextBlocks.IsEmpty || line.Caption is not { } caption)
-            {
-                yield return new(nodes[line.ElementId], line);
-                continue;
-            }
-            projected ??= new(StringComparer.Ordinal);
-            if (!projected.TryGetValue(caption.Block.NodeId, out var rows)) projected.Add(caption.Block.NodeId, rows = []);
-            rows.Add(line);
-        }
-        if (projected is null)
-        {
-            foreach (var block in frame.TextBlocks) yield return new(nodes[block.NodeId], block);
-            yield break;
-        }
-        var blocks = frame.TextBlocks.ToDictionary(block => block.NodeId, StringComparer.Ordinal);
-        foreach (var node in frame.Elements)
-        {
-            if (blocks.TryGetValue(node.Id, out var block)) yield return new(node, block);
-            else if (projected.TryGetValue(node.Id, out var rows))
-                foreach (var row in rows) yield return new(nodes[row.ElementId], row);
+            Items = OrderScenePlanes([.. frame.Lines.Select(line => new SceneDrawItem(Nodes[line.ElementId], line))], prepared);
         }
     }
 
     private void DrawSceneTextObject(SKCanvas canvas, RenderRequest request, SceneDrawItem item, CapturePaint? paint,
-        ImageSurfaceBudgetFrame resources, BlockMaterialContext? blockMaterials = null)
+        ImageSurfaceBudgetFrame resources)
     {
         if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint, resources);
-        else if (item.Block is not null) DrawTextBlock(canvas, request, item, paint, resources, blockMaterials);
     }
 
     /// <summary>使用生产固定字形／最终变换捕获真实目标；源数据只读，返回图像由调用方释放。</summary>
@@ -150,7 +115,7 @@ public sealed partial class SkiaRenderPipeline
         }
         if (target is SceneCaptureTarget.Line { Target: { } line } && line.LineId.IsValid && line.BindingId.IsValid)
         {
-            var item = items.SingleOrDefault(item => item.Line?.Frame.Line?.Id == line.LineId.Value && item.Line.BindingId == line.BindingId.Value)
+            var item = items.SingleOrDefault(item => item.Line?.Content.Id == line.LineId.Value && item.Line.BindingId == line.BindingId.Value)
                 ?? throw Missing();
             if (!recipe.IncludeDescendantGroups) return [item];
             return [.. items.Where(candidate => candidate == item || recipe.IncludeDescendantGroups && Inside(candidate.NodeId, item.NodeId))];
@@ -176,7 +141,6 @@ public sealed partial class SkiaRenderPipeline
         if (target is SceneCaptureTarget.Group { Target: { } group } && group.NodeId.IsValid
             && frame.Elements.Any(item => item.Id == group.NodeId.Value && item.Kind == SceneElementKind.Group))
             return [.. items.Where(item => recipe.IncludeDescendantGroups ? Inside(item.NodeId, group.NodeId.Value)
-                : item.Block is not null ? item.NodeId == group.NodeId.Value
                 : item.Node.ParentId is { } parent
                     && (parent == group.NodeId.Value || nodes.GetValueOrDefault(parent)?.SourceNodeId == group.NodeId.Value))];
         throw Missing();

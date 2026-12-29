@@ -61,12 +61,12 @@ public sealed partial class SkiaRenderPipeline
     private static IEnumerable<TextRun> PlanTextRuns(PreparedRenderFrame? prepared, SceneLineSample scene, int index,
         RubyLayout? ruby, LyricStyle familyStyle, ImmutableArray<int> units, Affine2 family, TokenGeometrySample? warped, bool applyOpacity)
     {
-        var id = scene.Frame.Line!.Tokens[index].Id;
+        var id = scene.Content.Tokens[index].Id;
         BaseTokenTarget target = new(new(id), new(scene.BindingId!));
         TextTarget leaf = ruby is null ? new TextTarget.Base(target) : new TextTarget.Family(new(target.TokenId, target.BindingId));
         var glows = prepared?.GetTransientGlows(leaf) ?? [];
         var shadows = prepared?.GetTransientShadows(leaf) ?? [];
-        var overlay = scene.Frame.Line.Tokens[index].StyleOverride;
+        var overlay = scene.Content.Tokens[index].StyleOverride;
         var familyUpdate = prepared?.TokenStyles.FirstOrDefault(item => item.Target.BindingId == target.BindingId
             && item.Target.TokenId == target.TokenId)?.Update;
         var baseUpdate = ruby is null ? prepared?.BaseStyles.FirstOrDefault(item => item.Target == target)?.Update : null;

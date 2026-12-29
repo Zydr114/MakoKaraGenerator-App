@@ -30,7 +30,7 @@ public sealed partial class SkiaRenderPipeline
             foreach (var group in Ancestors(item).Reverse())
                 if (entered.Add(group))
                     Add(item, new TextTarget.Group(new(new(group))), VisualLayer.BehindGroup);
-            if (item.Line is { BindingId: { } binding, Frame.Line.Id: { } line })
+            if (item.Line is { BindingId: { } binding, Content.Id: { } line })
             {
                 var target = new TextTarget.Line(new(new(line), new(binding)));
                 Add(item, target, VisualLayer.BehindLine);

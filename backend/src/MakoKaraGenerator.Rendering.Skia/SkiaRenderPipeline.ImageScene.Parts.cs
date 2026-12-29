@@ -49,11 +49,6 @@ public sealed partial class SkiaRenderPipeline
     private static IEnumerable<LyricStyle> ObjectPartStyles(RenderRequest request, SceneDrawItem item, ImageEffectTarget member, HashSet<string> excluded)
     {
         var prepared = request.PreparedFrame!;
-        if (item.Block is { } block)
-        {
-            foreach (var style in block.Styles) yield return style;
-            yield break;
-        }
         if (item.Mark is { } mark)
         {
             var target = prepared.FinalMarkGeometry.Single(value => value.Target.NodeId.Value == mark.NodeId && value.Target.CueId.Value == mark.CueId
@@ -62,9 +57,9 @@ public sealed partial class SkiaRenderPipeline
             yield break;
         }
         var scene = item.Line!;
-        var line = scene.Frame.Line!;
+        var line = scene.Content;
         string binding = scene.BindingId!;
-        var lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, line, scene.Branch));
+        var lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, scene));
         yield return lineStyle;
         if (scene.LeadIn is { ResolvedStyle: { } hintStyle } lead && lead.Units.Any(unit => Includes(unit.SyntheticTokenId)))
             yield return hintStyle;

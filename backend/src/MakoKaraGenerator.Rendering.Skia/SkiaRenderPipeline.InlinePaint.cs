@@ -9,12 +9,19 @@ public sealed partial class SkiaRenderPipeline : ITextClusterProvider
     ImmutableArray<(int Start, int End)> ITextClusterProvider.GetIndivisibleRanges(TextLinePresentation row)
         => ((ITextClusterProvider)_geometry).GetIndivisibleRanges(row);
 
-    // 索引沿用合成行的整形单元顺序。每个字簇只归一个静态绘制区间，跨片段连字不会被切开。
-    private static readonly ConditionalWeakTable<BlockRow, BlockRun?[]> CaptionOwners = new();
-
-    private static BlockRun?[] IndexCaptionOwners(BlockRow row)
+    private static SkiaGradientFactory.LineSpan InlineGradientSpan(InlineRow row)
     {
-        var owners = new BlockRun?[row.ShapeRuns.Sum(run => run.Shaped.DrawUnits.Length)];
+        var ink = row.Ink;
+        ink.Offset(row.OriginX, row.BaselineY);
+        return new(ink.Left, ink.Width) { GroupBox = new(ink.Left, ink.Top, ink.Right, ink.Bottom) };
+    }
+
+    // 索引沿用合成行的整形单元顺序。每个字簇只归一个静态绘制区间，跨片段连字不会被切开。
+    private static readonly ConditionalWeakTable<InlineRow, InlineRun?[]> InlineOwners = new();
+
+    private static InlineRun?[] IndexInlineOwners(InlineRow row)
+    {
+        var owners = new InlineRun?[row.ShapeRuns.Sum(run => run.Shaped.DrawUnits.Length)];
         foreach (var run in row.Runs)
         {
             if (run.DrawUnitIndices.IsDefault)
@@ -28,9 +35,9 @@ public sealed partial class SkiaRenderPipeline : ITextClusterProvider
 
     // 已求出的效果分区保留目标、映射、装饰和透明度。只有未独立写入的原文字从片段继承外观。
     // 纯空白的整形区间保留在几何里，不参与颜色与覆盖率绘制。
-    private static List<TextRun> ApplyCaptionPaint(BlockRow row, List<TextRun> runs)
+    private static List<TextRun> ApplyInlinePaint(InlineRow row, List<TextRun> runs)
     {
-        var owners = CaptionOwners.GetValue(row, IndexCaptionOwners);
+        var owners = InlineOwners.GetValue(row, IndexInlineOwners);
         var result = new List<TextRun>(Math.Max(row.Runs.Length, runs.Count));
         foreach (var run in runs)
         {

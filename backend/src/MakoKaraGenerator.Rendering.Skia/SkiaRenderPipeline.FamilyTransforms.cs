@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
@@ -57,7 +56,7 @@ public sealed partial class SkiaRenderPipeline
         {
             var style = prepared.GetTokenDrawingStyle(output.Target);
             var line = prepared.Scene.Lines.Single(item => item.BindingId == output.Target.BindingId.Value);
-            var layout = DrawingLayout(line, style);
+            var layout = _geometry.GetLineLayout(line, style);
             var shaped = layout.Shaped;
             ValidateGradients(style, shaped);
             foreach (var ruby in layout.Ruby) ValidateGradients(style, ruby.Shaped, new LineSpan(0f, shaped.Width));
@@ -73,7 +72,7 @@ public sealed partial class SkiaRenderPipeline
         {
             var style = prepared.GetBaseDrawingStyle(output.Target);
             var line = prepared.Scene.Lines.Single(item => item.BindingId == output.Target.BindingId.Value);
-            ValidateGradients(style, DrawingLayout(line, style).Shaped);
+            ValidateGradients(style, _geometry.GetLineLayout(line, style).Shaped);
         }
         void ValidateGradients(LyricStyle style, ShapedLine shaped, LineSpan? span = null)
         {
@@ -98,10 +97,10 @@ public sealed partial class SkiaRenderPipeline
                 throw new PreparedFrameException("UnsupportedNativeCoordinates", "效果矩阵转换到后端精度后不可逆，不能静默丢失文字。");
         }
     }
-    private sealed record LinePartitions(LyricLine Line, ShapedLine Shaped, ImmutableArray<DrawUnitPartition> Partitions);
+    private sealed record LinePartitions(TextLineContent Line, ShapedLine Shaped, ImmutableArray<DrawUnitPartition> Partitions);
     private LinePartitions? _lastPartitions;
 
-    private ImmutableArray<DrawUnitPartition> GetDrawPartitions(LyricLine line, ShapedLine shaped)
+    private ImmutableArray<DrawUnitPartition> GetDrawPartitions(TextLineContent line, ShapedLine shaped)
     {
         if (_lastPartitions is { } cached && ReferenceEquals(cached.Line, line) && ReferenceEquals(cached.Shaped, shaped))
             return cached.Partitions;
@@ -118,14 +117,17 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private void ExecuteLinePlan(SKCanvas canvas, RenderRequest request, PreparedRenderFrame? prepared, SceneLineSample scene,
-        ShapedLine shaped, TextLayoutOptions options, IReadOnlyList<RubyLayout> ruby,
+        LineLayout layout, IReadOnlyList<RubyLayout> ruby,
         LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias,
         Dictionary<string, Fx.TokenFamilyTransform>? byToken, Dictionary<string, Fx.TokenFamilyStyle>? byStyle, CapturePaint? capture = null,
         Dictionary<string, Fx.TokenGeometrySample>? warpedFamilies = null, ImageSurfaceBudgetFrame? resources = null)
     {
-        var sample = scene.Frame; var line = sample.Line!;
-        var caption = scene.Caption is { } text ? _geometry.GetCaptionRow(text) : null;
-        var span = caption is null ? SharedGradientSpan(scene) : CaptionGradientSpan(caption);
+        var sample = scene.Frame;
+        var line = scene.Content;
+        var shaped = layout.Shaped;
+        var options = layout.Run.Options;
+        var inline = layout.InlineRuns;
+        var span = inline is null ? SharedGradientSpan(scene) : InlineGradientSpan(inline);
         bool raw = capture?.RawGeometry == true;
         double lineOpacity = raw ? 1 : prepared?.GetLineOpacity(new(new(line.Id), new(scene.BindingId!))) ?? 1;
         if (lineOpacity == 0) return;
@@ -133,7 +135,7 @@ public sealed partial class SkiaRenderPipeline
 
         bool partitioned = capture?.TokenId is not null || capture?.ExcludedTokens is { Count: > 0 }
             || byToken is not null || byStyle is not null || warpedFamilies is not null || HasTextPartitions(prepared, scene.BindingId!)
-            || caption is null && sample.TokensMatchLineText && line.Tokens.Any(static token => TokenStyleSupport.HasDrawableOverride(token.StyleOverride));
+            || inline is null && sample.TokensMatchLineText && line.Tokens.Any(static token => TokenStyleSupport.HasDrawableOverride(token.StyleOverride));
         var partitions = partitioned ? GetDrawPartitions(line, shaped) : [];
         HashSet<int> excludedByCapture = [];
         HashSet<int> changedTokens = [];
@@ -150,12 +152,12 @@ public sealed partial class SkiaRenderPipeline
             bool effect = capture?.TokenId == line.Tokens[i].Id || byToken?.ContainsKey(line.Tokens[i].Id) == true || byStyle?.ContainsKey(line.Tokens[i].Id) == true
                 || HasTextPartitions(prepared, scene.BindingId!, line.Tokens[i].Id)
                 || warpedFamilies?.ContainsKey(line.Tokens[i].Id) == true;
-            if (caption is null && !partitions[i].CanTransformIndependently && line.Tokens[i].StyleOverride is { } overlay
+            if (inline is null && !partitions[i].CanTransformIndependently && line.Tokens[i].StyleOverride is { } overlay
                 && (ResolveElementStyle(lineStyle, overlay) is var element && (element.Glow != lineStyle.Glow
                     || element.ResolveSung().Glow != lineStyle.ResolveSung().Glow
                     || HasGlow(lineStyle) && element.Opacity != lineStyle.Opacity)))
                 throw new PreparedFrameException("UnsupportedGlyphPartition", "共享字簇不能独立应用元素外发光，不能将邻字纳入辉光蒙版。");
-            bool source = caption is null && TokenStyleSupport.HasDrawableOverride(line.Tokens[i].StyleOverride) && partitions[i].CanTransformIndependently;
+            bool source = inline is null && TokenStyleSupport.HasDrawableOverride(line.Tokens[i].StyleOverride) && partitions[i].CanTransformIndependently;
             if (!effect && !source) continue;
             if (byToken?.ContainsKey(line.Tokens[i].Id) != true && byStyle?.ContainsKey(line.Tokens[i].Id) != true
                 && capture?.TokenId is null
@@ -214,7 +216,7 @@ public sealed partial class SkiaRenderPipeline
                 remaining.Clear();
             }
         }
-        if (caption is not null) runs = ApplyCaptionPaint(caption, runs);
+        if (inline is not null) runs = ApplyInlinePaint(inline, runs);
         int baseRuns = runs.Count;
         foreach (var entry in ruby)
         {
@@ -246,7 +248,7 @@ public sealed partial class SkiaRenderPipeline
         {
             string id = line.Tokens[index].Id;
             var style = byStyle?.GetValueOrDefault(id) is { } output ? prepared!.GetTokenDrawingStyle(output.Target)
-                : scene.Caption is { } captionSource ? StaticStyleProjection.DrawingSeed(captionSource.StyleFor(id).Style)
+                : line.Tokens[index].Resolution is { } resolution ? StaticStyleProjection.DrawingSeed(resolution.Style)
                 : line.Tokens[index].StyleOverride is { } overlay ? ResolveElementStyle(lineStyle, overlay) : lineStyle;
             var planned = PlanTextRuns(prepared, scene, index, entry, style, units,
                 byToken?.GetValueOrDefault(id)?.LocalMatrix ?? Fx.Affine2.Identity, warpedFamilies?.GetValueOrDefault(id),
@@ -323,7 +325,8 @@ public sealed partial class SkiaRenderPipeline
         void DrawBase(SKCanvas surface, CapturePaint? paint, TextRun run)
         {
             var style = run.Style;
-            if (run.FontOptions is { } font)
+            var font = run.FontOptions ?? options;
+            if (line.Lyric is null)
             {
                 DrawStyledLine(surface, shaped, font, origin, baseline, style.UnsungColor, style.UnsungFill.Gradient,
                     style, composition, antialias, run.Units, paint, lineSpan: span,
@@ -334,7 +337,7 @@ public sealed partial class SkiaRenderPipeline
             bool transientState = paint?.Recipe.IncludeShadow != false && TransientShadowsDiffer(run.TransientShadows);
             using var wipe = BuildWipe(scope, shaped, origin, surface.LocalClipBounds, transientState || WipeEdges(style, paint),
                 item => item.Index == run.Token ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item),
-                options.FontSizePx, isolatedToken: run.Token is not null);
+                font.FontSizePx, isolatedToken: run.Token is not null);
             _wipe.DrawWiped(surface, wipe, () => transientState || WipeStatesDiffer(style, paint) || run.Token is null &&
                 line.Tokens.Any(token => token.StyleOverride is { } overlay && WipeStatesDiffer(ResolveElementStyle(lineStyle, overlay), paint)),
                 paint, sung =>
@@ -349,20 +352,20 @@ public sealed partial class SkiaRenderPipeline
                             if (box.Right > box.Left) surface.ClipRect(box, SKClipOperation.Difference);
                         }
                     }
-                    DrawStyledLine(surface, shaped, options, origin, baseline,
+                    DrawStyledLine(surface, shaped, font, origin, baseline,
                         sung ? style.SungColor : style.UnsungColor, sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
                         style, composition, antialias, run.Units, paint, sung, lineSpan: span, transientShadows: run.TransientShadows, originalOpacity: run.OriginalOpacity);
                     surface.Restore();
-                    if (run.Token is null) DrawTokenOverrides(surface, shaped, options, sample, line, origin, baseline,
+                    if (run.Token is null) DrawTokenOverrides(surface, shaped, font, sample, line, origin, baseline,
                         antialias, lineStyle, composition, sung, run.Units, changedBaseTokens, paint, span, lineOpacity);
                 });
         }
 
         bool AnyLineStyle(Func<LyricStyle, bool> predicate, bool includeLeadIn = false)
             => predicate(lineStyle) || includeLeadIn && scene.LeadIn?.ResolvedStyle is { } hintStyle && predicate(hintStyle)
-                || (caption is null
+                || (inline is null
                     ? line.Tokens.Any(token => token.StyleOverride is { } overlay && predicate(ResolveElementStyle(lineStyle, overlay)))
-                    : caption.Runs.Any(run => predicate(run.Style)))
+                    : inline.Runs.Any(run => predicate(run.Style)))
                 || prepared is not null && prepared.TokenStyles.Any(output => output.Target.BindingId.Value == scene.BindingId
                     && predicate(prepared.GetTokenDrawingStyle(output.Target)))
                 || prepared is not null && prepared.BaseStyles.Any(output => output.Target.BindingId.Value == scene.BindingId

@@ -66,9 +66,12 @@ public sealed class TextBlockSceneCompositionTests
         using var budget = new ImageSurfaceBudgetSession();
         using var renderer = new SkiaRenderPipeline(surfaceBudget: budget);
         var scene = renderer.GetSceneFrame(snapshot, Time);
-        Assert.Empty(scene.Lines);
-        Assert.Empty(scene.TokenGeometries);
-        Assert.Equal(Block, Assert.Single(scene.TextBlocks).NodeId);
+        var line = Assert.Single(scene.Lines);
+        Assert.Equal(Block, line.ParentId);
+        Assert.Null(line.Content.Lyric);
+        Assert.Null(line.Branch.Lyric);
+        Assert.Equal(4, scene.TokenGeometries.Length);
+        Assert.All(scene.TokenGeometries, token => Assert.Empty(token.SweepSegments));
         var request = RenderRequest.At(snapshot, Time) with { TransparentBackground = true };
         using var initial = renderer.Render(request);
         var before = Ink(initial.PixelMemory.ToArray());
@@ -94,7 +97,7 @@ public sealed class TextBlockSceneCompositionTests
         Assert.Equal(actual, Ink(Capture(Parent, GraphInputSource.TargetColor, true)));
         Assert.False(Capture(Parent, GraphInputSource.TargetColor).AsSpan().ContainsAnyExcept((byte)0));
         Assert.False(Capture(Block, GraphInputSource.SungCoverage).AsSpan().ContainsAnyExcept((byte)0));
-        Assert.Empty(renderer.GetSceneFrame(snapshot, 1_000_000).TextBlocks);
+        Assert.Empty(renderer.GetSceneFrame(snapshot, 1_000_000).Lines);
         Assert.Equal(0, budget.Usage.ActiveSurfaces);
         Assert.Equal(0, budget.Usage.EstimatedBytes);
     }
@@ -129,7 +132,8 @@ public sealed class TextBlockSceneCompositionTests
         await using var session = await F.Factory(snapshot, compiled).CreateAsync(snapshot);
         var prepared = await F.Prepare(session, snapshot, Time);
         Assert.Equal(target, Assert.IsType<ImageEffectTarget.Group>(Assert.Single(prepared.ImageEffects).Binding.Target).Target.NodeId.Value);
-        Assert.Equal(withLyrics, !prepared.Scene.Lines.IsEmpty);
+        Assert.Equal(withLyrics, prepared.Scene.Lines.Any(line => line.Content.Lyric is not null));
+        Assert.Equal(Block, prepared.Scene.Lines[^1].ParentId);
         Assert.NotEmpty(prepared.FinalGroupGeometry.Single(group => group.Target.NodeId.Value == target).WorldInkCorners);
         using var native = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(package));
         using var resources = F.Resources(native);
@@ -139,7 +143,7 @@ public sealed class TextBlockSceneCompositionTests
         var order = new List<string>();
         renderer.ObjectPlanBuilt = plan => order.Add(plan.Item.NodeId);
         var actual = F.Pixels(snapshot, prepared, renderer);
-        Assert.Equal(prepared.Scene.Lines.Select(line => line.ElementId).Append(Block), order);
+        Assert.Equal(prepared.Scene.Lines.Select(line => line.ElementId), order);
         int changed = 0;
         for (int i = 0; i < original.Length; i += 4)
         {

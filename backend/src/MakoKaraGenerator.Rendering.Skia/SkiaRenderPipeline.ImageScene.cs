@@ -111,7 +111,6 @@ public sealed partial class SkiaRenderPipeline
     private static bool HasOriginalGlow(RenderRequest request, SceneDrawItem item)
     {
         var prepared = request.PreparedFrame!;
-        if (item.Block is { } block) return block.Styles.Any(style => style.Unsung.Glow is { IsEnabled: true });
         if (item.Mark is { } mark)
         {
             var target = prepared.FinalMarkGeometry.Single(value => value.Target.NodeId.Value == mark.NodeId && value.Target.CueId.Value == mark.CueId
@@ -135,8 +134,6 @@ public sealed partial class SkiaRenderPipeline
     }
     private GraphRect IncludeOriginalGlowBounds(RenderRequest request, SceneDrawItem item, GraphRect bounds, ImageSurfaceBudgetFrame resources)
     {
-        if (item.Block is not null)
-            return ObjectInkRegion(request, item, resources) is { } blockInk ? Union(bounds, blockInk) : bounds;
         var prepared = request.PreparedFrame!;
         var projection = _textWarp.ProjectionBudget(resources);
         if (item.Line is { } line)
@@ -184,11 +181,10 @@ public sealed partial class SkiaRenderPipeline
     }
     private static bool Belongs(ImageEffectTarget target, SceneDrawItem item) => target switch
     {
-        ImageEffectTarget.Line line => item.Line?.Frame.Line?.Id == line.Target.LineId.Value && item.Line.BindingId == line.Target.BindingId.Value,
+        ImageEffectTarget.Line line => item.Line?.Content.Id == line.Target.LineId.Value && item.Line.BindingId == line.Target.BindingId.Value,
         ImageEffectTarget.Token token => item.Line?.BindingId == token.Target.BindingId.Value,
         ImageEffectTarget.Mark mark => item.Mark?.NodeId == mark.Target.NodeId.Value && item.Mark.CueId == mark.Target.CueId.Value
             && item.Mark.Geometry.BindingId == mark.Target.BindingId.Value,
-        ImageEffectTarget.Group group => item.Block?.NodeId == group.Target.NodeId.Value,
         _ => false,
     };
     private static SceneCaptureTarget CaptureTarget(ImageEffectTarget target) => target switch

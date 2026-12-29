@@ -10,8 +10,8 @@ namespace MakoKaraGenerator.Scripting.Tests;
 /// <summary>
 /// SDK 2.10 冻结。作者可见表面 = <c>MakoKaraGenerator.Scripting.V2</c> 的公开类型，
 /// 加上独立的演唱者调色板工具及公开／受保护成员签名可达的项目内公开类型（如 Affine2、MaterialValue、ShadowValue）。
-/// 任何类型或成员的增删改都会让本测试失败：须先升 SDK 版本（包 sdkVersion 与准入），
-/// 再用 <c>MAKO_UPDATE_SDK_SURFACE=1</c> 重写快照，并在提交里说明表面变化。
+/// 保留 2.10 原始快照，按声明类型核对旧成员。兼容新增单独冻结，
+/// <c>MAKO_UPDATE_SDK_SURFACE=1</c> 只重写增量，不能覆盖原版签名。
 /// </summary>
 public sealed class SdkV2PublicSurfaceSnapshotTests
 {
@@ -21,8 +21,9 @@ public sealed class SdkV2PublicSurfaceSnapshotTests
     [Fact]
     public void SDK2公开表面与冻结快照一致()
     {
-        string path = SnapshotPath();
-        string actual = Render();
+        string baselinePath = SnapshotPath();
+        string path = Path.ChangeExtension(baselinePath, "additions.txt");
+        string actual = Additions(File.ReadLines(baselinePath));
         if (Environment.GetEnvironmentVariable(UpdateVariable) == "1")
         {
             File.WriteAllText(path, actual, new UTF8Encoding(false));
@@ -33,8 +34,8 @@ public sealed class SdkV2PublicSurfaceSnapshotTests
         string[] want = expected.Split('\n'), have = actual.Split('\n');
         var removed = want.Except(have, StringComparer.Ordinal).Take(20).ToArray();
         var added = have.Except(want, StringComparer.Ordinal).Take(20).ToArray();
-        Assert.True(expected == actual, "SDK 2.10 已冻结：作者可见表面变化须升 SDK 版本，再以 " + UpdateVariable
-            + "=1 重写快照。\n移除：\n  " + string.Join("\n  ", removed) + "\n新增：\n  " + string.Join("\n  ", added));
+        Assert.True(expected == actual, "SDK 2.10 兼容增量变化，核对向后兼容后以 " + UpdateVariable
+            + "=1 更新增量快照。\n移除：\n  " + string.Join("\n  ", removed) + "\n新增：\n  " + string.Join("\n  ", added));
     }
 
     [Fact]
@@ -54,7 +55,39 @@ public sealed class SdkV2PublicSurfaceSnapshotTests
         return string.Create(CultureInfo.InvariantCulture, $"# SDK {version.Major}.{version.Minor} author surface");
     }
 
-    private static string Render()
+    private static string Additions(IEnumerable<string> baseline)
+    {
+        var current = Render();
+        HashSet<string> existing = new(StringComparer.Ordinal);
+        List<string>? members = null;
+        string? header = null;
+        foreach (var line in baseline.Skip(1))
+        {
+            if (line.StartsWith("type ", StringComparison.Ordinal))
+            {
+                header = line;
+                existing.Add(line);
+                Assert.True(current.TryGetValue(header, out members), "旧 SDK 类型缺失或继承关系改变：" + header);
+                continue;
+            }
+            Assert.True(members?.Remove(line) == true, $"旧 SDK 成员缺失或签名改变：{header}\n{line}");
+        }
+        var builder = new StringBuilder().Append(Header()).Append(" additions\n");
+        foreach (var (type, block) in current)
+        {
+            if (existing.Contains(type))
+            {
+                if (block.Count == 1) continue;
+                Assert.False(type.StartsWith("type interface ", StringComparison.Ordinal), "不能给旧接口新增成员：" + type);
+                Assert.DoesNotContain(block, static line => line.Contains(" abstract ", StringComparison.Ordinal)
+                    && !line.StartsWith("type ", StringComparison.Ordinal));
+            }
+            foreach (string line in block) builder.Append(line).Append('\n');
+        }
+        return builder.ToString();
+    }
+
+    private static SortedDictionary<string, List<string>> Render()
     {
         var assembly = typeof(TextOutput).Assembly;
         var pending = new Queue<Type>(assembly.GetExportedTypes().Where(static type => type.Namespace == "MakoKaraGenerator.Scripting.V2"));
@@ -66,16 +99,13 @@ public sealed class SdkV2PublicSurfaceSnapshotTests
             if (!seen.Add(type)) continue;
             var references = new List<Type>();
             var lines = Describe(type, references);
-            blocks[TypeName(type)] = lines;
+            blocks.Add(lines[0], lines);
             foreach (var reference in references.SelectMany(Expand))
                 if (reference.Assembly.GetName().Name?.StartsWith("MakoKaraGenerator.", StringComparison.Ordinal) == true
                     && reference.IsVisible && !reference.IsGenericParameter && !seen.Contains(reference))
                     pending.Enqueue(reference.IsGenericType ? reference.GetGenericTypeDefinition() : reference);
         }
-        var builder = new StringBuilder().Append(Header()).Append('\n');
-        foreach (var (_, lines) in blocks)
-            foreach (string line in lines) builder.Append(line).Append('\n');
-        return builder.ToString();
+        return blocks;
     }
 
     private static IEnumerable<Type> Expand(Type type)

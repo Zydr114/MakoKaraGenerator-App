@@ -1,0 +1,47 @@
+# SDK 2.10 author surface additions
+type interface MakoKaraGenerator.Scripting.V2.ITokenTypographyEffect
+  method abstract System.Void ConfigureTypography(MakoKaraGenerator.Scripting.V2.TypographyContext source, MakoKaraGenerator.Scripting.V2.TypographyOutput output)
+type sealed class MakoKaraGenerator.Scripting.V2.ClusterTypography : System.IEquatable<MakoKaraGenerator.Scripting.V2.ClusterTypography>
+  ctor (System.String? FontFamilyName, System.String ResolvedFamilyName, System.Single FontSizePx, System.Int32 FontWeight, System.Boolean IsBold, System.Boolean IsItalic)
+  method MakoKaraGenerator.Scripting.V2.ClusterTypography <Clone>$()
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.ClusterTypography? other)
+  method System.Void Deconstruct(out System.String? FontFamilyName, out System.String ResolvedFamilyName, out System.Single FontSizePx, out System.Int32 FontWeight, out System.Boolean IsBold, out System.Boolean IsItalic)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.ClusterTypography? left, MakoKaraGenerator.Scripting.V2.ClusterTypography? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.ClusterTypography? left, MakoKaraGenerator.Scripting.V2.ClusterTypography? right)
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property System.Boolean IsBold { get; init; }
+  property System.Boolean IsItalic { get; init; }
+  property System.Int32 FontWeight { get; init; }
+  property System.Single FontSizePx { get; init; }
+  property System.String ResolvedFamilyName { get; init; }
+  property System.String? FontFamilyName { get; init; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
+  method System.Void SetFontFamily(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, System.String fontFamilyName)
+type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily? other)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
+  method protected virtual System.Boolean PrintMembers(System.Text.StringBuilder builder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily? left, MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily? left, MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily? right)
+  method virtual MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily <Clone>$()
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property System.String FamilyName { get; }
+  property virtual System.Type EqualityContract { protected get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TypographyContext
+  property MakoKaraGenerator.Scripting.ParameterValues Parameters { get; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceToken> Tokens { get; }
+  property System.UInt64 Seed { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TypographyOutput
+  method System.Void Set(MakoKaraGenerator.Scripting.TokenId tokenId, System.String? fontFamilyName = null, System.Single? fontSizePx = null)
+type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
+  field const System.String ClusterFont = cluster.font
+  field const System.String TokenTypography = token.typography
+  field const System.String TypographyRead = typography.read
+type struct MakoKaraGenerator.Scripting.V2.TextFrame
+  method MakoKaraGenerator.Scripting.V2.ClusterTypography? GetTypography(MakoKaraGenerator.Scripting.V2.TextClusterTarget target)
+type struct MakoKaraGenerator.Scripting.V2.VisualFrame
+  method System.Boolean TryGetDrawnOutline(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, out MakoKaraGenerator.Scripting.V2.GlyphOutline? outline)

@@ -164,7 +164,7 @@ async function gotoPage(page, value, ready) {
 const currentRevision = (page) => page.eval(revision);
 
 /** 桌面连续预览在 canvas，试看在 PNG。以原始尺寸逐像素比较，避免 PNG 编码器差异。 */
-const pixelHash = (selector) => `(async () => {
+const pixelHash = (selector, expectedFill = null) => `(async () => {
   const el = document.querySelector(${JSON.stringify(selector)});
   if (!el) return '';
   let bytes;
@@ -205,6 +205,10 @@ const pixelHash = (selector) => `(async () => {
     bytes = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   }
   if (!bytes.some(value => value !== 0)) throw new Error('预览帧全透明，无法验证画面');
+  // 连续预览切换模板时可能暂时保留上一张 ready 画面，先核实新模板的实际填充像素。
+  const fill = ${JSON.stringify(expectedFill)};
+  if (fill && !bytes.some((value, i) => i % 4 === 0 && value === fill[0] && bytes[i + 1] === fill[1]
+    && bytes[i + 2] === fill[2] && bytes[i + 3] === 255)) return '';
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return [...hash].slice(0, 8).map((x) => x.toString(16).padStart(2, '0')).join('');
 })()`;
@@ -534,12 +538,12 @@ try {
 
   // 2b. 样式库试样（G17）：缩略图；草稿改动后试样跟着变，不写库；放弃修改后回到已保存的画面
   await page.waitFor(`!!document.querySelector('${sampleImage}')`, '试样', 60_000);
-  const savedSample = await page.eval(pixelHash(sampleImage));
+  const savedSample = await page.waitFor(pixelHash(sampleImage, [0x20, 0xc0, 0x40]), '加载已保存的未唱填充', 60_000);
   await page.waitFor(`${readyThumbs('.library-list')} >= 3`, '样式库列表缩略图', 60_000);
   const libraryWrites = () => page.eval(`performance.getEntriesByType('resource').filter((e) => e.name.includes('/template-libraries/personal/commands')).length`);
   const writesBefore = await libraryWrites();
   await ui.fill(page, '未唱颜色', '#2040c0', { enter: true });
-  const draftSample = await page.waitFor(`(async () => { const sha = await ${pixelHash(sampleImage)}; return ${sampleText}.includes('未保存的修改') && sha && sha !== ${JSON.stringify(savedSample)} && sha; })()`, '草稿试样', 60_000);
+  const draftSample = await page.waitFor(`(async () => { const sha = await ${pixelHash(sampleImage, [0x20, 0x40, 0xc0])}; return ${sampleText}.includes('未保存的修改') && sha && sha !== ${JSON.stringify(savedSample)} && sha; })()`, '草稿试样', 60_000);
   const writesAfter = await libraryWrites();
   await ui.click(page, 'button', '放弃修改', { scope: '.template-actions' });
   await page.waitFor(`(async () => !${sampleText}.includes('未保存的修改') && await ${pixelHash(sampleImage)} === ${JSON.stringify(savedSample)})()`, '放弃修改后的试样', 60_000);

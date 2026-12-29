@@ -114,3 +114,17 @@
 .preview-overlay {
   color: var(--stage-ink2);
 }
+.preview-guides {
+  fill: none;
+  stroke: var(--overlay-ink);
+  stroke-width: 1;
+  opacity: 0.85;
+  filter: var(--overlay-shadow);
+}
+.preview-guides line {
+  stroke: var(--overlay-blue);
+  stroke-dasharray: 6 4;
+}
+.preview-guides .inner {
+  stroke-dasharray: 3 3;
+}

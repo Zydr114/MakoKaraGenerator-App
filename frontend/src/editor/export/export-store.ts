@@ -28,7 +28,7 @@ import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '.
 import { isTimed } from '../model/lyrics';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
 import { renderBackendErrorText } from '../preview/render-device';
-import { exportFormat } from '../model/export-format';
+import { exportFormat, selectedEncoder } from '../model/export-format';
 import { timingProblems, type TimingProblem, type TimingSpot } from '../model/export-readiness';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 
@@ -185,14 +185,12 @@ export class ExportStore {
     });
     const caps = exportCaps.status === 'fulfilled' ? exportCaps.value : undefined;
     if (caps && this.state.quality === undefined) this.patch({ quality: isQuality(caps.quality) ? caps.quality : 'standard' });
-    const { videoEncoder } = this.state;
-    if (caps?.videoEncoders && videoEncoder && videoEncoder !== 'auto' && videoEncoder !== 'software' && !caps.videoEncoders.includes(videoEncoder)) {
-      this.setVideoEncoder('auto');
-    }
+    if (caps) this.setFormat(this.state.format);
   }
 
   setFormat(format: ExportFormat): void {
-    this.patch({ format });
+    const profile = exportFormat(format, this.state.capabilities);
+    this.patch({ format, ...(profile.selectableEncoder && { videoEncoder: selectedEncoder(profile, this.state.videoEncoder) }) });
   }
 
   setQuality(quality: ExportQuality): void {
@@ -395,14 +393,16 @@ export class ExportStore {
 
   async startExport(includeAudio: boolean): Promise<void> {
     const { format, quality, videoEncoder, audioMatrix, fullDecodeVerification, motionBlurOverride } = this.state;
+    const profile = exportFormat(format, this.state.capabilities);
+    const withAudio = includeAudio && profile.supportsAudio;
     await this.start('export', () =>
       this.client.projects.exportVideo(this.session.projectSessionId, {
         format,
-        includeAudio,
+        includeAudio: withAudio,
         ...(motionBlurOverride && { motionBlur: motionBlurOverride }),
-        ...(includeAudio && audioMatrix ? { audioMatrix } : {}),
-        ...(quality ? { quality } : {}),
-        ...(exportFormat(format).selectableEncoder && videoEncoder ? { videoEncoder } : {}),
+        ...(withAudio && audioMatrix ? { audioMatrix } : {}),
+        ...(profile.supportsQuality && quality ? { quality } : {}),
+        ...(profile.selectableEncoder ? { videoEncoder: selectedEncoder(profile, videoEncoder) } : {}),
         ...(fullDecodeVerification ? { verificationMode: 'fullDecode' as const } : {}),
         ...renderBackendField(this.device),
       }),

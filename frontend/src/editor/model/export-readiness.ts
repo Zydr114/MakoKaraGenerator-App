@@ -39,7 +39,7 @@ export const VIDEO_ENCODER_OPTIONS: { value: ExportVideoEncoder; label: string }
   { value: 'vaapi', label: 'AMD/Intel VAAPI' },
   { value: 'amf', label: 'AMD AMF' },
   { value: 'qsv', label: 'Intel QSV' },
-  { value: 'software', label: '软件编码（x264）' },
+  { value: 'software', label: '软件编码' },
 ];
 
 export function qualityLabel(quality: string): string {
@@ -216,12 +216,13 @@ const ok = (id: string, title: string, text: string): ReadinessCheck => ({ id, l
 export function readinessChecks(input: ReadinessInput): ReadinessCheck[] {
   const checks: ReadinessCheck[] = [];
   const caps = input.capabilities;
+  const profile = exportFormat(input.format, caps);
 
   // 导出可用、格式可用
   if (caps === undefined) checks.push({ id: 'capabilities', level: 'info', title: '导出能力', text: '正在读取后端的导出能力……' });
   else if (caps === null) checks.push({ id: 'capabilities', level: 'block', title: '导出能力', text: input.capabilitiesError ?? '读取导出能力失败。' });
   else if (!caps.enabled) checks.push({ id: 'capabilities', level: 'block', title: '导出能力', text: caps.disabledReason?.message ?? '后端的导出不可用。' });
-  else if (!caps.formats.includes(input.format)) checks.push({ id: 'capabilities', level: 'block', title: '格式', text: `这台后端不支持${formatLabel(input.format)}。` });
+  else if (!profile.enabled) checks.push({ id: 'capabilities', level: 'block', title: '格式', text: `这台后端不支持${formatLabel(input.format)}。` });
   else checks.push(ok('capabilities', '导出能力', `可以导出${formatLabel(input.format)}。`));
 
   // 输出时长
@@ -250,7 +251,9 @@ export function readinessChecks(input: ReadinessInput): ReadinessCheck[] {
 
   // 画布
   const { canvasWidth: w, canvasHeight: h } = input;
-  if (exportFormat(input.format).requiresEvenDimensions && (w % 2 !== 0 || h % 2 !== 0)) {
+  if (w < profile.minWidth || h < profile.minHeight) {
+    checks.push({ id: 'canvas', level: 'block', title: '画布', text: `${profile.label} 至少需要 ${profile.minWidth} × ${profile.minHeight}，现在是 ${w} × ${h}。`, fix: { kind: 'settings', group: 'canvas' } });
+  } else if (profile.requiresEvenDimensions && (w % 2 !== 0 || h % 2 !== 0)) {
     checks.push({ id: 'canvas', level: 'block', title: '画布', text: `${formatLabel(input.format)} 要求宽高都是偶数，现在是 ${w} × ${h}。`, fix: { kind: 'settings', group: 'canvas' } });
   } else {
     checks.push(ok('canvas', '画布', `${w} × ${h}，${formatFrameRate(input.frameRate)}。`));
@@ -274,6 +277,8 @@ export function readinessChecks(input: ReadinessInput): ReadinessCheck[] {
   // 音轨：没有音频时自动不含音轨
   if (!input.hasAudio) {
     checks.push({ id: 'audio', level: 'info', title: '音轨', text: '工程没有音频，只导出画面。', fix: { kind: 'settings', group: 'audio' } });
+  } else if (!profile.supportsAudio) {
+    checks.push({ id: 'audio', level: 'info', title: '音轨', text: '当前后端对该格式仅支持纯画面导出。' });
   } else if (input.includeAudio) {
     const audio = input.audioResource;
     if (audio && (!resourceUsable(audio) || audio.preparationStatus === 'unavailable')) {
@@ -287,7 +292,7 @@ export function readinessChecks(input: ReadinessInput): ReadinessCheck[] {
   }
 
   // 背景媒体
-  if (input.hasBackgroundMedia) {
+  if (input.hasBackgroundMedia && !profile.hasAlpha) {
     const bg = input.backgroundResource;
     if (input.resources === null) checks.push({ id: 'background', level: 'info', title: '背景媒体', text: '正在读取资源状态……' });
     else if (!bg || !resourceUsable(bg)) checks.push({ id: 'background', level: 'block', title: '背景媒体', text: `背景媒体${bg ? resourceStatusText(bg) : '找不到'}，不能导出。可以替换或移除。`, fix: { kind: 'settings', group: 'background' } });

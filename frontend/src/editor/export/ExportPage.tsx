@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { EXPORT_FORMATS, type ExportFormat, type ExportQuality, type JobResponse, type ExportVideoEncoder, type ProjectSettings } from '../../protocol';
+import type { ExportFormat, ExportQuality, JobResponse, ExportVideoEncoder, ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
-import { exportFormat, formatLabel, recordedFormat } from '../model/export-format';
+import { FORMAT_ORDER, exportFormat, formatLabel, recordedFormat, selectedEncoder } from '../model/export-format';
 import {
   QUALITY_OPTIONS,
   VIDEO_ENCODER_OPTIONS,
@@ -24,7 +24,7 @@ import { toast } from '../ui/feedback';
 import { MotionBlurFields } from '../settings/MotionBlurFields';
 import { useProjectResources } from '../settings/project-resources';
 import { Button } from '../ui/Button';
-import { RadioGroup, Segmented, Switch } from '../ui/choices';
+import { Segmented, Switch } from '../ui/choices';
 import { CommitDraftProvider, type CommitDraft } from '../ui/commit-drafts';
 import { saveBlob } from '../ui/download';
 import { Select } from '../ui/fields';
@@ -75,7 +75,8 @@ function ExportWork(props: WorkProps) {
   const durationUs = settings.outputDurationUs !== undefined ? Number(settings.outputDurationUs) : undefined;
   const frames = durationUs !== undefined && durationUs > 0 ? totalFrames(durationUs, rate) : undefined;
   const hasAudio = !!state.summary.audioAssetId;
-  const includeAudio = hasAudio && exportState.includeAudio;
+  const format = exportFormat(exportState.format, exportState.capabilities);
+  const includeAudio = hasAudio && exportState.includeAudio && format.supportsAudio;
   const background = settings.background && settings.background.kind !== 'color' ? settings.background : undefined;
 
   useEffect(() => void store.loadPolicies(revision), [store, revision]);
@@ -139,11 +140,10 @@ function ExportWork(props: WorkProps) {
   });
   const blockers = checks.filter((check) => check.level === 'block');
   const separate = includeAudio && exportState.audioMatrix?.outputMode === 'separateFiles';
-  const format = exportFormat(exportState.format);
   const audioSummary = !includeAudio ? '无音轨' : !exportState.audioMatrix ? '含音轨'
     : separate ? `${exportState.audioMatrix.tracks.length} 个独立视频` : `${exportState.audioMatrix.tracks.length} 条音轨`;
   const outputSummary = [
-    format.container, format.hasAlpha ? '透明' : '不透明', audioSummary,
+    format.label, audioSummary,
     ...(motion?.enabled || override ? [`运动模糊 ${motionBlurText(motion)}`] : []),
   ].join(' · ');
   const summary = [
@@ -157,7 +157,7 @@ function ExportWork(props: WorkProps) {
   const source = recordedFormat(sourceFormat);
   const artifact = report && [
     formatLabel(report.format),
-    qualityLabel(report.actualQuality),
+    ...(source?.supportsQuality === false ? [] : [qualityLabel(report.actualQuality)]),
     report.audioMatrix?.fileSet === 'files-v1' ? `${report.audioMatrix.files.length} 个独立视频` : report.audioIncluded ? '含音轨' : '无音轨',
   ].join(' · ');
   const lyricsButton = session.supports(LYRICS_EXPORT_FEATURE) && (
@@ -252,7 +252,7 @@ function ExportWork(props: WorkProps) {
               </Group>
             )}
             <AudioMatrixGroup
-              store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop}
+              store={store} state={exportState} hasAudio={hasAudio && format.supportsAudio} projectName={state.summary.name} desktop={desktop}
               open={matrixOpen} onOpen={openMatrix} onClose={() => setMatrixOpen(false)}
             />
             {!monitor && (
@@ -392,31 +392,52 @@ function ReadinessList(props: { durationAction?: ReactNode; matrixAction?: React
 function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasAudio: boolean; monitor: boolean }) {
   const { store, exportState } = props;
   const caps = exportState.capabilities;
-  const formats = EXPORT_FORMATS.map(value => {
-    const format = exportFormat(value);
-    return { value, label: `${format.purpose} · ${format.label}`, description: format.detail, disabled: !!caps && !caps.formats.includes(value) };
-  });
+  const current = exportFormat(exportState.format, caps);
+  const profiles = FORMAT_ORDER.map(value => exportFormat(value, caps));
+  const purpose = current.hasAlpha ? 'alpha' : 'opaque';
+  const previous = useRef<Partial<Record<'alpha' | 'opaque', ExportFormat>>>({});
+  const targetFor = (alpha: boolean) => {
+    const choices = profiles.filter(item => item.hasAlpha === alpha && item.enabled);
+    return choices.find(item => item.format === previous.current[alpha ? 'alpha' : 'opaque']) ?? choices[0];
+  };
+  const formats = profiles.filter(item => item.hasAlpha === current.hasAlpha)
+    .map(item => ({ value: item.format, label: item.label, disabled: !item.enabled, description: item.enabled ? item.detail : '当前后端不可用' }));
   const qualities = QUALITY_OPTIONS.map((o) => ({ value: o.value, label: o.label, disabled: !!caps?.qualities && !caps.qualities.includes(o.value) }));
-  const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => !caps?.videoEncoders || value === 'auto' || value === 'software' || caps.videoEncoders.includes(value));
+  const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => current.videoEncoders.includes(value));
+  const audioAvailable = props.hasAudio && current.supportsAudio;
   return (
-    <Group title={props.monitor ? '下次导出的设置' : '视频用途'}>
-      <RadioGroup<ExportFormat> label="格式" hideLabel variant="card" value={exportState.format} options={formats} onChange={(v) => store.setFormat(v)} />
+    <Group title={props.monitor ? '下次导出的设置' : '视频用途'} hint={current.hasAlpha ? '移除工程背景' : '保留工程背景'}>
+      <Segmented<'alpha' | 'opaque'> label="格式" stretch value={purpose}
+        options={[
+          { value: 'opaque', label: '播放或上传', disabled: !profiles.some(item => !item.hasAlpha && item.enabled) },
+          { value: 'alpha', label: '透明叠加', disabled: !profiles.some(item => item.hasAlpha && item.enabled) },
+        ]}
+        onChange={next => {
+          previous.current[purpose] = exportState.format;
+          const target = targetFor(next === 'alpha');
+          if (target) store.setFormat(target.format);
+        }} />
+      <Select<ExportFormat> label="视频格式" labelPlacement="side" value={exportState.format}
+        options={formats} onChange={value => store.setFormat(value)} />
+      <Note>{current.detail}</Note>
       <div className="export-opts">
-        <Select<ExportQuality>
-          label="质量"
-          labelPlacement="side"
-          className="export-quality"
-          value={exportState.quality ?? 'standard'}
-          options={qualities}
-          onChange={(v) => store.setQuality(v)}
-        />
-        <Switch label="含音轨" checked={props.hasAudio && exportState.includeAudio} disabled={!props.hasAudio} onChange={(v) => store.setIncludeAudio(v)} />
+        {current.supportsQuality ? (
+          <Select<ExportQuality>
+            label="质量"
+            labelPlacement="side"
+            className="export-quality"
+            value={exportState.quality ?? 'standard'}
+            options={qualities}
+            onChange={(v) => store.setQuality(v)}
+          />
+        ) : <Note>固定编码质量</Note>}
+        <Switch label="含音轨" checked={audioAvailable && exportState.includeAudio} disabled={!audioAvailable} onChange={(v) => store.setIncludeAudio(v)} />
       </div>
-      {exportFormat(exportState.format).selectableEncoder && (
+      {current.selectableEncoder && (
         <Select<ExportVideoEncoder>
           label="编码器"
           labelPlacement="side"
-          value={exportState.videoEncoder ?? 'auto'}
+          value={selectedEncoder(current, exportState.videoEncoder)}
           options={encoders}
           onChange={(v) => store.setVideoEncoder(v)}
         />
@@ -594,8 +615,8 @@ function stageLabel(job: JobResponse | undefined): string {
 
 function encoderLabel(encoder: string | undefined): string {
   if (!encoder) return EMPTY;
-  if (encoder === 'libx264') return encoder + ' · 软件';
-  if (['h264_nvenc', 'h264_vaapi', 'h264_qsv', 'h264_amf'].includes(encoder)) return encoder + ' · 硬件';
+  if (['libx264', 'libx265', 'libvpx-vp9', 'qtrle', 'prores_ks'].includes(encoder)) return encoder + ' · 软件';
+  if (/^(h264|hevc)_(nvenc|vaapi|qsv|amf)$/.test(encoder)) return encoder + ' · 硬件';
   return encoder;
 }
 

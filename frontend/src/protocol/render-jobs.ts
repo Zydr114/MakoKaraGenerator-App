@@ -35,7 +35,10 @@ export interface ValidationCapabilities {
   disabledReason?: BackendErrorResponse;
 }
 
-export const EXPORT_FORMATS = ['opaqueMp4', 'transparentProRes4444'] as const;
+export const EXPORT_FORMATS = [
+  'opaqueMp4', 'transparentProRes4444', 'opaqueMp4Hevc',
+  'opaqueWebmVp9', 'transparentWebmVp9', 'transparentMovAnimation',
+] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 export const EXPORT_QUALITIES = ['draft', 'standard', 'high'] as const;
@@ -46,6 +49,20 @@ export type ExportVideoEncoder = (typeof EXPORT_VIDEO_ENCODERS)[number];
 
 export const EXPORT_VERIFICATION_MODES = ['fast', 'fullDecode'] as const;
 export type ExportVerificationMode = (typeof EXPORT_VERIFICATION_MODES)[number];
+
+/** 单一预设实测可用的编码器和输出约束。extension 包含起始的点。 */
+export interface ExportFormatCapability {
+  format: string;
+  videoEncoders: string[];
+  supportsAudio: boolean;
+  supportsQuality: boolean;
+  requiresEvenDimensions: boolean;
+  minWidth: number;
+  minHeight: number;
+  hasAlpha: boolean;
+  extension: string;
+  contentType: string;
+}
 
 /**
  * GET /api/v1/export-capabilities。限制类字段省略（或 null）表示部署没有施加这一维度的限制。
@@ -60,7 +77,9 @@ export interface ExportCapabilities {
   /** 省略 quality 时的默认档位。 */
   quality: string;
   qualities?: string[];
+  /** 旧后端的 H.264 编码器列表。 */
   videoEncoders?: string[];
+  formatCapabilities?: ExportFormatCapability[];
   audioMatrixAvailable?: boolean;
   rubberBandAvailable?: boolean;
   audioMatrixMessage?: string;
@@ -168,7 +187,7 @@ export interface ValidationJobResult {
 
 export interface ExportArtifactReference {
   artifactId: string;
-  /** video/mp4 或 video/quicktime。 */
+  /** 视频 MIME 类型或分文件的 application/zip。 */
   contentType: string;
   sizeBytes: number;
   sha256: string;

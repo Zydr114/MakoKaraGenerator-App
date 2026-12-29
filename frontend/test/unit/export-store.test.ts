@@ -4,7 +4,7 @@ import { ExportStore } from '../../src/editor/export/export-store';
 import { exportReportFacts } from '../../src/editor/model/render-job';
 import { audioMatrixError, defaultAudioMatrix } from '../../src/editor/export/AudioMatrixGroup';
 import type { EditorSession } from '../../src/editor/session/editor-session';
-import { micros, revision, type AudioExportPlan, type AudioMatrix, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
+import { EXPORT_FORMATS, micros, revision, type AudioExportPlan, type AudioMatrix, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
 
 const PROJECT_ID = 'session-arcadia';
 const EXPIRES = '2026-11-26T15:00:00Z' as IsoDateTime;
@@ -112,6 +112,42 @@ function makeClient(overrides: {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+it('各预设独立选择编码器，隐藏的质量、设备和音轨设置不会进入请求', async () => {
+  const { client, exportVideo } = makeClient({
+    exportVideo: vi.fn().mockResolvedValue(makeJob()),
+    waitForTerminal: vi.fn().mockResolvedValue(makeJob({ state: 'cancelled' })),
+  });
+  const store = new ExportStore(client, makeSession());
+  await store.loadCapabilities();
+  store.state$.update(s => ({ ...s, capabilities: {
+    ...s.capabilities!, formats: [...EXPORT_FORMATS], videoEncoders: ['nvenc'],
+    formatCapabilities: [
+      { format: 'opaqueMp4Hevc', extension: '.mp4', contentType: 'video/mp4', hasAlpha: false,
+        supportsAudio: true, supportsQuality: true, requiresEvenDimensions: true, minWidth: 16, minHeight: 16,
+        videoEncoders: ['auto', 'software', 'vaapi'] },
+      { format: 'transparentWebmVp9', extension: '.webm', contentType: 'video/webm', hasAlpha: true,
+        supportsAudio: false, supportsQuality: true, requiresEvenDimensions: false, minWidth: 1, minHeight: 1,
+        videoEncoders: ['software'] },
+    ],
+  } }));
+  store.setVideoEncoder('nvenc');
+  store.setQuality('high');
+  store.setFormat('opaqueMp4Hevc');
+  expect(store.state.videoEncoder).toBe('auto');
+  store.setVideoEncoder('vaapi');
+  await store.startExport(true);
+  expect(exportVideo.mock.calls[0]![1]).toMatchObject({ format: 'opaqueMp4Hevc', quality: 'high', videoEncoder: 'vaapi', includeAudio: true });
+  store.state$.update(s => ({ ...s, audioMatrix: defaultAudioMatrix() }));
+  store.setFormat('transparentWebmVp9');
+  await store.startExport(true);
+  expect(exportVideo.mock.calls[1]![1]).toEqual({ format: 'transparentWebmVp9', quality: 'high', includeAudio: false });
+  store.setFormat('transparentMovAnimation');
+  await store.startExport(false);
+  expect(exportVideo.mock.calls[2]![1]).toEqual({ format: 'transparentMovAnimation', includeAudio: false });
+  expect(store.state.audioMatrix).toBeDefined();
+  store.dispose();
 });
 
 describe('ExportStore 音轨矩阵', () => {

@@ -1,4 +1,4 @@
-import type { AudioExportPlan, AudioMatrix, AudioMatrixTrack, AudioRecipe, ExportFormat } from '../../protocol';
+import type { AudioExportPlan, AudioMatrix, AudioMatrixTrack, AudioRecipe, ExportCapabilities, ExportFormat } from '../../protocol';
 import { exportFormat } from '../model/export-format';
 
 export interface AudioRecipeMeta {
@@ -185,7 +185,7 @@ export function missingModelsForStages(
   return stages;
 }
 
-export function outputFileName(track: AudioMatrixTrack, index: number, format: ExportFormat): string {
+export function outputFileName(track: AudioMatrixTrack, index: number, format: ExportFormat, caps?: ExportCapabilities | null): string {
   const tone = track.semitones > 0 ? `+${track.semitones}` : track.semitones;
-  return `${String(index + 1).padStart(2, '0')}-${track.recipe}-${tone}${exportFormat(format).extension}`;
+  return `${String(index + 1).padStart(2, '0')}-${track.recipe}-${tone}${exportFormat(format, caps).extension}`;
 }

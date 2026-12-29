@@ -44,12 +44,6 @@
   padding: 16px 28px;
   gap: 12px;
 }
-.export-page[data-mode='prepare'] .radio-btn {
-  padding: 14px 16px;
-}
-.export-page[data-mode='prepare'] .radio-text {
-  gap: 4px;
-}
 .export-preview-pref,
 .export-view-toggle {
   display: flex;
@@ -175,7 +169,7 @@
   grid-area: 1 / 3 / 3;
 }
 
-/* 格式：卡片式单选，下面一行是质量与音轨 */
+/* 视频用途与预设，下面一行是质量与音轨 */
 .export-opts {
   display: flex;
   align-items: center;

@@ -178,7 +178,9 @@ export function exportReportFacts(report: ExportReport): { label: string; value:
     { label: '时长', value: formatTime(Number(duration)) },
     { label: '音轨', value: report.audioIncluded ? `有${report.audioCodec ? `（${report.audioCodec}）` : ''}${report.actualAudioDurationUs ? `，${formatTime(Number(report.actualAudioDurationUs))}` : ''}` : '没有' },
     ...(report.audioIncluded && report.audioDurationUs !== null ? [{ label: '源音频', value: formatTime(Number(report.audioDurationUs)) }] : []),
-    { label: '质量', value: report.actualQuality === report.requestedQuality ? qualityLabel(report.actualQuality) : `${qualityLabel(report.actualQuality)}（要求${qualityLabel(report.requestedQuality)}）` },
+    ...(recordedFormat(report.format)?.supportsQuality === false ? [] : [{
+      label: '质量', value: report.actualQuality === report.requestedQuality ? qualityLabel(report.actualQuality) : `${qualityLabel(report.actualQuality)}（要求${qualityLabel(report.requestedQuality)}）`,
+    }]),
     { label: '大小', value: formatBytes(report.mediaSize) ?? `${report.mediaSize} B` },
     { label: '成片校验', value: verificationText },
     { label: '设备', value: recordedBackendText(report.renderBackend) },

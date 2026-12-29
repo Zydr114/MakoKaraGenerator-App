@@ -13,7 +13,7 @@ import { Icon } from '../ui/Icon';
 import { Tag } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { AppearanceParameterFields, useParameterRead } from './AppearanceParameterFields';
-import { effectForkBlock, inheritedEffectApplications, recipeEffectiveSchema, recipeState } from './appearance-parameters';
+import { effectForkBlock, inheritedEffectApplications, recipeEffectiveSchema, recipeState, recipeUnavailable } from './appearance-parameters';
 import type { AppearanceStore } from './appearance-store';
 
 const scopes = { project: '工程默认', branch: '本条歌词轨', node: '本编排对象', clip: '本片段', line: '本句', token: '本字词' };
@@ -183,8 +183,7 @@ function InheritedRecipes({ store, app, revision, sourceName, target, stale, occ
   onSource: () => void; onCopy: () => Promise<void>;
 }) {
   const { data, error, retry, fresh } = useRecipes({ store, app, revision });
-  const textBlock = target.kind === 'node' && !!store.orchestrationModel?.byId.get(target.nodeId)?.textBlock;
-  const reason = data && !occupied ? effectForkBlock(target, app, data.recipes, textBlock) : undefined;
+  const reason = data && !occupied ? effectForkBlock(target, app, data.recipes) : undefined;
   const enabledCount = data?.recipes.filter(recipe => recipe.effectiveEnabled).length;
   const status = !app.enabled ? '模板已停用' : fresh && data ? `${enabledCount}/${data.recipes.length} 已启用` : '模板已启用';
   return (
@@ -262,6 +261,7 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
           const open = expanded[key] ?? (expandAll || data.recipes.length === 1 || (afterFork && i === 0));
           const pkg = data.packages.find(p => p.packageId === recipe.packageId && p.packageRevision === recipe.revision);
           const enabled = recipe.effectiveEnabled;
+          const unavailable = recipeUnavailable(app, recipe);
           return (
             <section
               key={key}
@@ -289,8 +289,8 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
                   <Switch
                     label={`${rack ? '旁路' : '启用'} ${recipe.name}`}
                     hideLabel
-                    checked={rack ? !(recipe.overrideEnabled ?? recipe.snapshotEnabled) : enabled}
-                    disabled={!canPatch || !app.enabled}
+                    checked={rack ? unavailable || !(recipe.overrideEnabled ?? recipe.snapshotEnabled) : enabled}
+                    disabled={!canPatch || !app.enabled || unavailable}
                     onChange={next => { if (current()) void store.patchRecipeOverride(app.applicationId, recipe.recipeId, { enabled: rack ? !next : next }); }}
                   />
                   <IconButton

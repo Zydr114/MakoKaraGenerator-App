@@ -1,6 +1,6 @@
 import { TOKEN_TEMPLATE_PROPERTIES, type PresetApplication, type ProjectPresetRecipe } from '../../protocol';
 import type { CanonicalStyle, EffectPackageSchema, PackageMaterial, ProjectResolvedStyleResponse, ResolvedStyleContext, StyleChange, StyleMaterial } from '../../protocol';
-import { LYRIC_RECIPE_BLOCK, PROJECT_TARGET, targetKey, type AppearanceTarget } from '../model/appearance-targets';
+import { PROJECT_TARGET, targetKey, type AppearanceTarget } from '../model/appearance-targets';
 import { parseObjectEntries, sameJsonValue } from '../model/json-text';
 import type { ApplicationIndex } from '../model/preset-applications';
 
@@ -78,16 +78,21 @@ export function inheritedEffectApplications(target: AppearanceTarget, index: App
     .map(app => ({ source, app })));
 }
 
+/** 快照指定启用但后端没有为当前节点生成实例。过渡帧没有可见输出不影响此状态。 */
+export function recipeUnavailable(app: PresetApplication, recipe: ProjectPresetRecipe) {
+  return app.target.kind === 'node' && app.enabled && (recipe.overrideEnabled ?? recipe.snapshotEnabled) && !recipe.effectiveEnabled;
+}
+
 /** 整个分配优先，配方是否有效取后端计算结果。此处没有逐帧可见性数据。 */
 export function recipeState(app: PresetApplication, recipe: ProjectPresetRecipe) {
+  if (recipeUnavailable(app, recipe)) return '已保留，当前文本块不支持';
   if (!app.enabled && (recipe.overrideEnabled ?? recipe.snapshotEnabled)) return '随模板停用';
   if (recipe.effectiveEnabled) return recipe.overrideEnabled === true ? '单独启用' : '已启用';
   return recipe.overrideEnabled === false ? '单独停用' : '默认停用';
 }
 
 /** 复制的是完整分配。仅阻止从快照即可确定的不兼容，实际绑定成员仍由后端验证。 */
-export function effectForkBlock(target: AppearanceTarget, app: PresetApplication, recipes: ProjectPresetRecipe[], textBlock = false) {
-  if (textBlock && recipes.some(recipe => recipe.target === 'line' || recipe.target === 'tokenFamily')) return LYRIC_RECIPE_BLOCK;
+export function effectForkBlock(target: AppearanceTarget, app: PresetApplication, recipes: ProjectPresetRecipe[]) {
   if (target.kind !== 'token') return;
   if (recipes.some(recipe => recipe.target === 'line')) return '包含整行效果，不能复制到单个字词。';
   if (app.snapshot.properties.some(property => !TOKEN_TEMPLATE_PROPERTIES.includes(property))) {

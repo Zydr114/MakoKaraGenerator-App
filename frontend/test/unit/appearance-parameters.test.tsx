@@ -6,7 +6,7 @@ import { BackendError, type MakoClient } from '../../src/client';
 import { BasicStyleTab } from '../../src/editor/appearance/BasicStyleTab';
 import { EffectParamsTab } from '../../src/editor/appearance/EffectParamsTab';
 import { MaterialParamsTab } from '../../src/editor/appearance/MaterialParamsTab';
-import { inheritedEffectApplications, materialParameterChange, packageMaterialSlots, recipeEffectiveSchema } from '../../src/editor/appearance/appearance-parameters';
+import { effectForkBlock, inheritedEffectApplications, materialParameterChange, packageMaterialSlots, recipeEffectiveSchema, recipeState } from '../../src/editor/appearance/appearance-parameters';
 import type { AppearanceStore } from '../../src/editor/appearance/appearance-store';
 import { lineTarget, PROJECT_TARGET, tokenTarget } from '../../src/editor/model/appearance-targets';
 import { parameterRaw } from '../../src/editor/model/effect-params';
@@ -138,6 +138,16 @@ describe('外观材质参数', () => {
 });
 
 describe('外观效果参数', () => {
+  it('字幕允许复制整行和逐字配方，跳过的效果与手动停用分开显示', () => {
+    const target = { kind: 'node' as const, nodeId: 'caption', includeDescendants: false };
+    const caption = app('caption', target);
+    const skipped = { ...recipe, overrideEnabled: null };
+    expect(effectForkBlock(target, caption, [recipe, { ...recipe, target: 'tokenFamily' }])).toBeUndefined();
+    expect(recipeState(caption, skipped)).toContain('已保留，当前文本块不支持');
+    expect(recipeState(caption, recipe)).toBe('单独停用');
+    expect(recipeState({ ...caption, enabled: false }, skipped)).toBe('随模板停用');
+  });
+
   it('机架旁路仅反转对应配方的启停，整份模板停用时保留旁路位置并禁止操作', async () => {
     const { store, session, commands } = fakeSession({ supports: () => true, projects: {
       presetApplications: async (projectSessionId, projectRevision) => ({

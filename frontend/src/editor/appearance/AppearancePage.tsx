@@ -909,7 +909,7 @@ function Inspector(props: {
         {direct.length > 0 && first?.kind === 'node' && node && !node.textBlock && (
           <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
         )}
-        {node?.textBlock && <Note>文本块使用未唱样式，支持组效果与包材质。逐字进度、扫字和注音不适用。行内排版在编排页编辑。</Note>}
+        {node?.textBlock && <Note>文本块支持未唱样式、包材质、组、整行和逐字效果。需要演唱进度或注音的效果可能不显示。行内排版在编排页编辑。</Note>}
         {view.lastApplied && props.canUndoApply && (
           <div className="applied-banner" role="status">
             <Icon name="check_circle" />

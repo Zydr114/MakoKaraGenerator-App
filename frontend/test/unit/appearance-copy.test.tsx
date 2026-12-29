@@ -347,12 +347,11 @@ describe('工程快照发送前再次检查', () => {
 });
 
 describe('文本块的效果配方', () => {
-  it.each([true, false])('明确按行或逐字的配方禁止应用，其余由服务端核验（依赖歌词：%s）', async lyricRecipe => {
+  it('字幕的行和逐字配方可直接试看，实际绑定由后端核验', async () => {
     const effect = { ...copy, hasEffectRecipes: true, hasPackages: true, properties: [] };
     const { library } = await testLibrary([effect]);
     const thumbs = { state$: new ObservableValue({ available: false }), request: vi.fn(), cancelQueued: vi.fn() } as unknown as TemplateThumbnails;
     const targets = vi.spyOn(templateFacts, 'targetKeys').mockReturnValue({ status: 'ready', value: ['group'] });
-    const recipes = vi.spyOn(templateFacts, 'hasLyricRecipes').mockReturnValue(lyricRecipe);
     const inputs = vi.spyOn(templateFacts, 'branchInputs').mockReturnValue({ status: 'ready', value: [] });
     const apply = vi.fn().mockResolvedValue('failed');
     const trial = vi.fn();
@@ -361,22 +360,17 @@ describe('文本块的效果配方', () => {
         countText="这个文本块" targetPath="字幕与独立节点 / 片头" branches={[]} library={library}
         thumbnails={thumbs} busy={false} previewSize={{ width: 256, height: 144 }}
         canTrial trial={undefined} onTrial={trial} onEndTrial={vi.fn()}
-        onApply={apply} applyError={() => '该效果包缺少组输出'} onClose={vi.fn()}
+        onApply={apply} applyError={() => '该模板没有可用配方'} onClose={vi.fn()}
         initialChoice={{ libraryId: 'personal', templateId: effect.templateId }} />);
-      expect(button('应用到 这个文本块')?.disabled).toBe(lyricRecipe);
+      expect(button('应用到 这个文本块')?.disabled).toBe(false);
+      expect(document.querySelector('.template-picker')?.textContent).toContain('文本块没有演唱进度');
+      expect(targets).not.toHaveBeenCalled();
       await click('应用到 这个文本块');
-      if (lyricRecipe) {
-        expect(document.querySelector('.picker-trial')?.textContent).toContain('按歌词行或逐字');
-        expect(trial).not.toHaveBeenCalled();
-        expect(apply).not.toHaveBeenCalled();
-      } else {
-        expect(trial).toHaveBeenCalledOnce();
-        expect(apply).toHaveBeenCalledOnce();
-        expect(document.querySelector('.template-picker')?.textContent).toContain('该效果包缺少组输出');
-      }
+      expect(trial).toHaveBeenCalledOnce();
+      expect(apply).toHaveBeenCalledOnce();
+      expect(document.querySelector('.template-picker')?.textContent).toContain('该模板没有可用配方');
     } finally {
       targets.mockRestore();
-      recipes.mockRestore();
       inputs.mockRestore();
     }
   });

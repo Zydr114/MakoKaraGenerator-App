@@ -252,7 +252,7 @@ export function targetCountText(targets: readonly AppearanceTarget[], model?: Or
   }
 }
 
-/** 模板选择器中的文本块以 group 试样为基础，另检查单态文字及配方范围。 */
+/** 文本块可同时承载组、展示行和文字单元，单独标识。 */
 export type SampleTargetKey = 'project' | 'branch' | 'line' | 'token' | 'clip' | 'group' | 'textBlock';
 
 export const SAMPLE_KEY_TEXT: Record<SampleTargetKey, string> = { project: '工程默认', branch: '来源', line: '行', token: '文本单元', clip: '片段', group: '容器或组', textBlock: '文本块' };
@@ -276,9 +276,9 @@ export function sampleTargetKeys(options: Pick<TemplatePreviewOptionsResponse, '
  */
 export function applicability(summary: TemplateSummary, key: SampleTargetKey, targetKeys?: readonly string[]): string | undefined {
   const local = localApplicability(summary, key);
-  if (!targetKeys || (key === 'textBlock' && local)) return local;
-  if (targetKeys.includes(key === 'textBlock' ? 'group' : key)) return undefined;
-  if (key === 'textBlock') return '此模板不支持编排节点，文本块无法使用';
+  // 普通组、歌词行和单个字的试样都无法代表混合配方的字幕。由真实对象试看和应用校验可执行部分。
+  if (!targetKeys || key === 'textBlock') return local;
+  if (targetKeys.includes(key)) return undefined;
   if (local) return local;
   if (key === 'token' && summary.hasEffectRecipes) return '含作用于整行的效果，不能用于文本单元';
   return `这个模板不能用于${SAMPLE_KEY_TEXT[key]}`;
@@ -288,13 +288,12 @@ export function supportsTextBlockProperty(path: StylePropertyPath) {
   return path.startsWith('typography.') || path.startsWith('unsung.') || path === 'opacity';
 }
 
-export const LYRIC_RECIPE_BLOCK = '包含按歌词行或逐字生效的配方，文本块仅支持作用于整个应用对象的效果';
-
 function localApplicability(summary: TemplateSummary, key: SampleTargetKey): string | undefined {
-  if (summary.kind === 'token' && key !== 'token') return '文本单元用途，只能用于文本单元';
-  if (key === 'textBlock' && !summary.hasEffectRecipes && !summary.properties.some(supportsTextBlockProperty)) {
-    return '模板中没有可用于文本块的文字、未唱样式或透明度';
+  if (key === 'textBlock') {
+    return summary.hasEffectRecipes || summary.properties.some(supportsTextBlockProperty)
+      ? undefined : '模板中没有可用于文本块的文字、未唱样式或透明度';
   }
+  if (summary.kind === 'token' && key !== 'token') return '文本单元用途，只能用于文本单元或文本块';
   if (key === 'token') {
     const allowed = new Set(TOKEN_TEMPLATE_PROPERTIES);
     const groups = TEMPLATE_GROUPS.filter((g) => groupIncluded(g, summary.properties) && g.properties.some((p) => summary.properties.includes(p) && !allowed.has(p)));

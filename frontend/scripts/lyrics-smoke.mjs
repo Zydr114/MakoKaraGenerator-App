@@ -241,7 +241,7 @@ try {
   await page.waitFor(`document.querySelector('.pp-dialog')?.textContent.includes('缺少日语词典 NAIST-jdic')`, '只预览当前句且缺少日语词典');
   await ui.click(page, 'button', '准备词典…', { scope: '.pp-dialog' });
   await ui.waitDialog(page, '发音词典管理');
-  const dictText = await page.eval(`document.querySelector('[role=dialog]')?.textContent ?? ''`);
+  const dictText = await page.waitFor(`document.querySelector('.dict-manager-dialog')?.textContent.includes('14~16 MB') && document.querySelector('.dict-manager-dialog').textContent`, '词典信息加载');
   check(
     dictText.includes('NAIST-jdic 0.6.3b') && dictText.includes('BSD-3-Clause') && dictText.includes('14~16 MB'),
     '首次自动注音弹出词典按需下载提示（含 NAIST-jdic 0.6.3b、BSD-3-Clause 与预估体积）',

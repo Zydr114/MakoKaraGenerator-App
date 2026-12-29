@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { DesktopDataDirectories } from '../../vite-env';
 import { openMarketExternalUrl } from '../market/market-client';
 import { MARKET_SDK_MINOR } from '../market/market-compatibility';
 import { Button, IconButton } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Icon } from '../ui/Icon';
+
+type DesktopFiles = NonNullable<Window['makoDesktopFiles']>;
+type DesktopDataDirectories = Awaited<ReturnType<NonNullable<DesktopFiles['dataDirectories']>>>;
 
 const NOTICE_KEY = 'mako.upgrade.0.127.dismissed';
 const PREVIOUS_RELEASE = 'https://github.com/Zydr114/MakoKaraGenerator-App/releases/tag/v0.126.0';

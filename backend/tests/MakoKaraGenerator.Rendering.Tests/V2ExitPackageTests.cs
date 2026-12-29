@@ -252,6 +252,84 @@ public sealed class V2ExitPackageTests
         Assert.True(withExitAlpha > liveOnlyAlpha + 10_000, $"Expected visible exit replica pixels in SlotSequence layout, got withExit={withExitAlpha}, liveOnly={liveOnlyAlpha}.");
     }
 
+    [Theory]
+    [InlineData(false, OutputMode.Transparent)]
+    [InlineData(true, OutputMode.Opaque)]
+    public async Task 双行换槽叠加退场时两态字族和基础字的331次材质写入全部保留(bool splitByLine, OutputMode mode)
+    {
+        const string controller = """
+            using MakoKaraGenerator.Scripting;
+            using MakoKaraGenerator.Scripting.V2;
+
+            public sealed class PackEffect : IPureKaraokeEffect
+            {
+                public PreparedEffect Declare(DeclareContext source) => PreparedEffect.Empty;
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    var white = MaterialValue.Solid(ColorRgba.White);
+                    var black = MaterialValue.Solid(ColorRgba.Black);
+                    var ink = new StrokeValue(2, black);
+                    var paper = new StrokeValue(3, white);
+                    foreach (var token in frame.Geometry)
+                    {
+                        output.SetFill(token.WithRuby, TextState.Both, white);
+                        output.SetStrokes(token.WithRuby, TextState.Both, ink, paper);
+                        output.SetStrokes(token.BaseOnly, TextState.Both, new StrokeValue(1, white), ink, paper);
+                        if (token.LineId.Value != "line-2") output.SetFill(token.BaseOnly, TextState.Sung, black);
+                    }
+                }
+            }
+            """;
+        var package = V2RenderPackageHelper.CreateControllerContents(controller, ["line.exit", "style.fill", "style.stroke"],
+            lineExitUs: 480_000, outputs: new JsonArray(
+                V2RenderPackageHelper.Output("family", "StyleModulation", "tokenFamily", "style.fill", "style.stroke"),
+                V2RenderPackageHelper.Output("base", "StyleModulation", "baseToken", "style.fill", "style.stroke")));
+        static LyricLine Line(int index, int count)
+        {
+            long start = index * 1_000_000L;
+            return LyricLine.Create($"line-{index}", new string('A', count), new(start, start + 1_000_000), TimingStatus.Edited,
+                [.. Enumerable.Range(0, count).Select(i => LyricToken.Create($"t-{index}-{i}", "A",
+                    new(start + i * 1_000_000 / count, start + (i + 1) * 1_000_000 / count), TimingStatus.Edited))]);
+        }
+        var project = Project.Create("多层描边", Composition.Create(960, 540, FrameRate.Fps30, outputDurationUs: 3_000_000),
+            LyricsDocument.Create([Line(0, 10), Line(1, 9), Line(2, 7)]),
+            styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 48 }));
+        var slots = SlotSequenceAnimationProfile.Default with { RetentionPolicy = SlotRetentionPolicy.UntilSlotReplacement };
+        ProjectEffectInstance Style(string id, string? lineId = null) => Instance(package, id, lineId) with { ExportId = "effect" };
+        var snapshot = ProjectSnapshot.FromProject(project with
+        {
+            LyricPresentation = LyricPresentationDefinition.FromBranches([
+                new() { BranchId = project.Lyrics.PrimaryBranchId, SlotSequenceProfile = slots }
+            ]),
+            // 整体绑定覆盖单次 Evaluate，拆成逐行绑定时仅 ComposeOutputs 会累计超过 256 次。
+            Effects = new([package], splitByLine
+                ? [Style("old", "line-0"), Style("current", "line-1"), Style("next", "line-2")]
+                : [Style("style")]),
+        });
+        var compiled = await Compile(snapshot, Compiler());
+        await using var session = await Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await session.PrepareAsync(1_600_000, mode, RenderTarget.FromComposition(snapshot.Composition));
+
+        // 退场 10 字、当前 9 字、预显 7 字。每字两态共 12 次，前两行再各写一次已唱填充。
+        Assert.Equal(3, frame.Scene.Lines.Length);
+        Assert.Equal("line-0", Assert.Single(frame.Scene.Lines, line => line.ExitReplica is not null).Frame.Line!.Id);
+        Assert.Equal(26, frame.TokenStyles.Length);
+        Assert.Equal(26, frame.BaseStyles.Length);
+        Assert.All(frame.TokenStyles, style =>
+        {
+            Assert.NotNull(style.Update.Unsung.Fill);
+            Assert.NotNull(style.Update.Sung.Fill);
+            Assert.Equal(2, style.Update.Unsung.Strokes!.Layers.Length);
+            Assert.Equal(2, style.Update.Sung.Strokes!.Layers.Length);
+        });
+        Assert.All(frame.BaseStyles, style =>
+        {
+            Assert.Equal(3, style.Update.Unsung.Strokes!.Layers.Length);
+            Assert.Equal(3, style.Update.Sung.Strokes!.Layers.Length);
+        });
+        Assert.Equal(19, frame.BaseStyles.Count(style => style.Update.Sung.Fill is not null));
+    }
+
     [Fact]
     public async Task StayWithLinePrefixSharesExitReplicaAndClusterAnimation()
     {

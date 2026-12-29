@@ -142,6 +142,21 @@ describe('统一时间轴参考区', () => {
     expect(ui.onShiftBranchLine).not.toHaveBeenCalled();
   });
 
+  it('来源不同但行、字、段 ID 一致时，只有指定来源高亮', () => {
+    const other: ContentTrack = {
+      ...main, id: 'branch:other', name: '副声部', branchId: 'other',
+      branch: { ...main.branch!, branchId: 'other', name: '副声部', isPrimary: false },
+    };
+    const ui = mount({
+      content: packContent([main, other], 12_000), expanded: new Set([main.id, other.id]),
+      markedTrackId: other.id, marked: new Set(['L1', 'T1', 'R1']),
+    });
+    const marks = (id: string) => Array.from(ui.row(id).querySelectorAll('.timeline-reference-key'),
+      button => button.getAttribute('aria-pressed'));
+    expect(marks(main.id)).toEqual(['false', 'false', 'false']);
+    expect(marks(other.id)).toEqual(['true', 'true', 'true']);
+  });
+
   it('展开后按同一行高定位字和注音，保留来源和完整选择，联动提交注音边界', () => {
     const ui = mount({ expanded: new Set([main.id]) });
     const canvas = ui.canvasOf(main.id);

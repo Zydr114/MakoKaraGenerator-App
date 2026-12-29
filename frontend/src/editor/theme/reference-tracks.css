@@ -83,6 +83,8 @@
 
 .timeline-reference-content {
   position: relative;
+  /* 按与主波形相同的容器布局计算，避免将 ResizeObserver 取整后的绘图宽度写回 CSS。 */
+  width: calc(100cqi - var(--timeline-header-width, 112px) - 10px);
 }
 
 .timeline-reference-playhead {

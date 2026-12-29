@@ -55,6 +55,7 @@ interface ReferenceProps extends TrackControls {
   scrollRef?: RefObject<HTMLDivElement | null> | undefined;
   expanded?: ReadonlySet<string> | undefined;
   onRemainingRows?: ((count: number) => void) | undefined;
+  markedTrackId?: string | undefined;
 }
 
 interface LaneProps extends TrackControls {
@@ -350,7 +351,7 @@ function ReferenceLane(props: LaneProps) {
           </div>
         ))}
       </div>
-      <div className="timeline-reference-content" style={{ width: viewport.widthPx }}>
+      <div className="timeline-reference-content">
         <canvas ref={canvasRef} className="timeline-branch-canvas" style={{ height }}
           aria-label={hint || name}
           onPointerDown={onPointerDown}
@@ -398,7 +399,7 @@ function ReferencePlayhead(props: Pick<ReferenceProps, 'viewport' | 'playheadUs'
 }
 
 export const BranchContextTracks = memo(function BranchContextTracks({
-  content, expanded, scrollRef, playheadUs, playing, readPlayheadUs, onRemainingRows, ...controls
+  content, expanded, scrollRef, playheadUs, playing, readPlayheadUs, onRemainingRows, markedTrackId, ...controls
 }: ReferenceProps) {
   const localRef = useRef<HTMLDivElement>(null);
   const ref = scrollRef ?? localRef;
@@ -433,6 +434,7 @@ export const BranchContextTracks = memo(function BranchContextTracks({
             <ReferenceLane
               key={track.id + ':' + index}
               {...controls}
+              marked={markedTrackId === undefined || markedTrackId === track.id ? controls.marked : undefined}
               track={track}
               lines={rows[index] ?? EMPTY_LINES}
               bands={bandRows[index] ?? EMPTY_BANDS}

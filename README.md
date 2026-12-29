@@ -47,14 +47,14 @@
 >
 > 只支持 Schema 42。**0.126.0 的工程（Schema 38）和其他 Schema 41 及更早的工程无法打开或自动迁移。** 旧个人模板库不能直接复用，效果包只接受 SDK 2.10.x。新版把数据放在程序旁，最近工程和个人库可能为空。请先查看[旧数据位置、备份和清理方法](#便携版数据与升级)。
 
-**MakoKara Generator** 是一款专为音乐视频（MV）、翻唱投稿、歌回字幕与卡拉 OK 歌词动画打造的一体化创作与渲染工具。你可以在同一个 `.mkgproj` 工程里完成**音频与多格式歌词导入**、**微秒级逐字 / Ruby 注音打轴**、**多槽位卡拉 OK 画面编排**、**双态分层样式与 `.mkfx` 可编程 GPU 特效制作**，直至**硬件加速实时预览**与 **MP4 / ProRes 4444 透明背景视频直出**，告别在多个打轴软件、字幕工具与后期软件之间反复折腾。
+**MakoKara Generator** 是一款专为音乐视频（MV）、翻唱投稿、歌回字幕与卡拉 OK 歌词动画打造的一体化创作与渲染工具。你可以在同一个 `.mkgproj` 工程里完成**音频与多格式歌词导入**、**微秒级逐字 / Ruby 注音打轴**、**多槽位卡拉 OK 画面编排**、**双态分层样式与 `.mkfx` 可编程 GPU 特效制作**，直至**硬件加速实时预览**与 **MP4、WebM 成片与 WebM、MOV 透明素材导出**，告别在多个打轴软件、字幕工具与后期软件之间反复折腾。
 
 <p align="center">
   <img src="docs/images/workspace-appearance.png" alt="MakoKara Generator 主工作区与实时预览" width="100%" />
 </p>
 <p align="center">
   <sub>v0.127.0 · 在「外观」页预览《雪为何色》示例的日语注音、逐字渐变与辉光</sub><br />
-  <sub>版本基线 · <code>v0.127.0</code> · SDK <code>2.10.0</code> · 工程 Schema <code>v42</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.82.0</code></sub>
+  <sub>版本基线 · <code>v0.127.0</code> · SDK <code>2.10.0</code> · 工程 Schema <code>v42</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.83.0</code></sub>
 </p>
 
 ---
@@ -97,7 +97,7 @@
 | **2. 逐字打轴** | **覆盖式声学时间轴舞台**（Peak/RMS 双层波形、Mel 频谱、瞬态 Onset、`F0` 人声音高轮廓、全曲 `Minimap`，离线分析上限扩至 **900 秒 / 15 分钟**）与**可折叠展开的多分支参考轨**；`J`/`K` 轮指连打与整拍撤回自动回听、硬件时钟**按键延迟校准**、可选本地**打轴按键音**、独立 **`保调`** 开关、字素级无损 Diff 全文快编、**演唱者管理与批量分色**（常驻工具条、跨行拖选、选区感知右键菜单），以及**统一「切分与注音」浮层**（`NAIST-jdic` + Unihan + `CMUdict` 英文音节切分 + 语言识别覆盖） | [歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/) |
 | **3. 画面编排** | 层级化场景结构树、经典卡拉 OK 双行轮换、片段（Clip）分轨上下文保持、Schema v36 引入的行首内联前奏模块（默认音量柱，支持 9 种图形、6 种动画模式及文字特效联动） | [画面编排系统](https://mako.talium.site/orchestration/concepts/) |
 | **4. 样式、特效与市场** | 未唱 / 已唱双态、**OKLCH 感知色空间渐变**（含色相路径）、**两态最多 4 层独立渐变 / 包材质描边**、硬边/渐变阴影与静态外辉光、五层模板继承（`.mktpl`）与[取色器、色板和成片吸管](docs/color-picker.md)；**外观页右栏三分页**（`基础样式` / `材质参数` / `效果参数`）与就地稀疏样式/配方覆写；**Mako Style Expression（MSE）样式表达式**（按演唱者情境实时求值 + 专用 `.fx` 编辑器弹窗）；C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx` / **SDK 2.10** 线性预乘 `RGBA16F` 合成、临时辉光/阴影、加权图像图、演唱者分色与多层描边材质槽位 API）、工坊 **5 秒日文注音与模拟演唱者试样、桌面端 60fps GPU/SHM 热切换实时流**、草稿 **300 帧工坊体检**，以及顶栏独立 **MKFX 效果市场**（发现 / 浏览 / 收藏与多维筛选）与 `makokara://` 一键安装 | [样式继承](https://mako.talium.site/styling/inheritance/) · [在线市场](https://mkfx.talium.site/) · [`.mkfx` 开发](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) |
-| **5. 预览与导出** | Skia + Vulkan GPU 低延迟实时预览（默认 `720p · 24 fps`，最高支持 `1080p · 120 fps` / `1440p · 60 fps`）；多通道并行渲染、硬件编码（NVENC / VAAPI / QSV / AMF）直出 **MP4（H.264）** 或透明通道 **MOV（ProRes 4444）**，内置 **MDX-Net 两阶段人声分离与多音轨升降调矩阵导出**（支持单文件多音轨与桌面端渲染 1 次输出多个视频到目录） | [视频导出与透明通道指南](https://mako.talium.site/reference/video-export/) |
+| **5. 预览与导出** | Skia + Vulkan GPU 低延迟实时预览（默认 `720p · 24 fps`，最高支持 `1080p · 120 fps` / `1440p · 60 fps`）；多通道并行渲染，导出 **MP4（H.264 / H.265）**、**WebM（VP9，支持透明）** 或透明 **MOV（Animation / ProRes 4444）**，内置 **MDX-Net 两阶段人声分离与多音轨升降调矩阵导出**（支持单文件多音轨与桌面端渲染 1 次输出多个视频到目录） | [视频导出与透明通道指南](https://mako.talium.site/reference/video-export/) |
 
 ---
 
@@ -280,9 +280,20 @@
   - **原唱直接变调**：只导出原唱时无需下载分离模型。原唱和伴奏的共振峰随调性变化，单独处理的导唱与和声分轨保留共振峰。
   - **灵活的输出组织方式**：支持 **`单文件多音轨`**（自由设置默认音轨与音轨排序，一首歌装进一个视频文件方便播放器切轨）以及桌面端独有的 **`多个视频到目录`**（**视频画面仅渲染 1 次**，按音轨配方与调性矩阵极速复用混流批量出片）。
 - **快门运动模糊**默认关闭。可在「工程设置」中调整快门角度与采样数，也可在导出时仅覆盖本次设置。采样越多，渲染耗时通常越长。
-- **多通道并行渲染、硬件编码与双格式视频直出**（详见文档：[视频导出与透明通道指南](https://mako.talium.site/reference/video-export/)）：
-  - **MP4（H.264）硬件 / 软件编码**：启动导出前自动并行探测本机可用硬件编码器，支持 **NVIDIA NVENC**、**Linux VAAPI**、**Intel QSV** 与 **AMD AMF**（Windows 便携包随附 FFmpeg 原生启用 NVENC 与 AMF），可在界面按需切换并在不可用时自动回退至 `libx264`。
-  - **MOV 透明（ProRes 4444）**：保留完整的 Alpha 半透明通道（含 SIMD 向量化反预乘加速，覆盖描边、阴影、外辉光与半透明粒子细节），可直接拖入 DaVinci Resolve、Premiere Pro、After Effects 等非编软件叠在 MV 画面上；导出透明通道时，依赖背景像素的材质与图效果会自动触发声明式渐变 / 旁路兜底，确保画面干净无黑块。
+- **视频导出**。在「视频用途」中选择「播放或上传」或「透明叠加」，再挑选当前设备可用的格式。[视频导出与透明通道指南](https://mako.talium.site/reference/video-export/)
+
+  | 用途 | 容器与视频编码 | 可选音轨 | 选择建议 |
+  |---|---|---|---|
+  | 播放或上传 | MP4 · H.264 | AAC | 默认成片，适合通用播放与投稿 |
+  | 播放或上传 | MP4 · H.265 / HEVC | AAC | 压缩高清成片，播放端需支持 HEVC |
+  | 播放或上传 | WebM · VP9 | Opus | 网页播放 |
+  | 透明叠加 | WebM · VP9 Alpha | Opus | 优先推荐的轻量透明字幕，接收端需支持 VP9 透明通道 |
+  | 透明叠加 | MOV · QuickTime Animation | PCM | 无损保留 8 位颜色和透明度，适合大面积留空、局部变化的歌词 |
+  | 透明叠加 | MOV · ProRes 4444 | PCM | 高质量合成与剪辑，文件较大 |
+
+  - **透明素材**会移除工程背景。WebM 导出会用 libvpx 读回透明通道，快速验证检查首帧，完整解码验证检查所有帧。若剪辑软件把透明区域显示成黑色，可改用 MOV。
+  - **专业参数**仅在 H.264、H.265 和 VP9 下显示。质量值与目标视频码率（100–200000 kb/s）二选一。H.264 / H.265 的质量值范围为 1–51，VP9 为 0–63，数值越小画质越高。编码速度可选快、中、慢。有音轨时可设音频码率（32–320 kb/s），此时会重新编码音轨。留空沿用质量档位。切换格式会重置专业参数，设置不写入工程。
+  - **硬件编码**按 H.264 和 H.265 分别探测 NVENC、VAAPI、QSV 与 AMF，软件编码分别使用 libx264 与 libx265。指定编码速度时，自动模式使用软件编码，选用 VAAPI 时隐藏速度选项。两种 MP4 都要求偶数宽高，H.265 宽高至少为 16 像素。
   - **实时抽帧预览与性能仪表盘**：导出采用多通道并行帧渲染与共享视频解码缓存；导出期间右侧实时展示渲染抽帧、渲染设备 / 实际编码器 / 并行通道数、实时与峰值 FPS 趋势曲线、文件体积预估、预计剩余时间及 CPU / GPU 占用率，并可切换「性能明细表」查看详细指标。
   - **导出前预检与正式验证**：自动校验画布尺寸、帧率、歌词时间完整性、音轨与背景媒体，并支持在正式输出前对开头片段（最多 600 帧）分别执行普通与透明双通道逐帧验证。
 - **五种界面风格**可在「应用设置」中切换。MD3 Compact、Fluent UI、Adobe 紧凑、macOS 和 Synth 工业分别保存主题色，支持跟随系统、浅色和深色模式。使用色板、[自定义取色器](docs/color-picker.md)或吸管选色。
@@ -292,7 +303,7 @@
   <img src="docs/images/workspace-export.png" alt="视频导出工作区：准备检查、硬件编码器选择、音轨与调性摘要、实时抽帧预览与导出性能仪表盘" width="100%" />
 </p>
 <p align="center">
-  <sub>视频导出工作区：左侧集成准备检查、MP4 / ProRes 4444 格式、硬件编码器与「音轨与调性」摘要；右侧实时展示导出抽帧、FPS 趋势与硬件占用仪表盘</sub>
+  <sub>视频导出工作区：左侧集成准备检查、视频用途、编码器与「音轨与调性」摘要；右侧实时展示导出抽帧、FPS 趋势与硬件占用仪表盘</sub>
 </p>
 
 <p align="center">
@@ -355,7 +366,7 @@ Windows 版默认在 `MakoKaraGenerator.exe` 旁、Linux 版在外层 AppImage �
 - **Node.js** `>= 24` 与 **pnpm**（可通过 Corepack 启用）
 - **.NET 10 SDK**（遵循 [`backend/global.json`](backend/global.json)，当前锁定 `10.0.112`）
 - **Python** `>= 3.10`
-- **FFmpeg / FFprobe**（开发运行由本机 `PATH` 或 Windows WinGet 安装目录发现）
+- **FFmpeg / FFprobe** 由本机 `PATH` 或 Windows WinGet 安装目录发现。开发环境及 Linux 需安装含相应编码器的版本。WebM 使用 libvpx-vp9，音频使用 libopus，透明导出还需 libvpx-vp9 解码器。Windows 便携版的工具构建脚本包含这些依赖，构建时需 CMake、Ninja 和 Perl。
 - **导出升降调**：Linux 优先加载系统的 Rubber Band 3.0 或更高版本动态库，Windows 便携包在 `ffmpeg.exe` 同目录提供 `rubberband.dll`。R3 不可用时自动使用 FFmpeg 的 `rubberband` 滤镜（高质量、双声道联动）。两者均缺失时仍可导出原调。
 - **Linux 额外要求**：`flock`、Skia 所需系统字体与 Vulkan 运行库，以及允许非特权 Electron sandbox
 
@@ -470,6 +481,7 @@ pnpm package:windows --build
 
 | 项目 | 用途 | 说明 |
 | --- | --- | --- |
+| [x265](https://www.videolan.org/developers/x265.html) / [libvpx](https://github.com/webmproject/libvpx) / [Opus](https://opus-codec.org/) | Windows 导出工具随附 x265 4.2、libvpx 1.17.0、Opus 1.6.1 | 源码、许可证与声明随 Windows 工具配方打包，见 [构建脚本](scripts/build-windows-export-tools.ps1) |
 | [FFmpeg](https://ffmpeg.org/) / [x264](https://www.videolan.org/developers/x264.html) / [zlib](https://zlib.net/) | 音频解码分析、视频背景帧解码与成片编码导出 | Windows 便携工具配方见 [`build-windows-export-tools.ps1`](scripts/build-windows-export-tools.ps1) 与 [`media-presentation/README.md`](backend/native/media-presentation/README.md) |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | Linux 原生 GPU 共享纹理桥接头文件 | Apache-2.0 / MIT |
 | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | Windows 原生媒体探针跨平台编译工具链 | ISC / Apache-2.0 with LLVM Exception |

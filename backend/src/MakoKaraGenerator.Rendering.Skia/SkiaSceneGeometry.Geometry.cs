@@ -53,6 +53,7 @@ public sealed partial class SkiaSceneGeometry
         SceneFrame Bind(IEnumerable<SceneLineSample> lyrics) => SceneDefinitionBuilder.BindFrame(new()
         {
             Definition = definition,
+            TimeUs = timeUs,
             Lines = [.. lyrics.Select(line => line with { BindingId = "layout/" + line.ElementId }),
                 .. captions.Rows.Where(row => row.Block.Range.IsVisible(timeUs)).Select(row => row.Sample(timeUs))],
         }, snapshot.Composition);
@@ -132,7 +133,7 @@ public sealed partial class SkiaSceneGeometry
         var updatedLines = bound.Lines.Select(line => line.Frame.Line?.Id == lineId ? line with { CueId = cue.Id, LeadIn = leadIn } : line).ToImmutableArray();
         bound = bound with { Lines = updatedLines };
         var target = bound.Lines.Single(line => line.Frame.Line!.Id == lineId);
-        return bound with { TimeUs = range.StartUs, LeadIns = [new() { CueId = cue.Id, ProgramId = program.Id,
+        return bound with { LeadIns = [new() { CueId = cue.Id, ProgramId = program.Id,
             ContainerId = target.DisplayContainerId ?? target.ContainerId, TargetElementId = target.ElementId, TargetBindingId = target.BindingId!,
             BranchId = branch.Id, TargetLineId = lineId, Range = range, ElapsedMarks = leadIn.Units.Count(unit => unit.IsElapsed),
             NormalizedProgress = leadIn.NormalizedProgress, BlinkOpacity = leadIn.GroupBlinkOpacity }] };

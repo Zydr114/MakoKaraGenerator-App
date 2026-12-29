@@ -92,6 +92,13 @@ public static class SceneDefinitionBuilder
     /// <summary>生成当前工程定义；不依赖播放时间。普通歌词基表按歌词与展示树复用，字幕行按快照扩展。</summary>
     public static SceneDefinition Build(ProjectSnapshot snapshot)
     {
+        var editable = BuildEditable(snapshot);
+        return TextPresentationCatalog.For(snapshot).Extend(editable);
+    }
+
+    /// <summary>编辑器可寻址的节点和歌词定义。保留布局试样的代表行，排除仅供文字效果使用的字幕内部行。</summary>
+    public static SceneDefinition BuildEditable(ProjectSnapshot snapshot)
+    {
         ArgumentNullException.ThrowIfNull(snapshot);
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
         if (!Definitions.TryGetValue(snapshot.Lyrics, out var built) || !ReferenceEquals(built.Tree, tree))
@@ -99,7 +106,7 @@ public static class SceneDefinitionBuilder
             built = new(tree, Build(snapshot.Lyrics, tree));
             Definitions.AddOrUpdate(snapshot.Lyrics, built);
         }
-        return TextPresentationCatalog.For(snapshot).Extend(built.Definition);
+        return built.Definition;
     }
 
     private static SceneDefinition Build(LyricsDocument lyrics, LyricPresentationDefinition tree)

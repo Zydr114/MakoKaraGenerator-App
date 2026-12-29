@@ -87,8 +87,10 @@ internal static class SceneMeasurementWorker
             || scene.Elements.Sum(element => (long)element.WorldCorners.Length) > SceneMeasurementContract.MaximumCorners)
             throw new WorkerProtocolException("完整测量几何超过预算。", "SceneMeasurementBudgetExceeded");
         var elements = scene.Elements.ToDictionary(element => element.Id, StringComparer.Ordinal);
-        var lines = scene.Lines.ToDictionary(line => line.ElementId, StringComparer.Ordinal);
-        var output = scene.Definition.Elements.Select(definition => {
+        // 文字效果使用的字幕行只参与测量和绘制。命中测试与行编辑只能寻址外层文本块或实际歌词。
+        var renderSnapshot = request.Mode == "layout" ? LayoutReferenceScene.CreateSnapshot(snapshot) : snapshot;
+        var lines = scene.Lines.Where(line => line.Caption is null).ToDictionary(line => line.ElementId, StringComparer.Ordinal);
+        var output = SceneDefinitionBuilder.BuildEditable(renderSnapshot).Elements.Select(definition => {
             elements.TryGetValue(definition.Id, out var element);
             lines.TryGetValue(definition.Id, out var line);
             var persistent = measured.Nodes.GetValueOrDefault(definition.Id);
@@ -106,9 +108,11 @@ internal static class SceneMeasurementWorker
                 element is null ? [] : element.WorldCorners.Select(Point).ToArray(), persistent is null ? null : Reference(persistent), parent is null ? null : Reference(parent));
         }).ToArray();
         byte[] png = EncodePng(measured.Frame);
+        // 准备帧与字幕使用请求时钟。行编辑回执仍遵循 line-reference-v1，报告固定歌词的参考时刻。
+        long referenceTime = input.EditingLineId is null ? scene.TimeUs : scene.LeadIns.SingleOrDefault()?.Range.StartUs ?? 0;
         var data = new SceneMeasurementDataDto(input.SourceSha256, input.SampleInputFingerprint, runtimeInput.SourceProfile,
             request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile : input.EditingLineId is null ? SceneMeasurementContract.TimedProfile : "line-reference-v1",
-            request.Mode, request.Mode == "layout" ? null : scene.TimeUs.ToString(CultureInfo.InvariantCulture), snapshot.Composition.CanvasWidth,
+            request.Mode, request.Mode == "layout" ? null : referenceTime.ToString(CultureInfo.InvariantCulture), snapshot.Composition.CanvasWidth,
             snapshot.Composition.CanvasHeight, request.Width, request.Height, request.AlphaMode, output, WorkerProtocol.ComputeSha256(png), png,
             FallbackDiagnostics: fallback.ToArray());
         return SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data));

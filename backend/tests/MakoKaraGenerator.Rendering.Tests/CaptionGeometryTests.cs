@@ -20,7 +20,11 @@ public sealed class CaptionGeometryTests
         using var geometry = new SkiaSceneGeometry();
         var frame = geometry.GetMeasurementSceneFrame(snapshot, time, layout, layout ? null : "editing");
         Assert.Empty(frame.TextBlocks);
+        Assert.Equal(time, frame.TimeUs);
+        var editable = SceneDefinitionBuilder.BuildEditable(layout ? LayoutReferenceScene.CreateSnapshot(snapshot) : snapshot);
+        Assert.Equal(editable.Elements.Length + 2, frame.Definition.Elements.Length);
         var lyric = Assert.Single(frame.Lines, line => line.Caption is null);
+        Assert.Contains(editable.Elements, element => element.Id == lyric.ElementId);
         if (layout) Assert.Equal(LayoutReferenceScene.Text, lyric.Frame.Line!.Text);
         else Assert.Equal("editing", lyric.Frame.Line!.Id);
         var rows = frame.Lines.Where(line => line.Caption is not null).ToArray();
@@ -29,6 +33,7 @@ public sealed class CaptionGeometryTests
         {
             Assert.Equal(row.Caption!.BindingId, row.BindingId);
             Assert.Equal("block", row.ParentId);
+            Assert.DoesNotContain(editable.Elements, element => element.Id == row.ElementId);
             Assert.Contains(frame.TokenGeometries, token => token.WithRuby.BindingId.Value == row.BindingId);
         });
     }

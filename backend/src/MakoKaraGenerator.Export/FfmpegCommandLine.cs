@@ -73,7 +73,7 @@ internal static class FfmpegCommandLine
         if (withAudio) arguments.AddRange(["-map", "1:a:0"]);
 
         arguments.AddRange(hardware
-            ? HardwareEncodingArguments(profile, request.VideoEncoder, request.Quality.Quality, nv12Input)
+            ? HardwareEncodingArguments(profile, request.VideoEncoder, request.Quality.Quality, nv12Input, request.EncodingOptions)
             : SoftwareVideoEncoding(request).Arguments);
         if (profile.VideoCodec == "hevc") arguments.AddRange(["-tag:v", "hvc1"]);
         if (withAudio) AddAudioEncoding(arguments, request);
@@ -95,32 +95,48 @@ internal static class FfmpegCommandLine
         if (codec == "qtrle")
             return (["-c:v", codec, "-pix_fmt", pixels], $"{codec} / {pixels}");
 
-        var (crf, speed) = codec switch
+        var options = request.EncodingOptions;
+        int crf = options?.QualityValue ?? (codec, preset.Quality) switch
         {
-            "libx264" => (preset.Crf, preset.EncoderPreset),
-            "libx265" => preset.Quality switch
-            {
-                ExportQuality.Draft => (28, "fast"),
-                ExportQuality.Standard => (23, "medium"),
-                ExportQuality.High => (18, "slow"),
-                _ => throw new ArgumentOutOfRangeException(nameof(request)),
-            },
-            "libvpx-vp9" => preset.Quality switch
-            {
-                ExportQuality.Draft => (30, "5"),
-                ExportQuality.Standard => (20, "3"),
-                ExportQuality.High => (14, "1"),
-                _ => throw new ArgumentOutOfRangeException(nameof(request)),
-            },
+            ("libx264", _) => preset.Crf,
+            ("libx265", ExportQuality.Draft) => 28,
+            ("libx265", ExportQuality.Standard) => 23,
+            ("libx265", ExportQuality.High) => 18,
+            ("libvpx-vp9", ExportQuality.Draft) => 30,
+            ("libvpx-vp9", ExportQuality.Standard) => 20,
+            ("libvpx-vp9", ExportQuality.High) => 14,
             _ => throw new NotSupportedException($"未实现视频编码器 {codec}。"),
         };
 
-        string value = crf.ToString(CultureInfo.InvariantCulture);
+        List<string> args = ["-c:v", codec, "-pix_fmt", pixels];
+        string description;
+        if (options?.VideoBitrateKbps is { } bitrate)
+        {
+            args.AddRange(["-b:v", FormattableString.Invariant($"{bitrate}k")]);
+            description = FormattableString.Invariant($"{codec} {bitrate} kb/s");
+        }
+        else
+        {
+            args.AddRange(["-crf", crf.ToString(CultureInfo.InvariantCulture)]);
+            if (codec == "libvpx-vp9") args.AddRange(["-b:v", "0"]);
+            description = FormattableString.Invariant($"{codec} CRF {crf}");
+        }
+
+        string speed = options?.SpeedPreset ?? preset.EncoderPreset;
         if (codec == "libvpx-vp9")
-            return (["-c:v", codec, "-pix_fmt", pixels, "-crf", value, "-b:v", "0", "-row-mt", "1", "-cpu-used", speed],
-                $"{codec} CRF {value} / cpu-used {speed} / {pixels}");
-        return (["-c:v", codec, "-pix_fmt", pixels, "-crf", value, "-preset", speed],
-            $"{codec} CRF {value} / preset {speed}");
+        {
+            string cpuUsed = speed switch
+            {
+                "fast" => "5",
+                "medium" => "3",
+                "slow" => "1",
+                _ => throw new ArgumentOutOfRangeException(nameof(request)),
+            };
+            args.AddRange(["-row-mt", "1", "-cpu-used", cpuUsed]);
+            return ([.. args], $"{description} / cpu-used {cpuUsed} / {pixels}");
+        }
+        args.AddRange(["-preset", speed]);
+        return ([.. args], $"{description} / preset {speed}");
     }
 
     internal static int HardwareQp(ExportQuality quality) => quality switch
@@ -173,9 +189,10 @@ internal static class FfmpegCommandLine
     private static void AddAudioEncoding(List<string> arguments, VideoEncodingRequest request)
     {
         var profile = request.Format.Profile();
-        var plan = AudioEncodingPlan.Resolve(profile, request.AudioPlan);
+        int? bitrate = request.EncodingOptions?.AudioBitrateKbps;
+        var plan = AudioEncodingPlan.Resolve(profile, request.AudioPlan, bitrate);
         if (plan.Copy) arguments.AddRange(["-c:a", "copy"]);
-        else arguments.AddRange(AudioExportTools.AudioEncodingArguments(profile));
+        else arguments.AddRange(AudioExportTools.AudioEncodingArguments(profile, bitrate));
 
         if (request.NormalizeAudioDuration) arguments.AddRange(["-af", "apad"]);
         else if (request.AudioInputFormat is null) arguments.Add("-shortest");
@@ -206,22 +223,48 @@ internal static class FfmpegCommandLine
         _ => throw new ArgumentOutOfRangeException(nameof(encoder), encoder, "需要已选定的硬件编码器。"),
     };
 
-    internal static string[] HardwareEncodingArguments(ExportProfile profile, ExportVideoEncoder encoder, ExportQuality quality, bool nv12Input = false)
+    internal static string[] HardwareEncodingArguments(ExportProfile profile, ExportVideoEncoder encoder,
+        ExportQuality quality, bool nv12Input = false, ExportEncodingOptions? options = null)
     {
-        (string qp, string nvencPreset, string qsvPreset, string amfQuality) = quality switch
+        string qp = (options?.QualityValue ?? HardwareQp(quality)).ToString(CultureInfo.InvariantCulture);
+        string speed = options?.SpeedPreset ?? ExportQualityPreset.For(quality).EncoderPreset;
+        (string nvencPreset, string qsvPreset, string amfQuality) = speed switch
         {
-            ExportQuality.Draft => ("26", "p3", "veryfast", "speed"),
-            ExportQuality.Standard => ("20", "p5", "medium", "balanced"),
-            ExportQuality.High => ("16", "p6", "slower", "quality"),
-            _ => throw new ArgumentOutOfRangeException(nameof(quality), quality, "未知的导出质量档位。"),
+            "fast" => ("p3", "veryfast", "speed"),
+            "medium" => ("p5", "medium", "balanced"),
+            "slow" => ("p6", "slower", "quality"),
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         string codec = HardwareCodecName(profile, encoder);
+        string pixels = nv12Input ? "nv12" : profile.PixelFormat;
+        string[] rateControl;
+        if (options?.VideoBitrateKbps is { } bitrate)
+        {
+            string value = FormattableString.Invariant($"{bitrate}k");
+            rateControl = encoder switch
+            {
+                ExportVideoEncoder.Nvenc => ["-rc", "vbr", "-b:v", value],
+                ExportVideoEncoder.Amf => ["-rc", "vbr_peak", "-b:v", value],
+                _ => ["-b:v", value],
+            };
+        }
+        else
+        {
+            rateControl = encoder switch
+            {
+                ExportVideoEncoder.Nvenc => ["-rc", "vbr", "-cq", qp, "-b:v", "0"],
+                ExportVideoEncoder.Vaapi => ["-qp", qp],
+                ExportVideoEncoder.Qsv => ["-global_quality", qp],
+                ExportVideoEncoder.Amf => ["-rc", "cqp", "-qp_i", qp, "-qp_p", qp],
+                _ => throw new ArgumentOutOfRangeException(nameof(encoder)),
+            };
+        }
         return encoder switch
         {
-            ExportVideoEncoder.Nvenc => ["-c:v", codec, "-pix_fmt", nv12Input ? "nv12" : "yuv420p", "-rc", "vbr", "-cq", qp, "-b:v", "0", "-preset", nvencPreset],
-            ExportVideoEncoder.Vaapi => ["-vf", nv12Input ? "hwupload" : "format=nv12,hwupload", "-c:v", codec, "-qp", qp],
-            ExportVideoEncoder.Qsv => ["-c:v", codec, "-pix_fmt", "nv12", "-global_quality", qp, "-preset", qsvPreset],
-            ExportVideoEncoder.Amf => ["-c:v", codec, "-pix_fmt", nv12Input ? "nv12" : "yuv420p", "-rc", "cqp", "-qp_i", qp, "-qp_p", qp, "-quality", amfQuality],
+            ExportVideoEncoder.Nvenc => ["-c:v", codec, "-pix_fmt", pixels, .. rateControl, "-preset", nvencPreset],
+            ExportVideoEncoder.Vaapi => ["-vf", nv12Input ? "hwupload" : "format=nv12,hwupload", "-c:v", codec, .. rateControl],
+            ExportVideoEncoder.Qsv => ["-c:v", codec, "-pix_fmt", "nv12", .. rateControl, "-preset", qsvPreset],
+            ExportVideoEncoder.Amf => ["-c:v", codec, "-pix_fmt", pixels, .. rateControl, "-quality", amfQuality],
             _ => throw new ArgumentOutOfRangeException(nameof(encoder), encoder, "需要已选定的硬件编码器。"),
         };
     }

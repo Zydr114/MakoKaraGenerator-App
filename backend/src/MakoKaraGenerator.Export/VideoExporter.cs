@@ -139,18 +139,19 @@ public sealed class VideoExporter
             if (!options.Overwrite && File.Exists(options.OutputPath))
                 throw new IOException($"输出文件已存在：{options.OutputPath}");
             audioPlan = audioPath is null ? null
-                : options.AudioEncodingPlanOverride ?? AudioEncodingPlan.Resolve(profile, AudioEncodingPlan.Decide(audioInfo?.CodecName));
+                : options.AudioEncodingPlanOverride ?? AudioEncodingPlan.Resolve(profile, AudioEncodingPlan.Decide(audioInfo?.CodecName),
+                    options.EncodingOptions?.AudioBitrateKbps);
             request = new()
             {
                 OutputPath = options.OutputPath, Width = target.PixelWidth, Height = target.PixelHeight,
                 FrameRate = frameRate, TotalFrames = totalFrames,
-                Quality = ExportQualityPreset.For(options.Quality), Format = options.Format,
+                Quality = ExportQualityPreset.For(options.Quality), Format = options.Format, EncodingOptions = options.EncodingOptions,
                 InputPixelFormat = exportOutputFormat == PixelFormat.Nv12 ? PixelFormat.Nv12 : PixelFormat.Bgra8888Premultiplied,
                 VideoEncoder = profile.SupportsHardware ? options.VideoEncoder : ExportVideoEncoder.Software,
                 AudioPath = audioPath, AudioPlan = audioPlan, NormalizeAudioDuration = options.NormalizeAudioDuration, Overwrite = options.Overwrite, Timeout = options.Timeout,
             };
 
-            if (profile.SupportsZeroCopy
+            if (profile.SupportsZeroCopy && options.EncodingOptions?.HasVideoOverrides != true
                 && renderSession is IGpuZeroCopyExportRenderSession { SupportsGpuZeroCopyExport: true } zeroCopyRender
                 && _encoder is IGpuZeroCopyEncoderBridge zeroCopyBridge)
             {
@@ -443,7 +444,7 @@ public sealed class VideoExporter
 
             if (audioPlan is not null)
             {
-                audioPlan = AudioEncodingPlan.Resolve(profile, audioPlan);
+                audioPlan = AudioEncodingPlan.Resolve(profile, audioPlan, options.EncodingOptions?.AudioBitrateKbps);
                 warnings.Add(audioPlan.Reason);
             }
 

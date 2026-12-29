@@ -45,11 +45,14 @@ public sealed class MultiFormatExportTests
     }
 
     [Theory]
-    [InlineData(ExportVideoFormat.OpaqueMp4Hevc, 320, 180)]
-    [InlineData(ExportVideoFormat.OpaqueWebmVp9, 321, 181)]
-    [InlineData(ExportVideoFormat.TransparentWebmVp9, 321, 181)]
-    [InlineData(ExportVideoFormat.TransparentMovAnimation, 321, 181)]
-    public async Task RealExportPreservesFramePlanAlphaAndAudio(ExportVideoFormat format, int width, int height)
+    [InlineData(ExportVideoFormat.OpaqueMp4Hevc, 320, 180, false)]
+    [InlineData(ExportVideoFormat.OpaqueWebmVp9, 321, 181, false)]
+    [InlineData(ExportVideoFormat.TransparentWebmVp9, 321, 181, false)]
+    [InlineData(ExportVideoFormat.TransparentMovAnimation, 321, 181, false)]
+    [InlineData(ExportVideoFormat.OpaqueMp4, 320, 180, true)]
+    [InlineData(ExportVideoFormat.OpaqueMp4Hevc, 320, 180, true)]
+    [InlineData(ExportVideoFormat.TransparentWebmVp9, 321, 181, true)]
+    public async Task RealExportPreservesFramePlanAlphaAndAudio(ExportVideoFormat format, int width, int height, bool custom)
     {
         using TemporaryDirectory directory = new();
         var profile = format.Profile();
@@ -62,10 +65,20 @@ public sealed class MultiFormatExportTests
         using SkiaRenderPipeline pipeline = new();
         var probe = new FfmpegMediaProbe();
         var report = await new VideoExporter(pipeline, probe, new FfmpegMediaEncoder()).ExportAsync(project,
-            new() { OutputPath = path, Format = format, NormalizeAudioDuration = true, VideoEncoder = ExportVideoEncoder.Software });
+            new()
+            {
+                OutputPath = path, Format = format, NormalizeAudioDuration = true,
+                VideoEncoder = custom ? ExportVideoEncoder.Auto : ExportVideoEncoder.Software,
+                EncodingOptions = custom ? new(SpeedPreset: "fast", VideoBitrateKbps: 2500, AudioBitrateKbps: 160) : null,
+            });
         Assert.True(report.IsVerified);
         Assert.Equal(6, report.FramesWritten);
         Assert.Contains(profile.SoftwareEncoder, report.EncoderSettings, StringComparison.Ordinal);
+        if (custom)
+        {
+            Assert.Contains("2500 kb/s", report.EncoderSettings, StringComparison.Ordinal);
+            Assert.Contains(report.Warnings, warning => warning.Contains("160 kb/s", StringComparison.Ordinal));
+        }
         Assert.False(report.AudioCopied);
         Assert.Equal(profile.HasAlpha, report.Warnings.Any(w => w.Contains("透明输出已确认", StringComparison.Ordinal)));
         var info = await probe.ProbeExportAsync(path, FfmpegMediaEncoder.DefaultExecutableName, profile, fullDecode: true);

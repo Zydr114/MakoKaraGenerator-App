@@ -31,8 +31,10 @@ public sealed record AudioEncodingPlan(bool Copy, string CodecName, string Reaso
     public const string FallbackCodecName = "aac";
 
     // 兼容旧的 MP4 直接复制策略，其余容器的音轨须满足所选预设。
-    internal static AudioEncodingPlan Resolve(ExportProfile profile, AudioEncodingPlan? requested)
+    internal static AudioEncodingPlan Resolve(ExportProfile profile, AudioEncodingPlan? requested, int? bitrateKbps = null)
     {
+        if (bitrateKbps is { } rate)
+            return new(false, profile.AudioCodec, FormattableString.Invariant($"按指定码率将音轨重编码为 {profile.AudioCodec}（{rate} kb/s）。"));
         if (profile.Muxer == "mp4")
             return requested ?? Decide(null);
         if (profile.AudioCodec == "pcm_s16le")
@@ -87,6 +89,9 @@ public sealed record VideoEncodingRequest
 
     /// <summary>计划写出的总帧数。</summary>
     public required int TotalFrames { get; init; }
+
+    /// <summary>本次编码的可选参数，省略则由质量档位决定。</summary>
+    public ExportEncodingOptions? EncodingOptions { get; init; }
 
     /// <summary>质量档位。</summary>
     public ExportQualityPreset Quality { get; init; } = ExportQualityPreset.For(ExportQuality.Standard);

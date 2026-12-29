@@ -18,6 +18,9 @@ public sealed record VideoExportOptions
     /// <summary>输出文件路径。</summary>
     public required string OutputPath { get; init; }
 
+    /// <summary>本次编码的可选参数，省略则由质量档位决定。</summary>
+    public ExportEncodingOptions? EncodingOptions { get; init; }
+
     /// <summary>质量档位。</summary>
     public ExportQuality Quality { get; init; } = ExportQuality.Standard;
 

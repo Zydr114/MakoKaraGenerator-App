@@ -53,7 +53,8 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         ArgumentNullException.ThrowIfNull(request);
         Validate(request);
 
-        if (!OperatingSystem.IsLinux() || !request.Format.Profile().SupportsZeroCopy)
+        if (!OperatingSystem.IsLinux() || !request.Format.Profile().SupportsZeroCopy
+            || request.EncodingOptions?.HasVideoOverrides == true)
             return null;
         if (Environment.GetEnvironmentVariable("MAKO_EXPORT_DISABLE_GPU_ZEROCOPY") == "1")
             return null;
@@ -232,7 +233,7 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
             if (request.VideoEncoder == ExportVideoEncoder.Auto)
             {
                 // 硬件编码器普遍存在最小分辨率门槛（如 AMD VCN/NVENC 要求 ≥128–145px），极小画布直接走软编更稳更快。
-                var encoder = request.Width >= 256 && request.Height >= 144
+                var encoder = request.Width >= 256 && request.Height >= 144 && request.EncodingOptions?.SpeedPreset is null
                     ? await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.Format, request.VideoEncoder, cancellationToken)
                         .ConfigureAwait(false)
                     : ExportVideoEncoder.Software;
@@ -270,12 +271,17 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         }
 
         var profile = request.Format.Profile();
+        if (request.EncodingOptions is { } options
+            && !profile.IsValidEncoding(request.VideoEncoder.ToString().ToLowerInvariant(),
+                !string.IsNullOrWhiteSpace(request.AudioPath), options.QualityValue, options.SpeedPreset,
+                options.VideoBitrateKbps, options.AudioBitrateKbps))
+            throw new ArgumentException("编码参数不适用于本次导出的格式、编码器或音轨。", nameof(request));
         if (!profile.SupportsDimensions(request.Width, request.Height))
         {
             throw new ArgumentException(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{profile.VideoCodec} 要求偶数尺寸{(profile.VideoCodec == "hevc" ? "，宽高至少为 16" : "")}，当前为 {request.Width}×{request.Height}。"),
+                    $"{profile.VideoCodec} 要求偶数尺寸，至少为 {profile.MinWidth}×{profile.MinHeight}，当前为 {request.Width}×{request.Height}。"),
                 nameof(request));
         }
 
@@ -288,7 +294,7 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
 
         if (request.AudioInputFormat is not (null or "wav" or "mp3" or "flac" or "aac" or "mov" or "ogg"))
             throw new ArgumentException("Restricted audio input format must be wav, mp3, flac, aac, mov or ogg.", nameof(request));
-        if (request.NormalizeAudioDuration && AudioEncodingPlan.Resolve(profile, request.AudioPlan).Copy)
+        if (request.NormalizeAudioDuration && AudioEncodingPlan.Resolve(profile, request.AudioPlan, request.EncodingOptions?.AudioBitrateKbps).Copy)
             throw new ArgumentException("Audio duration normalization requires re-encoding.", nameof(request));
         if (request.MaximumOutputBytes is <= 0)
             throw new ArgumentException("Output byte limit must be positive.", nameof(request));
@@ -603,7 +609,7 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
         {
             HardwareEncoderSettings = _request.VideoEncoder != ExportVideoEncoder.Software
                 ? string.Join(' ', FfmpegCommandLine.HardwareEncodingArguments(_request.Format.Profile(), _request.VideoEncoder, _request.Quality.Quality,
-                    _request.InputPixelFormat == PixelFormat.Nv12))
+                    _request.InputPixelFormat == PixelFormat.Nv12, _request.EncodingOptions))
                 : null,
         };
     }

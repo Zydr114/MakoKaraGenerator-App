@@ -1,5 +1,5 @@
 /** 皮肤只声明排布。页面提供内容，尺寸约束、断点和交互由工作区统一处理。 */
-export type LayoutPage = 'lyrics' | 'orchestration' | 'appearance' | 'library';
+export type LayoutPage = 'lyrics' | 'orchestration' | 'appearance' | 'picture' | 'library';
 
 export interface WorkspaceLayout {
   /** 拼接画布、独立通栏，或让常驻右栏占满高度。 */
@@ -42,6 +42,7 @@ export interface SkinLayout {
 
 export function workspaceLayout(layout: SkinLayout, page: LayoutPage): WorkspaceLayout {
   const merged = { ...layout.workspace, ...layout.pages?.[page] };
+  if (page === 'picture') merged.dock ??= 'beforeRight';
   // 页面和工作区必须看到同一有效模式，避免右栏被浮窗或固定栏接管后页面仍只显示单组参数。
   if (merged.quickPanel && (merged.floatingInspector || merged.pinnableInspector)) merged.quickPanel = false;
   return merged;

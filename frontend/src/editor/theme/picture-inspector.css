@@ -1,0 +1,139 @@
+/* 对象和页签留在顶部，只有当前页签的参数区滚动。 */
+.picture-inspector {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  container: picture-inspector / size;
+}
+.picture-tabs { height: 100%; }
+.picture-tabs > .tab-list.line {
+  padding: 0 6px;
+  gap: 0;
+}
+.picture-tabs > .tab-list.line .tab {
+  flex: 1 1 0;
+  justify-content: center;
+  padding-inline: 6px;
+  height: 36px;
+}
+.picture-tabs > .tab-panel {
+  overflow-anchor: none;
+  flex: 1 1 0;
+  container: orch-inspector / size;
+}
+.picture-heading {
+  flex: none;
+  max-height: 45cqh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.picture-tabs .lead-in-inspector .ihead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+.picture-parameters > .grp,
+.picture-parameters > div > .grp { padding: 0; gap: 0; }
+.picture-parameters .grp > h4 {
+  padding: 6px 12px;
+  background: var(--surface-low);
+}
+.picture-parameters .appearance-pane-note { padding: 10px 12px; }
+.picture-heading .ihead {
+  position: static;
+  padding: 6px 12px;
+  gap: 3px;
+}
+.picture-heading .ihead-name,
+.picture-heading .crumbs > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.picture-heading .crumbs > span { max-width: 100%; }
+.picture-layout > .grp {
+  padding: 4px 12px 8px;
+  gap: 5px;
+}
+.picture-layout > .grp .g2 { gap: 5px; }
+.picture-layout > .grp .note {
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+.picture-template-summary {
+  border: 0;
+  border-block: 1px solid var(--line);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 12px 3px 8px;
+  text-align: left;
+  background: var(--surface-low);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.picture-template-summary:hover { background: var(--surface-high); }
+.picture-template-summary:focus-visible { box-shadow: var(--focus-ring-inset); }
+.picture-template-summary[aria-expanded=true] .chev { transform: rotate(90deg); }
+.picture-template-summary strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--on-surface);
+  font-weight: var(--fw-medium);
+}
+.picture-template-summary span:last-child { color: var(--accent); }
+.picture-inspector .template-grp,
+.picture-inspector .template-grp.assigned {
+  padding: 8px 12px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.picture-inspector .template-grp .grp,
+.picture-inspector .appearance-foot { padding: 0; }
+.picture-inspector .template-grp .grp > h4 { flex-wrap: wrap; }
+.picture-inspector .applied-banner { margin: 4px 12px; }
+.picture-inspector .basic-toolbar { flex-wrap: wrap; }
+.picture-common > .basic-fields {
+  padding: 8px 12px 4px;
+  gap: 4px;
+}
+.picture-common .basic-property {
+  grid-template-columns: 60px minmax(0, 1fr) 28px;
+  gap: 4px;
+}
+.picture-common .property-origin.simple { margin-inline-start: 64px; }
+.picture-common .basic-fields > .btn { align-self: flex-end; }
+.picture-fills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+}
+.picture-fills .quick-property {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+.picture-fills .color-input input { font-family: var(--font-mono); }
+.picture-fills .faint { font-size: var(--fs-sm); }
+@container picture-inspector (width < 348px) {
+  .picture-heading .as-path .btn { padding-inline: 4px; }
+  .picture-heading .as-path { gap: 1px; }
+  .picture-common > .basic-fields { padding-inline: 8px; }
+  .picture-common .basic-property { grid-template-columns: 54px minmax(0, 1fr) 28px; }
+  .picture-layout > .grp > h4 { flex-wrap: wrap; }
+}
+/* 停靠快捷区或浮窗缩短检查器时，保留足够高度来操作下方详情。 */
+@container picture-inspector (height < 600px) {
+  .picture-heading .ihead { padding-block: 4px; gap: 2px; }
+  .picture-layout > .grp { padding-block: 3px; }
+  .picture-layout > .grp .g2 { gap: 3px; }
+}

@@ -7,6 +7,10 @@
   flex-direction: column;
 }
 
+.app:has(.work-layout.picture) {
+  min-height: 0;
+}
+
 .app-main {
   position: relative;
   flex: 1;

@@ -1,0 +1,103 @@
+/* 画面检查器内的模板与原外观选择器共享卡片、输入与主题。 */
+.picture-template-picker {
+  padding: 4px 12px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.picture-template-picker,
+.picture-template-candidate {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+}
+.picture-template-head,
+.picture-template-compare,
+.picture-template-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.picture-template-head strong {
+  flex: none;
+  font-weight: var(--fw-semibold);
+}
+.picture-template-head > span {
+  color: var(--on-surface-variant);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.picture-template-head .btn {
+  flex: none;
+  margin-left: auto;
+}
+.picture-template-picker .ptools {
+  position: static;
+  padding: 0;
+  background: transparent;
+}
+.picture-template-picker .ptools > .tf {
+  min-width: 0;
+}
+.picture-template-picker .picker-kind {
+  width: 40%;
+  max-width: 136px;
+}
+.picture-template-picker .picker-groups {
+  max-height: clamp(136px, 26vh, 312px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 3px;
+}
+.picture-template-picker .tcards {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 4px;
+}
+.picture-template-picker .picture-template-quick {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.picture-template-picker .template-card {
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+.picture-template-picker .template-card .nm {
+  gap: 2px;
+  padding: 0;
+}
+.picture-template-quick .template-card {
+  gap: 2px;
+  font-size: var(--fs-sm);
+}
+.picture-template-candidate .picker-inputs {
+  margin: 0;
+  padding: 0;
+}
+.picture-template-picker .picker-input .tf.side > .lbl {
+  color: var(--on-surface-variant);
+}
+.picture-template-compare,
+.picture-template-actions {
+  flex-wrap: wrap;
+}
+.picture-template-actions {
+  justify-content: flex-end;
+}
+.picture-template-actions .btn {
+  height: auto;
+  min-height: 28px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 内置单行试样的文字在 320×180 帧中央，宽约 30～62 px。只放大快捷卡片，展开时保留完整试样。 */
+.picture-template-quick .tthumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2.3;
+}
+.picture-template-quick .template-card[data-template-id^="builtin:"] .template-thumb img {
+  transform: scale(4);
+}
+.picture-template-quick .template-card .nm { justify-content: center; }

@@ -41,11 +41,12 @@ function subscribeResize(notify: () => void) {
 export function useSidePanels(page: LayoutPage, keepRight: boolean) {
   const mode = useSyncExternalStore(subscribeResize, () => widthMode(window.innerWidth, page, keepRight));
   const narrow = useSyncExternalStore(subscribeResize, () => window.innerWidth < NARROW_WIDTH);
+  const pictureHeight = useSyncExternalStore(subscribeResize, () => page === 'picture' ? window.innerHeight : undefined);
   const initial = mode === 'rightOverlay' ? 'right' : null;
   const [state, setState] = useState<{ mode: WidthMode; open: Side | null }>({ mode, open: initial });
   if (state.mode !== mode) setState({ mode, open: initial });
   return {
-    mode, narrow, open: state.open,
+    mode, narrow, pictureHeight, open: state.open,
     setOpen: (side: Side | null) => setState({ mode, open: side }),
   };
 }

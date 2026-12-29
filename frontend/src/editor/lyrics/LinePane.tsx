@@ -1,3 +1,4 @@
+import type { PictureEntry } from '../picture/picture-selection';
 import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { AudioController } from '../audio/audio-controller';
 import type { AppearanceStore } from '../appearance/appearance-store';
@@ -68,6 +69,7 @@ export const LinePane = memo(function LinePane(props: {
   onOpenLineRuby: (lineId: string, tokenId: string) => void;
   appearance?: AppearanceStore | null;
   orchestration?: OrchestrationStore | null;
+  onOpenPicture?: ((entry: PictureEntry) => void) | undefined;
   onOpenPage?: (page: 'appearance' | 'orchestration') => void;
   onClearBranchTiming?: () => void;
 }) {
@@ -326,6 +328,15 @@ export const LinePane = memo(function LinePane(props: {
             props.openPerformers({ anchor: menu.anchor, scope: linePerformerScope(line.branchId, ids) });
             return;
           }
+          if (id === 'goPicture' && props.onOpenPicture) {
+            const lineIds = marked.size > 1 && marked.has(line.id) ? [...marked] : [line.id];
+            props.onOpenPicture({ kind: 'lines', branchId: line.branchId, lineId: line.id, lineIds });
+            return;
+          }
+          if (id === 'goPictureLayout' && props.onOpenPicture) {
+            props.onOpenPicture({ kind: 'layout', branchId: line.branchId, lineId: line.id });
+            return;
+          }
           if (id === 'goAppearance' && props.appearance && props.onOpenPage) {
             props.appearance.setTargets([lineTarget(line)]);
             props.onOpenPage('appearance');
@@ -349,6 +360,11 @@ export const LinePane = memo(function LinePane(props: {
         {props.onOpenPage && (props.appearance || props.orchestration) && (
           <>
             <MenuSeparator />
+            {props.onOpenPicture && <MenuItem id="goPicture" icon="image">
+              {marked.size > 1 && menu && marked.has(menu.lineId) ? `在画面页调整选中的 ${marked.size} 句…` : '在画面页调整本句…'}
+            </MenuItem>}
+            {props.onOpenPicture && props.orchestration?.state.model &&
+              <MenuItem id="goPictureLayout" icon="layers">在画面页查看所属布局…</MenuItem>}
             {props.appearance && (
               <MenuItem id="goAppearance" icon="palette">
                 在外观页查看样式…

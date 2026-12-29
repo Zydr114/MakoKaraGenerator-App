@@ -7,7 +7,8 @@ import { isStackChild, nodeDragScopeText, nodeName, selectedLineFrame, type Orch
 import { leadInPreviewTime, leadInSpan, lineDragTransform } from '../model/orchestration-lead-ins';
 import { geometryCommand, roundTo } from '../model/orchestration-properties';
 import { dragReference, hitLine, hitNode, hitTextBlock, lineDragReference, overlayShapes, quadPoints, ratioDelta, toCanvasPoint, type LineRef } from '../model/scene-geometry';
-import { PreviewPanel, previewTimeUs, type ShownFrame } from '../preview/PreviewPanel';
+import { PreviewPanel, previewTimeUs, type PreviewReplacement, type ShownFrame } from '../preview/PreviewPanel';
+import type { ComponentProps } from 'react';
 import { fitPreviewSize } from '../preview/preview-controller';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
@@ -60,11 +61,22 @@ export function SceneCanvas(props: {
   onEditBlock: ((id: string) => void) | undefined;
   /** 工具栏右端的操作（快速布局…）。 */
   tools?: ReactNode;
+  /** 画面页的候选和试调图没有对应几何，只允许拖动明确选中的主目标。 */
+  picture?: {
+    drag: 'line' | 'node' | 'none';
+    replacement: PreviewReplacement | undefined;
+    replay: ComponentProps<typeof PreviewPanel>['replay'];
+    warning: string | undefined;
+    onLayout: (() => void) | undefined;
+  };
 }) {
-  const { session, audio, view } = props;
+  const { session, audio, view, picture } = props;
   const state = useObservable(session.state$);
   const available = session.supports(SCENE_MEASUREMENT);
-  const [mode, setMode] = useState<CanvasMode>('time');
+  const [requestedMode, setMode] = useState<CanvasMode>('time');
+  const replacing = !!picture?.replacement;
+  const mode = replacing ? 'time' : requestedMode;
+  useEffect(() => { if (replacing) setMode('time'); }, [replacing]);
   const [showFrames, setShowFrames] = useState(true);
   const canvasWidth = state.settings?.canvasWidth;
   const canvasHeight = state.settings?.canvasHeight;
@@ -133,8 +145,9 @@ export function SceneCanvas(props: {
         model={view.model}
         lyrics={state}
         locked={state.pendingCommands > 0}
-        selectedId={view.selectedId}
-        line={mode === 'time' ? props.line : undefined}
+        selectedOnly={!!picture}
+        selectedId={!picture || picture.drag === 'node' ? view.selectedId : undefined}
+        line={mode === 'time' && (!picture || picture.drag === 'line') ? props.line : undefined}
         showFrames={showFrames}
         properties={props.properties}
         lineActions={props.lineActions}
@@ -146,8 +159,9 @@ export function SceneCanvas(props: {
   };
 
   // 正常播放、测量和暂停共用一行提示，不挤压画面或移动命中区域。错误另起一行完整显示。
-  const error = available && measured.status === 'error' ? measured.error ?? '测量失败。' : undefined;
-  const hint = !available ? NO_MEASUREMENT
+  const error = available && !replacing && measured.status === 'error' ? measured.error ?? '测量失败。' : undefined;
+  const hint = replacing ? '试调静帧，可在属性栏修改位置。'
+    : !available ? NO_MEASUREMENT
     : mode === 'time' && playing ? '播放中不显示框，暂停后再点选或拖动。'
     : measured.status === 'measuring' ? '正在测量画面……'
     : mode === 'time' && props.properties.block ? `点画布上的文字或框选中节点。${props.properties.block}`
@@ -161,9 +175,12 @@ export function SceneCanvas(props: {
           value={mode}
           options={[
             { value: 'time', label: '时间预览' },
-            { value: 'layout', label: '布局参考', disabled: !available },
+            { value: 'layout', label: '布局参考', disabled: !available || (replacing && !picture?.onLayout) },
           ]}
-          onChange={setMode}
+          onChange={next => {
+            if (next === 'layout') picture?.onLayout?.();
+            setMode(next);
+          }}
         />
         {available && mode === 'time' && !playing && audio && audioState.status === 'ready' &&
           props.leadIn && leadInUs !== undefined && !error && measured.status !== 'measuring'
@@ -176,7 +193,7 @@ export function SceneCanvas(props: {
           label="显示框"
           selected={showFrames && available}
           onSelectedChange={setShowFrames}
-          isDisabled={!available}
+          isDisabled={!available || replacing}
         />
         {leadInUs !== undefined && audio && audioState.status === 'ready' &&
           <Button variant="tonal" size="sm" icon="my_location" isDisabled={playing || state.syncing || view.status !== 'ready'}
@@ -205,7 +222,9 @@ export function SceneCanvas(props: {
       <PreviewPanel
         session={session}
         audio={audio}
-        overlay={available ? overlay : undefined}
+        overlay={available && !replacing ? overlay : undefined}
+        replay={picture?.replay}
+        warning={picture?.warning}
         replacement={
           mode === 'layout'
             ? {
@@ -214,7 +233,7 @@ export function SceneCanvas(props: {
                 placeholder: measured.status === 'error' ? (measured.error ?? '测量失败。') : '正在测量布局……',
                 hint: `画布 ${canvasWidth && canvasHeight ? `${canvasWidth}×${canvasHeight}` : '未知'} · 时间轴和播放不影响画布。`,
               }
-            : undefined
+            : picture?.replacement
         }
       />
       {error && <Note error className="canvas-status">{error}</Note>}
@@ -262,6 +281,7 @@ function CanvasOverlay(props: {
   model: OrchestrationModel;
   lyrics: Pick<EditorState, 'linesByBranch' | 'branches'>;
   locked: boolean;
+  selectedOnly: boolean;
   selectedId: string | undefined;
   line: FocusedLine | undefined;
   showFrames: boolean;
@@ -273,7 +293,7 @@ function CanvasOverlay(props: {
 }) {
   const { measurement, model, selectedId, properties, line } = props;
   const { linesByBranch, branches } = props.lyrics;
-  const canDrag = !props.locked && !properties.block && !properties.busy;
+  const canDrag = (!props.selectedOnly || !!selectedId) && !props.locked && !properties.block && !properties.busy;
   const canDragLine = !props.locked && !!line?.ready && !props.lineActions.block && !props.lineActions.busy;
   const gesture = useRef<Gesture | undefined>(undefined);
   const [pressed, setPressed] = useState(false);
@@ -341,7 +361,7 @@ function CanvasOverlay(props: {
   const dragTarget = (point: GeometryPoint): Gesture['drag'] => {
     const blockId = hitTextBlock(measurement, model, point);
     if (blockId) {
-      if (!canDrag || isStackChild(model, blockId)) return undefined;
+      if (!canDrag || (props.selectedOnly && blockId !== selectedId) || isStackChild(model, blockId)) return undefined;
       const reference = dragReference(measurement, blockId, point);
       return reference ? { kind: 'node', id: blockId, reference } : undefined;
     }
@@ -352,7 +372,7 @@ function CanvasOverlay(props: {
       if (onFocusedLine(point)) return undefined;
     }
     if (!canDrag) return undefined;
-    for (const id of [selectedId, hitNode(measurement, model, point)]) {
+    for (const id of props.selectedOnly ? [selectedId] : [selectedId, hitNode(measurement, model, point)]) {
       if (id && isStackChild(model, id)) continue;
       if (id && model.byId.get(id)?.textBlock && !measurement.elements.find(e => e.id === id)?.visible) continue;
       const reference = id ? dragReference(measurement, id, point) : undefined;
@@ -399,6 +419,7 @@ function CanvasOverlay(props: {
 
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (event.button !== 0 || gesture.current) return;
+    if (props.selectedOnly) event.currentTarget.focus({ preventScroll: true });
     const start = pointOf(event);
     const drag = previewTarget(start);
     setPressed(true);
@@ -465,6 +486,8 @@ function CanvasOverlay(props: {
     <>
       <svg
         className="canvas-overlay"
+        tabIndex={props.selectedOnly ? 0 : undefined}
+        aria-label={props.selectedOnly ? '画面对象' : undefined}
         viewBox={`0 0 ${measurement.canvasWidth} ${measurement.canvasHeight}`}
         preserveAspectRatio="none"
         style={{ cursor }}

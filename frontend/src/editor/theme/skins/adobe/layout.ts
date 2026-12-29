@@ -5,6 +5,7 @@ export const adobeLayout = {
   pages: {
     appearance: { dock: 'beforeRight', leftWidth: 280, rightWidth: 370 },
     orchestration: { dock: 'beforeRight', leftWidth: 280, rightWidth: 350 },
+    picture: { dock: 'beforeRight' },
   },
   inspector: {
     groupStyle: 'table',

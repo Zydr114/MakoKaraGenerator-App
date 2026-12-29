@@ -13,6 +13,8 @@ export interface TabOption<T extends string> {
   /** 页签上的数字或标记。 */
   badge?: ReactNode;
   disabled?: boolean;
+  /** 隐藏时仍保留面板内部的选择和草稿。 */
+  keepMounted?: boolean;
 }
 
 export function Tabs<T extends string>(props: {
@@ -22,6 +24,8 @@ export function Tabs<T extends string>(props: {
   onChange: (value: T) => void;
   variant?: 'line' | 'pill';
   className?: string;
+  /** 页签条和滚动面板之间共用的内容。 */
+  header?: ReactNode;
   /** 各页签的内容；不给时只有页签条，内容由调用方自己摆。 */
   children?: (value: T) => ReactNode;
   panelClassName?: string;
@@ -49,9 +53,11 @@ export function Tabs<T extends string>(props: {
           </Tab>
         ))}
       </TabList>
+      {props.header}
       {props.children &&
         props.options.map((option) => (
-          <TabPanel key={option.value} id={option.value} className={cls('tab-panel', props.panelClassName)}>
+          <TabPanel key={option.value} id={option.value} shouldForceMount={!!option.keepMounted}
+            className={cls('tab-panel', props.panelClassName)}>
             {props.children!(option.value)}
           </TabPanel>
         ))}

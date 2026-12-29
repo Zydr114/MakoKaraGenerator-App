@@ -17,11 +17,12 @@ import { QuickDial } from './QuickDial';
 const percent = (n: number) => Number((n * 100).toFixed(8));
 
 /** 与完整检查器共用同一选区、可见范围和写入路径。复杂材质和混合值保留原有的确认流程。 */
-export function QuickStylePanel({ textBlock = false, store, linked, tab = 'basic' }: {
+export function QuickStylePanel({ fillsOnly = false, textBlock = false, store, linked, tab = 'basic' }: {
+  fillsOnly?: boolean;
   textBlock?: boolean;
   store: AppearanceStore;
   linked?: LinkedStylePanel | undefined;
-  tab?: 'basic' | 'material' | 'effect';
+  tab?: 'basic' | 'material' | 'effect' | 'layout';
 }) {
   const { styles, targets } = store.state;
   if (!styles?.selection || !targets[0]) return <Note>正在读取样式…</Note>;
@@ -64,6 +65,7 @@ export function QuickStylePanel({ textBlock = false, store, linked, tab = 'basic
     {field('sung.fill', '已唱色', <FillPicker store={store} styles={styles} path="sung.fill">{paint('已唱色', first.sung.fill, v => commit('sung.fill', v))}</FillPicker>)}
     {field('unsung.fill', '未唱色', <FillPicker store={store} styles={styles} path="unsung.fill">{paint('未唱色', first.unsung.fill, v => commit('unsung.fill', v))}</FillPicker>)}
   </>;
+  if (fillsOnly) return <div className="picture-fills">{fills}</div>;
   const weight = field('typography.fontWeight', '字重', <QuickDial label="字重" value={type.fontWeight} min={100} max={900}
     integer travel={[100, 900]} disabled={disabled} onCommit={v => commit('typography.fontWeight', v)} />);
   const ratio = (path: StylePropertyPath, label: string, value: number, max = 100) =>
@@ -163,7 +165,7 @@ export function QuickStylePanel({ textBlock = false, store, linked, tab = 'basic
       onChange={linked.select} />
     <div className="quick-style" key={(styles.dataKey ?? styles.key) + '/' + linked.active.id}>
       {tab === 'basic' ? controls(linked.active.id)
-        : <Note>正在编辑{tab === 'material' ? '材质' : '效果'}参数。选择上方任一分组可返回基础样式。</Note>}
+        : <Note>正在编辑{tab === 'layout' ? '布局' : tab === 'material' ? '材质' : '效果'}参数。选择上方任一分组可返回基础样式。</Note>}
     </div>
   </div>;
   return <div className="quick-style" key={styles.dataKey ?? styles.key}>

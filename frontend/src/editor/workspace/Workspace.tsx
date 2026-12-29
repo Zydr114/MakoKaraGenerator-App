@@ -1,3 +1,4 @@
+import type { PictureEntry } from '../picture/picture-selection';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LyricBeatTarget, ProjectEditCommand, Revision } from '../../protocol';
 import type { AppearanceStore } from '../appearance/appearance-store';
@@ -127,6 +128,7 @@ export function Workspace(props: {
   appearance: AppearanceStore | null;
   orchestration: OrchestrationStore | null;
   splitGuard?: React.RefObject<LineSplit['requestSwitch'] | null>;
+  onOpenPicture?: ((entry: PictureEntry) => void) | undefined;
   onOpen: (page: 'appearance' | 'orchestration') => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -1282,6 +1284,7 @@ export function Workspace(props: {
             appearance={props.appearance}
             orchestration={props.orchestration}
             onOpenPage={props.onOpen}
+            onOpenPicture={props.onOpenPicture}
             onClearBranchTiming={handleClearBranchTimingClick}
           />
         ),
@@ -1323,6 +1326,7 @@ export function Workspace(props: {
             appearance={props.appearance}
             orchestration={props.orchestration}
             onOpenPage={props.onOpen}
+            onOpenPicture={props.onOpenPicture}
           />
 
           {mode === 'edit' && session.supports('project-sessions.performers.read') &&

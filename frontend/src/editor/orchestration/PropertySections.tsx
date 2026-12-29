@@ -83,49 +83,71 @@ function PlacementFields(props: { placement: OrchestrationPlacement; stacked?: b
 }
 
 /** 位置与变换、参考框（W4 设计 §13.2）：每次提交一条 setNodeGeometry，带完整的位置和参考框。 */
-export function GeometrySection(props: { model: OrchestrationModel; node: OrchestrationNode; actions: PropertyActions }) {
+interface GeometryProps {
+  model: OrchestrationModel;
+  node: OrchestrationNode;
+  actions: PropertyActions;
+}
+
+export function GeometrySection(props: GeometryProps) {
+  return (
+    <>
+      <PlacementSection {...props} />
+      <ReferenceSection {...props} />
+    </>
+  );
+}
+
+export function PlacementSection(props: GeometryProps) {
   const { node, actions } = props;
   const commit = commitWith(actions);
   const disabled = !!actions.block || actions.busy;
   const name = nodeName(props.model, node);
   const stacked = isStackChild(props.model, node.id);
   return (
-    <>
-      <Group title="位置与变换">
-        <PlacementFields
-          placement={node.placement}
-          stacked={stacked}
+    <Group title="位置与变换">
+      <PlacementFields
+        placement={node.placement}
+        stacked={stacked}
+        disabled={disabled}
+        className="node-placement"
+        onCommit={(placement) => commit(geometryCommand(node, { placement }), `已调整“${name}”的位置`)}
+      />
+      <Note>{stacked
+        ? '父级按顺序自动排列。可在结构树中上移、下移，或调整下方参考框的尺寸。'
+        : 'X、Y 是锚点在父级参考框里的位置，可以超出 0～100%（在父级参考框外）。'}</Note>
+    </Group>
+  );
+}
+
+export function ReferenceSection(props: GeometryProps) {
+  const { node, actions } = props;
+  const commit = commitWith(actions);
+  const disabled = !!actions.block || actions.busy;
+  const name = nodeName(props.model, node);
+  return (
+    <Group title="参考框">
+      <div className="g2 node-reference">
+        <NumberField
+          label="宽"
+          labelPlacement="inside"
+          suffix="%"
+          value={toPercent(node.referenceRect.widthRatio)}
+          greaterThan={0}
           disabled={disabled}
-          className="node-placement"
-          onCommit={(placement) => commit(geometryCommand(node, { placement }), `已调整“${name}”的位置`)}
+          onCommit={(v) => commit(geometryCommand(node, { referenceRect: { widthRatio: ratio(v) } }), `已调整“${name}”的参考框`)}
         />
-        <Note>{stacked
-          ? '父级按顺序自动排列。可在结构树中上移、下移，或调整下方参考框的尺寸。'
-          : 'X、Y 是锚点在父级参考框里的位置，可以超出 0～100%（在父级参考框外）。'}</Note>
-      </Group>
-      <Group title="参考框">
-        <div className="g2 node-reference">
-          <NumberField
-            label="宽"
-            labelPlacement="inside"
-            suffix="%"
-            value={toPercent(node.referenceRect.widthRatio)}
-            greaterThan={0}
-            disabled={disabled}
-            onCommit={(v) => commit(geometryCommand(node, { referenceRect: { widthRatio: ratio(v) } }), `已调整“${name}”的参考框`)}
-          />
-          <NumberField
-            label="高"
-            labelPlacement="inside"
-            suffix="%"
-            value={toPercent(node.referenceRect.heightRatio)}
-            greaterThan={0}
-            disabled={disabled}
-            onCommit={(v) => commit(geometryCommand(node, { referenceRect: { heightRatio: ratio(v) } }), `已调整“${name}”的参考框`)}
-          />
-        </div>
-      </Group>
-    </>
+        <NumberField
+          label="高"
+          labelPlacement="inside"
+          suffix="%"
+          value={toPercent(node.referenceRect.heightRatio)}
+          greaterThan={0}
+          disabled={disabled}
+          onCommit={(v) => commit(geometryCommand(node, { referenceRect: { heightRatio: ratio(v) } }), `已调整“${name}”的参考框`)}
+        />
+      </div>
+    </Group>
   );
 }
 

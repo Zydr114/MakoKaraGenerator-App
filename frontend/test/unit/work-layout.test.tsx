@@ -2,10 +2,15 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ObservableValue } from '../../src/client';
+import { PreviewPanel, SharedPreviewProvider } from '../../src/editor/preview/PreviewPanel';
+import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
+import { revision } from '../../src/protocol';
 import { SkinContext } from '../../src/editor/theme/SkinProvider';
-import { skinLayout, type SkinId } from '../../src/editor/theme/skin';
+import { SKIN_IDS, skinLayout, type SkinId } from '../../src/editor/theme/skin';
 import { workspaceLayout, type SkinLayout } from '../../src/editor/theme/layout';
 import { WorkLayout, type WorkLayoutProps } from '../../src/editor/workspace/WorkLayout';
+import { StatusBar } from '../../src/editor/workspace/StatusBar';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -34,12 +39,17 @@ const width = async (value: number) => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value });
   await act(async () => { window.dispatchEvent(new Event('resize')); });
 };
+const height = async (value: number) => {
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value });
+  await act(async () => { window.dispatchEvent(new Event('resize')); });
+};
 
 beforeEach(async () => {
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
   await width(1440);
+  await height(900);
 });
 
 afterEach(async () => {
@@ -128,6 +138,110 @@ describe('工作区只消费布局声明', () => {
   });
 });
 
+describe('画面页', () => {
+  const picture = { page: 'picture', className: 'picture' } as const;
+
+  it('五种皮肤初始为 280 / 360 全高右栏，中等宽度只收左栏，极窄时恢复双侧覆盖', async () => {
+    for (const id of SKIN_IDS) {
+      await render(id, undefined, picture);
+      expect(get('.picture .full-height-right .right.docked')).toBeTruthy();
+      expect(css('--left')).toBe('280px');
+      expect(css('--right')).toBe('360px');
+      await width(1024);
+      expect(css('--left')).toBe('40px');
+      expect(get('.full-height-right .right.docked')).toBeTruthy();
+      await width(959);
+      expect(get('.work-banner')).toBeTruthy();
+      expect(get('.work-rail.right')).toBeTruthy();
+      expect(get('.full-height-right')).toBeNull();
+      await width(1280);
+    }
+  });
+
+  it('宽屏切到浮窗或取消固定后恢复通栏时间轴，缩窗不修改偏好', async () => {
+    await render('macos', undefined, picture);
+    await act(async () => get('[aria-label="浮动检查器"]').click());
+    expect(get('.right.floating')).toBeTruthy();
+    expect(get('.full-height-right')).toBeNull();
+    await width(1100);
+    expect(get('.full-height-right .right.docked')).toBeTruthy();
+    await width(1440);
+    expect(get('.right.floating')).toBeTruthy();
+    await render('fluent', undefined, picture);
+    await act(async () => get('[aria-label="取消固定检查器"]').click());
+    expect(get('.right.overlay')).toBeTruthy();
+    expect(get('.full-height-right')).toBeNull();
+    await width(1100);
+    expect(get('.full-height-right .right.docked')).toBeTruthy();
+    await width(1440);
+    expect(get('.right.overlay')).toBeTruthy();
+  });
+
+  it('联动区按剩余高度收放，不与全高右栏叠用，右栏内容保持挂载', async () => {
+    await render('synth', undefined, picture);
+    const input = get('.right input');
+    const right = { ...props.right!, quickPanel: '快捷区' };
+    const show = () => render('synth', undefined, { ...picture, right });
+    Object.defineProperty(get('.work-side.left'), 'clientHeight', { configurable: true, value: 520 });
+    await show();
+    expect(get('.with-quick-panel .quick-strip')).toBeTruthy();
+    expect(get('.full-height-right')).toBeNull();
+    await height(800);
+    expect(get('.with-quick-panel')).toBeNull();
+    expect(get('.full-height-right .right input')).toBe(input);
+    Object.defineProperty(get('.work-side.left'), 'clientHeight', { value: 420 });
+    await height(900);
+    expect(get('.with-quick-panel')).toBeNull();
+    expect(get('.full-height-right .right input')).toBe(input);
+  });
+
+  it('短窗限制时间轴高度，调整其他分隔条不回写临时上限，恢复时只清除本页偏好', async () => {
+    const key = 'mako.layout.md3.picture';
+    const old = '{"left":320,"timeline":420}';
+    localStorage.setItem('mako.layout.md3.appearance', old);
+    localStorage.setItem(key, '{"timeline":400}');
+    const current = () => get('.splitter.row').getAttribute('aria-valuenow');
+    await height(640);
+    await render('md3', undefined, picture);
+    expect(current()).toBe('196');
+    await act(async () => { get('.splitter.col.left').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 288, right: 360, timeline: 400 });
+    await height(900);
+    expect(current()).toBe('400');
+    await height(720);
+    await act(async () => { get('.splitter.row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(current()).toBe('196');
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 288, right: 360 });
+    await render('md3');
+    expect(current()).toBe('420');
+    expect(localStorage.getItem('mako.layout.md3.appearance')).toBe(old);
+  });
+
+  it('共享预览仅在短窗将常规提示移到状态栏，保留原有画布和警告', async () => {
+    const state = { summary: { projectRevision: revision('1') } } as EditorState;
+    const session = { state$: new ObservableValue(state), supports: () => false } as unknown as EditorSession;
+    const show = async (warning?: string) => act(async () => root.render(
+      <SharedPreviewProvider active>
+        <WorkLayout {...props} {...picture} status={<StatusBar state={state} />}
+          center={<PreviewPanel session={session} audio={null} warning={warning} />} />
+      </SharedPreviewProvider>,
+    ));
+    await show();
+    const frame = get('.preview-frame');
+    expect(get('.preview-panel .hint').textContent).toContain('静态预览');
+    await height(800);
+    expect(get('.status-preview').textContent).toContain('静态预览');
+    expect(get('.preview-panel .hint')).toBeNull();
+    await show('警告保留在预览旁');
+    expect(get('.preview-panel .notice-warning').textContent).toContain('警告保留在预览旁');
+    await show();
+    await height(801);
+    expect(get('.status-preview')).toBeNull();
+    expect(get('.preview-panel .hint').textContent).toContain('静态预览');
+    expect(get('.preview-frame')).toBe(frame);
+  });
+});
+
 describe('可浮动检查器', () => {
   const floats: SkinLayout = { pages: { appearance: { floatingInspector: 'floating' } } };
   const press = async (selector: string) => act(async () => get(selector).click());
@@ -135,7 +249,7 @@ describe('可浮动检查器', () => {
     get(selector).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   });
 
-  it('macOS 只在外观和编排启用，两个页面独立记住停靠状态', async () => {
+  it('macOS 在外观和编排默认浮动，两个页面独立记住停靠状态', async () => {
     await render('macos');
     expect(get('.right.floating')).toBeTruthy();
     await press('[aria-label="停靠检查器"]');

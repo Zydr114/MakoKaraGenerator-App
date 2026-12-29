@@ -12,8 +12,10 @@ export const SIDE_LIMITS: Record<Side, { min: number; max: number; initial: numb
   right: { min: 300, max: 440, initial: 340 },
 };
 
-/** 个别页面的默认宽度另取：样式库的右栏要放下编辑页签。 */
-const PAGE_INITIAL: Partial<Record<LayoutPage, Partial<Record<Side, number>>>> = { library: { right: 400 } };
+const PAGE_INITIAL: Partial<Record<LayoutPage, Partial<Record<Side, number>>>> = {
+  library: { right: 400 },
+  picture: { left: 280, right: 360 },
+};
 
 export function initialSide(page: LayoutPage, side: Side, layout: WorkspaceLayout = {}): number {
   const width = side === 'left' ? layout.leftWidth : layout.rightWidth;
@@ -113,7 +115,8 @@ export function parseLayout(text: string | null, page: LayoutPage = 'lyrics', la
 
 /**
  * 窗口宽度断点（界面改版 §2.6、§7.1）：
- * ≥ 1440 两栏常驻。编排和外观在宽屏 150% 缩放下也要让出成片区域，1280 起并排。
+ * ≥ 1440 两栏常驻。编排、外观、画面在宽屏 150% 缩放下也要让出成片区域，1280 起并排。
+ * 画面页 960～1279 只收起左栏，低于 960 两侧互斥覆盖。
  * 其他工作区 1200～1439 右栏为覆盖面板。< 1200 左右栏都是覆盖面板，同一时间只开一个。
  * 联动布局在并排断点以下仅左栏覆盖，右栏始终可见。< 960 另外提示换更宽的窗口。
  */
@@ -122,8 +125,9 @@ export type WidthMode = 'docked' | 'leftOverlay' | 'rightOverlay' | 'bothOverlay
 export const NARROW_WIDTH = 960;
 
 export function widthMode(width: number, page?: LayoutPage, keepRight = false): WidthMode {
-  const preview = page === 'appearance' || page === 'orchestration';
+  const preview = page === 'appearance' || page === 'orchestration' || page === 'picture';
   if (width >= (preview ? 1280 : 1440)) return 'docked';
+  if (page === 'picture') return width >= NARROW_WIDTH ? 'leftOverlay' : 'bothOverlay';
   if (keepRight) return 'leftOverlay';
   return width >= 1200 ? 'rightOverlay' : 'bothOverlay';
 }

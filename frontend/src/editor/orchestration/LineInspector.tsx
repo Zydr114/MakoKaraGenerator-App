@@ -29,55 +29,49 @@ export interface LineActions {
 
 const ratio = (percent: number) => percent / 100;
 
-/** 这一句（§14.7）：头部、本句微调、前奏。 */
-export function LineInspector(props: {
-  model: OrchestrationModel;
-  program: OrchestrationProgram | undefined;
+interface LinePositionProps {
   branchId: string;
-  branchName: string;
   line: EditorLine;
-  lines: readonly EditorLine[];
   presentation: LinePresentationState | undefined;
   onRetry: () => void;
-  session: EditorSession;
   actions: LineActions;
+}
+
+/** 这一句（§14.7）：头部、本句微调、前奏。画面页把目标与微调放在详情之外。 */
+export function LineInspector(props: LinePositionProps & {
+  embedded?: boolean;
+  model: OrchestrationModel;
+  program: OrchestrationProgram | undefined;
+  branchName: string;
+  lines: readonly EditorLine[];
+  session: EditorSession;
   /** 来源不支持前奏时是 undefined（不显示前奏一项）。 */
   leadIns: { block: string | undefined; busy: boolean; onAdd: (lineId: string) => void; onSelect: (leadIn: OrchestrationLeadIn) => void } | undefined;
   onSeek: (us: number) => void;
 }) {
-  const { model, program, line, lines, actions, presentation } = props;
+  const { model, program, line, lines, actions } = props;
   const number = lineNumberText(lines, line.id);
-  const response = presentation?.lineId === line.id && presentation.branchId === props.branchId ? presentation.response : undefined;
   const leadIn = props.leadIns && program ? leadInOfLine(program, line.id) : undefined;
   const leadInBlock = props.leadIns?.block ?? (isTimed(line) ? undefined : '这一句没有时间。');
   return (
     <div className="insp line-inspector">
-      <InspectorHead crumbs={[props.branchName]} title={number} kind="句子" id={line.id} />
+      {!props.embedded && <InspectorHead crumbs={[props.branchName]} title={number} kind="句子" id={line.id} />}
       <Group
         title="句子"
-        extra={
+        extra={!props.embedded && (
           <Button variant="text" size="sm" icon="play_arrow" isDisabled={!isTimed(line)} onPress={() => isTimed(line) && props.onSeek((line.startUs + line.endUs) / 2)}>
             跳到这一句
           </Button>
-        }
+        )}
       >
-        <p className="line-text">{line.text || '（空行）'}</p>
+        {!props.embedded && <p className="line-text">{line.text || '（空行）'}</p>}
         <dl className="dl info-list">
           <Row label="时间" value={isTimed(line) ? `${formatTime(line.startUs)}～${formatTime(line.endUs)}` : '没有时间'} />
           {program && <Row label="显示在" value={lineContainerText(model, program, line.id)} />}
         </dl>
         {actions.block && <Note className="property-block">{actions.block}</Note>}
       </Group>
-      {presentation?.status === 'error' ? (
-        <Note error className="line-presentation-error">
-          {presentation.error} {response && '下方为上次读取的值。'}
-          <Button size="sm" variant="text" onPress={props.onRetry}>重新读取</Button>
-        </Note>
-      ) : !response && <Note className="insp-loading">正在读取……</Note>}
-      {response && (
-        <TransformSection key={`transform-${line.id}`} branchId={props.branchId} lineId={line.id}
-          transform={response.localTransform} actions={actions} refreshing={presentation?.status === 'loading'} />
-      )}
+      {!props.embedded && <LinePosition {...props} />}
       <RubyStyleSection session={props.session} branchId={props.branchId} lineId={line.id} />
       {props.leadIns && (
         <Group title="前奏">
@@ -108,8 +102,28 @@ export function LineInspector(props: {
   );
 }
 
+export function LinePosition(props: LinePositionProps) {
+  const { line, presentation, actions } = props;
+  const response = presentation?.lineId === line.id && presentation.branchId === props.branchId ? presentation.response : undefined;
+  return (
+    <>
+      {presentation?.status === 'error' ? (
+        <Note error className="line-presentation-error">
+          {presentation.error} {response && '下方为上次读取的值。'}
+          <Button size="sm" variant="text" onPress={props.onRetry}>重新读取</Button>
+        </Note>
+      ) : !response && <Note className="insp-loading">正在读取……</Note>}
+      {response && (
+        <TransformSection key={`transform-${line.id}`} branchId={props.branchId} lineId={line.id}
+          transform={response.localTransform} actions={actions} refreshing={presentation?.status === 'loading'} />
+      )}
+    </>
+  );
+}
+
 /** 选了几句（§14.7 第 4 种情况）：提供范围布局与片段操作。 */
 export function LinesSummary(props: {
+  embedded?: boolean;
   branchName: string;
   range: LineRange;
   actions: LineActions;
@@ -120,7 +134,7 @@ export function LinesSummary(props: {
   const clipBlock = props.clip.block;
   return (
     <div className="insp line-inspector">
-      <InspectorHead crumbs={[props.branchName]} title="已选句子" kind="句子" />
+      {!props.embedded && <InspectorHead crumbs={[props.branchName]} title="已选句子" kind="句子" />}
       <Group title="句子">
         <p className="line-text lines-summary">
           已选{lineRangeText(range)}{range.contiguous && `，共 ${range.count} 句`}

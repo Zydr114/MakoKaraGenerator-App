@@ -607,6 +607,7 @@
   flex: 1;
   min-height: 0;
 }
+.tabs > .tab-panel[data-inert] { display: none; }
 
 /* ———— 标签、进度 ———— */
 .tag {

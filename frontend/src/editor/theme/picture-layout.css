@@ -1,0 +1,29 @@
+/* 画面页分配区独占左栏，长列表连同上方控件一同滚动。 */
+.picture-assignment.orch-left .sect.assign {
+  flex: 1 1 auto;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+}
+.picture-assignment .assign-range,
+.picture-assignment .sect > header {
+  flex-wrap: wrap;
+}
+.picture-assignment .sect > header {
+  height: auto;
+  min-height: 44px;
+  padding-block: 4px;
+}
+.picture-template-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--primary);
+}
+.picture-template-mark .ic {
+  width: 14px;
+  height: 14px;
+}
+.picture-template-mark[data-disabled] {
+  color: var(--on-surface-variant);
+  opacity: var(--disabled-opacity);
+}

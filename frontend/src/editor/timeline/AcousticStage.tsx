@@ -77,6 +77,12 @@ type ActiveEdgeTarget =
       endUs: number;
     };
 
+// 旧页面把 Shift 也视为加选，画面页用 extend 单独处理连续选择。按下时冻结修饰键。
+export interface TimelineModifiers {
+  additive: boolean;
+  extend?: boolean;
+}
+
 interface ActiveDrag {
   validateTimeDrag?: (() => boolean) | undefined;
   pointerId: number;
@@ -87,6 +93,7 @@ interface ActiveDrag {
   shiftLineEndUs?: number | undefined;
   clickHit?: OverlayHit | undefined;
   additive: boolean;
+  extend?: boolean;
   startClientX: number;
   originStartUs: number;
   originUs: number;
@@ -130,14 +137,14 @@ export const AcousticStage = memo(function AcousticStage(props: {
   onWidthChange: (widthPx: number) => void;
   onSeek: (us: number) => void;
   onReattachPlayhead: () => void;
-  onSelect: (selection: Selection, options: { additive: boolean }) => void;
+  onSelect: (selection: Selection, options: TimelineModifiers) => void;
   validateTimeDrag?: (() => boolean) | undefined;
   onCommitTokens?: ((edits: StageTokenTimeEdit[]) => void) | undefined;
   onCommitLine?: ((lineId: string, startUs: number, endUs: number) => void) | undefined;
   onShiftLine?: ((lineId: string, deltaUs: number) => void) | undefined;
   onCommitRuby?: ((edits: StageRubyTimeEdit[]) => void) | undefined;
   onSelectLines?: ((lineIds: string[], options: { additive: boolean }) => void) | undefined;
-  onSelectBand?: ((trackId: string, bandId: string) => void) | undefined;
+  onSelectBand?: ((trackId: string, bandId: string, options: TimelineModifiers) => void) | undefined;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const baseCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -457,19 +464,20 @@ export const AcousticStage = memo(function AcousticStage(props: {
         if (ids.length > 0) p.onSelectLines?.(ids, { additive: drag.additive });
       } else if (!drag.moved && drag.clickHit) {
         // 单击（未拖出位移）：执行选择或点击片段
+        const modifiers = { additive: drag.additive, ...(drag.extend && { extend: true }) };
         const hit = drag.clickHit;
         if (hit.kind === 'lineBody') {
-          p.onSelect({ lineId: hit.line.lineId }, { additive: drag.additive });
+          p.onSelect({ lineId: hit.line.lineId }, modifiers);
         } else if (hit.kind === 'tokenBody') {
-          p.onSelect({ lineId: hit.token.lineId, tokenId: hit.token.tokenId }, { additive: drag.additive });
+          p.onSelect({ lineId: hit.token.lineId, tokenId: hit.token.tokenId }, modifiers);
         } else if (hit.kind === 'rubyBody') {
           p.onSelect(
             { lineId: hit.ruby.lineId, tokenId: hit.ruby.tokenId, segmentId: hit.ruby.segmentId },
-            { additive: drag.additive },
+            modifiers,
           );
         } else if (hit.kind === 'clipTrack' && hit.bandId) {
           const track = p.tracks?.[hit.trackIndex];
-          if (track) p.onSelectBand?.(track.id, hit.bandId);
+          if (track) p.onSelectBand?.(track.id, hit.bandId, modifiers);
         } else if (hit.kind === 'acousticEmpty' && drag.mode === 'box') {
           p.onSeek(Math.max(0, usAt(p.viewport, drag.pointerX)));
         }
@@ -729,7 +737,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
         shiftLineStartUs: hit.line.startUs,
         shiftLineEndUs: hit.line.endUs,
         clickHit: hit,
-        additive,
+        additive, extend: e.shiftKey,
         startClientX: e.clientX,
         originStartUs: p.viewport.startUs,
         originUs: pointerUs,
@@ -751,7 +759,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
         mode: 'scrub',
         targets: [],
         clickHit: hit,
-        additive,
+        additive, extend: e.shiftKey,
         startClientX: e.clientX,
         originStartUs: p.viewport.startUs,
         originUs: pointerUs,

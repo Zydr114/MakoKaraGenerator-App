@@ -84,7 +84,7 @@ it('应用设置区分打轴撤回与编辑清除，其他页面仍使用固定�
   await act(async () => { root.render(<AppSettings open initialTab="shortcuts" onClose={vi.fn()} onAbout={vi.fn()} />); });
   const rows = [...document.querySelectorAll('.shortcuts tr')].map(row => row.textContent);
   expect(rows).toContain('P播放／暂停歌词');
-  expect(rows).toContain('空格播放／暂停编排、外观');
+  expect(rows).toContain('空格播放／暂停画面、编排、外观');
   expect(rows).toContain('V撤回一拍歌词打轴');
   expect(rows).toContain('D/F按一下打一拍歌词打轴 · 已关闭长按收尾');
   expect(rows).toContain('Backspace/Delete清除选中时间歌词编辑');

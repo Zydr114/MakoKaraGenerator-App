@@ -1,18 +1,18 @@
 {
   "contractVersion": "1.82.0",
   "httpProtocolVersion": "1",
-  "productVersion": "0.126.0",
-  "sourceBaselineCommit": "fde3647069eed0cbcfe2c488d8c98a6ee3f36fff",
+  "productVersion": "0.127.0",
+  "sourceBaselineCommit": "494dc8ee1b740129250f7b0ff64ae51bce52a9b4",
   "frozenOn": "2026-12-29",
   "status": "frozen",
   "behaviorSource": "docs/architecture/backend-api.md",
-  "scope": "Implemented public HTTP API. Product 0.126.0 / Contract 1.82.0. Includes 108 project commands, schema v42 song fields, template-backed timed text blocks with sparse inline styles and stack groups, automatic paragraph settings, slot retention until replacement, smart alignment for KaraokeDouble, shutter settings and per-export overrides, performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, recent projects, and runtime-project-input-v1 media/package closures.",
+  "scope": "Implemented public HTTP API. Product 0.127.0 / Contract 1.82.0. Includes 108 project commands, schema v42 song fields, template-backed timed text blocks with sparse inline styles and stack groups, automatic paragraph settings, slot retention until replacement, smart alignment for KaraokeDouble, shutter settings and per-export overrides, performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, recent projects, and runtime-project-input-v1 media/package closures.",
   "artifacts": {
-    "web/api-contract.md": "950f6de23561e73d174aef08c388cd5350c2e9539c830913d2bff5917c0baa9f",
-    "web/api-index.md": "e5a631d2ec200fd80a7e059cebac1e0fff600653c734b593aac1fa7251a0830d",
-    "web/examples.json": "cd3489d056a99754564c66508bc949e87b73e6734a68482abfbf26ee3567b9f8",
-    "web/frontend-workflows.md": "3976b8b6906f9807668ed1094184697327ff6560689c7248a725d6261d41a40c",
-    "web/openapi.json": "0e472a75ad2d3aef06687b2549338cd565b5c8660f2b2c104689cfc52d0f18b8"
+    "web/api-contract.md": "acb0c3b0e86584cd9778415a342cf18f933f79cc33a3c4f7cb000ae5131464ef",
+    "web/api-index.md": "3bf543210c7bce093a410f2110ad34bfd0855c9329a2153b953108306c78233c",
+    "web/examples.json": "f4fee9d1d757f92895f19ebbab323664a50d3b845d5a72e387eca651905b8ba5",
+    "web/frontend-workflows.md": "287372939cb519fcbcaf68a85164276adc216d20409ef27dd0ce3bfa9e9418d8",
+    "web/openapi.json": "89568cfc96c14606e4e84f22d28144662cc3c3a4d2b2201a95a599069840879b"
   },
   "guards": "Freeze checks public HTTP route mappings against the operation inventory, checks orchestration and performer/expression capabilities, and generates OpenAPI from reflected CLR Contracts metadata. SHA-256 fingerprints cover only the five frozen contract artifacts under backend/web/. Backend implementation behavior is covered by its regression tests."
 }

@@ -2,7 +2,7 @@
 
 ## 工程色板
 
-合同 **1.82.0** 新增只读 `GET /api/v1/project-sessions/{id}/colors?expectedRevision=R`。一次读取跨目标静态 RGBA 与首个来源，能力名为 `project-sessions.colors.read`。工程 Schema 仍为 **42**。详见[色板读取规则](../docs/architecture/backend-api.md#工程静态色板1820)。
+合同 **1.82.0**（产品 **0.127.0**，HTTP 协议 **1**）新增只读 `GET /api/v1/project-sessions/{id}/colors?expectedRevision=R`。一次读取跨目标静态 RGBA 与首个来源，能力名为 `project-sessions.colors.read`。工程 Schema 仍为 **42**。详见[色板读取规则](../docs/architecture/backend-api.md#工程静态色板1820)。
 
 ## 文本块模板和行内外观
 

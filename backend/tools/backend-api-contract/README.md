@@ -1,6 +1,6 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.82.0／产品 0.126.0／HTTP 协议 1**（2026-12-29）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.82.0／产品 0.127.0／HTTP 协议 1**（2026-12-29）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
 
 - 工程 Schema v42 统一文本块节点和手动外观。新建文本块支持原子绑定内置模板，编排读取预设样式、节点继承基线以及稀疏的行内覆写。`text_block_schema.py` 审阅字段、时间、静态外观及两条写入命令。`editing_completion_fixtures.py` 包含正反例。
 - 工程 Schema v40 为显示程序增加自动分段设置。`orchestration.setParagraphs` 接受 `branchId` 和显式可空的 `paragraphs`，读模型始终返回该字段。完整设置包含正 `gapThresholdUs` 和非负 `leadUs` 两个 Int64 微秒字符串。`orchestration.setSlotAnimation` 的新选项 `UntilSlotReplacement` 使已唱完的歌词保留到同槽替换或段落结束。正反例见 `editing_completion_fixtures.py`。

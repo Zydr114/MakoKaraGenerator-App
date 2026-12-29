@@ -20,7 +20,7 @@
     <img src="https://img.shields.io/badge/MKFX_DevKit-CLI_%26_AI_Skill-0A7EA4?style=flat-square" alt="MKFX 开发者工具链" />
   </a>
   <a href="https://github.com/Zydr114/MakoKaraGenerator-App/releases">
-    <img src="https://img.shields.io/badge/Version-v0.126.0-1F6FEB?style=flat-square" alt="当前版本 v0.126.0" />
+    <img src="https://img.shields.io/badge/Version-v0.127.0-1F6FEB?style=flat-square" alt="当前版本 v0.127.0" />
   </a>
   <img src="https://img.shields.io/badge/Platform-Windows_x64_%7C_Linux_x64_%7C_Web-2DA44E?style=flat-square" alt="支持平台" />
   <a href="LICENSE">
@@ -53,8 +53,8 @@
   <img src="docs/images/workspace-appearance.png" alt="MakoKara Generator 主工作区与实时预览" width="100%" />
 </p>
 <p align="center">
-  <sub>主工作区（截图采集自 v0.123.0）：硬件加速实时预览、Ruby 注音排版、五层模板指派与覆盖式声学时间轴</sub><br />
-  <sub>当前版本基线：<code>v0.126.0</code> · SDK <code>2.10.0</code> · 工程 Schema <code>v42</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.82.0</code></sub>
+  <sub>v0.127.0 · 在「外观」页预览《雪为何色》示例的日语注音、逐字渐变与辉光</sub><br />
+  <sub>版本基线 · <code>v0.127.0</code> · SDK <code>2.10.0</code> · 工程 Schema <code>v42</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.82.0</code></sub>
 </p>
 
 ---
@@ -69,6 +69,25 @@
 | **[GitHub Releases](https://github.com/Zydr114/MakoKaraGenerator-App/releases)** | 开箱即用的 Windows x64 自包含便携包、Linux x64 AppImage 与每日 `main` 滚动 Nightly 预发布版（亦支持按下方说明从源码构建桌面端 / 浏览器端） | 桌面端用户与开发者 |
 
 ---
+
+## 试用 0.127.0
+
+在首页点击「打开工程」右侧的下拉箭头，选择「示例工程…」，再点击「打开副本」。三套示例共用《雪为何色》（Kotoha 演唱）的五行日语歌词与逐字注音。播放时只有画面，音轨全程静音。每次打开都会生成独立副本，桌面版可将修改另存为自己的工程。
+
+| 示例 | 可以试试 |
+| --- | --- |
+| 经典双行 | 观察前奏倒计时和双行交替，在编排页调整歌词位置。 |
+| 动感歌词 | 在外观页修改渐变与辉光，拖动时间轴查看逐字扫色。 |
+| 字幕包装 | 修改歌曲信息，观察引用同一字段的片头、角标和片尾。了解[独立文字和堆叠布局](docs/song-info-and-stack.md)。 |
+
+在预览区打开「画面辅助线」，可单独切换中心线、5% 和 10% 安全区。辅助线只在本机预览中显示，导出视频不会带上它们。要在同一页调整位置、模板、材质和效果，可在「应用设置 → 外观 → 实验性功能」中启用「画面」页。
+
+<details>
+<summary>查看「画面」页中的注音、中心线和安全区</summary>
+
+![Fluent UI 风格的画面工作区，选中了主歌词并开启两档安全区和中心线](docs/images/workspace-picture.png)
+
+</details>
 
 ## 核心工作流一览
 
@@ -260,12 +279,14 @@
   - **4 种音轨配方 × 升降调矩阵**：优先使用 **Rubber Band R3** 离线双遍变调（快捷覆盖 `±3` / `±6` / `±12` 半音），自由勾选 **`原唱`**、**`留和声伴奏`**、**`纯伴奏`** 与 **`弱导唱`**（可精细调节和声比例与导唱比例），亦提供 `OnVocal + OffVocal（保留和声）` 等常用预设一键配置。
   - **原唱直接变调**：只导出原唱时无需下载分离模型。原唱和伴奏的共振峰随调性变化，单独处理的导唱与和声分轨保留共振峰。
   - **灵活的输出组织方式**：支持 **`单文件多音轨`**（自由设置默认音轨与音轨排序，一首歌装进一个视频文件方便播放器切轨）以及桌面端独有的 **`多个视频到目录`**（**视频画面仅渲染 1 次**，按音轨配方与调性矩阵极速复用混流批量出片）。
+- **快门运动模糊**默认关闭。可在「工程设置」中调整快门角度与采样数，也可在导出时仅覆盖本次设置。采样越多，渲染耗时通常越长。
 - **多通道并行渲染、硬件编码与双格式视频直出**（详见文档：[视频导出与透明通道指南](https://mako.talium.site/reference/video-export/)）：
   - **MP4（H.264）硬件 / 软件编码**：启动导出前自动并行探测本机可用硬件编码器，支持 **NVIDIA NVENC**、**Linux VAAPI**、**Intel QSV** 与 **AMD AMF**（Windows 便携包随附 FFmpeg 原生启用 NVENC 与 AMF），可在界面按需切换并在不可用时自动回退至 `libx264`。
   - **MOV 透明（ProRes 4444）**：保留完整的 Alpha 半透明通道（含 SIMD 向量化反预乘加速，覆盖描边、阴影、外辉光与半透明粒子细节），可直接拖入 DaVinci Resolve、Premiere Pro、After Effects 等非编软件叠在 MV 画面上；导出透明通道时，依赖背景像素的材质与图效果会自动触发声明式渐变 / 旁路兜底，确保画面干净无黑块。
   - **实时抽帧预览与性能仪表盘**：导出采用多通道并行帧渲染与共享视频解码缓存；导出期间右侧实时展示渲染抽帧、渲染设备 / 实际编码器 / 并行通道数、实时与峰值 FPS 趋势曲线、文件体积预估、预计剩余时间及 CPU / GPU 占用率，并可切换「性能明细表」查看详细指标。
   - **导出前预检与正式验证**：自动校验画布尺寸、帧率、歌词时间完整性、音轨与背景媒体，并支持在正式输出前对开头片段（最多 600 帧）分别执行普通与透明双通道逐帧验证。
-- **Material 3 动态主题、无障碍与启动/打轴性能优化**：内置跟随系统 / 浅色 / 深色外观模式，按 **WCAG 2.2 AA** 校准明暗对比度并统一 `24px` 最小可触控热区；默认从应用标志自动提取配色方案，亦提供精选色板、[自定义取色器](docs/color-picker.md)与柔和 / 鲜明色彩强度切换；非首屏页面、弹窗与汉字读音表按需懒加载，歌词打轴画布与声学时间轴采用增量扫字、离屏缓存与会话批量派发以保持高帧率流畅响应；随包内置 `Roboto Flex`、`Noto Sans SC`、`Noto Sans JP` 与 `Maple Mono`（OFL-1.1）UI 字体，保障 Windows / Linux / 浏览器一致的中文、日文与等宽代码排版。
+- **五种界面风格**可在「应用设置」中切换。MD3 Compact、Fluent UI、Adobe 紧凑、macOS 和 Synth 工业分别保存主题色，支持跟随系统、浅色和深色模式。使用色板、[自定义取色器](docs/color-picker.md)或吸管选色。
+- **可读性与性能**。明暗对比度按 WCAG 2.2 AA 校准，最小触控热区为 `24px`。随包提供 `Roboto Flex`、`Noto Sans SC`、`Noto Sans JP` 与 `Maple Mono`（OFL-1.1）字体。非首屏页面、弹窗和汉字读音表按需加载。打轴画布与声学时间轴使用增量绘制和离屏缓存。
 
 <p align="center">
   <img src="docs/images/workspace-export.png" alt="视频导出工作区：准备检查、硬件编码器选择、音轨与调性摘要、实时抽帧预览与导出性能仪表盘" width="100%" />
@@ -292,7 +313,7 @@
   <img src="docs/images/panel-theme-settings.png" alt="界面外观设置：深浅模式、主题色板与自适应 MD3 弹出式取色器" width="420" />
 </p>
 <p align="center">
-  <sub>界面外观：支持深浅切换、软件标志自动取色、多种 Material 3 色板与自适应 MD3 弹出式取色器</sub>
+  <sub>MD3 Compact 的外观设置与取色器。其他界面风格可分别设置主题色。</sub>
 </p>
 
 ---

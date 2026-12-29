@@ -35,7 +35,7 @@ from template_library_schema import extend_template_library_schemas, query_param
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = "1.82.0"
-BASELINE = "fde3647069eed0cbcfe2c488d8c98a6ee3f36fff"
+BASELINE = "494dc8ee1b740129250f7b0ff64ae51bce52a9b4"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2026-12-29"
 BEHAVIOR = "docs/architecture/backend-api.md"
@@ -1495,7 +1495,7 @@ def refresh_examples(existing_examples):
     modular += gpu_stream_recovery_fixtures() + lyrics_refactor_fixtures()
     base_cases = migrate_shadow_style(base_cases)
     modular = migrate_shadow_style(modular) + shadow_style_fixtures()
-    modular += recent_project_fixtures() + audio_matrix_fixtures() + motion_blur_fixtures()
+    modular += recent_project_fixtures(PRODUCT) + audio_matrix_fixtures() + motion_blur_fixtures()
     modular += smart_alignment_fixtures()
 
     return {**existing_examples, "contractVersion": CONTRACT, "cases": refresh_performer_expressions(base_cases + modular)}

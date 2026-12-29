@@ -171519,9 +171519,9 @@
       "name": "recent-project-list",
       "schema": "RecentProjectsResponse",
       "value": {
-        "requiredProjectSchemaVersion": 36,
-        "requiredLyricsSchemaVersion": 21,
-        "currentApplicationVersion": "0.126.0",
+        "requiredProjectSchemaVersion": 42,
+        "requiredLyricsSchemaVersion": 22,
+        "currentApplicationVersion": "0.127.0",
         "entries": [
           {
             "entryId": "0123456789abcdef",
@@ -171529,14 +171529,14 @@
             "displayPath": "/projects/song.mkgproj",
             "lastOpenedAtUtc": "2026-12-06T04:00:00Z",
             "peek": {
-              "requiredProjectSchemaVersion": 36,
-              "requiredLyricsSchemaVersion": 21,
+              "requiredProjectSchemaVersion": 42,
+              "requiredLyricsSchemaVersion": 22,
               "exists": true,
               "storageKind": "archive",
               "name": "示例歌曲",
-              "projectSchemaVersion": 36,
-              "lyricsSchemaVersion": 21,
-              "applicationVersion": "0.126.0",
+              "projectSchemaVersion": 42,
+              "lyricsSchemaVersion": 22,
+              "applicationVersion": "0.127.0",
               "savedAtUtc": "2026-12-06T04:00:00Z",
               "compatibility": "compatible",
               "message": "工程格式兼容。"
@@ -171551,9 +171551,9 @@
       "name": "recent-project-empty-list",
       "schema": "RecentProjectsResponse",
       "value": {
-        "requiredProjectSchemaVersion": 36,
-        "requiredLyricsSchemaVersion": 21,
-        "currentApplicationVersion": "0.126.0",
+        "requiredProjectSchemaVersion": 42,
+        "requiredLyricsSchemaVersion": 22,
+        "currentApplicationVersion": "0.127.0",
         "entries": [],
         "protocolVersion": "1"
       },
@@ -171563,8 +171563,8 @@
       "name": "recent-project-missing-peek",
       "schema": "ProjectContainerPeekDto",
       "value": {
-        "requiredProjectSchemaVersion": 36,
-        "requiredLyricsSchemaVersion": 21,
+        "requiredProjectSchemaVersion": 42,
+        "requiredLyricsSchemaVersion": 22,
         "exists": false,
         "storageKind": "unknown",
         "compatibility": "invalidFormat",
@@ -171615,14 +171615,14 @@
         "canWrite": false,
         "displayPath": "/projects/song.mkgproj",
         "peek": {
-          "requiredProjectSchemaVersion": 36,
-          "requiredLyricsSchemaVersion": 21,
+          "requiredProjectSchemaVersion": 42,
+          "requiredLyricsSchemaVersion": 22,
           "exists": true,
           "storageKind": "archive",
           "name": "示例歌曲",
-          "projectSchemaVersion": 36,
-          "lyricsSchemaVersion": 21,
-          "applicationVersion": "0.126.0",
+          "projectSchemaVersion": 42,
+          "lyricsSchemaVersion": 22,
+          "applicationVersion": "0.127.0",
           "savedAtUtc": "2026-12-06T04:00:00Z",
           "compatibility": "compatible",
           "message": "工程格式兼容。"
@@ -171647,7 +171647,7 @@
         "protocolVersion": "1",
         "hasPath": true,
         "isReadOnly": true,
-        "schemaVersion": 36,
+        "schemaVersion": 42,
         "storageKind": "archive",
         "displayPath": "/projects/song.mkgproj",
         "performerCount": 0
@@ -171670,7 +171670,7 @@
         "protocolVersion": "1",
         "hasPath": true,
         "isReadOnly": true,
-        "schemaVersion": 36,
+        "schemaVersion": 42,
         "storageKind": "unknown",
         "displayPath": "/projects/song.mkgproj",
         "performerCount": 0
@@ -172509,7 +172509,7 @@
         "protocolVersion": "1",
         "hasPath": true,
         "isReadOnly": true,
-        "schemaVersion": 36,
+        "schemaVersion": 42,
         "storageKind": "archive",
         "displayPath": "/projects/song.mkgproj",
         "performerCount": 1

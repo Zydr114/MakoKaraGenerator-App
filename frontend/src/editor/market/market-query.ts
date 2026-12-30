@@ -1,3 +1,4 @@
+import { compareStrings } from '../../i18n';
 import type { ScriptConfigurationSummary } from '../../protocol';
 import type { MarketCatalogV1, MarketPackageSummary, MarketTaxonomy } from './market-types';
 
@@ -436,7 +437,7 @@ export function runMarketQuery<T extends QueryablePackage>(
 
   filtered.sort((a, b) => {
     if (sort === 'name') {
-      return a.item.pkg.name.localeCompare(b.item.pkg.name, 'zh-Hans-CN');
+      return compareStrings(a.item.pkg.name, b.item.pkg.name);
     }
     if (sort === 'auto' && query) {
       if (b.score !== a.score) return b.score - a.score;

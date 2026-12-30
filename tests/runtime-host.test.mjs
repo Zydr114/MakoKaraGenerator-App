@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
+const privateFs = require('../desktop/runtime/private-fs.cjs');
 const backendHost = require('../desktop/runtime/backend-host.cjs');
 const { startStaticWebServer } = require('../desktop/runtime/web-server.cjs');
 const { prepareStandaloneSession, configureDesktopPaths } = require('../desktop/runtime/standalone-paths.cjs');
@@ -261,6 +262,7 @@ test('standalone Electron and backend share the private portable root without us
   for (const dir of Object.values(electron)) assert.ok(existsSync(dir));
 
   makeFixtureDeployment(tmp);
+  const batches = t.mock.method(privateFs, 'ensurePrivateDirs');
   const intercepted = new Error('intercepted before spawn');
   await assert.rejects(backendHost.startBackendProcess({
     dist: tmp, origins: ['http://127.0.0.1:5180'], profile: paths.profile, log: () => {},
@@ -282,6 +284,11 @@ test('standalone Electron and backend share the private portable root without us
       throw intercepted;
     },
   }), (error) => error === intercepted);
+  assert.equal(batches.mock.callCount(), 1);
+  const [directories, options] = batches.mock.calls[0].arguments;
+  assert.equal(directories.at(-1), options.exclusive);
+  assert.equal(directories[0], paths.profile);
+  assert.ok(directories.includes(join(paths.profile, 'runs')));
   assert.equal(existsSync(home), false);
 });
 

@@ -434,12 +434,12 @@ async function startBackendProcess(options = {}) {
     log('[backend] 警告：系统 PATH 中未同时找到 ffmpeg/ffprobe，音频准备、分析与导出能力将停用。');
   }
 
-  const profile = privateFs.ensurePrivateDir(path.resolve(options.profile), { label: 'Backend profile directory' });
-  for (const name of ['state', 'projects', 'runs']) {
-    privateFs.ensurePrivateDir(path.join(profile, name), { label: `Backend ${name} directory` });
-  }
-  const runDir = await fsp.mkdtemp(path.join(profile, 'runs', 'run-'));
-  privateFs.ensurePrivateDir(runDir, { label: 'Backend run directory' });
+  const profile = path.resolve(options.profile);
+  const runDir = path.join(profile, 'runs', 'run-' + crypto.randomBytes(9).toString('base64url'));
+  const dirs = [profile, ...['state', 'projects', 'runs'].map(name => path.join(profile, name))];
+  const privateTemp = process.platform === 'win32' && options.env?.TEMP == null ? path.join(profile, 'temp') : null;
+  if (privateTemp) dirs.push(privateTemp);
+  privateFs.ensurePrivateDirs([...dirs, runDir], { label: 'Backend directory', exclusive: runDir });
 
   const credentialFile = path.join(runDir, 'bootstrap.json');
   if (options.bootstrapFile) {
@@ -457,7 +457,7 @@ async function startBackendProcess(options = {}) {
   if (process.platform === 'win32') {
     // Worker inputs and script artifacts also use Path.GetTempPath(). Source
     // launchers have no packaged temp option. Keep those files in their profile.
-    const temp = options.env?.TEMP ?? privateFs.ensurePrivateDir(path.join(profile, 'temp'), { label: 'Backend temp directory' });
+    const temp = options.env?.TEMP ?? privateTemp;
     for (const key of Object.keys(env)) {
       if (/^(TEMP|TMP|ASPNETCORE_TEMP)$/i.test(key)) delete env[key];
     }

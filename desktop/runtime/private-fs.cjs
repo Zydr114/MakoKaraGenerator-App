@@ -109,6 +109,89 @@ function assertNoSymlinkAncestors(targetPath, label = 'Private path') {
   return existing;
 }
 
+// Run in stock Windows PowerShell 5.1. Targets travel as data, never as script.
+// Parent admission (including the post-write DACL read) must finish before
+// creating a child. Keep this code compatible with the .NET Framework compiler.
+const windowsPrivateFs = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+
+public static class MakoPrivateFs {
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+  private static extern bool GetVolumePathNameW(string path, StringBuilder root, uint length);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+  private static extern bool GetVolumeInformationW(string root, IntPtr volume, uint volumeSize,
+    IntPtr serial, IntPtr maxComponentLength, out uint flags, StringBuilder fileSystem, uint length);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+  private static extern bool CreateDirectoryW(string path, IntPtr attributes);
+
+  public static string InspectVolume(string existing, bool requireAcl) {
+    var root = new StringBuilder(1024);
+    if (!GetVolumePathNameW(existing, root, 1024))
+      throw new Win32Exception(Marshal.GetLastWin32Error());
+    var name = new StringBuilder(256);
+    uint flags;
+    if (!GetVolumeInformationW(root.ToString(), IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, out flags, name, 256))
+      throw new Win32Exception(Marshal.GetLastWin32Error());
+    if (requireAcl && (flags & 8) == 0)
+      throw new IOException("Private runtime directory requires FILE_PERSISTENT_ACLS on " + root);
+    return root.ToString() + "|" + flags + "|" + name;
+  }
+
+  private static string CheckPath(string path, bool creating) {
+    string existing = null;
+    for (var dir = new DirectoryInfo(path); dir != null; dir = dir.Parent) {
+      FileAttributes attrs;
+      try { attrs = File.GetAttributes(dir.FullName); }
+      catch (DirectoryNotFoundException) { if (creating) continue; throw; }
+      catch (FileNotFoundException) { if (creating) continue; throw; }
+      if ((attrs & FileAttributes.ReparsePoint) != 0 || (attrs & FileAttributes.Directory) == 0)
+        throw new IOException("Not a directory or found a reparse point: " + dir.FullName);
+      if (existing == null) existing = dir.FullName;
+    }
+    if (existing == null) throw new IOException("Volume root not found: " + path);
+    return existing;
+  }
+
+  private static bool IsPrivate(DirectoryInfo dir, SecurityIdentifier sid) {
+    var acl = dir.GetAccessControl(AccessControlSections.Access);
+    var rules = acl.GetAccessRules(true, true, typeof(SecurityIdentifier));
+    if (!acl.AreAccessRulesProtected || rules.Count != 1) return false;
+    var rule = (FileSystemAccessRule)rules[0];
+    return sid.Equals(rule.IdentityReference) && rule.AccessControlType == AccessControlType.Allow
+      && rule.FileSystemRights == FileSystemRights.FullControl
+      && rule.InheritanceFlags == (InheritanceFlags.ObjectInherit | InheritanceFlags.ContainerInherit)
+      && rule.PropagationFlags == PropagationFlags.None && !rule.IsInherited;
+  }
+
+  public static void EnsureDirectory(string path, SecurityIdentifier sid, bool exclusive) {
+    InspectVolume(CheckPath(path, true), true);
+    if (exclusive) {
+      // A backend run directory must never reuse a pre-existing credential path.
+      if (!CreateDirectoryW(path, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error());
+    } else {
+      Directory.CreateDirectory(path);
+    }
+    CheckPath(path, false);
+    var dir = new DirectoryInfo(path);
+    if (!IsPrivate(dir, sid)) {
+      var access = new DirectorySecurity();
+      access.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;" + sid.Value + ")", AccessControlSections.Access);
+      dir.SetAccessControl(access);
+      if (!IsPrivate(dir, sid)) throw new IOException("Expected a current-user-only DACL: " + path);
+    }
+  }
+}
+'@
+`;
+
 function getWindowsVolumeInfo(targetPath) {
   if (process.platform !== 'win32') {
     return { volumeRoot: '/', fileSystemFlags: FILE_PERSISTENT_ACLS, fileSystemName: 'posix' };
@@ -119,30 +202,7 @@ function getWindowsVolumeInfo(targetPath) {
   if (volumeInfoCache.has(cacheKey)) {
     return volumeInfoCache.get(cacheKey);
   }
-  const psScript = [
-    'Add-Type -TypeDefinition @"',
-    'using System;',
-    'using System.Runtime.InteropServices;',
-    'using System.Text;',
-    'public static class MakoWin32Volume {',
-    '  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]',
-    '  public static extern bool GetVolumePathNameW(string lpszFileName, StringBuilder lpszVolumePathName, uint cchBufferLength);',
-    '  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]',
-    '  public static extern bool GetVolumeInformationW(string lpRootPathName, IntPtr lpVolumeNameBuffer, uint nVolumeNameSize, IntPtr lpVolumeSerialNumber, IntPtr lpMaximumComponentLength, out uint lpFileSystemFlags, StringBuilder lpFileSystemNameBuffer, uint nFileSystemNameSize);',
-    '}',
-    '"@',
-    '$target = $env:MAKO_VOL_TARGET',
-    '$vol = New-Object System.Text.StringBuilder 1024',
-    'if (-not [MakoWin32Volume]::GetVolumePathNameW($target, $vol, 1024)) {',
-    '  throw [System.ComponentModel.Win32Exception]::new([Runtime.InteropServices.Marshal]::GetLastWin32Error())',
-    '}',
-    '[uint32]$flags = 0',
-    '$fsName = New-Object System.Text.StringBuilder 256',
-    'if (-not [MakoWin32Volume]::GetVolumeInformationW($vol.ToString(), [IntPtr]::Zero, 0, [IntPtr]::Zero, [IntPtr]::Zero, [ref]$flags, $fsName, 256)) {',
-    '  throw [System.ComponentModel.Win32Exception]::new([Runtime.InteropServices.Marshal]::GetLastWin32Error())',
-    '}',
-    'Write-Output ($vol.ToString() + "|" + $flags + "|" + $fsName.ToString())',
-  ].join('\n');
+  const psScript = windowsPrivateFs + '[MakoPrivateFs]::InspectVolume($env:MAKO_VOL_TARGET, $false)';
   const raw = runEncodedPowerShell(psScript, { MAKO_VOL_TARGET: existing });
   const [volumeRoot, flagsText, fileSystemName] = raw.split('|');
   const fileSystemFlags = Number(flagsText);
@@ -192,32 +252,58 @@ function assertWindowsDirectoryAcl(acl, currentSid, label, resolved) {
   }
 }
 
-function setWindowsDirectoryAcl(dirPath, sid) {
-  runEncodedPowerShell([
-    "$ErrorActionPreference = 'Stop'",
-    '$acl = Get-Acl -LiteralPath $env:MAKO_ACL_TARGET',
-    '$rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))',
-    '$safe = $acl.AreAccessRulesProtected -and $rules.Count -eq 1',
-    'if ($safe) {',
-    '  $rule = $rules[0]',
-    "  $safe = $rule.IdentityReference.Value -eq $env:MAKO_ACL_SID -and $rule.AccessControlType.ToString() -eq 'Allow' -and [int]$rule.FileSystemRights -eq 2032127 -and [int]$rule.InheritanceFlags -eq 3 -and [int]$rule.PropagationFlags -eq 0",
-    '}',
-    'if (-not $safe) {',
-    // Replace the complete access section: /grant:r leaves other explicit ACEs.
-    '$access = New-Object System.Security.AccessControl.DirectorySecurity',
-    '$access.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;" + $env:MAKO_ACL_SID + ")", [System.Security.AccessControl.AccessControlSections]::Access)',
-    '[System.IO.Directory]::SetAccessControl($env:MAKO_ACL_TARGET, $access)',
-    '}',
-  ].join('\n'), { MAKO_ACL_TARGET: dirPath, MAKO_ACL_SID: sid });
+// No directory in a failed or truncated batch may populate the trust cache.
+function ensureWindowsPrivateDirs(dirs, options) {
+  const label = options.label ?? 'Private directory';
+  const plan = [];
+  for (const dir of dirs) {
+    assertNoSymlinkAncestors(dir, label);
+    if (options.getVolumeInfo) assertPersistentAclVolume(dir, options);
+    const exclusive = dir === options.exclusive;
+    if (!exclusive && protectedDirCache.has(normalizeCasePath(dir)) && fs.existsSync(dir)) {
+      assertPrivateDir(dir, options);
+      continue;
+    }
+    plan.push({ path: dir, exclusive });
+  }
+  if (plan.length === 0) return;
+  const result = runEncodedPowerShell(windowsPrivateFs + `
+$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$count = 0
+foreach ($item in ($env:MAKO_ACL_PLAN | ConvertFrom-Json)) {
+  [MakoPrivateFs]::EnsureDirectory($item.path, $sid, $item.exclusive)
+  $count++
+}
+Write-Output ("verified|" + $count + "|" + $sid.Value)
+`, { MAKO_ACL_PLAN: JSON.stringify(plan) });
+  const match = /^verified\|(\d+)\|(S-1-\d+(?:-\d+)+)$/.exec(result);
+  if (!match || Number(match[1]) !== plan.length || (cachedCurrentUserSid && cachedCurrentUserSid !== match[2])) {
+    throw new Error(`${label} batch did not verify all current-user-only DACLs`);
+  }
+  for (const { path: dir } of plan) {
+    assertNoSymlinkAncestors(dir, label);
+    if (!fs.lstatSync(dir).isDirectory()) throw new Error(`${label} must be a directory: ${dir}`);
+    if (options.readAclSids) assertWindowsDirectoryAcl(options.readAclSids(dir), match[2], label, dir);
+  }
+  cachedCurrentUserSid = match[2];
+  for (const { path: dir } of plan) {
+    const key = normalizeCasePath(dir);
+    verifiedDirCache.add(key);
+    protectedDirCache.add(key);
+  }
 }
 
-function ensurePrivateDir(dirPath, options = {}) {
-  const label = options.label ?? 'Private directory';
-  const resolved = path.resolve(dirPath);
-  assertNoSymlinkAncestors(resolved, label);
+function ensurePrivateDirs(dirPaths, options = {}) {
+  const dirs = dirPaths.map(dir => path.resolve(dir));
+  if (process.platform === 'win32') {
+    ensureWindowsPrivateDirs(dirs, options);
+    return;
+  }
 
-  if (process.platform !== 'win32') {
-    fs.mkdirSync(resolved, { recursive: true, mode: 0o700 });
+  const label = options.label ?? 'Private directory';
+  for (const resolved of dirs) {
+    assertNoSymlinkAncestors(resolved, label);
+    fs.mkdirSync(resolved, { recursive: resolved !== options.exclusive, mode: 0o700 });
     const info = fs.lstatSync(resolved);
     if (info.isSymbolicLink() || !info.isDirectory()) {
       throw new Error(`${label} cannot be a symlink: ${resolved}`);
@@ -231,25 +317,12 @@ function ensurePrivateDir(dirPath, options = {}) {
       }
       fs.chmodSync(resolved, 0o700);
     }
-    return resolved;
   }
+}
 
-  assertPersistentAclVolume(resolved, options);
-  fs.mkdirSync(resolved, { recursive: true });
-  const info = fs.lstatSync(resolved);
-  if (info.isSymbolicLink() || !info.isDirectory()) {
-    throw new Error(`${label} cannot be a symlink: ${resolved}`);
-  }
-  if (!isSamePath(fs.realpathSync(resolved), resolved)) {
-    throw new Error(`${label} cannot be a symlink: ${resolved}`);
-  }
-
-  const cacheKey = normalizeCasePath(resolved);
-  if (!protectedDirCache.has(cacheKey)) {
-    setWindowsDirectoryAcl(resolved, getCurrentUserSid());
-  }
-  assertPrivateDir(resolved, options);
-  protectedDirCache.add(cacheKey);
+function ensurePrivateDir(dirPath, options = {}) {
+  const resolved = path.resolve(dirPath);
+  ensurePrivateDirs([resolved], options);
   return resolved;
 }
 
@@ -329,6 +402,7 @@ module.exports = {
   assertPrivateFile,
   clearCachesForTesting,
   ensurePrivateDir,
+  ensurePrivateDirs,
   getCurrentUserSid,
   getWindowsVolumeInfo,
   isInsideRoot,

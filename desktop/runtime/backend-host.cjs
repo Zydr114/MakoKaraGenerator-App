@@ -4,12 +4,17 @@ const childProcess = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { Worker } = require('node:worker_threads');
 const privateFs = require('./private-fs.cjs');
 
 const VERIFIED_DEPLOYMENTS = new WeakMap();
+const HASH_BUFFER_SIZE = 512 * 1024;
+const MAX_HASH_WORKERS = 6;
+const MIN_BYTES_PER_WORKER = 4 * 1024 * 1024;
+const PER_FILE_WEIGHT_BYTES = 4096;
 
 function createVerifiedToken(dist, manifest) {
   const token = Object.freeze({ dist, version: manifest.version });
@@ -59,9 +64,9 @@ function compatibleProductVersion(version, expected = EXPECTED_PRODUCT_VERSION) 
   return !!actual && !!contract && actual[0] === contract[0] && actual[1] === contract[1] && actual[2] >= contract[2];
 }
 
-function sha256FileSync(filePath) {
+function sha256FileSync(filePath, reusableBuffer = null) {
   const hash = crypto.createHash('sha256');
-  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const buffer = reusableBuffer ?? Buffer.allocUnsafe(HASH_BUFFER_SIZE);
   const fd = fs.openSync(filePath, 'r');
   try {
     for (;;) {
@@ -79,7 +84,7 @@ function isInsideRoot(root, target) {
   return privateFs.isInsideRoot(root, target);
 }
 
-function inventorySync(rootDir, currentDir = rootDir, prefix = '', out = {}) {
+function scanInventoryEntriesSync(rootDir, currentDir = rootDir, prefix = '', out = new Map()) {
   const entries = fs.readdirSync(currentDir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const entry of entries) {
     const fullPath = path.join(currentDir, entry.name);
@@ -88,9 +93,40 @@ function inventorySync(rootDir, currentDir = rootDir, prefix = '', out = {}) {
       throw new Error(`Deployment cannot contain symlinks: ${relPath}`);
     }
     if (entry.isDirectory()) {
-      inventorySync(rootDir, fullPath, `${relPath}/`, out);
+      scanInventoryEntriesSync(rootDir, fullPath, `${relPath}/`, out);
     } else if (entry.isFile()) {
-      out[relPath] = sha256FileSync(fullPath);
+      const info = fs.lstatSync(fullPath);
+      if (info.isSymbolicLink() || !info.isFile()) {
+        throw new Error(`Deployment cannot contain symlinks: ${relPath}`);
+      }
+      out.set(relPath, { relPath, fullPath, size: info.size });
+    }
+  }
+  return out;
+}
+
+async function scanInventoryEntriesAsync(rootDir, signal, currentDir = rootDir, prefix = '', out = new Map()) {
+  if (signal?.aborted) {
+    throw createAbortError('部署校验已取消。');
+  }
+  const entries = (await fsp.readdir(currentDir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const entry of entries) {
+    if (signal?.aborted) {
+      throw createAbortError('部署校验已取消。');
+    }
+    const fullPath = path.join(currentDir, entry.name);
+    const relPath = prefix + entry.name;
+    if (entry.isSymbolicLink()) {
+      throw new Error(`Deployment cannot contain symlinks: ${relPath}`);
+    }
+    if (entry.isDirectory()) {
+      await scanInventoryEntriesAsync(rootDir, signal, fullPath, `${relPath}/`, out);
+    } else if (entry.isFile()) {
+      const info = await fsp.lstat(fullPath);
+      if (info.isSymbolicLink() || !info.isFile()) {
+        throw new Error(`Deployment cannot contain symlinks: ${relPath}`);
+      }
+      out.set(relPath, { relPath, fullPath, size: info.size });
     }
   }
   return out;
@@ -108,7 +144,19 @@ function ensureRegularNonSymlinkFile(filePath, label) {
   }
 }
 
-function validateScriptAbi(dist, inventory = null) {
+async function ensureRegularNonSymlinkFileAsync(filePath, label) {
+  let info;
+  try {
+    info = await fsp.lstat(filePath);
+  } catch {
+    throw new Error(`${label} is missing: ${filePath}`);
+  }
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new Error(`${label} must be a regular non-symlink file: ${filePath}`);
+  }
+}
+
+function validateScriptAbi(dist, inventory = null, reusableBuffer = null) {
   const roles = Object.keys(ROLES);
   const paths = roles.map((role) => path.join(dist, role, SCRIPT_ABI_DLL));
   for (const filePath of paths) {
@@ -118,22 +166,18 @@ function validateScriptAbi(dist, inventory = null) {
       throw new Error(`Server/Worker ${SCRIPT_ABI_DLL} bytes differ or are missing; publish a fresh matched deployment`);
     }
   }
+  const buffer = reusableBuffer ?? Buffer.allocUnsafe(HASH_BUFFER_SIZE);
   const hashAt = (index) => {
     const rel = `${roles[index]}/${SCRIPT_ABI_DLL}`;
     if (inventory && Object.hasOwn(inventory, rel)) return inventory[rel];
-    return sha256FileSync(paths[index]);
+    return sha256FileSync(paths[index], buffer);
   };
   if (hashAt(0) !== hashAt(1)) {
     throw new Error(`Server/Worker ${SCRIPT_ABI_DLL} bytes differ or are missing; publish a fresh matched deployment`);
   }
 }
 
-function validateDistInternal(distDir) {
-  const expectedRid = platformRid();
-  const dist = fs.realpathSync(path.resolve(distDir));
-  const deploymentPath = path.join(dist, 'deployment.json');
-  ensureRegularNonSymlinkFile(deploymentPath, 'deployment.json');
-  const manifest = JSON.parse(fs.readFileSync(deploymentPath, 'utf8'));
+function validateManifestHeader(manifest, expectedRid, dist) {
   if (manifest.rid !== expectedRid || manifest.selfContained !== true) {
     throw new Error(`deployment.json is not a self-contained ${expectedRid} deployment`);
   }
@@ -147,17 +191,52 @@ function validateDistInternal(distDir) {
       throw new Error(`deployment integrity mismatch: ${name}`);
     }
   }
-  // Single pass: reject any symlink inside dist and hash every regular file once.
-  const actual = inventorySync(dist);
-  delete actual['deployment.json'];
+  return expectedEntries;
+}
+
+function matchInventoryStructure(actualEntries, expectedEntries) {
+  actualEntries.delete('deployment.json');
+  const hashTasks = [];
   for (const [name, expected] of expectedEntries) {
-    if (!Object.hasOwn(actual, name) || actual[name] !== expected) {
+    const found = actualEntries.get(name);
+    if (!found) {
       throw new Error(`deployment integrity mismatch: ${name}`);
     }
+    hashTasks.push({ relPath: name, fullPath: found.fullPath, expected, size: found.size });
   }
-  if (Object.keys(actual).length !== expectedEntries.length) {
+  if (actualEntries.size !== expectedEntries.length) {
     throw new Error('deployment contains extra or missing files; publish a fresh directory');
   }
+  return hashTasks;
+}
+
+function validateDesktopManifestStructure(dist, gpuManifest, expectedElectron) {
+  if (gpuManifest.abiVersion !== 1 || gpuManifest.electron !== expectedElectron) {
+    throw new Error('Desktop native manifest mismatch');
+  }
+  if (!gpuManifest.files || typeof gpuManifest.files !== 'object' || Array.isArray(gpuManifest.files)) {
+    throw new Error('Desktop native manifest files missing');
+  }
+  for (const [name] of Object.entries(gpuManifest.files)) {
+    const target = path.resolve(dist, name);
+    if (!isInsideRoot(dist, target)) {
+      throw new Error(`Desktop native payload escaped deployment: ${name}`);
+    }
+  }
+}
+
+function scanDistStructureSync(distDir, { expectDesktop = false, expectedElectron = '45.2.1' } = {}) {
+  const expectedRid = platformRid();
+  const dist = fs.realpathSync(path.resolve(distDir));
+  const deploymentPath = path.join(dist, 'deployment.json');
+  ensureRegularNonSymlinkFile(deploymentPath, 'deployment.json');
+  const manifest = JSON.parse(fs.readFileSync(deploymentPath, 'utf8'));
+  const expectedEntries = validateManifestHeader(manifest, expectedRid, dist);
+
+  // Fast structural scan: reject symlinks/junctions and verify file set before hashing.
+  const actualEntries = scanInventoryEntriesSync(dist);
+  const hashTasks = matchInventoryStructure(actualEntries, expectedEntries);
+
   for (const [role, appName] of Object.entries(ROLES)) {
     const appPath = path.join(dist, role, executableName(appName));
     try {
@@ -175,22 +254,111 @@ function validateDistInternal(distDir) {
   } catch {
     throw new Error('complete Worker script-refs are required');
   }
-  validateScriptAbi(dist, actual);
-  return { dist, manifest, inventory: actual };
+  for (const role of Object.keys(ROLES)) {
+    try {
+      ensureRegularNonSymlinkFile(path.join(dist, role, SCRIPT_ABI_DLL), SCRIPT_ABI_DLL);
+    } catch {
+      throw new Error(`Server/Worker ${SCRIPT_ABI_DLL} bytes differ or are missing; publish a fresh matched deployment`);
+    }
+  }
+
+  let gpuManifest = null;
+  if (expectDesktop) {
+    const gpuManifestPath = path.join(dist, 'gpu-preview-manifest.json');
+    ensureRegularNonSymlinkFile(gpuManifestPath, 'gpu-preview-manifest.json');
+    gpuManifest = JSON.parse(fs.readFileSync(gpuManifestPath, 'utf8'));
+    validateDesktopManifestStructure(dist, gpuManifest, expectedElectron);
+    for (const [name] of Object.entries(gpuManifest.files)) {
+      const target = path.resolve(dist, name);
+      let info;
+      try {
+        info = fs.lstatSync(target);
+      } catch {
+        throw new Error(`Desktop native payload missing: ${name}`);
+      }
+      if (info.isSymbolicLink() || !info.isFile()) {
+        throw new Error(`Desktop native payload mismatch: ${name}`);
+      }
+    }
+  }
+
+  return { dist, manifest, gpuManifest, hashTasks };
 }
 
-function validateDist(distDir) {
-  return validateDistInternal(distDir).manifest;
+async function scanDistStructureAsync(distDir, { expectDesktop = false, expectedElectron = '45.2.1', signal } = {}) {
+  if (signal?.aborted) {
+    throw createAbortError('部署校验已取消。');
+  }
+  const expectedRid = platformRid();
+  const dist = await fsp.realpath(path.resolve(distDir));
+  if (signal?.aborted) {
+    throw createAbortError('部署校验已取消。');
+  }
+  const deploymentPath = path.join(dist, 'deployment.json');
+  await ensureRegularNonSymlinkFileAsync(deploymentPath, 'deployment.json');
+  const manifest = JSON.parse(await fsp.readFile(deploymentPath, 'utf8'));
+  const expectedEntries = validateManifestHeader(manifest, expectedRid, dist);
+
+  const actualEntries = await scanInventoryEntriesAsync(dist, signal);
+  const hashTasks = matchInventoryStructure(actualEntries, expectedEntries);
+
+  for (const [role, appName] of Object.entries(ROLES)) {
+    const appPath = path.join(dist, role, executableName(appName));
+    try {
+      await ensureRegularNonSymlinkFileAsync(appPath, `${role} apphost`);
+      if (process.platform !== 'win32') {
+        await fsp.access(appPath, fs.constants.X_OK);
+      }
+    } catch {
+      throw new Error(`${role} apphost is not executable`);
+    }
+  }
+  const runtimeDll = path.join(dist, 'worker', 'script-refs', 'net10.0', 'System.Runtime.dll');
+  try {
+    await ensureRegularNonSymlinkFileAsync(runtimeDll, 'System.Runtime.dll');
+  } catch {
+    throw new Error('complete Worker script-refs are required');
+  }
+  for (const role of Object.keys(ROLES)) {
+    try {
+      await ensureRegularNonSymlinkFileAsync(path.join(dist, role, SCRIPT_ABI_DLL), SCRIPT_ABI_DLL);
+    } catch {
+      throw new Error(`Server/Worker ${SCRIPT_ABI_DLL} bytes differ or are missing; publish a fresh matched deployment`);
+    }
+  }
+
+  let gpuManifest = null;
+  if (expectDesktop) {
+    if (signal?.aborted) {
+      throw createAbortError('部署校验已取消。');
+    }
+    const gpuManifestPath = path.join(dist, 'gpu-preview-manifest.json');
+    await ensureRegularNonSymlinkFileAsync(gpuManifestPath, 'gpu-preview-manifest.json');
+    gpuManifest = JSON.parse(await fsp.readFile(gpuManifestPath, 'utf8'));
+    validateDesktopManifestStructure(dist, gpuManifest, expectedElectron);
+    for (const [name] of Object.entries(gpuManifest.files)) {
+      const target = path.resolve(dist, name);
+      let info;
+      try {
+        info = await fsp.lstat(target);
+      } catch {
+        throw new Error(`Desktop native payload missing: ${name}`);
+      }
+      if (info.isSymbolicLink() || !info.isFile()) {
+        throw new Error(`Desktop native payload mismatch: ${name}`);
+      }
+    }
+  }
+
+  return { dist, manifest, gpuManifest, hashTasks };
 }
 
-function validateDesktopDeployment(distDir, expectedElectron = '45.2.1') {
-  const { dist, manifest: deployment, inventory } = validateDistInternal(distDir);
+function finalizeDesktopHashes(dist, deployment, gpuManifest, expectedElectron, inventory, reusableBuffer = null) {
+  const buffer = reusableBuffer ?? Buffer.allocUnsafe(HASH_BUFFER_SIZE);
   const gpuManifestPath = path.join(dist, 'gpu-preview-manifest.json');
-  ensureRegularNonSymlinkFile(gpuManifestPath, 'gpu-preview-manifest.json');
-  const gpuManifest = JSON.parse(fs.readFileSync(gpuManifestPath, 'utf8'));
   const gpuManifestHash = Object.hasOwn(inventory, 'gpu-preview-manifest.json')
     ? inventory['gpu-preview-manifest.json']
-    : sha256FileSync(gpuManifestPath);
+    : sha256FileSync(gpuManifestPath, buffer);
   if (
     gpuManifest.abiVersion !== 1 ||
     gpuManifest.electron !== expectedElectron ||
@@ -198,25 +366,54 @@ function validateDesktopDeployment(distDir, expectedElectron = '45.2.1') {
   ) {
     throw new Error('Desktop native manifest mismatch');
   }
-  if (!gpuManifest.files || typeof gpuManifest.files !== 'object' || Array.isArray(gpuManifest.files)) {
-    throw new Error('Desktop native manifest files missing');
-  }
   for (const [name, expected] of Object.entries(gpuManifest.files)) {
     const target = path.resolve(dist, name);
-    if (!isInsideRoot(dist, target)) {
-      throw new Error(`Desktop native payload escaped deployment: ${name}`);
-    }
-    let info;
-    try {
-      info = fs.lstatSync(target);
-    } catch {
-      throw new Error(`Desktop native payload missing: ${name}`);
-    }
-    const actualHash = Object.hasOwn(inventory, name) ? inventory[name] : sha256FileSync(target);
-    if (info.isSymbolicLink() || !info.isFile() || actualHash !== expected) {
+    const actualHash = Object.hasOwn(inventory, name) ? inventory[name] : sha256FileSync(target, buffer);
+    if (actualHash !== expected) {
       throw new Error(`Desktop native payload mismatch: ${name}`);
     }
   }
+}
+
+function validateDistInternal(distDir, options = {}) {
+  const structure = scanDistStructureSync(distDir, options);
+  const buffer = Buffer.allocUnsafe(HASH_BUFFER_SIZE);
+  const inventory = Object.create(null);
+  for (const task of structure.hashTasks) {
+    const actual = sha256FileSync(task.fullPath, buffer);
+    if (actual !== task.expected) {
+      throw new Error(`deployment integrity mismatch: ${task.relPath}`);
+    }
+    inventory[task.relPath] = actual;
+  }
+  validateScriptAbi(structure.dist, inventory, buffer);
+  if (options.expectDesktop) {
+    finalizeDesktopHashes(
+      structure.dist,
+      structure.manifest,
+      structure.gpuManifest,
+      options.expectedElectron ?? '45.2.1',
+      inventory,
+      buffer,
+    );
+  }
+  return {
+    dist: structure.dist,
+    manifest: structure.manifest,
+    gpuManifest: structure.gpuManifest,
+    inventory,
+  };
+}
+
+function validateDist(distDir) {
+  return validateDistInternal(distDir).manifest;
+}
+
+function validateDesktopDeployment(distDir, expectedElectron = '45.2.1') {
+  const { dist, manifest: deployment, gpuManifest } = validateDistInternal(distDir, {
+    expectDesktop: true,
+    expectedElectron,
+  });
   return {
     dist,
     deployment,
@@ -229,64 +426,160 @@ function createAbortError(message) {
   return Object.assign(new Error(message), { name: 'AbortError' });
 }
 
-function runValidationWorker(payload, { signal } = {}) {
+function selectHashWorkerCount(tasks, maxWorkers) {
+  if (tasks.length <= 1) return tasks.length;
+  const cpuCount = typeof os.availableParallelism === 'function' ? os.availableParallelism() : (os.cpus()?.length || 1);
+  const requestedCap = Number.isInteger(maxWorkers) && maxWorkers > 0 ? maxWorkers : MAX_HASH_WORKERS;
+  const cap = Math.max(1, Math.min(MAX_HASH_WORKERS, cpuCount, requestedCap));
+  if (cap <= 1) return 1;
+  let totalBytes = 0;
+  for (const task of tasks) totalBytes += task.size;
+  const byBytes = Math.ceil(totalBytes / MIN_BYTES_PER_WORKER);
+  const byCount = tasks.length >= 32 ? Math.ceil(tasks.length / 16) : 1;
+  return Math.max(1, Math.min(cap, tasks.length, Math.max(byBytes, byCount)));
+}
+
+function partitionHashTasks(tasks, workerCount) {
+  if (workerCount <= 1 || tasks.length <= 1) {
+    return tasks.length === 0 ? [] : [tasks.map(({ relPath, fullPath, expected }) => ({ relPath, fullPath, expected }))];
+  }
+  const sorted = [...tasks].sort(
+    (a, b) => (b.size - a.size) || (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0),
+  );
+  const buckets = Array.from({ length: workerCount }, () => ({ weight: 0, items: [] }));
+  for (const task of sorted) {
+    let target = buckets[0];
+    for (let i = 1; i < buckets.length; i++) {
+      if (buckets[i].weight < target.weight) target = buckets[i];
+    }
+    target.items.push({ relPath: task.relPath, fullPath: task.fullPath, expected: task.expected });
+    target.weight += task.size + PER_FILE_WEIGHT_BYTES;
+  }
+  return buckets.filter((bucket) => bucket.items.length > 0).map((bucket) => bucket.items);
+}
+
+function runParallelHashWorkers(batches, { signal } = {}) {
   if (signal?.aborted) {
     return Promise.reject(createAbortError('部署校验已取消。'));
   }
-  return new Promise((resolveWorker, rejectWorker) => {
+  if (batches.length === 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolvePool, rejectPool) => {
     const workerPath = path.join(__dirname, 'validate-worker.cjs');
-    const worker = new Worker(workerPath, { workerData: payload });
+    const activeWorkers = new Set();
+    let remaining = batches.length;
     let settled = false;
+
     const cleanup = () => {
       if (signal) signal.removeEventListener('abort', onAbort);
     };
-    const finishResolve = (value) => {
+
+    const terminateAll = () => {
+      const workers = [...activeWorkers];
+      activeWorkers.clear();
+      return Promise.allSettled(workers.map((worker) => worker.terminate().catch(() => {})));
+    };
+
+    const finishResolve = () => {
       if (settled) return;
       settled = true;
       cleanup();
-      resolveWorker(value);
+      resolvePool();
     };
+
     const finishReject = (error) => {
       if (settled) return;
       settled = true;
       cleanup();
-      rejectWorker(error);
+      void terminateAll().finally(() => rejectPool(error));
     };
+
     const onAbort = () => {
-      void worker.terminate().catch(() => {});
       finishReject(createAbortError('部署校验已取消。'));
     };
+
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    worker.once('message', (msg) => {
-      if (msg && msg.ok) {
-        finishResolve(msg.result);
-      } else {
-        const err = new Error(msg?.message ?? 'Deployment validation failed');
-        if (msg?.code) err.code = msg.code;
-        finishReject(err);
-      }
-    });
-    worker.once('error', (error) => finishReject(error));
-    worker.once('exit', (code) => {
-      if (!settled) {
-        finishReject(new Error(`Deployment validation worker exited unexpectedly (${code})`));
-      }
-    });
+
+    for (const items of batches) {
+      if (settled) break;
+      const worker = new Worker(workerPath, { workerData: { mode: 'hash-batch', items } });
+      activeWorkers.add(worker);
+      let workerCompleted = false;
+
+      worker.once('message', (msg) => {
+        workerCompleted = true;
+        activeWorkers.delete(worker);
+        if (settled) return;
+        if (msg && msg.ok) {
+          remaining -= 1;
+          if (remaining === 0) {
+            finishResolve();
+          }
+        } else {
+          const err = new Error(msg?.message ?? 'Deployment validation failed');
+          if (msg?.code) err.code = msg.code;
+          finishReject(err);
+        }
+      });
+
+      worker.once('error', (error) => {
+        workerCompleted = true;
+        activeWorkers.delete(worker);
+        finishReject(error);
+      });
+
+      worker.once('exit', (code) => {
+        activeWorkers.delete(worker);
+        if (!settled && !workerCompleted) {
+          finishReject(new Error(`Deployment validation worker exited unexpectedly (${code})`));
+        }
+      });
+    }
   });
 }
 
+async function validateDistAsyncInternal(distDir, { expectDesktop = false, expectedElectron = '45.2.1', signal, maxWorkers } = {}) {
+  const structure = await scanDistStructureAsync(distDir, { expectDesktop, expectedElectron, signal });
+  const workerCount = selectHashWorkerCount(structure.hashTasks, maxWorkers);
+  const batches = partitionHashTasks(structure.hashTasks, workerCount);
+  await runParallelHashWorkers(batches, { signal });
+  if (signal?.aborted) {
+    throw createAbortError('部署校验已取消。');
+  }
+  const inventory = Object.create(null);
+  for (const task of structure.hashTasks) {
+    inventory[task.relPath] = task.expected;
+  }
+  validateScriptAbi(structure.dist, inventory);
+  if (expectDesktop) {
+    finalizeDesktopHashes(
+      structure.dist,
+      structure.manifest,
+      structure.gpuManifest,
+      expectedElectron,
+      inventory,
+    );
+  }
+  return structure;
+}
+
 async function validateDistAsync(distDir, options = {}) {
-  const result = await runValidationWorker({ mode: 'dist', distDir }, options);
-  return result.manifest;
+  const structure = await validateDistAsyncInternal(distDir, options);
+  return structure.manifest;
 }
 
 async function validateDesktopDeploymentAsync(distDir, expectedElectron = '45.2.1', options = {}) {
-  const result = await runValidationWorker({ mode: 'desktop', distDir, expectedElectron }, options);
+  const structure = await validateDistAsyncInternal(distDir, {
+    ...options,
+    expectDesktop: true,
+    expectedElectron,
+  });
   return {
-    dist: result.dist,
-    deployment: result.deployment,
-    gpuManifest: result.gpuManifest,
-    verifiedDeployment: createVerifiedToken(result.dist, result.deployment),
+    dist: structure.dist,
+    deployment: structure.manifest,
+    gpuManifest: structure.gpuManifest,
+    verifiedDeployment: createVerifiedToken(structure.dist, structure.manifest),
   };
 }
 
@@ -712,6 +1005,8 @@ async function startBackendProcess(options = {}) {
 
 module.exports = {
   EXPECTED_PRODUCT_VERSION,
+  HASH_BUFFER_SIZE,
+  MAX_HASH_WORKERS,
   ROLES,
   compatibleProductVersion,
   executableName,
@@ -719,9 +1014,11 @@ module.exports = {
   isSamePath: privateFs.isSamePath,
   isLoopbackUrl,
   isValidOrigin,
+  partitionHashTasks,
   platformRid,
   resolveExecutableTool,
   sanitizedBackendEnvironment,
+  selectHashWorkerCount,
   sha256FileSync,
   startBackendProcess,
   validateDesktopDeployment,

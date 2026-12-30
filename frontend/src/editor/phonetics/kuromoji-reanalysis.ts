@@ -6,6 +6,7 @@
 // - 保留高价值的备选读音与备选切分信息，供预览核对与第二部分 CTC 音频评分复用。
 
 import type { IpadicFeatures, TokenizerBuilder } from '@patdx/kuromoji';
+import { katakanaToHiragana } from './mora-splitter';
 
 export type KuromojiTokenizer = Awaited<ReturnType<TokenizerBuilder['build']>>;
 
@@ -286,6 +287,28 @@ export function tokenizeWithLatticeReanalysis(
         isSentenceEnd ||
         next?.pos === '記号' ||
         (next?.surface_form === '君' && next.reading === 'クン');
+
+      // 旧活用词干可能吞掉下个词元的送假名，造成「隠[かくれ]れる」重复一拍。
+      // 仅在格架中存在同起点、同读音且代价更低的带送假名动词时，缩短基座读音，不移动词元边界。
+      if (cur.pos === '動詞' && cur.reading && cur.reading.length > 1 && /^\p{Unified_Ideograph}$/u.test(cur.surface_form) &&
+          next && katakanaToHiragana(cur.reading.at(-1)!) === next.surface_form[0]) {
+        const extended = cur.surface_form + next.surface_form[0];
+        const supported = lattice.nodes_end_at[cur.localEnd + 1]?.some((node) => {
+          if (node.type !== 'KNOWN' || node.start_pos !== cur.node.start_pos || node.shortest_cost >= cur.node.shortest_cost) return false;
+          const feature = parseKnownFeatures(tokenizer, node.name);
+          return feature?.pos === '動詞' && feature.surface === extended && feature.reading === cur.reading;
+        });
+        if (supported) {
+          const stem = cur.reading.slice(0, -1);
+          output.push({
+            surface_form: cur.surface_form, pos: cur.pos, reading: stem, start: cur.start, end: cur.end,
+            ...mergeCandidateList(stem, 'reanalysis', '送假名与下一词元重叠', [
+              { reading: cur.reading, source: 'kuromoji', note: '原词干读音' },
+            ]),
+          });
+          continue;
+        }
+      }
 
       const nounParticleMatch =
         cur.pos === '名詞' && cur.reading && cur.node.type === 'KNOWN'

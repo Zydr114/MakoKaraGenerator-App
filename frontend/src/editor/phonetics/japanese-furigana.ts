@@ -125,6 +125,55 @@ const NON_PERSON_POS_BEFORE_KIMI = new Set([
 const NUMERAL_PREFIX_BEFORE_NIN = /^(?:[一二三四五六七八九十百千万億兆〇零0-9０-９第約数何毎全]+)$/u;
 const FIXED_SINO_SUFFIX_AFTER_HITORI = /^(?:前|称|乗|役|掛|組|羽織|連|三脚|分|当|当たり)/u;
 
+// NAIST 常把数字和量词作为独立名词。只处理已知的量词读法，避免影响「一分（ぶん）」等异读。
+// 每项依次为原音、促音后的读法和「三」后的读法。
+const COUNTER_READINGS: Readonly<Record<string, readonly [string, string, string]>> = {
+  発: ['ハツ', 'パツ', 'パツ'], 歩: ['ホ', 'ポ', 'ポ'], 分: ['フン', 'プン', 'プン'],
+  本: ['ホン', 'ポン', 'ボン'], 匹: ['ヒキ', 'ピキ', 'ビキ'], 杯: ['ハイ', 'パイ', 'バイ'],
+  回: ['カイ', 'カイ', 'カイ'], 個: ['コ', 'コ', 'コ'], 曲: ['キョク', 'キョク', 'キョク'],
+  分間: ['フンカン', 'プンカン', 'プンカン'],
+};
+
+function preferReading(word: FuriganaWorkerMorpheme, reading: string, note: string): void {
+  if (!word.reading || word.reading === reading) return;
+  const alternatives: ReadingCandidateInfo[] = word.candidateInfos ??
+    (word.candidates ?? [word.reading]).map((value) => ({ reading: value, source: 'kuromoji' }));
+  word.reading = reading;
+  word.candidateInfos = [
+    { reading, source: 'context-rule', note },
+    ...alternatives.filter((candidate) => candidate.reading !== reading),
+  ];
+  word.candidates = word.candidateInfos.map((candidate) => candidate.reading);
+}
+
+function resolveCounter(words: readonly FuriganaWorkerMorpheme[], index: number): void {
+  const number = words[index]!;
+  const counter = words[index + 1]!;
+  const sounds = COUNTER_READINGS[counter.surface_form];
+  if (!sounds || !number.reading || counter.reading !== sounds[0] || number.pos !== '名詞' || counter.pos !== '名詞') return;
+  if (number.pos_detail_1 === '人名' || counter.pos_detail_1 === '人名' ||
+      number.pos_detail_1 === '固有名詞' || counter.pos_detail_1 === '固有名詞') return;
+  if (counter.surface_form === '分' && /^[一二三四五六七八九十]$/u.test(number.surface_form)) {
+    const suffix = (words[index + 2]?.surface_form ?? '') + (words[index + 3]?.surface_form ?? '');
+    if (words[index - 1]?.surface_form === '割' || /^(?:音符|休符|咲き|[一二三四五六七八九]厘)/u.test(suffix)) {
+      preferReading(counter, 'ブ', '音符与比例单位');
+      return;
+    }
+    if (/^の[一二三四五六七八九十]/u.test(suffix)) {
+      preferReading(counter, 'ブン', '分数表达');
+      return;
+    }
+  }
+  if (number.surface_form === '三' && number.reading === 'サン') {
+    preferReading(counter, sounds[2], '数量词音变');
+  } else if ((number.surface_form === '一' && number.reading === 'イチ') ||
+      (number.surface_form === '六' && number.reading === 'ロク') ||
+      (number.surface_form === '八' && number.reading === 'ハチ')) {
+    preferReading(number, number.reading.slice(0, -1) + 'ッ', '数量词促音');
+    preferReading(counter, sounds[1], '数量词半浊音');
+  }
+}
+
 /**
  * 在送假名剥离与单字对齐之前，基于词形与相邻语境解决整词读音并保留候选列表：
  * - 常见人数表达「一人」「二人」合并为 `ヒトリ`/`フタリ`（排除复合数字与固定词如 `十二人`、`二人三脚`、`一人前`）；
@@ -134,10 +183,22 @@ const FIXED_SINO_SUFFIX_AFTER_HITORI = /^(?:前|称|乗|役|掛|組|羽織|連|�
 export function resolveMorphemeReadings(morphemes: readonly FuriganaWorkerMorpheme[]): FuriganaWorkerMorpheme[] {
   const merged: FuriganaWorkerMorpheme[] = [];
 
-  // Pass 1: 一人 / 二人 whole-word resolution
+  // Pass 1: 组合相邻词元，交给整词读音对齐。
   for (let i = 0; i < morphemes.length; i++) {
     const cur = morphemes[i]!;
     const next = morphemes[i + 1];
+    // 词典未收录的形容词叠音（甘々、若々）。仅接受明确的单汉字词干，可能连浊的首音不猜读。
+    if (next?.surface_form === '々' && cur.pos === '形容詞' && cur.basic_form === cur.surface_form + 'い' &&
+        /^\p{Unified_Ideograph}$/u.test(cur.surface_form) && cur.reading && !cur.needsConfirmation &&
+        /^[アイウエオナニヌネノマミムメモヤユヨラリルレロワ]/u.test(cur.reading)) {
+      merged.push({
+        surface_form: cur.surface_form + '々', reading: cur.reading.repeat(2), pos: cur.pos,
+        ...(cur.start !== undefined ? { start: cur.start } : {}),
+        ...(next.end !== undefined ? { end: next.end } : {}),
+      });
+      i++;
+      continue;
+    }
     if ((cur.surface_form === '一' || cur.surface_form === '二') && next?.surface_form === '人') {
       const prev = merged[merged.length - 1];
       const afterSurface = morphemes.slice(i + 2, i + 4).map((m) => m.surface_form).join('');
@@ -166,9 +227,11 @@ export function resolveMorphemeReadings(morphemes: readonly FuriganaWorkerMorphe
     merged.push({ ...cur });
   }
 
-  // Pass 2: Contextual 「君」 (キミ vs クン) & isolated 「々」
+  // Pass 2: 根据词性及相邻语境调整候选顺序。
   for (let i = 0; i < merged.length; i++) {
     const cur = merged[i]!;
+    const prev = merged[i - 1];
+    const next = merged[i + 1];
     if (cur.surface_form === '々') {
       // 孤立 々 不猜读
       delete cur.reading;
@@ -179,9 +242,19 @@ export function resolveMorphemeReadings(morphemes: readonly FuriganaWorkerMorphe
       continue;
     }
 
+    if (next) resolveCounter(merged, i);
+    if (cur.surface_form === '後' && cur.reading === 'ゴ' && cur.candidates?.includes('アト') &&
+        (!prev || prev.pos === '記号') && next?.pos === '助詞') {
+      preferReading(cur, 'アト', '句首独立名词后接助词');
+    }
+    if (cur.surface_form === '道' && cur.reading === 'ドウ' && cur.candidates?.includes('ミチ') &&
+        prev?.pos === '名詞' && /\p{Script=Han}[ぁ-ゖ]+$/u.test(prev.surface_form)) {
+      preferReading(cur, 'ミチ', '带送假名的名词与道构成复合词');
+    }
+    if (cur.surface_form === '相対' && cur.candidates?.includes('ソウタイ') && /^(?:性|的|論|化)$/u.test(next?.surface_form ?? '')) {
+      preferReading(cur, 'ソウタイ', '后接抽象名词或形容动词后缀');
+    }
     if (cur.surface_form === '君' && cur.reading === 'クン') {
-      const prev = merged[i - 1];
-      const next = merged[i + 1];
       if (!prev) {
         cur.reading = 'キミ';
         cur.candidates = ['キミ', 'クン'];

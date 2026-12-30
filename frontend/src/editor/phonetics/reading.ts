@@ -59,8 +59,9 @@ export function alignReading(
     // 々 必须复用前字汉字；若前字本身不是有效汉字（如 々々），不猜读
     const baseValues = char === '々' && key === '々' ? new Set<string>() : new Set([...lookupStatic(key), ...(index[key] ?? [])]);
     const set = new Set(baseValues);
-    if (i > 0) for (const v of baseValues) {
-      if (/^[かきくけこさしすせそたちつてとはひふへほ]/u.test(v)) set.add((v[0] + '\u3099').normalize('NFC') + v.slice(1));
+    // 数字与量词可被词典拆开（「一」+「分間」）。整词已明确读作半浊音时也允许首字参与对齐。
+    if (i > 0 || /^[ぱぴぷぺぽ]/u.test(sound)) for (const v of baseValues) {
+      if (i > 0 && /^[かきくけこさしすせそたちつてとはひふへほ]/u.test(v)) set.add((v[0] + '\u3099').normalize('NFC') + v.slice(1));
       if (/^[はひふへほ]/u.test(v)) set.add((v[0] + '\u309a').normalize('NFC') + v.slice(1));
     }
     const sokuonSet = new Set<string>();

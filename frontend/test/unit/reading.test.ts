@@ -34,7 +34,7 @@ it.each([
   ['学校','がっ/こう'], ['失敗','しっ/ぱい'], ['笑顔','え/がお'], ['大切','たい/せつ'], ['東京','とう/きょう'],
   ['春風','はる/かぜ'], ['完璧','かん/ぺき'], ['青春','せい/しゅん'], ['記憶','き/おく'], ['奇跡','き/せき'],
   ['出発','しゅっ/ぱつ'], ['心配','しん/ぱい'], ['一本','いっ/ぽん'], ['日本','に/ほん'], ['日本','にっ/ぽん'],
-  ['十本','じっ/ぽん'], ['十本','じゅっ/ぽん'],
+  ['十本','じっ/ぽん'], ['十本','じゅっ/ぽん'], ['分間','ぷん/かん'],
 ])('静态音训与促音、半浊音对齐 %s %s', (surface, pattern) => {
   const readings = pattern.split('/');
   const parts = alignReading(span(surface, readings.join('')), {}, {}, lookupStaticKanjiReadings);
@@ -381,6 +381,40 @@ it('词形与上下文读音纠正：时间后「君」、人数「一人/二人
   // 孤立 々 不猜读
   expect(resolveMorphemeReadings([{ surface_form: '々', reading: '々', pos: '記号' }])[0]?.reading).toBeUndefined();
   expect(fallbackSingleKanjiReading('々', { 々: ['のま'] }, lookupStaticKanjiReadings)).toBeUndefined();
+});
+
+it('数量词音变保留原音为候选，异读、非量词和跨停顿语境保持原样', () => {
+  const one = { surface_form: '一', reading: 'イチ', pos: '名詞' };
+  const hatsu = { surface_form: '発', reading: 'ハツ', pos: '名詞' };
+  const result = resolveMorphemeReadings([one, hatsu]);
+  expect(result.map((m) => m.candidates)).toEqual([['イッ', 'イチ'], ['パツ', 'ハツ']]);
+  expect(result[1]?.candidateInfos?.[0]?.source).toBe('context-rule');
+  expect(one.reading).toBe('イチ');
+  expect(hatsu.reading).toBe('ハツ');
+  for (const words of [
+    [one, { surface_form: '分', reading: 'ブン', pos: '名詞' }],
+    [one, { surface_form: '発見', reading: 'ハッケン', pos: '名詞' }],
+    [{ ...one, pos_detail_1: '人名' }, hatsu],
+    [one, { surface_form: ' ', pos: '記号' }, hatsu],
+  ]) expect(resolveMorphemeReadings(words)).toEqual(words);
+});
+
+it('独立名词与后缀的消歧仅重排词典候选，保留时间后缀「後」和无依据的迭字符', () => {
+  const after = { surface_form: '後', reading: 'ゴ', candidates: ['ゴ', 'アト'], pos: '名詞' };
+  const ni = { surface_form: 'に', pos: '助詞' };
+  expect(resolveMorphemeReadings([after, ni])[0]?.candidates).toEqual(['アト', 'ゴ']);
+  expect(resolveMorphemeReadings([{ surface_form: '年', pos: '名詞' }, after, ni])[1]?.reading).toBe('ゴ');
+  const relative = { surface_form: '相対', reading: 'アイタイ', candidates: ['アイタイ', 'ソウタイ'] };
+  expect(resolveMorphemeReadings([relative, { surface_form: '性' }])[0]?.reading).toBe('ソウタイ');
+  expect(resolveMorphemeReadings([relative, { surface_form: 'する' }])[0]?.reading).toBe('アイタイ');
+  expect(resolveMorphemeReadings([
+    { surface_form: '甘', pos: '形容詞', basic_form: '甘い', reading: 'アマ' },
+    { surface_form: '々', pos: '記号', reading: '々' },
+  ])).toMatchObject([{ surface_form: '甘々', reading: 'アマアマ' }]);
+  expect(resolveMorphemeReadings([
+    { surface_form: '寒', pos: '形容詞', basic_form: '寒い', reading: 'サム' },
+    { surface_form: '々', pos: '記号', reading: '々' },
+  ])[1]?.reading).toBeUndefined();
 });
 
 it('已对齐的迭字符 々（時々、日々、人々）完整通过注音挂载、已计时补注与遗漏检查，孤立 々 不报错', async () => {

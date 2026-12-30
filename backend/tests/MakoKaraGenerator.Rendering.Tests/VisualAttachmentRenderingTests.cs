@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
@@ -12,6 +13,19 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 public sealed class VisualAttachmentRenderingTests
 {
+    [Fact]
+    public async Task 下划线指南示例与清单声明可严格编译()
+    {
+        static string Guide([CallerFilePath] string file = "") =>
+            Path.Combine(Path.GetDirectoryName(file)!, "../../../docs/style-reference/guide-sweep-attachment.md");
+        string text = File.ReadAllText(Guide()).ReplaceLineEndings("\n");
+        string Block(string lang, int index = 1) => text.Split("```" + lang + "\n", StringSplitOptions.None)[index]
+            .Split("```", StringSplitOptions.None)[0];
+        var requires = JsonNode.Parse(Block("json"))!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
+        var package = await CompileControllerAsync(Block("csharp"), requires, "Underline", outputs: JsonNode.Parse(Block("json", 2))!.AsArray());
+        Assert.Empty(package.Artifact.Diagnostics);
+    }
+
     [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]

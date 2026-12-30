@@ -67,6 +67,8 @@ public sealed partial class SkiaRenderPipeline
             if (Includes(token.Id) && token.StyleOverride is { } overlay) yield return ResolveElementStyle(lineStyle, overlay);
         foreach (var output in prepared.TokenStyles)
             if (output.Target.BindingId.Value == binding && Includes(output.Target.TokenId.Value)) yield return prepared.GetTokenDrawingStyle(output.Target);
+        foreach (var entry in prepared.ClusterStyles.Values)
+            if (entry.Target.BindingId.Value == binding && Includes(entry.Target.TokenId.Value)) yield return entry.Drawing;
         foreach (var output in prepared.BaseStyles)
             if (output.Target.BindingId.Value == binding && Includes(output.Target.TokenId.Value)) yield return prepared.GetBaseDrawingStyle(output.Target);
         foreach (var target in prepared.BaseAppearances.Keys)

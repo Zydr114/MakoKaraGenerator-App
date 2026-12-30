@@ -183,6 +183,17 @@ public sealed partial class SkiaRenderPipeline
             foreach (var step in plan.Parts)
             {
                 if (step.Member != member) continue;
+                if (step.Slice is { } slice && resources.CaptureCluster is { } captureTarget
+                    && !slice.Units.Contains((captureTarget.RubyId?.Value, captureTarget.UnitIndex))) continue;
+                var previousSlice = resources.MaterialSlice;
+                resources.MaterialSlice = step.Slice;
+                try { DrawStep(step); }
+                finally { resources.MaterialSlice = previousSlice; }
+            }
+            if (replacements is not null) AddReplacementLayers(run, plan, state, member, owner, replacements);
+
+            void DrawStep(ObjectPartStep step)
+            {
                 if (step.Range is { First: > 0 } && step.Kind != ObjectPartKind.KnownEmpty && strokeStart < 0)
                     strokeStart = state.Layers.Count;
                 var band = step.Sung switch { false => sides = new(), true => sides, null => null };
@@ -194,7 +205,7 @@ public sealed partial class SkiaRenderPipeline
                 }
                 if (step.Kind != ObjectPartKind.KnownEmpty && !step.Layers.IsEmpty)
                     ApplyMaterialLayers(run, plan, state, step, owner, below, band, memberBounds ?? bounds);
-                if (step.Sung == false) continue;
+                if (step.Sung == false) return;
                 if (step.Sung == true && sides?.Seen == true) MergeWipeSides(request, plan, state, step);
                 sides = null;
                 if (step.Range is { First: 0 } && strokeStart >= 0)
@@ -203,7 +214,6 @@ public sealed partial class SkiaRenderPipeline
                     strokeStart = -1;
                 }
             }
-            if (replacements is not null) AddReplacementLayers(run, plan, state, member, owner, replacements);
         }
 
         void AddMaterial(ObjectPartStep step, WipeBandProbe? band, ref GraphRect? memberBounds)

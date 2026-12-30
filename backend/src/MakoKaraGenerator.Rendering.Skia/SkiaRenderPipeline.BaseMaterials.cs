@@ -10,7 +10,8 @@ public sealed partial class SkiaRenderPipeline
         SceneCaptureTarget CaptureTarget, PreparedMaterialSlot Slot, MaterialValue.PackageMaterial Material)
     {
         internal PreparedMaterialLayer? Layer { get; init; }
-        internal TextTarget? TextTarget => Layer?.Write.Target ?? (CaptureTarget is SceneCaptureTarget.Base basic ? new TextTarget.Base(basic.Target) : null);
+        internal TextClusterTarget? Cluster { get; init; }
+        internal TextTarget? TextTarget => Cluster is { } leaf ? new TextTarget.Cluster(leaf) : Layer?.Write.Target ?? (CaptureTarget is SceneCaptureTarget.Base basic ? new TextTarget.Base(basic.Target) : null);
         internal static ObjectMaterialBinding From(PreparedMaterialBinding binding)
             => new(binding.Owner, binding.Target, SkiaRenderPipeline.CaptureTarget(binding.Target), binding.Slot, binding.Material);
         internal static ObjectMaterialBinding From(PreparedBaseMaterialBinding binding)

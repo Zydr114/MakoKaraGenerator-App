@@ -10,6 +10,15 @@ public sealed partial class SkiaRenderPipeline
     {
         foreach (var binding in frame.Materials) yield return ObjectMaterialBinding.From(binding);
         foreach (var binding in frame.BaseMaterials) yield return ObjectMaterialBinding.From(binding);
+        foreach (var binding in frame.ClusterMaterials)
+        {
+            var leaf = binding.Target;
+            BaseTokenTarget basic = new(leaf.TokenId, leaf.BindingId);
+            ImageEffectTarget.Token token = new(new(leaf.TokenId, leaf.BindingId));
+            var capture = leaf.RubyId is null && frame.BaseAppearances.ContainsKey(basic)
+                ? new SceneCaptureTarget.Base(basic) : CaptureTarget(token);
+            yield return new(binding.Owner, token, capture, binding.Slot, binding.Material) { Cluster = leaf };
+        }
         foreach (var layer in frame.MaterialLayers)
         {
             if (layer.Write.Opacity == 0 || layer.Write.Material is not MaterialValue.PackageMaterial material) continue;

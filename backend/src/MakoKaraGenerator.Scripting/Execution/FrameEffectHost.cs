@@ -145,6 +145,8 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<BaseTokenTarget, StyleUpdate> baseStyles = [];
         Dictionary<(BaseTokenTarget, MaterialSlot), ActiveEffect> baseMaterialOwners = [];
         Dictionary<V2.TextClusterTarget, Affine2> clusterTransforms = [];
+        Dictionary<V2.TextClusterTarget, StyleUpdate>? clusterStyles = null;
+        Dictionary<(V2.TextClusterTarget, MaterialSlot), PreparedMaterialOwner>? clusterOwners = null;
         Dictionary<V2.TextTarget, ActiveEffect> partitionOwners = [];
         Dictionary<V2.TextTarget, PreparedTextWarpBinding> textWarps = [];
         var projections = ImmutableArray.CreateBuilder<PreparedProjectionBinding>();
@@ -300,6 +302,15 @@ internal sealed partial class FrameEffectHost : IDisposable
                     partitionOwners[new V2.TextTarget.Base(style.Target)] = active;
                     foreach (var slot in MaterialSlots(style.Update)) baseMaterialOwners[(style.Target, slot)] = active;
                 }
+                foreach (var (leaf, update) in output.ClusterStyles)
+                {
+                    clusterStyles ??= [];
+                    clusterOwners ??= [];
+                    clusterStyles[leaf] = clusterStyles.TryGetValue(leaf, out var prior) ? prior.Then(update) : update;
+                    partitionOwners[new V2.TextTarget.Cluster(leaf)] = active;
+                    var owner = new PreparedMaterialOwner.Script(definition.Id, definition.RuntimeHash) { PackageIdentity = definition.PackageIdentity };
+                    foreach (var slot in MaterialSlots(update)) clusterOwners[(leaf, slot)] = owner;
+                }
                 foreach (var transform in output.ClusterTransforms)
                 {
                     var matrix = transform.LocalMatrix.Compose(clusterTransforms.GetValueOrDefault(transform.Target, Affine2.Identity));
@@ -440,6 +451,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                     deferDerivedProjections: hasActiveWarps);
             }
             if (clusterFonts is not null) prepared = prepared.WithClusterFonts(clusterFonts.ToImmutable());
+            if (clusterStyles is not null) prepared = prepared.WithClusterStyles(clusterStyles, clusterOwners!);
             if (textOpacities.Count > 0) prepared = prepared.WithTextOpacities(textOpacities.ToImmutable());
             if (!finalWarps.IsEmpty)
             {

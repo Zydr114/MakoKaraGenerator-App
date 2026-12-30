@@ -18,6 +18,9 @@ public sealed partial class SkiaRenderPipeline
     {
         if (prepared is null) return false;
         if (prepared.GetOpacityPartitions(new(binding)) is { } changed && (token is null || changed.Contains(new(token)))) return true;
+        if (!prepared.ClusterStyles.IsEmpty && (token is null
+            ? prepared.ClusterStyles.Keys.Any(item => item.BindingId.Value == binding)
+            : !prepared.GetClusterStyles(new(new(token), new(binding))).IsEmpty)) return true;
         foreach (var item in prepared.BaseTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.BaseStyles) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.ClusterTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
@@ -34,6 +37,8 @@ public sealed partial class SkiaRenderPipeline
 
     private static bool HasBaseDecorations(PreparedRenderFrame? prepared, string binding, string token)
     {
+        if (prepared is { ClusterStyles.IsEmpty: false } && prepared.GetClusterStyles(new(new(token), new(binding)))
+            .Any(static style => style.Target.RubyId is null)) return true;
         if (prepared is null || prepared.TransientGlows.IsEmpty && prepared.TransientShadows.IsEmpty) return false;
         BaseTokenTarget target = new(new(token), new(binding));
         return !prepared.GetTransientGlows(target).IsEmpty || !prepared.GetTransientShadows(target).IsEmpty;
@@ -45,7 +50,9 @@ public sealed partial class SkiaRenderPipeline
             || prepared.BaseStyles.Any(item => item.Target.BindingId.Value == binding && item.Target.TokenId.Value == token)) return false;
         var clusters = prepared.ClusterTransforms.Where(item => item.Target.BindingId.Value == binding && item.Target.TokenId.Value == token).ToArray();
         var opacity = prepared.GetOpacityPartitions(new(binding))?[new(token)];
-        return (clusters.Length > 0 || opacity?.Any() == true) && clusters.All(static item => item.Target.RubyId is not null)
+        var styles = prepared.GetClusterStyles(new(new(token), new(binding)));
+        return (clusters.Length > 0 || opacity?.Any() == true || !styles.IsEmpty)
+            && styles.All(static item => item.Target.RubyId is not null) && clusters.All(static item => item.Target.RubyId is not null)
             && opacity?.Any(static item => item.RubyId is null) != true;
     }
 
@@ -84,13 +91,18 @@ public sealed partial class SkiaRenderPipeline
             ? prepared!.GetBaseDrawingStyle(target) : familyStyle;
         var opacities = !applyOpacity ? null : prepared?.GetOpacityPartitions(target.BindingId)?[target.TokenId]
             .Where(item => item.RubyId?.Value == ruby?.Id).ToDictionary(item => item.UnitIndex, item => prepared.GetClusterOpacity(item));
+        var overrides = prepared is { ClusterStyles.IsEmpty: false }
+            ? prepared.GetClusterStyles(target).Where(item => item.Target.RubyId?.Value == ruby?.Id)
+                .ToDictionary(item => item.Target.UnitIndex, item => item.Drawing)
+            : null;
         if (warped is not null)
         {
-            foreach (var group in MappingRuns(warped.Clusters.Where(cluster => cluster.Target.RubyId?.Value == ruby?.Id), opacities))
+            foreach (var group in MappingRuns(warped.Clusters.Where(cluster => cluster.Target.RubyId?.Value == ruby?.Id), opacities, overrides))
             {
                 double factor = opacities?.GetValueOrDefault(group[0].Target.UnitIndex, 1) ?? 1;
                 if (factor != 0)
-                    yield return WithTransients(new(index, ruby, style, [.. group.Select(cluster => cluster.Target.UnitIndex)], Affine2.Identity,
+                    yield return WithTransients(new(index, ruby, overrides?.GetValueOrDefault(group[0].Target.UnitIndex) ?? style,
+                        [.. group.Select(cluster => cluster.Target.UnitIndex)], Affine2.Identity,
                         new TextTarget.Cluster(group[0].Target), WithoutWorld(group[0].Geometry.Mapping!), OpacityFactor: factor,
                         Depth: group[0].Geometry.Mapping!.Plane is null ? 0 : group.Average(c => c.Geometry.Depth)));
             }
@@ -102,7 +114,7 @@ public sealed partial class SkiaRenderPipeline
         var transforms = prepared?.ClusterTransforms.Where(item => item.Target.TokenId.Value == id
             && item.Target.BindingId.Value == scene.BindingId && item.Target.RubyId?.Value == ruby?.Id)
             .ToDictionary(item => item.Target.UnitIndex);
-        if (transforms is not { Count: > 0 } && opacities is not { Count: > 0 })
+        if (transforms is not { Count: > 0 } && opacities is not { Count: > 0 } && overrides is not { Count: > 0 })
         {
             yield return WithTransients(new(index, ruby, style, units, matrix));
             yield break;
@@ -113,10 +125,11 @@ public sealed partial class SkiaRenderPipeline
         {
             var cluster = transforms?.GetValueOrDefault(unit);
             double factor = opacities?.GetValueOrDefault(unit, 1) ?? 1;
-            if (cluster is null && factor == 1) { run.Add(unit); continue; }
+            var local = overrides?.GetValueOrDefault(unit);
+            if (cluster is null && factor == 1 && local is null) { run.Add(unit); continue; }
             if (run.Count > 0) { yield return WithTransients(new(index, ruby, style, run.ToImmutable(), matrix)); run.Clear(); }
             if (factor != 0)
-                yield return WithTransients(new(index, ruby, style, [unit], cluster is null ? matrix : matrix.Compose(cluster.LocalMatrix),
+                yield return WithTransients(new(index, ruby, local ?? style, [unit], cluster is null ? matrix : matrix.Compose(cluster.LocalMatrix),
                     OpacityFactor: factor));
         }
         if (run.Count > 0) yield return WithTransients(new(index, ruby, style, run.ToImmutable(), matrix));

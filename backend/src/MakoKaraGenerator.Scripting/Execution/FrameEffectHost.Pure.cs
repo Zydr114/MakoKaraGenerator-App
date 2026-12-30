@@ -191,6 +191,8 @@ internal sealed partial class FrameEffectHost
                 .Select(static pair => new BaseTokenTransform(((TextTarget.Base)pair.Key).Value, pair.Value))],
             BaseStyles = [.. styles.Where(static pair => pair.Key is TextTarget.Base)
                 .Select(static pair => new BaseTokenStyle(((TextTarget.Base)pair.Key).Value, pair.Value))],
+            ClusterStyles = [.. styles.Where(static pair => pair.Key is TextTarget.Cluster)
+                .Select(static pair => (((TextTarget.Cluster)pair.Key).Value, pair.Value))],
             ClusterTransforms = [.. transforms.Where(static pair => pair.Key is TextTarget.Cluster)
                 .Select(static pair => new TextClusterTransform(((TextTarget.Cluster)pair.Key).Value, pair.Value))],
         };

@@ -11,7 +11,7 @@ public sealed partial class SkiaRenderPipeline
 {
     // 只在最终目标仍有真实身份时建立局部输入。图的采样表面保持画布空间，避免重采样颜色。
     internal ImageGraphFrameContext BindObjectCoordinates(RenderRequest request, ImageGraphFrameContext frame,
-        CompiledImageGraphDefinition plan, SceneCaptureTarget target, EffectInstanceId? owner, bool? ruby = null)
+        CompiledImageGraphDefinition plan, SceneCaptureTarget target, EffectInstanceId? owner, bool? ruby = null, TextClusterTarget? clusterTarget = null)
     {
         var space = plan.Definition.Space;
         var spectrum = plan.NeedsAudioSpectrum ? request.Project.AudioSpectrum : null;
@@ -49,7 +49,7 @@ public sealed partial class SkiaRenderPipeline
             ? prepared.FinalGeometry.Where(t => t.WithRuby.BindingId == line.Target.BindingId).ToArray()
             : Array.Empty<TokenGeometrySample>();
         var clusters = rows.SelectMany(t => t.Clusters)
-            .Where(c => ruby is null || (c.Target.RubyId is not null) == ruby)
+            .Where(c => (ruby is null || (c.Target.RubyId is not null) == ruby) && (clusterTarget is null || c.Target == clusterTarget))
             .DistinctBy(c => c.Target).OrderBy(c => c.Target.RubyId.HasValue)
             .ThenBy(c => c.Geometry.AdvanceBounds.Left).ToArray();
         var glyph = clusters.Length == 1 ? DrawingGeometry(prepared, clusters[0]) : member;

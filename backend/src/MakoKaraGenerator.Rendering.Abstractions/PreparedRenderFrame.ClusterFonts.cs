@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Rendering;
@@ -22,7 +23,7 @@ public sealed partial class PreparedRenderFrame
             if (target.RubyId is not null || !available.TryGetValue(target, out var sample) || sample.Typography is null)
                 throw PartitionError("InvalidPreparedClusterTarget", "换字体需要真实的底字整形单元。", cluster);
             Independent(sample.Geometry, cluster);
-            TypographyOutput.ValidateFamily(family);
+            if (!FontHandle.IsKey(family)) TypographyOutput.ValidateFamily(family);
         }
         return new(this, OverlayBatches, DiagnosticSnapshot, VisualBudget) { ClusterFonts = fonts };
     }

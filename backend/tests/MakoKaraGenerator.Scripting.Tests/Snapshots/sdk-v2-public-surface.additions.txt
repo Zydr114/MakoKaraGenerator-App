@@ -12,6 +12,18 @@ type enum MakoKaraGenerator.Scripting.V2.SweepRegion : System.IComparable, Syste
   value Unsung = 2
 type interface MakoKaraGenerator.Scripting.V2.ITokenTypographyEffect
   method abstract System.Void ConfigureTypography(MakoKaraGenerator.Scripting.V2.TypographyContext source, MakoKaraGenerator.Scripting.V2.TypographyOutput output)
+type sealed class MakoKaraGenerator.Scripting.FontHandle : System.IEquatable<MakoKaraGenerator.Scripting.FontHandle>
+  method MakoKaraGenerator.Scripting.FontHandle <Clone>$()
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.FontHandle? other)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.FontHandle? left, MakoKaraGenerator.Scripting.FontHandle? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.FontHandle? left, MakoKaraGenerator.Scripting.FontHandle? right)
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.ResourceIdentity Identity { get; }
+  property System.Int32 FaceIndex { get; }
+type sealed class MakoKaraGenerator.Scripting.ResourceCatalog
+  method MakoKaraGenerator.Scripting.FontHandle GetFont(System.String assetId, System.Int32 faceIndex = 0)
 type sealed class MakoKaraGenerator.Scripting.V2.BeatClock
   ctor (System.Double bpm, System.Int64 originUs = 0)
   method System.Double BeatAt(System.Int64 timeUs)
@@ -53,6 +65,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.SectionMap<T>
 type sealed class MakoKaraGenerator.Scripting.V2.TextGeometryIndex
   method System.String? GetClusterText(MakoKaraGenerator.Scripting.V2.TextClusterTarget target)
 type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
+  method System.Void SetFont(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.FontHandle font)
   method System.Void SetFontFamily(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, System.String fontFamilyName)
   method System.Void SetGlyphShape(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.V2.GlyphShape shape)
 type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
@@ -80,14 +93,17 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Glyph : MakoKaraGener
   property MakoKaraGenerator.Scripting.V2.GlyphFace Face { get; }
   property virtual System.Type EqualityContract { protected get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TypographyContext
+  method MakoKaraGenerator.Scripting.FontHandle GetFont(System.String assetId, System.Int32 faceIndex = 0)
   property MakoKaraGenerator.Scripting.ParameterValues Parameters { get; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceToken> Tokens { get; }
   property System.UInt64 Seed { get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TypographyOutput
   method System.Void Set(MakoKaraGenerator.Scripting.TokenId tokenId, System.String? fontFamilyName = null, System.Single? fontSizePx = null)
+  method System.Void SetFont(MakoKaraGenerator.Scripting.TokenId tokenId, MakoKaraGenerator.Scripting.FontHandle font, System.Single? fontSizePx = null)
 type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ClusterFont = cluster.font
   field const System.String ClusterGlyph = cluster.glyph
+  field const System.String FontHandle = resources.fontHandle
   field const System.String TokenTypography = token.typography
   field const System.String TypographyRead = typography.read
 type static class MakoKaraGenerator.Scripting.V2.GlyphStroke

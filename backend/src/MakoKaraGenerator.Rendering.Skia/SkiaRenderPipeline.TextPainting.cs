@@ -173,11 +173,23 @@ public sealed partial class SkiaRenderPipeline
 
         // 扫字线高亮在本态填充与各圈描边画完后各叠一遍（P3 设计 §10.3）；没有峰时绘制与之前完全相同。
         var peaks = _wipe.HighlightPeaks(rubyGlyph, capture);
+        var drawings = capture is { RawGeometry: true } or { StrokeOnly: true } or { ShadowOnly: true }
+            ? null : _geometry.LayoutEngine.GlyphsFor(shaped);
+        DrawGlyphLayers(false);
         if (style.Unsung.Strokes is { IsEnabled: true } strokes)
             DrawStrokes(canvas, shaped, options, originX, baselineY, strokes, style, composition, device, antialias, drawUnitIndices, capture, lineSpan, peaks);
 
         if (capture?.StrokeOnly == true) return;
         DrawFill();
+        DrawGlyphLayers(true);
+
+        void DrawGlyphLayers(bool above)
+        {
+            if (drawings is null) return;
+            foreach (var (index, drawing) in drawings)
+                if (drawUnitIndices.IsDefault || drawUnitIndices.Contains(index))
+                    drawing.DrawLayers(canvas, originX, baselineY, style.Opacity, antialias, sungPass, above, capture);
+        }
 
         void DrawFill()
         {

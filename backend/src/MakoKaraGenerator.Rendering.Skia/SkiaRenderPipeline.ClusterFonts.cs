@@ -18,6 +18,8 @@ public sealed partial class SkiaRenderPipeline
             frame.ClusterFonts.ToLookup(item => item.Key.BindingId.Value, StringComparer.Ordinal);
         internal readonly ILookup<string, KeyValuePair<TextClusterTarget, GlyphFace>> Faces =
             frame.GlyphFaces.ToLookup(item => item.Key.BindingId.Value, StringComparer.Ordinal);
+        internal readonly Dictionary<(string Binding, string Token), TokenGeometrySample> Families =
+            frame.GlyphFaces.IsEmpty ? [] : frame.FinalGeometry.ToDictionary(t => (t.WithRuby.BindingId.Value, t.WithRuby.TokenId.Value));
         internal readonly Dictionary<string, LineLayout> Lines = new(StringComparer.Ordinal);
     }
 
@@ -52,7 +54,10 @@ public sealed partial class SkiaRenderPipeline
             if ((uint)index >= (uint)units.Count)
                 throw new PreparedFrameException("InvalidPreparedClusterTarget", "字形超出当前行的整形范围。");
             var slot = units[index];
-            var drawing = new GlyphDrawing(face, slot.X + .5 * slot.Advance, options[index].FontSizePx);
+            var token = cache.Families[(binding, target.TokenId.Value)];
+            var sample = SweepSample.At(token.ProgressPath, token.SweepSegments, frame.TimeUs);
+            var drawing = new GlyphDrawing(face, slot.X + .5 * slot.Advance, options[index].FontSizePx,
+                effects: _imageEffects, device: _device, sweep: sample);
             var box = drawing.Bounds;
             units[index] = slot with { Glyphs = [new(0, slot.X, 0,
                 new((float)box.Left, (float)box.Top, (float)box.Right, (float)box.Bottom))] };

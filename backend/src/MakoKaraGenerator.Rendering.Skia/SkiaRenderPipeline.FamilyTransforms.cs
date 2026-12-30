@@ -342,7 +342,9 @@ public sealed partial class SkiaRenderPipeline
                 return;
             }
             var scope = run.Token is { } index ? sample with { Tokens = [sample.Tokens.Single(item => item.Index == index)] } : sample;
-            bool transientState = paint?.Recipe.IncludeShadow != false && TransientShadowsDiffer(run.TransientShadows);
+            bool transientState = paint?.Recipe.IncludeShadow != false && TransientShadowsDiffer(run.TransientShadows)
+                || prepared is { GlyphFaces.IsEmpty: false } && _geometry.LayoutEngine.GlyphsFor(shaped) is { } glyphs
+                    && glyphs.Values.Any(g => g.HasSweepLayers);
             using var wipe = BuildWipe(scope, basis, origin, surface.LocalClipBounds, transientState || WipeEdges(style, paint),
                 item => item.Index == run.Token ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item),
                 lineStyle.FontSizePx, isolatedToken: run.Token is not null);

@@ -54,7 +54,7 @@ public sealed partial class EffectPackageDefinition
                 foreach (string capability in output.Requires)
                 {
                     if (kind == "controller" && contents.OptionalRequires.Any(item => item.Capability == capability)) continue;
-                    if (capability is "token.typography" or "cluster.font" or "cluster.glyph" &&
+                    if (capability is "token.typography" or "cluster.font" or "cluster.glyph" or "cluster.glyphLayers" &&
                         (kind != "controller" || output.Kind != "StyleModulation" ||
                          output.Target != (capability == "token.typography" ? "baseToken" : "cluster")))
                         throw Error("PackageOutputTargetUnsupported", path + ".outputs." + output.Id, "排版或换字体输出目标与能力不匹配。");

@@ -18,7 +18,7 @@ public static class EffectPackageProfiles
         "token.affine", "line.affine", "group.affine", "mark.affine", "cluster.affine",
         "token.opacity", "group.opacity", "cluster.opacity", "line.opacity", "timeline.index", "timeline.events.v2", "line.exit",
         "style.fill", "style.stroke", "style.shadow", "style.glow", "style.wipe", "style.glow.transient", "style.shadow.transient",
-        "token.warp", "cluster.warp", "cluster.glyph", "mark.warp", "geometry.outline", "sweep.ink", "geometry.deformer", "geometry.history", "transform.25d",
+        "token.warp", "cluster.warp", "cluster.glyph", "cluster.glyphLayers", "mark.warp", "geometry.outline", "sweep.ink", "geometry.deformer", "geometry.history", "transform.25d",
         "image.graph", "image.graph.group", "image.graph.weight", "graph.space.local", "graph.params.dynamic", "shader.stdlib.v1",
         "graph.surface.float", "graph.nodes.v2", "material.uniform", "material.localUV", "material.glyphSdf", "material.layer.transient",
         "audio.spectrum", "audio.rhythm", "audio.gpuTexture", "particles.continuous", "particles.burst", "particles.sources.v2", "particles.attachment",

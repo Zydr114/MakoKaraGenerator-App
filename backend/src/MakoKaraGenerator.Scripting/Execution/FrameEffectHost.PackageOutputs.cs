@@ -28,6 +28,11 @@ internal sealed partial class FrameEffectHost
             && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
                 && item.Requires.Contains(V2.CapabilityNames.ClusterGlyph, StringComparer.Ordinal)))
             throw new EffectOutputException("UndeclaredPackageOutput", "字形替换需要声明 cluster.glyph 的 StyleModulation/cluster 输出。");
+        if (output.TextWrites.Any(static write => write is V2.TextWrite.Glyph { Face.Layers.IsEmpty: false })
+            && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
+                && item.Requires.Contains(V2.CapabilityNames.ClusterGlyph, StringComparer.Ordinal)
+                && item.Requires.Contains(V2.CapabilityNames.ClusterGlyphLayers, StringComparer.Ordinal)))
+            throw new EffectOutputException("UndeclaredPackageOutput", "分层字面需要在同一输出中声明 cluster.glyph 和 cluster.glyphLayers。");
         if (output.TextWrites.Any(static write => write is V2.TextWrite.FontFamily)
             && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
                 && item.Requires.Contains(V2.CapabilityNames.ClusterFont, StringComparer.Ordinal)))

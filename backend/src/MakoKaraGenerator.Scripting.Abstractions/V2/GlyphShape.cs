@@ -77,7 +77,7 @@ public sealed partial class GlyphFace
     internal GlyphFace(GlyphShape body) => Body = body ?? throw new ArgumentNullException(nameof(body));
     /// <summary>参与原生扫字与材质的主体。</summary>
     public GlyphShape Body { get; }
-    internal int Cost => Body.Cost;
+    internal int Cost => Body.Cost + Layers.Sum(layer => 16 + layer.Shape.Cost);
     internal const int MaxFrameCost = Path2Builder.MaximumSegments * 4;
 }
 
@@ -101,6 +101,10 @@ public sealed partial class TextOutput
             if (_glyphWrites is null || !_glyphWrites.TryGetValue(target, out int index))
                 throw new EffectOutputException("PropertyTargetUnsupported", "字形替换仅支持真实的独立底字字簇。");
             face ??= new GlyphFace(shape!);
+            if (!face.Layers.IsEmpty) Require(cluster, CapabilityNames.ClusterGlyphLayers);
+            foreach (var image in face.Images())
+                if (!_resources.Contains(image))
+                    throw new EffectOutputException("InvalidGlyphResource", "字面图片不属于当前实例的固定包修订。");
             if ((_glyphCost += face.Cost + 1) > GlyphFace.MaxFrameCost)
                 throw new EffectOutputException("GlyphBudgetExceeded", "字形写入超出帧预算。");
             var write = new TextWrite.Glyph(cluster, face);

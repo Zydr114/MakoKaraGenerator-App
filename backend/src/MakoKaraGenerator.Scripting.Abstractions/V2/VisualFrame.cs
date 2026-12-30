@@ -152,7 +152,23 @@ public sealed class ParticleFrame
         _token.ThrowIfCancellationRequested(); _trails.Add(id, result); _trailNodes += result.Length;
         return result;
     }
-    internal void Invalidate() { _closed = true; _readTrail = null; _trails.Clear(); }
+    private TextGeometryIndex? _visualIndex;
+    internal TextGeometryIndex Geometry(in VisualFrame frame)
+    {
+        RequireOpen();
+        var scene = frame.FinalGeometry;
+        return _visualIndex ??= new(new(frame.TimeUs, BaselineStyles.Empty, scene.Presentations, scene.Tokens,
+            scene.Lines, scene.Marks, scene.Groups, frame.Binding, frame.OutputMode, _token),
+            [.. scene.Presentations.LinesInBinding.Select(static item => new TextLineLoad(item))], frame.Content);
+    }
+
+    internal void Invalidate()
+    {
+        _closed = true;
+        _readTrail = null;
+        _trails.Clear();
+        _visualIndex?.Invalidate();
+    }
     internal void RequireOpen()
     {
         if (_closed) throw new EffectOutputException("InvalidVisualOutputStage", "粒子视图已经离开本次晚期调用。");

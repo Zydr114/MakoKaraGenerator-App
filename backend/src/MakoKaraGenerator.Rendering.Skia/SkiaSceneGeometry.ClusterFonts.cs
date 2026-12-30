@@ -13,7 +13,8 @@ public sealed partial class SkiaSceneGeometry
     internal readonly record struct ClusterDrawing(ShapedDrawUnit Unit, TextLayoutOptions Options);
 
     private static ClusterTypography ReadTypography(TextLayoutOptions options, ShapedDrawUnit unit) =>
-        new(options.FamilyName, unit.FamilyName, options.FontSizePx, options.FontWeight, options.IsBold, options.IsItalic);
+        new(FontHandle.IsKey(options.FamilyName) ? unit.FamilyName : options.FamilyName,
+            unit.FamilyName, options.FontSizePx, options.FontWeight, options.IsBold, options.IsItalic);
 
     // 与原轮廓入口一样按行共享，不在准备帧内持有原生字体或设备。
     private sealed class ClusterFontSource(WeakReference<SkiaSceneGeometry> owner, LineLayout layout,
@@ -59,7 +60,9 @@ public sealed partial class SkiaSceneGeometry
     internal ClusterDrawing ResolveClusterFont(ShapedLine line, int index, TextLayoutOptions options, string family)
     {
         var slot = line.DrawUnits[index];
-        if (family == options.FamilyName || family == slot.FamilyName) return new(slot, options);
+        bool exact = FontHandle.IsKey(family);
+        bool distinctFaces = exact || FontHandle.IsKey(options.FamilyName);
+        if (family == options.FamilyName || (!distinctFaces && family == slot.FamilyName)) return new(slot, options);
 
         // 只取一个已经验证可独立绘制的完整字簇。源字距已经算入分配宽度，拆开的新字形之间不再加字距。
         var drawing = options with { FamilyName = family, LetterSpacingPx = 0 };
@@ -68,7 +71,8 @@ public sealed partial class SkiaSceneGeometry
         var replacement = cache.GetOrAdd(LayoutKey.Create(text, drawing), _layoutEngine, text, drawing);
         if (replacement.HasMissingGlyphs || replacement.DrawUnits.IsEmpty) return new(slot, options);
         string actual = replacement.DrawUnits[0].FamilyName;
-        if (actual == slot.FamilyName) return new(slot, options);
+        if ((!distinctFaces && actual == slot.FamilyName)
+            || (exact && replacement.Elements.Any(static unit => unit.IsFallback))) return new(slot, options);
 
         // 多个新字形（例如 ffi）仍占据一个稳定绘制单元。该单元只允许一个字体内部的 glyph ID。
         float dx = slot.X + (slot.Advance - replacement.Width) / 2;

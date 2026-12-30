@@ -36,7 +36,7 @@ internal sealed partial class FrameEffectHost
                 // 只按输出绑定授权，订阅整个工程不会扩大写入范围。排除前奏合成目标和字幕。
                 var allowed = subscriptions[i].OutputScope.TokenIds;
                 TypographyContext source = new([.. allowed.Where(id => lyrics.Contains(id.Value)).Select(content.GetToken)],
-                    definition.Parameters, definition.Seed);
+                    definition.Parameters, definition.Seed) { Fonts = definition.Resources };
                 var output = new TypographyOutput(source);
                 try
                 {

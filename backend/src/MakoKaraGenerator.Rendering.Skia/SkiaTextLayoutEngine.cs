@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text;
 using MakoKaraGenerator.Core.Text;
+using FontHandle = MakoKaraGenerator.Scripting.FontHandle;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
@@ -101,6 +102,24 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
     {
         private readonly List<SKData> _buffers = [];
         private readonly List<Entry> _entries = [];
+        private Dictionary<string, Entry>? _faces;
+
+        internal SKTypeface OpenExact(string key)
+        {
+            // 首次显式按句柄选择时才建立索引。一个 TTC 内所有字面共享同一文件摘要。
+            if (_faces is null)
+            {
+                var faces = new Dictionary<string, Entry>(StringComparer.Ordinal);
+                foreach (var group in _entries.GroupBy(static entry => entry.Data))
+                {
+                    string digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(group.Key.AsSpan()));
+                    foreach (var entry in group) faces.TryAdd(FontHandle.KeyFor(digest, entry.Index), entry);
+                }
+                _faces = faces;
+            }
+            return _faces.TryGetValue(key, out var found) ? Open(found)
+                : throw new InvalidDataException("本会话未加载所请求的包内字体字面。");
+        }
         internal IEnumerable<string> Families => _entries.Select(entry => entry.Family);
         internal FixedFontCatalog(IEnumerable<ReadOnlyMemory<byte>> fonts)
         {
@@ -551,6 +570,8 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
         int weight = options.IsBold ? Math.Max(700, options.FontWeight) : options.FontWeight;
         using SKFontStyle style = new(weight, SKFontStyle.Normal.Width,
             options.IsItalic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
+        if (FontHandle.IsKey(options.FamilyName))
+            return _fixedFonts?.OpenExact(options.FamilyName!) ?? throw new InvalidDataException("当前会话没有固定包字体。");
         return CreateUsableTypeface(ResolveFamilyNameCore(options.FamilyName), style);
     }
 

@@ -18,6 +18,23 @@ public static class EffectPackageResourceCatalog
             [.. definition.SvgResources.ById.Values.Where(resource => resource.Mode == SvgResourceMode.Vector).Select(resource => resource.Id)],
             definition.SvgResources.ById.Values.Where(resource => resource.Mode == SvgResourceMode.Atlas)
                 .ToImmutableDictionary(resource => resource.Id, resource => resource.Variants.Select(variant => variant.Id).ToImmutableArray(), StringComparer.Ordinal));
+        if (definition.Contents.Requires.Contains(CapabilityNames.FontHandle, StringComparer.Ordinal))
+        {
+            var fonts = ImmutableDictionary.CreateBuilder<string, (string Digest, int Count)>(StringComparer.Ordinal);
+            foreach (var file in definition.Contents.Files.Where(static item => item.Role == "font"))
+            {
+                var bytes = file.Content.AsSpan();
+                uint count = 1;
+                if (bytes.StartsWith("ttcf"u8))
+                {
+                    count = bytes.Length < 12 ? 0 : System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes[8..]);
+                    if (count == 0 || count > (bytes.Length - 12) / 4)
+                        throw new EffectPackageException("PackageFontInvalid", file.Path, "固定字体集合索引无效。");
+                }
+                fonts.Add(file.Path, (file.Sha256, (int)count));
+            }
+            catalog = catalog.WithFonts(fonts.ToImmutable());
+        }
         if (!definition.Controllers.Any(controller => controller.Capabilities.Contains(CapabilityNames.GraphParamsDynamic)))
             return catalog;
         var metadata = ImmutableDictionary.CreateBuilder<string, ShaderMetadata>(StringComparer.Ordinal);

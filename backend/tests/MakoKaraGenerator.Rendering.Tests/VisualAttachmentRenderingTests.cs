@@ -26,6 +26,35 @@ public sealed class VisualAttachmentRenderingTests
         Assert.Empty(package.Artifact.Diagnostics);
     }
 
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void 前奏已熄灭的倒数单元可独立选择是否继承透明度(bool inherit)
+    {
+        var style = LeadInStyleSpec.InlineCountdownText with { Effects = new() { ParticipateInTextEffects = true } };
+        var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(style: style));
+        using var renderer = new SkiaRenderPipeline();
+        const long time = 11_000_000;
+        var scene = renderer.GetSceneFrame(snapshot, time);
+        var line = scene.Lines.Single(l => l.CueId == "cue-first");
+        var unit = line.LeadIn!.Units[0];
+        Assert.Equal(0, unit.UnitOpacity);
+        var target = scene.TokenGeometries.Single(t => t.WithRuby.TokenId.Value == unit.SyntheticTokenId);
+        var basis = new PreparedRenderFrame(snapshot, time, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition), scene, []);
+        var placement = new VisualAttachment(time, new TextTarget.Base(target.BaseOnly), target.BaseGeometry,
+            SweepMask.Full, target.BaseGeometry.AdvanceBounds.Center, GeometryFollow.Full, inherit, null);
+        var source = new DynamicVisualBatch(new("controller"), new("accent"), OverlayLayer.AboveText)
+        {
+            Placement = VisualLayer.AboveText, Transforms = [Affine2.Identity],
+            Mesh = Mesh.Grid(new(-5, -5, 5, 5), 1, 1, ColorRgba.White),
+        };
+        var batch = new AttachedBatch(source.InstanceId, source.Id, source.Layer, [new(source, placement)]);
+        var frame = basis.WithOverlayOutput([batch], [], owners: [new(source.InstanceId, "hash", null)]);
+        using var pixels = renderer.Render(RenderRequest.At(snapshot, time) with { PreparedFrame = frame, TransparentBackground = true });
+        var point = target.BaseGeometry.MapPoint(placement.Origin);
+        Assert.True(pixels.TryGetPixel((int)point.X, (int)point.Y, out var center));
+        Assert.Equal(inherit ? 0 : 255, center.Alpha);
+    }
+
     [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]

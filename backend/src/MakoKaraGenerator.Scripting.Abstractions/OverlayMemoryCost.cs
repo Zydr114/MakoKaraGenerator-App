@@ -12,6 +12,7 @@ public static class OverlayMemoryCost
         {
             return 256 + (batch switch
             {
+                V2.AttachedBatch attached => attached.Items.Sum(static item => item.Cost),
                 V2.DynamicVisualBatch dynamicBatch => dynamicBatch.EstimatedBytes,
                 V2.TextSurfaceBatch text => text.EstimatedBytes,
                 DotBatch dots => dots.ItemCount * 64,

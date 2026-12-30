@@ -1,4 +1,14 @@
 # SDK 2.10 author surface additions
+type enum MakoKaraGenerator.Scripting.V2.GeometryFollow : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value Affine = 2
+  value Full = 3
+  value Position = 0
+  value PositionRotation = 1
+type enum MakoKaraGenerator.Scripting.V2.GlyphAnchor : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value AdvanceCenter = 1
+  value Baseline = 3
+  value InkCenter = 2
+  value Layout = 0
 type enum MakoKaraGenerator.Scripting.V2.GlyphColorMode : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
   value Mask = 0
   value Multiply = 1
@@ -138,14 +148,27 @@ type sealed class MakoKaraGenerator.Scripting.V2.TypographyContext
 type sealed class MakoKaraGenerator.Scripting.V2.TypographyOutput
   method System.Void Set(MakoKaraGenerator.Scripting.TokenId tokenId, System.String? fontFamilyName = null, System.Single? fontSizePx = null)
   method System.Void SetFont(MakoKaraGenerator.Scripting.TokenId tokenId, MakoKaraGenerator.Scripting.FontHandle font, System.Single? fontSizePx = null)
+type sealed class MakoKaraGenerator.Scripting.V2.VisualOutput
+  method System.Void DrawAttachedAtlasSprite(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.AtlasSprite sprite, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null)
+  method System.Void DrawAttachedMesh2D(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.Mesh2D mesh, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null)
+  method System.Void DrawAttachedPath(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.Path2 path, MakoKaraGenerator.Scripting.ColorRgba color, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null, MakoKaraGenerator.Scripting.V2.PathFillRule fillRule = 0)
+  method System.Void DrawAttachedSprite(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.Sprite sprite, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null)
+  method System.Void DrawAttachedVector(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.VectorVisual vector, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null)
+  method System.Void DrawSweptAtlasSprite(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.AtlasSprite sprite, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
+  method System.Void DrawSweptMesh2D(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.Mesh2D mesh, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
+  method System.Void DrawSweptPath(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.Path2 path, MakoKaraGenerator.Scripting.ColorRgba color, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0, MakoKaraGenerator.Scripting.V2.PathFillRule fillRule = 0)
+  method System.Void DrawSweptSprite(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.Sprite sprite, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
+  method System.Void DrawSweptVector(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.VectorVisual vector, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
 type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ClusterFont = cluster.font
   field const System.String ClusterGlyph = cluster.glyph
   field const System.String ClusterGlyphLayers = cluster.glyphLayers
   field const System.String FontHandle = resources.fontHandle
   field const System.String GlyphSet = resources.glyphSet
+  field const System.String SweepMask = sweep.mask
   field const System.String TokenTypography = token.typography
   field const System.String TypographyRead = typography.read
+  field const System.String VisualsAttachment = visuals.attachment
 type static class MakoKaraGenerator.Scripting.V2.GlyphStroke
   method static MakoKaraGenerator.Scripting.V2.Path2 Expand(MakoKaraGenerator.Scripting.V2.Path2 centerline, System.Double width, MakoKaraGenerator.Scripting.V2.GlyphStrokeCap cap = 1, MakoKaraGenerator.Scripting.StrokeJoin join = 1, System.Double miterLimit = 4, System.Double tolerance = 0.05)
 type static class MakoKaraGenerator.Scripting.V2.SingingEnvelope

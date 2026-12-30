@@ -5,8 +5,9 @@ using MakoKaraGenerator.Core.Effects;
 namespace MakoKaraGenerator.Rendering.Skia;
 
 internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
-    SceneImageEffectResources? imageEffects, SceneSvgEffectResources? svgEffects, GraphExecutionBudget limits) : IDisposable
+    SceneImageEffectResources? imageEffects, SceneSvgEffectResources? svgEffects, ImageSurfaceBudgetSession surfaceBudget, SkiaTextWarpRenderer textWarp) : IDisposable
 {
+    private readonly GraphExecutionBudget limits = surfaceBudget.Limits;
     public void Dispose() { }
 
     internal SvgRenderWorkBudget BeginSvgWork() => new(svgEffects?.MaximumFrameOperations ?? 200_000,
@@ -14,7 +15,7 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
 
     internal void ValidateNativeOverlays(PreparedRenderFrame prepared)
     {
-        foreach (var batch in prepared.OverlayBatches)
+        foreach (var batch in Sources(prepared))
             OverlayOperation(prepared, batch, batch is Fx.SpriteBatch ? "Sprite" : "Overlay", () =>
             {
                 switch (batch)
@@ -81,6 +82,14 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
         request.CancellationToken.ThrowIfCancellationRequested();
         switch (batch)
         {
+            case Fx.V2.AttachedBatch attached:
+                OverlayOperation(frame, attached, "Attachment", () =>
+                {
+                    foreach (var item in attached.Items)
+                        DrawAttached(canvas, request, item, paint, resources, svgWork);
+                    return true;
+                });
+                break;
             case Fx.V2.DynamicVisualBatch dynamicBatch:
                 DrawDynamic(canvas, request, dynamicBatch);
                 break;

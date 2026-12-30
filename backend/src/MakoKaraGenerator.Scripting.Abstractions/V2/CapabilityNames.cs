@@ -158,6 +158,11 @@ public static class CapabilityNames
     /// <summary>SDK 2.9 的 visuals.replacement 能力。</summary>
     public const string VisualsReplacement = "visuals.replacement";
 
+    /// <summary>给固定包画布图元应用源空间演唱遮罩。</summary>
+    public const string SweepMask = "sweep.mask";
+    /// <summary>将画布图元附着于最终文字映射。</summary>
+    public const string VisualsAttachment = "visuals.attachment";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
@@ -173,6 +178,6 @@ public static class CapabilityNames
         GraphSurfaceFloat, MaterialGlyphSdf, MaterialLayerTransient, GraphNodesV2,
         AudioSpectrum, AudioRhythm, AudioGpuTexture, ParticlesSourcesV2, ParticlesAttachment,
         Transform25D, VisualsTextSurface, GeometryHistory, VisualsAfterimages,
-        VisualsReplacement,
+        VisualsReplacement, SweepMask, VisualsAttachment,
     ];
 }

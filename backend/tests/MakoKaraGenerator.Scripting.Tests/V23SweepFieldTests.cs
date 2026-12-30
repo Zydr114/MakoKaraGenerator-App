@@ -72,7 +72,7 @@ public sealed class V23SweepFieldTests
         Assert.Equal("InvalidTextGeometryStage", Assert.Throws<EffectOutputException>(() => frame.Sweep.Get(unit.Target).Progress).Code);
     }
 
-    private static TextFrame Create(bool grant)
+    internal static TextFrame Create(bool grant)
     {
         var token = new SourceToken(new("a"), new("branch"), new("line"), "O", new(100, 500), SourceTimingStatus.Edited, 0);
         ContentCatalog content = new([new(token.BranchId, "main", "primary", 0, [token.LineId])],

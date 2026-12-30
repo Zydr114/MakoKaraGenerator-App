@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore } from '../../src/client';
+import { computeFullTextDiff, serializeBranchText } from '../../src/editor/lyrics/full-text-diff';
 import { planSplit, splitSource } from '../../src/editor/model/line-split';
 import { EditorSession } from '../../src/editor/session/editor-session';
 import { micros, type ProjectCommand, type ProjectCommandResponse } from '../../src/protocol';
@@ -115,6 +116,33 @@ describe('S3a 行操作、正文与注音（真实 Server）', () => {
     const ruby = lineAt(0).ruby;
     expect(ruby).toHaveLength(1);
     expect(ruby[0]).toMatchObject({ baseTokenId: lineAt(0).tokens[0]!.id, text: 'あさ' });
+  });
+
+  it('全文快编只改读音或同时改正文与注音，重读和逐次撤销都保持一致', async () => {
+    const original = session.linesOf(primary);
+    const baseline = serializeBranchText(original, true);
+    expect(baseline.startsWith('{朝|あさ}の光')).toBe(true);
+    const apply = async (draft: string) => {
+      const diff = computeFullTextDiff(session.linesOf(primary), draft, { inlineRuby: true });
+      expect(diff.invalidLine).toBeUndefined();
+      const result = await run({ type: 'lyrics.applyTextDiff', branchId: primary, lines: diff.diffLines });
+      expect(result.changed).toBe(true);
+      expect(serializeBranchText(session.linesOf(primary), true)).toBe(draft);
+    };
+
+    const changed = baseline.replace('{朝|あさ}', '{朝|ちょう}');
+    await apply(changed);
+    expect(lineAt(0).tokens).toEqual(original[0]!.tokens);
+    expect(lineAt(0).ruby[0]!.segments.map(s => s.text)).toEqual(['ちょ', 'う']);
+    await apply(changed.replace('{朝|ちょう}の光', '朝の{光景|こうけい}'));
+    expect(lineAt(0).text).toBe('朝の光景');
+    expect(lineAt(0).tokens.map(t => t.text)).toEqual(['朝', 'の', '光景']);
+    expect(lineAt(0).ruby).toHaveLength(1);
+    expect(lineAt(0).ruby[0]!.baseTokenId).toBe(lineAt(0).tokens[2]!.id);
+    await undo();
+    expect(serializeBranchText(session.linesOf(primary), true)).toBe(changed);
+    await undo();
+    expect(session.linesOf(primary)).toEqual(original);
   });
 
   it('复制行：副本在下方并被选中；删除副本后选择移开；两步都可撤销', async () => {

@@ -92,7 +92,8 @@ public sealed partial class CompiledImageGraph
             var canvas = surface.Canvas; canvas.ClipRect(new(0, 0, width, height)); canvas.Clear(SKColors.Transparent);
             canvas.SetMatrix(Matrix(new(frame.DensityX, 0, 0, frame.DensityY, -shape.Left * frame.DensityX, -shape.Top * frame.DensityY)));
             cancellationToken.ThrowIfCancellationRequested(); draw(canvas); cancellationToken.ThrowIfCancellationRequested();
-            if (_pixelChecks) _device.FlushAndSubmit(surface);
+            // 同设备快照保留绘制依赖。颜色校验的 ReadPixels 会等待完成，无需在快照前额外等一次。
+            if (_pixelChecks) _device.SubmitWithoutWait(surface);
             var image = surface.Snapshot();
             if (image == null) throw Error("GraphSurfaceSnapshotFailed", "bounds", "无法固定产物。");
             try

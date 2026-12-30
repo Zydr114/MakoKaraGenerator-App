@@ -77,6 +77,33 @@ public sealed class VulkanOwnedImageReadbackTests
             Read(device, image, info, info.RowBytes - 1, owned: true, expectedSuccess: false));
     }
 
+    [SkippableTheory]
+    [InlineData(SKColorType.Bgra8888)]
+    [InlineData(SKColorType.RgbaF16)]
+    public void OwnedReadWaitsForPendingDrawsWithoutPreflushingTheContext(SKColorType format)
+    {
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
+        using var device = SkiaRenderDeviceFactory.Create(new(SkiaRenderBackend.Vulkan));
+        using var space = format == SKColorType.Bgra8888 ? SKColorSpace.CreateSrgb() : SKColorSpace.CreateSrgbLinear();
+        var info = new SKImageInfo(31, 17, format, SKAlphaType.Premul, space);
+        var readInfo = info.WithColorSpace(null);
+        using var surface = device.CreateSurface(info);
+        using var paint = new SKPaint { Color = SKColors.Red };
+        for (int i = 0; i < 8; i++)
+        {
+            surface.Canvas.Clear(SKColors.Blue);
+            surface.Canvas.DrawRect(i, 0, 1, 17, paint);
+            device.SubmitWithoutWait(surface);
+            using var image = surface.Snapshot();
+            // 第一次读回前没有其他同步操作。随后走原来的同步光栅转换路径核对整帧。
+            var actual = Read(device, image, readInfo, info.RowBytes, true, true);
+            var expected = Read(device, image, readInfo, info.RowBytes, false, true);
+            Assert.Equal(expected, actual);
+            Assert.False(actual.AsSpan(i * info.BytesPerPixel, info.BytesPerPixel)
+                .SequenceEqual(actual.AsSpan(20 * info.BytesPerPixel, info.BytesPerPixel)));
+        }
+    }
+
     [SkippableFact]
     public void UnsupportedInputsRetainRequestedConversionAndRasterBehavior()
     {

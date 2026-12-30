@@ -26,7 +26,8 @@ public sealed class MixedEffectPackagePixelCheckModeTests : MixedEffectPackageTe
         var on = Render(true); var off = Render(false);
         Assert.True(on.ImageReads > 0);
         Assert.Equal(0, off.ImageReads);
-        Assert.True(off.Submits < on.Submits, $"关闭 {off.Submits} 次提交，开启 {on.Submits} 次");
+        Assert.Equal(0, on.Submits);
+        Assert.Equal(0, off.Submits);
         Assert.Contains(on.Pixels.Where((_, i) => i % 4 == 3), alpha => alpha > 0);
         Assert.Equal(on.Pixels, off.Pixels);
 

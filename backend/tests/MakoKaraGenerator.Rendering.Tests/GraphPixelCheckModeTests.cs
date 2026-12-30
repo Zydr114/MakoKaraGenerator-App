@@ -23,7 +23,7 @@ public sealed class GraphPixelCheckModeTests
         {
             Assert.Equal("GraphLinearColorInvalid", Assert.Throws<ImageGraphException>(
                 () => graph.Execute(Frame, new Dictionary<string, SkiaGraphInput>())).Code);
-            Assert.True(device.ImageReads > 0); Assert.True(device.Submits > 0);
+            Assert.True(device.ImageReads > 0); Assert.Equal(0, device.Submits); Assert.True(device.SubmitsWithoutWait > 0);
             return;
         }
         using var result = graph.Execute(Frame, new Dictionary<string, SkiaGraphInput>());
@@ -65,7 +65,7 @@ public sealed class GraphPixelCheckModeTests
         using var budget = new ImageSurfaceBudgetSession(); using var frame = budget.BeginFrame();
         using var color = Borrowed(new SKColor(255, 0, 0, 128), ShaderSurfaceKind.Color);
         using var payload = host.CaptureCompositionPayload(color.Value, Frame, frame);
-        if (checks) { Assert.True(device.Submits > 0); Assert.True(device.ImageReads > 0); }
+        if (checks) { Assert.Equal(0, device.Submits); Assert.True(device.SubmitsWithoutWait > 0); Assert.True(device.ImageReads > 0); }
         else { Assert.Equal(0, device.Submits); Assert.Equal(0, device.ImageReads); }
         Assert.Equal(SkiaTestReadback.Pixels(color.Value.Image), SkiaTestReadback.Pixels(payload.Color.Image));
     }

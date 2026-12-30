@@ -509,11 +509,8 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
 
         using var performance = PerformanceTelemetry.Measure(PerformancePhase.Readback);
         SkiaReadbackTelemetry.Record(true, imageInfo);
-        using (PerformanceTelemetry.Measure(PerformancePhase.GpuSubmit))
-        {
-            _context.Flush();
-            _context.Submit(true);
-        }
+        // 同设备、同格式的快照由 Ganesh 同步读回，读到目标内存后才返回。
+        // 提前同步整个上下文会在每个中间产物读回前额外阻塞一次。
         // Skia treats a null destination color space as the image's color space.
         // Explicitly matching it avoids the expensive raster intermediate without
         // changing the requested pixel encoding.

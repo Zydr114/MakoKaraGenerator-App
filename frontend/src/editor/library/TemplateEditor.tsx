@@ -667,7 +667,7 @@ function highlightFields(highlight: StyleWipeHighlight, set: EffectSetter, disab
         <NumberField label="宽度" labelPlacement="inside" size="sm" step={0.01} suffix="×字号" value={highlight.widthRatio} greaterThan={0} max={2} onCommit={(widthRatio) => set({ ...highlight, widthRatio }, 'widthRatio')} disabled={disabled} />
         <Select label="混合" labelPlacement="inside" size="sm" value={highlight.blend} options={BLEND_OPTIONS} onChange={(blend) => set({ ...highlight, blend }, 'blend')} disabled={disabled} />
       </div>
-      <Note>在擦除线上显示一道亮带，叠在填充与描边之上；羽化为 0 时也会显示。</Note>
+      <Note>在扫字线上显示一道亮带，叠在填充与描边之上；羽化为 0 时也会显示。</Note>
     </>
   );
 }

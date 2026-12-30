@@ -91,8 +91,8 @@ export const TEMPLATE_GROUPS: readonly TemplateGroup[] = [
   { id: 'sungStroke', label: '已唱描边', properties: ['sung.strokes'] },
   { id: 'sungShadow', label: '已唱阴影', properties: withLeaves('sung.shadow', SHADOW_LEAVES) },
   { id: 'sungGlow', label: '已唱辉光', properties: withLeaves('sung.glow', GLOW_LEAVES) },
-  { id: 'feather', label: '擦除羽化', properties: ['wipe.featherRatio'] },
-  { id: 'highlight', label: '擦除高亮', properties: withLeaves('wipe.highlight', HIGHLIGHT_LEAVES) },
+  { id: 'feather', label: '扫字羽化', properties: ['wipe.featherRatio'] },
+  { id: 'highlight', label: '扫字高亮', properties: withLeaves('wipe.highlight', HIGHLIGHT_LEAVES) },
   { id: 'opacity', label: '透明度', properties: ['opacity'] },
   { id: 'scale', label: '缩放', properties: ['scale'] },
 ];
@@ -117,7 +117,7 @@ export function groupIncluded(group: TemplateGroup, properties: readonly Templat
 /** 用途的说明：哪些组不可用。 */
 export const KIND_LIMIT_TEXT: Record<TemplateKind, string | null> = {
   line: null,
-  token: '文本单元用途可包含字体、字号、注音设置、填充、描边、阴影、辉光、擦除和透明度。',
+  token: '文本单元用途可包含字体、字号、注音设置、填充、描边、阴影、辉光、扫字和透明度。',
   composite: '组合用途不能包含位置。',
 };
 

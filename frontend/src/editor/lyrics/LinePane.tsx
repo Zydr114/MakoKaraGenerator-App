@@ -159,12 +159,12 @@ export const LinePane = memo(function LinePane(props: {
     <aside className={editing ? "line-pane editing-list" : "line-pane"}>
       <header className="lp-head">
         <MenuTrigger>
-          <AriaButton className="srcpick" aria-label={`歌词来源：${branch?.name ?? '主歌词'}`} isDisabled={!state.branches}>
+          <AriaButton className="srcpick" aria-label={`歌词轨：${branch?.name ?? '主歌词'}`} isDisabled={!state.branches}>
             <span className="srcpick-name">{branch?.name ?? '主歌词'}</span>
             <Icon name="arrow_drop_down" />
           </AriaButton>
           <Menu
-            label="歌词来源"
+            label="歌词轨"
             onAction={(id) => {
               requestSwitch(() => {
                 if (id === 'manage') setSourcesOpen(true);

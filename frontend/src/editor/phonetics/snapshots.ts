@@ -145,7 +145,7 @@ export function validateConflictOverwriteContext(
   live: LiveConflictValidationState,
 ): ConflictValidationResult {
   if (live.branchId !== ctx.branchId) {
-    return { ok: false, reason: '当前歌词来源已切换，冲突确认已失效，请重新分析。' };
+    return { ok: false, reason: '当前歌词轨已切换，冲突确认已失效，请重新分析。' };
   }
   if (live.branchLanguage !== ctx.branchLanguage) {
     return { ok: false, reason: '来源语言设置已变化，冲突确认已失效，请重新分析。' };

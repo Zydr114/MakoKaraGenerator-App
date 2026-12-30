@@ -231,7 +231,7 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
   return (
     <section className="quick-edit" aria-label="全文快编" ref={root}>
       <div className="qe-sources">
-        <Tabs label="快编歌词来源" className="qe-tabs" value={branchId} onChange={id => choose(id)}
+        <Tabs label="快编歌词轨" className="qe-tabs" value={branchId} onChange={id => choose(id)}
           options={sources.map(b => ({
             value: b.id, label: shortBranchName(b.label),
             badge: drafts.has(b.id) ? <span className="qe-unsaved">未保存</span> : undefined,

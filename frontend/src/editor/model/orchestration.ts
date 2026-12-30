@@ -510,7 +510,7 @@ export function clipTimeSpan(clip: OrchestrationClip, lines: readonly LineLike[]
 
 // ── 片段编辑（G19-B，合同 1.19.0，W4 设计 §11） ──
 
-export const CLIP_UNSUPPORTED = '片段只支持独立计时、逐字（卡拉 OK）动画的歌词来源；翻译这类跟随主歌词的来源不能建片段。';
+export const CLIP_UNSUPPORTED = '片段只支持独立计时、逐字（卡拉 OK）动画的歌词轨；翻译这类跟随主歌词的歌词轨不能建片段。';
 
 /** 来源能不能编辑片段：判断与快速布局相同（后端同样返回 UnsupportedSource）。不能时返回原因。 */
 export function clipEditBlock(branch: { timingMode: LyricBranchTimingMode } | undefined, program: OrchestrationProgram): string | undefined {
@@ -519,7 +519,7 @@ export function clipEditBlock(branch: { timingMode: LyricBranchTimingMode } | un
 
 /** 片段命令失败的原因（四条命令共用，W4 设计 §11.6）。 */
 const CLIP_FAILURE_TEXT: Record<string, string> = {
-  SourceMissing: '歌词来源已失效。',
+  SourceMissing: '歌词轨已失效。',
   UnsupportedSource: CLIP_UNSUPPORTED,
   ClipExists: '片段编号重复，请重试。',
   TargetStale: '这个片段或这几句已经不在了，请重新选择。',

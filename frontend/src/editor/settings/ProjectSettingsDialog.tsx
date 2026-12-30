@@ -179,7 +179,7 @@ function ProjectGroup({ session, summary }: { session: EditorSession; summary: P
       <dl className="dl settings-facts">
         <div>
           <dt>格式版本</dt>
-          <dd>Schema {schemaVersion ?? 36}</dd>
+          <dd>Schema v{schemaVersion ?? 36}</dd>
         </div>
         <div>
           <dt>保存形式</dt>

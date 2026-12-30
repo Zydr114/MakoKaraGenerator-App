@@ -108,7 +108,7 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
       const results = res.editResults ?? [res];
       const kept = results.reduce((n, r) => n + (r.feedback?.preservedTokenCount ?? 0), 0);
       const reset = results.reduce((n, r) => n + (r.feedback?.resetTokenCount ?? 0), 0);
-      toast(`已保存 ${drafts.size} 个来源到工程，保留 ${kept} 个词元，重置 ${reset} 个`,
+      toast(`已保存 ${drafts.size} 条歌词轨到工程，保留 ${kept} 个文本单元，重置 ${reset} 个`,
         res.changed && res.canUndo ? undoAction(session, res.projectRevision) : undefined);
       return true;
     } finally {
@@ -263,7 +263,7 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
         {diff.stats.modifiedLines > 0 && <Tag tone="warn">修改 {diff.stats.modifiedLines}</Tag>}
         {diff.stats.addedLines > 0 && <Tag tone="ok">新增 {diff.stats.addedLines}</Tag>}
         {diff.stats.removedLines > 0 && <Tag tone="error">删除 {diff.stats.removedLines}</Tag>}
-        <span className="faint small">预计保留 {diff.stats.estimatedPreservedTokens} 个词元时间</span>
+        <span className="faint small">预计保留 {diff.stats.estimatedPreservedTokens} 个文本单元时间</span>
         <span className="spacer" />
         <span className="faint small">{readOnly ? '只读' : 'Ctrl+Enter 保存全部'}</span>
       </footer>

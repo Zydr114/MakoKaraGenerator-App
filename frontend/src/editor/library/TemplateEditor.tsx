@@ -95,7 +95,7 @@ const SECTIONS: readonly { title: string; ids: readonly TemplateGroupId[] }[] = 
   { title: '注音', ids: ['rubyScale', 'rubyGap'] },
   { title: '未唱', ids: ['unsung', 'stroke', 'shadow', 'glow'] },
   { title: '已唱', ids: ['sung', 'sungStroke', 'sungShadow', 'sungGlow'] },
-  { title: '擦除', ids: ['feather', 'highlight'] },
+  { title: '扫字', ids: ['feather', 'highlight'] },
   { title: '位置与透明', ids: ['position', 'opacity', 'scale'] },
 ];
 /** 行首的短名称（所在组已写明状态；完整名称作开关的可访问名称）。 */

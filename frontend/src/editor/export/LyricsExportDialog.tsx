@@ -133,10 +133,10 @@ export function LyricsExportDialog(props: { session: EditorSession; open: boolea
             <Note>{LYRICS_EXPORT_FORMAT_OPTIONS.find((o) => o.value === form.format)?.description}</Note>
           </div>
           {form.format === 'ttml.project' && (
-            <Switch label="导出整个工程（全部来源）" checked={form.wholeProject} onChange={(wholeProject) => update({ wholeProject })} />
+            <Switch label="导出整个工程（全部歌词轨）" checked={form.wholeProject} onChange={(wholeProject) => update({ wholeProject })} />
           )}
           {needsBranch && (
-            <Select label="来源" value={form.branchId} options={branches.map((b) => ({ value: b.id, label: b.name }))} onChange={(branchId) => update({ branchId })} />
+            <Select label="歌词轨" value={form.branchId} options={branches.map((b) => ({ value: b.id, label: b.name }))} onChange={(branchId) => update({ branchId })} />
           )}
           {lrc && (
             <div className="lyrics-export-meta">

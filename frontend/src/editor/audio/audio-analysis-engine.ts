@@ -485,7 +485,7 @@ export class AudioAnalysisEngine {
       }
     } else {
       this.status = 'unavailable';
-      this.unavailableReason = '当前运行环境不支持 Web Worker';
+      this.unavailableReason = '当前运行环境不支持后台分析进程';
       return undefined;
     }
 
@@ -493,7 +493,7 @@ export class AudioAnalysisEngine {
     this.worker.addEventListener('error', (event) => {
       if (this.disposed) return;
       this.status = 'unavailable';
-      this.unavailableReason = event.message || '声学分析 Worker 运行异常';
+      this.unavailableReason = event.message || '声学分析后台进程运行异常';
       this.bump();
     });
     return this.worker;

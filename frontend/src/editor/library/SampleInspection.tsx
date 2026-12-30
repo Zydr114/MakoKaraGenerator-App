@@ -131,11 +131,11 @@ export function CostPanel(props: { inspection: PreviewFrameInspectionResponse | 
       <header className="cost-head">
         <strong>单帧成本</strong>
         <span>
-          {time} s · {inspection.renderBackend.toUpperCase()} · Worker 共 {formatMs(model.wallMs)}
+          {time} s · {inspection.renderBackend.toUpperCase()} · 渲染引擎（Worker）共 {formatMs(model.wallMs)}
         </span>
       </header>
       <div className="cost-grid">
-        <div className="cost-phases" role="table" aria-label="Worker 各阶段耗时">
+        <div className="cost-phases" role="table" aria-label="渲染引擎（Worker）各阶段耗时">
           {model.phases.map((phase) => (
             <div key={phase.key} className="cost-phase" role="row" data-phase={phase.key}>
               <span role="cell" className="cost-label">
@@ -185,7 +185,7 @@ export function CostPanel(props: { inspection: PreviewFrameInspectionResponse | 
       )}
       {model.scriptOverflow > 0 && <p className="cost-note">另有 {model.scriptOverflow} 次脚本调用超出 16 项汇总，只计入总数。</p>}
       <p className="cost-host">
-        <strong>Host</strong>
+        <strong>宿主进程（Host）</strong>
         {model.host.map((row) => (
           <span key={row.label}>
             {row.label} {row.value}

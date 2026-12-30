@@ -770,7 +770,7 @@ function lineStyleTimingSession(firstContext: 'container' | 'scheduledSlot', sec
 describe('基础样式检查器', () => {
   it('八组恰好覆盖所有属性，Token 保留注音与透明度，过滤行排版及变换', () => {
     const groups = groupsForTarget('project');
-    expect(groups.map(g => g.label)).toEqual(['文字', '填充', '描边', '阴影', '辉光', '擦除与高亮', '注音', '位置与整体']);
+    expect(groups.map(g => g.label)).toEqual(['文字', '填充', '描边', '阴影', '辉光', '扫字与高亮', '注音', '位置与整体']);
     expect(groups.flatMap(g => g.properties).sort()).toEqual([...STYLE_PROPERTY_PATHS].sort());
     const token = groupsForTarget('token');
     expect(token.find(g => g.id === 'text')?.properties).toEqual(['typography.fontFamilyName', 'typography.fontSizePx']);

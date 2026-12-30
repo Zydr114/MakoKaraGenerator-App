@@ -119,12 +119,12 @@ describe('联动外观面板', () => {
     const inspector = get('.appearance-inspector');
     expect(get('.quick-toggle')).toBeNull();
     expect(get('.quick-groups[role="radiogroup"]').getAttribute('aria-label')).toBe('参数选择');
-    expect(keys().map(key => key.textContent)).toEqual(['文字', '填充', '描边', '阴影', '辉光', '擦除', '注音']);
+    expect(keys().map(key => key.textContent)).toEqual(['文字', '填充', '描边', '阴影', '辉光', '扫字', '注音']);
     expect(quick()).toEqual(['typography.fontFamilyName', 'typography.isBold', 'typography.isItalic',
       'typography.fontSizePx', 'scale', 'typography.fontWeight', 'typography.letterSpacingPx']);
     for (const path of ['horizontalAlignment', 'verticalCenterRatio']) expect(get('[data-property="' + path + '"]')).toBeTruthy();
     for (const group of linkedStyleGroups('project')) {
-      const label = group.id === 'wipe' ? '擦除' : group.label;
+      const label = group.id === 'wipe' ? '扫字' : group.label;
       await pick(label);
       expect(keys().filter(key => key.getAttribute('aria-checked') === 'true').map(key => key.textContent)).toEqual([label]);
       expect(get('.appearance-inspector')).toBe(inspector);
@@ -236,7 +236,7 @@ describe('联动外观面板', () => {
     await enter('unsung.shadow.color', '#12345680', '.color-input input');
     await pick('辉光');
     await enter('unsung.glow.color', '#12345680', '.color-input input');
-    await pick('擦除');
+    await pick('扫字');
     await enter('wipe.highlight.color', '#12345680', '.color-input input');
     const color = { red: 18, green: 52, blue: 86, alpha: 128 };
     expect(commands).toEqual([
@@ -254,7 +254,7 @@ describe('联动外观面板', () => {
     style.unsung.glow = { ...DEFAULT_GLOW, colorExpression: 'performer.color' };
     style.wipe.highlight = { ...DEFAULT_HIGHLIGHT, colorExpression: 'performer.color' };
     const { commands } = await mount(style);
-    for (const label of ['阴影', '辉光', '擦除']) {
+    for (const label of ['阴影', '辉光', '扫字']) {
       await pick(label);
       expect(get('.quick-style .color-input')).toBeNull();
       expect(get('.quick-style').textContent).toContain(label === '阴影' ? '渐变' : '表达式');

@@ -162,7 +162,7 @@ export function QuickStylePanel({ fillsOnly = false, textBlock = false, store, l
   };
   if (linked) return <div className="linked-quick">
     <Segmented stretch className="quick-groups" label="参数选择" value={tab === 'basic' ? linked.active.id : null}
-      options={linked.groups.map(({ id, label }) => ({ value: id, label: id === 'wipe' ? '擦除' : label }))}
+      options={linked.groups.map(({ id, label }) => ({ value: id, label: id === 'wipe' ? '扫字' : label }))}
       onChange={linked.select} />
     <div className="quick-style" key={(styles.dataKey ?? styles.key) + '/' + linked.active.id}>
       {tab === 'basic' ? controls(linked.active.id)

@@ -101,22 +101,22 @@ export function LeadInMenu(props: {
       <Menu label="前奏提示" placement="bottom end">
         <MenuItem id="generate" icon="wand_stars" disabled={actions.busy || !!actions.generationBlock}
           description={actions.generationBlock ?? `${props.branchName} · 开头和长间奏后`} onAction={actions.onGenerate}>
-          自动生成前奏…
+          自动生成前奏倒计时…
         </MenuItem>
         {existing ? (
-          <MenuItem id="view" icon="schedule" onAction={() => props.onSelect(existing)}>{`查看${target.label}的前奏`}</MenuItem>
+          <MenuItem id="view" icon="schedule" onAction={() => props.onSelect(existing)}>{`查看${target.label}的前奏倒计时`}</MenuItem>
         ) : (
           <MenuItem id="add" icon="add" disabled={actions.busy || !!reason} description={reason !== actions.generationBlock && reason}
             onAction={() => actions.onAdd(target?.id)}>
-            {target ? `为${target.label}添加前奏…` : '添加前奏…'}
+            {target ? `为${target.label}添加前奏倒计时…` : '添加前奏倒计时…'}
           </MenuItem>
         )}
         <MenuSeparator />
         <MenuItem id="manage" icon="checklist" description={`${props.branchName} · ${props.count} 条`} onAction={props.onManage}>
-          管理前奏
+          管理前奏倒计时
         </MenuItem>
         <MenuItem id="style" icon="tune" disabled={!!branchBlock} onAction={actions.onShowStyle}>
-          默认前奏样式
+          默认前奏倒计时样式
         </MenuItem>
       </Menu>
     </MenuTrigger>
@@ -135,8 +135,8 @@ export function LeadInList(props: {
   const { actions } = props;
   const unavailable = actions.createBlock ?? actions.generationBlock;
   const add = (
-    <Button variant="text" size="sm" icon="add" aria-label="添加前奏" isDisabled={actions.busy || !!actions.createBlock} onPress={() => actions.onAdd()}>
-      {props.picture ? '添加前奏' : '添加'}
+    <Button variant="text" size="sm" icon="add" aria-label="添加前奏倒计时" isDisabled={actions.busy || !!actions.createBlock} onPress={() => actions.onAdd()}>
+      {props.picture ? '添加前奏倒计时' : '添加'}
     </Button>
   );
   return (
@@ -147,13 +147,13 @@ export function LeadInList(props: {
           自动生成…
         </Button>
         {!props.picture && add}
-        <Button variant={props.styleFocused ? 'tonal' : 'text'} size="sm" icon="tune" aria-label="默认前奏样式" onPress={actions.onShowStyle}>
-          {props.picture ? '默认前奏样式' : '默认样式'}
+        <Button variant={props.styleFocused ? 'tonal' : 'text'} size="sm" icon="tune" aria-label="默认前奏倒计时样式" onPress={actions.onShowStyle}>
+          {props.picture ? '默认前奏倒计时样式' : '默认样式'}
         </Button>
       </div>
       {unavailable && <Note>{unavailable}</Note>}
       <List
-        label="前奏列表"
+        label="前奏倒计时列表"
         {...(actions.onPreview && { onAction: (id) => actions.onPreview?.(String(id)) })}
         items={props.leadIns}
         textValue={(leadIn) => lineLabel(props.lines, leadIn.targetLineId)}
@@ -163,11 +163,11 @@ export function LeadInList(props: {
           if (key !== undefined && key !== props.selectedId) props.onSelect(String(key));
         }}
         rowClassName={(leadIn) => (leadIn.enabled ? undefined : 'is-off')}
-        emptyText={props.picture ? '暂无前奏。可以为一句歌词添加前奏，或按开头和长间奏自动生成。' : (
+        emptyText={props.picture ? '暂无前奏倒计时。可以为一句歌词添加前奏倒计时，或按开头和长间奏自动生成。' : (
           <>
             <strong>
               <span className="lead-in-example" aria-hidden><i /><i /><i /><i /></span>
-              起唱前的倒计时提示
+              起唱前的前奏倒计时
             </strong>
             在开头和长间奏后自动提示起唱，也可以为某一句单独添加音量柱、圆点或星标。
           </>
@@ -203,9 +203,9 @@ export function ProgramLeadInInspector(props: {
 }) {
   return (
     <div className="insp lead-in-inspector">
-      <InspectorHead crumbs={[props.branchName, '前奏']} title="默认前奏样式" />
+      <InspectorHead crumbs={[props.branchName, '前奏倒计时']} title="默认前奏倒计时样式" />
       <Group title="应用范围">
-        <Note>同一来源中跟随默认样式的前奏会一起更新。</Note>
+        <Note>同一歌词轨中跟随默认样式的前奏倒计时会一起更新。</Note>
         {props.block && <Note>{props.block}</Note>}
       </Group>
       <LeadInStyleEditor
@@ -239,15 +239,15 @@ export function LeadInInspector(props: {
 
   return (
     <div className="insp lead-in-inspector">
-      <InspectorHead crumbs={[props.branchName, '前奏']} title={lineNumberText(lines, leadIn.targetLineId)} kind="前奏提示" id={leadIn.id} />
-      {layout && <Group title="前奏">
+      <InspectorHead crumbs={[props.branchName, '前奏倒计时']} title={lineNumberText(lines, leadIn.targetLineId)} kind="前奏提示" id={leadIn.id} />
+      {layout && <Group title="前奏倒计时">
         <CommitField
           label="名称"
           labelPlacement="inside"
           value={leadIn.name ?? ''}
           placeholder="不命名"
           disabled={disabled}
-          onCommit={(name) => update({ name }, name.trim() ? `前奏已改名为“${name.trim()}”` : '已清除前奏名称')}
+          onCommit={(name) => update({ name }, name.trim() ? `前奏倒计时已改名为“${name.trim()}”` : '已清除前奏倒计时名称')}
         />
         <Select
           label="目标句"
@@ -255,7 +255,7 @@ export function LeadInInspector(props: {
           value={leadIn.targetLineId}
           options={options}
           disabled={disabled}
-          onChange={(targetLineId) => update({ targetLineId }, `前奏已改到${lineNumberText(lines, targetLineId)}`)}
+          onChange={(targetLineId) => update({ targetLineId }, `前奏倒计时已改到${lineNumberText(lines, targetLineId)}`)}
         />
         <div className="g2">
           <CommitField
@@ -267,17 +267,17 @@ export function LeadInInspector(props: {
             disabled={disabled}
             onCommit={(seconds) => {
               const durationUs = leadInInputUs(seconds);
-              if (durationUs && durationUs !== leadIn.durationUs) update({ durationUs }, '已调整前奏时长');
+              if (durationUs && durationUs !== leadIn.durationUs) update({ durationUs }, '已调整前奏倒计时时长');
             }}
           />
-          <Switch label="启用" checked={leadIn.enabled} disabled={disabled} onChange={(enabled) => update({ enabled }, enabled ? '已启用前奏' : '已停用前奏')} />
+          <Switch label="启用" checked={leadIn.enabled} disabled={disabled} onChange={(enabled) => update({ enabled }, enabled ? '已启用前奏倒计时' : '已停用前奏倒计时')} />
         </div>
         <dl className="info-list">
-          <Row label="倒计时" value={timeText(leadIn)} />
+          <Row label="前奏倒计时" value={timeText(leadIn)} />
           {retention && <Row label="起唱后" value={retention.label} />}
           <Row label="来源" value={originText(leadIn.origin)} />
         </dl>
-        {leadIn.origin === 'Generated' && <Note>修改此条前奏后，它会转为手工前奏。</Note>}
+        {leadIn.origin === 'Generated' && <Note>修改此条前奏倒计时后，它会转为手工前奏倒计时。</Note>}
         {actions.updateBlock && <Note>{actions.updateBlock}</Note>}
       </Group>}
 
@@ -293,18 +293,18 @@ export function LeadInInspector(props: {
           disabled={styleDisabled}
           onChange={(source) => update(
             { styleOverride: source === 'override' ? leadInStyleOf(program) : null },
-            source === 'override' ? '已为此条前奏启用独立样式' : '已恢复跟随默认前奏样式',
+            source === 'override' ? '已为此条前奏倒计时启用独立样式' : '已恢复跟随默认前奏倒计时样式',
           )}
         />
         {!leadIn.styleOverride && (
-          <Button variant="text" size="sm" icon="tune" onPress={actions.onShowStyle}>查看默认前奏样式</Button>
+          <Button variant="text" size="sm" icon="tune" onPress={actions.onShowStyle}>查看默认前奏倒计时样式</Button>
         )}
         {styleBlock && styleBlock !== actions.updateBlock && <Note>{styleBlock}</Note>}
       </Group>}
       {props.tab && props.tab !== 'basic' && !leadIn.styleOverride && (
         <Group title="跟随默认样式">
-          <Note>在“外观”中可以单独覆盖此条前奏的样式。</Note>
-          <Button variant="text" size="sm" icon="tune" onPress={actions.onShowStyle}>查看默认前奏样式</Button>
+          <Note>在“外观”中可以单独覆盖此条前奏倒计时的样式。</Note>
+          <Button variant="text" size="sm" icon="tune" onPress={actions.onShowStyle}>查看默认前奏倒计时样式</Button>
         </Group>
       )}
       {leadIn.styleOverride && (
@@ -312,14 +312,14 @@ export function LeadInInspector(props: {
           tab={props.tab}
           style={toStaticLeadInStyle(leadIn.styleOverride)}
           disabled={styleDisabled}
-          onChange={(styleOverride) => update({ styleOverride }, '已修改此条前奏样式')}
+          onChange={(styleOverride) => update({ styleOverride }, '已修改此条前奏倒计时样式')}
           readLyricAppearance={props.readLyricAppearance}
         />
       )}
       {layout && <footer className="insp-foot">
         <div className="insp-actions">
           <Button danger size="sm" icon="delete" isDisabled={actions.busy || !!actions.deleteBlock} onPress={() => actions.onDelete(leadIn, false)}>
-            删除前奏
+            删除前奏倒计时
           </Button>
           <Button danger size="sm" isDisabled={actions.busy || !!actions.excludeBlock} onPress={() => actions.onDelete(leadIn, true)}>
             删除并排除
@@ -384,8 +384,8 @@ export function AddLeadInDialog(props: {
   return (
     <FormDialog
       open={props.open}
-      headline="添加前奏"
-      submitText="添加前奏"
+      headline="添加前奏倒计时"
+      submitText="添加前奏倒计时"
       submitDisabled={!!block || !!advice}
       {...(suggestion ? { secondaryAction: { text: `填入 ${suggestion} 秒`, onClick: () => edit(setSeconds)(suggestion) } } : {})}
       busy={props.busy}
@@ -401,7 +401,7 @@ export function AddLeadInDialog(props: {
       {block && block !== secondsError && <Note>{block}</Note>}
       {advice && <Note error>{advice.message}</Note>}
       {preview && 'startUs' in preview && (
-        <Note>倒计时 {formatEditableTime(preview.startUs)}～{formatEditableTime(preview.endUs)}。采用默认前奏样式。{program && leadInRetention(program)?.description}</Note>
+        <Note>前奏倒计时 {formatEditableTime(preview.startUs)}～{formatEditableTime(preview.endUs)}。采用默认前奏倒计时样式。{program && leadInRetention(program)?.description}</Note>
       )}
       {error && <Note error>{error}</Note>}
     </FormDialog>
@@ -485,14 +485,14 @@ export function GenerateLeadInsDialog(props: {
   return (
     <FormDialog
       open={props.open}
-      headline="自动生成前奏"
+      headline="自动生成前奏倒计时"
       submitText={`应用（${chosen.length} 句）`}
       submitDisabled={!canApply}
       busy={props.busy}
       onSubmit={() => void submit()}
       onClose={props.onClose}
       className="orch-dialog generate-dialog"
-      footerNote="“移除”是不再符合规则的自动前奏，默认不勾，确认后再勾上。应用时设置一并保存。"
+      footerNote="“移除”是不再符合规则的自动前奏倒计时，默认不勾，确认后再勾上。应用时设置一并保存。"
     >
       <div className="generate-kinds">
         <Switch label="开头第一句" checked={settings.includeOpening} disabled={props.busy} onChange={(includeOpening) => change({ includeOpening })} />
@@ -541,7 +541,7 @@ export function GenerateLeadInsDialog(props: {
                   <div key={c.targetLineId} role="listitem" className={`generate-row status-${c.status}`} data-line-id={c.targetLineId}>
                     <Checkbox label={lineLabel(lines, c.targetLineId)} checked={selectable && chosen.includes(c.targetLineId)} disabled={props.busy || !selectable || preview.status !== 'ready'} onChange={() => toggle(c.targetLineId)} />
                     <Tag tone={c.status === 'Remove' ? 'warn' : c.status === 'New' ? 'accent' : 'neutral'} className="generate-status">
-                      {c.status === 'Remove' ? '移除（不再符合规则的自动前奏）' : candidateStatusText(c.status)}
+                      {c.status === 'Remove' ? '移除（不再符合规则的自动前奏倒计时）' : candidateStatusText(c.status)}
                     </Tag>
                     {facts.length > 0 && <span className="faint generate-facts">{facts.join(' · ')}</span>}
                     {c.reason === 'Excluded' && (

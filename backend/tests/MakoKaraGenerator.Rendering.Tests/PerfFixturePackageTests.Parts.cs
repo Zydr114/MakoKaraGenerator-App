@@ -69,6 +69,16 @@ public sealed class PerfFixturePackagePartsTests : PerfFixturePackageTestBase
         Assert.Equal(baseline, actual);
         var plan = Assert.Single(plans);
         Assert.All(plan.Parts.Where(step => step.Member == plan.Target), step => Assert.Equal(SkiaRenderPipeline.ObjectPartKind.KnownEmpty, step.Kind));
+        // 捕获游标按成员顺序消费。注音和字身允许共享同一个槽，但不能命中另一个字的材质。
+        Assert.Equal(["a", "b"], plan.TokenTargets.Select(token => token.Target.TokenId.Value));
+        var members = plan.TokenTargets.Cast<ImageEffectTarget>().Prepend(plan.Target).ToArray();
+        var ordered = members.SelectMany(member => plan.Parts.Where(step => step.Member == member));
+        Assert.Equal(ordered, plan.Parts);
+        Assert.All(plan.Parts.Where(step => step.Kind == SkiaRenderPipeline.ObjectPartKind.Material), step =>
+        {
+            Assert.Equal(step.Member, step.Material!.Target);
+            Assert.Equal(step.Sung == true ? PreparedMaterialSlot.SungFill : PreparedMaterialSlot.UnsungFill, step.Material.Slot);
+        });
         var noRuby = plan.Parts.Where(step => step.Member is ImageEffectTarget.Token token && token.Target.TokenId.Value == "b" && IsRubyPart(step.Part));
         Assert.NotEmpty(noRuby);
         Assert.All(noRuby, step => Assert.Equal(SkiaRenderPipeline.ObjectPartKind.KnownEmpty, step.Kind));

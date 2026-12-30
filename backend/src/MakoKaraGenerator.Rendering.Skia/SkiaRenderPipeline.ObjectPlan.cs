@@ -137,10 +137,16 @@ public sealed partial class SkiaRenderPipeline
                 ? index - LeadInShapeSpec.MaxCount : TokenIndex(token.Target.TokenId.Value)).ToImmutableArray();
         HashSet<string> excluded = tokenTargets.Select(token => token.Target.TokenId.Value).ToHashSet(StringComparer.Ordinal);
         // 实际执行顺序：各元素族的图在前（按行内顺序），整行或标记的图在后；每个目标内保留工程实例顺序。
-        var sequence = tokenTargets.SelectMany(token => bindings.Where(binding => binding.Binding.Target == token))
-            .Concat(bindings.Where(binding => binding.Binding.Target == target))
-            .Select(binding => { var program = programs[Array.IndexOf(bindings, binding)]; return new ObjectGraphStep(binding, program, program.Bounds); })
-            .ToImmutableArray();
+        ImmutableArray<ObjectGraphStep> sequence = [];
+        if (bindings.Length > 0)
+        {
+            var byTarget = bindings.Select((binding, i) => new ObjectGraphStep(binding, programs[i], programs[i].Bounds))
+                .ToLookup(step => step.Binding.Binding.Target);
+            var steps = ImmutableArray.CreateBuilder<ObjectGraphStep>(bindings.Length);
+            foreach (var token in tokenTargets) steps.AddRange(byTarget[token]);
+            steps.AddRange(byTarget[target]);
+            sequence = steps.ToImmutable();
+        }
         var materialSet = materials.Select((binding, index) => (binding, materialPrograms[index])).ToImmutableArray();
         var composition = run.Request.Project.Composition;
         GraphRect bounds = export is null && sequence.IsEmpty && materialSet.IsEmpty
@@ -243,6 +249,10 @@ public sealed partial class SkiaRenderPipeline
     {
         var prepared = request.PreparedFrame!;
         var parts = ImmutableArray.CreateBuilder<ObjectPartStep>();
+        // 每个捕获目标只按填充和描边分一次槽。基础字可能覆盖族材质，注音仍需按族目标查找。
+        var materialSlots = plan.Materials.IsEmpty ? null : plan.Materials.Where(material => material.Binding.Layer is null)
+            .GroupBy(material => (material.Binding.CaptureTarget, Stroke: PreparedMaterialSlots.IsStroke(material.Binding.Slot)))
+            .ToDictionary(group => group.Key, group => group.ToArray());
         HashSet<string> baseGlow = new(StringComparer.Ordinal), rubyGlow = new(StringComparer.Ordinal);
         if (plan.HasGlow)
         {
@@ -292,16 +302,21 @@ public sealed partial class SkiaRenderPipeline
         void AddParts(ImageEffectTarget member, int memberOrder)
         {
             var slices = MaterialSlices(prepared, plan, member);
-            AddSlice(member, memberOrder, slices, null);
+            var family = CaptureTarget(member);
+            var basic = member is ImageEffectTarget.Token token
+                && prepared.BaseAppearances.ContainsKey(new(token.Target.TokenId, token.Target.BindingId))
+                ? new SceneCaptureTarget.Base(new(token.Target.TokenId, token.Target.BindingId)) : family;
+            AddSlice(member, memberOrder, slices, null, basic, family);
             foreach (var slice in slices)
             {
                 int start = parts.Count;
-                AddSlice(member, memberOrder, slices, slice);
+                AddSlice(member, memberOrder, slices, slice, basic, family);
                 for (int i = start; i < parts.Count; i++) parts[i] = parts[i] with { Slice = slice };
             }
         }
 
-        void AddSlice(ImageEffectTarget member, int memberOrder, ImmutableArray<ClusterSlice> slices, ClusterSlice? slice)
+        void AddSlice(ImageEffectTarget member, int memberOrder, ImmutableArray<ClusterSlice> slices, ClusterSlice? slice,
+            SceneCaptureTarget basic, SceneCaptureTarget withRuby)
         {
             for (int partOrder = 0; partOrder < ColorPartOrder.Length; partOrder++)
             {
@@ -316,18 +331,25 @@ public sealed partial class SkiaRenderPipeline
                         null, false, GlowExclusions: member == plan.Target ? excluded : null));
                     continue;
                 }
-                // An explicit Base appearance shadows the parent's slot even when it is Solid/Gradient/null.
-                var captureTarget = member is ImageEffectTarget.Token token && !CapturePaint.IsRuby(part)
-                    && prepared.BaseAppearances.ContainsKey(new(token.Target.TokenId, token.Target.BindingId))
-                    ? (SceneCaptureTarget)new SceneCaptureTarget.Base(new(token.Target.TokenId, token.Target.BindingId)) : CaptureTarget(member);
+                int order = partOrder * (plan.TokenTargets.Length + 1) + memberOrder;
+                if (part is SceneColorPart.BaseShadow or SceneColorPart.RubyShadow)
+                {
+                    parts.Add(new(member, part, order, ObjectPartKind.Original, null, false));
+                    continue;
+                }
+                var captureTarget = CapturePaint.IsRuby(part) ? withRuby : basic;
                 var transient = SelectLayers(prepared, member, part);
-                var slot = plan.Materials.Where(material => material.Binding.Layer is null && material.Binding.CaptureTarget == captureTarget
-                    && (slice?.Selects(material.Binding) ?? material.Binding.Cluster is null) && (IsStrokePart(part)
-                    ? PreparedMaterialSlots.IsStroke(material.Binding.Slot) : part is SceneColorPart.BaseFill or SceneColorPart.RubyFill
-                        && !PreparedMaterialSlots.IsStroke(material.Binding.Slot))).ToArray();
+                var slot = materialSlots?.GetValueOrDefault((captureTarget, IsStrokePart(part))) ?? [];
+                if (slot.Length > 0 && (slice is not null || !prepared.ClusterMaterials.IsEmpty))
+                    slot = [.. slot.Where(material => slice?.Selects(material.Binding) ?? material.Binding.Cluster is null)];
+                if (slot.Length == 0 && transient.Length == 0)
+                {
+                    if (part is not (SceneColorPart.BaseOuterStroke or SceneColorPart.RubyOuterStroke))
+                        parts.Add(new(member, part, order, ObjectPartKind.Original, null, false));
+                    continue;
+                }
                 var strokeIndices = IsStrokePart(part) ? slot.Select(m => PreparedMaterialSlots.StrokeIndex(m.Binding.Slot))
                     .Concat(transient.Select(layer => (int)layer.Write.Part - 1)).Distinct().OrderDescending().ToArray() : [];
-                int order = partOrder * (plan.TokenTargets.Length + 1) + memberOrder;
                 if (part is SceneColorPart.BaseOuterStroke or SceneColorPart.RubyOuterStroke)
                 {
                     // 最外侧连续的普通描边仍一次捕获。无包材质时由完整描边部件直接绘制。
@@ -339,7 +361,6 @@ public sealed partial class SkiaRenderPipeline
                     }
                     continue;
                 }
-                if (slot.Length == 0 && transient.Length == 0) { parts.Add(new(member, part, order, ObjectPartKind.Original, null, false)); continue; }
                 if (!IsStrokePart(part)) AddPair(PreparedMaterialSlot.UnsungFill, PreparedMaterialSlot.SungFill, null);
                 else
                 {

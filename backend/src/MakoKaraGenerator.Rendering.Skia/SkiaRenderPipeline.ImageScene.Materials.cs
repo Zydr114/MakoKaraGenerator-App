@@ -48,8 +48,8 @@ public sealed partial class SkiaRenderPipeline
         var weightedRegion = layerCapture?.WeightedRegion ?? captured?.WeightedRegion;
         SkiaGraphSurface? fallbackColor = layerCapture?.TargetColor ?? captured?.TargetColor;
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
-        List<SkiaGraphSurface> owned = [];
-        Dictionary<GraphInputSource, SkiaGraphSurface> backgrounds = [];
+        List<SkiaGraphSurface>? owned = null;
+        Dictionary<GraphInputSource, SkiaGraphSurface>? backgrounds = null;
         var images = _imageEffects!.GetMaterialImages(binding.Material.Handle);
         try
         {
@@ -65,7 +65,7 @@ public sealed partial class SkiaRenderPipeline
                     {
                         var recipe = program.GetInputRecipe(input.Id, regionKind);
                         var surface = CaptureSceneTargetCore(request, binding.CaptureTarget, recipe, source, state.Bounds, state.Budget, state.Resources, true);
-                        owned.Add(surface); inputs.Add(input.Id, new(surface, source));
+                        (owned ??= []).Add(surface); inputs.Add(input.Id, new(surface, source));
                     }
                     else if (source == GraphInputSource.BackdropBelow)
                     {
@@ -83,7 +83,7 @@ public sealed partial class SkiaRenderPipeline
                 {
                     fallbackColor = CaptureSceneMaterialFallbackColor(request, binding.CaptureTarget, part, definition.Fallback, sung,
                             state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex);
-                    owned.Add(fallbackColor);
+                    (owned ??= []).Add(fallbackColor);
                 }
             }
             return program.Package.ExecuteMaterialShared(binding.Material.Handle, regionKind, context, region, fallbackColor,
@@ -91,13 +91,16 @@ public sealed partial class SkiaRenderPipeline
         }
         finally
         {
-            foreach (var surface in owned) surface.Dispose();
-            foreach (var (source, surface) in backgrounds) state.Backgrounds.Return(source, surface);
+            if (owned is not null)
+                foreach (var surface in owned) surface.Dispose();
+            if (backgrounds is not null)
+                foreach (var (source, surface) in backgrounds) state.Backgrounds.Return(source, surface);
         }
 
         // 同一对象各次执行的捕获框与请求相同，背景捕获可共用（见 ObjectBackgroundCache）。
         SkiaGraphSurface? Background(GraphInputSource source)
         {
+            backgrounds ??= [];
             if (!backgrounds.TryGetValue(source, out var surface))
             {
                 surface = state.Backgrounds.Take(source) ?? CaptureSceneBackground(request, source, state.Bounds, state.Budget, state.Resources);

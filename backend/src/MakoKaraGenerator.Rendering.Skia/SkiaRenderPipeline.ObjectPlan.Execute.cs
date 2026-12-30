@@ -95,6 +95,8 @@ public sealed partial class SkiaRenderPipeline
         if (replacements is not null) { state.Changed = true; state.Opacity = 1; }
         // 先处理整行／标记自身部件（保持层准入序），再按独立元素族流式执行「部件捕获／材质 → 该元素族图执行并立即释放旧层」，
         // 最后执行整行／标记级图；避免把所有元素族的原始部件同时留在内存里。
+        // Parts 保持成员捕获顺序，投影只改变 Order。按成员连续消费，避免为每个字重扫整行。
+        int partIndex = 0;
         AddMemberParts(plan.Target);
         // 同一部件按成员源序连续写入。每批完成后即可合并普通图层，释放逐字产物。
         int pendingMembers = 0;
@@ -108,9 +110,10 @@ public sealed partial class SkiaRenderPipeline
             if (graphIndex < plan.Graphs.Length && plan.Graphs[graphIndex].Binding.Binding.Target == token)
                 owner.Value = new(plan.Graphs[graphIndex].Binding);
             else
-                foreach (var step in plan.Parts)
+                for (int i = partIndex; i < plan.Parts.Length && plan.Parts[i].Member == token; i++)
                 {
-                    if (step.Member != token || step.Kind != ObjectPartKind.Material || step.Material is not { } material) continue;
+                    var step = plan.Parts[i];
+                    if (step.Kind != ObjectPartKind.Material || step.Material is not { } material) continue;
                     owner.Value = new(material.Owner, "RenderMaterials", material.TextTarget);
                     break;
                 }
@@ -123,6 +126,8 @@ public sealed partial class SkiaRenderPipeline
                 pendingMembers = 0;
             }
         }
+        if (partIndex != plan.Parts.Length)
+            throw new PreparedFrameException("SceneColorPartFrameMismatch", "部件捕获顺序与本帧的成员顺序不匹配。");
         state.AuthorGraphs.Clear();
         state.Backgrounds.Dispose();
 
@@ -181,9 +186,9 @@ public sealed partial class SkiaRenderPipeline
             WipeBandProbe? sides = null;
             GraphRect? memberBounds = null;
             int strokeStart = -1;
-            foreach (var step in plan.Parts)
+            while (partIndex < plan.Parts.Length && plan.Parts[partIndex].Member == member)
             {
-                if (step.Member != member) continue;
+                var step = plan.Parts[partIndex++];
                 if (step.Slice is { } slice && resources.CaptureCluster is { } captureTarget
                     && !slice.Units.Contains((captureTarget.RubyId?.Value, captureTarget.UnitIndex))) continue;
                 var previousSlice = resources.MaterialSlice;

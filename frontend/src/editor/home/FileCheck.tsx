@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { TokenSplitRuleName } from '../../protocol';
+import { useI18n } from '../i18n';
 import type { LyricsPlanState } from '../lyrics/LyricsPlanPanel';
 import { coverageSummary, encodingLabel, planErrorText, planFeedback, planStats, previewRows, splitRecommendation, type PlanPurpose } from '../model/lyrics-import';
 import { audioFormatName, audioProbeText, wavFormat, waveBars, type AudioProbe } from '../model/new-project';
@@ -61,9 +62,10 @@ export function useAudioProbe(file: File | null): AudioProbeState {
  * 都只是查看；格式、编码不对时在左边改选。
  */
 export function FileCheck(props: { audio: File | null; probe: AudioProbeState; lyrics: File | null; plan: LyricsPlanState; split: TokenSplitRuleName }) {
+  const { t } = useI18n();
   return (
     <div className="file-check">
-      <h3 className="file-check-head">文件检查</h3>
+      <h3 className="file-check-head">{t('home.check.title')}</h3>
       <AudioCheck audio={props.audio} probe={props.probe} />
       <LyricsCheck lyrics={props.lyrics} plan={props.plan} split={props.split} />
     </div>
@@ -87,17 +89,18 @@ function Section(props: { id: string; level: CheckLevel; title: ReactNode; child
 }
 
 function AudioCheck({ audio, probe }: { audio: File | null; probe: AudioProbeState }) {
+  const { t } = useI18n();
   if (!audio || probe.status === 'none')
     return (
-      <Section id="audio" level="none" title="没有选音频">
-        <p className="small">之后可以在工程设置里选择。</p>
+      <Section id="audio" level="none" title={t('home.check.noAudio')}>
+        <p className="small">{t('home.check.noAudioHint')}</p>
       </Section>
     );
-  if (probe.status === 'loading') return <Section id="audio" level="loading" title="正在读取音频……" />;
+  if (probe.status === 'loading') return <Section id="audio" level="loading" title={t('home.check.loadingAudio')} />;
   if (probe.status === 'error')
     return (
-      <Section id="audio" level="warn" title="浏览器无法解码这个文件">
-        <p className="small">新建时后端仍会尝试读取。{probe.message}</p>
+      <Section id="audio" level="warn" title={t('home.check.audioDecodeWarn')}>
+        <p className="small">{t('home.check.audioDecodeHint', { message: probe.message })}</p>
       </Section>
     );
   const { bars } = probe.probe;
@@ -109,14 +112,14 @@ function AudioCheck({ audio, probe }: { audio: File | null; probe: AudioProbeSta
     })
     .join('');
   return (
-    <Section id="audio" level="ok" title="音频可用">
+    <Section id="audio" level="ok" title={t('home.check.audioOk')}>
       <div className="wavebox" aria-hidden>
         <svg viewBox="0 0 1000 100" preserveAspectRatio="none">
           <path d={path} />
         </svg>
       </div>
       <p className="small audio-facts">{audioProbeText(probe.probe)}</p>
-      {/\.mp3$/i.test(audio.name) && <p className="small">MP3 在浏览器与后端之间可能有几十毫秒的时间偏移；对时间要求高时请用 WAV。</p>}
+      {/\.mp3$/i.test(audio.name) && <p className="small">{t('home.check.mp3OffsetHint')}</p>}
     </Section>
   );
 }
@@ -126,28 +129,29 @@ function AudioCheck({ audio, probe }: { audio: File | null; probe: AudioProbeSta
  * 两者只有提示语不同。
  */
 export function LyricsCheck({ lyrics, plan: state, purpose = 'create', split }: { lyrics: File | null; plan: LyricsPlanState; purpose?: PlanPurpose; split?: TokenSplitRuleName }) {
+  const { t } = useI18n();
   const plan = state.plan;
   const stats = useMemo(() => plan && planStats(plan), [plan]);
   const recommendation = useMemo(() => splitRecommendation(plan), [plan]);
   const feedback = useMemo(() => plan && planFeedback(plan, purpose), [plan, purpose]);
   if (!lyrics)
     return purpose === 'create' ? (
-      <Section id="lyrics" level="none" title="没有选歌词">
-        <p className="small">之后可以粘贴歌词或导入文件。</p>
+      <Section id="lyrics" level="none" title={t('home.check.noLyrics')}>
+        <p className="small">{t('home.check.noLyricsHint')}</p>
       </Section>
     ) : (
-      <Section id="lyrics" level="none" title="还没有选文件">
-        <p className="small">选择文件后在这里显示识别结果和前几行。</p>
+      <Section id="lyrics" level="none" title={t('home.check.noFile')}>
+        <p className="small">{t('home.check.noFileHint')}</p>
       </Section>
     );
   if (state.error) return <Section id="lyrics" level="error" title={state.error} />;
-  if (!plan || !feedback || state.loading) return <Section id="lyrics" level="loading" title="正在识别歌词文件……" />;
+  if (!plan || !feedback || state.loading) return <Section id="lyrics" level="loading" title={t('home.check.loadingLyrics')} />;
   const error = planErrorText(plan);
   if (error || !plan.report)
     return (
-      <Section id="lyrics" level="error" title="无法识别">
-        <p className="errline">{error ?? '没有识别结果。'}</p>
-        <p className="small">可以在左边改选格式或编码再试，或换一个文件。</p>
+      <Section id="lyrics" level="error" title={t('home.check.unrecognized')}>
+        <p className="errline">{error ?? t('home.check.noResult')}</p>
+        <p className="small">{t('home.check.retryHint')}</p>
       </Section>
     );
   const branch = plan.sourceBranches.find((b) => b.id === plan.selectedSourceBranchId);
@@ -156,17 +160,17 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create', split }: 
   const override = recommendation.rule === 'none' && split !== undefined && split !== 'none';
   const warn = override || feedback.warn;
   return (
-    <Section id="lyrics" level={warn ? 'warn' : 'ok'} title={`识别为${plan.report.importerName}，${encodingLabel(plan.report.encodingName)}`}>
+    <Section id="lyrics" level={warn ? 'warn' : 'ok'} title={t('home.check.recognizedAs', { importer: plan.report.importerName, encoding: encodingLabel(plan.report.encodingName) })}>
       {stats && (
         <div className="stats">
-          <b>{plan.sourceBranches.length > 1 && branch ? `${branch.name} · ` : ''}{stats.lines} 行</b>
+          <b>{plan.sourceBranches.length > 1 && branch ? `${branch.name} · ` : ''}{t('home.check.linesCount', { count: stats.lines })}</b>
           <span>{coverageSummary(stats, branch?.role === 'primary')}</span>
         </div>
       )}
-      {branch && branch.role !== 'primary' && <p className="small">静态显示时无需逐字时间。</p>}
+      {branch && branch.role !== 'primary' && <p className="small">{t('home.check.staticNoTiming')}</p>}
       <p className="small">
         {recommendation.reason}
-        {override && ' 重新拆分可能改变原有的歌词单元、时间或注音。'}
+        {override && t('home.check.resplitWarning')}
       </p>
       {feedback.notes.map((note) => (
         <p key={note} className="small check-note">
@@ -187,7 +191,7 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create', split }: 
           ))}
         </ol>
       )}
-      {more > 0 && <p className="small faint">还有 {more} 行</p>}
+      {more > 0 && <p className="small faint">{t('home.check.moreLines', { count: more })}</p>}
     </Section>
   );
 }

@@ -1,12 +1,13 @@
 import type { MakoClient } from '../../client';
 import { micros, type Composition, type ProjectEditCommand, type StyleChange, type StyleColor, type TextBlockEdit } from '../../protocol';
 import { basicLayoutFields, LAYOUT_PRESETS } from '../model/orchestration';
+import { t } from '../i18n';
 import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, gradientFrom } from '../model/template-groups';
 import { EditorSession } from '../session/editor-session';
 import { closeProject, createProject, type ProgressReporter } from '../session/project-files';
 import { createBlock, createRow, fieldSpan, textSpan } from '../text-blocks/draft';
 import demoLyrics from './demo-lyrics.ttml?raw';
-import { DEMOS, DEMO_TITLE, DEMO_ARTIST, type DemoKind } from './demo-options';
+import { demoOptions, demoTitle, DEMO_ARTIST, type DemoKind } from './demo-options';
 
 const HEIGHT = 1080;
 const SOURCE_START_US = 11_328_837;
@@ -34,7 +35,7 @@ function silentTrack(durationMs: number) {
   pcm.setUint16(34, 16, true);
   ascii(36, 'data');
   pcm.setUint32(40, frames * 2, true);
-  return new File([pcm.buffer], DEMO_TITLE + '（静音）.wav', { type: 'audio/wav' });
+  return new File([pcm.buffer], t('home.demo.silentFile', { title: demoTitle() }), { type: 'audio/wav' });
 }
 
 function demoInput(kind: DemoKind) {
@@ -53,7 +54,7 @@ function demoInput(kind: DemoKind) {
   };
   return {
     composition, introMs, audio: silentTrack(durationMs),
-    file: new File([lyrics], DEMO_TITLE + '（片段）.ttml', { type: 'application/ttml+xml' }),
+    file: new File([lyrics], t('home.demo.clipFile', { title: demoTitle() }), { type: 'application/ttml+xml' }),
   };
 }
 
@@ -82,15 +83,15 @@ function lyricStyle(kind: DemoKind): StyleChange[] {
 function creditBlocks(stackId: string) {
   const title = createBlock('intro', HEIGHT);
   title.parentId = stackId;
-  title.name = '片头歌名';
+  title.name = t('home.demo.block.introTitle');
   title.referenceRect.heightRatio = .15;
   title.textBlock.rows = [createRow(fieldSpan('title'))];
   title.textBlock.style = [{ property: 'typography.fontSizePx', value: 112 }];
   const subtitle = createBlock('intro', HEIGHT);
   subtitle.parentId = stackId;
-  subtitle.name = '片头副标题';
+  subtitle.name = t('home.demo.block.introSubtitle');
   subtitle.referenceRect.heightRatio = .07;
-  subtitle.textBlock.rows = [createRow(textSpan('演唱  /  '), fieldSpan('artist'))];
+  subtitle.textBlock.rows = [createRow(textSpan(t('home.demo.block.artistPrefix')), fieldSpan('artist'))];
   subtitle.textBlock.style = [
     { property: 'typography.fontSizePx', value: 38 },
     { property: 'unsung.fill', value: { kind: 'solid', color: color(255, 196, 96) } },
@@ -98,7 +99,7 @@ function creditBlocks(stackId: string) {
   const corner = createBlock('corner', HEIGHT);
   corner.textBlock.rows = [createRow(fieldSpan('title'), textSpan('  /  '), fieldSpan('artist'))];
   const ending = createBlock('credits', HEIGHT);
-  ending.textBlock.rows = [createRow(fieldSpan('title')), createRow(textSpan('演唱  /  '), fieldSpan('artist'))];
+  ending.textBlock.rows = [createRow(fieldSpan('title')), createRow(textSpan(t('home.demo.block.artistPrefix')), fieldSpan('artist'))];
   return [title, subtitle, corner, ending];
 }
 
@@ -106,12 +107,13 @@ function creditBlocks(stackId: string) {
 export async function openDemoProject(client: MakoClient, kind: DemoKind, report: ProgressReporter): Promise<EditorSession> {
   const { audio, composition, file, introMs } = demoInput(kind);
   const { assetId } = await client.assets.upload(file, { fileName: file.name });
-  const { label } = DEMOS.find(item => item.value === kind)!;
+  const { label } = demoOptions().find(item => item.value === kind)!;
+  const title = demoTitle();
   const { projectSessionId: id, projectRevision } = await createProject(client, {
-    name: DEMO_TITLE + ' · ' + label, audio, composition, lyrics: { file, assetId, importerId: 'ttml' }, splitRule: 0,
+    name: title + ' · ' + label, audio, composition, lyrics: { file, assetId, importerId: 'ttml' }, splitRule: 0,
   }, report);
   try {
-    report('正在编排' + label);
+    report(t('home.demo.arranging', { label }));
     const { primaryBranchId: branchId } = await client.projects.branches(id, projectRevision);
     const layout = kind === 'classic' ? 'KaraokeDouble' : 'SingleCentered';
     const preset = LAYOUT_PRESETS.find(p => p.preset === layout)!;
@@ -121,24 +123,24 @@ export async function openDemoProject(client: MakoClient, kind: DemoKind, report
     ];
     if (kind === 'classic') {
       const [first] = await client.projects.allLines(id, branchId, projectRevision);
-      if (!first) throw new Error('未能读取示例歌词。');
-      edits.push({ type: 'orchestration.createLeadIn', branchId, leadInId: 'lead-in/demo', name: '开场倒计时',
+      if (!first) throw new Error(t('home.demo.noDemoLyrics'));
+      edits.push({ type: 'orchestration.createLeadIn', branchId, leadInId: 'lead-in/demo', name: t('home.demo.leadInName'),
         targetLineId: first.id, durationUs: micros(introMs * 1000), enabled: true, styleOverride: null });
     }
     let blocks: TextBlockEdit[] = [];
     if (kind === 'credits') {
       const { structureResult } = await client.projects.command(id, {
-        type: 'orchestration.createNode', kind: 'stack', parentId: null, name: '片头排版', slotCount: null,
+        type: 'orchestration.createNode', kind: 'stack', parentId: null, name: t('home.demo.introStackName'), slotCount: null,
       });
-      if (!structureResult?.nodeId) throw new Error('未能建立片头堆叠容器。');
+      if (!structureResult?.nodeId) throw new Error(t('home.demo.stackCreateFailed'));
       const stackId = structureResult.nodeId;
       edits.push({ type: 'orchestration.setStack', containerId: stackId,
         stack: { direction: 'Vertical', mainAlign: 'Center', crossAlign: 'Center', gapPx: 12, paddingPx: 0 } });
       blocks = creditBlocks(stackId);
     }
     edits.push({ type: 'orchestration.setTextBlocks', blocks, songFields: [
-      { id: 'title', name: '歌名', value: DEMO_TITLE },
-      { id: 'artist', name: '演唱', value: DEMO_ARTIST },
+      { id: 'title', name: t('home.demo.field.title'), value: title },
+      { id: 'artist', name: t('home.demo.field.artist'), value: DEMO_ARTIST },
     ] });
     await client.projects.command(id, { type: 'project.applyEdits', edits });
     return await EditorSession.attach(client, id, { composition });

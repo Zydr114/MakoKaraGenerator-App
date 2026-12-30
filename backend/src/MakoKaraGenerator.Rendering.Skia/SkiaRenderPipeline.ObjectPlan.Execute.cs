@@ -194,6 +194,29 @@ public sealed partial class SkiaRenderPipeline
 
             void DrawStep(ObjectPartStep step)
             {
+                // 材质只处理字身。装饰在两态材质合并的前后各捕获一次，避免覆盖图吞掉装饰或让扫字羽化重复叠色。
+                bool behind = false, above = false;
+                if (step.Part == SceneColorPart.BaseFill && step.SlotHasMaterial
+                    && request.PreparedFrame is { GlyphFaces.IsEmpty: false } frame)
+                {
+                    foreach (var (key, face) in frame.GlyphFaces)
+                    {
+                        if (face.Layers.IsEmpty || step.Slice is { } slice && !slice.Units.Contains((null, key.UnitIndex))) continue;
+                        bool included = member switch
+                        {
+                            ImageEffectTarget.Token t => t.Target.BindingId == key.BindingId && t.Target.TokenId == key.TokenId,
+                            ImageEffectTarget.Line l => l.Target.BindingId == key.BindingId && !plan.ExcludedTokens.Contains(key.TokenId.Value),
+                            _ => false,
+                        };
+                        if (!included) continue;
+                        foreach (var layer in face.Layers)
+                            if (layer.IsAbove) above = true;
+                            else behind = true;
+                        if (behind && above) break;
+                    }
+                }
+                if (behind && step.Sung != true)
+                    AddOriginal(step with { Sung = null }, null, ref memberBounds, GlyphPass.Behind);
                 if (step.Range is { First: > 0 } && step.Kind != ObjectPartKind.KnownEmpty && strokeStart < 0)
                     strokeStart = state.Layers.Count;
                 var band = step.Sung switch { false => sides = new(), true => sides, null => null };
@@ -201,13 +224,14 @@ public sealed partial class SkiaRenderPipeline
                 {
                     case ObjectPartKind.Material: AddMaterial(step, band, ref memberBounds); break;
                     case ObjectPartKind.KnownEmpty: AddEmpty(step, band, ref memberBounds); break;
-                    default: AddOriginal(step, band, ref memberBounds); break;
+                    default: AddOriginal(step, band, ref memberBounds, behind || above ? GlyphPass.Body : GlyphPass.All); break;
                 }
                 if (step.Kind != ObjectPartKind.KnownEmpty && !step.Layers.IsEmpty)
                     ApplyMaterialLayers(run, plan, state, step, owner, below, band, memberBounds ?? bounds);
                 if (step.Sung == false) return;
                 if (step.Sung == true && sides?.Seen == true) MergeWipeSides(request, plan, state, step);
                 sides = null;
+                if (above) AddOriginal(step with { Sung = null }, null, ref memberBounds, GlyphPass.Above);
                 if (step.Range is { First: 0 } && strokeStart >= 0)
                 {
                     MergeStrokeRings(request, state, strokeStart);
@@ -244,7 +268,7 @@ public sealed partial class SkiaRenderPipeline
             state.Layers.Add(new(step.Order, [new(step.Member, step.Part)], result.Output, [result], step.MaterialProgram!.Graph, owner.Value));
             state.Changed = true;
         }
-        bool AddOriginal(ObjectPartStep step, WipeBandProbe? band, ref GraphRect? memberBounds)
+        bool AddOriginal(ObjectPartStep step, WipeBandProbe? band, ref GraphRect? memberBounds, GlyphPass glyphs = GlyphPass.All)
         {
             // Empty parts are still real source layers; admission must precede capture.
             state.SetLayerBudget(checked(state.Layers.Count + 1));
@@ -264,7 +288,7 @@ public sealed partial class SkiaRenderPipeline
             var captured = glowPartition is not null
                 ? glowPartition.Take(step, captureBounds, probe)
                 : CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
-                    step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range);
+                    step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range, glyphs: glyphs);
             state.Own(captured);
             SetOpacity(captured.QuantizedOpacity);
             var surface = captured.Surface;

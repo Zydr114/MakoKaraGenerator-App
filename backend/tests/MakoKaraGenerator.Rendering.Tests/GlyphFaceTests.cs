@@ -73,6 +73,48 @@ public sealed class GlyphFaceTests
         Assert.Equal(0, coverage[4 * ((int)area.Y * 640 + (int)area.X) + 3]);
     }
 
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 字身由包材质着色时仍合成前后装饰且不污染材质覆盖(bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        var package = BaseMaterialPackageFixture.Package();
+        var snapshot = BaseMaterialPackageFixture.Snapshot(package);
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        using var device = BaseMaterialRuntimeTests.Device(gpu);
+        using var native = CompiledPackageGraphExports.CompileWithDevice(Assert.Single(compiled.Packages).Definition, null, device);
+        using var resources = BaseMaterialRuntimeTests.Resources(native);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources, false, device, false);
+        var frame = await BaseMaterialPackageFixture.Prepare(source, snapshot, 2_000_000);
+        var unit = Assert.Single(frame.FinalGeometry).Clusters.First(c => c.Target.RubyId is null);
+        static GlyphShape Bar(double top, double bottom) => GlyphShape.FromPath(
+            new Path2Builder().MoveTo(new(.3, top)).LineTo(new(.7, top))
+                .LineTo(new(.7, bottom)).LineTo(new(.3, bottom)).Close().Build(), baseline: .8);
+        var body = Bar(.3, .8);
+        var decorated = new GlyphFace(body, [GlyphLayer.Behind(Bar(.1, .4), new(1, 0, 0, 1)),
+            GlyphLayer.Above(Bar(.6, .8), new(0, 1, 0, 1))]);
+        using var plain = Render(new GlyphFace(body, []));
+        using var result = Render(decorated);
+        var g = unit.Geometry;
+        var top = g.MapPoint(new(g.AdvanceBounds.Center.X, g.Baseline.Y - 38));
+        var mid = g.MapPoint(new(g.AdvanceBounds.Center.X, g.Baseline.Y - 22));
+        var low = g.MapPoint(new(g.AdvanceBounds.Center.X, g.Baseline.Y - 6));
+        Assert.True(result.TryGetPixel((int)top.X, (int)top.Y, out var behind));
+        Assert.True(result.TryGetPixel((int)low.X, (int)low.Y, out var above));
+        Assert.True(behind.Red > 245 && behind.Green < 10, behind.ToString());
+        Assert.True(above.Green > 245 && above.Red < 10, above.ToString());
+        Assert.True(result.TryGetPixel((int)mid.X, (int)mid.Y, out var center));
+        Assert.True(plain.TryGetPixel((int)mid.X, (int)mid.Y, out var expected));
+        Assert.Equal(expected, center);
+        Assert.Equal(0, budget.Usage.ActiveSurfaces);
+
+        RenderFrame Render(GlyphFace face) => BaseMaterialRuntimeTests.Render(renderer, snapshot,
+            frame.WithGlyphFaces(ImmutableDictionary<TextClusterTarget, GlyphFace>.Empty.Add(unit.Target, face)));
+    }
+
     [Fact]
     public void 图层和图集边界严格校验()
     {

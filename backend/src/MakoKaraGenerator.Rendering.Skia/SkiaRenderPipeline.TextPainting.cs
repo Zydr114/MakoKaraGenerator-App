@@ -117,6 +117,13 @@ public sealed partial class SkiaRenderPipeline
             style = capture.Style(style);
             var stateFill = sungPass ? style.SungFill : style.UnsungFill; color = stateFill.Color; gradient = stateFill.Gradient;
         }
+        var drawings = capture is { RawGeometry: true } or { StrokeOnly: true } or { ShadowOnly: true } or { Glyphs: GlyphPass.Body }
+            ? null : _geometry.LayoutEngine.GlyphsFor(shaped);
+        if (capture?.Glyphs is GlyphPass.Behind or GlyphPass.Above)
+        {
+            DrawGlyphLayers(capture.Glyphs == GlyphPass.Above);
+            return;
+        }
         if (capture?.MaterialFallback is not null && gradient is not null)
         {
             ValidateNativeGradient(gradient, shaped, style, composition, lineSpan);
@@ -173,8 +180,6 @@ public sealed partial class SkiaRenderPipeline
 
         // 扫字线高亮在本态填充与各圈描边画完后各叠一遍（P3 设计 §10.3）；没有峰时绘制与之前完全相同。
         var peaks = _wipe.HighlightPeaks(rubyGlyph, capture);
-        var drawings = capture is { RawGeometry: true } or { StrokeOnly: true } or { ShadowOnly: true }
-            ? null : _geometry.LayoutEngine.GlyphsFor(shaped);
         DrawGlyphLayers(false);
         if (style.Unsung.Strokes is { IsEnabled: true } strokes)
             DrawStrokes(canvas, shaped, options, originX, baselineY, strokes, style, composition, device, antialias, drawUnitIndices, capture, lineSpan, peaks);

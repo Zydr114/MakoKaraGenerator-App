@@ -6,6 +6,7 @@ import { client, renderDevice } from '../connection';
 import { isStackChild, nodeDragScopeText, nodeName, selectedLineFrame, type OrchestrationModel } from '../model/orchestration';
 import { leadInPreviewTime, leadInSpan, lineDragTransform } from '../model/orchestration-lead-ins';
 import { geometryCommand, roundTo } from '../model/orchestration-properties';
+import { resolveProjectPreviewDevice } from '../model/render-device';
 import { dragReference, hitLine, hitNode, hitTextBlock, lineDragReference, overlayShapes, quadPoints, ratioDelta, toCanvasPoint, type LineRef } from '../model/scene-geometry';
 import { PreviewPanel, previewTimeUs, type PreviewReplacement, type ShownFrame } from '../preview/PreviewPanel';
 import type { ComponentProps } from 'react';
@@ -84,13 +85,20 @@ export function SceneCanvas(props: {
   const timeSize = useMemo(() => fitPreviewSize(canvasWidth, canvasHeight, TIME_MEASURE_SIZE), [canvasWidth, canvasHeight]);
 
   const device = useObservable(renderDevice.state$);
+  const streamsSupported = !!window.makoDesktopPreview && session.supports('preview.gpu-streams');
+  const { renderBackend } = resolveProjectPreviewDevice(device.preference, device.backends, streamsSupported);
+  // 首次检测完成前还不知道连续流设备。检测失败时与静态预览一样使用后端默认值。
+  const waitingForDevice = streamsSupported && device.preference === 'default' && !device.backends && device.checkError === undefined;
   const [controller, setController] = useState<SceneMeasurementController | null>(null);
   useEffect(() => {
-    if (!available) return;
-    const next = new SceneMeasurementController(client, session.projectSessionId, { device: renderDevice, timeGeometry });
+    if (!available || waitingForDevice) {
+      setController(null);
+      return;
+    }
+    const next = new SceneMeasurementController(client, session.projectSessionId, { renderBackend, timeGeometry });
     setController(next);
     return () => next.dispose();
-  }, [available, session, timeGeometry, device.preference, device.backends?.defaultBackend]);
+  }, [available, session, timeGeometry, waitingForDevice, renderBackend, device.backends?.defaultBackend]);
 
   const measured = useObservable(controller?.state$ ?? IDLE_MEASUREMENT);
   const audioState = useObservable(audio?.state$ ?? IDLE_AUDIO);

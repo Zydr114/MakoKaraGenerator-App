@@ -52,6 +52,16 @@ export function resolvePreviewStreamApi(preference: RenderDevicePreference, back
   return 'cpu';
 }
 
+/** 同帧测量须与成片预览使用同一设备。桌面连续流可能优先选择 Vulkan，即使服务端默认使用 CPU。 */
+export function resolveProjectPreviewDevice(preference: RenderDevicePreference, backends: RenderBackendsResponse | undefined, streamsSupported: boolean) {
+  if (!usesGpuStream(preference, backends, streamsSupported)) {
+    return { streamApi: undefined, renderBackend: resolveChoice(preference, backends).request };
+  }
+  const streamApi = resolvePreviewStreamApi(preference, backends);
+  const renderBackend: RenderBackend = streamApi === 'vulkan' ? 'gpu' : 'cpu';
+  return { streamApi, renderBackend };
+}
+
 /** 连续预览流设备与传输模式标签：明确区分 GPU · DMA-BUF、GPU · SHM 与 CPU · SHM。 */
 export function previewStreamBadge(api: PreviewStreamApi, transport: PreviewStreamTransport | undefined): string {
   const deviceLabel = api === 'cpu' ? 'CPU' : 'GPU';

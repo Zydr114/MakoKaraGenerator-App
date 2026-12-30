@@ -10,9 +10,18 @@ export type TokenSplitRuleName = 'none' | 'mixed' | 'perTextElement' | 'latinWor
 
 // ── S3a 正文、注音、行操作（§6.6） ──
 
+/** 相对于该行纯正文的 UTF-16 范围，按顺序排列且不能重叠。 */
+export interface TextDiffRubySpan {
+  start: number;
+  length: number;
+  segments: string[];
+}
+
 export interface TextDiffLine {
   text: string;
   sourceLineId?: string | null;
+  /** 省略沿用对齐后的注音，显式数组替换整行注音，空数组清空。 */
+  rubySpans?: TextDiffRubySpan[];
 }
 
 export type LyricContentCommand =

@@ -62,11 +62,16 @@ public sealed record MergeLinesCommandDto(LyricTimingTargetDto? Target)
 public sealed record SetRubySegmentsCommandDto(LyricTimingTargetDto? Target, string[]? Segments)
     : ProjectCommandDto("lyrics.setRubySegments", Target);
 
-/// <summary>全文快编单行输入；可选绑定既有稳定源行 ID。</summary>
+/// <summary>按 UTF-16 正文范围定位的内联注音。</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TextDiffRubySpanDto(int Start, int Length, string[] Segments);
+
+/// <summary>全文快编单行输入；省略 RubySpans 沿用正文对齐结果，空数组清空本行注音。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TextDiffLineDto(
     string Text,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceLineId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceLineId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextDiffRubySpanDto[]? RubySpans = null);
 
 /// <summary>全文快编多行无损 Diff 应用命令。</summary>
 [JsonConverter(typeof(ProjectCommandJsonConverter))]

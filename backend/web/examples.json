@@ -170945,6 +170945,56 @@
       "valid": true
     },
     {
+      "name": "lyrics-refactor-apply-text-diff-ruby",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "lyrics.applyTextDiff",
+        "branchId": "primary",
+        "lines": [
+          {
+            "text": "二人",
+            "rubySpans": [
+              {
+                "start": 0,
+                "length": 2,
+                "segments": [
+                  "ふ",
+                  "た",
+                  "り"
+                ]
+              }
+            ]
+          },
+          {
+            "text": "夜",
+            "rubySpans": []
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "lyrics-refactor-apply-text-diff-empty-reading",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "lyrics.applyTextDiff",
+        "branchId": "primary",
+        "lines": [
+          {
+            "text": "二人",
+            "rubySpans": [
+              {
+                "start": 0,
+                "length": 2,
+                "segments": []
+              }
+            ]
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
       "name": "lyrics-refactor-apply-text-diff-missing-text",
       "schema": "ProjectCommandDtoInput",
       "value": {
@@ -176368,5 +176418,5 @@
       }
     }
   ],
-  "contractVersion": "1.84.0"
+  "contractVersion": "1.85.0"
 }

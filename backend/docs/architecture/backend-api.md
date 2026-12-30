@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.84.0**（117 个路径、132 个显式方法、792 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.85.0**（117 个路径、132 个显式方法、793 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.84.0** 共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.85.0** 共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -294,6 +294,8 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 
 <a id="66-正文行操作与标量设置0780"></a>
 ### 6.6 正文、行操作与标量设置
+
+合同 1.85.0 起，`lyrics.applyTextDiff` 的每个 `lines[]` 条目可提交 `rubySpans: [{ start, length, segments }]`。范围相对于该行纯正文 `text`，按 UTF-16 从零计数，须按序、不重叠且落在完整字素边界。每个范围对应一个词元，`segments` 为非空读音片段数组。省略 `rubySpans` 时沿用正文对齐后的注音，传入数组时整行替换，空数组清空。正文与注音一次提交和撤销，同一词元按序号继承已有注音片段的身份与时间。
 
 正文/行/设置共十一命令沿用同一严格分型、一次历史与 no-op 保 redo 语义：
 

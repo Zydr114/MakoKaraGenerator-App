@@ -26,6 +26,7 @@ TIME = {
 
 NEW_SCHEMAS = (
     "LyricBeatTargetDtoInput",
+    "TextDiffRubySpanDtoInput",
     "TextDiffLineDtoInput",
     "StrikeBeatCommandDtoInput",
     "CloseBeatCommandDtoInput",
@@ -57,12 +58,22 @@ def extend_lyrics_refactor_commands(schemas, metadata, schema_for, variants, bas
         "description": "拍点目标：rubyId 与 segmentId 同时省略／null 表示基础词元，同时提供表示注音分段。",
     }
 
+    span_info = metadata["TextDiffRubySpanDto"]
+    if not span_info["strict"] or {p["name"] for p in span_info["properties"]} != {"start", "length", "segments"}:
+        raise ValueError("Unreviewed TextDiffRubySpanDto shape")
+    schemas["TextDiffRubySpanDtoInput"] = obj({
+        "start": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "length": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "segments": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 20000},
+    })
     diff_line_info = metadata["TextDiffLineDto"]
-    if not diff_line_info["strict"] or {p["name"] for p in diff_line_info["properties"]} != {"text", "sourceLineId"}:
+    if not diff_line_info["strict"] or {p["name"] for p in diff_line_info["properties"]} != {"text", "sourceLineId", "rubySpans"}:
         raise ValueError("Unreviewed TextDiffLineDto shape")
     schemas["TextDiffLineDtoInput"] = obj(
         {
             "text": {"type": "string"},
+            "rubySpans": {"type": "array", "items": ref("TextDiffRubySpanDtoInput"), "maxItems": 20000,
+                          "description": "按 UTF-16 正文范围替换整行注音。省略沿用，空数组清除。"},
             "sourceLineId": {"anyOf": [copy.deepcopy(STABLE), {"type": "null"}]},
         },
         required=["text"],

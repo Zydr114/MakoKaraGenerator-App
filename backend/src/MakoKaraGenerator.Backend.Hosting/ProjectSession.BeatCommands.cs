@@ -85,6 +85,17 @@ public sealed partial class ProjectSession
                 {
                     if (item is null || item.Text is null || (item.SourceLineId is not null && !IsStableId(item.SourceLineId)))
                         return Invalid();
+                    if (item.RubySpans is not { } spans) continue;
+                    if (spans.Length > LyricRefactorEditingLimits.MaxRubySegments)
+                        return TooLarge("command.lines.rubySpans");
+                    foreach (var span in spans)
+                    {
+                        if (span is null || span.Start < 0 || span.Length <= 0 || span.Segments is not { Length: > 0 }
+                            || span.Segments.Any(string.IsNullOrEmpty))
+                            return Invalid();
+                        if (span.Segments.Length > LyricRefactorEditingLimits.MaxRubySegments)
+                            return TooLarge("command.lines.rubySpans.segments");
+                    }
                 }
                 try { ValidateIntentBytes(command, LyricRefactorEditingLimits.MaxIntentBytes); }
                 catch (ReadModelBudgetExceededException) { return TooLarge(); }
@@ -116,7 +127,13 @@ public sealed partial class ProjectSession
             },
             CloseBeatCommandDto close => close with { PlayheadUs = CanonicalTime(close.PlayheadUs) },
             SetRubySegmentsCommandDto setRuby => setRuby with { Segments = setRuby.Segments?.ToArray() },
-            ApplyTextDiffCommandDto diff => diff with { Lines = diff.Lines?.ToArray() },
+            ApplyTextDiffCommandDto diff => diff with
+            {
+                Lines = diff.Lines?.Select(line => line with
+                {
+                    RubySpans = line.RubySpans?.Select(span => span with { Segments = span.Segments.ToArray() }).ToArray(),
+                }).ToArray(),
+            },
             _ => command,
         };
     }
@@ -417,7 +434,9 @@ public sealed partial class ProjectSession
                 try
                 {
                     ReadModelBudget items = new();
-                    var inputs = diff.Lines!.Select(l => new LyricTextDiffLineInput(l.Text, l.SourceLineId)).ToArray();
+                    var inputs = diff.Lines!.Select(l => new LyricTextDiffLineInput(l.Text, l.SourceLineId,
+                        l.RubySpans is null ? default : l.RubySpans.Select(span =>
+                            new LyricTextDiffRubySpan(span.Start, span.Length, [.. span.Segments])).ToImmutableArray())).ToArray();
                     PreparedLyricContentEdit prepared = LyricContentEditUseCase.PrepareApplyTextDiff(
                         Workspace, branchId, inputs, () => items.Item());
                     LyricContentEditResult preview = prepared.Result;
@@ -460,7 +479,7 @@ public sealed partial class ProjectSession
 
                     after = committed.Project;
                     changeSet = committed.Changed
-                        ? new ProjectChangeSetDto(["lyricsContent", "lyricsStructure", "timeline", "renderInputs"],
+                        ? new ProjectChangeSetDto(["lyricsContent", "lyricsRubyContent", "lyricsStructure", "timeline", "renderInputs"],
                             [branchId], [], [], true)
                         : new ProjectChangeSetDto([], [], [], [], false);
                     feedback = new LyricContentCommandFeedbackDto(

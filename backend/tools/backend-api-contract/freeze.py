@@ -34,8 +34,8 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.84.0"
-BASELINE = "430a6a5cb835f614ba2b7c1e9f760c8a702e2cfd"
+CONTRACT = "1.85.0"
+BASELINE = "2e5738c4dffac69ef6d504458609c33a59110d3d"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2026-12-30"
 BEHAVIOR = "docs/architecture/backend-api.md"
@@ -1351,7 +1351,7 @@ def manifest(outputs, spec):
         "behaviorSource": BEHAVIOR,
         "scope": (
             f"Implemented public HTTP API. Product {PRODUCT} / Contract {CONTRACT}. "
-            f"Includes {command_count} project commands, schema v43 token font and size overrides, song fields, template-backed timed text blocks with sparse inline styles and stack groups, automatic paragraph settings, slot retention until replacement, smart alignment for KaraokeDouble, shutter settings and per-export overrides, performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, "
+            f"Includes {command_count} project commands, atomic inline ruby text edits, schema v43 token font and size overrides, song fields, template-backed timed text blocks with sparse inline styles and stack groups, automatic paragraph settings, slot retention until replacement, smart alignment for KaraokeDouble, shutter settings and per-export overrides, performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, "
             "explicit CPU/GPU selection, continuous preview streams with transport negotiation "
             "and quarantine listing, SDK v2 authoring, template libraries, recent projects, and "
             "runtime-project-input-v1 media/package closures."

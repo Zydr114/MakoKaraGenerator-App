@@ -156,6 +156,39 @@ public sealed class Phase1CommandHostingTests
     }
 
     [Fact]
+    public async Task TextDiff_RubyOnlyEditRoundTripsAndUpdatesWindow()
+    {
+        var (session, branchId) = CreateSession(UntimedLine("l1", "二人"));
+        var json = $$"""
+        {"type":"lyrics.applyTextDiff","branchId":"{{branchId}}","lines":[{"text":"二人","sourceLineId":"l1",
+          "rubySpans":[{"start":0,"length":2,"segments":["ふ","た","り"]}]}]}
+        """;
+        var dto = JsonSerializer.Deserialize<ProjectCommandDto>(json, WireJson)!;
+        var result = await SendJsonAsync(session, "0", JsonSerializer.Serialize(dto, WireJson));
+        var window = await session.ReadLyricsWindowAsync(branchId, result.ProjectRevision, 0, 1, CancellationToken.None);
+        var line = Assert.Single(window.Response!.Lines);
+        Assert.Equal("二人", Assert.Single(line.Tokens).Text);
+        Assert.Equal("ふたり", Assert.Single(line.RubyAnnotations).Text);
+        var cleared = await SendJsonAsync(session, result.ProjectRevision, $$"""
+        {"type":"lyrics.applyTextDiff","branchId":"{{branchId}}","lines":[{"text":"二人","sourceLineId":"l1","rubySpans":[]}]}
+        """);
+        window = await session.ReadLyricsWindowAsync(branchId, cleared.ProjectRevision, 0, 1, CancellationToken.None);
+        Assert.Empty(window.Response!.Lines[0].RubyAnnotations);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""[{"start":0,"length":1,"segments":[]}]""")]
+    [InlineData("""[{"start":0,"start":0,"length":1,"segments":["あ"]}]""")]
+    [InlineData("""[{"start":0,"length":1,"segments":["あ"],"extra":1}]""")]
+    public void TextDiff_RejectsMalformedRubySpans(string spans)
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ProjectCommandDto>($$"""
+        {"type":"lyrics.applyTextDiff","branchId":"main","lines":[{"text":"朝","rubySpans":{{spans}} }]}
+        """, WireJson));
+    }
+
+    [Fact]
     public void BeatCommandJson_RejectsHalfPopulatedRubyTargetAndUnknownFields()
     {
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ProjectCommandDto>(

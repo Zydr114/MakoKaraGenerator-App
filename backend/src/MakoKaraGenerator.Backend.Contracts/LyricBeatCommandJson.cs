@@ -266,14 +266,41 @@ internal static class LyricBeatCommandJson
             var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (JsonProperty p in item.EnumerateObject())
             {
-                if (p.Name is not ("text" or "sourceLineId") || !props.TryAdd(p.Name, p.Value))
+                if (p.Name is not ("text" or "sourceLineId" or "rubySpans") || !props.TryAdd(p.Name, p.Value))
                     throw new JsonException("diff 行对象包含未知或重复字段。");
             }
             if (!props.TryGetValue("text", out JsonElement textEl) || textEl.ValueKind != JsonValueKind.String)
                 throw new JsonException("diff 行对象必须包含字符串字段 text。");
             string? sourceLineId = props.TryGetValue("sourceLineId", out JsonElement srcEl) && srcEl.ValueKind != JsonValueKind.Null
                 ? ReadStableId(srcEl) : null;
-            result[i++] = new TextDiffLineDto(textEl.GetString()!, sourceLineId);
+            result[i++] = new TextDiffLineDto(textEl.GetString()!, sourceLineId,
+                props.TryGetValue("rubySpans", out var spans) ? ReadRubySpans(spans) : null);
+        }
+        return result;
+    }
+
+    private static TextDiffRubySpanDto[] ReadRubySpans(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new JsonException("rubySpans 必须是数组。");
+        if (element.GetArrayLength() > LyricRefactorEditingLimits.MaxRubySegments)
+            throw new ProjectCommandBudgetExceededException();
+        var result = new TextDiffRubySpanDto[element.GetArrayLength()];
+        int i = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+                throw new JsonException("注音范围必须是对象。");
+            var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var p in item.EnumerateObject())
+                if (p.Name is not ("start" or "length" or "segments") || !props.TryAdd(p.Name, p.Value))
+                    throw new JsonException("注音范围包含未知或重复字段。");
+            if (props.Count != 3) throw new JsonException("注音范围缺少必填字段。");
+            int start = ReadInt32(props["start"]), length = ReadInt32(props["length"]);
+            string[] segments = ReadRubySegments(props["segments"]);
+            if (start < 0 || length <= 0 || segments.Length == 0 || segments.Any(string.IsNullOrEmpty))
+                throw new JsonException("注音范围或读音片段无效。");
+            result[i++] = new(start, length, segments);
         }
         return result;
     }

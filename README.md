@@ -54,7 +54,7 @@
 </p>
 <p align="center">
   <sub>v0.127.0 · 在「外观」页预览《雪为何色》示例的日语注音、逐字渐变与辉光</sub><br />
-  <sub>版本基线 · <code>v0.127.0</code> · SDK <code>2.10.0</code> · 工程 Schema <code>v43</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.84.0</code></sub>
+  <sub>版本基线 · <code>v0.127.0</code> · SDK <code>2.10.0</code> · 工程 Schema <code>v43</code> / 歌词 Schema <code>v22</code> / 模板库 Schema <code>v11</code> · HTTP API 合同 <code>1.85.0</code></sub>
 </p>
 
 ---

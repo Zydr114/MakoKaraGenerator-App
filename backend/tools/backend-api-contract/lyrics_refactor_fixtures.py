@@ -59,6 +59,15 @@ def fixtures():
             dict(text="夜空の下", sourceLineId="line-1"),
             dict(text="新しい行"),
         ]), True)
+    add("apply-text-diff-ruby", "ProjectCommandDtoInput", dict(
+        type="lyrics.applyTextDiff", branchId="primary", lines=[
+            dict(text="二人", rubySpans=[dict(start=0, length=2, segments=["ふ", "た", "り"])]),
+            dict(text="夜", rubySpans=[]),
+        ]), True)
+    add("apply-text-diff-empty-reading", "ProjectCommandDtoInput", dict(
+        type="lyrics.applyTextDiff", branchId="primary", lines=[
+            dict(text="二人", rubySpans=[dict(start=0, length=2, segments=[])]),
+        ]), False)
     add("apply-text-diff-missing-text", "ProjectCommandDtoInput", dict(
         type="lyrics.applyTextDiff", branchId="primary", lines=[dict(sourceLineId="line-1")]), False)
 

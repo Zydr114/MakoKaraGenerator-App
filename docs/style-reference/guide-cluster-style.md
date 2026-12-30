@@ -26,23 +26,24 @@
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
 
-public sealed class ClusterPaint : IPureKaraokeEffect
-{
-    public PreparedEffect Declare(DeclareContext source) => PreparedEffect.Empty;
+public sealed record Palette(StrokeValue Rim) : PreparedEffect;
 
-    public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+public sealed class ClusterPaint : IPureKaraokeEffect<Palette>
+{
+    public Palette Declare(DeclareContext source) => new(new StrokeValue(2, MaterialValue.Solid(ColorRgba.White)));
+
+    public void Evaluate(in TextFrame frame, Palette data, TextOutput output)
     {
         var blue = MaterialValue.Solid(new(.08, .16, .38, 1));
         var red = MaterialValue.Solid(new(1, .22, .14, 1));
         var green = MaterialValue.Solid(new(.10, .76, .45, 1));
-        var rim = new StrokeValue(2, MaterialValue.Solid(new(1, 1, 1, 1)));
         foreach (var unit in frame.Text.Select().BaseOnly().WithInk().IndependentOnly().InSourceOrder())
         {
             var target = unit.Target;
             if (frame.GetTypography(target) is null) continue;
             output.SetClusterFill(target, TextState.Unsung, blue);
             output.SetClusterFill(target, TextState.Sung, target.UnitIndex % 2 == 0 ? red : green);
-            output.SetClusterStrokes(target, TextState.Both, rim);
+            output.SetClusterStrokes(target, TextState.Both, data.Rim);
         }
     }
 }

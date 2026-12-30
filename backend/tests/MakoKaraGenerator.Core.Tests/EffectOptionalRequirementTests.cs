@@ -35,6 +35,7 @@ public sealed class EffectOptionalRequirementTests
     [InlineData("style.glow", true)]
     [InlineData("style.future", false)]
     [InlineData("cluster.font", false)]
+    [InlineData("cluster.style", false)]
     [InlineData("token.typography", false)]
     [InlineData("typography.read", false)]
     public void 可选能力只在支持时授予否则限制到已验证回退(string capability, bool enabled)
@@ -52,6 +53,7 @@ public sealed class EffectOptionalRequirementTests
     [Theory]
     [InlineData("token.typography", "baseToken", "cluster")]
     [InlineData("cluster.font", "cluster", "baseToken")]
+    [InlineData("cluster.style", "cluster", "baseToken")]
     public void 排版写权限要求顶层声明与正确输出目标(string capability, string target, string wrong)
     {
         EffectPackageDefinition Parse(string kind, bool required) => EffectPackageDefinition.Read(SdkV2PackageFixture.Contents(manifest =>

@@ -16,6 +16,7 @@ public sealed partial class TextOutput
     private readonly List<TextWrite> _writes = [];
     private ExceptionDispatchInfo? _transientStyleFailure;
     private ImmutableArray<StrokeValue> _lastStrokeLayers = [];
+    private readonly HashSet<TextClusterTarget>? _styleClusters;
     private bool _closed;
 
     /// <summary>宿主建立本帧输出范围；全局组几何不授予写权，writableGroups 必须由运行父树绑定检查取得。</summary>
@@ -40,6 +41,8 @@ public sealed partial class TextOutput
             TextTarget target = new TextTarget.Cluster(cluster.Target);
             if (!frame.Presentations.TokensInBinding.Any(item => item.TokenId == cluster.Target.TokenId && item.BindingId == cluster.Target.BindingId)) continue;
             allowed.Add(target); geometry.Add(target, cluster.Geometry);
+            if (_capabilities.Contains(CapabilityNames.ClusterStyle) && cluster.Typography is not null)
+                (_styleClusters ??= []).Add(cluster.Target);
             if (_capabilities.Contains(CapabilityNames.ClusterFont) && cluster.Target.RubyId is null && cluster.Typography is not null)
                 (_fontWrites ??= []).TryAdd(cluster.Target, -1);
         }
@@ -95,11 +98,20 @@ public sealed partial class TextOutput
     }
     /// <summary>替换一态的填充；「两态」等于两态各写一次。包材质必须属于本实例固定资源修订。</summary>
     public void SetFill(TextTarget target, TextState state, MaterialValue material)
+        => WriteFill(target, state, material, cluster: false);
+
+    /// <summary>改写一个真实独立底字或注音字簇的填充，沿用原有演唱分段。需 cluster.style。</summary>
+    public void SetClusterFill(TextClusterTarget target, TextState state, MaterialValue material)
+        => WriteFill(new TextTarget.Cluster(target), state, material, cluster: true);
+
+    private void WriteFill(TextTarget target, TextState state, MaterialValue material, bool cluster)
     {
         RequireOpen();
         try
         {
-            RequireStyle(target, CapabilityNames.StyleFill); RequireState(state);
+            if (cluster) RequireClusterStyle((TextTarget.Cluster)target);
+            else RequireStyle(target, CapabilityNames.StyleFill);
+            RequireState(state);
             ArgumentNullException.ThrowIfNull(material); ValidateMaterial(material);
             foreach (var each in States(state))
             {
@@ -112,11 +124,28 @@ public sealed partial class TextOutput
     }
     /// <summary>整表替换一态的描边，由内向外 0～4 层；不传即无描边。每层可独立使用描边包材质。</summary>
     public void SetStrokes(TextTarget target, TextState state, params StrokeValue[] strokes)
+        => WriteStrokes(target, state, strokes, cluster: false);
+
+    /// <summary>按字簇整表替换两态或单态描边，由内向外 0～4 层。需 cluster.style。</summary>
+    public void SetClusterStrokes(TextClusterTarget target, TextState state, params StrokeValue[] strokes)
+        => WriteStrokes(new TextTarget.Cluster(target), state, strokes, cluster: true);
+
+    private void RequireClusterStyle(TextTarget.Cluster cluster)
+    {
+        ArgumentNullException.ThrowIfNull(cluster.Value);
+        Require(cluster, CapabilityNames.ClusterStyle);
+        RequireIndependentStyle(cluster);
+        if (_styleClusters?.Contains(cluster.Value) != true) throw Unsupported();
+    }
+
+    private void WriteStrokes(TextTarget target, TextState state, StrokeValue[] strokes, bool cluster)
     {
         RequireOpen();
         try
         {
-            RequireStyle(target, CapabilityNames.StyleStroke); RequireState(state); ArgumentNullException.ThrowIfNull(strokes);
+            if (cluster) RequireClusterStyle((TextTarget.Cluster)target);
+            else RequireStyle(target, CapabilityNames.StyleStroke);
+            RequireState(state); ArgumentNullException.ThrowIfNull(strokes);
             var layers = SnapshotStrokes(strokes);
             foreach (var layer in layers) ValidateMaterial(layer.Material);
             foreach (var each in States(state))

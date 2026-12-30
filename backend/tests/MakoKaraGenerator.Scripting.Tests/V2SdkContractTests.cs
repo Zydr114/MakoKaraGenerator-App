@@ -326,6 +326,52 @@ public sealed class V2SdkContractTests
     }
 
     [Fact]
+    public void 字簇外观按真实字簇授权并复用逐目标材质预算()
+    {
+        var inputs = LegacyFrame();
+        var token = inputs.Geometry[0];
+        var unit = new DrawUnitId("unit-0");
+        TextClusterTarget target = new(token.WithRuby.TokenId, token.WithRuby.BindingId, unit, 0);
+        var material = MaterialValue.Solid(ColorRgba.White);
+        TextFrame Make(bool independent = true, bool hasFont = true)
+        {
+            var geometry = token.BaseGeometry with { DrawUnits = [unit], CanTransformIndependently = independent };
+            TextClusterGeometrySample cluster = new(target, [target.TokenId], 0, 1, geometry)
+            {
+                Typography = hasFont ? new ClusterTypography("A", "A", 72, 400, false, false) : null,
+            };
+            return new(Frame().Source, inputs with { Geometry = [token with { Clusters = [cluster] }] });
+        }
+
+        var frame = Make();
+        TextOutput Writer(TextFrame value) => new(value, [CapabilityNames.ClusterStyle]);
+        var output = Writer(frame);
+        output.SetClusterFill(target, TextState.Both, material);
+        output.SetClusterStrokes(target, TextState.Sung);
+        var writes = output.Complete().Writes;
+        Assert.Equal(3, writes.Length);
+        Assert.Equal(TextState.Unsung, Assert.IsType<TextWrite.Fill>(writes[0]).State);
+        Assert.Equal(TextState.Sung, Assert.IsType<TextWrite.Fill>(writes[1]).State);
+        Assert.Empty(Assert.IsType<TextWrite.Strokes>(writes[2]).Layers);
+        Assert.All(writes, write => Assert.Equal(target, Assert.IsType<TextTarget.Cluster>(write.Target).Value));
+        var old = new TextOutput(frame, [CapabilityNames.StyleFill, CapabilityNames.ClusterFont]);
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => old.SetClusterFill(target, TextState.Sung, material)).Code);
+        Assert.Equal("PropertyTargetUnsupported", Assert.Throws<EffectOutputException>(() =>
+            new TextOutput(frame, [CapabilityNames.StyleFill, CapabilityNames.ClusterStyle]).SetFill(target, TextState.Sung, material)).Code);
+        foreach (var invalid in new[] { Make(independent: false), Make(hasFont: false) })
+        {
+            var failed = Writer(invalid);
+            var error = Assert.Throws<EffectOutputException>(() => failed.SetClusterStrokes(target, TextState.Sung));
+            Assert.Same(error, Assert.Throws<EffectOutputException>(() => failed.Complete()));
+        }
+        var budget = Writer(frame);
+        for (int i = 0; i < GraphBindingBudget.MaximumMaterialWritesPerTarget; i++)
+            budget.SetClusterFill(target, TextState.Sung, material);
+        Assert.Equal("GraphOutputBudgetExceeded", Assert.Throws<EffectOutputException>(() =>
+            budget.SetClusterStrokes(target, TextState.Unsung)).Code);
+    }
+
+    [Fact]
     public void 字体读写独立授权且动态写入仅接受绑定内真实独立底字()
     {
         var inputs = LegacyFrame();

@@ -14,6 +14,8 @@ public static class CapabilityNames
     public const string TokenTypography = "token.typography";
     /// <summary>在原字位上逐帧替换独立底字字簇的字体族。</summary>
     public const string ClusterFont = "cluster.font";
+    /// <summary>按独立字簇分别替换两态填充或描边，不改变演唱时间。</summary>
+    public const string ClusterStyle = "cluster.style";
     /// <summary>查询当前装载的实际静态字体和字号。</summary>
     public const string TypographyRead = "typography.read";
     /// <summary>元素族与底字的局部仿射。</summary>
@@ -165,6 +167,6 @@ public static class CapabilityNames
         GraphSurfaceFloat, MaterialGlyphSdf, MaterialLayerTransient, GraphNodesV2,
         AudioSpectrum, AudioRhythm, AudioGpuTexture, ParticlesSourcesV2, ParticlesAttachment,
         Transform25D, VisualsTextSurface, GeometryHistory, VisualsAfterimages,
-        VisualsReplacement,
+        VisualsReplacement, ClusterStyle,
     ];
 }

@@ -17,6 +17,7 @@ import { PreviewHintSlot } from '../workspace/StatusBar';
 import { fitPreviewSize, PLAYBACK_INTERVAL_MS, PreviewController, type PreviewViewState } from './preview-controller';
 import { GpuPreviewController, type GpuPreviewViewState } from './gpu-preview-controller';
 import { useFrameSource } from './frame-source';
+import { GPU_QUALITIES, streamPreviewSize } from './stream-quality';
 import { PreviewIndicators } from './PreviewIndicators';
 import { PreviewNotice } from './PreviewNotice';
 import { useFrameGuides } from './FrameGuides';
@@ -240,15 +241,6 @@ function StaticPreviewPanel(props: PanelProps) {
 
 const IDLE = new ObservableValue<PreviewViewState>({ status: 'idle' });
 const GPU_IDLE = new ObservableValue<GpuPreviewViewState>({ status:'idle' });
-const GPU_QUALITIES = [
-  { value: '720p24', label: '720p · 24 fps', width: 1280, height: 720, fps: 24 },
-  { value: '720p60', label: '720p · 60 fps', width: 1280, height: 720, fps: 60 },
-  { value: '1080p60', label: '1080p · 60 fps', width: 1920, height: 1080, fps: 60 },
-  { value: '1440p30', label: '1440p · 30 fps', width: 2560, height: 1440, fps: 30 },
-  { value: '1440p60', label: '1440p · 60 fps', width: 2560, height: 1440, fps: 60 },
-  { value: '1080p120', label: '1080p · 120 fps', width: 1920, height: 1080, fps: 120 },
-] as const;
-
 function playbackResetId(session: EditorSession, audio: AudioController | null) {
   return `${session.projectSessionId}:${audio?.timelineReset$.get() ?? 0}`;
 }
@@ -270,12 +262,10 @@ function GpuPreviewPanel(props: PanelProps) {
     return () => { active = false; };
   }, []);
   const [quality, setQuality] = useState<(typeof GPU_QUALITIES)[number]['value']>('720p24');
-  const { width: maxWidth, height: maxHeight, fps: targetFps } = GPU_QUALITIES.find(preset => preset.value === quality)!;
-  const size=useMemo(()=>{
-    const width=state.settings?.canvasWidth??1920,height=state.settings?.canvasHeight??1080;
-    const scale=Math.min(maxWidth/width,maxHeight/height);
-    return {width:Math.max(64,Math.floor(width*scale/2)*2),height:Math.max(64,Math.floor(height*scale/2)*2)};
-  },[state.settings?.canvasWidth,state.settings?.canvasHeight,maxWidth,maxHeight]);
+  const preset = GPU_QUALITIES.find(option => option.value === quality)!;
+  const targetFps = preset.fps;
+  const size = useMemo(() => streamPreviewSize(preset, state.settings?.canvasWidth, state.settings?.canvasHeight),
+    [preset, state.settings?.canvasWidth, state.settings?.canvasHeight]);
   const [controller,setController]=useState<GpuPreviewController|null>(null);
   const [visible,setVisible]=useState(!document.hidden);
   useEffect(()=>{

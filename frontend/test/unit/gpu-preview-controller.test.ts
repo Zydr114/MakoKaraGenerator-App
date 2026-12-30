@@ -3,6 +3,18 @@ import {BackendError, OutcomeUnknownError, type MakoClient} from '../../src/clie
 import {revision,type DesktopPreviewBridge,type DesktopPreviewEvent,type GpuPlaybackState,type GpuPreviewCreateInput,type GpuPreviewStreamState,type PreviewStreamApi,type PreviewStreamTransport} from '../../src/protocol';
 import {flushDesktopPreviewOperations, GpuPreviewController, suspendProjectPreviewForClose} from '../../src/editor/preview/gpu-preview-controller';
 
+import { GPU_QUALITIES, streamPreviewSize } from '../../src/editor/preview/stream-quality';
+
+it('540p24 档按画布等比缩小，保持偶数与最小边，不放大小工程', () => {
+  const low = GPU_QUALITIES.find(p => p.value === '540p24')!;
+  expect(low.fps).toBe(24);
+  expect(streamPreviewSize(low, 1920, 1080)).toEqual({ width: 960, height: 540 });
+  expect(streamPreviewSize(low, 1080, 1920)).toEqual({ width: 302, height: 540 });
+  expect(streamPreviewSize(low, 320, 180)).toEqual({ width: 320, height: 180 });
+  expect(streamPreviewSize(low, 32, 32)).toEqual({ width: 64, height: 64 });
+  expect(streamPreviewSize(GPU_QUALITIES.find(p => p.value === '720p24')!)).toEqual({ width: 1280, height: 720 });
+});
+
 const deferred=()=>{let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done;});return {promise,resolve};};
 beforeEach(()=>vi.stubGlobal('window',{}));
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});

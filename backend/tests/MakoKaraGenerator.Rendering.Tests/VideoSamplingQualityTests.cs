@@ -43,6 +43,19 @@ public sealed class VideoSamplingQualityTests(ITestOutputHelper output)
         => Compare(BackgroundFit.Cover, 640, 360, "mod(X*3+Y,256)", "mod(Y*5,256)", "if(lt(mod(X,17),8),240,10)", "255", true, true);
 
     [Theory]
+    [InlineData(240, 135, false)]
+    [InlineData(1920, 1080, true)]
+    public void 全画面三比二缩小保留原始像素和局部捕获(int width, int height, bool yuv)
+        => Compare(BackgroundFit.Cover, width, height, "mod(X*3+Y,256)", "mod(Y*5,256)", "if(lt(mod(X,17),8),240,10)",
+            "mod(X+Y,256)", true, yuv, width * 2 / 3, height * 2 / 3);
+
+    [Fact]
+    [Trait("Category", "RequiresVulkan")]
+    public void Vulkan全画面三比二缩小保留原始像素和局部捕获()
+        => Compare(BackgroundFit.Contain, 240, 135, "mod(X*3+Y,256)", "mod(Y*5,256)", "if(lt(mod(X,17),8),240,10)",
+            "mod(X+Y,256)", true, vulkan: true);
+
+    [Theory]
     [InlineData(641, 360, 160, 90, BackgroundFit.Cover, false)]
     [InlineData(641, 361, 160, 90, BackgroundFit.Contain, false)]
     [InlineData(640, 360, 160, 100, BackgroundFit.Contain, false)]
@@ -50,7 +63,7 @@ public sealed class VideoSamplingQualityTests(ITestOutputHelper output)
     public void 边界几何与捕获遵循同一门槛(int width, int height, int targetWidth, int targetHeight, BackgroundFit fit, bool reduced)
         => Compare(fit, width, height, "mod(X*3+Y,256)", "mod(Y*5,256)", "if(lt(mod(X,17),8),240,10)", "64+mod(X+Y,192)", reduced, false, targetWidth, targetHeight);
 
-    private void Compare(BackgroundFit fit, int width, int height, string red, string green, string blue, string alpha, bool expectReduced, bool yuv = false, int targetWidth = 160, int targetHeight = 90)
+    private void Compare(BackgroundFit fit, int width, int height, string red, string green, string blue, string alpha, bool expectReduced, bool yuv = false, int targetWidth = 160, int targetHeight = 90, bool vulkan = false)
     {
         using TemporaryDirectory directory = new();
         string path = Path.Combine(directory.Path, "quality.mkv");
@@ -69,8 +82,8 @@ public sealed class VideoSamplingQualityTests(ITestOutputHelper output)
         var request = RenderRequest.At(ProjectSnapshot.FromProject(project), 0) with { Target = new RenderTarget { PixelWidth = targetWidth, PixelHeight = targetHeight } };
         using var engine = new SkiaTextLayoutEngine();
         var recorded = new RecordingProvider();
-        using var actualDevice = SkiaRenderDeviceFactory.Create();
-        using var baselineDevice = SkiaRenderDeviceFactory.Create();
+        using var actualDevice = SkiaRenderDeviceFactory.Create(vulkan ? new(SkiaRenderBackend.Vulkan) : null);
+        using var baselineDevice = SkiaRenderDeviceFactory.Create(vulkan ? new(SkiaRenderBackend.Vulkan) : null);
         using var actualPipeline = new SkiaRenderPipeline(engine, new BackgroundFrameSourceResolver(recorded), null, null, false, actualDevice, false);
         using var baselinePipeline = new SkiaRenderPipeline(engine, new BackgroundFrameSourceResolver(new FullSizeProvider()), null, null, false, baselineDevice, false);
         using var actual = actualPipeline.Render(request);
@@ -91,18 +104,19 @@ public sealed class VideoSamplingQualityTests(ITestOutputHelper output)
         output.WriteLine($"source={width}x{height} full-buffer={fullPixels.Length} requested={targetWidth}x{targetHeight} returned={small!.Width}x{small.Height} decoded-buffer={small.Pixels.Length}");
         if (expectReduced)
         {
-            int factor = width / targetWidth, offset = (factor - 1) / 2;
+            static int Sample(int i, int source, int target) => ((2 * i + 1) * source - 1) / (2 * target);
             Assert.Equal(targetWidth * targetHeight * 4, small!.Pixels.Length);
             Assert.Equal(width * height * 4, fullPixels.Length);
             for (int y = 0; y < targetHeight; y++)
             for (int x = 0; x < targetWidth; x++)
             for (int channel = 0; channel < 4; channel++)
-                Assert.Equal(fullPixels[((y * factor + offset) * width + x * factor + offset) * 4 + channel],
+                Assert.Equal(fullPixels[(Sample(y, height, targetHeight) * width + Sample(x, width, targetWidth)) * 4 + channel],
                     small.Pixels[(y * targetWidth + x) * 4 + channel]);
         }
         string report = $"fit={fit} BGRA max={string.Join(',', maximum)} mean={string.Join(',', sums.Select(s => (s / (double)(a.Length / 4)).ToString("F4", System.Globalization.CultureInfo.InvariantCulture)))} firstActual={string.Join(',', a.Take(4))} firstBaseline={string.Join(',', b.Take(4))} rawSmall={string.Join(',', small!.Pixels.Take(4))} rawFullRow1={string.Join(',', fullPixels.Skip(width * 4 + 4).Take(12))} rawFullRow2={string.Join(',', fullPixels.Skip(width * 8 + 4).Take(12))}";
         output.WriteLine(report);
         Assert.True(maximum.All(value => value <= 2), report);
+        if (expectReduced && 2 * width == 3 * targetWidth) Assert.Equal(b, a);
         var bounds = new GraphRect(7.25, 4.25, 150.75, 100.75);
         using var actualMedia = actualPipeline.CaptureSceneBackground(request, GraphInputSource.BackgroundMedia, bounds, GraphExecutionBudget.Default)!;
         using var expectedMedia = baselinePipeline.CaptureSceneBackground(request, GraphInputSource.BackgroundMedia, bounds, GraphExecutionBudget.Default)!;
@@ -110,7 +124,7 @@ public sealed class VideoSamplingQualityTests(ITestOutputHelper output)
         using var actualColor = actualPipeline.CaptureSceneBackground(request, GraphInputSource.BackgroundColor, bounds, GraphExecutionBudget.Default)!;
         using var expectedColor = baselinePipeline.CaptureSceneBackground(request, GraphInputSource.BackgroundColor, bounds, GraphExecutionBudget.Default)!;
         Assert.Equal(SkiaTestReadback.Pixels(expectedColor.Image), SkiaTestReadback.Pixels(actualColor.Image));
-        bool reducedForDevice = expectReduced && actualDevice is CpuSkiaRenderDevice;
+        bool reducedForDevice = expectReduced && (actualDevice is CpuSkiaRenderDevice || 2 * width == 3 * targetWidth);
         Assert.Equal(reducedForDevice ? targetWidth : width, recorded.Width);
         Assert.Equal(reducedForDevice ? targetHeight : height, recorded.Height);
         Assert.NotEmpty(recorded.RequestedSizes);

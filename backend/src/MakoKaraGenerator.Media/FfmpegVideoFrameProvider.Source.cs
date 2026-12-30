@@ -232,6 +232,12 @@ public sealed partial class FfmpegVideoFrameProvider
                     string shift = factor % 2 == 0 ? $",pad={Width + 1}:{Height + 1}:1:1,crop={Width}:{Height}:0:0" : string.Empty;
                     args.AddRange(["-vf", $"format=bgra,format=gbrap{shift},zscale={_outputWidth}:{_outputHeight}:filter=point,format=bgra"]);
                 }
+                else if (2L * Width == 3L * _outputWidth && 2L * Height == 3L * _outputHeight)
+                {
+                    // 3:2 的源采样点交替落在 .75 和 .25，均不压在像素边界。先固定 BGRA 转色，
+                    // 再按平面取样，避免 swscale 直接缩放 packed BGRA 时改动半透明像素的 alpha。
+                    args.AddRange(["-vf", $"format=bgra,format=gbrap,scale={_outputWidth}:{_outputHeight}:flags=neighbor,format=bgra"]);
+                }
                 else args.AddRange(["-vf", $"format=bgra,scale={_outputWidth}:{_outputHeight}:flags=neighbor"]);
             }
             args.AddRange(["-f", "rawvideo", "-pix_fmt", "bgra", "-"]);

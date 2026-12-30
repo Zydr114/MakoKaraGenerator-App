@@ -240,12 +240,15 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
             && placement.Source.Width == _source.Width && placement.Source.Height == _source.Height
             && placement.Destination.X == 0 && placement.Destination.Y == 0
             && placement.Destination.Width == composition.CanvasWidth && placement.Destination.Height == composition.CanvasHeight
-            && _source.Width % target.PixelWidth == 0 && _source.Height % target.PixelHeight == 0
-            && _source.Width / target.PixelWidth == _source.Height / target.PixelHeight
-            && _source.Width / target.PixelWidth > 1)
+            && CanReduceVideo(_source.Width, _source.Height, target.PixelWidth, target.PixelHeight))
             return GetFrameCore(timeUs, target.PixelWidth, target.PixelHeight, cancellationToken);
         return GetFrameCore(timeUs, _source.Width, _source.Height, cancellationToken);
     }
+
+    // 仅使用已验证与全尺寸绘制采样相位一致的等比缩小。3:2 覆盖 1080p 背景到 720p 预览。
+    private static bool CanReduceVideo(int width, int height, int targetWidth, int targetHeight)
+        => width > targetWidth && (long)width * targetHeight == (long)height * targetWidth
+            && (width % targetWidth == 0 || 2L * width == 3L * targetWidth);
 
     private SKBitmap? GetFrameCore(long timeUs, int width, int height, CancellationToken cancellationToken)
     {

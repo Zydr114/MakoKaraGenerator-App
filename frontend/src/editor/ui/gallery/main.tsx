@@ -3,6 +3,7 @@
 
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { installLocale } from '../../../i18n';
 import { installTheme, type ThemeMode } from '../../theme/theme-store';
 import { useObservable } from '../hooks';
 import type { Rgba } from '../../model/settings';
@@ -25,6 +26,7 @@ import { logoIcon } from '../../theme/logo/logo';
 import '../../theme/gallery.css';
 
 const params = new URLSearchParams(location.search);
+installLocale();
 const theme = installTheme();
 const skin = params.get('skin');
 if (isSkinId(skin)) theme.set({ skin });

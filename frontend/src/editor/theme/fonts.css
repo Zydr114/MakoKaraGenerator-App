@@ -52,3 +52,20 @@
   font-display: swap;
   src: url('@fontsource/maple-mono/files/maple-mono-latin-700-normal.woff2') format('woff2');
 }
+
+/* 按界面语言优先级联动内置字体栈（Roboto Flex / Noto Sans SC / Noto Sans JP）。 */
+:root {
+  --font-en: 'Roboto Flex', 'Noto Sans SC Variable', 'Noto Sans JP Variable', system-ui, -apple-system, sans-serif;
+}
+
+:lang(zh-CN) {
+  font-family: var(--font);
+}
+
+:lang(en) {
+  font-family: var(--font-en);
+}
+
+:lang(ja) {
+  font-family: var(--font-ja);
+}

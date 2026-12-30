@@ -115,6 +115,8 @@ public sealed class GlyphSetResourceTests
     [InlineData("\"cell\":7", "\"cell\":3.2", "PackageParameterTypeMismatch")]
     [InlineData("\"columns\":4", "\"columns\":0", "PackageParameterOutOfRange")]
     [InlineData("\"scale\":0.8", "\"scale\":0", "PackageParameterOutOfRange")]
+    [InlineData("\"scale\":0.8", "\"scale\":0.0009", "PackageParameterOutOfRange")]
+    [InlineData("\"scale\":0.8", "\"scale\":16.01", "PackageParameterOutOfRange")]
     [InlineData("\"padding\":14", "\"padding\":-1", "PackageParameterOutOfRange")]
     [InlineData("\"scale\":0.8", "\"size\":1", "PackageSemanticUnknownField")]
     [InlineData("\"ffi\":", "\"ゆ\":", "PackageJsonDuplicateKey")]
@@ -124,6 +126,17 @@ public sealed class GlyphSetResourceTests
         var error = Assert.Throws<EffectPackageException>(() => Contents(Descriptor.Replace(old, replacement, StringComparison.Ordinal)));
         Assert.Equal(code, error.Code);
         Assert.StartsWith("set.json", error.Path, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("0.001", .001)]
+    [InlineData("16", 16)]
+    public void 预检接受的字形集缩放边界可以直接生成字形(string number, double expected)
+    {
+        var package = Contents(Descriptor.Replace("0.8", number, StringComparison.Ordinal));
+        var catalog = EffectPackageResourceCatalog.Create(EffectPackageDefinition.Read(package));
+        var glyph = catalog.GetGlyphSet("tea").GetGlyph("が");
+        Assert.Equal(expected, GlyphShape.FromGlyphSet(glyph).Scale);
     }
 
     [Fact]

@@ -45,9 +45,13 @@ internal sealed partial class SkiaOverlayRenderer
         if (!FiniteSvgBounds(area))
             throw new PreparedFrameException("UnsupportedNativeOverlay", "附着区域超出后端精度。");
 
-        if (placed.Follow == GeometryFollow.Full && SkiaTextWarpRenderer.HasEffectiveWarp(geometry.Mapping))
+        if (placed.Follow == GeometryFollow.Full && geometry.Mapping is { HasWarp: true } mapping)
         {
-            textWarp.DrawWarpedTextLayer(device, surfaceBudget, canvas, request, placed.Target, geometry.Mapping!,
+            // 有界恒等网格也只检查实际绘制区域。布局原点可能位于网格之外。
+            var planar = mapping.Planar ?? mapping;
+            if (planar.HasWarp && !SkiaTextWarpRenderer.HasEffectiveWarp(planar))
+                foreach (var corner in SvgCorners(area)) planar.MapPoint(corner);
+            textWarp.DrawWarpedTextLayer(device, surfaceBudget, canvas, request, placed.Target, mapping,
                 bounds, resources, null, (local, _) => DrawSource(local), overlay: true);
             return;
         }
@@ -177,8 +181,12 @@ internal sealed partial class SkiaOverlayRenderer
             if (token is not null)
             {
                 var basic = new BaseTokenTarget(token.TokenId, binding);
-                value *= target is (TextTarget.Base or TextTarget.Cluster { Value.RubyId: null }) && frame.BaseStyles.Any(style => style.Target == basic)
-                    ? frame.GetBaseAppearance(basic).Opacity : frame.GetEffectiveTokenDrawingStyle(token).Opacity;
+                value *= target is (TextTarget.Base or TextTarget.Cluster { Value.RubyId: null })
+                    && frame.BaseAppearances.TryGetValue(basic, out var appearance)
+                    ? appearance.Opacity : frame.GetEffectiveTokenDrawingStyle(token).Opacity;
+                if (LeadInSyntheticTokenId.TryParse(token.TokenId.Value, out var cue, out int index)
+                    && line.LeadIn is { } lead && lead.CueId == cue && index < lead.Units.Length)
+                    value *= lead.GroupBlinkOpacity * lead.Units[index].UnitOpacity;
                 if (target is TextTarget.Cluster(var cluster)) value *= frame.GetClusterOpacity(cluster);
             }
         }

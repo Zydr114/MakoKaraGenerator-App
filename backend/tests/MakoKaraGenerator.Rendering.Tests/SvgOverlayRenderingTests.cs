@@ -45,6 +45,32 @@ public sealed class SvgOverlayRenderingTests
         }
     }
 
+    [SkippableTheory]
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public void 附着SVG沿有界恒等网格绘制并在扫字前沿羽化(bool atlas, bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        using var fixture = new Fixture(Package(Overlap), gpu: gpu);
+        var source = fixture.Batch(atlas, Placement, White);
+        // 实际绘制区域位于定义域内，排版原点 (0,0) 本身不在网格内。
+        Fx.Rect2 box = new(40, 20, 140, 120);
+        Fx.GridWarp warp = new(box, 1, 1, [new(40, 20), new(140, 20), new(40, 120), new(140, 120)]);
+        Fx.GeometrySample geometry = new()
+        {
+            AdvanceBounds = box, Baseline = new(40, 120), BaseWorldMatrix = Fx.Affine2.Identity,
+            Mapping = new([new Fx.TextGeometryMapping.Grid(warp)]),
+        };
+        Fx.V2.VisualAttachment placement = new(fixture.Basis.TimeUs, new Fx.V2.TextTarget.Line(new(new("line"), new("load"))),
+            geometry, new(double.NegativeInfinity, 90, 8), default, Fx.V2.GeometryFollow.Full, false, null);
+        var batch = new Fx.V2.AttachedBatch(source.InstanceId, source.Id, source.Layer, [new(source, placement)]);
+        using var frame = fixture.Render(batch);
+        Pixel(frame, 70, 70, 200, 100, 50, 255);
+        Pixel(frame, 110, 70, 0, 0, 0, 0);
+        Assert.True(frame.TryGetPixel(90, 70, out var edge));
+        Assert.InRange(edge.Alpha, 108, 116);
+        Assert.Equal(0, fixture.FrameInputsAfterRender);
+    }
+
     [Theory]
     [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
     public void 完整斜切镜像仿射和整体Tint只乘一次且重叠不增Alpha(bool atlas, bool mirror)

@@ -14,6 +14,35 @@ public sealed class PackageDiagnosticsContractTests
     private static WorkerMessage Message(WorkerPackageDiagnosticsDto value) => new("error", "compile", error: "编译失败", errorCode: "WorkerPackageCompilationFailed",
         sessionId: Guid.NewGuid().ToString("N"), sourceSha256: new string('b', 64), frameSequence: 0, packageDiagnostics: value);
 
+    [Fact]
+    public async Task 热更新仅接受与原会话匹配且带完整来源诊断的编译失败()
+    {
+        var diagnostics = new WorkerPackageDiagnosticsDto(1, [Source(true)], [], []);
+        var response = Message(diagnostics) with { InputSha256 = new string('c', 64), FrameSequence = 2 };
+        var request = new WorkerMessage(GpuStreamWorkerContract.UpdateInputKind, response.RequestId, response.InputSha256,
+            sessionId: response.SessionId, sourceSha256: response.SourceSha256, frameSequence: response.FrameSequence);
+        await using MemoryStream stream = new();
+        await WorkerProtocol.WriteAsync(stream, response);
+        stream.Position = 0;
+        var read = (await WorkerProtocol.ReadAsync(stream))!;
+        WorkerProcessProxy.ValidatePackageResponseEnvelope(request, read, false, false);
+        Assert.Equal("WorkerPackageCompilationFailed", read.ErrorCode);
+        Assert.Equal(diagnostics.Source, read.PackageDiagnostics!.Source);
+
+        Reject(request, read with { FrameSequence = 1 });
+        Reject(request, read with { SessionId = Guid.NewGuid().ToString("N") });
+        Reject(request, read with { SourceSha256 = new string('e', 64) });
+        Reject(request, read with { PackageDiagnostics = null });
+        Reject(request, read with { PackageDiagnostics = diagnostics with { Source = [] } });
+        Reject(request, read with { ErrorCode = "WorkerGpuStreamUnavailable" });
+        Reject(request, read with { Payload = [1] });
+        Reject(request with { Kind = GpuStreamWorkerContract.CloseKind }, read);
+
+        static void Reject(WorkerMessage request, WorkerMessage reply) =>
+            Assert.Equal("WorkerPackageProtocolInvalid", Assert.Throws<WorkerProtocolException>(
+                () => WorkerProcessProxy.ValidatePackageResponseEnvelope(request, reply, false, false)).Code);
+    }
+
     [Theory]
     [InlineData("[]")]
     [InlineData("null")]

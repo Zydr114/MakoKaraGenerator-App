@@ -128,16 +128,8 @@ public sealed partial class WorkerProcessProxy
                 WorkerProtocol.ComputeSha256(payload), payload, sessionId: currentSession.SessionId.ToString("N"),
                 sourceSha256: currentSession.SourceSha256, frameSequence: sequence);
             GpuStreamWorkerUpdated? updated = null;
-            await InvokeTimedMessageAsync(request, GpuStreamWorkerContract.UpdateInputResultKind, timeout, response =>
+            var reply = await InvokeTimedMessageAsync(request, GpuStreamWorkerContract.UpdateInputResultKind, timeout, response =>
             {
-                if (response.Error is not null || response.ErrorCode is not null)
-                {
-                    rejectedByWorker = true;
-                    if (!string.IsNullOrWhiteSpace(response.ErrorCode))
-                        throw new WorkerProtocolException(response.Error ?? "连续预览流热更新输入失败。", response.ErrorCode,
-                            response.Diagnostics, response.PackageDiagnostics);
-                    throw InvalidGpuStream();
-                }
                 if (response.OutputSha256 is null || response.Cancelled)
                     throw InvalidGpuStream();
                 updated = GpuStreamWorkerContract.Decode<GpuStreamWorkerUpdated>(response.Payload);
@@ -146,6 +138,12 @@ public sealed partial class WorkerProcessProxy
                     || !CanonicalUInt64(updated.PoolGeneration))
                     throw InvalidGpuStream();
             }, deadline.Token, requirePackageRuntimeGuards: true).ConfigureAwait(false);
+
+            if (reply.Kind == "error")
+            {
+                rejectedByWorker = true;
+                throw new WorkerProtocolException(reply.Error!, reply.ErrorCode!, reply.Diagnostics, reply.PackageDiagnostics);
+            }
 
             RetainedPreparedScriptInput? nextRetained;
             if (preparedLease is not null)

@@ -561,7 +561,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
             throw new WorkerProtocolException("包 Worker 会话回执含未协商字段。", "WorkerPackageProtocolInvalid");
     }
 
-    private static void ValidatePackageResponseEnvelope(WorkerMessage request, WorkerMessage response,
+    internal static void ValidatePackageResponseEnvelope(WorkerMessage request, WorkerMessage response,
         bool cancellationWon, bool callerCancellationRequested)
     {
         if (request.Kind is PackageResourceWorkerContract.CapabilitiesKind or PackageResourceWorkerContract.ValidateKind)
@@ -645,12 +645,13 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
             if (response.PackageDiagnostics is { } package)
             {
                 WorkerPackageDiagnosticsContract.Validate(package);
-                bool compilation = request.Kind is PackageRenderWorkerContract.OpenKind or ProjectRuntimeInputWorkerContract.OpenKind
+                bool compilation = request.Kind is (PackageRenderWorkerContract.OpenKind or ProjectRuntimeInputWorkerContract.OpenKind
+                        or GpuStreamWorkerContract.UpdateInputKind)
                     && response.ErrorCode == "WorkerPackageCompilationFailed" && package.Source.Length != 0
                     && package.Image.Length == 0 && package.Material.Length == 0 && response.Diagnostics is null;
                 bool runtime = request.Kind == PackageRenderWorkerContract.RenderKind
                     && response.ErrorCode != "WorkerPackageCompilationFailed" && response.Diagnostics is { HasError: true } && package.Source.Length == 0;
-                if (!compilation && !runtime) Reject("包错误旁报必须属于实际open编译失败或render Runtime Error。");
+                if (!compilation && !runtime) Reject("包错误旁报必须属于打开或热更新编译失败，或实际帧运行时错误。");
             }
             if (response.ErrorCode == "WorkerPackageCompilationFailed" && response.PackageDiagnostics is null)
                 Reject("包编译失败缺少完整来源诊断。");
@@ -817,8 +818,16 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                 || response.SourceSha256 != request.SourceSha256 || response.FrameSequence != request.FrameSequence))
                 throw new WorkerProtocolException("Worker 回执会话、源 SHA 或请求序号不匹配。");
             if (response.Kind == "error")
+            {
+                // 只有已核对进程、请求和旧会话的预期热更新拒绝可以交回上层排空旧流。
+                // 先通用回收会让已 detach 的桌面 consumer 永远无法在原 Worker 上重开。
+                if (requirePackageRuntimeGuards && request.Kind == GpuStreamWorkerContract.UpdateInputKind
+                    && !cancellationWon && !cancellationToken.IsCancellationRequested && response.Diagnostics is null
+                    && response.ErrorCode is "WorkerGpuStreamUnavailable" or "WorkerPackageCompilationFailed")
+                    return response;
                 throw new WorkerProtocolException(response.Error ?? "Worker 执行失败。",
                     response.ErrorCode ?? "WorkerExecutionFailed", response.Diagnostics, response.PackageDiagnostics);
+            }
             if (response.Kind != expectedKind) throw new WorkerProtocolException("Worker 回执 kind 不匹配。");
             if (!string.Equals(response.InputSha256, request.InputSha256, StringComparison.OrdinalIgnoreCase))
                 throw new WorkerProtocolException("Worker 回执 inputSha256 不匹配。");

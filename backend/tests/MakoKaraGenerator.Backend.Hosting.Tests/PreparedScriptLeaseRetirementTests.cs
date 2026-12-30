@@ -141,6 +141,55 @@ public sealed class PreparedScriptLeaseRetirementTests
         }
     }
 
+    [Fact]
+    public async Task DetachedConsumerRejectsHotUpdateAndReopensWithSameWorkerAfterDrain()
+    {
+        using TemporaryDirectory cacheDir = new();
+        string dll = WorkerBinaryLocator.LocateBackendWorkerDll();
+        var compiler = new ScriptCompiler(Path.Combine(Path.GetDirectoryName(dll)!, "script-refs", "net10.0"), cacheDir.Path);
+        await using var pool = new GpuWorkerPool(new WorkerProcessOptions("dotnet", [dll]) { ScriptCompilationService = compiler });
+        using var initial = await PrepareDetachedAsync(CreateProject("Original", RgbaColor.Parse("#102030")));
+        using var next = await PrepareDetachedAsync(CreateProject("Edited", RgbaColor.Parse("#102030")));
+        string streamId = "detached-" + Guid.NewGuid().ToString("N")[..8];
+        const string host = "host-detached";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var worker = await GpuStreamWorkerSession.OpenAsync(pool, initial, streamId, host, "1",
+            320, 180, false, Environment.ProcessId, transport: PreviewTransportKind.Shm, backendApi: "cpu", token: timeout.Token);
+        int pid = worker.Opened.WorkerPid;
+        string epoch = worker.Opened.ProducerEpoch;
+        string originalRoot = ReadRootDirectory(worker.SessionForTests);
+        using var consumer = await ConnectAndHandshakeShmConsumerAsync(worker.BrokerPath, streamId, host, epoch, worker.Handshake);
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            type = "stop", protocolVersion = 1, streamId, hostInstanceId = host, producerEpoch = epoch,
+            inputGeneration = "1", consumerEpoch = "1",
+        });
+        byte[] framed = new byte[4 + payload.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(framed, (uint)payload.Length);
+        payload.CopyTo(framed, 4);
+        await consumer.WriteAsync(framed, timeout.Token);
+        while ((await worker.ReadAsync(timeout.Token)).State != "stopped")
+            await Task.Delay(10, timeout.Token);
+
+        var failure = await Assert.ThrowsAsync<WorkerProtocolException>(() =>
+            worker.HotUpdateInputAsync(pool, next, host, "2", false, null, timeout.Token));
+        Assert.Equal("WorkerGpuStreamUnavailable", failure.Code);
+        Assert.True(worker.IsWorkerAlive);
+        Assert.True(Directory.Exists(originalRoot));
+        Assert.Equal(1, worker.ProxyForTests.RetainedPreparedScriptInputCount);
+
+        await worker.ReplaceAsync(pool, next, host, "2", 320, 180, false, Environment.ProcessId,
+            PreviewTransportKind.Shm, "cpu", null, timeout.Token);
+        Assert.Equal(pid, worker.Opened.WorkerPid);
+        Assert.NotEqual(epoch, worker.Opened.ProducerEpoch);
+        Assert.False(Directory.Exists(originalRoot));
+        Assert.Equal(1, worker.ProxyForTests.RetainedPreparedScriptInputCount);
+        using var reattached = await ConnectAndHandshakeShmConsumerAsync(worker.BrokerPath, streamId, host,
+            worker.Opened.ProducerEpoch, worker.Handshake);
+        await worker.DisposeAsync();
+        Assert.True(worker.TerminationConfirmed);
+    }
+
     private static async Task<Stream> ConnectAndHandshakeShmConsumerAsync(
         string brokerPath,
         string streamId,

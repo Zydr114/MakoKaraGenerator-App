@@ -24,6 +24,9 @@ public sealed class GpuWorkerSparePool<TWorker> : IAsyncDisposable where TWorker
     private bool _disposed;
     private Task? _disposeTask;
     private readonly bool _standbyOnlyWhenIdle;
+    // 生产池在启动及每次业务绑定结束后最多预热一次。备用到期、死亡或预热失败后
+    // 不靠定时器重新拉起进程；下一次取用或设备探测可以直接占用空名额。
+    private bool _standbyPending = true;
 
     public GpuWorkerSparePool(string configurationIdentity, Func<TWorker> create,
         Func<TWorker, CancellationToken, Task> warmAsync, Func<TWorker, Task> stopAsync,
@@ -69,6 +72,7 @@ public sealed class GpuWorkerSparePool<TWorker> : IAsyncDisposable where TWorker
                 }
                 else if (_slots.Count < 2 && !BackingOff()) selected = Reserve(bound: true);
                 else throw new InvalidOperationException("GPU Worker 两个进程名额已占用或预热正在退避。");
+                if (selected is not null) _standbyPending = true;
             }
             if (expired is not null) { await RetireAsync(expired).ConfigureAwait(false); continue; }
             Start(selected!);
@@ -188,7 +192,11 @@ public sealed class GpuWorkerSparePool<TWorker> : IAsyncDisposable where TWorker
         if (_slots.Count >= 2 || !bound && _spare is not null) throw new InvalidOperationException("GPU Worker 预算状态无效。");
         var slot = new Slot(_create(), _configurationIdentity, bound ? State.Bound : State.Opening);
         _slots.Add(slot);
-        if (!bound) _spare = slot;
+        if (!bound)
+        {
+            _spare = slot;
+            _standbyPending = false;
+        }
         return slot;
     }
 
@@ -243,6 +251,7 @@ public sealed class GpuWorkerSparePool<TWorker> : IAsyncDisposable where TWorker
             {
                 Slot? start = null;
                 Slot[] retired;
+                bool sleeping;
                 lock (_gate)
                 {
                     if (_disposed) return;
@@ -250,11 +259,14 @@ public sealed class GpuWorkerSparePool<TWorker> : IAsyncDisposable where TWorker
                     { spare.State = State.Retiring; _spare = null; }
                     retired = _slots.Where(s => s.State == State.Retiring || s.State == State.Quarantined &&
                         _time.GetElapsedTime(s.LastDrainFailureTimestamp, _time.GetTimestamp()) >= TimeSpan.FromSeconds(1)).ToArray();
-                    if (_spare is null && _slots.Count < (_standbyOnlyWhenIdle ? 1 : 2) && !BackingOff()) start = Reserve(bound: false);
+                    bool canWarm = _standbyOnlyWhenIdle ? _slots.Count == 0 && _standbyPending : _slots.Count < 2;
+                    if (_spare is null && canWarm && !BackingOff()) start = Reserve(bound: false);
+                    // 保留对回收中、隔离和有备用状态的定时检查。完全空闲时只等显式唤醒。
+                    sleeping = _standbyOnlyWhenIdle && _slots.Count == 0 && !_standbyPending;
                 }
                 if (start is not null) Start(start);
                 foreach (var slot in retired) _ = ObserveRetirementAsync(slot);
-                await _wake.WaitAsync(TimeSpan.FromSeconds(1), _shutdown.Token).ConfigureAwait(false);
+                await _wake.WaitAsync(sleeping ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(1), _shutdown.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }

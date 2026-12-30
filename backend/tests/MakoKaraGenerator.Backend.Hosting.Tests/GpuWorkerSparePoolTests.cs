@@ -20,6 +20,52 @@ public sealed class GpuWorkerSparePoolTests
     }
 
     [Fact]
+    public async Task IdleStandbySleepsAfterExpiryAndRearmsAfterDemand()
+    {
+        Fixture f = new();
+        await using var pool = f.Create(standbyOnlyWhenIdle: true);
+        await Until(() => pool.Read().Spare == 1);
+        f.Time.Advance(TimeSpan.FromSeconds(31));
+        await Until(() => pool.Read().Total == 0);
+        f.Time.Advance(TimeSpan.FromMinutes(15));
+        await pool.InvalidateAsync("deployment-B");
+        await Task.Delay(1100);
+        Assert.Equal(0, pool.Read().Total);
+        Assert.False(Assert.Single(f.Workers).Alive);
+
+        var lease = await pool.AcquireAsync();
+        Assert.Equal("cold-reservation", lease.Admission);
+        Assert.Equal("deployment-B", lease.Configuration);
+        Assert.Equal(2, lease.Worker.Id);
+        await lease.DisposeAsync();
+        await Until(() => pool.Read().Spare == 1);
+        Assert.Equal(3, f.Workers.Count);
+        var reopened = await pool.AcquireAsync();
+        Assert.Equal("prepared-spare-hit", reopened.Admission);
+        Assert.Equal(3, reopened.Worker.Id);
+        await reopened.DisposeAsync();
+        Assert.Equal(1, f.MaximumLive);
+    }
+
+    [Fact]
+    public async Task IdleStandbyFailedWarmupWaitsForExplicitInspectionAfterBackoff()
+    {
+        Fixture f = new() { WarmFailures = 1 };
+        await using var pool = f.Create(standbyOnlyWhenIdle: true);
+        await Until(() => pool.Read() is { Total: 0, BackingOff: true });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pool.AcquireAsync());
+        f.Time.Advance(TimeSpan.FromSeconds(31));
+        await Task.Delay(1100);
+        Assert.Single(f.Workers);
+        int id = await pool.InspectReadyAsync((worker, _) => Task.FromResult(worker.Id));
+        Assert.Equal(2, id);
+        Assert.Equal(1, pool.Read().Spare);
+        await using var lease = await pool.AcquireAsync();
+        Assert.Equal(id, lease.Worker.Id);
+        Assert.Equal("prepared-spare-hit", lease.Admission);
+    }
+
+    [Fact]
     public async Task TwoActiveAndReplenishAsync()
     {
         var f = new Fixture(); await using var pool = f.Create();

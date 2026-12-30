@@ -223,7 +223,8 @@ public static partial class ScriptV2PurityAnalyzer
             if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
                 return Readonly(named.TypeArguments[0], visiting, out reason);
             string ns = named.ContainingNamespace.ToDisplayString();
-            if (named.IsTupleType || ns == "System.Collections.Immutable" && named.TypeKind != TypeKind.Interface && !named.Name.Contains("Builder", StringComparison.Ordinal)
+            if (named.IsTupleType || ns == V2Namespace && IsTrustedSdk(named) && named.Name == "SectionMap"
+                || ns == "System.Collections.Immutable" && named.TypeKind != TypeKind.Interface && !named.Name.Contains("Builder", StringComparison.Ordinal)
                 || ns == "System.Collections.Frozen")
             {
                 foreach (ITypeSymbol argument in named.TypeArguments)
@@ -283,7 +284,8 @@ public static partial class ScriptV2PurityAnalyzer
                 if (valueName is "Transform3D" or "Camera25D" or "ProjectedPoint25D") return true;
                 if (valueName is "AudioMix" or "AudioRhythm" or "AudioRhythmEvent" or "AudioSpectrumSample"
                     or "EmitterSource" or "RhythmEmissionPlan" or "Motion" or "SpriteSheet") return true;
-                if (valueName is "Animation" or "Window" or "WindowSample" or "Stagger") return true;
+                if (valueName is "Animation" or "Window" or "WindowSample" or "Stagger"
+                    or "LineAnimationWindow" or "SingingEnvelope" or "BeatClock" or "SectionMap") return true;
                 if (valueName is "Ease" or "MathEx" or "Noise" or "Deform" or "CurlField") return true;
                 return valueName is "PreparedEffect" or "GlowSlot" or "TimelineIndex" or "TimelineIndexBudget" or "TimelineScope" or "TimelineSelector"
                     or "FrameEvent" or "FrameEventFilter"

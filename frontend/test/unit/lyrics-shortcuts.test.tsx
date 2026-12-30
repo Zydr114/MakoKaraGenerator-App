@@ -289,3 +289,40 @@ it('全文快编只在输入法结束后响应 Ctrl+Enter，候选确认不写�
   await act(async () => { input.dispatchEvent(candidateKey('Enter', { ctrlKey: true })); });
   expect(command).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'lyrics.applyTextDiff' }));
 });
+
+it('全文快编以春日向格式修改注音，格式错误或提交失败时保留草稿', async () => {
+  const command = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce({ changed: true });
+  const session = { supportsCommand: () => true, command } as unknown as EditorSession;
+  const done = vi.fn();
+  await act(async () => {
+    root.render(<FullTextQuickEdit session={session} branchId="main" lines={[{
+      branchId: 'main', id: 'l1', text: '朝', tokens: [{ id: 't', lineId: 'l1', text: '朝' }],
+      ruby: [{ id: 'r', baseTokenId: 't', text: 'あさ', alignment: 'center', gapPx: 2, relativeScale: 0.5,
+        segments: [{ id: 's', text: 'あさ', time: {}, timingStatus: 'missing' }] }],
+    }]} singing={singingDefaults} onDone={done} onCancel={vi.fn()} />);
+  });
+  const input = container.querySelector('textarea')!;
+  const edit = async (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const apply = async () => act(async () => { input.dispatchEvent(candidateKey('Enter', { ctrlKey: true })); });
+  await act(async () => { container.querySelector<HTMLInputElement>('input[role=switch]')!.click(); });
+  expect(input.value).toBe('{朝|あさ}');
+  await edit('{朝|');
+  expect(container.querySelector('[role=alert]')?.textContent).toContain('第 1 行');
+  await apply();
+  expect(command).not.toHaveBeenCalled();
+  await edit('{朝|ちょう}');
+  expect(container.querySelector('.qe-diff-old')?.textContent).toContain('{朝|あさ}');
+  expect(container.querySelector('.qe-diff-new')?.textContent).toContain('{朝|ちょう}');
+  await apply();
+  expect(command).toHaveBeenCalledExactlyOnceWith({
+    type: 'lyrics.applyTextDiff', branchId: 'main',
+    lines: [{ text: '朝', sourceLineId: 'l1', rubySpans: [{ start: 0, length: 1, segments: ['ちょ', 'う'] }] }],
+  });
+  expect(done).not.toHaveBeenCalled();
+  expect(input.value).toBe('{朝|ちょう}');
+  await apply();
+  expect(done).toHaveBeenCalledOnce();
+});

@@ -383,15 +383,55 @@ describe('Phase 3: 全文快编 LCS Diff 与内联注音', () => {
   });
 
   it('内联注音双向序列化与解析准确无损', () => {
-    expect(serializeLineWithInlineRuby(existing[0]!)).toBe('二人[ふ・た・り]で歩こう');
+    expect(serializeLineWithInlineRuby(existing[0]!)).toBe('{二人|ふたり}で歩こう');
     expect(serializeBranchText(existing, false)).toBe('二人で歩こう\n星降る夜に\nさよなら');
 
-    const parsed = parseInlineRubyLine('二人[ふ・た・り]で歩[ある]こう');
+    const parsed = parseInlineRubyLine('{二人|ふたり}で{歩|ある}こう');
     expect(parsed.plainText).toBe('二人で歩こう');
     expect(parsed.spans).toEqual([
-      { start: 0, length: 2, baseText: '二人', segments: ['ふ', 'た', 'り'] },
-      { start: 3, length: 1, baseText: '歩', segments: ['あ', 'る'] },
+      { start: 0, length: 2, baseText: '二人', reading: 'ふたり', segments: ['ふ', 'た', 'り'] },
+      { start: 3, length: 1, baseText: '歩', reading: 'ある', segments: ['あ', 'る'] },
     ]);
+  });
+  it('只改读音也显示差异，删除块保留正文则明确清空注音', () => {
+    const line = existing[0]!;
+    const inline = { inlineRuby: true };
+    const unchanged = computeFullTextDiff([line], serializeBranchText([line], true), inline);
+    expect(unchanged.stats.hasTextChanges).toBe(false);
+    expect(unchanged.diffLines[0]).not.toHaveProperty('rubySpans');
+    const changed = computeFullTextDiff([line], '{二人|に・にん}で歩こう', inline);
+    expect(changed.stats.modifiedLines).toBe(1);
+    expect(changed.stats.hasTextChanges).toBe(true);
+    expect(changed.rows[0]).toMatchObject({ previousText: '{二人|ふたり}で歩こう', displayText: '{二人|に・にん}で歩こう' });
+    expect(changed.diffLines).toEqual([{ sourceLineId: 'L1', text: line.text,
+      rubySpans: [{ start: 0, length: 2, segments: ['に', 'にん'] }] }]);
+    expect(computeFullTextDiff([line], line.text, inline).diffLines[0]?.rubySpans).toEqual([]);
+    expect(computeFullTextDiff([line], line.text).diffLines[0]).not.toHaveProperty('rubySpans');
+  });
+
+  it('新行和连续注音使用明确的 UTF-16 范围，旧方括号保留为正文', () => {
+    const result = computeFullTextDiff([], '𠮷{朝|あさ}{光|ひかり}[A]', { inlineRuby: true });
+    expect(result.diffLines).toEqual([{ text: '𠮷朝光[A]', rubySpans: [
+      { start: 2, length: 1, segments: ['あ', 'さ'] },
+      { start: 3, length: 1, segments: ['ひ', 'か', 'り'] },
+    ] }]);
+    const literal = makeLine({ id: 'literal', text: String.raw`{朝|あさ} [A] \{x}` });
+    expect(parseInlineRubyLine(serializeLineWithInlineRuby(literal))).toEqual({ plainText: literal.text, spans: [] });
+    expect(computeFullTextDiff([], '{朝|あさ}').diffLines).toEqual([{ text: '{朝|あさ}' }]);
+  });
+
+  it('改同一行的正文或其他注音时保留已手动分拍的旧读音', () => {
+    const base = existing[0]!;
+    const ruby = base.ruby[0]!;
+    const line = { ...base, ruby: [{ ...ruby, segments: [{ ...ruby.segments[0]!, text: 'ふたり' }] }] };
+    const diff = computeFullTextDiff([line], '今{二人|ふたり}で{歩|ある}こう', { inlineRuby: true });
+    expect(diff.diffLines[0]?.rubySpans).toEqual([
+      { start: 1, length: 2, segments: ['ふたり'] }, { start: 4, length: 1, segments: ['あ', 'る'] },
+    ]);
+  });
+
+  it.each(['{朝|あさ', '{朝|}', '{|あさ}', '{朝|・}', '{朝|あ|さ}'])('标出未完成的注音 %s', raw => {
+    expect(computeFullTextDiff([], '一行目\n' + raw, { inlineRuby: true }).invalidLine).toBe(2);
   });
 });
 

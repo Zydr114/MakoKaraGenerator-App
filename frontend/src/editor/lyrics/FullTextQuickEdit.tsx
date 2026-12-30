@@ -1,7 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { ProjectEditCommand } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
-import { rubyOf } from '../model/ruby-segments';
 import type { SingingRules } from '../phonetics/mora-splitter';
 import type { EditorSession } from '../session/editor-session';
 import { Button } from '../ui/Button';
@@ -13,7 +11,7 @@ import { computeFullTextDiff, serializeBranchText } from './full-text-diff';
 
 /**
  * 「全文快编」（Phase 3 §5.2）：
- * - 带行号与实时变更指示的多行编辑器（默认纯文本，可选切换内联注音 `二人[ふ・た・り]`）；
+ * - 带行号与实时变更指示的多行编辑器（默认纯文本，可选切换内联注音 `{二人|ふたり}`）；
  * - 实时执行行级 + 字素级 LCS Diff 预览，直观展示未变/修改/新增/删除行数与预计保留的时间戳词元数；
  * - 点击「应用并返回打轴」提交 `lyrics.applyTextDiff`（单条可撤销历史），无损保留未改动字符的时间轴、注音与样式覆写。
  */
@@ -39,13 +37,11 @@ export function FullTextQuickEdit(props: {
     setDraft(serializeBranchText(lines, inlineRuby));
   }, [branchId]);
 
+  const dirty = draft !== serializeBranchText(lines, inlineRuby);
   const toggleInlineRuby = (next: boolean) => {
+    if (dirty) return toast('请先应用或取消当前修改，再切换注音模式。');
     setInlineRuby(next);
-    // Only reset draft from authoritative lines if user hasn't modified text yet.
-    const currentBaseline = serializeBranchText(lines, !next);
-    if (draft === currentBaseline) {
-      setDraft(serializeBranchText(lines, next));
-    }
+    setDraft(serializeBranchText(lines, next));
   };
 
   const diff = useMemo(
@@ -57,88 +53,22 @@ export function FullTextQuickEdit(props: {
     [lines, draft, inlineRuby, singing],
   );
 
-  const hasInlineRubyDiff = useMemo(() => {
-    if (!inlineRuby) return false;
-    return draft !== serializeBranchText(lines, true);
-  }, [inlineRuby, draft, lines]);
-
   useLayoutEffect(() => {
-    props.onDirty?.(busy || draft !== serializeBranchText(lines, inlineRuby));
+    props.onDirty?.(busy || dirty);
     return () => props.onDirty?.(false);
-  }, [props.onDirty, busy, draft, lines, inlineRuby]);
+  }, [props.onDirty, busy, dirty]);
 
-  const canApply = !busy && (diff.stats.hasTextChanges || hasInlineRubyDiff) && session.supportsCommand('lyrics.applyTextDiff');
+  const canApply = !busy && !diff.invalidLine && diff.stats.hasTextChanges && session.supportsCommand('lyrics.applyTextDiff');
 
   const apply = async () => {
     if (!canApply) return;
     setBusy(true);
     try {
-      let preservedCount = 0;
-      let resetCount = 0;
-      if (diff.stats.hasTextChanges) {
-        const res = await session.command({
-          type: 'lyrics.applyTextDiff',
-          branchId,
-          lines: diff.diffLines,
-        });
-        if (!res) return;
-        preservedCount = res.feedback?.preservedTokenCount ?? 0;
-        resetCount = res.feedback?.resetTokenCount ?? 0;
-      }
-
-      // If inline ruby mode is enabled, also synchronize any changed inline ruby annotations.
-      let rubyUpdates = 0;
-      if (inlineRuby && session.supportsCommand('lyrics.setRubySegments')) {
-        await session.refresh();
-        const freshLines = session.linesOf(branchId);
-        const edits: ProjectEditCommand[] = [];
-        for (let i = 0; i < diff.rows.length && i < freshLines.length; i++) {
-          const row = diff.rows[i]!;
-          const freshLine = freshLines[i]!;
-          if (freshLine.text !== row.text) continue;
-          const spanByOffset = new Map<number, string[]>();
-          for (const span of row.inlineRubySpans) {
-            spanByOffset.set(span.start, span.segments);
-          }
-          let offset = 0;
-          for (const token of freshLine.tokens) {
-            const desired = spanByOffset.get(offset);
-            const existing = rubyOf(freshLine, token.id);
-            const existingSegs = existing ? existing.segments.map((s) => s.text) : [];
-            if (desired) {
-              const same = desired.length === existingSegs.length && desired.every((s, idx) => s === existingSegs[idx]);
-              if (!same) {
-                edits.push({
-                  type: 'lyrics.setRubySegments',
-                  target: { branchId, lineId: freshLine.id, tokenId: token.id },
-                  segments: desired,
-                });
-              }
-            } else if (existing && !row.inlineRubySpans.some((s) => s.start >= offset && s.start < offset + token.text.length)) {
-              // User explicitly removed inline `[...]` from this token.
-              edits.push({
-                type: 'lyrics.setRubySegments',
-                target: { branchId, lineId: freshLine.id, tokenId: token.id },
-                segments: [],
-              });
-            }
-            offset += token.text.length;
-          }
-        }
-        if (edits.length > 0) {
-          const batch = await session.applyEdits(edits);
-          rubyUpdates = batch.applied;
-        }
-      }
-
-      const parts: string[] = [];
-      if (diff.stats.hasTextChanges) {
-        parts.push(`已应用修改，保留 ${preservedCount} 个词元时间，重置 ${resetCount} 个`);
-      }
-      if (rubyUpdates > 0) {
-        parts.push(`同步 ${rubyUpdates} 处注音`);
-      }
-      if (parts.length > 0) toast(parts.join('，'));
+      const res = await session.command({ type: 'lyrics.applyTextDiff', branchId, lines: diff.diffLines });
+      if (!res) return;
+      const preserved = res.feedback?.preservedTokenCount ?? 0;
+      const reset = res.feedback?.resetTokenCount ?? 0;
+      toast(`已应用修改，保留 ${preserved} 个词元，重置 ${reset} 个`);
       onDone();
     } finally {
       setBusy(false);
@@ -174,7 +104,7 @@ export function FullTextQuickEdit(props: {
           </span>
         </div>
         <span className="spacer" />
-        <Switch label="内联注音 [ふ・た・り]" checked={inlineRuby} onChange={toggleInlineRuby} />
+        <Switch label="内联注音 {二人|ふたり}" disabled={busy} checked={inlineRuby} onChange={toggleInlineRuby} />
         <Button variant="text" size="sm" onPress={() => setShowDiffPanel((v) => !v)}>
           {showDiffPanel ? '隐藏变更预览' : '变更预览'}
         </Button>
@@ -185,6 +115,16 @@ export function FullTextQuickEdit(props: {
           应用并返回打轴
         </Button>
       </header>
+
+      {inlineRuby && (
+        <div className="qe-ruby-help small" id="qe-ruby-help">
+          {diff.invalidLine ? (
+            <span role="alert">第 {diff.invalidLine} 行的注音格式有误，请补全「{'{正文|读音}'}」或只保留正文。</span>
+          ) : (
+            <span>春日向注音 · 用 {'{正文|读音}'} 添加或修改注音，去掉标记只留正文即可删除。读音自动分拍，也可用「・」手动分拍。</span>
+          )}
+        </div>
+      )}
 
       <div className="qe-body">
         <div className="qe-editor-wrap">
@@ -206,6 +146,8 @@ export function FullTextQuickEdit(props: {
             spellCheck={false}
             wrap="off"
             aria-label="全文歌词编辑器"
+            aria-describedby={inlineRuby ? 'qe-ruby-help' : undefined}
+            aria-invalid={!!diff.invalidLine}
             placeholder="每行一句歌词，未改动的部分会保留时间和注音"
             onChange={(e) => setDraft(e.target.value)}
             onScroll={syncScroll}
@@ -235,7 +177,7 @@ export function FullTextQuickEdit(props: {
                         </div>
                       )}
                       <div className="qe-diff-new" lang="ja">
-                        + {row.text || '（空行）'}
+                        + {row.displayText || '（空行）'}
                       </div>
                     </div>
                   ))}

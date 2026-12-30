@@ -1111,6 +1111,15 @@
   border-bottom: 1px solid var(--outline-variant);
 }
 
+.qe-ruby-help {
+  color: var(--on-surface-variant);
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.qe-ruby-help [role="alert"] {
+  color: var(--error);
+}
+
 .qe-gutter {
   background: color-mix(in srgb, var(--surface-high) 60%, var(--panel));
   border-right: 1px solid var(--outline-variant);

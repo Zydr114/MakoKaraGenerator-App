@@ -1,30 +1,24 @@
 // 「全文快编」纯 Diff 引擎：
-// - 支持纯文本与可选内联注音语法（如 `二人[ふ・た・り]`）双向序列化；
+// - 支持纯文本与可选内联注音语法（如 `{二人|ふたり}`）双向序列化；
 // - 执行行级精确 LCS + 字素级相似度对齐，准确生成 `lyrics.applyTextDiff` 所需的 `TextDiffLine[]`；
 // - 实时计算预览统计（未变/修改/新增/删除行数，预计保留/重置词元数）。
 
-import type { TextDiffLine } from '../../protocol';
+import type { TextDiffLine, TextDiffRubySpan } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
-import { rubyOf } from '../model/ruby-segments';
 import { graphemes } from '../model/token-segments';
 import { hasExplicitRubySeparator, splitExplicitRubySegments, splitJapaneseMora, type MoraSplitOptions } from '../phonetics/mora-splitter';
 
 export type DiffLineStatus = 'unchanged' | 'modified' | 'added';
 
-export interface InlineRubySpan {
-  /** 在纯文本中的 UTF-16 起始偏移。 */
-  start: number;
-  /** 在纯文本中的 UTF-16 长度。 */
-  length: number;
-  /** 基础文本。 */
+export interface InlineRubySpan extends TextDiffRubySpan {
   baseText: string;
-  /** 分拍注音列表。 */
-  segments: string[];
+  reading: string;
 }
 
 export interface ParsedInlineRubyLine {
   plainText: string;
   spans: InlineRubySpan[];
+  invalid?: boolean;
 }
 
 export interface DiffPreviewRow {
@@ -33,11 +27,12 @@ export interface DiffPreviewRow {
   status: DiffLineStatus;
   sourceLineId?: string;
   previousText?: string;
-  inlineRubySpans: InlineRubySpan[];
+  displayText: string;
 }
 
 export interface FullTextDiffResult {
   rows: DiffPreviewRow[];
+  invalidLine?: number;
   diffLines: TextDiffLine[];
   removedLines: Array<{ lineId: string; lineIndex: number; text: string }>;
   stats: {
@@ -52,90 +47,86 @@ export interface FullTextDiffResult {
   };
 }
 
-/** 将整条分支序列化为纯文本（或带 `[ふ・た・り]` 内联注音语法的文本）。 */
+/** 将整条分支序列化为纯文本（或带 `{二人|ふたり}` 内联注音语法的文本）。 */
 export function serializeBranchText(lines: readonly EditorLine[], inlineRuby: boolean): string {
   return lines.map((line) => (inlineRuby ? serializeLineWithInlineRuby(line) : line.text)).join('\n');
 }
 
-export function serializeLineWithInlineRuby(line: EditorLine): string {
-  if (line.tokens.length === 0 || line.ruby.length === 0) return line.text;
-  // Verify tokens reconstruct line.text cleanly before emitting inline markers.
-  if (line.tokens.map((t) => t.text).join('') !== line.text) return line.text;
-  let out = '';
-  for (const token of line.tokens) {
-    out += token.text;
-    const ruby = rubyOf(line, token.id);
-    if (ruby && ruby.segments.length > 0) {
-      out += `[${ruby.segments.map((s) => s.text).join('・')}]`;
-    }
-  }
-  return out;
+/** 内联模式中的字面花括号、竖线和反斜线需要转义，避免已有歌词被当成标记。 */
+function escapeInline(text: string): string {
+  return text.replace(/[\\{}|]/gu, '\\$&');
 }
 
-/**
- * 解析单行内联注音语法：`基础词[拍1・拍2]`（基础词取紧邻 `[` 之前的连续汉字块，或单个字素）。
- * 如果方括号不成对或内容为空，原样保留为普通正文字符。
- */
-export function parseInlineRubyLine(rawLine: string, moraOptions: MoraSplitOptions = {}): ParsedInlineRubyLine {
-  if (!rawLine.includes('[')) {
-    return { plainText: rawLine, spans: [] };
-  }
+function unescapeInline(text: string): string {
+  return text.replace(/\\([\\{}|])/gu, '$1');
+}
 
+export function serializeLineWithInlineRuby(line: EditorLine): string {
+  if (!line.ruby.length || line.tokens.map(t => t.text).join('') !== line.text) return escapeInline(line.text);
+  const byToken = new Map(line.ruby.map(ruby => [ruby.baseTokenId, ruby]));
+  return line.tokens.map(token => {
+    const base = escapeInline(token.text);
+    const ruby = byToken.get(token.id);
+    return ruby ? '{' + base + '|' + escapeInline(ruby.text) + '}' : base;
+  }).join('');
+}
+
+/** 春日向无时间标签语法。方括号是普通正文，读音默认按当前演唱规则分拍。 */
+export function parseInlineRubyLine(rawLine: string, moraOptions: MoraSplitOptions = {}): ParsedInlineRubyLine {
   let plainText = '';
   const spans: InlineRubySpan[] = [];
+  // 先识别转义字符，再匹配完整块。无法配对的花括号保持原文并阻止误提交。
+  const syntax = /\\[\\{}|]|\{((?:\\[\\{}|]|[^\\{}|])+)\|((?:\\[\\{}|]|[^\\{}|])+)\}|[{}]/gu;
   let cursor = 0;
-
-  while (cursor < rawLine.length) {
-    const open = rawLine.indexOf('[', cursor);
-    if (open < 0) {
-      plainText += rawLine.slice(cursor);
-      break;
-    }
-    const close = rawLine.indexOf(']', open + 1);
-    if (close < 0) {
-      plainText += rawLine.slice(cursor);
-      break;
-    }
-
-    const before = rawLine.slice(cursor, open);
-    const inside = rawLine.slice(open + 1, close).trim();
-    if (!inside) {
-      plainText += rawLine.slice(cursor, close + 1);
-      cursor = close + 1;
+  let invalid = false;
+  for (const match of rawLine.matchAll(syntax)) {
+    plainText += rawLine.slice(cursor, match.index);
+    cursor = match.index + match[0].length;
+    if (match[1] === undefined || match[2] === undefined) {
+      if (!match[0].startsWith('\\')) invalid = true;
+      plainText += unescapeInline(match[0]);
       continue;
     }
-
-    plainText += before;
-    // Identify base span at the tail of plainText: prefer contiguous CJK kanji run, else last grapheme.
-    const baseMatch = /([\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆]+)$/u.exec(plainText);
-    let baseText = '';
-    if (baseMatch) {
-      baseText = baseMatch[1]!;
-    } else if (plainText.length > 0) {
-      const gs = graphemes(plainText);
-      baseText = gs[gs.length - 1] ?? '';
+    const baseText = unescapeInline(match[1]);
+    const reading = unescapeInline(match[2]);
+    const segments = hasExplicitRubySeparator(reading)
+      ? splitExplicitRubySegments(reading)
+      : splitJapaneseMora(reading.trim(), moraOptions);
+    if (!segments.length) {
+      invalid = true;
+      plainText += match[0];
+      continue;
     }
-
-    if (baseText) {
-      const segments = hasExplicitRubySeparator(inside)
-        ? splitExplicitRubySegments(inside)
-        : splitJapaneseMora(inside, { ...moraOptions, isKanjiBase: true });
-      if (segments.length > 0) {
-        spans.push({
-          start: plainText.length - baseText.length,
-          length: baseText.length,
-          baseText,
-          segments,
-        });
-      }
-    } else {
-      // Nothing preceding `[` — preserve literally.
-      plainText += rawLine.slice(open, close + 1);
-    }
-    cursor = close + 1;
+    spans.push({ start: plainText.length, length: baseText.length, baseText, reading, segments });
+    plainText += baseText;
   }
+  plainText += rawLine.slice(cursor);
+  return { plainText, spans, ...(invalid ? { invalid: true } : {}) };
+}
 
-  return { plainText, spans };
+/** 春日向展示省略分拍。重用未改读音的原分段，避免改同一行的其他字时重排已打轴片段。 */
+function rubyPayload(spans: InlineRubySpan[], text: string, source?: EditorLine): TextDiffRubySpan[] {
+  const originals = new Map<string, string[][]>();
+  const sameText = source?.text === text;
+  // 正文不变时用偏移区分同词同音的不同分拍。改了正文则按出现顺序匹配。
+  const key = (start: number, base: string, reading: string) => JSON.stringify([sameText ? start : null, base, reading]);
+  if (source?.ruby.length) {
+    const byToken = new Map(source.ruby.map(ruby => [ruby.baseTokenId, ruby]));
+    let offset = 0;
+    for (const token of source.tokens) {
+      const ruby = byToken.get(token.id);
+      if (ruby) {
+        const id = key(offset, token.text, ruby.text);
+        const groups = originals.get(id) ?? [];
+        groups.push(ruby.segments.map(s => s.text));
+        originals.set(id, groups);
+      }
+      offset += token.text.length;
+    }
+  }
+  return spans.map(({ start, length, baseText, reading, segments }) => ({
+    start, length, segments: originals.get(key(start, baseText, reading))?.shift() ?? segments,
+  }));
 }
 
 /** 计算两个字素序列的 LCS 长度（O(m*n)，带长度上限防超长行卡顿）。 */
@@ -215,10 +206,11 @@ export function computeFullTextDiff(
 ): FullTextDiffResult {
   const normalized = draftText.replace(/\r\n?/g, '\n');
   const rawNewLines = normalized === '' ? [] : normalized.split('\n');
-  const parsedNew = rawNewLines.map((raw) =>
+  const parsedNew: ParsedInlineRubyLine[] = rawNewLines.map((raw) =>
     options.inlineRuby ? parseInlineRubyLine(raw, options.moraOptions) : { plainText: raw, spans: [] },
   );
 
+  const invalidIndex = parsedNew.findIndex(line => line.invalid);
   const oldTexts = existingLines.map((l) => l.text);
   const newTexts = parsedNew.map((p) => p.plainText);
   const anchors = exactLineLcs(oldTexts, newTexts);
@@ -288,10 +280,12 @@ export function computeFullTextDiff(
     const text = newTexts[ni]!;
     const oi = matchedOldForNew[ni]!;
     const spans = parsedNew[ni]!.spans;
+    const displayText = rawNewLines[ni]!;
 
     if (oi >= 0) {
       const oldLine = existingLines[oi]!;
-      const unchanged = oldLine.text === text;
+      const previousText = options.inlineRuby ? serializeLineWithInlineRuby(oldLine) : oldLine.text;
+      const unchanged = previousText === displayText;
       if (unchanged) {
         unchangedLines++;
         estimatedPreservedTokens += oldLine.tokens.length;
@@ -310,10 +304,13 @@ export function computeFullTextDiff(
         text,
         status: unchanged ? 'unchanged' : 'modified',
         sourceLineId: oldLine.id,
-        ...(unchanged ? {} : { previousText: oldLine.text }),
-        inlineRubySpans: spans,
+        ...(unchanged ? {} : { previousText }),
+        displayText,
       });
-      diffLines.push({ text, sourceLineId: oldLine.id });
+      diffLines.push({
+        text, sourceLineId: oldLine.id,
+        ...(options.inlineRuby && !unchanged ? { rubySpans: rubyPayload(spans, text, oldLine) } : {}),
+      });
     } else {
       addedLines++;
       estimatedResetTokens += graphemes(text).length;
@@ -321,16 +318,17 @@ export function computeFullTextDiff(
         newLineIndex: ni,
         text,
         status: 'added',
-        inlineRubySpans: spans,
+        displayText,
       });
-      diffLines.push({ text });
+      diffLines.push({ text, ...(options.inlineRuby ? { rubySpans: rubyPayload(spans, text) } : {}) });
     }
   }
 
   const removedLines: Array<{ lineId: string; lineIndex: number; text: string }> = [];
   for (let oi = 0; oi < existingLines.length; oi++) {
     if (!matchedOldSet.has(oi)) {
-      removedLines.push({ lineId: existingLines[oi]!.id, lineIndex: oi, text: existingLines[oi]!.text });
+      const line = existingLines[oi]!;
+      removedLines.push({ lineId: line.id, lineIndex: oi, text: options.inlineRuby ? serializeLineWithInlineRuby(line) : line.text });
     }
   }
 
@@ -343,6 +341,7 @@ export function computeFullTextDiff(
 
   return {
     rows,
+    ...(invalidIndex >= 0 ? { invalidLine: invalidIndex + 1 } : {}),
     diffLines,
     removedLines,
     stats: {

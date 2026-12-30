@@ -1209,6 +1209,10 @@
   overflow: hidden;
 }
 
+.qe-ruby-help {
+  padding: 6px 14px;
+}
+
 .qe-gutter {
   flex: none;
   width: 56px;

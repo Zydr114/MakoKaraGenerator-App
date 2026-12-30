@@ -1181,8 +1181,16 @@
   flex-direction: column;
 }
 
-.qe-tabs {
+.qe-sources {
+  display: flex;
+  align-items: center;
   flex: none;
+  padding-right: 10px;
+}
+
+.qe-tabs {
+  flex: 1;
+  min-width: 0;
 }
 
 .qe-tabs .tab-list {

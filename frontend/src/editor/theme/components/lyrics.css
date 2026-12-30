@@ -1106,6 +1106,14 @@
   background: var(--panel);
 }
 
+.qe-sources {
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.qe-sources .tab-list.line {
+  border-bottom: 0;
+}
+
 .qe-unsaved {
   color: var(--primary);
 }

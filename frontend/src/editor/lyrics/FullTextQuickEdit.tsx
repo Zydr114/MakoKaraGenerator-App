@@ -8,11 +8,12 @@ import { Dialog } from '../ui/Dialog';
 import { Menu, MenuItem, MenuTrigger } from '../ui/Menu';
 import { Tabs } from '../ui/Tabs';
 import { Switch } from '../ui/choices';
-import { confirmAction } from '../ui/dialogs';
+import { askText, confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
 import { useObservable } from '../ui/hooks';
 import { Tag } from '../ui/indicators';
 import { isImeKey } from '../ui/is-editing';
+import { createVoice } from './create-voice';
 import { computeFullTextDiff, serializeBranchText, type FullTextDiffResult } from './full-text-diff';
 import { QuickEditPane, type PaneSide } from './QuickEditPane';
 import { draftConflict, editDrafts, moveDraftLines, planQuickEdit, type QuickDrafts } from './quick-edit-drafts';
@@ -129,6 +130,23 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  const addVoice = async () => {
+    const name = await askText({ headline: '新建独立计时的声部', label: '声部名称', confirmText: '新建并分屏' });
+    if (!name || sending.current || session.isDisposed) return;
+    sending.current = true;
+    setBusy(true);
+    try {
+      const id = await createVoice(session, name);
+      if (!id) return;
+      const current = session.state.branchId;
+      if (current !== id) setSplit(side === 'right'
+        ? { left: id, right: current, active: 'right' } : { left: current, right: id, active: 'left' });
+      toast(`已新建「${name}」。创建来源和设置独立计时可分两步撤销。`);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
   const discard = async () => {
     if (await confirmAction({ headline: '放弃全部快编草稿？', description: `将还原 ${drafts.size} 个来源的未保存修改。`,
       confirmText: '放弃全部', danger: true })) setDrafts(new Map());
@@ -212,11 +230,16 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
 
   return (
     <section className="quick-edit" aria-label="全文快编" ref={root}>
-      <Tabs label="快编歌词来源" className="qe-tabs" value={branchId} onChange={id => choose(id)}
-        options={sources.map(b => ({
-          value: b.id, label: shortBranchName(b.label),
-          badge: drafts.has(b.id) ? <span className="qe-unsaved">未保存</span> : undefined,
-        }))} />
+      <div className="qe-sources">
+        <Tabs label="快编歌词来源" className="qe-tabs" value={branchId} onChange={id => choose(id)}
+          options={sources.map(b => ({
+            value: b.id, label: shortBranchName(b.label),
+            badge: drafts.has(b.id) ? <span className="qe-unsaved">未保存</span> : undefined,
+          }))} />
+        {branches && session.supportsCommand('lyrics.addTranslationBranch') && session.supportsCommand('lyrics.configureBranch') &&
+          <Button variant="text" icon="add" size="sm" onPress={() => void addVoice()}
+            isDisabled={busy || readOnly || syncing || !!state.refreshFailed}>新建声部</Button>}
+      </div>
       {toolbar}
       <div className="qe-body" data-split={!!split || undefined}>
         {sources.map(b => {

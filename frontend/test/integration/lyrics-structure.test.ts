@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore } from '../../src/client';
+import { createVoice } from '../../src/editor/lyrics/create-voice';
 import { computeFullTextDiff, serializeBranchText } from '../../src/editor/lyrics/full-text-diff';
 import { editDrafts, moveDraftLines, planQuickEdit } from '../../src/editor/lyrics/quick-edit-drafts';
 import { planSplit, splitSource } from '../../src/editor/model/line-split';
@@ -219,6 +220,20 @@ describe('工程设置（S3a composition，真实 Server）', () => {
 
 describe('S3b 来源与翻译关联（真实 Server）', () => {
   let translation = '';
+
+  it('从快编新建独立声部，保留当前来源、已有歌词，创建操作可撤销', async () => {
+    const original = session.linesOf(primary);
+    const voice = await createVoice(session, '和声');
+    expect(voice, session.state.notice?.message).toBeTruthy();
+    expect(session.state.branchId).toBe(primary);
+    expect(session.state.branches?.find(b => b.id === voice)).toMatchObject({
+      name: '和声', role: 'custom', timingMode: 'independent', lineCount: 0,
+    });
+    expect(session.linesOf(primary)).toEqual(original);
+    await undo(2);
+    expect(session.state.branches).toHaveLength(1);
+    expect(session.linesOf(primary)).toEqual(original);
+  });
 
   it('添加翻译来源：branchResult 建议切到新来源', async () => {
     const response = await run({ type: 'lyrics.addTranslationBranch', name: 'English', language: 'en' });

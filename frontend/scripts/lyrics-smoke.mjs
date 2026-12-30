@@ -7,6 +7,7 @@
 // 5. 全文快编：跨来源移动整行、切换标签、保存全部并留在原处，保留同分支时间戳与注音，一次撤销还原
 // 6. 模式 M1 连打闭环：在未打轴新行上按 J / K / L 直接打轴不报 422、BackSpace 回退撤销
 // 7. 底部时间轴：Q/W 保调变速与双击翻译行轨切换来源
+// 8. 新建独立声部并分屏，已有的主歌词内联注音草稿可以继续编辑
 //
 // 前提：启动独立 Electron 测试实例，启用本机 CDP，使用隔离的工程目录并停在首页。
 // 用法：node scripts/lyrics-smoke.mjs --desktop-port 9385 [--screenshot out.png]
@@ -337,6 +338,24 @@ try {
     await writeFile(values.screenshot, await page.screenshot());
     console.log(`  截图已保存：${values.screenshot}`);
   }
+  await ui.click(page, '.seg-btn', '全文快编', { scope: '.lyrics-toolbar' });
+  await ui.click(page, 'tab', '主歌词');
+  await ui.setChecked(page, 'switch', '内联注音', true);
+  const originalText = await ui.value(page, '全文歌词编辑器');
+  const extra = '{空|そら}へ';
+  await ui.fill(page, '全文歌词编辑器', originalText + '\n' + extra);
+  await ui.click(page, 'button', '新建声部');
+  await ui.fill(page, '声部名称', '和声');
+  await ui.clickInDialog(page, '新建并分屏');
+  await ui.wait(page, 'button', '右栏来源：和声');
+  check(await ui.value(page, '左栏歌词编辑器') === originalText + '\n' + extra, '新建声部与原来源同屏，保留内联注音草稿');
+  await page.eval(`${left}.setSelectionRange(${originalText.length + 1}, ${originalText.length + 1})`);
+  await ui.click(page, 'button', '移至右栏');
+  await page.waitFor(`${right}.value === '${extra}' && document.querySelectorAll('.qe-unsaved').length === 1`, '正文和注音一起移至新声部');
+  await ui.click(page, 'button', '保存全部 (1)');
+  await page.waitFor(`!document.querySelector('.qe-unsaved') && ${right}.value === '${extra}'`, '新声部保存后保留内联读音');
+  check(await ui.value(page, '左栏歌词编辑器') === originalText && await ui.isSelected(page, 'switch', '分屏'),
+    '只改动右栏时保存也保持分屏，主歌词未被覆盖');
   await shell.closeProject(page);
   check(errors.length === 0, `页面没有未处理异常${errors.length ? `：${errors.join(' | ')}` : ''}`);
   console.log(`\n${checks.filter((c) => c.ok).length}/${checks.length} 项通过`);

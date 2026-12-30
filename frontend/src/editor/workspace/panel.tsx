@@ -1,6 +1,7 @@
 // 各页检查器与侧栏共用的小组件：检查器的标题与分组、只读信息、说明、小图标按钮、读取失败。
 
 import type { HTMLAttributes, ReactNode } from 'react';
+import { useI18n } from '../i18n';
 import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { Icon, type IconName } from '../ui/Icon';
@@ -86,11 +87,12 @@ export function Note(props: { children: ReactNode; error?: boolean; className?: 
 }
 
 export function ReadError(props: { error: string | undefined; onRetry: () => void }) {
+  const { t } = useI18n();
   return (
     <div className="read-error" role="alert">
       <span>{props.error}</span>
       <Button variant="text" size="sm" onPress={props.onRetry}>
-        重试
+        {t('workspace.panel.retry')}
       </Button>
     </div>
   );

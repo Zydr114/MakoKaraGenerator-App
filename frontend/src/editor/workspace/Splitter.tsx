@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useI18n } from '../i18n';
 import { cls } from '../ui/cls';
 
 /**
@@ -18,6 +19,7 @@ export function Splitter(props: {
   onCommit: () => void;
   onReset: () => void;
 }) {
+  const { t } = useI18n();
   const drag = useRef<{ id: number; origin: number; start: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const vertical = props.orientation === 'vertical';
@@ -64,7 +66,7 @@ export function Splitter(props: {
       aria-valuemin={props.min}
       aria-valuemax={props.max}
       tabIndex={0}
-      title="拖动调整，双击恢复默认"
+      title={t('workspace.splitter.title')}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { BackendError } from '../../client';
 import type { ProjectResource, Revision } from '../../protocol';
 import { client } from '../connection';
+import { t } from '../i18n';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 import { useObservableSelector } from '../ui/hooks';
 
@@ -29,7 +30,7 @@ export function useProjectResources(session: EditorSession, active: boolean): Re
       (resources) => current && setState({ resources }),
       (error: unknown) => {
         if (!current || (error instanceof BackendError && error.code === 'revisionConflict')) return;
-        setState((s) => ({ ...s, error: `读取资源清单失败：${errorText(error)}` }));
+        setState((s) => ({ ...s, error: t('settings.resources.loadFailed', { error: errorText(error) }) }));
       },
     );
     return () => {

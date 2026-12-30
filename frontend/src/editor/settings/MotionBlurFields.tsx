@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { MotionBlurSettings } from '../../protocol';
+import { useI18n } from '../i18n';
 import { motionBlurText } from '../model/motion-blur';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { undoAction } from '../session/undo-action';
@@ -8,49 +9,52 @@ import { useCommitDraftScope } from '../ui/commit-drafts';
 import { toast } from '../ui/feedback';
 import { NumberField } from '../ui/fields';
 
-const SAMPLE_LABEL = '每帧采样';
-const PRESETS = [
-  { value: '4', label: '低' }, { value: '8', label: '中' }, { value: '16', label: '高' },
-] as const;
-
 /** 工程设置与单次导出共用。采样质量不改变快门角度。 */
 export function MotionBlurFields({ value, disabled = false, onChange }: {
   value: MotionBlurSettings;
   disabled?: boolean;
   onChange: (value: MotionBlurSettings) => void;
 }) {
+  const { t } = useI18n();
+  const sampleLabel = t('settings.motionBlur.sampleLabel');
+  const presets = [
+    { value: '4', label: t('settings.motionBlur.low') },
+    { value: '8', label: t('settings.motionBlur.medium') },
+    { value: '16', label: t('settings.motionBlur.high') },
+  ] as const;
   const drafts = useCommitDraftScope();
   const [custom, setCustom] = useState(false);
-  const quality = custom ? 'custom' : PRESETS.find(p => Number(p.value) === value.sampleCount)?.value ?? 'custom';
+  const quality = custom ? 'custom' : presets.find(p => Number(p.value) === value.sampleCount)?.value ?? 'custom';
   return (
     <>
       <Segmented
-        label="采样质量" size="sm" stretch disabled={disabled}
-        options={[...PRESETS, { value: 'custom', label: '自定义' }]} value={quality}
+        label={t('settings.motionBlur.quality')} size="sm" stretch disabled={disabled}
+        options={[...presets, { value: 'custom', label: t('settings.motionBlur.custom') }]} value={quality}
         onChange={next => {
           setCustom(next === 'custom');
           if (next === 'custom') return;
-          drafts?.set(`${drafts.prefix}/${SAMPLE_LABEL}`, undefined);
+          drafts?.set(`${drafts.prefix}/${sampleLabel}`, undefined);
           if (Number(next) !== value.sampleCount) onChange({ ...value, sampleCount: Number(next) });
         }}
       />
       <div className="g2">
-        <NumberField label="快门角度" suffix="°" min={0} max={360} disabled={disabled}
+        <NumberField label={t('settings.motionBlur.shutterAngle')} suffix="°" min={0} max={360} disabled={disabled}
           value={value.shutterAngle} onCommit={shutterAngle => onChange({ ...value, shutterAngle })} />
-        <NumberField key={quality} label={SAMPLE_LABEL} suffix="次" min={1} max={16} integer disabled={disabled || quality !== 'custom'}
+        <NumberField key={quality} label={sampleLabel} suffix={t('settings.motionBlur.sampleUnit')} min={1} max={16} integer disabled={disabled || quality !== 'custom'}
           value={value.sampleCount} onCommit={sampleCount => onChange({ ...value, sampleCount })} />
       </div>
       <p className="note">{value.shutterAngle === 0 || value.sampleCount === 1
-        ? '当前无模糊。快门角度需大于 0°，每帧至少采样 2 次。'
-        : '角度越大，运动拖影越长。采样越多，拖影越平滑，渲染也越慢。'}</p>
+        ? t('settings.motionBlur.noBlurHint')
+        : t('settings.motionBlur.blurHint')}</p>
     </>
   );
 }
 
 export function ProjectMotionBlur({ session, state }: { session: EditorSession; state: EditorState }) {
+  const { t } = useI18n();
   const [retry, setRetry] = useState(0);
   const value = state.settings?.motionBlur;
-  if (!value) return <p>当前后端未提供运动模糊设置。</p>;
+  if (!value) return <p>{t('settings.motionBlur.unsupported')}</p>;
   const { projectRevision, isReadOnly } = state.summary;
   const disabled = isReadOnly || !session.supportsCommand('composition.setMotionBlur') ||
     !!state.pendingCommands || state.syncing || !!state.refreshFailed;
@@ -60,14 +64,14 @@ export function ProjectMotionBlur({ session, state }: { session: EditorSession; 
       guard: current => current === projectRevision && !session.state.summary.isReadOnly,
     });
     if (!receipt) setRetry(attempt => attempt + 1);
-    if (receipt?.changed) toast(`运动模糊 · ${motionBlurText(motionBlur)}`,
+    if (receipt?.changed) toast(t('settings.motionBlur.toast', { detail: motionBlurText(motionBlur) }),
       receipt.canUndo ? undoAction(session, receipt.projectRevision) : undefined);
   };
   return (
     <>
-      <Switch label="启用运动模糊" checked={value.enabled} disabled={disabled}
+      <Switch label={t('settings.motionBlur.enable')} checked={value.enabled} disabled={disabled}
         onChange={enabled => void change({ ...value, enabled })} />
-      <p>对预览和导出生效。导出时可以单独调整。</p>
+      <p>{t('settings.motionBlur.scopeNote')}</p>
       {value.enabled && <MotionBlurFields key={retry} value={value} disabled={disabled} onChange={change} />}
     </>
   );

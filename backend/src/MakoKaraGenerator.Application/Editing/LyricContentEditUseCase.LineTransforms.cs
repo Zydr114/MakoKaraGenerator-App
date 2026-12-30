@@ -167,7 +167,11 @@ public static partial class LyricContentEditUseCase
             string NextLineId() { onCreatingItem?.Invoke(); return allocator.NextLineId(); }
             string NextTokenId() { onCreatingItem?.Invoke(); return allocator.NextTokenId(); }
 
-            LyricBranchTextDiffResult diff = LyricTextDiffAligner.ApplyToBranch(branch, lines, NextLineId, NextTokenId);
+            string NextRubyId() { onCreatingItem?.Invoke(); return allocator.NextRubyId(); }
+            string NextSegmentId() { onCreatingItem?.Invoke(); return allocator.NextRubySegmentId(); }
+
+            LyricBranchTextDiffResult diff = LyricTextDiffAligner.ApplyToBranch(branch, lines,
+                NextLineId, NextTokenId, NextRubyId, NextSegmentId);
             foreach (LyricLine line in diff.Branch.Lines)
             {
                 if (!LyricTimingEditor.TryValidateLine(line, out string reason))
@@ -181,6 +185,10 @@ public static partial class LyricContentEditUseCase
             string? selectedLineId = diff.Branch.Lines.IsEmpty ? null : diff.Branch.Lines[0].Id;
             return PrepareCandidate(source, candidate, preservedCount: diff.PreservedTokenCount,
                 resetCount: diff.ResetTokenCount, selectedLineId: selectedLineId);
+        }
+        catch (ArgumentException exception)
+        {
+            return Reject(source, LyricContentEditErrorCode.InvalidTarget, exception.Message);
         }
         catch (LyricsIdentifierExhaustedException exception)
         {

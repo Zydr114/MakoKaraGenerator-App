@@ -4,7 +4,11 @@ using MakoKaraGenerator.Core.Text;
 namespace MakoKaraGenerator.Core.Lyrics;
 
 /// <summary>全文快编行级输入条目：可选绑定既有稳定行 ID。</summary>
-public readonly record struct LyricTextDiffLineInput(string Text, string? SourceLineId = null);
+public readonly record struct LyricTextDiffLineInput(string Text, string? SourceLineId = null,
+    ImmutableArray<LyricTextDiffRubySpan> RubySpans = default);
+
+/// <summary>行正文中的 UTF-16 区间及其分拍读音。仅在内联编辑时提交整行注音，空数组清除，省略则沿用。</summary>
+public readonly record struct LyricTextDiffRubySpan(int Start, int Length, ImmutableArray<string> Segments);
 
 /// <summary>全文快编分支级 Diff 应用结果。</summary>
 public sealed record LyricBranchTextDiffResult(
@@ -125,7 +129,9 @@ public static class LyricTextDiffAligner
         LyricBranch branch,
         IReadOnlyList<LyricTextDiffLineInput> targetLines,
         Func<string> nextLineId,
-        Func<string> nextTokenId)
+        Func<string> nextTokenId,
+        Func<string> nextRubyId,
+        Func<string> nextSegmentId)
     {
         ArgumentNullException.ThrowIfNull(branch);
         ArgumentNullException.ThrowIfNull(targetLines);
@@ -197,23 +203,103 @@ public static class LyricTextDiffAligner
         {
             string text = targetLines[j].Text ?? string.Empty;
             int oldIdx = matchedOldIndex[j];
-            if (oldIdx >= 0)
-            {
-                (LyricLine aligned, int preserved, int reset) = AlignLine(branch.Lines[oldIdx], text, nextTokenId);
-                resultLines.Add(aligned);
-                totalPreserved += preserved;
-                totalReset += reset;
-            }
+            LyricLine? original = oldIdx >= 0 ? branch.Lines[oldIdx] : null;
+            LyricLine line;
+            int preserved = 0, reset;
+            if (original is not null)
+                (line, preserved, reset) = AlignLine(original, text, nextTokenId);
             else
+                line = CreateNewLine(nextLineId(), text, nextTokenId, out reset);
+
+            if (!targetLines[j].RubySpans.IsDefault)
             {
-                LyricLine created = CreateNewLine(nextLineId(), text, nextTokenId, out int createdTokens);
-                resultLines.Add(created);
-                totalReset += createdTokens;
+                line = ApplyRubySpans(line, targetLines[j].RubySpans, nextTokenId, nextRubyId, nextSegmentId);
+                // 跨词注音可能合并词元，按最终实际保留的身份计数。
+                if (original is not null)
+                {
+                    var oldIds = original.Tokens.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+                    preserved = line.Tokens.Count(t => oldIds.Contains(t.Id));
+                }
+                reset = line.Tokens.Length - preserved;
             }
+            resultLines.Add(line);
+            totalPreserved += preserved;
+            totalReset += reset;
         }
 
         LyricBranch updatedBranch = branch with { Lines = resultLines.ToImmutable() };
         return new LyricBranchTextDiffResult(updatedBranch, totalPreserved, totalReset);
+    }
+
+    private static LyricLine ApplyRubySpans(LyricLine line, ImmutableArray<LyricTextDiffRubySpan> spans,
+        Func<string> nextTokenId, Func<string> nextRubyId, Func<string> nextSegmentId)
+    {
+        if (spans.IsEmpty)
+            return line.RubyAnnotations.IsEmpty ? line : line with { RubyAnnotations = [] };
+
+        var boundaries = GraphemeSplitter.Enumerate(line.Text).Select(g => g.End).ToHashSet();
+        boundaries.Add(0);
+        var cuts = new SortedSet<int> { 0, line.Text.Length };
+        int cursor = 0;
+        foreach (var span in spans)
+        {
+            if (span.Start < cursor || span.Length <= 0 || span.Start > line.Text.Length - span.Length
+                || !boundaries.Contains(span.Start) || !boundaries.Contains(span.Start + span.Length)
+                || span.Segments.IsDefaultOrEmpty || span.Segments.Any(string.IsNullOrEmpty))
+                throw new ArgumentException("注音范围必须按顺序覆盖完整字素且互不重叠，读音片段不能为空。");
+            cursor = span.Start + span.Length;
+            cuts.Add(span.Start);
+            cuts.Add(cursor);
+        }
+
+        // 先切开跨越注音边界的词元，再合并每个块的正文，避免部分重叠的来源时间被重复继承。
+        cursor = 0;
+        foreach (var token in line.Tokens)
+        {
+            cursor += token.Text.Length;
+            cuts.Add(cursor);
+        }
+        if (line.Tokens.IsEmpty)
+            line = line with { Tokens = [LyricToken.Create(nextTokenId(), line.Text)] };
+        else if (string.Concat(line.Tokens.Select(t => t.Text)) != line.Text)
+            throw new ArgumentException("词元与行正文不一致，无法定位注音。");
+
+        LyricLine Resplit(LyricLine source)
+        {
+            var parts = ImmutableArray.CreateBuilder<string>();
+            int start = 0;
+            foreach (int end in cuts)
+            {
+                if (end > start) parts.Add(source.Text[start..end]);
+                start = end;
+            }
+            return LyricLineTokenSplitter.Apply(source, parts.ToImmutable(), false, nextTokenId).Line;
+        }
+
+        if (cuts.Count != line.Tokens.Length + 1) line = Resplit(line);
+        foreach (var span in spans)
+            if (span.Length > 1) cuts.GetViewBetween(span.Start + 1, span.Start + span.Length - 1).Clear();
+        if (cuts.Count != line.Tokens.Length + 1) line = Resplit(line);
+
+        var existing = line.RubyAnnotations.ToDictionary(r => r.BaseTokenId, StringComparer.Ordinal);
+        var rubies = ImmutableArray.CreateBuilder<RubyAnnotation>(spans.Length);
+        cursor = 0;
+        foreach (var token in line.Tokens)
+        {
+            if (rubies.Count == spans.Length) break;
+            var span = spans[rubies.Count];
+            if (cursor == span.Start)
+            {
+                if (token.Text.Length != span.Length || !RubySegmentEditor.TryBuildNonDestructiveSegments(
+                        existing.GetValueOrDefault(token.Id), token.Id, span.Segments, nextRubyId, nextSegmentId,
+                        out var ruby, out _) || ruby is null)
+                    throw new ArgumentException("无法将注音绑定到指定正文。");
+                rubies.Add(ruby);
+            }
+            cursor += token.Text.Length;
+        }
+        if (rubies.Count != spans.Length) throw new ArgumentException("无法定位全部注音。");
+        return line.RubyAnnotations.SequenceEqual(rubies) ? line : line with { RubyAnnotations = rubies.MoveToImmutable() };
     }
 
     private static LyricLine CreateNewLine(string lineId, string text, Func<string> nextTokenId, out int tokenCount)

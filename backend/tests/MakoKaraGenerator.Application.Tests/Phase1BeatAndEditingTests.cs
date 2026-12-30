@@ -351,6 +351,61 @@ public sealed class Phase1BeatAndEditingTests
     }
 
     [Fact]
+    public void ApplyTextDiff_InlineRubyPreservesTimedSegmentsAndBindsWholeWordsInOneUndo()
+    {
+        var time = new TimeRange(100, 200);
+        var timed = RubyTextSegment.Create("s", "ひ", time, TimingStatus.Edited);
+        var line = UntimedLine("l1", "日二人月") with
+        {
+            RubyAnnotations = [
+                RubyAnnotation.Create("r", "l1-t0", "ひ") with { Segments = [timed] },
+                RubyAnnotation.Create("remove", "l1-t3", "つき"),
+            ],
+        };
+        var ws = CreateWorkspace(line);
+        var result = LyricContentEditUseCase.ApplyTextDiff(ws, ws.Project.Lyrics.PrimaryBranchId, [
+            new("日二人月", "l1", [new(0, 1, ["に", "ち"]), new(1, 2, ["ふ", "た", "り"])]),
+            new("forever朝", null, [new(3, 4, ["エ", "バ"]), new(7, 1, ["あさ"])]),
+        ]);
+        Assert.True(result.Accepted, result.Error?.Detail);
+        var first = ws.Project.Lyrics.Lines[0];
+        Assert.Equal(["日", "二人", "月"], first.Tokens.Select(t => t.Text));
+        Assert.Equal(["にち", "ふたり"], first.RubyAnnotations.Select(r => r.Text));
+        Assert.Equal(timed with { Text = "に" }, first.RubyAnnotations[0].Segments[0]);
+        Assert.Null(first.RubyAnnotations[0].Segments[1].Time);
+        Assert.Equal(first.Tokens[1].Id, first.RubyAnnotations[1].BaseTokenId);
+        var second = ws.Project.Lyrics.Lines[1];
+        Assert.Equal(["for", "ever", "朝"], second.Tokens.Select(t => t.Text));
+        Assert.Equal(second.Tokens[1].Id, second.RubyAnnotations[0].BaseTokenId);
+        ws.Undo();
+        Assert.Equal(line, Assert.Single(ws.Project.Lyrics.Lines));
+    }
+
+    [Fact]
+    public void ApplyTextDiff_InlineRubyHandlesTokenlessLinesRemovalAndAtomicValidation()
+    {
+        var ws = CreateWorkspace(LyricLine.Create("l1", "朝"));
+        string branch = ws.Project.Lyrics.PrimaryBranchId;
+        var add = new LyricTextDiffLineInput("朝", "l1", [new(0, 1, ["あさ"])]);
+        Assert.True(LyricContentEditUseCase.ApplyTextDiff(ws, branch, [add]).Changed);
+        Assert.False(LyricContentEditUseCase.ApplyTextDiff(ws, branch, [add]).Changed);
+        var original = ws.Project;
+        var clear = new LyricTextDiffLineInput("朝", "l1", []);
+        foreach (var invalid in new LyricTextDiffRubySpan[][]
+        {
+            [new(0, 1, ["a"])], [new(0, 2, ["a"]), new(0, 2, ["b"])],
+            [new(0, int.MaxValue, ["a"])], [new(0, 2, [""])],
+        })
+        {
+            var result = LyricContentEditUseCase.ApplyTextDiff(ws, branch, [clear, new("が", null, [.. invalid])]);
+            Assert.False(result.Accepted);
+            Assert.Same(original, ws.Project);
+        }
+        Assert.True(LyricContentEditUseCase.ApplyTextDiff(ws, branch, [clear]).Changed);
+        Assert.Empty(ws.Project.Lyrics.Lines[0].RubyAnnotations);
+    }
+
+    [Fact]
     public void ClearLineTiming_ClearsLineTokensAndRubySegments_AndSupportsKeepLineTimeAndSingleUndo()
     {
         var ruby = RubyAnnotation.Create("r0", "t0", "ふたり") with

@@ -112,6 +112,8 @@ type sealed class MakoKaraGenerator.Scripting.V2.SectionMap<T>
 type sealed class MakoKaraGenerator.Scripting.V2.TextGeometryIndex
   method System.String? GetClusterText(MakoKaraGenerator.Scripting.V2.TextClusterTarget target)
 type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
+  method System.Void SetClusterFill(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.MaterialValue material)
+  method System.Void SetClusterStrokes(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.V2.TextState state, params MakoKaraGenerator.Scripting.StrokeValue[] strokes)
   method System.Void SetFont(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.FontHandle font)
   method System.Void SetFontFamily(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, System.String fontFamilyName)
   method System.Void SetGlyphFace(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.V2.GlyphFace face)
@@ -163,6 +165,7 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ClusterFont = cluster.font
   field const System.String ClusterGlyph = cluster.glyph
   field const System.String ClusterGlyphLayers = cluster.glyphLayers
+  field const System.String ClusterStyle = cluster.style
   field const System.String FontHandle = resources.fontHandle
   field const System.String GlyphSet = resources.glyphSet
   field const System.String SweepMask = sweep.mask

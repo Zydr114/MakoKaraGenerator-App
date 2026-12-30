@@ -18,9 +18,9 @@ internal static class BaseMaterialPackageFixture
 {
     internal const long TimeUs = 1_250_000;
     internal static readonly GraphRect Bounds = new(0, 0, 640, 360);
-    internal static EffectPackageContents Package(Action<JsonObject>? graphChange = null, string? shaderSource = null)
+    internal static EffectPackageContents Package(Action<JsonObject>? graphChange = null, string? shaderSource = null, string? clusterController = null)
     {
-        var original = MixedEffectPackageFixture.MaterialContents(controllerSource: Source, graphChange: graphChange, shaderSource: shaderSource);
+        var original = MixedEffectPackageFixture.MaterialContents(controllerSource: clusterController ?? Source, graphChange: graphChange, shaderSource: shaderSource);
         var manifest = JsonNode.Parse(original.Manifest.AsSpan())!.AsObject();
         manifest["packageVersion"] = 3; manifest["sdkVersion"] = "2.10.0"; manifest["shaderProfile"] = "skia-ganesh-3.119.4-v2";
         manifest["packageId"] = "makokara.base-material-draft";
@@ -32,6 +32,13 @@ internal static class BaseMaterialPackageFixture
         manifest["exports"]![0]!["outputs"] = new JsonArray(
             Output("baseStyle", "StyleModulation", "baseToken"), Output("familyStyle", "StyleModulation", "tokenFamily"),
             Output("baseAffine", "VisualTransform", "baseToken"));
+        if (clusterController is not null)
+        {
+            manifest["requires"]!.AsArray().Add("cluster.style");
+            var output = Output("leafStyle", "StyleModulation", "cluster");
+            output["requires"] = new JsonArray("cluster.style");
+            manifest["exports"]![0]!["outputs"]!.AsArray().Add(output);
+        }
         var familyGraph = MixedEffectPackageFixture.Output("tokenFamily"); familyGraph.Remove("bypass"); familyGraph["id"] = "familyColor";
         manifest["exports"]![2]!["outputs"]!.AsArray().Add(familyGraph);
         var other = manifest["exports"]![1]!.DeepClone(); other["id"] = "other"; manifest["exports"]!.AsArray().Add(other);

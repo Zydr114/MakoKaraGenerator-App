@@ -18,7 +18,7 @@ public sealed partial class SkiaRenderPipeline
             output.ScaleXOf(composition), output.ScaleYOf(composition), binding.Material.Parameters, request.TransparentBackground)
             { Uniforms = binding.Material.Uniforms };
         context = BindObjectCoordinates(request, context, program.Graph.Plan, binding.CaptureTarget,
-                (binding.Owner as PreparedMaterialOwner.Script)?.InstanceId, CapturePaint.IsRuby(part));
+                (binding.Owner as PreparedMaterialOwner.Script)?.InstanceId, CapturePaint.IsRuby(part), binding.Cluster);
         var definition = program.Package.GetMaterialDefinition(binding.Material.Handle);
         var (opacity, weightClusters) = MaterialWeights(request, binding.CaptureTarget, part);
         int strokeIndex = regionKind == SceneCaptureRegion.Stroke ? PreparedMaterialSlots.StrokeIndex(binding.Slot) : 0;
@@ -251,8 +251,15 @@ public sealed partial class SkiaRenderPipeline
     }
     private static void RejectRawMaterialColor(RenderRequest request, SceneCaptureTarget target, ImmutableArray<SceneDrawItem> selected = default)
     {
-        if (request.PreparedFrame is not { } prepared || prepared.Materials.IsEmpty && prepared.BaseMaterials.IsEmpty && prepared.MaterialLayers.IsEmpty) return;
+        if (request.PreparedFrame is not { } prepared || prepared.Materials.IsEmpty && prepared.BaseMaterials.IsEmpty && prepared.ClusterMaterials.IsEmpty && prepared.MaterialLayers.IsEmpty) return;
         if (selected.IsDefault) selected = SelectCaptureItems(prepared.HierarchyScene, target, new(true, true, true, true, SceneCaptureRegion.FillAndStroke));
+        bool clusterMaterial = prepared.ClusterMaterials.Any(binding => target switch
+        {
+            SceneCaptureTarget.Base basic => binding.Target.RubyId is null && binding.Target.TokenId == basic.Target.TokenId
+                && binding.Target.BindingId == basic.Target.BindingId,
+            SceneCaptureTarget.Token token => binding.Target.TokenId == token.Target.TokenId && binding.Target.BindingId == token.Target.BindingId,
+            _ => selected.Any(item => item.Line?.BindingId == binding.Target.BindingId.Value),
+        });
         bool baseMaterial = prepared.BaseMaterials.Any(binding => target switch
         {
             SceneCaptureTarget.Base basic => binding.Target == basic.Target,
@@ -272,7 +279,7 @@ public sealed partial class SkiaRenderPipeline
             SceneCaptureTarget.Token token => layer.Target == new ImageEffectTarget.Token(token.Target),
             _ => selected.Any(item => Belongs(layer.Target, item)),
         }));
-        if (baseMaterial || familyMaterial || layered)
+        if (clusterMaterial || baseMaterial || familyMaterial || layered)
             throw new PreparedFrameException("MaterialProcessedCaptureRequired", "最终材质颜色须从主画布处理后的部件读取，原始捕获不能返回白色几何种子。");
     }
 }

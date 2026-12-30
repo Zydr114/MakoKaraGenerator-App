@@ -37,6 +37,10 @@ internal sealed partial class FrameEffectHost
             && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
                 && item.Requires.Contains(V2.CapabilityNames.ClusterFont, StringComparer.Ordinal)))
             throw new EffectOutputException("UndeclaredPackageOutput", "换字体需要声明 cluster.font 的 StyleModulation/cluster 输出。");
+        if (!output.ClusterStyles.IsEmpty
+            && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
+                && item.Requires.Contains(V2.CapabilityNames.ClusterStyle, StringComparer.Ordinal)))
+            throw new EffectOutputException("UndeclaredPackageOutput", "字簇外观需要声明 cluster.style 的 StyleModulation/cluster 输出。");
         Require(!output.TokenTransforms.IsEmpty, "VisualTransform", "tokenFamily");
         Require(!output.BaseTransforms.IsEmpty, "VisualTransform", "baseToken");
         Require(!output.ClusterTransforms.IsEmpty, "VisualTransform", "cluster");

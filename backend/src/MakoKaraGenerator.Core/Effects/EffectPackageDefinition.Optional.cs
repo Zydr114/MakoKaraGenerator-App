@@ -14,7 +14,7 @@ public sealed partial class EffectPackageDefinition
         // 新增权限要求显式顶层 requires，既有 2.10 包对未知可选能力的回退保持原样。
         bool Granted(string capability) => capability is not ("token.typography" or "cluster.font" or "typography.read"
             or "cluster.glyph" or "cluster.glyphLayers" or "resources.fontHandle" or EffectGlyphSet.Capability
-            or "sweep.mask" or "visuals.attachment")
+            or "sweep.mask" or "visuals.attachment" or "cluster.style")
             && available.Contains(capability);
         var byController = new Dictionary<string, List<EffectOptionalRequirement>>(StringComparer.Ordinal);
         foreach (var item in contents.OptionalRequires)

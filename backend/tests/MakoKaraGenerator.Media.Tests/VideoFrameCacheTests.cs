@@ -34,6 +34,11 @@ public sealed class VideoFrameCacheTests
         int[] indices = [0, 0, 0, 1, 1, 2];
         for (int index = 0; index < requests.Length; index++)
         { Assert.True(source.TryGetFrame(requests[index], out var frame), source.LastError); Assert.Equal(frames[indices[index]], frame!.Pixels); }
+        foreach (int index in new[] { 2, 0, 1, 2, 1 })
+        {
+            Assert.True(source.TryGetFrame(requests[index * 2 + 1], out var frame), source.LastError);
+            Assert.Equal(frames[index], frame!.Pixels);
+        }
         Assert.Single(File.ReadAllLines(input + ".decoder.starts"));
         // Reach the last frame by genuine sequential requests; freeze then reuses it.
         foreach (long time in new[] { 900_000L, 1_800_000L, 2_700_000L, source.DurationUs - 1 })

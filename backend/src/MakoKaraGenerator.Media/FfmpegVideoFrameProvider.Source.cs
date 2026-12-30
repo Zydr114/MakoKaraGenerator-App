@@ -6,14 +6,27 @@ namespace MakoKaraGenerator.Media;
 
 public sealed partial class FfmpegVideoFrameProvider
 {
+    // 单个解码器共用一份预算。输出超过 32 MiB 时仍须容纳借出的当前帧和下一帧。
+    internal readonly record struct FrameBufferPlan(int Recent, int Prefetch)
+    {
+        internal const int ByteBudget = 64 * 1024 * 1024;
+
+        internal static FrameBufferPlan ForFrame(int frameBytes)
+        {
+            int slots = Math.Clamp(ByteBudget / frameBytes, 2, 10);
+            int recent = Math.Min(4, slots / 2);
+            return new(recent, slots - recent);
+        }
+    }
+
     private sealed class FfmpegVideoFrameSource : IVideoFrameSource
     {
         private readonly string _ffmpegPath, _path;
-        private const int PrefetchCapacity = 8;
         private static readonly Lazy<string?> LinuxVaapiDevice = new(FindLinuxVaapiDevice);
-        private readonly Stack<byte[]> _buffers = new(PrefetchCapacity + 2);
+        private readonly Stack<byte[]> _buffers = new();
+        private readonly Queue<(long Index, VideoFrame Frame)> _recent = new();
         private readonly Lock _sourceGate = new();
-        private VideoFrame? _frame;
+        private FrameBufferPlan _plan;
         private int _outputWidth, _outputHeight, _frameBytes;
         private Channel<PrefetchedFrame>? _frames;
         private CancellationTokenSource? _prefetchCancellation;
@@ -22,8 +35,6 @@ public sealed partial class FfmpegVideoFrameProvider
         private OwnedMediaProcess? _process;
         private bool _disposed;
         private long _nextFrameIndex;
-        private long _cachedFrameIndex;
-        private bool _hasCachedFrame;
         private bool _scaledOutputUnavailable;
         private bool _hwDecodeUnavailable;
         private bool _usingHwDecode;
@@ -77,18 +88,21 @@ public sealed partial class FfmpegVideoFrameProvider
                     SetFrameSize(width, height);
                 }
                 long target = sourceTimeUs <= 0 ? 0 : (long)Math.Floor(sourceTimeUs / 1_000_000d * FrameRate);
-                if (_hasCachedFrame && target == _cachedFrameIndex)
+                // 在当前解码器的连续输出中回看，绝不移动预取游标。重启和尺寸切换会清空这批借用帧。
+                foreach (var cached in _recent)
                 {
+                    if (cached.Index != target) continue;
                     deadline.ThrowIfExpired();
                     LastError = null;
-                    return _frame;
+                    return cached.Frame;
                 }
-                _hasCachedFrame = false;
                 if (_process is null || target < _nextFrameIndex || target > _nextFrameIndex + MaxSequentialSkipFrames)
                     await RestartAsync(target, deadline.Token).ConfigureAwait(false);
-                deadline.ThrowIfExpired();
-                while (_nextFrameIndex <= target)
+                while (true)
                 {
+                    deadline.ThrowIfExpired();
+                    // 先归还再出队。出队瞬间后台即可补取一帧，反过来会多占一个大数组。
+                    if (_recent.Count == _plan.Recent) ReturnBuffer(_recent.Dequeue().Frame.Pixels);
                     var frames = _frames!.Reader;
                     if (!frames.TryRead(out var next))
                     {
@@ -126,19 +140,13 @@ public sealed partial class FfmpegVideoFrameProvider
                     }
 
                     _nextFrameIndex = next.FrameIndex + 1;
-                    if (next.FrameIndex == target)
-                    {
-                        if (_frame is not null) ReturnBuffer(_frame.Pixels);
-                        _frame = new VideoFrame(_outputWidth, _outputHeight, _outputWidth * 4, next.Buffer);
-                    }
-                    else ReturnBuffer(next.Buffer);
+                    var decoded = new VideoFrame(_outputWidth, _outputHeight, _outputWidth * 4, next.Buffer);
+                    _recent.Enqueue((next.FrameIndex, decoded));
+                    if (next.FrameIndex != target) continue;
                     deadline.ThrowIfExpired();
+                    LastError = null;
+                    return decoded;
                 }
-                deadline.ThrowIfExpired();
-                _cachedFrameIndex = target;
-                _hasCachedFrame = true;
-                LastError = null;
-                return _frame;
             }
             catch (OperationCanceledException)
             {
@@ -158,9 +166,9 @@ public sealed partial class FfmpegVideoFrameProvider
         private void SetFrameSize(int width, int height)
         {
             _frameBytes = checked(width * 4 * height);
+            _plan = FrameBufferPlan.ForFrame(_frameBytes);
             _outputWidth = width;
             _outputHeight = height;
-            _frame = null;
             _buffers.Clear(); // The old reader has stopped. Its buffers have the old dimensions.
         }
 
@@ -230,7 +238,7 @@ public sealed partial class FfmpegVideoFrameProvider
             token.ThrowIfCancellationRequested();
             _process = OwnedMediaProcess.Start(_ffmpegPath, args);
             _prefetchCancellation = new CancellationTokenSource();
-            _frames = Channel.CreateBounded<PrefetchedFrame>(new BoundedChannelOptions(PrefetchCapacity)
+            _frames = Channel.CreateBounded<PrefetchedFrame>(new BoundedChannelOptions(_plan.Prefetch)
             {
                 SingleReader = true,
                 SingleWriter = true,
@@ -276,7 +284,7 @@ public sealed partial class FfmpegVideoFrameProvider
 
         private async Task DisposeProcessAsync()
         {
-            _hasCachedFrame = false;
+            while (_recent.TryDequeue(out var cached)) ReturnBuffer(cached.Frame.Pixels);
             _usingHwDecode = false;
             var process = Interlocked.Exchange(ref _process, null);
             if (process is null) return;
@@ -304,7 +312,6 @@ public sealed partial class FfmpegVideoFrameProvider
                 try { DisposeProcessAsync().GetAwaiter().GetResult(); }
                 finally
                 {
-                    _frame = null;
                     _buffers.Clear();
                 }
             }

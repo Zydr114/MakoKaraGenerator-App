@@ -3,17 +3,38 @@ namespace MakoKaraGenerator.Media.Tests;
 public sealed partial class VideoProcessDeadlineTests
 {
     [Fact]
-    public void 缓存同帧及少量前进不重启真正回退和远跳才重启()
+    public void 缓存同帧及近距回看不重启超出窗口和远跳才重启()
     {
         using var child = new MediaChild("normal"); using var provider = Bounded(); using var source = provider.Open(child.Input, out _)!;
         foreach (long time in new[] { 0L, 16_666L, 33_333L, 50_000L, 66_666L, 83_333L, 100_000L })
             Assert.True(source.TryGetFrame(time, out _), source.LastError);
         Assert.Single(File.ReadAllLines(child.Input + ".decoder.starts"));
         Assert.True(source.TryGetFrame(0, out var backward)); Assert.Equal(0, backward!.Pixels[0]);
+        Assert.True(source.TryGetFrame(100_000, out var backToHead)); Assert.Equal(3, backToHead!.Pixels[0]);
+        Assert.True(source.TryGetFrame(200_000, out var sixth)); Assert.Equal(6, sixth!.Pixels[0]);
+        Assert.True(source.TryGetFrame(150_000, out var skipped)); Assert.Equal(4, skipped!.Pixels[0]);
+        Assert.Single(File.ReadAllLines(child.Input + ".decoder.starts"));
+        Assert.True(source.TryGetFrame(0, out var evicted)); Assert.Equal(0, evicted!.Pixels[0]);
         Assert.Equal(2, File.ReadAllLines(child.Input + ".decoder.starts").Length);
         Assert.True(source.TryGetFrame(1_500_000, out var far)); Assert.Equal(45, far!.Pixels[0]);
         Assert.Equal(3, File.ReadAllLines(child.Input + ".decoder.starts").Length);
         Assert.True(source.TryGetFrame(1_500_000, out _)); Assert.Equal(3, File.ReadAllLines(child.Input + ".decoder.starts").Length);
+    }
+
+    [Theory]
+    [InlineData(320, 180, 4, 6)]
+    [InlineData(1280, 720, 4, 6)]
+    [InlineData(1920, 1080, 4, 4)]
+    [InlineData(3840, 2160, 1, 1)]
+    [InlineData(7680, 4320, 1, 1)]
+    public void 回看和预取共享解码字节预算且至少容纳当前和下一帧(int width, int height, int recent, int prefetch)
+    {
+        int bytes = checked(width * height * 4);
+        var plan = FfmpegVideoFrameProvider.FrameBufferPlan.ForFrame(bytes);
+        Assert.Equal(recent, plan.Recent);
+        Assert.Equal(prefetch, plan.Prefetch);
+        Assert.True((long)bytes * (plan.Recent + plan.Prefetch)
+            <= Math.Max(FfmpegVideoFrameProvider.FrameBufferPlan.ByteBudget, 2L * bytes));
     }
 
     [Fact]

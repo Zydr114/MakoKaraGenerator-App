@@ -117,6 +117,19 @@ public sealed class TextGeometryIndex
         };
     }
 
+    /// <summary>
+    /// 返回真实整形单元完整的源文本，包括空白、组合字符或跨词元连字。目标不在当前绑定或映射缺失时返回空值。
+    /// </summary>
+    public string? GetClusterText(TextClusterTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (Cluster(target) is not { } unit || GetLineLoad(target.BindingId) is not { } load) return null;
+        // 底字偏移以整行为原点，注音偏移以自己的 RubyRun 为原点，均不能套用词元内偏移。
+        var source = Content.ClusterSource(load.Line.LineId, target.RubyId);
+        if (source is null || unit.Utf16Start > source.Length - unit.Utf16Length) return null;
+        return source.Substring(unit.Utf16Start, unit.Utf16Length);
+    }
+
     /// <summary>实际墨迹框，空白单元没有墨迹。</summary>
     public Rect2? GetInkBounds(TextTarget target) => Get(target)?.InkBounds;
     /// <summary>逻辑排版占用框，包含空白。</summary>

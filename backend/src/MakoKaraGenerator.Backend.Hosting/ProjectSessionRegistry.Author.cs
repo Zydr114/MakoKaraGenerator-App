@@ -91,7 +91,7 @@ public sealed partial class ProjectSessionRegistry
         AuthorWorkflows.ReadAuthorPackageFilesAsync(clientId, draftId, expectedDraftRevision, sourceRevision, cancellationToken);
 
     /// <summary>
-    /// 原子保存完整清单与 csharp/shader/shaderProgram/graph/svg/svgResource 文本，检查结构与配置后才发布新修订。
+    /// 原子保存完整清单与受支持的源码和资源描述文本，检查结构与配置后才发布新修订。
     /// 不可编辑文件取自 baseSourceRevision（省略时为最新修订）；replacedFiles 列出的图片或字体整份换成新字节，
     /// 清单里仍写基准修订的 sha256，由服务重算。
     /// </summary>

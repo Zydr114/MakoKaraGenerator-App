@@ -12,6 +12,34 @@ namespace MakoKaraGenerator.Backend.Rendering.Tests;
 public sealed class PackageProjectSnapshotCodecTests
 {
     [Fact]
+    public void 显式启用字形集和字体句柄后闭包核对字面索引并保留包内引用()
+    {
+        var files = EffectPackageFixture.Files();
+        files["font.otf"] = PackageFontFixture.SingleFaceOpenType();
+        files["set.json"] = """
+            {"id":"demo","unitsPerEm":100,"layers":{"body":"preview.bin"},
+             "atlas":{"rows":1,"columns":1},"glyphs":{"文":{"cell":0}}}
+            """u8.ToArray();
+        EffectPackageContents Package()
+        {
+            var manifest = EffectPackageFixture.Manifest(files);
+            manifest["requires"] = new JsonArray("token.affine", "resources.glyphSet", "resources.fontHandle");
+            foreach (var item in manifest["files"]!.AsArray())
+                item!["role"] = item["path"]!.GetValue<string>() switch
+                {
+                    "font.otf" => "font", "set.json" => "glyphSet", "preview.bin" => "image",
+                    _ => item["role"]!.GetValue<string>(),
+                };
+            return EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
+        }
+        var package = Package();
+        Assert.Equal(1, package.FontFaceCounts["font.otf"]);
+        Assert.True(PackageProjectSnapshotCodec.InspectResourceClosure(package).IsValidated);
+        files["font.otf"] = "ttcf1234"u8.ToArray();
+        Assert.Equal("PackageFontInvalid", Assert.Throws<EffectPackageException>(Package).Code);
+    }
+
+    [Fact]
     public void v2固定包闭包和快照保留实际SDK补丁及完整清单()
     {
         var files = EffectPackageFixture.Files(); var manifest = EffectPackageFixture.Manifest(files);

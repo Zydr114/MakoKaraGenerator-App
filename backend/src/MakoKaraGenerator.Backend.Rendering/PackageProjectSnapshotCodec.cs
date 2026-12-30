@@ -39,7 +39,9 @@ public static class PackageProjectSnapshotCodec
         ArgumentNullException.ThrowIfNull(package);
         string manifestHash = Convert.ToHexStringLower(SHA256.HashData(package.Manifest.AsSpan()));
         long totalBytes = package.Manifest.Length + package.Files.Sum(file => (long)file.Content.Length);
-        string[] unsupported = [.. package.Files.Where(file => !SupportedResourceRoles.Contains(file.Role))
+        // 只有经新权限显式接纳的资源才算作已识别。旧版透传的同名 role 仍保留原状态。
+        string[] unsupported = [.. package.Files.Where(file => !SupportedResourceRoles.Contains(file.Role)
+            && !package.FontFaceCounts.ContainsKey(file.Path) && !(file.Role == "glyphSet" && !package.GlyphSets.IsEmpty))
             .Select(file => file.Path).Order(StringComparer.Ordinal)];
         bool identity = false, references = false; string? failureCode = null;
         try

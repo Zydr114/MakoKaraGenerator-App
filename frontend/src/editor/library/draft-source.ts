@@ -718,7 +718,7 @@ export function sourceLanguage(file: Pick<SourceFile, 'role'>): SourceLanguage {
   switch (file.role) {
     case undefined: case 'csharp': return 'csharp';
     case 'shader': return 'shader';
-    case 'manifest': case 'shaderProgram': case 'graph': case 'svgResource': return 'json';
+    case 'manifest': case 'shaderProgram': case 'graph': case 'svgResource': case 'glyphSet': return 'json';
     case 'svg': return 'xml';
     default: return 'plain';
   }

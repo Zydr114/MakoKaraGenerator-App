@@ -1,13 +1,18 @@
 import { graphemes } from '../model/token-segments';
 import { createDefaultDictStorage } from './dict-store';
+import { parseCmu, validateCmuBytes, type CmuDict } from './english-cmu-parser';
+import type { EnglishCmuWorkerRequest, EnglishCmuWorkerResponse } from './english-cmu.worker';
 
-export type CmuDict = Map<string, string[]>;
+export { parseCmu, type CmuDict };
 export const CMUDICT_DEFAULT_URL = 'https://raw.githubusercontent.com/cmusphinx/cmudict/master/cmudict.dict';
 
 const name = 'cmudict.dict';
 let storage: ReturnType<typeof createDefaultDictStorage> | undefined;
 const store = () => (storage ??= createDefaultDictStorage('cmudict'));
 let cached: CmuDict | undefined;
+let inflight: Promise<CmuDict | undefined> | undefined;
+let generation = 0;
+let nextWorkerRequestId = 1;
 
 export type EnglishSplitStatus =
   | 'split'
@@ -31,43 +36,82 @@ export interface EnglishSplitResult {
   conflict?: boolean;
 }
 
-/**
- * 解析 CMUdict 文本，按词形保留主发音及 `(2)`、`(3)` 等编号变体，兼容 `#` 行内注释、大小写与常见空白。
- */
-export function parseCmu(text: string): CmuDict {
-  const dict: CmuDict = new Map();
-  for (const rawLine of text.split(/\r?\n/u)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith(';;;') || line.startsWith('#')) continue;
-    const match = /^([a-z'][a-z'\-.]*)(?:\(\d+\))?\s+([A-Z0-2\s]+?)(?:\s+#.*)?$/i.exec(line);
-    if (!match) continue;
-    const key = match[1]!.toLowerCase();
-    const pron = match[2]!.trim().replace(/\s+/g, ' ');
-    if (!/[012]/.test(pron)) continue;
-    let list = dict.get(key);
-    if (!list) {
-      list = [];
-      dict.set(key, list);
-    }
-    if (!list.includes(pron)) list.push(pron);
+async function parseAndValidateCmu(bytes: Uint8Array, options?: { transfer?: boolean }): Promise<CmuDict> {
+  if (typeof Worker === 'undefined') {
+    return validateCmuBytes(bytes);
   }
-  return dict;
+
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./english-cmu.worker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return validateCmuBytes(bytes);
+  }
+
+  const requestId = nextWorkerRequestId++;
+  try {
+    return await new Promise<CmuDict>((resolve, reject) => {
+      worker.addEventListener('message', (event: MessageEvent<EnglishCmuWorkerResponse>) => {
+        const res = event.data;
+        if (!res || res.id !== requestId) return;
+        if (res.ok && res.dict) {
+          resolve(res.dict);
+        } else {
+          reject(new Error(res.error ?? '英文词典解析 Worker 执行失败。'));
+        }
+      });
+      worker.addEventListener('error', (event) => {
+        reject(new Error(event.message || '英文词典解析 Worker 发生未知错误。'));
+      });
+      worker.addEventListener('messageerror', () => {
+        reject(new Error('英文词典解析 Worker 消息反序列化失败。'));
+      });
+
+      const payload: EnglishCmuWorkerRequest = { id: requestId, bytes };
+      const canTransfer =
+        options?.transfer === true &&
+        bytes.byteOffset === 0 &&
+        bytes.byteLength === bytes.buffer.byteLength &&
+        bytes.buffer instanceof ArrayBuffer;
+      if (canTransfer) {
+        worker.postMessage(payload, [bytes.buffer]);
+      } else {
+        worker.postMessage(payload);
+      }
+    });
+  } finally {
+    worker.terminate();
+  }
+}
+
+export async function hasEnglish(): Promise<boolean> {
+  if (cached) return true;
+  return (await store()).hasFile(name);
 }
 
 export async function getEnglish(): Promise<CmuDict | undefined> {
-  if (!cached) {
-    const bytes = await (await store()).readFile(name);
-    if (bytes) cached = validated(bytes);
+  if (cached) return cached;
+  if (!inflight) {
+    const gen = generation;
+    const task = (async () => {
+      const bytes = await (await store()).readFile(name);
+      if (!bytes) return undefined;
+      const dict = await parseAndValidateCmu(bytes, { transfer: true });
+      if (generation !== gen) {
+        return cached;
+      }
+      cached = dict;
+      return dict;
+    })();
+    inflight = task;
+    const cleanup = () => {
+      if (inflight === task) {
+        inflight = undefined;
+      }
+    };
+    void task.then(cleanup, cleanup);
   }
-  return cached;
-}
-
-function validated(bytes: Uint8Array): CmuDict {
-  const dict = parseCmu(new TextDecoder().decode(bytes));
-  if (dict.size < 10000 || !dict.has('music') || !dict.has('beautiful')) {
-    throw new Error('请选择完整的 CMUdict 发音词典（cmudict.dict）。');
-  }
-  return dict;
+  return inflight;
 }
 
 async function fetchCmuWithProxy(targetUrl: string, fetchImpl?: typeof fetch, signal?: AbortSignal): Promise<Response> {
@@ -113,15 +157,24 @@ export async function installEnglish(
     }
     bytes = new Uint8Array(await response.arrayBuffer());
   }
-  const next = validated(bytes);
+  const next = await parseAndValidateCmu(bytes, { transfer: false });
+  const installGen = ++generation;
+  inflight = undefined;
   await (await store()).writeFile(name, bytes);
-  cached = next;
+  if (generation === installGen) {
+    cached = next;
+  }
   return next;
 }
 
 export async function clearEnglish(): Promise<void> {
-  await (await store()).clear();
+  generation++;
   cached = undefined;
+  inflight = undefined;
+  await (await store()).clear();
+  generation++;
+  cached = undefined;
+  inflight = undefined;
 }
 
 // ---------------------------------------------------------------------------

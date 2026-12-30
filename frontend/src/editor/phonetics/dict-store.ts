@@ -72,6 +72,7 @@ export interface LocalDictFileInput {
 
 export interface DictStorageBackend {
   readonly kind: DictStorageKind;
+  hasFile(name: string): Promise<boolean>;
   readFile(name: string): Promise<Uint8Array | null>;
   writeFile(name: string, data: Uint8Array): Promise<void>;
   clear(): Promise<void>;
@@ -180,6 +181,10 @@ export class MemoryDictStorage implements DictStorageBackend {
   readonly kind: DictStorageKind = 'memory';
   private readonly files = new Map<string, Uint8Array>();
 
+  async hasFile(name: string): Promise<boolean> {
+    return this.files.has(name);
+  }
+
   async readFile(name: string): Promise<Uint8Array | null> {
     const found = this.files.get(name);
     return found ? new Uint8Array(found) : null;
@@ -209,6 +214,18 @@ class OpfsDictStorage implements DictStorageBackend {
       return await parent.getDirectoryHandle(this.pack, { create });
     } catch {
       return null;
+    }
+  }
+
+  async hasFile(name: string): Promise<boolean> {
+    const dir = await this.getPackDir(false);
+    if (!dir) return false;
+    try {
+      const handle = await dir.getFileHandle(name);
+      const file = await handle.getFile();
+      return file.size > 0;
+    } catch {
+      return false;
     }
   }
 
@@ -269,6 +286,20 @@ class IndexedDbDictStorage implements DictStorageBackend {
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error ?? new Error('打开 IndexedDB 词典缓存失败。'));
     });
+  }
+
+  async hasFile(name: string): Promise<boolean> {
+    const db = await this.openDb();
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+        const req = tx.objectStore(IDB_STORE_NAME).count(name);
+        req.onsuccess = () => resolve(req.result > 0);
+        req.onerror = () => reject(req.error ?? new Error(`检查 IndexedDB 文件失败：${name}`));
+      });
+    } finally {
+      db.close();
+    }
   }
 
   async readFile(name: string): Promise<Uint8Array | null> {

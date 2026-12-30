@@ -69,6 +69,27 @@ public sealed partial class VideoProcessDeadlineTests
     }
 
     [Fact]
+    public void 共享缓存按实际池大小淘汰同时保留借出帧与单张超大帧()
+    {
+        using var child = new MediaChild("normal");
+        // Each frame is 4 bytes. The pool supplies at least 16, so even two tiny frames cannot coexist.
+        using var provider = new SharedVideoFrameProvider(Bounded(), ownsInner: true, cacheByteBudget: 8);
+        using var behind = provider.Open(child.Input, out _)!;
+        using var ahead = provider.Open(child.Input, out _)!;
+        Assert.True(behind.TryGetFrame(0, out var pinned));
+        Assert.True(ahead.TryGetFrame(0, out var same));
+        Assert.Same(pinned, same);
+        Assert.True(ahead.TryGetFrame(50_000, out var newer));
+        Assert.Equal(1, newer!.Pixels[0]);
+        Assert.Equal(0, pinned!.Pixels[0]);
+        Assert.True(ahead.TryGetFrame(0, out var reloaded));
+        Assert.NotSame(pinned, reloaded);
+        Assert.NotSame(pinned.Pixels, reloaded!.Pixels);
+        Assert.Equal(0, reloaded.Pixels[0]);
+        Assert.Single(File.ReadAllLines(child.Input + ".decoder.starts"));
+    }
+
+    [Fact]
     public void 共享导出来源复用跳过的帧且淘汰不覆盖其他通道借用的像素()
     {
         using var child = new MediaChild("normal");

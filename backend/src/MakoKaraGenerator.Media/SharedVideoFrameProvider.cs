@@ -3,12 +3,14 @@ using MakoKaraGenerator.Rendering.Abstractions;
 
 namespace MakoKaraGenerator.Media;
 
-/// <summary>Shares one decoder and a 16-frame cache per video path across export render lanes.</summary>
-/// <remarks>Open one source per lane. Its borrowed pixels remain valid until that lane's next read or disposal.</remarks>
+/// <summary>Shares one decoder and up to 16 recent frames per video path across export render lanes.</summary>
+/// <remarks>The cache holds up to 128 MiB or one oversized frame. Each lane can separately pin its
+/// last borrowed frame until that lane's next read or disposal.</remarks>
 public sealed class SharedVideoFrameProvider : IVideoFrameProvider
 {
     private readonly IVideoFrameProvider _inner;
     private readonly bool _ownsInner;
+    private readonly int _cacheByteBudget;
     private readonly Dictionary<string, SharedSource> _sources = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly Lock _gate = new();
@@ -16,9 +18,14 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
 
     /// <summary>Creates a shared cache around <paramref name="inner"/>.</summary>
     public SharedVideoFrameProvider(IVideoFrameProvider inner, bool ownsInner = true)
+        : this(inner, ownsInner, 128 * 1024 * 1024) { }
+
+    internal SharedVideoFrameProvider(IVideoFrameProvider inner, bool ownsInner, int cacheByteBudget)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cacheByteBudget);
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _ownsInner = ownsInner;
+        _cacheByteBudget = cacheByteBudget;
     }
 
     /// <inheritdoc/>
@@ -38,7 +45,7 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
             {
                 var source = _inner.Open(fullPath, out failureReason, cancellationToken);
                 if (source is null) return null;
-                shared = new SharedSource(source);
+                shared = new SharedSource(source, _cacheByteBudget);
                 _sources.Add(fullPath, shared);
             }
             failureReason = null;
@@ -80,13 +87,15 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
         }
     }
 
-    private sealed class SharedSource(IVideoFrameSource decoder) : IDisposable
+    private sealed class SharedSource(IVideoFrameSource decoder, int cacheByteBudget) : IDisposable
     {
         internal IVideoFrameSource Decoder { get; } = decoder;
         internal Lock Gate { get; } = new();
         internal bool Disposed { get; private set; }
-        private readonly CachedFrame?[] _ring = new CachedFrame?[16];
-        private int _nextSlot;
+        private const int MaxFrames = 16;
+        private readonly Queue<CachedFrame> _ring = new(MaxFrames);
+        private long _retainedBytes;
+        private int _lookback;
         private FrameKey? _lastDecoded;
 
         internal CachedFrame? Get(long timeUs, int width, int height, CancellationToken token)
@@ -98,7 +107,7 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
 
             // Keep intervening frames for lanes that reach the decoder slightly out of order.
             if (rate > 0 && _lastDecoded is { } last && last.Width == width && last.Height == height
-                && index > last.Index && index - last.Index < _ring.Length)
+                && index > last.Index && index - last.Index < _lookback)
             {
                 for (long i = last.Index + 1; i < index; i++)
                 {
@@ -119,7 +128,7 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
         private CachedFrame? Find(FrameKey key)
         {
             foreach (var cached in _ring)
-                if (cached?.Key == key) return cached;
+                if (cached.Key == key) return cached;
             return null;
         }
 
@@ -128,15 +137,28 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
             if (!Decoder.TryGetFrame(timeUs, key.Width, key.Height, out var decoded, token) || decoded is null)
                 return null;
             int length = checked(decoded.Stride * decoded.Height);
-            _ring[_nextSlot]?.Release();
-            _ring[_nextSlot] = null;
+            // Release before renting on the steady path so the pool can immediately reuse the oldest buffer.
+            MakeRoom(length);
             byte[] pixels = ArrayPool<byte>.Shared.Rent(length);
+            // Charge the actual bucket size, including padding and any larger buffer supplied by the pool.
+            if (pixels.Length > length) MakeRoom(pixels.Length);
             decoded.Pixels.AsSpan(0, length).CopyTo(pixels);
             var cached = new CachedFrame(key, new VideoFrame(decoded.Width, decoded.Height, decoded.Stride, pixels));
-            _ring[_nextSlot] = cached;
-            _nextSlot = (_nextSlot + 1) % _ring.Length;
+            _ring.Enqueue(cached);
+            _retainedBytes += pixels.Length;
+            _lookback = Math.Min(MaxFrames, cacheByteBudget / pixels.Length);
             _lastDecoded = key;
             return cached;
+        }
+
+        private void MakeRoom(int bytes)
+        {
+            while (_ring.Count > 0 && (_ring.Count == MaxFrames || _retainedBytes + bytes > cacheByteBudget))
+            {
+                var evicted = _ring.Dequeue();
+                _retainedBytes -= evicted.Frame.Pixels.Length;
+                evicted.Release();
+            }
         }
 
         public void Dispose()
@@ -144,8 +166,8 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
             lock (Gate)
             {
                 Disposed = true;
-                foreach (var cached in _ring) cached?.Release();
-                Array.Clear(_ring);
+                while (_ring.TryDequeue(out var cached)) cached.Release();
+                _retainedBytes = 0;
                 Decoder.Dispose();
             }
         }

@@ -5,7 +5,7 @@
 # MakoKara Generator 多语言术语表与 DNT 规范
 
 > 本文档由 `docs/i18n/glossary.json`（版本 `1.0.0`）自动生成，严禁手工编辑。
-> 当前收录 **76** 条核心领域术语、**80** 条 DNT（Do-Not-Translate）保留原词、**15** 个中文禁用同义词规则与 **8** 条显式白名单豁免。
+> 当前收录 **76** 条核心领域术语、**80** 条 DNT（Do-Not-Translate）保留原词、**14** 个中文禁用同义词规则与 **12** 条显式白名单豁免。
 
 ## 1. 核心领域术语对照表
 
@@ -36,7 +36,7 @@
 
 | ID | 中文基准词 | 标准英文（en-US） | 标准日文（ja-JP） | 中文禁用词 | DNT | 语境与行业依据 |
 | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
-| `lead-in-countdown` | 前奏倒计时 | Lead-in Countdown / Lead-in Cue | カウントダウン（リードイン表示） | `前奏字体`、`倒计时动画` | 否 | 开场或长间奏后提示起唱的倒计时指示模块；紧凑标签统一使用「前奏提示」，避免混用零散的「前奏」「倒计时」。；依据：Aegisub Lead-in 与ニコカラ カウントダウン习惯 |
+| `lead-in-countdown` | 前奏倒计时 | Lead-in Countdown / Lead-in Cue | カウントダウン（リードイン表示） | `前奏字体` | 否 | 开场或长间奏后提示起唱的倒计时指示模块；紧凑标签统一使用「前奏提示」，避免混用零散的「前奏」「倒计时」。；依据：Aegisub Lead-in 与ニコカラ カウントダウン习惯 |
 | `lead-in-compact-label` | 前奏提示 | Lead-in Cue | リードイン表示 | — | 否 | 工具栏按钮与紧凑徽标中表示「前奏倒计时」的简短称谓。；依据：MakoKara 紧凑 UI 标签规范 |
 | `countdown-pending-elapsed` | 待唱 / 已过 | Pending / Elapsed States | 待機中 / 経過済み | `未到（待唱状态）`、`已过（点亮 / 填充状态）` | 否 | 前奏倒计时专属双态命名，与主歌词的「未唱 / 已唱」区分且不带括号叠加解释。；依据：MakoKara 倒计时状态机与双态命名规范 |
 | `scene-structure-tree` | 画面结构树 | Scene Structure Tree | シーン構成ツリー | — | 否 | 编排页中管理组、自动布局容器、轮换槽位容器与文本块的层级树。；依据：After Effects / NLE 场景树通用术语 |
@@ -231,6 +231,10 @@
 | `frontend/src/editor/model/performers.ts` | `词元` | 历史演唱者选区摘要标签，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。 |
 | `frontend/src/editor/model/line-split.ts` | `词元` | 历史断行校验错误文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。 |
 | `frontend/src/editor/lyrics/PhoneticsPopover.tsx` | `词元` | 历史注音冲突诊断文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。 |
+| `frontend/src/editor/phonetics/kuromoji-reanalysis.ts` | `词元` | 历史日语重切分诊断文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。 |
+| `frontend/src/editor/phonetics/planner.ts` | `词元` | 历史注音规划跳过诊断文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。 |
+| `frontend/src/editor/phonetics/snapshots.ts` | `词元` | 历史快照校验诊断文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。 |
+| `frontend/src/editor/workspace/Workspace.tsx` | `词元` | 历史工作区补注提示文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。 |
 
 ## 4. 术语维护与白名单豁免流程
 

@@ -241,6 +241,9 @@ jobs:
       - name: Run all Node tests
         run: pnpm run test:root
 
+      - name: Check i18n glossary & DNT rules
+        run: pnpm run check:glossary
+
       - name: Run backend-web-host Python tests (Linux)
         if: runner.os == 'Linux'
         run: python3 -m unittest backend/tools/backend-web-host/test_host.py

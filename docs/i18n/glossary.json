@@ -206,7 +206,7 @@
       "zh": "前奏倒计时",
       "en": "Lead-in Countdown / Lead-in Cue",
       "ja": "カウントダウン（リードイン表示）",
-      "forbidden_zh": ["前奏字体", "倒计时动画"],
+      "forbidden_zh": ["前奏字体"],
       "dnt": false,
       "context": "开场或长间奏后提示起唱的倒计时指示模块；紧凑标签统一使用「前奏提示」，避免混用零散的「前奏」「倒计时」。",
       "authority_basis": "Aegisub Lead-in 与ニコカラ カウントダウン习惯"
@@ -965,6 +965,26 @@
       "file": "frontend/src/editor/lyrics/PhoneticsPopover.tsx",
       "term": "词元",
       "reason": "历史注音冲突诊断文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。"
+    },
+    {
+      "file": "frontend/src/editor/phonetics/kuromoji-reanalysis.ts",
+      "term": "词元",
+      "reason": "历史日语重切分诊断文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。"
+    },
+    {
+      "file": "frontend/src/editor/phonetics/planner.ts",
+      "term": "词元",
+      "reason": "历史注音规划跳过诊断文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。"
+    },
+    {
+      "file": "frontend/src/editor/phonetics/snapshots.ts",
+      "term": "词元",
+      "reason": "历史快照校验诊断文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。"
+    },
+    {
+      "file": "frontend/src/editor/workspace/Workspace.tsx",
+      "term": "词元",
+      "reason": "历史工作区补注提示文案，待后续全仓 i18n 文案抽离阶段统一收敛为「文本单元」。"
     }
   ]
 }

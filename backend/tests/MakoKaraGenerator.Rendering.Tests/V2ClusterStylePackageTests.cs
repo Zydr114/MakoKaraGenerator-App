@@ -89,6 +89,46 @@ public sealed class V2ClusterStylePackageTests
         }
     }
 
+    [Fact]
+    public async Task 仅字簇安装材质时底字与注音可选同名槽且同组其他字沿用原色()
+    {
+        var package = BaseMaterialPackageFixture.Package(clusterController: Source);
+        var snapshot = BaseMaterialPackageFixture.Snapshot(package, [BaseMaterialPackageFixture.Instance(package, mode: 3)]);
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        Assert.True(compiled.Succeeded);
+        await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        using var device = Device(false);
+        using var native = CompiledPackageGraphExports.CompileWithDevice(Assert.Single(compiled.Packages).Definition, null, device);
+        using var resources = Resources(native);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources, false, device, false);
+        foreach (long time in new long[] { 500_000, 2_000_000, 3_500_000 })
+        {
+            var frame = await BaseMaterialPackageFixture.Prepare(source, snapshot, time);
+            Assert.Empty(frame.BaseMaterials);
+            Assert.Empty(frame.Materials);
+            Assert.Equal(4, frame.ClusterMaterials.Length);
+            var family = Assert.Single(frame.FinalGeometry);
+            using var pixels = Render(renderer, snapshot, frame);
+            byte[] ink = BaseMaterialPixelOracle.Tint([255, 255, 255, 255], .5, 1);
+            foreach (var cluster in family.Clusters)
+            {
+                if (cluster.Target.UnitIndex == (cluster.Target.RubyId is null ? 1 : 0))
+                {
+                    Assert.True(MatchingPixels(pixels, cluster, ink) > 20);
+                    Assert.Equal(0, MatchingPixels(pixels, cluster, [255, 255, 255, 255]));
+                }
+                else
+                {
+                    AssertColor(pixels, cluster, 0xffffff);
+                    Assert.Equal(0, MatchingPixels(pixels, cluster, ink));
+                }
+            }
+            Assert.Equal(0, budget.Usage.ActiveSurfaces);
+            Assert.Equal(0, budget.Usage.EstimatedBytes);
+        }
+    }
+
     private static void AssertColor(RenderFrame pixels, TextClusterGeometrySample cluster, int rgb)
     {
         int matched = MatchingPixels(pixels, cluster, [(byte)rgb, (byte)(rgb >> 8), (byte)(rgb >> 16), 255]);
@@ -135,6 +175,11 @@ public sealed class V2ClusterStylePackageTests
                     foreach (var cluster in token.Clusters)
                     {
                         var target = cluster.Target;
+                        if (mode == 3)
+                        {
+                            if (target.UnitIndex == (target.RubyId == null ? 1 : 0)) o.SetClusterFill(target, TextState.Both, ink);
+                            continue;
+                        }
                         if (target.RubyId != null)
                         {
                             if (mode == 0 && target.UnitIndex == 0) o.SetClusterFill(target, TextState.Both, MaterialValue.Solid(new(1,0,1,1)));

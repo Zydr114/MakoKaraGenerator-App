@@ -4,8 +4,7 @@
 // 修订过期（409）等下一次请求，不当作错误。不依赖 React。
 
 import { BackendError, ObservableValue, type MakoClient } from '../../client';
-import type { Revision, SceneMeasurement, SceneMeasurementMode } from '../../protocol';
-import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
+import type { RenderBackend, Revision, SceneMeasurement, SceneMeasurementMode } from '../../protocol';
 import { toMicros } from '../model/time';
 
 export const SCENE_MEASUREMENT = 'orchestration.measurements.scene-measurement-v1';
@@ -51,6 +50,7 @@ export function measurementFailureText(error: unknown): string {
         : code === 'SceneMeasurementBudgetExceeded' ? '画面测量数据超出上限，请减少元素或简化工程。'
         : code === 'WorkerRuntimeDiagnosticError' ? '效果运行出错，请检查预览诊断。'
         : code === 'SceneMeasurementWorkerFailed' ? '画面测量进程未能完成，请重试。'
+        : code === 'PackageBackendUnsupported' ? '此工程的效果包需要 GPU 才能测量，请在顶栏选择 GPU。'
         : code.startsWith('RenderBackend') ? '画面测量设备不可用，请检查渲染设备。'
         : error.message;
       return `${message}（${code}）`;
@@ -90,16 +90,16 @@ export class SceneMeasurementController {
   private active: { want: MeasurementWant; abort: AbortController } | undefined;
   private running = false;
   private disposed = false;
-  private readonly device: RenderBackendRequest;
+  private readonly renderBackend: RenderBackend | undefined;
   private readonly timeGeometry: boolean;
 
   constructor(
     private readonly client: MakoClient,
     private readonly projectSessionId: string,
-    /** device：渲染设备偏好，测量按它传 renderBackend（渲染设备设计 §2.2）。 */
-    options?: { device?: RenderBackendRequest; timeGeometry?: boolean },
+    /** 设备变化时由画布重建控制器，避免复用另一台设备的测量结果。 */
+    options?: { renderBackend?: RenderBackend | undefined; timeGeometry?: boolean },
   ) {
-    this.device = options?.device ?? FOLLOW_DEFAULT;
+    this.renderBackend = options?.renderBackend;
     this.timeGeometry = !!options?.timeGeometry;
   }
 
@@ -169,7 +169,7 @@ export class SceneMeasurementController {
           width, height,
           alphaMode: 'opaque',
           ...(this.timeGeometry && want.mode === 'time' ? { geometryOnly: true } : {}),
-          ...renderBackendField(this.device),
+          ...(this.renderBackend ? { renderBackend: this.renderBackend } : {}),
         }, signal);
         if (signal.aborted) return;
         let imageUrl: string | undefined;

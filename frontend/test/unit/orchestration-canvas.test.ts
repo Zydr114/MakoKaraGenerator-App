@@ -28,7 +28,6 @@ import {
   withCurrent,
 } from '../../src/editor/model/orchestration-properties';
 import { measurementFailureText, sameWant, SceneMeasurementController, type MeasurementWant } from '../../src/editor/orchestration/scene-measurement';
-import type { RenderBackendRequest } from '../../src/editor/model/render-device';
 import {
   coversCanvas,
   dragReference,
@@ -49,6 +48,7 @@ import type {
   OrchestrationNode,
   OrchestrationProgram,
   ProjectOrchestrationResponse,
+  RenderBackend,
   SceneMeasurement,
   SceneMeasurementElement,
   SceneMeasurementRequest,
@@ -423,7 +423,7 @@ describe('同帧测量', () => {
   const want = (patch: Partial<MeasurementWant> = {}): MeasurementWant => ({ mode: 'time', revision: revision('3'), timeUs: 1_500_000, width: 320, height: 180, ...patch });
   const problem = (status: number, code: string) => new BackendError(status, { code, message: code, protocolVersion: '1' });
 
-  function setup(device?: RenderBackendRequest, timeGeometry = false) {
+  function setup(renderBackend?: RenderBackend, timeGeometry = false) {
     const requests: SceneMeasurementRequest[] = [];
     const pending: { signal: AbortSignal; resolve: (r: SceneMeasurementResponse) => void; reject: (e: unknown) => void }[] = [];
     const client = {
@@ -435,7 +435,7 @@ describe('同帧测量', () => {
           }),
       },
     } as unknown as MakoClient;
-    const controller = new SceneMeasurementController(client, 'p1', { ...(device && { device }), timeGeometry });
+    const controller = new SceneMeasurementController(client, 'p1', { renderBackend, timeGeometry });
     const reply = (i: number) =>
       pending[i]!.resolve({ projectSessionId: 'p1', projectRevision: requests[i]!.expectedRevision, measurement: { ...measurement([]), png: btoa('PNG') }, protocolVersion: '1' });
     return { controller, requests, pending, reply };
@@ -539,8 +539,8 @@ describe('同帧测量', () => {
     controller.dispose();
   });
 
-  it('按渲染设备偏好带 renderBackend；跟随默认时不带（上一项）', () => {
-    const { controller, requests } = setup({ choice: () => ({ request: 'gpu', target: 'gpu' }) });
+  it('按预览设备带 renderBackend；静态预览跟随默认时不带（上一项）', () => {
+    const { controller, requests } = setup('gpu');
     controller.measure(want());
     expect(requests[0]!.renderBackend).toBe('gpu');
     controller.dispose();
@@ -594,6 +594,8 @@ describe('同帧测量', () => {
 
     expect(measurementFailureText(problem(413, 'resourceTooLarge'))).toBe('画面太复杂，不能测量。');
     expect(measurementFailureText(problem(422, 'taskUnavailable'))).toBe('画面测量暂时不可用。');
+    expect(measurementFailureText(new BackendError(422, { code: 'taskUnavailable', message: '受管理同帧测量未完成。',
+      protocolVersion: '1', failureCode: 'PackageBackendUnsupported' }))).toContain('在顶栏选择 GPU');
     expect(measurementFailureText(new Error('断开'))).toBe('测量失败：断开');
     expect(sameWant(want(), want({ width: 640 }))).toBe(false);
     controller.dispose();

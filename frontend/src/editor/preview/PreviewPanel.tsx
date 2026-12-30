@@ -5,7 +5,7 @@ import type { PreviewSize, PreviewStreamApi, PreviewStreamTransport, Revision } 
 import type { AudioController } from '../audio/audio-controller';
 import { client, renderDevice } from '../connection';
 import { previewFallbackText } from '../model/background-fallback';
-import { previewStreamBadge, RENDER_BACKEND_LABEL, resolveChoice, resolvePreviewStreamApi, usesGpuStream } from '../model/render-device';
+import { previewStreamBadge, RENDER_BACKEND_LABEL, resolveChoice, resolveProjectPreviewDevice } from '../model/render-device';
 import { formatTime } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
 import { useSkin } from '../theme/SkinProvider';
@@ -102,9 +102,10 @@ function PreviewHint({ slot, children }: { slot: HTMLSpanElement | undefined; ch
 function PreviewContent(props: PreviewProps) {
   const device = useObservable(renderDevice.state$);
   useObservable(props.session.state$);
-  const gpu = !!window.makoDesktopPreview && usesGpuStream(device.preference, device.backends, props.session.supports('preview.gpu-streams'));
+  const { streamApi } = resolveProjectPreviewDevice(device.preference, device.backends,
+    !!window.makoDesktopPreview && props.session.supports('preview.gpu-streams'));
   const guides = useFrameGuides();
-  return gpu ? <GpuPreviewPanel {...props} guides={guides} /> : <StaticPreviewPanel {...props} guides={guides} />;
+  return streamApi ? <GpuPreviewPanel {...props} guides={guides} api={streamApi} /> : <StaticPreviewPanel {...props} guides={guides} />;
 }
 
 interface ReplayLine {
@@ -245,12 +246,11 @@ function playbackResetId(session: EditorSession, audio: AudioController | null) 
   return `${session.projectSessionId}:${audio?.timelineReset$.get() ?? 0}`;
 }
 
-function GpuPreviewPanel(props: PanelProps) {
+function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
   const { previewIndicators } = useSkin().layout;
   const state=useObservable(props.session.state$);
-  const device=useObservable(renderDevice.state$);
   const available=props.session.supports('preview.gpu-streams');
-  const api: PreviewStreamApi = resolvePreviewStreamApi(device.preference, device.backends);
+  const { api } = props;
   const [defaultTransport, setDefaultTransport] = useState<PreviewStreamTransport>('dma-buf');
   useEffect(() => {
     let active = true;

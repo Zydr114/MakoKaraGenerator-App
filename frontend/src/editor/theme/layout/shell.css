@@ -164,6 +164,7 @@
 /* ———— 应用设置 ———— */
 .stabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 6px 20px 8px;

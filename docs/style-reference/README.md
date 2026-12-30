@@ -34,6 +34,11 @@
 | [文字替换、碎散与快门](guide-text-replacement-and-shutter.md) | 申请接管文字，协调退场、换句与多样本曝光 | [SDK 2.9](08-api-signature-index.md#2020-sdk-29-新类型及扩展成员) |
 | [留边切片](guide-padded-fragments.md) | 让弯曲的文字切片保留框外描边、阴影和辉光 | [SDK 2.10](08-api-signature-index.md#2021-sdk-210-扩展成员) |
 | [歌词混排与动态换字体](guide-token-typography.md) | 按 Token 排版，播放时在原字位切换字体，读取实际绘制轮廓 | [SDK 2.10 扩展](08-api-signature-index.md#2021-sdk-210-扩展成员) |
+| [手绘字与分层字面](guide-custom-glyphs.md) | 用笔画、轮廓或位图替换底字，复用原来的扫字时钟 | [SDK 2.10 字形与扫字扩展](08-api-signature-index.md#2022-sdk-210-字形与扫字扩展) |
+| [包内字体与字形集](guide-glyph-resources.md) | 按文件和字面索引选字体，按完整字簇匹配图集 | [SDK 2.10 字形与扫字扩展](08-api-signature-index.md#2022-sdk-210-字形与扫字扩展) |
+| [字簇两态样式](guide-cluster-style.md) | 分别设置同一词元中各字及注音的填充与描边 | [SDK 2.10 字形与扫字扩展](08-api-signature-index.md#2022-sdk-210-字形与扫字扩展) |
+| [随字装饰与扫字遮罩](guide-sweep-attachment.md) | 让图元跟随文字变形，裁出前沿或已唱区域 | [SDK 2.10 字形与扫字扩展](08-api-signature-index.md#2022-sdk-210-字形与扫字扩展) |
+| [笔画与时间工具](guide-glyph-helpers.md) | 读取完整字簇、扩展中心线、安排入退场和分段节拍 | [SDK 2.10 字形与扫字扩展](08-api-signature-index.md#2022-sdk-210-字形与扫字扩展) |
 
 <a id="migration"></a>
 

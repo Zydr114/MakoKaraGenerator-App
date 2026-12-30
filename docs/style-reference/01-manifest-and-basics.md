@@ -223,7 +223,7 @@ PY
 | 输出 `kind` | 支持的 `target` | 用途 |
 | --- | --- | --- |
 | `VisualTransform` | `tokenFamily`、`baseToken`、`line`、`group`、`textMark`、`cluster` | 仿射与对应目标的 Warp |
-| `StyleModulation` | `tokenFamily`、`baseToken`、`group`、`textMark`，2.2 起支持 `cluster` 和 `line` | 对应目标的透明度、外观、扫字或材质参数。组和行仅支持透明度。底字可声明静态排版，字簇可写透明度或字体 |
+| `StyleModulation` | `tokenFamily`、`baseToken`、`group`、`textMark`，2.2 起支持 `cluster` 和 `line` | 对应目标的透明度、外观、扫字或材质参数。组和行仅支持透明度。底字可声明静态排版，字簇可写透明度、字体、字面、两态填充与描边 |
 | `ImageGraph` | `tokenFamily`、`line`、`group`、`textMark` | 图绑定 |
 | `ImageGraph` | `region` | 材质导出 |
 | `Overlay` | `canvas` | controller 的粒子与晚期图元 |
@@ -260,6 +260,10 @@ PY
 | `2.9.0` | [文字替换、碎散与快门](guide-text-replacement-and-shutter.md) | `visuals.replacement` |
 | `2.10.0` | [留边切片](guide-padded-fragments.md) | 沿用 2.9 的权限 |
 | `2.10.x` 扩展 | [歌词混排与动态换字体](guide-token-typography.md) | `token.typography`、`typography.read`、`cluster.font`。使用包级必需能力，两项写入还须列入对应输出 |
+| `2.10.x` 扩展 | [字体与字形集](guide-glyph-resources.md) | `resources.fontHandle`、`resources.glyphSet` 只需包级必需能力。对应文件角色为 `font` 和 `glyphSet`，图集图片仍为 `image` |
+| `2.10.x` 扩展 | [自定义字面](guide-custom-glyphs.md)与[字簇样式](guide-cluster-style.md) | `cluster.glyph`、`cluster.glyphLayers`、`cluster.style` 按需同时声明在包级与 `StyleModulation/cluster` 输出中。使用装饰层时同一输出须含前两项 |
+| `2.10.x` 扩展 | [扫字与附着](guide-sweep-attachment.md) | `sweep.mask`、`visuals.attachment` 按需同时声明在包级与 `Overlay/canvas` 输出中。仍需对应的图元权限，读取扫字场需要 `sweep.ink` |
+| `2.10.x` 扩展 | [字簇文本、笔画与时钟](guide-glyph-helpers.md) | 纯查询或计算无需额外能力。实际绘制或写入须声明对应权限 |
 
 C# 中可用 `CapabilityNames` 的同值常量，`CapabilityNames.All` 列出全集。名称区分大小写。画布输出在自身的 `requires` 中同时列出所用能力；包级必需或可选能力覆盖各导出的声明。补丁号不扩大权限。
 

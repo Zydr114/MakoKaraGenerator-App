@@ -8,6 +8,7 @@ public sealed class GlyphHelpersGuideTests
     [Theory]
     [InlineData("glyph-helpers", "Bounce")]
     [InlineData("cluster-style", "ClusterPaint")]
+    [InlineData("custom-glyphs", "PaintKana")]
     public async Task 作者指南的完整示例通过纯度检查(string guide, string entry)
     {
         var source = File.ReadAllText(Guide(guide)).ReplaceLineEndings("\n")

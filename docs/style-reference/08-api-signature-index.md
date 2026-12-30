@@ -4329,6 +4329,255 @@ sealed class TextWrite.MaterialLayer
   const string ClusterFont = "cluster.font"
 ```
 
+### 20.22 SDK 2.10 字形与扫字扩展
+
+[手绘字面](guide-custom-glyphs.md) · [字体与字形集](guide-glyph-resources.md) · [两态外观](guide-cluster-style.md) · [扫字与附着](guide-sweep-attachment.md) · [笔画与时钟](guide-glyph-helpers.md)
+
+#### GeometryFollow
+
+```text
+  value Affine = 2
+  value Full = 3
+  value Position = 0
+  value PositionRotation = 1
+```
+
+#### GlyphAnchor
+
+```text
+  value AdvanceCenter = 1
+  value Baseline = 3
+  value InkCenter = 2
+  value Layout = 0
+```
+
+#### GlyphColorMode
+
+```text
+  value Mask = 0
+  value Multiply = 1
+  value Original = 2
+```
+
+#### GlyphStrokeCap
+
+```text
+  value Butt = 0
+  value Round = 1
+  value Square = 2
+```
+
+#### SweepRegion
+
+```text
+  value AheadOfFront = 5
+  value BehindFront = 4
+  value Front = 3
+  value Full = 0
+  value Sung = 1
+  value Unsung = 2
+```
+
+#### FontHandle
+
+```text
+  property ResourceIdentity Identity { get; }
+  property int FaceIndex { get; }
+```
+
+#### ResourceCatalog
+
+```text
+  method FontHandle GetFont(string assetId, int faceIndex = 0)
+  method GlyphSet GetGlyphSet(string id)
+```
+
+#### BeatClock
+
+```text
+  ctor (double bpm, long originUs = 0)
+  method double BeatAt(long timeUs)
+  method double Phase(long timeUs, int beatsPerCycle = 1)
+  property double BeatDurationUs { get; }
+  property double Bpm { get; }
+  property long OriginUs { get; }
+```
+
+#### GlyphFace
+
+```text
+  ctor (GlyphShape body, ImmutableArray<GlyphLayer> layers)
+  property GlyphShape Body { get; }
+  property ImmutableArray<GlyphLayer> Layers { get; }
+```
+
+#### GlyphLayer
+
+```text
+  method static GlyphLayer Above(GlyphShape shape, ColorRgba? tint = null, SweepRegion coverage = SweepRegion.Full, double widthPx = 2)
+  method static GlyphLayer Behind(GlyphShape shape, ColorRgba? tint = null, SweepRegion coverage = SweepRegion.Full, double widthPx = 2)
+  property ColorRgba Tint { get; }
+  property GlyphShape Shape { get; }
+  property SweepRegion Coverage { get; }
+  property bool IsAbove { get; }
+  property double WidthPx { get; }
+```
+
+#### GlyphSet
+
+```text
+  method GlyphSetEntry GetGlyph(string text)
+  method bool TryGetGlyph(string text, out GlyphSetEntry? entry)
+  property ResourceIdentity Identity { get; }
+  property int Count { get; }
+```
+
+#### GlyphSetEntry
+
+```text
+  method GlyphSetLayer GetLayer(string name)
+  method bool TryGetLayer(string name, out GlyphSetLayer layer)
+  property Rect2 Source { get; }
+  property double Baseline { get; }
+  property double OffsetX { get; }
+  property double OffsetY { get; }
+  property double Padding { get; }
+  property double Scale { get; }
+  property double UnitsPerEm { get; }
+  property string Text { get; }
+```
+
+#### GlyphShape
+
+```text
+  method static GlyphShape FromGlyphSet(GlyphSetEntry entry, string layer = "body", GlyphColorMode colorMode = GlyphColorMode.Mask)
+  method static GlyphShape FromMask(ImageHandle image, Rect2? source = null, double unitsPerEm = 1, double? baseline = null, double offsetX = 0, double offsetY = 0, double scale = 1, Rect2? designBounds = null, GlyphColorMode colorMode = GlyphColorMode.Mask)
+  method static GlyphShape FromPath(Path2 outline, double unitsPerEm = 1, double? baseline = null, double offsetX = 0, double offsetY = 0, double scale = 1, PathFillRule fillRule = PathFillRule.NonZero)
+  property ImageHandle? Image { get; }
+  property Rect2 DesignBounds { get; }
+  property Rect2 Source { get; }
+  property GlyphColorMode ColorMode { get; }
+  property Path2? Path { get; }
+  property PathFillRule FillRule { get; }
+  property double Baseline { get; }
+  property double OffsetX { get; }
+  property double OffsetY { get; }
+  property double Scale { get; }
+  property double UnitsPerEm { get; }
+```
+
+#### SectionMap&lt;T&gt;
+
+```text
+  ctor (T? fallback, ImmutableArray<ValueTuple<long, T>> sections)
+  method T? At(long timeUs, long originUs = 0)
+  method T? ForLine(SourceLine line, long originUs = 0)
+```
+
+#### TextGeometryIndex
+
+```text
+  method string? GetClusterText(TextClusterTarget target)
+```
+
+#### TextOutput
+
+```text
+  method void SetClusterFill(TextClusterTarget target, TextState state, MaterialValue material)
+  method void SetClusterStrokes(TextClusterTarget target, TextState state, params StrokeValue[] strokes)
+  method void SetFont(TextClusterTarget target, FontHandle font)
+  method void SetGlyphFace(TextClusterTarget target, GlyphFace face)
+  method void SetGlyphShape(TextClusterTarget target, GlyphShape shape)
+```
+
+#### TextWrite.Glyph
+
+```text
+  property GlyphFace Face { get; }
+  property virtual Type EqualityContract { protected get; }
+```
+
+#### TypographyContext
+
+```text
+  method FontHandle GetFont(string assetId, int faceIndex = 0)
+```
+
+#### TypographyOutput
+
+```text
+  method void SetFont(TokenId tokenId, FontHandle font, float? fontSizePx = null)
+```
+
+#### VisualOutput
+
+```text
+  method void DrawAttachedAtlasSprite(OutputId id, TextTarget target, AtlasSprite sprite, GlyphAnchor anchor = GlyphAnchor.AdvanceCenter, GeometryFollow follow = GeometryFollow.Full, bool inheritOpacity = true, Rect2? clip = null)
+  method void DrawAttachedMesh2D(OutputId id, TextTarget target, Mesh2D mesh, GlyphAnchor anchor = GlyphAnchor.AdvanceCenter, GeometryFollow follow = GeometryFollow.Full, bool inheritOpacity = true, Rect2? clip = null)
+  method void DrawAttachedPath(OutputId id, TextTarget target, Path2 path, ColorRgba color, GlyphAnchor anchor = GlyphAnchor.AdvanceCenter, GeometryFollow follow = GeometryFollow.Full, bool inheritOpacity = true, Rect2? clip = null, PathFillRule fillRule = PathFillRule.NonZero)
+  method void DrawAttachedSprite(OutputId id, TextTarget target, Sprite sprite, GlyphAnchor anchor = GlyphAnchor.AdvanceCenter, GeometryFollow follow = GeometryFollow.Full, bool inheritOpacity = true, Rect2? clip = null)
+  method void DrawAttachedVector(OutputId id, TextTarget target, VectorVisual vector, GlyphAnchor anchor = GlyphAnchor.AdvanceCenter, GeometryFollow follow = GeometryFollow.Full, bool inheritOpacity = true, Rect2? clip = null)
+  method void DrawSweptAtlasSprite(OutputId id, AtlasSprite sprite, SweepField sweep, SweepRegion region, double widthPx = 2, double featherPx = 0)
+  method void DrawSweptMesh2D(OutputId id, Mesh2D mesh, SweepField sweep, SweepRegion region, double widthPx = 2, double featherPx = 0)
+  method void DrawSweptPath(OutputId id, Path2 path, ColorRgba color, SweepField sweep, SweepRegion region, double widthPx = 2, double featherPx = 0, PathFillRule fillRule = PathFillRule.NonZero)
+  method void DrawSweptSprite(OutputId id, Sprite sprite, SweepField sweep, SweepRegion region, double widthPx = 2, double featherPx = 0)
+  method void DrawSweptVector(OutputId id, VectorVisual vector, SweepField sweep, SweepRegion region, double widthPx = 2, double featherPx = 0)
+```
+
+#### CapabilityNames
+
+```text
+  const string ClusterGlyph = "cluster.glyph"
+  const string ClusterGlyphLayers = "cluster.glyphLayers"
+  const string ClusterStyle = "cluster.style"
+  const string FontHandle = "resources.fontHandle"
+  const string GlyphSet = "resources.glyphSet"
+  const string SweepMask = "sweep.mask"
+  const string VisualsAttachment = "visuals.attachment"
+```
+
+#### GlyphStroke
+
+```text
+  method static Path2 Expand(Path2 centerline, double width, GlyphStrokeCap cap = GlyphStrokeCap.Round, StrokeJoin join = StrokeJoin.Round, double miterLimit = 4, double tolerance = 0.05)
+```
+
+#### SingingEnvelope
+
+```text
+  method static double Pulse(PerformanceSample performance, long fullDurationUs = 160000)
+```
+
+#### GlyphSetLayer
+
+```text
+  property ImageHandle Image { get; }
+  property Rect2 Source { get; }
+```
+
+#### LineAnimationWindow
+
+```text
+  method static LineAnimationWindow Fit(TextLineLoad load, SourceLine line, long enterUs, long exitUs, long attackUs = 0, long releaseUs = 0, long settleUs = 0, long minimumEnterUs = 0)
+  property Window Enter { get; }
+  property Window? Attack { get; }
+  property Window? Exit { get; }
+  property Window? Release { get; }
+```
+
+#### SweepField
+
+```text
+  method double ProjectTo(Rect2 bounds)
+  method double RegionCoverage(Point2 point, SweepRegion region, double widthPx = 2, double featherPx = 0)
+```
+
+#### VisualFrame
+
+```text
+  property SweepIndex Sweep { get; }
+```
+
 ## 21. 示例与源码索引
 
 ### 21.1 可直接参考的官方效果包与开发工具链

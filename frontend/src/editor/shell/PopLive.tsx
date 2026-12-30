@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
+import { useI18n } from '../i18n';
 import { logoWide } from '../theme/logo/logo';
 import { Button } from '../ui/Button';
 import { KANA, makeShow, recordTap, TAP_TIMEOUT_MS } from './pop-live';
@@ -8,6 +9,7 @@ type Show = NonNullable<ReturnType<typeof makeShow>>;
 
 /** 四个打点只在本次关于窗口内有效。安可沿用同一套计时，重新录制。 */
 export function usePopLive(enabled: boolean) {
+  const { t } = useI18n();
   const [taps, setTaps] = useState<number[]>([]);
   const [encore, setEncore] = useState(0);
   const [phase, setPhase] = useState<'recording' | 'playing' | 'finished'>('recording');
@@ -67,19 +69,19 @@ export function usePopLive(enabled: boolean) {
         {show && <Timeline show={show} />}
         <div className="live-bill" role="status">
           {!show ? (
-            <><strong>ENCORE! × {encore}</strong>跟着自己的节奏点四下，给「マコカラ」重新打轴。</>
+            <><strong>ENCORE! × {encore}</strong>{t('shell.poplive.encorePrompt')}</>
           ) : phase === 'finished' ? (
             <Results show={show} encore={encore} />
           ) : (
-            <><strong>Timing by YOU.</strong>一直以来都是你在给别人打轴，今天，轮到你登台啦！</>
+            <><strong>Timing by YOU.</strong>{t('shell.poplive.playingPrompt')}</>
           )}
         </div>
       </div>
     ),
     actions: onStage && (
       <>
-        <Button variant="tonal" onPress={() => reset(0)}>谢幕</Button>
-        {!show && <Button variant="filled" autoFocus onPress={tap}>打点 · {taps.length} / 4</Button>}
+        <Button variant="tonal" onPress={() => reset(0)}>{t('shell.poplive.curtainCall')}</Button>
+        {!show && <Button variant="filled" autoFocus onPress={tap}>{t('shell.poplive.tapCount', { count: taps.length })}</Button>}
         {phase === 'finished' && <Button variant="filled" onPress={() => reset(encore + 1)}>ENCORE!</Button>}
       </>
     ),
@@ -102,6 +104,7 @@ const CREDITS = [['Lyrics', 'MakoKara'], ['Timing', 'You'], ['Style', 'Mako POP'
 const TEN_CREDITS = [['Producer', 'You'], ['Timing', 'You'], ['Testing', 'You'], ['Audience', 'You'], ['Still', 'You']];
 
 function Results({ show: { rating }, encore }: { show: Show; encore: number }) {
+  const { t } = useI18n();
   return (
     <>
       <strong className="live-rating" data-gold={rating.gold}>{rating.title}</strong>
@@ -115,8 +118,8 @@ function Results({ show: { rating }, encore }: { show: Show; encore: number }) {
         </dl>
         <i>Thank you for making words sing.</i>
       </div>
-      {encore === 3 && <aside>等一下……你打开这个软件，是不是还有什么正事要做？</aside>}
-      {encore === 10 && <aside>好吧，看来你真的很喜欢打轴。</aside>}
+      {encore === 3 && <aside>{t('shell.poplive.encore3')}</aside>}
+      {encore === 10 && <aside>{t('shell.poplive.encore10')}</aside>}
     </>
   );
 }

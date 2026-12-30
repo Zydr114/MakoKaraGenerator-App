@@ -1,6 +1,7 @@
 import { rememberColor } from '../model/color-palette';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RadioButton, RadioField, RadioGroup, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
+import { LOCALES, LOCALE_LABELS, useI18n, type Locale, type MessageKey, type MessageParams } from '../i18n';
 import { timingKeyLabels } from '../lyrics/timing-keymap';
 import { loadTimingPreferences, type TimingActionId } from '../phonetics/timing-preferences';
 import { marketSourcesStore } from '../market/market-sources';
@@ -22,46 +23,37 @@ import { Tabs } from '../ui/Tabs';
 import { cls } from '../ui/cls';
 import { Note } from '../workspace/panel';
 
-const MODES = [
-  { value: 'auto', label: '跟随系统', icon: 'brightness_auto' },
-  { value: 'light', label: '浅色', icon: 'light_mode' },
-  { value: 'dark', label: '深色', icon: 'dark_mode' },
-] as const;
+const LOCALE_OPTIONS = LOCALES.map((value) => ({ value, label: LOCALE_LABELS[value] }));
 
-const STRENGTHS = [
-  { value: 'soft', label: '柔和' },
-  { value: 'vivid', label: '鲜明' },
-] as const;
-
-function currentShortcuts(pictureEnabled: boolean) {
+function currentShortcuts(pictureEnabled: boolean, t: (key: MessageKey, params?: MessageParams) => string) {
   const prefs = loadTimingPreferences();
   const keys = (...actions: TimingActionId[]) => actions.flatMap(action =>
     timingKeyLabels(action, prefs.keymapOverrides).map(binding => binding.split('+')));
   return [
-    { keys: [['Ctrl', 'Z']], action: '撤销', scope: '工程页作用于工程，样式库作用于当前草稿' },
-    { keys: [['Ctrl', 'Shift', 'Z'], ['Ctrl', 'Y']], action: '重做', scope: '工程页作用于工程，样式库作用于当前草稿' },
-    { keys: [['Ctrl', 'S']], action: '保存', scope: '工程页保存工程，样式库保存模板' },
-    { keys: keys('togglePlay'), action: '播放／暂停', scope: '歌词' },
-    { keys: keys('strikeBeat'), action: '按一下打一拍', scope: prefs.holdToClose
-      ? `歌词打轴 · 长按超过 ${prefs.holdThresholdMs} ms 后松开可收尾` : '歌词打轴 · 已关闭长按收尾' },
-    { keys: keys('closeBeat'), action: '收尾', scope: '歌词打轴' },
-    { keys: keys('undoBeat'), action: '撤回一拍', scope: '歌词打轴' },
-    { keys: keys('clearLineTiming'), action: '清除本行全部时间', scope: '歌词打轴' },
-    { keys: keys('prevBeat', 'nextBeat'), action: '上一拍／下一拍', scope: '歌词打轴' },
-    { keys: keys('prevLine', 'nextLine'), action: '上一行／下一行', scope: '歌词打轴、编辑' },
-    { keys: keys('openRubyPopover'), action: '编辑注音', scope: '歌词打轴、编辑' },
-    { keys: keys('speedDown', 'speedUp'), action: '减速／加速', scope: '歌词打轴、编辑 · 按住 Shift 每次调 5%' },
-    { keys: keys('seekBack', 'seekForward'), action: '快退 2 秒／快进 3 秒', scope: '歌词打轴、编辑' },
-    { keys: keys('prevToken', 'nextToken'), action: '上一个／下一个文本单元', scope: '歌词编辑' },
-    { keys: keys('closeBeat'), action: '切换停顿标记', scope: '歌词编辑' },
-    { keys: [['Alt', '←'], ['Alt', '→']], action: '所选文本单元按帧微调', scope: '歌词编辑' },
-    { keys: [['Backspace'], ['Delete']], action: '清除选中时间', scope: '歌词编辑' },
-    { keys: [['空格']], action: '播放／暂停', scope: pictureEnabled ? '画面、编排、外观' : '编排、外观' },
-    { keys: [['←'], ['→'], ['↑'], ['↓']], action: '选择文本单元或行', scope: pictureEnabled ? '画面、外观' : '外观' },
-    { keys: [['Delete']], action: '删除所选对象', scope: '编排' },
-    ...(pictureEnabled ? [{ keys: [['Delete']], action: '删除已聚焦的结构树或画布节点', scope: '画面' }] : []),
-    { keys: [['方向键'], ['Shift', '方向键']], action: '画布聚焦时，所选容器移动 1 px，加 Shift 移动 10 px', scope: '编排' },
-    { keys: [['Esc']], action: '撤回输入、取消拖动、关闭弹层', scope: '全局' },
+    { keys: [['Ctrl', 'Z']], action: t('shell.shortcuts.undo'), scope: t('shell.shortcuts.scopeProjectOrDraft') },
+    { keys: [['Ctrl', 'Shift', 'Z'], ['Ctrl', 'Y']], action: t('shell.shortcuts.redo'), scope: t('shell.shortcuts.scopeProjectOrDraft') },
+    { keys: [['Ctrl', 'S']], action: t('shell.shortcuts.save'), scope: t('shell.shortcuts.scopeSave') },
+    { keys: keys('togglePlay'), action: t('shell.shortcuts.playPause'), scope: t('shell.shortcuts.scopeLyrics') },
+    { keys: keys('strikeBeat'), action: t('shell.shortcuts.strikeBeat'), scope: prefs.holdToClose
+      ? t('shell.shortcuts.scopeHoldOn', { ms: prefs.holdThresholdMs }) : t('shell.shortcuts.scopeHoldOff') },
+    { keys: keys('closeBeat'), action: t('shell.shortcuts.closeBeat'), scope: t('shell.shortcuts.scopeTiming') },
+    { keys: keys('undoBeat'), action: t('shell.shortcuts.undoBeat'), scope: t('shell.shortcuts.scopeTiming') },
+    { keys: keys('clearLineTiming'), action: t('shell.shortcuts.clearLineTiming'), scope: t('shell.shortcuts.scopeTiming') },
+    { keys: keys('prevBeat', 'nextBeat'), action: t('shell.shortcuts.prevNextBeat'), scope: t('shell.shortcuts.scopeTiming') },
+    { keys: keys('prevLine', 'nextLine'), action: t('shell.shortcuts.prevNextLine'), scope: t('shell.shortcuts.scopeTimingEdit') },
+    { keys: keys('openRubyPopover'), action: t('shell.shortcuts.editRuby'), scope: t('shell.shortcuts.scopeTimingEdit') },
+    { keys: keys('speedDown', 'speedUp'), action: t('shell.shortcuts.speed'), scope: t('shell.shortcuts.scopeSpeed') },
+    { keys: keys('seekBack', 'seekForward'), action: t('shell.shortcuts.seek'), scope: t('shell.shortcuts.scopeTimingEdit') },
+    { keys: keys('prevToken', 'nextToken'), action: t('shell.shortcuts.prevNextToken'), scope: t('shell.shortcuts.scopeLyricsEdit') },
+    { keys: keys('closeBeat'), action: t('shell.shortcuts.togglePause'), scope: t('shell.shortcuts.scopeLyricsEdit') },
+    { keys: [['Alt', '←'], ['Alt', '→']], action: t('shell.shortcuts.nudgeToken'), scope: t('shell.shortcuts.scopeLyricsEdit') },
+    { keys: [['Backspace'], ['Delete']], action: t('shell.shortcuts.clearSelectedTime'), scope: t('shell.shortcuts.scopeLyricsEdit') },
+    { keys: [[t('shell.shortcuts.keySpace')]], action: t('shell.shortcuts.playPause'), scope: pictureEnabled ? t('shell.shortcuts.scopePlayWithPicture') : t('shell.shortcuts.scopePlayWithoutPicture') },
+    { keys: [['←'], ['→'], ['↑'], ['↓']], action: t('shell.shortcuts.selectTokenOrLine'), scope: pictureEnabled ? t('shell.shortcuts.scopeSelectWithPicture') : t('shell.shortcuts.scopeSelectWithoutPicture') },
+    { keys: [['Delete']], action: t('shell.shortcuts.deleteObject'), scope: t('shell.shortcuts.scopeOrchestration') },
+    ...(pictureEnabled ? [{ keys: [['Delete']], action: t('shell.shortcuts.deletePictureNode'), scope: t('shell.shortcuts.scopePicture') }] : []),
+    { keys: [[t('shell.shortcuts.keyArrows')], ['Shift', t('shell.shortcuts.keyArrows')]], action: t('shell.shortcuts.moveContainer'), scope: t('shell.shortcuts.scopeOrchestration') },
+    { keys: [['Esc']], action: t('shell.shortcuts.escapeAction'), scope: t('shell.shortcuts.scopeGlobal') },
   ];
 }
 
@@ -79,6 +71,7 @@ export function AppSettings(props: {
   onClose: () => void;
   onAbout: () => void;
 }) {
+  const { t } = useI18n();
   const { open, initialTab } = props;
   const [tab, setTab] = useState<AppSettingsTab>(initialTab ?? 'appearance');
   useEffect(() => {
@@ -88,23 +81,23 @@ export function AppSettings(props: {
     <Sheet
       open={open}
       onClose={props.onClose}
-      title="设置"
+      title={t('shell.settings.title')}
       className="app-settings"
       toolbar={
         <div className="stabs">
           <Tabs
-            label="设置分类"
+            label={t('shell.settings.categoryAria')}
             variant="pill"
             value={tab}
             onChange={setTab}
             options={[
-              { value: 'appearance', label: '外观', icon: 'palette' },
-              { value: 'market', label: '市场', icon: 'deployed_code' },
-              { value: 'shortcuts', label: '快捷键', icon: 'keyboard' },
+              { value: 'appearance', label: t('shell.settings.tab.appearance'), icon: 'palette' },
+              { value: 'market', label: t('shell.settings.tab.market'), icon: 'deployed_code' },
+              { value: 'shortcuts', label: t('shell.settings.tab.shortcuts'), icon: 'keyboard' },
             ]}
           />
           <Button variant="ghost" icon="info" onPress={props.onAbout}>
-            关于
+            {t('shell.settings.about')}
           </Button>
         </div>
       }
@@ -112,9 +105,9 @@ export function AppSettings(props: {
       {tab === 'appearance' ? <>
         <AppearanceSettings />
         <section className="sset">
-          <h4>实验性功能</h4>
-          <Switch label="启用实验性画面页面" checked={props.pictureEnabled} onChange={props.onPictureChange}
-            description="在同一页调整编排和外观。关闭时，正在使用的画面页会切换到外观页。" />
+          <h4>{t('shell.settings.experimental')}</h4>
+          <Switch label={t('shell.settings.enablePicture')} checked={props.pictureEnabled} onChange={props.onPictureChange}
+            description={t('shell.settings.enablePictureDesc')} />
         </section>
       </> : tab === 'market' ? <MarketSettings /> : <Shortcuts pictureEnabled={props.pictureEnabled} />}
     </Sheet>
@@ -122,6 +115,7 @@ export function AppSettings(props: {
 }
 
 function MarketSettings() {
+  const { t } = useI18n();
   const store = marketSourcesStore();
   const sources = useObservable(store.state$);
   const [name, setName] = useState('');
@@ -131,18 +125,18 @@ function MarketSettings() {
   return (
     <>
       <section className="sset">
-        <h4>市场源</h4>
+        <h4>{t('shell.settings.marketSources')}</h4>
         <ul className="market-source-settings">
           {sources.map((source) => (
             <li key={source.id}>
               <div className="market-source-info">
                 <div>
                   <b>{source.name}</b>
-                  {source.official && <Tag tone="accent">官方</Tag>}
+                  {source.official && <Tag tone="accent">{t('shell.settings.official')}</Tag>}
                 </div>
                 <span className="faint">{source.catalogUrl}</span>
               </div>
-              {!source.official && <IconButton icon="delete" size="sm" label={`删除市场源 ${source.name}`} onPress={() => store.remove(source.id)} />}
+              {!source.official && <IconButton icon="delete" size="sm" label={t('shell.settings.deleteMarketSource', { name: source.name })} onPress={() => store.remove(source.id)} />}
             </li>
           ))}
         </ul>
@@ -157,10 +151,10 @@ function MarketSettings() {
             setError(errorText(error));
           }
         }}>
-          <TextField label="名称（可选）" size="sm" value={name} onChange={setName} />
-          <TextField label="市场地址" size="sm" value={url} placeholder="https://…" onChange={(value) => { setUrl(value); setError(undefined); }} />
+          <TextField label={t('shell.settings.nameOptional')} size="sm" value={name} onChange={setName} />
+          <TextField label={t('shell.settings.marketUrl')} size="sm" value={url} placeholder="https://…" onChange={(value) => { setUrl(value); setError(undefined); }} />
           {error && <Note error>{error}</Note>}
-          <Button type="submit" size="sm" variant="tonal" icon="add" isDisabled={!url.trim()}>添加</Button>
+          <Button type="submit" size="sm" variant="tonal" icon="add" isDisabled={!url.trim()}>{t('shell.settings.add')}</Button>
         </form>
       </section>
       {bridge && <MarketProtocolSettings bridge={bridge} />}
@@ -172,6 +166,7 @@ type MarketBridge = NonNullable<Window['makoDesktopMarket']>;
 type ProtocolStatus = Awaited<ReturnType<MarketBridge['getProtocolStatus']>>;
 
 function MarketProtocolSettings({ bridge }: { bridge: MarketBridge }) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<ProtocolStatus>();
   const [operation, setOperation] = useState<'detect' | 'register' | null>(null);
   const [error, setError] = useState<string>();
@@ -181,37 +176,39 @@ function MarketProtocolSettings({ bridge }: { bridge: MarketBridge }) {
     try {
       const next = await (operation === 'register' ? bridge.registerProtocol() : bridge.getProtocolStatus());
       setStatus(next);
-      if (operation === 'register') toast(next.registered ? '已注册 makokara:// 协议' : next.detail);
+      if (operation === 'register') toast(next.registered ? t('shell.settings.protocolRegisteredToast') : next.detail);
     } catch (error) {
-      const message = operation === 'register' ? `注册协议失败：${errorText(error)}` : `检测协议失败：${errorText(error)}`;
+      const message = operation === 'register'
+        ? t('shell.settings.protocolRegisterFailed', { error: errorText(error) })
+        : t('shell.settings.protocolDetectFailed', { error: errorText(error) });
       setError(message);
       if (operation === 'register') toast(message);
     } finally {
       setOperation(null);
     }
-  }, [bridge]);
+  }, [bridge, t]);
 
   useEffect(() => { void updateStatus('detect'); }, [updateStatus]);
 
   return (
     <section className="sset">
-      <h4>浏览器唤起协议（makokara://）</h4>
+      <h4>{t('shell.settings.protocolTitle')}</h4>
       {status ? (
         <div className="market-protocol-status">
-          <Tag tone={status.registered ? 'ok' : 'warn'}>{status.registered ? '已注册' : '未注册'}</Tag>
+          <Tag tone={status.registered ? 'ok' : 'warn'}>{status.registered ? t('shell.settings.protocolRegistered') : t('shell.settings.protocolUnregistered')}</Tag>
           <Note>{status.detail}</Note>
-          {status.targetPath && <Note>目标路径 <code>{status.targetPath}</code></Note>}
+          {status.targetPath && <Note>{t('shell.settings.protocolTargetPath')} <code>{status.targetPath}</code></Note>}
         </div>
-      ) : operation === 'detect' && <ProgressBar label="正在检测协议" showLabel />}
+      ) : operation === 'detect' && <ProgressBar label={t('shell.settings.protocolDetecting')} showLabel />}
       {error && <Note error>{error}</Note>}
       <div className="market-protocol-actions">
         <Button variant="tonal" size="sm" icon="link" isDisabled={!status?.canRegister || operation === 'detect'} isPending={operation === 'register'}
           onPress={() => void updateStatus('register')}>
-          {status?.registered ? '重新注册' : '注册协议'}
+          {status?.registered ? t('shell.settings.protocolReregister') : t('shell.settings.protocolRegister')}
         </Button>
         <Button variant="ghost" size="sm" icon="refresh" isDisabled={operation === 'register'} isPending={operation === 'detect'}
           onPress={() => void updateStatus('detect')}>
-          重新检测
+          {t('shell.settings.protocolRedetect')}
         </Button>
       </div>
     </section>
@@ -219,6 +216,7 @@ function MarketProtocolSettings({ bridge }: { bridge: MarketBridge }) {
 }
 
 function AppearanceSettings() {
+  const { t, locale, setLocale } = useI18n();
   const theme = themeStore();
   const state = useObservable(theme.state$);
   const { skin, seed, seeds, dark, vivid } = state;
@@ -232,13 +230,28 @@ function AppearanceSettings() {
   const preset = palette.presets.some(([hex]) => hex === seed);
   const dots = useMemo(() => schemeSwatches({ skin, seed, dark, vivid }), [skin, seed, dark, vivid]);
 
+  const modes = [
+    { value: 'auto', label: t('shell.settings.mode.auto'), icon: 'brightness_auto' },
+    { value: 'light', label: t('shell.settings.mode.light'), icon: 'light_mode' },
+    { value: 'dark', label: t('shell.settings.mode.dark'), icon: 'dark_mode' },
+  ] as const;
+
+  const strengths = [
+    { value: 'soft', label: t('shell.settings.strength.soft') },
+    { value: 'vivid', label: t('shell.settings.strength.vivid') },
+  ] as const;
+
   return (
     <>
       <section className="sset">
-        <h4>界面风格</h4>
+        <h4>{t('shell.settings.language')}</h4>
+        <Segmented label={t('shell.settings.language')} value={locale} options={LOCALE_OPTIONS} onChange={(next: Locale) => setLocale(next)} />
+      </section>
+      <section className="sset">
+        <h4>{t('shell.settings.skin')}</h4>
         <RadioGroup
           className="skin-picker"
-          aria-label="界面风格"
+          aria-label={t('shell.settings.skin')}
           value={skin}
           onChange={(value) => { if (isSkinId(value)) theme.set({ skin: value }); }}
         >
@@ -257,14 +270,14 @@ function AppearanceSettings() {
         </RadioGroup>
       </section>
       <section className="sset">
-        <h4>主题模式</h4>
-        <Segmented label="主题模式" value={state.mode} options={MODES} onChange={(mode: ThemeMode) => theme.set({ mode })} />
+        <h4>{t('shell.settings.themeMode')}</h4>
+        <Segmented label={t('shell.settings.themeMode')} value={state.mode} options={modes} onChange={(mode: ThemeMode) => theme.set({ mode })} />
       </section>
       <section className="sset">
-        <h4>主题色</h4>
-        <p>每种风格单独保存主题色。点选首个色块可恢复{palette.presets[0]?.[1]}。</p>
+        <h4>{t('shell.settings.themeColor')}</h4>
+        <p>{t('shell.settings.themeColorDesc', { name: palette.presets[0]?.[1] ?? '' })}</p>
         <ToggleButtonGroup
-          aria-label="主题色"
+          aria-label={t('shell.settings.themeColor')}
           selectionMode="single"
           selectedKeys={preset ? [seed] : []}
           onSelectionChange={(keys) => {
@@ -274,14 +287,14 @@ function AppearanceSettings() {
           className="swatches"
         >
           {palette.presets.map(([hex, name]) => (
-            <ToggleButton key={hex} id={hex} aria-label={hex === palette.defaultSeed ? `${name}（默认）` : name} className={cls('sw', logoSeed && hex === palette.defaultSeed && 'logo')}>
+            <ToggleButton key={hex} id={hex} aria-label={hex === palette.defaultSeed ? t('shell.settings.defaultColorAria', { name }) : name} className={cls('sw', logoSeed && hex === palette.defaultSeed && 'logo')}>
               {logoSeed && hex === palette.defaultSeed && <img src={logoIcon} alt="" />}
               <span className="swatch-dot" style={dots.get(hex)} />
               {hex === seed && <Icon name="check" className="sw-tick" />}
             </ToggleButton>
           ))}
           <ColorPickerPopover
-            label="自定义主题色"
+            label={t('shell.settings.customThemeColor')}
             value={seed}
             outputFormat="hex"
             className={cls('sw', 'custom', !preset && 'on')}
@@ -296,29 +309,29 @@ function AppearanceSettings() {
         </ToggleButtonGroup>
         <CommitField
           key={skin}
-          label="当前"
+          label={t('shell.settings.current')}
           labelPlacement="side"
           size="sm"
           className="seedline"
           previewText={previewSeed}
           value={seed}
-          validate={(text) => (normalizeSeed(text) ? undefined : '格式是 #RRGGBB')}
+          validate={(text) => (normalizeSeed(text) ? undefined : t('shell.settings.hexFormatError'))}
           onCommit={(text) => theme.set({ seed: text })}
         />
       </section>
       <section className="sset">
-        <h4>色彩强度</h4>
-        <Segmented label="色彩强度" value={vivid ? 'vivid' : 'soft'} options={STRENGTHS} onChange={(value) => theme.set({ vivid: value === 'vivid' })} />
+        <h4>{t('shell.settings.colorStrength')}</h4>
+        <Segmented label={t('shell.settings.colorStrength')} value={vivid ? 'vivid' : 'soft'} options={strengths} onChange={(value) => theme.set({ vivid: value === 'vivid' })} />
       </section>
       <section className="sset">
-        <h4>颜色用在哪里</h4>
+        <h4>{t('shell.settings.colorUsage')}</h4>
         <div className="roles">
-          <Role role="primary" name="主色" use="主要操作、选中、焦点" />
-          <Role role="secondary-container" name="辅助色" use="选中的行、当前页、开关按钮" />
-          <Role role="tertiary" name="第三色" use="播放、播放头、逐字填充" />
-          <Role role="stage" name="幕后底色" use="预览和时间轴所在的区域" />
+          <Role role="primary" name={t('shell.settings.role.primary')} use={t('shell.settings.role.primaryUse')} />
+          <Role role="secondary-container" name={t('shell.settings.role.secondary')} use={t('shell.settings.role.secondaryUse')} />
+          <Role role="tertiary" name={t('shell.settings.role.tertiary')} use={t('shell.settings.role.tertiaryUse')} />
+          <Role role="stage" name={t('shell.settings.role.stage')} use={t('shell.settings.role.stageUse')} />
         </div>
-        <p>渲染画面的颜色由样式模板决定，不随界面主题变化。</p>
+        <p>{t('shell.settings.colorUsageNote')}</p>
       </section>
     </>
   );
@@ -335,10 +348,11 @@ function Role(props: { role: ColorRole; name: string; use: string }) {
 }
 
 function Shortcuts({ pictureEnabled }: { pictureEnabled: boolean }) {
-  const shortcuts = currentShortcuts(pictureEnabled);
+  const { t } = useI18n();
+  const shortcuts = currentShortcuts(pictureEnabled, t);
   return (
     <section className="sset">
-      <p>在歌词页的“打轴设置”中可自定义打拍、收尾、撤回和播放键。输入文字时，按键用于输入。</p>
+      <p>{t('shell.settings.shortcutsNote')}</p>
       <table className="shortcuts">
         <tbody>
           {shortcuts.map((s) => (

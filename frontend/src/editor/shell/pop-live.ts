@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 export const KANA = ['マ', 'コ', 'カ', 'ラ'] as const;
 export const TAP_TIMEOUT_MS = 3000;
 
@@ -11,14 +13,14 @@ function rate(a: number, b: number, c: number) {
   const min = Math.min(a, b, c);
   const max = Math.max(a, b, c);
   if (min >= 470 && max <= 530) {
-    return { title: 'HUMAN METRONOME', text: '人类节拍器认证通过。误差单位：毫秒。', gold: true };
+    return { title: 'HUMAN METRONOME', text: t('shell.poplive.rate.metronome'), gold: true };
   }
-  if (max <= 220) return { title: 'OVERDRIVE!', text: '歌手申请增加换气时间。' };
-  if (min >= 1000) return { title: 'BALLAD!', text: '歌手已经换了三次气，第二个字还没到。' };
-  if (max - min <= 60) return { title: 'PERFECT!', text: '节拍器是不是藏在你手里？' };
-  if (a > b && b > c && a >= 1.6 * c) return { title: 'ACCELERANDO!', text: '看来是赶上截稿日期了。' };
-  if (max >= 2 * min) return { title: 'JAZZ!', text: '自由的灵魂不受 BPM 约束。' };
-  return { title: 'NICE TIMING!', text: '这一次，制作人员名单里有你。' };
+  if (max <= 220) return { title: 'OVERDRIVE!', text: t('shell.poplive.rate.overdrive') };
+  if (min >= 1000) return { title: 'BALLAD!', text: t('shell.poplive.rate.ballad') };
+  if (max - min <= 60) return { title: 'PERFECT!', text: t('shell.poplive.rate.perfect') };
+  if (a > b && b > c && a >= 1.6 * c) return { title: 'ACCELERANDO!', text: t('shell.poplive.rate.accelerando') };
+  if (max >= 2 * min) return { title: 'JAZZ!', text: t('shell.poplive.rate.jazz') };
+  return { title: 'NICE TIMING!', text: t('shell.poplive.rate.nice') };
 }
 
 /** 留出揭幕和收尾的时间，字与字之间严格沿用点击间隔。 */

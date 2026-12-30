@@ -7,6 +7,7 @@ import { client, renderDevice, useConnection } from './connection';
 import { ExportStore } from './export/export-store';
 import { EstimateReviewButton } from './export/EstimateReviewButton';
 import { Home } from './home/Home';
+import { t, useI18n } from './i18n';
 import type { LyricsDraftGuard } from './lyrics/FullTextQuickEdit';
 import type { LibrarySection, LibrarySectionRequest } from './library/LibraryPage';
 import { AuthorDraftStore } from './library/author-draft-store';
@@ -52,6 +53,7 @@ const LazyDeepLinkInstallDialog = retryableLazy(() => import('./market/DeepLinkI
  * 样式库是应用级资源（W3 设计 §2.1）：没有工程也能进，关闭工程或连接重置时留在原页。
  */
 export function App() {
+  const { t: tr } = useI18n();
   const snapshot = useConnection();
   const [session, setSession] = useState<EditorSession | null>(null);
   const [page, setPage] = useState<Page>('home');
@@ -128,7 +130,7 @@ export function App() {
     startupDeepLink.current ??= bridge.consumePendingDeepLink();
     startupDeepLink.current.then(
       (request) => { if (active && request) enqueue(request); },
-      (error: unknown) => { if (active) toast(`读取市场安装链接失败：${errorText(error)}`); },
+      (error: unknown) => { if (active) toast(t('shell.app.deepLinkFailed', { error: errorText(error) })); },
     );
     return () => {
       active = false;
@@ -174,7 +176,7 @@ export function App() {
         setMarketReturn((r) => (r?.projectSessionId ? { page: 'home', projectSessionId: null } : r));
         setLibraryReturn(null);
         setReturnTrial(null);
-        setHomeMessage(`连接已重置（${reason}），请重新打开工程。`);
+        setHomeMessage(t('shell.app.connectionReset', { reason }));
         components.reset();
         drafts.reset(reason);
       }),
@@ -324,7 +326,7 @@ export function App() {
       await flushDesktopPreviewOperations();
     } catch (error) {
       resumePreview?.();
-      session.notify({ level: 'error', message: `关闭失败：${errorText(error)}` });
+      session.notify({ level: 'error', message: t('shell.app.closeFailed', { error: errorText(error) }) });
     }
   };
 
@@ -343,7 +345,7 @@ export function App() {
       if (!next || recent?.revision !== target.revision || review.status !== 'ready' ||
           review.revision !== target.revision || review.spots.length ||
           !session.linesOf(next.branchId).find(line => line.id === next.lineId)?.tokens.some(t => t.id === next.tokenId)) {
-        toast('歌词已变化，请按最新检查结果核对。');
+        toast(tr('shell.app.lyricsChanged'));
         return;
       }
       audio?.pause();
@@ -355,7 +357,7 @@ export function App() {
     }
     const spot = review.spots.find(s => sameTimingSpot(s, target));
     if (!spot) {
-      toast('歌词问题已变化，请按最新检查结果选择。');
+      toast(tr('shell.app.lyricsIssuesChanged'));
       return;
     }
     audio?.pause();
@@ -393,7 +395,7 @@ export function App() {
       <main className="app-main">
         <SharedPreviewProvider key={session?.projectSessionId ?? 'no-project'} active={page === 'picture' || page === 'appearance' || page === 'orchestration'}>
         {page === 'lyrics' && session ? (
-          <LazyPageBoundary resetKey="lyrics" label="歌词工作区" onRetry={LazyWorkspace.reload}>
+          <LazyPageBoundary resetKey="lyrics" label={tr('shell.app.page.lyricsWorkspace')} onRetry={LazyWorkspace.reload}>
             <LazyWorkspace.Component
               lyricsGuard={lyricsGuard}
               session={session}
@@ -419,7 +421,7 @@ export function App() {
             />
           </LazyPageBoundary>
         ) : page === 'orchestration' && session && orchestration && appearance ? (
-          <LazyPageBoundary resetKey="orchestration" label="编排页" onRetry={LazyOrchestrationPage.reload}>
+          <LazyPageBoundary resetKey="orchestration" label={tr('shell.app.page.orchestration')} onRetry={LazyOrchestrationPage.reload}>
             <LazyOrchestrationPage.Component
               session={session}
               store={orchestration}
@@ -436,7 +438,7 @@ export function App() {
             />
           </LazyPageBoundary>
         ) : (page === 'picture' || page === 'appearance') && session && appearance && orchestration && pictureSelection ? (
-          <LazyPageBoundary resetKey={page} label={page === 'picture' ? '画面页' : '外观页'} onRetry={StylePage.reload}>
+          <LazyPageBoundary resetKey={page} label={page === 'picture' ? tr('shell.app.page.picture') : tr('shell.app.page.appearance')} onRetry={StylePage.reload}>
             <StylePage.Component
               selection={pictureSelection}
               onOpenOrchestration={() => void goto('orchestration')}
@@ -458,11 +460,11 @@ export function App() {
             />
           </LazyPageBoundary>
         ) : page === 'export' && session && exporter ? (
-          <LazyPageBoundary resetKey="export" label="导出页" onRetry={LazyExportPage.reload}>
+          <LazyPageBoundary resetKey="export" label={tr('shell.app.page.export')} onRetry={LazyExportPage.reload}>
             <LazyExportPage.Component session={session} store={exporter} onFix={fix} />
           </LazyPageBoundary>
         ) : page === 'library' ? (
-          <LazyPageBoundary resetKey="library" label="样式库" onRetry={LazyLibraryPage.reload}>
+          <LazyPageBoundary resetKey="library" label={tr('shell.app.page.library')} onRetry={LazyLibraryPage.reload}>
             <LazyLibraryPage.Component
               store={library}
               components={components}
@@ -474,13 +476,21 @@ export function App() {
               onOpenMarket={() => void goto('market')}
               returnBar={
                 libraryReturn && session?.projectSessionId === libraryReturn.projectSessionId
-                  ? { templateId: libraryReturn.templateId, text: `来自 ${libraryReturn.page === 'picture' ? '画面' : '外观'} · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
+                  ? {
+                      templateId: libraryReturn.templateId,
+                      text: tr('shell.app.returnFrom', {
+                        page: libraryReturn.page === 'picture' ? tr('shell.bar.page.picture') : tr('shell.bar.page.appearance'),
+                        target: libraryReturn.targetText,
+                      }),
+                      onReturn: returnToAppearance,
+                      onDismiss: () => setLibraryReturn(null),
+                    }
                   : undefined
               }
             />
           </LazyPageBoundary>
         ) : page === 'market' ? (
-          <LazyPageBoundary resetKey="market" label="效果市场" onRetry={LazyMarketPage.reload}>
+          <LazyPageBoundary resetKey="market" label={tr('shell.app.page.market')} onRetry={LazyMarketPage.reload}>
             <LazyMarketPage.Component
               market={market}
               components={components}
@@ -499,12 +509,12 @@ export function App() {
         </SharedPreviewProvider>
       </main>
       {session && settingsOpen && (
-        <LazyDialogBoundary label="工程设置" onClose={() => setSettingsOpen(false)} onRetry={LazyProjectSettingsDialog.reload}>
+        <LazyDialogBoundary label={tr('shell.app.dialog.projectSettings')} onClose={() => setSettingsOpen(false)} onRetry={LazyProjectSettingsDialog.reload}>
           <LazyProjectSettingsDialog.Component key={session.projectSessionId} session={session} open={settingsOpen} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />
         </LazyDialogBoundary>
       )}
       {appSettingsOpen && (
-        <LazyDialogBoundary label="应用设置" onClose={() => setAppSettingsOpen(false)} onRetry={LazyAppSettings.reload}>
+        <LazyDialogBoundary label={tr('shell.app.dialog.appSettings')} onClose={() => setAppSettingsOpen(false)} onRetry={LazyAppSettings.reload}>
           <LazyAppSettings.Component open={appSettingsOpen} initialTab={appSettingsTab}
             pictureEnabled={picture.enabled} onPictureChange={enabled => {
               picture.change(enabled);
@@ -515,12 +525,12 @@ export function App() {
       )}
       </ProjectColorSources>
       {aboutOpen && (
-        <LazyDialogBoundary label="关于" onClose={() => setAboutOpen(false)} onRetry={LazyAboutDialog.reload}>
+        <LazyDialogBoundary label={tr('shell.app.dialog.about')} onClose={() => setAboutOpen(false)} onRetry={LazyAboutDialog.reload}>
           <LazyAboutDialog.Component open={aboutOpen} onClose={() => setAboutOpen(false)} />
         </LazyDialogBoundary>
       )}
       {pendingDeepLink && (
-        <LazyDialogBoundary label="安装市场效果包" onClose={() => setDeepLinks((current) => current.slice(1))} onRetry={LazyDeepLinkInstallDialog.reload}>
+        <LazyDialogBoundary label={tr('shell.app.dialog.installMarketPackage')} onClose={() => setDeepLinks((current) => current.slice(1))} onRetry={LazyDeepLinkInstallDialog.reload}>
           <LazyDeepLinkInstallDialog.Component key={pendingDeepLink.seq} request={pendingDeepLink.request}
             components={components} componentsAvailable={componentsAvailable} marketInstalling={marketInstalling}
             onClose={() => setDeepLinks((current) => current.slice(1))}
@@ -579,7 +589,7 @@ const createExport = (s: EditorSession) => new ExportStore(client, s, renderDevi
 async function save(session: EditorSession, saveAs = false): Promise<boolean> {
   const desktopFiles = window.makoDesktopFiles;
   if (!desktopFiles) {
-    session.notify({ level: 'error', message: '请在桌面应用中保存工程。' });
+    session.notify({ level: 'error', message: t('shell.app.saveDesktopOnly') });
     return false;
   }
   const summary = session.state.summary;
@@ -590,7 +600,7 @@ async function save(session: EditorSession, saveAs = false): Promise<boolean> {
         clientId: currentClientId(client),
         defaultName: summary.name,
         ...(summary.displayPath ? { currentPath: summary.displayPath } : {}),
-        title: saveAs ? '工程另存为' : '保存工程',
+        title: saveAs ? t('shell.app.saveAsTitle') : t('shell.app.saveTitle'),
       });
       if (!grant) return false;
       targetHandleId = grant.handleId;
@@ -599,7 +609,7 @@ async function save(session: EditorSession, saveAs = false): Promise<boolean> {
     await session.refresh();
     return true;
   } catch (error) {
-    session.notify({ level: 'error', message: `保存失败：${errorText(error)}` });
+    session.notify({ level: 'error', message: t('shell.app.saveFailed', { error: errorText(error) }) });
     return false;
   }
 }

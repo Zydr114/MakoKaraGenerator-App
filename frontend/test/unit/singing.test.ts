@@ -60,6 +60,30 @@ it.each(['目的 の場所','他人、誰か','我慢 できない','我々 の�
   expect(analyzeLineLanguage(text).summary.kind).toBe('ja');
 });
 
+it('日语旧字体结合同行、相邻行与来源语言判断，保留原文并保护明确中文与手动设置', () => {
+  for (const result of [
+    analyzeLineLanguage('午前二時 水銀燈'),
+    analyzeLineLanguage('水銀燈', { neighborTexts: ['朝が來る'] }),
+    analyzeLineLanguage('水銀燈', { branchLanguage: 'ja-JP' }),
+    analyzeLineLanguage('體と魂'),
+    analyzeLineLanguage('學校の聲'),
+  ]) {
+    expect(result.summary.kind, result.text).toBe('ja');
+    expect(result.maskedText).toBe(result.text);
+    expect(result.hasEligibleJapanese).toBe(true);
+  }
+  for (const result of [
+    analyzeLineLanguage('水銀燈'),
+    analyzeLineLanguage('水銀燈', { neighborTexts: ['我們的愛'] }),
+    analyzeLineLanguage('午後二時 水銀燈', { branchLanguage: 'zh-Hant' }),
+    analyzeLineLanguage('體と魂', { overrides: { line: 'zh' } }),
+    analyzeLineLanguage('我們的聲音', { branchLanguage: 'ja' }),
+  ]) {
+    expect(result.hasEligibleJapanese, result.text).toBe(false);
+  }
+  expect(analyzeLineLanguage('我愛你、燈を消す').maskedText).toBe('   、燈を消す');
+});
+
 it.each(['了解！','運命的！','的了我他会没着云泪愿','世界'])('无语境中日共用汉字标为待确认不静默注日语，有日语语境时完整保留 %s', text => {
   const noContext = analyzeLineLanguage(text);
   expect(noContext.summary.kind).toBe('ambiguous');

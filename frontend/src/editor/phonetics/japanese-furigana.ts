@@ -14,6 +14,7 @@ import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
 import { katakanaToHiragana, splitJapaneseMora, type MoraSplitOptions } from './mora-splitter';
 import { normalizeUserEntries, type UserDictionaryEntry } from './user-dictionary';
+import { japaneseLookupText } from './japanese-variants';
 import type {
   DictCapabilities,
   FuriganaWorkerMorpheme,
@@ -249,6 +250,8 @@ export interface RawPartitionedTokenizationPart {
 /** 独立于分拍规则的原始分词缓存；切换预设或合拍细则时可直接同步重算注音拍。 */
 export interface RawLineFuriganaTokenization {
   parts: RawPartitionedTokenizationPart[];
+  /** 仅在分词查词副本与正文不同时保留原文，用于将分词和读音边界映射回原字。 */
+  originalText?: string;
   readings: Readings;
   lookupStatic?: StaticKanjiReadingLookup;
   capabilities?: DictCapabilities;
@@ -350,6 +353,20 @@ export function resolveLineFuriganaFromRaw(
           }
         }
       }
+    }
+  }
+  if (raw.originalText !== undefined) {
+    // 必须在整词消歧和单字对齐之后还原，确保两步都能利用新字体的词典索引。
+    let cursor = 0;
+    for (const span of spans) {
+      span.surface = raw.originalText.slice(cursor, cursor + span.surface.length);
+      cursor += span.surface.length;
+    }
+    cursor = 0;
+    for (const [i, m] of resolvedMorphemes.entries()) {
+      m.surface_form = raw.originalText.slice(cursor, cursor + m.surface_form.length);
+      morphemeSurfaces[i] = m.surface_form;
+      cursor += m.surface_form.length;
     }
   }
   return { spans, morphemeSurfaces, morphemes: resolvedMorphemes };
@@ -599,28 +616,12 @@ export function generateLineFurigana(
   options: FuriganaOptions = {},
 ): FuriganaSpan[] {
   if (!lineText) return [];
-  const partitioned = partitionByUserDictionary(lineText, options.userDictionary ?? []);
-  const spans: FuriganaSpan[] = [];
-
-  for (const part of partitioned) {
-    if (part.userEntry) {
-      spans.push({
-        surface: part.text,
-        rubySegments: [...part.userEntry.segments],
-        isKanji: containsKanji(part.text) || Array.from(part.text).some(isKanjiOrIteration),
-        source: 'user-dict',
-      });
-      continue;
-    }
-
-    const morphemes = resolveMorphemeReadings(tokenize(part.text));
-    for (const m of morphemes) {
-      const subSpans = stripOkurigana(m.surface_form, m.reading, options);
-      spans.push(...subSpans);
-    }
-  }
-
-  return spans;
+  const parts = partitionByUserDictionary(lineText, options.userDictionary ?? []).map((part) => {
+    if (part.userEntry) return part;
+    const text = japaneseLookupText(part.text);
+    return { text, morphemes: tokenize(text) };
+  });
+  return resolveLineFuriganaFromRaw({ parts, readings: {}, originalText: lineText }, options).spans;
 }
 
 /**
@@ -820,7 +821,8 @@ export class JapaneseFuriganaService {
     for (const parts of partitionedPerLine) {
       for (const part of parts) {
         if (!part.userEntry && !part.isPause && part.text) {
-          textsToTokenize.push(part.text);
+          // 用户词典和语言遮盖均已按原文匹配，只有送往分词器的普通片段可做等长替换。
+          textsToTokenize.push(japaneseLookupText(part.text));
           nextContexts.push(part.nextContext);
         }
       }
@@ -850,19 +852,25 @@ export class JapaneseFuriganaService {
     }
 
     let cursor = 0;
-    return partitionedPerLine.map((parts) => ({
-      parts: parts.map((part) => {
+    return partitionedPerLine.map((parts, lineIndex) => {
+      let changed = false;
+      const rawParts = parts.map((part) => {
         if (part.userEntry || !part.text) return part;
         if (part.isPause) {
           return { text: part.text, morphemes: [{ surface_form: part.text, pos: '記号' }] };
         }
-        const morphemes = morphemeList[cursor++] ?? [];
-        return { text: part.text, morphemes };
-      }),
-      readings,
-      ...(lookupStatic ? { lookupStatic } : {}),
-      ...(capabilities ? { capabilities } : {}),
-    }));
+        const text = textsToTokenize[cursor]!;
+        if (text !== part.text) changed = true;
+        return { text, morphemes: morphemeList[cursor++] ?? [] };
+      });
+      return {
+        parts: rawParts,
+        ...(changed ? { originalText: lines[lineIndex]! } : {}),
+        readings,
+        ...(lookupStatic ? { lookupStatic } : {}),
+        ...(capabilities ? { capabilities } : {}),
+      };
+    });
   }
 
   async analyzeLinesDetailed(

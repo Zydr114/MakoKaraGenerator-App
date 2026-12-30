@@ -54,6 +54,10 @@ describe.skipIf(!HAS_LOCAL_NAIST)('本地真实 NAIST-jdic 0.6.3b 日语读音�
   it('真实分词 + 停顿映射 + 上下文纠正 + 单字对齐 + 写入命令与遗漏报告全链路验收', async () => {
     const { service } = await createRealNaistService();
     const cases: Array<[string, Array<[string, string | undefined]>]> = [
+      ['水銀燈', [['水', 'すい'], ['銀', 'ぎん'], ['燈', 'とう']]],
+      ['水銀灯', [['水', 'すい'], ['銀', 'ぎん'], ['灯', 'とう']]],
+      ['體と魂', [['體', 'からだ'], ['と', undefined], ['魂', 'たましい']]],
+      ['嗤う', [['嗤', 'わら'], ['う', undefined]]],
       ['　君の声', [['　', undefined], ['君', 'きみ'], ['の', undefined], ['声', 'こえ']]],
       ['―君の声', [['―', undefined], ['君', 'きみ'], ['の', undefined], ['声', 'こえ']]],
       ['—君の声', [['—', undefined], ['君', 'きみ'], ['の', undefined], ['声', 'こえ']]],

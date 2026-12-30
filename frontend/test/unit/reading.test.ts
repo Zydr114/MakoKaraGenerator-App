@@ -174,6 +174,33 @@ it('异步日语注音服务按需动态加载静态汉字读音表并产生一�
   ]);
 });
 
+it('旧字体只在查词副本中转换，按原字匹配用户词典，保留分词及已计时单字的 UTF-16 边界', async () => {
+  const service = new JapaneseFuriganaService();
+  Object.assign(service, {
+    async request({ texts }: { texts: string[] }) {
+      expect(texts).toEqual(['🎤学校', '笑う']);
+      return {
+        tokensList: [
+          [{ surface_form: '🎤' }, { surface_form: '学校', reading: 'ガッコウ' }],
+          [{ surface_form: '笑う', reading: 'ワラウ' }],
+        ],
+      };
+    },
+  });
+  const text = '🎤學校燈嗤う';
+  const [analysis] = await service.analyzeLinesDetailed([text], {
+    userDictionary: [{ surface: '燈', segments: ['ひ'] }, { surface: '学', segments: ['まなぶ'] }],
+  });
+  expect(analysis?.morphemeSurfaces).toEqual(['🎤', '學校', '燈', '嗤う']);
+  expect(analysis?.morphemes?.map((m) => m.surface_form)).toEqual(analysis?.morphemeSurfaces);
+  expect(analysis?.spans.map((s) => s.surface).join('')).toBe(text);
+  expect(analysis?.spans.find((s) => s.surface === '燈')?.source).toBe('user-dict');
+  expect(planTimedLineRuby(makeLine('old', [...text], true), analysis!.spans)
+    .map((e) => [e.target.tokenId, e.segments.join('')])).toEqual([
+      ['old-1', 'がっ'], ['old-2', 'こう'], ['old-3', 'ひ'], ['old-4', 'わら'],
+    ]);
+});
+
 it('重切只影响目标区间，保留英文手动切点和未标注的假名', () => {
   const tokens = ['mu','sic','きょう','今','日'].map((text,i) => ({ text, lineId:'l', id:String(i) }));
   const line = { branchId:'b', id:'l', text:'musicきょう今日', tokens, ruby:[] };

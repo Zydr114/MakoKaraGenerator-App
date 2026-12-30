@@ -5,6 +5,7 @@
 
 import { graphemes } from '../model/token-segments';
 import { partitionByUserDictionary } from './japanese-furigana';
+import { modernJapaneseForms } from './japanese-variants';
 import { SIMPLIFIED_CN_ONLY_RE } from './reading';
 import type { UserDictionaryEntry } from './user-dictionary';
 
@@ -118,7 +119,7 @@ export function resolveLanguageOverride(input?: LanguageOverrideLevels | readonl
   return { effective: 'auto', source: 'auto', label: '自动' };
 }
 
-// 严格剔除现代日语常用新字体与常用汉字（如 飾/養/顧/邁/龍/澤/瀧/這 等），仅保留强繁体中文专属字
+// 繁体中文特征字。部分也用于日语旧字体，有日语语境时先检查新字体。
 const TRADITIONAL_CN_ONLY_RE =
   /[們嗎妳麼牠祂喺嘅咁嘢啲佢說國學體會來對發讓聽歡關觀覺變綠絕氣樣經總邊隱顏點萬與兩嚴樂廣應懷戀戰擴數斷條權歸歲殘淺溫滿燈畫當聲舉處號譯讀讚賣寶實寫將專屬帶從惡擔擇據攝收敘曉榮檢櫻步沒濟濱靈獨獻獸盡眞睜禮稱穩粹絲緣縣縱繪繼續纖臟腦腳臉舊藝藏藥蟲螢蠻裝覽觸謠證譽豐貓轉輕辭辨辯醫釋鐵隨險雜雙靜賴顯餘驅驗驛髮黑默黨齊齒龜]/u;
 
@@ -188,14 +189,15 @@ const WS_RE = /^\s+$/u;
 const PUNCT_OR_SYMBOL_RE = /^[\p{P}\p{S}\s\p{Nd}]+$/u;
 const UNSUPPORTED_SCRIPT_RE = /[\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}\p{Script=Greek}]/u;
 
-export function containsTraditionalChineseOnly(text: string): boolean {
-  return TRADITIONAL_CN_ONLY_RE.test(text) || TRADITIONAL_ZHE_HAN_RE.test(text);
+export function containsTraditionalChineseOnly(text: string, japaneseContext = false): boolean {
+  return TRADITIONAL_ZHE_HAN_RE.test(text) ||
+    (TRADITIONAL_CN_ONLY_RE.test(text) && (!japaneseContext || TRADITIONAL_CN_ONLY_RE.test(modernJapaneseForms(text))));
 }
 
 export function containsStrongChineseEvidence(text: string): boolean {
   return (
     SIMPLIFIED_CN_ONLY_RE.test(text) ||
-    containsTraditionalChineseOnly(text) ||
+    containsTraditionalChineseOnly(text, KANA_CHAR_RE.test(text)) ||
     STRONG_CHINESE_PHRASE_RE.test(text) ||
     hasChineseDePhrase(text)
   );
@@ -337,7 +339,7 @@ function findStrongChineseRangesInHanBlock(
     const g = hanGs[i]!;
     if (
       SIMPLIFIED_CN_ONLY_RE.test(g) ||
-      TRADITIONAL_CN_ONLY_RE.test(g) ||
+      containsTraditionalChineseOnly(g, true) ||
       (g === '這' && i + 1 < hanGs.length && HAN_CHAR_RE.test(hanGs[i + 1]!))
     ) {
       ranges.push({ startG: i, endG: i + 1 });
@@ -639,6 +641,11 @@ export function analyzeLineLanguage(text: string, options: AnalyzeLineLanguageOp
       return COMMON_ENGLISH_WORDS.has(lower) || (lower.length >= 3 && ENGLISH_CLUSTER_RE.test(lower));
     }).length >= 2;
   const neighborHint = override.effective === 'auto' && !branchLang ? inferNeighborContext(options.neighborTexts) : undefined;
+  // 纯汉字报时短语也能提供语境（尤其是拆分到新来源后的首行），不覆盖明确的中文语境。
+  const lineHasJapaneseTime = !branchLang && neighborHint !== 'zh' && rawChunks.some((c) =>
+    c.kind === 'cjk' && /^午[前後](?:[零一二三四五六七八九]|十[一二]?)時/u.test(c.text),
+  );
+  const japaneseContext = lineHasKana || lineHasJapaneseTime || branchLang === 'ja' || neighborHint === 'ja';
 
   const segments: LanguageSegment[] = [];
 
@@ -801,7 +808,7 @@ export function analyzeLineLanguage(text: string, options: AnalyzeLineLanguageOp
         continue;
       }
 
-      if (containsTraditionalChineseOnly(sub.text)) {
+      if (containsTraditionalChineseOnly(sub.text, japaneseContext)) {
         segments.push({
           start: sub.start,
           end: sub.end,
@@ -830,13 +837,13 @@ export function analyzeLineLanguage(text: string, options: AnalyzeLineLanguageOp
       }
 
       // Same line already has Japanese kana (e.g. "目的 の場所", "永遠 君と", "我慢 できない")
-      if (lineHasKana) {
+      if (lineHasKana || lineHasJapaneseTime) {
         segments.push({
           start: sub.start,
           end: sub.end,
           text: sub.text,
           language: 'ja',
-          reason: '同行假名语境',
+          reason: lineHasKana ? '同行假名语境' : '同行日语报时语境',
           allowJapaneseRuby: true,
           allowEnglishSplit: false,
         });

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AnalysisCapabilities, AnalysisProgress, ProjectCommand, ProjectResource, ProjectSessionSummary, ProjectSettings } from '../../protocol';
 import { client } from '../connection';
+import { formatNumber, useLocale } from '../i18n';
 import {
   BACKGROUND_FILE_ACCEPT,
   BACKGROUND_KIND_TEXT,
@@ -556,6 +557,7 @@ function AudioGroup(props: { session: EditorSession; state: EditorState; setting
 }
 
 function DurationGroup({ session, settings, readOnly }: GroupProps) {
+  const locale = useLocale();
   const durationUs = settings.outputDurationUs !== undefined ? Number(settings.outputDurationUs) : undefined;
   const can = (type: ProjectCommand['type']) => !readOnly && session.supportsCommand(type);
   const frames = durationUs === undefined ? undefined : Math.round((durationUs * settings.frameRateNumerator) / settings.frameRateDenominator / 1_000_000);
@@ -570,7 +572,7 @@ function DurationGroup({ session, settings, readOnly }: GroupProps) {
     <Group title="输出时长" id="duration">
       <div className="duration-line">
         <b className={durationUs === undefined ? 'duration-value undetermined' : 'duration-value'}>{durationUs === undefined ? '未确定' : formatTime(durationUs)}</b>
-        {frames !== undefined && <span className="duration-frames">{frames.toLocaleString('zh-CN')} 帧</span>}
+        {frames !== undefined && <span className="duration-frames">{formatNumber(frames, undefined, locale)} 帧</span>}
       </div>
       {durationUs === undefined && <p className="duration-warn">导出前必须确定输出时长。</p>}
       <div className="btnrow">

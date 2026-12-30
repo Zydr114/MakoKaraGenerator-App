@@ -24,6 +24,30 @@ public sealed partial class WorkerProcessProxy
         return new(id, hash) { PreparedInput = previous.PreparedInput };
     }
 
+    internal async Task<StaticWorkerSessionHandle> OpenPinnedPreviewSessionAsync(BackendPreparedProjectRuntimeInput input,
+        TimeSpan timeout, PreviewStageTrace? trace, CancellationToken token)
+    {
+        if (input.SourceBytes.Length is <= 0 or > StaticRenderWorkerContract.MaximumSnapshotBytes)
+            throw new WorkerProtocolException("固定预览快照超过输入预算。", "WorkerSnapshotBudgetExceeded");
+        var capabilities = await GetRuntimeInputCapabilitiesAsync(timeout, token).ConfigureAwait(false);
+        trace?.Mark("capabilities", ProcessId);
+        return await OpenPreparedScriptSessionAsync(ProjectRuntimeInputWorkerContract.OpenKind, Guid.NewGuid(),
+            input.SourceBytes, timeout, capabilities, token, input.GraphPixelChecks, input.Snapshot, trace).ConfigureAwait(false);
+    }
+
+    // 只在原 Worker 内复用完整相同的输入。增量变色后保留的是基础输入目录，
+    // 其来源通常不等于当前会话来源，不能据此重开变色前的工程。
+    internal RetainedPreparedScriptInput? MatchPreviewScripts(StaticWorkerSessionHandle session,
+        BackendPreparedProjectRuntimeInput input)
+    {
+        if (input.GraphPixelChecks || session.PreparedInput is not
+            { OpenKind: ProjectRuntimeInputWorkerContract.OpenKind, GraphPixelChecks: false } retained ||
+            !ReferenceEquals(retained.Owner, this) || retained.Input.SourceSha256 != session.SourceSha256 ||
+            WorkerProtocol.ComputeSha256(input.SourceBytes.Span) != session.SourceSha256) return null;
+        lock (_preparedScriptInputsGate)
+            return _preparedScriptInputs.Contains(retained.Input) ? retained : null;
+    }
+
     public Task<PackageRenderWorkerCapabilities> GetRuntimeInputCapabilitiesAsync(TimeSpan timeout,
         CancellationToken cancellationToken = default) =>
         GetPackageCapabilitiesCoreAsync(timeout, false, cancellationToken, runtimeInput: true);

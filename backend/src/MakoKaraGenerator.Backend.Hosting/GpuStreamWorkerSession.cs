@@ -132,13 +132,12 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             : null;
 
         var workerLease = await pool.AcquireStreamWorkerAsync(effectiveApi, token).ConfigureAwait(false);
-        trace?.Mark("acquire");
         WorkerProcessProxy proxy = workerLease.Worker;
         try
         {
+            trace?.Mark("acquire", proxy.ProcessId, workerLease.Admission.Replace('-', '_'));
             CreatePrivateDirectory(directory);
-            var session = await proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
-                input.GraphPixelChecks, token).ConfigureAwait(false);
+            var session = await proxy.OpenPinnedPreviewSessionAsync(input, TimeSpan.FromSeconds(45), trace, token).ConfigureAwait(false);
             trace?.Mark("runtime");
             var request = new GpuStreamWorkerOpen(
                 streamId,
@@ -201,8 +200,8 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
                 transparent,
                 checked(++_sequence),
                 TimeSpan.FromSeconds(45),
-                token).ConfigureAwait(false);
-            trace?.Mark("hotUpdate");
+                trace, token).ConfigureAwait(false);
+            trace?.Mark("hotUpdate", updated.WorkerPid);
             if (updated.WorkerPid != Opened.WorkerPid || updated.ProducerEpoch != Opened.ProducerEpoch
                 || updated.PoolGeneration != Opened.PoolGeneration)
                 throw new InvalidOperationException("Unexpected preview hot-update identity.");
@@ -223,7 +222,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         {
             lock (_disposeGate) ObjectDisposedException.ThrowIf(_disposeTask is not null || _transitioning, this);
             _transitioning = true;
-            await DrainAsync().ConfigureAwait(false);
+            await DrainAsync(forReopen: true).ConfigureAwait(false);
             ProjectRenderSessionFactory.TryCleanupUnopenedShm(_shmToken);
             await TryDeleteDirectoryWithRetryAsync(_directory, true).ConfigureAwait(false);
             trace?.Mark("retire");
@@ -237,17 +236,21 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             _shmToken = transport == PreviewTransportKind.Shm ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) : null;
             bool delta = !transparent && !input.GraphPixelChecks && input.PreviewBaseHash == _session.SourceSha256;
             StaticWorkerSessionHandle previousSession = _session;
-            _session = delta
-                ? await _proxy.OpenPreviewDeltaAsync(previousSession, input, long.Parse(generation, System.Globalization.CultureInfo.InvariantCulture),
-                    TimeSpan.FromSeconds(45), token).ConfigureAwait(false)
-                : await _proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
-                    input.GraphPixelChecks, token).ConfigureAwait(false);
+            var retained = delta ? null : _proxy.MatchPreviewScripts(previousSession, input);
+            var timeout = TimeSpan.FromSeconds(45);
+            if (delta)
+                _session = await _proxy.OpenPreviewDeltaAsync(previousSession, input,
+                    long.Parse(generation, System.Globalization.CultureInfo.InvariantCulture), timeout, token).ConfigureAwait(false);
+            else if (retained is not null)
+                _session = await _proxy.OpenPreparedSessionAsync(retained, timeout, token).ConfigureAwait(false);
+            else
+                _session = await _proxy.OpenPinnedPreviewSessionAsync(input, timeout, trace, token).ConfigureAwait(false);
             if (!delta && previousSession.PreparedInput?.Input is { } oldLease
                 && !ReferenceEquals(oldLease, _session.PreparedInput?.Input))
             {
                 _proxy.RetirePreparedScriptInput(oldLease);
             }
-            trace?.Mark(delta ? "deltaRuntime" : "runtime");
+            trace?.Mark(delta ? "deltaRuntime" : retained is not null ? "retainedRuntime" : "runtime", _proxy.ProcessId);
             var request = new GpuStreamWorkerOpen(Opened.StreamId, hostInstanceId, generation, width, height,
                 transparent, 64UL * 1024 * 1024, mainPid, BrokerPath, Handshake, Transport: transport.ToWireName(),
                 BackendApi: api, PixelFormat: PreviewPixelFormat.Bgra8888.ToWireName(), ShmToken: _shmToken);
@@ -265,11 +268,14 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         finally { _operationGate.Release(); }
     }
 
-    private async Task DrainAsync()
+    private async Task DrainAsync(bool forReopen = false)
     {
         await _proxy.CloseGpuStreamAsync(_session,
             new(Opened.StreamId, Opened.ProducerEpoch, _inputGeneration), checked(++_sequence), TimeSpan.FromSeconds(20)).ConfigureAwait(false);
-        await _proxy.ClosePackageSessionAsync(_session, checked(++_sequence), TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+        if (forReopen)
+            await _proxy.ClosePackageSessionForReopenAsync(_session, checked(++_sequence), TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+        else
+            await _proxy.ClosePackageSessionAsync(_session, checked(++_sequence), TimeSpan.FromSeconds(20)).ConfigureAwait(false);
     }
 
     private static string AllocateEndpointIdentifier(string directory, PreviewTransportKind transport)

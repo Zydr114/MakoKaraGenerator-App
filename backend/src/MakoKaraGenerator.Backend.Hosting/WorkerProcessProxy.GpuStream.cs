@@ -69,7 +69,8 @@ public sealed partial class WorkerProcessProxy
         bool transparentBackground,
         long sequence,
         TimeSpan timeout,
-        CancellationToken cancellationToken = default)
+        PreviewStageTrace? trace,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(currentSession);
         ArgumentNullException.ThrowIfNull(next);
@@ -83,6 +84,7 @@ public sealed partial class WorkerProcessProxy
         Guid nextSessionId = Guid.NewGuid();
         bool delta = !transparentBackground && !next.GraphPixelChecks && next.PreviewBaseHash == currentSession.SourceSha256;
 
+        var retained = delta ? null : MatchPreviewScripts(currentSession, next);
         byte[] snapshotEnvelope;
         string nextSourceHash;
         ScriptPreparedInputLease? preparedLease = null;
@@ -97,6 +99,12 @@ public sealed partial class WorkerProcessProxy
             snapshotEnvelope = PreviewColorDelta.Encode(currentSession.SessionId, currentSession.SourceSha256, nextGenNum,
                 next.Snapshot.Composition.BackgroundColor);
             nextSourceHash = WorkerProtocol.ComputeSha256(next.SourceBytes.Span);
+        }
+        else if (retained is not null)
+        {
+            WorkerPackageProfileAdmission.RequireInput(capabilities, retained.RequiredPackageProfiles);
+            snapshotEnvelope = retained.Input.Envelope;
+            nextSourceHash = retained.Input.SourceSha256;
         }
         else
         {
@@ -113,6 +121,7 @@ public sealed partial class WorkerProcessProxy
         bool rejectedByWorker = false;
         try
         {
+            trace?.Mark(delta ? "prepareDelta" : retained is not null ? "retainedScripts" : "prepareScripts", ProcessId);
             var header = new GpuStreamWorkerUpdateInput(
                 streamId,
                 hostInstanceId,
@@ -158,7 +167,7 @@ public sealed partial class WorkerProcessProxy
             }
             else
             {
-                // 增量颜色更新继续依赖基础输入，保留 currentSession.PreparedInput 不释放。
+                // 增量颜色或相同输入更新继续依赖基础目录。
                 nextRetained = currentSession.PreparedInput;
                 RetirePreparedScriptInput(null);
             }

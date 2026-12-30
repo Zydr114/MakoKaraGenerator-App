@@ -142,6 +142,62 @@ public sealed class PreparedScriptLeaseRetirementTests
     }
 
     [Fact]
+    public async Task IdenticalPreviewReusesPinnedScriptsAcrossHotUpdateAndResizeButNotRecoloredSource()
+    {
+        using TemporaryDirectory cacheDir = new();
+        string dll = WorkerBinaryLocator.LocateBackendWorkerDll();
+        var compiler = new ScriptCompiler(Path.Combine(Path.GetDirectoryName(dll)!, "script-refs", "net10.0"), cacheDir.Path);
+        await using var pool = new GpuWorkerPool(new WorkerProcessOptions("dotnet", [dll]) { ScriptCompilationService = compiler });
+        var project = CreateProject("Pinned", RgbaColor.Parse("#102030"));
+        using var initial = await PrepareDetachedAsync(project);
+        using var same = await PrepareDetachedAsync(project);
+        string streamId = "reuse-" + Guid.NewGuid().ToString("N")[..8];
+        const string host = "host-reuse";
+        using var output = new StringWriter();
+        var trace = new PreviewStageTrace("create", output);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var worker = await GpuStreamWorkerSession.OpenAsync(pool, initial, streamId, host, "1",
+            320, 180, false, Environment.ProcessId, transport: PreviewTransportKind.Shm, backendApi: "cpu",
+            trace: trace, token: timeout.Token);
+        string epoch = worker.Opened.ProducerEpoch;
+        var retained = worker.SessionForTests.PreparedInput;
+        string originalRoot = ReadRootDirectory(worker.SessionForTests);
+        using var consumer = await ConnectAndHandshakeShmConsumerAsync(worker.BrokerPath, streamId, host, epoch, worker.Handshake);
+        await worker.HotUpdateInputAsync(pool, same, host, "2", false, trace, timeout.Token);
+        Assert.Same(retained, worker.SessionForTests.PreparedInput);
+        Assert.Equal(epoch, worker.Opened.ProducerEpoch);
+        await worker.ReplaceAsync(pool, same, host, "3", 640, 360, false, Environment.ProcessId,
+            PreviewTransportKind.Shm, "cpu", trace, timeout.Token);
+        Assert.NotEqual(epoch, worker.Opened.ProducerEpoch);
+        Assert.Same(retained, worker.SessionForTests.PreparedInput);
+        Assert.True(Directory.Exists(originalRoot));
+        Assert.Equal(1, worker.ProxyForTests.RetainedPreparedScriptInputCount);
+        Assert.Contains("cpu_on_demand", output.ToString());
+        Assert.Contains("prepareScripts", output.ToString());
+        Assert.Contains("retainedScripts", output.ToString());
+        Assert.Contains("retainedRuntime", output.ToString());
+
+        using var reattached = await ConnectAndHandshakeShmConsumerAsync(worker.BrokerPath, streamId, host,
+            worker.Opened.ProducerEpoch, worker.Handshake);
+        var recolored = CreateProject("Pinned", RgbaColor.Parse("#405060"));
+        using var delta = await PrepareDetachedAsync(recolored, same);
+        Assert.True(delta.IsPreviewDelta);
+        await worker.HotUpdateInputAsync(pool, delta, host, "4", false, trace, timeout.Token);
+        Assert.Same(retained, worker.SessionForTests.PreparedInput);
+        Assert.Null(worker.ProxyForTests.MatchPreviewScripts(worker.SessionForTests, same));
+        string afterDeltaHash = worker.SessionForTests.SourceSha256;
+        using var full = await PrepareDetachedAsync(recolored);
+        Assert.Null(worker.ProxyForTests.MatchPreviewScripts(worker.SessionForTests, full));
+        await worker.ReplaceAsync(pool, full, host, "5", 320, 180, false, Environment.ProcessId,
+            PreviewTransportKind.Shm, "cpu", trace, timeout.Token);
+        Assert.Equal(afterDeltaHash, worker.SessionForTests.SourceSha256);
+        Assert.NotSame(retained, worker.SessionForTests.PreparedInput);
+        Assert.False(Directory.Exists(originalRoot));
+        await worker.DisposeAsync();
+        Assert.Equal(0, worker.ProxyForTests.RetainedPreparedScriptInputCount);
+    }
+
+    [Fact]
     public async Task DetachedConsumerRejectsHotUpdateAndReopensWithSameWorkerAfterDrain()
     {
         using TemporaryDirectory cacheDir = new();

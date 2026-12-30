@@ -15,7 +15,7 @@ public sealed partial class WorkerProcessProxy
 {
     private async Task<StaticWorkerSessionHandle> OpenPreparedScriptSessionAsync(string kind, Guid id,
         ReadOnlyMemory<byte> source, TimeSpan timeout, PackageRenderWorkerCapabilities capabilities, CancellationToken token,
-        bool graphPixelChecks = false)
+        bool graphPixelChecks = false, ProjectSnapshot? pinnedSnapshot = null, PreviewStageTrace? trace = null)
     {
         if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(1)) throw new ArgumentOutOfRangeException(nameof(timeout));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -24,7 +24,11 @@ public sealed partial class WorkerProcessProxy
         EffectPackageProfile[] requiredProfiles = [];
         try
         {
-            prepared = await PrepareScriptInputAsync(source, deadline.Token, captureProfiles: profiles =>
+            // 预览的固定快照来自已持有的输入租约。核对编码与快照身份后直接使用，
+            // 避免 Host 在 Worker 之前再次读取包目录、展开全部资源和反序列化工程。
+            if (pinnedSnapshot is not null)
+                ProjectRuntimeInputCodec.ValidateSnapshot(source, pinnedSnapshot);
+            prepared = await PrepareScriptInputAsync(source, deadline.Token, pinnedSnapshot, captureProfiles: profiles =>
             {
                 WorkerPackageProfileAdmission.RequireInput(capabilities, profiles);
                 requiredProfiles = profiles;
@@ -39,6 +43,7 @@ public sealed partial class WorkerProcessProxy
         }
         try
         {
+            trace?.Mark("prepareScripts", ProcessId);
             byte[] payload = PackageRenderWorkerContract.EncodeOpen(id, prepared.Envelope);
             string sourceHash = prepared.SourceSha256;
             WorkerMessage request = new(kind, Guid.NewGuid().ToString("N"), WorkerProtocol.ComputeSha256(payload), payload,

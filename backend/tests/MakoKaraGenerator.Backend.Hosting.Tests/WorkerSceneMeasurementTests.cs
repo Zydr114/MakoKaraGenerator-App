@@ -9,12 +9,50 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.TestSupport;
+using SkiaSharp;
 using Xunit.Abstractions;
 
 namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class WorkerSceneMeasurementTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task 高细节布局测量单独报告图片预算且缩图后几何仍为工程坐标()
+    {
+        using TemporaryDirectory temp = new();
+        string path = temp.FilePath("noise.png");
+        using (var bitmap = new SKBitmap(1280, 720))
+        {
+            var random = new Random(12345);
+            var pixels = bitmap.GetPixelSpan();
+            for (int i = 0; i < pixels.Length; i++)
+                pixels[i] = i % 4 == 3 ? (byte)255 : (byte)(random.Next(16) << 4);
+            using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(path, encoded.ToArray());
+        }
+        var bytes = File.ReadAllBytes(path);
+        MediaFileRevision media = new(WorkerProtocol.ComputeSha256(bytes), bytes.Length, Path.GetFileName(path));
+        var background = BackgroundSource.ForImage(path, BackgroundFit.Cover) with { Media = media };
+        var snapshot = Snapshot() with { Background = background, Composition = new() { CanvasWidth = 1280, CanvasHeight = 720 } };
+        var grant = new ProjectRuntimeBackgroundGrant(background.Kind, media.RelativePath, path, media.Hash, media.ByteLength,
+            media.OriginalName, background.Fit, background.Playback);
+        byte[] source = ProjectRuntimeInputCodec.Encode(snapshot, grant);
+        async Task<SceneMeasurementDataDto> Measure(int width)
+        {
+            var request = new SceneMeasurementRequest("0", "layout", null, width, width * 9 / 16, "opaque");
+            await using var worker = new WorkerProcessProxy(Options());
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            return (await worker.MeasureSceneAsync(Input(source, request), source, deadline.Token)).Measurement;
+        }
+        var error = await Assert.ThrowsAsync<WorkerProtocolException>(() => Measure(1280));
+        Assert.Equal("SceneMeasurementImageBudgetExceeded", error.Code);
+        var reduced = await Measure(640);
+        Assert.Equal(1280, reduced.CanvasWidth);
+        Assert.Equal(720, reduced.CanvasHeight);
+        Assert.True(SceneMeasurementContract.IsValidPng(reduced.Png, 640, 360));
+        Assert.Contains(reduced.Elements, element => element.Representative && element.WorldCorners.Length > 0);
+    }
+
     [Theory]
     [InlineData("time", "opaque")]
     [InlineData("time", "transparent")]

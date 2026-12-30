@@ -6,10 +6,11 @@ import { Dialog } from '../ui/Dialog';
 import { Icon } from '../ui/Icon';
 
 /** 画面外只占一行。打开详情时留住这一帧的完整错误，后续播放恢复也能继续读取。 */
-export function PreviewNotice({ error, measurementError, diagnostics, onRetry }: {
+export function PreviewNotice({ error, measurementError, diagnostics, onRetry, onRetryMeasurement }: {
   error?: string | undefined;
   measurementError?: string | undefined;
   diagnostics?: GpuDiagnosticsSummary | undefined;
+  onRetryMeasurement?: (() => void) | undefined;
   onRetry?: (() => void) | undefined;
 }) {
   const [details, setDetails] = useState<string>();
@@ -35,6 +36,7 @@ export function PreviewNotice({ error, measurementError, diagnostics, onRetry }:
       <Icon name={failed ? 'error' : 'warning'} filled />
       <span className="preview-notice-summary" role={failed ? 'alert' : 'status'}>{summary}</span>
       <Button size="sm" variant="text" onPress={showDetails} aria-label="查看预览详情" aria-haspopup="dialog">详情</Button>
+      {measurementError && onRetryMeasurement && <Button size="sm" variant="text" onPress={onRetryMeasurement}>重新测量</Button>}
       {onRetry && <Button size="sm" variant="text" className="preview-retry" onPress={onRetry}>重试</Button>}
     </div>}
     <Dialog open={!!details} title="预览详情" onClose={close}

@@ -442,6 +442,57 @@ describe('同帧测量', () => {
   }
   const settle = () => vi.advanceTimersByTimeAsync(0);
 
+  it('播放取消时间测量并忽略迟到的错误，同一暂停位置失败后只在手动重试时重发', async () => {
+    const { controller, requests, pending, reply } = setup();
+    controller.track(want(), 0);
+    controller.track(want(), 299);
+    expect(requests).toHaveLength(0);
+    controller.track(want(), 300);
+    controller.track(undefined, 301);
+    expect(pending[0]!.signal.aborted).toBe(true);
+    pending[0]!.reject(problem(503, 'taskUnavailable'));
+    await settle();
+    expect(controller.state.status).toBe('idle');
+    controller.track(want(), 400);
+    controller.track(want(), 700);
+    pending[1]!.reject(new BackendError(503, { code: 'taskUnavailable', message: '失败', protocolVersion: '1',
+      failureCode: 'SceneMeasurementDeadlineExceeded' }));
+    await settle();
+    expect(controller.state.error).toContain('SceneMeasurementDeadlineExceeded');
+    controller.track(want(), 900);
+    expect(requests).toHaveLength(2);
+    controller.track(want(), 1000, true);
+    expect(requests).toHaveLength(3);
+    reply(2);
+    await settle();
+    expect(controller.state.status).toBe('ready');
+    expect(controller.state.error).toBeUndefined();
+    controller.dispose();
+  });
+
+  it('仅布局图片超限时缩小一次，保持原始请求身份，几何超限不重试', async () => {
+    const { controller, requests, pending } = setup();
+    const big = want({ mode: 'layout', timeUs: null, width: 1280, height: 720 });
+    const reject = (index: number, failureCode = 'SceneMeasurementImageBudgetExceeded') =>
+      pending[index]!.reject(new BackendError(413, { code: 'resourceTooLarge', message: '失败', protocolVersion: '1', failureCode }));
+    controller.track(big, 0);
+    reject(0);
+    await settle();
+    expect(requests[1]).toEqual({ ...requests[0], width: 640, height: 360 });
+    controller.track(big, 100);
+    expect(pending[1]!.signal.aborted).toBe(false);
+    reject(1);
+    await settle();
+    expect(controller.state.status).toBe('error');
+    expect(requests).toHaveLength(2);
+    controller.track(big, 200, true);
+    reject(2, 'SceneMeasurementBudgetExceeded');
+    await settle();
+    expect(requests).toHaveLength(3);
+    expect(controller.state.error).toContain('SceneMeasurementBudgetExceeded');
+    controller.dispose();
+  });
+
   it('重复请求不取消；新请求取消旧测量，只发最新且忽略旧回执；layout 给出 PNG', async () => {
     const { controller, requests, pending, reply } = setup();
     controller.measure(want());

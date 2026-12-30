@@ -57,6 +57,7 @@ interface PreviewProps {
   hintSlot?: HTMLSpanElement;
   warning?: string | undefined;
   measurementError?: string | undefined;
+  onRetryMeasurement?: (() => void) | undefined;
   replay?: ReplayLine | undefined;
   /** 只有真实成片预览才显示定位等操作，试调替换帧不跟随播放头。 */
   titleAction?: ReactNode;
@@ -217,7 +218,7 @@ function StaticPreviewPanel(props: PanelProps) {
       </PreviewStage>
       <PreviewNotice
         error={!available ? '后端没有开放预览（未配置渲染 Worker）。' : view.status === 'error' ? view.error : undefined}
-        measurementError={props.measurementError}
+        measurementError={props.measurementError} onRetryMeasurement={props.onRetryMeasurement}
         onRetry={view.status === 'error' && view.deviceBlocked ? () => controller?.retry() : undefined}
       />
       <PreviewHint slot={props.warning ? undefined : props.hintSlot}>
@@ -363,7 +364,7 @@ function GpuPreviewPanel(props: PanelProps) {
     </PreviewStage>
     <PreviewNotice
       error={!available ? '当前后端没有开放桌面连续预览。' : view.status === 'error' ? view.error : undefined}
-      measurementError={props.measurementError}
+      measurementError={props.measurementError} onRetryMeasurement={props.onRetryMeasurement}
       diagnostics={view.diagnostics}
       onRetry={view.status === 'error' ? () => controller?.retry() : undefined}
     />
@@ -397,7 +398,7 @@ function ReplacementPanel({ replacement, image, size, ...props }: PanelProps & {
         {replacement.imageUrl && props.guides.overlay}
         {props.overlay?.(undefined)}
       </PreviewStage>
-      <PreviewNotice error={replacement.error} measurementError={props.measurementError} />
+      <PreviewNotice error={replacement.error} measurementError={props.measurementError} onRetryMeasurement={props.onRetryMeasurement} />
       <PreviewHint slot={props.hintSlot}>{replacement.hint}</PreviewHint>
     </div>
   );

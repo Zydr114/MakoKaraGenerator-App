@@ -14,7 +14,7 @@ public sealed partial class WorkerProcessProxy
         MeasureSceneAsync(input, source, ProjectRuntimeInputCodec.Decode(source).Snapshot, cancellationToken);
 
     internal async Task<WorkerSceneMeasurementOutput> MeasureSceneAsync(WorkerSceneMeasurementInput input, byte[] source,
-        ProjectSnapshot snapshot, CancellationToken cancellationToken)
+        ProjectSnapshot snapshot, CancellationToken cancellationToken, PreviewStageTrace? trace = null)
     {
         // The Host already pinned this snapshot under the project Writer. Validate
         // its encoded identity without opening Worker-owned media/font grants.
@@ -34,16 +34,19 @@ public sealed partial class WorkerProcessProxy
                 or StaticProjectSnapshotCodec.PresetsProfile or PackageProjectSnapshotCodec.Profile or PackagePresetProjectSnapshotCodec.Profile or ProjectRuntimeInputWorkerContract.Profile))
             || runtimeInput && !capabilities.SourceProfiles.Contains(ProjectRuntimeInputWorkerContract.Profile, StringComparer.Ordinal))
             throw new WorkerProtocolException("Worker没有匹配的同帧测量能力。", "SceneMeasurementUnavailable");
+        trace?.Mark("capabilities", ProcessId);
         // This proxy belongs to one operation and is never restarted between capability and invocation.
         var process = _process;
         byte[] originalPayload = WorkerSceneMeasurementContract.Encode(input, source);
         using var prepared = await PrepareScriptCallAsync(originalPayload, cancellationToken, snapshot).ConfigureAwait(false);
         byte[] payload = prepared.Envelope;
+        trace?.Mark("scripts", ProcessId);
         response = await InvokeMessageAsync(new(WorkerSceneMeasurementContract.RequestKind, Guid.NewGuid().ToString("N"),
             WorkerProtocol.ComputeSha256(payload), payload), cancellationToken, validateResponse: _ => {
                 if (!ReferenceEquals(process, _process)) throw new WorkerProtocolException("测量Worker代次改变。", "SceneMeasurementUnavailable");
             }, expectedProcess: process, requirePackageRuntimeGuards: runtimeInput).ConfigureAwait(false);
         prepared.Complete();
+        trace?.Mark("response", ProcessId);
         if (response.Payload.Length is <= 0 or > SceneMeasurementContract.MaximumResponseBytes)
             throw new WorkerProtocolException("完整测量回执大小无效。", "SceneMeasurementBudgetExceeded");
         var result = DecodeMeasurement<WorkerSceneMeasurementOutput>(response.Payload)
@@ -106,6 +109,7 @@ public sealed partial class WorkerProcessProxy
                 || element.GeometryStatus == "measuredInk" && element.WorldCorners.Length < 4)
             || !SceneMeasurementContract.IsValidPng(data.Png, data.Width, data.Height))
             throw new WorkerProtocolException("测量回执几何、身份或PNG内容无效。");
+        trace?.Mark("validated", ProcessId);
         return result;
     }
     private static T? DecodeMeasurement<T>(byte[] payload)

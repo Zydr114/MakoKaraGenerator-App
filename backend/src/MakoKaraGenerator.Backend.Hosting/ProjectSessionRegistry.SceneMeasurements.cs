@@ -160,7 +160,13 @@ public sealed partial class ProjectSessionRegistry
             else measurement = MeasureCapturedAsync(capture, request, workerOptions, trace, deadline.Token);
             var measured = await measurement.ConfigureAwait(false);
             var response = new SceneMeasurementResponse(sessionId, capture.Revision, measured.Measurement);
-            _ = SceneMeasurementContract.EncodeBounded(response);
+            try { _ = SceneMeasurementContract.EncodeBounded(response); }
+            catch (WorkerProtocolException ex) when (ex.Code == "SceneMeasurementBudgetExceeded")
+            {
+                // HTTP 外层身份字段也占预算，保持与 Worker 相同的可降级分类。
+                _ = SceneMeasurementContract.EncodeBounded(response with { Measurement = response.Measurement with { Png = [] } });
+                throw new WorkerProtocolException("测量图片编码后超出响应预算。", "SceneMeasurementImageBudgetExceeded");
+            }
             return BackendOperationResult<SceneMeasurementResponse>.Success(response);
         }
         catch (OperationCanceledException) when (_sceneMeasurementShutdown.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -205,7 +211,7 @@ public sealed partial class ProjectSessionRegistry
             { throw new WorkerProtocolException("所选渲染后端当前不可用。", WorkerRenderBackendContract.UnavailableCode); }
         }
         trace?.Mark("worker", worker.ProcessId);
-        WorkerSceneMeasurementOutput result = await worker.MeasureSceneAsync(input, capture.Source, capture.Snapshot, token).ConfigureAwait(false);
+        WorkerSceneMeasurementOutput result = await worker.MeasureSceneAsync(input, capture.Source, capture.Snapshot, token, trace).ConfigureAwait(false);
         if (result.Measurement.RenderBackend is not null && result.Measurement.RenderBackend != request.RenderBackend)
             throw new WorkerProtocolException("测量回执渲染后端不属于当前固定输入。", "SceneMeasurementProtocolInvalid");
         return result with { Measurement = result.Measurement with { RenderBackend = request.RenderBackend } };
@@ -243,6 +249,7 @@ public sealed partial class ProjectSessionRegistry
         WorkerRenderBackendContract.MismatchCode or WorkerRenderBackendContract.InvalidCode
         ? new(BackendErrorCode.TaskUnavailable, "所选渲染后端当前不可用。", "renderBackend", FailureCode: error.Code)
         : new(
-        error.Code == "SceneMeasurementBudgetExceeded" ? BackendErrorCode.ResourceTooLarge : BackendErrorCode.TaskUnavailable,
+        error.Code is "SceneMeasurementBudgetExceeded" or "SceneMeasurementImageBudgetExceeded"
+            ? BackendErrorCode.ResourceTooLarge : BackendErrorCode.TaskUnavailable,
         "受管理同帧测量未完成。", FailureCode: error.Code);
 }

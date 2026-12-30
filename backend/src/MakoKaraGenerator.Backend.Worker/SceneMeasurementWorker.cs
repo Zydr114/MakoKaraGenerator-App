@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Projects;
@@ -93,13 +92,15 @@ internal static class SceneMeasurementWorker
         if (elements.Values.Sum(element => (long)element.WorldCorners.Length) > SceneMeasurementContract.MaximumCorners)
             throw new WorkerProtocolException("完整测量几何超过预算。", "SceneMeasurementBudgetExceeded");
         var lines = scene.Lines.Where(line => editable.Contains(line.ElementId)).ToDictionary(line => line.ElementId, StringComparer.Ordinal);
+        var slots = projectedTree.Nodes.Where(node => node.Layout is not null)
+            .SelectMany(node => node.Layout!.SlotIds).ToHashSet(StringComparer.Ordinal);
         var output = definitions.Select(definition => {
             elements.TryGetValue(definition.Id, out var element);
             lines.TryGetValue(definition.Id, out var line);
             var persistent = measured.Nodes.GetValueOrDefault(definition.Id);
             var parent = element?.PlacementReference ?? (line is not null ? measured.Nodes.GetValueOrDefault(line.ParentId) : null);
             return new SceneMeasurementElementDto(definition.Id, element?.ParentId ?? definition.ParentId,
-                persistent is not null ? projectedTree.Nodes.Any(node => node.Layout?.SlotIds.Contains(definition.Id) == true) ? "slot" : "container"
+                persistent is not null ? slots.Contains(definition.Id) ? "slot" : "container"
                     : definition.SourceBinding.RubyId is not null ? "ruby" : "line",
                 definition.SourceBinding.BranchId, definition.SourceBinding.LineId, definition.SourceBinding.TokenId, definition.SourceBinding.RubyId,
                 element?.BindingId,
@@ -110,13 +111,21 @@ internal static class SceneMeasurementWorker
                 element is null ? persistent is null ? null : Point(persistent.Pivot) : Point(element.Pivot),
                 element is null ? [] : element.WorldCorners.Select(Point).ToArray(), persistent is null ? null : Reference(persistent), parent is null ? null : Reference(parent));
         }).ToArray();
+        token.ThrowIfCancellationRequested();
         byte[] png = EncodePng(measured.Frame);
         var data = new SceneMeasurementDataDto(input.SourceSha256, input.SampleInputFingerprint, runtimeInput.SourceProfile,
             request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile : input.EditingLineId is null ? SceneMeasurementContract.TimedProfile : "line-reference-v1",
             request.Mode, request.Mode == "layout" ? null : scene.TimeUs.ToString(CultureInfo.InvariantCulture), snapshot.Composition.CanvasWidth,
             snapshot.Composition.CanvasHeight, request.Width, request.Height, request.AlphaMode, output, WorkerProtocol.ComputeSha256(png), png,
             FallbackDiagnostics: fallback.ToArray());
-        return SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data));
+        token.ThrowIfCancellationRequested();
+        try { return SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data)); }
+        catch (WorkerProtocolException ex) when (ex.Code == "SceneMeasurementBudgetExceeded")
+        {
+            // 只有几何本身能放进回执时，缩小布局图才有意义。探测用的空图绝不会发布。
+            _ = SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data with { Png = [] }));
+            throw ImageBudgetExceeded();
+        }
     }
     private static ProjectGeometryPointDto Point(CanvasPoint point) => new(point.X, point.Y);
     private static ProjectGeometryMatrixDto Matrix(SceneMatrix matrix) => new(matrix.A, matrix.B, matrix.C, matrix.D, matrix.Tx, matrix.Ty);
@@ -130,11 +139,13 @@ internal static class SceneMeasurementWorker
             throw new WorkerProtocolException("测量像素格式或预算无效。");
         using var bitmap = new SKBitmap(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         if (bitmap.GetPixels() == IntPtr.Zero || bitmap.RowBytes != frame.Stride) throw new WorkerProtocolException("测量PNG缓冲分配失败。");
-        var pixels = frame.PixelMemory.ToArray(); Marshal.Copy(pixels, 0, bitmap.GetPixels(), pixels.Length);
+        frame.PixelMemory.Span.CopyTo(bitmap.GetPixelSpan());
         using var image = SKImage.FromBitmap(bitmap);
         using var encoded = image.Encode(SKEncodedImageFormat.Png, 100) ?? throw new WorkerProtocolException("测量PNG编码失败。");
-        if (encoded.Size is <= 0 or > SceneMeasurementContract.MaximumResponseBytes)
-            throw new WorkerProtocolException("完整PNG超过测量响应预算。", "SceneMeasurementBudgetExceeded");
+        if (encoded.Size <= 0) throw new WorkerProtocolException("测量PNG为空。");
+        if (encoded.Size > SceneMeasurementContract.MaximumResponseBytes / 4 * 3) throw ImageBudgetExceeded();
         return encoded.ToArray();
     }
+    private static WorkerProtocolException ImageBudgetExceeded() =>
+        new("测量图片编码后超出响应预算。", "SceneMeasurementImageBudgetExceeded");
 }

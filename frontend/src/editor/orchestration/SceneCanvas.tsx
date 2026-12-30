@@ -23,8 +23,6 @@ type CanvasMode = 'time' | 'layout';
 
 /** 时间预览模式只要几何，PNG 用小图。 */
 const TIME_MEASURE_SIZE = { width: 320, height: 180 };
-/** 暂停后播放头或修订停住这么久才测量（W4 设计 §13.6）。 */
-const SETTLE_MS = 300;
 /** 位移小于这么多屏幕像素时当作点选（§13.7）。 */
 const DRAG_THRESHOLD_PX = 2;
 const NO_MEASUREMENT = '后端没有开放画面测量，不能显示框、点选和拖动。';
@@ -84,46 +82,40 @@ export function SceneCanvas(props: {
   const layoutSize = useMemo(() => fitPreviewSize(canvasWidth, canvasHeight), [canvasWidth, canvasHeight]);
   const timeSize = useMemo(() => fitPreviewSize(canvasWidth, canvasHeight, TIME_MEASURE_SIZE), [canvasWidth, canvasHeight]);
 
+  const device = useObservable(renderDevice.state$);
   const [controller, setController] = useState<SceneMeasurementController | null>(null);
   useEffect(() => {
     if (!available) return;
     const next = new SceneMeasurementController(client, session.projectSessionId, { device: renderDevice });
     setController(next);
     return () => next.dispose();
-  }, [available, session]);
-
-  // 每 100 毫秒看一次想测什么：布局参考按修订测；时间预览在暂停时按播放头测，播放头或修订停住 300 毫秒后才测。
-  // 同一次只请求一回（失败了也不重复请求），变了才再请求。
-  const latest = useRef({ mode, layoutSize, timeSize });
-  latest.current = { mode, layoutSize, timeSize };
-  useEffect(() => {
-    if (!controller) return;
-    let requested = '';
-    let pending: { key: string; at: number } | undefined;
-    const timer = setInterval(() => {
-      const { mode: current, layoutSize: big, timeSize: small } = latest.current;
-      let want: MeasurementWant | undefined;
-      if (current === 'layout') want = { mode: 'layout', revision: session.latestRevision, timeUs: null, ...big };
-      else if (!audio || (audio.state.status === 'ready' && !audio.playing))
-        want = { mode: 'time', revision: session.latestRevision, timeUs: Math.max(0, Math.round(previewTimeUs(audio))), ...small };
-      if (!want) {
-        pending = undefined;
-        return;
-      }
-      const key = JSON.stringify(want);
-      if (key === requested) return;
-      const now = performance.now();
-      if (pending?.key !== key) pending = { key, at: now };
-      if (current === 'time' && now - pending.at < SETTLE_MS) return;
-      requested = key;
-      controller.measure(want);
-    }, 100);
-    return () => clearInterval(timer);
-  }, [controller, audio, session]);
+  }, [available, session, device.preference, device.backends?.defaultBackend]);
 
   const measured = useObservable(controller?.state$ ?? IDLE_MEASUREMENT);
   const audioState = useObservable(audio?.state$ ?? IDLE_AUDIO);
   const playing = !!audio && audioState.playing;
+  const trackMeasurement = useCallback((retry = false) => {
+    if (!controller) return;
+    let want: MeasurementWant | undefined;
+    if (!replacing && !document.hidden) {
+      if (mode === 'layout') want = { mode, revision: session.latestRevision, timeUs: null, ...layoutSize };
+      else if (!audio || (audio.state.status === 'ready' && !audio.playing))
+        want = { mode, revision: session.latestRevision, timeUs: Math.max(0, Math.round(previewTimeUs(audio))), ...timeSize };
+    }
+    controller.track(want, performance.now(), retry);
+  }, [controller, replacing, mode, session, layoutSize, timeSize, audio]);
+  useEffect(() => {
+    const refresh = () => trackMeasurement();
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    // 播放期间不需要测量时间帧。暂停后仍需采样拖动中的播放头。
+    const timer = replacing || (mode === 'time' && playing) ? undefined : setInterval(refresh, 100);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [trackMeasurement, playing, replacing, mode]);
+
   const leadInUs = props.leadIn && leadInPreviewTime(props.leadIn, audioState.durationUs);
   const selected = useMemo(() => !view.rangeWarning && view.lineIds && view.lineIds.length > 1
     ? selectedLineFrame(state.linesByBranch[view.branchId] ?? [], view.lineIds, audioState.durationUs) : undefined,
@@ -160,7 +152,7 @@ export function SceneCanvas(props: {
   };
 
   // 正常播放、测量和暂停共用一行提示，不挤压画面或移动命中区域。测量和渲染错误共用画面下方的提示。
-  const error = available && !replacing && measured.status === 'error' ? measured.error ?? '测量失败。' : undefined;
+  const error = available && !replacing && (mode === 'layout' || !playing) && measured.status === 'error' ? measured.error ?? '测量失败。' : undefined;
   const hint = replacing ? '试调静帧，可在属性栏修改位置。'
     : !available ? NO_MEASUREMENT
     : mode === 'time' && playing ? '播放中不显示框，暂停后再点选或拖动。'
@@ -227,10 +219,11 @@ export function SceneCanvas(props: {
         replay={picture?.replay}
         warning={picture?.warning}
         measurementError={error}
+        onRetryMeasurement={error ? () => trackMeasurement(true) : undefined}
         replacement={
           mode === 'layout'
             ? {
-                title: result ? `布局参考 · 修订 ${result.want.revision}` : '布局参考',
+                title: result ? `布局参考 · 修订 ${result.want.revision}${result.measurement.width < result.want.width ? ' · 缩略图' : ''}` : '布局参考',
                 imageUrl: result?.imageUrl,
                 placeholder: '正在测量布局……',
                 hint: `画布 ${canvasWidth && canvasHeight ? `${canvasWidth}×${canvasHeight}` : '未知'} · 时间轴和播放不影响画布。`,

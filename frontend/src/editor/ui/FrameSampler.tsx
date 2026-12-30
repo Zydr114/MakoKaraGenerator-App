@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useI18n } from '../i18n';
 import { framePoint, pixelAt, type FrozenFrame, type Point } from '../model/frame-sample';
 import { formatColor } from '../model/settings';
 import { Button } from './Button';
@@ -11,6 +12,7 @@ interface Sampling {
 
 /** 在弹窗自己的焦点域内只绘制快照。指针移动只读字节数组和 11×11 的放大区。 */
 export function FrameSampler({ sample, finish }: { sample: Sampling; finish: (value?: string) => void }) {
+  const { t } = useI18n();
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const lens = useRef<HTMLCanvasElement>(null);
@@ -32,7 +34,7 @@ export function FrameSampler({ sample, finish }: { sample: Sampling; finish: (va
     context.drawImage(canvas.current, point.x - 5, point.y - 5, 11, 11, 0, 0, 110, 110);
   }, [point, pixels]);
 
-  return <div tabIndex={0} ref={root} className="frame-sampler" role="group" aria-label="成片吸管"
+  return <div tabIndex={0} ref={root} className="frame-sampler" role="group" aria-label={t('ui.frameSampler.ariaLabel')}
     onKeyDownCapture={event => {
       if (event.target !== root.current && event.key !== 'Escape') return;
       event.stopPropagation();
@@ -47,10 +49,10 @@ export function FrameSampler({ sample, finish }: { sample: Sampling; finish: (va
       event.preventDefault();
       setPoint({ x: Math.min(pixels.width - 1, Math.max(0, point.x + dx)), y: Math.min(pixels.height - 1, Math.max(0, point.y + dy)) });
     }}>
-    <span className="hint" role="status">{sample.error ?? sample.frame?.label ?? '正在冻结成片画面…'}</span>
+    <span className="hint" role="status">{sample.error ?? sample.frame?.label ?? t('ui.frameSampler.freezing')}</span>
     {pixels && <>
       <div className="pixel-source">
-        <canvas ref={canvas} width={pixels.width} height={pixels.height} aria-label="冻结画面"
+        <canvas ref={canvas} width={pixels.width} height={pixels.height} aria-label={t('ui.frameSampler.frozenFrameAria')}
           onPointerMove={event => {
             const p = framePoint(event.currentTarget.getBoundingClientRect(), pixels, event.clientX, event.clientY);
             if (p) setPoint(p);
@@ -69,11 +71,11 @@ export function FrameSampler({ sample, finish }: { sample: Sampling; finish: (va
           <div className="hint">X {point.x}　Y {point.y}</div>
         </div>
       </div>
-      <span className="hint">点击画面取色，或用方向键移动，按 Enter 取色。Esc 返回调色。</span>
+      <span className="hint">{t('ui.frameSampler.hint')}</span>
     </>}
     <div className="picker-actions">
-      <Button size="sm" variant="text" onPress={() => finish()}>取消取色</Button>
-      {pixels && <Button size="sm" variant="filled" onPress={() => finish(value)}>选取此色</Button>}
+      <Button size="sm" variant="text" onPress={() => finish()}>{t('ui.frameSampler.cancel')}</Button>
+      {pixels && <Button size="sm" variant="filled" onPress={() => finish(value)}>{t('ui.frameSampler.pick')}</Button>}
     </div>
   </div>;
 }

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useI18n } from '../i18n';
 import { compareJsonNumbers, isJsonNumber } from '../model/json-text';
 
 export interface NumericScrub {
@@ -34,6 +35,7 @@ function adjusted(base: number, distance: number, { step, min, max, integer }: N
 
 /** 未聚焦的数值框可横拖。预览与输入草稿分开，放开才向原控件提交一次。 */
 export function useNumericScrub(raw: string, config: NumericScrub | undefined, commit: (value: string) => void) {
+  const { t } = useI18n();
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<string>();
   const active = preview !== undefined;
@@ -67,7 +69,7 @@ export function useNumericScrub(raw: string, config: NumericScrub | undefined, c
   // 包参数可能是 Int64 或高精度小数，不能无损往返时只允许原文编辑。
   if (!isJsonNumber(raw) || Math.abs(base) > Number.MAX_SAFE_INTEGER || compareJsonNumbers(raw, String(base)) !== 0) return;
   if (config.integer && (!Number.isInteger(base) || !Number.isInteger(config.step))) return;
-  const hint = '横拖调整数值，按住 Shift 精调，Esc 取消，单击输入';
+  const hint = t('ui.numericScrub.hint');
   return {
     value: preview ?? raw,
     input: {

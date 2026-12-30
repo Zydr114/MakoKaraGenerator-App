@@ -4,6 +4,7 @@ import {
   Popover, SliderTrack, type Color,
 } from 'react-aria-components';
 import { ColorPalette, ProjectColors } from './ColorPalette';
+import { useI18n } from '../i18n';
 import type { FrozenFrame } from '../model/frame-sample';
 import { FrameSampler } from './FrameSampler';
 import { Button } from './Button';
@@ -35,6 +36,7 @@ interface Edit {
 }
 
 export function ColorPickerPopover(props: PickerProps) {
+  const { t } = useI18n();
   const rgbOnly = props.outputFormat === 'hex';
   const original = importColor(props.value, rgbOnly)!;
   const project = useContext(ProjectColors);
@@ -95,7 +97,7 @@ export function ColorPickerPopover(props: PickerProps) {
       const frame = await project.capture(abort.signal);
       if (!abort.signal.aborted) setSample({ frame });
     } catch (error) {
-      if (!abort.signal.aborted) setSample({ error: error instanceof Error ? error.message : '当前没有可读取的画面。' });
+      if (!abort.signal.aborted) setSample({ error: error instanceof Error ? error.message : t('ui.colorPicker.noFrameAvailable') });
     }
   };
   const finishSample = (value?: string) => {
@@ -152,28 +154,28 @@ export function ColorPickerPopover(props: PickerProps) {
           }
         }}>
           <ColorPicker value={color} onChange={next => change(next)}>
-            <ColorArea aria-label="饱和度和亮度" colorSpace="hsb" xChannel="saturation" yChannel="brightness"
+            <ColorArea aria-label={t('ui.colorPicker.saturationBrightness')} colorSpace="hsb" xChannel="saturation" yChannel="brightness"
               className="color-picker-area" style={{ '--picker-hue': color.getChannelValue('hue') + 'deg' } as CSSProperties}>
               <ColorThumb className="color-picker-area-thumb" />
             </ColorArea>
             <ColorSlider channel="hue" colorSpace="hsb" className="color-picker-slider hue">
-              <Label className="lbl">色相</Label>
+              <Label className="lbl">{t('ui.colorPicker.hue')}</Label>
               <SliderTrack><ColorThumb className="color-picker-slider-thumb" /></SliderTrack>
             </ColorSlider>
             {!rgbOnly && <ColorSlider channel="alpha" colorSpace="hsb" className="color-picker-slider alpha"
               style={{ '--alpha-color': color.toString('hex') } as CSSProperties}>
-              <Label className="lbl">不透明度</Label>
+              <Label className="lbl">{t('ui.colorPicker.opacity')}</Label>
               <div className="picker-alpha-track">
                 <SliderTrack><ColorThumb className="color-picker-slider-thumb" /></SliderTrack>
               </div>
             </ColorSlider>}
           </ColorPicker>
           <div className="picker-pair">
-            <Button size="sm" variant="ghost" onPress={() => change(original)} aria-label="恢复原色">
-              <span className="color-picker-swatch" style={{ '--picker-color': colorText(original) } as CSSProperties} />原色
+            <Button size="sm" variant="ghost" onPress={() => change(original)} aria-label={t('ui.colorPicker.restoreOriginalAria')}>
+              <span className="color-picker-swatch" style={{ '--picker-color': colorText(original) } as CSSProperties} />{t('ui.colorPicker.original')}
             </Button>
-            <span><span className="color-picker-swatch" style={{ '--picker-color': text } as CSSProperties} />当前</span>
-            {project && <Button variant="tonal" size="sm" icon="colorize" onPress={event => { dropper.current = event.target as HTMLElement; void startSample(); }}>吸管</Button>}
+            <span><span className="color-picker-swatch" style={{ '--picker-color': text } as CSSProperties} />{t('ui.colorPicker.current')}</span>
+            {project && <Button variant="tonal" size="sm" icon="colorize" onPress={event => { dropper.current = event.target as HTMLElement; void startSample(); }}>{t('ui.colorPicker.eyedropper')}</Button>}
           </div>
           <div className="picker-inputs">
             <label className="field sm"><span className="in-lbl">HEX</span>
@@ -188,7 +190,7 @@ export function ColorPickerPopover(props: PickerProps) {
             {!rgbOnly && numeric('A')}
           </div>
           <div className="picker-channels">
-            <Button variant="tonal" size="sm" aria-label="切换 RGB / HSV" isDisabled={!!invalid}
+            <Button variant="tonal" size="sm" aria-label={t('ui.colorPicker.toggleRgbHsv')} isDisabled={!!invalid}
               onPress={() => setHsv(!hsv)}>{hsv ? 'HSV' : 'RGB'}</Button>
             {(hsv ? ['H', 'S', 'V'] as const : ['R', 'G', 'B'] as const).map(numeric)}
           </div>
@@ -196,8 +198,8 @@ export function ColorPickerPopover(props: PickerProps) {
           {valid && <ColorPalette value={text} rgbOnly={rgbOnly} select={hex => change(importColor(hex, rgbOnly, color)!)} />}
           {valid && feedback?.(invalid ? '' : text, colorText(edit.original))}
           <div className="picker-actions">
-            <Button size="sm" variant="text" onPress={() => close(false)}>取消</Button>
-            <Button size="sm" variant="filled" isDisabled={!!invalid} onPress={() => close(true)}>应用</Button>
+            <Button size="sm" variant="text" onPress={() => close(false)}>{t('ui.colorPicker.cancel')}</Button>
+            <Button size="sm" variant="filled" isDisabled={!!invalid} onPress={() => close(true)}>{t('ui.colorPicker.apply')}</Button>
           </div>
         </div>
       </Dialog>

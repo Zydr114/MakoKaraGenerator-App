@@ -3,6 +3,7 @@ import { homeEn } from './home';
 import { sessionEn } from './session';
 import { settingsEn } from './settings';
 import { shellEn } from './shell';
+import { uiEn } from './ui';
 import { workspaceEn } from './workspace';
 
 export const en = {
@@ -11,5 +12,6 @@ export const en = {
   ...sessionEn,
   ...settingsEn,
   ...shellEn,
+  ...uiEn,
   ...workspaceEn,
 };

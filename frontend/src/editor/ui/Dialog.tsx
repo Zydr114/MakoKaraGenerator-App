@@ -2,6 +2,7 @@
 
 import type { CSSProperties, ReactNode } from 'react';
 import { Dialog as AriaDialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { useI18n } from '../i18n';
 import { IconButton } from './Button';
 import { cls, defined } from './cls';
 import { Icon } from './Icon';
@@ -60,8 +61,9 @@ export function Dialog(props: {
 
 /** 分步对话框标题旁的步骤：做过的、当前的、没到的。 */
 export function DialogSteps(props: { steps: readonly string[]; current: number }) {
+  const { t } = useI18n();
   return (
-    <ol className="dsteps" aria-label="步骤">
+    <ol className="dsteps" aria-label={t('ui.dialog.stepsAria')}>
       {props.steps.map((step, i) => (
         <li key={step} className={cls(i === props.current && 'on', i < props.current && 'done')} {...(i === props.current ? { 'aria-current': 'step' as const } : {})}>
           <b>{i < props.current ? <Icon name="check" /> : i + 1}</b>
@@ -86,6 +88,7 @@ export function Sheet(props: {
   closeLabel?: string;
   className?: string;
 }) {
+  const { t } = useI18n();
   return (
     <ModalOverlay
       isOpen={props.open}
@@ -101,7 +104,7 @@ export function Sheet(props: {
             <Heading slot="title">{props.title}</Heading>
             <span className="spacer" />
             {props.headerActions}
-            <IconButton icon="close" label={props.closeLabel ?? '关闭'} onPress={props.onClose} />
+            <IconButton icon="close" label={props.closeLabel ?? t('ui.dialog.close')} onPress={props.onClose} />
           </header>
           {props.toolbar}
           <div className="sbody">{props.children}</div>

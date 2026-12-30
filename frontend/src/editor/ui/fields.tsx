@@ -18,6 +18,7 @@ import {
   TextArea,
   TextField as AriaTextField,
 } from 'react-aria-components';
+import { useI18n } from '../i18n';
 import { rememberColor } from '../model/color-palette';
 import { acceptsFile } from '../model/media';
 import { formatColor, parseColor, type Rgba } from '../model/settings';
@@ -198,6 +199,7 @@ export function NumberField(
     check?: (value: number) => string | undefined;
   },
 ) {
+  const { t } = useI18n();
   const { value, onCommit, min, max, greaterThan, integer, check, scrub, ...rest } = props;
   // 严格下限至少留一个步长。原值更小时，向左拖也不能反而把数值调大。
   const scrubMin = scrub && greaterThan !== undefined
@@ -205,11 +207,11 @@ export function NumberField(
     : min;
   const parse = (text: string): number | string => {
     const parsed = Number(text.trim());
-    if (!text.trim() || !Number.isFinite(parsed)) return '请输入数字。';
-    if (integer && !Number.isInteger(parsed)) return '请输入整数。';
-    if (greaterThan !== undefined && parsed <= greaterThan) return `必须大于 ${greaterThan}。`;
-    if (min !== undefined && parsed < min) return `不能小于 ${min}。`;
-    if (max !== undefined && parsed > max) return `不能大于 ${max}。`;
+    if (!text.trim() || !Number.isFinite(parsed)) return t('ui.field.number.invalid');
+    if (integer && !Number.isInteger(parsed)) return t('ui.field.number.integer');
+    if (greaterThan !== undefined && parsed <= greaterThan) return t('ui.field.number.greaterThan', { value: greaterThan });
+    if (min !== undefined && parsed < min) return t('ui.field.number.min', { value: min });
+    if (max !== undefined && parsed > max) return t('ui.field.number.max', { value: max });
     return check?.(parsed) ?? parsed;
   };
   return (
@@ -233,6 +235,7 @@ export function NumberField(
 /** 外部文字在打开弹窗时仍属于原草稿域，取消保留原文，确认才替换。 */
 export function ColorField(props: FieldLayout & { label: string; value: Rgba; onCommit: (color: Rgba) => unknown; disabled?: boolean; helper?: string;
   onPreview?: (color: Rgba | undefined) => void }) {
+  const { t } = useI18n();
   const { value, onCommit, onPreview, ...rest } = props;
   const [preview, setPreview] = useState<string>();
   const base = formatColor(value);
@@ -255,9 +258,9 @@ export function ColorField(props: FieldLayout & { label: string; value: Rgba; on
     }
   };
   const shown = pending?.base === base ? pending.text : preview;
-  return <CommitField {...rest} disabled={!!pending || !!props.disabled} {...(failed && { helper: '颜色未能保存，请重试。' })}
+  return <CommitField {...rest} disabled={!!pending || !!props.disabled} {...(failed && { helper: t('ui.field.color.saveFailed') })}
     className={cls('color-input', rest.className)} value={base} previewText={shown}
-    colorLead={(inputText, reset) => <ColorPickerPopover label={`选择${props.label}`} value={pending?.base === base ? pending.text : base}
+    colorLead={(inputText, reset) => <ColorPickerPopover label={t('ui.field.color.pickLabel', { label: props.label })} value={pending?.base === base ? pending.text : base}
       inputText={inputText} isDisabled={!!props.disabled || !!pending} onChange={text => {
         setPreview(text);
         const color = text && parseColor(text);
@@ -351,6 +354,7 @@ export function FilePicker(props: {
   /** 没选文件时的说明，缺省为“未选择”。 */
   emptyText?: string;
 }) {
+  const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="file-picker">
@@ -358,8 +362,8 @@ export function FilePicker(props: {
       <Button variant="tonal" icon="upload_file" isDisabled={!!props.disabled} onPress={() => input.current?.click()}>
         {props.label}
       </Button>
-      <span className={props.file ? 'file-name' : 'file-name muted'}>{props.file ? props.file.name : (props.emptyText ?? '未选择')}</span>
-      {props.clearable && props.file && <IconButton icon="close" size="sm" label={`移除 ${props.file.name}`} isDisabled={!!props.disabled} onPress={() => props.onChange(null)} />}
+      <span className={props.file ? 'file-name' : 'file-name muted'}>{props.file ? props.file.name : (props.emptyText ?? t('ui.field.file.notSelected'))}</span>
+      {props.clearable && props.file && <IconButton icon="close" size="sm" label={t('ui.field.file.removeFile', { name: props.file.name })} isDisabled={!!props.disabled} onPress={() => props.onChange(null)} />}
     </div>
   );
 }
@@ -385,6 +389,7 @@ export function FileBox(props: {
   optional?: boolean;
   disabled?: boolean;
 }) {
+  const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const { rejected, onRejected } = props;
@@ -401,7 +406,7 @@ export function FileBox(props: {
     setOver(false);
     const file = event.dataTransfer.files[0];
     if (!file || disabled) return;
-    if (event.dataTransfer.files.length > 1) onRejected('这里只能放一个文件，请单独拖入。');
+    if (event.dataTransfer.files.length > 1) onRejected(t('ui.field.file.singleOnly'));
     else if (acceptsFile(file, props.accept)) pick(file);
     else onRejected(props.rejectText(file));
   };
@@ -424,7 +429,7 @@ export function FileBox(props: {
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
       >
-        <HiddenFileInput ref={input} label={`选择${props.label}`} accept={props.accept} onPick={(file) => file && pick(file)} />
+        <HiddenFileInput ref={input} label={t('ui.field.file.selectLabel', { label: props.label })} accept={props.accept} onPick={(file) => file && pick(file)} />
         <Icon name={props.icon} />
         {props.file ? (
           <span className="filebox-text">
@@ -434,18 +439,18 @@ export function FileBox(props: {
         ) : (
           <span className="filebox-text filebox-empty">{props.emptyText}</span>
         )}
-        <Button variant="ghost" size="sm" aria-label={`${props.file ? '更换' : '选择'}${props.label}`}
+        <Button variant="ghost" size="sm" aria-label={props.file ? t('ui.field.file.replaceLabel', { label: props.label }) : t('ui.field.file.selectLabel', { label: props.label })}
           isDisabled={disabled} onPress={() => input.current?.click()}>
-          {props.file ? '更换' : '选择…'}
+          {props.file ? t('ui.field.file.replace') : t('ui.field.file.select')}
         </Button>
-        {props.file && <IconButton icon="close" size="sm" label={`移除${props.label}`} isDisabled={disabled} onPress={() => pick(null)} />}
+        {props.file && <IconButton icon="close" size="sm" label={t('ui.field.file.removeLabel', { label: props.label })} isDisabled={disabled} onPress={() => pick(null)} />}
       </div>
       {rejected && (
         <div className="filebox-error">
-          <span className="help err" role="alert">{rejected}{props.file && '原文件未更换。'}</span>
+          <span className="help err" role="alert">{rejected}{props.file && t('ui.field.file.originalKept')}</span>
           {(props.file || props.optional) && (
             <Button variant="text" size="sm" isDisabled={disabled} onPress={() => onRejected(undefined)}>
-              {props.file ? '继续用原文件' : '暂不添加'}
+              {props.file ? t('ui.field.file.keepOriginal') : t('ui.field.file.skipForNow')}
             </Button>
           )}
         </div>

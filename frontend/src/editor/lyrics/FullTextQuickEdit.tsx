@@ -14,6 +14,7 @@ import { useObservable } from '../ui/hooks';
 import { Tag } from '../ui/indicators';
 import { isImeKey } from '../ui/is-editing';
 import { computeFullTextDiff, serializeBranchText, type FullTextDiffResult } from './full-text-diff';
+import { QuickEditPane, type PaneSide } from './QuickEditPane';
 import { draftConflict, editDrafts, moveDraftLines, planQuickEdit, type QuickDrafts } from './quick-edit-drafts';
 
 export interface LyricsDraftGuard {
@@ -35,8 +36,9 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
   const sending = useRef(false);
   const [leave, setLeave] = useState<() => void>();
   const [showDiffPanel, setShowDiffPanel] = useState(true);
-  const gutterRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [split, setSplit] = useState<{ left: string; right: string; active: PaneSide }>();
+  const [splitPreview, setSplitPreview] = useState(false);
+  const inputs = useRef(new Map<string, HTMLTextAreaElement>());
   const root = useRef<HTMLElement>(null);
 
   const sources = useMemo(() => branches?.map(b => ({
@@ -54,6 +56,29 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
   const diff = useMemo(() => computeFullTextDiff(lines, draft, {
     inlineRuby, moraOptions: { singing, isKanjiBase: true },
   }), [lines, draft, inlineRuby, singing]);
+
+  // 会话是当前来源的唯一真值。来自侧栏、时间轴或错误定位的切换也只替换当前栏。
+  const side = branchId === split?.left ? 'left' : branchId === split?.right ? 'right' : split?.active;
+  const otherId = side === 'left' ? split?.right : split?.left;
+  const otherLines = otherId && linesByBranch[otherId];
+  const otherText = otherId ? textOf(otherId) : '';
+  const otherDiff = useMemo(() => otherLines ? computeFullTextDiff(otherLines, otherText, {
+    inlineRuby, moraOptions: { singing, isKanjiBase: true },
+  }) : undefined, [otherLines, otherText, inlineRuby, singing]);
+  useLayoutEffect(() => {
+    if (!split || !side) return;
+    if (!otherLines) setSplit(undefined);
+    else if (split.active !== side || split[side] !== branchId) setSplit({ ...split, active: side, [side]: branchId });
+  }, [split, side, branchId, otherLines]);
+  const choose = (id: string, pane?: PaneSide) => {
+    if (pane && split && id !== split.left && id !== split.right) setSplit({ ...split, active: pane, [pane]: id });
+    session.selectBranch(id);
+  };
+  const toggleSplit = (enabled: boolean) => {
+    const other = sources.find(b => b.id !== branchId && b.timingMode === 'independent') ?? sources.find(b => b.id !== branchId);
+    setSplit(enabled && other ? { left: branchId, right: other.id, active: 'left' } : undefined);
+  };
+  const preview = split ? splitPreview : showDiffPanel;
 
   const saveDraft = async (): Promise<boolean> => {
     if (sending.current || !canSave || session.isDisposed) return false;
@@ -108,14 +133,14 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
     if (await confirmAction({ headline: '放弃全部快编草稿？', description: `将还原 ${drafts.size} 个来源的未保存修改。`,
       confirmText: '放弃全部', danger: true })) setDrafts(new Map());
   };
-  const move = (id: string) => {
-    const editor = textareaRef.current;
-    if (!editor || readOnly || sending.current || id === branchId || !linesByBranch[id]) return;
-    const moved = moveDraftLines(draft, textOf(id), editor.selectionStart, editor.selectionEnd);
+  const move = (from: string, id: string) => {
+    const editor = inputs.current.get(from);
+    if (!editor || readOnly || sending.current || id === from || !linesByBranch[id]) return;
+    const moved = moveDraftLines(textOf(from), textOf(id), editor.selectionStart, editor.selectionEnd);
     if (!moved) return toast('请把光标放在有歌词的行，或选中多行歌词。');
-    setDrafts(editDrafts(drafts, state, inlineRuby, [[branchId, moved.source], [id, moved.target]]));
+    setDrafts(editDrafts(drafts, state, inlineRuby, [[from, moved.source], [id, moved.target]]));
     requestAnimationFrame(() => {
-      if (textareaRef.current !== editor) return;
+      if (!editor.isConnected || editor.closest('[hidden]')) return;
       editor.focus({ preventScroll: true });
       editor.setSelectionRange(moved.cursor, moved.cursor);
     });
@@ -131,23 +156,20 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
       if (!event.repeat) onSaveProject();
     }
   };
-  const syncScroll = () => {
-    if (gutterRef.current && textareaRef.current) gutterRef.current.scrollTop = textareaRef.current.scrollTop;
-  };
   useLayoutEffect(() => {
     root.current?.querySelector('[role=tab][aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    syncScroll();
   }, [branchId]);
 
   const toolbar = (
     <>
       <header className="qe-bar">
-        {sources.length > 1 && (
+        {sources.length > 1 && <Switch label="分屏" checked={!!split} onChange={toggleSplit} />}
+        {sources.length > 1 && !split && (
           <MenuTrigger>
             <Button variant="tonal" size="sm" trailingIcon="arrow_drop_down" isDisabled={busy || readOnly || !draft}>
               移动整行到
             </Button>
-            <Menu label="移动当前行或选中行到来源末尾" onAction={id => move(String(id))}>
+            <Menu label="移动当前行或选中行到来源末尾" onAction={id => move(branchId, String(id))}>
               {sources.filter(b => b.id !== branchId).map(b => (
                 <MenuItem key={b.id} id={b.id} description={`${TIMING_MODE_TEXT[b.timingMode]} · 追加到末尾，不带时间`}>
                   {b.label}
@@ -158,8 +180,8 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
         )}
         <Switch label="内联注音" disabled={busy} checked={inlineRuby}
           onChange={next => dirty ? toast('请先保存或放弃所有标签的修改，再切换注音模式。') : setInlineRuby(next)} />
-        <Button variant="text" size="sm" onPress={() => setShowDiffPanel(v => !v)}>
-          {showDiffPanel ? '隐藏变更预览' : '变更预览'}
+        <Button variant="text" size="sm" onPress={() => (split ? setSplitPreview : setShowDiffPanel)(v => !v)}>
+          {preview ? '隐藏变更预览' : '变更预览'}
         </Button>
         <span className="spacer" />
         {dirty && <Button variant="text" size="sm" isDisabled={busy} onPress={() => void discard()}>放弃全部</Button>}
@@ -190,45 +212,30 @@ export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
 
   return (
     <section className="quick-edit" aria-label="全文快编" ref={root}>
-      <Tabs label="快编歌词来源" className="qe-tabs" panelClassName="qe-body" value={branchId}
-        onChange={id => session.selectBranch(id)} header={toolbar}
+      <Tabs label="快编歌词来源" className="qe-tabs" value={branchId} onChange={id => choose(id)}
         options={sources.map(b => ({
-          value: b.id, label: shortBranchName(b.label), keepMounted: true,
+          value: b.id, label: shortBranchName(b.label),
           badge: drafts.has(b.id) ? <span className="qe-unsaved">未保存</span> : undefined,
-        }))}>
-        {id => {
-          const active = id === branchId;
-          return <>
-            <div className="qe-editor-wrap">
-              {active && <div className="qe-gutter" ref={gutterRef} aria-hidden>
-                {(diff.rows.length ? diff.rows : [{ newLineIndex: 0, status: 'unchanged' }]).map(row => (
-                  <div key={row.newLineIndex} className={`qe-gline st-${row.status}`}>
-                    <span className="qe-gmark">{row.status === 'added' ? '+' : row.status === 'modified' ? '~' : ''}</span>
-                    <span className="qe-gnum">{row.newLineIndex + 1}</span>
-                  </div>
-                ))}
-              </div>}
-              <textarea
-                ref={active ? textareaRef : undefined}
-                className="qe-textarea"
-                value={textOf(id)}
-                readOnly={busy || readOnly}
-                spellCheck={false}
-                wrap="off"
-                aria-label="全文歌词编辑器"
-                aria-describedby={inlineRuby ? 'qe-ruby-help' : undefined}
-                aria-invalid={active && !!diff.invalidLine}
-                placeholder="每行一句歌词，未改动的部分会保留时间和注音"
-                onChange={e => setDrafts(editDrafts(drafts, state, inlineRuby, [[id, e.target.value]]))}
-                onScroll={syncScroll}
-                onKeyDown={onKeyDown}
-              />
-            </div>
-            {active && showDiffPanel && <DiffPreview diff={diff} />}
-          </>;
-        }}
-      </Tabs>
+        }))} />
+      {toolbar}
+      <div className="qe-body" data-split={!!split || undefined}>
+        {sources.map(b => {
+          const active = b.id === branchId;
+          const pane = active ? side : b.id === otherId ? (side === 'left' ? 'right' : 'left') : undefined;
+          const destination = active ? otherId : branchId;
+          return <QuickEditPane key={b.id} source={b} sources={sources} side={pane} otherId={destination}
+            active={active} diff={active ? diff : pane ? otherDiff : undefined}
+            text={textOf(b.id)} inlineRuby={inlineRuby} readOnly={busy || readOnly}
+            editorRef={el => { if (el) inputs.current.set(b.id, el); else inputs.current.delete(b.id); }}
+            onChoose={id => choose(id, pane)}
+            onMove={() => { if (destination) move(b.id, destination); }}
+            onChange={text => setDrafts(editDrafts(drafts, state, inlineRuby, [[b.id, text]]))}
+            onKeyDown={onKeyDown} />;
+        })}
+        {preview && <DiffPreview key={branchId} diff={diff} />}
+      </div>
       <footer className="qe-stats">
+        {split && <strong className="small">{side === 'left' ? '左栏' : '右栏'}</strong>}
         <Tag tone="neutral">{diff.stats.totalLines} 行</Tag>
         {diff.stats.modifiedLines > 0 && <Tag tone="warn">修改 {diff.stats.modifiedLines}</Tag>}
         {diff.stats.addedLines > 0 && <Tag tone="ok">新增 {diff.stats.addedLines}</Tag>}

@@ -212,6 +212,20 @@ try {
   await ui.click(page, 'tab', '主歌词');
   check(await page.eval(`${ta}.value === '朝の光\\n風声と空' && document.querySelectorAll('.qe-unsaved').length === 2 && ${atRevision(before)}`),
     '来回切换来源保留两个草稿，保存前工程不变');
+  await ui.setChecked(page, 'switch', '分屏', true);
+  const left = `document.querySelector('[aria-label="左栏歌词编辑器"]')`;
+  const right = `document.querySelector('[aria-label="右栏歌词编辑器"]')`;
+  check(await page.eval(`${left}.value === '朝の光\\n風声と空' && ${right}.value === 'Morning\\nWind\\nHarmony'
+    && ${left}.getBoundingClientRect().right <= ${right}.getBoundingClientRect().left`), '分屏左右并排，优先对照独立计时来源');
+  await ui.menu(page, '右栏来源：英文', '中文');
+  await page.waitFor(`${right}.value === '晨光\\n风声' && ${left}.value === '朝の光\\n風声と空'`, '仅替换右边的来源');
+  await ui.click(page, 'tab', '英文');
+  await ui.fill(page, '左栏歌词编辑器', '朝の光\n風声と空\n和声');
+  await page.eval(`${left}.setSelectionRange(9, 11)`);
+  await ui.click(page, 'button', '移至右栏');
+  await page.waitFor(`${right}.value.endsWith('Harmony\\n和声') && ${left}.value === '朝の光\\n風声と空'`, '选中整行从左移到右');
+  await snapshot(page, 'split');
+  await ui.setChecked(page, 'switch', '分屏', false);
   await ui.click(page, '.seg-btn', '打轴', { scope: '.lyrics-toolbar' });
   await ui.waitDialog(page, '离开全文快编？');
   await ui.clickInDialog(page, '继续编辑');
@@ -221,7 +235,7 @@ try {
   check(await page.eval(`${branchName} === '主歌词' && ${lineTexts}[1] === '風声と空' && ${lineTexts}.length === 2
     && document.querySelector('.line-list .ll-time')?.textContent === '0:00.200'`), '保存全部保留当前标签和未修改行的时间戳');
   await ui.click(page, 'tab', '英文');
-  await page.waitFor(`${lineTexts}[2] === 'Harmony'`, '保存后英文来源也已更新');
+  await page.waitFor(`${lineTexts}[2] === 'Harmony' && ${lineTexts}[3] === '和声'`, '保存后英文来源也已更新');
   await undo(page);
   await page.waitFor(`${atRevision(before + 2)} && ${ta}.value === 'Morning\\nWind'`, '一次撤销英文改动', 10_000);
   await ui.click(page, 'tab', '主歌词');
@@ -287,7 +301,9 @@ try {
   await page.waitFor(atRevision(before + 6), '重新录入第二拍', 5_000);
   await seek(4_800_000);
   await dispatchKey(page, 'l', { code: 'KeyL' });
-  await page.waitFor(atRevision(before + 7), '补打后重新收尾', 5_000);
+  await page.waitFor(`${atRevision(before + 7)}
+    && document.querySelectorAll('.stage-line')[2].querySelectorAll('.stage-tok.kind-content:not(.is-untimed)').length === 2`,
+    '补打后重新收尾并读回两个拍点', 5_000);
   check(await page.eval(`document.querySelectorAll('.stage-line')[2].querySelectorAll('.stage-tok.kind-content:not(.is-untimed)').length === 2`),
     '收尾后 Backspace 撤回整拍并定位回听，补打后仍只有两拍');
 

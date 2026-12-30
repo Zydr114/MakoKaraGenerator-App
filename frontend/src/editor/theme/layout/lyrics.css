@@ -1182,7 +1182,7 @@
 }
 
 .qe-tabs {
-  flex: 1;
+  flex: none;
 }
 
 .qe-tabs .tab-list {
@@ -1221,9 +1221,51 @@
   display: flex;
 }
 
+.qe-pane:not([hidden]) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qe-pane[data-side="left"] {
+  order: -1;
+}
+
+.qe-pane-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+}
+
+.qe-pane-head .qe-source {
+  min-width: 0;
+}
+
+.qe-source span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qe-body[data-split] .qe-gutter {
+  width: 44px;
+}
+
+.qe-body[data-split] .qe-textarea {
+  padding-inline: 10px;
+}
+
+.qe-body[data-split] .qe-diff-side {
+  width: min(300px, 28%);
+  min-width: 0;
+}
+
 .qe-editor-wrap {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   display: flex;
   overflow: hidden;
 }

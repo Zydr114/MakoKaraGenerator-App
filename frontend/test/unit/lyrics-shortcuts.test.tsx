@@ -271,6 +271,11 @@ it('输入法选字确认与取消不应应用或重置时间框，普通回车�
   expect(onEscape).toHaveBeenCalledOnce();
 });
 
+async function toggleQuickOption(label: string) {
+  const field = [...container.querySelectorAll('.qe-bar .switch')].find(el => el.textContent?.includes(label));
+  await act(async () => { field!.querySelector<HTMLInputElement>('input[role=switch]')!.click(); });
+}
+
 async function quickEditor(lines: EditorState['lines'] = [], multiple = false) {
   const rev = revision('1');
   const state$ = new ObservableValue({
@@ -319,7 +324,7 @@ it('全文快编以春日向格式修改注音，格式错误或提交失败时�
       segments: [{ id: 's', text: 'あさ', time: {}, timingStatus: 'missing' }] }],
   }]);
   const input = editor();
-  await act(async () => { container.querySelector<HTMLInputElement>('input[role=switch]')!.click(); });
+  await toggleQuickOption('内联注音');
   expect(input.value).toBe('{朝|あさ}');
   await edit('{朝|');
   expect(container.querySelector('[role=alert]')?.textContent).toContain('第 1 行');
@@ -379,7 +384,7 @@ it('跨标签切换及从侧栏切换保留独立草稿、选区和滚动位置�
 
 it('其他标签注音有误时不提交任何来源，拦截离开或刷新并允许继续修改', async () => {
   const { command, session, guard, editor, tab, edit, apply } = await quickEditor([], true);
-  await act(async () => { container.querySelector<HTMLInputElement>('input[role=switch]')!.click(); });
+  await toggleQuickOption('内联注音');
   await edit('{朝|');
   await tab(1);
   await edit('空');
@@ -397,4 +402,63 @@ it('其他标签注音有误时不提交任何来源，拦截离开或刷新并�
   await act(async () => guard.current!.requestSwitch(leave));
   await click('放弃并离开');
   expect(leave).toHaveBeenCalledOnce();
+});
+
+it('分屏可双向移动选中行，左右编辑器各自滚动，收起时保留焦点栏的文本', async () => {
+  const { editor, session, edit, tab, apply, command } = await quickEditor([], true);
+  await toggleQuickOption('内联注音');
+  await edit('{朝|あさ}\n光\n風');
+  const first = editor();
+  first.setSelectionRange(0, 7);
+  await toggleQuickOption('分屏');
+  const left = container.querySelector<HTMLTextAreaElement>('[aria-label="左栏歌词编辑器"]')!;
+  const right = container.querySelector<HTMLTextAreaElement>('[aria-label="右栏歌词编辑器"]')!;
+  expect(left).toBe(first);
+  expect(right.value).toBe('');
+  expect(container.querySelector('.qe-diff-side')).toBeNull();
+  await click('移至右栏');
+  expect(left.value).toBe('光\n風');
+  expect(right.value).toBe('{朝|あさ}');
+  left.scrollTop = 28;
+  left.dispatchEvent(new Event('scroll'));
+  expect(left.previousElementSibling?.scrollTop).toBe(28);
+  expect(right.previousElementSibling?.scrollTop).toBe(0);
+  await act(async () => { right.focus(); });
+  expect(session.state.branchId).toBe('harmony');
+  expect(right.getAttribute('aria-label')).toBe('右栏歌词编辑器');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(right, '{朝|あさ}\n雲');
+    right.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  right.setSelectionRange(7, 8);
+  await click('移至左栏');
+  expect(left.value).toBe('光\n風\n雲');
+  expect(right.value).toBe('{朝|あさ}');
+  await tab(1);
+  await toggleQuickOption('分屏');
+  expect(editor()).toBe(right);
+  await apply();
+  expect(command.mock.calls[0]![0].edits[1].lines[0].rubySpans[0].segments).toEqual(['あ', 'さ']);
+});
+
+it('分屏后侧栏和页签只切换当前栏，另一来源删除后保留当前草稿', async () => {
+  const { session, edit, tab } = await quickEditor([], true);
+  await edit('朝');
+  const initial = session.state;
+  const three = {
+    ...initial, linesByBranch: { ...initial.linesByBranch, third: [] },
+    branches: [...initial.branches!, { ...initial.branches![1]!, name: 'third', id: 'third' }],
+  };
+  await act(async () => session.state$.set(three));
+  await toggleQuickOption('分屏');
+  const visible = () => [...container.querySelectorAll<HTMLElement>('.qe-pane:not([hidden])')].map(p => p.getAttribute('aria-label'));
+  await tab(2);
+  expect(visible().sort()).toEqual(['harmony', 'third']);
+  await act(async () => session.selectBranch('harmony'));
+  await tab(0);
+  expect(visible().sort()).toEqual(['main', 'third']);
+  expect(container.querySelector<HTMLTextAreaElement>('[aria-label="右栏歌词编辑器"]')!.value).toBe('朝');
+  await act(async () => session.state$.set(initial));
+  expect(visible()).toEqual(['main']);
+  expect(container.querySelector<HTMLTextAreaElement>('.qe-gutter + textarea')!.value).toBe('朝');
 });

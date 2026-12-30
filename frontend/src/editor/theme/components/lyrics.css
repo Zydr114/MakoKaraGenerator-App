@@ -1114,6 +1114,19 @@
   border-top: 1px solid var(--outline-variant);
 }
 
+.qe-pane[data-side="right"] {
+  border-left: 1px solid var(--outline-variant);
+}
+
+.qe-pane-head {
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.qe-pane[data-active] .qe-pane-head {
+  background: color-mix(in srgb, var(--primary) 9%, var(--panel));
+  box-shadow: inset 3px 0 var(--primary);
+}
+
 .qe-bar {
   background: var(--surface-high);
   border-bottom: 1px solid var(--outline-variant);

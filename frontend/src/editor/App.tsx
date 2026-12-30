@@ -7,6 +7,7 @@ import { client, renderDevice, useConnection } from './connection';
 import { ExportStore } from './export/export-store';
 import { EstimateReviewButton } from './export/EstimateReviewButton';
 import { Home } from './home/Home';
+import type { LyricsDraftGuard } from './lyrics/FullTextQuickEdit';
 import type { LibrarySection, LibrarySectionRequest } from './library/LibraryPage';
 import { AuthorDraftStore } from './library/author-draft-store';
 import { COMPONENT_LIBRARY_FEATURE, ComponentLibraryStore, selectedComponent } from './library/component-library-store';
@@ -54,10 +55,16 @@ export function App() {
   const snapshot = useConnection();
   const [session, setSession] = useState<EditorSession | null>(null);
   const [page, setPage] = useState<Page>('home');
-  const splitGuard = useRef<((run: () => void) => void) | null>(null);
+  const lyricsGuard = useRef<LyricsDraftGuard | null>(null);
   const leaveLyrics = (run: () => void) => {
-    if (splitGuard.current) splitGuard.current(run);
+    if (lyricsGuard.current) lyricsGuard.current.requestSwitch(run);
     else run();
+  };
+  const saveCurrent = async (saveAs = false) => {
+    if (!session) return false;
+    const saveDraft = lyricsGuard.current?.saveDraft;
+    if (saveDraft && !(await saveDraft())) return false;
+    return !session.isDisposed && save(session, saveAs);
   };
   const [homeMessage, setHomeMessage] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -376,8 +383,8 @@ export function App() {
           });
         }}
         onBack={() => void goto(editPage)}
-        onSave={(saveAs) => (session ? save(session, saveAs) : Promise.resolve(false))}
-        onClose={async () => { if (splitGuard.current) splitGuard.current(() => void close()); else await close(); }}
+        onSave={saveCurrent}
+        onClose={async () => { if (lyricsGuard.current) lyricsGuard.current.requestSwitch(() => void close()); else await close(); }}
         onProjectSettings={() => openSettings()}
         onAppSettings={() => openAppSettings()}
         onAbout={() => setAboutOpen(true)}
@@ -388,7 +395,7 @@ export function App() {
         {page === 'lyrics' && session ? (
           <LazyPageBoundary resetKey="lyrics" label="歌词工作区" onRetry={LazyWorkspace.reload}>
             <LazyWorkspace.Component
-              splitGuard={splitGuard}
+              lyricsGuard={lyricsGuard}
               session={session}
               audio={audio}
               appearance={appearance}
@@ -408,7 +415,7 @@ export function App() {
               }) : undefined}
               onUndo={() => void session.undo()}
               onRedo={() => void session.redo()}
-              onSave={() => void save(session)}
+              onSave={() => void saveCurrent()}
             />
           </LazyPageBoundary>
         ) : page === 'orchestration' && session && orchestration && appearance ? (

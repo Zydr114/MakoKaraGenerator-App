@@ -4,7 +4,7 @@
 // 2. 动态滚动画布结构：左栏 LinePane + 全宽 LyricsStageCanvas（无旧 WordPreview 栏）、Ghost 伴随层
 // 3. F2 原地注音浮窗：罗马音实时预览（hikari -> ひ・か・り）、Enter 非破坏提交、Shift+Enter 保留拉丁/拼音、撤销
 // 4. 按需词典管理弹窗：点击日语自动注音弹出 NAIST-jdic 0.6.3b / BSD-3-Clause / ~14~16 MB 确认提示并支持取消
-// 5. 全文快编（LCS Diff）：修改一行并应用，保留其他行时间戳与注音，一次撤销还原
+// 5. 全文快编：跨来源移动整行、切换标签、保存全部并留在原处，保留同分支时间戳与注音，一次撤销还原
 // 6. 模式 M1 连打闭环：在未打轴新行上按 J / K / L 直接打轴不报 422、BackSpace 回退撤销
 // 7. 底部时间轴：Q/W 保调变速与双击翻译行轨切换来源
 //
@@ -119,8 +119,8 @@ try {
   for (const [direction, label] of [['ArrowRight', '编辑'], ['ArrowLeft', '打轴']]) {
     await dispatchKey(page, direction);
     await page.waitFor(`document.activeElement?.textContent === '${label}'`, `方向键移到「${label}」`, 5000);
-    await dispatchKey(page, ' ', { code: 'Space', keyCode: 32 });
-    await page.waitFor(`document.activeElement?.matches('.lyrics-toolbar .seg-btn[aria-checked="true"]')`, '空格选择并保留键盘焦点', 5000);
+    await dispatchKey(page, 'Enter', { code: 'Enter', keyCode: 13 });
+    await page.waitFor(`document.activeElement?.matches('.lyrics-toolbar .seg-btn[aria-checked="true"]')`, '回车选择并保留键盘焦点', 5000);
   }
   check(await rev() === 0 && await ui.exists(page, 'button', '播放', { scope: '.transport' }),
     '键盘切换歌词模式不打拍、不播放，方向键可在模式间往返');
@@ -144,7 +144,8 @@ try {
 
   let before = await rev();
   await dispatchKey(page, 'Enter', { code: 'Enter' });
-  await page.waitFor(`${atRevision(before + 1)} && !document.querySelector('.ruby-inline-popover')`, '提交注音并关闭浮窗', 10_000);
+  await page.waitFor(`${atRevision(before + 1)} && !document.querySelector('.ruby-inline-popover')
+    && document.querySelectorAll('.stage-tok.is-sel .st-rseg').length === 3`, '关闭浮窗并读回三拍注音', 10_000);
   check(
     await page.eval(`[...document.querySelectorAll('.stage-tok.is-sel .st-rseg')].map((s) => s.textContent).join('・') === 'ひ・か・り'`),
     'Enter 提交非破坏性多拍注音（ひ・か・り）并立刻呈现在画布上层',
@@ -170,7 +171,8 @@ try {
   await page.eval(uiJs(`const el = document.querySelector('.rip-input'); el.focus(); __ui.setValue(el, 'guang');`));
   before = await rev();
   await dispatchKey(page, 'Enter', { code: 'Enter', shift: true });
-  await page.waitFor(`${atRevision(before + 1)} && !document.querySelector('.ruby-inline-popover')`, 'Shift+Enter 原样提交', 10_000);
+  await page.waitFor(`${atRevision(before + 1)} && !document.querySelector('.ruby-inline-popover')
+    && document.querySelector('.stage-tok.is-sel')?.textContent.includes('guang')`, 'Shift+Enter 原样提交并读回', 10_000);
   check(
     await page.eval(`[...document.querySelectorAll('.stage-tok.is-sel .st-rseg')].map((s) => s.textContent).join('') === 'guang'`),
     'Shift+Enter 原样保留拉丁字母/拼音（guang）',
@@ -196,21 +198,38 @@ try {
   await ui.waitDialogClosed(page, '发音词典管理');
   check((await rev()) === before, '暂不下载词典时歌词与修订保持不变');
 
-  // 5. 全文快编（LCS Diff）：修改第 2 行正文并应用，保留第 1 行时间戳与注音
+  // 5. 编辑主歌词第 2 行，把第 3 行移到英文末尾，跨标签保存并一次撤销。
   await ui.click(page, 'button', '全文快编', { scope: '.lyrics-toolbar' });
-  await page.waitFor(`!!document.querySelector('.quick-edit .qe-textarea')`, '切换到全文快编模式', 10_000);
-  await page.eval(uiJs(`const ta = document.querySelector('.qe-textarea'); ta.focus(); __ui.setValue(ta, '朝の光\\n風声と空\\n未打轴行');`));
+  const ta = `document.querySelector('.quick-edit .qe-gutter + textarea')`;
+  await ui.fill(page, '全文歌词编辑器', '朝の光\n風声と空\n未打轴行');
   await page.waitFor(`document.querySelector('.qe-stats')?.textContent.includes('修改 1')`, 'LCS Diff 预览显示修改 1 行', 5_000);
   before = await rev();
-  await ui.click(page, 'button', '应用并返回打轴', { scope: '.quick-edit' });
-  await page.waitFor(`${atRevision(before + 1)} && !!document.querySelector('.lyrics-stage-shell')`, '全文快编提交并返回画布', 10_000);
-  check(
-    await page.eval(`${lineTexts}[1] === '風声と空' && document.querySelector('.line-list .ll-time')?.textContent === '0:00.200'
-      && [...document.querySelectorAll('.stage-line')[0].querySelectorAll('.st-rseg')].map(el => el.textContent).join('') === 'あさひかり'`),
-    '全文快编：第 2 行正文已更新，第 1 行注音与时间戳无损保留',
-  );
+  await page.eval(`${ta}.setSelectionRange(9, 13)`);
+  await ui.menu(page, '移动整行到', '英文');
+  await ui.click(page, 'tab', '英文');
+  await page.waitFor(`${ta}.value === 'Morning\\nWind\\n未打轴行' && ${branchName} === '英文'`, '工程与标签切到英文，末尾可继续编辑');
+  await ui.fill(page, '全文歌词编辑器', 'Morning\nWind\nHarmony');
+  await ui.click(page, 'tab', '主歌词');
+  check(await page.eval(`${ta}.value === '朝の光\\n風声と空' && document.querySelectorAll('.qe-unsaved').length === 2 && ${atRevision(before)}`),
+    '来回切换来源保留两个草稿，保存前工程不变');
+  await ui.click(page, '.seg-btn', '打轴', { scope: '.lyrics-toolbar' });
+  await ui.waitDialog(page, '离开全文快编？');
+  await ui.clickInDialog(page, '继续编辑');
+  await snapshot(page, 'quick-edit');
+  await ui.click(page, 'button', '保存全部 (2)', { scope: '.quick-edit' });
+  await page.waitFor(`${atRevision(before + 1)} && !!${ta} && !document.querySelector('.qe-unsaved')`, '全文快编保存并留在原标签', 10_000);
+  check(await page.eval(`${branchName} === '主歌词' && ${lineTexts}[1] === '風声と空' && ${lineTexts}.length === 2
+    && document.querySelector('.line-list .ll-time')?.textContent === '0:00.200'`), '保存全部保留当前标签和未修改行的时间戳');
+  await ui.click(page, 'tab', '英文');
+  await page.waitFor(`${lineTexts}[2] === 'Harmony'`, '保存后英文来源也已更新');
   await undo(page);
-  await page.waitFor(`${atRevision(before + 2)} && ${lineTexts}[1] === '風声'`, '一次撤销全文快编', 10_000);
+  await page.waitFor(`${atRevision(before + 2)} && ${ta}.value === 'Morning\\nWind'`, '一次撤销英文改动', 10_000);
+  await ui.click(page, 'tab', '主歌词');
+  check(await page.eval(`${ta}.value === '朝の光\\n風声\\n未打轴行'`), '一次撤销恢复两个来源的文本');
+  await ui.click(page, '.seg-btn', '打轴', { scope: '.lyrics-toolbar' });
+  await page.waitFor(`!!document.querySelector('.lyrics-stage-shell')`, '手动切回打轴');
+  check(await page.eval(`[...document.querySelectorAll('.stage-line')[0].querySelectorAll('.st-rseg')].map(el => el.textContent).join('') === 'あさひかり'`),
+    '跨分支快编后回到打轴，原行注音完整');
 
   // 6. 模式 M1 无行时间直接盲打（选中未打轴的第 3 行，按 J -> K -> L）
   await ui.click(page, 'row', '3 未打轴行');

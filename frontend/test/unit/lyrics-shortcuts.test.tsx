@@ -2,7 +2,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { FullTextQuickEdit } from '../../src/editor/lyrics/FullTextQuickEdit';
+import { ObservableValue } from '../../src/client';
+import { revision } from '../../src/protocol';
+import { FullTextQuickEdit, type LyricsDraftGuard } from '../../src/editor/lyrics/FullTextQuickEdit';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 import { TextField } from '../../src/editor/ui/fields';
 import { TapFeedback } from '../../src/editor/audio/tap-feedback';
@@ -269,44 +271,54 @@ it('输入法选字确认与取消不应应用或重置时间框，普通回车�
   expect(onEscape).toHaveBeenCalledOnce();
 });
 
-it('全文快编只在输入法结束后响应 Ctrl+Enter，候选确认不写入工程', async () => {
-  const command = vi.fn(async () => undefined);
-  const session = { supportsCommand: () => true, command } as unknown as EditorSession;
-  await act(async () => {
-    root.render(<FullTextQuickEdit session={session} branchId="main" lines={[]} singing={singingDefaults}
-      onDone={vi.fn()} onCancel={vi.fn()} />);
-  });
-  const input = container.querySelector('textarea')!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '光');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  await act(async () => {
-    input.dispatchEvent(candidateKey('Enter', { ctrlKey: true, isComposing: true }));
-    input.dispatchEvent(candidateKey('Enter', { metaKey: true }, true));
-  });
-  expect(command).not.toHaveBeenCalled();
-  await act(async () => { input.dispatchEvent(candidateKey('Enter', { ctrlKey: true })); });
-  expect(command).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'lyrics.applyTextDiff' }));
-});
-
-it('全文快编以春日向格式修改注音，格式错误或提交失败时保留草稿', async () => {
-  const command = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce({ changed: true });
-  const session = { supportsCommand: () => true, command } as unknown as EditorSession;
-  const done = vi.fn();
-  await act(async () => {
-    root.render(<FullTextQuickEdit session={session} branchId="main" lines={[{
-      branchId: 'main', id: 'l1', text: '朝', tokens: [{ id: 't', lineId: 'l1', text: '朝' }],
-      ruby: [{ id: 'r', baseTokenId: 't', text: 'あさ', alignment: 'center', gapPx: 2, relativeScale: 0.5,
-        segments: [{ id: 's', text: 'あさ', time: {}, timingStatus: 'missing' }] }],
-    }]} singing={singingDefaults} onDone={done} onCancel={vi.fn()} />);
-  });
-  const input = container.querySelector('textarea')!;
+async function quickEditor(lines: EditorState['lines'] = [], multiple = false) {
+  const rev = revision('1');
+  const state$ = new ObservableValue({
+    lines, linesByBranch: { main: lines, ...(multiple && { harmony: [] }) },
+    branches: (multiple ? ['main', 'harmony'] : ['main']).map(id => ({ id, name: id, timingMode: 'independent' })),
+    branchId: 'main', summary: { isReadOnly: false, projectRevision: rev }, linesRevision: rev,
+  } as unknown as EditorState);
+  const command = vi.fn().mockResolvedValue(undefined);
+  const session = {
+    state$, get state() { return state$.get(); }, latestRevision: rev, command,
+    supportsCommand: (type: string) => type === 'lyrics.applyTextDiff', waitForRefresh: async () => {},
+    selectBranch: (branchId: string) => state$.update(s => ({ ...s, branchId, lines: s.linesByBranch[branchId]! })),
+  } as unknown as EditorSession;
+  const guard = { current: null } as { current: LyricsDraftGuard | null };
+  const onSaveProject = vi.fn();
+  await act(async () => root.render(<FullTextQuickEdit session={session} singing={singingDefaults}
+    guard={guard} onSaveProject={onSaveProject} />));
+  const editor = () => container.querySelector<HTMLTextAreaElement>('.qe-gutter + textarea')!;
   const edit = async (value: string) => act(async () => {
+    const input = editor();
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  const apply = async () => act(async () => { input.dispatchEvent(candidateKey('Enter', { ctrlKey: true })); });
+  const apply = async () => act(async () => { editor().dispatchEvent(candidateKey('Enter', { ctrlKey: true })); });
+  const tab = async (index: number) => act(async () => { container.querySelectorAll<HTMLElement>('[role=tab]')[index]!.click(); });
+  return { command, session, guard, editor, tab, edit, apply, onSaveProject };
+}
+
+it('全文快编只在输入法结束后响应 Ctrl+Enter，候选确认不写入工程', async () => {
+  const { command, editor, edit, apply } = await quickEditor();
+  await edit('光');
+  await act(async () => {
+    editor().dispatchEvent(candidateKey('Enter', { ctrlKey: true, isComposing: true }));
+    editor().dispatchEvent(candidateKey('Enter', { metaKey: true }, true));
+  });
+  expect(command).not.toHaveBeenCalled();
+  await apply();
+  expect(command).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'lyrics.applyTextDiff' }),
+    expect.objectContaining({ preserveSelection: true }));
+});
+
+it('全文快编以春日向格式修改注音，格式错误或提交失败时保留草稿', async () => {
+  const { command, guard, editor, edit, apply } = await quickEditor([{
+    branchId: 'main', id: 'l1', text: '朝', tokens: [{ id: 't', lineId: 'l1', text: '朝' }],
+    ruby: [{ id: 'r', baseTokenId: 't', text: 'あさ', alignment: 'center', gapPx: 2, relativeScale: 0.5,
+      segments: [{ id: 's', text: 'あさ', time: {}, timingStatus: 'missing' }] }],
+  }]);
+  const input = editor();
   await act(async () => { container.querySelector<HTMLInputElement>('input[role=switch]')!.click(); });
   expect(input.value).toBe('{朝|あさ}');
   await edit('{朝|');
@@ -320,9 +332,69 @@ it('全文快编以春日向格式修改注音，格式错误或提交失败时�
   expect(command).toHaveBeenCalledExactlyOnceWith({
     type: 'lyrics.applyTextDiff', branchId: 'main',
     lines: [{ text: '朝', sourceLineId: 'l1', rubySpans: [{ start: 0, length: 1, segments: ['ちょ', 'う'] }] }],
-  });
-  expect(done).not.toHaveBeenCalled();
+  }, expect.any(Object));
+  expect(guard.current).not.toBeNull();
   expect(input.value).toBe('{朝|ちょう}');
+  command.mockResolvedValueOnce({ changed: true });
   await apply();
-  expect(done).toHaveBeenCalledOnce();
+  expect(guard.current).toBeNull();
+  expect(editor()).toBe(input);
+});
+
+it('跨标签切换及从侧栏切换保留独立草稿、选区和滚动位置，保存全部后跟随工程撤销', async () => {
+  const { command, session, guard, editor, tab, edit, apply } = await quickEditor([], true);
+  await edit('光\n朝');
+  editor().setSelectionRange(0, 1);
+  editor().scrollTop = 28;
+  await tab(1);
+  expect(session.state.branchId).toBe('harmony');
+  expect(editor().value).toBe('');
+  await edit('空');
+  await act(async () => session.selectBranch('main'));
+  expect(editor().value).toBe('光\n朝');
+  expect(editor().selectionEnd).toBe(1);
+  expect(editor().scrollTop).toBe(28);
+  expect(container.querySelectorAll('.qe-unsaved')).toHaveLength(2);
+  const before = session.state;
+  const a = ['光', '朝'].map((text, i) => ({ id: String(i), text, branchId: 'main', tokens: [], ruby: [] }));
+  command.mockImplementationOnce(async () => {
+    session.state$.set({ ...before, lines: a, linesByBranch: { main: a, harmony: [{ ...a[0]!, text: '空', branchId: 'harmony' }] } });
+    return { changed: true };
+  });
+  await apply();
+  expect(command).toHaveBeenCalledExactlyOnceWith({
+    type: 'project.applyEdits', edits: [
+      { type: 'lyrics.applyTextDiff', branchId: 'main', lines: [{ text: '光' }, { text: '朝' }] },
+      { type: 'lyrics.applyTextDiff', branchId: 'harmony', lines: [{ text: '空' }] },
+    ],
+  }, expect.objectContaining({ preserveSelection: true }));
+  expect(guard.current).toBeNull();
+  expect(editor().value).toBe('光\n朝');
+  expect(container.querySelectorAll('.qe-unsaved')).toHaveLength(0);
+  await act(async () => session.state$.set(before));
+  expect(editor().value).toBe('');
+  await tab(1);
+  expect(editor().value).toBe('');
+});
+
+it('其他标签注音有误时不提交任何来源，拦截离开或刷新并允许继续修改', async () => {
+  const { command, session, guard, editor, tab, edit, apply } = await quickEditor([], true);
+  await act(async () => { container.querySelector<HTMLInputElement>('input[role=switch]')!.click(); });
+  await edit('{朝|');
+  await tab(1);
+  await edit('空');
+  await apply();
+  expect(session.state.branchId).toBe('main');
+  expect(editor().value).toBe('{朝|');
+  expect(command).not.toHaveBeenCalled();
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  const leave = vi.fn();
+  await act(async () => guard.current!.requestSwitch(leave));
+  await click('继续编辑');
+  expect(leave).not.toHaveBeenCalled();
+  await tab(1);
+  expect(editor().value).toBe('空');
+  await act(async () => guard.current!.requestSwitch(leave));
+  await click('放弃并离开');
+  expect(leave).toHaveBeenCalledOnce();
 });

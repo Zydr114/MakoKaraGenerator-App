@@ -1,200 +1,292 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { EditorLine } from '../model/lyrics';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { branchScopeName, shortBranchName, TIMING_MODE_TEXT } from '../model/branches';
 import type { SingingRules } from '../phonetics/mora-splitter';
 import type { EditorSession } from '../session/editor-session';
+import { undoAction } from '../session/undo-action';
 import { Button } from '../ui/Button';
-import { isImeKey } from '../ui/is-editing';
+import { Dialog } from '../ui/Dialog';
+import { Menu, MenuItem, MenuTrigger } from '../ui/Menu';
+import { Tabs } from '../ui/Tabs';
 import { Switch } from '../ui/choices';
+import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
+import { useObservable } from '../ui/hooks';
 import { Tag } from '../ui/indicators';
-import { computeFullTextDiff, serializeBranchText } from './full-text-diff';
+import { isImeKey } from '../ui/is-editing';
+import { computeFullTextDiff, serializeBranchText, type FullTextDiffResult } from './full-text-diff';
+import { draftConflict, editDrafts, moveDraftLines, planQuickEdit, type QuickDrafts } from './quick-edit-drafts';
 
-/**
- * 「全文快编」（Phase 3 §5.2）：
- * - 带行号与实时变更指示的多行编辑器（默认纯文本，可选切换内联注音 `{二人|ふたり}`）；
- * - 实时执行行级 + 字素级 LCS Diff 预览，直观展示未变/修改/新增/删除行数与预计保留的时间戳词元数；
- * - 点击「应用并返回打轴」提交 `lyrics.applyTextDiff`（单条可撤销历史），无损保留未改动字符的时间轴、注音与样式覆写。
- */
-export function FullTextQuickEdit(props: {
+export interface LyricsDraftGuard {
+  requestSwitch: (run: () => void) => void;
+  saveDraft?: () => Promise<boolean>;
+}
+
+export function FullTextQuickEdit({ session, singing, guard, onSaveProject }: {
   session: EditorSession;
-  branchId: string;
-  lines: readonly EditorLine[];
   singing: SingingRules;
-  onDirty?: (dirty: boolean) => void;
-  onDone: () => void;
-  onCancel: () => void;
+  guard: RefObject<LyricsDraftGuard | null>;
+  onSaveProject: () => void;
 }) {
-  const { session, branchId, lines, singing, onDone, onCancel } = props;
+  const state = useObservable(session.state$);
+  const { branchId, branches, linesByBranch, lines } = state;
   const [inlineRuby, setInlineRuby] = useState(false);
-  const [draft, setDraft] = useState(() => serializeBranchText(lines, false));
+  const [drafts, setDrafts] = useState<QuickDrafts>(() => new Map());
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const [leave, setLeave] = useState<() => void>();
   const [showDiffPanel, setShowDiffPanel] = useState(true);
   const gutterRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const root = useRef<HTMLElement>(null);
 
-  // Re-initialize draft when switching branches.
-  useEffect(() => {
-    setDraft(serializeBranchText(lines, inlineRuby));
-  }, [branchId]);
+  const sources = useMemo(() => branches?.map(b => ({
+    ...b, label: branchScopeName({ branchId: b.id, branches }),
+  })) ?? [{ id: branchId, label: '主歌词', timingMode: 'independent' as const }], [branchId, branches]);
+  const originals = useMemo(() => new Map(sources.map(b => [b.id, serializeBranchText(linesByBranch[b.id] ?? [], inlineRuby)])),
+    [sources, linesByBranch, inlineRuby]);
+  const textOf = (id: string) => drafts.get(id)?.text ?? originals.get(id) ?? '';
+  const draft = textOf(branchId);
+  const dirty = drafts.size > 0;
+  const readOnly = state.summary.isReadOnly || !session.supportsCommand('lyrics.applyTextDiff');
+  const syncing = state.syncing || !!state.pendingCommands;
+  // project.applyEdits 是批量提交的外层命令，capabilities 只列出内部编辑命令。
+  const canSave = dirty && !readOnly && !busy && !syncing && !state.refreshFailed;
+  const diff = useMemo(() => computeFullTextDiff(lines, draft, {
+    inlineRuby, moraOptions: { singing, isKanjiBase: true },
+  }), [lines, draft, inlineRuby, singing]);
 
-  const dirty = draft !== serializeBranchText(lines, inlineRuby);
-  const toggleInlineRuby = (next: boolean) => {
-    if (dirty) return toast('请先应用或取消当前修改，再切换注音模式。');
-    setInlineRuby(next);
-    setDraft(serializeBranchText(lines, next));
-  };
-
-  const diff = useMemo(
-    () =>
-      computeFullTextDiff(lines, draft, {
-        inlineRuby,
-        moraOptions: { singing, isKanjiBase: true },
-      }),
-    [lines, draft, inlineRuby, singing],
-  );
-
-  useLayoutEffect(() => {
-    props.onDirty?.(busy || dirty);
-    return () => props.onDirty?.(false);
-  }, [props.onDirty, busy, dirty]);
-
-  const canApply = !busy && !diff.invalidLine && diff.stats.hasTextChanges && session.supportsCommand('lyrics.applyTextDiff');
-
-  const apply = async () => {
-    if (!canApply) return;
+  const saveDraft = async (): Promise<boolean> => {
+    if (sending.current || !canSave || session.isDisposed) return false;
+    const live = session.state;
+    const revision = live.summary.projectRevision;
+    if (live.pendingCommands || live.syncing || live.refreshFailed || live.summary.isReadOnly ||
+        live.linesRevision !== revision || session.latestRevision !== revision) {
+      toast('歌词正在同步，请稍后再保存。');
+      return false;
+    }
+    const plan = planQuickEdit(drafts, live, inlineRuby, singing);
+    if (!plan) return false;
+    if ('problem' in plan) {
+      if (live.linesByBranch[plan.branchId]) session.selectBranch(plan.branchId);
+      toast(`「${drafts.get(plan.branchId)!.name}」${plan.problem}，所有草稿均已保留。`);
+      return false;
+    }
+    sending.current = true;
     setBusy(true);
     try {
-      const res = await session.command({ type: 'lyrics.applyTextDiff', branchId, lines: diff.diffLines });
-      if (!res) return;
-      const preserved = res.feedback?.preservedTokenCount ?? 0;
-      const reset = res.feedback?.resetTokenCount ?? 0;
-      toast(`已应用修改，保留 ${preserved} 个词元，重置 ${reset} 个`);
-      onDone();
+      const res = await session.command(plan.command, { guard: rev => rev === revision, preserveSelection: true });
+      if (!res) return false;
+      await session.waitForRefresh();
+      if (session.isDisposed || session.state.refreshFailed) return false;
+      setDrafts(new Map());
+      const results = res.editResults ?? [res];
+      const kept = results.reduce((n, r) => n + (r.feedback?.preservedTokenCount ?? 0), 0);
+      const reset = results.reduce((n, r) => n + (r.feedback?.resetTokenCount ?? 0), 0);
+      toast(`已保存 ${drafts.size} 个来源到工程，保留 ${kept} 个词元，重置 ${reset} 个`,
+        res.changed && res.canUndo ? undoAction(session, res.projectRevision) : undefined);
+      return true;
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
 
+  // 来源切换不经过离开守卫。只有退出快编、切页、保存或关闭工程才处理全部草稿。
+  useLayoutEffect(() => {
+    if (!dirty && !busy) return;
+    guard.current = { requestSwitch: run => { if (!sending.current) setLeave(() => run); }, saveDraft };
+    return () => { guard.current = null; };
+  });
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const discard = async () => {
+    if (await confirmAction({ headline: '放弃全部快编草稿？', description: `将还原 ${drafts.size} 个来源的未保存修改。`,
+      confirmText: '放弃全部', danger: true })) setDrafts(new Map());
+  };
+  const move = (id: string) => {
+    const editor = textareaRef.current;
+    if (!editor || readOnly || sending.current || id === branchId || !linesByBranch[id]) return;
+    const moved = moveDraftLines(draft, textOf(id), editor.selectionStart, editor.selectionEnd);
+    if (!moved) return toast('请把光标放在有歌词的行，或选中多行歌词。');
+    setDrafts(editDrafts(drafts, state, inlineRuby, [[branchId, moved.source], [id, moved.target]]));
+    requestAnimationFrame(() => {
+      if (textareaRef.current !== editor) return;
+      editor.focus({ preventScroll: true });
+      editor.setSelectionRange(moved.cursor, moved.cursor);
+    });
+    toast(`已将 ${moved.count} 行移到「${sources.find(b => b.id === id)!.label}」末尾，保存后可独立打轴。`);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isImeKey(event.nativeEvent)) return;
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    if (isImeKey(event.nativeEvent) || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    if (event.key === 'Enter') {
       event.preventDefault();
-      void apply();
+      if (!event.repeat) void saveDraft();
+    } else if (event.key.toLowerCase() === 's' && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) onSaveProject();
     }
   };
-
   const syncScroll = () => {
-    if (gutterRef.current && textareaRef.current) {
-      gutterRef.current.scrollTop = textareaRef.current.scrollTop;
-    }
+    if (gutterRef.current && textareaRef.current) gutterRef.current.scrollTop = textareaRef.current.scrollTop;
   };
+  useLayoutEffect(() => {
+    root.current?.querySelector('[role=tab][aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    syncScroll();
+  }, [branchId]);
 
-  const changedRows = diff.rows.filter((r) => r.status !== 'unchanged');
-
-  return (
-    <section className="quick-edit" aria-label="全文快编">
+  const toolbar = (
+    <>
       <header className="qe-bar">
-        <div className="qe-stats">
-          <Tag tone="neutral">{diff.stats.totalLines} 行</Tag>
-          {diff.stats.modifiedLines > 0 && <Tag tone="warn">修改 {diff.stats.modifiedLines}</Tag>}
-          {diff.stats.addedLines > 0 && <Tag tone="ok">新增 {diff.stats.addedLines}</Tag>}
-          {diff.stats.removedLines > 0 && <Tag tone="error">删除 {diff.stats.removedLines}</Tag>}
-          <span className="faint small">
-            预计保留 {diff.stats.estimatedPreservedTokens} 个词元时间
-          </span>
-        </div>
-        <span className="spacer" />
-        <Switch label="内联注音 {二人|ふたり}" disabled={busy} checked={inlineRuby} onChange={toggleInlineRuby} />
-        <Button variant="text" size="sm" onPress={() => setShowDiffPanel((v) => !v)}>
+        {sources.length > 1 && (
+          <MenuTrigger>
+            <Button variant="tonal" size="sm" trailingIcon="arrow_drop_down" isDisabled={busy || readOnly || !draft}>
+              移动整行到
+            </Button>
+            <Menu label="移动当前行或选中行到来源末尾" onAction={id => move(String(id))}>
+              {sources.filter(b => b.id !== branchId).map(b => (
+                <MenuItem key={b.id} id={b.id} description={`${TIMING_MODE_TEXT[b.timingMode]} · 追加到末尾，不带时间`}>
+                  {b.label}
+                </MenuItem>
+              ))}
+            </Menu>
+          </MenuTrigger>
+        )}
+        <Switch label="内联注音" disabled={busy} checked={inlineRuby}
+          onChange={next => dirty ? toast('请先保存或放弃所有标签的修改，再切换注音模式。') : setInlineRuby(next)} />
+        <Button variant="text" size="sm" onPress={() => setShowDiffPanel(v => !v)}>
           {showDiffPanel ? '隐藏变更预览' : '变更预览'}
         </Button>
-        <Button variant="text" size="sm" isDisabled={busy} onPress={onCancel}>
-          取消
-        </Button>
-        <Button variant="filled" size="sm" icon="check" isDisabled={!canApply} isPending={busy} onPress={() => void apply()}>
-          应用并返回打轴
+        <span className="spacer" />
+        {dirty && <Button variant="text" size="sm" isDisabled={busy} onPress={() => void discard()}>放弃全部</Button>}
+        <Button variant="filled" size="sm" icon="save" isDisabled={!canSave || !!diff.invalidLine}
+          aria-description="保存所有已修改的标签到当前工程，可一次撤销" aria-keyshortcuts="Control+Enter Meta+Enter"
+          isPending={busy} onPress={() => void saveDraft()}>
+          保存全部{dirty && ` (${drafts.size})`}
         </Button>
       </header>
-
       {inlineRuby && (
         <div className="qe-ruby-help small" id="qe-ruby-help">
           {diff.invalidLine ? (
             <span role="alert">第 {diff.invalidLine} 行的注音格式有误，请补全「{'{正文|读音}'}」或只保留正文。</span>
           ) : (
-            <span>春日向注音 · 用 {'{正文|读音}'} 添加或修改注音，去掉标记只留正文即可删除。读音自动分拍，也可用「・」手动分拍。</span>
+            <span>用 {'{正文|读音}'} 编辑注音，只留正文即可删除。读音自动分拍，也可用「・」手动分拍。</span>
           )}
         </div>
       )}
+      {!busy && [...drafts].map(([id, item]) => {
+        const problem = draftConflict(item, linesByBranch[id], inlineRuby);
+        return problem && <div key={id} className="qe-ruby-help small">
+          <span role="alert">「{item.name}」{problem}。请撤销外部修改，或复制草稿后放弃修改。</span>
+          {!linesByBranch[id] && <textarea readOnly aria-label={`${item.name} 的草稿`} value={item.text} />}
+        </div>;
+      })}
+    </>
+  );
 
-      <div className="qe-body">
-        <div className="qe-editor-wrap">
-          <div className="qe-gutter" ref={gutterRef} aria-hidden>
-            {(diff.rows.length > 0 ? diff.rows : [{ newLineIndex: 0, status: 'unchanged' as const }]).map((row) => (
-              <div key={row.newLineIndex} className={`qe-gline st-${row.status}`}>
-                <span className="qe-gmark">
-                  {row.status === 'added' ? '+' : row.status === 'modified' ? '~' : ''}
+  return (
+    <section className="quick-edit" aria-label="全文快编" ref={root}>
+      <Tabs label="快编歌词来源" className="qe-tabs" panelClassName="qe-body" value={branchId}
+        onChange={id => session.selectBranch(id)} header={toolbar}
+        options={sources.map(b => ({
+          value: b.id, label: shortBranchName(b.label), keepMounted: true,
+          badge: drafts.has(b.id) ? <span className="qe-unsaved">未保存</span> : undefined,
+        }))}>
+        {id => {
+          const active = id === branchId;
+          return <>
+            <div className="qe-editor-wrap">
+              {active && <div className="qe-gutter" ref={gutterRef} aria-hidden>
+                {(diff.rows.length ? diff.rows : [{ newLineIndex: 0, status: 'unchanged' }]).map(row => (
+                  <div key={row.newLineIndex} className={`qe-gline st-${row.status}`}>
+                    <span className="qe-gmark">{row.status === 'added' ? '+' : row.status === 'modified' ? '~' : ''}</span>
+                    <span className="qe-gnum">{row.newLineIndex + 1}</span>
+                  </div>
+                ))}
+              </div>}
+              <textarea
+                ref={active ? textareaRef : undefined}
+                className="qe-textarea"
+                value={textOf(id)}
+                readOnly={busy || readOnly}
+                spellCheck={false}
+                wrap="off"
+                aria-label="全文歌词编辑器"
+                aria-describedby={inlineRuby ? 'qe-ruby-help' : undefined}
+                aria-invalid={active && !!diff.invalidLine}
+                placeholder="每行一句歌词，未改动的部分会保留时间和注音"
+                onChange={e => setDrafts(editDrafts(drafts, state, inlineRuby, [[id, e.target.value]]))}
+                onScroll={syncScroll}
+                onKeyDown={onKeyDown}
+              />
+            </div>
+            {active && showDiffPanel && <DiffPreview diff={diff} />}
+          </>;
+        }}
+      </Tabs>
+      <footer className="qe-stats">
+        <Tag tone="neutral">{diff.stats.totalLines} 行</Tag>
+        {diff.stats.modifiedLines > 0 && <Tag tone="warn">修改 {diff.stats.modifiedLines}</Tag>}
+        {diff.stats.addedLines > 0 && <Tag tone="ok">新增 {diff.stats.addedLines}</Tag>}
+        {diff.stats.removedLines > 0 && <Tag tone="error">删除 {diff.stats.removedLines}</Tag>}
+        <span className="faint small">预计保留 {diff.stats.estimatedPreservedTokens} 个词元时间</span>
+        <span className="spacer" />
+        <span className="faint small">{readOnly ? '只读' : 'Ctrl+Enter 保存全部'}</span>
+      </footer>
+      {leave && <Dialog open alert title="离开全文快编？" description={`${drafts.size} 个来源有未保存的修改。`}
+        onClose={() => setLeave(undefined)} actions={<>
+          <Button variant="text" onPress={() => setLeave(undefined)}>继续编辑</Button>
+          <Button variant="text" danger onPress={() => { setLeave(undefined); leave(); }}>放弃并离开</Button>
+          <Button variant="filled" onPress={async () => { setLeave(undefined); if (await saveDraft()) leave(); }}
+            isDisabled={!canSave}>保存全部并离开</Button>
+        </>} />}
+    </section>
+  );
+}
+
+function DiffPreview({ diff }: { diff: FullTextDiffResult }) {
+  const changedRows = diff.rows.filter(row => row.status !== 'unchanged');
+  return (
+    <aside className="qe-diff-side" aria-label="变更预览">
+      <div className="qe-diff-head">
+        <strong>变更预览</strong>
+        <span className="faint small">本来源未改动的部分保留时间和注音</span>
+      </div>
+      <div className="qe-diff-list">
+        {changedRows.length === 0 && diff.removedLines.length === 0 ? (
+          <p className="faint small qe-diff-empty">当前标签没有改动。按 Ctrl+Enter 保存所有标签。</p>
+        ) : (
+          <>
+            {changedRows.map((row) => (
+              <div key={`${row.status}-${row.newLineIndex}`} className={`qe-diff-item st-${row.status}`}>
+                <span className="qe-diff-badge">
+                  第 {row.newLineIndex + 1} 行 · {row.status === 'added' ? '新增' : '修改'}
                 </span>
-                <span className="qe-gnum">{row.newLineIndex + 1}</span>
+                {row.previousText !== undefined && (
+                  <div className="qe-diff-old" lang="ja">
+                    − {row.previousText || '（空行）'}
+                  </div>
+                )}
+                <div className="qe-diff-new" lang="ja">
+                  + {row.displayText || '（空行）'}
+                </div>
               </div>
             ))}
-          </div>
-          <textarea
-            ref={textareaRef}
-            className="qe-textarea"
-            value={draft}
-            disabled={busy}
-            spellCheck={false}
-            wrap="off"
-            aria-label="全文歌词编辑器"
-            aria-describedby={inlineRuby ? 'qe-ruby-help' : undefined}
-            aria-invalid={!!diff.invalidLine}
-            placeholder="每行一句歌词，未改动的部分会保留时间和注音"
-            onChange={(e) => setDraft(e.target.value)}
-            onScroll={syncScroll}
-            onKeyDown={onKeyDown}
-          />
-        </div>
-
-        {showDiffPanel && (
-          <aside className="qe-diff-side" aria-label="变更预览">
-            <div className="qe-diff-head">
-              <strong>变更预览</strong>
-              <span className="faint small">未改动的部分保留时间和注音</span>
-            </div>
-            <div className="qe-diff-list">
-              {changedRows.length === 0 && diff.removedLines.length === 0 ? (
-                <p className="faint small qe-diff-empty">还没有改动。编辑左侧文本后按 Ctrl+Enter 应用。</p>
-              ) : (
-                <>
-                  {changedRows.map((row) => (
-                    <div key={`${row.status}-${row.newLineIndex}`} className={`qe-diff-item st-${row.status}`}>
-                      <span className="qe-diff-badge">
-                        第 {row.newLineIndex + 1} 行 · {row.status === 'added' ? '新增' : '修改'}
-                      </span>
-                      {row.previousText !== undefined && (
-                        <div className="qe-diff-old" lang="ja">
-                          − {row.previousText || '（空行）'}
-                        </div>
-                      )}
-                      <div className="qe-diff-new" lang="ja">
-                        + {row.displayText || '（空行）'}
-                      </div>
-                    </div>
-                  ))}
-                  {diff.removedLines.map((rem) => (
-                    <div key={rem.lineId} className="qe-diff-item st-removed">
-                      <span className="qe-diff-badge">原第 {rem.lineIndex + 1} 行 · 删除</span>
-                      <div className="qe-diff-old" lang="ja">
-                        − {rem.text || '（空行）'}
-                      </div>
-                    </div>
-                  ))}
-                </>
-              )}
-            </div>
-          </aside>
+            {diff.removedLines.map((rem) => (
+              <div key={rem.lineId} className="qe-diff-item st-removed">
+                <span className="qe-diff-badge">原第 {rem.lineIndex + 1} 行 · 删除</span>
+                <div className="qe-diff-old" lang="ja">
+                  − {rem.text || '（空行）'}
+                </div>
+              </div>
+            ))}
+          </>
         )}
       </div>
-    </section>
+    </aside>
   );
 }

@@ -8,7 +8,7 @@ import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
 import { clearTiming } from '../lyrics/clear-timing';
 import { DictionaryManagerDialog } from '../lyrics/DictionaryManagerDialog';
-import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
+import { FullTextQuickEdit, type LyricsDraftGuard } from '../lyrics/FullTextQuickEdit';
 import { useLineSplit, type LineSplit } from '../lyrics/useLineSplit';
 import { useLineActions } from '../lyrics/line-actions';
 import { firstIncompleteTarget, RepairBar, type RepairTask } from '../export/RepairBar';
@@ -128,7 +128,7 @@ export function Workspace(props: {
   audio: AudioController | null;
   appearance: AppearanceStore | null;
   orchestration: OrchestrationStore | null;
-  splitGuard?: React.RefObject<LineSplit['requestSwitch'] | null>;
+  lyricsGuard: React.RefObject<LyricsDraftGuard | null>;
   onOpenPicture?: ((entry: PictureEntry) => void) | undefined;
   onOpen: (page: 'appearance' | 'orchestration', leadIn?: { branchId: string; lineId: string }) => void;
   onUndo: () => void;
@@ -215,11 +215,11 @@ export function Workspace(props: {
   const { requestSwitch } = split;
   const splitting = !!split.draft;
   useLayoutEffect(() => {
-    const guard = props.splitGuard;
-    if (!guard || !splitting) return;
-    guard.current = requestSwitch;
+    const guard = props.lyricsGuard;
+    if (!splitting) return;
+    guard.current = { requestSwitch };
     return () => { guard.current = null; };
-  }, [props.splitGuard, requestSwitch, splitting]);
+  }, [props.lyricsGuard, requestSwitch, splitting]);
 
   const [adding, setAdding] = useState<AddLyricsMode>(null);
   const [mode, setMode] = useState<LyricsWorkMode>('timing');
@@ -249,7 +249,6 @@ export function Workspace(props: {
     setEditTokens(current => current && mode === 'edit' && current.lineId === state.selection?.lineId
       && current.focusId === state.selection.tokenId ? current : null);
   }, [mode, state.selection?.lineId, state.selection?.tokenId]);
-  const [prevNonQuickMode, setPrevNonQuickMode] = useState<Exclude<LyricsWorkMode, 'quickEdit'>>('timing');
   const [loopLine, setLoopLine] = useState(false);
   const [prefs, setPrefs] = useState<TimingPreferences>(() => loadTimingPreferences());
   const [dictStatus, setDictStatus] = useState<DictCacheStatus>({ installed: false, backend: 'none' });
@@ -374,7 +373,6 @@ export function Workspace(props: {
 
   const changeMode = useCallback(
     (next: LyricsWorkMode) => {
-      if (next !== 'quickEdit') setPrevNonQuickMode(next);
       setMode(next);
       const range = session.navigationRange;
       const restored = next === 'edit' && range ? restoredLineMarks(session.state.lines, range.lineIds) : undefined;
@@ -391,12 +389,15 @@ export function Workspace(props: {
     [clearOpenBeat, session],
   );
 
-  const handleModeChange = useCallback((next: LyricsWorkMode) => requestSwitch(() => changeMode(next)), [changeMode, requestSwitch]);
-  const quickDirty = useRef(false);
-  const rememberQuickDirty = useCallback((dirty: boolean) => { quickDirty.current = dirty; }, []);
+  const { lyricsGuard } = props;
+  const handleModeChange = useCallback((next: LyricsWorkMode) => {
+    if (mode === next) return;
+    if (lyricsGuard.current) lyricsGuard.current.requestSwitch(() => changeMode(next));
+    else changeMode(next);
+  }, [changeMode, lyricsGuard, mode]);
   const openCuts = useCallback((line: EditorLine) => {
     if (openBeat || recovering) return toast('请先收尾当前拍，再切分歌词。');
-    if (quickDirty.current || inlineEditingLineId) return toast('请先应用或取消正在编辑的正文。');
+    if (lyricsGuard.current?.saveDraft || inlineEditingLineId) return toast('请先保存或放弃正在编辑的正文。');
     requestSwitch(() => {
       if (session.state.branchId !== line.branchId || !session.state.lines.some(l => l.id === line.id)) return;
       session.select({ lineId: line.id });
@@ -407,7 +408,7 @@ export function Workspace(props: {
         if (row?.dataset.stageLine === line.id) row.querySelector<HTMLButtonElement>('[data-cut]')?.focus();
       });
     });
-  }, [session, openBeat, recovering, inlineEditingLineId, requestSwitch, changeMode]);
+  }, [session, openBeat, recovering, inlineEditingLineId, requestSwitch, changeMode, lyricsGuard]);
   const openLeadIn = useCallback((target: { branchId: string; lineId: string }) =>
     props.onOpen('orchestration', target), [props.onOpen]);
   const { actions, dialogs } = useLineActions(session, openCuts, props.orchestration, openLeadIn);
@@ -1248,13 +1249,10 @@ export function Workspace(props: {
             <PerformerStrip session={session} state={docState} scopes={performerScopes} disabled={splitting} />}
           {mode === 'quickEdit' ? (
             <FullTextQuickEdit
-              onDirty={rememberQuickDirty}
               session={session}
-              branchId={state.branchId}
-              lines={state.lines}
               singing={prefs.singing}
-              onDone={() => handleModeChange('timing')}
-              onCancel={() => handleModeChange(prevNonQuickMode)}
+              guard={lyricsGuard}
+              onSaveProject={props.onSave}
             />
           ) : (
             <LyricsStageCanvas

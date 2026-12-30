@@ -768,6 +768,7 @@ function TreeRow(props: {
         <button
           type="button"
           className="car"
+          aria-expanded={props.expanded}
           aria-label={props.expanded ? '收起' : '展开'}
           onClick={(e) => {
             e.stopPropagation();

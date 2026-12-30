@@ -570,7 +570,7 @@
   .arrangement-lists .seg.sm .seg-btn,
   .arrangement-lists .assign-tools .btn.sm,
   .arrangement-lists .assign-range .btn.sm.text { padding-inline: 4px; gap: 3px; }
-  .arrangement-lists .assign-tools .btn[aria-label="默认前奏样式"] .ic { display: none; }
+  .arrangement-lists .assign-tools .btn[data-action="default-lead-in"] .ic { display: none; }
 }
 @container arrangement (width < 260px) {
   .arrangement-lists .assign-source { max-width: 4em; }

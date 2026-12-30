@@ -956,7 +956,7 @@ button.source-row {
   padding-inline: 12px;
   gap: 6px;
 }
-.basic-style .expression-toggle::after { content: '表达式'; }
+.basic-style .expression-toggle::after { content: attr(data-label); }
 /* 固定颜色下把取色和表达式放在同一行，留足八位色号。其他模式保留整行。 */
 @container basic-style (min-width: 332px) {
   .basic-sub > .expression-color:has(> .color-input.none) {

@@ -5,6 +5,7 @@ import { buildExpressionPreviewScenarios, buildPerformerColorExpression, buildPe
   detectColorPreset, detectStopsPreset, type ExpressionPreviewScenario } from '../model/style-expressions';
 import { formatColor } from '../model/settings';
 import { gradientFrom } from '../model/template-groups';
+import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { ColorField, Select } from '../ui/fields';
@@ -50,7 +51,9 @@ export function ExpressionFieldsProvider({ client, performers, children }: { cli
 }
 
 function FxButton({ open, onPress, disabled, label }: { open: boolean; onPress: () => void; disabled: boolean; label: string }) {
+  const { t } = useI18n();
   return <Button variant={open ? 'tonal' : 'ghost'} size="sm" className="expression-toggle"
+    data-label={t('common.expression')}
     aria-label={label + '表达式编辑器'} aria-haspopup="dialog" aria-expanded={open} isDisabled={disabled} onPress={onPress}>fx</Button>;
 }
 

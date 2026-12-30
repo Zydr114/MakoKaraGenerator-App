@@ -187,21 +187,115 @@ public sealed class GpuStreamSessionTests
     }
 
     [Fact]
+    public async Task RapidPausedSeekCancelsStaleRenderAndCoalescesToLastPositionOnSameTimeline()
+    {
+        using var channel = new Channel { AutoReleaseFrames = true };
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new ConcurrentQueue<long>();
+        await using var stream = new GpuStreamSession(Open, Pool, channel, async (time, seq, token) =>
+        {
+            calls.Enqueue(time);
+            if (seq == 1)
+            {
+                started.SetResult();
+                try { await Task.Delay(Timeout.Infinite, token); }
+                catch (OperationCanceledException) { cancelled.SetResult(); throw; }
+            }
+            token.ThrowIfCancellationRequested();
+            return Frame(new Lease(seq), time);
+        }, false);
+        channel.Control(1, time: 100);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        channel.SeekBurst();
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var frame = await channel.Wait("frame", 1);
+        Assert.Equal(4, frame.GetProperty("controlSeq").GetInt64());
+        Assert.Equal(400, frame.GetProperty("timeUs").GetInt64());
+        Assert.Equal([100L, 400L], calls.ToArray());
+        Assert.True(await stream.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)));
+    }
+
+    [Fact]
+    public async Task StopCancelsObsoleteRenderButStillWaitsForPublishedLease()
+    {
+        using var channel = new Channel();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lease = new Lease(1);
+        await using var stream = new GpuStreamSession(Open, Pool, channel, async (time, seq, token) =>
+        {
+            if (seq == 1) return Frame(lease, time);
+            started.SetResult();
+            try { await Task.Delay(Timeout.Infinite, token); }
+            catch (OperationCanceledException) { cancelled.SetResult(); throw; }
+            throw new InvalidOperationException();
+        }, false);
+        channel.Control(1);
+        var first = await channel.Wait("frame", 1);
+        channel.Control(2, "seek", 500);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var stopped = stream.StopAsync(CancellationToken.None);
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(stopped.IsCompleted);
+        Assert.False(lease.Released);
+        channel.Release(first);
+        Assert.True(await stopped.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.True(lease.Released);
+    }
+
+    [Fact]
+    public async Task SwapDoesNotDisposeUnsentExportedLeaseAndCancelledSwapCannotPublish()
+    {
+        using var channel = new Channel { BlockFrames = true };
+        var oldLease = new Lease(1);
+        var newLease = new Lease(2);
+        await using var stream = new GpuStreamSession(Open, Pool, channel, (time, _, _) =>
+            ValueTask.FromResult(Frame(oldLease, time)), false);
+        channel.Control(1);
+        await channel.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        using var token = new CancellationTokenSource();
+        var cancelledSwap = stream.SwapInputAsync("2", _ => throw new InvalidOperationException(), token.Token);
+        token.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledSwap);
+        var swap = stream.SwapInputAsync("2", _ => Task.FromResult<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>(
+            (time, _, _) => ValueTask.FromResult(new PreviewRenderFrame(
+                new() { PixelWidth = 16, PixelHeight = 16 }, time,
+                DmaBufPreviewPort.AdaptGpuLease(newLease), new PreviewFrameTimings(1, 0)))), CancellationToken.None);
+        Assert.False(oldLease.Disposed);
+        Assert.False(swap.IsCompleted);
+        channel.BlockFrames = false;
+        var oldPacket = await channel.Wait("frame", 1);
+        await swap.WaitAsync(TimeSpan.FromSeconds(3));
+        var newPacket = await channel.Wait("frame", 2);
+        Assert.Equal("1", oldPacket.GetProperty("inputGeneration").GetString());
+        Assert.Equal("2", newPacket.GetProperty("inputGeneration").GetString());
+        Assert.False(oldLease.Released);
+        channel.Release(oldPacket);
+        channel.Release(newPacket);
+        Assert.True(await stream.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.True(oldLease.Released && newLease.Released);
+    }
+
+    [Fact]
     public async Task ClockCorrectionKeepsInflightFrameWithItsCapturedControl()
     {
         using var channel = new Channel { AutoReleaseFrames = true };
         var ready = new TaskCompletionSource<GpuRenderFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lease = new Lease(1);
-        await using var stream = new GpuStreamSession(Open, Pool, channel, (time, seq, _) =>
+        CancellationToken firstToken = default;
+        await using var stream = new GpuStreamSession(Open, Pool, channel, (time, seq, token) =>
         {
-            if (seq == 1) { started.TrySetResult(); return new(ready.Task); }
+            if (seq == 1) { firstToken = token; started.TrySetResult(); return new(ready.Task); }
             return ValueTask.FromResult(Frame(new Lease(seq), time));
         }, false);
         channel.Control(1, mode: "playing");
         await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
         channel.Control(2, time: 1000, mode: "playing");
         await channel.Wait("control-applied", 2);
+        Assert.False(firstToken.IsCancellationRequested);
         ready.SetResult(Frame(lease, 0));
         var frame = await channel.Wait("frame", 1);
         Assert.Equal(1, frame.GetProperty("controlSeq").GetInt64());
@@ -562,7 +656,9 @@ public sealed class GpuStreamSessionTests
         internal readonly ConcurrentQueue<JsonElement> Packets = new();
         private TaskCompletionSource _activity = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private TaskCompletionSource _packetArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal bool BlockFrames, AutoReleaseFrames;
+        internal volatile bool BlockFrames;
+        internal bool AutoReleaseFrames;
+        internal readonly TaskCompletionSource Blocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         /// <summary>前若干次 clock-ping 的回应延后 60 ms 送达，模拟对端一时繁忙（不确定度超过 25 ms）。</summary>
         internal int SlowPongs;
         public Channel()
@@ -628,7 +724,7 @@ public sealed class GpuStreamSessionTests
         public bool TrySend(byte[] packet, System.Runtime.InteropServices.SafeHandle? descriptor = null)
         {
             using var document = JsonDocument.Parse(packet);
-            if (descriptor is not null && BlockFrames) return false;
+            if (descriptor is not null && BlockFrames) { Blocked.TrySetResult(); return false; }
             JsonElement outgoing = document.RootElement.Clone();
             lock (_packetGate)
             {
@@ -661,6 +757,15 @@ public sealed class GpuStreamSessionTests
             internal bool IsEmpty => _inner.IsEmpty;
             internal void Enqueue(byte[] item) { _inner.Enqueue(item); onEnqueue(); }
             internal bool TryDequeue(out byte[]? item) => _inner.TryDequeue(out item);
+        }
+        internal void SeekBurst()
+        {
+            lock (_receiveGate)
+            {
+                Control(2, time: 200);
+                Control(3, time: 300);
+                Control(4, time: 400);
+            }
         }
         internal void ControlAndReadState(long seq, string reset, long time)
         {

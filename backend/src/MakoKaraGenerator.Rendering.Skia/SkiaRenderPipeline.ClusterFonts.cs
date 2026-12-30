@@ -16,13 +16,15 @@ public sealed partial class SkiaRenderPipeline
     {
         internal readonly ILookup<string, KeyValuePair<TextClusterTarget, string>> Fonts =
             frame.ClusterFonts.ToLookup(item => item.Key.BindingId.Value, StringComparer.Ordinal);
+        internal readonly ILookup<string, KeyValuePair<TextClusterTarget, GlyphFace>> Faces =
+            frame.GlyphFaces.ToLookup(item => item.Key.BindingId.Value, StringComparer.Ordinal);
         internal readonly Dictionary<string, LineLayout> Lines = new(StringComparer.Ordinal);
     }
 
     private LineLayout DrawingLayout(PreparedRenderFrame frame, string binding, LineLayout layout)
     {
         var cache = _fontDrawings.GetValue(frame, static owner => new(owner));
-        if (!cache.Fonts.Contains(binding)) return layout;
+        if (!cache.Fonts.Contains(binding) && !cache.Faces.Contains(binding)) return layout;
         if (cache.Lines.TryGetValue(binding, out var existing)) return existing;
 
         var shaped = layout.Shaped;
@@ -35,10 +37,26 @@ public sealed partial class SkiaRenderPipeline
             int index = target.UnitIndex;
             if ((uint)index >= (uint)units.Count)
                 throw new PreparedFrameException("InvalidPreparedClusterTarget", "替换字簇超出当前行的整形范围。");
+            // 显式字形拥有本帧的字面，未指定时才使用替换字体。
+            if (frame.GlyphFaces.ContainsKey(target)) continue;
             var drawing = _geometry.ResolveClusterFont(shaped, index, options[index], family);
             if (ReferenceEquals(units[index], drawing.Unit)) continue;
             units[index] = drawing.Unit;
             options[index] = drawing.Options;
+            changed = true;
+        }
+        Dictionary<int, GlyphDrawing>? drawings = null;
+        foreach (var (target, face) in cache.Faces[binding])
+        {
+            int index = target.UnitIndex;
+            if ((uint)index >= (uint)units.Count)
+                throw new PreparedFrameException("InvalidPreparedClusterTarget", "字形超出当前行的整形范围。");
+            var slot = units[index];
+            var drawing = new GlyphDrawing(face, slot.X + .5 * slot.Advance, options[index].FontSizePx);
+            var box = drawing.Bounds;
+            units[index] = slot with { Glyphs = [new(0, slot.X, 0,
+                new((float)box.Left, (float)box.Top, (float)box.Right, (float)box.Bottom))] };
+            (drawings ??= []).Add(index, drawing);
             changed = true;
         }
         if (!changed) return cache.Lines[binding] = layout;
@@ -53,6 +71,7 @@ public sealed partial class SkiaRenderPipeline
         }
         var visual = new ShapedLine(shaped.Text, shaped.Elements, shaped.Width, shaped.MappingIsExact,
             shaped.MissingGlyphCount, ink, units.MoveToImmutable());
+        if (drawings is not null) _geometry.LayoutEngine.RegisterGlyphs(visual, drawings);
         return cache.Lines[binding] = layout with
         {
             Run = layout.Run with { Shaped = visual }, UnitOptions = options.MoveToImmutable(),
@@ -62,6 +81,12 @@ public sealed partial class SkiaRenderPipeline
     private static GeometrySample DrawingGeometry(PreparedRenderFrame frame, TextClusterGeometrySample cluster)
     {
         var geometry = cluster.Geometry;
+        if (frame.GlyphFaces.TryGetValue(cluster.Target, out var face))
+        {
+            var drawing = new GlyphDrawing(face, geometry.AdvanceBounds.Center.X,
+                cluster.Typography!.FontSizePx, geometry.Baseline.Y);
+            return geometry with { InkBounds = drawing.Bounds, MappedInkVertices = default };
+        }
         if (frame.ClusterFonts.IsEmpty || !frame.ClusterFonts.TryGetValue(cluster.Target, out string? family)
             || cluster.FontInkSource is null) return geometry;
         return geometry with

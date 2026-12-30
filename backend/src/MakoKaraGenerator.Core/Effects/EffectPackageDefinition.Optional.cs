@@ -12,7 +12,7 @@ public sealed partial class EffectPackageDefinition
         var controllers = exports.OfType<EffectControllerDefinition>().ToArray();
         var available = EffectPackageProfiles.CapabilitiesFor(contents.Profile);
         // 新排版权限要求显式顶层 requires，既有 2.10 包对未知可选能力的回退保持原样。
-        bool Granted(string capability) => capability is not ("token.typography" or "cluster.font" or "typography.read")
+        bool Granted(string capability) => capability is not ("token.typography" or "cluster.font" or "typography.read" or "cluster.glyph")
             && available.Contains(capability);
         var byController = new Dictionary<string, List<EffectOptionalRequirement>>(StringComparer.Ordinal);
         foreach (var item in contents.OptionalRequires)

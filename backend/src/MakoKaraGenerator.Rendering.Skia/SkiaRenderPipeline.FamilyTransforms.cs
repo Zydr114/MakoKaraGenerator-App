@@ -125,7 +125,7 @@ public sealed partial class SkiaRenderPipeline
         var sample = scene.Frame;
         var line = scene.Content;
         var basis = layout.Shaped;
-        if (prepared is { ClusterFonts.IsEmpty: false })
+        if (prepared is { ClusterFonts.IsEmpty: false } or { GlyphFaces.IsEmpty: false })
             layout = DrawingLayout(prepared, scene.BindingId!, layout);
         var shaped = layout.Shaped;
         var options = layout.Run.Options;

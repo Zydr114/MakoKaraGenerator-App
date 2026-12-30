@@ -290,7 +290,7 @@ public static partial class ScriptV2PurityAnalyzer
                     or "ShaderResource" or "GraphResource" or "MaterialResource" or "ShaderSlot" or "FloatSlot"
                     or "Float2Slot" or "Float3Slot" or "Float4Slot" or "ColorSlot" or "TextureSlot"
                     or "Mesh" or "Slice" or "Mesh2D" or "Vertex2"
-                    or "GlyphOutline" or "Path2" or "PathSegment" or "PathSample" or "Contour" or "InkSpan" or "SweepSegment"
+                    or "GlyphShape" or "GlyphFace" or "GlyphOutline" or "Path2" or "PathSegment" or "PathSample" or "Contour" or "InkSpan" or "SweepSegment"
                     or "SourcePresentationLoad" or "SourcePresentationSample" or "SourceCursorSegment" or "TextTarget" or "TextWrite"
                     or "ClusterTypography" or "TextOutputSnapshot" or "TextLineLoad" or "TextClusterTarget" or "TextClusterGeometrySample"
                     or "BaseTokenTransform" or "BaseTokenStyle" or "TextClusterTransform"

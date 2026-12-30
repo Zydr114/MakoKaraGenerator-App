@@ -340,7 +340,8 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
         if (count == 0) return;
 
         FontSet fonts = GetOrAddFontSet(options);
-        bool perUnit = unitShader is not null || imageFilter is not null;
+        var drawings = GlyphsFor(line);
+        bool perUnit = unitShader is not null || imageFilter is not null || drawings is not null;
         bool directFill = !perUnit && shader is null && blender is null && blendMode == SKBlendMode.SrcOver
             && color.Alpha == 255 && style == SKPaintStyle.Fill;
         if (!directFill && !perUnit)
@@ -422,6 +423,11 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
                 paint.Shader = unitShader(unit);
                 // A caller can shape other text inside the callback and evict this set.
                 fonts = GetOrAddFontSet(options);
+            }
+            if (drawings is not null && drawings.TryGetValue(drawUnitIndices.IsDefault ? i : drawUnitIndices[i], out var drawing))
+            {
+                drawing.DrawBody(canvas, paint, originX, baselineY);
+                continue;
             }
             var entry = fonts.GetDrawEntry(line, unit);
             foreach (var glyph in unit.Glyphs)

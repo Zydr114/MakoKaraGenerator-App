@@ -40,6 +40,9 @@ public sealed partial class TextOutput
             TextTarget target = new TextTarget.Cluster(cluster.Target);
             if (!frame.Presentations.TokensInBinding.Any(item => item.TokenId == cluster.Target.TokenId && item.BindingId == cluster.Target.BindingId)) continue;
             allowed.Add(target); geometry.Add(target, cluster.Geometry);
+            if (_capabilities.Contains(CapabilityNames.ClusterGlyph) && cluster.Target.RubyId is null
+                && cluster.Typography is not null && cluster.OwnerTokens.Length == 1)
+                (_glyphWrites ??= []).TryAdd(cluster.Target, -1);
             if (_capabilities.Contains(CapabilityNames.ClusterFont) && cluster.Target.RubyId is null && cluster.Typography is not null)
                 (_fontWrites ??= []).TryAdd(cluster.Target, -1);
         }

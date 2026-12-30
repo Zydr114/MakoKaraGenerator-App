@@ -17,8 +17,20 @@ type sealed class MakoKaraGenerator.Scripting.V2.ClusterTypography : System.IEqu
   property System.Single FontSizePx { get; init; }
   property System.String ResolvedFamilyName { get; init; }
   property System.String? FontFamilyName { get; init; }
+type sealed class MakoKaraGenerator.Scripting.V2.GlyphFace
+  property MakoKaraGenerator.Scripting.V2.GlyphShape Body { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.GlyphShape
+  method static MakoKaraGenerator.Scripting.V2.GlyphShape FromPath(MakoKaraGenerator.Scripting.V2.Path2 outline, System.Double unitsPerEm = 1, System.Double? baseline = null, System.Double offsetX = 0, System.Double offsetY = 0, System.Double scale = 1, MakoKaraGenerator.Scripting.V2.PathFillRule fillRule = 0)
+  property MakoKaraGenerator.Scripting.V2.Path2? Path { get; }
+  property MakoKaraGenerator.Scripting.V2.PathFillRule FillRule { get; }
+  property System.Double Baseline { get; }
+  property System.Double OffsetX { get; }
+  property System.Double OffsetY { get; }
+  property System.Double Scale { get; }
+  property System.Double UnitsPerEm { get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
   method System.Void SetFontFamily(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, System.String fontFamilyName)
+  method System.Void SetGlyphShape(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.V2.GlyphShape shape)
 type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
   method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily? other)
   method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
@@ -31,6 +43,18 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily : MakoKara
   method virtual System.String ToString()
   property System.String FamilyName { get; }
   property virtual System.Type EqualityContract { protected get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Glyph : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.Glyph>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? other)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
+  method protected virtual System.Boolean PrintMembers(System.Text.StringBuilder builder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? left, MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? left, MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? right)
+  method virtual MakoKaraGenerator.Scripting.V2.TextWrite.Glyph <Clone>$()
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.V2.GlyphFace Face { get; }
+  property virtual System.Type EqualityContract { protected get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TypographyContext
   property MakoKaraGenerator.Scripting.ParameterValues Parameters { get; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceToken> Tokens { get; }
@@ -39,6 +63,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.TypographyOutput
   method System.Void Set(MakoKaraGenerator.Scripting.TokenId tokenId, System.String? fontFamilyName = null, System.Single? fontSizePx = null)
 type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ClusterFont = cluster.font
+  field const System.String ClusterGlyph = cluster.glyph
   field const System.String TokenTypography = token.typography
   field const System.String TypographyRead = typography.read
 type struct MakoKaraGenerator.Scripting.V2.TextFrame

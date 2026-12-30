@@ -24,6 +24,10 @@ internal sealed partial class FrameEffectHost
                     V2.TextTarget.Group => "group", V2.TextTarget.Mark => "textMark",
                     _ => throw new EffectOutputException("InvalidProjectionTarget", "无效的文字投影目标。"),
                 });
+        if (output.TextWrites.Any(static write => write is V2.TextWrite.Glyph)
+            && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
+                && item.Requires.Contains(V2.CapabilityNames.ClusterGlyph, StringComparer.Ordinal)))
+            throw new EffectOutputException("UndeclaredPackageOutput", "字形替换需要声明 cluster.glyph 的 StyleModulation/cluster 输出。");
         if (output.TextWrites.Any(static write => write is V2.TextWrite.FontFamily)
             && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
                 && item.Requires.Contains(V2.CapabilityNames.ClusterFont, StringComparer.Ordinal)))

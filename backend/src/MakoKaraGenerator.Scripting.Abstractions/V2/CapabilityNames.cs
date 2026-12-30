@@ -16,6 +16,8 @@ public static class CapabilityNames
     public const string ClusterFont = "cluster.font";
     /// <summary>查询当前装载的实际静态字体和字号。</summary>
     public const string TypographyRead = "typography.read";
+    /// <summary>在独立字簇的原字位绘制自定义字形。</summary>
+    public const string ClusterGlyph = "cluster.glyph";
     /// <summary>元素族与底字的局部仿射。</summary>
     public const string TokenAffine = "token.affine";
     /// <summary>整行的局部仿射。</summary>
@@ -159,7 +161,7 @@ public static class CapabilityNames
         TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphWeight, ImageGraphGroup, MaterialUniform,
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,
         SvgVector, SvgAtlas, MediaFeatures,
-        GeometryOutline, SweepInk,
+        GeometryOutline, SweepInk, ClusterGlyph,
         MaterialLocalUV, GraphSpaceLocal, GraphParamsDynamic, ShaderStdlibV1,
         GeometryDeformer, VisualsDynamicPath, VisualsMesh2D, VisualsRibbon, VisualsPolyline, VisualsInstances, VisualsLayersExtended,
         GraphSurfaceFloat, MaterialGlyphSdf, MaterialLayerTransient, GraphNodesV2,

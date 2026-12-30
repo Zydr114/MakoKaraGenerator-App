@@ -126,7 +126,7 @@ internal sealed partial class FrameEffectHost
                         (completed ??= []).Add(new(active.Definition.Id, active.Definition.RuntimeHash, active.Definition.PackageIdentity,
                             scope.Target, scope.BindingId, scope.DrawUnits, scope.Clusters,
                             replacement.Source.Parts, replacement.Source.Bounds, replacement.Mesh));
-                    }, text.ClusterFonts, token);
+                    }, text.ClusterFonts, text.GlyphFaces, token);
 
                 void AddBatch(OverlayBatch batch, bool reserveItems)
                 {

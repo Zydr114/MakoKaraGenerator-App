@@ -33,7 +33,7 @@ internal sealed partial class SkiaOverlayRenderer
             var owner = frame.OverlayOwners.SingleOrDefault(owner => owner.InstanceId == batch.InstanceId);
             if (owner is null) throw;
             string code = error switch { PreparedFrameException prepared => prepared.Code, ImageSurfaceBudgetException budget => budget.Code,
-                ShaderProgramException shader => shader.Code, EffectPackageException package => package.Code, _ => operation + "RenderFailed" };
+                Fx.EffectOutputException output => output.Code, ShaderProgramException shader => shader.Code, EffectPackageException package => package.Code, _ => operation + "RenderFailed" };
             throw owner.Failure(frame.TimeUs, code, error);
         }
     }
@@ -43,13 +43,13 @@ internal sealed partial class SkiaOverlayRenderer
         try
         {
             if (request.PreparedFrame is { } frame)
-                foreach (var batch in frame.OverlayBatches.OfType<Fx.SpriteBatch>())
+                foreach (var batch in Sources(frame).OfType<Fx.SpriteBatch>())
                 {
                     request.CancellationToken.ThrowIfCancellationRequested();
                     leases.Add(OverlayOperation(frame, batch, "Sprite", () => resources.BorrowInputs(batch.Sprites.Select(SpriteImage))));
                 }
             if (request.PreparedFrame is { } prepared)
-                foreach (var batch in prepared.OverlayBatches.OfType<Fx.V2.DynamicVisualBatch>())
+                foreach (var batch in Sources(prepared).OfType<Fx.V2.DynamicVisualBatch>())
                 {
                     request.CancellationToken.ThrowIfCancellationRequested();
                     if (batch.Texture is { } texture)

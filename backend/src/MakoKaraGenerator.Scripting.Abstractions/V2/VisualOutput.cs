@@ -59,16 +59,19 @@ public sealed partial class VisualOutput
     internal ImmutableArray<OverlayBatch> Complete()
     {
         RequireOpen(); _closed = true; RequireReplacements();
+        if (_attachments is not null)
+            foreach (var (id, buffer) in _attachments)
+                _batches.Add(id, new AttachedBatch(_owner, id, buffer.Layer, buffer.Items.ToImmutable()));
         return [.. _batches.Values.OrderBy(static item => item.Id.Value, StringComparer.Ordinal)];
     }
-    internal void Invalidate() { _closed = true; _batches.Clear(); _replacements?.Clear(); _claimed?.Clear(); }
+    internal void Invalidate() { _closed = true; _batches.Clear(); _attachments?.Clear(); _replacements?.Clear(); _claimed?.Clear(); }
     private void RequireOpen()
     {
         if (_closed) throw new EffectOutputException("InvalidVisualOutputStage", "晚期输出已经离开本次调用。");
         _budgetFailure?.Throw();
         _token.ThrowIfCancellationRequested();
     }
-    private void Draw(OverlayBatch batch, VisualPrimitiveKind primitive, string capability, VisualResourceKind resource = VisualResourceKind.None)
+    private void Draw(OverlayBatch batch, VisualPrimitiveKind primitive, string capability, VisualResourceKind resource = VisualResourceKind.None, VisualAttachment? attachment = null)
     {
         RequireOpen();
         if (!_capabilities.Contains(capability)) throw new EffectOutputException("UndeclaredCapability", "包未声明能力：" + capability);
@@ -79,21 +82,23 @@ public sealed partial class VisualOutput
             throw new EffectOutputException("UndeclaredPackageOutput", "本次晚期输出的名字、类型、资源类型或层未在 Declare 中声明。");
         if (!batch.Id.IsValid || !Enum.IsDefined(batch.Layer) || !batch.IsValid)
             throw new EffectOutputException("InvalidOverlay", "图元批次必须是有效的封闭描述。");
-        if (_batches.ContainsKey(batch.Id)) throw new EffectOutputException("DuplicateOverlayBatch", "本实例已经写入同名图元批次。");
+        if (_batches.ContainsKey(batch.Id) || attachment is null && _attachments?.ContainsKey(batch.Id) == true) throw new EffectOutputException("DuplicateOverlayBatch", "本实例已经写入同名图元批次。");
         if (batch is SpriteBatch sprites && sprites.Sprites.Any(sprite => !_resources.Contains(sprite.Image)))
             throw new EffectOutputException("InvalidSpriteResource", "精灵句柄不属于本实例固定包修订。");
         if (batch is PathBatch paths && paths.Paths.Any(path => !_resources.Contains(path.Vector)))
             throw new EffectOutputException("InvalidVectorResource", "矢量句柄不属于本实例固定包修订。");
         if (batch is AtlasSpriteBatch atlas && atlas.Sprites.Any(sprite => !_resources.Contains(sprite.Sprite)))
             throw new EffectOutputException("InvalidSpriteResource", "Atlas 句柄或档位不属于本实例固定包修订。");
+        var item = attachment is null ? null : new AttachedItem(batch, attachment);
+        var buffer = _attachments?.GetValueOrDefault(batch.Id);
         long requested, bytes;
         try
         {
-            if (batch is DynamicVisualBatch or TextSurfaceBatch && batch.ItemCount > declaration.MaxVertices)
+            if (batch is DynamicVisualBatch or TextSurfaceBatch && batch.ItemCount + (buffer?.Count ?? 0) > declaration.MaxVertices)
                 throw new EffectOutputException("VisualOutputBudgetExceeded", "动态批次顶点总数超过声明上限。");
             requested = checked(_count + batch.ItemCount);
             if (requested > _budget.DrawItemLimit) throw new EffectOutputException("VisualOutputBudgetExceeded", "本实例图元超过工程输出预算。");
-            try { bytes = OverlayMemoryCost.Estimate(batch); }
+            try { bytes = item is null ? OverlayMemoryCost.Estimate(batch) : checked(item.Cost + (buffer is null ? 256 : 0)); }
             catch (OverflowException) { throw MemoryExceeded(); }
             if (bytes > ParticleLimits.MaximumFrameBytes - _bytes) throw MemoryExceeded();
             _reserveBytes?.Invoke(bytes);
@@ -106,7 +111,14 @@ public sealed partial class VisualOutput
             _batches.Clear();
             throw;
         }
-        _bytes += bytes; _count = requested; _batches.Add(batch.Id, batch);
+        _bytes += bytes; _count = requested;
+        if (item is null) _batches.Add(batch.Id, batch);
+        else
+        {
+            if (buffer is null) (_attachments ??= []).Add(batch.Id, buffer = new(batch.Layer));
+            buffer.Items.Add(item);
+            buffer.Count += batch.ItemCount;
+        }
     }
     private static EffectOutputException MemoryExceeded()
         => new("VisualOutputMemoryExceeded", "本实例全部图元输出超过固定帧字节预算。");

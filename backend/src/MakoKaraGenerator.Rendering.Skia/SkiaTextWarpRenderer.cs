@@ -23,11 +23,11 @@ internal sealed partial class SkiaTextWarpRenderer
     internal void DrawWarpedTextLayer(ISkiaRenderDevice device, ImageSurfaceBudgetSession surfaceBudget,
         SKCanvas target, RenderRequest request, TextTarget textTarget,
         TextGeometryMapping mapping, Rect2 sourceBounds, ImageSurfaceBudgetFrame? resources, CapturePaint? capture, Action<SKCanvas, CapturePaint?> drawSource,
-        SKBlendMode meshBlend = SKBlendMode.SrcOver)
+        SKBlendMode meshBlend = SKBlendMode.SrcOver, bool overlay = false)
     {
         request.CancellationToken.ThrowIfCancellationRequested();
         try { Draw(); }
-        catch (Exception error) when (error is not (OperationCanceledException or EffectFailureException)
+        catch (Exception error) when (!overlay && error is not (OperationCanceledException or EffectFailureException)
             && (capture?.MaterialOperation != true || error is EffectOutputException
                 { Code: "WarpOutsideDomain" or "WarpGeometryBudgetExceeded" or "InvalidTextGeometryMapping" or "InvalidDeformerFold" }))
         {

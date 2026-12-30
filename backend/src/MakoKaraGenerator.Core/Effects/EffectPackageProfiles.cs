@@ -24,7 +24,7 @@ public static class EffectPackageProfiles
         "audio.spectrum", "audio.rhythm", "audio.gpuTexture", "particles.continuous", "particles.burst", "particles.sources.v2", "particles.attachment",
         "visuals.paths", "visuals.dots", "visuals.segments", "visuals.trails", "visuals.sprites", "visuals.dynamicPath",
         "visuals.mesh2d", "visuals.ribbon", "visuals.polyline", "visuals.instances", "visuals.layers.extended",
-        "visuals.textSurface", "visuals.afterimages", "visuals.replacement",
+        "visuals.textSurface", "visuals.afterimages", "visuals.replacement", "sweep.mask", "visuals.attachment",
         EffectPackageSvgResources.VectorCapability, EffectPackageSvgResources.AtlasCapability, EffectPackageMediaQueries.Capability);
 
     /// <summary>先验证完整包身份，避免向已退出的 SDK 授予当前能力。</summary>

@@ -24,7 +24,7 @@ internal sealed partial class SkiaOverlayRenderer
         try
         {
             if (request.PreparedFrame is { } frame)
-                foreach (var batch in frame.OverlayBatches)
+                foreach (var batch in Sources(frame))
                 {
                     request.CancellationToken.ThrowIfCancellationRequested();
                     switch (batch)

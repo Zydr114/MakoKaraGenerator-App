@@ -46,7 +46,7 @@ public sealed partial class VisualOutput
 
     private void WriteDynamic(OutputId id, VisualPrimitiveKind kind, TextTarget? target, Mesh2D? mesh = null,
         ImmutableArray<Affine2> transforms = default, Path2? path = null, ColorRgba color = default,
-        PathFillRule fillRule = PathFillRule.NonZero, double width = 0)
+        PathFillRule fillRule = PathFillRule.NonZero, double width = 0, VisualAttachment? attachment = null)
     {
         RequireOpen();
         if (!_declarations.TryGetValue(id, out var declaration) || declaration.Primitive != kind || declaration.Placement is not { } placement)
@@ -68,7 +68,7 @@ public sealed partial class VisualOutput
         {
             Placement = placement, Target = target, Mesh = mesh, Transforms = transforms, Texture = declaration.Texture,
             Path = path, Color = color, FillRule = fillRule, StrokeWidth = width,
-        }, kind, PreparedEffectDeclaration.VisualCapability(kind));
+        }, kind, PreparedEffectDeclaration.VisualCapability(kind), attachment: attachment);
     }
 
     internal static OverlayBatch OverrideLayer(OverlayBatch batch, OverlayLayer layer)

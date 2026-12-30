@@ -33,7 +33,7 @@ function getWindowsSystemRoot() {
   return systemRoot;
 }
 
-function runEncodedPowerShell(script, extraEnv = {}) {
+function encodedPowerShell(script, extraEnv = {}) {
   // PowerShell 7's inherited module path can break Windows PowerShell 5.1.
   const childEnv = { ...process.env, ...extraEnv };
   for (const key of Object.keys(childEnv)) {
@@ -41,16 +41,16 @@ function runEncodedPowerShell(script, extraEnv = {}) {
   }
   const encoded = Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, 'utf16le').toString('base64');
   const systemRoot = getWindowsSystemRoot();
-  return childProcess.execFileSync(
-    path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-    ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
-    {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-      env: childEnv,
-    },
-  ).trim();
+  return {
+    command: path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+    options: { encoding: 'utf8', windowsHide: true, env: childEnv },
+  };
+}
+
+function runEncodedPowerShell(script, extraEnv) {
+  const { command, args, options } = encodedPowerShell(script, extraEnv);
+  return childProcess.execFileSync(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
 function getCurrentUserSid() {
@@ -253,7 +253,7 @@ function assertWindowsDirectoryAcl(acl, currentSid, label, resolved) {
 }
 
 // No directory in a failed or truncated batch may populate the trust cache.
-function ensureWindowsPrivateDirs(dirs, options) {
+function windowsDirectoryPlan(dirs, options) {
   const label = options.label ?? 'Private directory';
   const plan = [];
   for (const dir of dirs) {
@@ -266,8 +266,10 @@ function ensureWindowsPrivateDirs(dirs, options) {
     }
     plan.push({ path: dir, exclusive });
   }
-  if (plan.length === 0) return;
-  const result = runEncodedPowerShell(windowsPrivateFs + `
+  return plan;
+}
+
+const ensureScript = windowsPrivateFs + `
 $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
 $count = 0
 foreach ($item in ($env:MAKO_ACL_PLAN | ConvertFrom-Json)) {
@@ -275,7 +277,10 @@ foreach ($item in ($env:MAKO_ACL_PLAN | ConvertFrom-Json)) {
   $count++
 }
 Write-Output ("verified|" + $count + "|" + $sid.Value)
-`, { MAKO_ACL_PLAN: JSON.stringify(plan) });
+`;
+
+function acceptVerifiedPlan(plan, result, options) {
+  const label = options.label ?? 'Private directory';
   const match = /^verified\|(\d+)\|(S-1-\d+(?:-\d+)+)$/.exec(result);
   if (!match || Number(match[1]) !== plan.length || (cachedCurrentUserSid && cachedCurrentUserSid !== match[2])) {
     throw new Error(`${label} batch did not verify all current-user-only DACLs`);
@@ -293,10 +298,32 @@ Write-Output ("verified|" + $count + "|" + $sid.Value)
   }
 }
 
+// Before Electron ready, path setup must finish synchronously. Once the splash
+// is visible, keep processing UI/close events while PowerShell prepares the host.
+async function ensurePrivateDirsAsync(dirPaths, options = {}) {
+  const { signal } = options;
+  signal?.throwIfAborted();
+  if (process.platform !== 'win32') return ensurePrivateDirs(dirPaths, options);
+  const plan = windowsDirectoryPlan(dirPaths.map(dir => path.resolve(dir)), options);
+  if (plan.length === 0) return;
+  const ps = encodedPowerShell(ensureScript, { MAKO_ACL_PLAN: JSON.stringify(plan) });
+  const result = await new Promise((resolve, reject) => {
+    childProcess.execFile(ps.command, ps.args, { ...ps.options, signal }, (error, stdout) => {
+      if (error) reject(error);
+      else resolve(stdout.trim());
+    });
+  });
+  signal?.throwIfAborted();
+  acceptVerifiedPlan(plan, result, options);
+}
+
 function ensurePrivateDirs(dirPaths, options = {}) {
   const dirs = dirPaths.map(dir => path.resolve(dir));
   if (process.platform === 'win32') {
-    ensureWindowsPrivateDirs(dirs, options);
+    const plan = windowsDirectoryPlan(dirs, options);
+    if (plan.length === 0) return;
+    const result = runEncodedPowerShell(ensureScript, { MAKO_ACL_PLAN: JSON.stringify(plan) });
+    acceptVerifiedPlan(plan, result, options);
     return;
   }
 
@@ -403,6 +430,7 @@ module.exports = {
   clearCachesForTesting,
   ensurePrivateDir,
   ensurePrivateDirs,
+  ensurePrivateDirsAsync,
   getCurrentUserSid,
   getWindowsVolumeInfo,
   isInsideRoot,

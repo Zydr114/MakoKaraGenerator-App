@@ -262,7 +262,7 @@ test('standalone Electron and backend share the private portable root without us
   for (const dir of Object.values(electron)) assert.ok(existsSync(dir));
 
   makeFixtureDeployment(tmp);
-  const batches = t.mock.method(privateFs, 'ensurePrivateDirs');
+  const batches = t.mock.method(privateFs, 'ensurePrivateDirsAsync');
   const intercepted = new Error('intercepted before spawn');
   await assert.rejects(backendHost.startBackendProcess({
     dist: tmp, origins: ['http://127.0.0.1:5180'], profile: paths.profile, log: () => {},
@@ -290,6 +290,24 @@ test('standalone Electron and backend share the private portable root without us
   assert.equal(directories[0], paths.profile);
   assert.ok(directories.includes(join(paths.profile, 'runs')));
   assert.equal(existsSync(home), false);
+});
+
+test('aborting during asynchronous ACL admission prevents any backend launch', async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'mako-runtime-abort-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  makeFixtureDeployment(tmp);
+  const controller = new AbortController();
+  t.mock.method(privateFs, 'ensurePrivateDirsAsync', async (_, options) => {
+    assert.equal(options.signal, controller.signal);
+    controller.abort();
+  });
+  let spawned = false;
+  await assert.rejects(backendHost.startBackendProcess({
+    dist: tmp, origins: ['http://127.0.0.1:5180'], profile: join(tmp, 'profile'), log() {},
+    signal: controller.signal,
+    spawnProcess() { spawned = true; },
+  }), { name: 'AbortError' });
+  assert.equal(spawned, false);
 });
 
 test('portable data fails closed on linked or unavailable directories', (t) => {

@@ -21,6 +21,16 @@ function fixture({ readback, response } = {}) {
   const reads = [];
   const batches = [];
   const mockCp = {
+    execFile(command, args, options, callback) {
+      setImmediate(() => {
+        try {
+          options.signal?.throwIfAborted();
+          callback(null, mockCp.execFileSync(command, args, options));
+        } catch (error) {
+          callback(error);
+        }
+      });
+    },
     execFileSync(command, args, options) {
       if (command === path.join(systemRoot, 'System32', 'whoami.exe')) return `"user","${sid}"`;
       if (command === 'icacls.exe') {
@@ -169,13 +179,32 @@ test('Windows private batch rejects partial completion, non-ACL volumes, links a
   assert.equal(fs.existsSync(path.join(runs, 'child')), false);
 });
 
-test('Windows own temporary directory receives only the current SID inheritable DACL', { skip: process.platform !== 'win32' }, t => {
+test('Windows backend ACL preparation yields, supports cancellation and only caches verified paths', async t => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.root, { recursive: true }));
+  const runs = path.join(f.root, 'runs');
+  const run = path.join(runs, 'run-1');
+  const signal = new AbortController();
+  const pending = f.api.ensurePrivateDirsAsync([f.root, runs, run], { exclusive: run, signal: signal.signal });
+  assert.equal(f.batches.length, 0);
+  signal.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(fs.existsSync(runs), false);
+  await f.api.ensurePrivateDirsAsync([f.root, runs, run], { exclusive: run });
+  assert.equal(f.batches.length, 1);
+  assert.equal(f.batches[0].length, 3);
+  f.api.assertPrivateDir(run);
+  assert.deepEqual(f.reads, [f.root, runs, run]);
+});
+
+test('Windows own temporary directory receives only the current SID inheritable DACL', { skip: process.platform !== 'win32' }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mako-acl-real-'));
   t.after(() => fs.rmSync(root, { recursive: true }));
   const api = require('../desktop/runtime/private-fs.cjs');
   const child = path.join(root, "子目录 '$ & [test]");
   const run = path.join(child, 'run-1');
-  api.ensurePrivateDirs([root, child, run], { exclusive: run });
+  api.ensurePrivateDirs([root, child]);
+  await api.ensurePrivateDirsAsync([root, child, run], { exclusive: run });
   assert.throws(() => api.ensurePrivateDirs([run], { exclusive: run }));
   api.clearCachesForTesting();
   api.assertPrivateDir(root);

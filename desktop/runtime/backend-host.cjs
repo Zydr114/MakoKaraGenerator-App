@@ -439,11 +439,13 @@ async function startBackendProcess(options = {}) {
   const dirs = [profile, ...['state', 'projects', 'runs'].map(name => path.join(profile, name))];
   const privateTemp = process.platform === 'win32' && options.env?.TEMP == null ? path.join(profile, 'temp') : null;
   if (privateTemp) dirs.push(privateTemp);
-  privateFs.ensurePrivateDirs([...dirs, runDir], { label: 'Backend directory', exclusive: runDir });
+  await privateFs.ensurePrivateDirsAsync([...dirs, runDir], { label: 'Backend directory', exclusive: runDir, signal });
+  if (signal?.aborted) throw createAbortError('后端启动已取消。');
 
   const credentialFile = path.join(runDir, 'bootstrap.json');
   if (options.bootstrapFile) {
     await fsp.rm(path.resolve(options.bootstrapFile), { force: true });
+    if (signal?.aborted) throw createAbortError('后端启动已取消。');
   }
 
   const env = sanitizedBackendEnvironment(process.env);

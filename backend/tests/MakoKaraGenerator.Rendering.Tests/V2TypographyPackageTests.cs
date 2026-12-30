@@ -106,6 +106,30 @@ public sealed partial class V2TypographyPackageTests
     }
 
     [Fact]
+    public async Task 片头字幕未产生连字时仍保留效果包声明的歌词字体和字号()
+    {
+        var snapshot = Snapshot(Package("demo.caption", "", $$"""
+            output.Set(new TokenId("middle"), "{{Mono}}", 96);
+            """));
+        snapshot = snapshot with { LyricPresentation = TextPresentationTests.CaptionProject(snapshot.Lyrics).LyricPresentation };
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        // 与正式会话一致，字幕预测量和逐帧布局使用同一个几何提供者。
+        var factory = compiled.CreateFactory(static () => new SkiaSceneGeometry());
+        await using var source = await factory.CreateAsync(snapshot);
+        foreach (long time in new[] { 500_000L, 2_000_000L })
+        {
+            var frame = await BaseMaterialPackageFixture.Prepare(source, snapshot, time);
+            Assert.Equal(time < 1_000_000 ? 2 : 0, frame.Scene.Lines.Count(line => line.RichText is not null));
+            var middle = Assert.Single(frame.FinalGeometry, token => token.WithRuby.TokenId.Value == "middle");
+            var typography = Assert.Single(middle.Clusters).Typography!;
+            Assert.Equal(Mono, typography.FontFamilyName);
+            Assert.Equal(96f, typography.FontSizePx);
+            Assert.Same(snapshot, frame.Snapshot);
+        }
+    }
+
+    [Fact]
     public async Task 工程订阅不扩大排版绑定且仅报告实际发生冲突的属性()
     {
         var snapshot = Snapshot(

@@ -1,7 +1,8 @@
 // 来源输入（W7 设计 §2.7）：模板里读取范围为“指定输入”的配方只声明输入名，应用时由用户把每个输入名映射到工程里的一个来源。
 // 后端要求映射恰好覆盖模板声明的输入名（多一个、少一个都拒绝），停用的配方也算。不依赖 React。
 
-import { compareStrings, formatList, t } from '../../i18n';
+import { compareStrings, formatList } from '../../i18n/format';
+import { t } from '../../i18n/messages';
 import type { FullTemplateDefinition, LyricBranchRole, LyricBranchSummary } from '../../protocol';
 
 /**

@@ -94,8 +94,15 @@ describe('依赖边界', () => {
     expect(violations('client', { allowed: ['client', 'protocol'] })).toEqual([]);
   });
 
-  it('src/editor 只依赖自身、client、protocol 与 UI 包，不依赖 console', () => {
-    expect(violations('editor', { allowed: ['editor', 'client', 'protocol'], packages: EDITOR_PACKAGES, tsx: true })).toEqual([]);
+  it('src/i18n 只依赖自身与 client，仅 react.ts 依赖 React，不依赖 editor 或 console', () => {
+    expect(violations('i18n', {
+      allowed: ['i18n', 'client'],
+      packages: (target, file) => file === 'i18n/react.ts' && target === 'react',
+    })).toEqual([]);
+  });
+
+  it('src/editor 只依赖自身、client、protocol、i18n 与 UI 包，不依赖 console', () => {
+    expect(violations('editor', { allowed: ['editor', 'client', 'protocol', 'i18n'], packages: EDITOR_PACKAGES, tsx: true })).toEqual([]);
   });
 
   it('皮肤声明不依赖 React、工作区组件或业务层', () => {
@@ -180,12 +187,12 @@ describe('依赖边界', () => {
     expect([...okSample.matchAll(LAZY_STATIC_IMPORTER)]).toEqual([]);
   });
 
-  it('src/editor/model 是纯 TS：只依赖自身与 protocol', () => {
-    expect(violations('editor/model', { allowed: ['editor/model', 'protocol'] })).toEqual([]);
+  it('src/editor/model 是纯 TS：只依赖自身、protocol 与 i18n', () => {
+    expect(violations('editor/model', { allowed: ['editor/model', 'protocol', 'i18n'] })).toEqual([]);
   });
 
-  it('src/console 只依赖自身、client、protocol 与 React，不依赖 editor', () => {
-    expect(violations('console', { allowed: ['console', 'client', 'protocol'], packages: UI_PACKAGES, tsx: true })).toEqual([]);
+  it('src/console 只依赖自身、client、protocol、i18n 与 React，不依赖 editor', () => {
+    expect(violations('console', { allowed: ['console', 'client', 'protocol', 'i18n'], packages: UI_PACKAGES, tsx: true })).toEqual([]);
   });
 
   it('检查器本身能发现违规', () => {

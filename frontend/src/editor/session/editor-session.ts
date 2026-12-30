@@ -99,6 +99,8 @@ const FAILURE_TEXT: Record<string, string> = {
 
 export interface CommandOptions {
   batchSize?: number;
+  /** 跨来源快编保存时保留当前位置，不跳到最后一条修改建议的来源和首行。 */
+  preserveSelection?: boolean;
   /** 区分按字数估算与使用同一命令的手动批量微调。 */
   estimatedByLength?: boolean;
   onReceipt?: (receipt: ProjectCommandResponse) => void;
@@ -667,7 +669,7 @@ export class EditorSession {
             this.patch({ estimates: { revision: response.projectRevision, targets: previous.targets } });
           }
           refreshed = this.invalidate(response.projectRevision, response.changeSet);
-          hint = selectionHint(response);
+          if (!options?.preserveSelection) hint = selectionHint(response);
         } else {
           this.patch({ notice: { level: 'info', message: '没有变化。' } });
         }

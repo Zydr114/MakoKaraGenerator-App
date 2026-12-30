@@ -5,7 +5,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore } from '../../src/client';
 import { computeFullTextDiff, serializeBranchText } from '../../src/editor/lyrics/full-text-diff';
+import { editDrafts, moveDraftLines, planQuickEdit } from '../../src/editor/lyrics/quick-edit-drafts';
 import { planSplit, splitSource } from '../../src/editor/model/line-split';
+import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 import { EditorSession } from '../../src/editor/session/editor-session';
 import { micros, type ProjectCommand, type ProjectCommandResponse } from '../../src/protocol';
 import { ContractRecorder, startTestBackend, type TestBackend } from '../support/backend';
@@ -224,6 +226,29 @@ describe('S3b 来源与翻译关联（真实 Server）', () => {
     expect(session.state.branchId).toBe(translation);
     expect(session.state.branches).toHaveLength(2);
     expect(session.state.branches?.find((b) => b.id === translation)).toMatchObject({ role: 'translation', language: 'en', lineCount: 0 });
+  });
+
+  it('跨标签拆行：正文与注音一起写入，目标不继承时间，保留当前来源，一次撤销恢复两边', async () => {
+    const original = session.linesOf(primary);
+    const source = serializeBranchText(original, true);
+    const moved = moveDraftLines(source, '', 0, 0)!;
+    const drafts = editDrafts(new Map(), session.state, true, [[primary, moved.source], [translation, moved.target]]);
+    const plan = planQuickEdit(drafts, session.state, true, singingDefaults);
+    if (!plan || !('command' in plan)) throw new Error('快编计划无效');
+    session.selectBranch(primary);
+    session.select({ lineId: original[1]!.id });
+    const result = await session.command(plan.command, { preserveSelection: true });
+    await session.waitForRefresh();
+    expect(result?.changed, session.state.notice?.message).toBe(true);
+    expect(session.state.branchId).toBe(primary);
+    expect(session.state.selection?.lineId).toBe(original[1]!.id);
+    expect(session.linesOf(primary)).toEqual(original.slice(1));
+    expect(serializeBranchText(session.linesOf(translation), true)).toBe('{朝|あさ}の光');
+    expect(original[0]!.startUs).toBeDefined();
+    expect(lineAt(0, translation).startUs).toBeUndefined();
+    await undo();
+    expect(session.linesOf(primary)).toEqual(original);
+    expect(session.linesOf(translation)).toEqual([]);
   });
 
   it('粘贴追加到翻译来源：跳过空白行，importResult 建议选中新加入的第一行', async () => {

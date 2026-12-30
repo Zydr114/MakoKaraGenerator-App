@@ -11,7 +11,7 @@ const requireMain = createRequire(main);
 const runMain = compileFunction(fs.readFileSync(main, 'utf8'), ['require', '__dirname', 'process'], { filename: main });
 
 // Exercise main.cjs through window startup without Electron, native addons or a live Server.
-async function launch({ platform = 'linux', devices, override, development = false }) {
+async function launch({ platform = 'linux', devices, override, development = false, probes }) {
   const pageUrl = 'http://127.0.0.1:5180';
   const backendEnvs = [];
   const handlers = new Map();
@@ -19,8 +19,15 @@ async function launch({ platform = 'linux', devices, override, development = fal
   const electron = {
     app: {
       isPackaged: !development, commandLine: { appendSwitch() {} }, on() {},
+      getVersion: () => 'test',
       requestSingleInstanceLock: () => true, whenReady: async () => {},
-      getGPUInfo: async () => ({ gpuDevice: devices }),
+      getGPUInfo: async () => {
+        if (probes) {
+          probes.events.push('gpu');
+          await probes.gpu.promise;
+        }
+        return { gpuDevice: devices };
+      },
     },
     ipcMain: { on() {}, handle: (name, handler) => handlers.set(name, handler) },
     Menu: { setApplicationMenu() {} },
@@ -47,7 +54,13 @@ async function launch({ platform = 'linux', devices, override, development = fal
     './splash/controller.cjs': { createSplashController: () => ({ show() {}, update() {}, isAborted: () => false }) },
     './runtime/web-server.cjs': { startStaticWebServer: async () => ({ origins: [pageUrl] }) },
     './runtime/windows-portable.cjs': {
-      resolveWindowsPortableResourcesAsync: async () => ({ shmAddon: 'fixture.node' }),
+      resolveWindowsPortableResourcesAsync: async () => {
+        if (probes) {
+          probes.events.push('validation');
+          await probes.validation.promise;
+        }
+        return { shmAddon: 'fixture.node' };
+      },
       windowsPortableBackendOptions: () => ({ env: { TEMP: __dirname } }),
     },
     'fixture.node': {},
@@ -55,16 +68,28 @@ async function launch({ platform = 'linux', devices, override, development = fal
       compatibleProductVersion: () => true,
       validateDesktopDeploymentAsync: async () => ({ deployment: {}, gpuManifest: { files: {} } }),
       startBackendProcess: async ({ env }) => {
+        probes?.events.push('backend');
         backendEnvs.push(env);
         return { info: {}, exited: new Promise(() => {}) };
       },
     },
   };
-  runMain(name => stubs[name] ?? requireMain(name), path.dirname(main), {
+  if (probes) {
+    stubs['./gpu-preview/startup-log.cjs'] = {
+      ...require('../gpu-preview/startup-log.cjs'),
+      createStartupLog: () => ({ write: (name, fields) => {
+        if (name === 'startup-stage') probes.stages.push(fields);
+      } }),
+    };
+  }
+  runMain(name => {
+    if (name === 'fixture.node') probes?.events.push('addon');
+    return stubs[name] ?? requireMain(name);
+  }, path.dirname(main), {
     platform, pid: 123, resourcesPath: __dirname, on() {},
     versions: { electron: require('../package.json').devDependencies.electron },
     argv: development ? ['--launch-config', 'fixture.json'] : [],
-    env: override ? { MAKO_PREVIEW_TRANSPORT: override } : {},
+    env: { MAKO_PREVIEW_TRANSPORT: override, MAKO_PREVIEW_DIAGNOSTICS: probes ? '1' : '0' },
   });
   const sender = await loaded.promise;
   const config = handlers.get('mako-gpu:config')({ sender, senderFrame: sender.mainFrame });
@@ -73,6 +98,31 @@ async function launch({ platform = 'linux', devices, override, development = fal
 
 const single = [{ vendorId: 0x1002 }];
 const multiple = [...single, { vendorId: 0x8086 }];
+for (const first of ['gpu', 'validation']) {
+  test(`portable overlaps probes and waits for both before loading native code (${first} first)`, async () => {
+    const probes = { events: [], stages: [], gpu: Promise.withResolvers(), validation: Promise.withResolvers() };
+    const launched = launch({ platform: 'win32', devices: multiple, probes });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(probes.events, ['gpu', 'validation']);
+    probes[first].resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(probes.events, ['gpu', 'validation']);
+    probes[first === 'gpu' ? 'validation' : 'gpu'].resolve();
+    await launched;
+    assert.deepEqual(probes.events, ['gpu', 'validation', 'addon', 'backend']);
+    const stages = probes.stages.map(s => s.stage);
+    assert.deepEqual(stages, [
+      'desktop-paths', 'electron-ready',
+      ...(first === 'gpu' ? ['gpu-info', 'deployment'] : ['deployment', 'gpu-info']),
+      'web-server', 'editor-created', 'editor-loaded',
+    ]);
+    for (const { stage, ms, totalMs, ...rest } of probes.stages) {
+      assert.deepEqual(rest, {});
+      assert.ok(totalMs >= 0);
+      if (!['electron-ready', 'editor-created'].includes(stage)) assert.ok(ms >= 0 && ms <= totalMs);
+    }
+  });
+}
 for (const [name, options, hint, forced, preference] of [
   ['Linux single GPU', { devices: single }, 'dma-buf', undefined],
   ['Linux software only', { devices: [{ vendorId: 0x1414 }] }, 'dma-buf', undefined],

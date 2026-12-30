@@ -439,8 +439,10 @@ async function startBackendProcess(options = {}) {
   const dirs = [profile, ...['state', 'projects', 'runs'].map(name => path.join(profile, name))];
   const privateTemp = process.platform === 'win32' && options.env?.TEMP == null ? path.join(profile, 'temp') : null;
   if (privateTemp) dirs.push(privateTemp);
+  const directoriesStarted = performance.now();
   await privateFs.ensurePrivateDirsAsync([...dirs, runDir], { label: 'Backend directory', exclusive: runDir, signal });
   if (signal?.aborted) throw createAbortError('后端启动已取消。');
+  options.onStartupStage?.('backend-paths', directoriesStarted);
 
   const credentialFile = path.join(runDir, 'bootstrap.json');
   if (options.bootstrapFile) {
@@ -486,6 +488,7 @@ async function startBackendProcess(options = {}) {
   const spawnServer = options.ordinaryScheduling
     ? (executable, args, spawnOptions) => require('../gpu-preview/ordinary-exec.cjs').spawnOrdinary(executable, args, spawnOptions, spawnFn)
     : spawnFn;
+  const spawnStarted = performance.now();
   const child = spawnServer(serverExe, serverArgs, {
     cwd: options.cwd ?? dist,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -648,6 +651,7 @@ async function startBackendProcess(options = {}) {
     if (typeof credential.bootstrapToken !== 'string' || !credential.bootstrapToken) {
       throw new Error('bootstrap 凭证文件内容无效。');
     }
+    options.onStartupStage?.('backend-ready', spawnStarted);
     const hostInstanceId = credential.hostInstanceId ?? readyLine.hostInstanceId;
     const ready = {
       addresses,

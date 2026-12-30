@@ -1,4 +1,5 @@
 'use strict';
+const startupStarted = performance.now();
 const { app, BrowserWindow, Menu, MessageChannelMain, dialog, ipcMain, net, screen, sharedTexture, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -122,6 +123,7 @@ function loadLaunchConfigAddons() {
   }
 }
 
+const pathsStarted = performance.now();
 try {
   if (standaloneMode && packagedDesktop) {
     sessionPaths = prepareStandaloneSession();
@@ -140,6 +142,7 @@ try {
   app.exit(1);
   return;
 }
+const pathsReady = performance.now();
 app.commandLine.appendSwitch('disable-breakpad');
 if (standaloneMode) {
   if (typeof app.setDesktopName === 'function') app.setDesktopName('makokara-generator.desktop');
@@ -176,6 +179,15 @@ const streamOutstanding = s => !s ? 0 : (s.transport === 'shm' ? (s.shmConsumer?
 const startupLog = singleInstanceGranted && diagnosticsEnabled(process.env.MAKO_PREVIEW_DIAGNOSTICS)
   ? createStartupLog(path.dirname(sessionPaths.profile)) : null;
 startupLog?.write('launch', {platform:process.platform, version:app.getVersion(), electron:process.versions.electron});
+// Keep startup timings independent of wall-clock changes and free of paths,
+// command lines and credentials. GPU enumeration and validation can overlap.
+function startupStage(stage, started, finished = performance.now()) {
+  startupLog?.write('startup-stage', {
+    stage, totalMs: Math.round(finished - startupStarted),
+    ...(started === undefined ? {} : { ms: Math.round(finished - started) }),
+  });
+}
+startupStage('desktop-paths', pathsStarted, pathsReady);
 const firstFrame = startupLog && firstFrameWatch(startupLog.write, () => {
   const s = stream;
   if (s?.hello && s.connection && !s.stopping && !s.stopped) send(s, {type:'read-state', ...controlIdentity(s)});
@@ -725,6 +737,7 @@ process.on('unhandledRejection',()=>failStop('desktopUnhandledFailure'));
 const startupCancelled = () => ending || closingProcess || Boolean(splash?.isAborted()) || startupAbortController.signal.aborted;
 if(singleInstanceGranted)(async()=>{
   await app.whenReady();
+  startupStage('electron-ready');
   marketController.registerStartupProtocol();
   // 编辑器自带顶栏，不要 Electron 默认菜单；先居中展示启动画面，再异步完成部署校验与后端拉起。
   Menu.setApplicationMenu(null);
@@ -740,30 +753,45 @@ if(singleInstanceGranted)(async()=>{
     iconPath: iconPng,
     onUserClose: () => { void close(); },
   });
-  splash.show('validating');
+  splash.show('validating')?.once('show', () => startupStage('splash-visible'));
 
   if (standaloneMode) {
-    gpuInfo = await app.getGPUInfo('complete');
+    // Validate files concurrently with Electron's adapter query. Do not load
+    // native code, bind a server or start a Worker until both have succeeded.
+    const portable = windowsPortable ? require('./runtime/windows-portable.cjs') : null;
+    const validation = { signal: startupAbortController.signal };
+    const probesStarted = performance.now();
+    const [graphics, resources] = await Promise.all([
+      app.getGPUInfo('complete').then(info => {
+        startupStage('gpu-info', probesStarted);
+        return info;
+      }),
+      (portable
+        ? portable.resolveWindowsPortableResourcesAsync(process.resourcesPath, validation)
+        : resolveStandaloneResourcesAsync(validation)).then(verified => {
+        startupStage('deployment', probesStarted);
+        return verified;
+      }),
+    ]);
+    if (startupCancelled()) return;
+    gpuInfo = graphics;
+    standaloneResources = resources;
     const selectedTransport = resolvePreviewTransport({platform:process.platform,
       envValue:process.env.MAKO_PREVIEW_TRANSPORT,gpuDevices:gpuInfo.gpuDevice});
     previewTransport = selectedTransport.transport;
     startupLog?.write('graphics', {transport:previewTransport,transportReason:selectedTransport.reason,
       devices:gpuInfo.gpuDevice?.map(({active,vendorId,deviceId})=>({active,vendorId,deviceId}))});
     let portableBackendOptions;
-    if (windowsPortable) {
-      const { resolveWindowsPortableResourcesAsync, windowsPortableBackendOptions } = require('./runtime/windows-portable.cjs');
-      standaloneResources = await resolveWindowsPortableResourcesAsync(process.resourcesPath, { signal: startupAbortController.signal });
-      if (startupCancelled()) return;
+    if (portable) {
       shmBridge = require(standaloneResources.shmAddon);
-      portableBackendOptions = windowsPortableBackendOptions(standaloneResources, sessionPaths);
+      portableBackendOptions = portable.windowsPortableBackendOptions(standaloneResources, sessionPaths);
     } else {
-      standaloneResources = await resolveStandaloneResourcesAsync({ signal: startupAbortController.signal });
-      if (startupCancelled()) return;
       if (standaloneResources.brokerAddon) broker = require(standaloneResources.brokerAddon);
       if (standaloneResources.shmAddon) shmBridge = require(standaloneResources.shmAddon);
     }
     if (startupCancelled()) return;
     splash.update('web-server');
+    const webStarted = performance.now();
     webServer = await startStaticWebServer({
       distRoot: standaloneResources.frontendDist,
       port: 5180,
@@ -773,6 +801,7 @@ if(singleInstanceGranted)(async()=>{
       marketFetch: (url, init) => fetchMarketWithElectron(net, url, init),
     });
     if (startupCancelled()) return;
+    startupStage('web-server', webStarted);
     splash.update('backend');
     const consumerId = randomBytes(16).toString('hex');
     const consumerSecret = randomBytes(32).toString('hex');
@@ -792,6 +821,7 @@ if(singleInstanceGranted)(async()=>{
         MAKO_DESKTOP_MAIN_PID: String(process.pid),
       },
       onPreviewStderr: startupLog?.receive,
+      onStartupStage: startupLog ? startupStage : undefined,
       log: (line) => console.log(line),
     });
     try {
@@ -838,6 +868,8 @@ if(singleInstanceGranted)(async()=>{
   const work=screen.getPrimaryDisplay().workAreaSize;
   window=new BrowserWindow({width:Math.min(1440,work.width),height:Math.min(1000,work.height),minWidth:1024,minHeight:640,title:'MakoKara Generator',icon:iconPng,show:false,
     webPreferences:{preload:path.join(__dirname,'gpu-preview/preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:true}});
+  startupStage('editor-created');
+  window.once('show', () => startupStage('editor-visible'));
   window.once('ready-to-show',()=>{if(!startupCancelled()&&!window.isDestroyed())splash.handoffTo(window);});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate', lifecycle.onWillNavigate);
@@ -858,7 +890,9 @@ if(singleInstanceGranted)(async()=>{
     devices:gpuInfo.gpuDevice?.map(({active,vendorId,deviceId})=>({active,vendorId,deviceId}))});
   if (startupCancelled()) return;
   splash.update('loading-ui');
+  const loadStarted = performance.now();
   await window.loadURL(config.pageUrl);
+  startupStage('editor-loaded', loadStarted);
   if(!startupCancelled()&&!window.isDestroyed()&&!window.isVisible())splash.handoffTo(window);
 })().catch((error)=>{
   if(startupCancelled()||error?.name==='AbortError'){

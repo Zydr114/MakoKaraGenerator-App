@@ -336,11 +336,13 @@ test('startBackendProcess stop(overrideTimeoutMs) enforces shorter drain deadlin
       'process.stdin.resume();',
       'setInterval(() => {}, 1000);',
     ].join(' ');
+    const stages = [];
     const proc = await backendHost.startBackendProcess({
       dist: tmp,
       profile: join(tmp, 'profile'),
       origins: ['http://127.0.0.1:5180'],
       stopTimeoutMs: 60_000,
+      onStartupStage: (stage, start) => stages.push([stage, start]),
       log: () => {},
       spawnProcess: (_exe, _args, spawnOpts) => spawn(process.execPath, ['-e', fakeScript], spawnOpts),
     });
@@ -352,6 +354,8 @@ test('startBackendProcess stop(overrideTimeoutMs) enforces shorter drain deadlin
     assert.notEqual(exitCode, 0);
     assert.equal(existsSync(proc.ready.credentialFile), false);
     assert.throws(() => process.kill(proc.ready.pid, 0), /ESRCH/);
+    assert.deepEqual(stages.map(([stage]) => stage), ['backend-paths', 'backend-ready']);
+    assert.ok(stages[0][1] <= stages[1][1]);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

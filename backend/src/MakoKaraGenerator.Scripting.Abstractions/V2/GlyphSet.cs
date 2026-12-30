@@ -62,14 +62,17 @@ public sealed class GlyphSetEntry
 public sealed class GlyphSet
 {
     private readonly ImmutableDictionary<string, GlyphSetEntry> _glyphs;
-    internal GlyphSet(ResourceIdentity identity, ImmutableDictionary<string, GlyphSetEntry> glyphs)
+    internal GlyphSet(ResourceIdentity identity, ImmutableArray<GlyphSetEntry> entries)
     {
         Identity = identity;
-        _glyphs = glyphs;
+        Entries = entries;
+        _glyphs = entries.ToImmutableDictionary(static entry => entry.Text, StringComparer.Ordinal);
     }
 
     /// <summary>包、修订与逻辑字形集 ID。</summary>
     public ResourceIdentity Identity { get; }
+    /// <summary>按描述文件中的声明顺序枚举完整字簇，便于在 Declare 中一次预建字面。</summary>
+    public ImmutableArray<GlyphSetEntry> Entries { get; }
     /// <summary>文本映射数。</summary>
     public int Count => _glyphs.Count;
     /// <summary>按完整序列精确查找，缺失时抛出 KeyNotFoundException。</summary>

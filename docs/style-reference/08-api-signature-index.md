@@ -4428,6 +4428,7 @@ sealed class TextWrite.MaterialLayer
 ```text
   method GlyphSetEntry GetGlyph(string text)
   method bool TryGetGlyph(string text, out GlyphSetEntry? entry)
+  property ImmutableArray<GlyphSetEntry> Entries { get; }
   property ResourceIdentity Identity { get; }
   property int Count { get; }
 ```

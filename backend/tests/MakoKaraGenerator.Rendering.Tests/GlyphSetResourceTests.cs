@@ -72,6 +72,8 @@ public sealed class GlyphSetResourceTests
         var set = compiled.Resources.GetGlyphSet("tea");
         Assert.Equal(package.Revision, set.Identity.Revision);
         Assert.Equal(3, set.Count);
+        Assert.Equal(["ゆ", "ffi", "が"], set.Entries.Select(x => x.Text));
+        Assert.All(set.Entries, entry => Assert.Same(entry, set.GetGlyph(entry.Text)));
         Assert.False(set.TryGetGlyph("が", out _));
         Assert.True(set.TryGetGlyph("が", out var glyph));
         Assert.Equal(90, glyph.Baseline);

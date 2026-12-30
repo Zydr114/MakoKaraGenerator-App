@@ -78,6 +78,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.GlyphSet
   method MakoKaraGenerator.Scripting.V2.GlyphSetEntry GetGlyph(System.String text)
   method System.Boolean TryGetGlyph(System.String text, out MakoKaraGenerator.Scripting.V2.GlyphSetEntry? entry)
   property MakoKaraGenerator.Scripting.ResourceIdentity Identity { get; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.GlyphSetEntry> Entries { get; }
   property System.Int32 Count { get; }
 type sealed class MakoKaraGenerator.Scripting.V2.GlyphSetEntry
   method MakoKaraGenerator.Scripting.V2.GlyphSetLayer GetLayer(System.String name)

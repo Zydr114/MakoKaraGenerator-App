@@ -46,13 +46,14 @@
 
 ## 编写控制器
 
-将以下内容保存为 `src/TeaType.cs`。静态排版在 `ConfigureTypography` 中完成。把固定的字体句柄和字形集保存到 `PreparedEffect`，逐帧只处理正在演唱且能独立绘制的底字。
+将以下内容保存为 `src/TeaType.cs`。静态排版在 `ConfigureTypography` 中完成。`GlyphSet.Entries` 按描述文件中的声明顺序列出完整字簇。在 `Declare` 中预建字面表，逐帧只处理正在演唱且能独立绘制的底字。
 
 ```csharp
+using System.Collections.Immutable;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
 
-public sealed record Art(FontHandle Heavy, GlyphSet Set) : PreparedEffect;
+public sealed record Art(FontHandle Heavy, ImmutableDictionary<string, GlyphFace> Faces) : PreparedEffect;
 
 public sealed class TeaType : IPureKaraokeEffect<Art>, ITokenTypographyEffect
 {
@@ -63,9 +64,21 @@ public sealed class TeaType : IPureKaraokeEffect<Art>, ITokenTypographyEffect
             output.SetFont(token.Id, normal, 64f);
     }
 
-    public Art Declare(DeclareContext source) => new(
-        source.Resources.GetFont("fonts/heavy.ttf"),
-        source.Resources.GetGlyphSet("tea"));
+    public Art Declare(DeclareContext source)
+    {
+        var faces = ImmutableDictionary.CreateBuilder<string, GlyphFace>();
+        foreach (var glyph in source.Resources.GetGlyphSet("tea").Entries)
+        {
+            var body = GlyphShape.FromGlyphSet(glyph);
+            var shell = GlyphShape.FromGlyphSet(glyph, "shell", GlyphColorMode.Original);
+            var shine = GlyphShape.FromGlyphSet(glyph, "shine", GlyphColorMode.Original);
+            faces.Add(glyph.Text, new GlyphFace(body, [
+                GlyphLayer.Behind(shell),
+                GlyphLayer.Above(shine, coverage: SweepRegion.Sung)
+            ]));
+        }
+        return new(source.Resources.GetFont("fonts/heavy.ttf"), faces.ToImmutable());
+    }
 
     public void Evaluate(in TextFrame frame, Art data, TextOutput output)
     {
@@ -75,19 +88,10 @@ public sealed class TeaType : IPureKaraokeEffect<Art>, ITokenTypographyEffect
         {
             var text = frame.Text.GetClusterText(unit.Target);
             if (text is null) continue;
-            if (!data.Set.TryGetGlyph(text, out var glyph))
-            {
+            if (data.Faces.ContainsKey(text))
+                output.SetGlyphFace(unit.Target, data.Faces[text]);
+            else
                 output.SetFont(unit.Target, data.Heavy);
-                continue;
-            }
-
-            var body = GlyphShape.FromGlyphSet(glyph);
-            var shell = GlyphShape.FromGlyphSet(glyph, "shell", GlyphColorMode.Original);
-            var shine = GlyphShape.FromGlyphSet(glyph, "shine", GlyphColorMode.Original);
-            output.SetGlyphFace(unit.Target, new GlyphFace(body, [
-                GlyphLayer.Behind(shell),
-                GlyphLayer.Above(shine, coverage: SweepRegion.Sung)
-            ]));
         }
     }
 }
@@ -97,7 +101,7 @@ public sealed class TeaType : IPureKaraokeEffect<Art>, ITokenTypographyEffect
 
 `GetGlyphSet("tea")` 用的是描述中的 `id`。缺字时示例尝试粗体，也可以直接 `continue` 保留原字。已知存在的键可用 `GetGlyph` 和 `GetLayer` 读取，可选图层用 `TryGetLayer`。图层的 `Image` 是包内图片句柄，`Source` 是包含留白的归一化裁片。
 
-主体默认读取 `body` 并按 `GlyphColorMode.Mask` 使用透明度，颜色交给文字的填充与扫字。`Multiply` 会把图像颜色与当前颜色相乘，`Original` 保留原色。每个字面最多有八个装饰层。只需主体时可写 `output.SetGlyphShape(unit.Target, body)`，并删去图层构造及 `cluster.glyphLayers` 权限。
+主体默认读取 `body` 并按 `GlyphColorMode.Mask` 使用透明度，颜色交给文字的填充与扫字。`Multiply` 会把图像颜色与当前颜色相乘，`Original` 保留原色。每个字面最多有八个装饰层。只需主体时可改用 `output.SetGlyphShape(unit.Target, data.Faces[text].Body)`，在声明阶段传入空装饰数组，并删去 `cluster.glyphLayers` 权限。
 
 ## 填写清单
 

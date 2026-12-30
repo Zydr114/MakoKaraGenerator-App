@@ -32,15 +32,15 @@ public static class EffectPackageResourceCatalog
             {
                 var layers = set.Layers.ToImmutableDictionary(static item => item.Key,
                     item => catalog.GetImage(item.Value), StringComparer.Ordinal);
-                var glyphs = ImmutableDictionary.CreateBuilder<string, GlyphSetEntry>(StringComparer.Ordinal);
+                var glyphs = ImmutableArray.CreateBuilder<GlyphSetEntry>(set.Glyphs.Length);
                 foreach (var glyph in set.Glyphs)
                 {
                     double x = glyph.Cell % set.Columns, y = glyph.Cell / set.Columns;
                     Rect2 source = new(x / set.Columns, y / set.Rows, (x + 1) / set.Columns, (y + 1) / set.Rows);
-                    glyphs.Add(glyph.Text, new(glyph.Text, layers, source, set.UnitsPerEm, glyph.Baseline,
+                    glyphs.Add(new(glyph.Text, layers, source, set.UnitsPerEm, glyph.Baseline,
                         set.Padding, glyph.OffsetX, glyph.OffsetY, glyph.Scale));
                 }
-                sets.Add(set.Id, new(new(definition.Contents.PackageId, definition.Contents.Revision, set.Id), glyphs.ToImmutable()));
+                sets.Add(set.Id, new(new(definition.Contents.PackageId, definition.Contents.Revision, set.Id), glyphs.MoveToImmutable()));
             }
             catalog = catalog.WithGlyphSets(sets.ToImmutable());
         }

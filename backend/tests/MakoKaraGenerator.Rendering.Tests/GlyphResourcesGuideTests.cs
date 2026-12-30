@@ -43,6 +43,7 @@ public sealed class GlyphResourcesGuideTests
         }]);
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
         Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        Assert.Empty(compiled.Packages.Single().Artifact.Diagnostics);
         var fonts = package.Files.Where(file => file.Role == "font").Select(file => file.Content.AsMemory()).ToArray();
         var factory = compiled.CreateFactory(() => new SkiaSceneGeometry(new SkiaTextLayoutEngine(fonts), true, null, null));
         await using var source = await factory.CreateAsync(snapshot);

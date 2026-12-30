@@ -24,6 +24,17 @@ public sealed partial class GlyphShape
     /// <summary>填充时如何使用位图颜色。</summary>
     public GlyphColorMode ColorMode { get; private init; }
 
+    /// <summary>保留字形集指定的基线、四边留白、缩放、偏移和图集裁片。</summary>
+    public static GlyphShape FromGlyphSet(GlyphSetEntry entry, string layer = "body",
+        GlyphColorMode colorMode = GlyphColorMode.Mask)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        var tile = entry.GetLayer(layer);
+        double p = entry.Padding, end = entry.UnitsPerEm + p;
+        return FromMask(tile.Image, tile.Source, entry.UnitsPerEm, entry.Baseline, entry.OffsetX,
+            entry.OffsetY, entry.Scale, new(-p, -p, end, end), colorMode);
+    }
+
     /// <summary>用图像裁片的透明度作为形状。缺省绘制框为一 em 正方形，留白可在 designBounds 中显式给定。</summary>
     public static GlyphShape FromMask(ImageHandle image, Rect2? source = null, double unitsPerEm = 1, double? baseline = null,
         double offsetX = 0, double offsetY = 0, double scale = 1, Rect2? designBounds = null,

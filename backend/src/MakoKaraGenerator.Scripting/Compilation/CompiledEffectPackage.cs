@@ -144,7 +144,15 @@ public sealed partial class CompiledEffectPackage
             foreach (var path in definition.ImagePaths)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                imageValidator!.Validate(definition.Contents.Files.Single(file => file.Path == path), cancellationToken);
+                var file = definition.Contents.Files.Single(file => file.Path == path);
+                if (definition.Contents.GlyphSets.IsEmpty) imageValidator!.Validate(file, cancellationToken);
+                else
+                {
+                    if (imageValidator is not IPackageAtlasImageValidator atlas)
+                        throw new EffectPackageException("PackageImageValidatorMissing", path, "字形集需要能检查图集单元尺寸的解码器。");
+                    var size = atlas.ValidateAtlas(file, cancellationToken);
+                    foreach (var set in definition.Contents.GlyphSets) set.ValidateGrid(path, size.Width, size.Height);
+                }
             }
             if (!definition.ImageGraphs.IsEmpty) graphValidator!.Validate(definition.ImageGraphs, cancellationToken);
             if (!definition.Materials.IsEmpty) materialValidator!.Validate(definition.Materials, cancellationToken);

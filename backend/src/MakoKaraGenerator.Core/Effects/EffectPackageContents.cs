@@ -74,6 +74,8 @@ public sealed class EffectPackageContents
     public long LineExitDurationUs { get; }
     /// <summary>已验证的固定发射器声明；能力在执行器开通前明确拒绝。</summary>
     public ImmutableArray<EffectEmitterDefinition> Emitters { get; }
+    /// <summary>已验证的包内字形集。未声明必需能力时保留旧版对任意文件角色的透传行为。</summary>
+    public ImmutableArray<EffectGlyphSet> GlyphSets { get; private init; } = [];
 
     /// <summary>先校验包身份，再验证完整闭包。</summary>
     public static EffectPackageContents CreateSupported(ReadOnlyMemory<byte> manifest,
@@ -180,7 +182,11 @@ public sealed class EffectPackageContents
         }
         cancellationToken.ThrowIfCancellationRequested();
         var result = new EffectPackageContents(id, name, version, actual, normalized, [.. verified], "sha256:" + Convert.ToHexStringLower(digest.GetHashAndReset()),
-            requires, optionalRequires, lineExitDurationUs, emitters);
+            requires, optionalRequires, lineExitDurationUs, emitters)
+        {
+            GlyphSets = requires.Contains(EffectGlyphSet.Capability, StringComparer.Ordinal)
+                ? EffectGlyphSet.Read(verified, cancellationToken) : [],
+        };
         // 描述解析只读取本固定闭包，不递归构造包；known pending 不代表执行能力获准。
         _ = EffectPackageSvgResources.Read(result, cancellationToken);
         return result;

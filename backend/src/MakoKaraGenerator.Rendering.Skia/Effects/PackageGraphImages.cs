@@ -48,6 +48,7 @@ public sealed class PackageGraphImages : IDisposable
                     }
                 }
                 result._images.Add(file.Path, image); bytes = checked(bytes + (long)image.Width * image.Height * 4);
+                foreach (var set in contents.GlyphSets) set.ValidateGrid(file.Path, image.Width, image.Height);
             }
             cancellationToken.ThrowIfCancellationRequested(); return result;
         }

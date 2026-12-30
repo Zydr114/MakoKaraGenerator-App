@@ -4,7 +4,7 @@ using SkiaSharp;
 namespace MakoKaraGenerator.Rendering.Skia;
 
 /// <summary>使用正式 CPU 后端完整解码包图片；仅验证，不把 native 生命周期交给 SDK。</summary>
-public sealed class PackageImageValidator : IPackageImageValidator
+public sealed class PackageImageValidator : IPackageAtlasImageValidator
 {
     private readonly GraphExecutionBudget _budget;
     /// <summary>固定后端图片容量，默认使用已接受的图预算。</summary>
@@ -16,6 +16,13 @@ public sealed class PackageImageValidator : IPackageImageValidator
     /// <inheritdoc/>
     public void Validate(EffectPackageFile file, CancellationToken cancellationToken = default)
     { using var image = Decode(file, cancellationToken); }
+
+    /// <inheritdoc/>
+    public (int Width, int Height) ValidateAtlas(EffectPackageFile file, CancellationToken cancellationToken = default)
+    {
+        using var image = Decode(file, cancellationToken);
+        return (image.Width, image.Height);
+    }
 
     /// <summary>完整解码并返回图片尺寸、编码格式和固定解码预算结果。</summary>
     public PackageDecodedImageInfo Inspect(ReadOnlyMemory<byte> content, string logicalPath = "package-image",

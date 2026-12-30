@@ -51,7 +51,8 @@ internal sealed partial class AuthorWorkflowCoordinator
             foreach (EffectPackageFile file in package.Files)
             {
                 string? text = null;
-                if (IsEditableAuthorRole(file.Role))
+                bool editable = IsEditableAuthorRole(file.Role, !package.GlyphSets.IsEmpty);
+                if (editable)
                 {
                     textFiles++;
                     if (textFiles > MaximumAuthorTextFiles || file.Content.Length > MaximumAuthorTextFileBytes)
@@ -61,7 +62,7 @@ internal sealed partial class AuthorWorkflowCoordinator
                     if (textBytes > MaximumAuthorTextBytes)
                         return AuthorReject<AuthorPackageFilesResponse>(BackendErrorCode.ResourceTooLarge, "文本及清单合计超过16MiB。", "files");
                 }
-                fileList.Add(new(file.Path, file.Role, file.Content.Length, file.Sha256, IsEditableAuthorRole(file.Role), text));
+                fileList.Add(new(file.Path, file.Role, file.Content.Length, file.Sha256, editable, text));
             }
             string manifestText = AuthorPackageUtf8.GetString(package.Manifest.AsSpan());
             AuthorPackageFilesResponse response = new(document.DraftId, document.DraftRevision, sourceRevision,
@@ -79,7 +80,7 @@ internal sealed partial class AuthorWorkflowCoordinator
     }
 
     /// <summary>
-    /// 原子保存完整清单与 csharp/shader/shaderProgram/graph/svg/svgResource 文本，检查结构与配置后才发布新修订。
+    /// 原子保存完整清单与受支持的源码和资源描述文本，检查结构与配置后才发布新修订。
     /// 不可编辑文件取自 baseSourceRevision（省略时为最新修订）；replacedFiles 列出的图片或字体整份换成新字节，
     /// 清单里仍写基准修订的 sha256，由服务重算。
     /// </summary>
@@ -141,7 +142,7 @@ internal sealed partial class AuthorWorkflowCoordinator
                 if (!json.RootElement.TryGetProperty("packageId", out JsonElement packageId)
                     || packageId.ValueKind != JsonValueKind.String || packageId.GetString() != document.PackageId)
                     return AuthorReject<AuthorDraftResponse>(BackendErrorCode.InvalidRequest, "packageId必须保持当前草稿的固定包身份。", "manifestJson.packageId");
-                Dictionary<string, EffectPackageFile> fixedFiles = original.Files.Where(file => !IsEditableAuthorRole(file.Role))
+                Dictionary<string, EffectPackageFile> fixedFiles = original.Files.Where(file => !IsEditableAuthorRole(file.Role, !original.GlyphSets.IsEmpty))
                     .ToDictionary(file => file.Path, StringComparer.Ordinal);
                 (Dictionary<string, byte[]>? replacements, BackendErrorResponse? replacementError) =
                     await ReadAuthorReplacementsAsync(clientId, snapshot.ReplacedFiles, fixedFiles, lifetime).ConfigureAwait(false);
@@ -149,6 +150,9 @@ internal sealed partial class AuthorWorkflowCoordinator
                 Dictionary<string, ReadOnlyMemory<byte>> contents = new(StringComparer.Ordinal);
                 HashSet<string> seenFixedFiles = new(StringComparer.Ordinal);
                 HashSet<string> seenTextFiles = new(StringComparer.Ordinal);
+                bool editGlyphSets = json.RootElement.TryGetProperty("requires", out var required)
+                    && required.ValueKind == JsonValueKind.Array
+                    && required.EnumerateArray().Any(item => item.ValueKind == JsonValueKind.String && item.ValueEquals(EffectGlyphSet.Capability));
                 JsonObject manifest = JsonNode.Parse(manifestBytes)!.AsObject();
                 JsonArray mutableEntries = manifest["files"]!.AsArray();
                 int index = 0;
@@ -161,7 +165,7 @@ internal sealed partial class AuthorWorkflowCoordinator
                     string path = pathValue.GetString()!, role = roleValue.GetString()!;
                     EffectPackageContents.ValidatePath(path);
                     ReadOnlyMemory<byte> bytes;
-                    if (IsEditableAuthorRole(role))
+                    if (IsEditableAuthorRole(role, editGlyphSets))
                     {
                         if (!seenTextFiles.Add(path) || !texts.TryGetValue(path, out bytes))
                             return AuthorReject<AuthorDraftResponse>(BackendErrorCode.InvalidRequest, "textFiles须恰好匹配清单的全部可编辑文件。", "textFiles");
@@ -233,7 +237,8 @@ internal sealed partial class AuthorWorkflowCoordinator
         }, cancellationToken);
     }
 
-    private static bool IsEditableAuthorRole(string role) => role is "csharp" or "shader" or "shaderProgram" or "graph" or "svg" or "svgResource";
+    private static bool IsEditableAuthorRole(string role, bool glyphSets) =>
+        role is "csharp" or "shader" or "shaderProgram" or "graph" or "svg" or "svgResource" || (glyphSets && role == "glyphSet");
 
     private static void EnsureUniqueAuthorPackageProperties(JsonElement value)
     {

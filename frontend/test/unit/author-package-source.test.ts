@@ -150,8 +150,8 @@ describe('完整作者包编辑', () => {
     model.edit('graph/main.json', '{"changed":true}'); expect((await model.save()).kind).toBe('saved');
     await model.compile(); expect(fake.calls.some((call) => call.startsWith('compile'))).toBe(false);
     expect(model.state.status).toBe('ready');
-    expect(['csharp','shader','shaderProgram','graph','svg','svgResource','manifest','future'].map((role) => sourceLanguage({ role })))
-      .toEqual(['csharp','shader','json','json','xml','json','json','plain']);
+    expect(['csharp','shader','shaderProgram','graph','svg','svgResource','glyphSet','manifest','future'].map((role) => sourceLanguage({ role })))
+      .toEqual(['csharp','shader','json','json','xml','json','json','json','plain']);
   });
 
   it('来源组件 metadata 只有精确在用修订匹配时才能驱动参数控件', () => {

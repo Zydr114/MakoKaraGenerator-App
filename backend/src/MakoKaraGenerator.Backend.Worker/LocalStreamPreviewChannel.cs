@@ -100,7 +100,9 @@ internal sealed class LocalStreamPreviewChannel : IGpuStreamChannel
 
         if (_pendingWrite is not null)
         {
-            if (!FlushPendingWrite()) return false;
+            // 调用者保留待交付帧直至返回 true。重试仅补齐原帧，避免重复发送同一租约。
+            // 另一条消息不能代替原帧确认发送成功，否则后续 release 将找不到发送记录。
+            return _pendingWrite.AsSpan(HeaderBytes).SequenceEqual(packet) && FlushPendingWrite();
         }
 
         byte[] framed = new byte[HeaderBytes + packet.Length];

@@ -49,6 +49,25 @@ public sealed class LocalStreamPreviewChannelTests
     }
 
     [Fact]
+    public void 部分写入背压重试只补齐原帧且不会重复发送租约()
+    {
+        var endpoint = new FakeStreamEndpoint { Writable = 2 };
+        using var channel = new LocalStreamPreviewChannel(endpoint);
+        Assert.True(channel.TryAccept(100));
+        byte[] frame = "frame"u8.ToArray();
+        byte[] control = "control"u8.ToArray();
+        Assert.False(channel.TrySend(frame));
+        endpoint.Writable = 256;
+        Assert.False(channel.TrySend(control));
+        Assert.True(channel.TrySend(frame));
+        Assert.True(channel.TrySend(control));
+        endpoint.EnqueueIncoming(endpoint.Written.ToArray());
+        Assert.Equal(frame, channel.TryReceive());
+        Assert.Equal(control, channel.TryReceive());
+        Assert.Null(channel.TryReceive());
+    }
+
+    [Fact]
     public async Task LinuxUds流通道校验PeerPid并跑通Shm会话拆分耗时遥测()
     {
         if (!OperatingSystem.IsLinux()) return;
@@ -473,7 +492,15 @@ public sealed class LocalStreamPreviewChannelTests
             return count;
         }
 
-        public int TryWrite(ReadOnlySpan<byte> source) => source.Length;
+        internal int Writable = int.MaxValue;
+        internal List<byte> Written { get; } = [];
+        public int TryWrite(ReadOnlySpan<byte> source)
+        {
+            int sent = Math.Min(Writable, source.Length);
+            Written.AddRange(source[..sent]);
+            Writable -= sent;
+            return sent;
+        }
         public Task WaitForActivityAsync(CancellationToken cancellationToken) =>
             _incoming.Count > 0 ? Task.CompletedTask : Task.Delay(2, cancellationToken);
         public void Dispose() { }

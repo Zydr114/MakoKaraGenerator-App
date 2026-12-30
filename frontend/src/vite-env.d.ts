@@ -56,9 +56,20 @@ export interface DesktopMarketBridge {
   openExternal(url: string): Promise<void>;
 }
 
+export interface DesktopLocaleSyncPayload {
+  preference: 'auto' | 'zh-CN' | 'en' | 'ja';
+  locale: 'zh-CN' | 'en' | 'ja';
+}
+
+export interface DesktopLocaleBridge {
+  syncLocale(payload: DesktopLocaleSyncPayload): Promise<void>;
+  getLocale?(): Promise<DesktopLocaleSyncPayload | null>;
+}
+
 declare global {
   interface Window {
     makoDesktopFiles?: DesktopProjectFiles;
     makoDesktopMarket?: DesktopMarketBridge;
+    makoDesktopLocale?: DesktopLocaleBridge;
   }
 }

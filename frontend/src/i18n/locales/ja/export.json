@@ -1,0 +1,5 @@
+{
+  "retainedUntil": "バックエンドで {time} まで保持されます。",
+  "frameCountOne": "{count} フレーム",
+  "frameCountOther": "{count} フレーム"
+}

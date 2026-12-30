@@ -1,0 +1,5 @@
+{
+  "retainedUntil": "后端保留至 {time}。",
+  "frameCountOne": "{count} 帧",
+  "frameCountOther": "{count} 帧"
+}

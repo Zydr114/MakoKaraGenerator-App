@@ -36,6 +36,7 @@ public sealed partial class CompiledImageGraph : IDisposable
     private readonly bool _pixelChecks;
     private readonly Dictionary<string, GraphInputDefinition> _declarations;
     private readonly ImageGraphNode[] _activeNodes;
+    private readonly ImageGraphNode.Blur? _backgroundBlur;
     private readonly GraphReference[] _activeInputReferences;
     private readonly ImmutableArray<GraphInputDefinition> _activeInputs;
     private readonly GraphInputDefinition[] _backgroundInputs;
@@ -49,6 +50,11 @@ public sealed partial class CompiledImageGraph : IDisposable
         var active = ActiveReferences(plan.Definition.Output, plan.Definition.CompositeCoverage);
         _declarations = plan.Definition.Inputs.ToDictionary(input => input.Id, StringComparer.Ordinal);
         _activeNodes = plan.Nodes.Where(node => active.Contains(GraphReference.Node(node.Id))).ToArray();
+        // 只选一个临时节点。最终颜色、覆盖及逐像素校验仍按原路径逐次执行。
+        if (!pixelChecks)
+            _backgroundBlur = _activeNodes.OfType<ImageGraphNode.Blur>().FirstOrDefault(blur => blur.Input.IsInput
+                && _declarations[blur.Input.Id].Source is GraphInputSource.BackgroundMedia or GraphInputSource.BackgroundColor
+                && GraphReference.Node(blur.Id) != plan.Definition.Output && GraphReference.Node(blur.Id) != plan.Definition.CompositeCoverage);
         _activeInputReferences = active.Where(reference => reference.IsInput).ToArray();
         _activeInputs = [.. plan.Definition.Inputs.Where(input => active.Contains(GraphReference.Input(input.Id)))];
         _backgroundInputs = _activeInputs.Where(input => input.BackgroundRequirement != GraphBackgroundRequirement.None).ToArray();
@@ -89,6 +95,10 @@ public sealed partial class CompiledImageGraph : IDisposable
     /// <summary>使用宿主共享帧账执行完整图；执行期间借用全部输入，返回后仅对直接借用返回的输入和自有产物保留计费至结果释放。</summary>
     public ImageGraphResult Execute(ImageGraphFrameContext frame, IReadOnlyDictionary<string, SkiaGraphInput> inputs,
         ImageSurfaceBudgetFrame? surfaceBudget, CancellationToken cancellationToken = default)
+        => Execute(frame, inputs, surfaceBudget, null, cancellationToken);
+
+    internal ImageGraphResult Execute(ImageGraphFrameContext frame, IReadOnlyDictionary<string, SkiaGraphInput> inputs,
+        ImageSurfaceBudgetFrame? surfaceBudget, MaterialAuthorGraphCache? materialCache, CancellationToken cancellationToken)
     {
         using var performance = PerformanceTelemetry.Measure(PerformancePhase.Graph);
         ArgumentNullException.ThrowIfNull(frame); ArgumentNullException.ThrowIfNull(inputs);
@@ -148,14 +158,30 @@ public sealed partial class CompiledImageGraph : IDisposable
             {
                 var distinct = allInputs.DistinctBy(surface => surface.Image.Handle).ToArray();
                 resources.CheckAdditional(peaks.Surfaces - distinct.Length, peaks.Bytes - distinct.Sum(Bytes), "ExecuteImageGraphPeak");
+                // 完整峰值（含模糊 scratch）预检通过后才能取用缓存，期间若被预算驱逐就正常重画。
+                MaterialAuthorGraphCache.BlurKey? background = null;
                 foreach (var node in ordered)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    SkiaGraphSurface output = DrawNode(node, shapes[node.Id], frame, surfaces, transforms, resources, textures, cancellationToken);
+                    SkiaGraphSurface? reused = null;
+                    if (materialCache is not null && _backgroundBlur is { } blur && ReferenceEquals(node, blur)
+                        && surfaces[blur.Input].HasOwnedImageOn(_device)
+                        && inputs[blur.Input.Id].Source is GraphInputSource.BackgroundMedia or GraphInputSource.BackgroundColor)
+                    {
+                        background = new(this, node.Id, surfaces[blur.Input], shapes[node.Id], frame.DensityX, frame.DensityY,
+                            ImageGraphBindings.Number(blur.SigmaPx, frame.Parameters));
+                        reused = materialCache.TakeBlur(background.Value, resources);
+                    }
+                    var output = reused ?? DrawNode(node, shapes[node.Id], frame, surfaces, transforms, resources, textures, cancellationToken);
                     owned.Add(output); surfaces.Add(GraphReference.Node(node.Id), output);
                     foreach (var reference in ImageGraphCompiler.References(node))
                         if (--uses[reference] == 0 && !reference.IsInput)
-                        { var old = surfaces[reference]; old.Dispose(); owned.Remove(old); surfaces.Remove(reference); }
+                        {
+                            var old = surfaces[reference];
+                            if (background is not { } key || reference.Id != key.Node || !materialCache!.TryStoreBlur(key, old, resources))
+                                old.Dispose();
+                            owned.Remove(old); surfaces.Remove(reference);
+                        }
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 var final = surfaces[Plan.Definition.Output];

@@ -3,7 +3,7 @@ using MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-/// <summary>同一行／标记绘制期间至多保留一张无输入作者图；真实预留在预算压力下可被驱逐。</summary>
+/// <summary>同一行／标记绘制期间至多保留一张无输入作者图或背景模糊中间图，真实预留在预算压力下可被驱逐。</summary>
 internal sealed class MaterialAuthorGraphCache(ImageSurfaceBudgetFrame resources) : IDisposable
 {
     private const long MaximumRetainedBytes = 16 * 1024 * 1024;
@@ -12,26 +12,55 @@ internal sealed class MaterialAuthorGraphCache(ImageSurfaceBudgetFrame resources
     private IDisposable? _reclaim;
     private bool _disposed;
 
+    // 只缓存直接读取同一份不可变背景的 Blur。图和节点固定边界采样与输出类型，
+    // 源包装固定输入像素、坐标映射和色彩空间。保留对象身份，不比较可复用的 native 句柄。
+    internal readonly record struct BlurKey(CompiledImageGraph Graph, string Node, SkiaGraphSurface Source,
+        GraphRect Shape, double DensityX, double DensityY, double Sigma);
+    private BlurKey _blurKey;
+    private SkiaGraphSurface? _blur;
+
+    internal SkiaGraphSurface? TakeBlur(BlurKey key, ImageSurfaceBudgetFrame frame)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!ReferenceEquals(frame, resources) || _blur is null || _blurKey != key) return null;
+        var output = _blur;
+        _blur = null; _blurKey = default;
+        _reclaim?.Dispose(); _reclaim = null;
+        return output;
+    }
+
+    internal bool TryStoreBlur(BlurKey key, SkiaGraphSurface output, ImageSurfaceBudgetFrame frame)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!ReferenceEquals(frame, resources) || !Fits(output)) return false;
+        Clear();
+        _reclaim = resources.RegisterReclaimable(output.Image.Handle, Clear);
+        _blur = output; _blurKey = key;
+        return true;
+    }
+
+    private static bool Fits(SkiaGraphSurface surface)
+        => checked((long)surface.Image.Width * surface.Image.Height * surface.Image.Info.BytesPerPixel) <= MaximumRetainedBytes;
+
     internal ImageGraphResult? Take(CompiledImageGraph graph, ImageGraphFrameContext frame)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var result = _result;
-        bool matches = ReferenceEquals(_graph, graph) && result is not null && MatchesFrame(graph, result.Context, frame);
+        if (_result is not { } result) return null;
+        bool matches = ReferenceEquals(_graph, graph) && MatchesFrame(graph, result.Context, frame);
         _reclaim?.Dispose(); _reclaim = null;
         _graph = null; _result = null;
         if (matches) return result;
-        result?.Dispose(); return null;
+        result.Dispose(); return null;
     }
 
     // true 才转移所有权；拒绝和异常由调用方释放原结果。
     internal bool TryStore(CompiledImageGraph graph, ImageGraphResult result)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        Clear();
-        long bytes = checked((long)result.Output.Image.Width * result.Output.Image.Height * result.Output.Image.Info.BytesPerPixel);
         if (!graph.Plan.Definition.Inputs.IsEmpty || graph.Plan.Definition.CompositeCoverage is not null
-            || result.Coverage is not null || !result.Diagnostics.IsEmpty || bytes > MaximumRetainedBytes)
+            || result.Coverage is not null || !result.Diagnostics.IsEmpty || !Fits(result.Output))
             return false;
+        Clear();
         _graph = graph; _result = result;
         try { _reclaim = resources.RegisterReclaimable(result.Output.Image.Handle, Clear); }
         catch { _graph = null; _result = null; throw; }
@@ -97,7 +126,8 @@ internal sealed class MaterialAuthorGraphCache(ImageSurfaceBudgetFrame resources
     {
         _reclaim?.Dispose(); _reclaim = null;
         var result = _result; _graph = null; _result = null;
-        result?.Dispose();
+        var blur = _blur; _blur = null; _blurKey = default;
+        result?.Dispose(); blur?.Dispose();
     }
     public void Dispose() { if (_disposed) return; _disposed = true; Clear(); }
 }

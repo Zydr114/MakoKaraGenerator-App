@@ -123,6 +123,7 @@ public sealed partial class SkiaRenderPipeline
                 pendingMembers = 0;
             }
         }
+        state.AuthorGraphs.Clear();
         state.Backgrounds.Dispose();
 
         // 子元素全部完成后，再把真实产物交给整行／标记级图；目标内保留工程实例顺序。

@@ -103,7 +103,7 @@ public sealed partial class CompiledPackageGraphExports
         {
             if (result is not null && !graph.CanReuseMaterialAuthorResult(frame, result, surfaceBudget!, cancellationToken))
             { result.Dispose(); result = null; }
-            result ??= graph.Execute(frame, resolved, surfaceBudget, cancellationToken);
+            result ??= graph.Execute(frame, resolved, surfaceBudget, authorCache, cancellationToken);
             var applied = graph.ApplyMaterialCoverage(result, region, export.CoverageMode, opacity, surfaceBudget, outputBounds, weightedRegion, cancellationToken);
             try { if (authorCache?.TryStore(graph, result) == true) result = null; }
             catch { applied.Dispose(); throw; }

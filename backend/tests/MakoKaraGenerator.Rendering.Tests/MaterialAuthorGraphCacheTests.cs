@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
@@ -322,6 +323,75 @@ public sealed class MaterialAuthorGraphCacheTests
                     ? $"{b.Operation}/{b.CurrentSurfaces}/{b.AdditionalSurfaces}/{b.CurrentBytes}/{b.AdditionalBytes}" : error.InnerException?.Message);
             }
             Empty(budget); return (failure, pixels, device.Created);
+        }
+    }
+
+    [SkippableTheory]
+    [InlineData(false, false)] [InlineData(true, false)]
+    [InlineData(false, true)] [InlineData(true, true)]
+    public async Task GlassMediaSharesOnlyTheOwnedBackgroundBlurAndRechecksPeak(bool gpu, bool pixelChecks)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        var definition = EffectPackageDefinition.Read(await EffectPackageStorage.ReadSupportedDirectoryAsync(
+            Path.Combine(AppContext.BaseDirectory, "effect-packages-v2", "GlassInk")));
+        using var device = new CountingDevice(gpu);
+        using var package = CompiledPackageGraphExports.CompileWithDevice(definition, null, device, pixelChecks);
+        var handle = package.Resources.GetMaterial("glass-media");
+        using var full = Surface(device);
+        using var partial = Surface(device, 137);
+        using var first = Surface(device, coverage: false);
+        using var second = Surface(device, 100, coverage: false);
+        using var borrowed = SkiaGraphSurface.Borrow(second.Image, second.Descriptor, ShaderSurfaceKind.Color, device);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var frame = budget.BeginFrame();
+        using var cache = new MaterialAuthorGraphCache(frame);
+
+        Check(first, full, 1.1, false);
+        Check(first, partial, 1.1, true); // 所有依赖 coverage 的节点仍须重画
+        Check(second, partial, 1.1, false);
+        Check(second, full, 1.2, false); // 同样的 ceil(3σ) 输出框，不能只比较形状
+        Check(second, partial, 1.2, true);
+        Check(borrowed, full, 1.2, false);
+        Check(borrowed, full, 1.2, false);
+        frame.ReclaimRetained();
+        Empty(budget);
+        Check(second, full, 1.2, false);
+        using (var pressure = frame.Reserve(budget.Limits.MaximumSurfaces - 4, 1024, "pressure"))
+        {
+            var error = Assert.Throws<ImageSurfaceBudgetException>(() => Run(second, full, 1.2, cache));
+            Assert.Equal("ExecuteImageGraphPeak", error.Operation);
+            Assert.Equal(3, error.AdditionalSurfaces);
+        }
+        Empty(budget);
+        Check(second, full, 1.2, false);
+        cache.Dispose();
+        Empty(budget);
+
+        void Check(SkiaGraphSurface background, SkiaGraphSurface mask, double sigma, bool reuse)
+        {
+            var expected = Run(background, mask, sigma, null);
+            device.Created = 0;
+            var actual = Run(background, mask, sigma, cache);
+            Assert.Equal(expected, actual);
+            Assert.Equal(!pixelChecks && reuse ? 2 : 3, device.Created);
+        }
+
+        byte[] Run(SkiaGraphSurface background, SkiaGraphSurface mask, double sigma, MaterialAuthorGraphCache? shared)
+        {
+            var context = Frame() with { Parameters = new ParameterValues([
+                new("blurPx", new ParameterValue.Number(sigma)), new("refractionPx", new ParameterValue.Number(4)),
+                new("frequencyHz", new ParameterValue.Number(2)), new("highlight", new ParameterValue.Number(.2)),
+                new("opacity", new ParameterValue.Number(.75))]) };
+            Dictionary<string, SkiaGraphInput> inputs = new()
+            {
+                ["coverage"] = new(mask, GraphInputSource.TargetRegionCoverage),
+                ["background"] = new(background, GraphInputSource.BackgroundMedia),
+            };
+            using var result = shared is null
+                ? package.ExecuteMaterial(handle, SceneCaptureRegion.Fill, context, mask, background, inputs, frame)
+                : package.ExecuteMaterialShared(handle, SceneCaptureRegion.Fill, context, mask, background, inputs, 1, frame, shared, null, default);
+            Assert.Empty(result.Diagnostics);
+            return Pixels(result.Output);
         }
     }
 

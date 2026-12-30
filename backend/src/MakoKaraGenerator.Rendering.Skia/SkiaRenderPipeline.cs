@@ -179,7 +179,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             _backgroundResolver = initializedResolver = backgroundResolver ?? new BackgroundFrameSourceResolver();
             _backgroundFrames = new(_backgroundResolver, _device is CpuSkiaRenderDevice);
             _surfaceBudget = initializedBudget = surfaceBudget ?? new();
-            _overlays = new(_device, imageEffects, svgEffects, _surfaceBudget.Limits);
+            _overlays = new(_device, imageEffects, svgEffects, _surfaceBudget, _textWarp);
             _compositionProgram = new(_device, _surfaceBudget.Limits, _deviceLifetime, pixelChecks: graphPixelChecks);
         }
         catch
@@ -584,6 +584,13 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             throw binding.Owner.Failure("RenderMaterials", request.TimeUs, "MaterialResourcesRequired",
                 MaterialTargetError(new PreparedFrameException("MaterialResourcesRequired", "Base 材质须有固定程序集合。"),
                     new Scripting.V2.TextTarget.Base(binding.Target), "MaterialResourcesRequired"));
+        }
+        if (_imageEffects is null && request.PreparedFrame is { ClusterMaterials.IsEmpty: false } styled)
+        {
+            var binding = styled.ClusterMaterials[0];
+            throw binding.Owner.Failure("RenderMaterials", request.TimeUs, "MaterialResourcesRequired",
+                MaterialTargetError(new PreparedFrameException("MaterialResourcesRequired", "字簇材质须有固定程序集合。"),
+                    new Scripting.V2.TextTarget.Cluster(binding.Target), "MaterialResourcesRequired"));
         }
         if (_imageEffects is null && request.PreparedFrame?.MaterialLayers.FirstOrDefault(
                 layer => layer.Write.Opacity > 0 && layer.Write.Material is Scripting.MaterialValue.PackageMaterial) is { } layer)

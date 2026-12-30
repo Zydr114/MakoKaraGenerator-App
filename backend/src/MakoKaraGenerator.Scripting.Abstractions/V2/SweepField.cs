@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace MakoKaraGenerator.Scripting.V2;
 
-/// <summary>本次文字求值范围内的标准演唱前沿，使用变形前的排版逻辑坐标。</summary>
+/// <summary>本次求值范围内的标准演唱前沿，使用变形前的排版逻辑坐标。</summary>
 public readonly ref struct SweepIndex
 {
     private readonly TextGeometryIndex _index;
@@ -87,7 +87,7 @@ public readonly ref struct SweepIndex
     }
 }
 
-/// <summary>单个真实目标的标准演唱前沿。读取与调用均局限于当前文字求值。</summary>
+/// <summary>单个真实目标的标准演唱前沿。读取与调用均局限于当前求值。</summary>
 public readonly ref struct SweepField
 {
     private readonly TextGeometryIndex _index;
@@ -132,6 +132,28 @@ public readonly ref struct SweepField
     public double Distance(Point2 point) => Sample.Distance(point);
     /// <summary>标准已唱覆盖率，默认硬切换，可显式指定线性过渡带宽度（逻辑像素）。</summary>
     public double Coverage(Point2 point, double featherPx = 0) => Sample.Coverage(point, featherPx);
+    /// <summary>把前沿投到自定义字位，返回按演唱方向计算的局部已唱宽度比例。范围外夹到 [0,1]。</summary>
+    public double ProjectTo(Rect2 bounds)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bounds.Width);
+        var sample = Sample;
+        if (!sample.IsActive) return sample.Coverage(bounds.Center);
+        return Math.Clamp(sample.Direction > 0 ? (sample.Position.X - bounds.Left) / bounds.Width
+            : (bounds.Right - sample.Position.X) / bounds.Width, 0, 1);
+    }
+
+    /// <summary>指定区域在源坐标点的遮罩值。widthPx 是窄带总宽，featherPx 是每条边的线性过渡宽度。</summary>
+    public double RegionCoverage(Point2 point, SweepRegion region, double widthPx = 2, double featherPx = 0)
+        => SweepMask.Create(Sample, region, widthPx, featherPx).At(point.X);
+
+    internal (TextTarget Target, SweepSample Sample) Resolve(TextGeometryIndex index)
+    {
+        _index?.Check();
+        if (!ReferenceEquals(index, _index))
+            throw new EffectOutputException("InvalidVisualTarget", "扫字场必须来自本次晚期调用。");
+        return (_target, _sample);
+    }
+
     /// <summary>标准前沿首次经过该点的歌曲微秒时刻。点在路径横向范围外返回 false。</summary>
     public bool TryArrivalTime(Point2 point, out long timeUs) => Sample.TryArrivalTime(point, out timeUs);
     /// <summary>当前歌曲微秒减首次经过时刻，负值表示尚未到达。</summary>
@@ -167,5 +189,13 @@ public readonly partial struct TextFrame
     /// <summary>标准演唱前沿与笔画交集，需声明 sweep.ink。</summary>
     public SweepIndex Sweep => Source.HasCapability(CapabilityNames.SweepInk)
         ? new(GeometryIndex, LineGeometry, TimeUs)
+        : throw new EffectOutputException("UndeclaredCapability", "包未声明 sweep.ink。");
+}
+
+public readonly partial struct VisualFrame
+{
+    /// <summary>本次晚期绑定的标准演唱前沿。沿用变形前排版坐标和真实分段，需声明 sweep.ink。</summary>
+    public SweepIndex Sweep => Source.HasCapability(CapabilityNames.SweepInk)
+        ? new(Particles.Geometry(in this), FinalGeometry.Lines, TimeUs)
         : throw new EffectOutputException("UndeclaredCapability", "包未声明 sweep.ink。");
 }

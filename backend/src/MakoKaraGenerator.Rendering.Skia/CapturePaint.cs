@@ -10,6 +10,8 @@ namespace MakoKaraGenerator.Rendering.Skia;
 // 范围之外的内层仍参与累计宽度和内缘拐角计算。
 internal readonly record struct StrokeRange(int First, int Last);
 
+internal enum GlyphPass { All, Body, Behind, Above }
+
 internal sealed record CapturePaint(GraphInputSource Source, SceneCaptureRecipe Recipe, string? TokenId,
     ImageSurfaceBudgetFrame? Budget = null, long PixelBytes = 0, SceneColorPart? Part = null, HashSet<string>? ExcludedTokens = null,
     EffectMaterialFallback? MaterialFallback = null, bool? RequestedSungPass = null, bool MaterialOperation = false,
@@ -17,6 +19,7 @@ internal sealed record CapturePaint(GraphInputSource Source, SceneCaptureRecipe 
 {
     // 原始几何蒙版不受外观影响。仅在材质验证后使用独立的加权覆盖。
     internal bool WeightClusters { get; init; }
+    internal GlyphPass Glyphs { get; init; }
     internal bool RawGeometry => IsCoverage || MaterialFallback is not null;
     internal int FirstStroke => Range?.First ?? (OuterStrokeOnly ? 1 : 0);
     internal int LastStroke(int count) => Math.Min(count - 1, Range?.Last ?? int.MaxValue);

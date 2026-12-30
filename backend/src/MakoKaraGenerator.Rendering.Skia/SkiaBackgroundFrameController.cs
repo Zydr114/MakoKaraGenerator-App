@@ -108,7 +108,7 @@ internal sealed class SkiaBackgroundFrameController(IBackgroundFrameSourceResolv
         if (scope.Resolved) return scope.Frame;
         var frame = ResolveBackgroundFrameCore(request);
         if (frame is { Bitmap.IsImmutable: false } && request.PreparedFrame is { } prepared
-            && (!prepared.Materials.IsEmpty || !prepared.BaseMaterials.IsEmpty || !prepared.MaterialLayers.IsEmpty
+            && (!prepared.Materials.IsEmpty || !prepared.BaseMaterials.IsEmpty || !prepared.ClusterMaterials.IsEmpty || !prepared.MaterialLayers.IsEmpty
                 || !prepared.ImageEffects.IsEmpty || !prepared.GroupOpacities.IsEmpty))
         {
             using var copying = PerformanceTelemetry.Measure(PerformancePhase.BackgroundCopy);
@@ -150,7 +150,7 @@ internal sealed class SkiaBackgroundFrameController(IBackgroundFrameSourceResolv
         // no local-capture effects/materials/group-opacities are active so large video
         // backgrounds (e.g. 4K in a smaller preview) avoid redundant PCIe upload traffic.
         bool hasLocalCapture = request.PreparedFrame is { } prepared
-            && (!prepared.Materials.IsEmpty || !prepared.BaseMaterials.IsEmpty
+            && (!prepared.Materials.IsEmpty || !prepared.BaseMaterials.IsEmpty || !prepared.ClusterMaterials.IsEmpty
                 || !prepared.ImageEffects.IsEmpty || !prepared.GroupOpacities.IsEmpty);
         var bitmap = (cpuRendering || !hasLocalCapture)
             ? source.GetFrame(request.TimeUs, request.Project.Composition, request.ResolveTarget(),

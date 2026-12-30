@@ -145,6 +145,8 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<BaseTokenTarget, StyleUpdate> baseStyles = [];
         Dictionary<(BaseTokenTarget, MaterialSlot), ActiveEffect> baseMaterialOwners = [];
         Dictionary<V2.TextClusterTarget, Affine2> clusterTransforms = [];
+        Dictionary<V2.TextClusterTarget, StyleUpdate>? clusterStyles = null;
+        Dictionary<(V2.TextClusterTarget, MaterialSlot), PreparedMaterialOwner>? clusterOwners = null;
         Dictionary<V2.TextTarget, ActiveEffect> partitionOwners = [];
         Dictionary<V2.TextTarget, PreparedTextWarpBinding> textWarps = [];
         var projections = ImmutableArray.CreateBuilder<PreparedProjectionBinding>();
@@ -162,6 +164,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<LineTarget, Affine2> lineTransforms = [];
         Dictionary<GroupTarget, Affine2> groupTransforms = [];
         Dictionary<GroupTarget, double> groupOpacities = [];
+        ImmutableDictionary<V2.TextClusterTarget, V2.GlyphFace>.Builder? glyphFaces = null;
         ImmutableDictionary<V2.TextClusterTarget, string>.Builder? clusterFonts = null;
         var textOpacities = ImmutableArray.CreateBuilder<(V2.TextTarget Target, double Factor)>();
         Dictionary<GroupTarget, ActiveEffect> groupOpacityOwners = [];
@@ -270,6 +273,11 @@ internal sealed partial class FrameEffectHost : IDisposable
                         graphBudget.ChargeLayer(definition.Id, layer, cancellationToken);
                         materialLayers[(definition.Id, layer.Id)] = PrepareMaterialLayer(definition, layer);
                     }
+                    if (write is V2.TextWrite.Glyph { Target: V2.TextTarget.Cluster glyphTarget } glyph)
+                    {
+                        (glyphFaces ??= ImmutableDictionary.CreateBuilder<V2.TextClusterTarget, V2.GlyphFace>())[glyphTarget.Value] = glyph.Face;
+                        partitionOwners[glyph.Target] = active;
+                    }
                     if (write is V2.TextWrite.FontFamily { Target: V2.TextTarget.Cluster cluster } font)
                     {
                         (clusterFonts ??= ImmutableDictionary.CreateBuilder<V2.TextClusterTarget, string>())[cluster.Value] = font.FamilyName;
@@ -299,6 +307,15 @@ internal sealed partial class FrameEffectHost : IDisposable
                     baseStyles[style.Target] = baseStyles.TryGetValue(style.Target, out var previousBase) ? previousBase.Then(style.Update) : style.Update;
                     partitionOwners[new V2.TextTarget.Base(style.Target)] = active;
                     foreach (var slot in MaterialSlots(style.Update)) baseMaterialOwners[(style.Target, slot)] = active;
+                }
+                foreach (var (leaf, update) in output.ClusterStyles)
+                {
+                    clusterStyles ??= [];
+                    clusterOwners ??= [];
+                    clusterStyles[leaf] = clusterStyles.TryGetValue(leaf, out var prior) ? prior.Then(update) : update;
+                    partitionOwners[new V2.TextTarget.Cluster(leaf)] = active;
+                    var owner = new PreparedMaterialOwner.Script(definition.Id, definition.RuntimeHash) { PackageIdentity = definition.PackageIdentity };
+                    foreach (var slot in MaterialSlots(update)) clusterOwners[(leaf, slot)] = owner;
                 }
                 foreach (var transform in output.ClusterTransforms)
                 {
@@ -439,7 +456,9 @@ internal sealed partial class FrameEffectHost : IDisposable
                     ComposeBaseMaterials(prepared, baseStyles, baseMaterialOwners, timeUs, diagnostics, cancellationToken),
                     deferDerivedProjections: hasActiveWarps);
             }
+            if (glyphFaces is not null) prepared = prepared.WithGlyphFaces(glyphFaces.ToImmutable());
             if (clusterFonts is not null) prepared = prepared.WithClusterFonts(clusterFonts.ToImmutable());
+            if (clusterStyles is not null) prepared = prepared.WithClusterStyles(clusterStyles, clusterOwners!);
             if (textOpacities.Count > 0) prepared = prepared.WithTextOpacities(textOpacities.ToImmutable());
             if (!finalWarps.IsEmpty)
             {

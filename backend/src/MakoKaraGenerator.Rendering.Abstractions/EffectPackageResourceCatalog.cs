@@ -18,6 +18,32 @@ public static class EffectPackageResourceCatalog
             [.. definition.SvgResources.ById.Values.Where(resource => resource.Mode == SvgResourceMode.Vector).Select(resource => resource.Id)],
             definition.SvgResources.ById.Values.Where(resource => resource.Mode == SvgResourceMode.Atlas)
                 .ToImmutableDictionary(resource => resource.Id, resource => resource.Variants.Select(variant => variant.Id).ToImmutableArray(), StringComparer.Ordinal));
+        if (definition.Contents.Requires.Contains(CapabilityNames.FontHandle, StringComparer.Ordinal))
+        {
+            var fonts = ImmutableDictionary.CreateBuilder<string, (string Digest, int Count)>(StringComparer.Ordinal);
+            foreach (var file in definition.Contents.Files.Where(static item => item.Role == "font"))
+                fonts.Add(file.Path, (file.Sha256, definition.Contents.FontFaceCounts[file.Path]));
+            catalog = catalog.WithFonts(fonts.ToImmutable());
+        }
+        if (definition.Contents.Requires.Contains(CapabilityNames.GlyphSet, StringComparer.Ordinal))
+        {
+            var sets = ImmutableDictionary.CreateBuilder<string, GlyphSet>(StringComparer.Ordinal);
+            foreach (var set in definition.Contents.GlyphSets)
+            {
+                var layers = set.Layers.ToImmutableDictionary(static item => item.Key,
+                    item => catalog.GetImage(item.Value), StringComparer.Ordinal);
+                var glyphs = ImmutableArray.CreateBuilder<GlyphSetEntry>(set.Glyphs.Length);
+                foreach (var glyph in set.Glyphs)
+                {
+                    double x = glyph.Cell % set.Columns, y = glyph.Cell / set.Columns;
+                    Rect2 source = new(x / set.Columns, y / set.Rows, (x + 1) / set.Columns, (y + 1) / set.Rows);
+                    glyphs.Add(new(glyph.Text, layers, source, set.UnitsPerEm, glyph.Baseline,
+                        set.Padding, glyph.OffsetX, glyph.OffsetY, glyph.Scale));
+                }
+                sets.Add(set.Id, new(new(definition.Contents.PackageId, definition.Contents.Revision, set.Id), glyphs.MoveToImmutable()));
+            }
+            catalog = catalog.WithGlyphSets(sets.ToImmutable());
+        }
         if (!definition.Controllers.Any(controller => controller.Capabilities.Contains(CapabilityNames.GraphParamsDynamic)))
             return catalog;
         var metadata = ImmutableDictionary.CreateBuilder<string, ShaderMetadata>(StringComparer.Ordinal);

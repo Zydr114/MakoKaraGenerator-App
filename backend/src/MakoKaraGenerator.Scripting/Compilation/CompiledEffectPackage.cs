@@ -144,7 +144,15 @@ public sealed partial class CompiledEffectPackage
             foreach (var path in definition.ImagePaths)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                imageValidator!.Validate(definition.Contents.Files.Single(file => file.Path == path), cancellationToken);
+                var file = definition.Contents.Files.Single(file => file.Path == path);
+                if (definition.Contents.GlyphSets.IsEmpty) imageValidator!.Validate(file, cancellationToken);
+                else
+                {
+                    if (imageValidator is not IPackageAtlasImageValidator atlas)
+                        throw new EffectPackageException("PackageImageValidatorMissing", path, "字形集需要能检查图集单元尺寸的解码器。");
+                    var size = atlas.ValidateAtlas(file, cancellationToken);
+                    foreach (var set in definition.Contents.GlyphSets) set.ValidateGrid(path, size.Width, size.Height);
+                }
             }
             if (!definition.ImageGraphs.IsEmpty) graphValidator!.Validate(definition.ImageGraphs, cancellationToken);
             if (!definition.Materials.IsEmpty) materialValidator!.Validate(definition.Materials, cancellationToken);
@@ -213,9 +221,10 @@ public sealed partial class CompiledEffectPackage
             {
                 string required = output.Target == "line" ? V2.CapabilityNames.LineOpacity : V2.CapabilityNames.ClusterOpacity;
                 if (!controller.Capabilities.Contains(required, StringComparer.Ordinal)
-                    && !(output.Target == "cluster" && output.Requires.Contains(V2.CapabilityNames.ClusterFont, StringComparer.Ordinal)))
+                    && !(output.Target == "cluster" && output.Requires.Any(static capability =>
+                        capability is V2.CapabilityNames.ClusterFont or V2.CapabilityNames.ClusterGlyph or V2.CapabilityNames.ClusterStyle)))
                     throw new EffectPackageException("PackageCapabilityMissing", path, output.Target == "cluster"
-                        ? "字簇样式输出需要 cluster.opacity 或显式声明 cluster.font。" : "透明度输出必须声明能力：" + required);
+                        ? "字簇样式输出需要 cluster.opacity 或显式声明 cluster.font、cluster.glyph、cluster.style 之一。" : "透明度输出必须声明能力：" + required);
             }
             if (output.Kind == "ImageGraph" && output.Target == "group")
             {

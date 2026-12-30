@@ -15,7 +15,8 @@ public readonly partial struct VisualFrame
         var token = FinalGeometry.Tokens.FirstOrDefault(item => item.WithRuby.BindingId == target.BindingId
             && item.WithRuby.TokenId == target.TokenId);
         var cluster = token?.Clusters.FirstOrDefault(item => item.Target == target);
-        outline = cluster?.FontShapeSource is { } shape && Particles.ClusterFonts?.TryGetValue(target, out var family) == true
+        outline = cluster is not null && Particles.GlyphFaces?.TryGetValue(target, out var face) == true
+            ? face.Body.Outline(cluster) : cluster?.FontShapeSource is { } shape && Particles.ClusterFonts?.TryGetValue(target, out var family) == true
             ? shape(target.UnitIndex, family).Outline : cluster?.ShapeSource?.Invoke(target.UnitIndex).Outline;
         return outline is not null;
     }

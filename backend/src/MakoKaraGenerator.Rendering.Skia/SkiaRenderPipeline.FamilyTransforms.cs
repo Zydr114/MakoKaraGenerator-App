@@ -74,6 +74,14 @@ public sealed partial class SkiaRenderPipeline
             var line = prepared.Scene.Lines.Single(item => item.BindingId == output.Target.BindingId.Value);
             ValidateGradients(style, _geometry.GetLineLayout(line, style).Shaped);
         }
+        foreach (var entry in prepared.ClusterStyles.Values)
+        {
+            var line = prepared.Scene.Lines.Single(item => item.BindingId == entry.Target.BindingId.Value);
+            var layout = _geometry.GetLineLayout(line, entry.Drawing);
+            if (entry.Target.RubyId is { } id)
+                ValidateGradients(entry.Drawing, layout.Ruby.First(item => item.Id == id.Value).Shaped, new LineSpan(0f, layout.Shaped.Width));
+            else ValidateGradients(entry.Drawing, layout.Shaped);
+        }
         void ValidateGradients(LyricStyle style, ShapedLine shaped, LineSpan? span = null)
         {
             // 两态各层描边的渐变都要校验（多重描边每层可用渐变，P3 设计 §6.2）。
@@ -125,7 +133,7 @@ public sealed partial class SkiaRenderPipeline
         var sample = scene.Frame;
         var line = scene.Content;
         var basis = layout.Shaped;
-        if (prepared is { ClusterFonts.IsEmpty: false })
+        if (prepared is { ClusterFonts.IsEmpty: false } or { GlyphFaces.IsEmpty: false })
             layout = DrawingLayout(prepared, scene.BindingId!, layout);
         var shaped = layout.Shaped;
         var options = layout.Run.Options;
@@ -261,6 +269,9 @@ public sealed partial class SkiaRenderPipeline
             var planned = PlanTextRuns(prepared, scene, index, entry, style, units,
                 byToken?.GetValueOrDefault(id)?.LocalMatrix ?? Fx.Affine2.Identity, warpedFamilies?.GetValueOrDefault(id),
                 !raw || capture!.WeightClusters);
+            if (capture?.Budget?.MaterialSlice is { } slice && slice.Family.TokenId.Value == id
+                && slice.Family.BindingId.Value == scene.BindingId)
+                planned = FilterClusterSlice(slice, planned, entry?.Id);
             if (capture?.Budget?.CaptureCluster is not { } cluster) { runs.AddRange(planned); return; }
             if (cluster.TokenId.Value != id || cluster.RubyId?.Value != entry?.Id) return;
             // 从原整形结果中选单元，不裁矩形，避免相邻字、斜体交叠和注音串入。
@@ -342,7 +353,9 @@ public sealed partial class SkiaRenderPipeline
                 return;
             }
             var scope = run.Token is { } index ? sample with { Tokens = [sample.Tokens.Single(item => item.Index == index)] } : sample;
-            bool transientState = paint?.Recipe.IncludeShadow != false && TransientShadowsDiffer(run.TransientShadows);
+            bool transientState = paint?.Recipe.IncludeShadow != false && TransientShadowsDiffer(run.TransientShadows)
+                || prepared is { GlyphFaces.IsEmpty: false } && _geometry.LayoutEngine.GlyphsFor(shaped) is { } glyphs
+                    && glyphs.Values.Any(g => g.HasSweepLayers);
             using var wipe = BuildWipe(scope, basis, origin, surface.LocalClipBounds, transientState || WipeEdges(style, paint),
                 item => item.Index == run.Token ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item),
                 lineStyle.FontSizePx, isolatedToken: run.Token is not null);
@@ -376,6 +389,7 @@ public sealed partial class SkiaRenderPipeline
                     : inline.Runs.Any(run => predicate(run.Style)))
                 || prepared is not null && prepared.TokenStyles.Any(output => output.Target.BindingId.Value == scene.BindingId
                     && predicate(prepared.GetTokenDrawingStyle(output.Target)))
+                || prepared is { ClusterStyles.IsEmpty: false } && runs.Any(run => predicate(run.Style))
                 || prepared is not null && prepared.BaseStyles.Any(output => output.Target.BindingId.Value == scene.BindingId
                     && predicate(prepared.GetBaseDrawingStyle(output.Target)));
     }

@@ -43,6 +43,10 @@
 
 在 `ConfigureTypography` 中用 `output.Set` 指定 Token 的静态排版。用 `frame.GetTypography(target)` 查询字簇的静态字号和实际字体。播放时可以用 `output.SetFontFamily(target, family)` 替换独立底字字簇的字体。字号、字位、基线和扫字路径保持不变，新墨迹可伸出原字位。晚期用 `VisualFrame.TryGetDrawnOutline` 获取实际绘制轮廓。完整控制器与权限声明见[歌词混排与动态换字体](guide-token-typography.md)。
 
+#### SDK 2.10 独立字簇的字面与样式
+
+用 `frame.Text.GetClusterText(target)` 对完整字簇查表。需要指定包内字体文件或图集时参见[字形资源](guide-glyph-resources.md)。`SetGlyphShape` 写一个字身，`SetGlyphFace` 可再带八个装饰层。用 [`SetClusterFill` 与 `SetClusterStrokes`](guide-cluster-style.md) 写入两态外观。它们都保留原来的扫字进度。详见[手绘字面](guide-custom-glyphs.md)、[扫字与附着](guide-sweep-attachment.md)和[笔画与时间工具](guide-glyph-helpers.md)。
+
 #### SDK 2.2 几何索引与选择器
 
 `frame.GeometryIndex` 和 `frame.Text` 指向同一只读视图，只在本次文字调用期间有效。每个采样时刻共享基础几何与排序结果，输出范围和退场进度仍按实例区分。`GetLineLoad(bindingId)` 查询装载，缺失时返回 `null`。`Get(target)`、`GetInkBounds`、`GetAdvanceBounds` 和 `GetBaseline` 返回目标的基础几何、墨迹框、排版框和基线起点。组几何使用原有 `GroupGeometry`。

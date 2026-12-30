@@ -18,6 +18,10 @@ public sealed class TypographyContext
         Tokens = tokens; Parameters = parameters; Seed = seed;
     }
 
+    internal ResourceCatalog Fonts { get; init; } = ResourceCatalog.Empty;
+    /// <summary>按本包字体逻辑路径与集合索引取得字面。需要 resources.fontHandle。</summary>
+    public FontHandle GetFont(string assetId, int faceIndex = 0) => Fonts.GetFont(assetId, faceIndex);
+
     /// <summary>当前绑定内可写的源歌词元素，保持源顺序。</summary>
     public ImmutableArray<SourceToken> Tokens { get; }
     /// <summary>当前控制器的固定参数。</summary>
@@ -36,21 +40,38 @@ public sealed class TypographyOutput
     private ExceptionDispatchInfo? _failure;
     private bool _closed;
 
-    internal TypographyOutput(TypographyContext source) => _allowed = [.. source.Tokens.Select(token => token.Id)];
+    private readonly ResourceCatalog _fonts;
+
+    internal TypographyOutput(TypographyContext source)
+    {
+        _allowed = [.. source.Tokens.Select(token => token.Id)];
+        _fonts = source.Fonts;
+    }
+
+    /// <summary>按本包精确字体声明静态排版。需要 token.typography 和 resources.fontHandle。</summary>
+    public void SetFont(TokenId tokenId, FontHandle font, float? fontSizePx = null)
+    {
+        ArgumentNullException.ThrowIfNull(font);
+        SetCore(tokenId, null, fontSizePx, font);
+    }
 
     /// <summary>按属性写入，省略项继承，重复指定同一属性时最后一次生效。字号以画布像素计。</summary>
     public void Set(TokenId tokenId, string? fontFamilyName = null, float? fontSizePx = null)
+        => SetCore(tokenId, fontFamilyName, fontSizePx, null);
+
+    private void SetCore(TokenId tokenId, string? fontFamilyName, float? fontSizePx, FontHandle? font)
     {
         RequireOpen();
         try
         {
             if (!_allowed.Contains(tokenId))
                 throw new EffectOutputException("TargetOutsideBinding", "歌词元素不在本实例的排版范围内。");
+            if (font is not null) fontFamilyName = _fonts.ResolveFont(font);
+            else if (fontFamilyName is not null) ValidateFamily(fontFamilyName);
             if (fontFamilyName is null && fontSizePx is null)
                 throw new EffectOutputException("InvalidTypography", "排版声明至少要指定字体或字号。");
             if (fontSizePx is { } size && (!float.IsFinite(size) || size <= 0))
                 throw new EffectOutputException("InvalidFontSize", "字号必须是有限正数。");
-            if (fontFamilyName is not null) ValidateFamily(fontFamilyName);
             var previous = _writes.GetValueOrDefault(tokenId);
             _writes[tokenId] = new(fontFamilyName ?? previous?.FontFamilyName, fontSizePx ?? previous?.FontSizePx);
         }
@@ -101,6 +122,16 @@ public sealed partial class TextOutput
 
     /// <summary>仅在本帧原字位替换独立底字字簇字体，保持静态字号与基线。需要 cluster.font 权限。</summary>
     public void SetFontFamily(TextClusterTarget target, string fontFamilyName)
+        => SetFontCore(target, fontFamilyName, null);
+
+    /// <summary>用指定包内字面在当前字位绘制独立底字。需要 cluster.font 和 resources.fontHandle。</summary>
+    public void SetFont(TextClusterTarget target, FontHandle font)
+    {
+        ArgumentNullException.ThrowIfNull(font);
+        SetFontCore(target, null, font);
+    }
+
+    private void SetFontCore(TextClusterTarget target, string? fontFamilyName, FontHandle? font)
     {
         RequireOpen();
         try
@@ -111,8 +142,13 @@ public sealed partial class TextOutput
             RequireIndependentStyle(cluster);
             if (_fontWrites is null || !_fontWrites.TryGetValue(target, out var index))
                 throw new EffectOutputException("PropertyTargetUnsupported", "仅可对真实底字字簇替换字体。");
-            TypographyOutput.ValidateFamily(fontFamilyName);
-            var write = new TextWrite.FontFamily(cluster, fontFamilyName);
+            if (font is not null)
+            {
+                Require(cluster, CapabilityNames.FontHandle);
+                fontFamilyName = _resources.ResolveFont(font);
+            }
+            else TypographyOutput.ValidateFamily(fontFamilyName!);
+            var write = new TextWrite.FontFamily(cluster, fontFamilyName!);
             if (index < 0)
             {
                 _fontWrites[target] = _writes.Count;

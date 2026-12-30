@@ -37,7 +37,7 @@ internal sealed partial class AuthorWorkflowCoordinator
                 return ReplacementReject(BackendErrorCode.ResourceNotFound, "源码修订不属于此草稿保留历史。", "sourceRevision");
             EffectPackageContents package = await LoadPackageAsync(draftId, request.SourceRevision, lifetime.Token).ConfigureAwait(false);
             EffectPackageFile? current = package.Files.SingleOrDefault(file => file.Path == request.Path);
-            if (current is null || IsEditableAuthorRole(current.Role) || !PackageAuthorReplacementInspector.CanReplace(current.Role))
+            if (current is null || IsEditableAuthorRole(current.Role, !package.GlyphSets.IsEmpty) || !PackageAuthorReplacementInspector.CanReplace(current.Role))
                 return ReplacementReject(BackendErrorCode.InvalidRequest, "这个修订里没有可替换的图片或字体文件。", "path", "AuthorReplacementTargetInvalid");
             // 固定包内容不可变：解码在草稿锁外进行，不挡住同一草稿的其他操作。
             lease!.Dispose();

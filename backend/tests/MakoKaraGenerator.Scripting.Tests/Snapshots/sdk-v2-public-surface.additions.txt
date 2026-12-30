@@ -1,6 +1,51 @@
 # SDK 2.10 author surface additions
+type enum MakoKaraGenerator.Scripting.V2.GeometryFollow : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value Affine = 2
+  value Full = 3
+  value Position = 0
+  value PositionRotation = 1
+type enum MakoKaraGenerator.Scripting.V2.GlyphAnchor : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value AdvanceCenter = 1
+  value Baseline = 3
+  value InkCenter = 2
+  value Layout = 0
+type enum MakoKaraGenerator.Scripting.V2.GlyphColorMode : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value Mask = 0
+  value Multiply = 1
+  value Original = 2
+type enum MakoKaraGenerator.Scripting.V2.GlyphStrokeCap : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value Butt = 0
+  value Round = 1
+  value Square = 2
+type enum MakoKaraGenerator.Scripting.V2.SweepRegion : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value AheadOfFront = 5
+  value BehindFront = 4
+  value Front = 3
+  value Full = 0
+  value Sung = 1
+  value Unsung = 2
 type interface MakoKaraGenerator.Scripting.V2.ITokenTypographyEffect
   method abstract System.Void ConfigureTypography(MakoKaraGenerator.Scripting.V2.TypographyContext source, MakoKaraGenerator.Scripting.V2.TypographyOutput output)
+type sealed class MakoKaraGenerator.Scripting.FontHandle : System.IEquatable<MakoKaraGenerator.Scripting.FontHandle>
+  method MakoKaraGenerator.Scripting.FontHandle <Clone>$()
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.FontHandle? other)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.FontHandle? left, MakoKaraGenerator.Scripting.FontHandle? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.FontHandle? left, MakoKaraGenerator.Scripting.FontHandle? right)
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.ResourceIdentity Identity { get; }
+  property System.Int32 FaceIndex { get; }
+type sealed class MakoKaraGenerator.Scripting.ResourceCatalog
+  method MakoKaraGenerator.Scripting.FontHandle GetFont(System.String assetId, System.Int32 faceIndex = 0)
+  method MakoKaraGenerator.Scripting.V2.GlyphSet GetGlyphSet(System.String id)
+type sealed class MakoKaraGenerator.Scripting.V2.BeatClock
+  ctor (System.Double bpm, System.Int64 originUs = 0)
+  method System.Double BeatAt(System.Int64 timeUs)
+  method System.Double Phase(System.Int64 timeUs, System.Int32 beatsPerCycle = 1)
+  property System.Double BeatDurationUs { get; }
+  property System.Double Bpm { get; }
+  property System.Int64 OriginUs { get; }
 type sealed class MakoKaraGenerator.Scripting.V2.ClusterTypography : System.IEquatable<MakoKaraGenerator.Scripting.V2.ClusterTypography>
   ctor (System.String? FontFamilyName, System.String ResolvedFamilyName, System.Single FontSizePx, System.Int32 FontWeight, System.Boolean IsBold, System.Boolean IsItalic)
   method MakoKaraGenerator.Scripting.V2.ClusterTypography <Clone>$()
@@ -17,8 +62,63 @@ type sealed class MakoKaraGenerator.Scripting.V2.ClusterTypography : System.IEqu
   property System.Single FontSizePx { get; init; }
   property System.String ResolvedFamilyName { get; init; }
   property System.String? FontFamilyName { get; init; }
+type sealed class MakoKaraGenerator.Scripting.V2.GlyphFace
+  ctor (MakoKaraGenerator.Scripting.V2.GlyphShape body, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.GlyphLayer> layers)
+  property MakoKaraGenerator.Scripting.V2.GlyphShape Body { get; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.GlyphLayer> Layers { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.GlyphLayer
+  method static MakoKaraGenerator.Scripting.V2.GlyphLayer Above(MakoKaraGenerator.Scripting.V2.GlyphShape shape, MakoKaraGenerator.Scripting.ColorRgba? tint = null, MakoKaraGenerator.Scripting.V2.SweepRegion coverage = 0, System.Double widthPx = 2)
+  method static MakoKaraGenerator.Scripting.V2.GlyphLayer Behind(MakoKaraGenerator.Scripting.V2.GlyphShape shape, MakoKaraGenerator.Scripting.ColorRgba? tint = null, MakoKaraGenerator.Scripting.V2.SweepRegion coverage = 0, System.Double widthPx = 2)
+  property MakoKaraGenerator.Scripting.ColorRgba Tint { get; }
+  property MakoKaraGenerator.Scripting.V2.GlyphShape Shape { get; }
+  property MakoKaraGenerator.Scripting.V2.SweepRegion Coverage { get; }
+  property System.Boolean IsAbove { get; }
+  property System.Double WidthPx { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.GlyphSet
+  method MakoKaraGenerator.Scripting.V2.GlyphSetEntry GetGlyph(System.String text)
+  method System.Boolean TryGetGlyph(System.String text, out MakoKaraGenerator.Scripting.V2.GlyphSetEntry? entry)
+  property MakoKaraGenerator.Scripting.ResourceIdentity Identity { get; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.GlyphSetEntry> Entries { get; }
+  property System.Int32 Count { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.GlyphSetEntry
+  method MakoKaraGenerator.Scripting.V2.GlyphSetLayer GetLayer(System.String name)
+  method System.Boolean TryGetLayer(System.String name, out MakoKaraGenerator.Scripting.V2.GlyphSetLayer layer)
+  property MakoKaraGenerator.Scripting.Rect2 Source { get; }
+  property System.Double Baseline { get; }
+  property System.Double OffsetX { get; }
+  property System.Double OffsetY { get; }
+  property System.Double Padding { get; }
+  property System.Double Scale { get; }
+  property System.Double UnitsPerEm { get; }
+  property System.String Text { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.GlyphShape
+  method static MakoKaraGenerator.Scripting.V2.GlyphShape FromGlyphSet(MakoKaraGenerator.Scripting.V2.GlyphSetEntry entry, System.String layer = body, MakoKaraGenerator.Scripting.V2.GlyphColorMode colorMode = 0)
+  method static MakoKaraGenerator.Scripting.V2.GlyphShape FromMask(MakoKaraGenerator.Scripting.ImageHandle image, MakoKaraGenerator.Scripting.Rect2? source = null, System.Double unitsPerEm = 1, System.Double? baseline = null, System.Double offsetX = 0, System.Double offsetY = 0, System.Double scale = 1, MakoKaraGenerator.Scripting.Rect2? designBounds = null, MakoKaraGenerator.Scripting.V2.GlyphColorMode colorMode = 0)
+  method static MakoKaraGenerator.Scripting.V2.GlyphShape FromPath(MakoKaraGenerator.Scripting.V2.Path2 outline, System.Double unitsPerEm = 1, System.Double? baseline = null, System.Double offsetX = 0, System.Double offsetY = 0, System.Double scale = 1, MakoKaraGenerator.Scripting.V2.PathFillRule fillRule = 0)
+  property MakoKaraGenerator.Scripting.ImageHandle? Image { get; }
+  property MakoKaraGenerator.Scripting.Rect2 DesignBounds { get; }
+  property MakoKaraGenerator.Scripting.Rect2 Source { get; }
+  property MakoKaraGenerator.Scripting.V2.GlyphColorMode ColorMode { get; }
+  property MakoKaraGenerator.Scripting.V2.Path2? Path { get; }
+  property MakoKaraGenerator.Scripting.V2.PathFillRule FillRule { get; }
+  property System.Double Baseline { get; }
+  property System.Double OffsetX { get; }
+  property System.Double OffsetY { get; }
+  property System.Double Scale { get; }
+  property System.Double UnitsPerEm { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.SectionMap<T>
+  ctor (T? fallback, System.Collections.Immutable.ImmutableArray<System.ValueTuple<System.Int64, T>> sections)
+  method T? At(System.Int64 timeUs, System.Int64 originUs = 0)
+  method T? ForLine(MakoKaraGenerator.Scripting.SourceLine line, System.Int64 originUs = 0)
+type sealed class MakoKaraGenerator.Scripting.V2.TextGeometryIndex
+  method System.String? GetClusterText(MakoKaraGenerator.Scripting.V2.TextClusterTarget target)
 type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
+  method System.Void SetClusterFill(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.MaterialValue material)
+  method System.Void SetClusterStrokes(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.V2.TextState state, params MakoKaraGenerator.Scripting.StrokeValue[] strokes)
+  method System.Void SetFont(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.FontHandle font)
   method System.Void SetFontFamily(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, System.String fontFamilyName)
+  method System.Void SetGlyphFace(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.V2.GlyphFace face)
+  method System.Void SetGlyphShape(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, MakoKaraGenerator.Scripting.V2.GlyphShape shape)
 type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
   method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily? other)
   method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
@@ -31,17 +131,78 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.FontFamily : MakoKara
   method virtual System.String ToString()
   property System.String FamilyName { get; }
   property virtual System.Type EqualityContract { protected get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Glyph : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.Glyph>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? other)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
+  method protected virtual System.Boolean PrintMembers(System.Text.StringBuilder builder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? left, MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? left, MakoKaraGenerator.Scripting.V2.TextWrite.Glyph? right)
+  method virtual MakoKaraGenerator.Scripting.V2.TextWrite.Glyph <Clone>$()
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.V2.GlyphFace Face { get; }
+  property virtual System.Type EqualityContract { protected get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TypographyContext
+  method MakoKaraGenerator.Scripting.FontHandle GetFont(System.String assetId, System.Int32 faceIndex = 0)
   property MakoKaraGenerator.Scripting.ParameterValues Parameters { get; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceToken> Tokens { get; }
   property System.UInt64 Seed { get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TypographyOutput
   method System.Void Set(MakoKaraGenerator.Scripting.TokenId tokenId, System.String? fontFamilyName = null, System.Single? fontSizePx = null)
+  method System.Void SetFont(MakoKaraGenerator.Scripting.TokenId tokenId, MakoKaraGenerator.Scripting.FontHandle font, System.Single? fontSizePx = null)
+type sealed class MakoKaraGenerator.Scripting.V2.VisualOutput
+  method System.Void DrawAttachedAtlasSprite(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.AtlasSprite sprite, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null)
+  method System.Void DrawAttachedMesh2D(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.Mesh2D mesh, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null)
+  method System.Void DrawAttachedPath(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.Path2 path, MakoKaraGenerator.Scripting.ColorRgba color, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null, MakoKaraGenerator.Scripting.V2.PathFillRule fillRule = 0)
+  method System.Void DrawAttachedSprite(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.Sprite sprite, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null)
+  method System.Void DrawAttachedVector(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.VectorVisual vector, MakoKaraGenerator.Scripting.V2.GlyphAnchor anchor = 1, MakoKaraGenerator.Scripting.V2.GeometryFollow follow = 3, System.Boolean inheritOpacity = True, MakoKaraGenerator.Scripting.Rect2? clip = null)
+  method System.Void DrawSweptAtlasSprite(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.AtlasSprite sprite, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
+  method System.Void DrawSweptMesh2D(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.Mesh2D mesh, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
+  method System.Void DrawSweptPath(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.Path2 path, MakoKaraGenerator.Scripting.ColorRgba color, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0, MakoKaraGenerator.Scripting.V2.PathFillRule fillRule = 0)
+  method System.Void DrawSweptSprite(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.Sprite sprite, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
+  method System.Void DrawSweptVector(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.VectorVisual vector, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
 type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ClusterFont = cluster.font
+  field const System.String ClusterGlyph = cluster.glyph
+  field const System.String ClusterGlyphLayers = cluster.glyphLayers
+  field const System.String ClusterStyle = cluster.style
+  field const System.String FontHandle = resources.fontHandle
+  field const System.String GlyphSet = resources.glyphSet
+  field const System.String SweepMask = sweep.mask
   field const System.String TokenTypography = token.typography
   field const System.String TypographyRead = typography.read
+  field const System.String VisualsAttachment = visuals.attachment
+type static class MakoKaraGenerator.Scripting.V2.GlyphStroke
+  method static MakoKaraGenerator.Scripting.V2.Path2 Expand(MakoKaraGenerator.Scripting.V2.Path2 centerline, System.Double width, MakoKaraGenerator.Scripting.V2.GlyphStrokeCap cap = 1, MakoKaraGenerator.Scripting.StrokeJoin join = 1, System.Double miterLimit = 4, System.Double tolerance = 0.05)
+type static class MakoKaraGenerator.Scripting.V2.SingingEnvelope
+  method static System.Double Pulse(MakoKaraGenerator.Scripting.PerformanceSample performance, System.Int64 fullDurationUs = 160000)
+type struct MakoKaraGenerator.Scripting.V2.GlyphSetLayer : System.IEquatable<MakoKaraGenerator.Scripting.V2.GlyphSetLayer>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.GlyphSetLayer other)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.GlyphSetLayer left, MakoKaraGenerator.Scripting.V2.GlyphSetLayer right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.GlyphSetLayer left, MakoKaraGenerator.Scripting.V2.GlyphSetLayer right)
+  method virtual System.Boolean Equals(System.Object obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.ImageHandle Image { get; }
+  property MakoKaraGenerator.Scripting.Rect2 Source { get; }
+type struct MakoKaraGenerator.Scripting.V2.LineAnimationWindow : System.IEquatable<MakoKaraGenerator.Scripting.V2.LineAnimationWindow>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.LineAnimationWindow other)
+  method static MakoKaraGenerator.Scripting.V2.LineAnimationWindow Fit(MakoKaraGenerator.Scripting.V2.TextLineLoad load, MakoKaraGenerator.Scripting.SourceLine line, System.Int64 enterUs, System.Int64 exitUs, System.Int64 attackUs = 0, System.Int64 releaseUs = 0, System.Int64 settleUs = 0, System.Int64 minimumEnterUs = 0)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.LineAnimationWindow left, MakoKaraGenerator.Scripting.V2.LineAnimationWindow right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.LineAnimationWindow left, MakoKaraGenerator.Scripting.V2.LineAnimationWindow right)
+  method virtual System.Boolean Equals(System.Object obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.V2.Window Enter { get; }
+  property MakoKaraGenerator.Scripting.V2.Window? Attack { get; }
+  property MakoKaraGenerator.Scripting.V2.Window? Exit { get; }
+  property MakoKaraGenerator.Scripting.V2.Window? Release { get; }
+type struct MakoKaraGenerator.Scripting.V2.SweepField
+  method System.Double ProjectTo(MakoKaraGenerator.Scripting.Rect2 bounds)
+  method System.Double RegionCoverage(MakoKaraGenerator.Scripting.Point2 point, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
 type struct MakoKaraGenerator.Scripting.V2.TextFrame
   method MakoKaraGenerator.Scripting.V2.ClusterTypography? GetTypography(MakoKaraGenerator.Scripting.V2.TextClusterTarget target)
 type struct MakoKaraGenerator.Scripting.V2.VisualFrame
   method System.Boolean TryGetDrawnOutline(MakoKaraGenerator.Scripting.V2.TextClusterTarget target, out MakoKaraGenerator.Scripting.V2.GlyphOutline? outline)
+  property MakoKaraGenerator.Scripting.V2.SweepIndex Sweep { get; }

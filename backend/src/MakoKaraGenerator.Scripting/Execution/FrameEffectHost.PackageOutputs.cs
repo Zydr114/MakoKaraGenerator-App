@@ -24,10 +24,23 @@ internal sealed partial class FrameEffectHost
                     V2.TextTarget.Group => "group", V2.TextTarget.Mark => "textMark",
                     _ => throw new EffectOutputException("InvalidProjectionTarget", "无效的文字投影目标。"),
                 });
+        if (output.TextWrites.Any(static write => write is V2.TextWrite.Glyph)
+            && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
+                && item.Requires.Contains(V2.CapabilityNames.ClusterGlyph, StringComparer.Ordinal)))
+            throw new EffectOutputException("UndeclaredPackageOutput", "字形替换需要声明 cluster.glyph 的 StyleModulation/cluster 输出。");
+        if (output.TextWrites.Any(static write => write is V2.TextWrite.Glyph { Face.Layers.IsEmpty: false })
+            && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
+                && item.Requires.Contains(V2.CapabilityNames.ClusterGlyph, StringComparer.Ordinal)
+                && item.Requires.Contains(V2.CapabilityNames.ClusterGlyphLayers, StringComparer.Ordinal)))
+            throw new EffectOutputException("UndeclaredPackageOutput", "分层字面需要在同一输出中声明 cluster.glyph 和 cluster.glyphLayers。");
         if (output.TextWrites.Any(static write => write is V2.TextWrite.FontFamily)
             && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
                 && item.Requires.Contains(V2.CapabilityNames.ClusterFont, StringComparer.Ordinal)))
             throw new EffectOutputException("UndeclaredPackageOutput", "换字体需要声明 cluster.font 的 StyleModulation/cluster 输出。");
+        if (!output.ClusterStyles.IsEmpty
+            && !declaration.Outputs.Any(static item => item.Kind == "StyleModulation" && item.Target == "cluster"
+                && item.Requires.Contains(V2.CapabilityNames.ClusterStyle, StringComparer.Ordinal)))
+            throw new EffectOutputException("UndeclaredPackageOutput", "字簇外观需要声明 cluster.style 的 StyleModulation/cluster 输出。");
         Require(!output.TokenTransforms.IsEmpty, "VisualTransform", "tokenFamily");
         Require(!output.BaseTransforms.IsEmpty, "VisualTransform", "baseToken");
         Require(!output.ClusterTransforms.IsEmpty, "VisualTransform", "cluster");

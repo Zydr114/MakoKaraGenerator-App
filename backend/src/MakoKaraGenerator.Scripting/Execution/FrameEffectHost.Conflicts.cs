@@ -53,6 +53,7 @@ internal sealed partial class FrameEffectHost
                 case TextWrite.Glow glow: Replace(glow.State, nameof(TextWrite.Glow)); break;
                 case TextWrite.Shadow shadow: Replace(shadow.State, nameof(TextWrite.Shadow)); break;
                 case TextWrite.Wipe: Replace(null, nameof(TextWrite.Wipe)); break;
+                case TextWrite.Glyph: Replace(null, nameof(TextWrite.Glyph)); break;
                 case TextWrite.FontFamily: Replace(null, nameof(TextWrite.FontFamily)); break;
                 case TextWrite.Camera: Replace(null, nameof(TextWrite.Camera), "CameraOverride"); break;
                 case TextWrite.Warp: Replace(null, nameof(TextWrite.Warp), "WarpOverride"); break;

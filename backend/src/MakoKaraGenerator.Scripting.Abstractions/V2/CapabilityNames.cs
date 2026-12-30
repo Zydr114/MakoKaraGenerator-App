@@ -10,12 +10,22 @@ namespace MakoKaraGenerator.Scripting.V2;
 /// </remarks>
 public static class CapabilityNames
 {
+    /// <summary>取得字形图集的字符映射和图层。</summary>
+    public const string GlyphSet = "resources.glyphSet";
+    /// <summary>按固定包内字体文件和字面索引取得精确字体句柄。</summary>
+    public const string FontHandle = "resources.fontHandle";
     /// <summary>在基础几何计算前声明歌词元素的字体族与字号。</summary>
     public const string TokenTypography = "token.typography";
     /// <summary>在原字位上逐帧替换独立底字字簇的字体族。</summary>
     public const string ClusterFont = "cluster.font";
+    /// <summary>按独立字簇分别替换两态填充或描边，不改变演唱时间。</summary>
+    public const string ClusterStyle = "cluster.style";
     /// <summary>查询当前装载的实际静态字体和字号。</summary>
     public const string TypographyRead = "typography.read";
+    /// <summary>在独立字簇的原字位绘制自定义字形。</summary>
+    public const string ClusterGlyph = "cluster.glyph";
+    /// <summary>在自定义底字的前后附加图层。</summary>
+    public const string ClusterGlyphLayers = "cluster.glyphLayers";
     /// <summary>元素族与底字的局部仿射。</summary>
     public const string TokenAffine = "token.affine";
     /// <summary>整行的局部仿射。</summary>
@@ -150,21 +160,26 @@ public static class CapabilityNames
     /// <summary>SDK 2.9 的 visuals.replacement 能力。</summary>
     public const string VisualsReplacement = "visuals.replacement";
 
+    /// <summary>给固定包画布图元应用源空间演唱遮罩。</summary>
+    public const string SweepMask = "sweep.mask";
+    /// <summary>将画布图元附着于最终文字映射。</summary>
+    public const string VisualsAttachment = "visuals.attachment";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
-        TokenTypography, ClusterFont, TypographyRead,
+        TokenTypography, ClusterFont, TypographyRead, FontHandle, GlyphSet,
         TokenAffine, LineAffine, GroupAffine, MarkAffine, ClusterAffine, TokenOpacity, ClusterOpacity, LineOpacity, GroupOpacity,
         StyleFill, StyleStroke, StyleShadow, StyleGlow, StyleGlowTransient, StyleShadowTransient, StyleWipe, TimelineIndex, TimelineEventsV2, LineExit,
         TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphWeight, ImageGraphGroup, MaterialUniform,
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,
         SvgVector, SvgAtlas, MediaFeatures,
-        GeometryOutline, SweepInk,
+        GeometryOutline, SweepInk, ClusterGlyph, ClusterGlyphLayers,
         MaterialLocalUV, GraphSpaceLocal, GraphParamsDynamic, ShaderStdlibV1,
         GeometryDeformer, VisualsDynamicPath, VisualsMesh2D, VisualsRibbon, VisualsPolyline, VisualsInstances, VisualsLayersExtended,
         GraphSurfaceFloat, MaterialGlyphSdf, MaterialLayerTransient, GraphNodesV2,
         AudioSpectrum, AudioRhythm, AudioGpuTexture, ParticlesSourcesV2, ParticlesAttachment,
         Transform25D, VisualsTextSurface, GeometryHistory, VisualsAfterimages,
-        VisualsReplacement,
+        VisualsReplacement, SweepMask, VisualsAttachment, ClusterStyle,
     ];
 }

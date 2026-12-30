@@ -629,6 +629,9 @@ public sealed class ScriptV2PurityAnalyzerTests
     [InlineData("output.SetStrokes(t, TextState.Both, d.Edge, d.Edge, d.Edge, d.Edge);", 0)]
     [InlineData("output.SetStrokes(t, TextState.Both, d.Edge, d.Edge, d.Edge, d.Edge, d.Edge);", 1)]
     [InlineData("output.SetStrokes(t, TextState.Both, new[] {d.Edge});", 1)]
+    [InlineData("output.SetClusterStrokes(frame.Geometry[0].Clusters[0].Target, TextState.Both, d.Edge);", 0)]
+    [InlineData("output.SetClusterStrokes(frame.Geometry[0].Clusters[0].Target, TextState.Both, d.Edge, d.Edge, d.Edge, d.Edge, d.Edge);", 1)]
+    [InlineData("output.SetClusterStrokes(frame.Geometry[0].Clusters[0].Target, TextState.Both, new[] {d.Edge});", 1)]
     [InlineData("SetStrokes(d.Edge);", 1)]
     [InlineData("_ = new Lookalike.Mesh2D(1, 2);", 1)]
     public void 仅允许受控SDK网格与固定大小的便捷调用(string body, int allocations)

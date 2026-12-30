@@ -11,7 +11,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed class V2TypographyPackageTests
+public sealed partial class V2TypographyPackageTests
 {
     private static string Mono => OperatingSystem.IsWindows() ? "Consolas" : "DejaVu Sans Mono";
 
@@ -184,7 +184,8 @@ public sealed class V2TypographyPackageTests
         });
     }
 
-    private static EffectPackageContents Package(string id, string evaluate, string? layout = null, string declare = "", string? visual = null)
+    private static EffectPackageContents Package(string id, string evaluate, string? layout = null, string declare = "", string? visual = null,
+        string capability = "cluster.font", bool omitOutput = false)
     {
         var files = EffectPackageFixture.Files();
         string? method = layout is null ? null : "public void ConfigureTypography(TypographyContext source, TypographyOutput output) { " + layout + " }";
@@ -205,13 +206,14 @@ public sealed class V2TypographyPackageTests
         var manifest = EffectPackageFixture.Manifest(files);
         manifest["packageId"] = id;
         manifest["sdkVersion"] = "2.10.7";
-        manifest["requires"] = new JsonArray("cluster.font", "typography.read");
+        manifest["requires"] = new JsonArray(capability, "typography.read");
+        if (omitOutput) manifest["requires"]!.AsArray().Add("cluster.opacity");
         if (visual is not null) manifest["requires"]!.AsArray().Add("geometry.outline");
         var controller = manifest["exports"]![0]!;
         controller["bindingKinds"] = new JsonArray("project", "tokens");
         controller["outputs"] = new JsonArray(new JsonObject
         {
-            ["id"] = "font", ["target"] = "cluster", ["kind"] = "StyleModulation", ["requires"] = new JsonArray("cluster.font"),
+            ["id"] = "font", ["target"] = "cluster", ["kind"] = "StyleModulation", ["requires"] = new JsonArray(omitOutput ? "typography.read" : capability),
             ["dependsOn"] = new JsonArray(),
         });
         if (layout is not null)

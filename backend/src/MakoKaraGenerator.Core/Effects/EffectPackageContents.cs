@@ -74,6 +74,10 @@ public sealed class EffectPackageContents
     public long LineExitDurationUs { get; }
     /// <summary>已验证的固定发射器声明；能力在执行器开通前明确拒绝。</summary>
     public ImmutableArray<EffectEmitterDefinition> Emitters { get; }
+    /// <summary>已验证的包内字形集。未声明必需能力时保留旧版对任意文件角色的透传行为。</summary>
+    public ImmutableArray<EffectGlyphSet> GlyphSets { get; private init; } = [];
+    /// <summary>显式包内字面访问所用的逻辑路径与可选索引数量。只校验文件结构，原生解码由渲染会话负责。</summary>
+    public ImmutableDictionary<string, int> FontFaceCounts { get; private init; } = ImmutableDictionary<string, int>.Empty;
 
     /// <summary>先校验包身份，再验证完整闭包。</summary>
     public static EffectPackageContents CreateSupported(ReadOnlyMemory<byte> manifest,
@@ -180,10 +184,37 @@ public sealed class EffectPackageContents
         }
         cancellationToken.ThrowIfCancellationRequested();
         var result = new EffectPackageContents(id, name, version, actual, normalized, [.. verified], "sha256:" + Convert.ToHexStringLower(digest.GetHashAndReset()),
-            requires, optionalRequires, lineExitDurationUs, emitters);
+            requires, optionalRequires, lineExitDurationUs, emitters)
+        {
+            FontFaceCounts = requires.Contains("resources.fontHandle", StringComparer.Ordinal)
+                ? verified.Where(static file => file.Role == "font").ToImmutableDictionary(static file => file.Path, FontFaces, StringComparer.Ordinal)
+                : ImmutableDictionary<string, int>.Empty,
+            GlyphSets = requires.Contains(EffectGlyphSet.Capability, StringComparer.Ordinal)
+                ? EffectGlyphSet.Read(verified, cancellationToken) : [],
+        };
         // 描述解析只读取本固定闭包，不递归构造包；known pending 不代表执行能力获准。
         _ = EffectPackageSvgResources.Read(result, cancellationToken);
         return result;
+    }
+
+    private static int FontFaces(EffectPackageFile file)
+    {
+        ReadOnlySpan<byte> bytes = file.Content.AsSpan();
+        if (!bytes.StartsWith("ttcf"u8))
+            return IsFace(bytes) ? 1 : throw Invalid();
+        if (bytes.Length < 12) throw Invalid();
+        uint count = BinaryPrimitives.ReadUInt32BigEndian(bytes[8..]);
+        if (count == 0 || count > (bytes.Length - 12) / 4) throw Invalid();
+        for (int i = 0; i < count; i++)
+        {
+            uint offset = BinaryPrimitives.ReadUInt32BigEndian(bytes[(12 + i * 4)..]);
+            if (offset > bytes.Length - 12 || !IsFace(bytes[(int)offset..])) throw Invalid();
+        }
+        return (int)count;
+
+        static bool IsFace(ReadOnlySpan<byte> header) => header.Length >= 12 &&
+            (header.StartsWith((ReadOnlySpan<byte>)[0, 1, 0, 0]) || header.StartsWith("true"u8) || header.StartsWith("OTTO"u8));
+        EffectPackageException Invalid() => Error("PackageFontInvalid", file.Path, "字体或字体集合的字面索引无效。");
     }
 
     private static ImmutableArray<EffectEmitterDefinition> ReadEmitters(JsonElement value, ImmutableArray<string> requires, CancellationToken token)

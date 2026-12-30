@@ -60,6 +60,7 @@ public sealed partial class SkiaRenderPipeline
         bool SlotHasMaterial, ObjectMaterialBinding? Material = null, SceneMaterialProgram? MaterialProgram = null, StrokeRange? Range = null,
         HashSet<string>? GlowExclusions = null)
     {
+        internal ClusterSlice? Slice { get; init; }
         internal ImmutableArray<PreparedMaterialLayer> Layers { get; init; } = [];
     }
 
@@ -290,9 +291,22 @@ public sealed partial class SkiaRenderPipeline
 
         void AddParts(ImageEffectTarget member, int memberOrder)
         {
+            var slices = MaterialSlices(prepared, plan, member);
+            AddSlice(member, memberOrder, slices, null);
+            foreach (var slice in slices)
+            {
+                int start = parts.Count;
+                AddSlice(member, memberOrder, slices, slice);
+                for (int i = start; i < parts.Count; i++) parts[i] = parts[i] with { Slice = slice };
+            }
+        }
+
+        void AddSlice(ImageEffectTarget member, int memberOrder, ImmutableArray<ClusterSlice> slices, ClusterSlice? slice)
+        {
             for (int partOrder = 0; partOrder < ColorPartOrder.Length; partOrder++)
             {
                 var part = ColorPartOrder[partOrder];
+                if (!slices.IsEmpty && (slice is null ? slices.Any(item => item.Includes(part)) : !slice.Includes(part))) continue;
                 if (member is ImageEffectTarget.Mark or ImageEffectTarget.Group && CapturePaint.IsRuby(part)) continue;
                 if (part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow)
                 {
@@ -307,7 +321,8 @@ public sealed partial class SkiaRenderPipeline
                     && prepared.BaseAppearances.ContainsKey(new(token.Target.TokenId, token.Target.BindingId))
                     ? (SceneCaptureTarget)new SceneCaptureTarget.Base(new(token.Target.TokenId, token.Target.BindingId)) : CaptureTarget(member);
                 var transient = SelectLayers(prepared, member, part);
-                var slot = plan.Materials.Where(material => material.Binding.Layer is null && material.Binding.CaptureTarget == captureTarget && (IsStrokePart(part)
+                var slot = plan.Materials.Where(material => material.Binding.Layer is null && material.Binding.CaptureTarget == captureTarget
+                    && (slice?.Selects(material.Binding) ?? material.Binding.Cluster is null) && (IsStrokePart(part)
                     ? PreparedMaterialSlots.IsStroke(material.Binding.Slot) : part is SceneColorPart.BaseFill or SceneColorPart.RubyFill
                         && !PreparedMaterialSlots.IsStroke(material.Binding.Slot))).ToArray();
                 var strokeIndices = IsStrokePart(part) ? slot.Select(m => PreparedMaterialSlots.StrokeIndex(m.Binding.Slot))
@@ -346,7 +361,7 @@ public sealed partial class SkiaRenderPipeline
                 {
                     var unsung = slot.SingleOrDefault(m => m.Binding.Slot == unsungSlot);
                     var sung = slot.SingleOrDefault(m => m.Binding.Slot == sungSlot);
-                    if (range is null && SameLayeredFill(prepared, captureTarget, transient)
+                    if (range is null && slice is null && SameLayeredFill(prepared, captureTarget, transient)
                         || transient.Length == 0 && range.HasValue && unsung.Binding is not null && sung.Binding is not null
                             && PreparedMaterialSlots.SameMaterial(unsung.Binding.Material, sung.Binding.Material))
                         AddSide(unsung, null);

@@ -51,7 +51,7 @@ public sealed class ProjectMediaHostStageTests
         Action<OverlayBatch> accept = _ => { if (mode == "accept-throw") throw new InvalidOperationException("publish"); };
         Action invoke = () => Call("EvaluatePureVisualStage", active, author, 1001L, OutputMode.Opaque, alive, births,
             trail, reserve, geometry, accept, VisualOutputBudget.Default, null, null, null,
-            ImmutableDictionary<TextClusterTarget, string>.Empty, cancellation.Token);
+            ImmutableDictionary<TextClusterTarget, string>.Empty, ImmutableDictionary<TextClusterTarget, GlyphFace>.Empty, cancellation.Token);
         if (mode == "success") invoke();
         else if (mode == "cancel") Assert.Throws<OperationCanceledException>(invoke);
         else Assert.Throws<InvalidOperationException>(invoke);
@@ -104,7 +104,7 @@ public sealed class ProjectMediaHostStageTests
         Action<OverlayBatch> accept = _ => { };
         Call("EvaluatePureVisualStage", active, author, 1001L, OutputMode.Opaque, ImmutableArray<ParticleView>.Empty,
             new ParticleBirthWindow(new(0, 1001), []), trail, reserve, geometry, accept, VisualOutputBudget.Default, null, null, null,
-            ImmutableDictionary<TextClusterTarget, string>.Empty, CancellationToken.None);
+            ImmutableDictionary<TextClusterTarget, string>.Empty, ImmutableDictionary<TextClusterTarget, GlyphFace>.Empty, CancellationToken.None);
         handles.Add(author.Media!);
         Assert.Equal(new long[] { 3333, 1001, 3333, 1001 }, sampled);
         Assert.Equal(4, handles.Distinct(ReferenceEqualityComparer.Instance).Count());

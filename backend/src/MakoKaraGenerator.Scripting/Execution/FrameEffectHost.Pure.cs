@@ -136,7 +136,7 @@ internal sealed partial class FrameEffectHost
             if (write is TextWrite.TransientGlow glow) { transientGlows.Add(glow); continue; }
             if (write is TextWrite.TransientShadow shadow) { transientShadows.Add(shadow); continue; }
             if (write is TextWrite.MaterialUniform or TextWrite.MaterialLayer) continue; // Final identity is a whole-frame host reduction.
-            if (write is TextWrite.Deform or TextWrite.Transform3D or TextWrite.Camera or TextWrite.Replacement or TextWrite.FontFamily) continue; // Composed in transaction order from TextWrites.
+            if (write is TextWrite.Deform or TextWrite.Transform3D or TextWrite.Camera or TextWrite.Replacement or TextWrite.Glyph or TextWrite.FontFamily) continue; // Composed in transaction order from TextWrites.
             if (write is TextWrite.Warp warp) { warps.Add(warp); continue; }
             if (write is TextWrite.Transform transform)
             {
@@ -191,6 +191,8 @@ internal sealed partial class FrameEffectHost
                 .Select(static pair => new BaseTokenTransform(((TextTarget.Base)pair.Key).Value, pair.Value))],
             BaseStyles = [.. styles.Where(static pair => pair.Key is TextTarget.Base)
                 .Select(static pair => new BaseTokenStyle(((TextTarget.Base)pair.Key).Value, pair.Value))],
+            ClusterStyles = [.. styles.Where(static pair => pair.Key is TextTarget.Cluster)
+                .Select(static pair => (((TextTarget.Cluster)pair.Key).Value, pair.Value))],
             ClusterTransforms = [.. transforms.Where(static pair => pair.Key is TextTarget.Cluster)
                 .Select(static pair => new TextClusterTransform(((TextTarget.Cluster)pair.Key).Value, pair.Value))],
         };

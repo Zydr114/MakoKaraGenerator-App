@@ -86,6 +86,9 @@
 - [SDK 2.9](../style-reference/guide-text-replacement-and-shutter.md) 按装载和真实绘制单元仲裁文字接管。工程 Schema 39 与 HTTP 1.77.0 同步快门配置，全帧在线性预乘 RGBA16F 中累积。
 - [SDK 2.10](../style-reference/guide-padded-fragments.md) 新增 `Mesh.FragmentsPadded`。无留边时将墨迹框传入前两个参数。包准入先于编译，次版本参与编译缓存键。Worker 需要显式上报 2.10 和完整能力表。
 - [SDK 2.10 字体扩展](../style-reference/guide-token-typography.md) 按包级 `requires` 授予 `token.typography`、`typography.read` 和 `cluster.font`。两种写入还须检查输出目标。既有可选声明继续走回退分支。静态整形决定字号、字位和扫字路径。[动态字形替换](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaSceneGeometry.ClusterFonts.cs)只改变本帧绘制和相应墨迹。晚期通过 `VisualFrame.TryGetDrawnOutline` 读取实际字形，原有轮廓查询仍读取静态结果。
+- [自定义字面](../style-reference/guide-custom-glyphs.md)由 `cluster.glyph` 控制，带装饰时追加 `cluster.glyphLayers`。[字簇两态填充和描边](../style-reference/guide-cluster-style.md)使用 `cluster.style`。这些写入在 `StyleModulation/cluster` 单独准入，原有透明度和字族授权范围保持不变。字形使用帧内绘制副本，字身进入材质与原始覆盖，前后层独立参与最终颜色合成。
+- [包内字面资源](../style-reference/guide-glyph-resources.md)按固定包修订、角色、路径和字体集合索引定位。`resources.fontHandle` 与 `resources.glyphSet` 采用显式必需声明。图集描述存于包内，工程 Schema 与 HTTP 协议不变。
+- [扫字与附着](../style-reference/guide-sweep-attachment.md)在晚期取得当前实例和阶段的扫字场。`sweep.mask` 与 `visuals.attachment` 复用图元预算和输出边界。[字簇文本、笔画和时间工具](../style-reference/guide-glyph-helpers.md)只做查询与确定性计算。旧包将新能力列入可选项时保持先前回退行为。
 
 ### SDK 2.2 的索引与生命周期
 

@@ -201,6 +201,7 @@ public static partial class ScriptV2PurityAnalyzer
                 => argument.Parameter?.RefKind == RefKind.Out && IsSdkCall(method)
                     && (method.ContainingType.Name, method.Name) is ("FrameShapes", "TryGetOutline")
                         or ("VisualFrame", "TryGetDrawnOutline")
+                        or ("GlyphSet", "TryGetGlyph") or ("GlyphSetEntry", "TryGetLayer")
                         or ("SweepField", "TryArrivalTime" or "TryAge")
                         or ("GeometrySample" or "TextGeometryMapping", "TryMapBack")
                     && (argument.Value is IDiscardOperation
@@ -312,10 +313,10 @@ public static partial class ScriptV2PurityAnalyzer
 
             public override void VisitArrayCreation(IArrayCreationOperation operation)
             {
-                // 只豁免真实 TextOutput.SetStrokes 的编译器合成参数数组，最多四层。
+                // 只豁免真实 TextOutput 描边接口的编译器合成参数数组，最多四层。
                 if (_evaluating && !(operation.IsImplicit && operation.Initializer?.ElementValues.Length <= AppearanceView.MaxStrokes
                     && operation.Parent is IArgumentOperation { ArgumentKind: ArgumentKind.ParamArray,
-                        Parent: IInvocationOperation { TargetMethod: { Name: "SetStrokes", ContainingType.Name: "TextOutput" } writer } }
+                        Parent: IInvocationOperation { TargetMethod: { Name: "SetStrokes" or "SetClusterStrokes", ContainingType.Name: "TextOutput" } writer } }
                     && IsSdkCall(writer)))
                     Report(Allocation, operation, operation.Type?.ToDisplayString() ?? "array");
                 if (operation.Initializer?.ElementValues.Any(ContainsHandle) == true) Report(HandleEscape, operation, operation.Syntax.ToString());

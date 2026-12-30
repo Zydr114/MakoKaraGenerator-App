@@ -9,7 +9,7 @@ internal sealed partial class FrameEffectHost
     private static void BaseMaterialAction(TextTarget? target, Action action)
     {
         try { action(); }
-        catch (Exception error) when (target is TextTarget.Base && error is not (OperationCanceledException or EffectFailureException))
+        catch (Exception error) when (target is TextTarget.Base or TextTarget.Cluster && error is not (OperationCanceledException or EffectFailureException))
         {
             string code = error switch { EffectOutputException output => output.Code, PreparedFrameException prepared => prepared.Code, _ => "BaseMaterialCompositionFailed" };
             var marked = new PreparedFrameException(code, error.Message) { TextTarget = target };

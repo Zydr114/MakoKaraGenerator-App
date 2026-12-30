@@ -52,6 +52,7 @@ public sealed record GroupOpacity(GroupTarget Target, double Factor);
 public sealed partial record FrameOutput
 {
     internal ImmutableArray<V2.TextWrite> TextWrites { get; init; } = [];
+    internal ImmutableArray<(V2.TextClusterTarget Target, StyleUpdate Update)> ClusterStyles { get; init; } = [];
     /// <summary>已经按调用次序组合的元素族变换。</summary>
     public ImmutableArray<TokenFamilyTransform> TokenTransforms { get; init; } = [];
     /// <summary>按目标及调用顺序固定的外观输出；没有可写源样式。</summary>

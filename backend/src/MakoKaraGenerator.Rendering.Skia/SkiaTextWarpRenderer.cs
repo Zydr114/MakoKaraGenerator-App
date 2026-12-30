@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
 using MakoKaraGenerator.Text;
@@ -23,11 +24,11 @@ internal sealed partial class SkiaTextWarpRenderer
     internal void DrawWarpedTextLayer(ISkiaRenderDevice device, ImageSurfaceBudgetSession surfaceBudget,
         SKCanvas target, RenderRequest request, TextTarget textTarget,
         TextGeometryMapping mapping, Rect2 sourceBounds, ImageSurfaceBudgetFrame? resources, CapturePaint? capture, Action<SKCanvas, CapturePaint?> drawSource,
-        SKBlendMode meshBlend = SKBlendMode.SrcOver)
+        SKBlendMode meshBlend = SKBlendMode.SrcOver, bool overlay = false)
     {
         request.CancellationToken.ThrowIfCancellationRequested();
         try { Draw(); }
-        catch (Exception error) when (error is not (OperationCanceledException or EffectFailureException)
+        catch (Exception error) when (!overlay && error is not (OperationCanceledException or EffectFailureException)
             && (capture?.MaterialOperation != true || error is EffectOutputException
                 { Code: "WarpOutsideDomain" or "WarpGeometryBudgetExceeded" or "InvalidTextGeometryMapping" or "InvalidDeformerFold" }))
         {
@@ -285,12 +286,13 @@ internal sealed partial class SkiaTextWarpRenderer
                 .All(static cluster => cluster.Geometry.Mapping is { } mapping && WithoutWorld(mapping).IsIdentity);
 
     internal static IEnumerable<ImmutableArray<TextClusterGeometrySample>> MappingRuns(IEnumerable<TextClusterGeometrySample> clusters,
-        IReadOnlyDictionary<int, double>? opacities = null)
+        IReadOnlyDictionary<int, double>? opacities = null, IReadOnlyDictionary<int, LyricStyle>? styles = null)
     {
         var run = ImmutableArray.CreateBuilder<TextClusterGeometrySample>();
         foreach (var cluster in clusters.OrderBy(static item => item.Target.UnitIndex))
         {
             if (run.Count > 0 && (run[0].Geometry.Mapping != cluster.Geometry.Mapping
+                || styles?.ContainsKey(run[0].Target.UnitIndex) == true || styles?.ContainsKey(cluster.Target.UnitIndex) == true
                 || opacities?.GetValueOrDefault(run[0].Target.UnitIndex, 1) != opacities?.GetValueOrDefault(cluster.Target.UnitIndex, 1)))
             {
                 yield return run.ToImmutable();

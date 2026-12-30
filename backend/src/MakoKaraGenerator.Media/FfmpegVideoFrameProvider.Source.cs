@@ -66,11 +66,20 @@ public sealed partial class FfmpegVideoFrameProvider
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-            lock (_sourceGate)
+            // 前一请求可能正在做阻塞 IO。排队的定位过期时不等它超时，也不接管它的进程。
+            bool queued = !_sourceGate.TryEnter();
+            if (queued)
             {
+                do { cancellationToken.ThrowIfCancellationRequested(); }
+                while (!_sourceGate.TryEnter(cancellationToken.CanBeCanceled ? 25 : Timeout.Infinite));
+            }
+            try
+            {
+                if (queued) cancellationToken.ThrowIfCancellationRequested();
                 frame = GetFrameAsync(sourceTimeUs, width, height, cancellationToken).GetAwaiter().GetResult();
                 return frame is not null;
             }
+            finally { _sourceGate.Exit(); }
         }
         private async Task<VideoFrame?> GetFrameAsync(long sourceTimeUs, int width, int height, CancellationToken caller)
         {

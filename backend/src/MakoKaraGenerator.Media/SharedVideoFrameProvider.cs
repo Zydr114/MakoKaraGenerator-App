@@ -191,7 +191,9 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
 
         public bool TryGetFrame(long sourceTimeUs, int width, int height, out VideoFrame? frame, CancellationToken cancellationToken)
         {
-            lock (source.Gate)
+            while (!source.Gate.TryEnter(cancellationToken.CanBeCanceled ? 25 : Timeout.Infinite))
+                cancellationToken.ThrowIfCancellationRequested();
+            try
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 _borrowed?.Release();
@@ -215,6 +217,7 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
                 LastError = null;
                 return true;
             }
+            finally { source.Gate.Exit(); }
         }
 
         public void Dispose()

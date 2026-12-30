@@ -199,7 +199,7 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
 {
     private readonly IVideoFrameSource _source;
     private readonly BackgroundPlaybackMode _playback;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private SKBitmap? _bitmap;
     private bool _disposed;
 
@@ -253,7 +253,9 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
     private SKBitmap? GetFrameCore(long timeUs, int width, int height, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        lock (_gate)
+        while (!_gate.TryEnter(cancellationToken.CanBeCanceled ? 25 : Timeout.Infinite))
+            cancellationToken.ThrowIfCancellationRequested();
+        try
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_disposed)
@@ -284,6 +286,7 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
 
             return _bitmap;
         }
+        finally { _gate.Exit(); }
     }
 
     /// <inheritdoc/>

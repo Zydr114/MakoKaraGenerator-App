@@ -38,6 +38,36 @@ public sealed partial class VideoProcessDeadlineTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 取消排队的定位不等待也不终止正在取帧的解码器(bool shared)
+    {
+        using var child = new MediaChild("half-frame");
+        using IVideoFrameProvider provider = shared ? new SharedVideoFrameProvider(Bounded()) : Bounded();
+        using var first = provider.Open(child.Input, out _)!;
+        using var second = shared ? provider.Open(child.Input, out _) : null;
+        using var active = new CancellationTokenSource();
+        var reading = Task.Run(() => first.TryGetFrame(0, out _, active.Token));
+        try
+        {
+            await Until(() => File.Exists(child.Input + ".decoder.pid"));
+            using var queued = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+            var waiting = Task.Run(() => (second ?? first).TryGetFrame(100_000, out _, queued.Token));
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Equal(queued.Token, error.CancellationToken);
+            Assert.False(reading.IsCompleted);
+            Assert.True(MediaChild.Alive(child.Pid("decoder")));
+            Assert.Single(File.ReadAllLines(child.Input + ".decoder.starts"));
+        }
+        finally
+        {
+            active.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading.WaitAsync(TimeSpan.FromSeconds(2)));
+        }
+        await child.AssertExited("decoder");
+    }
+
+    [Theory]
     [InlineData("decoder-error")]
     [InlineData("decoder-error-flood")]
     public async Task 解码错误保留有限诊断且没有陈旧帧(string mode)

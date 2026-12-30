@@ -263,6 +263,43 @@ public sealed class VideoBackgroundRenderTests : IDisposable
     }
 
     [Fact]
+    public async Task 过时的定位请求可在等待前一帧时取消()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var source = new VideoBackgroundFrameSource(new BlockingFrameSource(entered, release));
+        var reading = Task.Run(() => source.GetFrame(0));
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(2)));
+            using var queued = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+            var waiting = Task.Run(() => source.GetFrame(100_000, queued.Token));
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Equal(queued.Token, error.CancellationToken);
+            Assert.False(reading.IsCompleted);
+        }
+        finally { release.Set(); }
+        Assert.NotNull(await reading);
+    }
+
+    private sealed class BlockingFrameSource(ManualResetEventSlim entered, ManualResetEventSlim release) : IVideoFrameSource
+    {
+        public long DurationUs => 1_000_000;
+        public double FrameRate => 30d;
+        public int Width => 1;
+        public int Height => 1;
+        public string? LastError => null;
+        public bool TryGetFrame(long sourceTimeUs, out VideoFrame? result)
+        {
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            result = new VideoFrame(1, 1, 4, [0, 0, 0, 255]);
+            return true;
+        }
+        public void Dispose() { }
+    }
+
+    [Fact]
     public void VideoBackgroundFrameSource_PaddedStride_CopiesExactRowsWithoutOutOfBounds()
     {
         const int width = 3;

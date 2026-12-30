@@ -17,11 +17,11 @@ import { useObservable } from '../ui/hooks';
 import type { LineActions } from './LineInspector';
 import type { OrchestrationState } from './orchestration-store';
 import type { PropertyActions } from './PropertySections';
-import { SCENE_MEASUREMENT, SceneMeasurementController, type MeasurementWant, type SceneMeasurementViewState } from './scene-measurement';
+import { SCENE_MEASUREMENT, TIME_GEOMETRY, SceneMeasurementController, type MeasurementWant, type SceneMeasurementViewState } from './scene-measurement';
 
 type CanvasMode = 'time' | 'layout';
 
-/** 时间预览模式只要几何，PNG 用小图。 */
+/** 时间模式的采样尺寸。旧服务端仍按此尺寸返回 PNG。 */
 const TIME_MEASURE_SIZE = { width: 320, height: 180 };
 /** 位移小于这么多屏幕像素时当作点选（§13.7）。 */
 const DRAG_THRESHOLD_PX = 2;
@@ -71,6 +71,7 @@ export function SceneCanvas(props: {
   const { session, audio, view, picture } = props;
   const state = useObservable(session.state$);
   const available = session.supports(SCENE_MEASUREMENT);
+  const timeGeometry = session.supports(TIME_GEOMETRY);
   const [requestedMode, setMode] = useState<CanvasMode>('time');
   useImperativeHandle(props.timePreviewRef, () => () => setMode('time'), []);
   const replacing = !!picture?.replacement;
@@ -86,10 +87,10 @@ export function SceneCanvas(props: {
   const [controller, setController] = useState<SceneMeasurementController | null>(null);
   useEffect(() => {
     if (!available) return;
-    const next = new SceneMeasurementController(client, session.projectSessionId, { device: renderDevice });
+    const next = new SceneMeasurementController(client, session.projectSessionId, { device: renderDevice, timeGeometry });
     setController(next);
     return () => next.dispose();
-  }, [available, session, device.preference, device.backends?.defaultBackend]);
+  }, [available, session, timeGeometry, device.preference, device.backends?.defaultBackend]);
 
   const measured = useObservable(controller?.state$ ?? IDLE_MEASUREMENT);
   const audioState = useObservable(audio?.state$ ?? IDLE_AUDIO);

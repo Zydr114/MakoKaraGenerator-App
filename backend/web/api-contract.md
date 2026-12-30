@@ -1,5 +1,11 @@
 # 前后端 API 执行合同
 
+## 1.86.0 时间帧几何测量
+
+能力 `orchestration.measurements.time-geometry-v1` 允许已提交工程请求 `mode=time`、`geometryOnly=true`。此时 `samplingProfile=time-geometry-v1`，`png` 和 `pngSha256` 必须同时显式为 null，几何仍为画布坐标。布局参考和编辑候选不支持此选项。省略或传 false 保持同帧 PNG 行为。HTTP 协议版本、产品版本和工程 Schema 保持不变。
+
+响应预算仍为 2 MiB。图片导致的超限返回 413 和 `SceneMeasurementImageBudgetExceeded`，可缩小布局参考图后重试。定义或几何等超限继续返回 `SceneMeasurementBudgetExceeded`。
+
 ## 歌词 Token 混排
 
 合同 **1.84.0** 将 `typography.fontFamilyName` 与 `typography.fontSizePx` 加入 Token 目标的 `styles.patch`、`styles.restore` 和元素模板。字号为有限正数，单位为画布像素。元素可用 41 个持久属性，含颜色表达式共 46 条写入路径。工程 Schema 升至 43，仅接受当前版本，旧工程不自动迁移。歌词与模板库分别保持 22 和 11。SDK 声明仅参与渲染，不写回工程。

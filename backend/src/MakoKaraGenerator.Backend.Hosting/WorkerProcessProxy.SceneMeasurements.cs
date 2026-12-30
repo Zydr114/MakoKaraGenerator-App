@@ -52,12 +52,14 @@ public sealed partial class WorkerProcessProxy
         var result = DecodeMeasurement<WorkerSceneMeasurementOutput>(response.Payload)
             ?? throw new WorkerProtocolException("测量回执为空。");
         var data = result.Measurement;
+        bool geometryOnly = input.Request.GeometryOnly == true;
         if (data is null || data.SourceSha256 != input.SourceSha256 || data.SampleInputFingerprint != input.SampleInputFingerprint
             || data.Width != input.Request.Width || data.Height != input.Request.Height || data.AlphaMode != input.Request.AlphaMode
             || data.Mode != input.Request.Mode || data.Elements is null || data.Elements.Length > SceneMeasurementContract.MaximumElements
             || data.Elements.Any(element => element is null || string.IsNullOrWhiteSpace(element.Id) || element.WorldCorners is null)
             || data.Elements.Sum(element => (long)element.WorldCorners.Length) > SceneMeasurementContract.MaximumCorners
-            || data.Png is null || data.PngSha256 != WorkerProtocol.ComputeSha256(data.Png)
+            || (geometryOnly ? data.Png is not null || data.PngSha256 is not null
+                : data.Png is null || data.PngSha256 != WorkerProtocol.ComputeSha256(data.Png))
             || !BackendFallbackDiagnosticsContract.IsValid(data.FallbackDiagnostics))
             throw new WorkerProtocolException("测量回执不属于当前固定输入。");
         var renderSnapshot = input.Request.Mode == "layout" ? MakoKaraGenerator.Rendering.LayoutReferenceScene.CreateSnapshot(snapshot) : snapshot;
@@ -70,7 +72,8 @@ public sealed partial class WorkerProcessProxy
         string ExpectedKind(MakoKaraGenerator.Rendering.SceneElementDefinition definition) => persistentIds.Contains(definition.Id)
             ? slotIds.Contains(definition.Id) ? "slot" : "container"
             : definition.SourceBinding.RubyId is null ? "line" : "ruby";
-        string expectedSampling = input.Request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile
+        string expectedSampling = geometryOnly ? SceneMeasurementContract.GeometryProfile
+            : input.Request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile
             : input.EditingLineId is null ? SceneMeasurementContract.TimedProfile : "line-reference-v1";
         string? expectedTime = input.Request.TimeUs;
         if (input.Request.Mode == "time" && input.EditingLineId is { } selected)
@@ -107,7 +110,7 @@ public sealed partial class WorkerProcessProxy
                 || element.WorldCorners.Any(point => !Point(point)) || !Reference(element.FixedReference) || !Reference(element.EditReference)
                 || element.Visible && (element.WorldMatrix is null || element.Pivot is null)
                 || element.GeometryStatus == "measuredInk" && element.WorldCorners.Length < 4)
-            || !SceneMeasurementContract.IsValidPng(data.Png, data.Width, data.Height))
+            || !geometryOnly && !SceneMeasurementContract.IsValidPng(data.Png, data.Width, data.Height))
             throw new WorkerProtocolException("测量回执几何、身份或PNG内容无效。");
         trace?.Mark("validated", ProcessId);
         return result;

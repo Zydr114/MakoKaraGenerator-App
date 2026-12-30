@@ -8,7 +8,8 @@ namespace MakoKaraGenerator.Backend.Contracts;
 [JsonConverter(typeof(SceneMeasurementRequestJsonConverter))]
 public sealed record SceneMeasurementRequest(string ExpectedRevision, string Mode, string? TimeUs,
     int Width, int Height, string AlphaMode, string? PreviewId = null,
-    string? ExpectedPreviewGeneration = null, string? CandidateRevision = null, string? RenderBackend = null);
+    string? ExpectedPreviewGeneration = null, string? CandidateRevision = null, string? RenderBackend = null,
+    bool? GeometryOnly = null);
 
 public sealed record SceneMeasurementElementDto(string Id, string? ParentId, string Kind,
     string? BranchId, string? LineId, string? TokenId, string? RubyId, string? BindingId, string? SlotId,
@@ -22,7 +23,9 @@ public sealed record SceneMeasurementElementDto(string Id, string? ParentId, str
 public sealed record SceneMeasurementDataDto(string SourceSha256, string SampleInputFingerprint, string SourceProfile,
     string SamplingProfile, string Mode,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? TimeUs, int CanvasWidth, int CanvasHeight, int Width, int Height,
-    string AlphaMode, SceneMeasurementElementDto[] Elements, string PngSha256, byte[] Png,
+    string AlphaMode, SceneMeasurementElementDto[] Elements,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? PngSha256,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] byte[]? Png,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderBackend = null,
     BackendDiagnosticDto[] FallbackDiagnostics = null!);
 
@@ -42,6 +45,7 @@ public sealed class SceneMeasurementRequestJsonConverter : JsonConverter<SceneMe
         var names = properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         if (names.Count != properties.Length) throw new JsonException("测量字段不得重复。");
         names.Remove("renderBackend");
+        names.Remove("geometryOnly");
         bool hasCandidateFields = names.SetEquals(required.Concat(candidate));
         if (!(names.SetEquals(required) || hasCandidateFields))
             throw new JsonException();
@@ -55,7 +59,8 @@ public sealed class SceneMeasurementRequestJsonConverter : JsonConverter<SceneMe
             var request = new SceneMeasurementRequest(root.GetProperty("expectedRevision").GetString()!, root.GetProperty("mode").GetString()!,
                 root.GetProperty("timeUs").ValueKind == JsonValueKind.Null ? null : root.GetProperty("timeUs").GetString(),
                 root.GetProperty("width").GetInt32(), root.GetProperty("height").GetInt32(), root.GetProperty("alphaMode").GetString()!,
-                ReadOptional("previewId"), ReadOptional("expectedPreviewGeneration"), ReadOptional("candidateRevision"), ReadOptional("renderBackend"));
+                ReadOptional("previewId"), ReadOptional("expectedPreviewGeneration"), ReadOptional("candidateRevision"), ReadOptional("renderBackend"),
+                root.TryGetProperty("geometryOnly", out var geometryOnly) ? geometryOnly.GetBoolean() : null);
             SceneMeasurementContract.ValidateRequest(request);
             return request;
         }
@@ -71,6 +76,7 @@ public sealed class SceneMeasurementRequestJsonConverter : JsonConverter<SceneMe
         if (value.ExpectedPreviewGeneration is not null) writer.WriteString("expectedPreviewGeneration", value.ExpectedPreviewGeneration);
         if (value.CandidateRevision is not null) writer.WriteString("candidateRevision", value.CandidateRevision);
         if (value.RenderBackend is not null) writer.WriteString("renderBackend", value.RenderBackend);
+        if (value.GeometryOnly is { } geometryOnly) writer.WriteBoolean("geometryOnly", geometryOnly);
         writer.WriteEndObject();
     }
 }
@@ -84,6 +90,7 @@ public static class SceneMeasurementContract
     public const string Profile = "scene-measurement-v1";
     public const string LayoutProfile = "layout-reference-v1";
     public const string TimedProfile = "time-v1";
+    public const string GeometryProfile = "time-geometry-v1";
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, MaxDepth = 64 };
 
@@ -99,6 +106,8 @@ public static class SceneMeasurementContract
                 || time < 0 || time.ToString(CultureInfo.InvariantCulture) != request.TimeUs))
             throw new ArgumentException("测量请求无效。");
         bool hasPreview = request.PreviewId is not null || request.ExpectedPreviewGeneration is not null || request.CandidateRevision is not null;
+        if (request.GeometryOnly == true && (request.Mode != "time" || hasPreview))
+            throw new ArgumentException("纯几何测量仅支持已提交工程的时间帧。");
         if (hasPreview != (request.PreviewId is not null && request.ExpectedPreviewGeneration is not null && request.CandidateRevision is not null)
             || hasPreview && (string.IsNullOrWhiteSpace(request.PreviewId) || string.IsNullOrWhiteSpace(request.CandidateRevision)
                 || request.PreviewId.Length > 256 || request.CandidateRevision.Length > 256

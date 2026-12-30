@@ -106898,6 +106898,65 @@
       "valid": true
     },
     {
+      "name": "editing-completion-measurement-geometry",
+      "schema": "SceneMeasurementRequest",
+      "value": {
+        "expectedRevision": "0",
+        "mode": "time",
+        "timeUs": "0",
+        "width": 320,
+        "height": 180,
+        "alphaMode": "opaque",
+        "geometryOnly": true
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-measurement-geometry-null",
+      "schema": "SceneMeasurementRequest",
+      "value": {
+        "expectedRevision": "0",
+        "mode": "time",
+        "timeUs": "0",
+        "width": 320,
+        "height": 180,
+        "alphaMode": "opaque",
+        "geometryOnly": null
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-measurement-geometry-layout",
+      "schema": "SceneMeasurementRequest",
+      "value": {
+        "expectedRevision": "0",
+        "mode": "layout",
+        "timeUs": null,
+        "width": 320,
+        "height": 180,
+        "alphaMode": "opaque",
+        "geometryOnly": true
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-measurement-geometry-candidate",
+      "schema": "SceneMeasurementRequest",
+      "value": {
+        "expectedRevision": "0",
+        "mode": "time",
+        "timeUs": "0",
+        "width": 320,
+        "height": 180,
+        "alphaMode": "opaque",
+        "geometryOnly": true,
+        "previewId": "p",
+        "candidateRevision": "c",
+        "expectedPreviewGeneration": "0"
+      },
+      "valid": false
+    },
+    {
       "name": "editing-completion-measurement-layout",
       "schema": "SceneMeasurementRequest",
       "value": {
@@ -109306,6 +109365,114 @@
         "protocolVersion": "1"
       },
       "valid": true
+    },
+    {
+      "name": "editing-completion-measurement-geometry-response",
+      "schema": "SceneMeasurementDataDto",
+      "value": {
+        "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sampleInputFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceProfile": "static-lyrics-scene-v1",
+        "samplingProfile": "time-geometry-v1",
+        "mode": "time",
+        "timeUs": "0",
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
+        "width": 320,
+        "height": 180,
+        "alphaMode": "transparent",
+        "elements": [
+          {
+            "id": "container",
+            "kind": "container",
+            "representative": false,
+            "visible": false,
+            "opacity": 1,
+            "geometryStatus": "notVisible",
+            "worldMatrix": null,
+            "pivot": null,
+            "worldCorners": [],
+            "fixedReference": null,
+            "editReference": null
+          }
+        ],
+        "pngSha256": null,
+        "png": null,
+        "fallbackDiagnostics": []
+      },
+      "valid": true
+    },
+    {
+      "name": "editing-completion-measurement-geometry-invalid-png",
+      "schema": "SceneMeasurementDataDto",
+      "value": {
+        "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sampleInputFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceProfile": "static-lyrics-scene-v1",
+        "samplingProfile": "time-geometry-v1",
+        "mode": "time",
+        "timeUs": "0",
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
+        "width": 320,
+        "height": 180,
+        "alphaMode": "transparent",
+        "elements": [
+          {
+            "id": "container",
+            "kind": "container",
+            "representative": false,
+            "visible": false,
+            "opacity": 1,
+            "geometryStatus": "notVisible",
+            "worldMatrix": null,
+            "pivot": null,
+            "worldCorners": [],
+            "fixedReference": null,
+            "editReference": null
+          }
+        ],
+        "pngSha256": null,
+        "png": "iVBORw0KGgo=",
+        "fallbackDiagnostics": []
+      },
+      "valid": false
+    },
+    {
+      "name": "editing-completion-measurement-time-missing-image",
+      "schema": "SceneMeasurementDataDto",
+      "value": {
+        "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sampleInputFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceProfile": "static-lyrics-scene-v1",
+        "samplingProfile": "time-v1",
+        "mode": "time",
+        "timeUs": "0",
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
+        "width": 320,
+        "height": 180,
+        "alphaMode": "transparent",
+        "elements": [
+          {
+            "id": "container",
+            "kind": "container",
+            "representative": false,
+            "visible": false,
+            "opacity": 1,
+            "geometryStatus": "notVisible",
+            "worldMatrix": null,
+            "pivot": null,
+            "worldCorners": [],
+            "fixedReference": null,
+            "editReference": null
+          }
+        ],
+        "pngSha256": null,
+        "png": null,
+        "fallbackDiagnostics": []
+      },
+      "valid": false
     },
     {
       "name": "editing-completion-measurement-response-png-array",
@@ -176418,5 +176585,5 @@
       }
     }
   ],
-  "contractVersion": "1.85.0"
+  "contractVersion": "1.86.0"
 }

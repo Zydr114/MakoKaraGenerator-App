@@ -65,11 +65,25 @@ internal static class SceneMeasurementWorker
             }
         }
         token.ThrowIfCancellationRequested();
-        await using var session = await runtimeInput.CreateFactory(input.Request.Mode == "layout", input.EditingLineId, input.EditingCueId,
-            renderBackend).CreateAsync(snapshot, token).ConfigureAwait(false);
-        if (session is not ISceneMeasurementSession measurable) throw new WorkerProtocolException("Runtime没有同帧测量能力。", "SceneMeasurementUnavailable");
         var request = input.Request;
         long time = request.TimeUs is null ? 0 : long.Parse(request.TimeUs, CultureInfo.InvariantCulture);
+        bool geometryOnly = request.GeometryOnly == true;
+        if (geometryOnly && ProjectRuntimeEffectInputs.Fingerprint(snapshot) is null)
+        {
+            // 与 SkiaRenderPipeline.MeasureAndRender 的静态分支共用整形与树几何。
+            // 已验证固定媒体身份，但选框不依赖背景像素，避免解码视频和创建绘制设备。
+            var fonts = ProjectRenderSessionFactory.CollectFonts(snapshot);
+            using var engine = fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
+            using var geometry = new SkiaSceneGeometry(engine);
+            var scene = geometry.GetSceneFrame(snapshot, time);
+            var nodes = SceneTreeGeometryResolver.Resolve(projectedTree.Nodes,
+                snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight);
+            return EncodeResult(scene, nodes, null, []);
+        }
+        // 已提交工程的选框跟随正式预览的图检查策略。完整同帧、候选及作者验证继续执行像素检查。
+        await using var session = await runtimeInput.CreateFactory(request.Mode == "layout", input.EditingLineId, input.EditingCueId,
+            renderBackend, graphPixelChecks: !geometryOnly).CreateAsync(snapshot, token).ConfigureAwait(false);
+        if (session is not ISceneMeasurementSession measurable) throw new WorkerProtocolException("Runtime没有同帧测量能力。", "SceneMeasurementUnavailable");
         using var measured = await measurable.MeasureAsync(RenderRequest.At(snapshot, time) with {
             Target = new() { PixelWidth = request.Width, PixelHeight = request.Height },
             TransparentBackground = request.AlphaMode == "transparent", CancellationToken = token }, request.Mode == "layout",
@@ -81,50 +95,57 @@ internal static class SceneMeasurementWorker
         BackendFallbackDiagnosticCollector fallback = new();
         fallback.Add(measured.Frame);
         if (fallback.Truncated) throw new WorkerProtocolException("测量兜底诊断超过预算。", "SceneMeasurementBudgetExceeded");
-        var scene = measured.Scene;
-        // 可编辑定义是回执的唯一身份集合。内部展示行参与渲染，几何只通过所属容器返回。
-        var renderSnapshot = request.Mode == "layout" ? LayoutReferenceScene.CreateSnapshot(snapshot) : snapshot;
-        var definitions = SceneDefinitionBuilder.BuildEditable(renderSnapshot).Elements;
-        if (definitions.Length > SceneMeasurementContract.MaximumElements)
-            throw new WorkerProtocolException("完整测量定义超过预算。", "SceneMeasurementBudgetExceeded");
-        var editable = definitions.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-        var elements = scene.Elements.Where(item => editable.Contains(item.Id)).ToDictionary(item => item.Id, StringComparer.Ordinal);
-        if (elements.Values.Sum(element => (long)element.WorldCorners.Length) > SceneMeasurementContract.MaximumCorners)
-            throw new WorkerProtocolException("完整测量几何超过预算。", "SceneMeasurementBudgetExceeded");
-        var lines = scene.Lines.Where(line => editable.Contains(line.ElementId)).ToDictionary(line => line.ElementId, StringComparer.Ordinal);
-        var slots = projectedTree.Nodes.Where(node => node.Layout is not null)
-            .SelectMany(node => node.Layout!.SlotIds).ToHashSet(StringComparer.Ordinal);
-        var output = definitions.Select(definition => {
-            elements.TryGetValue(definition.Id, out var element);
-            lines.TryGetValue(definition.Id, out var line);
-            var persistent = measured.Nodes.GetValueOrDefault(definition.Id);
-            var parent = element?.PlacementReference ?? (line is not null ? measured.Nodes.GetValueOrDefault(line.ParentId) : null);
-            return new SceneMeasurementElementDto(definition.Id, element?.ParentId ?? definition.ParentId,
-                persistent is not null ? slots.Contains(definition.Id) ? "slot" : "container"
-                    : definition.SourceBinding.RubyId is not null ? "ruby" : "line",
-                definition.SourceBinding.BranchId, definition.SourceBinding.LineId, definition.SourceBinding.TokenId, definition.SourceBinding.RubyId,
-                element?.BindingId,
-                // SceneLineSample.SlotId is the scheduler role; the public identity is the persisted slot node.
-                line?.SlotId is not null ? line.ParentId : null, request.Mode == "layout" && line is not null,
-                element?.IsVisible ?? false, element?.Opacity ?? 0, element is null ? "notVisible" : element.WorldCorners.IsEmpty ? "emptyReference" : "measuredInk",
-                element is null ? persistent is null ? null : Matrix(persistent.WorldMatrix) : Matrix(element.WorldMatrix),
-                element is null ? persistent is null ? null : Point(persistent.Pivot) : Point(element.Pivot),
-                element is null ? [] : element.WorldCorners.Select(Point).ToArray(), persistent is null ? null : Reference(persistent), parent is null ? null : Reference(parent));
-        }).ToArray();
-        token.ThrowIfCancellationRequested();
-        byte[] png = EncodePng(measured.Frame);
-        var data = new SceneMeasurementDataDto(input.SourceSha256, input.SampleInputFingerprint, runtimeInput.SourceProfile,
-            request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile : input.EditingLineId is null ? SceneMeasurementContract.TimedProfile : "line-reference-v1",
-            request.Mode, request.Mode == "layout" ? null : scene.TimeUs.ToString(CultureInfo.InvariantCulture), snapshot.Composition.CanvasWidth,
-            snapshot.Composition.CanvasHeight, request.Width, request.Height, request.AlphaMode, output, WorkerProtocol.ComputeSha256(png), png,
-            FallbackDiagnostics: fallback.ToArray());
-        token.ThrowIfCancellationRequested();
-        try { return SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data)); }
-        catch (WorkerProtocolException ex) when (ex.Code == "SceneMeasurementBudgetExceeded")
+        return EncodeResult(measured.Scene, measured.Nodes, geometryOnly ? null : measured.Frame, fallback.ToArray());
+
+        byte[] EncodeResult(SceneFrame scene, IReadOnlyDictionary<string, SceneTreeGeometry> nodes,
+            RenderFrame? frame, BackendDiagnosticDto[] diagnostics)
         {
-            // 只有几何本身能放进回执时，缩小布局图才有意义。探测用的空图绝不会发布。
-            _ = SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data with { Png = [] }));
-            throw ImageBudgetExceeded();
+            token.ThrowIfCancellationRequested();
+            // 可编辑定义是回执的唯一身份集合。内部展示行参与渲染，几何只通过所属容器返回。
+            var renderSnapshot = request.Mode == "layout" ? LayoutReferenceScene.CreateSnapshot(snapshot) : snapshot;
+            var definitions = SceneDefinitionBuilder.BuildEditable(renderSnapshot).Elements;
+            if (definitions.Length > SceneMeasurementContract.MaximumElements)
+                throw new WorkerProtocolException("完整测量定义超过预算。", "SceneMeasurementBudgetExceeded");
+            var editable = definitions.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+            var elements = scene.Elements.Where(item => editable.Contains(item.Id)).ToDictionary(item => item.Id, StringComparer.Ordinal);
+            if (elements.Values.Sum(element => (long)element.WorldCorners.Length) > SceneMeasurementContract.MaximumCorners)
+                throw new WorkerProtocolException("完整测量几何超过预算。", "SceneMeasurementBudgetExceeded");
+            var lines = scene.Lines.Where(line => editable.Contains(line.ElementId)).ToDictionary(line => line.ElementId, StringComparer.Ordinal);
+            var slots = projectedTree.Nodes.Where(node => node.Layout is not null)
+                .SelectMany(node => node.Layout!.SlotIds).ToHashSet(StringComparer.Ordinal);
+            var output = definitions.Select(definition => {
+                elements.TryGetValue(definition.Id, out var element);
+                lines.TryGetValue(definition.Id, out var line);
+                var persistent = nodes.GetValueOrDefault(definition.Id);
+                var parent = element?.PlacementReference ?? (line is not null ? nodes.GetValueOrDefault(line.ParentId) : null);
+                return new SceneMeasurementElementDto(definition.Id, element?.ParentId ?? definition.ParentId,
+                    persistent is not null ? slots.Contains(definition.Id) ? "slot" : "container"
+                        : definition.SourceBinding.RubyId is not null ? "ruby" : "line",
+                    definition.SourceBinding.BranchId, definition.SourceBinding.LineId, definition.SourceBinding.TokenId, definition.SourceBinding.RubyId,
+                    element?.BindingId,
+                    // SceneLineSample.SlotId is the scheduler role; the public identity is the persisted slot node.
+                    line?.SlotId is not null ? line.ParentId : null, request.Mode == "layout" && line is not null,
+                    element?.IsVisible ?? false, element?.Opacity ?? 0, element is null ? "notVisible" : element.WorldCorners.IsEmpty ? "emptyReference" : "measuredInk",
+                    element is null ? persistent is null ? null : Matrix(persistent.WorldMatrix) : Matrix(element.WorldMatrix),
+                    element is null ? persistent is null ? null : Point(persistent.Pivot) : Point(element.Pivot),
+                    element is null ? [] : element.WorldCorners.Select(Point).ToArray(), persistent is null ? null : Reference(persistent), parent is null ? null : Reference(parent));
+            }).ToArray();
+            token.ThrowIfCancellationRequested();
+            byte[]? png = frame is null ? null : EncodePng(frame);
+            var data = new SceneMeasurementDataDto(input.SourceSha256, input.SampleInputFingerprint, runtimeInput.SourceProfile,
+                geometryOnly ? SceneMeasurementContract.GeometryProfile
+                    : request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile : input.EditingLineId is null ? SceneMeasurementContract.TimedProfile : "line-reference-v1",
+                request.Mode, request.Mode == "layout" ? null : scene.TimeUs.ToString(CultureInfo.InvariantCulture), snapshot.Composition.CanvasWidth,
+                snapshot.Composition.CanvasHeight, request.Width, request.Height, request.AlphaMode, output, png is null ? null : WorkerProtocol.ComputeSha256(png), png,
+                FallbackDiagnostics: diagnostics);
+            token.ThrowIfCancellationRequested();
+            try { return SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data)); }
+            catch (WorkerProtocolException ex) when (ex.Code == "SceneMeasurementBudgetExceeded" && png is not null)
+            {
+                // 只有几何本身能放进回执时，缩小布局图才有意义。探测用的空图绝不会发布。
+                _ = SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data with { Png = [] }));
+                throw ImageBudgetExceeded();
+            }
         }
     }
     private static ProjectGeometryPointDto Point(CanvasPoint point) => new(point.X, point.Y);

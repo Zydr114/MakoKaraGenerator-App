@@ -161,7 +161,7 @@ public sealed partial class ProjectSessionRegistry
             var measured = await measurement.ConfigureAwait(false);
             var response = new SceneMeasurementResponse(sessionId, capture.Revision, measured.Measurement);
             try { _ = SceneMeasurementContract.EncodeBounded(response); }
-            catch (WorkerProtocolException ex) when (ex.Code == "SceneMeasurementBudgetExceeded")
+            catch (WorkerProtocolException ex) when (ex.Code == "SceneMeasurementBudgetExceeded" && response.Measurement.Png is not null)
             {
                 // HTTP 外层身份字段也占预算，保持与 Worker 相同的可降级分类。
                 _ = SceneMeasurementContract.EncodeBounded(response with { Measurement = response.Measurement with { Png = [] } });

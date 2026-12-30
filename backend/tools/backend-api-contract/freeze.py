@@ -34,7 +34,7 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.85.0"
+CONTRACT = "1.86.0"
 BASELINE = "2e5738c4dffac69ef6d504458609c33a59110d3d"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2026-12-30"
@@ -349,7 +349,7 @@ def generate(metadata):
                 "maxSourceLines": 2048, "maxDefinitionItems": 4096, "maxTextCharacters": 200000,
                 "maxLayoutSamples": 512, "maxElements": 4096, "maxCorners": 20000,
                 "maxNodes": 1024, "maxDepth": 64, "globalConcurrency": 2, "clientConcurrency": 1, "deadlineSeconds": 20}
-            op["description"] += " 只读，无metadata/回执/job，不创建preview资源；同一次真实Worker采样返回geometry与base64 PNG。layout代表试样，time为指定时间。候选测量须同时提供非null的previewId/expectedPreviewGeneration/candidateRevision并匹配同一owner、工程、generation与固定候选；基础expectedRevision仍核对当前工程。完整超限413，不截断。"
+            op["description"] += " 只读，无metadata/回执/job，不创建preview资源；默认同一次真实 Worker 采样返回几何与 base64 PNG。服务公布 orchestration.measurements.time-geometry-v1 后，已提交工程的 time 请求可传 geometryOnly=true 仅取几何，png 和 pngSha256 均为 null。layout代表试样，time为指定时间。候选测量须同时提供非null的previewId/expectedPreviewGeneration/candidateRevision并匹配同一owner、工程、generation与固定候选；基础expectedRevision仍核对当前工程。完整超限413，不截断。SceneMeasurementImageBudgetExceeded 可缩小布局参考图再试，其他超限应先简化工程。"
 
         if item["operationId"] == "fonts":
             op["parameters"].append({"name": "family", "in": "query", "required": False,

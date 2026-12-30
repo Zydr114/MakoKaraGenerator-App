@@ -24,6 +24,25 @@ public sealed class SceneMeasurementContractTests
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SceneMeasurementRequest>(json));
 
     [Fact]
+    public void 仅已提交时间帧可选纯几何且回执必须携带两个显式空值()
+    {
+        var request = new SceneMeasurementRequest("0","time","0",320,180,"opaque", GeometryOnly: true);
+        var serialized = JsonSerializer.Serialize(request, OmitNull);
+        Assert.Equal(request, JsonSerializer.Deserialize<SceneMeasurementRequest>(serialized));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SceneMeasurementRequest>(serialized.Replace("true", "null")));
+        Assert.Throws<ArgumentException>(() => SceneMeasurementContract.ValidateRequest(request with { Mode = "layout", TimeUs = null }));
+        Assert.Throws<ArgumentException>(() => SceneMeasurementContract.ValidateRequest(request with
+            { PreviewId = "preview", ExpectedPreviewGeneration = "0", CandidateRevision = "candidate" }));
+        var data = new SceneMeasurementDataDto(new string('a',64),new string('b',64),"static-lyrics-scene-v1",
+            SceneMeasurementContract.GeometryProfile,"time","0",640,360,320,180,"opaque",[],null,null,FallbackDiagnostics: []);
+        var json = JsonSerializer.Serialize(data, OmitNull);
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("png").ValueKind);
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("pngSha256").ValueKind);
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SceneMeasurementDataDto>(json.Replace("\"png\":null,", ""), OmitNull));
+    }
+
+    [Fact]
     public void 候选测量字段可选且序列化时保持候选身份()
     {
         const string json = "{\"expectedRevision\":\"0\",\"mode\":\"time\",\"timeUs\":\"0\",\"width\":64,\"height\":36,\"alphaMode\":\"transparent\",\"previewId\":\"preview-1\",\"expectedPreviewGeneration\":\"3\",\"candidateRevision\":\"candidate-1\"}";

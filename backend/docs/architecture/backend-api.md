@@ -779,7 +779,9 @@ Schema v36+ 的显示程序始终包含可空 `leadInStyle`（默认行首 `Volu
 
 `POST /api/v1/project-sessions/{id}/orchestration/measurements` 不接受 query，正文严格包含 `expectedRevision`、`mode`（`"time"`|`layout`）、`timeUs`（`time` 模式非负 Int64 字符串，`layout` 模式必须显式 `null`）、`width`（1..1280）、`height`（1..720）、`alphaMode`（`"opaque"`|`transparent`）与可选 `renderBackend`（`cpu`/`gpu`）。不产生回执、持久 job 或预览会话。
 
-由受管理 Worker 复用真实 Runtime/Skia 采样、文字整形和渲染同帧输出 `measurement`（`sourceSha256`、`sampleInputFingerprint`、`sourceProfile`、`samplingProfile` 为 `time-v1` 或 `layout-reference-v1`、`elements`、`pngSha256`、base64 `png`、`renderBackend?` 与必填 `fallbackDiagnostics` 数组）。每个 `element` 的 `kind` 为 **`container`、`slot`、`line` 或 `ruby`**，给出 `representative/visible/opacity`、`geometryStatus`（`notVisible/emptyReference/measuredInk`）与四个可空几何对象（`worldMatrix/pivot/worldCorners/fixedReference/editReference`）。`fallbackDiagnostics` 预算超限以 `SceneMeasurementBudgetExceeded` 失败；Worker 输入上限 **16 MiB**，完整 HTTP 响应上限 **2 MiB**（`elements` ≤ 4096、`corners` ≤ 20,000）。
+合同 1.86.0 增加可选布尔值 `geometryOnly`，省略等价于 false，拒绝 null。只有服务公布 `orchestration.measurements.time-geometry-v1` 且测量已提交工程的时间帧时可以设为 true。此时 `samplingProfile` 为 `time-geometry-v1`，参与输入指纹，`pngSha256` 和 `png` 两字段必须显式为 null。静态源使用相同字体和 Skia 几何，不开背景解码器。含运行时效果的源沿用正式预览的图检查策略，继续求值、绘制、校验运行时诊断及返回兜底信息。两个路径保持原有的媒体身份、设备、可编辑元素与完整几何验证。若图片编码导致超限，错误码为 `SceneMeasurementImageBudgetExceeded`。
+
+默认由受管理 Worker 复用真实 Runtime/Skia 采样、文字整形和渲染同帧输出 `measurement`（`sourceSha256`、`sampleInputFingerprint`、`sourceProfile`、`samplingProfile` 为 `time-v1` 或 `layout-reference-v1`、`elements`、`pngSha256`、base64 `png`、`renderBackend?` 与必填 `fallbackDiagnostics` 数组）。每个 `element` 的 `kind` 为 **`container`、`slot`、`line` 或 `ruby`**，给出 `representative/visible/opacity`、`geometryStatus`（`notVisible/emptyReference/measuredInk`）与四个可空几何对象（`worldMatrix/pivot/worldCorners/fixedReference/editReference`）。`fallbackDiagnostics` 预算超限以 `SceneMeasurementBudgetExceeded` 失败；Worker 输入上限 **16 MiB**，完整 HTTP 响应上限 **2 MiB**（`elements` ≤ 4096、`corners` ≤ 20,000）。
 
 ## 14. 受管理音频准备边界
 

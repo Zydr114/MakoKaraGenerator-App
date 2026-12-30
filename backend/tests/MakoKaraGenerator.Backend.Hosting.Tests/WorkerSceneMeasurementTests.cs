@@ -74,7 +74,7 @@ public sealed class WorkerSceneMeasurementTests(ITestOutputHelper output)
         Assert.Equal(mode == "layout" ? null : "250000",result.Measurement.TimeUs);
         Assert.Equal(mode == "layout",result.Measurement.Elements.Any(element => element.Representative));
         await worker.DisposeAsync(); Assert.False(Alive(pid));
-        output.WriteLine($"Real measured Worker PID={pid} mode={mode} alpha={alpha}; geometry={result.Measurement.Elements.Length}, PNG={result.Measurement.Png.Length}; exited.");
+        output.WriteLine($"Real measured Worker PID={pid} mode={mode} alpha={alpha}; geometry={result.Measurement.Elements.Length}, PNG={result.Measurement.Png!.Length}; exited.");
     }
 
     [Theory]
@@ -166,6 +166,18 @@ public sealed class WorkerSceneMeasurementTests(ITestOutputHelper output)
         Assert.Equal(editingLine is null ? request.TimeUs : "0", data.TimeUs);
         Assert.Equal(mode == "layout", data.Elements.Any(element => element.Representative));
         Assert.Empty(data.FallbackDiagnostics);
+        if (mode == "time" && editingLine is null)
+        {
+            await using var geometryWorker = new WorkerProcessProxy(Options() with { RenderBackend = package is null ? "cpu" : "gpu" });
+            var geometryInput = Input(source, request with { GeometryOnly = true });
+            var geometry = (await geometryWorker.MeasureSceneAsync(geometryInput, source, CancellationToken.None)).Measurement;
+            Assert.Null(geometry.Png);
+            Assert.Null(geometry.PngSha256);
+            Assert.NotEqual(data.SampleInputFingerprint, geometry.SampleInputFingerprint);
+            Assert.Equal(SceneMeasurementContract.GeometryProfile, geometry.SamplingProfile);
+            Assert.Equal(JsonSerializer.Serialize(data.Elements), JsonSerializer.Serialize(geometry.Elements));
+            Assert.Empty(geometry.FallbackDiagnostics);
+        }
     }
 
     [Fact]
@@ -335,7 +347,7 @@ public sealed class WorkerSceneMeasurementTests(ITestOutputHelper output)
             Assert.True(line.Visible); Assert.Equal(slotId,line.SlotId); Assert.Equal(slotId,line.ParentId);
             Assert.Equal(1d, line.Opacity, 6);
             Assert.Equal(4,line.WorldCorners.Length); Assert.NotNull(line.WorldMatrix); Assert.NotNull(line.EditReference);
-            Assert.Equal("measuredInk",line.GeometryStatus); pngs.Add(result.Measurement.Png);
+            Assert.Equal("measuredInk",line.GeometryStatus); pngs.Add(Assert.IsType<byte[]>(result.Measurement.Png));
             int pid = worker.ProcessId!.Value; await worker.DisposeAsync(); Assert.False(Alive(pid));
             output.WriteLine($"Slot schedule real Worker PID={pid}, time={time}, slot={slotId}, role={role}, opacity={line.Opacity}; exited.");
         }

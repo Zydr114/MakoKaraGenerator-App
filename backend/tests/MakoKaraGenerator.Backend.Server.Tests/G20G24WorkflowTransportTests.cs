@@ -241,8 +241,9 @@ public sealed class G20G24WorkflowTransportTests : PreviewTransportTestBase
         }
     }
 
-    private static void AssertWorkflowExportOracle(byte[] runtimePng, ReadOnlySpan<byte> rgba)
+    private static void AssertWorkflowExportOracle(byte[]? runtimePng, ReadOnlySpan<byte> rgba)
     {
+        Assert.NotNull(runtimePng);
         using SKBitmap runtime = SKBitmap.Decode(runtimePng);
         SKColor[] pixels = runtime.Pixels;
         Assert.Equal(pixels.Length * 4, rgba.Length);
@@ -297,7 +298,7 @@ public sealed class G20G24WorkflowTransportTests : PreviewTransportTestBase
         SceneMeasurementResponse result = (await response.Content.ReadFromJsonAsync<SceneMeasurementResponse>(Json))!;
         Assert.Equal(http.Revision, result.ProjectRevision);
         SceneMeasurementDataDto data = result.Measurement;
-        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(data.Png)), data.PngSha256);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Assert.IsType<byte[]>(data.Png))), data.PngSha256);
         Assert.Equal(mode, data.Mode); Assert.Equal(time, data.TimeUs); Assert.Equal(320, data.Width); Assert.Equal(180, data.Height);
         return data;
     }
@@ -305,22 +306,27 @@ public sealed class G20G24WorkflowTransportTests : PreviewTransportTestBase
     private static SceneMeasurementElementDto WorkflowLine(SceneMeasurementDataDto data, string id) =>
         Assert.Single(data.Elements, item => item.Kind == "line" && item.LineId == id);
 
-    private static void AssertWorkflowPixelsEqual(byte[] expected, byte[] actual)
+    private static void AssertWorkflowPixelsEqual(byte[]? expected, byte[]? actual)
     {
+        Assert.NotNull(expected);
+        Assert.NotNull(actual);
         using SKBitmap reference = SKBitmap.Decode(expected); using SKBitmap measured = SKBitmap.Decode(actual);
         Assert.NotNull(reference); Assert.NotNull(measured); Assert.Equal(reference.Info.Size, measured.Info.Size);
         Assert.Equal(reference.Pixels, measured.Pixels);
     }
 
-    private static void AssertWorkflowPixelsDiffer(byte[] before, byte[] after)
+    private static void AssertWorkflowPixelsDiffer(byte[]? before, byte[]? after)
     {
+        Assert.NotNull(before);
+        Assert.NotNull(after);
         using SKBitmap reference = SKBitmap.Decode(before); using SKBitmap measured = SKBitmap.Decode(after);
         Assert.NotNull(reference); Assert.NotNull(measured); Assert.Equal(reference.Info.Size, measured.Info.Size);
         Assert.False(reference.Pixels.AsSpan().SequenceEqual(measured.Pixels));
     }
 
-    private static void AssertWorkflowInkBounds(byte[] png, ProjectGeometryPointDto[] corners)
+    private static void AssertWorkflowInkBounds(byte[]? png, ProjectGeometryPointDto[] corners)
     {
+        Assert.NotNull(png);
         using SKBitmap bitmap = SKBitmap.Decode(png);
         SKColor[] pixels = bitmap.Pixels;
         int ink = 0, left = bitmap.Width, top = bitmap.Height, right = -1, bottom = -1;

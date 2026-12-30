@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.85.0",
-    "description": "冻结合同1.85.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.86.0",
+    "description": "冻结合同1.86.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -7370,7 +7370,7 @@
         "tags": [
           "section-13"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §13。 只读，无metadata/回执/job，不创建preview资源；同一次真实Worker采样返回geometry与base64 PNG。layout代表试样，time为指定时间。候选测量须同时提供非null的previewId/expectedPreviewGeneration/candidateRevision并匹配同一owner、工程、generation与固定候选；基础expectedRevision仍核对当前工程。完整超限413，不截断。 P2共享固定Runtime输入按实际独立Worker能力消费媒体、包和预设闭包；HTTP不接主机路径或私有grant；完整当前能力读取对应sourceProfiles。 显式设备选择见统一API§25；公共gpu实际使用Vulkan；不修改Host环境或其它客户端偏好。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §13。 只读，无metadata/回执/job，不创建preview资源；默认同一次真实 Worker 采样返回几何与 base64 PNG。服务公布 orchestration.measurements.time-geometry-v1 后，已提交工程的 time 请求可传 geometryOnly=true 仅取几何，png 和 pngSha256 均为 null。layout代表试样，time为指定时间。候选测量须同时提供非null的previewId/expectedPreviewGeneration/candidateRevision并匹配同一owner、工程、generation与固定候选；基础expectedRevision仍核对当前工程。完整超限413，不截断。SceneMeasurementImageBudgetExceeded 可缩小布局参考图再试，其他超限应先简化工程。 P2共享固定Runtime输入按实际独立Worker能力消费媒体、包和预设闭包；HTTP不接主机路径或私有grant；完整当前能力读取对应sourceProfiles。 显式设备选择见统一API§25；公共gpu实际使用Vulkan；不修改Host环境或其它客户端偏好。",
         "x-behavior-section": "13",
         "parameters": [
           {
@@ -37110,7 +37110,8 @@
             "type": "string",
             "enum": [
               "layout-reference-v1",
-              "time-v1"
+              "time-v1",
+              "time-geometry-v1"
             ]
           },
           "mode": {
@@ -37172,13 +37173,27 @@
             "maxItems": 4096
           },
           "pngSha256": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$"
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "png": {
-            "type": "string",
-            "contentEncoding": "base64",
-            "contentMediaType": "image/png"
+            "anyOf": [
+              {
+                "type": "string",
+                "contentEncoding": "base64",
+                "contentMediaType": "image/png"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "renderBackend": {
             "anyOf": [
@@ -37217,9 +37232,9 @@
           "height",
           "alphaMode",
           "elements",
-          "pngSha256",
-          "png",
           "fallbackDiagnostics",
+          "png",
+          "pngSha256",
           "timeUs"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SceneMeasurementDataDto",
@@ -37237,6 +37252,37 @@
               },
               "samplingProfile": {
                 "const": "time-v1"
+              },
+              "png": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "contentMediaType": "image/png"
+              },
+              "pngSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          {
+            "properties": {
+              "mode": {
+                "const": "time"
+              },
+              "timeUs": {
+                "type": "string",
+                "pattern": "^(?=0$|[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true,
+                "description": "canonical非负Int64字符串，不接受符号或前导零；Int64上限由服务验证。"
+              },
+              "samplingProfile": {
+                "const": "time-geometry-v1"
+              },
+              "png": {
+                "type": "null"
+              },
+              "pngSha256": {
+                "type": "null"
               }
             }
           },
@@ -37250,6 +37296,15 @@
               },
               "samplingProfile": {
                 "const": "layout-reference-v1"
+              },
+              "png": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "contentMediaType": "image/png"
+              },
+              "pngSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
               }
             }
           }
@@ -37435,6 +37490,11 @@
             "maxLength": 256,
             "pattern": "\\S"
           },
+          "geometryOnly": {
+            "type": "boolean",
+            "default": false,
+            "description": "仅已提交工程的时间测量可为 true。返回画布几何，png 和 pngSha256 为 null。"
+          },
           "renderBackend": {
             "anyOf": [
               {
@@ -37493,6 +37553,30 @@
                 ]
               }
             ]
+          },
+          {
+            "if": {
+              "required": [
+                "geometryOnly"
+              ],
+              "properties": {
+                "geometryOnly": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "mode": {
+                  "const": "time"
+                }
+              },
+              "not": {
+                "required": [
+                  "previewId"
+                ]
+              }
+            }
           }
         ],
         "description": "固定工程测量或固定编辑候选测量；候选三字段必须同时提供且均非null，不能混用owner/工程/generation/candidateRevision。基础expectedRevision仍须匹配当前工程；该请求只读，不创建预览或历史。 候选expectedRevision必须等于baseProjectRevision；sourceRevision/candidateRevision均保持不透明身份。",

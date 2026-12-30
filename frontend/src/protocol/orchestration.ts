@@ -712,6 +712,8 @@ export interface SceneMeasurementRequest {
   width: number;
   height: number;
   alphaMode: 'opaque' | 'transparent';
+  /** 1.86.0 仅已提交工程的 time 允许为 true，服务端需公布 time-geometry-v1。 */
+  geometryOnly?: boolean;
   /** 省略或 null 用启动默认。 */
   renderBackend?: RenderBackend | null;
 }
@@ -745,7 +747,7 @@ export interface SceneMeasurement {
   sourceSha256: string;
   sampleInputFingerprint: string;
   sourceProfile: string;
-  samplingProfile: 'layout-reference-v1' | 'time-v1' | (string & {});
+  samplingProfile: 'layout-reference-v1' | 'time-v1' | 'time-geometry-v1' | (string & {});
   mode: SceneMeasurementMode;
   timeUs: string | null;
   canvasWidth: number;
@@ -754,9 +756,9 @@ export interface SceneMeasurement {
   height: number;
   alphaMode: 'opaque' | 'transparent';
   elements: SceneMeasurementElement[];
-  pngSha256: string;
-  /** base64 的 PNG（与 elements 同一帧）。 */
-  png: string;
+  pngSha256: string | null;
+  /** 同帧 PNG 的 base64。仅 time-geometry-v1 时与 pngSha256 同为 null。 */
+  png: string | null;
   /** 这次测量用的设备；缺失或 null 表示没记录。 */
   renderBackend?: RenderBackend | null;
   /** 1.51.0：本帧缺背景时图效果或材质已按声明降级，去重后的兜底诊断（warning，最多 128 条）。旧后端缺失时按空。 */

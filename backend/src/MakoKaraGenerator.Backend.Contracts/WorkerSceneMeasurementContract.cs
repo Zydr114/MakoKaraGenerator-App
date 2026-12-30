@@ -19,7 +19,8 @@ public static class WorkerSceneMeasurementContract
     public static string Fingerprint(byte[] source, WorkerSceneMeasurementInput input)
     {
         JsonObject descriptor = JsonSerializer.SerializeToNode(new { profile = SceneMeasurementContract.Profile,
-            sampling = input.Request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile : SceneMeasurementContract.TimedProfile,
+            sampling = input.Request.GeometryOnly == true ? SceneMeasurementContract.GeometryProfile
+                : input.Request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile : SceneMeasurementContract.TimedProfile,
             input.Request.Mode, input.Request.TimeUs, input.Request.Width, input.Request.Height, input.Request.AlphaMode,
             input.EditingLineId, input.EditingCueId }, SceneMeasurementContract.JsonOptions)!.AsObject();
         if (input.Request.RenderBackend is not null) descriptor["renderBackend"] = input.Request.RenderBackend;
@@ -28,6 +29,8 @@ public static class WorkerSceneMeasurementContract
     public static byte[] Encode(WorkerSceneMeasurementInput input, byte[] source)
     {
         SceneMeasurementContract.ValidateRequest(input.Request);
+        if (input.Request.GeometryOnly == true && (input.EditingLineId is not null || input.EditingCueId is not null))
+            throw new WorkerProtocolException("参考行测量需要同帧像素。");
         if (WorkerProtocol.ComputeSha256(source) != input.SourceSha256 || Fingerprint(source, input) != input.SampleInputFingerprint)
             throw new WorkerProtocolException("测量输入指纹不匹配。");
         byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(input, SceneMeasurementContract.JsonOptions);

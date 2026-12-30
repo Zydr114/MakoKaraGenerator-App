@@ -9,6 +9,7 @@ import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '.
 import { toMicros } from '../model/time';
 
 export const SCENE_MEASUREMENT = 'orchestration.measurements.scene-measurement-v1';
+export const TIME_GEOMETRY = 'orchestration.measurements.time-geometry-v1';
 const QUOTA_RETRY_MS = [1_000, 2_000, 4_000];
 const SETTLE_MS = 300;
 
@@ -90,14 +91,16 @@ export class SceneMeasurementController {
   private running = false;
   private disposed = false;
   private readonly device: RenderBackendRequest;
+  private readonly timeGeometry: boolean;
 
   constructor(
     private readonly client: MakoClient,
     private readonly projectSessionId: string,
     /** device：渲染设备偏好，测量按它传 renderBackend（渲染设备设计 §2.2）。 */
-    options?: { device?: RenderBackendRequest },
+    options?: { device?: RenderBackendRequest; timeGeometry?: boolean },
   ) {
     this.device = options?.device ?? FOLLOW_DEFAULT;
+    this.timeGeometry = !!options?.timeGeometry;
   }
 
   get state(): SceneMeasurementViewState {
@@ -165,10 +168,15 @@ export class SceneMeasurementController {
           timeUs: want.mode === 'time' && want.timeUs !== null ? toMicros(want.timeUs) : null,
           width, height,
           alphaMode: 'opaque',
+          ...(this.timeGeometry && want.mode === 'time' ? { geometryOnly: true } : {}),
           ...renderBackendField(this.device),
         }, signal);
         if (signal.aborted) return;
-        const imageUrl = want.mode === 'layout' ? URL.createObjectURL(pngBlob(response.measurement.png)) : undefined;
+        let imageUrl: string | undefined;
+        if (want.mode === 'layout') {
+          if (!response.measurement.png) throw new Error('布局参考图缺失。');
+          imageUrl = URL.createObjectURL(pngBlob(response.measurement.png));
+        }
         const previous = this.state.result?.imageUrl;
         this.patch({ status: 'ready', result: { want, measurement: response.measurement, ...(imageUrl ? { imageUrl } : {}) }, error: undefined });
         if (previous) URL.revokeObjectURL(previous);

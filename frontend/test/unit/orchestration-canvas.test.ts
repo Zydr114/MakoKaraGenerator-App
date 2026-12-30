@@ -423,7 +423,7 @@ describe('同帧测量', () => {
   const want = (patch: Partial<MeasurementWant> = {}): MeasurementWant => ({ mode: 'time', revision: revision('3'), timeUs: 1_500_000, width: 320, height: 180, ...patch });
   const problem = (status: number, code: string) => new BackendError(status, { code, message: code, protocolVersion: '1' });
 
-  function setup(device?: RenderBackendRequest) {
+  function setup(device?: RenderBackendRequest, timeGeometry = false) {
     const requests: SceneMeasurementRequest[] = [];
     const pending: { signal: AbortSignal; resolve: (r: SceneMeasurementResponse) => void; reject: (e: unknown) => void }[] = [];
     const client = {
@@ -435,12 +435,25 @@ describe('同帧测量', () => {
           }),
       },
     } as unknown as MakoClient;
-    const controller = new SceneMeasurementController(client, 'p1', device ? { device } : undefined);
+    const controller = new SceneMeasurementController(client, 'p1', { ...(device && { device }), timeGeometry });
     const reply = (i: number) =>
       pending[i]!.resolve({ projectSessionId: 'p1', projectRevision: requests[i]!.expectedRevision, measurement: { ...measurement([]), png: btoa('PNG') }, protocolVersion: '1' });
     return { controller, requests, pending, reply };
   }
   const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  it('支持纯几何时只为时间帧请求，布局仍用同帧图片', async () => {
+    const { controller, requests, pending } = setup(undefined, true);
+    controller.measure(want());
+    expect(requests[0]?.geometryOnly).toBe(true);
+    pending[0]!.resolve({ projectSessionId: 'p1', projectRevision: requests[0]!.expectedRevision, protocolVersion: '1',
+      measurement: { ...measurement([]), samplingProfile: 'time-geometry-v1', png: null, pngSha256: null } });
+    await settle();
+    expect(controller.state.status).toBe('ready');
+    controller.measure(want({ mode: 'layout', timeUs: null }));
+    expect(requests[1]).not.toHaveProperty('geometryOnly');
+    controller.dispose();
+  });
 
   it('播放取消时间测量并忽略迟到的错误，同一暂停位置失败后只在手动重试时重发', async () => {
     const { controller, requests, pending, reply } = setup();

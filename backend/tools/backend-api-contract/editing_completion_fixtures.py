@@ -153,6 +153,11 @@ def cases():
         add("legacy-preset-nonnull-node-" + kind, "PresetApplicationTargetDtoInput", dict(kind=kind, nodeId="node", **fields), False)
     request = dict(expectedRevision="0", mode="time", timeUs="0", width=320, height=180, alphaMode="opaque")
     add("measurement-time", "SceneMeasurementRequest", request)
+    add("measurement-geometry", "SceneMeasurementRequest", {**request, "geometryOnly": True})
+    add("measurement-geometry-null", "SceneMeasurementRequest", {**request, "geometryOnly": None}, False)
+    add("measurement-geometry-layout", "SceneMeasurementRequest", {**request, "geometryOnly": True, "mode": "layout", "timeUs": None}, False)
+    add("measurement-geometry-candidate", "SceneMeasurementRequest", {**request, "geometryOnly": True, "previewId": "p",
+        "candidateRevision": "c", "expectedPreviewGeneration": "0"}, False)
     add("measurement-layout", "SceneMeasurementRequest", {**request, "mode": "layout", "timeUs": None})
     for field in request:
         bad = copy.deepcopy(request); del bad[field]
@@ -247,6 +252,10 @@ def cases():
                        fallbackDiagnostics=[])
     response = dict(projectSessionId="session", projectRevision="0", measurement=measurement, protocolVersion="1")
     add("measurement-response", "SceneMeasurementResponse", response)
+    geometry = dict(measurement, mode="time", samplingProfile="time-geometry-v1", timeUs="0", png=None, pngSha256=None)
+    add("measurement-geometry-response", "SceneMeasurementDataDto", geometry)
+    add("measurement-geometry-invalid-png", "SceneMeasurementDataDto", dict(geometry, png=measurement["png"]), False)
+    add("measurement-time-missing-image", "SceneMeasurementDataDto", dict(geometry, samplingProfile="time-v1"), False)
     add("measurement-response-png-array", "SceneMeasurementDataDto", {**measurement, "png": [137, 80, 78, 71]}, False)
     for name, changes in (("time-null", dict(mode="time", samplingProfile="time-v1")),
                           ("profile-mode", dict(samplingProfile="time-v1")), ("private-profile", dict(samplingProfile="line-reference-v1"))):

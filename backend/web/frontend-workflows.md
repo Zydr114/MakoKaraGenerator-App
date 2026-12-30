@@ -151,7 +151,8 @@ HTTP seek 会创建新 generation，旧 generation 的迟到帧不会发布。�
 
 - 预设候选：`POST /api/v1/project-sessions/{id}/preset-application-previews`，固定模板/草稿来源和目标；正式写入仍由工程 command 完成。
 - 模板固定试样：`POST /api/v1/template-preview-options` → `POST /api/v1/template-preview-sessions`，试样不创建工程。
-- 同帧测量：`POST /api/v1/project-sessions/{id}/orchestration/measurements`，读取真实 Worker 的 time/layout union、几何与 PNG，元素 kind 为 container、slot、line 或 ruby；候选测量同时带 previewId、expectedPreviewGeneration、candidateRevision。
+- 同帧测量：`POST /api/v1/project-sessions/{id}/orchestration/measurements`，默认读取真实 Worker 的 time/layout union、几何与 PNG，元素 kind 为 container、slot、line 或 ruby；候选测量同时带 previewId、expectedPreviewGeneration、candidateRevision。
+- 编排选框先检查能力 `orchestration.measurements.time-geometry-v1`。支持时，已提交工程的 time 请求带 `geometryOnly: true`，使用返回的几何，不解码 PNG。布局参考仍用完整 PNG，仅在 413 且 `failureCode=SceneMeasurementImageBudgetExceeded` 时缩图重试一次。播放和定位时取消过期时间测量。
 
 所有候选/试样都复用 preview 帧、SSE、诊断和 close 生命周期；候选结果不能直接当作工程已应用。
 

@@ -182,22 +182,25 @@ def extend_editing_completion_schemas(schemas, metadata, schema_for, variants, b
     # byte[] uses System.Text.Json's base64 wire, not an array of byte numbers.
     measurement_fields = {"expectedRevision": "String", "mode": "String", "timeUs": "String", "width": "Int32",
                           "height": "Int32", "alphaMode": "String", "previewId": "String",
-                          "expectedPreviewGeneration": "String", "candidateRevision": "String", "renderBackend": "String"}
-    measurement_optional = ("previewId", "expectedPreviewGeneration", "candidateRevision", "renderBackend")
+                          "expectedPreviewGeneration": "String", "candidateRevision": "String", "renderBackend": "String", "geometryOnly": "Boolean"}
+    measurement_optional = ("previewId", "expectedPreviewGeneration", "candidateRevision", "renderBackend", "geometryOnly")
     measurement = dto("SceneMeasurementRequest", {"expectedRevision": canonical_time, "mode": {"type": "string", "enum": ["time", "layout"]},
         "timeUs": nullable(canonical_time), "width": {"type": "integer", "minimum": 1, "maximum": 1280},
         "height": {"type": "integer", "minimum": 1, "maximum": 720}, "alphaMode": {"type": "string", "enum": ["opaque", "transparent"]},
         "previewId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": r"\S"},
         "expectedPreviewGeneration": canonical_time,
         "candidateRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": r"\S"},
+        "geometryOnly": {"type": "boolean", "default": False, "description": "仅已提交工程的时间测量可为 true。返回画布几何，png 和 pngSha256 为 null。"},
         "renderBackend": nullable({"type": "string", "enum": ["cpu", "gpu"]})},
         measurement_fields, nullable_fields=("timeUs", *measurement_optional), optional_fields=measurement_optional)
     request_schema = schemas[measurement["$ref"].split("/")[-1]]
     candidate_fields = ["previewId", "expectedPreviewGeneration", "candidateRevision"]
-    request_schema["required"] = [field for field in request_schema["required"] if field not in [*candidate_fields, "renderBackend"]]
+    request_schema["required"] = [field for field in request_schema["required"] if field not in measurement_optional]
     request_schema["allOf"] = [{"oneOf": [
         {"not": {"anyOf": [{"required": [field]} for field in candidate_fields]}},
-        {"required": candidate_fields}]}]
+        {"required": candidate_fields}]},
+        {"if": {"required": ["geometryOnly"], "properties": {"geometryOnly": {"const": True}}},
+         "then": {"properties": {"mode": {"const": "time"}}, "not": {"required": ["previewId"]}}}]
     request_schema["description"] = "固定工程测量或固定编辑候选测量；候选三字段必须同时提供且均非null，不能混用owner/工程/generation/candidateRevision。基础expectedRevision仍须匹配当前工程；该请求只读，不创建预览或历史。"
     schemas[measurement["$ref"].split("/")[-1]]["oneOf"] = [
         {"properties": {"mode": {"const": "time"}, "timeUs": canonical_time}},
@@ -206,7 +209,13 @@ def extend_editing_completion_schemas(schemas, metadata, schema_for, variants, b
     data["png"] = {"type": "string", "contentEncoding": "base64", "contentMediaType": "image/png"}
     for field in ("sourceSha256", "sampleInputFingerprint", "pngSha256"):
         data[field] = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
-    data["samplingProfile"]["enum"] = ["layout-reference-v1", "time-v1"]
+    pixels = {key: data[key] for key in ("png", "pngSha256")}
+    result = schemas["SceneMeasurementDataDto"]
+    for key, schema in pixels.items():
+        data[key] = nullable(schema)
+        if key not in result["required"]:
+            result["required"].append(key)
+    data["samplingProfile"]["enum"] = ["layout-reference-v1", "time-v1", "time-geometry-v1"]
     data["sourceProfile"]["enum"] = ["static-lyrics-scene-v1", "static-lyrics-scene-analysis-v1", "static-lyrics-scene-presets-v1",
                                          "package-lyrics-scene-v1", "package-lyrics-scene-presets-v1"]
     data["mode"]["enum"] = ["time", "layout"]
@@ -216,8 +225,10 @@ def extend_editing_completion_schemas(schemas, metadata, schema_for, variants, b
     if "timeUs" not in schemas["SceneMeasurementDataDto"]["required"]:
         schemas["SceneMeasurementDataDto"]["required"].append("timeUs")
     schemas["SceneMeasurementDataDto"]["oneOf"] = [
-        {"properties": {"mode": {"const": "time"}, "timeUs": canonical_time, "samplingProfile": {"const": "time-v1"}}},
-        {"properties": {"mode": {"const": "layout"}, "timeUs": {"type": "null"}, "samplingProfile": {"const": "layout-reference-v1"}}}]
+        {"properties": {"mode": {"const": "time"}, "timeUs": canonical_time, "samplingProfile": {"const": "time-v1"}, **pixels}},
+        {"properties": {"mode": {"const": "time"}, "timeUs": canonical_time, "samplingProfile": {"const": "time-geometry-v1"},
+                        "png": {"type": "null"}, "pngSha256": {"type": "null"}}},
+        {"properties": {"mode": {"const": "layout"}, "timeUs": {"type": "null"}, "samplingProfile": {"const": "layout-reference-v1"}, **pixels}}]
     element = schemas["SceneMeasurementElementDto"]
     element["properties"]["kind"]["enum"] = ["container", "slot", "line", "ruby"]
     element["properties"]["geometryStatus"]["enum"] = ["notVisible", "emptyReference", "measuredInk"]

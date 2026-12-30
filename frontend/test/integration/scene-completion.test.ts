@@ -235,7 +235,7 @@ describe('编排补齐（真实 Server，1.24.0）', () => {
     const request = (patch: Partial<SceneMeasurementRequest>): SceneMeasurementRequest => ({ expectedRevision: current(), mode: 'layout', timeUs: null, width: 320, height: 180, alphaMode: 'opaque', ...patch });
     const layout = (await client.projects.measureScene(id(), request({}))).measurement;
     expect(layout).toMatchObject({ mode: 'layout', timeUs: null, samplingProfile: 'layout-reference-v1', canvasWidth: 1920, canvasHeight: 1080, width: 320, height: 180, alphaMode: 'opaque' });
-    const png = Buffer.from(layout.png, 'base64');
+    const png = Buffer.from(layout.png!, 'base64');
     expect(png.subarray(1, 4).toString()).toBe('PNG');
     expect(createHash('sha256').update(png).digest('hex')).toBe(layout.pngSha256);
     const slots = (await node(switched)).layout!.slotIds!;
@@ -247,6 +247,11 @@ describe('编排补齐（真实 Server，1.24.0）', () => {
     const time = (await client.projects.measureScene(id(), request({ mode: 'time', timeUs: '4500000', alphaMode: 'transparent' }))).measurement;
     expect(time).toMatchObject({ mode: 'time', timeUs: '4500000', samplingProfile: 'time-v1', alphaMode: 'transparent' });
     expect(time.sampleInputFingerprint).not.toBe(layout.sampleInputFingerprint);
+    const geometry = (await client.projects.measureScene(id(), request({ mode: 'time', timeUs: '4500000',
+      alphaMode: 'transparent', geometryOnly: true }))).measurement;
+    expect(geometry).toMatchObject({ samplingProfile: 'time-geometry-v1', png: null, pngSha256: null });
+    expect(geometry.sampleInputFingerprint).not.toBe(time.sampleInputFingerprint);
+    expect(geometry.elements).toEqual(time.elements);
     const lines = new Map(time.elements.filter((e) => e.kind === 'line').map((e) => [e.lineId, e]));
     expect(lines.get(lineIds[0]!)).toMatchObject({ representative: false, visible: true, geometryStatus: 'measuredInk', parentId: (await program()).defaultContainerId });
     expect(lines.get(lineIds[0]!)!.worldCorners).toHaveLength(4);

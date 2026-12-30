@@ -2,7 +2,7 @@
 // 后端要求映射恰好覆盖模板声明的输入名（多一个、少一个都拒绝），停用的配方也算。不依赖 React。
 
 import type { FullTemplateDefinition, LyricBranchSummary } from '../../protocol';
-import { compareStrings, t } from '../i18n';
+import { compareStrings, tModel } from './locale';
 import { BRANCH_ROLE_TEXT } from './branches';
 
 /** 模板声明的输入名：读取范围为“指定输入”的配方的输入名，去重后排序。 */
@@ -53,7 +53,7 @@ export function inputMappingText(inputs: Readonly<Record<string, string>>, branc
     .sort((a, b) => compareStrings(a, b))
     .map((name) => {
       const branch = branches?.find((b) => b.id === inputs[name]);
-      return `${name} → ${branch ? branch.name || branch.id : branches ? t('common.deletedBranch') : inputs[name]}`;
+      return `${name} → ${branch ? branch.name || branch.id : branches ? tModel('model.deletedBranch') : inputs[name]}`;
     })
-    .join(t('common.listSeparator'));
+    .join(tModel('model.listEnumSeparator'));
 }

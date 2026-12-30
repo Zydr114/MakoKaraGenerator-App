@@ -283,6 +283,7 @@ public static partial class ScriptV2PurityAnalyzer
                 if (valueName is "Transform3D" or "Camera25D" or "ProjectedPoint25D") return true;
                 if (valueName is "AudioMix" or "AudioRhythm" or "AudioRhythmEvent" or "AudioSpectrumSample"
                     or "EmitterSource" or "RhythmEmissionPlan" or "Motion" or "SpriteSheet") return true;
+                if (valueName is "GlyphSet" or "GlyphSetEntry" or "GlyphSetLayer") return true;
                 if (valueName is "Animation" or "Window" or "WindowSample" or "Stagger") return true;
                 if (valueName is "Ease" or "MathEx" or "Noise" or "Deform" or "CurlField") return true;
                 return valueName is "PreparedEffect" or "GlowSlot" or "TimelineIndex" or "TimelineIndexBudget" or "TimelineScope" or "TimelineSelector"

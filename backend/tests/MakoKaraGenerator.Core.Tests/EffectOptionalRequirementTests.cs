@@ -37,6 +37,8 @@ public sealed class EffectOptionalRequirementTests
     [InlineData("cluster.font", false)]
     [InlineData("token.typography", false)]
     [InlineData("typography.read", false)]
+    [InlineData("resources.fontHandle", false)]
+    [InlineData("resources.glyphSet", false)]
     public void 可选能力只在支持时授予否则限制到已验证回退(string capability, bool enabled)
     {
         var definition = Read(capability);

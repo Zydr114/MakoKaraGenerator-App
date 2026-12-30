@@ -178,11 +178,11 @@ it('旧字体只在查词副本中转换，按原字匹配用户词典，保留�
   const service = new JapaneseFuriganaService();
   Object.assign(service, {
     async request({ texts }: { texts: string[] }) {
-      expect(texts).toEqual(['🎤学校', '笑う']);
+      expect(texts).toEqual(['🎤学校', '嗤う']);
       return {
         tokensList: [
           [{ surface_form: '🎤' }, { surface_form: '学校', reading: 'ガッコウ' }],
-          [{ surface_form: '笑う', reading: 'ワラウ' }],
+          [{ surface_form: '嗤う', reading: 'ワラウ' }],
         ],
       };
     },
@@ -399,14 +399,21 @@ it('数量词音变保留原音为候选，异读、非量词和跨停顿语境�
   ]) expect(resolveMorphemeReadings(words)).toEqual(words);
 });
 
-it('独立名词与后缀的消歧仅重排词典候选，保留时间后缀「後」和无依据的迭字符', () => {
+it('保留词典的原始读音和候选顺序，不按特定词汇强制改读', () => {
   const after = { surface_form: '後', reading: 'ゴ', candidates: ['ゴ', 'アト'], pos: '名詞' };
   const ni = { surface_form: 'に', pos: '助詞' };
-  expect(resolveMorphemeReadings([after, ni])[0]?.candidates).toEqual(['アト', 'ゴ']);
-  expect(resolveMorphemeReadings([{ surface_form: '年', pos: '名詞' }, after, ni])[1]?.reading).toBe('ゴ');
+  const path = { surface_form: '道', reading: 'ドウ', candidates: ['ドウ', 'ミチ'], pos: '名詞' };
   const relative = { surface_form: '相対', reading: 'アイタイ', candidates: ['アイタイ', 'ソウタイ'] };
-  expect(resolveMorphemeReadings([relative, { surface_form: '性' }])[0]?.reading).toBe('ソウタイ');
-  expect(resolveMorphemeReadings([relative, { surface_form: 'する' }])[0]?.reading).toBe('アイタイ');
+  for (const words of [
+    [after, ni],
+    [{ surface_form: '年', pos: '名詞' }, after, ni],
+    [{ surface_form: '迷い', pos: '名詞' }, path],
+    [relative, { surface_form: '性' }],
+    [relative, { surface_form: 'する' }],
+  ]) expect(resolveMorphemeReadings(words)).toEqual(words);
+});
+
+it('形容词词干支持叠音，可能连浊时不猜读', () => {
   expect(resolveMorphemeReadings([
     { surface_form: '甘', pos: '形容詞', basic_form: '甘い', reading: 'アマ' },
     { surface_form: '々', pos: '記号', reading: '々' },

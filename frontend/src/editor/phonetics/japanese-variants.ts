@@ -12,8 +12,3 @@ const OLD_KANJI_RE = new RegExp(`[${Object.keys(MODERN_KANJI).join('')}]`, 'gu')
 export function modernJapaneseForms(text: string): string {
   return text.replace(OLD_KANJI_RE, (ch) => MODERN_KANJI[ch]!);
 }
-
-export function japaneseLookupText(text: string): string {
-  // NAIST-jdic 缺少「嗤う」的活用。仅在送假名支持该动词时借用「笑う」的词形。
-  return modernJapaneseForms(text).replace(/嗤(?=[わいうえお]|っ[てた])/gu, '笑');
-}

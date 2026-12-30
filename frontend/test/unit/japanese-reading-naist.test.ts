@@ -57,7 +57,6 @@ describe.skipIf(!HAS_LOCAL_NAIST)('本地真实 NAIST-jdic 0.6.3b 日语读音�
       ['水銀燈', [['水', 'すい'], ['銀', 'ぎん'], ['燈', 'とう']]],
       ['水銀灯', [['水', 'すい'], ['銀', 'ぎん'], ['灯', 'とう']]],
       ['體と魂', [['體', 'からだ'], ['と', undefined], ['魂', 'たましい']]],
-      ['嗤う', [['嗤', 'わら'], ['う', undefined]]],
       ['一発', [['一', 'いっ'], ['発', 'ぱつ']]],
       ['三本', [['三', 'さん'], ['本', 'ぼん']]],
       ['六回', [['六', 'ろっ'], ['回', 'かい']]],
@@ -77,7 +76,6 @@ describe.skipIf(!HAS_LOCAL_NAIST)('本地真实 NAIST-jdic 0.6.3b 日语读音�
       ['若々', [['若', 'わか'], ['々', 'わか']]],
       ['寒々', [['寒', 'さむ'], ['々', 'ざむ']]],
       ['隠れんぼ', [['隠', 'かく'], ['れんぼ', undefined]]],
-      ['迷い道', [['迷', 'まよ'], ['い', undefined], ['道', 'みち']]],
       ['　君の声', [['　', undefined], ['君', 'きみ'], ['の', undefined], ['声', 'こえ']]],
       ['―君の声', [['―', undefined], ['君', 'きみ'], ['の', undefined], ['声', 'こえ']]],
       ['—君の声', [['—', undefined], ['君', 'きみ'], ['の', undefined], ['声', 'こえ']]],
@@ -112,6 +110,14 @@ describe.skipIf(!HAS_LOCAL_NAIST)('本地真实 NAIST-jdic 0.6.3b 日语读音�
         input,
       ).toEqual(expected);
     }
+
+    const overrides = await service.analyzeLinesDetailed(['嗤う', '迷い道', '後に', '相対性'], {
+      userDictionary: parseExternalUserDictionary('嗤=わら\n道=みち\n後=あと\n相対=そうたい'),
+    });
+    expect(overrides.map(({ spans }) => {
+      const custom = spans.find((span) => span.source === 'user-dict');
+      return [custom?.surface, custom?.rubySegments?.join('')];
+    })).toEqual([['嗤', 'わら'], ['道', 'みち'], ['後', 'あと'], ['相対', 'そうたい']]);
 
     // 用户词典优先级不破坏君達
     const userDict = parseExternalUserDictionary('本気\tま・じ');

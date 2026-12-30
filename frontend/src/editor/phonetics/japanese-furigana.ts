@@ -14,7 +14,7 @@ import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
 import { katakanaToHiragana, splitJapaneseMora, type MoraSplitOptions } from './mora-splitter';
 import { normalizeUserEntries, type UserDictionaryEntry } from './user-dictionary';
-import { japaneseLookupText } from './japanese-variants';
+import { modernJapaneseForms } from './japanese-variants';
 import type {
   DictCapabilities,
   FuriganaWorkerMorpheme,
@@ -230,7 +230,6 @@ export function resolveMorphemeReadings(morphemes: readonly FuriganaWorkerMorphe
   // Pass 2: 根据词性及相邻语境调整候选顺序。
   for (let i = 0; i < merged.length; i++) {
     const cur = merged[i]!;
-    const prev = merged[i - 1];
     const next = merged[i + 1];
     if (cur.surface_form === '々') {
       // 孤立 々 不猜读
@@ -243,18 +242,8 @@ export function resolveMorphemeReadings(morphemes: readonly FuriganaWorkerMorphe
     }
 
     if (next) resolveCounter(merged, i);
-    if (cur.surface_form === '後' && cur.reading === 'ゴ' && cur.candidates?.includes('アト') &&
-        (!prev || prev.pos === '記号') && next?.pos === '助詞') {
-      preferReading(cur, 'アト', '句首独立名词后接助词');
-    }
-    if (cur.surface_form === '道' && cur.reading === 'ドウ' && cur.candidates?.includes('ミチ') &&
-        prev?.pos === '名詞' && /\p{Script=Han}[ぁ-ゖ]+$/u.test(prev.surface_form)) {
-      preferReading(cur, 'ミチ', '带送假名的名词与道构成复合词');
-    }
-    if (cur.surface_form === '相対' && cur.candidates?.includes('ソウタイ') && /^(?:性|的|論|化)$/u.test(next?.surface_form ?? '')) {
-      preferReading(cur, 'ソウタイ', '后接抽象名词或形容动词后缀');
-    }
     if (cur.surface_form === '君' && cur.reading === 'クン') {
+      const prev = merged[i - 1];
       if (!prev) {
         cur.reading = 'キミ';
         cur.candidates = ['キミ', 'クン'];
@@ -691,7 +680,7 @@ export function generateLineFurigana(
   if (!lineText) return [];
   const parts = partitionByUserDictionary(lineText, options.userDictionary ?? []).map((part) => {
     if (part.userEntry) return part;
-    const text = japaneseLookupText(part.text);
+    const text = modernJapaneseForms(part.text);
     return { text, morphemes: tokenize(text) };
   });
   return resolveLineFuriganaFromRaw({ parts, readings: {}, originalText: lineText }, options).spans;
@@ -895,7 +884,7 @@ export class JapaneseFuriganaService {
       for (const part of parts) {
         if (!part.userEntry && !part.isPause && part.text) {
           // 用户词典和语言遮盖均已按原文匹配，只有送往分词器的普通片段可做等长替换。
-          textsToTokenize.push(japaneseLookupText(part.text));
+          textsToTokenize.push(modernJapaneseForms(part.text));
           nextContexts.push(part.nextContext);
         }
       }

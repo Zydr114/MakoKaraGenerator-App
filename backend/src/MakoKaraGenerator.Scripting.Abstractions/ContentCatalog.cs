@@ -176,6 +176,10 @@ public sealed class ContentCatalog
     /// <summary>读取注音。</summary>
     public SourceRuby GetRuby(RubyId id) => _ruby.TryGetValue(id, out var item)
         ? item : throw new KeyNotFoundException("注音不存在：" + id.Value);
+    internal string? ClusterSource(LineId line, RubyId? ruby) => ruby is { } id
+        ? _ruby.TryGetValue(id, out var run) && run.LineId == line ? run.Text : null
+        : _lines.GetValueOrDefault(line)?.Text;
+
     /// <summary>读取字词解析后的演唱者身份。</summary>
     public ImmutableArray<PerformerId> GetPerformerIds(TokenId id) => GetToken(id).PerformerIds;
     /// <summary>读取字词解析后的演唱者颜色。</summary>

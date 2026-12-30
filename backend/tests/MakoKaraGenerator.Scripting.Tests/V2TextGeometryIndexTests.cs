@@ -51,6 +51,8 @@ public sealed class V2TextGeometryIndexTests
         Assert.Single(scoped.GeometryIndex.GetFamilies(line));
         Assert.Null(scoped.GeometryIndex.Get(family.WithRuby));
         Assert.Null(scoped.GeometryIndex.Get(sourceOrder[0].Target));
+        Assert.Null(scoped.Text.GetClusterText(sourceOrder[0].Target));
+        Assert.Equal("d", scoped.Text.GetClusterText(sourceOrder[4].Target));
         Assert.Null(scoped.GeometryIndex.GetLineLoad(loads[1].Line.BindingId));
         Assert.Empty(scoped.GeometryIndex.ClustersInSourceOrder(loads[1].Target));
         Assert.Equal(["shared", "left"], Ids(scoped.Text.Select().InSourceOrder()));
@@ -80,6 +82,39 @@ public sealed class V2TextGeometryIndexTests
         Assert.Throws<EffectOutputException>(() => frame.GeometryIndex.GetLineLoad(loads[0].Line.BindingId));
     }
 
+    [Fact]
+    public void 字簇文本读取真实源范围并区分注音与整行偏移()
+    {
+        var (source, inputs, loads) = Sample();
+        var c = source.Content;
+        var first = c.Tokens[0] with { Text = "a𠮷f" };
+        var second = c.Tokens[1] with { Text = "fi" };
+        SourceRuby ruby = new(new("r"), first.LineId, first.Id, "しぎ", null);
+        var content = new ContentCatalog(c.Branches, [c.Lines[0] with
+        {
+            Text = first.Text + second.Text, RubyIds = [ruby.Id],
+        }], [first, second], [ruby], c.Performers);
+        var context = new DeclareContext(content, new(content, [], [], [], []), ParameterValues.Empty,
+            AudioFeatures.NotAnalyzed, ResourceCatalog.Empty, 0, TimelineIndex.Empty, new(640, 360), new("probe"));
+        var family = inputs.Geometry[0];
+        TextClusterGeometrySample Unit(int i, int start, int length)
+        {
+            var unit = family.Clusters[i];
+            return new(unit.Target, unit.OwnerTokens, start, length, unit.Geometry);
+        }
+        var clusters = ImmutableArray.Create(Unit(0, 1, 2), Unit(1, 100, 1), Unit(2, 3, 3), Unit(3, 1, 2));
+        var frame = new TextFrame(context, inputs with
+        {
+            Geometry = [family with { Clusters = clusters }], SharedGeometry = null,
+        }, loads);
+        Assert.Equal("𠮷", frame.Text.GetClusterText(clusters[0].Target));
+        Assert.Null(frame.Text.GetClusterText(clusters[1].Target));
+        Assert.Equal("ffi", frame.Text.GetClusterText(clusters[2].Target));
+        Assert.Equal("ぎ", frame.Text.GetClusterText(clusters[3].Target));
+        frame.Text.Invalidate();
+        Assert.Throws<EffectOutputException>(() => frame.Text.GetClusterText(clusters[0].Target));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("private TextSelector _cached;")]
@@ -100,6 +135,7 @@ public sealed class V2TextGeometryIndexTests
                         var selected = frame.Text.Select().InLoad(load.Target.BindingId).BaseOnly().WithInk().IndependentOnly();
                         foreach (var cluster in selected.InVisualOrder())
                         {
+                            _ = frame.Text.GetClusterText(cluster.Target);
                             _ = frame.GeometryIndex.GetInkBounds(cluster.Target);
                             _ = frame.GeometryIndex.GetLineLoad(cluster.Target.BindingId)?.RevealTimeUs;
                         }

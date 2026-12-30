@@ -291,6 +291,9 @@ const projectFiles = createDesktopProjectFiles({
 });
 const exportFiles = createDesktopExportFiles({ dialog, getWindow: () => window, getConfig: () => config });
 const marketController = createDesktopMarketController({ app, shell, getWindow: () => window });
+let desktopLocaleState = null;
+const VALID_LOCALE_PREFS = new Set(['auto', 'zh-CN', 'en', 'ja']);
+const VALID_LOCALES = new Set(['zh-CN', 'en', 'ja']);
 for (const [channel, handler] of Object.entries({
   'mako-files:pick-open-project': projectFiles.pickOpenProject,
   'mako-files:pick-open-project-directory': projectFiles.pickOpenProjectDirectory,
@@ -306,6 +309,14 @@ for (const [channel, handler] of Object.entries({
   'mako-market:protocol-status': marketController.getProtocolStatus,
   'mako-market:register-protocol': marketController.registerProtocol,
   'mako-market:open-external': marketController.openExternal,
+  'mako-locale:sync': (payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const { preference, locale } = payload;
+    if (VALID_LOCALE_PREFS.has(preference) && VALID_LOCALES.has(locale)) {
+      desktopLocaleState = { preference, locale };
+    }
+  },
+  'mako-locale:get': () => desktopLocaleState,
 })) {
   ipcMain.handle(channel, (event, options) => {
     authorize(event);

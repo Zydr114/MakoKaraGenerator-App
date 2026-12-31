@@ -2,11 +2,13 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
   type ComponentProps,
   type CSSProperties,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type Ref,
@@ -83,7 +85,10 @@ import { Group, Note, ReadError } from '../workspace/panel';
 import { ApplicationsPanel, updateBlocked, updateProjectSnapshot, type ApplicationActions } from './ApplicationsPanel';
 import { templateTrialKey, type AppearanceState, type AppearanceStore } from './appearance-store';
 import { PictureTemplatePicker, TemplatePicker, type TemplateChoice } from './TemplatePicker';
+import { filterLyricGroups, lyricGroups, type NumberedLine } from '../picture/lyric-groups';
+import { useLyricMarker } from '../picture/use-lyric-marker';
 import '../theme/appearance.css';
+import '../theme/picture-lyrics.css';
 
 const PRESETS_WARNING = '预览暂不支持模板分配，工程中有分配时预览会失败。';
 type InspectorTab = 'basic' | 'effect' | 'material';
@@ -329,7 +334,7 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
       <PictureActions value={picture && { onTargets, beginFill }}>{children}</PictureActions>
     </FillPreview></StyleColors>
   );
-  const browser = <TargetBrowser state={state} view={view} orchestration={orchestration} onTargets={onTargets}
+  const browser = <TargetBrowser audio={picture ? audio : null} state={state} view={view} orchestration={orchestration} onTargets={onTargets}
     lyricsOnly={!!picture} inactive={!enabled} />;
   const quickPanel = enabled && !view.reselect && view.styles?.selection && !view.styles.evaluationFailures?.length &&
       view.styles.status !== 'error' && view.styles.status !== 'limited'
@@ -397,11 +402,11 @@ function useProjectBranches(state: EditorState): readonly LyricBranchSummary[] {
 
 const BRANCH_ICON: Record<LyricBranchSummary['role'], IconName> = { primary: 'lyrics', translation: 'translate', annotation: 'text_fields', custom: 'description' };
 
-/**
- * 左栏（稿件 #appearance）：上面是工程默认、各来源和它们的行（展开的行下面是文本单元），可以搜索行；
- * 下面一块浅底是编排对象，在“结构”和“片段”之间切换。
- */
-function TargetBrowser(props: {
+type RowGesture = Pick<MouseEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>;
+
+/** 画面在原行序中显示片段，独立外观页保留平铺歌词和单独的编排对象区。 */
+export function TargetBrowser(props: {
+  audio: AudioController | null;
   lyricsOnly: boolean;
   inactive: boolean;
   state: EditorState;
@@ -413,6 +418,13 @@ function TargetBrowser(props: {
   const model = props.orchestration.model;
   const branches = useProjectBranches(state);
   const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const [searchClosed, setSearchClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const updateSearch = (value: string) => {
+    setQuery(value);
+    setSearchClosed(new Set());
+  };
   const [openBranches, setOpenBranches] = useState<ReadonlySet<string>>(() => new Set([state.branchId]));
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(() => new Set());
   const [openObjects, setOpenObjects] = useState<ReadonlySet<string>>(() => new Set([state.branchId, '']));
@@ -421,23 +433,53 @@ function TargetBrowser(props: {
   const assigned = view.applications?.index;
   const root = useRef<HTMLDivElement>(null);
 
-  // 选中的行、文本单元、片段或节点所在的来源和行自动展开（片段、节点切到对应的显示），并滚进视野。
+  const grouped = useMemo(() => branches.map(branch => {
+    const lines = state.linesByBranch[branch.id] ?? [];
+    return { branch, lines, rows: lyricGroups(lines, branch.id, props.lyricsOnly ? model : undefined) };
+  }), [branches, state.linesByBranch, model, props.lyricsOnly]);
+  const collapsed = q ? searchClosed : closed;
+  const lists = useMemo(() => grouped.map(({ branch, lines, rows }) => {
+    const { groups, visibleLines } = filterLyricGroups(rows, q, collapsed);
+    const open = q ? groups.length > 0 : openBranches.has(branch.id);
+    return { branch, lines, groups, visibleLines, open };
+  }), [grouped, q, collapsed, openBranches]);
+  useLyricMarker(root, props.audio, lists.find(list => list.branch.id === state.branchId));
+
+  // 只对明确选择动作做揭示。折叠、搜索、工程修订和播放都不会把收起的成员重新展开。
   const only = !props.inactive && view.targets.length === 1 ? view.targets[0] : undefined;
+  const reveal = useEffectEvent((target: AppearanceTarget) => {
+    if (target.kind !== 'line' && target.kind !== 'token' && target.kind !== 'clip') return;
+    const list = grouped.find(({ branch }) => branch.id === target.branchId);
+    if (!list) return;
+    const clip = list.rows.find(row => 'clip' in row && (target.kind === 'clip'
+      ? row.clip.id === target.clipId : row.clip.lineIds.includes(target.lineId)));
+    const matches = q && (target.kind === 'clip'
+      ? clip && 'clip' in clip && clip.members.some(({ line }) => line.text.toLowerCase().includes(q))
+      : list.lines.find(line => line.id === target.lineId)?.text.toLowerCase().includes(q));
+    if (q && !matches) updateSearch('');
+    if (target.kind !== 'clip' && clip && 'clip' in clip) {
+      (q && matches ? setSearchClosed : setClosed)(current => current.has(clip.key) ? toggled(current, clip.key) : current);
+    }
+  });
+  const objectModel = props.lyricsOnly ? undefined : model;
   useEffect(() => {
     if (!only || only.kind === 'project' || only.kind === 'branch') return;
-    if (only.kind === 'line' || only.kind === 'token') {
+    if (props.lyricsOnly) reveal(only);
+    if (only.kind === 'line' || only.kind === 'token' || (props.lyricsOnly && only.kind === 'clip')) {
       setOpenBranches((open) => (open.has(only.branchId) ? open : new Set([...open, only.branchId])));
       if (only.kind === 'token') setOpenLines((open) => (open.has(only.lineId) ? open : new Set([...open, only.lineId])));
     } else {
       if (props.lyricsOnly) return;
       setObjectView(only.kind === 'clip' ? 'clips' : 'structure');
-      const branchId = only.kind === 'clip' ? only.branchId : (model && programOfNode(model, only.nodeId)?.branchId) ?? '';
+      const branchId = only.kind === 'clip' ? only.branchId : (objectModel && programOfNode(objectModel, only.nodeId)?.branchId) ?? '';
       setOpenObjects((open) => (open.has(branchId) ? open : new Set([...open, branchId])));
     }
-    requestAnimationFrame(() => root.current?.querySelector(`[data-target-key="${CSS.escape(targetKey(only))}"]`)?.scrollIntoView({ block: 'nearest' }));
-  }, [only, model, props.lyricsOnly]);
+    const frame = requestAnimationFrame(() =>
+      root.current?.querySelector(`[data-target-key="${CSS.escape(targetKey(only))}"]`)?.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [only, objectModel, props.lyricsOnly]);
 
-  const pick = (event: MouseEvent, target: AppearanceTarget, siblings: () => AppearanceTarget[]) => {
+  const pick = (event: RowGesture, target: AppearanceTarget, siblings: () => AppearanceTarget[]) => {
     // 画面页统一校验选区上限，避免在左栏静默截断后向部分对象写入。
     const limit = props.lyricsOnly ? Infinity : MAX_TARGETS;
     const anchor = props.inactive ? undefined : view.anchorKey;
@@ -445,10 +487,15 @@ function TargetBrowser(props: {
       props.onTargets(rangeTargets(siblings(), anchor, target, limit), anchor);
       return;
     }
-    props.onTargets(pickTarget(props.inactive ? [] : view.targets, target, event.ctrlKey || event.metaKey, limit));
+    const additive = event.ctrlKey || event.metaKey;
+    let current = props.inactive ? [] : view.targets;
+    if (props.lyricsOnly && additive && target.kind === 'line') {
+      const visible = new Set(lists.flatMap(list => list.open ? list.visibleLines.map(({ line }) => targetKey(lineTarget(line))) : []));
+      current = current.filter(t => visible.has(targetKey(t)));
+    }
+    props.onTargets(pickTarget(current, target, additive, limit));
   };
 
-  const q = query.trim().toLowerCase();
   const branchTargets = () => branches.map((b): AppearanceTarget => ({ kind: 'branch', branchId: b.id }));
   const invalid = assigned?.invalid.length ?? 0;
 
@@ -460,9 +507,9 @@ function TargetBrowser(props: {
         <span className="faint">Ctrl 加选，Shift 连选</span>
       </div>}
       <div className="tsearch">
-        <TextField label="搜索行" labelPlacement="none" icon="search" placeholder="搜索行" size="sm" value={query} onChange={setQuery} onEscape={() => setQuery('')} />
+        <TextField label="搜索行" labelPlacement="none" icon="search" placeholder="搜索行" size="sm" value={query} onChange={updateSearch} onEscape={() => updateSearch('')} />
       </div>
-      <div className="atree" role="tree" aria-label="外观目标" aria-multiselectable>
+      <div className={cls('atree', props.lyricsOnly && 'picture-lyrics')} role="tree" aria-label={props.lyricsOnly ? '歌词与片段' : '外观目标'} aria-multiselectable>
         <TreeRow
           level={1}
           icon="home"
@@ -475,15 +522,31 @@ function TargetBrowser(props: {
           selected={selected.has('project')}
           onPick={(e) => pick(e, PROJECT_TARGET, () => [])}
         />
-        {branches.map((branch) => {
-          const lines = state.linesByBranch[branch.id] ?? [];
-          const visible = q ? lines.filter((l) => l.text.toLowerCase().includes(q)) : lines;
-          const open = q ? visible.length > 0 : openBranches.has(branch.id);
+        {lists.map(({ branch, lines, groups, visibleLines, open }) => {
           const target: AppearanceTarget = { kind: 'branch', branchId: branch.id };
-          // 搜索后的 Shift 只连选可见歌词，避免批量编辑夹在结果之间的隐藏行。
-          const lineTargets = () => visible.map(lineTarget);
+          const lineTargets = () => visibleLines.map(({ line }) => lineTarget(line));
+          const clipTargets = () => groups.flatMap(row => 'clip' in row ? [clipTarget(branch.id, row.clip.id)] : []);
+          const lineRow = ({ line, number }: NumberedLine, member: boolean) => (
+            <LineRows key={line.id} line={line} number={number} member={member} keyboard={props.lyricsOnly}
+              selected={selected} assigned={assigned}
+              open={openLines.has(line.id)} onToggle={() => setOpenLines((s) => toggled(s, line.id))}
+              onPick={(e, t) => pick(e, t, t.kind === 'line' ? lineTargets : () => line.tokens.map((k) => tokenTarget(line, k.id)))} />
+          );
+          const stepLine = (e: KeyboardEvent) => {
+            if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+            if (!(e.target instanceof HTMLElement) || !e.target.matches('.line-row')) return;
+            e.preventDefault();
+            const key = e.target.dataset.targetKey;
+            const index = visibleLines.findIndex(({ line }) => targetKey(lineTarget(line)) === key);
+            if (index < 0) return;
+            const next = visibleLines[index + (e.key === 'ArrowUp' ? -1 : 1)];
+            if (!next) return;
+            const destination = lineTarget(next.line);
+            e.currentTarget.querySelector<HTMLElement>(`[data-target-key="${CSS.escape(targetKey(destination))}"]`)?.focus();
+            pick(e, destination, lineTargets);
+          };
           return (
-            <div key={branch.id} role="group">
+            <div key={branch.id} role="group" onKeyDown={props.lyricsOnly ? stepLine : undefined}>
               <TreeRow
                 level={1}
                 icon={BRANCH_ICON[branch.role]}
@@ -497,23 +560,29 @@ function TargetBrowser(props: {
                 onToggle={() => setOpenBranches((s) => toggled(s, branch.id))}
                 onPick={(e) => pick(e, target, branchTargets)}
               />
-              {open &&
-                visible.map((line) => (
-                  <LineRows
-                    key={line.id}
-                    line={line}
-                    number={lines.indexOf(line) + 1}
-                    selected={selected}
-                    assigned={assigned}
-                    open={openLines.has(line.id)}
-                    onToggle={() => setOpenLines((s) => toggled(s, line.id))}
-                    onPick={(e, t) => pick(e, t, t.kind === 'line' ? lineTargets : () => line.tokens.map((k) => tokenTarget(line, k.id)))}
-                  />
-                ))}
+              {open && groups.map(row => {
+                if ('line' in row) return lineRow(row, false);
+                const clip = clipTarget(branch.id, row.clip.id);
+                const hidden = !row.open && !props.inactive ? row.members.filter(({ line }) =>
+                  selected.has(targetKey(lineTarget(line))) || line.tokens.some(t => selected.has(targetKey(tokenTarget(line, t.id))))) : [];
+                const hiddenLabel = hidden.length === 1 ? `已选第 ${hidden[0]!.number} 句` : hidden.length ? `已选 ${hidden.length} 句` : '';
+                const match = q ? `命中 ${row.matches.length}/${row.members.length} 句` : '';
+                const detail = [match, hiddenLabel].filter(Boolean).join(' · ');
+                return (
+                  <div key={row.key} className="picture-clip" role="group" data-band={row.color}>
+                    <TreeRow level={2} rowClass="clip-row" keyboard label={row.name} sub={row.range} detail={detail}
+                      title={`${row.name} · ${row.range} · 选中整段`} assigned={assigned} target={clip}
+                      selected={selected.has(row.key)} expanded={row.open}
+                      onToggle={() => (q ? setSearchClosed : setClosed)(current => toggled(current, row.key))}
+                      onPick={e => pick(e, clip, clipTargets)} />
+                    {row.open && row.matches.map(member => lineRow(member, true))}
+                  </div>
+                );
+              })}
             </div>
           );
         })}
-        {q && branches.every((b) => !(state.linesByBranch[b.id] ?? []).some((l) => l.text.toLowerCase().includes(q))) && (
+        {q && lists.every(list => !list.groups.length) && (
           <Note className="target-empty">没有匹配的行。</Note>
         )}
       </div>
@@ -558,7 +627,7 @@ function ObjectSections(props: {
   view: ObjectView;
   onView: (view: ObjectView) => void;
   onToggle: (branchId: string) => void;
-  onPick: (event: MouseEvent, target: AppearanceTarget, siblings: () => AppearanceTarget[]) => void;
+  onPick: (event: RowGesture, target: AppearanceTarget, siblings: () => AppearanceTarget[]) => void;
 }) {
   const { orchestration, assigned } = props;
   const model = orchestration.model;
@@ -662,21 +731,23 @@ function ObjectSections(props: {
 }
 
 const LineRows = memo(function LineRows(props: {
+  member: boolean;
+  keyboard: boolean;
   line: EditorLine;
   number: number;
   selected: ReadonlySet<string>;
   assigned: ApplicationIndex | undefined;
   open: boolean;
   onToggle: () => void;
-  onPick: (event: MouseEvent, target: AppearanceTarget) => void;
+  onPick: (event: RowGesture, target: AppearanceTarget) => void;
 }) {
   const { line, assigned } = props;
   const target = lineTarget(line);
   return (
     <>
       <TreeRow
-        level={2}
-        depth={1}
+        level={props.member ? 3 : 2}
+        keyboard={props.keyboard}
         rowClass="line-row"
         label={line.text || '（空行）'}
         index={String(props.number)}
@@ -698,7 +769,7 @@ const LineRows = memo(function LineRows(props: {
                 key={token.id}
                 type="button"
                 role="treeitem"
-                aria-level={3}
+                aria-level={props.member ? 4 : 3}
                 aria-selected={props.selected.has(key)}
                 data-target-key={key}
                 className={cls('tok', props.selected.has(key) && 'sel', !!template && 'has-template')}
@@ -722,6 +793,8 @@ function TreeRow(props: {
   /** 缩进的层数，缺省按 level - 1。 */
   depth?: number;
   rowClass?: string;
+  keyboard?: boolean;
+  detail?: string;
   icon?: IconName;
   index?: string;
   label: string;
@@ -736,9 +809,10 @@ function TreeRow(props: {
   /** undefined 表示不能展开。 */
   expanded?: boolean | undefined;
   onToggle?: () => void;
-  onPick: (event: MouseEvent) => void;
+  onPick: (event: RowGesture) => void;
 }) {
   const key = targetKey(props.target);
+  const clip = props.keyboard && props.target.kind === 'clip';
   const apps = props.assigned?.byTarget.get(key);
   const template = applicationNames(apps);
   const off = !!apps && apps.length > 0 && apps.every((a) => !a.enabled);
@@ -746,12 +820,24 @@ function TreeRow(props: {
     <div
       role="treeitem"
       aria-level={props.level}
+      aria-label={clip ? [props.label, props.sub, props.detail, '选中整段'].filter(Boolean).join('，') : undefined}
       aria-selected={props.selected}
       aria-expanded={props.expanded}
       data-target-key={key}
       className={cls('at', props.rowClass, props.selected && 'sel')}
       style={{ '--d': props.depth ?? props.level - 1 } as CSSProperties}
       title={props.title}
+      tabIndex={props.keyboard ? 0 : undefined}
+      onKeyDown={!props.keyboard ? undefined : e => {
+        if (e.target !== e.currentTarget || e.altKey || e.defaultPrevented) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (!e.repeat) props.onPick(e);
+        } else if (clip && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          if (props.expanded !== (e.key === 'ArrowRight')) props.onToggle?.();
+        }
+      }}
       onMouseDown={(e) => e.shiftKey && e.preventDefault()}
       onClick={props.onPick}
     >
@@ -761,9 +847,11 @@ function TreeRow(props: {
         <button
           type="button"
           className="car"
-          aria-label={props.expanded ? '收起' : '展开'}
+          aria-label={clip ? `${props.expanded ? '收起' : '展开'}${props.label}，${props.sub}` : props.expanded ? '收起' : '展开'}
+          aria-expanded={clip ? props.expanded : undefined}
           onClick={(e) => {
             e.stopPropagation();
+            if (clip && props.expanded) e.currentTarget.parentElement?.focus({ preventScroll: true });
             props.onToggle?.();
           }}
         >
@@ -772,7 +860,7 @@ function TreeRow(props: {
       )}
       {props.icon && <Icon name={props.icon} className="ti" />}
       {props.index && <span className="n">{props.index}</span>}
-      <span className="tx">{props.label}</span>
+      <span className="tx">{props.label}{props.detail && <small title={props.detail}>{props.detail}</small>}</span>
       {props.sub && <span className={cls('sub', props.warn && 'warn')}>{props.sub}</span>}
       {template && (
         <span className={cls('asg', off && 'off')} title={`模板：${template}`}>

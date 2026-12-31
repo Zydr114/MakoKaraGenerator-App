@@ -9,6 +9,7 @@ internal sealed class OwnedMediaProcess : IDisposable
 {
     private const int RetainedErrorCharacters = 32_768;
     private const int MetadataCharacters = 1_048_576;
+    private static readonly UTF8Encoding NoPreamble = new(encoderShouldEmitUTF8Identifier: false);
     private readonly Process _process;
     private readonly Task<string> _errors;
     private readonly object _gate = new();
@@ -21,14 +22,22 @@ internal sealed class OwnedMediaProcess : IDisposable
     internal Stream Output => _process.StandardOutput.BaseStream;
     internal static OwnedMediaProcess Start(string executable, IEnumerable<string> arguments, string? workingDirectory = null)
     {
+        // The caller may be a Worker whose stdin carries framed control messages.
+        // File-based media tools must only see EOF, even when they poll stdin for keys.
         var info = new ProcessStartInfo(executable)
-        { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        {
+            RedirectStandardInput = true, StandardInputEncoding = NoPreamble,
+            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+        };
         if (workingDirectory is not null) info.WorkingDirectory = workingDirectory;
         foreach (string argument in arguments) info.ArgumentList.Add(argument);
         var process = new Process { StartInfo = info };
-        try { process.Start(); return new(process); }
+        try { process.Start(); }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException)
         { process.Dispose(); throw new IOException($"无法启动 {executable}：{error.Message}", error); }
+        var owner = new OwnedMediaProcess(process);
+        try { process.StandardInput.Close(); return owner; }
+        catch { owner.Dispose(); throw; }
     }
 
     internal async Task<string> ReadMetadataAsync(CancellationToken token)

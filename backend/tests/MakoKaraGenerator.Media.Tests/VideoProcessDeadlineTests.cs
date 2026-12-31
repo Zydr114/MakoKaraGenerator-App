@@ -6,6 +6,50 @@ namespace MakoKaraGenerator.Media.Tests;
 
 public sealed partial class VideoProcessDeadlineTests
 {
+    [Fact]
+    public async Task 探测和首次及远跳解码进程只能读到独立标准输入的文件尾()
+    {
+        using var child = new MediaChild("read-stdin");
+        var start = new ProcessStartInfo(MediaChild.Executable)
+        {
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            ArgumentList = { "--video-host", child.Input },
+        };
+        using var host = Process.Start(start)!;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var echoed = new MemoryStream();
+            var output = host.StandardOutput.BaseStream.CopyToAsync(echoed, deadline.Token);
+            var errors = host.StandardError.ReadToEndAsync(deadline.Token);
+            var payload = """{"kind":"gpu-stream-update-input-v1"}"""u8.ToArray();
+            byte[] message = new byte[sizeof(int) + payload.Length];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(message, payload.Length);
+            payload.CopyTo(message, sizeof(int));
+            await host.StandardInput.BaseStream.WriteAsync(message, deadline.Token);
+            host.StandardInput.Close();
+            await Task.WhenAll(output, errors, host.WaitForExitAsync(deadline.Token)).WaitAsync(deadline.Token);
+            Assert.True(host.ExitCode == 0, await errors);
+            Assert.Equal(message, echoed.ToArray());
+            string[] reads = File.ReadAllLines(child.Input + ".stdin");
+            Assert.Equal(3, reads.Length);
+            for (int i = 0; i < reads.Length; i++)
+            {
+                using var record = JsonDocument.Parse(reads[i]);
+                Assert.Equal(-1, record.RootElement.GetProperty("firstByte").GetInt32());
+                var args = record.RootElement.GetProperty("args").Deserialize<string[]>()!;
+                if (i == 0) Assert.DoesNotContain("-nostdin", args);
+                else Assert.Contains("-nostdin", args);
+            }
+        }
+        finally
+        {
+            if (!host.HasExited) host.Kill(entireProcessTree: true);
+            await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        }
+    }
+
     [Theory]
     [InlineData("probe-stall")]
     [InlineData("probe-full-stderr")]

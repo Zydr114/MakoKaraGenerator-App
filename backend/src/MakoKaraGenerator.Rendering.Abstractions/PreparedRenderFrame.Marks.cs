@@ -46,12 +46,12 @@ public sealed partial class PreparedRenderFrame
             if (output is null || output.Target is null || output.Update is null || !seenMarks.Add(output.Target)
                 || !markGeometry.ContainsKey(output.Target) || !markSources.TryGetValue(output.Target.NodeId, out var basis))
                 throw new PreparedFrameException("InvalidPreparedMarkTarget", "准备帧标记外观目标重复或不在当前提示装载。");
-            LyricStyle result;
-            try { result = StaticStyleProjection.ApplyDrawingStyle(basis, output.Update, sourceMaterials); }
+            StaticStyleProjection.Drawing drawing;
+            try { drawing = StaticStyleProjection.ProjectDrawingStyle(basis, output.Update, sourceMaterials); }
             catch (EffectOutputException exception) { throw new PreparedFrameException(exception.Code, exception.Message); }
-            if (ReferenceEquals(result, basis) && !ContainsPackageMaterial(output.Update)) continue;
-            effectiveMarks.Add(output); resolvedMarks.Add(output.Target, result);
-            appearances.Add(output.Target, output.Update.Apply(StaticStyleProjection.View(basis, sourceMaterials)));
+            if (ReferenceEquals(drawing.Style, basis) && !ContainsPackageMaterial(output.Update)) continue;
+            effectiveMarks.Add(output); resolvedMarks.Add(output.Target, drawing.Style);
+            appearances.Add(output.Target, drawing.Appearance);
         }
         return (transforms, effectiveMarks.ToImmutable(), finalGeometry, resolvedMarks.ToImmutable(), appearances.ToImmutable());
     }

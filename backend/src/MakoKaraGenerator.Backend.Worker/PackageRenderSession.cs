@@ -123,6 +123,11 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
 
                     long updateStart = PreviewTimings.Start(_timings);
                     bool delta = PreviewColorDelta.IsDelta(snapshotBytes);
+                    bool reopenOutput = _drained is not null;
+                    if (reopenOutput && (!_allowContinuation || delta || update.NextSourceSha256 != _sourceHash ||
+                        GpuStreamProtocol.CanonicalUInt64(update.NextInputGeneration) > long.MaxValue ||
+                        GpuStreamProtocol.CanonicalUInt64(update.NextInputGeneration) != GpuStreamProtocol.CanonicalUInt64(update.PreviousInputGeneration) + 1))
+                        throw GpuStreamProtocol.Invalid();
                     ProjectRuntimeInput nextRuntimeInput;
                     if (delta)
                     {
@@ -151,6 +156,9 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                     ProjectRenderSessionFactory.HotSwapPreviewResult? swapPlan = null;
                     try
                     {
+                        if (reopenOutput && (!ReferenceEquals(nextRuntimeInput.Compiler, _runtimeInput.Compiler) ||
+                            !nextRuntimeInput.Source.Span.SequenceEqual(_runtimeInput.Source.Span)))
+                            throw GpuStreamProtocol.Invalid();
                         using var projection = nextSnapshot.EffectInputsFingerprint != null
                             ? (_projection ??= new()).Bind(nextSnapshot, ProjectRuntimeInputCodec.PreviewProjectionKey(nextRuntimeInput.Source.Span), delta)
                             : null;
@@ -163,7 +171,20 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                             ? PreviewPixelFormat.Bgra8888
                             : PreviewWireConventions.ParsePixelFormat(_gpuOpen.PixelFormat);
                         IRenderFrameSession activeSession = _session;
-                        await _gpuStream.SwapInputAsync(update.NextInputGeneration, async swapToken =>
+                        if (reopenOutput)
+                        {
+                            // StopAsync 已等待消费者归还全部帧。仍重建脚本求值器，重开后不沿用
+                            // 任何脚本状态、帧句柄、共享内存或流身份。
+                            if (swapPlan.CommitAsync is null) throw GpuStreamProtocol.Invalid();
+                            await _gpuStream.DisposeAsync().ConfigureAwait(false);
+                            await ProjectRenderSessionFactory.ResetDrainedPreviewOutputAsync(activeSession, token).ConfigureAwait(false);
+                            oldSessionOrSourceCleanup = await swapPlan.CommitAsync(token).ConfigureAwait(false);
+                            activeSession = swapPlan.Session!;
+                            _timings = updateTiming;
+                            _inputMs = inputMs;
+                            _openMs = updateTiming is null ? 0 : PreviewTimings.Elapsed(factoryStart);
+                        }
+                        else await _gpuStream.SwapInputAsync(update.NextInputGeneration, async swapToken =>
                         {
                             // 完整重建在渲染循环的执行上下文内完成，不能沿用请求侧 AsyncLocal。
                             using var rebuildTiming = updateTiming is not null && swapPlan.CommitAsync is null ? new PreviewTimings() : null;
@@ -234,6 +255,14 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         _gpuStream.Opened.PoolGeneration,
                         _gpuOpen.InputGeneration,
                         Environment.ProcessId);
+                    if (reopenOutput)
+                    {
+                        _continuation = (_gpuOpen.StreamId, _gpuOpen.HostInstanceId,
+                            (long)GpuStreamProtocol.CanonicalUInt64(_gpuOpen.InputGeneration));
+                        _gpuStream = null;
+                        _gpuOpen = null;
+                        _drained = null;
+                    }
                     return GpuResult(request, GpuStreamWorkerContract.UpdateInputResultKind, updated);
                 }
                 if (request.Kind == GpuStreamWorkerContract.OpenKind)

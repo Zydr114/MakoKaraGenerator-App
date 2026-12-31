@@ -46,6 +46,11 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         return new(Task.Run(() => CreateCoreAsync(snapshot, maxConcurrency, cancellationToken), cancellationToken));
     }
 
+    /// <summary>已确认旧消费者排空后，在同一设备上退役整套输出池，保留渲染器和背景源。</summary>
+    public static ValueTask ResetDrainedPreviewOutputAsync(IRenderFrameSession session, CancellationToken token)
+        => session is ProjectRenderSession current ? current.ResetDrainedPreviewOutputAsync(token)
+            : throw new InvalidOperationException("当前会话不支持更换预览输出。");
+
     /// <summary>在保留活跃连续预览硬件（设备与 3 槽池）的前提下原地热更新或重建会话。</summary>
     public async Task<HotSwapPreviewResult> HotSwapPreviewAsync(
         IRenderFrameSession existingSession,

@@ -335,6 +335,21 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         finally { _prepareGate.Release(); }
     }
 
+    // 仅在旧消费者、渲染任务和已发布帧均已排空后调用。新管理器分配独立的 producer epoch。
+    internal async ValueTask ResetDrainedPreviewOutputAsync(CancellationToken token)
+    {
+        await _prepareGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _transferredPreviewOwnership, this);
+            if (lanes.Count != 1 || lanes[0].Device is not { } device || _previewPorts is not { IsHealthy: true } ports)
+                throw new GpuPreviewException("GpuPreviewUnavailable", "No healthy preview output to replace.");
+            ports.Dispose();
+            _previewPorts = new(device);
+        }
+        finally { _prepareGate.Release(); }
+    }
+
     public async ValueTask<PreviewPoolInfo> InitializePreviewOutputAsync(
         RenderTarget target,
         ulong maximumAllocationBytes,

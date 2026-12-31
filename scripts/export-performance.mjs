@@ -10,13 +10,14 @@ const project = 'tests/MakoKaraGenerator.Backend.Worker.Tests';
 const usage = `node scripts/export-performance.mjs --project <file.mkgproj> [options]
 
   --start-frame <n>   First frame, zero based (default 0)
-  --frames <n>        Frames to render, at least 4 (default 240)
+  --frames <n>        At least 4 frames or "full" for the entire project (default 240)
+  --audio             Include project audio (requires start frame 0)
   --encoder <name>    auto, nvenc, vaapi, qsv, amf or software (default auto)
-  --modes <list>      auto,pipe,sync or Vulkan lane caps 1 to 6 (default auto,pipe,sync)
+  --modes <list>      auto,pipe,sync,swdecode or Vulkan lane caps 1 to 6 (default auto,pipe,sync)
   --rounds <n>        Reverse order on even rounds (default 1)
   --no-build          Reuse existing Release test binaries
 
-Runs a trusted project through Vulkan and real H.264 encoding without audio.
+Runs a trusted project through Vulkan and real H.264 encoding. Audio is opt-in.
 Deletes each temporary video after verification. Saves JSON under .local/export-performance.`;
 
 function integer(value, min, name) {
@@ -31,6 +32,7 @@ export function parseOptions(args) {
     args,
     options: {
       project: { type: 'string' },
+      audio: { type: 'boolean', default: false },
       'start-frame': { type: 'string', default: '0' },
       frames: { type: 'string', default: '240' },
       encoder: { type: 'string', default: 'auto' },
@@ -43,15 +45,18 @@ export function parseOptions(args) {
   if (values.help) return null;
   if (!values.project) throw new Error(usage);
   const modes = values.modes.split(',').map((mode) => mode.trim());
-  if (modes.some((mode) => !/^(auto|pipe|sync|[1-6])$/u.test(mode)) || modes.length !== new Set(modes).size) {
-    throw new Error('Expected distinct --modes from auto,pipe,sync,1,2,3,4,5,6');
+  if (modes.some((mode) => !/^(auto|pipe|sync|swdecode|[1-6])$/u.test(mode)) || modes.length !== new Set(modes).size) {
+    throw new Error('Expected distinct --modes from auto,pipe,sync,swdecode,1,2,3,4,5,6');
   }
   if (!['auto', 'nvenc', 'vaapi', 'qsv', 'amf', 'software'].includes(values.encoder)) {
     throw new Error('Invalid --encoder');
   }
+  const first = integer(values['start-frame'], 0, 'start-frame');
+  const full = values.frames === 'full';
+  if (first !== 0 && (full || values.audio)) throw new Error('--audio and --frames full require --start-frame 0');
   return {
     path: resolve(values.project), modes, encoder: values.encoder, build: !values['no-build'],
-    first: integer(values['start-frame'], 0, 'start-frame'), count: integer(values.frames, 4, 'frames'),
+    first, audio: values.audio, full, count: full ? null : integer(values.frames, 4, 'frames'),
     rounds: integer(values.rounds, 1, 'rounds'),
   };
 }
@@ -68,7 +73,10 @@ export function runEnvironment(parent, options, mode) {
     MAKO_REAL_PROJ_PATH: options.path,
     MAKO_REAL_PROJ_BACKEND: 'vulkan',
     MAKO_EXPORT_START_FRAME: String(options.first),
-    MAKO_EXPORT_FRAMES: String(options.count),
+    MAKO_EXPORT_FRAMES: options.full ? undefined : String(options.count),
+    MAKO_EXPORT_BENCH_FULL: options.full ? '1' : '0',
+    MAKO_EXPORT_BENCH_AUDIO: options.audio ? '1' : '0',
+    MAKO_VIDEO_HWDECODE: mode === 'swdecode' ? '0' : undefined,
     MAKO_EXPORT_ENCODER: options.encoder,
     MAKO_EXPORT_PARALLELISM: '0',
     MAKO_EXPORT_BENCH_RAW_HASH: '0',
@@ -88,7 +96,9 @@ export function parseMeasurement(stdout, options) {
   const results = [...stdout.matchAll(/^\s*EXPORT_BENCH (\{.*\})\s*$/gmu)];
   if (results.length !== 1) throw new Error(`Expected one EXPORT_BENCH record, got ${results.length}`);
   const { Name, ...data } = JSON.parse(results[0][1]);
-  if (data.first !== options.first || data.count !== options.count
+  if (data.first !== options.first || !Number.isSafeInteger(data.count) || data.count < 4
+    || (!options.full && data.count !== options.count) || (data.full ?? false) !== options.full
+    || (data.audio ?? false) !== options.audio || (options.audio && !data.audioCodec)
     || !Number.isFinite(data.steadyFps) || data.steadyFps <= 0 || !Number.isFinite(data.totalFps) || data.totalFps <= 0
     || typeof data.ZeroCopyOpened !== 'boolean' || !Number.isInteger(data.asyncNv12Copies)
     || data.asyncNv12Copies < 0 || data.asyncNv12Copies > data.count
@@ -114,7 +124,7 @@ function run() {
   const output = join(folder, `${Date.now()}-${process.pid}.json`);
   const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout?.trim();
   const results = [];
-  const host = { platform: platform(), release: release(), cpu: cpus()[0]?.model, revision, encoder: options.encoder };
+  const host = { platform: platform(), release: release(), cpu: cpus()[0]?.model, revision, encoder: options.encoder, audio: options.audio, full: options.full };
   console.log(`Results: ${output}`);
   console.log('round mode device | encoder | lanes | path | async frames | steady fps | total fps | CPU % | GPU % | pipe ms/frame');
   const format = (value) => Number.isFinite(value) ? value.toFixed(2) : '-';

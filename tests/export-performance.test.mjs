@@ -60,3 +60,24 @@ test('accept one measured run, keep unavailable sampling and omit the project na
     assert.throws(() => parseMeasurement(text, defaults));
   }
 });
+
+test('full-length, audio and software-decode probes are explicit and independently reset', () => {
+  const full = parseOptions([...project, '--audio', '--frames', 'full', '--modes', 'auto,swdecode']);
+  const inherited = { MAKO_EXPORT_FRAMES: '240', mako_video_hwdecode: '0', MAKO_EXPORT_BENCH_AUDIO: '1' };
+  const env = runEnvironment(inherited, full, 'auto');
+  assert.equal(env.MAKO_EXPORT_FRAMES, undefined);
+  assert.equal(env.MAKO_EXPORT_BENCH_FULL, '1');
+  assert.equal(env.MAKO_EXPORT_BENCH_AUDIO, '1');
+  assert.equal(env.mako_video_hwdecode, undefined);
+  assert.equal(env.MAKO_VIDEO_HWDECODE, undefined);
+  assert.equal(runEnvironment(inherited, full, 'swdecode').MAKO_VIDEO_HWDECODE, '0');
+  assert.equal(runEnvironment(inherited, defaults, 'auto').MAKO_EXPORT_BENCH_AUDIO, '0');
+  assert.throws(() => parseOptions([...project, '--start-frame', '1', '--audio']));
+  assert.throws(() => parseOptions([...project, '--start-frame', '1', '--frames', 'full']));
+  const line = (updates) => 'EXPORT_BENCH ' + JSON.stringify({ first: 0, count: 120, steadyFps: 80, totalFps: 60,
+    audio: true, audioCodec: 'aac', full: true, ZeroCopyOpened: true, asyncNv12Copies: 0, ...updates });
+  assert.equal(parseMeasurement(line({}), full).count, 120);
+  assert.throws(() => parseMeasurement(line({ full: false }), full));
+  assert.throws(() => parseMeasurement(line({ audioCodec: null }), full));
+  assert.throws(() => parseMeasurement(line({ audio: false }), full));
+});

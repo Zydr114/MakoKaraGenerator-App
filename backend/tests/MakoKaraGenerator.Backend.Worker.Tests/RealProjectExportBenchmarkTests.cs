@@ -15,7 +15,7 @@ using Xunit.Abstractions;
 
 namespace MakoKaraGenerator.Backend.Worker.Tests;
 
-/// <summary>真实工程短片渲染 + 编码。使用原快照和绝对帧号，独立临时目录内输出无音轨 MP4。</summary>
+/// <summary>真实工程渲染 + 编码。使用原快照和绝对帧号，在独立临时目录输出 MP4。</summary>
 [Trait("Category", "PerfBenchmark")]
 public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
 {
@@ -28,7 +28,9 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         Assert.True(File.Exists(path), $"需要 MAKO_REAL_PROJ_PATH 指向真实工程：{path}");
         string backend = Environment.GetEnvironmentVariable("MAKO_REAL_PROJ_BACKEND") ?? "vulkan";
         int first = ReadInt("MAKO_EXPORT_START_FRAME", 0);
-        int count = ReadInt("MAKO_EXPORT_FRAMES", 240);
+        bool full = Environment.GetEnvironmentVariable("MAKO_EXPORT_BENCH_FULL") == "1";
+        bool audio = Environment.GetEnvironmentVariable("MAKO_EXPORT_BENCH_AUDIO") == "1";
+        Assert.True(first == 0 || !full && !audio, "整曲导出或含音轨的基准必须从第 0 帧开始。");
         int parallelism = ReadInt("MAKO_EXPORT_PARALLELISM", 0);
         bool preview = Environment.GetEnvironmentVariable("MAKO_EXPORT_BENCH_PREVIEW") != "0";
         var encoder = Enum.Parse<ExportVideoEncoder>(Environment.GetEnvironmentVariable("MAKO_EXPORT_ENCODER") ?? "auto", true);
@@ -41,10 +43,12 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         if (project.Background.HasMedia) Assert.True(File.Exists(project.Background.Path));
         var rate = project.Composition.FrameRate;
         var timeline = CompositionFramePlan.Create(project.Composition.OutputDurationUs!.Value, rate);
+        int count = full ? timeline.TotalFrames : ReadInt("MAKO_EXPORT_FRAMES", 240);
+        if (audio) Assert.True(File.Exists(project.AudioPath), "需要可用的工程音频。");
         Assert.InRange(count, 4, timeline.TotalFrames);
         Assert.InRange(first, 0, timeline.TotalFrames - count);
         long durationUs = checked((long)count * 1_000_000 * rate.Denominator / rate.Numerator);
-        var clip = project with { Composition = project.Composition with { OutputDurationUs = durationUs } };
+        var clip = full ? project : project with { Composition = project.Composition with { OutputDurationUs = durationUs } };
 
         // 绝对路径会选择外部工具通道。只有显式覆盖 FFmpeg 时才偏离实际 Worker 的默认解码路径。
         using var videos = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MAKO_BACKEND_FFMPEG_PATH"))
@@ -65,7 +69,7 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         var timer = Stopwatch.StartNew();
         var report = await exporter.ExportAsync(clip, new()
         {
-            OutputPath = outputPath, IncludeAudio = false, Overwrite = false, VideoEncoder = encoder,
+            OutputPath = outputPath, IncludeAudio = audio, NormalizeAudioDuration = audio, Overwrite = false, VideoEncoder = encoder,
             MaxRenderParallelism = parallelism, RenderQuality = RenderQuality.Final, Quality = ExportQuality.Standard,
             OnPreviewSample = preview ? _ => Interlocked.Increment(ref previewCount) : null,
         }, progress);
@@ -82,6 +86,7 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         }
         var file = await probe.ProbeFileAsync(outputPath, countFrames: true, forcedInputFormat: null);
         Assert.Equal(count, file?.Video?.DecodedFrameCount);
+        Assert.Equal(audio, file!.HasAudio);
         Assert.Equal(project.Composition.CanvasWidth, file?.Video?.Width);
         Assert.Equal(project.Composition.CanvasHeight, file?.Video?.Height);
 
@@ -92,7 +97,8 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         var warm = frames.Where(p => p.Elapsed >= start.Elapsed).ToArray();
         output.WriteLine("EXPORT_BENCH " + JsonSerializer.Serialize(new
         {
-            project.Name, backend, first, count, startUs = timeline.FrameTimeUs(first),
+            project.Name, backend, first, count, full, audio, audioCodec = file!.Audio?.CodecName,
+            startUs = timeline.FrameTimeUs(first),
             width = file!.Video!.Width, height = file.Video.Height, fps = rate.Value,
             completed.RenderDeviceName, completed.RenderLanes, completed.ActualVideoEncoder, report.EncoderSettings,
             factory.ZeroCopyOpened, asyncNv12Copies = VulkanNv12Readback.CompletedCopies - beforeCopies,
@@ -105,7 +111,27 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
             steadyFps = (count - start.FramesWritten) / (completed.Elapsed - start.Elapsed).TotalSeconds,
             cpuPercent = warm.Average(p => p.CpuUtilizationPercent),
             gpuPercent = warm.Average(p => p.GpuUtilizationPercent),
+            cpuLoad = Load(warm, p => p.CpuUtilizationPercent),
+            gpuLoad = Load(warm, p => p.GpuUtilizationPercent),
         }));
+    }
+
+    // 进度通知的间隔随帧率变化。用相邻通知间隔给前一个已知采样加权，缺失值不当作空闲。
+    private static object? Load(ExportProgress[] samples, Func<ExportProgress, double?> read)
+    {
+        double observed = 0, weighted = 0, saturated = 0, peak = 0;
+        for (int i = 1; i < samples.Length; i++)
+        {
+            if (read(samples[i - 1]) is not { } percent) continue;
+            double ms = (samples[i].Elapsed - samples[i - 1].Elapsed).TotalMilliseconds;
+            if (ms <= 0) continue;
+            observed += ms;
+            weighted += ms * percent;
+            if (percent >= 95) saturated += ms;
+            peak = Math.Max(peak, percent);
+        }
+        return observed > 0 ? new { observedMs = observed, mean = weighted / observed, peak,
+            percentOfTimeAtLeast95 = saturated / observed * 100 } : null;
     }
 
     private static int ReadInt(string variable, int fallback) =>

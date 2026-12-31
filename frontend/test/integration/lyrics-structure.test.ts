@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore } from '../../src/client';
-import { createVoice } from '../../src/editor/lyrics/create-voice';
+import { branchSettings, createBranch, defaultBranchDraft } from '../../src/editor/lyrics/branch-presets';
 import { computeFullTextDiff, serializeBranchText } from '../../src/editor/lyrics/full-text-diff';
 import { editDrafts, moveDraftLines, planQuickEdit } from '../../src/editor/lyrics/quick-edit-drafts';
 import { planSplit, splitSource } from '../../src/editor/model/line-split';
@@ -223,14 +223,16 @@ describe('S3b 来源与翻译关联（真实 Server）', () => {
 
   it('从快编新建独立声部，保留当前来源、已有歌词，创建操作可撤销', async () => {
     const original = session.linesOf(primary);
-    const voice = await createVoice(session, '和声');
+    const voice = await createBranch(session, defaultBranchDraft('harmony', []));
     expect(voice, session.state.notice?.message).toBeTruthy();
     expect(session.state.branchId).toBe(primary);
     expect(session.state.branches?.find(b => b.id === voice)).toMatchObject({
       name: '和声', role: 'custom', timingMode: 'independent', lineCount: 0,
     });
     expect(session.linesOf(primary)).toEqual(original);
-    await undo(2);
+    const scene = await client.projects.orchestration(session.projectSessionId, session.state.summary.projectRevision);
+    expect(scene.programs.find(p => p.branchId === voice)?.animationPolicy).toBe('Karaoke');
+    await undo();
     expect(session.state.branches).toHaveLength(1);
     expect(session.linesOf(primary)).toEqual(original);
   });
@@ -413,6 +415,23 @@ describe('S3c 文本单元结构（真实 Server）', () => {
 });
 
 describe('S3d 导入与粘贴（真实 Server）', () => {
+  it.each(['import', 'paste'])('按和声预设 %s，分支、时间策略、扫色和歌词一次提交与撤销', async (source) => {
+    const branches = session.state.branches;
+    const destination = { kind: 'configuredBranch', ...branchSettings({ ...defaultBranchDraft('harmony', []), language: 'ja' }) } as const;
+    const asset = source === 'import' && await client.assets.upload(new Blob([LRC]), { fileName: '和声.lrc' });
+    const response = await run(asset
+      ? { type: 'lyrics.importAsset', assetId: asset.assetId, destination }
+      : { type: 'lyrics.appendText', text: '高い声\n低い声', destination });
+    const id = response.importResult!.selectedBranchId;
+    expect(session.state.branches?.find(b => b.id === id)).toMatchObject({
+      name: '和声', language: 'ja', role: 'custom', timingMode: 'independent', lineCount: asset ? 3 : 2,
+    });
+    const scene = await client.projects.orchestration(session.projectSessionId, session.state.summary.projectRevision);
+    expect(scene.programs.find(p => p.branchId === id)?.animationPolicy).toBe('Karaoke');
+    await undo();
+    expect(session.state.branches).toEqual(branches);
+  });
+
   it('导入 LRC 为新的翻译来源：报告给出格式与行数，建议切到新来源并选中第一行', async () => {
     const asset = await client.assets.upload(new Blob(['[00:00.50]Morning\n[00:03.00]Hello again\n']), { fileName: '翻译.lrc' });
     const response = await run({

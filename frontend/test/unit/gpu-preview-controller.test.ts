@@ -235,14 +235,14 @@ it('unmount during replace closes the new generation without attaching it',async
   await vi.waitFor(()=>expect(f.calls).toContain('close:s1'));
   expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','replace:s1','detach','close:s1']);
 });
-it('keeps desktop attachment across in-place hot input updates when producer and pool generations stay constant',async()=>{
+it.each(['shm', 'dma-buf'] as const)('keeps the %s attachment and its paused target across an in-place input swap',async(transport)=>{
   const calls:string[]=[];let attached=false;
   const listeners=new Set<(event:DesktopPreviewEvent)=>void>();
   let rev=1;let gen=1;
   const makeState=(sourceRev:string,inputGen:string,streamRev:string):GpuPreviewStreamState=>({
     streamId:'s-hot',streamRevision:streamRev,inputGeneration:inputGen,registrationState:'ready',
     source:{kind:'project',sourceId:'p1',sourceRevision:sourceRev},size:{width:1280,height:720},
-    alphaMode:'opaque',textureAlphaMode:'premultiplied',api:'vulkan',transport:'dma-buf',
+    alphaMode:'opaque',textureAlphaMode:'premultiplied',api:'vulkan',transport,
     producerEpoch:'42',poolGeneration:'1',slotCount:3,allocationBytes:4096,lastAppliedControlSeq:1,
   });
   let current=makeState('1','1','1');
@@ -271,8 +271,23 @@ it('keeps desktop attachment across in-place hot input updates when producer and
     await flushDesktopPreviewOperations();
     controller.show(revision('2'),{mode:'paused',mediaTimeUs:0,rate:1,targetFps:60,timelineResetId:'reset',samplePerformanceMs:performance.now()});
     await flushDesktopPreviewOperations();
-    expect(calls).toEqual(['create','attach:s-hot:1','playback','hot-replace:2','playback']);
+    expect(calls).toEqual(['create','attach:s-hot:1','playback','hot-replace:2']);
     expect(controller.state$.get()).toMatchObject({status:'ready',frameRevision:'2',frameTimeUs:777,frameTimelineResetId:'reset'});
+
+    const paused: GpuPlaybackState = { mode:'paused', mediaTimeUs:0, rate:1, targetFps:60, timelineResetId:'reset', samplePerformanceMs:performance.now() };
+    const play = { ...paused, mode:'playing' as const };
+    const updates = [
+      { ...paused, mediaTimeUs:200_000 },
+      { ...paused, mediaTimeUs:200_000, timelineResetId:'reset2' },
+      { ...paused, mediaTimeUs:200_000, timelineResetId:'reset2', targetFps:30 },
+      { ...paused, mediaTimeUs:200_000, timelineResetId:'reset2', targetFps:30, rate:1.5 },
+      play, play,
+    ];
+    for (const [i, update] of updates.entries()) {
+      controller.show(revision(String(i + 3)), update);
+      await flushDesktopPreviewOperations();
+      expect(calls.slice(-2)).toEqual(['hot-replace:' + (i + 3), 'playback']);
+    }
   }finally{
     controller.dispose();await flushDesktopPreviewOperations();
   }

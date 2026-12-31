@@ -161,6 +161,36 @@ test('a pending paused frame cannot cross detach or a replacement attachment',as
   }
 });
 
+test('a sole paused texture can beat its in-place input-updated IPC notification',async()=>{
+  const f=await fixture({manualBarrierTimeout:true});
+  const state=f.api.setPlaybackState(f.control());await turn();
+  f.pending.shift().resolve({controlSeq:1});await state;f.barrier(1);
+  const frame=f.frame(1,{inputGeneration:'2'});await turn();
+  assert.equal(f.draws,0);assert.equal(f.releases,0);
+  f.emit('input-updated',{...f.identity,inputGeneration:'2'});
+  await frame;
+  assert.equal(f.draws,1);assert.equal(f.releases,1);
+  await f.frame(1,{inputGeneration:'1'});
+  assert.equal(f.draws,1);assert.equal(f.releases,2);
+});
+
+test('a pending input generation cannot cross a newer input, detach, or the wait deadline',async()=>{
+  for(const end of ['newer','detach','timeout']){
+    const f=await fixture({manualBarrierTimeout:true});
+    const state=f.api.setPlaybackState(f.control());await turn();
+    f.pending.shift().resolve({controlSeq:1});await state;f.barrier(1);
+    const frame=f.frame(1,{inputGeneration:'2'});await turn();
+    assert.equal(f.releases,0);
+    if(end==='newer')f.emit('input-updated',{...f.identity,inputGeneration:'3'});
+    else if(end==='detach')f.emit('detach');
+    else f.expireBarrierWait();
+    await frame;
+    assert.equal(f.draws,0);assert.equal(f.releases,1);
+    f.emit('input-updated',{...f.identity,inputGeneration:'2'});
+    assert.equal(f.draws,0);
+  }
+});
+
 test('a missing paused barrier releases its retained texture at the bounded deadline',async()=>{
   const f=await fixture({manualBarrierTimeout:true});const state=f.api.setPlaybackState(f.control());await turn();
   f.pending.shift().resolve({controlSeq:1});await state;

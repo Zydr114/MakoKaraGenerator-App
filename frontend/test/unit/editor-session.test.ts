@@ -192,6 +192,10 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean; line
         tokenResult: { changedLineCount: 1, selection: { branchId: 'primary', lineId: 'l1', hasTokenSelection: true, tokenId: 't2' } },
       });
     }
+    if (command.type === 'orchestration.setNode') {
+      return json(200, { ...commandBody(previous, project.revision, true),
+        changeSet: { ...emptyChangeSet, areas: ['orchestration', 'renderInputs'], requiresFullRefresh: true } });
+    }
     if (body.command.type === 'orchestration.setDefaultContainer') {
       return json(200, { ...commandBody(previous, project.revision, true), changeSet: { ...emptyChangeSet, areas: ['orchestration', 'renderInputs'] } });
     }
@@ -513,6 +517,120 @@ describe('EditorSession', () => {
     await settle(session);
     const paths = fake.calls.slice(-4).map((c) => c.url.pathname.split('/').slice(4).join('/'));
     expect(paths).toEqual(['p1', 'p1/lyrics/branches', 'p1/settings', 'p1/lyrics/window']);
+  });
+
+  it('画面修改只重读设置，样式、局部变换和本地编排不重新分页读取歌词', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true, lineCount: 2 * LYRIC_WINDOW_MAX_LIMIT + 1 });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    const { lines, linesByBranch, branches } = session.state;
+    const from = fake.calls.length;
+    const reads = () => fake.calls.slice(from).filter(c => c.method === 'GET').map(c => c.path.split('/').slice(4).join('/'));
+    const changed = (areas: string[], targets = {}) => (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+      type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: String(project.revision) },
+      changeSet: { ...emptyChangeSet, areas, requiresFullRefresh: true, ...targets },
+    });
+
+    await session.command({ type: 'composition.useAudioDuration' });
+    changed(['composition', 'timeline', 'renderInputs']); // 命令回声
+    await session.waitForRefresh();
+    expect(reads()).toEqual(['p1/settings']);
+    expect(session.state.settings?.projectRevision).toBe('1');
+
+    project.revision++;
+    changed(['background', 'settings', 'resources', 'renderInputs']);
+    await session.waitForRefresh();
+    expect(session.state.settings?.projectRevision).toBe('2');
+
+    await session.command({ type: 'orchestration.setNode', nodeId: 'c1', name: '字幕' });
+    await session.waitForRefresh();
+    project.revision++;
+    changed(['styles', 'renderInputs'], { branchIds: ['primary'], lineIds: ['l1'], tokenIds: ['t1'] });
+    project.revision++;
+    changed(['orchestration', 'lineLocalTransform', 'renderInputs']);
+    await session.waitForRefresh();
+    expect(reads()).toEqual(['p1/settings', 'p1/settings']);
+    expect(session.state.linesRevision).toBe('5');
+    expect(session.state.lines).toBe(lines);
+    expect(session.state.linesByBranch).toBe(linesByBranch);
+    expect(session.state.branches).toBe(branches);
+    expect(session.state.syncing).toBe(false);
+  });
+
+  it('跳过修订、混有歌词修改、没有本地回执的通用编排事件仍然整体读取', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    for (const [next, areas] of [
+      [2, ['composition', 'timeline', 'renderInputs']],
+      [3, ['styles', 'lyricsContent', 'renderInputs']],
+      [4, ['orchestration', 'renderInputs']],
+      [5, ['settings', 'renderInputs']],
+    ] as const) {
+      const from = fake.calls.length;
+      project.revision = next;
+      (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+        type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: String(next) },
+        changeSet: { ...emptyChangeSet, areas, requiresFullRefresh: true },
+      });
+      await session.waitForRefresh();
+      expect(fake.calls.slice(from).map(c => c.path.split('/').slice(4).join('/'))).toEqual([
+        'p1', 'p1/lyrics/branches', 'p1/settings', 'p1/lyrics/window',
+      ]);
+      expect(session.state.linesRevision).toBe(String(next));
+    }
+  });
+
+  it('设置读取期间修改多次，只补读最后的设置，旧响应不回写', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    const from = fake.calls.length;
+    const applied: (string | undefined)[] = [];
+    const off = session.state$.subscribe(() => applied.push(session.state.settings?.projectRevision));
+    for (let next = 1; next <= 4; next++) {
+      project.revision = next;
+      (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+        type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: String(next) },
+        changeSet: { ...emptyChangeSet, areas: ['composition', 'timeline', 'renderInputs'], requiresFullRefresh: true },
+      });
+    }
+    await session.waitForRefresh();
+    off();
+    expect(fake.calls.slice(from).map(c => c.url.searchParams.get('expectedRevision'))).toEqual(['1', '4']);
+    expect([...new Set(applied)]).toEqual(['0', '4']);
+    expect(session.state.linesRevision).toBe('4');
+  });
+
+  it('单独读取设置遇到未知修订冲突回退整体读取', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    project.revision = 2;
+    const from = fake.calls.length;
+    (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+      type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: '1' },
+      changeSet: { ...emptyChangeSet, areas: ['composition', 'timeline', 'renderInputs'], requiresFullRefresh: true },
+    });
+    await session.waitForRefresh();
+    expect(fake.calls.slice(from).map(c => c.path.split('/').slice(4).join('/'))).toEqual([
+      'p1/settings', 'p1', 'p1/lyrics/branches', 'p1/settings', 'p1/lyrics/window',
+    ]);
+    expect(session.state.settings?.projectRevision).toBe('2');
+    expect(session.state.linesRevision).toBe('2');
+    expect(session.state.refreshFailed).toBeUndefined();
   });
 
   it('只涉及编排或分配的变化只更新摘要、不重读歌词；混有其他区域时仍整体重读', async () => {

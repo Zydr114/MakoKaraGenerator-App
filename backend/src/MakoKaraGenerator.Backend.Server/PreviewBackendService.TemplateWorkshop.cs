@@ -14,7 +14,8 @@ internal sealed partial class PreviewBackendService
     public Task<BackendOperationResult<TemplatePreviewOptionsResponse>> ReadTemplatePreviewOptionsAsync(
         string client, TemplatePreviewOptionsRequest request, CancellationToken token = default) => MutateAsync(client, async () =>
     {
-        var resolved = await ResolveTemplatePreviewSourceAsync(client, request.Source, token).ConfigureAwait(false);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, token);
+        var resolved = await ResolveTemplatePreviewSourceAsync(client, request.Source, linked.Token).ConfigureAwait(false);
         if (!resolved.Accepted) return BackendOperationResult<TemplatePreviewOptionsResponse>.Rejected(resolved.Error!);
         StyleTemplate template = resolved.Response!;
         CanonicalStyleDto style = ProjectSessionRegistry.ExportFullTemplateStyleForPreview(template);

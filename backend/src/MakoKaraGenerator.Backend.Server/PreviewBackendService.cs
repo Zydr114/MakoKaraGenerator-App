@@ -97,7 +97,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
                 if (!backend.Accepted) return BackendOperationResult<PreviewSessionResponse>.Rejected(backend.Error!);
                 TemplatePreviewSourceDto source = request.Source ?? new("savedTemplate", request.TemplateLibraryId,
                     request.TemplateLibraryRevision, request.TemplateId, request.TemplateRevision);
-                BackendOperationResult<StyleTemplate> template = await ResolveTemplatePreviewSourceAsync(client, source).ConfigureAwait(false);
+                BackendOperationResult<StyleTemplate> template = await ResolveTemplatePreviewSourceAsync(client, source, _shutdown.Token).ConfigureAwait(false);
                 if (!template.Accepted) return BackendOperationResult<PreviewSessionResponse>.Rejected(template.Error!);
                 BackendPreviewInputCaptureResult captured = await CaptureCandidateAsync(client, projectSessionId, request,
                     template.Response!, backend.Response!).ConfigureAwait(false);
@@ -130,7 +130,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
                 var backend = await PrepareRenderBackendAsync(request.RenderBackend).ConfigureAwait(false);
                 if (!backend.Accepted) return BackendOperationResult<PreviewSessionResponse>.Rejected(backend.Error!);
                 request = request with { RenderBackend = backend.Response };
-                BackendOperationResult<StyleTemplate> template = await ResolveTemplatePreviewSourceAsync(client, request.Source).ConfigureAwait(false);
+                BackendOperationResult<StyleTemplate> template = await ResolveTemplatePreviewSourceAsync(client, request.Source, _shutdown.Token).ConfigureAwait(false);
                 if (!template.Accepted) return BackendOperationResult<PreviewSessionResponse>.Rejected(template.Error!);
                 if (request.SampleId != TemplatePreviewLimits.DefaultSampleId)
                     return await CreateWorkshopTemplatePreviewAsync(client, request, template.Response!).ConfigureAwait(false);
@@ -303,15 +303,22 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
     private async Task<BackendOperationResult<T>> MutateAsync<T>(string client, Func<Task<BackendOperationResult<T>>> action,
         CancellationToken cancellationToken = default)
     {
-        await _membership.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // 已受理的修改独立于 HTTP 连接。服务关闭可中断等待和准备，已接管的资源仍由原路径排空。
+        using var linked = cancellationToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, cancellationToken) : null;
+        bool entered = false;
         try
         {
+            await _membership.WaitAsync(linked?.Token ?? _shutdown.Token).ConfigureAwait(false);
+            entered = true;
             if (_stopping || _shutdown.IsCancellationRequested) return Reject<T>(BackendErrorCode.SessionClosing, "预览服务正在关闭。");
             if (!_clients.TryReadLease(client, out _, out bool dormant) || dormant)
                 return Reject<T>(BackendErrorCode.ClientTokenExpired, "客户端租约已休眠，请恢复后重建预览。");
             return await action().ConfigureAwait(false);
         }
-        finally { _membership.Release(); }
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
+        { return Reject<T>(BackendErrorCode.SessionClosing, "预览服务正在关闭。"); }
+        finally { if (entered) _membership.Release(); }
     }
 
     private async Task<BackendPreviewInputCaptureResult> CaptureAsync(string client, PreviewSourceDto? source, string renderBackend,
@@ -330,11 +337,12 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
             {
                 IRenderFrameSessionFactory fixedFactory = SelectFactory(_factory, renderBackend);
                 if (fixedFactory is IBackendPreviewProfileCapability capability
-                    && await capability.EnsureProfileAsync(author.Response!.PreparedInput.SourceProfile).ConfigureAwait(false) is { } capabilityError)
+                    && await capability.EnsureProfileAsync(author.Response!.PreparedInput.SourceProfile, _shutdown.Token).ConfigureAwait(false) is { } capabilityError)
                 {
                     author.Response.PreparedInput.Dispose();
                     return new(null, capabilityError);
                 }
+                _shutdown.Token.ThrowIfCancellationRequested();
                 if (fixedFactory is IBackendRuntimePreviewFactory runtimeFactory)
                     fixedFactory = runtimeFactory.Bind(author.Response!.PreparedInput);
                 else { author.Response!.PreparedInput.Dispose(); return new(null, new(BackendErrorCode.PreviewUnavailable, "当前预览工厂未提供作者Runtime输入能力。", "worker")); }
@@ -360,7 +368,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
             BackendPreviewInputCaptureResult captured = await project.CapturePreviewInputAsync(client,
                 source.SourceRevision, SelectFactory(_factory, renderBackend), captureResourceFactory: audioAssetId =>
                     CaptureResourceFactory(client, audioAssetId, out reservation, renderBackend), captureRuntimeSource: true,
-                previewBasis: previewBasis).ConfigureAwait(false);
+                previewBasis: previewBasis, cancellationToken: _shutdown.Token).ConfigureAwait(false);
             if (captured.Error is not null) return captured;
             IDisposable? ownedReservation = reservation; reservation = null;
             return await CompleteCaptureAsync(captured, ownedReservation, transparentOutput, scripts).ConfigureAwait(false);
@@ -391,7 +399,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
             // 透明预览不读背景：媒体依赖固定为透明无媒体输入，与透明导出一致。
             runtimeLease.TransparentOutput = transparentOutput;
             scripts?.Start(captured.Input.Snapshot);
-            var result = await runtimeLease.PrepareAsync().ConfigureAwait(false);
+            var result = await runtimeLease.PrepareAsync(_shutdown.Token).ConfigureAwait(false);
             if (!result.Accepted) return new(null, result.Error);
             prepared = result.Response!;
             string profile = prepared.SourceProfile;
@@ -399,8 +407,9 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
                 return new(null, new(BackendErrorCode.PreviewUnavailable, "当前预览部署未公布所选来源能力。", "worker", FailureCode: "WorkerRuntimeInputProfileMismatch"));
             // A delta has the same profile as its admitted basis. Recheck on the actual bound worker before open.
             if (!prepared.IsPreviewDelta && captured.Input!.Factory is IBackendPreviewProfileCapability capability
-                && await capability.EnsureProfileAsync(profile).ConfigureAwait(false) is { } capabilityError)
+                && await capability.EnsureProfileAsync(profile, _shutdown.Token).ConfigureAwait(false) is { } capabilityError)
                 return new(null, capabilityError);
+            _shutdown.Token.ThrowIfCancellationRequested();
             IRenderFrameSessionFactory fixedFactory = captured.Input.Factory;
             if (profile == ProjectRuntimeInputWorkerContract.Profile)
             {
@@ -455,7 +464,8 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
         {
             BackendPreviewInputCaptureResult captured = await project.CapturePresetCandidatePreviewInputAsync(client,
                 request.ExpectedProjectRevision, template, request.Targets, request.BranchInputs, SelectFactory(_factory, renderBackend),
-                captureResourceFactory: audioAssetId => CaptureResourceFactory(client, audioAssetId, out reservation, renderBackend)).ConfigureAwait(false);
+                captureResourceFactory: audioAssetId => CaptureResourceFactory(client, audioAssetId, out reservation, renderBackend),
+                cancellationToken: _shutdown.Token).ConfigureAwait(false);
             if (captured.Error is not null) return captured;
             IDisposable? ownedReservation = reservation; reservation = null;
             return await CompleteCaptureAsync(captured, ownedReservation,

@@ -53,7 +53,9 @@ function violations(layer: string, rules: LayerRules): string[] {
 
 // Material 调色依赖仅允许 MD3 自己的方案实现使用。
 const UI_PACKAGES = (target: string) => /^(react|react-dom|react-aria-components)(\/|$)/.test(target);
-/** 源码与样式表达式编辑器分别按需加载，外部包按入口精确放行。 */
+/** 歌词编辑器随工作区加载，源码与样式表达式编辑器单独按需加载。外部包按入口精确放行。 */
+const LYRIC_EDITOR = 'editor/lyrics/LyricEditor.tsx';
+const LYRIC_MARKS = 'editor/lyrics/lyric-editor-marks.ts';
 const CODE_EDITOR = 'editor/library/SourceEditor.tsx';
 const EXPRESSION_EDITOR = 'editor/library/StyleExpressionEditor.tsx';
 const CODEMIRROR_THEME = 'editor/theme/codemirror.ts';
@@ -81,6 +83,8 @@ const EDITOR_PACKAGES = (target: string, file: string) =>
   AUDIO_ANALYSIS_PACKAGES(target, file) ||
   TIMELINE_PACKAGES(target, file) ||
   (file === 'editor/audio/stretch-node.ts' && target === 'signalsmith-stretch?url') ||
+  (file === LYRIC_EDITOR && /^@codemirror\/(state|view|commands|search)$/.test(target)) ||
+  (file === LYRIC_MARKS && /^@codemirror\/(state|view)$/.test(target)) ||
   (file === EXPRESSION_EDITOR && /^@codemirror\/(state|view|commands|language|autocomplete|lint)$/.test(target)) ||
   (file === CODE_EDITOR && /^@codemirror\/(state|view|commands|language|legacy-modes|lint)(\/|$)/.test(target)) ||
   (file === CODEMIRROR_THEME && /^(@codemirror\/(view|language)|@lezer\/highlight)$/.test(target));

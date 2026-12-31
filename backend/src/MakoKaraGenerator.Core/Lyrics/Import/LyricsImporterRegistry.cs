@@ -50,6 +50,7 @@ public sealed class LyricsImporterRegistry
     public static LyricsImporterRegistry CreateDefault() =>
         new(
         [
+            new KrlImporter(),
             new Nicokara3Importer(),
             new KasugaRubyImporter(),
             new EnhancedLrcImporter(),

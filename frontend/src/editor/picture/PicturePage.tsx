@@ -14,6 +14,7 @@ import { useObjectUrl, useObservable } from '../ui/hooks';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
 import { ObjectBrowser, type RevealView } from './ObjectBrowser';
+import { PictureLyrics } from './PictureLyrics';
 import { PictureInspector, type SectionHandle } from './PictureInspector';
 import type { PictureSelection } from './picture-selection';
 import { usePictureKeys } from './picture-keys';
@@ -128,7 +129,10 @@ export function PicturePage(props: PicturePageProps) {
     <WorkLayout
       page="picture" className="picture" stage="center"
       revealSideRef={orch.revealSideRef}
-      left={{ label: '画面对象', content: <ObjectBrowser revealViewRef={revealViewRef} revealSideRef={orch.revealSideRef} initialView={initialView} lyrics={style.browser}
+      left={{ label: '画面对象', content: <ObjectBrowser revealViewRef={revealViewRef} revealSideRef={orch.revealSideRef} initialView={initialView}
+        lyrics={<PictureLyrics session={session} selection={selection} store={orchestration} parts={orch} audio={audio}>
+          {style.browser}
+        </PictureLyrics>}
         structure={orch.structure} assignment={orch.assignment} /> }}
       center={
         <section className="orch-canvas stage-canvas">

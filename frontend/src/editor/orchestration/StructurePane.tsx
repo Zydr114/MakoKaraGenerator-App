@@ -396,9 +396,9 @@ export function AssignmentSection(props: {
     <div className="assign-range">
       <Tag tone="accent">{selectedClipIds.length > 1 ? `${selectedClipIds.length} 个片段 · ` : hasClips ? '片段范围 · ' : view.selectedLeadInId ? '前奏目标 · ' : '已选'}
         {props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>
-      {!hasClips && (picture ? view.lineFocus : !view.selectedLeadInId) && (
+      {!picture && !hasClips && !view.selectedLeadInId && (
         <Button variant="text" size="sm" isDisabled={!!clipActions.block || clipActions.busy} onPress={clipActions.onNew}>
-          {picture ? '为这几句新建片段' : '将选中歌词创建为片段'}
+          将选中歌词创建为片段
         </Button>
       )}
       <span className="spacer" />
@@ -526,7 +526,7 @@ function ClipList(props: {
   return (
     <div className="assign-list clip-list">
       {props.range}
-      {!props.range && (
+      {!props.multiple && !props.range && (
         <div className="assign-tools">
           <Button variant="text" size="sm" icon="add" isDisabled={!!actions.block || actions.busy} onPress={actions.onNew}>
             新建片段
@@ -542,7 +542,7 @@ function ClipList(props: {
         selectionMode={props.multiple ? 'multiple' : 'single'}
         selectedKeys={props.selectedIds}
         onSelectionChange={keys => props.onSelect(Array.from(keys, String))}
-        emptyText={props.multiple ? '这个来源还没有片段。在时间轴上选几句，点“为这几句新建片段”，或给这几句套快速布局。' : (
+        emptyText={props.multiple ? '这个来源还没有片段。在歌词列表右键选中的句子，新建歌词片段，或给这几句套快速布局。' : (
           <>
             <strong>还没有歌词片段</strong>
             在时间轴选连续几句创建片段，为副歌等段落单独设置布局和外观。

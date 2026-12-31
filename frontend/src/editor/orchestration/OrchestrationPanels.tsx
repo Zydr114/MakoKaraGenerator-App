@@ -168,26 +168,11 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     if (textBand) return { trackId: 'textBlock', ids: [textBand.id] };
   }, [clipIds, view.branchId, view.selectedLeadInId, textBand]);
   const loopSpan = useMemo(() => timedSpan(lines, marked), [lines, marked]);
-  const [newClipOpen, setNewClipOpen] = useState(false);
+  const [newClipOpen, setNewClipOpen] = useState<'selection' | 'manual' | false>(false);
 
   // 片段编辑（G19-B）：工程只读、后端没开放、来源不支持时不可用，写明原因。
   const branch = branches.find((b) => b.id === view.branchId);
   const branchName = branch?.name || view.branchId;
-  const clipBlock = !program
-    ? NO_PROGRAM
-    : state.summary.isReadOnly
-      ? '工程只读，不能编辑片段。'
-      : !CLIP_COMMANDS.every((type) => session.supportsCommand(type))
-        ? '后端没有开放片段编辑。'
-        : clipEditBlock(branch, program);
-  // 调整句子、拆分与合并（§15）：判断与片段编辑相同，命令单独检查。
-  const memberBlock = !program
-    ? NO_PROGRAM
-    : state.summary.isReadOnly
-      ? '工程只读，不能编辑片段。'
-      : !CLIP_MEMBER_COMMANDS.every((type) => session.supportsCommand(type))
-        ? '后端没有开放片段的调整句子、拆分与合并。'
-        : clipEditBlock(branch, program);
   const [adjustClipId, setAdjustClipId] = useState<string | undefined>();
   const [split, setSplit] = useState<{ clipId: string; playheadUs: number | undefined } | undefined>();
   const adjustClip = clips.find((c) => c.id === adjustClipId);
@@ -399,37 +384,61 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   const layoutBusy = !!view.busy || state.pendingCommands > 0 || state.syncing || view.status !== 'ready';
   const layoutTarget = view.layoutTarget;
 
-  const clipActions: ClipActions = {
-    block: clipBlock,
-    busy: !!view.busy,
-    onNew: () => setNewClipOpen(true),
-    onRename: async (clip, name) => {
-      const result = await store.renameClip(view.branchId, clip.id, name);
-      if (result === 'applied') toast(name.trim() ? `片段已改名为“${name.trim()}”` : '已清除片段名称', undo());
-    },
-    onMove: async (clip, label, containerId) => {
-      const target = view.model?.byId.get(containerId);
-      const result = await store.setClipContainer(view.branchId, clip.id, containerId);
-      if (result === 'applied') toast(`片段“${label}”已改到“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo());
-    },
-    onDelete: async (clip, label) => {
-      const clipRange = lineRange(lines, clip.lineIds);
-      const result = await store.deleteClip(view.branchId, clip.id);
-      if (result === 'applied') toast(`已删除片段“${label}”，${clipRange ? lineRangeText(clipRange) : '这几句'}回到默认容器`, undo());
-    },
-  };
-  const memberActions: ClipMemberActions = {
-    block: memberBlock,
-    busy: !!view.busy,
-    onAdjust: (clip) => setAdjustClipId(clip.id),
-    onSplit: (clip) => setSplit({ clipId: clip.id, playheadUs: audio?.playheadUs() }),
-    // 合并不用确认框；失败由会话写在状态栏。
-    onMerge: async (clip, label, other, otherLabel) => {
-      const merged = mergedRangeText(lines, clip, other);
-      const outcome = await store.mergeClips(view.branchId, clip.id, other.id);
-      if (outcome.result === 'applied') toast(`已把片段“${otherLabel}”合并进“${label}”${merged ? `（${merged}）` : ''}`, undo());
-    },
-  };
+  // 右键菜单可能指向未选中的另一来源。按所指来源检查能力并捕获命令目标。
+  function clipControls(branchId: string) {
+    const program = view.model?.programByBranch.get(branchId);
+    const branch = branches.find(b => b.id === branchId);
+    const lines = state.linesByBranch[branchId] ?? [];
+    const clipBlock = !program
+      ? NO_PROGRAM
+      : state.summary.isReadOnly
+        ? '工程只读，不能编辑片段。'
+        : !CLIP_COMMANDS.every((type) => session.supportsCommand(type))
+          ? '后端没有开放片段编辑。'
+          : clipEditBlock(branch, program);
+    // 调整句子、拆分与合并（§15）：判断与片段编辑相同，命令单独检查。
+    const memberBlock = !program
+      ? NO_PROGRAM
+      : state.summary.isReadOnly
+        ? '工程只读，不能编辑片段。'
+        : !CLIP_MEMBER_COMMANDS.every((type) => session.supportsCommand(type))
+          ? '后端没有开放片段的调整句子、拆分与合并。'
+          : clipEditBlock(branch, program);
+    const clipActions: ClipActions = {
+      block: clipBlock,
+      busy: !!view.busy,
+      onNew: () => setNewClipOpen('selection'),
+      onRename: async (clip, name) => {
+        const result = await store.renameClip(branchId, clip.id, name);
+        if (result === 'applied') toast(name.trim() ? `片段已改名为“${name.trim()}”` : '已清除片段名称', undo());
+      },
+      onMove: async (clip, label, containerId) => {
+        const target = view.model?.byId.get(containerId);
+        const result = await store.setClipContainer(branchId, clip.id, containerId);
+        if (result === 'applied') toast(`片段“${label}”已改到“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo());
+      },
+      onDelete: async (clip, label) => {
+        const clipRange = lineRange(lines, clip.lineIds);
+        const result = await store.deleteClip(branchId, clip.id);
+        if (result === 'applied') toast(`已删除片段“${label}”，${clipRange ? lineRangeText(clipRange) : '这几句'}回到默认容器`, undo());
+      },
+    };
+    const memberActions: ClipMemberActions = {
+      block: memberBlock,
+      busy: !!view.busy,
+      onAdjust: (clip) => setAdjustClipId(clip.id),
+      onSplit: (clip) => setSplit({ clipId: clip.id, playheadUs: audio?.playheadUs() }),
+      // 合并不用确认框；失败由会话写在状态栏。
+      onMerge: async (clip, label, other, otherLabel) => {
+        const merged = mergedRangeText(lines, clip, other);
+        const outcome = await store.mergeClips(branchId, clip.id, other.id);
+        if (outcome.result === 'applied') toast(`已把片段“${otherLabel}”合并进“${label}”${merged ? `（${merged}）` : ''}`, undo());
+      },
+    };
+
+    return { actions: clipActions, members: memberActions };
+  }
+  const { actions: clipActions, members: memberActions } = clipControls(view.branchId);
 
   const assignment = (
     <AssignmentSection
@@ -700,13 +709,13 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
         onClose={closeGenerate}
       />
       <NewClipDialog
-        open={newClipOpen}
+        open={!!newClipOpen}
         revision={state.summary.projectRevision}
         branchName={branchName}
         model={view.model}
         program={program}
         lines={lines}
-        range={!picture || view.lineFocus ? range : undefined}
+        range={newClipOpen === 'selection' && (!picture || view.lineFocus) ? range : undefined}
         busy={!!view.busy}
         onCreate={async (clip, { first, last }) => {
           const outcome = await store.createClip(view.branchId, clip);
@@ -794,6 +803,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
 
   return {
     structure: tree, revealSideRef, openLineMenu, previewLeadIn,
+    clipControls, clips, leadInActions, layoutBlock, layoutBusy, newManualClip: () => setNewClipOpen('manual'),
     assignment: picture ? <div className="orch-left picture-assignment">{assignment}</div> : null,
     position, layout, dialogs, canvasProps, loopSpan, onDelete: deleteSelected,
     state, lines, anchor, marked, sections, view, selectedBands,

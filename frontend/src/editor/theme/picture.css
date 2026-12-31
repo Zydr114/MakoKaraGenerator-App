@@ -16,3 +16,19 @@
   color: var(--on-surface-variant);
 }
 .picture .canvas-overlay:focus-visible { box-shadow: var(--focus-ring-inset); }
+.picture-lyrics {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.picture-lyric-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 4px;
+}
+.picture-lyrics .at.menu-target {
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+}

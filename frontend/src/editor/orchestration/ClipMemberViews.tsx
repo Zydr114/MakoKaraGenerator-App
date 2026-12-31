@@ -1,6 +1,6 @@
 // 片段的调整句子、拆分与合并（W4 设计 §15）：片段属性区“句子”一节的操作，调整句子与拆分两个对话框。
 
-import { Fragment, useState, type Key } from 'react';
+import { useState, type Key } from 'react';
 import type { OrchestrationClip, OrchestrationProgram } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
 import { clipRangeBlock, lineRange, lineRangeText, linesBetween, type OrchestrationModel } from '../model/orchestration';
@@ -8,7 +8,7 @@ import { defaultSplitPoint, mergeNeighbour, scheduleContextNote, splitBlock, spl
 import { Button } from '../ui/Button';
 import { Select } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
-import { MenuItem, MenuSeparator } from '../ui/Menu';
+import { MenuItem, MenuSection, MenuSeparator } from '../ui/Menu';
 import type { ClipActions } from './StructurePane';
 import { Note } from '../workspace/panel';
 import { ClipRangeFields, parseLineNumber, rangeInvalidText } from './NewClipDialog';
@@ -64,13 +64,17 @@ export function runClipMemberAction(props: ClipMemberMenuProps, id: Key) {
   if (command && !command.reason) command.run();
 }
 
-export function ClipMemberMenuItems(props: ClipMemberMenuProps) {
-  return <>{memberMenu(props).map(({ id, text, reason }) => id === 'delete'
-    ? <Fragment key={id}>
-        <MenuSeparator />
-        <MenuItem id={id} danger icon="delete" disabled={!!reason} description={reason}>{text}</MenuItem>
-      </Fragment>
-    : <MenuItem key={id} id={id} disabled={!!reason} description={reason}>{text}</MenuItem>)}</>;
+export function ClipMemberMenuItems(props: ClipMemberMenuProps & { title?: string }) {
+  const entries = memberMenu(props);
+  const remove = entries.pop()!;
+  return <>
+    <MenuSection {...(props.title && { title: props.title })}>
+      {entries.map(({ id, text, reason }) =>
+        <MenuItem key={id} id={id} disabled={!!reason} description={reason}>{text}</MenuItem>)}
+    </MenuSection>
+    <MenuSeparator />
+    <MenuItem id={remove.id} danger icon="delete" disabled={!!remove.reason} description={remove.reason}>{remove.text}</MenuItem>
+  </>;
 }
 
 /** 片段属性区“句子”一节下面的三个操作（§15.2）：不能做时按钮停用，原因写在悬停说明里，也写在下面。 */

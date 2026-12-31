@@ -391,8 +391,16 @@ export function Workspace(props: {
     return () => { unsubscribe(); recorder.reset(); };
   }, [session, recorder]);
 
+  // 明确交接时，切到目标歌词轨并等待舞台实际挂载。快编可收起整个时间轴。
+  const [timingEntryId, setTimingEntryId] = useState<string>();
+  useLayoutEffect(() => {
+    if (mode !== 'timing' || !timingEntryId) return;
+    stageRootRef.current?.focus({ preventScroll: true });
+    setTimingEntryId(undefined);
+  }, [mode, timingEntryId]);
   const changeMode = useCallback(
     (next: LyricsWorkMode) => {
+      if (next === 'timing' && lyricModes.get(session) === 'quickEdit') setTimingEntryId(session.state.branchId);
       setMode(next);
       const range = session.navigationRange;
       const restored = next === 'edit' && range ? restoredLineMarks(session.state.lines, range.lineIds) : undefined;
@@ -419,7 +427,6 @@ export function Workspace(props: {
     const entry = timingEntry(session.state.lines, wordTimes, selectedLine);
     changeMode('timing');
     if (entry) session.select(entry);
-    requestAnimationFrame(() => stageRootRef.current?.focus({ preventScroll: true }));
   }, [changeMode, props.orchestration, session]);
   const { lyricsGuard } = props;
   const handleModeChange = useCallback((next: LyricsWorkMode) => {
@@ -1427,6 +1434,7 @@ export function Workspace(props: {
               orchestration={props.orchestration}
               guardSwitch={requestSwitch}
               selectionBranchId={state.branchId}
+              focusBranch={timingEntryId}
               onOpenOrchestration={() => props.onOpen('orchestration')}
               onSelectLines={handleTimelineBox}
               audio={audio}

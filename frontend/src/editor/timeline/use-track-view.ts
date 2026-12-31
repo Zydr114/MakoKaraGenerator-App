@@ -62,6 +62,7 @@ function useMinimumSpan(spanUs: number) {
 export function useTrackView(
   audio: AudioController, session: EditorSession, orchestration: OrchestrationStore | null,
   spanUs: number, page: EditPage, selection: Selection | undefined, selectedBands: BandSelection | undefined,
+  focusBranch?: string,
 ) {
   const lyricsPage = page === 'lyrics';
   const { tracks, status } = useContentTracks(session, orchestration);
@@ -73,14 +74,16 @@ export function useTrackView(
 
   // 歌词侧栏主动换来源时跟随。外观、画面和编排的检查器也会更新歌词光标，不能因此换轨。
   useLayoutEffect(() => {
-    if (lyricsPage && previousBranch.current !== branchId) {
+    if (lyricsPage && focusBranch === branchId) {
+      set(old => showTrack({ ...old, picked: undefined }, 'branch:' + branchId));
+    } else if (lyricsPage && previousBranch.current !== branchId) {
       set(old => old.current === 'branch:' + branchId ? old : showTrack({ ...old, picked: undefined }, 'branch:' + branchId));
     } else if (previousSelection.current !== selection && selection && !selectedBands) {
       set(old => !old.picked || old.picked.selection?.lineId === selection.lineId ? old : { ...old, picked: undefined });
     }
     previousBranch.current = branchId;
     previousSelection.current = selection;
-  }, [branchId, lyricsPage, selection, selectedBands]);
+  }, [branchId, lyricsPage, selection, selectedBands, focusBranch]);
 
   const byId = useMemo(() => new Map(tracks.map(track => [track.id, track])), [tracks]);
   const current = byId.get(view.current) ?? byId.get(view.lastLyrics) ?? byId.get('branch:' + branchId) ?? tracks[0];

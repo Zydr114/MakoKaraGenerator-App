@@ -2,15 +2,98 @@ using System.Globalization;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.TestSupport;
 using SkiaSharp;
 
 namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class ProjectRuntimePreviewInputTests
 {
+    [Fact]
+    public async Task PreviewPackagesAreScopedToLiveProjectInputsAndImmutableClosure()
+    {
+        var package = PreviewPackage(1);
+        using var workspace = ProjectWorkspace.Adopt(Project.Create("预览", new(), LyricsDocument.Create([])) with { Effects = new([package]) });
+        ProjectSession session = new("project", "host", "client", workspace, "", 0, TimeProvider.System, new(), new("host", 100));
+        try
+        {
+            async Task<BackendPreparedProjectRuntimeInput> Capture()
+            {
+                var captured = await session.CapturePreviewInputAsync("client", "0", new NeverFactory(), null, true);
+                using var lease = captured.RuntimeInput!;
+                var result = await lease.PrepareAsync();
+                Assert.True(result.Accepted, result.Error?.Message);
+                return result.Response!;
+            }
+
+            using var first = await Capture();
+            string root = PackagePath(first);
+            using var second = await Capture();
+            Assert.Equal(root, PackagePath(second));
+            Assert.True(first.SourceBytes.Span.SequenceEqual(second.SourceBytes.Span));
+            first.Dispose();
+            Assert.True(Directory.Exists(root));
+
+            using var detached = BackendProjectRuntimeInputLease.CreateDetached(second.Snapshot);
+            using var other = (await detached.PrepareAsync()).Response!;
+            Assert.NotEqual(root, PackagePath(other));
+
+            workspace.Replace(workspace.Project with { Effects = new([PreviewPackage(2)]) });
+            using var changed = await Capture();
+            Assert.NotEqual(root, PackagePath(changed));
+            using (second.AcquireReference())
+            {
+                second.Dispose();
+                Assert.True(Directory.Exists(root));
+            }
+            Assert.False(Directory.Exists(root));
+            string current = PackagePath(changed);
+            changed.Dispose();
+            Assert.False(Directory.Exists(current));
+            using var again = await Capture();
+            Assert.NotEqual(current, PackagePath(again));
+        }
+        finally { session.DisposeResources(); }
+    }
+
+    [Fact]
+    public async Task PreviewPackageReuseRejectsModifiedFilesAndReleasesFailedBorrow()
+    {
+        var snapshot = ProjectSnapshot.FromProject(Project.Create("预览", new(), LyricsDocument.Create([])) with
+            { Effects = new([PreviewPackage(1)]) });
+        var cache = new PreviewPackageDirectoryCache();
+        using var first = BackendProjectRuntimeInputLease.CreateDetached(snapshot);
+        first.PreviewPackages = cache;
+        using var prepared = (await first.PrepareAsync()).Response!;
+        string directory = PackagePath(prepared);
+        string file = Path.Combine(directory, "preview.bin");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        await File.WriteAllBytesAsync(file, new byte[] { 2, 2, 3 });
+        using var second = BackendProjectRuntimeInputLease.CreateDetached(snapshot);
+        second.PreviewPackages = cache;
+        var result = await second.PrepareAsync();
+        Assert.False(result.Accepted);
+        Assert.True(Directory.Exists(directory));
+        prepared.Dispose();
+        Assert.False(Directory.Exists(directory));
+    }
+
+    private static string PackagePath(BackendPreparedProjectRuntimeInput input) =>
+        Assert.Single(ProjectRuntimeInputCodec.ReadPackageGrants(input.SourceBytes)).DirectoryPath;
+
+    private static EffectPackageContents PreviewPackage(byte revision)
+    {
+        var files = EffectPackageFixture.Files(revision);
+        files.Add("fonts/probe.otf", PackageFontFixture.SingleFaceOpenType());
+        var manifest = EffectPackageFixture.Manifest(files);
+        manifest["files"]!.AsArray().Single(f => f!["path"]!.GetValue<string>() == "fonts/probe.otf")!["role"] = "font";
+        return EffectPackageContents.Create(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files), EffectPackageFixture.Profile);
+    }
+
     [Theory]
     [InlineData(null, 12_000_000)]
     [InlineData(10_000_000L, 10_000_000)]

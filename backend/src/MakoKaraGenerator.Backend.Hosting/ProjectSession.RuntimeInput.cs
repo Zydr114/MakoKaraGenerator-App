@@ -16,8 +16,9 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
     private IDisposable? _reference;
     private readonly object _disposeGate = new();
     internal BackendPreparedProjectRuntimeInput(ProjectSnapshot snapshot, byte[] bytes, ProjectRuntimeBackgroundGrant? grant, string? directory,
-        IDisposable? retainedAssetReference = null, BackendAudioSpectrumCache.Lease? spectrum = null)
-    { Snapshot = snapshot; SourceBytes = bytes; Grant = grant; _state = new(directory, retainedAssetReference, spectrum); _reference = _state.Acquire(); }
+        IDisposable? retainedAssetReference = null, BackendAudioSpectrumCache.Lease? spectrum = null,
+        PreviewPackageDirectoryCache.Lease? packages = null)
+    { Snapshot = snapshot; SourceBytes = bytes; Grant = grant; _state = new(directory, retainedAssetReference, spectrum, packages); _reference = _state.Acquire(); }
     /// <summary>Host固定工程源对象。</summary>
     public ProjectSnapshot Snapshot { get; }
     /// <summary>完整私有Worker输入。</summary>
@@ -66,15 +67,17 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
         }
     }
 
-    private sealed class SharedState(string? directory, IDisposable? retainedAssetReference, BackendAudioSpectrumCache.Lease? spectrum)
+    internal sealed class SharedState(string? directory, IDisposable? retainedAssetReference, BackendAudioSpectrumCache.Lease? spectrum,
+        PreviewPackageDirectoryCache.Lease? packages = null)
     {
         private readonly object _gate = new();
         private IDisposable? _retainedAssetReference = retainedAssetReference;
         private int _references;
         private bool _releaseStarted;
-        internal IDisposable Acquire()
+        internal IDisposable Acquire() => TryAcquire() ?? throw new ObjectDisposedException(nameof(SharedState));
+        internal IDisposable? TryAcquire()
         {
-            lock (_gate) { ObjectDisposedException.ThrowIf(_releaseStarted, this); _references++; return new Reference(this); }
+            lock (_gate) { if (_releaseStarted) return null; _references++; return new Reference(this); }
         }
         private void Release()
         {
@@ -85,6 +88,7 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
                 // 文件系统清理失败仍由最后引用持有目录，禁止对部分清理的输入重新借用。
                 _releaseStarted = true;
                 if (directory is not null) DeletePreparedDirectory(directory);
+                packages?.Dispose();
                 assetToRelease = Interlocked.Exchange(ref _retainedAssetReference, null);
                 _references = 0;
             }
@@ -134,6 +138,7 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
     /// <summary>作者草稿输入要求 Worker 会话执行图／材质逐像素检查；见 <see cref="BackendPreparedProjectRuntimeInput.GraphPixelChecks"/>。</summary>
     internal bool GraphPixelChecks { get; set; }
     internal BackendPreparedProjectRuntimeInput? PreviewBasis { get; set; }
+    internal PreviewPackageDirectoryCache? PreviewPackages { get; set; }
 
     /// <summary>测试专用准备闸门：模拟异步媒体准备耗时与取消。</summary>
     internal Func<CancellationToken, Task>? PrepareBarrierForTests { get; set; }
@@ -202,6 +207,7 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
         string? temporary = null;
         IDisposable? transferredAssetReference = null;
         BackendAudioSpectrumCache.Lease? spectrum = null;
+        PreviewPackageDirectoryCache.Lease? packageLease = null;
         try
         {
             token.ThrowIfCancellationRequested();
@@ -240,8 +246,11 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
                 return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(new(_snapshot, bytes, null, null)
                     { PreviewBaseHash = WorkerProtocol.ComputeSha256(prior.SourceBytes.Span) });
             }
-            ProjectRuntimePackageGrant[] packageGrants = [];
-            if (externalPackages)
+            var packageCache = externalPackages && !GraphPixelChecks ? PreviewPackages : null;
+            if (packageCache is not null)
+                packageLease = await packageCache.TryAcquireAsync(_snapshot.Effects.Packages, token).ConfigureAwait(false);
+            ProjectRuntimePackageGrant[] packageGrants = packageLease?.Grants ?? [];
+            if (externalPackages && packageLease is null)
             {
                 temporary = Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -264,13 +273,20 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
                     packages.Add(new(package.PackageId, package.Revision, directory));
                 }
                 packageGrants = [.. packages];
+                if (packageCache is not null)
+                {
+                    packageLease = packageCache.Publish(_snapshot.Effects.Packages, packageGrants, temporary);
+                    temporary = null;
+                }
             }
+            token.ThrowIfCancellationRequested();
             if (_snapshot.Background == BackgroundSource.Color)
             {
                 var (solid, _) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, null, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
                 var result = new BackendPreparedProjectRuntimeInput(_snapshot,
-                    ProjectRuntimeInputCodec.Encode(solid, null, packageGrants, spectrum: spectrumGrant), null, temporary, spectrum: spectrum)
+                    ProjectRuntimeInputCodec.Encode(solid, null, packageGrants, spectrum: spectrumGrant), null, temporary, spectrum: spectrum, packages: packageLease)
                     { GraphPixelChecks = GraphPixelChecks };
+                packageLease = null;
                 spectrum = null;
                 temporary = null; return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(result);
             }
@@ -312,8 +328,9 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             var (attached, artifact) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, grantPath, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
             var prepared = new BackendPreparedProjectRuntimeInput(_snapshot,
                 ProjectRuntimeInputCodec.Encode(attached, grant, packageGrants, artifact, spectrumGrant),
-                grant, temporary, transferredAssetReference, spectrum)
+                grant, temporary, transferredAssetReference, spectrum, packageLease)
                 { GraphPixelChecks = GraphPixelChecks };
+            packageLease = null;
             spectrum = null;
             temporary = null;
             transferredAssetReference = null;
@@ -336,8 +353,12 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             }
             finally
             {
-                try { spectrum?.Dispose(); }
-                finally { transferredAssetReference?.Dispose(); }
+                try { packageLease?.Dispose(); }
+                finally
+                {
+                    try { spectrum?.Dispose(); }
+                    finally { transferredAssetReference?.Dispose(); }
+                }
             }
         }
     }

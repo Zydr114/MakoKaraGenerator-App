@@ -228,24 +228,40 @@ export function graphemeLcsLength(a: readonly string[], b: readonly string[]): n
 
 /** 精确字符串数组 LCS，返回严格匹配的 (oldIdx, newIdx) 锚点对。 */
 function exactLineLcs(oldTexts: readonly string[], newTexts: readonly string[]): Array<[number, number]> {
-  const m = oldTexts.length;
-  const n = newTexts.length;
-  if (m === 0 || n === 0) return [];
+  // 相同的开头一定沿对角线前进。尾部只有在不会与变更区的重复句交叉匹配时才能提前取走。
+  const anchors: Array<[number, number]> = [];
+  let prefix = 0;
+  while (prefix < oldTexts.length && oldTexts[prefix] === newTexts[prefix]) {
+    anchors.push([prefix, prefix]);
+    prefix++;
+  }
+  const oldCount = oldTexts.length - prefix;
+  const newCount = newTexts.length - prefix;
+  if (!oldCount || !newCount) return anchors;
+  let suffix = 0;
+  while (suffix < Math.min(oldCount, newCount) &&
+      oldTexts[oldTexts.length - 1 - suffix] === newTexts[newTexts.length - 1 - suffix]) suffix++;
+  if (suffix) {
+    const tail = new Set(oldTexts.slice(-suffix));
+    const crosses = (text: string) => tail.has(text);
+    if (oldTexts.slice(prefix, -suffix).some(crosses) || newTexts.slice(prefix, -suffix).some(crosses)) suffix = 0;
+  }
+  const m = oldCount - suffix;
+  const n = newCount - suffix;
   const dp: Uint16Array[] = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
   for (let i = m - 1; i >= 0; i--) {
     const row = dp[i]!;
     const nextRow = dp[i + 1]!;
-    const oldText = oldTexts[i]!;
+    const oldText = oldTexts[prefix + i]!;
     for (let j = n - 1; j >= 0; j--) {
-      row[j] = oldText === newTexts[j]! ? nextRow[j + 1]! + 1 : Math.max(nextRow[j]!, row[j + 1]!);
+      row[j] = oldText === newTexts[prefix + j]! ? nextRow[j + 1]! + 1 : Math.max(nextRow[j]!, row[j + 1]!);
     }
   }
-  const anchors: Array<[number, number]> = [];
   let i = 0;
   let j = 0;
   while (i < m && j < n) {
-    if (oldTexts[i] === newTexts[j]) {
-      anchors.push([i, j]);
+    if (oldTexts[prefix + i] === newTexts[prefix + j]) {
+      anchors.push([prefix + i, prefix + j]);
       i++;
       j++;
     } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
@@ -254,6 +270,7 @@ function exactLineLcs(oldTexts: readonly string[], newTexts: readonly string[]):
       j++;
     }
   }
+  for (let k = suffix; k > 0; k--) anchors.push([oldTexts.length - k, newTexts.length - k]);
   return anchors;
 }
 

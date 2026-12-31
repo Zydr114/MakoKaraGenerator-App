@@ -35,3 +35,11 @@ describe('春日向内联注音的原文范围', () => {
     expect(parseInlineRubyLine(escapeInline(raw))).toEqual({ plainText: raw, spans: [] });
   });
 });
+
+it('新写的重复副歌与末尾同名时保持原有的行身份匹配顺序', () => {
+  const lines = ['起', '甲', '乙', '尾'].map((text, i) => ({ id: String(i), branchId: 'a', text, tokens: [], ruby: [] }));
+  const repeated = computeFullTextDiff(lines, '起\n乙\n乙\n尾');
+  expect(repeated.rows.map(row => row.sourceLineId)).toEqual(['0', '2', undefined, '3']);
+  const inserted = computeFullTextDiff(lines, '起\n新\n甲\n乙\n尾');
+  expect(inserted.rows.map(row => row.sourceLineId)).toEqual(['0', undefined, '1', '2', '3']);
+});

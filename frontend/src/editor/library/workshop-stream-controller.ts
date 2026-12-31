@@ -13,6 +13,7 @@ import type {
   PreviewStreamApi,
   PreviewStreamTransport,
 } from '../../protocol';
+import { FrameNotifications, sameDiagnostics } from '../preview/frame-notifications';
 import { enqueueDesktopPreviewOperation, waitForDesktopPreviewCanvas } from '../preview/gpu-preview-controller';
 import { renderBackendErrorText } from '../preview/render-device';
 import { knownRenderFailureText } from '../preview/render-failure-text';
@@ -107,6 +108,7 @@ export class WorkshopStreamController {
   private attached = false;
   private needsRecreate = false;
   private needsReconcile = false;
+  private readonly frameNotifications = new FrameNotifications();
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -142,18 +144,22 @@ export class WorkshopStreamController {
         return;
       }
       if (this.blocked) return;
-      if (event.diagnostics) {
-        this.state$.set({ ...this.state$.get(), diagnostics: event.diagnostics });
+      const view = this.state$.get();
+      if (event.type !== 'drawn') {
+        if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
+          this.state$.set({ ...view, diagnostics: event.diagnostics });
+        }
+        return;
       }
       if (
-        event.type === 'drawn' &&
         this.attached &&
         current &&
         event.streamId === current.streamId &&
         event.producerEpoch === current.producerEpoch &&
         event.inputGeneration === current.inputGeneration &&
         event.timelineResetId === this.wantPlayback?.timelineResetId &&
-        event.timeUs !== undefined
+        event.timeUs !== undefined &&
+        this.frameNotifications.shouldPublish(event, view, this.wantPlayback?.mode === 'playing')
       ) {
         const rev = this.wantTarget?.revision;
         this.state$.set({

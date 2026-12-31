@@ -169,10 +169,45 @@ function harness() {
     },
   };
 
-  return { client, bridge, log };
+  const draw = (timeUs: number) => {
+    const stream = [...streams.values()][0]!;
+    const { timelineResetId } = log.playbacks.at(-1)!;
+    listeners.forEach(listener => listener({ type: 'drawn', streamId: stream.streamId, producerEpoch: stream.producerEpoch,
+      inputGeneration: stream.inputGeneration, timelineResetId, timeUs }));
+  };
+  return { client, bridge, log, draw };
 }
 
 describe('样式库 60fps 桌面连续预览流', () => {
+  it('试样播放头独立运行，逐帧确认不逐帧通知整个编辑页，定位立即更新', async () => {
+    vi.useFakeTimers();
+    const { client, bridge, draw } = harness();
+    const workshop = new TemplateWorkshop(client, undefined, 0, () => performance.now(), {
+      bridge, api: () => 'vulkan', enabled: () => true,
+    });
+    try {
+      workshop.show({ kind: 'saved', libraryId: 'builtin', libraryRevision: 'r1', summary: summary('a', 'ta1') }, 'builtin|a');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      workshop.play();
+      await flushDesktopPreviewOperations();
+      const published = vi.fn();
+      workshop.state$.subscribe(published);
+      for (let i = 1; i <= 60; i++) {
+        vi.advanceTimersByTime(17);
+        draw(WORKSHOP_DEFAULT_TIME_US + i * 17_000);
+      }
+      expect(published).toHaveBeenCalledTimes(12);
+      workshop.seek(2_000_000);
+      await flushDesktopPreviewOperations();
+      expect(workshop.state.stream?.frameTimeUs).toBe(2_000_000);
+    } finally {
+      workshop.dispose();
+      await flushDesktopPreviewOperations();
+      vi.useRealTimers();
+    }
+  });
+
   it('默认走连续流零 PNG 拉取；切换模板/目标走原地热替换；切材质焦点零网络请求；60fps 试播与 5 秒循环/停尾', async () => {
     vi.useFakeTimers();
     try {

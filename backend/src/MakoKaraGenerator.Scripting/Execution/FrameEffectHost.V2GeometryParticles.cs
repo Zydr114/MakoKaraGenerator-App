@@ -141,7 +141,7 @@ internal sealed partial class FrameEffectHost
             {
                 query.Budget.Check();
                 if (source.Target is { } target ? cluster.Target != target : cluster.Target.RubyId is not null) continue;
-                if (cluster.OwnerTokens.Any(owner => !active.Subscription!.OutputScope.TokenIds.Contains(owner))) continue;
+                if (cluster.OwnerTokens.Any(owner => !active.Subscription!.OutputScope.TokenSet.Contains(owner))) continue;
                 if (source.Kind == EmitterSourceKind.SweepInk)
                 {
                     var sweep = SweepIndex.ClusterSample(cluster, family, Content, row.BirthUs);

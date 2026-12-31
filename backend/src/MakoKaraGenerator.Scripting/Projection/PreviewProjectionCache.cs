@@ -23,6 +23,7 @@ public sealed class PreviewProjectionCache
         internal ProjectSnapshot Session { get; set; } = snapshot;
         internal PreviewProjectionCache Cache => cache;
         internal SessionStyles? Styles { get; set; }
+        internal Dictionary<(EffectBinding, SourceSubscription), ResolvedSourceSubscription> Subscriptions { get; } = [];
         public void Dispose() => Active.Value = _previous;
     }
 
@@ -111,6 +112,19 @@ public sealed class PreviewProjectionCache
         if (cache?._timeline is { } timeline) return timeline;
         var created = TimelineProjection.Create(snapshot, ReplayReason.Initial, audio, token);
         if (cache != null) cache._timeline = created;
+        return created;
+    }
+
+    // 只共享同一轮绑定、同一时间线及同一读写范围的不可变身份集合。查询租约和取消令牌由各实例单独持有。
+    internal static ResolvedSourceSubscription Subscription(TimelineProjection timeline, EffectBinding binding, SourceSubscription subscription)
+    {
+        var current = Active.Value;
+        var cache = ReferenceEquals(current?.Cache._timeline, timeline) ? current?.Subscriptions : null;
+        var key = (binding, subscription);
+        if (cache is not null && cache.TryGetValue(key, out var resolved) && ReferenceEquals(resolved.Timeline, timeline))
+            return resolved;
+        var created = ResolvedSourceSubscription.Create(timeline, binding, subscription);
+        if (cache is { Count: < 16 }) cache[key] = created;
         return created;
     }
 

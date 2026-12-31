@@ -269,6 +269,7 @@ public sealed partial class FfmpegVideoFrameProvider : IVideoFrameProvider
         bool HasDisplayTransform, string? Codec, string? PixelFormat)
     {
         // 只为已验证的 VAAPI 8 位 4:2:0 输出设置显式下载格式。其余位深、转向或色度沿用原生协商。
-        internal bool CanDeferVaapiDownload => !HasDisplayTransform && Codec == "av1" && PixelFormat == "yuv420p";
+        internal bool CanDeferVaapiDownload(bool scaled) => !HasDisplayTransform && PixelFormat == "yuv420p"
+            && (Codec == "av1" || scaled && Codec == "vp9");
     }
 }

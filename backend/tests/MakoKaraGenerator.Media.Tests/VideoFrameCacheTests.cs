@@ -13,10 +13,25 @@ public sealed class VideoFrameCacheTests
     [InlineData("av1", null, false, false)]
     [InlineData(null, "yuv420p", false, false)]
     [InlineData("vp9", "yuv420p", false, false)]
-    public void 延迟硬件回传只接受已验证的原方向八位AV1(string? codec, string? format, bool rotated, bool expected)
+    public void 原尺寸延迟回传只接受已验证的原方向八位AV1(string? codec, string? format, bool rotated, bool expected)
     {
         var metadata = new FfmpegVideoFrameProvider.VideoMetadata(1920, 1080, 30, 10_000_000, rotated, codec, format);
-        Assert.Equal(expected, metadata.CanDeferVaapiDownload);
+        Assert.Equal(expected, metadata.CanDeferVaapiDownload(scaled: false));
+    }
+
+    [Theory]
+    [InlineData("vp9", "yuv420p", false, true)]
+    [InlineData("av1", "yuv420p", false, true)]
+    [InlineData("vp9", "yuv420p", true, false)]
+    [InlineData("vp9", "yuv420p10le", false, false)]
+    [InlineData("vp9", "yuva420p", false, false)]
+    [InlineData("vp9", null, false, false)]
+    [InlineData("vp8", "yuv420p", false, false)]
+    [InlineData(null, "yuv420p", false, false)]
+    public void 缩放时允许原方向八位VP9延迟回传(string? codec, string? format, bool rotated, bool expected)
+    {
+        var metadata = new FfmpegVideoFrameProvider.VideoMetadata(1920, 1080, 30, 10_000_000, rotated, codec, format);
+        Assert.Equal(expected, metadata.CanDeferVaapiDownload(scaled: true));
     }
 
     [Fact]

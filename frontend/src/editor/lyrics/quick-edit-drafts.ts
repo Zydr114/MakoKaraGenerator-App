@@ -43,7 +43,7 @@ export function draftConflict(draft: BranchDraft, lines: readonly EditorLine[] |
 
 type QuickEditPlan = { command: ProjectCommand } | { branchId: string; problem: string; line?: number };
 
-/** 在发送前检查所有草稿。多分支必须同批提交，避免只删除了源行却未写入目标分支。 */
+/** 在发送前检查所有草稿。多分支必须同批提交，避免部分草稿已写入而其余草稿失败。 */
 export function planQuickEdit(drafts: QuickDrafts, state: Sources, inlineRuby: boolean, singing: SingingRules): QuickEditPlan | undefined {
   const edits: ProjectEditCommand[] = [];
   for (const [branchId, draft] of drafts) {

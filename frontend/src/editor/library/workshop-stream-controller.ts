@@ -107,6 +107,7 @@ export class WorkshopStreamController {
   private blocked = false;
   private quarantined = false;
   private attached = false;
+  private canvasWait: AbortController | undefined;
   private needsRecreate = false;
   private needsReconcile = false;
   private readonly frameNotifications = new FrameNotifications();
@@ -184,6 +185,7 @@ export class WorkshopStreamController {
   set(target: WorkshopStreamTarget | undefined, playback: GpuPlaybackState | undefined): void {
     if (this.disposed) return;
     const targetChanged = target?.key !== this.wantTarget?.key || target?.api !== this.wantTarget?.api;
+    if (targetChanged || !target) this.canvasWait?.abort();
     this.wantTarget = target;
     this.wantPlayback = playback;
     if (targetChanged && this.blocked && !this.quarantined) {
@@ -206,6 +208,7 @@ export class WorkshopStreamController {
   setEnabled(value: boolean): void {
     if (this.disposed || this.enabled === value) return;
     this.enabled = value;
+    if (!value) this.canvasWait?.abort();
     this.sentPlayback = undefined;
     this.pump();
   }
@@ -220,6 +223,7 @@ export class WorkshopStreamController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.canvasWait?.abort();
     this.unsubscribe();
     this.pump();
   }
@@ -409,9 +413,11 @@ export class WorkshopStreamController {
             }
 
             if (!this.attached) {
+              const waiting = this.canvasWait = new AbortController();
               this.state$.set({ ...this.state$.get(), api: stream.api, transport: stream.transport });
-              await waitForDesktopPreviewCanvas(stream);
-              if (this.disposed || !this.enabled || this.blocked || this.wantTarget !== target) continue;
+              await waitForDesktopPreviewCanvas(stream, waiting.signal);
+              this.canvasWait = undefined;
+              if (waiting.signal.aborted || this.disposed || !this.enabled || this.blocked || this.wantTarget !== target) continue;
               await this.bridge.attachPreview(stream.streamId, stream.inputGeneration);
               this.attached = true;
             }

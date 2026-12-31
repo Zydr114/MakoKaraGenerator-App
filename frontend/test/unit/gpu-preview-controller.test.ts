@@ -88,6 +88,40 @@ it.each(['shm', 'dma-buf'] as const)('attaches immediately when the %s canvas is
   }finally{controller.dispose();await flushDesktopPreviewOperations();}
 });
 
+it.each(['hide','suspend','dispose'] as const)('等待画布期间 %s 不依赖隐藏窗口的下一帧', async action => {
+  const started = deferred();
+  let draw: FrameRequestCallback | undefined;
+  let mounted = false;
+  const canvas = { tagName:'CANVAS', isConnected:true, dataset:{ previewTransport:'dma-buf', previewApi:'vulkan' } };
+  vi.stubGlobal('document', { getElementById:() => mounted ? canvas : null });
+  vi.stubGlobal('requestAnimationFrame',(callback: FrameRequestCallback) => { draw=callback; started.resolve(); return 17; });
+  const cancel = vi.fn();
+  vi.stubGlobal('cancelAnimationFrame',cancel);
+  const f=fixture();
+  const controller=f.make();
+  try {
+    f.show(controller);
+    await started.promise;
+    const closing = action === 'suspend' ? suspendProjectPreviewForClose('p1') : undefined;
+    if (action === 'dispose') controller.dispose();
+    if (action === 'hide') controller.setEnabled(false);
+    expect(cancel).toHaveBeenCalledWith(17);
+    const resume = await closing;
+    await flushDesktopPreviewOperations();
+    expect(f.calls).toEqual(['create:p1','close:s1']);
+    if (resume) {
+      mounted = true;
+      resume();
+      await flushDesktopPreviewOperations();
+      expect(f.calls.slice(-3)).toEqual(['create:p1','attach:s2:1','playback']);
+    }
+  } finally {
+    controller.dispose();
+    draw?.(performance.now());
+    await flushDesktopPreviewOperations();
+  }
+});
+
 it('captures media updates during create before attaching and sending the first playback',async()=>{
   const f=fixture({onCreate:()=>{controller.refreshInput();controller.refreshInput();}});
   const controller=f.make();

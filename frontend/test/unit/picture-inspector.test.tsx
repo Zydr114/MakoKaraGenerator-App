@@ -161,7 +161,7 @@ it('返回副本恢复原目标，只在当前播放头试看，切换前奏终�
   expect(store.state.trial).toMatchObject({ status: 'ready', timeUs: 400 });
   const candidate = store.state.trial;
   expect(active().querySelector('[data-position]')).toBeTruthy();
-  expect(active().querySelector('.picture-style-notice')).toBeTruthy();
+  expect(active().querySelector('.picture-style-notice')?.textContent).toContain('试调颜色会结束模板试看');
   await click('效果参数');
   await click('材质参数');
   expect(store.state.trial).toBe(candidate);
@@ -192,6 +192,7 @@ it('从模板试看开始颜色试调后释放画布，取消颜色也不恢复�
   await click('填充详情');
   await click('试调已唱色');
   expect(store.state.trial).toBeUndefined();
+  expect(active().querySelector('.picture-style-notice')).toBeNull();
   await click('取消试调');
   expect(store.state.trial).toBeUndefined();
   expect(still).toHaveBeenCalledOnce();

@@ -971,7 +971,7 @@ function Inspector(props: {
         {applied}
         {diagnostics}
         {view.trial && <div className="picture-style-notice" role="status">
-          下方样式值来自当前工程。应用后才会更新为所试模板的值。
+          下方为当前工程样式。试调颜色会结束模板试看。
         </div>}
         <PictureStyleFields store={props.store} performers={state.performers} textBlock={!!node?.textBlock}
           onOpenMaterial={openMaterial} />

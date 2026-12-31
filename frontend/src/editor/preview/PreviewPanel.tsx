@@ -220,11 +220,9 @@ function StaticPreviewPanel(props: PanelProps) {
   return (
     <div className="preview-panel">
       <div className="preview-title">
-        <span className="pane-title-text">
-          {view.frameUrl && view.frameTimeUs !== undefined
-            ? `成片 · ${view.frameBackend ? `${RENDER_BACKEND_LABEL[view.frameBackend]} · ` : ''}修订 ${view.frameRevision} · ${formatTime(view.frameTimeUs)}`
-            : '成片'}
-        </span>
+        <FrameTitle details={view.frameUrl && view.frameTimeUs !== undefined
+          ? `${view.frameBackend ? `${RENDER_BACKEND_LABEL[view.frameBackend]} · ` : ''}修订 ${view.frameRevision} · ${formatTime(view.frameTimeUs)}`
+          : ''} />
         <span className="muted">
           {view.status === 'rendering' ? '渲染中' : stale && view.status === 'error' ? '这是旧修订的画面' : ''}
         </span>
@@ -363,7 +361,7 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
   if (replacement) return <ReplacementPanel {...props} replacement={replacement} image={source.image} size={frameSize} />;
   return <div className="preview-panel">
     <div className="preview-title">
-      <span className="pane-title-text">{shown?`成片 · ${badge} · 修订 ${shown.revision} · ${formatTime(shown.timeUs)}`:`成片 · ${badge}`}</span>
+      <FrameTitle details={shown ? `${badge} · 修订 ${shown.revision} · ${formatTime(shown.timeUs)}` : badge} />
       <span className="muted">{stale ? (view.status === 'error' ? '上次画面' : '更新中 · 仍显示上次画面') : view.status === 'rendering' ? '准备中' : ''}</span>
       {props.replay && props.audio && <LineReplay audio={props.audio} line={props.replay}
         ready={!!shown && shown.revision === state.summary.projectRevision && view.status !== 'error'} />}
@@ -395,6 +393,12 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
     </PreviewHint>
     {fallback&&<p className="hint notice-warning preview-fallback" role="status">{fallback}</p>}
   </div>;
+}
+
+function FrameTitle({ details }: { details: string }) {
+  return <span className="pane-title-text" title={details}>
+    成片{details && <span className="frame-details"> · {details}</span>}
+  </span>;
 }
 
 function ReplacementPanel({ replacement, image, size, ...props }: PanelProps & {

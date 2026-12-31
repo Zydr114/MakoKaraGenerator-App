@@ -28,3 +28,9 @@ dotnet test tests/MakoKaraGenerator.Backend.Worker.Tests -c Release --no-build -
 - `cpuPercent`、`gpuPercent` 来自进度采样，是剩余片段内各进度点的系统总 CPU、最忙 GPU 的均值，空值代表未获得样本。采样频率低，无法单独代表导出进程或视频编码单元占用。
 - `gpuPreviewRequests` 仅计零拷贝通道向渲染器请求预览回读的次数，`previewCount` 为交付到预览回调的次数。
 - `MAKO_REAL_PROJ_BACKEND` 默认为 `vulkan`。可用 `MAKO_EXPORT_ENCODER` 指定 `auto`、`software`、`nvenc`、`vaapi` 等编码器，`MAKO_EXPORT_PARALLELISM` 传递最大并发度，`MAKO_EXPORT_BENCH_PREVIEW=0` 关闭采样。未显式指定的行为与正常导出一致。
+
+## 重复预览读回和主线程格式转换
+
+基线 `22f0930a` 的 Vulkan DMA-BUF 导出在返回第一张预览前仍允许整个并行窗口申请采样。メイド片段从 4110 帧开始，120 帧、4 路、VAAPI，申请了 39 次 1920 × 1080 BGRA 回读，只交付 5 次。单张约 7.91 MiB，重复回读还迫使绘制线程等待 GPU。普通 FFmpeg 管道则在有序写帧循环中同步把 NV12 或直乘 BGRA 转成预乘 BGRA。
+
+修复使零拷贝通道一次仅预约一个帧号，先前帧返回不会清除后面帧的预约。采样帧返回后按原来的 350 ms 间隔再次预约。普通管道只复制原始像素，格式转换与宿主通知共用后台消费者，队列容量保持一张，覆盖后归还缓冲区。编码输入、成片画质、采样像素格式均保持原值。

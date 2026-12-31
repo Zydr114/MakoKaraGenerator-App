@@ -98,21 +98,22 @@ public static class LyricsImportEditUseCase
         Project source = snapshot.Project;
         if (sourceBranchId is null && prepared.Document.Branches.Length > 1)
             return Reject(source, LyricsImportEditErrorCode.SourceBranchRequired);
-        LyricBranch? selected = sourceBranchId is null ? prepared.Document.PrimaryBranch
-            : prepared.Document.Branches.FirstOrDefault(value => value.Id == sourceBranchId);
-        if (selected is null) return Reject(source, LyricsImportEditErrorCode.SourceBranchNotFound);
-        if (selected.Lines.IsEmpty) return Reject(source, LyricsImportEditErrorCode.EmptyImport);
-        if (branch?.Id == source.Lyrics.PrimaryBranchId && selected.Lines.Any(line => line.PrimaryLineId is not null))
-            return Reject(source, LyricsImportEditErrorCode.DomainValidationFailed, "主歌词来源不能导入带 PrimaryLineId 的关联行。");
-        var roster = source.Performers.Select(performer => performer.Id).ToHashSet(StringComparer.Ordinal);
-        string? MissingPerformer(ImmutableArray<string>? ids) => ids?.FirstOrDefault(id => !roster.Contains(id));
-        LyricsImportEditResult RejectMissingPerformer(string id) =>
-            Reject(source, LyricsImportEditErrorCode.MissingPerformer,
-                $"目标工程的演唱者名册缺少 ID「{(id.Length <= 128 ? id : id[..128] + "…")}」。");
-        if (MissingPerformer(selected.PerformerIds) is { } branchPerformer)
-            return RejectMissingPerformer(branchPerformer);
         try
         {
+            var bound = ImportedPerformers.Bind(source, prepared, preparationGuard);
+            LyricBranch? selected = sourceBranchId is null ? bound.Document.PrimaryBranch
+                : bound.Document.Branches.FirstOrDefault(value => value.Id == sourceBranchId);
+            if (selected is null) return Reject(source, LyricsImportEditErrorCode.SourceBranchNotFound);
+            if (selected.Lines.IsEmpty) return Reject(source, LyricsImportEditErrorCode.EmptyImport);
+            if (branch?.Id == source.Lyrics.PrimaryBranchId && selected.Lines.Any(line => line.PrimaryLineId is not null))
+                return Reject(source, LyricsImportEditErrorCode.DomainValidationFailed, "主歌词来源不能导入带 PrimaryLineId 的关联行。");
+            var roster = bound.Performers.Select(performer => performer.Id).ToHashSet(StringComparer.Ordinal);
+            string? MissingPerformer(ImmutableArray<string>? ids) => ids?.FirstOrDefault(id => !roster.Contains(id));
+            LyricsImportEditResult RejectMissingPerformer(string id) =>
+                Reject(source, LyricsImportEditErrorCode.MissingPerformer,
+                    $"目标工程的演唱者名册缺少 ID「{(id.Length <= 128 ? id : id[..128] + "…")}」。");
+            if (MissingPerformer(selected.PerformerIds) is { } branchPerformer)
+                return RejectMissingPerformer(branchPerformer);
             LyricsEditIdAllocator allocator = new(source.Lyrics, preparationGuard is null ? null : preparationGuard.Item);
             bool create = branch is null;
             if (create) preparationGuard?.Item(newBranchName);
@@ -170,7 +171,7 @@ public static class LyricsImportEditUseCase
             LyricsDocument lyrics = create
                 ? source.Lyrics with { Branches = source.Lyrics.Branches.Add(branch) }
                 : source.Lyrics.ReplaceBranch(branch);
-            return PrepareSubmission(source, source with { Lyrics = lyrics },
+            return PrepareSubmission(source, source with { Lyrics = lyrics, Performers = bound.Performers },
                 lines.Length, branch.Id, lines[0].Id);
         }
         catch (LyricsIdentifierExhaustedException exception)
@@ -241,11 +242,12 @@ public static class LyricsImportEditUseCase
     {
         if (CheckAllTarget(snapshot, baseline) is { } error) return Reject(snapshot.Project, error);
         Project source = snapshot.Project;
-        LyricBranch[] incoming = prepared.Document.Branches.Where(branch => !branch.Lines.IsEmpty).ToArray();
-        if (incoming.Length == 0 || incoming.All(branch => branch.Lines.IsEmpty))
+        if (prepared.Document.Branches.All(branch => branch.Lines.IsEmpty))
             return Reject(source, LyricsImportEditErrorCode.EmptyImport);
         try
         {
+            var bound = ImportedPerformers.Bind(source, prepared, preparationGuard);
+            LyricBranch[] incoming = bound.Document.Branches.Where(branch => !branch.Lines.IsEmpty).ToArray();
             LyricsEditIdAllocator allocator = new(source.Lyrics, preparationGuard is null ? null : preparationGuard.Item);
             preparationGuard?.Reserve(128L + 64L * incoming.Sum(branch => (long)branch.Lines.Length));
             Dictionary<string, string> mapping = new(StringComparer.Ordinal);
@@ -306,7 +308,7 @@ public static class LyricsImportEditUseCase
             LyricBranch selected = mapping.TryGetValue(prepared.Document.PrimaryBranchId, out string? primaryId)
                 ? branches.FirstOrDefault(branch => branch.Id == primaryId) ?? branches[0]
                 : branches[0];
-            return PrepareSubmission(source, source with { Lyrics = lyrics }, totalLines, selected.Id, selected.Lines[0].Id);
+            return PrepareSubmission(source, source with { Lyrics = lyrics, Performers = bound.Performers }, totalLines, selected.Id, selected.Lines[0].Id);
         }
         catch (LyricsIdentifierExhaustedException exception)
         {

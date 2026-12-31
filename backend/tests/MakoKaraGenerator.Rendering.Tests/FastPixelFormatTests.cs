@@ -100,6 +100,7 @@ public sealed class FastPixelFormatTests
         using var referenceA = pipeline.Render(first);
         using var referenceB = pipeline.Render(second);
         Assert.False(referenceA.Pixels.SequenceEqual(referenceB.Pixels));
+        long copies = VulkanNv12Readback.CompletedCopies;
         TaskCompletionSource submitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
         var pending = Task.Run(() => readback.Render(pipeline, first, device.SynchronizationRoot, () =>
@@ -120,6 +121,7 @@ public sealed class FastPixelFormatTests
         finally { release.Set(); }
         using var result = await pending;
         Assert.True(referenceA.Pixels.SequenceEqual(result.Pixels));
+        Assert.True(VulkanNv12Readback.CompletedCopies >= copies + 5);
 
         using CancellationTokenSource cancellation = new();
         Assert.ThrowsAny<OperationCanceledException>(() => readback.Render(pipeline,

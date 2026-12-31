@@ -55,13 +55,13 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
             renderBackend: backend, graphPixelChecks: false), ProjectSnapshot.FromProject(project), timeline, first);
         using var pipeline = new SkiaRenderPipeline();
         var probe = new FfmpegMediaProbe(TestMediaToolPaths.Ffprobe);
-        IMediaEncoder outputEncoder = new FfmpegMediaEncoder(TestMediaToolPaths.Ffmpeg);
-        if (Environment.GetEnvironmentVariable("MAKO_EXPORT_BENCH_RAW_HASH") == "1")
-            outputEncoder = new HashingEncoder(outputEncoder);
+        var outputEncoder = new MeasuringEncoder(new FfmpegMediaEncoder(TestMediaToolPaths.Ffmpeg),
+            Environment.GetEnvironmentVariable("MAKO_EXPORT_BENCH_RAW_HASH") == "1");
         var exporter = new VideoExporter(pipeline, probe, outputEncoder, factory);
         string outputPath = temp.FilePath("window.mp4");
         int previewCount = 0;
         var progress = new ProgressLog();
+        long beforeCopies = VulkanNv12Readback.CompletedCopies;
         var timer = Stopwatch.StartNew();
         var report = await exporter.ExportAsync(clip, new()
         {
@@ -75,10 +75,10 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         Assert.Equal(0, report.FailedFrames);
         Assert.Equal(0, report.DroppedFrames);
         if (preview) Assert.True(previewCount > 0);
-        if (outputEncoder is HashingEncoder hashing)
+        if (outputEncoder.Hashes is { } hashes)
         {
-            Assert.Equal(count, hashing.Hashes.Count);
-            output.WriteLine("EXPORT_RAW_HASH " + JsonSerializer.Serialize(hashing.Hashes));
+            Assert.Equal(count, hashes.Count);
+            output.WriteLine("EXPORT_RAW_HASH " + JsonSerializer.Serialize(hashes));
         }
         var file = await probe.ProbeFileAsync(outputPath, countFrames: true, forcedInputFormat: null);
         Assert.Equal(count, file?.Video?.DecodedFrameCount);
@@ -95,6 +95,10 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
             project.Name, backend, first, count, startUs = timeline.FrameTimeUs(first),
             width = file!.Video!.Width, height = file.Video.Height, fps = rate.Value,
             completed.RenderDeviceName, completed.RenderLanes, completed.ActualVideoEncoder, report.EncoderSettings,
+            factory.ZeroCopyOpened, asyncNv12Copies = VulkanNv12Readback.CompletedCopies - beforeCopies,
+            pipeFormat = outputEncoder.PipeFormat, pipeWriteMs = outputEncoder.PipeWriteTime?.TotalMilliseconds,
+            finishMs = (completed.Elapsed - frames[^1].Elapsed).TotalMilliseconds,
+            verifyAndRetireMs = (timer.Elapsed - completed.Elapsed).TotalMilliseconds,
             previewCount, gpuPreviewRequests = factory.PreviewRequests, elapsedMs = timer.Elapsed.TotalMilliseconds,
             firstProgressMs = frames[0].Elapsed.TotalMilliseconds, report.OutputByteSize,
             totalFps = count / timer.Elapsed.TotalSeconds,
@@ -108,24 +112,38 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         Environment.GetEnvironmentVariable(variable) is { Length: > 0 } text
             ? int.Parse(text, CultureInfo.InvariantCulture) : fallback;
 
-    // 仅用于逐帧一致性验证。此包装器只暴露普通像素管道，避免为 DMA-BUF 额外读回。
-    private sealed class HashingEncoder(IMediaEncoder inner) : IMediaEncoder
+    // 保留实际零拷贝协商。仅显式逐帧哈希时走管道，避免为 DMA-BUF 额外读回。
+    private sealed class MeasuringEncoder(FfmpegMediaEncoder inner, bool hash) : IMediaEncoder, IGpuZeroCopyEncoderBridge
     {
-        internal List<string> Hashes { get; } = [];
-        public bool SupportsFastPixelFormats => inner.SupportsFastPixelFormats;
-        public async Task<IVideoEncodingSession> StartAsync(VideoEncodingRequest request, CancellationToken cancellationToken = default)
-            => new HashingSession(await inner.StartAsync(request, cancellationToken), Hashes);
+        internal List<string>? Hashes { get; } = hash ? [] : null;
+        internal string? PipeFormat { get; private set; }
+        internal TimeSpan? PipeWriteTime { get; private set; }
+        public bool SupportsFastPixelFormats => ((IMediaEncoder)inner).SupportsFastPixelFormats;
+        public Task<GpuZeroCopyEncoderPlan?> TryPlanGpuZeroCopyAsync(VideoEncodingRequest request, CancellationToken cancellationToken = default)
+            => Hashes is null ? inner.TryPlanGpuZeroCopyAsync(request, cancellationToken) : Task.FromResult<GpuZeroCopyEncoderPlan?>(null);
+        public Task<VideoEncodingResult> FinalizeGpuZeroCopyAsync(GpuZeroCopyEncoderPlan plan,
+            GpuZeroCopyExportStats stats, string hardwareEncoderSettings, CancellationToken cancellationToken = default)
+            => inner.FinalizeGpuZeroCopyAsync(plan, stats, hardwareEncoderSettings, cancellationToken);
 
-        private sealed class HashingSession(IVideoEncodingSession session, List<string> hashes) : IVideoEncodingSession
+        public async Task<IVideoEncodingSession> StartAsync(VideoEncodingRequest request, CancellationToken cancellationToken = default)
+        {
+            PipeFormat = request.InputPixelFormat.ToString();
+            PipeWriteTime = TimeSpan.Zero;
+            return new MeasuringSession(await inner.StartAsync(request, cancellationToken), this);
+        }
+
+        private sealed class MeasuringSession(IVideoEncodingSession session, MeasuringEncoder owner) : IVideoEncodingSession
         {
             public int FramesWritten => session.FramesWritten;
             public string? ActualVideoEncoder => session.ActualVideoEncoder;
             public long CurrentOutputBytes => session.CurrentOutputBytes;
-            public Task WriteFrameAsync(RenderFrame frame, CancellationToken cancellationToken = default)
+            public async Task WriteFrameAsync(RenderFrame frame, CancellationToken cancellationToken = default)
             {
-                try { hashes.Add(Convert.ToHexStringLower(SHA256.HashData(frame.Pixels))); }
+                try { owner.Hashes?.Add(Convert.ToHexStringLower(SHA256.HashData(frame.Pixels))); }
                 catch { frame.Dispose(); throw; }
-                return session.WriteFrameAsync(frame, cancellationToken);
+                long started = Stopwatch.GetTimestamp();
+                await session.WriteFrameAsync(frame, cancellationToken).ConfigureAwait(false);
+                owner.PipeWriteTime += Stopwatch.GetElapsedTime(started);
             }
 
             public Task<VideoEncodingResult> CompleteAsync(CancellationToken cancellationToken = default)
@@ -145,6 +163,7 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         : IParallelRenderFrameSessionFactory
     {
         public int PreviewRequests { get; private set; }
+        public bool ZeroCopyOpened { get; private set; }
 
         public ValueTask<IRenderFrameSession> CreateAsync(ProjectSnapshot snapshot, CancellationToken cancellationToken = default)
             => CreateParallelAsync(snapshot, 1, cancellationToken);
@@ -177,6 +196,7 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
                 GpuZeroCopyExportConfig config, CancellationToken cancellationToken = default)
             {
                 var channel = await ((IGpuZeroCopyExportRenderSession)innerSession).TryOpenGpuZeroCopyExportAsync(config, cancellationToken);
+                if (channel is not null) owner.ZeroCopyOpened = true;
                 return channel is null ? null : new WindowChannel(channel, owner);
             }
             public ValueTask DisposeAsync() => innerSession.DisposeAsync();

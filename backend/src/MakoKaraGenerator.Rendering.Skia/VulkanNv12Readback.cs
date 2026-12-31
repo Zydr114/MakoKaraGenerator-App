@@ -11,6 +11,10 @@ namespace MakoKaraGenerator.Rendering.Skia;
 /// </summary>
 internal sealed class VulkanNv12Readback : IDisposable
 {
+    // 独立进程导出基准用前后差值区分双缓冲读回和能力不足时的同步回退。
+    private static long _completedCopies;
+    internal static long CompletedCopies => Interlocked.Read(ref _completedCopies);
+
     private const ImageUsageFlags Usage = ImageUsageFlags.ColorAttachment | ImageUsageFlags.TransferSource
         | ImageUsageFlags.TransferDestination | ImageUsageFlags.Sampled;
     private const Format PackedFormat = Format.R8G8B8A8UNorm;
@@ -202,6 +206,7 @@ internal sealed class VulkanNv12Readback : IDisposable
                 try
                 {
                     unsafe { new ReadOnlySpan<byte>((void*)slot.Mapped, _length).CopyTo(bytes); }
+                    Interlocked.Increment(ref _completedCopies);
                     return new RenderFrame(bytes, Target, PixelFormat.Nv12, request.TimeUs, pooledBuffer: true)
                     {
                         ImageEffectDiagnostics = result.ImageEffectDiagnostics, MaterialDiagnostics = result.MaterialDiagnostics,

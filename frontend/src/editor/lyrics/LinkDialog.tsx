@@ -70,7 +70,7 @@ export function LinkDialog(props: { session: EditorSession; branchId: string | n
     >
       {!follows && branch && (
         <p className="hint link-note">
-          时间策略为“{TIMING_MODE_TEXT[branch.timingMode]}”时，关联只用于对照。要跟随主歌词显示，在“管理来源”里改为“跟随主歌词”。
+          时间策略为“{TIMING_MODE_TEXT[branch.timingMode]}”时，关联只用于对照。要跟随主歌词显示，在“管理分支”里改为“跟随主歌词”。
         </p>
       )}
       <div className="link-toolbar" role="toolbar" aria-label="批量修改">

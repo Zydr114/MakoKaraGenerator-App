@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { draftRubyRange, planDraftRuby, type DraftRubyTarget } from '../../src/editor/lyrics/draft-ruby';
-import { parseInlineRubyLine } from '../../src/editor/lyrics/full-text-diff';
+import { draftRubyRange, missingReading, planDraftRuby, type DraftRubyTarget } from '../../src/editor/lyrics/draft-ruby';
+import { computeFullTextDiff, parseInlineRubyLine } from '../../src/editor/lyrics/full-text-diff';
 import type { FuriganaSpan } from '../../src/editor/phonetics/japanese-furigana';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 import type { FuriganaAnalyzerService } from '../../src/editor/phonetics/pipeline';
@@ -86,4 +86,12 @@ describe('全文快编草稿自动注音', () => {
     await expect(planDraftRuby(draft, 'line', [], true, analyzer([part('風', 'か', 'ぜ')]))).rejects.toThrow('不符');
     await expect(planDraftRuby(draft, 'line', dictionary, false)).resolves.toMatchObject({ text: '{空|そら}\n{君|' });
   });
+});
+
+it('未注音跳转只提示明确的日语汉字，忽略已有注音和中文覆盖', () => {
+  const draft = target('空へ\n{雨|あめ}の{日|ひ}');
+  const { rows } = computeFullTextDiff([], draft.text, { inlineRuby: true });
+  expect(missingReading(rows, 0, draft)).toBe(true);
+  expect(missingReading(rows, 1, draft)).toBe(false);
+  expect(missingReading(rows, 0, { ...draft, languages: { 'branch:vocal': 'zh' } })).toBe(false);
 });

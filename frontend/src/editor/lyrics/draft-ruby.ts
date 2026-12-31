@@ -7,7 +7,7 @@ import { formatRubySegments, hasExplicitRubySeparator, splitJapaneseMora, type S
 import { overridesForLineFromMap, type FuriganaAnalyzerService } from '../phonetics/pipeline';
 import { restoreMaskedAnalysis } from '../phonetics/planner';
 import type { UserDictionaryEntry } from '../phonetics/user-dictionary';
-import { computeFullTextDiff, escapeInline, inspectInlineRubyLine } from './full-text-diff';
+import { computeFullTextDiff, escapeInline, inspectInlineRubyLine, type DiffPreviewRow, type ParsedInlineRubyLine } from './full-text-diff';
 
 export type DraftRubyScope = 'line' | 'selection' | 'branch';
 
@@ -80,6 +80,32 @@ function annotateLine(raw: string, parsed: ReturnType<typeof inspectInlineRubyLi
 }
 
 /** 仅分析传入的草稿，既不构造工程编辑命令，也不读取工程选区。 */
+function analyzeReadings(line: ParsedInlineRubyLine, languages: DraftRubyTarget['languages'] = {},
+  branchId: string, lineId: string | undefined, language: DraftRubyTarget['language'],
+  neighborTexts: string[], userDictionary: readonly UserDictionaryEntry[]) {
+  const protectedRanges = line.spans.map(s => ({ start: s.start, end: s.start + s.length }));
+  const analysis = analyzeLineLanguage(line.plainText, {
+    overrides: overridesForLineFromMap(languages, branchId, lineId ?? ''),
+    branchLanguage: language ?? '', neighborTexts, userDictionary, protectedRanges,
+  });
+  const chars = line.plainText.split('');
+  for (const range of protectedRanges) chars.fill(' ', range.start, range.end);
+  const uncovered = chars.join('');
+  const uncoveredHan = analysis.segments.filter(s => /[\p{Script=Han}々〆]/u.test(uncovered.slice(s.start, s.end)));
+  return { analysis, uncoveredHan };
+}
+
+/** 只提示明确可按日语注音的未覆盖行。含中日共用字的歧义行留给预览确认。 */
+export function missingReading(rows: readonly DiffPreviewRow[], index: number,
+  target: Pick<DraftRubyTarget, 'languages' | 'branchId' | 'language'>) {
+  const row = rows[index]!;
+  if (!/[\p{Script=Han}々〆]/u.test(row.text)) return false;
+  const line = inspectInlineRubyLine(row.displayText);
+  if (line.invalid) return false;
+  return analyzeReadings(line, target.languages, target.branchId, row.sourceLineId, target.language,
+    neighborTextsForLine(rows, index), []).uncoveredHan.some(segment => segment.allowJapaneseRuby);
+}
+
 export async function planDraftRuby(
   target: DraftRubyTarget,
   scope: DraftRubyScope,
@@ -101,16 +127,8 @@ export async function planDraftRuby(
     if (index < first || index > last || !line.plainText.trim()) return [];
     if (line.invalid) throw new Error('第 ' + (index + 1) + ' 行有未完成的注音，请修正后再试。');
     protectedCount += line.spans.length;
-    const protectedRanges = line.spans.map(s => ({ start: s.start, end: s.start + s.length }));
-    const analysis = analyzeLineLanguage(line.plainText, {
-      overrides: overridesForLineFromMap(languages, branchId, aligned?.[index]?.sourceLineId ?? ''),
-      branchLanguage: language ?? '', neighborTexts: neighborTextsForLine(branch, index), userDictionary, protectedRanges,
-    });
-    // 保留完整上下文交给分词器，但已有读音的汉字不触发词典需求。
-    const chars = line.plainText.split('');
-    for (const range of protectedRanges) chars.fill(' ', range.start, range.end);
-    const uncovered = chars.join('');
-    const uncoveredHan = analysis.segments.filter(s => /[\p{Script=Han}々〆]/u.test(uncovered.slice(s.start, s.end)));
+    const { analysis, uncoveredHan } = analyzeReadings(line, languages, branchId, aligned?.[index]?.sourceLineId,
+      language, neighborTextsForLine(branch, index), userDictionary);
     if (uncoveredHan.some(s => s.language === 'ambiguous')) ambiguousLines++;
     const needsJapanese = uncoveredHan.some(s => s.allowJapaneseRuby && !s.isUserDictionary);
     if (!needsJapanese && !analysis.segments.some(s => s.isUserDictionary)) return [];

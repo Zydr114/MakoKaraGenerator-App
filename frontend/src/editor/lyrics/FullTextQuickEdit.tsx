@@ -16,6 +16,8 @@ import { toast } from '../ui/feedback';
 import { useObservable, useObservableSelector } from '../ui/hooks';
 import { isImeKey } from '../ui/is-editing';
 import { Splitter } from '../workspace/Splitter';
+import { animationText } from './BranchFields';
+import { ReadingGaps } from './ReadingGaps';
 import { DraftRubyDialog } from './DraftRubyDialog';
 import { computeFullTextDiff, serializeBranchText } from './full-text-diff';
 import { editInlineRuby, focusLyricLine, pastePlainText, type LyricEditorCache, type LyricIssue } from './LyricEditor';
@@ -85,7 +87,7 @@ export function FullTextQuickEdit(props: QuickProps) {
     const policy = effectivePolicy(programs?.get(b.id)?.animationPolicy, b.id === state.primaryBranchId || b.role === 'primary');
     return {
       ...b, label: branchScopeName({ branchId: b.id, branches }),
-      policy: policy === 'Karaoke' ? '逐字扫色' : policy === 'FollowPrimary' ? '跟随扫色' : '整行静态',
+      policy: animationText(policy),
     };
   }) ?? [{ id: branchId, label: '主歌词', timingMode: 'independent', policy: '逐字扫色' }],
   [branchId, branches, programs, state.primaryBranchId]);
@@ -387,6 +389,8 @@ export function FullTextQuickEdit(props: QuickProps) {
         <span>行 {cursor?.line ?? 1}，列 {cursor?.column ?? 1}</span>
         <span>{diff.stats.totalLines} 行</span>
         {dirty && <span>{drafts.size} 个分支待保存</span>}
+        {current && !plain && !errors.length && !readOnly && <ReadingGaps branchId={branchId} language={current.language}
+          languages={props.languages} rows={diff.rows} cursor={cursor?.line ?? 1} onJump={jump} />}
         {canUndo && <Button variant="text" size="sm" icon="undo" onPress={undoTransfer}>撤销跨栏操作</Button>}
         {!!unlinked && <Button variant="text" size="sm" isDisabled={busy || syncing || readOnly || !props.onLink}
           onPress={() => void afterSave(() => props.onLink?.(branchId))}>已保存歌词中 {unlinked} 行未关联</Button>}

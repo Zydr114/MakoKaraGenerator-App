@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ComponentProps, type CSSProperties } from 'react';
 import type { LyricBranchTimingMode } from '../../protocol';
-import { shortBranchName, TIMING_MODE_TEXT } from '../model/branches';
+import { timingText } from './BranchFields';
+import { shortBranchName } from '../model/branches';
 import { Button } from '../ui/Button';
 import { Tabs } from '../ui/Tabs';
 import { LyricEditor } from './LyricEditor';
@@ -41,7 +42,7 @@ export function QuickEditPane(props: {
     </div>
     <header className="qe-pane-head">
       <span className="qe-summary small" title={source.label}>
-        <b>{source.label}</b> · {TIMING_MODE_TEXT[source.timingMode]} · {source.policy}
+        <b>{source.label}</b> · {timingText[source.timingMode]} · {source.policy}
       </span>
       <span className="spacer" />
       {side && !editor.plain && <>

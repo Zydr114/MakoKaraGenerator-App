@@ -277,6 +277,12 @@ export function Workspace(props: {
   const [englishPrompt, setEnglishPrompt] = useState(false);
   const [dictDialogOpen, setDictDialogOpen] = useState(false);
   const [openPhoneticsRequest, setOpenPhoneticsRequest] = useState(0);
+  const prepareAfterMount = useRef(false);
+  useEffect(() => {
+    if (!prepareAfterMount.current || mode !== 'edit') return;
+    prepareAfterMount.current = false;
+    setOpenPhoneticsRequest(n => n + 1);
+  }, [mode]);
   const activePhoneticsSession = useRef<EditorSession | null>(session);
   useEffect(() => {
     activePhoneticsSession.current = session;
@@ -1313,8 +1319,8 @@ export function Workspace(props: {
               onTiming={startTiming}
               onDictionary={handleOpenDictManager}
               onPrepare={() => {
+                prepareAfterMount.current = true;
                 changeMode('edit');
-                requestAnimationFrame(() => setOpenPhoneticsRequest(n => n + 1));
               }}
               onAdd={setAdding}
               onLink={actions.openLink}

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { editDrafts, moveDraftLines, planQuickEdit } from '../../src/editor/lyrics/quick-edit-drafts';
+import { editDrafts, moveDraftLines, planQuickEdit, timingEntry } from '../../src/editor/lyrics/quick-edit-drafts';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 
 const line = (id: string, text: string) => ({ branchId: 'a', id, text, tokens: [], ruby: [] });
@@ -36,4 +36,23 @@ it('任一标签有语法错误、已被删除或行已替换时整批停止，�
   expect(planQuickEdit(good, changed, true, singingDefaults)).toMatchObject({ branchId: 'a', problem: '歌词已在快编外修改' });
   const retimed = { linesByBranch: { a: state.linesByBranch.a.map(l => ({ ...l, startUs: 1 })), b: [] } };
   expect(planQuickEdit(good, retimed, true, singingDefaults)).toHaveProperty('command');
+});
+
+it('整行复制到对侧光标行后，保留手工分拍和原稿', () => {
+  const source = '{風|か・ぜ}\n光';
+  expect(moveDraftLines(source, '春\n秋', 1, 1, { copy: true, afterCursor: 1 }))
+    .toMatchObject({ source, target: '春\n{風|か・ぜ}\n秋', count: 1 });
+  expect(moveDraftLines(source, '春\n秋', 8, 9, { afterCursor: 2 }))
+    .toMatchObject({ source: '{風|か・ぜ}', target: '春\n秋\n光' });
+});
+
+it('打轴按刷新后的行序处理重复歌词，选区优先，否则跳到缺拍，静态只检查行时间', () => {
+  const first = { ...line('a', '風'), startUs: 0, endUs: 200 };
+  const second = { ...first, id: 'b', tokens: [{ id: 'x', lineId: 'b', text: '風' }] };
+  const lines = [first, second, line('c', '風')];
+  expect(timingEntry(lines, true)).toMatchObject({ lineId: 'b', tokenId: 'x' });
+  expect(timingEntry(lines, false)?.lineId).toBe('c');
+  expect(timingEntry(lines, true, 3)?.lineId).toBe('c');
+  expect(timingEntry([first], false)?.lineId).toBe('a');
+  expect(timingEntry([], true)).toBeUndefined();
 });

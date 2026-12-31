@@ -8,7 +8,13 @@ import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
 import { clearTiming } from '../lyrics/clear-timing';
 import { DictionaryManagerDialog } from '../lyrics/DictionaryManagerDialog';
-import { FullTextQuickEdit, type LyricsDraftGuard } from '../lyrics/FullTextQuickEdit';
+import { Button } from '../ui/Button';
+import { AddLyricsDialogs } from '../lyrics/AddLyricsDialogs';
+import { BranchDialog } from '../lyrics/BranchDialog';
+import { QuickPlayer } from '../lyrics/QuickPlayer';
+import { timingEntry } from '../lyrics/quick-edit-drafts';
+import { quickSession } from '../lyrics/quick-edit-session';
+import { FullTextQuickEdit, type LyricsDraftGuard, type QuickEditActions } from '../lyrics/FullTextQuickEdit';
 import { useLineSplit, type LineSplit } from '../lyrics/useLineSplit';
 import { useLineActions } from '../lyrics/line-actions';
 import { firstIncompleteTarget, RepairBar, type RepairTask } from '../export/RepairBar';
@@ -19,7 +25,7 @@ import { assignPerformers, PerformerStrip, type PerformerEntry } from '../lyrics
 import { buildPerformerMarkers, EMPTY_PERFORMER_MARKERS, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
 import { allowsBulkKey, editRangeAnchor, indexLyrics, isBulkSelection, restoredLineMarks, type EditTokenSelection } from '../lyrics/edit-selection';
 import { isSessionTimingBusy, LyricsStageCanvas } from '../lyrics/LyricsStageCanvas';
-import { LyricsToolbar } from '../lyrics/LyricsToolbar';
+import { LyricsModeControls, LyricsToolbar } from '../lyrics/LyricsToolbar';
 import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
 import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlinePopover';
 import {
@@ -86,6 +92,7 @@ import type { Language } from '../phonetics/singing';
 
 const NO_ORCHESTRATION = { subscribe: () => () => undefined, get: () => undefined };
 const WORD_TIMING = { needsWordTimes: true };
+const lyricModes = new WeakMap<EditorSession, LyricsWorkMode>();
 const EMPTY_LYRIC_INDEX = indexLyrics([]);
 
 function sameLineSummary(a: EditorLine, b: EditorLine): boolean {
@@ -222,7 +229,20 @@ export function Workspace(props: {
   }, [props.lyricsGuard, requestSwitch, splitting]);
 
   const [adding, setAdding] = useState<AddLyricsMode>(null);
-  const [mode, setMode] = useState<LyricsWorkMode>('timing');
+  const [mode, setMode] = useState<LyricsWorkMode>(() => props.repair ? 'timing' : lyricModes.get(session) ?? 'quickEdit');
+  const [branchMode, setBranchMode] = useState<'create' | 'manage' | null>(null);
+  const quickActions = useRef<QuickEditActions | null>(null);
+  const [collapsed, setCollapsed] = useState(true);
+  const [expanded, setExpanded] = useState(() => quickSession(session).expanded);
+  const compact = mode === 'quickEdit' && !expanded;
+  const expandTimeline = () => {
+    quickSession(session).expanded = !expanded;
+    setExpanded(!expanded);
+  };
+  const openBranches = useCallback((dialog: 'create' | 'manage') => {
+    requestSwitch(() => setBranchMode(dialog));
+  }, [requestSwitch]);
+  useLayoutEffect(() => { lyricModes.set(session, mode); }, [session, mode]);
   // 单行勾选只属于当前列表。多选直接来自会话，跨页返回时左栏、舞台、时间轴和快捷入口共用同一集合。
   const [localMarks, setLocalMarks] = useState<ReadonlySet<string>>(new Set());
   const sharedMarks = useMemo(() => slice.lineRange && restoredLineMarks(state.lines, slice.lineRange.lineIds),
@@ -389,6 +409,18 @@ export function Workspace(props: {
     [clearOpenBeat, session],
   );
 
+  const startTiming = useCallback((id: string, selectedLine?: number) => {
+    const branch = session.state.branches?.find(item => item.id === id);
+    if (session.isDisposed || session.state.refreshFailed || !session.state.linesByBranch[id] ||
+        (branch && branch.timingMode !== 'independent')) return;
+    session.selectBranch(id);
+    const program = props.orchestration?.state.model?.programByBranch.get(id);
+    const wordTimes = effectivePolicy(program?.animationPolicy, !session.state.primaryBranchId || session.state.primaryBranchId === id) !== 'Static';
+    const entry = timingEntry(session.state.lines, wordTimes, selectedLine);
+    changeMode('timing');
+    if (entry) session.select(entry);
+    requestAnimationFrame(() => stageRootRef.current?.focus({ preventScroll: true }));
+  }, [changeMode, props.orchestration, session]);
   const { lyricsGuard } = props;
   const handleModeChange = useCallback((next: LyricsWorkMode) => {
     if (mode === next) return;
@@ -1178,6 +1210,7 @@ export function Workspace(props: {
       stage="center"
       left={{
         label: '歌词行',
+        ...(mode === 'quickEdit' && { collapsed, onCollapsedChange: setCollapsed }),
         content: (
           <LinePane
             timing={lineTiming}
@@ -1186,6 +1219,7 @@ export function Workspace(props: {
             estimateReview={slice.estimates && !props.repair && mode === 'timing' && !marked.size &&
               !lineTiming.openId && !lineTiming.recoveringId ? props.estimateReview : undefined}
             adding={adding} setAdding={setAdding}
+            onManageBranches={() => openBranches('manage')}
             marked={marked}
             setMarked={requestMarks}
             requestSwitch={requestSwitch}
@@ -1207,7 +1241,18 @@ export function Workspace(props: {
       }}
       center={
         <>
-          <LyricsToolbar
+          <AddLyricsDialogs session={session} adding={adding} setAdding={setAdding}
+            dirtyIds={quickActions.current?.dirtyIds} onLink={actions.openLink} />
+          {branchMode && <BranchDialog session={session} orchestration={props.orchestration} mode={branchMode}
+            splitOnCreate={mode === 'quickEdit'} dirtyIds={quickActions.current?.dirtyIds}
+            onClose={() => setBranchMode(null)}
+            onCreated={(id, splitView) => {
+              if (quickActions.current) quickActions.current.created(id, splitView);
+              else session.selectBranch(id);
+            }}
+            onLink={actions.openLink} />}
+          {mode !== 'quickEdit' && <LyricsToolbar
+            onBranches={openBranches}
             lineRange={slice.lineRange}
             performerScopes={performerScopes}
             performerEntry={performerEntry}
@@ -1243,7 +1288,7 @@ export function Workspace(props: {
             orchestration={props.orchestration}
             onOpenPage={props.onOpen}
             onOpenPicture={props.onOpenPicture}
-          />
+          />}
 
           {mode === 'edit' && session.supports('project-sessions.performers.read') &&
             <PerformerStrip session={session} state={docState} scopes={performerScopes} disabled={splitting} />}
@@ -1253,6 +1298,21 @@ export function Workspace(props: {
               singing={prefs.singing}
               guard={lyricsGuard}
               onSaveProject={props.onSave}
+              header={<LyricsModeControls mode={mode} session={session} state={paneDocState}
+                onModeChange={handleModeChange} onModePointerPress={handleModePointerPress} onBranches={openBranches} />}
+              actions={quickActions}
+              languages={languages}
+              orchestration={props.orchestration}
+              onTiming={startTiming}
+              onDictionary={handleOpenDictManager}
+              onPrepare={() => {
+                changeMode('edit');
+                requestAnimationFrame(() => setOpenPhoneticsRequest(n => n + 1));
+              }}
+              onAdd={setAdding}
+              onLink={actions.openLink}
+              expanded={expanded}
+              onTimeline={audio ? expandTimeline : undefined}
             />
           ) : (
             <LyricsStageCanvas
@@ -1349,11 +1409,16 @@ export function Workspace(props: {
           {dialogs}
         </>
       }
-      timeline={!!audio}
+      timeline={!!audio && !compact}
       dock={
         <>
           <NoAudioBar session={session} />
-          {audio && (
+          {audio && compact && <QuickPlayer audio={audio}>
+            {transportNode}
+            <span className="spacer" />
+            <Button size="sm" variant="ghost" icon="waves" onPress={expandTimeline}>展开时间轴</Button>
+          </QuickPlayer>}
+          {audio && !compact && (
             <Timeline
               key={state.summary.audioAssetId}
               marked={marked.size ? marked : undefined}

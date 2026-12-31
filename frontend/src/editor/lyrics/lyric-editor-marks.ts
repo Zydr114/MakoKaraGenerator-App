@@ -132,8 +132,14 @@ class TimestampWidget extends WidgetType {
 export const showTimestamps = StateEffect.define<readonly QuickTimingRow[]>();
 export const showPlayingLine = StateEffect.define<number | null>();
 
-export const timestampMarks = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
+interface TimestampMarks {
+  doc: Text;
+  original: DecorationSet;
+  visible: DecorationSet;
+}
+
+export const timestampMarks = StateField.define<TimestampMarks | null>({
+  create: () => null,
   update(previous, tr) {
     for (const effect of tr.effects) {
       if (!effect.is(showTimestamps)) continue;
@@ -147,17 +153,21 @@ export const timestampMarks = StateField.define<DecorationSet>({
           marks.push(Decoration.widget({ widget, side: -1 }).range(line.from + offset));
         }
       }
-      return Decoration.set(marks, true);
+      if (!marks.length) return null;
+      const original = Decoration.set(marks, true);
+      return { doc: tr.newDoc, original, visible: original };
     }
-    if (!tr.docChanged || !previous.size) return previous;
+    if (!tr.docChanged || !previous) return previous;
+    // 对齐前撤销到原文时，草稿没有变化，外部不会再推送时间标记。
+    if (tr.newDoc.eq(previous.doc)) return { ...previous, visible: previous.original };
     // 等待新一轮行对齐时，保留未改行的时间，避免旧词的标签留在输入法候选中。
-    let marks = previous.map(tr.changes);
+    let marks = previous.visible.map(tr.changes);
     tr.changes.iterChangedRanges((_a, _b, from, to) => {
       marks = marks.update({ filter: () => false, filterFrom: tr.newDoc.lineAt(from).from, filterTo: tr.newDoc.lineAt(to).to });
     });
-    return marks;
+    return { ...previous, visible: marks };
   },
-  provide: field => EditorView.decorations.from(field),
+  provide: field => EditorView.decorations.from(field, value => value?.visible ?? Decoration.none),
 });
 
 const playingLine = Decoration.line({ class: 'qe-playing-line' });

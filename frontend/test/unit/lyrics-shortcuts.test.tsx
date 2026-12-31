@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -549,6 +550,19 @@ it('展开春日向时间戳不改变草稿或撤销栈，编辑保存不包含�
   await apply();
   expect(command.mock.calls[0]![0].lines).toMatchObject([{ text: '空へ' }, { text: '風声' }]);
   expect(JSON.stringify(command.mock.calls[0]![0])).not.toContain('[00:');
+});
+
+it('行对齐延迟期间撤销输入也会立即恢复当前行时间戳', async () => {
+  const { editor } = await quickEditor(timedLyrics);
+  await toggleQuickOption('展开时间戳');
+  const view = editor();
+  await act(async () => {
+    view.dispatch({ changes: { from: 1, insert: 'へ' } });
+    expect(container.querySelectorAll('.qe-timestamp')).toHaveLength(3);
+    undo(view);
+  });
+  expect(view.state.doc.toString()).toBe('空\n風声');
+  expect(container.querySelectorAll('.qe-timestamp')).toHaveLength(5);
 });
 
 it('没有歌词时间时不显示展开选项，也不跳到不存在的行', async () => {

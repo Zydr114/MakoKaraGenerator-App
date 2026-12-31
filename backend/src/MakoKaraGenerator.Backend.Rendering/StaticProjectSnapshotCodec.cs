@@ -80,9 +80,9 @@ public static class StaticProjectSnapshotCodec
             using BoundedSnapshotStream stream = new(MaximumBytes);
             JsonSerializer.Serialize(stream, envelope, options);
             byte[] bytes = stream.ToArray();
-            using JsonDocument document = JsonDocument.Parse(bytes, new() { MaxDepth = 64 });
+            using JsonDocument document = ParseUniqueSource(bytes);
             int sourceValues = 0;
-            RejectDuplicateFields(document.RootElement, ref sourceValues);
+            CountSourceValues(document.RootElement, ref sourceValues);
             return bytes;
         }
         catch (SnapshotContractException) { throw; }
@@ -103,9 +103,9 @@ public static class StaticProjectSnapshotCodec
             throw new SnapshotContractException("SnapshotSizeExceeded", "快照输入为空或超过字节上限。");
         try
         {
-            using JsonDocument document = JsonDocument.Parse(bytes, new() { MaxDepth = 64 });
+            using JsonDocument document = ParseUniqueSource(bytes);
             int sourceValues = 0;
-            RejectDuplicateFields(document.RootElement, ref sourceValues);
+            CountSourceValues(document.RootElement, ref sourceValues);
             string? profile = document.RootElement.TryGetProperty("profile", out var profileValue) && profileValue.ValueKind == JsonValueKind.String
                 ? profileValue.GetString() : null;
             JsonSerializerOptions options = SelectOptions(profile ?? string.Empty, packages, presets || profile == PresetsProfile);
@@ -219,22 +219,28 @@ public static class StaticProjectSnapshotCodec
         return source;
     }
 
-    private static void RejectDuplicateFields(JsonElement value, ref int values)
+    private static JsonDocument ParseUniqueSource(ReadOnlyMemory<byte> bytes)
+    {
+        try
+        {
+            return JsonDocument.Parse(bytes, new() { MaxDepth = 64, AllowDuplicateProperties = false });
+        }
+        catch (JsonException)
+        {
+            // 不依赖异常消息或本地化字符串。语法错误沿用原异常，仅合法 JSON 的重复字段单独归因。
+            using var syntax = JsonDocument.Parse(bytes, new() { MaxDepth = 64 });
+            throw new SnapshotContractException("SnapshotDuplicateField", "快照不能含重复字段。");
+        }
+    }
+
+    private static void CountSourceValues(JsonElement value, ref int values)
     {
         if (++values > MaximumSourceValues)
             throw new SnapshotContractException("SnapshotSizeExceeded", "快照输入对象/集合数量超过上限。");
         if (value.ValueKind == JsonValueKind.Object)
-        {
-            HashSet<string> fields = new(StringComparer.Ordinal);
-            foreach (JsonProperty field in value.EnumerateObject())
-            {
-                if (!fields.Add(field.Name))
-                    throw new SnapshotContractException("SnapshotDuplicateField", "快照不能含重复字段。");
-                RejectDuplicateFields(field.Value, ref values);
-            }
-        }
+            foreach (JsonProperty field in value.EnumerateObject()) CountSourceValues(field.Value, ref values);
         else if (value.ValueKind == JsonValueKind.Array)
-            foreach (JsonElement item in value.EnumerateArray()) RejectDuplicateFields(item, ref values);
+            foreach (JsonElement item in value.EnumerateArray()) CountSourceValues(item, ref values);
     }
 
     private sealed record Envelope(string ContractVersion, string Profile, string EngineIdentity, Source Snapshot);

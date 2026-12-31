@@ -102,3 +102,22 @@ it('Delete 只删除结构树或画布上明确选中的节点，关联容器不
     } finally { await page.close(); }
   }
 });
+
+it('检查器折叠控件接收空格和 Enter，离开后空格仍控制播放', async () => {
+  const page = await mount(lineTarget(LINES[0]!));
+  try {
+    const section = page.host.appendChild(document.createElement('div'));
+    section.className = 'picture-inspector';
+    section.innerHTML = '<details><summary>旋转与缩放</summary></details><button aria-expanded="false">模板</button>';
+    const local = vi.fn();
+    section.addEventListener('keydown', local);
+    for (const selector of ['summary', 'button']) {
+      page.press(' ', {}, selector);
+      page.press('Enter', {}, selector);
+    }
+    expect(local).toHaveBeenCalledTimes(4);
+    expect(page.toggle).not.toHaveBeenCalled();
+    page.press(' ');
+    expect(page.toggle).toHaveBeenCalledOnce();
+  } finally { await page.close(); }
+});

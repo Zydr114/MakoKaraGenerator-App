@@ -106,6 +106,26 @@ public sealed partial class V2TypographyPackageTests
     }
 
     [Fact]
+    public async Task 字幕只执行混合导出的逐帧输出且不调用空歌词排版()
+    {
+        var package = Package("demo.mixed", """
+            foreach (var c in frame.Clusters)
+                output.SetFontFamily(c.Target, "MONO");
+            """.Replace("MONO", Mono, StringComparison.Ordinal),
+            layout: "throw new System.InvalidOperationException();");
+        var project = TextPresentationTests.CaptionProject(Snapshot().Lyrics);
+        var attached = TextPresentationTests.Attach(project, package, "scale");
+        var instance = Assert.Single(attached.Effects.Instances) with { Subscription = new("project") };
+        var snapshot = ProjectSnapshot.FromProject(attached with { Effects = new([package], [instance]) });
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await BaseMaterialPackageFixture.Prepare(source, snapshot, 500_000);
+        Assert.NotEmpty(frame.ClusterFonts);
+        Assert.All(frame.ClusterFonts, pair => Assert.StartsWith("caption/title/", pair.Key.TokenId.Value));
+    }
+
+    [Fact]
     public async Task 片头字幕未产生连字时仍保留效果包声明的歌词字体和字号()
     {
         var snapshot = Snapshot(Package("demo.caption", "", $$"""

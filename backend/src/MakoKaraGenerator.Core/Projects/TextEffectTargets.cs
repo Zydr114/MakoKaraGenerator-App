@@ -25,7 +25,14 @@ public static class TextEffectTargets
         => export.Outputs.Any(output => output.Target == "group" || output.Kind == "Overlay");
 
     private static bool WritesText(EffectExportDefinition export)
-        => export.Outputs.Any(output => output.Target is "line" or "tokenFamily" or "baseToken" or "cluster");
+        => export.Outputs.Any(output => output.Target is "line" or "tokenFamily" or "cluster"
+            || output.Target == "baseToken" && (!output.DeclaresTokenTypography || CanStyleBaseToken(export)));
+
+    // 静态排版只接受真实歌词。底字的逐帧写入按控制器获准的能力校验，可与排版共用同一个输出声明。
+    private static bool CanStyleBaseToken(EffectExportDefinition export)
+        => export is EffectControllerDefinition controller && controller.Capabilities.Any(static capability => capability is
+            "token.opacity" or "style.fill" or "style.stroke" or "style.shadow" or "style.glow" or "style.glow.transient"
+            or "style.shadow.transient" or "material.uniform" or "material.layer.transient");
 
     private static ImmutableArray<string> Bindings(EffectExportDefinition export) => export switch
     {

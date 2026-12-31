@@ -20,23 +20,24 @@ internal sealed partial class FrameEffectHost
         {
             var definition = definitions[i];
             if (definition.PackageDeclaration is not EffectControllerDefinition controller ||
-                !controller.Outputs.Any(static output => output.Kind == "StyleModulation" && output.Target == "baseToken"
-                    && output.Requires.Contains(CapabilityNames.TokenTypography, StringComparer.Ordinal))) continue;
+                !controller.Outputs.Any(static output => output.DeclaresTokenTypography)) continue;
             token.ThrowIfCancellationRequested();
             try
             {
                 if (!definition.GrantedCapabilities.Contains(CapabilityNames.TokenTypography, StringComparer.Ordinal))
                     throw new EffectOutputException("UndeclaredCapability", "排版声明需要 token.typography。");
-                definition.Parameters.ValidateResources(definition.Resources);
-                var artifact = definition.Artifact!;
-                using var module = ScriptModule.AcquireShared(artifact.ArtifactHash, artifact.PeImage.AsMemory(), artifact.PdbImage.AsMemory());
-                var author = module.CreateInstance<ITokenTypographyEffect>(definition.EntryType!);
                 lyrics ??= snapshot.Lyrics.AllLines.SelectMany(static line => line.Tokens)
                     .Select(static item => item.Id).ToHashSet(StringComparer.Ordinal);
                 // 只按输出绑定授权，订阅整个工程不会扩大写入范围。排除前奏合成目标和字幕。
                 var allowed = subscriptions[i].OutputScope.TokenIds;
                 TypographyContext source = new([.. allowed.Where(id => lyrics.Contains(id.Value)).Select(content.GetToken)],
                     definition.Parameters, definition.Seed) { Fonts = definition.Resources };
+                // 字幕混合导出仍会进入常规 Declare / Evaluate，但没有歌词目标时不调用排版入口。
+                if (source.Tokens.IsEmpty) continue;
+                definition.Parameters.ValidateResources(definition.Resources);
+                var artifact = definition.Artifact!;
+                using var module = ScriptModule.AcquireShared(artifact.ArtifactHash, artifact.PeImage.AsMemory(), artifact.PdbImage.AsMemory());
+                var author = module.CreateInstance<ITokenTypographyEffect>(definition.EntryType!);
                 var output = new TypographyOutput(source);
                 try
                 {

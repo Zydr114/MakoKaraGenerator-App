@@ -18,7 +18,7 @@ it('540p24 档按画布等比缩小，保持偶数与最小边，不放大小工
 const deferred=()=>{let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done;});return {promise,resolve};};
 beforeEach(()=>vi.stubGlobal('window',{}));
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
-function fixture(options:{hot?:boolean;createGate?:Promise<void>;replaceGate?:Promise<void>;resizeGate?:Promise<void>;onCreate?:()=>void;onReplace?:()=>void;createError?:()=>Error|undefined;replaceError?:()=>Error|undefined;replaceFails?:()=>boolean;resizeUnknown?:boolean;resizeError?:BackendError;acceptanceEnabled?:boolean;transportFor?:(api:PreviewStreamApi)=>PreviewStreamTransport}={}){
+function fixture(options:{hot?:boolean;onPlayback?:(seq:number)=>Promise<void>|void;createGate?:Promise<void>;replaceGate?:Promise<void>;resizeGate?:Promise<void>;onCreate?:()=>void;onReplace?:()=>void;createError?:()=>Error|undefined;replaceError?:()=>Error|undefined;replaceFails?:()=>boolean;resizeUnknown?:boolean;resizeError?:BackendError;acceptanceEnabled?:boolean;transportFor?:(api:PreviewStreamApi)=>PreviewStreamTransport}={}){
   const calls:string[]=[];let nextId=0;let attached=false;
   const creates:GpuPreviewCreateInput[]=[];
   const resizes:{expectedStreamRevision:string;size:GpuPreviewStreamState['size']}[]=[];
@@ -59,7 +59,7 @@ function fixture(options:{hot?:boolean;createGate?:Promise<void>;replaceGate?:Pr
     acceptanceEnabled:async()=>options.acceptanceEnabled??false,consumerId:async()=>'a'.repeat(32),
     attachPreview:async(id:string,generation:string)=>{calls.push(`attach:${id}:${generation}`);attached=true;},
     detachPreview:async()=>{calls.push('detach');attached=false;},
-    setPlaybackState:async(state:GpuPlaybackState)=>{if(!attached)throw new Error('not attached');const now=performance.now();if(!Number.isFinite(state.samplePerformanceMs)||state.samplePerformanceMs<0||state.samplePerformanceMs>now+5||now-state.samplePerformanceMs>30000)throw new Error('Invalid audio clock sample');calls.push('playback');samples.push(state.samplePerformanceMs);playbackStates.push(state);return {controlSeq:1};},
+    setPlaybackState:async(state:GpuPlaybackState)=>{if(!attached)throw new Error('not attached');const now=performance.now();if(!Number.isFinite(state.samplePerformanceMs)||state.samplePerformanceMs<0||state.samplePerformanceMs>now+5||now-state.samplePerformanceMs>30000)throw new Error('Invalid audio clock sample');calls.push('playback');samples.push(state.samplePerformanceMs);const controlSeq=playbackStates.push(state);await options.onPlayback?.(controlSeq);return {controlSeq};},
     onPreviewState:(listener:(event:DesktopPreviewEvent)=>void)=>{listeners.add(listener);return()=>listeners.delete(listener);},
   } as unknown as DesktopPreviewBridge;
   const make=(id='p1',api:PreviewStreamApi='vulkan')=>new GpuPreviewController(client,id,{width:1280,height:720},bridge,undefined,api);
@@ -270,6 +270,98 @@ it('coalesces edits during a successful replacement without attaching the obsole
     gate.resolve();controller.dispose();await flushDesktopPreviewOperations();
   }
 });
+it.each(['shm', 'dma-buf'] as const)('换源 HTTP 在途时通过 %s 定位和播放，仅保留一个在途和最新待发送控制', async transport => {
+  const started=deferred(), response=deferred(), sending=deferred(), ack=deferred(), delivered=deferred();
+  const f=fixture({
+    hot:true, transportFor:()=>transport, onReplace:started.resolve, replaceGate:response.promise,
+    onPlayback:seq=>{
+      if(seq===2){sending.resolve();return ack.promise;}
+      if(seq===3)delivered.resolve();
+    },
+  });
+  const controller=f.make();
+  try{
+    f.show(controller);await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await started.promise;
+    const seek=(time:number,mode:GpuPlaybackState['mode']='paused')=>controller.show(revision('2'),{
+      ...f.playbackStates[0]!,mode,timelineResetId:'seek-'+time,mediaTimeUs:time,
+    });
+    seek(100);seek(200,'playing');
+    await sending.promise;
+    expect(f.playbackStates[1]).toMatchObject({mode:'playing',mediaTimeUs:200});
+    for(let i=201;i<=500;i++) seek(i);
+    expect(f.playbackStates).toHaveLength(2);
+    ack.resolve();await delivered.promise;
+    expect(f.playbackStates.map(state=>state.mediaTimeUs)).toEqual([0,200,500]);
+    expect(f.calls).not.toContain('detach');
+    // HTTP 尚未确认时，旧输入上的定位可以显示，但仍然标注旧修订。
+    const drawn={type:'drawn',streamId:'s1',producerEpoch:'1',timeUs:500,timelineResetId:'seek-500',controlSeq:3};
+    f.emit({...drawn,inputGeneration:'1'});
+    f.emit({...drawn,inputGeneration:'2'});
+    expect(controller.state$.get()).toMatchObject({frameTimeUs:500,frameRevision:'1'});
+    response.resolve();await flushDesktopPreviewOperations();
+    expect(controller.state$.get()).toMatchObject({frameTimeUs:500,frameRevision:'2'});
+    f.emit({...drawn,inputGeneration:'1',timeUs:501});
+    expect(controller.state$.get().frameTimeUs).toBe(500);
+    expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','replace:s1','playback','playback']);
+  }finally{
+    response.resolve();ack.resolve();controller.dispose();await flushDesktopPreviewOperations();
+  }
+});
+
+it.each(['reopen','hide','dispose'] as const)('在途控制结束前不跨越 %s 交接，换池后重发最新目标',async action=>{
+  const started=deferred(),response=deferred(),sending=deferred(),ack=deferred();
+  const f=fixture({
+    onReplace:started.resolve,replaceGate:response.promise,
+    onPlayback:seq=>{if(seq===2){sending.resolve();return ack.promise;}},
+  });
+  const controller=f.make();
+  try{
+    f.show(controller);await flushDesktopPreviewOperations();
+    f.show(controller,'2');await started.promise;
+    const seek=(time:number)=>controller.show(revision('2'),{...f.playbackStates[0]!,mediaTimeUs:time,timelineResetId:String(time)});
+    seek(123);await sending.promise;
+    if(action==='hide')controller.setEnabled(false);
+    if(action==='dispose')controller.dispose();
+    seek(456);
+    response.resolve();
+    await vi.waitFor(()=>expect(f.streams.get('s1')?.inputGeneration).toBe('2'));
+    expect(f.calls).not.toContain('detach');
+    ack.resolve();await flushDesktopPreviewOperations();
+    if(action==='reopen'){
+      expect(f.calls.slice(-3)).toEqual(['detach','attach:s1:2','playback']);
+      expect(f.playbackStates.map(state=>state.mediaTimeUs)).toEqual([0,123,456]);
+    }else{
+      expect(f.calls.slice(-2)).toEqual(['detach','close:s1']);
+      expect(f.playbackStates).toHaveLength(2);
+    }
+  }finally{
+    response.resolve();ack.resolve();controller.dispose();await flushDesktopPreviewOperations();
+  }
+});
+
+it('换源期间 IPC 失败先等 HTTP 确认，随后对有效的池重试最新播放目标',async()=>{
+  const started=deferred(),response=deferred(),failed=deferred();
+  const f=fixture({
+    hot:true,onReplace:started.resolve,replaceGate:response.promise,
+    onPlayback:seq=>{if(seq===2){failed.resolve();throw new Error('old pool stopped');}},
+  });
+  const controller=f.make();
+  try{
+    f.show(controller);await flushDesktopPreviewOperations();
+    f.show(controller,'2');await started.promise;
+    controller.show(revision('2'),{...f.playbackStates[0]!,mediaTimeUs:111});
+    await failed.promise;
+    controller.show(revision('2'),{...f.playbackStates[0]!,mediaTimeUs:222});
+    response.resolve();await flushDesktopPreviewOperations();
+    expect(f.playbackStates.map(state=>state.mediaTimeUs)).toEqual([0,111,222]);
+    expect(controller.state$.get().status).not.toBe('error');
+  }finally{
+    response.resolve();controller.dispose();await flushDesktopPreviewOperations();
+  }
+});
+
 it('coalesces rapid size changes and only attaches the latest generation',async()=>{
   const gate=deferred();const f=fixture({resizeGate:gate.promise});const controller=f.make();f.show(controller);
   try{
@@ -499,6 +591,38 @@ const expiredHotFrame: DesktopPreviewEvent = {
   type:'paused-frame-dropped', streamId:'s1', producerEpoch:'1', inputGeneration:'2',
   timelineResetId:'reset', controlSeq:1, timeUs:0,
 };
+it.each(['missing','drawn','seek','disabled','failed','dispose'] as const)('暂停换源缺帧时仅补发一次，目标改变或终止后取消 (%s)',async scenario=>{
+  vi.useFakeTimers();
+  const f=fixture({hot:true});
+  const controller=f.make();
+  try{
+    f.show(controller);await flushDesktopPreviewOperations();
+    const current={...expiredHotFrame,type:'drawn'};
+    f.emit({...current,inputGeneration:'1'});
+    f.show(controller,'2');await flushDesktopPreviewOperations();
+    vi.advanceTimersByTime(1999);await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(1);
+    if(scenario==='drawn')f.emit(current);
+    if(scenario==='seek')controller.show(revision('2'),{...f.playbackStates[0]!,mediaTimeUs:100,timelineResetId:'seek'});
+    if(scenario==='disabled')controller.setEnabled(false);
+    if(scenario==='failed')f.emit({...current,type:'failed',code:'failed'});
+    if(scenario==='dispose')controller.dispose();
+    await flushDesktopPreviewOperations();
+    vi.advanceTimersByTime(1);await flushDesktopPreviewOperations();
+    if(scenario==='missing'){
+      expect(controller.state$.get()).toMatchObject({status:'rendering',frameRevision:'1'});
+      expect(f.playbackStates).toHaveLength(2);
+      f.emit(expiredHotFrame);
+      vi.advanceTimersByTime(30000);await flushDesktopPreviewOperations();
+      f.emit({...current,controlSeq:2});
+      expect(controller.state$.get()).toMatchObject({status:'ready',frameRevision:'2'});
+    }
+    expect(f.playbackStates.map(state=>state.mediaTimeUs)).toEqual(scenario==='missing'?[0,0]:scenario==='seek'?[0,100]:[0]);
+  }finally{
+    controller.dispose();await flushDesktopPreviewOperations();vi.useRealTimers();
+  }
+});
+
 it.each(['before', 'after'] as const)('仅为等待换源超时的暂停帧补发一次控制 (%s HTTP)', async order => {
   const started = deferred(), gate = deferred();
   const f = fixture({ hot:true, onReplace:started.resolve, replaceGate:gate.promise });

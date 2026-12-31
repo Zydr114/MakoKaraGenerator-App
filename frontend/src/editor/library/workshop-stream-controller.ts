@@ -14,9 +14,10 @@ import type {
   PreviewStreamApi,
   PreviewStreamTransport,
 } from '../../protocol';
-import { FrameNotifications, InputReplacementEvents, sameDiagnostics } from '../preview/frame-notifications';
+import { FrameNotifications, sameDiagnostics } from '../preview/frame-notifications';
 import { enqueueDesktopPreviewOperation, waitForDesktopPreviewCanvas } from '../preview/gpu-preview-controller';
 import { renderBackendErrorText } from '../preview/render-device';
+import { freshPlayback, InputReplacement, PausedFrameRetry } from '../preview/input-replacement';
 import { knownRenderFailureText } from '../preview/render-failure-text';
 import { errorText } from '../session/editor-session';
 
@@ -62,18 +63,6 @@ function isQuotaExceededError(error: unknown): boolean {
   return error instanceof BackendError && (error.code === 'sessionQuotaExceeded' || error.status === 429);
 }
 
-function freshPlayback(playback: GpuPlaybackState): GpuPlaybackState {
-  const now = performance.now();
-  const ageMs = now - playback.samplePerformanceMs;
-  if (ageMs <= 1000) return playback;
-  if (playback.mode === 'paused') return { ...playback, samplePerformanceMs: now };
-  return {
-    ...playback,
-    mediaTimeUs: Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, playback.mediaTimeUs + Math.round(ageMs * 1000 * playback.rate))),
-    samplePerformanceMs: now,
-  };
-}
-
 function formatStreamError(error: unknown): { message: string; failureCode?: string } {
   const device = renderBackendErrorText(error);
   if (device) {
@@ -111,7 +100,9 @@ export class WorkshopStreamController {
   private needsRecreate = false;
   private needsReconcile = false;
   private readonly frameNotifications = new FrameNotifications();
-  private replacement: InputReplacementEvents | undefined;
+  private replacement: InputReplacement | undefined;
+  private sentControlSeq: number | undefined;
+  private readonly pausedRetry = new PausedFrameRetry(() => this.pump());
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -136,6 +127,7 @@ export class WorkshopStreamController {
       return;
     }
     if (event.type === 'failed') {
+      this.pausedRetry.clear();
       this.blocked = true;
       this.needsRecreate = true;
       this.needsReconcile = true;
@@ -151,6 +143,7 @@ export class WorkshopStreamController {
       return;
     }
     if (this.blocked) return;
+    this.pausedRetry.observe(event);
     const view = this.state$.get();
     if (event.type !== 'drawn') {
       if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
@@ -186,6 +179,7 @@ export class WorkshopStreamController {
     if (this.disposed) return;
     const targetChanged = target?.key !== this.wantTarget?.key || target?.api !== this.wantTarget?.api;
     if (targetChanged || !target) this.canvasWait?.abort();
+    if (targetChanged || playback !== this.wantPlayback) this.pausedRetry.clear();
     this.wantTarget = target;
     this.wantPlayback = playback;
     if (targetChanged && this.blocked && !this.quarantined) {
@@ -201,13 +195,16 @@ export class WorkshopStreamController {
   /** 仅更新播放状态（seek / play / pause / loop 回绕），直接下发 IPC 不重建流。 */
   setPlayback(playback: GpuPlaybackState): void {
     if (this.disposed) return;
+    this.pausedRetry.clear();
     this.wantPlayback = playback;
+    this.replacement?.forward();
     this.pump();
   }
 
   setEnabled(value: boolean): void {
     if (this.disposed || this.enabled === value) return;
     this.enabled = value;
+    this.pausedRetry.clear();
     if (!value) this.canvasWait?.abort();
     this.sentPlayback = undefined;
     this.pump();
@@ -216,6 +213,7 @@ export class WorkshopStreamController {
   retry(): void {
     if (this.disposed || this.quarantined) return;
     this.blocked = false;
+    this.pausedRetry.clear();
     this.sentPlayback = undefined;
     this.pump();
   }
@@ -223,6 +221,7 @@ export class WorkshopStreamController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.pausedRetry.clear();
     this.canvasWait?.abort();
     this.unsubscribe();
     this.pump();
@@ -236,6 +235,7 @@ export class WorkshopStreamController {
 
   private async detachIfAttached(): Promise<void> {
     if (!this.attached) return;
+    this.pausedRetry.clear();
     await this.bridge.detachPreview();
     this.attached = false;
   }
@@ -382,12 +382,14 @@ export class WorkshopStreamController {
             } else if (this.streamKey !== target.key) {
               // 同尺寸换模板/草稿走 In-Place 热更新：不提前 detach，若后端返回新池代次再回退重连。
               const prevStream = this.stream;
-              const pending = this.replacement = new InputReplacementEvents(prevStream);
+              const pending = this.replacement = new InputReplacement(prevStream, this.bridge, this.sentPlayback,
+                () => this.attached && this.sentPlayback && this.enabled && !this.disposed && !this.blocked
+                  && !this.needsReconcile && !this.quarantined && this.wantTarget === target ? this.wantPlayback : undefined);
               try {
-                this.stream = await this.client.gpuPreview.replaceInput(prevStream.streamId, {
+                this.stream = await pending.finish(this.client.gpuPreview.replaceInput(prevStream.streamId, {
                   expectedStreamRevision: prevStream.streamRevision,
                   ...body,
-                });
+                }));
               } finally {
                 this.replacement = undefined;
               }
@@ -401,6 +403,13 @@ export class WorkshopStreamController {
                 this.sentPlayback = undefined;
                 await this.detachIfAttached();
               } else if (!this.blocked && this.enabled && !this.disposed) {
+                const latest = this.wantPlayback;
+                this.sentPlayback = this.sentPlayback && latest && nextStream.inputGeneration !== prevStream.inputGeneration
+                  && pending.canReuse(latest) ? latest : undefined;
+                if (latest && this.wantTarget === target) {
+                  this.sentControlSeq = pending.controlSeq ?? this.sentControlSeq;
+                  this.pausedRetry.watch(nextStream, latest, this.sentPlayback ? this.sentControlSeq : undefined);
+                }
                 const early = pending.confirmed(nextStream);
                 if (early && this.wantTarget?.key === target.key && this.wantTarget.api === target.api) this.onPreviewState(early);
                 else if (early?.type === 'failed') this.needsReconcile = true;
@@ -424,11 +433,16 @@ export class WorkshopStreamController {
 
             const latestPlayback = this.wantPlayback;
             if (this.disposed || !this.enabled || this.blocked || this.wantTarget !== target || !latestPlayback) continue;
-            if (this.sentPlayback === latestPlayback) return;
-            await this.bridge.setPlaybackState(freshPlayback(latestPlayback));
+            if (this.sentPlayback === latestPlayback && !this.pausedRetry.due) return;
+            if (this.pausedRetry.due) {
+              this.pausedRetry.clear();
+              this.state$.set({ ...this.state$.get(), status: 'loading' });
+            }
+            this.sentControlSeq = (await this.bridge.setPlaybackState(freshPlayback(latestPlayback))).controlSeq;
             this.sentPlayback = latestPlayback;
           }
         } catch (error) {
+          this.pausedRetry.clear();
           if (error instanceof BackendError && error.failureCode && QUARANTINED_FAILURE_CODES.has(error.failureCode)) {
             this.blocked = true;
             this.quarantined = true;

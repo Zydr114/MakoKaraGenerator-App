@@ -1,6 +1,7 @@
 import { BackendError, ObservableValue, OutcomeUnknownError, type MakoClient } from '../../client';
 import type { DesktopPreviewBridge, DesktopPreviewEvent, GpuDiagnosticsSummary, GpuPlaybackState, GpuPreviewStreamState, PreviewSize, PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
-import { FrameNotifications, InputReplacementEvents, sameDiagnostics } from './frame-notifications';
+import { FrameNotifications, sameDiagnostics } from './frame-notifications';
+import { freshPlayback, InputReplacement, PausedFrameRetry } from './input-replacement';
 import { knownRenderFailureText } from './render-failure-text';
 
 export interface GpuPreviewViewState {
@@ -18,13 +19,6 @@ interface Want { revision: Revision; playback: GpuPlaybackState }
 
 function sameSize(actual: PreviewSize | undefined, desired: PreviewSize): boolean {
   return actual?.width === desired.width && actual.height === desired.height;
-}
-
-/** 同池换源会沿用最后一次控制并主动绘制暂停帧，采样时间变化不改变暂停位置。 */
-function samePausedTarget(sent: GpuPlaybackState | undefined, next: GpuPlaybackState): boolean {
-  return sent?.mode === 'paused' && next.mode === 'paused'
-    && sent.mediaTimeUs === next.mediaTimeUs && sent.timelineResetId === next.timelineResetId
-    && sent.targetFps === next.targetFps && sent.rate === next.rate;
 }
 
 class QuarantinedStreamError extends Error {
@@ -81,18 +75,6 @@ function formatStreamError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Refreshes stale playback clock samples after long-running stream setup to avoid the 30s preload expiration gate. */
-function freshPlayback(playback: GpuPlaybackState): GpuPlaybackState {
-  const now = performance.now();
-  const ageMs = now - playback.samplePerformanceMs;
-  if (ageMs <= 1000) return playback;
-  if (playback.mode === 'paused') return { ...playback, samplePerformanceMs: now };
-  return {
-    ...playback,
-    mediaTimeUs: Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, playback.mediaTimeUs + Math.round(ageMs * 1000 * playback.rate))),
-    samplePerformanceMs: now,
-  };
-}
 // React cleanup cannot await. Serialize ownership across old and new panels so
 // an in-flight create must close before another panel consumes the one-stream quota.
 let desktopOperations: Promise<void> = Promise.resolve();
@@ -135,8 +117,7 @@ export class GpuPreviewController {
   private want: Want | undefined;
   private sent: Want | undefined;
   private sentControlSeq: number | undefined;
-  /** 仅同池同暂停位置省略控制时，允许对应的超时丢帧触发一次补发。 */
-  private reusedPause: { stream: GpuPreviewStreamState; want: Want; retry: boolean } | undefined;
+  private readonly pausedRetry = new PausedFrameRetry(() => this.pump());
   private enabled = true;
   private disposed = false;
   private running = false;
@@ -149,7 +130,7 @@ export class GpuPreviewController {
   /** 背景媒体特征分析推进后，同一修订的固定输入需要重新捕获。 */
   private inputStale = false;
   private readonly frameNotifications = new FrameNotifications();
-  private replacement: InputReplacementEvents | undefined;
+  private replacement: InputReplacement | undefined;
   private readonly timings:{kind:string;streamId:string;inputGeneration:string;sourceRevision:string;rendererPerformanceMs:number}[]=[];
   private inputEffective(kind:string):void {
     if(!this.stream)return;
@@ -183,7 +164,7 @@ export class GpuPreviewController {
       return;
     }
     if (event.type === 'failed') {
-      this.reusedPause = undefined;
+      this.pausedRetry.clear();
       this.blocked = true;
       this.needsRecreate = true;
       this.needsReconcile = true;
@@ -191,17 +172,7 @@ export class GpuPreviewController {
       return;
     }
     if (this.blocked) return;
-    const pause = this.reusedPause;
-    if (pause && current && this.enabled && this.attached && pause.stream === current && event.streamId === current.streamId
-        && pause.want === this.want && pause.want === this.sent && event.timelineResetId === pause.want.playback.timelineResetId
-        && event.timeUs === pause.want.playback.mediaTimeUs) {
-      if (event.type === 'drawn') this.reusedPause = undefined;
-      if (event.type === 'paused-frame-dropped' && event.controlSeq !== undefined && event.controlSeq === this.sentControlSeq) {
-        pause.retry = true;
-        this.pump();
-        return;
-      }
-    }
+    this.pausedRetry.observe(event);
     const view = this.state$.get();
     if (event.type !== 'drawn') {
       if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
@@ -224,31 +195,32 @@ export class GpuPreviewController {
   show(revision: Revision, playback: GpuPlaybackState): void {
     if(this.disposed)return;
     const revisionChanged=this.want!==undefined&&this.want.revision!==revision;
-    this.reusedPause=undefined;
+    this.pausedRetry.clear();
     this.want={revision,playback};
+    this.replacement?.forward();
     if(this.blocked&&!this.quarantined&&revisionChanged){this.blocked=false;this.sent=undefined;}
     this.pump();
   }
-  setSize(size: PreviewSize): void {if(this.disposed||sameSize(this.size,size))return;this.size=size;this.reusedPause=undefined;this.pump();}
+  setSize(size: PreviewSize): void {if(this.disposed||sameSize(this.size,size))return;this.size=size;this.pausedRetry.clear();this.pump();}
   setEnabled(value: boolean): void {
     if (this.enabled === value) return;
     this.enabled = value;
     this.sent = undefined;
-    this.reusedPause = undefined;
+    this.pausedRetry.clear();
     if (!value) this.canvasWait?.abort();
     this.pump();
   }
-  retry(): void {if(this.disposed||this.quarantined)return;this.blocked=false;this.sent=undefined;this.pump();}
+  retry(): void {if(this.disposed||this.quarantined)return;this.pausedRetry.clear();this.blocked=false;this.sent=undefined;this.pump();}
   /** 背景媒体特征分析推进：按同一修订替换固定输入。 */
   refreshInput(): void {
     if (this.disposed || (!this.stream && !this.running)) return;
-    this.reusedPause = undefined;
+    this.pausedRetry.clear();
     this.inputStale = true;
     this.pump();
   }
   dispose(): void {
     this.disposed = true;
-    this.reusedPause = undefined;
+    this.pausedRetry.clear();
     this.canvasWait?.abort();
     activeControllers.delete(this);
     this.unsubscribe();
@@ -274,7 +246,7 @@ export class GpuPreviewController {
   }
   private async detachIfAttached(): Promise<void> {
     if(!this.attached)return;
-    this.reusedPause = undefined;
+    this.pausedRetry.clear();
     await this.bridge.detachPreview();
     this.attached=false;
   }
@@ -403,12 +375,14 @@ export class GpuPreviewController {
                 const prevStream=this.stream;
                 this.inputStale=false;
                 sourceRevision=want.revision;
-                const pending = this.replacement = new InputReplacementEvents(prevStream);
+                const pending = this.replacement = new InputReplacement(prevStream, this.bridge, this.sent?.playback,
+                  () => this.attached && this.sent && this.enabled && !this.disposed && !this.blocked
+                    && !this.needsReconcile && !this.quarantined && this.size === size ? this.want?.playback : undefined);
                 try {
-                  this.stream = await this.client.gpuPreview.replaceInput(prevStream.streamId, {
+                  this.stream = await pending.finish(this.client.gpuPreview.replaceInput(prevStream.streamId, {
                     expectedStreamRevision: prevStream.streamRevision,
                     source: { kind:'project', sourceId:this.projectSessionId, sourceRevision:want.revision },
-                  });
+                  }));
                 } finally {
                   this.replacement = undefined;
                 }
@@ -417,13 +391,15 @@ export class GpuPreviewController {
                 this.inputEffective('input-replacement-response');
                 const hotKept=this.attached&&nextStream.streamId===prevStream.streamId
                   &&nextStream.producerEpoch===prevStream.producerEpoch&&nextStream.poolGeneration===prevStream.poolGeneration;
-                this.sent=hotKept&&nextStream.inputGeneration!==prevStream.inputGeneration&&samePausedTarget(this.sent?.playback,want.playback)
-                  ? want : undefined;
+                const latest = this.want;
+                this.sent = hotKept && this.sent && nextStream.inputGeneration !== prevStream.inputGeneration
+                  && latest && pending.canReuse(latest.playback) ? latest : undefined;
+                if (this.sent && pending.controlSeq !== undefined) this.sentControlSeq = pending.controlSeq;
                 if(!hotKept){
                   await this.detachIfAttached();
                 } else if (!this.blocked && this.enabled && !this.disposed) {
-                  if (this.sent === want && this.want === want && !this.inputStale && this.size === size) {
-                    this.reusedPause = { stream:nextStream, want, retry:false };
+                  if (latest && latest.revision === nextStream.source.sourceRevision && !this.inputStale && this.size === size) {
+                    this.pausedRetry.watch(nextStream, latest.playback, this.sent ? this.sentControlSeq : undefined);
                   }
                   const early = pending.confirmed(nextStream);
                   if (early && nextStream.source.sourceRevision === this.want?.revision) this.onPreviewState(early);
@@ -444,12 +420,16 @@ export class GpuPreviewController {
             }
             // A newer UI state can supersede this snapshot during an HTTP operation.
             if(this.disposed||!this.enabled||this.blocked||this.size!==size||this.want!==want||this.inputStale)continue;
-            if (this.sent === want && !this.reusedPause?.retry) return;
-            this.reusedPause = undefined;
+            if (this.sent === want && !this.pausedRetry.due) return;
+            if (this.pausedRetry.due) {
+              this.pausedRetry.clear();
+              this.state$.set({ ...this.state$.get(), status:'rendering' });
+            }
             this.sentControlSeq = (await this.bridge.setPlaybackState(freshPlayback(want.playback))).controlSeq;
             this.sent=want;
           }
         }catch(error){
+          this.pausedRetry.clear();
           if(error instanceof QuarantinedStreamError||(error instanceof BackendError&&error.failureCode&&QUARANTINED_FAILURE_CODES.has(error.failureCode))){
             this.blocked=true;this.quarantined=true;this.needsRecreate=false;this.needsReconcile=false;
             this.applyErrorState(error instanceof QuarantinedStreamError?error.message:new QuarantinedStreamError(error.failureCode).message);

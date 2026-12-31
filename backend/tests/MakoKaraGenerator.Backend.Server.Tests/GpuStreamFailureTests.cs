@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
 using MakoKaraGenerator.Rendering;
@@ -10,6 +11,48 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 [Collection("ProcessEnvironment")]
 public sealed class GpuStreamFailureTests : PreviewTransportTestBase
 {
+    [Fact]
+    public async Task Replacement_trace_spans_membership_wait_and_reports_rejection_without_identifiers()
+    {
+        await using Fixture fixture = await Fixture.Create();
+        const string key = "MAKO_PREVIEW_DIAGNOSTICS", prefix = "PREVIEW_DIAGNOSTIC ", stream = "private-stream";
+        string? original = Environment.GetEnvironmentVariable(key);
+        TextWriter stderr = Console.Error;
+        using var log = new StringWriter();
+        var gate = (SemaphoreSlim)typeof(PreviewBackendService).GetField("_membership",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Service)!;
+        try
+        {
+            Environment.SetEnvironmentVariable(key, "1");
+            Console.SetError(log);
+            await gate.WaitAsync();
+            Task<BackendOperationResult<GpuPreviewStreamState>> request;
+            try
+            {
+                request = fixture.Service.ReplaceGpuStreamAsync(fixture.Client.ClientId, stream,
+                    new("1", fixture.Source, fixture.Metadata()));
+                Assert.False(request.IsCompleted);
+                Assert.Contains("\"begin\"", log.ToString());
+                Assert.DoesNotContain("\"queue\"", log.ToString());
+            }
+            finally { gate.Release(); }
+            var result = await request;
+            Assert.False(result.Accepted);
+            Assert.DoesNotContain(stream, log.ToString());
+            var events = log.ToString().Split('\n').Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(line => JsonSerializer.Deserialize<JsonElement>(line[prefix.Length..]))
+                .Where(e => e.GetProperty("operation").GetString() == "replace").ToArray();
+            Assert.Equal(["begin", "queue", "finished"], events.Select(e => e.GetProperty("stage").GetString()));
+            Assert.Single(events.Select(e => e.GetProperty("id").GetInt64()).Distinct());
+            Assert.Equal(result.Error!.Code.ToString(), events[^1].GetProperty("code").GetString());
+        }
+        finally
+        {
+            Console.SetError(stderr);
+            Environment.SetEnvironmentVariable(key, original);
+        }
+    }
+
     [Theory]
     [InlineData("CHANGE", "WorkerPackageProtocolInvalid", "通信协议校验失败")]
     [InlineData("CHANGE", "WorkerGpuStreamProtocolInvalid", "通信协议校验失败")]

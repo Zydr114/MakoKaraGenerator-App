@@ -1983,6 +1983,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       new Promise((resolve, reject) => {
         let settled = false;
         let checking = false;
+        let hinted = false;
         const pollMs = this.options.previewPollIntervalMs ?? 500;
         const cleanups: (() => void)[] = [];
         const finish = (fn: () => void) => {
@@ -1991,9 +1992,15 @@ export class MakoClient extends Emitter<MakoClientEvents> {
           cleanups.forEach((c) => c());
           fn();
         };
-        const check = async () => {
-          if (settled || checking) return;
+        const check = async (fromEvent = false) => {
+          if (settled) return;
+          if (checking) {
+            // 事件可能先于旧 GET 的响应抵达。合并为一次补读，慢请求期间的轮询不积压。
+            hinted ||= fromEvent;
+            return;
+          }
           checking = true;
+          hinted = false;
           try {
             const state = await this.preview.get(previewId, options.signal);
             const frame = state.session.latestFrame;
@@ -2013,13 +2020,14 @@ export class MakoClient extends Emitter<MakoClientEvents> {
             finish(() => reject(error));
           } finally {
             checking = false;
+            if (hinted && !settled) void check();
           }
         };
         cleanups.push(
           this.on('event', (event) => {
-            if (event.preview?.previewId === previewId) void check();
+            if (event.preview?.previewId === previewId) void check(true);
           }),
-          this.on('resync', () => void check()),
+          this.on('resync', () => void check(true)),
         );
         const timer = setInterval(() => void check(), pollMs);
         cleanups.push(() => clearInterval(timer));
@@ -2029,7 +2037,8 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         );
         cleanups.push(() => clearTimeout(timeout));
         if (options.signal) {
-          const onAbort = () => finish(() => reject(new DOMException('已中止', 'AbortError')));
+          const onAbort = () => finish(() => reject(abortError()));
+          if (options.signal.aborted) return onAbort();
           options.signal.addEventListener('abort', onAbort, { once: true });
           cleanups.push(() => options.signal?.removeEventListener('abort', onAbort));
         }

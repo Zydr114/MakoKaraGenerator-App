@@ -62,7 +62,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
     }
 
     internal PreviewCompilation? CapturePreviewCompilation() =>
-        Compiler is FixedScriptArtifactProvider compiler && !Snapshot.Effects.Packages.IsEmpty
+        Compiler is FixedScriptArtifactProvider compiler
             ? new(compiler, Snapshot.Effects) : null;
 
     internal sealed record PreviewBasis(ProjectSnapshot Snapshot, string Profile, ReadOnlyMemory<byte> Bytes,

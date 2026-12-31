@@ -9,7 +9,7 @@
 .qe-cm .cm-editor {
   height: 100%;
   color: var(--on-surface);
-  background: var(--field);
+  background: var(--panel);
 }
 
 .qe-cm .cm-editor.cm-focused { outline: none; }
@@ -38,7 +38,7 @@
 
 .qe-cm .cm-editor .cm-gutters {
   border-color: var(--line);
-  background: color-mix(in srgb, var(--surface-low) 65%, var(--field));
+  background: color-mix(in srgb, var(--surface-low) 65%, var(--panel));
   color: var(--ink-faint);
   font: var(--fs-sm) / var(--qe-leading) var(--font-mono);
 }
@@ -53,7 +53,7 @@
 .qe-cm .qe-invalid { color: var(--error); }
 .qe-cm .qe-ruby-base { color: var(--mk-code-type); font-weight: 600; }
 .qe-cm .qe-ruby-reading { color: var(--mk-code-keyword); }
-.qe-cm .qe-ruby-delimiter { color: color-mix(in srgb, var(--on-surface-variant) 70%, var(--field)); }
+.qe-cm .qe-ruby-delimiter { color: color-mix(in srgb, var(--on-surface-variant) 75%, var(--panel)); }
 .qe-cm .qe-ruby-separator { color: var(--warn); font-weight: 700; }
 .qe-cm .cm-editor:not(.qe-composing) .qe-ruby-error {
   text-decoration: underline wavy var(--error);
@@ -76,7 +76,7 @@
   padding: 3px 7px;
   font: inherit;
   color: inherit;
-  background: var(--field);
+  background: var(--panel);
 }
 .qe-cm .cm-panels .cm-button { cursor: pointer; background: var(--surface-high); }
 .qe-cm .cm-panels .cm-button:hover { background: var(--surface-highest); }

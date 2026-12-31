@@ -1160,6 +1160,8 @@
   flex-direction: column;
 }
 
+.menu-list.qe-tools-menu { width: min(300px, 75vw); }
+
 .qe-sources {
   display: flex;
   align-items: center;

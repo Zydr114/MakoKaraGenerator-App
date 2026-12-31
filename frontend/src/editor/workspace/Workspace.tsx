@@ -398,7 +398,7 @@ export function Workspace(props: {
   }, [session, recorder]);
 
   // 明确交接时，切到目标歌词轨并等待舞台实际挂载。快编可收起整个时间轴。
-  const [timingEntryId, setTimingEntryId] = useState<string>();
+  const [timingEntryId, setTimingEntryId] = useState(() => props.repair ? session.state.branchId : undefined);
   useLayoutEffect(() => {
     if (mode !== 'timing' || !timingEntryId) return;
     stageRootRef.current?.focus({ preventScroll: true });

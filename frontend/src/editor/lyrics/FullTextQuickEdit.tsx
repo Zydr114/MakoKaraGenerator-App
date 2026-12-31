@@ -79,6 +79,7 @@ export function FullTextQuickEdit(props: QuickProps) {
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const inputs = useRef(new Map<string, EditorView>());
   const body = useRef<HTMLDivElement>(null);
+  const reflectedScroll = useRef(new WeakMap<EditorView, number>());
   const { font, controls } = useEditorFont();
   const { stacked, ratio, splitter } = useSplitSize(body, memory);
   const programs = useObservableSelector(props.orchestration?.state$ ?? none,
@@ -300,9 +301,15 @@ export function FullTextQuickEdit(props: QuickProps) {
         editorRef: view => { if (view) inputs.current.set(b.id, view); else inputs.current.delete(b.id); },
         onFocus: () => { if (!active) choose(b.id, position); },
         onScroll: view => {
-          if (!linked || !active || !otherId || !otherLines) return;
-          const other = inputs.current.get(otherId);
-          if (other) alignLinkedLines(view, other, state.primaryBranchId, lines, otherLines, diff, otherDiff);
+          if (!linked || !destination || !otherLines) return;
+          const reflected = reflectedScroll.current.get(view);
+          reflectedScroll.current.delete(view);
+          if (view.scrollDOM.scrollTop === reflected) return;
+          const other = inputs.current.get(destination);
+          if (!other) return;
+          alignLinkedLines(view, other, state.primaryBranchId, active ? lines : otherLines, active ? otherLines : lines,
+            active ? diff : otherDiff, active ? otherDiff : diff);
+          reflectedScroll.current.set(other, other.scrollDOM.scrollTop);
         },
         onCursor: (line, column) => setCursors(prev => prev[b.id]?.line === line && prev[b.id]?.column === column
           ? prev : { ...prev, [b.id]: { line, column } }),
@@ -354,7 +361,7 @@ export function FullTextQuickEdit(props: QuickProps) {
         <Button variant={preview ? 'tonal' : 'ghost'} size="sm" onPress={() => setPreview(v => !v)}>变更预览</Button>
         <MenuTrigger>
           <IconButton size="sm" icon="more_horiz" label="更多快编工具" />
-          <Menu label="更多快编工具" onAction={key => {
+          <Menu label="更多快编工具" placement="bottom end" className="qe-tools-menu" onAction={key => {
             const view = activeView();
             if (key === 'paste' && view) void pastePlainText(view);
             if (key === 'dict') props.onDictionary?.();

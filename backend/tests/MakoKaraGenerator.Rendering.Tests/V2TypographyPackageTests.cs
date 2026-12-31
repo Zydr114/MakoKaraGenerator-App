@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json.Nodes;
 using MakoKaraGenerator.Core.Effects;
@@ -189,9 +190,10 @@ public sealed partial class V2TypographyPackageTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task 同轮排版复用歌词视图但不跨代次或共享独立字幕测量(bool captions)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task 同轮排版仅在字幕测量一致时复用歌词视图且不跨代次(bool captions, bool measured)
     {
         var snapshot = Snapshot(Package("demo.batch", "", """output.Set(new TokenId("middle"), fontSizePx: 96);"""));
         if (captions) snapshot = snapshot with { LyricPresentation = TextPresentationTests.CaptionProject(snapshot.Lyrics).LyricPresentation };
@@ -200,7 +202,7 @@ public sealed partial class V2TypographyPackageTests
         List<DeferredGeometry> providers = [];
         var factory = compiled.CreateFactory(() =>
         {
-            var provider = new DeferredGeometry();
+            var provider = measured ? new MeasuredGeometry() : new DeferredGeometry();
             providers.Add(provider);
             return provider;
         });
@@ -220,7 +222,7 @@ public sealed partial class V2TypographyPackageTests
         {
             first = await Query();
             var second = await Query();
-            Assert.Equal(!captions, ReferenceEquals(first, second));
+            Assert.Equal(!captions || measured, ReferenceEquals(first, second));
             Assert.NotSame(providers[0], providers[1]);
         }
         using (cache.Bind(snapshot, "batch", colorContinuation: true))
@@ -228,17 +230,23 @@ public sealed partial class V2TypographyPackageTests
     }
 
     // 模拟只能逐帧交给内部 Skia 布局、自己无法预先确定字簇边界的几何后端。
-    private sealed class DeferredGeometry : ILineGeometryProvider, IDisposable
+    private class DeferredGeometry : ILineGeometryProvider, IDisposable
     {
-        private readonly SkiaSceneGeometry _geometry = new();
-        public LineRenderGeometry? GetLineGeometry(ProjectSnapshot snapshot, string lineId) => _geometry.GetLineGeometry(snapshot, lineId);
+        protected readonly SkiaSceneGeometry Geometry = new();
+        public LineRenderGeometry? GetLineGeometry(ProjectSnapshot snapshot, string lineId) => Geometry.GetLineGeometry(snapshot, lineId);
         internal ProjectSnapshot? LastSnapshot { get; private set; }
         public SceneFrame GetSceneFrame(ProjectSnapshot snapshot, long timeUs, string? editingLineId = null)
         {
             LastSnapshot = snapshot;
-            return _geometry.GetSceneFrame(snapshot, timeUs, editingLineId);
+            return Geometry.GetSceneFrame(snapshot, timeUs, editingLineId);
         }
-        public void Dispose() => _geometry.Dispose();
+        public void Dispose() => Geometry.Dispose();
+    }
+
+    private sealed class MeasuredGeometry : DeferredGeometry, ITextClusterProvider
+    {
+        public ImmutableArray<(int Start, int End)> GetIndivisibleRanges(TextLinePresentation row)
+            => ((ITextClusterProvider)Geometry).GetIndivisibleRanges(row);
     }
 
     [Fact]

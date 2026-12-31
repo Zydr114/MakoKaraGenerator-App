@@ -74,13 +74,16 @@ public sealed class PreviewProjectionCache
     private sealed record TypographyView(ProjectSnapshot Presentation, ImmutableArray<TokenTypographyRule> Rules, ProjectSnapshot Configured);
 
     // 每次均先独立创建排版实例并执行全部声明与授权校验。只在本批中沿用结果完全相同的歌词视图。
-    // 字幕目录可能带有几何后端独有的整形测量，存在字幕时仍按各自提供方生成视图。
+    // 每个几何后端已在 BindPresentation 前独立测量。含字幕时还须确认本提供方已测量出同一视图，
+    // 无预测量能力的后端继续独立持有尚待整形的目录。
     internal static ProjectSnapshot WithTypography(ProjectSnapshot presentation, ILineGeometryProvider geometry,
-        ImmutableArray<TokenTypographyRule> rules)
+        ImmutableArray<TokenTypographyRule> rules, CancellationToken token)
     {
         if (rules.IsDefaultOrEmpty) return presentation;
         var current = Active.Value;
-        if (current is null || !ReferenceEquals(current.Session, presentation) || !TextPresentationCatalog.For(presentation).Rows.IsEmpty)
+        if (current is null || !ReferenceEquals(current.Session, presentation)
+            || !TextPresentationCatalog.For(presentation, token).Rows.IsEmpty && (geometry is not ITextClusterProvider
+                || !ReferenceEquals(TextPresentationCatalog.Measure(presentation, geometry, token), presentation)))
             return TextPresentationCatalog.WithLyricTypography(presentation, geometry, new(rules));
         if (current.Typography is { } previous && ReferenceEquals(previous.Presentation, presentation)
             && previous.Rules.AsSpan().SequenceEqual(rules.AsSpan())) return previous.Configured;

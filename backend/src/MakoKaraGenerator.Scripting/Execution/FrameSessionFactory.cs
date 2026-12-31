@@ -75,7 +75,7 @@ internal sealed class FrameSessionFactory
             if (timings != null) timings.Subscriptions = timings.Lap();
             // 歌词排版只进入本会话的几何和求值视图，不能改变上一步已确定的字幕目标。
             var typography = FrameEffectHost.ConfigureTypography(presentation, project.Content, active, subscriptions, cancellationToken);
-            var configured = PreviewProjectionCache.WithTypography(presentation, measurement, typography);
+            var configured = PreviewProjectionCache.WithTypography(presentation, measurement, typography, cancellationToken);
             bool shared = ReferenceEquals(geometry, sourceGeometry);
             if (!_effects.IsEmpty || shared) geometry = new FixedInputGeometryProvider(configured, geometry);
             if (shared) sourceGeometry = geometry;

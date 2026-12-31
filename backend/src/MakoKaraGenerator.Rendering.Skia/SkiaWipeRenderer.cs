@@ -240,14 +240,23 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
         if (wipe.Band.Count == 0 || !ForceWipeBand && !statesDiffer())
         {
             bool hasSung = !wipe.Sung.IsEmpty;
-            Hard(false);
-            if (hasSung) Hard(true);
+            bool? requested = capture?.SungOnly == true ? true : capture?.RequestedSungPass;
+            if (!hasSung && requested == true) return;
+            // Ganesh 对相交/相减边界的取整可能不同。只栅格化一次，两个方向共享同一组设备像素。
+            using var pixels = hasSung && usesVulkanClip() ? SungPixels(canvas, wipe.Sung) : null;
+            if (requested != true) Hard(false);
+            if (hasSung && requested != false) Hard(true);
             void Hard(bool sung)
             {
-                canvas.Save();
-                if (hasSung) ClipSungRegions(canvas, wipe.Sung, sung);
-                pass(sung);
-                canvas.Restore();
+                int saved = canvas.Save();
+                try
+                {
+                    var op = sung ? SKClipOperation.Intersect : SKClipOperation.Difference;
+                    if (pixels is not null) canvas.ClipRegion(pixels, op);
+                    else if (hasSung) canvas.ClipPath(wipe.Sung, op, antialias: false);
+                    if (!canvas.IsClipEmpty) pass(sung);
+                }
+                finally { canvas.RestoreToCount(saved); }
             }
             return;
         }
@@ -415,22 +424,14 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
         if (reached > start) regions.AddRect(new SKRect(start, bounds.Top, reached, bounds.Bottom));
     }
 
-    private void ClipSungRegions(SKCanvas canvas, SKPath regions, bool sung)
+    private static SKRegion SungPixels(SKCanvas canvas, SKPath regions)
     {
-        var operation = sung ? SKClipOperation.Intersect : SKClipOperation.Difference;
-        if (!usesVulkanClip())
-        {
-            canvas.ClipPath(regions, operation, antialias: false);
-            return;
-        }
-        // Ganesh can round analytic intersect and difference edges in opposite
-        // directions. Both passes must use the same integer set of device pixels.
         using var devicePath = new SKPath(regions);
         devicePath.Transform(canvas.TotalMatrix);
         using var clipBounds = new SKRegion(canvas.DeviceClipBounds);
-        using var pixels = new SKRegion();
+        var pixels = new SKRegion();
         pixels.SetPath(devicePath, clipBounds);
-        canvas.ClipRegion(pixels, operation);
+        return pixels;
     }
 
     /// <summary>

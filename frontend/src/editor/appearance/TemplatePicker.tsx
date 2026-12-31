@@ -317,6 +317,15 @@ function PictureTemplatePanel(props: PictureTemplatePickerProps) {
   }, [choice]);
 
   const browsing = catalog !== 'closed';
+  // 抽屉中片段操作可能已占满首屏。仅在模板行下方空间不足时露出卡片。
+  useEffect(() => {
+    if (!browsing) return;
+    const button = toggle.current;
+    const scroll = button?.closest('.picture-scroll');
+    if (button && scroll && scroll.getBoundingClientRect().bottom - button.getBoundingClientRect().bottom < 140) {
+      button.scrollIntoView?.({ block: 'start' });
+    }
+  }, [browsing]);
   const label = chosen ? `未应用 · ${chosen.name}` : props.assignedName ?? '选择模板';
   return (
     <section className="picture-template-picker" aria-label="选择模板" ref={panel}>

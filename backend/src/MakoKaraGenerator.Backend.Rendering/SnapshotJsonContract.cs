@@ -124,6 +124,9 @@ internal static class SnapshotJsonContract
         options.Converters.Add(new FollowableConverterFactory());
         options.Converters.Add(new StrokeLayersConverter());
         options.Converters.Add(strictEnums ? new ExactEnumConverterFactory() : new JsonStringEnumConverter(allowIntegerValues: false));
+        // ValidateSourceGraph 在首次序列化前也会多次请求同一类型。
+        // 冻结选项后元数据才能共享，并允许预热和正式校验并发取用。
+        options.MakeReadOnly();
         return options;
     }
 

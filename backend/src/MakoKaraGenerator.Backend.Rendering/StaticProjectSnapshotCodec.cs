@@ -48,6 +48,13 @@ public static class StaticProjectSnapshotCodec
     private static readonly JsonSerializerOptions PackageOptions = SnapshotJsonContract.CreateOptions(packageMaterials: true);
     private static readonly JsonSerializerOptions PackagePresetOptions = SnapshotJsonContract.CreateOptions(packageMaterials: true, strictEnums: true);
 
+    internal static void PreparePreviewMetadata()
+    {
+        _ = PackagePresetOptions.GetTypeInfo(typeof(Envelope));
+        SnapshotEffectSourceCodec.PreparePreviewMetadata(PackageOptions, PackagePresetOptions);
+        SnapshotPresetApplicationsSourceCodec.PreparePreviewMetadata(PackagePresetOptions);
+    }
+
     /// <summary>按固定预设及分析源是否存在选择唯一能力；实际支持与预算仍由校验或编码检查。</summary>
     /// <param name="snapshot">完整固定快照。</param>
     /// <returns>非空固定应用选择预设能力，否则按分析空值选择原两能力。</returns>

@@ -9,6 +9,33 @@ namespace MakoKaraGenerator.Backend.Rendering.Tests;
 public sealed class ProjectRuntimeInputCodecTests
 {
     [Fact]
+    public async Task 预热与固定源编解码并发时仍逐次校验授权与输入身份()
+    {
+        using TemporaryDirectory temp = new();
+        var snapshot = AdvancedPresetSnapshotCodecTests.Create();
+        var packages = snapshot.Effects.Packages.ToDictionary(p => (p.PackageId, p.Revision));
+        var grants = snapshot.Effects.Packages.Select((p, i) =>
+            new ProjectRuntimePackageGrant(p.PackageId, p.Revision, temp.FilePath($"package-{i}"))).ToArray();
+        var bytes = ProjectRuntimeInputCodec.Encode(snapshot, null, grants);
+
+        await Task.WhenAll(Task.Run(ProjectRuntimeInputCodec.PreparePreviewMetadata),
+            Task.Run(ProjectRuntimeInputCodec.PreparePreviewMetadata), Task.Run(() =>
+            {
+                var decoded = ProjectRuntimeInputCodec.Decode(bytes, packages).Snapshot;
+                Assert.Equal(snapshot, decoded);
+                Assert.Equal(bytes, ProjectRuntimeInputCodec.Encode(decoded, null, grants));
+            }));
+
+        Assert.Throws<SnapshotContractException>(() => ProjectRuntimeInputCodec.Decode(bytes));
+        var changed = snapshot with { Name = snapshot.Name + " changed" };
+        Assert.Throws<SnapshotContractException>(() => ProjectRuntimeInputCodec.ValidateSnapshot(bytes, changed));
+        int field = bytes.AsSpan().IndexOf("\"profile\""u8);
+        Assert.True(field > 0);
+        bytes[field + 1] = (byte)'P';
+        Assert.Throws<SnapshotContractException>(() => ProjectRuntimeInputCodec.Decode(bytes, packages));
+    }
+
+    [Fact]
     public void PreviewDeltaRequiresExactSessionSourceAndGeneration()
     {
         var session = Guid.NewGuid();

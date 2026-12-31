@@ -28,7 +28,10 @@ public sealed partial class WorkerProcessProxy
             // 预览的固定快照来自已持有的输入租约。核对编码与快照身份后直接使用，
             // 避免 Host 在 Worker 之前再次读取包目录、展开全部资源和反序列化工程。
             if (pinnedSnapshot is not null)
+            {
                 ProjectRuntimeInputCodec.ValidateSnapshot(source, pinnedSnapshot);
+                trace?.Mark("verifySource", ProcessId);
+            }
             prepared = await PrepareScriptInputAsync(source, deadline.Token, pinnedSnapshot, captureProfiles: profiles =>
             {
                 WorkerPackageProfileAdmission.RequireInput(capabilities, profiles);

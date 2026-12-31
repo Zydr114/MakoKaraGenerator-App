@@ -100,6 +100,7 @@ public sealed class PreviewStreamBenchmarkTests(ITestOutputHelper output)
             }
             generation++;
             var sw = Stopwatch.StartNew();
+            var trace = PreviewStageTrace.Start(kind);
             var captured = await session.CapturePreviewInputAsync(Client, session.ProjectRevision.ToString(CultureInfo.InvariantCulture),
                 factory, null, true, previous, token);
             Assert.Null(captured.Error);
@@ -111,25 +112,27 @@ public sealed class PreviewStreamBenchmarkTests(ITestOutputHelper output)
             Assert.True(result.Accepted, result.Error?.Message);
             BackendPreparedProjectRuntimeInput input = result.Response!;
             double captureMs = sw.Elapsed.TotalMilliseconds;
+            trace?.Mark("capture");
             try
             {
                 if (worker is null || reopen)
                 {
                     if (worker is null)
                         worker = await GpuStreamWorkerSession.OpenAsync(pool, input, _streamId, Host, Generation(),
-                            1920, 1080, false, Environment.ProcessId, PreviewTransportKind.Shm, backendApi: api, scripts: scripts, token: token);
+                            1920, 1080, false, Environment.ProcessId, PreviewTransportKind.Shm, backendApi: api, trace: trace, scripts: scripts, token: token);
                     else
                         await worker.ReplaceAsync(pool, input, Host, Generation(), 1920, 1080, false,
-                            Environment.ProcessId, PreviewTransportKind.Shm, api, null, token);
+                            Environment.ProcessId, PreviewTransportKind.Shm, api, trace, token);
                     consumer?.Dispose();
                     consumer = await PreparedScriptLeaseRetirementTests.ConnectAndHandshakeShmConsumerAsync(
                         worker.BrokerPath, _streamId, Host, worker.Opened.ProducerEpoch, worker.Handshake);
                     control = 0;
                     await SeekAsync(start);
                 }
-                else await worker.HotUpdateInputAsync(pool, input, Host, Generation(), false, null, token);
+                else await worker.HotUpdateInputAsync(pool, input, Host, Generation(), false, trace, token);
                 double readyMs = sw.Elapsed.TotalMilliseconds;
                 await ReceiveFrameAsync(kind, start, sw, captureMs, readyMs);
+                trace?.Report(worker.Opened, Generation(), kind);
             }
             catch
             {

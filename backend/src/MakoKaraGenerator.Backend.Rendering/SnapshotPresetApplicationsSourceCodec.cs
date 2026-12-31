@@ -9,6 +9,9 @@ namespace MakoKaraGenerator.Backend.Rendering;
 // IPC source, deliberately independent of the tolerant project-file style mapper.
 internal static class SnapshotPresetApplicationsSourceCodec
 {
+    internal static void PreparePreviewMetadata(JsonSerializerOptions options)
+        => _ = options.GetTypeInfo(typeof(ApplicationsSource));
+
     internal static JsonElement Encode(PresetApplications applications, JsonSerializerOptions options, ProjectEffects? effects = null)
     {
         ApplicationsSource source;

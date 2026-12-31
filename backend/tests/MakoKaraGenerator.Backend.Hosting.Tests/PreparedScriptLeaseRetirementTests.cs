@@ -186,6 +186,7 @@ public sealed class PreparedScriptLeaseRetirementTests
         Assert.True(Directory.Exists(originalRoot));
         Assert.Equal(1, worker.ProxyForTests.RetainedPreparedScriptInputCount);
         Assert.Contains("cpu_on_demand", output.ToString());
+        Assert.Contains("verifySource", output.ToString());
         Assert.Contains("prepareScripts", output.ToString());
         Assert.Contains("retainedScripts", output.ToString());
         Assert.Contains("retainedRuntime", output.ToString());

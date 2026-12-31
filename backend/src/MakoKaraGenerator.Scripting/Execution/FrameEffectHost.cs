@@ -130,7 +130,7 @@ internal sealed partial class FrameEffectHost : IDisposable
     }
     public PreparedRenderFrame Evaluate(long timeUs, OutputMode outputMode, RenderTarget target,
         RuntimeDiagnosticBuffer diagnostics, CancellationToken cancellationToken,
-        V2AnchorQueryBudget? anchorBudget = null, ReplacementTransaction? replacements = null)
+        V2AnchorQueryBudget? anchorBudget = null, VisualInputs? visuals = null)
     {
         ValidateMediaOutput(outputMode);
         bool synthetic = _syntheticFrame && anchorBudget is null;
@@ -180,7 +180,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         var textOpacities = ImmutableArray.CreateBuilder<(V2.TextTarget Target, double Factor)>();
         Dictionary<GroupTarget, ActiveEffect> groupOpacityOwners = [];
         var allLines = FrameProjection.Lines(scene, _project.Scene);
-        var allMarks = FrameProjection.Marks(scene, _project.Scene);
+        var allMarks = scene.TextMarks.IsEmpty ? [] : FrameProjection.MarksFromLines(scene, allLines);
         var frameGroups = FrameProjection.Groups(scene);
         Dictionary<TokenFamilyTarget, TokenGeometrySample>? tokenGeomLookup = null;
         Dictionary<TextMarkTarget, TextMarkGeometrySample>? markGeomLookup = null;
@@ -254,6 +254,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                 LineLoads = active.Pure is null ? default : PresentationIndex.ProjectLineLoads(timeUs, scope, lines,
                     definition.PackageDefinition!.Contents.LineExitDurationUs, _presentationIndex, synthetic),
             };
+            if (active.Pure?.Instance is V2.IPureVisualEffect) visuals?.Remember(definition.Id, scene, frame.Presentations);
             FrameOutput? output = null;
             start = PreviewTimings.Start(timing);
             Invoke(active, "Evaluate", timeUs, diagnostics, () =>
@@ -278,7 +279,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                         projections.Add(new(definition.Id, definition.RuntimeHash, definition.PackageIdentity, write));
                     }
                     if (write is V2.TextWrite.Replacement replacement && conflicts is not null)
-                        replacements?.Request(scene, definition, replacement, conflicts.Replacement);
+                        visuals?.Replacements.Request(scene, definition, replacement, conflicts.Replacement);
                     if (write is V2.TextWrite.MaterialLayer layer)
                     {
                         graphBudget.ChargeLayer(definition.Id, layer, cancellationToken);

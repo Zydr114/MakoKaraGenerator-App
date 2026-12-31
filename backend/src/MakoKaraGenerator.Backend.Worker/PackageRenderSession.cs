@@ -20,6 +20,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
     private ProjectSnapshot? _snapshot;
     private ProjectRuntimeInput? _runtimeInput;
     private ProjectRuntimeInput.PreviewBasis? _basis;
+    private ProjectRuntimeInput.PreviewCompilation? _priorCompilation;
     private bool _allowContinuation;
     private PreviewTimings? _timings;
     private Scripting.Projection.PreviewProjectionCache? _projection;
@@ -47,6 +48,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 var basis = _basis;
                 _basis = null;
                 bool pixelChecks = request.GraphPixelChecks == true;
+                var priorCompilation = _continuation is not null && !pixelChecks ? _priorCompilation : null;
+                _priorCompilation = null;
                 bool delta = PreviewColorDelta.IsDelta(input.SnapshotBytes);
                 if (delta && (!enableGpuPreview || pixelChecks || request.Kind != ProjectRuntimeInputWorkerContract.OpenKind ||
                     _continuation == null || basis == null || _id == input.SessionId)) throw GpuStreamProtocol.Invalid();
@@ -60,7 +63,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                     runtimeInput = delta
                         ? await basis!.RecolorAsync(PreviewColorDelta.Decode(input.SnapshotBytes, _id, _sourceHash!, _continuation!.Value.Generation),
                             sourceHash, token, _sharedPreviewVideos).ConfigureAwait(false)
-                        : await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler, _sharedPreviewVideos, _packageCache).ConfigureAwait(false);
+                        : await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler, _sharedPreviewVideos,
+                            _packageCache, priorCompilation).ConfigureAwait(false);
                     snapshot = runtimeInput.Snapshot;
                 }
                 else
@@ -133,7 +137,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         var prepared = WorkerScriptInputs.Read(snapshotBytes, token);
                         if (WorkerProtocol.ComputeSha256(prepared.Source.Span) != update.NextSourceSha256)
                             throw GpuStreamProtocol.Invalid();
-                        nextRuntimeInput = await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler, _sharedPreviewVideos, _packageCache).ConfigureAwait(false);
+                        nextRuntimeInput = await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler, _sharedPreviewVideos,
+                            _packageCache, _allowContinuation ? _runtimeInput.CapturePreviewCompilation() : null).ConfigureAwait(false);
                     }
 
                     ProjectSnapshot nextSnapshot = nextRuntimeInput.Snapshot;
@@ -350,6 +355,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 if (_gpuStream is not null) await _gpuStream.DisposeAsync().ConfigureAwait(false);
                 _gpuStream = null; _gpuOpen = null;
                 IRenderFrameSession session = _session!; _session = null; _snapshot = null;
+                var compilation = _allowContinuation && _drained is not null ? _runtimeInput?.CapturePreviewCompilation() : null;
                 var basis = _allowContinuation && _drained is { TransparentBackground: false } ? _runtimeInput?.CapturePreviewBasis() : null;
                 try { await session.DisposeAsync().ConfigureAwait(false); } finally { _runtimeInput?.Dispose(); _runtimeInput = null; }
                 if (_drained is { } prior && long.TryParse(prior.InputGeneration, System.Globalization.CultureInfo.InvariantCulture, out long generation)
@@ -357,6 +363,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 {
                     _continuation = (prior.StreamId, prior.HostInstanceId, generation + 1);
                     _basis = basis;
+                    _priorCompilation = compilation;
                 }
                 _drained = null;
                 return SessionResult(request);
@@ -399,6 +406,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 _runtimeInput = null;
                 _sharedPreviewVideos?.Dispose();
                 _packageCache?.Clear();
+                _priorCompilation = null;
+                _basis = null;
             }
         }
         finally { _gate.Release(); }

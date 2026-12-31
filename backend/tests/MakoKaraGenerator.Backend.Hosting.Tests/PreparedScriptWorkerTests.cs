@@ -133,17 +133,40 @@ public sealed class PreparedScriptWorkerTests(ITestOutputHelper output)
         else
         {
             using TemporaryDirectory root = new();
-            var metadata = new WorkerExportMetadata(WorkerExportContract.ExecutionProfile, PackageProjectSnapshotCodec.Profile,
-                "opaqueMp4", false, root.FilePath("candidate.mp4"), null, TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe);
-            byte[] payload = WorkerExportContract.EncodeInput(Guid.NewGuid(), metadata, bytes);
-            var input = WorkerExportContract.DecodeInput(payload, false);
-            var request = new WorkerMessage(WorkerExportContract.RequestKind, Guid.NewGuid().ToString("N"), WorkerProtocol.ComputeSha256(payload), payload,
-                sourceSha256: input.SourceSha256, taskId: input.TaskId.ToString("N"), exportFormat: "opaqueMp4", exportIncludeAudio: false);
+            var request = ExportRequest(bytes, root.FilePath("candidate.mp4"));
             var failure = await Assert.ThrowsAsync<RenderSessionFailureException>(() => worker.InvokeExportTaskAsync(request, 30,
                 TimeSpan.FromSeconds(1), null, CancellationToken.None, fixedSnapshot: operation == "exportFixed" ? snapshot : null));
             Assert.Equal("WorkerExportTimedOut", failure.Code);
         }
         Assert.Equal(1, slow.Calls);
+    }
+
+    [Fact]
+    public async Task 固定工程导出启动同步失败时跳过编译并保留进程错误()
+    {
+        using TemporaryDirectory root = new();
+        var snapshot = Snapshot();
+        var compiler = new SlowCompiler(ScriptCompilationIdentity.ForDeployment(References));
+        var options = Options(compiler) with { FileName = root.FilePath("missing-worker.exe") };
+        await using var worker = new WorkerProcessProxy(options);
+        string candidate = root.FilePath("candidate.mp4");
+        var request = ExportRequest(PackageProjectSnapshotCodec.Encode(snapshot), candidate);
+
+        await Assert.ThrowsAsync<System.ComponentModel.Win32Exception>(() =>
+            worker.InvokeExportTaskAsync(request, 30, Timeout, null, CancellationToken.None, fixedSnapshot: snapshot));
+        Assert.Equal(0, compiler.Calls);
+        Assert.Null(worker.ProcessId);
+        Assert.False(File.Exists(candidate));
+    }
+
+    private static WorkerMessage ExportRequest(byte[] bytes, string candidate)
+    {
+        var metadata = new WorkerExportMetadata(WorkerExportContract.ExecutionProfile, PackageProjectSnapshotCodec.Profile,
+            "opaqueMp4", false, candidate, null, TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe);
+        byte[] payload = WorkerExportContract.EncodeInput(Guid.NewGuid(), metadata, bytes);
+        var input = WorkerExportContract.DecodeInput(payload, false);
+        return new WorkerMessage(WorkerExportContract.RequestKind, Guid.NewGuid().ToString("N"), WorkerProtocol.ComputeSha256(payload), payload,
+            sourceSha256: input.SourceSha256, taskId: input.TaskId.ToString("N"), exportFormat: "opaqueMp4", exportIncludeAudio: false);
     }
 
     [Fact]

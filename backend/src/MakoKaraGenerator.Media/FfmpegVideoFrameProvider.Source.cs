@@ -225,10 +225,9 @@ public sealed partial class FfmpegVideoFrameProvider
 
         private async Task RestartAsync(long target, CancellationToken token)
         {
-            await DisposeProcessAsync().ConfigureAwait(false);
             var args = new List<string> { "-v", "error" };
             AddSelfContainedArguments(args, _demuxer);
-            _usingHwDecode = TryAddHardwareDecodeArguments(args);
+            bool useHwDecode = TryAddHardwareDecodeArguments(args);
             if (target > 0)
             { args.Add("-ss"); args.Add((target / FrameRate).ToString("0.######", CultureInfo.InvariantCulture)); }
             args.AddRange(["-i", _path, "-an", "-sn"]);
@@ -249,9 +248,24 @@ public sealed partial class FfmpegVideoFrameProvider
                 }
                 else args.AddRange(["-vf", $"format=bgra,scale={_outputWidth}:{_outputHeight}:flags=neighbor"]);
             }
-            args.AddRange(["-f", "rawvideo", "-pix_fmt", "bgra", "-"]);
+            // rawvideo 只封装 BGRA。关闭输出端帧线程的排队，输入解码和缩放仍使用 FFmpeg 原并发。
+            args.AddRange(["-threads:v", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "-"]);
             token.ThrowIfCancellationRequested();
-            _process = OwnedMediaProcess.Start(_ffmpegPath, args);
+            // 远跳时让新进程先打开输入和定位。旧进程及其管道完全回收后再接管，
+            // 从而保持单一缓冲池和唯一预取任务。新进程在这段时间只可写入有限的系统管道。
+            var next = OwnedMediaProcess.Start(_ffmpegPath, args);
+            try
+            {
+                await DisposeProcessAsync().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                await next.CloseAsync().ConfigureAwait(false);
+                throw;
+            }
+            _usingHwDecode = useHwDecode;
+            _process = next;
             _prefetchCancellation = new CancellationTokenSource();
             _frames = Channel.CreateBounded<PrefetchedFrame>(new BoundedChannelOptions(_plan.Prefetch)
             {

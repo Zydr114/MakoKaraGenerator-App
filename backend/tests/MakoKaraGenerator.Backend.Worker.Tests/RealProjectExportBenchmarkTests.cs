@@ -46,7 +46,10 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         long durationUs = checked((long)count * 1_000_000 * rate.Denominator / rate.Numerator);
         var clip = project with { Composition = project.Composition with { OutputDurationUs = durationUs } };
 
-        using var videos = new FfmpegVideoFrameProvider(TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe);
+        // 绝对路径会选择外部工具通道。只有显式覆盖 FFmpeg 时才偏离实际 Worker 的默认解码路径。
+        using var videos = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MAKO_BACKEND_FFMPEG_PATH"))
+            ? new FfmpegVideoFrameProvider()
+            : new FfmpegVideoFrameProvider(TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe);
         var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
         var factory = new WindowFactory(new ProjectRenderSessionFactory(compiler, videos,
             renderBackend: backend, graphPixelChecks: false), ProjectSnapshot.FromProject(project), timeline, first);

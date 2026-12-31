@@ -145,7 +145,7 @@ async function escape(page) {
 /** 来源选择菜单里的来源名称（打开看一眼再关上）。 */
 async function branchNames(page) {
   await ui.click(page, 'button', '歌词来源：', { partial: true });
-  await ui.wait(page, 'menuitem', '管理来源…', { scope: '@menu' });
+  await ui.wait(page, 'menuitem', '主歌词', { scope: '@menu' });
   const names = await page.eval(uiJs(`return [...document.querySelectorAll('[role=menu] [role=menuitemradio]')].map((el) => __ui.names(el).at(-1));`));
   await escape(page);
   await page.waitFor(`!document.querySelector('[role=menu]')`, '来源菜单关闭');
@@ -198,6 +198,7 @@ try {
   await page.waitFor(uiJs(`return __ui.find('textbox', '保存位置', false, '@dialog')?.value.endsWith(${JSON.stringify(projectName + '.mkgproj')});`), '生成工程存档位置');
   const archive = await ui.value(page, '保存位置', { scope: '@dialog' });
   await shell.finishNewProject(page);
+  await shell.enterTiming(page);
   await page.waitFor(`${rowCount} === 4 && ${chipTexts}.length > 0`, '工作区显示 4 行', 120_000);
   check(true, '上传中文文件名的 WAV 与 LRC，新建工程并进入工作区（4 行）');
   check((await revision()) === 0, '新建后修订 0');
@@ -487,41 +488,45 @@ try {
   await selectRow(page, 1, '朝の光浴びて');
   await selectToken(page, '朝');
 
-  // 6d. 来源管理与翻译关联（S3b）
-  const branchRows = `[...document.querySelectorAll('.sources-sheet .branch-row')]`;
-  const inSheet = { scope: '@dialog' };
-  const sheetField = (label) => uiJs(`return __ui.find('textbox', ${JSON.stringify(label)}, false, '@dialog')?.value ?? null;`);
+  // 6d. 中央分支面板、翻译预设、修改设置与关联。
+  const branchRows = `[...document.querySelectorAll('button.branch-grid-row')]`;
+  const inDialog = { scope: '@dialog' };
+  const manage = async () => {
+    await ui.click(page, 'button', '管理分支', { partial: true });
+    await ui.waitDialog(page, '管理分支');
+  };
   before = await revision();
-  await ui.menu(page, '歌词来源：', '管理来源…', { partial: true });
-  await ui.waitDialog(page, '管理来源');
-  await ui.click(page, 'button', '添加翻译来源', inSheet);
-  await ui.fill(page, '新来源名称', '中文', inSheet);
-  await ui.fill(page, '新来源语言（选填）', 'zh-Hans', inSheet);
-  await ui.click(page, 'button', '添加', inSheet);
-  await page.waitFor(`${atRevision(before + 1)} && ${branchRows}.length === 2`, '添加翻译来源', 10_000);
-  await page.waitFor(`document.querySelector('.lp-empty')?.textContent.includes('「中文」还没有歌词') && ${sheetField('名称')} === '中文'`, '切到新来源并在面板里编辑它', 10_000);
-  check(true, '添加翻译来源：切到新的空来源（branchResult.selectedBranchId），面板选中它');
-  await ui.fill(page, '名称', '中文翻译', inSheet);
-  await ui.click(page, 'button', '保存', inSheet);
+  await ui.click(page, 'button', '新建分支');
+  await ui.waitDialog(page, '新建歌词分支');
+  await ui.click(page, '.seg-btn', '翻译', inDialog);
+  await ui.fill(page, '分支名称', '中文', inDialog);
+  await ui.fill(page, '语言（选填）', 'zh-Hans', inDialog);
+  await ui.clickInDialog(page, '创建并切换');
+  await ui.waitDialogClosed(page, '新建歌词分支');
+  await page.waitFor(`${atRevision(before + 1)} && document.querySelector('.lp-empty')?.textContent.includes('「中文」还没有歌词')`, '切到新翻译分支', 10_000);
+  check(true, '一次创建翻译分支并选中');
+  await manage();
+  await ui.clickInDialog(page, '编辑分支：中文');
+  await ui.waitDialog(page, '编辑分支');
+  await ui.fill(page, '分支名称', '中文翻译', inDialog);
+  await ui.clickInDialog(page, '保存设置');
+  await ui.waitDialog(page, '管理分支');
   await page.waitFor(
-    `${branchRows}.some((r) => r.querySelector('.branch-name')?.textContent === '中文翻译' && r.querySelector('.faint')?.textContent === '翻译 · zh-Hans · 跟随主歌词 · 0 行')`,
-    '来源改名',
-    10_000,
+    `${branchRows}.some(r => ['中文翻译', 'zh-Hans', '翻译', '跟随主歌词', '整行静态'].every(s => r.textContent.includes(s)))`,
+    '列表读回已保存的分支设置', 10_000,
   );
-  check((await revision()) === before + 2, '修改来源名称（configureBranch），列表显示角色、语言、时间策略');
-  await ui.click(page, 'row', '主歌词', inSheet);
-  await page.waitFor(`${sheetField('名称')} === '主歌词'`, '面板选中主歌词');
-  check(
-    await page.eval(
-      uiJs(
-        `const remove = __ui.find('button', '删除来源', false, '@dialog'); const role = __ui.find('select', '角色', false, '@dialog'); return __ui.disabled(remove) && __ui.disabled(role) && document.querySelector('.sources-sheet').textContent.includes('主歌词不能删除');`,
-      ),
-    ),
-    '主歌词的“删除来源”和“角色”禁用，并写明原因',
-  );
+  check((await revision()) === before + 2, '改名后列表显示角色、语言、时间和扫色策略');
   await snapshot(page, 'sources');
-  await ui.click(page, 'button', '关闭管理来源');
-  await ui.waitDialogClosed(page, '管理来源');
+  await ui.clickInDialog(page, '编辑分支：主歌词');
+  await ui.waitDialog(page, '编辑分支');
+  check(
+    !await ui.exists(page, 'button', '删除分支', inDialog)
+      && await ui.read(page, 'select', '角色', 'return __ui.disabled(el);', inDialog)
+      && await page.eval(`document.querySelector('.branch-dialog').textContent.includes('主歌词不能删除')`),
+    '主歌词受保护，无法删除或更改角色',
+  );
+  await ui.clickInDialog(page, '关闭编辑分支');
+  await ui.waitDialogClosed(page, '编辑分支');
 
   // 在翻译来源里建两行，再按顺序自动配对
   await ui.click(page, 'button', '新建一行', { scope: '.lp-empty' });
@@ -532,7 +537,9 @@ try {
   await page.waitFor(`${lineText} === '' && ${rowCount} === 2`, '插入第二行', 10_000);
   await editLine(page, 2, '仰望蓝天');
   before = await revision();
-  await ui.menu(page, '来源操作', '关联主歌词…');
+  await manage();
+  await ui.clickInDialog(page, '编辑分支：中文翻译');
+  await ui.clickInDialog(page, '关联主歌词…');
   await ui.waitDialog(page, '关联主歌词：中文翻译');
   await ui.click(page, 'button', '按顺序自动配对', { scope: '@dialog' });
   await page.waitFor(`document.querySelectorAll('.link-row.changed').length === 2`, '自动配对后两行有修改');
@@ -559,15 +566,13 @@ try {
 
   // 删除翻译来源（确认），撤销后来源和关联都回来
   before = await revision();
-  await ui.menu(page, '歌词来源：', '管理来源…', { partial: true });
-  await ui.waitDialog(page, '管理来源');
-  await ui.click(page, 'row', '中文翻译', inSheet);
-  await page.waitFor(`${sheetField('名称')} === '中文翻译'`, '面板选中中文翻译');
-  await ui.click(page, 'button', '删除来源', inSheet);
-  await ui.waitDialog(page, '删除来源「中文翻译」？');
+  await manage();
+  await ui.clickInDialog(page, '编辑分支：中文翻译');
+  await ui.clickInDialog(page, '删除分支');
+  await ui.waitDialog(page, '删除分支「中文翻译」？');
   await ui.clickInDialog(page, '删除');
-  await page.waitFor(`${atRevision(before + 1)} && ${branchRows}.length === 1`, '删除来源', 10_000);
-  await ui.click(page, 'button', '关闭管理来源');
+  await page.waitFor(`${atRevision(before + 1)} && ${branchRows}.length === 1`, '删除翻译分支', 10_000);
+  await ui.clickInDialog(page, '关闭管理分支');
   await page.waitFor(`!${dialogOpen} && !${companion} && !${lineNotes}[0].includes('沐浴着晨光')`, '翻译从各处消失', 10_000);
   await undo(page);
   await page.waitFor(`${atRevision(before + 2)} && ${companion} === '沐浴着晨光' && ${lineNotes}[0].includes('沐浴着晨光')`, '撤销删除来源', 10_000);
@@ -579,18 +584,19 @@ try {
   await ui.waitDialog(page, '粘贴歌词');
   await ui.fill(page, '歌词', 'Bathing in morning light\n\n  \nLooking up at the blue sky\n', { scope: '@dialog' });
   await page.waitFor(`document.querySelector('[role=dialog] .paste-text')?.textContent.includes('将追加 2 行，空行跳过')`, '粘贴行数预览');
-  await ui.choose(page, '追加到', '新建翻译来源', { scope: '@dialog' });
-  await ui.fill(page, '新来源名称', 'English', { scope: '@dialog' });
+  await ui.choose(page, '追加到', '新建分支', inDialog);
+  await ui.choose(page, '分支用途', '翻译', inDialog);
+  await ui.fill(page, '分支名称', 'English', inDialog);
   await snapshot(page, 'paste');
   await ui.clickInDialog(page, '追加 2 行');
-  await page.waitFor(`!${dialogOpen} && ${toastHas('已新建翻译来源「English」，2 行')}`, '粘贴到新翻译来源', 10_000);
+  await ui.waitDialogClosed(page, '粘贴歌词');
   await page.waitFor(
     `${atRevision(before + 1)} && ${lineTexts}.join('|') === 'Bathing in morning light|Looking up at the blue sky' && ${lineText} === 'Bathing in morning light'`,
     '切到新翻译来源并选中第一行',
     10_000,
   );
   const afterPaste = await branchNames(page);
-  check(afterPaste.length === 3 && afterPaste.includes('English'), `粘贴文本到新翻译来源（appendText newTranslation）：跳过空白行，切到新来源并选中新加入的第一行（来源：${afterPaste.join('、')}）`);
+  check(afterPaste.length === 3 && afterPaste.includes('English'), `粘贴文本到新翻译来源（appendText configuredBranch）：跳过空白行，切到新来源并选中新加入的第一行（来源：${afterPaste.join('、')}）`);
   await ui.menu(page, '添加歌词', '粘贴文本…');
   await ui.waitDialog(page, '粘贴歌词');
   await ui.fill(page, '歌词', 'Walking the road with you', { scope: '@dialog' });
@@ -603,15 +609,15 @@ try {
   await ui.waitDialog(page, '导入歌词文件');
   await ui.setFile(page, '选择歌词文件', importPath);
   await page.waitFor(`['ok', 'warn'].includes(${lyricsCheckState})`, '识别结果', 30_000);
-  await page.waitFor(uiJs(`return __ui.find('select', '导入到', false, '@dialog')?.textContent.trim() === '作为新来源';`), '有歌词时默认安全新增');
-  await page.waitFor(uiJs(`return __ui.find('textbox', '新来源名称', false, '@dialog')?.value === '冒烟导入';`), '新来源名称默认用文件名');
+  await page.waitFor(uiJs(`return __ui.find('select', '导入到', false, '@dialog')?.textContent.trim() === '新建分支';`), '有歌词时默认安全新增');
+  await page.waitFor(uiJs(`return __ui.find('textbox', '分支名称', false, '@dialog')?.value === '冒烟导入';`), '新来源名称默认用文件名');
   await ui.choose(page, '拆分文本单元', '不拆分：保持文件原有粒度', { scope: '@dialog' });
   await snapshot(page, 'import');
   await ui.clickInDialog(page, '新增 1 条歌词轨');
   await ui.waitDialog(page, '导入报告', { timeout: 20_000 });
   await page.waitFor(`${atRevision(before + 3)} && ${lineTexts}.includes('倒序的一行')`, '切到导入的新来源', 10_000);
   const facts = await page.eval(`document.querySelector('.report-metrics')?.textContent ?? ''`);
-  check(facts.includes('普通 LRC') && facts.includes('歌词行数3 行') && facts.includes('源文件 7 行 · 跳过 2'), `导入文件为新来源（importAsset newBranch），报告显示格式与行数（${facts.slice(0, 60)}…）`);
+  check(facts.includes('普通 LRC') && facts.includes('歌词行数3 行') && facts.includes('源文件 7 行 · 跳过 2'), `导入文件为新来源（importAsset configuredBranch），报告显示格式与行数（${facts.slice(0, 60)}…）`);
   const issueItems = `[...document.querySelectorAll('.report-dialog .issue-item')]`;
   await page.waitFor(
     `${issueItems}.some((i) => i.textContent.includes('第 2 行') && i.classList.contains('issue-info')) && ${issueItems}.some((i) => i.textContent.includes('第 6 行') && i.classList.contains('issue-warning'))`,
@@ -748,6 +754,7 @@ try {
   await page.waitFor(`!!(${sessionRow})`, '首页“正在编辑”列出已打开的工程', 30_000);
   const sessionScope = `.session-row[data-session-id="${await page.eval(`(${sessionRow}).dataset.sessionId`)}"]`;
   await ui.click(page, 'button', '接回', { scope: sessionScope });
+  await shell.enterTiming(page);
   await page.waitFor(`${atRevision(revisionBeforeReload)} && ${rowCount} === 4 && ${chipTexts}.length > 0`, '接回工程', 60_000);
   check(true, `刷新页面后从首页接回同一工程（修订 ${revisionBeforeReload}），不重新打开`);
   await selectToken(page, '朝');
@@ -758,6 +765,7 @@ try {
   check(true, '关闭工程回到首页');
   await shell.selectRecent(page, projectName, archive);
   await ui.click(page, '.home-row-main[aria-pressed=true]', projectName, { partial: true, double: true });
+  await shell.enterTiming(page);
   await page.waitFor(`${rowCount} === 4 && ${chipTexts}.length > 0`, '重开后显示 4 行', 120_000);
   await selectToken(page, '朝');
   check(

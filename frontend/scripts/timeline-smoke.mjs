@@ -87,6 +87,7 @@ try {
   await writeFile(audio, makeWav());
   await writeFile(lyrics, PROJECT_TTML);
   await shell.newProject(page, { name: '时间轴验收 ' + Date.now(), audio, lyrics });
+  await shell.enterTiming(page);
   await wait(title + " === '主歌词'", '初始主歌词');
   const original = await page.eval("({skin:document.documentElement.dataset.skin, picture:!!document.querySelector('[data-page=picture]')})");
   await settings('md3', true);

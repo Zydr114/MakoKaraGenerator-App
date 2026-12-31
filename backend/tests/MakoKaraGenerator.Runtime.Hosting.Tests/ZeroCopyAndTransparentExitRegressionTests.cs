@@ -413,6 +413,78 @@ public sealed partial class ZeroCopyAndTransparentExitRegressionTests : IDisposa
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "RequiresVulkan")]
+    public async Task ZeroCopy_CancelledLastFrame_DisposeWaitsForEarlierPrepare(bool disposeDuringAdmission)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var snapshot = ProjectSnapshot.FromProject(await CreateClusterExitProjectAsync());
+        using var videos = new FfmpegVideoFrameProvider();
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var firstPreparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lastPreparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new ProjectRenderSessionFactory(compiler, videos, renderBackend: "vulkan", graphPixelChecks: false)
+        {
+            PrepareHookForTests = async (timeUs, ct) =>
+            {
+                if (timeUs == 0)
+                {
+                    firstPreparing.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(ct);
+                }
+                else
+                {
+                    lastPreparing.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+            },
+        };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var admissionToken = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        using var lastToken = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        await using var session = await factory.CreateParallelAsync(snapshot, 2);
+        var export = Assert.IsAssignableFrom<IGpuZeroCopyExportRenderSession>(session);
+        await using var channel = await export.TryOpenGpuZeroCopyExportAsync(
+            new(Path.Combine(_directory.Path, "cancel-last.mp4"), 320, 180, 30, 1, 20, null), timeout.Token);
+        Assert.NotNull(channel);
+        try
+        {
+            var first = await channel.BeginRenderAndSubmitAsync(RenderRequest.At(snapshot, 0), 0, false, timeout.Token);
+            await firstPreparing.Task.WaitAsync(timeout.Token);
+            var last = await channel.BeginRenderAndSubmitAsync(RenderRequest.At(snapshot, 33_333), 1, false, lastToken.Token);
+            await lastPreparing.Task.WaitAsync(timeout.Token);
+            Task? dispose = null;
+            if (disposeDuringAdmission)
+            {
+                // 两个求值槽均被占用，Dispose 已经观察到了仍在等待准入的第三帧。
+                var pending = channel.BeginRenderAndSubmitAsync(RenderRequest.At(snapshot, 66_666), 2, false, admissionToken.Token).AsTask();
+                Assert.False(pending.IsCompleted);
+                dispose = channel.DisposeAsync().AsTask();
+                admissionToken.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            }
+            lastToken.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => last.WaitAsync(TimeSpan.FromSeconds(5)));
+
+            // 末帧可先向调用方报告取消，但队尾必须等仍在 Prepare 的首帧归还资源。
+            dispose ??= channel.DisposeAsync().AsTask();
+            Assert.False(dispose.IsCompleted);
+            releaseFirst.TrySetResult();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(TimeSpan.FromSeconds(5)));
+            await dispose.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            lastToken.Cancel();
+        }
+    }
+
     [Fact]
     [Trait("Category", "RequiresVulkan")]
     public async Task ZeroCopy_FailedInitOrFinish_RemovesTemporaryOutputFile()

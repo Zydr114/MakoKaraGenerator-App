@@ -148,6 +148,41 @@ public sealed class StaticFrameWipeFeatherRegressionTests
         Assert.Equal(source == WipeSource.ContainerHardCut, b.RepeatedPrevious);
     }
 
+    [SkippableFact]
+    [Trait("Category", "RequiresVulkan")]
+    public async Task ZeroCopy_CancelledAdmission_DoesNotPublishUnrenderedStaticFrame()
+    {
+        Skip.IfNot(OperatingSystem.IsLinux(), "Linux DMA-BUF only.");
+        var snapshot = ProjectSnapshot.FromProject(CreateTwoTokenGapProject(new WipeSpec { FeatherRatio = 0, Highlight = null }));
+        using var temp = new TemporaryDirectory();
+        using var videos = new FfmpegVideoFrameProvider();
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var factory = new ProjectRenderSessionFactory(compiler, videos, renderBackend: "vulkan", graphPixelChecks: false);
+        await using var session = await factory.CreateAsync(snapshot);
+        var export = (IGpuZeroCopyExportRenderSession)session;
+        Skip.IfNot(export.SupportsGpuZeroCopyExport, "Vulkan DMA-BUF or native encoder unavailable.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var channel = await export.TryOpenGpuZeroCopyExportAsync(
+            new(temp.FilePath("retry.mp4"), 320, 180, 30, 1, 20, null), timeout.Token);
+        Assert.NotNull(channel);
+
+        var target = RenderTarget.FromComposition(snapshot.Composition);
+        var before = MakeRequest(snapshot, target, 1_800_000);
+        var after = MakeRequest(snapshot, target, 7_400_000);
+        using var first = await (await channel.BeginRenderAndSubmitAsync(before, 0, false, timeout.Token)).WaitAsync(timeout.Token);
+        // 第一个字唱完后的画面与开唱前不同。准入取消的帧没有进入编码器，重试绝不能复用首帧。
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            channel.BeginRenderAndSubmitAsync(after, 1, false, new CancellationToken(canceled: true)).AsTask());
+        using var retry = await (await channel.BeginRenderAndSubmitAsync(after, 1, false, timeout.Token)).WaitAsync(timeout.Token);
+        using var repeat = await (await channel.BeginRenderAndSubmitAsync(after, 2, false, timeout.Token)).WaitAsync(timeout.Token);
+        var stats = await channel.FinishAsync(timeout.Token);
+        Assert.False(retry.RepeatedPrevious);
+        Assert.True(repeat.RepeatedPrevious);
+        Assert.Equal(3, stats.FramesWritten);
+        Assert.Equal(2, stats.GpuCopies);
+        Assert.Equal(1, stats.FramesRepeated);
+    }
+
     private static async Task CheckProjectedWipe(WipeSource source, int lanes, string backend)
     {
         var project = CreateSlotProject(source);

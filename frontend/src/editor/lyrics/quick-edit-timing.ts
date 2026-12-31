@@ -38,7 +38,7 @@ function timedRow(row: DiffPreviewRow, source: EditorLine, primary?: EditorLine)
   if (!primary && source.text === row.text && (source.ruby.length || source.tokens.some(usable)) &&
       source.tokens.map(t => t.text).join('') === row.text) {
     const parsed = inspectInlineRubyLine(row.displayText);
-    const blocks = new Map(parsed.blocks.map(block => [block.span.start, block]));
+    let blockIndex = 0;
     const rubies = new Map(source.ruby.map(ruby => [ruby.baseTokenId, ruby]));
     let plainOffset = 0;
     let openEnd: number | undefined;
@@ -46,16 +46,26 @@ function timedRow(row: DiffPreviewRow, source: EditorLine, primary?: EditorLine)
       const start = plainOffset;
       plainOffset += token.text.length;
       const raw = parsed.rawOffsets[start]!;
-      const block = blocks.get(start);
+      while (blockIndex < parsed.blocks.length && parsed.blocks[blockIndex]!.to <= raw) blockIndex++;
+      const next = parsed.blocks[blockIndex];
+      const block = next && next.from <= raw ? next : undefined;
       const ruby = rubies.get(token.id);
       const segments = ruby?.segments.map(s => ({ ...fromLyricTime(s.time), text: s.text, status: s.timingStatus })) ?? [];
       const complete = segments.length > 0 && segments.every(usable);
       const time = usable(token) ? token : complete
         ? { startUs: segments[0]!.startUs!, endUs: segments.at(-1)!.endUs! } : undefined;
+      if (time) words.push({
+        startUs: time.startUs, endUs: time.endUs, plainOffset: start, offset: block?.from === raw ? raw + 1 : raw,
+      });
+      // 新注音可能跨越多个旧词。保留各词的定位，但组内只显示首个起点，不把旧分界插进基字。
+      if (block && block.from < raw) {
+        if (time && openEnd === undefined) tag(block.separator + 1, time.startUs);
+        if (time) openEnd = time.endUs;
+        continue;
+      }
       if (openEnd !== undefined && (!time || openEnd < time.startUs)) tag(raw, openEnd);
       openEnd = time?.endUs;
       if (!time) continue;
-      words.push({ startUs: time.startUs, endUs: time.endUs, plainOffset: start, offset: block ? block.from + 1 : raw });
       if (block && complete && block.span.baseText === token.text && block.span.reading === segments.map(s => s.text).join('')) {
         let position = block.separator + 1;
         for (const segment of segments) {

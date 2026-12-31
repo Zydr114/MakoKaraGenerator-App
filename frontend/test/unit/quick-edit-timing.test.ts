@@ -44,6 +44,11 @@ describe('快编时间戳和播放位置', () => {
     line.ruby[0]!.segments[0]!.time = {};
     expect(display(rows([line])[0]!)).toContain('{朝|[00:00:50]あさ}');
   });
+  it('草稿合并多个字的注音时只在读音侧显示组起点，仍按原词时间定位基字', () => {
+    const data = rows([original()], '先{朝光|あさひかり}');
+    expect(display(data[0]!)).toBe('[00:00:12]先[00:00:48]{朝光|[00:00:50]あさひかり}[00:02:50]');
+    expect(quickPlaybackTarget(data, 1_300_000, false)?.offset).toBe('先{朝'.length);
+  });
   it('只有行时间时用首尾标签，已关联的跟随行按主行时间定位，新增行不借用原行时间', () => {
     const source = { ...original(), tokens: [], ruby: [], primaryLineId: 'p' };
     const followed = rows([source], '新句\n先朝光', [{ ...original(), id: 'p', startUs: 9_000_000, endUs: 10_000_000 }]);

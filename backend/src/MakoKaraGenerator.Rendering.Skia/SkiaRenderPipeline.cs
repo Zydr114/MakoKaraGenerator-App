@@ -128,6 +128,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     private SKSurface? _reusableOutputSurface;
     private SKSurface? _reusableSrgbOutputSurface;
     private SKSurface? _reusableNv12OutputSurface;
+    private VulkanNv12Readback? _exportReadback;
+    private bool _triedExportReadback;
     private SKSurface? _reusableStraightOutputSurface;
     private (int Width, int Height) _outputSurfaceKey;
     private bool _disposed;
@@ -280,6 +282,28 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             }, measureSample);
     }
 
+    internal RenderFrame RenderExport(RenderRequest request, Action submitted)
+    {
+        if (request.OutputFormat != PixelFormat.Nv12 || request.TransparentBackground || request.Inspect
+            || _device is not VulkanSkiaRenderDevice device)
+            return Render(request);
+        RenderTarget target = request.ResolveTarget();
+        if ((target.PixelWidth & 3) != 0 || (target.PixelHeight & 1) != 0)
+            return Render(request);
+        if (!_triedExportReadback)
+        {
+            lock (device.SynchronizationRoot)
+            {
+                if (!_triedExportReadback && Environment.GetEnvironmentVariable("MAKO_EXPORT_DISABLE_ASYNC_READBACK") != "1")
+                    _exportReadback = device.TryCreateNv12Readback(target);
+                _triedExportReadback = true;
+            }
+        }
+        return _exportReadback is { } readback && readback.Target == target
+            ? readback.Render(this, request, device.SynchronizationRoot, submitted)
+            : Render(request);
+    }
+
     private RenderFrame ReadGpuPackedNv12Frame(SKSurface srgbSurface, RenderTarget target, long timeUs, DrawDiagnostics diagnostics)
     {
         int width = target.PixelWidth;
@@ -327,7 +351,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     }
 
     /// <summary>
-    /// 零拷贝导出专用：把整帧直接渲染并打包到原生 Vulkan packed-NV12 目标表面，正常帧零 CPU ReadPixels；
+    /// 把整帧直接渲染并打包到 Vulkan packed-NV12 目标表面，交给 DMA-BUF 或异步回读通道。
     /// 仅在低频预览采样时才额外读回一帧 BGRA。
     /// </summary>
     internal GpuZeroCopyFrameResult RenderToPackedNv12Target(RenderRequest request, SKSurface packedNv12Surface, bool capturePreviewBgra)
@@ -713,6 +737,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         _lastPartitions = null;
         Exception? error = SkiaNativeResourceCleanup.Run(null,
             ReleaseOutputSurface,
+            () => _exportReadback?.Dispose(),
             _alphaReadback.Dispose,
             _compositionProgram.Dispose,
             () => { if (_isolationResources.IsValueCreated) _isolationResources.Value.Dispose(); },

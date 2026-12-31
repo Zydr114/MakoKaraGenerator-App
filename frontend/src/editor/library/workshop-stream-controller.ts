@@ -4,6 +4,7 @@
 import { BackendError, ObservableValue, OutcomeUnknownError, type MakoClient } from '../../client';
 import type {
   DesktopPreviewBridge,
+  DesktopPreviewEvent,
   GpuDiagnosticsSummary,
   GpuPlaybackState,
   GpuPreviewStreamState,
@@ -13,7 +14,7 @@ import type {
   PreviewStreamApi,
   PreviewStreamTransport,
 } from '../../protocol';
-import { FrameNotifications, sameDiagnostics } from '../preview/frame-notifications';
+import { FrameNotifications, InputReplacementEvents, sameDiagnostics } from '../preview/frame-notifications';
 import { enqueueDesktopPreviewOperation, waitForDesktopPreviewCanvas } from '../preview/gpu-preview-controller';
 import { renderBackendErrorText } from '../preview/render-device';
 import { knownRenderFailureText } from '../preview/render-failure-text';
@@ -109,6 +110,7 @@ export class WorkshopStreamController {
   private needsRecreate = false;
   private needsReconcile = false;
   private readonly frameNotifications = new FrameNotifications();
+  private replacement: InputReplacementEvents | undefined;
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -116,62 +118,66 @@ export class WorkshopStreamController {
     private readonly size: PreviewSize,
     private readonly bridge: DesktopPreviewBridge,
   ) {
-    this.unsubscribe = bridge.onPreviewState((event) => {
-      if (this.disposed) return;
-      const current = this.stream;
-      if (
-        event.streamId !== undefined &&
-        (!current ||
-          event.streamId !== current.streamId ||
-          event.producerEpoch !== current.producerEpoch ||
-          event.inputGeneration !== current.inputGeneration)
-      ) {
-        return;
+    this.unsubscribe = bridge.onPreviewState(event => this.onPreviewState(event));
+  }
+
+  private onPreviewState(event: DesktopPreviewEvent): void {
+    if (this.disposed) return;
+    const current = this.stream;
+    if (
+      event.streamId !== undefined &&
+      (!current ||
+        event.streamId !== current.streamId ||
+        event.producerEpoch !== current.producerEpoch ||
+        event.inputGeneration !== current.inputGeneration)
+    ) {
+      if (this.attached) this.replacement?.remember(event);
+      return;
+    }
+    if (event.type === 'failed') {
+      this.blocked = true;
+      this.needsRecreate = true;
+      this.needsReconcile = true;
+      const message = knownRenderFailureText(event.code) ?? event.code ?? '试样连续预览失败';
+      const { diagnostics: _old, failureCode: _failureCode, ...previous } = this.state$.get();
+      this.state$.set({
+        ...previous,
+        status: 'error',
+        error: `试样失败：${message}`,
+        ...(event.code ? { failureCode: event.code } : {}),
+        ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
+      });
+      return;
+    }
+    if (this.blocked) return;
+    const view = this.state$.get();
+    if (event.type !== 'drawn') {
+      if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
+        this.state$.set({ ...view, diagnostics: event.diagnostics });
       }
-      if (event.type === 'failed') {
-        this.blocked = true;
-        this.needsRecreate = true;
-        this.needsReconcile = true;
-        const message = knownRenderFailureText(event.code) ?? event.code ?? '试样连续预览失败';
-        const { diagnostics: _old, failureCode: _failureCode, ...previous } = this.state$.get();
-        this.state$.set({
-          ...previous,
-          status: 'error',
-          error: `试样失败：${message}`,
-          ...(event.code ? { failureCode: event.code } : {}),
-          ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
-        });
-        return;
-      }
-      if (this.blocked) return;
-      const view = this.state$.get();
-      if (event.type !== 'drawn') {
-        if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
-          this.state$.set({ ...view, diagnostics: event.diagnostics });
-        }
-        return;
-      }
-      if (
-        this.attached &&
-        current &&
-        event.streamId === current.streamId &&
-        event.producerEpoch === current.producerEpoch &&
-        event.inputGeneration === current.inputGeneration &&
-        event.timelineResetId === this.wantPlayback?.timelineResetId &&
-        event.timeUs !== undefined &&
-        this.frameNotifications.shouldPublish(event, view, this.wantPlayback?.mode === 'playing')
-      ) {
-        const rev = this.wantTarget?.revision;
-        this.state$.set({
-          status: 'ready',
-          api: current.api,
-          transport: current.transport,
-          frameTimeUs: event.timeUs,
-          ...(rev ? { revision: rev } : {}),
-          ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
-        });
-      }
-    });
+      return;
+    }
+    if (
+      this.attached &&
+      current &&
+      this.streamKey === this.wantTarget?.key &&
+      event.streamId === current.streamId &&
+      event.producerEpoch === current.producerEpoch &&
+      event.inputGeneration === current.inputGeneration &&
+      event.timelineResetId === this.wantPlayback?.timelineResetId &&
+      event.timeUs !== undefined &&
+      this.frameNotifications.shouldPublish(event, view, this.wantPlayback?.mode === 'playing')
+    ) {
+      const rev = this.wantTarget?.revision;
+      this.state$.set({
+        status: 'ready',
+        api: current.api,
+        transport: current.transport,
+        frameTimeUs: event.timeUs,
+        ...(rev ? { revision: rev } : {}),
+        ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
+      });
+    }
   }
 
   /** 更新目标来源与播放状态；相同 key 的目标不会触发流重建或替换。 */
@@ -372,18 +378,28 @@ export class WorkshopStreamController {
             } else if (this.streamKey !== target.key) {
               // 同尺寸换模板/草稿走 In-Place 热更新：不提前 detach，若后端返回新池代次再回退重连。
               const prevStream = this.stream;
-              const nextStream = await this.client.gpuPreview.replaceInput(prevStream.streamId, {
-                expectedStreamRevision: prevStream.streamRevision,
-                ...body,
-              });
-              this.stream = nextStream;
+              const pending = this.replacement = new InputReplacementEvents(prevStream);
+              try {
+                this.stream = await this.client.gpuPreview.replaceInput(prevStream.streamId, {
+                  expectedStreamRevision: prevStream.streamRevision,
+                  ...body,
+                });
+              } finally {
+                this.replacement = undefined;
+              }
+              const nextStream = this.stream;
               this.streamKey = target.key;
               const hotKept = this.attached
+                && nextStream.streamId === prevStream.streamId
                 && nextStream.producerEpoch === prevStream.producerEpoch
                 && nextStream.poolGeneration === prevStream.poolGeneration;
               if (!hotKept) {
                 this.sentPlayback = undefined;
                 await this.detachIfAttached();
+              } else if (!this.blocked && this.enabled && !this.disposed) {
+                const early = pending.confirmed(nextStream);
+                if (early && this.wantTarget?.key === target.key && this.wantTarget.api === target.api) this.onPreviewState(early);
+                else if (early?.type === 'failed') this.needsReconcile = true;
               }
             }
 

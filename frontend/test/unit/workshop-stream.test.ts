@@ -41,7 +41,7 @@ const options = (): TemplatePreviewOptionsResponse => ({
   protocolVersion: '1',
 });
 
-function harness() {
+function harness(failHotSwap = false) {
   let nextStreamId = 0;
   let rev = 1;
   const listeners = new Set<(event: DesktopPreviewEvent) => void>();
@@ -98,9 +98,13 @@ function harness() {
           ...prev,
           streamRevision: String(rev),
           inputGeneration: String(rev),
-          producerEpoch: String(rev),
+          producerEpoch: failHotSwap ? prev.producerEpoch : String(rev),
           source: input.source ?? { kind: 'template', sourceId: 'tpl', sourceRevision: `r${rev}`, templateSample: { sampleId: input.templateSource!.sampleId, targetKey: input.templateSource!.targetKey ?? 'line' } },
         };
+        if (failHotSwap) {
+          listeners.forEach(fn => fn({ type:'failed', streamId, producerEpoch:next.producerEpoch,
+            inputGeneration:next.inputGeneration, code:'newTemplateFailure' }));
+        }
         streams.set(streamId, next);
         return next;
       },
@@ -201,6 +205,27 @@ describe('样式库 60fps 桌面连续预览流', () => {
       workshop.seek(2_000_000);
       await flushDesktopPreviewOperations();
       expect(workshop.state.stream?.frameTimeUs).toBe(2_000_000);
+    } finally {
+      workshop.dispose();
+      await flushDesktopPreviewOperations();
+      vi.useRealTimers();
+    }
+  });
+
+  it('试样热更新先收到失败时，不再向已停止的 Worker 发送播放控制', async () => {
+    vi.useFakeTimers();
+    const { client, bridge, log } = harness(true);
+    const workshop = new TemplateWorkshop(client, undefined, 0, () => performance.now(), {
+      bridge, api: () => 'vulkan', enabled: () => true,
+    });
+    try {
+      for (const id of ['a', 'b']) {
+        workshop.show({ kind:'saved', libraryId:'builtin', libraryRevision:'r1', summary:summary(id, id) }, 'builtin|' + id);
+        await vi.advanceTimersByTimeAsync(20);
+        await flushDesktopPreviewOperations();
+      }
+      expect(workshop.state.stream).toMatchObject({ status:'error', failureCode:'newTemplateFailure' });
+      expect(log.playbacks).toHaveLength(1);
     } finally {
       workshop.dispose();
       await flushDesktopPreviewOperations();

@@ -1,6 +1,6 @@
 import { BackendError, ObservableValue, OutcomeUnknownError, type MakoClient } from '../../client';
-import type { DesktopPreviewBridge, GpuDiagnosticsSummary, GpuPlaybackState, GpuPreviewStreamState, PreviewSize, PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
-import { FrameNotifications, sameDiagnostics } from './frame-notifications';
+import type { DesktopPreviewBridge, DesktopPreviewEvent, GpuDiagnosticsSummary, GpuPlaybackState, GpuPreviewStreamState, PreviewSize, PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
+import { FrameNotifications, InputReplacementEvents, sameDiagnostics } from './frame-notifications';
 import { knownRenderFailureText } from './render-failure-text';
 
 export interface GpuPreviewViewState {
@@ -137,7 +137,7 @@ export class GpuPreviewController {
   /** 背景媒体特征分析推进后，同一修订的固定输入需要重新捕获。 */
   private inputStale = false;
   private readonly frameNotifications = new FrameNotifications();
-  private earlyDrawn: { streamId: string; producerEpoch: string; inputGeneration: string; timelineResetId: string | undefined; timeUs: number; diagnostics?: GpuDiagnosticsSummary } | undefined;
+  private replacement: InputReplacementEvents | undefined;
   private readonly timings:{kind:string;streamId:string;inputGeneration:string;sourceRevision:string;rendererPerformanceMs:number}[]=[];
   private inputEffective(kind:string):void {
     if(!this.stream)return;
@@ -160,39 +160,40 @@ export class GpuPreviewController {
           return this.acceptanceEdit(red,green,blue,alpha);
         }};
     });
-    this.unsubscribe=bridge.onPreviewState(event=>{
-      if(this.disposed)return;
-      const current=this.stream;
-      if(event.type==='drawn'&&this.attached&&current&&event.streamId===current.streamId&&event.producerEpoch===current.producerEpoch&&event.inputGeneration!==current.inputGeneration&&event.inputGeneration!==undefined&&event.timeUs!==undefined){
-        this.earlyDrawn={streamId:event.streamId,producerEpoch:event.producerEpoch,inputGeneration:event.inputGeneration,timelineResetId:event.timelineResetId,timeUs:event.timeUs,...(event.diagnostics?{diagnostics:event.diagnostics}:{})};
-        return;
+    this.unsubscribe = bridge.onPreviewState(event => this.onPreviewState(event));
+  }
+  private onPreviewState(event: DesktopPreviewEvent): void {
+    if (this.disposed) return;
+    const current = this.stream;
+    if (event.streamId !== undefined && (!current || event.streamId !== current.streamId
+        || event.producerEpoch !== current.producerEpoch || event.inputGeneration !== current.inputGeneration)) {
+      if (this.attached) this.replacement?.remember(event);
+      return;
+    }
+    if (event.type === 'failed') {
+      this.blocked = true;
+      this.needsRecreate = true;
+      this.needsReconcile = true;
+      this.applyErrorState(knownRenderFailureText(event.code) ?? event.code ?? '连续预览失败', event.diagnostics);
+      return;
+    }
+    if (this.blocked) return;
+    const view = this.state$.get();
+    if (event.type !== 'drawn') {
+      if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
+        this.state$.set({ ...view, diagnostics: event.diagnostics });
       }
-      if(event.streamId!==undefined&&(!current||event.streamId!==current.streamId||event.producerEpoch!==current.producerEpoch||event.inputGeneration!==current.inputGeneration))return;
-      if (event.type === 'failed') {
-        this.blocked = true;
-        this.needsRecreate = true;
-        this.needsReconcile = true;
-        this.applyErrorState(knownRenderFailureText(event.code) ?? event.code ?? '连续预览失败', event.diagnostics);
-        return;
-      }
-      if (this.blocked) return;
-      const view = this.state$.get();
-      if (event.type !== 'drawn') {
-        if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
-          this.state$.set({ ...view, diagnostics: event.diagnostics });
-        }
-        return;
-      }
-      if (this.attached && current && event.streamId === current.streamId && event.producerEpoch === current.producerEpoch
-          && event.inputGeneration === current.inputGeneration && event.timelineResetId === this.want?.playback.timelineResetId
-          && event.timeUs !== undefined && this.frameNotifications.shouldPublish(event, view, this.want?.playback.mode === 'playing')) {
-        this.state$.set({
-          status: 'ready', api: current.api, transport: current.transport,
-          frameRevision: current.source.sourceRevision as Revision, frameTimeUs: event.timeUs, frameTimelineResetId: event.timelineResetId,
-          ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
-        });
-      }
-    });
+      return;
+    }
+    if (this.attached && current && event.streamId === current.streamId && event.producerEpoch === current.producerEpoch
+        && event.inputGeneration === current.inputGeneration && event.timelineResetId === this.want?.playback.timelineResetId
+        && event.timeUs !== undefined && this.frameNotifications.shouldPublish(event, view, this.want?.playback.mode === 'playing')) {
+      this.state$.set({
+        status: 'ready', api: current.api, transport: current.transport,
+        frameRevision: current.source.sourceRevision as Revision, frameTimeUs: event.timeUs, frameTimelineResetId: event.timelineResetId,
+        ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
+      });
+    }
   }
   matchesProject(projectSessionId: string): boolean { return !this.disposed && this.projectSessionId === projectSessionId; }
   isEnabled(): boolean { return this.enabled; }
@@ -360,9 +361,17 @@ export class GpuPreviewController {
                 const prevStream=this.stream;
                 this.inputStale=false;
                 sourceRevision=want.revision;
-                const nextStream=await this.client.gpuPreview.replaceInput(prevStream.streamId,{expectedStreamRevision:prevStream.streamRevision,source:{kind:'project',sourceId:this.projectSessionId,sourceRevision:want.revision}});
+                const pending = this.replacement = new InputReplacementEvents(prevStream);
+                try {
+                  this.stream = await this.client.gpuPreview.replaceInput(prevStream.streamId, {
+                    expectedStreamRevision: prevStream.streamRevision,
+                    source: { kind:'project', sourceId:this.projectSessionId, sourceRevision:want.revision },
+                  });
+                } finally {
+                  this.replacement = undefined;
+                }
                 sourceRevision=undefined;
-                this.stream=nextStream;
+                const nextStream=this.stream;
                 this.inputEffective('input-replacement-response');
                 const hotKept=this.attached&&nextStream.streamId===prevStream.streamId
                   &&nextStream.producerEpoch===prevStream.producerEpoch&&nextStream.poolGeneration===prevStream.poolGeneration;
@@ -370,10 +379,10 @@ export class GpuPreviewController {
                   ? want : undefined;
                 if(!hotKept){
                   await this.detachIfAttached();
-                }else if(this.earlyDrawn&&this.earlyDrawn.streamId===nextStream.streamId&&this.earlyDrawn.producerEpoch===nextStream.producerEpoch&&this.earlyDrawn.inputGeneration===nextStream.inputGeneration&&this.earlyDrawn.timelineResetId===this.want?.playback.timelineResetId){
-                  const early=this.earlyDrawn;
-                  this.earlyDrawn=undefined;
-                  this.state$.set({status:'ready',api:nextStream.api,transport:nextStream.transport,frameRevision:nextStream.source.sourceRevision as Revision,frameTimeUs:early.timeUs,frameTimelineResetId:early.timelineResetId,...(early.diagnostics?{diagnostics:early.diagnostics}:{})});
+                } else if (!this.blocked && this.enabled && !this.disposed) {
+                  const early = pending.confirmed(nextStream);
+                  if (early && nextStream.source.sourceRevision === this.want?.revision) this.onPreviewState(early);
+                  else if (early?.type === 'failed') this.needsReconcile = true;
                 }
               }
             }

@@ -1,5 +1,6 @@
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.Scripting.Execution;
 using MakoKaraGenerator.Scripting.Projection;
 using MakoKaraGenerator.TestSupport;
 
@@ -18,6 +19,20 @@ public sealed class FrameBindingScopeTests
     }
     private static FrameLine Line(ProjectSnapshot snapshot, SceneFrame scene, string id)
         => FrameProjection.Lines(scene, SceneProjection.Create(snapshot, ContentProjection.Create(snapshot))).Single(line => line.LineId.Value == id);
+
+    [Fact]
+    public void 晚期视觉投影只复用同次采样同实例的原场景()
+    {
+        var scene = RuntimeFrame(ProjectSnapshot.FromProject(LeadInFixture.Create(true)), 12_500_000);
+        var values = new FramePresentations { TokensInBinding = FrameProjection.Tokens(scene) };
+        var inputs = new FrameEffectHost.VisualInputs();
+        EffectInstanceId instance = new("visual");
+        inputs.Remember(instance, scene, values);
+        Assert.Same(values, inputs.For(instance, scene));
+        Assert.Null(inputs.For(new("other"), scene));
+        Assert.Null(inputs.For(instance, scene with { }));
+        Assert.Null(new FrameEffectHost.VisualInputs().For(instance, scene));
+    }
 
     [Theory]
     [InlineData(ProjectEffectBindingKind.Project)] [InlineData(ProjectEffectBindingKind.Branch)]

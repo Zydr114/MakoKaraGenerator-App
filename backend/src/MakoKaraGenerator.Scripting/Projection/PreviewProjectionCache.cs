@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Scripting.V2;
 
@@ -21,6 +22,9 @@ public sealed class PreviewProjectionCache
         internal ProjectSnapshot Snapshot { get; } = snapshot;
         internal ProjectSnapshot Session { get; set; } = snapshot;
         internal PreviewProjectionCache Cache => cache;
+        internal SessionStyles? Styles { get; set; }
+        internal TypographyView? Typography { get; set; }
+        internal Dictionary<(EffectBinding, SourceSubscription), ResolvedSourceSubscription> Subscriptions { get; } = [];
         public void Dispose() => Active.Value = _previous;
     }
 
@@ -67,6 +71,45 @@ public sealed class PreviewProjectionCache
         return current.Session = measured;
     }
 
+    private sealed record TypographyView(ProjectSnapshot Presentation, ImmutableArray<TokenTypographyRule> Rules, ProjectSnapshot Configured);
+
+    // 每次均先独立创建排版实例并执行全部声明与授权校验。只在本批中沿用结果完全相同的歌词视图。
+    // 每个几何后端已在 BindPresentation 前独立测量。含字幕时还须确认本提供方已测量出同一视图，
+    // 无预测量能力的后端继续独立持有尚待整形的目录。
+    internal static ProjectSnapshot WithTypography(ProjectSnapshot presentation, ILineGeometryProvider geometry,
+        ImmutableArray<TokenTypographyRule> rules, CancellationToken token)
+    {
+        if (rules.IsDefaultOrEmpty) return presentation;
+        var current = Active.Value;
+        if (current is null || !ReferenceEquals(current.Session, presentation)
+            || !TextPresentationCatalog.For(presentation, token).Rows.IsEmpty && (geometry is not ITextClusterProvider
+                || !ReferenceEquals(TextPresentationCatalog.Measure(presentation, geometry, token), presentation)))
+            return TextPresentationCatalog.WithLyricTypography(presentation, geometry, new(rules));
+        if (current.Typography is { } previous && ReferenceEquals(previous.Presentation, presentation)
+            && previous.Rules.AsSpan().SequenceEqual(rules.AsSpan())) return previous.Configured;
+        var configured = TextPresentationCatalog.WithLyricTypography(presentation, geometry, new(rules));
+        current.Typography = new(presentation, rules, configured);
+        return configured;
+    }
+
+    internal sealed record SessionStyles(ProjectSnapshot Snapshot, PreparedSourceMaterials? Materials,
+        ImmutableDictionary<TokenId, LyricStyle> Tokens, ImmutableDictionary<NodeId, LyricStyle> Marks, BaselineStyles Baseline);
+
+    // 同一轮 Bind 内的并行导出槽位共享不可变源外观。续接颜色、另一次脚本排版或不同材质均重新投影。
+    internal static SessionStyles Styles(ProjectSnapshot snapshot, PreparedSourceMaterials? materials)
+    {
+        var current = Active.Value;
+        if (current?.Styles is { } cached && ReferenceEquals(cached.Snapshot, snapshot)
+            && ReferenceEquals(cached.Materials, materials)) return cached;
+        var tokens = StaticStyleProjection.SourceStyles(snapshot);
+        var marks = StaticStyleProjection.MarkStyles(snapshot);
+        var baseline = StaticStyleProjection.CreateBaselineFromSources(snapshot, materials, null, tokens, marks);
+        var result = new SessionStyles(snapshot, materials, tokens, marks, baseline);
+        if (current is not null && (ReferenceEquals(current.Session, snapshot) || ReferenceEquals(current.Typography?.Configured, snapshot)))
+            current.Styles = result;
+        return result;
+    }
+
     // Base layout only determines which source identities exist. Final anchors, author state,
     // particle specs, counts and the schedule budget are evaluated anew by the current generation.
     internal static ImmutableArray<ParticleSource> BurstSources(TimelineProjection timeline, EffectInstanceId instance,
@@ -92,6 +135,19 @@ public sealed class PreviewProjectionCache
         if (cache?._timeline is { } timeline) return timeline;
         var created = TimelineProjection.Create(snapshot, ReplayReason.Initial, audio, token);
         if (cache != null) cache._timeline = created;
+        return created;
+    }
+
+    // 只共享同一轮绑定、同一时间线及同一读写范围的不可变身份集合。查询租约和取消令牌由各实例单独持有。
+    internal static ResolvedSourceSubscription Subscription(TimelineProjection timeline, EffectBinding binding, SourceSubscription subscription)
+    {
+        var current = Active.Value;
+        var cache = ReferenceEquals(current?.Cache._timeline, timeline) ? current?.Subscriptions : null;
+        var key = (binding, subscription);
+        if (cache is not null && cache.TryGetValue(key, out var resolved) && ReferenceEquals(resolved.Timeline, timeline))
+            return resolved;
+        var created = ResolvedSourceSubscription.Create(timeline, binding, subscription);
+        if (cache is { Count: < 16 }) cache[key] = created;
         return created;
     }
 

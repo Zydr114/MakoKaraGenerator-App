@@ -11,12 +11,13 @@ internal sealed partial class FrameEffectHost
     // A distinct host activity: no author object, DLL, Declare or legacy callbacks.
     private sealed record HostDirectGraphRuntime(EffectGraphDefinition Export, GraphBindingValue Binding);
 
-    private ActiveEffect LoadHostDirectGraph(CompiledFrameEffect definition)
+    private ActiveEffect LoadHostDirectGraph(int index)
     {
+        var definition = _definitions[index];
         if (definition.Artifact is not null || definition.EntryType is not null
             || definition.PackageDeclaration is not EffectGraphDefinition graph)
             throw new EffectOutputException("InvalidDirectGraphActivity", "宿主直接图须为无 DLL 的固定 v2 图导出。");
-        var scope = ResolvedSourceSubscription.Create(_timeline ?? throw new EffectOutputException("PureSourceIndexRequired", "纯图需要固定源订阅。"), definition.Binding, definition.Subscription);
+        var scope = SubscriptionFor(index, _timeline ?? throw new EffectOutputException("PureSourceIndexRequired", "纯图需要固定源订阅。"));
         var binding = new GraphBindingValue(definition.Resources.GetGraph(graph.Id), definition.Parameters, GraphUniformValues.Empty, GraphTransformValues.Empty);
         return new(definition, null, new(definition.Seed, definition.Id), scope, null, HostGraph: new(graph, binding));
     }

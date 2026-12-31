@@ -15,10 +15,38 @@ public sealed class GlyphFaceTests
     private static readonly ImageHandle Atlas = new ResourceCatalog("art", "sha256:" + new string('b', 64),
         [], [], ["glyphs.png"]).GetImage("glyphs.png");
 
+    [Fact]
+    public void 固定图集按来源和裁片复用且有界释放()
+    {
+        using var device = BaseMaterialRuntimeTests.Device(false);
+        using var pixels = new SKBitmap(256, 8);
+        pixels.Erase(SKColors.White);
+        using var image = SKImage.FromBitmap(pixels);
+        var descriptor = new GraphSurfaceDescriptor(new(0, 0, 256, 8), GraphCoordinateSpace.Canvas, SceneMatrix.Identity, 1, 1);
+        using var first = SkiaGraphSurface.Borrow(image, descriptor, ShaderSurfaceKind.Color, device);
+        using var other = SkiaGraphSurface.Borrow(image, descriptor, ShaderSurfaceKind.Color, device);
+        using var cache = new GlyphAtlasCropCache();
+        var cell = new Rect2(0, 0, 1d / 256, 1);
+        var shader = cache.Borrow(first, cell);
+        Assert.Same(shader, cache.Borrow(first, cell));
+        Assert.NotSame(shader, cache.Borrow(other, cell));
+        for (int i = 1; i < GlyphAtlasCropCache.Capacity; i++)
+            cache.Borrow(first, new(i / 256d, 0, (i + 1) / 256d, 1));
+        Assert.Equal(IntPtr.Zero, shader.Handle);
+        var last = cache.Borrow(first, cell);
+        Assert.NotEqual(IntPtr.Zero, last.Handle);
+        cache.Dispose();
+        Assert.Equal(IntPtr.Zero, last.Handle);
+        Assert.NotEqual(IntPtr.Zero, image.Handle);
+        Assert.Throws<ObjectDisposedException>(() => cache.Borrow(first, cell));
+    }
+
     [SkippableTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void 图集保持字位并按同一词元的扫字路径分层着色(bool gpu)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void 图集保持字位并按同一词元的扫字路径分层着色(bool gpu, bool fixedAtlas)
     {
         Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = BaseMaterialRuntimeTests.Device(gpu);
@@ -27,7 +55,10 @@ public sealed class GlyphFaceTests
         for (int y = 0; y < 8; y++)
             for (int x = 8; x < 16; x++) pixels.SetPixel(x, y, y < 2 ? SKColors.Transparent : SKColors.Blue);
         using var image = SKImage.FromBitmap(pixels);
-        using var input = SkiaGraphSurface.Borrow(image, new(new(0, 0, 16, 8), GraphCoordinateSpace.Canvas, SceneMatrix.Identity, 1, 1), ShaderSurfaceKind.Color);
+        var descriptor = new GraphSurfaceDescriptor(new(0, 0, 16, 8), GraphCoordinateSpace.Canvas, SceneMatrix.Identity, 1, 1);
+        using var input = fixedAtlas
+            ? SkiaGraphSurface.Borrow(image, descriptor, ShaderSurfaceKind.Color, device)
+            : SkiaGraphSurface.Borrow(image, descriptor, ShaderSurfaceKind.Color);
         using SceneImageEffectResources resources = new([], null, [], null, [KeyValuePair.Create(Atlas, input)]);
         using var renderer = new SkiaRenderPipeline(null, null, null, resources, false, device, false);
         var line = LyricLine.Create("line", "日日", new(0, 4_000_000), TimingStatus.Confirmed,

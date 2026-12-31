@@ -79,6 +79,7 @@ public sealed class PresetStyleResolver
     /// <summary>渲染宿主可观察属性回退；只读响应始终携带完整诊断。</summary>
     public Action<string, StyleEvaluationDiagnostic>? OnEvaluationFailure { get; init; }
     private readonly PresetApplications _applications;
+    private readonly HashSet<string> _tokenPresets;
     private readonly ImmutableDictionary<string, (LyricBranch Branch, LyricLine Line)> _lines;
     // 解析器只读不可变输入，同一参数的结果恒定：逐帧与每次锚点补算重复解析同一行／文字对象时复用，
     // 不再逐次叠加各层并分配来源表。上限只防异常的路径组合失控，超出后照常解析不再记忆。
@@ -101,6 +102,9 @@ public sealed class PresetStyleResolver
         _lyrics = lyrics;
         _projectOverride = styleOverride;
         _applications = applications;
+        _tokenPresets = applications.Items
+            .Where(static application => application.Enabled && application.Target.Kind == ProjectEffectBindingKind.Tokens)
+            .Select(static application => application.Target.Ids[0]).ToHashSet(StringComparer.Ordinal);
         _nodes = presentation.Nodes.Where(node => node.StyleOverride is not null)
             .ToDictionary(node => node.Id, node => node.StyleOverride!, StringComparer.Ordinal);
         _clips = presentation.Programs.SelectMany(program => program.Clips.Where(clip => clip.StyleOverride is not null)
@@ -143,13 +147,31 @@ public sealed class PresetStyleResolver
         var path = nodePath switch { null => default, ImmutableArray<string> array => array, _ => [.. nodePath] };
         var key = new LyricsKey(lineId, tokenId, clipId, path);
         if (_lyricsMemo.TryGetValue(key, out var cached)) return cached;
-        var resolved = ResolveLyrics(source, lineId, tokenId, clipId, nodePath);
-        if (Volatile.Read(ref _lyricsMemoCount) < MaximumLyricsMemo && _lyricsMemo.TryAdd(key, resolved))
-            Interlocked.Increment(ref _lyricsMemoCount);
+        LyricToken? token = tokenId is null ? null : source.Line.Tokens.SingleOrDefault(item => item.Id == tokenId)
+            ?? throw new ArgumentException("文字对象不属于所选行。", nameof(tokenId));
+        // 只有未覆写、未单独应用模板的文字对象可以继承同一装载路径的行结果。
+        // 表达式依赖逐字演唱者且带有求值诊断，仍按原有粒度独立求值。
+        bool inherits = token is { StyleOverride: null or { IsEmpty: true } } && !_tokenPresets.Contains(token.Id);
+        var lineKey = key with { TokenId = null };
+        if (inherits && _lyricsMemo.TryGetValue(lineKey, out var line) && !line.HasExpressions)
+        {
+            Remember(key, line);
+            return line;
+        }
+        var resolved = ResolveLyrics(source, lineId, token, clipId, nodePath);
+        Remember(key, resolved);
+        // 建源基线时通常先查字再查行，此时第一字也能为后续对象提供静态行结果。
+        if (inherits && !resolved.HasExpressions) Remember(lineKey, resolved);
         return resolved;
     }
 
-    private PresetStyleResolution ResolveLyrics((LyricBranch Branch, LyricLine Line) source, string lineId, string? tokenId,
+    private void Remember(LyricsKey key, PresetStyleResolution resolution)
+    {
+        if (Volatile.Read(ref _lyricsMemoCount) < MaximumLyricsMemo && _lyricsMemo.TryAdd(key, resolution))
+            Interlocked.Increment(ref _lyricsMemoCount);
+    }
+
+    private PresetStyleResolution ResolveLyrics((LyricBranch Branch, LyricLine Line) source, string lineId, LyricToken? token,
         string? clipId, IReadOnlyList<string>? nodePath)
     {
         var layers = TargetLayers(source.Branch, nodePath, clipId, includeSelf: true);
@@ -157,12 +179,9 @@ public sealed class PresetStyleResolver
         string linePath = branchPath + ".lines." + source.Line.Id;
         Apply(layers, new(ProjectEffectBindingKind.Lines, ids: [lineId]));
         layers.Overlay(source.Line.StyleOverride, linePath + ".styleOverride");
-        LyricToken? token = null;
-        if (tokenId is not null)
+        if (token is not null)
         {
-            token = source.Line.Tokens.SingleOrDefault(item => item.Id == tokenId)
-                ?? throw new ArgumentException("文字对象不属于所选行。", nameof(tokenId));
-            Apply(layers, new(ProjectEffectBindingKind.Tokens, ids: [tokenId]));
+            Apply(layers, new(ProjectEffectBindingKind.Tokens, ids: [token.Id]));
             layers.Overlay(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
         }
         return Complete(layers, source.Branch, source.Line, token);

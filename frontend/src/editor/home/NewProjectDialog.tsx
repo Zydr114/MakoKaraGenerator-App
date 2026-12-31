@@ -175,7 +175,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
         setBusy,
       );
       setBusy('正在读取工程');
-      props.onCreated(await EditorSession.attach(client, summary.projectSessionId, { composition: comp }));
+      props.onCreated(await EditorSession.attach(client, summary.projectSessionId, { summary, composition: comp }));
     } catch (e) {
       setError(`新建失败：${errorText(e)}`);
     } finally {

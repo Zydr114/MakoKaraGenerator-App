@@ -13,6 +13,8 @@ public sealed record BackendPreviewInputCaptureResult(BackendPreviewPinnedInput?
 
 public sealed partial class ProjectSession
 {
+    private readonly PreviewPackageDirectoryCache _previewPackages = new();
+
     private ProjectSnapshot CapturePreviewSnapshot(Project project)
     {
         var snapshot = ProjectSnapshot.FromProject(project);
@@ -65,7 +67,11 @@ public sealed partial class ProjectSession
                 : CapturePreviewSnapshot(project);
             IRenderFrameSessionFactory capturedFactory = captureResourceFactory?.Invoke(AudioAssetId) ?? factory;
             var lease = captureRuntimeSource ? AcquireProjectRuntimeInput(snapshot) : null;
-            if (lease != null && recolor) lease.PreviewBasis = previewBasis!.PreparedInput;
+            if (lease != null)
+            {
+                lease.PreviewPackages = _previewPackages;
+                if (recolor) lease.PreviewBasis = previewBasis!.PreparedInput;
+            }
             return new(new(new("project", ProjectSessionId, revision), snapshot, capturedFactory)
                 { CapturedProjectSession = this, CapturedProject = project }, null, lease);
         }

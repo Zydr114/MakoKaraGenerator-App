@@ -46,8 +46,11 @@ internal sealed class GraphBindingBudget(GraphBindingBudget.Scope scope)
                 foreach (var layer in stroke.Layers) ChargeMaterialValue(write, layer.Material, token);
                 break;
             case TextWrite.MaterialUniform uniform:
+                ArgumentException.ThrowIfNullOrWhiteSpace(uniform.NodeId);
+                ArgumentException.ThrowIfNullOrWhiteSpace(uniform.Name);
+                ArgumentNullException.ThrowIfNull(uniform.Value);
                 ChargePayload(write, uniform.Material.Identity, ParameterValues.Empty,
-                    new([new((uniform.NodeId, uniform.Name), uniform.Value)]), GraphTransformValues.Empty, 0, 0, token);
+                    GraphUniformValues.Empty, GraphTransformValues.Empty, 0, 0, token);
                 break;
             default: throw Invalid("未知材质事务写入。");
         }
@@ -156,15 +159,20 @@ internal sealed class GraphBindingBudget(GraphBindingBudget.Scope scope)
                 default: throw Invalid("未知参数值。");
             }
         }
-        foreach (var pair in uniforms.Values)
+        // 单项原始写入直接计费，图和临时层仍逐项计费完整快照。
+        if (write is TextWrite.MaterialUniform uniform)
+            ChargeUniform(uniform.NodeId, uniform.Name, uniform.Value);
+        else
+            foreach (var pair in uniforms.Values) ChargeUniform(pair.Key.NodeId, pair.Key.Name, pair.Value);
+
+        void ChargeUniform(string nodeId, string name, UniformValue value)
         {
-            token.ThrowIfCancellationRequested(); Text(pair.Key.NodeId); Text(pair.Key.Name); Add(0, 96);
-            var value = pair.Value;
+            token.ThrowIfCancellationRequested(); Text(nodeId); Text(name); Add(0, 96);
             if (value.Image is { } image)
             {
                 Text(image.Identity.PackageId); Text(image.Identity.Revision); Text(image.Identity.ExportId);
                 Add(1, 8);
-                continue;
+                return;
             }
             int components = value.Kind switch
             {

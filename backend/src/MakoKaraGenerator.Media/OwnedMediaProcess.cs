@@ -16,6 +16,7 @@ internal sealed class OwnedMediaProcess : IDisposable
     private Exception? _terminationError;
     private OwnedMediaProcess(Process process)
     { _process = process; _errors = ReadTextAsync(process.StandardError, RetainedErrorCharacters, false, CancellationToken.None); }
+    internal int ProcessId => _process.Id;
     internal Task<string> Errors => _errors;
     internal Stream Output => _process.StandardOutput.BaseStream;
     internal static OwnedMediaProcess Start(string executable, IEnumerable<string> arguments, string? workingDirectory = null)

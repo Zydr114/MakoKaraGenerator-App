@@ -81,6 +81,7 @@ public sealed partial class WorkerProcessProxy
         deadline.CancelAfter(timeout);
 
         var capabilities = await GetRuntimeInputCapabilitiesAsync(timeout, deadline.Token).ConfigureAwait(false);
+        trace?.Mark("capabilities");
         Guid nextSessionId = Guid.NewGuid();
         bool delta = !transparentBackground && !next.GraphPixelChecks && next.PreviewBaseHash == currentSession.SourceSha256;
 

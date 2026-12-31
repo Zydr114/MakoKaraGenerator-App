@@ -10,13 +10,17 @@ public static class StaticStyleProjection
 {
     /// <summary>固定全部源元素／行、文字标记和组的真实外观，各实例读取同一份基线。</summary>
     public static Fx.BaselineStyles CreateBaseline(ProjectSnapshot snapshot, PreparedSourceMaterials? materials = null, SceneFrame? scene = null)
+        => CreateBaselineFromSources(snapshot, materials, scene, SourceStyles(snapshot, scene), MarkStyles(snapshot, scene));
+
+    internal static Fx.BaselineStyles CreateBaselineFromSources(ProjectSnapshot snapshot, PreparedSourceMaterials? materials, SceneFrame? scene,
+        ImmutableDictionary<Fx.TokenId, LyricStyle> tokens, ImmutableDictionary<Fx.NodeId, LyricStyle> marks)
     {
-        var baseline = new Fx.BaselineStyles(SourceStyles(snapshot, scene)
-        .Select(pair => new KeyValuePair<Fx.TokenId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
-        LineStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.LineId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
-        MarkStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.NodeId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
-        SceneDefinitionBuilder.Build(snapshot).Elements.Where(static node => node.Kind == SceneElementKind.Group)
-            .Select(static node => new KeyValuePair<Fx.NodeId, Fx.GroupStyleView>(new(node.Id), new(1))));
+        var baseline = new Fx.BaselineStyles(
+            tokens.Select(pair => new KeyValuePair<Fx.TokenId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
+            LineStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.LineId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
+            marks.Select(pair => new KeyValuePair<Fx.NodeId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
+            SceneDefinitionBuilder.Build(snapshot).Elements.Where(static node => node.Kind == SceneElementKind.Group)
+                .Select(static node => new KeyValuePair<Fx.NodeId, Fx.GroupStyleView>(new(node.Id), new(1))));
         return scene is null ? baseline : baseline.WithLoaded(LoadedSourceStyles(snapshot, scene)
             .Select(pair => new KeyValuePair<Fx.TokenFamilyTarget, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
             LoadedLineStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.LineTarget, Fx.StyleView>(pair.Key, View(pair.Value, materials))));
@@ -186,25 +190,36 @@ public static class StaticStyleProjection
     };
 
     /// <summary>将最终帧输出投影为现有绘制描述；无变化返回原实例并保留所有未写字段。</summary>
-    public static LyricStyle Apply(LyricStyle source, Fx.StyleUpdate update)
-    {
-        return ApplyCore(source, update, false, null);
-    }
+    public static LyricStyle Apply(LyricStyle source, Fx.StyleUpdate update) => ApplyCore(source, update, false, null).Style;
+
     /// <summary>明确生成固定字形的绘制描述；包材质的白色字段仅作几何种子，不能当最终彩色外观。</summary>
-    public static LyricStyle ApplyDrawingStyle(LyricStyle source, Fx.StyleUpdate update, PreparedSourceMaterials? materials = null) => ApplyCore(source, update, true, materials);
-    private static LyricStyle ApplyCore(LyricStyle source, Fx.StyleUpdate update, bool geometrySeed, PreparedSourceMaterials? materials)
+    public static LyricStyle ApplyDrawingStyle(LyricStyle source, Fx.StyleUpdate update, PreparedSourceMaterials? materials = null)
+        => ProjectDrawingStyle(source, update, materials).Style;
+
+    internal readonly record struct Drawing(LyricStyle Source, Fx.StyleUpdate Update, PreparedSourceMaterials? Materials,
+        LyricStyle Style, Fx.StyleView Appearance)
+    {
+        internal bool Matches(LyricStyle source, Fx.StyleUpdate update, PreparedSourceMaterials? materials) =>
+            ReferenceEquals(Source, source) && ReferenceEquals(Update, update) && ReferenceEquals(Materials, materials);
+    }
+
+    internal static Drawing ProjectDrawingStyle(LyricStyle source, Fx.StyleUpdate update, PreparedSourceMaterials? materials)
+        => ApplyCore(source, update, true, materials);
+
+    private static Drawing ApplyCore(LyricStyle source, Fx.StyleUpdate update, bool geometrySeed, PreparedSourceMaterials? materials)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(update);
         var baseline = View(source, materials); var result = update.Apply(baseline);
-        bool sourcePackage = !SourceMaterialCatalog.Collect(source).IsEmpty;
-        if (result == baseline && !(geometrySeed && sourcePackage)) return source;
-        return ProjectDrawingAppearance(source, baseline, result, geometrySeed, sourcePackage);
+        bool sourcePackage = HasPackage(source);
+        var style = result == baseline && !(geometrySeed && sourcePackage) ? source
+            : ProjectDrawingAppearance(source, baseline, result, geometrySeed, sourcePackage);
+        return new(source, update, materials, style, result);
     }
     /// <summary>从最终中立外观生成固定字形种子；不从父层白色种子重建包材质。</summary>
     public static LyricStyle DrawingAppearance(LyricStyle source, Fx.StyleView result, PreparedSourceMaterials? materials = null)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(result);
-        return ProjectDrawingAppearance(source, View(source, materials), result, true, !SourceMaterialCatalog.Collect(source).IsEmpty);
+        return ProjectDrawingAppearance(source, View(source, materials), result, true, HasPackage(source));
     }
     private static LyricStyle ProjectDrawingAppearance(LyricStyle source, Fx.StyleView baseline, Fx.StyleView result, bool geometrySeed, bool sourcePackage)
     {
@@ -272,8 +287,7 @@ public static class StaticStyleProjection
     {
         var unsung = style.Unsung;
         var sung = style.Sung;
-        if (unsung.Fill.Material is not MaterialSpec.PackageMaterial && sung.Fill.Material is not MaterialSpec.PackageMaterial
-            && !HasPackage(unsung.Strokes) && !HasPackage(sung.Strokes.Value)) return style;
+        if (!HasPackage(style)) return style;
         return style with
         {
             Unsung = unsung with { Fill = SeedFill(unsung.Fill), Strokes = SeedStrokes(unsung.Strokes) },
@@ -285,6 +299,9 @@ public static class StaticStyleProjection
         };
     }
     private static FillSpec SeedFill(FillSpec fill) => fill.Material is MaterialSpec.PackageMaterial ? new() { Color = RgbaColor.White } : fill;
+    private static bool HasPackage(LyricStyle style) =>
+        style.Unsung.Fill.Material is MaterialSpec.PackageMaterial || style.Sung.Fill.Material is MaterialSpec.PackageMaterial
+        || HasPackage(style.Unsung.Strokes) || HasPackage(style.Sung.Strokes.Value);
     private static bool HasPackage(StrokeLayers? layers)
     {
         if (layers is not null)

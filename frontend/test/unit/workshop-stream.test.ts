@@ -41,7 +41,7 @@ const options = (): TemplatePreviewOptionsResponse => ({
   protocolVersion: '1',
 });
 
-function harness() {
+function harness(failHotSwap = false) {
   let nextStreamId = 0;
   let rev = 1;
   const listeners = new Set<(event: DesktopPreviewEvent) => void>();
@@ -98,9 +98,13 @@ function harness() {
           ...prev,
           streamRevision: String(rev),
           inputGeneration: String(rev),
-          producerEpoch: String(rev),
+          producerEpoch: failHotSwap ? prev.producerEpoch : String(rev),
           source: input.source ?? { kind: 'template', sourceId: 'tpl', sourceRevision: `r${rev}`, templateSample: { sampleId: input.templateSource!.sampleId, targetKey: input.templateSource!.targetKey ?? 'line' } },
         };
+        if (failHotSwap) {
+          listeners.forEach(fn => fn({ type:'failed', streamId, producerEpoch:next.producerEpoch,
+            inputGeneration:next.inputGeneration, code:'newTemplateFailure' }));
+        }
         streams.set(streamId, next);
         return next;
       },
@@ -169,10 +173,95 @@ function harness() {
     },
   };
 
-  return { client, bridge, log };
+  const draw = (timeUs: number) => {
+    const stream = [...streams.values()][0]!;
+    const { timelineResetId } = log.playbacks.at(-1)!;
+    listeners.forEach(listener => listener({ type: 'drawn', streamId: stream.streamId, producerEpoch: stream.producerEpoch,
+      inputGeneration: stream.inputGeneration, timelineResetId, timeUs }));
+  };
+  return { client, bridge, log, draw };
 }
 
 describe('样式库 60fps 桌面连续预览流', () => {
+  it('试样播放头独立运行，逐帧确认不逐帧通知整个编辑页，定位立即更新', async () => {
+    vi.useFakeTimers();
+    const { client, bridge, draw } = harness();
+    const workshop = new TemplateWorkshop(client, undefined, 0, () => performance.now(), {
+      bridge, api: () => 'vulkan', enabled: () => true,
+    });
+    try {
+      workshop.show({ kind: 'saved', libraryId: 'builtin', libraryRevision: 'r1', summary: summary('a', 'ta1') }, 'builtin|a');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      workshop.play();
+      await flushDesktopPreviewOperations();
+      const published = vi.fn();
+      workshop.state$.subscribe(published);
+      for (let i = 1; i <= 60; i++) {
+        vi.advanceTimersByTime(17);
+        draw(WORKSHOP_DEFAULT_TIME_US + i * 17_000);
+      }
+      expect(published).toHaveBeenCalledTimes(12);
+      workshop.seek(2_000_000);
+      await flushDesktopPreviewOperations();
+      expect(workshop.state.stream?.frameTimeUs).toBe(2_000_000);
+    } finally {
+      workshop.dispose();
+      await flushDesktopPreviewOperations();
+      vi.useRealTimers();
+    }
+  });
+
+  it('试样等待画布期间释放，立即关闭尚未附着的流', async () => {
+    vi.useFakeTimers();
+    let draw: FrameRequestCallback | undefined;
+    vi.stubGlobal('document', { getElementById:() => null });
+    vi.stubGlobal('requestAnimationFrame',(callback: FrameRequestCallback) => { draw=callback; return 71; });
+    const cancel = vi.fn();
+    vi.stubGlobal('cancelAnimationFrame',cancel);
+    const { client, bridge, log } = harness();
+    const workshop = new TemplateWorkshop(client, undefined, 0, () => performance.now(), {
+      bridge, api: () => 'vulkan', enabled: () => true,
+    });
+    try {
+      workshop.show({ kind:'saved', libraryId:'builtin', libraryRevision:'r1', summary:summary('a', 'a') }, 'builtin|a');
+      await vi.advanceTimersByTimeAsync(20);
+      expect(draw).toBeDefined();
+      workshop.dispose();
+      expect(cancel).toHaveBeenCalledWith(71);
+      await flushDesktopPreviewOperations();
+      expect(log.gpuCloses).toEqual(['gs-1']);
+      expect(log.attaches).toHaveLength(0);
+    } finally {
+      workshop.dispose();
+      draw?.(performance.now());
+      await flushDesktopPreviewOperations();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('试样热更新先收到失败时，不再向已停止的 Worker 发送播放控制', async () => {
+    vi.useFakeTimers();
+    const { client, bridge, log } = harness(true);
+    const workshop = new TemplateWorkshop(client, undefined, 0, () => performance.now(), {
+      bridge, api: () => 'vulkan', enabled: () => true,
+    });
+    try {
+      for (const id of ['a', 'b']) {
+        workshop.show({ kind:'saved', libraryId:'builtin', libraryRevision:'r1', summary:summary(id, id) }, 'builtin|' + id);
+        await vi.advanceTimersByTimeAsync(20);
+        await flushDesktopPreviewOperations();
+      }
+      expect(workshop.state.stream).toMatchObject({ status:'error', failureCode:'newTemplateFailure' });
+      expect(log.playbacks).toHaveLength(1);
+    } finally {
+      workshop.dispose();
+      await flushDesktopPreviewOperations();
+      vi.useRealTimers();
+    }
+  });
+
   it('默认走连续流零 PNG 拉取；切换模板/目标走原地热替换；切材质焦点零网络请求；60fps 试播与 5 秒循环/停尾', async () => {
     vi.useFakeTimers();
     try {

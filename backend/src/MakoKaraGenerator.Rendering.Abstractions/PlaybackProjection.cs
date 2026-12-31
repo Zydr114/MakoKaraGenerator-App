@@ -103,14 +103,23 @@ public static class PlaybackProjection
                     if (!performance.TokensMatchLineText) continue;
                     foreach (var sampled in performance.Tokens)
                     {
-                        if (!sampled.IsCurrent || sampled.Source != ProgressSource.FromToken) continue;
-                        var source = line.Tokens[sampled.Index]; Fx.TokenId tokenId = new(source.Id);
-                        var range = new Fx.TimeRange(source.Time!.Value.StartUs, source.Time.Value.EndUs);
-                        yield return (track.Value, new(branchId.Value, lineId, bindingId, range, Fx.ProgressSource.Token, tokenId,
-                            Fx.StableIdentities.Occurrence(branchId.Value, lineId, tokenId, range)), sampled.Progress);
+                        if (CurrentToken(branchId.Value, lineId, bindingId, line, sampled) is { } identity)
+                            yield return (track.Value, identity, sampled.Progress);
                     }
                 }
             }
         }
+    }
+
+    // 端点投影与正式播放头共用真实逐字采样的当前判定和稳定身份。
+    internal static Fx.CursorIdentity? CurrentToken(Fx.BranchId branchId, Fx.LineId lineId, Fx.BindingId bindingId,
+        LyricLine line, TokenSample sampled)
+    {
+        if (!sampled.IsCurrent || sampled.Source != ProgressSource.FromToken) return null;
+        var source = line.Tokens[sampled.Index];
+        Fx.TokenId tokenId = new(source.Id);
+        var range = new Fx.TimeRange(source.Time!.Value.StartUs, source.Time.Value.EndUs);
+        return new(branchId, lineId, bindingId, range, Fx.ProgressSource.Token, tokenId,
+            Fx.StableIdentities.Occurrence(branchId, lineId, tokenId, range));
     }
 }

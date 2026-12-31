@@ -41,6 +41,28 @@ public sealed class PresetApplicationsTests
     }
 
     [Fact]
+    public void 未覆写的文字对象可先于行解析_按装载路径继承且不覆盖逐字模板()
+    {
+        var source = Apply(Source(), Static("clip", RgbaColor.Black, LyricStyleProperty.Opacity),
+            new(ProjectEffectBindingKind.Clips, ids: ["clip"]));
+        var resolver = new PresetStyleResolver(source.StyleOverride, source.Lyrics, source.PresetApplications, source.LyricPresentation);
+        var first = resolver.ResolveLyrics("l1", "t1", "clip");
+        Assert.Same(first, resolver.ResolveLyrics("l1", "t2", "clip"));
+        Assert.Same(first, resolver.ResolveLyrics("l1", clipId: "clip"));
+        Assert.NotEqual(first.Style.Opacity, resolver.ResolveLyrics("l1", "t2").Style.Opacity);
+        Assert.Throws<ArgumentException>(() => resolver.ResolveLyrics("l1", "t3", "clip"));
+
+        var changed = Apply(source, Static("token", RgbaColor.Black, LyricStyleProperty.SungFill),
+            new(ProjectEffectBindingKind.Tokens, ids: ["t2"]));
+        var withToken = new PresetStyleResolver(changed.StyleOverride, changed.Lyrics, changed.PresetApplications, changed.LyricPresentation);
+        var parent = withToken.ResolveLyrics("l1", clipId: "clip");
+        Assert.Same(parent, withToken.ResolveLyrics("l1", "t1", "clip"));
+        var own = withToken.ResolveLyrics("l1", "t2", "clip");
+        Assert.NotEqual(parent.Sources[LyricStyleProperty.SungFill], own.Sources[LyricStyleProperty.SungFill]);
+        Assert.Equal(RgbaColor.Black, own.Style.SungColor);
+    }
+
+    [Fact]
     public void 每层手动覆写优先于同层模板且下层模板覆盖上层手动值()
     {
         var source = Source();

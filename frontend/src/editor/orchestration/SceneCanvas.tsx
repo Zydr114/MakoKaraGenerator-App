@@ -117,13 +117,13 @@ export function SceneCanvas(props: {
     const refresh = () => trackMeasurement();
     refresh();
     document.addEventListener('visibilitychange', refresh);
-    // 播放期间不需要测量时间帧。暂停后仍需采样拖动中的播放头。
-    const timer = replacing || (mode === 'time' && playing) ? undefined : setInterval(refresh, 100);
+    // 暂停拖动由显式定位事件触发，稳定时间由测量控制器一次性安排。
+    const offTimeline = mode === 'time' && !playing && !replacing ? audio?.timelineReset$.subscribe(refresh) : undefined;
     return () => {
-      clearInterval(timer);
+      offTimeline?.();
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [trackMeasurement, playing, replacing, mode]);
+  }, [trackMeasurement, playing, replacing, mode, audio, audioState.status, session.latestRevision]);
 
   const leadInUs = props.leadIn && leadInPreviewTime(props.leadIn, audioState.durationUs);
   const selected = useMemo(() => !view.rangeWarning && view.lineIds && view.lineIds.length > 1

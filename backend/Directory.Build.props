@@ -17,6 +17,19 @@
     <TieredPGO Condition="$([MSBuild]::IsOSPlatform('Windows'))">false</TieredPGO>
   </PropertyGroup>
 
+  <!-- 桌面与 Web 自包含发布反复启动独立 Worker，提前编译其宿主和渲染代码。
+       普通构建、测试和开发工具不拉取 Crossgen2。保留显式关闭预编译的选项。 -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(SelfContained)' == 'true'
+      and ('$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'win-x64')
+      and ('$(MSBuildProjectName)' == 'MakoKaraGenerator.Backend.Server' or '$(MSBuildProjectName)' == 'MakoKaraGenerator.Backend.Worker')">
+    <PublishReadyToRun Condition="'$(PublishReadyToRun)' == ''">true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishReadyToRun)' == 'true'">
+    <!-- Roslyn 按 SDK 实际文件计算参考身份，Server、Worker 和工具链使用同一份可移植 IL。 -->
+    <PublishReadyToRunExclude Include="MakoKaraGenerator.Scripting.Abstractions.dll" />
+  </ItemGroup>
+
   <!-- 质量门禁：警告即错误，避免带着问题前进（docs/roadmap.md §17） -->
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

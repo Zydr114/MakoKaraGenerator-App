@@ -115,6 +115,40 @@ test('desktop locale bridge is frozen and forwards locale IPC channels', async (
   ]);
 });
 
+test('consumer lookup warms the renderer clock without delaying stream creation or resampling on first control',async()=>{
+  const f=await fixture();
+  const invoke=f.ipc.invoke;
+  let samples=0,lookupReturned=false,release;
+  const first=new Promise(resolve=>{release=resolve;});
+  f.ipc.invoke=async(name,...args)=>{
+    if(name==='mako-gpu:clock'&&++samples===1)await first;
+    return invoke(name,...args);
+  };
+  const lookup=f.api.consumerId().then(()=>{lookupReturned=true;});
+  await turn();
+  assert.equal(lookupReturned,true);assert.equal(samples,1);
+  release();await lookup;await turn();
+  assert.equal(samples,5);
+  const state=f.api.setPlaybackState(f.control());await turn();
+  assert.equal(samples,5);
+  f.pending.shift().resolve({controlSeq:1});await state;
+});
+
+test('failed clock warmup can retry on first control',async()=>{
+  const f=await fixture();
+  const invoke=f.ipc.invoke;
+  let samples=0;
+  f.ipc.invoke=async(name,...args)=>{
+    if(name==='mako-gpu:clock'&&++samples===1)throw new Error('temporary failure');
+    return invoke(name,...args);
+  };
+  await f.api.consumerId();await turn();
+  assert.equal(samples,1);
+  const state=f.api.setPlaybackState(f.control());await turn();
+  assert.equal(samples,6);
+  f.pending.shift().resolve({controlSeq:1});await state;
+});
+
 test('unknown hard barrier stays blocked across old applied events and same-reset mode changes',async()=>{
   const f=await fixture();
   const first=f.api.setPlaybackState(f.control());await turn();f.pending.shift().resolve({controlSeq:1});await first;f.barrier(1);await f.frame(1);assert.equal(f.draws,1);
@@ -177,6 +211,68 @@ test('a pending paused frame cannot cross detach or a replacement attachment',as
     if(replacement)f.emit('attached',{...f.identity,inputGeneration:'2'});else f.emit('detach');
     f.pending.shift().resolve({controlSeq:1});await state;f.barrier(1);await delivered;
     assert.equal(f.draws,0);assert.equal(f.releases,1);
+  }
+});
+
+test('a sole paused texture can beat its in-place input-updated IPC notification',async()=>{
+  const f=await fixture({manualBarrierTimeout:true});
+  const state=f.api.setPlaybackState(f.control());await turn();
+  f.pending.shift().resolve({controlSeq:1});await state;f.barrier(1);
+  const frame=f.frame(1,{inputGeneration:'2'});await turn();
+  assert.equal(f.draws,0);assert.equal(f.releases,0);
+  f.emit('input-updated',{...f.identity,inputGeneration:'2'});
+  await frame;
+  assert.equal(f.draws,1);assert.equal(f.releases,1);
+  await f.frame(1,{inputGeneration:'1'});
+  assert.equal(f.draws,1);assert.equal(f.releases,2);
+});
+
+test('a pending input generation cannot cross a newer input, detach, or the wait deadline',async()=>{
+  for(const end of ['newer','detach','timeout']){
+    const f=await fixture({manualBarrierTimeout:true});
+    const state=f.api.setPlaybackState(f.control());await turn();
+    f.pending.shift().resolve({controlSeq:1});await state;f.barrier(1);
+    const frame=f.frame(1,{inputGeneration:'2'});await turn();
+    assert.equal(f.releases,0);
+    if(end==='newer')f.emit('input-updated',{...f.identity,inputGeneration:'3'});
+    else if(end==='detach')f.emit('detach');
+    else f.expireBarrierWait();
+    await frame;
+    assert.equal(f.draws,0);assert.equal(f.releases,1);
+    f.emit('input-updated',{...f.identity,inputGeneration:'2'});
+    assert.equal(f.draws,0);
+  }
+});
+
+test('a timed-out paused texture reports its exact target only after the matching input becomes authoritative',async()=>{
+  for(const end of ['match','newer','control','detach','unsubscribe','wrong-time']){
+    const f=await fixture({manualBarrierTimeout:true});
+    const state=f.api.setPlaybackState(f.control());await turn();
+    f.pending.shift().resolve({controlSeq:1});await state;f.barrier(1);
+    const dropped=[];
+    const off=f.api.onPreviewState(event=>dropped.push(event));
+    const frame=f.frame(1,{inputGeneration:'2',timeUs:end==='wrong-time'?1:0});
+    await turn();
+    f.expireBarrierWait();await frame;
+    assert.equal(f.draws,0);assert.equal(f.releases,1);
+    assert.equal(dropped.length,0,'the texture is not authority for a new input');
+    if(end==='control'){
+      const next=f.api.setPlaybackState(f.control());await turn();
+      f.pending.shift().resolve({controlSeq:2});await next;
+    }
+    if(end==='newer')f.emit('input-updated',{...f.identity,inputGeneration:'3'});
+    if(end==='detach')f.emit('detach');
+    if(end==='unsubscribe')off();
+    f.emit('input-updated',{...f.identity,inputGeneration:'2'});
+    f.emit('input-updated',{...f.identity,inputGeneration:'2'});
+    assert.equal(dropped.length,end==='match'?1:0,end);
+    if(end==='match'){
+      assert.deepEqual({...dropped[0]},{
+        type:'paused-frame-dropped',streamId:'stream',producerEpoch:'1',inputGeneration:'2',
+        timelineResetId:'reset',timeUs:0,controlSeq:1,
+      });
+    }
+    off();
   }
 });
 

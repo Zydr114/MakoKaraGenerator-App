@@ -7,7 +7,8 @@ namespace MakoKaraGenerator.Backend.Hosting;
 public sealed partial class WorkerProcessProxy
 {
     internal async Task<WorkerMessage> InvokeExportTaskAsync(WorkerMessage request, int totalFrames, TimeSpan timeout,
-        IProgress<BackendJobProgressDto>? progress, CancellationToken cancellationToken, Action<BackendExportPreviewFrame>? onPreviewFrame = null)
+        IProgress<BackendJobProgressDto>? progress, CancellationToken cancellationToken, Action<BackendExportPreviewFrame>? onPreviewFrame = null,
+        ProjectSnapshot? fixedSnapshot = null)
     {
         if (timeout != Timeout.InfiniteTimeSpan && timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
         WorkerProtocol.Validate(request);
@@ -27,25 +28,68 @@ public sealed partial class WorkerProcessProxy
         async Task<PreparedScriptCall> PrepareExportScriptInputAsync()
         {
             var input = WorkerExportContract.DecodeInput(request.Payload, false);
-            PreparedScriptCall inputLease = await PrepareScriptCallAsync(input.SnapshotBytes, deadline.Token).ConfigureAwait(false);
-            byte[] payload;
-            try { payload = WorkerExportContract.EncodeInput(input.TaskId, input.Metadata, inputLease.Envelope); }
-            catch { inputLease.Dispose(); throw; }
+            // Host 已按同一固定快照逐字节核验来源。脚本准备复用这个快照，Worker 仍独立读取并校验所有授权。
+            // 设备核验与脚本编译之间没有依赖，包能力证明必须属于本次真实执行进程。
+            using var preparationStop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+            Task<PackageRenderWorkerCapabilities>? startup = fixedSnapshot is { Effects.Packages.IsEmpty: false }
+                ? StartWorkerAsync() : null;
+            PreparedScriptCall? inputLease = null;
             try
             {
+                inputLease = await PrepareScriptCallAsync(input.SnapshotBytes, preparationStop.Token, fixedSnapshot).ConfigureAwait(false);
+                byte[] payload = WorkerExportContract.EncodeInput(input.TaskId, input.Metadata, inputLease.Envelope);
                 if (inputLease.HasPackages)
                 {
-                    PackageRenderWorkerCapabilities capabilities = await GetRuntimeInputCapabilitiesAsync(TimeSpan.FromSeconds(20), deadline.Token).ConfigureAwait(false);
+                    var capabilities = await (startup ?? GetRuntimeInputCapabilitiesAsync(
+                        TimeSpan.FromSeconds(20), deadline.Token)).ConfigureAwait(false);
                     inputLease.RequirePackageProfiles(capabilities);
                     packageVerifiedProcess = _runtimeInputVerifiedProcess;
                     if (packageVerifiedProcess is null)
                         throw new WorkerProtocolException("导出包能力证明对应的实际 Worker 已释放。", "WorkerPackageProfileMismatch");
                 }
+                request = request with
+                {
+                    Payload = payload, InputSha256 = WorkerProtocol.ComputeSha256(payload),
+                    SourceSha256 = WorkerProtocol.ComputeSha256(inputLease.Envelope),
+                };
+                return inputLease;
             }
-            catch { inputLease.Dispose(); throw; }
-            string sourceHash = WorkerExportContract.DecodeInput(payload, false).SourceSha256;
-            request = request with { Payload = payload, InputSha256 = WorkerProtocol.ComputeSha256(payload), SourceSha256 = sourceHash };
-            return inputLease;
+            catch (Exception error)
+            {
+                try
+                {
+                    if (startup is not null)
+                    {
+                        // 能力握手失败会 StopAsync，内部可能先取消了正在进行的脚本准备。
+                        if (error is OperationCanceledException && !deadline.IsCancellationRequested)
+                            await startup.ConfigureAwait(false);
+                        else
+                        {
+                            await preparationStop.CancelAsync().ConfigureAwait(false);
+                            await ((Task)startup).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        }
+                    }
+                }
+                finally { inputLease?.Dispose(); }
+                throw;
+            }
+
+            async Task<PackageRenderWorkerCapabilities> StartWorkerAsync()
+            {
+                try
+                {
+                    return await GetRuntimeInputCapabilitiesAsync(TimeSpan.FromSeconds(20), preparationStop.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception failure)
+                {
+                    // 进程可能在脚本准备登记之前就启动失败，此时 StopAsync 看不到编译任务。
+                    // 取消本次准备的公共令牌，已登记和稍后才开始的编译都能接到信号。
+                    try { await preparationStop.CancelAsync().ConfigureAwait(false); }
+                    catch (Exception cleanup) { failure.Data["WorkerExportPreparationCleanupFailure"] = cleanup; }
+                    throw;
+                }
+            }
         }
 
         async Task<WorkerMessage> InvokeAsync()

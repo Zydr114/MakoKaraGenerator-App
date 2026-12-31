@@ -12,6 +12,31 @@ public sealed class HardwareEncoderProbeTests
         """;
 
     [Theory]
+    [InlineData(0x10de, Nvenc)]
+    [InlineData(0x1002, Amf)]
+    [InlineData(0x8086, Qsv)]
+    [InlineData(0x1234, Nvenc)]
+    [InlineData(null, Nvenc)]
+    public void WindowsAutoPrefersVerifiedEncoderFromRendererVendor(int? vendor, ExportVideoEncoder expected)
+    {
+        ExportVideoEncoder[] working = [Nvenc, Amf, Qsv, Software];
+        Assert.Equal(expected, HardwareEncoderProbe.SelectWorking(working, (uint?)vendor));
+        Assert.Equal(Nvenc, working[0]); // 不改变其他设备共用的能力缓存。
+    }
+
+    [Fact]
+    public async Task WindowsAutoKeepsProbeFallbackAndHonorsExplicitChoices()
+    {
+        Assert.Equal(Amf, HardwareEncoderProbe.SelectWorking([Amf, Software], 0x10de));
+        Assert.Equal(Software, HardwareEncoderProbe.SelectWorking([Software], 0x10de));
+        Assert.Equal(Software, HardwareEncoderProbe.SelectWorking([], 0x10de));
+        Assert.Equal(Qsv, await HardwareEncoderProbe.ResolveBestAsync("unused", ExportVideoFormat.OpaqueMp4,
+            Qsv, CancellationToken.None, 0x10de));
+        Assert.Equal(Software, await HardwareEncoderProbe.ResolveBestAsync("unused", ExportVideoFormat.OpaqueMp4,
+            Software, CancellationToken.None, 0x10de));
+    }
+
+    [Theory]
     [InlineData(Nvenc)]
     [InlineData(Amf)]
     [InlineData(Qsv)]

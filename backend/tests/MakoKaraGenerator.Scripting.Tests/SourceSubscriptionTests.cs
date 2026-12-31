@@ -7,6 +7,37 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class SourceSubscriptionTests
 {
     [Fact]
+    public void 同批会话只复用相同的读写范围_新代次和不同时间线重新核对()
+    {
+        var source = TimelineProjectionTests.Source();
+        var cache = new PreviewProjectionCache();
+        EffectBinding binding = new EffectBinding.Tokens([new("a")]);
+        var bound = new SourceSubscription.BoundSources();
+        ResolvedSourceSubscription first;
+        using (cache.Bind(source, "shared"))
+        {
+            var timeline = PreviewProjectionCache.Timeline(source, AudioFeatures.NotAnalyzed, default);
+            first = PreviewProjectionCache.Subscription(timeline, binding, bound);
+            Assert.Same(first, first.OutputScope);
+            Assert.Same(first, PreviewProjectionCache.Subscription(timeline, binding, new SourceSubscription.BoundSources()));
+            var broad = PreviewProjectionCache.Subscription(timeline, binding, new SourceSubscription.Project());
+            Assert.NotSame(first, broad);
+            Assert.Equal(4, broad.TokenIds.Length);
+            var outputs = new ResolvedSourceSubscription[16];
+            Parallel.For(0, outputs.Length, index => outputs[index] = broad.OutputScope);
+            Assert.All(outputs, result => Assert.Same(broad.OutputScope, result));
+            Assert.Equal(first.TokenIds.ToArray(), broad.OutputScope.TokenIds.ToArray());
+            var other = TimelineProjection.Create(source, ReplayReason.Export);
+            Assert.NotSame(first, PreviewProjectionCache.Subscription(other, binding, bound));
+        }
+        using (cache.Bind(source, "shared", colorContinuation: true))
+        {
+            var timeline = PreviewProjectionCache.Timeline(source, AudioFeatures.NotAnalyzed, default);
+            Assert.NotSame(first, PreviewProjectionCache.Subscription(timeline, binding, bound));
+        }
+    }
+
+    [Fact]
     public void 项目订阅比输出范围广但不会改写输出绑定()
     {
         var timeline = TimelineProjection.Create(TimelineProjectionTests.Source(), ReplayReason.Initial);

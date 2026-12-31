@@ -154,39 +154,60 @@ function StaticPreviewPanel(props: PanelProps) {
 
   const device = useObservable(renderDevice.state$);
   const choice = resolveChoice(device.preference, device.backends);
+  // 与同帧测量相同。首次设备检测期间不要先创建一个即将被连续流替换的 PNG 会话。
+  const waitingForDevice = !!window.makoDesktopPreview && session.supports('preview.gpu-streams')
+    && device.preference === 'default' && !device.backends && device.checkError === undefined;
 
   const [controller, setController] = useState<PreviewController | null>(null);
   useEffect(() => {
-    if (!available) return;
+    if (!available || waitingForDevice) return;
     const next = new PreviewController(client, session.projectSessionId, size, renderDevice.choice());
     setController(next);
     return () => next.dispose();
-  }, [available, session, size]);
+  }, [available, waitingForDevice, session, size]);
   useEffect(() => {
     controller?.setRenderBackend({ request: choice.request, target: choice.target });
   }, [controller, choice.request, choice.target]);
   useEffect(() => onMediaFeaturesChanged(session.projectSessionId, () => controller?.refreshInput()), [controller, session]);
 
-  // 每 250 毫秒看一次：暂停时播放头或修订变了就请求；播放中按间隔请求。没有音频时只看 0 时刻。换成别的图时不请求。
-  const last = useRef({ timeUs: -1, revision: '', at: 0 });
-  const replaced = useRef(false);
-  replaced.current = !!props.replacement;
+  // 首帧、修订、显式定位和暂停沿用音频控制器的通知。只有播放中才安排下一次低频取帧。
+  const replacing = !!props.replacement;
   useEffect(() => {
-    if (!controller) return;
-    last.current = { timeUs: -1, revision: '', at: 0 };
-    const timer = setInterval(() => {
-      if (replaced.current || (audio && audio.state.status !== 'ready')) return;
+    if (!controller || replacing) return;
+    let last: { timeUs: number; revision: Revision; periodic: boolean } | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = (periodic = false) => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (audio?.state.status === 'error') return;
       const timeUs = previewTimeUs(audio);
       const revision = session.latestRevision;
-      const now = performance.now();
-      const changed = timeUs !== last.current.timeUs || revision !== last.current.revision;
-      const due = audio?.playing ? now - last.current.at >= PLAYBACK_INTERVAL_MS : changed;
-      if (!due || !changed) return;
-      last.current = { timeUs, revision, at: now };
-      controller.show(timeUs, revision);
-    }, 250);
-    return () => clearInterval(timer);
-  }, [controller, audio, session]);
+      if (last?.timeUs !== timeUs || last.revision !== revision || (last.periodic && !periodic)) {
+        last = { timeUs, revision, periodic };
+        if (periodic) controller.show(timeUs, revision, 'playback');
+        else controller.show(timeUs, revision);
+      }
+      if (audio?.playing) timer = setTimeout(() => update(true), PLAYBACK_INTERVAL_MS);
+    };
+    update();
+    const offAudio = audio?.state$.subscribe(() => {
+      if (!audio.playing || timer === undefined) update();
+    });
+    const offTimeline = audio?.timelineReset$.subscribe(() => {
+      // 同一位置的显式定位也交给控制器，只有它知道媒体换源是否仍需重试。
+      last = undefined;
+      update();
+    });
+    const offProject = session.state$.subscribe(() => {
+      if (last?.revision !== session.latestRevision) update();
+    });
+    return () => {
+      clearTimeout(timer);
+      offAudio?.();
+      offTimeline?.();
+      offProject();
+    };
+  }, [controller, audio, session, replacing]);
 
   const view = useObservable(controller?.state$ ?? IDLE);
   const stale = view.frameRevision !== undefined && view.frameRevision !== state.summary.projectRevision;
@@ -292,7 +313,8 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
     let lastImmediate='';
     let handoffFrame: number | undefined;
     const update=(clockCorrection=false)=>{
-      if(audio&&audio.state.status!=='ready')return;
+      // 解码和伸缩引擎启动期间音频尚未播放，先与固定输入准备并行请求暂停帧。
+      if(audio?.state.status==='error')return;
       const mediaTimeUs=previewTimeUs(audio);
       const samplePerformanceMs=performance.now();
       const audibleRate=audio?.audibleRate??0;

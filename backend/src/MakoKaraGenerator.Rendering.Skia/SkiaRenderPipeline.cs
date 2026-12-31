@@ -128,6 +128,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     private SKSurface? _reusableOutputSurface;
     private SKSurface? _reusableSrgbOutputSurface;
     private SKSurface? _reusableNv12OutputSurface;
+    private VulkanNv12Readback? _exportReadback;
+    private bool _triedExportReadback;
     private SKSurface? _reusableStraightOutputSurface;
     private (int Width, int Height) _outputSurfaceKey;
     private bool _disposed;
@@ -280,6 +282,28 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             }, measureSample);
     }
 
+    internal RenderFrame RenderExport(RenderRequest request, Action submitted)
+    {
+        if (request.OutputFormat != PixelFormat.Nv12 || request.TransparentBackground || request.Inspect
+            || _device is not VulkanSkiaRenderDevice device)
+            return Render(request);
+        RenderTarget target = request.ResolveTarget();
+        if ((target.PixelWidth & 3) != 0 || (target.PixelHeight & 1) != 0)
+            return Render(request);
+        if (!_triedExportReadback)
+        {
+            lock (device.SynchronizationRoot)
+            {
+                if (!_triedExportReadback && Environment.GetEnvironmentVariable("MAKO_EXPORT_DISABLE_ASYNC_READBACK") != "1")
+                    _exportReadback = device.TryCreateNv12Readback(target);
+                _triedExportReadback = true;
+            }
+        }
+        return _exportReadback is { } readback && readback.Target == target
+            ? readback.Render(this, request, device.SynchronizationRoot, submitted)
+            : Render(request);
+    }
+
     private RenderFrame ReadGpuPackedNv12Frame(SKSurface srgbSurface, RenderTarget target, long timeUs, DrawDiagnostics diagnostics)
     {
         int width = target.PixelWidth;
@@ -327,7 +351,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     }
 
     /// <summary>
-    /// 零拷贝导出专用：把整帧直接渲染并打包到原生 Vulkan packed-NV12 目标表面，正常帧零 CPU ReadPixels；
+    /// 把整帧直接渲染并打包到 Vulkan packed-NV12 目标表面，交给 DMA-BUF 或异步回读通道。
     /// 仅在低频预览采样时才额外读回一帧 BGRA。
     /// </summary>
     internal GpuZeroCopyFrameResult RenderToPackedNv12Target(RenderRequest request, SKSurface packedNv12Surface, bool capturePreviewBgra)
@@ -396,17 +420,30 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         int bgraStride = checked(width * 4);
         int bgraBytes = checked(bgraStride * height);
         int nv12Bytes = checked(width * height * 3 / 2);
-        byte[] bgra = ArrayPool<byte>.Shared.Rent(bgraBytes);
         byte[] nv12 = ArrayPool<byte>.Shared.Rent(nv12Bytes);
         try
         {
-            unsafe
+            // CPU raster 的 sRGB 表面已经是连续 BGRA，设备锁期间可直接借用，免去整帧复制。
+            using var raster = _device is CpuSkiaRenderDevice ? srgbSurface.PeekPixels() : null;
+            if (raster is not null && raster.RowBytes == bgraStride && raster.ColorType == SKColorType.Bgra8888)
             {
-                fixed (byte* pixels = bgra)
-                    if (!_device.ReadPixels(srgbSurface, srgbInfo, (IntPtr)pixels, bgraStride))
-                        throw new InvalidOperationException($"Skia {_device.Info.Backend} 表面 readback 失败（{_device.Info}）。");
+                BgraToNv12Converter.Convert(raster.GetPixelSpan(), nv12, width, height);
             }
-            ConvertBgraToNv12Bt601(bgra.AsSpan(0, bgraBytes), nv12.AsSpan(0, nv12Bytes), width, height);
+            else
+            {
+                byte[] bgra = ArrayPool<byte>.Shared.Rent(bgraBytes);
+                try
+                {
+                    unsafe
+                    {
+                        fixed (byte* pixels = bgra)
+                            if (!_device.ReadPixels(srgbSurface, srgbInfo, (IntPtr)pixels, bgraStride))
+                                throw new InvalidOperationException($"Skia {_device.Info.Backend} 表面 readback 失败（{_device.Info}）。");
+                    }
+                    BgraToNv12Converter.Convert(bgra, nv12, width, height);
+                }
+                finally { ArrayPool<byte>.Shared.Return(bgra); }
+            }
             return new RenderFrame(nv12, target, PixelFormat.Nv12, timeUs, pooledBuffer: true)
             { MaterialDiagnostics = diagnostics.Materials, ImageEffectDiagnostics = diagnostics.Images, DiagnosticSnapshot = diagnostics.Scene };
         }
@@ -414,52 +451,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         {
             ArrayPool<byte>.Shared.Return(nv12);
             throw;
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(bgra);
-        }
-    }
-
-    private static void ConvertBgraToNv12Bt601(ReadOnlySpan<byte> bgra, Span<byte> nv12, int width, int height)
-    {
-        int yPlaneSize = width * height;
-        int stride = width * 4;
-        Span<byte> yPlane = nv12[..yPlaneSize];
-        Span<byte> uvPlane = nv12[yPlaneSize..];
-
-        for (int y = 0; y < height; y += 2)
-        {
-            int row0 = y * stride;
-            int row1 = row0 + stride;
-            int yOut0 = y * width;
-            int yOut1 = yOut0 + width;
-            int uvOut = (y >> 1) * width;
-
-            for (int x = 0; x < width; x += 2)
-            {
-                int i00 = row0 + (x << 2);
-                int i01 = i00 + 4;
-                int i10 = row1 + (x << 2);
-                int i11 = i10 + 4;
-
-                int b00 = bgra[i00], g00 = bgra[i00 + 1], r00 = bgra[i00 + 2];
-                int b01 = bgra[i01], g01 = bgra[i01 + 1], r01 = bgra[i01 + 2];
-                int b10 = bgra[i10], g10 = bgra[i10 + 1], r10 = bgra[i10 + 2];
-                int b11 = bgra[i11], g11 = bgra[i11 + 1], r11 = bgra[i11 + 2];
-
-                yPlane[yOut0 + x]     = (byte)(((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16);
-                yPlane[yOut0 + x + 1] = (byte)(((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16);
-                yPlane[yOut1 + x]     = (byte)(((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16);
-                yPlane[yOut1 + x + 1] = (byte)(((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16);
-
-                int rAvg = (r00 + r01 + r10 + r11 + 2) >> 2;
-                int gAvg = (g00 + g01 + g10 + g11 + 2) >> 2;
-                int bAvg = (b00 + b01 + b10 + b11 + 2) >> 2;
-
-                uvPlane[uvOut + x]     = (byte)Math.Clamp(((-38 * rAvg - 74 * gAvg + 112 * bAvg + 128) >> 8) + 128, 0, 255);
-                uvPlane[uvOut + x + 1] = (byte)Math.Clamp(((112 * rAvg - 94 * gAvg - 18 * bAvg + 128) >> 8) + 128, 0, 255);
-            }
         }
     }
 
@@ -746,7 +737,9 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         _lastPartitions = null;
         Exception? error = SkiaNativeResourceCleanup.Run(null,
             ReleaseOutputSurface,
+            () => _exportReadback?.Dispose(),
             _alphaReadback.Dispose,
+            _glyphAtlas.Dispose,
             _compositionProgram.Dispose,
             () => { if (_isolationResources.IsValueCreated) _isolationResources.Value.Dispose(); },
             () => { if (_glowPartitionProgram.IsValueCreated) _glowPartitionProgram.Value.Dispose(); },
@@ -766,22 +759,32 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     {
         var line = scene.Content;
         if (string.IsNullOrEmpty(line.Text)) return;
-        var lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, scene));
-        var layout = _geometry.GetLineLayout(scene, lineStyle);
-        if (layout.Shaped.Elements.Count == 0) return;
-
-        // 扫字高亮仅使用演唱来源。排版分区和文字目标不决定这一行是否有演唱状态。
-        var previousHighlight = _wipe.BaseHighlight;
-        try
+        var families = GetLineFamilies(request.PreparedFrame, scene.BindingId);
+        var drawing = families?.Drawing;
+        // 同一准备帧内分开捕获字身、注音、描边和两侧材质。高亮由整行演唱样本决定，
+        // 不能在选中单个 token 后重新计算，也不能跨样本、快照样式或新的准备帧复用。
+        if (drawing is null || !ReferenceEquals(drawing.Scene, scene)
+            || !ReferenceEquals(drawing.ProjectStyle, request.Project.LyricStyle))
         {
+            var style = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, scene));
+            var layout = _geometry.GetLineLayout(scene, style);
+            if (layout.Shaped.Elements.Count == 0) return;
+            IReadOnlyList<HighlightPeak> peaks = [];
             if (line.Lyric is { } lyric)
             {
                 var prepared = PreparedWipes(request.PreparedFrame, scene.BindingId);
-                _wipe.BaseHighlight = BuildHighlights(scene.Frame, layout.Shaped, token => prepared is not null && token.Index < lyric.Tokens.Length
-                    && prepared.TryGetValue(lyric.Tokens[token.Index].Id, out var wipe) ? wipe : ElementWipe(lineStyle, lyric, token), lineStyle.FontSizePx);
+                peaks = BuildHighlights(scene.Frame, layout.Shaped, token => prepared is not null && token.Index < lyric.Tokens.Length
+                    && prepared.TryGetValue(lyric.Tokens[token.Index].Id, out var wipe) ? wipe : ElementWipe(style, lyric, token), style.FontSizePx);
             }
-            else _wipe.BaseHighlight = [];
-            DrawSceneLineContent(canvas, request, composition, scene, capture, resources, lineStyle, layout);
+            drawing = new(scene, request.Project.LyricStyle, style, layout, peaks);
+            if (families is not null) families.Drawing = drawing;
+        }
+
+        var previousHighlight = _wipe.BaseHighlight;
+        try
+        {
+            _wipe.BaseHighlight = drawing.Peaks;
+            DrawSceneLineContent(canvas, request, composition, scene, capture, resources, drawing.Style, drawing.Layout, families);
         }
         finally
         {
@@ -789,9 +792,15 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         }
     }
 
+    private sealed record LineDrawing(SceneLineSample Scene, LyricStyle ProjectStyle, LyricStyle Style,
+        LineLayout Layout, IReadOnlyList<HighlightPeak> Peaks);
+
     private sealed record LineFamilies(PreparedRenderFrame Frame, string? Binding,
         Dictionary<string, TokenFamilyTransform>? Transforms, Dictionary<string, TokenFamilyStyle>? Styles,
-        Dictionary<string, TokenGeometrySample>? Warps);
+        Dictionary<string, TokenGeometrySample>? Warps)
+    {
+        internal LineDrawing? Drawing { get; set; }
+    }
     private LineFamilies? _lastFamilies;
 
     private LineFamilies? GetLineFamilies(PreparedRenderFrame? prepared, string? binding)
@@ -828,7 +837,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     }
 
     private void DrawSceneLineContent(SKCanvas canvas, RenderRequest request, Composition composition, SceneLineSample scene, CapturePaint? capture,
-        ImageSurfaceBudgetFrame? resources, LyricStyle lineStyle, LineLayout layout)
+        ImageSurfaceBudgetFrame? resources, LyricStyle lineStyle, LineLayout layout, LineFamilies? families)
     {
         ImmutableArray<RubyLayout> ruby = capture?.Recipe.IncludeRuby == false ? [] : layout.Ruby;
         LineRenderGeometry geometry = scene.Geometry!;
@@ -843,7 +852,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         // 草稿档位关掉抗锯齿：只影响画质成本，不影响几何（roadmap RENDER-04 的底线）。
         bool antialias = request.Quality != RenderQuality.Draft;
 
-        var families = GetLineFamilies(request.PreparedFrame, scene.BindingId);
         ExecuteLinePlan(canvas, request, request.PreparedFrame, scene, layout, ruby,
             lineStyle, composition, originX, baselineY, antialias, families?.Transforms, families?.Styles, capture, families?.Warps, resources ?? capture?.Budget);
         canvas.Restore();

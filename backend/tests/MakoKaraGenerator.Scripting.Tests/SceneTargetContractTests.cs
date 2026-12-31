@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Scripting.Projection;
 using MakoKaraGenerator.Scripting.V2;
@@ -85,6 +86,68 @@ public sealed class SceneTargetContractTests
         Assert.Equal("InvalidMaterialResource", Assert.Throws<EffectOutputException>(() => Output().SetFill(new TextTarget.Mark(Target), TextState.Unsung,
             MaterialValue.PackageExport(handle, ParameterValues.Empty))).Code);
     }
+    [Fact]
+    public void 导出槽位仅在一次绑定内共用同一快照的源外观()
+    {
+        var project = LeadInFixture.Create();
+        var snapshot = ProjectSnapshot.FromProject(project);
+        var changed = ProjectSnapshot.FromProject(project with { StyleOverride = new() { Opacity = .25f } });
+        var cache = new PreviewProjectionCache();
+        PreviewProjectionCache.SessionStyles first;
+        using (cache.Bind(snapshot, "shared"))
+        {
+            first = PreviewProjectionCache.Styles(snapshot, null);
+            Assert.Same(first, PreviewProjectionCache.Styles(snapshot, null));
+            Assert.NotSame(first, PreviewProjectionCache.Styles(changed, null));
+            Assert.Same(first, PreviewProjectionCache.Styles(snapshot, null));
+        }
+        using (cache.Bind(changed, "shared", colorContinuation: true))
+        {
+            var updated = PreviewProjectionCache.Styles(changed, null);
+            var id = new TokenId(changed.Lyrics.AllLines.First(line => line.Tokens.Length > 0).Tokens[0].Id);
+            Assert.Equal(StaticStyleProjection.CreateBaseline(changed).Get(id).Opacity, updated.Baseline.Get(id).Opacity);
+            Assert.NotEqual(first.Baseline.Get(id).Opacity, updated.Baseline.Get(id).Opacity);
+        }
+        using (cache.Bind(snapshot, "shared")) Assert.NotSame(first, PreviewProjectionCache.Styles(snapshot, null));
+    }
+
+    [Fact]
+    public void 帧基线仅复用同一装载的已投影文字_重入与退出各自取值()
+    {
+        var project = LeadInFixture.Create();
+        var tree = project.LyricPresentation;
+        var snapshot = ProjectSnapshot.FromProject(project with
+        {
+            StyleOverride = new() { Opacity = .75f },
+            LyricPresentation = tree with { Programs = [.. tree.Programs.Select(program => program with { LeadIns = [] })] },
+        });
+        var source = PreviewProjectionCache.Styles(snapshot, null);
+        var cache = new LoadedFrameStyles(source);
+        SceneFrame Sample(long timeUs) => PresetSceneStyleProjection.ApplyLines(snapshot, LyricSceneSampler.SampleFrame(snapshot, timeUs));
+        var scene = Sample(13_000_000);
+        var first = cache.Resolve(scene, source.Marks);
+        var again = cache.Resolve(Sample(scene.TimeUs + 1), source.Marks);
+        Assert.Same(first.Baseline, again.Baseline);
+        Assert.Same(first.Tokens, again.Tokens);
+        var current = Assert.Single(scene.Lines, line => line.Content.Id == "first");
+        var reloaded = current with { BindingId = "new" };
+        var next = cache.Resolve(scene with { Lines = scene.Lines.Replace(current, reloaded) }, source.Marks);
+        Assert.NotSame(first.Baseline, next.Baseline);
+        var token = new TokenId(current.Content.Tokens[0].Id);
+        var target = new TokenFamilyTarget(token, new("new"));
+        Assert.Equal(.75, next.Tokens[target].Opacity);
+        var basis = current.Content.Resolution!;
+        var frozen = basis.WithStyle(basis.Style with { Opacity = .25f });
+        var exit = reloaded with
+        {
+            ExitReplica = new(scene.TimeUs, 0, [], frozen,
+                current.Content.Tokens.ToImmutableDictionary(unit => new TokenId(unit.Id), _ => frozen)),
+        };
+        var exiting = cache.Resolve(scene with { Lines = scene.Lines.Replace(current, exit) }, source.Marks);
+        Assert.Equal(.25, exiting.Baseline.Get(target).Opacity);
+        Assert.Equal(.25, exiting.Tokens[target].Opacity);
+    }
+
     [Fact]
     public void 完整基线包含不可见行和禁用提示但源数据保持原样()
     {

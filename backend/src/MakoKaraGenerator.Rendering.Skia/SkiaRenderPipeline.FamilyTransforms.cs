@@ -172,7 +172,7 @@ public sealed partial class SkiaRenderPipeline
                     || element.ResolveSung().Glow != lineStyle.ResolveSung().Glow
                     || HasGlow(lineStyle) && element.Opacity != lineStyle.Opacity)))
                 throw new PreparedFrameException("UnsupportedGlyphPartition", "共享字簇不能独立应用元素外发光，不能将邻字纳入辉光蒙版。");
-            bool source = inline is null && HasLocalPaint(line.Tokens[i]) && partitions[i].CanTransformIndependently;
+            bool source = !effect && inline is null && HasLocalPaint(line.Tokens[i]) && partitions[i].CanTransformIndependently;
             if (!effect && !source) continue;
             if (byToken?.ContainsKey(line.Tokens[i].Id) != true && byStyle?.ContainsKey(line.Tokens[i].Id) != true
                 && capture?.TokenId is null
@@ -190,10 +190,9 @@ public sealed partial class SkiaRenderPipeline
                 throw new PreparedFrameException("UnsupportedGlyphPartition", "实际绘制的字簇不能独立变形。");
             changedTokens.Add(i);
         }
-        HashSet<int> changedBaseTokens = [.. changedTokens.Except(rubyOnlyTokens)];
-        for (int i = 0; i < line.Tokens.Length; i++)
+        HashSet<int> changedBaseTokens = rubyOnlyTokens.Count == 0 ? changedTokens : [.. changedTokens.Except(rubyOnlyTokens)];
+        foreach (int i in changedTokens)
         {
-            if (!changedTokens.Contains(i)) continue;
             var id = line.Tokens[i].Id;
             if (capture?.ExcludedTokens?.Contains(id) == true) continue;
             var target = byToken?.GetValueOrDefault(id)?.Target ?? byStyle?.GetValueOrDefault(id)?.Target;
@@ -201,15 +200,23 @@ public sealed partial class SkiaRenderPipeline
                 throw new PreparedFrameException("UnsupportedGlyphPartition", "准备帧禁止独立绘制共享字簇。");
         }
 
-        Dictionary<int, int> changedUnitToToken = [];
-        foreach (int index in changedBaseTokens)
-            if (capture?.ExcludedTokens?.Contains(line.Tokens[index].Id) != true)
-                foreach (int unit in partitions[index].DrawUnitIndices) changedUnitToToken[unit] = index;
-
         List<TextRun> runs = [];
         if (!partitioned) runs.Add(new(null, null, lineStyle, default, Fx.Affine2.Identity));
+        else if (capture?.TokenId is not null && capture.ExcludedTokens is not { Count: > 0 } && changedBaseTokens.Count == 1)
+        {
+            // 仅捕获一个已验证可独立绘制的元素。直接使用整行分区，避免为每个部件
+            // 重建字形到元素的反向字典并遍历其余单元。空白元素仍然不绘制。
+            int index = changedBaseTokens.First();
+            var units = partitions[index].DrawUnitIndices;
+            if (!units.IsEmpty) AddRuns(index, null, units);
+        }
         else
         {
+            Dictionary<int, int> changedUnitToToken = [];
+            foreach (int index in changedBaseTokens)
+                if (capture?.ExcludedTokens?.Contains(line.Tokens[index].Id) != true)
+                    foreach (int unit in partitions[index].DrawUnitIndices) changedUnitToToken[unit] = index;
+
             var remaining = ImmutableArray.CreateBuilder<int>();
             HashSet<int> drawn = [];
             for (int unit = 0; unit < shaped.DrawUnits.Length; unit++)

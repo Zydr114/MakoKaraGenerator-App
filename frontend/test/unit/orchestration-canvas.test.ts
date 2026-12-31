@@ -455,6 +455,29 @@ describe('同帧测量', () => {
     controller.dispose();
   });
 
+  it('无需轮询，最后一次定位稳定 300 ms 自动请求，拖动、暂停测量和释放及时取消', async () => {
+    const { controller, requests, pending, reply } = setup(undefined, true);
+    const position = (timeUs: number) => controller.track(want({ timeUs }), performance.now());
+    position(0);
+    await vi.advanceTimersByTimeAsync(242);
+    position(500_000);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(requests).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requests).toMatchObject([{ timeUs: '500000', geometryOnly: true }]);
+    position(600_000);
+    expect(pending[0]!.signal.aborted).toBe(true);
+    reply(0);
+    controller.track(undefined, performance.now());
+    await vi.advanceTimersByTimeAsync(500);
+    expect(requests).toHaveLength(1);
+    position(700_000);
+    controller.dispose();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(requests).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('播放取消时间测量并忽略迟到的错误，同一暂停位置失败后只在手动重试时重发', async () => {
     const { controller, requests, pending, reply } = setup();
     controller.track(want(), 0);

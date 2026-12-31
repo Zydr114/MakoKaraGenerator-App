@@ -7,6 +7,8 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 internal sealed class SkiaBackgroundFrameController(IBackgroundFrameSourceResolver resolver, bool cpuRendering) : IDisposable
 {
+    private readonly VideoBackgroundFrameSource.Snapshot _videoSnapshot = new();
+
     /// <summary>逐字节固定背景像素；返回的不可变位图由本帧作用域独立拥有。</summary>
     /// <remarks>
     /// 保留来源的颜色类型、alpha 类型与色彩空间，不经过 shader 绘制或预乘往返转换。
@@ -152,10 +154,23 @@ internal sealed class SkiaBackgroundFrameController(IBackgroundFrameSourceResolv
         bool hasLocalCapture = request.PreparedFrame is { } prepared
             && (!prepared.Materials.IsEmpty || !prepared.BaseMaterials.IsEmpty || !prepared.ClusterMaterials.IsEmpty
                 || !prepared.ImageEffects.IsEmpty || !prepared.GroupOpacities.IsEmpty);
-        var bitmap = (cpuRendering || !hasLocalCapture)
-            ? source.GetFrame(request.TimeUs, request.Project.Composition, request.ResolveTarget(),
-                request.Project.Background.Fit, request.CancellationToken)
-            : source.GetFrame(request.TimeUs, request.CancellationToken);
+        bool allowReduction = cpuRendering || !hasLocalCapture;
+        SKBitmap? bitmap;
+        if (source is VideoBackgroundFrameSource video && ReferenceEquals(_backgroundScope?.Request, request))
+        {
+            // 在解码器借用期内直接固定，避免先覆盖可变位图，随后又为材质或 DrawBitmap 完整复制一次。
+            bitmap = allowReduction
+                ? video.GetFrame(request.TimeUs, request.Project.Composition, request.ResolveTarget(),
+                    request.Project.Background.Fit, _videoSnapshot, request.CancellationToken)
+                : video.GetFrameCore(request.TimeUs, video.SourceWidth, video.SourceHeight, _videoSnapshot, request.CancellationToken);
+        }
+        else
+        {
+            bitmap = allowReduction
+                ? source.GetFrame(request.TimeUs, request.Project.Composition, request.ResolveTarget(),
+                    request.Project.Background.Fit, request.CancellationToken)
+                : source.GetFrame(request.TimeUs, request.CancellationToken);
+        }
         return bitmap is null ? null : new BackgroundFrame(bitmap,
             source.SourceWidth > 0 ? source.SourceWidth : bitmap.Width,
             source.SourceHeight > 0 ? source.SourceHeight : bitmap.Height);
@@ -193,7 +208,11 @@ internal sealed class SkiaBackgroundFrameController(IBackgroundFrameSourceResolv
     private static SKRect ToSkRect(BackgroundRect rect) =>
         new(rect.X, rect.Y, rect.X + rect.Width, rect.Y + rect.Height);
 
-    public void Dispose() => _backgroundScope?.Dispose();
+    public void Dispose()
+    {
+        _backgroundScope?.Dispose();
+        _videoSnapshot.Dispose();
+    }
 
     /// <summary>本帧背景媒体是否可画（按请求缓存，见 ResolveBackgroundFrame）；透明输出不画背景。</summary>
     internal bool BackgroundMediaAvailable(RenderRequest request)

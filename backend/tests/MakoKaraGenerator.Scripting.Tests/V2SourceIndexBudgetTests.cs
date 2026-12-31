@@ -6,6 +6,31 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class V2SourceIndexBudgetTests
 {
     [Fact]
+    public void 单项和多项索引均按完整身份返回序号且不混淆非演唱事件()
+    {
+        var events = TimelineProjection.Create(TimelineProjectionTests.Source(), ReplayReason.Initial).Events;
+        var index = new TimelineIndex(events.Reverse());
+        var words = events.OfType<TokenStarted>().ToArray();
+        var all = new TimelineSelector(TimelineEventKind.TokenStarted);
+        for (int i = 0; i < words.Length; i++)
+        {
+            var word = words[i];
+            var other = words[(i + 1) % words.Length];
+            var one = new TimelineSelector(word.Kind, new TimelineScope.Token(word.TokenId), word.Source.Text);
+            Assert.Equal(i + 1, index.Ordinal(all, word.EventId));
+            Assert.Equal(i + 1, index.Ordinal(all, word.OccurrenceId));
+            Assert.Equal(1, index.Count(one));
+            Assert.Equal(1, index.Ordinal(one, word.EventId));
+            Assert.Equal(1, index.Ordinal(one, word.OccurrenceId));
+            Assert.Null(index.Ordinal(one, other.EventId));
+            Assert.Null(index.Ordinal(one, other.OccurrenceId));
+        }
+        var entered = events.OfType<BindingEntered>().First();
+        Assert.Null(index.Ordinal(new(entered.Kind), words[0].OccurrenceId));
+        Assert.Null(index.Ordinal(new(entered.Kind, new TimelineScope.Binding(entered.Binding.BindingId)), words[0].OccurrenceId));
+    }
+
+    [Fact]
     public void 建立事件键和引用预算分别受限且重复输入仍计数()
     {
         var events = TimelineProjection.Create(TimelineProjectionTests.Source(), ReplayReason.Initial).Events;

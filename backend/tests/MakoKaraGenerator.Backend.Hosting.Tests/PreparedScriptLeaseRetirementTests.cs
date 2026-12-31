@@ -246,7 +246,7 @@ public sealed class PreparedScriptLeaseRetirementTests
         Assert.True(worker.TerminationConfirmed);
     }
 
-    private static async Task<Stream> ConnectAndHandshakeShmConsumerAsync(
+    internal static async Task<Stream> ConnectAndHandshakeShmConsumerAsync(
         string brokerPath,
         string streamId,
         string hostInstanceId,

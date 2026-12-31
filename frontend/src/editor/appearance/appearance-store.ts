@@ -702,7 +702,8 @@ export class AppearanceStore {
     if (this.session.supports('project-sessions.preset-applications.read')) {
       const current = this.state.applications;
       if (current?.revision !== revision) {
-        if (current?.status === 'ready' && this.session.hasOnlyTimingChanges(current.revision, revision)) {
+        if (current?.status === 'ready' && (this.session.hasOnlyTimingChanges(current.revision, revision)
+          || this.session.hasOnlyBackgroundChanges(current.revision, revision))) {
           this.patch({ applications: { ...current, revision } });
         } else {
           void this.readApplications(revision);
@@ -717,6 +718,14 @@ export class AppearanceStore {
     if (current?.key === key) {
       const dependency = current.slotDependency;
       if (current.revision === revision && (!dependency || dependency.readRevision === revision)) return;
+      if (current.status === 'ready' && dependency && this.session.hasOnlyBackgroundChanges(dependency.readRevision, revision)) {
+        this.patch({ styles: {
+          ...current, revision, slotDependency: { ...dependency, readRevision: revision },
+          ...(current.local && { local: { ...current.local, projectRevision: revision } }),
+          ...(current.resolved && { resolved: { ...current.resolved, projectRevision: revision } }),
+        } });
+        return;
+      }
       // 跨修订复用后，迟到的编排模型也要重新核对所有相关容器。
       if (current.status === 'ready' && dependency && !dependency.mayChangeSlot
           && this.session.hasOnlyTimingChanges(dependency.readRevision, revision)) {

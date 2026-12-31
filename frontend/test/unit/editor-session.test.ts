@@ -176,6 +176,12 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean; line
       return json(200, { ...receipt, changeSet: { ...receipt.changeSet, lineIds: [...lineIds] } });
     }
     project.revision++;
+    if (command.type === 'composition.setBackgroundColor' || command.type === 'composition.clearBackground') {
+      const areas = command.type === 'composition.setBackgroundColor'
+        ? ['composition', 'timeline', 'renderInputs'] : ['background', 'settings', 'resources', 'renderInputs'];
+      return json(200, { ...commandBody(previous, project.revision, true),
+        changeSet: { ...emptyChangeSet, areas, requiresFullRefresh: true } });
+    }
     if (command.type === 'composition.useAudioDuration' || command.type === 'composition.setMotionBlur') {
       return json(200, { ...commandBody(previous, project.revision, true),
         undoName: command.type === 'composition.useAudioDuration' ? 'composition.duration' : 'composition.motion-blur',
@@ -515,6 +521,39 @@ describe('EditorSession', () => {
       ['l1', undefined, undefined], ['l2', 300, 400], ['l3', 500, 600],
       ['l4', 700, 800], ['l5', 900, 1000], ['l6', undefined, undefined],
     ]);
+  });
+
+  it('只有连续的本地背景命令可以跨修订复用编排，同类区域的时长修改和远端回执不能复用', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    const onlyBackground = (from: string, to: string) => session.hasOnlyBackgroundChanges(revision(from), revision(to));
+    await session.command({ type: 'composition.setBackgroundColor', red: 1, green: 2, blue: 3, alpha: 255 });
+    await session.waitForRefresh();
+    await session.command({ type: 'composition.clearBackground' });
+    await session.waitForRefresh();
+    expect(onlyBackground('0', '2')).toBe(true);
+    expect(onlyBackground('1', '2')).toBe(true);
+    expect(onlyBackground('0', '1')).toBe(false);
+    expect(onlyBackground('2', '2')).toBe(false);
+    expect(session.state.settings?.projectRevision).toBe('2');
+    await session.command({ type: 'composition.useAudioDuration' });
+    await session.waitForRefresh();
+    expect(onlyBackground('2', '3')).toBe(false);
+    await session.command({ type: 'composition.setBackgroundColor', red: 0, green: 0, blue: 0, alpha: 255 });
+    await session.waitForRefresh();
+    expect(onlyBackground('2', '4')).toBe(false);
+    expect(onlyBackground('3', '4')).toBe(true);
+    project.revision++;
+    (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+      type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: String(project.revision) },
+      changeSet: { ...emptyChangeSet, areas: ['composition', 'timeline', 'renderInputs'], requiresFullRefresh: true },
+    });
+    await session.waitForRefresh();
+    expect(onlyBackground('4', '5')).toBe(false);
   });
 
   it('连续的纯计时变化可跨多个修订复用；非计时变化后从新修订重新累计', async () => {

@@ -143,6 +143,11 @@ interface SelectionHint {
 
 /** 只影响时间的 changeSet 区域（规范 §6.5）；出现其他区域时整体重读。 */
 const TIMING_AREAS = new Set(['lyricsTiming', 'lyricsRubyTiming', 'timeline', 'renderInputs']);
+// 底色与画布尺寸共用 composition 区域。只认本地、单条背景命令的连续回执。
+const BACKGROUND_COMMANDS = new Set<ProjectCommand['type']>([
+  'composition.setBackgroundColor', 'composition.setBackgroundAsset', 'composition.clearBackground',
+  'composition.setBackgroundFit', 'composition.setBackgroundPlayback',
+]);
 /** 一次完整读取最多试几次（每次都因为修订前进而冲突时）。 */
 const READ_ATTEMPTS = 20;
 /** 不进歌词读模型的区域（W4 设计 §2.5）：编排页、外观页按修订各自读取，这里只更新摘要。 */
@@ -218,6 +223,7 @@ export class EditorSession {
   private invalidatedRevision: Revision | undefined;
   /** 从此修订到当前摘要修订之间的每一步都已确认为纯计时变化。 */
   private timingChangesSince: Revision | undefined;
+  private backgroundChangesSince: Revision | undefined;
   /** 只保存最近一条本会话写入的修订对，不持有回执中的素材与导入报告。 */
   private lastWrite: { before: Revision; after: Revision } | undefined;
   private disposed = false;
@@ -305,6 +311,14 @@ export class EditorSession {
     return to === this.state.summary.projectRevision
       && this.timingChangesSince !== undefined
       && !isNewerRevision(this.timingChangesSince, from)
+      && isNewerRevision(to, from);
+  }
+
+  /** 仅可复用不依赖背景的编排、样式投影。渲染输入和设置仍按新修订刷新。 */
+  hasOnlyBackgroundChanges(from: Revision, to: Revision): boolean {
+    return to === this.state.summary.projectRevision
+      && this.backgroundChangesSince !== undefined
+      && !isNewerRevision(this.backgroundChangesSince, from)
       && isNewerRevision(to, from);
   }
 
@@ -663,17 +677,23 @@ export class EditorSession {
     const { summary, ...content } = next;
     const patch = { ...content, lines, selection: reconcileSelection(lines, this.state.selection) };
     if (summary && !isNewerRevision(this.state.summary.projectRevision, summary.projectRevision)) {
-      this.trackTimingChanges(summary.projectRevision);
+      this.trackChanges(summary.projectRevision);
       this.patch({ ...patch, summary });
     } else {
       this.patch(patch);
     }
   }
 
-  private trackTimingChanges(revision: Revision, changeSet?: ProjectChangeSet, previousRevision?: Revision): boolean {
+  private trackChanges(revision: Revision, changeSet?: ProjectChangeSet, previousRevision?: Revision,
+    command?: ProjectCommand['type']): boolean {
     const current = this.state.summary.projectRevision;
     if (!isNewerRevision(revision, current)) return false;
     const consecutive = previousRevision === undefined ? BigInt(revision) === BigInt(current) + 1n : previousRevision === current;
+    this.backgroundChangesSince = previousRevision === current && command && BACKGROUND_COMMANDS.has(command)
+      && BigInt(revision) === BigInt(current) + 1n && changeSet && visualRefresh(changeSet, command) === 'settings'
+      && changeSet.areas.includes(command === 'composition.setBackgroundColor' ? 'composition' : 'background')
+      ? this.backgroundChangesSince ?? current
+      : undefined;
     this.timingChangesSince = consecutive && changeSet && !changeSet.requiresFullRefresh
       && changeSet.areas.length > 0 && changeSet.areas.every((area) => TIMING_AREAS.has(area))
       ? this.timingChangesSince ?? current
@@ -684,7 +704,7 @@ export class EditorSession {
   private writeSummary(summary: ProjectSessionSummary, changeSet?: ProjectChangeSet, previousRevision?: Revision,
     command?: ProjectCommand['type']): VisualRefresh | undefined {
     if (!isNewerRevision(this.state.summary.projectRevision, summary.projectRevision)) {
-      const consecutive = this.trackTimingChanges(summary.projectRevision, changeSet, previousRevision);
+      const consecutive = this.trackChanges(summary.projectRevision, changeSet, previousRevision, command);
       // 歌词未失效且确实覆盖了上一修订时，后续预演与导出可直接复用同一份行投影。
       const covered = consecutive && changeSet && this.state.linesRevision === this.state.summary.projectRevision;
       const visual = covered && this.state.readModel === 'editable' && !this.state.refreshFailed

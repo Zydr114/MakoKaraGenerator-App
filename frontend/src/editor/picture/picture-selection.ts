@@ -2,7 +2,7 @@ import { ObservableValue, type Unsubscribe } from '../../client';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import {
   clipTarget, MAX_TARGETS, PROJECT_TARGET, reconcileTargets,
-  targetKey, targetsSignature, type AppearanceTarget,
+  targetKey, targetsSignature, type AppearanceTarget, type ClipTarget,
 } from '../model/appearance-targets';
 import { linePlacement } from '../model/line-placement';
 import { lineRange, normalizeLineSelection, programOfNode } from '../model/orchestration';
@@ -16,7 +16,7 @@ export type PictureFocus =
   | { kind: 'targets'; targets: readonly AppearanceTarget[]; anchor: string }
   | { kind: 'leadIn'; branchId: string; id: string }
   | { kind: 'leadInStyle'; branchId: string }
-  | { kind: 'reselect'; message: string };
+  | { kind: 'reselect'; message: string; missingClip?: ClipTarget };
 
 export type PictureEntry = { branchId: string; lineId: string } & (
   | { kind: 'lines'; lineIds?: readonly string[] }
@@ -117,15 +117,26 @@ export class PictureSelection {
 
   private check() {
     const focus = this.focus;
-    if (focus.kind === 'targets' && !this.valid(focus.targets)) this.invalidate(MISSING);
+    if (focus.kind === 'targets' && !this.valid(focus.targets)) {
+      const only = focus.targets.length === 1 && focus.targets[0];
+      if (only && only.kind === 'clip') this.invalidate('原片段已不存在。请重新选择歌词或片段。', only);
+      else this.invalidate(MISSING);
+    }
+    // 只在用户还没改选、原片段完整恢复时恢复焦点。不能把多选缩减为仍在的子集。
+    if (focus.kind === 'reselect' && focus.missingClip) {
+      const { model } = this.orchestration.state;
+      if (model?.revision === this.session.latestRevision && this.valid([focus.missingClip])) {
+        this.choose([focus.missingClip], undefined, false);
+      }
+    }
     if (focus.kind === 'leadIn' || focus.kind === 'leadInStyle') {
       const program = this.orchestration.state.model?.programByBranch.get(focus.branchId);
       if (!program || (focus.kind === 'leadIn' && !program.leadIns?.some(l => l.id === focus.id))) this.invalidate(MISSING);
     }
   }
 
-  private invalidate(message: string) {
-    this.state$.set({ kind: 'reselect', message });
+  private invalidate(message: string, missingClip?: ClipTarget) {
+    this.state$.set({ kind: 'reselect', message, ...(missingClip && { missingClip }) });
     this.appearance.pauseTargets(false);
     this.appearance.requireReselection(message);
     this.orchestration.projectSelection(this.session.state.branchId, { kind: 'none' });

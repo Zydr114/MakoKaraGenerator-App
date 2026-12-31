@@ -187,6 +187,23 @@ describe('画面的统一目标', () => {
     expect(selection.targets).toEqual([lineTarget(LINES[1]!)]);
   });
 
+  it.each([true, false])('撤销删除片段后只恢复原目标，尊重中途改选 %s', reselect => {
+    const { store, selection, orchestration } = setup();
+    const model = orchestration.state.model!;
+    const removed = buildOrchestration({ ...emptySong(), projectSessionId: 's1', projectRevision: revision('0'),
+      protocolVersion: '1', nodes: [], programs: [] });
+    selection.connect();
+    const target = clipTarget('main', 'a');
+    selection.choose([target]);
+    orchestration.state$.set({ ...orchestration.state, model: removed });
+    expect(selection.focus.kind).toBe('reselect');
+    expect(store.state.reselect).toContain('原片段');
+    if (reselect) selection.lines(['l4']);
+    orchestration.state$.set({ ...orchestration.state, model });
+    expect(selection.targets).toEqual([reselect ? lineTarget(LINES[3]!) : target]);
+    expect(store.state.reselect).toBeUndefined();
+  });
+
   it('部分对象消失后不修改剩下的行，重新选中才启用', () => {
     const { session, store, selection, orchestration } = setup();
     selection.connect();

@@ -12,7 +12,7 @@
 | 读取静态排版使用的字体和字号 | `typography.read` | 无需新增输出 |
 | 播放时在原字位换字体 | `cluster.font` | `StyleModulation` / `cluster`，输出的 `requires` 也写 `cluster.font` |
 
-三个权限分别授予。只需动态换字体时可以只声明 `cluster.font`，省去静态接口和查询。把它们写进 `optionalRequires` 会继续执行旧包的回退分支。
+三个权限分别授予。只需动态换字体时，除包级 API 修订标记外仅需声明 `cluster.font`，省去静态接口和查询。把它们写进 `optionalRequires` 会继续执行旧包的回退分支。
 
 ## 编写控制器
 
@@ -72,7 +72,7 @@ public sealed class Accent : IPureKaraokeEffect, ITokenTypographyEffect
       {"id": "face", "kind": "StyleModulation", "target": "cluster", "requires": ["cluster.font"], "dependsOn": []}
     ]
   }],
-  "requires": ["token.typography", "typography.read", "cluster.font"],
+  "requires": ["sdk.api.2.10.r1", "token.typography", "typography.read", "cluster.font"],
   "lineExit": {"durationUs": 0},
   "emitters": []
 }
@@ -83,6 +83,10 @@ public sealed class Accent : IPureKaraokeEffect, ITokenTypographyEffect
 动态替换同样会尝试字体回退。如果回退后仍有缺字，或同一个原字簇需要多款字体才能绘制，宿主会保留这个字簇原来的字形。按族名选择时无法区分同名文件。需要精确指定本包字面时可使用[包内字体句柄](guide-glyph-resources.md)。
 
 ## 区分静态排版和本帧绘制
+
+`ConfigureTypography` 只接收输出绑定范围内的真实歌词元素。仅订阅整个工程不会扩大写入范围。绑定范围内没有歌词元素时，宿主会跳过这个入口。
+
+只声明 `token.typography` 的排版效果不能应用到文本块。混合导出仍可通过 `cluster.font` 在字幕上逐帧换字体。字幕没有演唱时钟，所以上例的 `WherePhase(TextSingingPhase.Current)` 不会选中字幕。请改用符合字幕内容和显示时段的筛选条件。若同一模板还包含可用于字幕的外观或其他效果，宿主会保留整份模板及配方参数，只执行其中适用的部分。
 
 1. 宿主先解析预设和手动样式，再按属性叠加控制器的静态声明。每次 `Set` 至少提供一个值。例如 `output.Set(token.Id, fontSizePx: 96f)` 只写字号。多个实例对同一装载重复指定同一属性时，按实例顺序后写生效，宿主记录 `ConfigureTypography` 阶段的 `PropertyOverride`。静态输出只参与本次渲染，不修改工程或打轴。
 2. 所有静态声明在常规 `Declare` 读取布局之前确定。`TypographyContext` 提供源 Token、参数和种子，不能读取当前时间或待求解的几何。字体和字号参与整形及容器适配。同一 Token 的多个字共享声明，真实的可绘制边界由整形决定。

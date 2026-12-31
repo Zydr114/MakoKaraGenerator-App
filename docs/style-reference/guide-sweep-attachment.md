@@ -57,7 +57,7 @@ public sealed class Underline : IPureKaraokeEffect, IPureVisualEffect
 包的顶层 `requires` 包含以下能力。
 
 ```json
-["sweep.ink", "sweep.mask", "visuals.attachment", "visuals.mesh2d", "visuals.dynamicPath"]
+["sdk.api.2.10.r1", "sweep.ink", "sweep.mask", "visuals.attachment", "visuals.mesh2d", "visuals.dynamicPath"]
 ```
 
 在控制器导出中将 `entryType` 设为 `Underline`，并声明下列 `outputs`。本例的顶点上限可绘制 1024 个四边形和 1024 条闭合矩形路径，实际还受工程全帧预算限制。

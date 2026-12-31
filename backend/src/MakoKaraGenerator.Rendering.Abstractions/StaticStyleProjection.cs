@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Core.Projects;
 using Fx = MakoKaraGenerator.Scripting;
 
@@ -33,15 +34,15 @@ public static class StaticStyleProjection
     {
         ArgumentNullException.ThrowIfNull(session); ArgumentNullException.ThrowIfNull(snapshot); ArgumentNullException.ThrowIfNull(scene);
         var resolver = PresetSceneStyleProjection.Resolver(snapshot);
-        var present = scene.Lines.Select(static line => line.Content.Id).ToHashSet(StringComparer.Ordinal);
+        var present = SourceLoads(scene);
         List<KeyValuePair<Fx.TokenId, Fx.StyleView>> tokens = [];
         List<KeyValuePair<Fx.LineId, Fx.StyleView>> lines = [];
-        foreach (var line in snapshot.Lyrics.AllLines)
+        foreach (var (id, sample) in present)
         {
-            if (!present.Contains(line.Id)) continue;
-            lines.Add(new(new(line.Id), View(PresetSceneStyleProjection.Lyrics(snapshot, line.Id, frame: scene, resolver: resolver).Style, materials)));
+            if (resolver.FindSourceLine(id) is not { } line) continue;
+            lines.Add(new(new(id), View(PresetSceneStyleProjection.LyricsForBinding(snapshot, sample, null, scene, resolver).Style, materials)));
             foreach (var token in line.Tokens)
-                tokens.Add(new(new(token.Id), View(PresetSceneStyleProjection.Lyrics(snapshot, line.Id, token.Id, scene, resolver).Style, materials)));
+                tokens.Add(new(new(token.Id), View(PresetSceneStyleProjection.LyricsForBinding(snapshot, sample, token.Id, scene, resolver).Style, materials)));
         }
         foreach (var pair in LeadInSourceStyles(snapshot, scene, resolver, present))
             tokens.Add(new(pair.Key, View(pair.Value, materials)));
@@ -82,37 +83,45 @@ public static class StaticStyleProjection
             .Concat(LeadInSourceStyles(snapshot, scene, resolver)).ToImmutableDictionary();
     }
 
-    private static IEnumerable<KeyValuePair<Fx.TokenId, LyricStyle>> LeadInSourceStyles(ProjectSnapshot snapshot,
-        SceneFrame? scene, PresetStyleResolver resolver, HashSet<string>? present = null)
+    // 与 PresetSceneStyleProjection.Lyrics 的源身份查询一致：首个正常装载优先，否则取首个退出副本。
+    // 字幕由目录提供固定源外观。每个装载（包括字幕）的独立外观仍由 Loaded*Styles 解析。
+    private static Dictionary<string, SceneLineSample> SourceLoads(SceneFrame scene)
     {
-        Dictionary<string, Core.Lyrics.LyricLine>? sources = null;
-        var loaded = scene?.Lines.GroupBy(sample => sample.Content.Id, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.FirstOrDefault(sample => sample.ExitReplica is null) ?? group.First(),
-                StringComparer.Ordinal);
-        foreach (var program in snapshot.LyricPresentation.Programs)
+        Dictionary<string, SceneLineSample> loads = new(StringComparer.Ordinal);
+        foreach (var sample in scene.Lines)
         {
-            if (program.LeadIns.IsEmpty) continue;
-            foreach (var cue in program.LeadIns)
-            {
-                var spec = cue.ResolveStyle(program);
-                if (!cue.Enabled || !spec.Effects.ParticipateInTextEffects || present?.Contains(cue.TargetLineId) == false) continue;
-                var sample = loaded?.GetValueOrDefault(cue.TargetLineId);
-                LyricStyle style;
-                if (sample?.LeadIn?.CueId == cue.Id)
-                    style = LeadInStyleResolver.ResolveForBinding(snapshot, sample, scene!, resolver);
-                else
-                {
-                    var line = sample?.Frame.Line;
-                    if (line is null)
-                    {
-                        sources ??= snapshot.Lyrics.AllLines.ToDictionary(source => source.Id, StringComparer.Ordinal);
-                        line = sources[cue.TargetLineId];
-                    }
-                    style = LeadInStyleResolver.ResolveForLine(snapshot, line, program, cue, sample, scene, resolver);
-                }
-                for (int i = 0; i < spec.Shape.Count; i++)
-                    yield return new(new(LeadInSyntheticTokenId.Create(cue.Id, i)), style);
-            }
+            if (sample.Content.Lyric is null) continue;
+            string id = sample.Content.Id;
+            if (!loads.TryGetValue(id, out var previous) || previous.ExitReplica is not null && sample.ExitReplica is null)
+                loads[id] = sample;
+        }
+        return loads;
+    }
+
+    // 前奏可能在起唱时已隐藏，但其源基线仍须跟随本次装载的继承路径。
+    private static readonly ConditionalWeakTable<LyricPresentationDefinition,
+        ILookup<string, (LyricDisplayProgram Program, LyricLeadIn Cue)>> LeadIns = new();
+
+    private static IEnumerable<KeyValuePair<Fx.TokenId, LyricStyle>> LeadInSourceStyles(ProjectSnapshot snapshot,
+        SceneFrame? scene, PresetStyleResolver resolver, Dictionary<string, SceneLineSample>? present = null)
+    {
+        var cues = LeadIns.GetValue(snapshot.LyricPresentation, static tree => tree.Programs
+            .SelectMany(program => program.LeadIns.Where(cue => cue.Enabled && cue.ResolveStyle(program).Effects.ParticipateInTextEffects)
+                .Select(cue => (Program: program, Cue: cue)))
+            .ToLookup(pair => pair.Cue.TargetLineId, StringComparer.Ordinal));
+        if (cues.Count == 0) yield break;
+        var loaded = present ?? (scene is null ? null : SourceLoads(scene));
+        var targets = present is null ? cues.SelectMany(group => group) : present.Keys.SelectMany(id => cues[id]);
+        foreach (var (program, cue) in targets)
+        {
+            var sample = loaded?.GetValueOrDefault(cue.TargetLineId);
+            var style = sample?.LeadIn?.CueId == cue.Id
+                ? LeadInStyleResolver.ResolveForBinding(snapshot, sample, scene!, resolver)
+                : LeadInStyleResolver.ResolveForLine(snapshot, sample?.Frame.Line ?? resolver.FindSourceLine(cue.TargetLineId)
+                    ?? throw new PreparedFrameException("MissingBaselineTarget", "前奏缺少目标歌词行。"), program, cue, sample, scene, resolver);
+            int count = cue.ResolveStyle(program).Shape.Count;
+            for (int i = 0; i < count; i++)
+                yield return new(new(LeadInSyntheticTokenId.Create(cue.Id, i)), style);
         }
     }
 

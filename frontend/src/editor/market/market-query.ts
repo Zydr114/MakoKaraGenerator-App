@@ -87,6 +87,7 @@ const EXPORT_KIND_LABELS: Record<string, string> = {
 };
 
 const REQUIRE_LABELS: Record<string, string> = {
+  'sdk.api.2.10.r1': 'SDK 2.10 API r1',
   'audio.features': '音频特征',
   'media.features': '画面特征',
   'backdrop.media': '底层背景采样',
@@ -175,7 +176,7 @@ export function formatExportKindLabel(kind: string): string {
 }
 
 export function formatRequireFacetLabel(req: string): string {
-  return REQUIRE_LABELS[req] ?? req;
+  return Object.hasOwn(REQUIRE_LABELS, req) ? REQUIRE_LABELS[req]! : req;
 }
 
 export function getTermLabel(taxonomy: MarketTaxonomy | undefined, group: 'uses' | 'looks', id: string): string {

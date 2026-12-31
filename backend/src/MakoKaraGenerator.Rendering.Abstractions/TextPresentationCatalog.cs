@@ -17,7 +17,7 @@ public interface ITextClusterProvider
 /// <summary>一行独立文字的展示来源。行与单元仅供现有场景和脚本接口寻址，始终没有演唱时间。</summary>
 public sealed class TextLinePresentation
 {
-    private readonly TextFrameSample _sample;
+    private readonly Lazy<TextFrameSample> _sample;
 
     internal TextLinePresentation(ScheduledTextBlock block, int index, TextBranch branch)
     {
@@ -25,7 +25,7 @@ public sealed class TextLinePresentation
         RowIndex = index;
         Branch = branch;
         Line = branch.Lines[index];
-        _sample = TextFrameSample.Untimed(Line, index);
+        _sample = new(() => TextFrameSample.Untimed(Line, index));
         BindingId = "caption-load/" + Uri.EscapeDataString(Line.Id);
         ElementId = SceneDefinitionBuilder.TextId(branch.Id, Line.Id);
     }
@@ -55,7 +55,7 @@ public sealed class TextLinePresentation
     {
         RichText = this, Branch = Branch,
         BindingId = BindingId, LoadStartUs = StartUs, DisplayContainerId = Block.NodeId,
-        Frame = _sample with { TimeUs = timeUs },
+        Frame = _sample.Value with { TimeUs = timeUs },
     };
 }
 
@@ -100,16 +100,37 @@ public sealed class TextPresentationCatalog
     public TextLinePresentation? Find(string lineId) => _byLine.GetValueOrDefault(lineId);
 
     /// <summary>取得快照独有的展示行，含当前未显示的行。</summary>
-    public static TextPresentationCatalog For(ProjectSnapshot snapshot) => Cache.GetValue(snapshot, Build);
+    public static TextPresentationCatalog For(ProjectSnapshot snapshot) => Cache.GetValue(snapshot, static key => Build(key, null, default));
 
-    // 排版视图沿用宿主已测量的字幕行。无连字时，原目录的测量缓存返回排版前的快照，
-    // 因此只共享行身份，并将新视图的目录标为已测量，避免逐帧布局丢失歌词排版声明。
-    internal static void ShareMeasuredCatalog(ProjectSnapshot source, ProjectSnapshot view)
+    internal static TextPresentationCatalog For(ProjectSnapshot snapshot, CancellationToken token)
     {
-        var catalog = For(source);
-        Cache.Add(view, catalog._measured || catalog.Rows.IsEmpty
-            ? catalog
-            : new TextPresentationCatalog(view, catalog.Rows, measured: true));
+        token.ThrowIfCancellationRequested();
+        if (Cache.TryGetValue(snapshot, out var value)) return value;
+        return BuildCancellable(snapshot, token);
+    }
+
+    private static TextPresentationCatalog BuildCancellable(ProjectSnapshot snapshot, CancellationToken token) =>
+        Cache.GetValue(snapshot, key => Build(key, null, token));
+
+    // 只有歌词排版改变时才允许沿用字幕来源，派生和目录绑定必须同时完成。
+    // 改动文字、字体环境或颜色的普通快照仍通过 For 创建自己的目录。
+    internal static ProjectSnapshot WithLyricTypography(ProjectSnapshot presentation, ILineGeometryProvider geometry,
+        TokenTypographyProjection? typography)
+    {
+        if (typography is null) return presentation;
+        var view = presentation with { TokenTypography = typography };
+        var catalog = For(presentation);
+        if (catalog._measured || catalog.Rows.IsEmpty)
+            Cache.Add(view, catalog);
+        else
+        {
+            // 无连字时，提供者的缓存仍指向声明前的快照。只共享行，不共享这一缓存。
+            // 没有测量能力的提供者不能把尚未确认的字素边界标记为已测量。
+            bool measured = geometry is ITextClusterProvider provider
+                && catalog._measurements.TryGetValue(provider, out var result) && ReferenceEquals(result, presentation);
+            Cache.Add(view, new TextPresentationCatalog(view, catalog.Rows, measured));
+        }
+        return view;
     }
 
     /// <summary>在脚本取得源身份前合并共用同一字形的字幕单元。逐字歌词的打轴边界永远保持原样。</summary>
@@ -117,20 +138,22 @@ public sealed class TextPresentationCatalog
     {
         if (geometry is not ITextClusterProvider provider) return snapshot;
         cancellationToken.ThrowIfCancellationRequested();
-        var catalog = For(snapshot);
+        var catalog = For(snapshot, cancellationToken);
         if (catalog._measured || catalog.Rows.IsEmpty) return snapshot;
         if (catalog._measurements.TryGetValue(provider, out var cached)) return cached;
         Dictionary<string, bool[]>? joins = null;
         foreach (var row in catalog.Rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (row.Line.Tokens.Length < 2) continue;
+            // 只需要字素边界。测量时不为不可见行预建逐字 ID、索引及采样。
+            var text = row.Line.Text;
+            if (StringInfo.GetNextTextElementLength(text) == text.Length) continue;
             var ranges = provider.GetIndivisibleRanges(row);
             if (ranges.IsEmpty) continue;
             var joined = new bool[row.Line.Text.Length];
             foreach (var (start, end) in ranges)
                 joined.AsSpan(start + 1, end - start - 1).Fill(true);
-            if (row.Sample(0).Frame.Tokens.Any(unit => joined[unit.Utf16Start]))
+            if (GraphemeSplitter.Enumerate(text).Any(unit => joined[unit.Start]))
                 (joins ??= new(StringComparer.Ordinal)).Add(row.Line.Id, joined);
         }
         return catalog._measurements.GetValue(provider, _ =>
@@ -138,7 +161,7 @@ public sealed class TextPresentationCatalog
             if (joins is null) return snapshot;
             // 实际字簇只属于本次排版视图。派生快照可能更换文字、字体或歌词，不能复制旧目录。
             var view = snapshot with { };
-            Cache.Add(view, Build(snapshot, joins));
+            Cache.Add(view, Build(snapshot, joins, cancellationToken));
             return view;
         });
     }
@@ -172,22 +195,26 @@ public sealed class TextPresentationCatalog
         return definition with { Elements = elements.ToImmutable() };
     });
 
-    private static TextPresentationCatalog Build(ProjectSnapshot snapshot) => Build(snapshot, null);
-
-    private static TextPresentationCatalog Build(ProjectSnapshot snapshot, Dictionary<string, bool[]>? joins)
+    private static TextPresentationCatalog Build(ProjectSnapshot snapshot, Dictionary<string, bool[]>? joins, CancellationToken token)
     {
-        var blocks = TextBlockSchedule.For(snapshot);
+        var blocks = TextBlockSchedule.For(snapshot, token);
         if (blocks.IsEmpty) return new(snapshot, []);
 
         // 工程允许用户自定义来源 ID。即使与内部候选名相同，也不给脚本跨来源的写权。
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        // 只有前缀匹配的源 ID 才可能与生成的身份冲突，避免延迟工厂长期持有全曲索引。
+        void Reserve(string id)
+        {
+            if (id.AsSpan().TrimStart('_').StartsWith("caption/", StringComparison.Ordinal)) ids.Add(id);
+        }
         foreach (var branch in snapshot.Lyrics.Branches)
         {
-            ids.Add(branch.Id);
+            Reserve(branch.Id);
             foreach (var line in branch.Lines)
             {
-                ids.Add(line.Id);
-                foreach (var token in line.Tokens) ids.Add(token.Id);
+                token.ThrowIfCancellationRequested();
+                Reserve(line.Id);
+                foreach (var lyricToken in line.Tokens) Reserve(lyricToken.Id);
             }
         }
         var nodes = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics).Nodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
@@ -204,27 +231,40 @@ public sealed class TextPresentationCatalog
             var lines = ImmutableArray.CreateBuilder<TextLineContent>(block.Content.Rows.Length);
             foreach (var row in block.Content.Rows)
             {
+                token.ThrowIfCancellationRequested();
                 string lineId = Allocate(branchId + "/row/" + Uri.EscapeDataString(row.Id));
                 while (nodes.Contains(SceneDefinitionBuilder.TextId(branchId, lineId))) lineId = Allocate("_" + lineId);
-                var resolutions = block.SpanStyles[lines.Count];
-                var basis = block.RowStyles[lines.Count].Style;
-                var tokens = ImmutableArray.CreateBuilder<TextUnitContent>();
-                string text = string.Concat(row.Spans.Select(span => span.Text));
-                int spanIndex = 0, end = row.Spans[0].Text!.Length;
-                foreach (var unit in Units(text, joins?.GetValueOrDefault(lineId)))
-                {
-                    int start = unit.Start;
-                    while (start >= end) end += row.Spans[++spanIndex].Text!.Length;
-                    // 修改颜色或拆分片段不会改变文字单元身份。跨片段字素由首字符的样式负责。
-                    string id = Allocate(lineId + "/unit/" + start.ToString(CultureInfo.InvariantCulture));
-                    // 局部覆写只描述该片段声明的属性。完整有效样式与继承来源由 resolution 保存。
-                    tokens.Add(new(id, unit.Text, row.Spans[spanIndex].StyleOverride, resolutions[spanIndex], null));
-                }
-                lines.Add(new(lineId, text, tokens.ToImmutable(), LyricStyleOverride.FromStyle(basis), block.RowStyles[lines.Count]));
+                lines.Add(CreateLine(lineId, row, block.SpanStyles[lines.Count], block.RowStyles[lines.Count],
+                    joins?.GetValueOrDefault(lineId), ids));
             }
             var source = new TextBranch(branchId, block.NodeId, lines.MoveToImmutable());
             for (int i = 0; i < source.Lines.Length; i++) rows.Add(new(block, i, source));
         }
         return new(snapshot, rows.ToImmutable(), measured: joins is not null);
+    }
+
+    // 行身份在目录发布前全部固定。转义后的唯一行 ID 和 UTF-16 偏移确定单元身份，
+    // 读取次序不参与分配。工厂只读保留表，永不在并行渲染时增删共享 ID。
+    private static TextLineContent CreateLine(string lineId, TextBlockRow row, ImmutableArray<PresetStyleResolution> resolutions,
+        PresetStyleResolution basis, bool[]? joins, HashSet<string> reserved)
+    {
+        string text = string.Concat(row.Spans.Select(span => span.Text));
+        return new(lineId, text, CreateUnits, LyricStyleOverride.FromStyle(basis.Style), basis);
+
+        ImmutableArray<TextUnitContent> CreateUnits()
+        {
+            var tokens = ImmutableArray.CreateBuilder<TextUnitContent>(text.Length);
+            int spanIndex = 0, end = row.Spans[0].Text!.Length;
+            foreach (var unit in Units(text, joins))
+            {
+                int start = unit.Start;
+                while (start >= end) end += row.Spans[++spanIndex].Text!.Length;
+                // 跨片段字素由首字符的样式负责。片段拆分或颜色改变不影响单元身份。
+                string id = string.Create(CultureInfo.InvariantCulture, $"{lineId}/unit/{start}");
+                while (reserved.Contains(id)) id = "_" + id;
+                tokens.Add(new(id, unit.Text, row.Spans[spanIndex].StyleOverride, resolutions[spanIndex], null));
+            }
+            return tokens.DrainToImmutable();
+        }
     }
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ScriptConfigurationSummary } from '../../src/protocol';
 import {
   buildCatalogQueryIndex,
+  formatRequireFacetLabel,
   getSimilarPackages,
   runMarketQuery,
   type MarketFilterSelection,
@@ -23,6 +24,16 @@ interface QueryCase {
 const sampleCatalog = officialSample as unknown as Pick<MarketCatalogV1, 'packages' | 'taxonomy'>;
 
 describe('市场统一检索与分面引擎', () => {
+  it('最低 API 在筛选和详情中使用市场显示名，未知要求保留原文', () => {
+    expect(formatRequireFacetLabel('sdk.api.2.10.r1')).toBe('SDK 2.10 API r1');
+    expect(formatRequireFacetLabel('sdk.api.2.10.r2')).toBe('sdk.api.2.10.r2');
+    expect(formatRequireFacetLabel('constructor')).toBe('constructor');
+    const pkg = { ...sampleCatalog.packages[0]!, requires: ['sdk.api.2.10.r1'] };
+    const index = buildCatalogQueryIndex({ packages: [pkg] });
+    expect(index.facetLabels.req.get('sdk.api.2.10.r1')).toBe('SDK 2.10 API r1');
+    expect(runMarketQuery(index, { filters: { req: ['sdk.api.2.10.r1'] } }).items).toHaveLength(1);
+  });
+
   it('完整通过上游共享 query-cases.json 回归样本', () => {
     const index = buildCatalogQueryIndex(sampleCatalog);
     for (const c of queryCases.cases as QueryCase[]) {

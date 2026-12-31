@@ -13,6 +13,11 @@ using CoreTimeRange = MakoKaraGenerator.Core.Time.TimeRange;
 
 namespace MakoKaraGenerator.Runtime.Hosting.Tests;
 
+// 原生编码通道使用同一硬件队列，且部分用例临时切换进程级 MAKO_EXPORT_VULKAN_LANES。
+[CollectionDefinition(nameof(GpuExportTestGroup), DisableParallelization = true)]
+public sealed class GpuExportTestGroup { }
+
+[Collection(nameof(GpuExportTestGroup))]
 public sealed partial class ZeroCopyAndTransparentExitRegressionTests : IDisposable
 {
     private readonly TemporaryDirectory _directory = new();

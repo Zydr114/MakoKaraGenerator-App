@@ -1,15 +1,19 @@
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
+using MakoKaraGenerator.Core.Validation;
 using MakoKaraGenerator.Media;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Runtime.Hosting;
 using MakoKaraGenerator.Scripting.Compilation;
+using MakoKaraGenerator.TestSupport;
 using CoreTimeRange = MakoKaraGenerator.Core.Time.TimeRange;
 
 namespace MakoKaraGenerator.Runtime.Hosting.Tests;
 
+[Collection(nameof(GpuExportTestGroup))]
 public sealed class StaticFrameWipeFeatherRegressionTests
 {
     [Fact]
@@ -92,6 +96,136 @@ public sealed class StaticFrameWipeFeatherRegressionTests
             snapshot, MakeRequest(snapshot, target, 1_900_000), target, layouts: null, out _);
         Assert.NotNull(key1);
         Assert.Equal(key1, key2);
+    }
+
+    public enum WipeSource { Project, Container, Clip, TokenPreset, RetainedToken, ContainerHardCut }
+
+    [Theory]
+    [InlineData(WipeSource.Project, 1)]
+    [InlineData(WipeSource.Container, 1)]
+    [InlineData(WipeSource.Clip, 2)]
+    [InlineData(WipeSource.TokenPreset, 2)]
+    [InlineData(WipeSource.RetainedToken, 1)]
+    [InlineData(WipeSource.ContainerHardCut, 1)]
+    public Task StaticFrameCache_UsesProjectedWipeDuringPreloadRetentionAndSeek(WipeSource source, int lanes)
+        => CheckProjectedWipe(source, lanes, "cpu");
+
+    [Theory]
+    [Trait("Category", "RequiresVulkan")]
+    [InlineData(WipeSource.Container, 1)]
+    [InlineData(WipeSource.TokenPreset, 2)]
+    public Task StaticFrameCache_VulkanUsesProjectedWipe(WipeSource source, int lanes)
+        => CheckProjectedWipe(source, lanes, "vulkan");
+
+    [SkippableTheory]
+    [Trait("Category", "RequiresVulkan")]
+    [InlineData(WipeSource.Container)]
+    [InlineData(WipeSource.TokenPreset)]
+    [InlineData(WipeSource.ContainerHardCut)]
+    public async Task ZeroCopy_OnlyRepeatsStaticProjectedFrames(WipeSource source)
+    {
+        Skip.IfNot(OperatingSystem.IsLinux(), "Linux DMA-BUF only.");
+        var snapshot = ProjectSnapshot.FromProject(CreateSlotProject(source));
+        using var temp = new TemporaryDirectory();
+        using var videos = new FfmpegVideoFrameProvider();
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var factory = new ProjectRenderSessionFactory(compiler, videos, renderBackend: "vulkan", graphPixelChecks: false);
+        await using var session = await factory.CreateAsync(snapshot);
+        var export = (IGpuZeroCopyExportRenderSession)session;
+        Skip.IfNot(export.SupportsGpuZeroCopyExport, "Vulkan DMA-BUF or native encoder unavailable.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var channel = await export.TryOpenGpuZeroCopyExportAsync(
+            new(temp.FilePath("wipe.mp4"), 640, 360, 30, 1, 20, null), timeout.Token);
+        Assert.NotNull(channel);
+        var target = RenderTarget.FromComposition(snapshot.Composition);
+        var first = await channel.BeginRenderAndSubmitAsync(MakeRequest(snapshot, target, 3_500_000), 0, false, timeout.Token);
+        var second = await channel.BeginRenderAndSubmitAsync(MakeRequest(snapshot, target, 4_800_000), 1, false, timeout.Token);
+        using var a = await first.WaitAsync(timeout.Token);
+        using var b = await second.WaitAsync(timeout.Token);
+        var stats = await channel.FinishAsync(timeout.Token);
+        Assert.Equal(2, stats.FramesWritten);
+        Assert.False(a.RepeatedPrevious);
+        Assert.Equal(source == WipeSource.ContainerHardCut, b.RepeatedPrevious);
+    }
+
+    private static async Task CheckProjectedWipe(WipeSource source, int lanes, string backend)
+    {
+        var project = CreateSlotProject(source);
+        Assert.False(ProjectValidator.Validate(project, ValidationContext.Export).HasErrors);
+        var snapshot = ProjectSnapshot.FromProject(project);
+        var target = RenderTarget.FromComposition(snapshot.Composition);
+        using var videos = new FfmpegVideoFrameProvider();
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var factory = new ProjectRenderSessionFactory(compiler, videos, renderBackend: backend, graphPixelChecks: false);
+        await using var session = (ProjectRenderSession)await factory.CreateParallelAsync(snapshot, lanes);
+
+        // 预显行的进度固定为零，保留行固定为一。正放、倒拖时都要识别仍在移动的羽化边缘。
+        long[] times = source == WipeSource.RetainedToken
+            ? [2_200_000, 2_800_000, 2_400_000] : [3_500_000, 4_800_000, 4_000_000];
+        byte[]? previous = null;
+        string? previousKey = null;
+        foreach (long time in times)
+        {
+            var request = MakeRequest(snapshot, target, time);
+            using var normal = await session.RenderAsync(request);
+            using var inspected = await session.RenderAsync(request with { Inspect = true });
+            Assert.True(normal.Pixels.SequenceEqual(inspected.Pixels), $"静态帧复用改变了 {time} 微秒处的像素。");
+            var key = ProjectRenderSession.TryComputeStaticFrameKey(snapshot, request, target, session.SourceLayouts, out bool empty);
+            Assert.False(empty);
+            if (source == WipeSource.ContainerHardCut)
+            {
+                Assert.NotNull(key);
+                if (previousKey is not null) Assert.Equal(previousKey, key);
+                previousKey = key;
+            }
+            else
+            {
+                if (previous is not null)
+                {
+                    Assert.False(inspected.Pixels.SequenceEqual(previous));
+                    Assert.Null(key);
+                }
+                previous = inspected.Pixels.ToArray();
+            }
+        }
+    }
+
+    private static Project CreateSlotProject(WipeSource source)
+    {
+        static LyricLine Line(string id, long start, long end) => LyricLine.Create(id, "W", new(start, end),
+            TimingStatus.Edited, [LyricToken.Create("token-" + id, "W", new(start, end), TimingStatus.Edited)]);
+        var lyrics = LyricsDocument.Create([Line("a", 0, 2_000_000), Line("b", 5_000_000, 9_000_000)]);
+        var style = LyricStyle.Default with
+        {
+            FontFamilyName = "DejaVu Sans", FontSizePx = 72, Stroke = null, Shadow = null, Glow = null,
+            UnsungColor = new(40, 80, 220, 255), SungColor = new(240, 220, 40, 255),
+            Wipe = new() { FeatherRatio = source is WipeSource.Project or WipeSource.ContainerHardCut ? 1.8 : 0, Highlight = null },
+        };
+        var project = Project.Create("slot-wipe", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 12_000_000),
+            lyrics, styleOverride: LyricStyleOverride.FromStyle(style));
+        var slots = SlotSequenceAnimationProfile.Default;
+        if (source == WipeSource.RetainedToken) slots = slots with { RetentionPolicy = SlotRetentionPolicy.UntilSlotReplacement };
+        project = PresentationEditor.SetBranch(project, new() { BranchId = lyrics.PrimaryBranchId, SlotSequenceProfile = slots });
+        var tree = project.LyricPresentation;
+        var program = Assert.Single(tree.Programs);
+        var container = tree.FindNode(program.DefaultContainerId)!;
+        var patch = new LyricStyleOverride { Wipe = new() { FeatherRatio = source == WipeSource.ContainerHardCut ? 0 : 1.8 } };
+        if (source is WipeSource.Container or WipeSource.ContainerHardCut)
+            return project with { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(container, container with { StyleOverride = patch }) } };
+        if (source == WipeSource.Clip)
+        {
+            var clip = new LyricDisplayClip { Id = "clip", LineIds = ["a", "b"], ContainerId = container.Id, StyleOverride = patch };
+            return project with { LyricPresentation = tree with { Programs = [program with { Clips = [clip] }] } };
+        }
+        if (source == WipeSource.Project) return project;
+        var preset = StyleTemplate.Create("wipe", "Token", StyleTemplateKind.Token, style with
+        {
+            FontSizePx = 96, Wipe = new() { FeatherRatio = 1.8 },
+        }, [LyricStyleProperty.FontSizePx, LyricStyleProperty.WipeFeatherRatio]);
+        string id = source == WipeSource.RetainedToken ? "token-a" : "token-b";
+        Assert.True(PresetApplicationsEditor.TryApply(project, preset, [new(ProjectEffectBindingKind.Tokens, ids: [id])],
+            null, out var result, out var reason), reason);
+        return result;
     }
 
     private static RenderRequest MakeRequest(ProjectSnapshot snapshot, RenderTarget target, long timeUs) => new()

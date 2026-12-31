@@ -163,6 +163,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.VisualOutput
   method System.Void DrawSweptSprite(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.Sprite sprite, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
   method System.Void DrawSweptVector(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.VectorVisual vector, MakoKaraGenerator.Scripting.V2.SweepField sweep, MakoKaraGenerator.Scripting.V2.SweepRegion region, System.Double widthPx = 2, System.Double featherPx = 0)
 type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
+  field const System.String Api210R1 = sdk.api.2.10.r1
   field const System.String ClusterFont = cluster.font
   field const System.String ClusterGlyph = cluster.glyph
   field const System.String ClusterGlyphLayers = cluster.glyphLayers

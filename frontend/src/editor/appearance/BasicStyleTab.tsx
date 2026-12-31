@@ -14,12 +14,14 @@ import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
 import { Select } from '../ui/fields';
+import { CommitDraftGroup } from '../ui/commit-drafts';
 import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
 import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { FillPicker } from './FillPicker';
 import { QuickStylePanel } from './QuickStylePanel';
+import { StyleDrafts, useMixedStyleDraft } from './StyleDrafts';
 import { PropertyOrigin } from './PropertyOrigin';
 import { STYLE_SELECTION_LIMIT, type AppearanceStore, type SelectionStyleState } from './appearance-store';
 import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect, type LinkedStylePanel } from './appearance-style';
@@ -125,9 +127,10 @@ export function PictureStyleFields({ textBlock, store, performers, onOpenMateria
   const groups = groupsForTarget(textBlock ? 'textBlock' : targets[0].kind);
   const visible = COMMON_FIELDS.filter(path => groups.some(g => g.properties.includes(path)));
   const mixedFill = visible.some(p => p.endsWith('.fill') && styles.selection!.mixed.has(p));
-  const field = (path: Path) => <PropertyField key={path} path={path} store={store} styles={styles}
-    scalePercent={false} onOpenMaterial={onOpenMaterial} />;
-  return <ExpressionFieldsProvider client={store.client} performers={performers}>
+  const field = (path: Path) => <CommitDraftGroup key={path} name={path}>
+    <PropertyField path={path} store={store} styles={styles} scalePercent={false} onOpenMaterial={onOpenMaterial} />
+  </CommitDraftGroup>;
+  return <ExpressionFieldsProvider client={store.client} performers={performers}><StyleDrafts store={store} styles={styles}>
     <section aria-label="常用样式" className="basic-style picture-common">
       <div className="basic-fields" key={styles.dataKey ?? styles.key}>
         {visible.filter(p => p.startsWith('typography.')).map(field)}
@@ -138,7 +141,7 @@ export function PictureStyleFields({ textBlock, store, performers, onOpenMateria
           onPress={() => setExpanded(!expanded)}>{expanded ? '收起填充详情' : '填充详情'}</Button>}
       </div>
     </section>
-  </ExpressionFieldsProvider>;
+  </StyleDrafts></ExpressionFieldsProvider>;
 }
 
 export function BasicStyleTab({ picture = false, textBlock = false, store, client = store.client, performers, onOpenMaterial, linked }: {
@@ -185,8 +188,12 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
       return !onlyLocal || selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
     });
     const position: Path[] = linked && g.id === 'text' ? visible.filter(p => p === 'horizontalAlignment' || p === 'verticalCenterRatio') : [];
-    const field = (path: Path) => <PropertyField key={path} path={path} styles={styles} store={store}
-      scalePercent={(picture || !!linked) && path === 'scale'} onOpenMaterial={onOpenMaterial} />;
+    const field = (path: Path) => {
+      const scalePercent = (picture || !!linked) && path === 'scale';
+      return <CommitDraftGroup key={path} name={scalePercent ? 'scale/percent' : path}>
+        <PropertyField path={path} styles={styles} store={store} scalePercent={scalePercent} onOpenMaterial={onOpenMaterial} />
+      </CommitDraftGroup>;
+    };
     return (
       <div className={cls('basic-fields', pairSwitches && 'paired-switches')} key={fieldsKey}>
         {visible.filter(p => !position.includes(p)).map(field)}
@@ -201,7 +208,7 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
   if (linked) {
     const { active, groups, select } = linked;
     const local = active.properties.filter(path => selection.local.has(path));
-    return <ExpressionFieldsProvider client={client} performers={performers}>
+    return <ExpressionFieldsProvider client={client} performers={performers}><StyleDrafts store={store} styles={styles}>
       <div className="basic-style linked-style" data-groups={groupStyle}>
         <div className="basic-toolbar">
           <span className="basic-group-title">{String(groups.indexOf(active) + 1).padStart(2, '0')}　{active.label}</span>
@@ -216,7 +223,7 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
         {onlyLocal && !local.length ? <Note className="appearance-pane-note">本组没有已覆写的样式属性。</Note>
           : <section className="basic-group open" aria-label={active.label} key={active.id}>{renderFields(active)}</section>}
       </div>
-    </ExpressionFieldsProvider>;
+    </StyleDrafts></ExpressionFieldsProvider>;
   }
   const renderGroup = (g: typeof groups[number]) => {
     const { text, count } = groupSummary(g, selection);
@@ -244,7 +251,7 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
     );
   };
   return (
-    <ExpressionFieldsProvider client={client} performers={performers}><div className="basic-style" data-groups={groupStyle}>
+    <ExpressionFieldsProvider client={client} performers={performers}><StyleDrafts store={store} styles={styles}><div className="basic-style" data-groups={groupStyle}>
       <div className="basic-toolbar">
         <Switch label="只看已覆写" checked={onlyLocal} onChange={setOnlyLocal} />
         <Button
@@ -278,7 +285,7 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
           {expandedAdvanced && <div className="basic-category-groups">{advancedGroups.map(renderGroup)}</div>}
         </section>
       )}
-    </div></ExpressionFieldsProvider>
+    </div></StyleDrafts></ExpressionFieldsProvider>
   );
 }
 
@@ -612,7 +619,7 @@ function numericRange(path: Path) {
 
 /** 混合态复合属性（如多层描边）按选区首个有效值作为草稿起点，确认后整批提交。 */
 function MixedField(props: { value: unknown; render: ValueEditor; write: Writer; disabled: boolean }) {
-  const [draft, setDraft] = useState<{ value: unknown } | null>(null);
+  const [draft, setDraft] = useMixedStyleDraft();
   if (!draft) {
     return (
       <Button variant="ghost" size="sm" isDisabled={props.disabled} onPress={() => setDraft({ value: props.value })}>

@@ -287,6 +287,13 @@ public abstract class ParsedLyricsImporterBase : ILyricsImporter
         for (int i = 0; i < source.Length; i++)
         {
             ParsedLyricsToken token = source[i];
+            if (token.IsUntimedNonContent)
+            {
+                var untimed = LyricsImportPreparationGuard.Token(LyricsImportPreparationGuard.Of(issues),
+                    ids.NextTokenId(), token.Text);
+                tokens.Add(untimed with { PerformerIds = token.PerformerIds });
+                continue;
+            }
             long rawStart = Math.Max(0L, token.StartUs);
             long rawEnd = token.EndUs is { } explicitEnd && explicitEnd > rawStart
                 ? explicitEnd

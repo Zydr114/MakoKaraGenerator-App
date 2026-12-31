@@ -96,18 +96,108 @@ public sealed class KrlImporterTests
     }
 
     [Fact]
-    public void 行内注音只采主文和起点_外置字典与双注音不作为歌词()
+    public void 双注音保留第一栏分段_第二栏仅补正文起点_纯罗马音不生成注音()
     {
         var result = Import("""
-            【@A】{山|[0:01:25]や[0:01:50]ま>山}[0:02]{川|かわ>[0:03]川}[0:04]
-            @Ruby1=山,や[0:00:20]ま
+            【@A】{山|[0:01:25]や[0:01:50]ま>[0:01]ya[0:01:40]ma}[0:02]{川|かわ>[0:03]ka[0:03:50]wa}{へ|>[0:04]e}[0:05]
+            @Ruby1=山,さん
+            @Ruby2=へ,え
             """);
         var line = Assert.Single(result.Document.Lines);
-        Assert.Equal("山川", line.Text);
-        Assert.Empty(line.RubyAnnotations);
+        Assert.Equal("山川へ", line.Text);
+        Assert.Equal<string>(["A"], line.PerformerIds!.Value);
         Assert.Equal(TimeRange.Create(1_250_000, 2_000_000), line.Tokens[0].Time);
         Assert.Equal(TimeRange.Create(3_000_000, 4_000_000), line.Tokens[1].Time);
-        Assert.Contains("KRL 注音", result.Report.DiscardedFeatures);
+        Assert.Equal(TimeRange.Create(4_000_000, 5_000_000), line.Tokens[2].Time);
+        Assert.Equal(["やま", "かわ"], line.RubyAnnotations.Select(r => r.Text));
+        Assert.Equal(line.Tokens.Take(2).Select(t => t.Id), line.RubyAnnotations.Select(r => r.BaseTokenId));
+        var segments = line.RubyAnnotations[0].Segments;
+        Assert.Equal(["や", "ま"], segments.Select(s => s.Text));
+        Assert.Equal(TimeRange.Create(1_250_000, 1_500_000), segments[0].Time);
+        Assert.Equal(TimeRange.Create(1_500_000, 2_000_000), segments[1].Time);
+        Assert.All(segments, s => Assert.Equal(TimingStatus.Imported, s.TimingStatus));
+        Assert.Equal(TimingStatus.Missing, Assert.Single(line.RubyAnnotations[1].Segments).TimingStatus);
+        Assert.Equal("KRL 第二栏注音文本（罗马音）", Assert.Single(result.Report.DiscardedFeatures));
+    }
+
+    [Theory]
+    [InlineData(TokenSplitRule.None)]
+    [InlineData(TokenSplitRule.Mixed)]
+    [InlineData(TokenSplitRule.PerTextElement)]
+    [InlineData(TokenSplitRule.LatinWords)]
+    public void 多字共用一组注音_重新分词保留完整词组和演唱者(TokenSplitRule rule)
+    {
+        using var input = new MemoryStream("【@甲】[0:01]ab{明日|[0:02]あ[0:02.3]し[0:02.70]た>[0:02]ashita}[0:03]cd【@乙】[0:04]天[0:05]"u8.ToArray());
+        var result = LyricsImporterRegistry.CreateDefault().Import(input, new()
+        {
+            FileName = "demo.krl", SplitRule = rule, PreparationGuard = new(128 * 1024),
+        });
+        var line = Assert.Single(result.Document.Lines);
+        var ruby = Assert.Single(line.RubyAnnotations);
+        var token = Assert.Single(line.Tokens, t => t.Id == ruby.BaseTokenId);
+        Assert.Equal("明日", token.Text);
+        Assert.Equal(TimeRange.Create(2_000_000, 3_000_000), token.Time);
+        Assert.Equal(TimingStatus.Imported, token.TimingStatus);
+        Assert.Equal("甲", Assert.Single(token.PerformerIds!.Value));
+        Assert.Equal("乙", Assert.Single(line.Tokens[^1].PerformerIds!.Value));
+        Assert.Equal("あした", ruby.Text);
+        Assert.Equal(["あ", "し", "た"], ruby.Segments.Select(s => s.Text));
+        Assert.Equal(TimeRange.Create(2_700_000, 3_000_000), ruby.Segments[^1].Time);
+    }
+
+    [Fact]
+    public void 共用同一起点的开引号不挤占正文或注音的时间()
+    {
+        var result = Import("【@甲】[0:01]「【@乙】{海|[0:01]う[0:01:50]み>[0:01]umi}[0:02]");
+        var line = Assert.Single(result.Document.Lines);
+        Assert.Equal("「海", line.Text);
+        Assert.True(LyricTokenSemantics.IsUntimedNonContent(line.Tokens[0]));
+        Assert.Equal("甲", Assert.Single(line.Tokens[0].PerformerIds!.Value));
+        var ruby = Assert.Single(line.RubyAnnotations);
+        Assert.Equal(line.Tokens[1].Id, ruby.BaseTokenId);
+        Assert.Equal(TimeRange.Create(1_000_000, 2_000_000), line.Tokens[1].Time);
+        Assert.Equal(TimeRange.Create(1_000_000, 1_500_000), ruby.Segments[0].Time);
+        Assert.DoesNotContain(result.Report.Issues, i => i.Kind == LyricsImportIssueKind.WordTimesNotIncreasing);
+    }
+
+    [Fact]
+    public void 单栏注音保留无打点读音和显式收尾_末段跟随下一行补齐的行尾()
+    {
+        var result = Import("""
+            [0:01]{木|き}[0:02]{森|も[0:02:25]り[0:02:50]}[0:03]
+            {海|[0:04]う[0:04.70]み}
+            [0:06]次[0:07]
+            """);
+        Assert.Empty(result.Report.DiscardedFeatures);
+        var first = result.Document.Lines[0].RubyAnnotations;
+        Assert.Equal("き", first[0].Text);
+        Assert.Null(Assert.Single(first[0].Segments).Time);
+        Assert.Equal(TimeRange.Create(2_000_000, 2_250_000), first[1].Segments[0].Time);
+        Assert.Equal(TimeRange.Create(2_250_000, 2_500_000), first[1].Segments[1].Time);
+        var last = Assert.Single(result.Document.Lines[1].RubyAnnotations);
+        Assert.Equal(TimeRange.Create(4_700_000, 6_000_000), last.Segments[^1].Time);
+    }
+
+    [Fact]
+    public void 外置字典按适用时间和相对打点匹配_不跨行内标注换人或停顿()
+    {
+        var result = Import("""
+            【@甲】[0:01]山[0:02]川[0:03]山[0:04]川[0:05]
+            [0:05]山[0:06]【@乙】川[0:07]山[0:08][0:09]川[0:10]山{川|>[0:11]kawa}[0:12]
+            @Ruby1=山川,やま[0:00:80]かわ,[0:01],[0:03],0:05,0:12
+            @ruby=山,さん
+            """);
+        Assert.DoesNotContain(result.Report.Issues, i => i.Kind != LyricsImportIssueKind.DiscardedFeature);
+        var first = result.Document.Lines[0];
+        Assert.Equal(["山川", "山", "川"], first.Tokens.Select(t => t.Text));
+        Assert.Equal(["やまかわ", "さん"], first.RubyAnnotations.Select(r => r.Text));
+        var ruby = first.RubyAnnotations[0];
+        Assert.Equal(first.Tokens[0].Id, ruby.BaseTokenId);
+        Assert.Equal(TimeRange.Create(1_000_000, 1_800_000), ruby.Segments[0].Time);
+        Assert.Equal(TimeRange.Create(1_800_000, 3_000_000), ruby.Segments[1].Time);
+        var second = result.Document.Lines[1];
+        Assert.Equal(6, second.Tokens.Length);
+        Assert.Equal(["さん", "さん", "さん"], second.RubyAnnotations.Select(r => r.Text));
     }
 
     [Fact]

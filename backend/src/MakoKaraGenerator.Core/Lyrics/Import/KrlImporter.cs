@@ -11,7 +11,7 @@ namespace MakoKaraGenerator.Core.Lyrics.Import;
 /// <summary>
 /// Kirakara Player 的 KRL 工程或纯歌词。角色名是文件内的演唱者标识，提交工程时再绑定名册。
 /// </summary>
-public sealed class KrlImporter : ParsedLyricsImporterBase
+public sealed partial class KrlImporter : ParsedLyricsImporterBase
 {
     /// <summary>导入器标识。</summary>
     public const string IdValue = "krl";
@@ -24,9 +24,9 @@ public sealed class KrlImporter : ParsedLyricsImporterBase
     /// <inheritdoc/>
     public override string Id => IdValue;
     /// <inheritdoc/>
-    public override string DisplayName => "Kirakara KRL（逐字时间与演唱者）";
+    public override string DisplayName => "Kirakara KRL（逐字时间、注音与演唱者）";
     /// <inheritdoc/>
-    public override string SourceFormat => "KRL 方括号时间标签与【@角色】、【@角色A+角色B】";
+    public override string SourceFormat => "KRL 方括号时间标签、行内注音、@Ruby 与【@角色】、【@角色A+角色B】";
 
     /// <inheritdoc/>
     public override bool CanImport(string fileName, ReadOnlySpan<byte> header) =>
@@ -49,16 +49,21 @@ public sealed class KrlImporter : ParsedLyricsImporterBase
         int? configEnd = SkipConfig(rows);
         BudgetedImportList<ParsedLyricsLine> lines = new(guard);
         ImmutableArray<string>? roles = null;
-        bool ruby = false, pages = false;
+        var ruby = new RubyMap(guard, issues);
+        bool pages = false;
         for (int i = configEnd ?? 0; i < rows.Length; i++)
         {
             string row = rows[i].Trim();
             if (row.Length == 0) continue;
-            if (row.StartsWith("@ruby", StringComparison.OrdinalIgnoreCase)) { ruby = true; continue; }
+            if (row.StartsWith("@ruby", StringComparison.OrdinalIgnoreCase))
+            {
+                ruby.Define(row, i + 1);
+                continue;
+            }
             if (!row.Contains('[') && !row.Contains("【@", StringComparison.Ordinal) && !row.StartsWith("【>", StringComparison.Ordinal))
                 continue;
 
-            var builder = new LineBuilder(i + 1, guard, issues);
+            var builder = new LineBuilder(i + 1, ruby, guard, issues);
             int cursor = 0;
             foreach (var match in Markup.EnumerateMatches(row))
             {
@@ -86,14 +91,7 @@ public sealed class KrlImporter : ParsedLyricsImporterBase
                         builder.Boundary(ParseTime(tag));
                         break;
                     case '{':
-                        ruby = true;
-                        int separator = tag.IndexOf('|', StringComparison.Ordinal);
-                        // 注音只取首个含时间轴的读音的起点，不把读音内的后续打点当成正文边界。
-                        string reading = tag[(separator + 1)..^1];
-                        Match onset = TimeTag.Match(reading);
-                        if (onset.Success && (onset.Index == 0 || reading[onset.Index - 1] == '>'))
-                            builder.Boundary(ParseTime(onset.Value));
-                        builder.Add(TimeTag.Replace(tag[1..separator], ""), roles);
+                        builder.AddInline(tag, roles);
                         break;
                     default:
                         builder.Add(tag, roles);
@@ -116,24 +114,33 @@ public sealed class KrlImporter : ParsedLyricsImporterBase
 
         List<string> discarded = [];
         if (configEnd.HasValue) discarded.Add("KRL 工程配置");
-        if (ruby) discarded.Add("KRL 注音");
+        if (ruby.HasSecondary) discarded.Add("KRL 第二栏注音文本（罗马音）");
         if (pages) discarded.Add("KRL 分页布局");
-        return new([.. lines], rows.Length, [.. discarded]);
+        // 先读完文件末尾的 @Ruby 定义并补齐行尾，再确定每组最后一段注音的终点。
+        return new([.. lines.Select(ruby.Bind)], rows.Length, [.. discarded]);
     }
 
-    // 用户主动按词重切时，仍不能跨演唱者或跨停顿合并，否则一枚词元无法表示两套标注。
+    // 重切时完整保留注音的基础词元，也不能跨演唱者或停顿合并。
     internal static ImmutableArray<string> SplitLine(LyricLine line, TokenSplitRule rule, Action? onSegment)
     {
         var segments = ImmutableArray.CreateBuilder<string>();
+        var bases = line.RubyAnnotations.Select(r => r.BaseTokenId).ToHashSet(StringComparer.Ordinal);
         int start = 0, offset = 0;
         for (int i = 0; i < line.Tokens.Length; i++)
         {
             LyricToken token = line.Tokens[i];
             offset += token.Text.Length;
+            if (bases.Contains(token.Id))
+            {
+                onSegment?.Invoke();
+                segments.Add(token.Text);
+                start = offset;
+                continue;
+            }
             if (i + 1 < line.Tokens.Length)
             {
                 LyricToken next = line.Tokens[i + 1];
-                if (token.Time?.EndUs == next.Time?.StartUs
+                if (!bases.Contains(next.Id) && token.Time?.EndUs == next.Time?.StartUs
                     && SequenceEquality.ContentEquals(token.PerformerIds, next.PerformerIds)) continue;
             }
             segments.AddRange(LyricTokenSplitter.Split(line.Text[start..offset], rule, onSegment));
@@ -200,13 +207,29 @@ public sealed class KrlImporter : ParsedLyricsImporterBase
         return us;
     }
 
-    private sealed class LineBuilder(int row, LyricsImportPreparationGuard? guard, IList<LyricsImportIssue> issues)
+    private sealed class LineBuilder(int row, RubyMap ruby, LyricsImportPreparationGuard? guard, IList<LyricsImportIssue> issues)
     {
         private readonly List<(string Text, ImmutableArray<string>? Roles)> _pending = [];
         private readonly BudgetedImportBuilder<ParsedLyricsToken> _tokens = new(guard);
         private long? _start;
 
         internal bool HasText => _pending.Count > 0 || _tokens.Count > 0;
+
+        internal void AddInline(string tag, ImmutableArray<string>? roles)
+        {
+            int separator = tag.IndexOf('|');
+            int second = tag.IndexOf('>', separator + 1);
+            string primary = tag[(separator + 1)..(second < 0 ? tag.Length - 1 : second)];
+            // 优先采用第一栏的时间轴。读音中途的打点只切分注音，不切分正文。
+            Match onset = TimeTag.Match(primary);
+            if (!onset.Success && second >= 0) onset = TimeTag.Match(tag[(second + 1)..^1]);
+            if (onset.Success && onset.Index == 0) Boundary(ParseTime(onset.Value));
+
+            int start = _tokens.Count + _pending.Count;
+            Add(TimeTag.Replace(tag[1..separator], ""), roles);
+            int count = _tokens.Count + _pending.Count - start;
+            if (count > 0) ruby.SetInline(row, start, count, primary, second >= 0);
+        }
 
         internal void Add(string text, ImmutableArray<string>? roles)
         {
@@ -228,8 +251,11 @@ public sealed class KrlImporter : ParsedLyricsImporterBase
             if (_pending.Count > 0)
             {
                 long start = _start ?? Math.Max(0, end - 150_000);
-                bool estimated = tail || _start is null || _pending.Count > 1;
-                if (end - start < _pending.Count)
+                // 引号等标点可能和紧随的注音共用一个起点。保留无时间标点，避免推迟正文。
+                bool untimed = end == start && _pending.All(p => LyricTokenSemantics.Classify(p.Text) != LyricTokenKind.Content);
+                bool estimated = tail || _start is null
+                    || (_pending.Count > 1 && !ruby.IsSingleBase(row, _tokens.Count, _pending.Count));
+                if (!untimed && end - start < _pending.Count)
                 {
                     issues.Add(new(LyricsImportIssueKind.WordTimesNotIncreasing, IssueSeverity.Warning, row, "",
                         "KRL 字间时间不足，已为每个字保留至少 1 微秒。"));
@@ -240,7 +266,8 @@ public sealed class KrlImporter : ParsedLyricsImporterBase
                 for (int i = 0; i < _pending.Count; i++)
                 {
                     var (text, roles) = _pending[i];
-                    _tokens.Add(new(text, BoundaryAt(i), BoundaryAt(i + 1), estimated, row) { PerformerIds = roles });
+                    _tokens.Add(new(text, BoundaryAt(i), BoundaryAt(i + 1), estimated, row)
+                        { PerformerIds = roles, IsUntimedNonContent = untimed });
                 }
                 _pending.Clear();
             }

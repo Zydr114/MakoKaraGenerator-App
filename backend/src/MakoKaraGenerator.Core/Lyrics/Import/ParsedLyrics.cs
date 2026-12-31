@@ -25,6 +25,7 @@ public sealed record ParsedLyricsToken(
     int SourceLineNumber = 0)
 {
     internal ImmutableArray<string>? PerformerIds { get; init; }
+    internal bool IsUntimedNonContent { get; init; }
 }
 
 /// <summary>

@@ -10,6 +10,7 @@ public sealed class LyricsImportPreparationGuardTests
     [Theory]
     [InlineData("txt", "汉汉汉汉汉")]
     [InlineData("krl", "【@甲】[00:01.00]汉【@乙】汉[00:02.00]")]
+    [InlineData("krl", "[0:01]「{海|[0:01]う[0:01.50]み>[0:01]umi}{へ|>[0:02]e}[0:03]山[0:04]\n@Ruby1=山,や[0:00:50]ま")]
     [InlineData("lrc", "[00:01.00]汉汉汉汉汉")]
     [InlineData("lrc", "[00:01.00]<00:01.00>汉<00:02.00>汉")]
     [InlineData("srt", "1\n00:00:01,000 --> 00:00:03,000\n汉汉汉汉汉")]

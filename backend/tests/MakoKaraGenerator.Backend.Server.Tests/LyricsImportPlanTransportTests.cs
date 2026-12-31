@@ -32,12 +32,27 @@ public sealed class LyricsImportPlanTransportTests : PreviewTransportTestBase
             destination = new { kind = "existing", branchId = "primary" },
         }, Json));
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+        static async Task CheckRefresh(HttpResponseMessage response)
+        {
+            var receipt = (await response.Content.ReadFromJsonAsync<ProjectCommandResponse>(Json))!;
+            Assert.True(receipt.ChangeSet.RequiresFullRefresh);
+            Assert.Contains("performers", receipt.ChangeSet.Areas);
+            Assert.Contains("project", receipt.ChangeSet.Areas);
+        }
+        await CheckRefresh(imported);
         var performers = await Roster(1);
         Assert.Equal(["甲", "乙"], performers.Select(p => p.Name));
         var window = await f.Http.GetFromJsonAsync<ProjectLyricsWindowResponse>(session + "/lyrics/window?expectedRevision=1&branchId=primary", Json);
         var line = Assert.Single(window!.Lines);
         Assert.Equal([performers[1].Id, performers[0].Id], line.Tokens[1].PerformerIds!);
         Assert.Equal("3000000", line.Tokens[1].Time.EndUs);
+
+        using var undone = await PostRawEditing(f, "1", JsonSerializer.Serialize(new ProjectCommandDto("history.undo"), Json));
+        await CheckRefresh(undone);
+        Assert.Empty(await Roster(2));
+        using var redone = await PostRawEditing(f, "2", JsonSerializer.Serialize(new ProjectCommandDto("history.redo"), Json));
+        await CheckRefresh(redone);
+        Assert.Equal(performers, await Roster(3));
     }
 
     [Fact]

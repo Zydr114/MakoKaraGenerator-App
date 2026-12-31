@@ -15,7 +15,8 @@ import {
 } from '../model/orchestration-lead-ins';
 import { roundTo, toPercent } from '../model/orchestration-properties';
 import { formatTime } from '../model/time';
-import { Button } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
+import { PictureTransform } from './PictureTransform';
 import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
 import { Group, InspectorHead, Note, Row } from '../workspace/panel';
 import type { LineCommand, LinePresentationState, OrchestrationResult } from './orchestration-store';
@@ -30,6 +31,7 @@ export interface LineActions {
 const ratio = (percent: number) => percent / 100;
 
 interface LinePositionProps {
+  embedded?: boolean;
   branchId: string;
   line: EditorLine;
   presentation: LinePresentationState | undefined;
@@ -39,7 +41,6 @@ interface LinePositionProps {
 
 /** 这一句（§14.7）：头部、本句微调、前奏。画面页把目标与微调放在详情之外。 */
 export function LineInspector(props: LinePositionProps & {
-  embedded?: boolean;
   model: OrchestrationModel;
   program: OrchestrationProgram | undefined;
   branchName: string;
@@ -69,7 +70,7 @@ export function LineInspector(props: LinePositionProps & {
           <Row label="时间" value={isTimed(line) ? `${formatTime(line.startUs)}～${formatTime(line.endUs)}` : '没有时间'} />
           {program && <Row label="显示在" value={lineContainerText(model, program, line.id)} />}
         </dl>
-        {actions.block && <Note className="property-block">{actions.block}</Note>}
+        {!props.embedded && actions.block && <Note className="property-block">{actions.block}</Note>}
       </Group>
       {!props.embedded && <LinePosition {...props} />}
       <RubyStyleSection session={props.session} branchId={props.branchId} lineId={line.id} />
@@ -107,6 +108,7 @@ export function LinePosition(props: LinePositionProps) {
   const response = presentation?.lineId === line.id && presentation.branchId === props.branchId ? presentation.response : undefined;
   return (
     <>
+      {props.embedded && !response && actions.block && <Note className="property-block">{actions.block}</Note>}
       {presentation?.status === 'error' ? (
         <Note error className="line-presentation-error">
           {presentation.error} {response && '下方为上次读取的值。'}
@@ -114,8 +116,8 @@ export function LinePosition(props: LinePositionProps) {
         </Note>
       ) : !response && <Note className="insp-loading">正在读取……</Note>}
       {response && (
-        <TransformSection key={`transform-${line.id}`} branchId={props.branchId} lineId={line.id}
-          transform={response.localTransform} actions={actions} refreshing={presentation?.status === 'loading'} />
+        <TransformSection key={JSON.stringify([props.branchId, line.id])} branchId={props.branchId} lineId={line.id}
+          embedded={!!props.embedded} transform={response.localTransform} actions={actions} refreshing={presentation?.status === 'loading'} />
       )}
     </>
   );
@@ -158,32 +160,42 @@ export function LinesSummary(props: {
 }
 
 /** 本句微调：X、Y 偏移（所在容器参考框的百分比）、旋转、缩放；每改一项提交一条完整的四项；清除发 null。 */
-function TransformSection(props: { branchId: string; lineId: string; transform: LineLocalTransform | null; actions: LineActions; refreshing: boolean }) {
+function TransformSection(props: { embedded: boolean; branchId: string; lineId: string; transform: LineLocalTransform | null; actions: LineActions; refreshing: boolean }) {
   const { branchId, lineId, transform, actions } = props;
   const t = transform ?? NO_TRANSFORM;
   const disabled = !!actions.block || actions.busy;
   const set = (patch: Partial<LineLocalTransform>) => void actions.run(lineTransformCommand(branchId, lineId, transform, patch), '已调整本句微调');
+  const reset = () => void actions.run({ type: 'orchestration.setLineLocalTransform', branchId, lineId, transform: null }, '已清除本句微调');
+  const offsets = (
+    <>
+      <NumberField label="X 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetXRatio)} disabled={disabled} onCommit={(v) => set({ offsetXRatio: ratio(v) })} />
+      <NumberField label="Y 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetYRatio)} disabled={disabled} onCommit={(v) => set({ offsetYRatio: ratio(v) })} />
+    </>
+  );
+  const transformFields = (
+    <>
+      <NumberField label="旋转" labelPlacement="inside" suffix="°" value={roundTo(t.rotationDegrees, 2)} disabled={disabled} onCommit={(rotationDegrees) => set({ rotationDegrees })} />
+      <NumberField label="缩放" labelPlacement="inside" step={0.01} suffix="×" value={roundTo(t.scale, 3)} greaterThan={0} disabled={disabled} onCommit={(scale) => set({ scale })} />
+    </>
+  );
+  const title = props.refreshing ? '本句微调 · 更新中' : '本句微调';
+  const help = <Note>偏移按所在容器参考框的宽高算，可以为负。也可以在画布上拖动这一句。</Note>;
+  if (props.embedded) return (
+    <PictureTransform title={title} rotationDegrees={t.rotationDegrees} scale={t.scale} block={actions.block}
+      position={<div className="g2 line-transform">
+        {offsets}
+        <IconButton icon="settings_backup_restore" size="sm" label="清除本句微调"
+          tooltip="恢复本句的位置、旋转和缩放" isDisabled={disabled || !transform} onPress={reset} />
+      </div>}
+      more={<><div className="g2">{transformFields}</div>{help}</>}
+    />
+  );
   return (
-    <Group
-      title={props.refreshing ? '本句微调 · 更新中' : '本句微调'}
-      extra={
-        <Button
-          variant="text"
-          size="sm"
-          isDisabled={disabled || !transform}
-          onPress={() => void actions.run({ type: 'orchestration.setLineLocalTransform', branchId, lineId, transform: null }, '已清除本句微调')}
-        >
-          清除本句微调
-        </Button>
-      }
-    >
-      <div className="g2 line-transform">
-        <NumberField label="X 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetXRatio)} disabled={disabled} onCommit={(v) => set({ offsetXRatio: ratio(v) })} />
-        <NumberField label="Y 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetYRatio)} disabled={disabled} onCommit={(v) => set({ offsetYRatio: ratio(v) })} />
-        <NumberField label="旋转" labelPlacement="inside" suffix="°" value={roundTo(t.rotationDegrees, 2)} disabled={disabled} onCommit={(rotationDegrees) => set({ rotationDegrees })} />
-        <NumberField label="缩放" labelPlacement="inside" step={0.01} suffix="×" value={roundTo(t.scale, 3)} greaterThan={0} disabled={disabled} onCommit={(scale) => set({ scale })} />
-      </div>
-      <Note>偏移按所在容器参考框的宽高算，可以为负；也可以在画布上拖动这一句。</Note>
+    <Group title={title} extra={
+      <Button variant="text" size="sm" isDisabled={disabled || !transform} onPress={reset}>清除本句微调</Button>
+    }>
+      <div className="g2 line-transform">{offsets}{transformFields}</div>
+      {help}
     </Group>
   );
 }

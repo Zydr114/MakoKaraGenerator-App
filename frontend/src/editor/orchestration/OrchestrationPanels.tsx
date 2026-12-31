@@ -117,7 +117,7 @@ export interface OrchestrationPageProps {
 }
 
 export interface PictureOrchestrationOptions extends AssignmentSelection {
-  tab: PictureTab;
+  tab?: PictureTab;
   layoutRestriction?: string | undefined;
   onSelectNode: (id: string) => void;
   onSelectLeadInStyle: () => void;
@@ -504,13 +504,13 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
 
   const node = nodeId && view.model?.byId.get(nodeId);
   const position = picture && focused && view.model ? (
-    <LinePosition branchId={view.branchId} line={focused} presentation={shown} onRetry={() => store.retryPresentation()} actions={lineActions} />
+    <LinePosition embedded branchId={view.branchId} line={focused} presentation={shown} onRetry={() => store.retryPresentation()} actions={lineActions} />
   ) : picture && node && view.model ? (
-    <PlacementSection key={node.id} model={view.model} node={node} actions={properties} />
+    <PlacementSection embedded key={node.id} model={view.model} node={node} actions={properties} />
   ) : null;
   const inspector = view.leadInStyleFocus && program ? (
     <ProgramLeadInInspector
-      tab={picture?.tab}
+      embedded={!!picture}
       key={program.branchId}
       program={program}
       branchName={branchName}
@@ -524,7 +524,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     />
   ) : selectedLeadIn && program ? (
     <LeadInInspector
-      tab={picture?.tab}
+      embedded={!!picture}
       key={selectedLeadIn.id}
       program={program}
       leadIn={selectedLeadIn}
@@ -862,7 +862,7 @@ function NodeInspector(props: {
             “{nodeName(model, slotContainer)}”轮换的第 {slot.index} 个槽位。
           </Note>
         )}
-        {properties.block && <Note className="property-block">{properties.block}</Note>}
+        {!props.embedded && properties.block && <Note className="property-block">{properties.block}</Note>}
       </Group>
       {node.textBlock && <TextBlockSection key={`text-${node.id}`} model={model} node={node} actions={properties}
         onEdit={props.onEditBlock} onOpenAppearance={props.onOpenBlockAppearance} />}

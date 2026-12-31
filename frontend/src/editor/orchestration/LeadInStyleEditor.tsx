@@ -1,6 +1,5 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import type { LeadInStyleSpec, SceneTextAppearance, StaticMaterial } from '../../protocol';
-import type { PictureTab } from '../picture/PictureInspectorTabs';
 import { CountdownAppearanceEditor } from '../appearance/CountdownAppearanceEditor';
 import {
   LEAD_IN_ANIMATION_OPTIONS,
@@ -31,14 +30,32 @@ type Appearance = SceneTextAppearance<StaticMaterial>;
 
 export type ReadLyricAppearance = (current: Appearance) => Promise<Appearance>;
 
+/** 画面检查器直接给出当前选项。保持控件挂载，收起分组时不丢弃未提交的 SVG 等草稿。 */
+function StyleGroup(props: {
+  embedded: boolean;
+  title: string;
+  current: string | undefined;
+  children: ReactNode;
+  extra?: ReactNode;
+}) {
+  if (!props.embedded) return <><Group title={props.title}>{props.children}</Group>{props.extra}</>;
+  return (
+    <details className="picture-section">
+      <summary>{props.title}<span>{props.current}</span></summary>
+      <div className="grp">{props.children}</div>
+      {props.extra}
+    </details>
+  );
+}
+
 export function LeadInStyleEditor(props: {
-  tab?: PictureTab | undefined;
+  embedded: boolean;
   style: Style;
   disabled: boolean;
   onChange: (style: Style) => void;
   readLyricAppearance: ReadLyricAppearance | undefined;
 }) {
-  const { style, onChange, readLyricAppearance, tab } = props;
+  const { style, onChange, readLyricAppearance, embedded } = props;
   const { placement, retention, shape, animation, appearance, effects } = style;
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string>();
@@ -70,7 +87,7 @@ export function LeadInStyleEditor(props: {
 
   return (
     <div className="lead-in-style">
-      {(!tab || tab === 'basic') && <Group title="预设">
+      <Group title="预设">
         <div className="lead-in-presets">
           {LEAD_IN_STYLE_PRESETS.map((preset) => (
             <Tooltip key={preset.id} label={preset.note}>
@@ -80,9 +97,9 @@ export function LeadInStyleEditor(props: {
             </Tooltip>
           ))}
         </div>
-      </Group>}
+      </Group>
 
-      {(!tab || tab === 'layout') && <Group title="定位与留存">
+      <StyleGroup embedded={embedded} title="定位与留存" current={LEAD_IN_POSITION_OPTIONS.find(o => o.value === placement.position)?.label}>
         <Select {...field} label="位置" value={placement.position} options={LEAD_IN_POSITION_OPTIONS} onChange={(position) => setPlacement({ position })} />
         <Select {...field} label="起唱后" value={retention} options={LEAD_IN_RETENTION_OPTIONS} onChange={(retention) => patch({ retention })} />
         <Select {...field} label="与歌词的间距" value={placement.gapMode} options={LEAD_IN_SIZE_OPTIONS} onChange={(gapMode) => setPlacement({ gapMode })} />
@@ -93,9 +110,9 @@ export function LeadInStyleEditor(props: {
           <NumberField {...field} label="水平偏移" suffix="px" value={placement.offsetXPx} min={-2000} max={2000} onCommit={(offsetXPx) => setPlacement({ offsetXPx })} />
           <NumberField {...field} label="垂直偏移" suffix="px" value={placement.offsetYPx} min={-2000} max={2000} onCommit={(offsetYPx) => setPlacement({ offsetYPx })} />
         </div>
-      </Group>}
+      </StyleGroup>
 
-      {(!tab || tab === 'basic') && <Group title="图形与尺寸">
+      <StyleGroup embedded={embedded} title="图形与尺寸" current={LEAD_IN_SHAPE_OPTIONS.find(o => o.value === shape.kind)?.label}>
         <Select {...field} label="图形" value={shape.kind} options={LEAD_IN_SHAPE_OPTIONS} onChange={(kind) => setShape({ kind })} />
         <div className="g2">
           <NumberField {...field} label="单元数量" value={shape.count} min={1} max={16} integer onCommit={(count) => setShape({ count })} />
@@ -141,9 +158,9 @@ export function LeadInStyleEditor(props: {
             <LeadInSvgEditor key={shape.svgXml} value={shape.svgXml ?? ''} disabled={disabled} onChange={(svgXml) => setShape({ svgXml })} />
           </>
         )}
-      </Group>}
+      </StyleGroup>
 
-      {(!tab || tab === 'effect') && <Group title="倒计时动画">
+      <StyleGroup embedded={embedded} title="倒计时动画" current={LEAD_IN_ANIMATION_OPTIONS.find(o => o.value === animation.mode)?.label}>
         <Select {...field} label="动画模式" value={animation.mode} options={LEAD_IN_ANIMATION_OPTIONS} onChange={(mode) => setAnimation({ mode })} />
         <Select {...field} label="推进方向" value={animation.direction} options={LEAD_IN_DIRECTION_OPTIONS} onChange={(direction) => setAnimation({ direction })} />
         {flashes && (
@@ -174,9 +191,21 @@ export function LeadInStyleEditor(props: {
           </div>
           <Note>等待时间从前奏时长中扣除。负偏移让倒计时提前结束。</Note>
         </details>
-      </Group>}
+      </StyleGroup>
 
-      {(!tab || tab === 'effect') && <Group title="外观与特效联动">
+      <StyleGroup embedded={embedded} title="外观与特效联动" current={LEAD_IN_APPEARANCE_OPTIONS.find(o => o.value === appearance.mode)?.label}
+        extra={appearance.mode === 'Custom' && appearance.custom && (
+          <CountdownAppearanceEditor
+            appearance={appearance.custom}
+            disabled={disabled}
+            syncing={syncing}
+            canSyncLyric={!!readLyricAppearance}
+            syncError={syncError}
+            onChange={(custom) => patch({ appearance: { custom } })}
+            onSyncLyric={() => void syncLyric()}
+          />
+        )}
+      >
         <Select {...field} label="外观模式" value={appearance.mode} options={LEAD_IN_APPEARANCE_OPTIONS} onChange={(mode) => {
           setSyncError(undefined);
           patch({ appearance: { mode } });
@@ -185,19 +214,8 @@ export function LeadInStyleEditor(props: {
         <NumberField {...field} label="整体不透明度" value={appearance.opacity} min={0} max={1} onCommit={(opacity) => patch({ appearance: { opacity } })} />
         <Switch label="参与文字出入场与材质特效" checked={effects.participateInTextEffects} disabled={disabled} onChange={(participateInTextEffects) => patch({ effects: { participateInTextEffects } })} />
         <Switch label="联动唱字强调" checked={effects.syncSingingEmphasis} disabled={disabled} onChange={(syncSingingEmphasis) => patch({ effects: { syncSingingEmphasis } })} />
-        <Note>默认关闭，避免单字退场特效在起唱前提前散开音量柱。</Note>
-      </Group>}
-      {(!tab || tab === 'effect') && appearance.mode === 'Custom' && appearance.custom && (
-        <CountdownAppearanceEditor
-          appearance={appearance.custom}
-          disabled={disabled}
-          syncing={syncing}
-          canSyncLyric={!!readLyricAppearance}
-          syncError={syncError}
-          onChange={(custom) => patch({ appearance: { custom } })}
-          onSyncLyric={() => void syncLyric()}
-        />
-      )}
+        <Note>关闭文字特效联动可避免单字退场特效在起唱前提前散开音量柱。</Note>
+      </StyleGroup>
     </div>
   );
 }

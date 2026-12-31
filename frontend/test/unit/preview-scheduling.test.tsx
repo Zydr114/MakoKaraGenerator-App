@@ -93,6 +93,14 @@ it('静态成片立即请求首帧、定位和新修订，替换面板期间不�
   expect(still).toHaveBeenCalledTimes(4);
 });
 
+it('同位置显式定位仍通知静帧控制器，由它确认是否需要重试换源', async () => {
+  const f = fixture();
+  await f.ready();
+  await f.render();
+  await f.seek(0);
+  expect(still.mock.calls).toEqual([[0, '1'], [0, '1']]);
+});
+
 it('播放按 2 Hz 取静帧，显式跳转和暂停立即更新', async () => {
   const f = fixture();
   await f.ready();

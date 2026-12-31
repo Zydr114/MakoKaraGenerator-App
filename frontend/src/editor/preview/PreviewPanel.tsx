@@ -193,7 +193,11 @@ function StaticPreviewPanel(props: PanelProps) {
     const offAudio = audio?.state$.subscribe(() => {
       if (!audio.playing || timer === undefined) update();
     });
-    const offTimeline = audio?.timelineReset$.subscribe(() => update());
+    const offTimeline = audio?.timelineReset$.subscribe(() => {
+      // 同一位置的显式定位也交给控制器，只有它知道媒体换源是否仍需重试。
+      last = undefined;
+      update();
+    });
     const offProject = session.state$.subscribe(() => {
       if (last?.revision !== session.latestRevision) update();
     });

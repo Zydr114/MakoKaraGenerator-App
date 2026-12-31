@@ -225,6 +225,38 @@ test('a pending input generation cannot cross a newer input, detach, or the wait
   }
 });
 
+test('a timed-out paused texture reports its exact target only after the matching input becomes authoritative',async()=>{
+  for(const end of ['match','newer','control','detach','unsubscribe','wrong-time']){
+    const f=await fixture({manualBarrierTimeout:true});
+    const state=f.api.setPlaybackState(f.control());await turn();
+    f.pending.shift().resolve({controlSeq:1});await state;f.barrier(1);
+    const dropped=[];
+    const off=f.api.onPreviewState(event=>dropped.push(event));
+    const frame=f.frame(1,{inputGeneration:'2',timeUs:end==='wrong-time'?1:0});
+    await turn();
+    f.expireBarrierWait();await frame;
+    assert.equal(f.draws,0);assert.equal(f.releases,1);
+    assert.equal(dropped.length,0,'the texture is not authority for a new input');
+    if(end==='control'){
+      const next=f.api.setPlaybackState(f.control());await turn();
+      f.pending.shift().resolve({controlSeq:2});await next;
+    }
+    if(end==='newer')f.emit('input-updated',{...f.identity,inputGeneration:'3'});
+    if(end==='detach')f.emit('detach');
+    if(end==='unsubscribe')off();
+    f.emit('input-updated',{...f.identity,inputGeneration:'2'});
+    f.emit('input-updated',{...f.identity,inputGeneration:'2'});
+    assert.equal(dropped.length,end==='match'?1:0,end);
+    if(end==='match'){
+      assert.deepEqual({...dropped[0]},{
+        type:'paused-frame-dropped',streamId:'stream',producerEpoch:'1',inputGeneration:'2',
+        timelineResetId:'reset',timeUs:0,controlSeq:1,
+      });
+    }
+    off();
+  }
+});
+
 test('a missing paused barrier releases its retained texture at the bounded deadline',async()=>{
   const f=await fixture({manualBarrierTimeout:true});const state=f.api.setPlaybackState(f.control());await turn();
   f.pending.shift().resolve({controlSeq:1});await state;

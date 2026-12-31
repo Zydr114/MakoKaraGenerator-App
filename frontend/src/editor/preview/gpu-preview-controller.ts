@@ -1,6 +1,6 @@
 import { BackendError, ObservableValue, OutcomeUnknownError, type MakoClient } from '../../client';
-import type { DesktopPreviewBridge, GpuDiagnosticsSummary, GpuPlaybackState, GpuPreviewStreamState, PreviewSize, PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
-import { FrameNotifications, sameDiagnostics } from './frame-notifications';
+import type { DesktopPreviewBridge, DesktopPreviewEvent, GpuDiagnosticsSummary, GpuPlaybackState, GpuPreviewStreamState, PreviewSize, PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
+import { FrameNotifications, InputReplacementEvents, sameDiagnostics } from './frame-notifications';
 import { knownRenderFailureText } from './render-failure-text';
 
 export interface GpuPreviewViewState {
@@ -56,14 +56,22 @@ function isQuotaExceededError(error: unknown): boolean {
 }
 
 /** 两处桌面面板会预先挂载默认画布，仅在实际传输要求重挂画布时等下一帧。 */
-export function waitForDesktopPreviewCanvas(stream: GpuPreviewStreamState): Promise<void> {
-  if (typeof document === 'undefined' || typeof requestAnimationFrame !== 'function') return Promise.resolve();
+export function waitForDesktopPreviewCanvas(stream: GpuPreviewStreamState, signal: AbortSignal): Promise<void> {
+  if (signal.aborted || typeof document === 'undefined' || typeof requestAnimationFrame !== 'function') return Promise.resolve();
   const canvas = document.getElementById('mako-gpu-preview');
   if (canvas?.tagName === 'CANVAS' && canvas.isConnected
       && canvas.dataset.previewTransport === stream.transport && canvas.dataset.previewApi === stream.api) {
     return Promise.resolve();
   }
-  return new Promise(resolve => requestAnimationFrame(() => resolve()));
+  return new Promise(resolve => {
+    // 后台窗口可能不再运行 rAF。取消附着时立即让出工程和试样共用的串行队列。
+    const cancel = () => { cancelAnimationFrame(frame); resolve(); };
+    signal.addEventListener('abort', cancel, { once:true });
+    const frame = requestAnimationFrame(() => {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    });
+  });
 }
 
 function formatStreamError(error: unknown): string {
@@ -126,18 +134,22 @@ export class GpuPreviewController {
   private stream: GpuPreviewStreamState | undefined;
   private want: Want | undefined;
   private sent: Want | undefined;
+  private sentControlSeq: number | undefined;
+  /** 仅同池同暂停位置省略控制时，允许对应的超时丢帧触发一次补发。 */
+  private reusedPause: { stream: GpuPreviewStreamState; want: Want; retry: boolean } | undefined;
   private enabled = true;
   private disposed = false;
   private running = false;
   private blocked = false;
   private quarantined = false;
   private attached = false;
+  private canvasWait: AbortController | undefined;
   private needsRecreate = false;
   private needsReconcile = false;
   /** 背景媒体特征分析推进后，同一修订的固定输入需要重新捕获。 */
   private inputStale = false;
   private readonly frameNotifications = new FrameNotifications();
-  private earlyDrawn: { streamId: string; producerEpoch: string; inputGeneration: string; timelineResetId: string | undefined; timeUs: number; diagnostics?: GpuDiagnosticsSummary } | undefined;
+  private replacement: InputReplacementEvents | undefined;
   private readonly timings:{kind:string;streamId:string;inputGeneration:string;sourceRevision:string;rendererPerformanceMs:number}[]=[];
   private inputEffective(kind:string):void {
     if(!this.stream)return;
@@ -160,59 +172,89 @@ export class GpuPreviewController {
           return this.acceptanceEdit(red,green,blue,alpha);
         }};
     });
-    this.unsubscribe=bridge.onPreviewState(event=>{
-      if(this.disposed)return;
-      const current=this.stream;
-      if(event.type==='drawn'&&this.attached&&current&&event.streamId===current.streamId&&event.producerEpoch===current.producerEpoch&&event.inputGeneration!==current.inputGeneration&&event.inputGeneration!==undefined&&event.timeUs!==undefined){
-        this.earlyDrawn={streamId:event.streamId,producerEpoch:event.producerEpoch,inputGeneration:event.inputGeneration,timelineResetId:event.timelineResetId,timeUs:event.timeUs,...(event.diagnostics?{diagnostics:event.diagnostics}:{})};
+    this.unsubscribe = bridge.onPreviewState(event => this.onPreviewState(event));
+  }
+  private onPreviewState(event: DesktopPreviewEvent): void {
+    if (this.disposed) return;
+    const current = this.stream;
+    if (event.streamId !== undefined && (!current || event.streamId !== current.streamId
+        || event.producerEpoch !== current.producerEpoch || event.inputGeneration !== current.inputGeneration)) {
+      if (this.attached) this.replacement?.remember(event);
+      return;
+    }
+    if (event.type === 'failed') {
+      this.reusedPause = undefined;
+      this.blocked = true;
+      this.needsRecreate = true;
+      this.needsReconcile = true;
+      this.applyErrorState(knownRenderFailureText(event.code) ?? event.code ?? '连续预览失败', event.diagnostics);
+      return;
+    }
+    if (this.blocked) return;
+    const pause = this.reusedPause;
+    if (pause && current && this.enabled && this.attached && pause.stream === current && event.streamId === current.streamId
+        && pause.want === this.want && pause.want === this.sent && event.timelineResetId === pause.want.playback.timelineResetId
+        && event.timeUs === pause.want.playback.mediaTimeUs) {
+      if (event.type === 'drawn') this.reusedPause = undefined;
+      if (event.type === 'paused-frame-dropped' && event.controlSeq !== undefined && event.controlSeq === this.sentControlSeq) {
+        pause.retry = true;
+        this.pump();
         return;
       }
-      if(event.streamId!==undefined&&(!current||event.streamId!==current.streamId||event.producerEpoch!==current.producerEpoch||event.inputGeneration!==current.inputGeneration))return;
-      if (event.type === 'failed') {
-        this.blocked = true;
-        this.needsRecreate = true;
-        this.needsReconcile = true;
-        this.applyErrorState(knownRenderFailureText(event.code) ?? event.code ?? '连续预览失败', event.diagnostics);
-        return;
+    }
+    const view = this.state$.get();
+    if (event.type !== 'drawn') {
+      if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
+        this.state$.set({ ...view, diagnostics: event.diagnostics });
       }
-      if (this.blocked) return;
-      const view = this.state$.get();
-      if (event.type !== 'drawn') {
-        if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
-          this.state$.set({ ...view, diagnostics: event.diagnostics });
-        }
-        return;
-      }
-      if (this.attached && current && event.streamId === current.streamId && event.producerEpoch === current.producerEpoch
-          && event.inputGeneration === current.inputGeneration && event.timelineResetId === this.want?.playback.timelineResetId
-          && event.timeUs !== undefined && this.frameNotifications.shouldPublish(event, view, this.want?.playback.mode === 'playing')) {
-        this.state$.set({
-          status: 'ready', api: current.api, transport: current.transport,
-          frameRevision: current.source.sourceRevision as Revision, frameTimeUs: event.timeUs, frameTimelineResetId: event.timelineResetId,
-          ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
-        });
-      }
-    });
+      return;
+    }
+    if (this.attached && current && event.streamId === current.streamId && event.producerEpoch === current.producerEpoch
+        && event.inputGeneration === current.inputGeneration && event.timelineResetId === this.want?.playback.timelineResetId
+        && event.timeUs !== undefined && this.frameNotifications.shouldPublish(event, view, this.want?.playback.mode === 'playing')) {
+      this.state$.set({
+        status: 'ready', api: current.api, transport: current.transport,
+        frameRevision: current.source.sourceRevision as Revision, frameTimeUs: event.timeUs, frameTimelineResetId: event.timelineResetId,
+        ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
+      });
+    }
   }
   matchesProject(projectSessionId: string): boolean { return !this.disposed && this.projectSessionId === projectSessionId; }
   isEnabled(): boolean { return this.enabled; }
   show(revision: Revision, playback: GpuPlaybackState): void {
     if(this.disposed)return;
     const revisionChanged=this.want!==undefined&&this.want.revision!==revision;
+    this.reusedPause=undefined;
     this.want={revision,playback};
     if(this.blocked&&!this.quarantined&&revisionChanged){this.blocked=false;this.sent=undefined;}
     this.pump();
   }
-  setSize(size: PreviewSize): void {if(this.disposed||sameSize(this.size,size))return;this.size=size;this.pump();}
-  setEnabled(value: boolean): void {if(this.enabled===value)return;this.enabled=value;this.sent=undefined;this.pump();}
+  setSize(size: PreviewSize): void {if(this.disposed||sameSize(this.size,size))return;this.size=size;this.reusedPause=undefined;this.pump();}
+  setEnabled(value: boolean): void {
+    if (this.enabled === value) return;
+    this.enabled = value;
+    this.sent = undefined;
+    this.reusedPause = undefined;
+    if (!value) this.canvasWait?.abort();
+    this.pump();
+  }
   retry(): void {if(this.disposed||this.quarantined)return;this.blocked=false;this.sent=undefined;this.pump();}
   /** 背景媒体特征分析推进：按同一修订替换固定输入。 */
   refreshInput(): void {
     if (this.disposed || (!this.stream && !this.running)) return;
+    this.reusedPause = undefined;
     this.inputStale = true;
     this.pump();
   }
-  dispose(): void {this.disposed=true;activeControllers.delete(this);this.unsubscribe();if(acceptanceOwner===this){acceptanceOwner=undefined;delete window.makoGpuPreviewAcceptance;}this.pump();}
+  dispose(): void {
+    this.disposed = true;
+    this.reusedPause = undefined;
+    this.canvasWait?.abort();
+    activeControllers.delete(this);
+    this.unsubscribe();
+    if (acceptanceOwner === this) { acceptanceOwner = undefined; delete window.makoGpuPreviewAcceptance; }
+    this.pump();
+  }
   private async resizeForAcceptance(width:number,height:number):Promise<GpuPreviewStreamState> {
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<64||height<64||width>2560||height>1440)throw new Error('Invalid acceptance preview size');
     if(this.disposed||!this.enabled||!this.stream)throw new Error('No active acceptance preview');
@@ -232,6 +274,7 @@ export class GpuPreviewController {
   }
   private async detachIfAttached(): Promise<void> {
     if(!this.attached)return;
+    this.reusedPause = undefined;
     await this.bridge.detachPreview();
     this.attached=false;
   }
@@ -360,9 +403,17 @@ export class GpuPreviewController {
                 const prevStream=this.stream;
                 this.inputStale=false;
                 sourceRevision=want.revision;
-                const nextStream=await this.client.gpuPreview.replaceInput(prevStream.streamId,{expectedStreamRevision:prevStream.streamRevision,source:{kind:'project',sourceId:this.projectSessionId,sourceRevision:want.revision}});
+                const pending = this.replacement = new InputReplacementEvents(prevStream);
+                try {
+                  this.stream = await this.client.gpuPreview.replaceInput(prevStream.streamId, {
+                    expectedStreamRevision: prevStream.streamRevision,
+                    source: { kind:'project', sourceId:this.projectSessionId, sourceRevision:want.revision },
+                  });
+                } finally {
+                  this.replacement = undefined;
+                }
                 sourceRevision=undefined;
-                this.stream=nextStream;
+                const nextStream=this.stream;
                 this.inputEffective('input-replacement-response');
                 const hotKept=this.attached&&nextStream.streamId===prevStream.streamId
                   &&nextStream.producerEpoch===prevStream.producerEpoch&&nextStream.poolGeneration===prevStream.poolGeneration;
@@ -370,26 +421,32 @@ export class GpuPreviewController {
                   ? want : undefined;
                 if(!hotKept){
                   await this.detachIfAttached();
-                }else if(this.earlyDrawn&&this.earlyDrawn.streamId===nextStream.streamId&&this.earlyDrawn.producerEpoch===nextStream.producerEpoch&&this.earlyDrawn.inputGeneration===nextStream.inputGeneration&&this.earlyDrawn.timelineResetId===this.want?.playback.timelineResetId){
-                  const early=this.earlyDrawn;
-                  this.earlyDrawn=undefined;
-                  this.state$.set({status:'ready',api:nextStream.api,transport:nextStream.transport,frameRevision:nextStream.source.sourceRevision as Revision,frameTimeUs:early.timeUs,frameTimelineResetId:early.timelineResetId,...(early.diagnostics?{diagnostics:early.diagnostics}:{})});
+                } else if (!this.blocked && this.enabled && !this.disposed) {
+                  if (this.sent === want && this.want === want && !this.inputStale && this.size === size) {
+                    this.reusedPause = { stream:nextStream, want, retry:false };
+                  }
+                  const early = pending.confirmed(nextStream);
+                  if (early && nextStream.source.sourceRevision === this.want?.revision) this.onPreviewState(early);
+                  else if (early?.type === 'failed') this.needsReconcile = true;
                 }
               }
             }
             const stream=this.stream;
             if(this.disposed||!this.enabled||this.blocked||this.size!==size||!sameSize(stream.size,size)||stream.source.sourceRevision!==this.want?.revision||this.inputStale)continue;
             if(!this.attached){
+              const waiting = this.canvasWait = new AbortController();
               this.state$.set({...this.state$.get(),api:stream.api,transport:stream.transport});
-              await waitForDesktopPreviewCanvas(stream);
-              if(this.disposed||!this.enabled||this.blocked||this.size!==size||stream.source.sourceRevision!==this.want?.revision||this.inputStale)continue;
+              await waitForDesktopPreviewCanvas(stream, waiting.signal);
+              this.canvasWait = undefined;
+              if(waiting.signal.aborted||this.disposed||!this.enabled||this.blocked||this.size!==size||stream.source.sourceRevision!==this.want?.revision||this.inputStale)continue;
               await this.bridge.attachPreview(stream.streamId,stream.inputGeneration);
               this.attached=true;
             }
             // A newer UI state can supersede this snapshot during an HTTP operation.
             if(this.disposed||!this.enabled||this.blocked||this.size!==size||this.want!==want||this.inputStale)continue;
-            if(this.sent===want)return;
-            await this.bridge.setPlaybackState(freshPlayback(want.playback));
+            if (this.sent === want && !this.reusedPause?.retry) return;
+            this.reusedPause = undefined;
+            this.sentControlSeq = (await this.bridge.setPlaybackState(freshPlayback(want.playback))).controlSeq;
             this.sent=want;
           }
         }catch(error){

@@ -2,7 +2,7 @@
 // 会话一定关闭：创建在途时释放、等帧时释放、代次冲突丢弃会话，都关掉服务端会话（W7 验收发现的名额泄漏）。
 
 import { describe, expect, it, vi } from 'vitest';
-import { BackendError, PreviewFailedError, type MakoClient } from '../../src/client';
+import { BackendError, OutcomeUnknownError, PreviewFailedError, type MakoClient } from '../../src/client';
 import { generation, revision, type CreatePreviewInput, type PreviewFrameRequestInput, type PreviewRenderBackendInput, type RenderBackend } from '../../src/protocol';
 import { PreviewController } from '../../src/editor/preview/preview-controller';
 
@@ -97,6 +97,80 @@ describe('成片预览换设备', () => {
     await vi.waitFor(() => expect(calls).toContain('frame 2 playback'));
     expect(calls).toEqual(['create 默认', 'frame 1 playback', 'replace 1 3->3', 'frame 2 playback']);
     controller.dispose();
+  });
+
+  it.each(['rejected', 'revisionConflict'] as const)('同修订媒体换源失败后，下一次定位先重试输入 (%s)', async reason => {
+    const { client, calls } = fakeClient();
+    const failure = reason === 'revisionConflict'
+      ? new BackendError(409, { code:'revisionConflict', message:'过期', protocolVersion:'1' })
+      : new BackendError(503, { code:'taskUnavailable', message:'临时不可用', protocolVersion:'1' });
+    const replace = vi.spyOn(client.preview, 'replaceInput').mockRejectedValueOnce(failure);
+    const controller = new PreviewController(client, 'p1', { width: 320, height: 180 });
+    try {
+      controller.show(250_000, revision('3'));
+      await settled(controller);
+      controller.refreshInput();
+      await vi.waitFor(() => expect(replace).toHaveBeenCalledOnce());
+      await settled(controller);
+      expect(calls).toEqual(['create 默认', 'frame 1 playback']);
+      // 409 后仍保留旧图，跳到完全相同的时刻也不能复用过期输入。
+      controller.show(reason === 'revisionConflict' ? 250_000 : 350_000, revision('3'));
+      await settled(controller);
+      expect(replace).toHaveBeenCalledTimes(2);
+      expect(calls).toEqual(['create 默认', 'frame 1 playback', 'replace 1 3->3', 'frame 2 playback']);
+      expect(controller.state$.get().status).toBe('ready');
+      controller.show(controller.state$.get().frameTimeUs!, revision('3'));
+      await settled(controller);
+      expect(calls).toHaveLength(4); // 输入已确认，原位置重复定位仍复用画面。
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('媒体换源结果未知时关闭旧会话，下一次定位重新捕获输入', async () => {
+    const { client, calls } = fakeClient();
+    const replace = vi.spyOn(client.preview, 'replaceInput').mockRejectedValueOnce(
+      new OutcomeUnknownError('replace-1', new Error('断开连接')));
+    const controller = new PreviewController(client, 'p1', { width:320, height:180 });
+    try {
+      controller.show(250_000, revision('3'));
+      await settled(controller);
+      controller.refreshInput();
+      await vi.waitFor(() => expect(controller.state$.get().status).toBe('error'));
+      expect(calls.at(-1)).toBe('close v1 1');
+      controller.show(350_000, revision('3'));
+      await settled(controller);
+      expect(replace).toHaveBeenCalledOnce();
+      expect(calls).toEqual(['create 默认', 'frame 1 playback', 'close v1 1', 'create 默认', 'frame 1 playback']);
+      expect(controller.state$.get()).toMatchObject({ status:'ready', frameTimeUs:350_000 });
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('同修订换源期间再次收到媒体通知时，重新固定输入后只绘制最后一帧', async () => {
+    const { client, calls } = fakeClient();
+    const replace = client.preview.replaceInput;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const started = vi.spyOn(client.preview, 'replaceInput').mockImplementationOnce(async (...args) => {
+      await pending;
+      return replace(...args);
+    });
+    const controller = new PreviewController(client, 'p1', { width:320, height:180 });
+    try {
+      controller.show(250_000, revision('3'));
+      await settled(controller);
+      controller.refreshInput();
+      await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
+      controller.refreshInput();
+      release();
+      await settled(controller);
+      expect(calls).toEqual(['create 默认', 'frame 1 playback', 'replace 1 3->3', 'replace 2 3->3', 'frame 3 playback']);
+    } finally {
+      release();
+      controller.dispose();
+    }
   });
 
   it('跟随默认时创建不带字段；目标就是会话的设备时不换', async () => {

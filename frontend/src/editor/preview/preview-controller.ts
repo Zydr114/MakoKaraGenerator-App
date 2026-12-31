@@ -7,7 +7,7 @@
 // 会话一定要关：释放时有请求在途（包括还没返回的创建），等它结束再按最新代次关闭；丢弃会话前也先关闭，
 // 否则每个客户端 4 个预览会话的名额很快被占满（429 sessionQuotaExceeded）。
 
-import { BackendError, ObservableValue, PreviewFailedError, type MakoClient } from '../../client';
+import { BackendError, ObservableValue, OutcomeUnknownError, PreviewFailedError, type MakoClient } from '../../client';
 import { nextSequence, type Generation, type PreviewSize, type RenderBackend, type Revision, type Sequence } from '../../protocol';
 import { previewFallbackText } from '../model/background-fallback';
 import { RENDER_BACKEND_LABEL, type RenderBackendChoice } from '../model/render-device';
@@ -211,15 +211,26 @@ export class PreviewController {
       if (this.disposed || this.want) return;
     }
     if (this.sourceRevision !== want.revision || this.inputStale) {
+      // 换源期间的新通知需要单独保留。请求失败时同一修订仍需重新固定媒体输入。
+      const refreshingMedia = this.inputStale;
       this.inputStale = false;
-      const replaced = await this.client.preview.replaceInput(this.previewId, {
-        expectedPreviewGeneration: this.generation!,
-        expectedSourceRevision: this.sourceRevision!,
-        source,
-        size: this.size,
-        alphaMode: 'opaque',
-      });
-      this.generation = replaced.previewGeneration;
+      try {
+        const replaced = await this.client.preview.replaceInput(this.previewId, {
+          expectedPreviewGeneration: this.generation!,
+          expectedSourceRevision: this.sourceRevision!,
+          source,
+          size: this.size,
+          alphaMode: 'opaque',
+        });
+        this.generation = replaced.previewGeneration;
+      } catch (error) {
+        if (refreshingMedia) {
+          this.inputStale = true;
+          // 结果未知时不能对旧代次重发。尽力关闭会话，冲突由 closeBestEffort 读回代次再关闭。
+          if (error instanceof OutcomeUnknownError) await this.closeSession();
+        }
+        throw error;
+      }
       this.sourceRevision = want.revision;
       this.lastTimeUs = undefined;
       if (this.disposed || this.want) return;

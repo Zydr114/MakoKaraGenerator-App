@@ -22,6 +22,8 @@ ipcRenderer.on('mako-gpu:probe', () => {
     waitingReset, detached, count:drops.count, reason:drops.lastReason});
 });
 const barrierWaiters=new Set();
+const previewStateHandlers=new Set();
+let expiredPausedInput;
 const attachmentKeys=['streamId','hostInstanceId','producerEpoch','inputGeneration','consumerEpoch','poolGeneration'];
 const notifyBarrierWaiters=()=>{for(const wake of barrierWaiters)wake();};
 const refreshBarrier = () => {
@@ -33,7 +35,7 @@ const refreshBarrier = () => {
 // input-updated IPC. Keep the lease briefly, without treating a texture as authority
 // for a new input. The draw path still checks every identity after the wait.
 function waitForPausedBarrier(metadata) {
-  const expectedAttachSeq=appliedAttachSeq,expectedBarrier=hardBarrier;
+  const expectedAttachSeq=appliedAttachSeq,expectedBarrier=hardBarrier,expectedPlayback=desiredPlayback;
   const sameOrFutureInput=()=>metadata.inputGeneration===attachment.inputGeneration||
     (typeof metadata.inputGeneration==='string'&&/^[1-9]\d*$/.test(metadata.inputGeneration)&&
       BigInt(metadata.inputGeneration)>BigInt(attachment.inputGeneration));
@@ -47,7 +49,19 @@ function waitForPausedBarrier(metadata) {
     let settled=false;
     const finish=expired=>{if(settled)return;settled=true;clearTimeout(timer);barrierWaiters.delete(wake);resolve(expired);};
     const wake=()=>{if(!waiting())finish(false);};
-    const timer=setTimeout(()=>finish(true),1000);
+    const timer=setTimeout(()=>{
+      // A late input notification must never resurrect the lease. Remember only
+      // the dropped target so the owner can request one fresh render if needed.
+      if(!settled&&eligible()&&desiredPlayback===expectedPlayback&&metadata.inputGeneration!==attachment.inputGeneration&&
+         metadata.timeUs===desiredPlayback.mediaTimeUs){
+        expiredPausedInput={playback:desiredPlayback,event:{
+          type:'paused-frame-dropped',streamId:metadata.streamId,producerEpoch:metadata.producerEpoch,
+          inputGeneration:metadata.inputGeneration,timelineResetId:metadata.timelineResetId,
+          timeUs:metadata.timeUs,controlSeq:metadata.controlSeq,
+        }};
+      }
+      finish(true);
+    },1000);
     barrierWaiters.add(wake);wake();
   });
 }
@@ -85,6 +99,7 @@ let appliedAttachSeq=0;
 function applyAttached(value) {
   if(Number.isSafeInteger(value?.attachSeq)){if(value.attachSeq<=appliedAttachSeq)return;appliedAttachSeq=value.attachSeq;}
   firstDraw=true;
+  expiredPausedInput=undefined;
   detached=false;attachment=value;barrier=undefined;desiredPlayback=undefined;waitingReset=true;notifyBarrierWaiters();
 }
 function closeActiveShmPort() {
@@ -106,12 +121,21 @@ function applyInputUpdated(value) {
     barrier={...barrier,inputGeneration:value.inputGeneration};
   }
   refreshBarrier();
+  const expired=expiredPausedInput;
+  expiredPausedInput=undefined;
+  if(expired&&expired.playback===desiredPlayback&&expired.event.inputGeneration===attachment.inputGeneration){
+    // Local notification only. No new main-process IPC or Worker messages.
+    for(const handler of [...previewStateHandlers]){
+      try{handler(undefined,expired.event);}catch{/* Do not interrupt input confirmation for other observers. */}
+    }
+  }
 }
 ipcRenderer.on('mako-gpu:attached', (_event,value) => applyAttached(value));
 ipcRenderer.on('mako-gpu:input-updated', (_event,value) => applyInputUpdated(value));
 ipcRenderer.on('mako-gpu:detach', (_event,value) => {
   if(Number.isSafeInteger(value?.attachSeq)&&value.attachSeq<appliedAttachSeq)return;
   // Keep activeShmPort open so in-flight and queued SHM frames can still post 'released' ACKs during drain.
+  expiredPausedInput=undefined;
   detached=true;attachment=undefined;barrier=undefined;waitingReset=true;notifyBarrierWaiters();
 });
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -476,6 +500,7 @@ contextBridge.exposeInMainWorld('makoDesktopPreview', Object.freeze({
     if(changed)hardBarrier={seq:null};
     const requestedBarrier=hardBarrier;
     const desired={ ...state };
+    expiredPausedInput=undefined;
     desiredPlayback = desired;
     refreshBarrier();
     const clock=await rendererClock();
@@ -495,7 +520,11 @@ contextBridge.exposeInMainWorld('makoDesktopPreview', Object.freeze({
     if (typeof listener !== 'function') throw new TypeError('listener required');
     const handler = (_event,state) => listener(state);
     ipcRenderer.on('mako-gpu:state',handler);
-    return () => ipcRenderer.removeListener('mako-gpu:state',handler);
+    previewStateHandlers.add(handler);
+    return () => {
+      previewStateHandlers.delete(handler);
+      ipcRenderer.removeListener('mako-gpu:state',handler);
+    };
   },
 }));
 

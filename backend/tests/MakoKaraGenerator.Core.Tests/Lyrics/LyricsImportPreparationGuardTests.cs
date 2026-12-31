@@ -9,6 +9,8 @@ public sealed class LyricsImportPreparationGuardTests
 {
     [Theory]
     [InlineData("txt", "汉汉汉汉汉")]
+    [InlineData("krl", "【@甲】[00:01.00]汉【@乙】汉[00:02.00]")]
+    [InlineData("krl", "[0:01]「{海|[0:01]う[0:01.50]み>[0:01]umi}{へ|>[0:02]e}[0:03]山[0:04]\n@Ruby1=山,や[0:00:50]ま")]
     [InlineData("lrc", "[00:01.00]汉汉汉汉汉")]
     [InlineData("lrc", "[00:01.00]<00:01.00>汉<00:02.00>汉")]
     [InlineData("srt", "1\n00:00:01,000 --> 00:00:03,000\n汉汉汉汉汉")]
@@ -16,7 +18,7 @@ public sealed class LyricsImportPreparationGuardTests
     [InlineData("ass", "[Script Info]\n[Events]\nFormat: Layer, Start, End, Text\nDialogue: 0,0:00:01.00,0:00:03.00,{\\k50}汉{\\k50}汉")]
     [InlineData("txt", "#TITLE:x\n#ARTIST:y\n#BPM:30\n: 0 4 60 汉\n: 4 2 60 汉")]
     [InlineData("ttml", "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div><p begin=\"1s\" end=\"3s\"><span begin=\"1s\" end=\"2s\">汉</span><span begin=\"2s\" end=\"3s\">汉</span></p></div></body></tt>")]
-    public void 八格式guard不改变文档完整报告且耗尽不返回部分结果(string extension,string text)
+    public void 各格式guard不改变文档完整报告且耗尽不返回部分结果(string extension,string text)
     {
         var registry = LyricsImporterRegistry.CreateDefault(); byte[] bytes = Encoding.UTF8.GetBytes(text);
         var unbounded = registry.Import(new MemoryStream(bytes), new() { FileName = "song."+extension, MediaDurationUs=5_000_000 });

@@ -20,6 +20,7 @@ public sealed class LyricsFormatCatalog
     {
         [".lrc"] = ["nicokara3", "kasuga", "lrc.enhanced", "lrc.enhanced.bracket", "lrc.plain"],
         [".elrc"] = ["lrc.enhanced", "lrc.enhanced.bracket", "lrc.plain"],
+        [".krl"] = ["krl"],
         [".kra"] = ["nicokara3"],
         [".txt"] = ["ustar", "nicokara3", "kasuga", "lrc.enhanced", "lrc.enhanced.bracket", "text.plain", "lrc.plain"],
         [".srt"] = ["srt"],
@@ -37,7 +38,7 @@ public sealed class LyricsFormatCatalog
 
     /// <summary>文件选择器应列出的扩展名（按展示顺序，含已知的全部导入格式）。</summary>
     public static IReadOnlyList<string> PickerExtensions { get; } =
-        [".lrc", ".elrc", ".kra", ".txt", ".srt", ".vtt", ".ass", ".ssa", ".ttml", ".xml"];
+        [".lrc", ".elrc", ".krl", ".kra", ".txt", ".srt", ".vtt", ".ass", ".ssa", ".ttml", ".xml"];
 
     /// <summary>创建一个登记表。</summary>
     /// <param name="entries">扩展名（含点）→ 候选导入器标识，按优先级排列。</param>

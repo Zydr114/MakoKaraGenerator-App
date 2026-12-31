@@ -14,6 +14,28 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 public sealed class NewProjectPreparationTests
 {
     [Fact]
+    public async Task Krl新建工程使用标签原名并将逐字与整行合唱绑定到同一名册()
+    {
+        var result = await Service().PrepareAsync(Request("""
+            config {"characterProfiles":{"A":{"displayName":"别名","colorBefore":"#000000"}}}
+            【@A】[00:01.00]甲[00:01.30]【@A+B】乙[00:02.00]
+            [00:03.00]丙[00:04.00]
+            """, "demo.krl"));
+
+        Assert.True(result.Accepted, result.Error?.Detail);
+        var project = result.Candidate!.Project;
+        Assert.Equal(["A", "B"], project.Performers.Select(p => p.Name));
+        Assert.Equal(RgbaColor.Parse("#FF66AA"), project.Performers[0].Color);
+        var ids = project.Performers.Select(p => p.Id).ToArray();
+        Assert.Equal(ids[0], Assert.Single(project.Lyrics.Lines[0].Tokens[0].PerformerIds!.Value));
+        Assert.Equal(ids, project.Lyrics.Lines[0].Tokens[1].PerformerIds!.Value);
+        Assert.Equal(ids, project.Lyrics.Lines[1].PerformerIds!.Value);
+        Assert.Equal(TimeRange.Create(1_300_000, 2_000_000), project.Lyrics.Lines[0].Tokens[1].Time);
+        Assert.DoesNotContain(ProjectValidator.Validate(project, ValidationContext.Open).Issues,
+            issue => issue.Code == Core.Diagnostics.DiagnosticCode.MissingPerformer);
+    }
+
+    [Fact]
     public async Task 多歌唱者TTML创建的显示程序绑定实际来源()
     {
         const string ttml = """

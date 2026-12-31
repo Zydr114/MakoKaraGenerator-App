@@ -93,7 +93,7 @@
 
 | 阶段 | 核心能力 | 对应文档 |
 | --- | --- | --- |
-| **1. 工程与导入** | 单文件 `.mkgproj` ZIP 归档工程（也支持同一 Schema 的目录工程）、首页最近工程与备份恢复；支持 ASS / TTML（兼容 AMLL）/ **春日向注音（Kasuga）** / **NicoKaraMaker 3（`.kra`）** / **增强 LRC（方括号边界）** / ELRC / LRC / SRT / VTT / UltraStar 即时预检，以及新版双栏 **导入报告**（指标摘要 + 诊断明细 + 源文件对照） | [新建工程与素材导入](https://mako.talium.site/getting-started/first-project/) |
+| **1. 工程与导入** | 单文件 `.mkgproj` ZIP 归档工程（也支持同一 Schema 的目录工程）、首页最近工程与备份恢复；支持 ASS / TTML（兼容 AMLL）/ **Kirakara KRL** / **春日向注音（Kasuga）** / **NicoKaraMaker 3（`.kra`）** / **增强 LRC（方括号边界）** / ELRC / LRC / SRT / VTT / UltraStar 即时预检，以及新版双栏 **导入报告**（指标摘要 + 诊断明细 + 源文件对照） | [新建工程与素材导入](https://mako.talium.site/getting-started/first-project/) |
 | **2. 逐字打轴** | **覆盖式声学时间轴舞台**（Peak/RMS 双层波形、Mel 频谱、瞬态 Onset、`F0` 人声音高轮廓、全曲 `Minimap`，离线分析上限扩至 **900 秒 / 15 分钟**）与**可折叠展开的多分支参考轨**；`J`/`K` 轮指连打与整拍撤回自动回听、硬件时钟**按键延迟校准**、可选本地**打轴按键音**、独立 **`保调`** 开关、多标签与双栏分屏全文快编、**演唱者管理与批量分色**（常驻工具条、跨行拖选、选区感知右键菜单），以及**统一「切分与注音」浮层**（`NAIST-jdic` + Unihan + `CMUdict` 英文音节切分 + 语言识别覆盖） | [歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/) |
 | **3. 画面编排** | 层级化场景结构树、经典卡拉 OK 双行轮换、片段（Clip）分轨上下文保持、Schema v36 引入的行首内联前奏模块（默认音量柱，支持 9 种图形、6 种动画模式及文字特效联动） | [画面编排系统](https://mako.talium.site/orchestration/concepts/) |
 | **4. 样式、特效与市场** | 未唱 / 已唱双态、**OKLCH 感知色空间渐变**（含色相路径）、**两态最多 4 层独立渐变 / 包材质描边**、硬边/渐变阴影与静态外辉光、五层模板继承（`.mktpl`）与[取色器、色板和成片吸管](docs/color-picker.md)；**外观页右栏三分页**（`基础样式` / `材质参数` / `效果参数`）与就地稀疏样式/配方覆写；**Mako Style Expression（MSE）样式表达式**（按演唱者情境实时求值 + 专用 `.fx` 编辑器弹窗）；C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx` / **SDK 2.10** 线性预乘 `RGBA16F` 合成、临时辉光/阴影、加权图像图、演唱者分色与多层描边材质槽位 API）、工坊 **5 秒日文注音与模拟演唱者试样、桌面端 60fps GPU/SHM 热切换实时流**、草稿 **300 帧工坊体检**，以及顶栏独立 **MKFX 效果市场**（发现 / 浏览 / 收藏与多维筛选）与 `makokara://` 一键安装 | [样式继承](https://mako.talium.site/styling/inheritance/) · [在线市场](https://mkfx.talium.site/) · [`.mkfx` 开发](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) |
@@ -109,6 +109,9 @@
 - **新建向导即时预检与新版双栏「导入报告」**：选入音频与歌词后，右侧面板立即完成解码并展示音频波形、时长与声道信息，同时自动识别歌词编码、格式与逐字时间标记并预览解析结果。导入后可查看重新设计的**导入报告**：顶部展示 4 项关键指标卡（识别格式、歌词行数、逐字计时、文件编码），下方采用双栏对照布局——左栏支持按严重程度筛选 **`诊断明细`**，右栏提供带粘性行号与自动换行的 **`源文件对照`**，点击任意问题即可精准跳转并高亮对应源码行。
 - **主流格式双向互通**（详见文档：[TTML 格式与跨工具互通](https://mako.talium.site/lyrics/ttml-and-formats/)）：
   - **歌词导入**：支持 **ASS / SSA**（含卡拉 OK `\k` / `\kf` / `\ko` 逐字时间与 MakoLrcStudio 打轴注释）、**TTML / XML**（完整兼容 TTML2 `media` 与 Apple Music / AMLL 逐字及 Ruby 结构）、**NicoKaraMaker 3**（`.kra` / `.lrc` / `.txt` 逐字时间与 `@Ruby`）、**春日向注音（Kasuga）**（`.txt` / `.lrc` 单注音 `{正文|[mm:ss:cc]读音}`）、**增强 LRC（`.elrc` / `.lrc`）** 与 **增强 LRC（方括号逐字时间）**、**普通 LRC**、**SRT**、**WebVTT**、**UltraStar** 与**纯文本**。
+  - **Kirakara KRL 导入**支持纯歌词和带 `config` 的 `.krl` 工程，保留正文、行与逐字时间、停顿、注音和演唱者，忽略配置和分页布局。新建工程或导入歌词时可用 [KRL 示例](backend/example/krl-performers.krl) 预检角色名。
+    - 支持行内注音和 `@Ruby` 字典。[双注音](backend/example/README.md#kirakara-krl-时间注音与演唱者)只显示第一栏假名，第二栏罗马音仅在第一栏没有时间标签时提供正文起点。第一栏为空时不显示注音。
+    - 角色名取自 `【@甲】` 或 `【@甲+乙】`，可在行内切换并沿用到下一行。工程中只有一位同名演唱者时沿用其身份和配色，否则新增。
   - **歌词导出**：完整支持 7 种格式导出——`LRC（逐行）` / `增强 LRC（逐字）` / `增强 LRC（方括号边界）` / `春日向注音（Kasuga）` / `NicoKaraMaker 3` / `TTML（整个工程）` / `TTML（AMLL）`；导出前会生成结构化**损失评估计划**，明确列出差异而绝不静默丢弃数据。
   - **音频输入**：支持 WAV、MP3、FLAC、AAC、MOV、OGG。
 
@@ -503,6 +506,7 @@ pnpm package:windows --build
 
 - **ASS / SSA**（含 **MakoLrcStudio** 逐字打轴与注音注释兼容）
 - **TTML**（含 **AMLL / Apple Music-like Lyrics** 逐字与翻译、Ruby 注音结构兼容）
+- **[Kirakara Player](https://github.com/FMPeach/Kirakara-Player/blob/main/js/parser.js)**（`.krl` 时间标签、注音与角色语法，仅导入）
 - **春日向注音（Kasuga）**（RhythmicaLyrics「春日向けテキスト」逐字与 `{正文|[mm:ss:cc]读音}` 单注音兼容）
 - **NicoKaraMaker 3**（`.kra` / タイムタグ規格ルビ拡張規格逐字与 `@Ruby` 注音兼容）
 - **Enhanced LRC（含方括号边界扩展） / LRC**、**SRT**、**WebVTT**、**UltraStar**

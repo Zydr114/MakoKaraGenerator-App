@@ -607,7 +607,9 @@ public sealed partial class ProjectSession
             {
                 if (before.StyleOverride != after.StyleOverride)
                     changeSet = new(["styles", "orchestration", "renderInputs"], [], [], [], true);
-                if (historyName == "lyrics.setPerformers" || before.Performers != after.Performers)
+                if (before.Performers != after.Performers && before.Lyrics != after.Lyrics)
+                    changeSet = ImportChanges(rosterChanged: true);
+                else if (historyName == "lyrics.setPerformers" || before.Performers != after.Performers)
                     changeSet = PerformerChangeSet(historyName == "lyrics.setPerformers");
                 changeSet = IncludeBasicMediaChanges(before, after, changeSet);
                 changeSet = IncludeRubyHistoryChanges(before, after, changeSet);

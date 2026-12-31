@@ -93,3 +93,61 @@ it('范围按钮只选择当前句、具体字或整条来源。单独点定位�
     vi.unstubAllGlobals();
   }
 });
+
+it('画面标明工程修改范围，暂停选句和选字时提示播放头位置，只有定位会移动时间', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { session, store } = fakeSession();
+  const word = { ...LINES[0]!.tokens[0]!, startUs: 1200, endUs: 1500 };
+  const line = { ...LINES[0]!, startUs: 1000, endUs: 2000, tokens: [word, LINES[0]!.tokens[1]!] };
+  const state = { ...session.state, linesByBranch: { main: [line] } } as unknown as EditorState;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  let time = 0;
+  const timelineReset$ = new ObservableValue(0);
+  const state$ = new ObservableValue({ durationUs: 5000, status: 'ready', playing: false });
+  const move = (us: number) => { time = us; timelineReset$.update(n => n + 1); };
+  const audio = { state$, timelineReset$, get state() { return state$.get(); },
+    playheadUs: () => time, seek: vi.fn(move), pause: vi.fn() } as unknown as AudioController;
+  const render = (target: typeof PROJECT_TARGET, picture = true) => act(() => root.render(
+    <AppearanceScope head={{ title: '对象', crumbs: [] }} state={state} audio={audio}
+      picture={picture} targets={[target]} onPick={vi.fn()} />));
+  const hint = () => host.querySelector('.picture-time-hint')?.textContent;
+  const locate = () => host.querySelector<HTMLButtonElement>('[aria-label^="在预览中定位"]')!;
+  try {
+    render(PROJECT_TARGET);
+    expect(host.textContent).toContain('只改一句请先选句');
+    render(PROJECT_TARGET, false);
+    expect(host.textContent).toBe('对象');
+    render(lineTarget(line), false);
+    expect(hint()).toBeUndefined();
+    render(lineTarget(line));
+    expect(hint()).toBe('播放头未到本句');
+    expect(locate().textContent).toBe('定位本句');
+    expect(locate().classList.contains('filled')).toBe(true);
+    act(() => move(1000));
+    expect(hint()).toBeUndefined();
+    expect(locate().classList.contains('filled')).toBe(false);
+    render(tokenTarget(line, word.id));
+    expect(hint()).toBe('播放头未到此字');
+    expect(locate().textContent).toBe('定位到字');
+    act(() => move(1500));
+    expect(hint()).toBe('播放头已过此字');
+    act(() => state$.update(s => ({ ...s, playing: true })));
+    expect(hint()).toBeUndefined();
+    act(() => state$.update(s => ({ ...s, playing: false })));
+    expect(hint()).toBe('播放头已过此字');
+    expect(audio.seek).not.toHaveBeenCalled();
+    act(() => locate().click());
+    expect(audio.seek).toHaveBeenCalledWith(1440);
+    expect(hint()).toBeUndefined();
+    act(() => move(2000));
+    render(tokenTarget(line, line.tokens[1]!.id));
+    expect(hint()).toBeUndefined();
+    render(lineTarget(line));
+    expect(hint()).toBe('播放头已过本句');
+  } finally {
+    act(() => root.unmount());
+    store.dispose();
+    vi.unstubAllGlobals();
+  }
+});

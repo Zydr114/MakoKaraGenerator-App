@@ -86,7 +86,7 @@ export function PictureLyrics(props: Props) {
     return () => anchor.classList.remove('menu-target');
   }, [menu]);
 
-  return <div className="picture-lyrics" onContextMenu={event => {
+  return <div className="picture-lyrics-panel" onContextMenu={event => {
     if (!isEditing(event.nativeEvent) && openTree(event.target, { x: event.clientX, y: event.clientY })) event.preventDefault();
   }} onKeyDown={event => {
     if ((event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') &&

@@ -16,7 +16,7 @@
   color: var(--on-surface-variant);
 }
 .picture .canvas-overlay:focus-visible { box-shadow: var(--focus-ring-inset); }
-.picture-lyrics {
+.picture-lyrics-panel {
   display: flex;
   flex-direction: column;
   flex: 1;

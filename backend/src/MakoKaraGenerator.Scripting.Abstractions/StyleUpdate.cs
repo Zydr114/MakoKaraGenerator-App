@@ -104,7 +104,13 @@ public sealed record StyleUpdate
     public double OpacityFactor { get; }
     /// <summary>按调用顺序保存的材质 Set／uniform；跨实例合并保留真实顺序。</summary>
     public ImmutableArray<MaterialEdit> MaterialEdits { get; private init; }
-    internal static StyleUpdate Uniform(MaterialEdit.Uniform edit) => new() { MaterialEdits = [edit] };
+    // 合并时必须保留已有操作历史。直接接收这份列表，避免先从最终外观生成一份会被覆盖的替换列表。
+    private StyleUpdate(AppearanceUpdate unsung, AppearanceUpdate sung, double opacityFactor, WipeValue? wipe,
+        ImmutableArray<MaterialEdit> edits)
+    {
+        Unsung = unsung; Sung = sung; OpacityFactor = opacityFactor; Wipe = wipe; MaterialEdits = edits;
+    }
+    internal static StyleUpdate Uniform(MaterialEdit.Uniform edit) => new(AppearanceUpdate.None, AppearanceUpdate.None, 1, null, [edit]);
     /// <summary>写入里出现的全部材质（两态的填充与各层描边）。</summary>
     internal IEnumerable<MaterialValue> Materials() => Unsung.Materials().Concat(Sung.Materials());
     /// <summary>按原有外观和完整操作内容比较，重放不因数组引用不同变成不同帧。</summary>
@@ -123,7 +129,7 @@ public sealed record StyleUpdate
     {
         ArgumentNullException.ThrowIfNull(next); double factor = OpacityFactor * next.OpacityFactor;
         if (!double.IsFinite(factor)) throw new EffectOutputException("InvalidStyleOpacity", "样式透明度系数组合溢出。");
-        return new(Unsung.Then(next.Unsung), Sung.Then(next.Sung), factor, next.Wipe ?? Wipe) { MaterialEdits = MaterialEdits.AddRange(next.MaterialEdits) };
+        return new(Unsung.Then(next.Unsung), Sung.Then(next.Sung), factor, next.Wipe ?? Wipe, MaterialEdits.AddRange(next.MaterialEdits));
     }
     /// <summary>对静态基线求最终外观；最终 alpha 越界报错，不夹值。</summary>
     public StyleView Apply(StyleView baseline)

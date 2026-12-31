@@ -183,6 +183,23 @@ public sealed class MaterialUniformWriterTests
         }
     }
 
+    [Fact]
+    public void 增量覆盖保留旧快照且校验新增键值()
+    {
+        var value = UniformValue.Float(.25);
+        var first = GraphUniformValues.Empty.Set("a", "amount", value);
+        var second = first.Set("b", "amount", UniformValue.Float(.5)).Set("a", "amount", UniformValue.Float(.75));
+
+        Assert.Empty(GraphUniformValues.Empty.Values);
+        Assert.Same(value, Assert.Single(first.Values).Value);
+        Assert.Equal(.75, Assert.Single(second.Values[("a", "amount")].Numbers));
+        Assert.Equal(.5, Assert.Single(second.Values[("b", "amount")].Numbers));
+        Assert.Equal(new GraphUniformValues(second.Values), second);
+        Assert.Throws<ArgumentException>(() => first.Set(" ", "amount", value));
+        Assert.Throws<ArgumentException>(() => first.Set("a", " ", value));
+        Assert.Throws<ArgumentNullException>(() => first.Set("a", "amount", null!));
+    }
+
     [Theory]
     [InlineData(MaterialSlot.UnsungFill)] [InlineData(MaterialSlot.SungFill)] [InlineData(MaterialSlot.UnsungStroke)] [InlineData(MaterialSlot.SungStroke)]
     public async Task 显式部位只修改自身且每个节点同名值分别保存(MaterialSlot slot)

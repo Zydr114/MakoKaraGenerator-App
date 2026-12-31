@@ -293,7 +293,6 @@ main:has(.work-layout.picture) ~ .toast-region .toast {
   gap: 4px;
   padding: 0 3px 0 10px;
   min-height: 24px;
-  font-size: var(--fs-sm);
 }
 main:has(.work-layout.picture) ~ .toast-region .toast .btn {
   height: 24px;

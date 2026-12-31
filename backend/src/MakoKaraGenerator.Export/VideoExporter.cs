@@ -79,7 +79,6 @@ public sealed class VideoExporter
         ImmutableArray<string>.Builder missing = ImmutableArray.CreateBuilder<string>();
 
         cancellationToken.ThrowIfCancellationRequested();
-        await using var hardware = progress is null ? null : new ExportHardwareMonitor();
         progress?.Report(new ExportProgress(ExportStage.Validating, 0, 0, stopwatch.Elapsed));
 
         EnsureExportable(project);
@@ -107,6 +106,10 @@ public sealed class VideoExporter
             ? await parallelFactory.CreateParallelAsync(snapshot, desiredParallelism, cancellationToken).ConfigureAwait(false)
             : _sessionFactory is null ? null : await _sessionFactory.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
         await using var renderLifetime = new RenderFrameSessionScope(renderSession);
+        var diagnostics = renderSession as IRenderSessionDiagnostics;
+        await using var hardware = progress is null && (options.MaxRenderParallelism != 0 ||
+            renderSession is not IConcurrentRenderFrameSession { MaxConcurrency: > 2 })
+            ? null : new ExportHardwareMonitor(diagnostics?.RenderVendorId, diagnostics?.RenderDeviceName);
         bool useFfmpegFastFormats = _encoder.SupportsFastPixelFormats;
         IFastPixelFormatSupport? fastFormatSupport = renderSession is not null
             ? renderSession as IFastPixelFormatSupport
@@ -143,7 +146,7 @@ public sealed class VideoExporter
                 Quality = ExportQualityPreset.For(options.Quality), Format = options.Format, EncodingOptions = options.EncodingOptions,
                 InputPixelFormat = exportOutputFormat == PixelFormat.Nv12 ? PixelFormat.Nv12 : PixelFormat.Bgra8888Premultiplied,
                 VideoEncoder = profile.SupportsHardware ? options.VideoEncoder : ExportVideoEncoder.Software,
-                WindowsRenderVendorId = OperatingSystem.IsWindows() ? (renderSession as IRenderSessionDiagnostics)?.RenderVendorId : null,
+                WindowsRenderVendorId = OperatingSystem.IsWindows() ? diagnostics?.RenderVendorId : null,
                 AudioPath = audioPath, AudioPlan = audioPlan, NormalizeAudioDuration = options.NormalizeAudioDuration, Overwrite = options.Overwrite, Timeout = options.Timeout,
             };
 
@@ -206,7 +209,6 @@ public sealed class VideoExporter
         try
         {
             if (options.OnPreviewSample is { } callback) preview = new ExportPreviewSampler(callback);
-            var diagnostics = renderSession as IRenderSessionDiagnostics;
             int maxInFlight = zeroCopyChannel?.MaxConcurrency ?? concurrent?.MaxConcurrency ?? 1;
             if (options.MaxRenderParallelism > 0) maxInFlight = Math.Min(maxInFlight, options.MaxRenderParallelism);
             bool automatic = options.MaxRenderParallelism == 0

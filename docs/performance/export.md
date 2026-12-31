@@ -192,3 +192,11 @@ node scripts/export-performance.mjs --project "D:\Projects\あよ - メイドノ
 - `ZeroCopyOpened` 表示成功打开了原生通道。`pipeFormat` 是普通管道输入格式，`asyncNv12Copies` 是独立测试进程在本次导出完成的双缓冲读回次数。关闭异步读回、格式不适用或设备不支持时为零。
 - `pipeWriteMs` 是等待管道交付帧的累计墙钟时间，包含写入背压，不能用来推断编码硬件的全部工作量。异步工作可与渲染交叠。`finishMs` 从最后一个渲染进度点计至开始验证，`verifyAndRetireMs` 覆盖之后的验证、释放与提交。
 - 本机 880M 上首次以 48 帧检查记录，三组分别为 DMA-BUF、NV12 双缓冲、NV12 同步读回，异步次数为 0、48、0。三次均通过 FFprobe 解码计数。此检查仅确认能辨别路径，未在 4060 Laptop 上实测。
+
+## 混合显卡采样与进程启动
+
+原监控会取全部 DRM 卡中最高的 `gpu_busy_percent`，读不到时再取所有 NVIDIA 卡中最高的 `utilization.gpu`。混合显卡笔记本上，另一块卡的桌面或计算负载也可能触发当前导出的降并发试验。NVIDIA 路径每 1.5 秒还会重新启动一个工具进程。
+
+现在获取实际绘制会话后再启动监控。Linux 只接收厂商匹配、能唯一确定的 DRM 计数器。已知不是 NVIDIA 的渲染设备不再使用 NVIDIA 的计数器。NVIDIA 路径从工具输出中匹配渲染设备名，再用 UUID 固定一张卡，复用循环采样进程。工具不支持循环、输出阻塞或超时时退回定期单次查询。同名多卡无法分辨、驱动返回 N/A、没有可用计数器时留空。采样调用和指标含义见 [NVIDIA System Management Interface](https://docs.nvidia.com/deploy/nvidia-smi/index.html)。该 GPU 百分比不能单独说明 NVENC 是否饱和，仍需结合编码器写入等待、GPU 读回方式和持续帧率判断。自动并发导出在没有进度订阅时也可采样。
+
+Release 定向 56 项测试通过，包含模拟两张异构 GPU、一机同名双卡、DRM 连接器、无效利用率、按 UUID 循环读取、回退与取消时关闭长驻进程。Linux 机器没有 NVIDIA 设备，未在 Windows 4060 Laptop 上验证驱动输出和吞吐。

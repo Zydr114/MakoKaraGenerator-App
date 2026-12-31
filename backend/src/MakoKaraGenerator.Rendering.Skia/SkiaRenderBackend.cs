@@ -417,6 +417,12 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
         return variant == 0 ? value : $"{value} (variant {variant})";
     }
 
+    internal VulkanNv12Readback? TryCreateNv12Readback(RenderTarget target)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return VulkanNv12Readback.TryCreate(_device, _physicalDevice, _queue, _queueFamily, _context, target);
+    }
+
     internal GpuExportNative.Context CreateGpuExportContext()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

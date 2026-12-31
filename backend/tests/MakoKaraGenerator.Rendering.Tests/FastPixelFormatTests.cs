@@ -87,6 +87,55 @@ public sealed class FastPixelFormatTests
 
     [Fact]
     [Trait("Category", "RequiresVulkan")]
+    public async Task Vulkan导出两次提交交错读回仍与同步输出逐字节一致()
+    {
+        var snapshot = CreateSampleSnapshot();
+        using var device = VulkanSkiaRenderDevice.Create();
+        using var pipeline = new SkiaRenderPipeline(new SkiaTextLayoutEngine(), null, null, null,
+            ownsLayoutEngine: true, device, ownsDevice: false);
+        using var readback = device.TryCreateNv12Readback(RenderTarget.FromComposition(snapshot.Composition));
+        if (readback is null) return; // 无可缓存的主机可见内存时仅支持同步回退。
+        var first = RenderRequest.At(snapshot, 300_000) with { OutputFormat = PixelFormat.Nv12 };
+        var second = first with { TimeUs = 1_600_000 };
+        using var referenceA = pipeline.Render(first);
+        using var referenceB = pipeline.Render(second);
+        Assert.False(referenceA.Pixels.SequenceEqual(referenceB.Pixels));
+        TaskCompletionSource submitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        var pending = Task.Run(() => readback.Render(pipeline, first, device.SynchronizationRoot, () =>
+        {
+            submitted.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+        }));
+        try
+        {
+            await submitted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            for (int i = 0; i < 4; i++)
+            {
+                using var frame = readback.Render(pipeline, second, device.SynchronizationRoot, static () => { });
+                Assert.Equal(second.TimeUs, frame.TimeUs);
+                Assert.True(referenceB.Pixels.SequenceEqual(frame.Pixels));
+            }
+        }
+        finally { release.Set(); }
+        using var result = await pending;
+        Assert.True(referenceA.Pixels.SequenceEqual(result.Pixels));
+
+        using CancellationTokenSource cancellation = new();
+        Assert.ThrowsAny<OperationCanceledException>(() => readback.Render(pipeline,
+            second with { CancellationToken = cancellation.Token }, device.SynchronizationRoot, cancellation.Cancel));
+        Assert.Throws<InvalidOperationException>(() => readback.Render(pipeline,
+            first, device.SynchronizationRoot, () => throw new InvalidOperationException()));
+        using var next = readback.Render(pipeline, first, device.SynchronizationRoot, static () => { });
+        Assert.True(referenceA.Pixels.SequenceEqual(next.Pixels));
+        bool submittedThroughPipeline = false;
+        using var integrated = pipeline.RenderExport(second, () => submittedThroughPipeline = true);
+        Assert.Equal(Environment.GetEnvironmentVariable("MAKO_EXPORT_DISABLE_ASYNC_READBACK") != "1", submittedThroughPipeline);
+        Assert.True(referenceB.Pixels.SequenceEqual(integrated.Pixels));
+    }
+
+    [Fact]
+    [Trait("Category", "RequiresVulkan")]
     public void Vulkan路径NV12与StraightAlpha输出与BGRA基准一致()
     {
         ProjectSnapshot snapshot = CreateSampleSnapshot();

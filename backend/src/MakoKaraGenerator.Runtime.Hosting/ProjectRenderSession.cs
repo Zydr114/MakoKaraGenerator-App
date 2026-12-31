@@ -481,6 +481,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             // 多 lane 导出中每个 lane 拥有独立 FrameEffectHost，PrepareAsync 与 Render 在各自工作线程并行执行。
             return Task.Run(async () =>
             {
+                bool laneReturned = false;
                 var scope = PerformanceTelemetry.BeginFrame(_telemetrySession, lane.Device?.Info.Backend == "vulkan" ? "gpu" : "cpu",
                     Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight, capture: request.Inspect);
                 try
@@ -507,7 +508,12 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     }
 
                     linked.Token.ThrowIfCancellationRequested();
-                    var frame = lane.Renderer.Render(drawRequest);
+                    var frame = staticKey is not null ? lane.Renderer.Render(drawRequest)
+                        : lane.Renderer.RenderExport(drawRequest, () =>
+                        {
+                            laneReturned = true;
+                            _lanes.Writer.TryWrite(lane);
+                        });
                     if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
                     scope.SetOutcome("ok");
                     if (request.Inspect)
@@ -523,7 +529,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 {
                     scope.Dispose();
                     linked.Dispose();
-                    _lanes.Writer.TryWrite(lane);
+                    if (!laneReturned) _lanes.Writer.TryWrite(lane);
                 }
             }, CancellationToken.None);
         }
@@ -605,7 +611,12 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         return lateHit;
                     }
 
-                    var frame = acquiredLane.Renderer.Render(drawRequest);
+                    var frame = staticKey is not null ? acquiredLane.Renderer.Render(drawRequest)
+                        : acquiredLane.Renderer.RenderExport(drawRequest, () =>
+                        {
+                            _lanes.Writer.TryWrite(acquiredLane);
+                            acquiredLane = null;
+                        });
                     if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
                     scope.SetOutcome("ok");
                     if (request.Inspect)

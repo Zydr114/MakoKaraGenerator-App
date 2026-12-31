@@ -53,7 +53,7 @@ function fixture() {
     audio.timelineReset$.update(x => x + 1);
   });
   const edit = (rev: string) => act(async () => state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: revision(rev) } })));
-  const ready = () => act(async () => audioState.update(s => ({ ...s, status: 'ready', durationUs: 8_000_000 })));
+  const ready = (durationUs = 8_000_000) => act(async () => audioState.update(s => ({ ...s, status: 'ready', durationUs })));
   return { render, seek, edit, ready, playheadUs, audioState, state$ };
 }
 
@@ -108,6 +108,17 @@ it('播放按 2 Hz 取静帧，显式跳转和暂停立即更新', async () => {
   expect(still.mock.calls).toEqual([[0, '1'], [300_000, '1', 'playback'], [1_000_000, '1'], [1_001_000, '1']]);
 });
 
+it('两小时后暂停恰好落在上次播放采样，仍按显式定位优先处理', async () => {
+  const f = fixture();
+  await f.ready(10_000_000_000);
+  await f.render();
+  await act(async () => f.audioState.update(s => ({ ...s, playing: true })));
+  f.playheadUs.mockReturnValue(7_200_000_001);
+  await act(async () => { vi.advanceTimersByTime(PLAYBACK_INTERVAL_MS); });
+  await act(async () => f.audioState.update(s => ({ ...s, playing: false })));
+  expect(still.mock.calls.slice(-2)).toEqual([[7_200_000_001, '1', 'playback'], [7_200_000_001, '1']]);
+});
+
 it('等待桌面默认设备时不抢建静帧，设备确认后先开流，不等待音频解码', async () => {
   vi.stubGlobal('makoDesktopPreview', {});
   const f = fixture();
@@ -116,11 +127,11 @@ it('等待桌面默认设备时不抢建静帧，设备确认后先开流，不�
   expect(still).not.toHaveBeenCalled();
   await act(async () => renderDevice.setPreference('gpu'));
   expect(continuous).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ mode: 'paused', mediaTimeUs: 0 }));
-  await f.ready();
+  await f.ready(10_000_000_000);
   expect(continuous).toHaveBeenCalledTimes(1);
-  await f.seek(250_000);
+  await f.seek(7_200_250_001);
   expect(continuous).toHaveBeenCalledTimes(2);
-  expect(continuous).toHaveBeenLastCalledWith('1', expect.objectContaining({ mediaTimeUs: 250_000, timelineResetId: 'project:1' }));
+  expect(continuous).toHaveBeenLastCalledWith('1', expect.objectContaining({ mediaTimeUs: 7_200_250_001, timelineResetId: 'project:1' }));
 });
 
 it('设备检测中即使音频已准备好也不抢建 PNG，检测失败后恢复后端默认静帧', async () => {

@@ -123,7 +123,7 @@ export function SceneCanvas(props: {
       offTimeline?.();
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [trackMeasurement, playing, replacing, mode, audio, audioState.status, state.summary.projectRevision]);
+  }, [trackMeasurement, playing, replacing, mode, audio, audioState.status, session.latestRevision]);
 
   const leadInUs = props.leadIn && leadInPreviewTime(props.leadIn, audioState.durationUs);
   const selected = useMemo(() => !view.rangeWarning && view.lineIds && view.lineIds.length > 1

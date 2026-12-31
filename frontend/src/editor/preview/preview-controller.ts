@@ -72,7 +72,7 @@ export class PreviewController {
   private running = false;
   private disposed = false;
   /** 新定位可打断上一帧的读取，但必须等完所有会改变服务端代次的写请求。 */
-  private frameRead: AbortController | undefined;
+  private frameRead: { target: Want; controller: AbortController } | undefined;
   /** 释放时停止创建的退避重试。 */
   private readonly abort = new AbortController();
 
@@ -86,11 +86,12 @@ export class PreviewController {
   /** 连续播放时保留进行中的读取，避免慢于采样周期时一直没有画面。 */
   show(timeUs: number, revision: Revision, reason: 'position' | 'playback' = 'position'): void {
     if (this.disposed) return;
-    const last = this.lastWant;
+    const read = this.frameRead;
     this.want = { timeUs: Math.max(0, Math.round(timeUs)), revision };
     this.lastWant = this.want;
-    if (last && (last.revision !== revision || this.want.timeUs < last.timeUs
-        || (reason === 'position' && this.want.timeUs !== last.timeUs))) this.frameRead?.abort();
+    // 排队的播放采样可能比当前等待的帧更新，定位要和实际在途目标比较。
+    if (read && (read.target.revision !== revision || this.want.timeUs < read.target.timeUs
+        || (reason === 'position' && this.want.timeUs !== read.target.timeUs))) read.controller.abort();
     if (!this.running) void this.pump();
   }
 
@@ -98,7 +99,7 @@ export class PreviewController {
   setRenderBackend(choice: RenderBackendChoice): void {
     if (choice.request === this.choice.request && choice.target === this.choice.target) return;
     this.choice = choice;
-    if (choice.target && choice.target !== this.sessionBackend) this.frameRead?.abort();
+    if (choice.target && choice.target !== this.sessionBackend) this.frameRead?.controller.abort();
     this.retry();
   }
 
@@ -106,7 +107,7 @@ export class PreviewController {
   refreshInput(): void {
     if (this.disposed || (!this.previewId && !this.running)) return;
     this.inputStale = true;
-    this.frameRead?.abort();
+    this.frameRead?.controller.abort();
     this.want ??= this.lastWant;
     if (this.want && !this.running) void this.pump();
   }
@@ -132,12 +133,18 @@ export class PreviewController {
           this.patch({ status: 'error', error: this.blocked.message, deviceBlocked: true });
           continue;
         }
-        this.patch({ status: 'rendering' });
+        if (current.status !== 'rendering') this.patch({ status: 'rendering' });
+        if (this.disposed || this.want) continue;
+        const choice = this.choice;
         try {
           await this.render(want);
         } catch (error) {
           if (this.disposed) return;
           if (error instanceof RenderBackendBlocked) {
+            if (this.choice !== choice) {
+              this.blocked = undefined; // 旧设备的迟到失败不能阻止已经排队的切换。
+              continue;
+            }
             this.patch({ status: 'error', error: error.message, deviceBlocked: true });
             continue;
           }
@@ -221,8 +228,8 @@ export class PreviewController {
     // 同代次 playback 时间不能后退；后退用 seek（服务端换新代次）。
     const intent = this.lastTimeUs === undefined || want.timeUs >= this.lastTimeUs ? 'playback' : 'seek';
     this.seq = nextSequence(this.seq);
-    this.frameRead = new AbortController();
-    const signal = this.frameRead.signal;
+    this.frameRead = { target: want, controller: new AbortController() };
+    const signal = this.frameRead.controller.signal;
     const accepted = await this.client.preview.requestFrame(this.previewId, {
       expectedSourceRevision: want.revision,
       previewGeneration: this.generation!,
@@ -303,7 +310,7 @@ export class PreviewController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.frameRead?.abort();
+    this.frameRead?.controller.abort();
     this.abort.abort();
     const url = this.state$.get().frameUrl;
     if (url) URL.revokeObjectURL(url);

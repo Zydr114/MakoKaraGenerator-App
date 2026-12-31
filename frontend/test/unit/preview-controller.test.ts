@@ -135,6 +135,31 @@ describe('成片预览换设备', () => {
     controller.dispose();
   });
 
+  it.each(['create', 'switch'] as const)('%s 的旧设备错误不锁定新偏好和最新修订', async operation => {
+    let failures = operation === 'create' ? 1 : 0;
+    const { client } = fakeClient({
+      createFails: () => failures-- > 0,
+      switchFails: () => true,
+    });
+    const cpu = { request: 'cpu', target: 'cpu' } as const;
+    const gpu = { request: 'gpu', target: 'gpu' } as const;
+    const controller = new PreviewController(client, 'p1', { width: 320, height: 180 }, operation === 'create' ? gpu : cpu);
+    try {
+      controller.show(0, revision('3'));
+      if (operation === 'switch') {
+        await settled(controller);
+        controller.setRenderBackend(gpu);
+      }
+      controller.setRenderBackend(cpu);
+      controller.show(7_201_000_001, revision('4'));
+      await settled(controller);
+      expect(controller.state$.get()).toMatchObject({
+        status: 'ready', frameBackend: 'cpu', frameRevision: '4', frameTimeUs: 7_201_000_001,
+      });
+      expect(controller.state$.get().deviceBlocked).toBeUndefined();
+    } finally { controller.dispose(); }
+  });
+
   it('创建时设备不可用：停住不重复创建，重试才再建', async () => {
     let fail = true;
     const { client, calls } = fakeClient({ createFails: () => fail });
@@ -214,20 +239,54 @@ describe('成片预览优先响应定位和修订', () => {
     }
   });
 
+  it('开始渲染的同步通知中重新定位时，不提交已过时的请求', async () => {
+    const { client } = fakeClient();
+    const controller = new PreviewController(client, 'p1', { width: 320, height: 180 });
+    controller.show(0, revision('3'));
+    await settled(controller);
+    const request = vi.spyOn(client.preview, 'requestFrame');
+    const off = controller.state$.subscribe(state => {
+      if (state.status !== 'rendering') return;
+      off();
+      controller.show(7_200_000_007, revision('3'));
+    });
+    controller.show(3_600_000_003, revision('3'));
+    await settled(controller);
+    expect(request.mock.calls.map(([, input]) => input.timeUs)).toEqual(['7200000007']);
+    controller.dispose();
+  });
+
+  it('暂停位置等于待发播放采样时，仍中止更早位置的静帧读取', async () => {
+    const { client } = fakeClient();
+    const wait = vi.spyOn(client.preview, 'waitForFrame').mockImplementationOnce((_id, _target, opts) =>
+      new Promise((_, reject) => opts?.signal?.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })));
+    const controller = new PreviewController(client, 'p1', { width: 320, height: 180 });
+    try {
+      controller.show(0, revision('3'));
+      await vi.waitFor(() => expect(wait).toHaveBeenCalledOnce());
+      controller.show(500_000, revision('3'), 'playback');
+      controller.show(500_000, revision('3'));
+      expect(wait.mock.calls[0]?.[2]?.signal?.aborted).toBe(true);
+      await settled(controller);
+      expect(controller.state$.get().frameTimeUs).toBe(500_000);
+    } finally { controller.dispose(); }
+  });
+
   it('收到过时 seek 回执仍采用新代次，跳过旧帧读取并按最新接受的时间判断方向', async () => {
     const { client, calls } = fakeClient();
     const controller = new PreviewController(client, 'p1', { width: 320, height: 180 });
-    controller.show(900_000, revision('3'));
+    controller.show(7_200_900_000, revision('3'));
     await settled(controller);
     const original = client.preview.requestFrame;
-    vi.spyOn(client.preview, 'requestFrame').mockImplementationOnce(async (...args) => ({
+    const request = vi.spyOn(client.preview, 'requestFrame').mockImplementationOnce(async (...args) => ({
       ...await original(...args), previewGeneration: generation('2'),
     }));
     const wait = vi.spyOn(client.preview, 'waitForFrame');
-    controller.show(300_000, revision('3'));
-    controller.show(450_000, revision('3'));
-    await vi.waitFor(() => expect(controller.state$.get().frameTimeUs).toBe(450_000));
+    controller.show(7_200_300_001, revision('3'));
+    controller.show(7_200_450_003, revision('3'));
+    await vi.waitFor(() => expect(controller.state$.get().frameTimeUs).toBe(7_200_450_003));
     expect(calls).toEqual(['create 默认', 'frame 1 playback', 'frame 1 seek', 'frame 2 playback']);
+    expect(request.mock.calls.map(([, input]) => input.timeUs)).toEqual(['7200300001', '7200450003']);
     expect(wait).toHaveBeenCalledOnce();
     expect(wait.mock.calls[0]?.[1]).toMatchObject({ generation: '2', requestSeq: '3' });
     controller.dispose();

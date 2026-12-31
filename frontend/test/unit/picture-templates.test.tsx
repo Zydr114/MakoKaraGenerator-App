@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useState, type ComponentProps } from 'react';
+import { act, createRef, useState, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ObservableValue, type MakoClient } from '../../src/client';
@@ -82,15 +82,47 @@ async function click(text: string) {
   expect(el, text).toBeDefined();
   await act(async () => el!.click());
 }
+const toggle = () => host.querySelector<HTMLButtonElement>('.picture-template-toggle')!;
+const browse = () => act(async () => toggle().click());
 async function pick(id: string) {
   const card = host.querySelector<HTMLButtonElement>(`[data-template-id="${id}"]`);
   expect(card, id).toBeTruthy();
   await act(async () => card!.click());
 }
 
-it('常驻三张适用卡片，可搜索两个库，选择、切换比较和取消均不写入工程', async () => {
+it('默认只显示已用模板名，效果入口能聚焦选择器，收起快捷卡不结束试看', async () => {
+  const ref = createRef<{ open(): void }>();
+  const { requests, end, commands } = await mount({ assignedName: '原有字幕', ref });
+  expect(toggle().textContent).toContain('原有字幕');
+  expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  expect(host.querySelector('.template-card')).toBeNull();
+  expect(templateFacts.targetKeys).not.toHaveBeenCalled();
+  await act(async () => ref.current!.open());
+  expect(document.activeElement).toBe(toggle());
+  expect(toggle().getAttribute('aria-expanded')).toBe('true');
+  await pick('1');
+  expect(host.querySelectorAll('.picture-template-quick .template-card')).toHaveLength(3);
+  await browse();
+  expect(host.querySelector('.template-card')).toBeNull();
+  expect(toggle().textContent).toContain('未应用 · 晴空');
+  await act(async () => requests[0]!.finish());
+  expect(button('应用到 第 1 句')?.disabled).toBe(false);
+  await browse();
+  expect(host.querySelector('.template-card.selected')?.getAttribute('data-template-id')).toBe('1');
+  expect(requests).toHaveLength(1);
+  expect(end).not.toHaveBeenCalled();
+  button('取消试看')!.focus();
+  await click('取消试看');
+  expect(document.activeElement).toBe(toggle());
+  expect(toggle().textContent).toContain('原有字幕');
+  expect(commands).toHaveLength(0);
+});
+
+it('展开三张适用卡片，可搜索两个库，选择、切换比较和取消均不写入工程', async () => {
   const { requests, commands, end, close, seek } = await mount();
   const cards = () => [...host.querySelectorAll('.template-card-name')].map(el => el.textContent);
+  expect(toggle().textContent).toContain('选择模板');
+  await browse();
   expect(cards()).toEqual(['晴空', '珊瑚', '银白']);
   await click('全部');
   expect(document.querySelector('[role=dialog]')).toBeNull();
@@ -103,8 +135,11 @@ it('常驻三张适用卡片，可搜索两个库，选择、切换比较和取�
     search.dispatchEvent(new Event('input', { bubbles: true }));
   });
   expect(cards()).toEqual(['星光']);
+  host.querySelector<HTMLButtonElement>('[data-template-id="4"]')!.focus();
   await pick('4');
-  await click('收起');
+  expect(cards()).toHaveLength(0);
+  expect(document.activeElement).toBe(toggle());
+  expect(toggle().textContent).toContain('未应用 · 星光');
   expect(requests).toHaveLength(1);
   expect(requests[0]!.input).toMatchObject({ templateLibraryId: 'personal' });
   await act(async () => requests[0]!.finish());
@@ -123,6 +158,7 @@ it('常驻三张适用卡片，可搜索两个库，选择、切换比较和取�
 
 it('快切时拒绝旧帧和失败帧，重试成功后仅应用最新模板一次', async () => {
   const { requests, commands, end, close, apply } = await mount();
+  await browse();
   await pick('1');
   await pick('2');
   expect(requests[0]!.input.signal?.aborted).toBe(true);
@@ -143,12 +179,17 @@ it('快切时拒绝旧帧和失败帧，重试成功后仅应用最新模板一�
 it('修改节点范围会重新试看，换目标和切换布局参考都会清除旧候选', async () => {
   const { store, requests, commands, end } = await mount();
   await act(async () => store.setTargets([{ kind: 'node', nodeId: 'n', includeDescendants: true }]));
+  await browse();
   await pick('2');
+  await browse();
+  expect(host.querySelector('[role=switch]')).toBeTruthy();
   await act(async () => store.setIncludeDescendants(false));
   expect(requests[1]!.input.targets).toEqual([expect.objectContaining({ nodeId: 'n', includeDescendants: false })]);
   await act(async () => store.setTargets([lineTarget(LINES[1]!)]));
   expect(requests[1]!.input.signal?.aborted).toBe(true);
   expect(host.querySelector('.template-card.selected')).toBeNull();
+  expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  await browse();
   await pick('1');
   await act(async () => store.endTrial());
   expect(end).toHaveBeenCalledTimes(2);
@@ -177,6 +218,7 @@ it('样式库返回时锁定副本版本，重新点选并补齐来源后才试�
   inputs.mockReturnValue({ status: 'ready', value: ['主歌词'] });
   await update({ initialChoice: { libraryId: 'personal', templateId: '4', templateRevision: '已过期' }, branches: [] });
   expect(host.textContent).toContain('副本已变化');
+  await browse();
   await click('全部');
   await pick('4');
   expect(host.textContent).toContain('选好来源后');
@@ -188,6 +230,7 @@ it('样式库返回时锁定副本版本，重新点选并补齐来源后才试�
 
 it('无法试看时仍单独判断是否可应用，保留只读保护', async () => {
   const { requests, commands, update } = await mount({ canTrial: false, applyBlocked: '工程只读' });
+  await browse();
   await pick('3');
   expect(host.textContent).toContain('工程只读');
   expect(button('应用到 第 1 句')?.disabled).toBe(true);

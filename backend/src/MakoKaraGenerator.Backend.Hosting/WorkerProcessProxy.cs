@@ -97,6 +97,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
     private Stream? _output;
     private StreamReader? _ownedStderrReader;
     private Task? _stderrDrain;
+    private PreviewUpdateObservations? _previewUpdates;
     private OwnedProcessGroup? _ownedGroup;
     private OwnedProcessTree? _ownedTree;
     private WindowsJobObjectGuard? _windowsGuard;
@@ -180,6 +181,9 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                 start.Environment["MAKO_BACKEND_WORKER_MEDIA_LIMIT_BYTES"] = maximum.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
             _guardHandshakeVerified = false;
+            _previewUpdates = _options.EnableGpuPreview &&
+                start.Environment.TryGetValue("MAKO_PREVIEW_DIAGNOSTICS", out string? diagnostics) && diagnostics == "1"
+                ? new() : null;
             Process process;
             if (WindowsJobObjectGuard.IsSupported)
             {
@@ -190,7 +194,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                 _input = controlled.StandardInput;
                 _output = controlled.StandardOutput;
                 _ownedStderrReader = controlled.StandardError;
-                _stderrDrain = WorkerTelemetryDrain.DrainAsync(controlled.StandardError, process.Id);
+                _stderrDrain = WorkerTelemetryDrain.DrainAsync(controlled.StandardError, process.Id, updates: _previewUpdates);
             }
             else
             {
@@ -200,7 +204,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                 _ownedTree = OwnedProcessTree.TryCapture(process);
                 _input = process.StandardInput.BaseStream;
                 _output = process.StandardOutput.BaseStream;
-                _stderrDrain = WorkerTelemetryDrain.DrainAsync(process.StandardError, process.Id);
+                _stderrDrain = WorkerTelemetryDrain.DrainAsync(process.StandardError, process.Id, updates: _previewUpdates);
             }
             try
             {
@@ -529,7 +533,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
         TimeSpan timeout, Action<WorkerMessage> validateResponse, CancellationToken cancellationToken,
         bool requirePackageRuntimeGuards = false, Process? expectedProcess = null,
         string expectedProcessFailureCode = "SceneMeasurementUnavailable",
-        string expectedProcessFailureMessage = "测量Worker实际进程代次已改变。")
+        string expectedProcessFailureMessage = "测量Worker实际进程代次已改变。", PreviewStageTrace? updateTrace = null)
     {
         if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(1)) throw new ArgumentOutOfRangeException(nameof(timeout));
         using CancellationTokenSource timeoutSource = new(timeout);
@@ -539,7 +543,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
             return await InvokeMessageAsync(request, deadline.Token, validateResponse, expectedKind,
                 requirePackageRuntimeGuards: requirePackageRuntimeGuards, expectedProcess: expectedProcess,
                 expectedProcessFailureCode: expectedProcessFailureCode,
-                expectedProcessFailureMessage: expectedProcessFailureMessage).ConfigureAwait(false);
+                expectedProcessFailureMessage: expectedProcessFailureMessage, updateTrace: updateTrace).ConfigureAwait(false);
         }
         catch (WorkerCooperativeCancellationException) when (timeoutSource.IsCancellationRequested)
         {
@@ -715,7 +719,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
         Action<WorkerMessage>? validateMessage = null, bool requireAudioPreparationGuards = false,
         bool requirePackageRuntimeGuards = false, Process? expectedProcess = null,
         string expectedProcessFailureCode = "SceneMeasurementUnavailable",
-        string expectedProcessFailureMessage = "测量Worker实际进程代次已改变。")
+        string expectedProcessFailureMessage = "测量Worker实际进程代次已改变。", PreviewStageTrace? updateTrace = null)
     {
         WorkerProtocol.Validate(request);
         try { await _callGate.WaitAsync(cancellationToken).ConfigureAwait(false); }
@@ -740,6 +744,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
         Process? invocationProcess = null;
         Stream? invocationOutput = null;
         bool writeStarted = false;
+        int updatePid = 0;
         try
         {
             Process? verifiedPackageProcess = VerifiedPackageProcess(request.Kind);
@@ -771,8 +776,15 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                     invocationProcess = _process;
                     invocationOutput = _output;
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (updateTrace is not null)
+                    {
+                        updatePid = invocationProcess!.Id;
+                        _previewUpdates?.Register(request.RequestId, updateTrace.DiagnosticId);
+                        updateTrace.Transfer("sendingUpdate", updatePid);
+                    }
                     writeStarted = true;
                     await WriteAsync(request, cancellationToken).ConfigureAwait(false);
+                    updateTrace?.Transfer("sentUpdate", updatePid);
                 }
                 finally { _lifecycleGate.Release(); }
             }
@@ -792,6 +804,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                 if (await Task.WhenAny(read, canceled).ConfigureAwait(false) != read)
                 {
                     cancellationWon = true;
+                    updateTrace?.Transfer("cancelRequested", updatePid);
                     if (!await SendCancellationAndWaitAsync(request, read).ConfigureAwait(false))
                     {
                         throw new OperationCanceledException(cancellationToken);
@@ -799,6 +812,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                 }
             }
             WorkerMessage response = await read.ConfigureAwait(false);
+            updateTrace?.Transfer(response.RequestId == request.RequestId ? "receivedReply" : "replyIdMismatch", updatePid);
             if (requirePackageRuntimeGuards)
             {
                 await _lifecycleGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);

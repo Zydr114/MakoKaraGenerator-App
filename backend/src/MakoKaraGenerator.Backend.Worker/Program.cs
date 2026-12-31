@@ -29,6 +29,7 @@ internal static class Program
         // Fixed before any author code runs; later environment changes cannot change session devices.
         string renderBackend = RuntimeRenderBackendProbe.ResolveEnvironment();
         bool enableGpuPreview = Environment.GetEnvironmentVariable("MAKO_BACKEND_GPU_PREVIEW") == "1";
+        bool previewDiagnostics = enableGpuPreview && Environment.GetEnvironmentVariable("MAKO_PREVIEW_DIAGNOSTICS") == "1";
         bool enableGpuPreviewBenchmark = enableGpuPreview && Environment.GetEnvironmentVariable("MAKO_BACKEND_GPU_PREVIEW_BENCHMARK") == "1";
         bool ownsGroup = ProcessGuards.InitializeCurrentProcessGuard();
         long? fileSizeLimit = null;
@@ -59,11 +60,15 @@ internal static class Program
                 try { message = await WorkerProtocol.ReadAsync(Console.OpenStandardInput(), shutdown.Token).ConfigureAwait(false); }
                 catch (WorkerProtocolException error)
                 {
+                    if (previewDiagnostics) PreviewUpdateProgress.InvalidPacket();
                     await ReplyAsync(new("error", Guid.NewGuid().ToString("N"), error: error.Message)).ConfigureAwait(false);
                     // Framing/JSON failure has no trustworthy request boundary to resume from.
                     break;
                 }
                 if (message is null) break;
+                var progress = previewDiagnostics && message.Kind == GpuStreamWorkerContract.UpdateInputKind
+                    ? new PreviewUpdateProgress(message.RequestId) : null;
+                progress?.Mark("received");
                 switch (message.Kind)
                 {
                     case "hello":
@@ -148,7 +153,7 @@ internal static class Program
                                 or ProjectRuntimeInputWorkerContract.OpenKind or PackageRenderWorkerContract.OpenKind
                                 or PackageRenderWorkerContract.RenderKind or PackageRenderWorkerContract.CloseKind
                                 or GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.UpdateInputKind or GpuStreamWorkerContract.CloseKind or GpuStreamWorkerContract.ReadKind
-                                => Task.Run(() => RunPackageAsync(message, operationCancellation.Token)),
+                                => Task.Run(() => RunPackageAsync(message, operationCancellation.Token, progress)),
                             PackageResourceWorkerContract.CapabilitiesKind or PackageResourceWorkerContract.ValidateKind
                                 => Task.Run(() => RunPackageResourceAsync(message, operationCancellation.Token)),
                             _ => RunStaticAsync(message, operationCancellation.Token),
@@ -486,7 +491,7 @@ internal static class Program
             }
         }
 
-        async Task RunPackageAsync(WorkerMessage request, CancellationToken cancellationToken)
+        async Task RunPackageAsync(WorkerMessage request, CancellationToken cancellationToken, PreviewUpdateProgress? progress)
         {
             try
             {
@@ -526,7 +531,8 @@ internal static class Program
                         request.InputSha256, capabilityPayload, outputSha256: WorkerProtocol.ComputeSha256(capabilityPayload))).ConfigureAwait(false);
                     return;
                 }
-                await FinishAsync(await ExecuteRenderSessionAsync(request, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+                await FinishAsync(await ExecuteRenderSessionAsync(request, cancellationToken, progress).ConfigureAwait(false)).ConfigureAwait(false);
+                progress?.Mark("replied");
             }
             catch (OperationCanceledException)
             {
@@ -545,6 +551,7 @@ internal static class Program
                 };
                 await FinishAsync(new(kind, request.RequestId, request.InputSha256, cancelled: true,
                     sessionId: request.SessionId, sourceSha256: request.SourceSha256, frameSequence: request.FrameSequence)).ConfigureAwait(false);
+                progress?.Mark("cancelled");
             }
             catch (Exception failure)
             {
@@ -565,6 +572,7 @@ internal static class Program
                 await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "包 Worker Runtime 会话失败。", errorCode: code,
                     diagnostics: diagnostics, sessionId: request.SessionId, sourceSha256: request.SourceSha256, frameSequence: request.FrameSequence,
                     packageDiagnostics: primary is WorkerProtocolException package ? package.PackageDiagnostics : null)).ConfigureAwait(false);
+                progress?.Mark("rejected");
             }
         }
 
@@ -595,7 +603,8 @@ internal static class Program
             }
         }
 
-        async Task<WorkerMessage> ExecuteRenderSessionAsync(WorkerMessage request, CancellationToken token)
+        async Task<WorkerMessage> ExecuteRenderSessionAsync(WorkerMessage request, CancellationToken token,
+            PreviewUpdateProgress? progress = null)
         {
             await renderSessionGate.WaitAsync(token).ConfigureAwait(false);
             try
@@ -610,7 +619,7 @@ internal static class Program
                 if (!opening && renderSessionOwner != owner)
                     throw new WorkerProtocolException("请求不属于本进程固定渲染会话。", "WorkerSessionConflict");
                 WorkerMessage result = package
-                    ? await packageSession.ExecuteAsync(request, token).ConfigureAwait(false)
+                    ? await packageSession.ExecuteAsync(request, token, progress).ConfigureAwait(false)
                     : await staticSession.ExecuteAsync(request, token).ConfigureAwait(false);
                 if (opening) renderSessionOwner = owner;
                 if (closing) renderSessionOwner = null;

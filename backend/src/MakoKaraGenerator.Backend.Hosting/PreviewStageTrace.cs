@@ -14,6 +14,8 @@ public sealed class PreviewStageTrace
     private readonly long _start = Stopwatch.GetTimestamp();
     private readonly Dictionary<string, double> _ms = [];
     private long _last = Stopwatch.GetTimestamp();
+    private long _lastTransfer;
+    internal long DiagnosticId => _id;
     internal PreviewStageTrace(string operation, TextWriter? progress)
     {
         _operation = operation;
@@ -34,20 +36,38 @@ public sealed class PreviewStageTrace
         double ms = Stopwatch.GetElapsedTime(_last, now).TotalMilliseconds;
         if (stage is not ("begin" or "opened")) _ms[stage] = ms;
         _last = now;
+        _lastTransfer = now;
+        Write(stage, pid, code, ms, now);
+    }
+
+    // Transfer markers do not split the benchmark's existing overall hotUpdate span.
+    internal void Transfer(string stage, int pid)
+    {
+        if (_progress is null) return;
+        long now = Stopwatch.GetTimestamp();
+        double ms = Stopwatch.GetElapsedTime(_lastTransfer, now).TotalMilliseconds;
+        _lastTransfer = now;
+        Write(stage, pid, null, ms, now);
+    }
+
+    private void Write(string stage, int? pid, string? code, double ms, long now)
+    {
         if (_progress is null) return;
         // Never forward exception text, project identifiers or Worker payloads.
         if (code is not null && (code.Length is 0 or > 80 || !code.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')))
             code = "Unclassified";
         try
         {
-            _progress.WriteLine("PREVIEW_DIAGNOSTIC " + JsonSerializer.Serialize(new
-            {
-                id = _id, operation = _operation, stage, pid, code, ms = Math.Round(ms, 2),
-                totalMs = Math.Round(Stopwatch.GetElapsedTime(_start, now).TotalMilliseconds, 2)
-            }));
+            _progress.WriteLine(Format(_id, _operation, stage, pid, code, ms, Stopwatch.GetElapsedTime(_start, now).TotalMilliseconds));
         }
         catch (Exception error) when (error is IOException or ObjectDisposedException) { }
     }
+
+    internal static string Format(long id, string operation, string stage, int? pid, string? code, double ms, double totalMs)
+        => "PREVIEW_DIAGNOSTIC " + JsonSerializer.Serialize(new
+        {
+            id, operation, stage, pid, code, ms = Math.Round(ms, 2), totalMs = Math.Round(totalMs, 2)
+        });
 
     public void Report(GpuStreamWorkerOpened opened, string generation, string operation)
     {

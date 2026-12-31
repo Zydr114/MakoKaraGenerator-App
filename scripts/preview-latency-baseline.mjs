@@ -20,8 +20,10 @@ const { values } = parseArgs({ options: {
   stages: { type: 'boolean', default: false },
   'full-input': { type: 'boolean', default: false },
   'verify-single-worker': { type: 'boolean', default: false },
+  seeks: { type: 'boolean', default: false },
   stress: { type: 'boolean', default: false },
 } });
+if (values.seeks && !values.project) throw new Error('--seeks requires a full-length --project');
 if (values.stress) values['verify-single-worker'] = true;
 if (values['verify-single-worker']) values.stages = true;
 const rounds = Number(values.rounds);
@@ -86,13 +88,22 @@ try {
   cdp = connection.cdp;
   const page = connection.page;
   await page.waitFor(shell.connected, 'Server connection', 120000);
+  await page.eval(`(() => {
+    window.__latencyEvents = [];
+    window.makoDesktopPreview.onPreviewState(event => {
+      if (event.type === 'drawn') {
+        window.__latencyEvents.push({ event, time: performance.now() });
+        if (window.__latencyEvents.length > 4096) window.__latencyEvents.shift();
+      }
+    });
+  })()`);
   if (projectCopy) {
     await page.waitFor('!!document.querySelector(".home")', 'Project home', 120000);
     await page.eval(`(() => { const input = document.createElement('input'); input.type = 'file'; input.id = '__latencyProject'; document.body.append(input); })()`);
     const { root: documentRoot } = await page.send('DOM.getDocument', { depth: -1 });
     const { nodeId } = await page.send('DOM.querySelector', { nodeId: documentRoot.nodeId, selector: '#__latencyProject' });
     await page.send('DOM.setFileInputFiles', { nodeId, files: [projectCopy] });
-    await page.eval(`(() => { const input = document.getElementById('__latencyProject'); const transfer = new DataTransfer(); transfer.items.add(input.files[0]); document.querySelector('.home').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer })); input.remove(); })()`);
+    await page.eval(`(() => { const input = document.getElementById('__latencyProject'); const transfer = new DataTransfer(); transfer.items.add(input.files[0]); window.__latencyOpen = performance.now(); document.querySelector('.home').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer })); input.remove(); })()`);
     await page.waitFor(shell.projectOpen, 'Open project copy', 180000);
     await shell.goto(page, 'orchestration');
     await ui.click(page, 'button', '（渲染设备）', { partial: true, scope: '.app-bar' });
@@ -103,16 +114,18 @@ try {
     await createProject(page, fixture);
   }
   await page.waitFor('!!window.makoGpuPreviewAcceptance?.current()', 'Initial preview', 180000);
-  await page.eval(`(() => {
-    window.__latencyEvents = [];
-    window.makoDesktopPreview.onPreviewState(event => {
-      if (event.type === 'drawn') {
-        window.__latencyEvents.push({ event, time: performance.now() });
-        if (window.__latencyEvents.length > 4096) window.__latencyEvents.shift();
-      }
-    });
-  })()`);
-  await page.waitFor('window.__latencyEvents.length > 0', 'Initial drawn frame', 180000);
+  // Subscribe before opening. A fast initial frame can arrive before audio initialization finishes.
+  await page.waitFor(`(() => {
+    const stream = window.makoGpuPreviewAcceptance.current();
+    if (!stream) return false;
+    const first = window.__latencyEvents.find(({event:e}) => e.streamId === stream.streamId &&
+      e.producerEpoch === stream.producerEpoch && e.inputGeneration === stream.inputGeneration);
+    if (!first) return false;
+    window.__latencyInitial = { frame: first.event, openToDrawnMs: window.__latencyOpen === undefined
+      ? null : first.time - window.__latencyOpen };
+    return true;
+  })()`, 'Initial drawn frame', 180000);
+  result.initial = await page.eval('window.__latencyInitial');
   if (playSeconds > 0) {
     await ui.click(page, 'button', '播放');
     await page.waitFor(`window.__latencyEvents.some(x => x.event.timeUs >= ${Math.round(playSeconds * 1_000_000)})`,
@@ -123,6 +136,41 @@ try {
   }
   result.playback = { requestedSeconds: playSeconds,
     lastDrawnTimeUs: await page.eval('window.__latencyEvents.at(-1)?.event.timeUs ?? null') };
+  if (values.seeks) {
+    result.seeks = [];
+    // Match both the production timeline's displayed millisecond and this stream generation.
+    // The timer is captured by the page itself. CDP scheduling and polling are outside the interval.
+    for (const fraction of [.24, .78, .32, .68, .43, .14, .59, .37]) {
+      const point = await page.eval(`(() => {
+        const timeline = document.querySelector('canvas[aria-label="时间轴"]');
+        const bounds = timeline.getBoundingClientRect();
+        const label = document.querySelector('.transport-time-cur');
+        window.__latencyEvents = [];
+        window.__latencyPrevious = label.textContent;
+        window.__latencyStart = undefined;
+        timeline.addEventListener('pointerdown', () => { window.__latencyStart = performance.now(); }, { capture:true, once:true });
+        return {x:bounds.x + bounds.width * ${fraction}, y:bounds.y + 8};
+      })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      }
+      await page.waitFor(`(() => {
+        const stream = window.makoGpuPreviewAcceptance.current();
+        const text = document.querySelector('.transport-time-cur')?.textContent;
+        if (!stream || !text || text === window.__latencyPrevious) return false;
+        const targetMs = Math.round(text.split(':').reduce((a, n) => a * 60 + Number(n), 0) * 1000);
+        const match = window.__latencyEvents.find(({event:e,time}) => time >= window.__latencyStart &&
+          e.streamId === stream.streamId && e.producerEpoch === stream.producerEpoch &&
+          e.inputGeneration === stream.inputGeneration && Math.round(e.timeUs / 1000) === targetMs);
+        if (!match) return false;
+        window.__latencyMatch = { targetMs, frame: match.event, latencyMs: match.time - window.__latencyStart };
+        return true;
+      })()`, 'Matching paused timeline frame', 15000);
+      const sample = await page.eval('window.__latencyMatch');
+      result.seeks.push(sample);
+      console.log(`seek ${sample.targetMs} ms in ${sample.latencyMs.toFixed(1)} ms`);
+    }
+  }
   const targets = values.stress ? ['edit'] : ['appearance', 'orchestration', 'edit'];
   for (let i = 0; i < rounds; i++) {
     for (const target of targets) {
@@ -187,8 +235,9 @@ try {
       await writeFile(join(out, 'result.json'), JSON.stringify(result, null, 2) + '\n');
     }
   }
-  result.summary = Object.fromEntries(targets.map(target => {
-    const times = result.samples.filter(sample => sample.target === target).map(sample => sample.latencyMs).sort((a, b) => a - b);
+  result.summary = Object.fromEntries([...targets, ...(values.seeks ? ['seek'] : [])].map(target => {
+    const samples = target === 'seek' ? result.seeks : result.samples.filter(sample => sample.target === target);
+    const times = samples.map(sample => sample.latencyMs).sort((a, b) => a - b);
     const middle = Math.floor(times.length / 2);
     const median = times.length % 2 ? times[middle] : (times[middle - 1] + times[middle]) / 2;
     return [target, { count: times.length, minMs: times[0], medianMs: median, maxMs: times.at(-1) }];

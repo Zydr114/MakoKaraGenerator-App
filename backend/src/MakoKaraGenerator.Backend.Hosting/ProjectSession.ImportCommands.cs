@@ -49,6 +49,12 @@ public sealed partial class ProjectSession
                     var branch = snapshot.Project.Lyrics.Branches.FirstOrDefault(value => value.Id == existing.BranchId);
                     if (branch is null) return (null, ImportFailure(new(LyricsImportEditErrorCode.TargetStale), "command.destination.branchId"));
                     baseline = new(Workspace, Workspace.Generation, branch.Id, branch); break;
+                case ConfiguredBranchLyricsDestinationDto configured when destination.Kind == "configuredBranch":
+                    var settings = BranchSettings(configured.Role, configured.TimingMode, configured.AnimationPolicy, configured.Language);
+                    if (settings is null) return (null, InvalidImport("command.destination"));
+                    name = configured.Name; role = settings.Role;
+                    baseline = new(Workspace, Workspace.Generation, null, ExpectedLyrics: snapshot.Project.Lyrics) { NewBranch = settings };
+                    break;
                 case NewBranchLyricsDestinationDto created when command is ImportAssetCommandDto && destination.Kind == "newBranch":
                     if (!Enum.IsDefined(created.Role) || created.Role == ProjectLyricBranchRole.Primary) return (null, InvalidImport("command.destination.role"));
                     name = created.Name; role = (LyricBranchRole)created.Role;

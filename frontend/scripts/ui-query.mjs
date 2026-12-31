@@ -238,6 +238,12 @@ export const shell = {
     await page.eval(`document.activeElement?.blur()`);
   },
 
+  /** 首次进入歌词页默认全文快编，切到打轴后再操作逐字画布。 */
+  async enterTiming(page) {
+    await ui.click(page, '[role=radio]', '打轴', { scope: '.lyrics-toolbar', timeout: 120_000 });
+    await page.waitFor(`!!document.querySelector('.lyrics-stage-shell.mode-timing')`, '显示打轴画布');
+  },
+
   /** 新建工程对话框右边文件检查里一项（audio、lyrics）的状态：none、loading、ok、warn、error。 */
   fileCheck: (id) => `document.querySelector('.file-check [data-check="${id}"]')?.dataset.state`,
 

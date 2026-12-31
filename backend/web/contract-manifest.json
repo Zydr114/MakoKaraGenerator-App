@@ -1,18 +1,18 @@
 {
-  "contractVersion": "1.86.0",
+  "contractVersion": "1.87.0",
   "httpProtocolVersion": "1",
   "productVersion": "0.127.0",
-  "sourceBaselineCommit": "2e5738c4dffac69ef6d504458609c33a59110d3d",
-  "frozenOn": "2026-12-30",
+  "sourceBaselineCommit": "7737b9725e9d5b647c6b54542a5e42da5ea0b276",
+  "frozenOn": "2026-12-31",
   "status": "frozen",
   "behaviorSource": "docs/architecture/backend-api.md",
-  "scope": "Implemented public HTTP API. Product 0.127.0 / Contract 1.86.0. Includes 108 project commands, atomic inline ruby text edits, schema v43 token font and size overrides, song fields, template-backed timed text blocks with sparse inline styles and stack groups, automatic paragraph settings, slot retention until replacement, smart alignment for KaraokeDouble, shutter settings and per-export overrides, performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, recent projects, and runtime-project-input-v1 media/package closures.",
+  "scope": "Implemented public HTTP API. Product 0.127.0 / Contract 1.87.0. Includes 109 project commands, atomic inline ruby text edits, schema v43 token font and size overrides, song fields, template-backed timed text blocks with sparse inline styles and stack groups, automatic paragraph settings, slot retention until replacement, smart alignment for KaraokeDouble, shutter settings and per-export overrides, performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, recent projects, and runtime-project-input-v1 media/package closures.",
   "artifacts": {
-    "web/api-contract.md": "38e0bbc236da9c9681b2561b888244effc051648b96f9da3906af4575d31d6d3",
-    "web/api-index.md": "61dd26399653efc4efa6e375ca28320400d4576389e89bb81b50af33a7fd2504",
-    "web/examples.json": "722e5d1b24ad9db9c22784698676f077430de228905efd36017e6ff24c87d39a",
-    "web/frontend-workflows.md": "0d37f31c1760b3f32a34113794c250a8d48085fc6d38866db5c17e3fc9572a23",
-    "web/openapi.json": "3df7bbc35c4af0c67e3c534d281543d8f6924c341662b4e9d4823f60567cdd19"
+    "web/api-contract.md": "c9a4931435820a1a8ede79dbf8e11e03bed0c8e0859d367cfa8026640efb2026",
+    "web/api-index.md": "d3373c19550e2b1bc1362bc14ea7983f03b60c1c1654b2516f1c7e2344cd9c28",
+    "web/examples.json": "ad6404c0a572e9652162bf52912c29bab428804ba353f74eecf163c876443836",
+    "web/frontend-workflows.md": "8f7bd9abcef0aca7f2e136504352a1e3325231b6725d5f53af3c04bc355746a5",
+    "web/openapi.json": "fc8d73d34ffd8eacb8de02da40be5f74d1233ed4731ce6370a124686ac6a2383"
   },
   "guards": "Freeze checks public HTTP route mappings against the operation inventory, checks orchestration and performer/expression capabilities, and generates OpenAPI from reflected CLR Contracts metadata. SHA-256 fingerprints cover only the five frozen contract artifacts under backend/web/. Backend implementation behavior is covered by its regression tests."
 }

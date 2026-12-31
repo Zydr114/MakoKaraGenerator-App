@@ -219,12 +219,12 @@ try {
   const archive = await page.eval(savePath);
   await shell.finishNewProject(page);
   check(statSync(archive).isFile() && statSync(archive).size > 0, '自动保存到单文件 .mkgproj');
-  await page.waitFor(`!!document.querySelector('.no-audio-bar') && !!document.querySelector('.lp-empty')`, '空工程进入歌词页', 60_000);
+  await page.waitFor(`!!document.querySelector('.no-audio-bar') && !!document.querySelector('.quick-edit .cm-content')`, '空工程进入全文快编', 60_000);
   check((await page.eval(revision)) === '0', '不选音频和歌词也能新建：歌词页显示导入入口，底部显示“还没有音频”');
   await snapshot(page, 'empty');
 
   // 2. 导入歌词、选择音频、改名
-  await ui.click(page, 'button', '导入歌词文件…', { scope: '.lp-empty' });
+  await ui.click(page, 'button', '导入歌词');
   await ui.waitDialog(page, '导入歌词文件');
   await ui.setFile(page, '选择歌词文件', lrcPath);
   await page.waitFor(`['ok', 'warn'].includes(document.querySelector('[role=dialog] .file-check [data-check="lyrics"]')?.dataset.state)`, '识别结果', 30_000);
@@ -233,6 +233,7 @@ try {
   await ui.waitDialog(page, '导入报告', { timeout: 30_000 });
   await ui.clickInDialog(page, '完成');
   await ui.waitDialogClosed(page, '导入报告');
+  await shell.enterTiming(page);
   await page.waitFor(`${lineCount} === 2`, '导入后 2 行');
   check(await page.eval(`[...document.querySelectorAll('.ll-time')].map(el => el.textContent).join('|') === '0:00.200|0:01.600'`), '从空态导入逐字歌词，保留两行起点');
 
@@ -311,6 +312,7 @@ try {
   check(await page.eval(`!!document.querySelector('.home') && ${lineCount} === 0`), '单击工程只选中并显示名称和位置');
   await snapshot(page, 'detail');
   await ui.click(page, 'button', '打开', { scope: '.home-detail' });
+  await shell.enterTiming(page);
   await page.waitFor(`${lineCount} === 2 && document.querySelector('.project-name')?.textContent === ${JSON.stringify(renamed)}`, '重开工程', 120_000);
   check(await page.eval(`[...document.querySelectorAll('.ll-text')].map(el => el.textContent).join('|') === '朝の光|你好'`), '改名后从原位置重开，名称与歌词一致');
 
@@ -405,6 +407,8 @@ try {
   await closeCurrentProject(page);
   await shell.selectRecent(page, renamed, archive);
   await ui.menu(page, `${renamed} 的更多操作`, '只读打开');
+  await page.waitFor(`document.querySelector('.quick-edit .cm-content')?.getAttribute('aria-readonly') === 'true'`, '只读工程的快编不可修改');
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelector('.project-state')?.textContent === '只读' && ${lineCount} === 2`, '只读打开', 120_000);
   check(await page.eval(`document.querySelector('.project-name')?.textContent === ${JSON.stringify(renamed)}`)
     && await ui.read(page, 'button', '保存工程', 'return __ui.disabled(el);', { scope: '.app-bar' }), '只读打开后名称和歌词与保存时一致，保存按钮停用');
@@ -412,11 +416,13 @@ try {
 
   // 8. 只有歌词、只有音频的新建
   await newProject(page, { lyrics: lrcPath, name: `${projectName} 只有歌词` });
+  await shell.enterTiming(page);
   await page.waitFor(`${lineCount} === 2 && !!document.querySelector('.no-audio-bar') && !document.querySelector('.timeline')`, '只有歌词的工程', 60_000);
   check(true, '只选歌词新建：2 行，没有时间轴，底部显示“还没有音频”');
   await closeCurrentProject(page);
 
   await newProject(page, { audio: wavPath, name: `${projectName} 只有音频` });
+  await shell.enterTiming(page);
   await page.waitFor(`!!document.querySelector('.lp-empty') && !!document.querySelector('.timeline') && !document.querySelector('.no-audio-bar')`, '只有音频的工程', 120_000);
   check(true, '只选音频新建：歌词页显示导入入口，有播放控制与时间轴');
 
@@ -461,7 +467,7 @@ try {
     await ui.click(page, 'row', recovered, { scope: '@dialog', partial: true });
     await page.waitFor(`document.querySelector('.recovery-item')?.getAttribute('aria-selected') === 'true'`, '选中最新的备份');
     await ui.clickInDialog(page, '恢复');
-    await page.waitFor(`document.querySelector('.project-name')?.textContent === ${JSON.stringify(recovered)} && (!!document.querySelector('.line-list') || !!document.querySelector('.lp-empty'))`, '恢复后进入歌词页', 180_000);
+    await page.waitFor(`document.querySelector('.project-name')?.textContent === ${JSON.stringify(recovered)} && !!document.querySelector('.quick-edit .cm-content')`, '恢复后进入全文快编', 180_000);
     check(true, `“从备份恢复…”列出 ${candidates} 份备份；恢复最新的一份（${recovered}）并进入歌词页`);
     await closeCurrentProject(page);
   } else {

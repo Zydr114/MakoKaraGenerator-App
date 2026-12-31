@@ -99,6 +99,7 @@ try {
   await page.send('DOM.enable');
   await page.waitFor(shell.connected, '连接 Server');
   await createWebProject(page, { audio, lyrics, name });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list [role=row]').length === 4`, '四行歌词', 120000);
   await shell.goto(page, 'library');
   await page.waitFor(`!!document.querySelector('.library-list [data-template-id="builtin:line-classic"]')`, '样式库');

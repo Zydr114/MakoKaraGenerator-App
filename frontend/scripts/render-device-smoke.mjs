@@ -168,6 +168,7 @@ const check$ = (id) => `document.querySelector('[data-check="${id}"]')?.dataset.
 
 async function createProject(page) {
   await createWebProject(page, { audio: wavPath, lyrics: lrcPath, name: projectName });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list [role=row]').length === 2`, '接入逐字歌词测试样本', 60_000);
   // 片头是纯黑帧，定位到首句中间才能判断字幕是否实际出图。
   await ui.click(page, 'button', '全曲');

@@ -35,6 +35,28 @@ public sealed class BranchCommandsTransportTests : PreviewTransportTestBase
     }
 
     [Theory]
+    [InlineData("""{"type":"lyrics.addBranch","name":"和声","role":"custom","timingMode":"independent","animationPolicy":"Karaoke","language":"ja"}""")]
+    [InlineData("""{"type":"lyrics.appendText","text":"空","destination":{"kind":"configuredBranch","name":"和声","role":"custom","timingMode":"independent","animationPolicy":"Karaoke","language":"ja"}}""")]
+    public async Task HTTP声部创建一次提交(string body)
+    {
+        await using Fixture f = await Fixture.Create();
+        using HttpResponseMessage response = await PostRawEditing(f, "0", body);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var added = (await response.Content.ReadFromJsonAsync<ProjectCommandResponse>(Json))!;
+        Assert.Equal("1", added.ProjectRevision);
+        var id = added.BranchResult?.SelectedBranchId ?? added.ImportResult!.SelectedBranchId;
+        var branches = await f.Http.GetFromJsonAsync<ProjectLyricBranchesResponse>(
+            $"/api/v1/project-sessions/{f.Project.ProjectSessionId}/lyrics/branches?expectedRevision=1", Json);
+        var branch = branches!.Branches.Single(b => b.Id == id);
+        Assert.Equal(ProjectLyricBranchRole.Custom, branch.Role);
+        Assert.Equal(ProjectLyricTimingMode.Independent, branch.TimingMode);
+        Assert.Equal("ja", branch.Language);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"lyrics.addBranch","name":"A","role":"custom","timingMode":"independent"}""")]
+    [InlineData("""{"type":"lyrics.addBranch","name":"A","role":"primary","timingMode":"independent","animationPolicy":"Karaoke"}""")]
+    [InlineData("""{"type":"lyrics.addBranch","name":"A","role":"custom","timingMode":"independent","animationPolicy":"1"}""")]
     [InlineData("""{"type":"lyrics.addTranslationBranch"}""")]
     [InlineData("""{"type":"lyrics.configureBranch","branchId":"primary","name":"主","role":"primary","timingMode":"independent"}""")]
     [InlineData("""{"type":"lyrics.configureBranch","branchId":"primary","name":"主","language":null,"role":0,"timingMode":"independent"}""")]

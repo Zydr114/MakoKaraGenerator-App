@@ -72,7 +72,7 @@ public sealed partial class ProjectSession
         SetMotionBlurCommandDto => command.Type == "composition.setMotionBlur",
         UseLyricsEndCommandDto => command.Type == "composition.useLyricsEnd",
         UseAudioDurationCommandDto => command.Type == "composition.useAudioDuration",
-        AddTranslationBranchCommandDto or ConfigureBranchCommandDto or RemoveBranchCommandDto or LinkPrimaryLineCommandDto => BranchCommandTypeMatches(command),
+        AddBranchCommandDto or AddTranslationBranchCommandDto or ConfigureBranchCommandDto or RemoveBranchCommandDto or LinkPrimaryLineCommandDto => BranchCommandTypeMatches(command),
         ApplyPresetApplicationCommandDto => command.Type == "presetApplications.apply",
         UpdatePresetApplicationCommandDto => command.Type == "presetApplications.update",
         SetPresetApplicationEnabledCommandDto => command.Type == "presetApplications.setEnabled",

@@ -116,6 +116,7 @@ try {
   await page.send('DOM.enable');
   await page.waitFor(shell.connected, '连接 Server');
   await createWebProject(page, { audio, lyrics, name });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list .ll-text').length === 2`, '导入两行歌词', 120_000);
   await page.waitFor(`[...document.querySelectorAll('.stage-line.is-selected .st-ruby')].some(r => r.textContent.includes('あさひかがやき'))`, '第一句含日文注音', 30_000);
   await screenshot(page, 'imported');

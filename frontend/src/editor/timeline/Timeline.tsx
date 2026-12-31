@@ -70,6 +70,8 @@ export const Timeline = memo(function Timeline(props: {
   orchestration: OrchestrationStore | null;
   selection?: Selection | undefined;
   selectionBranchId: string;
+  /** 离开收起时间轴的快编时，一次性替换之前记住的内容轨。 */
+  focusBranch?: string | undefined;
   selectedBands?: BandSelection | undefined;
   frameRate?: FrameRate | undefined;
   marked?: ReadonlySet<string> | undefined;
@@ -196,7 +198,7 @@ export const Timeline = memo(function Timeline(props: {
     current, active, view, byId, tracks, capacity, references, scrollRef, status,
     activate, pick, expand, setHidden, branchId,
   } = useTrackView(props.audio, props.session, props.orchestration, viewport.widthPx * viewport.usPerPx,
-    props.page, props.selection, props.selectedBands);
+    props.page, props.selection, props.selectedBands, props.focusBranch);
   const { lines, followSpans } = useMemo(() => stageLyrics(current), [current]);
   const { performers, branches, readOnly } = useObservableShallow(props.session.state$, state => ({
     performers: state.performers, branches: state.branches, readOnly: state.summary.isReadOnly,

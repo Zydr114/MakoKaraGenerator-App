@@ -1,6 +1,6 @@
 # 冻结 API 清单
 
-合同 **1.86.0** · HTTP **1** · 产品 **0.127.0** · 基线 `2e5738c4dffac69ef6d504458609c33a59110d3d` · 2026-12-30。
+合同 **1.87.0** · HTTP **1** · 产品 **0.127.0** · 基线 `7737b9725e9d5b647c6b54542a5e42da5ea0b276` · 2026-12-31。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
@@ -171,6 +171,7 @@
 | `project.applyEdits` | edits数组，顺序复用可接受的数据编辑；排除历史/资源导入/外部任务/嵌套批处理，一次提交历史 |
 | `composition.setOutputDuration` | 必填`durationUs`：null或正Int64微秒字符串 |
 | `composition.useLyricsEnd` / `composition.useAudioDuration` | 无 |
+| `lyrics.addBranch` | 必填`name/role/timingMode/animationPolicy`，可选`language`，一次创建分支及显示程序 |
 | `lyrics.addTranslationBranch` | 必填非null的`name`；`language`可省略/null |
 | `lyrics.configureBranch` | 必填`branchId/name/language/role/timingMode`；`language`可null |
 | `lyrics.removeBranch` | 必填非空白`branchId` |
@@ -179,8 +180,8 @@
 | `lyrics.reorderToken` | 元素`target`、整数`destinationIndex`、必填布尔`reassignTimeSlots` |
 | `lyrics.resplitLine` | 行`target`、必填字符串数组`segments`（最多20000）、必填布尔`estimateTimes` |
 | `lyrics.resplitBranch` | `branchId`、字符串枚举`rule`、必填布尔`estimateTimes` |
-| `lyrics.importAsset` | 授权`assetId`、严格`destination`（existing/newBranch）、可省略对象`options` |
-| `lyrics.appendText` | 必填非null的`text`、严格`destination`（existing/newTranslation） |
+| `lyrics.importAsset` | 授权`assetId`、严格`destination`（existing/configuredBranch/newBranch）、可省略对象`options` |
+| `lyrics.appendText` | 必填非null的`text`、严格`destination`（existing/configuredBranch/newTranslation） |
 | `presetApplications.apply` | `templateLibraryId/templateId/templateRevision`、1..1000个严格目标`targets`、可选`branchInputs` |
 | `presetApplications.update` | `applicationId`、`templateLibraryId/templateId/templateRevision`、可选`branchInputs` |
 | `presetApplications.setEnabled` | `applicationId`、布尔`enabled` |
@@ -229,7 +230,7 @@
 | `styles.patch` | 同种唯一`targets` 1..1000（project仅一个），非空54条属性/value的`changes`；value始终必填 |
 | `styles.restore` | 同种唯一project/branch/node/clip/line/token `targets`，非空闭合`properties`；54条路径，移除选中局部覆盖 |
 
-108种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications.apply/update 在 Writer 外固定库快照，配方覆写与复制直接使用工程快照；schema不证明目标存在或领域边界合法。
+109种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications.apply/update 在 Writer 外固定库快照，配方覆写与复制直接使用工程快照；schema不证明目标存在或领域边界合法。
 
 S1提供来源列表、完整歌词编辑窗口（原始时间状态、关联主行、注音）与标量设置读取；三者必须携带expectedRevision，分页窗口不得混合修订。分页默认offset=0、limit=100，limit范围1..100；nextOffset在终页省略。完整JSON最多1MiB、来源/行/元素/注音组/注音片段合计最多20000条，超限413 resourceTooLarge，不截断单行。S3a五种歌词操作可提供feedback与真实selection建议，六种设置命令省略feedback。S3b新增/删除来源真实变化时提供branchResult.selectedBranchId；配置/关联/失败/no-op省略。来源ID沿Core非空白原值，不新增128字符上限；language/primaryLineId的必填字段显式null与缺字段不同。元素结构五命令的输入ID为非空白且最多128字符；tokenResult提供真实changedLineCount、可选selection及共享切分计数，不提供巨型身份映射。来源重切累计改变行完整投影最多16MiB，单行仍受1MiB/20000条目限制，超限整批不变。再次导入/粘贴追加复用共享用例；文件报告完整保留27字段，offsetUs为有符号Int64字符串，Error诊断与合法行并存不等同失败。options省略取原默认，显式null拒绝；输入目的地严格区分两命令。完整最终新/替换行仍受1MiB/20000项及累计16MiB预算，准备工作逻辑64MiB，成功回执受实际配置64KiB限制。波形提供同次音频准备的元数据和有界min/max float32 little-endian窗口，最多8192桶；元数据不接受query，窗口四字段必须唯一提供且拒绝未知query。Range一律400，HEAD所有状态无body。整个Host已保留峰值payload预算64MiB，不含临时prepare/窗口/元数据；缓存不足不阻断create/open，不可用有明确reason。身份不绑定歌词修订，不保证与浏览器逐sample对齐。历史静态样式批次仅canonical静态继承读写；后续公共package与当前统一Runtime来源见对应章节。Application用例、内部Worker能力和未来草案不能当作HTTP实现；编排编辑及 Worker 同帧测量见执行合同；schema不证明真实Runtime像素或完整编排作者验收。
 
@@ -264,7 +265,7 @@ resolved-style按真实line推导clip/container及Core调度slot，nodePath包�
 | `lyrics.reorderRubySegments` | 四级`target`及完整`orderedSegmentIds` |
 | `lyrics.setRubySegmentTimes` | 1..1000条`changes[{target,startUs,endUs}]` |
 
-四级目标为branchId/lineId/tokenId/rubyId，五级再加segmentId。严格字段不可混用旧token目标或CLR别名。rubyResult提供真实数量/目标/建议选择/新身份；撤销重做保真实反馈。segments读模型保时间与状态，完整预算计入每个片段。多来源文档用 existing/newBranch 导入时须 options.sourceBranchId；allSources 一次追加全部分支且不能同时携带 sourceBranchId。全文档导出 scope=document 且只能 ttml.project，禁止 branchId 含 null。详细行为见§18。
+四级目标为branchId/lineId/tokenId/rubyId，五级再加segmentId。严格字段不可混用旧token目标或CLR别名。rubyResult提供真实数量/目标/建议选择/新身份；撤销重做保真实反馈。segments读模型保时间与状态，完整预算计入每个片段。多来源文档用 existing/configuredBranch/newBranch 导入时须 options.sourceBranchId；allSources 一次追加全部分支且不能同时携带 sourceBranchId。全文档导出 scope=document 且只能 ttml.project，禁止 branchId 含 null。详细行为见§18。
 
 ## 直接效果包项目预览（0.98 / 合同1.29）
 

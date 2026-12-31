@@ -18,6 +18,36 @@ public sealed partial class SkiaTextLayoutEngine
         => _customGlyphs?.TryGetValue(line, out var drawings) == true ? drawings : null;
 }
 
+// 同一管线的固定包图集按图片对象和裁片共用 shader。局部矩阵、着色、膨胀和阴影仍由每笔绘制设置。
+internal sealed class GlyphAtlasCropCache : IDisposable
+{
+    internal const int Capacity = 128;
+    private readonly Dictionary<(SkiaGraphSurface Image, Rect2 Source), SKShader> _shaders = [];
+    private readonly Queue<(SkiaGraphSurface Image, Rect2 Source)> _order = [];
+    private bool _disposed;
+
+    internal SKShader Borrow(SkiaGraphSurface image, Rect2 source)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var key = (image, source);
+        if (_shaders.TryGetValue(key, out var existing)) return existing;
+        if (_order.Count == Capacity && _shaders.Remove(_order.Dequeue(), out var oldest)) oldest.Dispose();
+        var shader = SceneSpriteProgram.CreateShader(image.Image, source, default);
+        _shaders.Add(key, shader);
+        _order.Enqueue(key);
+        return shader;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        foreach (var shader in _shaders.Values) shader.Dispose();
+        _shaders.Clear();
+        _order.Clear();
+    }
+}
+
 internal sealed class GlyphDrawing
 {
     private readonly GlyphFace _face;
@@ -26,12 +56,14 @@ internal sealed class GlyphDrawing
     private readonly ISkiaRenderDevice? _device;
     private readonly SweepSample _sweep;
     private readonly GlyphOutline? _outline;
+    private readonly GlyphAtlasCropCache? _atlas;
 
     internal GlyphDrawing(GlyphFace face, double centerX, double size, double baseline = 0,
-        SceneImageEffectResources? effects = null, ISkiaRenderDevice? device = null, SweepSample sweep = default)
+        SceneImageEffectResources? effects = null, ISkiaRenderDevice? device = null, SweepSample sweep = default,
+        GlyphAtlasCropCache? atlas = null)
     {
         _face = face; _centerX = centerX; _size = size; _baseline = baseline;
-        _effects = effects; _device = device; _sweep = sweep;
+        _effects = effects; _device = device; _sweep = sweep; _atlas = atlas;
         _outline = Outline(face.Body);
         Bounds = _outline?.Bounds ?? Box(face.Body);
         foreach (var layer in face.Layers)
@@ -116,8 +148,13 @@ internal sealed class GlyphDrawing
         var rect = new SKRect(x + (float)box.Left, y + (float)box.Top, x + (float)box.Right, y + (float)box.Bottom);
         var image = resource.ImageForDevice(_device!, out var raster);
         using var lease = raster;
-        using var crop = SceneSpriteProgram.CreateShader(image, shape.Source, default);
-        using var mask = crop.WithLocalMatrix(SKMatrix.CreateScaleTranslation(rect.Width, rect.Height, rect.Left, rect.Top));
+        // 跨设备临时回读和外部借用图片没有固定包图集的寿命，只在本次绘制中持有。
+        var cached = raster is null && _device is not null && ReferenceEquals(resource.Device, _device)
+            ? _atlas?.Borrow(resource, shape.Source) : null;
+        using var own = cached is null ? SceneSpriteProgram.CreateShader(image, shape.Source, default) : null;
+        var crop = cached ?? own!;
+        var mask = crop.WithLocalMatrix(SKMatrix.CreateScaleTranslation(rect.Width, rect.Height, rect.Left, rect.Top));
+        using var transformed = ReferenceEquals(crop, mask) ? null : mask;
         using var paint = source.Clone();
         var mode = source.Style != SKPaintStyle.Fill || source.BlendMode == SKBlendMode.DstOut
             ? GlyphColorMode.Mask : shape.ColorMode;

@@ -739,6 +739,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             ReleaseOutputSurface,
             () => _exportReadback?.Dispose(),
             _alphaReadback.Dispose,
+            _glyphAtlas.Dispose,
             _compositionProgram.Dispose,
             () => { if (_isolationResources.IsValueCreated) _isolationResources.Value.Dispose(); },
             () => { if (_glowPartitionProgram.IsValueCreated) _glowPartitionProgram.Value.Dispose(); },

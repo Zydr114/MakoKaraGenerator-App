@@ -48,7 +48,17 @@ public static class LyricsDocumentTokenSplitter
         bool estimateTimes,
         IReadOnlyCollection<int>? lineIndices,
         Func<string>? nextTokenId,
-        LyricsImportPreparationGuard? preparationGuard)
+        LyricsImportPreparationGuard? preparationGuard) =>
+        Apply(document, rule, estimateTimes, lineIndices, nextTokenId, preparationGuard, null);
+
+    internal static LyricsTokenSplitSummary Apply(
+        LyricsDocument document,
+        TokenSplitRule rule,
+        bool estimateTimes,
+        IReadOnlyCollection<int>? lineIndices,
+        Func<string>? nextTokenId,
+        LyricsImportPreparationGuard? preparationGuard,
+        Func<LyricLine, TokenSplitRule, Action?, ImmutableArray<string>>? splitLine)
     {
         ArgumentNullException.ThrowIfNull(document);
 
@@ -72,8 +82,10 @@ public static class LyricsDocumentTokenSplitter
             }
 
             preparationGuard?.Reserve(128L + 32L * lines[i].Tokens.Length + 2L * lines[i].Text.Length);
-            LyricTokenSplitResult result = LyricLineTokenSplitter.Apply(lines[i], rule, estimateTimes, factory,
-                preparationGuard is null ? null : () => preparationGuard.Reserve(1024));
+            Action? onSegment = preparationGuard is null ? null : () => preparationGuard.Reserve(1024);
+            LyricTokenSplitResult result = splitLine is null
+                ? LyricLineTokenSplitter.Apply(lines[i], rule, estimateTimes, factory, onSegment)
+                : LyricLineTokenSplitter.Apply(lines[i], splitLine(lines[i], rule, onSegment), estimateTimes, factory);
 
             if (ReferenceEquals(result.Line, lines[i]))
             {

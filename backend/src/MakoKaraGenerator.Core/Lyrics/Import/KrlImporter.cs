@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using MakoKaraGenerator.Core.Diagnostics;
+using MakoKaraGenerator.Core.Internal;
 using MakoKaraGenerator.Core.Text;
 using MakoKaraGenerator.Core.Time;
 
@@ -118,6 +119,27 @@ public sealed class KrlImporter : ParsedLyricsImporterBase
         if (ruby) discarded.Add("KRL 注音");
         if (pages) discarded.Add("KRL 分页布局");
         return new([.. lines], rows.Length, [.. discarded]);
+    }
+
+    // 用户主动按词重切时，仍不能跨演唱者或跨停顿合并，否则一枚词元无法表示两套标注。
+    internal static ImmutableArray<string> SplitLine(LyricLine line, TokenSplitRule rule, Action? onSegment)
+    {
+        var segments = ImmutableArray.CreateBuilder<string>();
+        int start = 0, offset = 0;
+        for (int i = 0; i < line.Tokens.Length; i++)
+        {
+            LyricToken token = line.Tokens[i];
+            offset += token.Text.Length;
+            if (i + 1 < line.Tokens.Length)
+            {
+                LyricToken next = line.Tokens[i + 1];
+                if (token.Time?.EndUs == next.Time?.StartUs
+                    && SequenceEquality.ContentEquals(token.PerformerIds, next.PerformerIds)) continue;
+            }
+            segments.AddRange(LyricTokenSplitter.Split(line.Text[start..offset], rule, onSegment));
+            start = offset;
+        }
+        return segments.DrainToImmutable();
     }
 
     // 只跳过工程头，不反序列化内嵌图片或样式。字符串中的引号转义和花括号不影响嵌套层级。

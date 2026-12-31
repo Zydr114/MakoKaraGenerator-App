@@ -14,6 +14,23 @@ public sealed class KrlImporterTests
     }
 
     [Fact]
+    public void 手动按词重切不会合并相邻歌手或填平停顿()
+    {
+        using var input = new MemoryStream("【@A】[0:01]ab【@B】cd[0:03][0:04]ef[0:05]"u8.ToArray());
+        var result = LyricsImporterRegistry.CreateDefault().Import(input, new()
+        {
+            FileName = "demo.krl", SplitRule = TokenSplitRule.Mixed, PreparationGuard = new(128 * 1024),
+        });
+        var tokens = Assert.Single(result.Document.Lines).Tokens;
+        Assert.Equal(["ab", "cd", "ef"], tokens.Select(t => t.Text));
+        Assert.Equal(["A", "B", "B"], tokens.Select(t => Assert.Single(t.PerformerIds!.Value)));
+        Assert.Equal(TimeRange.Create(1_000_000, 2_000_000), tokens[0].Time);
+        Assert.Equal(TimeRange.Create(2_000_000, 3_000_000), tokens[1].Time);
+        Assert.Equal(TimeRange.Create(4_000_000, 5_000_000), tokens[2].Time);
+        Assert.Equal(1, result.Report.SplitLineCount);
+    }
+
+    [Fact]
     public void 工程头和分页不进入正文_角色可独立成行并在句尾切换()
     {
         var result = Import("""

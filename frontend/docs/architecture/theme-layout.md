@@ -64,6 +64,8 @@ export const studioLayout = {
 
 ## 参数面板
 
+切换主题或参数组时，外观页可以卸载并重建字段。[StyleDrafts](../../src/editor/appearance/StyleDrafts.tsx) 在当前选区和工程修订内保留未提交的原文、校验提示和多选混合值草稿。新增字段时用[草稿作用域](../../src/editor/ui/commit-drafts.tsx)按样式属性和子字段区分输入，多层描边还要区分层序号。主题 ID、面板位置和分组名称都不参与草稿身份。切换编辑目标或工程修订后清空原草稿，防止写到其他选区。
+
 `inspector.groupStyle` 决定基础样式的布局。默认 `list` 为连续列表，`table` 将标签、数值、恢复按钮按列对齐，`cards` 使用带图标的独立折叠卡片。三种排法共享分组的展开状态、只看已覆写筛选和恢复继承操作。
 
 `inspector.numberControl` 默认 `field`。选择 `scrub` 后，未聚焦的 [InspectorNumberField](../../src/editor/ui/InspectorNumberField.tsx) 和支持的数值型效果包参数可横拖微调。每 4 px 改变一个步长，Shift 将距离放大到 16 px。单击后可正常选择文字和输入。输入草稿、无法无损转换的高精度数值保留原文编辑。步长和有效范围由字段定义。

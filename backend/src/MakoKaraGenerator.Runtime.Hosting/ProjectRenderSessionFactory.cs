@@ -132,22 +132,24 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         token.ThrowIfCancellationRequested();
         var backend = _renderBackendOptions ?? SkiaRenderBackendOptions.FromEnvironment();
         bool vulkan = backend.Backend == SkiaRenderBackend.Vulkan;
-        // Vulkan 预览固定单路；Vulkan 导出默认启用最多 4 路并行 VkDevice/GRContext，避免有字幕/特效时单核 Skia 命令录制饿死 GPU；
-        // CPU 导出放开核心上限至 16 路并发，充分吃满多核光栅化。
-        int vulkanExportMaxLanes = int.TryParse(Environment.GetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES"), out int envLanes)
-            ? Math.Clamp(envLanes, 1, 6)
-            : 4;
+        // 首个 Vulkan 设备据实际显存与分辨率决定通道数。保留手动覆盖，预览固定单路。
+        bool forceLanes = int.TryParse(Environment.GetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES"), out int envLanes);
+        int vulkanExportMaxLanes = forceLanes ? Math.Clamp(envLanes, 1, 6) : 6;
         int laneCount = enableGpuPreview
             ? 1
             : Math.Clamp(maxConcurrency, 1, vulkan ? vulkanExportMaxLanes : 16);
-        int prepareConcurrency = enableGpuPreview ? 1 : Math.Clamp(maxConcurrency, 1, vulkan ? Math.Max(laneCount, 8) : laneCount);
+        int prepareConcurrency = enableGpuPreview ? 1 : Math.Clamp(maxConcurrency, 1, vulkan ? 8 : laneCount);
         if (gpuPreparation is not null && (!enableGpuPreview || !vulkan))
             throw new InvalidOperationException("GPU 预热只能转移给显式 Vulkan shared preview 会话。");
         PreviewTransportKind? transport = enableGpuPreview
             ? PreviewTransportSelector.Resolve(vulkan ? PreviewWireConventions.ApiVulkan : PreviewWireConventions.ApiCpu, previewTransport)
             : null;
         if (enableGpuPreview) backend = backend with { EnableGpuPreview = true, PreviewTransport = transport, ConcurrentDeviceCount = 1 };
-        else if (vulkan) backend = backend with { ConcurrentDeviceCount = laneCount };
+        else if (vulkan) backend = backend with
+        {
+            ConcurrentDeviceCount = laneCount,
+            AutoExportPixels = forceLanes || laneCount == 1 ? 0 : (long)snapshot.Composition.CanvasWidth * snapshot.Composition.CanvasHeight,
+        };
 
         ReadOnlyMemory<byte>[] fonts = CollectFonts(snapshot, extraFonts);
         SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
@@ -162,6 +164,12 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         try
         {
             await CreateLaneAsync(0).ConfigureAwait(false);
+            if (laneCount > 1 && lanes[0].Device is VulkanSkiaRenderDevice gpu)
+            {
+                laneCount = gpu.ConcurrentDeviceCount;
+                Array.Resize(ref lanes, laneCount);
+                prepareConcurrency = Math.Min(maxConcurrency, Math.Max(8, laneCount * 2));
+            }
             if (laneCount > 1)
             {
                 // Device and native resource creation are synchronous within each lane.

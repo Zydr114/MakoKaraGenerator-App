@@ -92,3 +92,40 @@ foreach ($lanes in 2,4,6) {
 ```
 
 对照 `RenderDeviceName`、`ActualVideoEncoder`、`RenderLanes`、`steadyFps`、`totalFps`，另看任务管理器的 3D、Copy、Video Encode 引擎及 CPU 各核心。若 Vulkan 已选 RTX 且 Auto 已选 NVENC，按厂商选择不会改变结果。没有这台机器的驱动、功耗、传输及实测结果，不能认定编码器选择就是其反慢原因。
+
+## 按资源预算和实测吞吐调整导出
+
+原实现按逻辑处理器数量减二选上限，默认最多 4 个 Vulkan 设备，固定渲染窗口，FFmpeg 队列始终容纳 12 帧。不同画布、显存和编码器等待时间使用相同容量。4K BGRA 单帧在 `ArrayPool` 向上取整后占 32 MiB，仅 12 个排队帧便可能持有 384 MiB。
+
+新策略分三步运行。阈值是可回归测试的资源估算，尚未经每种硬件标定。
+
+1. 自动并行度首先取 CPU 可用逻辑核心、片长预算和主存预算的最小值，最多 16 路。估算每路固定 32 MiB 加每像素 24 字节，限制在 .NET 可用内存的四分之一以内，至少一条。Vulkan 首台设备再以每路 96 MiB 加每像素 32 字节、设备本地内存的五分之一估算容量。核显或显存未知时最多 4 路，至少 6 GiB 的独显最多 6 路。首次枚举结果同时决定各设备的 Ganesh 缓存预算。预览保持单设备。
+2. 编码帧队列按像素格式和数组池桶大小分配 48–96 MiB 的预算，最多 12 帧、至少一帧。以 96 MiB 为例，1080p 保持 12 帧，4K NV12 为 6 帧，4K BGRA 为 3 帧。这是队列持有量估计，进程还包含绘制中的表面和其他缓存。
+3. 自动模式最初使用全部可用窗口。首帧后按不少于 750 ms、12 帧且至少两倍当前窗口的样本观察有序输出。写队列阻塞超过 25% 时收缩待提交帧数，持续两期 CPU 或 GPU 达 95% 时也尝试减少竞争，后者最多回收一半。压力解除后逐步增大。试调后若吞吐下降超过 5%，回退并冷却五期。低占用下也每隔至少 30 秒试一次小窗口，实测提速至少 3% 才保留，以识别带宽争用等未反映在利用率上的瓶颈。显式 `MaxRenderParallelism` 和 `MAKO_EXPORT_VULKAN_LANES` 可固定并发策略。窗口收缩只暂停补入，先排空队列中的帧。已经建立的设备数仍由 `RenderLanes` 表示。
+
+利用率是整机采样，缺失时仍可依据 FFmpeg 写入阻塞调整。原生零拷贝没有 stdin，依靠设备采样和有序帧吞吐。此控制器调节待处理帧数，无法保证所有场景都能跑满某个设备；不会更改渲染质量、编码预设、帧率或验证模式。单测覆盖 1–24 核、低内存、显存未知、独显和核显、4K/8K 输出、无性能计数器、持续占用、编码背压、吞吐退化撤销和手动限制。
+
+## 跨进程导出的冷启动与收尾
+
+`WorkerExportBenchmarkTests` 在真实工程的开头缩短输出时长，测量独立进程完整启动、脚本准备、Worker 内的画面和编码、JPEG 预览、快速包数验证、宿主的独立媒体完整性复核及临时产物发布。每轮重新启动 Worker，复用同一宿主和临时脚本编译缓存。工程解包、部署能力探测、HTTP、任务排队、音轨与最后的测试文件清理不计入 `totalMs`，部署能力探测单列 `probeMs`。短片开头可能尚未出现字幕，本测试用于查找启动和收尾成本，重特效吞吐使用前面的绝对时间片段。
+
+须在同一提交下构建 Worker 与宿主测试，以便脚本 SDK 二进制身份一致。输出查找 `WORKER_EXPORT_BENCH`。阶段时间按宿主观察到的进度计，进度通道只保留最新消息，`firstObservedFrame` 标明实际收到的帧号，未收到的阶段可能为空。
+
+```bash
+cd backend
+dotnet build src/MakoKaraGenerator.Backend.Worker -c Release -p:MakoMediaPresentationEnabled=false
+dotnet build tests/MakoKaraGenerator.Backend.Hosting.Tests -c Release -p:MakoMediaPresentationEnabled=false
+MAKO_EXPORT_WORKER_BENCH=1 MAKO_REAL_PROJ_PATH="/path/to/example.mkgproj" \
+MAKO_EXPORT_FRAMES=60 MAKO_EXPORT_ROUNDS=2 \
+dotnet test tests/MakoKaraGenerator.Backend.Hosting.Tests -c Release --no-build --no-restore \
+  --filter 'FullyQualifiedName~WorkerExportBenchmarkTests' --logger 'console;verbosity=detailed'
+```
+
+在 `6483d693` 上，メイド开头 60 帧、880M、2 路、VAAPI，能力探测一次 993 ms。下表单位均为毫秒。两轮输出均为 478,483 字节，SHA-256 相同。
+
+| 轮次 | 固定输入 | 宿主前置验证 | 调用执行器至首个事件 | 从开始至第 1 帧 | 封装开始至 Worker 返回 | 宿主发布 | 全程 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 首轮，编译 2 个脚本 | 478 | 101 | 3727 | 6712 | 456 | 8 | 7486 |
+| 第二轮，编译缓存命中 | 105 | 141 | 2250 | 4852 | 437 | 1 | 5584 |
+
+启动占整段绝大部分。检查发现宿主对已捕获运行输入先 `ValidateInput` 再 `ExecuteAsync`，两个入口都执行完整封包。代理还会重新读取包授权、解码同一来源，再串行启动 Worker 检查能力。接下来应复用已经过独立固定验证的同一输入，并允许无依赖的初始化重叠。尾部仍需完整验证，不能通过省略检查改善数字。

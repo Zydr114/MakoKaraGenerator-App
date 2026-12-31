@@ -189,7 +189,7 @@
   .lseg, .ltools { padding: 6px 8px; }
 
   /* 画面页与全宽时间轴共用窗口高度。歌词行、展开柄和字按钮保留最小命中区。 */
-  .picture-browser > .seg { margin: 4px 6px; }
+  .picture-browser > .pane-head { height: 34px; padding-inline: 10px 6px; }
   .picture-browser .tsearch { padding: 0 6px 4px; }
   .atree { padding-inline: 0; }
   .at { height: var(--control); gap: 4px; padding-inline-end: 6px; }

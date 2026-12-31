@@ -129,17 +129,20 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
             };
         }
 
-        string fullOutput = Path.GetFullPath(request.OutputPath);
-        string muxTempPath = Path.Combine(
-            Path.GetDirectoryName(fullOutput)!,
-            "." + Path.GetFileNameWithoutExtension(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".encoding" + Path.GetExtension(fullOutput));
-        IReadOnlyList<string> args = FfmpegCommandLine.BuildAudioRemux(
-            request with { OutputPath = muxTempPath, Overwrite = false },
-            plan.VideoTemporaryPath);
-        List<string> log = [FfmpegCommandLine.Describe(_executablePath, args)];
-        StringBuilder stderr = new();
+        // Finish 已把纯视频临时文件交给这里。构造路径和封装参数失败时也必须清理它。
+        string? muxTempPath = null;
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            string fullOutput = Path.GetFullPath(request.OutputPath);
+            muxTempPath = Path.Combine(
+                Path.GetDirectoryName(fullOutput)!,
+                "." + Path.GetFileNameWithoutExtension(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".encoding" + Path.GetExtension(fullOutput));
+            IReadOnlyList<string> args = FfmpegCommandLine.BuildAudioRemux(
+                request with { OutputPath = muxTempPath, Overwrite = false },
+                plan.VideoTemporaryPath);
+            List<string> log = [FfmpegCommandLine.Describe(_executablePath, args)];
+            StringBuilder stderr = new();
             using var timeout = new CancellationTokenSource(request.Timeout ?? VideoExportOptions.DefaultTimeout);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             CommandResult result = await Cli.Wrap(_executablePath)
@@ -184,7 +187,7 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         }
         catch
         {
-            TryDeleteQuietly(muxTempPath);
+            if (muxTempPath is not null) TryDeleteQuietly(muxTempPath);
             throw;
         }
         finally

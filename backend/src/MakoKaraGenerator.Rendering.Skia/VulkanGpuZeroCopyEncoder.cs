@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 
@@ -332,24 +333,33 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
                     _cancelSession = IntPtr.Zero;
                 }
             }
-            // 先销毁原生会话并等待后台编码线程退出，再释放各路 Skia 包装表面。
-            if (_session != IntPtr.Zero)
-            {
-                GpuExportNative.Destroy(_session);
-                _session = IntPtr.Zero;
-            }
+            // 成功结束时编码线程已等过所有复制 fence。异常时 Skia 可能已提交绘制，
+            // 但原生复制在提交 fence 前就被取消。先排空每个绘制队列，再归还外部图像。
+            Exception? failure = null;
             for (int i = 0; i < _devices.Length; i++)
             {
-                lock (_devices[i].SynchronizationRoot)
+                var device = _devices[i];
+                lock (device.SynchronizationRoot)
                 {
-                    _packedNv12Surfaces[i]?.Dispose();
+                    var surface = _packedNv12Surfaces[i];
+                    var target = _backendTargets[i];
+                    failure = SkiaNativeResourceCleanup.Run(failure,
+                        () => { if (!_finishSucceeded && surface is not null) device.FlushAndSubmit(surface); },
+                        () => surface?.Dispose(),
+                        () => target?.Dispose());
                     _packedNv12Surfaces[i] = null;
-                    _backendTargets[i]?.Dispose();
                     _backendTargets[i] = null;
                 }
             }
+            // 原生会话拥有 staging_image，必须活到所有 Skia 包装表面释放以后。
+            if (_session != IntPtr.Zero)
+            {
+                failure = SkiaNativeResourceCleanup.Run(failure, () => GpuExportNative.Destroy(_session));
+                _session = IntPtr.Zero;
+            }
             if (!_finishSucceeded && _ownsOutputPath)
                 TryDeleteFileQuietly(_outputPath);
+            if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
         }
     }
 

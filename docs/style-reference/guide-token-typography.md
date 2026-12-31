@@ -12,7 +12,7 @@
 | 读取静态排版使用的字体和字号 | `typography.read` | 无需新增输出 |
 | 播放时在原字位换字体 | `cluster.font` | `StyleModulation` / `cluster`，输出的 `requires` 也写 `cluster.font` |
 
-三个权限分别授予。只需动态换字体时可以只声明 `cluster.font`，省去静态接口和查询。把它们写进 `optionalRequires` 会继续执行旧包的回退分支。
+三个权限分别授予。只需动态换字体时，除包级 API 修订标记外仅需声明 `cluster.font`，省去静态接口和查询。把它们写进 `optionalRequires` 会继续执行旧包的回退分支。
 
 ## 编写控制器
 
@@ -72,7 +72,7 @@ public sealed class Accent : IPureKaraokeEffect, ITokenTypographyEffect
       {"id": "face", "kind": "StyleModulation", "target": "cluster", "requires": ["cluster.font"], "dependsOn": []}
     ]
   }],
-  "requires": ["token.typography", "typography.read", "cluster.font"],
+  "requires": ["sdk.api.2.10.r1", "token.typography", "typography.read", "cluster.font"],
   "lineExit": {"durationUs": 0},
   "emitters": []
 }

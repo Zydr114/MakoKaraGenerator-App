@@ -21,7 +21,7 @@
 包级 `requires` 与控制器 `outputs` 分别使用下面的数组。
 
 ```json
-["cluster.glyph", "cluster.glyphLayers"]
+["sdk.api.2.10.r1", "cluster.glyph", "cluster.glyphLayers"]
 ```
 
 ```json

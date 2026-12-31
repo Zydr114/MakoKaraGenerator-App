@@ -137,7 +137,7 @@ public sealed class TeaType : IPureKaraokeEffect<Art>, ITokenTypographyEffect
       {"id":"face","kind":"StyleModulation","target":"cluster","requires":["cluster.font","cluster.glyph","cluster.glyphLayers"],"dependsOn":[]}
     ]
   }],
-  "requires": ["resources.fontHandle","resources.glyphSet","token.typography","cluster.font","cluster.glyph","cluster.glyphLayers"],
+  "requires": ["sdk.api.2.10.r1", "resources.fontHandle","resources.glyphSet","token.typography","cluster.font","cluster.glyph","cluster.glyphLayers"],
   "lineExit": {"durationUs": 0},
   "emitters": []
 }

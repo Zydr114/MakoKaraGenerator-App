@@ -29,3 +29,13 @@ python3 tools/generate-color-checkerboard.py
 - `kasuga-untimed-sample.txt`：未打轴纯注音春日向文本样本（`{汉字|假名}`），导入后保留注音并标记为未定时。
 - `japanese-karaoke-20s.n3.lrc`：与 `japanese-karaoke-20s.wav` 严格对齐的 NicoKaraMaker 3（`[mm:ss:cc]` + `@RubyX` 含字内相对时间）样本。
 - `nicokara3-advanced-sample.lrc`：N3 进阶语法样本（同词分时段不同读音 `時間`→`じかん`/`とき`、空读音取消规则 `@Ruby9=時間,,[00:15:00]`、英文片假名分段相对时间 `ignite`、标点包裹亲文字）。
+
+## Kirakara KRL 时间与演唱者
+
+在新建工程或导入歌词时选择 [krl-performers.krl](krl-performers.krl)，保持默认的「不拆分」。应读取 3 行、6 个已计时的字和 2 位演唱者，名册使用「甲」「乙」，忽略配置里的别名。
+
+- 第 1 行由甲唱「南」，从 2 秒持续到 3 秒。停顿半秒后，乙和甲合唱「北」，到 4 秒结束。
+- 第 2 行继承上行末尾的合唱名单，使用冒号分隔的百分秒时间。
+- 第 3 行采用单独一行的角色标签，由乙独唱。
+
+相邻时间标签之间有多个字时，导入器均分这一段时间并标为估算。末段没有结束标签时先按 0.5 秒计算。若下一行比这个终点晚不到 5 秒，最后一个字会延长到下一行开始。

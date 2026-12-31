@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-skin="md3">
+<html lang="zh-CN" data-skin="__MAKO_DEFAULT_SKIN__">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,13 +8,14 @@
     <script>
       // 首帧不闪（界面改版 §2.2）：React 启动前按上次的主题写上颜色变量。格式见 src/editor/theme/theme-store.ts。
       try {
-        var prefs = JSON.parse(localStorage.getItem('mako.theme') || '{}') || {};
-        var cache = JSON.parse(localStorage.getItem('mako.theme-cache') || 'null');
+        var theme = __MAKO_THEME_BOOTSTRAP__;
+        var prefs = JSON.parse(localStorage.getItem(theme.prefsKey) || '{}') || {};
+        var cache = JSON.parse(localStorage.getItem(theme.cacheKey) || 'null');
         var dark = prefs.mode === 'dark' || (prefs.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.mode = dark ? 'dark' : 'light';
-        var skin = ['md3', 'fluent', 'adobe', 'macos', 'synth', 'pop'].includes(prefs.skin) ? prefs.skin : 'md3';
+        var skin = theme.skins.includes(prefs.skin) ? prefs.skin : document.documentElement.dataset.skin;
         document.documentElement.dataset.skin = skin;
-        var prefix = 'v3:' + skin + ':';
+        var prefix = theme.version + ':' + skin + ':';
         if (cache && typeof cache.key === 'string' && cache.key.startsWith(prefix)) {
           document.documentElement.style.cssText = cache[dark ? 'dark' : 'light'] || '';
         }

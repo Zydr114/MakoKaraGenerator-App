@@ -14,6 +14,36 @@ namespace MakoKaraGenerator.Application.Tests;
 public sealed class LyricBranchEditUseCaseTests
 {
     [Fact]
+    public void 声部新增与粘贴都将独立时间和扫色作为一次历史()
+    {
+        var source = Sample();
+        var workspace = ProjectWorkspace.Adopt(source);
+        var settings = new NewLyricBranchSettings(LyricBranchRole.Custom, LyricBranchTimingMode.Independent,
+            LyricBranchAnimationPolicy.Karaoke, "ja");
+        foreach (bool paste in new[] { false, true })
+        {
+            if (paste)
+                Assert.True(LyricsImportEditUseCase.AppendText(workspace,
+                    new(workspace, workspace.Generation, null, ExpectedLyrics: source.Lyrics) { NewBranch = settings }, "空", " 和声 ").Accepted);
+            else
+                Assert.True(LyricBranchEditUseCase.CommitPrepared(workspace, LyricBranchEditUseCase.PrepareAdd(workspace,
+                    new(workspace, workspace.Generation, source.Lyrics, " 和声 "), settings)).Accepted);
+            var branch = workspace.Project.Lyrics.Branches[^1];
+            Assert.Equal("和声", branch.Name);
+            Assert.Equal("ja", branch.Language);
+            Assert.Equal(LyricBranchRole.Custom, branch.Role);
+            Assert.Equal(LyricBranchTimingMode.Independent, branch.TimingMode);
+            Assert.Equal(LyricBranchAnimationPolicy.Karaoke, workspace.Project.LyricPresentation.FindProgram(branch.Id)!.AnimationPolicy);
+            Assert.Equal(1, workspace.History.UndoCount);
+            Assert.Same(source, workspace.Undo());
+        }
+        var invalid = LyricBranchEditUseCase.PrepareAdd(workspace, new(workspace, workspace.Generation, source.Lyrics, "非法"),
+            settings with { Role = LyricBranchRole.Primary });
+        Assert.False(invalid.Result.Accepted);
+        Assert.Same(source, workspace.Project);
+    }
+
+    [Fact]
     public void 新增空翻译沿FollowPrimary且不写外观展示并一次撤销恢复()
     {
         Project source = Sample();

@@ -79,6 +79,16 @@ public sealed class LyricsImportEditUseCaseTests
     }
 
     [Fact]
+    public void Krl预检在展开重复的字词标注前拒绝超长角色名和过多角色()
+    {
+        string longName = new('人', PerformerEditUseCase.MaxNameLength + 1);
+        string many = string.Join("+", Enumerable.Range(1, PerformerEditUseCase.MaxPerformers + 1));
+        foreach (string group in new[] { longName, many })
+            Assert.Throws<ArgumentException>(() => LyricsImportEditUseCase.Prepare(
+                Source($"[0:1]甲【@{group}】乙丙[0:2]", "demo.krl"), new()));
+    }
+
+    [Fact]
     public void Krl名册超限完整拒绝且不留部分歌词或角色()
     {
         var original = Project.Create("已有名册") with

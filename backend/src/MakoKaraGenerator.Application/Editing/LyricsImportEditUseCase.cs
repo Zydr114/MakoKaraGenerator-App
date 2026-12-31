@@ -53,6 +53,7 @@ public static class LyricsImportEditUseCase
             SplitRule = options.SplitRule,
             EstimateSplitTimes = options.EstimateSplitTimes,
         }, selected);
+        ImportedPerformers.ValidateSource(prepared);
         // Core 文档使用 init 记录及 ImmutableArray；报告的只读接口也必须有不可变的实际底层集合。
         return new(prepared.Document, prepared.Report with
         {

@@ -8,6 +8,31 @@ namespace MakoKaraGenerator.Application.Editing;
 /// <summary>在目标工程快照上绑定来源演唱者，歌词和名册由调用方一次提交。</summary>
 public static class ImportedPerformers
 {
+    // 预检会把同一角色组投影到多行或多个字词上。先按编辑器的名册限制验证，避免放大超长标签。
+    internal static void ValidateSource(LyricsImportResult prepared)
+    {
+        if (prepared.Report.ImporterId != KrlImporter.IdValue) return;
+        HashSet<string> names = new(StringComparer.Ordinal);
+        ImmutableArray<string>? previous = null;
+        void Check(ImmutableArray<string>? group)
+        {
+            if (group is not { } roles || group == previous) return;
+            previous = roles;
+            foreach (string name in roles)
+            {
+                if (name.Length > PerformerEditUseCase.MaxNameLength)
+                    throw new ArgumentException($"KRL 角色名不能超过 {PerformerEditUseCase.MaxNameLength} 个字符。");
+                if (names.Add(name) && names.Count > PerformerEditUseCase.MaxPerformers)
+                    throw new ArgumentException($"KRL 演唱者不能超过 {PerformerEditUseCase.MaxPerformers} 位。");
+            }
+        }
+        foreach (var line in prepared.Document.Lines)
+        {
+            Check(line.PerformerIds);
+            foreach (var token in line.Tokens) Check(token.PerformerIds);
+        }
+    }
+
     /// <summary>KRL 按角色名匹配。其他格式（包括使用工程 ID 的 TTML）维持原有身份语义。</summary>
     public static (LyricsDocument Document, ImmutableArray<PerformerDefinition> Performers) Bind(
         Project target, LyricsImportResult prepared, LyricsImportPreparationGuard? guard = null)

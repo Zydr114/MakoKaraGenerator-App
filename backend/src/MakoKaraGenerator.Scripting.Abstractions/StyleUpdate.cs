@@ -110,7 +110,8 @@ public sealed record StyleUpdate
     {
         Unsung = unsung; Sung = sung; OpacityFactor = opacityFactor; Wipe = wipe; MaterialEdits = edits;
     }
-    internal static StyleUpdate Uniform(MaterialEdit.Uniform edit) => new(AppearanceUpdate.None, AppearanceUpdate.None, 1, null, [edit]);
+    internal StyleUpdate AppendUniforms(ImmutableArray<MaterialEdit.Uniform> uniforms)
+        => this with { MaterialEdits = MaterialEdits.AddRange(ImmutableArray<MaterialEdit>.CastUp(uniforms)) };
     /// <summary>写入里出现的全部材质（两态的填充与各层描边）。</summary>
     internal IEnumerable<MaterialValue> Materials() => Unsung.Materials().Concat(Sung.Materials());
     /// <summary>按原有外观和完整操作内容比较，重放不因数组引用不同变成不同帧。</summary>

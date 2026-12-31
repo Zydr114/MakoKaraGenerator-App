@@ -230,6 +230,38 @@ public sealed class MaterialUniformWriterTests
     }
 
     [Fact]
+    public async Task 同槽跨实例多项覆盖保留生效顺序与最后写入者()
+    {
+        var frame = await PrepareHostAsync("""
+            output.SetFill(target, TextState.Sung, pkg);
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "a", "amount", UniformValue.Float(.25));
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "b", "amount", UniformValue.Float(.5));
+            """, """
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "a", "amount", UniformValue.Float(.75));
+            """);
+        var update = Assert.Single(frame.TokenStyles).Update;
+        Assert.Equal(["b", "a"], update.MaterialEdits.OfType<MaterialEdit.Uniform>().Select(edit => edit.NodeId));
+        var binding = Assert.Single(frame.Materials);
+        Assert.Equal("second", Assert.IsType<PreparedMaterialOwner.Script>(binding.Owner).InstanceId.Value);
+        Assert.Equal(.75, Assert.Single(binding.Material.Uniforms.Values[("a", "amount")].Numbers));
+        Assert.Equal(.5, Assert.Single(binding.Material.Uniforms.Values[("b", "amount")].Numbers));
+        Assert.Equal(binding.Material, update.Apply(Basis).Sung.Fill);
+    }
+
+    [Fact]
+    public async Task 同槽早期错误仍归属实际写入者()
+    {
+        var error = await Assert.ThrowsAsync<EffectFailureException>(() => PrepareHostAsync("""
+            output.SetFill(target, TextState.Sung, pkg);
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "a", "amount", UniformValue.Int(2));
+            """, """
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "b", "amount", UniformValue.Float(.75));
+            """));
+        Assert.Equal("ShaderUniformValueMismatch", error.Code);
+        Assert.Equal("first", error.InstanceId.Value);
+    }
+
+    [Fact]
     public async Task 多层描边独立覆盖且缩短整表清除同态旧槽()
     {
         var frame = await PrepareHostAsync("""

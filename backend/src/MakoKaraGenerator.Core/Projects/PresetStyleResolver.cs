@@ -131,6 +131,9 @@ public sealed class PresetStyleResolver
     /// <summary>是否需要按装载上下文投影歌词样式。</summary>
     public bool RequiresProjection { get; }
 
+    /// <summary>复用解析器的歌词索引，字幕和临时布局试样不属于原工程歌词。</summary>
+    public LyricLine? FindSourceLine(string lineId) => _lines.TryGetValue(lineId, out var source) ? source.Line : null;
+
     /// <summary>解析源或实际场景中的歌词；节点顺序为根到直属父节点。</summary>
     public PresetStyleResolution ResolveLyrics(string lineId, string? tokenId = null,
         string? clipId = null, IReadOnlyList<string>? nodePath = null)

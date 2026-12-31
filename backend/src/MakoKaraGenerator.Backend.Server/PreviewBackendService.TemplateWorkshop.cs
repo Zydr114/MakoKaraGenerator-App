@@ -142,10 +142,11 @@ internal sealed partial class PreviewBackendService
         GpuPreviewTemplateSourceDto? templateSource,
         string renderBackend,
         bool transparentOutput,
-        BackendPreviewPinnedInput? previewBasis = null)
+        BackendPreviewPinnedInput? previewBasis = null,
+        PreviewScriptPreparation? scripts = null)
     {
         if (templateSource is null)
-            return await CaptureAsync(client, source, renderBackend, transparentOutput, previewBasis).ConfigureAwait(false);
+            return await CaptureAsync(client, source, renderBackend, transparentOutput, previewBasis, scripts).ConfigureAwait(false);
         if (_factory is null)
             return new(null, RuntimeInfo.DisabledReason ?? new(BackendErrorCode.PreviewUnavailable, "预览Worker未配置。"));
         if (templateSource.SampleId is not (TemplatePreviewLimits.SingleLineSampleId or TemplatePreviewLimits.MultiLineSampleId))

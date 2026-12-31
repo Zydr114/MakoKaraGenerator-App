@@ -104,6 +104,9 @@ public sealed class PreviewStreamBenchmarkTests(ITestOutputHelper output)
                 factory, null, true, previous, token);
             Assert.Null(captured.Error);
             using var lease = captured.RuntimeInput!;
+            await using var scripts = worker is null && Environment.GetEnvironmentVariable("MAKO_PREVIEW_BENCH_SERIAL_OPEN") != "1"
+                ? new PreviewScriptPreparation(compiler, token) : null;
+            scripts?.Start(captured.Input!.Snapshot);
             var result = await lease.PrepareAsync(token);
             Assert.True(result.Accepted, result.Error?.Message);
             BackendPreparedProjectRuntimeInput input = result.Response!;
@@ -114,7 +117,7 @@ public sealed class PreviewStreamBenchmarkTests(ITestOutputHelper output)
                 {
                     if (worker is null)
                         worker = await GpuStreamWorkerSession.OpenAsync(pool, input, _streamId, Host, Generation(),
-                            1920, 1080, false, Environment.ProcessId, PreviewTransportKind.Shm, backendApi: api, token: token);
+                            1920, 1080, false, Environment.ProcessId, PreviewTransportKind.Shm, backendApi: api, scripts: scripts, token: token);
                     else
                         await worker.ReplaceAsync(pool, input, Host, Generation(), 1920, 1080, false,
                             Environment.ProcessId, PreviewTransportKind.Shm, api, null, token);

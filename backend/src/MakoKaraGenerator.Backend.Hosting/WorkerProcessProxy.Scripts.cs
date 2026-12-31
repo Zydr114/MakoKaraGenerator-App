@@ -15,7 +15,8 @@ public sealed partial class WorkerProcessProxy
 {
     private async Task<StaticWorkerSessionHandle> OpenPreparedScriptSessionAsync(string kind, Guid id,
         ReadOnlyMemory<byte> source, TimeSpan timeout, PackageRenderWorkerCapabilities capabilities, CancellationToken token,
-        bool graphPixelChecks = false, ProjectSnapshot? pinnedSnapshot = null, PreviewStageTrace? trace = null)
+        bool graphPixelChecks = false, ProjectSnapshot? pinnedSnapshot = null, PreviewStageTrace? trace = null,
+        PreviewScriptPreparation? scripts = null)
     {
         if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(1)) throw new ArgumentOutOfRangeException(nameof(timeout));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -32,7 +33,7 @@ public sealed partial class WorkerProcessProxy
             {
                 WorkerPackageProfileAdmission.RequireInput(capabilities, profiles);
                 requiredProfiles = profiles;
-            }).ConfigureAwait(false);
+            }, scripts: scripts).ConfigureAwait(false);
         }
         catch (SnapshotContractException failure)
         {
@@ -140,7 +141,8 @@ public sealed partial class WorkerProcessProxy
     private readonly List<CancellationTokenSource> _scriptPreparations = [];
 
     private async Task<ScriptPreparedInputLease> PrepareScriptInputAsync(ReadOnlyMemory<byte> source,
-        CancellationToken token, ProjectSnapshot? fixedSnapshot = null, Action<EffectPackageProfile[]>? captureProfiles = null)
+        CancellationToken token, ProjectSnapshot? fixedSnapshot = null, Action<EffectPackageProfile[]>? captureProfiles = null,
+        PreviewScriptPreparation? scripts = null)
     {
         using var preparation = CancellationTokenSource.CreateLinkedTokenSource(token);
         lock (_stateGate)
@@ -148,12 +150,13 @@ public sealed partial class WorkerProcessProxy
             ObjectDisposedException.ThrowIf(_disposed, this);
             _scriptPreparations.Add(preparation);
         }
-        try { return await PrepareScriptInputCoreAsync(source, fixedSnapshot, captureProfiles, preparation.Token).ConfigureAwait(false); }
+        try { return await PrepareScriptInputCoreAsync(source, fixedSnapshot, captureProfiles, scripts, preparation.Token).ConfigureAwait(false); }
         finally { lock (_stateGate) _scriptPreparations.Remove(preparation); }
     }
 
     private async Task<ScriptPreparedInputLease> PrepareScriptInputCoreAsync(ReadOnlyMemory<byte> source,
-        ProjectSnapshot? fixedSnapshot, Action<EffectPackageProfile[]>? captureProfiles, CancellationToken token)
+        ProjectSnapshot? fixedSnapshot, Action<EffectPackageProfile[]>? captureProfiles, PreviewScriptPreparation? scripts,
+        CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         ProjectSnapshot snapshot;
@@ -176,6 +179,20 @@ public sealed partial class WorkerProcessProxy
         else snapshot = ProjectSnapshotSourceProfile.Decode(source);
         captureProfiles?.Invoke([.. snapshot.Effects.Packages.Select(package => package.Profile).Distinct()]);
 
+        var service = _options.ScriptCompilationService;
+        PreparedScriptCompilation compiled = scripts?.Match(snapshot, service) is { } pending
+            ? await pending.WaitAsync(token).ConfigureAwait(false)
+            : await CompileScriptClosureAsync(snapshot, service, token).ConfigureAwait(false);
+        if (service is not null && service.Identity != compiled.Identity)
+            throw new WorkerProtocolException("脚本编译器身份已改变。", "WorkerPackageUnavailable");
+        return ScriptPreparedInputCodec.Prepare(source, Path.Combine(Path.GetTempPath(), "makokara-host-script-inputs-" + Environment.ProcessId),
+            compiled.Identity, compiled.Compilations, token);
+    }
+
+    internal static async Task<PreparedScriptCompilation> CompileScriptClosureAsync(ProjectSnapshot snapshot,
+        IScriptCompilationService? service, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         var references = SourceMaterialCatalog.CollectForRuntime(snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
         List<EffectPackageDefinition> definitions = [];
         foreach (var key in snapshot.Effects.Instances.Where(instance => instance.Enabled).Select(instance => (instance.PackageId, instance.Revision))
@@ -190,8 +207,8 @@ public sealed partial class WorkerProcessProxy
             // Keep existing Worker resource/source-material failure attribution; the original source remains intact.
             catch (EffectPackageException) { }
         }
-        IScriptCompilationService? compiler = definitions.Count == 0 ? null : _options.ScriptCompilationService ?? FallbackScriptCompiler.Value;
-        ScriptCompilationIdentity identity = compiler?.Identity ?? _options.ScriptCompilationService?.Identity
+        IScriptCompilationService? compiler = definitions.Count == 0 ? null : service ?? FallbackScriptCompiler.Value;
+        ScriptCompilationIdentity identity = compiler?.Identity ?? service?.Identity
             ?? ScriptCompilationIdentity.ForDeployment(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
         List<(ScriptCompilationInput, ScriptCompilationResult)> compilations = [];
         foreach (var definition in definitions)
@@ -203,8 +220,7 @@ public sealed partial class WorkerProcessProxy
             var result = await compiler!.CompileAsync(input.Sources, input.EntryTypes, token).ConfigureAwait(false);
             compilations.Add((input, result));
         }
-        return ScriptPreparedInputCodec.Prepare(source, Path.Combine(Path.GetTempPath(), "makokara-host-script-inputs-" + Environment.ProcessId),
-            identity, compilations, token);
+        return new(identity, compilations);
     }
 
     private void RetainPreparedScriptInput(ScriptPreparedInputLease input)

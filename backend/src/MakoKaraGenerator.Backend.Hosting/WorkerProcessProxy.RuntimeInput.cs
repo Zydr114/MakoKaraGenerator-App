@@ -25,14 +25,14 @@ public sealed partial class WorkerProcessProxy
     }
 
     internal async Task<StaticWorkerSessionHandle> OpenPinnedPreviewSessionAsync(BackendPreparedProjectRuntimeInput input,
-        TimeSpan timeout, PreviewStageTrace? trace, CancellationToken token)
+        TimeSpan timeout, PreviewStageTrace? trace, PreviewScriptPreparation? scripts, CancellationToken token)
     {
         if (input.SourceBytes.Length is <= 0 or > StaticRenderWorkerContract.MaximumSnapshotBytes)
             throw new WorkerProtocolException("固定预览快照超过输入预算。", "WorkerSnapshotBudgetExceeded");
         var capabilities = await GetRuntimeInputCapabilitiesAsync(timeout, token).ConfigureAwait(false);
         trace?.Mark("capabilities", ProcessId);
         return await OpenPreparedScriptSessionAsync(ProjectRuntimeInputWorkerContract.OpenKind, Guid.NewGuid(),
-            input.SourceBytes, timeout, capabilities, token, input.GraphPixelChecks, input.Snapshot, trace).ConfigureAwait(false);
+            input.SourceBytes, timeout, capabilities, token, input.GraphPixelChecks, input.Snapshot, trace, input.GraphPixelChecks ? null : scripts).ConfigureAwait(false);
     }
 
     // 只在原 Worker 内复用完整相同的输入。增量变色后保留的是基础输入目录，

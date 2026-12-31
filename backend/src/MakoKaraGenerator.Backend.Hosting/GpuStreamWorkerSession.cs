@@ -116,7 +116,8 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         BackendPreparedProjectRuntimeInput input, string streamId, string hostInstanceId, string inputGeneration,
         int width, int height, bool transparent, int mainPid,
         PreviewTransportKind? transport, PreviewPixelFormat pixelFormat = PreviewPixelFormat.Bgra8888,
-        uint strideBytes = 0, string? backendApi = null, PreviewStageTrace? trace = null, CancellationToken token = default)
+        uint strideBytes = 0, string? backendApi = null, PreviewStageTrace? trace = null,
+        PreviewScriptPreparation? scripts = null, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentNullException.ThrowIfNull(input);
@@ -138,7 +139,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         {
             trace?.Mark("acquire", proxy.ProcessId, workerLease.Admission.Replace('-', '_'));
             CreatePrivateDirectory(directory);
-            var session = await proxy.OpenPinnedPreviewSessionAsync(input, TimeSpan.FromSeconds(45), trace, token).ConfigureAwait(false);
+            var session = await proxy.OpenPinnedPreviewSessionAsync(input, TimeSpan.FromSeconds(45), trace, scripts, token).ConfigureAwait(false);
             trace?.Mark("runtime");
             var request = new GpuStreamWorkerOpen(
                 streamId,
@@ -264,7 +265,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             else if (retained is not null)
                 _session = await _proxy.OpenPreparedSessionAsync(retained, timeout, token).ConfigureAwait(false);
             else
-                _session = await _proxy.OpenPinnedPreviewSessionAsync(input, timeout, trace, token).ConfigureAwait(false);
+                _session = await _proxy.OpenPinnedPreviewSessionAsync(input, timeout, trace, null, token).ConfigureAwait(false);
             if (!delta && previousSession.PreparedInput?.Input is { } oldLease
                 && !ReferenceEquals(oldLease, _session.PreparedInput?.Input))
             {

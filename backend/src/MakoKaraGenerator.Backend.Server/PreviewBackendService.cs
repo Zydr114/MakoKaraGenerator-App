@@ -315,7 +315,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
     }
 
     private async Task<BackendPreviewInputCaptureResult> CaptureAsync(string client, PreviewSourceDto? source, string renderBackend,
-        bool transparentOutput = false, BackendPreviewPinnedInput? previewBasis = null)
+        bool transparentOutput = false, BackendPreviewPinnedInput? previewBasis = null, PreviewScriptPreparation? scripts = null)
     {
         if (source is null || source.Kind is not ("project" or "authorDraft") || string.IsNullOrWhiteSpace(source.SourceId)
             || string.IsNullOrWhiteSpace(source.SourceRevision))
@@ -363,7 +363,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
                 previewBasis: previewBasis).ConfigureAwait(false);
             if (captured.Error is not null) return captured;
             IDisposable? ownedReservation = reservation; reservation = null;
-            return await CompleteCaptureAsync(captured, ownedReservation, transparentOutput).ConfigureAwait(false);
+            return await CompleteCaptureAsync(captured, ownedReservation, transparentOutput, scripts).ConfigureAwait(false);
         }
         catch (SnapshotContractException error)
         { return new(null, error.Code == "SnapshotSizeExceeded"
@@ -375,7 +375,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
     }
 
     private async Task<BackendPreviewInputCaptureResult> CompleteCaptureAsync(BackendPreviewInputCaptureResult captured,
-        IDisposable? reservation, bool transparentOutput = false)
+        IDisposable? reservation, bool transparentOutput = false, PreviewScriptPreparation? scripts = null)
     {
         BackendPreparedProjectRuntimeInput? prepared = null;
         using BackendProjectRuntimeInputLease? runtimeLease = captured.RuntimeInput;
@@ -390,6 +390,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
                     FailureCode: "PackageBackendUnsupported"));
             // 透明预览不读背景：媒体依赖固定为透明无媒体输入，与透明导出一致。
             runtimeLease.TransparentOutput = transparentOutput;
+            scripts?.Start(captured.Input.Snapshot);
             var result = await runtimeLease.PrepareAsync().ConfigureAwait(false);
             if (!result.Accepted) return new(null, result.Error);
             prepared = result.Response!;

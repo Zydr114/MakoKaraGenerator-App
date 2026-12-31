@@ -337,7 +337,7 @@ public sealed class TimelineProjection
         // 候选边界由源／片段／槽位／准备计划产生；可见变化只认共享采样器的真实左右状态。
         long? prevBoundary = null;
         Dictionary<BindingId, FrameLine>? prevAfterLines = null;
-        Dictionary<string, VisibleElement>? prevAfterElements = null;
+        Dictionary<ElementKey, VisibleElement>? prevAfterElements = null;
         foreach (long boundary in boundaries)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -347,7 +347,7 @@ public sealed class TimelineProjection
             foreach (var line in afterLinesList) nextLines[line.BindingId] = line;
             var nextElements = Elements(afterLinesList, scene, content, rubyNodes);
             Dictionary<BindingId, FrameLine> previousLines;
-            Dictionary<string, VisibleElement> previousElements;
+            Dictionary<ElementKey, VisibleElement> previousElements;
             if (boundary == 0)
             {
                 previousLines = [];
@@ -380,18 +380,19 @@ public sealed class TimelineProjection
         }
     }
     private static EventSourceOrder Order(ContentCatalog content, FrameLine line) => new(content.GetBranch(line.BranchId).SourceOrder, content.GetLine(line.LineId).SourceOrder);
+    private readonly record struct ElementKey(NodeId Node, BindingId? Binding);
     private sealed record VisibleElement(SceneElementIdentity Element, EventSourceOrder Order);
-    private static Dictionary<string, VisibleElement> Elements(ImmutableArray<FrameLine> lines, SceneCatalog scene, ContentCatalog content,
+    private static Dictionary<ElementKey, VisibleElement> Elements(ImmutableArray<FrameLine> lines, SceneCatalog scene, ContentCatalog content,
         Dictionary<RubyId, NodeId> rubyNodes)
     {
-        Dictionary<string, VisibleElement> elements = new(StringComparer.Ordinal);
+        Dictionary<ElementKey, VisibleElement> elements = [];
         void Add(SceneElementIdentity element, EventSourceOrder order)
         {
             // 共享父组只有一个可见身份；真实多个装载则有各自 binding key。
-            string owner = element switch
+            ElementKey owner = element switch
             {
-                SceneElementIdentity.Lyric lyric => StableIdentities.ElementOwner(lyric.NodeId, lyric.Binding.BindingId),
-                SceneElementIdentity.Group group => StableIdentities.ElementOwner(group.NodeId),
+                SceneElementIdentity.Lyric lyric => new(lyric.NodeId, lyric.Binding.BindingId),
+                SceneElementIdentity.Group group => new(group.NodeId, null),
                 _ => throw new InvalidOperationException("未知节点身份。"),
             };
             elements.TryAdd(owner, new(element, order));

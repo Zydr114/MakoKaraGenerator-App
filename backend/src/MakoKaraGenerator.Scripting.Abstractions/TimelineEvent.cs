@@ -126,8 +126,12 @@ public abstract record TimelineEvent
 public abstract record TokenPerformanceEvent : TimelineEvent
 {
     private protected TokenPerformanceEvent(TimelineEventKind kind, SourceToken token, EventSourceOrder order, ReplayReason reason, bool completed)
-        : base(kind, TokenBoundary(token, order, completed), order, TokenOwner(token), reason)
-    { Source = token; OccurrenceId = StableIdentities.Occurrence(token.BranchId, token.LineId, token.Id, token.TimeRange!.Value); }
+        : this(kind, token, order, reason, TokenBoundary(token, order, completed),
+            StableIdentities.Occurrence(token.BranchId, token.LineId, token.Id, token.TimeRange!.Value)) { }
+    private TokenPerformanceEvent(TimelineEventKind kind, SourceToken token, EventSourceOrder order, ReplayReason reason,
+        long timeUs, OccurrenceId occurrence)
+        : base(kind, timeUs, order, occurrence.Value, reason)
+    { Source = token; OccurrenceId = occurrence; }
     /// <summary>固定真实源元素；不是当前装载的伪元素。</summary>
     public SourceToken Source { get; }
     /// <summary>真实元素身份。</summary>
@@ -150,7 +154,6 @@ public abstract record TokenPerformanceEvent : TimelineEvent
             || order.Line < 0 || order.Token != token.SourceOrder) throw new ArgumentException("起唱事件需要真实有效的定时源元素。", nameof(token));
         return range;
     }
-    private static string TokenOwner(SourceToken token) => StableIdentities.Occurrence(token.BranchId, token.LineId, token.Id, token.TimeRange!.Value).Value;
 }
 
 /// <summary>源元素恰在 StartUs 起唱。</summary>

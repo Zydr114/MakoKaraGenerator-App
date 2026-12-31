@@ -12,9 +12,12 @@ public static class EffectPackageProfiles
     /// <summary>与 Worker 握手时声明的身份。</summary>
     public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2];
 
+    /// <summary>SDK 2.10 原始签名之后的第一批增量。仅用于包级最低 API 要求，不授予输出权限。</summary>
+    public const string Api210R1 = "sdk.api.2.10.r1";
+
     /// <summary>当前宿主已接通的能力全集。</summary>
     public static IReadOnlySet<string> SupportedV2Capabilities { get; } = ImmutableHashSet.Create(StringComparer.Ordinal,
-        "token.typography", "cluster.font", "typography.read", "resources.fontHandle", EffectGlyphSet.Capability, "cluster.style",
+        Api210R1, "token.typography", "cluster.font", "typography.read", "resources.fontHandle", EffectGlyphSet.Capability, "cluster.style",
         "token.affine", "line.affine", "group.affine", "mark.affine", "cluster.affine",
         "token.opacity", "group.opacity", "cluster.opacity", "line.opacity", "timeline.index", "timeline.events.v2", "line.exit",
         "style.fill", "style.stroke", "style.shadow", "style.glow", "style.wipe", "style.glow.transient", "style.shadow.transient",

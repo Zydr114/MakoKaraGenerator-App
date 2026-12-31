@@ -36,7 +36,7 @@ var bounds = new GlyphOutline(ink).Bounds;
 
 ## 在真实预读窗口内入场
 
-下面的控制器按行开唱时刻选取抬升高度。固定 128 BPM 只改变抬升幅度，重音来自歌词时轴。清单使用 `lines` 绑定，声明 `line.opacity`、`token.affine`、`line.exit`，设置 `lineExit.durationUs` 为 240000。两个输出分别为 `StyleModulation/line` 和 `VisualTransform/tokenFamily`。
+下面的控制器按行开唱时刻选取抬升高度。固定 128 BPM 只改变抬升幅度，重音来自歌词时轴。清单使用 `lines` 绑定，在清单顶层 `requires` 声明 `sdk.api.2.10.r1`、`line.opacity`、`token.affine`、`line.exit`，设置 `lineExit.durationUs` 为 240000。两个输出分别为 `StyleModulation/line` 和 `VisualTransform/tokenFamily`。
 
 ```csharp
 using System;

@@ -54,6 +54,8 @@ public sealed partial class EffectPackageDefinition
                 foreach (string capability in output.Requires)
                 {
                     if (kind == "controller" && contents.OptionalRequires.Any(item => item.Capability == capability)) continue;
+                    if (capability == EffectPackageProfiles.Api210R1)
+                        throw Error("PackageOutputTargetUnsupported", path + ".outputs." + output.Id + ".requires", "SDK API 修订只能在包顶层 requires 中声明。");
                     if (capability is "token.typography" or "cluster.font" or "cluster.glyph" or "cluster.glyphLayers" or "cluster.style" &&
                         (kind != "controller" || output.Kind != "StyleModulation" ||
                          output.Target != (capability == "token.typography" ? "baseToken" : "cluster")))

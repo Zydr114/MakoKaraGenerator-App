@@ -4,6 +4,12 @@
 
 判断一项能力是否可用，需要沿着清单读取、编译、Worker 准入、脚本写入、帧合成、后端执行和像素测试逐层确认。例如图文件允许表达多种坐标空间，当前执行器只接受画布空间。
 
+### 同一次版本内如何声明最低 API
+
+包格式 3 继续接受 SDK 2.10.x 的各补丁。依赖首批[公开增量](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.additions.txt)的源码在清单顶层 `requires` 加入 `sdk.api.2.10.r1`。例如 `BeatClock` 和 `SectionMap<T>` 本身无需绘图权限，但会依赖新版引用程序集。原版包保留旧清单、修订与回退分支。宿主不追溯拒绝已经发布且缺少此标记的 2.10 包。
+
+API 修订只约束包准入，不能放入输出的 `requires` 或借助 `optionalRequires` 获得权限。实际写入仍需原有的能力和输出声明。市场透传顶层要求，App 预检后仍以归档内容为准。旧宿主会在读包时拒绝未知必需项，Worker 握手也会核对完整能力集合。后续新增修订时保留旧标记，更新 DevKit 检查与市场说明，分别验证旧包、新包和未知修订。
+
 ## 1. 从安装包到输出帧
 
 ```text

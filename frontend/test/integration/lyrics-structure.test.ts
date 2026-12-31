@@ -275,6 +275,27 @@ describe('S3b 来源与翻译关联（真实 Server）', () => {
     expect(session.state.selection?.lineId).toBe(lineAt(0, translation).id);
   });
 
+  it('分支管理将角色、时间和扫色一起写入，一次撤销恢复旧分支的隐式显示策略', async () => {
+    const readPolicy = async () => (await client.projects.orchestration(session.projectSessionId, session.state.summary.projectRevision))
+      .programs.find(p => p.branchId === translation)?.animationPolicy;
+    const before = session.state.branches;
+    const lines = session.linesOf(translation);
+    const policy = await readPolicy();
+    await run({ type: 'project.applyEdits', edits: [
+      { type: 'lyrics.configureBranch', branchId: translation, role: 'custom', name: '低声部', language: 'en', timingMode: 'independent' },
+      { type: 'orchestration.setProgramAnimationPolicy', branchId: translation, animationPolicy: 'Karaoke' },
+    ] });
+    expect(session.state.branches?.find(b => b.id === translation)).toMatchObject({
+      name: '低声部', role: 'custom', timingMode: 'independent',
+    });
+    expect(await readPolicy()).toBe('Karaoke');
+    expect(session.linesOf(translation)).toEqual(lines);
+    await undo();
+    expect(session.state.branches).toEqual(before);
+    expect(await readPolicy()).toBe(policy);
+    expect(session.linesOf(translation)).toEqual(lines);
+  });
+
   it('关联主歌词：翻译行带 primaryLineId；改名、改时间策略；解除关联', async () => {
     await run({ type: 'lyrics.linkPrimaryLine', branchId: translation, lineId: lineAt(0, translation).id, primaryLineId: lineAt(0).id });
     await run({ type: 'lyrics.linkPrimaryLine', branchId: translation, lineId: lineAt(1, translation).id, primaryLineId: lineAt(1).id });

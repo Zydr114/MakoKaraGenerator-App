@@ -1425,7 +1425,7 @@ export function Workspace(props: {
           {dialogs}
         </>
       }
-      timeline={!!audio && !compact}
+      timeline={!!audio && !compact && (mode === 'quickEdit' ? 'quickEdit' : true)}
       dock={
         <>
           <NoAudioBar session={session} />

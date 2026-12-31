@@ -53,7 +53,8 @@ export function useSplitSize(body: RefObject<HTMLDivElement | null>, memory: Edi
     observer.observe(el);
     return () => observer.disconnect();
   }, [body]);
-  const stacked = size.width > 0 && size.width < 850;
+  // 短窗无法容纳两个 150px 高的面板时，只要两栏各有 360px 就优先并排。
+  const stacked = size.width > 0 && size.width < 850 && (size.height >= 2 * 150 + 8 || size.width < 2 * 360 + 8);
   const extent = Math.max(1, (stacked ? size.height : size.width) - 8);
   const min = Math.min(Math.floor(extent / 2), stacked ? 150 : 360);
   const max = extent - min;

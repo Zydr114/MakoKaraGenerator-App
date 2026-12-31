@@ -39,6 +39,7 @@ internal sealed partial class FrameEffectHost : IDisposable
     private readonly ImmutableDictionary<NodeId, Core.Projects.LyricStyle> _sourceMarkStyles;
     private readonly bool _canReuseSessionTokenStyles;
     private readonly BaselineStyles _baseline;
+    private readonly LoadedFrameStyles _frameStyles;
     private readonly PreparedSourceMaterials? _sourceMaterials;
     private readonly TimelineProjection? _timeline;
     private readonly VisualOutputBudget _visualBudget;
@@ -73,6 +74,7 @@ internal sealed partial class FrameEffectHost : IDisposable
             && snapshot.LyricPresentation.Programs.All(static program => program.Clips.All(static clip => clip.StyleOverride is null));
         _sourceMaterials = sourceMaterials;
         _baseline = styles.Baseline;
+        _frameStyles = new(styles);
         InitializeExitReplicas(timeline, cancellationToken);
     }
     internal void ValidateMediaOutput(OutputMode outputMode) => ProjectMediaFeatureAdmission.ValidateOutput(_mediaBinding, outputMode);
@@ -132,11 +134,10 @@ internal sealed partial class FrameEffectHost : IDisposable
         FrameBindingScope scope = new(scene);
         bool sessionStyles = _snapshot.TokenTypography is null && !PresetSceneStyleProjection.Resolver(_snapshot).RequiresProjection && !scene.Lines.Any(static line =>
             line.ExitReplica is not null || line.LeadIn is { Style.Effects.ParticipateInTextEffects: true });
-        var loadedStyles = sessionStyles ? null : StaticStyleProjection.LoadedSourceStyles(_snapshot, scene);
         var sourceMarkStyles = _snapshot.PresetApplications.Items.IsEmpty ? _sourceMarkStyles : StaticStyleProjection.MarkStyles(_snapshot, scene);
-        // 本帧基线由会话基线派生：不在场行与场景无关、原样共享，只重算在场行与标记，并复用上面已解析的标记与装载外观。
-        var baseline = sessionStyles ? _baseline : StaticStyleProjection.CreateFrameBaseline(_baseline, _snapshot, _sourceMaterials, scene,
-            _snapshot.PresetApplications.Items.IsEmpty ? null : sourceMarkStyles, loadedStyles);
+        var baseline = _baseline;
+        ImmutableDictionary<TokenFamilyTarget, Core.Projects.LyricStyle>? loadedStyles = null;
+        if (!sessionStyles) (loadedStyles, baseline) = _frameStyles.Resolve(scene, sourceMarkStyles);
         var sourceGroupIds = scene.Elements.Where(static node => node.SourceNodeId is null).Select(static node => node.Id).ToHashSet(StringComparer.Ordinal);
         var sourceGroups = scene.GroupGeometries.Where(group => sourceGroupIds.Contains(group.Target.NodeId.Value)).ToImmutableArray();
         var allTokens = FrameProjection.Tokens(scene);

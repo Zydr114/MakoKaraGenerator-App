@@ -75,27 +75,39 @@ public sealed record TimelineSelector
 /// <remarks>每个有限键的 Last／Next／Count 为 O(log n)，Nth／ordinal 为 O(1)，范围枚举为 O(log n+k)。</remarks>
 public sealed class TimelineIndex
 {
+    // 所有字典仅在构造期间写入且不向外公开。逐字／演唱身份桶大多只有一项，直接比较即可。
     private sealed class Bucket
     {
+        private readonly Dictionary<EventId, int>? _eventOrdinals;
+        private readonly Dictionary<OccurrenceId, int>? _occurrenceOrdinals;
+
         internal Bucket(ImmutableArray<TimelineEvent> events, CancellationToken token)
         {
             Events = events;
-            var eventOrdinals = ImmutableDictionary.CreateBuilder<EventId, int>();
-            var occurrenceOrdinals = ImmutableDictionary.CreateBuilder<OccurrenceId, int>();
+            if (events.Length == 1) return;
+            _eventOrdinals = new(events.Length);
             for (int index = 0; index < events.Length; index++)
             {
                 token.ThrowIfCancellationRequested();
-                eventOrdinals.Add(events[index].EventId, index + 1);
-                if (events[index] is TokenPerformanceEvent performance) occurrenceOrdinals.Add(performance.OccurrenceId, index + 1);
+                _eventOrdinals.Add(events[index].EventId, index + 1);
+                if (events[index] is TokenPerformanceEvent performance)
+                    (_occurrenceOrdinals ??= new(events.Length)).Add(performance.OccurrenceId, index + 1);
             }
-            EventOrdinals = eventOrdinals.ToImmutable(); OccurrenceOrdinals = occurrenceOrdinals.ToImmutable();
         }
         internal ImmutableArray<TimelineEvent> Events { get; }
-        internal ImmutableDictionary<EventId, int> EventOrdinals { get; }
-        internal ImmutableDictionary<OccurrenceId, int> OccurrenceOrdinals { get; }
+        internal int? Ordinal(EventId id)
+        {
+            if (Events.Length == 1) return Events[0].EventId == id ? 1 : null;
+            return _eventOrdinals!.TryGetValue(id, out int ordinal) ? ordinal : null;
+        }
+        internal int? Ordinal(OccurrenceId id)
+        {
+            if (Events.Length == 1) return Events[0] is TokenPerformanceEvent performance && performance.OccurrenceId == id ? 1 : null;
+            return _occurrenceOrdinals is not null && _occurrenceOrdinals.TryGetValue(id, out int ordinal) ? ordinal : null;
+        }
     }
 
-    private readonly ImmutableDictionary<TimelineSelector, Bucket> _buckets;
+    private readonly Dictionary<TimelineSelector, Bucket> _buckets;
 
     /// <summary>从宿主已有真实事件表建立索引；重复装载的同一源事件只保留一次，冲突身份拒绝。</summary>
     public TimelineIndex(IEnumerable<TimelineEvent> events, TimelineIndexBudget? budget = null, CancellationToken cancellationToken = default)
@@ -110,9 +122,8 @@ public sealed class TimelineIndex
             if (++inputCount > budget.MaximumEvents) throw Budget();
             ArgumentNullException.ThrowIfNull(item);
             var normalized = item.WithReplayReason(ReplayReason.Initial);
-            if (unique.TryGetValue(item.EventId, out var previous) && previous != normalized)
+            if (!unique.TryAdd(item.EventId, normalized) && unique[item.EventId] != normalized)
                 throw new ArgumentException("相同事件身份不能具有不同源语义。", nameof(events));
-            unique.TryAdd(item.EventId, normalized);
         }
         Events = [.. unique.Values.Order(TimelineEvent.Comparer)];
         cancellationToken.ThrowIfCancellationRequested();
@@ -121,19 +132,19 @@ public sealed class TimelineIndex
         {
             cancellationToken.ThrowIfCancellationRequested();
             string? text = item switch { TokenPerformanceEvent token => token.Source.Text, LinePerformanceEvent line => line.Source.Text, _ => null };
-            foreach (var scope in Scopes(item).Distinct())
+            // Scopes 对每种封闭作用域至多生成一项。
+            foreach (var scope in Scopes(item))
             {
                 Add(new(item.Kind, scope), item);
                 if (text is not null) Add(new(item.Kind, scope, text), item);
             }
         }
-        var indexed = ImmutableDictionary.CreateBuilder<TimelineSelector, Bucket>();
+        _buckets = new(buckets.Count);
         foreach (var item in buckets)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            indexed.Add(item.Key, new Bucket([.. item.Value], cancellationToken));
+            _buckets.Add(item.Key, new Bucket([.. item.Value], cancellationToken));
         }
-        _buckets = indexed.ToImmutable();
 
         void Add(TimelineSelector selector, TimelineEvent item)
         {
@@ -187,14 +198,14 @@ public sealed class TimelineIndex
     {
         ArgumentNullException.ThrowIfNull(selector);
         if (!eventId.IsValid) throw new ArgumentException("事件身份无效。", nameof(eventId));
-        return _buckets.TryGetValue(selector, out var bucket) && bucket.EventOrdinals.TryGetValue(eventId, out int ordinal) ? ordinal : null;
+        return _buckets.TryGetValue(selector, out var bucket) ? bucket.Ordinal(eventId) : null;
     }
     /// <summary>真实元素演唱 occurrence 在该事件种类与来源范围内从 1 开始的 ordinal；展示次数不参与。</summary>
     public int? Ordinal(TimelineSelector selector, OccurrenceId occurrenceId)
     {
         ArgumentNullException.ThrowIfNull(selector);
         if (!occurrenceId.IsValid) throw new ArgumentException("演唱身份无效。", nameof(occurrenceId));
-        return _buckets.TryGetValue(selector, out var bucket) && bucket.OccurrenceOrdinals.TryGetValue(occurrenceId, out int ordinal) ? ordinal : null;
+        return _buckets.TryGetValue(selector, out var bucket) ? bucket.Ordinal(occurrenceId) : null;
     }
     /// <summary>半开范围内的稳定有序事件；只枚举所请求结果，不扫描其他键或重放作者代码。</summary>
     public ImmutableArray<TimelineEvent> GetRange(TimelineSelector selector, TimeRange range)

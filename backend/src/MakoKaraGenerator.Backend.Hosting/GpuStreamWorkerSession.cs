@@ -112,12 +112,20 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             transport: null, pixelFormat: PreviewPixelFormat.Bgra8888, strideBytes: 0, backendApi: null, token: token);
 
     /// <summary>按显式传输与像素格式创建独立连续预览流 Worker。</summary>
-    public static async Task<GpuStreamWorkerSession> OpenAsync(GpuWorkerPool pool,
+    public static Task<GpuStreamWorkerSession> OpenAsync(GpuWorkerPool pool,
         BackendPreparedProjectRuntimeInput input, string streamId, string hostInstanceId, string inputGeneration,
         int width, int height, bool transparent, int mainPid,
         PreviewTransportKind? transport, PreviewPixelFormat pixelFormat = PreviewPixelFormat.Bgra8888,
-        uint strideBytes = 0, string? backendApi = null, PreviewStageTrace? trace = null,
-        PreviewScriptPreparation? scripts = null, CancellationToken token = default)
+        uint strideBytes = 0, string? backendApi = null, PreviewStageTrace? trace = null, CancellationToken token = default)
+        => OpenAsync(pool, input, streamId, hostInstanceId, inputGeneration, width, height, transparent, mainPid,
+            transport, null, pixelFormat, strideBytes, backendApi, trace, token);
+
+    /// <summary>以当前捕获期间启动的编译任务创建新流。未匹配时按标准路径独立准备脚本。</summary>
+    public static async Task<GpuStreamWorkerSession> OpenAsync(GpuWorkerPool pool,
+        BackendPreparedProjectRuntimeInput input, string streamId, string hostInstanceId, string inputGeneration,
+        int width, int height, bool transparent, int mainPid,
+        PreviewTransportKind? transport, PreviewScriptPreparation? scripts, PreviewPixelFormat pixelFormat = PreviewPixelFormat.Bgra8888,
+        uint strideBytes = 0, string? backendApi = null, PreviewStageTrace? trace = null, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentNullException.ThrowIfNull(input);
@@ -271,7 +279,8 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             {
                 _proxy.RetirePreparedScriptInput(oldLease);
             }
-            trace?.Mark(delta ? "deltaRuntime" : retained is not null ? "retainedRuntime" : "runtime", _proxy.ProcessId);
+            trace?.Mark(delta ? "deltaRuntime" : retained is not null ? "retainedRuntime" : "runtime", _proxy.ProcessId,
+                reopenOutput ? "retained_renderer" : null);
             var request = new GpuStreamWorkerOpen(Opened.StreamId, hostInstanceId, generation, width, height,
                 transparent, 64UL * 1024 * 1024, mainPid, BrokerPath, Handshake, Transport: transport.ToWireName(),
                 BackendApi: api, PixelFormat: PreviewPixelFormat.Bgra8888.ToWireName(), ShmToken: _shmToken);

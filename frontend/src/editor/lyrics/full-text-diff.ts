@@ -53,7 +53,7 @@ export function serializeBranchText(lines: readonly EditorLine[], inlineRuby: bo
 }
 
 /** 内联模式中的字面花括号、竖线和反斜线需要转义，避免已有歌词被当成标记。 */
-function escapeInline(text: string): string {
+export function escapeInline(text: string): string {
   return text.replace(/[\\{}|]/gu, '\\$&');
 }
 
@@ -71,36 +71,100 @@ export function serializeLineWithInlineRuby(line: EditorLine): string {
   }).join('');
 }
 
+/** UTF-16 原文范围。from 指向左花括号，separator 指向竖线，to 在右花括号之后。 */
+export interface InlineRubyBlock {
+  from: number;
+  separator: number;
+  to: number;
+  span: InlineRubySpan;
+}
+
+export interface InlineRubyError {
+  from: number;
+  to: number;
+  message: string;
+}
+
+interface InlineRubyLocations {
+  /** 从正文字符边界映射到原文。整块基字的首尾边界覆盖整个注音块。 */
+  rawOffsets: number[];
+  blocks: InlineRubyBlock[];
+  errors: InlineRubyError[];
+}
+
+/** 高亮、定位、自动注音都使用和提交相同的解析结果。只有这些调用需要逐字符偏移。 */
+export function inspectInlineRubyLine(rawLine: string, moraOptions: MoraSplitOptions = {}): ParsedInlineRubyLine & InlineRubyLocations {
+  const locations: InlineRubyLocations = { rawOffsets: [0], blocks: [], errors: [] };
+  return { ...parseInlineRubyLine(rawLine, moraOptions, locations), ...locations };
+}
+
 /** 春日向无时间标签语法。方括号是普通正文，读音默认按当前演唱规则分拍。 */
-export function parseInlineRubyLine(rawLine: string, moraOptions: MoraSplitOptions = {}): ParsedInlineRubyLine {
+export function parseInlineRubyLine(rawLine: string, moraOptions: MoraSplitOptions = {}, locations?: InlineRubyLocations): ParsedInlineRubyLine {
   let plainText = '';
   const spans: InlineRubySpan[] = [];
-  // 先识别转义字符，再匹配完整块。无法配对的花括号保持原文并阻止误提交。
-  const syntax = /\\[\\{}|]|\{((?:\\[\\{}|]|[^\\{}|])+)\|((?:\\[\\{}|]|[^\\{}|])+)\}|[{}]/gu;
+  // 每次最多消耗一个块，遇到新的左括号立即恢复，以便同一行的其余注音仍可编辑。
+  const syntax = /\\[\\{}|]|\{((?:\\[\\{}|]|[^\\{}]|\\(?![\\{}|]))*)(\})?|\}/gu;
+  const appendLiteral = (from: number, to: number) => {
+    plainText += rawLine.slice(from, to);
+    if (locations) for (let i = from; i < to; i++) locations.rawOffsets.push(i + 1);
+  };
   let cursor = 0;
   let invalid = false;
   for (const match of rawLine.matchAll(syntax)) {
-    plainText += rawLine.slice(cursor, match.index);
-    cursor = match.index + match[0].length;
-    if (match[1] === undefined || match[2] === undefined) {
-      if (!match[0].startsWith('\\')) invalid = true;
-      plainText += unescapeInline(match[0]);
+    const from = match.index;
+    const to = from + match[0].length;
+    appendLiteral(cursor, from);
+    cursor = to;
+    if (match[0].startsWith('\\')) {
+      appendLiteral(from + 1, to);
       continue;
     }
-    const baseText = unescapeInline(match[1]);
-    const reading = unescapeInline(match[2]);
+    const fail = (message: string) => {
+      invalid = true;
+      locations?.errors.push({ from, to, message });
+      appendLiteral(from, to);
+    };
+    const body = match[1];
+    if (body === undefined) {
+      fail('缺少左花括号「{」');
+      continue;
+    }
+    if (!match[2]) {
+      fail('缺少右花括号「}」');
+      continue;
+    }
+    const pair = /^((?:\\[\\{}|]|[^\\|])*)\|((?:\\[\\{}|]|[^\\|])*)$/u.exec(body);
+    if (!pair) {
+      fail('请用一个「|」分隔正文与读音，字面符号需用反斜线转义');
+      continue;
+    }
+    const rawBase = pair[1]!;
+    if (!rawBase) {
+      fail('缺少注音正文');
+      continue;
+    }
+    const baseText = unescapeInline(rawBase);
+    const reading = unescapeInline(pair[2]!);
     const segments = hasExplicitRubySeparator(reading)
       ? splitExplicitRubySegments(reading)
       : splitJapaneseMora(reading.trim(), moraOptions);
     if (!segments.length) {
-      invalid = true;
-      plainText += match[0];
+      fail('缺少读音，请填写读音或只保留正文');
       continue;
     }
-    spans.push({ start: plainText.length, length: baseText.length, baseText, reading, segments });
+    const span = { start: plainText.length, length: baseText.length, baseText, reading, segments };
+    spans.push(span);
+    if (locations) {
+      locations.blocks.push({ from, separator: from + 1 + rawBase.length, to, span });
+      for (let i = 0; i < rawBase.length; i++) {
+        if (rawBase[i] === '\\') i++;
+        locations.rawOffsets.push(from + 2 + i);
+      }
+      locations.rawOffsets[locations.rawOffsets.length - 1] = to;
+    }
     plainText += baseText;
   }
-  plainText += rawLine.slice(cursor);
+  appendLiteral(cursor, rawLine.length);
   return { plainText, spans, ...(invalid ? { invalid: true } : {}) };
 }
 

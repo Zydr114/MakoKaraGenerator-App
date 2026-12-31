@@ -427,6 +427,7 @@ it('does not retry or close a stream explicitly quarantined during resize',async
     controller.setSize({width:2560,height:1440});
     await flushDesktopPreviewOperations();
     expect(controller.state$.get().error).toContain('GpuStreamOpenQuarantined');
+    expect(controller.state$.get().retryable).toBe(false);
     controller.retry();
   }finally{
     controller.dispose();await flushDesktopPreviewOperations();
@@ -610,11 +611,12 @@ it.each(['missing','drawn','seek','disabled','failed','dispose'] as const)('暂�
     await flushDesktopPreviewOperations();
     vi.advanceTimersByTime(1);await flushDesktopPreviewOperations();
     if(scenario==='missing'){
-      expect(controller.state$.get()).toMatchObject({status:'rendering',frameRevision:'1'});
+      expect(controller.state$.get()).toMatchObject({status:'rendering',frameRevision:'1',retryable:true});
       expect(f.playbackStates).toHaveLength(2);
       f.emit(expiredHotFrame);
       vi.advanceTimersByTime(30000);await flushDesktopPreviewOperations();
       f.emit({...current,controlSeq:2});
+      expect(controller.state$.get().retryable).toBeUndefined();
       expect(controller.state$.get()).toMatchObject({status:'ready',frameRevision:'2'});
     }
     expect(f.playbackStates.map(state=>state.mediaTimeUs)).toEqual(scenario==='missing'?[0,0]:scenario==='seek'?[0,100]:[0]);
@@ -925,5 +927,121 @@ it('连续流失败只显示本次诊断，迟到的显示回执和状态不能�
   } finally {
     controller.dispose();
     await flushDesktopPreviewOperations();
+  }
+});
+
+const unavailable = (failureCode: string) =>
+  new BackendError(503, { code: 'previewUnavailable', failureCode, message: '换源失败', protocolVersion: '1' });
+
+it.each(['WorkerPackageProtocolInvalid', 'GpuStreamChangeTimeout'])('换源 IPC 先失败，HTTP %s 后核实排空并按最新定位只重建一次', async failureCode => {
+  const started = deferred(), gate = deferred();
+  let creates = 0;
+  const f = fixture({ hot: true, onReplace: started.resolve, replaceGate: gate.promise,
+    replaceError: () => unavailable(failureCode),
+    createError: () => ++creates > 1 && failureCode === 'GpuStreamChangeTimeout' ? unavailable(failureCode) : undefined });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller, '2');
+    await started.promise;
+    f.emit({ type: 'failed', streamId: 's1', inputGeneration: '1', producerEpoch: '1', code: failureCode });
+    controller.show(revision('2'), { ...f.playbackStates[0]!, mediaTimeUs: 120_000, timelineResetId: 'new' });
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+    expect(f.calls.slice(3, 8)).toEqual(['replace:s1', 'list', 'detach', 'close:s1', 'create:p1']);
+    expect(f.creates).toHaveLength(2);
+    expect(f.creates[1]?.source?.sourceRevision).toBe('2');
+    if (failureCode === 'GpuStreamChangeTimeout') {
+      expect(controller.state$.get().status).toBe('error');
+      expect(controller.state$.get().error).toContain(failureCode);
+      expect(f.calls).toHaveLength(8);
+    } else {
+      expect(f.calls.slice(8)).toEqual(['attach:s2:1', 'playback']);
+      expect(f.playbackStates.at(-1)?.mediaTimeUs).toBe(120_000);
+      expect(controller.state$.get().error).toBeUndefined();
+    }
+  } finally {
+    gate.resolve();
+    controller.dispose();
+    await flushDesktopPreviewOperations();
+  }
+});
+
+it.each(['切换前', '切换中'])('全局停用先于换源 HTTP 503，%s收到不同代次通知仍阻止排空和跨页重建', async phase => {
+  const started = deferred(), gate = deferred();
+  const f = fixture({ hot:true, onReplace:started.resolve, replaceGate:gate.promise,
+    replaceError:() => unavailable('WorkerPackageProtocolInvalid') });
+  const controller = f.make();
+  const disabled = { type:'failed', streamId:'s1', producerEpoch:'1', inputGeneration:'2',
+    code:'GPU 预览已停用，请重启应用。', failureCode:'gpuDrainTimeout', previewDisabled:true };
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await started.promise;
+    if (phase === '切换中') controller.dispose();
+    f.emit(disabled);
+    f.emit({ type:'failed', streamId:'s1', producerEpoch:'1', inputGeneration:'1', code:'late' });
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+    if (phase === '切换前') {
+      controller.retry();
+      f.show(controller,'3');
+      await flushDesktopPreviewOperations();
+      expect(controller.state$.get()).toMatchObject({ status:'error', error:disabled.code, retryable:false });
+      controller.dispose();
+      await flushDesktopPreviewOperations();
+    }
+    const next = f.make('p2');
+    try {
+      f.show(next);
+      await flushDesktopPreviewOperations();
+      expect(next.state$.get()).toMatchObject({ status:'error', error:disabled.code, retryable:false });
+    } finally {
+      next.dispose();
+      await flushDesktopPreviewOperations();
+    }
+    expect(f.calls).toEqual(['create:p1', 'attach:s1:1', 'playback', 'replace:s1']);
+  } finally {
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+  }
+});
+
+it.each(['确认排空', '查询到隔离', '重建失败'])('暂停换源补发后仍缺帧，手动重试只允许核实后重建一次 (%s)', async phase => {
+  vi.useFakeTimers();
+  let creates = 0;
+  const f = fixture({ hot:true, createError:() => ++creates > 1 && phase === '重建失败' ? unavailable('GpuStreamOpenTimeout') : undefined });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller, '2');
+    await flushDesktopPreviewOperations();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await flushDesktopPreviewOperations();
+    expect(controller.state$.get()).toMatchObject({ status:'rendering', retryable:true });
+    if (phase === '查询到隔离') {
+      f.streams.get('s1')!.quarantined = true;
+      f.streams.get('s1')!.failureCode = 'WorkerPackageProtocolInvalid';
+    }
+    controller.retry();
+    await flushDesktopPreviewOperations();
+    const view = controller.state$.get();
+    if (phase === '查询到隔离') {
+      expect(view).toMatchObject({ status:'error', retryable:false });
+      expect(f.creates).toHaveLength(1);
+      expect(f.closes).toHaveLength(0);
+    } else {
+      expect(view.retryable).toBeUndefined();
+      expect(view.status).toBe(phase === '重建失败' ? 'error' : 'rendering');
+      expect(f.creates).toHaveLength(2);
+      expect(f.closes).toEqual([{ id:'s1', expectedStreamRevision:'2' }]);
+    }
+  } finally {
+    controller.dispose();
+    await flushDesktopPreviewOperations();
+    vi.useRealTimers();
   }
 });

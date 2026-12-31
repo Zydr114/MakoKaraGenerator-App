@@ -1,8 +1,12 @@
-import { BackendError, ObservableValue, OutcomeUnknownError, type MakoClient } from '../../client';
+import { BackendError, ObservableValue, type MakoClient } from '../../client';
 import type { DesktopPreviewBridge, DesktopPreviewEvent, GpuDiagnosticsSummary, GpuPlaybackState, GpuPreviewStreamState, PreviewSize, PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
 import { FrameNotifications, sameDiagnostics } from './frame-notifications';
 import { freshPlayback, InputReplacement, PausedFrameRetry } from './input-replacement';
 import { knownRenderFailureText } from './render-failure-text';
+import {
+  disabledPreview, isAuthorityAmbiguousError, isQuarantinedStream, isQuotaExceededError,
+  quarantineError, QuarantinedStreamError, rememberDisabledPreview,
+} from './stream-recovery';
 
 export interface GpuPreviewViewState {
   status: 'idle' | 'rendering' | 'ready' | 'error';
@@ -13,40 +17,14 @@ export interface GpuPreviewViewState {
   /** 与 frameTimeUs 一起记录，避免寻址后用上一代次的画面估计时钟偏差。 */
   frameTimelineResetId?: string | undefined;
   error?: string;
+  /** 错误默认可重试，隔离时为 false；暂停换源补发后仍在等待时为 true。 */
+  retryable?: boolean;
   diagnostics?: GpuDiagnosticsSummary;
 }
 interface Want { revision: Revision; playback: GpuPlaybackState }
 
 function sameSize(actual: PreviewSize | undefined, desired: PreviewSize): boolean {
   return actual?.width === desired.width && actual.height === desired.height;
-}
-
-class QuarantinedStreamError extends Error {
-  constructor(failureCode?: string | null) {
-    super(
-      failureCode
-        ? `GPU 预览已进入故障隔离（${failureCode}），请重启应用后重试。`
-        : 'GPU 预览已进入故障隔离，请重启应用后重试。',
-    );
-  }
-}
-
-const QUARANTINED_FAILURE_CODES = new Set([
-  'GpuStreamQuarantined',
-  'GpuConsumerCompletionUnknown',
-  'GpuStreamOpenQuarantined',
-]);
-
-function isAuthorityAmbiguousError(error: unknown): boolean {
-  if (error instanceof OutcomeUnknownError) return true;
-  if (error instanceof BackendError) {
-    return error.code === 'sessionQuotaExceeded' || error.status === 429 || error.status >= 500;
-  }
-  return false;
-}
-
-function isQuotaExceededError(error: unknown): boolean {
-  return error instanceof BackendError && (error.code === 'sessionQuotaExceeded' || error.status === 429);
 }
 
 /** 两处桌面面板会预先挂载默认画布，仅在实际传输要求重挂画布时等下一帧。 */
@@ -155,8 +133,35 @@ export class GpuPreviewController {
     });
     this.unsubscribe = bridge.onPreviewState(event => this.onPreviewState(event));
   }
+  private clearRetryNotice(): void {
+    const view = this.state$.get();
+    if (view.retryable) {
+      const { retryable: _retryable, ...next } = view;
+      this.state$.set(next);
+    }
+  }
+
+  private stopIfQuarantined(error?: unknown): boolean {
+    if (this.quarantined) return true;
+    const failure = disabledPreview(this.bridge) ?? quarantineError(error);
+    if (!failure) return false;
+    this.quarantined = true;
+    this.blocked = true;
+    this.needsReconcile = false;
+    this.needsRecreate = false;
+    this.pausedRetry.clear();
+    this.canvasWait?.abort();
+    this.applyErrorState(failure.message);
+    return true;
+  }
+
   private onPreviewState(event: DesktopPreviewEvent): void {
-    if (this.disposed) return;
+    if (event.previewDisabled === true) {
+      rememberDisabledPreview(this.bridge, event);
+      this.stopIfQuarantined();
+      return;
+    }
+    if (this.disposed || this.quarantined) return;
     const current = this.stream;
     if (event.streamId !== undefined && (!current || event.streamId !== current.streamId
         || event.producerEpoch !== current.producerEpoch || event.inputGeneration !== current.inputGeneration)) {
@@ -196,6 +201,7 @@ export class GpuPreviewController {
     if(this.disposed)return;
     const revisionChanged=this.want!==undefined&&this.want.revision!==revision;
     this.pausedRetry.clear();
+    if (revisionChanged) this.clearRetryNotice();
     this.want={revision,playback};
     this.replacement?.forward();
     if(this.blocked&&!this.quarantined&&revisionChanged){this.blocked=false;this.sent=undefined;}
@@ -210,11 +216,20 @@ export class GpuPreviewController {
     if (!value) this.canvasWait?.abort();
     this.pump();
   }
-  retry(): void {if(this.disposed||this.quarantined)return;this.pausedRetry.clear();this.blocked=false;this.sent=undefined;this.pump();}
+  retry(): void {
+    if (this.disposed || this.quarantined) return;
+    if (this.state$.get().retryable) this.needsReconcile = true;
+    this.clearRetryNotice();
+    this.pausedRetry.clear();
+    this.blocked = false;
+    this.sent = undefined;
+    this.pump();
+  }
   /** 背景媒体特征分析推进：按同一修订替换固定输入。 */
   refreshInput(): void {
     if (this.disposed || (!this.stream && !this.running)) return;
     this.pausedRetry.clear();
+    this.clearRetryNotice();
     this.inputStale = true;
     this.pump();
   }
@@ -223,7 +238,7 @@ export class GpuPreviewController {
     this.pausedRetry.clear();
     this.canvasWait?.abort();
     activeControllers.delete(this);
-    this.unsubscribe();
+    // 排空期间仍须接收主进程发出的永久隔离通知，队列结束时再退订。
     if (acceptanceOwner === this) { acceptanceOwner = undefined; delete window.makoGpuPreviewAcceptance; }
     this.pump();
   }
@@ -245,20 +260,19 @@ export class GpuPreviewController {
     desktopOperations=task.catch(()=>{});
   }
   private async detachIfAttached(): Promise<void> {
-    if(!this.attached)return;
+    if(!this.attached||this.quarantined)return;
     this.pausedRetry.clear();
     await this.bridge.detachPreview();
     this.attached=false;
   }
   private async closeSingleStream(streamId: string, expectedRevision: string): Promise<void> {
+    if(this.quarantined)return;
     try{
       await this.client.gpuPreview.close(streamId,expectedRevision);
       return;
     }catch(error){
       if(error instanceof BackendError&&error.code==='sessionNotFound')return;
-      if(error instanceof BackendError&&error.failureCode&&QUARANTINED_FAILURE_CODES.has(error.failureCode)){
-        throw new QuarantinedStreamError(error.failureCode);
-      }
+      if(this.quarantined||quarantineError(error))throw error;
       if(error instanceof BackendError&&error.code==='revisionConflict'){
         let latest:GpuPreviewStreamState;
         try{
@@ -267,15 +281,13 @@ export class GpuPreviewController {
           if(readError instanceof BackendError&&readError.code==='sessionNotFound')return;
           throw readError;
         }
-        if(latest.quarantined)throw new QuarantinedStreamError(latest.failureCode);
+        if(this.quarantined)return;
+        if(isQuarantinedStream(latest))throw new QuarantinedStreamError(latest.failureCode);
         try{
           await this.client.gpuPreview.close(latest.streamId,latest.streamRevision);
           return;
         }catch(retryError){
           if(retryError instanceof BackendError&&retryError.code==='sessionNotFound')return;
-          if(retryError instanceof BackendError&&retryError.failureCode&&QUARANTINED_FAILURE_CODES.has(retryError.failureCode)){
-            throw new QuarantinedStreamError(retryError.failureCode);
-          }
           throw retryError;
         }
       }
@@ -301,7 +313,7 @@ export class GpuPreviewController {
       return {hadStreams:hadLocal};
     }
     const {streams}=await listFn();
-    const quarantined=streams.find(item=>item.quarantined===true);
+    const quarantined=streams.find(isQuarantinedStream);
     if(quarantined){
       await this.detachIfAttached();
       this.stream=undefined;
@@ -320,7 +332,7 @@ export class GpuPreviewController {
     const { diagnostics: _old, ...view } = this.state$.get();
     const transport = this.stream?.transport ?? view.transport;
     this.state$.set({ ...view, status: 'error', api: this.stream?.api ?? this.api, error: message,
-      ...(transport ? { transport } : {}), ...(diagnostics ? { diagnostics } : {}) });
+      ...(this.quarantined ? { retryable: false } : {}), ...(transport ? { transport } : {}), ...(diagnostics ? { diagnostics } : {}) });
   }
   private async run(): Promise<void> {
     let autoRecovered=false;
@@ -330,7 +342,7 @@ export class GpuPreviewController {
         try{
           for(;;){
             sourceRevision=undefined;
-            if(this.quarantined)return;
+            if(this.stopIfQuarantined())return;
             if(this.disposed||!this.enabled){
               if(this.needsReconcile){await this.reconcileAuthority();this.needsReconcile=false;this.needsRecreate=false;}
               else{await this.close();this.needsRecreate=false;}
@@ -338,6 +350,7 @@ export class GpuPreviewController {
               return;
             }
             if(this.needsReconcile){
+              autoRecovered=true;
               await this.reconcileAuthority();
               this.needsReconcile=false;
               this.needsRecreate=false;
@@ -349,10 +362,10 @@ export class GpuPreviewController {
             const size=this.size;
             if(!want||!size||this.blocked)return;
             if(!this.stream){
-              const { diagnostics: _old, error: _error, ...view } = this.state$.get();
+              const { diagnostics: _old, error: _error, retryable: _retryable, ...view } = this.state$.get();
               this.state$.set({ ...view, status: 'rendering', api: this.api });
               const consumerId=await this.bridge.consumerId();
-              if(this.disposed||!this.enabled||this.size!==size||this.want?.revision!==want.revision)continue;
+              if(this.disposed||!this.enabled||this.blocked||this.size!==size||this.want?.revision!==want.revision)continue;
               // This is the full composition preview. Straight alpha requests a
               // transparent lyrics layer and deliberately omits the project background.
               sourceRevision=want.revision;
@@ -423,18 +436,14 @@ export class GpuPreviewController {
             if (this.sent === want && !this.pausedRetry.due) return;
             if (this.pausedRetry.due) {
               this.pausedRetry.clear();
-              this.state$.set({ ...this.state$.get(), status:'rendering' });
+              this.state$.set({ ...this.state$.get(), status:'rendering', retryable:true });
             }
             this.sentControlSeq = (await this.bridge.setPlaybackState(freshPlayback(want.playback))).controlSeq;
             this.sent=want;
           }
         }catch(error){
           this.pausedRetry.clear();
-          if(error instanceof QuarantinedStreamError||(error instanceof BackendError&&error.failureCode&&QUARANTINED_FAILURE_CODES.has(error.failureCode))){
-            this.blocked=true;this.quarantined=true;this.needsRecreate=false;this.needsReconcile=false;
-            this.applyErrorState(error instanceof QuarantinedStreamError?error.message:new QuarantinedStreamError(error.failureCode).message);
-            return;
-          }
+          if(this.stopIfQuarantined(error))return;
           if(error instanceof BackendError&&error.code==='revisionConflict'&&(error.field==='expectedRevision'||error.field==='expectedProjectRevision')&&sourceRevision!==undefined&&!this.disposed&&this.enabled){
             // A replacement may have stopped the old generation before registration failed.
             // Reconcile before using the latest project revision, including when it arrived
@@ -453,14 +462,15 @@ export class GpuPreviewController {
             autoRecovered=true;
             try{
               const {hadStreams}=await this.reconcileAuthority();
+              if(this.stopIfQuarantined())return;
               this.needsReconcile=false;this.needsRecreate=false;
-              if(!(isQuotaExceededError(error)&&!hadStreams))continue;
-            }catch(reconcileError){
-              if(reconcileError instanceof QuarantinedStreamError){
-                this.blocked=true;this.quarantined=true;this.needsRecreate=false;this.needsReconcile=false;
-                this.applyErrorState(reconcileError.message);
-                return;
+              if(!(isQuotaExceededError(error)&&!hadStreams)){
+                // IPC failed 可能先于 HTTP 失败到达。确认旧流排空后才允许重新建流。
+                this.blocked=false;
+                continue;
               }
+            }catch(reconcileError){
+              if(this.stopIfQuarantined(reconcileError))return;
             }
           }
           this.blocked=true;this.needsRecreate=true;this.needsReconcile=true;
@@ -468,11 +478,14 @@ export class GpuPreviewController {
           // Dispose during HTTP must still reclaim the eventual result.
           if(this.disposed||!this.enabled){
             try{await this.reconcileAuthority();this.needsReconcile=false;this.needsRecreate=false;}
-            catch{/* Keep the error visible; the owner lease remains the final backstop. */}
+            catch(reconcileError){this.stopIfQuarantined(reconcileError);}
           }
           return;
         }
       }
-    }finally{this.running=false;}
+    } finally {
+      if (this.disposed) this.unsubscribe();
+      this.running = false;
+    }
   }
 }

@@ -1,0 +1,75 @@
+.dialog.branch-dialog {
+  width: min(630px, 100%);
+}
+.dialog.branch-dialog.manage {
+  width: min(808px, 100%);
+}
+.branch-dialog .dbody > * {
+  flex: none;
+}
+.branch-dialog .dfoot {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--outline-variant);
+  padding-block: 12px 16px;
+}
+.branch-dialog .dbody {
+  padding-bottom: 16px;
+}
+.branch-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-panel);
+  background: var(--dialog-field);
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+}
+.branch-grid {
+  min-width: 652px;
+}
+.branch-grid-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) 78px 68px 86px 90px 46px 62px 18px;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface);
+  text-align: left;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.branch-grid-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.branch-grid-row > span:first-child {
+  font-weight: var(--fw-medium);
+}
+.branch-grid-head {
+  padding-block: 6px;
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+}
+button.branch-grid-row {
+  border-top: 1px solid var(--outline-variant);
+  cursor: pointer;
+}
+.branch-grid-row:is([data-hovered], [data-focus-visible]) {
+  background: var(--dialog-field);
+}
+.branch-grid-row[data-focus-visible] {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.branch-grid-row[data-current] > span:first-child {
+  color: var(--primary);
+}
+.branch-grid-row > .ic {
+  width: 18px;
+  height: 18px;
+  color: var(--on-surface-variant);
+}

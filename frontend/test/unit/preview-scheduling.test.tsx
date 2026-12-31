@@ -105,7 +105,7 @@ it('播放按 2 Hz 取静帧，显式跳转和暂停立即更新', async () => {
   await f.seek(1_000_000);
   f.playheadUs.mockReturnValue(1_001_000);
   await act(async () => f.audioState.update(s => ({ ...s, playing: false })));
-  expect(still.mock.calls).toEqual([[0, '1'], [300_000, '1'], [1_000_000, '1'], [1_001_000, '1']]);
+  expect(still.mock.calls).toEqual([[0, '1'], [300_000, '1', 'playback'], [1_000_000, '1'], [1_001_000, '1']]);
 });
 
 it('等待桌面默认设备时不抢建静帧，设备确认后先开流，不等待音频解码', async () => {

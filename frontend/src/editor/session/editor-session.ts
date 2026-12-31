@@ -261,8 +261,12 @@ export class EditorSession {
   }
 
   /** 接上一个已在服务端打开的工程会话并读取读模型。 */
-  static async attach(client: MakoClient, projectSessionId: string, options: { composition?: Composition } = {}): Promise<EditorSession> {
-    const [summary, capabilities] = await Promise.all([client.projects.get(projectSessionId), client.capabilities()]);
+  static async attach(client: MakoClient, projectSessionId: string,
+    options: { composition?: Composition; summary?: ProjectSessionSummary } = {}): Promise<EditorSession> {
+    const [summary, capabilities] = await Promise.all([
+      options.summary?.projectSessionId === projectSessionId ? options.summary : client.projects.get(projectSessionId),
+      client.capabilities(),
+    ]);
     const session = new EditorSession(client, summary, capabilities.features, options.composition);
     await session.refresh();
     return session;
@@ -589,22 +593,30 @@ export class EditorSession {
    * 只要每次读到的修订都比上次冲突时新就继续；同一修订又冲突，或重试满 READ_ATTEMPTS 次，才放弃。
    */
   private async readOnce(invalidatedRevision?: Revision): Promise<void> {
+    // 首次进入编辑器时已有任务终态或刚读取的摘要。只有带修订门禁的投影能校验它。
+    const initial = this.state.readModel === 'editable' && this.state.linesRevision === undefined && !this.state.refreshFailed
+      ? this.state.summary : undefined;
     let conflicted: Revision | undefined;
     for (let attempt = 1; ; attempt++) {
       let revision: Revision | undefined;
       try {
-        const summary = await this.client.projects.get(this.projectSessionId);
+        const summary = attempt === 1 && initial ? initial : await this.client.projects.get(this.projectSessionId);
         revision = summary.projectRevision;
-        if (this.performersStale) await this.readPerformers(revision);
         if (this.state.readModel === 'editable') {
-          const [branchesPage, settings] = await Promise.all([
+          const [branchesPage, settings, roster] = await Promise.all([
             this.client.projects.branches(this.projectSessionId, revision),
             this.client.projects.settings(this.projectSessionId, revision),
+            this.performersStale ? this.client.projects.performers(this.projectSessionId, revision) : undefined,
           ]);
           const linesByBranch: Record<string, EditorLine[]> = {};
-          for (const branch of branchesPage.branches) {
-            linesByBranch[branch.id] = (await this.client.projects.allLines(this.projectSessionId, branch.id, revision)).map(fromEditableLine);
+          // 同时在读的来源最多两个，保留来源顺序和单来源窗口的预算退避。
+          const branches = branchesPage.branches;
+          for (let i = 0; i < branches.length; i += 2) {
+            const pair = branches.slice(i, i + 2);
+            const pages = await Promise.all(pair.map(b => this.client.projects.allLines(this.projectSessionId, b.id, summary.projectRevision)));
+            pair.forEach((branch, index) => { linesByBranch[branch.id] = pages[index]!.map(fromEditableLine); });
           }
+          if (roster && !this.fullRefresh && invalidatedRevision === this.invalidatedRevision) this.performersStale = false;
           // 读取期间用户可能换了来源：读完再按当时的来源决定，来源已不存在才回到主来源。
           const branchId = branchesPage.branches.some((b) => b.id === this.state.branchId) ? this.state.branchId : branchesPage.primaryBranchId;
           const done = !this.fullRefresh && !this.performersStale && invalidatedRevision === this.invalidatedRevision;
@@ -614,11 +626,13 @@ export class EditorSession {
             branches: branchesPage.branches,
             primaryBranchId: branchesPage.primaryBranchId,
             settings,
+            ...(roster && !this.performersStale && { performers: roster.performers }),
             linesByBranch,
             linesRevision: revision,
             ...(done ? { syncing: false } : {}),
           });
         } else {
+          if (this.performersStale) await this.readPerformers(revision);
           const response = await this.client.projects.lyrics(this.projectSessionId, this.state.branchId);
           // 最小投影不带修订门禁：摘要与歌词之间若有新命令，以歌词响应自带的修订为准，摘要随后再读。
           const fresh = response.projectRevision === summary.projectRevision ? summary : await this.client.projects.get(this.projectSessionId);

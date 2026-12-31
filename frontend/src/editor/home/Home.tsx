@@ -114,7 +114,7 @@ export function Home(props: {
     }
 
     setBusy('正在读取工程');
-    props.onEnter(await EditorSession.attach(client, summary.projectSessionId));
+    props.onEnter(await EditorSession.attach(client, summary.projectSessionId, { summary }));
   };
 
   const pickOpen = (kind: 'archive' | 'directory', access: FileAccess) => {

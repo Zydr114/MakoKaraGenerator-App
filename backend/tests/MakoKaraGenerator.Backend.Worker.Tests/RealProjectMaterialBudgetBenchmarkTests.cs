@@ -295,6 +295,8 @@ public sealed class RealProjectMaterialBudgetBenchmarkTests(ITestOutputHelper ou
             ? t : project.Lyrics.Lines.First(line => line.Time.HasValue).Time!.Value.StartUs;
         int count = int.TryParse(Environment.GetEnvironmentVariable("MAKO_REAL_PROJ_FRAMES"), out int n) ? n : 90;
         Assert.InRange(count, 3, 10000);
+        bool hashAll = Environment.GetEnvironmentVariable("MAKO_REAL_PROJ_HASH_ALL") == "1";
+        bool skipJumps = Environment.GetEnvironmentVariable("MAKO_REAL_PROJ_SKIP_JUMPS") == "1";
         int start = UsToFrame(project, startUs);
         long At(int index) => index * 1_000_000L * composition.FrameRate.Denominator / composition.FrameRate.Numerator;
         Assert.InRange(At(start + count + 4), 0, composition.OutputDurationUs!.Value);
@@ -319,20 +321,20 @@ public sealed class RealProjectMaterialBudgetBenchmarkTests(ITestOutputHelper ou
         }
 
         double first = await Measure(At(start), true);
-        for (int i = 1; i <= 4; i++) await Measure(At(start + i), false);
+        for (int i = 1; i <= 4; i++) await Measure(At(start + i), hashAll);
         var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
         PerformanceTelemetry.Configure(events.Enqueue, detailEvery: 1, maxEventsPerSecond: 100);
         var frames = new double[count];
         try
         {
             for (int i = 0; i < count; i++)
-                frames[i] = await Measure(At(start + i + 5), i == 0 || i == count / 2 || i == count - 1);
+                frames[i] = await Measure(At(start + i + 5), hashAll || i == 0 || i == count / 2 || i == count - 1);
         }
         finally { await PerformanceTelemetry.ShutdownAsync(); }
 
         // Non-monotonic jumps force decoder seeks and script state restoration.
         int[] percentages = [17, 72, 36, 63, 5, 89, 23, 54, 42, 81, 13, 66];
-        var jumps = new double[percentages.Length];
+        var jumps = new double[skipJumps ? 0 : percentages.Length];
         for (int i = 0; i < jumps.Length; i++)
             jumps[i] = await Measure(composition.OutputDurationUs.Value * percentages[i] / 100, true);
 
@@ -342,7 +344,10 @@ public sealed class RealProjectMaterialBudgetBenchmarkTests(ITestOutputHelper ou
             return new { count = times.Length, mean = times.Average(), p50 = ordered[(times.Length - 1) / 2],
                 p95 = ordered[(int)Math.Ceiling(times.Length * .95) - 1], fps = 1000 / times.Average() };
         }
-        output.WriteLine("Summary " + JsonSerializer.Serialize(new { backend, start, open, first, frames = Stats(frames), jumps = Stats(jumps) }));
+        output.WriteLine("Summary " + JsonSerializer.Serialize(new
+        {
+            backend, start, open, first, hashAll, frames = Stats(frames), jumps = skipJumps ? null : Stats(jumps),
+        }));
         output.WriteLine("Hashes " + JsonSerializer.Serialize(hashes));
         var samples = events.Where(line => line.StartsWith(PerformanceTelemetry.Prefix, StringComparison.Ordinal))
             .Select(line => JsonSerializer.Deserialize<PerformanceEvent>(line[PerformanceTelemetry.Prefix.Length..])!)

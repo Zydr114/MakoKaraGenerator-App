@@ -291,7 +291,7 @@ async function quickEditor(lines: EditorState['lines'] = [], multiple = false) {
   const state$ = new ObservableValue({
     lines, linesByBranch: { main: lines, ...(multiple && { harmony: [] }) },
     branches: (multiple ? ['main', 'harmony'] : ['main']).map(id => ({ id, name: id, timingMode: 'independent' })),
-    branchId: 'main', summary: { isReadOnly: false, projectRevision: rev }, linesRevision: rev,
+    primaryBranchId: 'main', branchId: 'main', summary: { isReadOnly: false, projectRevision: rev }, linesRevision: rev,
   } as unknown as EditorState);
   const command = vi.fn().mockResolvedValue(undefined);
   const session = {
@@ -301,13 +301,14 @@ async function quickEditor(lines: EditorState['lines'] = [], multiple = false) {
   } as unknown as EditorSession;
   const guard = { current: null } as { current: LyricsDraftGuard | null };
   const onSaveProject = vi.fn();
-  await act(async () => root.render(<FullTextQuickEdit session={session} singing={singingDefaults}
+  const onTiming = vi.fn();
+  await act(async () => root.render(<FullTextQuickEdit onTiming={onTiming} session={session} singing={singingDefaults}
     guard={guard} onSaveProject={onSaveProject} />));
   const editor = () => viewOf('.qe-pane[data-active] .cm-content');
   const edit = async (value: string) => act(async () => replaceText(editor(), value));
   const apply = async () => act(async () => { editor().contentDOM.dispatchEvent(candidateKey('Enter', { ctrlKey: true })); });
   const tab = async (index: number) => act(async () => { container.querySelectorAll<HTMLElement>('.qe-pane[data-active] [role=tab]')[index]!.click(); });
-  return { command, session, guard, editor, tab, edit, apply, onSaveProject };
+  return { command, session, guard, editor, tab, edit, apply, onSaveProject, onTiming };
 }
 
 it('全文快编只在输入法结束后响应 Ctrl+Enter，候选确认不写入工程', async () => {
@@ -464,4 +465,55 @@ it('分屏后侧栏和页签只切换当前栏，另一来源删除后保留当�
   await act(async () => session.state$.set(initial));
   expect(visible()).toEqual(['main']);
   expect(viewOf('.qe-pane .cm-content').state.doc.toString()).toBe('朝');
+});
+
+it('从跟随分支进入打轴须选独立分支，预览不承担写入', async () => {
+  const { session, command, onTiming } = await quickEditor([], true);
+  const state = session.state;
+  await act(async () => {
+    session.state$.set({ ...state, branches: state.branches!.map(b => b.id === 'main' ? b : { ...b, timingMode: 'followPrimary' }) });
+    session.selectBranch('harmony');
+  });
+  await click('开始打轴');
+  expect(onTiming).not.toHaveBeenCalled();
+  await click('main · 0 行 · 逐字扫色');
+  expect(onTiming).toHaveBeenCalledWith('main');
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('保存并打轴在失败时停留，成功后交接选中句子的行号', async () => {
+  const { edit, editor, command, onTiming } = await quickEditor();
+  await edit('重复\n重复');
+  await act(async () => editor().dispatch({ selection: { anchor: 3, head: 5 } }));
+  await click('保存全部并开始打轴');
+  expect(onTiming).not.toHaveBeenCalled();
+  expect(editor().state.doc.toString()).toBe('重复\n重复');
+  command.mockResolvedValueOnce({ changed: true });
+  await click('保存全部并开始打轴');
+  expect(onTiming).toHaveBeenCalledExactlyOnceWith('main', 2);
+});
+
+it('跨栏移动后的单侧编辑先走本地撤销，再同时还原两份草稿和选区', async () => {
+  const { editor, edit, command } = await quickEditor([], true);
+  await edit('{朝|あ・さ}\n光');
+  const left = editor();
+  await act(async () => left.dispatch({ selection: { anchor: 0, head: 7 } }));
+  await toggleQuickOption('分屏');
+  const right = viewOf('[aria-label="右栏歌词编辑器"]');
+  await click('移至右栏');
+  expect(left.state.doc.toString()).toBe('光');
+  expect(right.state.doc.toString()).toBe('{朝|あ・さ}');
+  await act(async () => {
+    right.focus();
+    right.dispatch({ changes: { from: right.state.doc.length, insert: '！' } });
+  });
+  expect(container.textContent).not.toContain('撤销跨栏操作');
+  const undo = async () => act(async () => { right.contentDOM.dispatchEvent(candidateKey('z', { ctrlKey: true })); });
+  await undo();
+  expect(right.state.doc.toString()).toBe('{朝|あ・さ}');
+  await undo();
+  expect(right.state.doc.toString()).toBe('');
+  expect(left.state.doc.toString()).toBe('{朝|あ・さ}\n光');
+  expect(left.state.selection.main.to).toBe(7);
+  expect(command).not.toHaveBeenCalled();
 });

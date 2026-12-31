@@ -164,6 +164,19 @@ describe('导入文件的识别结果（W6 设计 §2.3）', () => {
     timingStatus: timed ? ('imported' as const) : ('missing' as const),
   });
 
+  it('KRL 预检只展示实际使用的角色名，合并行与字词标注并保持原有时间', () => {
+    const previewLines = [
+      line('1', '东', { performerIds: ['甲'] }),
+      line('2', '西', { tokens: [{ ...token('t', '西', true), performerIds: ['乙', '甲'] }] }),
+    ];
+    const krl = plan({ previewLines, fileName: 'demo.krl' }, { importerId: 'krl' });
+    expect(planNotes(krl, 'create')).toEqual(['演唱者有甲、乙。']);
+    expect(planNotes(krl, 'import')).toEqual(['演唱者有甲、乙。']);
+    expect(planNotes(plan({ previewLines }, { importerId: 'ttml' }), 'import')).toEqual([]);
+    expect(recommendedSplitRule(krl)).toBe('none');
+    expect(formatChoices(undefined)).toContainEqual({ value: 'krl', label: 'Kirakara KRL（逐字时间与演唱者）' });
+  });
+
   it('多来源的工程 TTML：导入时写明一次导入一个，来源候选写出角色和行数', () => {
     expect(planNotes(plan(sources), 'import')).toEqual(['文件有 2 个来源。可选一个来源，也可全部新增，能一次撤销。']);
     expect(sourceChoices(plan(sources)).map((c) => c.label)).toEqual(['主歌词（主歌词，3 行）', '中文（翻译，2 行）']);

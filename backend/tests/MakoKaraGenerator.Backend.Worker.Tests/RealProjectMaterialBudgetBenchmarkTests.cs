@@ -73,6 +73,9 @@ public sealed class RealProjectMaterialBudgetBenchmarkTests(ITestOutputHelper ou
             case "profile-slice":
                 await RunProfileSliceAsync(activeProject, backend);
                 break;
+            case "latency":
+                await MeasureFrameLatencyAsync(activeProject, backend);
+                break;
             default:
                 throw new InvalidOperationException($"Unknown MAKO_REAL_PROJ_MODE: {mode}");
         }
@@ -281,6 +284,78 @@ public sealed class RealProjectMaterialBudgetBenchmarkTests(ITestOutputHelper ou
         string outJson = Path.Combine(benchDir, $"real-proj-export-{label}-{backend}-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.json");
         await File.WriteAllTextAsync(outJson, json);
         output.WriteLine($"Saved full export report: {outJson}");
+    }
+
+    // Single-lane final-quality BGRA including effects, real background and synchronous readback.
+    // Keep hashes and logging outside the measured calls. Use the exporter's integer timestamps.
+    private async Task MeasureFrameLatencyAsync(Project project, string backend)
+    {
+        var composition = project.Composition;
+        long startUs = long.TryParse(Environment.GetEnvironmentVariable("MAKO_REAL_PROJ_START_US"), out long t)
+            ? t : project.Lyrics.Lines.First(line => line.Time.HasValue).Time!.Value.StartUs;
+        int count = int.TryParse(Environment.GetEnvironmentVariable("MAKO_REAL_PROJ_FRAMES"), out int n) ? n : 90;
+        Assert.InRange(count, 3, 10000);
+        int start = UsToFrame(project, startUs);
+        long At(int index) => index * 1_000_000L * composition.FrameRate.Denominator / composition.FrameRate.Numerator;
+        Assert.InRange(At(start + count + 4), 0, composition.OutputDurationUs!.Value);
+        var snapshot = ProjectSnapshot.FromProject(project);
+        if (snapshot.Background.HasMedia) Assert.True(File.Exists(snapshot.Background.Path), "Missing background file");
+        using var videos = new FfmpegVideoFrameProvider();
+        var factory = new ProjectRenderSessionFactory(CreateCompiler(), videos, renderBackend: backend, graphPixelChecks: false);
+        var sw = Stopwatch.StartNew();
+        await using var session = await factory.CreateAsync(snapshot);
+        double open = sw.Elapsed.TotalMilliseconds;
+        List<string> hashes = [];
+        async Task<double> Measure(long timeUs, bool hash)
+        {
+            var request = RenderRequest.At(snapshot, timeUs) with { Quality = RenderQuality.Final };
+            sw.Restart();
+            using var frame = await session.RenderAsync(request);
+            sw.Stop();
+            Assert.Equal(timeUs, frame.TimeUs);
+            Assert.Equal(PixelFormat.Bgra8888Premultiplied, frame.Format);
+            if (hash) hashes.Add(HashPixels(frame.PixelMemory.Span));
+            return sw.Elapsed.TotalMilliseconds;
+        }
+
+        double first = await Measure(At(start), true);
+        for (int i = 1; i <= 4; i++) await Measure(At(start + i), false);
+        var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        PerformanceTelemetry.Configure(events.Enqueue, detailEvery: 1, maxEventsPerSecond: 100);
+        var frames = new double[count];
+        try
+        {
+            for (int i = 0; i < count; i++)
+                frames[i] = await Measure(At(start + i + 5), i == 0 || i == count / 2 || i == count - 1);
+        }
+        finally { await PerformanceTelemetry.ShutdownAsync(); }
+
+        // Non-monotonic jumps force decoder seeks and script state restoration.
+        int[] percentages = [17, 72, 36, 63, 5, 89, 23, 54, 42, 81, 13, 66];
+        var jumps = new double[percentages.Length];
+        for (int i = 0; i < jumps.Length; i++)
+            jumps[i] = await Measure(composition.OutputDurationUs.Value * percentages[i] / 100, true);
+
+        static object Stats(double[] times)
+        {
+            var ordered = times.Order().ToArray();
+            return new { count = times.Length, mean = times.Average(), p50 = ordered[(times.Length - 1) / 2],
+                p95 = ordered[(int)Math.Ceiling(times.Length * .95) - 1], fps = 1000 / times.Average() };
+        }
+        output.WriteLine("Summary " + JsonSerializer.Serialize(new { backend, start, open, first, frames = Stats(frames), jumps = Stats(jumps) }));
+        output.WriteLine("Hashes " + JsonSerializer.Serialize(hashes));
+        var samples = events.Where(line => line.StartsWith(PerformanceTelemetry.Prefix, StringComparison.Ordinal))
+            .Select(line => JsonSerializer.Deserialize<PerformanceEvent>(line[PerformanceTelemetry.Prefix.Length..])!)
+            .Where(e => e.Kind == "frame").ToArray();
+        Assert.NotEmpty(samples);
+        output.WriteLine("Timing " + JsonSerializer.Serialize(new
+        {
+            samples = samples.Length, prepare = samples.Average(e => e.PrepareMs), script = samples.Average(e => e.ScriptMs),
+            acquire = samples.Average(e => e.BackgroundAcquireMs), copy = samples.Average(e => e.BackgroundCopyMs),
+            draw = samples.Average(e => e.DrawMs), material = samples.Average(e => e.MaterialMs),
+            graph = samples.Average(e => e.GraphMs), readback = samples.Average(e => e.ReadbackMs),
+            allocatedBytes = samples.Average(e => e.ProcessAllocatedBytes),
+        }));
     }
 
     private async Task RunProfileSliceAsync(Project project, string backend)

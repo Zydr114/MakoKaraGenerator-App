@@ -101,11 +101,8 @@ public sealed class VideoExporter
         int totalFrames = ResolveTotalFrames(durationUs, frameRate);
         int desiredParallelism = options.MaxRenderParallelism;
         if (desiredParallelism == 0)
-        {
-            // 放开 CPU 多核上限（最多 16 核），Vulkan 在会话工厂内改为单 VkDevice + 多核并行 Prepare 窗口。
-            int autoMax = Math.Clamp(Environment.ProcessorCount - 2, 2, 16);
-            desiredParallelism = Math.Min(autoMax, Math.Max(2, totalFrames / 24));
-        }
+            desiredParallelism = ExportConcurrencyController.AutoParallelism(
+                target.PixelWidth, target.PixelHeight, totalFrames, Environment.ProcessorCount, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
         var renderSession = totalFrames >= 4 && desiredParallelism != 1 && _sessionFactory is IParallelRenderFrameSessionFactory parallelFactory
             ? await parallelFactory.CreateParallelAsync(snapshot, desiredParallelism, cancellationToken).ConfigureAwait(false)
             : _sessionFactory is null ? null : await _sessionFactory.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
@@ -210,6 +207,11 @@ public sealed class VideoExporter
         {
             if (options.OnPreviewSample is { } callback) preview = new ExportPreviewSampler(callback);
             var diagnostics = renderSession as IRenderSessionDiagnostics;
+            int maxInFlight = zeroCopyChannel?.MaxConcurrency ?? concurrent?.MaxConcurrency ?? 1;
+            if (options.MaxRenderParallelism > 0) maxInFlight = Math.Min(maxInFlight, options.MaxRenderParallelism);
+            bool automatic = options.MaxRenderParallelism == 0
+                && (diagnostics?.RenderVendorId is null || !int.TryParse(Environment.GetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES"), out _));
+            var admission = new ExportConcurrencyController(maxInFlight, automatic);
             var rates = progress is null ? null : new RenderFrameRates(stopwatch.Elapsed);
             ExportProgress? lastReport = null;
             TimeSpan lastReportAt = TimeSpan.Zero;
@@ -273,11 +275,10 @@ public sealed class VideoExporter
             VideoEncodingResult encoding;
             if (zeroCopyChannel is not null && zeroCopyPlan is not null)
             {
-                int windowCap = Math.Max(1, zeroCopyChannel.MaxConcurrency);
                 for (int written = 0; written < totalFrames; written++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    while (nextFrame < totalFrames && zeroCopyWindow.Count < windowCap && failedAdmission < written)
+                    while (nextFrame < totalFrames && zeroCopyWindow.Count < admission.Limit && failedAdmission < written)
                     {
                         var token = renderCancellation!.Token;
                         token.ThrowIfCancellationRequested();
@@ -301,6 +302,7 @@ public sealed class VideoExporter
                     using GpuZeroCopyFrameResult result = await draw.ConfigureAwait(false);
                     preview?.CompleteReadback(result.PreviewFrame, index, stopwatch.Elapsed);
                     CollectFrameDiagnostics(result.ImageEffectDiagnostics, result.MaterialDiagnostics, result.DiagnosticSnapshot);
+                    admission.Observe(stopwatch.Elapsed, TimeSpan.Zero, hardware?.CpuUtilizationPercent, hardware?.GpuUtilizationPercent);
                     ReportFrameProgress(index, zeroCopyChannel.CurrentOutputBytes, zeroCopyChannel.ActualVideoEncoder);
                 }
 
@@ -339,7 +341,7 @@ public sealed class VideoExporter
                     Task<RenderFrame>? draw = null;
                     if (renderCancellation is not null && concurrent is not null)
                     {
-                        while (nextFrame < totalFrames && window.Count < concurrent.MaxConcurrency && failedAdmission < index)
+                        while (nextFrame < totalFrames && window.Count < admission.Limit && failedAdmission < index)
                         {
                             var token = renderCancellation.Token;
                             token.ThrowIfCancellationRequested();
@@ -396,7 +398,10 @@ public sealed class VideoExporter
 
                     // 预乘 → 直乘的换算在编码器写管道那一步做（见 AlphaFrameConverter）：
                     // 那里本来就要拷一遍像素，顺手换算不额外花钱。
+                    var writeStart = stopwatch.Elapsed;
                     await session!.WriteFrameAsync(frame, cancellationToken).ConfigureAwait(false);
+                    var writeEnd = stopwatch.Elapsed;
+                    admission.Observe(writeEnd, writeEnd - writeStart, hardware?.CpuUtilizationPercent, hardware?.GpuUtilizationPercent);
                     ReportFrameProgress(index, session.CurrentOutputBytes, session.ActualVideoEncoder);
                 }
 

@@ -16,7 +16,8 @@ internal sealed record SkiaRenderBackendOptions(
     SkiaRenderBackend Backend = SkiaRenderBackend.Cpu,
     bool EnableGpuPreview = false,
     PreviewTransportKind? PreviewTransport = null,
-    int ConcurrentDeviceCount = 1)
+    int ConcurrentDeviceCount = 1,
+    long AutoExportPixels = 0)
 {
     public static SkiaRenderBackendOptions FromEnvironment() =>
         Parse(Environment.GetEnvironmentVariable("MAKO_RENDER_BACKEND"));
@@ -81,7 +82,8 @@ internal static class SkiaRenderDeviceFactory
         return options.Backend switch
         {
             SkiaRenderBackend.Cpu => new CpuSkiaRenderDevice(),
-            SkiaRenderBackend.Vulkan => VulkanSkiaRenderDevice.Create(options.EnableGpuPreview, options.PreviewTransport, options.ConcurrentDeviceCount),
+            SkiaRenderBackend.Vulkan => VulkanSkiaRenderDevice.Create(options.EnableGpuPreview, options.PreviewTransport,
+                options.ConcurrentDeviceCount, options.AutoExportPixels),
             _ => throw new InvalidOperationException($"不支持的 Skia 渲染后端：{options.Backend}。"),
         };
     }
@@ -166,6 +168,7 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
     internal bool SupportsDmaBufExport => _dmaBufExportEnabled && !_gpuPreviewFailed && !_disposed;
     internal GRContext GrContext => _context;
     internal uint QueueFamilyIndex => _queueFamily;
+    internal int ConcurrentDeviceCount { get; private init; }
     public PreviewDeviceIdentity PreviewIdentity => new(PreviewWireConventions.ApiVulkan, Info.Device ?? "Vulkan GPU", _vendorId, _deviceId);
 
     private VulkanSkiaRenderDevice(Instance instance, PhysicalDevice physicalDevice, Device device, Queue queue,
@@ -193,7 +196,8 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
 
     public SkiaRenderDeviceInfo Info { get; }
 
-    public static VulkanSkiaRenderDevice Create(bool enableGpuPreview = false, PreviewTransportKind? previewTransport = null, int concurrentDeviceCount = 1)
+    public static VulkanSkiaRenderDevice Create(bool enableGpuPreview = false, PreviewTransportKind? previewTransport = null,
+        int concurrentDeviceCount = 1, long autoExportPixels = 0)
     {
         SharpVkNativeLoader.EnsureInstalled();
         bool requireDmaBufExport = enableGpuPreview &&
@@ -291,6 +295,9 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
                 ?? throw new InvalidOperationException("Skia Ganesh 无法基于 Vulkan device 创建 GRContext。");
             // 按设备显存容量与并发设备数动态分配 Ganesh GPU 资源缓存预算，避免多路并行时累计显存膨胀。
             long deviceLocalBytes = QueryDeviceLocalMemoryBytes(physical);
+            if (autoExportPixels > 0)
+                concurrentDeviceCount = Math.Min(concurrentDeviceCount, ComputeExportLaneLimit(deviceLocalBytes,
+                    properties.DeviceType == PhysicalDeviceType.DiscreteGpu, autoExportPixels));
             long resourceCacheLimitBytes = ComputeVulkanResourceCacheLimitBytes(deviceLocalBytes, concurrentDeviceCount);
             context.SetResourceCacheLimit(resourceCacheLimitBytes);
             Interlocked.Increment(ref _contextInitializations);
@@ -298,7 +305,7 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
                 FormatDriverVersion(properties.DriverVersion), FormatApiVersion(properties.ApiVersion));
             var result = new VulkanSkiaRenderDevice(instance, physical, device, queue, extensions, backendContext, context,
                 vulkanLibrary, getRawProc, getSharpProc, info, (uint)family, properties.VendorID, properties.DeviceID,
-                enableGpuPreview, enableDmaBufExport);
+                enableGpuPreview, enableDmaBufExport) { ConcurrentDeviceCount = concurrentDeviceCount };
             instance = null; device = null; extensions = null; context = null;
             backendContext = null; vulkanLibrary = IntPtr.Zero;
             return result;
@@ -322,6 +329,16 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
                 () => { if (vulkanLibrary != IntPtr.Zero) NativeLibrary.Free(vulkanLibrary); });
             throw new InvalidOperationException($"Vulkan Skia 渲染设备初始化失败；已拒绝回落 CPU：{error.Message}", error);
         }
+    }
+
+    internal static int ComputeExportLaneLimit(long deviceLocalMemoryBytes, bool discrete, long pixels)
+    {
+        const long MiB = 1024 * 1024;
+        // 仅给固定输出、临时表面和每设备的最低缓存预留总显存的 1/5，其余留给用户效果和其他进程。
+        int maximum = discrete && deviceLocalMemoryBytes >= 6144 * MiB ? 6 : 4;
+        if (deviceLocalMemoryBytes <= 0) return maximum;
+        long perLane = 96 * MiB + Math.Clamp(pixels, 1, int.MaxValue) * 32;
+        return (int)Math.Clamp(deviceLocalMemoryBytes / 5 / perLane, 1, maximum);
     }
 
     internal static long ComputeVulkanResourceCacheLimitBytes(long deviceLocalMemoryBytes, int concurrentDeviceCount)

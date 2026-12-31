@@ -328,7 +328,7 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
     /// <summary>保留的日志行上限：够定位问题，又不会被长片刷爆内存。</summary>
     private const int MaxLogLines = 200;
 
-    /// <summary>有界编码帧队列容量：在并行渲染窗口与内存占用之间取得平衡。</summary>
+    /// <summary>编码队列最大容量，高分辨率时按池化后的帧大小和可用内存收缩。</summary>
     internal const int FrameQueueCapacity = 12;
 
     private readonly string _executablePath;
@@ -370,7 +370,8 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
 
         // 吸收并行绘制的短时突发，编码较慢时仍对导出施加背压。
         _frames = Channel.CreateBounded<RenderFrame>(
-            new BoundedChannelOptions(FrameQueueCapacity)
+            new BoundedChannelOptions(ExportConcurrencyController.EncoderQueueCapacity(
+                request.Width, request.Height, request.InputPixelFormat, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes))
             {
                 FullMode = BoundedChannelFullMode.Wait,
                 SingleReader = true,

@@ -2,7 +2,7 @@
   width: min(630px, 100%);
 }
 .dialog.branch-dialog.manage {
-  width: min(808px, 100%);
+  width: min(848px, 100%);
 }
 .branch-dialog .dbody > * {
   flex: none;
@@ -25,11 +25,20 @@
   line-height: var(--lh-relaxed);
 }
 .branch-grid {
-  min-width: 652px;
+  min-width: 706px;
+}
+.branch-grid-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px;
+  align-items: center;
+}
+.branch-grid-entry + .branch-grid-entry {
+  border-top: 1px solid var(--outline-variant);
 }
 .branch-grid-row {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) 78px 68px 86px 90px 46px 62px 18px;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr) 76px 58px 84px 84px 46px 70px 36px;
   gap: 8px;
   align-items: center;
   width: 100%;
@@ -55,7 +64,6 @@
   font-size: var(--fs-sm);
 }
 button.branch-grid-row {
-  border-top: 1px solid var(--outline-variant);
   cursor: pointer;
 }
 .branch-grid-row:is([data-hovered], [data-focus-visible]) {
@@ -65,11 +73,7 @@ button.branch-grid-row {
   outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
-.branch-grid-row[data-current] > span:first-child {
+.branch-grid-row[data-current] > span:first-child,
+.branch-edit {
   color: var(--primary);
-}
-.branch-grid-row > .ic {
-  width: 18px;
-  height: 18px;
-  color: var(--on-surface-variant);
 }

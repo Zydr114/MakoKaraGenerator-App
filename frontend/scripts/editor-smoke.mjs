@@ -516,6 +516,12 @@ try {
     '列表读回已保存的分支设置', 10_000,
   );
   check((await revision()) === before + 2, '改名后列表显示角色、语言、时间和扫色策略');
+  check(await page.eval(`(() => {
+    const headers = [...document.querySelectorAll('.branch-grid-head > span')];
+    return headers.length === 8 && ${branchRows}.every(row =>
+      headers.every((header, i) => Math.abs(header.getBoundingClientRect().left - row.children[i].getBoundingClientRect().left) < 1));
+  })()`), '管理分支列表各列与表头对齐');
+  check(!await ui.exists(page, 'button', '删除分支：主歌词', inDialog), '列表不提供主歌词删除按钮');
   await snapshot(page, 'sources');
   await ui.clickInDialog(page, '编辑分支：主歌词');
   await ui.waitDialog(page, '编辑分支');
@@ -567,8 +573,7 @@ try {
   // 删除翻译来源（确认），撤销后来源和关联都回来
   before = await revision();
   await manage();
-  await ui.clickInDialog(page, '编辑分支：中文翻译');
-  await ui.clickInDialog(page, '删除分支');
+  await ui.clickInDialog(page, '删除分支：中文翻译');
   await ui.waitDialog(page, '删除分支「中文翻译」？');
   await ui.clickInDialog(page, '删除');
   await page.waitFor(`${atRevision(before + 1)} && ${branchRows}.length === 1`, '删除翻译分支', 10_000);

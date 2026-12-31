@@ -12,7 +12,6 @@ import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
 import { Select, TextField } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
-import { Icon } from '../ui/Icon';
 import { animationText, BranchFields, BranchHint, TimingField, timingText } from './BranchFields';
 import { createBranch, defaultBranchDraft } from './branch-presets';
 
@@ -31,6 +30,42 @@ const noSubscription = () => () => {};
 const unavailable = (state: EditorState) => !!(state.summary.isReadOnly || state.pendingCommands || state.syncing || state.refreshFailed);
 const mayDiscard = () => confirmAction({ headline: '放弃未保存的分支设置？', description: '歌词草稿会继续保留。', confirmText: '放弃设置', danger: true });
 
+function useBranchChanges(props: BranchDialogProps, state: EditorState, revision = state.summary.projectRevision, onSaved?: () => void) {
+  const { session, dirtyIds } = props;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const stale = revision !== state.summary.projectRevision && !busy;
+  const locked = unavailable(state) || busy || stale;
+  const commit = async (edits: ProjectEditCommand[], message: string) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await session.command(edits.length === 1 ? edits[0]! : { type: 'project.applyEdits', edits }, {
+        guard: current => current === revision, preserveSelection: true,
+      });
+      if (!result) {
+        setError(session.state.notice?.message ?? '修改未提交。请核对分支设置。');
+        return;
+      }
+      await session.waitForRefresh();
+      if (result.changed) toast(message);
+      onSaved?.();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const canRemove = (branch: LyricBranchSummary) => !locked && branch.id !== state.primaryBranchId && branch.role !== 'primary'
+    && !dirtyIds?.has(branch.id) && session.supportsCommand('lyrics.removeBranch');
+  const remove = async (branch: LyricBranchSummary, changed = false) => {
+    if (!canRemove(branch)) return;
+    const label = branchScopeName({ branchId: branch.id, branches: state.branches ?? [] });
+    if (!await confirmAction({ headline: '删除分支「' + label + '」？', danger: true, confirmText: '删除',
+      description: '将删除其中的 ' + branch.lineCount + ' 行歌词' + (changed ? '，放弃未保存的设置' : '') + '。删除操作可撤销。' })) return;
+    await commit([{ type: 'lyrics.removeBranch', branchId: branch.id }], '已删除分支「' + label + '」');
+  };
+  return { busy, error, stale, locked, commit, canRemove, remove };
+}
+
 /** 统一分支入口，表格只显示实际设置，不从分支名反推用途。 */
 export function BranchDialog(props: BranchDialogProps) {
   const { session, orchestration, dirtyIds } = props;
@@ -41,19 +76,22 @@ export function BranchDialog(props: BranchDialogProps) {
   const [editingId, setEditingId] = useState<string>();
   const branches = state.branches ?? [];
   const editing = branches.find(b => b.id === editingId);
+  const { busy, locked, error, canRemove, remove } = useBranchChanges(props, state);
   const canCreate = session.supportsCommand('lyrics.addBranch') || session.supportsCommand('lyrics.addTranslationBranch');
 
   if (creating) return <CreateForm {...props} state={state} onBack={props.mode === 'create' ? props.onClose : () => setCreating(false)} />;
   if (editing) return <EditForm key={editing.id} {...props} state={state} branch={editing} model={model} onBack={() => setEditingId(undefined)} />;
-  return <Dialog open title="管理分支" className="branch-dialog manage" onClose={props.onClose}
-    headerExtra={<IconButton icon="close" label="关闭管理分支" onPress={props.onClose} />}
+  return <Dialog open title="管理分支" className="branch-dialog manage" dismissable={!busy} onClose={props.onClose}
+    headerExtra={<IconButton icon="close" label="关闭管理分支" isDisabled={busy} onPress={props.onClose} />}
     actions={<>
       {state.summary.isReadOnly && <span className="dnote">只读工程</span>}
-      <Button icon="add" variant="filled" isDisabled={unavailable(state) || !canCreate} onPress={() => setCreating(true)}>新建分支</Button>
+      <Button icon="add" variant="filled" isDisabled={locked || !canCreate} onPress={() => setCreating(true)}>新建分支</Button>
     </>}>
     <div className="branch-grid">
-      <div className="branch-grid-row branch-grid-head">
-        {['分支名称', '语言', '角色', '时间策略', '显示效果', '行数', '已关联'].map(label => <span key={label}>{label}</span>)}
+      <div className="branch-grid-entry">
+        <div className="branch-grid-row branch-grid-head">
+          {['分支名称', '语言', '角色', '时间策略', '显示效果', '行数', '已关联', '操作'].map(label => <span key={label}>{label}</span>)}
+        </div>
       </div>
       {branches.map(branch => {
         const { id, role, timingMode, language, lineCount } = branch;
@@ -61,20 +99,25 @@ export function BranchDialog(props: BranchDialogProps) {
         const primary = id === state.primaryBranchId;
         const program = model?.programByBranch.get(id);
         const linked = state.linesByBranch[id]?.filter(l => l.primaryLineId).length ?? 0;
-        return <AriaButton key={id} className="branch-grid-row" aria-label={'编辑分支：' + name} data-current={id === state.branchId || undefined}
-          onPress={() => setEditingId(id)}>
-          <span title={name}>{dirtyIds?.has(id) && '● '}{name}</span>
-          <span title={language}>{language || '—'}</span>
-          <span>{BRANCH_ROLE_TEXT[role]}</span>
-          <span>{timingText[timingMode]}</span>
-          <span>{program ? animationText(effectivePolicy(program.animationPolicy, primary)) : '—'}</span>
-          <span>{lineCount}</span>
-          <span>{primary ? '—' : linked + '/' + lineCount}</span>
-          <Icon name="chevron_right" />
-        </AriaButton>;
+        return <div key={id} className="branch-grid-entry">
+          <AriaButton className="branch-grid-row" aria-label={'编辑分支：' + name} data-current={id === state.branchId || undefined}
+            isDisabled={busy} onPress={() => setEditingId(id)}>
+            <span title={name}>{dirtyIds?.has(id) && '● '}{name}</span>
+            <span title={language}>{language || '—'}</span>
+            <span>{BRANCH_ROLE_TEXT[role]}</span>
+            <span>{timingText[timingMode]}</span>
+            <span>{program ? animationText(effectivePolicy(program.animationPolicy, primary)) : '—'}</span>
+            <span>{lineCount}</span>
+            <span>{primary ? '—' : linked + '/' + lineCount}</span>
+            <span className="branch-edit">编辑</span>
+          </AriaButton>
+          {!primary && <Button size="sm" variant="text" icon="delete" danger aria-label={'删除分支：' + name}
+            isDisabled={!canRemove(branch)} onPress={() => void remove(branch)}>删除</Button>}
+        </div>;
       })}
     </div>
-    {!!dirtyIds?.size && <span className="small faint">● 有未保存的歌词。行数和关联以工程中已保存的内容为准。</span>}
+    {error && <p className="errline" role="alert">{error}</p>}
+    {!!dirtyIds?.size && <span className="small faint">● 有未保存的歌词，请先保存或放弃对应草稿再删除分支。行数和关联以已保存的内容为准。</span>}
   </Dialog>;
 }
 
@@ -142,10 +185,7 @@ function EditForm(props: FormProps & { branch: LyricBranchSummary; model: Orches
   const [timing, setTiming] = useState(branch.timingMode);
   const [nextPolicy, setPolicy] = useState<PolicyChoice>();
   const policy = nextPolicy ?? (program?.animationPolicy as PolicyChoice | null) ?? 'role';
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const stale = revision !== state.summary.projectRevision && !busy;
-  const locked = unavailable(state) || busy || stale;
+  const { busy, locked, stale, error, commit, canRemove, remove } = useBranchChanges(props, state, revision, props.onBack);
   const configuring = !locked && session.supportsCommand('lyrics.configureBranch');
   const canAnimate = !locked && !!program && session.supportsCommand('orchestration.setProgramAnimationPolicy');
   const settingsChanged = name.trim() !== branch.name || language.trim() !== (branch.language ?? '') || role !== branch.role || timing !== branch.timingMode;
@@ -155,27 +195,8 @@ function EditForm(props: FormProps & { branch: LyricBranchSummary; model: Orches
   const blocked = locked || !changed || !name.trim() || (settingsChanged && !configuring) || (animationChanged && !canAnimate);
   const dirty = !!dirtyIds?.has(id);
   const dirtyPrimary = !!state.primaryBranchId && !!dirtyIds?.has(state.primaryBranchId);
-  const canRemove = !locked && !primary && !dirty && session.supportsCommand('lyrics.removeBranch');
   const canLink = !locked && !primary && !dirty && !dirtyPrimary && branch.lineCount > 0 && session.supportsCommand('lyrics.linkPrimaryLine');
   const constraint = program && model && karaokeOnlyReason(model, program);
-  const commit = async (edits: ProjectEditCommand[], message: string) => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      const result = await session.command(edits.length === 1 ? edits[0]! : { type: 'project.applyEdits', edits }, {
-        guard: current => current === revision, preserveSelection: true,
-      });
-      if (!result) {
-        setError(session.state.notice?.message ?? '修改未提交。请核对分支设置。');
-        return;
-      }
-      await session.waitForRefresh();
-      if (result.changed) toast(message);
-      props.onBack();
-    } finally {
-      setBusy(false);
-    }
-  };
   const save = () => {
     if (blocked) return;
     const edits: ProjectEditCommand[] = [];
@@ -183,17 +204,11 @@ function EditForm(props: FormProps & { branch: LyricBranchSummary; model: Orches
     if (animationChanged) edits.push(animationPolicyCommand(id, policy));
     void commit(edits, '已保存「' + name.trim() + '」的设置');
   };
-  const remove = async () => {
-    const label = branchScopeName({ branchId: id, branches: state.branches ?? [] });
-    if (!canRemove || !await confirmAction({ headline: '删除分支「' + label + '」？', danger: true, confirmText: '删除',
-      description: '将删除其中的 ' + branch.lineCount + ' 行歌词' + (changed ? '，放弃未保存的设置' : '') + '。删除操作可撤销。' })) return;
-    await commit([{ type: 'lyrics.removeBranch', branchId: id }], '已删除分支「' + label + '」');
-  };
   return <Dialog open title="编辑分支" className="branch-dialog" dismissable={!busy} onClose={() => void cancel(props.onClose)}
     headerExtra={<IconButton icon="close" label="关闭编辑分支" isDisabled={busy} onPress={() => void cancel(props.onClose)} />}
     actions={<>
       {!primary && <>
-        <Button variant="text" icon="delete" danger isDisabled={!canRemove} onPress={() => void remove()}>删除分支</Button>
+        <Button variant="text" icon="delete" danger isDisabled={!canRemove(branch)} onPress={() => void remove(branch, changed)}>删除分支</Button>
         <Button variant="text" icon="link" isDisabled={!canLink} onPress={() => void cancel(() => { props.onClose(); props.onLink(id); })}>关联主歌词…</Button>
       </>}
       <span className="spacer" />

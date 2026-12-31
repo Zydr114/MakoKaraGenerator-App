@@ -99,8 +99,38 @@ describe('中央分支管理', () => {
     ] });
   });
 
+  it('列表可直接删除副分支，取消不写入，确认后留在列表并校验修订', async () => {
+    const { command, onClose } = await mount('manage');
+    expect(button('删除分支：主歌词')).toBeUndefined();
+    expect(button('删除分支：译文').textContent).toBe('删除');
+    confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await click('删除分支：译文');
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+      headline: '删除分支「译文」？', description: '将删除其中的 2 行歌词。删除操作可撤销。', danger: true,
+    }));
+    expect(command).not.toHaveBeenCalled();
+    await click('删除分支：译文');
+    expect(command).toHaveBeenCalledExactlyOnceWith({ type: 'lyrics.removeBranch', branchId: 'a' },
+      expect.objectContaining({ preserveSelection: true }));
+    const { guard } = command.mock.calls[0]![1];
+    expect(guard(revision('1'))).toBe(true);
+    expect(guard(revision('2'))).toBe(false);
+    expect(button('编辑分支：主歌词')).toBeDefined();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('列表删除失败时显示错误并允许重试', async () => {
+    const { command } = await mount('manage');
+    command.mockResolvedValueOnce(undefined);
+    confirm.mockResolvedValueOnce(true);
+    await click('删除分支：译文');
+    expect(document.querySelector('.branch-dialog [role=alert]')?.textContent).toContain('修改未提交');
+    expect(button('删除分支：译文').disabled).toBe(false);
+  });
+
   it('主歌词角色不可修改，禁止删除；关联和删除不会碰到草稿', async () => {
     await mount('manage', { dirty: 'a' });
+    expect(button('删除分支：译文').disabled).toBe(true);
     await click('编辑分支：主歌词');
     expect(field('角色').querySelector('button')!.disabled).toBe(true);
     expect(button('删除分支')).toBeUndefined();
@@ -123,6 +153,7 @@ describe('中央分支管理', () => {
   it('只读模式允许查看，不提供写入', async () => {
     const { command } = await mount('manage', { readOnly: true });
     expect(button('新建分支').disabled).toBe(true);
+    expect(button('删除分支：译文').disabled).toBe(true);
     await click('编辑分支：译文');
     expect(field('分支名称').querySelector('input')!.disabled).toBe(true);
     expect(button('删除分支').disabled).toBe(true);

@@ -16,18 +16,16 @@ import { applyWithUndo } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { ContextMenu, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger } from '../ui/Menu';
-import { ImportLyricsDialog, PasteLyricsDialog, type ImportedReport } from './AddLyricsDialogs';
-import { ImportReportDialog } from './ImportReportDialog';
+import { hasImportReport, type AddLyricsMode } from './AddLyricsDialogs';
 import { lineActionItems, type LineAction, type LineActions } from './line-actions';
 import { linePerformerScope, type PerformerMarkers } from '../model/performers';
 import type { OpenPerformerEntry } from './PerformersPopover';
 import { LineList, type LineNote } from './LineList';
 import { statusCounts, type LineTimingContext } from './timing-guide';
 import { ResplitBranchDialog } from './ResplitDialogs';
-import { SourcesSheet } from './SourcesSheet';
 import { lineHasAnyTiming, type LyricsWorkMode } from './timing-keymap';
 
-export type AddLyricsMode = 'import' | 'paste' | null;
+export type { AddLyricsMode } from './AddLyricsDialogs';
 
 const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
 const idle = () => () => {};
@@ -45,12 +43,13 @@ function RepairGaps({ audio, count, blocked, onPress }: {
 const runImmediately = (run: () => void) => run();
 
 /**
- * 歌词页左栏（界面改版稿件 #lyrics）：标题行是来源选择（含“管理来源…”）、添加歌词、多选、来源操作；
+ * 歌词页左栏（界面改版稿件 #lyrics）：标题行是来源选择（含“管理分支…”）、添加歌词、多选、来源操作；
  * 下面是行列表，最下面一行是行数与时间状态的统计。多选时列表上方出现批量操作条。
  * 单行的操作（插入、复制、删除、重切、关联）在行编辑区标题栏的“行操作”里；右键一行在指针处弹出同样的菜单。
  */
 export const LinePane = memo(function LinePane(props: {
   adding: AddLyricsMode;
+  onManageBranches: () => void;
   setAdding: (value: AddLyricsMode) => void;
   marked: ReadonlySet<string>;
   setMarked: (ids: ReadonlySet<string>) => void;
@@ -79,11 +78,9 @@ export const LinePane = memo(function LinePane(props: {
   const { marked, setMarked } = props;
   const [removing, setRemoving] = useState<string | null>(null);
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
-  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [menu, setMenu] = useState<{ lineId: string; anchor: HTMLElement; at: { x: number; y: number } } | null>(null);
-  const { adding, setAdding } = props;
-  const [lastImport, setLastImport] = useState<ImportedReport | null>(null);
-  const [reportOpen, setReportOpen] = useState(false);
+  const { setAdding } = props;
+  const lastImport = hasImportReport(session);
   const [showTranslations, setShowTranslations] = useState(() => localStorage.getItem(SHOW_TRANSLATIONS_KEY) !== '0');
   const toggleTranslations = () => {
     localStorage.setItem(SHOW_TRANSLATIONS_KEY, showTranslations ? '0' : '1');
@@ -167,7 +164,7 @@ export const LinePane = memo(function LinePane(props: {
             label="歌词来源"
             onAction={(id) => {
               requestSwitch(() => {
-                if (id === 'manage') setSourcesOpen(true);
+                if (id === 'manage') props.onManageBranches();
                 else session.selectBranch(String(id));
               });
             }}
@@ -181,14 +178,14 @@ export const LinePane = memo(function LinePane(props: {
             </MenuSection>
             <MenuSeparator />
             <MenuItem id="manage" icon="library_books">
-              管理来源…
+              管理分支…
             </MenuItem>
           </Menu>
         </MenuTrigger>
         <span className="spacer" />
         <MenuTrigger>
           <IconButton icon="add" label="添加歌词" size="sm" isDisabled={!canImport && !canPaste && !lastImport} />
-          <Menu label="添加歌词" placement="bottom end" onAction={(id) => (id === 'report' ? setReportOpen(true) : setAdding(id as 'import' | 'paste'))}>
+          <Menu label="添加歌词" placement="bottom end" onAction={(id) => setAdding(id as AddLyricsMode)}>
             <MenuItem id="import" icon="upload_file" disabled={!canImport}>
               导入文件…
             </MenuItem>
@@ -381,27 +378,6 @@ export const LinePane = memo(function LinePane(props: {
         )}
       </ContextMenu>
       <ResplitBranchDialog session={session} branchId={state.branchId} open={resplitBranchOpen} onClose={() => setResplitBranchOpen(false)} />
-      <SourcesSheet
-        session={session}
-        state={state}
-        open={sourcesOpen}
-        onClose={() => setSourcesOpen(false)}
-        onLink={(branchId) => {
-          setSourcesOpen(false);
-          actions.openLink(branchId);
-        }}
-      />
-      <ImportLyricsDialog
-        session={session}
-        open={adding === 'import'}
-        onClose={() => setAdding(null)}
-        onImported={(imported) => {
-          setLastImport(imported);
-          setReportOpen(true);
-        }}
-      />
-      <PasteLyricsDialog session={session} state={state} open={adding === 'paste'} onClose={() => setAdding(null)} onLink={(branchId) => actions.openLink(branchId)} />
-      <ImportReportDialog imported={lastImport} open={reportOpen} onClose={() => setReportOpen(false)} />
     </aside>
   );
 });

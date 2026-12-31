@@ -57,6 +57,40 @@ public sealed partial class ExportCommitBoundaryTests : IDisposable
         Assert.Equal(1, render.DisposeCount);
     }
 
+    [Fact]
+    public async Task 核验与渲染释放可重叠且同时失败保留核验主因并回收暂存文件()
+    {
+        const ExportVideoFormat format = ExportVideoFormat.OpaqueMp4;
+        string output = OutputPath(format);
+        using SkiaRenderPipeline pipeline = new();
+        var options = Options(output, format);
+        TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var primary = new InvalidOperationException("verification");
+        var secondary = new IOException("renderer cleanup");
+        TrackingEncoder encoder = new();
+        TrackingRenderFactory render = new(pipeline, () =>
+        {
+            released.SetResult();
+            throw secondary;
+        });
+        var probe = new CallbackProbe(async (path, token) =>
+        {
+            await released.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.True(File.Exists(path));
+            Assert.False(File.Exists(output));
+            Assert.Equal(0, encoder.DisposeCount);
+            throw primary;
+        });
+        var exporter = new VideoExporter(pipeline, probe, encoder, render);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => exporter.ExportAsync(CreateProject("B"), options));
+        Assert.Same(primary, error);
+        Assert.Same(secondary, error.Data["RenderSessionCleanupFailure"]);
+        Assert.Equal(1, render.DisposeCount);
+        Assert.Equal(1, encoder.DisposeCount);
+        Assert.False(File.Exists(output));
+        AssertNoTemporaryFiles();
+    }
+
     [Theory]
     [InlineData(ExportVideoFormat.OpaqueMp4, false)]
     [InlineData(ExportVideoFormat.OpaqueMp4, true)]

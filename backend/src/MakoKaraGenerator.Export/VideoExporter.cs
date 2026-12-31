@@ -453,7 +453,7 @@ public sealed class VideoExporter
 
             ReportStage(ExportStage.Verifying, encoding.OutputByteSize);
 
-            ExportReport report = await BuildReportAsync(
+            var verification = BuildReportAsync(
                 options,
                 request,
                 encoding,
@@ -469,17 +469,33 @@ public sealed class VideoExporter
                 warnings,
                 missing,
                 stopwatch,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken);
+
+            // 成片核验只读取已结束编码的暂存文件，等待期间即可排空预览和绘制设备。
+            // 编码会话与文件仍归当前事务，核验与释放都成功才能发布，双重失败时保留核验错误。
+            var retirement = RetireRendererAsync();
+            ExportReport report;
+            try { report = await verification.ConfigureAwait(false); }
+            catch (Exception failure)
+            {
+                try { await retirement.ConfigureAwait(false); }
+                catch (Exception cleanup) { failure.Data["RenderSessionCleanupFailure"] = cleanup; }
+                throw;
+            }
+            await retirement.ConfigureAwait(false);
             report = report with { DiagnosticOccurrences = [.. sceneOccurrences] };
 
-            // 任何可能失败的运行资源释放也属于提交前事务。
-            if (preview is not null) await preview.FinishAsync().ConfigureAwait(false);
-            if (zeroCopyChannel is not null)
+            async Task RetireRendererAsync()
             {
-                await zeroCopyChannel.DisposeAsync().ConfigureAwait(false);
-                zeroCopyChannel = null;
+                if (preview is not null) await preview.FinishAsync().ConfigureAwait(false);
+                if (zeroCopyChannel is not null)
+                {
+                    await zeroCopyChannel.DisposeAsync().ConfigureAwait(false);
+                    zeroCopyChannel = null;
+                }
+                await renderLifetime.DisposeAsync().ConfigureAwait(false);
             }
-            await renderLifetime.DisposeAsync().ConfigureAwait(false);
+
             encodingDisposed = true;
             if (session is not null) await session.DisposeAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();

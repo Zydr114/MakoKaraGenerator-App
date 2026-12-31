@@ -20,9 +20,12 @@ public static class TextBlockSchedule
 
     /// <summary>取得不可变快照对应的文本块序列；调用者按时刻筛选，布局参考模式不筛选。</summary>
     public static ImmutableArray<ScheduledTextBlock> For(ProjectSnapshot snapshot)
-        => Schedules.GetValue(snapshot, static source => Build(source)).Blocks;
+        => Schedules.GetValue(snapshot, static source => Build(source, default)).Blocks;
 
-    private static Schedule Build(ProjectSnapshot snapshot)
+    internal static ImmutableArray<ScheduledTextBlock> For(ProjectSnapshot snapshot, CancellationToken token) =>
+        token.CanBeCanceled ? Schedules.GetValue(snapshot, source => Build(source, token)).Blocks : For(snapshot);
+
+    private static Schedule Build(ProjectSnapshot snapshot, CancellationToken token)
     {
         var tree = snapshot.LyricPresentation;
         if (!tree.Nodes.Any(node => node.TextBlock is { Enabled: true })) return new([]);
@@ -33,6 +36,7 @@ public static class TextBlockSchedule
         var blocks = ImmutableArray.CreateBuilder<ScheduledTextBlock>();
         foreach (var node in tree.Nodes)
         {
+            token.ThrowIfCancellationRequested();
             if (node.TextBlock is not { Enabled: true } block) continue;
             var rows = TextBlockResolver.ResolveRows(block, tree.SongFields);
             if (rows.IsEmpty) continue;

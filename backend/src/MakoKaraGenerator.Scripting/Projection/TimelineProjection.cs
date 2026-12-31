@@ -92,7 +92,7 @@ public sealed class TimelineProjection
         {
             const int MaximumEntries = 200_000;
             NormalizedSnapshot = snapshot with { LyricPresentation = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics) };
-            SourceLines = TextPresentationCatalog.For(snapshot).Branches
+            SourceLines = TextPresentationCatalog.For(snapshot, token).Branches
                 .SelectMany(branch => branch.Lines.Select(line => (Key: (new BranchId(branch.Id), new LineId(line.Id)), Line: line)))
                 .ToImmutableDictionary(static item => item.Key, static item => item.Line);
             StaticCustomBranches = TimelineProjection.StaticCustomBranches(NormalizedSnapshot);
@@ -251,7 +251,7 @@ public sealed class TimelineProjection
             throw new PreparedFrameException("DuplicateTimelineEvent", "固定事件表中存在重复身份，不能悄悄去重。");
         return new(content, scene, [.. events])
         {
-            NodeOwners = TextPresentationCatalog.For(snapshot).Branches
+            NodeOwners = TextPresentationCatalog.For(snapshot, cancellationToken).Branches
                 .Where(static branch => branch.OwnerNodeId is not null)
                 .ToImmutableDictionary(static branch => new BranchId(branch.Id), static branch => new NodeId(branch.OwnerNodeId!)),
         };
@@ -291,7 +291,7 @@ public sealed class TimelineProjection
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
         SortedSet<long> boundaries = [0];
         // 独立显示区间只引入可见性边界。演唱事件始终由真实定时数据派生。
-        foreach (var row in TextPresentationCatalog.For(snapshot).Rows)
+        foreach (var row in TextPresentationCatalog.For(snapshot, cancellationToken).Rows)
         {
             if (row.StartUs >= row.EndUs) continue;
             boundaries.Add(row.StartUs);

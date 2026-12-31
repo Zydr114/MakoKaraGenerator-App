@@ -83,8 +83,8 @@ public static partial class LyricSceneSampler
         ArgumentNullException.ThrowIfNull(snapshot);
         cancellationToken.ThrowIfCancellationRequested();
         var identities = NeedsLoadIdentities(snapshot) ? LoadIdentities(snapshot, cancellationToken) : null;
-        var definition = SceneDefinitionBuilder.Build(snapshot);
-        var captions = TextPresentationCatalog.For(snapshot);
+        var captions = TextPresentationCatalog.For(snapshot, cancellationToken);
+        var definition = captions.Extend(SceneDefinitionBuilder.BuildEditable(snapshot));
         snapshot = snapshot with { LyricPresentation = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics) };
         var lines = SampleLines(snapshot, timeUs);
         if (identities is not null) lines = identities.Apply(lines, timeUs);

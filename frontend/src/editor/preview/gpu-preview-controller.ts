@@ -1,5 +1,6 @@
 import { BackendError, ObservableValue, OutcomeUnknownError, type MakoClient } from '../../client';
 import type { DesktopPreviewBridge, GpuDiagnosticsSummary, GpuPlaybackState, GpuPreviewStreamState, PreviewSize, PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
+import { FrameNotifications, sameDiagnostics } from './frame-notifications';
 import { knownRenderFailureText } from './render-failure-text';
 
 export interface GpuPreviewViewState {
@@ -135,7 +136,7 @@ export class GpuPreviewController {
   private needsReconcile = false;
   /** 背景媒体特征分析推进后，同一修订的固定输入需要重新捕获。 */
   private inputStale = false;
-  private lastPlayingStateUpdateMs = 0;
+  private readonly frameNotifications = new FrameNotifications();
   private earlyDrawn: { streamId: string; producerEpoch: string; inputGeneration: string; timelineResetId: string | undefined; timeUs: number; diagnostics?: GpuDiagnosticsSummary } | undefined;
   private readonly timings:{kind:string;streamId:string;inputGeneration:string;sourceRevision:string;rendererPerformanceMs:number}[]=[];
   private inputEffective(kind:string):void {
@@ -175,16 +176,21 @@ export class GpuPreviewController {
         return;
       }
       if (this.blocked) return;
-      if(event.diagnostics)this.state$.set({...this.state$.get(),diagnostics:event.diagnostics});
-      if(event.type==='drawn'&&this.attached&&current&&event.streamId===current.streamId&&event.producerEpoch===current.producerEpoch&&event.inputGeneration===current.inputGeneration&&event.timelineResetId===this.want?.playback.timelineResetId&&event.timeUs!==undefined){
-        const prev=this.state$.get();
-        const isPlaying=this.want?.playback.mode==='playing';
-        const sameMeta=prev.status==='ready'&&prev.api===current.api&&prev.transport===current.transport&&prev.frameRevision===current.source.sourceRevision&&prev.frameTimelineResetId===event.timelineResetId&&event.diagnostics===undefined;
-        const nowMs=performance.now();
-        if(!isPlaying||!sameMeta||nowMs-this.lastPlayingStateUpdateMs>=80){
-          this.lastPlayingStateUpdateMs=nowMs;
-          this.state$.set({status:'ready',api:current.api,transport:current.transport,frameRevision:current.source.sourceRevision as Revision,frameTimeUs:event.timeUs,frameTimelineResetId:event.timelineResetId,...(event.diagnostics?{diagnostics:event.diagnostics}:{})});
+      const view = this.state$.get();
+      if (event.type !== 'drawn') {
+        if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
+          this.state$.set({ ...view, diagnostics: event.diagnostics });
         }
+        return;
+      }
+      if (this.attached && current && event.streamId === current.streamId && event.producerEpoch === current.producerEpoch
+          && event.inputGeneration === current.inputGeneration && event.timelineResetId === this.want?.playback.timelineResetId
+          && event.timeUs !== undefined && this.frameNotifications.shouldPublish(event, view, this.want?.playback.mode === 'playing')) {
+        this.state$.set({
+          status: 'ready', api: current.api, transport: current.transport,
+          frameRevision: current.source.sourceRevision as Revision, frameTimeUs: event.timeUs, frameTimelineResetId: event.timelineResetId,
+          ...(event.diagnostics ? { diagnostics: event.diagnostics } : {}),
+        });
       }
     });
   }

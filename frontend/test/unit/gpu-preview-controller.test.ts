@@ -87,6 +87,49 @@ it('captures media updates during create before attaching and sending the first 
   }finally{controller.dispose();await flushDesktopPreviewOperations();}
 });
 
+it.each(['null', 'warning'] as const)('limits playback UI notifications with %s wire diagnostics without delaying seeks or warning changes',async kind=>{
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const f=fixture(); const controller=f.make();
+  const playing: GpuPlaybackState = {
+    mode:'playing', mediaTimeUs:0, rate:1, targetFps:60, timelineResetId:'playing', samplePerformanceMs:now,
+  };
+  const warning = (message: string) => ({ total:1, warningCount:1, errorCount:0, truncated:false,
+    items:[{ severity:'warning', code:'BackgroundMediaUnavailable', message }] });
+  const draw = (timeUs: number, diagnostics: ReturnType<typeof warning> | null, reset='playing') => {
+    // 两种传输都经过 Worker JSON。无诊断时是 null，有诊断时每帧得到新对象。
+    f.emit(JSON.parse(JSON.stringify({ type:'drawn',streamId:'s1',producerEpoch:'1',inputGeneration:'1',
+      timelineResetId:reset,timeUs,diagnostics })));
+  };
+  try{
+    controller.show(revision('1'),playing);
+    await flushDesktopPreviewOperations();
+    const publish=vi.fn();
+    controller.state$.subscribe(publish);
+    for(let i=0;i<60;i++){
+      now=i*1000/60;
+      draw(Math.round(now*1000),kind==='warning'?warning('背景资源不可用'):null);
+    }
+    expect(publish).toHaveBeenCalledTimes(12);
+    draw(990_000,warning('诊断变化'));
+    expect(publish).toHaveBeenCalledTimes(13);
+    expect(controller.state$.get().diagnostics?.items[0]?.message).toBe('诊断变化');
+    draw(991_000,null);
+    expect(controller.state$.get().diagnostics).toBeUndefined();
+    expect(publish).toHaveBeenCalledTimes(14);
+    controller.show(revision('1'),{...playing,timelineResetId:'jump',mediaTimeUs:3_000_000});
+    await flushDesktopPreviewOperations();
+    draw(992_000,warning('过期诊断'));
+    expect(publish).toHaveBeenCalledTimes(14);
+    draw(3_000_000,null,'jump');
+    expect(controller.state$.get().frameTimeUs).toBe(3_000_000);
+    controller.show(revision('1'),{...playing,mode:'paused',timelineResetId:'jump',mediaTimeUs:3_000_100});
+    await flushDesktopPreviewOperations();
+    draw(3_000_100,null,'jump');
+    expect(controller.state$.get().frameTimeUs).toBe(3_000_100);
+  }finally{controller.dispose();await flushDesktopPreviewOperations();}
+});
+
 it.each(['create','replace'] as const)('converges to a revision received during a conflicting %s',async(operation)=>{
   const gate=deferred();let fail=true;
   const conflict=()=>fail?(fail=false,new BackendError(409,{code:'revisionConflict',field:operation==='create'?'expectedProjectRevision':'expectedRevision',message:'stale source',protocolVersion:'1'})):undefined;

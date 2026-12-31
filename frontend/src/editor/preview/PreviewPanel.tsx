@@ -174,7 +174,7 @@ function StaticPreviewPanel(props: PanelProps) {
   const replacing = !!props.replacement;
   useEffect(() => {
     if (!controller || replacing) return;
-    let last: { timeUs: number; revision: Revision } | undefined;
+    let last: { timeUs: number; revision: Revision; periodic: boolean } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = (periodic = false) => {
       clearTimeout(timer);
@@ -182,8 +182,8 @@ function StaticPreviewPanel(props: PanelProps) {
       if (audio?.state.status === 'error') return;
       const timeUs = previewTimeUs(audio);
       const revision = session.latestRevision;
-      if (last?.timeUs !== timeUs || last.revision !== revision) {
-        last = { timeUs, revision };
+      if (last?.timeUs !== timeUs || last.revision !== revision || (last.periodic && !periodic)) {
+        last = { timeUs, revision, periodic };
         if (periodic) controller.show(timeUs, revision, 'playback');
         else controller.show(timeUs, revision);
       }

@@ -27,6 +27,30 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
         /// <summary>遮罩的分段：每段在自己的矩形内取线性或常数的 m。</summary>
         public List<WipePiece> Pieces { get; } = [];
 
+        // 已唱完的独立元素通常由墨迹和左右延伸三块相接的矩形覆盖完整剪裁。
+        // 只记录可以证明连续的一段。中间有空洞时不能使用整条路径的包围框判定。
+        private SKRect _solid;
+
+        internal void AddSung(SKRect rect)
+        {
+            Sung.AddRect(rect);
+            if (rect.IsEmpty) return;
+            if (_solid.IsEmpty) _solid = rect;
+            else if (_solid.Top == rect.Top && _solid.Bottom == rect.Bottom
+                && rect.Left <= _solid.Right && rect.Right >= _solid.Left)
+                _solid = SKRect.Union(_solid, rect);
+        }
+
+        internal bool CoversClip(SKMatrix matrix, SKRectI clip)
+        {
+            if (_solid.IsEmpty || matrix.SkewX != 0 || matrix.SkewY != 0
+                || matrix.Persp0 != 0 || matrix.Persp1 != 0 || matrix.Persp2 != 1) return false;
+            var mapped = matrix.MapRect(_solid);
+            return float.IsFinite(mapped.Width) && float.IsFinite(mapped.Height)
+                && mapped.Left <= clip.Left && mapped.Right >= clip.Right
+                && mapped.Top <= clip.Top && mapped.Bottom >= clip.Bottom;
+        }
+
         public void Dispose() => Sung.Dispose();
     }
 
@@ -97,7 +121,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
                 }
                 else if (bridge.IsHardSung && high > low)
                 {
-                    wipe.Sung.AddRect(new SKRect(low, bounds.Top, high, bounds.Bottom));
+                    wipe.AddSung(new SKRect(low, bounds.Top, high, bounds.Bottom));
                 }
                 continue;
             }
@@ -181,7 +205,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
         float low = Math.Min(left, right), high = Math.Max(left, right);
         // m = 1 的一侧：从左向右时在 full 左边，从右向左时在 full 右边。
         float sungLow = direction > 0 ? low : Math.Max(low, full), sungHigh = direction > 0 ? Math.Min(high, full) : high;
-        if (sungHigh > sungLow) wipe.Sung.AddRect(new SKRect(sungLow, bounds.Top, sungHigh, bounds.Bottom));
+        if (sungHigh > sungLow) wipe.AddSung(new SKRect(sungLow, bounds.Top, sungHigh, bounds.Bottom));
         float bandLow = Math.Max(low, Math.Min(full, empty)), bandHigh = Math.Min(high, Math.Max(full, empty));
         if (bandHigh <= bandLow) return;
         wipe.Band.Add(new SKRect(bandLow, bounds.Top, bandHigh, bounds.Bottom));
@@ -193,7 +217,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
     private static void AddConstant(WipePartition wipe, SKRect rect, float mask)
     {
         if (!(rect.Right > rect.Left) || mask <= 0f) return;
-        if (mask >= 1f) { wipe.Sung.AddRect(rect); return; }
+        if (mask >= 1f) { wipe.AddSung(rect); return; }
         wipe.Band.Add(rect);
         wipe.Pieces.Add(new(rect, 0f, 0f, mask));
     }
@@ -243,7 +267,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
             bool? requested = capture?.SungOnly == true ? true : capture?.RequestedSungPass;
             if (!hasSung && requested == true) return;
             // Ganesh 对相交/相减边界的取整可能不同。只栅格化一次，两个方向共享同一组设备像素。
-            using var pixels = hasSung && usesVulkanClip() ? SungPixels(canvas, wipe.Sung) : null;
+            using var pixels = hasSung && usesVulkanClip() ? SungPixels(canvas, wipe) : null;
             if (requested != true) Hard(false);
             if (hasSung && requested != false) Hard(true);
             void Hard(bool sung)
@@ -424,11 +448,14 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
         if (reached > start) regions.AddRect(new SKRect(start, bounds.Top, reached, bounds.Bottom));
     }
 
-    private static SKRegion SungPixels(SKCanvas canvas, SKPath regions)
+    private static SKRegion SungPixels(SKCanvas canvas, WipePartition wipe)
     {
-        using var devicePath = new SKPath(regions);
-        devicePath.Transform(canvas.TotalMatrix);
-        using var clipBounds = new SKRegion(canvas.DeviceClipBounds);
+        var matrix = canvas.TotalMatrix;
+        var bounds = canvas.DeviceClipBounds;
+        if (wipe.CoversClip(matrix, bounds)) return new SKRegion(bounds);
+        using var devicePath = new SKPath(wipe.Sung);
+        devicePath.Transform(matrix);
+        using var clipBounds = new SKRegion(bounds);
         var pixels = new SKRegion();
         pixels.SetPath(devicePath, clipBounds);
         return pixels;

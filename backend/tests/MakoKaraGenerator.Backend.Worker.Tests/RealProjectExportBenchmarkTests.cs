@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
@@ -51,7 +52,10 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
             renderBackend: backend, graphPixelChecks: false), ProjectSnapshot.FromProject(project), timeline, first);
         using var pipeline = new SkiaRenderPipeline();
         var probe = new FfmpegMediaProbe(TestMediaToolPaths.Ffprobe);
-        var exporter = new VideoExporter(pipeline, probe, new FfmpegMediaEncoder(TestMediaToolPaths.Ffmpeg), factory);
+        IMediaEncoder outputEncoder = new FfmpegMediaEncoder(TestMediaToolPaths.Ffmpeg);
+        if (Environment.GetEnvironmentVariable("MAKO_EXPORT_BENCH_RAW_HASH") == "1")
+            outputEncoder = new HashingEncoder(outputEncoder);
+        var exporter = new VideoExporter(pipeline, probe, outputEncoder, factory);
         string outputPath = temp.FilePath("window.mp4");
         int previewCount = 0;
         var progress = new ProgressLog();
@@ -68,6 +72,11 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
         Assert.Equal(0, report.FailedFrames);
         Assert.Equal(0, report.DroppedFrames);
         if (preview) Assert.True(previewCount > 0);
+        if (outputEncoder is HashingEncoder hashing)
+        {
+            Assert.Equal(count, hashing.Hashes.Count);
+            output.WriteLine("EXPORT_RAW_HASH " + JsonSerializer.Serialize(hashing.Hashes));
+        }
         var file = await probe.ProbeFileAsync(outputPath, countFrames: true, forcedInputFormat: null);
         Assert.Equal(count, file?.Video?.DecodedFrameCount);
         Assert.Equal(project.Composition.CanvasWidth, file?.Video?.Width);
@@ -95,6 +104,32 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
     private static int ReadInt(string variable, int fallback) =>
         Environment.GetEnvironmentVariable(variable) is { Length: > 0 } text
             ? int.Parse(text, CultureInfo.InvariantCulture) : fallback;
+
+    // 仅用于逐帧一致性验证。此包装器只暴露普通像素管道，避免为 DMA-BUF 额外读回。
+    private sealed class HashingEncoder(IMediaEncoder inner) : IMediaEncoder
+    {
+        internal List<string> Hashes { get; } = [];
+        public bool SupportsFastPixelFormats => inner.SupportsFastPixelFormats;
+        public async Task<IVideoEncodingSession> StartAsync(VideoEncodingRequest request, CancellationToken cancellationToken = default)
+            => new HashingSession(await inner.StartAsync(request, cancellationToken), Hashes);
+
+        private sealed class HashingSession(IVideoEncodingSession session, List<string> hashes) : IVideoEncodingSession
+        {
+            public int FramesWritten => session.FramesWritten;
+            public string? ActualVideoEncoder => session.ActualVideoEncoder;
+            public long CurrentOutputBytes => session.CurrentOutputBytes;
+            public Task WriteFrameAsync(RenderFrame frame, CancellationToken cancellationToken = default)
+            {
+                try { hashes.Add(Convert.ToHexStringLower(SHA256.HashData(frame.Pixels))); }
+                catch { frame.Dispose(); throw; }
+                return session.WriteFrameAsync(frame, cancellationToken);
+            }
+
+            public Task<VideoEncodingResult> CompleteAsync(CancellationToken cancellationToken = default)
+                => session.CompleteAsync(cancellationToken);
+            public ValueTask DisposeAsync() => session.DisposeAsync();
+        }
+    }
 
     private sealed class ProgressLog : IProgress<ExportProgress>
     {

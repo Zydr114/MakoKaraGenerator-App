@@ -38,6 +38,8 @@ public sealed partial class FfmpegVideoFrameProvider
         private bool _scaledOutputUnavailable;
         private bool _hwDecodeUnavailable;
         private bool _usingHwDecode;
+        private bool _allowDeferredDownload;
+        private bool _usingDeferredDownload;
         private bool _socketUnavailable;
         private readonly TimeSpan _operationTimeout;
         private readonly string? _demuxer;
@@ -53,6 +55,8 @@ public sealed partial class FfmpegVideoFrameProvider
             FrameRate = metadata.FrameRate > 0 ? metadata.FrameRate : 25;
             DurationUs = metadata.DurationUs;
             _scaledOutputUnavailable = metadata.HasDisplayTransform;
+            _allowDeferredDownload = OperatingSystem.IsLinux() && ffmpegPath == DefaultExecutableName
+                && metadata.CanDeferVaapiDownload;
             SetFrameSize(Width, Height);
         }
         public bool HasStableFrameIdentity => true;
@@ -123,12 +127,14 @@ public sealed partial class FfmpegVideoFrameProvider
                         ReaderEnd end = await _reader!.ConfigureAwait(false);
                         var errors = _process!.Errors;
                         bool wasHwDecode = _usingHwDecode;
+                        bool deferredDownload = _usingDeferredDownload;
                         await DisposeProcessAsync().ConfigureAwait(false);
                         deadline.ThrowIfExpired();
                         if (wasHwDecode && !_hwDecodeUnavailable)
                         {
-                            // 硬解在首帧、seek 后或中途失败（含不完整帧或管道 IO 异常）时，单次回退至纯软件解码继续从 target 帧读取。
-                            _hwDecodeUnavailable = true;
+                            // 部分驱动不支持显式下载。先按原有 VAAPI 路径重试，硬解仍失败再退至软解。
+                            if (deferredDownload) _allowDeferredDownload = false;
+                            else _hwDecodeUnavailable = true;
                             await RestartAsync(target, deadline.Token).ConfigureAwait(false);
                             continue;
                         }
@@ -232,9 +238,13 @@ public sealed partial class FfmpegVideoFrameProvider
             var args = new List<string> { "-v", "error" };
             AddSelfContainedArguments(args, _demuxer);
             bool useHwDecode = TryAddHardwareDecodeArguments(args);
+            bool deferDownload = useHwDecode && _allowDeferredDownload && target > 0;
+            if (deferDownload) args.AddRange(["-hwaccel_output_format", "vaapi"]);
             if (target > 0)
             { args.Add("-ss"); args.Add((target / FrameRate).ToString("0.######", CultureInfo.InvariantCulture)); }
             args.AddRange(["-i", _path, "-an", "-sn"]);
+            // 精确定位的 trim 位于滤镜链前。保留关键帧至目标间的硬件表面，只回传实际输出的帧。
+            string? filter = null;
             if (_outputWidth != Width || _outputHeight != Height)
             {
                 if (Width % _outputWidth == 0 && Height % _outputHeight == 0
@@ -242,16 +252,19 @@ public sealed partial class FfmpegVideoFrameProvider
                 {
                     int factor = Width / _outputWidth;
                     string shift = factor % 2 == 0 ? $",pad={Width + 1}:{Height + 1}:1:1,crop={Width}:{Height}:0:0" : string.Empty;
-                    args.AddRange(["-vf", $"format=bgra,format=gbrap{shift},zscale={_outputWidth}:{_outputHeight}:filter=point,format=bgra"]);
+                    filter = $"format=bgra,format=gbrap{shift},zscale={_outputWidth}:{_outputHeight}:filter=point,format=bgra";
                 }
                 else if (2L * Width == 3L * _outputWidth && 2L * Height == 3L * _outputHeight)
                 {
                     // 3:2 的源采样点交替落在 .75 和 .25，均不压在像素边界。先固定 BGRA 转色，
                     // 再按平面取样，避免 swscale 直接缩放 packed BGRA 时改动半透明像素的 alpha。
-                    args.AddRange(["-vf", $"format=bgra,format=gbrap,scale={_outputWidth}:{_outputHeight}:flags=neighbor,format=bgra"]);
+                    filter = $"format=bgra,format=gbrap,scale={_outputWidth}:{_outputHeight}:flags=neighbor,format=bgra";
                 }
-                else args.AddRange(["-vf", $"format=bgra,scale={_outputWidth}:{_outputHeight}:flags=neighbor"]);
+                else filter = $"format=bgra,scale={_outputWidth}:{_outputHeight}:flags=neighbor";
             }
+            if (deferDownload)
+                filter = filter is null ? "hwdownload,format=nv12" : "hwdownload,format=nv12," + filter;
+            if (filter is not null) args.AddRange(["-vf", filter]);
             // rawvideo 只封装 BGRA。关闭输出端帧线程的排队，输入解码和缩放仍使用 FFmpeg 原并发。
             args.AddRange(["-threads:v", "1", "-f", "rawvideo", "-pix_fmt", "bgra"]);
             using var socket = !_socketUnavailable && _frameBytes >= 512 * 1024 && _ffmpegPath == DefaultExecutableName
@@ -284,6 +297,7 @@ public sealed partial class FfmpegVideoFrameProvider
                 next = OwnedMediaProcess.Start(_ffmpegPath, args);
             }
             _usingHwDecode = useHwDecode;
+            _usingDeferredDownload = deferDownload;
             _process = next;
             _prefetchCancellation = new CancellationTokenSource();
             _frames = Channel.CreateBounded<PrefetchedFrame>(new BoundedChannelOptions(_plan.Prefetch)
@@ -334,6 +348,7 @@ public sealed partial class FfmpegVideoFrameProvider
         {
             while (_recent.TryDequeue(out var cached)) ReturnBuffer(cached.Frame.Pixels);
             _usingHwDecode = false;
+            _usingDeferredDownload = false;
             var process = Interlocked.Exchange(ref _process, null);
             if (process is null) return;
             _prefetchCancellation!.Cancel();

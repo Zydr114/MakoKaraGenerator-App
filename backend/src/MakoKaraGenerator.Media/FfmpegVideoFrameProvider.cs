@@ -150,7 +150,7 @@ public sealed partial class FfmpegVideoFrameProvider : IVideoFrameProvider
         using var deadline = new MediaOperationDeadline(_operationTimeout, caller);
         var args = new List<string> { "-v", "error" };
         AddSelfContainedArguments(args, demuxer);
-        args.AddRange(["-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate:stream_tags=rotate:stream_side_data=side_data_type,displaymatrix,rotation:format=duration", "-of", "json", path]);
+        args.AddRange(["-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate,codec_name,pix_fmt:stream_tags=rotate:stream_side_data=side_data_type,displaymatrix,rotation:format=duration", "-of", "json", path]);
         using var process = OwnedMediaProcess.Start(_ffprobePath, args);
         using var cancellation = deadline.Token.Register(process.Terminate);
         string json;
@@ -177,7 +177,9 @@ public sealed partial class FfmpegVideoFrameProvider : IVideoFrameProvider
                 ReadInt(stream, "height"),
                 ReadFrameRate(ReadString(stream, "avg_frame_rate")),
                 ReadDurationUs(root),
-                HasDisplayTransform(stream));
+                HasDisplayTransform(stream),
+                ReadString(stream, "codec_name"),
+                ReadString(stream, "pix_fmt"));
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or OverflowException)
         { throw new IOException("FFprobe 输出不是有效的视频元数据。", error); }
@@ -263,5 +265,10 @@ public sealed partial class FfmpegVideoFrameProvider : IVideoFrameProvider
         node[name] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
     /// <summary>探测结果。</summary>
-    private readonly record struct VideoMetadata(int Width, int Height, double FrameRate, long DurationUs, bool HasDisplayTransform);
+    internal readonly record struct VideoMetadata(int Width, int Height, double FrameRate, long DurationUs,
+        bool HasDisplayTransform, string? Codec, string? PixelFormat)
+    {
+        // 只为已验证的 VAAPI 8 位 4:2:0 输出设置显式下载格式。其余位深、转向或色度沿用原生协商。
+        internal bool CanDeferVaapiDownload => !HasDisplayTransform && Codec == "av1" && PixelFormat == "yuv420p";
+    }
 }

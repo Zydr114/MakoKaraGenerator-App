@@ -5,6 +5,20 @@ namespace MakoKaraGenerator.Media.Tests;
 
 public sealed class VideoFrameCacheTests
 {
+    [Theory]
+    [InlineData("av1", "yuv420p", false, true)]
+    [InlineData("av1", "yuv420p", true, false)]
+    [InlineData("av1", "yuv420p10le", false, false)]
+    [InlineData("av1", "yuv444p", false, false)]
+    [InlineData("av1", null, false, false)]
+    [InlineData(null, "yuv420p", false, false)]
+    [InlineData("vp9", "yuv420p", false, false)]
+    public void 延迟硬件回传只接受已验证的原方向八位AV1(string? codec, string? format, bool rotated, bool expected)
+    {
+        var metadata = new FfmpegVideoFrameProvider.VideoMetadata(1920, 1080, 30, 10_000_000, rotated, codec, format);
+        Assert.Equal(expected, metadata.CanDeferVaapiDownload);
+    }
+
     [Fact]
     public async Task 真实30fps背景以60fps取前六次只启动一个解码器且像素正确()
     {

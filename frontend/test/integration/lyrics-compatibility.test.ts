@@ -84,12 +84,17 @@ function expectKaraoke(value: EditableLyricLine[]): void {
 }
 
 describe('KRL、ASS 和 TTML 兼容性（真实 HTTP）', () => {
-  it('KRL 新建、替换、撤销和重做同步刷新编辑器的歌词与名册', async () => {
-    const initial = await client.assets.upload(new Blob(['【@甲】[0:01]东[0:02]']), { fileName: 'first.krl' });
+  it('KRL 预检、新建、替换、撤销和重做同步刷新编辑器的歌词、注音与名册', async () => {
+    const dual = '【@甲】{海|[0:01:00]う[0:01:50]み>[0:01]u[0:01:50]mi}{へ|>[0:02]e}[0:03]';
+    const initial = await client.assets.upload(new Blob([dual]), { fileName: 'first.krl' });
+    expectKaraoke((await client.assets.lyricsImportPlan({ assetId: initial.assetId })).previewLines);
     const id = await create('KRL 创建', initial.assetId);
+    expectKaraoke(await lines(id));
     const editor = await EditorSession.attach(client, id);
     try {
       const original = editor.state.performers;
+      const ruby = editor.state.lines[0]!.ruby;
+      expect(ruby).toMatchObject([{ baseTokenId: editor.state.lines[0]!.tokens[0]!.id, text: 'うみ' }]);
       expect(original.map(p => p.name)).toEqual(['甲']);
       expect(editor.state.lines[0]?.performerIds).toEqual([original[0]!.id]);
       const sample = await readFile(new URL('../../../backend/example/krl-performers.krl', import.meta.url), 'utf8');
@@ -112,14 +117,23 @@ describe('KRL、ASS 和 TTML 兼容性（真实 HTTP）', () => {
       ]);
       expect(editor.state.lines[1]?.performerIds).toEqual([roster[1]!.id, roster[0]!.id]);
       expect(editor.state.lines[2]?.performerIds).toEqual([roster[1]!.id]);
+      expect(editor.state.lines[0]?.ruby).toEqual([]);
       await editor.command({ type: 'history.undo' });
       await editor.waitForRefresh();
-      expect(editor.state.lines[0]?.text).toBe('东');
+      expect(editor.state.lines[0]?.text).toBe('海へ');
+      expect(editor.state.lines[0]?.ruby).toEqual(ruby);
       expect(editor.state.performers).toEqual(original);
       await editor.command({ type: 'history.redo' });
       await editor.waitForRefresh();
       expect(editor.state.lines[0]?.text).toBe('南北');
+      expect(editor.state.lines[0]?.ruby).toEqual([]);
       expect(editor.state.performers).toEqual(roster);
+      await editor.command({
+        type: 'lyrics.importAsset', assetId: initial.assetId, destination: { kind: 'existing', branchId: 'primary' },
+      });
+      await editor.waitForRefresh();
+      expectKaraoke(await lines(id));
+      expect(editor.state.lines[0]?.ruby[0]?.baseTokenId).toBe(editor.state.lines[0]!.tokens[0]!.id);
     } finally {
       editor.dispose();
     }

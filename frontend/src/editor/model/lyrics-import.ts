@@ -13,7 +13,7 @@ export const IMPORTER_OPTIONS: readonly { value: string; label: string }[] = [
   { value: '', label: '自动识别' },
   { value: 'lrc.enhanced', label: '增强 LRC（含逐字时间）' },
   { value: 'lrc.enhanced.bracket', label: '增强 LRC（方括号逐字时间）' },
-  { value: 'krl', label: 'Kirakara KRL（逐字时间与演唱者）' },
+  { value: 'krl', label: 'Kirakara KRL（逐字时间、注音与演唱者）' },
   { value: 'kasuga', label: '春日向注音（Kasuga）' },
   { value: 'nicokara3', label: 'NicoKaraMaker 3（逐字时间与 @Ruby）' },
   { value: 'lrc.plain', label: '普通 LRC（仅行级时间）' },

@@ -174,7 +174,7 @@ describe('导入文件的识别结果（W6 设计 §2.3）', () => {
     expect(planNotes(krl, 'import')).toEqual(['演唱者有甲、乙。']);
     expect(planNotes(plan({ previewLines }, { importerId: 'ttml' }), 'import')).toEqual([]);
     expect(recommendedSplitRule(krl)).toBe('none');
-    expect(formatChoices(undefined)).toContainEqual({ value: 'krl', label: 'Kirakara KRL（逐字时间与演唱者）' });
+    expect(formatChoices(undefined)).toContainEqual({ value: 'krl', label: 'Kirakara KRL（逐字时间、注音与演唱者）' });
   });
 
   it('多来源的工程 TTML：导入时写明一次导入一个，来源候选写出角色和行数', () => {

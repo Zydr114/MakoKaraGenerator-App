@@ -35,6 +35,15 @@ describe('工作区尺寸', () => {
     expect(timelineSize(900, 350, true).value).toBe(350);
   });
 
+  it('紧凑预设只缩短默认波形，保留手调上限和快编空间', () => {
+    const heights = [540, 640, 720, 900, 1080, 1440];
+    expect(heights.map(h => timelineSize(h, undefined, false, 'compact').value)).toEqual([150, 160, 180, 225, 270, 280]);
+    for (const h of heights) {
+      expect(timelineSize(h, 420, false, 'compact')).toEqual(timelineSize(h, 420));
+      expect(timelineSize(h, undefined, true, 'compact')).toEqual(timelineSize(h, undefined, true));
+    }
+  });
+
   it('默认高度线性插值，手调值受当前窗口和全局上下限约束', () => {
     expect([540, 640, 680, 720, 810, 900, 1080].map(h => timelineSize(h).value)).toEqual([150, 235, 257, 278, 331, 384, 384]);
     expect(timelineSize(720, 420)).toEqual({ value: 278, max: 278 });

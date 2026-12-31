@@ -137,12 +137,12 @@ try {
     await size(1440, 900);
     if (skin !== 'md3') await settings(skin);
     await wait(`document.documentElement.dataset.skin === '${skin}'`, skin);
-    for (const [w,h,target] of [[1440,900,384],[1280,720,278],[1024,640,235]]) {
+    for (const [w,h,target,compact] of [[1440,900,384,225],[1280,720,278,180],[1024,640,235,160]]) {
       await size(w,h);
       let baseline;
       for (const name of ['lyrics','picture','orchestration','appearance']) {
         await go(name);
-        await expectHeight(target);
+        await expectHeight(skin === 'adobe' ? compact : target);
         await wait('(' + layout + ').aligned', name + ' 参考轨和波形共用坐标');
         const result = await page.eval(layout);
         assert.equal(result.current, '文本块');

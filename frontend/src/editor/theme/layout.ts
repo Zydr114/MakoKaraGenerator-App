@@ -34,6 +34,8 @@ export interface SkinLayout {
   workspace?: WorkspaceLayout;
   pages?: Partial<Record<LayoutPage, WorkspaceLayout>>;
   inspector?: InspectorLayout;
+  /** 仅影响未手调时的时间轴画布高度，所有编辑页使用同一预设。 */
+  timelineHeight?: 'standard' | 'compact';
   /** 扩展播控增加句间定位和停止键。 */
   transport?: 'compact' | 'expanded';
   /** 在成片预览旁显示渲染、预览和音频状态。 */

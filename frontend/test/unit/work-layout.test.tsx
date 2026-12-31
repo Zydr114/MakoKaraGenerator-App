@@ -170,6 +170,24 @@ describe('工作区只消费布局声明', () => {
     expect(actual()).toBe(384);
   });
 
+  it('紧凑高度在四页一致，手调后换肤仍保留，双击只复位高度', async () => {
+    const actual = () => get('.splitter.row').getAttribute('aria-valuenow');
+    for (const page of ['lyrics', 'picture', 'appearance', 'orchestration'] as const) {
+      await render('adobe', undefined, { page });
+      expect(actual()).toBe('225');
+    }
+    expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('null');
+    await act(async () => { get('.splitter.row').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); });
+    await render('md3');
+    expect(actual()).toBe('233');
+    await render('adobe');
+    expect(actual()).toBe('233');
+    await act(async () => { get('.splitter.row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(actual()).toBe('225');
+    await render('md3');
+    expect(actual()).toBe('384');
+  });
+
   it('无右栏、无底栏和临时定宽仍服从页面约束', async () => {
     await render('synth', custom, { right: undefined });
     expect(get('.work.no-right')).toBeTruthy();

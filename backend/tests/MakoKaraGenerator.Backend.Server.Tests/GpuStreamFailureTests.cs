@@ -10,6 +10,41 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 [Collection("ProcessEnvironment")]
 public sealed class GpuStreamFailureTests : PreviewTransportTestBase
 {
+    [Theory]
+    [InlineData("CHANGE", "WorkerPackageProtocolInvalid", "通信协议校验失败")]
+    [InlineData("CHANGE", "WorkerGpuStreamProtocolInvalid", "通信协议校验失败")]
+    [InlineData("CREATE", "WorkerProtocolInvalid", "通信协议校验失败")]
+    [InlineData("CHANGE", "WorkerPackageCompilationFailed", "效果包编译失败")]
+    [InlineData("CHANGE", "WorkerGpuRenderCancellationTimeout", "未能及时停止")]
+    [InlineData("CHANGE", "WorkerGpuConsumerTimeout", "传输超时")]
+    [InlineData("CHANGE", "WorkerPackageRuntimeFailed", "更新失败")]
+    [InlineData("CREATE", "WorkerPackageRuntimeFailed", "初始化失败")]
+    public void Stream_failure_preserves_code_without_disclosing_worker_details(string stage, string code, string expected)
+    {
+        Assert.True(PreviewBackendService.TryMapGpuStreamException(stage,
+            new WorkerProtocolException("private-path", code), false, out var failure));
+        Assert.Equal(BackendErrorCode.PreviewUnavailable, failure!.Code);
+        Assert.Equal(code, failure.FailureCode);
+        Assert.Contains(expected, failure.Message);
+        Assert.DoesNotContain("private-path", failure.Message);
+    }
+
+    [Fact]
+    public void Stream_change_timeout_shutdown_and_broken_pipe_have_distinct_diagnostics()
+    {
+        Assert.True(PreviewBackendService.TryMapGpuStreamException("CHANGE", new OperationCanceledException(), false, out var change));
+        Assert.Equal("GpuStreamChangeTimeout", change!.FailureCode);
+        Assert.Contains("更新超时", change.Message);
+        Assert.True(PreviewBackendService.TryMapGpuStreamException("CREATE", new TimeoutException(), false, out var open));
+        Assert.Equal("GpuStreamOpenTimeout", open!.FailureCode);
+        Assert.Contains("初始化超时", open.Message);
+        Assert.True(PreviewBackendService.TryMapGpuStreamException("CHANGE", new OperationCanceledException(), true, out var shutdown));
+        Assert.Equal(BackendErrorCode.SessionClosing, shutdown!.Code);
+        Assert.True(PreviewBackendService.TryMapGpuStreamException("CHANGE", new EndOfStreamException(), false, out var eof));
+        Assert.Equal("GpuStreamIoFailed", eof!.FailureCode);
+        Assert.Contains("通信已中断", eof.Message);
+    }
+
     [Fact]
     public async Task Consumer_failure_requires_claimed_exact_identity_and_terminates_only_owned_worker_without_reopening_quota()
     {

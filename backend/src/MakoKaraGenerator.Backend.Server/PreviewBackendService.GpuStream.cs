@@ -572,7 +572,7 @@ internal sealed partial class PreviewBackendService
         }
     }
 
-    private static bool TryMapGpuStreamException(string stage, Exception error, bool shuttingDown,
+    internal static bool TryMapGpuStreamException(string stage, Exception error, bool shuttingDown,
         out BackendErrorResponse? mapped)
     {
         if (error is OperationCanceledException && shuttingDown)
@@ -585,21 +585,36 @@ internal sealed partial class PreviewBackendService
             mapped = new(BackendErrorCode.SessionClosing, "预览服务正在关闭，连续预览流工作池已释放。");
             return true;
         }
-        if (error is OperationCanceledException)
+        bool changing = stage == "CHANGE";
+        if (error is OperationCanceledException or TimeoutException)
         {
             Console.Error.WriteLine($"BACKEND_GPU_STREAM_{stage}_FAILED stage=timeout type={error.GetType().Name}");
-            mapped = new(BackendErrorCode.PreviewUnavailable, "预览流初始化超时，请重试。",
-                FailureCode: stage == "CHANGE" ? "GpuStreamChangeTimeout" : "GpuStreamOpenTimeout");
+            mapped = new(BackendErrorCode.PreviewUnavailable,
+                changing ? "预览画面更新超时，请重试。" : "预览流初始化超时，请重试。",
+                FailureCode: changing ? "GpuStreamChangeTimeout" : "GpuStreamOpenTimeout");
             return true;
         }
         if (error is WorkerProtocolException protocol)
         {
             Console.Error.WriteLine(
                 $"BACKEND_GPU_STREAM_{stage}_FAILED stage=worker_protocol type={error.GetType().Name} code={protocol.Code}");
-            mapped = stage == "CREATE" && protocol.Code is (WorkerRenderBackendContract.UnavailableCode or
-                WorkerRenderBackendContract.UnsupportedCode or WorkerRenderBackendContract.MismatchCode or WorkerRenderBackendContract.InvalidCode)
-                ? new(BackendErrorCode.TaskUnavailable, "所选渲染后端当前不可用。", "renderBackend", FailureCode: protocol.Code)
-                : new(BackendErrorCode.PreviewUnavailable, "预览渲染进程初始化失败，请重试。", FailureCode: protocol.Code);
+            // WorkerProtocolException 也承载合法的编译和设备失败。只向客户端返回固定文案和已有失败码。
+            if (!changing && protocol.Code is (WorkerRenderBackendContract.UnavailableCode or
+                WorkerRenderBackendContract.UnsupportedCode or WorkerRenderBackendContract.MismatchCode or WorkerRenderBackendContract.InvalidCode))
+                mapped = new(BackendErrorCode.TaskUnavailable, "所选渲染后端当前不可用。", "renderBackend", FailureCode: protocol.Code);
+            else
+            {
+                string message = protocol.Code switch
+                {
+                    "WorkerPackageProtocolInvalid" or "WorkerProtocolInvalid" or "WorkerGpuStreamProtocolInvalid" =>
+                        "预览渲染进程的通信协议校验失败，请重试。",
+                    "WorkerGpuRenderCancellationTimeout" => "预览渲染任务未能及时停止，请重试。",
+                    "WorkerGpuConsumerTimeout" => "预览画面传输超时，请重试。",
+                    "WorkerPackageCompilationFailed" => "预览效果包编译失败，请检查效果配置。",
+                    _ => changing ? "预览画面更新失败，请重试。" : "预览渲染进程初始化失败，请重试。",
+                };
+                mapped = new(BackendErrorCode.PreviewUnavailable, message, FailureCode: protocol.Code);
+            }
             return true;
         }
         if (error is System.ComponentModel.Win32Exception or UnauthorizedAccessException)
@@ -624,7 +639,8 @@ internal sealed partial class PreviewBackendService
         if (error is IOException)
         {
             Console.Error.WriteLine($"BACKEND_GPU_STREAM_{stage}_FAILED stage=io type={error.GetType().Name}");
-            mapped = new(BackendErrorCode.PreviewUnavailable, "预览输入或通道准备失败，请重试。", FailureCode: "GpuStreamIoFailed");
+            mapped = new(BackendErrorCode.PreviewUnavailable, error is EndOfStreamException
+                ? "预览渲染进程的通信已中断，请重试。" : "预览输入或通道准备失败，请重试。", FailureCode: "GpuStreamIoFailed");
             return true;
         }
         mapped = null;

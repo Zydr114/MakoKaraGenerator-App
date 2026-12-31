@@ -13,6 +13,7 @@ using CoreTimeRange = MakoKaraGenerator.Core.Time.TimeRange;
 
 namespace MakoKaraGenerator.Runtime.Hosting.Tests;
 
+[Collection(nameof(GpuExportTestGroup))]
 public sealed class StaticFrameWipeFeatherRegressionTests
 {
     [Fact]

@@ -54,6 +54,7 @@ public sealed partial class FfmpegVideoFrameProvider
             _scaledOutputUnavailable = metadata.HasDisplayTransform;
             SetFrameSize(Width, Height);
         }
+        public bool HasStableFrameIdentity => true;
         public long DurationUs { get; }
         public double FrameRate { get; }
         public int Width { get; }

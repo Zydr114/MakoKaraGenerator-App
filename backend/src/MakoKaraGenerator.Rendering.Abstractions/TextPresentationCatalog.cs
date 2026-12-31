@@ -102,14 +102,25 @@ public sealed class TextPresentationCatalog
     /// <summary>取得快照独有的展示行，含当前未显示的行。</summary>
     public static TextPresentationCatalog For(ProjectSnapshot snapshot) => Cache.GetValue(snapshot, Build);
 
-    // 排版视图沿用宿主已测量的字幕行。无连字时，原目录的测量缓存返回排版前的快照，
-    // 因此只共享行身份，并将新视图的目录标为已测量，避免逐帧布局丢失歌词排版声明。
-    internal static void ShareMeasuredCatalog(ProjectSnapshot source, ProjectSnapshot view)
+    // 只有歌词排版改变时才允许沿用字幕来源，派生和目录绑定必须同时完成。
+    // 改动文字、字体环境或颜色的普通快照仍通过 For 创建自己的目录。
+    internal static ProjectSnapshot WithLyricTypography(ProjectSnapshot presentation, ILineGeometryProvider geometry,
+        TokenTypographyProjection? typography)
     {
-        var catalog = For(source);
-        Cache.Add(view, catalog._measured || catalog.Rows.IsEmpty
-            ? catalog
-            : new TextPresentationCatalog(view, catalog.Rows, measured: true));
+        if (typography is null) return presentation;
+        var view = presentation with { TokenTypography = typography };
+        var catalog = For(presentation);
+        if (catalog._measured || catalog.Rows.IsEmpty)
+            Cache.Add(view, catalog);
+        else
+        {
+            // 无连字时，提供者的缓存仍指向声明前的快照。只共享行，不共享这一缓存。
+            // 没有测量能力的提供者不能把尚未确认的字素边界标记为已测量。
+            bool measured = geometry is ITextClusterProvider provider
+                && catalog._measurements.TryGetValue(provider, out var result) && ReferenceEquals(result, presentation);
+            Cache.Add(view, new TextPresentationCatalog(view, catalog.Rows, measured));
+        }
+        return view;
     }
 
     /// <summary>在脚本取得源身份前合并共用同一字形的字幕单元。逐字歌词的打轴边界永远保持原样。</summary>

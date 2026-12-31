@@ -24,7 +24,7 @@ internal sealed class TokenTypographyProjection
     private readonly ILookup<string, TokenTypographyRule> _rules;
     internal IReadOnlyDictionary<string, TokenTypographyRule[]>? CompetingRules { get; }
 
-    private TokenTypographyProjection(IEnumerable<TokenTypographyRule> rules)
+    internal TokenTypographyProjection(IEnumerable<TokenTypographyRule> rules)
     {
         _rules = rules.ToLookup(static rule => rule.Token.Value, StringComparer.Ordinal);
         // 对不同属性的独立写入无需启动逐帧冲突诊断。
@@ -36,16 +36,6 @@ internal sealed class TokenTypographyProjection
                 (competing ??= new(StringComparer.Ordinal)).Add(group.Key, [.. group]);
         }
         CompetingRules = competing;
-    }
-
-    /// <summary>为独立效果会话生成排版视图，复用已经按真实字簇合并的字幕目录。</summary>
-    internal static ProjectSnapshot Bind(ProjectSnapshot snapshot, ImmutableArray<TokenTypographyRule> rules)
-    {
-        ArgumentNullException.ThrowIfNull(snapshot);
-        if (rules.IsDefaultOrEmpty) return snapshot;
-        var view = snapshot with { TokenTypography = new(rules) };
-        TextPresentationCatalog.ShareMeasuredCatalog(snapshot, view);
-        return view;
     }
 
     internal PresetStyleResolution Resolve(PresetStyleResolution basis, string? tokenId,

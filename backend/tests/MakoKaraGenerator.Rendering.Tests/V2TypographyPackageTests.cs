@@ -7,6 +7,7 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.Projection;
 using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Rendering.Tests;
@@ -147,6 +148,54 @@ public sealed partial class V2TypographyPackageTests
             Assert.Equal(96f, typography.FontSizePx);
             Assert.Same(snapshot, frame.Snapshot);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 歌词排版沿用实际字幕连字边界且预览续接颜色不复用旧快照(bool delegateMeasurement)
+    {
+        var snapshot = Snapshot(Package("demo.caption", "", """output.Set(new TokenId("middle"), fontSizePx: 96);"""));
+        var tree = TextPresentationTests.CaptionProject(snapshot.Lyrics).LyricPresentation;
+        var title = tree.FindNode("title")!;
+        ProjectSnapshot WithColor(RgbaColor color)
+        {
+            var block = title with
+            {
+                StyleOverride = title.StyleOverride! with { FontFamilyName = TestFonts.LigatureFfi, UnsungColor = color },
+                TextBlock = title.TextBlock! with { Rows = [new() { Id = "test", Spans = [new() { Id = "s", Text = "office" }] }] },
+            };
+            return snapshot with { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(title, block) } };
+        }
+
+        var compiled = await BaseMaterialPackageFixture.Compile(WithColor(RgbaColor.White));
+        Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        var factory = compiled.CreateFactory(() => delegateMeasurement ? new DeferredGeometry() : new SkiaSceneGeometry());
+        var cache = new PreviewProjectionCache();
+        foreach (var color in new[] { RgbaColor.White, RgbaColor.Black })
+        {
+            var input = WithColor(color);
+            using var binding = cache.Bind(input, "caption", colorContinuation: color == RgbaColor.Black);
+            await using var source = await factory.CreateAsync(input);
+            var frame = await BaseMaterialPackageFixture.Prepare(source, input, 500_000);
+            var caption = Assert.Single(frame.Scene.Lines, line => line.RichText is not null);
+            Assert.Equal(["o", "ffi", "c", "e"], caption.Content.Tokens.Select(token => token.Text));
+            Assert.Equal(color, caption.Content.Resolution!.Style.UnsungColor);
+            var middle = Assert.Single(frame.FinalGeometry, token => token.WithRuby.TokenId.Value == "middle");
+            Assert.Equal(96f, Assert.Single(middle.Clusters).Typography!.FontSizePx);
+            Assert.Same(input, frame.Snapshot);
+            Assert.Equal(6, Assert.Single(TextPresentationCatalog.For(input).Rows).Line.Tokens.Length);
+        }
+    }
+
+    // 模拟只能逐帧交给内部 Skia 布局、自己无法预先确定字簇边界的几何后端。
+    private sealed class DeferredGeometry : ILineGeometryProvider, IDisposable
+    {
+        private readonly SkiaSceneGeometry _geometry = new();
+        public LineRenderGeometry? GetLineGeometry(ProjectSnapshot snapshot, string lineId) => _geometry.GetLineGeometry(snapshot, lineId);
+        public SceneFrame GetSceneFrame(ProjectSnapshot snapshot, long timeUs, string? editingLineId = null)
+            => _geometry.GetSceneFrame(snapshot, timeUs, editingLineId);
+        public void Dispose() => _geometry.Dispose();
     }
 
     [Fact]

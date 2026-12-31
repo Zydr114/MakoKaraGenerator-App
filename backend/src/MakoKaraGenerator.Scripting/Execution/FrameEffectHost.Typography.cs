@@ -10,7 +10,7 @@ namespace MakoKaraGenerator.Scripting.Execution;
 internal sealed partial class FrameEffectHost
 {
     // 必须先于任何 Declare / LayoutAt 与退场采样。只保留值，临时作者实例和输出句柄不进入快照。
-    internal static ProjectSnapshot ConfigureTypography(ProjectSnapshot snapshot, ContentCatalog content,
+    internal static TokenTypographyProjection? ConfigureTypography(ProjectSnapshot snapshot, ContentCatalog content,
         ImmutableArray<CompiledFrameEffect> definitions, ImmutableArray<ResolvedSourceSubscription> subscriptions,
         CancellationToken token)
     {
@@ -60,6 +60,6 @@ internal sealed partial class FrameEffectHost
                 throw Failure(definition, "ConfigureTypography", 0, error, RuntimeDiagnosticSnapshot.Empty);
             }
         }
-        return rules is null ? snapshot : TokenTypographyProjection.Bind(snapshot, rules.ToImmutable());
+        return rules is null ? null : new TokenTypographyProjection(rules);
     }
 }

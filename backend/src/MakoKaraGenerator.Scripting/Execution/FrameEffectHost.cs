@@ -80,6 +80,15 @@ internal sealed partial class FrameEffectHost : IDisposable
     internal void ValidateMediaOutput(OutputMode outputMode) => ProjectMediaFeatureAdmission.ValidateOutput(_mediaBinding, outputMode);
     private sealed record ActiveEffect(CompiledFrameEffect Definition, ScriptModule? Module,
         DeterministicRandom Random, ResolvedSourceSubscription? Subscription, string? TelemetryIdentity, PureEffectRuntime? Pure = null, HostDirectGraphRuntime? HostGraph = null);
+    private ResolvedSourceSubscription SubscriptionFor(int index, TimelineProjection timeline)
+    {
+        var definition = _definitions[index];
+        if (index < _subscriptions.Length && _subscriptions[index] is { } resolved
+            && ReferenceEquals(resolved.Timeline, timeline) && resolved.Binding == definition.Binding
+            && resolved.Subscription == definition.Subscription) return resolved;
+        return ResolvedSourceSubscription.Create(timeline, definition.Binding, definition.Subscription);
+    }
+
     public void Load(CancellationToken cancellationToken)
     {
         try
@@ -108,7 +117,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                 catch (KeyNotFoundException error) { throw Failure(definition, "ValidateInputs", 0, new EffectOutputException("InvalidGraphResource", error.Message), Diagnostics.Snapshot()); }
                 if (!definition.IsV2)
                     throw Failure(definition, "Load", 0, new EffectOutputException("PackageProfileUnsupported", "仅支持 SDK v2 效果包。"), Diagnostics.Snapshot());
-                var active = definition.PackageDeclaration is EffectGraphDefinition ? LoadHostDirectGraph(definition) : LoadPure(definition, cancellationToken);
+                var active = definition.PackageDeclaration is EffectGraphDefinition ? LoadHostDirectGraph(index) : LoadPure(index, cancellationToken);
                 _instances.Add(active);
             }
             CutTimesUs = [.. _instances.SelectMany(item => item.Pure?.Source.Cuts ?? []).Distinct().Order()];

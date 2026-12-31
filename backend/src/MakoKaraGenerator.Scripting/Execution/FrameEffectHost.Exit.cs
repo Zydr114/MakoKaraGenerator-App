@@ -14,16 +14,16 @@ internal sealed partial class FrameEffectHost
 
     private void InitializeExitReplicas(TimelineProjection? timeline, CancellationToken token)
     {
-        var declarations = _definitions.Where(static definition => definition.PackageDefinition is { Contents.LineExitDurationUs: > 0 }).ToArray();
+        var declarations = _definitions.Select(static (definition, index) => (Definition: definition, Index: index))
+            .Where(static item => item.Definition.PackageDefinition is { Contents.LineExitDurationUs: > 0 }).ToArray();
         if (declarations.Length == 0) return;
         try
         {
             if (timeline is null) throw new PreparedFrameException("PureSourceIndexRequired", "退场副本需要固定装载索引。");
             _presentationIndex = new(timeline, token);
             _frozenExits = new(_snapshot, _sourceGeometry);
-            var scopes = declarations.Select(definition => (Scope: ResolvedSourceSubscription.Create(timeline,
-                definition.Binding, new SourceSubscription.BoundSources()), Duration: definition.PackageDefinition!.Contents.LineExitDurationUs,
-                Owner: definition)).ToArray();
+            var scopes = declarations.Select(item => (Scope: SubscriptionFor(item.Index, timeline).OutputScope,
+                Duration: item.Definition.PackageDefinition!.Contents.LineExitDurationUs, Owner: item.Definition)).ToArray();
             _exitDurations = timeline.Events.OfType<BindingLeft>().Select(exit =>
             {
                 token.ThrowIfCancellationRequested();
@@ -39,7 +39,7 @@ internal sealed partial class FrameEffectHost
             // Index construction covers the whole fixed source. The first active
             // lifetime declaration owns initialization; per-load failures below
             // instead belong to that load's longest eligible declaration.
-            throw Failure(declarations[0], "InitializeExitReplica", 0, error, Diagnostics.Snapshot());
+            throw Failure(declarations[0].Definition, "InitializeExitReplica", 0, error, Diagnostics.Snapshot());
         }
     }
 

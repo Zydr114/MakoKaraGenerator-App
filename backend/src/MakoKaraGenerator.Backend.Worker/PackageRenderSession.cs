@@ -22,6 +22,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
     private ProjectRuntimeInput.PreviewBasis? _basis;
     private ProjectRuntimeInput.PreviewCompilation? _priorCompilation;
     private bool _allowContinuation;
+    private bool _retireOnly;
     private PreviewTimings? _timings;
     private Scripting.Projection.PreviewProjectionCache? _projection;
     private Guid _id;
@@ -100,6 +101,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 try { token.ThrowIfCancellationRequested(); }
                 catch { try { await session.DisposeAsync().ConfigureAwait(false); } finally { runtimeInput?.Dispose(); } throw; }
                 _id = input.SessionId; _sourceHash = sourceHash; _sequence = 0; _snapshot = snapshot; _session = session; _runtimeInput = runtimeInput;
+                _retireOnly = false;
                 _openMs = System.Diagnostics.Stopwatch.GetElapsedTime(opened).TotalMilliseconds;
                 return SessionResult(request);
             }
@@ -111,7 +113,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 _sequence = sequence;
                 if (request.Kind == GpuStreamWorkerContract.UpdateInputKind)
                 {
-                    if (!enableGpuPreview || _gpuStream is null || _gpuOpen is null || _session is null || _runtimeInput is null)
+                    if (!enableGpuPreview || _retireOnly || _gpuStream is null || _gpuOpen is null || _session is null || _runtimeInput is null)
                         throw new WorkerProtocolException("当前没有可热替换输入的活跃连续预览流。", "WorkerGpuStreamUnavailable");
                     var (update, snapshotBytes) = GpuStreamWorkerContract.DecodeUpdateInput(request.Payload);
                     ValidateGpuIdentity(update.StreamId, update.ProducerEpoch, update.PreviousInputGeneration);
@@ -170,36 +172,50 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         PreviewPixelFormat requestedPixelFormat = _gpuOpen.PixelFormat is null
                             ? PreviewPixelFormat.Bgra8888
                             : PreviewWireConventions.ParsePixelFormat(_gpuOpen.PixelFormat);
-                        IRenderFrameSession activeSession = _session;
+                        // _gate 覆盖整个切换。实际运行态一旦提交即由本会话接管，协议身份等消费者通知成功再变更。
+                        void AdoptRuntime(IRenderFrameSession session)
+                        {
+                            _session = session;
+                            _snapshot = nextSnapshot;
+                            _runtimeInput = nextRuntimeInput;
+                            nextRuntimeInput = null!;
+                        }
                         if (reopenOutput)
                         {
                             // StopAsync 已等待消费者归还全部帧。仍重建脚本求值器，重开后不沿用
                             // 任何脚本状态、帧句柄、共享内存或流身份。
                             if (swapPlan.CommitAsync is null) throw GpuStreamProtocol.Invalid();
+                            _retireOnly = true;
+                            _drained = null;
                             await _gpuStream.DisposeAsync().ConfigureAwait(false);
-                            await ProjectRenderSessionFactory.ResetDrainedPreviewOutputAsync(activeSession, token).ConfigureAwait(false);
+                            await ProjectRenderSessionFactory.ResetDrainedPreviewOutputAsync(_session, token).ConfigureAwait(false);
                             oldSessionOrSourceCleanup = await swapPlan.CommitAsync(token).ConfigureAwait(false);
-                            activeSession = swapPlan.Session!;
+                            AdoptRuntime(swapPlan.Session!);
                             _timings = updateTiming;
                             _inputMs = inputMs;
                             _openMs = updateTiming is null ? 0 : PreviewTimings.Elapsed(factoryStart);
                         }
-                        else await _gpuStream.SwapInputAsync(update.NextInputGeneration, async swapToken =>
+                        else await _gpuStream.SwapInputAsync(update.NextInputGeneration, async (swapToken, invalidatePrevious) =>
                         {
                             // 完整重建在渲染循环的执行上下文内完成，不能沿用请求侧 AsyncLocal。
                             using var rebuildTiming = updateTiming is not null && swapPlan.CommitAsync is null ? new PreviewTimings() : null;
                             if (swapPlan.CommitAsync is not null)
                             {
                                 oldSessionOrSourceCleanup = await swapPlan.CommitAsync(swapToken).ConfigureAwait(false);
-                                activeSession = swapPlan.Session!;
+                                invalidatePrevious();
+                                _retireOnly = true;
+                                AdoptRuntime(swapPlan.Session!);
                             }
                             else
                             {
+                                // 重建先移交设备和输出池，再创建会话，创建失败时旧会话也不可恢复。
+                                invalidatePrevious();
+                                _retireOnly = true;
                                 var (rebuilt, oldCleanup) = await swapPlan.RebuildKeepingHardwareAsync!(swapToken).ConfigureAwait(false);
-                                activeSession = rebuilt;
                                 oldSessionOrSourceCleanup = oldCleanup;
+                                AdoptRuntime(rebuilt);
                             }
-                            var previewSession = (IPreviewRenderSession)activeSession;
+                            var previewSession = (IPreviewRenderSession)_session;
                             ValueTask<PreviewRenderFrame> Render(long timeUs, ulong attempt, CancellationToken lifetime) => enableGpuPreviewBenchmark
                                 ? previewSession.RenderSyntheticPreviewAsync(target, timeUs, attempt, requestedPixelFormat, lifetime)
                                 : previewSession.RenderPreviewAsync(RenderRequest.At(nextSnapshot, timeUs) with
@@ -215,38 +231,32 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                             return MeasureFirstFrame(epoch, update.NextInputGeneration, Render);
                         }, token).ConfigureAwait(false);
 
-                        // 原子切换已生效：更新会话状态并安全释放旧资源。
-                        _session = activeSession;
-                        _snapshot = nextSnapshot;
-                        _runtimeInput = nextRuntimeInput;
-                        nextRuntimeInput = null!;
                         _id = update.NextSessionId;
                         _sourceHash = update.NextSourceSha256;
                         _sequence = 0;
                         _gpuOpen = _gpuOpen with { InputGeneration = update.NextInputGeneration };
+                        _retireOnly = false;
                     }
                     catch (ProjectEffectCompilationException failure)
                     {
-                        if (swapPlan?.DisposeUncommittedAsync is not null)
-                            try { await swapPlan.DisposeUncommittedAsync().ConfigureAwait(false); } catch { }
-                        nextRuntimeInput?.Dispose();
                         var source = PackageRenderDiagnosticsMapper.EncodeSource(failure.Diagnostics.Select(d => new RenderSourceDiagnostic(
                             d.PackageId, d.Revision, d.InstanceId, d.ExportId, d.Source.Code, d.Source.Message, d.Source.IsError, d.Source.Path, d.Source.Line, d.Source.Column)));
                         throw new WorkerProtocolException("包源码编译失败。", "WorkerPackageCompilationFailed", packageDiagnostics: source);
                     }
-                    catch
-                    {
-                        if (swapPlan?.DisposeUncommittedAsync is not null)
-                            try { await swapPlan.DisposeUncommittedAsync().ConfigureAwait(false); } catch { }
-                        nextRuntimeInput?.Dispose();
-                        throw;
-                    }
                     finally
                     {
-                        if (oldSessionOrSourceCleanup is not null)
-                            try { await oldSessionOrSourceCleanup.DisposeAsync().ConfigureAwait(false); } catch { }
-                        if (nextRuntimeInput is null && oldRuntimeInput is not null)
+                        if (nextRuntimeInput is not null)
+                        {
+                            if (swapPlan?.DisposeUncommittedAsync is not null)
+                                try { await swapPlan.DisposeUncommittedAsync().ConfigureAwait(false); } catch { }
+                            nextRuntimeInput.Dispose();
+                        }
+                        else
+                        {
+                            if (oldSessionOrSourceCleanup is not null)
+                                try { await oldSessionOrSourceCleanup.DisposeAsync().ConfigureAwait(false); } catch { }
                             try { oldRuntimeInput.Dispose(); } catch { }
+                        }
                     }
 
                     var updated = new GpuStreamWorkerUpdated(
@@ -342,7 +352,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 var close = GpuStreamWorkerContract.Decode<GpuStreamWorkerClose>(request.Payload);
                 ValidateGpuIdentity(close.StreamId, close.ProducerEpoch, close.InputGeneration);
                 bool drained = await _gpuStream.StopAsync(token).ConfigureAwait(false);
-                _drained = drained ? _gpuOpen : null;
+                _drained = drained && !_retireOnly ? _gpuOpen : null;
                 return GpuResult(request, GpuStreamWorkerContract.CloseResultKind,
                     new GpuStreamWorkerClosed(close.StreamId, close.ProducerEpoch, drained));
             }

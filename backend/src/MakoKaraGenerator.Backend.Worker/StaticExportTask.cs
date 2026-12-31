@@ -678,6 +678,7 @@ internal static class StaticExportTask
             private Task _lastValidation = Task.CompletedTask;
             public int MaxConcurrency => (inner as IConcurrentRenderFrameSession)?.MaxConcurrency ?? 1;
             public string? RenderDeviceName => (inner as IRenderSessionDiagnostics)?.RenderDeviceName;
+            public uint? RenderVendorId => (inner as IRenderSessionDiagnostics)?.RenderVendorId;
             public int RenderLaneCount => (inner as IRenderSessionDiagnostics)?.RenderLaneCount ?? MaxConcurrency;
             public bool SupportsNv12Output => (inner as IFastPixelFormatSupport)?.SupportsNv12Output ?? false;
             public bool SupportsStraightBgraOutput => (inner as IFastPixelFormatSupport)?.SupportsStraightBgraOutput ?? false;

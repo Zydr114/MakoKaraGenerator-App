@@ -20,6 +20,9 @@ public interface IRenderSessionDiagnostics
     /// <summary>渲染设备名称；后端未提供时为 null。</summary>
     string? RenderDeviceName { get; }
 
+    /// <summary>实际绘制设备的 PCI 厂商 ID。CPU 或设备身份未知时不提供。</summary>
+    uint? RenderVendorId => null;
+
     /// <summary>会话已建立的绘制通道数。</summary>
     int RenderLaneCount { get; }
 }

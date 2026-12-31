@@ -124,6 +124,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     public string? RenderDeviceName => lanes[0].Device?.Info.Device;
 
     /// <inheritdoc/>
+    public uint? RenderVendorId => lanes[0].Device?.PreviewIdentity.VendorId;
+
+    /// <inheritdoc/>
     public int RenderLaneCount => lanes.Count;
 
     /// <inheritdoc/>

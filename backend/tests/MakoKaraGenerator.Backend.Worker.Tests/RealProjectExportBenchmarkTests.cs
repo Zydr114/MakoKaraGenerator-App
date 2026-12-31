@@ -127,6 +127,7 @@ public sealed class RealProjectExportBenchmarkTests(ITestOutputHelper output)
             private int _index;
             public int MaxConcurrency => innerSession.MaxConcurrency;
             public string? RenderDeviceName => ((IRenderSessionDiagnostics)innerSession).RenderDeviceName;
+            public uint? RenderVendorId => (innerSession as IRenderSessionDiagnostics)?.RenderVendorId;
             public int RenderLaneCount => ((IRenderSessionDiagnostics)innerSession).RenderLaneCount;
             public bool SupportsNv12Output => ((IFastPixelFormatSupport)innerSession).SupportsNv12Output;
             public bool SupportsGpuZeroCopyExport => ((IGpuZeroCopyExportRenderSession)innerSession).SupportsGpuZeroCopyExport;

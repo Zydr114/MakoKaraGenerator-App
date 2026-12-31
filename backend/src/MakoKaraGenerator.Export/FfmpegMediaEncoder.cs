@@ -234,7 +234,8 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
             {
                 // 硬件编码器普遍存在最小分辨率门槛（如 AMD VCN/NVENC 要求 ≥128–145px），极小画布直接走软编更稳更快。
                 var encoder = request.Width >= 256 && request.Height >= 144 && request.EncodingOptions?.SpeedPreset is null
-                    ? await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.Format, request.VideoEncoder, cancellationToken)
+                    ? await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.Format, request.VideoEncoder,
+                        cancellationToken, request.WindowsRenderVendorId)
                         .ConfigureAwait(false)
                     : ExportVideoEncoder.Software;
                 request = request with { VideoEncoder = encoder };

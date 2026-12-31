@@ -146,6 +146,7 @@ public sealed class VideoExporter
                 Quality = ExportQualityPreset.For(options.Quality), Format = options.Format, EncodingOptions = options.EncodingOptions,
                 InputPixelFormat = exportOutputFormat == PixelFormat.Nv12 ? PixelFormat.Nv12 : PixelFormat.Bgra8888Premultiplied,
                 VideoEncoder = profile.SupportsHardware ? options.VideoEncoder : ExportVideoEncoder.Software,
+                WindowsRenderVendorId = OperatingSystem.IsWindows() ? (renderSession as IRenderSessionDiagnostics)?.RenderVendorId : null,
                 AudioPath = audioPath, AudioPlan = audioPlan, NormalizeAudioDuration = options.NormalizeAudioDuration, Overwrite = options.Overwrite, Timeout = options.Timeout,
             };
 

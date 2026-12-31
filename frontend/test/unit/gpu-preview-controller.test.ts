@@ -310,6 +310,29 @@ it.each(['shm', 'dma-buf'] as const)('换源 HTTP 在途时通过 %s 定位和�
   }
 });
 
+it.each(['paused', 'playing'] as const)('换源和 %s 定位在同一次通知到达时，无需等待下次采样即可定位', async mode => {
+  const response = deferred(), started = deferred();
+  const f = fixture({ hot: true, onReplace: started.resolve, replaceGate: response.promise });
+  const controller = f.make();
+  try {
+    const initial = { mode, mediaTimeUs: 0, rate: 1, targetFps: 24, timelineResetId: 'first', samplePerformanceMs: performance.now() };
+    controller.show(revision('1'), initial);
+    await flushDesktopPreviewOperations();
+    controller.show(revision('2'), { ...initial, mediaTimeUs: 125_000, timelineResetId: 'seek' });
+    await started.promise;
+    await vi.waitFor(() => expect(f.playbackStates[1]).toMatchObject({ mediaTimeUs: 125_000, timelineResetId: 'seek' }));
+    expect(f.streams.get('s1')?.inputGeneration).toBe('1');
+    response.resolve();
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(2);
+    expect(f.streams.get('s1')?.inputGeneration).toBe('2');
+  } finally {
+    response.resolve();
+    controller.dispose();
+    await flushDesktopPreviewOperations();
+  }
+});
+
 it.each(['reopen','hide','dispose'] as const)('在途控制结束前不跨越 %s 交接，换池后重发最新目标',async action=>{
   const started=deferred(),response=deferred(),sending=deferred(),ack=deferred();
   const f=fixture({

@@ -60,6 +60,14 @@ export class InputReplacement extends InputReplacementEvents {
 
   async finish(response: Promise<GpuPreviewStreamState>): Promise<GpuPreviewStreamState> {
     try {
+      // An edit and a seek can arrive in the same UI turn, before the queued
+      // replacement starts. A paused timeline may never send another sample.
+      const target = this.latest();
+      if (target && this.sent && (target.mode !== this.sent.mode ||
+          (target.mode === 'paused' ? target.mediaTimeUs !== this.sent.mediaTimeUs
+            : target.timelineResetId !== this.sent.timelineResetId))) {
+        this.forward();
+      }
       return await response;
     } finally {
       this.stopped = true;

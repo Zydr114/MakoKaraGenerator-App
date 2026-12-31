@@ -1,7 +1,8 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore } from '../../src/client';
+import { EditorSession } from '../../src/editor/session/editor-session';
 import type { EditableLyricLine, LyricsExportFormat } from '../../src/protocol';
 import { ContractRecorder, startTestBackend, type TestBackend } from '../support/backend';
 
@@ -82,7 +83,48 @@ function expectKaraoke(value: EditableLyricLine[]): void {
   ]);
 }
 
-describe('ASS 和 TTML 兼容性（真实 HTTP）', () => {
+describe('KRL、ASS 和 TTML 兼容性（真实 HTTP）', () => {
+  it('KRL 新建、替换、撤销和重做同步刷新编辑器的歌词与名册', async () => {
+    const initial = await client.assets.upload(new Blob(['【@甲】[0:01]东[0:02]']), { fileName: 'first.krl' });
+    const id = await create('KRL 创建', initial.assetId);
+    const editor = await EditorSession.attach(client, id);
+    try {
+      const original = editor.state.performers;
+      expect(original.map(p => p.name)).toEqual(['甲']);
+      expect(editor.state.lines[0]?.performerIds).toEqual([original[0]!.id]);
+      const sample = await readFile(new URL('../../../backend/example/krl-performers.krl', import.meta.url), 'utf8');
+      const asset = await client.assets.upload(new Blob([sample]), { fileName: 'next.KRL' });
+      expect(asset.contentType).toBe('text/plain');
+      const plan = await client.assets.lyricsImportPlan({ assetId: asset.assetId });
+      expect(plan.detectedImporterId).toBe('krl');
+      expect(plan.previewLines.map(l => l.text)).toEqual(['南北', '东西', '回声']);
+      expect(plan.report).toMatchObject({ timedTokenCount: 6, estimatedTokenCount: 0, skippedLineCount: 0 });
+      expect((await editor.command({
+        type: 'lyrics.importAsset', assetId: asset.assetId, destination: { kind: 'existing', branchId: 'primary' },
+      }))?.changed).toBe(true);
+      await editor.waitForRefresh();
+      const roster = editor.state.performers;
+      expect(roster.map(p => p.name)).toEqual(['甲', '乙']);
+      expect(roster[0]).toEqual(original[0]);
+      expect(editor.state.lines[0]?.tokens).toMatchObject([
+        { text: '南', startUs: 2_000_000, endUs: 3_000_000, performerIds: [roster[0]!.id] },
+        { text: '北', startUs: 3_500_000, endUs: 4_000_000, performerIds: [roster[1]!.id, roster[0]!.id] },
+      ]);
+      expect(editor.state.lines[1]?.performerIds).toEqual([roster[1]!.id, roster[0]!.id]);
+      expect(editor.state.lines[2]?.performerIds).toEqual([roster[1]!.id]);
+      await editor.command({ type: 'history.undo' });
+      await editor.waitForRefresh();
+      expect(editor.state.lines[0]?.text).toBe('东');
+      expect(editor.state.performers).toEqual(original);
+      await editor.command({ type: 'history.redo' });
+      await editor.waitForRefresh();
+      expect(editor.state.lines[0]?.text).toBe('南北');
+      expect(editor.state.performers).toEqual(roster);
+    } finally {
+      editor.dispose();
+    }
+  });
+
   it('上传、规划、新建、替换及撤销重做保留歌词和注音', async () => {
     const inferred = await client.assets.upload(new Blob([ASS]), { fileName: 'lyrics.ass' });
     expect(inferred.contentType).toBe('text/plain');

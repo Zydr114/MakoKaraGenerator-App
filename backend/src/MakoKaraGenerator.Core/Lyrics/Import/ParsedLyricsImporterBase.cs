@@ -77,7 +77,7 @@ public abstract class ParsedLyricsImporterBase : ILyricsImporter
             string lineId = ids.NextLineId();
             LyricLine line = LyricLine.Create(lineId, parsedLine.Text, range, TimingStatus.Imported, tokens);
             ImmutableArray<RubyAnnotation> ruby = BuildRubyAnnotations(parsedLine, tokens, ids, issues);
-            lines.Add(line with { RubyAnnotations = ruby });
+            lines.Add(line with { RubyAnnotations = ruby, PerformerIds = parsedLine.PerformerIds });
         }
 
         ImmutableArray<string> discarded = parsed.DiscardedFeatures.IsDefaultOrEmpty
@@ -232,6 +232,8 @@ public abstract class ParsedLyricsImporterBase : ILyricsImporter
 
         if (line.EndUs is { } explicitEnd && explicitEnd > start)
         {
+            if (line.InferredEnd == LineEndSource.NextLineStart) derivedLineEnds++;
+            if (line.InferredEnd == LineEndSource.FallbackDuration) fallbackLineEnds++;
             return TimeRange.Create(start, explicitEnd);
         }
 
@@ -304,7 +306,9 @@ public abstract class ParsedLyricsImporterBase : ILyricsImporter
             }
 
             TimingStatus status = token.IsEstimated ? TimingStatus.Estimated : TimingStatus.Imported;
-            tokens.Add(LyricsImportPreparationGuard.Token(LyricsImportPreparationGuard.Of(issues), ids.NextTokenId(), token.Text, TimeRange.Create(start, end), status));
+            LyricToken element = LyricsImportPreparationGuard.Token(LyricsImportPreparationGuard.Of(issues),
+                ids.NextTokenId(), token.Text, TimeRange.Create(start, end), status);
+            tokens.Add(token.PerformerIds is { } idsForToken ? element with { PerformerIds = idsForToken } : element);
         }
 
         if (!string.Concat(tokens.Select(token => token.Text)).Equals(parsed.Text, StringComparison.Ordinal))

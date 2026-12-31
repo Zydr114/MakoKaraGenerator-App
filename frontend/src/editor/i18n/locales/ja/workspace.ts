@@ -114,4 +114,5 @@ export const workspaceJa: Record<keyof typeof workspaceZhCN, string> = {
   'workspace.lyrics.readOnlyHint': '読み取り専用のため、試聴とタイミング確認のみ可能です。',
   'workspace.lyrics.loadAudioFirst': '先に音声を読み込んでからタイミング入力してください。',
   'workspace.lyrics.playbackRate': '再生速度 {rate}×',
+  'workspace.lyrics.expandTimeline': 'タイムラインを展開',
 };

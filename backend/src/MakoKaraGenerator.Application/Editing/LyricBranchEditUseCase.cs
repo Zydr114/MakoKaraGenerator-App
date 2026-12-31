@@ -20,14 +20,20 @@ public static class LyricBranchEditUseCase
     /// <param name="request">原有来源用例的完整门禁及输入。</param>
     /// <returns>绑定工作区、代次和原工程引用的固定候选。</returns>
     public static PreparedLyricBranchEdit PrepareAddTranslation(ProjectWorkspace workspace, LyricTranslationBranchAddRequest request)
+        => PrepareAdd(workspace, request, null);
+
+    /// <summary>一次准备新来源及其显示程序。无显式设置时保留旧的空翻译命令行为。</summary>
+    public static PreparedLyricBranchEdit PrepareAdd(ProjectWorkspace workspace, LyricTranslationBranchAddRequest request,
+        NewLyricBranchSettings? settings)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         Project source = workspace.Project;
         long generation = workspace.Generation;
-        return new(workspace, generation, source, PrepareAddTranslationCore(workspace, request), "branch.add");
+        return new(workspace, generation, source, PrepareAddCore(workspace, request, settings), "branch.add");
     }
 
-    private static LyricBranchEditResult PrepareAddTranslationCore(ProjectWorkspace workspace, LyricTranslationBranchAddRequest request)
+    private static LyricBranchEditResult PrepareAddCore(ProjectWorkspace workspace, LyricTranslationBranchAddRequest request,
+        NewLyricBranchSettings? settings)
     {
         ArgumentNullException.ThrowIfNull(workspace); ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.ExpectedLyrics);
@@ -35,14 +41,14 @@ public static class LyricBranchEditUseCase
             return Reject(workspace.Project, error);
         Project source = workspace.Project;
         if (source.Lyrics != request.ExpectedLyrics) return Reject(source, LyricBranchEditErrorCode.TargetStale);
-        if (string.IsNullOrWhiteSpace(request.Name)) return Reject(source, LyricBranchEditErrorCode.InvalidConfiguration);
+        if (string.IsNullOrWhiteSpace(request.Name) || settings is { IsValid: false }) return Reject(source, LyricBranchEditErrorCode.InvalidConfiguration);
         try
         {
-            string id = new LyricsEditIdAllocator(source.Lyrics).NextBranchId("translation");
-            var branch = LyricBranch.Create(id, request.Name.Trim(), LyricBranchRole.Translation, language: request.Language,
-                timingMode: LyricBranchTimingMode.FollowPrimary);
-            return PrepareSubmission(source, source with { Lyrics = source.Lyrics with { Branches = source.Lyrics.Branches.Add(branch) } },
-                id);
+            string id = new LyricsEditIdAllocator(source.Lyrics).NextBranchId(settings is null ? "translation" : "branch");
+            var branch = LyricBranch.Create(id, request.Name.Trim(), settings?.Role ?? LyricBranchRole.Translation,
+                language: settings?.Language ?? request.Language, timingMode: settings?.TimingMode ?? LyricBranchTimingMode.FollowPrimary);
+            var candidate = source with { Lyrics = source.Lyrics with { Branches = source.Lyrics.Branches.Add(branch) } };
+            return PrepareSubmission(source, settings?.Apply(candidate, id) ?? candidate, id);
         }
         catch (LyricsIdentifierExhaustedException exception)
         { return Reject(source, LyricBranchEditErrorCode.IdentifierExhausted, exception.Message); }

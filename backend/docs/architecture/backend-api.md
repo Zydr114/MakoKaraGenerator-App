@@ -1,7 +1,8 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.85.0**（117 个路径、132 个显式方法、793 个 schemas、108 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.87.0**（117 个路径、132 个显式方法、795 个 schemas、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
 
+- 合同 1.87.0 以 `lyrics.addBranch` 或导入、追加的 `configuredBranch` 目标同步创建分支和显示程序，两者共享角色、语言、时间和动画策略，使用一次历史。
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
 - 机器规范见 [openapi.json](../../web/openapi.json)。
@@ -263,7 +264,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 
 领域 no-op 仍返回 200 且 `changed:false`，不改修订／dirty／redo，不产生本操作 `project.changed` 事件；未知命令返回 422 `commandNotSupported`，旧修订返回 409 `revisionConflict`，非法 JSON／字段返回 400，目标／规则拒绝返回 422 `commandRejected`。
 
-当前 **108 种具名命令**完整清单与必填字段见 [冻结清单 §当前工程命令](../../web/api-index.md#当前工程命令)，涵盖：
+当前 **109 种具名命令**完整清单与必填字段见 [冻结清单 §当前工程命令](../../web/api-index.md#当前工程命令)，涵盖：
 
 - 历史与基础：`history.undo`、`history.redo`、`project.rename`、`project.applyEdits`、`audio.analysis.apply`、`audio.analysis.clear`、`audio.replaceAsset`、`audio.clear`；
 - 打轴与歌词结构：§6.5～§6.9、§18.1 及连打/断合行/非破坏性注音与全文快编命令（`lyrics.strikeBeat`、`lyrics.closeBeat`、`lyrics.togglePhraseEndHint`、`lyrics.splitLine`、`lyrics.mergeLines`、`lyrics.setRubySegments`、`lyrics.applyTextDiff`、`lyrics.clearLineTiming`、`lyrics.clearBranchTiming`）；
@@ -317,7 +318,9 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 <a id="67-来源管理0790"></a>
 ### 6.7 来源管理
 
-来源管理四命令为：`lyrics.addTranslationBranch`（必填 `name`、`language` 可省/null）、`lyrics.configureBranch`（全部必填 `branchId/name/language/role/timingMode`，`language` 可 `null` 清除）、`lyrics.removeBranch`（`branchId`）、`lyrics.linkPrimaryLine`（全部必填 `branchId/lineId/primaryLineId`，`primaryLineId` 可 `null` 解除）。
+`lyrics.addBranch` 一次创建具名分支和显示程序。必填 `name`、`role`、`timingMode`、`animationPolicy`，`language` 可省略或为 `null`。角色支持 `custom`、`translation`、`annotation`，时间策略支持 `independent`、`followPrimary`、`none`，创建时的动画策略支持 `Karaoke` 和 `Static`。文件导入和粘贴追加可以传入同样的字段，目标种类为 `configuredBranch`。分支与显示程序共享一次提交和撤销。
+
+原有接口继续支持 `lyrics.addTranslationBranch`（必填 `name`、`language` 可省/null）、`lyrics.configureBranch`（全部必填 `branchId/name/language/role/timingMode`，`language` 可 `null` 清除）、`lyrics.removeBranch`（`branchId`）、`lyrics.linkPrimaryLine`（全部必填 `branchId/lineId/primaryLineId`，`primaryLineId` 可 `null` 解除）。
 
 主来源不能删除或改为其他角色；`add`/`remove` 真实变化时返回可选 `branchResult:{selectedBranchId}`。来源稳定 ID 只沿 Core 非空白要求，不套 128 字符上限。
 
@@ -882,7 +885,7 @@ Kestrel 限制：配置单资源大小时请求 body 最多该配置＋64 KiB，
 
 ### 18.2 TTML 导入、完整 document 导出与报告
 
-上传/创建/导入接受 `application/ttml+xml`。标准 TTML、AMLL profile 与 mkg 项目 profile 分别按各自时间约定解析，`ttm:agent` 与 `x-bg`/`x-translation`/`x-roman` 映射为具名分支。多分支文档使用 `existing`/`newBranch` 再次导入时须指定 `options.sourceBranchId`（可省不可 `null`），使用 `destination.kind:"allSources"` 时一次性追加全部分支为新来源且禁止与 `sourceBranchId` 同用。
+上传/创建/导入接受 `application/ttml+xml`。标准 TTML、AMLL profile 与 mkg 项目 profile 分别按各自时间约定解析，`ttm:agent` 与 `x-bg`/`x-translation`/`x-roman` 映射为具名分支。多分支文档使用 `existing`、`newBranch` 或 `configuredBranch` 再次导入时须指定 `options.sourceBranchId`（可省不可 `null`），使用 `destination.kind:"allSources"` 时一次性追加全部分支为新来源且禁止与 `sourceBranchId` 同用。
 
 导出 `scope:"document"` 仅支持 `ttml.project`（禁止 `branchId`），响应 `branchId` 显式 `null`，保完整分支、关联、`PrimaryLineId`、raw 微秒、状态与 ruby 参数；`LyricsExportReportDto` 返回 `writtenRubySegmentCount`/`skippedRubySegmentCount`/`droppedRubySegmentTimeCount` 及 AMLL 消费端毫秒舍入/精度损失计数。
 

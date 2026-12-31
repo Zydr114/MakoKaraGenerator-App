@@ -30,7 +30,7 @@ public sealed partial class ProjectSession
         // Include the receipt envelope and conservative maximum cursor/boolean lengths before history changes.
         string revision = checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture);
         ProjectCommandResponse upperBound = new(ProjectSessionId, RevisionText, revision, true,
-            false, false, false, command is AddTranslationBranchCommandDto ? "branch.add" : "branch.remove", null, new(["project"], [], [], [], true),
+            false, false, false, command is AddBranchCommandDto or AddTranslationBranchCommandDto ? "branch.add" : "branch.remove", null, new(["project"], [], [], [], true),
             EventCursor: HostInstanceId + ":" + OwnerClientId + ":" + long.MaxValue.ToString(CultureInfo.InvariantCulture),
             BranchResult: new(selected));
         if (JsonSerializer.SerializeToUtf8Bytes(BackendOperationResult<ProjectCommandResponse>.Success(upperBound)).Length > _branchReceiptMaxBytes)

@@ -112,4 +112,5 @@ export const workspaceZhCN = {
   'workspace.lyrics.readOnlyHint': '当前工程只读，可以试听和检查时间。',
   'workspace.lyrics.loadAudioFirst': '请先加载音频后再打轴。',
   'workspace.lyrics.playbackRate': '播放速度 {rate}×',
+  'workspace.lyrics.expandTimeline': '展开时间轴',
 } as const;

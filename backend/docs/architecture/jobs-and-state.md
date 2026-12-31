@@ -61,7 +61,7 @@ flowchart LR
 ### 关键设计要点
 
 1. **串行写者闸门（`SemaphoreSlim Writer = new(1, 1)`）**：
-   - 所有工程写命令（108 种具名命令）与精确修订读模型（`GET .../lyrics/branches`、`lyrics/window`、`settings`、`style`、`orchestration` 等）共用同一个 `Writer` 闸门，避免读写撕裂或分页拼接出跨修订的脏数据。
+   - 所有工程写命令（109 种具名命令）与精确修订读模型（`GET .../lyrics/branches`、`lyrics/window`、`settings`、`style`、`orchestration` 等）共用同一个 `Writer` 闸门，避免读写撕裂或分页拼接出跨修订的脏数据。
    - **读写路径分离**：精确修订读取（`ProjectSession.ReadModels.cs`）仅检查 `IsClosed` 与 `expectedRevision`，**只读会话可正常读取**，且读取不会执行领域命令或更新历史；写命令则先检查 `MutationBlocked`（实际定义为 `IsClosing || IsClosed || ClosePending`）并单独判断 `IsReadOnly`。
    - **耗时准备外置**：需要读取大文件或调用外部 Worker 的命令（如 `lyrics.importAsset`、`composition.setBackgroundAsset`、`audio.replaceAsset`）先在 `Writer` 外部完成资源准备与 SHA-256 固定，再重新进入 `Writer` 复核修订并原子提交（若期间修订已前进，返回 `409 revisionConflict`）。
 2. **不可变 `Project` 与修订号（`ProjectRevision`）**：

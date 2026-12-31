@@ -280,6 +280,7 @@ try {
   // 1. 新建工程；顶栏页签顺序
   const fixtureName = `编排冒烟 ${Date.now()}`;
   await shell.newProject(page, { name: fixtureName, audio: wavPath, lyrics: lrcPath });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list .ll-text').length === 4`, '工作区显示 4 行', 120_000);
   const nav = await page.eval(`[...document.querySelectorAll('.app-bar .pages .page-label')].map((t) => t.textContent.trim()).join(',')`);
   check(nav === '歌词,编排,外观', `新建工程（4 行），顶栏页签“编排”位于“歌词”和“外观”之间（${nav}）`);
@@ -1597,14 +1598,13 @@ try {
   // 8. 加一个翻译来源：编排按新修订重读，新来源有自己的程序（R4 已修复）；它的快速布局不可用并写明原因（R7）
   await gotoPage(page, 'lyrics', `!!document.querySelector('.line-list')`);
   const before = Number(await page.eval(js(`return revision();`)));
-  await ui.menu(page, '歌词来源：', '管理来源…', { partial: true });
-  await ui.waitDialog(page, '管理来源');
-  await ui.click(page, 'button', '添加翻译来源', { scope: '@dialog' });
-  await ui.fill(page, '新来源名称', '中文', { scope: '@dialog' });
-  await ui.click(page, 'button', '添加', { scope: '@dialog' });
-  await page.waitFor(js(`return Number(revision()) === ${before + 1};`), '添加翻译来源', 10_000);
-  await ui.click(page, 'button', '关闭管理来源');
-  await ui.waitDialogClosed(page, '管理来源');
+  await ui.click(page, 'button', '新建分支');
+  await ui.waitDialog(page, '新建歌词分支');
+  await ui.click(page, '.seg-btn', '翻译', { scope: '@dialog' });
+  await ui.fill(page, '分支名称', '中文', { scope: '@dialog' });
+  await ui.clickInDialog(page, '创建并切换');
+  await page.waitFor(js(`return Number(revision()) === ${before + 1};`), '添加翻译分支', 10_000);
+  await ui.waitDialogClosed(page, '新建歌词分支');
   await gotoPage(page, 'orchestration', treeReady);
   await page.waitFor(js(`return sections().length === 2;`), '结构树出现新来源', 10_000);
   const added = await page.eval(js(`return { sections: sections(), path: path() };`));

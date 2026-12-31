@@ -74,13 +74,15 @@ export function clampTimeline(px: number): number {
 }
 
 /** 给顶栏、预览和播控留出空间。临时缩窗只改变显示范围，不改手调偏好。 */
-export function timelineSize(windowHeight: number, preference?: number) {
+export function timelineSize(windowHeight: number, preference?: number, quickEdit = false) {
   const responsive = windowHeight <= 720
     ? 235 + (windowHeight - 640) * (278 - 235) / (720 - 640)
     : 278 + (Math.min(windowHeight, 900) - 720) * (384 - 278) / (900 - 720);
-  // 短窗只把上限放宽到能容纳新默认高度，低于 640px 时优先保留上方工作区。
-  const defaultHeight = clampTimeline(Math.min(responsive, windowHeight - 405));
-  const max = Math.max(defaultHeight, clampTimeline(windowHeight - 444));
+  // 快编需要容纳两组工具栏、分支标签和分屏正文，仍保留完整的可拖动波形。
+  const defaultHeight = quickEdit
+    ? clampTimeline(Math.min(windowHeight / 4, windowHeight - 560, 280))
+    : clampTimeline(Math.min(responsive, windowHeight - 405));
+  const max = Math.max(defaultHeight, clampTimeline(windowHeight - (quickEdit ? 510 : 444)));
   return { value: preference === undefined ? defaultHeight : Math.min(clampTimeline(preference), max), max };
 }
 

@@ -44,9 +44,47 @@ const SCROLL_MODE_OPTIONS: ReadonlyArray<{ value: ScrollMode; label: string }> =
   { value: 'free', label: '自由滚动' },
 ];
 
+export function LyricsModeControls(props: {
+  session: EditorSession;
+  state: EditorState;
+  mode: LyricsWorkMode;
+  onModeChange: (mode: LyricsWorkMode) => void;
+  onModePointerPress: (mode: LyricsWorkMode, target: Element) => void;
+  onBranches?: ((mode: 'create' | 'manage') => void) | undefined;
+}) {
+  const { state, session, onBranches } = props;
+  return <>
+      <Segmented<LyricsWorkMode>
+        label="歌词模式"
+        size="sm"
+        value={props.mode}
+        onChange={props.onModeChange}
+        onPointerPress={props.onModePointerPress}
+        options={[
+          { value: 'quickEdit', label: '全文快编', icon: 'description' },
+          { value: 'edit', label: '编辑', icon: 'edit' },
+          { value: 'timing', label: '打轴', icon: 'ads_click' },
+        ]}
+      />
+
+      <span className="lt-divider" aria-hidden />
+
+      {onBranches && state.branches && <>
+        <Button variant="tonal" size="sm" icon="add" onPress={() => onBranches('create')}
+          isDisabled={state.summary.isReadOnly || state.syncing || !!state.pendingCommands || !!state.refreshFailed ||
+            !(session.supportsCommand('lyrics.addBranch') || session.supportsCommand('lyrics.addTranslationBranch'))}>
+          新建分支
+        </Button>
+        <Button variant="ghost" size="sm" icon="layers" onPress={() => onBranches('manage')}>
+          管理分支（{state.branches.length}）
+        </Button>
+      </>}
+  </>;
+}
+
 /**
  * 顶部歌词快捷工具条（Phase 3 §5.1）：
- * - 模式切换（打轴 / 编辑 / 全文快编）；
+ * - 模式切换（全文快编 / 编辑 / 打轴）；
  * - 切分与注音预览（本句 / 当前轨、语言和合拍细则）；
  * - 词典管理入口；
  * - 时间戳工具（重切本行 / 重切整来源 / 整行平移 / 补全缺失词元时间 / 清除本行时间）；
@@ -61,6 +99,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   session: EditorSession;
   state: EditorState;
   mode: LyricsWorkMode;
+  onBranches?: (mode: 'create' | 'manage') => void;
   onModeChange: (mode: LyricsWorkMode) => void;
   onModePointerPress: (mode: LyricsWorkMode, target: Element) => void;
   selectedLine: EditorLine | undefined;
@@ -94,7 +133,6 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
     session,
     state,
     mode,
-    onModeChange,
     selectedLine,
     lineRange,
     dictStatus,
@@ -152,20 +190,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   return (
     // 嵌在 role="toolbar" 中的 React Aria 分段按钮会将方向键交给父级。这里各组独立导航。
     <div className="lyrics-toolbar" role="group" aria-label="歌词工作区工具栏">
-      <Segmented<LyricsWorkMode>
-        label="歌词模式"
-        size="sm"
-        value={mode}
-        onChange={onModeChange}
-        onPointerPress={props.onModePointerPress}
-        options={[
-          { value: 'timing', label: '打轴', icon: 'ads_click' },
-          { value: 'edit', label: '编辑', icon: 'edit' },
-          { value: 'quickEdit', label: '全文快编', icon: 'description' },
-        ]}
-      />
-
-      <span className="lt-divider" aria-hidden />
+      <LyricsModeControls {...props} />
 
       {/* 统一入口：切分与注音（预设、实时预览、合拍细则、语言覆盖、一键切分并注音、手动重切与词典管理） */}
       <PhoneticsPopover

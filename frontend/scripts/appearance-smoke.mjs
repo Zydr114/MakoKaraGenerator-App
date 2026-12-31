@@ -261,6 +261,7 @@ async function appliedStill(page, request, timeUs) {
 async function newProject(page) {
   fixtureName = `外观冒烟 ${stamp}-${Date.now()}`;
   await shell.newProject(page, { name: fixtureName, audio: wavPath, lyrics: lrcPath });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list [role=row]').length === 4`, '工作区显示 4 行', 120_000);
 }
 

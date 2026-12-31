@@ -114,4 +114,5 @@ export const workspaceEn: Record<keyof typeof workspaceZhCN, string> = {
   'workspace.lyrics.readOnlyHint': 'Project is read-only; you can audition and inspect timings.',
   'workspace.lyrics.loadAudioFirst': 'Load audio before timing.',
   'workspace.lyrics.playbackRate': 'Speed {rate}×',
+  'workspace.lyrics.expandTimeline': 'Expand Timeline',
 };

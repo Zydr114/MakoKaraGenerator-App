@@ -53,7 +53,7 @@ function readHeight(skin: SkinId) {
   }
 }
 
-export function useTimelineSize(skin: SkinId, page: LayoutPage, windowHeight: number) {
+export function useTimelineSize(skin: SkinId, page: LayoutPage, windowHeight: number, quickEdit = false) {
   const [height, setHeight] = useState(() => readHeight(skin));
   const latest = useRef(height);
   const commit = () => {
@@ -72,7 +72,7 @@ export function useTimelineSize(skin: SkinId, page: LayoutPage, windowHeight: nu
       // 存储禁用时没有需要迁移的记录。
     }
   }, [page]);
-  const { value, max } = timelineSize(windowHeight, height);
+  const { value, max } = timelineSize(windowHeight, height, quickEdit);
   const update = (px?: number) => {
     latest.current = px === undefined ? undefined : Math.min(clampTimeline(px), max);
     setHeight(latest.current);

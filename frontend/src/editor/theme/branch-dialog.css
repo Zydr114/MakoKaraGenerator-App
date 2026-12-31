@@ -1,0 +1,79 @@
+.dialog.branch-dialog {
+  width: min(630px, 100%);
+}
+.dialog.branch-dialog.manage {
+  width: min(848px, 100%);
+}
+.branch-dialog .dbody > * {
+  flex: none;
+}
+.branch-dialog .dfoot {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--outline-variant);
+  padding-block: 12px 16px;
+}
+.branch-dialog .dbody {
+  padding-bottom: 16px;
+}
+.branch-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-panel);
+  background: var(--dialog-field);
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+}
+.branch-grid {
+  min-width: 706px;
+}
+.branch-grid-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px;
+  align-items: center;
+}
+.branch-grid-entry + .branch-grid-entry {
+  border-top: 1px solid var(--outline-variant);
+}
+.branch-grid-row {
+  display: grid;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr) 76px 58px 84px 84px 46px 70px 36px;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface);
+  text-align: left;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.branch-grid-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.branch-grid-row > span:first-child {
+  font-weight: var(--fw-medium);
+}
+.branch-grid-head {
+  padding-block: 6px;
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+}
+button.branch-grid-row {
+  cursor: pointer;
+}
+.branch-grid-row:is([data-hovered], [data-focus-visible]) {
+  background: var(--dialog-field);
+}
+.branch-grid-row[data-focus-visible] {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.branch-grid-row[data-current] > span:first-child,
+.branch-edit {
+  color: var(--primary);
+}

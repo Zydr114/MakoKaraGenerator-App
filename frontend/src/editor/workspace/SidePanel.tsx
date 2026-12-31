@@ -14,7 +14,7 @@ export interface WorkSide {
   content: ReactNode;
   /** 可选的精简控件，完整内容在切换时保持挂载。 */
   quickPanel?: ReactNode;
-  /** 常驻时也能收起成窄条（歌词页的逐字预览）；受控，和 onCollapsedChange 一起给。 */
+  /** 受控面板（快编歌词行）由用户决定是否收起，不随窗口断点自动折叠。 */
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
   /** 暂时定宽（样式库作者草稿的源码页签）：常驻时不能拖，也不改本机记的宽度。 */
@@ -54,7 +54,7 @@ export function useSidePanels(page: LayoutPage, keepRight: boolean) {
 
 export function placement(side: Side, panel: WorkSide | undefined, mode: WidthMode, open: Side | null): Placement {
   if (!panel) return 'none';
-  if (isOverlaySide(mode, side)) return open === side ? 'overlay' : 'rail';
+  if (!panel.onCollapsedChange && isOverlaySide(mode, side)) return open === side ? 'overlay' : 'rail';
   return panel.collapsed ? 'rail' : 'docked';
 }
 
@@ -84,8 +84,8 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
   const opener = useRef<HTMLButtonElement>(null);
   const setVisible = (show: boolean) => {
     if (onPin && where !== 'docked') onPin(show ? 'overlay' : 'rail');
+    else if (panel.onCollapsedChange) panel.onCollapsedChange(!show);
     else if (isOverlaySide(mode, side)) setOpen(show ? side : null);
-    else panel.onCollapsedChange?.(!show);
   };
   const hide = useRef(() => setVisible(false));
   hide.current = () => setVisible(false);

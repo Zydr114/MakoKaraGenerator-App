@@ -29,6 +29,12 @@ describe('工作区尺寸', () => {
     }
   });
 
+  it('快编默认展开完整波形并留出正文空间，短窗临时限制手调值', () => {
+    expect([640, 720, 900, 1080, 1440].map(h => timelineSize(h, undefined, true).value)).toEqual([150, 160, 225, 270, 280]);
+    expect(timelineSize(720, 350, true)).toEqual({ value: 210, max: 210 });
+    expect(timelineSize(900, 350, true).value).toBe(350);
+  });
+
   it('默认高度线性插值，手调值受当前窗口和全局上下限约束', () => {
     expect([540, 640, 680, 720, 810, 900, 1080].map(h => timelineSize(h).value)).toEqual([150, 235, 257, 278, 331, 384, 384]);
     expect(timelineSize(720, 420)).toEqual({ value: 278, max: 278 });

@@ -163,6 +163,7 @@ try {
   await wait(revision + ' === ' + (rev + 3), '更改底色');
   await click('button', '关闭工程设置');
   await shell.goto(page, 'lyrics');
+  await shell.enterTiming(page);
   await ui.click(page, 'button', '演唱者', { scope: '.lyrics-toolbar', partial: true, timeout: 4500 });
   for (const name of ['甲', '乙']) {
     if (!await read(node('.performer-manager') + '.open')) await click('.performer-manager summary');

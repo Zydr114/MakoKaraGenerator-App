@@ -59,7 +59,7 @@ internal static class StaticExportTask
         if (metadata.IncludeAudio && (snapshot.AudioPath is null || snapshot.AudioMedia is { } media
             && (media.Hash != metadata.Audio!.Sha256 || media.ByteLength != metadata.Audio.Size))) throw Fail("WorkerExportAudioMismatch");
         long? sourceAudioDuration = null;
-        AudioStreamInfo? decodedAudio = null;
+        AudioStreamInfo? verifiedAudio = null;
         bool canCopyAudio = false;
         if (metadata.Audio is { } audio)
         {
@@ -82,7 +82,7 @@ internal static class StaticExportTask
                     durationUs = checked((long)((Int128)samples * 1_000_000 / actual.SampleRate));
                 }
                 sourceAudioDuration = durationUs;
-                decodedAudio = actual with { DurationUs = durationUs };
+                verifiedAudio = actual with { DurationUs = durationUs };
             }
             else
             {
@@ -90,6 +90,7 @@ internal static class StaticExportTask
                 if (actual is null || actual.CodecName != "pcm_s16le" || actual.Channels is not (1 or 2) || actual.DurationUs <= 0)
                     throw Fail("WorkerExportAudioUnsupported");
                 sourceAudioDuration = actual.DurationUs;
+                verifiedAudio = actual;
             }
             canCopyAudio = actual is not null && metadata.EncodingOptions?.AudioBitrateKbps is null
                 && string.Equals(actual.CodecName, outputProfile.AudioCodec, StringComparison.Ordinal)
@@ -111,7 +112,7 @@ internal static class StaticExportTask
         BackendFallbackDiagnosticCollector fallback = new();
         ExportRuntimeDiagnosticCollector runtimeDiagnostics = new();
         var strict = new StrictFactory(factory, outputProfile, snapshot, fallback, runtimeDiagnostics);
-        var probe = new StrictProbe(new FfmpegMediaProbe(metadata.FfprobePath), metadata, plan, snapshot.Composition, decodedAudio);
+        var probe = new StrictProbe(new FfmpegMediaProbe(metadata.FfprobePath), metadata, plan, snapshot.Composition, verifiedAudio);
         var encoder = new StrictEncoder(new FfmpegMediaEncoder(metadata.FfmpegPath), metadata, plan, effectiveMaxMediaBytes);
         var channelOptions = new BoundedChannelOptions(1)
         { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest };
@@ -562,14 +563,15 @@ internal static class StaticExportTask
         return stream.Length;
     }
     private sealed class StrictProbe(FfmpegMediaProbe inner, WorkerExportMetadata metadata, CompositionFramePlan plan, Composition composition,
-        AudioStreamInfo? decodedAudio) : IMediaProbe
+        AudioStreamInfo? verifiedAudio) : IMediaProbe
     {
         public MediaFileInfo? Produced { get; private set; }
         public Task<AudioStreamInfo?> ProbeAsync(string filePath, CancellationToken cancellationToken = default)
         {
             if (!metadata.IncludeAudio || metadata.Audio?.Path != filePath) throw Fail("WorkerExportAudioMismatch");
             cancellationToken.ThrowIfCancellationRequested();
-            return decodedAudio is not null ? Task.FromResult<AudioStreamInfo?>(decodedAudio) : inner.ProbeAsync(filePath, "wav", cancellationToken);
+            // WAV 与压缩音轨均已按授权和固定格式探测过，保留异常时长修正结果。
+            return Task.FromResult<AudioStreamInfo?>(verifiedAudio ?? throw Fail("WorkerExportAudioMismatch"));
         }
         public async Task<MediaFileInfo?> ProbeFileAsync(string filePath, CancellationToken cancellationToken = default)
         {

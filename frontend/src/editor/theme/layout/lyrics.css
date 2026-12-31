@@ -1153,6 +1153,8 @@
 
 /* ── 全文快编视图 ───────────────────────────────────────────────── */
 .quick-edit {
+  container: quick-edit / inline-size;
+  overflow-y: auto;
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
@@ -1204,9 +1206,13 @@
   gap: 6px;
 }
 
+@container quick-edit (max-width: 740px) {
+  .qe-stats [data-hint] { display: none; }
+}
+
 .qe-body {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 166px;
   display: flex;
 }
 

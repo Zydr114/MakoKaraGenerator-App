@@ -539,6 +539,9 @@ try {
   await page.waitFor(`document.documentElement.dataset.mode !== ${JSON.stringify(currentMode)}`, '改变明暗配色');
   for (const [width, height] of [[1280, 720], [840, 720]]) {
     await resize(page, width, height);
+    // 刚创建的和声仍只有草稿，空态不渲染行列表，检查歌词行面板本身。
+    await page.waitFor(`['.work-side.left', '.timeline-stage-base', '.timeline-minimap-canvas'].every(selector =>
+      document.querySelector(selector)?.getBoundingClientRect().height > 0)`, `${width}×${height} 缩窗不折叠歌词行和波形`);
     await snapshot(page, `harmony-${width}`);
     await page.waitFor(`(() => {
       const panels = [...document.querySelectorAll('.quick-edit .cm-editor')].map(el => el.getBoundingClientRect());
@@ -546,6 +549,10 @@ try {
         && r.top > 0 && r.bottom <= innerHeight + 1) && (panels[0].right <= panels[1].left || panels[0].bottom <= panels[1].top);
     })()`, `${width}×${height} 两个编辑器完整可见且不相互覆盖`, 5000);
   }
+  await ui.menu(page, '更多快编工具', '收起歌词行');
+  await page.waitFor(`document.querySelector('.work-side.left')?.offsetHeight === 0`, '窄窗允许手动收起歌词行');
+  await ui.menu(page, '更多快编工具', '展开歌词行');
+  await page.waitFor(`document.querySelector('.work-side.left')?.offsetHeight > 0`, '窄窗允许手动展开歌词行');
   await resize(page, 1440, 900);
   await page.waitFor(`!!${editor('右栏')}`, '恢复左右分栏');
   await chooseTheme(page, previousTheme);

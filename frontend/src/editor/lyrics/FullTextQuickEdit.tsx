@@ -367,7 +367,7 @@ export function FullTextQuickEdit(props: QuickProps) {
         {!!unlinked && <Button variant="text" size="sm" isDisabled={busy || syncing || readOnly || !props.onLink}
           onPress={() => void afterSave(() => props.onLink?.(branchId))}>已保存歌词中 {unlinked} 行未关联</Button>}
         <span className="spacer" />
-        <span className="faint">{readOnly ? '只读' : plain ? '只看正文 · 只读' : 'F2 注音  ·  {正文|读音}  ·  Ctrl+Enter 保存全部  ·  Ctrl+S 保存工程'}</span>
+        <span className="faint" data-hint={!readOnly && !plain || undefined}>{readOnly ? '只读' : plain ? '只看正文 · 只读' : 'F2 注音  ·  {正文|读音}  ·  Ctrl+Enter 保存全部  ·  Ctrl+S 保存工程'}</span>
       </footer>
       {ruby?.id === branchId && current && <DraftRubyDialog branchId={branchId} branchName={current.label}
         language={current.language} languages={props.languages} lines={lines} text={draft} from={ruby.from} to={ruby.to}

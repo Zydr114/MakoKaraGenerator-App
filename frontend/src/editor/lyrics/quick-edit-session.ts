@@ -53,10 +53,10 @@ export function useSplitSize(body: RefObject<HTMLDivElement | null>, memory: Edi
     observer.observe(el);
     return () => observer.disconnect();
   }, [body]);
-  // 短窗无法容纳两个 150px 高的面板时，只要两栏各有 360px 就优先并排。
-  const stacked = size.width > 0 && size.width < 850 && (size.height >= 2 * 150 + 8 || size.width < 2 * 360 + 8);
+  // 高度允许时窄窗上下排列。短窗优先左右对照，避免上下两个工具栏挤掉正文。
+  const stacked = size.width > 0 && size.width < 850 && size.height >= 2 * 150 + 8;
   const extent = Math.max(1, (stacked ? size.height : size.width) - 8);
-  const min = Math.min(Math.floor(extent / 2), stacked ? 150 : 360);
+  const min = stacked ? 150 : Math.min(360, Math.floor(extent * .42));
   const max = extent - min;
   const value = Math.min(max, Math.max(min, Math.round(extent * ratio)));
   const update = (fraction: number) => { memory.ratio = fraction; setRatio(fraction); };

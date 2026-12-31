@@ -84,6 +84,10 @@ public sealed class Accent : IPureKaraokeEffect, ITokenTypographyEffect
 
 ## 区分静态排版和本帧绘制
 
+`ConfigureTypography` 只接收输出绑定范围内的真实歌词元素。仅订阅整个工程不会扩大写入范围。绑定范围内没有歌词元素时，宿主会跳过这个入口。
+
+只声明 `token.typography` 的排版效果不能应用到文本块。混合导出仍可通过 `cluster.font` 在字幕上逐帧换字体。字幕没有演唱时钟，所以上例的 `WherePhase(TextSingingPhase.Current)` 不会选中字幕。请改用符合字幕内容和显示时段的筛选条件。若同一模板还包含可用于字幕的外观或其他效果，宿主会保留整份模板及配方参数，只执行其中适用的部分。
+
 1. 宿主先解析预设和手动样式，再按属性叠加控制器的静态声明。每次 `Set` 至少提供一个值。例如 `output.Set(token.Id, fontSizePx: 96f)` 只写字号。多个实例对同一装载重复指定同一属性时，按实例顺序后写生效，宿主记录 `ConfigureTypography` 阶段的 `PropertyOverride`。静态输出只参与本次渲染，不修改工程或打轴。
 2. 所有静态声明在常规 `Declare` 读取布局之前确定。`TypographyContext` 提供源 Token、参数和种子，不能读取当前时间或待求解的几何。字体和字号参与整形及容器适配。同一 Token 的多个字共享声明，真实的可绘制边界由整形决定。
 3. `GetTypography` 读取静态请求、实际回退族名、字号、字重、粗体与斜体。超出绑定或缺少字体信息时返回 `null`。本帧写入不改变查询结果。

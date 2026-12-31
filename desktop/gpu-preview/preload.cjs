@@ -457,7 +457,11 @@ contextBridge.exposeInMainWorld('makoDesktopPreview', Object.freeze({
   previewConfig: () => ipcRenderer.invoke('mako-gpu:config'),
   consumerId: () => {
     ipcRenderer.send('mako-gpu:requested');
-    return ipcRenderer.invoke('mako-gpu:consumer-id');
+    const pending=ipcRenderer.invoke('mako-gpu:consumer-id');
+    // Overlap calibration with stream creation. Playback still awaits a valid
+    // clock and retries if this speculative attempt failed or expired.
+    void rendererClock().catch(()=>{});
+    return pending;
   },
   acceptanceEnabled: () => ipcRenderer.invoke('mako-gpu:acceptance-enabled'),
   injectAcceptanceFailure: kind => ipcRenderer.invoke('mako-gpu:acceptance-failure',kind),

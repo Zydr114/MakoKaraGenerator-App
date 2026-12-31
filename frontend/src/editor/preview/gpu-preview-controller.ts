@@ -54,10 +54,16 @@ function isQuotaExceededError(error: unknown): boolean {
   return error instanceof BackendError && (error.code === 'sessionQuotaExceeded' || error.status === 429);
 }
 
-const nextAnimationFrame = (): Promise<void> =>
-  typeof requestAnimationFrame === 'function'
-    ? new Promise((resolve) => requestAnimationFrame(() => resolve()))
-    : Promise.resolve();
+/** 两处桌面面板会预先挂载默认画布，仅在实际传输要求重挂画布时等下一帧。 */
+export function waitForDesktopPreviewCanvas(stream: GpuPreviewStreamState): Promise<void> {
+  if (typeof document === 'undefined' || typeof requestAnimationFrame !== 'function') return Promise.resolve();
+  const canvas = document.getElementById('mako-gpu-preview');
+  if (canvas?.tagName === 'CANVAS' && canvas.isConnected
+      && canvas.dataset.previewTransport === stream.transport && canvas.dataset.previewApi === stream.api) {
+    return Promise.resolve();
+  }
+  return new Promise(resolve => requestAnimationFrame(() => resolve()));
+}
 
 function formatStreamError(error: unknown): string {
   if (error instanceof BackendError && error.body?.failureCode) {
@@ -195,7 +201,11 @@ export class GpuPreviewController {
   setEnabled(value: boolean): void {if(this.enabled===value)return;this.enabled=value;this.sent=undefined;this.pump();}
   retry(): void {if(this.disposed||this.quarantined)return;this.blocked=false;this.sent=undefined;this.pump();}
   /** 背景媒体特征分析推进：按同一修订替换固定输入。 */
-  refreshInput(): void {if(this.disposed||!this.stream)return;this.inputStale=true;this.sent=undefined;this.pump();}
+  refreshInput(): void {
+    if (this.disposed || (!this.stream && !this.running)) return;
+    this.inputStale = true;
+    this.pump();
+  }
   dispose(): void {this.disposed=true;activeControllers.delete(this);this.unsubscribe();if(acceptanceOwner===this){acceptanceOwner=undefined;delete window.makoGpuPreviewAcceptance;}this.pump();}
   private async resizeForAcceptance(width:number,height:number):Promise<GpuPreviewStreamState> {
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<64||height<64||width>2560||height>1440)throw new Error('Invalid acceptance preview size');
@@ -325,6 +335,7 @@ export class GpuPreviewController {
               // This is the full composition preview. Straight alpha requests a
               // transparent lyrics layer and deliberately omits the project background.
               sourceRevision=want.revision;
+              this.inputStale=false;
               this.stream=await this.client.gpuPreview.create({source:{kind:'project',sourceId:this.projectSessionId,sourceRevision:want.revision},size,alphaMode:'opaque',api:this.api,consumerId});
               sourceRevision=undefined;
               this.inputEffective('create-response');
@@ -349,11 +360,9 @@ export class GpuPreviewController {
                 this.inputEffective('input-replacement-response');
                 const hotKept=this.attached&&nextStream.streamId===prevStream.streamId
                   &&nextStream.producerEpoch===prevStream.producerEpoch&&nextStream.poolGeneration===prevStream.poolGeneration;
-                if(hotKept&&nextStream.inputGeneration!==prevStream.inputGeneration&&samePausedTarget(this.sent?.playback,want.playback)){
-                  this.sent=want;
-                }
+                this.sent=hotKept&&nextStream.inputGeneration!==prevStream.inputGeneration&&samePausedTarget(this.sent?.playback,want.playback)
+                  ? want : undefined;
                 if(!hotKept){
-                  this.sent=undefined;
                   await this.detachIfAttached();
                 }else if(this.earlyDrawn&&this.earlyDrawn.streamId===nextStream.streamId&&this.earlyDrawn.producerEpoch===nextStream.producerEpoch&&this.earlyDrawn.inputGeneration===nextStream.inputGeneration&&this.earlyDrawn.timelineResetId===this.want?.playback.timelineResetId){
                   const early=this.earlyDrawn;
@@ -365,13 +374,9 @@ export class GpuPreviewController {
             const stream=this.stream;
             if(this.disposed||!this.enabled||this.blocked||this.size!==size||!sameSize(stream.size,size)||stream.source.sourceRevision!==this.want?.revision||this.inputStale)continue;
             if(!this.attached){
-              const previousTransport=this.state$.get().transport;
               this.state$.set({...this.state$.get(),api:stream.api,transport:stream.transport});
-              // Ensure <canvas key={transport}> has committed before attaching the consumer.
-              if(previousTransport!==stream.transport){
-                await nextAnimationFrame();
-                if(this.disposed||!this.enabled||this.blocked||this.size!==size||stream.source.sourceRevision!==this.want?.revision||this.inputStale)continue;
-              }
+              await waitForDesktopPreviewCanvas(stream);
+              if(this.disposed||!this.enabled||this.blocked||this.size!==size||stream.source.sourceRevision!==this.want?.revision||this.inputStale)continue;
               await this.bridge.attachPreview(stream.streamId,stream.inputGeneration);
               this.attached=true;
             }

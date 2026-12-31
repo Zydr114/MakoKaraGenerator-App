@@ -1275,7 +1275,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             catch
             {
                 _owner.ReleasePooledPrepareSource(ref acquiredPrepSource);
-                _enqueueTail = previousEnqueue;
+                // 关闭操作可能已在等待当前队尾。撤销准入也要完成它，不能只回退字段。
+                _ = CompleteAfterPreviousAsync(previousEnqueue, myEnqueueDone);
                 throw;
             }
 
@@ -1386,9 +1387,19 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     if (laneAcquired && !laneReturned)
                         _freeLaneIndices.Writer.TryWrite(laneIndex);
                     admitted?.TrySetResult();
-                    myEnqueueDone.TrySetResult();
+                    if (waitedForPrevious)
+                        myEnqueueDone.TrySetResult();
+                    else
+                        _ = CompleteAfterPreviousAsync(previousEnqueue, myEnqueueDone);
                 }
             }, CancellationToken.None);
+        }
+
+        // 取消可立即通知调用方，但 Finish / Dispose 依赖队尾来确认所有前序帧均已归还资源。
+        private static async Task CompleteAfterPreviousAsync(Task previous, TaskCompletionSource current)
+        {
+            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            current.TrySetResult();
         }
 
         public async ValueTask<GpuZeroCopyExportStats> FinishAsync(CancellationToken cancellationToken = default)

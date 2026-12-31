@@ -488,7 +488,8 @@ function TargetBrowser(props: {
           const visible = q ? lines.filter((l) => l.text.toLowerCase().includes(q)) : lines;
           const open = q ? visible.length > 0 : openBranches.has(branch.id);
           const target: AppearanceTarget = { kind: 'branch', branchId: branch.id };
-          const lineTargets = () => lines.map(lineTarget);
+          // 搜索后的 Shift 只连选可见歌词，避免批量编辑夹在结果之间的隐藏行。
+          const lineTargets = () => visible.map(lineTarget);
           return (
             <div key={branch.id} role="group">
               <TreeRow

@@ -14,7 +14,7 @@ import { OrchestrationStore } from '../../src/editor/orchestration/orchestration
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import type { PictureTab } from '../../src/editor/picture/PictureInspectorTabs';
 import { useObservable } from '../../src/editor/ui/hooks';
-import { fakeSession, LINES, resolvedResponse, STYLE } from '../support/appearance';
+import { fakeSession, line, LINES, resolvedResponse, STYLE } from '../support/appearance';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -42,8 +42,9 @@ const control = (label: string) => [...host.querySelectorAll<HTMLElement>('butto
   .find(el => el.textContent?.trim() === label)!;
 const click = (label: string) => act(async () => control(label).click());
 
-async function mount(initialTab: PictureTab = 'layout') {
+async function mount(initialTab: PictureTab = 'layout', lines = LINES) {
   const { client, session, store, commands } = fakeSession({
+    lines,
     supports: feature => feature.endsWith('style.read'),
     projects: {
       resolvedStyle: async (_, rev) => resolvedResponse(STYLE, rev),
@@ -197,5 +198,20 @@ it('从模板试看开始颜色试调后释放画布，取消颜色也不恢复�
   await click('取消试调');
   expect(store.state.trial).toBeUndefined();
   expect(still).toHaveBeenCalledOnce();
+  expect(commands).toEqual([]);
+});
+
+it('搜索后 Shift 连选两条结果，排除中间被过滤的行', async () => {
+  const third = line('l3', ['朝', '日']);
+  const { store, commands } = await mount('layout', [first, second, third]);
+  const search = host.querySelector<HTMLInputElement>('.tsearch input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '朝');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const rows = host.querySelectorAll('.line-row');
+  expect(rows).toHaveLength(2);
+  await act(async () => { rows[1]!.dispatchEvent(new MouseEvent('click', { shiftKey: true, bubbles: true })); });
+  expect(store.state.targets).toEqual([lineTarget(first), lineTarget(third)]);
   expect(commands).toEqual([]);
 });

@@ -185,11 +185,13 @@ public sealed class StaticProjectSnapshotCodecTests
         AssertCode("SnapshotInvalid", root);
     }
 
-    [Fact]
-    public void 重复字段任意深度拒绝()
+    [Theory]
+    [InlineData("canvasWidth")]
+    [InlineData("canvas\\u0057idth")]
+    public void 重复字段任意深度拒绝(string repeatedName)
     {
         string json = Encoding.UTF8.GetString(StaticProjectSnapshotCodec.Encode(StaticSnapshotFixture.Create()));
-        string malformed = json.Replace("\"canvasWidth\":640", "\"canvasWidth\":640,\"canvasWidth\":640", StringComparison.Ordinal);
+        string malformed = json.Replace("\"canvasWidth\":640", $"\"canvasWidth\":640,\"{repeatedName}\":640", StringComparison.Ordinal);
         Assert.NotEqual(json, malformed);
         Assert.Equal("SnapshotDuplicateField", Assert.Throws<SnapshotContractException>(
             () => StaticProjectSnapshotCodec.Decode(Encoding.UTF8.GetBytes(malformed))).Code);

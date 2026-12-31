@@ -123,7 +123,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
         var prepared = fixedCompiler is null ? WorkerScriptInputs.Read(bytes, token) : (Source: bytes, Compiler: fixedCompiler);
         bytes = prepared.Source;
         var packages = await ReadPackagesAsync(bytes, token, packageCache).ConfigureAwait(false);
-        var input = ProjectRuntimeInputCodec.Decode(bytes, out var spectrumGrant, packages);
+        var input = ProjectRuntimeInputCodec.Decode(bytes, out var spectrumGrant, out var mediaArtifactPath, packages);
         if (input.Grant is { } grant)
         {
             EnsureNoLinks(grant.FilePath);
@@ -139,7 +139,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
             if (spectrumGrant is not null) track = OpenSpectrum(spectrumGrant, token);
             var snapshot = track is null ? input.Snapshot : input.Snapshot with { AudioSpectrum = track };
             if (snapshot.MediaFeatureInput is { } mediaInput)
-                media = await MediaBindingOwner.OpenAsync(snapshot, mediaInput, ProjectRuntimeInputCodec.ReadMediaGrant(bytes)?.ArtifactPath, token).ConfigureAwait(false);
+                media = await MediaBindingOwner.OpenAsync(snapshot, mediaInput, mediaArtifactPath, token).ConfigureAwait(false);
             var compiler = priorCompilation?.Select(snapshot.Effects, prepared.Compiler) ?? prepared.Compiler;
             return new(snapshot, input.SourceProfile, input.Grant, bytes, compiler, media, sharedVideos);
         }

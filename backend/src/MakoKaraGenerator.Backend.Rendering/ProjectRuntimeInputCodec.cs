@@ -252,8 +252,15 @@ public static class ProjectRuntimeInputCodec
     /// <summary>解码固定源并返回已经与能力及主音轨身份匹配的可选频谱授权。</summary>
     public static (ProjectSnapshot Snapshot, string SourceProfile, ProjectRuntimeBackgroundGrant? Grant) Decode(ReadOnlyMemory<byte> bytes,
         out ProjectRuntimeSpectrumGrant? spectrum, IReadOnlyDictionary<(string, string), EffectPackageContents>? packages = null)
+        => Decode(bytes, out spectrum, out _, packages);
+
+    /// <summary>在一次完整解码中取得两种已核验的私有制品授权，避免再次扫描固定源。</summary>
+    public static (ProjectSnapshot Snapshot, string SourceProfile, ProjectRuntimeBackgroundGrant? Grant) Decode(ReadOnlyMemory<byte> bytes,
+        out ProjectRuntimeSpectrumGrant? spectrum, out string? mediaArtifactPath,
+        IReadOnlyDictionary<(string, string), EffectPackageContents>? packages = null)
     {
         spectrum = null;
+        mediaArtifactPath = null;
         if (!IsRuntimeInput(bytes.Span))
         {
             var source = ProjectSnapshotSourceProfile.Decode(bytes);
@@ -265,8 +272,7 @@ public static class ProjectRuntimeInputCodec
         {
             int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.Span[4..]);
             if (length <= 0 || length >= bytes.Length - 8) throw Invalid();
-            using var document = JsonDocument.Parse(bytes.Slice(8, length));
-            RejectDuplicateFields(document.RootElement);
+            using var document = JsonDocument.Parse(bytes.Slice(8, length), new() { AllowDuplicateProperties = false });
             var metadata = JsonSerializer.Deserialize<Metadata>(bytes.Span.Slice(8, length), Options) ?? throw Invalid();
             if (metadata.Profile != Profile || metadata.EngineIdentity != StaticProjectSnapshotCodec.EngineIdentity)
                 throw new SnapshotContractException("SnapshotVersionMismatch", "固定运行输入引擎或能力不匹配。");
@@ -285,6 +291,7 @@ public static class ProjectRuntimeInputCodec
             if (metadata.Media is { } media) source = source with { MediaFeatureInput = media.ToInput() };
             ProjectRuntimeSpectrumGrant.Validate(source, metadata.Spectrum);
             spectrum = metadata.Spectrum;
+            mediaArtifactPath = metadata.Media?.ArtifactPath;
             return (source, Profile, grant);
         }
         catch (SnapshotContractException) { throw; }
@@ -364,13 +371,13 @@ public static class ProjectRuntimeInputCodec
         {
             int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.Span[4..]);
             if (length <= 0 || length >= bytes.Length - 8) throw Invalid();
-            using var document = JsonDocument.Parse(bytes.Slice(8, length)); RejectDuplicateFields(document.RootElement);
+            using var document = JsonDocument.Parse(bytes.Slice(8, length), new() { AllowDuplicateProperties = false });
             var metadata = JsonSerializer.Deserialize<Metadata>(bytes.Span.Slice(8, length), Options) ?? throw Invalid();
             if (metadata.Profile != Profile || metadata.EngineIdentity != StaticProjectSnapshotCodec.EngineIdentity) throw Invalid();
             if (metadata.Background is not null) ValidateGrant(metadata.Background);
             metadata.Spectrum?.ValidateShape();
             ValidatePackages(metadata.PackageGrants);
-            using var source = JsonDocument.Parse(bytes[(8 + length)..]); RejectDuplicateFields(source.RootElement);
+            using var source = JsonDocument.Parse(bytes[(8 + length)..], new() { AllowDuplicateProperties = false });
             if (source.RootElement.GetProperty("profile").GetString() != metadata.BaseProfile
                 || !BackendSnapshotProfiles.IsSupported(metadata.BaseProfile) && !ProjectSnapshotSourceProfile.IsPackage(metadata.BaseProfile)) throw Invalid();
             return metadata;
@@ -392,15 +399,6 @@ public static class ProjectRuntimeInputCodec
     }
 
     private static string? Fingerprint(ProjectSnapshot value) => ProjectEffectInputs.Fingerprint(ProjectSnapshotSourceProject.Restore(value));
-    private static void RejectDuplicateFields(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            HashSet<string> keys = new(StringComparer.Ordinal);
-            foreach (var field in value.EnumerateObject()) { if (!keys.Add(field.Name)) throw Invalid(); RejectDuplicateFields(field.Value); }
-        }
-        else if (value.ValueKind == JsonValueKind.Array) foreach (var item in value.EnumerateArray()) RejectDuplicateFields(item);
-    }
     private sealed record Metadata(string Profile, string EngineIdentity, string BaseProfile,
         ProjectRuntimeBackgroundGrant? Background, string? EffectInputsFingerprint, ProjectRuntimePackageGrant[] PackageGrants,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProjectRuntimeMediaGrant? Media = null,

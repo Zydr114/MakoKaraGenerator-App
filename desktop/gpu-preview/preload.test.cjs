@@ -96,6 +96,40 @@ test('desktop market bridge forwards IPC and subscribes to deep links without ex
   assert.deepEqual(received, [[link]]);
 });
 
+test('consumer lookup warms the renderer clock without delaying stream creation or resampling on first control',async()=>{
+  const f=await fixture();
+  const invoke=f.ipc.invoke;
+  let samples=0,lookupReturned=false,release;
+  const first=new Promise(resolve=>{release=resolve;});
+  f.ipc.invoke=async(name,...args)=>{
+    if(name==='mako-gpu:clock'&&++samples===1)await first;
+    return invoke(name,...args);
+  };
+  const lookup=f.api.consumerId().then(()=>{lookupReturned=true;});
+  await turn();
+  assert.equal(lookupReturned,true);assert.equal(samples,1);
+  release();await lookup;await turn();
+  assert.equal(samples,5);
+  const state=f.api.setPlaybackState(f.control());await turn();
+  assert.equal(samples,5);
+  f.pending.shift().resolve({controlSeq:1});await state;
+});
+
+test('failed clock warmup can retry on first control',async()=>{
+  const f=await fixture();
+  const invoke=f.ipc.invoke;
+  let samples=0;
+  f.ipc.invoke=async(name,...args)=>{
+    if(name==='mako-gpu:clock'&&++samples===1)throw new Error('temporary failure');
+    return invoke(name,...args);
+  };
+  await f.api.consumerId();await turn();
+  assert.equal(samples,1);
+  const state=f.api.setPlaybackState(f.control());await turn();
+  assert.equal(samples,6);
+  f.pending.shift().resolve({controlSeq:1});await state;
+});
+
 test('unknown hard barrier stays blocked across old applied events and same-reset mode changes',async()=>{
   const f=await fixture();
   const first=f.api.setPlaybackState(f.control());await turn();f.pending.shift().resolve({controlSeq:1});await first;f.barrier(1);await f.frame(1);assert.equal(f.draws,1);

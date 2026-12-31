@@ -13,7 +13,7 @@ import type {
   PreviewStreamApi,
   PreviewStreamTransport,
 } from '../../protocol';
-import { enqueueDesktopPreviewOperation } from '../preview/gpu-preview-controller';
+import { enqueueDesktopPreviewOperation, waitForDesktopPreviewCanvas } from '../preview/gpu-preview-controller';
 import { renderBackendErrorText } from '../preview/render-device';
 import { knownRenderFailureText } from '../preview/render-failure-text';
 import { errorText } from '../session/editor-session';
@@ -59,11 +59,6 @@ function isAuthorityAmbiguousError(error: unknown): boolean {
 function isQuotaExceededError(error: unknown): boolean {
   return error instanceof BackendError && (error.code === 'sessionQuotaExceeded' || error.status === 429);
 }
-
-const nextAnimationFrame = (): Promise<void> =>
-  typeof requestAnimationFrame === 'function'
-    ? new Promise((resolve) => requestAnimationFrame(() => resolve()))
-    : Promise.resolve();
 
 function freshPlayback(playback: GpuPlaybackState): GpuPlaybackState {
   const now = performance.now();
@@ -392,14 +387,9 @@ export class WorkshopStreamController {
             }
 
             if (!this.attached) {
-              const previousTransport = this.state$.get().transport;
-              const currentState = this.state$.get();
-              this.state$.set({ ...currentState, api: stream.api, transport: stream.transport });
-              // 确保 <canvas id="mako-gpu-preview" key={transport}> 已挂载提交到 DOM 再 attach。
-              if (previousTransport !== stream.transport || (typeof document !== 'undefined' && !document.getElementById('mako-gpu-preview'))) {
-                await nextAnimationFrame();
-                if (this.disposed || !this.enabled || this.blocked || this.wantTarget !== target) continue;
-              }
+              this.state$.set({ ...this.state$.get(), api: stream.api, transport: stream.transport });
+              await waitForDesktopPreviewCanvas(stream);
+              if (this.disposed || !this.enabled || this.blocked || this.wantTarget !== target) continue;
               await this.bridge.attachPreview(stream.streamId, stream.inputGeneration);
               this.attached = true;
             }

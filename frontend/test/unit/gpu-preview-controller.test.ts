@@ -55,6 +55,38 @@ function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;r
   const samples:number[]=[];
   return {calls,creates,resizes,closes,streams,make,show,samples,playbackStates,emit:(event:DesktopPreviewEvent)=>listeners.forEach(listener=>listener(event))};
 }
+it.each(['shm', 'dma-buf'] as const)('attaches immediately when the %s canvas is already committed',async transport=>{
+  const canvas={tagName:'CANVAS',isConnected:true,dataset:{previewTransport:transport,previewApi:'vulkan'}};
+  vi.stubGlobal('document',{getElementById:(id:string)=>id==='mako-gpu-preview'?canvas:null});
+  const raf=vi.fn((run: FrameRequestCallback)=>run(performance.now()));
+  vi.stubGlobal('requestAnimationFrame',raf);
+  const f=fixture({transportFor:()=>transport});const controller=f.make();
+  try{
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    expect(raf).not.toHaveBeenCalled();
+    expect(f.calls).toEqual(['create:p1','attach:s1:1','playback']);
+    controller.setEnabled(false);
+    await flushDesktopPreviewOperations();
+    canvas.dataset.previewTransport=transport==='shm'?'dma-buf':'shm';
+    controller.setEnabled(true);
+    await flushDesktopPreviewOperations();
+    expect(raf).toHaveBeenCalledOnce();
+    expect(f.calls.slice(-3)).toEqual(['create:p1','attach:s2:1','playback']);
+  }finally{controller.dispose();await flushDesktopPreviewOperations();}
+});
+
+it('captures media updates during create before attaching and sending the first playback',async()=>{
+  const f=fixture({onCreate:()=>{controller.refreshInput();controller.refreshInput();}});
+  const controller=f.make();
+  try{
+    controller.refreshInput();
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    expect(f.calls).toEqual(['create:p1','replace:s1','attach:s1:2','playback']);
+  }finally{controller.dispose();await flushDesktopPreviewOperations();}
+});
+
 it.each(['create','replace'] as const)('converges to a revision received during a conflicting %s',async(operation)=>{
   const gate=deferred();let fail=true;
   const conflict=()=>fail?(fail=false,new BackendError(409,{code:'revisionConflict',field:operation==='create'?'expectedProjectRevision':'expectedRevision',message:'stale source',protocolVersion:'1'})):undefined;
@@ -288,6 +320,11 @@ it.each(['shm', 'dma-buf'] as const)('keeps the %s attachment and its paused tar
       await flushDesktopPreviewOperations();
       expect(calls.slice(-2)).toEqual(['hot-replace:' + (i + 3), 'playback']);
     }
+    controller.show(revision('9'),paused);
+    await flushDesktopPreviewOperations();
+    controller.refreshInput();
+    await flushDesktopPreviewOperations();
+    expect(calls.slice(-3)).toEqual(['hot-replace:9','playback','hot-replace:9']);
   }finally{
     controller.dispose();await flushDesktopPreviewOperations();
   }

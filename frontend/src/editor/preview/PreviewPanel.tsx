@@ -352,6 +352,9 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
   const canvasTransport: PreviewStreamTransport = view.transport ?? (effectiveApi === 'cpu' ? 'shm' : defaultTransport);
   const badge = previewStreamBadge(effectiveApi, view.transport ?? canvasTransport);
   const shown=view.frameRevision!==undefined&&view.frameTimeUs!==undefined?{revision:view.frameRevision,timeUs:view.frameTimeUs}:undefined;
+  const waitingForFrame = available && view.status === 'rendering' && view.retryable === true;
+  const canRetry = waitingForFrame || (available && view.status === 'error' && view.retryable !== false);
+  const stale = shown && (shown.revision !== state.summary.projectRevision || waitingForFrame);
   const fallback=previewFallbackText(view.diagnostics?.items??[]);
   const replacement=props.replacement;
   // 布局参考和试调图按静帧尺寸生成，与桌面预览所选分辨率的取整方式不同。
@@ -361,7 +364,7 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
   return <div className="preview-panel">
     <div className="preview-title">
       <span className="pane-title-text">{shown?`成片 · ${badge} · 修订 ${shown.revision} · ${formatTime(shown.timeUs)}`:`成片 · ${badge}`}</span>
-      <span className="muted">{view.status==='rendering'?'准备中':''}</span>
+      <span className="muted">{stale ? (view.status === 'error' ? '上次画面' : '更新中 · 仍显示上次画面') : view.status === 'rendering' ? '准备中' : ''}</span>
       {props.replay && props.audio && <LineReplay audio={props.audio} line={props.replay}
         ready={!!shown && shown.revision === state.summary.projectRevision && view.status !== 'error'} />}
       {available && props.titleAction}
@@ -378,7 +381,8 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
       error={!available ? '当前后端没有开放桌面连续预览。' : view.status === 'error' ? view.error : undefined}
       measurementError={props.measurementError} onRetryMeasurement={props.onRetryMeasurement}
       diagnostics={view.diagnostics}
-      onRetry={view.status === 'error' ? () => controller?.retry() : undefined}
+      waitingForFrame={waitingForFrame}
+      onRetry={canRetry ? () => controller?.retry() : undefined}
     />
     <PreviewHint slot={props.warning ? undefined : props.hintSlot}>
       {previewIndicators ? <>

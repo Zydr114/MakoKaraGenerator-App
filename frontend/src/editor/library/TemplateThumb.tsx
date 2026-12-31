@@ -148,6 +148,8 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
   const stream = state.stream;
   const durationUs = workshop.durationUs;
   const failed = streamMode ? stream?.status === 'error' : state.frame?.status === 'error';
+  const waitingForFrame = streamMode && !props.blocked && stream?.status === 'loading' && stream.retryable === true;
+  const canRetry = waitingForFrame || (streamMode && !props.blocked && failed && stream?.retryable !== false);
   const effectiveFailureCode = failed ? (streamMode ? stream?.failureCode : state.frame?.failureCode) : undefined;
   const error = failed ? (streamMode ? stream?.error : state.frame?.message) : undefined;
   const streamBadge = streamMode && stream?.api ? `${previewStreamBadge(stream.api, stream.transport)} · 60 fps` : undefined;
@@ -216,7 +218,8 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
       <PreviewNotice
         error={props.blocked ?? error}
         diagnostics={streamMode && !props.blocked && failed ? stream?.diagnostics : undefined}
-        onRetry={streamMode && !props.blocked && failed ? () => workshop.retryStream() : undefined}
+        waitingForFrame={waitingForFrame}
+        onRetry={canRetry ? () => workshop.retryStream() : undefined}
       />
       {inspect.overlay && !idle && (
         <InspectionLegend

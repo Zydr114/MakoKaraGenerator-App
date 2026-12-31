@@ -71,6 +71,25 @@ public sealed class ProjectMediaDependencyTests
     }
 
     [Fact]
+    public void SharedPackageStructureRequiresTheSameImmutableContentsAndHonorsCancellation()
+    {
+        var contents = SdkV2PackageFixture.Contents();
+        var queryCatalog = EffectPackageMediaQueries.Read(contents);
+        var first = EffectPackageDefinition.Read(contents);
+        Assert.Same(queryCatalog.GetExport("scale"), first.GetExport("scale"));
+        Assert.Same(first.GetExport("scale"), EffectPackageDefinition.Read(contents).GetExport("scale"));
+
+        var other = SdkV2PackageFixture.Contents();
+        Assert.Equal(contents.Revision, other.Revision);
+        Assert.NotSame(first.GetExport("scale"), EffectPackageDefinition.Read(other).GetExport("scale"));
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.Throws<OperationCanceledException>(() => EffectPackageDefinition.Read(contents, cancelled.Token));
+        Assert.Throws<OperationCanceledException>(() => EffectPackageMediaQueries.Read(contents, cancelled.Token));
+    }
+
+    [Fact]
     public void V2PackagesKeepEmptyOptionalQueryFieldsAndRejectV1()
     {
         var files = EffectPackageFixture.Files();

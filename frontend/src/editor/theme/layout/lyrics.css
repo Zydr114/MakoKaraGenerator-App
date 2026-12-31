@@ -1242,7 +1242,6 @@
   padding: 3px 10px;
   min-height: 30px;
 }
-.qe-pane-head .btn { flex: none; }
 .qe-summary, .qe-stats > b {
   white-space: nowrap;
   overflow: hidden;
@@ -1252,7 +1251,6 @@
 .qe-font { display: flex; align-items: center; gap: 2px; }
 .qe-font > .field { width: 130px; }
 .qe-font .small { min-width: 32px; text-align: center; }
-.qe-bar .select { max-width: 135px; }
 .qe-waveform { position: relative; }
 .qe-waveform input {
   position: absolute;

@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, type ComponentProps, type CSSProperties } from
 import type { LyricBranchTimingMode } from '../../protocol';
 import { timingText } from './BranchFields';
 import { shortBranchName } from '../model/branches';
-import { Button } from '../ui/Button';
 import { Tabs } from '../ui/Tabs';
 import { LyricEditor } from './LyricEditor';
 
@@ -20,12 +19,10 @@ export function QuickEditPane(props: {
   family: string | null;
   dirty: ReadonlySet<string>;
   onChoose: (id: string) => void;
-  onTransfer: (copy: boolean) => void;
   editor: Omit<ComponentProps<typeof LyricEditor>, 'label' | 'lang'>;
 }) {
   const { source, side, stacked, active, editor } = props;
   const label = stacked ? (side === 'left' ? '上栏' : '下栏') : (side === 'left' ? '左栏' : '右栏');
-  const destination = stacked ? (side === 'left' ? '下栏' : '上栏') : (side === 'left' ? '右栏' : '左栏');
   const tabs = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     tabs.current?.querySelector('[role=tab][aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -44,15 +41,6 @@ export function QuickEditPane(props: {
       <span className="qe-summary small" title={source.label}>
         <b>{source.label}</b> · {timingText[source.timingMode]} · {source.policy}
       </span>
-      <span className="spacer" />
-      {side && !editor.plain && <>
-        <Button variant="text" size="sm" isDisabled={editor.readOnly || !editor.text} onPress={() => props.onTransfer(true)}>
-          复制至{destination}
-        </Button>
-        <Button variant="text" size="sm" isDisabled={editor.readOnly || !editor.text} onPress={() => props.onTransfer(false)}>
-          移至{destination}
-        </Button>
-      </>}
     </header>
     <div className="qe-editor-wrap">
       <LyricEditor {...editor} lang={source.language || 'ja'} label={side ? `${label}歌词编辑器` : '全文歌词编辑器'} />

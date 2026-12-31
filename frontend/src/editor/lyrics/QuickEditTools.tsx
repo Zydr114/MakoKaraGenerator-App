@@ -3,7 +3,6 @@ import { FontPickerButton } from '../library/FontFields';
 import { Button, IconButton } from '../ui/Button';
 import { Menu, MenuItem, MenuTrigger } from '../ui/Menu';
 import { Switch } from '../ui/choices';
-import { Select } from '../ui/fields';
 import type { FullTextDiffResult } from './full-text-diff';
 import type { LyricIssue } from './LyricEditor';
 
@@ -39,7 +38,6 @@ export function useEditorFont() {
 export function SplitTools(props: {
   split: boolean; onSplit: (enabled: boolean) => void;
   linked: boolean; onLinked: (enabled: boolean) => void;
-  insert: boolean; onInsert: (insert: boolean) => void;
   onSwap: () => void;
 }) {
   return <>
@@ -47,9 +45,6 @@ export function SplitTools(props: {
     {props.split && <>
       <IconButton size="sm" icon="swap_horiz" label="交换两栏" onPress={props.onSwap} />
       <Switch label="关联滚动" checked={props.linked} onChange={props.onLinked} />
-      <Select label="跨栏位置" size="sm" value={props.insert ? 'insert' : 'end'} labelPlacement="side"
-        onChange={value => props.onInsert(value === 'insert')}
-        options={[{ value: 'end', label: '末尾' }, { value: 'insert', label: '光标行后' }]} />
     </>}
   </>;
 }

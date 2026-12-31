@@ -72,6 +72,12 @@ async function toolbar(mode: 'timing' | 'edit', update = vi.fn()) {
   });
 }
 
+it('歌词模式从全文快编开始，按编辑和打轴顺序显示', async () => {
+  await toolbar('timing');
+  expect([...container.querySelectorAll('.lyrics-toolbar .seg-btn')].slice(0, 3).map(button => button.textContent))
+    .toEqual(['全文快编', '编辑', '打轴']);
+});
+
 it('打轴设置和未注音提示与实际按键一致', async () => {
   await toolbar('timing');
   expect(document.querySelector('.lt-unannotated-go')?.getAttribute('title')).toContain('按 F4');
@@ -411,8 +417,8 @@ it('其他标签注音有误时不提交任何来源，拦截离开或刷新并�
   expect(leave).toHaveBeenCalledOnce();
 });
 
-it('分屏可双向移动选中行，左右编辑器各自滚动，收起时保留焦点栏的文本', async () => {
-  const { editor, session, edit, tab, apply, command } = await quickEditor([], true);
+it('分屏仅保留各栏独立编辑与滚动，收起时保留焦点栏的文本', async () => {
+  const { editor, session, edit, apply, command } = await quickEditor([], true);
   await edit('{朝|あさ}\n光\n風');
   const first = editor();
   await act(async () => first.dispatch({ selection: { anchor: 0, head: 7 } }));
@@ -422,9 +428,8 @@ it('分屏可双向移动选中行，左右编辑器各自滚动，收起时保�
   expect(left).toBe(first);
   expect(right.state.doc.toString()).toBe('');
   expect(container.querySelector('.qe-diff-side')).toBeNull();
-  await click('移至右栏');
-  expect(left.state.doc.toString()).toBe('光\n風');
-  expect(right.state.doc.toString()).toBe('{朝|あさ}');
+  expect(container.textContent).not.toMatch(/复制至|移至|跨栏位置/);
+  expect(left.state.selection.main.to).toBe(7);
   left.scrollDOM.scrollTop = 28;
   left.scrollDOM.dispatchEvent(new Event('scroll'));
   expect(left.scrollDOM.scrollTop).toBe(28);
@@ -436,9 +441,8 @@ it('分屏可双向移动选中行，左右编辑器各自滚动，收起时保�
     replaceText(right, '{朝|あさ}\n雲');
     right.dispatch({ selection: { anchor: 7, head: 8 } });
   });
-  await click('移至左栏');
-  expect(left.state.doc.toString()).toBe('光\n風\n雲');
-  expect(right.state.doc.toString()).toBe('{朝|あさ}');
+  expect(left.state.doc.toString()).toBe('{朝|あさ}\n光\n風');
+  expect(right.state.doc.toString()).toBe('{朝|あさ}\n雲');
   await toggleQuickOption('分屏');
   expect(editor()).toBe(right);
   await apply();
@@ -491,29 +495,4 @@ it('保存并打轴在失败时停留，成功后交接选中句子的行号', a
   command.mockResolvedValueOnce({ changed: true });
   await click('保存全部并开始打轴');
   expect(onTiming).toHaveBeenCalledExactlyOnceWith('main', 2);
-});
-
-it('跨栏移动后的单侧编辑先走本地撤销，再同时还原两份草稿和选区', async () => {
-  const { editor, edit, command } = await quickEditor([], true);
-  await edit('{朝|あ・さ}\n光');
-  const left = editor();
-  await act(async () => left.dispatch({ selection: { anchor: 0, head: 7 } }));
-  await toggleQuickOption('分屏');
-  const right = viewOf('[aria-label="右栏歌词编辑器"]');
-  await click('移至右栏');
-  expect(left.state.doc.toString()).toBe('光');
-  expect(right.state.doc.toString()).toBe('{朝|あ・さ}');
-  await act(async () => {
-    right.focus();
-    right.dispatch({ changes: { from: right.state.doc.length, insert: '！' } });
-  });
-  expect(container.textContent).not.toContain('撤销跨栏操作');
-  const undo = async () => act(async () => { right.contentDOM.dispatchEvent(candidateKey('z', { ctrlKey: true })); });
-  await undo();
-  expect(right.state.doc.toString()).toBe('{朝|あ・さ}');
-  await undo();
-  expect(right.state.doc.toString()).toBe('');
-  expect(left.state.doc.toString()).toBe('{朝|あ・さ}\n光');
-  expect(left.state.selection.main.to).toBe(7);
-  expect(command).not.toHaveBeenCalled();
 });

@@ -61,9 +61,9 @@ export function LyricsModeControls(props: {
         onChange={props.onModeChange}
         onPointerPress={props.onModePointerPress}
         options={[
-          { value: 'timing', label: '打轴', icon: 'ads_click' },
-          { value: 'edit', label: '编辑', icon: 'edit' },
           { value: 'quickEdit', label: '全文快编', icon: 'description' },
+          { value: 'edit', label: '编辑', icon: 'edit' },
+          { value: 'timing', label: '打轴', icon: 'ads_click' },
         ]}
       />
 
@@ -84,7 +84,7 @@ export function LyricsModeControls(props: {
 
 /**
  * 顶部歌词快捷工具条（Phase 3 §5.1）：
- * - 模式切换（打轴 / 编辑 / 全文快编）；
+ * - 模式切换（全文快编 / 编辑 / 打轴）；
  * - 切分与注音预览（本句 / 当前轨、语言和合拍细则）；
  * - 词典管理入口；
  * - 时间戳工具（重切本行 / 重切整来源 / 整行平移 / 补全缺失词元时间 / 清除本行时间）；

@@ -232,7 +232,7 @@ export function Workspace(props: {
   const [mode, setMode] = useState<LyricsWorkMode>(() => props.repair ? 'timing' : lyricModes.get(session) ?? 'quickEdit');
   const [branchMode, setBranchMode] = useState<'create' | 'manage' | null>(null);
   const quickActions = useRef<QuickEditActions | null>(null);
-  const [collapsed, setCollapsed] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
   const [expanded, setExpanded] = useState(() => quickSession(session).expanded);
   const compact = mode === 'quickEdit' && !expanded;
   const expandTimeline = () => {
@@ -1324,6 +1324,8 @@ export function Workspace(props: {
               }}
               onAdd={setAdding}
               onLink={actions.openLink}
+              onLineList={() => setCollapsed(value => !value)}
+              collapsed={collapsed}
               expanded={expanded}
               onTimeline={audio ? expandTimeline : undefined}
             />

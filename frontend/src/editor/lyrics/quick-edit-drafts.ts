@@ -33,27 +33,6 @@ export function editDrafts(drafts: QuickDrafts, state: Sources, inlineRuby: bool
   return next;
 }
 
-/** 选区扩展到整行。选到下一行行首时不包含下一行。没有选区则使用光标所在行。 */
-export function moveDraftLines(source: string, target: string, start: number, end: number,
-  { copy, afterCursor, mapLine }: {
-    copy?: boolean; afterCursor?: number; mapLine?: (line: string, index: number) => string;
-  } = {}) {
-  const first = start === 0 ? 0 : source.lastIndexOf('\n', start - 1) + 1;
-  const after = source.indexOf('\n', Math.max(start, end - 1));
-  const block = source.slice(first, after < 0 ? source.length : after);
-  if (!block.trim()) return undefined;
-  const incoming = mapLine ? block.split('\n').map(mapLine).join('\n') : block;
-  const remaining = after < 0 ? source.slice(0, Math.max(0, first - 1)) : source.slice(0, first) + source.slice(after + 1);
-  const newline = afterCursor === undefined ? -1 : target.indexOf('\n', afterCursor);
-  const at = newline === -1 ? target.length : newline;
-  return {
-    source: copy ? source : remaining,
-    target: target ? target.slice(0, at) + '\n' + incoming + target.slice(at) : incoming,
-    cursor: copy ? end : Math.min(first, remaining.length),
-    count: block.split('\n').length,
-  };
-}
-
 export function draftConflict(draft: BranchDraft, lines: readonly EditorLine[] | undefined, inlineRuby: boolean) {
   if (!lines) return '来源已删除';
   // 改时间、改来源名或新建声部都会刷新缓存，只有行身份、顺序或编辑中的内容变化才冲突。

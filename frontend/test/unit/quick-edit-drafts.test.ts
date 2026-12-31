@@ -1,18 +1,9 @@
 import { expect, it } from 'vitest';
-import { editDrafts, moveDraftLines, planQuickEdit, timingEntry } from '../../src/editor/lyrics/quick-edit-drafts';
+import { editDrafts, planQuickEdit, timingEntry } from '../../src/editor/lyrics/quick-edit-drafts';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 
 const line = (id: string, text: string) => ({ branchId: 'a', id, text, tokens: [], ruby: [] });
 const state = { linesByBranch: { a: [line('1', '朝'), line('2', '光')], b: [] } };
-
-it('移动当前行、跨行选区、末行或全文，保留原始标记和空白，不带入选区外的行', () => {
-  expect(moveDraftLines('春\n夏\n秋', '', 2, 2)).toEqual({ source: '春\n秋', target: '夏', cursor: 2, count: 1 });
-  expect(moveDraftLines('春\n夏\n秋', '冬', 0, 4)).toEqual({ source: '秋', target: '冬\n春\n夏', cursor: 0, count: 2 });
-  expect(moveDraftLines('春\n夏\n秋', '冬', 4, 5)).toEqual({ source: '春\n夏', target: '冬\n秋', cursor: 3, count: 1 });
-  const text = ' {朝|あさ}\n光 ';
-  expect(moveDraftLines(text, '', 1, text.length)).toEqual({ source: '', target: text, cursor: 0, count: 2 });
-  expect(moveDraftLines('春\n\n夏', '', 2, 2)).toBeUndefined();
-});
 
 it('只提交有改动的分支，内联注音在目标分支新建，保留分支间独立的行身份', () => {
   const drafts = editDrafts(new Map(), state, true, [['a', '光'], ['b', '{朝|あさ}']]);
@@ -36,14 +27,6 @@ it('任一标签有语法错误、已被删除或行已替换时整批停止，�
   expect(planQuickEdit(good, changed, true, singingDefaults)).toMatchObject({ branchId: 'a', problem: '歌词已在快编外修改' });
   const retimed = { linesByBranch: { a: state.linesByBranch.a.map(l => ({ ...l, startUs: 1 })), b: [] } };
   expect(planQuickEdit(good, retimed, true, singingDefaults)).toHaveProperty('command');
-});
-
-it('整行复制到对侧光标行后，保留手工分拍和原稿', () => {
-  const source = '{風|か・ぜ}\n光';
-  expect(moveDraftLines(source, '春\n秋', 1, 1, { copy: true, afterCursor: 1 }))
-    .toMatchObject({ source, target: '春\n{風|か・ぜ}\n秋', count: 1 });
-  expect(moveDraftLines(source, '春\n秋', 8, 9, { afterCursor: 2 }))
-    .toMatchObject({ source: '{風|か・ぜ}', target: '春\n秋\n光' });
 });
 
 it('打轴按刷新后的行序处理重复歌词，选区优先，否则跳到缺拍，静态只检查行时间', () => {

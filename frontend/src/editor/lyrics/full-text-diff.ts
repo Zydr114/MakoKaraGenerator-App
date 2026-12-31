@@ -193,24 +193,6 @@ function rubyPayload(spans: InlineRubySpan[], text: string, source?: EditorLine)
   }));
 }
 
-/** 跨分支没有原行 ID。仅在自动分拍会改变原词元的分段时，才把隐含的拍点写成显式标记。 */
-export function transferLineText(raw: string, source: EditorLine | undefined, moraOptions: MoraSplitOptions): string {
-  if (!source?.ruby.length || !raw.includes('{')) return raw;
-  const parsed = inspectInlineRubyLine(raw, moraOptions);
-  if (parsed.invalid) return raw;
-  const resolved = rubyPayload(parsed.spans, parsed.plainText, source);
-  let result = raw;
-  for (let i = parsed.blocks.length - 1; i >= 0; i--) {
-    const { separator, to, span } = parsed.blocks[i]!;
-    const saved = resolved[i]!.segments;
-    if (hasExplicitRubySeparator(span.reading) || !saved.length || saved.join('') !== span.reading ||
-        (saved.length === span.segments.length && saved.every((s, index) => s === span.segments[index]))) continue;
-    const reading = saved.length === 1 ? saved[0] + '・' : saved.join('・');
-    result = result.slice(0, separator + 1) + escapeInline(reading) + result.slice(to - 1);
-  }
-  return result;
-}
-
 /** 计算两个字素序列的 LCS 长度（O(m*n)，带长度上限防超长行卡顿）。 */
 export function graphemeLcsLength(a: readonly string[], b: readonly string[]): number {
   const m = a.length;

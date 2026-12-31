@@ -14,18 +14,16 @@ import { Switch } from '../ui/choices';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
 import { useObservable, useObservableSelector } from '../ui/hooks';
-import { isImeKey } from '../ui/is-editing';
 import { Splitter } from '../workspace/Splitter';
 import { animationText } from './BranchFields';
 import { ReadingGaps } from './ReadingGaps';
 import { DraftRubyDialog } from './DraftRubyDialog';
-import { computeFullTextDiff, serializeBranchText, transferLineText } from './full-text-diff';
-import { editInlineRuby, focusLyricLine, pastePlainText, type LyricEditorCache, type LyricIssue } from './LyricEditor';
+import { serializeBranchText } from './full-text-diff';
+import { editInlineRuby, focusLyricLine, pastePlainText, type LyricIssue } from './LyricEditor';
 import { QuickEditPane, type PaneSide, type QuickSource } from './QuickEditPane';
 import { DiffPreview, ErrorList, SplitTools, useEditorFont } from './QuickEditTools';
-import { draftConflict, editDrafts, moveDraftLines, planQuickEdit, type QuickDrafts } from './quick-edit-drafts';
+import { draftConflict, editDrafts, planQuickEdit, type QuickDrafts } from './quick-edit-drafts';
 import { alignLinkedLines, quickSession, useDraftDiff, useSplitSize } from './quick-edit-session';
-import { lineHasAnyTiming } from './timing-keymap';
 
 export interface LyricsDraftGuard {
   requestSwitch: (run: () => void) => void;
@@ -53,9 +51,10 @@ interface QuickProps {
   onPrepare?: () => void;
   onTimeline?: (() => void) | undefined;
   expanded?: boolean;
+  collapsed?: boolean;
+  onLineList?: () => void;
 }
 
-type Transfer = { id: string; before: string; after: string; snapshot: LyricEditorCache }[];
 const none = { get: () => undefined, subscribe: () => () => {} };
 
 export function FullTextQuickEdit(props: QuickProps) {
@@ -71,12 +70,10 @@ export function FullTextQuickEdit(props: QuickProps) {
   const [plain, setPlain] = useState(false);
   const [split, setSplit] = useState(memory.split);
   const [linked, setLinked] = useState(memory.linked);
-  const [insert, setInsert] = useState(memory.insert);
   const [timing, setTiming] = useState(false);
   const [ruby, setRuby] = useState<{ id: string; from: number; to: number }>();
   const [issues, setIssues] = useState<Record<string, readonly LyricIssue[]>>({});
   const [cursors, setCursors] = useState<Record<string, { line: number; column: number }>>({});
-  const [transfers, setTransfers] = useState<Transfer[]>([]);
   const inputs = useRef(new Map<string, EditorView>());
   const body = useRef<HTMLDivElement>(null);
   const reflectedScroll = useRef(new WeakMap<EditorView, number>());
@@ -115,7 +112,7 @@ export function FullTextQuickEdit(props: QuickProps) {
     if (!otherLines) setSplit(undefined);
     else if (split.active !== side || split[side] !== branchId) setSplit({ ...split, active: side, [side]: branchId });
   }, [split, side, branchId, otherLines]);
-  useLayoutEffect(() => { Object.assign(memory, { split, linked, insert }); }, [memory, split, linked, insert]);
+  useLayoutEffect(() => { Object.assign(memory, { split, linked }); }, [memory, split, linked]);
   const cache = (id: string) => {
     let saved = memory.editors.get(id);
     if (!saved) { saved = {}; memory.editors.set(id, saved); }
@@ -151,7 +148,7 @@ export function FullTextQuickEdit(props: QuickProps) {
     },
   }));
 
-  const clear = () => { setTransfers([]); setDrafts(new Map()); };
+  const clear = () => { setDrafts(new Map()); };
   const saveDraft = async (): Promise<boolean> => {
     if (sending.current || !canSave || session.isDisposed) return false;
     const live = session.state;
@@ -209,56 +206,6 @@ export function FullTextQuickEdit(props: QuickProps) {
       confirmText: '放弃全部', danger: true })) clear();
   };
 
-  const transfer = async (from: string, to: string, copy: boolean) => {
-    const view = inputs.current.get(from);
-    if (!view || !editable || sending.current || from === to || !linesByBranch[to]) return;
-    const startState = view.state;
-    const endState = inputs.current.get(to)?.state;
-    const range = startState.selection.main;
-    const start = startState.doc.lineAt(range.from).number - 1;
-    const sourceLines = linesByBranch[from]!;
-    const byId = new Map(sourceLines.map(line => [line.id, line]));
-    const moraOptions = { singing, isKanjiBase: true };
-    // 不能使用延迟的预览来定位刚编辑过的行。
-    const { rows } = computeFullTextDiff(sourceLines, textOf(from), { inlineRuby: true, moraOptions });
-    const moved = moveDraftLines(textOf(from), textOf(to), range.from, range.to, {
-      mapLine: (raw, index) => {
-        const sourceId = rows[start + index]?.sourceLineId;
-        return transferLineText(raw, sourceId ? byId.get(sourceId) : undefined, moraOptions);
-      },
-      copy, ...(insert && endState && { afterCursor: endState.selection.main.head }),
-    });
-    if (!moved) return toast('请把光标放在有歌词的行，或选中多行歌词。');
-    if (!copy) {
-      const ids = new Set(rows.slice(start, start + moved.count).map(r => r.sourceLineId));
-      const timed = sourceLines.filter(line => ids.has(line.id) && lineHasAnyTiming(line)).length;
-      if (timed && !await confirmAction({
-        headline: `移动的歌词中有 ${timed} 行已打轴`,
-        description: '目标只接收正文和注音。保存后，原行的时间、关联、样式和演唱者覆盖不会转移。',
-        confirmText: '仅移动正文和注音', danger: true,
-      })) return;
-    }
-    if (session.isDisposed || session.state.summary.projectRevision !== state.summary.projectRevision ||
-        view.state.doc !== startState.doc || inputs.current.get(to)?.state.doc !== endState?.doc) return;
-    const changes: [string, string][] = copy ? [[to, moved.target]] : [[from, moved.source], [to, moved.target]];
-    const snapshots = changes.map(([id, after]) => ({ id, before: textOf(id), after, snapshot: { ...cache(id) } }));
-    setTransfers(history => [...history.slice(-29), snapshots]);
-    setDrafts(editDrafts(drafts, state, true, changes));
-    requestAnimationFrame(() => {
-      if (inputs.current.get(from) !== view) return;
-      if (!copy) view.dispatch({ selection: { anchor: Math.min(moved.cursor, view.state.doc.length) } });
-      view.focus();
-    });
-    toast(`已${copy ? '复制' : '移动'} ${moved.count} 行到「${sources.find(b => b.id === to)!.label}」，只带正文和注音。`);
-  };
-  const last = transfers.at(-1);
-  const canUndo = editable && last?.every(item => linesByBranch[item.id] && textOf(item.id) === item.after);
-  const undoTransfer = () => {
-    if (!canUndo || !last) return;
-    for (const item of last) Object.assign(cache(item.id), item.snapshot);
-    setDrafts(editDrafts(drafts, state, true, last.map(item => [item.id, item.before])));
-    setTransfers(history => history.slice(0, -1));
-  };
   const activeView = () => inputs.current.get(branchId);
   const afterSave = async (run: () => void) => {
     if ((!dirty || await saveDraft()) && !session.isDisposed && session.state.branchId === branchId) run();
@@ -295,7 +242,6 @@ export function FullTextQuickEdit(props: QuickProps) {
     const destination = active ? otherId : branchId;
     return <QuickEditPane key={b.id} source={b} sources={sources} side={position} active={active}
       dirty={dirtyIds} family={font.family} stacked={stacked} onChoose={id => choose(id, position)}
-      onTransfer={copy => { if (destination) void transfer(b.id, destination, copy); }}
       editor={{
         cache: cache(b.id), diff: active ? diff : otherDiff, text: textOf(b.id), readOnly: busy || readOnly, plain,
         editorRef: view => { if (view) inputs.current.set(b.id, view); else inputs.current.delete(b.id); },
@@ -323,15 +269,7 @@ export function FullTextQuickEdit(props: QuickProps) {
   const unlinked = current?.timingMode === 'followPrimary' ? lines.filter(line => !line.primaryLineId).length : 0;
   const jump = (line: number | LyricIssue) => { setPlain(false); focus(branchId, line); };
   return (
-    <section className="quick-edit" aria-label="全文快编" style={{ '--qe-size': font.size + 'px' } as CSSProperties}
-      onKeyDownCapture={e => {
-        if (canUndo && last?.some(item => item.id === branchId) && (e.ctrlKey || e.metaKey) && !e.shiftKey &&
-          !e.altKey && e.key.toLowerCase() === 'z' && !isImeKey(e.nativeEvent) && activeView()?.hasFocus) {
-          e.preventDefault();
-          e.stopPropagation();
-          undoTransfer();
-        }
-      }}>
+    <section className="quick-edit" aria-label="全文快编" style={{ '--qe-size': font.size + 'px' } as CSSProperties}>
       <div className="lyrics-toolbar qe-main" role="group" aria-label="歌词工作区工具栏">
         {props.header}
         <span className="spacer" />
@@ -355,7 +293,7 @@ export function FullTextQuickEdit(props: QuickProps) {
         <Switch label="只看正文" checked={plain} disabled={busy} onChange={setPlain} />
         <span className="lt-divider" aria-hidden />
         {sources.length > 1 && <SplitTools split={!!split} onSplit={toggleSplit} linked={linked} onLinked={setLinked}
-          insert={insert} onInsert={setInsert} onSwap={() => split && setSplit({ left: split.right, right: split.left, active: split.active === 'left' ? 'right' : 'left' })} />}
+          onSwap={() => split && setSplit({ left: split.right, right: split.left, active: split.active === 'left' ? 'right' : 'left' })} />}
         <span className="spacer" />
         {controls}
         <Button variant={preview ? 'tonal' : 'ghost'} size="sm" onPress={() => setPreview(v => !v)}>变更预览</Button>
@@ -367,17 +305,16 @@ export function FullTextQuickEdit(props: QuickProps) {
             if (key === 'dict') props.onDictionary?.();
             if (key === 'prepare') void afterSave(() => props.onPrepare?.());
             if (key === 'link') void afterSave(() => props.onLink?.(branchId));
+            if (key === 'lines') props.onLineList?.();
             if (key === 'timeline') props.onTimeline?.();
-            if (typeof key === 'string' && key.startsWith('move:')) void transfer(branchId, key.slice(5), false);
           }}>
             <MenuItem id="paste" disabled={!editable} shortcut="Ctrl+Shift+V">按纯文本粘贴并转义</MenuItem>
             <MenuItem id="dict" disabled={!props.onDictionary}>词典管理</MenuItem>
             <MenuItem id="prepare" disabled={!props.onPrepare || !editable || !draft || syncing || !session.supportsCommand('lyrics.resplitLine')}
               description="将草稿保存到工程，进入逐行编辑预览切分结果">保存并切分</MenuItem>
             <MenuItem id="link" disabled={busy || syncing || !props.onLink || branchId === state.primaryBranchId || !draft || readOnly}>保存并关联主歌词</MenuItem>
+            {props.onLineList && <MenuItem id="lines">{props.collapsed ? '展开歌词行' : '收起歌词行'}</MenuItem>}
             {props.onTimeline && <MenuItem id="timeline">{props.expanded ? '收起时间轴' : '展开时间轴'}</MenuItem>}
-            {!split && sources.filter(s => s.id !== branchId).map(s => <MenuItem key={s.id} id={'move:' + s.id}
-              disabled={!editable || !draft}>移动整行到「{s.label}」末尾</MenuItem>)}
           </Menu>
         </MenuTrigger>
       </header>
@@ -405,7 +342,6 @@ export function FullTextQuickEdit(props: QuickProps) {
         {dirty && <span>{drafts.size} 个分支待保存</span>}
         {current && !plain && !errors.length && !readOnly && <ReadingGaps branchId={branchId} language={current.language}
           languages={props.languages} rows={diff.rows} cursor={cursor?.line ?? 1} onJump={jump} />}
-        {canUndo && <Button variant="text" size="sm" icon="undo" onPress={undoTransfer}>撤销跨栏操作</Button>}
         {!!unlinked && <Button variant="text" size="sm" isDisabled={busy || syncing || readOnly || !props.onLink}
           onPress={() => void afterSave(() => props.onLink?.(branchId))}>已保存歌词中 {unlinked} 行未关联</Button>}
         <span className="spacer" />

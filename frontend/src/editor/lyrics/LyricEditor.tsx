@@ -229,7 +229,7 @@ export function LyricEditor(props: LyricEditorProps) {
     if (!p.plain && kept?.doc.toString() === value) {
       return kept.update({ effects: [handlers.reconfigure(events), settings.reconfigure(config), differences.reconfigure(diff)] }).state;
     }
-    // 外部替换（含跨栏调动）隔离旧历史，不能在其中一侧单独撤销。
+    // 工程重新加载后隔离旧历史，保留仍然有效的选区。
     const old = previous ?? kept;
     const range = old?.selection.main;
     const selection = range && !p.plain ? { anchor: Math.min(value.length, range.anchor), head: Math.min(value.length, range.head) } : undefined;

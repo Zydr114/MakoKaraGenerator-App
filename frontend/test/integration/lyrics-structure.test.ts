@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore } from '../../src/client';
 import { branchSettings, createBranch, defaultBranchDraft } from '../../src/editor/lyrics/branch-presets';
 import { computeFullTextDiff, serializeBranchText } from '../../src/editor/lyrics/full-text-diff';
-import { editDrafts, moveDraftLines, planQuickEdit } from '../../src/editor/lyrics/quick-edit-drafts';
+import { editDrafts, planQuickEdit } from '../../src/editor/lyrics/quick-edit-drafts';
 import { planSplit, splitSource } from '../../src/editor/model/line-split';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 import { EditorSession } from '../../src/editor/session/editor-session';
@@ -245,11 +245,11 @@ describe('S3b 来源与翻译关联（真实 Server）', () => {
     expect(session.state.branches?.find((b) => b.id === translation)).toMatchObject({ role: 'translation', language: 'en', lineCount: 0 });
   });
 
-  it('跨标签拆行：正文与注音一起写入，目标不继承时间，保留当前来源，一次撤销恢复两边', async () => {
+  it('跨标签保存：正文与注音一起写入，目标不继承时间，保留当前来源，一次撤销恢复两边', async () => {
     const original = session.linesOf(primary);
-    const source = serializeBranchText(original, true);
-    const moved = moveDraftLines(source, '', 0, 0)!;
-    const drafts = editDrafts(new Map(), session.state, true, [[primary, moved.source], [translation, moved.target]]);
+    const drafts = editDrafts(new Map(), session.state, true, [
+      [primary, serializeBranchText(original.slice(1), true)], [translation, '{朝|あさ}の光'],
+    ]);
     const plan = planQuickEdit(drafts, session.state, true, singingDefaults);
     if (!plan || !('command' in plan)) throw new Error('快编计划无效');
     session.selectBranch(primary);

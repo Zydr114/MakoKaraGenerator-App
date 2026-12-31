@@ -83,3 +83,22 @@
 .qe-cm .cm-panels .cm-search button[name="close"] { color: inherit; cursor: pointer; }
 .qe-cm .cm-editor .cm-searchMatch { background: var(--warn-container); color: var(--warn); }
 .qe-cm .cm-editor .cm-searchMatch-selected { outline: 1px solid var(--warn); }
+
+.qe-cm .cm-content .cm-line .qe-timestamp {
+  display: inline-block;
+  vertical-align: baseline;
+  user-select: none;
+  white-space: nowrap;
+  font: 500 max(11px, .74em) / 1.55 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--mk-code-string);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-radius: var(--radius-compact);
+  padding-inline: 3px;
+  margin-inline: 2px;
+}
+
+.qe-pane .qe-cm .cm-editor .cm-line.qe-playing-line {
+  box-shadow: inset 3px 0 var(--primary);
+  background: color-mix(in srgb, var(--primary) 15%, var(--panel));
+}

@@ -1308,6 +1308,7 @@ export function Workspace(props: {
           {mode === 'quickEdit' ? (
             <FullTextQuickEdit
               session={session}
+              audio={audio}
               singing={prefs.singing}
               guard={lyricsGuard}
               onSaveProject={props.onSave}

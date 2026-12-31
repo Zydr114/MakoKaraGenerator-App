@@ -8,6 +8,7 @@ import { revision } from '../../src/protocol';
 import { FullTextQuickEdit, type LyricsDraftGuard } from '../../src/editor/lyrics/FullTextQuickEdit';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 import { TextField } from '../../src/editor/ui/fields';
+import type { AudioController } from '../../src/editor/audio/audio-controller';
 import { TapFeedback } from '../../src/editor/audio/tap-feedback';
 import { LyricsToolbar } from '../../src/editor/lyrics/LyricsToolbar';
 import { TimingCalibration } from '../../src/editor/lyrics/TimingCalibration';
@@ -292,7 +293,7 @@ function viewOf(selector: string) {
 function replaceText(view: EditorView, insert: string) {
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert } });
 }
-async function quickEditor(lines: EditorState['lines'] = [], multiple = false) {
+async function quickEditor(lines: EditorState['lines'] = [], multiple = false, audio?: AudioController) {
   const rev = revision('1');
   const state$ = new ObservableValue({
     lines, linesByBranch: { main: lines, ...(multiple && { harmony: [] }) },
@@ -308,7 +309,7 @@ async function quickEditor(lines: EditorState['lines'] = [], multiple = false) {
   const guard = { current: null } as { current: LyricsDraftGuard | null };
   const onSaveProject = vi.fn();
   const onTiming = vi.fn();
-  await act(async () => root.render(<FullTextQuickEdit onTiming={onTiming} session={session} singing={singingDefaults}
+  await act(async () => root.render(<FullTextQuickEdit audio={audio} onTiming={onTiming} session={session} singing={singingDefaults}
     guard={guard} onSaveProject={onSaveProject} />));
   const editor = () => viewOf('.qe-pane[data-active] .cm-content');
   const edit = async (value: string) => act(async () => replaceText(editor(), value));
@@ -495,4 +496,64 @@ it('保存并打轴在失败时停留，成功后交接选中句子的行号', a
   command.mockResolvedValueOnce({ changed: true });
   await click('保存全部并开始打轴');
   expect(onTiming).toHaveBeenCalledExactlyOnceWith('main', 2);
+});
+
+function testPlayhead(initial: number) {
+  let time = initial;
+  const reset = new ObservableValue(0);
+  const state$ = new ObservableValue({ playing: false });
+  return {
+    audio: { playheadUs: () => time, timelineReset$: reset, state$, get playing() { return state$.get().playing; } } as unknown as AudioController,
+    seek: (value: number) => { time = value; reset.update(n => n + 1); },
+  };
+}
+
+const timedLyrics: EditorState['lines'] = [
+  { branchId: 'main', id: '1', text: '空', startUs: 5000, endUs: 200000, tokens: [], ruby: [] },
+  { branchId: 'main', id: '2', text: '風声', startUs: 300000, endUs: 900000, ruby: [], tokens: [
+    { lineId: '2', id: 't1', text: '風', startUs: 300000, endUs: 612345 },
+    { lineId: '2', id: 't2', text: '声', startUs: 612345, endUs: 900000 },
+  ] },
+];
+
+it('切进快编只定位一次，播放行跟随暂停拖动，光标继续留在编辑位置', async () => {
+  const { audio, seek } = testPlayhead(612345);
+  const { editor, guard } = await quickEditor(timedLyrics, false, audio);
+  const activeText = () => container.querySelector('.qe-playing-line')?.textContent;
+  expect(editor().state.selection.main.head).toBe('空\n風'.length);
+  expect(activeText()).toBe('風声');
+  await act(async () => { seek(80000); });
+  expect(activeText()).toBe('空');
+  expect(editor().state.selection.main.head).toBe('空\n風'.length);
+  await act(async () => { seek(215000); });
+  expect(activeText()).toBeUndefined();
+  expect(guard.current).toBeNull();
+});
+
+it('展开春日向时间戳不改变草稿或撤销栈，编辑保存不包含显示标记', async () => {
+  const { editor, guard, command, apply } = await quickEditor(timedLyrics);
+  expect(container.querySelector('.qe-timestamp')).toBeNull();
+  await toggleQuickOption('展开时间戳');
+  const labels = () => [...container.querySelectorAll('.qe-timestamp')].map(el => el.textContent);
+  expect(labels()).toEqual(['[00:00:01]', '[00:00:20]', '[00:00:30]', '[00:00:61]', '[00:00:90]']);
+  expect(editor().state.doc.toString()).toBe('空\n風声');
+  expect(guard.current).toBeNull();
+  expect(command).not.toHaveBeenCalled();
+  await act(async () => editor().dispatch({ changes: { from: 1, insert: 'へ' } }));
+  await toggleQuickOption('只看正文');
+  expect(labels()).toEqual([]);
+  expect(editor().state.readOnly).toBe(true);
+  await toggleQuickOption('展开时间戳');
+  expect(editor().state.readOnly).toBe(false);
+  expect(editor().state.doc.toString()).toBe('空へ\n風声');
+  await apply();
+  expect(command.mock.calls[0]![0].lines).toMatchObject([{ text: '空へ' }, { text: '風声' }]);
+  expect(JSON.stringify(command.mock.calls[0]![0])).not.toContain('[00:');
+});
+
+it('没有歌词时间时不显示展开选项，也不跳到不存在的行', async () => {
+  const { audio } = testPlayhead(0);
+  await quickEditor([{ branchId: 'main', id: '1', text: '空', tokens: [], ruby: [] }], false, audio);
+  expect(container.textContent).not.toContain('展开时间戳');
+  expect(container.querySelector('.qe-playing-line')).toBeNull();
 });

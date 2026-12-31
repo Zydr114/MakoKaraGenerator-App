@@ -13,13 +13,14 @@ interface EditSession {
   ratio: number;
   linked: boolean;
   expanded: boolean;
+  timestamps: boolean;
   editors: Map<string, LyricEditorCache>;
 }
 const sessions = new WeakMap<EditorSession, EditSession>();
 export function quickSession(session: EditorSession) {
   let view = sessions.get(session);
   if (!view) {
-    view = { editors: new Map(), ratio: .5, linked: false, expanded: true };
+    view = { editors: new Map(), ratio: .5, linked: false, expanded: true, timestamps: false };
     sessions.set(session, view);
   }
   return view;

@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import type { EditorView } from './LyricEditor';
+import type { AudioController } from '../audio/audio-controller';
 import { branchScopeName } from '../model/branches';
 import { effectivePolicy } from '../model/orchestration-properties';
 import type { OrchestrationState, OrchestrationStore } from '../orchestration/orchestration-store';
@@ -19,10 +19,11 @@ import { animationText } from './BranchFields';
 import { ReadingGaps } from './ReadingGaps';
 import { DraftRubyDialog } from './DraftRubyDialog';
 import { serializeBranchText } from './full-text-diff';
-import { editInlineRuby, focusLyricLine, pastePlainText, type LyricIssue } from './LyricEditor';
+import { editInlineRuby, focusLyricLine, locatePlayback, pastePlainText, type EditorView, type LyricIssue } from './LyricEditor';
 import { QuickEditPane, type PaneSide, type QuickSource } from './QuickEditPane';
 import { DiffPreview, ErrorList, SplitTools, useEditorFont } from './QuickEditTools';
 import { draftConflict, editDrafts, planQuickEdit, type QuickDrafts } from './quick-edit-drafts';
+import { quickTimingRows } from './quick-edit-timing';
 import { alignLinkedLines, quickSession, useDraftDiff, useSplitSize } from './quick-edit-session';
 
 export interface LyricsDraftGuard {
@@ -36,6 +37,7 @@ export interface QuickEditActions {
 }
 
 interface QuickProps {
+  audio?: AudioController | null | undefined;
   session: EditorSession;
   singing: SingingRules;
   guard: RefObject<LyricsDraftGuard | null>;
@@ -68,6 +70,8 @@ export function FullTextQuickEdit(props: QuickProps) {
   const [leave, setLeave] = useState<() => void>();
   const [preview, setPreview] = useState(false);
   const [plain, setPlain] = useState(false);
+  const [timestamps, setTimestamps] = useState(memory.timestamps);
+  const entering = useRef(true);
   const [split, setSplit] = useState(memory.split);
   const [linked, setLinked] = useState(memory.linked);
   const [timing, setTiming] = useState(false);
@@ -107,12 +111,26 @@ export function FullTextQuickEdit(props: QuickProps) {
   const otherLines = otherId ? linesByBranch[otherId] : undefined;
   const diff = useDraftDiff(branchId, lines, draft, singing);
   const otherDiff = useDraftDiff(otherId, otherLines, otherId ? textOf(otherId) : '', singing);
+  const primary = state.primaryBranchId ? linesByBranch[state.primaryBranchId] : undefined;
+  const otherMode = sources.find(b => b.id === otherId)?.timingMode;
+  const timings = useMemo(() => quickTimingRows(diff.rows, lines, current?.timingMode ?? 'independent', primary),
+    [diff, lines, current?.timingMode, primary]);
+  const otherTimings = useMemo(() => otherLines && otherMode ? quickTimingRows(otherDiff.rows, otherLines, otherMode, primary) : [],
+    [otherDiff, otherLines, otherMode, primary]);
+  const hasTimes = timings.length > 0 || otherTimings.length > 0;
+  useLayoutEffect(() => {
+    // 只在进入快编时定位一次。输入、播放、切换标签时不抢光标。
+    if (!entering.current || !current || (!lines.length && state.syncing)) return;
+    entering.current = false;
+    const view = inputs.current.get(branchId);
+    if (view && props.audio) locatePlayback(view, timings, props.audio.playheadUs());
+  }, [props.audio, branchId, current, lines.length, state.syncing, timings]);
   useLayoutEffect(() => {
     if (!split || !side) return;
     if (!otherLines) setSplit(undefined);
     else if (split.active !== side || split[side] !== branchId) setSplit({ ...split, active: side, [side]: branchId });
   }, [split, side, branchId, otherLines]);
-  useLayoutEffect(() => { Object.assign(memory, { split, linked }); }, [memory, split, linked]);
+  useLayoutEffect(() => { Object.assign(memory, { split, linked, timestamps }); }, [memory, split, linked, timestamps]);
   const cache = (id: string) => {
     let saved = memory.editors.get(id);
     if (!saved) { saved = {}; memory.editors.set(id, saved); }
@@ -244,6 +262,7 @@ export function FullTextQuickEdit(props: QuickProps) {
       dirty={dirtyIds} family={font.family} stacked={stacked} onChoose={id => choose(id, position)}
       editor={{
         cache: cache(b.id), diff: active ? diff : otherDiff, text: textOf(b.id), readOnly: busy || readOnly, plain,
+        timings: active ? timings : otherTimings, timestamps, audio: props.audio,
         editorRef: view => { if (view) inputs.current.set(b.id, view); else inputs.current.delete(b.id); },
         onFocus: () => { if (!active) choose(b.id, position); },
         onScroll: view => {
@@ -290,7 +309,10 @@ export function FullTextQuickEdit(props: QuickProps) {
         <Button variant="ghost" icon="translate" size="sm" isDisabled={!editable || !draft} aria-keyshortcuts="F2"
           onPress={() => { const view = activeView(); if (view) editInlineRuby(view); }}>注音</Button>
         <Button variant="ghost" size="sm" icon="wand_stars" isDisabled={!editable || !draft} onPress={openRuby}>自动注音</Button>
-        <Switch label="只看正文" checked={plain} disabled={busy} onChange={setPlain} />
+        <Switch label="只看正文" checked={plain} disabled={busy}
+          onChange={next => { setPlain(next); if (next) setTimestamps(false); }} />
+        {hasTimes && <Switch label="展开时间戳" checked={timestamps} disabled={busy}
+          onChange={next => { setTimestamps(next); if (next) setPlain(false); }} />}
         <span className="lt-divider" aria-hidden />
         {sources.length > 1 && <SplitTools split={!!split} onSplit={toggleSplit} linked={linked} onLinked={setLinked}
           onSwap={() => split && setSplit({ left: split.right, right: split.left, active: split.active === 'left' ? 'right' : 'left' })} />}

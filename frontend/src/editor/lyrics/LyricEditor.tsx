@@ -3,6 +3,7 @@ import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, Facet, type Extension, type Text } from '@codemirror/state';
 import { EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view';
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { AudioController } from '../audio/audio-controller';
 import { graphemes } from '../model/token-segments';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -10,7 +11,8 @@ import { toast } from '../ui/feedback';
 import { TextField } from '../ui/fields';
 import { isImeKey } from '../ui/is-editing';
 import { escapeInline, inspectInlineRubyLine, parseInlineRubyLine, type FullTextDiffResult } from './full-text-diff';
-import { lyricDiff, lyricGutter, lyricMarkup, type LyricIssue } from './lyric-editor-marks';
+import { lyricDiff, lyricGutter, lyricMarkup, playbackMark, showPlayingLine, showTimestamps, timestampMarks, type LyricIssue } from './lyric-editor-marks';
+import { quickPlaybackTarget, type QuickTimingRow } from './quick-edit-timing';
 import '../theme/lyric-editor.css';
 
 export type { EditorView };
@@ -29,6 +31,9 @@ export interface LyricEditorProps {
   label: string;
   lang?: string | undefined;
   diff: FullTextDiffResult;
+  timings?: readonly QuickTimingRow[];
+  timestamps?: boolean;
+  audio?: AudioController | null | undefined;
   cache: LyricEditorCache;
   editorRef: (view: EditorView | null) => void;
   onChange: (text: string) => void;
@@ -147,7 +152,47 @@ export function focusLyricLine(view: EditorView, target: number | LyricIssue) {
   view.focus();
 }
 
+export function locatePlayback(view: EditorView, rows: readonly QuickTimingRow[], timeUs: number) {
+  const target = quickPlaybackTarget(rows, timeUs, false);
+  if (!target || target.row.newLineIndex >= view.state.doc.lines) return;
+  const line = view.state.doc.line(target.row.newLineIndex + 1);
+  if (line.text !== target.row.displayText) return;
+  const anchor = line.from + target.offset;
+  view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
+  if (!document.querySelector('[role="dialog"], [role="alertdialog"]')) view.focus();
+}
+
+/** 仅在播放时逐帧采样，跨行才向编辑器发送变化。拖动时间轴和循环回绕单独通知。 */
+function watchPlayback(view: EditorView, audio: AudioController | null | undefined, rows: readonly QuickTimingRow[], plain: boolean) {
+  let frame: number | undefined;
+  let active: number | null | undefined;
+  const tick = () => {
+    frame = undefined;
+    const target = audio && quickPlaybackTarget(rows, audio.playheadUs(), plain);
+    const n = target && target.row.newLineIndex < view.state.doc.lines ? target.row.newLineIndex + 1 : null;
+    if (n !== active) {
+      active = n;
+      view.dispatch({ effects: showPlayingLine.of(n) });
+    }
+    if (audio?.playing && rows.length) frame = requestAnimationFrame(tick);
+  };
+  const refresh = () => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    tick();
+  };
+  refresh();
+  if (!audio || !rows.length) return;
+  const unsubscribe = audio.state$.subscribe(refresh);
+  const reset = audio.timelineReset$.subscribe(refresh);
+  return () => {
+    unsubscribe();
+    reset();
+    if (frame !== undefined) cancelAnimationFrame(frame);
+  };
+}
+
 const baseExtensions: Extension = [
+  timestampMarks, playbackMark,
   lyricGutter, lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), EditorView.lineWrapping,
   placeholder('每行一句歌词，未修改的部分保留原有时间和注音'),
   history(), search({ top: true }),
@@ -284,6 +329,15 @@ export function LyricEditor(props: LyricEditorProps) {
   useLayoutEffect(() => {
     editor.current?.dispatch({ effects: differences.reconfigure(lyricDiff.of(props.diff)) });
   }, [props.diff]);
+
+  useLayoutEffect(() => {
+    editor.current?.dispatch({ effects: showTimestamps.of(props.timestamps && !plain ? props.timings ?? [] : []) });
+  }, [cache, plain, props.timings, props.timestamps]);
+
+  useLayoutEffect(() => {
+    const view = editor.current;
+    if (view) return watchPlayback(view, props.audio, props.timings ?? [], plain);
+  }, [cache, plain, props.audio, props.timings]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const view = editor.current;

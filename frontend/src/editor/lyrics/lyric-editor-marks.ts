@@ -1,5 +1,6 @@
-import { Facet, StateField, type Range, type Text } from '@codemirror/state';
-import { Decoration, EditorView, gutter, GutterMarker, type DecorationSet } from '@codemirror/view';
+import { Facet, StateEffect, StateField, type Range, type Text } from '@codemirror/state';
+import { Decoration, EditorView, gutter, GutterMarker, WidgetType, type DecorationSet } from '@codemirror/view';
+import { kasugaTimestamp, type QuickTimingRow } from './quick-edit-timing';
 import { hasExplicitRubySeparator } from '../phonetics/mora-splitter';
 import { inspectInlineRubyLine, type FullTextDiffResult, type InlineRubyError } from './full-text-diff';
 
@@ -114,4 +115,62 @@ export const lyricGutter = gutter({
   },
   lineMarkerChange: update => update.docChanged ||
     update.startState.facet(lyricDiff) !== update.state.facet(lyricDiff),
+});
+
+/** 时间是视图标记，不占文档偏移，不参与粘贴、撤销或全文保存。 */
+class TimestampWidget extends WidgetType {
+  constructor(readonly tag: string) { super(); }
+  override eq(other: TimestampWidget) { return other.tag === this.tag; }
+  override toDOM(view: EditorView) {
+    const el = view.dom.ownerDocument.createElement('span');
+    el.className = 'qe-timestamp';
+    el.textContent = this.tag;
+    return el;
+  }
+}
+
+export const showTimestamps = StateEffect.define<readonly QuickTimingRow[]>();
+export const showPlayingLine = StateEffect.define<number | null>();
+
+export const timestampMarks = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(previous, tr) {
+    for (const effect of tr.effects) {
+      if (!effect.is(showTimestamps)) continue;
+      const marks: Range<Decoration>[] = [];
+      for (const { row, tags } of effect.value) {
+        if (row.newLineIndex >= tr.newDoc.lines) continue;
+        const line = tr.newDoc.line(row.newLineIndex + 1);
+        if (line.text !== row.displayText) continue;
+        for (const { offset, timeUs } of tags) {
+          const widget = new TimestampWidget(kasugaTimestamp(timeUs));
+          marks.push(Decoration.widget({ widget, side: -1 }).range(line.from + offset));
+        }
+      }
+      return Decoration.set(marks, true);
+    }
+    if (!tr.docChanged || !previous.size) return previous;
+    // 等待新一轮行对齐时，保留未改行的时间，避免旧词的标签留在输入法候选中。
+    let marks = previous.map(tr.changes);
+    tr.changes.iterChangedRanges((_a, _b, from, to) => {
+      marks = marks.update({ filter: () => false, filterFrom: tr.newDoc.lineAt(from).from, filterTo: tr.newDoc.lineAt(to).to });
+    });
+    return marks;
+  },
+  provide: field => EditorView.decorations.from(field),
+});
+
+const playingLine = Decoration.line({ class: 'qe-playing-line' });
+export const playbackMark = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(previous, tr) {
+    for (const effect of tr.effects) {
+      if (!effect.is(showPlayingLine)) continue;
+      const n = effect.value;
+      if (!n || n > tr.newDoc.lines) return Decoration.none;
+      return Decoration.set([playingLine.range(tr.newDoc.line(n).from)]);
+    }
+    return previous.map(tr.changes);
+  },
+  provide: field => EditorView.decorations.from(field),
 });

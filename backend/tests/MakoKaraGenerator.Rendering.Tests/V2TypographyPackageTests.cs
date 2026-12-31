@@ -188,13 +188,56 @@ public sealed partial class V2TypographyPackageTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 同轮排版复用歌词视图但不跨代次或共享独立字幕测量(bool captions)
+    {
+        var snapshot = Snapshot(Package("demo.batch", "", """output.Set(new TokenId("middle"), fontSizePx: 96);"""));
+        if (captions) snapshot = snapshot with { LyricPresentation = TextPresentationTests.CaptionProject(snapshot.Lyrics).LyricPresentation };
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        List<DeferredGeometry> providers = [];
+        var factory = compiled.CreateFactory(() =>
+        {
+            var provider = new DeferredGeometry();
+            providers.Add(provider);
+            return provider;
+        });
+        var cache = new PreviewProjectionCache();
+        async Task<ProjectSnapshot> Query()
+        {
+            await using var session = await factory.CreateAsync(snapshot);
+            var frame = await BaseMaterialPackageFixture.Prepare(session, snapshot, 500_000);
+            Assert.Same(snapshot, frame.Snapshot);
+            var middle = Assert.Single(frame.FinalGeometry, token => token.WithRuby.TokenId.Value == "middle");
+            Assert.Equal(96f, Assert.Single(middle.Clusters).Typography!.FontSizePx);
+            return Assert.IsType<ProjectSnapshot>(providers[^1].LastSnapshot);
+        }
+
+        ProjectSnapshot first;
+        using (cache.Bind(snapshot, "batch"))
+        {
+            first = await Query();
+            var second = await Query();
+            Assert.Equal(!captions, ReferenceEquals(first, second));
+            Assert.NotSame(providers[0], providers[1]);
+        }
+        using (cache.Bind(snapshot, "batch", colorContinuation: true))
+            Assert.NotSame(first, await Query());
+    }
+
     // 模拟只能逐帧交给内部 Skia 布局、自己无法预先确定字簇边界的几何后端。
     private sealed class DeferredGeometry : ILineGeometryProvider, IDisposable
     {
         private readonly SkiaSceneGeometry _geometry = new();
         public LineRenderGeometry? GetLineGeometry(ProjectSnapshot snapshot, string lineId) => _geometry.GetLineGeometry(snapshot, lineId);
+        internal ProjectSnapshot? LastSnapshot { get; private set; }
         public SceneFrame GetSceneFrame(ProjectSnapshot snapshot, long timeUs, string? editingLineId = null)
-            => _geometry.GetSceneFrame(snapshot, timeUs, editingLineId);
+        {
+            LastSnapshot = snapshot;
+            return _geometry.GetSceneFrame(snapshot, timeUs, editingLineId);
+        }
         public void Dispose() => _geometry.Dispose();
     }
 

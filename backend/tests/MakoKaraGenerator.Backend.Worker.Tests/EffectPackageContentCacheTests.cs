@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using MakoKaraGenerator.Backend.Worker;
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Scripting.Compilation;
 
 namespace MakoKaraGenerator.Backend.Worker.Tests;
 
@@ -32,6 +33,37 @@ public sealed class EffectPackageContentCacheTests
         return EffectPackageContents.CreateSupported(
             manifest,
             [new KeyValuePair<string, ReadOnlyMemory<byte>>("data.bin", payload)]);
+    }
+
+    [Fact]
+    public void PreviewCompilationOnlyReusesIdenticalVerifiedProviderAndPackageClosure()
+    {
+        ScriptCompilationIdentity identity = new("v1", "options", new('0', 64), new('1', 64), "engine", "rules");
+        var input = ScriptCompilationInput.Create([new("src/Probe.cs", "class Probe {}")], ["Probe"], identity);
+        ScriptCompilationResult Artifact(byte pe, byte pdb)
+        {
+            ScriptCompilationResult result = new(input.ArtifactHash, [pe], [pdb], []);
+            return result with { Descriptor = ScriptArtifactDescriptor.Create(input, result) };
+        }
+        var provider = new FixedScriptArtifactProvider(identity, [Artifact(1, 2)]);
+        ProjectEffects effects = new([MakePackage("preview", 1024)], []);
+        var previous = new ProjectRuntimeInput.PreviewCompilation(provider, effects);
+        var same = new FixedScriptArtifactProvider(identity, [Artifact(1, 2)]);
+        Assert.Same(provider, previous.Select(new([MakePackage("preview", 1024)], []), same));
+        Assert.Same(same, previous.Select(new([MakePackage("preview", 1025)], []), same));
+        Assert.Same(same, previous.Select(new([], []), same));
+        var failure = new ScriptFailedCompilation(input.ArtifactHash, identity, input.EntryTypes,
+            [new("CS1234", "error", true, "src/Probe.cs", 1, 1)]);
+        foreach (var different in new FixedScriptArtifactProvider[]
+        {
+            new(identity, [Artifact(3, 2)]),
+            new(identity, [Artifact(1, 3)]),
+            new(identity, [Artifact(1, 2) with { Diagnostics = [new("CS001", "warning", false, null, 0, 0)] }]),
+            new(identity, [Artifact(1, 2)], new() { MaximumPeBytes = 1 }),
+            new(identity, []),
+            new(identity, [], failures: [failure]),
+        })
+            Assert.Same(different, previous.Select(effects, different));
     }
 
     [Fact]

@@ -49,6 +49,22 @@ internal sealed class ProjectRuntimeInput : IDisposable
     internal ProjectRuntimeBackgroundGrant? Grant => _grant;
     internal ProjectMediaFeatureBinding? MediaBinding => _media?.Binding;
 
+    // CompiledEffectPackage 的只读验证结果按编译服务实例隔离。仅在同一流内复用上一代
+    // 已验证的产物提供者，避免跳过本代文件、清单和授权校验，包闭包变化也会释放旧缓存。
+    internal sealed class PreviewCompilation(FixedScriptArtifactProvider compiler, ProjectEffects effects)
+    {
+        private readonly (string, string)[] _packages = [.. effects.Packages.Select(p => (p.PackageId, p.Revision))];
+
+        internal IScriptCompilationService Select(ProjectEffects next, IScriptCompilationService candidate)
+            => candidate is FixedScriptArtifactProvider provider && _packages.Length == next.Packages.Length &&
+                _packages.SequenceEqual(next.Packages.Select(p => (p.PackageId, p.Revision))) &&
+                compiler.HasSameVerifiedArtifacts(provider) ? compiler : candidate;
+    }
+
+    internal PreviewCompilation? CapturePreviewCompilation() =>
+        Compiler is FixedScriptArtifactProvider compiler && !Snapshot.Effects.Packages.IsEmpty
+            ? new(compiler, Snapshot.Effects) : null;
+
     internal sealed record PreviewBasis(ProjectSnapshot Snapshot, string Profile, ReadOnlyMemory<byte> Bytes,
         IScriptCompilationService Compiler)
     {
@@ -102,7 +118,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
     internal static async Task<ProjectRuntimeInput> OpenAsync(ReadOnlyMemory<byte> bytes, CancellationToken token,
         IScriptCompilationService? fixedCompiler = null,
         FfmpegVideoFrameProvider? sharedVideos = null,
-        EffectPackageContentCache? packageCache = null)
+        EffectPackageContentCache? packageCache = null, PreviewCompilation? priorCompilation = null)
     {
         var prepared = fixedCompiler is null ? WorkerScriptInputs.Read(bytes, token) : (Source: bytes, Compiler: fixedCompiler);
         bytes = prepared.Source;
@@ -124,7 +140,8 @@ internal sealed class ProjectRuntimeInput : IDisposable
             var snapshot = track is null ? input.Snapshot : input.Snapshot with { AudioSpectrum = track };
             if (snapshot.MediaFeatureInput is { } mediaInput)
                 media = await MediaBindingOwner.OpenAsync(snapshot, mediaInput, ProjectRuntimeInputCodec.ReadMediaGrant(bytes)?.ArtifactPath, token).ConfigureAwait(false);
-            return new(snapshot, input.SourceProfile, input.Grant, bytes, prepared.Compiler, media, sharedVideos);
+            var compiler = priorCompilation?.Select(snapshot.Effects, prepared.Compiler) ?? prepared.Compiler;
+            return new(snapshot, input.SourceProfile, input.Grant, bytes, compiler, media, sharedVideos);
         }
         catch
         {

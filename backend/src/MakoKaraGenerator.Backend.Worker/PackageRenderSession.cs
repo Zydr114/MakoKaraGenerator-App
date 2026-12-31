@@ -117,6 +117,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         || GpuStreamProtocol.CanonicalUInt64(update.NextInputGeneration) <= GpuStreamProtocol.CanonicalUInt64(update.PreviousInputGeneration))
                         throw GpuStreamProtocol.Invalid();
 
+                    long updateStart = PreviewTimings.Start(_timings);
                     bool delta = PreviewColorDelta.IsDelta(snapshotBytes);
                     ProjectRuntimeInput nextRuntimeInput;
                     if (delta)
@@ -148,6 +149,9 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         using var projection = nextSnapshot.EffectInputsFingerprint != null
                             ? (_projection ??= new()).Bind(nextSnapshot, ProjectRuntimeInputCodec.PreviewProjectionKey(nextRuntimeInput.Source.Span), delta)
                             : null;
+                        double inputMs = _timings is null ? 0 : PreviewTimings.Elapsed(updateStart);
+                        using var updateTiming = _timings is null ? null : new PreviewTimings();
+                        long factoryStart = PreviewTimings.Start(updateTiming);
                         swapPlan = await factory.HotSwapPreviewAsync(_session, nextSnapshot, token).ConfigureAwait(false);
                         RenderTarget target = new() { PixelWidth = _gpuOpen.Width, PixelHeight = _gpuOpen.Height };
                         PreviewPixelFormat requestedPixelFormat = _gpuOpen.PixelFormat is null
@@ -156,6 +160,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         IRenderFrameSession activeSession = _session;
                         await _gpuStream.SwapInputAsync(update.NextInputGeneration, async swapToken =>
                         {
+                            // 完整重建在渲染循环的执行上下文内完成，不能沿用请求侧 AsyncLocal。
+                            using var rebuildTiming = updateTiming is not null && swapPlan.CommitAsync is null ? new PreviewTimings() : null;
                             if (swapPlan.CommitAsync is not null)
                             {
                                 oldSessionOrSourceCleanup = await swapPlan.CommitAsync(swapToken).ConfigureAwait(false);
@@ -168,7 +174,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                                 oldSessionOrSourceCleanup = oldCleanup;
                             }
                             var previewSession = (IPreviewRenderSession)activeSession;
-                            return (long timeUs, ulong attempt, CancellationToken lifetime) => enableGpuPreviewBenchmark
+                            ValueTask<PreviewRenderFrame> Render(long timeUs, ulong attempt, CancellationToken lifetime) => enableGpuPreviewBenchmark
                                 ? previewSession.RenderSyntheticPreviewAsync(target, timeUs, attempt, requestedPixelFormat, lifetime)
                                 : previewSession.RenderPreviewAsync(RenderRequest.At(nextSnapshot, timeUs) with
                                 {
@@ -177,6 +183,10 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                                     Quality = RenderQuality.Standard,
                                     CancellationToken = lifetime,
                                 }, lifetime);
+                            if (updateTiming is null) return Render;
+                            string epoch = _gpuStream.Opened.ProducerEpoch;
+                            ReportFactory(epoch, update.NextInputGeneration, inputMs, PreviewTimings.Elapsed(factoryStart), rebuildTiming ?? updateTiming);
+                            return MeasureFirstFrame(epoch, update.NextInputGeneration, Render);
                         }, token).ConfigureAwait(false);
 
                         // 原子切换已生效：更新会话状态并安全释放旧资源。
@@ -271,7 +281,6 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         : new GpuNativeChannel(open.BrokerPath);
                     try
                     {
-                        bool measureFirst = _timings != null;
                         ValueTask<PreviewRenderFrame> Render(long timeUs, ulong attempt, CancellationToken lifetime) => enableGpuPreviewBenchmark
                             ? previewSession.RenderSyntheticPreviewAsync(target, timeUs, attempt, requestedPixelFormat, lifetime)
                             : previewSession.RenderPreviewAsync(RenderRequest.At(snapshot, timeUs) with
@@ -279,21 +288,13 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                                 Target = target, TransparentBackground = open.TransparentBackground,
                                 Quality = RenderQuality.Standard, CancellationToken = lifetime,
                             }, lifetime);
-                        async ValueTask<PreviewRenderFrame> Measure(long timeUs, ulong attempt, CancellationToken lifetime)
-                        {
-                            if (!measureFirst) return await Render(timeUs, attempt, lifetime).ConfigureAwait(false);
-                            measureFirst = false;
-                            using var first = new PreviewTimings();
-                            var frame = await Render(timeUs, attempt, lifetime).ConfigureAwait(false);
-                            Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream!.Opened.ProducerEpoch} {first.Prepare:F3} {first.Layout:F3} {first.Evaluate:F3} {first.Draw:F3}"));
-                            return frame;
-                        }
-                        _gpuStream = new(open, pool, channel, measureFirst ? Measure : Render, enableGpuPreviewBenchmark);
+                        _gpuStream = new(open, pool, channel, _timings is null ? Render :
+                            MeasureFirstFrame(GpuStreamProtocol.Decimal(pool.ProducerEpoch), open.InputGeneration, Render), enableGpuPreviewBenchmark);
                     }
                     catch { channel.Dispose(); throw; }
                     _gpuOpen = open;
                     if (_timings is { } t)
-                        Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream.Opened.ProducerEpoch} {_inputMs:F3} {_openMs:F3} {t.Compile:F3} {t.Resources:F3} {t.Timeline:F3} {t.Subscriptions:F3} {t.Load:F3} {t.Indexes:F3} {t.Declare:F3} {t.Particles:F3}"));
+                        ReportFactory(_gpuStream.Opened.ProducerEpoch, open.InputGeneration, _inputMs, _openMs, t);
                     return GpuResult(request, GpuStreamWorkerContract.OpenResultKind, _gpuStream.Opened with
                     { WarmupBinding = pool.BackendApi == PreviewWireConventions.ApiVulkan ? gpuPreparation?.BindingProof() : null });
                 }
@@ -363,6 +364,24 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
             throw new WorkerProtocolException("包 Worker 收到未知会话操作。", "WorkerPackageProtocolInvalid");
         }
         finally { _gate.Release(); }
+    }
+
+    private static void ReportFactory(string epoch, string generation, double inputMs, double factoryMs, PreviewTimings t)
+        => Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {epoch}:{generation} {inputMs:F3} {factoryMs:F3} {t.Compile:F3} {t.Resources:F3} {t.Timeline:F3} {t.Subscriptions:F3} {t.Load:F3} {t.Indexes:F3} {t.Declare:F3} {t.Particles:F3}"));
+
+    private static Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>> MeasureFirstFrame(
+        string epoch, string generation, Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>> render)
+    {
+        bool measured = false;
+        return async (timeUs, attempt, lifetime) =>
+        {
+            if (measured) return await render(timeUs, attempt, lifetime).ConfigureAwait(false);
+            using var first = new PreviewTimings();
+            var frame = await render(timeUs, attempt, lifetime).ConfigureAwait(false);
+            measured = true;
+            Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {epoch}:{generation} {first.Prepare:F3} {first.Layout:F3} {first.Evaluate:F3} {first.Draw:F3}"));
+            return frame;
+        };
     }
 
     public async ValueTask DisposeAsync()

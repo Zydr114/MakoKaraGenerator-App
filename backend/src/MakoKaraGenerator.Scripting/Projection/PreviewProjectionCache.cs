@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Scripting.V2;
 
@@ -21,6 +22,7 @@ public sealed class PreviewProjectionCache
         internal ProjectSnapshot Snapshot { get; } = snapshot;
         internal ProjectSnapshot Session { get; set; } = snapshot;
         internal PreviewProjectionCache Cache => cache;
+        internal SessionStyles? Styles { get; set; }
         public void Dispose() => Active.Value = _previous;
     }
 
@@ -65,6 +67,23 @@ public sealed class PreviewProjectionCache
         }
         else if (!ReferenceEquals(current.Session, snapshot)) return current.Session;
         return current.Session = measured;
+    }
+
+    internal sealed record SessionStyles(ProjectSnapshot Snapshot, PreparedSourceMaterials? Materials,
+        ImmutableDictionary<TokenId, LyricStyle> Tokens, ImmutableDictionary<NodeId, LyricStyle> Marks, BaselineStyles Baseline);
+
+    // 同一轮 Bind 内的并行导出槽位共享不可变源外观。续接颜色、另一次脚本排版或不同材质均重新投影。
+    internal static SessionStyles Styles(ProjectSnapshot snapshot, PreparedSourceMaterials? materials)
+    {
+        var current = Active.Value;
+        if (current?.Styles is { } cached && ReferenceEquals(cached.Snapshot, snapshot)
+            && ReferenceEquals(cached.Materials, materials)) return cached;
+        var tokens = StaticStyleProjection.SourceStyles(snapshot);
+        var marks = StaticStyleProjection.MarkStyles(snapshot);
+        var baseline = StaticStyleProjection.CreateBaselineFromSources(snapshot, materials, null, tokens, marks);
+        var result = new SessionStyles(snapshot, materials, tokens, marks, baseline);
+        if (current is not null && ReferenceEquals(current.Session, snapshot)) current.Styles = result;
+        return result;
     }
 
     // Base layout only determines which source identities exist. Final anchors, author state,

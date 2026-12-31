@@ -86,6 +86,31 @@ public sealed class SceneTargetContractTests
             MaterialValue.PackageExport(handle, ParameterValues.Empty))).Code);
     }
     [Fact]
+    public void 导出槽位仅在一次绑定内共用同一快照的源外观()
+    {
+        var project = LeadInFixture.Create();
+        var snapshot = ProjectSnapshot.FromProject(project);
+        var changed = ProjectSnapshot.FromProject(project with { StyleOverride = new() { Opacity = .25f } });
+        var cache = new PreviewProjectionCache();
+        PreviewProjectionCache.SessionStyles first;
+        using (cache.Bind(snapshot, "shared"))
+        {
+            first = PreviewProjectionCache.Styles(snapshot, null);
+            Assert.Same(first, PreviewProjectionCache.Styles(snapshot, null));
+            Assert.NotSame(first, PreviewProjectionCache.Styles(changed, null));
+            Assert.Same(first, PreviewProjectionCache.Styles(snapshot, null));
+        }
+        using (cache.Bind(changed, "shared", colorContinuation: true))
+        {
+            var updated = PreviewProjectionCache.Styles(changed, null);
+            var id = new TokenId(changed.Lyrics.AllLines.First(line => line.Tokens.Length > 0).Tokens[0].Id);
+            Assert.Equal(StaticStyleProjection.CreateBaseline(changed).Get(id).Opacity, updated.Baseline.Get(id).Opacity);
+            Assert.NotEqual(first.Baseline.Get(id).Opacity, updated.Baseline.Get(id).Opacity);
+        }
+        using (cache.Bind(snapshot, "shared")) Assert.NotSame(first, PreviewProjectionCache.Styles(snapshot, null));
+    }
+
+    [Fact]
     public void 完整基线包含不可见行和禁用提示但源数据保持原样()
     {
         var project = LeadInFixture.Create(true, true); var tree = project.LyricPresentation; var program = tree.FindProgram("primary")!;

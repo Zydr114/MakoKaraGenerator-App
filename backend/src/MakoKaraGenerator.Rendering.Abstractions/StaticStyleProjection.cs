@@ -10,13 +10,17 @@ public static class StaticStyleProjection
 {
     /// <summary>固定全部源元素／行、文字标记和组的真实外观，各实例读取同一份基线。</summary>
     public static Fx.BaselineStyles CreateBaseline(ProjectSnapshot snapshot, PreparedSourceMaterials? materials = null, SceneFrame? scene = null)
+        => CreateBaselineFromSources(snapshot, materials, scene, SourceStyles(snapshot, scene), MarkStyles(snapshot, scene));
+
+    internal static Fx.BaselineStyles CreateBaselineFromSources(ProjectSnapshot snapshot, PreparedSourceMaterials? materials, SceneFrame? scene,
+        ImmutableDictionary<Fx.TokenId, LyricStyle> tokens, ImmutableDictionary<Fx.NodeId, LyricStyle> marks)
     {
-        var baseline = new Fx.BaselineStyles(SourceStyles(snapshot, scene)
-        .Select(pair => new KeyValuePair<Fx.TokenId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
-        LineStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.LineId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
-        MarkStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.NodeId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
-        SceneDefinitionBuilder.Build(snapshot).Elements.Where(static node => node.Kind == SceneElementKind.Group)
-            .Select(static node => new KeyValuePair<Fx.NodeId, Fx.GroupStyleView>(new(node.Id), new(1))));
+        var baseline = new Fx.BaselineStyles(
+            tokens.Select(pair => new KeyValuePair<Fx.TokenId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
+            LineStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.LineId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
+            marks.Select(pair => new KeyValuePair<Fx.NodeId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
+            SceneDefinitionBuilder.Build(snapshot).Elements.Where(static node => node.Kind == SceneElementKind.Group)
+                .Select(static node => new KeyValuePair<Fx.NodeId, Fx.GroupStyleView>(new(node.Id), new(1))));
         return scene is null ? baseline : baseline.WithLoaded(LoadedSourceStyles(snapshot, scene)
             .Select(pair => new KeyValuePair<Fx.TokenFamilyTarget, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
             LoadedLineStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.LineTarget, Fx.StyleView>(pair.Key, View(pair.Value, materials))));

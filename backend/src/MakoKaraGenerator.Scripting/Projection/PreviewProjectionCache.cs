@@ -23,6 +23,7 @@ public sealed class PreviewProjectionCache
         internal ProjectSnapshot Session { get; set; } = snapshot;
         internal PreviewProjectionCache Cache => cache;
         internal SessionStyles? Styles { get; set; }
+        internal TypographyView? Typography { get; set; }
         internal Dictionary<(EffectBinding, SourceSubscription), ResolvedSourceSubscription> Subscriptions { get; } = [];
         public void Dispose() => Active.Value = _previous;
     }
@@ -70,6 +71,27 @@ public sealed class PreviewProjectionCache
         return current.Session = measured;
     }
 
+    private sealed record TypographyView(ProjectSnapshot Presentation, ImmutableArray<TokenTypographyRule> Rules, ProjectSnapshot Configured);
+
+    // 每次均先独立创建排版实例并执行全部声明与授权校验。只在本批中沿用结果完全相同的歌词视图。
+    // 每个几何后端已在 BindPresentation 前独立测量。含字幕时还须确认本提供方已测量出同一视图，
+    // 无预测量能力的后端继续独立持有尚待整形的目录。
+    internal static ProjectSnapshot WithTypography(ProjectSnapshot presentation, ILineGeometryProvider geometry,
+        ImmutableArray<TokenTypographyRule> rules, CancellationToken token)
+    {
+        if (rules.IsDefaultOrEmpty) return presentation;
+        var current = Active.Value;
+        if (current is null || !ReferenceEquals(current.Session, presentation)
+            || !TextPresentationCatalog.For(presentation, token).Rows.IsEmpty && (geometry is not ITextClusterProvider
+                || !ReferenceEquals(TextPresentationCatalog.Measure(presentation, geometry, token), presentation)))
+            return TextPresentationCatalog.WithLyricTypography(presentation, geometry, new(rules));
+        if (current.Typography is { } previous && ReferenceEquals(previous.Presentation, presentation)
+            && previous.Rules.AsSpan().SequenceEqual(rules.AsSpan())) return previous.Configured;
+        var configured = TextPresentationCatalog.WithLyricTypography(presentation, geometry, new(rules));
+        current.Typography = new(presentation, rules, configured);
+        return configured;
+    }
+
     internal sealed record SessionStyles(ProjectSnapshot Snapshot, PreparedSourceMaterials? Materials,
         ImmutableDictionary<TokenId, LyricStyle> Tokens, ImmutableDictionary<NodeId, LyricStyle> Marks, BaselineStyles Baseline);
 
@@ -83,7 +105,8 @@ public sealed class PreviewProjectionCache
         var marks = StaticStyleProjection.MarkStyles(snapshot);
         var baseline = StaticStyleProjection.CreateBaselineFromSources(snapshot, materials, null, tokens, marks);
         var result = new SessionStyles(snapshot, materials, tokens, marks, baseline);
-        if (current is not null && ReferenceEquals(current.Session, snapshot)) current.Styles = result;
+        if (current is not null && (ReferenceEquals(current.Session, snapshot) || ReferenceEquals(current.Typography?.Configured, snapshot)))
+            current.Styles = result;
         return result;
     }
 

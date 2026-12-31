@@ -33,6 +33,15 @@ public static class ProjectRuntimeInputCodec
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false), new CoreMediaValueJsonConverterFactory() },
     };
 
+    static ProjectRuntimeInputCodec() => Options.MakeReadOnly(populateMissingResolver: true);
+
+    /// <summary>只准备含外置包和预设的私有 JSON 类型信息，不读取输入、不解析授权或加载包。</summary>
+    public static void PreparePreviewMetadata()
+    {
+        _ = Options.GetTypeInfo(typeof(Metadata));
+        StaticProjectSnapshotCodec.PreparePreviewMetadata();
+    }
+
     /// <summary>检查二进制固定运行输入标记。</summary>
     public static bool IsRuntimeInput(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Magic);
 

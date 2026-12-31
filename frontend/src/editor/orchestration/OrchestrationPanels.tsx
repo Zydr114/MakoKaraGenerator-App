@@ -712,6 +712,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
         onClose={closeGenerate}
       />
       <NewClipDialog
+        picture={!!picture}
         open={!!newClipOpen}
         revision={state.summary.projectRevision}
         branchName={branchName}

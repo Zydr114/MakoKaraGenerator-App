@@ -271,7 +271,7 @@ export function StructurePane(props: {
           view.status !== 'error' && <ProgressBar label="正在读取编排结构" className="pane-progress" />
         ) : (
           <MenuTarget value={menu?.id}>
-            <StructureTree model={model} view={view} applications={props.applications}
+            <StructureTree picture={!!picture} model={model} view={view} applications={props.applications}
               sections={props.sections} branches={props.branches} onSelect={props.onSelect} />
           </MenuTarget>
         )}
@@ -300,6 +300,7 @@ export function StructurePane(props: {
 }
 
 function StructureTree(props: {
+  picture: boolean;
   model: OrchestrationModel;
   view: OrchestrationState;
   applications: ApplicationIndex | undefined;
@@ -360,7 +361,7 @@ function StructureTree(props: {
             <>
               <b className="sec-title">{section.title}</b>
               {meta(section) && <span>{meta(section)}</span>}
-              {section.program && <span className="sec-layout">{currentLayoutText(model, section.program)}</span>}
+              {section.program && <span className="sec-layout">{props.picture && '默认'}{currentLayoutText(model, section.program)}</span>}
               {section.kind === 'branch' && !section.program && <span className="sec-empty">{NO_PROGRAM}</span>}
             </>
           ),
@@ -576,7 +577,7 @@ export function AssignmentSection(props: {
       </p>}
       {picture && model && program && (
         <p className="assign-meta">
-          <span className="assign-layout">{currentLayoutText(model, program)}</span>
+          <span className="assign-layout">默认{currentLayoutText(model, program)}</span>
           <span className="assign-unassigned">未单独分配 {remaining} 句</span>
         </p>
       )}

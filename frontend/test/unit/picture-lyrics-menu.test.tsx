@@ -89,7 +89,8 @@ it('Shift+F10 指向选区外一行，Esc 恢复焦点。空白处不沿用删�
   await menu(get('.atree'));
   expect(item('remove')).toBeNull();
   await click(item('new'));
-  expect([...document.querySelectorAll<HTMLInputElement>('.clip-range input')].map(input => input.value)).toEqual(['1','1']);
+  expect([...document.querySelectorAll<HTMLInputElement>('.clip-range input')].map(input => input.value)).toEqual(['','']);
+  expect(get('.new-clip-block')).toBeNull();
 });
 
 it('点击段名菜单可选中成员，片段入口可以跳回整段', async () => {

@@ -29,20 +29,24 @@ const refreshBarrier = () => {
     barrier.timelineResetId !== desiredPlayback.timelineResetId || (barrier.controlSeq??barrier.minControlSeq) < hardBarrier.seq;
   notifyBarrierWaiters();
 };
-// A paused producer emits one final target. Its texture/SHM callback can arrive before
-// the invoke response or applied IPC event, so retain that bounded existing lease
-// until both gates are known. No extra control, frame production or CPU copy.
+// The sole paused texture may race either the control acknowledgement or
+// input-updated IPC. Keep the lease briefly, without treating a texture as authority
+// for a new input. The draw path still checks every identity after the wait.
 function waitForPausedBarrier(metadata) {
-  const expectedAttachment=attachment,expectedBarrier=hardBarrier;
-  const eligible=()=>!detached&&!!attachment&&attachment===expectedAttachment&&hardBarrier===expectedBarrier&&
+  const expectedAttachSeq=appliedAttachSeq,expectedBarrier=hardBarrier;
+  const sameOrFutureInput=()=>metadata.inputGeneration===attachment.inputGeneration||
+    (typeof metadata.inputGeneration==='string'&&/^[1-9]\d*$/.test(metadata.inputGeneration)&&
+      BigInt(metadata.inputGeneration)>BigInt(attachment.inputGeneration));
+  const eligible=()=>!detached&&!!attachment&&appliedAttachSeq===expectedAttachSeq&&hardBarrier===expectedBarrier&&
     desiredPlayback?.mode==='paused'&&metadata.timelineResetId===desiredPlayback.timelineResetId&&
-    attachmentKeys.every(key=>metadata[key]===attachment?.[key])&&
+    attachmentKeys.every(key=>key==='inputGeneration'||metadata[key]===attachment[key])&&sameOrFutureInput()&&
     (hardBarrier.seq===null||metadata.controlSeq>=hardBarrier.seq);
-  if(!waitingReset||!eligible())return Promise.resolve(false);
+  const waiting=()=>eligible()&&(waitingReset||metadata.inputGeneration!==attachment.inputGeneration);
+  if(!waiting())return Promise.resolve(false);
   return new Promise(resolve=>{
     let settled=false;
     const finish=expired=>{if(settled)return;settled=true;clearTimeout(timer);barrierWaiters.delete(wake);resolve(expired);};
-    const wake=()=>{if(!waitingReset||!eligible())finish(false);};
+    const wake=()=>{if(!waiting())finish(false);};
     const timer=setTimeout(()=>finish(true),1000);
     barrierWaiters.add(wake);wake();
   });
@@ -511,7 +515,8 @@ window.addEventListener('DOMContentLoaded', async () => {
         const diagnosticStart=config.performanceDiagnostics?performance.now():null;
         let diagnosticGetVideoEnd,diagnosticDrawStart,diagnosticDrawEnd,diagnosticFrameClosed;
         try {
-          const barrierExpired=desiredPlayback?.mode==='paused'&&waitingReset?await waitForPausedBarrier(metadata):false;
+          const barrierExpired=desiredPlayback?.mode==='paused'&&(waitingReset||metadata.inputGeneration!==attachment?.inputGeneration)
+            ?await waitForPausedBarrier(metadata):false;
           frame = importedSharedTexture.getVideoFrame();
           if(diagnosticStart!==null)diagnosticGetVideoEnd=performance.now();
           const canvas = document.getElementById(config.mode === 'production' ? 'mako-gpu-preview' : 'preview');

@@ -19,6 +19,13 @@ function sameSize(actual: PreviewSize | undefined, desired: PreviewSize): boolea
   return actual?.width === desired.width && actual.height === desired.height;
 }
 
+/** 同池换源会沿用最后一次控制并主动绘制暂停帧，采样时间变化不改变暂停位置。 */
+function samePausedTarget(sent: GpuPlaybackState | undefined, next: GpuPlaybackState): boolean {
+  return sent?.mode === 'paused' && next.mode === 'paused'
+    && sent.mediaTimeUs === next.mediaTimeUs && sent.timelineResetId === next.timelineResetId
+    && sent.targetFps === next.targetFps && sent.rate === next.rate;
+}
+
 class QuarantinedStreamError extends Error {
   constructor(failureCode?: string | null) {
     super(
@@ -340,7 +347,11 @@ export class GpuPreviewController {
                 sourceRevision=undefined;
                 this.stream=nextStream;
                 this.inputEffective('input-replacement-response');
-                const hotKept=this.attached&&nextStream.producerEpoch===prevStream.producerEpoch&&nextStream.poolGeneration===prevStream.poolGeneration;
+                const hotKept=this.attached&&nextStream.streamId===prevStream.streamId
+                  &&nextStream.producerEpoch===prevStream.producerEpoch&&nextStream.poolGeneration===prevStream.poolGeneration;
+                if(hotKept&&nextStream.inputGeneration!==prevStream.inputGeneration&&samePausedTarget(this.sent?.playback,want.playback)){
+                  this.sent=want;
+                }
                 if(!hotKept){
                   this.sent=undefined;
                   await this.detachIfAttached();

@@ -164,3 +164,6 @@ Linux x64、内核 7.3.8-1-cachyos、Wayland，AMD Radeon 880M、RADV Mesa 26.3.
 
 - `initial.openToDrawnMs` 从向首页投递工程副本到当前 GPU 流第一张已显示帧，含打开工程、切页、选择 GPU、建流和画面交付。测量在打开前订阅，避免音频尚未就绪时漏掉首帧。
 - `seeks` 中记录从时间轴收到 pointerdown 到 drawn 的页面高精度时钟差值，要求当前流、输出 epoch、输入代次和时间栏显示的毫秒全部一致。CDP 轮询不计入耗时。可从 `summary.seek` 读取中位数，逐帧目标时间也在结果文件中。
+- 同一输入代次的相邻跳转还要求 `timelineResetId` 改变且 `controlSeq` 递增。可视范围点击和全曲随机定位是两种不同的负载。切换页面时 `reused=true` 的样本只测同一画布重新出现在页面上的耗时，不能当作建流或重建。
+- 开启 `--stages` 时，编辑样本的 `beforeCommandMs` 和 `beforeRequestMs` 分别是从提交编辑到浏览器发出工程命令和换源请求的时间，`commandMs` 和 `sourceRequestMs` 是各请求的浏览器资源计时。请求和画面传输可以重叠。`afterResponseMs` 为界面绘制时间减去控制器收到响应的时间，可为负数。无对应响应时写入 null。
+- 真实工程中的视频可能完全遮住底色。此时不同版本的画布摘要相同是可能的，取样仍检查修订、流和输入代次。可另用无视频的内建夹具确认可见底色切换。

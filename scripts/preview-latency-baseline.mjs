@@ -9,7 +9,7 @@ import { createServer } from 'node:net';
 import { connectPage, createProject } from './gpu-preview-p3.mjs';
 import { stopLauncherGracefully } from './process-identity.mjs';
 import { verifyDesktopDeployment } from './desktop-build.mjs';
-import { isSingleWorkerReplacement, matchesPreviewStage, readPreviewStages } from './preview-stage-timings.mjs';
+import { editRequestTimings, isSingleWorkerReplacement, matchesPausedSeek, matchesPreviewStage, readPreviewStages } from './preview-stage-timings.mjs';
 import { shell, ui } from '../frontend/scripts/ui-query.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -145,6 +145,7 @@ try {
         const timeline = document.querySelector('canvas[aria-label="时间轴"]');
         const bounds = timeline.getBoundingClientRect();
         const label = document.querySelector('.transport-time-cur');
+        window.__latencyPriorFrame = window.__latencyEvents.at(-1)?.event;
         window.__latencyEvents = [];
         window.__latencyPrevious = label.textContent;
         window.__latencyStart = undefined;
@@ -160,8 +161,7 @@ try {
         if (!stream || !text || text === window.__latencyPrevious) return false;
         const targetMs = Math.round(text.split(':').reduce((a, n) => a * 60 + Number(n), 0) * 1000);
         const match = window.__latencyEvents.find(({event:e,time}) => time >= window.__latencyStart &&
-          e.streamId === stream.streamId && e.producerEpoch === stream.producerEpoch &&
-          e.inputGeneration === stream.inputGeneration && Math.round(e.timeUs / 1000) === targetMs);
+          (${matchesPausedSeek})(e, stream, window.__latencyPriorFrame, targetMs));
         if (!match) return false;
         window.__latencyMatch = { targetMs, frame: match.event, latencyMs: match.time - window.__latencyStart };
         return true;
@@ -178,6 +178,7 @@ try {
       await page.eval(`window.__latencyEvents = []; window.__latencyStart = undefined;`);
       let revision;
       if (target === 'edit') {
+        if (values.stages) await page.eval('performance.clearResourceTimings()');
         revision = await page.eval(`(async () => { window.__latencyStart = performance.now(); return (await window.makoGpuPreviewAcceptance.setBackground(${i % 2 ? 48 : 24},16,32,255)).sourceRevision; })()`);
       } else {
         if (values['verify-canvas']) await page.eval(`window.__latencyPixels = document.querySelector('#mako-gpu-preview').toDataURL()`);
@@ -218,9 +219,8 @@ try {
       if (values.stages) {
         sample.pageState = await page.eval(`({visibility:document.visibilityState, focused:document.hasFocus()})`);
         if (target === 'edit') {
-          const request = await page.eval(`performance.getEntriesByType('resource').findLast(e =>
-            e.startTime >= window.__latencyStart && e.name.endsWith('/gpu-preview-streams/${sample.current.streamId}/source'))?.startTime ?? null`);
-          if (request !== null) sample.beforeRequestMs = request - sample.start;
+          Object.assign(sample, await page.eval(`(${editRequestTimings})(performance.getEntriesByType('resource'),
+            window.__latencyStart, ${JSON.stringify(sample.current.streamId)})`));
         }
       }
       if (values.stress && platform() === 'linux') {
@@ -267,7 +267,7 @@ try {
     result.stages = readPreviewStages(log);
     for (const sample of result.samples.filter(s => !s.reused)) {
       sample.stageIndex = result.stages.findIndex(s => matchesPreviewStage(s, sample.current));
-      sample.afterResponseMs = sample.latencyMs - sample.responseMs;
+      sample.afterResponseMs = sample.responseMs === null ? null : sample.latencyMs - sample.responseMs;
       if (values['verify-single-worker'] && sample.target === 'edit') {
         const prior = result.stages.find(s => matchesPreviewStage(s, sample.previous));
         const next = result.stages[sample.stageIndex];

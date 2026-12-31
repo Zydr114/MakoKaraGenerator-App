@@ -28,6 +28,29 @@ export function matchesPreviewStage(stage, state) {
     stage.generation === state.inputGeneration;
 }
 
+// This predicate is also evaluated in the observed page. No closure dependencies.
+export function matchesPausedSeek(frame, stream, previous, targetMs) {
+  const belongs = value => value?.streamId === stream.streamId && value.producerEpoch === stream.producerEpoch
+    && value.inputGeneration === stream.inputGeneration;
+  if (!belongs(frame) || Math.round(frame.timeUs / 1000) !== targetMs) return false;
+  if (!belongs(previous)) return true;
+  // A paused seek both resets the timeline and submits a fresh control. Ignore delayed copies.
+  return !!frame.timelineResetId && frame.timelineResetId !== previous.timelineResetId &&
+    Number.isSafeInteger(frame.controlSeq) && frame.controlSeq > previous.controlSeq;
+}
+
+export function editRequestTimings(entries, start, streamId) {
+  const matching = entries.filter(e => e.startTime >= start);
+  const command = matching.find(e => new URL(e.name).pathname.endsWith('/commands'));
+  const source = matching.findLast(e => new URL(e.name).pathname.endsWith(`/gpu-preview-streams/${streamId}/source`));
+  return {
+    beforeCommandMs: command ? command.startTime - start : null,
+    commandMs: command ? command.responseEnd - command.startTime : null,
+    beforeRequestMs: source ? source.startTime - start : null,
+    sourceRequestMs: source ? source.responseEnd - source.startTime : null,
+  };
+}
+
 export function isSingleWorkerReplacement(prior, next) {
   return !!prior && !!next && next.pid === prior.pid && next.streamId === prior.streamId &&
     BigInt(next.generation) === BigInt(prior.generation) + 1n &&

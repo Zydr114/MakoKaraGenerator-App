@@ -164,6 +164,27 @@ try {
   await chooseFont(page, font);
   await page.waitFor(hasFont, '本机字体应用到歌词编辑器', 5000);
   check((await rev()) === 0, '编辑器字体设置独立于工程修订');
+
+  // 使用 Chromium 的组合输入协议模拟候选确认。每次提交后单独撤销，避免两次快速输入被历史栈合并。
+  const initialText = await page.eval(singleText);
+  for (const [candidate, text] of [['hesheng', '和声'], ['かな', '仮名']]) {
+    await lastLine(page);
+    await page.send('Input.imeSetComposition', { text: candidate, selectionStart: candidate.length, selectionEnd: candidate.length });
+    await page.waitFor(`!!document.querySelector('.qe-composing') && ${singleText}.endsWith('${candidate}')`, '组合输入候选中', 5000);
+    await dispatchKey(page, 'Enter', { ctrl: true, keyCode: 229 });
+    await page.send('Input.insertText', { text });
+    await page.waitFor(`!document.querySelector('.qe-composing') && ${singleText} === ${JSON.stringify(initialText + text)}`, '确认候选未误换行', 5000);
+    await dispatchKey(page, 'z', { ctrl: true, keyCode: 90 });
+    await page.waitFor(`${singleText} === ${JSON.stringify(initialText)} && ${draftCount} === 0`, '本地撤销输入', 5000);
+  }
+  check((await rev()) === 0, '中日文组合输入的确认与撤销没有触发工程保存');
+  await ui.setChecked(page, 'switch', '分屏', true);
+  await shell.goto(page, 'library');
+  await page.waitFor(`!document.querySelector('.quick-edit')`, '切到样式库');
+  await shell.goto(page, 'lyrics');
+  await page.waitFor(`${leftText} === ${JSON.stringify(initialText)} && ${rightText} === 'Morning\\nWind'`, '同一会话恢复分屏');
+  await ui.setChecked(page, 'switch', '分屏', false);
+  check(await page.eval(`${singleText} === ${JSON.stringify(initialText)}`), '从样式库返回时保留快编分屏与活动分支');
   await shell.enterTiming(page);
   await page.waitFor(`${lineTexts}.length === 3`, '新工程有三行主歌词', 30_000);
 

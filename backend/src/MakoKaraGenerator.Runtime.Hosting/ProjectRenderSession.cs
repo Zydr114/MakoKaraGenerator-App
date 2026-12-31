@@ -725,6 +725,10 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         if (!canDeduplicate)
             return null;
 
+        // 与 Skia 测量使用相同的装载样式。进度已经夹到 0 或 1 时，容器、片段或词元模板的羽化仍可能移动。
+        if (!sampled.Lines.IsEmpty)
+            sampled = PresetSceneStyleProjection.ApplyLines(snapshot, sampled);
+
         var sb = new StringBuilder(256);
         sb.Append(request.TransparentBackground ? 'T' : 'O')
             .Append('|').Append((int)request.OutputFormat)

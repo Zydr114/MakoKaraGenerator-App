@@ -72,6 +72,8 @@ describe('全文快编草稿自动注音', () => {
     const service = analyzer();
     await expect(planDraftRuby(target('我的心\nhello world\n世界', { language: 'zh' }), 'branch', [], true, service))
       .resolves.toMatchObject({ count: 0, needsDictionary: false });
+    await expect(planDraftRuby(target('{世界|せかい}', { language: null }), 'branch', [], true, service))
+      .resolves.toMatchObject({ count: 0, protectedCount: 1, ambiguousLines: 0, needsDictionary: false });
     await expect(planDraftRuby(target('世界', { language: null }), 'branch', [], true, service))
       .resolves.toMatchObject({ count: 0, ambiguousLines: 1, needsDictionary: false });
     expect(service.analyzeLinesDetailed).not.toHaveBeenCalled();

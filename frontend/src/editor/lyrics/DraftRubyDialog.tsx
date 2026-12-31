@@ -113,6 +113,9 @@ export function DraftRubyDialog(props: DraftRubyProps) {
           {!!plan.protectedCount && <Tag>保留 {plan.protectedCount} 处</Tag>}
           {!!plan.ambiguousLines && <Tag tone="warn">{plan.ambiguousLines} 行含语言待确认的汉字</Tag>}
         </div>
+        {!!plan.ambiguousLines && <span className="small faint">
+          中日共用汉字缺少上下文时会跳过。如果本分支是日语，可在「管理分支」中将语言设为 ja 后重试。
+        </span>}
         {plan.needsDictionary && <div className="draft-ruby-warning small" role="alert">
           尚未安装日语词典，目前只能应用用户词典中的读音。可打开「管理词典」安装，也可在编辑器里按 F2 手工注音。
         </div>}

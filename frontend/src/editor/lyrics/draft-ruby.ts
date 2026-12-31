@@ -106,13 +106,13 @@ export async function planDraftRuby(
       overrides: overridesForLineFromMap(languages, branchId, aligned?.[index]?.sourceLineId ?? ''),
       branchLanguage: language ?? '', neighborTexts: neighborTextsForLine(branch, index), userDictionary, protectedRanges,
     });
-    if (analysis.hasAmbiguousHan) ambiguousLines++;
     // 保留完整上下文交给分词器，但已有读音的汉字不触发词典需求。
     const chars = line.plainText.split('');
     for (const range of protectedRanges) chars.fill(' ', range.start, range.end);
     const uncovered = chars.join('');
-    const needsJapanese = analysis.segments.some(s => s.allowJapaneseRuby && !s.isUserDictionary &&
-      /[\p{Script=Han}々〆]/u.test(uncovered.slice(s.start, s.end)));
+    const uncoveredHan = analysis.segments.filter(s => /[\p{Script=Han}々〆]/u.test(uncovered.slice(s.start, s.end)));
+    if (uncoveredHan.some(s => s.language === 'ambiguous')) ambiguousLines++;
+    const needsJapanese = uncoveredHan.some(s => s.allowJapaneseRuby && !s.isUserDictionary);
     if (!needsJapanese && !analysis.segments.some(s => s.isUserDictionary)) return [];
     let next = index + 1;
     while (next < branch.length && !branch[next]!.text.trim()) next++;

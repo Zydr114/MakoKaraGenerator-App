@@ -164,7 +164,8 @@ function TransformSection(props: { embedded: boolean; branchId: string; lineId: 
   const { branchId, lineId, transform, actions } = props;
   const t = transform ?? NO_TRANSFORM;
   const disabled = !!actions.block || actions.busy;
-  const set = (patch: Partial<LineLocalTransform>) => void actions.run(lineTransformCommand(branchId, lineId, transform, patch), '已调整本句微调');
+  const set = (patch: Partial<LineLocalTransform>) => void actions.run(lineTransformCommand(branchId, lineId, transform, patch),
+    props.embedded ? '已更新本句位置与变换' : '已调整本句微调');
   const reset = () => void actions.run({ type: 'orchestration.setLineLocalTransform', branchId, lineId, transform: null }, '已清除本句微调');
   const offsets = (
     <>

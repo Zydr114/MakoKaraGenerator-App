@@ -282,6 +282,26 @@ main:has(.timeline-canvas) ~ .toast-region {
     top: 72px;
   }
 }
+/* 画面页的底边常有第二行歌词。将成功提示放在状态栏中心，避免遮住字幕或时间轴操作。 */
+main:has(.work-layout.picture) ~ .toast-region {
+  bottom: 0;
+  top: auto;
+  width: max-content;
+  max-width: min(60vw, 560px);
+}
+main:has(.work-layout.picture) ~ .toast-region .toast {
+  gap: 4px;
+  padding: 0 3px 0 10px;
+  min-height: 24px;
+  font-size: var(--fs-sm);
+}
+main:has(.work-layout.picture) ~ .toast-region .toast .btn {
+  height: 24px;
+  min-height: 24px;
+}
+main:has(~ .toast-region .toast) .picture .status-preview {
+  visibility: hidden;
+}
 .toast {
   box-sizing: border-box;
   min-height: 44px;

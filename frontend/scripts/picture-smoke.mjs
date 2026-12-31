@@ -116,6 +116,8 @@ try {
   assert(await ui.exists(page, 'button', '应用到 1 行'));
   await ui.fill(page, 'Y 偏移', '-4', { enter: true, scope: '.picture-layout' });
   await changed(initial + 1, '候选中的位置修改');
+  await wait('微调反馈避开预览', `document.querySelector('.toast-region .toast')?.getBoundingClientRect().top >
+    document.querySelector('.preview-frame').getBoundingClientRect().bottom`);
   assert.equal(await y(), '-4');
   await wait('位置修改后重新生成候选帧', "!!document.querySelector('.picture .preview-panel img')");
   assert.equal(await page.eval(selected), '把晚风装进口袋');

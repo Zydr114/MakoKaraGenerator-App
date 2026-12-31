@@ -4,10 +4,10 @@
 // 2. 动态滚动画布结构：左栏 LinePane + 全宽 LyricsStageCanvas（无旧 WordPreview 栏）、Ghost 伴随层
 // 3. F2 原地注音浮窗：罗马音实时预览（hikari -> ひ・か・り）、Enter 非破坏提交、Shift+Enter 保留拉丁/拼音、撤销
 // 4. 按需词典管理弹窗：点击日语自动注音弹出 NAIST-jdic 0.6.3b / BSD-3-Clause / ~14~16 MB 确认提示并支持取消
-// 5. 全文快编：跨来源移动整行、切换标签、保存全部并留在原处，保留同分支时间戳与注音，一次撤销还原
+// 5. 全文快编：定位播放行、展开时间戳、分屏编辑、切换标签、保存全部并留在原处，保留同分支时间戳与注音，一次撤销还原
 // 6. 模式 M1 连打闭环：在未打轴新行上按 J / K / L 直接打轴不报 422、BackSpace 回退撤销
 // 7. 底部时间轴：Q/W 保调变速与双击翻译行轨切换来源
-// 8. 和声创建、跨栏复制与移动、注音错误拦截、保存并开始打轴
+// 8. 和声创建、分栏编辑、注音错误拦截、保存并开始打轴
 //
 // 前提：启动独立 Electron 测试实例，启用本机 CDP，使用隔离的工程目录并停在首页。
 // 用法：node scripts/lyrics-smoke.mjs --desktop-port 9385 [--screenshot out.png]
@@ -83,6 +83,34 @@ const switchTab = (page, name, side) => ui.click(page, 'tab', name, {
 });
 const resize = (page, width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
 
+// 选择「全曲」后，8 秒夹具的时间与主波形画布的横坐标线性对应。
+async function seek(page, us) {
+  const rect = await page.eval(`document.querySelector('.timeline-stage-base').getBoundingClientRect().toJSON()`);
+  const x = rect.left + us * rect.width / 8_000_000;
+  const y = rect.top + 11;
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  const tolerance = Math.ceil(8_000_000 / rect.width) + 1000;
+  await page.waitFor(
+    `Math.abs(Number(document.querySelector('.transport-time-cur').textContent.split(':').at(-1)) * 1000000 - ${us}) <= ${tolerance}`,
+    `时间轴定位到 ${us / 1_000_000} 秒`, 5_000,
+  );
+}
+
+// 读取真实的浏览器选区，在隐藏时间戳时用光标前缀区分行首、标记、基字和读音。
+const cursorAt = (lineIndex, prefix) => `(() => {
+  const pane = ${editor()};
+  const line = pane?.querySelectorAll('.cm-line')[${lineIndex}];
+  const selection = window.getSelection();
+  if (!line || document.activeElement !== pane || !selection?.isCollapsed || !line.contains(selection.anchorNode)) return false;
+  const range = document.createRange();
+  range.selectNodeContents(line);
+  range.setEnd(selection.anchorNode, selection.anchorOffset);
+  return range.toString() === ${JSON.stringify(prefix)};
+})()`;
+const playing = `${editor()}?.querySelector('.qe-playing-line')?.textContent`;
+
 async function focusEditor(page, side) {
   await page.waitFor(`!!${editor(side)}`, `${side ?? '全文'}编辑器挂载`);
   await page.eval(`${editor(side)}.focus()`);
@@ -157,6 +185,11 @@ try {
     return !document.querySelector('.lyrics-stage-shell') &&
       color('.qe-ruby-base') !== color('.qe-ruby-reading') && !!pane.querySelector('.qe-ruby-delimiter');
   })()`), '全文快编按春日向语法区分基字、读音与分隔符');
+  check(await page.eval(`[...document.querySelectorAll('.lyrics-toolbar .seg-btn')].map(b => b.textContent.trim()).join('|') === '全文快编|编辑|打轴'`),
+    '模式按全文快编、编辑、打轴的工作顺序排列');
+  check(await page.eval(`${lineTexts}.length === 3 && ['.line-list', '.timeline-stage-base', '.timeline-minimap-canvas']
+    .every(selector => document.querySelector(selector)?.getBoundingClientRect().height > 0)`),
+    '初次进入快编时歌词行、波形编辑器和全曲概览均已展开');
   await snapshot(page, 'default');
   const initialFont = await page.eval(`document.querySelector('.qe-font .select-value').textContent`);
   const font = initialFont === 'LXGW WenKai' ? 'Noto Sans CJK SC' : 'LXGW WenKai';
@@ -201,8 +234,7 @@ try {
   await snapshot(page, 'stage');
 
   await page.eval(`document.querySelector('.lyrics-toolbar .seg-btn[aria-checked="true"]').focus()`);
-  const editOnRight = await page.eval(`document.querySelector('.lyrics-toolbar .seg-btn[aria-checked="true"]').nextElementSibling?.textContent === '编辑'`);
-  for (const [direction, label] of [[editOnRight ? 'ArrowRight' : 'ArrowLeft', '编辑'], [editOnRight ? 'ArrowLeft' : 'ArrowRight', '打轴']]) {
+  for (const [direction, label] of [['ArrowLeft', '编辑'], ['ArrowRight', '打轴']]) {
     await dispatchKey(page, direction);
     await page.waitFor(`document.activeElement?.textContent === '${label}'`, `方向键移到「${label}」`, 5000);
     await dispatchKey(page, 'Enter', { code: 'Enter', keyCode: 13 });
@@ -284,8 +316,21 @@ try {
   await ui.waitDialogClosed(page, '发音词典管理');
   check((await rev()) === before, '暂不下载词典时歌词与修订保持不变');
 
-  // 5. 修改第二行并把第三行移到英文分支，确认快编只挂载可见编辑器。
+  // 5. 切回快编时定位到正在唱的基字，随后拖动播放头只更新高亮。
+  await ui.click(page, 'button', '全曲');
+  await seek(page, 1_200_000);
   await quickMode(page);
+  const atRubyBase = cursorAt(0, '{朝|あさ}の{');
+  await page.waitFor(`${playing} === '{朝|あさ}の{光|ひかり}' && ${atRubyBase}`, '光标落在「光」的基字前');
+  check((await rev()) === before, '从打轴切入快编时，高亮播放行且光标定位到注音基字，不改动工程');
+  await snapshot(page, 'playing');
+  await seek(page, 2_400_000);
+  await page.waitFor(`${playing} === '風声' && ${editor()}.querySelectorAll('.qe-playing-line').length === 1`, '播放头移动到第二行');
+  await focusEditor(page);
+  check(await page.eval(atRubyBase), '播放行随播放头变化，保留原有编辑光标');
+  await seek(page, 4_000_000);
+  await page.waitFor(`!${editor()}.querySelector('.qe-playing-line')`, '播放头超出已打轴区间时清除高亮');
+  await seek(page, 1_200_000);
   await page.waitFor(`${singleText}.includes('{光|ひかり}')`, '快编读回舞台上修改的读音');
   check(await page.eval(hasFont), '打轴后返回快编仍记得编辑器字体');
   await chooseFont(page, initialFont === '默认字体' ? '' : initialFont);
@@ -293,14 +338,29 @@ try {
   const draft = original.replace('風声', '風声と空');
   const remaining = draft.split('\n').slice(0, 2).join('\n');
   before = await rev();
+  check(await page.eval(`!${editor()}.querySelector('.qe-timestamp') && ${draftCount} === 0`), '默认隐藏时间戳，主歌词没有草稿');
+  await ui.setChecked(page, 'switch', '展开时间戳', true);
+  const times = `[...${editor()}.querySelectorAll('.qe-timestamp')].map(tag => tag.textContent).join('')`;
+  await page.waitFor(`${times} === '[00:00:20][00:00:60][00:01:00][00:01:60][00:01:60][00:02:20][00:03:20]'`, '按百分秒显示逐字起点及行尾');
+  check(await page.eval(`${playing} === '{朝|[00:00:20]あさ}[00:00:60]の{光|[00:01:00]ひかり}[00:01:60]'
+    && ${singleText}.endsWith('\\n未打轴行') && ${draftCount} === 0`), '时间戳显示在读音和逐字位置，未计时的行不添加标记');
+  await snapshot(page, 'timestamps');
+  await ui.setChecked(page, 'switch', '展开时间戳', false);
+  check(await page.eval(`${singleText} === ${JSON.stringify(original)} && ${draftCount} === 0 && ${atRevision(before)}`),
+    '展开再关闭时间戳不产生草稿或工程修订');
   await fillEditor(page, draft);
+  await ui.setChecked(page, 'switch', '展开时间戳', true);
+  await page.waitFor(`${times}.includes('[00:01:00]')`, '编辑后未改动的首行仍有时间戳');
+  await ui.setChecked(page, 'switch', '展开时间戳', false);
+  check(await page.eval(`${singleText} === ${JSON.stringify(draft)} && ${draftCount} === 1 && ${atRevision(before)}`),
+    '切换时间戳保留尚未保存的歌词和注音');
   await ui.setChecked(page, 'switch', '分屏', true);
   await page.waitFor(`${leftText} === ${JSON.stringify(draft)} && ${rightText} === 'Morning\\nWind'`, '分屏优先显示另一独立计时分支');
   check(await page.eval(`${editor('左栏')}.getBoundingClientRect().right <= ${editor('右栏')}.getBoundingClientRect().left
     && document.querySelectorAll('.quick-edit .cm-content').length === 2`), '分屏左右并排，仅挂载两个可见编辑器');
-  await lastLine(page, '左栏');
-  await ui.click(page, 'button', '移至右栏');
-  await page.waitFor(`${leftText} === ${JSON.stringify(remaining)} && ${rightText}.endsWith('Wind\\n未打轴行')`, '选中整行从左移到右');
+  check(await page.eval(`![...document.querySelectorAll('.quick-edit button')].some(button =>
+    /(?:复制|移)至[左右]栏|撤销跨栏操作/.test(button.textContent + button.getAttribute('aria-label')))`), '分屏不提供跨栏复制、移动或撤销按钮');
+  await fillEditor(page, remaining, '左栏');
   const english = 'Morning\nWind\nHarmony';
   await fillEditor(page, english + '\n{朝|あさ', '右栏');
   await page.waitFor(`!!${editor('右栏')}.querySelector('.qe-ruby-error')`, '右栏未闭合标记有错误提示');
@@ -313,7 +373,7 @@ try {
   await page.waitFor(`${rightText} === '晨光\\n风声' && ${leftText} === ${JSON.stringify(remaining)}`, '只替换右栏的分支');
   await switchTab(page, '英文', 'right');
   await page.waitFor(`${rightText} === ${JSON.stringify(english)} && ${draftCount} === 2`, '换回后显示两个草稿');
-  check((await rev()) === before, '跨栏操作与标签切换只更新本地草稿');
+  check((await rev()) === before, '分栏编辑与标签切换只更新本地草稿');
   await snapshot(page, 'split');
   await focusEditor(page, '左栏');
   await ui.setChecked(page, 'switch', '分屏', false);
@@ -322,9 +382,13 @@ try {
   await ui.clickInDialog(page, '继续编辑');
   await ui.waitDialogClosed(page, '离开全文快编？');
   await snapshot(page, 'quick-edit');
+  await ui.setChecked(page, 'switch', '展开时间戳', true);
+  await page.waitFor(`${times}.includes('[00:01:00]')`, '在展开时间戳的状态下保存');
   await focusEditor(page);
   await dispatchKey(page, 'Enter', { ctrl: true, keyCode: 13 });
-  await page.waitFor(`${atRevision(before + 1)} && ${singleText} === ${JSON.stringify(remaining)} && ${draftCount} === 0`, 'Ctrl+Enter 一次保存全部并留在原标签', 10_000);
+  await page.waitFor(`${atRevision(before + 1)} && ${draftCount} === 0`, 'Ctrl+Enter 一次保存全部', 10_000);
+  await ui.setChecked(page, 'switch', '展开时间戳', false);
+  check(await page.eval(`${singleText} === ${JSON.stringify(remaining)} && ${draftCount} === 0`), '展开时保存全部仍仅写入歌词和注音');
   await switchTab(page, '英文');
   await page.waitFor(`${singleText} === ${JSON.stringify(english)}`, '保存后英文分支也已更新');
   await switchTab(page, '主歌词');
@@ -347,32 +411,16 @@ try {
   await page.waitFor(`document.querySelector('.stage-line.is-selected .slg-num')?.textContent === '03'`, '选中第 3 行（未打轴）');
   // 点时间轴标尺将播放头移至 4.0s
   await ui.click(page, 'button', '全曲');
-  // 时间轴第一块画布是概览图。点击主画布的标尺，并核对播放头确实到了目标时间。
-  const geometry = await page.eval(`document.querySelector('.timeline-stage-base').getBoundingClientRect().toJSON()`);
-  const xAt = (us) => geometry.left + (us * geometry.width) / 8_000_000;
-  const clickAt = async (x, y) => {
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
-  };
-  const seek = async (us) => {
-    await clickAt(xAt(us), geometry.top + 11);
-    const tolerance = Math.ceil(8_000_000 / geometry.width) + 1000;
-    await page.waitFor(
-      `Math.abs(Number(document.querySelector('.transport-time-cur').textContent.split(':').at(-1)) * 1000000 - ${us}) <= ${tolerance}`,
-      `时间轴定位到 ${us / 1_000_000} 秒`, 5_000,
-    );
-  };
   await ui.click(page, '.stage-tok.kind-content .st-base', '未');
-  await seek(4_000_000);
+  await seek(page, 4_000_000);
 
   before = await rev();
   await dispatchKey(page, 'j', { code: 'KeyJ' });
   await page.waitFor(atRevision(before + 1), 'J 连打第 1 拍（自动初始化行时间不报 422）', 10_000);
-  await seek(4_400_000);
+  await seek(page, 4_400_000);
   await dispatchKey(page, 'k', { code: 'KeyK' });
   await page.waitFor(atRevision(before + 2), 'K 交替连打第 2 拍', 10_000);
-  await seek(4_800_000);
+  await seek(page, 4_800_000);
   await dispatchKey(page, 'l', { code: 'KeyL' });
   await page.waitFor(atRevision(before + 3), 'L 显式收尾第 2 拍', 10_000);
   check(
@@ -393,10 +441,10 @@ try {
     && document.body.innerText.includes('回听后补打「打」')
     && Number(document.querySelector('.transport-time-cur').textContent.split(':').at(-1)) < 4`, '撤回整拍并回到回听点', 5_000);
   await snapshot(page, 'undo-beat');
-  await seek(4_400_000);
+  await seek(page, 4_400_000);
   await dispatchKey(page, 'k', { code: 'KeyK' });
   await page.waitFor(atRevision(before + 6), '重新录入第二拍', 5_000);
-  await seek(4_800_000);
+  await seek(page, 4_800_000);
   await dispatchKey(page, 'l', { code: 'KeyL' });
   await page.waitFor(`${atRevision(before + 7)}
     && document.querySelectorAll('.stage-line')[2].querySelectorAll('.stage-tok.kind-content:not(.is-untimed)').length === 2`,
@@ -435,7 +483,10 @@ try {
     console.log(`  截图已保存：${values.screenshot}`);
   }
   // 8. 新建和声时保留主唱草稿，只分配一条工程历史。
+  await seek(page, 2_400_000);
   await quickMode(page);
+  await page.waitFor(`${playing} === '风声' && ${cursorAt(1, '')}`, '中文跟随翻译定位到第二行行首');
+  check(await page.eval(`${draftCount} === 0`), '跟随分支按主歌词时间高亮，缺少逐字时间时光标定位到行首');
   await ui.click(page, 'button', '开始打轴');
   await ui.waitDialog(page, '选择要打轴的分支');
   check(await page.eval(`document.querySelector('[role=dialog]')?.textContent.includes('当前分支跟随主歌词')`), '跟随分支提示选择独立计时的分支');
@@ -471,23 +522,13 @@ try {
   await page.waitFor(`${atRevision(before + 1)} && ${editor('右栏')} === document.activeElement
     && ${leftText} === ${JSON.stringify(unsaved)} && ${rightText} === ''`, '原稿在左，新建分支获焦', 10_000);
   check(true, '创建和声只增加一次修订，原主歌词草稿仍在');
-  await focusEditor(page, '左栏');
-  await dispatchKey(page, 'Home', { ctrl: true, keyCode: 36 });
-  await dispatchKey(page, 'ArrowDown', { shift: true, keyCode: 40 });
-  await dispatchKey(page, 'ArrowDown', { shift: true, keyCode: 40 });
-  await ui.click(page, 'button', '复制至右栏');
-  await page.waitFor(`${leftText} === ${JSON.stringify(unsaved)} && ${rightText} === ${JSON.stringify(chorus)}`, '复制前两行，正文和注音一起进入和声');
-  await lastLine(page, '左栏');
-  await ui.click(page, 'button', '移至右栏');
   const harmony = chorus + '\n' + extra;
-  await page.waitFor(`${leftText} === ${JSON.stringify(originalText)} && ${rightText} === ${JSON.stringify(harmony)}
-    && ${draftCount} === 1`, '仅和声有修改');
-  await ui.click(page, 'button', '撤销跨栏操作');
-  await page.waitFor(`${leftText} === ${JSON.stringify(unsaved)} && ${rightText} === ${JSON.stringify(chorus)}`, '成对还原移动前的两个草稿');
-  check((await rev()) === before + 1, '跨栏移动可同时撤销两边内容，不增加工程修订');
-  await lastLine(page, '左栏');
-  await ui.click(page, 'button', '移至右栏');
-  await page.waitFor(`${rightText} === ${JSON.stringify(harmony)}`, '重新分配和声');
+  await fillEditor(page, harmony, '右栏');
+  check(await page.eval(`${leftText} === ${JSON.stringify(unsaved)} && ${draftCount} === 2`), '填写和声时左栏草稿不变');
+  await fillEditor(page, originalText, '左栏');
+  check(await page.eval(`${rightText} === ${JSON.stringify(harmony)} && ${draftCount} === 1 && ${atRevision(before + 1)}`),
+    '左栏恢复原文后仅保留和声草稿，未增加工程修订');
+  await focusEditor(page, '右栏');
   await ui.setChecked(page, 'switch', '只看正文', true);
   await page.waitFor(`${rightText}.endsWith('空へ') && ${editor('右栏')}.getAttribute('aria-readonly') === 'true'`, '只读视图显示无注音正文');
   await ui.setChecked(page, 'switch', '只看正文', false);
@@ -498,12 +539,12 @@ try {
   await page.waitFor(`document.documentElement.dataset.mode !== ${JSON.stringify(currentMode)}`, '改变明暗配色');
   for (const [width, height] of [[1280, 720], [840, 720]]) {
     await resize(page, width, height);
+    await snapshot(page, `harmony-${width}`);
     await page.waitFor(`(() => {
       const panels = [...document.querySelectorAll('.quick-edit .cm-editor')].map(el => el.getBoundingClientRect());
       return panels.length === 2 && panels.every(r => r.width > 200 && r.height > 60 && r.left >= 0 && r.right <= innerWidth + 1
         && r.top > 0 && r.bottom <= innerHeight + 1) && (panels[0].right <= panels[1].left || panels[0].bottom <= panels[1].top);
     })()`, `${width}×${height} 两个编辑器完整可见且不相互覆盖`, 5000);
-    await snapshot(page, `harmony-${width}`);
   }
   await resize(page, 1440, 900);
   await page.waitFor(`!!${editor('右栏')}`, '恢复左右分栏');

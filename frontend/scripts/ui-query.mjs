@@ -238,7 +238,7 @@ export const shell = {
     await page.eval(`document.activeElement?.blur()`);
   },
 
-  /** 首次进入歌词页默认全文快编，明确切到需要行列表、画布或完整时间轴的模式。 */
+  /** 首次进入歌词页默认全文快编，切到打轴后再操作逐字画布。 */
   async enterTiming(page) {
     await ui.click(page, '[role=radio]', '打轴', { scope: '.lyrics-toolbar', timeout: 120_000 });
     await page.waitFor(`!!document.querySelector('.lyrics-stage-shell.mode-timing')`, '显示打轴画布');

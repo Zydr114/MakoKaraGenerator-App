@@ -51,7 +51,7 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
     try {
       const summary = await recoverProject(client, recoveryId, setBusy);
       setBusy('正在读取工程');
-      props.onRecovered(await EditorSession.attach(client, summary.projectSessionId));
+      props.onRecovered(await EditorSession.attach(client, summary.projectSessionId, { summary }));
     } catch (e) {
       setError(`恢复失败：${errorText(e)}`);
     } finally {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MakoClient, MemoryIdentityStore, staticBootstrapProvider } from '../../src/client';
 import { undoAfter } from '../../src/editor/session/undo-action';
 import { EditorSession, selectionHint } from '../../src/editor/session/editor-session';
@@ -277,11 +277,67 @@ describe('EditorSession', () => {
     const session = await EditorSession.attach(await connect(fake), 'p1');
     disposables.push(session);
     expect(session.state.readModel).toBe('editable');
+    expect(fake.calls.filter(c => c.path === '/api/v1/project-sessions/p1')).toHaveLength(1);
     expect(session.state.branches?.map((b) => b.id)).toEqual(['primary']);
     expect(session.state.lines[0]!.tokens[0]!.status).toBe('missing');
     expect(session.frameRate).toEqual({ numerator: 24, denominator: 1 });
     const reads = fake.calls.filter((c) => c.url.searchParams.has('expectedRevision'));
     expect(new Set(reads.map((c) => c.url.searchParams.get('expectedRevision')))).toEqual(new Set(['0']));
+  });
+
+  it('打开时复用任务摘要，同修订并行读取名单、来源和设置，再并行读取两个来源', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    project.translation = true;
+    fake.route('GET', '/api/v1/capabilities', () => json(200, {
+      protocolVersion: '1', hostInstanceId: 'host-A', features: [...EDITABLE, 'project-sessions.performers.read'],
+      assetMimeTypes: [], maxAssetBytes: 1, serverTimeUtc: '2026-10-16T10:00:00Z',
+    }));
+    const client = await connect(fake);
+    const summary = await client.projects.get('p1');
+    const reads: string[][] = [];
+    const active = new Set<string>();
+    async function track<T>(label: string, read: () => Promise<T>) {
+      active.add(label);
+      reads.push([...active].sort());
+      try { return await read(); } finally { active.delete(label); }
+    }
+    const { branches, settings, allLines } = client.projects;
+    const get = vi.spyOn(client.projects, 'get');
+    vi.spyOn(client.projects, 'branches').mockImplementation((...args) => track('branches', () => branches(...args)));
+    vi.spyOn(client.projects, 'settings').mockImplementation((...args) => track('settings', () => settings(...args)));
+    vi.spyOn(client.projects, 'allLines').mockImplementation((...args) => track(args[1], () => allLines(...args)));
+    vi.spyOn(client.projects, 'performers').mockImplementation((_id, rev) =>
+      track('performers', async () => ({ revision: Number(rev), performers: [] })));
+    const session = await EditorSession.attach(client, 'p1', { summary });
+    disposables.push(session);
+    expect(get).not.toHaveBeenCalled();
+    expect(reads).toContainEqual(['branches', 'performers', 'settings']);
+    expect(reads).toContainEqual(['primary', 'trans']);
+    expect(Object.keys(session.state.linesByBranch)).toEqual(['primary', 'trans']);
+    expect(session.state.linesRevision).toBe('0');
+    expect(session.state.syncing).toBe(false);
+  });
+
+  it('挂载前任务摘要已过时，修订冲突重新获取摘要，下一次完整刷新也不复用旧摘要', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const summary = await client.projects.get('p1');
+    const from = fake.calls.length;
+    project.revision++;
+    const session = await EditorSession.attach(client, 'p1', { summary });
+    disposables.push(session);
+    const reads = () => fake.calls.slice(from).filter(c => c.path === '/api/v1/project-sessions/p1');
+    expect(reads()).toHaveLength(1);
+    expect(session.state.summary.projectRevision).toBe('1');
+    expect(session.state.linesRevision).toBe('1');
+    project.revision++;
+    await session.refresh();
+    expect(reads()).toHaveLength(2);
+    expect(session.state.linesRevision).toBe('2');
   });
 
   it('默认首拍不抢其他页面的目标，用户明确点击后才共享，换轨后立即失效', async () => {

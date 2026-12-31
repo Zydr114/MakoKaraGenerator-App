@@ -118,8 +118,17 @@ it('非连续选区不会默默补入隐藏歌词', async () => {
   const { selection } = await mount();
   await act(async () => selection.lines(['l2', 'l4']));
   await menu(get('#l2'));
-  expect(item('layout').getAttribute('aria-disabled')).toBe('true');
+  expect(item('layout').textContent).toContain('应用前需要确认连续范围');
   await click(item('new'));
   expect(get('.layout-alert').textContent).toContain('已选 2 句');
   expect([...document.querySelectorAll<HTMLInputElement>('.clip-range input')].map(input => input.value)).toEqual(['','']);
+});
+
+it('非连续歌词从菜单应用布局也要确认扩展范围，不直接提交', async () => {
+  const { selection, store, fake } = await mount();
+  await act(async () => selection.lines(['l2', 'l4']));
+  await menu(get('#l4'));
+  await click(item('layout'));
+  expect(store.state.layoutTarget?.selectedIds).toEqual(['l2', 'l4']);
+  expect(fake.commands).toEqual([]);
 });

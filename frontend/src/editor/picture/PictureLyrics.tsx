@@ -128,7 +128,7 @@ function LyricsMenu({ session, audio, selection, parts, store, menu, close }: Pr
   };
   const busy = parts.layoutBusy || view.revision !== menu.revision;
   const createBlock = mixed ? '请选择同一来源的歌词。' : controls.actions.block;
-  const layoutBlock = range && !range.contiguous ? '请选择连续的歌词。' : parts.layoutBlock;
+  const layoutBlock = parts.layoutBlock;
   const canLocate = audio && line && isTimed(line) && line.startUs < Math.min(audio.state.durationUs, line.endUs);
   const removeLabel = line && range ? `删除第 ${range.first} 句` : `删除选中的 ${ids.length} 句`;
   const span = clip && lineRange(lines, clip.lineIds);
@@ -184,7 +184,7 @@ function LyricsMenu({ session, audio, selection, parts, store, menu, close }: Pr
         {line && <MenuItem id="locate" icon="my_location" disabled={!canLocate}>定位本句</MenuItem>}
         {member ? <MenuItem id="member">选中所属片段</MenuItem> : create}
         {range && range.count > 1 && <MenuItem id="layout" icon="wand_stars" disabled={busy || !!layoutBlock}
-          description={layoutBlock}>应用布局…</MenuItem>}
+          description={layoutBlock ?? (!range.contiguous && '应用前需要确认连续范围。')}>应用布局…</MenuItem>}
         {lead && <MenuItem id="leadIn" icon="schedule" disabled={busy || !!lead.block} description={lead.block}>
           {lead.existing ? '查看前奏提示' : '添加前奏提示…'}
         </MenuItem>}

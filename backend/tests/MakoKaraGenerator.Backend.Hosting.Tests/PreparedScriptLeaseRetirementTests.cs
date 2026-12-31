@@ -189,6 +189,7 @@ public sealed class PreparedScriptLeaseRetirementTests
         Assert.Contains("prepareScripts", output.ToString());
         Assert.Contains("retainedScripts", output.ToString());
         Assert.Contains("retainedRuntime", output.ToString());
+        Assert.Contains("retained_renderer", output.ToString());
 
         using var reattached = await ConnectAndHandshakeShmConsumerAsync(worker.BrokerPath, streamId, host,
             worker.Opened.ProducerEpoch, worker.Handshake);

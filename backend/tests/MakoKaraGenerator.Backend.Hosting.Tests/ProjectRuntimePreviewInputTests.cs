@@ -61,6 +61,41 @@ public sealed class ProjectRuntimePreviewInputTests
     }
 
     [Fact]
+    public async Task PreviewPackageDirectoriesStayIsolatedAcrossSessionsEvenWithTheSameProjectObject()
+    {
+        var source = Project.Create("isolated", new(), LyricsDocument.Create([])) with { Effects = new([PreviewPackage(1)]) };
+        ProjectSession Session(string id) => new(id, "host", id, ProjectWorkspace.Adopt(source), "", 0,
+            TimeProvider.System, new(), new("host", 100));
+        var first = Session("first");
+        var second = Session("second");
+        try
+        {
+            var basis = await first.CapturePreviewInputAsync("first", "0", new NeverFactory(), null, true);
+            using var firstLease = basis.RuntimeInput!;
+            using var firstPrepared = (await firstLease.PrepareAsync()).Response!;
+            var foreign = basis.Input! with { PreparedInput = firstPrepared };
+            var rejected = await second.CapturePreviewInputAsync("first", "0", new NeverFactory(), null, true, foreign);
+            Assert.Equal(BackendErrorCode.SessionNotFound, rejected.Error!.Code);
+            Assert.Null(rejected.RuntimeInput);
+            var captured = await second.CapturePreviewInputAsync("second", "0", new NeverFactory(), null, true, foreign);
+            using var secondLease = captured.RuntimeInput!;
+            Assert.Null(secondLease.PreviewBasis);
+            using var other = (await secondLease.PrepareAsync()).Response!;
+            string root = PackagePath(other);
+            Assert.NotEqual(PackagePath(firstPrepared), root);
+            firstPrepared.Dispose();
+            Assert.True(Directory.Exists(root));
+            other.Dispose();
+            Assert.False(Directory.Exists(root));
+        }
+        finally
+        {
+            first.DisposeResources();
+            second.DisposeResources();
+        }
+    }
+
+    [Fact]
     public async Task PreviewPackageReuseRejectsModifiedFilesAndReleasesFailedBorrow()
     {
         var snapshot = ProjectSnapshot.FromProject(Project.Create("预览", new(), LyricsDocument.Create([])) with
@@ -70,6 +105,10 @@ public sealed class ProjectRuntimePreviewInputTests
         first.PreviewPackages = cache;
         using var prepared = (await first.PrepareAsync()).Response!;
         string directory = PackagePath(prepared);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            cache.TryAcquireAsync(snapshot.Effects.Packages, cancelled.Token).AsTask());
         string file = Path.Combine(directory, "preview.bin");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         await File.WriteAllBytesAsync(file, new byte[] { 2, 2, 3 });

@@ -113,9 +113,11 @@ public sealed class PreparedScriptWorkerTests(ITestOutputHelper output)
     [InlineData("preview")]
     [InlineData("validation")]
     [InlineData("export")]
+    [InlineData("exportFixed")]
     public async Task Host编译阶段deadline保预览取消与验证导出原超时编号(string operation)
     {
-        byte[] bytes = PackageProjectSnapshotCodec.Encode(Snapshot());
+        var snapshot = Snapshot();
+        byte[] bytes = PackageProjectSnapshotCodec.Encode(snapshot);
         var slow = new SlowCompiler(ScriptCompilationIdentity.ForDeployment(References));
         await using var worker = new WorkerProcessProxy(Options(slow));
         if (operation == "preview")
@@ -137,7 +139,8 @@ public sealed class PreparedScriptWorkerTests(ITestOutputHelper output)
             var input = WorkerExportContract.DecodeInput(payload, false);
             var request = new WorkerMessage(WorkerExportContract.RequestKind, Guid.NewGuid().ToString("N"), WorkerProtocol.ComputeSha256(payload), payload,
                 sourceSha256: input.SourceSha256, taskId: input.TaskId.ToString("N"), exportFormat: "opaqueMp4", exportIncludeAudio: false);
-            var failure = await Assert.ThrowsAsync<RenderSessionFailureException>(() => worker.InvokeExportTaskAsync(request, 30, TimeSpan.FromSeconds(1), null, CancellationToken.None));
+            var failure = await Assert.ThrowsAsync<RenderSessionFailureException>(() => worker.InvokeExportTaskAsync(request, 30,
+                TimeSpan.FromSeconds(1), null, CancellationToken.None, fixedSnapshot: operation == "exportFixed" ? snapshot : null));
             Assert.Equal("WorkerExportTimedOut", failure.Code);
         }
         Assert.Equal(1, slow.Calls);

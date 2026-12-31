@@ -200,6 +200,39 @@ public sealed class PureSourceIndexesTests
     }
 
     [Fact]
+    public void 同批并行导出只共享事件和授权_取消释放及几何缓存各自独立()
+    {
+        var snapshot = TimelineProjectionTests.Source();
+        var cache = new PreviewProjectionCache();
+        var leftGeometry = new Geometry();
+        var rightGeometry = new Geometry();
+        SourceIndexes left, right;
+        using (cache.Bind(snapshot, "batch"))
+        {
+            var timeline = PreviewProjectionCache.Timeline(snapshot, AudioFeatures.NotAnalyzed, default);
+            var scope = PreviewProjectionCache.Subscription(timeline, new EffectBinding.Project(), new SourceSubscription.Project());
+            left = PureSourceIndexes.FromResolved(snapshot, leftGeometry, scope, default);
+            right = PureSourceIndexes.FromResolved(snapshot, rightGeometry, scope, default);
+            Assert.Same(left.Timeline, right.Timeline);
+        }
+
+        var filter = new SourceFilter.Project();
+        Parallel.Invoke(
+            () => Assert.NotEmpty(left.Layout.GetBaseAt(1500, filter).Lines),
+            () => Assert.NotEmpty(right.Layout.GetBaseAt(1500, filter).Lines));
+        Assert.Equal([1500L], leftGeometry.Queries);
+        Assert.Equal([1500L], rightGeometry.Queries);
+        left.SetQueryCancellation(new(canceled: true));
+        Assert.ThrowsAny<OperationCanceledException>(() => left.Layout.GetBaseAt(1500, filter));
+        Assert.NotEmpty(right.Presentations.GetAt(1500, filter));
+        left.Invalidate();
+        Assert.Equal("SourceIndexExpired", Assert.Throws<EffectOutputException>(() => left.Presentations.GetAt(1500, filter)).Code);
+        Assert.NotEmpty(right.Layout.GetBaseAt(1500, filter).Lines);
+        Assert.Equal([1500L], rightGeometry.Queries);
+        right.Invalidate();
+    }
+
+    [Fact]
     public void 几何缺失和错误采样时刻具名拒绝且取消保持原异常类型()
     {
         var snapshot = TimelineProjectionTests.Source(); var timeline = TimelineProjection.Create(snapshot, ReplayReason.Initial);

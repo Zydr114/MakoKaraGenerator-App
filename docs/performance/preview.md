@@ -109,3 +109,16 @@ MAKO_PREVIEW_TRANSPORT=shm MAKO_PREVIEW_BENCH_API=vulkan \
 验证涵盖并发预热、固定源字节比对、缺失包、字段大小写变更、来源不匹配及 SHM 重连。Rendering 288 项、定向 Host 13 项、Worker 12 项及 Node 计时解析 2 项通过。
 
 为隔离预热本身，在同一版本上固定「メイド」源字节与只读包目录，各起独立 .NET 10 进程，顺序为不预热、预热、预热、不预热。子进程先获取内存中的固定源，再按组调用或省略 `ProjectRuntimeInputCodec.PreparePreviewMetadata()`，随后从 `ReadPackageGrants` 计时，完整读包至 `Decode` 返回。这段等待依次为 1067、730、757、846 ms，排除了脚本、GPU、背景文件散列与预热自身。两次预热分别用了 277、403 ms，进程累计托管分配增加 5.18、5.02 MiB，计入预热的完整读包和解码累计分配约 21.7 MiB，与不预热相近。此项收益来自预热和 Host 工作并行。若 Worker 刚启动就有轻量输入且无脚本编译，可能没有足够的空闲时间隐藏这段开销，也不能把它计作稳态吞吐提升。
+
+## 进程冷启动与即时编译
+
+新建 Worker 后，首次打开工程、校验固定来源与创建设备都会触发 .NET 即时编译。Linux x64 上用同一版桌面端做单轮发布对照，按「メイド」「無意識」「ハルハコブネ」顺序，拖入工程到首次收到正确画面的用时如下。
+
+| 发布方式 | メイド | 無意識 | ハルハコブネ |
+| --- | ---: | ---: | ---: |
+| 普通自包含发布 | 5960 ms | 7421 ms | 6723 ms |
+| 试验版 ReadyToRun | 5475 ms | 4539 ms | 5330 ms |
+
+该试验包含 Electron、脚本编译、媒体读取与首次渲染，受桌面可见性和 OS 文件缓存影响。没有把单轮差值计作即时编译的独立收益。首次打开仍需校验整个工程并准备脚本。
+
+最终设置仅在 win-x64、linux-x64 的 Release 自包含 Server 和 Worker 启用 ReadyToRun。普通构建和单元测试不变，发布时可用 `-p:PublishReadyToRun=false` 关闭。为保持脚本引用的文件身份，排除 `MakoKaraGenerator.Scripting.Abstractions.dll`。本机验证两个发布目录内该文件均与普通发布逐字节一致。未压缩的 Server 从 199.3 增至 239.0 MiB，Worker 从 115.3 增至 131.0 MiB，首次发布还需还原 Crossgen2 工具包。最终设置在隔离的 Gamescope 桌面上跑「メイド」首帧 4987 ms，4 轮编辑中位 151 ms，8 次跳转中位 465 ms。通过画布、单 Worker 和分段计时检查。Windows 仅检查了构建属性，仍需在目标机实测。

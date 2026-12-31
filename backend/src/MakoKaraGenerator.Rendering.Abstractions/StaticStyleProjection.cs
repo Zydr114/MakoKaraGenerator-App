@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Core.Projects;
 using Fx = MakoKaraGenerator.Scripting;
 
@@ -9,13 +10,17 @@ public static class StaticStyleProjection
 {
     /// <summary>固定全部源元素／行、文字标记和组的真实外观，各实例读取同一份基线。</summary>
     public static Fx.BaselineStyles CreateBaseline(ProjectSnapshot snapshot, PreparedSourceMaterials? materials = null, SceneFrame? scene = null)
+        => CreateBaselineFromSources(snapshot, materials, scene, SourceStyles(snapshot, scene), MarkStyles(snapshot, scene));
+
+    internal static Fx.BaselineStyles CreateBaselineFromSources(ProjectSnapshot snapshot, PreparedSourceMaterials? materials, SceneFrame? scene,
+        ImmutableDictionary<Fx.TokenId, LyricStyle> tokens, ImmutableDictionary<Fx.NodeId, LyricStyle> marks)
     {
-        var baseline = new Fx.BaselineStyles(SourceStyles(snapshot, scene)
-        .Select(pair => new KeyValuePair<Fx.TokenId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
-        LineStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.LineId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
-        MarkStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.NodeId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
-        SceneDefinitionBuilder.Build(snapshot).Elements.Where(static node => node.Kind == SceneElementKind.Group)
-            .Select(static node => new KeyValuePair<Fx.NodeId, Fx.GroupStyleView>(new(node.Id), new(1))));
+        var baseline = new Fx.BaselineStyles(
+            tokens.Select(pair => new KeyValuePair<Fx.TokenId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
+            LineStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.LineId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
+            marks.Select(pair => new KeyValuePair<Fx.NodeId, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
+            SceneDefinitionBuilder.Build(snapshot).Elements.Where(static node => node.Kind == SceneElementKind.Group)
+                .Select(static node => new KeyValuePair<Fx.NodeId, Fx.GroupStyleView>(new(node.Id), new(1))));
         return scene is null ? baseline : baseline.WithLoaded(LoadedSourceStyles(snapshot, scene)
             .Select(pair => new KeyValuePair<Fx.TokenFamilyTarget, Fx.StyleView>(pair.Key, View(pair.Value, materials))),
             LoadedLineStyles(snapshot, scene).Select(pair => new KeyValuePair<Fx.LineTarget, Fx.StyleView>(pair.Key, View(pair.Value, materials))));
@@ -33,15 +38,15 @@ public static class StaticStyleProjection
     {
         ArgumentNullException.ThrowIfNull(session); ArgumentNullException.ThrowIfNull(snapshot); ArgumentNullException.ThrowIfNull(scene);
         var resolver = PresetSceneStyleProjection.Resolver(snapshot);
-        var present = scene.Lines.Select(static line => line.Content.Id).ToHashSet(StringComparer.Ordinal);
+        var present = SourceLoads(scene);
         List<KeyValuePair<Fx.TokenId, Fx.StyleView>> tokens = [];
         List<KeyValuePair<Fx.LineId, Fx.StyleView>> lines = [];
-        foreach (var line in snapshot.Lyrics.AllLines)
+        foreach (var (id, sample) in present)
         {
-            if (!present.Contains(line.Id)) continue;
-            lines.Add(new(new(line.Id), View(PresetSceneStyleProjection.Lyrics(snapshot, line.Id, frame: scene, resolver: resolver).Style, materials)));
+            if (resolver.FindSourceLine(id) is not { } line) continue;
+            lines.Add(new(new(id), View(PresetSceneStyleProjection.LyricsForBinding(snapshot, sample, null, scene, resolver).Style, materials)));
             foreach (var token in line.Tokens)
-                tokens.Add(new(new(token.Id), View(PresetSceneStyleProjection.Lyrics(snapshot, line.Id, token.Id, scene, resolver).Style, materials)));
+                tokens.Add(new(new(token.Id), View(PresetSceneStyleProjection.LyricsForBinding(snapshot, sample, token.Id, scene, resolver).Style, materials)));
         }
         foreach (var pair in LeadInSourceStyles(snapshot, scene, resolver, present))
             tokens.Add(new(pair.Key, View(pair.Value, materials)));
@@ -82,37 +87,45 @@ public static class StaticStyleProjection
             .Concat(LeadInSourceStyles(snapshot, scene, resolver)).ToImmutableDictionary();
     }
 
-    private static IEnumerable<KeyValuePair<Fx.TokenId, LyricStyle>> LeadInSourceStyles(ProjectSnapshot snapshot,
-        SceneFrame? scene, PresetStyleResolver resolver, HashSet<string>? present = null)
+    // 与 PresetSceneStyleProjection.Lyrics 的源身份查询一致：首个正常装载优先，否则取首个退出副本。
+    // 字幕由目录提供固定源外观。每个装载（包括字幕）的独立外观仍由 Loaded*Styles 解析。
+    private static Dictionary<string, SceneLineSample> SourceLoads(SceneFrame scene)
     {
-        Dictionary<string, Core.Lyrics.LyricLine>? sources = null;
-        var loaded = scene?.Lines.GroupBy(sample => sample.Content.Id, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.FirstOrDefault(sample => sample.ExitReplica is null) ?? group.First(),
-                StringComparer.Ordinal);
-        foreach (var program in snapshot.LyricPresentation.Programs)
+        Dictionary<string, SceneLineSample> loads = new(StringComparer.Ordinal);
+        foreach (var sample in scene.Lines)
         {
-            if (program.LeadIns.IsEmpty) continue;
-            foreach (var cue in program.LeadIns)
-            {
-                var spec = cue.ResolveStyle(program);
-                if (!cue.Enabled || !spec.Effects.ParticipateInTextEffects || present?.Contains(cue.TargetLineId) == false) continue;
-                var sample = loaded?.GetValueOrDefault(cue.TargetLineId);
-                LyricStyle style;
-                if (sample?.LeadIn?.CueId == cue.Id)
-                    style = LeadInStyleResolver.ResolveForBinding(snapshot, sample, scene!, resolver);
-                else
-                {
-                    var line = sample?.Frame.Line;
-                    if (line is null)
-                    {
-                        sources ??= snapshot.Lyrics.AllLines.ToDictionary(source => source.Id, StringComparer.Ordinal);
-                        line = sources[cue.TargetLineId];
-                    }
-                    style = LeadInStyleResolver.ResolveForLine(snapshot, line, program, cue, sample, scene, resolver);
-                }
-                for (int i = 0; i < spec.Shape.Count; i++)
-                    yield return new(new(LeadInSyntheticTokenId.Create(cue.Id, i)), style);
-            }
+            if (sample.Content.Lyric is null) continue;
+            string id = sample.Content.Id;
+            if (!loads.TryGetValue(id, out var previous) || previous.ExitReplica is not null && sample.ExitReplica is null)
+                loads[id] = sample;
+        }
+        return loads;
+    }
+
+    // 前奏可能在起唱时已隐藏，但其源基线仍须跟随本次装载的继承路径。
+    private static readonly ConditionalWeakTable<LyricPresentationDefinition,
+        ILookup<string, (LyricDisplayProgram Program, LyricLeadIn Cue)>> LeadIns = new();
+
+    private static IEnumerable<KeyValuePair<Fx.TokenId, LyricStyle>> LeadInSourceStyles(ProjectSnapshot snapshot,
+        SceneFrame? scene, PresetStyleResolver resolver, Dictionary<string, SceneLineSample>? present = null)
+    {
+        var cues = LeadIns.GetValue(snapshot.LyricPresentation, static tree => tree.Programs
+            .SelectMany(program => program.LeadIns.Where(cue => cue.Enabled && cue.ResolveStyle(program).Effects.ParticipateInTextEffects)
+                .Select(cue => (Program: program, Cue: cue)))
+            .ToLookup(pair => pair.Cue.TargetLineId, StringComparer.Ordinal));
+        if (cues.Count == 0) yield break;
+        var loaded = present ?? (scene is null ? null : SourceLoads(scene));
+        var targets = present is null ? cues.SelectMany(group => group) : present.Keys.SelectMany(id => cues[id]);
+        foreach (var (program, cue) in targets)
+        {
+            var sample = loaded?.GetValueOrDefault(cue.TargetLineId);
+            var style = sample?.LeadIn?.CueId == cue.Id
+                ? LeadInStyleResolver.ResolveForBinding(snapshot, sample, scene!, resolver)
+                : LeadInStyleResolver.ResolveForLine(snapshot, sample?.Frame.Line ?? resolver.FindSourceLine(cue.TargetLineId)
+                    ?? throw new PreparedFrameException("MissingBaselineTarget", "前奏缺少目标歌词行。"), program, cue, sample, scene, resolver);
+            int count = cue.ResolveStyle(program).Shape.Count;
+            for (int i = 0; i < count; i++)
+                yield return new(new(LeadInSyntheticTokenId.Create(cue.Id, i)), style);
         }
     }
 
@@ -177,25 +190,36 @@ public static class StaticStyleProjection
     };
 
     /// <summary>将最终帧输出投影为现有绘制描述；无变化返回原实例并保留所有未写字段。</summary>
-    public static LyricStyle Apply(LyricStyle source, Fx.StyleUpdate update)
-    {
-        return ApplyCore(source, update, false, null);
-    }
+    public static LyricStyle Apply(LyricStyle source, Fx.StyleUpdate update) => ApplyCore(source, update, false, null).Style;
+
     /// <summary>明确生成固定字形的绘制描述；包材质的白色字段仅作几何种子，不能当最终彩色外观。</summary>
-    public static LyricStyle ApplyDrawingStyle(LyricStyle source, Fx.StyleUpdate update, PreparedSourceMaterials? materials = null) => ApplyCore(source, update, true, materials);
-    private static LyricStyle ApplyCore(LyricStyle source, Fx.StyleUpdate update, bool geometrySeed, PreparedSourceMaterials? materials)
+    public static LyricStyle ApplyDrawingStyle(LyricStyle source, Fx.StyleUpdate update, PreparedSourceMaterials? materials = null)
+        => ProjectDrawingStyle(source, update, materials).Style;
+
+    internal readonly record struct Drawing(LyricStyle Source, Fx.StyleUpdate Update, PreparedSourceMaterials? Materials,
+        LyricStyle Style, Fx.StyleView Appearance)
+    {
+        internal bool Matches(LyricStyle source, Fx.StyleUpdate update, PreparedSourceMaterials? materials) =>
+            ReferenceEquals(Source, source) && ReferenceEquals(Update, update) && ReferenceEquals(Materials, materials);
+    }
+
+    internal static Drawing ProjectDrawingStyle(LyricStyle source, Fx.StyleUpdate update, PreparedSourceMaterials? materials)
+        => ApplyCore(source, update, true, materials);
+
+    private static Drawing ApplyCore(LyricStyle source, Fx.StyleUpdate update, bool geometrySeed, PreparedSourceMaterials? materials)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(update);
         var baseline = View(source, materials); var result = update.Apply(baseline);
-        bool sourcePackage = !SourceMaterialCatalog.Collect(source).IsEmpty;
-        if (result == baseline && !(geometrySeed && sourcePackage)) return source;
-        return ProjectDrawingAppearance(source, baseline, result, geometrySeed, sourcePackage);
+        bool sourcePackage = HasPackage(source);
+        var style = result == baseline && !(geometrySeed && sourcePackage) ? source
+            : ProjectDrawingAppearance(source, baseline, result, geometrySeed, sourcePackage);
+        return new(source, update, materials, style, result);
     }
     /// <summary>从最终中立外观生成固定字形种子；不从父层白色种子重建包材质。</summary>
     public static LyricStyle DrawingAppearance(LyricStyle source, Fx.StyleView result, PreparedSourceMaterials? materials = null)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(result);
-        return ProjectDrawingAppearance(source, View(source, materials), result, true, !SourceMaterialCatalog.Collect(source).IsEmpty);
+        return ProjectDrawingAppearance(source, View(source, materials), result, true, HasPackage(source));
     }
     private static LyricStyle ProjectDrawingAppearance(LyricStyle source, Fx.StyleView baseline, Fx.StyleView result, bool geometrySeed, bool sourcePackage)
     {
@@ -263,8 +287,7 @@ public static class StaticStyleProjection
     {
         var unsung = style.Unsung;
         var sung = style.Sung;
-        if (unsung.Fill.Material is not MaterialSpec.PackageMaterial && sung.Fill.Material is not MaterialSpec.PackageMaterial
-            && !HasPackage(unsung.Strokes) && !HasPackage(sung.Strokes.Value)) return style;
+        if (!HasPackage(style)) return style;
         return style with
         {
             Unsung = unsung with { Fill = SeedFill(unsung.Fill), Strokes = SeedStrokes(unsung.Strokes) },
@@ -276,6 +299,9 @@ public static class StaticStyleProjection
         };
     }
     private static FillSpec SeedFill(FillSpec fill) => fill.Material is MaterialSpec.PackageMaterial ? new() { Color = RgbaColor.White } : fill;
+    private static bool HasPackage(LyricStyle style) =>
+        style.Unsung.Fill.Material is MaterialSpec.PackageMaterial || style.Sung.Fill.Material is MaterialSpec.PackageMaterial
+        || HasPackage(style.Unsung.Strokes) || HasPackage(style.Sung.Strokes.Value);
     private static bool HasPackage(StrokeLayers? layers)
     {
         if (layers is not null)

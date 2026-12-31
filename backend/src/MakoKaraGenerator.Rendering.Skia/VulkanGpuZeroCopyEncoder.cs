@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 
@@ -258,6 +259,16 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
     internal void EnqueueFrame(long pts, int laneIndex, uint slotIndex, bool repeatPrevious)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        // 有序入队为单写者。必须在转交槽位前做可能失败的检查，否则调用方会把消费中的槽位误当成未提交而归还。
+        int written = Volatile.Read(ref _framesWritten) + 1;
+        if (_maximumOutputBytes is { } limit && (written & 7) == 0)
+        {
+            long actual = TryReadActualFileLength(_outputPath);
+            Volatile.Write(ref _cachedOutputBytes, actual);
+            if (actual > limit)
+                throw new IOException($"零拷贝编码输出体积（{actual} 字节）超过允许上限（{limit} 字节）。");
+        }
+
         var error = GpuExportNative.Error.Create();
         var status = GpuExportNative.EnqueueFrame(
             _session,
@@ -271,14 +282,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
         if (status != GpuExportNative.Status.Ok)
             throw new IOException($"Vulkan DMA-BUF 零拷贝帧入队失败（{status}/{error.NativeCode}）：{error.Message}");
 
-        int written = Interlocked.Increment(ref _framesWritten);
-        if (_maximumOutputBytes is { } limit && (written & 7) == 0)
-        {
-            long actual = TryReadActualFileLength(_outputPath);
-            Volatile.Write(ref _cachedOutputBytes, actual);
-            if (actual > limit)
-                throw new IOException($"零拷贝编码输出体积（{actual} 字节）超过允许上限（{limit} 字节）。");
-        }
+        Volatile.Write(ref _framesWritten, written);
     }
 
     internal void ReleaseLaneSlot(int laneIndex, uint slotIndex)
@@ -329,24 +333,33 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
                     _cancelSession = IntPtr.Zero;
                 }
             }
-            // 先销毁原生会话并等待后台编码线程退出，再释放各路 Skia 包装表面。
-            if (_session != IntPtr.Zero)
-            {
-                GpuExportNative.Destroy(_session);
-                _session = IntPtr.Zero;
-            }
+            // 成功结束时编码线程已等过所有复制 fence。异常时 Skia 可能已提交绘制，
+            // 但原生复制在提交 fence 前就被取消。先排空每个绘制队列，再归还外部图像。
+            Exception? failure = null;
             for (int i = 0; i < _devices.Length; i++)
             {
-                lock (_devices[i].SynchronizationRoot)
+                var device = _devices[i];
+                lock (device.SynchronizationRoot)
                 {
-                    _packedNv12Surfaces[i]?.Dispose();
+                    var surface = _packedNv12Surfaces[i];
+                    var target = _backendTargets[i];
+                    failure = SkiaNativeResourceCleanup.Run(failure,
+                        () => { if (!_finishSucceeded && surface is not null) device.FlushAndSubmit(surface); },
+                        () => surface?.Dispose(),
+                        () => target?.Dispose());
                     _packedNv12Surfaces[i] = null;
-                    _backendTargets[i]?.Dispose();
                     _backendTargets[i] = null;
                 }
             }
+            // 原生会话拥有 staging_image，必须活到所有 Skia 包装表面释放以后。
+            if (_session != IntPtr.Zero)
+            {
+                failure = SkiaNativeResourceCleanup.Run(failure, () => GpuExportNative.Destroy(_session));
+                _session = IntPtr.Zero;
+            }
             if (!_finishSucceeded && _ownsOutputPath)
                 TryDeleteFileQuietly(_outputPath);
+            if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
         }
     }
 

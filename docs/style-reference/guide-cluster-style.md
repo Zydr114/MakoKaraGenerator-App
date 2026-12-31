@@ -9,14 +9,14 @@
 这是 SDK 2.10.x 的增量。清单使用 `packageVersion: 3`、`sdkVersion: "2.10.0"`，App、Worker 和编译工具都需要支持 `cluster.style`。将包级 `requires` 和控制器的 `outputs` 分别设为下面两个数组。示例多声明了 `typography.read`，用于跳过没有真实排版数据的前奏标记。
 
 ```json
-["cluster.style", "typography.read"]
+["sdk.api.2.10.r1", "cluster.style", "typography.read"]
 ```
 
 ```json
 [{"id":"paint","kind":"StyleModulation","target":"cluster","requires":["cluster.style"],"dependsOn":[]}]
 ```
 
-仅调用两个字簇写入接口时，只需在包级和对应输出显式声明 `cluster.style`。旧包将此能力列在 `optionalRequires` 时仍走原有回退。原来的 `SetFill`、`SetStrokes` 保留原有目标范围和权限检查。
+仅调用两个字簇写入接口时，保留包级 API 修订标记，在包级和对应输出显式声明 `cluster.style`。旧包将此能力列在 `optionalRequires` 时仍走原有回退。原来的 `SetFill`、`SetStrokes` 保留原有目标范围和权限检查。
 
 ## 编写控制器
 

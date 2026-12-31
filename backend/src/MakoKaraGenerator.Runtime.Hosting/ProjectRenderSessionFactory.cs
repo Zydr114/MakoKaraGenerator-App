@@ -46,6 +46,11 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         return new(Task.Run(() => CreateCoreAsync(snapshot, maxConcurrency, cancellationToken), cancellationToken));
     }
 
+    /// <summary>已确认旧消费者排空后，在同一设备上退役整套输出池，保留渲染器和背景源。</summary>
+    public static ValueTask ResetDrainedPreviewOutputAsync(IRenderFrameSession session, CancellationToken token)
+        => session is ProjectRenderSession current ? current.ResetDrainedPreviewOutputAsync(token)
+            : throw new InvalidOperationException("当前会话不支持更换预览输出。");
+
     /// <summary>在保留活跃连续预览硬件（设备与 3 槽池）的前提下原地热更新或重建会话。</summary>
     public async Task<HotSwapPreviewResult> HotSwapPreviewAsync(
         IRenderFrameSession existingSession,
@@ -127,22 +132,24 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         token.ThrowIfCancellationRequested();
         var backend = _renderBackendOptions ?? SkiaRenderBackendOptions.FromEnvironment();
         bool vulkan = backend.Backend == SkiaRenderBackend.Vulkan;
-        // Vulkan 预览固定单路；Vulkan 导出默认启用最多 4 路并行 VkDevice/GRContext，避免有字幕/特效时单核 Skia 命令录制饿死 GPU；
-        // CPU 导出放开核心上限至 16 路并发，充分吃满多核光栅化。
-        int vulkanExportMaxLanes = int.TryParse(Environment.GetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES"), out int envLanes)
-            ? Math.Clamp(envLanes, 1, 6)
-            : 4;
+        // 首个 Vulkan 设备据实际显存与分辨率决定通道数。保留手动覆盖，预览固定单路。
+        bool forceLanes = int.TryParse(Environment.GetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES"), out int envLanes);
+        int vulkanExportMaxLanes = forceLanes ? Math.Clamp(envLanes, 1, 6) : 6;
         int laneCount = enableGpuPreview
             ? 1
             : Math.Clamp(maxConcurrency, 1, vulkan ? vulkanExportMaxLanes : 16);
-        int prepareConcurrency = enableGpuPreview ? 1 : Math.Clamp(maxConcurrency, 1, vulkan ? Math.Max(laneCount, 8) : laneCount);
+        int prepareConcurrency = enableGpuPreview ? 1 : Math.Clamp(maxConcurrency, 1, vulkan ? 8 : laneCount);
         if (gpuPreparation is not null && (!enableGpuPreview || !vulkan))
             throw new InvalidOperationException("GPU 预热只能转移给显式 Vulkan shared preview 会话。");
         PreviewTransportKind? transport = enableGpuPreview
             ? PreviewTransportSelector.Resolve(vulkan ? PreviewWireConventions.ApiVulkan : PreviewWireConventions.ApiCpu, previewTransport)
             : null;
         if (enableGpuPreview) backend = backend with { EnableGpuPreview = true, PreviewTransport = transport, ConcurrentDeviceCount = 1 };
-        else if (vulkan) backend = backend with { ConcurrentDeviceCount = laneCount };
+        else if (vulkan) backend = backend with
+        {
+            ConcurrentDeviceCount = laneCount,
+            AutoExportPixels = forceLanes || laneCount == 1 ? 0 : (long)snapshot.Composition.CanvasWidth * snapshot.Composition.CanvasHeight,
+        };
 
         ReadOnlyMemory<byte>[] fonts = CollectFonts(snapshot, extraFonts);
         SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
@@ -157,58 +164,23 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         try
         {
             await CreateLaneAsync(0).ConfigureAwait(false);
-            if (laneCount > 1)
+            if (laneCount > 1 && lanes[0].Device is VulkanSkiaRenderDevice gpu)
             {
-                // Device and native resource creation are synchronous within each lane.
-                await Task.WhenAll(Enumerable.Range(1, laneCount - 1)
-                    .Select(index => Task.Run(() => CreateLaneAsync(index), token))).ConfigureAwait(false);
+                laneCount = gpu.ConcurrentDeviceCount;
+                Array.Resize(ref lanes, laneCount);
+                prepareConcurrency = Math.Min(maxConcurrency, Math.Max(8, laneCount * 2));
+            }
+            // 首路已固定完整编译结果。独立绘制设备的创建可与纯 CPU 求值会话的串行初始化重叠。
+            Task buildDrawLanes = Task.WhenAll(Enumerable.Range(1, laneCount - 1)
+                .Select(index => Task.Run(() => CreateLaneAsync(index), token)));
+            if (vulkan)
+                await Task.WhenAll(buildDrawLanes, CreateFrameSourcesAsync()).ConfigureAwait(false);
+            else
+            {
+                await buildDrawLanes.ConfigureAwait(false);
+                await CreateFrameSourcesAsync().ConfigureAwait(false);
             }
 
-            if (compiled is not null)
-            {
-                int sourceCount = laneCount > 1 ? laneCount : prepareConcurrency;
-                using var sharedProjection = sourceCount > 1
-                    ? new PreviewProjectionCache().Bind(snapshot, ProjectRuntimeEffectInputs.Fingerprint(snapshot) ?? "multi-lane")
-                    : null;
-                Func<IEvaluatedFrameSourceFactory> CreateFrameFactory = () =>
-                {
-                    object geometryGate = sourceCount == 1 ? lanes[0].Device!.SynchronizationRoot : new object();
-                    SkiaSceneGeometry Geometry() => new(LayoutEngine(), fonts.Length != 0, sourceLayouts, geometryGate);
-                    return layoutReference || editingLineId is not null
-                        ? compiled.CreateFactory(() => new MeasurementGeometryProvider(Geometry(), layoutReference, editingLineId, editingCueId),
-                            mediaBinding, sourceGeometryFactory: Geometry)
-                        : compiled.CreateFactory(Geometry, mediaBinding);
-                };
-                if (sourceCount == 1)
-                {
-                    source = await CreateFrameFactory().CreateAsync(snapshot, token).ConfigureAwait(false);
-                }
-                else if (laneCount > 1)
-                {
-                    var factory = CreateFrameFactory();
-                    // 先构建 lane 0 以预热共享的 TimelineProjection 与 SharedSourceBase，再复用给其余并发 lane。
-                    lanes[0] = lanes[0] with { Source = await factory.CreateAsync(snapshot, token).ConfigureAwait(false) };
-                    for (int laneIndex = 1; laneIndex < laneCount; laneIndex++)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        lanes[laneIndex] = lanes[laneIndex] with
-                        {
-                            Source = await factory.CreateAsync(snapshot, token).ConfigureAwait(false),
-                        };
-                    }
-                }
-                else
-                {
-                    // 单 VkDevice + 多路并行 CPU PrepareAsync 槽位：先建首槽预热共享投影，再建其余并行槽位。
-                    var factory = CreateFrameFactory();
-                    prepareSources = new List<IEvaluatedFrameSource>(sourceCount);
-                    for (int i = 0; i < sourceCount; i++)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        prepareSources.Add(await factory.CreateAsync(snapshot, token).ConfigureAwait(false));
-                    }
-                }
-            }
             token.ThrowIfCancellationRequested();
             return new ProjectRenderSession(snapshot, lanes, source, sharedVideo, enableGpuPreviewBenchmark, enableGpuPreview,
                 borrowedPreviewPorts, sourceLayouts, fonts, backgroundGrantKey, graphPixelChecks,
@@ -216,14 +188,41 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         }
         catch (Exception error)
         {
-            if (prepareSources is not null)
+            try
             {
-                foreach (var ps in prepareSources)
-                    try { await ps.DisposeAsync().ConfigureAwait(false); } catch { }
+                await ProjectRenderSession.ReleaseLanesAsync(source, lanes.OfType<RenderLane>().ToArray(), sharedVideo,
+                    releaseDevice: borrowedDevice is null, prepareSources: prepareSources).ConfigureAwait(false);
             }
-            try { await ProjectRenderSession.ReleaseLanesAsync(source, lanes.OfType<RenderLane>().ToArray(), sharedVideo, releaseDevice: borrowedDevice is null).ConfigureAwait(false); }
             catch (Exception cleanup) { error.Data["RuntimeCleanupFailures"] = cleanup.Data["RuntimeCleanupFailures"]; }
             throw;
+        }
+
+        async Task CreateFrameSourcesAsync()
+        {
+            if (compiled is null) return;
+            int sourceCount = laneCount > 1 ? laneCount : prepareConcurrency;
+            using var sharedProjection = sourceCount > 1
+                ? new PreviewProjectionCache().Bind(snapshot, ProjectRuntimeEffectInputs.Fingerprint(snapshot) ?? "multi-lane")
+                : null;
+
+            // 多路各有独立文本引擎和几何锁。跨路共享的 LayoutCache 自行同步。
+            object? geometryGate = sourceCount == 1 ? lanes[0].Device!.SynchronizationRoot : null;
+            SkiaSceneGeometry Geometry() => new(LayoutEngine(), fonts.Length != 0, sourceLayouts, geometryGate);
+            var factory = layoutReference || editingLineId is not null
+                ? compiled.CreateFactory(() => new MeasurementGeometryProvider(Geometry(), layoutReference, editingLineId, editingCueId),
+                    mediaBinding, sourceGeometryFactory: Geometry)
+                : compiled.CreateFactory(Geometry, mediaBinding);
+
+            // 同一投影缓存只在本次串行创建阶段使用。运行时可并行求值，Vulkan 无需占用绘制通道。
+            if (sourceCount > 1 && vulkan) prepareSources = new(sourceCount);
+            for (int i = 0; i < sourceCount; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var item = await factory.CreateAsync(snapshot, token).ConfigureAwait(false);
+                if (sourceCount == 1) source = item;
+                else if (prepareSources is not null) prepareSources.Add(item);
+                else lanes[i] = lanes[i] with { Source = item };
+            }
         }
 
         async Task CreateLaneAsync(int laneIndex)

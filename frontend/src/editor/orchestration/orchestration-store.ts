@@ -978,6 +978,11 @@ export class OrchestrationStore {
     const revision = this.session.latestRevision;
     const same = current?.branchId === branchId && current.lineId === lineId;
     if (same && current.revision === revision && !retry) return;
+    if (same && !retry && current.status === 'ready' && current.response
+        && this.session.hasOnlyBackgroundChanges(current.revision, revision)) {
+      this.patch({ linePresentation: { ...current, revision, response: { ...current.response, projectRevision: revision } } });
+      return;
+    }
     void this.readPresentation(branchId, lineId, revision, same ? current.response : undefined);
   }
 
@@ -1024,7 +1029,11 @@ export class OrchestrationStore {
     const needsFollowUp = [this.follow, this.afterRead].some((pending) =>
       pending && !isNewerRevision(pending.revision, revision) && isNewerRevision(pending.revision, model?.revision));
     if (this.state.revision !== revision) {
-      if ((status === 'ready' || this.state.trackTimesPending) && model && !needsFollowUp && !this.textEditors
+      if (status === 'ready' && model && !this.state.trackTimesPending && !needsFollowUp
+        && this.session.hasOnlyBackgroundChanges(model.revision, revision)) {
+        // 仅底色或背景媒体变化，歌词、布局、文字预设和时段均未改变。
+        this.patch({ revision, model: { ...model, revision } });
+      } else if ((status === 'ready' || this.state.trackTimesPending) && model && !needsFollowUp && !this.textEditors
         && this.session.hasOnlyTimingChanges(model.revision, revision)) {
         // 连打期间仅保留最后一次时间读回。旧请求即使晚到，也不能把上一拍的时段发布给画布。
         this.seq++;

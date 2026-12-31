@@ -79,16 +79,17 @@ public sealed partial class PreparedRenderFrame
         bool deferDerivedProjections = false)
         => new(snapshot, timeUs, outputMode, target, scene, transforms, styles, diagnostics,
             markTransforms, markStyles, lineTransforms, groupTransforms, materials, sourceMaterials,
-            loadedSourceStyles, deferDerivedProjections)
-            { ConflictDiagnostics = conflicts.IsDefault ? [] : conflicts };
-    private PreparedRenderFrame(ProjectSnapshot snapshot, long timeUs, OutputMode outputMode, RenderTarget target,
+            conflicts, loadedSourceStyles, deferDerivedProjections);
+    internal PreparedRenderFrame(ProjectSnapshot snapshot, long timeUs, OutputMode outputMode, RenderTarget target,
         SceneFrame scene, ImmutableArray<TokenFamilyTransform> transforms, ImmutableArray<TokenFamilyStyle> styles,
         RuntimeDiagnosticSnapshot diagnostics, ImmutableArray<TextMarkTransform> markTransforms,
         ImmutableArray<TextMarkStyle> markStyles, ImmutableArray<LineTransform> lineTransforms, ImmutableArray<GroupTransform> groupTransforms,
         ImmutableArray<PreparedMaterialBinding> materials, PreparedSourceMaterials? sourceMaterials,
+        ImmutableArray<EffectConflictDiagnostic> conflicts = default,
         ImmutableDictionary<TokenFamilyTarget, LyricStyle>? loadedSourceStyles = null,
-        bool deferDerivedProjections = false)
+        bool deferDerivedProjections = false, ReadOnlySpan<StaticStyleProjection.Drawing> projected = default)
     {
+        ConflictDiagnostics = conflicts.IsDefault ? [] : conflicts;
         Materials = materials; SourceMaterials = sourceMaterials;
         sourceMaterials?.ValidateSnapshot(snapshot);
         ArgumentNullException.ThrowIfNull(diagnostics);
@@ -139,19 +140,24 @@ public sealed partial class PreparedRenderFrame
             var effective = ImmutableArray.CreateBuilder<TokenFamilyStyle>();
             var appearances = ImmutableDictionary.CreateBuilder<TokenFamilyTarget, StyleView>();
             if (seen is null) seen = new HashSet<TokenFamilyTarget>(styles.Length); else seen.Clear();
-            foreach (var style in styles)
+            for (int index = 0; index < styles.Length; index++)
             {
+                var style = styles[index];
                 if (style is null || style.Target is null || style.Update is null || !seen.Add(style.Target) || !geometries!.TryGetValue(style.Target, out var geometry)
                     || !LoadedSourceStyles.TryGetValue(style.Target, out var basis))
                     throw new PreparedFrameException("InvalidPreparedStyleTarget", "准备帧外观目标重复或不存在。");
-                LyricStyle result;
-                try { result = StaticStyleProjection.ApplyDrawingStyle(basis, style.Update, sourceMaterials); }
-                catch (EffectOutputException exception) { throw new PreparedFrameException(exception.Code, exception.Message); }
-                if (ReferenceEquals(result, basis) && !ContainsPackageMaterial(style.Update)) continue;
+                // 宿主按拥有者校验合并结果时已生成绘制种子与最终外观。只接受相同源、更新及材质的投影。
+                var drawing = index < projected.Length ? projected[index] : default;
+                if (!drawing.Matches(basis, style.Update, sourceMaterials))
+                {
+                    try { drawing = StaticStyleProjection.ProjectDrawingStyle(basis, style.Update, sourceMaterials); }
+                    catch (EffectOutputException exception) { throw new PreparedFrameException(exception.Code, exception.Message); }
+                }
+                if (ReferenceEquals(drawing.Style, basis) && !ContainsPackageMaterial(style.Update)) continue;
                 if (!geometry.BaseGeometry.CanTransformIndependently)
                     throw new PreparedFrameException("UnsupportedGlyphPartition", "准备帧不能独立改变共享字簇外观。");
-                resolved.Add(style.Target, result); effective.Add(style);
-                appearances.Add(style.Target, style.Update.Apply(StaticStyleProjection.View(basis, sourceMaterials)));
+                resolved.Add(style.Target, drawing.Style); effective.Add(style);
+                appearances.Add(style.Target, drawing.Appearance);
             }
             _styles = resolved.ToImmutable(); _appearances = appearances.ToImmutable(); TokenStyles = effective.ToImmutable();
         }

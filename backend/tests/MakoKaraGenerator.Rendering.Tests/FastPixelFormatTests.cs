@@ -53,7 +53,87 @@ public sealed class FastPixelFormatTests
 
         Assert.Equal(PixelFormat.Nv12, nv12.Format);
         Assert.Equal(320 * 180 * 3 / 2, nv12.Pixels.Length);
-        AssertNv12MatchesBgra(bgra.Pixels, nv12.Pixels, 320, 180, maxTolerance: 2);
+        AssertNv12MatchesBgra(bgra.Pixels, nv12.Pixels, 320, 180, maxTolerance: 0);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(14)]
+    [InlineData(16)]
+    [InlineData(18)]
+    [InlineData(30)]
+    [InlineData(32)]
+    [InlineData(1920)]
+    public void NV12向量块和标量尾部均逐字节匹配BT601整数公式(int width)
+    {
+        const int height = 12;
+        byte[] source = new byte[width * height * 4];
+        new Random(512).NextBytes(source);
+        // 饱和原色与黑白端点同时覆盖通道顺序和 UV 的符号边界。
+        for (int x = 0; x < width; x++)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                byte value = ((x / 2) & (1 << i)) != 0 ? byte.MaxValue : (byte)0;
+                source[x * 4 + i] = source[(width + x) * 4 + i] = value;
+            }
+        }
+        byte[] destination = new byte[width * height * 3 / 2 + 1];
+        destination[^1] = 79;
+        BgraToNv12Converter.Convert(source, destination, width, height);
+        AssertNv12MatchesBgra(source, destination, width, height, maxTolerance: 0);
+        Assert.Equal(79, destination[^1]);
+    }
+
+    [Fact]
+    [Trait("Category", "RequiresVulkan")]
+    public async Task Vulkan导出两次提交交错读回仍与同步输出逐字节一致()
+    {
+        var snapshot = CreateSampleSnapshot();
+        using var device = VulkanSkiaRenderDevice.Create();
+        using var pipeline = new SkiaRenderPipeline(new SkiaTextLayoutEngine(), null, null, null,
+            ownsLayoutEngine: true, device, ownsDevice: false);
+        using var readback = device.TryCreateNv12Readback(RenderTarget.FromComposition(snapshot.Composition));
+        if (readback is null) return; // 无可缓存的主机可见内存时仅支持同步回退。
+        var first = RenderRequest.At(snapshot, 300_000) with { OutputFormat = PixelFormat.Nv12 };
+        var second = first with { TimeUs = 1_600_000 };
+        using var referenceA = pipeline.Render(first);
+        using var referenceB = pipeline.Render(second);
+        Assert.False(referenceA.Pixels.SequenceEqual(referenceB.Pixels));
+        long copies = VulkanNv12Readback.CompletedCopies;
+        TaskCompletionSource submitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        var pending = Task.Run(() => readback.Render(pipeline, first, device.SynchronizationRoot, () =>
+        {
+            submitted.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+        }));
+        try
+        {
+            await submitted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            for (int i = 0; i < 4; i++)
+            {
+                using var frame = readback.Render(pipeline, second, device.SynchronizationRoot, static () => { });
+                Assert.Equal(second.TimeUs, frame.TimeUs);
+                Assert.True(referenceB.Pixels.SequenceEqual(frame.Pixels));
+            }
+        }
+        finally { release.Set(); }
+        using var result = await pending;
+        Assert.True(referenceA.Pixels.SequenceEqual(result.Pixels));
+        Assert.True(VulkanNv12Readback.CompletedCopies >= copies + 5);
+
+        using CancellationTokenSource cancellation = new();
+        Assert.ThrowsAny<OperationCanceledException>(() => readback.Render(pipeline,
+            second with { CancellationToken = cancellation.Token }, device.SynchronizationRoot, cancellation.Cancel));
+        Assert.Throws<InvalidOperationException>(() => readback.Render(pipeline,
+            first, device.SynchronizationRoot, () => throw new InvalidOperationException()));
+        using var next = readback.Render(pipeline, first, device.SynchronizationRoot, static () => { });
+        Assert.True(referenceA.Pixels.SequenceEqual(next.Pixels));
+        bool submittedThroughPipeline = false;
+        using var integrated = pipeline.RenderExport(second, () => submittedThroughPipeline = true);
+        Assert.Equal(Environment.GetEnvironmentVariable("MAKO_EXPORT_DISABLE_ASYNC_READBACK") != "1", submittedThroughPipeline);
+        Assert.True(referenceB.Pixels.SequenceEqual(integrated.Pixels));
     }
 
     [Fact]

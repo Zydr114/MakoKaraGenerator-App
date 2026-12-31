@@ -141,34 +141,40 @@ export function rowContent(row: TextBlockRow, values: ReadonlyMap<string, string
   return { spans, visible };
 }
 
-export function validateDraft(fields: SongField[], blocks: TextBlockEdit[]): string | undefined {
-  if (fields.length > 256) return '歌曲信息最多可以有 256 个字段。';
+export function validateDraft(fields: SongField[], blocks: TextBlockEdit[]): { error?: string; warning?: string } {
+  if (fields.length > 256) return { error: '歌曲信息最多可以有 256 个字段。' };
   const names = new Set<string>();
   for (const field of fields) {
     const name = field.name.trim();
-    if (!name || name.length > 128) return '字段名称请填写 1 至 128 个字符。';
-    if (names.has(name)) return '歌曲信息中的「' + name + '」重名了。';
-    if (/[\r\n\0]/.test(name + field.value)) return '「' + name + '」的名称和值只能使用单行文字。';
-    if (field.value.length > 4096) return '「' + name + '」的值不能超过 4096 个字符。';
+    if (!name || name.length > 128) return { error: '字段名称请填写 1 至 128 个字符。' };
+    if (names.has(name)) return { error: '歌曲信息中的「' + name + '」重名了。' };
+    if (/[\r\n\0]/.test(name + field.value)) return { error: '「' + name + '」的名称和值只能使用单行文字。' };
+    if (field.value.length > 4096) return { error: '「' + name + '」的值不能超过 4096 个字符。' };
     names.add(name);
   }
   const values = new Map(fields.map(({ id, value }) => [id, value]));
-  for (const { name, textBlock: { timing, rows } } of blocks) {
-    if (!name.trim() || name.length > 128) return '文本块名称请填写 1 至 128 个字符。';
-    if (timing.mode === 'Custom' && BigInt(timing.endUs) <= BigInt(timing.startUs)) return '「' + name + '」的结束时间需晚于开始时间。';
-    if (rows.length > 256) return '「' + name + '」最多可以有 256 行。';
+  // 与 PresentationValidator.ValidateTextBlocks 保持一致，每次引用都按展开后的 UTF-16 长度计入。
+  let enabledLength = 0;
+  for (const { name, textBlock: { enabled, timing, rows } } of blocks) {
+    if (!name.trim() || name.length > 128) return { error: '文本块名称请填写 1 至 128 个字符。' };
+    if (timing.mode === 'Custom' && BigInt(timing.endUs) <= BigInt(timing.startUs)) return { error: '「' + name + '」的结束时间需晚于开始时间。' };
+    if (rows.length > 256) return { error: '「' + name + '」最多可以有 256 行。' };
     let length = 0;
     for (const [index, row] of rows.entries()) {
-      if (row.spans.length > 128) return '「' + name + '」第 ' + (index + 1) + ' 行最多可以有 128 个文字块。';
+      if (row.spans.length > 128) return { error: '「' + name + '」第 ' + (index + 1) + ' 行最多可以有 128 个文字块。' };
       for (const { text, fieldId } of row.spans) {
-        if (fieldId != null && !values.has(fieldId)) return '「' + name + '」引用的歌曲字段已删除。';
-        if (text && /[\r\n\0]/.test(text)) return '「' + name + '」第 ' + (index + 1) + ' 行含无效字符。';
-        if (text && text.length > 4096) return '「' + name + '」第 ' + (index + 1) + ' 行的单个文字块不能超过 4096 个字符。';
+        if (fieldId != null && !values.has(fieldId)) return { error: '「' + name + '」引用的歌曲字段已删除。' };
+        if (text && /[\r\n\0]/.test(text)) return { error: '「' + name + '」第 ' + (index + 1) + ' 行含无效字符。' };
+        if (text && text.length > 4096) return { error: '「' + name + '」第 ' + (index + 1) + ' 行的单个文字块不能超过 4096 个字符。' };
         length += fieldId != null ? values.get(fieldId)!.length : text?.length ?? 0;
       }
     }
-    if (length > 65_536) return '「' + name + '」展开后不能超过 65536 个字符。';
+    if (length > 65_536) return { error: '「' + name + '」展开后不能超过 65536 个字符。' };
+    if (enabled) enabledLength += length;
   }
+  return enabledLength > 200_000
+    ? { warning: '已启用的字幕代入歌曲字段后总长度超过 20 万，预览和导出可能占用较多内存。可减少重复引用或停用部分字幕。' }
+    : {};
 }
 
 export type TimingDefaults = ProjectOrchestrationResponse['textBlockTimingDefaults'] | undefined;

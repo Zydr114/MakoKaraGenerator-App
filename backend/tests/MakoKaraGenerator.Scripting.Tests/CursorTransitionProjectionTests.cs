@@ -110,6 +110,26 @@ public sealed class CursorTransitionProjectionTests
         Assert.Equal("next", Assert.Single(PlaybackProjection.GetSources(snapshot, LyricSceneSampler.SampleFrame(snapshot, 300))).Identity.LineId.Value);
     }
     [Fact]
+    public void 静态画面仍按真实逐字时刻连接_正文不匹配则没有逐字播放头()
+    {
+        var first = Row("from", 0, 500);
+        var next = Row("to", 800, 1200);
+        var input = Rows(first, next);
+        var snapshot = input with { LyricPresentation = input.LyricPresentation.SetBranch(new()
+            { BranchId = input.Lyrics.PrimaryBranchId, AnimationPolicy = LyricBranchAnimationPolicy.Static }) };
+        var edge = Assert.Single(TimelineProjection.Create(snapshot, ReplayReason.Initial).CursorTransitions);
+        Assert.Contains(PlaybackProjection.GetSources(snapshot, LyricSceneSampler.SampleFrame(snapshot, 499)),
+            source => source.TrackId == edge.TrackId && source.Identity == edge.From);
+        Assert.Contains(PlaybackProjection.GetSources(snapshot, LyricSceneSampler.SampleFrame(snapshot, 800)),
+            source => source.TrackId == edge.TrackId && source.Identity == edge.To);
+
+        var mismatch = snapshot with { Lyrics = LyricsDocument.Create([first with { Text = "不同" }, next]) };
+        Assert.DoesNotContain(PlaybackProjection.GetSources(mismatch, LyricSceneSampler.SampleFrame(mismatch, 499)),
+            item => item.Identity.LineId == edge.From.LineId);
+        Assert.Empty(TimelineProjection.Create(mismatch, ReplayReason.Initial).CursorTransitions);
+    }
+
+    [Fact]
     public void 双分支事件互不接续且重建身份顺序与历史不受FPS影响()
     {
         var snapshot = Rows(Row("from", 0, 500), Row("to", 800, 1200));

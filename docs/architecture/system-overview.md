@@ -173,6 +173,20 @@ sequenceDiagram
   1. 前端 `PreviewController` 创建 `/api/v1/preview-sessions`，通过 `POST /api/v1/preview-sessions/{id}/frame-requests`（携带 `expectedSourceRevision`、`previewGeneration`、`requestSeq`、`timeUs`、`intent` 等字段）请求目标帧，服务端校验后返回 `202 Accepted`。
   2. 后端通过 `ProjectPreviewFrameSessionFactory` 调度 `Backend.Worker` 渲染单帧，经 `SkiaBackendPreviewPngEncoder` 编码为 PNG（及可选检查叠加层/单帧成本剖析 JSON）并受 `PreviewFrameHandleStore` 租约保护；前端等待目标帧就绪后，通过 `GET /api/v1/preview-frames/{id}/content` 拉取 PNG 展示。
 
+### 4.4 文字场景、SDK 与主题的职责边界
+
+排查文字显示问题时，先确认工程里有哪些文字，再区分效果能写什么、当前帧装载了什么。一个字幕节点可以在 SDK 目录中有稳定的行 ID，同时在当前帧没有可见行。
+
+| 环节 | 负责的决定 | 回归检查 |
+| --- | --- | --- |
+| 工程 → 文字目录 | [TextBlockSchedule](../../backend/src/MakoKaraGenerator.Rendering.Abstractions/TextBlockSchedule.cs) 解析启用块的字段、时段、样式和参考框。[TextPresentationCatalog](../../backend/src/MakoKaraGenerator.Rendering.Abstractions/TextPresentationCatalog.cs) 固定来源与顺序，按需创建字幕单元和采样对象。增删效果不能改变来源身份。 | [同源读取、空帧和字簇](../../backend/tests/MakoKaraGenerator.Rendering.Tests/TextPresentationTests.cs) |
+| 目录 → SDK 会话 | [FrameSessionFactory](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameSessionFactory.cs) 保留原始快照，先测量字幕字簇，再确定订阅和绑定。最后由 `WithLyricTypography` 把歌词排版应用到会话的几何与求值视图。 | [字簇与歌词排版](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TypographyPackageTests.cs) |
+| 效果 → 字幕 | [TextEffectTargets](../../backend/src/MakoKaraGenerator.Core/Projects/TextEffectTargets.cs) 判断导出在字幕上有无可执行输出。[静态排版](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.Typography.cs) 只写真实歌词。混合效果保留适用的逐帧输出。 | [SDK 能力、API 修订与输出权限](mkfx-sdk-v2.md) |
+| 采样 → 绘制和缓存 | [StaticStyleProjection](../../backend/src/MakoKaraGenerator.Rendering.Abstractions/StaticStyleProjection.cs) 按在场来源更新帧基线，同源的多次装载保留各自外观。[静态帧判定](../../backend/src/MakoKaraGenerator.Runtime.Hosting/ProjectRenderSession.cs) 和绘制都用 [ApplyLines](../../backend/src/MakoKaraGenerator.Rendering.Abstractions/PresetSceneStyleProjection.cs) 解析装载样式，再判断扫字羽化是否还在变化。 | [预显、保留与倒拖像素对照](../../backend/tests/MakoKaraGenerator.Runtime.Hosting.Tests/StaticFrameWipeFeatherRegressionTests.cs) |
+| 主题 → 编辑器 | [首帧脚本与运行时](../../frontend/src/editor/theme/bootstrap.ts) 共用风格 ID 和缓存版本。[主题布局](../../frontend/docs/architecture/theme-layout.md) 决定字段放在哪里，外观页按选区与工程修订管理输入草稿。 | [切换主题和参数组](../../frontend/test/unit/linked-style-panel.test.tsx) |
+
+**大工程的内存风险**　[工程校验](../../backend/src/MakoKaraGenerator.Core/Validation/PresentationValidator.TextBlocks.cs) 按歌曲字段展开后的 UTF-16 代码单元计数。每块上限为 65,536，全部启用块合计超过 200,000 时给出 `LargeTextBlockExpansion` 警告，仍可保存、打开和导出。空帧可以跳过字幕整形。大量字幕同时显示或 SDK 读取完整目录时，仍可能一次性创建大量对象。
+
 ---
 
 ## 5. 构建、开发、测试与部署架构
@@ -217,7 +231,7 @@ sequenceDiagram
    - 工程 Schema 40 在每个 `LyricDisplayProgram` 保存可空的 `Paragraphs`。轮换布局按演唱空档派生段界，默认停唱满 8 秒分段。段界重置槽位与预显时钟。卡拉 OK 双行默认使用 `UntilSlotReplacement`，仅延长可见区间，不延长演唱。帧采样、同帧测量和 SDK 时间线共用显示计划。
    - 编排容器与槽位（`Auto`、`SlotSequence` 等）只负责几何排布与可见性调度（`RevealMode`、`MaxVisibleLines`、`ConflictPolicy`、`RetentionPolicy`），**绝不内置入场/退场动画或透明度插值**；所有动态视觉效果统一由 SDK v2 效果组件与模板实现。
 3. **严格持久化与 Schema 演化**：
-   - 修改持久化数据结构或删改字段时必须递增 `Project.CurrentSchemaVersion`（当前 `42`），坚持 `JsonUnmappedMemberHandling.Disallow`，拒绝静默忽略非法或废弃字段。
+   - 修改持久化数据结构或删改字段时必须递增 [`Project.CurrentSchemaVersion`](../../backend/src/MakoKaraGenerator.Core/Projects/Project.cs)，坚持 `JsonUnmappedMemberHandling.Disallow`，拒绝静默忽略非法或废弃字段。
 4. **SDK v2 二进制兼容**：
    - 修改 `MakoKaraGenerator.Scripting` 投影层时，须保持 `MakoKaraGenerator.Scripting.Abstractions` 公开接口快照（`sdk-v2-public-surface.txt`）向后兼容，避免破坏既有 `.mkfx` 效果包。
 5. **显式设备与传输语义（零静默降级）**：

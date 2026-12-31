@@ -42,6 +42,57 @@ public sealed class TextPresentationTests
             ExportId = export, Binding = new(ProjectEffectBindingKind.Node, "title"),
         }]) };
 
+    [Fact]
+    public void 重复引用大字段的隐藏字幕只登记来源且不会预先生成逐字对象()
+    {
+        var project = CaptionProject();
+        var tree = project.LyricPresentation;
+        var title = tree.FindNode("title")!;
+        var row = new TextBlockRow { Id = "repeated", Spans = [.. Enumerable.Range(0, 16)
+            .Select(i => new TextBlockSpan { Id = "s" + i, FieldId = "field" })] };
+        var nodes = Enumerable.Range(0, 4).Select(i => title with
+        {
+            Id = "b" + i, TextBlock = title.TextBlock! with { Rows = [row] },
+        });
+        var snapshot = ProjectSnapshot.FromProject(project with { LyricPresentation = tree with
+        {
+            Nodes = [.. tree.Nodes.Remove(title), .. nodes],
+            SongFields = [new("field", "字段", new string('A', 4096))],
+        } });
+        using var geometry = new SkiaSceneGeometry();
+        _ = geometry.GetSceneFrame(ProjectSnapshot.FromProject(project), 0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var scene = geometry.GetSceneFrame(snapshot, 0);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Empty(scene.Lines);
+        // 约 0.5 MiB 正文。为布局与来源索引预留余量，完整展开逐字对象则远超此量。
+        Assert.True(allocated < 8 * 1024 * 1024, $"空白帧分配了 {allocated} 字节");
+        var catalog = TextPresentationCatalog.For(snapshot);
+        Assert.Equal(4, catalog.Rows.Length);
+        Assert.All(catalog.Rows, r => Assert.Equal(65536, r.Line.Text.Length));
+        Assert.Equal(65536, catalog.Rows[3].Line.Tokens.Length);
+        Assert.Equal(65536, catalog.Rows[3].Sample(300_000).Frame.Tokens.Length);
+    }
+
+    [Fact]
+    public async Task 并发首次读取与逆序采样不会改变字幕身份或覆盖重名歌词()
+    {
+        const string reserved = "caption/title/row/first/unit/0";
+        var lyrics = LyricsDocument.Create([LyricLine.Create("line", "A", new(0, 1_000_000), TimingStatus.Edited,
+            [LyricToken.Create(reserved, "A", new(0, 1_000_000), TimingStatus.Edited)])]);
+        var snapshot = ProjectSnapshot.FromProject(CaptionProject(lyrics));
+        var rows = TextPresentationCatalog.For(snapshot).Rows;
+        _ = rows[1].Sample(900_000);
+        var reads = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+            rows[0].Sample(800_000 - i).Content.Tokens)));
+        Assert.All(reads, tokens => Assert.True(tokens == rows[0].Line.Tokens));
+        Assert.Equal("_" + reserved, reads[0][0].Id);
+        Assert.False(rows[0].Line.ContainsUnit(reserved));
+        var copy = TextPresentationCatalog.For(snapshot with { }).Rows;
+        Assert.Equal(copy[0].Line.Tokens.Select(t => t.Id), reads[0].Select(t => t.Id));
+        Assert.Equal(copy[1].Line.Tokens.Select(t => t.Id), rows[1].Line.Tokens.Select(t => t.Id));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

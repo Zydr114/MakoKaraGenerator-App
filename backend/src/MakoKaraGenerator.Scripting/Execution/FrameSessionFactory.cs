@@ -57,24 +57,31 @@ internal sealed class FrameSessionFactory
             geometry = _geometryFactory() ?? throw new InvalidOperationException("几何后端工厂返回 null。");
             if (_sourceGeometryFactory is not null)
                 sourceGeometry = _sourceGeometryFactory() ?? throw new InvalidOperationException("源几何后端工厂返回 null。");
-            var renderSnapshot = snapshot;
-            snapshot = PreviewProjectionCache.BindPresentation(renderSnapshot,
-                TextPresentationCatalog.Measure(snapshot, sourceGeometry ?? geometry, cancellationToken));
-            var timeline = PreviewProjectionCache.Timeline(snapshot, _audio, cancellationToken);
+            // 准备帧归属于调用方的原始快照。先固定字幕字簇身份，再据此建立源目录与输出授权。
+            var measurement = sourceGeometry ?? geometry;
+            var presentation = PreviewProjectionCache.BindPresentation(snapshot,
+                TextPresentationCatalog.Measure(snapshot, measurement, cancellationToken));
+            var timeline = PreviewProjectionCache.Timeline(presentation, _audio, cancellationToken);
             if (timings != null) timings.Timeline = timings.Lap();
             var content = timeline.Content;
             var project = new HostProjectInputs(content, timeline.Scene,
-                new(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight), snapshot.Composition.OutputDurationUs, _audio);
-            var active = ProjectEffectBindingProjection.ResolvePresentations(snapshot, _effects);
-            var subscriptions = active.Select(effect => ResolvedSourceSubscription.Create(timeline, effect.Binding, effect.Subscription)).ToImmutableArray();
+                new(presentation.Composition.CanvasWidth, presentation.Composition.CanvasHeight), presentation.Composition.OutputDurationUs, _audio);
+            var active = ProjectEffectBindingProjection.ResolvePresentations(presentation, _effects);
+            var subscriptions = active.Select(effect =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return PreviewProjectionCache.Subscription(timeline, effect.Binding, effect.Subscription);
+            }).ToImmutableArray();
             if (timings != null) timings.Subscriptions = timings.Lap();
-            snapshot = FrameEffectHost.ConfigureTypography(snapshot, project.Content, active, subscriptions, cancellationToken);
+            // 歌词排版只进入本会话的几何和求值视图，不能改变上一步已确定的字幕目标。
+            var typography = FrameEffectHost.ConfigureTypography(presentation, project.Content, active, subscriptions, cancellationToken);
+            var configured = PreviewProjectionCache.WithTypography(presentation, measurement, typography, cancellationToken);
             bool shared = ReferenceEquals(geometry, sourceGeometry);
-            if (!_effects.IsEmpty || shared) geometry = new FixedInputGeometryProvider(snapshot, geometry);
+            if (!_effects.IsEmpty || shared) geometry = new FixedInputGeometryProvider(configured, geometry);
             if (shared) sourceGeometry = geometry;
-            else if (sourceGeometry is not null) sourceGeometry = new FixedInputGeometryProvider(snapshot, sourceGeometry);
+            else if (sourceGeometry is not null) sourceGeometry = new FixedInputGeometryProvider(configured, sourceGeometry);
 
-            host = new(snapshot, project, geometry, new FrameEffectPlan(_effects, active, renderSnapshot), subscriptions, _visualBudget, _sourceMaterials, timeline, _mediaBinding,
+            host = new(configured, project, geometry, new FrameEffectPlan(_effects, active, snapshot), subscriptions, _visualBudget, _sourceMaterials, timeline, _mediaBinding,
                 sourceGeometry, cancellationToken)
             { V2Budgets = _v2Budgets };
             host.Load(cancellationToken);

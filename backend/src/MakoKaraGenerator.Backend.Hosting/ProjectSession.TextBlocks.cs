@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
 
@@ -78,7 +79,7 @@ public sealed partial class ProjectSession
             if (tree == candidate) return null;
             GuardNodeCreationTree(before with { LyricPresentation = candidate });
             if (!PresentationEditor.TrySetTree(before, candidate, out var updatedProject, out var report))
-                return StructureRejected(report.Issues.First().Message, "command", "PresentationInvalid");
+                return StructureRejected(report.Issues.First(issue => issue.Severity == IssueSeverity.Error).Message, "command", "PresentationInvalid");
             foreach (var group in command.Blocks.Where(edit => edit.InitialPreset is not null).GroupBy(edit => edit.InitialPreset!))
             {
                 var preset = TextBlockPresets.Create(group.Key, before.Composition.CanvasHeight);

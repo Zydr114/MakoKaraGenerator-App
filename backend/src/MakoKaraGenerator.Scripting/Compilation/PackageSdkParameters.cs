@@ -6,6 +6,11 @@ internal static class PackageSdkParameters
 {
     internal static void Validate(EffectPackageDefinition package, EffectExportDefinition export, ParameterValues values, ResourceCatalog resources)
     {
+        if (values.Ids.IsEmpty && export.ParameterIds.IsEmpty)
+        {
+            ArgumentNullException.ThrowIfNull(resources);
+            return;
+        }
         if (!values.Ids.ToHashSet(StringComparer.Ordinal).SetEquals(export.ParameterIds))
             throw new EffectOutputException("PackageParameterSetMismatch", "图参数须完整且仅包含该导出声明的身份。");
         values.ValidateResources(resources);

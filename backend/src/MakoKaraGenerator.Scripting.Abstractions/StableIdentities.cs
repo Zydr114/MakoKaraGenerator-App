@@ -51,6 +51,27 @@ public static class StableIdentities
         return Encode("cursor-transition", track.Value, from.Value, fromOccurrence?.Value ?? "", to.Value, toOccurrence?.Value ?? "");
     }
 
-    private static string Encode(params string[] parts)
-        => string.Concat(parts.Select(static part => part.Length.ToString(CultureInfo.InvariantCulture) + ":" + part));
+    // 长度以前后一致的 UTF-16 单元和十进制表示。一次分配最终身份，避免为每段复制长度、分隔符和正文。
+    private static string Encode(params ReadOnlySpan<string> parts)
+    {
+        int length = 0;
+        foreach (var part in parts)
+        {
+            int digits = 1;
+            for (int value = part.Length; value >= 10; value /= 10) digits++;
+            length = checked(length + digits + 1 + part.Length);
+        }
+        return string.Create(length, parts, static (destination, values) =>
+        {
+            foreach (var part in values)
+            {
+                if (!part.Length.TryFormat(destination, out int written, provider: CultureInfo.InvariantCulture))
+                    throw new InvalidOperationException("稳定身份长度计算错误。");
+                destination[written] = ':';
+                destination = destination[(written + 1)..];
+                part.CopyTo(destination);
+                destination = destination[part.Length..];
+            }
+        });
+    }
 }

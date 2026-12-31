@@ -53,7 +53,7 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
     try {
       const summary = await recoverProject(client, recoveryId, setBusy);
       setBusy(t('home.busy.loadingProject'));
-      props.onRecovered(await EditorSession.attach(client, summary.projectSessionId));
+      props.onRecovered(await EditorSession.attach(client, summary.projectSessionId, { summary }));
     } catch (e) {
       setError(t('home.recovery.failed', { error: errorText(e) }));
     } finally {

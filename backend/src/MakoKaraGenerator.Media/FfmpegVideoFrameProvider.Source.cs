@@ -38,6 +38,10 @@ public sealed partial class FfmpegVideoFrameProvider
         private bool _scaledOutputUnavailable;
         private bool _hwDecodeUnavailable;
         private bool _usingHwDecode;
+        private readonly VideoMetadata _metadata;
+        private bool _allowDeferredDownload;
+        private bool _usingDeferredDownload;
+        private bool _socketUnavailable;
         private readonly TimeSpan _operationTimeout;
         private readonly string? _demuxer;
 
@@ -52,8 +56,11 @@ public sealed partial class FfmpegVideoFrameProvider
             FrameRate = metadata.FrameRate > 0 ? metadata.FrameRate : 25;
             DurationUs = metadata.DurationUs;
             _scaledOutputUnavailable = metadata.HasDisplayTransform;
+            _metadata = metadata;
+            _allowDeferredDownload = OperatingSystem.IsLinux() && ffmpegPath == DefaultExecutableName;
             SetFrameSize(Width, Height);
         }
+        public bool HasStableFrameIdentity => true;
         public long DurationUs { get; }
         public double FrameRate { get; }
         public int Width { get; }
@@ -121,12 +128,14 @@ public sealed partial class FfmpegVideoFrameProvider
                         ReaderEnd end = await _reader!.ConfigureAwait(false);
                         var errors = _process!.Errors;
                         bool wasHwDecode = _usingHwDecode;
+                        bool deferredDownload = _usingDeferredDownload;
                         await DisposeProcessAsync().ConfigureAwait(false);
                         deadline.ThrowIfExpired();
                         if (wasHwDecode && !_hwDecodeUnavailable)
                         {
-                            // 硬解在首帧、seek 后或中途失败（含不完整帧或管道 IO 异常）时，单次回退至纯软件解码继续从 target 帧读取。
-                            _hwDecodeUnavailable = true;
+                            // 部分驱动不支持显式下载。先按原有 VAAPI 路径重试，硬解仍失败再退至软解。
+                            if (deferredDownload) _allowDeferredDownload = false;
+                            else _hwDecodeUnavailable = true;
                             await RestartAsync(target, deadline.Token).ConfigureAwait(false);
                             continue;
                         }
@@ -191,9 +200,11 @@ public sealed partial class FfmpegVideoFrameProvider
             lock (_buffers) _buffers.Push(buffer);
         }
 
-        private async Task<ReaderEnd> PrefetchAsync(Stream output, ChannelWriter<PrefetchedFrame> writer,
+        private async Task<ReaderEnd> PrefetchAsync(Stream pipe, Stream? connection, ChannelWriter<PrefetchedFrame> writer,
             long index, int length, CancellationToken token)
         {
+            using var socketStream = connection;
+            var output = socketStream ?? pipe;
             await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             byte[]? buffer = null;
             try
@@ -225,33 +236,81 @@ public sealed partial class FfmpegVideoFrameProvider
 
         private async Task RestartAsync(long target, CancellationToken token)
         {
-            await DisposeProcessAsync().ConfigureAwait(false);
             var args = new List<string> { "-v", "error" };
             AddSelfContainedArguments(args, _demuxer);
-            _usingHwDecode = TryAddHardwareDecodeArguments(args);
+            bool useHwDecode = TryAddHardwareDecodeArguments(args);
+            bool scaled = _outputWidth != Width || _outputHeight != Height;
+            bool deferDownload = useHwDecode && _allowDeferredDownload && target > 0
+                && _metadata.CanDeferVaapiDownload(scaled);
+            if (deferDownload)
+            {
+                args.AddRange(["-hwaccel_output_format", "vaapi"]);
+                if (_metadata.Codec == "vp9")
+                {
+                    // 缩放 VP9 时限制输入帧排队和逐滤镜工作线程，避免短定位创建多组全核线程。
+                    int threads = Math.Min(Environment.ProcessorCount, 4);
+                    args.AddRange(["-threads:v", "1", "-filter_threads", threads.ToString(CultureInfo.InvariantCulture)]);
+                }
+            }
             if (target > 0)
             { args.Add("-ss"); args.Add((target / FrameRate).ToString("0.######", CultureInfo.InvariantCulture)); }
             args.AddRange(["-i", _path, "-an", "-sn"]);
-            if (_outputWidth != Width || _outputHeight != Height)
+            // 精确定位的 trim 位于滤镜链前。保留关键帧至目标间的硬件表面，只回传实际输出的帧。
+            string? filter = null;
+            if (scaled)
             {
                 if (Width % _outputWidth == 0 && Height % _outputHeight == 0
                     && Width / _outputWidth == Height / _outputHeight)
                 {
                     int factor = Width / _outputWidth;
                     string shift = factor % 2 == 0 ? $",pad={Width + 1}:{Height + 1}:1:1,crop={Width}:{Height}:0:0" : string.Empty;
-                    args.AddRange(["-vf", $"format=bgra,format=gbrap{shift},zscale={_outputWidth}:{_outputHeight}:filter=point,format=bgra"]);
+                    filter = $"format=bgra,format=gbrap{shift},zscale={_outputWidth}:{_outputHeight}:filter=point,format=bgra";
                 }
                 else if (2L * Width == 3L * _outputWidth && 2L * Height == 3L * _outputHeight)
                 {
                     // 3:2 的源采样点交替落在 .75 和 .25，均不压在像素边界。先固定 BGRA 转色，
                     // 再按平面取样，避免 swscale 直接缩放 packed BGRA 时改动半透明像素的 alpha。
-                    args.AddRange(["-vf", $"format=bgra,format=gbrap,scale={_outputWidth}:{_outputHeight}:flags=neighbor,format=bgra"]);
+                    filter = $"format=bgra,format=gbrap,scale={_outputWidth}:{_outputHeight}:flags=neighbor,format=bgra";
                 }
-                else args.AddRange(["-vf", $"format=bgra,scale={_outputWidth}:{_outputHeight}:flags=neighbor"]);
+                else filter = $"format=bgra,scale={_outputWidth}:{_outputHeight}:flags=neighbor";
             }
-            args.AddRange(["-f", "rawvideo", "-pix_fmt", "bgra", "-"]);
+            if (deferDownload)
+                filter = filter is null ? "hwdownload,format=nv12" : "hwdownload,format=nv12," + filter;
+            if (filter is not null) args.AddRange(["-vf", filter]);
+            // rawvideo 只封装 BGRA。关闭输出端帧线程的排队。
+            args.AddRange(["-threads:v", "1", "-f", "rawvideo", "-pix_fmt", "bgra"]);
+            using var socket = !_socketUnavailable && _frameBytes >= 512 * 1024 && _ffmpegPath == DefaultExecutableName
+                ? UnixVideoOutput.TryCreate() : null;
+            args.Add(socket is null ? "-" : "unix:" + socket.Path);
             token.ThrowIfCancellationRequested();
-            _process = OwnedMediaProcess.Start(_ffmpegPath, args);
+            // 远跳时让新进程先打开输入和定位。旧进程及其管道完全回收后再接管，
+            // 从而保持单一缓冲池和唯一预取任务。新进程在这段时间只可写入有限的系统管道。
+            var next = OwnedMediaProcess.Start(_ffmpegPath, args);
+            Stream? connection;
+            try
+            {
+                await DisposeProcessAsync().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                connection = socket is null ? null
+                    : await socket.AcceptAsync(next.ProcessId, next.Errors, token).ConfigureAwait(false);
+            }
+            catch
+            {
+                await next.CloseAsync().ConfigureAwait(false);
+                throw;
+            }
+            if (socket is not null && connection is null)
+            {
+                // 协议不受支持或对端身份不符。保留同一解码、定位和缩放参数，只切换本来源输出。
+                _socketUnavailable = true;
+                await next.CloseAsync().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                args[^1] = "-";
+                next = OwnedMediaProcess.Start(_ffmpegPath, args);
+            }
+            _usingHwDecode = useHwDecode;
+            _usingDeferredDownload = deferDownload;
+            _process = next;
             _prefetchCancellation = new CancellationTokenSource();
             _frames = Channel.CreateBounded<PrefetchedFrame>(new BoundedChannelOptions(_plan.Prefetch)
             {
@@ -259,7 +318,7 @@ public sealed partial class FfmpegVideoFrameProvider
                 SingleWriter = true,
                 FullMode = BoundedChannelFullMode.Wait
             });
-            _reader = PrefetchAsync(_process.Output, _frames.Writer, target, _frameBytes, _prefetchCancellation.Token);
+            _reader = PrefetchAsync(_process.Output, connection, _frames.Writer, target, _frameBytes, _prefetchCancellation.Token);
             _nextFrameIndex = target;
             LastError = null;
         }
@@ -301,6 +360,7 @@ public sealed partial class FfmpegVideoFrameProvider
         {
             while (_recent.TryDequeue(out var cached)) ReturnBuffer(cached.Frame.Pixels);
             _usingHwDecode = false;
+            _usingDeferredDownload = false;
             var process = Interlocked.Exchange(ref _process, null);
             if (process is null) return;
             _prefetchCancellation!.Cancel();

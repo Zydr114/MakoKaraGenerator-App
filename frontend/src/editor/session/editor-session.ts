@@ -140,6 +140,11 @@ interface SelectionHint {
 
 /** 只影响时间的 changeSet 区域（规范 §6.5）；出现其他区域时整体重读。 */
 const TIMING_AREAS = new Set(['lyricsTiming', 'lyricsRubyTiming', 'timeline', 'renderInputs']);
+// 底色与画布尺寸共用 composition 区域。只认本地、单条背景命令的连续回执。
+const BACKGROUND_COMMANDS = new Set<ProjectCommand['type']>([
+  'composition.setBackgroundColor', 'composition.setBackgroundAsset', 'composition.clearBackground',
+  'composition.setBackgroundFit', 'composition.setBackgroundPlayback',
+]);
 /** 一次完整读取最多试几次（每次都因为修订前进而冲突时）。 */
 const READ_ATTEMPTS = 20;
 /** 不进歌词读模型的区域（W4 设计 §2.5）：编排页、外观页按修订各自读取，这里只更新摘要。 */
@@ -152,6 +157,26 @@ function outsideLyrics(changeSet: ProjectChangeSet): boolean {
   if (changeSet.requiresFullRefresh)
     return changeSet.areas.includes('performers') && changeSet.areas.every(a => a === 'performers' || a === 'renderInputs');
   return changeSet.areas.some((a) => OWN_READ_AREAS.has(a)) && changeSet.areas.every((a) => OWN_READ_AREAS.has(a) || a === 'renderInputs');
+}
+
+type VisualRefresh = 'settings' | 'presentation';
+
+/** 只含已知视觉投影的变化。styles 的行和元素 ID 是样式目标，不在歌词窗口内。 */
+function visualRefresh(change: ProjectChangeSet, command?: ProjectCommand['type']): VisualRefresh | undefined {
+  const { areas } = change;
+  if (!areas.includes('renderInputs')) return;
+  if (!change.branchIds.length && !change.lineIds.length && !change.tokenIds.length) {
+    if (areas.includes('composition') && areas.every(a => a === 'composition' || a === 'timeline' || a === 'renderInputs')) return 'settings';
+    if (areas.includes('background') && areas.includes('settings')
+        && areas.every(a => a === 'background' || a === 'settings' || a === 'resources' || a === 'renderInputs')) return 'settings';
+    if (areas.includes('lineLocalTransform') && areas.includes('orchestration')
+        && areas.every(a => a === 'orchestration' || a === 'lineLocalTransform' || a === 'renderInputs')) return 'presentation';
+  }
+  if (areas.includes('styles') && areas.every(a => a === 'styles' || a === 'renderInputs')) return 'presentation';
+  // 通用编排区域也可能来自包含歌词修改的组合撤销。只信任已知视觉命令的直接回执。
+  if ((command?.startsWith('orchestration.') || command?.startsWith('styles.') || command?.startsWith('presetApplications.'))
+      && areas.includes('orchestration')
+      && areas.every(a => a === 'styles' || a === 'orchestration' || a === 'presetApplications' || a === 'renderInputs')) return 'presentation';
 }
 
 // 撤销、重做画面设置时服务端只报告 project。只信任回执中刚移到对侧的已知设置历史项。
@@ -187,6 +212,7 @@ export class EditorSession {
   private refreshing: Promise<void> | undefined;
   /** 待整体重读。 */
   private fullRefresh = false;
+  private settingsStale = false;
   private performersStale = false;
   /** 待按缓存行序重读的行 ID。 */
   private readonly staleLines = new Set<string>();
@@ -194,6 +220,7 @@ export class EditorSession {
   private invalidatedRevision: Revision | undefined;
   /** 从此修订到当前摘要修订之间的每一步都已确认为纯计时变化。 */
   private timingChangesSince: Revision | undefined;
+  private backgroundChangesSince: Revision | undefined;
   /** 只保存最近一条本会话写入的修订对，不持有回执中的素材与导入报告。 */
   private lastWrite: { before: Revision; after: Revision } | undefined;
   private disposed = false;
@@ -237,8 +264,12 @@ export class EditorSession {
   }
 
   /** 接上一个已在服务端打开的工程会话并读取读模型。 */
-  static async attach(client: MakoClient, projectSessionId: string, options: { composition?: Composition } = {}): Promise<EditorSession> {
-    const [summary, capabilities] = await Promise.all([client.projects.get(projectSessionId), client.capabilities()]);
+  static async attach(client: MakoClient, projectSessionId: string,
+    options: { composition?: Composition; summary?: ProjectSessionSummary } = {}): Promise<EditorSession> {
+    const [summary, capabilities] = await Promise.all([
+      options.summary?.projectSessionId === projectSessionId ? options.summary : client.projects.get(projectSessionId),
+      client.capabilities(),
+    ]);
     const session = new EditorSession(client, summary, capabilities.features, options.composition);
     await session.refresh();
     return session;
@@ -277,6 +308,14 @@ export class EditorSession {
     return to === this.state.summary.projectRevision
       && this.timingChangesSince !== undefined
       && !isNewerRevision(this.timingChangesSince, from)
+      && isNewerRevision(to, from);
+  }
+
+  /** 仅可复用不依赖背景的编排、样式投影。渲染输入和设置仍按新修订刷新。 */
+  hasOnlyBackgroundChanges(from: Revision, to: Revision): boolean {
+    return to === this.state.summary.projectRevision
+      && this.backgroundChangesSince !== undefined
+      && !isNewerRevision(this.backgroundChangesSince, from)
       && isNewerRevision(to, from);
   }
 
@@ -390,9 +429,10 @@ export class EditorSession {
   /**
    * 修订 revision 带来的变化：按 changeSet 只重读受影响的行；最小投影、结构变化、
    * requiresFullRefresh（含 changeSet 超过 16 KiB 时清空 ID 的情况）或缺少 changeSet 时整体重读。
-   * 只涉及编排或分配时不重读歌词，只更新摘要：命令回执已经带了摘要，事件带 summary。
+   * 已确认歌词投影覆盖本修订的视觉变化，只完整回读受影响的模型。
    */
-  private invalidate(revision: Revision, changeSet: ProjectChangeSet | undefined, summary?: ProjectSessionSummary): Promise<void> {
+  private invalidate(revision: Revision, changeSet: ProjectChangeSet | undefined, summary?: ProjectSessionSummary,
+    commandRefresh?: VisualRefresh): Promise<void> {
     if (this.invalidatedRevision !== undefined && !isNewerRevision(revision, this.invalidatedRevision)) {
       return this.kick();
     }
@@ -400,7 +440,11 @@ export class EditorSession {
     if ((!changeSet || rosterChanged || (changeSet.requiresFullRefresh && !changeSet.areas.length))
       && this.supports('project-sessions.performers.read')) this.performersStale = true;
     this.invalidatedRevision = revision;
-    if (summary) this.writeSummary({ ...this.state.summary, ...summary }, changeSet);
+    const visual = summary ? this.writeSummary({ ...this.state.summary, ...summary }, changeSet) : commandRefresh;
+    if (visual) {
+      if (visual === 'settings') this.settingsStale = true;
+      return this.kick();
+    }
     if (changeSet && this.state.readModel === 'editable' && outsideLyrics(changeSet)) return this.kick();
     if (!changeSet || changeSet.requiresFullRefresh || this.state.readModel === 'minimal') {
       this.fullRefresh = true;
@@ -412,20 +456,27 @@ export class EditorSession {
     return this.kick();
   }
 
+  private needsRefresh(): boolean {
+    return this.fullRefresh || this.settingsStale || this.performersStale || this.staleLines.size > 0;
+  }
+
   private kick(): Promise<void> {
     if (this.refreshing) return this.refreshing;
-    if (!this.fullRefresh && !this.performersStale && !this.staleLines.size) return Promise.resolve();
+    if (!this.needsRefresh()) return Promise.resolve();
     if (!this.state.syncing) this.patch({ syncing: true });
     this.refreshing = (async () => {
       try {
-        while (!this.disposed && (this.fullRefresh || this.performersStale || this.staleLines.size > 0)) {
+        while (!this.disposed && this.needsRefresh()) {
           if (!this.state.syncing) this.patch({ syncing: true });
           if (this.fullRefresh) {
             this.fullRefresh = false;
+            this.settingsStale = false;
             const invalidatedRevision = this.invalidatedRevision;
             await this.readOnce(invalidatedRevision);
             if (this.state.refreshFailed) this.patch({ refreshFailed: undefined });
             if (invalidatedRevision === this.invalidatedRevision) this.staleLines.clear();
+          } else if (this.settingsStale) {
+            await this.readSettings();
           } else if (this.performersStale) {
             try {
               await this.readPerformers(this.latestRevision);
@@ -446,6 +497,23 @@ export class EditorSession {
       }
     })();
     return this.refreshing;
+  }
+
+  private async readSettings(): Promise<void> {
+    const revision = this.state.summary.projectRevision;
+    try {
+      const settings = await this.client.projects.settings(this.projectSessionId, revision);
+      if (this.state.summary.projectRevision !== revision) return; // 快速修改，下一轮直接取最新设置。
+      if (settings.projectSessionId !== this.projectSessionId || settings.projectRevision !== revision) {
+        this.fullRefresh = true;
+        return;
+      }
+      this.settingsStale = false;
+      this.patch({ settings, ...(!this.needsRefresh() && { syncing: false }) });
+    } catch (error) {
+      if (!(error instanceof BackendError && error.code === 'revisionConflict')) throw error;
+      if (this.state.summary.projectRevision === revision) this.fullRefresh = true;
+    }
   }
 
   private async readPerformers(revision: Revision): Promise<void> {
@@ -521,7 +589,7 @@ export class EditorSession {
     } finally {
       // 网络错误前已完成的窗口仍生效。所有待刷行读完后才推进歌词修订；若刷新队列已清空则一并结束 syncing 减少一次广播。
       if (updated) {
-        const done = !this.fullRefresh && !this.performersStale && this.staleLines.size === 0;
+        const done = !this.needsRefresh();
         this.apply({
           linesByBranch,
           ...(this.staleLines.size === 0 ? { linesRevision: revision } : {}),
@@ -536,22 +604,30 @@ export class EditorSession {
    * 只要每次读到的修订都比上次冲突时新就继续；同一修订又冲突，或重试满 READ_ATTEMPTS 次，才放弃。
    */
   private async readOnce(invalidatedRevision?: Revision): Promise<void> {
+    // 首次进入编辑器时已有任务终态或刚读取的摘要。只有带修订门禁的投影能校验它。
+    const initial = this.state.readModel === 'editable' && this.state.linesRevision === undefined && !this.state.refreshFailed
+      ? this.state.summary : undefined;
     let conflicted: Revision | undefined;
     for (let attempt = 1; ; attempt++) {
       let revision: Revision | undefined;
       try {
-        const summary = await this.client.projects.get(this.projectSessionId);
+        const summary = attempt === 1 && initial ? initial : await this.client.projects.get(this.projectSessionId);
         revision = summary.projectRevision;
-        if (this.performersStale) await this.readPerformers(revision);
         if (this.state.readModel === 'editable') {
-          const [branchesPage, settings] = await Promise.all([
+          const [branchesPage, settings, roster] = await Promise.all([
             this.client.projects.branches(this.projectSessionId, revision),
             this.client.projects.settings(this.projectSessionId, revision),
+            this.performersStale ? this.client.projects.performers(this.projectSessionId, revision) : undefined,
           ]);
           const linesByBranch: Record<string, EditorLine[]> = {};
-          for (const branch of branchesPage.branches) {
-            linesByBranch[branch.id] = (await this.client.projects.allLines(this.projectSessionId, branch.id, revision)).map(fromEditableLine);
+          // 同时在读的来源最多两个，保留来源顺序和单来源窗口的预算退避。
+          const branches = branchesPage.branches;
+          for (let i = 0; i < branches.length; i += 2) {
+            const pair = branches.slice(i, i + 2);
+            const pages = await Promise.all(pair.map(b => this.client.projects.allLines(this.projectSessionId, b.id, summary.projectRevision)));
+            pair.forEach((branch, index) => { linesByBranch[branch.id] = pages[index]!.map(fromEditableLine); });
           }
+          if (roster && !this.fullRefresh && invalidatedRevision === this.invalidatedRevision) this.performersStale = false;
           // 读取期间用户可能换了来源：读完再按当时的来源决定，来源已不存在才回到主来源。
           const branchId = branchesPage.branches.some((b) => b.id === this.state.branchId) ? this.state.branchId : branchesPage.primaryBranchId;
           const done = !this.fullRefresh && !this.performersStale && invalidatedRevision === this.invalidatedRevision;
@@ -561,11 +637,13 @@ export class EditorSession {
             branches: branchesPage.branches,
             primaryBranchId: branchesPage.primaryBranchId,
             settings,
+            ...(roster && !this.performersStale && { performers: roster.performers }),
             linesByBranch,
             linesRevision: revision,
             ...(done ? { syncing: false } : {}),
           });
         } else {
+          if (this.performersStale) await this.readPerformers(revision);
           const response = await this.client.projects.lyrics(this.projectSessionId, this.state.branchId);
           // 最小投影不带修订门禁：摘要与歌词之间若有新命令，以歌词响应自带的修订为准，摘要随后再读。
           const fresh = response.projectRevision === summary.projectRevision ? summary : await this.client.projects.get(this.projectSessionId);
@@ -596,17 +674,23 @@ export class EditorSession {
     const { summary, ...content } = next;
     const patch = { ...content, lines, selection: reconcileSelection(lines, this.state.selection) };
     if (summary && !isNewerRevision(this.state.summary.projectRevision, summary.projectRevision)) {
-      this.trackTimingChanges(summary.projectRevision);
+      this.trackChanges(summary.projectRevision);
       this.patch({ ...patch, summary });
     } else {
       this.patch(patch);
     }
   }
 
-  private trackTimingChanges(revision: Revision, changeSet?: ProjectChangeSet, previousRevision?: Revision): boolean {
+  private trackChanges(revision: Revision, changeSet?: ProjectChangeSet, previousRevision?: Revision,
+    command?: ProjectCommand['type']): boolean {
     const current = this.state.summary.projectRevision;
     if (!isNewerRevision(revision, current)) return false;
     const consecutive = previousRevision === undefined ? BigInt(revision) === BigInt(current) + 1n : previousRevision === current;
+    this.backgroundChangesSince = previousRevision === current && command && BACKGROUND_COMMANDS.has(command)
+      && BigInt(revision) === BigInt(current) + 1n && changeSet && visualRefresh(changeSet, command) === 'settings'
+      && changeSet.areas.includes(command === 'composition.setBackgroundColor' ? 'composition' : 'background')
+      ? this.backgroundChangesSince ?? current
+      : undefined;
     this.timingChangesSince = consecutive && changeSet && !changeSet.requiresFullRefresh
       && changeSet.areas.length > 0 && changeSet.areas.every((area) => TIMING_AREAS.has(area))
       ? this.timingChangesSince ?? current
@@ -614,12 +698,19 @@ export class EditorSession {
     return consecutive;
   }
 
-  private writeSummary(summary: ProjectSessionSummary, changeSet?: ProjectChangeSet, previousRevision?: Revision): void {
+  private writeSummary(summary: ProjectSessionSummary, changeSet?: ProjectChangeSet, previousRevision?: Revision,
+    command?: ProjectCommand['type']): VisualRefresh | undefined {
     if (!isNewerRevision(this.state.summary.projectRevision, summary.projectRevision)) {
-      const consecutive = this.trackTimingChanges(summary.projectRevision, changeSet, previousRevision);
+      const consecutive = this.trackChanges(summary.projectRevision, changeSet, previousRevision, command);
       // 歌词未失效且确实覆盖了上一修订时，后续预演与导出可直接复用同一份行投影。
-      const unchanged = consecutive && changeSet && this.state.linesRevision === this.state.summary.projectRevision && outsideLyrics(changeSet);
+      const covered = consecutive && changeSet && this.state.linesRevision === this.state.summary.projectRevision;
+      const visual = covered && this.state.readModel === 'editable' && !this.state.refreshFailed
+        && summary.lyricsLineCount === this.state.summary.lyricsLineCount && summary.audioAssetId === this.state.summary.audioAssetId
+        && (!this.refreshing || this.settingsStale) && !this.fullRefresh && !this.performersStale && !this.staleLines.size
+        ? visualRefresh(changeSet, command) : undefined;
+      const unchanged = covered && (visual || outsideLyrics(changeSet));
       this.patch({ summary, ...(unchanged && { linesRevision: summary.projectRevision }) });
+      return visual;
     }
   }
 
@@ -640,13 +731,13 @@ export class EditorSession {
       let refreshed: Promise<void> | undefined;
       let hint: SelectionHint | undefined;
       this.batch(() => {
-        this.writeSummary({
+        const visual = this.writeSummary({
           ...this.state.summary,
           projectRevision: response.projectRevision,
           isDirty: response.isDirty,
           canUndo: response.canUndo,
           canRedo: response.canRedo,
-        }, response.changed ? response.changeSet : undefined, response.previousRevision);
+        }, response.changed ? response.changeSet : undefined, response.previousRevision, command.type);
         if (response.changed) {
           // 当前操作已有结果。保留错误、后端诊断和等待期间到来的新提示。
           if (priorNotice && priorNotice === this.state.notice && (
@@ -665,7 +756,7 @@ export class EditorSession {
               preservesEstimates(command.type, response)) {
             this.patch({ estimates: { revision: response.projectRevision, targets: previous.targets } });
           }
-          refreshed = this.invalidate(response.projectRevision, response.changeSet);
+          refreshed = this.invalidate(response.projectRevision, response.changeSet, undefined, visual);
           if (!options?.preserveSelection) hint = selectionHint(response);
         } else {
           this.patch({ notice: { level: 'info', message: t('session.notice.noChange') } });

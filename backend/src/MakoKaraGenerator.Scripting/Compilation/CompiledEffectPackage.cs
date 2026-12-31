@@ -170,7 +170,7 @@ public sealed partial class CompiledEffectPackage
                 try
                 {
                     module.ValidateEntry<V2.IPureKaraokeEffect>(controller.EntryType);
-                    if (controller.Outputs.Any(output => output.Requires.Contains(V2.CapabilityNames.TokenTypography, StringComparer.Ordinal)))
+                    if (controller.Outputs.Any(static output => output.DeclaresTokenTypography))
                         module.ValidateEntry<V2.ITokenTypographyEffect>(controller.EntryType);
                 }
                 catch (Exception error) when (error is not OperationCanceledException)

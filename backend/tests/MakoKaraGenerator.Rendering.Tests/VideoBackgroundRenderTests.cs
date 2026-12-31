@@ -320,14 +320,59 @@ public sealed class VideoBackgroundRenderTests : IDisposable
         Assert.Equal(new SkiaSharp.SKColor(40, 220, 30, 255), bitmap.GetPixel(2, 1));
     }
 
-    private sealed class PaddedFrameSource(VideoFrame frame) : IVideoFrameSource
+    [Fact]
+    public void 重复借用稳定源帧只固定一次且不同管线各自持有快照()
     {
+        byte[] pixels = [19, 83, 211, 1, 0xcc, 0xcc, 0xcc, 0xcc, 97, 8, 23, 0, 0xcc, 0xcc, 0xcc, 0xcc];
+        var frame = new VideoFrame(1, 2, 8, pixels);
+        using var source = new PaddedFrameSource(frame, stable: true);
+        using var video = new VideoBackgroundFrameSource(source);
+        using var first = new VideoBackgroundFrameSource.Snapshot();
+        using var another = new VideoBackgroundFrameSource.Snapshot();
+        var initial = video.GetFrameCore(0, 1, 2, first, default)!;
+        Assert.True(initial.IsImmutable);
+        Assert.Equal(SKAlphaType.Unpremul, initial.AlphaType);
+        Assert.Equal(new byte[] { 19, 83, 211, 1, 97, 8, 23, 0 }, initial.Bytes);
+        Assert.Same(initial, video.GetFrameCore(16_666, 1, 2, first, default));
+        var held = video.GetFrameCore(16_666, 1, 2, another, default)!;
+        Assert.NotSame(initial, held);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => video.GetFrameCore(16_666, 1, 2, first, cancelled.Token));
+
+        // The original borrowed array can be reused only behind a new frame identity.
+        pixels[0] = 157;
+        source.Frame = new VideoFrame(1, 2, 8, pixels);
+        var next = video.GetFrameCore(40_000, 1, 2, first, default)!;
+        Assert.NotSame(initial, next);
+        Assert.Equal(IntPtr.Zero, initial.Handle);
+        Assert.Equal(157, next.Bytes[0]);
+        Assert.Equal(19, held.Bytes[0]);
+    }
+
+    [Fact]
+    public void 普通解码器原地覆写同一个帧对象时不会命中稳定快照()
+    {
+        var frame = new VideoFrame(1, 1, 4, [0, 16, 32, 255]);
+        using var video = new VideoBackgroundFrameSource(new PaddedFrameSource(frame));
+        using var snapshot = new VideoBackgroundFrameSource.Snapshot();
+        var original = video.GetFrameCore(0, 1, 1, snapshot, default)!;
+        frame.Pixels[0] = 128;
+        var next = video.GetFrameCore(50_000, 1, 1, snapshot, default)!;
+        Assert.NotSame(original, next);
+        Assert.Equal(frame.Pixels, next.Bytes);
+    }
+
+    private sealed class PaddedFrameSource(VideoFrame frame, bool stable = false) : IVideoFrameSource
+    {
+        public VideoFrame Frame { get; set; } = frame;
+        public bool HasStableFrameIdentity => stable;
         public long DurationUs => 1_000_000;
         public double FrameRate => 30d;
-        public int Width => frame.Width;
-        public int Height => frame.Height;
+        public int Width => Frame.Width;
+        public int Height => Frame.Height;
         public string? LastError => null;
-        public bool TryGetFrame(long sourceTimeUs, out VideoFrame? result) { result = frame; return true; }
+        public bool TryGetFrame(long sourceTimeUs, out VideoFrame? result) { result = Frame; return true; }
         public void Dispose() { }
     }
 

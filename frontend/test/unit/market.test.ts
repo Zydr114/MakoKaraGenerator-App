@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MakoClient } from '../../src/client';
 import { resolveStoredLibrarySection } from '../../src/editor/library/LibraryPage';
 import { ComponentLibraryStore } from '../../src/editor/library/component-library-store';
-import { marketPackageIncompatibility } from '../../src/editor/market/market-compatibility';
+import { MARKET_SDK_CAPABILITIES, marketPackageIncompatibility } from '../../src/editor/market/market-compatibility';
 import { MarketInstallNotice } from '../../src/editor/market/MarketInstallNotice';
 import { MarketCard } from '../../src/editor/market/MarketCard';
 import { MarketDetailPreview, MarketDetailSpecs } from '../../src/editor/market/MarketDetailDialog';
@@ -208,6 +209,30 @@ describe('市场请求', () => {
 });
 
 describe('市场安装', () => {
+  it('预检能力与公开 SDK 原始及增量签名完全一致', () => {
+    const snapshots = new URL('../../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/', import.meta.url);
+    const capabilities = ['sdk-v2-public-surface.txt', 'sdk-v2-public-surface.additions.txt'].flatMap(file => {
+      const lines = readFileSync(new URL(file, snapshots), 'utf8').split(/\r?\n/);
+      const start = lines.indexOf('type static class MakoKaraGenerator.Scripting.V2.CapabilityNames');
+      expect(start).toBeGreaterThan(-1);
+      const next = lines.findIndex((line, index) => index > start && line.startsWith('type '));
+      return lines.slice(start + 1, next === -1 ? undefined : next)
+        .flatMap(line => /^  field const System\.String \w+ = (.+)$/.exec(line)?.slice(1) ?? []);
+    });
+    expect(MARKET_SDK_CAPABILITIES).toEqual(new Set(capabilities));
+  });
+
+  it.each(['sdk.api.2.10.r2', 'cluster.future', 'SDK.API.2.10.R1'])('目录保留未知必需能力 %s，在下载前阻止安装', async missing => {
+    const pkg = { ...samplePackage(), requires: ['token.affine', 'sdk.api.2.10.r1'] };
+    expect(marketPackageIncompatibility(pkg)).toBeUndefined();
+    const [future] = normalizeMarketCatalog(catalog({ ...pkg, requires: [...pkg.requires, missing] })).packages;
+    const { components, inspect } = componentLibrary(pkg);
+    const fetchImpl = proxyFetch({});
+    await expect(installMarketPackage(future!, components, { fetchImpl })).rejects.toThrow(missing);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(inspect).not.toHaveBeenCalled();
+  });
+
   it.each(['2.0.0', '2.1.0', '2.11.0', '2.10', '2.10.01', '2.10.2147483648'])('保留 SDK %s 的浏览信息，下载前明确阻止安装', async (sdkVersion) => {
     const pkg = { ...samplePackage(), sdkVersion };
     const { components, inspect } = componentLibrary(pkg);

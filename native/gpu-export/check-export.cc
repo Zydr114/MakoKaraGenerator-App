@@ -247,7 +247,9 @@ int main(int argc, char **argv) {
                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &uv_color, 1,
                          &range);
 
-    float y_val = (122.0f + 20.0f * (float(i) / float(total_frames))) / 255.0f;
+    // Distinct values across slot reuses expose out-of-order consumption.
+    constexpr uint8_t kLuma[] = {122, 184, 63, 151, 96, 203, 70};
+    float y_val = static_cast<float>(kLuma[(i / 4) % 7]) / 255.0f;
     VkClearColorValue y_color{};
     y_color.float32[0] = y_val;
     y_color.float32[1] = y_val;
@@ -321,6 +323,12 @@ int main(int argc, char **argv) {
   double sec = std::chrono::duration<double>(t1 - t0).count();
   if (st != MKG_GPU_EXPORT_OK)
     Die(err.message, err.native_code);
+
+  if (stats.frames_submitted != total_frames ||
+      stats.gpu_copies != total_frames / 4 ||
+      stats.frames_repeated != total_frames * 3 / 4 ||
+      stats.cpu_readbacks != 0 || stats.packets_written != total_frames)
+    Die("unexpected frame or copy counters");
 
   std::printf("OK (multi-lane=%u): %llu frames (%llu gpu_copies, %llu repeated, %llu cpu_readbacks, %llu packets, %llu bytes) in %.3fs (%.1f fps)\n",
               kLaneCount,

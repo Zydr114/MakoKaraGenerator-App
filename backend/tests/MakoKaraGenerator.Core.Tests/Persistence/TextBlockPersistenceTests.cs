@@ -138,6 +138,68 @@ public sealed class TextBlockPersistenceTests
         Assert.Equal(edited, File.ReadAllText(path));
     }
 
+    private static Project SharedFieldProject(int extraCharacters, int references = 12)
+    {
+        var p = Project.Create("重复字段", new() { OutputDurationUs = 5_000_000 },
+            LyricsDocument.Create([LyricLine.Create("verse", "A", new(0, 4_000_000), TimingStatus.Confirmed,
+                [LyricToken.Create("token", "A", new(0, 4_000_000), TimingStatus.Confirmed)])]));
+        // 4 个启用块各含 12 × 4000 + 2000 个 UTF-16 单元。第五个块停用，额外文字只放在第一块。
+        var blocks = Enumerable.Range(0, 5).Select(i => new SceneContainerDefinition
+        {
+            Id = $"node/caption-{i}", TextBlock = new()
+            {
+                Enabled = i != 4, Timing = new() { Mode = TextBlockTimeMode.FullDuration },
+                Rows = [new() { Id = "row", Spans = [
+                    .. Enumerable.Range(0, references).Select(j => new TextBlockSpan { Id = $"s{j}", FieldId = "artist" }),
+                    new() { Id = "label", Text = new string('a', 2000 + (i == 0 ? extraCharacters : 0)) },
+                ] }],
+            },
+        });
+        return p with { LyricPresentation = p.LyricPresentation with
+        {
+            Nodes = p.LyricPresentation.Nodes.AddRange(blocks),
+            SongFields = [new("artist", "演唱", new string('x', 3998) + "𠀀")],
+        } };
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    public void 启用字幕累计长度只提示一次且不阻止保存重开和导出(int extraCharacters, int warnings)
+    {
+        var p = SharedFieldProject(extraCharacters);
+        var report = ProjectValidator.Validate(p, ValidationContext.Export);
+        Assert.False(report.HasErrors);
+        Check(report.Issues);
+        using TemporaryDirectory dir = new();
+        List<ProjectIssue> saved = [];
+        ProjectStore.Save(p, dir.Path, saved);
+        Check(saved);
+        var loaded = ProjectStore.Load(dir.Path);
+        Assert.True(loaded.CanExport);
+        Assert.Equal(p, loaded.Project);
+        Check(loaded.Report.Issues);
+
+        void Check(IEnumerable<ProjectIssue> issues)
+        {
+            var size = issues.Where(issue => issue.Code == DiagnosticCode.LargeTextBlockExpansion).ToArray();
+            Assert.Equal(warnings, size.Length);
+            Assert.All(size, issue => Assert.Equal(IssueSeverity.Warning, issue.Severity));
+        }
+    }
+
+    [Fact]
+    public void 字幕总长度提示不覆盖单块超限错误()
+    {
+        var p = SharedFieldProject(0, references: 16);
+        var report = PresentationValidator.Validate(p);
+        Assert.True(report.HasErrors);
+        Assert.Contains(report.Issues, issue => issue.Code == DiagnosticCode.LargeTextBlockExpansion);
+        Assert.Contains(report.Issues, issue => issue.Severity == IssueSeverity.Error && issue.Message.Contains("65536", StringComparison.Ordinal));
+        using TemporaryDirectory dir = new();
+        Assert.Throws<EffectPackageException>(() => ProjectStore.Save(p, dir.Path));
+    }
+
     [Fact]
     public void 不能把文本块当做歌词布局或写入悬空引用()
     {

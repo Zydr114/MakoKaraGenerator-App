@@ -2,6 +2,8 @@
 // 算好的变量写到 <html> 上；同时缓存两套变量串，index.html 的内联脚本在 React 启动前先写上，首帧不闪。
 
 import { ObservableValue } from '../../client';
+import { THEME_CACHE_KEY, THEME_CACHE_VERSION, THEME_STORAGE_KEY } from './bootstrap';
+export { THEME_CACHE_KEY, THEME_CACHE_VERSION, THEME_STORAGE_KEY } from './bootstrap';
 import { normalizeSeed, schemeCss } from './colors';
 import { DEFAULT_SKIN, SKIN_IDS, SKINS, isSkinId, type SkinId } from './skin';
 
@@ -21,12 +23,6 @@ export interface ThemeState extends ThemePrefs {
 }
 
 export const DEFAULT_THEME: ThemePrefs = { mode: 'auto', skin: DEFAULT_SKIN, seeds: {}, vivid: false };
-export const THEME_STORAGE_KEY = 'mako.theme';
-/** 首帧缓存：{ key, light, dark }，每次应用主题时更新。index.html 的内联脚本按明暗取其中一份。 */
-export const THEME_CACHE_KEY = 'mako.theme-cache';
-/** 缓存键为 版本:风格:种子色[:vivid]。调整动态角色时同步递增 index.html 中的版本。 */
-export const THEME_CACHE_VERSION = 'v3';
-
 const MODES: readonly ThemeMode[] = ['auto', 'light', 'dark'];
 
 /** 逐项解析偏好，哪项不合法就用默认值，整体不合法（不是 JSON 对象）就全用默认值。 */

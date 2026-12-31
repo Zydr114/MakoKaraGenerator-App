@@ -18,7 +18,7 @@ it('540p24 档按画布等比缩小，保持偶数与最小边，不放大小工
 const deferred=()=>{let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done;});return {promise,resolve};};
 beforeEach(()=>vi.stubGlobal('window',{}));
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
-function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;resizeGate?:Promise<void>;onCreate?:()=>void;onReplace?:()=>void;createError?:()=>Error|undefined;replaceError?:()=>Error|undefined;replaceFails?:()=>boolean;resizeUnknown?:boolean;resizeError?:BackendError;acceptanceEnabled?:boolean;transportFor?:(api:PreviewStreamApi)=>PreviewStreamTransport}={}){
+function fixture(options:{hot?:boolean;createGate?:Promise<void>;replaceGate?:Promise<void>;resizeGate?:Promise<void>;onCreate?:()=>void;onReplace?:()=>void;createError?:()=>Error|undefined;replaceError?:()=>Error|undefined;replaceFails?:()=>boolean;resizeUnknown?:boolean;resizeError?:BackendError;acceptanceEnabled?:boolean;transportFor?:(api:PreviewStreamApi)=>PreviewStreamTransport}={}){
   const calls:string[]=[];let nextId=0;let attached=false;
   const creates:GpuPreviewCreateInput[]=[];
   const resizes:{expectedStreamRevision:string;size:GpuPreviewStreamState['size']}[]=[];
@@ -29,7 +29,19 @@ function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;r
   const state=(id:string,source:GpuPreviewStreamState['source'],generation='1',alphaMode:GpuPreviewStreamState['alphaMode']='opaque',api:PreviewStreamApi='vulkan'):GpuPreviewStreamState=>({streamId:id,streamRevision:generation,inputGeneration:generation,registrationState:'ready',source,size:{width:1280,height:720},alphaMode,textureAlphaMode:'premultiplied',api,transport:options.transportFor?.(api)??(api==='cpu'?'shm':'dma-buf'),producerEpoch:generation,poolGeneration:'1',slotCount:3,allocationBytes:4096,lastAppliedControlSeq:0});
   const client={gpuPreview:{
     create:async(input:GpuPreviewCreateInput)=>{const src=input.source!;calls.push(`create:${src.sourceId}`);creates.push(input);options.onCreate?.();await options.createGate;const err=options.createError?.();if(err)throw err;const next={...state(`s${++nextId}`,src,'1',input.alphaMode,input.api),size:input.size};streams.set(next.streamId,next);return next;},
-    replaceInput:async(id:string,input:{source:GpuPreviewStreamState['source']})=>{calls.push(`replace:${id}`);options.onReplace?.();await options.replaceGate;const err=options.replaceError?.();if(err)throw err;if(options.replaceFails?.())throw new Error('replace failed');const prev=streams.get(id)!;const next={...state(id,input.source,'2',prev.alphaMode,prev.api),size:prev.size};streams.set(id,next);return next;},
+    replaceInput:async(id:string,input:{source:GpuPreviewStreamState['source']})=>{
+      calls.push(`replace:${id}`);
+      options.onReplace?.();
+      await options.replaceGate;
+      const err=options.replaceError?.();
+      if(err)throw err;
+      if(options.replaceFails?.())throw new Error('replace failed');
+      const prev=streams.get(id)!;
+      const generation=String(Number(prev.inputGeneration)+1);
+      const next={...state(id,input.source,generation,prev.alphaMode,prev.api),size:prev.size,...(options.hot&&{producerEpoch:prev.producerEpoch})};
+      streams.set(id,next);
+      return next;
+    },
     resize:async(id:string,input:typeof resizes[number])=>{
       calls.push(`resize:${id}`);resizes.push(input);await options.resizeGate;
       if(options.resizeError)throw options.resizeError;
@@ -55,6 +67,115 @@ function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;r
   const samples:number[]=[];
   return {calls,creates,resizes,closes,streams,make,show,samples,playbackStates,emit:(event:DesktopPreviewEvent)=>listeners.forEach(listener=>listener(event))};
 }
+it.each(['shm', 'dma-buf'] as const)('attaches immediately when the %s canvas is already committed',async transport=>{
+  const canvas={tagName:'CANVAS',isConnected:true,dataset:{previewTransport:transport,previewApi:'vulkan'}};
+  vi.stubGlobal('document',{getElementById:(id:string)=>id==='mako-gpu-preview'?canvas:null});
+  const raf=vi.fn((run: FrameRequestCallback)=>run(performance.now()));
+  vi.stubGlobal('requestAnimationFrame',raf);
+  const f=fixture({transportFor:()=>transport});const controller=f.make();
+  try{
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    expect(raf).not.toHaveBeenCalled();
+    expect(f.calls).toEqual(['create:p1','attach:s1:1','playback']);
+    controller.setEnabled(false);
+    await flushDesktopPreviewOperations();
+    canvas.dataset.previewTransport=transport==='shm'?'dma-buf':'shm';
+    controller.setEnabled(true);
+    await flushDesktopPreviewOperations();
+    expect(raf).toHaveBeenCalledOnce();
+    expect(f.calls.slice(-3)).toEqual(['create:p1','attach:s2:1','playback']);
+  }finally{controller.dispose();await flushDesktopPreviewOperations();}
+});
+
+it.each(['hide','suspend','dispose'] as const)('等待画布期间 %s 不依赖隐藏窗口的下一帧', async action => {
+  const started = deferred();
+  let draw: FrameRequestCallback | undefined;
+  let mounted = false;
+  const canvas = { tagName:'CANVAS', isConnected:true, dataset:{ previewTransport:'dma-buf', previewApi:'vulkan' } };
+  vi.stubGlobal('document', { getElementById:() => mounted ? canvas : null });
+  vi.stubGlobal('requestAnimationFrame',(callback: FrameRequestCallback) => { draw=callback; started.resolve(); return 17; });
+  const cancel = vi.fn();
+  vi.stubGlobal('cancelAnimationFrame',cancel);
+  const f=fixture();
+  const controller=f.make();
+  try {
+    f.show(controller);
+    await started.promise;
+    const closing = action === 'suspend' ? suspendProjectPreviewForClose('p1') : undefined;
+    if (action === 'dispose') controller.dispose();
+    if (action === 'hide') controller.setEnabled(false);
+    expect(cancel).toHaveBeenCalledWith(17);
+    const resume = await closing;
+    await flushDesktopPreviewOperations();
+    expect(f.calls).toEqual(['create:p1','close:s1']);
+    if (resume) {
+      mounted = true;
+      resume();
+      await flushDesktopPreviewOperations();
+      expect(f.calls.slice(-3)).toEqual(['create:p1','attach:s2:1','playback']);
+    }
+  } finally {
+    controller.dispose();
+    draw?.(performance.now());
+    await flushDesktopPreviewOperations();
+  }
+});
+
+it('captures media updates during create before attaching and sending the first playback',async()=>{
+  const f=fixture({onCreate:()=>{controller.refreshInput();controller.refreshInput();}});
+  const controller=f.make();
+  try{
+    controller.refreshInput();
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    expect(f.calls).toEqual(['create:p1','replace:s1','attach:s1:2','playback']);
+  }finally{controller.dispose();await flushDesktopPreviewOperations();}
+});
+
+it.each(['null', 'warning'] as const)('limits playback UI notifications with %s wire diagnostics without delaying seeks or warning changes',async kind=>{
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const f=fixture(); const controller=f.make();
+  const playing: GpuPlaybackState = {
+    mode:'playing', mediaTimeUs:0, rate:1, targetFps:60, timelineResetId:'playing', samplePerformanceMs:now,
+  };
+  const warning = (message: string) => ({ total:1, warningCount:1, errorCount:0, truncated:false,
+    items:[{ severity:'warning', code:'BackgroundMediaUnavailable', message }] });
+  const draw = (timeUs: number, diagnostics: ReturnType<typeof warning> | null, reset='playing') => {
+    // 两种传输都经过 Worker JSON。无诊断时是 null，有诊断时每帧得到新对象。
+    f.emit(JSON.parse(JSON.stringify({ type:'drawn',streamId:'s1',producerEpoch:'1',inputGeneration:'1',
+      timelineResetId:reset,timeUs,diagnostics })));
+  };
+  try{
+    controller.show(revision('1'),playing);
+    await flushDesktopPreviewOperations();
+    const publish=vi.fn();
+    controller.state$.subscribe(publish);
+    for(let i=0;i<60;i++){
+      now=i*1000/60;
+      draw(Math.round(now*1000),kind==='warning'?warning('背景资源不可用'):null);
+    }
+    expect(publish).toHaveBeenCalledTimes(12);
+    draw(990_000,warning('诊断变化'));
+    expect(publish).toHaveBeenCalledTimes(13);
+    expect(controller.state$.get().diagnostics?.items[0]?.message).toBe('诊断变化');
+    draw(991_000,null);
+    expect(controller.state$.get().diagnostics).toBeUndefined();
+    expect(publish).toHaveBeenCalledTimes(14);
+    controller.show(revision('1'),{...playing,timelineResetId:'jump',mediaTimeUs:3_000_000});
+    await flushDesktopPreviewOperations();
+    draw(992_000,warning('过期诊断'));
+    expect(publish).toHaveBeenCalledTimes(14);
+    draw(3_000_000,null,'jump');
+    expect(controller.state$.get().frameTimeUs).toBe(3_000_000);
+    controller.show(revision('1'),{...playing,mode:'paused',timelineResetId:'jump',mediaTimeUs:3_000_100});
+    await flushDesktopPreviewOperations();
+    draw(3_000_100,null,'jump');
+    expect(controller.state$.get().frameTimeUs).toBe(3_000_100);
+  }finally{controller.dispose();await flushDesktopPreviewOperations();}
+});
+
 it.each(['create','replace'] as const)('converges to a revision received during a conflicting %s',async(operation)=>{
   const gate=deferred();let fail=true;
   const conflict=()=>fail?(fail=false,new BackendError(409,{code:'revisionConflict',field:operation==='create'?'expectedProjectRevision':'expectedRevision',message:'stale source',protocolVersion:'1'})):undefined;
@@ -144,7 +265,7 @@ it('coalesces edits during a successful replacement without attaching the obsole
     gate.resolve();
     await flushDesktopPreviewOperations();
     expect(f.streams.get('s1')?.source.sourceRevision).toBe('100');
-    expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','replace:s1','detach','replace:s1','attach:s1:2','playback']);
+    expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','replace:s1','detach','replace:s1','attach:s1:3','playback']);
   }finally{
     gate.resolve();controller.dispose();await flushDesktopPreviewOperations();
   }
@@ -235,14 +356,14 @@ it('unmount during replace closes the new generation without attaching it',async
   await vi.waitFor(()=>expect(f.calls).toContain('close:s1'));
   expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','replace:s1','detach','close:s1']);
 });
-it('keeps desktop attachment across in-place hot input updates when producer and pool generations stay constant',async()=>{
+it.each(['shm', 'dma-buf'] as const)('keeps the %s attachment and its paused target across an in-place input swap',async(transport)=>{
   const calls:string[]=[];let attached=false;
   const listeners=new Set<(event:DesktopPreviewEvent)=>void>();
   let rev=1;let gen=1;
   const makeState=(sourceRev:string,inputGen:string,streamRev:string):GpuPreviewStreamState=>({
     streamId:'s-hot',streamRevision:streamRev,inputGeneration:inputGen,registrationState:'ready',
     source:{kind:'project',sourceId:'p1',sourceRevision:sourceRev},size:{width:1280,height:720},
-    alphaMode:'opaque',textureAlphaMode:'premultiplied',api:'vulkan',transport:'dma-buf',
+    alphaMode:'opaque',textureAlphaMode:'premultiplied',api:'vulkan',transport,
     producerEpoch:'42',poolGeneration:'1',slotCount:3,allocationBytes:4096,lastAppliedControlSeq:1,
   });
   let current=makeState('1','1','1');
@@ -271,12 +392,194 @@ it('keeps desktop attachment across in-place hot input updates when producer and
     await flushDesktopPreviewOperations();
     controller.show(revision('2'),{mode:'paused',mediaTimeUs:0,rate:1,targetFps:60,timelineResetId:'reset',samplePerformanceMs:performance.now()});
     await flushDesktopPreviewOperations();
-    expect(calls).toEqual(['create','attach:s-hot:1','playback','hot-replace:2','playback']);
+    expect(calls).toEqual(['create','attach:s-hot:1','playback','hot-replace:2']);
     expect(controller.state$.get()).toMatchObject({status:'ready',frameRevision:'2',frameTimeUs:777,frameTimelineResetId:'reset'});
+
+    const paused: GpuPlaybackState = { mode:'paused', mediaTimeUs:0, rate:1, targetFps:60, timelineResetId:'reset', samplePerformanceMs:performance.now() };
+    const play = { ...paused, mode:'playing' as const };
+    const updates = [
+      { ...paused, mediaTimeUs:200_000 },
+      { ...paused, mediaTimeUs:200_000, timelineResetId:'reset2' },
+      { ...paused, mediaTimeUs:200_000, timelineResetId:'reset2', targetFps:30 },
+      { ...paused, mediaTimeUs:200_000, timelineResetId:'reset2', targetFps:30, rate:1.5 },
+      play, play,
+    ];
+    for (const [i, update] of updates.entries()) {
+      controller.show(revision(String(i + 3)), update);
+      await flushDesktopPreviewOperations();
+      expect(calls.slice(-2)).toEqual(['hot-replace:' + (i + 3), 'playback']);
+    }
+    controller.show(revision('9'),paused);
+    await flushDesktopPreviewOperations();
+    controller.refreshInput();
+    await flushDesktopPreviewOperations();
+    expect(calls.slice(-3)).toEqual(['hot-replace:9','playback','hot-replace:9']);
   }finally{
     controller.dispose();await flushDesktopPreviewOperations();
   }
 });
+it.each(['failed-first', 'drawn-first'] as const)('换源回执前收到新一代失败时，以失败为准并保留诊断 (%s)', async order => {
+  const started = deferred(), gate = deferred();
+  const f = fixture({ hot:true, onReplace:started.resolve, replaceGate:gate.promise });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    const identity = { streamId:'s1', producerEpoch:'1', inputGeneration:'2', timelineResetId:'reset' };
+    const diagnostics = { total:1, errorCount:1, warningCount:0, truncated:false, items:[] };
+    const fail = () => f.emit({ ...identity, type:'failed', code:'newInputFailure', diagnostics });
+    const draw = () => f.emit({ ...identity, type:'drawn', timeUs:0 });
+    f.emit({ ...identity, type:'drawn', timeUs:0, inputGeneration:'1' });
+    f.show(controller,'2');
+    await started.promise;
+    if (order === 'failed-first') { fail(); draw(); } else { draw(); fail(); }
+    expect(controller.state$.get()).toMatchObject({ status:'ready', frameRevision:'1' });
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+    expect(controller.state$.get()).toMatchObject({ status:'error', frameRevision:'1', error:'newInputFailure', diagnostics });
+    expect(f.playbackStates).toHaveLength(1);
+    controller.retry();
+    await flushDesktopPreviewOperations();
+    expect(f.calls).toContain('attach:s2:1');
+    expect(controller.state$.get().error).toBeUndefined();
+  } finally {
+    gate.resolve(); controller.dispose(); await flushDesktopPreviewOperations();
+  }
+});
+
+it('换源时拒绝非本次请求的事件，使用 HTTP 确认的输入代次', async () => {
+  const started = deferred(), gate = deferred();
+  const f = fixture({ hot:true, onReplace:started.resolve, replaceGate:gate.promise });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    const identity = { streamId:'s1', producerEpoch:'1', inputGeneration:'2', timelineResetId:'reset' };
+    f.emit({ ...identity, type:'failed', code:'beforeRequest' });
+    f.show(controller,'2');
+    await started.promise;
+    f.emit({ ...identity, type:'drawn', timeUs:0 });
+    for (const wrong of [{ streamId:'other' }, { producerEpoch:'2' }, { inputGeneration:'3' }]) {
+      f.emit({ ...identity, ...wrong, type:'failed', code:'wrongIdentity' });
+      f.emit({ ...identity, ...wrong, type:'drawn', timeUs:123 });
+    }
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+    expect(controller.state$.get()).toMatchObject({ status:'ready', frameRevision:'2', frameTimeUs:0 });
+    f.show(controller,'3');
+    await flushDesktopPreviewOperations();
+    expect(controller.state$.get()).toMatchObject({ status:'ready', frameRevision:'2', frameTimeUs:0 });
+  } finally {
+    gate.resolve(); controller.dispose(); await flushDesktopPreviewOperations();
+  }
+});
+
+it('旧的换源请求失败时，仍切到排队中的最新工程修订', async () => {
+  const started = deferred(), gate = deferred();
+  const f = fixture({ hot:true, onReplace:started.resolve, replaceGate:gate.promise });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await started.promise;
+    f.emit({ type:'failed', streamId:'s1', producerEpoch:'1', inputGeneration:'2', code:'newInputFailure' });
+    f.show(controller,'3');
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+    expect(f.creates.at(-1)?.source?.sourceRevision).toBe('3');
+    expect(f.calls).toContain('attach:s2:1');
+    expect(controller.state$.get().error).toBeUndefined();
+  } finally {
+    gate.resolve(); controller.dispose(); await flushDesktopPreviewOperations();
+  }
+});
+
+const expiredHotFrame: DesktopPreviewEvent = {
+  type:'paused-frame-dropped', streamId:'s1', producerEpoch:'1', inputGeneration:'2',
+  timelineResetId:'reset', controlSeq:1, timeUs:0,
+};
+it.each(['before', 'after'] as const)('仅为等待换源超时的暂停帧补发一次控制 (%s HTTP)', async order => {
+  const started = deferred(), gate = deferred();
+  const f = fixture({ hot:true, onReplace:started.resolve, replaceGate:gate.promise });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await started.promise;
+    if (order === 'before') f.emit(expiredHotFrame);
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+    if (order === 'after') {
+      expect(f.playbackStates).toHaveLength(1);
+      f.emit(expiredHotFrame);
+    }
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(2);
+    expect(f.playbackStates[1]).toMatchObject({ mode:'paused', mediaTimeUs:0, timelineResetId:'reset' });
+    f.emit(expiredHotFrame);
+    f.emit({ ...expiredHotFrame, controlSeq:2 });
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(2);
+    f.emit({ ...expiredHotFrame, type:'drawn', controlSeq:2 });
+    expect(controller.state$.get()).toMatchObject({ status:'ready', frameRevision:'2' });
+  } finally {
+    gate.resolve(); controller.dispose(); await flushDesktopPreviewOperations();
+  }
+});
+
+it('只补发与复用控制完全匹配的丢帧，正常绘制和新控制取消补发', async () => {
+  const f = fixture({ hot:true });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await flushDesktopPreviewOperations();
+    for (const wrong of [{ streamId:'other' }, { producerEpoch:'2' }, { inputGeneration:'1' },
+      { timelineResetId:'other' }, { timeUs:1 }, { controlSeq:2 }]) f.emit({ ...expiredHotFrame, ...wrong });
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(1);
+    f.emit(expiredHotFrame);
+    f.emit({ ...expiredHotFrame, type:'drawn' });
+    await flushDesktopPreviewOperations();
+    f.emit(expiredHotFrame);
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(1);
+    f.show(controller,'3');
+    await flushDesktopPreviewOperations();
+    f.emit({ ...expiredHotFrame, inputGeneration:'3' });
+    controller.show(revision('3'), { ...f.playbackStates[0]!, timelineResetId:'other', mediaTimeUs:7_200_450_003 });
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates.map(state => state.mediaTimeUs)).toEqual([0, 7_200_450_003]);
+  } finally {
+    controller.dispose(); await flushDesktopPreviewOperations();
+  }
+});
+
+it.each(['detach','dispose','resize','replace'] as const)('暂停补发不越过 %s', async end => {
+  const f = fixture({ hot:true });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await flushDesktopPreviewOperations();
+    f.emit(expiredHotFrame);
+    if (end === 'dispose') controller.dispose();
+    if (end === 'detach') controller.setEnabled(false);
+    if (end === 'resize') controller.setSize({ width:960, height:540 });
+    if (end === 'replace') f.show(controller,'3');
+    await flushDesktopPreviewOperations();
+    f.emit(expiredHotFrame);
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(end === 'resize' ? 2 : 1);
+  } finally {
+    controller.dispose(); await flushDesktopPreviewOperations();
+  }
+});
+
 it('retry after a stopped replacement fails closes the old stream and creates a fresh consumer generation',async()=>{
   let fail=true;const f=fixture({replaceFails:()=>fail});const controller=f.make();f.show(controller);
   await vi.waitFor(()=>expect(f.calls).toContain('playback'));f.show(controller,'2');

@@ -14,7 +14,8 @@ internal sealed partial class PreviewBackendService
     public Task<BackendOperationResult<TemplatePreviewOptionsResponse>> ReadTemplatePreviewOptionsAsync(
         string client, TemplatePreviewOptionsRequest request, CancellationToken token = default) => MutateAsync(client, async () =>
     {
-        var resolved = await ResolveTemplatePreviewSourceAsync(client, request.Source, token).ConfigureAwait(false);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, token);
+        var resolved = await ResolveTemplatePreviewSourceAsync(client, request.Source, linked.Token).ConfigureAwait(false);
         if (!resolved.Accepted) return BackendOperationResult<TemplatePreviewOptionsResponse>.Rejected(resolved.Error!);
         StyleTemplate template = resolved.Response!;
         CanonicalStyleDto style = ProjectSessionRegistry.ExportFullTemplateStyleForPreview(template);
@@ -142,10 +143,11 @@ internal sealed partial class PreviewBackendService
         GpuPreviewTemplateSourceDto? templateSource,
         string renderBackend,
         bool transparentOutput,
-        BackendPreviewPinnedInput? previewBasis = null)
+        BackendPreviewPinnedInput? previewBasis = null,
+        PreviewScriptPreparation? scripts = null)
     {
         if (templateSource is null)
-            return await CaptureAsync(client, source, renderBackend, transparentOutput, previewBasis).ConfigureAwait(false);
+            return await CaptureAsync(client, source, renderBackend, transparentOutput, previewBasis, scripts).ConfigureAwait(false);
         if (_factory is null)
             return new(null, RuntimeInfo.DisabledReason ?? new(BackendErrorCode.PreviewUnavailable, "预览Worker未配置。"));
         if (templateSource.SampleId is not (TemplatePreviewLimits.SingleLineSampleId or TemplatePreviewLimits.MultiLineSampleId))

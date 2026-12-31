@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { injectThemeBootstrap } from './src/editor/theme/bootstrap.ts';
 import { checkBootstrapRequest, makoBootstrapPlugin } from './scripts/vite-bootstrap-plugin.ts';
 
 const requireFromConfig = createRequire(import.meta.url);
@@ -132,6 +133,7 @@ const DEV_HOSTS = [`localhost:${appPort}`, `127.0.0.1:${appPort}`];
 export default defineConfig({
   plugins: [
     react(),
+    { name: 'mako-theme-bootstrap', transformIndexHtml: { order: 'pre', handler: injectThemeBootstrap } },
     excludeKuromojiIpadicPlugin(),
     bundleThirdPartyFontLicensesPlugin(),
     {

@@ -40,6 +40,7 @@
 .tb-options .grp-hint { overflow-wrap: anywhere; }
 .tb-sample { line-height: 1.18; }
 .text-blocks-dialog .dnote[role="alert"] { color: var(--error); }
+.text-blocks-dialog .dnote[role="status"] { color: var(--warn); }
 @media (max-width: 959px) {
   .tb-new { border: none; }
 }

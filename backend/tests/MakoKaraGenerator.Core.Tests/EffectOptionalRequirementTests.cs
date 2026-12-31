@@ -34,6 +34,7 @@ public sealed class EffectOptionalRequirementTests
     [Theory]
     [InlineData("style.glow", true)]
     [InlineData("style.future", false)]
+    [InlineData(EffectPackageProfiles.Api210R1, false)]
     [InlineData("cluster.font", false)]
     [InlineData("cluster.style", false)]
     [InlineData("token.typography", false)]

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using CliWrap;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
+using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
@@ -193,6 +194,23 @@ public sealed class WorkerExportIntegrationTests(ITestOutputHelper output)
             new("opaqueMp4", true, temp.FilePath("changed.mp4"), corrupt)));
         Assert.Equal("WorkerExportAudioMismatch", exception.Code); Assert.False(File.Exists(temp.FilePath("changed.mp4")));
     }
+    [Fact]
+    public async Task 已验证导出封包隔离可变来源并且只能执行一次()
+    {
+        using TemporaryDirectory temp = new();
+        var snapshot = Snapshot(FrameRate.Fps30, audio: false);
+        byte[] source = ProjectSnapshotSourceProfile.Encode(snapshot);
+        var worker = Executor();
+        var input = new BackendExportExecutionInput("opaqueMp4", false, temp.FilePath("fixed.mp4"), null,
+            RuntimeSource: source);
+        var prepared = worker.PrepareExecution(snapshot, input);
+        source.AsSpan().Clear();
+        var report = await prepared.ExecuteAsync(null, null, CancellationToken.None);
+        Assert.True(report.IsVerified);
+        Assert.Equal(60, report.VerifiedPackets);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => prepared.ExecuteAsync(null, null, CancellationToken.None));
+    }
+
     private static WorkerBackendExportExecutor Executor()
     {
         string dll = WorkerBinaryLocator.LocateBackendWorkerDll();

@@ -116,7 +116,7 @@ export function Home(props: {
     }
 
     setBusy(tr('home.busy.loadingProject'));
-    props.onEnter(await EditorSession.attach(client, summary.projectSessionId));
+    props.onEnter(await EditorSession.attach(client, summary.projectSessionId, { summary }));
   };
 
   const pickOpen = (kind: 'archive' | 'directory', access: FileAccess) => {

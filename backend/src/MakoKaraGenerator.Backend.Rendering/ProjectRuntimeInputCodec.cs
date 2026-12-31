@@ -33,6 +33,15 @@ public static class ProjectRuntimeInputCodec
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false), new CoreMediaValueJsonConverterFactory() },
     };
 
+    static ProjectRuntimeInputCodec() => Options.MakeReadOnly(populateMissingResolver: true);
+
+    /// <summary>只准备含外置包和预设的私有 JSON 类型信息，不读取输入、不解析授权或加载包。</summary>
+    public static void PreparePreviewMetadata()
+    {
+        _ = Options.GetTypeInfo(typeof(Metadata));
+        StaticProjectSnapshotCodec.PreparePreviewMetadata();
+    }
+
     /// <summary>检查二进制固定运行输入标记。</summary>
     public static bool IsRuntimeInput(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Magic);
 
@@ -55,14 +64,47 @@ public static class ProjectRuntimeInputCodec
         }
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         if (spectrumDigest is not null) hash.AppendData(Convert.FromHexString(spectrumDigest));
-        if (ColorRange(bytes) is { } range)
+        // 只进入 snapshot 和其顶层 composition。其余所有分支整体保留原始字节，
+        // 尤其不能把歌词、编排或包中碰巧同名的字段当成工程外观。
+        var reader = new Utf8JsonReader(bytes);
+        int offset = 0;
+        while (reader.Read())
         {
-            hash.AppendData(bytes[..range.Start]);
+            if (reader.TokenType != JsonTokenType.PropertyName) continue;
+            if (reader.CurrentDepth == 1 && reader.ValueTextEquals("snapshot"u8) ||
+                reader.CurrentDepth == 2 && reader.ValueTextEquals("composition"u8)) continue;
+
+            bool color = reader.CurrentDepth == 3 && reader.ValueTextEquals("backgroundColor"u8);
+            bool style = reader.CurrentDepth == 2 && reader.ValueTextEquals("styleOverride"u8);
+            if (!color && !style) { reader.Skip(); continue; }
+            reader.Read();
+            hash.AppendData(bytes[offset..(int)reader.TokenStartIndex]);
             hash.AppendData([0]);
-            hash.AppendData(bytes[range.End..]);
+            if (style && reader.TokenType == JsonTokenType.StartObject)
+                AppendProjectionStyle(hash, bytes, ref reader);
+            else reader.Skip();
+            offset = (int)reader.BytesConsumed;
         }
-        else hash.AppendData(bytes);
+        hash.AppendData(bytes[offset..]);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    // 只读时间事件和绑定索引不含绘制外观。字体、缩放、注音、对齐以及未来新增的
+    // 非空属性仍参与身份。每一代实际绘制、脚本样式与粒子源都要基于新快照求值。
+    private static void AppendProjectionStyle(IncrementalHash hash, ReadOnlySpan<byte> bytes, ref Utf8JsonReader reader)
+    {
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            int start = (int)reader.TokenStartIndex;
+            bool paint = reader.ValueTextEquals("opacity"u8) || reader.ValueTextEquals("unsung"u8) ||
+                reader.ValueTextEquals("sung"u8) || reader.ValueTextEquals("wipe"u8);
+            reader.Read();
+            bool append = !paint && reader.TokenType != JsonTokenType.Null;
+            reader.Skip();
+            if (!append) continue;
+            hash.AppendData(bytes[start..(int)reader.BytesConsumed]);
+            hash.AppendData([0]);
+        }
     }
 
     private static (int Start, int End)? ColorRange(ReadOnlySpan<byte> bytes)
@@ -219,8 +261,15 @@ public static class ProjectRuntimeInputCodec
     /// <summary>解码固定源并返回已经与能力及主音轨身份匹配的可选频谱授权。</summary>
     public static (ProjectSnapshot Snapshot, string SourceProfile, ProjectRuntimeBackgroundGrant? Grant) Decode(ReadOnlyMemory<byte> bytes,
         out ProjectRuntimeSpectrumGrant? spectrum, IReadOnlyDictionary<(string, string), EffectPackageContents>? packages = null)
+        => Decode(bytes, out spectrum, out _, packages);
+
+    /// <summary>在一次完整解码中取得两种已核验的私有制品授权，避免再次扫描固定源。</summary>
+    public static (ProjectSnapshot Snapshot, string SourceProfile, ProjectRuntimeBackgroundGrant? Grant) Decode(ReadOnlyMemory<byte> bytes,
+        out ProjectRuntimeSpectrumGrant? spectrum, out string? mediaArtifactPath,
+        IReadOnlyDictionary<(string, string), EffectPackageContents>? packages = null)
     {
         spectrum = null;
+        mediaArtifactPath = null;
         if (!IsRuntimeInput(bytes.Span))
         {
             var source = ProjectSnapshotSourceProfile.Decode(bytes);
@@ -232,8 +281,7 @@ public static class ProjectRuntimeInputCodec
         {
             int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.Span[4..]);
             if (length <= 0 || length >= bytes.Length - 8) throw Invalid();
-            using var document = JsonDocument.Parse(bytes.Slice(8, length));
-            RejectDuplicateFields(document.RootElement);
+            using var document = JsonDocument.Parse(bytes.Slice(8, length), new() { AllowDuplicateProperties = false });
             var metadata = JsonSerializer.Deserialize<Metadata>(bytes.Span.Slice(8, length), Options) ?? throw Invalid();
             if (metadata.Profile != Profile || metadata.EngineIdentity != StaticProjectSnapshotCodec.EngineIdentity)
                 throw new SnapshotContractException("SnapshotVersionMismatch", "固定运行输入引擎或能力不匹配。");
@@ -252,6 +300,7 @@ public static class ProjectRuntimeInputCodec
             if (metadata.Media is { } media) source = source with { MediaFeatureInput = media.ToInput() };
             ProjectRuntimeSpectrumGrant.Validate(source, metadata.Spectrum);
             spectrum = metadata.Spectrum;
+            mediaArtifactPath = metadata.Media?.ArtifactPath;
             return (source, Profile, grant);
         }
         catch (SnapshotContractException) { throw; }
@@ -331,13 +380,13 @@ public static class ProjectRuntimeInputCodec
         {
             int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.Span[4..]);
             if (length <= 0 || length >= bytes.Length - 8) throw Invalid();
-            using var document = JsonDocument.Parse(bytes.Slice(8, length)); RejectDuplicateFields(document.RootElement);
+            using var document = JsonDocument.Parse(bytes.Slice(8, length), new() { AllowDuplicateProperties = false });
             var metadata = JsonSerializer.Deserialize<Metadata>(bytes.Span.Slice(8, length), Options) ?? throw Invalid();
             if (metadata.Profile != Profile || metadata.EngineIdentity != StaticProjectSnapshotCodec.EngineIdentity) throw Invalid();
             if (metadata.Background is not null) ValidateGrant(metadata.Background);
             metadata.Spectrum?.ValidateShape();
             ValidatePackages(metadata.PackageGrants);
-            using var source = JsonDocument.Parse(bytes[(8 + length)..]); RejectDuplicateFields(source.RootElement);
+            using var source = JsonDocument.Parse(bytes[(8 + length)..], new() { AllowDuplicateProperties = false });
             if (source.RootElement.GetProperty("profile").GetString() != metadata.BaseProfile
                 || !BackendSnapshotProfiles.IsSupported(metadata.BaseProfile) && !ProjectSnapshotSourceProfile.IsPackage(metadata.BaseProfile)) throw Invalid();
             return metadata;
@@ -359,15 +408,6 @@ public static class ProjectRuntimeInputCodec
     }
 
     private static string? Fingerprint(ProjectSnapshot value) => ProjectEffectInputs.Fingerprint(ProjectSnapshotSourceProject.Restore(value));
-    private static void RejectDuplicateFields(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            HashSet<string> keys = new(StringComparer.Ordinal);
-            foreach (var field in value.EnumerateObject()) { if (!keys.Add(field.Name)) throw Invalid(); RejectDuplicateFields(field.Value); }
-        }
-        else if (value.ValueKind == JsonValueKind.Array) foreach (var item in value.EnumerateArray()) RejectDuplicateFields(item);
-    }
     private sealed record Metadata(string Profile, string EngineIdentity, string BaseProfile,
         ProjectRuntimeBackgroundGrant? Background, string? EffectInputsFingerprint, ProjectRuntimePackageGrant[] PackageGrants,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProjectRuntimeMediaGrant? Media = null,

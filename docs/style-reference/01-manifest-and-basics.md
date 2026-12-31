@@ -232,6 +232,10 @@ PY
 
 ### 3.3 能力名速查
 
+**先确认最低 API，再声明读写能力。** 新包使用下表所列的 2.10.x 扩展 API 时，在顶层 `requires` 加入 `sdk.api.2.10.r1`。例如只用 `BeatClock` 配合行透明度时，包需要 `["sdk.api.2.10.r1", "line.opacity"]`，行输出只声明 `line.opacity`。API 修订标记不授予绘制权限，不能放进输出，`optionalRequires` 的回退也无法解决编译期类型缺失。
+
+原版 API 仍可沿用现有清单。旧宿主会在读取包时拒绝未知的必需能力。使用新版 DevKit 运行 `mkfx check --compile --strict`，可在发布前发现遗漏的标记。
+
 | 用途 | `requires` 中的能力名 |
 | --- | --- |
 | 仿射 | `token.affine`、`line.affine`、`group.affine`、`mark.affine`、`cluster.affine` |
@@ -263,7 +267,7 @@ PY
 | `2.10.x` 扩展 | [字体与字形集](guide-glyph-resources.md) | `resources.fontHandle`、`resources.glyphSet` 只需包级必需能力。对应文件角色为 `font` 和 `glyphSet`，图集图片仍为 `image` |
 | `2.10.x` 扩展 | [自定义字面](guide-custom-glyphs.md)与[字簇样式](guide-cluster-style.md) | `cluster.glyph`、`cluster.glyphLayers`、`cluster.style` 按需同时声明在包级与 `StyleModulation/cluster` 输出中。使用装饰层时同一输出须含前两项 |
 | `2.10.x` 扩展 | [扫字与附着](guide-sweep-attachment.md) | `sweep.mask`、`visuals.attachment` 按需同时声明在包级与 `Overlay/canvas` 输出中。仍需对应的图元权限，读取扫字场需要 `sweep.ink` |
-| `2.10.x` 扩展 | [字簇文本、笔画与时钟](guide-glyph-helpers.md) | 纯查询或计算无需额外能力。实际绘制或写入须声明对应权限 |
+| `2.10.x` 扩展 | [字簇文本、笔画与时钟](guide-glyph-helpers.md) | 纯查询或计算仅需包级 API 修订标记。实际绘制或写入须声明对应权限 |
 
 C# 中可用 `CapabilityNames` 的同值常量，`CapabilityNames.All` 列出全集。名称区分大小写。画布输出在自身的 `requires` 中同时列出所用能力；包级必需或可选能力覆盖各导出的声明。补丁号不扩大权限。
 

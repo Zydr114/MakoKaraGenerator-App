@@ -176,7 +176,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
         setBusy,
       );
       setBusy(t('home.busy.loadingProject'));
-      props.onCreated(await EditorSession.attach(client, summary.projectSessionId, { composition: comp }));
+      props.onCreated(await EditorSession.attach(client, summary.projectSessionId, { summary, composition: comp }));
     } catch (e) {
       setError(t('home.new.createFailed', { error: errorText(e) }));
     } finally {

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using static MakoKaraGenerator.Core.Effects.EffectPackageJson;
 
@@ -19,10 +20,21 @@ public sealed partial class EffectPackageDefinition
         return new(contents, structure.Parameters, structure.Exports, structure.Programs, structure.Graphs, structure.SvgResources);
     }
 
+    // 仅按本进程中已校验的不可变文件闭包共享只读结构。内容身份相同的另一份输入
+    // 仍独立解析。失败或取消不发布，Read 仍逐次核对允许执行的包和输出能力。
+    private static readonly ConditionalWeakTable<EffectPackageContents, EffectPackageStructure> Structures = new();
+
     internal static EffectPackageStructure ReadStructure(EffectPackageContents contents, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(contents); cancellationToken.ThrowIfCancellationRequested();
         EffectPackageProfiles.RequireSupported(contents.Profile);
+        var structure = Structures.GetOrAdd(contents, static (source, token) => ParseStructure(source, token), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return structure;
+    }
+
+    private static EffectPackageStructure ParseStructure(EffectPackageContents contents, CancellationToken cancellationToken)
+    {
         using var json = ReadJson(contents.Manifest.AsMemory(), "manifest.json");
         var files = contents.Files.ToImmutableDictionary(file => file.Path, StringComparer.Ordinal);
         var parameters = EffectPackageParameterParser.Read(json.RootElement.GetProperty("parameters"), files, cancellationToken);
@@ -54,6 +66,8 @@ public sealed partial class EffectPackageDefinition
                 foreach (string capability in output.Requires)
                 {
                     if (kind == "controller" && contents.OptionalRequires.Any(item => item.Capability == capability)) continue;
+                    if (capability == EffectPackageProfiles.Api210R1)
+                        throw Error("PackageOutputTargetUnsupported", path + ".outputs." + output.Id + ".requires", "SDK API 修订只能在包顶层 requires 中声明。");
                     if (capability is "token.typography" or "cluster.font" or "cluster.glyph" or "cluster.glyphLayers" or "cluster.style" &&
                         (kind != "controller" || output.Kind != "StyleModulation" ||
                          output.Target != (capability == "token.typography" ? "baseToken" : "cluster")))

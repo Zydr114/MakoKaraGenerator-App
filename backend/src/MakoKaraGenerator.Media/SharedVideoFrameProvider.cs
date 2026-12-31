@@ -177,6 +177,7 @@ public sealed class SharedVideoFrameProvider : IVideoFrameProvider
     {
         private CachedFrame? _borrowed;
         private bool _disposed;
+        public bool HasStableFrameIdentity => true;
         public long DurationUs => source.Decoder.DurationUs;
         public double FrameRate => source.Decoder.FrameRate;
         public int Width => source.Decoder.Width;

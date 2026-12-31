@@ -15,7 +15,9 @@ public sealed class FrameBindingScope
     public FrameBindingScope(SceneFrame scene)
     {
         ArgumentNullException.ThrowIfNull(scene);
-        _lines = new(StringComparer.Ordinal); _elements = new(StringComparer.Ordinal); _marks = [];
+        _lines = new(scene.Lines.Length, StringComparer.Ordinal);
+        _elements = new(scene.Elements.Length, StringComparer.Ordinal);
+        _marks = new(scene.TextMarks.Length);
         foreach (var line in scene.Lines)
             if (line.BindingId is not { } binding || !_lines.TryAdd(binding, line))
                 throw new PreparedFrameException("InvalidSceneBinding", "当前行装载缺少或重复 BindingId。");

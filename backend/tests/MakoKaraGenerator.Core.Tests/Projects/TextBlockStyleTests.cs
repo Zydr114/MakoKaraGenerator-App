@@ -99,6 +99,75 @@ public sealed class TextBlockStyleTests
         return EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
     }
 
+    private static EffectPackageContents TypographyPackage(string kind, string? baseStyle = null)
+    {
+        var files = EffectPackageFixture.Files();
+        var manifest = EffectPackageFixture.Manifest(files);
+        var declaration = manifest["exports"]![0]!;
+        declaration["bindingKinds"] = new JsonArray(kind);
+        manifest["requires"] = new JsonArray("token.typography", "typography.read");
+        if (baseStyle is not null) manifest["requires"]!.AsArray().Add(baseStyle);
+        declaration["outputs"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "layout", ["target"] = "baseToken", ["kind"] = "StyleModulation",
+            ["requires"] = new JsonArray("token.typography"), ["dependsOn"] = new JsonArray(),
+        });
+        return EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
+    }
+
+    [Theory]
+    [InlineData("node")]
+    [InlineData("tokens")]
+    [InlineData("lines")]
+    public void 纯歌词排版不能绑定字幕也不能让空模板通过校验(string kind)
+    {
+        var p = Caption();
+        var package = TypographyPackage(kind);
+        var export = EffectPackageDefinition.Read(package).GetExport("scale");
+        Assert.Null(TextEffectTargets.EffectBindingKind(export));
+        var recipe = new TemplateEffectRecipe("layout", "排版", TemplateEffectTarget.Application, package.PackageId, package.Revision, "scale");
+        var config = recipe.ToConfiguration(package);
+        Assert.Throws<ArgumentException>(() => config.CreateInstance("test", Target, 42, presentation: p.LyricPresentation));
+        var template = StyleTemplate.Create("test", "排版", StyleTemplateKind.Composite, LyricStyle.Default, [], [recipe], [package]);
+        Assert.False(PresetApplicationsEditor.TryApply(p, template, [Target], null, out var unchanged, out var reason));
+        Assert.Same(p, unchanged);
+        Assert.Contains("没有可用于文本块", reason);
+
+        var mixed = StyleTemplate.Create("test", "静态部分", StyleTemplateKind.Composite, LyricStyle.Default,
+            [LyricStyleProperty.Opacity], [recipe], [package]);
+        var applied = Apply(p, mixed, Target);
+        Assert.Empty(PresetApplicationsProjection.Effects(applied).Instances);
+        var identity = Assert.Single(Assert.Single(applied.PresetApplications.Items).Identities);
+        Assert.Equal("layout", identity.RecipeId);
+    }
+
+    [Fact]
+    public void 旧字幕实例仍可读回并报告不支持的排版绑定()
+    {
+        var p = Caption();
+        var package = TypographyPackage("tokens");
+        var recipe = new TemplateEffectRecipe("layout", "排版", TemplateEffectTarget.Application, package.PackageId, package.Revision, "scale");
+        var lyric = recipe.ToConfiguration(package).CreateInstance("original", new(ProjectEffectBindingKind.Tokens, ids: ["token"]), 42);
+        var previous = lyric with { Binding = Target };
+        var error = Assert.Throws<EffectPackageException>(() => ProjectEffectsEditor.AddInstance(new([package]), previous, p.LyricPresentation));
+        Assert.Equal("EffectBindingUnsupported", error.Code);
+        using TemporaryDirectory directory = new();
+        ProjectStore.Save(p with { Effects = new([package], [previous]) }, directory.Path);
+        var reopened = ProjectStore.Load(directory.Path);
+        Assert.Equal(previous, Assert.Single(reopened.Project!.Effects.Instances));
+        Assert.Contains(reopened.Report.Issues, issue => issue.Message.Contains("不允许该绑定类型", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("style.fill")]
+    [InlineData("token.opacity")]
+    public void 同一底字声明允许独立于歌词排版的逐帧外观写入(string capability)
+    {
+        var package = TypographyPackage("tokens", capability);
+        var export = EffectPackageDefinition.Read(package).GetExport("scale");
+        Assert.Equal(ProjectEffectBindingKind.Tokens, TextEffectTargets.EffectBindingKind(export));
+    }
+
     [Fact]
     public void 同时允许多个绑定类别时保留原节点且投影真实文字()
     {

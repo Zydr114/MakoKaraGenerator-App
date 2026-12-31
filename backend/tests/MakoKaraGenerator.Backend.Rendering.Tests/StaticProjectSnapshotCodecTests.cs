@@ -197,6 +197,17 @@ public sealed class StaticProjectSnapshotCodecTests
             () => StaticProjectSnapshotCodec.Decode(Encoding.UTF8.GetBytes(malformed))).Code);
     }
 
+    [Fact]
+    public void 多种无效输入并存时保持语法和源遍历的错误优先级()
+    {
+        static string Code(string source) => Assert.Throws<SnapshotContractException>(
+            () => StaticProjectSnapshotCodec.Decode(Encoding.UTF8.GetBytes(source))).Code;
+        string many = string.Join(',', Enumerable.Repeat("0", StaticProjectSnapshotCodec.MaximumSourceValues));
+        Assert.Equal("SnapshotSizeExceeded", Code("{\"a\":[" + many + "],\"a\":0}"));
+        Assert.Equal("SnapshotDuplicateField", Code("{\"a\":0,\"a\":[" + many + "]}"));
+        Assert.Equal("SnapshotInvalid", Code("{\"a\":0,\"a\":0,}"));
+    }
+
     [Theory]
     [InlineData("schema")]
     [InlineData("enum")]

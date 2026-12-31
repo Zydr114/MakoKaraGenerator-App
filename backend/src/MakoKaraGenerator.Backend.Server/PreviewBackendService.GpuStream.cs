@@ -124,8 +124,10 @@ internal sealed partial class PreviewBackendService
                 if (!backend.Accepted) return BackendOperationResult<GpuPreviewStreamState>.Rejected(backend.Error!);
             }
             var trace = PreviewStageTrace.Start("create");
+            await using var scripts = request.Source?.Kind == "project" && _gpuWorkerOptions?.ScriptCompilationService is { } compiler
+                ? new PreviewScriptPreparation(compiler, _shutdown.Token) : null;
             var capture = await CaptureGpuStreamInputAsync(client, request.Source, request.TemplateSource, renderBackend,
-                request.AlphaMode == PreviewAlphaMode.Straight).ConfigureAwait(false);
+                request.AlphaMode == PreviewAlphaMode.Straight, scripts: scripts).ConfigureAwait(false);
             trace?.Mark("capture", code: capture.Error?.FailureCode ?? capture.Error?.Code.ToString());
             if (capture.Error is not null) return BackendOperationResult<GpuPreviewStreamState>.Rejected(capture.Error);
             BackendPreviewPinnedInput input = capture.Input!;
@@ -140,7 +142,7 @@ internal sealed partial class PreviewBackendService
                 worker = await GpuStreamWorkerSession.OpenAsync(_gpuWorkerPool!, input.PreparedInput, streamId,
                     _clients.HostInstanceId, "1", request.Size.Width, request.Size.Height,
                     request.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
-                    transport: resolvedTransport, backendApi: request.Api, token: _shutdown.Token, trace: trace).ConfigureAwait(false);
+                    transport: resolvedTransport, backendApi: request.Api, token: _shutdown.Token, trace: trace, scripts: scripts).ConfigureAwait(false);
                 trace?.Report(worker.Opened, "1", "create");
                 string effectiveTransport = worker.Opened.Transport ?? resolvedTransport.ToWireName();
                 GpuPreviewStreamState state = new(streamId, "1", "1", "ready", input.Source, request.Size,

@@ -758,22 +758,32 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     {
         var line = scene.Content;
         if (string.IsNullOrEmpty(line.Text)) return;
-        var lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, scene));
-        var layout = _geometry.GetLineLayout(scene, lineStyle);
-        if (layout.Shaped.Elements.Count == 0) return;
-
-        // 扫字高亮仅使用演唱来源。排版分区和文字目标不决定这一行是否有演唱状态。
-        var previousHighlight = _wipe.BaseHighlight;
-        try
+        var families = GetLineFamilies(request.PreparedFrame, scene.BindingId);
+        var drawing = families?.Drawing;
+        // 同一准备帧内分开捕获字身、注音、描边和两侧材质。高亮由整行演唱样本决定，
+        // 不能在选中单个 token 后重新计算，也不能跨样本、快照样式或新的准备帧复用。
+        if (drawing is null || !ReferenceEquals(drawing.Scene, scene)
+            || !ReferenceEquals(drawing.ProjectStyle, request.Project.LyricStyle))
         {
+            var style = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, scene));
+            var layout = _geometry.GetLineLayout(scene, style);
+            if (layout.Shaped.Elements.Count == 0) return;
+            IReadOnlyList<HighlightPeak> peaks = [];
             if (line.Lyric is { } lyric)
             {
                 var prepared = PreparedWipes(request.PreparedFrame, scene.BindingId);
-                _wipe.BaseHighlight = BuildHighlights(scene.Frame, layout.Shaped, token => prepared is not null && token.Index < lyric.Tokens.Length
-                    && prepared.TryGetValue(lyric.Tokens[token.Index].Id, out var wipe) ? wipe : ElementWipe(lineStyle, lyric, token), lineStyle.FontSizePx);
+                peaks = BuildHighlights(scene.Frame, layout.Shaped, token => prepared is not null && token.Index < lyric.Tokens.Length
+                    && prepared.TryGetValue(lyric.Tokens[token.Index].Id, out var wipe) ? wipe : ElementWipe(style, lyric, token), style.FontSizePx);
             }
-            else _wipe.BaseHighlight = [];
-            DrawSceneLineContent(canvas, request, composition, scene, capture, resources, lineStyle, layout);
+            drawing = new(scene, request.Project.LyricStyle, style, layout, peaks);
+            if (families is not null) families.Drawing = drawing;
+        }
+
+        var previousHighlight = _wipe.BaseHighlight;
+        try
+        {
+            _wipe.BaseHighlight = drawing.Peaks;
+            DrawSceneLineContent(canvas, request, composition, scene, capture, resources, drawing.Style, drawing.Layout, families);
         }
         finally
         {
@@ -781,9 +791,15 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         }
     }
 
+    private sealed record LineDrawing(SceneLineSample Scene, LyricStyle ProjectStyle, LyricStyle Style,
+        LineLayout Layout, IReadOnlyList<HighlightPeak> Peaks);
+
     private sealed record LineFamilies(PreparedRenderFrame Frame, string? Binding,
         Dictionary<string, TokenFamilyTransform>? Transforms, Dictionary<string, TokenFamilyStyle>? Styles,
-        Dictionary<string, TokenGeometrySample>? Warps);
+        Dictionary<string, TokenGeometrySample>? Warps)
+    {
+        internal LineDrawing? Drawing { get; set; }
+    }
     private LineFamilies? _lastFamilies;
 
     private LineFamilies? GetLineFamilies(PreparedRenderFrame? prepared, string? binding)
@@ -820,7 +836,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     }
 
     private void DrawSceneLineContent(SKCanvas canvas, RenderRequest request, Composition composition, SceneLineSample scene, CapturePaint? capture,
-        ImageSurfaceBudgetFrame? resources, LyricStyle lineStyle, LineLayout layout)
+        ImageSurfaceBudgetFrame? resources, LyricStyle lineStyle, LineLayout layout, LineFamilies? families)
     {
         ImmutableArray<RubyLayout> ruby = capture?.Recipe.IncludeRuby == false ? [] : layout.Ruby;
         LineRenderGeometry geometry = scene.Geometry!;
@@ -835,7 +851,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         // 草稿档位关掉抗锯齿：只影响画质成本，不影响几何（roadmap RENDER-04 的底线）。
         bool antialias = request.Quality != RenderQuality.Draft;
 
-        var families = GetLineFamilies(request.PreparedFrame, scene.BindingId);
         ExecuteLinePlan(canvas, request, request.PreparedFrame, scene, layout, ruby,
             lineStyle, composition, originX, baselineY, antialias, families?.Transforms, families?.Styles, capture, families?.Warps, resources ?? capture?.Budget);
         canvas.Restore();

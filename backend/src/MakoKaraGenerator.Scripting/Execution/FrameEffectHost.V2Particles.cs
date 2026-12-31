@@ -22,10 +22,11 @@ internal sealed partial class FrameEffectHost
     // Called once for the actual requested frame, never for legacy replay grids
     // or an anchor supplement. No particle result is filtered by current text visibility.
     private PreparedRenderFrame PreparePureVisualsCore(PreparedRenderFrame text, RuntimeDiagnosticBuffer diagnostics,
-        ReplacementTransaction replacements, CancellationToken token)
+        VisualInputs visuals, CancellationToken token)
     {
         var pureOwners = _instances.Where(static item => item.Pure is not null).ToArray();
         if (pureOwners.Length == 0) return text;
+        var replacements = visuals.Replacements;
         if (!replacements.HasRequests && pureOwners.All(static item => item.Pure!.Instance is not IPureVisualEffect
             && item.Pure.Prepared.Particles.IsEmpty))
             return PreparePureTextSnapshots(text, diagnostics, pureOwners, token);
@@ -114,7 +115,7 @@ internal sealed partial class FrameEffectHost
                 }
                 EvaluatePureVisualStage(active, visual, text.TimeUs, text.OutputMode, snapshot.Alive, snapshot.Births,
                     id => trails[id], bytes => particleBudget.ReserveBytes(owner, bytes, text.TimeUs),
-                    () => FinalGeometryFor(active, text), original =>
+                    () => FinalGeometryFor(active, text, visuals.For(active.Definition.Id, text.HierarchyScene)), original =>
                         AddBatch(active.Definition.OverlayLayerOverride is { } layer ? VisualOutput.OverrideLayer(original, layer) : original, reserveItems: true),
                     _visualBudget, pure.Source.HasCapability(CapabilityNames.GeometryHistory)
                         ? current => HistoryFor(active, current, query, diagnostics, token) : null,

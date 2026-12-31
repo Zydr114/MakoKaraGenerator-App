@@ -41,6 +41,18 @@ consumer 不是 backend client，不能修改工程或替代 owner；`preload`�
 - **启动诊断日志 `MAKO_PREVIEW_DIAGNOSTICS=1`**：
   - 默认关闭；开启后 [startup-log.cjs](../../desktop/gpu-preview/startup-log.cjs) 在私有运行目录的 `preview-logs/` 下写入轮换的 `preview-<timestamp>-<pid>.jsonl`（最多保留最近 8 个文件，单文件上限 2 MiB），记录图形设备选择、后端阶段耗时（`PREVIEW_DIAGNOSTIC`）及首帧等待状态（5 秒起每 15 秒采样一次直至首帧绘制完成）。
 
+同一次换源的后端事件按 `id` 关联。排查暂停时的换源卡顿，可按下表检查最后完成的阶段。
+
+| 观测点 | 事件及含义 |
+| --- | --- |
+| Host 请求 | `replace` 的 `begin → queue → capture → admission` 分别表示进入换源、取得预览服务锁、取到输入以及完成登记前检查。拒绝时查看 `code`。 |
+| Host 与 Worker 通信 | `sendingUpdate → sentUpdate` 记录请求写入。`receivedReply` 表示回执 ID 匹配，后续仍要校验内容。`cancelRequested` 和 `replyIdMismatch` 分别表示触发取消和回执 ID 不匹配。 |
+| Worker 热更新 | `workerUpdate` 的 `received → decoded → inputReady → prepared → committed → replied` 覆盖完整收包、解码、固定输入可用、渲染计划准备、切换和写出回执。也可能以 `cancelled` 或 `rejected` 结束。无法识别的协议包只记 `workerInput.packetInvalid` 和进程号，`id=0`。 |
+| Host 完成 | `hotUpdate` 包含收发与等待总耗时。`registration` 记录最终登记，`finished` 包括失败回滚所花的时间。 |
+| 桌面显示 | 主进程收到有效的 `input-updated` 后按新代次重新计时。按 `attempt` 对照 `first-frame`、`drawn` 与 `waiting`，区分帧到达和实际显示。 |
+
+Worker 的 stderr 与协议回执走不同的管道，记录可能乱序。Host 只转发已知阶段与有界计时，按进程每秒最多接收 96 条更新标记，只保留最近 8 次请求的关联信息。缺少一条标记无法证明该步骤没有执行。各端的 `totalMs` 起点不同，包含关系的耗时不能相加。
+
 ## 4. HTTP 接口与可靠状态流转
 
 路由注册于 [ServerEndpoints.GpuStream.cs](../../backend/src/MakoKaraGenerator.Backend.Server/ServerEndpoints.GpuStream.cs)，DTO 契约定义在 [GpuPreviewStreamContracts.cs](../../backend/src/MakoKaraGenerator.Backend.Contracts/GpuPreviewStreamContracts.cs)：
@@ -89,15 +101,22 @@ Host 与 Worker 的会话通道复用 `ProjectRuntimeInputWorkerContract.OpenKin
 
 - `gpu-stream-open-v1`（`GpuStreamWorkerOpen`）→ `gpu-stream-open-result-v1`（`GpuStreamWorkerOpened`）：携带 `Transport`、`BackendApi`、`PixelFormat`、`StrideBytes`、`ShmToken` / `BrokerPath` / `Handshake` 与 `ExpectedMainPid`；仅在真实池分配成功后返回 `ProducerEpoch`、`PoolGeneration`、设备身份与 `ShmResourceName`。
 - `gpu-stream-read-v1`（`GpuStreamWorkerRead`）→ `gpu-stream-read-result-v1`（`GpuStreamWorkerState`）：返回 Worker 权威播放与排空状态（`State`、`LastAppliedControlSeq`、`TimelineEpoch`、`TimelineResetId`、`Mode`、`EffectiveMediaTimeUs`、`FailureCode`、`Drained`、`Diagnostics`）。
+- `gpu-stream-update-input-v1` → `gpu-stream-update-input-result-v1` 在同一输出池上更新输入。Worker 的标准输入专供带长度前缀的控制包使用。[OwnedMediaProcess](../../backend/src/MakoKaraGenerator.Media/OwnedMediaProcess.cs) 为文件探测和解码进程独立重定向标准输入，启动后立即关闭写端。视频 FFmpeg 还设置 `-nostdin`，ffprobe 保持原参数。
 - `gpu-stream-close-v1`（`GpuStreamWorkerClose`）→ `gpu-stream-close-result-v1`（`GpuStreamWorkerClosed`）：确认停止生产并等待在途租约归还（`Drained`），随后关闭固定包会话释放设备与池。
 
 Electron main 与 Worker 间的私有原生通道协议定义在 [GpuStreamProtocol.cs](../../backend/src/MakoKaraGenerator.Backend.Worker/GpuStreamProtocol.cs) 与 [GpuStreamSession.cs](../../backend/src/MakoKaraGenerator.Backend.Worker/GpuStreamSession.cs)，并由共享测试夹具 [GpuStreamWorkerWire.json](../../backend/tests/MakoKaraGenerator.Backend.Worker.Tests/Fixtures/GpuStreamWorkerWire.json) 冻结覆盖 `dma-buf` 与 `shm` 两种负载：
 
-- **消息 `type` 枚举**：`hello`、`hello-accepted`、`clock-ping`、`clock-pong`、`clock-calibrated`、`set-playback-state`、`control-applied`、`frame`、`release`、`read-state`、`state`、`stop`、`stopped`、`failed`。
+- **消息 `type` 枚举**：`hello`、`hello-accepted`、`clock-ping`、`clock-pong`、`clock-calibrated`、`set-playback-state`、`control-applied`、`input-updated`、`frame`、`release`、`read-state`、`state`、`stop`、`stopped`、`failed`。
 - **连接握手与校验**：Worker 在 `openingDeadline`（30 秒）内调用 `TryAccept(ExpectedMainPid)` 验证对端 PID（Linux `SO_PEERCRED` / Windows 命名管道对端身份）并读取 `hello`；使用 `CryptographicOperations.FixedTimeEquals` 恒时比较 64 字符 `Handshake`。
 - **时钟校准**：通过 `clock-ping` / `clock-pong` 建立 `workerMinusSenderNs` 与 `uncertaintyNs`，发出 `clock-calibrated`；未校准完成前拒绝进入 `playing` 模式（`WorkerGpuClockUnavailable`）。
 - **播放控制与调度**：`set-playback-state` 携带严格递增 `controlSeq`、`mode`（`paused | playing`）、`mediaTimeUs`、`rate`、`targetFps`、`timelineResetId` 与 `clockSample`。Worker 至多保留一个在途渲染任务与一个最新待处理控制（可覆盖）。`timelineResetId` 变更会提升 `timelineEpoch` 并设置硬屏障 `_barrierControlSeq`，旧时间线或屏障前的迟到帧丢弃并计入 `_staleFrames`。
 - **诊断与错误排空**：`frame`、`state`、`failed` 携带受限的 `GpuStreamDiagnosticSummary`（由 `GpuStreamDiagnostics` 截断为有界摘要，单条硬错误由 [GpuStreamFailure.cs](../../backend/src/MakoKaraGenerator.Backend.Worker/GpuStreamFailure.cs) 提取稳定错误码、根异常类型、抛出方法与引擎文本，严禁复制脚本原文）。帧提交前发生的确定性效果/图/材质/预算异常（`KnownRenderFailure`，含 `ImageSurfaceBudgetException`）或运行诊断错误（`WorkerRuntimeDiagnosticError`）会停止生产新帧，**继续等待已导出的在途租约完成真实 `release` 排空**，排空后发送 `failed` + `drained: true`；而未受控异常则在隔离租约后发送 `failed` + `drained: false`。
+
+### 换源期间的控制与重试
+
+工程预览和样式试样共用 [InputReplacement](../../frontend/src/editor/preview/input-replacement.ts)。HTTP 换源等待期间，通过原附着发送播放控制，每次只允许一个在途 IPC，并合并后续目标。暂停定位即使沿用同一重置标识也会建立屏障。旧附着的回执不能解除新附着的屏障。换源结束时先收完在途 IPC，确认生产者和池均未变化才能沿用已发控制，否则重新附着并提交最新目标。
+
+同池换源成功后，暂停目标缺帧持续 2 秒或收到对应的丢帧通知时只补发一次。新帧到达、目标变化或流停止都会撤销等待。若仍未显示，用户可以手动重建。换源结果不明时，控制器先查询服务端流列表、核实隔离状态并回收可关闭的旧流，最多自动重建一次。桌面宿主报告 `previewDisabled` 或服务端确认已隔离时停止重试，保留编辑与保存能力。
 
 ## 7. 帧生命周期与故障隔离
 

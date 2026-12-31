@@ -38,6 +38,7 @@ public sealed partial class FfmpegVideoFrameProvider
         private bool _scaledOutputUnavailable;
         private bool _hwDecodeUnavailable;
         private bool _usingHwDecode;
+        private bool _socketUnavailable;
         private readonly TimeSpan _operationTimeout;
         private readonly string? _demuxer;
 
@@ -192,9 +193,11 @@ public sealed partial class FfmpegVideoFrameProvider
             lock (_buffers) _buffers.Push(buffer);
         }
 
-        private async Task<ReaderEnd> PrefetchAsync(Stream output, ChannelWriter<PrefetchedFrame> writer,
+        private async Task<ReaderEnd> PrefetchAsync(Stream pipe, Stream? connection, ChannelWriter<PrefetchedFrame> writer,
             long index, int length, CancellationToken token)
         {
+            using var socketStream = connection;
+            var output = socketStream ?? pipe;
             await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             byte[]? buffer = null;
             try
@@ -250,20 +253,35 @@ public sealed partial class FfmpegVideoFrameProvider
                 else args.AddRange(["-vf", $"format=bgra,scale={_outputWidth}:{_outputHeight}:flags=neighbor"]);
             }
             // rawvideo 只封装 BGRA。关闭输出端帧线程的排队，输入解码和缩放仍使用 FFmpeg 原并发。
-            args.AddRange(["-threads:v", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "-"]);
+            args.AddRange(["-threads:v", "1", "-f", "rawvideo", "-pix_fmt", "bgra"]);
+            using var socket = !_socketUnavailable && _frameBytes >= 512 * 1024 && _ffmpegPath == DefaultExecutableName
+                ? UnixVideoOutput.TryCreate() : null;
+            args.Add(socket is null ? "-" : "unix:" + socket.Path);
             token.ThrowIfCancellationRequested();
             // 远跳时让新进程先打开输入和定位。旧进程及其管道完全回收后再接管，
             // 从而保持单一缓冲池和唯一预取任务。新进程在这段时间只可写入有限的系统管道。
             var next = OwnedMediaProcess.Start(_ffmpegPath, args);
+            Stream? connection;
             try
             {
                 await DisposeProcessAsync().ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
+                connection = socket is null ? null
+                    : await socket.AcceptAsync(next.ProcessId, next.Errors, token).ConfigureAwait(false);
             }
             catch
             {
                 await next.CloseAsync().ConfigureAwait(false);
                 throw;
+            }
+            if (socket is not null && connection is null)
+            {
+                // 协议不受支持或对端身份不符。保留同一解码、定位和缩放参数，只切换本来源输出。
+                _socketUnavailable = true;
+                await next.CloseAsync().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                args[^1] = "-";
+                next = OwnedMediaProcess.Start(_ffmpegPath, args);
             }
             _usingHwDecode = useHwDecode;
             _process = next;
@@ -274,7 +292,7 @@ public sealed partial class FfmpegVideoFrameProvider
                 SingleWriter = true,
                 FullMode = BoundedChannelFullMode.Wait
             });
-            _reader = PrefetchAsync(_process.Output, _frames.Writer, target, _frameBytes, _prefetchCancellation.Token);
+            _reader = PrefetchAsync(_process.Output, connection, _frames.Writer, target, _frameBytes, _prefetchCancellation.Token);
             _nextFrameIndex = target;
             LastError = null;
         }

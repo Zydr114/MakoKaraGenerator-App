@@ -9,7 +9,7 @@ let host: HTMLElement;
 let root: Root;
 const get = (selector: string) => document.querySelector<HTMLElement>(selector)!;
 const click = (selector: string) => act(async () => get(selector).click());
-const menu = '.picture-browser button[aria-haspopup]';
+const tabs = '.picture-browser > header .seg-btn';
 const current = () => get('.picture-browser > div:not([hidden])').textContent;
 const rail = '.work-rail.left';
 
@@ -36,28 +36,28 @@ async function mount(initialView: ComponentProps<typeof ObjectBrowser>['initialV
 }
 
 describe('画面对象浏览', () => {
-  it('默认只看歌词。高级菜单能切换结构和分配，返回时保留搜索和焦点', async () => {
+  it('歌词和画面结构同时可见，分配从结构进入，往返保留搜索', async () => {
     await mount('lyrics', 1440);
     expect(current()).toBe('第一句');
     const search = get('input') as HTMLInputElement;
     search.value = '第一';
-    await click(menu);
-    await click('[role="menuitem"][data-key="structure"]');
-    expect(current()).toBe('画面结构');
-    await click(menu);
-    await click('[role="menuitem"][data-key="assignment"]');
-    expect(current()).toBe('歌词分配');
-    await click('.picture-browser .pane-head button');
+    expect([...host.querySelectorAll(tabs)].map(el => el.textContent)).toEqual(['歌词', '画面结构']);
+    await click(tabs + ':last-child');
+    expect(current()).toContain('画面结构');
+    await click('.picture-browser > div:not([hidden]) > button:last-child');
+    expect(current()).toContain('歌词分配');
+    await click('.picture-browser > div:not([hidden]) > button:first-child');
+    expect(current()).toContain('画面结构');
+    await click(tabs + ':first-child');
     expect(current()).toBe('第一句');
     expect(get('input')).toBe(search);
     expect(search.value).toBe('第一');
-    expect(document.activeElement).toBe(get(menu));
   });
 
   it.each(['structure', 'assignment'] as const)('显式进入 %s 在窄屏可见，连续操作后 Esc 收起并返回窄条', async view => {
     await mount(view, 1024);
     expect(get(rail).getAttribute('aria-expanded')).toBe('true');
-    expect(current()).toBe(view === 'structure' ? '画面结构' : '歌词分配');
+    expect(current()).toContain(view === 'structure' ? '画面结构' : '歌词分配');
     const button = get('.picture-browser > div:not([hidden]) button');
     await act(async () => button.click());
     expect(get('.work-side.left.overlay')).toBeTruthy();

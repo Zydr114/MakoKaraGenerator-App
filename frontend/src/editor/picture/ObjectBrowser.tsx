@@ -1,24 +1,30 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useImperativeHandle, useState, type ReactNode, type Ref } from 'react';
 import { Button } from '../ui/Button';
+import { Segmented } from '../ui/choices';
 import { isEditing } from '../ui/is-editing';
-import { Menu, MenuItem, MenuTrigger } from '../ui/Menu';
 import { useWorkSide, type WorkLayoutProps } from '../workspace/WorkLayout';
 import type { PictureSelection } from './picture-selection';
 
+type BrowserView = PictureSelection['openingView'];
+export type RevealView = (view: BrowserView) => void;
+
 interface ObjectBrowserProps {
-  initialView: PictureSelection['openingView'];
+  initialView: BrowserView;
   revealSideRef: NonNullable<WorkLayoutProps['revealSideRef']>;
+  revealViewRef?: Ref<RevealView>;
   lyrics: ReactNode;
   structure: ReactNode;
   assignment: ReactNode;
 }
 
-/** 视图只决定浏览方式，不改变主选区。三个列表保持挂载，保留搜索、展开和滚动位置。 */
-export function ObjectBrowser({ initialView, revealSideRef, lyrics, structure, assignment }: ObjectBrowserProps) {
+/** 浏览不改变主选区。保留已挂载的列表、搜索、展开状态和滚动位置。 */
+export function ObjectBrowser({ initialView, revealSideRef, revealViewRef, lyrics, structure, assignment }: ObjectBrowserProps) {
   const [view, setView] = useState(initialView);
-  const header = useRef<HTMLElement>(null);
   const side = useWorkSide();
-  // 从歌词页查看所属布局或跟随已选色带时，窄屏也应能看到明确请求的对象。
+  useImperativeHandle(revealViewRef, () => next => {
+    setView(next);
+    revealSideRef.current?.('left');
+  }, [revealSideRef]);
   useEffect(() => {
     if (initialView !== 'lyrics') revealSideRef.current?.('left');
   }, [initialView, revealSideRef]);
@@ -32,30 +38,24 @@ export function ObjectBrowser({ initialView, revealSideRef, lyrics, structure, a
       side?.hide();
       document.querySelector<HTMLElement>(`[aria-controls="${overlay.id}"]`)?.focus();
     }}>
-      <header ref={header} className="pane-head">
-        {view === 'lyrics' ? <h3>歌词</h3> : (
-          <Button icon="arrow_back" size="sm" variant="text" onPress={() => {
-            setView('lyrics');
-            header.current?.querySelector<HTMLElement>('[aria-haspopup]')?.focus();
-          }}>返回歌词</Button>
-        )}
-        <MenuTrigger>
-          <Button variant="ghost" size="sm" trailingIcon="arrow_drop_down">高级</Button>
-          <Menu label="高级视图" placement="bottom end" onAction={key => {
-            if (key === 'structure' || key === 'assignment') setView(key);
-          }}>
-            <MenuItem id="structure" icon="layers" description="管理容器、槽位和文本块">画面结构</MenuItem>
-            <MenuItem id="assignment" icon="view_quilt" description="管理片段、前奏和默认容器">歌词分配</MenuItem>
-          </Menu>
-        </MenuTrigger>
+      <header className="pane-head">
+        <Segmented<'lyrics' | 'structure'> label="浏览画面对象" size="sm" stretch
+          value={view === 'lyrics' ? 'lyrics' : 'structure'}
+          options={[{ value: 'lyrics', label: '歌词' }, { value: 'structure', label: '画面结构' }]}
+          onChange={setView} />
       </header>
-      {/* 只在列表中单击选中时收起抽屉。连选、结构编辑和来自右侧的选择应能继续操作。 */}
       <div hidden={view !== 'lyrics'} onClick={event => {
         if (event.shiftKey || event.ctrlKey || event.metaKey) return;
         if (event.target instanceof Element && event.target.closest('[role="treeitem"]')) side?.hide();
       }}>{lyrics}</div>
-      <div hidden={view !== 'structure'}>{structure}</div>
-      <div hidden={view !== 'assignment'}>{assignment}</div>
+      <div hidden={view !== 'structure'}>
+        {structure}
+        <Button variant="text" size="sm" icon="view_quilt" onPress={() => setView('assignment')}>歌词分配</Button>
+      </div>
+      <div hidden={view !== 'assignment'}>
+        <Button variant="text" size="sm" icon="arrow_back" onPress={() => setView('structure')}>返回结构树</Button>
+        {assignment}
+      </div>
     </div>
   );
 }

@@ -13,7 +13,7 @@ import type { TimelineModifiers } from '../timeline/AcousticStage';
 import { useObjectUrl, useObservable } from '../ui/hooks';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
-import { ObjectBrowser } from './ObjectBrowser';
+import { ObjectBrowser, type RevealView } from './ObjectBrowser';
 import { PictureInspector, type SectionHandle } from './PictureInspector';
 import type { PictureSelection } from './picture-selection';
 import { usePictureKeys } from './picture-keys';
@@ -31,6 +31,7 @@ export function PicturePage(props: PicturePageProps) {
   const scene = useObservable(orchestration.state$);
   // 仅根据歌词页的明确跳转或已选时间轴色带选择初始面板，后续点选不抢走正在用的视图。
   const [initialView] = useState(() => selection.openingView);
+  const revealViewRef = useRef<RevealView>(null);
   const effects = useRef<SectionHandle>(null);
   const [showTrial, setShowTrial] = useState(false);
   const [loop, setLoop] = useState(false);
@@ -41,7 +42,8 @@ export function PicturePage(props: PicturePageProps) {
   const selectedClipIds = useMemo(() => targets.flatMap(t => t.kind === 'clip' ? [t.clipId] : []), [targets]);
   const onTargets = useCallback((next: readonly AppearanceTarget[], anchor?: string) => selection.choose(next, anchor), [selection]);
   // 片段成员、前奏目标只是高亮，跨来源也不能只改当前来源的子集。
-  const layoutRestriction = focus.kind !== 'targets' || targets.some(t => 'branchId' in t && t.branchId !== scene.branchId)
+  const layoutRestriction = view.trial ? '请先应用或取消模板试看。'
+    : focus.kind !== 'targets' || targets.some(t => 'branchId' in t && t.branchId !== scene.branchId)
     ? '请先选择同一来源的歌词。'
     : selectedClipIds.length ? '请先选中要编排的片段内歌词。'
     : targets[0]?.kind === 'token' ? '请先回到本句调整布局。' : undefined;
@@ -49,6 +51,7 @@ export function PicturePage(props: PicturePageProps) {
     ...props, store: orchestration,
     onOpenBlockAppearance: id => { selection.node(id); effects.current?.open(); },
   }, {
+    onManageLeadIns: () => revealViewRef.current?.('assignment'),
     layoutRestriction, selectedClipIds, applications: view.applications?.index,
     onSelectNode: id => selection.node(id),
     onSelectClips: ids => selection.choose(ids.map(id => clipTarget(scene.branchId, id))),
@@ -125,7 +128,7 @@ export function PicturePage(props: PicturePageProps) {
     <WorkLayout
       page="picture" className="picture" stage="center"
       revealSideRef={orch.revealSideRef}
-      left={{ label: '画面对象', content: <ObjectBrowser revealSideRef={orch.revealSideRef} initialView={initialView} lyrics={style.browser}
+      left={{ label: '画面对象', content: <ObjectBrowser revealViewRef={revealViewRef} revealSideRef={orch.revealSideRef} initialView={initialView} lyrics={style.browser}
         structure={orch.structure} assignment={orch.assignment} /> }}
       center={
         <section className="orch-canvas stage-canvas">

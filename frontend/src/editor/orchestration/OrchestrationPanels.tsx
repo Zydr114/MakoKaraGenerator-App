@@ -116,6 +116,7 @@ export interface OrchestrationPageProps {
 }
 
 export interface PictureOrchestrationOptions extends AssignmentSelection {
+  onManageLeadIns?: () => void;
   layoutRestriction?: string | undefined;
   onSelectNode: (id: string) => void;
   onSelectLeadInStyle: () => void;
@@ -476,7 +477,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     onFocusLine: line => store.focusLine(line.branchId, line.lineId),
     tools: (
       <>
-        {!picture && <LeadInMenu
+        <LeadInMenu
           actions={leadInActions}
           branchName={branchName}
           count={leadIns.length}
@@ -486,11 +487,12 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
             existingId: focusedLeadIn?.id,
           }}
           onManage={() => {
-            store.showPanel('leadIns');
-            revealSideRef.current?.('left');
+            store.showPanel('leadIns', !!picture);
+            if (picture) picture.onManageLeadIns?.();
+            else revealSideRef.current?.('left');
           }}
           onSelect={onSelectLeadIn}
-        />}
+        />
         <span className="tool-wrap" {...(view.model && layoutBlock ? { title: `快速布局：${layoutBlock}` } : {})}>
           <Button size="sm" icon="wand_stars" isDisabled={!!layoutBlock || layoutBusy} onPress={() => store.openLayout()}>
             快速布局…

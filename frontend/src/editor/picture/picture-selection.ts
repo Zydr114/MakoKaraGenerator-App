@@ -43,10 +43,10 @@ export class PictureSelection {
 
   get openingView(): 'lyrics' | 'structure' | 'assignment' {
     const entry = this.entry;
-    if (entry?.kind === 'band') return entry.target.kind === 'node' ? 'structure' : 'assignment';
+    if (entry?.kind === 'band') return entry.target.kind === 'node' ? 'structure' : entry.target.kind === 'clip' ? 'lyrics' : 'assignment';
     if (entry?.kind !== 'layout') return 'lyrics';
     const clips = this.orchestration.state.model?.programByBranch.get(entry.branchId)?.clips;
-    return clips?.some(c => c.lineIds.includes(entry.lineId)) ? 'assignment' : 'structure';
+    return clips?.some(c => c.lineIds.includes(entry.lineId)) ? 'lyrics' : 'structure';
   }
 
   private openEntry(entry: PictureEntry) {

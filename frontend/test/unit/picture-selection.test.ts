@@ -71,7 +71,7 @@ describe('画面的统一目标', () => {
     session.navigationCursor = { lineId: 'l4' };
     const release = registerBandFocus(audio, track, 'a', 'main');
     followBandOnTab(audio, 'picture', orchestration, store, selection);
-    expect(selection.openingView).toBe('assignment');
+    expect(selection.openingView).toBe('lyrics');
     selection.connect()();
     expect(selection.targets).toEqual([clipTarget('main', 'a')]);
     orchestration.selectClip('b');
@@ -158,7 +158,7 @@ describe('画面的统一目标', () => {
     expect(selection.targets).toEqual([lineTarget(LINES[1]!)]);
     expect(session.select).not.toHaveBeenCalled();
     selection.request({ kind: 'layout', branchId: 'main', lineId: 'l2' });
-    expect(selection.openingView).toBe('assignment');
+    expect(selection.openingView).toBe('lyrics');
     selection.connect()();
     expect(selection.targets).toEqual([clipTarget('main', 'a')]);
     selection.request({ kind: 'layout', branchId: 'main', lineId: 'l1' });

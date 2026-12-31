@@ -606,7 +606,7 @@ html[data-resizing='row'] * {
   }
   /* 短窗优先显示成片/试看和操作入口。设备、修订与时刻仍可悬停查看。 */
   .picture .preview-title .frame-details { display: none; }
-  @container picture-canvas (max-width: 520px) {
+  @container picture-canvas (max-width: 760px) {
     .picture .orch-canvas .canvas-hint { display: none; }
   }
   .picture .orch-canvas .preview-title {

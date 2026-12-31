@@ -81,13 +81,18 @@ try {
     document.querySelector('.picture-scroll [data-property="typography.fontSizePx"]') &&
     !!document.querySelector('.picture-scroll .picture-fills')`);
   assert.equal(await page.eval("!!document.querySelector('.picture-inspector [role=tablist], .picture-template-quick')"), false);
-  for (const [name, selector] of [['画面结构', '.structure-tree'], ['歌词分配', '.picture-assignment']]) {
-    await ui.click(page, 'button', '高级', { scope: '.picture-browser' });
-    await ui.click(page, 'menuitem', name, { partial: true });
-    await wait(name + '可见', `document.querySelector('${selector}')?.getBoundingClientRect().height > 0`);
-    await ui.click(page, 'button', '返回歌词', { scope: '.picture-browser' });
-    assert.equal(await page.eval(selected), '把晚风装进口袋');
-  }
+  const browserHeader = { scope: '.picture-browser > header' };
+  await ui.click(page, 'button', '画面结构', browserHeader);
+  await wait('结构可见', "document.querySelector('.structure-tree')?.getBoundingClientRect().height > 0");
+  await ui.click(page, 'button', '歌词分配', { scope: '.picture-browser' });
+  await wait('分配可见', "document.querySelector('.picture-assignment')?.getBoundingClientRect().height > 0");
+  await ui.click(page, 'button', '歌词', browserHeader);
+  assert.equal(await page.eval(selected), '把晚风装进口袋');
+  await ui.click(page, 'button', '前奏提示', { scope: '.picture .canvasbar' });
+  await ui.click(page, 'menuitem', '管理前奏', { partial: true });
+  await wait('直接管理前奏', "document.querySelector('.picture-assignment .lead-in-list')?.getBoundingClientRect().height > 0");
+  await ui.click(page, 'button', '歌词', browserHeader);
+  assert.equal(await page.eval(selected), '把晚风装进口袋');
   const initial = await current();
   await dragLine();
   await changed(initial, '拖动只写一次本句偏移');

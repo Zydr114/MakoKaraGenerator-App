@@ -55,7 +55,7 @@ export function usePictureKeys(props: AppearancePageProps, selection: PictureSel
   useEffect(() => {
     // 检查器的展开按钮同时支持空格和 Enter，不能在捕获阶段把它们交给播放控制器。
     const playback = watchPlaybackShortcut(toggle, event => isPlaybackSpace(event) &&
-      !(event.target instanceof Element && event.target.closest('.picture-inspector summary, .picture-inspector button[aria-expanded]')));
+      !(event.target instanceof Element && event.target.closest('.picture-inspector summary, .picture-inspector button[aria-expanded], .picture-browser button, .picture-browser [role=treeitem]')));
     const onKey = (event: KeyboardEvent) => { if (!playback.overlayActive()) handle(event); };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); playback.dispose(); };

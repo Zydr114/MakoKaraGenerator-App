@@ -1,0 +1,55 @@
+.dialog.draft-ruby { width: min(680px, 100%); }
+.draft-ruby .ddesc { overflow-wrap: anywhere; }
+.draft-ruby .dbody > * { flex-shrink: 0; }
+.draft-ruby-summary,
+.draft-ruby-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.draft-ruby-warning { color: var(--warn); }
+.draft-ruby-warning [role="alert"] {
+  overflow-wrap: anywhere;
+  color: var(--error);
+}
+.draft-ruby .dbody > .draft-ruby-lines {
+  flex-shrink: 1;
+  min-height: 80px;
+  max-height: 45vh;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0;
+  margin: 0;
+  border-radius: var(--radius-field);
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-low);
+}
+.draft-ruby-lines li {
+  display: grid;
+  grid-template-columns: 4ch 1fr;
+  padding: 10px 14px;
+  gap: 14px;
+  font: var(--fs-lg) / 1.9 var(--font-ja);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.draft-ruby-lines li + li { border-top: 1px solid var(--outline-variant); }
+.draft-ruby-number {
+  color: var(--on-surface-variant);
+  text-align: right;
+  font: var(--fs-sm) / 2.5 var(--font-mono);
+}
+.draft-ruby-lines mark {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--primary);
+  font-weight: var(--fw-semibold);
+}
+.draft-ruby-lines mark[data-check] {
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn);
+}
+.draft-ruby-lines small {
+  margin-inline: 4px;
+  font-size: var(--fs-xs);
+}

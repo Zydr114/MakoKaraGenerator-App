@@ -1170,7 +1170,6 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         private readonly Channel<int> _freeLaneIndices;
         private Task _enqueueTail = Task.CompletedTask;
         private Task _admissionTail = Task.CompletedTask;
-        private bool _hasScheduledFrame;
         private string? _lastScheduledStaticKey;
         private ImmutableArray<RenderMaterialDiagnostic> _lastMaterialDiagnostics = [];
         private ImmutableArray<RenderImageEffectDiagnostic> _lastImageEffectDiagnostics = [];
@@ -1221,7 +1220,6 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             // 确定性静态帧在准入阶段即跳过全部 CPU/GPU 渲染，直接复用上一帧驻留显存的 NV12 表面。
             if (staticKey is not null
                 && !capturePreviewBgra
-                && _hasScheduledFrame
                 && string.Equals(staticKey, _lastScheduledStaticKey, StringComparison.Ordinal))
             {
                 return Task.Run(async () =>
@@ -1260,9 +1258,6 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 }, CancellationToken.None);
             }
 
-            _hasScheduledFrame = true;
-            _lastScheduledStaticKey = staticKey;
-
             bool pooled = _owner._prepareSources is not null;
             IEvaluatedFrameSource? acquiredPrepSource = null;
             int acquiredLaneIndex = -1;
@@ -1283,6 +1278,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 _enqueueTail = previousEnqueue;
                 throw;
             }
+
+            // 只有准入成功的帧才能作为下一帧的复用候选。等待资源时被取消的帧尚未提交。
+            _lastScheduledStaticKey = staticKey;
 
             // 等前帧取得通道即可并行绘制，不能让晚帧抢占早帧需要的全部槽位。
             Task previousAdmission = _admissionTail;

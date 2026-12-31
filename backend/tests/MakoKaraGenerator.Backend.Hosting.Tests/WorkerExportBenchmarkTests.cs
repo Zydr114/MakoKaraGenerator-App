@@ -59,7 +59,7 @@ public sealed class WorkerExportBenchmarkTests(ITestOutputHelper output)
             var capabilities = await worker.ProbeAsync(token);
             Assert.True(capabilities.OpaqueMp4, capabilities.FailureCode);
             probe.Stop();
-            var executor = worker.WithRenderBackend(backend);
+            var executor = Assert.IsType<WorkerBackendExportExecutor>(worker.WithRenderBackend(backend));
             for (int round = 0; round < rounds; round++)
             {
                 int compilations = compiler.CompilationCount;
@@ -77,11 +77,11 @@ public sealed class WorkerExportBenchmarkTests(ITestOutputHelper output)
                 var execution = new BackendExportExecutionInput(format, false, candidate, null, ResourcePolicy: policy.ResourcePolicy(),
                     RuntimeSource: input.SourceBytes, VideoEncoder: Environment.GetEnvironmentVariable("MAKO_EXPORT_ENCODER") ?? "auto",
                     VerificationMode: WorkerExportContract.FastVerificationMode);
-                executor.ValidateInput(snapshot, execution);
+                var prepared = executor.PrepareExecution(snapshot, execution);
                 double readyMs = timer.Elapsed.TotalMilliseconds;
                 var events = new ProgressLog(timer);
                 int previews = 0;
-                var report = await executor.ExecuteAsync(snapshot, execution, events, _ => previews++, token);
+                var report = await prepared.ExecuteAsync(events, _ => previews++, token);
                 double workerDoneMs = timer.Elapsed.TotalMilliseconds;
                 var expected = new WorkerExportReportExpectation(format, false, project.Composition.CanvasWidth,
                     project.Composition.CanvasHeight, rate.Numerator, rate.Denominator, count, plan.VideoDurationUs,

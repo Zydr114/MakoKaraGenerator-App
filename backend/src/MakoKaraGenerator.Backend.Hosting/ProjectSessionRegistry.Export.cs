@@ -420,6 +420,7 @@ public sealed partial class ProjectSessionRegistry
                 if (work.RuntimeInputLease is not null)
                     job.ReportProgress(new("validating", 0, plan.TotalFrames));
             }
+            WorkerBackendExportExecutor.PreparedExecution? preparedExecution = null;
             if (Interlocked.Exchange(ref work.RuntimeInputLease, null) is { } lease)
             {
                 var prepared = await PrepareJobRuntimeInputAsync(lease, input => work.RuntimeInput = input,
@@ -430,7 +431,12 @@ public sealed partial class ProjectSessionRegistry
                 work.Execution = new(work.Format, work.IncludeAudio, work.CandidatePath!, work.AudioGrant, work.Quality,
                     _exportOptions!.ResourcePolicy(work.Disk!.MaximumMediaBytes, _exportTimeoutSeconds), prepared.SourceBytes, work.VideoEncoder,
                     work.AudioMatrix, work.VerificationMode, work.EncodingOptions);
-                try { work.Executor.ValidateInput(work.Snapshot!, work.Execution); }
+                try
+                {
+                    if (work.Executor is WorkerBackendExportExecutor worker && work.Execution.AudioMatrix is null)
+                        preparedExecution = worker.PrepareExecution(work.Snapshot!, work.Execution);
+                    else work.Executor.ValidateInput(work.Snapshot!, work.Execution);
+                }
                 catch (Exception error) when (error is WorkerProtocolException or SnapshotContractException or RenderSessionFailureException or ArgumentException)
                 {
                     string code = error switch
@@ -443,10 +449,15 @@ public sealed partial class ProjectSessionRegistry
                     throw new RenderSessionFailureException(code, "固定运行来源与实际任务封包不满足导出合同。", innerException: error);
                 }
             }
-            ExportReportDto report = work.Execution!.AudioMatrix is not null
-                ? await _multitrackAudio!.ExecuteAsync(work.Executor, work.Snapshot!, work.Execution, new InlineValidationProgress(job),
-                    job.UpdateExportPreview, job.Cancellation).ConfigureAwait(false)
-                : await work.Executor.ExecuteAsync(work.Snapshot!, work.Execution, new InlineValidationProgress(job),
+            var progress = new InlineValidationProgress(job);
+            ExportReportDto report;
+            if (preparedExecution is not null)
+                report = await preparedExecution.ExecuteAsync(progress, job.UpdateExportPreview, job.Cancellation).ConfigureAwait(false);
+            else if (work.Execution!.AudioMatrix is not null)
+                report = await _multitrackAudio!.ExecuteAsync(work.Executor, work.Snapshot!, work.Execution, progress,
+                    job.UpdateExportPreview, job.Cancellation).ConfigureAwait(false);
+            else
+                report = await work.Executor.ExecuteAsync(work.Snapshot!, work.Execution, progress,
                     job.UpdateExportPreview, job.Cancellation).ConfigureAwait(false);
             string? backend = job.Read().Input?.RenderBackend;
             if (report.RenderBackend is not null && report.RenderBackend != backend)

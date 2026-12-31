@@ -19,7 +19,7 @@ import { Splitter } from '../workspace/Splitter';
 import { animationText } from './BranchFields';
 import { ReadingGaps } from './ReadingGaps';
 import { DraftRubyDialog } from './DraftRubyDialog';
-import { computeFullTextDiff, serializeBranchText } from './full-text-diff';
+import { computeFullTextDiff, serializeBranchText, transferLineText } from './full-text-diff';
 import { editInlineRuby, focusLyricLine, pastePlainText, type LyricEditorCache, type LyricIssue } from './LyricEditor';
 import { QuickEditPane, type PaneSide, type QuickSource } from './QuickEditPane';
 import { DiffPreview, ErrorList, SplitTools, useEditorFont } from './QuickEditTools';
@@ -214,15 +214,22 @@ export function FullTextQuickEdit(props: QuickProps) {
     const startState = view.state;
     const endState = inputs.current.get(to)?.state;
     const range = startState.selection.main;
+    const start = startState.doc.lineAt(range.from).number - 1;
+    const sourceLines = linesByBranch[from]!;
+    const byId = new Map(sourceLines.map(line => [line.id, line]));
+    const moraOptions = { singing, isKanjiBase: true };
+    // 不能使用延迟的预览来定位刚编辑过的行。
+    const { rows } = computeFullTextDiff(sourceLines, textOf(from), { inlineRuby: true, moraOptions });
     const moved = moveDraftLines(textOf(from), textOf(to), range.from, range.to, {
+      mapLine: (raw, index) => {
+        const sourceId = rows[start + index]?.sourceLineId;
+        return transferLineText(raw, sourceId ? byId.get(sourceId) : undefined, moraOptions);
+      },
       copy, ...(insert && endState && { afterCursor: endState.selection.main.head }),
     });
     if (!moved) return toast('请把光标放在有歌词的行，或选中多行歌词。');
     if (!copy) {
-      const start = startState.doc.lineAt(range.from).number - 1;
-      const sourceLines = linesByBranch[from]!;
-      const rows = computeFullTextDiff(sourceLines, textOf(from), { inlineRuby: true }).rows.slice(start, start + moved.count);
-      const ids = new Set(rows.map(r => r.sourceLineId));
+      const ids = new Set(rows.slice(start, start + moved.count).map(r => r.sourceLineId));
       const timed = sourceLines.filter(line => ids.has(line.id) && lineHasAnyTiming(line)).length;
       if (timed && !await confirmAction({
         headline: `移动的歌词中有 ${timed} 行已打轴`,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeFullTextDiff, escapeInline, inspectInlineRubyLine, parseInlineRubyLine } from '../../src/editor/lyrics/full-text-diff';
+import { computeFullTextDiff, escapeInline, inspectInlineRubyLine, parseInlineRubyLine, transferLineText } from '../../src/editor/lyrics/full-text-diff';
 
 describe('春日向内联注音的原文范围', () => {
   it('UTF-16 偏移覆盖转义、扩展汉字、组合字符及相邻块', () => {
@@ -42,4 +42,17 @@ it('新写的重复副歌与末尾同名时保持原有的行身份匹配顺序'
   expect(repeated.rows.map(row => row.sourceLineId)).toEqual(['0', '2', undefined, '3']);
   const inserted = computeFullTextDiff(lines, '起\n新\n甲\n乙\n尾');
   expect(inserted.rows.map(row => row.sourceLineId)).toEqual(['0', undefined, '1', '2', '3']);
+});
+
+it('跨栏保留原有单拍长读音，不覆盖手工分拍，也不携带原行时间', () => {
+  const line = {
+    branchId: 'main', id: 'l1', text: '朝', tokens: [{ id: 't', lineId: 'l1', text: '朝' }],
+    ruby: [{ id: 'r', baseTokenId: 't', text: 'あさ', alignment: 'center' as const, gapPx: 2, relativeScale: 0.5,
+      segments: [{ id: 's', text: 'あさ', time: {}, timingStatus: 'missing' as const }] }],
+  };
+  const incoming = transferLineText('{朝|あさ}', line, { isKanjiBase: true });
+  expect(incoming).toBe('{朝|あさ・}');
+  expect(computeFullTextDiff([], incoming, { inlineRuby: true }).diffLines)
+    .toEqual([{ text: '朝', rubySpans: [{ start: 0, length: 1, segments: ['あさ'] }] }]);
+  expect(transferLineText('{朝|あ・さ}', line, {})).toBe('{朝|あ・さ}');
 });

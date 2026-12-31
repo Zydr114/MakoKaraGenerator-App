@@ -35,17 +35,20 @@ export function editDrafts(drafts: QuickDrafts, state: Sources, inlineRuby: bool
 
 /** 选区扩展到整行。选到下一行行首时不包含下一行。没有选区则使用光标所在行。 */
 export function moveDraftLines(source: string, target: string, start: number, end: number,
-  { copy, afterCursor }: { copy?: boolean; afterCursor?: number } = {}) {
+  { copy, afterCursor, mapLine }: {
+    copy?: boolean; afterCursor?: number; mapLine?: (line: string, index: number) => string;
+  } = {}) {
   const first = start === 0 ? 0 : source.lastIndexOf('\n', start - 1) + 1;
   const after = source.indexOf('\n', Math.max(start, end - 1));
   const block = source.slice(first, after < 0 ? source.length : after);
   if (!block.trim()) return undefined;
+  const incoming = mapLine ? block.split('\n').map(mapLine).join('\n') : block;
   const remaining = after < 0 ? source.slice(0, Math.max(0, first - 1)) : source.slice(0, first) + source.slice(after + 1);
   const newline = afterCursor === undefined ? -1 : target.indexOf('\n', afterCursor);
   const at = newline === -1 ? target.length : newline;
   return {
     source: copy ? source : remaining,
-    target: target ? target.slice(0, at) + '\n' + block + target.slice(at) : block,
+    target: target ? target.slice(0, at) + '\n' + incoming + target.slice(at) : incoming,
     cursor: copy ? end : Math.min(first, remaining.length),
     count: block.split('\n').length,
   };
@@ -83,7 +86,7 @@ export function timingEntry(lines: readonly EditorLine[], needsWordTimes: boolea
   for (const line of lines) {
     const gap = needsWordTimes && lineCoverage(line).gap;
     if (gap) return gap.selection;
-    if (!isTimed(line) || line.status === 'invalid' || line.endUs! <= line.startUs!) return firstBeatSelectionForLine(line);
+    if (!isTimed(line) || line.status === 'invalid' || line.endUs <= line.startUs) return firstBeatSelectionForLine(line);
   }
   return lines[0] && firstBeatSelectionForLine(lines[0]);
 }

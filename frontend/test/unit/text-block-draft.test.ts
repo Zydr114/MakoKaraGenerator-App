@@ -23,7 +23,7 @@ describe('歌曲信息和文本块草稿', () => {
       ? [['', ' / ', '']] : preset === 'intro'
         ? [[''], ['演唱：', ''], ['专辑：', ''], ['作词：', ''], ['作曲：', ''], ['编曲：', '']] : [['']]);
     row!.spans[0]!.text = 'LIVE';
-    expect(validateDraft([], [block])).toBeUndefined();
+    expect(validateDraft([], [block]).error).toBeUndefined();
     expect(fieldsForSave([], draftFields([]), [block])).toEqual([]);
     row!.spans.push(fieldSpan('artist'));
     expect(rowContent(row!, new Map()).visible).toBe(true);
@@ -46,11 +46,11 @@ describe('歌曲信息和文本块草稿', () => {
     const block = createPlainBlock('blank', 1080);
     block.textBlock.rows = Array.from({ length: 256 }, () => createRow());
     block.textBlock.rows[1]!.spans = Array.from({ length: 128 }, () => textSpan('字'));
-    expect(validateDraft([], [block])).toBeUndefined();
+    expect(validateDraft([], [block]).error).toBeUndefined();
     block.textBlock.rows[1]!.spans.push(textSpan());
-    expect(validateDraft([], [block])).toContain('「自由文字」第 2 行最多可以有 128');
+    expect(validateDraft([], [block]).error).toContain('「自由文字」第 2 行最多可以有 128');
     block.textBlock.rows.push(createRow());
-    expect(validateDraft([], [block])).toContain('256 行');
+    expect(validateDraft([], [block]).error).toContain('256 行');
   });
 
   it('新建独立片头、角标和片尾，引用同一份手填字段，无需分支或占位符语法', () => {
@@ -61,7 +61,7 @@ describe('歌曲信息和文本块草稿', () => {
     expect(intro.textBlock.timing.mode).toBe('BeforeFirstVisible');
     expect(corner.textBlock.timing.mode).toBe('FullDuration');
     expect(createBlock('credits', 1080).textBlock.timing.mode).toBe('AfterLastSung');
-    expect(validateDraft(fields, [intro, corner])).toBeUndefined();
+    expect(validateDraft(fields, [intro, corner]).error).toBeUndefined();
     const values = new Map(fields.map(field => [field.id, field.value]));
     const lines = () => [intro, corner].map(block => block.textBlock.rows.map(row => rowContent(row, values))
       .filter(row => row.visible).map(row => row.spans.map(span => span.text).join('').trim()));
@@ -75,10 +75,10 @@ describe('歌曲信息和文本块草稿', () => {
     const entry = { id: 'credit', name: '监制', value: '甲' };
     const draft = createBlock('blank', 720);
     draft.textBlock.rows = [createRow(textSpan('制作　'), fieldSpan(entry.id))];
-    expect(validateDraft([{ ...entry, name: '制作人' }], [draft])).toBeUndefined();
-    expect(validateDraft([], [draft])).toContain('已删除');
-    expect(validateDraft([entry, { ...entry, id: 'b' }], [draft])).toContain('重名');
-    expect(validateDraft([{ ...entry, value: 'a'.repeat(4097) }], [draft])).toContain('4096');
+    expect(validateDraft([{ ...entry, name: '制作人' }], [draft]).error).toBeUndefined();
+    expect(validateDraft([], [draft]).error).toContain('已删除');
+    expect(validateDraft([entry, { ...entry, id: 'b' }], [draft]).error).toContain('重名');
+    expect(validateDraft([{ ...entry, value: 'a'.repeat(4097) }], [draft]).error).toContain('4096');
   });
 
   it('可关闭空字段隐藏，字面 |、空格和前缀均原样保留', () => {

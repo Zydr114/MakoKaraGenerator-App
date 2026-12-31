@@ -73,7 +73,8 @@ export function TextBlocksDialog({ session, presetStyles, nodes, songFields, tim
   const dirty = fields !== original.fields || changed.length > 0 || generating;
   const drafts = generating ? [...blocks, ...additions] : blocks;
   const savedFields = fieldsForSave(original.songFields, fields, drafts);
-  const problem = validateDraft(savedFields, drafts);
+  const { error: problem, warning } = validateDraft(savedFields, drafts);
+  const blockingHint = problem || error || emptyHint;
   const canSave = dirty && !problem && !empty && !session.state.summary.isReadOnly;
   const add = (created: TextBlockEdit[]) => {
     setBlocks([...blocks, ...created]);
@@ -114,8 +115,8 @@ export function TextBlocksDialog({ session, presetStyles, nodes, songFields, tim
     <Dialog open title="歌曲信息与字幕" className="text-blocks-dialog" onClose={() => void close()} dismissable={!busy}
       headerExtra={<IconButton label="关闭歌曲信息与字幕" icon="close" isDisabled={busy} onPress={() => void close()} />}
       actions={<>
-        <span className="dnote" {...(problem || error ? { role: 'alert' } : {})}>
-          {problem || error || emptyHint || (generating ? '将生成' + additions.map(block => '「' + block.name + '」').join('、') : '所有修改将一起保存。')}
+        <span className="dnote" role={problem || error ? 'alert' : !emptyHint && warning ? 'status' : undefined}>
+          {blockingHint || warning || (generating ? '将生成' + additions.map(block => '「' + block.name + '」').join('、') : '所有修改将一起保存。')}
         </span>
         <Button variant="text" isDisabled={busy} onPress={() => void close()}>取消</Button>
         <Button variant="filled" isDisabled={!canSave} isPending={busy}

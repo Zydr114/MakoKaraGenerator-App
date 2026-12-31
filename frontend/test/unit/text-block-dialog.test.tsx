@@ -6,7 +6,7 @@ import { STYLE } from '../support/appearance';
 import { emptySong } from '../support/empty-song';
 import { micros, revision } from '../../src/protocol';
 import type { EditorSession } from '../../src/editor/session/editor-session';
-import { createBlock, draftFields } from '../../src/editor/text-blocks/draft';
+import { createBlock, createRow, draftFields, fieldSpan, textSpan } from '../../src/editor/text-blocks/draft';
 import { TextBlocksDialog } from '../../src/editor/text-blocks/TextBlocksDialog';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,6 +49,28 @@ const press = (text: string) => act(async () => {
 const toggle = (index: number) => click('.tb-preset:nth-of-type(' + index + ') input[type=checkbox]');
 
 describe('歌曲信息与字幕对话框', () => {
+  it('共享字段展开超过 20 万才提示内存风险，禁用字幕不计入，警告不影响保存或覆盖输入错误', async () => {
+    const title = 'x'.repeat(3998) + '𠀀';
+    const nodes = Array.from({ length: 5 }, (_, i) => {
+      const block = createBlock('blank', 1080);
+      block.textBlock.enabled = i !== 4;
+      block.textBlock.rows = [createRow(...Array.from({ length: 12 }, () => fieldSpan('title')), textSpan('a'.repeat(2000)))];
+      return block;
+    });
+    const { onSave, onClose } = await mount({ nodes, songFields: [{ id: 'title', name: '歌名', value: title }] });
+    expect(find('.dnote').textContent).not.toContain('内存');
+    await input('.tb-field-list input', title + 'A');
+    expect(find('.dnote[role="status"]').textContent).toContain('内存');
+    expect(find('.dfoot button.filled')).toHaveProperty('disabled', false);
+    await input('.tb-field-list input', 'x'.repeat(4097));
+    expect(find('.dnote[role="alert"]').textContent).toContain('4096');
+    expect(find('.dfoot button.filled')).toHaveProperty('disabled', true);
+    await input('.tb-field-list input', title + 'B');
+    await click('.dfoot button.filled');
+    expect(onSave).toHaveBeenCalledWith([{ id: 'title', name: '歌名', value: title + 'B' }], [], undefined);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it('草稿显示预显时间问题，手填信息后按勾选生成，单次保存', async () => {
     const { onSave, onClose } = await mount();
     await toggle(1);

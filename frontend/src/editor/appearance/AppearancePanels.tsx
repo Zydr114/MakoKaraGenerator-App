@@ -129,6 +129,7 @@ export interface AppearancePageProps {
 }
 
 interface PictureAppearanceOptions {
+  onRevealNode?: (id: string) => void;
   onTargets: (targets: readonly AppearanceTarget[], anchorKey?: string) => void;
   position: ReactNode;
   layout: ReactNode;
@@ -1004,7 +1005,7 @@ function Inspector(props: {
   );
 
   const scope = <AppearanceScope head={head} state={state} audio={props.audio} targets={targets}
-    picture={!!picture} onPick={props.onPickSource} />;
+    picture={!!picture} model={model} onRevealNode={picture?.onRevealNode} onPick={props.onPickSource} />;
   const diagnostics = (
     <>
       {targets.length === 1 && (first?.kind === 'line' || first?.kind === 'token') && view.styles?.status === 'ready'
@@ -1046,16 +1047,19 @@ function Inspector(props: {
   );
 
   const containerId = first?.kind === 'branch' && targets.length === 1 && model?.programByBranch.get(first.branchId)?.defaultContainerId;
-  const layoutTitle = first?.kind === 'line'
-    ? targets.length === 1 ? '句子信息、注音与前奏' : '批量布局与片段'
-    : first?.kind === 'clip' ? '片段与成员' : node?.textBlock ? '文本内容与排版' : '布局与结构';
+  const onlyLine = first?.kind === 'line' && targets.length === 1;
+  const layout = picture.layout && <div className="picture-layout">{picture.layout}</div>;
+  const multipleBranches = first?.kind === 'line' && targets.some(t => t.kind === 'line' && t.branchId !== first.branchId);
   const assignmentHint = view.applications?.status === 'error' ? '读取失败'
     : applicationNames(direct) ?? '查看样式来源';
   return (
     <PictureInspector target={targetsSignature(targets)} header={scope}>
       <div className="insp picture-appearance">
-        {props.picker}
         {picture.position && <div className="picture-layout">{picture.position}</div>}
+        {multipleBranches && <div className="picture-style-notice">选中了多个歌词来源。要应用布局，请只选择同一来源的句子。</div>}
+        {!onlyLine && !multipleBranches && !node && layout}
+        {props.picker}
+        {node && layout}
         {applied}
         {diagnostics}
         {view.trial && <div className="picture-style-notice" role="status">
@@ -1063,14 +1067,13 @@ function Inspector(props: {
         </div>}
         <PictureStyleFields store={props.store} performers={state.performers} textBlock={!!node?.textBlock}
           onOpenMaterial={openMaterial} />
-        {picture.layout && <PictureSection title={layoutTitle}>
-          <div className="picture-layout">{picture.layout}</div>
-        </PictureSection>}
+        {onlyLine && layout && <PictureSection title="句子信息、注音与前奏">{layout}</PictureSection>}
         {containerId && model?.byId.has(containerId) && (
           <PictureSection title="轨道布局">
-            <Button variant="text" size="sm" icon="layers" onPress={() =>
-              props.onPickSource({ kind: 'node', nodeId: containerId, includeDescendants: nodeScopeOf(index, containerId) ?? true })}>
-              选中默认容器
+            <Button variant="text" size="sm" icon="layers" onPress={() => picture.onRevealNode
+              ? picture.onRevealNode(containerId)
+              : props.onPickSource({ kind: 'node', nodeId: containerId, includeDescendants: nodeScopeOf(index, containerId) ?? true })}>
+              查看默认布局
             </Button>
           </PictureSection>
         )}

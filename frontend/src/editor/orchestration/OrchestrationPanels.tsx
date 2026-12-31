@@ -40,7 +40,7 @@ import type { EditorSession } from '../session/editor-session';
 import { AddTextMenu } from '../text-blocks/AddTextMenu';
 import type { BlockPreset } from '../text-blocks/draft';
 import { Button } from '../ui/Button';
-import { ContextMenu, MenuItem } from '../ui/Menu';
+import { ContextMenu, Menu, MenuItem, MenuTrigger } from '../ui/Menu';
 import { undoAfter } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { CommitField, Select } from '../ui/fields';
@@ -48,7 +48,7 @@ import { useObservable } from '../ui/hooks';
 import { Group, InspectorHead, Note, Row, ToolButton } from '../workspace/panel';
 import type { OrchestrationState, OrchestrationStore } from './orchestration-store';
 import { clipColors, textBlockBand } from './clip-bands';
-import { ClipMemberButtons, ClipMembersDialog, SplitClipDialog, type ClipMemberActions } from './ClipMemberViews';
+import { ClipMemberButtons, ClipMemberMenuItems, ClipMembersDialog, runClipMemberAction, SplitClipDialog, type ClipMemberActions } from './ClipMemberViews';
 import { AddLeadInDialog, GenerateLeadInsDialog, LeadInInspector, LeadInMenu, ProgramLeadInInspector, type LeadInActions } from './LeadInViews';
 import { LineInspector, LinePosition, LinesSummary, type LineActions } from './LineInspector';
 import { NewClipDialog } from './NewClipDialog';
@@ -117,6 +117,7 @@ export interface OrchestrationPageProps {
 
 export interface PictureOrchestrationOptions extends AssignmentSelection {
   onManageLeadIns?: () => void;
+  onRevealNode?: (id: string) => void;
   layoutRestriction?: string | undefined;
   onSelectNode: (id: string) => void;
   onSelectLeadInStyle: () => void;
@@ -560,7 +561,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
         ? session.navigationRange?.lineIds ?? (session.navigationCursor ? [session.navigationCursor.lineId] : undefined)
         : undefined}
       onSelectLines={picture?.onSelectClipLines ?? (clip => store.selectClipLines(clip))}
-      onSelectNode={onSelectNode}
+      onSelectNode={picture?.onRevealNode ?? onSelectNode}
     />
   ) : focused && view.model ? (
     <LineInspector
@@ -854,28 +855,46 @@ function NodeInspector(props: {
   const unnamed = nodeName(model, { ...node, name: null });
   const path = nodePath(model, node.id, branchName);
 
+  const nameAndRole = (
+    <Group title="节点">
+      <CommitField
+        key={node.id}
+        label="名称"
+        labelPlacement="inside"
+        value={node.name ?? ''}
+        placeholder={unnamed}
+        helper={`清空表示不命名，显示为“${unnamed}”。`}
+        disabled={disabled}
+        onCommit={(value) => void actions.onRename(node.id, value)}
+      />
+      {defaults.length > 0 && <Note>{defaults.map((p) => sourceName(p.branchId)).join('、')}的默认容器：没有单独分配的歌词放在这里。</Note>}
+      {slotContainer && (
+        <Note>
+          “{nodeName(model, slotContainer)}”轮换的第 {slot.index} 个槽位。
+        </Note>
+      )}
+      {!props.embedded && properties.block && <Note className="property-block">{properties.block}</Note>}
+    </Group>
+  );
+  const scheduling = (
+    <>
+      {layout?.slotAnimation && <SlotAnimationSection key={`slots-${node.id}`} node={node} animation={layout.slotAnimation} actions={properties} />}
+      {program && !node.textBlock && (
+        <Group title="来源">
+          <dl className="dl info-list">
+            <Row label="来源" value={sourceName(program.branchId)} />
+            <Row label="默认容器" value={programDefault ? nodeName(model, programDefault) : `${program.defaultContainerId}（不存在）`} />
+          </dl>
+          <AnimationPolicyField key={`policy-${program.id}`} model={model} program={program} primary={isPrimary(program.branchId)} actions={properties} />
+          <ParagraphFields key={`paragraphs-${program.id}`} program={program} actions={properties} />
+        </Group>
+      )}
+    </>
+  );
   return (
     <div className="insp">
       {!props.embedded && <InspectorHead crumbs={path.slice(0, -1)} title={path.at(-1) ?? nodeName(model, node)} kind={layout && !slot ? `容器 · ${roleText(model, node)}` : roleText(model, node)} id={node.id} />}
-      <Group title="节点">
-        <CommitField
-          key={node.id}
-          label="名称"
-          labelPlacement="inside"
-          value={node.name ?? ''}
-          placeholder={unnamed}
-          helper={`清空表示不命名，显示为“${unnamed}”。`}
-          disabled={disabled}
-          onCommit={(value) => void actions.onRename(node.id, value)}
-        />
-        {defaults.length > 0 && <Note>{defaults.map((p) => sourceName(p.branchId)).join('、')}的默认容器：没有单独分配的歌词放在这里。</Note>}
-        {slotContainer && (
-          <Note>
-            “{nodeName(model, slotContainer)}”轮换的第 {slot.index} 个槽位。
-          </Note>
-        )}
-        {!props.embedded && properties.block && <Note className="property-block">{properties.block}</Note>}
-      </Group>
+      {!props.embedded && nameAndRole}
       {node.textBlock && <TextBlockSection key={`text-${node.id}`} model={model} node={node} actions={properties}
         onEdit={props.onEditBlock} onOpenAppearance={props.onOpenBlockAppearance} />}
       {layout?.kind === 'Stack' && (
@@ -903,17 +922,13 @@ function NodeInspector(props: {
           }
         />
       )}
-      {layout?.slotAnimation && <SlotAnimationSection key={`slots-${node.id}`} node={node} animation={layout.slotAnimation} actions={properties} />}
-      {program && !node.textBlock && (
-        <Group title="来源">
-          <dl className="dl info-list">
-            <Row label="来源" value={sourceName(program.branchId)} />
-            <Row label="默认容器" value={programDefault ? nodeName(model, programDefault) : `${program.defaultContainerId}（不存在）`} />
-          </dl>
-          <AnimationPolicyField key={`policy-${program.id}`} model={model} program={program} primary={isPrimary(program.branchId)} actions={properties} />
-          <ParagraphFields key={`paragraphs-${program.id}`} program={program} actions={properties} />
-        </Group>
-      )}
+      {props.embedded ? (
+        <details className="picture-section" key={node.id}>
+          <summary>{layout?.slotAnimation ? '名称、调度与来源' : program && !node.textBlock ? '名称与来源' : '名称'}</summary>
+          {nameAndRole}
+          {scheduling}
+        </details>
+      ) : scheduling}
     </div>
   );
 }
@@ -998,21 +1013,85 @@ function ClipInspector(props: {
   // 目标容器不在来源根下时（结构异常）也列出来，免得下拉框显示空白。
   const options = container && !containers.includes(container) ? [container, ...containers] : containers;
 
+  const rename = (
+    <CommitField
+      key={clip.id}
+      label="名称"
+      labelPlacement="inside"
+      value={clip.name ?? ''}
+      placeholder={`片段 ${index + 1}`}
+      {...(!props.embedded && { helper: '清空表示不命名，列表里显示“片段 N”。' })}
+      disabled={disabled}
+      onCommit={(value) => void actions.onRename(clip, value)}
+    />
+  );
+  const defaultLabel = props.embedded ? '（默认）' : '（默认容器）';
+  const layout = (
+    <Select
+      label={props.embedded ? '当前布局' : '目标容器'}
+      labelPlacement={props.embedded ? 'inside' : 'none'}
+      value={clip.containerId}
+      options={[
+        ...options.map((n) => ({
+          value: n.id, label: `${nodeName(model, n)} · ${roleText(model, n)}${n.id === props.program.defaultContainerId ? defaultLabel : ''}`,
+        })),
+        ...(container ? [] : [{ value: clip.containerId, label: `${clip.containerId}（不存在）`, disabled: true }]),
+      ]}
+      disabled={disabled || options.length < 2}
+      onChange={(id) => void actions.onMove(clip, name, id)}
+    />
+  );
+  const scheduling = context && (
+    <Group title="调度上下文">
+      <dl className="dl info-list">
+        <Row label="原段" value={contextRange ? lineRangeText(contextRange) : '句子都不在来源里'} />
+        <Row label="默认段" value={context.isDefaultSegment ? '是（原来在默认容器里）' : '否'} />
+        <Row label="前一句" value={lineNumber(context.previousLineId)} />
+        <Row label="后一句" value={lineNumber(context.nextLineId)} />
+      </dl>
+      <Note>从原来的一段拆出，保持原来的槽位和显示时钟。</Note>
+    </Group>
+  );
+  if (props.embedded) {
+    const menu = { model, program: props.program, lines, clip, label: name, actions, members: props.members };
+    const reason = actions.block ?? props.members.block;
+    return (
+      <section className="picture-clip" aria-label="歌词片段">
+        {rename}
+        <div className="picture-clip-layout">
+          {layout}
+          {container && <Button variant="text" size="sm" onPress={() => props.onSelectNode(container.id)}>查看布局</Button>}
+        </div>
+        <div className="row-actions">
+          <Button size="sm" variant="tonal" isDisabled={!!props.members.block || props.members.busy}
+            onPress={() => props.members.onAdjust(clip)}>调整范围…</Button>
+          <Button size="sm" isDisabled={!props.canSelectLines || !range || !!missing} onPress={() => props.onSelectLines(clip)}>
+            选中成员
+          </Button>
+          <MenuTrigger key={JSON.stringify([model.revision, clip.id])}>
+            <Button variant="text" size="sm" aria-label="更多片段操作" trailingIcon="arrow_drop_down">更多</Button>
+            <Menu label="更多片段操作" placement="bottom end" onAction={id => runClipMemberAction(menu, id)}>
+              <ClipMemberMenuItems {...menu} />
+            </Menu>
+          </MenuTrigger>
+        </div>
+        {reason && <Note>{reason}</Note>}
+        {!!missing && <Note error>有 {missing} 句已不在来源里，无法选中全部成员。</Note>}
+        <details className="picture-section" key={`info-${clip.id}`}>
+          <summary>片段详情<span>{span ? `${formatTime(span.startUs)}～${formatTime(span.endUs)}` : '没有时间'}</span></summary>
+          <dl className="dl info-list">
+            <Row label="范围" value={range ? lineRangeText(range) : '成员都不在来源里'} />
+            {selection && <Row label="歌词选区" value={selection} />}
+          </dl>
+          {scheduling}
+        </details>
+      </section>
+    );
+  }
   return (
     <div className="insp clip-inspector">
-      {!props.embedded && <InspectorHead crumbs={[props.branchName, '片段']} title={name} kind="片段" id={clip.id} />}
-      <Group title="片段">
-        <CommitField
-          key={clip.id}
-          label="名称"
-          labelPlacement="inside"
-          value={clip.name ?? ''}
-          placeholder={`片段 ${index + 1}`}
-          helper="清空表示不命名，列表里显示“片段 N”。"
-          disabled={disabled}
-          onCommit={(value) => void actions.onRename(clip, value)}
-        />
-      </Group>
+      <InspectorHead crumbs={[props.branchName, '片段']} title={name} kind="片段" id={clip.id} />
+      <Group title="片段">{rename}</Group>
       <Group title="句子">
         <dl className="dl info-list">
           <Row label="范围" value={range ? `${lineRangeText(range)}${range.count > 1 ? `（${range.count} 句）` : ''}` : '句子都不在来源里'} />
@@ -1022,7 +1101,7 @@ function ClipInspector(props: {
         </dl>
         {range && !missing && (
           <Button size="sm" variant={selection ? 'tonal' : 'outlined'} isDisabled={!props.canSelectLines} onPress={() => props.onSelectLines(clip)}>
-            {props.embedded ? '选中片段内歌词' : range.count > 1 ? `在歌词和外观选中这 ${range.count} 句` : '在歌词和外观选中这句'}
+            {range.count > 1 ? `在歌词和外观选中这 ${range.count} 句` : '在歌词和外观选中这句'}
           </Button>
         )}
         <ClipMemberButtons model={model} program={props.program} lines={lines} clip={clip} label={name} actions={props.members} />
@@ -1032,34 +1111,14 @@ function ClipInspector(props: {
         extra={
           container && (
             <Button variant="text" size="sm" onPress={() => props.onSelectNode(container.id)}>
-              {props.embedded ? '选中容器' : '在结构树里查看'}
+              在结构树里查看
             </Button>
           )
         }
       >
-        <Select
-          label="目标容器"
-          labelPlacement="none"
-          value={clip.containerId}
-          options={[
-            ...options.map((n) => ({ value: n.id, label: `${nodeName(model, n)} · ${roleText(model, n)}${n.id === props.program.defaultContainerId ? '（默认容器）' : ''}` })),
-            ...(container ? [] : [{ value: clip.containerId, label: `${clip.containerId}（不存在）`, disabled: true }]),
-          ]}
-          disabled={disabled || options.length < 2}
-          onChange={(id) => void actions.onMove(clip, name, id)}
-        />
+        {layout}
       </Group>
-      {context && (
-        <Group title="调度上下文">
-          <dl className="dl info-list">
-            <Row label="原段" value={contextRange ? lineRangeText(contextRange) : '句子都不在来源里'} />
-            <Row label="默认段" value={context.isDefaultSegment ? '是（原来在默认容器里）' : '否'} />
-            <Row label="前一句" value={lineNumber(context.previousLineId)} />
-            <Row label="后一句" value={lineNumber(context.nextLineId)} />
-          </dl>
-          <Note>从原来的一段拆出，保持原来的槽位和显示时钟。</Note>
-        </Group>
-      )}
+      {scheduling}
       <footer className="insp-foot">
         <div className="insp-actions">
           <Button danger size="sm" icon="delete" isDisabled={disabled} onPress={() => void actions.onDelete(clip, name)}>

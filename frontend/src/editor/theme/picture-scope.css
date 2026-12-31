@@ -10,3 +10,22 @@
   color: var(--accent);
   font-size: var(--fs-sm);
 }
+
+/* 段名与来源可缩短，行号、作用范围和定位入口始终可见。 */
+.picture-heading .as-path[data-segment] .as-segment {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.picture-heading .as-path[data-segment] .btn:first-child { max-width: 25%; }
+.picture-heading .as-path[data-segment] .btn { padding-inline: 4px; }
+.picture-heading .as-title .as-layout {
+  flex: none;
+  height: 24px;
+  padding-inline: 4px;
+}
+.picture-heading .as-title:has(.as-layout) {
+  gap: 4px;
+}
+.picture-heading .as-title:has(.as-layout) .as-scope-name {
+  padding-inline-end: 0;
+}

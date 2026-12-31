@@ -49,7 +49,7 @@ async function mount(readOnly = false) {
   const store = new OrchestrationStore(fake.client, session);
   const options: PictureOrchestrationOptions = {
     selectedClipIds: [],
-    onSelectClips: vi.fn(), onSelectClipLines: vi.fn(), onSelectBranch: vi.fn(), onSelectNode: vi.fn(),
+    onRevealNode: vi.fn(), onSelectClips: vi.fn(), onSelectClipLines: vi.fn(), onSelectBranch: vi.fn(), onSelectNode: vi.fn(),
     onClearLines: vi.fn(), onSelectLeadInStyle: vi.fn(), onSelectLeadIn: vi.fn(),
     applications: indexApplications([{
       applicationId: 'app', target: { kind: 'node', nodeId: 'regular', includeDescendants: true }, targetValid: true, enabled: true,
@@ -145,6 +145,25 @@ describe('画面页复用编排', () => {
     expect(page.host.querySelectorAll('#position input:disabled')).toHaveLength(4);
   });
 
+  it('多选直接提供应用布局，沿用原始选择并移除检查器新建操作', async () => {
+    const page = await mount();
+    await act(async () => page.store.selectLines(['l1', 'l3'], false));
+    const editor = page.host.querySelector('#layout')!;
+    expect(editor.textContent).toContain('不连续');
+    expect(editor.textContent).not.toContain('新建片段');
+    await act(async () => page.button('应用布局…').click());
+    expect(page.store.state.layoutTarget?.selectedIds).toEqual(['l1', 'l3']);
+    expect(page.commands).toEqual([]);
+  });
+
+  it('试看阻止布局时，批量入口保留原因', async () => {
+    const page = await mount();
+    page.options.layoutRestriction = '请先退出模板试看。';
+    await act(async () => page.store.selectLines(['l1', 'l2'], false));
+    expect(page.host.querySelector('#layout')?.textContent).toContain('请先退出模板试看');
+    expect(page.button('应用布局…').disabled).toBe(true);
+  });
+
   it('片段关联容器不能直接操作，两个显式按钮分别选中容器或歌词', async () => {
     const page = await mount();
     page.options.selectedClipIds = ['a'];
@@ -155,10 +174,25 @@ describe('画面页复用编排', () => {
     page.parts.onDelete();
     expect(remove).not.toHaveBeenCalled();
     expect(page.parts.position).toBeNull();
-    await act(async () => page.button('选中容器').click());
-    expect(page.options.onSelectNode).toHaveBeenCalledWith('regular');
-    await act(async () => page.button('选中片段内歌词').click());
+    await act(async () => page.button('查看布局').click());
+    expect(page.options.onRevealNode).toHaveBeenCalledWith('regular');
+    await act(async () => page.button('选中成员').click());
     expect(page.options.onSelectClipLines).toHaveBeenCalledWith(clips[0]);
+    expect(page.button('调整范围…')).toBeTruthy();
+    expect(page.button('更多片段操作')).toBeTruthy();
+    expect(page.host.querySelector('#layout')?.textContent).not.toContain('删除片段');
+  });
+
+  it('检查器更多菜单仅显示次要片段操作，打开不会修改工程', async () => {
+    const page = await mount();
+    page.options.selectedClipIds = ['a'];
+    await act(async () => page.store.selectClip('a'));
+    await act(async () => page.button('更多片段操作').click());
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu?.textContent).toContain('拆分…');
+    expect(menu?.textContent).toContain('删除片段，保留歌词');
+    expect(menu?.textContent).not.toContain('调整范围');
+    expect(page.commands).toEqual([]);
   });
 
   it('在分配区 Ctrl 点选第二个片段，完整选区交由画面页接管', async () => {

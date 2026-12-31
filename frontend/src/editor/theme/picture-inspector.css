@@ -142,3 +142,26 @@
   .picture-layout > .grp { padding-block: 3px; }
   .picture-layout > .grp .g2 { gap: 3px; }
 }
+
+.picture-batch, .picture-clip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.picture-batch { align-items: flex-start; }
+.picture-clip-layout {
+  display: grid;
+  align-items: center;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.picture-clip .row-actions { gap: 4px; flex-wrap: wrap; }
+.picture-clip .row-actions .btn:last-child { margin-inline-start: auto; }
+.picture-clip > .picture-section { margin: 0 -10px -8px; }
+.picture-clip .info-list { padding: 6px 10px; }
+.picture-layout > .insp > .grp { padding: 6px 10px; gap: 6px; }
+.picture-layout > .insp > .grp > h4 { flex-wrap: wrap; }
+@container picture-inspector (width < 348px) {
+  .picture-clip .btn { padding-inline: 6px; }
+}

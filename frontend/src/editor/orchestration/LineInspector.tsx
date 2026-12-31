@@ -1,5 +1,7 @@
 // 句子的属性（G24，W4 设计 §14.7）：这一句的本句微调与前奏；选了几句时只显示范围。
 
+import { useContext } from 'react';
+import { FillPreview } from '../appearance/fill-preview';
 import type { EditorSession } from '../session/editor-session';
 import { RubyStyleSection } from './RubyStyleSection';
 import type { LineLocalTransform, OrchestrationLeadIn, OrchestrationProgram } from '../../protocol';
@@ -133,10 +135,21 @@ export function LinesSummary(props: {
   clip: { block: string | undefined; busy: boolean; onNew: () => void };
 }) {
   const { range } = props;
+  const preview = useContext(FillPreview);
+  if (props.embedded) {
+    const reason = props.layout.block ?? (preview?.active ? '请先完成颜色试调。' : undefined);
+    return <section className="picture-batch" aria-label="选中歌词的布局">
+      <Button size="sm" variant="tonal" icon="wand_stars" isDisabled={!!reason || props.layout.busy}
+        aria-description={reason ?? `为选中的 ${range.count} 句选择布局`} onPress={props.layout.onOpen}>
+        应用布局…
+      </Button>
+      {reason ? <Note>{reason}</Note> : !range.contiguous && <Note>所选句子不连续。应用前需要确认连续范围。</Note>}
+    </section>;
+  }
   const clipBlock = props.clip.block;
   return (
     <div className="insp line-inspector">
-      {!props.embedded && <InspectorHead crumbs={[props.branchName]} title="已选句子" kind="句子" />}
+      <InspectorHead crumbs={[props.branchName]} title="已选句子" kind="句子" />
       <Group title="句子">
         <p className="line-text lines-summary">
           已选{lineRangeText(range)}{range.contiguous && `，共 ${range.count} 句`}
@@ -146,7 +159,7 @@ export function LinesSummary(props: {
             安排这几句…
           </Button>
           <Button variant="text" size="sm" icon="add" isDisabled={!!clipBlock || props.clip.busy} onPress={props.clip.onNew}>
-            {props.embedded ? '为这几句新建片段' : '将选中歌词创建为片段'}
+            将选中歌词创建为片段
           </Button>
         </div>
         {!range.contiguous && <Note>选中的句子不连续。打开后可选择连续段。</Note>}

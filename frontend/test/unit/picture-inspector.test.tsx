@@ -3,13 +3,15 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ObservableValue, type MakoClient } from '../../src/client';
-import type { TemplateSummary } from '../../src/protocol';
+import { revision, type TemplateSummary } from '../../src/protocol';
 import { usePictureAppearance, type AppearancePageProps, type ReturnTrial } from '../../src/editor/appearance/AppearancePanels';
 import type { AudioController } from '../../src/editor/audio/audio-controller';
 import { templateFacts } from '../../src/editor/connection';
 import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';
 import { TemplateThumbnails } from '../../src/editor/library/template-thumbnails';
-import { lineTarget, tokenTarget, type AppearanceTarget } from '../../src/editor/model/appearance-targets';
+import { clipTarget, lineTarget, tokenTarget, type AppearanceTarget } from '../../src/editor/model/appearance-targets';
+import { buildOrchestration } from '../../src/editor/model/orchestration';
+import { emptySong } from '../support/empty-song';
 import { OrchestrationStore } from '../../src/editor/orchestration/orchestration-store';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { useObservable } from '../../src/editor/ui/hooks';
@@ -68,6 +70,7 @@ async function mount(lines = LINES) {
   const audio = { pause: vi.fn(), playheadUs: () => 400, state: { durationUs: 4000 }, state$: new ObservableValue({ playing: false }) } as unknown as AudioController;
   const onTargets = vi.fn((targets: readonly AppearanceTarget[], anchor?: string) => store.projectTargets(targets, anchor));
   const done = vi.fn();
+  const onRevealNode = vi.fn();
   const props: AppearancePageProps = {
     session: editor, store, orchestration, library, thumbnails, audio, onUndo: vi.fn(), onRedo: vi.fn(),
     onSave: vi.fn(), onEditCopy: vi.fn(), returnTrial: null, onReturnTrialDone: done,
@@ -77,9 +80,9 @@ async function mount(lines = LINES) {
     const lines = targets.every(t => t.kind === 'line');
     const [showingTrial, onShowTrial] = useState(false);
     const panels = usePictureAppearance({ ...props, returnTrial }, {
-      enabled, showingTrial, onShowTrial, onTargets,
+      enabled, showingTrial, onShowTrial, onTargets, onRevealNode,
       position: lines && targets.length === 1 && <span data-position>本句位置</span>,
-      layout: lines && <span data-layout>布局详情</span>,
+      layout: (lines || targets[0]?.kind === 'clip') && <span data-layout>布局详情</span>,
     });
     return <>{panels.browser}{panels.inspector}{panels.dialogs}</>;
   }
@@ -88,7 +91,7 @@ async function mount(lines = LINES) {
   const render = (enabled = true, returnTrial: ReturnTrial | null = null) =>
     act(async () => root.render(<Workspace enabled={enabled} returnTrial={returnTrial} />));
   await render();
-  return { store, commands, session, render, audio, onTargets, still, done };
+  return { store, commands, session, render, audio, onTargets, still, done, orchestration, onRevealNode };
 }
 
 const active = () => host.querySelector<HTMLElement>('.picture-scroll')!;
@@ -143,10 +146,48 @@ it('不适用的字段按选择隐藏，多选保留批量入口，切换选区�
   }
   await act(async () => store.projectTargets([lineTarget(first), lineTarget(second)]));
   expect(active().querySelector('.picture-parameters, [data-position]')).toBeNull();
-  expect(control('批量布局与片段')).toBeTruthy();
+  expect(active().querySelector('[data-layout]')).toBeTruthy();
+  expect(active().querySelector('[data-layout]')?.closest('[hidden]')).toBeNull();
+  expect(host.querySelector('.picture-heading')?.textContent).toContain('已选 2 句');
+  expect(host.querySelector('.picture-heading')?.textContent).toContain('第 1～2 句');
+  await act(async () => store.projectTargets([lineTarget(first), lineTarget(LINES[2]!)]));
+  expect(host.querySelector('.picture-heading')?.textContent).toContain('第 1、3 句');
   await act(async () => store.projectTargets([lineTarget(first)]));
   expect(control('材质参数')).toBeTruthy();
   expect(active().querySelector('[data-position]')).toBeTruthy();
+  expect(commands).toEqual([]);
+});
+
+it('成员所属片段与当前布局是独立跳转，选段后只给整段动作', async () => {
+  const { store, commands, orchestration, onRevealNode, onTargets } = await mount();
+  const model = buildOrchestration({
+    ...emptySong(), projectSessionId: 's1', projectRevision: revision('0'), protocolVersion: '1',
+    nodes: ['regular', 'alternate'].map(id => ({
+      id, placement: { x: .5, y: .5, anchor: 'Center', rotationDegrees: 0, scale: 1 },
+      referenceRect: { widthRatio: 1, heightRatio: 1 },
+    })),
+    programs: [{ id: 'p', branchId: 'main', rootContainerId: 'root', defaultContainerId: 'regular', paragraphs: null,
+      clips: [{ id: 'a', name: '副歌 A', lineIds: [first.id, second.id], containerId: 'alternate' }] }],
+  });
+  await act(async () => {
+    orchestration.state$.set({ ...orchestration.state, model });
+    store.setOrchestration(model);
+  });
+  const header = () => host.querySelector('.picture-heading')!;
+  expect(header().textContent).toContain('只改本句');
+  expect(header().querySelector('.as-segment')?.textContent).toBe('副歌 A');
+  await click('查看布局');
+  expect(onRevealNode).toHaveBeenCalledWith('alternate');
+  await act(async () => header().querySelector<HTMLElement>('.as-segment')!.click());
+  expect(onTargets).toHaveBeenCalledWith([clipTarget('main', 'a')]);
+  expect(header().textContent).toContain('第 1～2 句');
+  expect(header().textContent).toContain('整段');
+  expect(active().querySelector('[data-position]')).toBeNull();
+  expect(active().querySelector('.picture-appearance')?.firstElementChild?.querySelector('[data-layout]')).toBeTruthy();
+  await act(async () => store.projectTargets([lineTarget(LINES[2]!)]));
+  expect(header().querySelector('.as-segment')).toBeNull();
+  await click('查看布局');
+  expect(onRevealNode).toHaveBeenLastCalledWith('regular');
   expect(commands).toEqual([]);
 });
 

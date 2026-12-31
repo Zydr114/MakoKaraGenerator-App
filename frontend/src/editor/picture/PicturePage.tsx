@@ -48,12 +48,16 @@ export function PicturePage(props: PicturePageProps) {
     ? '请先选择同一来源的歌词。'
     : selectedClipIds.length ? '请先选中要编排的片段内歌词。'
     : targets[0]?.kind === 'token' ? '请先回到本句调整布局。' : undefined;
+  const onRevealNode = (id: string) => {
+    selection.node(id);
+    revealViewRef.current?.('structure');
+  };
   const orch = usePictureOrchestration({
     ...props, store: orchestration,
     onOpenBlockAppearance: id => { selection.node(id); effects.current?.open(); },
   }, {
     onManageLeadIns: () => revealViewRef.current?.('assignment'),
-    layoutRestriction, selectedClipIds, applications: view.applications?.index,
+    layoutRestriction, onRevealNode, selectedClipIds, applications: view.applications?.index,
     onSelectNode: id => selection.node(id),
     onSelectClips: ids => selection.choose(ids.map(id => clipTarget(scene.branchId, id))),
     onSelectBranch: branchId => selection.choose([{ kind: 'branch', branchId }]),
@@ -65,7 +69,7 @@ export function PicturePage(props: PicturePageProps) {
   const enabled = focus.kind === 'targets' && !view.reselect && view.targets === targets;
   const showingTrial = enabled && showTrial && !!view.trial;
   const style = usePictureAppearance(props, {
-    enabled, onTargets, effects, showingTrial, onShowTrial: setShowTrial,
+    enabled, onTargets, onRevealNode, effects, showingTrial, onShowTrial: setShowTrial,
     position: orch.position, layout: orch.layout,
   });
   const { lines, state } = orch;

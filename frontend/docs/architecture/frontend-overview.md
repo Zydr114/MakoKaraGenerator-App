@@ -66,7 +66,7 @@ flowchart TB
 | --- | --- | --- |
 | MD3 Compact | 标志蓝 `#019BFE` | 圆角面板、胶囊控件与色调表面 |
 | Fluent UI | 微软蓝 `#0078D4` | WinUI 3 风格的分组卡片、可固定侧栏和选中指示条 |
-| Adobe 紧凑 | 标志紫 `#873AFB` | 中性灰工作区、全高属性表和横拖数值 |
+| Adobe 紧凑 | 钴蓝 `#057AD4` | 中性灰工作区、画面页通栏波形、紧凑属性表和横拖数值 |
 | macOS | 系统蓝 `#007AFF` | 半透明侧栏、轻量分段控件、编排和外观的可浮动检查器 |
 | Synth 工业 | 信号橙 `#EA4E1B` | 分类按键、可输入数值的旋钮、常驻右栏、机械播控、LCD 时间码、状态灯与暖白或暗绿波形 |
 | Mako POP | 天空蓝 `#019BFE` | 贴纸页签、硬投影按键、星标开关和条纹滑轨。打轴时用黄色行号标记当前句，双色波形上按明暗模式切换粉色或黄色播放头 |
@@ -105,6 +105,7 @@ flowchart TB
 | `src/editor/phonetics/` | `japanese-furigana.ts`、`japanese-furigana.worker.ts`、`dict-store.ts`、`mora-splitter.ts`、`english.ts`、`kanji-readings.ts`、`user-dictionary.ts` | 日语分词（Worker + NAIST-jdic 缓存）、Unihan 单字对齐、CMUdict 英文音节切分与自定义读音 |
 | `src/editor/audio/` | `audio-controller.ts`、`buffer-playback.ts`、`stretch-node.ts`、`audio-analysis.worker.ts`、`audio-analysis-dsp.ts`、`tap-clock.ts`、`tap-feedback.ts`、`Transport.tsx` | Web Audio 播放控制、Signalsmith Stretch WASM 保调变速、后台声学分析 Worker、打轴按键音 |
 | `src/editor/timeline/` | `Timeline.tsx`、`AcousticStage.tsx`、`acoustic-stage-draw.ts`、`TimelineMinimap.tsx`、`BranchContextTracks.tsx`、`TimelineToolbar.tsx` | 覆盖式声学时间轴（Peak/RMS/Mel STFT/Onset/F0）、Minimap 与可折叠多分支参考轨 |
+| `src/editor/picture/` | `PicturePage.tsx`、`ObjectBrowser.tsx`、`PictureInspector.tsx`、`picture-selection.ts` | 实验画面页的统一选区、歌词浏览、高级视图、单一属性检查器与试看联动 |
 | `src/editor/orchestration/` | `OrchestrationPage.tsx`、`SceneCanvas.tsx`、`StructurePane.tsx`、`LeadInViews.tsx`、`QuickLayoutDialog.tsx`、`orchestration-store.ts` | 画面结构树、所见即所得画布、片段分轨、前奏模块与布局参考 |
 | `src/editor/appearance/` | `AppearancePage.tsx`、`BasicStyleTab.tsx`、`MaterialParamsTab.tsx`、`EffectParamsTab.tsx`、`ApplicationsPanel.tsx`、`appearance-store.ts` | 外观页右栏三分页、稀疏样式/配方覆写、五层模板指派与另存为模板 |
 | `src/editor/library/` | `LibraryPage.tsx`、`TemplateEditor.tsx`、`DraftDetail.tsx`、`SourceEditor.tsx`、`StyleExpressionEditor.tsx`、`SampleInspection.tsx`、`workshop-stream-controller.ts` | 独立样式库、`.mkfx` 组件库、作者草稿工坊、300 帧体检、单帧成本剖析与动态加载代码编辑器 |

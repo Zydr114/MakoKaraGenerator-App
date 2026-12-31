@@ -25,9 +25,10 @@ export class InputReplacementEvents {
   remember(event: DesktopPreviewEvent): void {
     const generation = event.inputGeneration;
     if (generation === undefined || generation === this.previous.inputGeneration
-        || event.streamId !== this.previous.streamId || event.producerEpoch !== this.previous.producerEpoch
-        || (event.type !== 'failed' && !(event.type === 'drawn' && event.timeUs !== undefined))) return;
-    if (this.events.get(generation)?.type !== 'failed') this.events.set(generation, event);
+        || event.streamId !== this.previous.streamId || event.producerEpoch !== this.previous.producerEpoch) return;
+    const previous = this.events.get(generation);
+    if (event.type === 'failed' || (event.type === 'drawn' && event.timeUs !== undefined && previous?.type !== 'failed')
+        || (event.type === 'paused-frame-dropped' && !previous)) this.events.set(generation, event);
   }
 
   confirmed(stream: GpuPreviewStreamState): DesktopPreviewEvent | undefined {

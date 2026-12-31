@@ -461,6 +461,91 @@ it('旧的换源请求失败时，仍切到排队中的最新工程修订', asyn
   }
 });
 
+const expiredHotFrame: DesktopPreviewEvent = {
+  type:'paused-frame-dropped', streamId:'s1', producerEpoch:'1', inputGeneration:'2',
+  timelineResetId:'reset', controlSeq:1, timeUs:0,
+};
+it.each(['before', 'after'] as const)('仅为等待换源超时的暂停帧补发一次控制 (%s HTTP)', async order => {
+  const started = deferred(), gate = deferred();
+  const f = fixture({ hot:true, onReplace:started.resolve, replaceGate:gate.promise });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await started.promise;
+    if (order === 'before') f.emit(expiredHotFrame);
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+    if (order === 'after') {
+      expect(f.playbackStates).toHaveLength(1);
+      f.emit(expiredHotFrame);
+    }
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(2);
+    expect(f.playbackStates[1]).toMatchObject({ mode:'paused', mediaTimeUs:0, timelineResetId:'reset' });
+    f.emit(expiredHotFrame);
+    f.emit({ ...expiredHotFrame, controlSeq:2 });
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(2);
+    f.emit({ ...expiredHotFrame, type:'drawn', controlSeq:2 });
+    expect(controller.state$.get()).toMatchObject({ status:'ready', frameRevision:'2' });
+  } finally {
+    gate.resolve(); controller.dispose(); await flushDesktopPreviewOperations();
+  }
+});
+
+it('只补发与复用控制完全匹配的丢帧，正常绘制和新控制取消补发', async () => {
+  const f = fixture({ hot:true });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await flushDesktopPreviewOperations();
+    for (const wrong of [{ streamId:'other' }, { producerEpoch:'2' }, { inputGeneration:'1' },
+      { timelineResetId:'other' }, { timeUs:1 }, { controlSeq:2 }]) f.emit({ ...expiredHotFrame, ...wrong });
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(1);
+    f.emit(expiredHotFrame);
+    f.emit({ ...expiredHotFrame, type:'drawn' });
+    await flushDesktopPreviewOperations();
+    f.emit(expiredHotFrame);
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(1);
+    f.show(controller,'3');
+    await flushDesktopPreviewOperations();
+    f.emit({ ...expiredHotFrame, inputGeneration:'3' });
+    controller.show(revision('3'), { ...f.playbackStates[0]!, timelineResetId:'other', mediaTimeUs:7_200_450_003 });
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates.map(state => state.mediaTimeUs)).toEqual([0, 7_200_450_003]);
+  } finally {
+    controller.dispose(); await flushDesktopPreviewOperations();
+  }
+});
+
+it.each(['detach','dispose','resize','replace'] as const)('暂停补发不越过 %s', async end => {
+  const f = fixture({ hot:true });
+  const controller = f.make();
+  try {
+    f.show(controller);
+    await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await flushDesktopPreviewOperations();
+    f.emit(expiredHotFrame);
+    if (end === 'dispose') controller.dispose();
+    if (end === 'detach') controller.setEnabled(false);
+    if (end === 'resize') controller.setSize({ width:960, height:540 });
+    if (end === 'replace') f.show(controller,'3');
+    await flushDesktopPreviewOperations();
+    f.emit(expiredHotFrame);
+    await flushDesktopPreviewOperations();
+    expect(f.playbackStates).toHaveLength(end === 'resize' ? 2 : 1);
+  } finally {
+    controller.dispose(); await flushDesktopPreviewOperations();
+  }
+});
+
 it('retry after a stopped replacement fails closes the old stream and creates a fresh consumer generation',async()=>{
   let fail=true;const f=fixture({replaceFails:()=>fail});const controller=f.make();f.show(controller);
   await vi.waitFor(()=>expect(f.calls).toContain('playback'));f.show(controller,'2');

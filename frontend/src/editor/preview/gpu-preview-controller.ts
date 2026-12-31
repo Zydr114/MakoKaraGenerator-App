@@ -126,6 +126,9 @@ export class GpuPreviewController {
   private stream: GpuPreviewStreamState | undefined;
   private want: Want | undefined;
   private sent: Want | undefined;
+  private sentControlSeq: number | undefined;
+  /** 仅同池同暂停位置省略控制时，允许对应的超时丢帧触发一次补发。 */
+  private reusedPause: { stream: GpuPreviewStreamState; want: Want; retry: boolean } | undefined;
   private enabled = true;
   private disposed = false;
   private running = false;
@@ -171,6 +174,7 @@ export class GpuPreviewController {
       return;
     }
     if (event.type === 'failed') {
+      this.reusedPause = undefined;
       this.blocked = true;
       this.needsRecreate = true;
       this.needsReconcile = true;
@@ -178,6 +182,17 @@ export class GpuPreviewController {
       return;
     }
     if (this.blocked) return;
+    const pause = this.reusedPause;
+    if (pause && current && this.enabled && this.attached && pause.stream === current && event.streamId === current.streamId
+        && pause.want === this.want && pause.want === this.sent && event.timelineResetId === pause.want.playback.timelineResetId
+        && event.timeUs === pause.want.playback.mediaTimeUs) {
+      if (event.type === 'drawn') this.reusedPause = undefined;
+      if (event.type === 'paused-frame-dropped' && event.controlSeq !== undefined && event.controlSeq === this.sentControlSeq) {
+        pause.retry = true;
+        this.pump();
+        return;
+      }
+    }
     const view = this.state$.get();
     if (event.type !== 'drawn') {
       if (event.diagnostics && !sameDiagnostics(view.diagnostics, event.diagnostics)) {
@@ -200,20 +215,22 @@ export class GpuPreviewController {
   show(revision: Revision, playback: GpuPlaybackState): void {
     if(this.disposed)return;
     const revisionChanged=this.want!==undefined&&this.want.revision!==revision;
+    this.reusedPause=undefined;
     this.want={revision,playback};
     if(this.blocked&&!this.quarantined&&revisionChanged){this.blocked=false;this.sent=undefined;}
     this.pump();
   }
-  setSize(size: PreviewSize): void {if(this.disposed||sameSize(this.size,size))return;this.size=size;this.pump();}
-  setEnabled(value: boolean): void {if(this.enabled===value)return;this.enabled=value;this.sent=undefined;this.pump();}
+  setSize(size: PreviewSize): void {if(this.disposed||sameSize(this.size,size))return;this.size=size;this.reusedPause=undefined;this.pump();}
+  setEnabled(value: boolean): void {if(this.enabled===value)return;this.enabled=value;this.sent=undefined;this.reusedPause=undefined;this.pump();}
   retry(): void {if(this.disposed||this.quarantined)return;this.blocked=false;this.sent=undefined;this.pump();}
   /** 背景媒体特征分析推进：按同一修订替换固定输入。 */
   refreshInput(): void {
     if (this.disposed || (!this.stream && !this.running)) return;
+    this.reusedPause = undefined;
     this.inputStale = true;
     this.pump();
   }
-  dispose(): void {this.disposed=true;activeControllers.delete(this);this.unsubscribe();if(acceptanceOwner===this){acceptanceOwner=undefined;delete window.makoGpuPreviewAcceptance;}this.pump();}
+  dispose(): void {this.disposed=true;this.reusedPause=undefined;activeControllers.delete(this);this.unsubscribe();if(acceptanceOwner===this){acceptanceOwner=undefined;delete window.makoGpuPreviewAcceptance;}this.pump();}
   private async resizeForAcceptance(width:number,height:number):Promise<GpuPreviewStreamState> {
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<64||height<64||width>2560||height>1440)throw new Error('Invalid acceptance preview size');
     if(this.disposed||!this.enabled||!this.stream)throw new Error('No active acceptance preview');
@@ -233,6 +250,7 @@ export class GpuPreviewController {
   }
   private async detachIfAttached(): Promise<void> {
     if(!this.attached)return;
+    this.reusedPause = undefined;
     await this.bridge.detachPreview();
     this.attached=false;
   }
@@ -380,6 +398,9 @@ export class GpuPreviewController {
                 if(!hotKept){
                   await this.detachIfAttached();
                 } else if (!this.blocked && this.enabled && !this.disposed) {
+                  if (this.sent === want && this.want === want && !this.inputStale && this.size === size) {
+                    this.reusedPause = { stream:nextStream, want, retry:false };
+                  }
                   const early = pending.confirmed(nextStream);
                   if (early && nextStream.source.sourceRevision === this.want?.revision) this.onPreviewState(early);
                   else if (early?.type === 'failed') this.needsReconcile = true;
@@ -397,8 +418,9 @@ export class GpuPreviewController {
             }
             // A newer UI state can supersede this snapshot during an HTTP operation.
             if(this.disposed||!this.enabled||this.blocked||this.size!==size||this.want!==want||this.inputStale)continue;
-            if(this.sent===want)return;
-            await this.bridge.setPlaybackState(freshPlayback(want.playback));
+            if (this.sent === want && !this.reusedPause?.retry) return;
+            this.reusedPause = undefined;
+            this.sentControlSeq = (await this.bridge.setPlaybackState(freshPlayback(want.playback))).controlSeq;
             this.sent=want;
           }
         }catch(error){

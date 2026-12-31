@@ -67,11 +67,15 @@ internal sealed class FrameSessionFactory
             var project = new HostProjectInputs(content, timeline.Scene,
                 new(presentation.Composition.CanvasWidth, presentation.Composition.CanvasHeight), presentation.Composition.OutputDurationUs, _audio);
             var active = ProjectEffectBindingProjection.ResolvePresentations(presentation, _effects);
-            var subscriptions = active.Select(effect => ResolvedSourceSubscription.Create(timeline, effect.Binding, effect.Subscription)).ToImmutableArray();
+            var subscriptions = active.Select(effect =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return PreviewProjectionCache.Subscription(timeline, effect.Binding, effect.Subscription);
+            }).ToImmutableArray();
             if (timings != null) timings.Subscriptions = timings.Lap();
             // 歌词排版只进入本会话的几何和求值视图，不能改变上一步已确定的字幕目标。
             var typography = FrameEffectHost.ConfigureTypography(presentation, project.Content, active, subscriptions, cancellationToken);
-            var configured = TextPresentationCatalog.WithLyricTypography(presentation, measurement, typography);
+            var configured = PreviewProjectionCache.WithTypography(presentation, measurement, typography, cancellationToken);
             bool shared = ReferenceEquals(geometry, sourceGeometry);
             if (!_effects.IsEmpty || shared) geometry = new FixedInputGeometryProvider(configured, geometry);
             if (shared) sourceGeometry = geometry;

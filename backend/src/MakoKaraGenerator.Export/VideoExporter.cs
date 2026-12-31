@@ -1,8 +1,6 @@
-using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
-using System.Threading.Channels;
 using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
@@ -81,7 +79,6 @@ public sealed class VideoExporter
         ImmutableArray<string>.Builder missing = ImmutableArray.CreateBuilder<string>();
 
         cancellationToken.ThrowIfCancellationRequested();
-        await using var hardware = progress is null ? null : new ExportHardwareMonitor();
         progress?.Report(new ExportProgress(ExportStage.Validating, 0, 0, stopwatch.Elapsed));
 
         EnsureExportable(project);
@@ -103,15 +100,16 @@ public sealed class VideoExporter
         int totalFrames = ResolveTotalFrames(durationUs, frameRate);
         int desiredParallelism = options.MaxRenderParallelism;
         if (desiredParallelism == 0)
-        {
-            // 放开 CPU 多核上限（最多 16 核），Vulkan 在会话工厂内改为单 VkDevice + 多核并行 Prepare 窗口。
-            int autoMax = Math.Clamp(Environment.ProcessorCount - 2, 2, 16);
-            desiredParallelism = Math.Min(autoMax, Math.Max(2, totalFrames / 24));
-        }
+            desiredParallelism = ExportConcurrencyController.AutoParallelism(
+                target.PixelWidth, target.PixelHeight, totalFrames, Environment.ProcessorCount, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
         var renderSession = totalFrames >= 4 && desiredParallelism != 1 && _sessionFactory is IParallelRenderFrameSessionFactory parallelFactory
             ? await parallelFactory.CreateParallelAsync(snapshot, desiredParallelism, cancellationToken).ConfigureAwait(false)
             : _sessionFactory is null ? null : await _sessionFactory.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
         await using var renderLifetime = new RenderFrameSessionScope(renderSession);
+        var diagnostics = renderSession as IRenderSessionDiagnostics;
+        await using var hardware = progress is null && (options.MaxRenderParallelism != 0 ||
+            renderSession is not IConcurrentRenderFrameSession { MaxConcurrency: > 2 })
+            ? null : new ExportHardwareMonitor(diagnostics?.RenderVendorId, diagnostics?.RenderDeviceName);
         bool useFfmpegFastFormats = _encoder.SupportsFastPixelFormats;
         IFastPixelFormatSupport? fastFormatSupport = renderSession is not null
             ? renderSession as IFastPixelFormatSupport
@@ -148,6 +146,7 @@ public sealed class VideoExporter
                 Quality = ExportQualityPreset.For(options.Quality), Format = options.Format, EncodingOptions = options.EncodingOptions,
                 InputPixelFormat = exportOutputFormat == PixelFormat.Nv12 ? PixelFormat.Nv12 : PixelFormat.Bgra8888Premultiplied,
                 VideoEncoder = profile.SupportsHardware ? options.VideoEncoder : ExportVideoEncoder.Software,
+                WindowsRenderVendorId = OperatingSystem.IsWindows() ? diagnostics?.RenderVendorId : null,
                 AudioPath = audioPath, AudioPlan = audioPlan, NormalizeAudioDuration = options.NormalizeAudioDuration, Overwrite = options.Overwrite, Timeout = options.Timeout,
             };
 
@@ -206,11 +205,15 @@ public sealed class VideoExporter
             CancellationToken = token,
         };
 
-        PreviewSampler? preview = null;
+        ExportPreviewSampler? preview = null;
         try
         {
-            if (options.OnPreviewSample is { } callback) preview = new PreviewSampler(callback);
-            var diagnostics = renderSession as IRenderSessionDiagnostics;
+            if (options.OnPreviewSample is { } callback) preview = new ExportPreviewSampler(callback);
+            int maxInFlight = zeroCopyChannel?.MaxConcurrency ?? concurrent?.MaxConcurrency ?? 1;
+            if (options.MaxRenderParallelism > 0) maxInFlight = Math.Min(maxInFlight, options.MaxRenderParallelism);
+            bool automatic = options.MaxRenderParallelism == 0
+                && (diagnostics?.RenderVendorId is null || !int.TryParse(Environment.GetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES"), out _));
+            var admission = new ExportConcurrencyController(maxInFlight, automatic);
             var rates = progress is null ? null : new RenderFrameRates(stopwatch.Elapsed);
             ExportProgress? lastReport = null;
             TimeSpan lastReportAt = TimeSpan.Zero;
@@ -274,16 +277,15 @@ public sealed class VideoExporter
             VideoEncodingResult encoding;
             if (zeroCopyChannel is not null && zeroCopyPlan is not null)
             {
-                int windowCap = Math.Max(1, zeroCopyChannel.MaxConcurrency);
                 for (int written = 0; written < totalFrames; written++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    while (nextFrame < totalFrames && zeroCopyWindow.Count < windowCap && failedAdmission < written)
+                    while (nextFrame < totalFrames && zeroCopyWindow.Count < admission.Limit && failedAdmission < written)
                     {
                         var token = renderCancellation!.Token;
                         token.ThrowIfCancellationRequested();
                         long nextTime = FrameTimeUs(nextFrame, frameRate);
-                        bool capturePreview = preview is not null && preview.ShouldSample(stopwatch.Elapsed);
+                        bool capturePreview = preview?.TryReserveReadback(nextFrame, stopwatch.Elapsed) == true;
                         Task<GpuZeroCopyFrameResult> task;
                         try
                         {
@@ -300,9 +302,9 @@ public sealed class VideoExporter
 
                     var (index, _, draw) = zeroCopyWindow.Dequeue();
                     using GpuZeroCopyFrameResult result = await draw.ConfigureAwait(false);
-                    if (result.PreviewFrame is { } previewFrame)
-                        preview?.Sample(previewFrame, index, stopwatch.Elapsed);
+                    preview?.CompleteReadback(result.PreviewFrame, index, stopwatch.Elapsed);
                     CollectFrameDiagnostics(result.ImageEffectDiagnostics, result.MaterialDiagnostics, result.DiagnosticSnapshot);
+                    admission.Observe(stopwatch.Elapsed, TimeSpan.Zero, hardware?.CpuUtilizationPercent, hardware?.GpuUtilizationPercent);
                     ReportFrameProgress(index, zeroCopyChannel.CurrentOutputBytes, zeroCopyChannel.ActualVideoEncoder);
                 }
 
@@ -341,7 +343,7 @@ public sealed class VideoExporter
                     Task<RenderFrame>? draw = null;
                     if (renderCancellation is not null && concurrent is not null)
                     {
-                        while (nextFrame < totalFrames && window.Count < concurrent.MaxConcurrency && failedAdmission < index)
+                        while (nextFrame < totalFrames && window.Count < admission.Limit && failedAdmission < index)
                         {
                             var token = renderCancellation.Token;
                             token.ThrowIfCancellationRequested();
@@ -398,7 +400,10 @@ public sealed class VideoExporter
 
                     // 预乘 → 直乘的换算在编码器写管道那一步做（见 AlphaFrameConverter）：
                     // 那里本来就要拷一遍像素，顺手换算不额外花钱。
+                    var writeStart = stopwatch.Elapsed;
                     await session!.WriteFrameAsync(frame, cancellationToken).ConfigureAwait(false);
+                    var writeEnd = stopwatch.Elapsed;
+                    admission.Observe(writeEnd, writeEnd - writeStart, hardware?.CpuUtilizationPercent, hardware?.GpuUtilizationPercent);
                     ReportFrameProgress(index, session.CurrentOutputBytes, session.ActualVideoEncoder);
                 }
 
@@ -450,7 +455,7 @@ public sealed class VideoExporter
 
             ReportStage(ExportStage.Verifying, encoding.OutputByteSize);
 
-            ExportReport report = await BuildReportAsync(
+            var verification = BuildReportAsync(
                 options,
                 request,
                 encoding,
@@ -466,17 +471,33 @@ public sealed class VideoExporter
                 warnings,
                 missing,
                 stopwatch,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken);
+
+            // 成片核验只读取已结束编码的暂存文件，等待期间即可排空预览和绘制设备。
+            // 编码会话与文件仍归当前事务，核验与释放都成功才能发布，双重失败时保留核验错误。
+            var retirement = RetireRendererAsync();
+            ExportReport report;
+            try { report = await verification.ConfigureAwait(false); }
+            catch (Exception failure)
+            {
+                try { await retirement.ConfigureAwait(false); }
+                catch (Exception cleanup) { failure.Data["RenderSessionCleanupFailure"] = cleanup; }
+                throw;
+            }
+            await retirement.ConfigureAwait(false);
             report = report with { DiagnosticOccurrences = [.. sceneOccurrences] };
 
-            // 任何可能失败的运行资源释放也属于提交前事务。
-            if (preview is not null) await preview.FinishAsync().ConfigureAwait(false);
-            if (zeroCopyChannel is not null)
+            async Task RetireRendererAsync()
             {
-                await zeroCopyChannel.DisposeAsync().ConfigureAwait(false);
-                zeroCopyChannel = null;
+                if (preview is not null) await preview.FinishAsync().ConfigureAwait(false);
+                if (zeroCopyChannel is not null)
+                {
+                    await zeroCopyChannel.DisposeAsync().ConfigureAwait(false);
+                    zeroCopyChannel = null;
+                }
+                await renderLifetime.DisposeAsync().ConfigureAwait(false);
             }
-            await renderLifetime.DisposeAsync().ConfigureAwait(false);
+
             encodingDisposed = true;
             if (session is not null) await session.DisposeAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -557,132 +578,6 @@ public sealed class VideoExporter
                 Minimum = Math.Min(Minimum ?? instant, instant);
                 Peak = Math.Max(Peak ?? instant, instant);
             }
-        }
-    }
-
-    private sealed record PreviewPosition(long Sequence, int FrameIndex, long TimeUs);
-
-    private sealed class PreviewSampler
-    {
-        private readonly Channel<(ExportPreviewSample Sample, byte[] Buffer)> _queue =
-            Channel.CreateBounded<(ExportPreviewSample Sample, byte[] Buffer)>(
-                new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest },
-                static dropped => ArrayPool<byte>.Shared.Return(dropped.Buffer));
-        private readonly Task _worker;
-        private long _sequence;
-        private TimeSpan _lastSampleAt;
-        private PreviewPosition? _lastDelivered;
-        private bool _disabled;
-
-        internal PreviewSampler(Action<ExportPreviewSample> callback) => _worker = Task.Run(() => DeliverAsync(callback));
-
-        internal PreviewPosition? LastDelivered => Volatile.Read(ref _lastDelivered);
-
-        internal bool ShouldSample(TimeSpan elapsed)
-            => !Volatile.Read(ref _disabled) && (_sequence == 0 || elapsed - _lastSampleAt >= TimeSpan.FromMilliseconds(350));
-
-        internal void Sample(RenderFrame frame, int index, TimeSpan elapsed)
-        {
-            if (Volatile.Read(ref _disabled) || (_sequence > 0 && elapsed - _lastSampleAt < TimeSpan.FromMilliseconds(350))) return;
-            _lastSampleAt = elapsed;
-            var pixels = frame.PixelMemory;
-            int bgraLength = checked(frame.Width * frame.Height * 4);
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(bgraLength);
-            if (frame.Format == PixelFormat.Nv12)
-            {
-                ConvertNv12Bt601ToBgra(pixels.Span, buffer.AsSpan(0, bgraLength), frame.Width, frame.Height);
-            }
-            else if (frame.Format == PixelFormat.Bgra8888Straight)
-            {
-                PremultiplyStraightToBgra(pixels.Span, buffer.AsSpan(0, bgraLength));
-            }
-            else
-            {
-                pixels.CopyTo(buffer);
-            }
-            var sample = new ExportPreviewSample(++_sequence, index, frame.TimeUs, frame.Width, frame.Height,
-                buffer.AsMemory(0, bgraLength));
-            if (!_queue.Writer.TryWrite((sample, buffer))) ArrayPool<byte>.Shared.Return(buffer);
-        }
-
-        private static void ConvertNv12Bt601ToBgra(ReadOnlySpan<byte> nv12, Span<byte> bgra, int width, int height)
-        {
-            int yPlaneSize = width * height;
-            ReadOnlySpan<byte> yPlane = nv12[..yPlaneSize];
-            ReadOnlySpan<byte> uvPlane = nv12[yPlaneSize..];
-            int stride = width * 4;
-            for (int y = 0; y < height; y++)
-            {
-                int yRow = y * width;
-                int uvRow = (y >> 1) * width;
-                int outRow = y * stride;
-                for (int x = 0; x < width; x++)
-                {
-                    int c = yPlane[yRow + x] - 16;
-                    int uvIdx = uvRow + (x & ~1);
-                    int d = uvPlane[uvIdx] - 128;
-                    int e = uvPlane[uvIdx + 1] - 128;
-                    int r = (298 * c + 409 * e + 128) >> 8;
-                    int g = (298 * c - 100 * d - 208 * e + 128) >> 8;
-                    int b = (298 * c + 516 * d + 128) >> 8;
-                    int dst = outRow + (x << 2);
-                    bgra[dst] = (byte)Math.Clamp(b, 0, 255);
-                    bgra[dst + 1] = (byte)Math.Clamp(g, 0, 255);
-                    bgra[dst + 2] = (byte)Math.Clamp(r, 0, 255);
-                    bgra[dst + 3] = 255;
-                }
-            }
-        }
-
-        private static void PremultiplyStraightToBgra(ReadOnlySpan<byte> src, Span<byte> dst)
-        {
-            for (int i = 0; i < src.Length; i += 4)
-            {
-                byte a = src[i + 3];
-                if (a == 255)
-                {
-                    dst[i] = src[i];
-                    dst[i + 1] = src[i + 1];
-                    dst[i + 2] = src[i + 2];
-                    dst[i + 3] = 255;
-                }
-                else if (a == 0)
-                {
-                    dst[i] = dst[i + 1] = dst[i + 2] = dst[i + 3] = 0;
-                }
-                else
-                {
-                    dst[i] = (byte)((src[i] * a + 127) / 255);
-                    dst[i + 1] = (byte)((src[i + 1] * a + 127) / 255);
-                    dst[i + 2] = (byte)((src[i + 2] * a + 127) / 255);
-                    dst[i + 3] = a;
-                }
-            }
-        }
-
-        private async Task DeliverAsync(Action<ExportPreviewSample> callback)
-        {
-            await foreach (var (sample, buffer) in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
-            {
-                try
-                {
-                    if (_disabled) continue;
-                    callback(sample);
-                    Volatile.Write(ref _lastDelivered, new PreviewPosition(sample.Sequence, sample.FrameIndex, sample.TimeUs));
-                }
-                catch (Exception error)
-                {
-                    Volatile.Write(ref _disabled, true);
-                    Console.Error.WriteLine("[VideoExporter] 预览回调失败，已停止预览采样：" + error);
-                }
-                finally { ArrayPool<byte>.Shared.Return(buffer); }
-            }
-        }
-
-        internal Task FinishAsync()
-        {
-            _queue.Writer.TryComplete();
-            return _worker;
         }
     }
 

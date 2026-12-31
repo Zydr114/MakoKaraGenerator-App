@@ -67,6 +67,12 @@ public sealed class VideoFrame
 /// </remarks>
 public interface IVideoFrameSource : IDisposable
 {
+    /// <summary>
+    /// 同一来源再次返回同一个 <see cref="VideoFrame"/> 实例时，像素是否保证与上次一致。
+    /// 该保证只允许复用已经复制的快照，不能延长原始像素借用期。覆写复用数组时须返回新实例。
+    /// </summary>
+    bool HasStableFrameIdentity => false;
+
     /// <summary>视频时长（微秒）；探测不到时为 0。</summary>
     long DurationUs { get; }
 

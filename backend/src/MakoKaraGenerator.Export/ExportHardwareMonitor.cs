@@ -13,9 +13,9 @@ internal sealed partial class ExportHardwareMonitor : IDisposable, IAsyncDisposa
     private double _cpuPercent = double.NaN;
     private double _gpuPercent = double.NaN;
 
-    internal ExportHardwareMonitor()
+    internal ExportHardwareMonitor(uint? vendor, string? device, string? nvidiaSmi = null)
     {
-        _sampling = Task.Run(() => Task.WhenAll(SampleCpuAsync(_stop.Token), SampleGpuAsync(_stop.Token)));
+        _sampling = Task.Run(() => Task.WhenAll(SampleCpuAsync(_stop.Token), SampleGpuAsync(vendor, device, nvidiaSmi, _stop.Token)));
     }
 
     internal double? CpuUtilizationPercent => AsNullable(Volatile.Read(ref _cpuPercent));
@@ -67,82 +67,127 @@ internal sealed partial class ExportHardwareMonitor : IDisposable, IAsyncDisposa
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial int GetSystemTimes(out long idle, out long kernel, out long user);
 
-    private async Task SampleGpuAsync(CancellationToken token)
+    private const uint Nvidia = 0x10de;
+    private static readonly TimeSpan SampleInterval = TimeSpan.FromMilliseconds(1500);
+
+    private async Task SampleGpuAsync(uint? vendor, string? device, string? nvidiaSmi, CancellationToken token)
     {
-        string[] paths = FindGpuCounters();
-        double? utilization = ReadGpuCounters(paths);
-        if (utilization is not null)
+        if (OperatingSystem.IsLinux() && vendor != Nvidia && FindGpuCounter("/sys/class/drm", vendor) is { } counter)
         {
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-            while (utilization is { } percent)
+            do
             {
-                Volatile.Write(ref _gpuPercent, percent);
-                if (!await timer.WaitForNextTickAsync(token).ConfigureAwait(false)) return;
-                utilization = ReadGpuCounters(paths);
-            }
-            Volatile.Write(ref _gpuPercent, double.NaN);
+                try { Volatile.Write(ref _gpuPercent, ParsePercent(File.ReadAllText(counter))); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    Volatile.Write(ref _gpuPercent, double.NaN);
+                    return;
+                }
+            } while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
+            return;
         }
 
+        // 混合显卡机器不能把另一块 NVIDIA 卡的负载当作当前 Vulkan 设备的压力。
+        if (vendor is not (null or Nvidia)) return;
         string executable = OperatingSystem.IsWindows() ? "nvidia-smi.exe" : "nvidia-smi";
-        string? path = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+        string? path = nvidiaSmi ?? Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Select(directory => Path.Combine(directory.Trim('"'), executable)).FirstOrDefault(File.Exists);
         if (path is null) return;
 
-        using var nvidiaTimer = new PeriodicTimer(TimeSpan.FromMilliseconds(1500));
+        try { await SampleNvidiaAsync(path, device, token).ConfigureAwait(false); }
+        catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            Volatile.Write(ref _gpuPercent, double.NaN);
+        }
+    }
+
+    private async Task SampleNvidiaAsync(string path, string? device, CancellationToken token)
+    {
+        const string format = "--format=csv,noheader,nounits";
+        bool tryStreaming = true;
         do
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(1));
-            double? busiest = null;
+            timeout.CancelAfter(SampleInterval);
             try
             {
                 var result = await Cli.Wrap(path)
-                    .WithArguments(["--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"])
+                    .WithArguments(["--query-gpu=uuid,name,utilization.gpu", format])
                     .WithValidation(CommandResultValidation.None)
                     .ExecuteBufferedAsync(timeout.Token).ConfigureAwait(false);
-                if (result.ExitCode == 0)
+                if (result.ExitCode != 0 || SelectNvidia(result.StandardOutput, device) is not { } selected) break;
+                Volatile.Write(ref _gpuPercent, selected.Percent);
+                if (tryStreaming)
                 {
-                    using var reader = new StringReader(result.StandardOutput);
-                    while (reader.ReadLine() is { } line)
-                        busiest = HighestPercent(busiest, line);
+                    // 一次查询选定卡后以 UUID 绑定常驻采样进程。无循环支持、管道缓冲或超时均回退到单次采样。
+                    tryStreaming = false;
+                    timeout.CancelAfter(SampleInterval * 3);
+                    await Cli.Wrap(path)
+                        .WithArguments(["--id=" + selected.Uuid, "--query-gpu=utilization.gpu", format, "--loop-ms=1500"])
+                        .WithStandardOutputPipe(PipeTarget.ToDelegate(line =>
+                        {
+                            Volatile.Write(ref _gpuPercent, ParsePercent(line));
+                            timeout.CancelAfter(SampleInterval * 3);
+                        }))
+                        .WithValidation(CommandResultValidation.None)
+                        .ExecuteAsync(timeout.Token).ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
-            catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException)
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
                 Volatile.Write(ref _gpuPercent, double.NaN);
-                return;
             }
-            Volatile.Write(ref _gpuPercent, busiest ?? double.NaN);
-        } while (await nvidiaTimer.WaitForNextTickAsync(token).ConfigureAwait(false));
+            await Task.Delay(SampleInterval, token).ConfigureAwait(false);
+        } while (!token.IsCancellationRequested);
+        Volatile.Write(ref _gpuPercent, double.NaN);
     }
 
-    private static string[] FindGpuCounters()
+    internal static (string Uuid, double Percent)? SelectNvidia(string text, string? device)
     {
-        if (!OperatingSystem.IsLinux()) return [];
+        (string, double)? found = null;
+        using var reader = new StringReader(text);
+        while (reader.ReadLine() is { } line)
+        {
+            int first = line.IndexOf(','), last = line.LastIndexOf(',');
+            if (first < 0 || first == last) continue;
+            string id = line[..first].Trim();
+            if (!id.StartsWith("GPU-", StringComparison.Ordinal) || !Guid.TryParseExact(id.AsSpan(4), "D", out _)) continue;
+            string name = line[(first + 1)..last].Trim().Trim('"');
+            if (device is not null && !string.Equals(device, name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (found.HasValue) return null; // 同型号多卡无法仅凭名称消歧。
+            found = (id, ParsePercent(line[(last + 1)..]));
+        }
+        return found;
+    }
+
+    internal static string? FindGpuCounter(string root, uint? vendor)
+    {
         try
         {
-            return Directory.EnumerateDirectories("/sys/class/drm", "card*")
-                .Where(card => int.TryParse(Path.GetFileName(card).AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out _))
-                .Select(card => Path.Combine(card, "device", "gpu_busy_percent")).Where(File.Exists).ToArray();
+            string? found = null;
+            foreach (string card in Directory.EnumerateDirectories(root, "card*"))
+            {
+                if (!int.TryParse(Path.GetFileName(card).AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                    continue;
+                string path = Path.Combine(card, "device", "gpu_busy_percent");
+                if (!File.Exists(path)) continue;
+                if (vendor is { } id)
+                {
+                    string expected = "0x" + id.ToString("x4", CultureInfo.InvariantCulture);
+                    if (!string.Equals(File.ReadAllText(Path.Combine(card, "device", "vendor")).Trim(), expected,
+                        StringComparison.OrdinalIgnoreCase)) continue;
+                }
+                if (found is not null) return null;
+                found = path;
+            }
+            return found;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return []; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    private static double? ReadGpuCounters(string[] paths)
-    {
-        double? busiest = null;
-        foreach (string path in paths)
-        {
-            try { busiest = HighestPercent(busiest, File.ReadAllText(path)); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        }
-        return busiest;
-    }
-
-    private static double? HighestPercent(double? current, string text) =>
+    private static double ParsePercent(string text) =>
         int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int percent) && percent is >= 0 and <= 100
-            ? Math.Max(current ?? 0, percent) : current;
+            ? percent : double.NaN;
 
     /// <inheritdoc/>
     public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();

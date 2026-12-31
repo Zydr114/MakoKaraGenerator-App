@@ -76,9 +76,10 @@ public sealed partial class SkiaRenderPipeline
         var shadows = prepared?.GetTransientShadows(leaf) ?? [];
         // 未经过预设投影的单元直接保留作者覆写。经过投影的分区由属性来源判断静态光源。
         var overlay = token.Resolution is null ? token.StyleOverride : null;
-        var familyUpdate = prepared?.TokenStyles.FirstOrDefault(item => item.Target.BindingId == target.BindingId
-            && item.Target.TokenId == target.TokenId)?.Update;
-        var baseUpdate = ruby is null ? prepared?.BaseStyles.FirstOrDefault(item => item.Target == target)?.Update : null;
+        var familyUpdate = prepared is { TokenStyles.IsEmpty: false } ? prepared.TokenStyles.FirstOrDefault(item =>
+            item.Target.BindingId == target.BindingId && item.Target.TokenId == target.TokenId)?.Update : null;
+        var baseUpdate = ruby is null && prepared is { BaseStyles.IsEmpty: false }
+            ? prepared.BaseStyles.FirstOrDefault(item => item.Target == target)?.Update : null;
         // 光源由写入的属性决定，单独修改填充、变换或材质不拆开继承的行光。
         TextRun WithTransients(TextRun value) => value with
         {
@@ -111,9 +112,11 @@ public sealed partial class SkiaRenderPipeline
 
         var matrix = ruby is null && prepared?.BaseTransforms.FirstOrDefault(item => item.Target == target) is { } basic
             ? family.Compose(basic.LocalMatrix) : family;
-        var transforms = prepared?.ClusterTransforms.Where(item => item.Target.TokenId.Value == id
-            && item.Target.BindingId.Value == scene.BindingId && item.Target.RubyId?.Value == ruby?.Id)
-            .ToDictionary(item => item.Target.UnitIndex);
+        var transforms = prepared is { ClusterTransforms.IsEmpty: false }
+            ? prepared.ClusterTransforms.Where(item => item.Target.TokenId.Value == id
+                && item.Target.BindingId.Value == scene.BindingId && item.Target.RubyId?.Value == ruby?.Id)
+                .ToDictionary(item => item.Target.UnitIndex)
+            : null;
         if (transforms is not { Count: > 0 } && opacities is not { Count: > 0 } && overrides is not { Count: > 0 })
         {
             yield return WithTransients(new(index, ruby, style, units, matrix));

@@ -48,6 +48,13 @@ public static class StaticProjectSnapshotCodec
     private static readonly JsonSerializerOptions PackageOptions = SnapshotJsonContract.CreateOptions(packageMaterials: true);
     private static readonly JsonSerializerOptions PackagePresetOptions = SnapshotJsonContract.CreateOptions(packageMaterials: true, strictEnums: true);
 
+    internal static void PreparePreviewMetadata()
+    {
+        _ = PackagePresetOptions.GetTypeInfo(typeof(Envelope));
+        SnapshotEffectSourceCodec.PreparePreviewMetadata(PackageOptions, PackagePresetOptions);
+        SnapshotPresetApplicationsSourceCodec.PreparePreviewMetadata(PackagePresetOptions);
+    }
+
     /// <summary>按固定预设及分析源是否存在选择唯一能力；实际支持与预算仍由校验或编码检查。</summary>
     /// <param name="snapshot">完整固定快照。</param>
     /// <returns>非空固定应用选择预设能力，否则按分析空值选择原两能力。</returns>
@@ -80,9 +87,9 @@ public static class StaticProjectSnapshotCodec
             using BoundedSnapshotStream stream = new(MaximumBytes);
             JsonSerializer.Serialize(stream, envelope, options);
             byte[] bytes = stream.ToArray();
-            using JsonDocument document = JsonDocument.Parse(bytes, new() { MaxDepth = 64 });
+            using JsonDocument document = ParseUniqueSource(bytes);
             int sourceValues = 0;
-            RejectDuplicateFields(document.RootElement, ref sourceValues);
+            CountSourceValues(document.RootElement, ref sourceValues);
             return bytes;
         }
         catch (SnapshotContractException) { throw; }
@@ -103,9 +110,9 @@ public static class StaticProjectSnapshotCodec
             throw new SnapshotContractException("SnapshotSizeExceeded", "快照输入为空或超过字节上限。");
         try
         {
-            using JsonDocument document = JsonDocument.Parse(bytes, new() { MaxDepth = 64 });
+            using JsonDocument document = ParseUniqueSource(bytes);
             int sourceValues = 0;
-            RejectDuplicateFields(document.RootElement, ref sourceValues);
+            CountSourceValues(document.RootElement, ref sourceValues);
             string? profile = document.RootElement.TryGetProperty("profile", out var profileValue) && profileValue.ValueKind == JsonValueKind.String
                 ? profileValue.GetString() : null;
             JsonSerializerOptions options = SelectOptions(profile ?? string.Empty, packages, presets || profile == PresetsProfile);
@@ -219,22 +226,39 @@ public static class StaticProjectSnapshotCodec
         return source;
     }
 
-    private static void RejectDuplicateFields(JsonElement value, ref int values)
+    private static JsonDocument ParseUniqueSource(ReadOnlyMemory<byte> bytes)
+    {
+        try
+        {
+            return JsonDocument.Parse(bytes, new() { MaxDepth = 64, AllowDuplicateProperties = false });
+        }
+        catch (JsonException)
+        {
+            // 不依赖本地化异常消息。语法错误沿用原异常；复合异常仍按源顺序归因
+            // （例如先超预算再遇到重复字段），仅拒绝路径需要重新建立字段集合。
+            using var syntax = JsonDocument.Parse(bytes, new() { MaxDepth = 64 });
+            int sourceValues = 0;
+            CountSourceValues(syntax.RootElement, ref sourceValues, checkNames: true);
+            throw;
+        }
+    }
+
+    private static void CountSourceValues(JsonElement value, ref int values, bool checkNames = false)
     {
         if (++values > MaximumSourceValues)
             throw new SnapshotContractException("SnapshotSizeExceeded", "快照输入对象/集合数量超过上限。");
         if (value.ValueKind == JsonValueKind.Object)
         {
-            HashSet<string> fields = new(StringComparer.Ordinal);
+            HashSet<string>? fields = checkNames ? new(StringComparer.Ordinal) : null;
             foreach (JsonProperty field in value.EnumerateObject())
             {
-                if (!fields.Add(field.Name))
+                if (fields is not null && !fields.Add(field.Name))
                     throw new SnapshotContractException("SnapshotDuplicateField", "快照不能含重复字段。");
-                RejectDuplicateFields(field.Value, ref values);
+                CountSourceValues(field.Value, ref values, checkNames);
             }
         }
         else if (value.ValueKind == JsonValueKind.Array)
-            foreach (JsonElement item in value.EnumerateArray()) RejectDuplicateFields(item, ref values);
+            foreach (JsonElement item in value.EnumerateArray()) CountSourceValues(item, ref values, checkNames);
     }
 
     private sealed record Envelope(string ContractVersion, string Profile, string EngineIdentity, Source Snapshot);

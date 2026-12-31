@@ -87,6 +87,7 @@ export class SceneMeasurementController {
   readonly state$ = new ObservableValue<SceneMeasurementViewState>({ status: 'idle' });
   private want: MeasurementWant | undefined;
   private tracked: { want: MeasurementWant; since: number; sent: boolean } | undefined;
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private active: { want: MeasurementWant; abort: AbortController } | undefined;
   private running = false;
   private disposed = false;
@@ -107,10 +108,16 @@ export class SceneMeasurementController {
     return this.state$.get();
   }
 
+  private cancelSettle(): void {
+    clearTimeout(this.settleTimer);
+    this.settleTimer = undefined;
+  }
+
   /** 播放或拖动开始即取消旧任务，不等下一个时刻稳定。显式重试也必须仍是当前请求。 */
   track(want: MeasurementWant | undefined, now: number, retry = false): void {
     if (this.disposed) return;
     if (!want || !this.tracked || !sameWant(this.tracked.want, want)) {
+      this.cancelSettle();
       this.want = undefined;
       this.active?.abort.abort();
       if (this.state.status === 'measuring' || this.state.status === 'error')
@@ -119,7 +126,15 @@ export class SceneMeasurementController {
     }
     const tracked = this.tracked;
     if (!tracked || (tracked.sent && !(retry && this.state.status === 'error'))) return;
-    if (tracked.want.mode === 'time' && now - tracked.since < SETTLE_MS) return;
+    const remaining = SETTLE_MS - (now - tracked.since);
+    if (tracked.want.mode === 'time' && remaining > 0) {
+      this.settleTimer ??= setTimeout(() => {
+        this.settleTimer = undefined;
+        this.track(tracked.want, performance.now());
+      }, Math.ceil(remaining));
+      return;
+    }
+    this.cancelSettle();
     tracked.sent = true;
     this.measure(tracked.want);
   }
@@ -209,6 +224,7 @@ export class SceneMeasurementController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.cancelSettle();
     this.want = undefined;
     this.active?.abort.abort();
     const url = this.state.result?.imageUrl;

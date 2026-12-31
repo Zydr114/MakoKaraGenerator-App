@@ -11,6 +11,7 @@
 | 领域 | 入口文档 | 核心内容 |
 | --- | --- | --- |
 | **系统全局** | [系统整体架构与全局视角](architecture/system-overview.md) | 顶层子系统划分、桌面/浏览器双模式进程拓扑、端到端数据流与任务调度、构建/CI/打包架构、跨子系统协作规范 |
+| **渲染性能** | [重特效工程性能阶段报告](performance/README.md) | 桌面编辑、时间轴、预览流、单帧、导出与硬件对照 |
 | **后端（.NET 10）** | [后端开发者文档索引](../backend/docs/README.md) | 19 个 `.csproj` 分层依赖、单写者会话与异步任务队列、受管 Worker 与 GPU 备用池调度、Skia/Vulkan 渲染管线、HTTP API 完整规范与持久化存储 |
 | **前端（React 19 + TS）** | [前端开发者文档索引](../frontend/docs/README.md) | 严格依赖分层边界、无外部 Router 的 7 页状态路由、轻量 `ObservableValue` 状态管理、`MakoClient` 通信与协议契约、歌词/声学/预览/导出核心链路 |
 | **歌曲信息与字幕** | [制作片头、角标和片尾署名](song-info-and-stack.md) | 字段引用、相对时间、模板与 MKFX 效果、行内混排与 Stack 排版 |

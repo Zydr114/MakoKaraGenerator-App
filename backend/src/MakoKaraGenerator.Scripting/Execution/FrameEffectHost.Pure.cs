@@ -13,9 +13,10 @@ internal sealed partial class FrameEffectHost
         ParticleOwner? ParticleOwner = null, CompiledParticleSchedule? ParticleSchedule = null, EmissionSourceCatalog? ParticleSources = null,
         ProjectMediaFeatureProjection? MediaProjection = null);
 
-    private ActiveEffect LoadPure(CompiledFrameEffect definition, CancellationToken token)
+    private ActiveEffect LoadPure(int index, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        var definition = _definitions[index];
         ScriptModule? module = null;
         SourceIndexes? indexes = null;
         try
@@ -26,10 +27,10 @@ internal sealed partial class FrameEffectHost
             var mediaProjection = _mediaBinding is null ? null : ProjectMediaFeatureProjection.ResolveInstance(_mediaBinding, definition, token);
             var timeline = _timeline ?? throw new EffectOutputException("PureSourceIndexRequired", "纯求值需要固定源索引。");
             _presentationIndex ??= new(timeline, token);
-            var scope = ResolvedSourceSubscription.Create(timeline, definition.Binding, definition.Subscription);
+            var scope = SubscriptionFor(index, timeline);
             var timing = PreviewTimings.Current;
             long start = PreviewTimings.Start(timing);
-            indexes = PureSourceIndexes.Create(_snapshot, timeline, _sourceGeometry, definition.Binding, definition.Subscription, token);
+            indexes = PureSourceIndexes.FromResolved(_snapshot, _sourceGeometry, scope, token);
             var grants = definition.GrantedCapabilities;
             FrameEventIndex? eventIndex = grants.Contains(CapabilityNames.TimelineEventsV2, StringComparer.Ordinal)
                 ? new(indexes.Timeline, timeline.Content, scope.SubscribedRuby(), token) : null;

@@ -92,10 +92,14 @@ public sealed partial class SkiaRenderPipeline
             if (progress > 0d) DrawPart(true);
             void DrawPart(bool sung)
             {
+                if (capture?.RequestedSungPass is { } requested && requested != sung || !sung && capture?.SungOnly == true)
+                    return;
+                SKRect part = sung ? new(left, clip.Top, Math.Min(right, split), clip.Bottom)
+                    : new(Math.Max(left, progress > 0d ? split : left), clip.Top, right, clip.Bottom);
+                if (part.IsEmpty) return;
                 canvas.Save();
-                canvas.ClipRect(sung ? new(left, clip.Top, Math.Min(right, split), clip.Bottom)
-                    : new(Math.Max(left, progress > 0d ? split : left), clip.Top, right, clip.Bottom), antialias: false);
-                draw(sung);
+                canvas.ClipRect(part, antialias: false);
+                if (!canvas.IsClipEmpty) draw(sung);
                 canvas.Restore();
             }
         }

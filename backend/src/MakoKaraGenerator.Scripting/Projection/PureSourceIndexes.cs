@@ -12,15 +12,32 @@ public static class PureSourceIndexes
     public static SourceIndexes Create(ProjectSnapshot snapshot, TimelineProjection timeline, ILineGeometryProvider geometry,
         EffectBinding binding, SourceSubscription subscription, CancellationToken token = default)
     {
+        Validate(snapshot, timeline, geometry, token);
+        return Build(snapshot, geometry, ResolvedSourceSubscription.Create(timeline, binding, subscription), token);
+    }
+
+    internal static SourceIndexes FromResolved(ProjectSnapshot snapshot, ILineGeometryProvider geometry,
+        ResolvedSourceSubscription scope, CancellationToken token)
+    {
+        Validate(snapshot, scope.Timeline, geometry, token);
+        return Build(snapshot, geometry, scope, token);
+    }
+
+    private static void Validate(ProjectSnapshot snapshot, TimelineProjection timeline, ILineGeometryProvider geometry, CancellationToken token)
+    {
         ArgumentNullException.ThrowIfNull(snapshot); ArgumentNullException.ThrowIfNull(timeline); ArgumentNullException.ThrowIfNull(geometry);
         token.ThrowIfCancellationRequested();
         long sourceValues = (long)timeline.Content.Branches.Length + timeline.Content.Lines.Length + timeline.Content.Tokens.Length
             + timeline.Content.Ruby.Length + timeline.Scene.Nodes.Length + timeline.Scene.Programs.Length + timeline.Scene.Clips.Length
             + timeline.Scene.LeadIns.Length + timeline.Events.Length;
         if (sourceValues > 200_000) throw new PreparedFrameException("SourceIndexBudgetExceeded", "固定源目录与事件超过二十万个源值。");
-        var scope = ResolvedSourceSubscription.Create(timeline, binding, subscription);
-        var events = PreviewProjectionCache.Index(timeline, binding, subscription, scope, token);
-        return new(events, new Queries(snapshot, timeline, geometry, scope, token));
+    }
+
+    private static SourceIndexes Build(ProjectSnapshot snapshot, ILineGeometryProvider geometry,
+        ResolvedSourceSubscription scope, CancellationToken token)
+    {
+        var events = PreviewProjectionCache.Index(scope.Timeline, scope.Binding, scope.Subscription, scope, token);
+        return new(events, new Queries(snapshot, scope.Timeline, geometry, scope, token));
     }
 
     private sealed class Queries : ISourceIndexQuery
@@ -57,7 +74,7 @@ public static class PureSourceIndexes
             _shared = timeline.GetSharedSourceBase(snapshot, token);
             _snapshot = _shared.NormalizedSnapshot;
             _timeline = timeline; _geometry = geometry; _token = token;
-            _lines = [.. scope.LineIds]; _tokens = [.. scope.TokenIds];
+            _lines = scope.LineSet; _tokens = scope.TokenSet;
             var eventIndexes = timeline.Indexes;
             _marks = eventIndexes.MarkElementEvents.IsEmpty
                 ? ImmutableHashSet<TextMarkTarget>.Empty

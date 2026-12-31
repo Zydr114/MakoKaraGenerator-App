@@ -70,6 +70,7 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
     private readonly Func<string, SKFontStyle, SKTypeface?> _createFallbackTypeface;
     private const int MaxCachedFontSets = 256;
     private readonly FixedFontCatalog? _fixedFonts;
+    private readonly StrokeOutlineCache _strokeOutlines = new();
     private readonly Queue<FontKey> _fontSetOrder = [];
     private readonly Dictionary<FontKey, FontSet> _fontSets = [];
     private readonly Dictionary<string, string> _resolvedFamilyNames = new(StringComparer.Ordinal);
@@ -373,7 +374,7 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
                 {
                     if (useBakedOffset)
                     {
-                        canvas.DrawPath(cachedPath, paint);
+                        DrawCombined(cachedPath);
                     }
                     else
                     {
@@ -381,7 +382,7 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
                         try
                         {
                             canvas.Translate(originX, baselineY);
-                            canvas.DrawPath(cachedPath, paint);
+                            DrawCombined(cachedPath);
                         }
                         finally { canvas.Restore(); }
                     }
@@ -389,6 +390,12 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
                 return;
             }
         }
+        void DrawCombined(SKPath path)
+        {
+            if (style == SKPaintStyle.Stroke) _strokeOutlines.Draw(canvas, paint, path, path);
+            else canvas.DrawPath(path, paint);
+        }
+
         using SKPath? combined = directFill ? null : new();
         // Streaming cluster for directFill: draw isolated glyphs directly (preserving Analytic AA
         // and Vulkan fast path), but merge adjacent glyphs whose bounds touch or overlap to prevent
@@ -497,6 +504,13 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
                 {
                     // Preserve paint coordinates and composite overlapping contours once.
                     combined!.AddPath(path, x, y);
+                    // 单字簇着色时必须先把定位烘入顶点，移动画布会带走渐变的采样坐标。
+                    if (style == SKPaintStyle.Stroke && unitShader is not null && imageFilter is null
+                        && drawings is null && unit.Glyphs.Length == 1)
+                    {
+                        _strokeOutlines.Draw(canvas, paint, combined, path, x, y);
+                        combined.Rewind();
+                    }
                 }
             }
             if (perUnit)
@@ -552,6 +566,7 @@ public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
         _fontSets.Clear();
         _fontSetOrder.Clear();
         _outlinePaths.Clear();
+        _strokeOutlines.Dispose();
         _fixedFonts?.Dispose();
         _resolvedFamilyNames.Clear();
         _disposed = true;

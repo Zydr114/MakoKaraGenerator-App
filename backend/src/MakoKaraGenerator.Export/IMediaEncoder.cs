@@ -121,6 +121,9 @@ public sealed record VideoEncodingRequest
     /// <summary>当前格式的视频编码后端。</summary>
     public ExportVideoEncoder VideoEncoder { get; init; } = ExportVideoEncoder.Software;
 
+    // 仅用于自动选择已验证的 Windows 编码器，绝不将 Vulkan 设备下标传给 FFmpeg。
+    internal uint? WindowsRenderVendorId { get; init; }
+
     /// <summary>VAAPI 使用的 Linux DRM 渲染设备路径。</summary>
     public string? VaapiDevicePath { get; init; }
 

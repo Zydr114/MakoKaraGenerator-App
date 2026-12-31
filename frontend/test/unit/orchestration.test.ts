@@ -67,7 +67,7 @@ import type {
   ProjectLinePresentationResponse,
   ProjectOrchestrationResponse,
 } from '../../src/protocol';
-import { revision } from '../../src/protocol';
+import { revision, type Revision } from '../../src/protocol';
 import { createBlock, draftFields } from '../../src/editor/text-blocks/draft';
 import { DEFAULT_LEAD_IN_STYLE, LEAD_IN_STYLE_PRESETS, leadInFailureText } from '../../src/editor/model/orchestration-lead-ins';
 import {
@@ -220,6 +220,7 @@ function setup(hasOnlyTimingChanges: EditorSession['hasOnlyTimingChanges'] = () 
       return state$.get().summary.projectRevision;
     },
     hasOnlyTimingChanges,
+    hasOnlyBackgroundChanges: (_from: Revision, _to: Revision) => false,
     supportsCommand: () => true,
     supports: (feature: string): boolean => feature === 'project-sessions.orchestration.read' || feature === LINE_PRESENTATION_READ,
     linesOf: (branchId: string) => state$.get().linesByBranch[branchId] ?? [],
@@ -1382,6 +1383,26 @@ describe('前奏与句子（G23、G24）', () => {
     store.selectLeadInStyle();
     store.clickLine('l1', false);
     expect(store.state.leadInStyleFocus).toBeUndefined();
+    store.dispose();
+  });
+
+  it('只改背景沿用已就绪的结构和单句展示，后续编排变化正常重读', async () => {
+    const { store, session, state$, reads, presentations } = setup();
+    session.hasOnlyBackgroundChanges = (from, to) => from === '3' && to === '4';
+    await tick();
+    store.clickLine('l1', false);
+    await tick();
+    const model = store.state.model;
+    state$.set({ ...state$.get(), summary: { projectRevision: '4' } });
+    expect(store.state.model?.byId).toBe(model?.byId);
+    expect(store.state.model?.revision).toBe('4');
+    expect(model?.revision).toBe('3');
+    expect(store.state.linePresentation).toMatchObject({ revision: '4', status: 'ready', response: { projectRevision: '4' } });
+    state$.set({ ...state$.get(), summary: { projectRevision: '5' } });
+    await tick();
+    expect(reads).toEqual(['3', '5']);
+    expect(presentations).toEqual(['3:primary:l1', '5:primary:l1']);
+    expect(store.state.model?.byId).not.toBe(model?.byId);
     store.dispose();
   });
 

@@ -166,16 +166,31 @@ public sealed class PreparedScriptLeaseRetirementTests
         await worker.HotUpdateInputAsync(pool, same, host, "2", false, trace, timeout.Token);
         Assert.Same(retained, worker.SessionForTests.PreparedInput);
         Assert.Equal(epoch, worker.Opened.ProducerEpoch);
+        Guid oldSession = worker.SessionForTests.SessionId;
+        string? oldShm = worker.Opened.ShmResourceName;
+        using (CancellationTokenSource cancelled = new())
+        {
+            cancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => worker.ReplaceAsync(
+                pool, same, host, "3", 640, 360, false, Environment.ProcessId, PreviewTransportKind.Shm, "cpu", trace, cancelled.Token));
+            Assert.Equal(epoch, worker.Opened.ProducerEpoch);
+            Assert.Equal(oldSession, worker.SessionForTests.SessionId);
+        }
         await worker.ReplaceAsync(pool, same, host, "3", 640, 360, false, Environment.ProcessId,
             PreviewTransportKind.Shm, "cpu", trace, timeout.Token);
         Assert.NotEqual(epoch, worker.Opened.ProducerEpoch);
+        Assert.NotEqual(oldSession, worker.SessionForTests.SessionId);
+        Assert.NotEqual(oldShm, worker.Opened.ShmResourceName);
+        Assert.Equal((640, 360), (worker.Opened.Width, worker.Opened.Height));
         Assert.Same(retained, worker.SessionForTests.PreparedInput);
         Assert.True(Directory.Exists(originalRoot));
         Assert.Equal(1, worker.ProxyForTests.RetainedPreparedScriptInputCount);
         Assert.Contains("cpu_on_demand", output.ToString());
+        Assert.Contains("verifySource", output.ToString());
         Assert.Contains("prepareScripts", output.ToString());
         Assert.Contains("retainedScripts", output.ToString());
         Assert.Contains("retainedRuntime", output.ToString());
+        Assert.Contains("retained_renderer", output.ToString());
 
         using var reattached = await ConnectAndHandshakeShmConsumerAsync(worker.BrokerPath, streamId, host,
             worker.Opened.ProducerEpoch, worker.Handshake);
@@ -195,6 +210,36 @@ public sealed class PreparedScriptLeaseRetirementTests
         Assert.False(Directory.Exists(originalRoot));
         await worker.DisposeAsync();
         Assert.Equal(0, worker.ProxyForTests.RetainedPreparedScriptInputCount);
+    }
+
+    [Fact]
+    public async Task ReopeningDrainedOutputRevalidatesRetainedScriptSourceAndTerminatesOnFailure()
+    {
+        using var cache = new TemporaryDirectory();
+        string dll = WorkerBinaryLocator.LocateBackendWorkerDll();
+        var compiler = new ScriptCompiler(Path.Combine(Path.GetDirectoryName(dll)!, "script-refs", "net10.0"), cache.Path);
+        await using var pool = new GpuWorkerPool(new WorkerProcessOptions("dotnet", [dll]) { ScriptCompilationService = compiler });
+        var project = CreateProject("Pinned", RgbaColor.Parse("#102030"));
+        using var input = await PrepareDetachedAsync(project);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        const string stream = "tamper-test", host = "host-reuse";
+        await using var worker = await GpuStreamWorkerSession.OpenAsync(pool, input, stream, host, "1",
+            320, 180, false, Environment.ProcessId, transport: PreviewTransportKind.Shm, backendApi: "cpu",
+            token: timeout.Token);
+        string epoch = worker.Opened.ProducerEpoch;
+        using var consumer = await ConnectAndHandshakeShmConsumerAsync(worker.BrokerPath, stream, host, epoch, worker.Handshake);
+        string root = ReadRootDirectory(worker.SessionForTests);
+        string source = Path.Combine(root, "source.bin");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(source, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var bytes = await File.ReadAllBytesAsync(source, timeout.Token);
+        bytes[^1] ^= 1;
+        await File.WriteAllBytesAsync(source, bytes, timeout.Token);
+        await Assert.ThrowsAsync<WorkerProtocolException>(() => worker.ReplaceAsync(
+            pool, input, host, "2", 640, 360, false, Environment.ProcessId, PreviewTransportKind.Shm, "cpu", null, timeout.Token));
+        Assert.Equal(epoch, worker.Opened.ProducerEpoch);
+        await worker.DisposeAsync();
+        Assert.True(worker.TerminationConfirmed);
+        Assert.False(Directory.Exists(root));
     }
 
     [Fact]
@@ -246,7 +291,7 @@ public sealed class PreparedScriptLeaseRetirementTests
         Assert.True(worker.TerminationConfirmed);
     }
 
-    private static async Task<Stream> ConnectAndHandshakeShmConsumerAsync(
+    internal static async Task<Stream> ConnectAndHandshakeShmConsumerAsync(
         string brokerPath,
         string streamId,
         string hostInstanceId,

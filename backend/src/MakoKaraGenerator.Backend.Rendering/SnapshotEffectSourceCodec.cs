@@ -12,6 +12,12 @@ internal static class SnapshotEffectSourceCodec
     private static readonly EffectPackageContentBudget Budget = new()
     { MaximumBytes = MaximumBytes, MaximumFileBytes = MaximumBytes, MaximumFiles = MaximumValues };
 
+    internal static void PreparePreviewMetadata(JsonSerializerOptions options, JsonSerializerOptions presetOptions)
+    {
+        _ = options.GetTypeInfo(typeof(ExternalEffects));
+        _ = presetOptions.GetTypeInfo(typeof(ExternalEffects));
+    }
+
     internal static int ValidateBudget(ProjectEffects effects)
     {
         long text = 0, binaryWire = 0;

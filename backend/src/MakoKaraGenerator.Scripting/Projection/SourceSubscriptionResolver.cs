@@ -7,7 +7,21 @@ namespace MakoKaraGenerator.Scripting.Projection;
 public sealed class ResolvedSourceSubscription
 {
     private ResolvedSourceSubscription? _outputScope;
-    internal ResolvedSourceSubscription OutputScope => _outputScope ??= Create(_timeline, _binding, new SourceSubscription.BoundSources());
+    internal ResolvedSourceSubscription OutputScope
+    {
+        get
+        {
+            if (_subscription is SourceSubscription.BoundSources) return this;
+            if (Volatile.Read(ref _outputScope) is { } previous) return previous;
+            var created = Create(_timeline, _binding, new SourceSubscription.BoundSources());
+            return Interlocked.CompareExchange(ref _outputScope, created, null) ?? created;
+        }
+    }
+    internal TimelineProjection Timeline => _timeline;
+    internal EffectBinding Binding => _binding;
+    internal SourceSubscription Subscription => _subscription;
+    internal ImmutableHashSet<LineId> LineSet => _lines;
+    internal ImmutableHashSet<TokenId> TokenSet => _tokens;
     internal bool ContainsOutputBinding(FrameLine binding) => ContainsBinding(binding);
     internal bool AllowsMark(NodeId id)
     {
@@ -80,11 +94,11 @@ public sealed class ResolvedSourceSubscription
             TokenIds = tokenIds.ToImmutable();
             return;
         }
-        var selected = timeline.Content.Lines.Where(line => SelectLine(line, bindings)).ToImmutableArray();
-        _lines = selected.Select(static line => line.Id).ToImmutableHashSet();
-        _tokens = timeline.Content.Tokens.Where(token => SelectToken(token, bindings)).Select(static token => token.Id).ToImmutableHashSet();
-        LineIds = [.. timeline.Content.Lines.Where(line => _lines.Contains(line.Id)).Select(static line => line.Id)];
-        TokenIds = [.. timeline.Content.Tokens.Where(token => _tokens.Contains(token.Id)).Select(static token => token.Id)];
+        // 内容目录已经按源顺序排列且验证身份唯一，无需再遍历一次目录恢复顺序。
+        LineIds = [.. timeline.Content.Lines.Where(line => SelectLine(line, bindings)).Select(static line => line.Id)];
+        _lines = LineIds.ToImmutableHashSet();
+        TokenIds = [.. timeline.Content.Tokens.Where(token => SelectToken(token, bindings)).Select(static token => token.Id)];
+        _tokens = TokenIds.ToImmutableHashSet();
     }
     /// <summary>按源顺序解析的真实订阅行；纯组／标记可为空。</summary>
     public ImmutableArray<LineId> LineIds { get; }

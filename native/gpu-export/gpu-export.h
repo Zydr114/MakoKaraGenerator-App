@@ -95,6 +95,10 @@ mkg_gpu_export_status mkg_gpu_export_acquire_lane_slot(
     uint32_t *out_slot_index,
     mkg_gpu_export_error *out_error);
 
+// Submit a copy on this lane's graphics queue. A successful enqueue transfers
+// the slot to the encoder, which waits on its fence before accessing the image.
+// On failure the caller must release the slot. Reuse the staging image only
+// through the same queue, in source_layout.
 mkg_gpu_export_status mkg_gpu_export_copy_lane_slot(
     mkg_gpu_export_session *session,
     uint32_t lane_index,

@@ -35,6 +35,26 @@ public sealed class ProjectRenderSessionLifetimeTests
     }
 
     [Fact]
+    public async Task 独立准备池全部释放且保留首个和后续清理异常()
+    {
+        var firstError = new IOException("first");
+        var secondError = new InvalidOperationException("second");
+        var first = new WaitingSource(() => throw firstError);
+        var second = new WaitingSource(() => throw secondError);
+        bool released = false;
+        var session = new ProjectRenderSession(Snapshot(),
+            [new(new SkiaRenderPipeline(), null, [], [], null, null, null)], null,
+            new ActionDisposable(() => released = true), false, false, prepareSources: [first, second]);
+        var failure = await Assert.ThrowsAsync<IOException>(() => session.DisposeAsync().AsTask());
+        Assert.Same(firstError, failure);
+        Assert.Equal(new Exception[] { firstError, secondError }, Assert.IsType<Exception[]>(failure.Data["RuntimeCleanupFailures"]));
+        Assert.True(released);
+        await session.DisposeAsync();
+        Assert.Equal(1, first.Disposed);
+        Assert.Equal(1, second.Disposed);
+    }
+
+    [Fact]
     public async Task 释放继续回收真实图片原生集合和预算并保留首个及全部清理错误()
     {
         using var native = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(ImagePackage()));

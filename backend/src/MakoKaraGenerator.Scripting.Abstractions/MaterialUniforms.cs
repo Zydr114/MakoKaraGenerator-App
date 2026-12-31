@@ -57,7 +57,15 @@ public sealed class GraphUniformValues : IEquatable<GraphUniformValues>
     public static GraphUniformValues Empty { get; } = new([]);
     /// <summary>大小写敏感的完整节点／名字到值映射。</summary>
     public ImmutableDictionary<(string NodeId, string Name), UniformValue> Values { get; }
-    internal GraphUniformValues Set(string nodeId, string name, UniformValue value) => new(Values.SetItem((nodeId, name), value));
+    // 已校验的不可变节点可共享，避免每次写入时再遍历并复制全部历史覆盖。
+    private GraphUniformValues(GraphUniformValues previous, string nodeId, string name, UniformValue value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(value);
+        Values = previous.Values.SetItem((nodeId, name), value);
+    }
+    internal GraphUniformValues Set(string nodeId, string name, UniformValue value) => new(this, nodeId, name, value);
     /// <summary>比较内容，避免多次准备同一描述时把不可变集合引用误认为不同材质。</summary>
     public bool Equals(GraphUniformValues? other) => ReferenceEquals(this, other) || other is not null && Values.Count == other.Values.Count
         && Values.All(pair => other.Values.TryGetValue(pair.Key, out var value) && ValueEquals(pair.Value, value));

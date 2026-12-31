@@ -129,17 +129,20 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
             };
         }
 
-        string fullOutput = Path.GetFullPath(request.OutputPath);
-        string muxTempPath = Path.Combine(
-            Path.GetDirectoryName(fullOutput)!,
-            "." + Path.GetFileNameWithoutExtension(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".encoding" + Path.GetExtension(fullOutput));
-        IReadOnlyList<string> args = FfmpegCommandLine.BuildAudioRemux(
-            request with { OutputPath = muxTempPath, Overwrite = false },
-            plan.VideoTemporaryPath);
-        List<string> log = [FfmpegCommandLine.Describe(_executablePath, args)];
-        StringBuilder stderr = new();
+        // Finish 已把纯视频临时文件交给这里。构造路径和封装参数失败时也必须清理它。
+        string? muxTempPath = null;
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            string fullOutput = Path.GetFullPath(request.OutputPath);
+            muxTempPath = Path.Combine(
+                Path.GetDirectoryName(fullOutput)!,
+                "." + Path.GetFileNameWithoutExtension(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".encoding" + Path.GetExtension(fullOutput));
+            IReadOnlyList<string> args = FfmpegCommandLine.BuildAudioRemux(
+                request with { OutputPath = muxTempPath, Overwrite = false },
+                plan.VideoTemporaryPath);
+            List<string> log = [FfmpegCommandLine.Describe(_executablePath, args)];
+            StringBuilder stderr = new();
             using var timeout = new CancellationTokenSource(request.Timeout ?? VideoExportOptions.DefaultTimeout);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             CommandResult result = await Cli.Wrap(_executablePath)
@@ -184,7 +187,7 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         }
         catch
         {
-            TryDeleteQuietly(muxTempPath);
+            if (muxTempPath is not null) TryDeleteQuietly(muxTempPath);
             throw;
         }
         finally
@@ -234,7 +237,8 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
             {
                 // 硬件编码器普遍存在最小分辨率门槛（如 AMD VCN/NVENC 要求 ≥128–145px），极小画布直接走软编更稳更快。
                 var encoder = request.Width >= 256 && request.Height >= 144 && request.EncodingOptions?.SpeedPreset is null
-                    ? await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.Format, request.VideoEncoder, cancellationToken)
+                    ? await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.Format, request.VideoEncoder,
+                        cancellationToken, request.WindowsRenderVendorId)
                         .ConfigureAwait(false)
                     : ExportVideoEncoder.Software;
                 request = request with { VideoEncoder = encoder };
@@ -327,7 +331,7 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
     /// <summary>保留的日志行上限：够定位问题，又不会被长片刷爆内存。</summary>
     private const int MaxLogLines = 200;
 
-    /// <summary>有界编码帧队列容量：在并行渲染窗口与内存占用之间取得平衡。</summary>
+    /// <summary>编码队列最大容量，高分辨率时按池化后的帧大小和可用内存收缩。</summary>
     internal const int FrameQueueCapacity = 12;
 
     private readonly string _executablePath;
@@ -369,7 +373,8 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
 
         // 吸收并行绘制的短时突发，编码较慢时仍对导出施加背压。
         _frames = Channel.CreateBounded<RenderFrame>(
-            new BoundedChannelOptions(FrameQueueCapacity)
+            new BoundedChannelOptions(ExportConcurrencyController.EncoderQueueCapacity(
+                request.Width, request.Height, request.InputPixelFormat, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes))
             {
                 FullMode = BoundedChannelFullMode.Wait,
                 SingleReader = true,

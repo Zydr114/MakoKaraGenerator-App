@@ -1,5 +1,6 @@
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.Execution;
+using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
@@ -56,6 +57,37 @@ public sealed class V2FinalAnchorTests
             transaction.Read(key, () => new(++count, 0), _ => { }, budget);
         transaction.Commit(CancellationToken.None);
         Assert.Equal(5, count); Assert.Equal(5, memo.Count);
+    }
+
+    [Fact]
+    public void 同时同源的几何粒子按完整身份记忆_拒绝采样和取消不混淆()
+    {
+        V2FinalAnchorMemo memo = new(2, 5000);
+        V2AnchorQueryBudget budget = new(CancellationToken.None);
+        ParticleHead head = new ParticleHead.Normal(new("track"), new("binding"));
+        V2AnchorNodeKey Sample(ulong sequence) => Key(10) with
+        {
+            Particle = new(new("instance"), new("emitter"), new ParticleOrigin.Continuous(head, 0, sequence)),
+        };
+        V2AnchorSample point = new(new(10, 15), new(4, 2), new(new("t"), new("b"), new("unit"), 0));
+        var canceled = memo.Begin();
+        canceled.ReadGeometry(Sample(1), () => null, budget);
+        Assert.ThrowsAny<OperationCanceledException>(() => canceled.Commit(new(canceled: true)));
+        Assert.Equal(0, memo.Count);
+        var first = memo.Begin();
+        Assert.Equal(point, first.ReadGeometry(Sample(1), () => point, budget));
+        Assert.Null(first.ReadGeometry(Sample(2), () => null, budget));
+        Assert.Equal(0, memo.Count);
+        first.Commit(default);
+        var next = memo.Begin();
+        Assert.Equal(point, next.ReadGeometry(Sample(1), () => null, budget));
+        Assert.Null(next.ReadGeometry(Sample(2), () => point, budget));
+        Assert.Equal(2, budget.Statistics.MemoHits);
+        Assert.Equal(point, next.ReadGeometry(Sample(3), () => point, budget));
+        next.Commit(default);
+        Assert.Equal(2, memo.Count);
+        Assert.InRange(memo.Bytes, 1L, 5000L);
+        Assert.Null(memo.Begin().ReadGeometry(Sample(1), () => null, budget));
     }
 
     [Fact]

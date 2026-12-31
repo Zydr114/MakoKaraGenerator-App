@@ -36,6 +36,17 @@ public sealed class SkiaRenderBackendTests(ITestOutputHelper output)
     public void FactoryRejectsUnknownBackendEnum() =>
         Assert.Throws<InvalidOperationException>(() => SkiaRenderDeviceFactory.Create(new((SkiaRenderBackend)999)));
 
+    [Theory]
+    [InlineData(0, true, 1920, 1080, 4)]
+    [InlineData(8192, true, 1920, 1080, 6)]
+    [InlineData(8192, false, 1920, 1080, 4)]
+    [InlineData(8192, true, 3840, 2160, 4)]
+    [InlineData(2048, true, 1920, 1080, 2)]
+    [InlineData(2048, true, 3840, 2160, 1)]
+    public void AutomaticExportLaneBudgetAccountsForDeviceAndCanvas(
+        int deviceMiB, bool discrete, int width, int height, int lanes)
+        => Assert.Equal(lanes, VulkanSkiaRenderDevice.ComputeExportLaneLimit(deviceMiB * 1024L * 1024, discrete, width * height));
+
     [Fact]
     public void GpuSelectionPrefersDiscreteThenIntegratedThenVirtualAndExcludesSoftware()
     {

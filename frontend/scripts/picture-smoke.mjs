@@ -152,6 +152,43 @@ try {
     assert.equal(await page.eval(selected), '把晚风装进口袋');
   }
   await wait('本层已无分配', "document.querySelector('.picture-template-toggle')?.innerText.includes('选择模板')");
+  // 从零片段开始，验证树、时间轴、检查器共享同一组成员，菜单不会偷换目标。
+  const lyric = '.picture .atree .line-row';
+  const segment = '.picture .atree .clip-row';
+  const beforeClip = await current();
+  await ui.click(page, lyric, '沿着海岸去散步', { partial: true, right: true });
+  await ui.click(page, 'menuitem', '新建歌词片段…');
+  await ui.waitDialog(page, '新建片段', { partial: true });
+  assert.equal(await ui.value(page, '起句'), '2');
+  assert.equal(await ui.value(page, '止句'), '2');
+  await ui.fill(page, '止句', '3');
+  await ui.fill(page, '名称', '副歌 A', { scope: '@dialog' });
+  await ui.click(page, 'button', '创建片段', { scope: '@dialog' });
+  await changed(beforeClip, '创建歌词片段');
+  await wait('整段选中', `document.querySelector('${segment}[aria-selected=true]')?.innerText.includes('副歌 A') &&
+    document.querySelector('.picture-heading')?.innerText.includes('整段')`);
+  await ui.click(page, lyric, '远方的灯', { partial: true });
+  await wait('第三句仍可独立编辑', selected + " === '远方的灯渐渐亮起' && document.querySelector('.picture-heading')?.innerText.includes('只改本句')");
+  await ui.click(page, segment + ' .car', null);
+  await wait('收起不丢失目标', `document.querySelector('${segment}')?.innerText.includes('已选第 3 句')`);
+  assert.equal(await page.eval(selected), '远方的灯渐渐亮起');
+  await ui.click(page, segment + ' .car', null);
+  await ui.click(page, 'button', '查看布局', inspector);
+  await wait('直接进入对应结构', "document.querySelector('.structure-tree [aria-selected=true]')?.getBoundingClientRect().height > 0");
+  await ui.click(page, '.structure-tree [aria-selected=true]', null, { right: true });
+  await ui.wait(page, 'menuitem', '上移', { enabled: false });
+  for (const type of ['keyDown', 'keyUp']) {
+    await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  await ui.click(page, 'button', '歌词', browserHeader);
+  await ui.click(page, segment, null, { right: true });
+  await ui.click(page, 'menuitem', '删除片段，保留歌词');
+  await changed(beforeClip + 1, '解散歌词片段');
+  await wait('四句歌词仍在', `!document.querySelector('${segment}') && document.querySelectorAll('${lyric}').length === 4`);
+  await ui.click(page, 'button', '撤销', { scope: '.app-bar' });
+  await wait('撤销恢复片段', `document.querySelector('${segment}')?.innerText.includes('副歌 A')`);
+  await ui.click(page, lyric, '把晚风', { partial: true });
+  console.log('右键建段、检查器作用范围、折叠、结构跳转、解散与撤销通过');
   for (const [width, height] of [[1280, 720], [1200, 720], [1024, 640]]) {
     await size(width, height);
     await wait('短窗画布可见', "document.querySelector('.preview-frame')?.getBoundingClientRect().height > 150");

@@ -6,8 +6,8 @@
   display: flex;
   flex-direction: column;
 }
-.picture-browser > .pane-head {
-  justify-content: space-between;
+.picture-browser > .pane-head .seg.stretch {
+  flex: 1;
 }
 .picture-browser > div[hidden] { display: none; }
 .picture-reselect {

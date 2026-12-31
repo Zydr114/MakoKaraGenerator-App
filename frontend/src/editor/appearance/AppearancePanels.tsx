@@ -570,7 +570,7 @@ export function TargetBrowser(props: {
                 const match = q ? `命中 ${row.matches.length}/${row.members.length} 句` : '';
                 const detail = [match, hiddenLabel].filter(Boolean).join(' · ');
                 return (
-                  <div key={row.key} className="picture-clip" role="group" data-band={row.color}>
+                  <div key={row.key} className="picture-clip-group" role="group" data-band={row.color}>
                     <TreeRow level={2} rowClass="clip-row" keyboard label={row.name} sub={row.range} detail={detail}
                       title={`${row.name} · ${row.range} · 选中整段`} assigned={assigned} target={clip}
                       selected={selected.has(row.key)} expanded={row.open}

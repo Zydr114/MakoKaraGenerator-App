@@ -96,7 +96,7 @@ export function PictureLyrics(props: Props) {
       <Button size="sm" variant="text" trailingIcon="arrow_drop_down" aria-haspopup="menu" aria-expanded={!!menu?.index}
         onPress={event => open(event.target, selection.targets, true)}>歌词片段 {clips.length}</Button>
       <span className="spacer" />
-      <IconButton size="sm" icon="more_vert" label="更多歌词操作" aria-haspopup="menu"
+      <IconButton size="sm" icon="more_horiz" label="更多歌词操作" aria-haspopup="menu"
         onPress={event => open(event.target, selection.targets)} />
     </div>
     {props.children}

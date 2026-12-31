@@ -14,11 +14,11 @@
   pointer-events: none;
 }
 /* 色序与时间轴 timeline-palette 的 bands 一致。独立竖线延伸至末句，保留选中底色。 */
-.picture-clip { --band: var(--primary-container); position: relative; }
-.picture-clip[data-band="1"] { --band: var(--clip2); }
-.picture-clip[data-band="2"] { --band: var(--tertiary-container); }
-.picture-clip[data-band="3"] { --band: var(--secondary-container); }
-.picture-clip::after {
+.picture-clip-group { --band: var(--primary-container); position: relative; }
+.picture-clip-group[data-band="1"] { --band: var(--clip2); }
+.picture-clip-group[data-band="2"] { --band: var(--tertiary-container); }
+.picture-clip-group[data-band="3"] { --band: var(--secondary-container); }
+.picture-clip-group::after {
   content: "";
   position: absolute;
   inset: 3px auto 3px 15px;
@@ -51,5 +51,5 @@
 }
 .picture-lyrics .clip-row .asg { margin-left: 0; }
 .picture-lyrics .clip-row .asg > span { display: none; }
-.picture-lyrics .picture-clip .line-row { padding-inline-start: 34px; }
-.picture-lyrics .picture-clip .tokchips { padding-inline-start: 42px; }
+.picture-lyrics .picture-clip-group .line-row { padding-inline-start: 34px; }
+.picture-lyrics .picture-clip-group .tokchips { padding-inline-start: 42px; }

@@ -159,7 +159,7 @@ it('段头可以用键盘选择与开合，Shift 方向键连选只经过可见�
 it('独立外观页保留原有平铺歌词和编排对象浏览区', () => {
   mount(false);
   expect(host.querySelector('.target-objects')).toBeTruthy();
-  expect(host.querySelector('.picture-clip')).toBeNull();
+  expect(host.querySelector('.picture-clip-group')).toBeNull();
   expect(lyric(3).tabIndex).toBe(-1);
   expect(lyric(3).getAttribute('aria-level')).toBe('2');
 });

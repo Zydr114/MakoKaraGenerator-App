@@ -449,6 +449,9 @@ function packet(s,p) {
     if(s.retiredInputGenerations.size>8)s.retiredInputGenerations.delete(s.retiredInputGenerations.values().next().value);
     s.inputGeneration=m.inputGeneration;
     s.expectedInputGeneration=m.inputGeneration;
+    // A hot replacement keeps its attachment. Start a new first-frame watch
+    // on the validated Worker notification, even if the HTTP reply is pending.
+    if(stream===s&&!s.stopping)firstFrame?.begin(s);
     if(s.transport==='shm')s.shmConsumer?.updateInputGeneration(m.inputGeneration);
     if(window&&!window.isDestroyed()){
       window.webContents.send('mako-gpu:input-updated',{...controlIdentity(s),poolGeneration:s.poolGeneration,attachSeq:s.attachSeq});

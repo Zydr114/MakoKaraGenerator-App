@@ -50,6 +50,39 @@ test('a long wait samples progress until draw, restart or detach, never every fr
   assert.equal(entries.length,7);
 });
 
+test('a replacement measures only its own first frame and never logs stream secrets', t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const events = [];
+  const watch = firstFrameWatch((event, data) => events.push({event, ...data}), () => ({}));
+  const stream = {workerPid:51784, inputGeneration:'2', handshake:'private'};
+  watch.begin(stream);
+  stream.inputGeneration='3';
+  watch.begin(stream);
+  for (const inputGeneration of ['2','3']) {
+    const frame = {inputGeneration, frameSeq:Number(inputGeneration), renderStartMonotonicNs:'0', producerReadyMonotonicNs:'2000000'};
+    watch.received(frame);
+    watch.drawn(frame);
+    if (inputGeneration==='2') assert.equal(watch.waiting,true);
+  }
+  t.mock.timers.tick(20000);
+  assert.deepEqual(events.map(e => e.event), ['input-updated','input-updated','first-frame','drawn']);
+  assert.equal(events[0].generation,'2');
+  assert.equal(events[1].generation,'3');
+  assert.equal(events[1].pid,51784);
+  assert.equal(events[2].frame,3);
+  assert.equal(events[3].attempt,2);
+  assert.equal(JSON.stringify(events).includes('private'),false);
+});
+
+test('only sanitized host progress can carry worker stages into the desktop log', () => {
+  const events = [];
+  const accept = backendReceiver((event, data) => events.push({event, ...data}));
+  const record = {id:4, operation:'workerUpdate', stage:'committed', pid:51784, code:null, ms:1.5, totalMs:32};
+  const data = JSON.stringify({...record, payload:'private'});
+  accept(Buffer.from(`PREVIEW_UPDATE ${data}\nworker_telemetry_untrusted ${data}\nPREVIEW_DIAGNOSTIC ${data}\n`));
+  assert.deepEqual(events,[{event:'backend',...record}]);
+});
+
 test('only owned log names rotate, and an unavailable directory disables logging', async t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mako-preview-log-'));
   t.after(() => fs.rmSync(base, {recursive:true, force:true}));

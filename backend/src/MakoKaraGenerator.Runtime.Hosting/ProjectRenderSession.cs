@@ -1320,7 +1320,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                             capturePreviewBgra);
                         _encoder.FlushAndCopyLaneSlot(laneIndex, slotIndex);
 
-                        // staging_image 内容已完整拷入本 lane 的独立 DMA-BUF 槽位，立即归还 lane 开启后续帧渲染。
+                        // 同一提交队列上的屏障保护 staging_image 复用，独立槽位的 fence 由编码线程在读取前等待。
                         _freeLaneIndices.Writer.TryWrite(laneIndex);
                         laneReturned = true;
 

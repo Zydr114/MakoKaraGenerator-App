@@ -258,6 +258,16 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
     internal void EnqueueFrame(long pts, int laneIndex, uint slotIndex, bool repeatPrevious)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        // 有序入队为单写者。必须在转交槽位前做可能失败的检查，否则调用方会把消费中的槽位误当成未提交而归还。
+        int written = Volatile.Read(ref _framesWritten) + 1;
+        if (_maximumOutputBytes is { } limit && (written & 7) == 0)
+        {
+            long actual = TryReadActualFileLength(_outputPath);
+            Volatile.Write(ref _cachedOutputBytes, actual);
+            if (actual > limit)
+                throw new IOException($"零拷贝编码输出体积（{actual} 字节）超过允许上限（{limit} 字节）。");
+        }
+
         var error = GpuExportNative.Error.Create();
         var status = GpuExportNative.EnqueueFrame(
             _session,
@@ -271,14 +281,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
         if (status != GpuExportNative.Status.Ok)
             throw new IOException($"Vulkan DMA-BUF 零拷贝帧入队失败（{status}/{error.NativeCode}）：{error.Message}");
 
-        int written = Interlocked.Increment(ref _framesWritten);
-        if (_maximumOutputBytes is { } limit && (written & 7) == 0)
-        {
-            long actual = TryReadActualFileLength(_outputPath);
-            Volatile.Write(ref _cachedOutputBytes, actual);
-            if (actual > limit)
-                throw new IOException($"零拷贝编码输出体积（{actual} 字节）超过允许上限（{limit} 字节）。");
-        }
+        Volatile.Write(ref _framesWritten, written);
     }
 
     internal void ReleaseLaneSlot(int laneIndex, uint slotIndex)

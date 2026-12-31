@@ -396,17 +396,30 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         int bgraStride = checked(width * 4);
         int bgraBytes = checked(bgraStride * height);
         int nv12Bytes = checked(width * height * 3 / 2);
-        byte[] bgra = ArrayPool<byte>.Shared.Rent(bgraBytes);
         byte[] nv12 = ArrayPool<byte>.Shared.Rent(nv12Bytes);
         try
         {
-            unsafe
+            // CPU raster 的 sRGB 表面已经是连续 BGRA，设备锁期间可直接借用，免去整帧复制。
+            using var raster = _device is CpuSkiaRenderDevice ? srgbSurface.PeekPixels() : null;
+            if (raster is not null && raster.RowBytes == bgraStride && raster.ColorType == SKColorType.Bgra8888)
             {
-                fixed (byte* pixels = bgra)
-                    if (!_device.ReadPixels(srgbSurface, srgbInfo, (IntPtr)pixels, bgraStride))
-                        throw new InvalidOperationException($"Skia {_device.Info.Backend} 表面 readback 失败（{_device.Info}）。");
+                BgraToNv12Converter.Convert(raster.GetPixelSpan(), nv12, width, height);
             }
-            ConvertBgraToNv12Bt601(bgra.AsSpan(0, bgraBytes), nv12.AsSpan(0, nv12Bytes), width, height);
+            else
+            {
+                byte[] bgra = ArrayPool<byte>.Shared.Rent(bgraBytes);
+                try
+                {
+                    unsafe
+                    {
+                        fixed (byte* pixels = bgra)
+                            if (!_device.ReadPixels(srgbSurface, srgbInfo, (IntPtr)pixels, bgraStride))
+                                throw new InvalidOperationException($"Skia {_device.Info.Backend} 表面 readback 失败（{_device.Info}）。");
+                    }
+                    BgraToNv12Converter.Convert(bgra, nv12, width, height);
+                }
+                finally { ArrayPool<byte>.Shared.Return(bgra); }
+            }
             return new RenderFrame(nv12, target, PixelFormat.Nv12, timeUs, pooledBuffer: true)
             { MaterialDiagnostics = diagnostics.Materials, ImageEffectDiagnostics = diagnostics.Images, DiagnosticSnapshot = diagnostics.Scene };
         }
@@ -414,52 +427,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         {
             ArrayPool<byte>.Shared.Return(nv12);
             throw;
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(bgra);
-        }
-    }
-
-    private static void ConvertBgraToNv12Bt601(ReadOnlySpan<byte> bgra, Span<byte> nv12, int width, int height)
-    {
-        int yPlaneSize = width * height;
-        int stride = width * 4;
-        Span<byte> yPlane = nv12[..yPlaneSize];
-        Span<byte> uvPlane = nv12[yPlaneSize..];
-
-        for (int y = 0; y < height; y += 2)
-        {
-            int row0 = y * stride;
-            int row1 = row0 + stride;
-            int yOut0 = y * width;
-            int yOut1 = yOut0 + width;
-            int uvOut = (y >> 1) * width;
-
-            for (int x = 0; x < width; x += 2)
-            {
-                int i00 = row0 + (x << 2);
-                int i01 = i00 + 4;
-                int i10 = row1 + (x << 2);
-                int i11 = i10 + 4;
-
-                int b00 = bgra[i00], g00 = bgra[i00 + 1], r00 = bgra[i00 + 2];
-                int b01 = bgra[i01], g01 = bgra[i01 + 1], r01 = bgra[i01 + 2];
-                int b10 = bgra[i10], g10 = bgra[i10 + 1], r10 = bgra[i10 + 2];
-                int b11 = bgra[i11], g11 = bgra[i11 + 1], r11 = bgra[i11 + 2];
-
-                yPlane[yOut0 + x]     = (byte)(((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16);
-                yPlane[yOut0 + x + 1] = (byte)(((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16);
-                yPlane[yOut1 + x]     = (byte)(((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16);
-                yPlane[yOut1 + x + 1] = (byte)(((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16);
-
-                int rAvg = (r00 + r01 + r10 + r11 + 2) >> 2;
-                int gAvg = (g00 + g01 + g10 + g11 + 2) >> 2;
-                int bAvg = (b00 + b01 + b10 + b11 + 2) >> 2;
-
-                uvPlane[uvOut + x]     = (byte)Math.Clamp(((-38 * rAvg - 74 * gAvg + 112 * bAvg + 128) >> 8) + 128, 0, 255);
-                uvPlane[uvOut + x + 1] = (byte)Math.Clamp(((112 * rAvg - 94 * gAvg - 18 * bAvg + 128) >> 8) + 128, 0, 255);
-            }
         }
     }
 

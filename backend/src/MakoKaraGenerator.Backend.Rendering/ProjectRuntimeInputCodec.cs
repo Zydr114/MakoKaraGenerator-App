@@ -55,14 +55,47 @@ public static class ProjectRuntimeInputCodec
         }
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         if (spectrumDigest is not null) hash.AppendData(Convert.FromHexString(spectrumDigest));
-        if (ColorRange(bytes) is { } range)
+        // 只进入 snapshot 和其顶层 composition。其余所有分支整体保留原始字节，
+        // 尤其不能把歌词、编排或包中碰巧同名的字段当成工程外观。
+        var reader = new Utf8JsonReader(bytes);
+        int offset = 0;
+        while (reader.Read())
         {
-            hash.AppendData(bytes[..range.Start]);
+            if (reader.TokenType != JsonTokenType.PropertyName) continue;
+            if (reader.CurrentDepth == 1 && reader.ValueTextEquals("snapshot"u8) ||
+                reader.CurrentDepth == 2 && reader.ValueTextEquals("composition"u8)) continue;
+
+            bool color = reader.CurrentDepth == 3 && reader.ValueTextEquals("backgroundColor"u8);
+            bool style = reader.CurrentDepth == 2 && reader.ValueTextEquals("styleOverride"u8);
+            if (!color && !style) { reader.Skip(); continue; }
+            reader.Read();
+            hash.AppendData(bytes[offset..(int)reader.TokenStartIndex]);
             hash.AppendData([0]);
-            hash.AppendData(bytes[range.End..]);
+            if (style && reader.TokenType == JsonTokenType.StartObject)
+                AppendProjectionStyle(hash, bytes, ref reader);
+            else reader.Skip();
+            offset = (int)reader.BytesConsumed;
         }
-        else hash.AppendData(bytes);
+        hash.AppendData(bytes[offset..]);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    // 只读时间事件和绑定索引不含绘制外观。字体、缩放、注音、对齐以及未来新增的
+    // 非空属性仍参与身份。每一代实际绘制、脚本样式与粒子源都要基于新快照求值。
+    private static void AppendProjectionStyle(IncrementalHash hash, ReadOnlySpan<byte> bytes, ref Utf8JsonReader reader)
+    {
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            int start = (int)reader.TokenStartIndex;
+            bool paint = reader.ValueTextEquals("opacity"u8) || reader.ValueTextEquals("unsung"u8) ||
+                reader.ValueTextEquals("sung"u8) || reader.ValueTextEquals("wipe"u8);
+            reader.Read();
+            bool append = !paint && reader.TokenType != JsonTokenType.Null;
+            reader.Skip();
+            if (!append) continue;
+            hash.AppendData(bytes[start..(int)reader.BytesConsumed]);
+            hash.AppendData([0]);
+        }
     }
 
     private static (int Start, int End)? ColorRange(ReadOnlySpan<byte> bytes)

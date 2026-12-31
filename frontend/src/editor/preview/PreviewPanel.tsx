@@ -176,7 +176,7 @@ function StaticPreviewPanel(props: PanelProps) {
     if (!controller || replacing) return;
     let last: { timeUs: number; revision: Revision } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const update = () => {
+    const update = (periodic = false) => {
       clearTimeout(timer);
       timer = undefined;
       if (audio?.state.status === 'error') return;
@@ -184,15 +184,16 @@ function StaticPreviewPanel(props: PanelProps) {
       const revision = session.latestRevision;
       if (last?.timeUs !== timeUs || last.revision !== revision) {
         last = { timeUs, revision };
-        controller.show(timeUs, revision);
+        if (periodic) controller.show(timeUs, revision, 'playback');
+        else controller.show(timeUs, revision);
       }
-      if (audio?.playing) timer = setTimeout(update, PLAYBACK_INTERVAL_MS);
+      if (audio?.playing) timer = setTimeout(() => update(true), PLAYBACK_INTERVAL_MS);
     };
     update();
     const offAudio = audio?.state$.subscribe(() => {
       if (!audio.playing || timer === undefined) update();
     });
-    const offTimeline = audio?.timelineReset$.subscribe(update);
+    const offTimeline = audio?.timelineReset$.subscribe(() => update());
     const offProject = session.state$.subscribe(() => {
       if (last?.revision !== session.latestRevision) update();
     });

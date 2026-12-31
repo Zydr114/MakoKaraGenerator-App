@@ -1960,7 +1960,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       }
     },
 
-    diagnostics: async (previewId: string, cursor?: string, limit?: number): Promise<PreviewDiagnosticsPage> =>
+    diagnostics: async (previewId: string, cursor?: string, limit?: number, signal?: AbortSignal): Promise<PreviewDiagnosticsPage> =>
       (
         await this.send<PreviewDiagnosticsPage>({
           method: 'GET',
@@ -1968,6 +1968,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
           query: { cursor, limit: limit === undefined ? undefined : String(limit) },
           auth: 'access',
           label: 'preview.diagnostics',
+          ...(signal && { signal }),
         })
       ).data,
 

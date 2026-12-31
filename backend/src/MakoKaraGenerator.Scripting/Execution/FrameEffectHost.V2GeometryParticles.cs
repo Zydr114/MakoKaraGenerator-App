@@ -23,11 +23,36 @@ internal sealed partial class FrameEffectHost
             return timeUs == now ? query.Request : V2AnchorFrame(active, timeUs, query, diagnostics, token);
         }
 
-        var frame = source.IsGlyph || source.Target is not null ? FrameAt(row.BirthUs) : null;
-        if (SampleGeometry(active, row, plan, frame, query) is not { } sample) return;
+        bool needsFrame = source.IsGlyph || source.Target is not null;
         bool localMotion = plan.Space != ParticleSpace.Canvas;
-        var initial = sample.Cluster?.Geometry;
-        Point2 origin = localMotion ? sample.Local : initial?.MapPoint(sample.Local) ?? sample.Local;
+        GeometrySample? initial = null;
+        Point2 local, origin;
+        TextClusterTarget? cluster;
+        if (needsFrame && !localMotion && row.BirthUs != now)
+        {
+            // 只记忆历史出生时刻的最终点和字簇身份。当前帧可为编辑态试样，不能代替源几何补算。
+            // 附着粒子的后续运动和拖尾仍须独立查询对应时刻的真实映射。
+            query.Budget.Endpoint(row.Source, row.BirthUs, now);
+            V2AnchorNodeKey key = new(row.Source, row.AnchorMode, row.BirthUs, row.BirthUs, row.BirthUs,
+                query.Request.OutputMode, query.Request.Target, row.Id);
+            var cached = query.Memo.ReadGeometry(key, () =>
+            {
+                var frame = V2AnchorFrame(active, row.BirthUs, query, diagnostics, token);
+                if (SampleGeometry(active, row, plan, frame, query) is not { } sample) return null;
+                return new(sample.Cluster?.Geometry.MapPoint(sample.Local) ?? sample.Local, sample.Local, sample.Cluster?.Target);
+            }, query.Budget);
+            if (cached is not { } result) return;
+            (origin, local, cluster) = result;
+        }
+        else
+        {
+            var frame = needsFrame ? FrameAt(row.BirthUs) : null;
+            if (SampleGeometry(active, row, plan, frame, query) is not { } sample) return;
+            initial = sample.Cluster?.Geometry;
+            cluster = sample.Cluster?.Target;
+            local = sample.Local;
+            origin = localMotion ? local : initial?.MapPoint(local) ?? local;
+        }
         var birth = ParticleKinematics.ResolveBirth(row, origin, owner);
         var offset = new Vector2(birth.BirthPosition.X - origin.X, birth.BirthPosition.Y - origin.Y);
         if (localMotion) birth = birth with { BirthPosition = initial!.MapPoint(birth.BirthPosition) };
@@ -36,7 +61,7 @@ internal sealed partial class FrameEffectHost
         if (row.DeathUs <= now) return;
 
         long lastUs = long.MaxValue;
-        bool attached = plan.Attachment != Attachment.DetachAtBirth && sample.Cluster is not null;
+        bool attached = plan.Attachment != Attachment.DetachAtBirth && cluster is not null;
         if (attached && active.Pure.Source.Indexes.Presentations.Get(row.Source.BindingId)?.HideTimeUs is { } hide)
         {
             long duration = _exitDurations.TryGetValue(row.Source.BindingId, out var exit) ? exit.Duration : 0;
@@ -63,14 +88,13 @@ internal sealed partial class FrameEffectHost
             GeometrySample? mapping = initial;
             if (attached)
             {
-                var target = sample.Cluster!.Target;
                 var text = FrameAt(Math.Min(lastUs, timeUs));
-                mapping = FindCluster(text, target)?.Geometry;
+                mapping = FindCluster(text, cluster!)?.Geometry;
                 if (mapping is null) return null;
             }
             long age = timeUs - row.BirthUs;
             var anchor = plan.Attachment == Attachment.FollowPath
-                ? source.Curve!.Sample(age / (double)row.Spec.LifetimeUs).Position : sample.Local;
+                ? source.Curve!.Sample(age / (double)row.Spec.LifetimeUs).Position : local;
             if (!localMotion && mapping is not null) anchor = mapping.MapPoint(anchor);
             var result = Motion.Gravity(new(anchor.X + offset.X, anchor.Y + offset.Y), row.Spec.Velocity, row.Spec.Motion.Acceleration, age);
             return localMotion ? mapping!.MapPoint(result) : result;

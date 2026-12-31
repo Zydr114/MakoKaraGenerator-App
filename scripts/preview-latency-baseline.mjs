@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { connectPage, createProject } from './gpu-preview-p3.mjs';
 import { stopLauncherGracefully } from './process-identity.mjs';
 import { verifyDesktopDeployment } from './desktop-build.mjs';
+import { isSingleWorkerReplacement, matchesPreviewStage, readPreviewStages } from './preview-stage-timings.mjs';
 import { shell, ui } from '../frontend/scripts/ui-query.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -176,7 +177,7 @@ try {
       }
       if (values.stress && platform() === 'linux') {
         const stage = [...log.matchAll(/PREVIEW_STAGES (\{.*\})/g)].map(m => JSON.parse(m[1]))
-          .find(s => s.streamId === sample.current.streamId && s.epoch === sample.current.producerEpoch);
+          .find(s => matchesPreviewStage(s, sample.current));
         if (!Number.isSafeInteger(stage?.pid) || stage.pid < 1) throw new Error('Missing worker process');
         sample.resources = await workerResources(stage.pid);
       }
@@ -214,26 +215,15 @@ try {
   }
   result.finishedAt = new Date().toISOString();
   if (values.stages) {
-    result.stages = [...log.matchAll(/PREVIEW_STAGES (\{.*\})/g)].map(match => JSON.parse(match[1]));
-    const fields = ['input', 'factory', 'compile', 'resources', 'timeline', 'subscriptions', 'load', 'indexes', 'declare', 'particles'];
-    const reports = [...log.matchAll(/worker_telemetry_untrusted pid=(\d+) PREVIEW_RUNTIME (\d+) ([\d. ]+)/g)];
-    for (const stage of result.stages) {
-      const hits = reports.filter(m => Number(m[1]) === stage.pid && m[2] === stage.epoch);
-      for (const keys of [fields, ['prepare', 'layout', 'evaluate', 'draw']]) {
-        const times = hits.map(m => m[3].trim().split(' ').map(Number)).filter(t => t.length === keys.length);
-        if (times.length === 1) stage[keys === fields ? 'workerMs' : 'firstFrameMs'] = Object.fromEntries(keys.map((key, i) => [key, times[0][i]]));
-      }
-    }
+    result.stages = readPreviewStages(log);
     for (const sample of result.samples.filter(s => !s.reused)) {
-      sample.stageIndex = result.stages.findIndex(s => s.streamId === sample.current.streamId &&
-        s.generation === sample.current.inputGeneration && s.epoch === sample.current.producerEpoch);
+      sample.stageIndex = result.stages.findIndex(s => matchesPreviewStage(s, sample.current));
       sample.afterResponseMs = sample.latencyMs - sample.responseMs;
       if (values['verify-single-worker'] && sample.target === 'edit') {
-        const prior = result.stages.find(s => s.streamId === sample.previous.streamId && s.epoch === sample.previous.producerEpoch);
+        const prior = result.stages.find(s => matchesPreviewStage(s, sample.previous));
         const next = result.stages[sample.stageIndex];
-        if (!prior || !next || next.pid !== prior.pid || next.streamId !== prior.streamId || next.epoch === prior.epoch ||
-            BigInt(next.generation) !== BigInt(prior.generation) + 1n || next.operation !== 'replace') {
-          result.diagnosticError = 'Expected one worker with a fresh output generation';
+        if (!isSingleWorkerReplacement(prior, next)) {
+          result.diagnosticError = 'Expected one worker with the next input generation and matching output epoch';
           process.exitCode = 1;
         }
       }

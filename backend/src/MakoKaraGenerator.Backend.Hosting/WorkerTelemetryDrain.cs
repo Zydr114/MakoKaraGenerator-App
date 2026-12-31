@@ -22,6 +22,18 @@ internal static class WorkerTelemetryDrain
         }
     });
 
+    private static bool IsPreviewIdentity(string text)
+    {
+        static bool Canonical(string value) => ulong.TryParse(value, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out ulong number) && number > 0 && value[0] != '0';
+        return text.Split(':') switch
+        {
+            [var epoch] => Canonical(epoch),
+            [var epoch, var generation] => Canonical(epoch) && Canonical(generation),
+            _ => false,
+        };
+    }
+
     internal static async Task DrainAsync(StreamReader reader, int processId, Action<string>? testOutput = null)
     {
         _ = Consumer;
@@ -58,8 +70,8 @@ internal static class WorkerTelemetryDrain
                         string text = line.ToString().TrimEnd('\r');
                         if (text.StartsWith("PREVIEW_RUNTIME ", StringComparison.Ordinal) &&
                             Environment.GetEnvironmentVariable("MAKO_PREVIEW_STAGES") == "1" &&
-                            text.Split(' ') is [_, var epoch, .. var values] && values.Length is 2 or 4 or 7 or 10 &&
-                            ulong.TryParse(epoch, out var id) &&
+                            text.Split(' ') is [_, var id, .. var values] && values.Length is 2 or 4 or 7 or 10 &&
+                            IsPreviewIdentity(id) &&
                             values.All(v => decimal.TryParse(v, System.Globalization.NumberStyles.AllowDecimalPoint,
                                 System.Globalization.CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 90000))
                         {

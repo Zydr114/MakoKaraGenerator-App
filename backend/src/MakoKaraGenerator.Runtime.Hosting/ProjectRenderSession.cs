@@ -280,6 +280,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     {
         bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(nextSnapshot) is not null;
         if (!hasEffects) return null;
+        var previewTiming = PreviewTimings.Current;
+        previewTiming?.Lap();
         CompiledProjectEffects compiled = await CompiledProjectEffects.CompileAsync(
             nextSnapshot,
             compiler,
@@ -290,6 +292,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             new PackageSvgValidator(),
             token).ConfigureAwait(false);
         if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
+        if (previewTiming is not null) previewTiming.Compile = previewTiming.Lap();
         object geometryGate = lanes[0].Device!.SynchronizationRoot;
         SkiaTextLayoutEngine? LayoutEngine() => _fonts.Length == 0 ? null : new SkiaTextLayoutEngine(_fonts);
         SkiaSceneGeometry Geometry() => new(LayoutEngine(), _fonts.Length != 0, _sourceLayouts, geometryGate);

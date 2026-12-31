@@ -65,13 +65,14 @@ internal sealed partial class FrameEffectHost : IDisposable
         _sourceGeometry = sourceGeometry ?? geometry;
         _syntheticFrame = sourceGeometry is not null;
         _visualBudget = visualBudget; _timeline = timeline;
-        _sourceStyles = StaticStyleProjection.SourceStyles(snapshot);
-        _sourceMarkStyles = StaticStyleProjection.MarkStyles(snapshot);
+        var styles = PreviewProjectionCache.Styles(snapshot, sourceMaterials);
+        _sourceStyles = styles.Tokens;
+        _sourceMarkStyles = styles.Marks;
         _canReuseSessionTokenStyles = !PresetSceneStyleProjection.Resolver(snapshot).RequiresProjection
             && snapshot.LyricPresentation.Nodes.All(static node => node.StyleOverride is null)
             && snapshot.LyricPresentation.Programs.All(static program => program.Clips.All(static clip => clip.StyleOverride is null));
         _sourceMaterials = sourceMaterials;
-        _baseline = StaticStyleProjection.CreateBaseline(snapshot, sourceMaterials);
+        _baseline = styles.Baseline;
         InitializeExitReplicas(timeline, cancellationToken);
     }
     internal void ValidateMediaOutput(OutputMode outputMode) => ProjectMediaFeatureAdmission.ValidateOutput(_mediaBinding, outputMode);

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -322,6 +324,36 @@ test('portable data fails closed on linked or unavailable directories', (t) => {
   writeFileSync(join(blocked, 'MakoKaraGenerator.Data'), 'unavailable');
   assert.throws(() => prepareStandaloneSession({ execPath: join(blocked, 'Mako'), env }));
   assert.equal(existsSync(home), false);
+});
+
+test('backend stderr preserves stage records split across pipe reads and forwards the original chunks', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'mako-stderr-test-'));
+  const messages = [], raw = [];
+  const lines = ['PREVIEW_STAGES {"ms":{"prepareScripts":12}}', '换源', 'trailing'];
+  const wire = Buffer.from(lines.join('\r\n'));
+  const split = wire.indexOf('换') + 1;
+  try {
+    makeFixtureDeployment(tmp);
+    await assert.rejects(backendHost.startBackendProcess({
+      dist: tmp, profile: join(tmp, 'profile'), origins: ['http://127.0.0.1:5180'],
+      log: line => messages.push(line),
+      onPreviewStderr: chunk => raw.push(chunk),
+      spawnProcess: () => {
+        const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+        queueMicrotask(() => {
+          child.stderr.write(wire.subarray(0, 25));
+          child.stderr.write(wire.subarray(25, split));
+          child.stderr.end(wire.subarray(split));
+          child.stderr.once('end', () => child.emit('exit', 1, null));
+        });
+        return child;
+      },
+    }), /提前退出/);
+    assert.deepEqual(Buffer.concat(raw), wire);
+    assert.deepEqual(messages.filter(s => s.startsWith('[backend:stderr]')), lines.map(s => '[backend:stderr] ' + s));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('startBackendProcess stop(overrideTimeoutMs) enforces shorter drain deadline and reaps hung child', async () => {

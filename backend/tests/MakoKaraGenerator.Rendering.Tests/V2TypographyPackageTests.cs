@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json.Nodes;
 using MakoKaraGenerator.Core.Effects;
@@ -7,6 +8,7 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.Projection;
 using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Rendering.Tests;
@@ -106,6 +108,26 @@ public sealed partial class V2TypographyPackageTests
     }
 
     [Fact]
+    public async Task 字幕只执行混合导出的逐帧输出且不调用空歌词排版()
+    {
+        var package = Package("demo.mixed", """
+            foreach (var c in frame.Clusters)
+                output.SetFontFamily(c.Target, "MONO");
+            """.Replace("MONO", Mono, StringComparison.Ordinal),
+            layout: "throw new System.InvalidOperationException();");
+        var project = TextPresentationTests.CaptionProject(Snapshot().Lyrics);
+        var attached = TextPresentationTests.Attach(project, package, "scale");
+        var instance = Assert.Single(attached.Effects.Instances) with { Subscription = new("project") };
+        var snapshot = ProjectSnapshot.FromProject(attached with { Effects = new([package], [instance]) });
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await BaseMaterialPackageFixture.Prepare(source, snapshot, 500_000);
+        Assert.NotEmpty(frame.ClusterFonts);
+        Assert.All(frame.ClusterFonts, pair => Assert.StartsWith("caption/title/", pair.Key.TokenId.Value));
+    }
+
+    [Fact]
     public async Task 片头字幕未产生连字时仍保留效果包声明的歌词字体和字号()
     {
         var snapshot = Snapshot(Package("demo.caption", "", $$"""
@@ -127,6 +149,104 @@ public sealed partial class V2TypographyPackageTests
             Assert.Equal(96f, typography.FontSizePx);
             Assert.Same(snapshot, frame.Snapshot);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 歌词排版沿用实际字幕连字边界且预览续接颜色不复用旧快照(bool delegateMeasurement)
+    {
+        var snapshot = Snapshot(Package("demo.caption", "", """output.Set(new TokenId("middle"), fontSizePx: 96);"""));
+        var tree = TextPresentationTests.CaptionProject(snapshot.Lyrics).LyricPresentation;
+        var title = tree.FindNode("title")!;
+        ProjectSnapshot WithColor(RgbaColor color)
+        {
+            var block = title with
+            {
+                StyleOverride = title.StyleOverride! with { FontFamilyName = TestFonts.LigatureFfi, UnsungColor = color },
+                TextBlock = title.TextBlock! with { Rows = [new() { Id = "test", Spans = [new() { Id = "s", Text = "office" }] }] },
+            };
+            return snapshot with { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(title, block) } };
+        }
+
+        var compiled = await BaseMaterialPackageFixture.Compile(WithColor(RgbaColor.White));
+        Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        var factory = compiled.CreateFactory(() => delegateMeasurement ? new DeferredGeometry() : new SkiaSceneGeometry());
+        var cache = new PreviewProjectionCache();
+        foreach (var color in new[] { RgbaColor.White, RgbaColor.Black })
+        {
+            var input = WithColor(color);
+            using var binding = cache.Bind(input, "caption", colorContinuation: color == RgbaColor.Black);
+            await using var source = await factory.CreateAsync(input);
+            var frame = await BaseMaterialPackageFixture.Prepare(source, input, 500_000);
+            var caption = Assert.Single(frame.Scene.Lines, line => line.RichText is not null);
+            Assert.Equal(["o", "ffi", "c", "e"], caption.Content.Tokens.Select(token => token.Text));
+            Assert.Equal(color, caption.Content.Resolution!.Style.UnsungColor);
+            var middle = Assert.Single(frame.FinalGeometry, token => token.WithRuby.TokenId.Value == "middle");
+            Assert.Equal(96f, Assert.Single(middle.Clusters).Typography!.FontSizePx);
+            Assert.Same(input, frame.Snapshot);
+            Assert.Equal(6, Assert.Single(TextPresentationCatalog.For(input).Rows).Line.Tokens.Length);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task 同轮排版仅在字幕测量一致时复用歌词视图且不跨代次(bool captions, bool measured)
+    {
+        var snapshot = Snapshot(Package("demo.batch", "", """output.Set(new TokenId("middle"), fontSizePx: 96);"""));
+        if (captions) snapshot = snapshot with { LyricPresentation = TextPresentationTests.CaptionProject(snapshot.Lyrics).LyricPresentation };
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        Assert.True(compiled.Succeeded, string.Join('\n', compiled.Packages.SelectMany(p => p.Artifact.Diagnostics)));
+        List<DeferredGeometry> providers = [];
+        var factory = compiled.CreateFactory(() =>
+        {
+            var provider = measured ? new MeasuredGeometry() : new DeferredGeometry();
+            providers.Add(provider);
+            return provider;
+        });
+        var cache = new PreviewProjectionCache();
+        async Task<ProjectSnapshot> Query()
+        {
+            await using var session = await factory.CreateAsync(snapshot);
+            var frame = await BaseMaterialPackageFixture.Prepare(session, snapshot, 500_000);
+            Assert.Same(snapshot, frame.Snapshot);
+            var middle = Assert.Single(frame.FinalGeometry, token => token.WithRuby.TokenId.Value == "middle");
+            Assert.Equal(96f, Assert.Single(middle.Clusters).Typography!.FontSizePx);
+            return Assert.IsType<ProjectSnapshot>(providers[^1].LastSnapshot);
+        }
+
+        ProjectSnapshot first;
+        using (cache.Bind(snapshot, "batch"))
+        {
+            first = await Query();
+            var second = await Query();
+            Assert.Equal(!captions || measured, ReferenceEquals(first, second));
+            Assert.NotSame(providers[0], providers[1]);
+        }
+        using (cache.Bind(snapshot, "batch", colorContinuation: true))
+            Assert.NotSame(first, await Query());
+    }
+
+    // 模拟只能逐帧交给内部 Skia 布局、自己无法预先确定字簇边界的几何后端。
+    private class DeferredGeometry : ILineGeometryProvider, IDisposable
+    {
+        protected readonly SkiaSceneGeometry Geometry = new();
+        public LineRenderGeometry? GetLineGeometry(ProjectSnapshot snapshot, string lineId) => Geometry.GetLineGeometry(snapshot, lineId);
+        internal ProjectSnapshot? LastSnapshot { get; private set; }
+        public SceneFrame GetSceneFrame(ProjectSnapshot snapshot, long timeUs, string? editingLineId = null)
+        {
+            LastSnapshot = snapshot;
+            return Geometry.GetSceneFrame(snapshot, timeUs, editingLineId);
+        }
+        public void Dispose() => Geometry.Dispose();
+    }
+
+    private sealed class MeasuredGeometry : DeferredGeometry, ITextClusterProvider
+    {
+        public ImmutableArray<(int Start, int End)> GetIndivisibleRanges(TextLinePresentation row)
+            => ((ITextClusterProvider)Geometry).GetIndivisibleRanges(row);
     }
 
     [Fact]

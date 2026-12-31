@@ -11,7 +11,7 @@ python3 - "$out" <<'PY'
 import subprocess, sys
 raw_yuv = subprocess.check_output([
     "ffmpeg", "-v", "error", "-i", sys.argv[1],
-    "-vf", "crop=2:2:960:540", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"
+    "-vf", "crop=2:2:960:540", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"
 ])
 raw_rgb = subprocess.check_output([
     "ffmpeg", "-v", "error", "-i", sys.argv[1],
@@ -23,5 +23,11 @@ print(f"Decoded frame 0 YUV = ({y}, {u}, {v}) expected ~(122, 180, 67)")
 print(f"Decoded frame 0 RGB = ({r}, {g}, {b}) expected ~(26, 153, 230)")
 assert abs(y - 122) <= 3 and abs(u - 180) <= 3 and abs(v - 67) <= 3, f"Unexpected YUV {(y, u, v)}"
 assert abs(r - 26) <= 6 and abs(g - 153) <= 6 and abs(b - 230) <= 6, f"Unexpected RGB {(r, g, b)}"
-print("Zero-CSC NV12 color accuracy verified!")
+assert len(raw_yuv) == 120 * 6, f"Unexpected decoded bytes: {len(raw_yuv)}"
+luma = [122, 184, 63, 151, 96, 203, 70]
+for frame in range(120):
+    expected = luma[(frame // 4) % len(luma)]
+    actual = raw_yuv[frame * 6]
+    assert abs(actual - expected) <= 3, f"Frame {frame}: Y={actual}, expected {expected}"
+print("Zero-CSC NV12 color accuracy and frame order verified!")
 PY

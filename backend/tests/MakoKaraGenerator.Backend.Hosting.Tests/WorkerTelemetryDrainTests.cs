@@ -23,9 +23,12 @@ public sealed class WorkerTelemetryDrainTests
                 Environment.SetEnvironmentVariable(key, enabled ? "1" : "0");
                 List<string> output = [];
                 using StreamReader reader = new(new MemoryStream(Encoding.UTF8.GetBytes(
-                    "PREVIEW_RUNTIME 42 1.25 2.5\nPREVIEW_RUNTIME 42 -1 5\nPREVIEW_RUNTIME 42 5 unexpected\n")));
+                    "PREVIEW_RUNTIME 42 1.25 2.5\nPREVIEW_RUNTIME 42 -1 5\nPREVIEW_RUNTIME 42 5 unexpected\n" +
+                    "PREVIEW_RUNTIME 42:7 1.25 2.5 1 0\nPREVIEW_RUNTIME 42:0 1 2\nPREVIEW_RUNTIME 42:03 1 2\n" +
+                    "PREVIEW_RUNTIME 42:4:5 1 2\nPREVIEW_RUNTIME 42:NaN 1 2\n")));
                 await WorkerTelemetryDrain.DrainAsync(reader, 123, output.Add);
-                Assert.Equal(enabled ? 1 : 0, output.Count(line => line.Contains("PREVIEW_RUNTIME", StringComparison.Ordinal)));
+                Assert.Equal(enabled ? 2 : 0, output.Count(line => line.Contains("PREVIEW_RUNTIME", StringComparison.Ordinal)));
+                if (enabled) Assert.Contains("worker_telemetry_untrusted pid=123 PREVIEW_RUNTIME 42:7 1.25 2.5 1 0", output);
                 Assert.DoesNotContain(output, line => line.Contains("unexpected", StringComparison.Ordinal));
             }
         }

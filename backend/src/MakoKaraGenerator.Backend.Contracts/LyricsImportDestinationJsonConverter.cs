@@ -20,6 +20,16 @@ public sealed class LyricsImportDestinationJsonConverter : JsonConverter<LyricsI
             case "existing":
                 ImportCommandJson.Exact(fields, ["kind", "branchId"], ["kind", "branchId"]);
                 result = new ExistingLyricsDestinationDto(ImportCommandJson.RequiredString(fields, "branchId")); break;
+            case "configuredBranch":
+                ImportCommandJson.Exact(fields, ["kind", "name", "role", "timingMode", "animationPolicy", "language"],
+                    ["kind", "name", "role", "timingMode", "animationPolicy"]);
+                result = new ConfiguredBranchLyricsDestinationDto(ImportCommandJson.RequiredString(fields, "name"),
+                    ImportCommandJson.Enum<ProjectLyricBranchRole>(fields["role"]),
+                    ImportCommandJson.Enum<ProjectLyricTimingMode>(fields["timingMode"]),
+                    ImportCommandJson.RequiredString(fields, "animationPolicy"),
+                    fields.TryGetValue("language", out var language) && language.ValueKind != JsonValueKind.Null
+                        ? ImportCommandJson.RequiredString(fields, "language") : null);
+                break;
             case "newBranch":
                 ImportCommandJson.Exact(fields, ["kind", "name", "role"], ["kind", "name", "role"]);
                 ProjectLyricBranchRole role = ImportCommandJson.Enum<ProjectLyricBranchRole>(fields["role"]);
@@ -43,6 +53,11 @@ public sealed class LyricsImportDestinationJsonConverter : JsonConverter<LyricsI
         switch (value)
         {
             case ExistingLyricsDestinationDto existing: writer.WriteString("branchId", existing.BranchId); break;
+            case ConfiguredBranchLyricsDestinationDto configured:
+                writer.WriteString("name", configured.Name); writer.WriteString("language", configured.Language);
+                writer.WriteString("role", JsonNamingPolicy.CamelCase.ConvertName(configured.Role.ToString()));
+                writer.WriteString("timingMode", JsonNamingPolicy.CamelCase.ConvertName(configured.TimingMode.ToString()));
+                writer.WriteString("animationPolicy", configured.AnimationPolicy); break;
             case NewBranchLyricsDestinationDto branch:
                 writer.WriteString("name", branch.Name); writer.WriteString("role", JsonNamingPolicy.CamelCase.ConvertName(branch.Role.ToString())); break;
             case NewTranslationLyricsDestinationDto translation: writer.WriteString("name", translation.Name); break;

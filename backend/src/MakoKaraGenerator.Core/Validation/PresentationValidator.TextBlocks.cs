@@ -25,6 +25,8 @@ public static partial class PresentationValidator
                     || !fields.TryAdd(field.Id, field.Value))
                     Error("歌曲字段必须有唯一标识、名称和不超过 4096 个字符的单行值。", "songFields");
 
+        // 与前端草稿相同，按每次引用代入后的 UTF-16 长度计数，避免实际拼接大字符串。
+        long enabledLength = 0;
         var parents = tree.Nodes.Select(node => node.ParentId).ToHashSet(StringComparer.Ordinal);
         foreach (var node in tree.Nodes)
         {
@@ -81,7 +83,12 @@ public static partial class PresentationValidator
                 }
             }
             if (characters > 65536) Error("文本块代入字段后不能超过 65536 个字符。", path);
+            if (block.Enabled) enabledLength += characters;
         }
+        if (enabledLength > 200_000)
+            DiagnosticList.Add(issues, DiagnosticCode.LargeTextBlockExpansion, IssueSeverity.Warning,
+                "已启用的字幕代入歌曲字段后总长度超过 20 万，预览和导出可能占用较多内存。可减少重复引用或停用部分字幕。",
+                "project.lyricPresentation.nodes");
         return ValidationReport.From(issues);
 
         LyricStyle ResolveStyle(LyricStyle parent, LyricStyleOverride? overlay, string location)

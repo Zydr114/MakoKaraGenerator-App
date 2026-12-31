@@ -6,10 +6,40 @@ namespace MakoKaraGenerator.Scripting.Projection;
 internal static class CursorTransitionProjection
 {
     private sealed record Segment(SourceLine Line, TimeRange Range, TokenId? Token);
+    private sealed class Load(FrameLine binding, long startUs)
+    {
+        internal FrameLine Binding { get; } = binding;
+        internal long StartUs { get; } = startUs;
+        internal long? EndUs { get; set; }
+    }
+
+    // AddDisplay 已根据生产采样器按时间顺序给出所有真实装载边界。每次重入保留自己的半开区间。
+    private static Dictionary<LineId, List<Load>> VisibleLoads(List<TimelineEvent> events, CancellationToken token)
+    {
+        Dictionary<LineId, List<Load>> loads = [];
+        Dictionary<BindingId, Load> active = [];
+        foreach (var item in events)
+        {
+            token.ThrowIfCancellationRequested();
+            if (item is BindingEntered entered)
+            {
+                var load = new Load(entered.Binding, entered.TimeUs);
+                if (!loads.TryGetValue(entered.Binding.LineId, out var line)) loads[entered.Binding.LineId] = line = [];
+                line.Add(load);
+                active[entered.Binding.BindingId] = load;
+            }
+            else if (item is BindingLeft left && active.Remove(left.Binding.BindingId, out var load))
+                load.EndUs = left.TimeUs;
+        }
+        return loads;
+    }
+
     public static void Add(ProjectSnapshot snapshot, ContentCatalog content, ReplayReason reason,
         List<TimelineEvent> events, CancellationToken cancellationToken)
     {
         Dictionary<long, (CursorTrackId TrackId, CursorIdentity Identity)[]> sources = [];
+        var loads = VisibleLoads(events, cancellationToken);
+        var lyricsById = snapshot.Lyrics.AllLines.ToDictionary(static line => new LineId(line.Id));
         foreach (var branch in content.Branches)
         {
             List<Segment[]> previousGroup = [], group = [];
@@ -39,8 +69,8 @@ internal static class CursorTransitionProjection
         void Connect(Segment from, Segment to)
         {
             if (to.Range.StartUs < from.Range.StartUs) return; // 源顺序不授予逆时间接续。
-            var before = At(from.Range.EndUs - 1).Where(item => Matches(item.Identity, from));
-            var after = At(to.Range.StartUs).Where(item => Matches(item.Identity, to)).ToArray();
+            var before = Endpoint(from, from.Range.EndUs - 1);
+            var after = Endpoint(to, to.Range.StartUs).ToArray();
             foreach (var left in before) foreach (var right in after)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -49,6 +79,34 @@ internal static class CursorTransitionProjection
                     to.Token is { } token ? content.GetToken(token).SourceOrder : -1);
                 events.Add(new CursorTransitionEvent(left.TrackId, left.Identity, right.Identity, to.Range.StartUs,
                     from.Line.Id == to.Line.Id ? CursorTransitionReason.TokenChange : CursorTransitionReason.LineChange, order, reason));
+            }
+        }
+        IEnumerable<(CursorTrackId TrackId, CursorIdentity Identity)> Endpoint(Segment segment, long timeUs)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // 行级头与合成前奏还依赖分支策略、提示采样等上下文，继续使用完整场景。
+            if (segment.Token is not { } token || LeadInSyntheticTokenId.IsSynthetic(token.Value)
+                || !lyricsById.TryGetValue(segment.Line.Id, out var line))
+            {
+                foreach (var item in At(timeUs))
+                    if (Matches(item.Identity, segment)) yield return item;
+                yield break;
+            }
+            if (!loads.TryGetValue(segment.Line.Id, out var candidates)) yield break;
+            var performance = LyricSampler.SampleLine(line, timeUs);
+            if (!performance.TokensMatchLineText) yield break;
+            foreach (var load in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var binding = load.Binding;
+                if (load.StartUs > timeUs || load.EndUs <= timeUs || binding.BranchId != segment.Line.BranchId) continue;
+                foreach (var sampled in performance.Tokens)
+                {
+                    if (line.Tokens[sampled.Index].Id != token.Value) continue;
+                    var identity = PlaybackProjection.CurrentToken(binding.BranchId, binding.LineId, binding.BindingId, line, sampled);
+                    if (identity is not null && Matches(identity, segment))
+                        yield return (StableIdentities.CursorTrack(binding.BranchId, binding.ProgramId), identity);
+                }
             }
         }
         (CursorTrackId TrackId, CursorIdentity Identity)[] At(long timeUs)

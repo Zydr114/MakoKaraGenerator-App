@@ -82,6 +82,9 @@ public sealed class EffectOutputDefinition
     public string Target { get; }
     /// <summary>由宿主明确支持的能力需求。</summary>
     public ImmutableArray<string> Requires { get; }
+    /// <summary>该输出是否声明歌词的静态排版阶段。逐帧外观写入可以共用相同的底字目标。</summary>
+    public bool DeclaresTokenTypography => Kind == "StyleModulation" && Target == "baseToken"
+        && Requires.Contains("token.typography", StringComparer.Ordinal);
     /// <summary>本导出内依赖身份；可以前向引用。</summary>
     public ImmutableArray<string> DependsOn { get; }
     /// <summary>显式透明替代协议；null 表示没有声明旁路，不补默认值。</summary>

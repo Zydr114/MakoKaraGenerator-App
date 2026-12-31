@@ -88,6 +88,23 @@ public sealed class FixedScriptArtifactProvider : IScriptCompilationService
                 throw new InvalidDataException("固定编译结果身份重复。");
         }
     }
+    /// <summary>只比较两次独立校验成功的完整闭包。失败诊断和不完整集合一律不能复用。</summary>
+    public bool HasSameVerifiedArtifacts(FixedScriptArtifactProvider other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (_identity != other._identity || _budget != other._budget || _failures.Count != 0 ||
+            other._failures.Count != 0 || _artifacts.Count != other._artifacts.Count) return false;
+        foreach (var (hash, artifact) in _artifacts)
+        {
+            if (!other._artifacts.TryGetValue(hash, out var candidate) ||
+                !artifact.Descriptor!.EntryTypes.AsSpan().SequenceEqual(candidate.Descriptor!.EntryTypes.AsSpan()) ||
+                !artifact.PeImage.AsSpan().SequenceEqual(candidate.PeImage.AsSpan()) ||
+                !artifact.PdbImage.AsSpan().SequenceEqual(candidate.PdbImage.AsSpan()) ||
+                !artifact.Diagnostics.AsSpan().SequenceEqual(candidate.Diagnostics.AsSpan())) return false;
+        }
+        return true;
+    }
+
     /// <inheritdoc/>
     public Task<ScriptCompilationResult> CompileAsync(IEnumerable<ScriptSource> sources, IEnumerable<string> entryTypes, CancellationToken cancellationToken = default)
     {

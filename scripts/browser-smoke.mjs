@@ -33,6 +33,7 @@ try {
   await page.waitFor(shell.connected, '连接App后端');
   console.log('PASS App生产页面经本机bootstrap连接匹配Server');
   await shell.newProject(page, { audio: wav, lyrics: lrc, name: `App integration ${Date.now()}` });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list [role=row]').length === 2`, '两行歌词进入工作区', 120000);
   console.log('PASS 上传WAV/LRC并新建临时工程');
   await page.eval(`[...document.querySelectorAll('.stage-tok.kind-content')].find((c) => c.querySelector('.st-base')?.textContent === '朝').click()`);

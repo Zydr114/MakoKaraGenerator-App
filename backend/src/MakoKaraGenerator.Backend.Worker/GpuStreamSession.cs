@@ -144,15 +144,18 @@ internal sealed class GpuStreamSession : IAsyncDisposable
         _lifetime.Dispose();
     }
 
+    internal delegate Task<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>> ApplyInput(
+        CancellationToken token, Action invalidatePrevious);
+
     private sealed record PendingInputSwap(
         string NextInputGeneration,
-        Func<CancellationToken, Task<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>> ApplyAndBuildRender,
+        ApplyInput ApplyAndBuildRender,
         TaskCompletionSource Completion,
         CancellationToken CallerToken);
 
     internal async Task SwapInputAsync(
         string nextInputGeneration,
-        Func<CancellationToken, Task<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>> applyAndBuildRender,
+        ApplyInput applyAndBuildRender,
         CancellationToken token)
     {
         if (GpuStreamProtocol.CanonicalUInt64(nextInputGeneration) == 0)
@@ -302,21 +305,16 @@ internal sealed class GpuStreamSession : IAsyncDisposable
                         _staleFrames++;
                         rendering = null;
                     }
+                    bool irreversible = false;
                     try
                     {
                         using var linkedSwap = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, swap.CallerToken);
-                        var nextRender = await swap.ApplyAndBuildRender(linkedSwap.Token).ConfigureAwait(false);
+                        linkedSwap.Token.ThrowIfCancellationRequested();
+                        var nextRender = await swap.ApplyAndBuildRender(linkedSwap.Token, () => irreversible = true).ConfigureAwait(false);
+                        irreversible = true;
+                        // 运行态已切换，但消费者只认识最后一次成功通知的代次。先发送，再发布新身份并恢复绘制。
                         string previousGen = _open.InputGeneration;
-                        _previousInputGeneration = previousGen;
-                        _open = _open with { InputGeneration = swap.NextInputGeneration };
-                        _render = nextRender;
-                        _diagnostics = null;
-                        lastRenderTime = -1;
-                        if (_applied?.Mode == "paused")
-                        {
-                            pausedDirty = true;
-                            ObservePendingRenderTarget(pausedDirty);
-                        }
+                        var nextOpen = _open with { InputGeneration = swap.NextInputGeneration };
                         Send(new
                         {
                             type = "input-updated",
@@ -325,15 +323,31 @@ internal sealed class GpuStreamSession : IAsyncDisposable
                             _open.HostInstanceId,
                             producerEpoch = ProducerEpoch,
                             previousInputGeneration = previousGen,
-                            inputGeneration = _open.InputGeneration,
+                            inputGeneration = nextOpen.InputGeneration,
                             poolGeneration = GpuStreamProtocol.Decimal(_pool.PoolGeneration),
                             consumerEpoch = _consumerEpoch,
                             timelineEpoch = GpuStreamProtocol.Decimal(_timelineEpoch),
                         });
+                        _previousInputGeneration = previousGen;
+                        _open = nextOpen;
+                        _render = nextRender;
+                        _diagnostics = null;
+                        lastRenderTime = -1;
+                        if (_applied?.Mode == "paused")
+                        {
+                            pausedDirty = true;
+                            ObservePendingRenderTarget(pausedDirty);
+                        }
                         swap.Completion.TrySetResult();
                     }
                     catch (Exception swapError)
                     {
+                        if (irreversible)
+                        {
+                            // 旧源或硬件已移交，禁止继续渲染。仍接收在途帧的精确 release。
+                            _renderFailure = GpuStreamFailure.From(swapError);
+                            BeginRuntimeFailure(_renderFailure.Code);
+                        }
                         swap.Completion.TrySetException(swapError);
                     }
                     continue;

@@ -60,7 +60,16 @@ export type BackgroundPlayback = 'loop' | 'freezeLastFrame';
 
 // ── S3b 来源管理（§6.7） ──
 
+export interface NewLyricBranch {
+  name: string;
+  language?: string | null;
+  role: Exclude<LyricBranchRole, 'primary'>;
+  timingMode: LyricBranchTimingMode;
+  animationPolicy: 'Karaoke' | 'Static';
+}
+
 export type LyricBranchCommand =
+  | ({ type: 'lyrics.addBranch' } & NewLyricBranch)
   | { type: 'lyrics.addTranslationBranch'; name: string; language?: string | null }
   | {
       type: 'lyrics.configureBranch';
@@ -86,13 +95,15 @@ export type LyricTokenCommand =
 
 // ── S3d 再次导入与粘贴追加（§6.9） ──
 
+export type ConfiguredBranchDestination = { kind: 'configuredBranch' } & NewLyricBranch;
 export type ImportLyricsDestination =
+  | ConfiguredBranchDestination
   | { kind: 'existing'; branchId: string }
   | { kind: 'newBranch'; name: string; role: 'translation' | 'annotation' | 'custom' }
   /** 追加解析文档中的全部分支，不替换工程已有来源。一次命令、一次撤销。 */
   | { kind: 'allSources' };
 
-export type AppendLyricsDestination = { kind: 'existing'; branchId: string } | { kind: 'newTranslation'; name: string };
+export type AppendLyricsDestination = ConfiguredBranchDestination | { kind: 'existing'; branchId: string } | { kind: 'newTranslation'; name: string };
 
 export interface LyricsImportOptions {
   importerId?: string | null;

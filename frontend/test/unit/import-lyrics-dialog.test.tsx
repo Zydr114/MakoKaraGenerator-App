@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObservableValue } from '../../src/client/observable';
 import { NewProjectDialog } from '../../src/editor/home/NewProjectDialog';
 import { ImportReportDialog } from '../../src/editor/lyrics/ImportReportDialog';
-import { ImportLyricsDialog } from '../../src/editor/lyrics/AddLyricsDialogs';
+import { AddLyricsDialogs, ImportLyricsDialog } from '../../src/editor/lyrics/AddLyricsDialogs';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { revision, type LyricsImportPlan, type LyricsImportReport } from '../../src/protocol';
 
@@ -43,7 +43,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(lineCount = 42, duplicateName = false) {
+async function mount(lineCount = 42, duplicateName = false, dirtyIds?: ReadonlySet<string>, legacy = false) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   assets.upload.mockImplementation(async (file: File) => ({ assetId: file.name }));
   assets.lyricsImportPlan.mockImplementation(async ({ assetId, options }) => ({
@@ -60,7 +60,8 @@ async function mount(lineCount = 42, duplicateName = false) {
     ],
   } as unknown as EditorState;
   const command = vi.fn();
-  const session = { state, state$: new ObservableValue(state), projectSessionId: 'p1', command };
+  const session = { state, state$: new ObservableValue(state), projectSessionId: 'p1', command, waitForRefresh: vi.fn(),
+    supportsCommand: (type: string) => !legacy || type !== 'lyrics.addBranch' };
   const onClose = vi.fn();
   const onImported = vi.fn();
   container = document.body.appendChild(document.createElement('div'));
@@ -70,7 +71,7 @@ async function mount(lineCount = 42, duplicateName = false) {
     // 外层列表为保持连打流畅，会复用旧修订且省略选区的行摘要。
     const { selection: _selection, ...summary } = current.state;
     const pane = { state: { ...summary, summary: { ...summary.summary, projectRevision: revision('0') } } };
-    root.render(<ImportLyricsDialog {...pane} session={current as unknown as EditorSession} open={open} onClose={onClose} onImported={onImported} />);
+    root.render(<ImportLyricsDialog {...pane} session={current as unknown as EditorSession} open={open} onClose={onClose} onImported={onImported} dirtyIds={dirtyIds} />);
   });
   await render();
   return { session, command, render, onClose, onImported };
@@ -103,6 +104,58 @@ async function choose(text: string, label = '导入到') {
   expect(option, text).toBeDefined();
   await act(async () => option!.click());
 }
+
+describe('统一创建分支与草稿保护', () => {
+  it('导入已有草稿的目标被阻止，改用和声后保留文件名，允许单独修改扫色', async () => {
+    const { command } = await mount(0, false, new Set(['primary']));
+    await chooseFile('single.txt');
+    expect(submit().disabled).toBe(true);
+    expect(document.querySelector('.errline')?.textContent).toContain('快编草稿');
+    await choose('新建分支');
+    await choose('和声', '分支用途');
+    await choose('整行静态', '显示效果');
+    await act(async () => submit().click());
+    expect(command.mock.calls[0]?.[0].destination).toEqual({ kind: 'configuredBranch', name: 'single', language: null,
+      role: 'custom', timingMode: 'independent', animationPolicy: 'Static' });
+  });
+
+  it('单独导入文件内的翻译轨沿用翻译预设', async () => {
+    const { command } = await mount();
+    await chooseFile('multi.ttml');
+    await choose('译文', '导入哪个来源');
+    await act(async () => submit().click());
+    expect(command.mock.calls[0]?.[0].destination).toEqual({ kind: 'configuredBranch', name: '译文', language: null,
+      role: 'translation', timingMode: 'followPrimary', animationPolicy: 'Static' });
+  });
+
+  it('旧后端保留单轨文件导入的原有角色参数', async () => {
+    const { command } = await mount(5, false, undefined, true);
+    await chooseFile('single.txt');
+    await act(async () => submit().click());
+    expect(command.mock.calls[0]?.[0].destination).toEqual({ kind: 'newBranch', name: 'single', role: 'translation' });
+  });
+
+  it('粘贴不能直接追加到有草稿的轨，可切换到新建独立声部', async () => {
+    const { session, command } = await mount();
+    await act(async () => root.render(<AddLyricsDialogs session={session as unknown as EditorSession} adding="paste" dirtyIds={new Set(['primary'])}
+      setAdding={vi.fn()} onLink={vi.fn()} />));
+    const input = field('歌词').querySelector('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '和声歌词');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const append = () => document.querySelector<HTMLButtonElement>('.paste-dialog .dfoot .filled')!;
+    expect(append().disabled).toBe(true);
+    expect(document.querySelector('.errline')?.textContent).toContain('快编草稿');
+    await choose('新建分支', '追加到');
+    await choose('和声', '分支用途');
+    command.mockResolvedValueOnce({ importResult: { selectedBranchId: 'new', lineCount: 1 } });
+    await act(async () => append().click());
+    expect(command.mock.calls[0]?.[0]).toEqual({ type: 'lyrics.appendText', text: '和声歌词',
+      destination: { kind: 'configuredBranch', name: '和声', language: null,
+        role: 'custom', timingMode: 'independent', animationPolicy: 'Karaoke' } });
+  });
+});
 
 describe('导入歌词文件', () => {
   it('拖错文件或一次拖入多份时禁止提交，继续用原文件也不能沿用替换目标', async () => {
@@ -210,7 +263,7 @@ describe('导入歌词文件', () => {
     await act(async () => submit().click());
     expect(command.mock.calls[0]?.[0]).toMatchObject({
       type: 'lyrics.importAsset', assetId: name,
-      destination: { kind: name === 'next.ttml' ? 'allSources' : 'newBranch' },
+      destination: { kind: name === 'next.ttml' ? 'allSources' : 'configuredBranch' },
     });
   });
 

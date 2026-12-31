@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
 import { COLOR_ROLES, normalizeSeed, schemeCss } from '../../src/editor/theme/colors';
 import { schemeSwatches, skinPreview } from '../../src/editor/theme/scheme';
+import { injectThemeBootstrap } from '../../src/editor/theme/bootstrap';
 import { DEFAULT_SKIN, SKIN_IDS, SKINS } from '../../src/editor/theme/skin';
 import { DEFAULT_SEED, STANDARD_ROLES, createScheme, md3Palette } from '../../src/editor/theme/skins/md3/scheme';
 import { DEFAULT_THEME, THEME_CACHE_KEY, THEME_CACHE_VERSION, THEME_STORAGE_KEY, ThemeStore, parseThemePrefs } from '../../src/editor/theme/theme-store';
@@ -278,7 +279,7 @@ describe('主题偏好', () => {
   });
 
   it('首帧脚本仅读取当前版本与风格的缓存，兼容原有主题偏好', () => {
-    const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    const html = injectThemeBootstrap(readFileSync(new URL('../../index.html', import.meta.url), 'utf8'));
     const skin = /<html[^>]*data-skin="([^"]+)"/.exec(html)?.[1];
     expect(skin).toBe(DEFAULT_SKIN);
     const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
@@ -330,8 +331,22 @@ describe('主题偏好', () => {
     reloaded.dispose();
   });
 
+  it('首帧与运行时使用完全相同的风格清单，移除的风格回退至默认风格', () => {
+    expect(SKIN_IDS).toEqual(Object.keys(SKINS));
+    const html = injectThemeBootstrap(readFileSync(new URL('../../index.html', import.meta.url), 'utf8'));
+    expect(html).not.toContain('__MAKO_');
+    const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+    const root = { dataset: { skin: DEFAULT_SKIN }, style: { cssText: '' } };
+    const storage = memoryStorage({
+      [THEME_STORAGE_KEY]: JSON.stringify({ skin: 'retired', mode: 'light' }),
+      [THEME_CACHE_KEY]: JSON.stringify({ key: `${THEME_CACHE_VERSION}:retired:#123456`, light: '--stale:1;' }),
+    });
+    runInNewContext(script, { localStorage: storage, document: { documentElement: root } });
+    expect(root).toMatchObject({ dataset: { skin: DEFAULT_SKIN, mode: 'light' }, style: { cssText: '' } });
+  });
+
   it.each(SKIN_IDS)('首帧能恢复 %s，并拒绝不同风格的缓存', (skin) => {
-    const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    const html = injectThemeBootstrap(readFileSync(new URL('../../index.html', import.meta.url), 'utf8'));
     const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
     const storage = memoryStorage();
     const store = new ThemeStore(storage, fakeQuery(false), fakeRoot());

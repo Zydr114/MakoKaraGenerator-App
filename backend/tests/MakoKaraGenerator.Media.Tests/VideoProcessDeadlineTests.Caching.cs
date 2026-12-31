@@ -21,6 +21,32 @@ public sealed partial class VideoProcessDeadlineTests
         Assert.True(source.TryGetFrame(1_500_000, out _)); Assert.Equal(3, File.ReadAllLines(child.Input + ".decoder.starts").Length);
     }
 
+    [Fact]
+    public async Task 远跳取消回收阻塞的旧解码器和新解码器并允许再次定位()
+    {
+        using var child = new MediaChild("one-frame-then-half");
+        using var provider = Bounded();
+        using var source = provider.Open(child.Input, out _)!;
+        Assert.True(source.TryGetFrame(0, out var first));
+        Assert.Equal(0, first!.Pixels[0]);
+        int oldPid = child.Pid("decoder");
+        child.SetMode("half-frame");
+        using var cancellation = new CancellationTokenSource();
+        var jump = Task.Run(() => source.TryGetFrame(1_500_000, out _, cancellation.Token));
+        await Until(() => File.ReadAllLines(child.Input + ".decoder.starts").Length >= 2);
+        cancellation.Cancel();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => jump.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.NotEqual(oldPid, child.Pid("decoder"));
+        Assert.False(MediaChild.Alive(oldPid));
+        await child.AssertExited("decoder");
+
+        child.SetMode("normal");
+        Assert.True(source.TryGetFrame(1_500_000, out var retried));
+        Assert.Equal(45, retried!.Pixels[0]);
+        Assert.Null(source.LastError);
+    }
+
     [Theory]
     [InlineData(320, 180, 4, 6)]
     [InlineData(1280, 720, 4, 6)]

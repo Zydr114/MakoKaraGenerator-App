@@ -17,6 +17,9 @@ public sealed record AppendTextCommandDto(string? Text, LyricsImportDestinationD
 public abstract record LyricsImportDestinationDto(string Kind);
 /// <summary>已有来源的完整替换或追加目标。</summary>
 public sealed record ExistingLyricsDestinationDto(string? BranchId) : LyricsImportDestinationDto("existing");
+/// <summary>导入或粘贴同时创建分支及其显示程序。</summary>
+public sealed record ConfiguredBranchLyricsDestinationDto(string? Name, ProjectLyricBranchRole Role,
+    ProjectLyricTimingMode TimingMode, string AnimationPolicy, string? Language = null) : LyricsImportDestinationDto("configuredBranch");
 /// <summary>文件导入创建新的独立时间来源。</summary>
 public sealed record NewBranchLyricsDestinationDto(string? Name, ProjectLyricBranchRole Role) : LyricsImportDestinationDto("newBranch");
 /// <summary>粘贴创建新的翻译来源。</summary>

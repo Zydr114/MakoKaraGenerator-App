@@ -5,6 +5,7 @@
 // 外观按状态分组（2026-11-13 用户选定）：未唱、已唱各一组；描边是由内到外的层列表，最多 4 层。
 
 import { useObservable } from '../ui/hooks';
+import { CommitDraftGroup } from '../ui/commit-drafts';
 import { ObservableValue, type MakoClient } from '../../client';
 import { ExpressionColorField, ExpressionFieldsProvider, ExpressionStopsField } from './ExpressionFields';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
@@ -470,7 +471,7 @@ export function StrokeLayerList(props: {
         const name = `${label}第 ${i + 1} 层`;
         const material = layer.material;
         return (
-          <div key={i} className="stroke-layer" data-layer={i}>
+          <CommitDraftGroup key={i} name={`layer/${i}`}><div className="stroke-layer" data-layer={i}>
             <div className="stroke-layer-head">
               <span className="sub-lbl">第 {i + 1} 层</span>
               {material.kind === 'package' ? (
@@ -501,7 +502,7 @@ export function StrokeLayerList(props: {
               <IconButton icon="delete" size="sm" label={`删除${name}`} isDisabled={disabled} onPress={() => props.onChange(removeStrokeLayer(layers, i))} />
             </div>
             {material.kind === 'gradient' && <GradientFields gradient={material.gradient} onChange={(gradient) => set(i, { ...layer, material: { kind: 'gradient', gradient } })} disabled={disabled} />}
-          </div>
+          </div></CommitDraftGroup>
         );
       })}
       <div className="stroke-layer-actions">

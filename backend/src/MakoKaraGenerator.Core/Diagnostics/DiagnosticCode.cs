@@ -174,4 +174,7 @@ public enum DiagnosticCode
 
     /// <summary>工程级快门设置不完整或超出支持范围。</summary>
     InvalidMotionBlur = 60,
+
+    /// <summary>已启用的文本块展开后较大，预览和导出可能消耗较多内存。</summary>
+    LargeTextBlockExpansion = 61,
 }

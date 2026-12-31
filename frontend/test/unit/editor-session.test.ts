@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MakoClient, MemoryIdentityStore, staticBootstrapProvider } from '../../src/client';
 import { undoAfter } from '../../src/editor/session/undo-action';
 import { EditorSession, selectionHint } from '../../src/editor/session/editor-session';
@@ -176,6 +176,12 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean; line
       return json(200, { ...receipt, changeSet: { ...receipt.changeSet, lineIds: [...lineIds] } });
     }
     project.revision++;
+    if (command.type === 'composition.setBackgroundColor' || command.type === 'composition.clearBackground') {
+      const areas = command.type === 'composition.setBackgroundColor'
+        ? ['composition', 'timeline', 'renderInputs'] : ['background', 'settings', 'resources', 'renderInputs'];
+      return json(200, { ...commandBody(previous, project.revision, true),
+        changeSet: { ...emptyChangeSet, areas, requiresFullRefresh: true } });
+    }
     if (command.type === 'composition.useAudioDuration' || command.type === 'composition.setMotionBlur') {
       return json(200, { ...commandBody(previous, project.revision, true),
         undoName: command.type === 'composition.useAudioDuration' ? 'composition.duration' : 'composition.motion-blur',
@@ -191,6 +197,10 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean; line
         ...commandBody(previous, project.revision, true),
         tokenResult: { changedLineCount: 1, selection: { branchId: 'primary', lineId: 'l1', hasTokenSelection: true, tokenId: 't2' } },
       });
+    }
+    if (command.type === 'orchestration.setNode') {
+      return json(200, { ...commandBody(previous, project.revision, true),
+        changeSet: { ...emptyChangeSet, areas: ['orchestration', 'renderInputs'], requiresFullRefresh: true } });
     }
     if (body.command.type === 'orchestration.setDefaultContainer') {
       return json(200, { ...commandBody(previous, project.revision, true), changeSet: { ...emptyChangeSet, areas: ['orchestration', 'renderInputs'] } });
@@ -273,11 +283,67 @@ describe('EditorSession', () => {
     const session = await EditorSession.attach(await connect(fake), 'p1');
     disposables.push(session);
     expect(session.state.readModel).toBe('editable');
+    expect(fake.calls.filter(c => c.path === '/api/v1/project-sessions/p1')).toHaveLength(1);
     expect(session.state.branches?.map((b) => b.id)).toEqual(['primary']);
     expect(session.state.lines[0]!.tokens[0]!.status).toBe('missing');
     expect(session.frameRate).toEqual({ numerator: 24, denominator: 1 });
     const reads = fake.calls.filter((c) => c.url.searchParams.has('expectedRevision'));
     expect(new Set(reads.map((c) => c.url.searchParams.get('expectedRevision')))).toEqual(new Set(['0']));
+  });
+
+  it('打开时复用任务摘要，同修订并行读取名单、来源和设置，再并行读取两个来源', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    project.translation = true;
+    fake.route('GET', '/api/v1/capabilities', () => json(200, {
+      protocolVersion: '1', hostInstanceId: 'host-A', features: [...EDITABLE, 'project-sessions.performers.read'],
+      assetMimeTypes: [], maxAssetBytes: 1, serverTimeUtc: '2026-10-16T10:00:00Z',
+    }));
+    const client = await connect(fake);
+    const summary = await client.projects.get('p1');
+    const reads: string[][] = [];
+    const active = new Set<string>();
+    async function track<T>(label: string, read: () => Promise<T>) {
+      active.add(label);
+      reads.push([...active].sort());
+      try { return await read(); } finally { active.delete(label); }
+    }
+    const { branches, settings, allLines } = client.projects;
+    const get = vi.spyOn(client.projects, 'get');
+    vi.spyOn(client.projects, 'branches').mockImplementation((...args) => track('branches', () => branches(...args)));
+    vi.spyOn(client.projects, 'settings').mockImplementation((...args) => track('settings', () => settings(...args)));
+    vi.spyOn(client.projects, 'allLines').mockImplementation((...args) => track(args[1], () => allLines(...args)));
+    vi.spyOn(client.projects, 'performers').mockImplementation((_id, rev) =>
+      track('performers', async () => ({ revision: Number(rev), performers: [] })));
+    const session = await EditorSession.attach(client, 'p1', { summary });
+    disposables.push(session);
+    expect(get).not.toHaveBeenCalled();
+    expect(reads).toContainEqual(['branches', 'performers', 'settings']);
+    expect(reads).toContainEqual(['primary', 'trans']);
+    expect(Object.keys(session.state.linesByBranch)).toEqual(['primary', 'trans']);
+    expect(session.state.linesRevision).toBe('0');
+    expect(session.state.syncing).toBe(false);
+  });
+
+  it('挂载前任务摘要已过时，修订冲突重新获取摘要，下一次完整刷新也不复用旧摘要', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const summary = await client.projects.get('p1');
+    const from = fake.calls.length;
+    project.revision++;
+    const session = await EditorSession.attach(client, 'p1', { summary });
+    disposables.push(session);
+    const reads = () => fake.calls.slice(from).filter(c => c.path === '/api/v1/project-sessions/p1');
+    expect(reads()).toHaveLength(1);
+    expect(session.state.summary.projectRevision).toBe('1');
+    expect(session.state.linesRevision).toBe('1');
+    project.revision++;
+    await session.refresh();
+    expect(reads()).toHaveLength(2);
+    expect(session.state.linesRevision).toBe('2');
   });
 
   it('默认首拍不抢其他页面的目标，用户明确点击后才共享，换轨后立即失效', async () => {
@@ -457,6 +523,39 @@ describe('EditorSession', () => {
     ]);
   });
 
+  it('只有连续的本地背景命令可以跨修订复用编排，同类区域的时长修改和远端回执不能复用', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    const onlyBackground = (from: string, to: string) => session.hasOnlyBackgroundChanges(revision(from), revision(to));
+    await session.command({ type: 'composition.setBackgroundColor', red: 1, green: 2, blue: 3, alpha: 255 });
+    await session.waitForRefresh();
+    await session.command({ type: 'composition.clearBackground' });
+    await session.waitForRefresh();
+    expect(onlyBackground('0', '2')).toBe(true);
+    expect(onlyBackground('1', '2')).toBe(true);
+    expect(onlyBackground('0', '1')).toBe(false);
+    expect(onlyBackground('2', '2')).toBe(false);
+    expect(session.state.settings?.projectRevision).toBe('2');
+    await session.command({ type: 'composition.useAudioDuration' });
+    await session.waitForRefresh();
+    expect(onlyBackground('2', '3')).toBe(false);
+    await session.command({ type: 'composition.setBackgroundColor', red: 0, green: 0, blue: 0, alpha: 255 });
+    await session.waitForRefresh();
+    expect(onlyBackground('2', '4')).toBe(false);
+    expect(onlyBackground('3', '4')).toBe(true);
+    project.revision++;
+    (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+      type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: String(project.revision) },
+      changeSet: { ...emptyChangeSet, areas: ['composition', 'timeline', 'renderInputs'], requiresFullRefresh: true },
+    });
+    await session.waitForRefresh();
+    expect(onlyBackground('4', '5')).toBe(false);
+  });
+
   it('连续的纯计时变化可跨多个修订复用；非计时变化后从新修订重新累计', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);
@@ -513,6 +612,120 @@ describe('EditorSession', () => {
     await settle(session);
     const paths = fake.calls.slice(-4).map((c) => c.url.pathname.split('/').slice(4).join('/'));
     expect(paths).toEqual(['p1', 'p1/lyrics/branches', 'p1/settings', 'p1/lyrics/window']);
+  });
+
+  it('画面修改只重读设置，样式、局部变换和本地编排不重新分页读取歌词', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true, lineCount: 2 * LYRIC_WINDOW_MAX_LIMIT + 1 });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    const { lines, linesByBranch, branches } = session.state;
+    const from = fake.calls.length;
+    const reads = () => fake.calls.slice(from).filter(c => c.method === 'GET').map(c => c.path.split('/').slice(4).join('/'));
+    const changed = (areas: string[], targets = {}) => (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+      type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: String(project.revision) },
+      changeSet: { ...emptyChangeSet, areas, requiresFullRefresh: true, ...targets },
+    });
+
+    await session.command({ type: 'composition.useAudioDuration' });
+    changed(['composition', 'timeline', 'renderInputs']); // 命令回声
+    await session.waitForRefresh();
+    expect(reads()).toEqual(['p1/settings']);
+    expect(session.state.settings?.projectRevision).toBe('1');
+
+    project.revision++;
+    changed(['background', 'settings', 'resources', 'renderInputs']);
+    await session.waitForRefresh();
+    expect(session.state.settings?.projectRevision).toBe('2');
+
+    await session.command({ type: 'orchestration.setNode', nodeId: 'c1', name: '字幕' });
+    await session.waitForRefresh();
+    project.revision++;
+    changed(['styles', 'renderInputs'], { branchIds: ['primary'], lineIds: ['l1'], tokenIds: ['t1'] });
+    project.revision++;
+    changed(['orchestration', 'lineLocalTransform', 'renderInputs']);
+    await session.waitForRefresh();
+    expect(reads()).toEqual(['p1/settings', 'p1/settings']);
+    expect(session.state.linesRevision).toBe('5');
+    expect(session.state.lines).toBe(lines);
+    expect(session.state.linesByBranch).toBe(linesByBranch);
+    expect(session.state.branches).toBe(branches);
+    expect(session.state.syncing).toBe(false);
+  });
+
+  it('跳过修订、混有歌词修改、没有本地回执的通用编排事件仍然整体读取', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    for (const [next, areas] of [
+      [2, ['composition', 'timeline', 'renderInputs']],
+      [3, ['styles', 'lyricsContent', 'renderInputs']],
+      [4, ['orchestration', 'renderInputs']],
+      [5, ['settings', 'renderInputs']],
+    ] as const) {
+      const from = fake.calls.length;
+      project.revision = next;
+      (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+        type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: String(next) },
+        changeSet: { ...emptyChangeSet, areas, requiresFullRefresh: true },
+      });
+      await session.waitForRefresh();
+      expect(fake.calls.slice(from).map(c => c.path.split('/').slice(4).join('/'))).toEqual([
+        'p1', 'p1/lyrics/branches', 'p1/settings', 'p1/lyrics/window',
+      ]);
+      expect(session.state.linesRevision).toBe(String(next));
+    }
+  });
+
+  it('设置读取期间修改多次，只补读最后的设置，旧响应不回写', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    const from = fake.calls.length;
+    const applied: (string | undefined)[] = [];
+    const off = session.state$.subscribe(() => applied.push(session.state.settings?.projectRevision));
+    for (let next = 1; next <= 4; next++) {
+      project.revision = next;
+      (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+        type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: String(next) },
+        changeSet: { ...emptyChangeSet, areas: ['composition', 'timeline', 'renderInputs'], requiresFullRefresh: true },
+      });
+    }
+    await session.waitForRefresh();
+    off();
+    expect(fake.calls.slice(from).map(c => c.url.searchParams.get('expectedRevision'))).toEqual(['1', '4']);
+    expect([...new Set(applied)]).toEqual(['0', '4']);
+    expect(session.state.linesRevision).toBe('4');
+  });
+
+  it('单独读取设置遇到未知修订冲突回退整体读取', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    project.revision = 2;
+    const from = fake.calls.length;
+    (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+      type: 'project.changed', summary: { projectSessionId: 'p1', projectRevision: '1' },
+      changeSet: { ...emptyChangeSet, areas: ['composition', 'timeline', 'renderInputs'], requiresFullRefresh: true },
+    });
+    await session.waitForRefresh();
+    expect(fake.calls.slice(from).map(c => c.path.split('/').slice(4).join('/'))).toEqual([
+      'p1/settings', 'p1', 'p1/lyrics/branches', 'p1/settings', 'p1/lyrics/window',
+    ]);
+    expect(session.state.settings?.projectRevision).toBe('2');
+    expect(session.state.linesRevision).toBe('2');
+    expect(session.state.refreshFailed).toBeUndefined();
   });
 
   it('只涉及编排或分配的变化只更新摘要、不重读歌词；混有其他区域时仍整体重读', async () => {

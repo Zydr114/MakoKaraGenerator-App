@@ -143,6 +143,15 @@ struct VulkanLane {
   VulkanLane &operator=(const VulkanLane &) = delete;
   ~VulkanLane() { CleanupVulkan(); }
 
+  void WaitPendingCopies() noexcept {
+    for (auto &slot : slots) {
+      if (slot.fence && slot.fence_submitted) {
+        vkWaitForFences(vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX);
+        slot.fence_submitted = false;
+      }
+    }
+  }
+
   void CleanupVulkan() noexcept {
     if (!vk_device) {
       for (auto &slot : slots) {
@@ -154,12 +163,7 @@ struct VulkanLane {
       slots.clear();
       return;
     }
-    for (auto &slot : slots) {
-      if (slot.fence && slot.fence_submitted) {
-        vkWaitForFences(vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX);
-        slot.fence_submitted = false;
-      }
-    }
+    WaitPendingCopies();
     for (auto &slot : slots) {
       if (slot.dmabuf_fd >= 0) {
         close(slot.dmabuf_fd);
@@ -319,6 +323,11 @@ struct mkg_gpu_export_session {
 
   void Cleanup() noexcept {
     StopEncoderThread(/*abort_now=*/true);
+    // Cancelled frames may own a submitted Vulkan copy even if the VAAPI
+    // consumer never saw their queue entry. Drain before dropping either view.
+    for (auto &lane : lanes)
+      if (lane)
+        lane->WaitPendingCopies();
 
     if (last_nv12_frame) {
       av_frame_free(&last_nv12_frame);
@@ -756,7 +765,18 @@ struct mkg_gpu_export_session {
     lane.slot_cv.notify_one();
   }
 
-  // Runs completely lock-free across lanes on each lane's own VkDevice & VkQueue!
+  // Ownership passes from the render lane through enc_mutex to the encoder,
+  // then back through slot_mutex. Only the current owner can reset the fence.
+  static void WaitForCopy(VulkanLane &lane, ExportSlot &slot) {
+    if (!slot.fence_submitted)
+      return;
+    CheckVk(vkWaitForFences(lane.vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX),
+            "wait slot copy fence");
+    CheckVk(vkResetFences(lane.vk_device, 1, &slot.fence),
+            "reset slot copy fence");
+    slot.fence_submitted = false;
+  }
+
   void CopyLaneSlot(uint32_t lane_index, uint32_t slot_index,
                     VkImageLayout source_layout) {
     ThrowIfErrorOrCancelled();
@@ -768,14 +788,8 @@ struct mkg_gpu_export_session {
     VulkanLane &lane = *lanes[lane_index];
     ExportSlot &slot = lane.slots[slot_index];
 
-    if (slot.fence_submitted) {
-      CheckVk(vkWaitForFences(lane.vk_device, 1, &slot.fence, VK_TRUE,
-                              UINT64_MAX),
-              "wait previous slot fence");
-      CheckVk(vkResetFences(lane.vk_device, 1, &slot.fence),
-              "reset slot fence");
-      slot.fence_submitted = false;
-    }
+    // A failed or cancelled enqueue may have returned an unconsumed slot.
+    WaitForCopy(lane, slot);
 
     CheckVk(vkResetCommandBuffer(slot.cmd, 0), "reset slot cmd");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -860,13 +874,8 @@ struct mkg_gpu_export_session {
     slot.fence_submitted = true;
     slot.external_owned = true;
 
-    // Wait ONLY on this lane's slot fence (other lanes keep running concurrently!).
-    CheckVk(
-        vkWaitForFences(lane.vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX),
-        "wait slot copy fence");
-    CheckVk(vkResetFences(lane.vk_device, 1, &slot.fence),
-            "reset slot copy fence");
-    slot.fence_submitted = false;
+    // The post barrier restores the staging image for the next draw on the
+    // same Vulkan queue. Only the VAAPI consumer must wait on this slot.
     gpu_copies.fetch_add(1, std::memory_order_relaxed);
   }
 
@@ -973,19 +982,23 @@ struct mkg_gpu_export_session {
                               "av_frame_alloc failed");
         }
         try {
-          if (item.repeat_previous && last_nv12_frame) {
+          if (item.repeat_previous) {
+            if (!last_nv12_frame)
+              throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
+                                  "repeat requested before the first frame");
             CheckAv(av_frame_ref(frame, last_nv12_frame),
                     "ref cached NV12 frame");
             frames_repeated.fetch_add(1, std::memory_order_relaxed);
           } else {
-            VASurfaceID src_va =
-                lanes[item.lane_index]->slots[item.slot_index].va_surface;
-            CheckAv(av_hwframe_get_buffer(enc_ctx->hw_frames_ctx, frame, 0),
-                    "get VAAPI encoder NV12 surface");
-            auto dst_surface = static_cast<VASurfaceID>(
-                reinterpret_cast<uintptr_t>(frame->data[3]));
+            VulkanLane &lane = *lanes[item.lane_index];
+            ExportSlot &slot = lane.slots[item.slot_index];
             try {
-              CopyNv12SlotToEncoderSurface(src_va, dst_surface);
+              CheckAv(av_hwframe_get_buffer(enc_ctx->hw_frames_ctx, frame, 0),
+                      "get VAAPI encoder NV12 surface");
+              auto dst_surface = static_cast<VASurfaceID>(
+                  reinterpret_cast<uintptr_t>(frame->data[3]));
+              WaitForCopy(lane, slot);
+              CopyNv12SlotToEncoderSurface(slot.va_surface, dst_surface);
             } catch (...) {
               ReleaseLaneSlot(item.lane_index, item.slot_index);
               throw;
@@ -998,9 +1011,11 @@ struct mkg_gpu_export_session {
             } else {
               last_nv12_frame = av_frame_alloc();
             }
-            if (last_nv12_frame) {
-              av_frame_ref(last_nv12_frame, frame);
-            }
+            if (!last_nv12_frame)
+              throw ExportFailure(MKG_GPU_EXPORT_OUT_OF_MEMORY,
+                                  "alloc cached NV12 frame");
+            CheckAv(av_frame_ref(last_nv12_frame, frame),
+                    "cache encoded NV12 frame");
           }
 
           frame->pts = item.pts;

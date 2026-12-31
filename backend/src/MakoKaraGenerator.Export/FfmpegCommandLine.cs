@@ -209,7 +209,14 @@ internal static class FfmpegCommandLine
         if (profile.SupportsFastStart) arguments.AddRange(["-movflags", "+faststart"]);
         if (reportProgress) arguments.AddRange(["-progress", "pipe:1", "-nostats"]);
         if (request.MaximumOutputBytes is { } maximum)
-            arguments.AddRange(["-fs", checked(maximum + 64L * 1024L).ToString(CultureInfo.InvariantCulture)]);
+        {
+            // FFmpeg 会把接近 Int64 上限的 -fs 先读为 double，舍入到 2^63 后拒绝启动。
+            // 无法表示时保留其默认上限，最终产物仍按未加余量的原始字节上限验收。
+            const long margin = 64L * 1024;
+            long limit = Math.Min(maximum, long.MaxValue - margin) + margin;
+            if ((double)limit < (double)long.MaxValue)
+                arguments.AddRange(["-fs", limit.ToString(CultureInfo.InvariantCulture)]);
+        }
 
         arguments.AddRange(["-f", profile.Muxer, request.Overwrite ? "-y" : "-n", request.OutputPath]);
     }

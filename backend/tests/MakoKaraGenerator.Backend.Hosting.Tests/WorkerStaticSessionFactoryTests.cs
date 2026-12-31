@@ -296,7 +296,7 @@ public sealed class WorkerStaticSessionFactoryTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ProjectionKeyExcludesOnlyCompositionColor()
+    public void ProjectionKeyIgnoresOnlyGlobalPaintAndPreservesNestedStylesAndGeometry()
     {
         static string Key(ProjectSnapshot snapshot) => ProjectRuntimeInputCodec.PreviewProjectionKey(StaticProjectSnapshotCodec.Encode(snapshot));
         var input = Snapshot();
@@ -304,6 +304,18 @@ public sealed class WorkerStaticSessionFactoryTests(ITestOutputHelper output)
         Assert.Equal(key, Key(input with { Composition = input.Composition with { BackgroundColor = RgbaColor.White } }));
         Assert.NotEqual(key, Key(input with { Composition = input.Composition with { CanvasWidth = 16 } }));
         Assert.NotEqual(key, Key(input with { Name = "another" }));
+        var paint = new LyricStyleOverride { Opacity = 0.5f, UnsungColor = RgbaColor.White, SungColor = RgbaColor.Black };
+        Assert.Equal(key, Key(input with { StyleOverride = paint }));
+        Assert.NotEqual(key, Key(input with { StyleOverride = paint with { Scale = 0.8f } }));
+        var typography = new LyricStyleOverride { FontSizePx = 40 };
+        Assert.NotEqual(key, Key(input with { StyleOverride = typography }));
+        Assert.Equal(Key(input with { StyleOverride = typography }), Key(input with { StyleOverride = paint with { FontSizePx = 40 } }));
+
+        var line = LyricLine.Create("row", "歌词", new(0, 700_000), TimingStatus.Edited);
+        ProjectSnapshot Row(LyricLine row) => ProjectSnapshot.FromProject(Project.Create(
+            "nested", input.Composition, LyricsDocument.Create([row])));
+        Assert.NotEqual(Key(Row(line)), Key(Row(line with { StyleOverride = paint })));
+        Assert.NotEqual(Key(Row(line)), Key(Row(line with { Time = new(0, 800_000) })));
     }
 
     private static ProjectSnapshot Snapshot() => ProjectSnapshot.FromProject(Project.Create("transport fixture",

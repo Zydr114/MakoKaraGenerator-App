@@ -71,7 +71,26 @@ public sealed class EffectPackageV2AdmissionTests
         => Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
             SdkV2PackageFixture.Contents(manifest => manifest[field] = value)).Code);
 
+    [Fact]
+    public void 增量API只作为包级最低要求且不改变原版清单或输出权限()
+    {
+        var original = EffectPackageDefinition.Read(SdkV2PackageFixture.Contents());
+        const string revision = EffectPackageProfiles.Api210R1;
+        Assert.DoesNotContain(revision, original.Requires);
+        var extended = EffectPackageDefinition.Read(SdkV2PackageFixture.Contents(manifest =>
+            manifest["requires"]!.AsArray().Add(revision)));
+        Assert.Contains(revision, extended.Requires);
+        Assert.Equal(original.Controllers[0].Outputs[0].Requires.ToArray(), extended.Controllers[0].Outputs[0].Requires.ToArray());
+        var error = Assert.Throws<EffectPackageException>(() => EffectPackageDefinition.Read(SdkV2PackageFixture.Contents(manifest =>
+        {
+            manifest["requires"]!.AsArray().Add(revision);
+            manifest["exports"]![0]!["outputs"]![0]!["requires"]!.AsArray().Add(revision);
+        })));
+        Assert.Equal("PackageOutputTargetUnsupported", error.Code);
+    }
+
     [Theory]
+    [InlineData("sdk.api.2.10.r2")]
     [InlineData("future.unknown")]
     [InlineData("path.svg")]
     [InlineData("media.features.cpu")]

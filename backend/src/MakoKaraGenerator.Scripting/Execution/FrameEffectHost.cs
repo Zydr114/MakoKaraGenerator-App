@@ -39,6 +39,7 @@ internal sealed partial class FrameEffectHost : IDisposable
     private readonly ImmutableDictionary<NodeId, Core.Projects.LyricStyle> _sourceMarkStyles;
     private readonly bool _canReuseSessionTokenStyles;
     private readonly BaselineStyles _baseline;
+    private readonly LoadedFrameStyles _frameStyles;
     private readonly PreparedSourceMaterials? _sourceMaterials;
     private readonly TimelineProjection? _timeline;
     private readonly VisualOutputBudget _visualBudget;
@@ -65,18 +66,29 @@ internal sealed partial class FrameEffectHost : IDisposable
         _sourceGeometry = sourceGeometry ?? geometry;
         _syntheticFrame = sourceGeometry is not null;
         _visualBudget = visualBudget; _timeline = timeline;
-        _sourceStyles = StaticStyleProjection.SourceStyles(snapshot);
-        _sourceMarkStyles = StaticStyleProjection.MarkStyles(snapshot);
+        var styles = PreviewProjectionCache.Styles(snapshot, sourceMaterials);
+        _sourceStyles = styles.Tokens;
+        _sourceMarkStyles = styles.Marks;
         _canReuseSessionTokenStyles = !PresetSceneStyleProjection.Resolver(snapshot).RequiresProjection
             && snapshot.LyricPresentation.Nodes.All(static node => node.StyleOverride is null)
             && snapshot.LyricPresentation.Programs.All(static program => program.Clips.All(static clip => clip.StyleOverride is null));
         _sourceMaterials = sourceMaterials;
-        _baseline = StaticStyleProjection.CreateBaseline(snapshot, sourceMaterials);
+        _baseline = styles.Baseline;
+        _frameStyles = new(styles);
         InitializeExitReplicas(timeline, cancellationToken);
     }
     internal void ValidateMediaOutput(OutputMode outputMode) => ProjectMediaFeatureAdmission.ValidateOutput(_mediaBinding, outputMode);
     private sealed record ActiveEffect(CompiledFrameEffect Definition, ScriptModule? Module,
         DeterministicRandom Random, ResolvedSourceSubscription? Subscription, string? TelemetryIdentity, PureEffectRuntime? Pure = null, HostDirectGraphRuntime? HostGraph = null);
+    private ResolvedSourceSubscription SubscriptionFor(int index, TimelineProjection timeline)
+    {
+        var definition = _definitions[index];
+        if (index < _subscriptions.Length && _subscriptions[index] is { } resolved
+            && ReferenceEquals(resolved.Timeline, timeline) && resolved.Binding == definition.Binding
+            && resolved.Subscription == definition.Subscription) return resolved;
+        return ResolvedSourceSubscription.Create(timeline, definition.Binding, definition.Subscription);
+    }
+
     public void Load(CancellationToken cancellationToken)
     {
         try
@@ -105,7 +117,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                 catch (KeyNotFoundException error) { throw Failure(definition, "ValidateInputs", 0, new EffectOutputException("InvalidGraphResource", error.Message), Diagnostics.Snapshot()); }
                 if (!definition.IsV2)
                     throw Failure(definition, "Load", 0, new EffectOutputException("PackageProfileUnsupported", "仅支持 SDK v2 效果包。"), Diagnostics.Snapshot());
-                var active = definition.PackageDeclaration is EffectGraphDefinition ? LoadHostDirectGraph(definition) : LoadPure(definition, cancellationToken);
+                var active = definition.PackageDeclaration is EffectGraphDefinition ? LoadHostDirectGraph(index) : LoadPure(index, cancellationToken);
                 _instances.Add(active);
             }
             CutTimesUs = [.. _instances.SelectMany(item => item.Pure?.Source.Cuts ?? []).Distinct().Order()];
@@ -118,7 +130,7 @@ internal sealed partial class FrameEffectHost : IDisposable
     }
     public PreparedRenderFrame Evaluate(long timeUs, OutputMode outputMode, RenderTarget target,
         RuntimeDiagnosticBuffer diagnostics, CancellationToken cancellationToken,
-        V2AnchorQueryBudget? anchorBudget = null, ReplacementTransaction? replacements = null)
+        V2AnchorQueryBudget? anchorBudget = null, VisualInputs? visuals = null)
     {
         ValidateMediaOutput(outputMode);
         bool synthetic = _syntheticFrame && anchorBudget is null;
@@ -131,11 +143,10 @@ internal sealed partial class FrameEffectHost : IDisposable
         FrameBindingScope scope = new(scene);
         bool sessionStyles = _snapshot.TokenTypography is null && !PresetSceneStyleProjection.Resolver(_snapshot).RequiresProjection && !scene.Lines.Any(static line =>
             line.ExitReplica is not null || line.LeadIn is { Style.Effects.ParticipateInTextEffects: true });
-        var loadedStyles = sessionStyles ? null : StaticStyleProjection.LoadedSourceStyles(_snapshot, scene);
         var sourceMarkStyles = _snapshot.PresetApplications.Items.IsEmpty ? _sourceMarkStyles : StaticStyleProjection.MarkStyles(_snapshot, scene);
-        // 本帧基线由会话基线派生：不在场行与场景无关、原样共享，只重算在场行与标记，并复用上面已解析的标记与装载外观。
-        var baseline = sessionStyles ? _baseline : StaticStyleProjection.CreateFrameBaseline(_baseline, _snapshot, _sourceMaterials, scene,
-            _snapshot.PresetApplications.Items.IsEmpty ? null : sourceMarkStyles, loadedStyles);
+        var baseline = _baseline;
+        ImmutableDictionary<TokenFamilyTarget, Core.Projects.LyricStyle>? loadedStyles = null;
+        if (!sessionStyles) (loadedStyles, baseline) = _frameStyles.Resolve(scene, sourceMarkStyles);
         var sourceGroupIds = scene.Elements.Where(static node => node.SourceNodeId is null).Select(static node => node.Id).ToHashSet(StringComparer.Ordinal);
         var sourceGroups = scene.GroupGeometries.Where(group => sourceGroupIds.Contains(group.Target.NodeId.Value)).ToImmutableArray();
         var allTokens = FrameProjection.Tokens(scene);
@@ -169,7 +180,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         var textOpacities = ImmutableArray.CreateBuilder<(V2.TextTarget Target, double Factor)>();
         Dictionary<GroupTarget, ActiveEffect> groupOpacityOwners = [];
         var allLines = FrameProjection.Lines(scene, _project.Scene);
-        var allMarks = FrameProjection.Marks(scene, _project.Scene);
+        var allMarks = scene.TextMarks.IsEmpty ? [] : FrameProjection.MarksFromLines(scene, allLines);
         var frameGroups = FrameProjection.Groups(scene);
         Dictionary<TokenFamilyTarget, TokenGeometrySample>? tokenGeomLookup = null;
         Dictionary<TextMarkTarget, TextMarkGeometrySample>? markGeomLookup = null;
@@ -243,6 +254,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                 LineLoads = active.Pure is null ? default : PresentationIndex.ProjectLineLoads(timeUs, scope, lines,
                     definition.PackageDefinition!.Contents.LineExitDurationUs, _presentationIndex, synthetic),
             };
+            if (active.Pure?.Instance is V2.IPureVisualEffect) visuals?.Remember(definition.Id, scene, frame.Presentations);
             FrameOutput? output = null;
             start = PreviewTimings.Start(timing);
             Invoke(active, "Evaluate", timeUs, diagnostics, () =>
@@ -267,7 +279,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                         projections.Add(new(definition.Id, definition.RuntimeHash, definition.PackageIdentity, write));
                     }
                     if (write is V2.TextWrite.Replacement replacement && conflicts is not null)
-                        replacements?.Request(scene, definition, replacement, conflicts.Replacement);
+                        visuals?.Replacements.Request(scene, definition, replacement, conflicts.Replacement);
                     if (write is V2.TextWrite.MaterialLayer layer)
                     {
                         graphBudget.ChargeLayer(definition.Id, layer, cancellationToken);
@@ -391,9 +403,15 @@ internal sealed partial class FrameEffectHost : IDisposable
         }
         materialScopes.Complete(styles, markStyles, baseStyles, baseMaterialOwners, baseline, styleOwners, markOwners, materials, timeUs, diagnostics, cancellationToken);
         // 只在所有实例合并后校验最终 alpha，允许先乘大于 1 再缩小。
-        foreach (var pair in styles.Where(pair => styleOwners.ContainsKey(pair.Key)))
-            Invoke(styleOwners[pair.Key], "ComposeOutputs", timeUs, diagnostics, () => StaticStyleProjection.ApplyDrawingStyle(
-                loadedStyles is null ? _sourceStyles[pair.Key.TokenId] : loadedStyles[pair.Key], pair.Value, _sourceMaterials));
+        var finalStyles = ImmutableArray.CreateBuilder<TokenFamilyStyle>(styles.Count);
+        StaticStyleProjection.Drawing[] projected = styleOwners.Count == 0 ? [] : new StaticStyleProjection.Drawing[styles.Count];
+        foreach (var pair in styles)
+        {
+            if (styleOwners.TryGetValue(pair.Key, out var owner))
+                Invoke(owner, "ComposeOutputs", timeUs, diagnostics, () => projected[finalStyles.Count] = StaticStyleProjection.ProjectDrawingStyle(
+                    loadedStyles is null ? _sourceStyles[pair.Key.TokenId] : loadedStyles[pair.Key], pair.Value, _sourceMaterials));
+            finalStyles.Add(new(pair.Key, pair.Value));
+        }
         foreach (var pair in markStyles.Where(pair => markOwners.ContainsKey(pair.Key)))
             Invoke(markOwners[pair.Key], "ComposeOutputs", timeUs, diagnostics, () => StaticStyleProjection.ApplyDrawingStyle(sourceMarkStyles[pair.Key.NodeId], pair.Value, _sourceMaterials));
         foreach (var pair in groupOpacities)
@@ -429,16 +447,16 @@ internal sealed partial class FrameEffectHost : IDisposable
         foreach (var warp in finalWarps)
             if (warp.HasMapping) { hasActiveWarps = true; break; }
 
-        var prepared = PreparedRenderFrame.CreateWithDiagnosticSnapshot(_renderSnapshot, timeUs, outputMode, target, scene,
+        var prepared = new PreparedRenderFrame(_renderSnapshot, timeUs, outputMode, target, scene,
             [.. combined.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new TokenFamilyTransform(pair.Key, pair.Value))],
-            [.. styles.Select(static pair => new TokenFamilyStyle(pair.Key, pair.Value))], diagnostics.Snapshot(),
+            finalStyles.MoveToImmutable(), diagnostics.Snapshot(),
             [.. markTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new TextMarkTransform(pair.Key, pair.Value))],
             [.. markStyles.Select(static pair => new TextMarkStyle(pair.Key, pair.Value))],
             [.. lineTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new LineTransform(pair.Key, pair.Value))],
             [.. groupTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new GroupTransform(pair.Key, pair.Value))], [.. materials.Values], _sourceMaterials,
             conflicts?.Complete() ?? [],
             loadedSourceStyles: loadedStyles,
-            deferDerivedProjections: hasPartitions || hasActiveWarps);
+            deferDerivedProjections: hasPartitions || hasActiveWarps, projected: projected);
         if (groupOpacities.Count > 0)
             prepared = prepared.WithGroupOpacities([.. groupOpacities.Select(pair => new PreparedGroupOpacity(groupOpacityOwners[pair.Key].Definition.Id,
                 groupOpacityOwners[pair.Key].Definition.RuntimeHash, new(pair.Key, pair.Value))

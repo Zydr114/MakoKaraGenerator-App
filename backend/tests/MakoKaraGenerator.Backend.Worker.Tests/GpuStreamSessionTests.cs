@@ -4,7 +4,10 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Rendering.Skia;
@@ -35,7 +38,7 @@ public sealed class GpuStreamSessionTests
         Assert.Equal(123, firstFrame.GetProperty("timeUs").GetInt64());
 
         // 保持旧代次帧尚未归还（在途状态），立即触发热更新到 inputGeneration=2。
-        await stream.SwapInputAsync("2", _ => Task.FromResult<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>(
+        await stream.SwapInputAsync("2", (_, _) => Task.FromResult<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>(
             (time, _, _) =>
             {
                 Interlocked.Increment(ref newRenderCalls);
@@ -61,6 +64,86 @@ public sealed class GpuStreamSessionTests
         Assert.True(await stream.StopAsync(CancellationToken.None));
         Assert.True(oldLease.Released);
         Assert.True(newLease.Released);
+    }
+
+    [Fact]
+    public async Task InputUpdateBackpressureStopsRenderingAndDrainsAcknowledgedGeneration()
+    {
+        using var channel = new Channel { BlockUpdates = true };
+        var oldLease = new Lease(1);
+        int renders = 0;
+        await using var stream = new GpuStreamSession(Open, Pool, channel,
+            (time, _, _) => ValueTask.FromResult(Frame(oldLease, time)), false);
+        channel.Control(1);
+        var frame = await channel.Wait("frame", 1);
+        var failure = await Assert.ThrowsAsync<WorkerProtocolException>(() => stream.SwapInputAsync("2",
+            (_, _) => Task.FromResult<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>(
+                (_, _, _) =>
+                {
+                    Interlocked.Increment(ref renders);
+                    throw new InvalidOperationException("确认失败后不得再渲染。");
+                }), CancellationToken.None));
+        Assert.Equal("WorkerGpuControlBackpressure", failure.Code);
+        Assert.False(oldLease.Released);
+        channel.Release(frame);
+        var failed = await channel.Wait("failed", 1).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(0, Volatile.Read(ref renders));
+        Assert.Equal("1", failed.GetProperty("inputGeneration").GetString());
+        Assert.Equal(failure.Code, failed.GetProperty("code").GetString());
+        Assert.True(failed.GetProperty("drained").GetBoolean());
+        Assert.True(await stream.StopAsync(CancellationToken.None));
+        Assert.True(oldLease.Released);
+        Assert.False(oldLease.Quarantined);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PackageSessionOwnsCommittedRuntimeUntilCloseAfterInputUpdateBackpressure(bool rebuild)
+    {
+        // 运行真实 CPU 预览会话和硬件移交，只将桌面端通道换成确定性背压。
+        await using var worker = new PackageRenderSession("cpu", enableGpuPreview: true);
+        byte[] initial = Input(16, 0);
+        Guid id = Guid.NewGuid();
+        string hash = WorkerProtocol.ComputeSha256(initial);
+        Task<WorkerMessage> Execute(string kind, byte[] payload, long sequence) =>
+            worker.ExecuteAsync(new(kind, Guid.NewGuid().ToString("N"), WorkerProtocol.ComputeSha256(payload), payload,
+                sessionId: id.ToString("N"), sourceSha256: hash, frameSequence: sequence), CancellationToken.None);
+        await Execute(ProjectRuntimeInputWorkerContract.OpenKind, PackageRenderWorkerContract.EncodeOpen(id, initial), 0);
+        var previous = (IPreviewRenderSession)Field("_session").GetValue(worker)!;
+        using var channel = new Channel { BlockUpdates = true };
+        var stream = new GpuStreamSession(Open, Pool, channel, (_, _, _) => throw new InvalidOperationException(), false);
+        Field("_gpuStream").SetValue(worker, stream);
+        Field("_gpuOpen").SetValue(worker, Open);
+        await channel.Wait("clock-calibrated", 1);
+
+        byte[] changed = Input(rebuild ? 32 : 16, 128);
+        var update = new GpuStreamWorkerUpdateInput(Open.StreamId, Open.HostInstanceId, "1", "1", "2",
+            Guid.NewGuid(), WorkerProtocol.ComputeSha256(changed), Open.TransparentBackground, false);
+        var error = await Assert.ThrowsAsync<WorkerProtocolException>(() => Execute(GpuStreamWorkerContract.UpdateInputKind,
+            GpuStreamWorkerContract.EncodeUpdateInput(update, changed), 1));
+        Assert.Equal("WorkerGpuControlBackpressure", error.Code);
+        var active = (IPreviewRenderSession)Field("_session").GetValue(worker)!;
+        Assert.Equal(rebuild, !ReferenceEquals(previous, active));
+        Assert.True(active.SupportsPreviewFrames);
+        var runtime = (ProjectRuntimeInput)Field("_runtimeInput").GetValue(worker)!;
+        Assert.Equal(changed, runtime.Source.ToArray());
+        Assert.Same(runtime.Snapshot, Field("_snapshot").GetValue(worker));
+
+        // 消费者和 Host 尚未收到切换成功的回包，仍须以原身份完成排空和最终清理。
+        var closed = await Execute(GpuStreamWorkerContract.CloseKind,
+            GpuStreamWorkerContract.Encode(new GpuStreamWorkerClose(Open.StreamId, "1", "1")), 2);
+        Assert.True(GpuStreamWorkerContract.Decode<GpuStreamWorkerClosed>(closed.Payload).Drained);
+        await Execute(PackageRenderWorkerContract.CloseKind, PackageRenderWorkerContract.EncodeClose(id, hash, 3), 3);
+        Assert.False(active.SupportsPreviewFrames);
+        Assert.Null(Field("_runtimeInput").GetValue(worker));
+        Assert.Null(Field("_continuation").GetValue(worker));
+
+        static FieldInfo Field(string name) =>
+            typeof(PackageRenderSession).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        static byte[] Input(int width, byte red) => ProjectRuntimeInputCodec.Encode(ProjectSnapshot.FromProject(
+            Project.Create("swap", Composition.Create(width, 16, FrameRate.Fps30, new(red, 0, 0, 255),
+                outputDurationUs: 500_000), LyricsDocument.Create([]))), null);
     }
 
     [Fact]
@@ -256,10 +339,10 @@ public sealed class GpuStreamSessionTests
         await channel.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
         using var token = new CancellationTokenSource();
-        var cancelledSwap = stream.SwapInputAsync("2", _ => throw new InvalidOperationException(), token.Token);
+        var cancelledSwap = stream.SwapInputAsync("2", (_, _) => throw new InvalidOperationException(), token.Token);
         token.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledSwap);
-        var swap = stream.SwapInputAsync("2", _ => Task.FromResult<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>(
+        var swap = stream.SwapInputAsync("2", (_, _) => Task.FromResult<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>(
             (time, _, _) => ValueTask.FromResult(new PreviewRenderFrame(
                 new() { PixelWidth = 16, PixelHeight = 16 }, time,
                 DmaBufPreviewPort.AdaptGpuLease(newLease), new PreviewFrameTimings(1, 0)))), CancellationToken.None);
@@ -657,6 +740,7 @@ public sealed class GpuStreamSessionTests
         private TaskCompletionSource _activity = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private TaskCompletionSource _packetArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal volatile bool BlockFrames;
+        internal bool BlockUpdates;
         internal bool AutoReleaseFrames;
         internal readonly TaskCompletionSource Blocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         /// <summary>前若干次 clock-ping 的回应延后 60 ms 送达，模拟对端一时繁忙（不确定度超过 25 ms）。</summary>
@@ -725,6 +809,7 @@ public sealed class GpuStreamSessionTests
         {
             using var document = JsonDocument.Parse(packet);
             if (descriptor is not null && BlockFrames) { Blocked.TrySetResult(); return false; }
+            if (BlockUpdates && document.RootElement.GetProperty("type").GetString() == "input-updated") return false;
             JsonElement outgoing = document.RootElement.Clone();
             lock (_packetGate)
             {

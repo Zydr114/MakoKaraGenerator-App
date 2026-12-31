@@ -1,15 +1,17 @@
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Runtime.Hosting;
 using MakoKaraGenerator.Scripting.Compilation;
 
 namespace MakoKaraGenerator.Backend.Worker;
 
 /// <summary>设备检查和预热协商共享原对象；程序退出时释放尚未绑定的准备结果。</summary>
-internal sealed class GpuWorkerPreparationState(bool enabled) : IDisposable
+internal sealed class GpuWorkerPreparationState(bool enabled) : IAsyncDisposable
 {
     private readonly object _gate = new();
     private RuntimeGpuPreparation? _prepared;
     private bool _businessBound;
+    private Task? _metadata;
     internal RuntimeGpuPreparation? Prepared { get { lock (_gate) return _prepared; } }
 
     internal RuntimeRenderBackendProbeInfo Verify(string backend, CancellationToken token)
@@ -39,6 +41,9 @@ internal sealed class GpuWorkerPreparationState(bool enabled) : IDisposable
                     new GpuWorkerRuntimeAssembly(a.AssemblyIdentity, a.ModuleVersionId))],
                 _prepared.Proof.InitializationId, _prepared.Proof.DeviceInitializations, _prepared.Proof.ContextInitializations);
             byte[] bytes = GpuWorkerWarmupContract.EncodeResult(result);
+            // 使用等待 Host 编译期间的空闲时间。只构建进程内静态合同元数据，
+            // 不占用业务闸门。正式输入仍走原有部署、文件、授权及领域校验。
+            _metadata ??= Task.Run(ProjectRuntimeInputCodec.PreparePreviewMetadata, CancellationToken.None);
             return new(GpuWorkerWarmupContract.ResultKind, request.RequestId, request.InputSha256, bytes,
                 outputSha256: WorkerProtocol.ComputeSha256(bytes));
         }
@@ -90,6 +95,14 @@ internal sealed class GpuWorkerPreparationState(bool enabled) : IDisposable
         }
     }
 
-    public void Dispose() { lock (_gate) _prepared?.Dispose(); }
+    public async ValueTask DisposeAsync()
+    {
+        try { lock (_gate) _prepared?.Dispose(); }
+        finally
+        {
+            if (_metadata is not null) await _metadata.ConfigureAwait(false);
+        }
+    }
+
     private static WorkerProtocolException Invalid() => new("GPU 预热结果不能绑定本次业务输入。", GpuWorkerWarmupContract.FailureCode);
 }

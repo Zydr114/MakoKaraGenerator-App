@@ -303,27 +303,6 @@
   gap: 6px;
 }
 
-/* 管理来源（右侧面板） */
-.sources-sheet .branch-list {
-  max-height: 280px;
-}
-.branch-row {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  padding: 3px 0;
-}
-.branch-add {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-}
-.branch-add > .hint {
-  margin: 0;
-}
-
 /* 翻译关联对话框 */
 .dialog.link-dialog {
   width: min(880px, 100%);
@@ -1174,12 +1153,16 @@
 
 /* ── 全文快编视图 ───────────────────────────────────────────────── */
 .quick-edit {
+  container: quick-edit / inline-size;
+  overflow-y: auto;
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
+
+.menu-list.qe-tools-menu { width: min(300px, 75vw); }
 
 .qe-sources {
   display: flex;
@@ -1210,8 +1193,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  gap: 6px;
+  padding: 5px 10px;
 }
 
 .qe-stats {
@@ -1223,48 +1206,66 @@
   gap: 6px;
 }
 
+@container quick-edit (max-width: 740px) {
+  .qe-stats [data-hint] { display: none; }
+}
+
 .qe-body {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 166px;
   display: flex;
 }
 
-.qe-pane:not([hidden]) {
+
+.qe-panes {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.qe-panes[data-stacked] { flex-direction: column; }
+.qe-pane {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
-
 .qe-pane[data-side="left"] {
-  order: -1;
+  order: -2;
+  flex: 0 0 calc((100% - 8px) * var(--qe-ratio));
 }
+.qe-divider { order: -1; flex: 0 0 8px; cursor: col-resize; }
+.qe-divider::after { inset: 0 2px; }
+.qe-panes[data-stacked] .qe-divider { cursor: row-resize; }
+.qe-panes[data-stacked] .qe-divider::after { inset: 2px 0; }
 
 .qe-pane-head {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 3px 10px;
+  min-height: 30px;
 }
-
-.qe-pane-head .qe-source {
-  min-width: 0;
-}
-
-.qe-source span {
+.qe-summary, .qe-stats > b {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-.qe-body[data-split] .qe-gutter {
-  width: 44px;
+.qe-stats > b { max-width: 18%; }
+.qe-font { display: flex; align-items: center; gap: 2px; }
+.qe-font > .field { width: 130px; }
+.qe-font .small { min-width: 32px; text-align: center; }
+.qe-waveform { position: relative; }
+.qe-waveform input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
 }
-
-.qe-body[data-split] .qe-textarea {
-  padding-inline: 10px;
-}
-
 .qe-body[data-split] .qe-diff-side {
   width: min(300px, 28%);
   min-width: 0;
@@ -1286,38 +1287,6 @@
   display: block;
   width: 100%;
   max-height: 5em;
-}
-
-.qe-gutter {
-  flex: none;
-  width: 56px;
-  padding: 12px 0;
-  overflow: hidden;
-  user-select: none;
-}
-
-.qe-gline {
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  padding-right: 8px;
-}
-
-.qe-gmark {
-  width: 10px;
-  text-align: center;
-}
-
-.qe-textarea {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  padding: 12px 16px;
-  resize: none;
-  overflow: auto;
-  scrollbar-width: thin;
 }
 
 .qe-diff-side {
@@ -1352,6 +1321,9 @@
 }
 
 .qe-diff-item {
+  flex: none;
+  text-align: start;
+  cursor: pointer;
   padding: 8px 10px;
   display: flex;
   flex-direction: column;

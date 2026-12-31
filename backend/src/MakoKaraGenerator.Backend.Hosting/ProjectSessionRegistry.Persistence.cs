@@ -575,7 +575,8 @@ public sealed partial class ProjectSessionRegistry
     private static string Revision(long value) => value.ToString(CultureInfo.InvariantCulture);
     private static BackendDiagnosticDto[] ToDiagnostics(IEnumerable<ProjectIssue> issues) =>
         [.. issues.Select(issue => new BackendDiagnosticDto(issue.Code.ToString(), issue.Severity.ToString(),
-            issue.Code == DiagnosticCode.UnsupportedSchemaVersion ? issue.Message : $"工程持久诊断：{issue.Code}",
+            issue.Code is DiagnosticCode.UnsupportedSchemaVersion or DiagnosticCode.LargeTextBlockExpansion
+                ? issue.Message : $"工程持久诊断：{issue.Code}",
             issue.Location is { } location && !Path.IsPathRooted(location) ? location : null))];
     private static BackendOperationResult<T> Reject<T>(BackendErrorCode code, string message) => BackendOperationResult<T>.Rejected(new(code, message));
     private static BackendOperationResult<T> PersistenceFailure<T>(Exception error) => error switch

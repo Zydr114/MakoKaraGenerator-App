@@ -82,7 +82,7 @@ flowchart TB
 | [主题布局接入指南](theme-layout.md) | `skins/<id>/layout.ts` 可声明页面栏宽、底部区、检查器、快捷面板、参数排布、播控和预览状态灯。在 `skin.ts` 注册后由 `SkinProvider` 提供给共享组件。 |
 | 风格差异 | `skins/<id>/tokens.css` 定义控件高度、圆角、排版、阴影和动效。按需在同目录 `style.css` 中通过 `:root[data-skin='<id>']` 限定特有样式。小样从对应的令牌读取形状。 |
 | 配色 | [`skin.ts`](../../src/editor/theme/skin.ts) 注册各风格的名称、调色器和图标集。`colors.ts` 定义颜色角色及其 CSS 序列化，`scheme.ts` 生成色样。每套风格的算法、默认色与预设保存在自己的 `scheme.ts`，只有 [MD3](../../src/editor/theme/skins/md3/scheme.ts) 使用 Material HCT。 |
-| 本机偏好与首帧 | `theme-store.ts` 管理 `mako.theme` 中的 `skin`、`seeds`、`mode` 和 `vivid`。`index.html` 在 React 启动前恢复风格标识和匹配版本的颜色缓存。添加风格时同步更新首帧支持列表，修改既有配色输出时同步递增两处缓存版本。 |
+| 本机偏好与首帧 | `theme-store.ts` 管理 `mako.theme` 中的 `skin`、`seeds`、`mode` 和 `vivid`。`index.html` 在 React 启动前恢复风格标识和匹配版本的颜色缓存。风格 ID、默认风格、存储键与缓存版本集中在 `theme/bootstrap.ts`，Vite 在开发和构建时将它们内联到首帧脚本。添加风格时在此登记 ID，并在 `theme/skin.ts` 提供完整定义。修改既有配色输出时递增 `THEME_CACHE_VERSION`。 |
 | 图标 | `icons.ts` 定义图标接口，`ui/Icon.tsx` 通过 React 上下文即时更换 SVG 坐标、路径和笔画。新增图标时在仓库根目录运行 `node frontend/scripts/gen-icons.mjs` 更新 MD3 资源，并在 `line-icons.ts` 和各风格的 `icons.ts` 中补齐线条图标。 |
 | 时间轴和代码编辑器 | `timeline.ts` 注册各风格的字号、字重、圆角和可选的明暗波形配色，`timeline-palette.ts` 使用当前颜色角色生成画笔。两者随时间轴加载。`codemirror.ts` 维护两个代码编辑器的主题与语法高亮。 |
 
@@ -94,7 +94,7 @@ flowchart TB
 
 | 目录 | 核心文件示例 | 职责说明 |
 | --- | --- | --- |
-| `src/protocol/` | `common.ts`、`int64.ts`、`client.ts`、`project.ts`、`editing.ts`、`style.ts`、`style-expressions.ts`、`orchestration.ts`、`preview.ts`、`gpu-preview.ts`、`render-jobs.ts`、`audio-matrix.ts`、`author*.ts`、`templates.ts` | 手写 TypeScript 协议类型与 Int64 字符串/序列工具，覆盖 116 条路由与 108 种工程命令 |
+| `src/protocol/` | `common.ts`、`int64.ts`、`client.ts`、`project.ts`、`editing.ts`、`style.ts`、`style-expressions.ts`、`orchestration.ts`、`preview.ts`、`gpu-preview.ts`、`render-jobs.ts`、`audio-matrix.ts`、`author*.ts`、`templates.ts` | 手写 TypeScript 协议类型与 Int64 字符串/序列工具，覆盖 116 条路由与 109 种工程命令 |
 | `src/client/` | `mako-client.ts`、`session.ts`、`transport.ts`、`command-queue.ts`、`event-stream.ts`、`sse-parser.ts`、`job-watcher.ts`、`clock.ts`、`bootstrap.ts`、`observable.ts`、`retry.ts` | 完整后端通信 SDK：认证/续期/重启检测、服务端时钟同步、FIFO 命令队列、SSE 流解析与重连、异步任务监视、轻量响应式原语 |
 | `src/editor/session/` | `editor-session.ts`、`project-files.ts`、`project-media.ts` | 工程级会话状态机、修订刷新与本地/桌面文件打开保存桥接 |
 | `src/editor/model/` | `lyrics.ts`、`time.ts`、`timeline*.ts`、`orchestration*.ts`、`style-*.ts`、`performers.ts`、`export-readiness.ts`、`render-device.ts` | 50+ 纯 TS 领域计算与视图模型转换模块（零外部依赖） |

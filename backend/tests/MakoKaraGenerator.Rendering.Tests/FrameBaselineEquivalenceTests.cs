@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
@@ -56,5 +57,66 @@ public sealed class FrameBaselineEquivalenceTests
             differing += scene.Lines.Count(sample => expected.Get(new Fx.LineId(sample.Frame.Line!.Id)) != session.Get(new Fx.LineId(sample.Frame.Line!.Id)));
         }
         Assert.True(differing > 0);
+    }
+
+    [Fact]
+    public void 退出副本与正常装载分别保留外观且源查询优先正常行及已隐藏的行内前奏()
+    {
+        var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(style: LeadInStyleSpec.VolumeBars with
+            { Retention = LeadInRetentionMode.DismissAtStart }));
+        var session = StaticStyleProjection.CreateBaseline(snapshot);
+        var scene = LyricSceneSampler.SampleFrame(snapshot, 13_000_000);
+        var current = Assert.Single(scene.Lines, line => line.Content.Id == "first");
+        Assert.Null(current.LeadIn);
+        var basis = PresetSceneStyleProjection.LyricsForBinding(snapshot, current, null, scene);
+        var frozen = basis.WithStyle(basis.Style with { Opacity = .25f });
+        var exit = current with
+        {
+            BindingId = "frozen",
+            ExitReplica = new(scene.TimeUs, 0, [], frozen,
+                current.Content.Tokens.ToImmutableDictionary(token => new Fx.TokenId(token.Id), _ => frozen)),
+        };
+        foreach (var loads in new SceneLineSample[][] { [exit], [exit, current], [current, exit] })
+        {
+            var frame = scene with { Lines = [.. loads] };
+            var actual = StaticStyleProjection.CreateFrameBaseline(session, snapshot, null, frame);
+            var expected = StaticStyleProjection.CreateBaseline(snapshot, scene: frame);
+            var cue = new Fx.TokenId(LeadInSyntheticTokenId.Create("cue-first", 0));
+            Assert.Equal(expected.Get(cue), actual.Get(cue));
+            Assert.Equal(loads.Length == 1 ? .25 : 1, actual.Get(cue).Opacity);
+            Assert.Equal(expected.Get(new Fx.LineId("first")), actual.Get(new Fx.LineId("first")));
+            foreach (var token in current.Content.Tokens)
+            {
+                var id = new Fx.TokenId(token.Id);
+                Assert.Equal(expected.Get(id), actual.Get(id));
+                Assert.Equal(.25, actual.Get(new Fx.TokenFamilyTarget(id, new("frozen"))).Opacity);
+                if (loads.Length == 2) Assert.Equal(1, actual.Get(new Fx.TokenFamilyTarget(id, new(current.BindingId!))).Opacity);
+            }
+        }
+    }
+
+    [Fact]
+    public void 布局参考行只写入装载基线而字幕复用固定源外观()
+    {
+        var project = LeadInFixture.Create();
+        var tree = project.LyricPresentation;
+        var caption = new SceneContainerDefinition
+        {
+            Id = "credits",
+            TextBlock = new() { Rows = [new() { Id = "row", Spans = [new() { Id = "s", Text = "A" }] }] },
+        };
+        var snapshot = ProjectSnapshot.FromProject(project with { LyricPresentation = tree with { Nodes = tree.Nodes.Add(caption) } });
+        var session = StaticStyleProjection.CreateBaseline(snapshot);
+        var scene = LayoutReferenceScene.Sample(LayoutReferenceScene.CreateSnapshot(snapshot));
+        Assert.Contains(scene.Lines, sample => sample.Content.Lyric is not null);
+        var row = Assert.Single(scene.Lines, sample => sample.RichText is not null);
+        var actual = StaticStyleProjection.CreateFrameBaseline(session, snapshot, null, scene);
+        var expected = StaticStyleProjection.CreateBaseline(snapshot, scene: scene);
+        Assert.Same(session.Get(new Fx.LineId(row.Content.Id)), actual.Get(new Fx.LineId(row.Content.Id)));
+        foreach (var sample in scene.Lines)
+        {
+            Fx.LineTarget target = new(new(sample.Content.Id), new(sample.BindingId!));
+            Assert.Equal(expected.Get(target), actual.Get(target));
+        }
     }
 }

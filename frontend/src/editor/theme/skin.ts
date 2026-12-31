@@ -1,4 +1,6 @@
 // 注册表是设置、首帧之后的运行时和样张的共同入口。每种风格必须显式提供配色和图标。
+import type { SkinId } from './bootstrap';
+export { DEFAULT_SKIN, SKIN_IDS, type SkinId } from './bootstrap';
 import type { SkinPalette } from './colors';
 import type { IconSet } from './icons';
 import type { SkinLayout } from './layout';
@@ -35,11 +37,7 @@ export const SKINS = {
   macos: { name: 'macOS', palette: macosPalette, icons: macosIcons, logoSeed: false, layout: macosLayout },
   synth: { name: 'Synth 工业', palette: synthPalette, icons: synthIcons, logoSeed: false, layout: synthLayout },
   pop: { name: 'Mako POP', palette: popPalette, icons: popIcons, logoSeed: true, layout: popLayout },
-} satisfies Record<string, Skin>;
-
-export type SkinId = keyof typeof SKINS;
-export const DEFAULT_SKIN = 'md3' satisfies SkinId;
-export const SKIN_IDS = Object.keys(SKINS) as SkinId[];
+} satisfies Record<SkinId, Skin>;
 
 export function skinLayout(id: SkinId): SkinLayout {
   const skin: Skin = SKINS[id];

@@ -61,6 +61,7 @@ try {
   await writeFile(audio, makeWav(12, 22050, 330));
   await writeFile(lyrics, '[00:00.50]把晚风装进口袋\n[00:03.00]沿着海岸去散步\n[00:06.00]远方的灯渐渐亮起\n[00:09.00]让星光落在肩头\n');
   await shell.newProject(page, { name, audio, lyrics });
+  await shell.enterTiming(page);
   await wait('导入歌词', "document.querySelectorAll('.line-list [role=row]').length === 4");
   const originallyEnabled = await ui.exists(page, 'button', '画面（实验性）');
   if (originallyEnabled) await setPictureEnabled(false);

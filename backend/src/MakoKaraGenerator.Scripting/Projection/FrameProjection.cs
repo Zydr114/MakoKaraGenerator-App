@@ -10,8 +10,11 @@ public static class FrameProjection
 {
     /// <summary>当前提示真实文字及目标句；标记不持有源字或 occurrence。</summary>
     public static ImmutableArray<FrameMark> Marks(SceneFrame scene, SceneCatalog catalog)
+        => MarksFromLines(scene, Lines(scene, catalog));
+
+    internal static ImmutableArray<FrameMark> MarksFromLines(SceneFrame scene, ImmutableArray<FrameLine> projectedLines)
     {
-        var lines = Lines(scene, catalog).ToDictionary(static line => line.BindingId);
+        var lines = projectedLines.ToDictionary(static line => line.BindingId);
         return [.. scene.TextMarks.Select(mark => new FrameMark(new(new(mark.NodeId), new(mark.CueId), new(mark.Geometry.BindingId!)),
             lines[new(mark.Geometry.BindingId!)], new(mark.ContainerId), mark.Text, mark.IsElapsed, mark.Opacity))];
     }
@@ -57,7 +60,7 @@ public static class FrameProjection
     public static ImmutableArray<FrameToken> Tokens(SceneFrame scene)
     {
         ArgumentNullException.ThrowIfNull(scene);
-        List<FrameToken> tokens = [];
+        var tokens = ImmutableArray.CreateBuilder<FrameToken>(scene.TokenGeometries.IsDefault ? 0 : scene.TokenGeometries.Length);
         foreach (SceneLineSample line in scene.Lines)
         {
             var source = line.Content;
@@ -104,6 +107,6 @@ public static class FrameProjection
                     WithRuby = new(tokenId, bindingId), BaseOnly = new(tokenId, bindingId) });
             }
         }
-        return [.. tokens];
+        return tokens.DrainToImmutable();
     }
 }

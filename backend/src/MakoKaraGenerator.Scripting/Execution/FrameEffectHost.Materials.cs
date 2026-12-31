@@ -22,14 +22,16 @@ internal sealed partial class FrameEffectHost
     {
         foreach (var slot in update.MaterialEdits.Select(edit => edit switch
             { MaterialEdit.ReplaceMaterial set => set.Slot, MaterialEdit.Uniform uniform => uniform.Slot, _ => throw new InvalidOperationException("未知材质操作。") }).Distinct())
-        {
-            var material = resolved.Material(slot);
-            var preparedSlot = PreparedMaterialSlots.From(slot);
-            if (material is MaterialValue.PackageMaterial package)
-                bindings[(target, preparedSlot)] = new(new PreparedMaterialOwner.Script(owner.Definition.Id, owner.Definition.RuntimeHash)
-                    { PackageIdentity = owner.Definition.PackageIdentity }, target, preparedSlot, package);
-            else bindings.Remove((target, preparedSlot));
-        }
+            TrackMaterial(target, slot, resolved.Material(slot), owner, bindings);
+    }
+    private static void TrackMaterial(ImageEffectTarget target, MaterialSlot slot, MaterialValue? material, ActiveEffect owner,
+        Dictionary<(ImageEffectTarget, PreparedMaterialSlot), PreparedMaterialBinding> bindings)
+    {
+        var preparedSlot = PreparedMaterialSlots.From(slot);
+        if (material is MaterialValue.PackageMaterial package)
+            bindings[(target, preparedSlot)] = new(new PreparedMaterialOwner.Script(owner.Definition.Id, owner.Definition.RuntimeHash)
+                { PackageIdentity = owner.Definition.PackageIdentity }, target, preparedSlot, package);
+        else bindings.Remove((target, preparedSlot));
     }
     private static void ValidateMaterialOutput(CompiledFrameEffect definition, FrameOutput output)
     {

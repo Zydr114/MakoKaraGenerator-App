@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Scripting.V2;
 
@@ -76,41 +77,66 @@ internal sealed partial class FrameEffectHost
         {
             // Resolve parent uniforms first, then Base leaf scopes against the final parent material.
             foreach (var (key, scope) in _scopes.OrderBy(pair => pair.Key.Target is TextTarget.Base ? 1 : 0))
+            {
+                // Replace 已经清空该槽的旧覆盖。剩余写入只改 uniform，不改变材质身份或其他槽。
+                // 每个槽只解析一次最终安装值，按实写顺序逐条验证，再由末次写入者发布完整结果。
+                var edits = ImmutableArray.CreateBuilder<MaterialEdit.Uniform>(scope.Count);
+                StyleUpdate? update = null;
+                MaterialValue? installed = null;
                 foreach (var pending in scope.Values.OrderBy(item => item.Order))
                 {
                     token.ThrowIfCancellationRequested(); var active = pending.Owner; var write = pending.Write;
                     Invoke(active, "ComposeOutputs", timeUs, diagnostics, () => BaseMaterialAction(key.Target, () =>
                     {
-                        StyleUpdate update; StyleView source; ImageEffectTarget target;
-                        if (key.Target is TextTarget.Family family)
-                        { update = styles.GetValueOrDefault(family.Value) ?? new(); source = baseline.Get(family.Value); target = new ImageEffectTarget.Token(family.Value); }
-                        else if (key.Target is TextTarget.Base basic)
+                        if (update is null)
                         {
-                            var familyTarget = new TokenFamilyTarget(basic.Value.TokenId, basic.Value.BindingId);
-                            source = (styles.GetValueOrDefault(familyTarget) ?? new()).ApplyMaterials(baseline.Get(familyTarget));
-                            update = bases.GetValueOrDefault(basic.Value) ?? new(); target = null!;
+                            StyleView source;
+                            if (key.Target is TextTarget.Family family)
+                            {
+                                update = styles.GetValueOrDefault(family.Value) ?? new(); source = baseline.Get(family.Value);
+                            }
+                            else if (key.Target is TextTarget.Base basic)
+                            {
+                                var familyTarget = new TokenFamilyTarget(basic.Value.TokenId, basic.Value.BindingId);
+                                source = baseline.Get(familyTarget);
+                                if (styles.TryGetValue(familyTarget, out var parent)) source = parent.ApplyMaterials(source);
+                                update = bases.GetValueOrDefault(basic.Value) ?? new();
+                            }
+                            else if (key.Target is TextTarget.Mark mark)
+                            {
+                                update = marks.GetValueOrDefault(mark.Value) ?? new(); source = baseline.Get(mark.Value);
+                            }
+                            else throw new EffectOutputException("MaterialUniformTargetPending", "此 uniform 目标未接通。");
+                            installed = update.ApplyMaterials(source).Material(key.Slot);
                         }
-                        else if (key.Target is TextTarget.Mark mark)
-                        { update = marks.GetValueOrDefault(mark.Value) ?? new(); source = baseline.Get(mark.Value); target = new ImageEffectTarget.Mark(mark.Value); }
-                        else throw new EffectOutputException("MaterialUniformTargetPending", "此 uniform 目标未接通。");
-                        var resolved = update.ApplyMaterials(source);
-                        var installed = resolved.Material(key.Slot);
                         if (installed is not MaterialValue.PackageMaterial material || material.Handle != write.Material)
                             throw new EffectOutputException("MaterialUniformIdentityMismatch", "最终安装材质与本作用域存活 uniform 的固定身份不匹配。");
                         var export = ValidateMaterialExport(active.Definition, material.Handle, key.Slot, material.Parameters);
                         MaterialUniformValidation.Validate(active.Definition.PackageDefinition!.ImageGraphs[export.GraphPath].Plan, write.NodeId, write.Name, write.Value);
-                        var edit = StyleUpdate.Uniform(new(key.Slot, write.Material, write.NodeId, write.Name, write.Value));
-                        update = update.Then(edit);
-                        if (key.Target is TextTarget.Family tokenTarget) { styles[tokenTarget.Value] = update; styleOwners[tokenTarget.Value] = active; }
-                        else if (key.Target is TextTarget.Mark markTarget) { marks[markTarget.Value] = update; markOwners[markTarget.Value] = active; }
-                        if (key.Target is TextTarget.Base basicTarget)
+                        installed = material.WithUniform(write.NodeId, write.Name, write.Value);
+                        edits.Add(new(key.Slot, write.Material, write.NodeId, write.Name, write.Value));
+                        if (edits.Count != scope.Count) return;
+                        var final = update.AppendUniforms(edits.MoveToImmutable());
+                        if (key.Target is TextTarget.Family tokenTarget)
                         {
-                            bases[basicTarget.Value] = update;
+                            styles[tokenTarget.Value] = final;
+                            styleOwners[tokenTarget.Value] = active;
+                            TrackMaterial(new ImageEffectTarget.Token(tokenTarget.Value), key.Slot, installed, active, materials);
+                        }
+                        else if (key.Target is TextTarget.Mark markTarget)
+                        {
+                            marks[markTarget.Value] = final;
+                            markOwners[markTarget.Value] = active;
+                            TrackMaterial(new ImageEffectTarget.Mark(markTarget.Value), key.Slot, installed, active, materials);
+                        }
+                        else if (key.Target is TextTarget.Base basicTarget)
+                        {
+                            bases[basicTarget.Value] = final;
                             baseMaterialOwners[(basicTarget.Value, key.Slot)] = active;
                         }
-                        else TrackMaterials(target, edit, update.ApplyMaterials(source), active, materials);
                     }));
                 }
+            }
         }
     }
 }

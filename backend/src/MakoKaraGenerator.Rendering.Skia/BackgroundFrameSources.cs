@@ -230,10 +230,14 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
 
     /// <inheritdoc/>
     public SKBitmap? GetFrame(long timeUs, CancellationToken cancellationToken)
-        => GetFrameCore(timeUs, _source.Width, _source.Height, cancellationToken);
+        => GetFrameCore(timeUs, _source.Width, _source.Height, null, cancellationToken);
 
     /// <inheritdoc/>
     public SKBitmap? GetFrame(long timeUs, Composition composition, RenderTarget target, BackgroundFit fit, CancellationToken cancellationToken)
+        => GetFrame(timeUs, composition, target, fit, null, cancellationToken);
+
+    internal SKBitmap? GetFrame(long timeUs, Composition composition, RenderTarget target, BackgroundFit fit,
+        Snapshot? snapshot, CancellationToken cancellationToken)
     {
         var placement = BackgroundPlacement.Compute(_source.Width, _source.Height, composition.CanvasWidth, composition.CanvasHeight, fit);
         if (placement.Source.X == 0 && placement.Source.Y == 0
@@ -241,8 +245,8 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
             && placement.Destination.X == 0 && placement.Destination.Y == 0
             && placement.Destination.Width == composition.CanvasWidth && placement.Destination.Height == composition.CanvasHeight
             && CanReduceVideo(_source.Width, _source.Height, target.PixelWidth, target.PixelHeight))
-            return GetFrameCore(timeUs, target.PixelWidth, target.PixelHeight, cancellationToken);
-        return GetFrameCore(timeUs, _source.Width, _source.Height, cancellationToken);
+            return GetFrameCore(timeUs, target.PixelWidth, target.PixelHeight, snapshot, cancellationToken);
+        return GetFrameCore(timeUs, _source.Width, _source.Height, snapshot, cancellationToken);
     }
 
     // 仅使用已验证与全尺寸绘制采样相位一致的等比缩小。3:2 覆盖 1080p 背景到 720p 预览。
@@ -250,7 +254,45 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
         => width > targetWidth && (long)width * targetHeight == (long)height * targetWidth
             && (width % targetWidth == 0 || 2L * width == 3L * targetWidth);
 
-    private SKBitmap? GetFrameCore(long timeUs, int width, int height, CancellationToken cancellationToken)
+    // 快照随渲染管线持有。两个管线即使共享解码器，也不能互相替换仍在采样的位图。
+    internal sealed class Snapshot : IDisposable
+    {
+        private IVideoFrameSource? _owner;
+        private VideoFrame? _last;
+        private SKBitmap? _image;
+
+        internal SKBitmap Acquire(IVideoFrameSource owner, VideoFrame frame)
+        {
+            if (ReferenceEquals(_last, frame) && ReferenceEquals(_owner, owner)) return _image!;
+
+            var image = new SKBitmap(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul));
+            try
+            {
+                Copy(frame, image);
+                image.SetImmutable();
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+            _image?.Dispose();
+            _image = image;
+            _owner = owner;
+            _last = owner.HasStableFrameIdentity ? frame : null;
+            return image;
+        }
+
+        public void Dispose()
+        {
+            _image?.Dispose();
+            _image = null;
+            _last = null;
+            _owner = null;
+        }
+    }
+
+    internal SKBitmap? GetFrameCore(long timeUs, int width, int height, Snapshot? snapshot, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         while (!_gate.TryEnter(cancellationToken.CanBeCanceled ? 25 : Timeout.Infinite))
@@ -268,6 +310,12 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
             if (!_source.TryGetFrame(sourceTimeUs, width, height, out VideoFrame? frame, cancellationToken) || frame is null)
             {
                 return null;
+            }
+
+            if (snapshot is not null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return snapshot.Acquire(_source, frame);
             }
 
             if (_bitmap is not null && (_bitmap.Width != frame.Width || _bitmap.Height != frame.Height))

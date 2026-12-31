@@ -68,6 +68,7 @@ try {
   await page.send('DOM.enable');
   await page.waitFor(shell.connected, '连接后端');
   await shell.newProject(page, { audio: wav, lyrics: lrc });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list [role=row]').length === 8`, '8 行歌词进入工作区', 120_000);
 
   // 歌词页与另两页共用播放条和时间轴：只截图对照，不判定。

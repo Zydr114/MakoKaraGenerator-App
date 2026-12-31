@@ -26,4 +26,8 @@ public sealed record LyricsImportOptions
 /// <remarks>工作区所有者同步提交；客户端另行管理会话、异步操作与取消生命周期。</remarks>
 public sealed record LyricsImportEditBaseline(
     ProjectWorkspace ExpectedWorkspace, long ExpectedWorkspaceGeneration, string? BranchId,
-    LyricBranch? ExpectedBranch = null, LyricsDocument? ExpectedLyrics = null);
+    LyricBranch? ExpectedBranch = null, LyricsDocument? ExpectedLyrics = null)
+{
+    /// <summary>仅单分支新建目标可指定，省略时保留原导入或翻译追加语义。</summary>
+    public NewLyricBranchSettings? NewBranch { get; init; }
+}

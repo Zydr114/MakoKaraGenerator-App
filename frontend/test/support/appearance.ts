@@ -26,6 +26,7 @@ export function fakeSession(options: {
   projects?: Partial<MakoClient['projects']>;
   supports?: (feature: string) => boolean;
   hasOnlyTimingChanges?: EditorSession['hasOnlyTimingChanges'];
+  hasOnlyBackgroundChanges?: EditorSession['hasOnlyBackgroundChanges'];
 } = {}) {
   const state$ = new ObservableValue({
     summary: { projectRevision: '0', canUndo: false, isReadOnly: !!options.readOnly },
@@ -51,6 +52,7 @@ export function fakeSession(options: {
       return state$.get().summary.projectRevision;
     },
     hasOnlyTimingChanges: options.hasOnlyTimingChanges ?? (() => false),
+    hasOnlyBackgroundChanges: options.hasOnlyBackgroundChanges ?? (() => false),
     supportsCommand: options.supportsCommand ?? (() => true),
     supports: options.supports ?? (() => false),
     selectBranch: () => undefined,

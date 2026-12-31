@@ -18,22 +18,29 @@ public readonly record struct TextUnitContent(
 public sealed class TextLineContent
 {
     private static readonly ConditionalWeakTable<LyricLine, TextLineContent> Lyrics = new();
-    private readonly Dictionary<string, int>? _index;
+    private readonly ImmutableArray<TextUnitContent> _lyricTokens;
+    private readonly Lazy<ImmutableArray<TextUnitContent>>? _captionTokens;
+    private Dictionary<string, int>? _index;
+
+    internal TextLineContent(string id, string text, Func<ImmutableArray<TextUnitContent>> units,
+        LyricStyleOverride style, PresetStyleResolution resolution)
+    {
+        Id = id;
+        Text = text;
+        _captionTokens = new(units);
+        StyleOverride = style;
+        Resolution = resolution;
+    }
 
     internal TextLineContent(string id, string text, ImmutableArray<TextUnitContent> tokens, LyricStyleOverride? style,
         PresetStyleResolution? resolution, LyricLine? lyric = null)
     {
         Id = id;
         Text = text;
-        Tokens = tokens;
+        _lyricTokens = tokens;
         StyleOverride = style;
         Resolution = resolution;
         Lyric = lyric;
-        if (tokens.Length > 16)
-        {
-            _index = new(tokens.Length, StringComparer.Ordinal);
-            for (int i = 0; i < tokens.Length; i++) _index.Add(tokens[i].Id, i);
-        }
     }
 
     /// <summary>复用真实歌词的文字视图，无需为每一帧复制单元。</summary>
@@ -47,7 +54,7 @@ public sealed class TextLineContent
     /// <summary>完整正文，排版使用该字符串的源区间。</summary>
     public string Text { get; }
     /// <summary>按内容顺序排列，保留真实分词或不可拆的文字单元。</summary>
-    public ImmutableArray<TextUnitContent> Tokens { get; }
+    public ImmutableArray<TextUnitContent> Tokens => _captionTokens?.Value ?? _lyricTokens;
     /// <summary>行级样式覆写。</summary>
     public LyricStyleOverride? StyleOverride { get; }
     /// <summary>内容解析时已确定的样式与材质来源。依赖装载槽位的样式按帧求值。</summary>
@@ -67,10 +74,23 @@ public sealed class TextLineContent
 
     private int UnitIndex(string id)
     {
-        if (_index is not null) return _index.GetValueOrDefault(id, -1);
-        for (int i = 0; i < Tokens.Length; i++)
-            if (Tokens[i].Id == id) return i;
+        var tokens = Tokens;
+        if (tokens.Length > 16)
+        {
+            var index = Volatile.Read(ref _index) ?? LazyInitializer.EnsureInitialized(ref _index, BuildIndex);
+            return index.GetValueOrDefault(id, -1);
+        }
+        for (int i = 0; i < tokens.Length; i++)
+            if (tokens[i].Id == id) return i;
         return -1;
+    }
+
+    private Dictionary<string, int> BuildIndex()
+    {
+        var tokens = Tokens;
+        var index = new Dictionary<string, int>(tokens.Length, StringComparer.Ordinal);
+        for (int i = 0; i < tokens.Length; i++) index.Add(tokens[i].Id, i);
+        return index;
     }
 }
 

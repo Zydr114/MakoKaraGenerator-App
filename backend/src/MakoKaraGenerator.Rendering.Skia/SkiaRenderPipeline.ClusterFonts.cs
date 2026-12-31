@@ -11,6 +11,7 @@ public sealed partial class SkiaRenderPipeline
 {
     // 一个准备帧可能重复捕获同一行的不同部件。只对该帧缓存绘制副本，不让整形结果跨字体引擎。
     private readonly ConditionalWeakTable<PreparedRenderFrame, FontDrawings> _fontDrawings = new();
+    private readonly GlyphAtlasCropCache _glyphAtlas = new();
 
     private sealed class FontDrawings(PreparedRenderFrame frame)
     {
@@ -57,7 +58,7 @@ public sealed partial class SkiaRenderPipeline
             var token = cache.Families[(binding, target.TokenId.Value)];
             var sample = SweepSample.At(token.ProgressPath, token.SweepSegments, frame.TimeUs);
             var drawing = new GlyphDrawing(face, slot.X + .5 * slot.Advance, options[index].FontSizePx,
-                effects: _imageEffects, device: _device, sweep: sample);
+                effects: _imageEffects, device: _device, sweep: sample, atlas: _glyphAtlas);
             var box = drawing.Bounds;
             units[index] = slot with { Glyphs = [new(0, slot.X, 0,
                 new((float)box.Left, (float)box.Top, (float)box.Right, (float)box.Bottom))] };

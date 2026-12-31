@@ -735,6 +735,26 @@ function styleSession(options: Parameters<typeof fakeSession>[0] = {}, local = l
     supports: feature => feature === RESOLVED_STYLE_READ || feature === 'project-sessions.style.read' }) };
 }
 
+it('仅背景修改复用本地样式与解析来源，后续修改重新读取', async () => {
+  const { session, store, style, resolvedStyle } = styleSession({
+    hasOnlyBackgroundChanges: (from, to) => from === '0' && to === '1',
+  });
+  await flush();
+  const previous = store.state.styles;
+  const publish = (projectRevision: string) => session.state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision } }));
+  publish('1');
+  await flush();
+  expect(store.state.styles).toMatchObject({
+    revision: '1', status: 'ready', local: { projectRevision: '1' }, resolved: { projectRevision: '1' },
+  });
+  expect(previous?.local?.projectRevision).toBe('0');
+  publish('2');
+  await flush();
+  expect(style.mock.calls.map(c => c[2])).toEqual(['0', '2']);
+  expect(resolvedStyle.mock.calls.map(c => c[1])).toEqual(['0', '2']);
+  store.dispose();
+});
+
 function lineStyleTimingSession(firstContext: 'container' | 'scheduledSlot', secondLayout: 'Auto' | 'SlotSequence') {
   const targets = LINES.slice(0, 2).map(lineTarget);
   const layoutModel = (kind: typeof secondLayout, rev: string) => buildOrchestration({

@@ -36,7 +36,9 @@ public sealed partial class SkiaSceneGeometry
         ArgumentNullException.ThrowIfNull(snapshot);
         ObjectDisposedException.ThrowIf(_disposed, this);
         // 先固定实际字体提供的原子区间，普通渲染、编辑测量与效果会话共享文字边界。
-        snapshot = TextPresentationCatalog.Measure(snapshot, this, default);
+        // 没有字幕装载的普通帧无需触发整份工程的字体整形。SDK 和布局参考仍取得完整的已测目录。
+        if (layoutReference || HasVisibleCaption(snapshot, timeUs))
+            snapshot = TextPresentationCatalog.Measure(snapshot, this, default);
         SceneFrame frame = layoutReference ? LayoutReferenceScene.Sample(snapshot)
             : editingLineId is null ? LyricSceneSampler.SampleFrame(snapshot, timeUs) : SampleEditingFrame(snapshot, timeUs, editingLineId, editingCueId);
         frame = PresetSceneStyleProjection.ApplyLines(snapshot, frame);
@@ -45,6 +47,13 @@ public sealed partial class SkiaSceneGeometry
         frame = frame with { TokenGeometries = MeasureTokenGeometries(snapshot, frame), LineGeometries = MeasureLineGeometries(snapshot, frame),
             MarkGeometries = [], TextMarks = [] };
         return frame with { GroupGeometries = MeasureGroupInk(frame) };
+    }
+
+    private static bool HasVisibleCaption(ProjectSnapshot snapshot, long timeUs)
+    {
+        foreach (var block in TextBlockSchedule.For(snapshot))
+            if (block.Range.IsVisible(timeUs)) return true;
+        return false;
     }
 
     private static SceneFrame SampleEditingFrame(ProjectSnapshot snapshot, long timeUs, string lineId, string? editingCueId = null)

@@ -13,7 +13,7 @@ import { MarketInstallNotice } from './MarketInstallNotice';
 import { marketPackageIncompatibility } from './market-compatibility';
 import { MarketCard } from './MarketCard';
 import { isSafeHttpUrl, openMarketExternalUrl } from './market-client';
-import { getSimilarPackages, getTermLabel, packageInstallStatus } from './market-query';
+import { formatRequireFacetLabel, getSimilarPackages, getTermLabel, packageInstallStatus } from './market-query';
 import { isOfficialCatalogUrl } from './market-sources';
 import type { MarketState, MarketStore } from './market-store';
 import type { MarketCatalogV1, MarketPackageSummary } from './market-types';
@@ -329,7 +329,7 @@ export function MarketDetailDialog(props: MarketDetailDialogProps) {
           {pkg.requires.length > 0 && (
             <Group title="运行能力依赖">
               <div className="market-tags">
-                {pkg.requires.map((req) => <Tag key={req}>{req}</Tag>)}
+                {pkg.requires.map((req) => <Tag key={req}>{formatRequireFacetLabel(req)}</Tag>)}
               </div>
             </Group>
           )}

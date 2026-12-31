@@ -52,6 +52,7 @@ public sealed partial class V2ParticleBoundaryTests
 
     [Theory]
     [InlineData("GlyphOutline()", "DetachAtBirth", "Canvas")]
+    [InlineData("SweepInk()", "DetachAtBirth", "Canvas")]
     [InlineData("GlyphInterior()", "FollowTarget", "Local")]
     [InlineData("SweepInk()", "FollowTarget", "Plane25D")]
     [InlineData("GlyphOutline(source.Indexes.Layout.GetBaseAt(0,new SourceFilter.Project()).Tokens[0].Clusters[0].Target)", "FollowTarget", "Canvas")]
@@ -74,8 +75,19 @@ public sealed partial class V2ParticleBoundaryTests
                 Close(new(birth.BirthPosition.X + distance, birth.BirthPosition.Y), sample.Position);
             }
         }
+        await Prepare(session, snapshot, 750_000);
         var repeat = await Prepare(session, snapshot, 475_000);
         Assert.Equal(frame.V2Particles.ToArray(), repeat.V2Particles.ToArray());
+        Assert.Equal(frame.V2ParticleSnapshots.Single().Births.Births.ToArray(), repeat.V2ParticleSnapshots.Single().Births.Births.ToArray());
+        Assert.Equal(frame.V2ParticleSnapshots.Single().Trails.SelectMany(item => item.Samples),
+            repeat.V2ParticleSnapshots.Single().Trails.SelectMany(item => item.Samples));
+        Assert.Equal(Pixels(snapshot, frame), Pixels(snapshot, repeat));
+        if (space == "Canvas")
+        {
+            Assert.True(repeat.V2AnchorStatistics.MemoHits > 0);
+            Assert.True(repeat.V2AnchorStatistics.TextCalls < frame.V2AnchorStatistics.TextCalls);
+            if (!follows) Assert.Equal(0, repeat.V2AnchorStatistics.UniqueTimes);
+        }
         var gone = await Prepare(session, snapshot, 1_500_000);
         Assert.NotEmpty(gone.V2ParticleSnapshots.Single().Births.Births);
         Assert.Equal(!follows, !gone.V2Particles.IsEmpty);

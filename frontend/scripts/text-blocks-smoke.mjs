@@ -95,6 +95,7 @@ try {
   await writeFile(lyrics, '[00:05.00]第一行示例\n[00:08.00]第二行示例\n');
   const name = '字幕测试 ' + Date.now();
   await shell.newProject(page, { name, lyrics, audio });
+  await shell.enterTiming(page);
   await page.waitFor("document.querySelectorAll('.line-list .ll-text').length === 2", '示例工程就绪');
   await shell.goto(page, 'orchestration');
   await ui.menu(page, '添加文字', '角标', { scope: '.orch-left' });

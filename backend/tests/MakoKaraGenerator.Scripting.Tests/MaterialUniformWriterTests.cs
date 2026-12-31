@@ -183,6 +183,23 @@ public sealed class MaterialUniformWriterTests
         }
     }
 
+    [Fact]
+    public void 增量覆盖保留旧快照且校验新增键值()
+    {
+        var value = UniformValue.Float(.25);
+        var first = GraphUniformValues.Empty.Set("a", "amount", value);
+        var second = first.Set("b", "amount", UniformValue.Float(.5)).Set("a", "amount", UniformValue.Float(.75));
+
+        Assert.Empty(GraphUniformValues.Empty.Values);
+        Assert.Same(value, Assert.Single(first.Values).Value);
+        Assert.Equal(.75, Assert.Single(second.Values[("a", "amount")].Numbers));
+        Assert.Equal(.5, Assert.Single(second.Values[("b", "amount")].Numbers));
+        Assert.Equal(new GraphUniformValues(second.Values), second);
+        Assert.Throws<ArgumentException>(() => first.Set(" ", "amount", value));
+        Assert.Throws<ArgumentException>(() => first.Set("a", " ", value));
+        Assert.Throws<ArgumentNullException>(() => first.Set("a", "amount", null!));
+    }
+
     [Theory]
     [InlineData(MaterialSlot.UnsungFill)] [InlineData(MaterialSlot.SungFill)] [InlineData(MaterialSlot.UnsungStroke)] [InlineData(MaterialSlot.SungStroke)]
     public async Task 显式部位只修改自身且每个节点同名值分别保存(MaterialSlot slot)
@@ -210,6 +227,38 @@ public sealed class MaterialUniformWriterTests
         Assert.Equal(slot == MaterialSlot.SungStroke ? 4 : 2, style.Sung.InnermostStroke!.WidthPx);
         if (slot != MaterialSlot.UnsungFill) Assert.Same(White, style.Unsung.Fill);
         if (slot != MaterialSlot.SungFill) Assert.Same(White, style.Sung.Fill);
+    }
+
+    [Fact]
+    public async Task 同槽跨实例多项覆盖保留生效顺序与最后写入者()
+    {
+        var frame = await PrepareHostAsync("""
+            output.SetFill(target, TextState.Sung, pkg);
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "a", "amount", UniformValue.Float(.25));
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "b", "amount", UniformValue.Float(.5));
+            """, """
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "a", "amount", UniformValue.Float(.75));
+            """);
+        var update = Assert.Single(frame.TokenStyles).Update;
+        Assert.Equal(["b", "a"], update.MaterialEdits.OfType<MaterialEdit.Uniform>().Select(edit => edit.NodeId));
+        var binding = Assert.Single(frame.Materials);
+        Assert.Equal("second", Assert.IsType<PreparedMaterialOwner.Script>(binding.Owner).InstanceId.Value);
+        Assert.Equal(.75, Assert.Single(binding.Material.Uniforms.Values[("a", "amount")].Numbers));
+        Assert.Equal(.5, Assert.Single(binding.Material.Uniforms.Values[("b", "amount")].Numbers));
+        Assert.Equal(binding.Material, update.Apply(Basis).Sung.Fill);
+    }
+
+    [Fact]
+    public async Task 同槽早期错误仍归属实际写入者()
+    {
+        var error = await Assert.ThrowsAsync<EffectFailureException>(() => PrepareHostAsync("""
+            output.SetFill(target, TextState.Sung, pkg);
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "a", "amount", UniformValue.Int(2));
+            """, """
+            output.SetMaterialUniform(target, MaterialSlot.SungFill, handle, "b", "amount", UniformValue.Float(.75));
+            """));
+        Assert.Equal("ShaderUniformValueMismatch", error.Code);
+        Assert.Equal("first", error.InstanceId.Value);
     }
 
     [Fact]

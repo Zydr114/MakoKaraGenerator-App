@@ -124,6 +124,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     public string? RenderDeviceName => lanes[0].Device?.Info.Device;
 
     /// <inheritdoc/>
+    public uint? RenderVendorId => lanes[0].Device?.PreviewIdentity.VendorId;
+
+    /// <inheritdoc/>
     public int RenderLaneCount => lanes.Count;
 
     /// <inheritdoc/>
@@ -280,6 +283,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     {
         bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(nextSnapshot) is not null;
         if (!hasEffects) return null;
+        var previewTiming = PreviewTimings.Current;
+        previewTiming?.Lap();
         CompiledProjectEffects compiled = await CompiledProjectEffects.CompileAsync(
             nextSnapshot,
             compiler,
@@ -290,6 +295,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             new PackageSvgValidator(),
             token).ConfigureAwait(false);
         if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
+        if (previewTiming is not null) previewTiming.Compile = previewTiming.Lap();
         object geometryGate = lanes[0].Device!.SynchronizationRoot;
         SkiaTextLayoutEngine? LayoutEngine() => _fonts.Length == 0 ? null : new SkiaTextLayoutEngine(_fonts);
         SkiaSceneGeometry Geometry() => new(LayoutEngine(), _fonts.Length != 0, _sourceLayouts, geometryGate);
@@ -328,6 +334,21 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             _transferredPreviewOwnership = true;
             _previewPorts = null;
             return (device, ports, _sourceLayouts, lanes[0].DeviceOwner);
+        }
+        finally { _prepareGate.Release(); }
+    }
+
+    // 仅在旧消费者、渲染任务和已发布帧均已排空后调用。新管理器分配独立的 producer epoch。
+    internal async ValueTask ResetDrainedPreviewOutputAsync(CancellationToken token)
+    {
+        await _prepareGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _transferredPreviewOwnership, this);
+            if (lanes.Count != 1 || lanes[0].Device is not { } device || _previewPorts is not { IsHealthy: true } ports)
+                throw new GpuPreviewException("GpuPreviewUnavailable", "No healthy preview output to replace.");
+            ports.Dispose();
+            _previewPorts = new(device);
         }
         finally { _prepareGate.Release(); }
     }
@@ -450,8 +471,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
 
     private async ValueTask<Task<RenderFrame>> BeginParallelRenderAsync(RenderRequest request, CancellationToken cancellationToken)
     {
-        if (lanes.Count == 1)
-            return await BeginSingleDevicePipelineRenderAsync(request, cancellationToken).ConfigureAwait(false);
+        if (lanes.Count == 1 || _prepareSources is not null)
+            return await BeginPooledRenderAsync(request, cancellationToken).ConfigureAwait(false);
 
         var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
         RenderLane? acquired = null;
@@ -481,6 +502,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             // 多 lane 导出中每个 lane 拥有独立 FrameEffectHost，PrepareAsync 与 Render 在各自工作线程并行执行。
             return Task.Run(async () =>
             {
+                bool laneReturned = false;
                 var scope = PerformanceTelemetry.BeginFrame(_telemetrySession, lane.Device?.Info.Backend == "vulkan" ? "gpu" : "cpu",
                     Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight, capture: request.Inspect);
                 try
@@ -507,7 +529,12 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     }
 
                     linked.Token.ThrowIfCancellationRequested();
-                    var frame = lane.Renderer.Render(drawRequest);
+                    var frame = staticKey is not null ? lane.Renderer.Render(drawRequest)
+                        : lane.Renderer.RenderExport(drawRequest, () =>
+                        {
+                            laneReturned = true;
+                            _lanes.Writer.TryWrite(lane);
+                        });
                     if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
                     scope.SetOutcome("ok");
                     if (request.Inspect)
@@ -523,7 +550,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 {
                     scope.Dispose();
                     linked.Dispose();
-                    _lanes.Writer.TryWrite(lane);
+                    if (!laneReturned) _lanes.Writer.TryWrite(lane);
                 }
             }, CancellationToken.None);
         }
@@ -535,8 +562,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         }
     }
 
-    /// <summary>单共享 VkDevice + 多核并行 CPU PrepareAsync 流水线：准备阶段多核并发，GPU 渲染单设备零争抢。</summary>
-    private async ValueTask<Task<RenderFrame>> BeginSingleDevicePipelineRenderAsync(RenderRequest request, CancellationToken cancellationToken)
+    /// <summary>先在独立 CPU 求值槽中准备帧，再借用空闲绘制设备。求值与提交可以重叠。</summary>
+    private async ValueTask<Task<RenderFrame>> BeginPooledRenderAsync(RenderRequest request, CancellationToken cancellationToken)
     {
         var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
         IEvaluatedFrameSource? acquiredPrepSource = null;
@@ -598,14 +625,19 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     }
                     ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
 
-                    // 在拿到单 GPU 锁前再次检查静态帧缓存（可能刚好被前一个并发帧算完）。
+                    // 取得绘制通道后再次检查静态帧缓存（可能刚好被前一个并发帧算完）。
                     if (staticKey is not null && TryCloneCachedStaticFrame(staticKey, target, request.TimeUs) is { } lateHit)
                     {
                         scope.SetOutcome("ok");
                         return lateHit;
                     }
 
-                    var frame = acquiredLane.Renderer.Render(drawRequest);
+                    var frame = staticKey is not null ? acquiredLane.Renderer.Render(drawRequest)
+                        : acquiredLane.Renderer.RenderExport(drawRequest, () =>
+                        {
+                            _lanes.Writer.TryWrite(acquiredLane);
+                            acquiredLane = null;
+                        });
                     if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
                     scope.SetOutcome("ok");
                     if (request.Inspect)
@@ -724,6 +756,10 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         emptyScene = HasNoText(sampled);
         if (!canDeduplicate)
             return null;
+
+        // 与 Skia 测量使用相同的装载样式。进度已经夹到 0 或 1 时，容器、片段或词元模板的羽化仍可能移动。
+        if (!sampled.Lines.IsEmpty)
+            sampled = PresetSceneStyleProjection.ApplyLines(snapshot, sampled);
 
         var sb = new StringBuilder(256);
         sb.Append(request.TransparentBackground ? 'T' : 'O')
@@ -1041,20 +1077,26 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 for (int i = 0; i < _ownedPrepareSources.Count; i++)
                     await _prepareSources.Reader.ReadAsync().ConfigureAwait(false);
                 _prepareSources.Writer.Complete();
-                foreach (var ps in _ownedPrepareSources)
-                {
-                    try { await ps.DisposeAsync().ConfigureAwait(false); } catch { }
-                }
             }
-            await ReleaseLanesAsync(_source, lanes, sharedVideo, _previewPorts, releaseDevice: !_transferredPreviewOwnership).ConfigureAwait(false);
+            await ReleaseLanesAsync(_source, lanes, sharedVideo, _previewPorts,
+                releaseDevice: !_transferredPreviewOwnership, prepareSources: _ownedPrepareSources).ConfigureAwait(false);
         }
         finally { _prepareGate.Release(); }
     }
 
     internal static async ValueTask ReleaseLanesAsync(IEvaluatedFrameSource? source, IReadOnlyList<RenderLane> lanes,
-        IDisposable? sharedVideo, IDisposable? previewPorts = null, bool releaseDevice = true)
+        IDisposable? sharedVideo, IDisposable? previewPorts = null, bool releaseDevice = true,
+        IReadOnlyList<IEvaluatedFrameSource>? prepareSources = null)
     {
         List<Exception> failures = [];
+        if (prepareSources is not null)
+        {
+            foreach (var prepared in prepareSources)
+            {
+                try { await prepared.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception error) { failures.Add(error); }
+            }
+        }
         try { if (source is not null) await source.DisposeAsync().ConfigureAwait(false); }
         catch (Exception error) { failures.Add(error); }
         foreach (var lane in lanes)
@@ -1127,7 +1169,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         private readonly VulkanGpuZeroCopyEncoder _encoder;
         private readonly Channel<int> _freeLaneIndices;
         private Task _enqueueTail = Task.CompletedTask;
-        private bool _hasScheduledFrame;
+        private Task _admissionTail = Task.CompletedTask;
         private string? _lastScheduledStaticKey;
         private ImmutableArray<RenderMaterialDiagnostic> _lastMaterialDiagnostics = [];
         private ImmutableArray<RenderImageEffectDiagnostic> _lastImageEffectDiagnostics = [];
@@ -1178,7 +1220,6 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             // 确定性静态帧在准入阶段即跳过全部 CPU/GPU 渲染，直接复用上一帧驻留显存的 NV12 表面。
             if (staticKey is not null
                 && !capturePreviewBgra
-                && _hasScheduledFrame
                 && string.Equals(staticKey, _lastScheduledStaticKey, StringComparison.Ordinal))
             {
                 return Task.Run(async () =>
@@ -1217,15 +1258,12 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 }, CancellationToken.None);
             }
 
-            _hasScheduledFrame = true;
-            _lastScheduledStaticKey = staticKey;
-
-            bool singleDeviceMultiPrepare = _lanes.Count == 1 && _owner._prepareSources is not null;
+            bool pooled = _owner._prepareSources is not null;
             IEvaluatedFrameSource? acquiredPrepSource = null;
             int acquiredLaneIndex = -1;
             try
             {
-                if (singleDeviceMultiPrepare)
+                if (pooled)
                 {
                     acquiredPrepSource = await _owner.AcquirePooledPrepareSourceAsync(cancellationToken).ConfigureAwait(false);
                 }
@@ -1237,10 +1275,18 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             catch
             {
                 _owner.ReleasePooledPrepareSource(ref acquiredPrepSource);
-                myEnqueueDone.TrySetResult();
+                // 关闭操作可能已在等待当前队尾。撤销准入也要完成它，不能只回退字段。
+                _ = CompleteAfterPreviousAsync(previousEnqueue, myEnqueueDone);
                 throw;
             }
 
+            // 只有准入成功的帧才能作为下一帧的复用候选。等待资源时被取消的帧尚未提交。
+            _lastScheduledStaticKey = staticKey;
+
+            // 等前帧取得通道即可并行绘制，不能让晚帧抢占早帧需要的全部槽位。
+            Task previousAdmission = _admissionTail;
+            TaskCompletionSource? admitted = pooled ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+            if (admitted is not null) _admissionTail = admitted.Task;
             return Task.Run(async () =>
             {
                 int laneIndex = acquiredLaneIndex;
@@ -1271,64 +1317,34 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     }
 
                     linked.Token.ThrowIfCancellationRequested();
-                    if (singleDeviceMultiPrepare)
+                    if (admitted is not null)
                     {
-                        // 单 VkDevice 模式下 CPU Prepare 已完全并行并归还求值槽位；
-                        // 必须等待前序帧完成入队后再按帧序获取唯一 lane 与 DMA-BUF 槽位，
-                        // 彻底避免后续帧抢占全部槽位导致最早未提交帧循环等待死锁，同时保持 GPU 与异步 VAAPI 线程双缓冲重叠。
-                        await previousEnqueue.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                        waitedForPrevious = true;
+                        await previousAdmission.ConfigureAwait(false);
                         linked.Token.ThrowIfCancellationRequested();
                         if (Volatile.Read(ref _aborted) != 0)
                             throw new OperationCanceledException(linked.Token);
                         laneIndex = await _freeLaneIndices.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
                         laneAcquired = true;
-                        RenderLane lane = _lanes[laneIndex];
-
-                        slotIndex = _encoder.AcquireLaneSlot(laneIndex, linked.Token);
-                        slotAcquired = true;
-
-                        result = lane.Renderer.RenderToPackedNv12Target(
-                            drawRequest,
-                            _encoder.GetPackedNv12Surface(laneIndex),
-                            capturePreviewBgra);
-                        _encoder.FlushAndCopyLaneSlot(laneIndex, slotIndex);
-
-                        linked.Token.ThrowIfCancellationRequested();
-                        _encoder.EnqueueFrame(frameIndex, laneIndex, slotIndex, repeatPrevious: false);
-                        enqueued = true;
-
-                        _freeLaneIndices.Writer.TryWrite(laneIndex);
-                        laneReturned = true;
+                        admitted.TrySetResult();
                     }
-                    else
-                    {
-                        RenderLane lane = _lanes[laneIndex];
 
-                        // 多路或严格单帧准入模式下，本帧自准入起已独占该 lane，
-                        // 获取本 lane 的空闲 DMA-BUF 槽位后可与其他 lane 并行完成 Skia 绘制与 GPU 拷贝。
-                        slotIndex = _encoder.AcquireLaneSlot(laneIndex, linked.Token);
-                        slotAcquired = true;
+                    RenderLane lane = _lanes[laneIndex];
+                    slotIndex = _encoder.AcquireLaneSlot(laneIndex, linked.Token);
+                    slotAcquired = true;
+                    result = lane.Renderer.RenderToPackedNv12Target(drawRequest,
+                        _encoder.GetPackedNv12Surface(laneIndex), capturePreviewBgra);
+                    _encoder.FlushAndCopyLaneSlot(laneIndex, slotIndex);
 
-                        result = lane.Renderer.RenderToPackedNv12Target(
-                            drawRequest,
-                            _encoder.GetPackedNv12Surface(laneIndex),
-                            capturePreviewBgra);
-                        _encoder.FlushAndCopyLaneSlot(laneIndex, slotIndex);
-
-                        // staging_image 内容已完整拷入本 lane 的独立 DMA-BUF 槽位，立即归还 lane 开启后续帧渲染。
-                        _freeLaneIndices.Writer.TryWrite(laneIndex);
-                        laneReturned = true;
-
-                        await previousEnqueue.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                        waitedForPrevious = true;
-                        linked.Token.ThrowIfCancellationRequested();
-                        if (Volatile.Read(ref _aborted) != 0)
-                            throw new OperationCanceledException(linked.Token);
-
-                        _encoder.EnqueueFrame(frameIndex, laneIndex, slotIndex, repeatPrevious: false);
-                        enqueued = true;
-                    }
+                    // 同队列屏障保护 staging_image 复用。槽位 fence 在编码线程读取前等待。
+                    _freeLaneIndices.Writer.TryWrite(laneIndex);
+                    laneReturned = true;
+                    await previousEnqueue.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    waitedForPrevious = true;
+                    linked.Token.ThrowIfCancellationRequested();
+                    if (Volatile.Read(ref _aborted) != 0)
+                        throw new OperationCanceledException(linked.Token);
+                    _encoder.EnqueueFrame(frameIndex, laneIndex, slotIndex, repeatPrevious: false);
+                    enqueued = true;
 
                     _lastMaterialDiagnostics = result.MaterialDiagnostics;
                     _lastImageEffectDiagnostics = result.ImageEffectDiagnostics;
@@ -1370,9 +1386,20 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         _encoder.ReleaseLaneSlot(laneIndex, slotIndex);
                     if (laneAcquired && !laneReturned)
                         _freeLaneIndices.Writer.TryWrite(laneIndex);
-                    myEnqueueDone.TrySetResult();
+                    admitted?.TrySetResult();
+                    if (waitedForPrevious)
+                        myEnqueueDone.TrySetResult();
+                    else
+                        _ = CompleteAfterPreviousAsync(previousEnqueue, myEnqueueDone);
                 }
             }, CancellationToken.None);
+        }
+
+        // 取消可立即通知调用方，但 Finish / Dispose 依赖队尾来确认所有前序帧均已归还资源。
+        private static async Task CompleteAfterPreviousAsync(Task previous, TaskCompletionSource current)
+        {
+            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            current.TrySetResult();
         }
 
         public async ValueTask<GpuZeroCopyExportStats> FinishAsync(CancellationToken cancellationToken = default)

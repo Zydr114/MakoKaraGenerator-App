@@ -24,6 +24,26 @@ public sealed class V2MaterialUniformOutputContractTests
     }
 
     [Fact]
+    public void 单项写入计入资源身份节点名称与标量的全部字节()
+    {
+        var frame = Frame();
+        var output = new TextOutput(frame, ["material.uniform"]);
+        var handle = Resources.GetMaterial("a");
+        var id = handle.Identity;
+        const string node = "shader";
+        string name = new('x', 65_536);
+        long bytes = 256 + 5 * 24 + 96 + 8 + 2L * (id.PackageId.Length + id.Revision.Length + id.ExportId.Length + node.Length + name.Length);
+        long count = GraphBindingBudget.MaximumBytes / bytes;
+        void Write() => output.SetMaterialUniform(frame.Geometry[0].WithRuby, MaterialSlot.SungFill, handle, node, name, UniformValue.Float(.25));
+
+        for (int i = 0; i < count; i++) Write();
+        var failure = Assert.Throws<EffectOutputException>(Write);
+        Assert.Equal("GraphOutputBudgetExceeded", failure.Code);
+        Assert.Contains($"验证字节数超限，已用 {bytes * count}", failure.Message);
+        Assert.Same(failure, Assert.Throws<EffectOutputException>(() => output.Complete()));
+    }
+
+    [Fact]
     public void 未绑定shader身份的uniform先写保留原始序列且替换不吞intrinsic错误()
     {
         var frame = Frame(); var target = frame.Geometry[0].WithRuby; var output = new TextOutput(frame, ["material.uniform", "style.fill"]);

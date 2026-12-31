@@ -114,6 +114,51 @@ public sealed class ExportEncodingOptionsTests
         }
     }
 
+    [Theory]
+    [InlineData(1_000_000L, 1_065_536L)]
+    [InlineData(long.MaxValue - 66_559L, long.MaxValue - 1_023L)]
+    [InlineData(long.MaxValue - 65_537L, null)]
+    [InlineData(long.MaxValue - 65_536L, null)]
+    [InlineData(long.MaxValue, null)]
+    public void RemuxSizeMarginCannotOverflow(long maximum, long? expected)
+    {
+        var request = Request(ExportVideoFormat.OpaqueMp4, new()) with
+        {
+            AudioPath = "source.wav", MaximumOutputBytes = maximum,
+        };
+        foreach (var args in new[] { FfmpegCommandLine.BuildAudioRemux(request, "video.mp4"),
+                     FfmpegCommandLine.BuildVideoEncoding(request) })
+        {
+            if (expected is { } limit)
+                Assert.Equal(limit.ToString(System.Globalization.CultureInfo.InvariantCulture), Value(args, "-fs"));
+            else Assert.DoesNotContain("-fs", args);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemuxReleasesFinishedGpuArtifactOnArgumentFailureOrCancellation(bool cancel)
+    {
+        using var temp = new MakoKaraGenerator.TestSupport.TemporaryDirectory();
+        string video = temp.FilePath(".candidate.gpuenc.mp4"), target = temp.FilePath("candidate.mp4");
+        await File.WriteAllTextAsync(video, "temporary");
+        await File.WriteAllTextAsync(target, "original");
+        var request = Request(ExportVideoFormat.OpaqueMp4, new()) with
+        {
+            AudioPath = "source.wav", OutputPath = target,
+            FrameRate = cancel ? FrameRate.Fps30 : default, // 构造 -t 时即失败，尚未启动 FFmpeg。
+        };
+        var plan = new GpuZeroCopyEncoderPlan(request, "/dev/dri/renderD128", video, 20, null);
+        Task Remux() => new FfmpegMediaEncoder("unreachable").FinalizeGpuZeroCopyAsync(
+            plan, new(1, 9, 1, 0, 0), "test", new CancellationToken(cancel));
+        if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(Remux);
+        else await Assert.ThrowsAsync<DivideByZeroException>(Remux);
+        Assert.False(File.Exists(video));
+        Assert.Equal("original", await File.ReadAllTextAsync(target));
+        Assert.Single(Directory.GetFiles(temp.Path));
+    }
+
     private static string Value(IReadOnlyList<string> args, string name)
     {
         int index = Assert.Single(Enumerable.Range(0, args.Count), index => args[index] == name);

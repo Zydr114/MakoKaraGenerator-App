@@ -67,3 +67,28 @@ Linux Radeon 880M 设置 `MAKO_EXPORT_DISABLE_GPU_ZEROCOPY=1`，在同一 FFmpeg
 | 240 | 4 | 41.28 → 48.03 | 17.46 → 19.24 |
 
 机器有其他后台负载，特别是 6 路异步样本的系统 CPU 均值达到 80%，不宜据此认定在所有机器上 4 路最快。这里验证的是通用读回路径。尚未在 Windows RTX 4060 Laptop 实测，无法从 880M 核显数据推断独显的驱动、传输或编码收益。
+
+## Windows 混合显卡与 RTX 4060 Laptop 的排查
+
+代码可确认的风险有三项。第一，Vulkan 在有图形队列的设备中优先独显，其次核显。原先 FFmpeg 在 Windows 上始终按 NVENC、AMF、QSV 的探测顺序选择，混合厂商机器可能把绘制和编码分给不同设备。现把实际绘制设备的 PCI 厂商 ID 传给自动选择器，同厂编码器通过当前格式的实编码探测时优先使用。不可用或身份未知时仍按原探测结果选择，显式选择保持原值。Vulkan 和 FFmpeg 的设备编号不能直接互用，因此没有强制传入编号。同厂多卡也无法仅凭厂商 ID 确认物理设备一致。
+
+第二，选择自动编码器并显式指定编码速度时，现有界面和宿主约定使用软件编码。保留该设置语义。对照硬编时保持默认速度，核对实际 `h264_nvenc` 或 `hevc_nvenc`。第三，Windows 不经过 Linux 的 DMA-BUF 通道，独显仍要回读和上传。上面的异步化只能部分重叠等待。
+
+Windows 可在后端目录用 PowerShell 复测有字幕的同一片段。以下示例保留工程的效果与背景，比较回读和并发度，先运行上面的 Release 构建。
+
+```powershell
+$env:MAKO_REAL_PROJ_PATH = "D:\path\to\example.mkgproj"
+$env:MAKO_EXPORT_BENCH = "1"
+$env:MAKO_EXPORT_START_FRAME = "4110"
+$env:MAKO_EXPORT_FRAMES = "240"
+$env:MAKO_EXPORT_ENCODER = "auto"
+foreach ($lanes in 2,4,6) {
+    $env:MAKO_EXPORT_VULKAN_LANES = "$lanes"
+    foreach ($disable in 1,0) {
+        $env:MAKO_EXPORT_DISABLE_ASYNC_READBACK = "$disable"
+        dotnet test tests/MakoKaraGenerator.Backend.Worker.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~RealProjectExportBenchmarkTests" --logger "console;verbosity=detailed"
+    }
+}
+```
+
+对照 `RenderDeviceName`、`ActualVideoEncoder`、`RenderLanes`、`steadyFps`、`totalFps`，另看任务管理器的 3D、Copy、Video Encode 引擎及 CPU 各核心。若 Vulkan 已选 RTX 且 Auto 已选 NVENC，按厂商选择不会改变结果。没有这台机器的驱动、功耗、传输及实测结果，不能认定编码器选择就是其反慢原因。

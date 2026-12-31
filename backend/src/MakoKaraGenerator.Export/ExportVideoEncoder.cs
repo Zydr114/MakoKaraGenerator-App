@@ -252,11 +252,25 @@ public static class HardwareEncoderProbe
         => ResolveBestAsync(ffmpegPath, ExportVideoFormat.OpaqueMp4, requested, ct);
 
     internal static async Task<ExportVideoEncoder> ResolveBestAsync(string ffmpegPath, ExportVideoFormat format,
-        ExportVideoEncoder requested, CancellationToken ct)
+        ExportVideoEncoder requested, CancellationToken ct, uint? windowsRenderVendorId = null)
     {
         if (!format.Profile().SupportsHardware) return ExportVideoEncoder.Software;
         if (requested != ExportVideoEncoder.Auto) return requested;
         var working = await ProbeWorkingAsync(ffmpegPath, null, format, ct).ConfigureAwait(false);
+        return SelectWorking(working, windowsRenderVendorId);
+    }
+
+    internal static ExportVideoEncoder SelectWorking(IReadOnlyList<ExportVideoEncoder> working, uint? windowsRenderVendorId)
+    {
+        // Vulkan 与 FFmpeg 的设备排序没有对应关系。只优先采用同厂且通过当前格式实编码的后端。
+        ExportVideoEncoder? preferred = windowsRenderVendorId switch
+        {
+            0x10DE => ExportVideoEncoder.Nvenc,
+            0x1002 => ExportVideoEncoder.Amf,
+            0x8086 => ExportVideoEncoder.Qsv,
+            _ => null,
+        };
+        if (preferred is { } encoder && working.Contains(encoder)) return encoder;
         return working.Count > 0 ? working[0] : ExportVideoEncoder.Software;
     }
 

@@ -81,6 +81,11 @@ public sealed class SdkProjectionTests
     public void 演唱身份不随装载或采样改变但随源时间改变()
     {
         var first = StableIdentities.Occurrence(new("分支:一"), new("行/二"), new("字😀"), new(1000, 2000));
+        Assert.Equal("10:occurrence4:分支:一3:行/二3:字😀4:10004:2000", first.Value);
+        Assert.Equal("7:element4:节点:二0:0:", StableIdentities.ElementOwner(new("节点:二")));
+        string owner = new('字', 100);
+        Assert.Equal($"5:event4:kind19:9223372036854775807100:{owner}2:10",
+            StableIdentities.Event("kind", long.MaxValue, owner, 10).Value);
         Assert.Equal(first, StableIdentities.Occurrence(new("分支:一"), new("行/二"), new("字😀"), new(1000, 2000)));
         Assert.NotEqual(first, StableIdentities.Occurrence(new("分支:一"), new("行/二"), new("字😀"), new(1001, 2000)));
         Assert.NotEqual(StableIdentities.Occurrence(new("a:b"), new("c"), new("d"), new(0, 1)),

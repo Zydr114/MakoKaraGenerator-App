@@ -149,7 +149,8 @@ describe('画面页复用编排', () => {
     const page = await mount();
     page.options.selectedClipIds = ['a'];
     await act(async () => page.store.selectClip('a'));
-    expect(page.button('复制').disabled).toBe(true);
+    expect(page.host.querySelector('.orch-left [aria-label="复制"]')).toBeNull();
+    expect(page.button('更多结构操作')).toBeTruthy();
     const remove = vi.spyOn(page.store, 'removeNode');
     page.parts.onDelete();
     expect(remove).not.toHaveBeenCalled();

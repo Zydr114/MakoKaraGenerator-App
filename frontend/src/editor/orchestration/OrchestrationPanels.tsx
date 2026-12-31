@@ -460,6 +460,8 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   );
   const tree = (
     <StructurePane
+      picture={!!picture}
+      revision={session.latestRevision}
       view={view}
       actionNodeId={nodeId}
       applications={picture?.applications}

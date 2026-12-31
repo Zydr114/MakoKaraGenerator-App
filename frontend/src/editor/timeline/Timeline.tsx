@@ -35,6 +35,7 @@ import {
   onExplicitSeek,
   onManualBrowse,
   reattachPlayhead,
+  revealPausedSeek,
   setFixedPlayheadEnabled,
   shouldAutoScrollFixedPlayhead,
   type PlayheadFollowState,
@@ -162,12 +163,21 @@ export const Timeline = memo(function Timeline(props: {
 
   useEffect(() => observeTimelinePalette(spectrogramBackdrop, setPalette), [spectrogramBackdrop]);
 
-  // 显式 seek / 循环回绕时同步静态播放头位置
+  // 定位本句、字或前奏可以跳出当前视野。只响应本页发生的暂停定位，进页、停播和手动浏览均不拉回。
+  const previousReset = useRef(timelineReset);
   useEffect(() => {
     const nowUs = props.audio.playheadUs();
     livePlayheadUsRef.current = nowUs;
     setPlayheadUs(nowUs);
-  }, [props.audio, timelineReset, audioState.playing]);
+    if (props.page === 'picture' && previousReset.current !== timelineReset && !audioState.playing) {
+      const next = revealPausedSeek(viewportRef.current, nowUs, durationRef.current);
+      if (next !== viewportRef.current) {
+        viewportRef.current = next;
+        setViewport(next);
+      }
+    }
+    previousReset.current = timelineReset;
+  }, [props.audio, props.page, timelineReset, audioState.playing]);
 
   // 播放期间的视口跟随循环（单一时间戳驱动：视口 startUs 与播放头位置同帧严格锁死，零抖动）
   useEffect(() => {

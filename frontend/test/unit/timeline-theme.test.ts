@@ -7,6 +7,22 @@ import { drawAcousticBaseLayer, drawAcousticOverlayLayer } from '../../src/edito
 import { DEFAULT_TIMELINE_PREFERENCES } from '../../src/editor/timeline/timeline-preferences';
 
 describe('时间轴画布主题', () => {
+  it.each([false, true])('Adobe 使用独立波形与字幕轨颜色，播放头随强调色，频谱保留高对比度画笔 dark=%s', dark => {
+    const vars = (name: string) => name === '--tertiary-rgb' ? '64, 111, 215'
+      : ['--stage-rgb', '--stage-high-rgb'].includes(name) ? dark ? '43, 43, 43' : '222, 222, 222' : '';
+    const wave = buildTimelinePalette(vars, { skin: 'adobe', spectrogramBackdrop: false });
+    expect(wave.wavePeak).toBe(dark ? '#16835e' : '#469c81');
+    expect(wave.wavePeakPlayed).not.toBe(wave.wavePeak);
+    expect(wave.tokenCapsuleFill).toBe(dark ? '#0e1b32' : '#c9dcf0');
+    expect(wave.playhead).toBe('rgb(64, 111, 215)');
+    const spectrum = buildTimelinePalette(vars, { skin: 'adobe', spectrogramBackdrop: true });
+    const base = buildTimelinePalette(vars, { spectrogramBackdrop: true });
+    expect(spectrum.trackSurface).toBe(wave.trackSurface);
+    expect(spectrum.playhead).toBe(base.playhead);
+    expect(spectrum.tokenCapsuleFill).toBe(base.tokenCapsuleFill);
+    expect(spectrum.playheadOutline).toBeUndefined();
+  });
+
   it.each([false, true])('Synth 波形独立配色跟随明暗，频谱保留高对比度画笔 dark=%s', dark => {
     const vars = (name: string) => ['--stage-rgb', '--stage-high-rgb'].includes(name)
       ? dark ? '30, 30, 34' : '230, 229, 226' : '';
@@ -83,7 +99,7 @@ describe('时间轴画布主题', () => {
     const stop = observeTimelinePalette(false, p => updates.push(p));
     try {
       expect(updates.at(-1)?.radius.line).toBe(6);
-      for (const [skin, line, size] of [['fluent', 4, 12], ['adobe', 1, 11], ['macos', 5, 11.5], ['synth', 2, 11.5], ['pop', 9, 12]] as const) {
+      for (const [skin, line, size] of [['fluent', 4, 12], ['adobe', 0, 12], ['macos', 5, 11.5], ['synth', 2, 11.5], ['pop', 9, 12]] as const) {
         root.dataset.skin = skin;
         await vi.waitFor(() => {
           expect(updates.at(-1)?.radius.line).toBe(line);

@@ -5,7 +5,8 @@ export const adobeLayout = {
   pages: {
     appearance: { dock: 'beforeRight', leftWidth: 280, rightWidth: 370 },
     orchestration: { dock: 'beforeRight', leftWidth: 280, rightWidth: 350 },
-    picture: { dock: 'beforeRight' },
+    // 画面页按句找时间，时间轴贯穿窗口。两个独立编辑页仍给详细参数保留全高。
+    picture: { leftWidth: 256, rightWidth: 328 },
   },
   inspector: {
     groupStyle: 'table',

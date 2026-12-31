@@ -183,20 +183,35 @@ describe('工作区只消费布局声明', () => {
 describe('画面页', () => {
   const picture = { page: 'picture', className: 'picture' } as const;
 
-  it('各皮肤初始为 280 / 360 全高右栏，中等宽度只收左栏，极窄时恢复双侧覆盖', async () => {
+  it('Adobe 画面页使用通栏时间轴，其他风格保留全高右栏。中等宽度只收左栏，极窄时恢复双侧覆盖', async () => {
     for (const id of SKIN_IDS) {
       await render(id, undefined, picture);
-      expect(get('.picture .full-height-right .right.docked')).toBeTruthy();
-      expect(css('--left')).toBe('280px');
-      expect(css('--right')).toBe('360px');
+      const adobe = id === 'adobe';
+      expect(get('.picture .right.docked')).toBeTruthy();
+      expect(!!get('.full-height-right')).toBe(!adobe);
+      expect(css('--left')).toBe(adobe ? '256px' : '280px');
+      expect(css('--right')).toBe(adobe ? '328px' : '360px');
       await width(1024);
       expect(css('--left')).toBe('40px');
-      expect(get('.full-height-right .right.docked')).toBeTruthy();
+      expect(get('.right.docked')).toBeTruthy();
+      expect(!!get('.full-height-right')).toBe(!adobe);
       await width(959);
       expect(get('.work-banner')).toBeTruthy();
       expect(get('.work-rail.right')).toBeTruthy();
       expect(get('.full-height-right')).toBeNull();
       await width(1280);
+    }
+  });
+
+  it('Adobe 的画面页保留用户栏宽，切回独立编排和外观时仍是全高检查器', async () => {
+    localStorage.setItem('mako.layout.adobe.picture', '{"left":310,"right":390}');
+    await render('adobe', undefined, picture);
+    expect(css('--left')).toBe('310px');
+    expect(css('--right')).toBe('390px');
+    expect(get('.full-height-right, .joins')).toBeNull();
+    for (const page of ['orchestration', 'appearance'] as const) {
+      await render('adobe', undefined, { page });
+      expect(get('.full-height-right .right.docked')).toBeTruthy();
     }
   });
 

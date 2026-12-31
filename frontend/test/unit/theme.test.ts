@@ -305,7 +305,7 @@ describe('主题偏好', () => {
   it('升级时保留 MD3 种子，其他风格首次进入用各自的默认色，重载后分别恢复', () => {
     const storage = memoryStorage({ [THEME_STORAGE_KEY]: '{"mode":"dark","seed":"#abcd12","vivid":true}' });
     const store = new ThemeStore(storage, fakeQuery(false), fakeRoot());
-    const expected = { md3: '#ABCD12', fluent: '#0078D4', adobe: '#873AFB', macos: '#007AFF', synth: '#EA4E1B', pop: '#019BFE' };
+    const expected = { md3: '#ABCD12', fluent: '#0078D4', adobe: '#057AD4', macos: '#007AFF', synth: '#EA4E1B', pop: '#019BFE' };
     const colors = { md3: '#ABCD12', fluent: '#561102', adobe: '#654321', macos: '#ABCDEF', synth: '#189B5B', pop: '#FF308B' };
     for (const skin of SKIN_IDS) {
       store.set({ skin });

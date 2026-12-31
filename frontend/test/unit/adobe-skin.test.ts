@@ -11,14 +11,15 @@ function rgb(hex: string): Rgb {
 }
 
 describe('Adobe 紧凑工作台', () => {
-  it('两种模式下的主按钮均保留图标紫色，面板不会随用户选色偏色', () => {
-    expect(defaultSeed).toBe('#873AFB');
+  it('钴蓝为初始强调色，旧标志紫可选，面板不会随用户选色偏色', () => {
+    expect(defaultSeed).toBe('#057AD4');
     expect(presets[0]?.[0]).toBe(defaultSeed);
+    expect(presets).toContainEqual(['#873AFB', '标志紫']);
     for (const dark of [false, true]) {
       const original = buildScheme({ seed: defaultSeed, dark, vivid: false });
-      expect(original.secondary).toBe('#873afb');
+      expect(buildScheme({ seed: '873afb', dark, vivid: false }).secondary).toBe('#873afb');
       expect(buildScheme({ seed: 'bad', dark, vivid: false })).toEqual(original);
-      expect(buildScheme({ seed: '873afb', dark, vivid: false })).toEqual(original);
+      expect(buildScheme({ seed: '057ad4', dark, vivid: false })).toEqual(original);
       const bright = buildScheme({ seed: defaultSeed, dark, vivid: true });
       expect(bright['primary-container']).not.toEqual(original['primary-container']);
       expect(bright['code-keyword']).not.toEqual(original['code-keyword']);

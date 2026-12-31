@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.127.0**、API 合同 **1.84.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 117 个路径、132 个显式方法、108 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.127.0**、API 合同 **1.87.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 117 个路径、132 个显式方法、108 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -84,7 +84,7 @@
 }
 ```
 
-实际字段按 `type` 的 OpenAPI 分支发送。当前 108 个命令包括：
+实际字段按 `type` 的 OpenAPI 分支发送。新建分支使用 `lyrics.addBranch`。附带文件或粘贴文字时使用 `configuredBranch` 目标。声部和和声通常用 `custom`、`independent`、`Karaoke`，翻译通常用 `translation`、`followPrimary`、`Static`，另行确认主行关联。当前 109 个命令包括：
 
 - 歌词正文、行、来源、元素拆合/重排、TTML/ruby segment 时间轴；
 - token/line 打点、清除、微调、平移和批量时间；

@@ -2,6 +2,11 @@ using System.Text.Json.Serialization;
 
 namespace MakoKaraGenerator.Backend.Contracts;
 
+/// <summary>使用显式角色、时间策略和动画策略一次创建来源。</summary>
+[JsonConverter(typeof(ProjectCommandJsonConverter))]
+public sealed record AddBranchCommandDto(string? Name, ProjectLyricBranchRole? Role, ProjectLyricTimingMode? TimingMode,
+    string? AnimationPolicy, string? Language = null) : ProjectCommandDto("lyrics.addBranch");
+
 /// <summary>新增空翻译来源，沿共享用例保留 FollowPrimary 默认值。</summary>
 [JsonConverter(typeof(ProjectCommandJsonConverter))]
 public sealed record AddTranslationBranchCommandDto(string? Name, string? Language = null)

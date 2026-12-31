@@ -1,5 +1,9 @@
 # 前后端 API 执行合同
 
+## 1.87.0 歌词分支创建
+
+`lyrics.addBranch` 需要 `name`、非主 `role`、`timingMode` 和 `animationPolicy`（`Karaoke` 或 `Static`），`language` 可省略或为 null。分支与显示程序一次提交、一次撤销，返回 `branchResult.selectedBranchId`。导入和追加的 `destination.kind=configuredBranch` 接收相同字段，行与配置一并提交，返回原有 `importResult`。旧目标和翻译命令行为不变。工程 Schema 仍为 43。
+
 ## 1.86.0 时间帧几何测量
 
 能力 `orchestration.measurements.time-geometry-v1` 允许已提交工程请求 `mode=time`、`geometryOnly=true`。此时 `samplingProfile=time-geometry-v1`，`png` 和 `pngSha256` 必须同时显式为 null，几何仍为画布坐标。布局参考和编辑候选不支持此选项。省略或传 false 保持同帧 PNG 行为。HTTP 协议版本、产品版本和工程 Schema 保持不变。
@@ -192,7 +196,7 @@ OpenAPI使用[固定3.1.0标准](https://spec.openapis.org/oas/v3.1.0.html)及JS
 
 ## 3. 冻结范围与已知限制
 
-当前 108 种工程命令，见[列表](api-index.md)及[时间动作行为§6.5](../docs/architecture/backend-api.md#65-时间动作与严格命令分型0770)。精确修订、一次历史/no-op保redo、回执和领域门禁保持。四个背景命令和`project.applyEdits`复用原编辑用例；编辑候选只读，不写工程历史。
+当前 109 种工程命令，见[列表](api-index.md)及[时间动作行为§6.5](../docs/architecture/backend-api.md#65-时间动作与严格命令分型0770)。精确修订、一次历史/no-op保redo、回执和领域门禁保持。四个背景命令和`project.applyEdits`复用原编辑用例；编辑候选只读，不写工程历史。
 
 各任务的当前输入范围读取对应`sourceProfiles`，不能从兼容单值`sourceProfile`、其他任务能力或版本推断。原静态、直接包、包与预设来源保留；需准备的图片、视频、包字体等闭包使用`runtime-project-input-v1`。Host在Writer下固定领域源与授权引用，在Writer外准备不可变输入，Worker核验完整身份并交原Runtime；HTTP不接主机路径或私有grant。旧图片profile的2MiB/4096等预算属于其独立历史路径。导出`quality`可为draft/standard/high；帧数、时长、媒体、音频及存储限额由实际部署能力公布，可空字段省略表示未设置该限额。源码实现、离线合同校验、真实Worker/HTTP、像素和浏览器验收分别登记。
 
@@ -225,7 +229,7 @@ W4首个有限切片见[行为§13.5](../docs/architecture/backend-api.md#135-�
 
 ## 5. 验证边界
 
-当前冻结检查覆盖 116 个路径、131 个显式方法、786 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 108 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状；完整原始报告、Range、SSE仍需按业务验收场景验证。例子只说明wire形状，不能验证身份、修订、租约、时序、真实像素或canonical SHA。
+当前冻结检查覆盖 117 个路径、132 个显式方法、795 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 109 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状；完整原始报告、Range、SSE仍需按业务验收场景验证。例子只说明wire形状，不能验证身份、修订、租约、时序、真实像素或canonical SHA。
 
 1.23.0新增G20-B有限createNode/copySubtree、两个capability与createdNodeIds；1.22.0新增G21-B四种属性/动画命令、G22-A固定几何参考GET、G23四种手工前奏/提示容器命令与完整leadIns投影、G24单句局部微调GET/set；两个新增读取均严格唯一query/精确修订，line transform与layout.slotAnimation保留显式null。1.21.0新增G21内部布局默认位置命令、layoutResult与capability，placement可显式null清除且仅作用于已有容器内部布局；1.20.0新增G20六种有限结构命令、structureResult与capability，见[行为§13.11](../docs/architecture/backend-api.md#g20-structure-0910)及实施§53；1.19.0含G19-B四种片段生命周期命令、clipResult、capability声明及当前生成的schema与正反例，见行为§13.10及实施记录§52；1.18.0为上一版G19片段范围与编排投影，见行为§13.9及实施记录§51；1.17.0为上一版G18快速布局，1.15.0为上一版G16候选试看，见G16候选试看行为§13.6及实施记录；1.14.0为上一版R3/W4合同历史。R3固定 `ProjectPresetApplicationSourceDto` 的 nullable source 字段 wire schema，并公布 `project-sessions.preset-applications.read` capability；1.13.0为W4/G15上一版合同历史，保留其编排读模型与默认容器命令说明。模板库1.9.0的schema／例子及0.83旧264 schema／756例逐项保持；1.10.0新增四种工程命令和严格四类目标union，1.12.0新增工程预设分配读模型及严格精确修订读取。G11的382回归／340HTTP保持§39，S3d的602相关回归/5089HTTP保持§38，其他历史分别保留§32～37，不累加。
 

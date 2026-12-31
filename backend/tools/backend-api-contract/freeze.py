@@ -34,10 +34,10 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.86.0"
-BASELINE = "2e5738c4dffac69ef6d504458609c33a59110d3d"
+CONTRACT = "1.87.0"
+BASELINE = "7737b9725e9d5b647c6b54542a5e42da5ea0b276"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
-FREEZE_DATE = "2026-12-30"
+FREEZE_DATE = "2026-12-31"
 BEHAVIOR = "docs/architecture/backend-api.md"
 TOOL = Path(__file__).resolve().parent
 
@@ -589,6 +589,7 @@ def generate(metadata):
         ("composition.setOutputDuration", "SetOutputDurationCommandDto", ["durationUs"]),
         ("composition.useLyricsEnd", "UseLyricsEndCommandDto", []),
         ("composition.useAudioDuration", "UseAudioDurationCommandDto", []),
+        ("lyrics.addBranch", "AddBranchCommandDto", ["name", "language", "role", "timingMode", "animationPolicy"]),
         ("lyrics.addTranslationBranch", "AddTranslationBranchCommandDto", ["name", "language"]),
         ("lyrics.configureBranch", "ConfigureBranchCommandDto", ["branchId", "name", "language", "role", "timingMode"]),
         ("lyrics.removeBranch", "RemoveBranchCommandDto", ["branchId"]),
@@ -643,6 +644,7 @@ def generate(metadata):
         raise ValueError("Unreviewed import split rule names")
     destination_shapes = [
         ("ExistingLyricsDestinationDto", "existing", ["branchId"]),
+        ("ConfiguredBranchLyricsDestinationDto", "configuredBranch", ["name", "language", "role", "timingMode", "animationPolicy"]),
         ("NewBranchLyricsDestinationDto", "newBranch", ["name", "role"]),
         ("NewTranslationLyricsDestinationDto", "newTranslation", ["name"]),
         ("AllSourcesLyricsDestinationDto", "allSources", []),
@@ -651,24 +653,26 @@ def generate(metadata):
         info = metadata[clr_name]
         if info.get("baseType") != "LyricsImportDestinationDto" or {p["name"] for p in info["properties"]} != {"kind", *fields}:
             raise ValueError(f"Unreviewed import destination shape: {clr_name}")
-        expected_types = {"kind": "String", **{field: "ProjectLyricBranchRole" if field == "role" else "String" for field in fields}}
+        expected_types = {"kind": "String", **{field: {"role": "ProjectLyricBranchRole", "timingMode": "ProjectLyricTimingMode"}.get(field, "String") for field in fields}}
         if {p["name"]: p["type"] for p in info["properties"]} != expected_types:
             raise ValueError(f"Unreviewed import destination field types: {clr_name}")
         component = schema_for(clr_name, "request")["$ref"].split("/")[-1]
         props = schemas[component]["properties"]
         props["kind"] = {"type": "string", "const": kind}
         for field in fields:
-            if "anyOf" in props[field]:
+            if field != "language" and "anyOf" in props[field]:
                 props[field] = props[field]["anyOf"][0]
         if kind == "existing":
             props["branchId"].update(minLength=1, maxLength=128, pattern=r"\S")
-        if kind == "newBranch":
+        if kind == "configuredBranch":
+            props["animationPolicy"] = {"type": "string", "enum": ["Karaoke", "Static"]}
+        if kind in ("configuredBranch", "newBranch"):
             props["role"] = {"type": "string", "enum": ["translation", "annotation", "custom"]}
-        schemas[component] = object_schema(props, ["kind"] + fields, strict=True)
+        schemas[component] = object_schema(props, ["kind"] + [field for field in fields if field != "language"], strict=True)
         schemas[component]["x-clr-type"] = "MakoKaraGenerator.Backend.Contracts." + clr_name
     schemas["LyricsImportDestinationDtoInput"] = {"oneOf": [ref(name + "Input") for name, _, _ in destination_shapes]}
-    schemas["ImportLyricsDestinationInput"] = {"oneOf": [ref("ExistingLyricsDestinationDtoInput"), ref("NewBranchLyricsDestinationDtoInput"), ref("AllSourcesLyricsDestinationDtoInput")]}
-    schemas["AppendLyricsDestinationInput"] = {"oneOf": [ref("ExistingLyricsDestinationDtoInput"), ref("NewTranslationLyricsDestinationDtoInput")]}
+    schemas["ImportLyricsDestinationInput"] = {"oneOf": [ref("ExistingLyricsDestinationDtoInput"), ref("ConfiguredBranchLyricsDestinationDtoInput"), ref("NewBranchLyricsDestinationDtoInput"), ref("AllSourcesLyricsDestinationDtoInput")]}
+    schemas["AppendLyricsDestinationInput"] = {"oneOf": [ref("ExistingLyricsDestinationDtoInput"), ref("ConfiguredBranchLyricsDestinationDtoInput"), ref("NewTranslationLyricsDestinationDtoInput")]}
     schema_for("LyricsImportOptionsDto", "request")
     if {p["name"] for p in metadata["LyricsImportOptionsDto"]["properties"]} != {"importerId", "encodingName", "splitRule", "estimateSplitTimes", "sourceBranchId"}:
         raise ValueError("Unreviewed import options shape")
@@ -677,7 +681,7 @@ def generate(metadata):
     option_schema["additionalProperties"] = False
     option_schema["properties"]["splitRule"].update(default="none")
     option_schema["properties"]["estimateSplitTimes"].update(default=False)
-    option_schema["description"] = "options 可省略；出现时必须是对象。importerId/encodingName可省略或null，未知值沿原自动回退。splitRule/estimateSplitTimes可省略取none/false，显式null拒绝。sourceBranchId可省略但不可null；existing/newBranch 导入多来源文档时须明确选择源分支。allSources 目标不能同时携带 sourceBranchId。"
+    option_schema["description"] = "options 可省略；出现时必须是对象。importerId/encodingName可省略或null，未知值沿原自动回退。splitRule/estimateSplitTimes可省略取none/false，显式null拒绝。sourceBranchId可省略但不可null；existing/configuredBranch/newBranch 导入多来源文档时须明确选择源分支。allSources 目标不能同时携带 sourceBranchId。"
     for typ, clr_name, fields in typed_commands:
         info = metadata[clr_name]
         actual = {p["name"] for p in info["properties"]}
@@ -695,7 +699,7 @@ def generate(metadata):
             value = generated["properties"][field]
             keep_nullable = ((typ == "lyrics.addLine" and field == "afterLineId")
                              or (typ == "composition.setOutputDuration" and field == "durationUs")
-                             or (typ in ("lyrics.addTranslationBranch", "lyrics.configureBranch") and field == "language")
+                             or (typ in ("lyrics.addBranch", "lyrics.addTranslationBranch", "lyrics.configureBranch") and field == "language")
                              or (typ == "lyrics.linkPrimaryLine" and field == "primaryLineId")
                              or (typ == "orchestration.setLayoutDefaultPlacement" and field == "placement"))
             props[field] = value["anyOf"][0] if "anyOf" in value and not keep_nullable else value
@@ -721,6 +725,9 @@ def generate(metadata):
         if typ == "composition.setFrameRate":
             for field in ("numerator", "denominator"):
                 props[field]["minimum"] = 1
+        if typ == "lyrics.addBranch":
+            props["role"] = {"type": "string", "enum": ["translation", "annotation", "custom"]}
+            props["animationPolicy"] = {"type": "string", "enum": ["Karaoke", "Static"]}
         if typ in ("lyrics.configureBranch", "lyrics.removeBranch", "lyrics.linkPrimaryLine"):
             for field in ("branchId", "lineId", "primaryLineId"):
                 if field in props:
@@ -789,7 +796,7 @@ def generate(metadata):
                 "items": {"type": "string", "minLength": 1, "pattern": r"\S"}}
         required_fields = [field for field in fields if not (
             typ == "lyrics.addLine" and field == "afterLineId"
-            or typ == "lyrics.addTranslationBranch" and field == "language"
+            or typ in ("lyrics.addTranslationBranch", "lyrics.addBranch") and field == "language"
             or typ == "lyrics.importAsset" and field == "options")]
         if typ in ("orchestration.previewBasicLayout", "orchestration.applyBasicLayout"):
             required_fields = [field for field in fields if field not in ("selectedLineIds", "smartAlignment")]
@@ -1254,7 +1261,7 @@ def inventory(spec, operations):
             successful.append(f"{status} · {label}{'（无body）' if o['method'] == 'HEAD' else ''}")
         lines.append(f"| {o['method']} | `{o['path']}` | {auth} | {o['request']} | {'<br>'.join(successful)} | §{o['section']} |")
     command_count = len(spec["components"]["schemas"]["ProjectCommandDtoInput"]["oneOf"])
-    lines += ["", "请求名对应 Contracts DTO；OpenAPI 内共享输入DTO带 Input 后缀，保留null的原始报告带 Raw 后缀。upload=原始字节/单文件multipart；asset/png/video=受认证字节；analysis=原Core完整JSON；sse=事件流。", "", "## 当前工程命令", "", "| type | 必需业务字段 |", "|---|---|", "| `lyrics.setTimeRange` | `target.branchId`、`target.lineId`、可选`target.tokenId`、字符串`startUs/endUs` |", "| `history.undo` | 无 |", "| `history.redo` | 无 |", "| `audio.analysis.apply` | `analysisJobId`，当前live、成功、同源分析任务 |", "| `audio.analysis.clear` | 无 |", "| `lyrics.stampTokenStart` / `lyrics.stampTokenEnd` | 完整元素`target`、字符串`playheadUs` |", "| `lyrics.clearTokenTime` | 完整元素`target` |", "| `lyrics.nudgeTokenTime` | 完整元素`target`、整数`frameDelta` |", "| `lyrics.shiftLine` | 整行`target`、字符串`deltaUs` |", "| `lyrics.setTokenTimes` | 1..1000个`changes`，各含完整元素`target`及字符串`startUs/endUs` |", "| `lyrics.setLineText` / `lyrics.setRubyText` | 行/元素`target`、必填非null的`text`（允许空串） |", "| `lyrics.addLine` | `branchId`、可省略或null的`afterLineId`（末尾追加） |", "| `lyrics.duplicateLine` / `lyrics.removeLine` | 行`target` |", "| `composition.setCanvasSize` | 正整数`width/height`（允许奇数） |", "| `composition.setFrameRate` | 正整数`numerator/denominator` |", "| `composition.setBackgroundColor` | 必填四个0..255整数`red/green/blue/alpha` |", "| `composition.setOutputDuration` | 必填`durationUs`：null或正Int64微秒字符串 |", "| `composition.useLyricsEnd` / `composition.useAudioDuration` | 无 |", "| `lyrics.addTranslationBranch` | 必填非null的`name`；`language`可省略/null |", "| `lyrics.configureBranch` | 必填`branchId/name/language/role/timingMode`；`language`可null |", "| `lyrics.removeBranch` | 必填非空白`branchId` |", "| `lyrics.linkPrimaryLine` | 必填`branchId/lineId/primaryLineId`；`primaryLineId`可null解除 |", "| `lyrics.splitToken` / `lyrics.mergeToken` | 元素`target` |", "| `lyrics.reorderToken` | 元素`target`、整数`destinationIndex`、必填布尔`reassignTimeSlots` |", "| `lyrics.resplitLine` | 行`target`、必填字符串数组`segments`（最多20000）、必填布尔`estimateTimes` |", "| `lyrics.resplitBranch` | `branchId`、字符串枚举`rule`、必填布尔`estimateTimes` |", "| `lyrics.importAsset` | 授权`assetId`、严格`destination`（existing/newBranch）、可省略对象`options` |", "| `lyrics.appendText` | 必填非null的`text`、严格`destination`（existing/newTranslation） |", "| `presetApplications.apply` | `templateLibraryId/templateId/templateRevision`、1..1000个严格目标`targets`、可选`branchInputs` |", "| `presetApplications.update` | `applicationId`、`templateLibraryId/templateId/templateRevision`、可选`branchInputs` |", "| `presetApplications.setEnabled` | `applicationId`、布尔`enabled` |", "| `presetApplications.remove` | 1..1000个不重复`applicationIds` |", "| `orchestration.setDefaultContainer` | 非空白、当前工程现有歌词容器的`branchId/containerId` |", "| `orchestration.setLayoutDefaultPlacement` | `containerId`与显式`placement`（对象或null；null清除内部布局默认位置） |", "| `orchestration.setNodeGeometry` | `nodeId/placement/referenceRect`（完整对象，不可null） |", "| `orchestration.setLayoutSettings` | `containerId/safeArea/maxWidthRatio`（完整安全区） |", "| `orchestration.setSlotAnimation` | `containerId/slotAnimation`（完整对象或显式null） |", "| `orchestration.setProgramAnimationPolicy` | `branchId/animationPolicy`（命名枚举或显式null） |", "| `orchestration.setProgramLeadInStyle` | `branchId/style`；style为完整非空前奏样式 |", "| `orchestration.createLeadIn` / `orchestration.updateLeadIn` | `branchId/leadInId/name/targetLineId/durationUs/enabled/styleOverride`，全部必填；name可为null，styleOverride为null时继承程序样式 |", "| `orchestration.deleteLeadIn` | `branchId/leadInId` |", "| `orchestration.setLineLocalTransform` | `branchId/lineId/transform`，transform为完整对象或显式null |", "| `orchestration.createClip` | `branchId/clipId/lineIds/containerId`；`name`可省略或显式null；lineIds为1..1000个非空稳定行ID |", "| `orchestration.renameClip` | `branchId/clipId/name`；name必须显式提供，可用null清除 |", "| `orchestration.setClipContainer` | `branchId/clipId/containerId` |", "| `orchestration.deleteClip` | `branchId/clipId` |", "| `orchestration.previewBasicLayout` / `orchestration.applyBasicLayout` | `branchId/preset/layoutName/slotNames/selectedSegmentName/retainedSegmentName`；`selectedLineIds`可省略或显式null表示整来源，非null数组表示连续范围并按G19规则校验。仅 `KaraokeDouble` 可传可选布尔值 `smartAlignment`，开启重算水平偏移，关闭归零，省略保留。片段布局仅支持独立计时、Karaoke来源，其他来源返回`UnsupportedSource` |", "", f"{command_count}种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications.apply/update 在 Writer 外固定库快照，配方覆写与复制直接使用工程快照；schema不证明目标存在或领域边界合法。", "", "S1提供来源列表、完整歌词编辑窗口（原始时间状态、关联主行、注音）与标量设置读取；三者必须携带expectedRevision，分页窗口不得混合修订。分页默认offset=0、limit=100，limit范围1..100；nextOffset在终页省略。完整JSON最多1MiB、来源/行/元素/注音组/注音片段合计最多20000条，超限413 resourceTooLarge，不截断单行。S3a五种歌词操作可提供feedback与真实selection建议，六种设置命令省略feedback。S3b新增/删除来源真实变化时提供branchResult.selectedBranchId；配置/关联/失败/no-op省略。来源ID沿Core非空白原值，不新增128字符上限；language/primaryLineId的必填字段显式null与缺字段不同。元素结构五命令的输入ID为非空白且最多128字符；tokenResult提供真实changedLineCount、可选selection及共享切分计数，不提供巨型身份映射。来源重切累计改变行完整投影最多16MiB，单行仍受1MiB/20000条目限制，超限整批不变。再次导入/粘贴追加复用共享用例；文件报告完整保留27字段，offsetUs为有符号Int64字符串，Error诊断与合法行并存不等同失败。options省略取原默认，显式null拒绝；输入目的地严格区分两命令。完整最终新/替换行仍受1MiB/20000项及累计16MiB预算，准备工作逻辑64MiB，成功回执受实际配置64KiB限制。波形提供同次音频准备的元数据和有界min/max float32 little-endian窗口，最多8192桶；元数据不接受query，窗口四字段必须唯一提供且拒绝未知query。Range一律400，HEAD所有状态无body。整个Host已保留峰值payload预算64MiB，不含临时prepare/窗口/元数据；缓存不足不阻断create/open，不可用有明确reason。身份不绑定歌词修订，不保证与浏览器逐sample对齐。历史静态样式批次仅canonical静态继承读写；后续公共package与当前统一Runtime来源见对应章节。Application用例、内部Worker能力和未来草案不能当作HTTP实现；编排编辑及 Worker 同帧测量见执行合同；schema不证明真实Runtime像素或完整编排作者验收。", ""]
+    lines += ["", "请求名对应 Contracts DTO；OpenAPI 内共享输入DTO带 Input 后缀，保留null的原始报告带 Raw 后缀。upload=原始字节/单文件multipart；asset/png/video=受认证字节；analysis=原Core完整JSON；sse=事件流。", "", "## 当前工程命令", "", "| type | 必需业务字段 |", "|---|---|", "| `lyrics.setTimeRange` | `target.branchId`、`target.lineId`、可选`target.tokenId`、字符串`startUs/endUs` |", "| `history.undo` | 无 |", "| `history.redo` | 无 |", "| `audio.analysis.apply` | `analysisJobId`，当前live、成功、同源分析任务 |", "| `audio.analysis.clear` | 无 |", "| `lyrics.stampTokenStart` / `lyrics.stampTokenEnd` | 完整元素`target`、字符串`playheadUs` |", "| `lyrics.clearTokenTime` | 完整元素`target` |", "| `lyrics.nudgeTokenTime` | 完整元素`target`、整数`frameDelta` |", "| `lyrics.shiftLine` | 整行`target`、字符串`deltaUs` |", "| `lyrics.setTokenTimes` | 1..1000个`changes`，各含完整元素`target`及字符串`startUs/endUs` |", "| `lyrics.setLineText` / `lyrics.setRubyText` | 行/元素`target`、必填非null的`text`（允许空串） |", "| `lyrics.addLine` | `branchId`、可省略或null的`afterLineId`（末尾追加） |", "| `lyrics.duplicateLine` / `lyrics.removeLine` | 行`target` |", "| `composition.setCanvasSize` | 正整数`width/height`（允许奇数） |", "| `composition.setFrameRate` | 正整数`numerator/denominator` |", "| `composition.setBackgroundColor` | 必填四个0..255整数`red/green/blue/alpha` |", "| `composition.setOutputDuration` | 必填`durationUs`：null或正Int64微秒字符串 |", "| `composition.useLyricsEnd` / `composition.useAudioDuration` | 无 |", "| `lyrics.addBranch` | 必填`name/role/timingMode/animationPolicy`，可选`language`，一次创建分支及显示程序 |", "| `lyrics.addTranslationBranch` | 必填非null的`name`；`language`可省略/null |", "| `lyrics.configureBranch` | 必填`branchId/name/language/role/timingMode`；`language`可null |", "| `lyrics.removeBranch` | 必填非空白`branchId` |", "| `lyrics.linkPrimaryLine` | 必填`branchId/lineId/primaryLineId`；`primaryLineId`可null解除 |", "| `lyrics.splitToken` / `lyrics.mergeToken` | 元素`target` |", "| `lyrics.reorderToken` | 元素`target`、整数`destinationIndex`、必填布尔`reassignTimeSlots` |", "| `lyrics.resplitLine` | 行`target`、必填字符串数组`segments`（最多20000）、必填布尔`estimateTimes` |", "| `lyrics.resplitBranch` | `branchId`、字符串枚举`rule`、必填布尔`estimateTimes` |", "| `lyrics.importAsset` | 授权`assetId`、严格`destination`（existing/configuredBranch/newBranch）、可省略对象`options` |", "| `lyrics.appendText` | 必填非null的`text`、严格`destination`（existing/configuredBranch/newTranslation） |", "| `presetApplications.apply` | `templateLibraryId/templateId/templateRevision`、1..1000个严格目标`targets`、可选`branchInputs` |", "| `presetApplications.update` | `applicationId`、`templateLibraryId/templateId/templateRevision`、可选`branchInputs` |", "| `presetApplications.setEnabled` | `applicationId`、布尔`enabled` |", "| `presetApplications.remove` | 1..1000个不重复`applicationIds` |", "| `orchestration.setDefaultContainer` | 非空白、当前工程现有歌词容器的`branchId/containerId` |", "| `orchestration.setLayoutDefaultPlacement` | `containerId`与显式`placement`（对象或null；null清除内部布局默认位置） |", "| `orchestration.setNodeGeometry` | `nodeId/placement/referenceRect`（完整对象，不可null） |", "| `orchestration.setLayoutSettings` | `containerId/safeArea/maxWidthRatio`（完整安全区） |", "| `orchestration.setSlotAnimation` | `containerId/slotAnimation`（完整对象或显式null） |", "| `orchestration.setProgramAnimationPolicy` | `branchId/animationPolicy`（命名枚举或显式null） |", "| `orchestration.setProgramLeadInStyle` | `branchId/style`；style为完整非空前奏样式 |", "| `orchestration.createLeadIn` / `orchestration.updateLeadIn` | `branchId/leadInId/name/targetLineId/durationUs/enabled/styleOverride`，全部必填；name可为null，styleOverride为null时继承程序样式 |", "| `orchestration.deleteLeadIn` | `branchId/leadInId` |", "| `orchestration.setLineLocalTransform` | `branchId/lineId/transform`，transform为完整对象或显式null |", "| `orchestration.createClip` | `branchId/clipId/lineIds/containerId`；`name`可省略或显式null；lineIds为1..1000个非空稳定行ID |", "| `orchestration.renameClip` | `branchId/clipId/name`；name必须显式提供，可用null清除 |", "| `orchestration.setClipContainer` | `branchId/clipId/containerId` |", "| `orchestration.deleteClip` | `branchId/clipId` |", "| `orchestration.previewBasicLayout` / `orchestration.applyBasicLayout` | `branchId/preset/layoutName/slotNames/selectedSegmentName/retainedSegmentName`；`selectedLineIds`可省略或显式null表示整来源，非null数组表示连续范围并按G19规则校验。仅 `KaraokeDouble` 可传可选布尔值 `smartAlignment`，开启重算水平偏移，关闭归零，省略保留。片段布局仅支持独立计时、Karaoke来源，其他来源返回`UnsupportedSource` |", "", f"{command_count}种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications.apply/update 在 Writer 外固定库快照，配方覆写与复制直接使用工程快照；schema不证明目标存在或领域边界合法。", "", "S1提供来源列表、完整歌词编辑窗口（原始时间状态、关联主行、注音）与标量设置读取；三者必须携带expectedRevision，分页窗口不得混合修订。分页默认offset=0、limit=100，limit范围1..100；nextOffset在终页省略。完整JSON最多1MiB、来源/行/元素/注音组/注音片段合计最多20000条，超限413 resourceTooLarge，不截断单行。S3a五种歌词操作可提供feedback与真实selection建议，六种设置命令省略feedback。S3b新增/删除来源真实变化时提供branchResult.selectedBranchId；配置/关联/失败/no-op省略。来源ID沿Core非空白原值，不新增128字符上限；language/primaryLineId的必填字段显式null与缺字段不同。元素结构五命令的输入ID为非空白且最多128字符；tokenResult提供真实changedLineCount、可选selection及共享切分计数，不提供巨型身份映射。来源重切累计改变行完整投影最多16MiB，单行仍受1MiB/20000条目限制，超限整批不变。再次导入/粘贴追加复用共享用例；文件报告完整保留27字段，offsetUs为有符号Int64字符串，Error诊断与合法行并存不等同失败。options省略取原默认，显式null拒绝；输入目的地严格区分两命令。完整最终新/替换行仍受1MiB/20000项及累计16MiB预算，准备工作逻辑64MiB，成功回执受实际配置64KiB限制。波形提供同次音频准备的元数据和有界min/max float32 little-endian窗口，最多8192桶；元数据不接受query，窗口四字段必须唯一提供且拒绝未知query。Range一律400，HEAD所有状态无body。整个Host已保留峰值payload预算64MiB，不含临时prepare/窗口/元数据；缓存不足不阻断create/open，不可用有明确reason。身份不绑定歌词修订，不保证与浏览器逐sample对齐。历史静态样式批次仅canonical静态继承读写；后续公共package与当前统一Runtime来源见对应章节。Application用例、内部Worker能力和未来草案不能当作HTTP实现；编排编辑及 Worker 同帧测量见执行合同；schema不证明真实Runtime像素或完整编排作者验收。", ""]
     completion_position = next(i for i, line in enumerate(lines) if line.startswith("| `orchestration.createClip`"))
     lines[completion_position:completion_position] = [
         "| `orchestration.setTextBlocks` | `songFields/blocks`，一次替换字段表并新建或更新指定的独立文本块，新建时可绑定内置模板，按块、行和片段设置稀疏覆写 |",
@@ -1319,7 +1326,7 @@ def inventory(spec, operations):
         "| `lyrics.addRubySegment` | 四级`target`、`text`、必填可null的`afterSegmentId`；新片段无时间 |",
         "| `lyrics.reorderRubySegments` | 四级`target`及完整`orderedSegmentIds` |",
         "| `lyrics.setRubySegmentTimes` | 1..1000条`changes[{target,startUs,endUs}]` |", "",
-        "四级目标为branchId/lineId/tokenId/rubyId，五级再加segmentId。严格字段不可混用旧token目标或CLR别名。rubyResult提供真实数量/目标/建议选择/新身份；撤销重做保真实反馈。segments读模型保时间与状态，完整预算计入每个片段。多来源文档用 existing/newBranch 导入时须 options.sourceBranchId；allSources 一次追加全部分支且不能同时携带 sourceBranchId。全文档导出 scope=document 且只能 ttml.project，禁止 branchId 含 null。详细行为见§18。", ""]
+        "四级目标为branchId/lineId/tokenId/rubyId，五级再加segmentId。严格字段不可混用旧token目标或CLR别名。rubyResult提供真实数量/目标/建议选择/新身份；撤销重做保真实反馈。segments读模型保时间与状态，完整预算计入每个片段。多来源文档用 existing/configuredBranch/newBranch 导入时须 options.sourceBranchId；allSources 一次追加全部分支且不能同时携带 sourceBranchId。全文档导出 scope=document 且只能 ttml.project，禁止 branchId 含 null。详细行为见§18。", ""]
     lines += ["## 直接效果包项目预览（0.98 / 合同1.29）", "",
         "历史0.98记录：复用现有project预览路由，当时实际Worker协商成功才公布package-lyrics-scene-v1。compileSource/source、imageEffect/imageEffect与material/material为完整互斥诊断payload；runtime保原occurrence。完整公共数组768项/512KiB，分页128项/最多32页，不截断。source IsError或runtime Error禁止新帧，failed无latest，旧成功lease保TTL。含preset的包、非Color背景、外媒体字体闭包与B4包任务仍拒绝；详见统一API§20。", ""]
     lines += ["## 同帧测量来源勘误（合同1.32.1）", "",
@@ -1474,7 +1481,7 @@ def refresh_examples(existing_examples):
         STYLE_V2_PREFIX, FALLBACK_PREFIX, SOURCE_MATERIAL_FAILURE_PREFIX, SDK_V1_REMOVAL_PREFIX,
         LEAD_IN_PRESENTATION_PREFIX, TTML_IMPORT_PREFIX, RUBY_STYLE_PREFIX, PREVIEW_TRANSPORT_PREFIX,
         GPU_STREAM_RECOVERY_PREFIX, LYRICS_REFACTOR_PREFIX, SHADOW_STYLE_PREFIX, RECENT_PROJECT_PREFIX, AUDIO_MATRIX_PREFIX, PERFORMER_EXPRESSION_PREFIX,
-        MOTION_BLUR_PREFIX, SMART_ALIGNMENT_PREFIX,
+        MOTION_BLUR_PREFIX, SMART_ALIGNMENT_PREFIX, "configured-branch-",
     )
     base_cases = [
         strip_removed_layout_animation_fields(copy.deepcopy(case)) for case in existing_examples["cases"]
@@ -1519,6 +1526,16 @@ def refresh_examples(existing_examples):
     modular = migrate_shadow_style(modular) + shadow_style_fixtures()
     modular += recent_project_fixtures(PRODUCT) + audio_matrix_fixtures() + motion_blur_fixtures()
     modular += smart_alignment_fixtures()
+    voice = dict(name="和声", role="custom", timingMode="independent", animationPolicy="Karaoke", language="ja")
+    destination = dict(voice, kind="configuredBranch")
+    for name, value, valid in (
+        ("add", dict(voice, type="lyrics.addBranch"), True),
+        ("reserved", dict(voice, type="lyrics.addBranch", role="primary"), False),
+        ("import", dict(type="lyrics.importAsset", assetId="a", destination=destination), True),
+        ("paste", dict(type="lyrics.appendText", text="空", destination=destination), True),
+        ("invalid-policy", dict(type="lyrics.appendText", text="空", destination=dict(destination, animationPolicy="none")), False),
+    ):
+        modular.append(dict(name="configured-branch-" + name, schema="ProjectCommandDtoInput", value=value, valid=valid))
 
     return {**existing_examples, "contractVersion": CONTRACT, "cases": refresh_performer_expressions(base_cases + modular)}
 

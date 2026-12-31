@@ -147,6 +147,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             "composition.setOutputDuration" => ["type", "durationUs"],
             "composition.setMotionBlur" => ["type", "motionBlur"],
             "composition.useLyricsEnd" or "composition.useAudioDuration" => ["type"],
+            "lyrics.addBranch" => ["type", "name", "role", "timingMode", "animationPolicy", "language"],
             "lyrics.addTranslationBranch" => ["type", "name", "language"],
             "lyrics.configureBranch" => ["type", "branchId", "name", "language", "role", "timingMode"],
             "lyrics.removeBranch" => ["type", "branchId"],
@@ -178,7 +179,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             or "lyrics.setLineText" or "lyrics.setRubyText" or "lyrics.addLine" or "lyrics.duplicateLine" or "lyrics.removeLine"
             or "composition.setCanvasSize" or "composition.setFrameRate" or "composition.setBackgroundColor"
             or "composition.setOutputDuration" or "composition.setMotionBlur" or "composition.useLyricsEnd" or "composition.useAudioDuration"
-            or "lyrics.addTranslationBranch" or "lyrics.configureBranch" or "lyrics.removeBranch" or "lyrics.linkPrimaryLine"
+            or "lyrics.addBranch" or "lyrics.addTranslationBranch" or "lyrics.configureBranch" or "lyrics.removeBranch" or "lyrics.linkPrimaryLine"
             or "orchestration.setDefaultContainer" or "orchestration.setLayoutDefaultPlacement" or "presetApplications.apply" or "presetApplications.update" or "presetApplications.setEnabled" or "presetApplications.remove"
             or "presetApplications.patchRecipeOverride" or "presetApplications.restoreRecipeOverride" or "presetApplications.forkToTargets"
             or "orchestration.setNode" or "orchestration.reparent" or "orchestration.reorderChildren" or "orchestration.addSlot" or "orchestration.removeNode" or "orchestration.reorderSlots"
@@ -214,6 +215,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
         string[] required = type switch
         {
             "composition.setMotionBlur" => ["motionBlur"],
+            "lyrics.addBranch" => ["name", "role", "timingMode", "animationPolicy"],
             "lyrics.addTranslationBranch" => ["name"],
             "lyrics.configureBranch" => ["branchId", "name", "language", "role", "timingMode"],
             "lyrics.removeBranch" => ["branchId"],
@@ -392,6 +394,8 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             "composition.setMotionBlur" => new SetMotionBlurCommandDto(ReadField<MotionBlurSettingsDto>("motionBlur")),
             "composition.useLyricsEnd" => new UseLyricsEndCommandDto(),
             "composition.useAudioDuration" => new UseAudioDurationCommandDto(),
+            "lyrics.addBranch" => new AddBranchCommandDto(ReadField<string>("name"), ImportCommandJson.Enum<ProjectLyricBranchRole>(fields["role"]),
+                ImportCommandJson.Enum<ProjectLyricTimingMode>(fields["timingMode"]), ReadField<string>("animationPolicy"), ReadField<string>("language")),
             "lyrics.addTranslationBranch" => new AddTranslationBranchCommandDto(ReadField<string>("name"), ReadField<string>("language")),
             "lyrics.configureBranch" => new ConfigureBranchCommandDto(ReadField<string>("branchId"), ReadField<string>("name"), ReadField<string>("language"),
                 ReadField<ProjectLyricBranchRole?>("role"), ReadField<ProjectLyricTimingMode?>("timingMode")),
@@ -668,6 +672,9 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
                     WriteField("applicationId", fork.ApplicationId); WriteField("targets", fork.Targets); break;
                 case RemovePresetApplicationCommandDto remove:
                     WriteField("applicationIds", remove.ApplicationIds); break;
+                case AddBranchCommandDto addBranch:
+                    WriteField("name", addBranch.Name); WriteField("language", addBranch.Language); WriteField("role", addBranch.Role);
+                    WriteField("timingMode", addBranch.TimingMode); WriteField("animationPolicy", addBranch.AnimationPolicy); break;
                 case AddTranslationBranchCommandDto branch: WriteField("name", branch.Name); WriteField("language", branch.Language); break;
                 case ConfigureBranchCommandDto configure:
                     WriteField("branchId", configure.BranchId); WriteField("name", configure.Name);

@@ -315,15 +315,17 @@ public sealed partial class ZeroCopyAndTransparentExitRegressionTests : IDisposa
         }
     }
 
-    [Fact]
+    [Theory]
     [Trait("Category", "RequiresVulkan")]
-    public async Task SingleLaneZeroCopy_CancelOrPrepareFailure_ExitsPromptlyWithoutHanging()
+    [InlineData("1")]
+    [InlineData("2")]
+    public async Task ZeroCopy_CancelOrPrepareFailure_ExitsPromptlyWithoutHanging(string lanes)
     {
         if (!OperatingSystem.IsLinux())
             return;
 
         string? previousEnv = Environment.GetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES");
-        Environment.SetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES", "1");
+        Environment.SetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES", lanes);
         try
         {
             Project project = await CreateClusterExitProjectAsync();
@@ -333,12 +335,15 @@ public sealed partial class ZeroCopyAndTransparentExitRegressionTests : IDisposa
 
             // 1. 准备阻塞期间取消导出
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thirdPreparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var cancelFactory = new ProjectRenderSessionFactory(compiler, videos, renderBackend: "vulkan", graphPixelChecks: false)
             {
                 PrepareHookForTests = async (timeUs, ct) =>
                 {
                     if (timeUs == 0)
                         await gate.Task.WaitAsync(ct);
+                    else if (timeUs == 66_666)
+                        thirdPreparing.TrySetResult();
                 },
             };
             try
@@ -350,7 +355,7 @@ public sealed partial class ZeroCopyAndTransparentExitRegressionTests : IDisposa
                     new GpuZeroCopyExportConfig(outPath, 320, 180, 30, 1, 20, null, null));
                 Assert.NotNull(channel);
 
-                using var cts = new CancellationTokenSource();
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var t0 = await channel.BeginRenderAndSubmitAsync(
                     new RenderRequest { Project = snapshot, TimeUs = 0, Quality = RenderQuality.Final }, 0, false, cts.Token);
                 var t1 = await channel.BeginRenderAndSubmitAsync(
@@ -358,7 +363,9 @@ public sealed partial class ZeroCopyAndTransparentExitRegressionTests : IDisposa
                 var t2 = await channel.BeginRenderAndSubmitAsync(
                     new RenderRequest { Project = snapshot, TimeUs = 66_666, Quality = RenderQuality.Final }, 2, false, cts.Token);
 
-                await Task.Delay(50);
+                // 第二帧归还求值槽后，第三帧能开始准备。首帧仍在阻塞，后续帧不得越序入队。
+                await thirdPreparing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(0, channel.FramesWritten);
                 cts.Cancel();
 
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => t0.WaitAsync(TimeSpan.FromSeconds(5)));

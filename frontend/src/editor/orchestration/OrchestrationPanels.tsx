@@ -6,7 +6,6 @@ import type {
   OrchestrationProgram,
   ProjectCommandType,
 } from '../../protocol';
-import type { PictureTab } from '../picture/PictureInspectorTabs';
 import type { AudioController } from '../audio/audio-controller';
 import { LazyDialogBoundary, retryableLazy } from '../shell/LazyBoundary';
 import { compressNumbers } from '../model/appearance-targets';
@@ -117,7 +116,6 @@ export interface OrchestrationPageProps {
 }
 
 export interface PictureOrchestrationOptions extends AssignmentSelection {
-  tab?: PictureTab;
   layoutRestriction?: string | undefined;
   onSelectNode: (id: string) => void;
   onSelectLeadInStyle: () => void;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { usePictureAppearance, type AppearancePageProps } from '../appearance/AppearancePanels';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
@@ -14,7 +14,7 @@ import { useObjectUrl, useObservable } from '../ui/hooks';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
 import { ObjectBrowser } from './ObjectBrowser';
-import { PictureInspectorTabs, type PictureTab } from './PictureInspectorTabs';
+import { PictureInspector, type SectionHandle } from './PictureInspector';
 import type { PictureSelection } from './picture-selection';
 import { usePictureKeys } from './picture-keys';
 import '../theme/picture.css';
@@ -31,7 +31,7 @@ export function PicturePage(props: PicturePageProps) {
   const scene = useObservable(orchestration.state$);
   // 仅根据歌词页的明确跳转或已选时间轴色带选择初始面板，后续点选不抢走正在用的视图。
   const [initialView] = useState(() => selection.openingView);
-  const [tab, setTab] = useState<PictureTab>('layout');
+  const effects = useRef<SectionHandle>(null);
   const [showTrial, setShowTrial] = useState(false);
   const [loop, setLoop] = useState(false);
   useLayoutEffect(() => selection.connect(), [selection]);
@@ -47,9 +47,9 @@ export function PicturePage(props: PicturePageProps) {
     : targets[0]?.kind === 'token' ? '请先回到本句调整布局。' : undefined;
   const orch = usePictureOrchestration({
     ...props, store: orchestration,
-    onOpenBlockAppearance: id => { selection.node(id); setTab('effect'); },
+    onOpenBlockAppearance: id => { selection.node(id); effects.current?.open(); },
   }, {
-    tab, layoutRestriction, selectedClipIds, applications: view.applications?.index,
+    layoutRestriction, selectedClipIds, applications: view.applications?.index,
     onSelectNode: id => selection.node(id),
     onSelectClips: ids => selection.choose(ids.map(id => clipTarget(scene.branchId, id))),
     onSelectBranch: branchId => selection.choose([{ kind: 'branch', branchId }]),
@@ -61,7 +61,7 @@ export function PicturePage(props: PicturePageProps) {
   const enabled = focus.kind === 'targets' && !view.reselect && view.targets === targets;
   const showingTrial = enabled && showTrial && !!view.trial;
   const style = usePictureAppearance(props, {
-    enabled, onTargets, tab, onTabChange: setTab, showingTrial, onShowTrial: setShowTrial,
+    enabled, onTargets, effects, showingTrial, onShowTrial: setShowTrial,
     position: orch.position, layout: orch.layout,
   });
   const { lines, state } = orch;
@@ -117,9 +117,9 @@ export function PicturePage(props: PicturePageProps) {
   const inspector = focus.kind === 'reselect'
     ? <div className="picture-reselect" role="status">{focus.message}</div>
     : focus.kind === 'targets' ? style.inspector : (
-      <div className="picture-inspector">
-        <PictureInspectorTabs value={tab} onChange={setTab}>{() => orch.layout}</PictureInspectorTabs>
-      </div>
+      <PictureInspector target={focus.kind === 'leadIn' ? focus.id : focus.branchId}>
+        {orch.layout}
+      </PictureInspector>
     );
   return (
     <WorkLayout

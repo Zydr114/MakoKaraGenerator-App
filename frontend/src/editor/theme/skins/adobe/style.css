@@ -200,12 +200,11 @@
   .tok.sel:not(:focus-visible) { box-shadow: inset 0 -2px var(--accent); }
   .picture .orch-canvas .canvasbar { height: 34px; background-color: var(--stage); box-shadow: none; }
   .picture .stage-canvas .preview-panel { padding: 0 8px 6px; }
-  .picture-tabs > .tab-list.line .tab { height: 30px; padding-inline: 4px; }
   .picture-heading .ihead { padding: 4px 6px; gap: 2px; }
   .picture-heading .as-words .btn { min-width: var(--target-min); padding-inline: 6px; }
   .picture-layout > .grp { padding: 4px 8px 6px; gap: 4px; }
   .picture-layout > .grp .g2 { gap: 4px 6px; }
-  .picture-template-summary { padding: 2px 8px; min-height: 27px; }
+  .picture-section > :is(summary, .picture-section-toggle) { min-height: 29px; padding: 3px 8px; }
   .picture-template-picker { padding: 3px 8px 5px; gap: 3px; }
   .picture-template-quick .template-card { padding: 2px; }
   .picture-common > .basic-fields { padding: 4px 8px; gap: 3px; }

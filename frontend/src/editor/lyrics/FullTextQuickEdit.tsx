@@ -118,6 +118,8 @@ export function FullTextQuickEdit(props: QuickProps) {
   const otherTimings = useMemo(() => otherLines && otherMode ? quickTimingRows(otherDiff.rows, otherLines, otherMode, primary) : [],
     [otherDiff, otherLines, otherMode, primary]);
   const hasTimes = timings.length > 0 || otherTimings.length > 0;
+  // StrictMode 会在首次滚动完成前销毁视图。重新挂载后需向新视图再次发出定位请求。
+  useLayoutEffect(() => () => { entering.current = true; }, []);
   useLayoutEffect(() => {
     // 只在进入快编时定位一次。输入、播放、切换标签时不抢光标。
     if (!entering.current || !current || (!lines.length && state.syncing)) return;

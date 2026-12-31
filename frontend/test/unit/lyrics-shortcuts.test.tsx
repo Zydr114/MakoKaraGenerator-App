@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ObservableValue } from '../../src/client';
@@ -310,8 +310,8 @@ async function quickEditor(lines: EditorState['lines'] = [], multiple = false, a
   const guard = { current: null } as { current: LyricsDraftGuard | null };
   const onSaveProject = vi.fn();
   const onTiming = vi.fn();
-  await act(async () => root.render(<FullTextQuickEdit audio={audio} onTiming={onTiming} session={session} singing={singingDefaults}
-    guard={guard} onSaveProject={onSaveProject} />));
+  await act(async () => root.render(<StrictMode><FullTextQuickEdit audio={audio} onTiming={onTiming} session={session} singing={singingDefaults}
+    guard={guard} onSaveProject={onSaveProject} /></StrictMode>));
   const editor = () => viewOf('.qe-pane[data-active] .cm-content');
   const edit = async (value: string) => act(async () => replaceText(editor(), value));
   const apply = async () => act(async () => { editor().contentDOM.dispatchEvent(candidateKey('Enter', { ctrlKey: true })); });
@@ -522,6 +522,7 @@ it('切进快编只定位一次，播放行跟随暂停拖动，光标继续留�
   const { editor, guard } = await quickEditor(timedLyrics, false, audio);
   const activeText = () => container.querySelector('.qe-playing-line')?.textContent;
   expect(editor().state.selection.main.head).toBe('空\n風'.length);
+  expect(document.activeElement).toBe(editor().contentDOM);
   expect(activeText()).toBe('風声');
   await act(async () => { seek(80000); });
   expect(activeText()).toBe('空');

@@ -21,6 +21,28 @@ MAKO_PREVIEW_TRANSPORT=shm MAKO_PREVIEW_BENCH_API=vulkan \
 - 每个 `PREVIEW_BENCH` 记录中，`captureMs` 为捕获与固定输入准备耗时，`readyMs` 为起点至建立输出或热更新确认的累计耗时，`totalMs` 到收到匹配输入代次、时间与控制序号的 SHM 帧。跳转从发出控制包计时。SHA-256 在停止计时后、归还对应帧租约前读取。三者不可相加。
 - 本基准使用 1080p BGRA SHM 以便无损校验；实际 Linux 桌面默认 DMA-BUF，不应混用两类结果。所有计时为本机观测，不作为 CI 的绝对阈值。
 
+## 暂停视频背景时交错修改样式和定位
+
+在 Windows x64 上打开新的 PowerShell 窗口，从仓库根目录执行。将 `$Project` 设为可信的、时长至少 100 秒的视频背景工程完整路径，`$Tools` 指向待测 Windows 便携包的 `resources\media-tools`。测试使用本地构建的独立 Worker 和指定目录中的 FFmpeg，原工程只读。
+
+```powershell
+Set-Location backend
+dotnet build MakoKaraGenerator.slnx -c Release -m:3 -p:MakoMediaPresentationEnabled=false
+if ($LASTEXITCODE -ne 0) { throw '构建失败' }
+$env:MAKO_BACKEND_FFMPEG_PATH = (Resolve-Path (Join-Path $Tools 'ffmpeg.exe')).Path
+$env:MAKO_BACKEND_FFPROBE_PATH = (Resolve-Path (Join-Path $Tools 'ffprobe.exe')).Path
+$env:MAKO_PREVIEW_TRANSPORT = 'shm'
+$env:MAKO_PREVIEW_BENCH_API = 'vulkan'
+$env:MAKO_PREVIEW_BENCH_PROJECT = $Project
+$env:MAKO_PREVIEW_BENCH_STRESS = '1'
+$env:MAKO_PREVIEW_BENCH_ROUNDS = '12'
+dotnet test tests/MakoKaraGenerator.Backend.Hosting.Tests -c Release --no-build --no-restore --filter 'FullyQualifiedName~PreviewStreamBenchmarkTests' --logger 'console;verbosity=detailed'
+```
+
+Linux 沿用上面的复测命令，额外设置 `MAKO_PREVIEW_BENCH_STRESS=1`。此模式按 720p、24 fps 建流，在暂停时等待 650 ms，修改首个启用配方中能切换的枚举参数（`recipe-parameter`），没有适用参数时改全局不透明度（`opacity`）。再恢复原参数，同时用换源前的代次交替发送近距和远距定位（`restore-with-seek`）。每轮重复这两个步骤，全程复用同一 Worker 和输出池。
+
+12 轮应输出 25 条 `PREVIEW_BENCH`，包括首次建流。核对 `pid`、`epoch`、`pool` 全程不变，`generation` 从 1 连续递增至 25。每次热更新必须收到匹配的代次确认和目标帧，定位时还要匹配控制序号、时间线重置标识与目标时间。可能先到达一帧已被取代的画面，测试按原身份归还租约并记为 `superseded`，只有最终目标帧进入计时结果。空跑不会产生这些记录。
+
 ## 已定位的重复工作
 
 1. 三个工程都携带需要外置的图片或字体。每次换源时 Host 重新发布所有包文件、落盘并重新读取验证，即使包对象、清单和修订均未变。新目录还会改变固定输入字节，使相同输入的脚本租约复用失效。已有的纯色差量不覆盖这些工程。

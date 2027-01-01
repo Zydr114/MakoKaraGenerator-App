@@ -4,11 +4,11 @@
 
 ## 直接用 MCP 写包
 
-没有 CLI 也能制作。要求当前授权同时具备 `allowEdit` 与 `allowLibrary`，先用 `mako_round_begin` 留下工程恢复点。所有草稿写入均使用 `mako_draft_write`，每次带上 `bindingId`、`roundId`、当前工程的 `expectedRevision`、唯一的 `operationId` 和下列 `action`。读取用 `mako_draft_read`，至少传 `bindingId` 和 `draftId`。
+没有 CLI 也能制作。要求当前授权同时具备 `allowEdit` 与 `allowLibrary`，先用 `mako_round_begin` 留下工程恢复点。草稿创建、改包和编译使用 `mako_draft_write`，每次带上 `bindingId`、`roundId`、当前工程的 `expectedRevision`、唯一的 `operationId` 和下列 `action`。读取用 `mako_draft_read`，至少传 `bindingId` 和 `draftId`。
 
 1. 通过 `mako_describe({bindingId,sdkQuery:"BeatClock.Phase",exact:true})` 查部署签名。按 `results[].apiRequirement` 在清单顶层声明实际使用的增量能力，例如 `sdk.api.2.10.r1`。按需核对 `contract`、读写权限和参数限制。支持的静态能力与实际设备、编译结果分别验证。
-2. 用 `action=scaffold`，传 `name`、`template` 和可选 `packageId`。骨架可选 `controller`、`visual`、`graph`、`material`、`hybrid`。已有本次授权上传的包时改用 `action=create`，传 `name`、`packageAssetId`、`exportId`。这是宿主的真实作者草稿，用户也能在 GUI 编辑。只读写本次授权新建的草稿。
-3. 记下 `draftId`、`draftRevision` 和 `sourceRevision`。后续写入与精确读取都附加 `draftId`、`expectedDraftRevision=draftRevision`、`sourceRevision`。用 `view=files` 取文件和清单。`action=update` 的 `files` 只传有改动的可编辑文本，每项的 `path` 必须与已声明路径一致，`text` 是完整新内容。可传完整 `manifestJson`。新增二进制素材需重新组包。采用返回的新修订，遇到冲突先用 `view=status` 重读，不覆盖用户的新修改。
+2. 用 `action=scaffold`，传 `name`、`template` 和可选 `packageId`。骨架可选 `controller`、`visual`、`graph`、`material`、`hybrid`。已有本次授权上传的包时改用 `action=create`，传 `name`、`packageAssetId`、`exportId`。这是宿主的真实作者草稿，用户也能在 GUI 编辑。只读写本次授权新建或用户明确共享的草稿。
+3. 记下 `draftId`、`draftRevision` 和 `sourceRevision`。后续写入与精确读取都附加 `draftId`、`expectedDraftRevision=draftRevision`、`sourceRevision`。用 `view=files` 取文件和清单。`action=update` 的 `files` 只传有改动的可编辑文本，每项的 `path` 必须与已声明路径一致，`text` 是完整新内容。可传完整 `manifestJson`。替换已有图片、字体及试样验证见 [个人库与工坊](library.md)。新增文件需重新组包。采用返回的新修订，遇到冲突先用 `view=status` 重读，不覆盖用户的新修改。
 4. 用 `view=inspect` 核对结构。`canCompile=true` 时必须对当前源码执行 `action=compile` 并确认 `succeeded=true`、`stale=false`，失败时读 `view=compilation` 的诊断并修正。纯声明包跳过 C# 编译。仅在确需将修订设为已采用时执行 `action=adopt`，不要用采用替代编译。
 5. 用 `action=export` 取得 `assetId`，按下文从 `mako_mkfx_inspect` 开始。不要把草稿 ID 用作模板包引用。需要交付文件时，用 `view=package` 从 `offset=0` 读取，按 `nextOffset` 续读到 `final=true`，逐块解码 `base64`，核验归档 SHA-256。不要在聊天中打印归档。区分宿主验证和未运行的 CLI 严格检查。
 

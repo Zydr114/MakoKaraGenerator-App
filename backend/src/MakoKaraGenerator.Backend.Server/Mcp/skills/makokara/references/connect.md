@@ -1,6 +1,6 @@
 # 连接和更新
 
-在当前工程「设置 → Agent 连接」显式开启本机 MCP。默认 `http://127.0.0.1:27643/mcp`，以面板为准。端口可在 1024 至 65535 内调整，只连接用户指定的实例。免令牌模式允许同机进程访问已授权工程，仅在可信设备开启。只读任务无需编辑权限。包和模板库需要另行允许。
+在当前工程「设置 → Agent 连接」显式开启本机 MCP。默认 `http://127.0.0.1:27643/mcp`，以面板为准。端口可在 1024 至 65535 内调整，只连接用户指定的实例。免令牌模式允许同机进程访问已授权工程，仅在可信设备开启。只读任务无需编辑权限。包、模板库和个人脚本配置需要库权限。保存、官方市场和内置模型下载还需用户分别开启对应选项。
 
 ## 原生 MCP
 
@@ -46,3 +46,7 @@ for (const part of sample.content) if (part.type === 'image') image(part)
 通常直接按主题读 `mako_help` 即可。若用户要求离线安装或更新，先比较 `mako_attach` 的 `skill.version`。用 `mako_help({topic:'manifest'})` 或 `mako://skills/makokara/manifest.json` 取文件表。对每项按 `uri` 读资源，或按 `topic` 从 `mako_help` 取 `text`。
 
 将文件写入临时的 `makokara/`，只接受 `SKILL.md` 和 `references/` 下的普通 Markdown 文件，拒绝绝对路径、父目录和符号链接。按原文 UTF-8、LF、无 BOM 校验各文件 `sizeBytes` 和 `sha256`。总摘要为按清单顺序拼接每行「文件摘要、两个空格、相对路径、LF」后再算 SHA-256。全部一致才更新客户端的技能目录。保留本地定制，发现冲突时先核对。该清单只含本技能，独立 `mkfx` 和作者技能另行按需安装。
+
+## 需要用户接手
+
+任务涉及新建、打开、恢复、最近工程或关闭时，使用 `mako_request_user` 传 `bindingId`、`expectedRevision`、`operationId` 和 `action=new/open/recover/recent/close`。不要传入路径。请求共享已有草稿用 `action=shareDraft`，需要库权限。一次只发一个请求，用 `mako_status` 查看 `pendingRequest` 和 `lastUserResponse`。用户拒绝或取消时停止。接受表示将操作交给用户，不代表已切换工程。旧工程关闭后旧绑定失效，必须等用户为新工程重新授权。

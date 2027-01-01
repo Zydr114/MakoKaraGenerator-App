@@ -34,6 +34,8 @@ internal static class MakoMcpSkills
         new("timing", "references/timing.md", "歌词分支、打轴与时间单位"),
         new("preview", "references/preview.md", "同帧预览与工程验证"),
         new("review", "references/review.md", "送审、用户接管、批注和下一轮"),
+        new("delivery", "references/delivery.md", "素材、独立命令、作业与批准后交付"),
+        new("library", "references/library.md", "草稿工坊、个人配置、模板交换与市场"),
         new("mkfx", "references/mkfx.md", "独立开发 .mkfx、上传、模板与应用"),
     ];
     private static readonly string Digest = Hash(string.Concat(Documents.Select(d => $"{d.Sha256}  {d.Path}\n")));
@@ -95,6 +97,6 @@ internal sealed partial class MakoTools
 {
     [McpServerTool(Name = "mako_help", ReadOnly = true, OpenWorld = false)]
     [Description("读取宿主内置 makokara Skill，授权后可在 attach 前使用。省略 topic 列主题，skill 读入口，manifest 列安装文件、内容版本与 SHA-256。")]
-    public CallToolResult Help([Description("index, skill, connect, layout, timing, preview, review, mkfx, manifest")] string? topic = null) =>
+    public CallToolResult Help([Description("index, skill, connect, layout, timing, preview, review, mkfx, delivery, library, manifest")] string? topic = null) =>
         MakoMcpSkills.Help(topic) is { } value ? Output(value) : Invalid("未知主题，请省略 topic 查看索引。");
 }

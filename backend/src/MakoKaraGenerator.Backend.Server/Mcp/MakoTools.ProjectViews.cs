@@ -22,11 +22,11 @@ internal sealed partial class MakoTools
             ("branch", { Length: > 0 } b, null, null, null, null) => new BranchStyleTargetDto(b),
             ("node", null, null, null, { Length: > 0 } n, null) => new NodeStyleTargetDto(n),
             ("clip", { Length: > 0 } b, null, null, null, { Length: > 0 } c) => new ClipStyleTargetDto(b, c),
-            ("line", { Length: > 0 } b, { Length: > 0 } l, null, null, null) => new LineStyleTargetDto(b, l),
-            ("token", { Length: > 0 } b, { Length: > 0 } l, { Length: > 0 } t, null, null) => new TokenStyleTargetDto(b, l, t),
+            (null or "line", { Length: > 0 } b, { Length: > 0 } l, null, null, null) => new LineStyleTargetDto(b, l),
+            (null or "token", { Length: > 0 } b, { Length: > 0 } l, { Length: > 0 } t, null, null) => new TokenStyleTargetDto(b, l, t),
             _ => null,
         };
-        return target is null ? Task.FromResult(Invalid("style 需要 targetKind 以及匹配的稳定 ID。"))
+        return target is null ? Task.FromResult(Invalid("样式目标不匹配。工程可省略全部目标字段，分支用 branchId，行再加 lineId，字再加 tokenId。"))
             : Read(projects.ReadStyleAsync(grant.Owner, grant.Project, revision, target, ct));
     }
 

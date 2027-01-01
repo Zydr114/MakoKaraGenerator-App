@@ -40,7 +40,7 @@ internal sealed partial class MakoTools
     }
 
     [McpServerTool(Name = "mako_validate", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("在当前制作轮对工程执行普通与透明输出验证，返回 jobId，随后调用 mako_validation_read。renderBackend 可指定 gpu 或 cpu。")]
+    [Description("验证工程开头连续 framesPerOutput 帧的普通和透明输出，需已设置输出时长。返回 jobId，随后调用 mako_validation_read。检查指定段落请用 mako_frame。renderBackend 可指定 gpu 或 cpu。")]
     public Task<CallToolResult> Validate(string bindingId, string roundId, string operationId, string expectedRevision,
         CancellationToken cancellationToken, int framesPerOutput = 3, string? renderBackend = null) =>
         JobStart(bindingId, expectedRevision, operationId, "validation", cancellationToken,

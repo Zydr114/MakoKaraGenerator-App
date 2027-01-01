@@ -97,7 +97,9 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
         [Description("branches, lyrics, settings, colors, performers, orchestration, geometry, linePresentation, lineLocalTransform, style, resolvedStyle, applications, snapshot, recipes, history, resources, measurements, fonts, waveform, waveformPeaks")]
         string view, string expectedRevision, CancellationToken cancellationToken,
         string? branchId = null, string? lineId = null, string? tokenId = null, string? nodeId = null,
-        string? clipId = null, string? targetKind = null, string? applicationId = null, int offset = 0, int limit = 30,
+        string? clipId = null,
+        [Description("style 看手动覆盖，resolvedStyle 看实际静态值及逐属性来源。两者都可省略目标读取工程；单独指定 branchId 读分支，行用 branchId + lineId，字再加 tokenId；或指定 project、branch、node、clip、line、token 和匹配 ID。")]
+        string? targetKind = null, string? applicationId = null, int offset = 0, int limit = 30,
         [Description("measurements 的十进制微秒时间，省略则测量布局。")] string? timeUs = null,
         [Description("waveformPeaks 使用 waveform 返回的波形 ID、层级 level、桶 offset 和 limit。")] string? waveformId = null,
         int level = 0, [Description("fonts 可按字体名片段筛选。")] string? family = null)
@@ -106,6 +108,25 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
         if (!grants.Bound(grant, bindingId)) return Task.FromResult(Unbound());
         if (string.IsNullOrWhiteSpace(expectedRevision)) return Task.FromResult(Invalid("需要 expectedRevision。"));
         string owner = grant.Owner, id = grant.Project;
+        if (view is "style" or "resolvedStyle")
+        {
+            if (applicationId is not null) return Task.FromResult(Invalid("读取样式请指定目标，读取模板实例请用 snapshot 和 applicationId。"));
+            // Infer only complete, unambiguous selectors. Never silently widen an invalid line/clip to project.
+            targetKind ??= (branchId, lineId, tokenId, nodeId, clipId) switch
+            {
+                (null, null, null, null, null) => "project",
+                (not null, null, null, null, null) => "branch",
+                (null, null, null, not null, null) => "node",
+                (not null, null, null, null, not null) => "clip",
+                _ => null,
+            };
+            if (view == "resolvedStyle" && targetKind is "line" or "token")
+            {
+                if ((targetKind == "token") != (tokenId is not null))
+                    return Task.FromResult(Invalid("line 需 branchId 和 lineId；token 还需 tokenId。"));
+                targetKind = null; // The resolved-style endpoint infers the scheduled slot for a line.
+            }
+        }
         return view switch
         {
             "branches" => Read(projects.ReadLyricBranchesAsync(owner, id, expectedRevision, offset, limit, cancellationToken)),

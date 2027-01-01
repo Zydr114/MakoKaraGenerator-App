@@ -18,6 +18,17 @@ public sealed partial class McpTransportTests
         Assert.True(style.TryGetProperty("staticHierarchy", out _));
         ToolError(await Invoke(agent, read, query with { targetKind = "project" }), "invalidRequest");
         ToolError(await Invoke(agent, read, query with { bindingId = "wrong" }), "unauthorizedClient");
+        foreach (string view in new[] { "style", "resolvedStyle" })
+        {
+            var project = Data(await Invoke(agent, read, new { bindingId, expectedRevision = "0", view }));
+            Assert.Equal(Data(await Invoke(agent, read, new { bindingId, expectedRevision = "0", view, targetKind = "project" })).GetRawText(),
+                project.GetRawText());
+            var branch = Data(await Invoke(agent, read, new { bindingId, expectedRevision = "0", view, branchId = "primary" }));
+            Assert.Equal(Data(await Invoke(agent, read, query with { view = view })).GetRawText(), branch.GetRawText());
+            ToolError(await Invoke(agent, read, new { bindingId, expectedRevision = "0", view, targetKind = "typo" }), "invalidRequest");
+            ToolError(await Invoke(agent, read, new { bindingId, expectedRevision = "0", view, lineId = "orphan" }), "invalidRequest");
+            ToolError(await Invoke(agent, read, new { bindingId, expectedRevision = "0", view, applicationId = "wrong" }), "invalidRequest");
+        }
         var history = Data(await Invoke(agent, read, new { bindingId, expectedRevision = "0", view = "history" }));
         Assert.False(history.GetProperty("canUndo").GetBoolean());
         var page = Data(await Invoke(agent, read, new { bindingId, expectedRevision = "0", view = "resources", limit = 1 }));

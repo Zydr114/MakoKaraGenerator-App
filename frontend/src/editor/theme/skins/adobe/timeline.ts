@@ -3,6 +3,7 @@ import type { TimelineStyle } from '../../timeline';
 // 波形与字幕轨独立于用户强调色。频谱和叠加模式继续使用公共高对比画笔。
 export const adobeTimeline = {
   radius: { line: 0, token: 0, ruby: 0, band: 0, branchLine: 0, branchDetail: 0, handle: 1, tooltip: 2 },
+  fontScale: 1.1,
   labelSize: 12,
   tokenSize: 12,
   detailSize: 11,

@@ -7,6 +7,23 @@ import { drawAcousticBaseLayer, drawAcousticOverlayLayer } from '../../src/edito
 import { DEFAULT_TIMELINE_PREFERENCES } from '../../src/editor/timeline/timeline-preferences';
 
 describe('时间轴画布主题', () => {
+  it.each([false, true])('Adobe 文字与裁剪使用相同的缩放值，参考轨与提示也随之放大，频谱=%s', spectrogramBackdrop => {
+    const { fonts } = buildTimelinePalette(() => '', { skin: 'adobe', spectrogramBackdrop });
+    const expected = {
+      mediaHint: 13.2, ruler: 12.1, line: 13.2, lineSelected: 13.2, token: 13.2, tokenSelected: 13.2,
+      ruby: 12.1, rubySelected: 12.1, trackHint: 12.1, band: 12.1, branchLine: 12.1, branchToken: 12.1,
+      branchRuby: 10.45, tooltip: 12.1,
+    };
+    for (const key of Object.keys(fonts) as (keyof typeof fonts)[]) {
+      expect(fonts[key].px).toBe(expected[key]);
+      expect(fonts[key].css).toContain(` ${expected[key]}px `);
+    }
+    const base = buildTimelinePalette(() => '', { spectrogramBackdrop });
+    expect(base.fonts.branchLine.px).toBe(11);
+    expect(base.fonts.branchRuby.px).toBe(9.5);
+    expect(base.fonts.tooltip.px).toBe(11);
+  });
+
   it.each([false, true])('Adobe 使用独立波形与字幕轨颜色，播放头随强调色，频谱保留高对比度画笔 dark=%s', dark => {
     const vars = (name: string) => name === '--tertiary-rgb' ? '64, 111, 215'
       : ['--stage-rgb', '--stage-high-rgb'].includes(name) ? dark ? '43, 43, 43' : '222, 222, 222' : '';
@@ -99,7 +116,7 @@ describe('时间轴画布主题', () => {
     const stop = observeTimelinePalette(false, p => updates.push(p));
     try {
       expect(updates.at(-1)?.radius.line).toBe(6);
-      for (const [skin, line, size] of [['fluent', 4, 12], ['adobe', 0, 12], ['macos', 5, 11.5], ['synth', 2, 11.5], ['pop', 9, 12]] as const) {
+      for (const [skin, line, size] of [['fluent', 4, 12], ['adobe', 0, 13.2], ['macos', 5, 11.5], ['synth', 2, 11.5], ['pop', 9, 12]] as const) {
         root.dataset.skin = skin;
         await vi.waitFor(() => {
           expect(updates.at(-1)?.radius.line).toBe(line);

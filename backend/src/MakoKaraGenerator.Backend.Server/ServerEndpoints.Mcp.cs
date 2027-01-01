@@ -10,6 +10,7 @@ internal static partial class ServerEndpoints
     internal static void AddMakoMcp(IServiceCollection services, TimeProvider? clock = null)
     {
         services.AddHttpContextAccessor();
+        services.AddSingleton<McpReviews>();
         services.AddSingleton(provider => new McpGrants(provider.GetRequiredService<ProjectSessionRegistry>(),
             provider.GetRequiredService<ClientRegistry>(), clock ?? TimeProvider.System));
         services.AddMcpServer()
@@ -20,6 +21,7 @@ internal static partial class ServerEndpoints
     private static void ConfigureMcpEndpoints(WebApplication app)
     {
         app.MapMcp("/mcp");
+        ConfigureCollaboration(app);
         app.MapGet("/api/v1/mcp/status", GetMcpStatus);
         app.MapPost("/api/v1/mcp/grants", CreateMcpGrantAsync);
         app.MapPost("/api/v1/mcp/grants/{id}/pause", PauseMcpGrantAsync);

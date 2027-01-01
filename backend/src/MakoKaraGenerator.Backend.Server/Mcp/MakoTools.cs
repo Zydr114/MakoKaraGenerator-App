@@ -9,7 +9,7 @@ using ModelContextProtocol.Server;
 namespace MakoKaraGenerator.Backend.Server;
 
 internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants grants, AcceptedOperationTracker accepted,
-    ProjectSessionRegistry projects, IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json)
+    ProjectSessionRegistry projects, McpReviews reviews, IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json)
 {
     // Never trust a client-supplied owner or project id, including after reconnects.
     private McpGrant Grant => accessor.HttpContext!.Features.Get<McpGrant>()!;
@@ -46,10 +46,17 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
         if (!grants.Bound(grant, bindingId)) return Unbound();
         var p = await projects.ReadSummaryAsync(grant.Owner, grant.Project, cancellationToken).ConfigureAwait(false);
         if (p is null) return Unbound();
+        var review = (await reviews.OpenAsync(grant.Owner, grant.Project).ConfigureAwait(false))?.Journal.ForAgent();
         return Output(new
         {
             bindingId, grant.AllowEdit, grant.AllowLibrary, grant.Local, expiresAtUtc = grant.Expires, grant.CheckpointCount, grant.Round,
             grant.Paused, grant.LastEditRevision,
+            review = review is null ? null : new
+            {
+                review.RoundId, review.State, review.ProjectRevision, review.ReviewRevision, review.Summary,
+                review.Error, review.Film, noteCount = review.Notes.Length,
+                needsReconcile = ReviewJournal.NeedsReconcile(review, p.ProjectRevision),
+            },
             project = new
             {
                 p.ProjectSessionId, p.ProjectRevision, p.Name, p.LyricsLineCount, p.AudioDurationUs,

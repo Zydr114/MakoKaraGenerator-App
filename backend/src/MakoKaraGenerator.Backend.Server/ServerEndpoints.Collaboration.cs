@@ -1,0 +1,58 @@
+using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Backend.Hosting;
+
+namespace MakoKaraGenerator.Backend.Server;
+
+internal static partial class ServerEndpoints
+{
+    private static void ConfigureCollaboration(WebApplication app)
+    {
+        app.MapGet("/api/v1/project-sessions/{id}/collaboration", GetCollaborationAsync);
+        app.MapPost("/api/v1/project-sessions/{id}/collaboration", ChangeReviewAsync);
+        app.MapGet("/api/v1/project-sessions/{id}/collaboration/media/{artifactId}", ReviewContentAsync);
+    }
+
+    private static async Task<IResult> GetCollaborationAsync(string id, HttpRequest request, McpReviews reviews)
+    {
+        if (request.Query.Count != 0) return InvalidMcpQuery();
+        return await reviews.OpenAsync(Client(request), id).ConfigureAwait(false) is { } session
+            ? Results.Json(session.Snapshot()) : Error(ProjectSessionRegistry.MissingSessionError(id));
+    }
+
+    private static async Task<IResult> ChangeReviewAsync(string id, HttpRequest request, McpReviews reviews,
+        ProjectSessionRegistry projects, AcceptedOperationTracker tracker)
+    {
+        if (request.Query.Count != 0) return InvalidMcpQuery();
+        var (input, problem) = await ReadStrictJsonAsync<ReviewChangeRequest>(request);
+        if (problem is not null) return problem;
+        if (input?.Metadata is null) return Error(new(BackendErrorCode.InvalidRequest, "需要完整请求回执。"));
+        string owner = Client(request);
+        // Store only the revision in the receipt. The full history may exceed the 64 KiB receipt budget.
+        var receipt = await tracker.RunAsync(() => projects.Receipts.ExecuteAsync(owner, input.Metadata,
+            "POST /api/v1/project-sessions/" + id + "/collaboration", input, async () =>
+            {
+                var session = await reviews.OpenAsync(owner, id).ConfigureAwait(false);
+                return session is null ? BackendOperationResult<string>.Rejected(ProjectSessionRegistry.MissingSessionError(id))
+                    : session.Journal.Decide(input, session.Revision);
+            }));
+        if (receipt.Error is { } error) return Error(error);
+        return await GetCollaborationAsync(id, request, reviews);
+    }
+
+    private static async Task ReviewContentAsync(string id, string artifactId, HttpContext context, McpReviews reviews,
+        ProjectSessionRegistry projects)
+    {
+        if (context.Request.Query.Count != 0)
+        {
+            await WriteError(context, new(BackendErrorCode.InvalidRequest, "审片媒体不接受查询参数。"), 400);
+            return;
+        }
+        var session = await reviews.OpenAsync(Client(context.Request), id);
+        if (session?.Journal.Artifact(artifactId) is not { } artifact)
+        {
+            await WriteError(context, new(BackendErrorCode.ResourceNotFound, "找不到此工程的成片。"), 404);
+            return;
+        }
+        await ReadReviewMediaAsync(context, projects, artifact);
+    }
+}

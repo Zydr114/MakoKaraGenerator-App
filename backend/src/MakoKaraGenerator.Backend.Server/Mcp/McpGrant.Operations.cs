@@ -2,7 +2,8 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server;
 
-internal sealed record McpRound(string RoundId, string CheckpointId, string StartRevision, string HeadRevision);
+internal sealed record McpRound(string RoundId, string CheckpointId, string StartRevision, string HeadRevision,
+    string? ParentRoundId = null, string? SubmittedReviewRevision = null);
 
 internal sealed partial class McpGrant
 {

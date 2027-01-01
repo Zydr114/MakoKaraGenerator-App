@@ -34,20 +34,27 @@ internal sealed partial class MakoTools
 
     [McpServerTool(Name = "mako_round_begin", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("按当前修订保存可独立恢复的轮前副本，成功后才可编辑。每个新操作提供唯一 operationId，重试时原样复用。")]
-    public Task<CallToolResult> BeginRound(string bindingId, string expectedRevision, string operationId, CancellationToken cancellationToken) =>
+    public Task<CallToolResult> BeginRound(string bindingId, string expectedRevision, string operationId, CancellationToken cancellationToken,
+        string? parentRoundId = null, string? submittedReviewRevision = null) =>
         Write(bindingId, operationId, "begin", null, async (grant, metadata, _, canWrite) =>
         {
             var result = await projects.Receipts.ExecuteAsync(grant.Owner, metadata, "mako_round_begin",
-                new { grant.Id, expectedRevision }, async () =>
+                new { grant.Id, expectedRevision, parentRoundId, submittedReviewRevision }, async () =>
                 {
                     if (grant.Round is not null)
                         return BackendOperationResult<McpRound>.Rejected(new(BackendErrorCode.SessionConflict, "请先结束当前轮次。"));
+                    var session = await reviews.OpenAsync(grant.Owner, grant.Project).ConfigureAwait(false);
+                    if (session is null) return BackendOperationResult<McpRound>.Rejected(ProjectSessionRegistry.MissingSessionError(grant.Project));
+                    if (session.Journal.CheckBegin(parentRoundId, submittedReviewRevision, expectedRevision) is { } gate)
+                        return BackendOperationResult<McpRound>.Rejected(gate);
                     if (grant.CheckpointCount >= 8)
                         return BackendOperationResult<McpRound>.Rejected(new(BackendErrorCode.ResourceQuotaExceeded, "本授权已创建 8 个恢复点，请重新授权。"));
                     var checkpoint = await projects.CreateMcpCheckpointAsync(grant.Owner, grant.Project, expectedRevision,
-                        canPublish: canWrite).ConfigureAwait(false);
+                        canPublish: () => canWrite() &&
+                            session.Journal.CheckBegin(parentRoundId, submittedReviewRevision, expectedRevision) is null).ConfigureAwait(false);
                     if (checkpoint.Error is { } error) return BackendOperationResult<McpRound>.Rejected(error);
-                    McpRound round = new(Guid.NewGuid().ToString("N"), checkpoint.Response!, expectedRevision, expectedRevision);
+                    McpRound round = new(Guid.NewGuid().ToString("N"), checkpoint.Response!, expectedRevision, expectedRevision,
+                        parentRoundId, submittedReviewRevision);
                     grant.Begin(round);
                     return BackendOperationResult<McpRound>.Success(round);
                 }).ConfigureAwait(false);

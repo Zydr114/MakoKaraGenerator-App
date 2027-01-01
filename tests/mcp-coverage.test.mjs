@@ -91,16 +91,28 @@ function commandTypes(name) {
 test('MCP 清单区分批次子项、外层批次和单独命令，并覆盖两种库命令', t => {
   const project = commandTypes('ProjectCommandDtoInput');
   const edits = commandTypes('ProjectEditDtoInput');
+  const standalone = project.filter(key => key !== 'project.applyEdits' && !edits.includes(key));
   const commands = coverage.工程命令;
   check('工程命令', project, commands.keys());
-  check('批次编辑', edits, [...commands].filter(([, row]) => row.status === '直接').map(([key]) => key));
-  for (const key of [...edits, 'project.applyEdits']) assert.equal(commands.get(key).tools, '`mako_edit`', key);
-  assert.equal(commands.get('project.applyEdits').status, '组合');
-  check('库命令', [
+  for (const key of edits) assert.deepEqual(commands.get(key), { status: '直接', tools: '`mako_edit`' }, key);
+  assert.deepEqual(commands.get('project.applyEdits'), { status: '组合', tools: '`mako_edit`' });
+  for (const key of standalone) assert.deepEqual(commands.get(key), { status: '直接', tools: '`mako_command`' }, key);
+  // The registry has an explicit allowlist for non-batch commands. Merely adding an entry
+  // to the Markdown table must not make an unavailable standalone command pass this gate.
+  const registry = read('backend/src/MakoKaraGenerator.Backend.Hosting/ProjectSessionRegistry.cs');
+  const allowlist = registry.match(/\bSupportsDelegatedStandaloneCommand\([^)]*\)\s*=>\s*type\s+is\s+([^;]+);/u)?.[1];
+  assert.ok(allowlist, '请核对宿主独立命令允许列表');
+  check('宿主独立命令', [...allowlist.matchAll(/"([^"]+)"/gu)].map(m => m[1]), standalone);
+  const libraries = [
     ...commandTypes('TemplateLibraryCommandDtoInput').map(key => 'template.' + key),
     ...commandTypes('ScriptConfigurationCommandDtoInput').map(key => 'configuration.' + key),
-  ], coverage.库命令.keys());
-  t.diagnostic(`${project.length} 个工程命令，其中 ${edits.length} 个批次子项，${coverage.库命令.size} 个库命令`);
+  ];
+  check('库命令', libraries, coverage.库命令.keys());
+  for (const key of libraries) {
+    const tool = key.startsWith('template.') ? '`mako_template_write`' : '`mako_configuration_write`';
+    assert.equal(coverage.库命令.get(key).tools, tool, key);
+  }
+  t.diagnostic(`${project.length} 个工程命令，含 ${edits.length} 个批次子项、1 个外层批次及 ${standalone.length} 个独立命令，另有 ${libraries.length} 个库命令`);
 });
 
 test('MCP 清单与宿主声明的工具一致，新增与移除均需更新', t => {
@@ -114,7 +126,10 @@ test('MCP 清单与宿主声明的工具一致，新增与移除均需更新', t
       tools.push(name);
     }
   }
-  check('MCP 工具', tools, [...doc.matchAll(/`(mako_\w+)`/gu)].map(m => m[1]));
+  const mapped = Object.values(coverage).flatMap(table =>
+    [...table.values()].flatMap(row => row.tools === '—' ? [] : names(row.tools)));
+  check('MCP 工具', tools, mapped);
+  check('MCP 工具引用', tools, [...doc.matchAll(/`(mako_\w+)`/gu)].map(m => m[1]));
   t.diagnostic(`${tools.length} 个 MCP 工具`);
 });
 
@@ -141,6 +156,7 @@ test('MCP 清单覆盖 GUI 入口、批注决策和桌面桥接', t => {
   add('phonetics', union('phonetics/planner.ts', 'PhoneticsAction'));
   add('draft', union('library/author-draft-store.ts', 'DraftTab'));
   add('review', schemas.ReviewChangeRequest.properties.action.enum);
+  add('request', schemas.McpUserRequestDto.properties.action.enum);
   const methods = (file, name) => {
     const body = read(file).split('interface ' + name + ' {')[1]?.split('\n}')[0];
     assert.ok(body, name);

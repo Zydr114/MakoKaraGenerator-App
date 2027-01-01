@@ -48,6 +48,7 @@ public sealed class AuthorRecoveryTransportTests
         builder.Services.AddSingleton<UploadPreparationLimits>();
         builder.Services.AddSingleton(frames);
         builder.Services.AddSingleton(diagnostics);
+        ServerEndpoints.AddMakoMcp(builder.Services);
         await using WebApplication app = builder.Build();
         ServerEndpoints.Configure(app);
         await app.StartAsync();

@@ -228,6 +228,7 @@ public abstract class PreviewTransportTestBase
             builder.Services.AddSingleton(fixture.Clients); builder.Services.AddSingleton(fixture._security);
             builder.Services.AddSingleton(fixture.Service); builder.Services.AddSingleton(new AcceptedOperationTracker());
             builder.Services.AddSingleton(new UploadPreparationLimits()); builder.Services.AddSingleton(frames); builder.Services.AddSingleton(diagnostics);
+            ServerEndpoints.AddMakoMcp(builder.Services, fixture.Clock);
             fixture._app = builder.Build(); ServerEndpoints.Configure(fixture._app); await fixture._app.StartAsync();
             fixture._security.Started(fixture._app.Services, "host");
             string address = fixture._app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();

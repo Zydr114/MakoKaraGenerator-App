@@ -72,6 +72,9 @@ import {
   type PreviewSourceRevision,
   type PreviewSessionStateResponse,
   type PreviewSize,
+  type McpCreateGrantRequest,
+  type McpCreateGrantResponse,
+  type McpStatusResponse,
   type ProjectCommand,
   type ProjectCommandRequest,
   type ProjectCommandResponse,
@@ -1204,6 +1207,28 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       );
       return data;
     },
+  };
+
+  /** GUI 只经已登录的 HTTP 客户端管理当前工程的授权。MCP 凭证不用于这些请求。 */
+  readonly mcp = {
+    status: async (signal?: AbortSignal): Promise<McpStatusResponse> =>
+      (await this.send<McpStatusResponse>({
+        method: 'GET', path: '/api/v1/mcp/status', auth: 'access', label: 'mcp.status',
+        ...(signal ? { signal } : {}),
+      })).data,
+
+    createGrant: async (projectSessionId: string, allowEdit: boolean): Promise<McpCreateGrantResponse> => {
+      const receipt = this.requireConn().receipts.create('mcp-grant');
+      const json: McpCreateGrantRequest = { projectSessionId, allowEdit, metadata: toMetadata(receipt) };
+      return (await this.send<McpCreateGrantResponse>({
+        method: 'POST', path: '/api/v1/mcp/grants', json, auth: 'access', label: 'mcp.createGrant',
+      }, receipt)).data;
+    },
+
+    revokeGrant: async (grantId: string): Promise<McpStatusResponse> =>
+      (await this.send<McpStatusResponse>({
+        method: 'DELETE', path: `/api/v1/mcp/grants/${enc(grantId)}`, auth: 'access', label: 'mcp.revokeGrant',
+      })).data,
   };
 
   // ── 最近工程 ──────────────────────────────────────────

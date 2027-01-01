@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ConnectionUnavailableError,
+  type ExchangeObserver,
   MakoClient,
   MemoryIdentityStore,
   OutcomeUnknownError,
@@ -16,11 +17,12 @@ afterEach(() => {
   for (const client of clients.splice(0)) client.dispose();
 });
 
-async function connect(fake: FakeFetch) {
+async function connect(fake: FakeFetch, onExchange?: ExchangeObserver) {
   const client = await MakoClient.connect(staticBootstrapProvider({ baseUrl: 'http://127.0.0.1:4000', bootstrapToken: 'boot-token' }), {
     fetch: fake.fetch,
     identityStore: new MemoryIdentityStore(),
     environment: null,
+    ...(onExchange ? { onExchange } : {}),
   });
   clients.push(client);
   return client;
@@ -52,6 +54,30 @@ const commandResponse = (prev: string, next: string, changed = true) => ({
   canRedo: false,
   changeSet: { areas: [], branchIds: [], lineIds: [], tokenIds: [], requiresFullRefresh: false },
   protocolVersion: '1',
+});
+
+it('GUI 管理 MCP 授权使用客户端身份，签发的凭证仅交给调用者，日志脱敏', async () => {
+  const fake = createFakeFetch();
+  const backend = installFakeBackend(fake);
+  const exchanges: unknown[] = [];
+  const client = await connect(fake, (entry) => exchanges.push(entry));
+  const grant = {
+    grantId: 'g1', projectSessionId: 'p1', allowEdit: false,
+    expiresAtUtc: '2030-01-01T00:00:00Z', attached: false, checkpointCount: 0,
+  };
+  const receipt = { grant, token: 'private-mcp-token', endpoint: 'http://127.0.0.1:4000/mcp', protocolVersion: '1' };
+  fake.route('POST', '/api/v1/mcp/grants', () => json(201, receipt));
+  fake.route('GET', '/api/v1/mcp/status', () => json(200, { grants: [grant], protocolVersion: '1' }));
+  fake.route('DELETE', '/api/v1/mcp/grants/g1', () => json(200, { grants: [], protocolVersion: '1' }));
+  await expect(client.mcp.createGrant('p1', false)).resolves.toEqual(receipt);
+  await expect(client.mcp.status()).resolves.toMatchObject({ grants: [grant] });
+  await expect(client.mcp.revokeGrant('g1')).resolves.toMatchObject({ grants: [] });
+  const calls = fake.calls.filter(c => c.path.startsWith('/api/v1/mcp/'));
+  expect(calls.map(c => c.headers.get('authorization'))).toEqual(Array(3).fill(`Bearer ${backend.accessToken}`));
+  expect(calls[0]?.body).toMatchObject({ projectSessionId: 'p1', allowEdit: false, metadata: { requestId: expect.any(String) } });
+  expect(calls[2]?.body).toBeNull();
+  expect(exchanges).toContainEqual(expect.objectContaining({ label: 'mcp.createGrant', responseBody: { ...receipt, token: '***' } }));
+  expect(JSON.stringify(exchanges)).not.toContain(receipt.token);
 });
 
 describe('MakoClient 请求重试', () => {

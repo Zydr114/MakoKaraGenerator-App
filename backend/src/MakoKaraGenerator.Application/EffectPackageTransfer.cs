@@ -83,12 +83,7 @@ public static class EffectPackageTransfer
         {
             using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
             {
-                using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true, Encoding.UTF8))
-                {
-                    await Write(archive, "manifest.json", contents.Manifest.ToArray(), cancellationToken).ConfigureAwait(false);
-                    foreach (var file in contents.Files)
-                        await Write(archive, file.Path, file.Content.ToArray(), cancellationToken).ConfigureAwait(false);
-                }
+                await WriteArchiveToStreamAsync(output, contents, cancellationToken).ConfigureAwait(false);
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
             cancellationToken.ThrowIfCancellationRequested();
@@ -96,6 +91,18 @@ public static class EffectPackageTransfer
             File.Move(temporary, target, true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    /// <summary>向调用方的流写入同一份可分发归档，保留流供后续上传。失败时调用方应丢弃未完成的数据。</summary>
+    public static async Task WriteArchiveToStreamAsync(Stream output, EffectPackageContents contents, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(contents);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true, Encoding.UTF8);
+        await Write(archive, "manifest.json", contents.Manifest.ToArray(), cancellationToken).ConfigureAwait(false);
+        foreach (var file in contents.Files)
+            await Write(archive, file.Path, file.Content.ToArray(), cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task Write(ZipArchive archive, string path, byte[] bytes, CancellationToken token)

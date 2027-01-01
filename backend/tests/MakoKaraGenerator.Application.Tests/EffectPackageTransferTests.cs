@@ -173,6 +173,10 @@ public sealed class EffectPackageTransferTests
         string archive = temp.FilePath("share.mkfx"), second = temp.FilePath("second.mkfx");
         await EffectPackageTransfer.WriteArchiveAsync(archive, fromDirectory); await EffectPackageTransfer.WriteArchiveAsync(second, fromDirectory);
         Assert.Equal(await File.ReadAllBytesAsync(archive), await File.ReadAllBytesAsync(second));
+        using var output = new MemoryStream();
+        await EffectPackageTransfer.WriteArchiveToStreamAsync(output, fromDirectory);
+        Assert.True(output.CanRead);
+        Assert.Equal(await File.ReadAllBytesAsync(archive), output.ToArray());
         Directory.Move(source, temp.FilePath("moved")); var fromArchive = await EffectPackageTransfer.ReadArchiveAsync(archive, EffectPackageFixture.Profile);
         Assert.Equal(fromDirectory.Revision, fromArchive.Revision); Assert.True(fromDirectory.Manifest.AsSpan().SequenceEqual(fromArchive.Manifest.AsSpan()));
         foreach (var file in fromDirectory.Files) Assert.True(file.Content.AsSpan().SequenceEqual(fromArchive.Files.Single(value => value.Path == file.Path).Content.AsSpan()));

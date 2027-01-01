@@ -435,7 +435,7 @@ function ReplacementPanel({ replacement, image, size, ...props }: PanelProps & {
 }
 
 /** 画面区：占满面板剩余高度，画面按预览比例完整放进去，不需要滚动。 */
-function PreviewStage(props: { size: { width: number; height: number }; children: ReactNode }) {
+export function PreviewStage(props: { size: { width: number; height: number }; children: ReactNode }) {
   const { width, height } = props.size;
   return (
     <div className="preview-stage">

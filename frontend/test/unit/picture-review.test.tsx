@@ -15,7 +15,8 @@ import { installTheme } from '../../src/editor/theme/theme-store';
 let stale = false;
 let playbackUs: number | undefined;
 vi.mock('../../src/editor/preview/PreviewPanel', () => ({
-  PreviewPanel: (props: ComponentProps<typeof PreviewPanel>) => <div className="preview-frame" data-us={props.pausedFrameUs}>
+  PreviewStage: ({ children }: { children: React.ReactNode }) => <div className="preview-frame">{children}</div>,
+  PreviewPanel: (props: ComponentProps<typeof PreviewPanel>) => props.replacement?.content ?? <div className="preview-frame" data-us={props.pausedFrameUs}>
     {props.replacement ? <img alt="历史帧" src={props.replacement.imageUrl} /> : null}
     {props.overlay?.(props.pausedFrameUs === undefined && playbackUs === undefined ? undefined : {
       revision: props.session.latestRevision, timeUs: (props.pausedFrameUs ?? playbackUs!) + (stale ? 1 : 0),
@@ -88,6 +89,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -267,6 +269,105 @@ it('播放中按实际送显时间显示闭区间，不能添加或改定端点'
   await render();
   expect(host.querySelector('.review-box')).toBeNull();
   expect(change).not.toHaveBeenCalled();
+});
+
+const parentRound: ReviewRoundDto = {
+  ...round, roundId: 'parent', state: 'submitted', projectRevision: revision('6'),
+  preview: { ...round.preview!, artifactId: 'old', fpsNumerator: 24, fpsDenominator: 1, frameCount: 2, durationUs: micros(83334) },
+};
+const png = (): BinaryResult => ({ status: 200, blob: new Blob(['png']), contentType: 'image/png' } as BinaryResult);
+async function openComparison() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  read.mockResolvedValue(snapshot({ ...round, parentRoundId: parentRound.roundId }, parentRound));
+  await state({});
+  await render();
+  await click('批注');
+  expect(frame).not.toHaveBeenCalled();
+  await click('对比上一轮');
+  expect(host.querySelector('.review-comparison')).toBeTruthy();
+}
+const settleComparison = () => act(async () => { await vi.advanceTimersByTimeAsync(110); });
+
+it('两轮先按绝对微秒对齐再映射至各自帧率，只在本轮已加载的画幅批注，上一轮结束时不钳到尾帧', async () => {
+  frame.mockImplementation(async () => png());
+  await openComparison();
+  await click('下一帧');
+  await settleComparison();
+  expect(frame).toHaveBeenCalledTimes(2);
+  expect(frame).toHaveBeenCalledWith('p', 'old', 0, expect.any(AbortSignal));
+  expect(frame).toHaveBeenCalledWith('p', 'image', 1, expect.any(AbortSignal));
+  expect(host.querySelector('.review-comparison .annotation-overlay')).toBeNull();
+  const old = host.querySelector<HTMLImageElement>('img[alt="上一轮"]')!;
+  const current = host.querySelector<HTMLImageElement>('img[alt="本轮"]')!;
+  await act(async () => { old.dispatchEvent(new Event('load')); current.dispatchEvent(new Event('load')); });
+  expect(old.parentElement!.querySelector('.annotation-overlay')).toBeNull();
+  expect(current.parentElement!.querySelector('.annotation-overlay')?.getAttribute('data-ready')).toBe('true');
+  draw(60, 55, 110, 105);
+  expect(host.querySelector('.review-note')).toBeTruthy();
+  await click('下一帧');
+  expect(host.querySelector('.review-comparison img')).toBeNull();
+  await settleComparison();
+  expect(frame).toHaveBeenCalledWith('p', 'old', 1, expect.any(AbortSignal));
+  expect(frame).toHaveBeenCalledWith('p', 'image', 2, expect.any(AbortSignal));
+  await click('下一帧');
+  await settleComparison();
+  expect(host.textContent).toContain('已超出上一轮时长');
+  expect(host.querySelector('img[alt="上一轮"]')).toBeNull();
+  expect(frame).toHaveBeenCalledTimes(5);
+  await click('对比上一轮');
+  expect(host.querySelector('.review-comparison')).toBeNull();
+  expect(host.querySelector('.preview-frame')?.getAttribute('data-us')).toBe('100100');
+  expect(host.querySelector('.review-note')).toBeTruthy();
+  expect(change).not.toHaveBeenCalled();
+});
+
+it('历史画面读取失败时只重试该侧，复用同帧。断开时撤销在途请求，迟到的响应不能再显示', async () => {
+  let failed = false;
+  let release!: (value: BinaryResult) => void;
+  frame.mockImplementation(async (_id, artifact, index) => {
+    if (!failed && artifact === 'old') { failed = true; throw new Error(); }
+    if (index === 1) return new Promise<BinaryResult>(resolve => { release = resolve; });
+    return png();
+  });
+  await openComparison();
+  await settleComparison();
+  expect(host.textContent).toContain('画面读取失败');
+  await click('重试');
+  await settleComparison();
+  expect(frame).toHaveBeenCalledTimes(3);
+  const original = host.querySelector<HTMLImageElement>('img[alt="上一轮"]')!.src;
+  await click('下一帧');
+  await settleComparison();
+  expect(host.querySelector<HTMLImageElement>('img[alt="上一轮"]')!.src).toBe(original);
+  expect(frame).toHaveBeenCalledTimes(4);
+  const request = frame.mock.calls[3]![3]!;
+  expect(request.aborted).toBe(false);
+  await state({ attached: false });
+  expect(request.aborted).toBe(true);
+  await act(async () => release(png()));
+  expect(host.querySelector('.review-comparison')).toBeNull();
+});
+
+it('开始播放自动退出并排并中止读帧，暂停后按需开启，未绑定父轮次不会与邻近轮次误配', async () => {
+  const state$ = new ObservableValue({ status: 'ready', durationUs: 133467, playing: false });
+  const pause = vi.fn();
+  audio = { state$, timelineReset$: new ObservableValue(0), pause, playheadUs: () => 0,
+    get playing() { return state$.get().playing; } } as unknown as AudioController;
+  frame.mockImplementation(async () => new Promise<BinaryResult>(() => {}));
+  await openComparison();
+  expect(pause).toHaveBeenCalledTimes(2);
+  await settleComparison();
+  expect(frame).toHaveBeenCalledTimes(2);
+  await act(async () => state$.update(s => ({ ...s, playing: true })));
+  expect(frame.mock.calls.every(call => call[3]?.aborted)).toBe(true);
+  expect(host.querySelector('.review-comparison')).toBeNull();
+  await act(async () => state$.update(s => ({ ...s, playing: false })));
+  expect(host.querySelector('.review-comparison')).toBeNull();
+  await state({ attached: false });
+  read.mockResolvedValue(snapshot(round, parentRound));
+  await state({});
+  await click('批注');
+  expect(host.textContent).not.toContain('对比上一轮');
 });
 
 it('修订 7 的待审快照验明后重开为 0，允许在新会话中关联并批注，再次到 7 不复用旧画面', async () => {

@@ -4,6 +4,43 @@
   flex: 1;
   min-width: 90px;
 }
+.picture .orch-canvas .annotation-frame-tools {
+  height: auto;
+  min-height: 42px;
+  flex-wrap: wrap;
+}
+.picture .orch-canvas:has(.review-comparison) .annotation-frame-tools {
+  grid-column: 1 / -1;
+}
+.review-comparison {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--gap);
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+}
+.review-comparison figure {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  gap: 4px;
+}
+.review-comparison figcaption {
+  padding: 6px;
+  text-align: center;
+}
+.review-comparison .preview-stage { min-height: 0; }
+.review-placeholder {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .annotation-overlay {
   position: absolute;
   inset: 0;

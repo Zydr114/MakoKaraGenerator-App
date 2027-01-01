@@ -100,6 +100,7 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
     if (frame !== undefined) player.current?.seek(frame);
   };
   const preview = round?.preview;
+  const parent = round?.parentRoundId ? rounds.find(item => item.roundId === round.parentRoundId)?.preview : undefined;
   const markers = preview && content ? content.notes.flatMap((note, index) => note.frameIndex === undefined ? [] : [{
     id: note.annotationId, timeUs: frameTimeUs(preview, note.frameIndex), label: '定位批注 ' + (index + 1),
     // 时间轴涂色覆盖终点帧完整时长。
@@ -107,7 +108,7 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
       ? microsToNumber(preview.durationUs) : frameTimeUs(preview, note.endFrameIndex + 1) }),
     selected: selected === note.annotationId, onSelect: () => locate(note.annotationId, note.frameIndex),
   }]) : [];
-  const canvas = preview && round && content ? <AnnotationPreview key={preview.artifactId + '/' + history}
+  const canvas = preview && round && content ? <AnnotationPreview key={preview.artifactId + '/' + history} parent={parent}
     session={session} store={store} audio={history ? null : audio} ref={player} history={history} preview={preview}
     revision={current} notes={content.notes} selectedId={selected} editable={canMark} markers={markers} onMark={mark} onPausedFrame={setPausedFrame} />
     : round?.film && content ? <PreviewPanel session={session} audio={null}

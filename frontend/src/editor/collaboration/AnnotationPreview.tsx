@@ -7,8 +7,9 @@ import { PreviewPanel, type PreviewReplacement } from '../preview/PreviewPanel';
 import type { EditorSession } from '../session/editor-session';
 import { AnnotationMarkers, type AnnotationMarker } from '../timeline/TimelineMinimap';
 import { Button, IconButton } from '../ui/Button';
-import { useObjectUrl, useObservable, useObservableSelector } from '../ui/hooks';
+import { useObservable, useObservableSelector } from '../ui/hooks';
 import { frameAtTimeUs, frameTimeUs, noteAtFrame, pointRegion, videoPoint, videoRegion, type VideoPoint } from './review-geometry';
+import { ReviewComparison, useHistoryFrame } from './ReviewComparison';
 import type { PlayerHandle } from './ReviewPlayer';
 import type { ReviewStore } from './review-store';
 
@@ -70,33 +71,10 @@ function AnnotationOverlay({ notes, selectedId, editable, onMark, frame, onReady
   </div>;
 }
 
-/** 历史帧只读取授权 PNG。绑定制品和帧号，过期请求不能替换当前帧。 */
-function useHistoryFrame(store: ReviewStore, artifact: string | undefined, frame: number) {
-  const [attempt, retry] = useState(0);
-  const [result, setResult] = useState<{ key: string; blob?: Blob }>();
-  const key = artifact + '/' + frame + '/' + attempt;
-  useEffect(() => {
-    if (!artifact) return;
-    const request = new AbortController();
-    const read = async () => {
-      const response = await store.api.frame(store.sessionId, artifact, frame, request.signal);
-      if (request.signal.aborted) return;
-      if (response.status !== 200 || !response.blob?.size || response.contentType?.split(';')[0] !== 'image/png') {
-        throw new Error('无效的历史帧');
-      }
-      setResult({ key, blob: response.blob });
-    };
-    void read().catch(() => { if (!request.signal.aborted) setResult({ key }); });
-    return () => request.abort();
-  }, [store, artifact, frame, key]);
-  const imageUrl = useObjectUrl(result?.key === key ? result.blob : undefined);
-  return { imageUrl, error: result?.key === key && !result.blob, retry: () => retry(n => n + 1) };
-}
-
 const SILENT = new ObservableValue<AudioState>({ status: 'loading', durationUs: 0, playing: false, rate: 1, preservePitch: true });
 const NO_SEEK = new ObservableValue(0);
-export function AnnotationPreview({ session, audio, store, preview, revision, history, ref, markers, onPausedFrame, ...marks }: Marks & {
-  session: EditorSession; audio: AudioController | null; store: ReviewStore; preview: ReviewPreviewDto;
+export function AnnotationPreview({ session, audio, store, preview, parent, revision, history, ref, markers, onPausedFrame, ...marks }: Marks & {
+  session: EditorSession; audio: AudioController | null; store: ReviewStore; preview: ReviewPreviewDto; parent: ReviewPreviewDto | undefined;
   revision: Revision; history: boolean; ref: Ref<PlayerHandle>; markers: AnnotationMarker[];
   onPausedFrame: (paused: PausedFrame | undefined) => void;
 }) {
@@ -105,6 +83,9 @@ export function AnnotationPreview({ session, audio, store, preview, revision, hi
   const reset = useObservable(audio?.timelineReset$ ?? NO_SEEK);
   const [pin, setPin] = useState<{ reset: number; frame: number }>();
   const [ready, setReady] = useState<number>();
+  const [compare, setCompare] = useState(false);
+  const comparing = compare && !playing && !!parent;
+  useEffect(() => { if (playing) setCompare(false); }, [playing]);
   useEffect(() => { if (playing || pin?.reset !== reset) setPin(undefined); }, [playing, reset, pin]);
   const frame = pin?.reset === reset ? pin.frame : frameAtTimeUs(preview, audio?.playheadUs() ?? 0);
   const us = frameTimeUs(preview, frame);
@@ -122,7 +103,7 @@ export function AnnotationPreview({ session, audio, store, preview, revision, hi
     setPin({ frame, reset: audio?.timelineReset$.get() ?? 0 });
   };
   useImperativeHandle(ref, () => ({ seek }));
-  const png = useHistoryFrame(store, history ? preview.artifactId : undefined, frame);
+  const png = useHistoryFrame(store, history || comparing ? preview.artifactId : undefined, frame, comparing && !history);
   const replacement: PreviewReplacement | undefined = history ? {
     title: '历史画面', placeholder: '正在读取历史帧…', hint: '查看历史画面时不播放当前工程的音频。',
     size: { width: preview.width, height: preview.height }, imageUrl: png.imageUrl,
@@ -132,6 +113,15 @@ export function AnnotationPreview({ session, audio, store, preview, revision, hi
     if (history || audio?.playing || session.latestRevision !== revision || audio && audio.timelineReset$.get() !== reset) return;
     marks.onMark(index, region);
   };
+  const overlay = (visible: number | undefined) => <AnnotationOverlay
+    key={reset + '/' + frame + '/' + (visible !== undefined) + '/' + playing + '/' + marks.editable}
+    {...marks} editable={!playing && marks.editable} frame={visible} onReady={playing ? undefined : setReady} onMark={mark} />;
+  const comparison: PreviewReplacement | undefined = comparing ? {
+    title: '两轮画面对比', placeholder: '', hint: '', imageUrl: undefined,
+    content: <ReviewComparison store={store} preview={preview} parent={parent} frame={frame} current={png}>
+      {overlay(frame)}
+    </ReviewComparison>,
+  } : undefined;
   return <>
     <div className="canvasbar annotation-frame-tools">
       <IconButton icon="skip_previous" label="上一帧" size="sm" isDisabled={playing || frame === 0} onPress={() => seek(frame - 1)} />
@@ -145,9 +135,14 @@ export function AnnotationPreview({ session, audio, store, preview, revision, hi
       {marks.editable && (playing
         ? <Button size="sm" variant="tonal" icon="pause" onPress={() => audio?.pause()}>暂停批注</Button>
         : <Button size="sm" variant="tonal" icon="add" isDisabled={ready !== frame} onPress={() => mark(frame)}>批注此帧</Button>)}
-      {png.error && <Button size="sm" variant="tonal" icon="refresh" onPress={png.retry}>重试</Button>}
+      {parent && <Button size="sm" variant={comparing ? 'tonal' : 'outlined'} aria-pressed={comparing}
+        onPress={() => {
+          if (!comparing) audio?.pause();
+          setCompare(!comparing);
+        }}>对比上一轮</Button>}
+      {!comparing && png.error && <Button size="sm" variant="tonal" icon="refresh" onPress={png.retry}>重试</Button>}
     </div>
-    <PreviewPanel session={session} audio={audio} pausedFrameUs={!history && !playing ? us : undefined} replacement={replacement}
+    <PreviewPanel session={session} audio={audio} pausedFrameUs={!history && !playing ? us : undefined} replacement={comparison ?? replacement}
       overlay={shown => {
         let visible: number | undefined;
         if (history) visible = png.imageUrl ? frame : undefined;
@@ -155,8 +150,7 @@ export function AnnotationPreview({ session, audio, store, preview, revision, hi
           if (playing && shown.timeUs < microsToNumber(preview.durationUs)) visible = frameAtTimeUs(preview, shown.timeUs);
           if (!playing && shown.timeUs === us) visible = frame;
         }
-        return <AnnotationOverlay key={reset + '/' + frame + '/' + (visible !== undefined) + '/' + playing + '/' + marks.editable}
-          {...marks} editable={!playing && marks.editable} frame={visible} onReady={playing ? undefined : setReady} onMark={mark} />;
+        return overlay(visible);
       }} />
   </>;
 }

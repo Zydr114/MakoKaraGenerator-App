@@ -10,6 +10,17 @@
 }
 .review-feedback .review-warning { color: var(--warn); }
 .review-feedback [role='alert'] { color: var(--error); }
+.review-comparison {
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.review-comparison figcaption {
+  border-radius: var(--radius-tile);
+  background: var(--stage-high);
+  color: var(--stage-ink);
+  font-weight: var(--fw-semibold);
+}
+.review-comparison figcaption span { font-weight: normal; }
 .review-stage {
   background: color-mix(in srgb, var(--stage) 20%, black);
   border-radius: var(--radius-tile);

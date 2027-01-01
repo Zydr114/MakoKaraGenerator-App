@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.94.0",
-    "description": "冻结合同1.94.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.95.0",
+    "description": "冻结合同1.95.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -5227,6 +5227,71 @@
         },
         "x-receipt-location": "metadata",
         "x-capability": "mcp.grants",
+        "x-query-validation": {
+          "rejectUnknown": true,
+          "rejectDuplicates": true,
+          "required": []
+        }
+      }
+    },
+    "/api/v1/mcp/grants/{id}/respond": {
+      "post": {
+        "operationId": "respondMcpGrant",
+        "summary": "用户处理当前授权下的一次工程接管或分享草稿请求",
+        "tags": [
+          "section-31"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §31。 仅接受 GUI 的 client 认证。免令牌连接仅适用于 /mcp 协议端点。",
+        "x-behavior-section": "31",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpStatusResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpUserResponseRequest"
+              }
+            }
+          }
+        },
+        "x-receipt-location": "metadata",
+        "x-capability": "mcp.userRequests",
         "x-query-validation": {
           "rejectUnknown": true,
           "rejectDuplicates": true,
@@ -26646,6 +26711,9 @@
           },
           "allowNetwork": {
             "type": "boolean"
+          },
+          "pendingRequest": {
+            "$ref": "#/components/schemas/McpUserRequestDto"
           }
         },
         "required": [
@@ -26723,6 +26791,53 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "required": [
+                "pendingRequest"
+              ],
+              "properties": {
+                "pendingRequest": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "attached": {
+                  "const": true
+                },
+                "allowEdit": {
+                  "const": true
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "pendingRequest"
+              ],
+              "properties": {
+                "pendingRequest": {
+                  "properties": {
+                    "action": {
+                      "const": "shareDraft"
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "allowLibrary": {
+                  "const": true
+                }
+              }
+            }
           }
         ],
         "if": {
@@ -26789,6 +26904,148 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpStatusResponse",
         "additionalProperties": false
+      },
+      "McpUserRequestDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "new",
+              "open",
+              "recent",
+              "recover",
+              "close",
+              "shareDraft"
+            ]
+          },
+          "projectRevision": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "x-int64-string": true,
+            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
+          }
+        },
+        "required": [
+          "requestId",
+          "action",
+          "projectRevision"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpUserRequestDto",
+        "additionalProperties": false
+      },
+      "McpUserResponseRequest": {
+        "type": "object",
+        "properties": {
+          "pendingRequestId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "accept": {
+            "type": "boolean"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/RequestMetadataDtoInput"
+          },
+          "draftId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "expectedDraftRevision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "pendingRequestId",
+          "accept",
+          "metadata"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpUserResponseRequest",
+        "allOf": [
+          {
+            "if": {
+              "anyOf": [
+                {
+                  "required": [
+                    "draftId"
+                  ],
+                  "properties": {
+                    "draftId": {
+                      "not": {
+                        "type": "null"
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "expectedDraftRevision"
+                  ],
+                  "properties": {
+                    "expectedDraftRevision": {
+                      "not": {
+                        "type": "null"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "then": {
+              "allOf": [
+                {
+                  "required": [
+                    "draftId",
+                    "expectedDraftRevision"
+                  ],
+                  "properties": {
+                    "draftId": {
+                      "not": {
+                        "type": "null"
+                      }
+                    },
+                    "expectedDraftRevision": {
+                      "not": {
+                        "type": "null"
+                      }
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "accept": {
+                      "const": true
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
       },
       "MdxModelDto": {
         "type": "object",

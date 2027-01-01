@@ -13,6 +13,9 @@ def fixtures():
     local = dict(grant, local=True, endpoint=receipt["endpoint"], expiresAtUtc="9999-12-31T23:59:59.9999999+00:00")
     status = dict(port=12345, grants=[dict(grant, attached=True)], protocolVersion="1")
     pause = dict(paused=True, metadata=metadata)
+    pending = dict(requestId="p1", action="open", projectRevision="7")
+    answer = dict(pendingRequestId="p1", accept=False, metadata=metadata)
+    share = dict(answer, accept=True, draftId="draft-" + "a" * 32, expectedDraftRevision="sha256:" + "b" * 64)
     edited = dict(grant, allowEdit=True, attached=True, checkpointCount=1, paused=True, activeRoundId="r1", lastEditRevision="7")
     return [
         dict(name=PREFIX + name, schema=schema, value=value, valid=valid)
@@ -49,6 +52,19 @@ def fixtures():
             ("pause-injected-scope", "McpPauseRequest", dict(pause, allowEdit=True), False),
             ("paused-with-edit", "McpStatusResponse", dict(status, grants=[edited]), True),
             ("negative-revision", "McpGrantDto", dict(edited, lastEditRevision="-1"), False),
+            ("pending-request", "McpGrantDto", dict(edited, pendingRequest=pending), True),
+            ("request-without-attach", "McpGrantDto", dict(edited, attached=False, pendingRequest=pending), False),
+            ("request-unknown", "McpGrantDto", dict(edited, pendingRequest=dict(pending, action="delete")), False),
+            ("request-path", "McpGrantDto", dict(edited, pendingRequest=dict(pending, path="unexpected")), False),
+            ("request-library", "McpGrantDto", dict(edited, pendingRequest=dict(pending, action="shareDraft")), False),
+            ("request-share", "McpGrantDto", dict(edited, allowLibrary=True, pendingRequest=dict(pending, action="shareDraft")), True),
+            ("decline", "McpUserResponseRequest", answer, True),
+            ("accept", "McpUserResponseRequest", dict(answer, accept=True), True),
+            ("share", "McpUserResponseRequest", share, True),
+            ("unpaired", "McpUserResponseRequest", dict(answer, accept=True, draftId=share["draftId"]), False),
+            ("decline-share", "McpUserResponseRequest", dict(share, accept=False), False),
+            ("missing-accept", "McpUserResponseRequest", dict(pendingRequestId="p1", metadata=metadata), False),
+            ("extra-action", "McpUserResponseRequest", dict(answer, action="close"), False),
             ("numeric-revision", "McpGrantDto", dict(edited, lastEditRevision=7), False),
             ("null-revision", "McpGrantDto", dict(edited, lastEditRevision=None), False),
             ("revoked", "McpStatusResponse", dict(status, grants=[]), True),

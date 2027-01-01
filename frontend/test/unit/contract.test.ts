@@ -41,6 +41,7 @@ import {
   type McpCreateGrantResponse,
   type McpGrantDto,
   type McpPauseRequest,
+  type McpUserResponseRequest,
   type McpStatusResponse,
   type MotionBlurSettings,
   type OrchestrationProgram,
@@ -115,11 +116,36 @@ describe('冻结合同', () => {
   });
 });
 
-describe('MCP 工程授权合同（1.94.0）', () => {
+describe('MCP 工程授权合同（1.95.0）', () => {
   const grant: McpGrantDto = {
     grantId: 'grant-example', projectSessionId: 'project-example', allowEdit: false, attached: false,
     expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0, paused: false, local: false, allowLibrary: false, allowSave: false, allowNetwork: false,
   };
+
+  it('接管请求只包含固定动作和工程修订，分享草稿要求库权限和完整确切标识', () => {
+    const path = '/api/v1/mcp/grants/grant-example/respond';
+    const pendingRequest = { requestId: 'request-1', action: 'shareDraft' as const, projectRevision: revision('2') };
+    const active: McpGrantDto = { ...grant, attached: true, allowEdit: true, allowLibrary: true, pendingRequest };
+    const answer: McpUserResponseRequest = {
+      pendingRequestId: pendingRequest.requestId, accept: true,
+      metadata: { requestId: 'gui-2', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+    };
+    expect(contract.findOperation('POST', path)?.operation).toMatchObject({
+      'x-capability': 'mcp.userRequests', 'x-receipt-location': 'metadata',
+      requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/McpUserResponseRequest' } } } },
+    });
+    expect(contract.validateNamed('McpGrantDto', active)).toEqual([]);
+    expect(contract.validateNamed('McpGrantDto', { ...active, allowLibrary: false })).not.toEqual([]);
+    for (const extra of [{ action: 'discard' }, { projectRevision: 2 }, { path: '/outside' }]) {
+      expect(contract.validateNamed('McpGrantDto', { ...active, pendingRequest: { ...pendingRequest, ...extra } })).not.toEqual([]);
+    }
+    const share = { ...answer, draftId: 'draft-' + 'a'.repeat(32), expectedDraftRevision: 'sha256:' + 'b'.repeat(64) };
+    expect(contract.validateNamed('McpUserResponseRequest', answer)).toEqual([]);
+    expect(contract.validateNamed('McpUserResponseRequest', share)).toEqual([]);
+    for (const invalid of [{ ...answer, draftId: share.draftId }, { ...share, accept: false }, { ...answer, action: 'open' }]) {
+      expect(contract.validateNamed('McpUserResponseRequest', invalid)).not.toEqual([]);
+    }
+  });
 
   it('要求显式选择工程和编辑权限，调用者不能替换授权人', () => {
     const request: McpCreateGrantRequest = {
@@ -202,7 +228,7 @@ describe('MCP 工程授权合同（1.94.0）', () => {
   });
 });
 
-describe('工程审片合同（1.94.0）', () => {
+describe('工程审片合同（1.95.0）', () => {
   const path = '/api/v1/project-sessions/p1/collaboration';
   const note: ReviewNoteDto = {
     annotationId: 'n1', intent: 'change', scope: 'region', frameIndex: 0, text: '向上移动字幕。',

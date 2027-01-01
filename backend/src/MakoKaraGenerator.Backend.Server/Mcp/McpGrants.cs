@@ -27,7 +27,7 @@ internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto gra
     public McpGrantDto Snapshot() => grant with
     {
         Attached = Attached, CheckpointCount = CheckpointCount, Paused = Paused, LastEditRevision = LastEditRevision,
-        ActiveRoundId = Round?.RoundId,
+        ActiveRoundId = Round?.RoundId, PendingRequest = PendingRequest,
     };
 }
 

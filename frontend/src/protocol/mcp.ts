@@ -18,6 +18,22 @@ export interface McpGrantDto {
   allowNetwork: boolean;
   endpoint?: string;
   activeRoundId?: string;
+  pendingRequest?: McpUserRequestDto;
+}
+
+export type McpUserAction = 'new' | 'open' | 'recover' | 'recent' | 'close' | 'shareDraft';
+export interface McpUserRequestDto {
+  requestId: string;
+  projectRevision: Revision;
+  action: McpUserAction;
+}
+
+export interface McpUserResponseRequest {
+  pendingRequestId: string;
+  accept: boolean;
+  metadata: RequestMetadata;
+  draftId?: string | null;
+  expectedDraftRevision?: string | null;
 }
 
 export interface McpStatusResponse {

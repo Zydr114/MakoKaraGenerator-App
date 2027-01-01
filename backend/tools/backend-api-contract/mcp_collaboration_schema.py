@@ -22,7 +22,8 @@ def _grants(schemas):
     grant = schemas["McpGrantDto"]
     fields = grant["properties"]
     if set(fields) != {"grantId", "projectSessionId", "allowEdit", "attached", "expiresAtUtc", "checkpointCount",
-                       "paused", "lastEditRevision", "local", "allowLibrary", "allowSave", "allowNetwork", "endpoint", "activeRoundId"} or (
+                       "paused", "lastEditRevision", "local", "allowLibrary", "allowSave", "allowNetwork", "endpoint",
+                       "activeRoundId", "pendingRequest"} or (
             set(schemas["McpStatusResponse"]["properties"]) != {"grants", "protocolVersion", "port"}):
         raise ValueError("Unreviewed MCP grant status fields")
     for name in ("McpGrantDto", "McpStatusResponse", "McpCreateGrantResponse"):
@@ -44,6 +45,23 @@ def _grants(schemas):
         "then": {"required": ["allowSave"], "properties": {"allowSave": {"const": True}}},
     })
     fields["activeRoundId"].update(minLength=1)
+    pending = schemas["McpUserRequestDto"]
+    pending["additionalProperties"] = False
+    pending["properties"]["action"]["enum"] = ["new", "open", "recent", "recover", "close", "shareDraft"]
+    pending["properties"]["requestId"].update(minLength=1, pattern=r"\S")
+    grant["allOf"].extend([
+        {"if": _has("pendingRequest"),
+         "then": {"properties": {"attached": {"const": True}, "allowEdit": {"const": True}}}},
+        {"if": {"required": ["pendingRequest"], "properties": {"pendingRequest": {
+            "properties": {"action": {"const": "shareDraft"}}}}},
+         "then": {"properties": {"allowLibrary": {"const": True}}}},
+    ])
+    response = schemas["McpUserResponseRequest"]
+    for key in ("pendingRequestId", "draftId", "expectedDraftRevision"):
+        response["properties"][key].update(minLength=1, pattern=r"\S")
+    response["allOf"] = [{"if": {"anyOf": [_has("draftId"), _has("expectedDraftRevision")]},
+                          "then": {"allOf": [_has("draftId", "expectedDraftRevision"),
+                                             {"properties": {"accept": {"const": True}}}]}}]
     schemas["McpStatusResponse"]["properties"]["port"].update(minimum=1024, maximum=65535)
     schemas["McpCreateGrantRequest"]["properties"]["port"].update(
         minimum=1024, maximum=65535, description="本机独立端口。省略时使用已保存值，初始值 27643。")

@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.127.0**、API 合同 **1.94.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP。字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 124 个路径、140 个显式方法、109 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.127.0**、API 合同 **1.95.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP。字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 125 个路径、141 个显式方法、109 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -28,7 +28,8 @@ GUI 服务监听启动输出中的随机 loopback 地址。MCP 使用独立端�
 3. 根据回执 `grant.local` 配置连接。免令牌时只提供 `endpoint`，不发送 Authorization，也不将 `expiresAtUtc` 的最大日期显示为实际到期日。否则将非空 `token` 配为独立 Bearer，撤销、失效或切换宿主时清除。禁止将密钥放入 URL、日志、工程或浏览器持久存储。重新查询 `attached` 确认是否已绑定。
 4. 只有当前工程修订与授权的 `lastEditRevision` 精确相等时，才能把这次变动标为来自该 Agent。无此字段时不要推断来源。
 5. 人工接管前，对可编辑授权调用 `POST /api/v1/mcp/grants/{id}/pause`，传入 `paused: true` 和 `metadata`。用成功响应更新授权列表，并重新读取工程修订。恢复写入时传入 `paused: false` 和新的操作回执。暂停期间仍允许 Agent 读取工程。
-6. 断开时调用 `DELETE /api/v1/mcp/grants/{id}`，不带正文。使用响应替换列表，无需重新注册 GUI 客户端。
+6. 支持 `mcp.userRequests` 时，展示当前授权的 `pendingRequest`。用户明确选择后向 `POST /api/v1/mcp/grants/{id}/respond` 提交 `pendingRequestId`、`accept` 和新回执 `metadata`。接受 `shareDraft` 时同时提交用户所选的 `draftId` 与 `expectedDraftRevision`。接受工程切换会暂停写入，应答成功后走原有关闭确认和首页选择。拒绝或请求失败不得关闭工程。切换后需重新授权。
+7. 断开时调用 `DELETE /api/v1/mcp/grants/{id}`，不带正文。使用响应替换列表，无需重新注册 GUI 客户端。
 
 ### 1.2 审片与批注
 

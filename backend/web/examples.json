@@ -173365,6 +173365,260 @@
       "valid": false
     },
     {
+      "name": "mcp-grant-pending-request",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "open",
+          "projectRevision": "7"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-request-without-attach",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": false,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "open",
+          "projectRevision": "7"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-request-unknown",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "delete",
+          "projectRevision": "7"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-request-path",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "open",
+          "projectRevision": "7",
+          "path": "unexpected"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-request-library",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "shareDraft",
+          "projectRevision": "7"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-request-share",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": true,
+        "allowSave": false,
+        "allowNetwork": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "shareDraft",
+          "projectRevision": "7"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-decline",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-accept",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-share",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "draftId": "draft-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expectedDraftRevision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-unpaired",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "draftId": "draft-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-decline-share",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "draftId": "draft-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expectedDraftRevision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-missing-accept",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-extra-action",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "close"
+      },
+      "valid": false
+    },
+    {
       "name": "mcp-grant-numeric-revision",
       "schema": "McpGrantDto",
       "value": {
@@ -178185,5 +178439,5 @@
       }
     }
   ],
-  "contractVersion": "1.94.0"
+  "contractVersion": "1.95.0"
 }

@@ -1,7 +1,8 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.94.0**（124 个路径、140 个显式方法、810 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.95.0**（125 个路径、141 个显式方法、812 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
 
+- 合同 1.95.0 提供 `mcp.userRequests`。GUI 可以接受或拒绝 Agent 提出的工程切换或草稿分享请求，范围见 §31。
 - 合同 1.94.0 仅当 GUI 同时授权编辑、共享库与 `allowNetwork` 时才允许访问官方市场和内置音频模型源。能力标志为 `mcp.network`，默认关闭。授权不接受自定义 URL。
 - 合同 1.93.0 工程保存权限默认关闭。支持 `mcp.save` 时，GUI 可在允许编辑的基础上单独开启 `allowSave`，使用当前工程保存位置，或传入用户选定的可写 `saveTargetHandleId`。未保存工程必须先选位置。目标不向 Agent 暴露，另存到其他位置后需重新授权。
 - 合同 1.92.0 在批注中增加可选的区间末帧 `endFrameIndex`，单帧和无时间的意见保持兼容。
@@ -101,12 +102,12 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.91.0** 共 **124 个路径、140 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。本文按功能列出 `/api/v1` 下的接口。
+当前合同 **1.95.0** 共 **125 个路径、141 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。本文按功能列出 `/api/v1` 下的接口。
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
 - **工程审片**（§32）包括 `/api/v1/project-sessions/{id}/collaboration` 和其下的 `/media/{artifactId}`。
-- **本机 MCP 工程授权**（§31）包括 `/api/v1/mcp/status`、`/api/v1/mcp/grants`、`/api/v1/mcp/grants/{id}/pause` 和 `/api/v1/mcp/grants/{id}`。
+- **本机 MCP 工程授权**（§31）包括 `/api/v1/mcp/status`、`/api/v1/mcp/grants`、`/api/v1/mcp/grants/{id}/pause`、`/api/v1/mcp/grants/{id}/respond` 和 `/api/v1/mcp/grants/{id}`。
 - **受控上传资源**（§5）：`/api/v1/assets`、`/api/v1/assets/{id}/content`。
 - **工程会话、命令与读模型**（§6、§6.12、§13、§17、§30）：`/api/v1/project-sessions*`（含 `commands`、`history`、`lyrics/*`、`settings`、`style`、`resolved-style`、`performers`、`resources`、`orchestration*`、`preset-applications*`、`waveform*`、`lyrics-export*`）、`/api/v1/lyrics-import-plans`、`/api/v1/fonts*`、`/api/v1/style-expressions/evaluate`、`/api/v1/lyrics-exports/{id}/content`。
 - **目录句柄、最近工程与持久化任务**（§7～§8）：`/api/v1/file-roots*`、`/api/v1/file-handles`、`/api/v1/recent-projects*`、`/api/v1/jobs/{id}`、`/api/v1/jobs/{id}/cancel`、`/api/v1/recovery-candidates`。
@@ -1170,18 +1171,21 @@ SDK2 作者可在纯函数中读取固定 `SceneCatalog` 中的 `SourceNode`、`
 
 ### 31.1 GUI 管理授权
 
-桌面版和本地浏览器版共用以下接口。GUI 先从 `GET /api/v1/capabilities` 的 `features` 确认 `mcp.grants`。四个接口均使用 §1.1 的客户端 Bearer 和 `X-Mako-Client-Id`，拒绝查询参数。调用者由服务端认证确定，授权只覆盖该客户端已打开的一个工程会话。
+桌面版和本地浏览器版共用以下接口。GUI 先从 `GET /api/v1/capabilities` 的 `features` 确认 `mcp.grants`。支持 `mcp.userRequests` 时才能应答用户操作请求。五个接口均使用 §1.1 的客户端 Bearer 和 `X-Mako-Client-Id`，拒绝查询参数。调用者由服务端认证确定，授权只覆盖该客户端已打开的一个工程会话。
 
 | 请求 | 输入 | 成功响应 |
 | --- | --- | --- |
 | `GET /api/v1/mcp/status` | 无正文 | 200 `McpStatusResponse`，列出当前客户端仍有效的 `grants` |
 | `POST /api/v1/mcp/grants` | `McpCreateGrantRequest`，必填 `projectSessionId`、布尔值 `allowEdit` 和 §1.2 的 `metadata` | 201 `McpCreateGrantResponse`，含授权摘要 `grant`、本机地址 `endpoint` 和专用凭证 `token` |
 | `POST /api/v1/mcp/grants/{id}/pause` | `McpPauseRequest`，必填布尔值 `paused` 和 §1.2 的 `metadata` | 200 `McpStatusResponse`，返回设置后的授权列表 |
+| `POST /api/v1/mcp/grants/{id}/respond` | `McpUserResponseRequest`，必填 `pendingRequestId`、`accept`、`metadata` | 200 `McpStatusResponse`，仅用户接受分享草稿时要求 `draftId` 与 `expectedDraftRevision` |
 | `DELETE /api/v1/mcp/grants/{id}` | 路径中的 `id` 为 `grantId`，无正文 | 200 `McpStatusResponse`，返回撤销后的列表。重复撤销、目标不存在或归属其他客户端时均不改变授权 |
+
+每份可编辑授权最多挂起一个 `pendingRequest`，只含 `requestId`、`projectRevision` 与 `action`。拒绝不会改变工程或权限。接受时须核对工程修订。对于 `new`、`open`、`recent`、`recover`、`close`，应答只暂停写入，由 GUI 保留既有的未保存检查、关闭、文件选择与恢复选择。用户取消后需主动恢复写入。原工程关闭即失去授权。对于 `shareDraft`，必须已允许库写入，服务核对草稿归属及精确修订，再把选定草稿加入本授权。分享不更换草稿拥有者。
 
 创建可传整数 `port`（1024–65535）。初始默认 27643，省略时使用已记忆的端口。端口冲突返回 409，字段 `port`，不得静默切换。`McpStatusResponse.port` 返回活动或上次保存的端口。GUI 与 MCP 分别监听，只有 MCP 端口提供 `/mcp`。
 
-两种响应均含 `protocolVersion: "1"`。摘要 `McpGrantDto` 只含 `grantId`、`projectSessionId`、`allowEdit`、`attached`、`expiresAtUtc`、`checkpointCount`、`paused`、`local`、`allowLibrary` 和可选的 `lastEditRevision`、`endpoint`、`activeRoundId`（当前 Agent 制作轮，暂停时仍可能存在）。只有签发响应返回凭证。创建回执可按 §1.2 重试，重放旧回执不会恢复已失效的授权。GUI 用状态查询确认当前授权和绑定情况。
+两种响应均含 `protocolVersion: "1"`。摘要 `McpGrantDto` 只含 `grantId`、`projectSessionId`、`allowEdit`、`attached`、`expiresAtUtc`、`checkpointCount`、`paused`、`local`、`allowLibrary`、`allowNetwork`、`allowSave` 和可选的 `pendingRequest`、`lastEditRevision`、`endpoint`、`activeRoundId`（当前 Agent 制作轮，暂停时仍可能存在）。只有签发响应返回凭证。创建回执可按 §1.2 重试，重放旧回执不会恢复已失效的授权。GUI 用状态查询确认当前授权和绑定情况。
 
 工程不可见时创建返回 404。只读工程申请编辑授权返回 403 `readOnlySession`。每个工程会话最多一份有效编辑授权，重复申请返回 409 `sessionConflict`。每客户端最多同时保有 8 份有效授权，超限返回 429 `resourceQuotaExceeded`。
 

@@ -35,7 +35,7 @@ from template_library_schema import extend_template_library_schemas, query_param
 from mcp_collaboration_schema import configure_collaboration, review_media_response
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.94.0"
+CONTRACT = "1.95.0"
 BASELINE = "dc4e874a7daf8da300aff2ba58b06840a4dc9232"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2027-01-01"
@@ -54,6 +54,7 @@ GET|/api/v1/clients/{id}/state|clientState|-|ClientStateResponse|200|3|读取工
 GET|/api/v1/mcp/status|mcpStatus|-|McpStatusResponse|200|31|读取当前客户端管理的工程授权摘要
 POST|/api/v1/mcp/grants|createMcpGrant|McpCreateGrantRequest|McpCreateGrantResponse|201|31|在本机独立端口为当前工程开启 MCP 授权
 POST|/api/v1/mcp/grants/{id}/pause|pauseMcpGrant|McpPauseRequest|McpStatusResponse|200|31|暂停或恢复当前授权的 Agent 写入，保留绑定和读取权限
+POST|/api/v1/mcp/grants/{id}/respond|respondMcpGrant|McpUserResponseRequest|McpStatusResponse|200|31|用户处理当前授权下的一次工程接管或分享草稿请求
 DELETE|/api/v1/mcp/grants/{id}|revokeMcpGrant|-|McpStatusResponse|200|31|撤销本人已签发的工程授权并返回剩余授权
 GET|/api/v1/project-sessions/{id}/collaboration|collaboration|-|CollaborationResponse|200|32|读取本工程审片轮次、批注和回复
 POST|/api/v1/project-sessions/{id}/collaboration|changeReview|ReviewChangeRequest|CollaborationResponse|200|32|发起画面批注、保存草稿、提交意见、批准、对齐或重新开启审片
@@ -493,7 +494,7 @@ def generate(metadata):
         if request == "RecentProjectOpenGrantRequest":
             op["description"] += " metadata可选；提供时启用请求回执。句柄可用于提交打开工程任务。"
         if path.startswith("/api/v1/mcp/"):
-            op["x-capability"] = "mcp.grants"
+            op["x-capability"] = "mcp.userRequests" if request == "McpUserResponseRequest" else "mcp.grants"
             op["x-query-validation"] = {"rejectUnknown": True, "rejectDuplicates": True, "required": []}
             op["description"] += " 仅接受 GUI 的 client 认证。免令牌连接仅适用于 /mcp 协议端点。"
         if item["section"] == "32":

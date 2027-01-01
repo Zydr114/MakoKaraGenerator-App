@@ -1,6 +1,8 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.94.0／产品 0.127.0／HTTP 协议 1**（2027-01-01）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.95.0／产品 0.127.0／HTTP 协议 1**（2027-01-01）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+
+- `mcp.userRequests` 标记 GUI 处理接管请求的能力。授权摘要只传固定动作、请求 ID 与工程修订。应答用独立回执，仅接受 `shareDraft` 时传草稿 ID 和草稿修订，见 `mcp_grant_fixtures.py`。
 
 - `mcp.grants` 包含签发、列举、暂停或恢复写入、撤销。授权摘要的 `lastEditRevision` 使用非负十进制字符串。独立的 `/mcp` 使用 MCP 协议，不属于 `/api/v1`。授权列表及嵌套摘要字段均受严格检查，防止泄露签发凭证。`mcp.local` 和 `mcp.authoring` 标明本机免令牌连接与模板库授权能力。工程保存权限默认关闭。支持 `mcp.save` 时，GUI 可在允许编辑的基础上单独开启 `allowSave`，使用当前工程保存位置，或传入用户选定的可写 `saveTargetHandleId`。未保存工程必须先选位置。目标不向 Agent 暴露，另存到其他位置后需重新授权。仅当 GUI 同时授权编辑、共享库与 `allowNetwork` 时才允许访问官方市场和内置音频模型源。能力标志为 `mcp.network`，默认关闭。授权不接受自定义 URL。正反例见 `mcp_grant_fixtures.py`。
 - `mcp.review` 提供单帧与闭区间画面批注读写、快照按帧预览与旧媒体读取。`mcp_collaboration_schema.py` 核对端口、授权模式、批注目标、操作字段和成片类型，正反例见 `mcp_review_fixtures.py`。

@@ -77,6 +77,7 @@ import {
   type McpCreateGrantRequest,
   type McpCreateGrantResponse,
   type McpPauseRequest,
+  type McpUserResponseRequest,
   type McpStatusResponse,
   type ProjectCommand,
   type ProjectCommandRequest,
@@ -1234,6 +1235,14 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       const json: McpPauseRequest = { paused, metadata: toMetadata(receipt) };
       return (await this.send<McpStatusResponse>({
         method: 'POST', path: `/api/v1/mcp/grants/${enc(grantId)}/pause`, json, auth: 'access', label: 'mcp.setPaused',
+      }, receipt)).data;
+    },
+
+    respond: async (grantId: string, response: Omit<McpUserResponseRequest, 'metadata'>): Promise<McpStatusResponse> => {
+      const receipt = this.requireConn().receipts.create('mcp-respond');
+      const json: McpUserResponseRequest = { ...response, metadata: toMetadata(receipt) };
+      return (await this.send<McpStatusResponse>({
+        method: 'POST', path: `/api/v1/mcp/grants/${enc(grantId)}/respond`, json, auth: 'access', label: 'mcp.respond',
       }, receipt)).data;
     },
 

@@ -1,10 +1,10 @@
 # 冻结 API 清单
 
-合同 **1.94.0** · HTTP **1** · 产品 **0.127.0** · 基线 `dc4e874a7daf8da300aff2ba58b06840a4dc9232` · 2027-01-01。
+合同 **1.95.0** · HTTP **1** · 产品 **0.127.0** · 基线 `dc4e874a7daf8da300aff2ba58b06840a4dc9232` · 2027-01-01。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
-共 **124 个路径、140 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
+共 **125 个路径、141 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
 
 | 方法 | 路径 | 认证 | 请求 | 成功响应 | 行为源章节 |
 |---|---|---|---|---|---|
@@ -16,6 +16,7 @@
 | GET | `/api/v1/mcp/status` | access + clientId | - | 200 · McpStatusResponse | §31 |
 | POST | `/api/v1/mcp/grants` | access + clientId | McpCreateGrantRequest | 201 · McpCreateGrantResponse | §31 |
 | POST | `/api/v1/mcp/grants/{id}/pause` | access + clientId | McpPauseRequest | 200 · McpStatusResponse | §31 |
+| POST | `/api/v1/mcp/grants/{id}/respond` | access + clientId | McpUserResponseRequest | 200 · McpStatusResponse | §31 |
 | DELETE | `/api/v1/mcp/grants/{id}` | access + clientId | - | 200 · McpStatusResponse | §31 |
 | GET | `/api/v1/project-sessions/{id}/collaboration` | access + clientId | - | 200 · CollaborationResponse | §32 |
 | POST | `/api/v1/project-sessions/{id}/collaboration` | access + clientId | ReviewChangeRequest | 200 · CollaborationResponse | §32 |

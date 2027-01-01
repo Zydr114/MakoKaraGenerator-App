@@ -1,5 +1,9 @@
 # 前后端 API 执行合同
 
+## 1.95.0 用户处理工程切换和草稿分享请求
+
+当部署支持 `mcp.userRequests` 时，授权摘要可含一个 `pendingRequest`。仅 GUI 可通过 `POST /api/v1/mcp/grants/{id}/respond` 接受或拒绝。工程接管会暂停写入，关闭与选择文件交给 GUI。分享草稿要求本授权有库权限，且用户指定的草稿和修订属于当前客户端。详见[行为合同 §31](../docs/architecture/backend-api.md#311-gui-管理授权)。
+
 ## 1.94.0 指定来源的联网权限
 
 仅当 GUI 同时授权编辑、共享库与 `allowNetwork` 时才允许访问官方市场和内置音频模型源。能力标志为 `mcp.network`，默认关闭。授权不接受自定义 URL。

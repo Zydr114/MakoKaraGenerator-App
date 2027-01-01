@@ -6,7 +6,16 @@ namespace MakoKaraGenerator.Backend.Contracts;
 public sealed record McpGrantDto(string GrantId, string ProjectSessionId, bool AllowEdit, bool Attached,
     DateTimeOffset ExpiresAtUtc, int CheckpointCount, bool Paused = false, string? LastEditRevision = null,
     bool Local = false, bool AllowLibrary = false, string? Endpoint = null, string? ActiveRoundId = null,
-    bool AllowSave = false, bool AllowNetwork = false);
+    bool AllowSave = false, bool AllowNetwork = false, McpUserRequestDto? PendingRequest = null);
+
+/// <summary>待用户处理的固定动作。没有文件路径、自由文本、草稿列表或应用指令。</summary>
+public sealed record McpUserRequestDto(string RequestId, string Action, string ProjectRevision);
+
+/// <summary>GUI 对一次请求的明确决定。仅接受分享草稿时可指定自己拥有的草稿及修订。</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record McpUserResponseRequest([property: JsonRequired] string PendingRequestId,
+    [property: JsonRequired] bool Accept, [property: JsonRequired] RequestMetadataDto Metadata,
+    string? DraftId = null, string? ExpectedDraftRevision = null);
 
 /// <summary>当前客户端可管理的授权列表。</summary>
 public sealed record McpStatusResponse(McpGrantDto[] Grants, string ProtocolVersion = BackendProtocol.Version, int Port = 27643);

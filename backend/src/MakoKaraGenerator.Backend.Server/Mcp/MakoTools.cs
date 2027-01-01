@@ -53,7 +53,7 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
         return Output(new
         {
             bindingId, grant.AllowEdit, grant.AllowLibrary, grant.AllowSave, grant.AllowNetwork, grant.Local, expiresAtUtc = grant.Expires, grant.CheckpointCount, grant.Round,
-            grant.Paused, grant.LastEditRevision,
+            grant.Paused, grant.LastEditRevision, grant.PendingRequest, grant.LastUserResponse,
             skill = introduce ? MakoMcpSkills.Introduction : null,
             review = review is null ? null : new
             {
@@ -68,6 +68,18 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
             },
         });
     }
+
+    [McpServerTool(Name = "mako_request_user", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("仅在用户明确要求时，请对方在 GUI 处理 new、open、recover、recent、close 或 shareDraft（需库权限）。一次一个，不指定文件或草稿。用 mako_status 查 pendingRequest 与 lastUserResponse。用户接手工程切换会暂停写入，关闭后须重新授权。")]
+    public Task<CallToolResult> RequestUser(string bindingId, string expectedRevision, string operationId, string action,
+        CancellationToken cancellationToken) =>
+        Write(bindingId, operationId, "mako_request_user", null, async (grant, metadata, _, canWrite) =>
+        {
+            var result = await projects.Receipts.ExecuteAsync(grant.Owner, metadata, "mako_request_user",
+                new { grant.Id, expectedRevision, action },
+                () => grants.RequestUserAsync(grant, action, expectedRevision, canWrite)).ConfigureAwait(false);
+            return result.Error is { } error ? Failure(error) : Output(result.Response!);
+        }, cancellationToken);
 
     [McpServerTool(Name = "mako_detach", Destructive = true, OpenWorld = false)]
     [Description("断开协作并撤销此凭证。重新连接须由用户签发新授权。")]

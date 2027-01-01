@@ -10,6 +10,7 @@ internal static partial class ServerEndpoints
     {
         services.AddHttpContextAccessor();
         services.AddSingleton<McpReviews>();
+        services.AddSingleton(static _ => new McpMarket());
         services.AddSingleton<McpListener>();
         services.AddSingleton(provider => new McpGrants(provider.GetRequiredService<ProjectSessionRegistry>(),
             provider.GetRequiredService<ClientRegistry>(), clock ?? TimeProvider.System, provider.GetRequiredService<McpListener>()));
@@ -25,6 +26,7 @@ internal static partial class ServerEndpoints
         app.MapGet("/api/v1/mcp/status", GetMcpStatus);
         app.MapPost("/api/v1/mcp/grants", CreateMcpGrantAsync);
         app.MapPost("/api/v1/mcp/grants/{id}/pause", PauseMcpGrantAsync);
+        app.MapPost("/api/v1/mcp/grants/{id}/respond", RespondMcpGrantAsync);
         app.MapDelete("/api/v1/mcp/grants/{id}", RevokeMcpGrant);
     }
 
@@ -95,6 +97,17 @@ internal static partial class ServerEndpoints
         if (input!.Metadata is null) return Error(new(BackendErrorCode.InvalidRequest, "需要完整请求回执。"));
         string owner = Client(request);
         return Result(await accepted.RunAsync(() => grants.SetPausedAsync(owner, id, input)));
+    }
+
+    private static async Task<IResult> RespondMcpGrantAsync(string id, HttpRequest request, McpGrants grants, AcceptedOperationTracker accepted)
+    {
+        if (request.Query.Count != 0) return InvalidMcpQuery();
+        var (input, error) = await ReadStrictJsonAsync<McpUserResponseRequest>(request);
+        if (error is not null) return error;
+        if (string.IsNullOrWhiteSpace(input!.PendingRequestId) || input.Metadata is null)
+            return Error(new(BackendErrorCode.InvalidRequest, "需要待处理请求 ID 和完整回执。"));
+        string owner = Client(request);
+        return Result(await accepted.RunAsync(() => grants.RespondAsync(owner, id, input)));
     }
 
     private static async Task<IResult> CreateMcpGrantAsync(HttpRequest request, McpGrants grants, AcceptedOperationTracker accepted)

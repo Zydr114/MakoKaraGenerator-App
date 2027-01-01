@@ -22,6 +22,7 @@ internal sealed partial class ReviewJournal
     {
         lock (_gate)
         {
+            if (_manualStart) return new(BackendErrorCode.SessionConflict, "用户正在发起审片，请稍后核对。");
             var last = _entries.FirstOrDefault(e => e.Round.State != "failed")?.Round;
             if (last is null)
                 return parent is null && submittedRevision is null ? null :
@@ -41,7 +42,7 @@ internal sealed partial class ReviewJournal
     {
         lock (_gate)
         {
-            if (!canWrite() || grant.Round != round || _entries.FirstOrDefault()?.Round.State is "rendering" or "pending" or "approved")
+            if (_manualStart || !canWrite() || grant.Round != round || _entries.FirstOrDefault()?.Round.State is "rendering" or "pending" or "approved")
                 return BackendOperationResult<ReviewRoundDto>.Rejected(new(BackendErrorCode.SessionConflict, "当前状态不能送审。"));
             var last = _entries.FirstOrDefault(e => e.Round.State == "submitted")?.Round;
             if (round.ParentRoundId != last?.RoundId || round.SubmittedReviewRevision != last?.ReviewRevision)

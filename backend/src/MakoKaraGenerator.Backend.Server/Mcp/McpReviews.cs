@@ -161,6 +161,7 @@ internal sealed partial class ReviewJournal(string root, string? path)
     {
         lock (_gate)
         {
+            if (_manualStart) return Reject(BackendErrorCode.SessionConflict, "正在准备新审片，请稍后核对。");
             if (string.IsNullOrWhiteSpace(input.RoundId) || string.IsNullOrWhiteSpace(input.ExpectedReviewRevision)
                 || input.Action is not ("draft" or "submit" or "approve" or "align" or "reopen")
                 || (input.Action == "draft") != (input.Notes is not null)

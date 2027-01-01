@@ -21,7 +21,7 @@ internal static partial class ServerEndpoints
     }
 
     private static async Task<IResult> ChangeReviewAsync(string id, HttpRequest request, McpReviews reviews,
-        ProjectSessionRegistry projects, AcceptedOperationTracker tracker)
+        ProjectSessionRegistry projects, McpGrants grants, AcceptedOperationTracker tracker)
     {
         if (request.Query.Count != 0) return InvalidMcpQuery();
         var (input, problem) = await ReadStrictJsonAsync<ReviewChangeRequest>(request);
@@ -33,8 +33,10 @@ internal static partial class ServerEndpoints
             "POST /api/v1/project-sessions/" + id + "/collaboration", input, async () =>
             {
                 var session = await reviews.OpenAsync(owner, id).ConfigureAwait(false);
-                return session is null ? BackendOperationResult<string>.Rejected(ProjectSessionRegistry.MissingSessionError(id))
-                    : session.Journal.Decide(input, session.Revision);
+                if (session is null) return BackendOperationResult<string>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
+                if (input.Action == "start")
+                    return await session.Journal.StartByUserAsync(owner, id, session.Revision, input, projects, grants).ConfigureAwait(false);
+                return session.Journal.Decide(input, session.Revision);
             }));
         if (receipt.Error is { } error) return Error(error);
         return await GetCollaborationAsync(id, request, reviews);

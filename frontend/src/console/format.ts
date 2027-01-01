@@ -7,6 +7,7 @@ import {
   UploadRejectedError,
   describeErrorCategory,
 } from '../client';
+import { formatTime as formatClockTime } from '../i18n';
 import { microsToNumber, type LyricTime, type Micros, type ProjectCommandType } from '../protocol';
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -76,7 +77,7 @@ export function formatCountdown(ms: number | undefined): string {
 }
 
 export function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString('zh-CN', { hour12: false }) + '.' + String(ms % 1000).padStart(3, '0');
+  return formatClockTime(ms, { hour12: false }) + '.' + String(ms % 1000).padStart(3, '0');
 }
 
 /** 游标很长，只显示尾部序号部分。 */

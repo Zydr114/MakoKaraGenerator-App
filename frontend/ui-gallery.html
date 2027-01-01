@@ -1,9 +1,35 @@
 <!doctype html>
-<html lang="zh-CN">
+<html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MakoKara 控件样张</title>
+    <script>
+      try {
+        var rawLocale = (localStorage.getItem('mako.locale') || '').trim();
+        var pref = rawLocale === 'zh-CN' || rawLocale === 'en' || rawLocale === 'ja' || rawLocale === 'auto' ? rawLocale : '';
+        if (!pref && rawLocale) {
+          try {
+            var parsedLocale = JSON.parse(rawLocale);
+            var cand = typeof parsedLocale === 'string' ? parsedLocale : parsedLocale && parsedLocale.preference;
+            if (cand === 'zh-CN' || cand === 'en' || cand === 'ja' || cand === 'auto') pref = cand;
+          } catch (e) {}
+        }
+        var resolvedLang = pref && pref !== 'auto' ? pref : '';
+        if (!resolvedLang) {
+          var langs = typeof navigator !== 'undefined' ? (navigator.languages && navigator.languages.length ? navigator.languages : navigator.language ? [navigator.language] : []) : [];
+          for (var i = 0; i < langs.length; i++) {
+            var tag = String(langs[i] || '').trim().toLowerCase().replace(/_/g, '-');
+            if (tag === 'zh' || tag.indexOf('zh-') === 0) { resolvedLang = 'zh-CN'; break; }
+            if (tag === 'en' || tag.indexOf('en-') === 0) { resolvedLang = 'en'; break; }
+            if (tag === 'ja' || tag.indexOf('ja-') === 0) { resolvedLang = 'ja'; break; }
+          }
+        }
+        document.documentElement.lang = resolvedLang || 'zh-CN';
+      } catch (error) {
+        document.documentElement.lang = 'zh-CN';
+      }
+    </script>
   </head>
   <body>
     <!-- 开发用（界面改版 §4）：只在 pnpm dev 下打开 /ui-gallery.html，不进生产构建。?mode=dark&open=dialog 用于截图。 -->

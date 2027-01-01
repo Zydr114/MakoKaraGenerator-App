@@ -1,6 +1,7 @@
 import { rememberColor } from '../model/color-palette';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RadioButton, RadioField, RadioGroup, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
+import { useI18n, type LocalePreference } from '../../i18n';
 import { timingKeyLabels } from '../lyrics/timing-keymap';
 import { loadTimingPreferences, type TimingActionId } from '../phonetics/timing-preferences';
 import { marketSourcesStore } from '../market/market-sources';
@@ -16,24 +17,13 @@ import { Button, IconButton } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
 import { Sheet } from '../ui/Dialog';
 import { toast } from '../ui/feedback';
-import { ColorPickerPopover, CommitField, TextField } from '../ui/fields';
+import { ColorPickerPopover, CommitField, Select, TextField } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Tabs } from '../ui/Tabs';
 import { cls } from '../ui/cls';
 import { Note } from '../workspace/panel';
-
-const MODES = [
-  { value: 'auto', label: '跟随系统', icon: 'brightness_auto' },
-  { value: 'light', label: '浅色', icon: 'light_mode' },
-  { value: 'dark', label: '深色', icon: 'dark_mode' },
-] as const;
-
-const STRENGTHS = [
-  { value: 'soft', label: '柔和' },
-  { value: 'vivid', label: '鲜明' },
-] as const;
 
 function currentShortcuts(legacyEnabled: boolean) {
   const prefs = loadTimingPreferences();
@@ -85,6 +75,7 @@ export function AppSettings(props: {
   onClose: () => void;
   onAbout: () => void;
 }) {
+  const { t } = useI18n();
   const { open, initialTab } = props;
   const [tab, setTab] = useState<AppSettingsTab>(initialTab ?? 'appearance');
   useEffect(() => {
@@ -94,24 +85,24 @@ export function AppSettings(props: {
     <Sheet
       open={open}
       onClose={props.onClose}
-      title="设置"
+      title={t('settings.title')}
       className="app-settings"
       toolbar={
         <div className="stabs">
           <Tabs
-            label="设置分类"
+            label={t('settings.categoriesLabel')}
             variant="pill"
             value={tab}
             onChange={setTab}
             options={[
-              { value: 'appearance', label: '外观', icon: 'palette' },
-              { value: 'market', label: '市场', icon: 'deployed_code' },
-              { value: 'agent', label: 'Agent 连接', icon: 'link' },
-              { value: 'shortcuts', label: '快捷键', icon: 'keyboard' },
+              { value: 'appearance', label: t('settings.tabAppearance'), icon: 'palette' },
+              { value: 'market', label: t('settings.tabMarket'), icon: 'deployed_code' },
+              { value: 'agent', label: t('settings.tabAgent'), icon: 'link' },
+              { value: 'shortcuts', label: t('settings.tabShortcuts'), icon: 'keyboard' },
             ]}
           />
           <Button variant="ghost" icon="info" onPress={props.onAbout}>
-            关于
+            {t('common.about')}
           </Button>
         </div>
       }
@@ -119,9 +110,9 @@ export function AppSettings(props: {
       {tab === 'appearance' ? <>
         <AppearanceSettings />
         <section className="sset">
-          <h4>编辑工作区</h4>
-          <Switch label="启用旧版界面" checked={props.legacyEnabled} onChange={props.onLegacyChange}
-            description="在「画面」旁显示独立的「编排」和「外观」页。关闭后，正在使用的旧版页面会切换到「画面」。" />
+          <h4>{t('settings.workspaceHeading')}</h4>
+          <Switch label={t('settings.legacyInterfaceLabel')} checked={props.legacyEnabled} onChange={props.onLegacyChange}
+            description={t('settings.legacyInterfaceDesc')} />
         </section>
       </> : tab === 'market' ? <MarketSettings /> : tab === 'agent' ? (
         props.session && props.mcp
@@ -234,6 +225,7 @@ function MarketProtocolSettings({ bridge }: { bridge: MarketBridge }) {
 }
 
 function AppearanceSettings() {
+  const { preference, setPreference, t } = useI18n();
   const theme = themeStore();
   const state = useObservable(theme.state$);
   const { skin, seed, seeds, dark, vivid } = state;
@@ -246,14 +238,41 @@ function AppearanceSettings() {
   const { palette, logoSeed } = SKINS[skin];
   const preset = palette.presets.some(([hex]) => hex === seed);
   const dots = useMemo(() => schemeSwatches({ skin, seed, dark, vivid }), [skin, seed, dark, vivid]);
+  const localeOptions = useMemo(() => [
+    { value: 'auto' as const, label: t('common.localeAuto') },
+    { value: 'zh-CN' as const, label: t('common.localeZhCn') },
+    { value: 'en' as const, label: t('common.localeEn') },
+    { value: 'ja' as const, label: t('common.localeJa') },
+  ], [t]);
+  const modeOptions = useMemo(() => [
+    { value: 'auto' as const, label: t('settings.themeModeAuto'), icon: 'brightness_auto' as const },
+    { value: 'light' as const, label: t('settings.themeModeLight'), icon: 'light_mode' as const },
+    { value: 'dark' as const, label: t('settings.themeModeDark'), icon: 'dark_mode' as const },
+  ], [t]);
+  const strengthOptions = useMemo(() => [
+    { value: 'soft' as const, label: t('settings.colorStrengthSoft') },
+    { value: 'vivid' as const, label: t('settings.colorStrengthVivid') },
+  ], [t]);
 
   return (
     <>
       <section className="sset">
-        <h4>界面风格</h4>
+        <h4>{t('settings.languageHeading')}</h4>
+        <Select<LocalePreference>
+          label={t('settings.languageLabel')}
+          labelPlacement="none"
+          size="sm"
+          value={preference}
+          options={localeOptions}
+          onChange={setPreference}
+        />
+        <p>{t('settings.languageDescription')}</p>
+      </section>
+      <section className="sset">
+        <h4>{t('settings.skinHeading')}</h4>
         <RadioGroup
           className="skin-picker"
-          aria-label="界面风格"
+          aria-label={t('settings.skinHeading')}
           value={skin}
           onChange={(value) => { if (isSkinId(value)) theme.set({ skin: value }); }}
         >
@@ -272,14 +291,14 @@ function AppearanceSettings() {
         </RadioGroup>
       </section>
       <section className="sset">
-        <h4>主题模式</h4>
-        <Segmented label="主题模式" value={state.mode} options={MODES} onChange={(mode: ThemeMode) => theme.set({ mode })} />
+        <h4>{t('settings.themeModeHeading')}</h4>
+        <Segmented label={t('settings.themeModeHeading')} value={state.mode} options={modeOptions} onChange={(mode: ThemeMode) => theme.set({ mode })} />
       </section>
       <section className="sset">
-        <h4>主题色</h4>
-        <p>每种风格单独保存主题色。点选首个色块可恢复{palette.presets[0]?.[1]}。</p>
+        <h4>{t('settings.accentColorHeading')}</h4>
+        <p>{t('settings.accentColorHint', { preset: palette.presets[0]?.[1] ?? '' })}</p>
         <ToggleButtonGroup
-          aria-label="主题色"
+          aria-label={t('settings.accentColorHeading')}
           selectionMode="single"
           selectedKeys={preset ? [seed] : []}
           onSelectionChange={(keys) => {
@@ -289,14 +308,14 @@ function AppearanceSettings() {
           className="swatches"
         >
           {palette.presets.map(([hex, name]) => (
-            <ToggleButton key={hex} id={hex} aria-label={hex === palette.defaultSeed ? `${name}（默认）` : name} className={cls('sw', logoSeed && hex === palette.defaultSeed && 'logo')}>
+            <ToggleButton key={hex} id={hex} aria-label={hex === palette.defaultSeed ? t('settings.accentColorDefault', { name }) : name} className={cls('sw', logoSeed && hex === palette.defaultSeed && 'logo')}>
               {logoSeed && hex === palette.defaultSeed && <img src={logoIcon} alt="" />}
               <span className="swatch-dot" style={dots.get(hex)} />
               {hex === seed && <Icon name="check" className="sw-tick" />}
             </ToggleButton>
           ))}
           <ColorPickerPopover
-            label="自定义主题色"
+            label={t('settings.accentColorCustom')}
             value={seed}
             outputFormat="hex"
             className={cls('sw', 'custom', !preset && 'on')}
@@ -311,29 +330,29 @@ function AppearanceSettings() {
         </ToggleButtonGroup>
         <CommitField
           key={skin}
-          label="当前"
+          label={t('settings.accentColorCurrent')}
           labelPlacement="side"
           size="sm"
           className="seedline"
           previewText={previewSeed}
           value={seed}
-          validate={(text) => (normalizeSeed(text) ? undefined : '格式是 #RRGGBB')}
+          validate={(text) => (normalizeSeed(text) ? undefined : t('settings.accentColorInvalid'))}
           onCommit={(text) => theme.set({ seed: text })}
         />
       </section>
       <section className="sset">
-        <h4>色彩强度</h4>
-        <Segmented label="色彩强度" value={vivid ? 'vivid' : 'soft'} options={STRENGTHS} onChange={(value) => theme.set({ vivid: value === 'vivid' })} />
+        <h4>{t('settings.colorStrengthHeading')}</h4>
+        <Segmented label={t('settings.colorStrengthHeading')} value={vivid ? 'vivid' : 'soft'} options={strengthOptions} onChange={(value) => theme.set({ vivid: value === 'vivid' })} />
       </section>
       <section className="sset">
-        <h4>颜色用在哪里</h4>
+        <h4>{t('settings.colorRolesHeading')}</h4>
         <div className="roles">
-          <Role role="primary" name="主色" use="主要操作、选中、焦点" />
-          <Role role="secondary-container" name="辅助色" use="选中的行、当前页、开关按钮" />
-          <Role role="tertiary" name="第三色" use="播放、播放头、逐字填充" />
-          <Role role="stage" name="幕后底色" use="预览和时间轴所在的区域" />
+          <Role role="primary" name={t('settings.colorRolePrimary')} use={t('settings.colorRolePrimaryUse')} />
+          <Role role="secondary-container" name={t('settings.colorRoleSecondary')} use={t('settings.colorRoleSecondaryUse')} />
+          <Role role="tertiary" name={t('settings.colorRoleTertiary')} use={t('settings.colorRoleTertiaryUse')} />
+          <Role role="stage" name={t('settings.colorRoleStage')} use={t('settings.colorRoleStageUse')} />
         </div>
-        <p>渲染画面的颜色由样式模板决定，不随界面主题变化。</p>
+        <p>{t('settings.colorRolesNote')}</p>
       </section>
     </>
   );

@@ -1,0 +1,5 @@
+{
+  "retainedUntil": "Retained on backend until {time}.",
+  "frameCountOne": "{count} frame",
+  "frameCountOther": "{count} frames"
+}

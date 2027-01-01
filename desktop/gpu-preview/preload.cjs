@@ -483,6 +483,11 @@ contextBridge.exposeInMainWorld('makoDesktopMarket', Object.freeze({
   openExternal: url => ipcRenderer.invoke('mako-market:open-external', url),
 }));
 
+contextBridge.exposeInMainWorld('makoDesktopLocale', Object.freeze({
+  syncLocale: payload => ipcRenderer.invoke('mako-locale:sync', payload),
+  getLocale: () => ipcRenderer.invoke('mako-locale:get'),
+}));
+
 contextBridge.exposeInMainWorld('makoDesktopPreview', Object.freeze({
   previewConfig: () => ipcRenderer.invoke('mako-gpu:config'),
   consumerId: () => {

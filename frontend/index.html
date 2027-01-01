@@ -1,12 +1,36 @@
 <!doctype html>
-<html lang="zh-CN" data-skin="__MAKO_DEFAULT_SKIN__">
+<html data-skin="__MAKO_DEFAULT_SKIN__">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MakoKara Generator</title>
     <link rel="icon" type="image/webp" href="./src/editor/theme/logo/logo-icon-128.webp" />
     <script>
-      // 首帧不闪（界面改版 §2.2）：React 启动前按上次的主题写上颜色变量。格式见 src/editor/theme/theme-store.ts。
+      // 首帧不闪（界面改版 §2.2 + i18n）：React 启动前同步写入语言属性与主题变量。格式见 src/i18n/locale-store.ts 与 src/editor/theme/theme-store.ts。
+      try {
+        var rawLocale = (localStorage.getItem('mako.locale') || '').trim();
+        var pref = rawLocale === 'zh-CN' || rawLocale === 'en' || rawLocale === 'ja' || rawLocale === 'auto' ? rawLocale : '';
+        if (!pref && rawLocale) {
+          try {
+            var parsedLocale = JSON.parse(rawLocale);
+            var cand = typeof parsedLocale === 'string' ? parsedLocale : parsedLocale && parsedLocale.preference;
+            if (cand === 'zh-CN' || cand === 'en' || cand === 'ja' || cand === 'auto') pref = cand;
+          } catch (e) {}
+        }
+        var resolvedLang = pref && pref !== 'auto' ? pref : '';
+        if (!resolvedLang) {
+          var langs = typeof navigator !== 'undefined' ? (navigator.languages && navigator.languages.length ? navigator.languages : navigator.language ? [navigator.language] : []) : [];
+          for (var i = 0; i < langs.length; i++) {
+            var tag = String(langs[i] || '').trim().toLowerCase().replace(/_/g, '-');
+            if (tag === 'zh' || tag.indexOf('zh-') === 0) { resolvedLang = 'zh-CN'; break; }
+            if (tag === 'en' || tag.indexOf('en-') === 0) { resolvedLang = 'en'; break; }
+            if (tag === 'ja' || tag.indexOf('ja-') === 0) { resolvedLang = 'ja'; break; }
+          }
+        }
+        document.documentElement.lang = resolvedLang || 'zh-CN';
+      } catch (error) {
+        document.documentElement.lang = 'zh-CN';
+      }
       try {
         var theme = __MAKO_THEME_BOOTSTRAP__;
         var prefs = JSON.parse(localStorage.getItem(theme.prefsKey) || '{}') || {};

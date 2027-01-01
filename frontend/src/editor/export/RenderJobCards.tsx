@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useI18n } from '../../i18n';
 import type { ExportReport, JobResponse } from '../../protocol';
 import { backgroundFallbackLine, exportFallbackText } from '../model/background-fallback';
 import { defaultValidationFrames } from '../model/export-readiness';
@@ -145,6 +146,7 @@ export function ExportJobCard(props: { store: ExportStore; exportState: ExportSt
 }
 
 function ExportResult(props: { track: JobTrack; store: ExportStore; revision: string }) {
+  const { formatDateTime } = useI18n();
   const { track, store } = props;
   const { job } = track;
   if (!isTerminal(job.state)) return <JobProgressView job={track.job} cancelling={track.cancelling} error={track.error} onCancel={() => void store.cancel('export')} />;
@@ -159,7 +161,7 @@ function ExportResult(props: { track: JobTrack; store: ExportStore; revision: st
         <>
           <OkLine>
             {report.audioMatrix?.fileSet === 'files-v1' ? `已生成 ${report.audioMatrix.files.length} 个独立视频，请选择目录保存。` : '导出完成，请下载成片。'}
-            {job.expiresAtUtc && <span>后端保留至 <time dateTime={job.expiresAtUtc}>{new Date(job.expiresAtUtc).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })}</time>。</span>}
+            {job.expiresAtUtc && <span>后端保留至 <time dateTime={job.expiresAtUtc}>{formatDateTime(job.expiresAtUtc, { dateStyle: 'short', timeStyle: 'short' })}</time>。</span>}
           </OkLine>
           <dl className="dl export-facts">
             {exportReportFacts(report).map((fact) => (

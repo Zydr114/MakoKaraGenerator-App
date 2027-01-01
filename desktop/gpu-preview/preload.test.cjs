@@ -7,10 +7,11 @@ const vm=require('node:vm');
 const {EventEmitter}=require('node:events');
 const turn=()=>new Promise(done=>setImmediate(done));
 async function fixture(options={}){
-  const ipc=new EventEmitter(),pending=[],barrierTimeouts=[];let api,files,market,boot,receiver,draws=0,releases=0;
+  const ipc=new EventEmitter(),pending=[],barrierTimeouts=[];let api,files,market,locale,boot,receiver,draws=0,releases=0;
   ipc.invoke=async(name,...args)=>{
     if(name.startsWith('mako-files:'))return options.fileInvoke?.(name,...args);
     if(name.startsWith('mako-market:'))return options.marketInvoke?.(name,...args);
+    if(name.startsWith('mako-locale:'))return options.localeInvoke?.(name,...args);
     if(name==='mako-gpu:config')return {mode:'production',performanceDiagnostics:!!options.diagnostics};
     if(name==='mako-gpu:attach')return options.attachResponse?.(...args);
     if(name==='mako-gpu:clock')return {mainMonotonicNs:BigInt(Math.round(performance.now()*1e6)).toString()};
@@ -20,7 +21,7 @@ async function fixture(options={}){
   ipc.send=()=>{};
   const canvas={width:64,height:64,getContext:()=>({clearRect(){},drawImage(){draws++;const end=performance.now()+(options.drawDelayMs??0);while(performance.now()<end){}}})};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'preload.cjs'),'utf8'),{
-    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(name,value){if(name==='makoDesktopPreview')api=value;if(name==='makoDesktopFiles')files=value;if(name==='makoDesktopMarket')market=value;}},ipcRenderer:ipc,sharedTexture:{setSharedTextureReceiver(value){receiver=value;}},webUtils:options.webUtils};},
+    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(name,value){if(name==='makoDesktopPreview')api=value;if(name==='makoDesktopFiles')files=value;if(name==='makoDesktopMarket')market=value;if(name==='makoDesktopLocale')locale=value;}},ipcRenderer:ipc,sharedTexture:{setSharedTextureReceiver(value){receiver=value;}},webUtils:options.webUtils};},
     window:{addEventListener(_name,callback){boot=callback;}},document:{getElementById:()=>canvas},performance,process:{sandboxed:true,contextIsolated:true,versions:{}},setTimeout:(callback,ms)=>{if(options.manualBarrierTimeout&&ms===1000){barrierTimeouts.push(callback);return 0;}return setTimeout(callback,ms);},clearTimeout,setInterval:()=>0,requestAnimationFrame:callback=>setImmediate(callback),
   });
   await boot();
@@ -30,7 +31,7 @@ async function fixture(options={}){
   const control=(mode='paused')=>({mode,mediaTimeUs:0,rate:1,targetFps:24,timelineResetId:'reset',samplePerformanceMs:performance.now()});
   const barrier=seq=>emit('barrier',{...identity,timelineEpoch:'1',timelineResetId:'reset',minControlSeq:seq});
   const frame=async (seq,extra={})=>receiver({importedSharedTexture:{getVideoFrame:()=>({timestamp:seq,displayWidth:64,displayHeight:64,close(){}}),release(){releases++;}}},{...identity,timelineEpoch:'1',timelineResetId:'reset',controlSeq:seq,frameSeq:seq,slotId:0,slotEpoch:String(seq),timeUs:seq,width:64,height:64,...extra});
-  return {api,files,market,ipc,pending,emit,control,barrier,frame,identity,expireBarrierWait:()=>barrierTimeouts.splice(0).forEach(callback=>callback()),get draws(){return draws;},get releases(){return releases;}};
+  return {api,files,market,locale,ipc,pending,emit,control,barrier,frame,identity,expireBarrierWait:()=>barrierTimeouts.splice(0).forEach(callback=>callback()),get draws(){return draws;},get releases(){return releases;}};
 }
 
 test('desktop file bridge resolves drops through webUtils and forwards file IPC', async () => {
@@ -94,6 +95,24 @@ test('desktop market bridge forwards IPC and subscribes to deep links without ex
   unsubscribe();
   ipc.emit('mako-market:deep-link', {}, link);
   assert.deepEqual(received, [[link]]);
+});
+
+test('desktop locale bridge is frozen and forwards locale IPC channels', async () => {
+  const calls = [];
+  const state = { preference: 'en', locale: 'en' };
+  const { locale } = await fixture({
+    localeInvoke: (channel, ...args) => {
+      calls.push([channel, ...args]);
+      return channel === 'mako-locale:get' ? state : undefined;
+    },
+  });
+  assert.ok(Object.isFrozen(locale));
+  await locale.syncLocale(state);
+  assert.deepEqual(await locale.getLocale(), state);
+  assert.deepEqual(calls, [
+    ['mako-locale:sync', state],
+    ['mako-locale:get'],
+  ]);
 });
 
 test('consumer lookup warms the renderer clock without delaying stream creation or resampling on first control',async()=>{

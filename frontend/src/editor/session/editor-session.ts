@@ -3,6 +3,7 @@
 // 缓存全部来源的行（逐字预览与翻译关联需要），lines 是当前来源的视图。
 
 import { BackendError, ObservableValue, OutcomeUnknownError, type MakoClient, type Unsubscribe } from '../../client';
+import { t, type ErrorMessageCode } from '../../i18n';
 import {
   isNewerRevision,
   LYRIC_WINDOW_MAX_LIMIT,
@@ -68,33 +69,79 @@ export interface EditorState {
 /** 补丁：值为 undefined 的键会从状态中删除。 */
 type EditorPatch = { [K in keyof EditorState]?: EditorState[K] | undefined };
 
-/** 领域拒绝（422 commandRejected）的 failureCode 提示（规范 §6.5～§6.9）；未知原因显示后端 message。 */
-const FAILURE_TEXT: Record<string, string> = {
-  Untimed: '这个元素还没有时间，请先打起点。',
-  InvalidRange: '终点必须晚于起点。',
-  NudgeOutOfBounds: '微调超出范围：不能早于 0，也不能超过音频末尾。',
-  BeyondContentDuration: '超出了音频时长。',
-  DomainValidationFailed: '结果不符合规则（时间、行或展示设置校验未通过）。',
-  TargetStale: '这个目标已经不存在或已被改变，请重新选择。',
-  WorkspaceStale: '工程已被替换，请重新打开。',
-  InvalidTarget: '目标不符合这个操作的要求。',
-  IdentifierExhausted: '无法再分配新的编号。',
-  PrimaryBranchProtected: '主歌词不能删除，也不能改变角色。',
-  InvalidConfiguration: '来源名称、语言或时间策略不合法。',
-  InvalidPrimaryLine: '只能关联到主歌词里的行。',
-  InvalidPresentation: '这个设置与当前画面编排不兼容。',
-  InvalidCanvasSize: '画布宽高必须是正整数。',
-  InvalidFrameRate: '帧率必须是正数。',
-  InvalidOutputDuration: '输出时长必须大于 0。',
-  MediaDurationUnavailable: '音频时长不可用。',
-  EmptyImport: '文件里没有可导入的歌词行。',
-  EmptyText: '没有可追加的非空行。',
-  unsupportedMediaType: '后端不接受这种文件类型。',
-  resourceTooLarge: '文件太大，超出了后端的导入上限。',
-  resourceQuotaExceeded: '后端资源空间已满，请稍后再试。',
-  requestQuotaExceeded: '后端正忙，请稍后再试。',
-  resourceUnauthorized: '这个文件不属于当前连接，请重新选择。',
-  taskUnavailable: '后端的音频分析不可用。',
+/** 后端稳定错误码与领域拒绝（422 commandRejected）failureCode 到 i18n 键的统一映射；未知原因回退后端 message。 */
+const ERROR_CODE_KEY: Readonly<Record<string, `errors.${ErrorMessageCode}`>> = {
+  Untimed: 'errors.Untimed',
+  InvalidRange: 'errors.InvalidRange',
+  NudgeOutOfBounds: 'errors.NudgeOutOfBounds',
+  BeyondContentDuration: 'errors.BeyondContentDuration',
+  DomainValidationFailed: 'errors.DomainValidationFailed',
+  TargetStale: 'errors.TargetStale',
+  WorkspaceStale: 'errors.WorkspaceStale',
+  InvalidTarget: 'errors.InvalidTarget',
+  IdentifierExhausted: 'errors.IdentifierExhausted',
+  PrimaryBranchProtected: 'errors.PrimaryBranchProtected',
+  InvalidConfiguration: 'errors.InvalidConfiguration',
+  InvalidPrimaryLine: 'errors.InvalidPrimaryLine',
+  InvalidPresentation: 'errors.InvalidPresentation',
+  InvalidCanvasSize: 'errors.InvalidCanvasSize',
+  InvalidFrameRate: 'errors.InvalidFrameRate',
+  InvalidOutputDuration: 'errors.InvalidOutputDuration',
+  MediaDurationUnavailable: 'errors.MediaDurationUnavailable',
+  EmptyImport: 'errors.EmptyImport',
+  EmptyText: 'errors.EmptyText',
+  unsupportedMediaType: 'errors.unsupportedMediaType',
+  resourceTooLarge: 'errors.resourceTooLarge',
+  resourceQuotaExceeded: 'errors.resourceQuotaExceeded',
+  requestQuotaExceeded: 'errors.requestQuotaExceeded',
+  resourceUnauthorized: 'errors.resourceUnauthorized',
+  taskUnavailable: 'errors.taskUnavailable',
+  invalidRequest: 'errors.invalidRequest',
+  unauthorizedClient: 'errors.unauthorizedClient',
+  resourceEmpty: 'errors.resourceEmpty',
+  resourcePathNotAllowed: 'errors.resourcePathNotAllowed',
+  resourceNotFound: 'errors.resourceNotFound',
+  lyricsImportFailed: 'errors.lyricsImportFailed',
+  emptyLyrics: 'errors.emptyLyrics',
+  noAudioStream: 'errors.noAudioStream',
+  audioPreparationFailed: 'errors.audioPreparationFailed',
+  sessionNotFound: 'errors.sessionNotFound',
+  hostRestarted: 'errors.hostRestarted',
+  sessionConflict: 'errors.sessionConflict',
+  revisionConflict: 'errors.revisionConflict',
+  commandNotSupported: 'errors.commandNotSupported',
+  commandRejected: 'errors.commandRejected',
+  requestExpired: 'errors.requestExpired',
+  requestIdReuse: 'errors.requestIdReuse',
+  clientQuotaExceeded: 'errors.clientQuotaExceeded',
+  clientTokenExpired: 'errors.clientTokenExpired',
+  sessionQuotaExceeded: 'errors.sessionQuotaExceeded',
+  resourceExpired: 'errors.resourceExpired',
+  pathNotAllowed: 'errors.pathNotAllowed',
+  writeLeaseConflict: 'errors.writeLeaseConflict',
+  readOnlySession: 'errors.readOnlySession',
+  sessionClosing: 'errors.sessionClosing',
+  dirtySession: 'errors.dirtySession',
+  jobNotFound: 'errors.jobNotFound',
+  activeJobs: 'errors.activeJobs',
+  projectLoadFailed: 'errors.projectLoadFailed',
+  operationNotCancellable: 'errors.operationNotCancellable',
+  internalError: 'errors.internalError',
+  previewSessionNotFound: 'errors.previewSessionNotFound',
+  previewGenerationConflict: 'errors.previewGenerationConflict',
+  previewRequestOutOfOrder: 'errors.previewRequestOutOfOrder',
+  previewFrameNotFound: 'errors.previewFrameNotFound',
+  previewFrameExpired: 'errors.previewFrameExpired',
+  diagnosticCursorExpired: 'errors.diagnosticCursorExpired',
+  diagnosticLimitExceeded: 'errors.diagnosticLimitExceeded',
+  previewUnavailable: 'errors.previewUnavailable',
+  validationFailed: 'errors.validationFailed',
+  taskExecutionFailed: 'errors.taskExecutionFailed',
+  exportInputRejected: 'errors.exportInputRejected',
+  exportAudioUnsupported: 'errors.exportAudioUnsupported',
+  exportArtifactNotFound: 'errors.exportArtifactNotFound',
+  exportArtifactExpired: 'errors.exportArtifactExpired',
+  previewInspectionUnavailable: 'errors.previewInspectionUnavailable',
 };
 
 export interface CommandOptions {
@@ -112,10 +159,11 @@ export interface CommandOptions {
   failureText?: (failureCode: string) => string | undefined;
 }
 
-/** 后端错误的中文说明：已知的 failureCode／错误码查表，其余用后端的 message。 */
+/** 后端错误的本地化说明：已知的 failureCode／错误码通过 i18n t() 查表，其余回退后端的 message。 */
 export function errorText(error: unknown): string {
   const code = error instanceof BackendError ? (error.failureCode ?? error.code ?? undefined) : undefined;
-  return (code && FAILURE_TEXT[code]) || (error instanceof Error ? error.message : String(error));
+  const key = code ? ERROR_CODE_KEY[code] : undefined;
+  return (key && t(key)) || (error instanceof Error ? error.message : String(error));
 }
 
 /** 分析任务失败的常见原因（规范 §12.2）。 */

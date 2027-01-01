@@ -1,7 +1,8 @@
 // W7 第 7 步：来源输入的输入名、初始映射与提交形状，模板事实的缓存（W7 设计 §2.7）。
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { MakoClient } from '../../src/client';
+import { LocaleStore, setLocaleStoreForTests } from '../../src/i18n';
 import { TemplateFacts } from '../../src/editor/appearance/template-facts';
 import { branchInputNames, branchInputsField, defaultInputMapping, inputMappingText, missingInputs, sameInputNames } from '../../src/editor/model/branch-inputs';
 import type { LyricBranchSummary, TemplateEffectRecipe, TemplateSummary } from '../../src/protocol';
@@ -50,6 +51,42 @@ describe('来源输入', () => {
     expect(sameInputNames(['a'], ['a', 'b'])).toBe(false);
     expect(inputMappingText({ 翻译: 'zh', 注释: 'gone' }, BRANCHES)).toBe('翻译 → 中文、注释 → 已删除的来源');
   });
+
+  it('在 en 与 ja 界面语言下仍能通过规范角色码与静态多语言别名准确匹配既有中文及英文模板输入名', () => {
+    const branchesWithRuby: LyricBranchSummary[] = [
+      ...BRANCHES,
+      { id: 'ruby', name: 'ふりがな', role: 'annotation', timingMode: 'followPrimary', lineCount: 3 },
+    ];
+    for (const locale of ['en', 'ja'] as const) {
+      setLocaleStoreForTests(new LocaleStore({ initialPreference: locale }));
+      expect(defaultInputMapping(['翻译', 'translation', 'Translation', '翻訳'], branchesWithRuby)).toEqual({
+        翻译: 'zh',
+        translation: 'zh',
+        Translation: 'zh',
+        翻訳: 'zh',
+      });
+      expect(defaultInputMapping(['主歌词', 'primary', 'メイン'], branchesWithRuby)).toEqual({
+        主歌词: 'primary',
+        primary: 'primary',
+        メイン: 'primary',
+      });
+      expect(defaultInputMapping(['注音', 'annotation', 'ルビ'], branchesWithRuby)).toEqual({
+        注音: 'ruby',
+        annotation: 'ruby',
+        ルビ: 'ruby',
+      });
+    }
+
+    setLocaleStoreForTests(new LocaleStore({ initialPreference: 'en' }));
+    expect(inputMappingText({ Translation: 'zh', Note: 'gone' }, BRANCHES)).toBe('Note → Deleted source, Translation → 中文');
+
+    setLocaleStoreForTests(new LocaleStore({ initialPreference: 'ja' }));
+    expect(inputMappingText({ 翻訳: 'zh', メモ: 'gone' }, BRANCHES)).toBe('メモ → 削除されたソース、翻訳 → 中文');
+  });
+});
+
+afterEach(() => {
+  setLocaleStoreForTests(undefined);
 });
 
 describe('模板事实', () => {

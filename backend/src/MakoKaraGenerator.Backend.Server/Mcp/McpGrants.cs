@@ -6,7 +6,7 @@ using MakoKaraGenerator.Backend.Hosting;
 namespace MakoKaraGenerator.Backend.Server;
 
 /// <summary>Per-process delegation. A grant never selects a different owner or project after issuance.</summary>
-internal sealed class McpGrant(string owner, long epoch, McpGrantDto grant)
+internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto grant)
 {
     public string Owner => owner;
     public long Epoch => epoch;
@@ -16,12 +16,19 @@ internal sealed class McpGrant(string owner, long epoch, McpGrantDto grant)
     public DateTimeOffset Expires => grant.ExpiresAtUtc;
     public string BindingId { get; } = Guid.NewGuid().ToString("N");
     public bool Attached { get; set; }
-    public McpGrantDto Snapshot() => grant with { Attached = Attached };
+    public bool Paused { get; set; }
+    public long WriteEpoch { get; set; }
+    public volatile string? LastEditRevision;
+    public McpGrantDto Snapshot() => grant with
+    {
+        Attached = Attached, CheckpointCount = CheckpointCount, Paused = Paused, LastEditRevision = LastEditRevision,
+    };
 }
 
 internal sealed class McpGrants(ProjectSessionRegistry projects, ClientRegistry clients, TimeProvider clock)
 {
     private readonly Lock _gate = new();
+    public DateTimeOffset Now => clock.GetUtcNow();
     private readonly Dictionary<string, McpGrant> _grants = new(StringComparer.Ordinal);
     // The GUI receipt contains only a public descriptor. Recreate its credential in this host only.
     private readonly byte[] _key = RandomNumberGenerator.GetBytes(32);
@@ -72,6 +79,33 @@ internal sealed class McpGrants(ProjectSessionRegistry projects, ClientRegistry 
     {
         lock (_gate)
             if (_grants.TryGetValue(id, out var grant) && grant.Owner == owner) _grants.Remove(id);
+    }
+
+    public Task<BackendOperationResult<McpStatusResponse>> SetPausedAsync(string owner, string id, McpPauseRequest input) =>
+        projects.Receipts.ExecuteAsync(owner, input.Metadata, "POST /api/v1/mcp/grants/{id}/pause",
+            new { id, input.Paused }, () => Task.FromResult(SetPaused(owner, id, input.Paused)));
+
+    private BackendOperationResult<McpStatusResponse> SetPaused(string owner, string id, bool paused)
+    {
+        lock (_gate)
+        {
+            if (!_grants.TryGetValue(id, out var grant) || grant.Owner != owner || !Live(grant))
+                return BackendOperationResult<McpStatusResponse>.Rejected(new(BackendErrorCode.SessionNotFound, "授权不存在或已失效。"));
+            if (!grant.AllowEdit)
+                return BackendOperationResult<McpStatusResponse>.Rejected(new(BackendErrorCode.ReadOnlySession, "只读授权没有写入权限。"));
+            if (grant.Paused != paused)
+            {
+                grant.Paused = paused;
+                grant.WriteEpoch++;
+            }
+            return BackendOperationResult<McpStatusResponse>.Success(Status(owner));
+        }
+    }
+
+    public long? WriteEpoch(McpGrant grant, string bindingId)
+    {
+        lock (_gate)
+            return grant.AllowEdit && !grant.Paused && Bound(grant, bindingId) ? grant.WriteEpoch : null;
     }
 
     public IDisposable? Authenticate(string? token, out McpGrant? identity)

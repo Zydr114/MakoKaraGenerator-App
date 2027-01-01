@@ -22,6 +22,7 @@ internal static partial class ServerEndpoints
         app.MapMcp("/mcp");
         app.MapGet("/api/v1/mcp/status", GetMcpStatus);
         app.MapPost("/api/v1/mcp/grants", CreateMcpGrantAsync);
+        app.MapPost("/api/v1/mcp/grants/{id}/pause", PauseMcpGrantAsync);
         app.MapDelete("/api/v1/mcp/grants/{id}", RevokeMcpGrant);
     }
 
@@ -66,6 +67,16 @@ internal static partial class ServerEndpoints
     }
 
     private static IResult InvalidMcpQuery() => Error(new(BackendErrorCode.InvalidRequest, "授权接口不接受查询参数。", "query"));
+
+    private static async Task<IResult> PauseMcpGrantAsync(string id, HttpRequest request, McpGrants grants, AcceptedOperationTracker accepted)
+    {
+        if (request.Query.Count != 0) return InvalidMcpQuery();
+        var (input, error) = await ReadStrictJsonAsync<McpPauseRequest>(request);
+        if (error is not null) return error;
+        if (input!.Metadata is null) return Error(new(BackendErrorCode.InvalidRequest, "需要完整请求回执。"));
+        string owner = Client(request);
+        return Result(await accepted.RunAsync(() => grants.SetPausedAsync(owner, id, input)));
+    }
 
     private static async Task<IResult> CreateMcpGrantAsync(HttpRequest request, McpGrants grants, AcceptedOperationTracker accepted)
     {

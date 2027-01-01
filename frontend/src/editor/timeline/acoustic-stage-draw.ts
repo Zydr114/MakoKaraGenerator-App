@@ -553,6 +553,18 @@ function drawWaveformRegion(
   }
 }
 
+/** 在升序数值数组中二分查找首个 >= target 的索引；若全部小于 target 则返回 values.length。 */
+export function lowerBound(values: ArrayLike<number>, target: number): number {
+  let lo = 0;
+  let hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (values[mid]! < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 function drawOnsetMarkers(
   ctx: CanvasRenderingContext2D,
   viewport: Viewport,
@@ -566,32 +578,41 @@ function drawOnsetMarkers(
   const vpStart = viewport.startUs;
   const vpEnd = endUs(viewport);
 
-  ctx.save();
-  const buildPath = () => {
-    ctx.beginPath();
-    for (let i = 0; i < onsetsUs.length; i++) {
-      const t = onsetsUs[i]!;
-      if (t < vpStart) continue;
-      if (t > vpEnd) break;
-      const x = Math.round(xOf(viewport, t)) + 0.5;
-      ctx.moveTo(x, top);
-      ctx.lineTo(x, bottom);
-    }
-  };
+  const visibleXs: number[] = [];
+  for (let i = lowerBound(onsetsUs, vpStart); i < onsetsUs.length; i++) {
+    const t = onsetsUs[i]!;
+    if (t > vpEnd) break;
+    visibleXs.push(Math.round(xOf(viewport, t)) + 0.5);
+  }
 
-  if (palette.onsetHalo) {
+  const hasVisible = visibleXs.length > 0;
+  if (!hasVisible && snappedUs === undefined) return;
+
+  ctx.save();
+  if (hasVisible) {
+    const buildPath = () => {
+      ctx.beginPath();
+      for (let i = 0; i < visibleXs.length; i++) {
+        const x = visibleXs[i]!;
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, bottom);
+      }
+    };
+
+    if (palette.onsetHalo) {
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = palette.onsetHalo;
+      ctx.lineWidth = 3;
+      buildPath();
+      ctx.stroke();
+    }
+
+    ctx.lineWidth = palette.onsetHalo ? 1.25 : 1;
     ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = palette.onsetHalo;
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = palette.onsetLine;
     buildPath();
     ctx.stroke();
   }
-
-  ctx.lineWidth = palette.onsetHalo ? 1.25 : 1;
-  ctx.setLineDash([4, 3]);
-  ctx.strokeStyle = palette.onsetLine;
-  buildPath();
-  ctx.stroke();
 
   if (snappedUs !== undefined) {
     const sx = Math.round(xOf(viewport, snappedUs)) + 0.5;
@@ -634,10 +655,11 @@ function drawPitchContour(
   let prevTime = -Infinity;
   let prevFreq = 0;
 
-  for (let i = 0; i < timesUs.length; i++) {
+  const minTimeUs = vpStart - 90_000;
+  const maxTimeUs = vpEnd + 90_000;
+  for (let i = lowerBound(timesUs, minTimeUs); i < timesUs.length; i++) {
     const t = timesUs[i]!;
-    if (t < vpStart - 90_000) continue;
-    if (t > vpEnd + 90_000) break;
+    if (t > maxTimeUs) break;
     const f = freqsHz[i]!;
     const conf = clarities[i] ?? 0.8;
     const x = xOf(viewport, t);
@@ -704,8 +726,10 @@ export interface AcousticBackdropCache {
   loopStartUs: number | undefined;
   loopEndUs: number | undefined;
   activeSnapUs: number | undefined;
-  unplayedCanvas: HTMLCanvasElement;
+  unplayedCanvas: HTMLCanvasElement | null;
   playedCanvas: HTMLCanvasElement | null;
+  unplayedValid: boolean;
+  playedValid: boolean;
   waveformChunks: string | undefined;
 }
 
@@ -924,6 +948,32 @@ function paintBackdropLayer(
   }
 }
 
+function paintOffscreenBackdrop(
+  existing: HTMLCanvasElement | null,
+  backingWidth: number,
+  backingHeight: number,
+  scaleX: number,
+  scaleY: number,
+  width: number,
+  totalHeight: number,
+  params: DrawBaseParams,
+  backdropPlayheadUs: number,
+): { canvas: HTMLCanvasElement; ok: boolean } {
+  const offscreen = existing ?? document.createElement('canvas');
+  if (offscreen.width !== backingWidth || offscreen.height !== backingHeight) {
+    offscreen.width = backingWidth;
+    offscreen.height = backingHeight;
+  }
+  const octx = offscreen.getContext('2d');
+  if (!octx) return { canvas: offscreen, ok: false };
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+  octx.clearRect(0, 0, backingWidth, backingHeight);
+  octx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+  delete offscreen.dataset.waveformChunks;
+  paintBackdropLayer(octx, offscreen, width, totalHeight, params, backdropPlayheadUs);
+  return { canvas: offscreen, ok: true };
+}
+
 /** 绘制静态/交互底层 Canvas：标尺、声学背景、辅助层、全高染色与切分线、行顶条/注音/Token 胶囊与底部片段轨。 */
 export function drawAcousticBaseLayer(params: DrawBaseParams): void {
   const {
@@ -969,104 +1019,157 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
   const activeSnapUs = drag?.snappedTo === 'onset' ? drag.currentUs : undefined;
   let drewFromCache = false;
   if (backdropCache && typeof document !== 'undefined') {
-    let cache = backdropCache.current;
-    const cacheMiss =
-      !cache ||
-      cache.backingWidth !== backingWidth ||
-      cache.backingHeight !== backingHeight ||
-      cache.cssWidth !== width ||
-      cache.cssHeight !== totalHeight ||
-      cache.geometry !== geometry ||
-      cache.vpStartUs !== viewport.startUs ||
-      cache.vpUsPerPx !== viewport.usPerPx ||
-      cache.vpWidthPx !== viewport.widthPx ||
-      cache.palette !== palette ||
-      cache.prefs !== prefs ||
-      cache.peaks !== peaks ||
-      cache.peaksVersion !== peaksVersion ||
-      cache.peaksFallback !== peaksFallback ||
-      cache.peaksError !== peaksError ||
-      cache.analysis !== analysis ||
-      cache.analysisVersion !== analysisVersion ||
-      cache.frameRate !== frameRate ||
-      cache.loopStartUs !== loop?.startUs ||
-      cache.loopEndUs !== loop?.endUs ||
-      cache.activeSnapUs !== activeSnapUs;
+    const prev = backdropCache.current;
+    const sameViewport =
+      prev !== null &&
+      prev.vpStartUs === viewport.startUs &&
+      prev.vpUsPerPx === viewport.usPerPx &&
+      prev.vpWidthPx === viewport.widthPx;
 
-    if (cacheMiss) {
-      const unplayedCanvas = cache?.unplayedCanvas ?? document.createElement('canvas');
-      unplayedCanvas.width = backingWidth;
-      unplayedCanvas.height = backingHeight;
-      const uctx = unplayedCanvas.getContext('2d');
-      if (uctx) {
-        uctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-        paintBackdropLayer(uctx, unplayedCanvas, width, totalHeight, params, -Infinity);
+    if (!sameViewport) {
+      // 视口发生变动（固定播放头跟随、滚轮缩放、缩略图平移、捏合缩放等）或首帧绘制：
+      // 标记离屏快照失效但保留已有离屏画布实例以供后续静止视口复用，直接单次绘制底层背景。
+      paintBackdropLayer(ctx, canvas, width, totalHeight, params, playheadUs);
+      backdropCache.current = {
+        backingWidth,
+        backingHeight,
+        cssWidth: width,
+        cssHeight: totalHeight,
+        geometry,
+        vpStartUs: viewport.startUs,
+        vpUsPerPx: viewport.usPerPx,
+        vpWidthPx: viewport.widthPx,
+        palette,
+        prefs,
+        peaks,
+        peaksVersion,
+        peaksFallback,
+        peaksError,
+        analysis,
+        analysisVersion,
+        frameRate,
+        loopStartUs: loop?.startUs,
+        loopEndUs: loop?.endUs,
+        activeSnapUs,
+        unplayedCanvas: prev?.unplayedCanvas ?? null,
+        playedCanvas: prev?.playedCanvas ?? null,
+        unplayedValid: false,
+        playedValid: false,
+        waveformChunks: canvas.dataset.waveformChunks,
+      };
+      drewFromCache = true;
+    } else {
+      // 连续两帧视口一致：启用静止视口离屏缓存，并在依赖变更时复用同尺寸后备存储按需填充。
+      const cache = prev;
+      const backdropInvalidated =
+        cache.backingWidth !== backingWidth ||
+        cache.backingHeight !== backingHeight ||
+        cache.cssWidth !== width ||
+        cache.cssHeight !== totalHeight ||
+        cache.geometry !== geometry ||
+        cache.palette !== palette ||
+        cache.prefs !== prefs ||
+        cache.peaks !== peaks ||
+        cache.peaksVersion !== peaksVersion ||
+        cache.peaksFallback !== peaksFallback ||
+        cache.peaksError !== peaksError ||
+        cache.analysis !== analysis ||
+        cache.analysisVersion !== analysisVersion ||
+        cache.frameRate !== frameRate ||
+        cache.loopStartUs !== loop?.startUs ||
+        cache.loopEndUs !== loop?.endUs ||
+        cache.activeSnapUs !== activeSnapUs;
 
-        let playedCanvas: HTMLCanvasElement | null = null;
-        if (prefs.viewMode !== 'spectrogram' && (peaks || analysis?.state === 'ready')) {
-          playedCanvas = cache?.playedCanvas ?? document.createElement('canvas');
-          playedCanvas.width = backingWidth;
-          playedCanvas.height = backingHeight;
-          const pctx = playedCanvas.getContext('2d');
-          if (pctx) {
-            pctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-            paintBackdropLayer(pctx, playedCanvas, width, totalHeight, params, Infinity);
-          } else {
-            playedCanvas = null;
-          }
-        }
+      if (backdropInvalidated) {
+        cache.backingWidth = backingWidth;
+        cache.backingHeight = backingHeight;
+        cache.cssWidth = width;
+        cache.cssHeight = totalHeight;
+        cache.geometry = geometry;
+        cache.palette = palette;
+        cache.prefs = prefs;
+        cache.peaks = peaks;
+        cache.peaksVersion = peaksVersion;
+        cache.peaksFallback = peaksFallback;
+        cache.peaksError = peaksError;
+        cache.analysis = analysis;
+        cache.analysisVersion = analysisVersion;
+        cache.frameRate = frameRate;
+        cache.loopStartUs = loop?.startUs;
+        cache.loopEndUs = loop?.endUs;
+        cache.activeSnapUs = activeSnapUs;
+        cache.unplayedValid = false;
+        cache.playedValid = false;
+        cache.waveformChunks = undefined;
+      }
 
-        cache = {
+      const supportsSplitColor = prefs.viewMode !== 'spectrogram' && Boolean(peaks || analysis?.state === 'ready');
+      const splitPx = supportsSplitColor
+        ? Math.round(Math.min(width, Math.max(0, xOf(viewport, playheadUs))) * scaleX)
+        : 0;
+      const needUnplayed = !supportsSplitColor || splitPx < backingWidth;
+      const needPlayed = supportsSplitColor && splitPx > 0;
+
+      if (needUnplayed && !cache.unplayedValid) {
+        const res = paintOffscreenBackdrop(
+          cache.unplayedCanvas,
           backingWidth,
           backingHeight,
-          cssWidth: width,
-          cssHeight: totalHeight,
-          geometry,
-          vpStartUs: viewport.startUs,
-          vpUsPerPx: viewport.usPerPx,
-          vpWidthPx: viewport.widthPx,
-          palette,
-          prefs,
-          peaks,
-          peaksVersion,
-          peaksFallback,
-          peaksError,
-          analysis,
-          analysisVersion,
-          frameRate,
-          loopStartUs: loop?.startUs,
-          loopEndUs: loop?.endUs,
-          activeSnapUs,
-          unplayedCanvas,
-          playedCanvas,
-          waveformChunks: unplayedCanvas.dataset.waveformChunks,
-        };
-        backdropCache.current = cache;
-      }
-    }
-
-    if (cache) {
-      if (cache.waveformChunks !== undefined) {
-        canvas.dataset.waveformChunks = cache.waveformChunks;
-      }
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      if (!cache.playedCanvas) {
-        ctx.drawImage(cache.unplayedCanvas, 0, 0);
-      } else {
-        const splitPx = Math.round(Math.min(width, Math.max(0, xOf(viewport, playheadUs))) * scaleX);
-        if (splitPx <= 0) {
-          ctx.drawImage(cache.unplayedCanvas, 0, 0);
-        } else if (splitPx >= backingWidth) {
-          ctx.drawImage(cache.playedCanvas, 0, 0);
-        } else {
-          ctx.drawImage(cache.playedCanvas, 0, 0, splitPx, backingHeight, 0, 0, splitPx, backingHeight);
-          const rest = backingWidth - splitPx;
-          ctx.drawImage(cache.unplayedCanvas, splitPx, 0, rest, backingHeight, splitPx, 0, rest, backingHeight);
+          scaleX,
+          scaleY,
+          width,
+          totalHeight,
+          params,
+          -Infinity,
+        );
+        cache.unplayedCanvas = res.canvas;
+        cache.unplayedValid = res.ok;
+        if (res.ok) {
+          cache.waveformChunks = res.canvas.dataset.waveformChunks;
         }
       }
-      ctx.restore();
-      drewFromCache = true;
+
+      if (needPlayed && !cache.playedValid) {
+        const res = paintOffscreenBackdrop(
+          cache.playedCanvas,
+          backingWidth,
+          backingHeight,
+          scaleX,
+          scaleY,
+          width,
+          totalHeight,
+          params,
+          Infinity,
+        );
+        cache.playedCanvas = res.canvas;
+        cache.playedValid = res.ok;
+        if (res.ok && cache.waveformChunks === undefined) {
+          cache.waveformChunks = res.canvas.dataset.waveformChunks;
+        }
+      }
+
+      const canComposite =
+        (!needUnplayed || (cache.unplayedValid && cache.unplayedCanvas !== null)) &&
+        (!needPlayed || (cache.playedValid && cache.playedCanvas !== null));
+
+      if (canComposite) {
+        if (cache.waveformChunks !== undefined) {
+          canvas.dataset.waveformChunks = cache.waveformChunks;
+        }
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (!needPlayed) {
+          ctx.drawImage(cache.unplayedCanvas!, 0, 0);
+        } else if (!needUnplayed) {
+          ctx.drawImage(cache.playedCanvas!, 0, 0);
+        } else {
+          ctx.drawImage(cache.playedCanvas!, 0, 0, splitPx, backingHeight, 0, 0, splitPx, backingHeight);
+          const rest = backingWidth - splitPx;
+          ctx.drawImage(cache.unplayedCanvas!, splitPx, 0, rest, backingHeight, splitPx, 0, rest, backingHeight);
+        }
+        ctx.restore();
+        drewFromCache = true;
+      }
     }
   }
 

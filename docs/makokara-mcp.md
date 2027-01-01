@@ -97,16 +97,19 @@
 - HTTP 合同 1.90.0，工程 Schema 43。项目内授权可使用 99 项编辑，模板库授权再开放应用和更新两项。每个 GUI 客户端最多 8 个有效授权，每个工程最多一个 Agent 编辑者。
 - 每次授权最多 8 个轮前恢复点和 1024 个写操作 ID。恢复点保存在状态目录的 `collaboration/checkpoints/`，默认总预算 8 GiB。成片、固定工程副本和报告放在 `collaboration/artifacts/`，审片记录在 `collaboration/reviews/`。超额时拒绝新增，不自动删除旧副本。
 - 断开 MCP 不会清除当前工程的审片。重启后重新打开同一路径且内容指纹匹配的工程可续接。未保存工程跨宿主重启、另存到其他路径或内容变化时，不能仅凭同名或相同修订号自动找回。持久记录不写入工程本身。
+- 超过 64 MiB 的成片由 GUI 按 16 MiB 分段读取，整片就绪后开始播放。Agent 用 `mako_review_frame` 精确取帧时从片头解码，限时 45 秒，PNG 上限为 16 MiB。长片靠后的帧可能超时，届时应保留帧号并说明未能核对原帧。
 - 现阶段为单帧框选和总体意见。区间、前后版本并排对比、无 CLI 从零编写源码和覆盖所有 GUI 操作属于[后续计划](plan/makokara-mcp.md)。
 
 ## 本地验证
 
-从仓库根运行 `pnpm run build:desktop` 或 `pnpm run build`，再执行以下命令。集成测试使用独立临时配置和合成测试素材。
+从仓库根运行 `pnpm run build:desktop` 或 `pnpm run build`，再执行以下命令。集成测试使用独立临时配置和合成测试素材。[桌面验收脚本](../scripts/mcp-review-smoke.mjs)要求桌面构建及图形环境，会启动独立的 Electron 实例，在测试页拦截剪贴板写入，检查提示词、编辑同步、成片解码、区域批注和提交回读。
 
 ```sh
 pnpm --dir frontend exec vitest run test/integration/mcp.test.ts --test-timeout=180000
 # 需要 GPU 和独立的 mkfx 可执行文件
 MAKO_MKFX_CLI=/absolute/path/to/mkfx pnpm --dir frontend exec vitest run test/integration/mcp-authoring.test.ts --test-timeout=300000
+# 已运行 pnpm run build:desktop 时可额外验证桌面交互
+node scripts/mcp-review-smoke.mjs
 cd backend
 dotnet test tests/MakoKaraGenerator.Backend.Server.Tests --filter 'FullyQualifiedName~McpTransportTests|FullyQualifiedName~McpReviewJournalTests' -p:MakoMediaPresentationEnabled=false
 ```

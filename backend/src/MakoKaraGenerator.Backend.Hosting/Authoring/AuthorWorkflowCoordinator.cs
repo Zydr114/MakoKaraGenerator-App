@@ -173,7 +173,11 @@ internal sealed partial class AuthorWorkflowCoordinator : IDisposable
 
     /// <summary>按精确草稿修订保存配置；只更新作者草稿，不写配置库或工程。</summary>
     internal Task<BackendOperationResult<AuthorDraftResponse>> SaveAuthorConfigurationAsync(string clientId,
-        string draftId, AuthorDraftConfigurationRequest request, CancellationToken cancellationToken = default)
+        string draftId, AuthorDraftConfigurationRequest request, CancellationToken cancellationToken = default) =>
+        SaveAuthorConfigurationAsync(clientId, draftId, request, null, cancellationToken);
+
+    internal Task<BackendOperationResult<AuthorDraftResponse>> SaveAuthorConfigurationAsync(string clientId,
+        string draftId, AuthorDraftConfigurationRequest request, Func<Task<BackendErrorResponse?>>? beforeCommit, CancellationToken cancellationToken)
         => RunAuthorMutationAsync(clientId, draftId, request.Metadata, "PUT /api/v1/drafts/configuration", request with { Metadata = null }, async document =>
         {
             if (!string.Equals(document.DraftRevision, request.ExpectedDraftRevision, StringComparison.Ordinal))
@@ -195,6 +199,8 @@ internal sealed partial class AuthorWorkflowCoordinator : IDisposable
                 await _authorStorageGate.WaitAsync(_authorStop.Token).ConfigureAwait(false);
                 try
                 {
+                    if (beforeCommit is not null && await beforeCommit().ConfigureAwait(false) is { } conflict)
+                        return BackendOperationResult<AuthorDraftResponse>.Rejected(conflict);
                     if (!TryPersistAuthorDocument(updated))
                         return AuthorReject<AuthorDraftResponse>(BackendErrorCode.ResourceQuotaExceeded, "客户端作者草稿存储达到上限。", "configuration");
                 }

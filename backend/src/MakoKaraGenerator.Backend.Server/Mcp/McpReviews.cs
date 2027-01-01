@@ -101,7 +101,9 @@ internal sealed partial class ReviewJournal(string root, string? path)
         string temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".pending";
         try
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(entries);
+            // A late reply to a previous film can arrive while a new export is running or has failed.
+            // Only completed films have the fingerprint needed to recover a journal after restart.
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(entries.Where(e => e.Artifact is not null).ToArray());
             if (bytes.Length > MaxBytes) return new(BackendErrorCode.ResourceQuotaExceeded, "本工程的审片记录已达容量上限。");
             Directory.CreateDirectory(root);
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -157,7 +159,10 @@ internal sealed partial class ReviewJournal(string root, string? path)
                 || input.Feedback is { Length: > 4000 } || input.Action != "draft" && input.Feedback is not null
                 || (input.Action is "align" or "reopen") != (input.ExpectedRevision is not null))
                 return Reject(BackendErrorCode.InvalidRequest, "请检查审片动作与字段。");
-            if (_entries.FirstOrDefault() is not { } head || head.Round.RoundId != input.RoundId)
+            // A failed export has no film. A human may still align the latest submitted film
+            // after taking over the project, then retry with the new feedback revision.
+            var rounds = input.Action == "align" ? _entries.SkipWhile(e => e.Round.State == "failed").ToArray() : _entries;
+            if (rounds.FirstOrDefault() is not { } head || head.Round.RoundId != input.RoundId)
                 return Reject(BackendErrorCode.SessionConflict, "只能处理最新一轮。");
             var current = head.Round;
             if (current.ReviewRevision != input.ExpectedReviewRevision || input.ExpectedRevision is { } expected && expected != revision)
@@ -176,7 +181,7 @@ internal sealed partial class ReviewJournal(string root, string? path)
                 _ => current with { State = "submitted", AlignedRevision = revision },
             };
             updated = updated with { ReviewRevision = Next(current) };
-            var error = Save([head with { Round = updated }, .. _entries.Skip(1)]);
+            var error = Save([head with { Round = updated }, .. rounds.Skip(1)]);
             return error is null ? BackendOperationResult<string>.Success(updated.ReviewRevision) : BackendOperationResult<string>.Rejected(error);
         }
 

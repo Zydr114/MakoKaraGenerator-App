@@ -84,7 +84,7 @@ internal sealed partial class MakoTools
             for (int i = 0; i < edits.Length; ++i)
             {
                 var command = edits[i].Deserialize<ProjectCommandDto>(Wire);
-                if (command is null || !SupportsEdit(command.Type))
+                if (command is null || !SupportsEdit(command.Type, Grant.AllowLibrary))
                     return Task.FromResult(Failure(new(BackendErrorCode.CommandNotSupported, "此命令不在工程内编辑范围。", $"edits[{i}]")));
                 commands[i] = command;
             }

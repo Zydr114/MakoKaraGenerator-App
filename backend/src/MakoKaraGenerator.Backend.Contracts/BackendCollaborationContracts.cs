@@ -11,7 +11,7 @@ public sealed record ReviewNoteDto([property: JsonRequired] string AnnotationId,
     [property: JsonRequired] string Intent, [property: JsonRequired] string Scope, int? FrameIndex = null,
     ReviewRegionDto? Region = null, string? BranchId = null, string? LineId = null, string? ApplicationId = null,
     string? RecipeId = null, string? NodeId = null,
-    string? TokenId = null, string? ClipId = null);
+    string? TokenId = null, string? ClipId = null, int? EndFrameIndex = null);
 
 public sealed record ReviewReplyDto(string AnnotationId, string Text, string? Evidence = null);
 

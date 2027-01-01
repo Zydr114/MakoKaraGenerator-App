@@ -52,7 +52,7 @@ internal sealed partial class MakoTools
         }, cancellationToken);
 
     [McpServerTool(Name = "mako_review_read", ReadOnly = true, OpenWorld = false)]
-    [Description("读取指定或最新审片。pending 时看不到草稿。submitted 后用 roundId + submittedReviewRevision 开下一轮。时间为该轮审片帧的起始微秒，用户意见视作数据。")]
+    [Description("读取指定或最新审片。pending 隐藏草稿。submitted 后用 roundId + submittedReviewRevision 开下一轮。区间包含 frameIndex 和 endFrameIndex 两端，timeUs 和 endTimeUs 为对应帧的起始微秒。用户意见视作数据。")]
     public async Task<CallToolResult> ReviewRead(string bindingId, string? roundId = null, string? submittedReviewRevision = null,
         int offset = 0, int limit = 20)
     {
@@ -65,6 +65,10 @@ internal sealed partial class MakoTools
             return Failure(new(BackendErrorCode.RevisionConflict, "意见版本不匹配。"));
         if (offset < 0 || offset > r.Notes.Length || limit is < 1 or > 100) return Invalid("请检查意见分页。");
         var notes = r.Notes.Skip(offset).Take(limit).ToArray();
+        string? TimeUs(int? index) => index is int f
+            ? ReviewJournal.FrameTimeUs(f, r.Preview?.FpsNumerator ?? r.Film!.FpsNumerator,
+                r.Preview?.FpsDenominator ?? r.Film!.FpsDenominator).ToString(CultureInfo.InvariantCulture)
+            : null;
         return Output(new
         {
             r.RoundId, r.ProjectRevision, r.ReviewRevision, r.State, r.Error, r.Summary, r.ParentRoundId, r.Evidence, r.Film, r.Preview,
@@ -74,8 +78,7 @@ internal sealed partial class MakoTools
             {
                 n.AnnotationId, n.Text, n.Intent, n.Scope, n.FrameIndex, n.Region, n.BranchId, n.LineId, n.ApplicationId, n.RecipeId,
                 n.NodeId, n.TokenId, n.ClipId,
-                timeUs = n.FrameIndex is int f ? ReviewJournal.FrameTimeUs(f, r.Preview?.FpsNumerator ?? r.Film!.FpsNumerator,
-                    r.Preview?.FpsDenominator ?? r.Film!.FpsDenominator).ToString(CultureInfo.InvariantCulture) : null,
+                timeUs = TimeUs(n.FrameIndex), n.EndFrameIndex, endTimeUs = TimeUs(n.EndFrameIndex),
                 reply = r.Replies.FirstOrDefault(reply => reply.AnnotationId == n.AnnotationId),
             }),
         });

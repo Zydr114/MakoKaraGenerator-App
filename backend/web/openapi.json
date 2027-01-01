@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.91.0",
-    "description": "冻结合同1.91.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.92.0",
+    "description": "冻结合同1.92.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -38120,7 +38120,7 @@
             "format": "int32",
             "minimum": 0,
             "maximum": 2147483647,
-            "description": "从 0 开始，必须小于本轮成片 frameCount。"
+            "description": "起始帧，从 0 开始，必须小于本轮 frameCount。"
           },
           "region": {
             "$ref": "#/components/schemas/ReviewRegionDto"
@@ -38166,6 +38166,13 @@
             "minLength": 1,
             "maxLength": 256,
             "pattern": "\\S"
+          },
+          "endFrameIndex": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "区间最后一帧，含该帧。服务校验 frameIndex < endFrameIndex < frameCount。"
           }
         },
         "required": [
@@ -38252,6 +38259,32 @@
               ],
               "properties": {
                 "region": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "frameIndex"
+              ],
+              "properties": {
+                "frameIndex": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "endFrameIndex"
+              ],
+              "properties": {
+                "endFrameIndex": {
                   "not": {
                     "type": "null"
                   }
@@ -38421,7 +38454,7 @@
                 "format": "int32",
                 "minimum": 0,
                 "maximum": 2147483647,
-                "description": "从 0 开始，必须小于本轮成片 frameCount。"
+                "description": "起始帧，从 0 开始，必须小于本轮 frameCount。"
               },
               {
                 "type": "null"
@@ -38528,6 +38561,20 @@
                 "type": "null"
               }
             ]
+          },
+          "endFrameIndex": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 1,
+                "maximum": 2147483647,
+                "description": "区间最后一帧，含该帧。服务校验 frameIndex < endFrameIndex < frameCount。"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -38615,6 +38662,32 @@
               ],
               "properties": {
                 "region": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "frameIndex"
+              ],
+              "properties": {
+                "frameIndex": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "endFrameIndex"
+              ],
+              "properties": {
+                "endFrameIndex": {
                   "not": {
                     "type": "null"
                   }

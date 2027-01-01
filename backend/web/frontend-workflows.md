@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.127.0**、API 合同 **1.91.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP。字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 123 个路径、139 个显式方法、109 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.127.0**、API 合同 **1.92.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP。字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 123 个路径、139 个显式方法、109 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -34,7 +34,7 @@ GUI 服务监听启动输出中的随机 loopback 地址。MCP 使用独立端�
 
 1. 确认 `mcp.review`，以 GUI 身份 GET `/api/v1/project-sessions/{id}/collaboration`。按 `roundId` 识别轮次，并为每轮保留独立的 `reviewRevision`。
 2. 仅在 `attached` 时显示画面批注按钮。若 `activeRoundId` 存在且未暂停，用户需先暂停接管。主动批注时 POST `action=start`，提供新 UUID、`expectedReviewRevision="0"`、当前 `expectedRevision` 与 `metadata`。
-3. 新版 `preview` 与当前修订一致时复用画面预览。历史快照使用 `/previews/{artifactId}/frames/{frameIndex}` 按帧查看。旧轮有 `film` 时，在上述路径追加 `/media/{artifactId}` 认证读取媒体。按成片帧率记录从零开始的 `frameIndex`，以成片内容区域换算归一化矩形，排除播放器黑边。
+3. 区间批注传首帧 `frameIndex` 和末帧 `endFrameIndex`，包含两端。单帧省略末帧。对比上一轮时按时点换算帧号，超出上一轮时长不取帧。新版 `preview` 与当前修订一致时复用画面预览。历史快照使用 `/previews/{artifactId}/frames/{frameIndex}` 按帧查看。旧轮有 `film` 时，在上述路径追加 `/media/{artifactId}` 认证读取媒体。按成片帧率记录从零开始的 `frameIndex`，以成片内容区域换算归一化矩形，排除播放器黑边。
 4. 向审片路径 POST `roundId`、`expectedReviewRevision`、`action` 和 `metadata`。用 `draft` 保存完整 `notes` 和可选整体 `feedback`。收到新版本后再用 `submit` 或 `approve` 决定已保存的内容。对齐和重新开启分别用 `align` 和 `reopen`，都要传当前工程的 `expectedRevision`。冲突时保留本地草稿，再读取最新轮次。
 
 ## 2. 身份、修订和请求回执

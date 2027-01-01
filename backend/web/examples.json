@@ -173401,7 +173401,8 @@
               "width": 0.8,
               "height": 0.25
             },
-            "text": "请上移字幕。"
+            "text": "请上移字幕。",
+            "endFrameIndex": 35
           },
           {
             "annotationId": "n2",
@@ -173463,7 +173464,8 @@
               "width": 0.8,
               "height": 0.25
             },
-            "text": "请上移字幕。"
+            "text": "请上移字幕。",
+            "endFrameIndex": 35
           },
           {
             "annotationId": "n2",
@@ -174058,6 +174060,88 @@
         "frameIndex": 12,
         "region": null,
         "text": "请上移字幕。"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-frame-range",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n1",
+        "scope": "region",
+        "intent": "change",
+        "frameIndex": 12,
+        "region": {
+          "x": 0.1,
+          "y": 0.5,
+          "width": 0.8,
+          "height": 0.25
+        },
+        "text": "请上移字幕。",
+        "endFrameIndex": 35
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-nullable-end",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n1",
+        "scope": "region",
+        "intent": "change",
+        "frameIndex": 12,
+        "region": {
+          "x": 0.1,
+          "y": 0.5,
+          "width": 0.8,
+          "height": 0.25
+        },
+        "text": "请上移字幕。",
+        "endFrameIndex": null
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-range-no-start",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n2",
+        "scope": "line",
+        "intent": "approve",
+        "branchId": "primary",
+        "lineId": "l1",
+        "text": "保留这一行。",
+        "endFrameIndex": 1
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-range-null-start",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n2",
+        "scope": "line",
+        "intent": "approve",
+        "branchId": "primary",
+        "lineId": "l1",
+        "text": "保留这一行。",
+        "frameIndex": null,
+        "endFrameIndex": 1
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-range-zero-end",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n2",
+        "scope": "line",
+        "intent": "approve",
+        "branchId": "primary",
+        "lineId": "l1",
+        "text": "保留这一行。",
+        "frameIndex": 0,
+        "endFrameIndex": 0
       },
       "valid": false
     },
@@ -177960,5 +178044,5 @@
       }
     }
   ],
-  "contractVersion": "1.91.0"
+  "contractVersion": "1.92.0"
 }

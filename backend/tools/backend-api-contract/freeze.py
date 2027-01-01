@@ -35,7 +35,7 @@ from template_library_schema import extend_template_library_schemas, query_param
 from mcp_collaboration_schema import configure_collaboration, review_media_response
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.91.0"
+CONTRACT = "1.92.0"
 BASELINE = "73128525ca24878afba0f4e2d92ca5b92f78e4de"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2027-01-01"

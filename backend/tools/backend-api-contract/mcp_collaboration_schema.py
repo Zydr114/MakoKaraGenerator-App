@@ -63,12 +63,14 @@ def _review_note(note, region):
     fields["text"].update(minLength=1, maxLength=2000, pattern=r"\S")
     fields["intent"]["enum"] = ["change", "approve"]
     fields["scope"]["enum"] = ["project", "line", "region", "application"]
-    for name in ("branchId", "lineId", "applicationId", "recipeId", "tokenId", "nodeId", "clipId", "frameIndex"):
+    for name in ("branchId", "lineId", "applicationId", "recipeId", "tokenId", "nodeId", "clipId", "frameIndex", "endFrameIndex"):
         field = fields[name]
         if "anyOf" in field:
             field = field["anyOf"][0]
         if name == "frameIndex":
-            field.update(minimum=0, description="从 0 开始，必须小于本轮成片 frameCount。")
+            field.update(minimum=0, description="起始帧，从 0 开始，必须小于本轮 frameCount。")
+        elif name == "endFrameIndex":
+            field.update(minimum=1, description="区间最后一帧，含该帧。服务校验 frameIndex < endFrameIndex < frameCount。")
         else:
             field.update(minLength=1, maxLength=256, pattern=r"\S")
     note["allOf"] = [
@@ -76,6 +78,7 @@ def _review_note(note, region):
         {"if": {"properties": {"scope": {"const": "region"}}}, "then": _has("region")},
         {"if": {"properties": {"scope": {"const": "application"}}}, "then": _has("applicationId")},
         {"if": _has("region"), "then": _has("frameIndex")},
+        {"if": _has("endFrameIndex"), "then": _has("frameIndex")},
         {"if": _has("lineId"), "then": _has("branchId")},
         {"if": _has("branchId"), "then": _has("lineId")},
         {"if": _has("tokenId"), "then": _has("branchId", "lineId")},

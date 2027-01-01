@@ -115,7 +115,7 @@ describe('冻结合同', () => {
   });
 });
 
-describe('MCP 工程授权合同（1.91.0）', () => {
+describe('MCP 工程授权合同（1.92.0）', () => {
   const grant: McpGrantDto = {
     grantId: 'grant-example', projectSessionId: 'project-example', allowEdit: false, attached: false,
     expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0, paused: false, local: false, allowLibrary: false,
@@ -195,7 +195,7 @@ describe('MCP 工程授权合同（1.91.0）', () => {
   });
 });
 
-describe('工程审片合同（1.91.0）', () => {
+describe('工程审片合同（1.92.0）', () => {
   const path = '/api/v1/project-sessions/p1/collaboration';
   const note: ReviewNoteDto = {
     annotationId: 'n1', intent: 'change', scope: 'region', frameIndex: 0, text: '向上移动字幕。',
@@ -214,6 +214,12 @@ describe('工程审片合同（1.91.0）', () => {
     expect(contract.validateNamed('ReviewChangeRequest', start)).toEqual([]);
     expect(contract.validateNamed('ReviewChangeRequest', { ...start, expectedReviewRevision: '3' })).not.toEqual([]);
     expect(contract.validateNamed('ReviewNoteDtoInput', { ...note, tokenId: 'orphan' })).not.toEqual([]);
+    const range: ReviewNoteDto = { ...note, endFrameIndex: 5 };
+    for (const schema of ['ReviewNoteDtoInput', 'ReviewNoteDto']) {
+      expect(contract.validateNamed(schema, range)).toEqual([]);
+      expect(contract.validateNamed(schema, { ...range, endFrameIndex: 0 })).not.toEqual([]);
+      expect(contract.validateNamed(schema, { ...range, frameIndex: null, region: null, scope: 'project' })).not.toEqual([]);
+    }
     const frame = path + '/previews/snapshot/frames/42';
     expect(contract.findOperation('GET', frame)?.operation).toMatchObject({
       'x-capability': 'mcp.review', responses: { '200': { content: { 'image/png': { schema: { format: 'binary' } } } } },

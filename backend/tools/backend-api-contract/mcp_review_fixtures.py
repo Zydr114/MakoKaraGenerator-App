@@ -19,7 +19,7 @@ def fixtures():
     snapshot = {k: v for k, v in film.items() if k not in {"sizeBytes", "sha256", "mimeType"}}
     snapshot.update(artifactId="preview-one", sourceSha256="b" * 64)
     current = {k: v for k, v in review.items() if k != "film"}
-    current.update(preview=snapshot)
+    current.update(preview=snapshot, notes=[dict(note, endFrameIndex=35), line, app])
     start = dict(base, action="start", roundId="c01a4bc3-40d6-4211-a0d9-740b0fb34c88",
                  expectedReviewRevision="0", expectedRevision="7")
     status = dict(projectSessionId="project-example", projectRevision="8", rounds=[review], protocolVersion="1")
@@ -52,6 +52,11 @@ def fixtures():
             ("point-without-region", "ReviewNoteDtoInput", dict(line, frameIndex=0), True),
             ("missing-frame", "ReviewNoteDtoInput", dict(note, frameIndex=None), False),
             ("missing-region", "ReviewNoteDtoInput", dict(note, region=None), False),
+            ("frame-range", "ReviewNoteDtoInput", dict(note, endFrameIndex=35), True),
+            ("nullable-end", "ReviewNoteDtoInput", dict(note, endFrameIndex=None), True),
+            ("range-no-start", "ReviewNoteDtoInput", dict(line, endFrameIndex=1), False),
+            ("range-null-start", "ReviewNoteDtoInput", dict(line, frameIndex=None, endFrameIndex=1), False),
+            ("range-zero-end", "ReviewNoteDtoInput", dict(line, frameIndex=0, endFrameIndex=0), False),
             ("negative-frame", "ReviewNoteDtoInput", dict(note, frameIndex=-1), False),
             ("invalid-recipe", "ReviewNoteDtoInput", dict(app, scope="project", applicationId=None), False),
             ("unpaired-line", "ReviewNoteDtoInput", dict(line, scope="project", branchId=None), False),

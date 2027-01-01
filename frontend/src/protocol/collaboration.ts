@@ -15,6 +15,8 @@ export interface ReviewNoteDto {
   intent: 'change' | 'approve';
   scope: 'project' | 'line' | 'region' | 'application';
   frameIndex?: number;
+  /** 闭区间的最后一帧。单帧批注不传。 */
+  endFrameIndex?: number;
   region?: ReviewRegionDto;
   branchId?: string;
   lineId?: string;

@@ -1,7 +1,8 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.91.0**（124 个路径、140 个显式方法、810 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.92.0**（124 个路径、140 个显式方法、810 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
 
+- 合同 1.92.0 在批注中增加可选的区间末帧 `endFrameIndex`，单帧和无时间的意见保持兼容。
 - 合同 1.91.0 增加独立监听端口、制作轮状态、画面批注和按需快照取帧。保留旧媒体读取。
 - 合同 1.90.0 增加本机免令牌模式、模板库授权与[工程审片](#32-工程审片)。桌面和浏览器 GUI 通过 `/api/v1` 管理授权，Agent 通过同一后端的独立 `/mcp` 端点连接，见 [§31](#31-本机-mcp-工程授权)。
 - 合同 1.87.0 以 `lyrics.addBranch` 或导入、追加的 `configuredBranch` 目标同步创建分支和显示程序，两者共享角色、语言、时间和动画策略，使用一次历史。
@@ -1225,6 +1226,8 @@ Agent 先调用 `mako_attach` 取得当前授权的 `bindingId` 和工程修订�
 | `align` / `reopen` | 对齐到当前工程修订或重新开启已批准的轮次。必须提供当前工程的 `expectedRevision` |
 
 每轮最多 100 条批注。每条包含 1～96 字符的 `annotationId`、1～2000 字符的 `text`、`intent`（`change` 或 `approve`）与 `scope`（`project`、`line`、`region` 或 `application`）。工程内目标 ID 每项 1～256 字符。行级批注需要 `branchId` 和 `lineId`，这两个字段总是成对出现。提供 `tokenId` 时也需要这一对 ID。可附带 `nodeId`、`clipId` 辅助定位。应用级批注需要 `applicationId`，给出 `recipeId` 时也必须给出 `applicationId`。
+
+区间批注同时给出 `frameIndex` 和 `endFrameIndex`，两个端点都包含在内。后端按所属轮次验证 `0 ≤ frameIndex < endFrameIndex < frameCount`。单帧不传末帧。
 
 区域批注必须有 `region`。提供矩形时必须给出 `frameIndex`，也可以仅定位到某帧。帧号以零为起点，小于对应的 `preview.frameCount` 或 `film.frameCount`。矩形按有效画面归一化，`x`、`y` 非负，`width`、`height` 大于零，右边界和下边界均不超过 1。
 

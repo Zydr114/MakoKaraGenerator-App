@@ -148,7 +148,8 @@ internal sealed partial class ReviewJournal(string root, string? path)
                 || n.Scope == "line" && n.LineId is null || n.Scope == "application" && n.ApplicationId is null
                 || (n.LineId is null) != (n.BranchId is null) || n.TokenId is not null && n.LineId is null
                 || n.RecipeId is not null && n.ApplicationId is null
-                || n.Scope == "region" && n.Region is null || n.FrameIndex < 0 || n.FrameIndex >= frames) return true;
+                || n.Scope == "region" && n.Region is null || n.FrameIndex < 0 || n.FrameIndex >= frames
+                || n.EndFrameIndex is int end && (n.FrameIndex is not int start || end <= start || end >= frames)) return true;
             foreach (string? id in new[] { n.LineId, n.BranchId, n.RecipeId, n.ApplicationId, n.NodeId, n.TokenId, n.ClipId })
                 if (id is not null && (string.IsNullOrWhiteSpace(id) || id.Length > 256)) return true;
             if (n.Region is { } r && (n.FrameIndex is null || !(r.X >= 0 && r.Y >= 0 && r.Width > 0 && r.Height > 0 &&

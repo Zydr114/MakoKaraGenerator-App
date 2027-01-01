@@ -1,5 +1,9 @@
 # 前后端 API 执行合同
 
+## 1.92.0 区间批注
+
+`ReviewNoteDto` 和对应输入增加可选 `endFrameIndex`。区间包含首末两帧，服务端按所属轮次校验 `0 ≤ frameIndex < endFrameIndex < frameCount`。省略末帧或输入为 null 时沿用单帧或无时间的意见。旧记录无需迁移。
+
 ## 1.91.0 本机固定端口与画面批注
 
 GUI 通过 `POST /api/v1/mcp/grants` 的可选 `port` 指定本机监听端口。初始为 27643，允许 1024–65535。成功后使用实际返回的 `endpoint`。授权状态返回 `port` 和各授权可选的 `activeRoundId`。端口冲突时需明确改选。

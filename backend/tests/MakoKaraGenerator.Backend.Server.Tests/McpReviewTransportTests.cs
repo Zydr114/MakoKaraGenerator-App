@@ -64,7 +64,7 @@ public sealed partial class McpTransportTests
         Assert.Equal(png, Assert.Single(frame.Content.OfType<ImageContentBlock>()).DecodedData.ToArray());
         Assert.Equal(0, f.Previews.Count);
         var note = new ReviewNoteDto("note", "private note", "change", "region", 5, new(.1, .1, .5, .5),
-            "primary", "line", NodeId: "node", TokenId: "token", ClipId: "clip");
+            "primary", "line", NodeId: "node", TokenId: "token", ClipId: "clip", EndFrameIndex: 8);
         var draft = new ReviewChangeRequest(roundId, pending.ReviewRevision, "draft", f.Metadata(), [note], "feedback");
         using var invalid = await f.Http.PostAsJsonAsync(journal, draft with
         {
@@ -76,6 +76,16 @@ public sealed partial class McpTransportTests
             Metadata = f.Metadata(), Notes = [note with { BranchId = null, LineId = null }],
         });
         Assert.Equal(HttpStatusCode.BadRequest, invalidToken.StatusCode);
+        foreach (var bad in new[]
+        {
+            note with { FrameIndex = null, Region = null, Scope = "project" },
+            note with { EndFrameIndex = 5 }, note with { EndFrameIndex = 4 },
+            note with { EndFrameIndex = pending.Preview.FrameCount },
+        })
+        {
+            using var rejected = await f.Http.PostAsJsonAsync(journal, draft with { Metadata = f.Metadata(), Notes = [bad] });
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
         using var saved = await f.Http.PostAsJsonAsync(journal, draft);
         saved.EnsureSuccessStatusCode();
         using var conflict = await f.Http.PostAsJsonAsync(journal, draft with { Metadata = f.Metadata() });
@@ -99,6 +109,8 @@ public sealed partial class McpTransportTests
         var published = Data(await Invoke(agent2, "mako_review_read", new { bindingId }));
         Assert.Equal("private note", published.GetProperty("notes")[0].GetProperty("text").GetString());
         Assert.Equal("166666", published.GetProperty("notes")[0].GetProperty("timeUs").GetString());
+        Assert.Equal(8, published.GetProperty("notes")[0].GetProperty("endFrameIndex").GetInt32());
+        Assert.Equal("266666", published.GetProperty("notes")[0].GetProperty("endTimeUs").GetString());
         Assert.Equal("node", published.GetProperty("notes")[0].GetProperty("nodeId").GetString());
         Assert.Equal("token", published.GetProperty("notes")[0].GetProperty("tokenId").GetString());
         Assert.Equal("clip", published.GetProperty("notes")[0].GetProperty("clipId").GetString());

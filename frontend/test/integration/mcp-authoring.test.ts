@@ -100,6 +100,21 @@ function draftAuthor(remote: ReturnType<typeof agent>) {
     }
     const compiled = await write('compile', exact());
     expect(compiled).toMatchObject({ succeeded: true, stale: false });
+    if (version === 'original') {
+      const status = await remote.invoke('mako_draft_read', { bindingId, draftId: head.draftId });
+      const example = status.sampleOptions.samples[0];
+      const target = { bindingId, ...exact(), sampleId: example.sampleId, targetKey: example.targets[0].key,
+        sourceRevision: status.configuration.sourceRevision, renderBackend: 'gpu' };
+      expect(target.sourceRevision).toBe(head.sourceRevision);
+      const result = await remote.frame('mako_draft_sample', { ...target, width: 320, height: 180, timeUs: '1000000' });
+      expect(result.pngWidth).toBe(320);
+      const { jobId } = await remote.invoke('mako_draft_validate', { ...round, ...target, operationId: 'workshop' });
+      const finished = await vi.waitUntil(async () => {
+        const { job } = await remote.invoke('mako_validation_read', { bindingId, jobId });
+        return isTerminalJobState(job.state) && job;
+      }, { timeout: 90_000, interval: 500 });
+      expect(finished).toMatchObject({ state: 'succeeded', validationResult: { passed: true } });
+    }
     const asset = await write('export', exact());
     const archive = await remote.invoke('mako_draft_read', { bindingId, ...exact(), view: 'package' });
     expect(archive.final).toBe(true);

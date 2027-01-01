@@ -52,7 +52,7 @@ export function agent({ endpoint, token }: McpCreateGrantResponse, timeoutMs = 1
     async invoke(name: string, args: object = {}) {
       return (await call(name, args)).structuredContent;
     },
-    async frame(name: 'mako_frame' | 'mako_template_preview' | 'mako_review_frame', args: object) {
+    async frame(name: 'mako_frame' | 'mako_template_preview' | 'mako_review_frame' | 'mako_draft_sample' | 'mako_template_sample', args: object) {
       const result = await call(name, args);
       const block = result.content.find((part: { type: string }) => part.type === 'image');
       expect(block?.mimeType).toBe('image/png');

@@ -46,6 +46,11 @@ try {
       throw new Error('Invalid Skill manifest');
     const resource = await tools.read_mcp_resource({ server: 'mako', uri: skill.uri });
     if (!JSON.stringify(resource).includes('name: makokara')) throw new Error('Missing Skill resource');
+    const deployed = await call('mako_capabilities', { bindingId });
+    if (!deployed.allowLibrary || deployed.allowNetwork || deployed.allowSave) throw new Error('Unexpected authority');
+    const catalog = await call('mako_describe', { bindingId });
+    if (!catalog.standaloneCommandTypes.includes('history.undo') ||
+        !catalog.libraryCommandTypes.includes('configuration.create')) throw new Error('Missing command schemas');
     const base = { bindingId, expectedRevision: project.projectRevision };
     await call('mako_describe', { bindingId, commandType: 'project.rename' });
     const { roundId } = await call('mako_round_begin', { ...base, operationId: 'pi-begin' });
@@ -62,10 +67,15 @@ try {
     if (!asset.assetId) throw new Error('Missing exported asset');
     const changed = await call('mako_edit', { ...base, roundId, operationId: 'pi-edit',
       edits: [{ type: 'project.rename', name: 'CodeMode verified' }] });
-    const frame = await tools.mcp__mako__mako_frame({ bindingId, expectedRevision: changed.projectRevision,
+    const undone = await call('mako_command', { bindingId, roundId, expectedRevision: changed.projectRevision,
+      operationId: 'pi-undo', command: { type: 'history.undo' } });
+    const redone = await call('mako_command', { bindingId, roundId, expectedRevision: undone.projectRevision,
+      operationId: 'pi-redo', command: { type: 'history.redo' } });
+    if ((await call('mako_status', { bindingId })).project.name !== 'CodeMode verified') throw new Error('Redo failed');
+    const frame = await tools.mcp__mako__mako_frame({ bindingId, expectedRevision: redone.projectRevision,
       timeUs: '0', renderBackend: 'cpu', width: 320, height: 180 });
     image(frame.content.find(item => item.type === 'image'));
-    const review = await call('mako_round_publish', { bindingId, roundId, expectedRevision: changed.projectRevision,
+    const review = await call('mako_round_publish', { bindingId, roundId, expectedRevision: redone.projectRevision,
       operationId: 'pi-handback', renderBackend: 'cpu' });
     if (!review.preview || review.state !== 'pending' || review.film) throw new Error('Unexpected handback');
     return 'verified-native-codemode';

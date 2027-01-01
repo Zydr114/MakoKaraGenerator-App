@@ -64,7 +64,7 @@ it('同机 Agent 读未保存的歌词并移动单句，GUI 自动刷新、一�
   }
 });
 
-it('免令牌的两轮批注按需读取快照原帧，反馈在 GUI 提交后可读，批准后保持只读', async () => {
+it('免令牌的两轮批注按需读取快照原帧，批准后禁止继续编辑但可导出歌词和定点保存', async () => {
   const backend = await startTestBackend('mcp-review');
   let client: MakoClient | undefined;
   try {
@@ -77,7 +77,10 @@ it('免令牌的两轮批注按需读取快照原帧，反馈在 GUI 提交后�
     });
     const branchId = (await gui.projects.branches(id, projectRevision)).primaryBranchId;
     const lineId = (await gui.projects.allLines(id, branchId, projectRevision))[0]!.id;
-    const grant = await gui.mcp.createGrant(id, true, { local: true, port: await testMcpPort() });
+    const directory = await gui.files.createHandle({ rootGrantId: 'projects', relativePath: 'approved', access: 'readWrite' });
+    const grant = await gui.mcp.createGrant(id, true, {
+      local: true, port: await testMcpPort(), allowSave: true, saveTargetHandleId: directory.handleId,
+    });
     expect(grant.token).toBe('');
     const remote = agent(grant, 60_000);
     await remote.initialize();
@@ -137,6 +140,24 @@ it('免令牌的两轮批注按需读取快照原帧，反馈在 GUI 提交后�
     expect(await digest(oldMedia.blob!)).toBe(firstImage);
     await expect(reconnected.invoke('mako_round_begin', { ...bound, operationId: 'blocked', expectedRevision: changed.projectRevision }))
       .rejects.toThrow('sessionConflict');
+
+    const delivery = { ...bound, expectedRevision: changed.projectRevision };
+    const plan = await reconnected.invoke('mako_lyrics_export', {
+      ...delivery, action: 'plan', format: 'lrc.plain', branchId, operationId: 'plan',
+    });
+    const artifact = await reconnected.invoke('mako_lyrics_export', {
+      ...delivery, action: 'export', planId: plan.planId, acceptLosses: true, operationId: 'export',
+    });
+    const block = await reconnected.invoke('mako_lyrics_export_read', { ...bound, exportId: artifact.exportId });
+    expect(block.final).toBe(true);
+    const bytes = Buffer.from(block.base64, 'base64');
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(artifact.sha256);
+    expect(bytes.toString()).toContain('hello');
+
+    const { jobId } = await reconnected.invoke('mako_job_start', { ...delivery, kind: 'save', operationId: 'save' });
+    expect((await gui.jobs.waitForTerminal(jobId)).state).toBe('succeeded');
+    const { report } = await reconnected.invoke('mako_job_read', { ...bound, jobId, view: 'result' });
+    expect(report.savedProjectRevision).toBe(changed.projectRevision);
   } finally {
     client?.dispose();
     await backend.stop();

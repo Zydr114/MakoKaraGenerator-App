@@ -1,4 +1,4 @@
-import { ObservableValue, type MakoClient } from '../../client';
+import { BackendError, ObservableValue, type MakoClient } from '../../client';
 import type { McpCreateGrantResponse, McpGrantDto, McpStatusResponse } from '../../protocol';
 
 export interface McpState {
@@ -23,6 +23,8 @@ export class McpGrantStore {
 
   constructor(private readonly client: MakoClient, readonly projectSessionId: string) {}
 
+  get collaboration() { return this.client.collaboration; }
+
   watch() {
     this.watching = true;
     void this.refresh();
@@ -44,11 +46,11 @@ export class McpGrantStore {
 
   private update(state: McpState) {
     const now = Date.now() + this.client.state$.get().serverOffsetMs;
-    const grants = state.grants.filter(g => g.projectSessionId === this.projectSessionId && Date.parse(g.expiresAtUtc) > now);
+    const grants = state.grants.filter(g => g.projectSessionId === this.projectSessionId && (g.local || Date.parse(g.expiresAtUtc) > now));
     this.state$.set({ ...state, grants });
     // 未授权时不在后台轮询。仅真实附着状态可以打开协作页。
     if (grants.length || state.status === 'unavailable') {
-      const expiry = Math.min(...grants.map(g => Date.parse(g.expiresAtUtc) - now));
+      const expiry = Math.min(...grants.filter(g => !g.local).map(g => Date.parse(g.expiresAtUtc) - now));
       this.timer = setTimeout(this.refresh, Math.min(expiry, state.status === 'unavailable' ? 5000 : 2000));
     }
   }
@@ -69,19 +71,24 @@ export class McpGrantStore {
     }
   };
 
-  async create(allowEdit: boolean): Promise<McpCreateGrantResponse | undefined> {
+  async create(allowEdit: boolean, local = false, allowLibrary = false): Promise<McpCreateGrantResponse | undefined> {
     const { grants, busy, status } = this.state$.get();
     if (!this.watching || busy || status !== 'ready' || (allowEdit && grants.some(g => g.allowEdit))) return;
+    if ((local && grants.some(g => g.local)) || (allowLibrary && !allowEdit)) return;
     this.cancelRead();
     const generation = this.generation;
     this.state$.set({ grants, status, busy: true });
     try {
-      const result = await this.client.mcp.createGrant(this.projectSessionId, allowEdit);
+      const result = local || allowLibrary
+        ? await this.client.mcp.createGrant(this.projectSessionId, allowEdit, { local, allowLibrary })
+        : await this.client.mcp.createGrant(this.projectSessionId, allowEdit);
       if (generation !== this.generation) return;
       this.update({ grants: [...grants, result.grant], busy: false, status: 'ready' });
       if (result.grant.projectSessionId === this.projectSessionId) return result;
-    } catch {
-      if (generation === this.generation) this.reconcile('未收到授权凭证。请检查已有授权，撤销多余的授权后重试。');
+    } catch (error) {
+      if (generation === this.generation) this.reconcile(
+        error instanceof BackendError && error.code === 'sessionConflict' ? '已有工程正在使用本机 MCP 或已授权编辑，请关闭原授权后重试。'
+          : '无法确认授权结果。请检查已有授权，撤销多余的授权后重试。');
     }
   }
 

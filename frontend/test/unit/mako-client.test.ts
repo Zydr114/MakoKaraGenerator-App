@@ -104,6 +104,29 @@ it('暂停与恢复 Agent 写入按授权提交带回执的请求，网络重试
   expect(calls[2]?.body).toMatchObject({ paused: false });
 });
 
+it('本机免令牌与人类审片仍使用 GUI 身份，成片读取携带单段 Range', async () => {
+  const fake = createFakeFetch();
+  const backend = installFakeBackend(fake);
+  const client = await connect(fake);
+  const path = '/api/v1/project-sessions/p1/collaboration';
+  const reply = { protocolVersion: '1', projectSessionId: 'p1', projectRevision: '3', rounds: [] };
+  fake.route('POST', '/api/v1/mcp/grants', () => json(201, { token: '', protocolVersion: '1' }));
+  fake.route('GET', path, () => json(200, reply));
+  fake.route('POST', path, () => json(200, reply));
+  fake.route('GET', path + '/media/film', () => new Response('aaa', { status: 206, headers: { 'Content-Range': 'bytes 1-3/4' } }));
+  await client.mcp.createGrant('p1', true, { local: true, allowLibrary: true });
+  await expect(client.collaboration.read('p1')).resolves.toEqual(reply);
+  await client.collaboration.change('p1', { roundId: 'r', expectedReviewRevision: revision('2'), action: 'submit' });
+  const media = await client.collaboration.media('p1', 'film', { range: 'bytes=1-3' });
+  expect(media.contentRange).toBe('bytes 1-3/4');
+  const requests = fake.calls.filter(r => r.path.startsWith(path) || r.path === '/api/v1/mcp/grants');
+  expect(requests[0]?.body).toMatchObject({ projectSessionId: 'p1', allowEdit: true, local: true, allowLibrary: true });
+  expect(requests[2]?.body).toEqual({ roundId: 'r', action: 'submit', expectedReviewRevision: '2',
+    metadata: expect.objectContaining({ requestId: expect.any(String) }) });
+  expect(requests[3]?.headers.get('range')).toBe('bytes=1-3');
+  for (const request of requests) expect(request.headers.get('authorization')).toBe(`Bearer ${backend.accessToken}`);
+});
+
 describe('MakoClient 请求重试', () => {
   it('网络错误：用同一 requestId 和同一 deadline 重试', async () => {
     const fake = createFakeFetch();

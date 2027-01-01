@@ -16,6 +16,7 @@ vi.mock('../../src/editor/shell/StatusChip', () => ({ StatusChip: () => null }))
 const status = (...grants: McpGrantDto[]): McpStatusResponse => ({ protocolVersion: '1', grants });
 const grant = (overrides: Partial<McpGrantDto> = {}): McpGrantDto => ({
   projectSessionId: 'p', grantId: 'grant-001', allowEdit: false, attached: false, checkpointCount: 0, paused: false,
+  local: false, allowLibrary: false,
   expiresAtUtc: new Date(Date.now() + 60_000).toISOString(), ...overrides,
 });
 const token = 'mcp-secret-credential';
@@ -111,7 +112,7 @@ it('授权签发结果不明时对账，不自动重复创建。已关闭的工�
 
 const session = (isReadOnly = false) => ({
   projectSessionId: 'p',
-  supports: () => true,
+  supports: (feature: string) => feature !== 'mcp.review',
   state: { branchId: 'main' },
   state$: new ObservableValue({
     summary: { name: '打轴草稿', isReadOnly, isDirty: true, projectRevision: '5' }, pendingCommands: 0, syncing: false,
@@ -155,13 +156,45 @@ it('顶栏仅在 Agent 实际附着后才展示协作入口，断开后移除', 
   expect(container.querySelector('[data-page=collaboration]')).toBeNull();
 });
 
+it('免令牌授权从等待连接到协作都能复制 Pi 提示词，授权范围独立选择，关闭后移除入口', async () => {
+  await watch();
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+  const local = grant({ allowEdit: true, local: true, allowLibrary: true, endpoint, expiresAtUtc: new Date(0).toISOString() });
+  mcp.createGrant.mockResolvedValueOnce({ ...receipt(true), grant: local, token: '' });
+  const editor = session();
+  await settings(editor);
+  const switches = document.querySelectorAll<HTMLInputElement>('.app-settings input[role=switch]');
+  expect(switches[1]!.disabled).toBe(true);
+  await act(async () => { switches[0]!.click(); });
+  await act(async () => { switches[1]!.click(); });
+  await click('开启本机 MCP');
+  expect(mcp.createGrant).toHaveBeenCalledWith('p', true, { local: true, allowLibrary: true });
+  expect(document.body.textContent).not.toContain('有效至');
+  expect(document.body.textContent).not.toContain('复制令牌');
+  expect(document.body.textContent).toContain('等待连接');
+  await click('复制 Pi 连接提示词');
+  const prompt = copy.mock.calls[0]![0];
+  for (const term of [endpoint, 'Streamable HTTP', '无需令牌', 'mako_attach', 'mako_status', 'mako_describe', '等待']) {
+    expect(prompt).toContain(term);
+  }
+  expect(prompt).not.toContain(local.grantId);
+  expect(prompt).not.toContain(token);
+  mcp.status.mockResolvedValue(status({ ...local, attached: true }));
+  await act(async () => { await store.refresh(); });
+  await act(async () => root.render(<CollaborationPage session={editor} store={store} onBack={vi.fn()} onSettings={vi.fn()} />));
+  await click('复制 Pi 连接提示词');
+  expect(copy.mock.calls[1]![0]).toBe(prompt);
+  await click('关闭本机 MCP');
+  expect(hasAttachedAgent(store.state$.get())).toBe(false);
+});
+
 it('设置默认只读，令牌可复制、按需显隐，切出面板后不可找回', async () => {
   await watch();
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
   const editor = session(true);
   await settings(editor);
   expect(document.querySelector<HTMLInputElement>('.app-settings input[role=switch]')?.disabled).toBe(true);
-  await click('创建只读授权');
+  await click('创建兼容令牌');
   expect(mcp.createGrant).toHaveBeenCalledWith('p', false);
   expect(document.body.textContent).not.toContain(token);
   expect(JSON.stringify(store.state$.get())).not.toContain(token);
@@ -187,7 +220,7 @@ it('显式允许编辑后才能签发可写授权，独立协作页显示修订�
   const editor = session();
   await settings(editor);
   await act(async () => { document.querySelector<HTMLInputElement>('.app-settings input[role=switch]')!.click(); });
-  await click('创建可编辑授权');
+  await click('创建兼容令牌');
   expect(mcp.createGrant).toHaveBeenCalledWith('p', true);
   expect(hasAttachedAgent(store.state$.get())).toBe(false);
   mcp.status.mockResolvedValue(status(grant({ allowEdit: true, attached: true, checkpointCount: 2 })));

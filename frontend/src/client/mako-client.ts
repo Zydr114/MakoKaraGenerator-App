@@ -72,6 +72,8 @@ import {
   type PreviewSourceRevision,
   type PreviewSessionStateResponse,
   type PreviewSize,
+  type CollaborationResponse,
+  type ReviewChangeRequest,
   type McpCreateGrantRequest,
   type McpCreateGrantResponse,
   type McpPauseRequest,
@@ -1218,9 +1220,10 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         ...(signal ? { signal } : {}),
       })).data,
 
-    createGrant: async (projectSessionId: string, allowEdit: boolean): Promise<McpCreateGrantResponse> => {
+    createGrant: async (projectSessionId: string, allowEdit: boolean,
+      options?: Pick<McpCreateGrantRequest, 'local' | 'allowLibrary'>): Promise<McpCreateGrantResponse> => {
       const receipt = this.requireConn().receipts.create('mcp-grant');
-      const json: McpCreateGrantRequest = { projectSessionId, allowEdit, metadata: toMetadata(receipt) };
+      const json: McpCreateGrantRequest = { ...options, projectSessionId, allowEdit, metadata: toMetadata(receipt) };
       return (await this.send<McpCreateGrantResponse>({
         method: 'POST', path: '/api/v1/mcp/grants', json, auth: 'access', label: 'mcp.createGrant',
       }, receipt)).data;
@@ -1238,6 +1241,25 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       (await this.send<McpStatusResponse>({
         method: 'DELETE', path: `/api/v1/mcp/grants/${enc(grantId)}`, auth: 'access', label: 'mcp.revokeGrant',
       })).data,
+  };
+
+  /** 审片草稿与人类决定只走 GUI 的 HTTP 会话，独立于工程编辑队列和撤销历史。 */
+  readonly collaboration = {
+    read: async (sessionId: string, signal?: AbortSignal): Promise<CollaborationResponse> =>
+      (await this.send<CollaborationResponse>({
+        method: 'GET', path: `/api/v1/project-sessions/${enc(sessionId)}/collaboration`,
+        auth: 'access', label: 'collaboration.read', ...(signal ? { signal } : {}),
+      })).data,
+    change: async (sessionId: string, input: Omit<ReviewChangeRequest, 'metadata'>): Promise<CollaborationResponse> => {
+      const receipt = this.requireConn().receipts.create('review');
+      const json: ReviewChangeRequest = { ...input, metadata: toMetadata(receipt) };
+      return (await this.send<CollaborationResponse>({
+        method: 'POST', path: `/api/v1/project-sessions/${enc(sessionId)}/collaboration`,
+        json, auth: 'access', label: 'collaboration.change',
+      }, receipt)).data;
+    },
+    media: (sessionId: string, artifactId: string, options?: FetchBinaryOptions) =>
+      fetchBinary(this.sender, `/api/v1/project-sessions/${enc(sessionId)}/collaboration/media/${enc(artifactId)}`, options),
   };
 
   // ── 最近工程 ──────────────────────────────────────────

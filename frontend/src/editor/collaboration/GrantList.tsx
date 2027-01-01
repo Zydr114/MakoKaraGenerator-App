@@ -2,6 +2,7 @@ import type { McpGrantDto } from '../../protocol';
 import { Button } from '../ui/Button';
 import { Tag } from '../ui/indicators';
 import type { McpGrantStore, McpState } from './mcp-grants';
+import { PiPrompt } from './PiPrompt';
 
 const expiry = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -25,10 +26,11 @@ export function GrantList({ store, state, attachedOnly = false }: {
                   {grant.allowEdit && grant.paused && state.status === 'ready'
                     ? <Tag tone="warn">写入已暂停</Tag>
                     : <strong>{grant.allowEdit ? '可编辑' : '只读'}</strong>}
-                  <span title={grant.grantId}>…{grant.grantId.slice(-8)}</span>
+                  {grant.allowLibrary && <Tag>效果包与模板库</Tag>}
+                  {grant.local ? <span>本机 MCP</span> : <span title={grant.grantId}>…{grant.grantId.slice(-8)}</span>}
                 </div>
-                <span>有效至 <time dateTime={grant.expiresAtUtc}>{expiry.format(Date.parse(grant.expiresAtUtc))}</time>
-                  {grant.allowEdit && ` · 已创建 ${grant.checkpointCount} 个恢复点`}</span>
+                {!grant.local && <div>有效至 <time dateTime={grant.expiresAtUtc}>{expiry.format(Date.parse(grant.expiresAtUtc))}</time></div>}
+                {grant.allowEdit && <div>已创建 {grant.checkpointCount} 个恢复点</div>}
                 {grant.lastEditRevision != null && <div>Agent 最近修改 · 修订 {grant.lastEditRevision}</div>}
               </div>
               <div className="mcp-row">
@@ -41,9 +43,10 @@ export function GrantList({ store, state, attachedOnly = false }: {
                 )}
                 <Button size="sm" variant="outlined" icon="link_off" isDisabled={state.busy}
                   onPress={() => void store.revoke(grant.grantId)}>
-                  {grant.attached ? '断开并撤销' : '撤销'}
+                  {grant.local ? '关闭本机 MCP' : grant.attached ? '断开并撤销' : '撤销'}
                 </Button>
               </div>
+              {grant.local && grant.endpoint && <PiPrompt endpoint={grant.endpoint} />}
             </li>
           ))}
         </ul>

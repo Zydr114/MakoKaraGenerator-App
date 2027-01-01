@@ -14,8 +14,11 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
   }));
   const state = useObservable(store.state$);
   const [allowEdit, setAllowEdit] = useState(false);
+  const [allowLibrary, setAllowLibrary] = useState(false);
   const [receipt, setReceipt] = useState<McpCreateGrantResponse>();
   const hasWriter = state.grants.some(g => g.allowEdit);
+  const supportsLocal = session.supports('mcp.local');
+  const local = state.grants.some(g => g.local);
   const canEdit = !summary.isReadOnly && !hasWriter;
   const edit = allowEdit && canEdit;
   const issued = receipt && state.grants.some(g => g.grantId === receipt.grant.grantId);
@@ -23,11 +26,12 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
   useEffect(() => { void store.refresh(); }, [store]);
   useEffect(() => { if (!issued) setReceipt(undefined); }, [issued]);
 
-  const create = async () => {
-    const result = await store.create(edit);
+  const create = async (local: boolean) => {
+    const result = await store.create(edit, local, edit && allowLibrary);
     if (result) {
-      setReceipt(result);
+      if (!result.grant.local && result.token) setReceipt(result);
       setAllowEdit(false);
+      setAllowLibrary(false);
     }
   };
 
@@ -35,20 +39,29 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
     <>
       <section className="sset">
         <h4>本机 Agent · {summary.name}</h4>
-        <p>本机 MCP 客户端可以读取当前工程，包括尚未保存的内容。授权有效期为 4 小时，可随时撤销。</p>
-        <Switch label="允许编辑当前工程" checked={edit} onChange={setAllowEdit}
-          disabled={!canEdit || state.busy || !!issued}
+        <p>{supportsLocal ? '开启后，本机程序无需令牌即可读取当前工程，包括未保存的内容。每个实例仅能开启一个工程。请仅在可信设备上使用。'
+          : '此后端需要使用令牌连接。授权后可读取当前工程，包括未保存的内容。'}</p>
+        {local ? <p>本机 MCP 已开启。更改权限或切换工程前，请先关闭下方的本机 MCP。</p> : <>
+        <Switch label="允许编辑当前工程" checked={edit} onChange={value => {
+          setAllowEdit(value);
+          if (!value) setAllowLibrary(false);
+        }} disabled={!canEdit || state.busy || !!issued}
           description={summary.isReadOnly ? '当前工程以只读方式打开。' : hasWriter
             ? '此工程已有可编辑授权。更换编辑者前，请先撤销该授权。'
             : 'Agent 将直接修改当前工程。每轮开始前会创建恢复点。'} />
+        {session.supports('mcp.authoring') && <Switch label="允许效果包与模板库" checked={edit && allowLibrary} onChange={setAllowLibrary}
+          disabled={!edit || state.busy || !!issued} description="需同时允许编辑。Agent 可以导入效果包，创建或修改共享模板。" />}
         {issued ? <Credential key={receipt.grant.grantId} receipt={receipt} onDismiss={() => setReceipt(undefined)} /> : (
           <div className="mcp-row">
-            <Button variant="filled" icon="link" isDisabled={state.status !== 'ready' || state.busy || busy}
-              onPress={() => void create()}>
-              {edit ? '创建可编辑授权' : '创建只读授权'}
-            </Button>
+            {supportsLocal && <Button variant="filled" icon="link" isDisabled={state.status !== 'ready' || state.busy || busy}
+              onPress={() => void create(true)}>
+              开启本机 MCP
+            </Button>}
+            <Button variant={supportsLocal ? 'ghost' : 'filled'} isDisabled={state.status !== 'ready' || state.busy || busy}
+              onPress={() => void create(false)}>创建兼容令牌</Button>
           </div>
         )}
+        </>}
       </section>
       <section className="sset">
         <div className="mcp-row">

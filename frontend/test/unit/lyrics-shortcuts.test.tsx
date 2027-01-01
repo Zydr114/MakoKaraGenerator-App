@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ObservableValue } from '../../src/client';
+import { ObservableValue, type MakoClient } from '../../src/client';
 import { revision } from '../../src/protocol';
 import { FullTextQuickEdit, type LyricsDraftGuard } from '../../src/editor/lyrics/FullTextQuickEdit';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
@@ -17,6 +17,7 @@ import { TimingKeySettings } from '../../src/editor/lyrics/TimingKeySettings';
 import { resolveTimingKeyAction, timingKeyLabels } from '../../src/editor/lyrics/timing-keymap';
 import { DEFAULT_TIMING_PREFERENCES, loadTimingPreferences, updateTimingPreferences } from '../../src/editor/phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
+import { saveEditorProject } from '../../src/editor/session/project-files';
 import { AppSettings } from '../../src/editor/shell/AppSettings';
 import { useLegacyInterface } from '../../src/editor/shell/useLegacyInterface';
 import { installTheme } from '../../src/editor/theme/theme-store';
@@ -307,7 +308,8 @@ async function quickEditor(lines: EditorState['lines'] = [], multiple = false, a
   } as unknown as EditorState);
   const command = vi.fn().mockResolvedValue(undefined);
   const session = {
-    state$, get state() { return state$.get(); }, latestRevision: rev, command,
+    state$, get state() { return state$.get(); }, get latestRevision() { return state$.get().summary.projectRevision; }, command,
+    projectSessionId: 'p1', notify: vi.fn(), refresh: vi.fn(),
     supportsCommand: (type: string) => type === 'lyrics.applyTextDiff', waitForRefresh: async () => {},
     selectBranch: (branchId: string) => state$.update(s => ({ ...s, branchId, lines: s.linesByBranch[branchId]! })),
   } as unknown as EditorSession;
@@ -322,6 +324,46 @@ async function quickEditor(lines: EditorState['lines'] = [], multiple = false, a
   const tab = async (index: number) => act(async () => { container.querySelectorAll<HTMLElement>('.qe-pane[data-active] [role=tab]')[index]!.click(); });
   return { command, session, guard, editor, tab, edit, apply, onSaveProject, onTiming };
 }
+
+it.each(['等待回读', '草稿提交后', '选择保存路径', '无并发'])('全文快编保存工程只允许写入草稿回执的修订（%s）', async phase => {
+  const { session, guard, edit, command } = await quickEditor();
+  await edit('光');
+  const advance = (value: string) => session.state$.update(s => ({
+    ...s, summary: { ...s.summary, projectRevision: revision(value) }, linesRevision: revision(value),
+  }));
+  command.mockImplementationOnce(async () => {
+    advance('2');
+    return { changed: true, projectRevision: revision('2') };
+  });
+  if (phase === '等待回读') vi.spyOn(session, 'waitForRefresh').mockImplementation(async () => { advance('3'); });
+  const pickSaveProject = vi.fn(async () => {
+    if (phase === '选择保存路径') advance('3');
+    return { handleId: 'target' };
+  });
+  vi.stubGlobal('makoDesktopFiles', { pickSaveProject });
+  const save = vi.fn().mockResolvedValue({ jobId: 'job' });
+  const client = {
+    state$: new ObservableValue({ clientId: 'owner' }),
+    projects: { save },
+    jobs: { waitForTerminal: async () => ({ state: 'succeeded', result: session.state.summary }) },
+  } as unknown as MakoClient;
+  const submit = guard.current!.saveDraft!;
+  let receipt: string | undefined;
+  const saveDraft = async () => {
+    const expected = await submit();
+    receipt = expected;
+    if (phase === '草稿提交后') advance('3');
+    return expected;
+  };
+  await act(async () => {
+    expect(await saveEditorProject(client, session, true, saveDraft)).toBe(phase === '无并发');
+  });
+  expect(receipt).toBe(phase === '等待回读' ? undefined : '2');
+  expect(pickSaveProject).toHaveBeenCalledTimes(phase === '选择保存路径' || phase === '无并发' ? 1 : 0);
+  if (phase === '无并发') expect(save).toHaveBeenCalledWith('p1', { targetHandleId: 'target' });
+  else expect(save).not.toHaveBeenCalled();
+  if (phase === '等待回读') expect(guard.current?.saveDraft).toBeDefined();
+});
 
 it('全文快编只在输入法结束后响应 Ctrl+Enter，候选确认不写入工程', async () => {
   const { command, editor, edit, apply } = await quickEditor();
@@ -360,7 +402,7 @@ it('全文快编以春日向格式修改注音，格式错误或提交失败时�
   }, expect.any(Object));
   expect(guard.current).not.toBeNull();
   expect(input.state.doc.toString()).toBe('{朝|ちょう}');
-  command.mockResolvedValueOnce({ changed: true });
+  command.mockResolvedValueOnce({ changed: true, projectRevision: revision('1') });
   await apply();
   expect(guard.current).toBeNull();
   expect(editor()).toBe(input);
@@ -384,7 +426,7 @@ it('跨标签切换及从侧栏切换保留独立草稿、选区和滚动位置�
   const a = ['光', '朝'].map((text, i) => ({ id: String(i), text, branchId: 'main', tokens: [], ruby: [] }));
   command.mockImplementationOnce(async () => {
     session.state$.set({ ...before, lines: a, linesByBranch: { main: a, harmony: [{ ...a[0]!, text: '空', branchId: 'harmony' }] } });
-    return { changed: true };
+    return { changed: true, projectRevision: revision('1') };
   });
   await apply();
   expect(command).toHaveBeenCalledExactlyOnceWith({
@@ -498,7 +540,7 @@ it('保存并打轴在失败时停留，成功后交接选中句子的行号', a
   await click('保存全部并开始打轴');
   expect(onTiming).not.toHaveBeenCalled();
   expect(editor().state.doc.toString()).toBe('重复\n重复');
-  command.mockResolvedValueOnce({ changed: true });
+  command.mockResolvedValueOnce({ changed: true, projectRevision: revision('1') });
   await click('保存全部并开始打轴');
   expect(onTiming).toHaveBeenCalledExactlyOnceWith('main', 2);
 });

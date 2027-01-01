@@ -41,6 +41,23 @@ function button(label: string) {
 }
 
 describe('工程首页', () => {
+  it('接管后只打开一次工程选择器，用户取消时停在首页', async () => {
+    const pickOpenProject = vi.fn().mockResolvedValue(null);
+    vi.stubGlobal('makoDesktopFiles', { pickOpenProject });
+    const connection = { get: () => ({ clientId: 'test' }) };
+    Object.assign(client, { state$: connection });
+    const onEnter = vi.fn(), onRequestHandled = vi.fn();
+    const show = () => act(async () => {
+      root.render(<Home ready current={null} requestedAction="open" onRequestHandled={onRequestHandled}
+        onEnter={onEnter} onResume={vi.fn()} />);
+    });
+    await show();
+    await show();
+    expect(onRequestHandled).toHaveBeenCalledTimes(1);
+    expect(pickOpenProject).toHaveBeenCalledTimes(1);
+    expect(onEnter).not.toHaveBeenCalled();
+  });
+
   it('离线时不显示试做或示例，不访问服务端或本机文件', async () => {
     await home(false);
     expect(container.textContent).toContain('尚未连接');

@@ -18,6 +18,7 @@ interface DesktopProjectFiles {
   dataDirectories?(): Promise<DesktopDataDirectories>;
   pickOpenProject(options: DesktopProjectOpenOptions): Promise<ProjectPathGrantResponse | null>;
   pickOpenProjectDirectory(options: DesktopProjectOpenOptions): Promise<ProjectPathGrantResponse | null>;
+  pickMcpImportDirectory(options: { clientId: string }): Promise<Pick<ProjectPathGrantResponse, 'handleId' | 'displayPath'> | null>;
   pickSaveProject(options: {
     clientId: string;
     defaultName?: string;

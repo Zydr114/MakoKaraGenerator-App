@@ -172830,6 +172830,1904 @@
       "valid": true
     },
     {
+      "name": "mcp-grant-custom-port",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "port": 27643
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-bad-port",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "port": 1023
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-large-port",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "port": 65536
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-read-only",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-edit",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-import-folder",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "importDirectoryHandleId": "mcp-dir-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-import-needs-edit",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "importDirectoryHandleId": "mcp-dir-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-import-no-path",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "importDirectoryHandleId": "/tmp"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-import-not-project-handle",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "importDirectoryHandleId": "handle-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-import-active",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": true,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-import-read-only",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "attached": false,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 0,
+        "paused": false,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-save-current",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowSave": true
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-save-selected",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowSave": true,
+        "saveTargetHandleId": "h"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-save-needs-edit",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowSave": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-handle-needs-save",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "saveTargetHandleId": "h"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-hidden-handle",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": true,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "saveTargetHandleId": "h"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-network",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowLibrary": true,
+        "allowNetwork": true
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-network-needs-library",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowNetwork": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-local-library",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "local": true,
+        "allowLibrary": true
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-library-needs-edit",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowLibrary": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-local-receipt",
+      "schema": "McpCreateGrantResponse",
+      "value": {
+        "grant": {
+          "grantId": "grant-example",
+          "projectSessionId": "project-example",
+          "allowEdit": false,
+          "attached": false,
+          "expiresAtUtc": "9999-12-31T23:59:59.9999999+00:00",
+          "checkpointCount": 0,
+          "paused": false,
+          "local": true,
+          "allowLibrary": false,
+          "allowSave": false,
+          "allowNetwork": false,
+          "allowImportDirectory": false,
+          "endpoint": "http://127.0.0.1:12345/mcp"
+        },
+        "token": "",
+        "endpoint": "http://127.0.0.1:12345/mcp",
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-local-with-token",
+      "schema": "McpCreateGrantResponse",
+      "value": {
+        "grant": {
+          "grantId": "grant-example",
+          "projectSessionId": "project-example",
+          "allowEdit": false,
+          "attached": false,
+          "expiresAtUtc": "9999-12-31T23:59:59.9999999+00:00",
+          "checkpointCount": 0,
+          "paused": false,
+          "local": true,
+          "allowLibrary": false,
+          "allowSave": false,
+          "allowNetwork": false,
+          "allowImportDirectory": false,
+          "endpoint": "http://127.0.0.1:12345/mcp"
+        },
+        "token": "synthetic-example",
+        "endpoint": "http://127.0.0.1:12345/mcp",
+        "protocolVersion": "1"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-local-status",
+      "schema": "McpStatusResponse",
+      "value": {
+        "port": 12345,
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": false,
+            "attached": false,
+            "expiresAtUtc": "9999-12-31T23:59:59.9999999+00:00",
+            "checkpointCount": 0,
+            "paused": false,
+            "local": true,
+            "allowLibrary": false,
+            "allowSave": false,
+            "allowNetwork": false,
+            "allowImportDirectory": false,
+            "endpoint": "http://127.0.0.1:12345/mcp"
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-local-no-endpoint",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "attached": false,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 0,
+        "paused": false,
+        "local": true,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-missing-scope",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-blank-session",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": " ",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-injected-owner",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "ownerClientId": "another"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-missing-receipt",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-receipt",
+      "schema": "McpCreateGrantResponse",
+      "value": {
+        "grant": {
+          "grantId": "grant-example",
+          "projectSessionId": "project-example",
+          "allowEdit": false,
+          "attached": false,
+          "expiresAtUtc": "2027-01-01T04:00:00Z",
+          "checkpointCount": 0,
+          "paused": false,
+          "local": false,
+          "allowLibrary": false,
+          "allowSave": false,
+          "allowNetwork": false,
+          "allowImportDirectory": false
+        },
+        "token": "synthetic-example",
+        "endpoint": "http://127.0.0.1:12345/mcp",
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-empty-token",
+      "schema": "McpCreateGrantResponse",
+      "value": {
+        "grant": {
+          "grantId": "grant-example",
+          "projectSessionId": "project-example",
+          "allowEdit": false,
+          "attached": false,
+          "expiresAtUtc": "2027-01-01T04:00:00Z",
+          "checkpointCount": 0,
+          "paused": false,
+          "local": false,
+          "allowLibrary": false,
+          "allowSave": false,
+          "allowNetwork": false,
+          "allowImportDirectory": false
+        },
+        "token": "",
+        "endpoint": "http://127.0.0.1:12345/mcp",
+        "protocolVersion": "1"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-attached",
+      "schema": "McpStatusResponse",
+      "value": {
+        "port": 12345,
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": false,
+            "attached": true,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": 0,
+            "paused": false,
+            "local": false,
+            "allowLibrary": false,
+            "allowSave": false,
+            "allowNetwork": false,
+            "allowImportDirectory": false
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-pause",
+      "schema": "McpPauseRequest",
+      "value": {
+        "paused": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-resume",
+      "schema": "McpPauseRequest",
+      "value": {
+        "paused": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-missing-paused",
+      "schema": "McpPauseRequest",
+      "value": {
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-missing-pause-metadata",
+      "schema": "McpPauseRequest",
+      "value": {
+        "paused": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-pause-injected-scope",
+      "schema": "McpPauseRequest",
+      "value": {
+        "paused": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowEdit": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-paused-with-edit",
+      "schema": "McpStatusResponse",
+      "value": {
+        "port": 12345,
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": true,
+            "attached": true,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": 1,
+            "paused": true,
+            "local": false,
+            "allowLibrary": false,
+            "allowSave": false,
+            "allowNetwork": false,
+            "allowImportDirectory": false,
+            "activeRoundId": "r1",
+            "lastEditRevision": "7"
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-negative-revision",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "-1"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-pending-request",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "open",
+          "projectRevision": "7"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-request-without-attach",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": false,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "open",
+          "projectRevision": "7"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-request-unknown",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "delete",
+          "projectRevision": "7"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-request-path",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "open",
+          "projectRevision": "7",
+          "path": "unexpected"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-request-library",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "shareDraft",
+          "projectRevision": "7"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-request-share",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": true,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "pendingRequest": {
+          "requestId": "p1",
+          "action": "shareDraft",
+          "projectRevision": "7"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-decline",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-accept",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-share",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "draftId": "draft-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expectedDraftRevision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-unpaired",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "draftId": "draft-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-decline-share",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "draftId": "draft-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expectedDraftRevision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-missing-accept",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-extra-action",
+      "schema": "McpUserResponseRequest",
+      "value": {
+        "pendingRequestId": "p1",
+        "accept": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "close"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-numeric-revision",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": 7
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-null-revision",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": false,
+        "activeRoundId": "r1",
+        "lastEditRevision": null
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-revoked",
+      "schema": "McpStatusResponse",
+      "value": {
+        "port": 12345,
+        "grants": [],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-leaked-token",
+      "schema": "McpStatusResponse",
+      "value": {
+        "port": 12345,
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": false,
+            "attached": true,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": 0,
+            "paused": false,
+            "local": false,
+            "allowLibrary": false,
+            "allowSave": false,
+            "allowNetwork": false,
+            "allowImportDirectory": false
+          }
+        ],
+        "protocolVersion": "1",
+        "token": "synthetic-example"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-nested-token",
+      "schema": "McpStatusResponse",
+      "value": {
+        "port": 12345,
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": false,
+            "attached": false,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": 0,
+            "paused": false,
+            "local": false,
+            "allowLibrary": false,
+            "allowSave": false,
+            "allowNetwork": false,
+            "allowImportDirectory": false,
+            "token": "synthetic-example"
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-negative-checkpoints",
+      "schema": "McpStatusResponse",
+      "value": {
+        "port": 12345,
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": false,
+            "attached": false,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": -1,
+            "paused": false,
+            "local": false,
+            "allowLibrary": false,
+            "allowSave": false,
+            "allowNetwork": false,
+            "allowImportDirectory": false
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-start",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "c01a4bc3-40d6-4211-a0d9-740b0fb34c88",
+        "expectedReviewRevision": "0",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "start",
+        "expectedRevision": "7"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-bad-start",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "c01a4bc3-40d6-4211-a0d9-740b0fb34c88",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "start",
+        "expectedRevision": "7"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-snapshot",
+      "schema": "ReviewRoundDto",
+      "value": {
+        "roundId": "round-one",
+        "projectRevision": "7",
+        "reviewRevision": "1",
+        "state": "submitted",
+        "summary": "调整主歌版式",
+        "createdAtUtc": "2027-01-01T00:00:00Z",
+        "notes": [
+          {
+            "annotationId": "n1",
+            "scope": "region",
+            "intent": "change",
+            "frameIndex": 12,
+            "region": {
+              "x": 0.1,
+              "y": 0.5,
+              "width": 0.8,
+              "height": 0.25
+            },
+            "text": "请上移字幕。",
+            "endFrameIndex": 35
+          },
+          {
+            "annotationId": "n2",
+            "scope": "line",
+            "intent": "approve",
+            "branchId": "primary",
+            "lineId": "l1",
+            "text": "保留这一行。"
+          },
+          {
+            "annotationId": "n3",
+            "scope": "application",
+            "intent": "change",
+            "applicationId": "a1",
+            "recipeId": "r1",
+            "text": "减弱辉光。"
+          }
+        ],
+        "replies": [
+          {
+            "annotationId": "n1",
+            "text": "已上移。",
+            "evidence": "检查第 12 帧。"
+          }
+        ],
+        "preview": {
+          "artifactId": "preview-one",
+          "width": 1280,
+          "height": 720,
+          "fpsNumerator": 30,
+          "fpsDenominator": 1,
+          "frameCount": 90,
+          "durationUs": "3000000",
+          "hasAudio": true,
+          "sourceSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-both-media",
+      "schema": "ReviewRoundDto",
+      "value": {
+        "roundId": "round-one",
+        "projectRevision": "7",
+        "reviewRevision": "1",
+        "state": "submitted",
+        "summary": "调整主歌版式",
+        "createdAtUtc": "2027-01-01T00:00:00Z",
+        "notes": [
+          {
+            "annotationId": "n1",
+            "scope": "region",
+            "intent": "change",
+            "frameIndex": 12,
+            "region": {
+              "x": 0.1,
+              "y": 0.5,
+              "width": 0.8,
+              "height": 0.25
+            },
+            "text": "请上移字幕。",
+            "endFrameIndex": 35
+          },
+          {
+            "annotationId": "n2",
+            "scope": "line",
+            "intent": "approve",
+            "branchId": "primary",
+            "lineId": "l1",
+            "text": "保留这一行。"
+          },
+          {
+            "annotationId": "n3",
+            "scope": "application",
+            "intent": "change",
+            "applicationId": "a1",
+            "recipeId": "r1",
+            "text": "减弱辉光。"
+          }
+        ],
+        "replies": [
+          {
+            "annotationId": "n1",
+            "text": "已上移。",
+            "evidence": "检查第 12 帧。"
+          }
+        ],
+        "preview": {
+          "artifactId": "preview-one",
+          "width": 1280,
+          "height": 720,
+          "fpsNumerator": 30,
+          "fpsDenominator": 1,
+          "frameCount": 90,
+          "durationUs": "3000000",
+          "hasAudio": true,
+          "sourceSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "film": {
+          "artifactId": "film-one",
+          "mimeType": "video/webm",
+          "width": 1280,
+          "height": 720,
+          "fpsNumerator": 30,
+          "fpsDenominator": 1,
+          "frameCount": 90,
+          "durationUs": "3000000",
+          "sizeBytes": "24000",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "hasAudio": true
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-token",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n2",
+        "scope": "line",
+        "intent": "approve",
+        "branchId": "primary",
+        "lineId": "l1",
+        "text": "保留这一行。",
+        "tokenId": "t1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-orphan-token",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n1",
+        "scope": "region",
+        "intent": "change",
+        "frameIndex": 12,
+        "region": {
+          "x": 0.1,
+          "y": 0.5,
+          "width": 0.8,
+          "height": 0.25
+        },
+        "text": "请上移字幕。",
+        "tokenId": "t1"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-rounds",
+      "schema": "CollaborationResponse",
+      "value": {
+        "projectSessionId": "project-example",
+        "projectRevision": "8",
+        "rounds": [
+          {
+            "roundId": "round-one",
+            "projectRevision": "7",
+            "reviewRevision": "1",
+            "state": "submitted",
+            "summary": "调整主歌版式",
+            "createdAtUtc": "2027-01-01T00:00:00Z",
+            "notes": [
+              {
+                "annotationId": "n1",
+                "scope": "region",
+                "intent": "change",
+                "frameIndex": 12,
+                "region": {
+                  "x": 0.1,
+                  "y": 0.5,
+                  "width": 0.8,
+                  "height": 0.25
+                },
+                "text": "请上移字幕。"
+              },
+              {
+                "annotationId": "n2",
+                "scope": "line",
+                "intent": "approve",
+                "branchId": "primary",
+                "lineId": "l1",
+                "text": "保留这一行。"
+              },
+              {
+                "annotationId": "n3",
+                "scope": "application",
+                "intent": "change",
+                "applicationId": "a1",
+                "recipeId": "r1",
+                "text": "减弱辉光。"
+              }
+            ],
+            "replies": [
+              {
+                "annotationId": "n1",
+                "text": "已上移。",
+                "evidence": "检查第 12 帧。"
+              }
+            ],
+            "film": {
+              "artifactId": "film-one",
+              "mimeType": "video/webm",
+              "width": 1280,
+              "height": 720,
+              "fpsNumerator": 30,
+              "fpsDenominator": 1,
+              "frameCount": 90,
+              "durationUs": "3000000",
+              "sizeBytes": "24000",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "hasAudio": true
+            }
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-bad-state",
+      "schema": "ReviewRoundDto",
+      "value": {
+        "roundId": "round-one",
+        "projectRevision": "7",
+        "reviewRevision": "1",
+        "state": "unfinished",
+        "summary": "调整主歌版式",
+        "createdAtUtc": "2027-01-01T00:00:00Z",
+        "notes": [
+          {
+            "annotationId": "n1",
+            "scope": "region",
+            "intent": "change",
+            "frameIndex": 12,
+            "region": {
+              "x": 0.1,
+              "y": 0.5,
+              "width": 0.8,
+              "height": 0.25
+            },
+            "text": "请上移字幕。"
+          },
+          {
+            "annotationId": "n2",
+            "scope": "line",
+            "intent": "approve",
+            "branchId": "primary",
+            "lineId": "l1",
+            "text": "保留这一行。"
+          },
+          {
+            "annotationId": "n3",
+            "scope": "application",
+            "intent": "change",
+            "applicationId": "a1",
+            "recipeId": "r1",
+            "text": "减弱辉光。"
+          }
+        ],
+        "replies": [
+          {
+            "annotationId": "n1",
+            "text": "已上移。",
+            "evidence": "检查第 12 帧。"
+          }
+        ],
+        "film": {
+          "artifactId": "film-one",
+          "mimeType": "video/webm",
+          "width": 1280,
+          "height": 720,
+          "fpsNumerator": 30,
+          "fpsDenominator": 1,
+          "frameCount": 90,
+          "durationUs": "3000000",
+          "sizeBytes": "24000",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "hasAudio": true
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-bad-mime",
+      "schema": "ReviewFilmDto",
+      "value": {
+        "artifactId": "film-one",
+        "mimeType": "image/png",
+        "width": 1280,
+        "height": 720,
+        "fpsNumerator": 30,
+        "fpsDenominator": 1,
+        "frameCount": 90,
+        "durationUs": "3000000",
+        "sizeBytes": "24000",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "hasAudio": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-numeric-size",
+      "schema": "ReviewFilmDto",
+      "value": {
+        "artifactId": "film-one",
+        "mimeType": "video/webm",
+        "width": 1280,
+        "height": 720,
+        "fpsNumerator": 30,
+        "fpsDenominator": 1,
+        "frameCount": 90,
+        "durationUs": "3000000",
+        "sizeBytes": 24000,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "hasAudio": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-draft",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "draft",
+        "notes": [
+          {
+            "annotationId": "n1",
+            "scope": "region",
+            "intent": "change",
+            "frameIndex": 12,
+            "region": {
+              "x": 0.1,
+              "y": 0.5,
+              "width": 0.8,
+              "height": 0.25
+            },
+            "text": "请上移字幕。"
+          },
+          {
+            "annotationId": "n2",
+            "scope": "line",
+            "intent": "approve",
+            "branchId": "primary",
+            "lineId": "l1",
+            "text": "保留这一行。"
+          },
+          {
+            "annotationId": "n3",
+            "scope": "application",
+            "intent": "change",
+            "applicationId": "a1",
+            "recipeId": "r1",
+            "text": "减弱辉光。"
+          }
+        ],
+        "feedback": "留出底部空间。"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-clear",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "draft",
+        "notes": []
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-submit",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "submit"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-approve",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "approve"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-align",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "align",
+        "expectedRevision": "8"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-reopen",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "reopen",
+        "expectedRevision": "9"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-draft-needs-notes",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "draft"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-approve-draft",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "approve",
+        "notes": [
+          {
+            "annotationId": "n1",
+            "scope": "region",
+            "intent": "change",
+            "frameIndex": 12,
+            "region": {
+              "x": 0.1,
+              "y": 0.5,
+              "width": 0.8,
+              "height": 0.25
+            },
+            "text": "请上移字幕。"
+          },
+          {
+            "annotationId": "n2",
+            "scope": "line",
+            "intent": "approve",
+            "branchId": "primary",
+            "lineId": "l1",
+            "text": "保留这一行。"
+          },
+          {
+            "annotationId": "n3",
+            "scope": "application",
+            "intent": "change",
+            "applicationId": "a1",
+            "recipeId": "r1",
+            "text": "减弱辉光。"
+          }
+        ],
+        "feedback": "留出底部空间。"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-align-needs-revision",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "align"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-unknown-action",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "release"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-unknown-field",
+      "schema": "ReviewChangeRequest",
+      "value": {
+        "roundId": "round-one",
+        "expectedReviewRevision": "1",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "action": "draft",
+        "notes": [
+          {
+            "annotationId": "n1",
+            "scope": "region",
+            "intent": "change",
+            "frameIndex": 12,
+            "region": {
+              "x": 0.1,
+              "y": 0.5,
+              "width": 0.8,
+              "height": 0.25
+            },
+            "text": "请上移字幕。"
+          },
+          {
+            "annotationId": "n2",
+            "scope": "line",
+            "intent": "approve",
+            "branchId": "primary",
+            "lineId": "l1",
+            "text": "保留这一行。"
+          },
+          {
+            "annotationId": "n3",
+            "scope": "application",
+            "intent": "change",
+            "applicationId": "a1",
+            "recipeId": "r1",
+            "text": "减弱辉光。"
+          }
+        ],
+        "feedback": "留出底部空间。",
+        "grantId": "other"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-unknown-note-field",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n1",
+        "scope": "region",
+        "intent": "change",
+        "frameIndex": 12,
+        "region": {
+          "x": 0.1,
+          "y": 0.5,
+          "width": 0.8,
+          "height": 0.25
+        },
+        "text": "请上移字幕。",
+        "status": "accepted"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-unknown-region-field",
+      "schema": "ReviewRegionDtoInput",
+      "value": {
+        "x": 0.1,
+        "y": 0.5,
+        "width": 0.8,
+        "height": 0.25,
+        "scale": 2
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-point-without-region",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n2",
+        "scope": "line",
+        "intent": "approve",
+        "branchId": "primary",
+        "lineId": "l1",
+        "text": "保留这一行。",
+        "frameIndex": 0
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-missing-frame",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n1",
+        "scope": "region",
+        "intent": "change",
+        "frameIndex": null,
+        "region": {
+          "x": 0.1,
+          "y": 0.5,
+          "width": 0.8,
+          "height": 0.25
+        },
+        "text": "请上移字幕。"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-missing-region",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n1",
+        "scope": "region",
+        "intent": "change",
+        "frameIndex": 12,
+        "region": null,
+        "text": "请上移字幕。"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-frame-range",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n1",
+        "scope": "region",
+        "intent": "change",
+        "frameIndex": 12,
+        "region": {
+          "x": 0.1,
+          "y": 0.5,
+          "width": 0.8,
+          "height": 0.25
+        },
+        "text": "请上移字幕。",
+        "endFrameIndex": 35
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-nullable-end",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n1",
+        "scope": "region",
+        "intent": "change",
+        "frameIndex": 12,
+        "region": {
+          "x": 0.1,
+          "y": 0.5,
+          "width": 0.8,
+          "height": 0.25
+        },
+        "text": "请上移字幕。",
+        "endFrameIndex": null
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-review-range-no-start",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n2",
+        "scope": "line",
+        "intent": "approve",
+        "branchId": "primary",
+        "lineId": "l1",
+        "text": "保留这一行。",
+        "endFrameIndex": 1
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-range-null-start",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n2",
+        "scope": "line",
+        "intent": "approve",
+        "branchId": "primary",
+        "lineId": "l1",
+        "text": "保留这一行。",
+        "frameIndex": null,
+        "endFrameIndex": 1
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-range-zero-end",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n2",
+        "scope": "line",
+        "intent": "approve",
+        "branchId": "primary",
+        "lineId": "l1",
+        "text": "保留这一行。",
+        "frameIndex": 0,
+        "endFrameIndex": 0
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-negative-frame",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n1",
+        "scope": "region",
+        "intent": "change",
+        "frameIndex": -1,
+        "region": {
+          "x": 0.1,
+          "y": 0.5,
+          "width": 0.8,
+          "height": 0.25
+        },
+        "text": "请上移字幕。"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-invalid-recipe",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n3",
+        "scope": "project",
+        "intent": "change",
+        "applicationId": null,
+        "recipeId": "r1",
+        "text": "减弱辉光。"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-unpaired-line",
+      "schema": "ReviewNoteDtoInput",
+      "value": {
+        "annotationId": "n2",
+        "scope": "project",
+        "intent": "approve",
+        "branchId": null,
+        "lineId": "l1",
+        "text": "保留这一行。"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-zero-width",
+      "schema": "ReviewRegionDtoInput",
+      "value": {
+        "x": 0.1,
+        "y": 0.5,
+        "width": 0,
+        "height": 0.25
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-review-range",
+      "schema": "ReviewRegionDtoInput",
+      "value": {
+        "x": 0.1,
+        "y": 1.5,
+        "width": 0.8,
+        "height": 0.25
+      },
+      "valid": false
+    },
+    {
       "name": "configured-branch-add",
       "schema": "ProjectCommandDtoInput",
       "value": {
@@ -176662,5 +178560,5 @@
       }
     }
   ],
-  "contractVersion": "1.87.0"
+  "contractVersion": "1.96.0"
 }

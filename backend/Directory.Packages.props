@@ -9,6 +9,9 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
+  <ItemGroup Label="MCP · 官方 C# SDK，Apache-2.0，纯托管，支持 Linux / Windows">
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+  </ItemGroup>
 
   <ItemGroup Label="2D 渲染与文字整形">
     <PackageVersion Include="SkiaSharp" Version="3.119.4" />

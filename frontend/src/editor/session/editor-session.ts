@@ -274,6 +274,12 @@ export class EditorSession {
   private backgroundChangesSince: Revision | undefined;
   /** 只保存最近一条本会话写入的修订对，不持有回执中的素材与导入报告。 */
   private lastWrite: { before: Revision; after: Revision } | undefined;
+  private lastHistoryRevision: Revision | undefined;
+
+  /** 只有本地明确撤销或重做才能清空当前编辑目标尚未提交的字段。 */
+  get historyRevision(): Revision | undefined {
+    return this.lastHistoryRevision;
+  }
   private disposed = false;
   /** 批量合并同一同步阶段内的多次 patch，避免一次命令/刷新连发多次全量通知。 */
   private batchDepth = 0;
@@ -798,6 +804,7 @@ export class EditorSession {
             this.patch({ notice: undefined });
           }
           this.lastWrite = { before: response.previousRevision, after: response.projectRevision };
+          if (command.type === 'history.undo' || command.type === 'history.redo') this.lastHistoryRevision = response.projectRevision;
           const previous = this.state.estimates;
           if (options?.estimatedByLength && command.type === 'lyrics.setTokenTimes' && response.projectRevision === this.latestRevision) {
             const targets = command.changes.map(change => change.target);
@@ -845,9 +852,16 @@ export class EditorSession {
     const batches = editBatches(edits, options?.batchSize);
     let applied = 0;
     let done = 0;
+    let previous: Revision | undefined;
     for (const batch of batches) {
-      const response = await this.command({ type: 'project.applyEdits', edits: batch }, options);
+      // 续批也使用最初准备的目标。即使前一批返回时队列已吸收其他编辑者的
+      // 新修订，仍须在实际发送前检查这批紧接自己的上一份回执。
+      const response = await this.command({ type: 'project.applyEdits', edits: batch }, previous === undefined ? options : {
+        ...options,
+        guard: current => current === previous && (options?.guard?.(current) ?? true),
+      });
       if (!response) break;
+      previous = response.projectRevision;
       options?.onReceipt?.(response);
       applied += batch.length;
       done++;

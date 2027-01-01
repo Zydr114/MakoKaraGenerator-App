@@ -127,7 +127,7 @@ internal sealed partial class PreviewBackendService
             // 工坊试样与作者试样同样经宿主分析固定背景；透明预览固定为透明无媒体输入。
             BackendProjectRuntimeInputLease runtimeInput = _projects.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
             return await CompleteCaptureAsync(new(sample, null, RuntimeInput: runtimeInput), null,
-                transparentOutput).ConfigureAwait(false);
+                transparentOutput, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (SnapshotContractException error)
         { return new(null, new(BackendErrorCode.CommandNotSupported,
@@ -186,7 +186,7 @@ internal sealed partial class PreviewBackendService
                 { RenderBackend = renderBackend };
             BackendProjectRuntimeInputLease runtimeInput = _projects.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
             return await CompleteCaptureAsync(new(sample, null, RuntimeInput: runtimeInput), null,
-                transparentOutput).ConfigureAwait(false);
+                transparentOutput, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (SnapshotContractException error)
         { return new(null, new(BackendErrorCode.CommandNotSupported,

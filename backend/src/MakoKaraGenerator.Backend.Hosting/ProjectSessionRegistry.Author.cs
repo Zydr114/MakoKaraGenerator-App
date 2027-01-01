@@ -135,7 +135,17 @@ public sealed partial class ProjectSessionRegistry
 
     public Task<BackendOperationResult<JobResponse>> StartAuthorValidationAsync(string clientId, string draftId,
         AuthorValidationJobRequest request, CancellationToken cancellationToken = default) =>
-        AuthorWorkflows.StartAuthorValidationAsync(clientId, draftId, request, cancellationToken);
+        AuthorWorkflows.StartAuthorValidationAsync(clientId, draftId, request, null, cancellationToken);
+
+    public async Task<BackendOperationResult<JobResponse>> StartMcpAuthorValidationAsync(string clientId, string projectId,
+        string expectedRevision, string draftId, AuthorValidationJobRequest request, Func<bool> canWrite)
+    {
+        if (!TryGet(clientId, projectId, out var session))
+            return BackendOperationResult<JobResponse>.Rejected(MissingSessionError(projectId));
+        using McpLibraryWriter writer = new(this, clientId, projectId, session, expectedRevision, canWrite);
+        return await AuthorWorkflows.StartAuthorValidationAsync(clientId, draftId, request, writer.AcquireAsync,
+            CancellationToken.None).ConfigureAwait(false);
+    }
 
     public void ConfigureScriptConfigurations() =>
         AuthorWorkflows.ConfigureScriptConfigurations();

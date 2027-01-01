@@ -61,7 +61,7 @@ public sealed partial class ProjectSessionRegistry
     /// <summary>预检对象只能成功消费一次；回执重放保留一次CAS与同一新身份映射。</summary>
     public Task<BackendOperationResult<TemplateImportResponse>> ImportTemplatesAsync(string clientId, string libraryId,
         TemplateImportRequest request, CancellationToken cancellationToken = default) =>
-        TemplateLibrary.ImportTemplatesAsync(clientId, libraryId, request, cancellationToken);
+        TemplateLibrary.ImportTemplatesAsync(clientId, libraryId, request, cancellationToken: cancellationToken);
 
     /// <summary>从精确库修订捕获完整选中定义，发布原格式固定归档bytes。</summary>
     public Task<BackendOperationResult<TemplateArchiveExportResponse>> ExportTemplatesAsync(string clientId, string libraryId,

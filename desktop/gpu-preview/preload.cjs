@@ -454,6 +454,7 @@ ipcRenderer.on('mako-gpu:shm-port', (event, info) => {
 contextBridge.exposeInMainWorld('makoDesktopFiles', Object.freeze({
   pickOpenProject: options => ipcRenderer.invoke('mako-files:pick-open-project', options),
   pickOpenProjectDirectory: options => ipcRenderer.invoke('mako-files:pick-open-project-directory', options),
+  pickMcpImportDirectory: ({ clientId }) => ipcRenderer.invoke('mako-files:pick-mcp-import-directory', { clientId }),
   pickSaveProject: options => ipcRenderer.invoke('mako-files:pick-save-project', options),
   suggestSaveLocation: options => ipcRenderer.invoke('mako-files:suggest-save-location', options),
   grantInAuthorizedDirectory: options => ipcRenderer.invoke('mako-files:grant-authorized-save', options),

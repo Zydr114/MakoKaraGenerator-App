@@ -17,6 +17,7 @@ export const MESSAGE_TEMPLATES = {
     categoriesLabel: '设置分类',
     tabAppearance: '外观',
     tabMarket: '市场',
+    tabAgent: 'Agent 连接',
     tabShortcuts: '快捷键',
     languageHeading: '界面语言',
     languageLabel: '界面语言',

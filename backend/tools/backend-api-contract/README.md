@@ -1,6 +1,12 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.87.0／产品 0.127.0／HTTP 协议 1**（2026-12-31）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.96.0／产品 0.127.0／HTTP 协议 1**（2027-01-01）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+
+- `mcp.localFiles` 为可编辑连接提供本机临时投递目录。桌面端还可通过专用对话框签发一次性 importDirectoryHandleId，随创建授权请求提交。状态仅公开 allowImportDirectory，工程句柄、保存位置和目录导入权限不能互换。目录路径不进入授权摘要。
+- `mcp.userRequests` 标记 GUI 处理接管请求的能力。授权摘要只传固定动作、请求 ID 与工程修订。应答用独立回执，仅接受 `shareDraft` 时传草稿 ID 和草稿修订，见 `mcp_grant_fixtures.py`。
+
+- `mcp.grants` 包含签发、列举、暂停或恢复写入、撤销。授权摘要的 `lastEditRevision` 使用非负十进制字符串。独立的 `/mcp` 使用 MCP 协议，不属于 `/api/v1`。授权列表及嵌套摘要字段均受严格检查，防止泄露签发凭证。`mcp.local` 和 `mcp.authoring` 标明本机免令牌连接与模板库授权能力。工程保存权限默认关闭。支持 `mcp.save` 时，GUI 可在允许编辑的基础上单独开启 `allowSave`，使用当前工程保存位置，或传入用户选定的可写 `saveTargetHandleId`。未保存工程必须先选位置。目标不向 Agent 暴露，另存到其他位置后需重新授权。仅当 GUI 同时授权编辑、共享库与 `allowNetwork` 时才允许访问官方市场和内置音频模型源。能力标志为 `mcp.network`，默认关闭。授权不接受自定义 URL。正反例见 `mcp_grant_fixtures.py`。
+- `mcp.review` 提供单帧与闭区间画面批注读写、快照按帧预览与旧媒体读取。`mcp_collaboration_schema.py` 核对端口、授权模式、批注目标、操作字段和成片类型，正反例见 `mcp_review_fixtures.py`。
 
 - 工程 Schema v43 支持按歌词 Token 写入和恢复字体族、字号，模板使用相同属性范围。
 - 工程 Schema v42 统一文本块节点和手动外观。新建文本块支持原子绑定内置模板，编排读取预设样式、节点继承基线以及稀疏的行内覆写。`text_block_schema.py` 审阅字段、时间、静态外观及两条写入命令。`editing_completion_fixtures.py` 包含正反例。
@@ -9,7 +15,7 @@
 - Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
 - 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。
 - 工程 Schema 39 持久化 `composition.motionBlur`。`composition.setMotionBlur` 支持撤销，导出请求中的 `motionBlur` 只影响本次任务。
-- 当前合同包含 **117 个路径、132 个显式方法、795 个 schema 和 109 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
+- 当前合同包含 **123 个路径、139 个显式方法、809 个 schema 和 109 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
 - `validate.py` 校验 OpenAPI 3.1、全部内部 `$ref`、Draft 2020-12 schema、全量正反例和五个产物 SHA-256。工具支持 `--http-log` 和 `--report`。
 
 ## 检查当前合同

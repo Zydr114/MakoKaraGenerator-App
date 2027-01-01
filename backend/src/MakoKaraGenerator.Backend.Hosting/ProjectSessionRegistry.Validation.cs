@@ -53,11 +53,15 @@ public sealed partial class ProjectSessionRegistry
 
     public Task<BackendOperationResult<JobResponse>> StartValidationAsync(string clientId, string sessionId,
         ValidationJobRequest request, CancellationToken cancellationToken = default) =>
+        StartValidationAsync(clientId, sessionId, request, null, cancellationToken);
+
+    public Task<BackendOperationResult<JobResponse>> StartValidationAsync(string clientId, string sessionId,
+        ValidationJobRequest request, Func<bool>? canRegister, CancellationToken cancellationToken = default) =>
         Receipts.ExecuteAsync(clientId, request.Metadata, "POST /api/v1/project-sessions/" + sessionId + "/validation-jobs",
-            request with { Metadata = null }, () => StartValidationCoreAsync(clientId, sessionId, request, cancellationToken), cancellationToken);
+            request with { Metadata = null }, () => StartValidationCoreAsync(clientId, sessionId, request, canRegister, cancellationToken), cancellationToken);
 
     private async Task<BackendOperationResult<JobResponse>> StartValidationCoreAsync(string clientId, string sessionId,
-        ValidationJobRequest request, CancellationToken cancellationToken)
+        ValidationJobRequest request, Func<bool>? canRegister, CancellationToken cancellationToken)
     {
         if (request.RenderBackend is not (null or "cpu" or "gpu"))
             return BackendOperationResult<JobResponse>.Rejected(InvalidRenderBackend());
@@ -71,7 +75,7 @@ public sealed partial class ProjectSessionRegistry
         if (executor is WorkerBackendValidationExecutor workerExecutor)
             await workerExecutor.ProbeCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
         if (executor is IBackendRuntimeValidationExecutor { RuntimeValidationAvailable: true } runtimeExecutor)
-            return await StartRuntimeValidationCoreAsync(clientId, session, request, runtimeExecutor, executor).ConfigureAwait(false);
+            return await StartRuntimeValidationCoreAsync(clientId, session, request, runtimeExecutor, executor, canRegister).ConfigureAwait(false);
         IDisposable? audio = null;
         BackendTaskScheduler.Reservation? reservation = null;
         await session.Writer.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -82,7 +86,8 @@ public sealed partial class ProjectSessionRegistry
             ProjectSnapshot snapshot = ProjectSnapshot.FromProject(session.Workspace.Project);
             if (ScriptBackendError(snapshot, request.RenderBackend) is { } scriptBackendError)
                 return BackendOperationResult<JobResponse>.Rejected(scriptBackendError);
-            ValidateValidationPlan(snapshot, request.FramesPerOutput);
+            if (CheckValidationPlan(snapshot, request.FramesPerOutput) is { } planError)
+                return BackendOperationResult<JobResponse>.Rejected(planError);
             if (ProjectRuntimeSpectrumGrant.Required(snapshot))
                 return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "正式验证Worker未提供固定音频频谱输入能力。");
             string profile = ProjectPreviewSnapshotProfile.Select(snapshot);
@@ -105,7 +110,7 @@ public sealed partial class ProjectSessionRegistry
             ValidationWork work = new(snapshot, profile, request.FramesPerOutput, audio, reservation, executor);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "validation", sessionId,
                 job => RunValidationAsync(work, job), input: input, failureMapper: ValidationFailure,
-                cancelOnShutdown: true, deferRunning: true);
+                cancelOnShutdown: true, deferRunning: true, canRegister: canRegister);
             if (accepted.Accepted) { audio = null; reservation = null; }
             return accepted;
         }
@@ -124,7 +129,8 @@ public sealed partial class ProjectSessionRegistry
     }
 
     private async Task<BackendOperationResult<JobResponse>> StartRuntimeValidationCoreAsync(string clientId, ProjectSession session,
-        ValidationJobRequest request, IBackendRuntimeValidationExecutor runtimeExecutor, IBackendValidationExecutor executor)
+        ValidationJobRequest request, IBackendRuntimeValidationExecutor runtimeExecutor, IBackendValidationExecutor executor,
+        Func<bool>? canRegister)
     {
         BackendProjectRuntimeInputLease? lease = null;
         BackendPreparedProjectRuntimeInput? prepared = null;
@@ -140,7 +146,8 @@ public sealed partial class ProjectSessionRegistry
             ProjectSnapshot snapshot = ProjectSnapshot.FromProject(session.Workspace.Project);
             if (ScriptBackendError(snapshot, request.RenderBackend) is { } scriptBackendError)
                 return BackendOperationResult<JobResponse>.Rejected(scriptBackendError);
-            ValidateValidationPlan(snapshot, request.FramesPerOutput);
+            if (CheckValidationPlan(snapshot, request.FramesPerOutput) is { } planError)
+                return BackendOperationResult<JobResponse>.Rejected(planError);
             lease = session.AcquireProjectRuntimeInput(snapshot);
             // 正式验证与导出一样等背景分析完成，不把分析中输入当作最终结果。
             lease.WaitForMediaFeatures = true;
@@ -180,7 +187,7 @@ public sealed partial class ProjectSessionRegistry
                 runtimeInput: prepared, runtimeExecutor: runtimeExecutor) { RuntimeInputLease = asyncLease };
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "validation", session.ProjectSessionId,
                 job => RunValidationAsync(work, job), input: input, failureMapper: ValidationFailure,
-                cancelOnShutdown: true, deferRunning: true);
+                cancelOnShutdown: true, deferRunning: true, canRegister: canRegister);
             if (accepted.Accepted) { lease = null; audio = null; reservation = null; prepared = null; }
             return accepted;
         }
@@ -205,15 +212,38 @@ public sealed partial class ProjectSessionRegistry
         }
     }
 
+    // Author samples keep their original throwing validation delegate.
     private void ValidateValidationPlan(ProjectSnapshot snapshot, int framesPerOutput)
+    {
+        if (CheckValidationPlan(snapshot, framesPerOutput) is { } error)
+            throw new ArgumentOutOfRangeException(nameof(framesPerOutput), error.Message);
+    }
+
+    private BackendErrorResponse? CheckValidationPlan(ProjectSnapshot snapshot, int framesPerOutput)
     {
         BackendValidationOptions options = _validationOptions!;
         var composition = snapshot.Composition;
-        if (framesPerOutput <= 0 || framesPerOutput > options.MaxFramesPerOutput || composition.CanvasWidth > options.MaxCanvasWidth
-            || composition.CanvasHeight > options.MaxCanvasHeight || checked((long)composition.CanvasWidth * composition.CanvasHeight * 4) > options.MaxRawFrameBytes)
-            throw new ArgumentOutOfRangeException(nameof(framesPerOutput));
-        WorkerValidationContract.ValidateGeometryAndTiming(composition.CanvasWidth, composition.CanvasHeight, composition.OutputDurationUs,
-            composition.FrameRate.Numerator, composition.FrameRate.Denominator, framesPerOutput);
+        if (composition.OutputDurationUs is null or <= 0)
+            return new(BackendErrorCode.InvalidRequest,
+                "正式验证需要明确的工程输出时长。仅检查画面时可直接预览指定时间，无需修改时长。", "composition.outputDurationUs");
+        int maxFrames = Math.Min(options.MaxFramesPerOutput, WorkerValidationContract.MaximumFramesPerOutput);
+        if (framesPerOutput <= 0 || framesPerOutput > maxFrames)
+            return new(BackendErrorCode.InvalidRequest, $"每种输出的验证帧数应为 1 至 {maxFrames}。", "framesPerOutput");
+        if (composition.CanvasWidth > Math.Min(options.MaxCanvasWidth, WorkerValidationContract.MaximumCanvasWidth)
+            || composition.CanvasHeight > Math.Min(options.MaxCanvasHeight, WorkerValidationContract.MaximumCanvasHeight)
+            || checked((long)composition.CanvasWidth * composition.CanvasHeight * 4) >
+                Math.Min(options.MaxRawFrameBytes, WorkerValidationContract.MaximumRawFrameBytes))
+            return new(BackendErrorCode.InvalidRequest, "工程画布超出部署的正式验证尺寸或单帧预算。", "composition");
+        try
+        {
+            WorkerValidationContract.ValidateGeometryAndTiming(composition.CanvasWidth, composition.CanvasHeight, composition.OutputDurationUs,
+                composition.FrameRate.Numerator, composition.FrameRate.Denominator, framesPerOutput);
+            return null;
+        }
+        catch (WorkerProtocolException)
+        {
+            return new(BackendErrorCode.InvalidRequest, "请核对帧率并减少每种输出的验证帧数，末帧不能超过工程时长。", "framesPerOutput");
+        }
     }
 
     private async Task RunValidationAsync(ValidationWork work, BackendJob job)

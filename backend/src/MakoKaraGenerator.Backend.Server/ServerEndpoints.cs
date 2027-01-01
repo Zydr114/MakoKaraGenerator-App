@@ -27,6 +27,11 @@ internal static partial class ServerEndpoints
                 { await WriteError(context, new(BackendErrorCode.InvalidRequest, "访问凭证必须使用Authorization头，不允许放入URL。", "authorization"), 400); return; }
                 context.Response.Headers.CacheControl = "no-store";
                 context.Response.Headers.XContentTypeOptions = "nosniff";
+                if (context.Request.Path.StartsWithSegments("/mcp"))
+                {
+                    await WriteError(context, new(BackendErrorCode.InvalidRequest, "此端口不提供 MCP 服务。"), 404);
+                    return;
+                }
                 if (originAllowed)
                 {
                     context.Response.Headers.AccessControlAllowOrigin = context.Request.Headers.Origin;
@@ -85,6 +90,7 @@ internal static partial class ServerEndpoints
             finally { operationPin?.Dispose(); }
         });
         app.MapGet("/api/v1/health/live", (ProjectSessionRegistry registry) => Results.Json(new HealthResponse("live", registry.HostInstanceId)));
+        ConfigureMcpEndpoints(app);
         app.MapGet("/api/v1/capabilities", Capabilities);
         app.MapPost("/api/v1/clients", RegisterClientAsync);
         app.MapPost("/api/v1/clients/{id}/heartbeat", Heartbeat);
@@ -131,7 +137,7 @@ internal static partial class ServerEndpoints
         return Results.Json(new BackendCapabilitiesResponse(
         BackendProtocol.Version, registry.HostInstanceId, typeof(ServerEndpoints).Assembly.GetName().Version?.ToString(3) ?? "unknown",
         store.MaxAssetBytes, store.MaxAssetQuotaBytes, ResourceStore.AllowedMimeTypes.ToArray(),
-        ["effect-packages.inspect", "template-libraries.read", "template-libraries.templates.read", "template-libraries.templates.detail",
+        ["mcp.grants", "mcp.local", "mcp.review", "mcp.authoring", "mcp.save", "mcp.network", "mcp.localFiles", "mcp.userRequests", "effect-packages.inspect", "template-libraries.read", "template-libraries.templates.read", "template-libraries.templates.detail",
             "template-libraries.commands.create", "template-libraries.commands.replace", "template-libraries.commands.copy",
             "template-libraries.commands.rename", "template-libraries.commands.delete",
             "file-roots.entries", "recent-projects", "project-sessions.lyrics-export-plans", "project-sessions.lyrics-exports", "lyrics-exports.content.range",
@@ -342,7 +348,7 @@ internal static partial class ServerEndpoints
         context.Response.StatusCode = status;
         await context.Response.WriteAsJsonAsync(error, options: null, contentType: "application/problem+json", cancellationToken: context.RequestAborted);
     }
-    private static int StatusCode(BackendErrorCode code) => code switch
+    internal static int StatusCode(BackendErrorCode code) => code switch
     {
         BackendErrorCode.UnauthorizedClient or BackendErrorCode.ClientTokenExpired or BackendErrorCode.ResourceUnauthorized => 401,
         BackendErrorCode.ResourceNotFound or BackendErrorCode.SessionNotFound or BackendErrorCode.JobNotFound => 404,

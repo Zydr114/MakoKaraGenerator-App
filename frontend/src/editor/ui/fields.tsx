@@ -1,4 +1,4 @@
-import { useCommitDraftScope } from './commit-drafts';
+import { useCommitDraftScope, type CommitDraft } from './commit-drafts';
 // 输入类控件（界面改版 §2.4）：填充式输入框、提交式输入框、数值、颜色、下拉选择、文件。
 // 标签有四种摆法：top 在框上方（对话框、表单），side 在左边一列（外观检查器），inside 在框内左边（编排检查器的紧凑网格），
 // none 不显示（工具栏，只作可访问名称）。
@@ -116,7 +116,7 @@ export function TextField(props: TextFieldProps & { gesture?: ReturnType<typeof 
 export interface CommitFieldProps extends FieldLayout {
   label: string;
   value: string;
-  onCommit: (value: string) => void;
+  onCommit: (value: string) => unknown;
   disabled?: boolean;
   placeholder?: string;
   helper?: string;
@@ -133,7 +133,7 @@ export interface CommitFieldProps extends FieldLayout {
 
 /**
  * 提交式输入框（整体设计 §5.2 正文编辑）：草稿留在本地，Enter 或离开输入框时提交，Esc 撤回。
- * 权威值变化（命令成功、撤销、别处修改）时用新值覆盖草稿。
+ * 工程字段在同一项被外部改动时保留原文，必须由用户按 Enter 确认覆盖。
  */
 export function CommitField({ value, onCommit, validate, scrub, colorLead, previewText, ...rest }: CommitFieldProps) {
   const scope = useCommitDraftScope();
@@ -141,35 +141,61 @@ export function CommitField({ value, onCommit, validate, scrub, colorLead, previ
   const held = scope?.entries[key];
   const [draft, setDraft] = useState(value);
   const current = useRef(scope ? held?.text ?? value : draft);
-  const sent = useRef<string | null>(null);
+  const sent = useRef<string | CommitDraft | null>(null);
+  const [failed, setFailed] = useState<CommitDraft>();
   const shown = scope ? held?.text ?? value : draft;
   current.current = shown;
   useEffect(() => {
     setDraft(value);
     // 候选 held 原文由独立模型持有；metadata 到达、取消/重开都不能覆盖。
     current.current = scope?.entries[key]?.text ?? value;
-    sent.current = null;
+    if (typeof sent.current === 'string') sent.current = null;
   }, [value]);
-  const error = shown !== value ? validate?.(shown) : undefined;
+  const conflict = !!scope?.accept && !!held && held.text !== value && held.base !== value;
+  const retry = !!held && failed === held;
+  useEffect(() => {
+    if (held?.text === value) scope?.accept?.(key, held);
+  }, [value, held, key, scope]);
+  const error = shown !== value ? validate?.(shown) ?? (conflict
+    ? '此项已被修改。按 Enter 使用草稿，按 Esc 使用最新值。'
+    : retry ? '未能保存。按 Enter 重试，按 Esc 放弃草稿。' : undefined) : undefined;
   const change = (text: string) => {
+    if (scope?.accept) sent.current = null;
     current.current = text;
     setDraft(text);
     if (scope) {
       const problem = validate?.(text);
-      scope.set(key, text === value ? undefined : { text, base: value, ...(problem ? { problem } : {}) });
+      const base = scope.accept ? held?.base ?? value : value;
+      scope.set(key, text === value ? undefined : { text, base, ...(problem ? { problem } : {}) });
     }
   };
   const submit = (text: string) => {
-    if (text === value || text === sent.current || validate?.(text)) return;
+    // 草稿对象区分内容相同的两次输入，过期回执不能改变新输入的重试状态。
+    const attempt = scope?.accept && held ? held : text;
+    if (text === value || attempt === sent.current || validate?.(text)) return;
     current.current = text;
     setDraft(text);
-    sent.current = text;
-    onCommit(text);
+    sent.current = attempt;
+    const result = onCommit(text);
+    if (scope?.accept && held && !colorLead && result instanceof Promise) {
+      setFailed(undefined);
+      const reject = () => {
+        if (sent.current !== held) return;
+        sent.current = null;
+        setFailed(held);
+      };
+      void result.then(ok => {
+        if (ok === false) reject();
+        else scope.accept?.(key, held);
+      }, reject);
+      return;
+    }
     // 颜色输入由 ColorField 独立保留在途值。清空原文和发送标记，失败后允许重试相同颜色。
     if (colorLead) escape();
     else scope?.set(key, undefined);
   };
   const commit = (event?: React.FocusEvent) => {
+    if (rest.disabled || (event && (conflict || retry))) return;
     if (colorLead && event?.relatedTarget instanceof Element && event.relatedTarget.matches('.color-picker-trigger')
       && event.currentTarget.parentElement?.contains(event.relatedTarget)) return;
     submit(current.current);
@@ -185,7 +211,7 @@ export function NumberField(
   props: FieldLayout & {
     label: string;
     value: number;
-    onCommit: (value: number) => void;
+    onCommit: (value: number) => unknown;
     min?: number;
     max?: number;
     greaterThan?: number;
@@ -224,7 +250,7 @@ export function NumberField(
       }}
       onCommit={(text) => {
         const parsed = parse(text);
-        if (typeof parsed === 'number' && parsed !== value) onCommit(parsed);
+        if (typeof parsed === 'number' && parsed !== value) return onCommit(parsed);
       }}
     />
   );

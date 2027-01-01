@@ -121,6 +121,7 @@ public sealed partial class AuthorWorkflowTransportTests
                 builder.Services.AddSingleton<UploadPreparationLimits>();
                 builder.Services.AddSingleton(frames);
                 builder.Services.AddSingleton(diagnostics);
+                ServerEndpoints.AddMakoMcp(builder.Services);
                 WebApplication app = builder.Build();
                 ServerEndpoints.Configure(app);
                 await app.StartAsync();

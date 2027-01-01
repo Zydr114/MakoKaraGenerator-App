@@ -104,12 +104,17 @@ public sealed partial class ProjectSession
             data.Revision, data.ContentHash, data.Points.Length);
     }
 
+    private static ProjectCommandExecutionResult? CheckDelegation(Func<bool>? canCommit) =>
+        canCommit is not null && !canCommit()
+            ? ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.UnauthorizedClient, "委托授权已失效，工程未修改。"))
+            : null;
+
     /// <summary>在当前会话写者闸门内执行一个具名命令。</summary>
     internal async Task<ProjectCommandExecutionResult> ExecuteCommandAsync(
         ProjectCommandRequest? request, CancellationToken cancellationToken,
         Func<ProjectSession, string, BackendOperationResult<ProjectAudioAnalysis>>? prepareAnalysis = null,
         Func<ProjectCommandDto, StyleTemplate?>? resolveTemplate = null,
-        MeasureSlotLineWidths? measureWidths = null)
+        MeasureSlotLineWidths? measureWidths = null, Func<bool>? canCommit = null)
     {
         await Writer.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -210,6 +215,7 @@ public sealed partial class ProjectSession
                     if (MutationBlocked) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionClosing, "工程会话正在关闭。")));
                     if (IsReadOnly) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.ReadOnlySession, "只读工程不能修改。")));
                     if (ProjectRevision != expectedRevision) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.RevisionConflict, "工程修订已经改变。")));
+                    if (CheckDelegation(canCommit) is { } analysisDenied) return analysisDenied;
                     ProjectAudioAnalysisEditResult adopted = ProjectAudioAnalysisEditUseCase.AdoptPrepared(Workspace, baseline, prepared.Response!);
                     if (!adopted.Accepted) return Finish(RejectedAnalysisEdit(adopted));
                     after = adopted.Project;
@@ -519,6 +525,7 @@ public sealed partial class ProjectSession
                     if (!Workspace.CanUndo)
                         return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.CommandRejected,
                             "当前没有可撤销的工程命令。", nameof(request.Command.Type))));
+                    if (CheckDelegation(canCommit) is { } undoDenied) return undoDenied;
                     after = Workspace.Undo();
                     changes = LyricTimingEditUseCase.DescribeChanges(before, after);
                     break;
@@ -529,6 +536,7 @@ public sealed partial class ProjectSession
                     if (!Workspace.CanRedo)
                         return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.CommandRejected,
                             "当前没有可重做的工程命令。", nameof(request.Command.Type))));
+                    if (CheckDelegation(canCommit) is { } redoDenied) return redoDenied;
                     after = Workspace.Redo();
                     changes = LyricTimingEditUseCase.DescribeChanges(before, after);
                     break;

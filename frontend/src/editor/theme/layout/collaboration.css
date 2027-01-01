@@ -1,0 +1,131 @@
+.agent-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+  padding: 5px 12px;
+}
+.agent-request > span { flex: 1; }
+.annotation-bar { padding: 4px 10px; }
+.annotation-frame-tools > span { white-space: nowrap; }
+.annotation-frame-tools .review-scrub {
+  flex: 1;
+  min-width: 90px;
+}
+.picture .orch-canvas .annotation-frame-tools {
+  height: auto;
+  min-height: 42px;
+  flex-wrap: wrap;
+}
+.picture .orch-canvas:has(.review-comparison) .annotation-frame-tools {
+  grid-column: 1 / -1;
+}
+.review-comparison {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--gap);
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+}
+.review-comparison figure {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  gap: 4px;
+}
+.review-comparison figcaption {
+  padding: 6px;
+  text-align: center;
+}
+.review-comparison .preview-stage { min-height: 0; }
+.review-placeholder {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.annotation-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.annotation-overlay[data-ready='true'] {
+  cursor: crosshair;
+  touch-action: none;
+}
+.review-feedback {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 8px;
+  padding: 10px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.review-feedback > :not(.review-notes) { flex-shrink: 0; }
+.review-feedback p { margin: 0; white-space: pre-wrap; }
+.review-notes,
+.review-note,
+.review-controls,
+.review-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.review-note { padding: 8px; }
+.review-reply { padding: 6px 10px; }
+.review-notes {
+  flex: 1;
+  min-height: 100px;
+  overflow: auto;
+  align-content: start;
+  padding: 3px;
+}
+.review-actions { padding-top: 8px; }
+.review-player {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+}
+.review-stage {
+  position: relative;
+  flex: 1;
+  min-height: 170px;
+  overflow: hidden;
+}
+.review-stage video,
+.review-loading {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.review-stage video { object-fit: contain; pointer-events: none; }
+.review-loading {
+  padding: 20px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+}
+.review-marks,
+.review-box { position: absolute; pointer-events: none; }
+.review-scrub { position: relative; display: grid; align-items: center; }
+.review-scrub input { width: 100%; margin: 0; cursor: pointer; }
+.review-scrub > span:not(.annotation-range) {
+  position: absolute;
+  width: 3px;
+  height: 10px;
+  top: -3px;
+  pointer-events: none;
+}

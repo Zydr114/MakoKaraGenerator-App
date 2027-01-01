@@ -10,6 +10,26 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class FileLyricsTests
 {
+    [Fact]
+    public async Task 委托导出在发布计划和内容前重查授权并保留被拒绝的计划()
+    {
+        await using Fixture f = await Fixture.Create();
+        bool CanPublish()
+        {
+            Assert.True(f.Registry.TryGet("client", f.Id, out var session));
+            Assert.Equal(0, session.Writer.CurrentCount);
+            return false;
+        }
+        LyricsExportPlanRequest Request() => new("0", "secondary", "lrc.plain", new(), f.Metadata());
+        var denied = await f.Registry.PlanLyricsExportAsync("client", f.Id, Request(), CanPublish);
+        Assert.Equal(BackendErrorCode.ReadOnlySession, denied.Error!.Code);
+        var plan = Accepted(await f.Registry.PlanLyricsExportAsync("client", f.Id, Request()));
+        LyricsExportRequest Export() => new("0", plan.PlanId, true, f.Metadata());
+        var rejected = await f.Registry.ExportLyricsAsync("client", f.Id, Export(), CanPublish);
+        Assert.Equal(BackendErrorCode.ReadOnlySession, rejected.Error!.Code);
+        Assert.Equal(plan.PlanId, Accepted(await f.Registry.ExportLyricsAsync("client", f.Id, Export())).PlanId);
+    }
+
     [Theory]
     [InlineData("lrc.plain", false)]
     [InlineData("lrc.enhanced", true)]

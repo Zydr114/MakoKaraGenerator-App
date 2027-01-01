@@ -79,7 +79,7 @@ public sealed partial class ProjectSession
         new(rosterChanged ? ["project", "performers"] : ["project"], [], [], [], true);
 
     internal async Task<ProjectCommandExecutionResult> CommitImportAsync(ImportCapture capture,
-        PreparedLyricsImportEdit prepared, LyricsImportCommandResultDto feedback)
+        PreparedLyricsImportEdit prepared, LyricsImportCommandResultDto feedback, Func<bool>? canCommit)
     {
         await Writer.WaitAsync().ConfigureAwait(false);
         try
@@ -88,6 +88,7 @@ public sealed partial class ProjectSession
             if (IsReadOnly) return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.ReadOnlySession, "只读工程不能修改。", "command"));
             if (ProjectRevision != capture.Revision || !ReferenceEquals(Workspace.Project, capture.Snapshot.Project))
                 return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.RevisionConflict, "准备期间工程修订已经改变。", "expectedRevision"));
+            if (CheckDelegation(canCommit) is { } denied) return denied;
             var committed = LyricsImportEditUseCase.CommitCandidate(Workspace, prepared);
             if (!committed.Accepted) return ProjectCommandExecutionResult.Rejected(ImportFailure(committed.Error, "command"));
             ProjectRevision = capture.NextRevision;

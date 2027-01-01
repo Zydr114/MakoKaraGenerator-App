@@ -1,0 +1,14 @@
+.artifacts/
+.script-cache/
+bin/
+obj/
+out/
+release/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+.vs/
+.idea/
+__pycache__/
+*.pyc

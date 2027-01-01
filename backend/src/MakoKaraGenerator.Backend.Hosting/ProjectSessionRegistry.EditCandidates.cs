@@ -11,7 +11,7 @@ public sealed partial class ProjectSessionRegistry
         ProjectEditResultDto[] Results);
 
     private async Task<ProjectCommandExecutionResult> ExecuteApplyEditsAsync(string clientId, ProjectSession session,
-        ProjectCommandRequest request)
+        ProjectCommandRequest request, Func<bool>? canCommit)
     {
         if (request.Command is not ApplyProjectEditsCommandDto command)
             return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.InvalidRequest, "批量编辑命令类型无效。", "command"));
@@ -19,7 +19,8 @@ public sealed partial class ProjectSessionRegistry
         if (work.Error is { } error) return ProjectCommandExecutionResult.Rejected(error);
         if (!TryGet(clientId, session.ProjectSessionId, out var registered) || !ReferenceEquals(session, registered))
             return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionNotFound, "工程会话已经关闭。"));
-        return await session.CommitEditCandidateAsync(work.Prepared!.Capture, work.Prepared.Changes, work.Prepared.Results, CancellationToken.None).ConfigureAwait(false);
+        return await session.CommitEditCandidateAsync(work.Prepared!.Capture, work.Prepared.Changes, work.Prepared.Results,
+            canCommit, CancellationToken.None).ConfigureAwait(false);
     }
 
     private async Task<(PreparedEdits? Prepared, BackendErrorResponse? Error)> PrepareEditsAsync(string clientId,

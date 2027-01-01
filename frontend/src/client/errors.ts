@@ -60,7 +60,7 @@ export class ConnectionUnavailableError extends Error {
 export class CommandDiscardedError extends Error {
   override readonly name = 'CommandDiscardedError';
   constructor(cause: unknown) {
-    super('同一工程上前一条命令发生修订冲突，未发出的命令已丢弃；请重新读取工程状态。', { cause });
+    super('工程状态已变化，已取消排队中的操作。请检查最新内容后重试。', { cause });
   }
 }
 

@@ -120,6 +120,36 @@ describe('ProjectCommandQueue', () => {
     expect(queue.knownRevision('p')).toBe('4');
   });
 
+  it('本地命令回执晚于其事件时仍然推进后续命令', async () => {
+    const queue = new ProjectCommandQueue({ readRevision: async () => revision('1') });
+    queue.observeRevision('p', revision('1'));
+    const result = deferred<Revision>();
+    const command = queue.enqueue('p', () => result.promise, (r) => r);
+    const save = queue.enqueue('p', async (expected) => expected);
+    queue.observeRevision('p', revision('2'));
+    result.resolve(revision('2'));
+    await command;
+    await expect(save).resolves.toBe('2');
+  });
+
+  it.each([true, false])('Agent 抢先写入时，旧操作不跟随外部修订重放，本地 changed=%s', async (changed) => {
+    const queue = new ProjectCommandQueue({ readRevision: async () => revision('1') });
+    queue.observeRevision('p', revision('1'));
+    const result = deferred<Revision>();
+    const command = queue.enqueue('p', () => result.promise, (r) => changed ? r : undefined);
+    const sent: string[] = [];
+    const edit = queue.enqueue('p', async () => sent.push('edit'));
+    const save = queue.enqueue('p', async () => sent.push('save'));
+    queue.observeRevision('p', revision('3'));
+    const fresh = queue.enqueue('p', async (expected) => sent.push('fresh:' + expected));
+    result.resolve(revision('2'));
+    await command;
+    await expect(edit).rejects.toBeInstanceOf(CommandDiscardedError);
+    await expect(save).rejects.toBeInstanceOf(CommandDiscardedError);
+    await fresh;
+    expect(sent).toEqual(['fresh:3']);
+  });
+
   it('revisionConflict：抛给调用方，并清空尚未发出的命令', async () => {
     const queue = new ProjectCommandQueue({ readRevision: async () => revision('0') });
     const first = deferred<void>();

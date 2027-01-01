@@ -1,6 +1,6 @@
 // ProjectCommandQueue（设计 §3.6，按后端审查 F4 修订）。
 // - 每个 projectSessionId 一条 FIFO 队列，同时只有一个需要 expectedRevision 的操作在途。
-// - 记录最近已知的 projectRevision，下一条操作用它作为 expectedRevision。
+// - 入队时固定已知的 projectRevision。只有同一队列中前序操作的成功回执可以推进该基线。
 // - 修订只单调前进：同一 host、同一工程内用十进制比较，迟到的旧事件／旧响应不能把修订倒退。
 // - revisionConflict：清空该工程队列中尚未发出的操作并抛给调用方；W0 不自动重放。
 // - changed:false 的响应不更新修订号。
@@ -9,6 +9,7 @@ import { isNewerRevision, type Revision } from '../protocol';
 import { BackendError, CommandDiscardedError } from './errors';
 
 interface Task {
+  baseline: Revision | undefined;
   run: (expectedRevision: Revision) => Promise<unknown>;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
@@ -90,11 +91,19 @@ export class ProjectCommandQueue {
     const lane = this.lane(projectSessionId);
     return new Promise<T>((resolve, reject) => {
       lane.tasks.push({
+        baseline: lane.revision,
         run: async (expected) => {
           const result = await run(expected);
           if (this.lanes.get(projectSessionId) === lane) {
             const next = nextRevision?.(result);
-            if (next !== undefined) advanceRevision(lane, next);
+            if (next !== undefined) {
+              advanceRevision(lane, next);
+              // 本地命令的 SSE 可能早于其回执。仅跟随这次回执确认的修订，
+              // 不将 Agent 另行写入的新版本当作队列中旧表单或保存请求的基线。
+              for (const pending of lane.tasks) {
+                if (pending.baseline === expected) pending.baseline = next;
+              }
+            }
           }
           return result;
         },
@@ -113,7 +122,9 @@ export class ProjectCommandQueue {
           const revision = await this.readRevision(projectSessionId);
           if (this.lanes.get(projectSessionId) !== lane) return;
           expected = advanceRevision(lane, revision);
+          for (const pending of lane.tasks) pending.baseline ??= expected;
         }
+        if (task.baseline !== expected) throw new CommandDiscardedError('工程在排队期间被其他操作修改');
         lane.sent = true;
         task.resolve(await task.run(expected));
       } catch (error) {

@@ -5,15 +5,12 @@ import type { AppearanceStore } from '../appearance/appearance-store';
 import { isContentToken } from '../model/token-semantics';
 import { lineTarget } from '../model/appearance-targets';
 import { BRANCH_ROLE_TEXT, branchScopeName, lineNumbers, shortBranchName } from '../model/branches';
-import { batchHistoryText } from '../model/edit-batches';
+import { removeLines } from './remove-lines';
 import { linePlacement } from '../model/line-placement';
 import type { OrchestrationStore } from '../orchestration/orchestration-store';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button as AriaButton } from 'react-aria-components';
 import { Button, IconButton } from '../ui/Button';
-import { confirmAction } from '../ui/dialogs';
-import { applyWithUndo } from '../session/undo-action';
-import { toast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { ContextMenu, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { hasImportReport, type AddLyricsMode } from './AddLyricsDialogs';
@@ -69,7 +66,7 @@ export const LinePane = memo(function LinePane(props: {
   appearance?: AppearanceStore | null;
   orchestration?: OrchestrationStore | null;
   onOpenPicture?: ((entry: PictureEntry) => void) | undefined;
-  onOpenPage?: (page: 'appearance' | 'orchestration') => void;
+  onOpenPage?: ((page: 'appearance' | 'orchestration') => void) | undefined;
   onClearBranchTiming?: () => void;
 }) {
   const { session, state, actions } = props;
@@ -95,22 +92,12 @@ export const LinePane = memo(function LinePane(props: {
   // 批量删除（G13）：一次 project.applyEdits，一条历史；超过 EDIT_BATCH_SIZE 行时分批，每批一条历史。
   const removeMarked = async () => {
     const ids = state.lines.filter((l) => marked.has(l.id)).map((l) => l.id);
-    if (ids.length === 0) return;
-    const ok = await confirmAction({ headline: `删除 ${ids.length} 行？`, description: `${batchHistoryText(ids.length)}。`, confirmText: '删除', danger: true });
-    if (!ok) return;
-    setRemoving(`正在删除 ${ids.length} 行`);
-    let result: Awaited<ReturnType<typeof applyWithUndo>>;
-    try {
-      result = await applyWithUndo(session, ids.map((lineId) => ({ type: 'lyrics.removeLine', target: { branchId: state.branchId, lineId } })));
-    } finally {
-      setRemoving(null);
-      setMarked(new Set());
-    }
-    const { applied, batches } = result;
-    if (applied === 0) return;
-    if (applied < ids.length) toast(`已删除 ${applied} 行，其余 ${ids.length - applied} 行未删除`);
-    else if (batches > 1) toast(`已删除 ${applied} 行（${batches} 条历史）`);
-    else toast(`已删除 ${applied} 行`, result.undo);
+    await removeLines(session, state.branchId, ids, {
+      pending: busy => {
+        setRemoving(busy ? `正在删除 ${ids.length} 行` : null);
+        if (!busy) setMarked(new Set());
+      },
+    });
   };
 
   const branches = state.branches ?? [];
@@ -356,7 +343,7 @@ export const LinePane = memo(function LinePane(props: {
         {menuLine && actions.leadInItem?.(menuLine)}
         {lineActionItems(session, isPrimary)}
         <MenuItem id="performers" icon="palette" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>
-        {props.onOpenPage && (props.appearance || props.orchestration) && (
+        {(props.onOpenPicture || (props.onOpenPage && (props.appearance || props.orchestration))) && (
           <>
             <MenuSeparator />
             {props.onOpenPicture && <MenuItem id="goPicture" icon="image">
@@ -364,12 +351,12 @@ export const LinePane = memo(function LinePane(props: {
             </MenuItem>}
             {props.onOpenPicture && props.orchestration?.state.model &&
               <MenuItem id="goPictureLayout" icon="layers">在画面页查看所属布局…</MenuItem>}
-            {props.appearance && (
+            {props.onOpenPage && props.appearance && (
               <MenuItem id="goAppearance" icon="palette">
                 在外观页查看样式…
               </MenuItem>
             )}
-            {props.orchestration && (
+            {props.onOpenPage && props.orchestration && (
               <MenuItem id="goOrchestration" icon="dashboard">
                 在编排页查看位置…
               </MenuItem>

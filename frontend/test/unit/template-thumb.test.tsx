@@ -59,6 +59,14 @@ it('试样错误、详情和重试保留在静态或连续画面之外', async (
     expect(host.querySelector('.sample-stage .preview-overlay')).toBeNull();
     expect(host.querySelector('.sample-stage + .preview-error')?.textContent).toContain('静帧预算超限');
     await act(async () => workshop.state$.set({ ...workshop.state, streamMode: true,
+      stream: { status: 'loading', frameTimeUs: 10, retryable: true } }));
+    expect(host.querySelector('.preview-notice [role=status]')?.textContent).toContain('已自动重试一次');
+    expect(host.querySelector('.preview-retry')).toBeTruthy();
+    await act(async () => workshop.state$.set({ ...workshop.state,
+      stream: { status: 'error', error: '预览已隔离', retryable: false } }));
+    expect(host.querySelector('.preview-notice [role=alert]')?.textContent).toContain('预览已隔离');
+    expect(host.querySelector('.preview-retry')).toBeNull();
+    await act(async () => workshop.state$.set({ ...workshop.state, streamMode: true,
       stream: { status: 'error', error: code, diagnostics: { total: 1, errorCount: 1, warningCount: 0, truncated: false,
         items: [{ severity: 'error', code, stage: 'Evaluate', message: '写入 256 + 1 / 256' }] } } }));
     expect(host.querySelector('.sample-stage canvas')).toBeTruthy();

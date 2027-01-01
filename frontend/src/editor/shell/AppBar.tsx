@@ -10,10 +10,10 @@ import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { useObservableShallow } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
-import { Tag } from '../ui/indicators';
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
 import { StatusChip } from './StatusChip';
+import { isLegacyPage } from './useLegacyInterface';
 
 export type Page = 'home' | EditPage | 'library' | 'market' | 'export';
 export type EditPage = 'lyrics' | 'picture' | 'orchestration' | 'appearance';
@@ -27,7 +27,7 @@ const EDIT_PAGES: readonly { value: EditPage; labelKey: MessageKey; icon: IconNa
 
 export interface AppBarProps {
   page: Page;
-  pictureEnabled: boolean;
+  legacyEnabled: boolean;
   session: EditorSession | null;
   connection: ConnectionState;
   renderDevice: RenderDeviceStore;
@@ -169,11 +169,9 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
       <SaveState readOnly={summary.isReadOnly} dirty={summary.isDirty} />
       <nav className="pages" aria-label={t('shell.bar.pagesAria')}>
         {EDIT_PAGES.map((p) => {
-          if (p.value === 'picture' && !props.pictureEnabled) return null;
+          if (isLegacyPage(p.value) && !props.legacyEnabled) return null;
           const on = props.page === p.value;
-          const experimental = p.value === 'picture';
-          const pageLabel = t(p.labelKey);
-          const label = experimental ? t('shell.bar.experimentalSuffix', { label: pageLabel }) : pageLabel;
+          const label = t(p.labelKey);
           return (
             <AriaButton key={p.value} className={cls('page-tab', on && 'on')} data-page={p.value}
               aria-label={label}
@@ -182,8 +180,7 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
                 props.onPage(p.value);
               }}>
               <Icon name={p.icon} filled={on} />
-              <span className="page-label">{pageLabel}</span>
-              {experimental && <Tag tone="warn" title={label}>{t('shell.bar.experimentalTag')}</Tag>}
+              <span className="page-label">{label}</span>
             </AriaButton>
           );
         })}

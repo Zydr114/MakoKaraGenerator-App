@@ -410,9 +410,9 @@ export function ReturnBar(props: { bar: LibraryReturnBar; store: TemplateLibrary
     : !copy ? '原副本已移除，无法返回试看。'
     : !selected ? `已切换模板，回到“${copy.name}”可继续试看。`
     : issue?.selection === state.selection ? issue.message
-    : '保存只改个人副本，回到外观后再决定是否应用。';
+    : '保存只改个人副本，返回试看后再决定是否应用。';
   return (
-    <div className="retbar library-return" role="region" aria-label="返回外观">
+    <div className="retbar library-return" role="region" aria-label="返回试看">
       <Icon name="arrow_back" />
       <span className="library-return-text" role="status" title={`${bar.text} · ${message}`}>{bar.text} · {message}</span>
       {problem && <span className="retbar-problem" title={problem}>不能保存，{problem}</span>}

@@ -230,6 +230,7 @@ async function verifyOutput(page, device) {
 const browser = await launchChrome({ headed: values.headed });
 let page;
 const errors = [];
+let restoreLegacy;
 try {
   browser.cdp.on((message) => {
     if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? 'exception');
@@ -242,6 +243,7 @@ try {
   // 从“跟随后端默认”开始。
   await page.eval(`localStorage.removeItem('mako.renderBackend'); location.reload()`);
   await page.waitFor(`document.readyState === 'complete' && ${shell.connected}`, '连接 Server');
+  restoreLegacy = await shell.useLegacyPages(page);
 
   // 1. 状态胶囊的菜单：检测结果与三项
   const devices = await readDevices(page, '检测渲染设备');
@@ -397,6 +399,7 @@ try {
   }
   for (const message of errors) console.error(`  页面异常：${message}`);
 } finally {
+  await restoreLegacy?.().catch(error => console.warn('恢复旧版设置失败', error));
   await browser.close();
   rmSync(assets, { recursive: true, force: true });
 }

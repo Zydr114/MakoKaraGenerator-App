@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MakoClient } from '../../src/client';
+import { BackendError, type MakoClient } from '../../src/client';
 import type {
   DesktopPreviewBridge,
   DesktopPreviewEvent,
@@ -41,7 +41,7 @@ const options = (): TemplatePreviewOptionsResponse => ({
   protocolVersion: '1',
 });
 
-function harness(failHotSwap = false) {
+function harness(failHotSwap = false, hotGate?: Promise<void>) {
   let nextStreamId = 0;
   let rev = 1;
   const listeners = new Set<(event: DesktopPreviewEvent) => void>();
@@ -92,13 +92,14 @@ function harness(failHotSwap = false) {
       replaceInput: async (streamId: string, input: GpuPreviewReplaceInput): Promise<GpuPreviewStreamState> => {
         log.replacedStreamIds.push(streamId);
         log.gpuReplaces.push(input);
+        if (hotGate) await hotGate;
         const prev = streams.get(streamId)!;
         rev++;
         const next: GpuPreviewStreamState = {
           ...prev,
           streamRevision: String(rev),
           inputGeneration: String(rev),
-          producerEpoch: failHotSwap ? prev.producerEpoch : String(rev),
+          producerEpoch: failHotSwap || hotGate ? prev.producerEpoch : String(rev),
           source: input.source ?? { kind: 'template', sourceId: 'tpl', sourceRevision: `r${rev}`, templateSample: { sampleId: input.templateSource!.sampleId, targetKey: input.templateSource!.targetKey ?? 'line' } },
         };
         if (failHotSwap) {
@@ -179,7 +180,7 @@ function harness(failHotSwap = false) {
     listeners.forEach(listener => listener({ type: 'drawn', streamId: stream.streamId, producerEpoch: stream.producerEpoch,
       inputGeneration: stream.inputGeneration, timelineResetId, timeUs }));
   };
-  return { client, bridge, log, draw };
+  return { client, bridge, log, draw, emit: (event: DesktopPreviewEvent) => listeners.forEach(fn => fn(event)) };
 }
 
 describe('样式库 60fps 桌面连续预览流', () => {
@@ -237,6 +238,126 @@ describe('样式库 60fps 桌面连续预览流', () => {
       draw?.(performance.now());
       await flushDesktopPreviewOperations();
       vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('试样换源等待期间允许拖动，保持附着，缺帧时对最新目标仅补发一次', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const { client, bridge, log } = harness(false, new Promise<void>(resolve => { finish = resolve; }));
+    const workshop = new TemplateWorkshop(client, undefined, 0, () => performance.now(), {
+      bridge, api: () => 'cpu', enabled: () => true,
+    });
+    try {
+      workshop.show({ kind:'saved', libraryId:'builtin', libraryRevision:'r1', summary:summary('a','a') }, 'builtin|a');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      workshop.setTarget('clip');
+      await vi.advanceTimersByTimeAsync(20);
+      expect(log.gpuReplaces).toHaveLength(1);
+      workshop.seek(1_800_000);
+      workshop.seek(2_000_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(log.playbacks.map(state => state.mediaTimeUs)).toEqual([WORKSHOP_DEFAULT_TIME_US, 2_000_000]);
+      finish();
+      await flushDesktopPreviewOperations();
+      expect(log.playbacks).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await flushDesktopPreviewOperations();
+      expect(log.playbacks.map(state => state.mediaTimeUs)).toEqual([WORKSHOP_DEFAULT_TIME_US, 2_000_000, 2_000_000]);
+      expect(workshop.state.stream).toMatchObject({ status:'ready', frameTimeUs:2_000_000 });
+      expect(log.attaches).toEqual(['gs-1:1']);
+      expect(log.detaches).toBe(0);
+    } finally {
+      finish();
+      workshop.dispose();
+      await flushDesktopPreviewOperations();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['排空', '流隔离', '进程停用'])('试样热更新 HTTP 503 与桌面失败通知交错时只重建安全的流 (%s)', async phase => {
+    vi.useFakeTimers();
+    const { client, bridge, log, emit } = harness();
+    const workshop = new TemplateWorkshop(client, undefined, 0, () => performance.now(), {
+      bridge, api: () => 'cpu', enabled: () => true,
+    });
+    const show = (id: string) => workshop.show({
+      kind:'saved', libraryId:'builtin', libraryRevision:'r1', summary:summary(id, id),
+    }, 'builtin|' + id);
+    try {
+      show('a');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      vi.spyOn(client.gpuPreview, 'replaceInput').mockImplementationOnce(async streamId => {
+        const stream = await client.gpuPreview.read(streamId);
+        if (phase === '流隔离') {
+          stream.quarantined = true;
+          stream.failureCode = 'WorkerPackageProtocolInvalid';
+        }
+        if (phase === '进程停用') {
+          emit({ type:'failed', streamId, producerEpoch:'1', inputGeneration:'2', previewDisabled:true,
+            code:'预览已停用，请重启应用。', failureCode:'gpuDrainTimeout' });
+        } else {
+          emit({ type:'failed', streamId, producerEpoch:'1', inputGeneration:'1', code:'WorkerPackageProtocolInvalid' });
+        }
+        throw new BackendError(503, { code:'previewUnavailable', message:'换源失败',
+          failureCode:'WorkerPackageProtocolInvalid', protocolVersion:'1' });
+      });
+      workshop.setTarget('clip');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      if (phase === '排空') {
+        expect(workshop.state.stream?.status).toBe('ready');
+        expect(log.gpuCreates).toHaveLength(2);
+        expect(log.gpuCreates[1]?.templateSource?.targetKey).toBe('clip');
+        expect(log.gpuCloses).toEqual(['gs-1']);
+      } else {
+        expect(workshop.state.stream).toMatchObject({ status:'error', retryable:false,
+          failureCode:phase === '流隔离' ? 'WorkerPackageProtocolInvalid' : 'gpuDrainTimeout' });
+        workshop.retryStream();
+        workshop.release('builtin|a');
+        show('b');
+        await vi.advanceTimersByTimeAsync(20);
+        await flushDesktopPreviewOperations();
+        expect(workshop.state.stream).toMatchObject({ status:'error', retryable:false });
+        expect(log.gpuCreates).toHaveLength(1);
+        expect(log.gpuCloses).toHaveLength(0);
+        if (phase === '进程停用') expect(log.detaches).toBe(0);
+      }
+    } finally {
+      workshop.dispose();
+      await flushDesktopPreviewOperations();
+      vi.useRealTimers();
+    }
+  });
+
+  it('试样补发后仍无画面时可手动重建，画面恢复后清除重试提示', async () => {
+    vi.useFakeTimers();
+    const { client, bridge, log } = harness(false, Promise.resolve());
+    const workshop = new TemplateWorkshop(client, undefined, 0, () => performance.now(), {
+      bridge, api: () => 'cpu', enabled: () => true,
+    });
+    try {
+      workshop.show({ kind:'saved', libraryId:'builtin', libraryRevision:'r1', summary:summary('a','a') }, 'builtin|a');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      const noFrame = vi.spyOn(bridge, 'setPlaybackState').mockResolvedValue({ controlSeq:2 });
+      workshop.setTarget('clip');
+      await vi.advanceTimersByTimeAsync(10_000);
+      await flushDesktopPreviewOperations();
+      expect(workshop.state.stream).toMatchObject({ status:'loading', retryable:true });
+      noFrame.mockRestore();
+      workshop.retryStream();
+      await flushDesktopPreviewOperations();
+      expect(log.gpuCloses).toEqual(['gs-1']);
+      expect(log.gpuCreates).toHaveLength(2);
+      expect(workshop.state.stream?.status).toBe('ready');
+      expect(workshop.state.stream?.retryable).toBeUndefined();
+    } finally {
+      workshop.dispose();
+      await flushDesktopPreviewOperations();
       vi.useRealTimers();
     }
   });

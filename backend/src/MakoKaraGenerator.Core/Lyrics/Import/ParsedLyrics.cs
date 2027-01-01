@@ -22,7 +22,11 @@ public sealed record ParsedLyricsToken(
     long StartUs,
     long? EndUs = null,
     bool IsEstimated = false,
-    int SourceLineNumber = 0);
+    int SourceLineNumber = 0)
+{
+    internal ImmutableArray<string>? PerformerIds { get; init; }
+    internal bool IsUntimedNonContent { get; init; }
+}
 
 /// <summary>
 /// 解析出来的一行歌词。
@@ -39,7 +43,11 @@ public sealed record ParsedLyricsLine(
     long? EndUs = null,
     ImmutableArray<ParsedLyricsToken> Tokens = default,
     int SourceLineNumber = 0,
-    ImmutableArray<ParsedLyricsRuby> Ruby = default);
+    ImmutableArray<ParsedLyricsRuby> Ruby = default)
+{
+    internal ImmutableArray<string>? PerformerIds { get; init; }
+    internal LineEndSource? InferredEnd { get; init; }
+}
 
 /// <summary>导入层的注音组；<see cref="BaseTokenIndex"/> 指向所属行的 token。</summary>
 public sealed record ParsedLyricsRuby(

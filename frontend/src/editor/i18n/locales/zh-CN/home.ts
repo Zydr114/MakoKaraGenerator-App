@@ -80,7 +80,7 @@ export const homeZhCN = {
   'home.demo.classic.label': '经典双行',
   'home.demo.classic.desc': '15 秒 · 从前奏倒计时开始，看两行歌词交替预显和逐字扫色。',
   'home.demo.neon.label': '动感歌词',
-  'home.demo.neon.desc': '14 秒 · 在外观页试调渐变色、辉光与扫字高亮。',
+  'home.demo.neon.desc': '14 秒 · 在画面页试调渐变色、辉光与扫字高亮。',
   'home.demo.credits.label': '字幕包装',
   'home.demo.credits.desc': '21 秒 · 调整堆叠的片头标题，修改歌曲信息同步更新角标和片尾。',
   'home.demo.preparing': '正在准备示例',

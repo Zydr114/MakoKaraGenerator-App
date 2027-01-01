@@ -7,7 +7,6 @@ import type {
   OrchestrationProgram,
   StaticMaterial,
 } from '../../protocol';
-import type { PictureTab } from '../picture/PictureInspectorTabs';
 import { isTimed, type EditorLine } from '../model/lyrics';
 import {
   DEFAULT_LEAD_IN_SECONDS,
@@ -193,7 +192,7 @@ export function LeadInList(props: {
 }
 
 export function ProgramLeadInInspector(props: {
-  tab?: PictureTab | undefined;
+  embedded: boolean;
   program: OrchestrationProgram;
   branchName: string;
   block: string | undefined;
@@ -209,7 +208,7 @@ export function ProgramLeadInInspector(props: {
         {props.block && <Note>{props.block}</Note>}
       </Group>
       <LeadInStyleEditor
-        tab={props.tab}
+        embedded={props.embedded}
         style={leadInStyleOf(props.program)}
         disabled={props.busy || !!props.block}
         onChange={props.onChange}
@@ -220,7 +219,7 @@ export function ProgramLeadInInspector(props: {
 }
 
 export function LeadInInspector(props: {
-  tab?: PictureTab | undefined;
+  embedded: boolean;
   program: OrchestrationProgram;
   leadIn: OrchestrationLeadIn;
   lines: readonly EditorLine[];
@@ -235,12 +234,11 @@ export function LeadInInspector(props: {
   const update = (patch: LeadInPatch, done: string) => actions.onUpdate(leadIn, patch, done);
   const options = useMemo(() => targetOptions(lines, program, leadIn), [lines, program, leadIn]);
   const retention = leadInRetention(program, leadIn);
-  const layout = !props.tab || props.tab === 'layout';
 
   return (
     <div className="insp lead-in-inspector">
       <InspectorHead crumbs={[props.branchName, '前奏']} title={lineNumberText(lines, leadIn.targetLineId)} kind="前奏提示" id={leadIn.id} />
-      {layout && <Group title="前奏">
+      <Group title="前奏">
         <CommitField
           label="名称"
           labelPlacement="inside"
@@ -279,9 +277,9 @@ export function LeadInInspector(props: {
         </dl>
         {leadIn.origin === 'Generated' && <Note>修改此条前奏后，它会转为手工前奏。</Note>}
         {actions.updateBlock && <Note>{actions.updateBlock}</Note>}
-      </Group>}
+      </Group>
 
-      {(!props.tab || props.tab === 'basic') && <Group title="样式来源">
+      <Group title="样式来源">
         <Select
           label="样式来源"
           labelPlacement="none"
@@ -300,23 +298,17 @@ export function LeadInInspector(props: {
           <Button variant="text" size="sm" icon="tune" onPress={actions.onShowStyle}>查看默认前奏样式</Button>
         )}
         {styleBlock && styleBlock !== actions.updateBlock && <Note>{styleBlock}</Note>}
-      </Group>}
-      {props.tab && props.tab !== 'basic' && !leadIn.styleOverride && (
-        <Group title="跟随默认样式">
-          <Note>在“外观”中可以单独覆盖此条前奏的样式。</Note>
-          <Button variant="text" size="sm" icon="tune" onPress={actions.onShowStyle}>查看默认前奏样式</Button>
-        </Group>
-      )}
+      </Group>
       {leadIn.styleOverride && (
         <LeadInStyleEditor
-          tab={props.tab}
+          embedded={props.embedded}
           style={toStaticLeadInStyle(leadIn.styleOverride)}
           disabled={styleDisabled}
           onChange={(styleOverride) => update({ styleOverride }, '已修改此条前奏样式')}
           readLyricAppearance={props.readLyricAppearance}
         />
       )}
-      {layout && <footer className="insp-foot">
+      <footer className="insp-foot">
         <div className="insp-actions">
           <Button danger size="sm" icon="delete" isDisabled={actions.busy || !!actions.deleteBlock} onPress={() => actions.onDelete(leadIn, false)}>
             删除前奏
@@ -326,7 +318,7 @@ export function LeadInInspector(props: {
           </Button>
         </div>
         <Note>{actions.deleteBlock ?? actions.excludeBlock ?? '排除后，自动生成会跳过这句。删除可撤销。'}</Note>
-      </footer>}
+      </footer>
     </div>
   );
 }

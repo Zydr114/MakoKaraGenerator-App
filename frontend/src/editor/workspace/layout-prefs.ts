@@ -73,16 +73,20 @@ export function clampTimeline(px: number): number {
   return clamp(px, TIMELINE_LIMITS.min, TIMELINE_LIMITS.max);
 }
 
-/** 给顶栏、预览和播控留出空间。临时缩窗只改变显示范围，不改手调偏好。 */
-export function timelineSize(windowHeight: number, preference?: number, quickEdit = false) {
+/** 保留原有手调范围。缩窗只限制当前显示高度，不改写本机偏好。 */
+function timelineMaximum(windowHeight: number, quickEdit: boolean) {
+  if (quickEdit) return clampTimeline(windowHeight - 510);
   const responsive = windowHeight <= 720
     ? 235 + (windowHeight - 640) * (278 - 235) / (720 - 640)
     : 278 + (Math.min(windowHeight, 900) - 720) * (384 - 278) / (900 - 720);
-  // 快编需要容纳两组工具栏、分支标签和分屏正文，仍保留完整的可拖动波形。
-  const defaultHeight = quickEdit
-    ? clampTimeline(Math.min(windowHeight / 4, windowHeight - 560, 280))
-    : clampTimeline(Math.min(responsive, windowHeight - 405));
-  const max = Math.max(defaultHeight, clampTimeline(windowHeight - (quickEdit ? 510 : 444)));
+  return clampTimeline(Math.max(windowHeight - 444, Math.min(responsive, windowHeight - 405)));
+}
+
+/** 所有风格和编辑页默认分配四分之一窗口给波形。全文快编还要给分屏正文和工具栏留空间。 */
+export function timelineSize(windowHeight: number, preference?: number, quickEdit = false) {
+  const compact = Math.min(windowHeight / 4, 280);
+  const defaultHeight = clampTimeline(quickEdit ? Math.min(compact, windowHeight - 560) : compact);
+  const max = timelineMaximum(windowHeight, quickEdit);
   return { value: preference === undefined ? defaultHeight : Math.min(clampTimeline(preference), max), max };
 }
 

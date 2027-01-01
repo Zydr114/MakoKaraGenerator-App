@@ -160,6 +160,8 @@ Linux x64、内核 7.3.8-1-cachyos、Wayland，AMD Radeon 880M、RADV Mesa 26.3.
 
 ## 时间轴跳转和打开工程
 
+要验证暂停时换源尚未完成的情况，先执行 `pnpm run build:desktop`，再运行 `node scripts/preview-latency-baseline.mjs --project '/path/to/project.mkgproj' --seeks-during-replace --verify-single-worker --rounds 3`。此选项自动启用 `--seeks`。测试在独立桌面会话中编辑工程副本的合成底色，用 CDP 暂停这次换源 PUT 请求，要求旧代次依然能画出八次定位。放行后必须在原输出池上显示新修订，画面时间和时间线标识都须与最后一次定位一致。成功结果写入 `seekDuringReplacement`。这次人工延迟的换源不计入常规编辑耗时。
+
 `node scripts/preview-latency-baseline.mjs --project '/path/to/project.mkgproj' --seeks --rounds 5` 在正式桌面显示首帧后，先对时间轴可视范围做八次前后交错点击，再在最后一个暂停点执行原有的切页和编辑测量。请使用时长超过可视范围的工程，保持窗口尺寸、缩放和播放位置一致。未加 `--seeks` 时原有编辑起点不变。
 
 - `initial.openToDrawnMs` 从向首页投递工程副本到当前 GPU 流第一张已显示帧，含打开工程、切页、选择 GPU、建流和画面交付。测量在打开前订阅，避免音频尚未就绪时漏掉首帧。

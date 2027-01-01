@@ -35,6 +35,7 @@ import {
   onExplicitSeek,
   onManualBrowse,
   reattachPlayhead,
+  revealPausedSeek,
   setFixedPlayheadEnabled,
   shouldAutoScrollFixedPlayhead,
 } from '../../src/editor/model/timeline-playhead';
@@ -43,6 +44,18 @@ import { DEFAULT_TIMELINE_PREFERENCES, parseTimelinePreferences } from '../../sr
 
 describe('时间轴几何扩展与吸附', () => {
   const viewport: Viewport = { startUs: 2_000_000, usPerPx: 10_000, widthPx: 1000 };
+
+  it('画面暂停定位只平移屏外目标，来回定位不改窗口跨度', () => {
+    const vp = { startUs: 0, usPerPx: 12_000, widthPx: 1000 };
+    const duration = 58_000_000;
+    expect(revealPausedSeek(vp, 100_000, duration)).toBe(vp);
+    expect(revealPausedSeek(vp, 11_900_000, duration)).toBe(vp);
+    const later = revealPausedSeek(vp, 19_712_000, duration);
+    expect(later).toEqual({ ...vp, startUs: 19_712_000 - DEFAULT_PLAYHEAD_ANCHOR_RATIO * 12_000_000 });
+    expect(revealPausedSeek(later, 3_000_000, duration).startUs).toBeLessThan(3_000_000);
+    expect(revealPausedSeek(vp, duration, duration).startUs).toBe(duration - 6_000_000);
+    expect(revealPausedSeek(vp, 19_712_000, 0)).toBe(vp);
+  });
 
   it('followFixedPlayhead 将播放头固定在左侧 32% 并允许首尾留白', () => {
     const anchored = followFixedPlayhead(viewport, 500_000);

@@ -10,7 +10,7 @@ import { demoOptions, demoTitle, DEMO_ARTIST, type DemoKind } from './demo-optio
 export function DemoProjectDialog(props: {
   ready: boolean;
   onClose: () => void;
-  onEnter: (session: EditorSession, page: 'orchestration' | 'appearance') => void;
+  onEnter: (session: EditorSession, page: 'picture') => void;
 }) {
   const { t } = useI18n();
   const [kind, setKind] = useState<DemoKind>('classic');
@@ -24,7 +24,7 @@ export function DemoProjectDialog(props: {
     try {
       const { openDemoProject } = await import('./demo-project');
       const session = await openDemoProject(client, kind, setBusy);
-      props.onEnter(session, kind === 'neon' ? 'appearance' : 'orchestration');
+      props.onEnter(session, 'picture');
     } catch (e) {
       setError(t('home.demo.openFailed', { error: errorText(e) }));
       setBusy('');

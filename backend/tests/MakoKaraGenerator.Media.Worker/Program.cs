@@ -1,7 +1,22 @@
 using System.Text.Json;
 using System.Diagnostics;
+using MakoKaraGenerator.Media;
 
 // An owned controllable process; input is a test fixture, never a real media file.
+if (args is ["--video-host", var fixture])
+{
+    // Keep protocol bytes pending in the host's real stdin while the probe and
+    // both the initial and seek decoder deliberately try to consume one byte.
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    using var provider = new FfmpegVideoFrameProvider(Environment.ProcessPath!, Environment.ProcessPath!);
+    using var source = provider.Open(fixture, out var failure, deadline.Token) ?? throw new IOException(failure);
+    foreach (long time in new[] { 0L, 1_500_000L })
+        if (!source.TryGetFrame(time, out _, deadline.Token)) throw new IOException(source.LastError);
+    using var control = Console.OpenStandardInput();
+    using var echo = Console.OpenStandardOutput();
+    await control.CopyToAsync(echo, deadline.Token);
+    return;
+}
 if (args[0] == "--hold-pipe")
 {
     File.WriteAllText(args[1] + ".descendant.pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -19,6 +34,12 @@ if (File.Exists(path + ".forward"))
 using var configuration = JsonDocument.Parse(File.ReadAllText(path));
 string mode = configuration.RootElement.GetProperty("mode").GetString()!;
 bool decoding = args.Contains("-i", StringComparer.Ordinal);
+if (mode == "read-stdin")
+{
+    using var input = Console.OpenStandardInput();
+    int firstByte = input.ReadByte();
+    File.AppendAllText(path + ".stdin", JsonSerializer.Serialize(new { firstByte, args }) + "\n");
+}
 File.WriteAllText(path + (decoding ? ".decoder.pid" : ".probe.pid"), Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 if (decoding) File.AppendAllText(path + ".decoder.starts", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n");
 if (!decoding)

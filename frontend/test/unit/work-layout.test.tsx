@@ -165,9 +165,29 @@ describe('工作区只消费布局声明', () => {
     await act(async () => root.render(null));
     await height(720);
     await render('md3', undefined, { page: 'lyrics', dock });
-    expect(actual()).toBe(278);
+    expect(actual()).toBe(180);
     await height(900);
-    expect(actual()).toBe(384);
+    expect(actual()).toBe(225);
+  });
+
+  it('所有主题四页共用紧凑高度，手调后换肤仍保留，双击只复位高度', async () => {
+    const actual = () => get('.splitter.row').getAttribute('aria-valuenow');
+    for (const id of SKIN_IDS) {
+      for (const page of ['lyrics', 'picture', 'appearance', 'orchestration'] as const) {
+        await render(id, undefined, { page });
+        expect(actual()).toBe('225');
+      }
+    }
+    expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('null');
+    await act(async () => { get('.splitter.row').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); });
+    await render('md3');
+    expect(actual()).toBe('233');
+    await render('adobe');
+    expect(actual()).toBe('233');
+    await act(async () => { get('.splitter.row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(actual()).toBe('225');
+    await render('md3');
+    expect(actual()).toBe('225');
   });
 
   it('无右栏、无底栏和临时定宽仍服从页面约束', async () => {
@@ -183,30 +203,51 @@ describe('工作区只消费布局声明', () => {
 describe('画面页', () => {
   const picture = { page: 'picture', className: 'picture' } as const;
 
-  it('各皮肤初始为 280 / 360 全高右栏，中等宽度只收左栏，极窄时恢复双侧覆盖', async () => {
+  it('所有风格的画面页使用独立通栏时间轴，中等宽度只收左栏，极窄时恢复双侧覆盖', async () => {
     for (const id of SKIN_IDS) {
       await render(id, undefined, picture);
-      expect(get('.picture .full-height-right .right.docked')).toBeTruthy();
-      expect(css('--left')).toBe('280px');
-      expect(css('--right')).toBe('360px');
+      const adobe = id === 'adobe';
+      expect(get('.picture .left.docked')).toBeTruthy();
+      expect(get('.picture .right.docked')).toBeTruthy();
+      const dock = get('.work-dock');
+      expect(dock.querySelector('.timeline-canvas')).toBeTruthy();
+      expect(get('.full-height-right, .joins')).toBeNull();
+      expect(css('--left')).toBe(adobe ? '256px' : '280px');
+      expect(css('--right')).toBe(adobe ? '328px' : '360px');
       await width(1024);
       expect(css('--left')).toBe('40px');
-      expect(get('.full-height-right .right.docked')).toBeTruthy();
+      expect(get('.right.docked')).toBeTruthy();
+      expect(get('.full-height-right, .joins')).toBeNull();
+      expect(get('.work-dock')).toBe(dock);
       await width(959);
       expect(get('.work-banner')).toBeTruthy();
       expect(get('.work-rail.right')).toBeTruthy();
-      expect(get('.full-height-right')).toBeNull();
+      expect(get('.full-height-right, .joins')).toBeNull();
+      expect(get('.work-dock')).toBe(dock);
       await width(1280);
     }
   });
 
-  it('宽屏切到浮窗或取消固定后恢复通栏时间轴，缩窗不修改偏好', async () => {
+  it('Adobe 的画面页保留用户栏宽，切回独立编排和外观时仍是全高检查器', async () => {
+    localStorage.setItem('mako.layout.adobe.picture', '{"left":310,"right":390}');
+    await render('adobe', undefined, picture);
+    expect(css('--left')).toBe('310px');
+    expect(css('--right')).toBe('390px');
+    expect(get('.full-height-right, .joins')).toBeNull();
+    for (const page of ['orchestration', 'appearance'] as const) {
+      await render('adobe', undefined, { page });
+      expect(get('.full-height-right .right.docked')).toBeTruthy();
+    }
+  });
+
+  it('浮窗、取消固定和临时停靠都保留通栏时间轴，缩窗不修改偏好', async () => {
     await render('macos', undefined, picture);
     await act(async () => get('[aria-label="浮动检查器"]').click());
     expect(get('.right.floating')).toBeTruthy();
     expect(get('.full-height-right')).toBeNull();
     await width(1100);
-    expect(get('.full-height-right .right.docked')).toBeTruthy();
+    expect(get('.right.docked')).toBeTruthy();
+    expect(get('.full-height-right')).toBeNull();
     await width(1440);
     expect(get('.right.floating')).toBeTruthy();
     await render('fluent', undefined, picture);
@@ -214,14 +255,16 @@ describe('画面页', () => {
     expect(get('.right.overlay')).toBeTruthy();
     expect(get('.full-height-right')).toBeNull();
     await width(1100);
-    expect(get('.full-height-right .right.docked')).toBeTruthy();
+    expect(get('.right.docked')).toBeTruthy();
+    expect(get('.full-height-right')).toBeNull();
     await width(1440);
     expect(get('.right.overlay')).toBeTruthy();
   });
 
-  it('联动区按剩余高度收放，不与全高右栏叠用，右栏内容保持挂载', async () => {
+  it('联动区按剩余高度收放，通栏时间轴与右栏内容保持挂载', async () => {
     await render('synth', undefined, picture);
     const input = get('.right input');
+    const dock = get('.work-dock');
     const right = { ...props.right!, quickPanel: '快捷区' };
     const show = () => render('synth', undefined, { ...picture, right });
     Object.defineProperty(get('.work-side.left'), 'clientHeight', { configurable: true, value: 520 });
@@ -230,11 +273,15 @@ describe('画面页', () => {
     expect(get('.full-height-right')).toBeNull();
     await height(800);
     expect(get('.with-quick-panel')).toBeNull();
-    expect(get('.full-height-right .right input')).toBe(input);
+    expect(get('.full-height-right')).toBeNull();
+    expect(get('.right.docked input')).toBe(input);
+    expect(get('.work-dock')).toBe(dock);
     Object.defineProperty(get('.work-side.left'), 'clientHeight', { value: 420 });
     await height(900);
     expect(get('.with-quick-panel')).toBeNull();
-    expect(get('.full-height-right .right input')).toBe(input);
+    expect(get('.full-height-right')).toBeNull();
+    expect(get('.right.docked input')).toBe(input);
+    expect(get('.work-dock')).toBe(dock);
   });
 
   it('短窗限制时间轴高度，调整其他分隔条不回写临时上限，复位只更新共享高度', async () => {
@@ -253,11 +300,11 @@ describe('画面页', () => {
     expect(current()).toBe('400');
     await height(720);
     await act(async () => { get('.splitter.row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(current()).toBe('278');
+    expect(current()).toBe('180');
     expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('null');
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 288, right: 360 });
     await render('md3');
-    expect(current()).toBe('278');
+    expect(current()).toBe('180');
     expect(localStorage.getItem('mako.layout.md3.appearance')).toBe(old);
   });
 

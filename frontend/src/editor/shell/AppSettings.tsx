@@ -25,7 +25,7 @@ import { Note } from '../workspace/panel';
 
 const LOCALE_OPTIONS = LOCALES.map((value) => ({ value, label: LOCALE_LABELS[value] }));
 
-function currentShortcuts(pictureEnabled: boolean, t: (key: MessageKey, params?: MessageParams) => string) {
+function currentShortcuts(legacyEnabled: boolean, t: (key: MessageKey, params?: MessageParams) => string) {
   const prefs = loadTimingPreferences();
   const keys = (...actions: TimingActionId[]) => actions.flatMap(action =>
     timingKeyLabels(action, prefs.keymapOverrides).map(binding => binding.split('+')));
@@ -48,11 +48,13 @@ function currentShortcuts(pictureEnabled: boolean, t: (key: MessageKey, params?:
     { keys: keys('closeBeat'), action: t('shell.shortcuts.togglePause'), scope: t('shell.shortcuts.scopeLyricsEdit') },
     { keys: [['Alt', '←'], ['Alt', '→']], action: t('shell.shortcuts.nudgeToken'), scope: t('shell.shortcuts.scopeLyricsEdit') },
     { keys: [['Backspace'], ['Delete']], action: t('shell.shortcuts.clearSelectedTime'), scope: t('shell.shortcuts.scopeLyricsEdit') },
-    { keys: [[t('shell.shortcuts.keySpace')]], action: t('shell.shortcuts.playPause'), scope: pictureEnabled ? t('shell.shortcuts.scopePlayWithPicture') : t('shell.shortcuts.scopePlayWithoutPicture') },
-    { keys: [['←'], ['→'], ['↑'], ['↓']], action: t('shell.shortcuts.selectTokenOrLine'), scope: pictureEnabled ? t('shell.shortcuts.scopeSelectWithPicture') : t('shell.shortcuts.scopeSelectWithoutPicture') },
-    { keys: [['Delete']], action: t('shell.shortcuts.deleteObject'), scope: t('shell.shortcuts.scopeOrchestration') },
-    ...(pictureEnabled ? [{ keys: [['Delete']], action: t('shell.shortcuts.deletePictureNode'), scope: t('shell.shortcuts.scopePicture') }] : []),
-    { keys: [[t('shell.shortcuts.keyArrows')], ['Shift', t('shell.shortcuts.keyArrows')]], action: t('shell.shortcuts.moveContainer'), scope: t('shell.shortcuts.scopeOrchestration') },
+    { keys: [[t('shell.shortcuts.keySpace')]], action: t('shell.shortcuts.playPause'), scope: legacyEnabled ? t('shell.shortcuts.scopePlayWithLegacy') : t('shell.shortcuts.scopePicture') },
+    { keys: [['←'], ['→'], ['↑'], ['↓']], action: t('shell.shortcuts.selectTokenOrLine'), scope: legacyEnabled ? t('shell.shortcuts.scopeSelectWithLegacy') : t('shell.shortcuts.scopePicture') },
+    { keys: [['Delete']], action: t('shell.shortcuts.deletePictureNode'), scope: t('shell.shortcuts.scopePicture') },
+    ...(legacyEnabled ? [
+      { keys: [['Delete']], action: t('shell.shortcuts.deleteObject'), scope: t('shell.shortcuts.scopeOrchestration') },
+      { keys: [[t('shell.shortcuts.keyArrows')], ['Shift', t('shell.shortcuts.keyArrows')]], action: t('shell.shortcuts.moveContainer'), scope: t('shell.shortcuts.scopeOrchestration') },
+    ] : []),
     { keys: [['Esc']], action: t('shell.shortcuts.escapeAction'), scope: t('shell.shortcuts.scopeGlobal') },
   ];
 }
@@ -66,8 +68,8 @@ export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
 export function AppSettings(props: {
   open: boolean;
   initialTab?: AppSettingsTab | undefined;
-  pictureEnabled: boolean;
-  onPictureChange: (enabled: boolean) => void;
+  legacyEnabled: boolean;
+  onLegacyChange: (enabled: boolean) => void;
   onClose: () => void;
   onAbout: () => void;
 }) {
@@ -105,11 +107,11 @@ export function AppSettings(props: {
       {tab === 'appearance' ? <>
         <AppearanceSettings />
         <section className="sset">
-          <h4>{t('shell.settings.experimental')}</h4>
-          <Switch label={t('shell.settings.enablePicture')} checked={props.pictureEnabled} onChange={props.onPictureChange}
-            description={t('shell.settings.enablePictureDesc')} />
+          <h4>{t('shell.settings.editWorkspace')}</h4>
+          <Switch label={t('shell.settings.enableLegacy')} checked={props.legacyEnabled} onChange={props.onLegacyChange}
+            description={t('shell.settings.enableLegacyDesc')} />
         </section>
-      </> : tab === 'market' ? <MarketSettings /> : <Shortcuts pictureEnabled={props.pictureEnabled} />}
+      </> : tab === 'market' ? <MarketSettings /> : <Shortcuts legacyEnabled={props.legacyEnabled} />}
     </Sheet>
   );
 }
@@ -347,9 +349,9 @@ function Role(props: { role: ColorRole; name: string; use: string }) {
   );
 }
 
-function Shortcuts({ pictureEnabled }: { pictureEnabled: boolean }) {
+function Shortcuts({ legacyEnabled }: { legacyEnabled: boolean }) {
   const { t } = useI18n();
-  const shortcuts = currentShortcuts(pictureEnabled, t);
+  const shortcuts = currentShortcuts(legacyEnabled, t);
   return (
     <section className="sset">
       <p>{t('shell.settings.shortcutsNote')}</p>

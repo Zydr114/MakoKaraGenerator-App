@@ -6,7 +6,6 @@ import type {
   OrchestrationProgram,
   ProjectCommandType,
 } from '../../protocol';
-import type { PictureTab } from '../picture/PictureInspectorTabs';
 import type { AudioController } from '../audio/audio-controller';
 import { LazyDialogBoundary, retryableLazy } from '../shell/LazyBoundary';
 import { compressNumbers } from '../model/appearance-targets';
@@ -41,7 +40,7 @@ import type { EditorSession } from '../session/editor-session';
 import { AddTextMenu } from '../text-blocks/AddTextMenu';
 import type { BlockPreset } from '../text-blocks/draft';
 import { Button } from '../ui/Button';
-import { ContextMenu, MenuItem } from '../ui/Menu';
+import { ContextMenu, Menu, MenuItem, MenuTrigger } from '../ui/Menu';
 import { undoAfter } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { CommitField, Select } from '../ui/fields';
@@ -49,7 +48,7 @@ import { useObservable } from '../ui/hooks';
 import { Group, InspectorHead, Note, Row, ToolButton } from '../workspace/panel';
 import type { OrchestrationState, OrchestrationStore } from './orchestration-store';
 import { clipColors, textBlockBand } from './clip-bands';
-import { ClipMemberButtons, ClipMembersDialog, SplitClipDialog, type ClipMemberActions } from './ClipMemberViews';
+import { ClipMemberButtons, ClipMemberMenuItems, ClipMembersDialog, runClipMemberAction, SplitClipDialog, type ClipMemberActions } from './ClipMemberViews';
 import { AddLeadInDialog, GenerateLeadInsDialog, LeadInInspector, LeadInMenu, ProgramLeadInInspector, type LeadInActions } from './LeadInViews';
 import { LineInspector, LinePosition, LinesSummary, type LineActions } from './LineInspector';
 import { NewClipDialog } from './NewClipDialog';
@@ -117,7 +116,8 @@ export interface OrchestrationPageProps {
 }
 
 export interface PictureOrchestrationOptions extends AssignmentSelection {
-  tab: PictureTab;
+  onManageLeadIns?: () => void;
+  onRevealNode?: (id: string) => void;
   layoutRestriction?: string | undefined;
   onSelectNode: (id: string) => void;
   onSelectLeadInStyle: () => void;
@@ -169,26 +169,11 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     if (textBand) return { trackId: 'textBlock', ids: [textBand.id] };
   }, [clipIds, view.branchId, view.selectedLeadInId, textBand]);
   const loopSpan = useMemo(() => timedSpan(lines, marked), [lines, marked]);
-  const [newClipOpen, setNewClipOpen] = useState(false);
+  const [newClipOpen, setNewClipOpen] = useState<'selection' | 'manual' | false>(false);
 
   // 片段编辑（G19-B）：工程只读、后端没开放、来源不支持时不可用，写明原因。
   const branch = branches.find((b) => b.id === view.branchId);
   const branchName = branch?.name || view.branchId;
-  const clipBlock = !program
-    ? NO_PROGRAM
-    : state.summary.isReadOnly
-      ? '工程只读，不能编辑片段。'
-      : !CLIP_COMMANDS.every((type) => session.supportsCommand(type))
-        ? '后端没有开放片段编辑。'
-        : clipEditBlock(branch, program);
-  // 调整句子、拆分与合并（§15）：判断与片段编辑相同，命令单独检查。
-  const memberBlock = !program
-    ? NO_PROGRAM
-    : state.summary.isReadOnly
-      ? '工程只读，不能编辑片段。'
-      : !CLIP_MEMBER_COMMANDS.every((type) => session.supportsCommand(type))
-        ? '后端没有开放片段的调整句子、拆分与合并。'
-        : clipEditBlock(branch, program);
   const [adjustClipId, setAdjustClipId] = useState<string | undefined>();
   const [split, setSplit] = useState<{ clipId: string; playheadUs: number | undefined } | undefined>();
   const adjustClip = clips.find((c) => c.id === adjustClipId);
@@ -267,7 +252,6 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   const [addLeadIn, setAddLeadIn] = useState<{ lineId?: string } | undefined>();
   const [generateOpen, setGenerateOpen] = useState(false);
   useEffect(() => {
-    if (picture) return;
     const request = store.takeLineLeadIn();
     if (!request) return;
     if (request.block) return void toast(request.block);
@@ -275,7 +259,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
       store.selectLeadIn(request.existing.id);
       revealSideRef.current?.('right');
     } else if (request.lineId) setAddLeadIn({ lineId: request.lineId });
-  }, [picture, store]);
+  }, [store]);
   useEffect(() => store.watchTextBlockTimes(), [store]);
   const leadInBranchBlock = !program ? NO_PROGRAM : leadInEditBlock(branch, program);
   const leadInReadOnly = readOnly ? '工程只读，不能编辑前奏。' : undefined;
@@ -400,37 +384,61 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   const layoutBusy = !!view.busy || state.pendingCommands > 0 || state.syncing || view.status !== 'ready';
   const layoutTarget = view.layoutTarget;
 
-  const clipActions: ClipActions = {
-    block: clipBlock,
-    busy: !!view.busy,
-    onNew: () => setNewClipOpen(true),
-    onRename: async (clip, name) => {
-      const result = await store.renameClip(view.branchId, clip.id, name);
-      if (result === 'applied') toast(name.trim() ? `片段已改名为“${name.trim()}”` : '已清除片段名称', undo());
-    },
-    onMove: async (clip, label, containerId) => {
-      const target = view.model?.byId.get(containerId);
-      const result = await store.setClipContainer(view.branchId, clip.id, containerId);
-      if (result === 'applied') toast(`片段“${label}”已改到“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo());
-    },
-    onDelete: async (clip, label) => {
-      const clipRange = lineRange(lines, clip.lineIds);
-      const result = await store.deleteClip(view.branchId, clip.id);
-      if (result === 'applied') toast(`已删除片段“${label}”，${clipRange ? lineRangeText(clipRange) : '这几句'}回到默认容器`, undo());
-    },
-  };
-  const memberActions: ClipMemberActions = {
-    block: memberBlock,
-    busy: !!view.busy,
-    onAdjust: (clip) => setAdjustClipId(clip.id),
-    onSplit: (clip) => setSplit({ clipId: clip.id, playheadUs: audio?.playheadUs() }),
-    // 合并不用确认框；失败由会话写在状态栏。
-    onMerge: async (clip, label, other, otherLabel) => {
-      const merged = mergedRangeText(lines, clip, other);
-      const outcome = await store.mergeClips(view.branchId, clip.id, other.id);
-      if (outcome.result === 'applied') toast(`已把片段“${otherLabel}”合并进“${label}”${merged ? `（${merged}）` : ''}`, undo());
-    },
-  };
+  // 右键菜单可能指向未选中的另一来源。按所指来源检查能力并捕获命令目标。
+  function clipControls(branchId: string) {
+    const program = view.model?.programByBranch.get(branchId);
+    const branch = branches.find(b => b.id === branchId);
+    const lines = state.linesByBranch[branchId] ?? [];
+    const clipBlock = !program
+      ? NO_PROGRAM
+      : state.summary.isReadOnly
+        ? '工程只读，不能编辑片段。'
+        : !CLIP_COMMANDS.every((type) => session.supportsCommand(type))
+          ? '后端没有开放片段编辑。'
+          : clipEditBlock(branch, program);
+    // 调整句子、拆分与合并（§15）：判断与片段编辑相同，命令单独检查。
+    const memberBlock = !program
+      ? NO_PROGRAM
+      : state.summary.isReadOnly
+        ? '工程只读，不能编辑片段。'
+        : !CLIP_MEMBER_COMMANDS.every((type) => session.supportsCommand(type))
+          ? '后端没有开放片段的调整句子、拆分与合并。'
+          : clipEditBlock(branch, program);
+    const clipActions: ClipActions = {
+      block: clipBlock,
+      busy: !!view.busy,
+      onNew: () => setNewClipOpen('selection'),
+      onRename: async (clip, name) => {
+        const result = await store.renameClip(branchId, clip.id, name);
+        if (result === 'applied') toast(name.trim() ? `片段已改名为“${name.trim()}”` : '已清除片段名称', undo());
+      },
+      onMove: async (clip, label, containerId) => {
+        const target = view.model?.byId.get(containerId);
+        const result = await store.setClipContainer(branchId, clip.id, containerId);
+        if (result === 'applied') toast(`片段“${label}”已改到“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo());
+      },
+      onDelete: async (clip, label) => {
+        const clipRange = lineRange(lines, clip.lineIds);
+        const result = await store.deleteClip(branchId, clip.id);
+        if (result === 'applied') toast(`已删除片段“${label}”，${clipRange ? lineRangeText(clipRange) : '这几句'}回到默认容器`, undo());
+      },
+    };
+    const memberActions: ClipMemberActions = {
+      block: memberBlock,
+      busy: !!view.busy,
+      onAdjust: (clip) => setAdjustClipId(clip.id),
+      onSplit: (clip) => setSplit({ clipId: clip.id, playheadUs: audio?.playheadUs() }),
+      // 合并不用确认框；失败由会话写在状态栏。
+      onMerge: async (clip, label, other, otherLabel) => {
+        const merged = mergedRangeText(lines, clip, other);
+        const outcome = await store.mergeClips(branchId, clip.id, other.id);
+        if (outcome.result === 'applied') toast(`已把片段“${otherLabel}”合并进“${label}”${merged ? `（${merged}）` : ''}`, undo());
+      },
+    };
+
+    return { actions: clipActions, members: memberActions };
+  }
+  const { actions: clipActions, members: memberActions } = clipControls(view.branchId);
 
   const assignment = (
     <AssignmentSection
@@ -452,6 +460,8 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   );
   const tree = (
     <StructurePane
+      picture={!!picture}
+      revision={session.latestRevision}
       view={view}
       actionNodeId={nodeId}
       applications={picture?.applications}
@@ -478,7 +488,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     onFocusLine: line => store.focusLine(line.branchId, line.lineId),
     tools: (
       <>
-        {!picture && <LeadInMenu
+        <LeadInMenu
           actions={leadInActions}
           branchName={branchName}
           count={leadIns.length}
@@ -488,11 +498,12 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
             existingId: focusedLeadIn?.id,
           }}
           onManage={() => {
-            store.showPanel('leadIns');
-            revealSideRef.current?.('left');
+            store.showPanel('leadIns', !!picture);
+            if (picture) picture.onManageLeadIns?.();
+            else revealSideRef.current?.('left');
           }}
           onSelect={onSelectLeadIn}
-        />}
+        />
         <span className="tool-wrap" {...(view.model && layoutBlock ? { title: `快速布局：${layoutBlock}` } : {})}>
           <Button size="sm" icon="wand_stars" isDisabled={!!layoutBlock || layoutBusy} onPress={() => store.openLayout()}>
             快速布局…
@@ -504,13 +515,13 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
 
   const node = nodeId && view.model?.byId.get(nodeId);
   const position = picture && focused && view.model ? (
-    <LinePosition branchId={view.branchId} line={focused} presentation={shown} onRetry={() => store.retryPresentation()} actions={lineActions} />
+    <LinePosition embedded branchId={view.branchId} line={focused} presentation={shown} onRetry={() => store.retryPresentation()} actions={lineActions} />
   ) : picture && node && view.model ? (
-    <PlacementSection key={node.id} model={view.model} node={node} actions={properties} />
+    <PlacementSection embedded key={node.id} model={view.model} node={node} actions={properties} />
   ) : null;
   const inspector = view.leadInStyleFocus && program ? (
     <ProgramLeadInInspector
-      tab={picture?.tab}
+      embedded={!!picture}
       key={program.branchId}
       program={program}
       branchName={branchName}
@@ -524,7 +535,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
     />
   ) : selectedLeadIn && program ? (
     <LeadInInspector
-      tab={picture?.tab}
+      embedded={!!picture}
       key={selectedLeadIn.id}
       program={program}
       leadIn={selectedLeadIn}
@@ -549,7 +560,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
         ? session.navigationRange?.lineIds ?? (session.navigationCursor ? [session.navigationCursor.lineId] : undefined)
         : undefined}
       onSelectLines={picture?.onSelectClipLines ?? (clip => store.selectClipLines(clip))}
-      onSelectNode={onSelectNode}
+      onSelectNode={picture?.onRevealNode ?? onSelectNode}
     />
   ) : focused && view.model ? (
     <LineInspector
@@ -700,13 +711,14 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
         onClose={closeGenerate}
       />
       <NewClipDialog
-        open={newClipOpen}
+        picture={!!picture}
+        open={!!newClipOpen}
         revision={state.summary.projectRevision}
         branchName={branchName}
         model={view.model}
         program={program}
         lines={lines}
-        range={!picture || view.lineFocus ? range : undefined}
+        range={newClipOpen === 'selection' && (!picture || view.lineFocus) ? range : undefined}
         busy={!!view.busy}
         onCreate={async (clip, { first, last }) => {
           const outcome = await store.createClip(view.branchId, clip);
@@ -794,6 +806,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
 
   return {
     structure: tree, revealSideRef, openLineMenu, previewLeadIn,
+    clipControls, clips, leadInActions, layoutBlock, layoutBusy, newManualClip: () => setNewClipOpen('manual'),
     assignment: picture ? <div className="orch-left picture-assignment">{assignment}</div> : null,
     position, layout, dialogs, canvasProps, loopSpan, onDelete: deleteSelected,
     state, lines, anchor, marked, sections, view, selectedBands,
@@ -842,28 +855,46 @@ function NodeInspector(props: {
   const unnamed = nodeName(model, { ...node, name: null });
   const path = nodePath(model, node.id, branchName);
 
+  const nameAndRole = (
+    <Group title="节点">
+      <CommitField
+        key={node.id}
+        label="名称"
+        labelPlacement="inside"
+        value={node.name ?? ''}
+        placeholder={unnamed}
+        helper={`清空表示不命名，显示为“${unnamed}”。`}
+        disabled={disabled}
+        onCommit={(value) => void actions.onRename(node.id, value)}
+      />
+      {defaults.length > 0 && <Note>{defaults.map((p) => sourceName(p.branchId)).join('、')}的默认容器：没有单独分配的歌词放在这里。</Note>}
+      {slotContainer && (
+        <Note>
+          “{nodeName(model, slotContainer)}”轮换的第 {slot.index} 个槽位。
+        </Note>
+      )}
+      {!props.embedded && properties.block && <Note className="property-block">{properties.block}</Note>}
+    </Group>
+  );
+  const scheduling = (
+    <>
+      {layout?.slotAnimation && <SlotAnimationSection key={`slots-${node.id}`} node={node} animation={layout.slotAnimation} actions={properties} />}
+      {program && !node.textBlock && (
+        <Group title="来源">
+          <dl className="dl info-list">
+            <Row label="来源" value={sourceName(program.branchId)} />
+            <Row label="默认容器" value={programDefault ? nodeName(model, programDefault) : `${program.defaultContainerId}（不存在）`} />
+          </dl>
+          <AnimationPolicyField key={`policy-${program.id}`} model={model} program={program} primary={isPrimary(program.branchId)} actions={properties} />
+          <ParagraphFields key={`paragraphs-${program.id}`} program={program} actions={properties} />
+        </Group>
+      )}
+    </>
+  );
   return (
     <div className="insp">
       {!props.embedded && <InspectorHead crumbs={path.slice(0, -1)} title={path.at(-1) ?? nodeName(model, node)} kind={layout && !slot ? `容器 · ${roleText(model, node)}` : roleText(model, node)} id={node.id} />}
-      <Group title="节点">
-        <CommitField
-          key={node.id}
-          label="名称"
-          labelPlacement="inside"
-          value={node.name ?? ''}
-          placeholder={unnamed}
-          helper={`清空表示不命名，显示为“${unnamed}”。`}
-          disabled={disabled}
-          onCommit={(value) => void actions.onRename(node.id, value)}
-        />
-        {defaults.length > 0 && <Note>{defaults.map((p) => sourceName(p.branchId)).join('、')}的默认容器：没有单独分配的歌词放在这里。</Note>}
-        {slotContainer && (
-          <Note>
-            “{nodeName(model, slotContainer)}”轮换的第 {slot.index} 个槽位。
-          </Note>
-        )}
-        {properties.block && <Note className="property-block">{properties.block}</Note>}
-      </Group>
+      {!props.embedded && nameAndRole}
       {node.textBlock && <TextBlockSection key={`text-${node.id}`} model={model} node={node} actions={properties}
         onEdit={props.onEditBlock} onOpenAppearance={props.onOpenBlockAppearance} />}
       {layout?.kind === 'Stack' && (
@@ -891,17 +922,13 @@ function NodeInspector(props: {
           }
         />
       )}
-      {layout?.slotAnimation && <SlotAnimationSection key={`slots-${node.id}`} node={node} animation={layout.slotAnimation} actions={properties} />}
-      {program && !node.textBlock && (
-        <Group title="来源">
-          <dl className="dl info-list">
-            <Row label="来源" value={sourceName(program.branchId)} />
-            <Row label="默认容器" value={programDefault ? nodeName(model, programDefault) : `${program.defaultContainerId}（不存在）`} />
-          </dl>
-          <AnimationPolicyField key={`policy-${program.id}`} model={model} program={program} primary={isPrimary(program.branchId)} actions={properties} />
-          <ParagraphFields key={`paragraphs-${program.id}`} program={program} actions={properties} />
-        </Group>
-      )}
+      {props.embedded ? (
+        <details className="picture-section" key={node.id}>
+          <summary>{layout?.slotAnimation ? '名称、调度与来源' : program && !node.textBlock ? '名称与来源' : '名称'}</summary>
+          {nameAndRole}
+          {scheduling}
+        </details>
+      ) : scheduling}
     </div>
   );
 }
@@ -986,21 +1013,85 @@ function ClipInspector(props: {
   // 目标容器不在来源根下时（结构异常）也列出来，免得下拉框显示空白。
   const options = container && !containers.includes(container) ? [container, ...containers] : containers;
 
+  const rename = (
+    <CommitField
+      key={clip.id}
+      label="名称"
+      labelPlacement="inside"
+      value={clip.name ?? ''}
+      placeholder={`片段 ${index + 1}`}
+      {...(!props.embedded && { helper: '清空表示不命名，列表里显示“片段 N”。' })}
+      disabled={disabled}
+      onCommit={(value) => void actions.onRename(clip, value)}
+    />
+  );
+  const defaultLabel = props.embedded ? '（默认）' : '（默认容器）';
+  const layout = (
+    <Select
+      label={props.embedded ? '当前布局' : '目标容器'}
+      labelPlacement={props.embedded ? 'inside' : 'none'}
+      value={clip.containerId}
+      options={[
+        ...options.map((n) => ({
+          value: n.id, label: `${nodeName(model, n)} · ${roleText(model, n)}${n.id === props.program.defaultContainerId ? defaultLabel : ''}`,
+        })),
+        ...(container ? [] : [{ value: clip.containerId, label: `${clip.containerId}（不存在）`, disabled: true }]),
+      ]}
+      disabled={disabled || options.length < 2}
+      onChange={(id) => void actions.onMove(clip, name, id)}
+    />
+  );
+  const scheduling = context && (
+    <Group title="调度上下文">
+      <dl className="dl info-list">
+        <Row label="原段" value={contextRange ? lineRangeText(contextRange) : '句子都不在来源里'} />
+        <Row label="默认段" value={context.isDefaultSegment ? '是（原来在默认容器里）' : '否'} />
+        <Row label="前一句" value={lineNumber(context.previousLineId)} />
+        <Row label="后一句" value={lineNumber(context.nextLineId)} />
+      </dl>
+      <Note>从原来的一段拆出，保持原来的槽位和显示时钟。</Note>
+    </Group>
+  );
+  if (props.embedded) {
+    const menu = { model, program: props.program, lines, clip, label: name, actions, members: props.members };
+    const reason = actions.block ?? props.members.block;
+    return (
+      <section className="picture-clip" aria-label="歌词片段">
+        {rename}
+        <div className="picture-clip-layout">
+          {layout}
+          {container && <Button variant="text" size="sm" onPress={() => props.onSelectNode(container.id)}>查看布局</Button>}
+        </div>
+        <div className="row-actions">
+          <Button size="sm" variant="tonal" isDisabled={!!props.members.block || props.members.busy}
+            onPress={() => props.members.onAdjust(clip)}>调整范围…</Button>
+          <Button size="sm" isDisabled={!props.canSelectLines || !range || !!missing} onPress={() => props.onSelectLines(clip)}>
+            选中成员
+          </Button>
+          <MenuTrigger key={JSON.stringify([model.revision, clip.id])}>
+            <Button variant="text" size="sm" aria-label="更多片段操作" trailingIcon="arrow_drop_down">更多</Button>
+            <Menu label="更多片段操作" placement="bottom end" onAction={id => runClipMemberAction(menu, id)}>
+              <ClipMemberMenuItems {...menu} />
+            </Menu>
+          </MenuTrigger>
+        </div>
+        {reason && <Note>{reason}</Note>}
+        {!!missing && <Note error>有 {missing} 句已不在来源里，无法选中全部成员。</Note>}
+        <details className="picture-section" key={`info-${clip.id}`}>
+          <summary>片段详情<span>{span ? `${formatTime(span.startUs)}～${formatTime(span.endUs)}` : '没有时间'}</span></summary>
+          <dl className="dl info-list">
+            <Row label="范围" value={range ? lineRangeText(range) : '成员都不在来源里'} />
+            {selection && <Row label="歌词选区" value={selection} />}
+          </dl>
+          {scheduling}
+        </details>
+      </section>
+    );
+  }
   return (
     <div className="insp clip-inspector">
-      {!props.embedded && <InspectorHead crumbs={[props.branchName, '片段']} title={name} kind="片段" id={clip.id} />}
-      <Group title="片段">
-        <CommitField
-          key={clip.id}
-          label="名称"
-          labelPlacement="inside"
-          value={clip.name ?? ''}
-          placeholder={`片段 ${index + 1}`}
-          helper="清空表示不命名，列表里显示“片段 N”。"
-          disabled={disabled}
-          onCommit={(value) => void actions.onRename(clip, value)}
-        />
-      </Group>
+      <InspectorHead crumbs={[props.branchName, '片段']} title={name} kind="片段" id={clip.id} />
+      <Group title="片段">{rename}</Group>
       <Group title="句子">
         <dl className="dl info-list">
           <Row label="范围" value={range ? `${lineRangeText(range)}${range.count > 1 ? `（${range.count} 句）` : ''}` : '句子都不在来源里'} />
@@ -1010,7 +1101,7 @@ function ClipInspector(props: {
         </dl>
         {range && !missing && (
           <Button size="sm" variant={selection ? 'tonal' : 'outlined'} isDisabled={!props.canSelectLines} onPress={() => props.onSelectLines(clip)}>
-            {props.embedded ? '选中片段内歌词' : range.count > 1 ? `在歌词和外观选中这 ${range.count} 句` : '在歌词和外观选中这句'}
+            {range.count > 1 ? `在歌词和外观选中这 ${range.count} 句` : '在歌词和外观选中这句'}
           </Button>
         )}
         <ClipMemberButtons model={model} program={props.program} lines={lines} clip={clip} label={name} actions={props.members} />
@@ -1020,34 +1111,14 @@ function ClipInspector(props: {
         extra={
           container && (
             <Button variant="text" size="sm" onPress={() => props.onSelectNode(container.id)}>
-              {props.embedded ? '选中容器' : '在结构树里查看'}
+              在结构树里查看
             </Button>
           )
         }
       >
-        <Select
-          label="目标容器"
-          labelPlacement="none"
-          value={clip.containerId}
-          options={[
-            ...options.map((n) => ({ value: n.id, label: `${nodeName(model, n)} · ${roleText(model, n)}${n.id === props.program.defaultContainerId ? '（默认容器）' : ''}` })),
-            ...(container ? [] : [{ value: clip.containerId, label: `${clip.containerId}（不存在）`, disabled: true }]),
-          ]}
-          disabled={disabled || options.length < 2}
-          onChange={(id) => void actions.onMove(clip, name, id)}
-        />
+        {layout}
       </Group>
-      {context && (
-        <Group title="调度上下文">
-          <dl className="dl info-list">
-            <Row label="原段" value={contextRange ? lineRangeText(contextRange) : '句子都不在来源里'} />
-            <Row label="默认段" value={context.isDefaultSegment ? '是（原来在默认容器里）' : '否'} />
-            <Row label="前一句" value={lineNumber(context.previousLineId)} />
-            <Row label="后一句" value={lineNumber(context.nextLineId)} />
-          </dl>
-          <Note>从原来的一段拆出，保持原来的槽位和显示时钟。</Note>
-        </Group>
-      )}
+      {scheduling}
       <footer className="insp-foot">
         <div className="insp-actions">
           <Button danger size="sm" icon="delete" isDisabled={disabled} onPress={() => void actions.onDelete(clip, name)}>

@@ -60,9 +60,9 @@ it('浏览器可以从更多打开方式选择示例，取消不创建工程', a
 });
 
 it.each([
-  ['经典双行', 'classic', 'orchestration'],
-  ['动感歌词', 'neon', 'appearance'],
-  ['字幕包装', 'credits', 'orchestration'],
+  ['经典双行', 'classic', 'picture'],
+  ['动感歌词', 'neon', 'picture'],
+  ['字幕包装', 'credits', 'picture'],
 ])('%s 仅在创建副本成功后进入对应的工作区', async (name, kind, page) => {
   vi.stubGlobal('makoDesktopFiles', {});
   await home();

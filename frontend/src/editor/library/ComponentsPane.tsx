@@ -254,7 +254,7 @@ export function ComponentDetail(props: DetailProps) {
           />
         ))}
       <div className="pbody">
-        <p className="pintro">编辑时会在此标签页新建草稿。用到模板中后，可在外观页预览成片。</p>
+        <p className="pintro">编辑时会在此标签页新建草稿。用到模板中后，可在画面页预览成片。</p>
         <Group title="配置">
           <ConfigurationFacts configuration={configuration} pkg={pkg} />
         </Group>

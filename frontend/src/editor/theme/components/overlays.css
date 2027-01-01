@@ -164,6 +164,7 @@
   font-size: var(--fs);
   animation: toast-in var(--dur-slow) var(--ease-enter);
 }
+main:has(.work-layout.picture) ~ .toast-region .toast { font-size: var(--fs-sm); }
 .toast-text {
   line-height: 1.4;
 }

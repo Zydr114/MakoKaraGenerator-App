@@ -82,7 +82,7 @@ export const homeJa: Record<keyof typeof homeZhCN, string> = {
   'home.demo.classic.label': 'クラシック2行',
   'home.demo.classic.desc': '15秒 · イントロのカウントダウンから始まり、2行交互表示とワイプ色変化を確認できます。',
   'home.demo.neon.label': 'ダイナミック歌詞',
-  'home.demo.neon.desc': '14秒 · 外観ページでグラデーション・グロー・ワイプハイライトを試せます。',
+  'home.demo.neon.desc': '14秒 · 画面ページでグラデーション・グロー・ワイプハイライトを試せます。',
   'home.demo.credits.label': 'タイトル＆クレジット演出',
   'home.demo.credits.desc': '21秒 · イントロタイトルを調整し、楽曲情報の変更でコーナー表示とエンドロールが連動します。',
   'home.demo.preparing': 'サンプルを準備中',

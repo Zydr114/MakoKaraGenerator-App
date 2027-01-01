@@ -6,13 +6,14 @@ import { formatTime } from './time';
 import { isContentToken } from './token-semantics';
 
 /** 文件选择器接受的扩展名（与后端 LyricsFormatCatalog.PickerExtensions 一致）。 */
-export const LYRICS_FILE_ACCEPT = '.lrc,.elrc,.kra,.txt,.srt,.vtt,.ass,.ssa,.ttml,.xml,text/*';
+export const LYRICS_FILE_ACCEPT = '.lrc,.elrc,.krl,.kra,.txt,.srt,.vtt,.ass,.ssa,.ttml,.xml,text/*';
 
 /** 空字符串表示自动识别（发送 null）。 */
 export const IMPORTER_OPTIONS: readonly { value: string; label: string }[] = [
   { value: '', label: '自动识别' },
   { value: 'lrc.enhanced', label: '增强 LRC（含逐字时间）' },
   { value: 'lrc.enhanced.bracket', label: '增强 LRC（方括号逐字时间）' },
+  { value: 'krl', label: 'Kirakara KRL（逐字时间、注音与演唱者）' },
   { value: 'kasuga', label: '春日向注音（Kasuga）' },
   { value: 'nicokara3', label: 'NicoKaraMaker 3（逐字时间与 @Ruby）' },
   { value: 'lrc.plain', label: '普通 LRC（仅行级时间）' },
@@ -107,6 +108,20 @@ export function planFeedback(plan: LyricsImportPlan, purpose: PlanPurpose): { no
       allSources: `文件有 ${sources} 个来源。这里只预览其中一个，导入后可一次撤销。`,
     };
     notes.push(byPurpose[purpose]);
+  }
+  // KRL 的预检标识来自文件中的角色名。提交时后端才按目标名册绑定工程 ID。
+  if (report?.importerId === 'krl') {
+    const names = new Set<string>();
+    for (const line of plan.previewLines) {
+      for (const name of line.performerIds ?? []) names.add(name);
+      for (const token of line.tokens) {
+        for (const name of token.performerIds ?? []) names.add(name);
+      }
+    }
+    if (names.size) {
+      const list = [...names].slice(0, 4).join('、');
+      notes.push(`演唱者有${list}${names.size > 4 ? `等 ${names.size} 位` : ''}。`);
+    }
   }
   if (report && report.skippedLineCount > 0) {
     const blank = onlyBlankLinesSkipped(report);

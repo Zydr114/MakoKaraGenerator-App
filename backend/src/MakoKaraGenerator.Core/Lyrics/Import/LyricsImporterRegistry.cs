@@ -50,6 +50,7 @@ public sealed class LyricsImporterRegistry
     public static LyricsImporterRegistry CreateDefault() =>
         new(
         [
+            new KrlImporter(),
             new Nicokara3Importer(),
             new KasugaRubyImporter(),
             new EnhancedLrcImporter(),
@@ -214,7 +215,8 @@ public sealed class LyricsImporterRegistry
             {
                 LyricsTokenSplitSummary branchSplit = LyricsDocumentTokenSplitter.Apply(
                     document with { PrimaryBranchId = branch.Id }, context.SplitRule,
-                    context.EstimateSplitTimes, null, nextTokenId, context.PreparationGuard);
+                    context.EstimateSplitTimes, null, nextTokenId, context.PreparationGuard,
+                    report.ImporterId == KrlImporter.IdValue ? KrlImporter.SplitLine : null);
                 if (branchSplit.ChangedLineCount == 0) continue;
                 document = document.ReplaceBranch(branchSplit.Document.PrimaryBranch!);
                 changedLines += branchSplit.ChangedLineCount;

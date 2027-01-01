@@ -604,6 +604,11 @@ html[data-resizing='row'] * {
   .picture .orch-canvas .preview-panel {
     display: contents;
   }
+  /* 短窗优先显示成片/试看和操作入口。设备、修订与时刻仍可悬停查看。 */
+  .picture .preview-title .frame-details { display: none; }
+  @container picture-canvas (max-width: 760px) {
+    .picture .orch-canvas .canvas-hint { display: none; }
+  }
   .picture .orch-canvas .preview-title {
     margin: 0;
     gap: 4px;
@@ -614,6 +619,23 @@ html[data-resizing='row'] * {
   .picture .orch-canvas .preview-panel > [role="status"] {
     max-height: 72px;
     overflow: auto;
+  }
+  /* 左侧抽屉展开时，把预览标题放回下一行，避免前奏和快速布局藏入横向滚动区。 */
+  @container picture-canvas (max-width: 560px) {
+    .picture .orch-canvas .canvasbar {
+      grid-column: 1 / -1;
+      margin: 0;
+      height: auto;
+      min-height: 34px;
+      flex-wrap: wrap;
+    }
+    .picture .orch-canvas .preview-panel {
+      grid-column: 1 / -1;
+      display: flex;
+      padding: 0;
+      min-width: 0;
+    }
+    .picture .orch-canvas .preview-stage { min-height: 0; }
   }
   /* 桌面连续预览还要留出规格选择与单句播放。收紧文字按钮，保留纯图标按钮。 */
   @container picture-canvas (max-width: 720px) {

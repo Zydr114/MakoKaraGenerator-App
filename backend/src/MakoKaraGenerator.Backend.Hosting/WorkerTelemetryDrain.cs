@@ -34,13 +34,14 @@ internal static class WorkerTelemetryDrain
         };
     }
 
-    internal static async Task DrainAsync(StreamReader reader, int processId, Action<string>? testOutput = null)
+    internal static async Task DrainAsync(StreamReader reader, int processId, Action<string>? testOutput = null,
+        PreviewUpdateObservations? updates = null)
     {
         _ = Consumer;
         char[] buffer = new char[4096];
         StringBuilder line = new(MaxLine);
         bool overflow = false;
-        long second = 0; int count = 0;
+        long second = 0; int count = 0, updateCount = 0;
         long accepted = 0, invalid = 0, oversized = 0, rateDropped = 0, queueDropped = 0;
         void Enqueue(string text)
         {
@@ -59,8 +60,19 @@ internal static class WorkerTelemetryDrain
                     continue;
                 }
                 long now = Stopwatch.GetTimestamp() / Stopwatch.Frequency;
-                if (now != second) { second = now; count = 0; }
+                if (now != second) { second = now; count = updateCount = 0; }
                 if (overflow) oversized++;
+                // Keep the opt-in update budget independent of runtime benchmark samples.
+                else if (updates is not null && IsUpdate(line))
+                {
+                    if (updateCount++ >= 96) rateDropped++;
+                    else if (updates.Sanitize(line.ToString().TrimEnd('\r'), processId) is { } diagnostic)
+                    {
+                        Enqueue(diagnostic);
+                        accepted++;
+                    }
+                    else invalid++;
+                }
                 else if (count++ >= 10) rateDropped++;
                 else if (line.Length > PerformanceTelemetry.Prefix.Length)
                 {
@@ -109,6 +121,14 @@ internal static class WorkerTelemetryDrain
                 try { await barrier.Task.WaitAsync(TimeSpan.FromMilliseconds(200)).ConfigureAwait(false); }
                 catch (TimeoutException) { }
         }
+    }
+
+    private static bool IsUpdate(StringBuilder line)
+    {
+        const string prefix = "PREVIEW_UPDATE ";
+        if (line.Length < prefix.Length || line.Length > 81) return false;
+        for (int i = 0; i < prefix.Length; i++) if (line[i] != prefix[i]) return false;
+        return true;
     }
 
     private static bool IsValid(PerformanceEvent e)

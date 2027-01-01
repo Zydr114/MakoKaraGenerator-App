@@ -82,7 +82,7 @@ export const homeEn: Record<keyof typeof homeZhCN, string> = {
   'home.demo.classic.label': 'Classic Dual-Line',
   'home.demo.classic.desc': '15s · Starts with a lead-in countdown, showcasing alternating two-line preview and syllable wipe.',
   'home.demo.neon.label': 'Dynamic Neon Lyrics',
-  'home.demo.neon.desc': '14s · Experiment with gradients, glow, and wipe highlights on the Style page.',
+  'home.demo.neon.desc': '14s · Experiment with gradients, glow, and wipe highlights on the Picture page.',
   'home.demo.credits.label': 'Title & Credits Packaging',
   'home.demo.credits.desc': '21s · Edit stacked intro titles and song metadata that sync to corner bugs and ending credits.',
   'home.demo.preparing': 'Preparing sample',

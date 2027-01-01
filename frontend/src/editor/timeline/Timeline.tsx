@@ -35,6 +35,7 @@ import {
   onExplicitSeek,
   onManualBrowse,
   reattachPlayhead,
+  revealPausedSeek,
   setFixedPlayheadEnabled,
   shouldAutoScrollFixedPlayhead,
   type PlayheadFollowState,
@@ -50,6 +51,8 @@ import {
   type TimelinePreferences,
 } from './timeline-preferences';
 import { TimelineHeight } from './timeline-size';
+import type { TimelineBandFocus } from './track-navigation';
+import { timelineSize } from '../workspace/layout-prefs';
 import { TimelineMinimap } from './TimelineMinimap';
 import { TimelineToolbar } from './TimelineToolbar';
 
@@ -82,6 +85,7 @@ export const Timeline = memo(function Timeline(props: {
   /** 编排页打开前奏时定位到能看清提示的帧，其他页面仍使用轨道起点。 */
   onOpenLeadIn?: (branchId: string, id: string, seek: (us: number) => void) => void;
   onOpenOrchestration?: (() => void) | undefined;
+  onOpenPictureBand?: (target: TimelineBandFocus) => void;
   guardSwitch?: (run: () => void) => void;
   validateTimeDrag?: (() => boolean) | undefined;
   onCommitBranchLine?: (branchId: string, lineId: string, startUs: number, endUs: number) => void;
@@ -96,7 +100,7 @@ export const Timeline = memo(function Timeline(props: {
 }) {
   const audioState = useObservable(props.audio.state$);
   const timelineReset = useObservable(props.audio.timelineReset$);
-  const dockHeight = useContext(TimelineHeight) ?? 384;
+  const dockHeight = useContext(TimelineHeight) ?? timelineSize(window.innerHeight).value;
 
   const [prefs, setPrefs] = useState<TimelinePreferences>(() => loadTimelinePreferences());
   const [playheadFollow, setPlayheadFollow] = useState<PlayheadFollowState>(() => {
@@ -162,12 +166,21 @@ export const Timeline = memo(function Timeline(props: {
 
   useEffect(() => observeTimelinePalette(spectrogramBackdrop, setPalette), [spectrogramBackdrop]);
 
-  // 显式 seek / 循环回绕时同步静态播放头位置
+  // 定位本句、字或前奏可以跳出当前视野。只响应本页发生的暂停定位，进页、停播和手动浏览均不拉回。
+  const previousReset = useRef(timelineReset);
   useEffect(() => {
     const nowUs = props.audio.playheadUs();
     livePlayheadUsRef.current = nowUs;
     setPlayheadUs(nowUs);
-  }, [props.audio, timelineReset, audioState.playing]);
+    if (props.page === 'picture' && previousReset.current !== timelineReset && !audioState.playing) {
+      const next = revealPausedSeek(viewportRef.current, nowUs, durationRef.current);
+      if (next !== viewportRef.current) {
+        viewportRef.current = next;
+        setViewport(next);
+      }
+    }
+    previousReset.current = timelineReset;
+  }, [props.audio, props.page, timelineReset, audioState.playing]);
 
   // 播放期间的视口跟随循环（单一时间戳驱动：视口 startUs 与播放头位置同帧严格锁死，零抖动）
   useEffect(() => {
@@ -415,17 +428,21 @@ export const Timeline = memo(function Timeline(props: {
     if (!lyricsPage && !(props.page === 'appearance' && track.kind === 'prelude')) return;
     const store = props.orchestration;
     const open = props.onOpenOrchestration;
-    if (!store || !open) return;
+    const openPicture = props.onOpenPictureBand;
+    if (!store || (!open && !openPicture)) return;
+    const target: TimelineBandFocus = {
+      kind: track.kind === 'textBlock' ? 'node' : track.kind === 'clip' ? 'clip' : 'leadIn',
+      id, branchId: track.branchId ?? store.state.branchId,
+    };
     toast(band.label + ' · ' + formatTime(band.startUs) + ' – ' + formatTime(band.endUs), {
-      label: '到编排编辑',
+      label: open ? '到编排编辑' : '到画面编辑',
       run: () => {
-        store.projectSelection(track.branchId ?? store.state.branchId, {
-          kind: track.kind === 'textBlock' ? 'node' : track.kind === 'clip' ? 'clip' : 'leadIn', id,
-        });
+        if (!open) return openPicture?.(target);
+        store.projectSelection(target.branchId, target);
         open();
       },
     });
-  }, [props.onSelectBand, props.onOpenOrchestration, props.orchestration, props.page, lyricsPage]);
+  }, [props.onSelectBand, props.onOpenOrchestration, props.onOpenPictureBand, props.orchestration, props.page, lyricsPage]);
 
   const onPick = useCallback((trackId: string, id: string, options: TimelineModifiers, value?: Selection) => {
     const track = byId.get(trackId);

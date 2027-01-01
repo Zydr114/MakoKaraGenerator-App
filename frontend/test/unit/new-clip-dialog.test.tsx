@@ -32,7 +32,7 @@ afterEach(async () => {
   host.remove();
 });
 
-async function mount(ids: string[]) {
+async function mount(ids: string[], overrides: Partial<ComponentProps<typeof NewClipDialog>> = {}) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -45,7 +45,7 @@ async function mount(ids: string[]) {
     Object.assign(props, updates);
     await act(async () => root.render(<NewClipDialog {...props} />));
   };
-  await render();
+  await render(overrides);
   const fields = () => Array.from(document.querySelectorAll<HTMLInputElement>('.clip-range input'), (el) => el.value);
   const submit = () => document.querySelector<HTMLButtonElement>('.new-clip .dfoot button:last-child')!;
   return { fields, submit, render, onCreate };
@@ -64,6 +64,18 @@ describe('新建片段范围', () => {
     expect(submit().disabled).toBe(false);
     await act(async () => submit().click());
     expect(onCreate).toHaveBeenCalledWith({ lineIds: ['l2', 'l3', 'l4', 'l5'], containerId: 'root', name: '' }, { first: 2, last: 5 });
+  });
+
+  it('画面页默认保留当前容器，创建分段不会自动切换到另一个布局', async () => {
+    const current = buildOrchestration({
+      ...emptySong(), projectSessionId: 'p1', projectRevision: revision('3'), protocolVersion: '1',
+      nodes: [model.byId.get('root')!, { ...model.byId.get('root')!, id: 'other', parentId: 'root' }],
+      programs: [...model.programs],
+    });
+    const { submit, onCreate } = await mount(['l1','l2'], { picture: true, model: current });
+    expect(document.querySelector('.new-clip')?.textContent).toContain('保留当前默认布局');
+    await act(async () => submit().click());
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ containerId: 'root' }), { first: 1, last: 2 });
   });
 
   it('纯计时修订会复用编排模型，旧的范围也要失效', async () => {

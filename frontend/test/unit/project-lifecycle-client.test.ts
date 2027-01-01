@@ -224,6 +224,7 @@ describe('上传类型推断', () => {
     ['clip.mov', '', 'video/quicktime'],
     ['song.m4a', '', 'audio/mp4'],
     ['lyrics.ttml', '', 'application/ttml+xml'],
+    ['lyrics.KRL', '', 'text/plain'],
     ['lyrics.kra', '', 'text/plain'],
     ['lyrics.lrc', '', 'text/plain'],
     ['lyrics.txt', '', 'text/plain'],

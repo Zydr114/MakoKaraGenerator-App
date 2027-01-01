@@ -39,12 +39,12 @@
   --radius-bar: 0;
   --radius-line: 0;
 
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs: 12px;
-  --fs-lg: 13px;
-  --fs-title: 14px;
-  --fs-dialog: 15px;
+  --fs-xs: 12.1px;
+  --fs-sm: 13.2px;
+  --fs: 13.2px;
+  --fs-lg: 14.3px;
+  --fs-title: 15.4px;
+  --fs-dialog: 16.5px;
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;

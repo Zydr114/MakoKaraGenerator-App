@@ -1,6 +1,6 @@
 // 片段的调整句子、拆分与合并（W4 设计 §15）：片段属性区“句子”一节的操作，调整句子与拆分两个对话框。
 
-import { useState } from 'react';
+import { useState, type Key } from 'react';
 import type { OrchestrationClip, OrchestrationProgram } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
 import { clipRangeBlock, lineRange, lineRangeText, linesBetween, type OrchestrationModel } from '../model/orchestration';
@@ -8,6 +8,8 @@ import { defaultSplitPoint, mergeNeighbour, scheduleContextNote, splitBlock, spl
 import { Button } from '../ui/Button';
 import { Select } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
+import { MenuItem, MenuSection, MenuSeparator } from '../ui/Menu';
+import type { ClipActions } from './StructurePane';
 import { Note } from '../workspace/panel';
 import { ClipRangeFields, parseLineNumber, rangeInvalidText } from './NewClipDialog';
 
@@ -21,6 +23,59 @@ export interface ClipMemberActions {
 }
 
 const MERGE_TEXT: Record<MergeSide, string> = { previous: '与前一个片段合并', next: '与后一个片段合并' };
+
+/** 歌词片段的右键与检查器菜单共享同一批操作。检查器把调整和选中移到菜单外。 */
+export interface ClipMemberMenuProps {
+  model: OrchestrationModel;
+  program: OrchestrationProgram;
+  lines: readonly EditorLine[];
+  clip: OrchestrationClip;
+  label: string;
+  actions: ClipActions;
+  members: ClipMemberActions;
+  onSelectLines?: (clip: OrchestrationClip) => void;
+  canSelectLines?: boolean;
+}
+
+function memberMenu(props: ClipMemberMenuProps) {
+  const { clip, members, model, program, lines, label, actions, onSelectLines } = props;
+  const blocked = members.block ?? (members.busy ? '正在更新片段。' : undefined);
+  const entries = onSelectLines ? [
+    { id: 'adjust', text: '调整范围…', reason: blocked, run: () => members.onAdjust(clip) },
+    { id: 'selectLines', text: '选中成员', reason: props.canSelectLines === false ? '暂时无法选中成员。' : undefined, run: () => onSelectLines(clip) },
+  ] : [];
+  entries.push({ id: 'split', text: '拆分…', reason: blocked ?? splitBlock(clip), run: () => members.onSplit(clip) });
+  for (const side of ['previous', 'next'] as const) {
+    const neighbour = mergeNeighbour(model, program, lines, clip, side);
+    entries.push({
+      id: side, text: MERGE_TEXT[side], reason: blocked ?? neighbour.block,
+      run: () => { if (neighbour.clip) void members.onMerge(clip, label, neighbour.clip, neighbour.label); },
+    });
+  }
+  entries.push({
+    id: 'delete', text: '删除片段，保留歌词', reason: actions.block ?? (actions.busy ? '正在更新片段。' : undefined),
+    run: () => void actions.onDelete(clip, label),
+  });
+  return entries;
+}
+
+export function runClipMemberAction(props: ClipMemberMenuProps, id: Key) {
+  const command = memberMenu(props).find(item => item.id === id);
+  if (command && !command.reason) command.run();
+}
+
+export function ClipMemberMenuItems(props: ClipMemberMenuProps & { title?: string }) {
+  const entries = memberMenu(props);
+  const remove = entries.pop()!;
+  return <>
+    <MenuSection {...(props.title && { title: props.title })}>
+      {entries.map(({ id, text, reason }) =>
+        <MenuItem key={id} id={id} disabled={!!reason} description={reason}>{text}</MenuItem>)}
+    </MenuSection>
+    <MenuSeparator />
+    <MenuItem id={remove.id} danger icon="delete" disabled={!!remove.reason} description={remove.reason}>{remove.text}</MenuItem>
+  </>;
+}
 
 /** 片段属性区“句子”一节下面的三个操作（§15.2）：不能做时按钮停用，原因写在悬停说明里，也写在下面。 */
 export function ClipMemberButtons(props: {

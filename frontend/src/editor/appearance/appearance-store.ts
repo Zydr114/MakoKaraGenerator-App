@@ -1,5 +1,6 @@
 import { BackendError, ObservableValue, type MakoClient, type Unsubscribe } from '../../client';
 import {
+  isNewerRevision,
   micros,
   type PresetApplication,
   type PreviewSize,
@@ -696,8 +697,13 @@ export class AppearanceStore {
       this.patch({ targets, anchorKey: undefined, reselect });
     }
     const revision = this.session.latestRevision;
+    // 删除、合并或撤销后，会话修订先于结构到达。等新模型确认片段和节点仍然存在再请求样式。
+    const waitingForModel = this.orchestration && isNewerRevision(revision, this.orchestration.revision)
+      && targets.some(t => t.kind === 'clip' || t.kind === 'node')
+      && !this.session.hasOnlyTimingChanges(this.orchestration.revision, revision)
+      && !this.session.hasOnlyBackgroundChanges(this.orchestration.revision, revision);
     // 应用进行中不重试：应用成功后选择器就关了。
-    if (this.trialRequest && !this.state.applying && this.state.trial?.revision !== revision) void this.runTrial();
+    if (!waitingForModel && !this.state.reselect && this.trialRequest && !this.state.applying && this.state.trial?.revision !== revision) void this.runTrial();
 
     if (this.session.supports('project-sessions.preset-applications.read')) {
       const current = this.state.applications;
@@ -711,6 +717,7 @@ export class AppearanceStore {
       }
     }
 
+    if (waitingForModel) return;
     if (this.session.state.syncing && this.session.state.linesRevision !== revision
         && targets.some(t => t.kind === 'line' || t.kind === 'token')) return;
     const key = styleSelectionKey(targets);

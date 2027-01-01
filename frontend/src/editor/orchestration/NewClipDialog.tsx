@@ -47,6 +47,7 @@ export function ClipRangeFields(props: { first: string; last: string; lines: rea
  */
 export function NewClipDialog(props: {
   open: boolean;
+  picture?: boolean;
   branchName: string;
   revision: Revision;
   model: OrchestrationModel | undefined;
@@ -68,18 +69,21 @@ export function NewClipDialog(props: {
   // 用打开时的编排和选区校验范围，避免异步刷新后用旧句号选中另一段。
   const [opened, setOpened] = useState<{ revision: Revision; program: typeof program; range: LineRange | undefined }>();
   const disjoint = range && !range.contiguous ? range : undefined;
+  const manual = props.picture && !range;
+  const containers = model && program ? containersOf(model, program) : [];
   if (props.open !== !!opened) {
     setOpened(props.open ? { revision, program, range } : undefined);
     if (props.open) {
-      setFirst(disjoint ? '' : String(range?.first ?? 1));
-      setLast(disjoint ? '' : String(range?.last ?? 1));
-      setContainerId((model && program && defaultClipContainer(model, program)) || '');
+      setFirst(disjoint || manual ? '' : String(range?.first ?? 1));
+      setLast(disjoint || manual ? '' : String(range?.last ?? 1));
+      // 在画面页建段时沿用所属布局，用户明确更改后才切换容器。
+      const current = props.picture && containers.find(n => n.id === program?.defaultContainerId);
+      setContainerId((current && current.id) || (model && program && defaultClipContainer(model, program)) || '');
       setName('');
       setError(undefined);
     }
   }
 
-  const containers = model && program ? containersOf(model, program) : [];
   const a = parseLineNumber(first);
   const b = parseLineNumber(last);
   const lineIds = linesBetween(lines, a, b);
@@ -90,7 +94,7 @@ export function NewClipDialog(props: {
   const block = (() => {
     if (stale) return '工程或选区已变化，请重新打开新建片段，核对最新范围。';
     if (!program) return '这个来源还没有编排程序。';
-    if (disjoint && !first && !last) return undefined;
+    if ((manual || disjoint) && (!first || !last)) return undefined;
     return lineIds ? clipCreateBlock(program, lines, lineIds) : rangeInvalidText(lines.length);
   })();
   const container = containers.find((n) => n.id === containerId);
@@ -136,6 +140,7 @@ export function NewClipDialog(props: {
           </Button>
         </div>
       )}
+      {manual && !stale && (!first || !last) && <Note>填写起句和止句的行号，选择连续且已有时间的歌词。</Note>}
       <ClipRangeFields first={first} last={last} lines={lines} onFirst={edit(setFirst)} onLast={edit(setLast)} />
       {block && (
         <Note error className="new-clip-block">
@@ -143,17 +148,19 @@ export function NewClipDialog(props: {
         </Note>
       )}
       <Select
-        label="目标容器"
+        label={props.picture ? '片段布局' : '目标容器'}
         value={containerId}
-        options={model ? containers.map((n) => ({ value: n.id, label: `${nodeName(model, n)} · ${roleText(model, n)}${n.id === program?.defaultContainerId ? '（默认容器）' : ''}` })) : []}
+        options={model ? containers.map((n) => ({ value: n.id, label: `${nodeName(model, n)} · ${roleText(model, n)}${n.id === program?.defaultContainerId ? (props.picture ? '（当前默认）' : '（默认容器）') : ''}` })) : []}
         onChange={edit(setContainerId)}
       />
-      <Note>
+      {props.picture ? <Note>
+        {container?.id === program?.defaultContainerId ? '保留当前默认布局，可在创建后单独调整片段样式。' : '此片段会改用选定的布局。'}
+      </Note> : <Note>
         {container && container.id === program?.defaultContainerId
           ? '这几句单独成段，仍在默认容器显示。'
           : '这几句改在目标容器里显示。'}
         需要新容器时，可在画面结构里新建或用“快速布局…”。
-      </Note>
+      </Note>}
       <TextField label="名称" value={name} onChange={setName} placeholder="可以不填，显示为“片段 N”" onEnter={() => void submit()} />
       {error && (
         <Note error className="new-clip-error">

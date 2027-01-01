@@ -1,5 +1,7 @@
 // 句子的属性（G24，W4 设计 §14.7）：这一句的本句微调与前奏；选了几句时只显示范围。
 
+import { useContext } from 'react';
+import { FillPreview } from '../appearance/fill-preview';
 import type { EditorSession } from '../session/editor-session';
 import { RubyStyleSection } from './RubyStyleSection';
 import type { LineLocalTransform, OrchestrationLeadIn, OrchestrationProgram } from '../../protocol';
@@ -15,7 +17,8 @@ import {
 } from '../model/orchestration-lead-ins';
 import { roundTo, toPercent } from '../model/orchestration-properties';
 import { formatTime } from '../model/time';
-import { Button } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
+import { PictureTransform } from './PictureTransform';
 import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField';
 import { Group, InspectorHead, Note, Row } from '../workspace/panel';
 import type { LineCommand, LinePresentationState, OrchestrationResult } from './orchestration-store';
@@ -30,6 +33,7 @@ export interface LineActions {
 const ratio = (percent: number) => percent / 100;
 
 interface LinePositionProps {
+  embedded?: boolean;
   branchId: string;
   line: EditorLine;
   presentation: LinePresentationState | undefined;
@@ -39,7 +43,6 @@ interface LinePositionProps {
 
 /** 这一句（§14.7）：头部、本句微调、前奏。画面页把目标与微调放在详情之外。 */
 export function LineInspector(props: LinePositionProps & {
-  embedded?: boolean;
   model: OrchestrationModel;
   program: OrchestrationProgram | undefined;
   branchName: string;
@@ -69,7 +72,7 @@ export function LineInspector(props: LinePositionProps & {
           <Row label="时间" value={isTimed(line) ? `${formatTime(line.startUs)}～${formatTime(line.endUs)}` : '没有时间'} />
           {program && <Row label="显示在" value={lineContainerText(model, program, line.id)} />}
         </dl>
-        {actions.block && <Note className="property-block">{actions.block}</Note>}
+        {!props.embedded && actions.block && <Note className="property-block">{actions.block}</Note>}
       </Group>
       {!props.embedded && <LinePosition {...props} />}
       <RubyStyleSection session={props.session} branchId={props.branchId} lineId={line.id} />
@@ -107,6 +110,7 @@ export function LinePosition(props: LinePositionProps) {
   const response = presentation?.lineId === line.id && presentation.branchId === props.branchId ? presentation.response : undefined;
   return (
     <>
+      {props.embedded && !response && actions.block && <Note className="property-block">{actions.block}</Note>}
       {presentation?.status === 'error' ? (
         <Note error className="line-presentation-error">
           {presentation.error} {response && '下方为上次读取的值。'}
@@ -114,8 +118,8 @@ export function LinePosition(props: LinePositionProps) {
         </Note>
       ) : !response && <Note className="insp-loading">正在读取……</Note>}
       {response && (
-        <TransformSection key={`transform-${line.id}`} branchId={props.branchId} lineId={line.id}
-          transform={response.localTransform} actions={actions} refreshing={presentation?.status === 'loading'} />
+        <TransformSection key={JSON.stringify([props.branchId, line.id])} branchId={props.branchId} lineId={line.id}
+          embedded={!!props.embedded} transform={response.localTransform} actions={actions} refreshing={presentation?.status === 'loading'} />
       )}
     </>
   );
@@ -131,10 +135,21 @@ export function LinesSummary(props: {
   clip: { block: string | undefined; busy: boolean; onNew: () => void };
 }) {
   const { range } = props;
+  const preview = useContext(FillPreview);
+  if (props.embedded) {
+    const reason = props.layout.block ?? (preview?.active ? '请先完成颜色试调。' : undefined);
+    return <section className="picture-batch" aria-label="选中歌词的布局">
+      <Button size="sm" variant="tonal" icon="wand_stars" isDisabled={!!reason || props.layout.busy}
+        aria-description={reason ?? `为选中的 ${range.count} 句选择布局`} onPress={props.layout.onOpen}>
+        应用布局…
+      </Button>
+      {reason ? <Note>{reason}</Note> : !range.contiguous && <Note>所选句子不连续。应用前需要确认连续范围。</Note>}
+    </section>;
+  }
   const clipBlock = props.clip.block;
   return (
     <div className="insp line-inspector">
-      {!props.embedded && <InspectorHead crumbs={[props.branchName]} title="已选句子" kind="句子" />}
+      <InspectorHead crumbs={[props.branchName]} title="已选句子" kind="句子" />
       <Group title="句子">
         <p className="line-text lines-summary">
           已选{lineRangeText(range)}{range.contiguous && `，共 ${range.count} 句`}
@@ -144,7 +159,7 @@ export function LinesSummary(props: {
             安排这几句…
           </Button>
           <Button variant="text" size="sm" icon="add" isDisabled={!!clipBlock || props.clip.busy} onPress={props.clip.onNew}>
-            {props.embedded ? '为这几句新建片段' : '将选中歌词创建为片段'}
+            将选中歌词创建为片段
           </Button>
         </div>
         {!range.contiguous && <Note>选中的句子不连续。打开后可选择连续段。</Note>}
@@ -158,32 +173,43 @@ export function LinesSummary(props: {
 }
 
 /** 本句微调：X、Y 偏移（所在容器参考框的百分比）、旋转、缩放；每改一项提交一条完整的四项；清除发 null。 */
-function TransformSection(props: { branchId: string; lineId: string; transform: LineLocalTransform | null; actions: LineActions; refreshing: boolean }) {
+function TransformSection(props: { embedded: boolean; branchId: string; lineId: string; transform: LineLocalTransform | null; actions: LineActions; refreshing: boolean }) {
   const { branchId, lineId, transform, actions } = props;
   const t = transform ?? NO_TRANSFORM;
   const disabled = !!actions.block || actions.busy;
-  const set = (patch: Partial<LineLocalTransform>) => void actions.run(lineTransformCommand(branchId, lineId, transform, patch), '已调整本句微调');
+  const set = (patch: Partial<LineLocalTransform>) => void actions.run(lineTransformCommand(branchId, lineId, transform, patch),
+    props.embedded ? '已更新本句位置与变换' : '已调整本句微调');
+  const reset = () => void actions.run({ type: 'orchestration.setLineLocalTransform', branchId, lineId, transform: null }, '已清除本句微调');
+  const offsets = (
+    <>
+      <NumberField label="X 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetXRatio)} disabled={disabled} onCommit={(v) => set({ offsetXRatio: ratio(v) })} />
+      <NumberField label="Y 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetYRatio)} disabled={disabled} onCommit={(v) => set({ offsetYRatio: ratio(v) })} />
+    </>
+  );
+  const transformFields = (
+    <>
+      <NumberField label="旋转" labelPlacement="inside" suffix="°" value={roundTo(t.rotationDegrees, 2)} disabled={disabled} onCommit={(rotationDegrees) => set({ rotationDegrees })} />
+      <NumberField label="缩放" labelPlacement="inside" step={0.01} suffix="×" value={roundTo(t.scale, 3)} greaterThan={0} disabled={disabled} onCommit={(scale) => set({ scale })} />
+    </>
+  );
+  const title = props.refreshing ? '本句微调 · 更新中' : '本句微调';
+  const help = <Note>偏移按所在容器参考框的宽高算，可以为负。也可以在画布上拖动这一句。</Note>;
+  if (props.embedded) return (
+    <PictureTransform title={title} rotationDegrees={t.rotationDegrees} scale={t.scale} block={actions.block}
+      position={<div className="g2 line-transform">
+        {offsets}
+        <IconButton icon="settings_backup_restore" size="sm" label="清除本句微调"
+          tooltip="恢复本句的位置、旋转和缩放" isDisabled={disabled || !transform} onPress={reset} />
+      </div>}
+      more={<><div className="g2">{transformFields}</div>{help}</>}
+    />
+  );
   return (
-    <Group
-      title={props.refreshing ? '本句微调 · 更新中' : '本句微调'}
-      extra={
-        <Button
-          variant="text"
-          size="sm"
-          isDisabled={disabled || !transform}
-          onPress={() => void actions.run({ type: 'orchestration.setLineLocalTransform', branchId, lineId, transform: null }, '已清除本句微调')}
-        >
-          清除本句微调
-        </Button>
-      }
-    >
-      <div className="g2 line-transform">
-        <NumberField label="X 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetXRatio)} disabled={disabled} onCommit={(v) => set({ offsetXRatio: ratio(v) })} />
-        <NumberField label="Y 偏移" labelPlacement="inside" suffix="%" value={toPercent(t.offsetYRatio)} disabled={disabled} onCommit={(v) => set({ offsetYRatio: ratio(v) })} />
-        <NumberField label="旋转" labelPlacement="inside" suffix="°" value={roundTo(t.rotationDegrees, 2)} disabled={disabled} onCommit={(rotationDegrees) => set({ rotationDegrees })} />
-        <NumberField label="缩放" labelPlacement="inside" step={0.01} suffix="×" value={roundTo(t.scale, 3)} greaterThan={0} disabled={disabled} onCommit={(scale) => set({ scale })} />
-      </div>
-      <Note>偏移按所在容器参考框的宽高算，可以为负；也可以在画布上拖动这一句。</Note>
+    <Group title={title} extra={
+      <Button variant="text" size="sm" isDisabled={disabled || !transform} onPress={reset}>清除本句微调</Button>
+    }>
+      <div className="g2 line-transform">{offsets}{transformFields}</div>
+      {help}
     </Group>
   );
 }

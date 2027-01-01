@@ -236,7 +236,7 @@ public sealed partial class FfmpegVideoFrameProvider
 
         private async Task RestartAsync(long target, CancellationToken token)
         {
-            var args = new List<string> { "-v", "error" };
+            var args = new List<string> { "-v", "error", "-nostdin" };
             AddSelfContainedArguments(args, _demuxer);
             bool useHwDecode = TryAddHardwareDecodeArguments(args);
             bool scaled = _outputWidth != Width || _outputHeight != Height;

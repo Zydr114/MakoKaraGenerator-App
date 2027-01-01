@@ -2,7 +2,7 @@ import { ObservableValue, type Unsubscribe } from '../../client';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import {
   clipTarget, MAX_TARGETS, PROJECT_TARGET, reconcileTargets,
-  targetKey, targetsSignature, type AppearanceTarget,
+  targetKey, targetsSignature, type AppearanceTarget, type ClipTarget,
 } from '../model/appearance-targets';
 import { linePlacement } from '../model/line-placement';
 import { lineRange, normalizeLineSelection, programOfNode } from '../model/orchestration';
@@ -16,14 +16,16 @@ export type PictureFocus =
   | { kind: 'targets'; targets: readonly AppearanceTarget[]; anchor: string }
   | { kind: 'leadIn'; branchId: string; id: string }
   | { kind: 'leadInStyle'; branchId: string }
-  | { kind: 'reselect'; message: string };
+  | { kind: 'reselect'; message: string; missingClip?: ClipTarget };
 
-export type PictureEntry = { branchId: string; lineId: string } & (
+type LyricEntry = { branchId: string; lineId: string } & (
   | { kind: 'lines'; lineIds?: readonly string[] }
+  | { kind: 'lineLeadIn' }
   | { kind: 'layout' }
 );
 
-type SelectionEntry = PictureEntry | { kind: 'band'; target: TimelineBandFocus };
+export type PictureEntry = LyricEntry | { kind: 'band'; target: TimelineBandFocus };
+type SelectionEntry = PictureEntry | { kind: 'legacy'; focus: PictureFocus };
 
 const MISSING = '原选区有对象已不存在。请重新选择，不会修改剩余对象或父级。';
 const TOO_MANY = `一次最多选择 ${MAX_TARGETS} 个对象，请缩小选区。`;
@@ -37,20 +39,46 @@ export class PictureSelection {
   private entry: SelectionEntry | undefined;
 
   /** 歌词分割或快编守卫放行后再登记，实际选中时按稳定 ID 重新找对象。 */
-  request(entry: SelectionEntry) {
+  request(entry: PictureEntry) {
     this.entry = entry;
+  }
+
+  /** 关闭旧版界面时沿用实际检查器目标，片段和前奏关联的行不作为新选区。 */
+  requestFromLegacy(page: 'appearance' | 'orchestration') {
+    if (page === 'appearance') {
+      const { targets, anchorKey, reselect } = this.appearance.state;
+      if (reselect || !targets.length) this.entry = { kind: 'legacy', focus: { kind: 'reselect', message: reselect ?? MISSING } };
+      else this.entry = { kind: 'legacy', focus: { kind: 'targets', targets, anchor: anchorKey ?? targetKey(targets[0]!) } };
+      return;
+    }
+    const { branchId, selectedLeadInId, leadInStyleFocus, selectedClipId, lineFocus, lineIds, lineAnchor, selectedId, rangeWarning } = this.orchestration.state;
+    if (leadInStyleFocus) this.entry = { kind: 'legacy', focus: { kind: 'leadInStyle', branchId } };
+    else if (selectedLeadInId) this.request({ kind: 'band', target: { kind: 'leadIn', id: selectedLeadInId, branchId } });
+    else if (selectedClipId) this.request({ kind: 'band', target: { kind: 'clip', id: selectedClipId, branchId } });
+    else if (rangeWarning) this.entry = { kind: 'legacy', focus: { kind: 'reselect', message: rangeWarning } };
+    else if (lineFocus && lineIds?.length) this.request({ kind: 'lines', branchId, lineId: lineAnchor ?? lineIds[0]!, lineIds });
+    else if (selectedId) this.request({ kind: 'band', target: { kind: 'node', id: selectedId, branchId } });
   }
 
   get openingView(): 'lyrics' | 'structure' | 'assignment' {
     const entry = this.entry;
-    if (entry?.kind === 'band') return entry.target.kind === 'node' ? 'structure' : 'assignment';
+    if (entry?.kind === 'legacy') {
+      if (entry.focus.kind === 'leadInStyle') return 'assignment';
+      return entry.focus.kind === 'targets' && entry.focus.targets[0]?.kind === 'node' ? 'structure' : 'lyrics';
+    }
+    if (entry?.kind === 'band') return entry.target.kind === 'node' ? 'structure' : entry.target.kind === 'clip' ? 'lyrics' : 'assignment';
     if (entry?.kind !== 'layout') return 'lyrics';
     const clips = this.orchestration.state.model?.programByBranch.get(entry.branchId)?.clips;
-    return clips?.some(c => c.lineIds.includes(entry.lineId)) ? 'assignment' : 'structure';
+    return clips?.some(c => c.lineIds.includes(entry.lineId)) ? 'lyrics' : 'structure';
   }
 
-  private openEntry(entry: PictureEntry) {
+  private openEntry(entry: LyricEntry) {
     const { branchId, lineId } = entry;
+    if (entry.kind === 'lineLeadIn') {
+      this.lines([lineId], lineId, branchId);
+      if (this.focus.kind === 'targets') this.orchestration.requestLineLeadIn({ branchId, lineId });
+      return;
+    }
     if (entry.kind === 'lines') {
       if (entry.lineIds && entry.lineIds.length > MAX_TARGETS) return this.invalidate(TOO_MANY);
       return this.lines(entry.lineIds ?? [lineId], lineId, branchId);
@@ -75,6 +103,12 @@ export class PictureSelection {
   private get branchId() { return this.orchestration.state.branchId; }
   private get navigation() { return this.session.navigationRange ?? this.session.navigationCursor; }
 
+  private restore(focus: PictureFocus) {
+    if (focus.kind === 'targets') this.choose(focus.targets, focus.anchor, false);
+    else if (focus.kind === 'reselect') this.invalidate(focus.message);
+    else this.selectLeadIn(focus.kind === 'leadIn' ? focus.id : undefined, focus.branchId);
+  }
+
   connect(): Unsubscribe {
     const { session, orchestration, appearance } = this;
     const unroute = orchestration.routeSelection(focus => this.fromOrchestration(focus));
@@ -83,7 +117,9 @@ export class PictureSelection {
     const branch = session.state.branchId;
     const entry = this.entry;
     this.entry = undefined;
-    if (entry?.kind === 'band') {
+    if (entry?.kind === 'legacy') {
+      this.restore(entry.focus);
+    } else if (entry?.kind === 'band') {
       const { kind, id, branchId } = entry.target;
       if (kind === 'leadIn') this.selectLeadIn(id, branchId);
       else this.choose([kind === 'clip' ? clipTarget(branchId, id) : { kind, nodeId: id, includeDescendants: false }], undefined, false);
@@ -96,9 +132,7 @@ export class PictureSelection {
     } else if (!this.initialized) {
       if (appearance.state.reselect) this.invalidate(appearance.state.reselect);
       else this.choose(appearance.state.targets, appearance.state.anchorKey, false);
-    } else if (this.focus.kind === 'targets') this.choose(this.targets, this.focus.anchor, false);
-    else if (this.focus.kind === 'reselect') this.invalidate(this.focus.message);
-    else this.selectLeadIn(this.focus.kind === 'leadIn' ? this.focus.id : undefined, this.focus.branchId);
+    } else this.restore(this.focus);
     this.initialized = true;
     this.cursor = this.navigation;
     const unsession = session.state$.subscribe(() => this.check());
@@ -117,15 +151,26 @@ export class PictureSelection {
 
   private check() {
     const focus = this.focus;
-    if (focus.kind === 'targets' && !this.valid(focus.targets)) this.invalidate(MISSING);
+    if (focus.kind === 'targets' && !this.valid(focus.targets)) {
+      const only = focus.targets.length === 1 && focus.targets[0];
+      if (only && only.kind === 'clip') this.invalidate('原片段已不存在。请重新选择歌词或片段。', only);
+      else this.invalidate(MISSING);
+    }
+    // 只在用户还没改选、原片段完整恢复时恢复焦点。不能把多选缩减为仍在的子集。
+    if (focus.kind === 'reselect' && focus.missingClip) {
+      const { model } = this.orchestration.state;
+      if (model?.revision === this.session.latestRevision && this.valid([focus.missingClip])) {
+        this.choose([focus.missingClip], undefined, false);
+      }
+    }
     if (focus.kind === 'leadIn' || focus.kind === 'leadInStyle') {
       const program = this.orchestration.state.model?.programByBranch.get(focus.branchId);
       if (!program || (focus.kind === 'leadIn' && !program.leadIns?.some(l => l.id === focus.id))) this.invalidate(MISSING);
     }
   }
 
-  private invalidate(message: string) {
-    this.state$.set({ kind: 'reselect', message });
+  private invalidate(message: string, missingClip?: ClipTarget) {
+    this.state$.set({ kind: 'reselect', message, ...(missingClip && { missingClip }) });
     this.appearance.pauseTargets(false);
     this.appearance.requireReselection(message);
     this.orchestration.projectSelection(this.session.state.branchId, { kind: 'none' });

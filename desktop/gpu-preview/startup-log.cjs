@@ -53,15 +53,16 @@ function createStartupLog(base) {
 }
 
 function firstFrameWatch(write, snapshot) {
-  let timer, started, receivedAt;
+  let timer, started, receivedAt, generation;
   let attempt = 0;
   const stop = () => { clearTimeout(timer); timer = undefined; };
   const mark = (event, fields = {}) => {
     if (timer) write(event, {attempt, elapsedMs:Math.round(performance.now() - started), ...fields});
   };
-  function begin() {
+  function begin(replacement) {
     stop();
     attempt++;
+    generation = replacement?.inputGeneration;
     started = performance.now();
     receivedAt = undefined;
     const check = () => {
@@ -71,19 +72,20 @@ function firstFrameWatch(write, snapshot) {
     };
     timer = setTimeout(check, 5000);
     timer.unref();
-    mark('requested');
+    if (generation === undefined) mark('requested');
+    else mark('input-updated', {pid:replacement.workerPid, generation});
   }
   return {
     begin, mark, stop,
     get waiting() { return !!timer; },
     received(metadata) {
-      if (!timer || receivedAt !== undefined) return;
+      if (!timer || receivedAt !== undefined || (generation !== undefined && metadata.inputGeneration !== generation)) return;
       receivedAt = performance.now();
       const renderMs = (Number(metadata.producerReadyMonotonicNs) - Number(metadata.renderStartMonotonicNs)) / 1e6;
       mark('first-frame', {frame:Number.isSafeInteger(metadata.frameSeq) ? metadata.frameSeq : undefined, renderMs});
     },
     drawn(data) {
-      if (!timer) return;
+      if (!timer || (generation !== undefined && data.inputGeneration !== generation)) return;
       mark('drawn', {frame:Number.isSafeInteger(data.frameSeq) ? data.frameSeq : undefined, drawMs:Number.isFinite(data.drawMs) ? data.drawMs : undefined,
         firstReceiveToDrawMs:receivedAt === undefined ? undefined : performance.now() - receivedAt});
       stop();

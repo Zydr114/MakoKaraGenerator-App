@@ -200,6 +200,78 @@ test('validateDistAsync and validateDesktopDeploymentAsync validate off-thread, 
   }
 });
 
+test('bounded parallel hashing validates mixed large and small files, fast-fails on tamper and cleans up workers on abort', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'mako-dist-parallel-test-'));
+  try {
+    makeFixtureDeployment(tmp, { withGpu: true });
+    const manifestPath = join(tmp, 'deployment.json');
+    const manifest = JSON.parse(require('node:fs').readFileSync(manifestPath, 'utf8'));
+
+    // Add large native-like files plus dozens of small DLLs to exercise multi-worker LPT partitioning.
+    const largeA = Buffer.alloc(6 * 1024 * 1024, 0x41);
+    const largeB = Buffer.alloc(5 * 1024 * 1024, 0x42);
+    const largeC = Buffer.alloc(4 * 1024 * 1024, 0x43);
+    const extraFiles = [
+      ['worker/large-a.bin', largeA],
+      ['worker/large-b.bin', largeB],
+      ['server/large-c.bin', largeC],
+    ];
+    for (let i = 0; i < 40; i++) {
+      extraFiles.push([`worker/small-${String(i).padStart(2, '0')}.dll`, Buffer.alloc(32 * 1024, i & 0xff)]);
+    }
+    for (const [rel, body] of extraFiles) {
+      writeFileSync(join(tmp, rel), body);
+      manifest.files[rel] = sha256(body);
+    }
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    // Verify bounded worker count selection and byte-balanced partitioning
+    const tinyTasks = [{ relPath: 'a', fullPath: '/a', expected: 'x', size: 128 }];
+    assert.equal(backendHost.selectHashWorkerCount(tinyTasks), 1);
+    const bigTasks = extraFiles.map(([rel, body]) => ({
+      relPath: rel,
+      fullPath: join(tmp, rel),
+      expected: manifest.files[rel],
+      size: body.length,
+    }));
+    const selectedWorkers = backendHost.selectHashWorkerCount(bigTasks, 4);
+    assert.ok(selectedWorkers >= 1 && selectedWorkers <= backendHost.MAX_HASH_WORKERS);
+    const partitions = backendHost.partitionHashTasks(bigTasks, 4);
+    assert.equal(partitions.length, 4);
+    assert.equal(partitions.reduce((sum, batch) => sum + batch.length, 0), bigTasks.length);
+
+    // Parallel validation succeeds and issues a genuine verifiedDeployment token
+    const validated = await backendHost.validateDesktopDeploymentAsync(tmp, '45.2.1', { maxWorkers: 4 });
+    assert.equal(validated.deployment.version, backendHost.EXPECTED_PRODUCT_VERSION);
+    assert.ok(validated.verifiedDeployment);
+
+    // Single-file tamper fast-fails with exact integrity mismatch message and leaves no lingering workers
+    writeFileSync(join(tmp, 'worker/small-17.dll'), Buffer.alloc(32 * 1024, 0xee));
+    await assert.rejects(
+      backendHost.validateDesktopDeploymentAsync(tmp, '45.2.1', { maxWorkers: 4 }),
+      /deployment integrity mismatch: worker\/small-17\.dll/,
+    );
+    if (typeof process.getActiveResourcesInfo === 'function') {
+      assert.equal(process.getActiveResourcesInfo().includes('Worker'), false);
+    }
+
+    // Restore tampered file, then abort mid-validation and ensure AbortError + zero lingering workers
+    writeFileSync(join(tmp, 'worker/small-17.dll'), Buffer.alloc(32 * 1024, 17));
+    const controller = new AbortController();
+    const pending = backendHost.validateDesktopDeploymentAsync(tmp, '45.2.1', {
+      signal: controller.signal,
+      maxWorkers: 4,
+    });
+    setTimeout(() => controller.abort(), 5);
+    await assert.rejects(pending, (error) => error.name === 'AbortError');
+    if (typeof process.getActiveResourcesInfo === 'function') {
+      assert.equal(process.getActiveResourcesInfo().includes('Worker'), false);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('startStaticWebServer enforces loopback, Host, bootstrap same-origin and serves static assets', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'mako-web-test-'));
   writeFileSync(join(tmp, 'index.html'), '<!doctype html><html>ok</html>');

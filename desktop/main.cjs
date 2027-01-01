@@ -46,6 +46,7 @@ let standaloneResources;
 let broker;
 let shmBridge;
 let webServer;
+let pendingWebServerStart = null;
 let backendProcess;
 let pendingBackendStart = null;
 let splash = null;
@@ -55,7 +56,7 @@ const startupAbortController = new AbortController();
 let previewTransport = resolvePreviewTransport({platform:process.platform,envValue:process.env.MAKO_PREVIEW_TRANSPORT}).transport;
 const resolveDefaultTransport = () => config?.transport ?? previewTransport;
 
-async function resolveStandaloneResourcesAsync(options = {}) {
+function locateStandaloneResources() {
   const resourcesDir = process.resourcesPath;
   const packagedFrontend = path.join(resourcesDir, 'frontend-dist');
   const packagedBackend = path.join(resourcesDir, 'backend-dist');
@@ -73,7 +74,10 @@ async function resolveStandaloneResourcesAsync(options = {}) {
     }
     backendDist = JSON.parse(fs.readFileSync(pointer, 'utf8')).dist;
   }
-  const validated = await validateDesktopDeploymentAsync(backendDist, '45.2.1', options);
+  return { frontendDist, backendDist };
+}
+
+function finalizeStandaloneResources(located, validated) {
   if (!compatibleProductVersion(validated.deployment.version)) {
     throw new Error(`桌面后端部署版本 ${validated.deployment.version} 与当前应用不兼容。`);
   }
@@ -88,7 +92,7 @@ async function resolveStandaloneResourcesAsync(options = {}) {
     throw new Error('Desktop SHM bridge payload mismatch');
   }
   return {
-    frontendDist,
+    frontendDist: located.frontendDist,
     backendDist: validated.dist,
     brokerAddon,
     brokerAddonSha256,
@@ -259,7 +263,16 @@ function shutdownOwnedRuntime(timeoutMs = 15000) {
   standaloneStopPromise ??= (async () => {
     const backendTimeoutMs = Math.max(1000, timeoutMs - 2000);
     const tasks = [];
-    if (webServer) tasks.push(webServer.close().catch(() => {}));
+    if (webServer) {
+      const activeWebServer = webServer;
+      webServer = null;
+      tasks.push(activeWebServer.close?.().catch(() => {}));
+    } else if (pendingWebServerStart) {
+      tasks.push(pendingWebServerStart.then((server) => {
+        if (webServer === server) webServer = null;
+        return server?.close?.();
+      }).catch(() => {}));
+    }
     if (pendingBackendStart) {
       tasks.push(pendingBackendStart.then((proc) => proc?.stop?.(backendTimeoutMs)).catch(() => {}));
     }
@@ -762,24 +775,73 @@ if(singleInstanceGranted)(async()=>{
   splash.show('validating')?.once('show', () => startupStage('splash-visible'));
 
   if (standaloneMode) {
-    // Validate files concurrently with Electron's adapter query. Do not load
-    // native code, bind a server or start a Worker until both have succeeded.
+    // Overlap independent cold-start probes: GPU enumeration, static frontend
+    // server binding, and deployment validation. Do not load native addons or
+    // start the backend process until deployment validation has succeeded.
     const portable = windowsPortable ? require('./runtime/windows-portable.cjs') : null;
-    const validation = { signal: startupAbortController.signal };
+    const located = portable
+      ? portable.locateWindowsPortableResources(process.resourcesPath)
+      : locateStandaloneResources();
+    const probeAbortController = new AbortController();
+    const forwardStartupAbort = () => probeAbortController.abort();
+    if (startupAbortController.signal.aborted) {
+      probeAbortController.abort();
+    } else {
+      startupAbortController.signal.addEventListener('abort', forwardStartupAbort, { once: true });
+    }
+    const validation = { signal: probeAbortController.signal };
     const probesStarted = performance.now();
-    const [graphics, resources] = await Promise.all([
-      app.getGPUInfo('complete').then(info => {
-        startupStage('gpu-info', probesStarted);
-        return info;
-      }),
-      (portable
-        ? portable.resolveWindowsPortableResourcesAsync(process.resourcesPath, validation)
-        : resolveStandaloneResourcesAsync(validation)).then(verified => {
-        startupStage('deployment', probesStarted);
-        return verified;
-      }),
-    ]);
-    if (startupCancelled()) return;
+    const webServerPromise = startStaticWebServer({
+      distRoot: located.frontendDist,
+      port: 5180,
+      allowFallbackPort: true,
+      getBootstrap: () => backendProcess?.info,
+      dictFetch: (url, init) => net.fetch(url, init),
+      marketFetch: (url, init) => fetchMarketWithElectron(net, url, init),
+    }).then((server) => {
+      webServer = server;
+      startupStage('web-server', probesStarted);
+      return server;
+    });
+    pendingWebServerStart = webServerPromise;
+
+    const cleanupOverlappedWebServer = async () => {
+      const server = webServer ?? await webServerPromise.catch(() => null);
+      if (server) {
+        if (webServer === server) webServer = null;
+        await server.close?.().catch(() => {});
+      }
+    };
+
+    let graphics;
+    let resources;
+    try {
+      [graphics, , resources] = await Promise.all([
+        app.getGPUInfo('complete').then((info) => {
+          startupStage('gpu-info', probesStarted);
+          return info;
+        }),
+        webServerPromise,
+        validateDesktopDeploymentAsync(located.backendDist, '45.2.1', validation).then((validated) => {
+          const finalized = portable
+            ? portable.finalizeWindowsPortableResources(located, validated)
+            : finalizeStandaloneResources(located, validated);
+          startupStage('deployment', probesStarted);
+          return finalized;
+        }),
+      ]);
+    } catch (error) {
+      probeAbortController.abort();
+      await cleanupOverlappedWebServer();
+      throw error;
+    } finally {
+      startupAbortController.signal.removeEventListener('abort', forwardStartupAbort);
+      pendingWebServerStart = null;
+    }
+    if (startupCancelled()) {
+      await cleanupOverlappedWebServer();
+      return;
+    }
     gpuInfo = graphics;
     standaloneResources = resources;
     const selectedTransport = resolvePreviewTransport({platform:process.platform,
@@ -795,19 +857,10 @@ if(singleInstanceGranted)(async()=>{
       if (standaloneResources.brokerAddon) broker = require(standaloneResources.brokerAddon);
       if (standaloneResources.shmAddon) shmBridge = require(standaloneResources.shmAddon);
     }
-    if (startupCancelled()) return;
-    splash.update('web-server');
-    const webStarted = performance.now();
-    webServer = await startStaticWebServer({
-      distRoot: standaloneResources.frontendDist,
-      port: 5180,
-      allowFallbackPort: true,
-      getBootstrap: () => backendProcess?.info,
-      dictFetch: (url, init) => net.fetch(url, init),
-      marketFetch: (url, init) => fetchMarketWithElectron(net, url, init),
-    });
-    if (startupCancelled()) return;
-    startupStage('web-server', webStarted);
+    if (startupCancelled()) {
+      await cleanupOverlappedWebServer();
+      return;
+    }
     splash.update('backend');
     const consumerId = randomBytes(16).toString('hex');
     const consumerSecret = randomBytes(32).toString('hex');

@@ -49,6 +49,11 @@ public sealed class McpReviewTests
             Assert.True(await lease.VerifyHashAsync());
             Assert.False(next.DeleteMcpReviewArtifact(film));
         }
+        var last = await next.ReadMcpReviewFrameAsync(film, film.FrameCount - 1, TestMediaToolPaths.Ffmpeg);
+        Assert.True(last.Accepted, last.Error?.ToString());
+        Assert.Equal("PNG"u8.ToArray(), last.Response![1..4]);
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(next.McpCollaborationRoot, "frames")));
+        Assert.Equal(BackendErrorCode.InvalidRequest, (await next.ReadMcpReviewFrameAsync(film, film.FrameCount, TestMediaToolPaths.Ffmpeg)).Error!.Code);
         Assert.True(next.DeleteMcpReviewArtifact(film));
         Assert.Equal(BackendErrorCode.ExportArtifactExpired, (await next.AcquireMcpReviewReadAsync(film)).Error!.Code);
     }

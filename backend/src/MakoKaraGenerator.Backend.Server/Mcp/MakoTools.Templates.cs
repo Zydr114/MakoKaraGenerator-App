@@ -30,11 +30,20 @@ internal sealed partial class MakoTools
         };
     }
 
+    private static bool IsAuthorizedPackage(McpGrant grant, string expectedRevision, EffectPackageReferenceDto? package) =>
+        package switch
+        {
+            { Kind: "asset", PackageAssetId: { } id } => grant.OwnsAsset(id, "mkfx"),
+            { Kind: "library", LibraryId: "builtin" or "personal" } => true,
+            { Kind: "project" } => package.ProjectSessionId == grant.Project && package.ProjectRevision == expectedRevision,
+            _ => false,
+        };
+
     [McpServerTool(Name = "mako_template_write", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("对 personal 库执行 create 或 replace，需精确 libraryRevision（空库 missing）。替换前保存可导入的 .mktpl，返回 backupId。工程撤销不影响模板库。应用与显式更新用 mako_edit，命令的 templateRevision 填本调用返回的库 revision。")]
+    [Description("对 personal 库执行 create、replace、copy、rename 或 delete，需精确 libraryRevision（空库 missing）。替换、改名和删除前备份 .mktpl，返回 backupId。工程撤销不影响模板库。应用与更新用 mako_edit，命令的 templateRevision 填本调用返回的库 revision。")]
     public Task<CallToolResult> TemplateWrite(string bindingId, string roundId, string expectedRevision, string operationId,
         string libraryRevision,
-        [Description("完整对象 {type:'create'|'replace',definitionFormat:'full',definition:{name,kind,style,properties,effectRecipes,packages}}。replace 还需要 templateId。packages 使用 mako_mkfx_inspect.reference 或模板详情的引用。")]
+        [Description("type=create/replace 需 definitionFormat=full 和完整 definition。除 create 均需 templateId。rename、copy 需 name。copy 另需 sourceLibraryId 和 sourceRevision。")]
         JsonElement command, CancellationToken cancellationToken)
     {
         TemplateLibraryCommandDto? intent;
@@ -46,25 +55,16 @@ internal sealed partial class MakoTools
             ReplaceTemplateCommandDto { DefinitionFormat: "full", Definition: FullTemplateDefinitionDto full } => full,
             _ => null,
         };
-        if (definition is null || string.IsNullOrWhiteSpace(libraryRevision))
-            return Task.FromResult(Invalid("请指定库修订，并提交 definitionFormat=full 的 create 或 replace 命令。"));
+        if (string.IsNullOrWhiteSpace(libraryRevision) || (definition is null &&
+            intent is not (CopyTemplateCommandDto { SourceLibraryId: "builtin" or "personal" } or RenameTemplateCommandDto or DeleteTemplateCommandDto)))
+            return Task.FromResult(Invalid("请检查库修订和命令。创建或替换需要 definitionFormat=full，复制来源仅限 builtin 或 personal。"));
 
         return LibraryWrite<McpTemplateReceipt>(bindingId, roundId, expectedRevision, operationId, "mako_template_write",
             new { libraryRevision, command }, (grant, canWrite) =>
             {
-                foreach (var package in definition.Packages)
-                {
-                    bool allowed = package.Kind switch
-                    {
-                        "asset" => package.PackageAssetId is not null && grant.PackageAssets.ContainsKey(package.PackageAssetId),
-                        "library" => package.LibraryId is "builtin" or "personal",
-                        "project" => package.ProjectSessionId == grant.Project && package.ProjectRevision == expectedRevision,
-                        _ => false,
-                    };
-                    if (!allowed)
-                        return Task.FromResult(BackendOperationResult<McpTemplateReceipt>.Rejected(
-                            new(BackendErrorCode.ResourceUnauthorized, "包引用不属于当前上传、授权工程或模板库。", "command.definition.packages")));
-                }
+                if (definition?.Packages.Any(package => !IsAuthorizedPackage(grant, expectedRevision, package)) == true)
+                    return Task.FromResult(BackendOperationResult<McpTemplateReceipt>.Rejected(
+                        new(BackendErrorCode.ResourceUnauthorized, "包引用不属于当前上传、授权工程或模板库。", "command.definition.packages")));
                 return projects.WriteMcpTemplateAsync(grant.Owner, grant.Project, expectedRevision,
                     new(libraryRevision, NewFrameMetadata(), intent!), canWrite);
             }, cancellationToken, r => new

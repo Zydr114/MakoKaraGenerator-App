@@ -14,8 +14,9 @@ public sealed partial class ProjectSessionRegistry
     {
         if (_persistence is null || !TryGet(clientId, projectId, out var session))
             return BackendOperationResult<McpTemplateReceipt>.Rejected(MissingSessionError(projectId));
-        if (request.Command is not (CreateTemplateCommandDto or ReplaceTemplateCommandDto))
-            return Reject<McpTemplateReceipt>(BackendErrorCode.CommandNotSupported, "仅支持创建或替换个人模板。");
+        if (request.Command is not (CreateTemplateCommandDto or ReplaceTemplateCommandDto or CopyTemplateCommandDto
+            or RenameTemplateCommandDto or DeleteTemplateCommandDto))
+            return Reject<McpTemplateReceipt>(BackendErrorCode.CommandNotSupported, "不支持此个人模板命令。");
 
         string? backupId = null;
         bool writer = false;
@@ -31,7 +32,7 @@ public sealed partial class ProjectSessionRegistry
 
         async Task<BackendErrorResponse?> BeforeCommit(PreparedTemplateLibraryEdit prepared)
         {
-            if (prepared.Changed && request.Command is ReplaceTemplateCommandDto)
+            if (prepared.Changed && request.Command is ReplaceTemplateCommandDto or RenameTemplateCommandDto or DeleteTemplateCommandDto)
             {
                 // The personal library gate still holds the exact source used by the CAS.
                 // Build and verify the self-contained backup off the project writer.
@@ -60,7 +61,7 @@ public sealed partial class ProjectSessionRegistry
                     }
                 }
                 catch (Exception error) when (error is EffectPackageException or IOException or UnauthorizedAccessException or InvalidDataException)
-                { return new(BackendErrorCode.CommandRejected, "无法写入或校验旧模板的 .mktpl 备份，已取消替换。"); }
+                { return new(BackendErrorCode.CommandRejected, "无法写入或校验旧模板的 .mktpl 备份，已取消修改。"); }
             }
             // Do not wait on another writer while holding the library gate.
             writer = await session.Writer.WaitAsync(0).ConfigureAwait(false);
@@ -70,6 +71,6 @@ public sealed partial class ProjectSessionRegistry
             return CheckPersistenceMutation(session, expectedRevision);
         }
 
-        static BackendErrorResponse Quota() => new(BackendErrorCode.ResourceQuotaExceeded, "模板备份超过存储配额，已取消替换。");
+        static BackendErrorResponse Quota() => new(BackendErrorCode.ResourceQuotaExceeded, "模板备份超过存储配额，已取消修改。");
     }
 }

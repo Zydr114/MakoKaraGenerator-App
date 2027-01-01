@@ -148,7 +148,7 @@ internal sealed partial class MakoTools
             catch (ArgumentException)
             { return BackendOperationResult<DraftHead>.Rejected(new(BackendErrorCode.InvalidRequest, "请核对骨架名称和包 ID。")); }
         }
-        else if (!grant.PackageAssets.ContainsKey(assetId!)) return BackendOperationResult<DraftHead>.Rejected(NoAsset());
+        else if (!grant.OwnsAsset(assetId, "mkfx")) return BackendOperationResult<DraftHead>.Rejected(NoAsset());
         if (await LibraryHeadAsync(grant, expectedRevision, canWrite).ConfigureAwait(false) is { } conflict)
             return BackendOperationResult<DraftHead>.Rejected(conflict);
         var created = await projects.CreateAuthorDraftAsync(grant.Owner, new(assetId, exportId!, name, NewFrameMetadata())).ConfigureAwait(false);

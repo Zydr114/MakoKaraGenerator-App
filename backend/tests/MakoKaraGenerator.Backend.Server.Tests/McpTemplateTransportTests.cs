@@ -23,6 +23,44 @@ public sealed partial class McpTransportTests
     }
 
     [Fact]
+    public async Task TemplateCopyChecksBothRevisionsAndDestructiveChangesRetainRecoveryArchives()
+    {
+        await using var f = await Fixture.Create();
+        f.Projects.ConfigureTemplateLibrary();
+        await using var agent = await Connect(await Issue(f, true, true));
+        var (bindingId, roundId) = await StartPackageRound(agent);
+        var builtin = Data(await Invoke(agent, "mako_template_read", new { bindingId, view = "list", libraryId = "builtin" }));
+        string sourceId = builtin.GetProperty("templates")[0].GetProperty("templateId").GetString()!;
+        string sourceRevision = builtin.GetProperty("revision").GetString()!;
+        ValueTask<CallToolResult> Write(string operationId, string libraryRevision, TemplateLibraryCommandDto command) =>
+            Invoke(agent, "mako_template_write", new { bindingId, roundId, expectedRevision = "0", operationId, libraryRevision, command });
+        var copy = new CopyTemplateCommandDto("builtin", sourceRevision, sourceId, "Copy");
+        ToolError(await Write("wrong-source", "missing", copy with { SourceRevision = "missing" }), "revisionConflict");
+        ToolError(await Write("wrong-library", "missing", copy with { SourceLibraryId = "foreign" }), "invalidRequest");
+        var copied = Data(await Write("copy", "missing", copy));
+        string id = copied.GetProperty("templateId").GetString()!;
+        Assert.NotEqual(sourceId, id);
+        string revision = copied.GetProperty("revision").GetString()!;
+        var renamed = Data(await Write("rename", revision, new RenameTemplateCommandDto(id, "Renamed")));
+        string next = renamed.GetProperty("revision").GetString()!;
+        var delete = new DeleteTemplateCommandDto(id);
+        ToolError(await Write("stale", revision, delete), "revisionConflict");
+        var deleted = Data(await Write("delete", next, delete));
+        Assert.Equal(deleted.GetRawText(), Data(await Write("delete", next, delete)).GetRawText());
+        var personal = Data(await Invoke(agent, "mako_template_read", new { bindingId, view = "list", libraryId = "personal" }));
+        Assert.Empty(personal.GetProperty("templates").EnumerateArray());
+        string root = Path.Combine(f._directory.Path, "state", "collaboration", "template-backups");
+        foreach (var (receipt, name) in new[] { (renamed, "Copy"), (deleted, "Renamed") })
+        {
+            string path = Path.Combine(root, receipt.GetProperty("backupId").GetString() + ".mktpl");
+            var restored = Assert.Single(await StyleTemplateTransfer.ReadArchiveAsync(path));
+            Assert.Equal(id, restored.Id);
+            Assert.Equal(name, restored.Name);
+        }
+        Assert.Equal(2, Directory.GetFiles(root).Length);
+    }
+
+    [Fact]
     public async Task PackageTemplateReplacementRetainsRecoverableClosureAndHonorsLibraryCas()
     {
         await using var f = await Fixture.Create();

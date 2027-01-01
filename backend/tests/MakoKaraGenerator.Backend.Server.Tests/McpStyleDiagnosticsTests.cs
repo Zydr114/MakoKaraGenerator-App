@@ -1,6 +1,5 @@
 using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
-using ModelContextProtocol.Client;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
@@ -114,8 +113,54 @@ public sealed partial class McpTransportTests
         var branch = Assert.Single(diagnostics.GetProperty("targets").EnumerateArray(),
             target => target.GetProperty("target").GetProperty("kind").GetString() == "branch");
         Assert.Equal(0, branch.GetProperty("shadowedCount").GetInt32());
+        var branchId = branch.GetProperty("applicationId").GetString();
         Assert.All(diagnostics.GetProperty("properties").EnumerateArray().Where(field =>
-            field.GetProperty("applicationId").GetString() == branch.GetProperty("applicationId").GetString()),
+            field.GetProperty("applicationId").GetString() == branchId),
             field => Assert.Equal("applied", field.GetProperty("status").GetString()));
+        Assert.Equal(branchId, Assert.Single(diagnostics.GetProperty("nested").EnumerateArray()).GetProperty("atApplicationId").GetString());
+    }
+
+    [Fact]
+    public async Task PresetDiagnosticsSeparateTheDirectValueFromMoreSpecificTemplateAndBoundNestedChecks()
+    {
+        await using var f = await Fixture.Create();
+        f.Projects.ConfigureTemplateLibrary();
+        await using var agent = await Connect(await Issue(f, true, true));
+        var (bindingId, roundId) = await StartPackageRound(agent);
+        var style = (await FirstBuiltin(agent, bindingId)).Style;
+        var lyrics = Data(await Invoke(agent, "mako_project_read", new { bindingId, view = "lyrics", branchId = "primary", expectedRevision = "0" }));
+        var line = lyrics.GetProperty("lines")[0];
+        string? lineId = line.GetProperty("id").GetString(), tokenId = line.GetProperty("tokens")[0].GetProperty("id").GetString();
+        async Task<JsonElement> Create(string name, int size, string libraryRevision) =>
+            Data(await Invoke(agent, "mako_template_write", new
+            {
+                bindingId, roundId, expectedRevision = "0", operationId = name, libraryRevision,
+                command = new CreateTemplateCommandDto(new FullTemplateDefinitionDto(name, TemplateKind.Composite,
+                    style with { Typography = style.Typography with { FontSizePx = size } }, ["typography.fontSizePx"], [], []), "full"),
+            }));
+        var parent = await Create("Parent", 84, "missing");
+        var child = await Create("Child", 70, parent.GetProperty("revision").GetString()!);
+        string? revision = child.GetProperty("revision").GetString();
+        var receipt = Data(await Invoke(agent, "mako_edit", new
+        {
+            bindingId, roundId, operationId = "apply", expectedRevision = "0",
+            edits = new ProjectCommandDto[]
+            {
+                new ApplyPresetApplicationCommandDto("personal", parent.GetProperty("templateId").GetString(), revision, [new("project")], null),
+                new ApplyPresetApplicationCommandDto("personal", child.GetProperty("templateId").GetString(), revision,
+                    [new("branch", "primary"), new("line", "primary", lineId), new("token", "primary", lineId, tokenId)], null),
+            },
+        }));
+        var diagnostics = receipt.GetProperty("styleDiagnostics");
+        Assert.True(diagnostics.GetProperty("truncated").GetBoolean());
+        Assert.Equal(2, diagnostics.GetProperty("nested").GetArrayLength());
+        var first = diagnostics.GetProperty("properties")[0];
+        Assert.Equal("shadowed", first.GetProperty("status").GetString());
+        Assert.Equal(84, first.GetProperty("templateValue").GetInt32());
+        Assert.Equal(70, first.GetProperty("effectiveValue").GetInt32());
+        Assert.Equal($"presetApplications.{first.GetProperty("atApplicationId").GetString()}.snapshot.style",
+            first.GetProperty("sourcePath").GetString());
+        Assert.Equal(0, diagnostics.GetProperty("targets")[0].GetProperty("shadowedCount").GetInt32());
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(diagnostics.GetRawText()), 1, 16 * 1024);
     }
 }

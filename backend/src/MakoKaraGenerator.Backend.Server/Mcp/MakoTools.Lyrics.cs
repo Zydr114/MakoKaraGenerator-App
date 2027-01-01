@@ -57,11 +57,13 @@ internal sealed partial class MakoTools
 
         return Write(bindingId, operationId, "lyrics:" + action, roundId, async (grant, metadata, retry, canWrite) =>
         {
+            ReviewJournal? approved = null;
             if (!retry || !grant.LyricsReceipts.Contains(operationId))
             {
                 if (roundId is null)
                 {
-                    if (!await ApprovedDeliveryAsync(grant, expectedRevision).ConfigureAwait(false))
+                    approved = await ApprovedJournalAsync(grant, expectedRevision).ConfigureAwait(false);
+                    if (approved is null)
                         return Failure(new(BackendErrorCode.SessionConflict, "请先核对制作轮或最新批准的工程修订。"));
                 }
                 else if (grant.Round is not { } round || round.RoundId != roundId)
@@ -69,12 +71,13 @@ internal sealed partial class MakoTools
                 else if (expectedRevision != round.HeadRevision)
                     return Failure(new(BackendErrorCode.RevisionConflict, "工程已偏离当前制作轮。", "expectedRevision"));
             }
-            if (!canWrite()) return Failure(new(BackendErrorCode.ReadOnlySession, "用户已暂停或撤销写入。"));
+            bool CanPublish() => canWrite() && (approved is null || Approved(approved, expectedRevision));
+            if (!CanPublish()) return Failure(new(BackendErrorCode.ReadOnlySession, "用户已暂停或撤销写入。"));
 
             if (plan)
             {
                 var result = await projects.PlanLyricsExportAsync(grant.Owner, grant.Project,
-                    new(expectedRevision, branchId, format!, options ?? new(), metadata, scope ?? "branch")).ConfigureAwait(false);
+                    new(expectedRevision, branchId, format!, options ?? new(), metadata, scope ?? "branch"), CanPublish).ConfigureAwait(false);
                 if (result.Error is { } error) return Failure(error);
                 grant.LyricsReceipts.Add(operationId);
                 grant.LyricsPlans.TryAdd(result.Response!.PlanId, 0);
@@ -83,7 +86,7 @@ internal sealed partial class MakoTools
             if (!grant.LyricsPlans.ContainsKey(planId!))
                 return Failure(new(BackendErrorCode.ResourceUnauthorized, "只能使用本授权制定的歌词导出计划。", "planId"));
             var exported = await projects.ExportLyricsAsync(grant.Owner, grant.Project,
-                new(expectedRevision, planId!, acceptLosses!.Value, metadata)).ConfigureAwait(false);
+                new(expectedRevision, planId!, acceptLosses!.Value, metadata), CanPublish).ConfigureAwait(false);
             if (exported.Error is { } failure) return Failure(failure);
             var file = exported.Response!;
             grant.LyricsReceipts.Add(operationId);

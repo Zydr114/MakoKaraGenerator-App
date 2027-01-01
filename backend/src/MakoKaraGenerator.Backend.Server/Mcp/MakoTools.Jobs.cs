@@ -8,9 +8,6 @@ namespace MakoKaraGenerator.Backend.Server;
 
 internal sealed partial class MakoTools
 {
-    private async Task<bool> ApprovedDeliveryAsync(McpGrant grant, string expectedRevision) =>
-        await ApprovedJournalAsync(grant, expectedRevision).ConfigureAwait(false) is not null;
-
     private static bool Approved(ReviewJournal journal, string revision) =>
         journal.ForAgent() is { State: "approved" } review && !ReviewJournal.NeedsReconcile(review, revision);
 

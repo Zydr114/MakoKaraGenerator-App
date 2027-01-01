@@ -6,7 +6,10 @@
 
 每次制作写入都传 `bindingId`、`roundId`、`expectedRevision` 和唯一的 `operationId`。同一请求重试时保持参数不变。以下读取均需 `bindingId`。
 
-1. 通过 `mako_asset_import` 上传已获准读取的文件。传 `kind`、不含目录的 `fileName` 和 `base64`。普通素材为 `lyrics`、`audio`、`image` 或 `video`。`mkfx`、`templateArchive`、`authorResource`、`audioModel` 另需库权限。每次只传一个文件，每块独立编码，解码后最多 384 KiB。非末块 `final=false`，后续附返回的 `uploadId` 和字节 `offset`，每块用新操作 ID。末块取 `assetId` 与摘要。`mako_asset_read` 支持 `metadataOnly=true` 或从 `offset` 回读本授权上传的素材。
+1. 使用 `mako_asset_import` 导入已获准的素材。每次传 `bindingId`、`roundId`、`expectedRevision`、`operationId` 和用途 `kind`。普通素材为 `lyrics`、`audio`、`image` 或 `video`。`mkfx`（默认）、`templateArchive`、`authorResource`、`audioModel` 另需库权限。单文件不超过 64 MiB，音频模型不超过 128 MiB，同时受部署配额限制。
+   - 本地文件优先。读取 `mako_status` 的 `localFiles`，通过正常文件复制把副本放入 `inboxPath`，传 `relativePath:"demo.mkfx"`。避免重名和覆盖。用户另选了专用目录且 `workspace=true` 时可直接传 `directory:"workspace",relativePath:"dist/demo.mkfx"`。只读普通文件，不能传绝对路径、链接或上级路径。两种方式均可加 `expectedSha256` 校验，省略 `fileName`、`base64` 和分块参数。导入后核对返回的摘要，只清理自己放入投递目录的副本。重试原操作会取原回执，重建文件需新操作 ID。
+   - 仅当本地路径不可用而客户端能可靠编码时，使用不含目录的 `fileName` 和逐块独立编码的 `base64`。每块解码后最多 384 KiB。非末块 `final=false`，续传用返回的 `uploadId` 和字节 `offset`，每块用新操作 ID。不要在对话中复述二进制。
+   - `mako_asset_read` 支持 `metadataOnly=true` 读取摘要，或从 `offset` 分块回读本授权上传的素材。
 2. 导入歌词前用 `mako_lyrics_import_plan` 检查格式、编码、分支和损失。核对原打轴的保留方式。切勿把上传当作已导入。
 3. 用 `mako_describe({bindingId,commandType})` 查参数。`standaloneCommandTypes` 中的命令单独交给 `mako_command` 的 `command` 字段。`lyrics.importAsset`、`audio.replaceAsset` 和 `composition.setBackgroundAsset` 引用相应用途的 `assetId`。`audio.clear` 会移除工程音频。
 4. 提交后按返回的 `projectRevision` 继续。`history.undo` 和 `history.redo` 只作用于本轮中 Agent 连续产生的修改。核对 `round.undoSteps`、`round.redoSteps` 和 `round.headRevision`。若用户已编辑，停下来核对，不能自动回退用户操作。

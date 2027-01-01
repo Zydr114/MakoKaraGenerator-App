@@ -50,6 +50,10 @@ public sealed partial class McpTransportTests
             files.Add(path, body.Text);
             summary.Append(digest).Append("  ").Append(path).Append('\n');
         }
+        Assert.Contains("localFiles.inboxPath", files["references/mkfx.md"], StringComparison.Ordinal);
+        Assert.Contains("expectedSha256", files["references/delivery.md"], StringComparison.Ordinal);
+        foreach (string term in new[] { "overview", "styleDiagnostics", "resolvedStyle", "shadowed" })
+            Assert.Contains(term, files["references/layout.md"], StringComparison.Ordinal);
         Assert.Empty(resources);
         Assert.Equal(topics.Count, files.Count);
         foreach (var path in files.Keys.Where(path => path != "SKILL.md"))

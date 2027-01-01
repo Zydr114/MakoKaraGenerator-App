@@ -227,7 +227,7 @@ it('可写工程默认开启编辑，支持复制通用提示词、配置和地�
   expect(document.body.textContent).toContain('等待连接');
   await click('复制连接提示词');
   const prompt = copy.mock.calls[0]![0];
-  for (const term of [endpoint, 'Streamable HTTP', '无需令牌', 'mako_attach', 'mako_status', 'mako_describe', '等待']) {
+  for (const term of [endpoint, 'Streamable HTTP', '无需令牌', 'mako_attach', 'mako_status', 'mako_describe', '等待', 'overview', 'styleDiagnostics', 'relativePath', 'localFiles']) {
     expect(prompt).toContain(term);
   }
   expect(prompt).not.toContain(local.grantId);

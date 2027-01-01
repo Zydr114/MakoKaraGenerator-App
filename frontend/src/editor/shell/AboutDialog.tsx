@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { CONTRACT_VERSION } from '../../protocol';
 import { client, renderDevice } from '../connection';
+import { useI18n, type MessageKey } from '../i18n';
 import { useSkin } from '../theme/SkinProvider';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { toast } from '../ui/feedback';
 import { useObservable } from '../ui/hooks';
 import { usePopLive } from './PopLive';
-import { CONNECTION_TEXT, renderDeviceText } from './StatusChip';
+import { connectionText, renderDeviceText } from './StatusChip';
 
 /** 主要第三方组件及其许可（静态清单，界面改版 §2.5 + 歌词重构 Phase 4 补齐）。 */
-const THIRD_PARTY: readonly (readonly [name: string, license: string])[] = [
+const THIRD_PARTY: readonly (readonly [name: string | { key: MessageKey }, license: string | { key: MessageKey }])[] = [
   ['React', 'MIT'],
   ['React Aria Components', 'Apache-2.0'],
   ['Material Color Utilities', 'Apache-2.0'],
@@ -18,14 +19,14 @@ const THIRD_PARTY: readonly (readonly [name: string, license: string])[] = [
   ['Roboto Flex', 'OFL-1.1'],
   ['CodeMirror', 'MIT'],
   ['wanakana', 'MIT'],
-  ['@patdx/kuromoji（仅分词引擎，已剔除 IPADIC 词典）', 'Apache-2.0（内嵌 doublearray MIT）'],
-  ['NAIST-jdic 0.6.3b（按需下载离线词典资产）', 'BSD-3-Clause'],
+  [{ key: 'shell.about.thirdParty.kuromojiName' }, { key: 'shell.about.thirdParty.kuromojiLicense' }],
+  [{ key: 'shell.about.thirdParty.naistName' }, 'BSD-3-Clause'],
 ];
 
 /** 桌面外壳里运行时是 Electron 的版本。 */
-function runtimeText(): string {
+function runtimeText(browserLabel: string): string {
   const electron = /Electron\/([\d.]+)/.exec(navigator.userAgent)?.[1];
-  return electron ? `Electron ${electron}` : '浏览器';
+  return electron ? `Electron ${electron}` : browserLabel;
 }
 
 /**
@@ -33,27 +34,32 @@ function runtimeText(): string {
  * 以及主要第三方组件的许可。仓库加入许可证、公开源代码之后再加“许可证”一行和“源代码”链接。
  */
 export function AboutDialog(props: { open: boolean; onClose: () => void }) {
+  const { t } = useI18n();
   const skin = useSkin();
   const live = usePopLive(skin.id === 'pop' && props.open);
   const snapshot = useObservable(client.state$);
   const device = useObservable(renderDevice.state$);
   const [licenses, setLicenses] = useState(false);
-  const product = snapshot.productVersion ?? '未知';
-  const deviceText = `${renderDeviceText(renderDevice) ?? '未检测'}${device.preference === 'default' ? '（跟随后端默认）' : '（偏好）'}`;
+  const product = snapshot.productVersion ?? t('shell.about.unknown');
+  const deviceText = `${renderDeviceText(renderDevice) ?? t('shell.about.notChecked')}${device.preference === 'default' ? t('shell.about.followDefaultSuffix') : t('shell.about.preferenceSuffix')}`;
   const facts: readonly (readonly [string, string])[] = [
-    ['后端', `${product}，${CONNECTION_TEXT[snapshot.state]}`],
-    ['合同', CONTRACT_VERSION],
-    ['渲染设备', deviceText],
-    ['运行环境', runtimeText()],
+    [t('shell.about.fact.backend'), t('shell.about.fact.backendValue', { product, status: connectionText(snapshot.state) })],
+    [t('shell.about.fact.contract'), CONTRACT_VERSION],
+    [t('shell.about.fact.renderDevice'), deviceText],
+    [t('shell.about.fact.runtime'), runtimeText(t('shell.about.runtimeBrowser'))],
   ];
 
   const copy = async () => {
-    const text = ['MakoKara Generator', ...facts.map(([k, v]) => `${k}：${v}`), `浏览器标识：${navigator.userAgent}`].join('\n');
+    const text = [
+      'MakoKara Generator',
+      ...facts.map(([k, v]) => t('shell.about.factLine', { key: k, value: v })),
+      t('shell.about.userAgent', { ua: navigator.userAgent }),
+    ].join('\n');
     try {
       await navigator.clipboard.writeText(text);
-      toast('已复制版本信息');
+      toast(t('shell.about.copied'));
     } catch {
-      toast('复制失败：浏览器没有允许写剪贴板');
+      toast(t('shell.about.copyFailed'));
     }
   };
 
@@ -61,18 +67,18 @@ export function AboutDialog(props: { open: boolean; onClose: () => void }) {
     <Dialog
       open={props.open}
       onClose={props.onClose}
-      title={live.stage ? 'Mako POP! LIVE' : '关于 MakoKara Generator'}
+      title={live.stage ? 'Mako POP! LIVE' : t('shell.about.title')}
       className={live.stage ? 'about live-show' : 'about'}
       actions={live.actions ||
         <Button variant="tonal" onPress={props.onClose}>
-          关闭
+          {t('shell.about.close')}
         </Button>
       }
     >
       {live.stage || <>
         {live.logo}
-        <p className="ver">版本 {product}</p>
-        <p className="muted">把歌词、音频和样式做成卡拉 OK 字幕视频。</p>
+        <p className="ver">{t('shell.about.version', { version: product })}</p>
+        <p className="muted">{t('shell.about.tagline')}</p>
         <dl className="about-facts">
           {facts.map(([k, v]) => (
             <div key={k}>
@@ -82,21 +88,25 @@ export function AboutDialog(props: { open: boolean; onClose: () => void }) {
           ))}
         </dl>
         {licenses && (
-          <dl className="about-facts licenses" aria-label="第三方许可">
-            {THIRD_PARTY.map(([name, license]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>{license}</dd>
-              </div>
-            ))}
+          <dl className="about-facts licenses" aria-label={t('shell.about.thirdPartyAria')}>
+            {THIRD_PARTY.map(([name, license]) => {
+              const nameText = typeof name === 'string' ? name : t(name.key);
+              const licenseText = typeof license === 'string' ? license : t(license.key);
+              return (
+                <div key={nameText}>
+                  <dt>{nameText}</dt>
+                  <dd>{licenseText}</dd>
+                </div>
+              );
+            })}
           </dl>
         )}
         <div className="about-links">
           <Button variant="ghost" size="sm" icon="license" aria-expanded={licenses} onPress={() => setLicenses((v) => !v)}>
-            第三方许可
+            {t('shell.about.thirdParty')}
           </Button>
           <Button variant="ghost" size="sm" icon="content_copy" onPress={() => void copy()}>
-            复制版本信息
+            {t('shell.about.copyVersion')}
           </Button>
         </div>
       </>}

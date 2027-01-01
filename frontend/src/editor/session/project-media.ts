@@ -2,6 +2,7 @@
 
 import type { MakoClient } from '../../client';
 import type { ProjectCommandResponse } from '../../protocol';
+import { t } from '../i18n';
 import type { EditorSession } from './editor-session';
 import type { ProgressReporter } from './project-files';
 
@@ -14,7 +15,7 @@ export function uploadedName(assetId: string | undefined): string | undefined {
 
 /** 上传一个媒体文件，返回资源 ID。类型按扩展名推断（客户端 inferContentType）。 */
 export async function uploadMedia(client: MakoClient, file: File, progress: ProgressReporter = () => undefined): Promise<string> {
-  progress(`正在上传 ${file.name}`);
+  progress(t('session.media.uploading', { name: file.name }));
   const asset = await client.assets.upload(file, { fileName: file.name });
   uploadedNames.set(asset.assetId, file.name);
   return asset.assetId;
@@ -23,6 +24,6 @@ export async function uploadMedia(client: MakoClient, file: File, progress: Prog
 /** 上传并替换工程音频：一条历史；后端要先探测、解码，可能需要数十秒。命令被拒绝时返回 undefined（原因在 notice 里）。 */
 export async function replaceAudio(client: MakoClient, session: EditorSession, file: File, progress: ProgressReporter = () => undefined): Promise<ProjectCommandResponse | undefined> {
   const assetId = await uploadMedia(client, file, progress);
-  progress('正在准备音频（可能需要数十秒）');
+  progress(t('session.media.preparingAudio'));
   return session.command({ type: 'audio.replaceAsset', assetId });
 }

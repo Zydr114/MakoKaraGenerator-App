@@ -1,8 +1,9 @@
 import type { ProjectEditCommand, Revision } from '../../protocol';
+import { t } from '../i18n';
 import type { EditorSession } from './editor-session';
 
 /** 短期反馈只允许撤销生成它的那次修改。队列发出时还要再检查一次，防止插队。 */
-export function undoAction(session: EditorSession, revision: Revision, label = '撤销') {
+export function undoAction(session: EditorSession, revision: Revision, label = t('session.undo.label')) {
   return {
     label,
     receipt: { session, revision },
@@ -10,7 +11,7 @@ export function undoAction(session: EditorSession, revision: Revision, label = '
       const { pendingCommands, summary } = session.state;
       if (session.isDisposed) return;
       if (pendingCommands || !summary.canUndo || session.latestRevision !== revision || summary.isReadOnly) {
-        session.notify({ level: 'info', message: '已有其他操作，这条撤销已失效。请核对后再用顶栏撤销。' });
+        session.notify({ level: 'info', message: t('session.undo.expired') });
         return;
       }
       void session.undo({ guard: current => current === revision });

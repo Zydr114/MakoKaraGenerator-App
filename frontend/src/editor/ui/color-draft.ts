@@ -1,4 +1,5 @@
 import { parseColor as ariaColor, type Color } from 'react-aria-components';
+import { t } from '../i18n';
 import { formatColor, parseColor, type Rgba } from '../model/settings';
 
 /** HEX 只用于交换。黑色没有可推断的饱和度，无彩色没有可推断的色相。 */
@@ -46,12 +47,14 @@ export function editInput(color: Color, field: InputDraft['field'], text: string
   let error: string;
   if (field === 'HEX') {
     next = importColor(text, rgbOnly, color);
-    error = '请输入 3、6 或 8 位十六进制颜色。';
+    error = t('ui.colorDraft.invalidHex');
   } else {
     const max = maxChannel(field);
     const value = Number(text);
     const byte = field === 'R' || field === 'G' || field === 'B';
-    error = `${field} 请输入 0–${max} ${byte ? '的整数' : '之间的数值'}。`;
+    error = byte
+      ? t('ui.colorDraft.invalidByteChannel', { field, max })
+      : t('ui.colorDraft.invalidNumberChannel', { field, max });
     if (/^(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) && value <= max && (!byte || Number.isInteger(value))) {
       if (byte) {
         const bytes = { ...colorBytes(color), [channels[field]]: value };

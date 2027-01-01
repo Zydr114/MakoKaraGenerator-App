@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { ProgressBar as AriaProgressBar } from 'react-aria-components';
+import { useI18n } from '../i18n';
 import { cls } from './cls';
 import { Icon, type IconName } from './Icon';
 
@@ -43,8 +44,9 @@ export function ProgressBar(props: { label: string; value?: number | undefined; 
 
 /** 环形加载圈：只表示“正在进行”，用于按钮和小块区域。 */
 export function Spinner(props: { label?: string; className?: string }) {
+  const { t } = useI18n();
   return (
-    <AriaProgressBar className={cls('spinner', props.className)} aria-label={props.label ?? '正在加载'} isIndeterminate>
+    <AriaProgressBar className={cls('spinner', props.className)} aria-label={props.label ?? t('ui.spinner.loading')} isIndeterminate>
       <svg viewBox="0 0 24 24" aria-hidden>
         <circle cx="12" cy="12" r="9" />
       </svg>

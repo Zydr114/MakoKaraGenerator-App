@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { ObservableValue } from '../../client';
 import type { Revision } from '../../protocol';
+import { useI18n } from '../i18n';
 import type { EditorSession } from '../session/editor-session';
 import { Button, IconButton } from './Button';
 import { useObservable } from './hooks';
@@ -25,6 +26,7 @@ export function toast(message: string, action?: ToastMessage['action']): void {
 const SHOW_MS = 4000;
 
 export function ToastHost({ page, session }: { page?: string; session?: EditorSession | null }) {
+  const { t } = useI18n();
   const shown = useObservable(current);
   // 切页、关闭工程、顶栏撤销或其他修订都使旧提示失效，不让用户点已过期的恢复按钮。
   useLayoutEffect(() => {
@@ -75,7 +77,7 @@ export function ToastHost({ page, session }: { page?: string; session?: EditorSe
               {shown.action.label}
             </Button>
           )}
-          <IconButton icon="close" size="sm" label="关闭提示" tooltip={false} onPress={dismiss} />
+          <IconButton icon="close" size="sm" label={t('ui.toast.close')} tooltip={false} onPress={dismiss} />
         </div>
       )}
     </div>

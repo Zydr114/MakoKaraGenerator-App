@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { Composition, TokenSplitRuleName } from '../../protocol';
 import { client } from '../connection';
+import { useI18n } from '../i18n';
 import { planReady, useLyricsPlan, type PlanChoices } from '../lyrics/LyricsPlanPanel';
 import { AUTO, LYRICS_FILE_ACCEPT, chosen, encodingChoices, formatChoices, importEstimateOption, needsFormatChoice, recommendedSplitRule } from '../model/lyrics-import';
 import { formatBytes } from '../model/media';
@@ -16,8 +17,6 @@ import { FileBox, Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { ProgressBar } from '../ui/indicators';
 import { FileCheck, useAudioProbe } from './FileCheck';
-
-const STEPS = ['文件', '画面与拆分'] as const;
 
 type CanvasValue = (typeof CANVAS_OPTIONS)[number]['value'];
 type FpsValue = (typeof FPS_OPTIONS)[number]['value'];
@@ -41,6 +40,8 @@ const NO_CHOICES: PlanChoices = { importer: AUTO, encoding: AUTO, source: AUTO }
  * 第二步是画布、帧率，有歌词时才有拆分规则和逐字估算。保存后进入歌词页。
  */
 export function NewProjectDialog(props: { open: boolean; onClose: () => void; onCreated: (session: EditorSession) => void }) {
+  const { t } = useI18n();
+  const steps = useMemo(() => [t('home.new.step.files'), t('home.new.step.canvasSplit')] as const, [t]);
   const [step, setStep] = useState<0 | 1>(0);
   const [audio, setAudio] = useState<File | null>(null);
   const [lyricsFile, setLyricsFile] = useState<File | null>(null);
@@ -108,28 +109,28 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
     void desktopFiles.suggestSaveLocation({ defaultName: projectName }).then(({ directory, filePath }) => {
       if (active) setSuggestion({ defaultName: projectName, directory, displayPath: filePath });
     }).catch((e: unknown) => {
-      if (active) setError(`无法获取保存位置：${errorText(e)}`);
+      if (active) setError(t('home.new.suggestLocationFailed', { error: errorText(e) }));
     });
     return () => { active = false; };
-  }, [props.open, desktopFiles, pickedLocation, projectName]);
+  }, [props.open, desktopFiles, pickedLocation, projectName, t]);
 
   const chooseLocation = async () => {
     if (!desktopFiles || busy) return;
     setError(null);
-    setBusy('正在选择保存位置');
+    setBusy(t('home.new.pickingLocation'));
     try {
       const grant = await desktopFiles.pickSaveProject({
         clientId: currentClientId(client),
         defaultName: projectName,
         ...pick('currentPath', location?.displayPath),
-        title: '选择工程保存位置',
+        title: t('home.new.pickLocationTitle'),
       });
       if (grant) {
         setPickedLocation({ handleId: grant.handleId, displayPath: grant.displayPath });
         setError(null);
       }
     } catch (e) {
-      setError(`无法选择保存位置：${errorText(e)}`);
+      setError(t('home.new.pickLocationFailed', { error: errorText(e) }));
     } finally {
       setBusy(null);
     }
@@ -142,7 +143,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
       return;
     }
     setError(null);
-    setBusy('请稍候');
+    setBusy(t('home.busy.wait'));
     try {
       let targetHandleId: string;
       if ('handleId' in location) {
@@ -155,7 +156,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
         });
         if (grant.peek.exists) {
           setStep(0);
-          setError('这个位置已有同名文件，请选择保存位置。');
+          setError(t('home.new.fileExists'));
           return;
         }
         targetHandleId = grant.handleId;
@@ -174,10 +175,10 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
         targetHandleId,
         setBusy,
       );
-      setBusy('正在读取工程');
+      setBusy(t('home.busy.loadingProject'));
       props.onCreated(await EditorSession.attach(client, summary.projectSessionId, { summary, composition: comp }));
     } catch (e) {
-      setError(`新建失败：${errorText(e)}`);
+      setError(t('home.new.createFailed', { error: errorText(e) }));
     } finally {
       setBusy(null);
     }
@@ -186,22 +187,22 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
   return (
     <FormDialog
       open={props.open}
-      headline="新建工程"
-      headerExtra={<DialogSteps steps={STEPS} current={step} />}
-      submitText={step === 0 ? '下一步' : '新建'}
+      headline={t('home.new.title')}
+      headerExtra={<DialogSteps steps={steps} current={step} />}
+      submitText={step === 0 ? t('home.new.next') : t('home.new.create')}
       submitDisabled={!desktopFiles || !location || !filesReady}
       busy={busy !== null}
       onSubmit={() => void submit()}
       onClose={props.onClose}
       className="new-project-dialog"
-      footerNote={step === 0 ? '下一步设置画布、帧率和文本单元拆分' : undefined}
+      footerNote={step === 0 ? t('home.new.nextHint') : undefined}
       side={<FileCheck audio={audio} probe={probe} lyrics={lyricsFile} plan={lyrics} split={split} />}
-      {...(step === 1 ? { secondaryAction: { text: '上一步', onClick: () => setStep(0) } } : {})}
+      {...(step === 1 ? { secondaryAction: { text: t('home.new.prev'), onClick: () => setStep(0) } } : {})}
     >
       {step === 0 ? (
         <div className="new-form">
           <FileBox
-            label="音频"
+            label={t('home.new.audio')}
             icon="music_note"
             accept={AUDIO_FILE_ACCEPT}
             file={audio}
@@ -210,12 +211,12 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             rejected={audioRejection}
             onRejected={setAudioRejection}
             detail={formatBytes(audio?.size)}
-            emptyText="拖入音频文件，也可稍后在工程设置中添加"
-            rejectText={(file) => `“${file.name}”不是音频文件。`}
+            emptyText={t('home.new.audioEmpty')}
+            rejectText={(file) => t('home.new.audioReject', { name: file.name })}
             onChange={setAudio}
           />
           <FileBox
-            label="歌词"
+            label={t('home.new.lyrics')}
             icon="description"
             accept={LYRICS_FILE_ACCEPT}
             file={lyricsFile}
@@ -224,25 +225,25 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             rejected={lyricsRejection}
             onRejected={setLyricsRejection}
             detail={formatBytes(lyricsFile?.size)}
-            emptyText="拖入歌词文件，也可稍后粘贴或导入"
-            rejectText={(file) => `“${file.name}”不是可识别的歌词文本文件。`}
+            emptyText={t('home.new.lyricsEmpty')}
+            rejectText={(file) => t('home.new.lyricsReject', { name: file.name })}
             onChange={chooseLyrics}
           />
-          <TextField label="工程名" value={name} placeholder={fallbackName} helper={`留空则使用“${fallbackName}”`} onChange={setName} />
+          <TextField label={t('home.new.projectName')} value={name} placeholder={fallbackName} helper={t('home.new.projectNameHelper', { name: fallbackName })} onChange={setName} />
           {desktopFiles ? (
             <div className="tf">
-              <label className="lbl" htmlFor={savePathId}>保存位置</label>
+              <label className="lbl" htmlFor={savePathId}>{t('home.new.saveLocation')}</label>
               <div className="field">
-                <input id={savePathId} readOnly value={location?.displayPath ?? ''} title={location?.displayPath} placeholder="请选择保存位置" />
-                <Button variant="text" size="sm" isDisabled={busy !== null} onPress={() => void chooseLocation()}>选择位置…</Button>
+                <input id={savePathId} readOnly value={location?.displayPath ?? ''} title={location?.displayPath} placeholder={t('home.new.saveLocationPlaceholder')} />
+                <Button variant="text" size="sm" isDisabled={busy !== null} onPress={() => void chooseLocation()}>{t('home.new.chooseLocation')}</Button>
               </div>
-              <span className="help">将保存为单文件 .mkgproj</span>
+              <span className="help">{t('home.new.saveLocationHelp')}</span>
             </div>
-          ) : <p className="help">请在桌面应用中新建工程。</p>}
+          ) : <p className="help">{t('home.new.desktopOnly')}</p>}
           {showFormats && (
             <div className="g2">
-              <Select label="格式" value={choices.importer} options={formatChoices(plan)} onChange={(importer) => set({ importer })} />
-              <Select label="编码" value={choices.encoding} options={encodingChoices(plan)} onChange={(encoding) => set({ encoding })} />
+              <Select label={t('home.new.format')} value={choices.importer} options={formatChoices(plan)} onChange={(importer) => set({ importer })} />
+              <Select label={t('home.new.encoding')} value={choices.encoding} options={encodingChoices(plan)} onChange={(encoding) => set({ encoding })} />
             </div>
           )}
         </div>
@@ -250,12 +251,12 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
         <div className="new-form">
           <p className="new-kind">{KIND_TEXT[kind]}</p>
           <div className="g2">
-            <Select label="画布" value={canvas} options={CANVAS_OPTIONS} onChange={setCanvas} />
-            <Select label="帧率" value={fps} options={FPS_OPTIONS} onChange={setFps} />
+            <Select label={t('home.new.canvas')} value={canvas} options={CANVAS_OPTIONS} onChange={setCanvas} />
+            <Select label={t('home.new.fps')} value={fps} options={FPS_OPTIONS} onChange={setFps} />
           </div>
           {lyricsFile && (
             <Select
-              label="拆分歌词元素"
+              label={t('home.new.splitRule')}
               value={split}
               options={importSplitChoices(recommended)}
               onChange={(value) => {

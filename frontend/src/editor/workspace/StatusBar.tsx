@@ -1,4 +1,5 @@
 import { createContext, memo, useContext } from 'react';
+import { useI18n } from '../i18n';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { useObservableShallow } from '../ui/hooks';
 
@@ -17,17 +18,18 @@ type StatusSnapshot = {
 };
 
 function StatusBarView(props: StatusSnapshot) {
+  const { t } = useI18n();
   const slot = useContext(PreviewHintSlot);
   return (
     <footer className="status-bar">
       <span className={`notice notice-${props.notice?.level ?? 'none'}`} title={props.notice?.message}>
-        {props.notice?.message ?? '就绪'}
+        {props.notice?.message ?? t('workspace.status.ready')}
       </span>
       {slot && <span className="status-preview" ref={slot.setTarget} />}
       <span className="status-facts">
-        {props.syncing ? '同步中 · ' : ''}
-        {props.pendingCommands > 0 ? `${props.pendingCommands} 条命令进行中 · ` : ''}修订 {props.projectRevision}
-        {props.readModel === 'minimal' ? ' · 读模型：最小投影' : ''}
+        {props.syncing ? t('workspace.status.syncing') : ''}
+        {props.pendingCommands > 0 ? t('workspace.status.pendingCommands', { count: props.pendingCommands }) : ''}{t('workspace.status.revision', { revision: props.projectRevision })}
+        {props.readModel === 'minimal' ? t('workspace.status.minimalReadModel') : ''}
       </span>
     </footer>
   );

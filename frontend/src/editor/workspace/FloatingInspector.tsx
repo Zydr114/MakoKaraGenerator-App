@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useI18n } from '../i18n';
 import { Button, IconButton } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { adjustInspector, fitInspector, type FrameSize, type InspectorAction } from './inspector-frame';
@@ -60,6 +61,7 @@ export function InspectorBar({ label, controls, frame, area, setDraft }: {
   area: FrameSize | undefined;
   setDraft: ((next: InspectorPrefs | undefined) => void) | undefined;
 }) {
+  const { t } = useI18n();
   const { prefs, save, initialWidth } = controls;
   const drag = useRef<Gesture | null>(null);
   const cancel = (event?: PointerEvent) => {
@@ -91,8 +93,8 @@ export function InspectorBar({ label, controls, frame, area, setDraft }: {
     save(updated);
   };
   const handle = (action: InspectorAction) => {
-    const name = action === 'move' ? '移动' : '调整大小';
-    const hint = '拖动或使用方向键，Shift 加快，双击或 Home 恢复默认位置和尺寸';
+    const name = action === 'move' ? t('workspace.inspector.move') : t('workspace.inspector.resize');
+    const hint = t('workspace.inspector.dragHint');
     return {
       role: 'group',
       tabIndex: 0,
@@ -149,12 +151,12 @@ export function InspectorBar({ label, controls, frame, area, setDraft }: {
       </div>
       {prefs.floating && <IconButton
         size="sm" icon={prefs.folded ? 'keyboard_arrow_down' : 'keyboard_arrow_up'}
-        label={(prefs.folded ? '展开' : '收起') + label} aria-expanded={!prefs.folded}
+        label={t(prefs.folded ? 'workspace.inspector.expand' : 'workspace.inspector.collapse', { label })} aria-expanded={!prefs.folded}
         onPress={() => save({ ...prefs, folded: !prefs.folded })} />}
       <Button size="sm" variant="text" icon={prefs.floating ? 'keep' : 'open_in_new'}
-        aria-label={(prefs.floating ? '停靠' : '浮动') + label}
+        aria-label={t(prefs.floating ? 'workspace.inspector.dockAria' : 'workspace.inspector.floatAria', { label })}
         onPress={() => save({ ...prefs, floating: !prefs.floating, folded: false })}>
-        {prefs.floating ? '停靠' : '浮动'}
+        {prefs.floating ? t('workspace.inspector.dock') : t('workspace.inspector.float')}
       </Button>
     </div>
     {prefs.floating && !prefs.folded && <div className="inspector-resize" {...handle('resize')} />}

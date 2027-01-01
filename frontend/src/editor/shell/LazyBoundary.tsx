@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import { t } from '../i18n';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Note, ReadError } from '../workspace/panel';
@@ -54,7 +55,7 @@ export class LazyPageBoundary extends Component<PageBoundaryProps, { error?: unk
       return (
         <div className="lazy-page-state">
           <ReadError
-            error={`${this.props.label}加载失败：${detail}`}
+            error={t('shell.lazy.pageFailed', { label: this.props.label, detail })}
             onRetry={() => {
               this.props.onRetry();
               this.setState({ error: undefined });
@@ -64,7 +65,7 @@ export class LazyPageBoundary extends Component<PageBoundaryProps, { error?: unk
       );
     }
     return (
-      <Suspense fallback={<div className="lazy-page-state"><Note>正在加载{this.props.label}…</Note></div>}>
+      <Suspense fallback={<div className="lazy-page-state"><Note>{t('shell.lazy.loading', { label: this.props.label })}</Note></div>}>
         {this.props.children}
       </Suspense>
     );
@@ -97,10 +98,10 @@ export class LazyDialogBoundary extends Component<DialogBoundaryProps, { error?:
         <Dialog
           open
           onClose={this.props.onClose}
-          title={`${this.props.label}加载失败`}
+          title={t('shell.lazy.dialogFailed', { label: this.props.label })}
           actions={
             <>
-              <Button variant="text" onPress={this.props.onClose}>关闭</Button>
+              <Button variant="text" onPress={this.props.onClose}>{t('shell.lazy.close')}</Button>
               <Button
                 variant="tonal"
                 onPress={() => {
@@ -108,7 +109,7 @@ export class LazyDialogBoundary extends Component<DialogBoundaryProps, { error?:
                   this.setState({ error: undefined });
                 }}
               >
-                重试
+                {t('shell.lazy.retry')}
               </Button>
             </>
           }
@@ -121,7 +122,7 @@ export class LazyDialogBoundary extends Component<DialogBoundaryProps, { error?:
       <Suspense
         fallback={
           <Dialog open onClose={this.props.onClose} title={this.props.label}>
-            <Note>正在加载{this.props.label}…</Note>
+            <Note>{t('shell.lazy.loading', { label: this.props.label })}</Note>
           </Dialog>
         }
       >

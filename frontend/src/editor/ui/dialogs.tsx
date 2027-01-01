@@ -3,6 +3,7 @@
 
 import { useState } from 'react';
 import { ObservableValue } from '../../client';
+import { t, useI18n } from '../i18n';
 import { Button, type ButtonVariant } from './Button';
 import { Dialog } from './Dialog';
 import { TextField } from './fields';
@@ -45,13 +46,13 @@ export type CloseChoice = 'save' | 'discard' | 'cancel';
 export function askCloseUnsaved(): Promise<CloseChoice> {
   return ask<CloseChoice>({
     kind: 'choice',
-    headline: '工程有未保存的修改',
-    description: '关闭前要保存吗？',
+    headline: t('ui.dialogs.unsavedHeadline'),
+    description: t('ui.dialogs.unsavedDescription'),
     cancel: 'cancel',
     actions: [
-      { text: '取消', value: 'cancel', variant: 'text' },
-      { text: '不保存', value: 'discard', variant: 'text' },
-      { text: '保存后关闭', value: 'save', variant: 'filled' },
+      { text: t('ui.dialog.cancel'), value: 'cancel', variant: 'text' },
+      { text: t('ui.dialogs.discard'), value: 'discard', variant: 'text' },
+      { text: t('ui.dialogs.saveAndClose'), value: 'save', variant: 'filled' },
     ],
   });
 }
@@ -64,7 +65,7 @@ export function confirmAction(options: { headline: string; description: string; 
     description: options.description,
     cancel: false,
     actions: [
-      { text: '取消', value: false, variant: 'text' },
+      { text: t('ui.dialog.cancel'), value: false, variant: 'text' },
       { text: options.confirmText, value: true, variant: 'filled', danger: !!options.danger },
     ],
   });
@@ -74,14 +75,14 @@ export function confirmAction(options: { headline: string; description: string; 
 export function askReorderSlots(): Promise<boolean | null> {
   return ask<boolean | null>({
     kind: 'choice',
-    headline: '调整文本单元顺序',
-    description: '已打轴的时间怎么处理？',
+    headline: t('ui.dialogs.reorderHeadline'),
+    description: t('ui.dialogs.reorderDescription'),
     cancel: null,
     stacked: true,
     actions: [
-      { text: '时间槽跟着新顺序重排', value: true, variant: 'tonal' },
-      { text: '保持每个单元原来的时间', value: false, variant: 'tonal' },
-      { text: '取消', value: null, variant: 'text' },
+      { text: t('ui.dialogs.reorderReassignSlots'), value: true, variant: 'tonal' },
+      { text: t('ui.dialogs.reorderKeepOriginal'), value: false, variant: 'tonal' },
+      { text: t('ui.dialog.cancel'), value: null, variant: 'text' },
     ],
   });
 }
@@ -122,6 +123,7 @@ function ChoiceDialog(props: { request: ChoiceRequest; onFinish: (value: unknown
 }
 
 function TextDialog(props: { request: TextRequest; onFinish: (value: unknown) => void }) {
+  const { t: tr } = useI18n();
   const { request } = props;
   const [text, setText] = useState('');
   const [touched, setTouched] = useState(false);
@@ -139,7 +141,7 @@ function TextDialog(props: { request: TextRequest; onFinish: (value: unknown) =>
       actions={
         <>
           <Button variant="text" onPress={() => props.onFinish(null)}>
-            取消
+            {tr('ui.dialog.cancel')}
           </Button>
           <Button variant="filled" onPress={submit}>
             {request.confirmText}
@@ -147,7 +149,7 @@ function TextDialog(props: { request: TextRequest; onFinish: (value: unknown) =>
         </>
       }
     >
-      <TextField label={request.label} value={text} onChange={setText} onEnter={submit} error={touched && empty ? '不能为空' : undefined} autoFocus />
+      <TextField label={request.label} value={text} onChange={setText} onEnter={submit} error={touched && empty ? tr('ui.dialogs.required') : undefined} autoFocus />
     </Dialog>
   );
 }

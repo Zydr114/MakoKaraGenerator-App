@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button as AriaButton, type Key } from 'react-aria-components';
 import type { ConnectionState } from '../../client';
 import { LYRICS_EXPORT_FEATURE, LyricsExportDialog } from '../export/LyricsExportDialog';
+import { useI18n, type MessageKey } from '../i18n';
 import type { RenderDeviceStore } from '../preview/render-device';
 import type { EditorSession } from '../session/editor-session';
 import { logoIcon } from '../theme/logo/logo';
@@ -17,11 +18,11 @@ import { isLegacyPage } from './useLegacyInterface';
 export type Page = 'home' | EditPage | 'library' | 'market' | 'export';
 export type EditPage = 'lyrics' | 'picture' | 'orchestration' | 'appearance';
 
-const EDIT_PAGES: readonly { value: EditPage; label: string; icon: IconName }[] = [
-  { value: 'lyrics', label: '歌词', icon: 'lyrics' },
-  { value: 'picture', label: '画面', icon: 'image' },
-  { value: 'orchestration', label: '编排', icon: 'dashboard' },
-  { value: 'appearance', label: '外观', icon: 'palette' },
+const EDIT_PAGES: readonly { value: EditPage; labelKey: MessageKey; icon: IconName }[] = [
+  { value: 'lyrics', labelKey: 'shell.bar.page.lyrics', icon: 'lyrics' },
+  { value: 'picture', labelKey: 'shell.bar.page.picture', icon: 'image' },
+  { value: 'orchestration', labelKey: 'shell.bar.page.orchestration', icon: 'dashboard' },
+  { value: 'appearance', labelKey: 'shell.bar.page.appearance', icon: 'palette' },
 ];
 
 export interface AppBarProps {
@@ -48,6 +49,7 @@ export interface AppBarProps {
  * 应用设置、保存、导出视频。没有工程时：标志加应用名、样式库、状态胶囊、应用设置、关于。导出页：返回编辑加标题。
  */
 export function AppBar(props: AppBarProps) {
+  const { t } = useI18n();
   const { session } = props;
   if (!session) {
     return (
@@ -59,8 +61,8 @@ export function AppBar(props: AppBarProps) {
         <MarketButton page={props.page} onPage={props.onPage} />
         <span className="vsep" />
         <StatusChip store={props.renderDevice} connection={props.connection} />
-        <IconButton icon="settings" label="应用设置" onPress={props.onAppSettings} />
-        <IconButton icon="info" label="关于" onPress={props.onAbout} />
+        <IconButton icon="settings" label={t('shell.bar.appSettings')} onPress={props.onAppSettings} />
+        <IconButton icon="info" label={t('shell.bar.about')} onPress={props.onAbout} />
       </header>
     );
   }
@@ -68,9 +70,11 @@ export function AppBar(props: AppBarProps) {
 }
 
 function Brand(props: { onHome: () => void }) {
+  const { t } = useI18n();
+  const home = t('shell.bar.home');
   return (
-    <Tooltip label="首页">
-      <AriaButton className="brand" aria-label="首页" onPress={props.onHome}>
+    <Tooltip label={home}>
+      <AriaButton className="brand" aria-label={home} onPress={props.onHome}>
         <img src={logoIcon} alt="" />
       </AriaButton>
     </Tooltip>
@@ -78,22 +82,26 @@ function Brand(props: { onHome: () => void }) {
 }
 
 function LibraryButton(props: { page: Page; onPage: (page: Page) => void }) {
+  const { t } = useI18n();
   const on = props.page === 'library';
+  const label = t('shell.bar.library');
   return (
-    <Tooltip label="样式库">
-      <Button variant="ghost" icon="style" className={cls('resource-btn', on && 'on')} aria-label="样式库" aria-current={on ? 'page' : false} onPress={() => props.onPage('library')}>
-        <span className="page-label">样式库</span>
+    <Tooltip label={label}>
+      <Button variant="ghost" icon="style" className={cls('resource-btn', on && 'on')} aria-label={label} aria-current={on ? 'page' : false} onPress={() => props.onPage('library')}>
+        <span className="page-label">{label}</span>
       </Button>
     </Tooltip>
   );
 }
 
 function MarketButton(props: { page: Page; onPage: (page: Page) => void }) {
+  const { t } = useI18n();
   const on = props.page === 'market';
+  const label = t('shell.bar.market');
   return (
-    <Tooltip label="效果市场">
-      <Button variant="ghost" icon="storefront" className={cls('resource-btn', on && 'on')} aria-label="效果市场" aria-current={on ? 'page' : false} onPress={() => props.onPage('market')}>
-        <span className="page-label">效果市场</span>
+    <Tooltip label={label}>
+      <Button variant="ghost" icon="storefront" className={cls('resource-btn', on && 'on')} aria-label={label} aria-current={on ? 'page' : false} onPress={() => props.onPage('market')}>
+        <span className="page-label">{label}</span>
       </Button>
     </Tooltip>
   );
@@ -114,6 +122,7 @@ function useBusy() {
 }
 
 function ProjectBar(props: AppBarProps & { session: EditorSession }) {
+  const { t } = useI18n();
   const { session } = props;
   const summary = useObservableShallow(session.state$, (s) => ({
     name: s.summary.name,
@@ -136,41 +145,42 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
     <header className="app-bar">
       <Brand onHome={() => props.onPage('home')} />
       <MenuTrigger>
-        <AriaButton className="pname" aria-label={`工程菜单：${summary.name}`}>
+        <AriaButton className="pname" aria-label={t('shell.bar.projectMenuAria', { name: summary.name })}>
           <span className="project-name">{summary.name}</span>
           <Icon name="keyboard_arrow_down" />
         </AriaButton>
-        <Menu label="工程" onAction={onMenu}>
+        <Menu label={t('shell.bar.projectMenu')} onAction={onMenu}>
           <MenuItem id="saveAs" icon="save" disabled={busy || summary.isReadOnly}>
-            另存为…
+            {t('shell.bar.saveAs')}
           </MenuItem>
           <MenuItem id="exportLyrics" icon="description" disabled={busy || !session.supports(LYRICS_EXPORT_FEATURE)}>
-            导出歌词文件…
+            {t('shell.bar.exportLyrics')}
           </MenuItem>
           <MenuItem id="close" icon="close" disabled={busy}>
-            关闭工程
+            {t('shell.bar.closeProject')}
           </MenuItem>
           <MenuSeparator />
           <MenuItem id="console" icon="open_in_new">
-            协议控制台
+            {t('shell.bar.protocolConsole')}
           </MenuItem>
         </Menu>
       </MenuTrigger>
-      <IconButton icon="tune" label="工程设置" aria-haspopup="dialog" onPress={props.onProjectSettings} />
+      <IconButton icon="tune" label={t('shell.bar.projectSettings')} aria-haspopup="dialog" onPress={props.onProjectSettings} />
       <SaveState readOnly={summary.isReadOnly} dirty={summary.isDirty} />
-      <nav className="pages" aria-label="页面">
+      <nav className="pages" aria-label={t('shell.bar.pagesAria')}>
         {EDIT_PAGES.map((p) => {
           if (isLegacyPage(p.value) && !props.legacyEnabled) return null;
           const on = props.page === p.value;
+          const label = t(p.labelKey);
           return (
             <AriaButton key={p.value} className={cls('page-tab', on && 'on')} data-page={p.value}
-              aria-label={p.label}
+              aria-label={label}
               aria-current={on ? 'page' : false} onPress={() => {
                 if (on && p.value === 'lyrics') document.getElementById('lyrics-stage')?.focus({ preventScroll: true });
                 props.onPage(p.value);
               }}>
               <Icon name={p.icon} filled={on} />
-              <span className="page-label">{p.label}</span>
+              <span className="page-label">{label}</span>
             </AriaButton>
           );
         })}
@@ -180,16 +190,16 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
       <MarketButton page={props.page} onPage={props.onPage} />
       <span className="spacer" />
       <StatusChip store={props.renderDevice} connection={props.connection} />
-      <IconButton icon="undo" label="撤销" isDisabled={!summary.canUndo || busy} onPress={() => void session.undo()} />
-      <IconButton icon="redo" label="重做" isDisabled={!summary.canRedo || busy} onPress={() => void session.redo()} />
-      <IconButton icon="settings" label="应用设置" onPress={props.onAppSettings} />
+      <IconButton icon="undo" label={t('shell.bar.undo')} isDisabled={!summary.canUndo || busy} onPress={() => void session.undo()} />
+      <IconButton icon="redo" label={t('shell.bar.redo')} isDisabled={!summary.canRedo || busy} onPress={() => void session.redo()} />
+      <IconButton icon="settings" label={t('shell.bar.appSettings')} onPress={props.onAppSettings} />
       <span className="vsep" />
-      <Button aria-label="保存工程" isDisabled={busy || summary.isReadOnly} onPress={() => void run(() => props.onSave())}>
-        保存
+      <Button aria-label={t('shell.bar.saveProjectAria')} isDisabled={busy || summary.isReadOnly} onPress={() => void run(() => props.onSave())}>
+        {t('shell.bar.save')}
       </Button>
-      <Tooltip label="先检查歌词和输出设置，不会开始导出。">
+      <Tooltip label={t('shell.bar.exportTooltip')}>
         <Button variant="filled" icon="movie" onPress={() => props.onPage('export')}>
-          导出视频
+          {t('shell.bar.exportVideo')}
         </Button>
       </Tooltip>
       <LyricsExportDialog session={session} open={lyricsExportOpen} onClose={() => setLyricsExportOpen(false)} />
@@ -199,6 +209,7 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
 
 /** 导出页的顶栏：返回编辑、标题与工程名，右侧状态胶囊和保存。 */
 function ExportBar(props: AppBarProps & { session: EditorSession }) {
+  const { t } = useI18n();
   const { session } = props;
   const summary = useObservableShallow(session.state$, (s) => ({
     name: s.summary.name,
@@ -209,26 +220,27 @@ function ExportBar(props: AppBarProps & { session: EditorSession }) {
   return (
     <header className="app-bar">
       <Button variant="ghost" icon="arrow_back" onPress={props.onBack}>
-        返回编辑
+        {t('shell.bar.backToEdit')}
       </Button>
       <span className="vsep" />
-      <h1 className="bar-title">导出视频</h1>
+      <h1 className="bar-title">{t('shell.bar.exportVideo')}</h1>
       <span className="project-name muted">{summary.name}</span>
       <SaveState readOnly={summary.isReadOnly} dirty={summary.isDirty} />
       <span className="spacer" />
       <StatusChip store={props.renderDevice} connection={props.connection} />
-      <Button aria-label="保存工程" isDisabled={busy || summary.isReadOnly} onPress={() => void run(() => props.onSave())}>
-        保存
+      <Button aria-label={t('shell.bar.saveProjectAria')} isDisabled={busy || summary.isReadOnly} onPress={() => void run(() => props.onSave())}>
+        {t('shell.bar.save')}
       </Button>
     </header>
   );
 }
 
 function SaveState(props: { readOnly: boolean; dirty: boolean }) {
+  const { t } = useI18n();
   const state = props.readOnly ? 'readOnly' : props.dirty ? 'dirty' : 'saved';
   return (
     <span className="project-state" data-state={state}>
-      {props.readOnly ? '只读' : props.dirty ? '未保存' : '已保存'}
+      {props.readOnly ? t('shell.bar.state.readOnly') : props.dirty ? t('shell.bar.state.dirty') : t('shell.bar.state.saved')}
     </span>
   );
 }

@@ -848,8 +848,8 @@ function TreeRow(props: {
         <button
           type="button"
           className="car"
+          aria-expanded={props.expanded}
           aria-label={clip ? `${props.expanded ? '收起' : '展开'}${props.label}，${props.sub}` : props.expanded ? '收起' : '展开'}
-          aria-expanded={clip ? props.expanded : undefined}
           onClick={(e) => {
             e.stopPropagation();
             if (clip && props.expanded) e.currentTarget.parentElement?.focus({ preventScroll: true });

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useI18n } from '../i18n';
 import { cls } from './cls';
 import '../theme/dial.css';
 
@@ -15,7 +16,6 @@ interface DialFieldProps {
 }
 
 const marks = Array.from({ length: 21 }, (_, i) => i);
-const hint = '上下拖动调节，按住 Shift 精调，Esc 取消。方向键微调，Home 和 End 跳到两端。';
 
 function snap(value: number, min: number, max: number, step: number) {
   if (value <= min) return min;
@@ -27,6 +27,8 @@ function snap(value: number, min: number, max: number, step: number) {
 
 /** 旋钮采用垂直相对拖动。手势内只更新读数，松手时一次提交。 */
 export function DialField({ label, value, min, max, step, format, onCommit, disabled, className }: DialFieldProps) {
+  const { t } = useI18n();
+  const hint = t('ui.dial.hint');
   const drag = useRef<{ id: number; y: number; raw: number; next: number } | null>(null);
   const [preview, setPreview] = useState<number>();
   const locked = disabled || !(max > min && step > 0);

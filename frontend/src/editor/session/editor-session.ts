@@ -24,6 +24,7 @@ import {
 import { editBatches } from '../model/edit-batches';
 import { fromEditableLine, fromMinimalLine, reconcileSelection, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
 import type { FrameRate } from '../model/time';
+import { t, type MessageKey } from '../i18n';
 
 /** 读模型来源：原最小投影（lyrics/lines），或 S1 可编辑窗口（按 capabilities 自动选择）。 */
 export type ReadModelKind = 'minimal' | 'editable';
@@ -69,32 +70,32 @@ export interface EditorState {
 type EditorPatch = { [K in keyof EditorState]?: EditorState[K] | undefined };
 
 /** 领域拒绝（422 commandRejected）的 failureCode 提示（规范 §6.5～§6.9）；未知原因显示后端 message。 */
-const FAILURE_TEXT: Record<string, string> = {
-  Untimed: '这个元素还没有时间，请先打起点。',
-  InvalidRange: '终点必须晚于起点。',
-  NudgeOutOfBounds: '微调超出范围：不能早于 0，也不能超过音频末尾。',
-  BeyondContentDuration: '超出了音频时长。',
-  DomainValidationFailed: '结果不符合规则（时间、行或展示设置校验未通过）。',
-  TargetStale: '这个目标已经不存在或已被改变，请重新选择。',
-  WorkspaceStale: '工程已被替换，请重新打开。',
-  InvalidTarget: '目标不符合这个操作的要求。',
-  IdentifierExhausted: '无法再分配新的编号。',
-  PrimaryBranchProtected: '主歌词不能删除，也不能改变角色。',
-  InvalidConfiguration: '来源名称、语言或时间策略不合法。',
-  InvalidPrimaryLine: '只能关联到主歌词里的行。',
-  InvalidPresentation: '这个设置与当前画面编排不兼容。',
-  InvalidCanvasSize: '画布宽高必须是正整数。',
-  InvalidFrameRate: '帧率必须是正数。',
-  InvalidOutputDuration: '输出时长必须大于 0。',
-  MediaDurationUnavailable: '音频时长不可用。',
-  EmptyImport: '文件里没有可导入的歌词行。',
-  EmptyText: '没有可追加的非空行。',
-  unsupportedMediaType: '后端不接受这种文件类型。',
-  resourceTooLarge: '文件太大，超出了后端的导入上限。',
-  resourceQuotaExceeded: '后端资源空间已满，请稍后再试。',
-  requestQuotaExceeded: '后端正忙，请稍后再试。',
-  resourceUnauthorized: '这个文件不属于当前连接，请重新选择。',
-  taskUnavailable: '后端的音频分析不可用。',
+const FAILURE_KEYS: Record<string, MessageKey> = {
+  Untimed: 'session.failure.Untimed',
+  InvalidRange: 'session.failure.InvalidRange',
+  NudgeOutOfBounds: 'session.failure.NudgeOutOfBounds',
+  BeyondContentDuration: 'session.failure.BeyondContentDuration',
+  DomainValidationFailed: 'session.failure.DomainValidationFailed',
+  TargetStale: 'session.failure.TargetStale',
+  WorkspaceStale: 'session.failure.WorkspaceStale',
+  InvalidTarget: 'session.failure.InvalidTarget',
+  IdentifierExhausted: 'session.failure.IdentifierExhausted',
+  PrimaryBranchProtected: 'session.failure.PrimaryBranchProtected',
+  InvalidConfiguration: 'session.failure.InvalidConfiguration',
+  InvalidPrimaryLine: 'session.failure.InvalidPrimaryLine',
+  InvalidPresentation: 'session.failure.InvalidPresentation',
+  InvalidCanvasSize: 'session.failure.InvalidCanvasSize',
+  InvalidFrameRate: 'session.failure.InvalidFrameRate',
+  InvalidOutputDuration: 'session.failure.InvalidOutputDuration',
+  MediaDurationUnavailable: 'session.failure.MediaDurationUnavailable',
+  EmptyImport: 'session.failure.EmptyImport',
+  EmptyText: 'session.failure.EmptyText',
+  unsupportedMediaType: 'session.failure.unsupportedMediaType',
+  resourceTooLarge: 'session.failure.resourceTooLarge',
+  resourceQuotaExceeded: 'session.failure.resourceQuotaExceeded',
+  requestQuotaExceeded: 'session.failure.requestQuotaExceeded',
+  resourceUnauthorized: 'session.failure.resourceUnauthorized',
+  taskUnavailable: 'session.failure.taskUnavailable',
 };
 
 export interface CommandOptions {
@@ -112,27 +113,23 @@ export interface CommandOptions {
   failureText?: (failureCode: string) => string | undefined;
 }
 
-/** 后端错误的中文说明：已知的 failureCode／错误码查表，其余用后端的 message。 */
+/** 后端错误的本地化说明：已知的 failureCode／错误码查表，其余用后端的 message。 */
 export function errorText(error: unknown): string {
   const code = error instanceof BackendError ? (error.failureCode ?? error.code ?? undefined) : undefined;
-  return (code && FAILURE_TEXT[code]) || (error instanceof Error ? error.message : String(error));
+  const key = code ? FAILURE_KEYS[code] : undefined;
+  return (key ? t(key) : undefined) || (error instanceof Error ? error.message : String(error));
 }
 
 /** 分析任务失败的常见原因（规范 §12.2）。 */
-const ANALYSIS_FAILURE_TEXT: Record<string, string> = {
-  WorkerAnalysisTimedOut: '分析超时。',
-  WorkerAnalysisProfileMismatch: '后端的分析组件版本不匹配，暂时不能分析。',
-  WorkerAnalysisBudgetExceeded: '音频超过当前分析支持的15分钟或分析结果预算，请缩短音频后重试。',
-  WorkerAnalysisResultInvalid: '音频分析结果无效，请重试。',
-  WorkerAnalysisSourceMismatch: '音频在分析期间发生变化，请重新选择音频。',
-  WorkerAnalysisInputRejected: '音频格式或编码参数不受分析支持。',
-  AudioAnalysisFailed: '音频内容无法完成分析，请检查文件后重试。',
+const ANALYSIS_FAILURE_KEYS: Record<string, MessageKey> = {
+  WorkerAnalysisTimedOut: 'session.analysisFailure.WorkerAnalysisTimedOut',
+  WorkerAnalysisProfileMismatch: 'session.analysisFailure.WorkerAnalysisProfileMismatch',
+  WorkerAnalysisBudgetExceeded: 'session.analysisFailure.WorkerAnalysisBudgetExceeded',
+  WorkerAnalysisResultInvalid: 'session.analysisFailure.WorkerAnalysisResultInvalid',
+  WorkerAnalysisSourceMismatch: 'session.analysisFailure.WorkerAnalysisSourceMismatch',
+  WorkerAnalysisInputRejected: 'session.analysisFailure.WorkerAnalysisInputRejected',
+  AudioAnalysisFailed: 'session.analysisFailure.AudioAnalysisFailed',
 };
-
-/** 时间命令的 DomainValidationFailed 有更具体的含义。 */
-const TIMING_DOMAIN_TEXT = '时间越出了所在行，或与相邻元素重叠、倒序。';
-/** applyEdits 的 413：回执预算装不下这批修改的反馈（W6 设计 §0），不是文件太大。 */
-const BATCH_TOO_LARGE_TEXT = '一次修改的内容太多，超出了后端的回执预算，请分几次操作。';
 
 /** 命令响应里建议的选择：等刷新完成（新 ID 进入缓存）后再应用。 */
 interface SelectionHint {
@@ -499,7 +496,7 @@ export class EditorSession {
         }
       } catch (error) {
         this.patch({ refreshFailed: true });
-        this.report(error, '读取工程失败');
+        this.report(error, t('session.error.readProjectFailed'));
       } finally {
         this.refreshing = undefined;
         if (!this.disposed && this.state.syncing) this.patch({ syncing: false });
@@ -769,7 +766,7 @@ export class EditorSession {
           refreshed = this.invalidate(response.projectRevision, response.changeSet, undefined, visual);
           if (!options?.preserveSelection) hint = selectionHint(response);
         } else {
-          this.patch({ notice: { level: 'info', message: '没有变化。' } });
+          this.patch({ notice: { level: 'info', message: t('session.notice.noChange') } });
         }
         this.patch({ pendingCommands: this.state.pendingCommands - 1 });
         decremented = true;
@@ -780,11 +777,11 @@ export class EditorSession {
     } catch (error) {
       this.batch(() => {
         if (error instanceof BackendError && error.code === 'revisionConflict') {
-          this.patch({ notice: { level: 'warning', message: '工程已在别处修改，已重新读取。请检查后再操作。', code: error.code } });
+          this.patch({ notice: { level: 'warning', message: t('session.notice.revisionConflict'), code: error.code } });
         } else if (error instanceof OutcomeUnknownError) {
-          this.patch({ notice: { level: 'warning', message: '请稍候，正在核对结果……' } });
+          this.patch({ notice: { level: 'warning', message: t('session.notice.outcomeUnknown') } });
         } else {
-          this.report(error, '操作被拒绝', command.type, options);
+          this.report(error, t('session.error.operationRejected'), command.type, options);
         }
         void this.refresh();
         this.patch({ pendingCommands: this.state.pendingCommands - 1 });
@@ -831,10 +828,11 @@ export class EditorSession {
       onProgress: (current) => onProgress(current.analysisProgress),
       ...(signal ? { signal } : {}),
     });
-    if (job.state === 'cancelled') throw new Error('分析已取消。');
+    if (job.state === 'cancelled') throw new Error(t('session.analysis.cancelled'));
     if (job.state !== 'succeeded') {
       const code = job.failureCode ?? job.error?.failureCode ?? job.error?.code;
-      throw new Error(code && ANALYSIS_FAILURE_TEXT[code] ? ANALYSIS_FAILURE_TEXT[code] : (job.error?.message ?? `分析没有成功（${job.state}）。`));
+      const key = code ? ANALYSIS_FAILURE_KEYS[code] : undefined;
+      throw new Error(key ? t(key) : (job.error?.message ?? t('session.analysis.failedWithState', { state: job.state })));
     }
     return this.command({ type: 'audio.analysis.apply', analysisJobId: job.jobId });
   }
@@ -870,11 +868,11 @@ export class EditorSession {
     const message =
       custom ??
       (code === 'DomainValidationFailed' && timing
-        ? TIMING_DOMAIN_TEXT
+        ? t('session.error.timingDomain')
         : code === 'resourceTooLarge' && commandType === 'project.applyEdits'
-          ? BATCH_TOO_LARGE_TEXT
+          ? t('session.error.batchTooLarge')
           : errorText(error));
-    this.patch({ notice: { level: 'error', message: `${prefix}：${message}`, ...(code ? { code } : {}),
+    this.patch({ notice: { level: 'error', message: t('session.error.prefixedMessage', { prefix, message }), ...(code ? { code } : {}),
       ...(options?.retryKey && { retryKey: options.retryKey }) } });
   }
 

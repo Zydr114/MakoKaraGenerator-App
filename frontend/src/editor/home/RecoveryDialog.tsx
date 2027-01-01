@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { RecoveryCandidate } from '../../protocol';
 import { client } from '../connection';
+import { useI18n } from '../i18n';
 import { candidateDescription, isAgentCheckpoint, sortCandidates } from '../model/recovery';
 import { EditorSession, errorText } from '../session/editor-session';
 import { recoverProject } from '../session/project-files';
@@ -17,6 +18,7 @@ type Row = RecoveryCandidate & { id: string };
  * 单击选中，双击或回车直接恢复；任务进度显示在对话框里，成功后进入歌词页。恢复出的工程是否记得原位置由摘要的 hasPath 决定。
  */
 export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRecovered: (session: EditorSession) => void }) {
+  const { t } = useI18n();
   const [candidates, setCandidates] = useState<RecoveryCandidate[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -34,12 +36,12 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
     let active = true;
     client.recoveryCandidates().then(
       (response) => active && setCandidates(response.candidates),
-      (e: unknown) => active && setLoadError(`读取备份失败：${errorText(e)}`),
+      (e: unknown) => active && setLoadError(t('home.recovery.loadFailed', { error: errorText(e) })),
     );
     return () => {
       active = false;
     };
-  }, [props.open]);
+  }, [props.open, t]);
 
   const now = new Date();
   const shown: Row[] = sortCandidates(candidates ?? [], query).map((c) => ({ ...c, id: c.recoveryId }));
@@ -48,13 +50,13 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
   const submit = async (recoveryId = current?.id) => {
     if (!recoveryId || busy !== null) return;
     setError(null);
-    setBusy('正在恢复');
+    setBusy(t('home.recovery.recovering'));
     try {
       const summary = await recoverProject(client, recoveryId, setBusy);
-      setBusy('正在读取工程');
+      setBusy(t('home.busy.loadingProject'));
       props.onRecovered(await EditorSession.attach(client, summary.projectSessionId, { summary }));
     } catch (e) {
-      setError(`恢复失败：${errorText(e)}`);
+      setError(t('home.recovery.failed', { error: errorText(e) }));
     } finally {
       setBusy(null);
     }
@@ -63,24 +65,24 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
   return (
     <FormDialog
       open={props.open}
-      headline="从备份恢复"
-      description="这里列出上次退出时未保存的工程备份和 Agent 每轮编辑前的恢复点。恢复点可反复打开为独立副本，不覆盖原工程。所有备份均不含撤销记录。"
-      submitText={current && isAgentCheckpoint(current) ? '打开独立副本' : '恢复'}
+      headline={t('home.recovery.title')}
+      description={t('home.recovery.desc')}
+      submitText={current && isAgentCheckpoint(current) ? t('home.recovery.openCopy') : t('home.recovery.submit')}
       submitDisabled={!current}
       busy={busy !== null}
       onSubmit={() => void submit()}
       onClose={props.onClose}
       className="recovery-dialog"
-      footerNote={candidates && candidates.length > 0 ? `共 ${candidates.length} 份备份` : undefined}
+      footerNote={candidates && candidates.length > 0 ? t('home.recovery.count', { count: candidates.length }) : undefined}
     >
-      {candidates === null && !loadError && <ProgressBar label="正在读取备份" />}
+      {candidates === null && !loadError && <ProgressBar label={t('home.recovery.loading')} />}
       {loadError && <p className="errline">{loadError}</p>}
-      {candidates && candidates.length === 0 && <p className="recovery-empty">没有可以恢复的备份。</p>}
+      {candidates && candidates.length === 0 && <p className="recovery-empty">{t('home.recovery.empty')}</p>}
       {candidates && candidates.length > 0 && (
         <>
-          <TextField label="按工程名搜索" labelPlacement="none" icon="search" placeholder="按工程名搜索" value={query} onChange={setQuery} onEscape={() => setQuery('')} />
+          <TextField label={t('home.recovery.search')} labelPlacement="none" icon="search" placeholder={t('home.recovery.search')} value={query} onChange={setQuery} onEscape={() => setQuery('')} />
           <List
-            label="备份"
+            label={t('home.recovery.listLabel')}
             items={shown}
             textValue={(c) => c.projectName}
             selectedKeys={current ? [current.id] : []}
@@ -89,7 +91,7 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
             disabledKeys={busy !== null ? shown.map((c) => c.id) : []}
             rowClassName={() => 'recovery-item'}
             className="recovery-list"
-            emptyText={`没有名称包含“${query.trim()}”的备份。`}
+            emptyText={t('home.recovery.noMatch', { query: query.trim() })}
           >
             {(c) => (
               <>

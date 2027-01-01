@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMem
 import { SidePanel, type WorkSide, placement, useSidePanels } from './SidePanel';
 import { Splitter } from './Splitter';
 import { PreviewHintSlot } from './StatusBar';
+import { useI18n } from '../i18n';
 import { useSkin } from '../theme/SkinProvider';
 import { workspaceLayout } from '../theme/layout';
 import { useTimelineSize, useWorkspaceSizes } from './useWorkspaceSizes';
@@ -68,6 +69,7 @@ export interface WorkLayoutProps {
  * - 窗口变窄时栏改为覆盖面板：平时是一条 40px 的窄条，点开浮在中栏上；拼接退化为单独的底部区。
  */
 export function WorkLayout(props: WorkLayoutProps) {
+  const { t } = useI18n();
   const { page } = props;
   const skin = useSkin();
   const layout = workspaceLayout(skin.layout, page);
@@ -142,7 +144,7 @@ export function WorkLayout(props: WorkLayoutProps) {
       {narrow && (
         <div className="work-banner" role="status">
           <Icon name="aspect_ratio" />
-          窗口宽度不足 {NARROW_WIDTH} 像素，部分内容会显示不全。
+          {t('workspace.layout.narrowWarning', { width: NARROW_WIDTH })}
         </div>
       )}
       {props.top && <div className="work-top">{props.top}</div>}
@@ -153,7 +155,7 @@ export function WorkLayout(props: WorkLayoutProps) {
             key={skin.id + page + 'left'}
             className="col left"
             orientation="vertical"
-            label={`调整${props.left.label}宽度`}
+            label={t('workspace.layout.resizePanelWidth', { label: props.left.label })}
             value={sizes.left}
             min={SIDE_LIMITS.left.min}
             max={SIDE_LIMITS.left.max}
@@ -172,7 +174,7 @@ export function WorkLayout(props: WorkLayoutProps) {
             key={skin.id + page + 'right'}
             className="col right"
             orientation="vertical"
-            label={`调整${props.right.label}宽度`}
+            label={t('workspace.layout.resizePanelWidth', { label: props.right.label })}
             value={sizes.right}
             min={SIDE_LIMITS.right.min}
             max={SIDE_LIMITS.right.max}
@@ -209,7 +211,7 @@ export function WorkLayout(props: WorkLayoutProps) {
                 key={skin.id + page + 'timeline'}
                 className="row"
                 orientation="horizontal"
-                label="调整时间轴高度"
+                label={t('workspace.layout.resizeTimelineHeight')}
                 value={timeline.value}
                 min={TIMELINE_LIMITS.min}
                 max={timeline.max}

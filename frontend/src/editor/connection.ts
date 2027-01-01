@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MakoClient, devServerBootstrapProvider } from '../client';
 import { TemplateFacts } from './appearance/template-facts';
+import { t } from './i18n';
 import { FontCatalog } from './library/font-catalog';
 import { TemplateTransfers } from './library/template-transfers';
 import { RenderDeviceStore } from './preview/render-device';
@@ -49,7 +50,7 @@ export function useConnection() {
     const delay = Math.min(10_000, 1000 * 2 ** attempts.current);
     const timer = setTimeout(() => {
       attempts.current++;
-      client.reinitialize('自动重新初始化').catch(() => setRetryTick((t) => t + 1));
+      client.reinitialize(t('shell.autoReinitialize')).catch(() => setRetryTick((tick) => tick + 1));
     }, delay);
     return () => clearTimeout(timer);
   }, [snapshot.state, retryTick]);

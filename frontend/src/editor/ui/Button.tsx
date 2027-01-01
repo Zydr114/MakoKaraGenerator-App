@@ -13,6 +13,7 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 type BaseProps = Omit<AriaButtonProps, 'children' | 'className' | 'style'> & {
   className?: string;
   style?: CSSProperties;
+  [key: `data-${string}`]: string | undefined;
 };
 
 export interface ButtonProps extends BaseProps {

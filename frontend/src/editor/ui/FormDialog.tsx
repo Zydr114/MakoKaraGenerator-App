@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useI18n } from '../i18n';
 import { Button } from './Button';
 import { cls } from './cls';
 import { Dialog } from './Dialog';
@@ -26,6 +27,7 @@ export function FormDialog(props: {
   footerNote?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   const busy = !!props.busy;
   return (
     <Dialog
@@ -48,7 +50,7 @@ export function FormDialog(props: {
             </Button>
           )}
           <Button variant="text" isDisabled={busy} onPress={props.onClose}>
-            取消
+            {t('ui.dialog.cancel')}
           </Button>
           <Button variant="filled" isPending={busy} isDisabled={!!props.submitDisabled} onPress={props.onSubmit}>
             {props.submitText}

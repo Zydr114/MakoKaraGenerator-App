@@ -196,7 +196,7 @@
   .atree { padding-inline: 0; }
   .at { height: var(--control); gap: 4px; padding-inline-end: 6px; }
   .at:not(.sel) .n { color: var(--ink-faint); }
-  .at.line-row:not(.sel, :hover) .car[aria-label='展开']:not(:focus-visible) { opacity: 0.72; }
+  .at.line-row:not(.sel, :hover) .car[aria-expanded="false"]:not(:focus-visible) { opacity: 0.72; }
   .at.sel { box-shadow: inset 3px 0 var(--accent); }
   .tokchips { gap: 2px; padding: 2px 6px 4px 32px; }
   .tok.sel:not(:focus-visible) { box-shadow: inset 0 -2px var(--accent); }

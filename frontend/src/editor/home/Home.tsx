@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { FileAccess, ProjectContainerPeekDto, ProjectPathGrantResponse, ProjectSessionSummary, RecentProjectEntryDto, RecentProjectsResponse } from '../../protocol';
 import { client } from '../connection';
+import { t, useI18n } from '../i18n';
 import { formatSavedAt } from '../model/recovery';
 import { formatTime } from '../model/time';
 import { EditorSession, errorText } from '../session/editor-session';
@@ -21,12 +22,12 @@ import { UpgradeGuide, UpgradeNotice, useUpgradeNotice } from './UpgradeGuide';
 
 type Selection = { kind: 'session' | 'recent'; id: string };
 
-const sessionState = (session: ProjectSessionSummary) => (session.isReadOnly ? '只读' : session.isDirty ? '未保存' : '已保存');
-const schemaLabel = (version: number | null | undefined) => (version == null ? '未知' : `Schema ${version}`);
+const sessionState = (session: ProjectSessionSummary) => (session.isReadOnly ? t('home.state.readOnly') : session.isDirty ? t('home.state.dirty') : t('home.state.saved'));
+const schemaLabel = (version: number | null | undefined) => (version == null ? t('home.unknown') : `Schema ${version}`);
 const storageLabel = (kind: ProjectContainerPeekDto['storageKind'] | undefined) => {
-  if (kind === 'directory') return '工程文件夹';
-  if (kind === 'archive') return '单文件 .mkgproj';
-  return '未知';
+  if (kind === 'directory') return t('home.storage.directory');
+  if (kind === 'archive') return t('home.storage.archive');
+  return t('home.unknown');
 };
 
 export function Home(props: {
@@ -38,6 +39,7 @@ export function Home(props: {
   onEnter: (session: EditorSession, page?: 'picture') => void;
   onResume: () => void;
 }) {
+  const { t: tr } = useI18n();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sessions, setOpenSessions] = useState<ProjectSessionSummary[]>();
@@ -73,7 +75,7 @@ export function Home(props: {
     };
   }, [props.ready, currentSessionId]);
 
-  const run = async (task: () => Promise<void>, message = '请稍候') => {
+  const run = async (task: () => Promise<void>, message = tr('home.busy.wait')) => {
     if (disabled) return;
     setError(null);
     setBusy(message);
@@ -89,7 +91,7 @@ export function Home(props: {
   const openGranted = async (grant: ProjectPathGrantResponse, access: FileAccess) => {
     const { displayPath, peek } = grant;
     if (!peek.exists) {
-      setError('找不到这个工程文件。');
+      setError(tr('home.error.projectNotFound'));
       return;
     }
 
@@ -115,7 +117,7 @@ export function Home(props: {
       return;
     }
 
-    setBusy('正在读取工程');
+    setBusy(tr('home.busy.loadingProject'));
     props.onEnter(await EditorSession.attach(client, summary.projectSessionId, { summary }));
   };
 
@@ -125,7 +127,7 @@ export function Home(props: {
       const options = { clientId: currentClientId(client), access };
       const grant = kind === 'archive' ? await desktop.pickOpenProject(options) : await desktop.pickOpenProjectDirectory(options);
       if (grant) await openGranted(grant, access);
-    }, '正在选择工程');
+    }, tr('home.busy.pickingProject'));
   };
 
   const handling = useRef(false);
@@ -150,15 +152,15 @@ export function Home(props: {
   const revealRecent = (entry: RecentProjectEntryDto) => {
     if (!desktop || !entry.peek.exists) return;
     return run(async () => {
-      if (!(await desktop.revealInFolder({ displayPath: entry.displayPath }))) setError('找不到这个工程文件。');
+      if (!(await desktop.revealInFolder({ displayPath: entry.displayPath }))) setError(tr('home.error.projectNotFound'));
     });
   };
 
   const clearRecent = async () => {
     if (!(await confirmAction({
-      headline: '清空最近打开的记录？',
-      description: `共 ${recentData?.entries.length ?? 0} 条记录。`,
-      confirmText: '清空',
+      headline: tr('home.clearRecent.headline'),
+      description: tr('home.clearRecent.desc', { count: recentData?.entries.length ?? 0 }),
+      confirmText: tr('home.clearRecent.confirm'),
     }))) return;
     await run(async () => {
       setRecentData(await client.recentProjects.clear());
@@ -195,7 +197,7 @@ export function Home(props: {
       props.onResume();
       return;
     }
-    return run(async () => props.onEnter(await EditorSession.attach(client, id)), '正在读取工程');
+    return run(async () => props.onEnter(await EditorSession.attach(client, id)), tr('home.busy.loadingProject'));
   };
 
   const enterFromDialog = (session: EditorSession) => {
@@ -211,21 +213,21 @@ export function Home(props: {
   const detailSession = selectedSession ?? (selectedRecent ? undefined : openSessions.find((session) => session.projectSessionId === currentSessionId) ?? openSessions[0]);
   const detailRecent = detailSession ? undefined : selectedRecent ?? shownRecent[0];
   const pending = props.ready && (recentData === undefined || sessions === undefined);
-  const recentStatus = !props.ready ? '尚未连接' : recentData === null ? '读取失败' : !recentData ? '正在读取…'
-    : recent.length ? `${recent.length} 项 · 单击看详情，双击打开` : '0 项';
+  const recentStatus = !props.ready ? tr('home.recent.notConnected') : recentData === null ? tr('home.recent.loadFailed') : !recentData ? tr('home.recent.loading')
+    : recent.length ? tr('home.recent.countHint', { count: recent.length }) : tr('home.recent.zero');
 
   return (
     <div className={cls('home', dragging && !pickerDisabled && 'is-dragging')} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      <main className="home-main" aria-label="工程">
+      <main className="home-main" aria-label={tr('home.projectsAria')}>
         <header className="home-head">
-          <h2>工程</h2>
+          <h2>{tr('home.projectsTitle')}</h2>
           <span className="grow" />
           <TextField
-            label="搜索最近打开"
+            label={tr('home.searchRecent')}
             labelPlacement="none"
             size="sm"
             icon="search"
-            placeholder="搜索最近打开"
+            placeholder={tr('home.searchRecent')}
             value={query}
             className="home-search"
             disabled={!props.ready}
@@ -233,24 +235,24 @@ export function Home(props: {
             onEscape={() => setQuery('')}
           />
           <Button variant="ghost" icon="settings_backup_restore" isDisabled={disabled} onPress={() => setDialog('recover')}>
-            从备份恢复…
+            {tr('home.recoverFromBackup')}
           </Button>
           <div className="home-open">
             <Button variant="tonal" icon="folder_open" isDisabled={pickerDisabled} onPress={() => void pickOpen('archive', 'readWrite')}>
-              打开工程…
+              {tr('home.openProject')}
             </Button>
             <MenuTrigger>
-              <IconButton icon="keyboard_arrow_down" variant="tonal" label="更多打开方式" isDisabled={disabled} />
-              <Menu label="更多打开方式" placement="bottom end">
-                <MenuItem id="directory" icon="folder" disabled={pickerDisabled} onAction={() => void pickOpen('directory', 'readWrite')}>打开工程文件夹…</MenuItem>
-                <MenuItem id="read-file" icon="lock" disabled={pickerDisabled} onAction={() => void pickOpen('archive', 'read')}>只读打开工程…</MenuItem>
-                <MenuItem id="read-directory" icon="lock" disabled={pickerDisabled} onAction={() => void pickOpen('directory', 'read')}>只读打开工程文件夹…</MenuItem>
-                <MenuItem id="demo" icon="library_books" onAction={() => setDialog('demo')}>示例工程…</MenuItem>
+              <IconButton icon="keyboard_arrow_down" variant="tonal" label={tr('home.moreOpenWays')} isDisabled={disabled} />
+              <Menu label={tr('home.moreOpenWays')} placement="bottom end">
+                <MenuItem id="directory" icon="folder" disabled={pickerDisabled} onAction={() => void pickOpen('directory', 'readWrite')}>{tr('home.openProjectDir')}</MenuItem>
+                <MenuItem id="read-file" icon="lock" disabled={pickerDisabled} onAction={() => void pickOpen('archive', 'read')}>{tr('home.openProjectReadOnly')}</MenuItem>
+                <MenuItem id="read-directory" icon="lock" disabled={pickerDisabled} onAction={() => void pickOpen('directory', 'read')}>{tr('home.openProjectDirReadOnly')}</MenuItem>
+                <MenuItem id="demo" icon="library_books" onAction={() => setDialog('demo')}>{tr('home.demoProject')}</MenuItem>
               </Menu>
             </MenuTrigger>
           </div>
           <Button variant="filled" icon="add" isDisabled={pickerDisabled} onPress={() => setDialog('new')}>
-            新建工程
+            {tr('home.newProject')}
           </Button>
         </header>
 
@@ -266,7 +268,7 @@ export function Home(props: {
             {!desktop && (
               <div className="banner" role="status">
                 <Icon name="info" />
-                <span>新建工程、选择本地工程文件和另存为需要桌面应用。</span>
+                <span>{tr('home.desktopOnlyBanner')}</span>
               </div>
             )}
             {props.notice && (
@@ -279,7 +281,7 @@ export function Home(props: {
               <div className="banner error" role="alert">
                 <Icon name="error" />
                 <span>{error}</span>
-                <IconButton icon="close" size="sm" label="关闭提示" onPress={() => setError(null)} />
+                <IconButton icon="close" size="sm" label={tr('home.dismissError')} onPress={() => setError(null)} />
               </div>
             )}
           </div>
@@ -288,9 +290,9 @@ export function Home(props: {
         <div className="home-body">
           {desktop && !upgrade.dismissed && <UpgradeNotice onOpen={() => setDialog('upgrade')} onDismiss={upgrade.dismiss} />}
           {openSessions.length > 0 && (
-            <section aria-label="正在编辑">
+            <section aria-label={tr('home.activeSessions')}>
               <h3 className="grouphead">
-                正在编辑<span>后端里还开着的会话</span>
+                {tr('home.activeSessions')}<span>{tr('home.activeSessionsSub')}</span>
               </h3>
               <div className="sessions" role="list">
                 {openSessions.map((session) => {
@@ -317,12 +319,12 @@ export function Home(props: {
                           </span>
                           <span className="session-meta">
                             {session.displayPath && <span className="home-path" title={session.displayPath}>{session.displayPath} · </span>}
-                            修订 {session.projectRevision}，{sessionState(session)}
+                            {tr('home.revisionState', { revision: session.projectRevision, state: sessionState(session) })}
                           </span>
                         </span>
                       </button>
                       <Button variant={editing ? 'tonal' : 'ghost'} size="sm" isDisabled={disabled} onPress={() => void attach(id)}>
-                        {editing ? '继续编辑' : '接回'}
+                        {editing ? tr('home.resumeEditing') : tr('home.attachSession')}
                       </Button>
                     </div>
                   );
@@ -331,18 +333,18 @@ export function Home(props: {
             </section>
           )}
 
-          <section aria-label="最近打开" className="home-recent-section">
+          <section aria-label={tr('home.recentProjects')} className="home-recent-section">
             <div className="home-group-bar">
               <h3 className="grouphead">
-                最近打开
+                {tr('home.recentProjects')}
                 <span>{recentStatus}</span>
               </h3>
               {desktop && upgrade.dismissed && (
-                <Button variant="ghost" size="sm" icon="info" onPress={() => setDialog('upgrade')}>升级说明</Button>
+                <Button variant="ghost" size="sm" icon="info" onPress={() => setDialog('upgrade')}>{tr('home.upgradeGuide')}</Button>
               )}
               {recent.length > 0 && (
                 <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => void clearRecent()}>
-                  清空
+                  {tr('home.clear')}
                 </Button>
               )}
             </div>
@@ -361,15 +363,15 @@ export function Home(props: {
                     onOpen={() => void openRecent(entry)}
                     actions={
                       <>
-                        <Button variant="ghost" size="sm" isDisabled={disabled || !entry.peek.exists} onPress={() => void openRecent(entry)}>打开</Button>
+                        <Button variant="ghost" size="sm" isDisabled={disabled || !entry.peek.exists} onPress={() => void openRecent(entry)}>{tr('home.open')}</Button>
                         <MenuTrigger>
-                          <IconButton icon="more_vert" size="sm" label={`${entry.name} 的更多操作`} isDisabled={disabled} />
-                          <Menu label={`${entry.name} 的更多操作`} placement="bottom end">
-                            <MenuItem id="read" icon="lock" disabled={!entry.peek.exists} onAction={() => void openRecent(entry, 'read')}>只读打开</MenuItem>
-                            <MenuItem id="reveal" icon="folder_open" disabled={!desktop || !entry.peek.exists} onAction={() => void revealRecent(entry)}>在文件夹中显示</MenuItem>
+                          <IconButton icon="more_vert" size="sm" label={tr('home.moreActionsFor', { name: entry.name })} isDisabled={disabled} />
+                          <Menu label={tr('home.moreActionsFor', { name: entry.name })} placement="bottom end">
+                            <MenuItem id="read" icon="lock" disabled={!entry.peek.exists} onAction={() => void openRecent(entry, 'read')}>{tr('home.openReadOnly')}</MenuItem>
+                            <MenuItem id="reveal" icon="folder_open" disabled={!desktop || !entry.peek.exists} onAction={() => void revealRecent(entry)}>{tr('home.revealInFolder')}</MenuItem>
                             <MenuItem id="remove" icon="close" onAction={() => void run(async () => {
                               setRecentData(await client.recentProjects.remove(entry.entryId));
-                            })}>从列表移除</MenuItem>
+                            })}>{tr('home.removeFromList')}</MenuItem>
                           </Menu>
                         </MenuTrigger>
                       </>
@@ -383,12 +385,12 @@ export function Home(props: {
             ) : (
               <div className="home-empty">
                 <p>
-                  {!props.ready ? '连接后可以查看最近工程。'
-                    : recentData === null ? '读取最近工程失败。'
-                    : !recentData ? '正在读取最近工程…'
-                    : recent.length > 0 ? '没有找到匹配的工程。'
-                    : !desktop ? '还没有最近工程。'
-                    : '还没有最近工程。点“新建工程”导入素材，或直接拖入 .mkgproj 文件。'}
+                  {!props.ready ? tr('home.empty.notConnected')
+                    : recentData === null ? tr('home.empty.loadFailed')
+                    : !recentData ? tr('home.empty.loading')
+                    : recent.length > 0 ? tr('home.empty.noMatch')
+                    : !desktop ? tr('home.empty.noneWeb')
+                    : tr('home.empty.noneDesktop')}
                 </p>
               </div>
             )}
@@ -396,22 +398,22 @@ export function Home(props: {
         </div>
       </main>
 
-      <aside className="home-detail stage-zone" aria-label="详情">
+      <aside className="home-detail stage-zone" aria-label={tr('home.detailAria')}>
         {detailSession ? (
           <Detail
             name={detailSession.name}
-            tag={detailSession.projectSessionId === currentSessionId ? <Tag tone="accent">正在编辑</Tag> : <Tag>{sessionState(detailSession)}</Tag>}
+            tag={detailSession.projectSessionId === currentSessionId ? <Tag tone="accent">{tr('home.activeSessions')}</Tag> : <Tag>{sessionState(detailSession)}</Tag>}
             facts={[
-              ['格式版本', schemaLabel(detailSession.schemaVersion ?? recentData?.requiredProjectSchemaVersion)],
-              ['保存形式', detailSession.hasPath ? storageLabel(detailSession.storageKind) : '还未保存'],
-              ['保存位置', detailSession.displayPath ?? (detailSession.hasPath ? '未知' : '还未保存')],
-              ['会话状态', `修订 ${detailSession.projectRevision}，${sessionState(detailSession)}`],
-              ['歌词', detailSession.lyricsLineCount > 0 ? `${detailSession.lyricsLineCount} 行` : '没有歌词'],
-              ['音频', !detailSession.audioAssetId ? '没有音频' : detailSession.audioDurationUs == null ? '时长未知' : formatTime(detailSession.audioDurationUs)],
+              [tr('home.fact.formatVersion'), schemaLabel(detailSession.schemaVersion ?? recentData?.requiredProjectSchemaVersion)],
+              [tr('home.fact.storageKind'), detailSession.hasPath ? storageLabel(detailSession.storageKind) : tr('home.fact.notSavedYet')],
+              [tr('home.fact.saveLocation'), detailSession.displayPath ?? (detailSession.hasPath ? tr('home.unknown') : tr('home.fact.notSavedYet'))],
+              [tr('home.fact.sessionState'), tr('home.revisionState', { revision: detailSession.projectRevision, state: sessionState(detailSession) })],
+              [tr('home.fact.lyrics'), detailSession.lyricsLineCount > 0 ? tr('home.fact.lyricsLines', { count: detailSession.lyricsLineCount }) : tr('home.fact.noLyrics')],
+              [tr('home.fact.audio'), !detailSession.audioAssetId ? tr('home.fact.noAudio') : detailSession.audioDurationUs == null ? tr('home.fact.unknownDuration') : formatTime(detailSession.audioDurationUs)],
             ]}
             actions={
               <Button variant="filled" size="lg" className="grow" isDisabled={disabled} onPress={() => void attach(detailSession.projectSessionId)}>
-                {detailSession.projectSessionId === currentSessionId ? '继续编辑' : '接回'}
+                {detailSession.projectSessionId === currentSessionId ? tr('home.resumeEditing') : tr('home.attachSession')}
               </Button>
             }
           />
@@ -420,25 +422,25 @@ export function Home(props: {
             name={detailRecent.name}
             tag={<RecentTag peek={detailRecent.peek} detail />}
             facts={[
-              ['位置', detailRecent.displayPath],
-              ['格式版本', schemaLabel(detailRecent.peek.projectSchemaVersion)],
-              ...(detailRecent.peek.applicationVersion ? [['保存程序', detailRecent.peek.applicationVersion] as const] : []),
-              ['上次打开', formatSavedAt(detailRecent.lastOpenedAtUtc)],
+              [tr('home.fact.location'), detailRecent.displayPath],
+              [tr('home.fact.formatVersion'), schemaLabel(detailRecent.peek.projectSchemaVersion)],
+              ...(detailRecent.peek.applicationVersion ? [[tr('home.fact.savedBy'), detailRecent.peek.applicationVersion] as const] : []),
+              [tr('home.fact.lastOpened'), formatSavedAt(detailRecent.lastOpenedAtUtc)],
             ]}
-            note={detailRecent.peek.exists ? detailRecent.peek.message : '找不到这个工程文件，可能已被移动或删除。'}
+            note={detailRecent.peek.exists ? detailRecent.peek.message : tr('home.missingFileNote')}
             actions={
               <>
                 <Button variant="filled" size="lg" className="grow" isDisabled={disabled || !detailRecent.peek.exists} onPress={() => void openRecent(detailRecent)}>
-                  打开
+                  {tr('home.open')}
                 </Button>
                 <Button size="lg" icon="lock" isDisabled={disabled || !detailRecent.peek.exists} onPress={() => void openRecent(detailRecent, 'read')}>
-                  只读
+                  {tr('home.readOnly')}
                 </Button>
                 <IconButton
                   icon="folder_open"
                   size="lg"
                   variant="tonal"
-                  label="在文件夹中显示"
+                  label={tr('home.revealInFolder')}
                   isDisabled={disabled || !desktop || !detailRecent.peek.exists}
                   onPress={() => void revealRecent(detailRecent)}
                 />
@@ -447,8 +449,8 @@ export function Home(props: {
           />
         ) : (
           <Detail
-            name={pending ? '正在读取工程…' : '还没有选中工程'}
-            note="在左边单击工程查看详情，双击直接打开。"
+            name={pending ? tr('home.loadingProjects') : tr('home.noProjectSelected')}
+            note={tr('home.selectHint')}
           />
         )}
       </aside>
@@ -469,9 +471,18 @@ export function Home(props: {
 }
 
 function RecentTag({ peek, detail = false }: { peek: ProjectContainerPeekDto; detail?: boolean }) {
-  if (!peek.exists) return <Tag tone="warn">文件已不存在</Tag>;
+  const { t: tr } = useI18n();
+  if (!peek.exists) return <Tag tone="warn">{tr('home.tag.missing')}</Tag>;
   if (peek.compatibility !== 'compatible') {
-    return <Tag tone="error">{detail ? '不兼容' : peek.projectSchemaVersion == null ? '格式不兼容' : `不兼容 · ${schemaLabel(peek.projectSchemaVersion)}`}</Tag>;
+    return (
+      <Tag tone="error">
+        {detail
+          ? tr('home.tag.incompatible')
+          : peek.projectSchemaVersion == null
+            ? tr('home.tag.formatIncompatible')
+            : tr('home.tag.incompatibleWithSchema', { schema: schemaLabel(peek.projectSchemaVersion) })}
+      </Tag>
+    );
   }
   return <Tag>{detail ? storageLabel(peek.storageKind) : schemaLabel(peek.projectSchemaVersion)}</Tag>;
 }

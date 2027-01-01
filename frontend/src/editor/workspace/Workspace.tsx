@@ -4,6 +4,7 @@ import type { LyricBeatTarget, ProjectEditCommand, Revision } from '../../protoc
 import type { AppearanceStore } from '../appearance/appearance-store';
 import type { AudioController } from '../audio/audio-controller';
 import { isPlaybackSpace, watchPlaybackShortcut } from '../audio/playback-shortcut';
+import { t as tr, useI18n } from '../i18n';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
 import { clearTiming } from '../lyrics/clear-timing';
@@ -142,6 +143,7 @@ export function Workspace(props: {
   onRedo: () => void;
   onSave: () => void;
 }) {
+  const { t } = useI18n();
   const { session, audio } = props;
   const slice = useObservableShallow(session.state$, (s) => ({
     branchId: s.branchId,
@@ -249,7 +251,7 @@ export function Workspace(props: {
     [slice.lineRange, state.lines]);
   const marked = sharedMarks ?? localMarks;
   useEffect(() => {
-    if (slice.lineRange && !sharedMarks) toast('原选区有句子已不存在，请重新选择要编辑的行。');
+    if (slice.lineRange && !sharedMarks) toast(tr('workspace.lyrics.selectionStale'));
   }, [slice.lineRange, sharedMarks]);
   const [editTokens, setEditTokens] = useState<EditTokenSelection | null>(null);
   const [performerEntry, setPerformerEntry] = useState<PerformerEntry | null>(null);
@@ -412,7 +414,7 @@ export function Workspace(props: {
       const restored = next === 'edit' && range ? restoredLineMarks(session.state.lines, range.lineIds) : undefined;
       if (next === 'edit' && range) {
         if (restored) session.select({ lineId: range.anchorId }, { automatic: true });
-        else toast('原选区有句子已不存在，请重新选择要编辑的行。');
+        else toast(tr('workspace.lyrics.selectionStale'));
       } else if (next === 'timing' && range) session.shareLineRange([]);
       setLocalMarks(new Set());
       setPerformerEntry(null);
@@ -441,8 +443,8 @@ export function Workspace(props: {
     else changeMode(next);
   }, [changeMode, lyricsGuard, mode]);
   const openCuts = useCallback((line: EditorLine) => {
-    if (openBeat || recovering) return toast('请先收尾当前拍，再切分歌词。');
-    if (lyricsGuard.current?.saveDraft || inlineEditingLineId) return toast('请先保存或放弃正在编辑的正文。');
+    if (openBeat || recovering) return toast(tr('workspace.lyrics.finishBeatFirst'));
+    if (lyricsGuard.current?.saveDraft || inlineEditingLineId) return toast(tr('workspace.lyrics.finishDraftFirst'));
     requestSwitch(() => {
       if (session.state.branchId !== line.branchId || !session.state.lines.some(l => l.id === line.id)) return;
       session.select({ lineId: line.id });
@@ -576,18 +578,18 @@ export function Workspace(props: {
   const performerScopes = useMemo(() => {
     const scopes: PerformerScope[] = [];
     if (marked.size) {
-      scopes.push(linePerformerScope(state.branchId, [...marked], '已选 ' + marked.size + ' 行'));
+      scopes.push(linePerformerScope(state.branchId, [...marked], t('workspace.lyrics.selectedLines', { count: marked.size })));
     } else {
       if (mode === 'edit' && selectedLine && editTokenSelectionId) {
         const scope = editTokens?.lineId === selectedLine.id && editTokens.focusId === editTokenSelectionId
           ? lyricIndex.scope(editTokens.ids, state.branchId) : tokenPerformerScope(selectedLine, [editTokenSelectionId]);
         if (scope.targets.length) scopes.push(scope);
       }
-      if (paneSelectedLine) scopes.push(linePerformerScope(state.branchId, [paneSelectedLine.id], '第 ' + (selectedLineIndex + 1) + ' 行'));
+      if (paneSelectedLine) scopes.push(linePerformerScope(state.branchId, [paneSelectedLine.id], t('workspace.lyrics.lineNumber', { index: selectedLineIndex + 1 })));
     }
-    scopes.push({ value: 'branch', label: `${branchScopeName(state)} · 全部 ${state.lines.length} 句`, targets: [{ kind: 'branch', branchId: state.branchId }] });
+    scopes.push({ value: 'branch', label: t('workspace.lyrics.branchAllLines', { branch: branchScopeName(state), count: state.lines.length }), targets: [{ kind: 'branch', branchId: state.branchId }] });
     return scopes;
-  }, [mode, mode === 'edit' ? selectedLine : paneSelectedLine, paneSelectedLine, selectedLineIndex, editTokenSelectionId, editTokens, marked, state.branchId, state.branches, state.lines.length, lyricIndex]);
+  }, [mode, mode === 'edit' ? selectedLine : paneSelectedLine, paneSelectedLine, selectedLineIndex, editTokenSelectionId, editTokens, marked, state.branchId, state.branches, state.lines.length, lyricIndex, t]);
 
   // Select first line & first content beat on initial load.
   useEffect(() => {
@@ -670,35 +672,35 @@ export function Workspace(props: {
       session.select(mode === 'timing' && line ? timingSelection(line, sel) : sel);
       const reasonText =
         spot.reason === 'simplified'
-          ? '疑似简体汉字，建议改为日语汉字或按 F2 补注'
+          ? tr('workspace.lyrics.unannotated.simplified')
           : spot.reason === 'timed-mismatch'
-            ? '该行已有计时且词元边界不同，按 F2 手动补注'
-            : '词典未收录或有多种读法，按 F2 手动补注';
-      toast(`第 ${spot.lineIndex + 1} 行「${spot.surface}」：${reasonText}`);
+            ? tr('workspace.lyrics.unannotated.timedMismatch')
+            : tr('workspace.lyrics.unannotated.ambiguous');
+      toast(tr('workspace.lyrics.unannotated.toast', { line: spot.lineIndex + 1, surface: spot.surface, reason: reasonText }));
     },
     [clearOpenBeat, mode, session],
   );
 
   const formatMissingDictReason = (missing: readonly DictionaryKind[]) => {
     if (missing.includes('japanese') && missing.includes('english')) {
-      return '日语注音和英文音节切分分别需要 NAIST-jdic（约 14~16 MB）与 CMUdict（约 3.5 MB）。歌词未改动。安装后点「返回预览」核对结果。';
+      return tr('workspace.lyrics.missingDict.both');
     }
     if (missing.includes('english')) {
-      return '英文按音节切分需要 CMUdict（约 3.5 MB）。歌词未改动。安装后点「返回预览」核对结果。';
+      return tr('workspace.lyrics.missingDict.english');
     }
-    return '日语注音与词界分析需要 NAIST-jdic（约 14~16 MB）。歌词未改动。下载或导入后点「返回预览」核对结果。';
+    return tr('workspace.lyrics.missingDict.japanese');
   };
 
   const promptConflictOverwrite = useCallback(
     (conflicts: readonly RubyConflict[], onConfirm: () => void) => {
       const previewLines = conflicts.slice(0, 6).map(
-        (c) => `第 ${c.lineIndex + 1} 行「${c.surface}」：现有 ${c.existing.join('・')} → 建议 ${c.proposed.join('・')}`,
+        (c) => tr('workspace.lyrics.conflict.previewLine', { line: c.lineIndex + 1, surface: c.surface, existing: c.existing.join('・'), proposed: c.proposed.join('・') }),
       );
-      if (conflicts.length > 6) previewLines.push(`…其余 ${conflicts.length - 6} 处`);
+      if (conflicts.length > 6) previewLines.push(tr('workspace.lyrics.conflict.more', { count: conflicts.length - 6 }));
       void confirmAction({
-        headline: `发现 ${conflicts.length} 处已有不同读音`,
-        description: `为保护已有读音，默认已保留原注音。确认后将按新方案替换以下冲突项（已计时注音仍会保留）：\n${previewLines.join('\n')}`,
-        confirmText: '替换冲突读音',
+        headline: tr('workspace.lyrics.conflict.headline', { count: conflicts.length }),
+        description: tr('workspace.lyrics.conflict.desc', { lines: previewLines.join('\n') }),
+        confirmText: tr('workspace.lyrics.conflict.confirm'),
       }).then((ok) => {
         if (ok) onConfirm();
       });
@@ -732,8 +734,8 @@ export function Workspace(props: {
         setUnannotatedSpots(result.report.unannotatedSpots);
         unannotatedIdxRef.current = 0;
         if (result.report.unannotatedSpots.length > 0) {
-          toast(`${result.report.summary}（另有 ${result.report.unannotatedSpots.length} 处汉字未注音）`, {
-            label: '定位未注音',
+          toast(tr('workspace.lyrics.conflict.unannotatedSuffix', { summary: result.report.summary, count: result.report.unannotatedSpots.length }), {
+            label: tr('workspace.lyrics.conflict.locateUnannotated'),
             run: () => jumpToUnannotated(result.report.unannotatedSpots, 0),
           });
         } else {
@@ -741,7 +743,7 @@ export function Workspace(props: {
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        session.notify({ level: 'error', message: `替换冲突读音失败：${message}` });
+        session.notify({ level: 'error', message: tr('workspace.lyrics.conflict.overwriteFailed', { error: message }) });
       } finally {
         furiganaLock.current = false;
         setFuriganaBusy(false);
@@ -772,14 +774,16 @@ export function Workspace(props: {
         }, preview);
         if (activePhoneticsSession.current !== session) return;
         if (outcome.status === 'empty') {
-          toast('没有可处理的歌词行');
+          toast(tr('workspace.lyrics.phonetics.empty'));
           return;
         }
         if (outcome.status === 'no-japanese') {
           toast(
             outcome.ambiguousOnlyCount > 0
-              ? `存在 ${outcome.ambiguousOnlyCount} 行待确认语言汉字，请先在语言覆盖中确认后再注音`
-              : `无可注音的日语汉字${outcome.skippedTimed > 0 ? `（含已计时 ${outcome.skippedTimed} 行）` : ''}`,
+              ? tr('workspace.lyrics.phonetics.ambiguousOnly', { count: outcome.ambiguousOnlyCount })
+              : outcome.skippedTimed > 0
+                ? tr('workspace.lyrics.phonetics.noJapaneseWithSkipped', { count: outcome.skippedTimed })
+                : tr('workspace.lyrics.phonetics.noJapanese'),
           );
           return;
         }
@@ -795,20 +799,27 @@ export function Workspace(props: {
           const { splitWords, preservedWords, pendingWords } = outcome.englishStats;
           const engNote =
             prefsRef.current.englishSyllables && (splitWords || preservedWords || pendingWords)
-              ? `（英文切分 ${splitWords}、保留 ${preservedWords}${pendingWords ? `、待确认 ${pendingWords}` : ''} 词）`
+              ? pendingWords
+                ? tr('workspace.lyrics.phonetics.engStatsWithPending', { split: splitWords, preserved: preservedWords, pending: pendingWords })
+                : tr('workspace.lyrics.phonetics.engStats', { split: splitWords, preserved: preservedWords })
               : '';
           if (outcome.done < outcome.planned) {
-            toast(`已切分 ${outcome.done} 行，还有 ${outcome.planned - outcome.done} 行未完成，请核对后重新预览。`);
+            toast(tr('workspace.lyrics.phonetics.partialSplit', { done: outcome.done, remaining: outcome.planned - outcome.done }));
             return;
           }
           toast(
             outcome.done > 0
-              ? `已切分 ${outcome.done} 行${outcome.skippedTimed > 0 ? `，跳过已计时 ${outcome.skippedTimed} 行` : ''}${outcome.ambiguousOnlyCount > 0 ? `（另有 ${outcome.ambiguousOnlyCount} 行待确认语言）` : ''}${engNote}`
+              ? tr('workspace.lyrics.phonetics.splitDone', {
+                done: outcome.done,
+                skipped: outcome.skippedTimed > 0 ? tr('workspace.lyrics.phonetics.skippedSuffix', { count: outcome.skippedTimed }) : '',
+                ambiguous: outcome.ambiguousOnlyCount > 0 ? tr('workspace.lyrics.phonetics.ambiguousSuffix', { count: outcome.ambiguousOnlyCount }) : '',
+                eng: engNote,
+              })
               : outcome.skippedTimed > 0
-                ? `未改动，跳过已计时 ${outcome.skippedTimed} 行${engNote}`
+                ? tr('workspace.lyrics.phonetics.unchangedSkipped', { count: outcome.skippedTimed, eng: engNote })
                 : outcome.ambiguousOnlyCount > 0
-                  ? `未改动（${outcome.ambiguousOnlyCount} 行待确认语言，请先确认语言覆盖）${engNote}`
-                  : `切分已是最新，无需改动${engNote}`,
+                  ? tr('workspace.lyrics.phonetics.unchangedAmbiguous', { count: outcome.ambiguousOnlyCount, eng: engNote })
+                  : tr('workspace.lyrics.phonetics.alreadyUpToDate', { eng: engNote }),
           );
           return;
         }
@@ -819,10 +830,10 @@ export function Workspace(props: {
 
         if (conflictContext) {
           toast(report.summary, {
-            label: '查看冲突',
+            label: tr('workspace.lyrics.phonetics.viewConflicts'),
             run: () => {
               if (activePhoneticsSession.current !== session) {
-                toast('已离开原工程，请重新分析。');
+                toast(tr('workspace.lyrics.phonetics.leftProject'));
                 return;
               }
               const liveCheck = validateLiveConflictContext(conflictContext, {
@@ -836,7 +847,7 @@ export function Workspace(props: {
                 },
               });
               if (!liveCheck.ok) {
-                toast(liveCheck.reason ?? '目标已变化，请重新分析。');
+                toast(liveCheck.reason ?? tr('workspace.lyrics.phonetics.targetChanged'));
                 return;
               }
               promptConflictOverwrite(conflictContext.confirmedConflicts, () => {
@@ -845,8 +856,8 @@ export function Workspace(props: {
             },
           });
         } else if (report.unannotatedSpots.length > 0) {
-          toast(`${report.summary}（另有 ${report.unannotatedSpots.length} 处汉字未注音）`, {
-            label: '定位未注音',
+          toast(tr('workspace.lyrics.conflict.unannotatedSuffix', { summary: report.summary, count: report.unannotatedSpots.length }), {
+            label: tr('workspace.lyrics.conflict.locateUnannotated'),
             run: () => jumpToUnannotated(report.unannotatedSpots, 0),
           });
         } else {
@@ -854,7 +865,12 @@ export function Workspace(props: {
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        session.notify({ level: 'error', message: `${kind === 'prepare' ? '切分并注音' : kind === 'split' ? '仅切分' : '日语自动注音'}失败：${message}` });
+        const op = kind === 'prepare'
+          ? tr('workspace.lyrics.phonetics.op.prepare')
+          : kind === 'split'
+            ? tr('workspace.lyrics.phonetics.op.split')
+            : tr('workspace.lyrics.phonetics.op.furigana');
+        session.notify({ level: 'error', message: tr('workspace.lyrics.phonetics.failed', { op, error: message }) });
       } finally {
         furiganaLock.current = false;
         setFuriganaBusy(false);
@@ -867,14 +883,14 @@ export function Workspace(props: {
     if (!selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')) return;
     const { branchId, lines, summary } = session.state;
     if (summary.isReadOnly || isSessionTimingBusy(session) || !lines.includes(selectedLine)) {
-      toast('歌词已变化或正在同步，请核对当前句后再估算');
+      toast(tr('workspace.lyrics.estimate.busy'));
       return;
     }
     const plan = estimateLineTimes(selectedLine);
     const { changes, skipped } = plan;
     const first = skipped[0];
     if (changes.length > 1000) {
-      toast('单次最多估算 1000 处，请先拆分长句');
+      toast(tr('workspace.lyrics.estimate.tooMany'));
       return;
     }
     const response = changes.length ? await session.command({ type: 'lyrics.setTokenTimes', changes }, {
@@ -884,10 +900,10 @@ export function Workspace(props: {
     if (changes.length && !response?.changed) return;
     const revision = response?.projectRevision ?? summary.projectRevision;
     toast(estimateResultText(plan), first ? {
-      label: '定位缺口',
+      label: tr('workspace.lyrics.estimate.locateGap'),
       run: () => {
         if (session.latestRevision !== revision || session.state.branchId !== branchId) {
-          session.notify({ level: 'info', message: '歌词已变化，请重新检查当前句。' });
+          session.notify({ level: 'info', message: tr('workspace.lyrics.estimate.stale') });
           return;
         }
         session.select({ lineId: selectedLine.id, tokenId: first.token.id });
@@ -912,10 +928,8 @@ export function Workspace(props: {
         if (res?.changed) {
           session.select(firstBeatSelectionForLine(line));
           toast(
-            keepLineTime
-              ? `已清除第 ${lineNum || ''} 行逐字时间`
-              : `已清除第 ${lineNum || ''} 行全部时间`,
-            undoAction(session, res.projectRevision, '恢复时间'),
+            tr(keepLineTime ? 'workspace.lyrics.clear.tokenTimes' : 'workspace.lyrics.clear.allTimes', { line: lineNum || '' }),
+            undoAction(session, res.projectRevision, tr('workspace.lyrics.clear.restoreAction')),
           );
         }
         return;
@@ -929,7 +943,12 @@ export function Workspace(props: {
       const res = await applyWithUndo(session, edits);
       if (res.applied > 0) {
         session.select(firstBeatSelectionForLine(line));
-        toast(`已清除本句 ${res.applied} 处时间${res.batches > 1 ? `（${res.batches} 条历史）` : ''}`, res.undo);
+        toast(
+          res.batches > 1
+            ? tr('workspace.lyrics.clear.appliedCountBatches', { count: res.applied, batches: res.batches })
+            : tr('workspace.lyrics.clear.appliedCount', { count: res.applied }),
+          res.undo,
+        );
       }
     },
     [session, clearOpenBeat, recorder],
@@ -948,15 +967,15 @@ export function Workspace(props: {
     const clipCount = orchProgram?.clips?.length ?? 0;
     const leadInCount = orchProgram?.leadIns?.length ?? 0;
     const extraNotes: string[] = [];
-    if (clipCount > 0) extraNotes.push(`${clipCount} 个编排片段`);
-    if (leadInCount > 0) extraNotes.push(`${leadInCount} 个前奏提示`);
+    if (clipCount > 0) extraNotes.push(tr('workspace.lyrics.clear.clips', { count: clipCount }));
+    if (leadInCount > 0) extraNotes.push(tr('workspace.lyrics.clear.leadIns', { count: leadInCount }));
     const presentationNote =
-      extraNotes.length > 0 ? `依赖行时间的${extraNotes.join('和')}也会解除绑定。` : '';
+      extraNotes.length > 0 ? tr('workspace.lyrics.clear.unbindNote', { items: extraNotes.join(tr('workspace.lyrics.clear.and')) }) : '';
 
     const ok = await confirmAction({
-      headline: `清除「${branchName}」全部时间戳？`,
-      description: `清除 ${timedCount} 行的行时间、逐字时间和注音拍时间，文本、分段与注音保留。${presentationNote}可一次撤销。`,
-      confirmText: '清除全部时间',
+      headline: tr('workspace.lyrics.clear.branchHeadline', { branch: branchName }),
+      description: tr('workspace.lyrics.clear.branchDesc', { count: timedCount, note: presentationNote }),
+      confirmText: tr('workspace.lyrics.clear.branchConfirm'),
       danger: true,
     });
     if (!ok) return;
@@ -968,7 +987,7 @@ export function Workspace(props: {
     });
     if (res?.changed) {
       if (lines[0]) session.select(firstBeatSelectionForLine(lines[0]));
-      toast(`已清除「${branchName}」${timedCount} 句的全部时间`, undoAction(session, res.projectRevision, '恢复时间'));
+      toast(tr('workspace.lyrics.clear.branchDone', { branch: branchName, count: timedCount }), undoAction(session, res.projectRevision, tr('workspace.lyrics.clear.restoreAction')));
     }
   }, [session, props.orchestration, clearOpenBeat, recorder]);
 
@@ -1002,7 +1021,7 @@ export function Workspace(props: {
     if (session.isDisposed || current.summary.isReadOnly) return false;
     if (current.refreshFailed || current.syncing || current.pendingCommands ||
         current.branchId !== state.branchId || current.linesByBranch !== state.linesByBranch) {
-      toast(current.refreshFailed ? '时间轴同步失败，未应用拖动。请刷新后再试。' : '歌词时间正在更新或已改变，未应用拖动。请核对边界后再拖。');
+      toast(current.refreshFailed ? tr('workspace.lyrics.drag.refreshFailed') : tr('workspace.lyrics.drag.stale'));
       return false;
     }
     return true;
@@ -1064,18 +1083,18 @@ export function Workspace(props: {
   const startRepair = useCallback(() => {
     const live = session.state;
     if (live.refreshFailed) {
-      toast('歌词同步失败，重新读取后再核对。', { label: '重新读取', run: () => void session.refresh() });
+      toast(tr('workspace.lyrics.repair.refreshFailed'), { label: tr('workspace.lyrics.repair.reload'), run: () => void session.refresh() });
       return;
     }
     if (audio?.playing || live.branchId !== state.branchId || isSessionTimingBusy(session)) {
-      toast('请等播放和同步结束后再核对时间。');
+      toast(tr('workspace.lyrics.repair.waitSync'));
       return;
     }
     const target = firstIncompleteTarget(live, lineTiming);
     if (!target) return;
     select(target.selection);
     if (target.initial) props.onStartRepair?.(target.initial);
-    else toast('已定位到待补位置，请手动核对这一拍或本句起止。');
+    else toast(tr('workspace.lyrics.repair.located'));
   }, [session, audio, select, lineTiming, state.branchId, props.onStartRepair]);
 
   // Stable callbacks to preserve child memo boundaries on high-frequency selection/beat updates.
@@ -1202,8 +1221,8 @@ export function Workspace(props: {
       className="workspace"
       top={props.repair && mode !== 'quickEdit' && (
         <RepairBar task={props.repair} session={session} audio={audio} recording={!!openBeat}
-          play={timingKeyLabels('togglePlay', prefs.keymapOverrides).join(' 或 ')}
-          strike={timingKeyLabels('strikeBeat', prefs.keymapOverrides).join(' 或 ')}
+          play={timingKeyLabels('togglePlay', prefs.keymapOverrides).join(t('workspace.lyrics.or'))}
+          strike={timingKeyLabels('strikeBeat', prefs.keymapOverrides).join(t('workspace.lyrics.or'))}
           onSelect={selection => { setLocalMarks(new Set()); setEditTokens(null); select(selection); }}
           onEstimate={handleFillMissingTimesClick}
           onEditRange={lineId => {
@@ -1224,7 +1243,7 @@ export function Workspace(props: {
       )}
       stage="center"
       left={{
-        label: '歌词行',
+        label: t('workspace.lyrics.linesLabel'),
         ...(mode === 'quickEdit' && { collapsed, onCollapsedChange: setCollapsed }),
         content: (
           <LinePane
@@ -1417,7 +1436,7 @@ export function Workspace(props: {
                     !lines.some((l) => l.id === pendingAction.lineId && l.text === pendingAction.lineText)
                   ));
                 if (targetChanged) {
-                  toast('歌词或选区已变化，未改动工程，请重新打开「切分与注音」。');
+                  toast(tr('workspace.lyrics.dictTargetChanged'));
                   return;
                 }
               }
@@ -1436,7 +1455,7 @@ export function Workspace(props: {
           {audio && compact && <QuickPlayer audio={audio}>
             {transportNode}
             <span className="spacer" />
-            <Button size="sm" variant="ghost" icon="waves" onPress={expandTimeline}>展开时间轴</Button>
+            <Button size="sm" variant="ghost" icon="waves" onPress={expandTimeline}>{t('workspace.lyrics.expandTimeline')}</Button>
           </QuickPlayer>}
           {audio && !compact && (
             <Timeline
@@ -1539,8 +1558,8 @@ export function useLyricsKeymap(options: {
       event.stopPropagation();
       const common = { type: 'lyrics.setPerformers' as const, targets: scope.targets };
       if (person) void assignPerformers(session, { ...common, mode: intent.toggle ? 'toggle' : 'set', performerIds: [person.id] },
-        `${scope.label} · ${intent.toggle ? '切换成员' : '分配给'}「${person.name}」`);
-      else void assignPerformers(session, { ...common, mode: 'inherit' }, `${scope.label}已恢复继承`);
+        tr(intent.toggle ? 'workspace.lyrics.performer.toggle' : 'workspace.lyrics.performer.assign', { scope: scope.label, name: person.name }));
+      else void assignPerformers(session, { ...common, mode: 'inherit' }, tr('workspace.lyrics.performer.inherit', { scope: scope.label }));
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1619,11 +1638,11 @@ export function useLyricsKeymap(options: {
           event.preventDefault();
           if (event.repeat) return;
           if (session.state.summary.isReadOnly) {
-            session.notify({ level: 'info', message: '当前工程只读，可以试听和检查时间。' });
+            session.notify({ level: 'info', message: tr('workspace.lyrics.readOnlyHint') });
             return;
           }
           if (!audio) {
-            session.notify({ level: 'warning', message: '请先加载音频后再打轴。' });
+            session.notify({ level: 'warning', message: tr('workspace.lyrics.loadAudioFirst') });
             return;
           }
           const time = applyTagOffsetUs(audio.keyTimeUs(event.timeStamp), prefs.tagOffsetMs, audio.audibleRate || audio.state.rate);
@@ -1698,7 +1717,7 @@ export function useLyricsKeymap(options: {
           if (!audio) return;
           const delta = (intent.kind === 'speedUp' ? 1 : -1) * (intent.fine ? 0.05 : 0.1);
           const next = audio.stepRate(delta);
-          toast(`播放速度 ${next.toFixed(2).replace(/\.?0+$/, '')}×`);
+          toast(tr('workspace.lyrics.playbackRate', { rate: next.toFixed(2).replace(/\.?0+$/, '') }));
           return;
         }
 

@@ -146,7 +146,7 @@ export function LeadInList(props: {
           自动生成…
         </Button>
         {!props.picture && add}
-        <Button variant={props.styleFocused ? 'tonal' : 'text'} size="sm" icon="tune" aria-label="默认前奏样式" onPress={actions.onShowStyle}>
+        <Button variant={props.styleFocused ? 'tonal' : 'text'} size="sm" icon="tune" data-action="default-lead-in" aria-label="默认前奏样式" onPress={actions.onShowStyle}>
           {props.picture ? '默认前奏样式' : '默认样式'}
         </Button>
       </div>

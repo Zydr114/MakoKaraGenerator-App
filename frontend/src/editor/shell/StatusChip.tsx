@@ -2,21 +2,26 @@ import { useEffect } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import type { ConnectionState } from '../../client';
 import type { RenderBackend } from '../../protocol';
+import { t, useI18n, type MessageKey } from '../i18n';
 import { availabilityOf, availabilityText, RENDER_BACKEND_LABEL, type RenderDevicePreference } from '../model/render-device';
 import type { RenderDeviceStore } from '../preview/render-device';
 import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger } from '../ui/Menu';
 
-export const CONNECTION_TEXT: Record<ConnectionState, string> = {
-  connecting: '正在连接',
-  ready: '已连接',
-  refreshing: '正在刷新凭证',
-  needsRegistration: '需要重新登记',
-  disposed: '已断开',
-  hostRestarted: '后端已重启，正在重新连接',
-  failed: '连接失败，正在重试',
+const CONNECTION_TEXT_KEYS: Record<ConnectionState, MessageKey> = {
+  connecting: 'shell.status.connecting',
+  ready: 'shell.status.ready',
+  refreshing: 'shell.status.refreshing',
+  needsRegistration: 'shell.status.needsRegistration',
+  disposed: 'shell.status.disposed',
+  hostRestarted: 'shell.status.hostRestarted',
+  failed: 'shell.status.failed',
 };
+
+export function connectionText(state: ConnectionState): string {
+  return t(CONNECTION_TEXT_KEYS[state]);
+}
 
 const PROBLEM: readonly ConnectionState[] = ['failed', 'hostRestarted', 'needsRegistration'];
 
@@ -25,7 +30,7 @@ export function renderDeviceText(store: RenderDeviceStore): string | undefined {
   const target = store.choice().target;
   if (!target) return undefined;
   const availability = availabilityOf(store.state.backends, target);
-  return `${RENDER_BACKEND_LABEL[target]}${availability && !availability.available ? '（不可用）' : ''}`;
+  return `${RENDER_BACKEND_LABEL[target]}${availability && !availability.available ? t('shell.status.unavailableSuffix') : ''}`;
 }
 
 /**
@@ -34,6 +39,7 @@ export function renderDeviceText(store: RenderDeviceStore): string | undefined {
  * 偏好是 GPU 而 GPU 不可用时不自动改。
  */
 export function StatusChip(props: { store: RenderDeviceStore; connection: ConnectionState }) {
+  const { t: tr } = useI18n();
   const { store, connection } = props;
   const state = useObservable(store.state$);
   const { preference, backends } = state;
@@ -46,7 +52,8 @@ export function StatusChip(props: { store: RenderDeviceStore; connection: Connec
   const target = store.choice().target;
   const targetAvailability = target ? availabilityOf(backends, target) : undefined;
   const device = renderDeviceText(store);
-  const text = ready && device ? `${CONNECTION_TEXT[connection]}，${device}` : CONNECTION_TEXT[connection];
+  const statusText = tr(CONNECTION_TEXT_KEYS[connection]);
+  const text = ready && device ? tr('shell.status.connectedWithDevice', { status: statusText, device }) : statusText;
   const tone = PROBLEM.includes(connection) ? 'error' : !ready ? 'pending' : targetAvailability && !targetAvailability.available ? 'warn' : 'ok';
   const defaultBackend = backends?.defaultBackend;
 
@@ -62,14 +69,14 @@ export function StatusChip(props: { store: RenderDeviceStore; connection: Connec
 
   return (
     <MenuTrigger>
-      <AriaButton className="status-chip" data-connection={connection} data-tone={tone} aria-label={`${text}（渲染设备）`}>
+      <AriaButton className="status-chip" data-connection={connection} data-tone={tone} aria-label={tr('shell.status.renderDeviceAria', { text })}>
         <i className="status-dot" />
         <span className="status-text">{text}</span>
         <Icon name="arrow_drop_down" />
       </AriaButton>
-      <Menu label="渲染设备" placement="bottom end" className="render-device-menu">
+      <Menu label={tr('shell.status.renderDevice')} placement="bottom end" className="render-device-menu">
         <MenuSection
-          title="渲染设备"
+          title={tr('shell.status.renderDevice')}
           selectionMode="single"
           selectedKeys={[preference]}
           onSelectionChange={(keys) => {
@@ -77,8 +84,10 @@ export function StatusChip(props: { store: RenderDeviceStore; connection: Connec
             if (key !== undefined) store.setPreference(key as RenderDevicePreference);
           }}
         >
-          <MenuItem id="default" description="请求里不指定设备，用后端启动时的默认">
-            {`跟随后端默认${defaultBackend ? `（${RENDER_BACKEND_LABEL[defaultBackend]}）` : ''}`}
+          <MenuItem id="default" description={tr('shell.status.followBackendDefaultDesc')}>
+            {defaultBackend
+              ? tr('shell.status.followBackendDefaultWith', { backend: RENDER_BACKEND_LABEL[defaultBackend] })
+              : tr('shell.status.followBackendDefault')}
           </MenuItem>
           {backendItem('cpu')}
           {backendItem('gpu')}
@@ -86,11 +95,11 @@ export function StatusChip(props: { store: RenderDeviceStore; connection: Connec
         <MenuSeparator />
         {state.checkError ? (
           <MenuItem id="check-error" icon="error" disabled description={state.checkError}>
-            检测失败
+            {tr('shell.status.checkFailed')}
           </MenuItem>
         ) : null}
         <MenuItem id="check" icon="refresh" disabled={state.checking || !ready} onAction={() => void store.check()}>
-          {state.checking ? '正在检测…' : '重新检测'}
+          {state.checking ? tr('shell.status.checking') : tr('shell.status.recheck')}
         </MenuItem>
       </Menu>
     </MenuTrigger>

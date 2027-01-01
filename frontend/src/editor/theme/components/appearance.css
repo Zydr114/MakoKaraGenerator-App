@@ -94,7 +94,7 @@
   box-shadow: var(--focus-ring-inset);
 }
 /* 行的展开钮平时不显示，悬停、选中或已展开时才出来 */
-.at.line-row .car[aria-label='展开'] {
+.at.line-row .car[aria-expanded="false"] {
   opacity: 0;
 }
 .at.line-row:hover .car,

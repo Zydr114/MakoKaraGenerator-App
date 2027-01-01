@@ -2,6 +2,7 @@ import { ProjectCommitDraftProvider } from '../ui/commit-drafts';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AnalysisCapabilities, AnalysisProgress, ProjectCommand, ProjectResource, ProjectSessionSummary, ProjectSettings } from '../../protocol';
 import { client } from '../connection';
+import { formatNumber, t, useI18n } from '../i18n';
 import {
   BACKGROUND_FILE_ACCEPT,
   BACKGROUND_KIND_TEXT,
@@ -48,6 +49,7 @@ import '../theme/settings.css';
  * 工程设置弹窗。修改立即生效，每次修改可单独撤销。媒体的大小和状态按工程修订读取。
  */
 export function ProjectSettingsDialog(props: { session: EditorSession; open: boolean; focus?: SettingsGroup | undefined; onClose: () => void }) {
+  const { t: tr } = useI18n();
   const { session } = props;
   const state = useObservable(session.state$);
   const settings = state.settings;
@@ -57,15 +59,15 @@ export function ProjectSettingsDialog(props: { session: EditorSession; open: boo
     <Dialog
       open={props.open}
       onClose={props.onClose}
-      title="工程设置"
-      description={state.summary.isReadOnly ? '工程以只读方式打开，不能修改设置。' : '修改立即生效，每次修改都可以单独撤销。'}
+      title={tr('settings.dialog.title')}
+      description={state.summary.isReadOnly ? tr('settings.dialog.readOnlyDesc') : tr('settings.dialog.editableDesc')}
       className="project-settings"
       headerExtra={
         <div className="btnrow">
-          <IconButton icon="undo" label="撤销" isDisabled={!state.summary.canUndo} onPress={() => void session.undo()} />
-          <IconButton icon="redo" label="重做" isDisabled={!state.summary.canRedo} onPress={() => void session.redo()} />
+          <IconButton icon="undo" label={tr('settings.dialog.undo')} isDisabled={!state.summary.canUndo} onPress={() => void session.undo()} />
+          <IconButton icon="redo" label={tr('settings.dialog.redo')} isDisabled={!state.summary.canRedo} onPress={() => void session.redo()} />
           <span className="vsep" />
-          <IconButton icon="close" label="关闭工程设置" onPress={props.onClose} />
+          <IconButton icon="close" label={tr('settings.dialog.close')} onPress={props.onClose} />
         </div>
       }
     >
@@ -80,12 +82,12 @@ export function ProjectSettingsDialog(props: { session: EditorSession; open: boo
             <div className="settings-column">
               <AudioGroup session={session} state={state} settings={settings} open={props.open} resources={resources} />
               <DurationGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
-              <Group title="运动模糊" id="motionBlur">
+              <Group title={tr('settings.dialog.motionBlurGroup')} id="motionBlur">
                 <ProjectMotionBlur session={session} state={state} />
               </Group>
             </div>
           ) : (
-            <p className="hint muted">后端没有提供工程设置的读取。</p>
+            <p className="hint muted">{tr('settings.dialog.unsupported')}</p>
           )}
         </SettingsGroups>
       </ProjectCommitDraftProvider>
@@ -161,41 +163,42 @@ async function send(session: EditorSession, command: ProjectCommand, message: st
 }
 
 function ProjectGroup({ session, summary }: { session: EditorSession; summary: ProjectSessionSummary }) {
+  const { t: tr } = useI18n();
   const { displayPath, isReadOnly, name, schemaVersion, storageKind } = summary;
   const can = !isReadOnly && session.supportsCommand('project.rename');
   const desktopFiles = window.makoDesktopFiles;
   const reveal = async () => {
     if (!desktopFiles || !displayPath) return;
     const shown = await desktopFiles.revealInFolder({ displayPath }).catch(() => false);
-    if (!shown) session.notify({ level: 'error', message: '无法在文件夹中显示这个工程。' });
+    if (!shown) session.notify({ level: 'error', message: tr('settings.project.revealFailed') });
   };
   return (
-    <Group title="工程" id="project">
+    <Group title={tr('settings.project.group')} id="project">
       <CommitField
-        label="名称"
+        label={tr('settings.project.name')}
         value={name}
         disabled={!can}
         validate={checkProjectName}
-        onCommit={(v) => send(session, { type: 'project.rename', name: v }, `工程名已改为“${v.trim()}”`)}
+        onCommit={(v) => send(session, { type: 'project.rename', name: v }, tr('settings.project.renamedToast', { name: v.trim() }))}
       />
-      <p>改名后仍保存在原来的位置。</p>
+      <p>{tr('settings.project.renameNote')}</p>
       <dl className="dl settings-facts">
         <div>
-          <dt>格式版本</dt>
+          <dt>{tr('settings.project.formatVersion')}</dt>
           <dd>Schema {schemaVersion ?? 36}</dd>
         </div>
         <div>
-          <dt>保存形式</dt>
-          <dd>{storageKind === 'directory' ? '工程文件夹（兼容模式）' : '单文件 .mkgproj'}</dd>
+          <dt>{tr('settings.project.storageKind')}</dt>
+          <dd>{storageKind === 'directory' ? tr('settings.project.storageDirectoryCompat') : tr('settings.project.storageArchive')}</dd>
         </div>
         <div>
-          <dt>保存位置</dt>
-          <dd title={displayPath}>{displayPath ?? '尚未保存'}</dd>
+          <dt>{tr('settings.project.saveLocation')}</dt>
+          <dd title={displayPath}>{displayPath ?? tr('settings.project.notSavedYet')}</dd>
         </div>
       </dl>
       {displayPath && desktopFiles && (
         <div className="btnrow">
-          <Button variant="text" size="sm" onPress={() => void reveal()}>在文件夹中显示</Button>
+          <Button variant="text" size="sm" onPress={() => void reveal()}>{tr('settings.project.revealInFolder')}</Button>
         </div>
       )}
     </Group>
@@ -208,7 +211,7 @@ function useMediaAction() {
   const [error, setError] = useState<string>();
   const run = async (task: (progress: (step: string) => void) => Promise<void>) => {
     setError(undefined);
-    setBusy('请稍候');
+    setBusy(t('settings.media.wait'));
     try {
       await task(setBusy);
     } catch (e) {
@@ -223,11 +226,12 @@ function useMediaAction() {
 /** 发命令；被拒绝时把原因（session 的 notice）作为错误抛出，交给这一组显示。 */
 async function commandOrThrow(session: EditorSession, command: ProjectCommand) {
   const response = await session.command(command);
-  if (!response) throw new Error(session.state.notice?.message ?? '操作没有成功。');
+  if (!response) throw new Error(session.state.notice?.message ?? t('settings.media.opFailed'));
   return response;
 }
 
 function CanvasGroup({ session, settings, readOnly }: GroupProps) {
+  const { t: tr } = useI18n();
   const size = `${settings.canvasWidth}x${settings.canvasHeight}`;
   const rate = `${settings.frameRateNumerator}/${settings.frameRateDenominator}`;
   const sizePreset = CANVAS_OPTIONS.some((o) => o.value === size);
@@ -239,17 +243,17 @@ function CanvasGroup({ session, settings, readOnly }: GroupProps) {
   const canRate = !readOnly && session.supportsCommand('composition.setFrameRate');
 
   const setSize = (width: number, height: number) =>
-    send(session, { type: 'composition.setCanvasSize', width, height }, `画布已改为 ${width} × ${height}`);
+    send(session, { type: 'composition.setCanvasSize', width, height }, tr('settings.canvas.sizeChangedToast', { width, height }));
   const setRate = (numerator: number, denominator: number) =>
-    send(session, { type: 'composition.setFrameRate', numerator, denominator }, `帧率已改为 ${formatFrameRate({ numerator, denominator })}`);
+    send(session, { type: 'composition.setFrameRate', numerator, denominator }, tr('settings.canvas.rateChangedToast', { rate: formatFrameRate({ numerator, denominator }) }));
 
   return (
-    <Group title="画布" id="canvas">
+    <Group title={tr('settings.canvas.group')} id="canvas">
       <div className="g2">
         <Select
-          label="尺寸"
+          label={tr('settings.canvas.size')}
           value={customSize || !sizePreset ? CUSTOM : size}
-          options={[...CANVAS_OPTIONS, { value: CUSTOM, label: sizePreset ? '自定义…' : `自定义（${settings.canvasWidth} × ${settings.canvasHeight}）` }]}
+          options={[...CANVAS_OPTIONS, { value: CUSTOM, label: sizePreset ? tr('settings.canvas.customEllipsis') : tr('settings.canvas.customSize', { width: settings.canvasWidth, height: settings.canvasHeight }) }]}
           disabled={!canSize}
           onChange={(value) => {
             setCustomSize(value === CUSTOM);
@@ -259,13 +263,13 @@ function CanvasGroup({ session, settings, readOnly }: GroupProps) {
           }}
         />
         <Select
-          label="帧率"
+          label={tr('settings.canvas.fps')}
           value={customRate || !ratePreset ? CUSTOM : rate}
           options={[
             ...FPS_OPTIONS,
             {
               value: CUSTOM,
-              label: ratePreset ? '自定义…' : `自定义（${formatFrameRate({ numerator: settings.frameRateNumerator, denominator: settings.frameRateDenominator })}）`,
+              label: ratePreset ? tr('settings.canvas.customEllipsis') : tr('settings.canvas.customRate', { rate: formatFrameRate({ numerator: settings.frameRateNumerator, denominator: settings.frameRateDenominator }) }),
             },
           ]}
           disabled={!canRate}
@@ -280,28 +284,28 @@ function CanvasGroup({ session, settings, readOnly }: GroupProps) {
       {(customSize || !sizePreset) && (
         <div className="g2">
           <CommitField
-            label="宽"
+            label={tr('settings.canvas.width')}
             suffix="px"
             value={String(settings.canvasWidth)}
             disabled={!canSize}
-            validate={(v) => (parseDimension(v).ok ? undefined : '请填正整数')}
+            validate={(v) => (parseDimension(v).ok ? undefined : tr('settings.canvas.positiveInteger'))}
             onCommit={(v) => setSize(Number(v.trim()), settings.canvasHeight)}
           />
           <CommitField
-            label="高"
+            label={tr('settings.canvas.height')}
             suffix="px"
             value={String(settings.canvasHeight)}
             disabled={!canSize}
-            validate={(v) => (parseDimension(v).ok ? undefined : '请填正整数')}
+            validate={(v) => (parseDimension(v).ok ? undefined : tr('settings.canvas.positiveInteger'))}
             onCommit={(v) => setSize(settings.canvasWidth, Number(v.trim()))}
           />
         </div>
       )}
       {(customRate || !ratePreset) && (
         <CommitField
-          label="自定义帧率"
+          label={tr('settings.canvas.customFpsLabel')}
           value={settings.frameRateDenominator === 1 ? String(settings.frameRateNumerator) : rate}
-          helper="例如 30、29.97 或 30000/1001"
+          helper={tr('settings.canvas.customFpsHelper')}
           disabled={!canRate}
           validate={(v) => {
             const parsed = parseFrameRate(v);
@@ -313,15 +317,16 @@ function CanvasGroup({ session, settings, readOnly }: GroupProps) {
           }}
         />
       )}
-      <p>已打的时间不会移动；吸附和逐帧微调按新的帧率计算。</p>
+      <p>{tr('settings.canvas.timingNote')}</p>
     </Group>
   );
 }
 
 function BackgroundGroup({ session, settings, readOnly, resources }: GroupProps & { resources: ProjectResource[] | null }) {
+  const { t: tr } = useI18n();
   const color: Rgba = { red: settings.backgroundRed, green: settings.backgroundGreen, blue: settings.backgroundBlue, alpha: settings.backgroundAlpha };
   const canSet = !readOnly && session.supportsCommand('composition.setBackgroundColor');
-  const setColor = (next: Rgba) => send(session, { type: 'composition.setBackgroundColor', ...next }, `背景色已改为 ${formatColor(next)}`);
+  const setColor = (next: Rgba) => send(session, { type: 'composition.setBackgroundColor', ...next }, tr('settings.bg.colorChangedToast', { color: formatColor(next) }));
   const background = settings.background;
   const media = background && background.kind !== 'color' ? background : undefined;
   const resource = media && resources ? backgroundResource(resources, media.resourceId) : undefined;
@@ -332,12 +337,12 @@ function BackgroundGroup({ session, settings, readOnly, resources }: GroupProps 
   const choose = (file: File) => {
     const kind = backgroundKindOf(file);
     if (!kind) {
-      action.setError(`“${file.name}”不是图片或视频。`);
+      action.setError(tr('settings.bg.notMediaError', { name: file.name }));
       return;
     }
     void action.run(async (progress) => {
       const assetId = await uploadMedia(client, file, progress);
-      progress('正在设置背景');
+      progress(tr('settings.bg.settingProgress'));
       const response = await commandOrThrow(session, {
         type: 'composition.setBackgroundAsset',
         assetId,
@@ -345,24 +350,26 @@ function BackgroundGroup({ session, settings, readOnly, resources }: GroupProps 
         ...(media ? { fit: media.fit } : {}),
         ...(kind === 'video' && media?.kind === 'video' ? { playback: media.playback } : {}),
       });
-      if (response.changed) toast(`背景已${media ? '替换' : '设为'}${BACKGROUND_KIND_TEXT[kind]} ${file.name}`);
+      if (response.changed) {
+        toast(tr(media ? 'settings.bg.replacedToast' : 'settings.bg.setToast', { kind: BACKGROUND_KIND_TEXT[kind], name: file.name }));
+      }
     });
   };
   const remove = () =>
     void action.run(async () => {
-      if ((await commandOrThrow(session, { type: 'composition.clearBackground' })).changed) toast('已移除背景媒体，只用底色');
+      if ((await commandOrThrow(session, { type: 'composition.clearBackground' })).changed) toast(tr('settings.bg.removedToast'));
     });
 
   const name = uploadedName(resource?.assetId);
   const size = formatBytes(resource?.sizeBytes);
-  const colorField = <ColorField label="底色" value={color} onCommit={setColor} disabled={!canSet} />;
+  const colorField = <ColorField label={tr('settings.bg.colorLabel')} value={color} onCommit={setColor} disabled={!canSet} />;
   return (
-    <Group title="背景" id="background">
+    <Group title={tr('settings.bg.group')} id="background">
       {media ? (
         <>
           <div className="background-media">
             {media.kind === 'image' && thumbnail ? (
-              <img className="background-thumb" src={thumbnail} alt="背景图片缩略图" />
+              <img className="background-thumb" src={thumbnail} alt={tr('settings.bg.thumbAlt')} />
             ) : (
               <div className="background-thumb placeholder">
                 <Icon name={media.kind === 'image' ? 'image' : 'movie'} />
@@ -371,47 +378,47 @@ function BackgroundGroup({ session, settings, readOnly, resources }: GroupProps 
             <div className="background-info">
               <b className="background-name">{name ?? BACKGROUND_KIND_TEXT[media.kind]}</b>
               <span className="background-facts">
-                {[name ? BACKGROUND_KIND_TEXT[media.kind] : undefined, size, resource ? resourceStatusText(resource) : resources ? '资源清单里没有' : undefined]
+                {[name ? BACKGROUND_KIND_TEXT[media.kind] : undefined, size, resource ? resourceStatusText(resource) : resources ? tr('settings.bg.missingInManifest') : undefined]
                   .filter(Boolean)
-                  .join('，')}
+                  .join(tr('common.listSeparator'))}
               </span>
               <div className="btnrow">
-                <FileButton label="替换…" size="sm" variant="outlined" icon="swap_horiz" accept={BACKGROUND_FILE_ACCEPT} disabled={!canMedia || !!action.busy} onPick={choose} />
+                <FileButton label={tr('settings.bg.replace')} size="sm" variant="outlined" icon="swap_horiz" accept={BACKGROUND_FILE_ACCEPT} disabled={!canMedia || !!action.busy} onPick={choose} />
                 <Button variant="ghost" size="sm" icon="delete" isDisabled={readOnly || !session.supportsCommand('composition.clearBackground') || !!action.busy} onPress={remove}>
-                  移除
+                  {tr('settings.bg.remove')}
                 </Button>
               </div>
             </div>
           </div>
-          {resource && !resourceUsable(resource) && <p className="errline">背景媒体{resourceStatusText(resource)}，预览和导出用不了它。可以替换或移除。</p>}
+          {resource && !resourceUsable(resource) && <p className="errline">{tr('settings.bg.unusableWarning', { status: resourceStatusText(resource) })}</p>}
           <div className="g2">
             <Select
-              label="适配方式"
+              label={tr('settings.bg.fitLabel')}
               value={media.fit}
               options={FIT_OPTIONS}
               disabled={readOnly || !session.supportsCommand('composition.setBackgroundFit') || !!action.busy}
-              onChange={(fit) => void send(session, { type: 'composition.setBackgroundFit', fit }, `适配方式已改为${FIT_OPTIONS.find((o) => o.value === fit)!.label}`)}
+              onChange={(fit) => void send(session, { type: 'composition.setBackgroundFit', fit }, tr('settings.bg.fitChangedToast', { label: FIT_OPTIONS.find((o) => o.value === fit)!.label }))}
             />
             {media.kind === 'video' ? (
               <Select
-                label="播放"
+                label={tr('settings.bg.playbackLabel')}
                 value={media.playback}
                 options={PLAYBACK_OPTIONS}
                 disabled={readOnly || !session.supportsCommand('composition.setBackgroundPlayback') || !!action.busy}
-                onChange={(playback) => void send(session, { type: 'composition.setBackgroundPlayback', playback }, `视频播完后${PLAYBACK_OPTIONS.find((o) => o.value === playback)!.label}`)}
+                onChange={(playback) => void send(session, { type: 'composition.setBackgroundPlayback', playback }, tr('settings.bg.playbackChangedToast', { label: PLAYBACK_OPTIONS.find((o) => o.value === playback)!.label }))}
               />
             ) : (
               colorField
             )}
           </div>
           {media.kind === 'video' && colorField}
-          <p>底色在媒体透明处或留白处可见。</p>
+          <p>{tr('settings.bg.colorNote')}</p>
         </>
       ) : (
         <>
           {colorField}
           <div className="btnrow">
-            <FileButton label="选择图片或视频…" size="sm" icon="image" accept={BACKGROUND_FILE_ACCEPT} disabled={!canMedia || !!action.busy} onPick={choose} />
+            <FileButton label={tr('settings.bg.chooseMedia')} size="sm" icon="image" accept={BACKGROUND_FILE_ACCEPT} disabled={!canMedia || !!action.busy} onPick={choose} />
           </div>
         </>
       )}
@@ -421,6 +428,7 @@ function BackgroundGroup({ session, settings, readOnly, resources }: GroupProps 
 }
 
 function AudioGroup(props: { session: EditorSession; state: EditorState; settings: ProjectSettings; open: boolean; resources: ProjectResource[] | null }) {
+  const { t: tr } = useI18n();
   const { session, state, settings } = props;
   const hasAudio = !!state.summary.audioAssetId;
   const resource = props.resources ? audioResource(props.resources) : undefined;
@@ -449,7 +457,7 @@ function AudioGroup(props: { session: EditorSession; state: EditorState; setting
 
   const readOnly = state.summary.isReadOnly;
   const canAnalyze = !readOnly && !!capabilities?.enabled && session.supportsCommand('audio.analysis.apply');
-  const reason = capabilities && !capabilities.enabled ? (capabilities.disabledReason?.message ?? '后端的音频分析不可用。') : undefined;
+  const reason = capabilities && !capabilities.enabled ? (capabilities.disabledReason?.message ?? tr('settings.audio.analysisDisabled')) : undefined;
 
   const analyze = async () => {
     setError(undefined);
@@ -457,17 +465,17 @@ function AudioGroup(props: { session: EditorSession; state: EditorState; setting
     abort.current = new AbortController();
     try {
       const response = await session.analyzeAudio((progress) => setRunning(progress ? { progress } : {}), abort.current.signal);
-      if (response?.changed) toast('已采用音频分析');
-      else if (response) toast('分析结果与当前采用的相同');
-      else setError(session.state.notice?.message ?? '采用没有成功。');
+      if (response?.changed) toast(tr('settings.audio.analysisAppliedToast'));
+      else if (response) toast(tr('settings.audio.analysisUnchangedToast'));
+      else setError(session.state.notice?.message ?? tr('settings.audio.analysisApplyFailed'));
     } catch (e) {
-      if (!abort.current?.signal.aborted) setError(`分析失败：${errorText(e)}`);
+      if (!abort.current?.signal.aborted) setError(tr('settings.audio.analysisFailed', { error: errorText(e) }));
     } finally {
       setRunning(null);
       abort.current = null;
     }
   };
-  const clear = () => void send(session, { type: 'audio.analysis.clear' }, '已清除音频分析');
+  const clear = () => void send(session, { type: 'audio.analysis.clear' }, tr('settings.audio.analysisClearedToast'));
   const progress = running ? analysisProgressText(running.progress, audioDurationUs) : undefined;
   const canReplace = !readOnly && session.supportsCommand('audio.replaceAsset');
 
@@ -475,48 +483,59 @@ function AudioGroup(props: { session: EditorSession; state: EditorState; setting
     void media.run(async (step) => {
       const hadAnalysis = adopted;
       const response = await replaceAudio(client, session, file, step);
-      if (!response) throw new Error(session.state.notice?.message ?? '替换音频没有成功。');
-      if (response.changed) toast(hasAudio ? `已替换为 ${file.name}；${hadAnalysis ? '已清除音频分析，' : ''}输出时长没有变` : `已选择音频 ${file.name}`);
+      if (!response) throw new Error(session.state.notice?.message ?? tr('settings.audio.replaceFailed'));
+      if (response.changed) {
+        toast(
+          hasAudio
+            ? tr(hadAnalysis ? 'settings.audio.replacedWithClearToast' : 'settings.audio.replacedToast', { name: file.name })
+            : tr('settings.audio.selectedToast', { name: file.name }),
+        );
+      }
     });
   const removeAudio = async () => {
     const ok = await confirmAction({
-      headline: '移除音频？',
-      description: '移除后没有时间轴和播放控制，音频分析也会清除；输出时长不变。可以撤销。',
-      confirmText: '移除',
+      headline: tr('settings.audio.removeHeadline'),
+      description: tr('settings.audio.removeDesc'),
+      confirmText: tr('settings.audio.removeConfirm'),
     });
     if (!ok) return;
     await media.run(async () => {
-      if ((await commandOrThrow(session, { type: 'audio.clear' })).changed) toast('已移除音频');
+      if ((await commandOrThrow(session, { type: 'audio.clear' })).changed) toast(tr('settings.audio.removedToast'));
     });
   };
 
   return (
-    <Group title="音频" id="audio">
+    <Group title={tr('settings.audio.group')} id="audio">
       <dl className="dl settings-facts">
         <div>
-          <dt>文件</dt>
-          <dd className="audio-file">{hasAudio ? (fileName ?? '（重开后不显示文件名）') : '没有音频'}</dd>
+          <dt>{tr('settings.audio.fileLabel')}</dt>
+          <dd className="audio-file">{hasAudio ? (fileName ?? tr('settings.audio.hiddenFilename')) : tr('settings.audio.noAudio')}</dd>
         </div>
         <div>
-          <dt>时长</dt>
-          <dd>{audioDurationUs > 0 ? formatTime(audioDurationUs) : hasAudio ? '未知' : '—'}</dd>
+          <dt>{tr('settings.audio.durationLabel')}</dt>
+          <dd>{audioDurationUs > 0 ? formatTime(audioDurationUs) : hasAudio ? tr('settings.audio.unknown') : '—'}</dd>
         </div>
         {hasAudio && resource && (
           <div>
-            <dt>状态</dt>
-            <dd className="audio-status">{[audioStatusText(resource), formatBytes(resource.sizeBytes)].filter(Boolean).join('，')}</dd>
+            <dt>{tr('settings.audio.statusLabel')}</dt>
+            <dd className="audio-status">{[audioStatusText(resource), formatBytes(resource.sizeBytes)].filter(Boolean).join(tr('common.listSeparator'))}</dd>
           </div>
         )}
         <div>
-          <dt>分析</dt>
+          <dt>{tr('settings.audio.analysisLabel')}</dt>
           <dd className="analysis-status">
-            {adopted ? `已采用，${analysis.pointCount ?? 0} 个分析点，覆盖 ${analysis.durationUs ? formatTime(Number(analysis.durationUs)) : '整首'}` : '未分析'}
+            {adopted
+              ? tr('settings.audio.analysisSummary', {
+                count: analysis.pointCount ?? 0,
+                coverage: analysis.durationUs ? formatTime(Number(analysis.durationUs)) : tr('settings.audio.fullTrack'),
+              })
+              : tr('settings.audio.notAnalyzed')}
           </dd>
         </div>
       </dl>
       <div className="btnrow">
         <FileButton
-          label={hasAudio ? '替换音频…' : '选择音频…'}
+          label={hasAudio ? tr('settings.audio.replaceAudio') : tr('settings.audio.chooseAudio')}
           size="sm"
           variant="outlined"
           icon="music_note"
@@ -532,17 +551,17 @@ function AudioGroup(props: { session: EditorSession; state: EditorState; setting
             isDisabled={readOnly || !session.supportsCommand('audio.clear') || !!media.busy || !!running}
             onPress={() => void removeAudio()}
           >
-            移除音频
+            {tr('settings.audio.removeAudio')}
           </Button>
         )}
       </div>
       <Status busy={media.busy} error={media.error} />
       <div className="btnrow">
         <Button variant="tonal" size="sm" icon="graphic_eq" isPending={!!running} isDisabled={!canAnalyze || !hasAudio || !!running || !!media.busy} onPress={() => void analyze()}>
-          {adopted ? '重新分析并采用' : '分析并采用'}
+          {adopted ? tr('settings.audio.reanalyze') : tr('settings.audio.analyze')}
         </Button>
         <Button variant="ghost" size="sm" isDisabled={readOnly || !adopted || !!running || !session.supportsCommand('audio.analysis.clear')} onPress={clear}>
-          清除
+          {tr('settings.audio.clearAnalysis')}
         </Button>
       </div>
       {progress && (
@@ -553,66 +572,67 @@ function AudioGroup(props: { session: EditorSession; state: EditorState; setting
       )}
       {reason && <p>{reason}</p>}
       <Status error={error} />
-      <p>分析音乐的低音和节拍，供编排里的音频驱动效果使用。分析时可以继续编辑；采用和清除都可以撤销。</p>
+      <p>{tr('settings.audio.analysisNote')}</p>
     </Group>
   );
 }
 
 function DurationGroup({ session, settings, readOnly }: GroupProps) {
+  const { locale, t: tr } = useI18n();
   const durationUs = settings.outputDurationUs !== undefined ? Number(settings.outputDurationUs) : undefined;
   const can = (type: ProjectCommand['type']) => !readOnly && session.supportsCommand(type);
   const frames = durationUs === undefined ? undefined : Math.round((durationUs * settings.frameRateNumerator) / settings.frameRateDenominator / 1_000_000);
 
   const applyLyricsEnd = async () => {
     const response = await session.command({ type: 'composition.useLyricsEnd' });
-    if (response?.changed) toast('输出时长已改为歌词末尾');
-    else if (response) toast('歌词还没有可用的结束时间，输出时长没有改变');
+    if (response?.changed) toast(tr('settings.duration.lyricsEndToast'));
+    else if (response) toast(tr('settings.duration.noLyricsEndToast'));
   };
 
   return (
-    <Group title="输出时长" id="duration">
+    <Group title={tr('settings.duration.group')} id="duration">
       <div className="duration-line">
-        <b className={durationUs === undefined ? 'duration-value undetermined' : 'duration-value'}>{durationUs === undefined ? '未确定' : formatTime(durationUs)}</b>
-        {frames !== undefined && <span className="duration-frames">{frames.toLocaleString('zh-CN')} 帧</span>}
+        <b className={durationUs === undefined ? 'duration-value undetermined' : 'duration-value'}>{durationUs === undefined ? tr('settings.duration.undetermined') : formatTime(durationUs)}</b>
+        {frames !== undefined && <span className="duration-frames">{tr('settings.duration.frames', { frames: formatNumber(frames, undefined, locale) })}</span>}
       </div>
-      {durationUs === undefined && <p className="duration-warn">导出前必须确定输出时长。</p>}
+      {durationUs === undefined && <p className="duration-warn">{tr('settings.duration.mustDetermineWarn')}</p>}
       <div className="btnrow">
         <Button
           variant="tonal"
           size="sm"
           isDisabled={!can('composition.useAudioDuration')}
-          onPress={() => void send(session, { type: 'composition.useAudioDuration' }, '输出时长已改为音频时长')}
+          onPress={() => void send(session, { type: 'composition.useAudioDuration' }, tr('settings.duration.useAudioToast'))}
         >
-          按音频时长
+          {tr('settings.duration.useAudio')}
         </Button>
         <Button variant="tonal" size="sm" isDisabled={!can('composition.useLyricsEnd')} onPress={() => void applyLyricsEnd()}>
-          按歌词末尾
+          {tr('settings.duration.useLyricsEnd')}
         </Button>
         <Button
           variant="ghost"
           size="sm"
           isDisabled={durationUs === undefined || !can('composition.setOutputDuration')}
-          onPress={() => void send(session, { type: 'composition.setOutputDuration', durationUs: null }, '输出时长已设为未确定')}
+          onPress={() => void send(session, { type: 'composition.setOutputDuration', durationUs: null }, tr('settings.duration.setUndeterminedToast'))}
         >
-          设为未确定
+          {tr('settings.duration.setUndetermined')}
         </Button>
       </div>
       <CommitField
-        label="自定义时长"
+        label={tr('settings.duration.customLabel')}
         value={durationUs === undefined ? '' : formatTime(durationUs)}
-        placeholder="例如 3:45.000"
-        helper="分:秒.毫秒，Enter 或离开输入框时提交"
+        placeholder={tr('settings.duration.customPlaceholder')}
+        helper={tr('settings.duration.customHelper')}
         disabled={!can('composition.setOutputDuration')}
         validate={(v) => {
           const us = parseTime(v);
-          return us !== null && us > 0 ? undefined : '例如 3:45.000 或 225.5';
+          return us !== null && us > 0 ? undefined : tr('settings.duration.customError');
         }}
         onCommit={(v) => {
           const us = parseTime(v);
-          if (us !== null && us > 0) return send(session, { type: 'composition.setOutputDuration', durationUs: toMicros(us) }, `输出时长已改为 ${formatTime(us)}`);
+          if (us !== null && us > 0) return send(session, { type: 'composition.setOutputDuration', durationUs: toMicros(us) }, tr('settings.duration.customChangedToast', { time: formatTime(us) }));
         }}
       />
-      <p>“按音频时长”“按歌词末尾”只取一次当时的值，之后改音频或歌词不会自动跟着变。</p>
+      <p>{tr('settings.duration.snapshotNote')}</p>
     </Group>
   );
 }

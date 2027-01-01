@@ -1,5 +1,6 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
+import { useI18n } from '../i18n';
 import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { Icon } from '../ui/Icon';
@@ -75,6 +76,7 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
   quickStrip?: boolean;
   onInspector?: ((show: boolean) => void) | undefined;
 }) {
+  const { t } = useI18n();
   const { style, frame, area, setDraft } = useInspectorFrame(inspector);
   const folded = where === 'floating' && inspector?.prefs.folded;
   const regionId = useId();
@@ -112,11 +114,11 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
   return <>
     {side === 'left' && rail}
     {quickStrip && (
-      <section className="work-side quick-strip" aria-label={panel.label + '快捷面板'} onKeyDown={stopPanelShortcuts}>
+      <section className="work-side quick-strip" aria-label={t('workspace.side.quickPanelAria', { label: panel.label })} onKeyDown={stopPanelShortcuts}>
         <div className="quick-body">{panel.quickPanel}</div>
         {onInspector && <Button className="quick-toggle" icon="tune" aria-controls={regionId} aria-expanded={!hidden}
           onPress={() => onInspector(hidden)}>
-          详细参数
+          {t('workspace.side.detailedParams')}
         </Button>}
       </section>
     )}
@@ -139,17 +141,17 @@ export function SidePanel({ side, panel, where, mode, setOpen, stage, joined, in
         <div className="inspector-title"><span>{panel.label}</span></div>
         <Button size="sm" variant="text" icon={quick ? 'splitscreen' : 'tune'}
           onPress={() => onQuickPanel(!quick)}>
-          {quick ? '详细参数' : '快捷面板'}
+          {quick ? t('workspace.side.detailedParams') : t('workspace.side.quickPanel')}
         </Button>
       </div>}
       {quick && <div className="quick-body">{panel.quickPanel}</div>}
       {onPin && <div className="pin-bar" onKeyDown={stopPanelShortcuts}>
         <div className="inspector-title"><span>{panel.label}</span></div>
-        <Button size="sm" variant="text" icon="keep" aria-label={(expanded ? '固定' : '取消固定') + panel.label}
+        <Button size="sm" variant="text" icon="keep" aria-label={t(expanded ? 'workspace.side.pinAria' : 'workspace.side.unpinAria', { label: panel.label })}
           onPress={() => onPin(expanded ? 'docked' : 'overlay')}>
-          {expanded ? '固定' : '取消固定'}
+          {expanded ? t('workspace.side.pin') : t('workspace.side.unpin')}
         </Button>
-        {expanded && <IconButton label={'收起' + panel.label} icon="chevron_right" size="sm" onPress={collapse} />}
+        {expanded && <IconButton label={t('workspace.side.collapseAria', { label: panel.label })} icon="chevron_right" size="sm" onPress={collapse} />}
       </div>}
       {inspector && <InspectorBar label={panel.label} controls={inspector} frame={frame} area={area} setDraft={setDraft} />}
       <SideContext.Provider value={api.current}>{panel.content}</SideContext.Provider>

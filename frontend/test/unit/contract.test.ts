@@ -116,11 +116,26 @@ describe('冻结合同', () => {
   });
 });
 
-describe('MCP 工程授权合同（1.95.0）', () => {
+describe('MCP 工程授权合同（1.96.0）', () => {
   const grant: McpGrantDto = {
     grantId: 'grant-example', projectSessionId: 'project-example', allowEdit: false, attached: false,
-    expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0, paused: false, local: false, allowLibrary: false, allowSave: false, allowNetwork: false,
+    expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0, paused: false, local: false, allowLibrary: false, allowSave: false, allowNetwork: false, allowImportDirectory: false,
   };
+
+  it('本机导入目录只接受专用句柄，授予编辑后可用且摘要不泄露句柄', () => {
+    const importDirectoryHandleId = 'mcp-dir-' + 'a'.repeat(32);
+    const input: McpCreateGrantRequest = {
+      projectSessionId: grant.projectSessionId, allowEdit: true, importDirectoryHandleId,
+      metadata: { requestId: 'upload-1', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+    };
+    expect(contract.validateNamed('McpCreateGrantRequest', input)).toEqual([]);
+    for (const extra of [{ allowEdit: false }, { importDirectoryHandleId: '/home' }, { importDirectoryHandleId: 'handle-1' }])
+      expect(contract.validateNamed('McpCreateGrantRequest', { ...input, ...extra })).not.toEqual([]);
+    const active = { ...grant, allowImportDirectory: true, allowEdit: true };
+    expect(contract.validateNamed('McpGrantDto', active)).toEqual([]);
+    expect(contract.validateNamed('McpGrantDto', { ...active, allowEdit: false })).not.toEqual([]);
+    expect(contract.validateNamed('McpGrantDto', { ...active, importDirectoryHandleId })).not.toEqual([]);
+  });
 
   it('接管请求只包含固定动作和工程修订，分享草稿要求库权限和完整确切标识', () => {
     const path = '/api/v1/mcp/grants/grant-example/respond';
@@ -228,7 +243,7 @@ describe('MCP 工程授权合同（1.95.0）', () => {
   });
 });
 
-describe('工程审片合同（1.95.0）', () => {
+describe('工程审片合同（1.96.0）', () => {
   const path = '/api/v1/project-sessions/p1/collaboration';
   const note: ReviewNoteDto = {
     annotationId: 'n1', intent: 'change', scope: 'region', frameIndex: 0, text: '向上移动字幕。',

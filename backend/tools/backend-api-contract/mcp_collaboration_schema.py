@@ -23,7 +23,7 @@ def _grants(schemas):
     fields = grant["properties"]
     if set(fields) != {"grantId", "projectSessionId", "allowEdit", "attached", "expiresAtUtc", "checkpointCount",
                        "paused", "lastEditRevision", "local", "allowLibrary", "allowSave", "allowNetwork", "endpoint",
-                       "activeRoundId", "pendingRequest"} or (
+                       "activeRoundId", "pendingRequest", "allowImportDirectory"} or (
             set(schemas["McpStatusResponse"]["properties"]) != {"grants", "protocolVersion", "port"}):
         raise ValueError("Unreviewed MCP grant status fields")
     for name in ("McpGrantDto", "McpStatusResponse", "McpCreateGrantResponse"):
@@ -38,7 +38,16 @@ def _grants(schemas):
             "if": {"required": ["allowNetwork"], "properties": {"allowNetwork": {"const": True}}},
             "then": {"required": ["allowLibrary"], "properties": {"allowLibrary": {"const": True}}},
         })
+    grant["allOf"].append({
+        "if": {"required": ["allowImportDirectory"], "properties": {"allowImportDirectory": {"const": True}}},
+        "then": {"properties": {"allowEdit": {"const": True}}},
+    })
     request = schemas["McpCreateGrantRequest"]
+    request["properties"]["importDirectoryHandleId"].update(pattern=r"^mcp-dir-[0-9a-f]{32}$")
+    request["allOf"].append({
+        "if": _has("importDirectoryHandleId"),
+        "then": {"properties": {"allowEdit": {"const": True}}},
+    })
     request["properties"]["saveTargetHandleId"].update(pattern=r"\S", minLength=1)
     request["allOf"].append({
         "if": _has("saveTargetHandleId"),

@@ -172903,6 +172903,106 @@
       "valid": true
     },
     {
+      "name": "mcp-grant-import-folder",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "importDirectoryHandleId": "mcp-dir-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-import-needs-edit",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "importDirectoryHandleId": "mcp-dir-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-import-no-path",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "importDirectoryHandleId": "/tmp"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-import-not-project-handle",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "importDirectoryHandleId": "handle-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-import-active",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": true,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-import-read-only",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "attached": false,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 0,
+        "paused": false,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": false,
+        "allowNetwork": false,
+        "allowImportDirectory": true
+      },
+      "valid": false
+    },
+    {
       "name": "mcp-grant-save-current",
       "schema": "McpCreateGrantRequest",
       "value": {
@@ -172978,6 +173078,7 @@
         "allowLibrary": false,
         "allowSave": true,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": "7",
         "saveTargetHandleId": "h"
@@ -173062,6 +173163,7 @@
           "allowLibrary": false,
           "allowSave": false,
           "allowNetwork": false,
+          "allowImportDirectory": false,
           "endpoint": "http://127.0.0.1:12345/mcp"
         },
         "token": "",
@@ -173086,6 +173188,7 @@
           "allowLibrary": false,
           "allowSave": false,
           "allowNetwork": false,
+          "allowImportDirectory": false,
           "endpoint": "http://127.0.0.1:12345/mcp"
         },
         "token": "synthetic-example",
@@ -173112,6 +173215,7 @@
             "allowLibrary": false,
             "allowSave": false,
             "allowNetwork": false,
+            "allowImportDirectory": false,
             "endpoint": "http://127.0.0.1:12345/mcp"
           }
         ],
@@ -173133,7 +173237,8 @@
         "local": true,
         "allowLibrary": false,
         "allowSave": false,
-        "allowNetwork": false
+        "allowNetwork": false,
+        "allowImportDirectory": false
       },
       "valid": false
     },
@@ -173203,7 +173308,8 @@
           "local": false,
           "allowLibrary": false,
           "allowSave": false,
-          "allowNetwork": false
+          "allowNetwork": false,
+          "allowImportDirectory": false
         },
         "token": "synthetic-example",
         "endpoint": "http://127.0.0.1:12345/mcp",
@@ -173226,7 +173332,8 @@
           "local": false,
           "allowLibrary": false,
           "allowSave": false,
-          "allowNetwork": false
+          "allowNetwork": false,
+          "allowImportDirectory": false
         },
         "token": "",
         "endpoint": "http://127.0.0.1:12345/mcp",
@@ -173251,7 +173358,8 @@
             "local": false,
             "allowLibrary": false,
             "allowSave": false,
-            "allowNetwork": false
+            "allowNetwork": false,
+            "allowImportDirectory": false
           }
         ],
         "protocolVersion": "1"
@@ -173336,6 +173444,7 @@
             "allowLibrary": false,
             "allowSave": false,
             "allowNetwork": false,
+            "allowImportDirectory": false,
             "activeRoundId": "r1",
             "lastEditRevision": "7"
           }
@@ -173359,6 +173468,7 @@
         "allowLibrary": false,
         "allowSave": false,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": "-1"
       },
@@ -173379,6 +173489,7 @@
         "allowLibrary": false,
         "allowSave": false,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": "7",
         "pendingRequest": {
@@ -173404,6 +173515,7 @@
         "allowLibrary": false,
         "allowSave": false,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": "7",
         "pendingRequest": {
@@ -173429,6 +173541,7 @@
         "allowLibrary": false,
         "allowSave": false,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": "7",
         "pendingRequest": {
@@ -173454,6 +173567,7 @@
         "allowLibrary": false,
         "allowSave": false,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": "7",
         "pendingRequest": {
@@ -173480,6 +173594,7 @@
         "allowLibrary": false,
         "allowSave": false,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": "7",
         "pendingRequest": {
@@ -173505,6 +173620,7 @@
         "allowLibrary": true,
         "allowSave": false,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": "7",
         "pendingRequest": {
@@ -173633,6 +173749,7 @@
         "allowLibrary": false,
         "allowSave": false,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": 7
       },
@@ -173653,6 +173770,7 @@
         "allowLibrary": false,
         "allowSave": false,
         "allowNetwork": false,
+        "allowImportDirectory": false,
         "activeRoundId": "r1",
         "lastEditRevision": null
       },
@@ -173685,7 +173803,8 @@
             "local": false,
             "allowLibrary": false,
             "allowSave": false,
-            "allowNetwork": false
+            "allowNetwork": false,
+            "allowImportDirectory": false
           }
         ],
         "protocolVersion": "1",
@@ -173711,6 +173830,7 @@
             "allowLibrary": false,
             "allowSave": false,
             "allowNetwork": false,
+            "allowImportDirectory": false,
             "token": "synthetic-example"
           }
         ],
@@ -173735,7 +173855,8 @@
             "local": false,
             "allowLibrary": false,
             "allowSave": false,
-            "allowNetwork": false
+            "allowNetwork": false,
+            "allowImportDirectory": false
           }
         ],
         "protocolVersion": "1"
@@ -178439,5 +178560,5 @@
       }
     }
   ],
-  "contractVersion": "1.95.0"
+  "contractVersion": "1.96.0"
 }

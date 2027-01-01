@@ -8,7 +8,7 @@ def fixtures():
     create = dict(projectSessionId="project-example", allowEdit=False, metadata=metadata)
     grant = dict(grantId="grant-example", projectSessionId=create["projectSessionId"], allowEdit=False,
                  attached=False, expiresAtUtc="2027-01-01T04:00:00Z", checkpointCount=0, paused=False,
-                 local=False, allowLibrary=False, allowSave=False, allowNetwork=False)
+                 local=False, allowLibrary=False, allowSave=False, allowNetwork=False, allowImportDirectory=False)
     receipt = dict(grant=grant, token="synthetic-example", endpoint="http://127.0.0.1:12345/mcp", protocolVersion="1")
     local = dict(grant, local=True, endpoint=receipt["endpoint"], expiresAtUtc="9999-12-31T23:59:59.9999999+00:00")
     status = dict(port=12345, grants=[dict(grant, attached=True)], protocolVersion="1")
@@ -25,6 +25,12 @@ def fixtures():
             ("large-port", "McpCreateGrantRequest", dict(create, port=65536), False),
             ("read-only", "McpCreateGrantRequest", create, True),
             ("edit", "McpCreateGrantRequest", dict(create, allowEdit=True), True),
+            ("import-folder", "McpCreateGrantRequest", dict(create, allowEdit=True, importDirectoryHandleId="mcp-dir-" + "a"*32), True),
+            ("import-needs-edit", "McpCreateGrantRequest", dict(create, importDirectoryHandleId="mcp-dir-" + "a"*32), False),
+            ("import-no-path", "McpCreateGrantRequest", dict(create, allowEdit=True, importDirectoryHandleId="/tmp"), False),
+            ("import-not-project-handle", "McpCreateGrantRequest", dict(create, allowEdit=True, importDirectoryHandleId="handle-" + "a"*32), False),
+            ("import-active", "McpGrantDto", dict(edited, allowImportDirectory=True), True),
+            ("import-read-only", "McpGrantDto", dict(grant, allowImportDirectory=True), False),
             ("save-current", "McpCreateGrantRequest", dict(create, allowEdit=True, allowSave=True), True),
             ("save-selected", "McpCreateGrantRequest", dict(create, allowEdit=True, allowSave=True, saveTargetHandleId="h"), True),
             ("save-needs-edit", "McpCreateGrantRequest", dict(create, allowSave=True), False),

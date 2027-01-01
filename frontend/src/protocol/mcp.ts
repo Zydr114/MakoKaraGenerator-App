@@ -16,6 +16,7 @@ export interface McpGrantDto {
   allowLibrary: boolean;
   allowSave: boolean;
   allowNetwork: boolean;
+  allowImportDirectory: boolean;
   endpoint?: string;
   activeRoundId?: string;
   pendingRequest?: McpUserRequestDto;
@@ -51,6 +52,7 @@ export interface McpCreateGrantRequest {
   allowSave?: boolean;
   allowNetwork?: boolean;
   saveTargetHandleId?: string | null;
+  importDirectoryHandleId?: string | null;
   port?: number | null;
 }
 

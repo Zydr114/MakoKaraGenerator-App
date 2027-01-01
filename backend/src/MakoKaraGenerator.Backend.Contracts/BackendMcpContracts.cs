@@ -6,7 +6,8 @@ namespace MakoKaraGenerator.Backend.Contracts;
 public sealed record McpGrantDto(string GrantId, string ProjectSessionId, bool AllowEdit, bool Attached,
     DateTimeOffset ExpiresAtUtc, int CheckpointCount, bool Paused = false, string? LastEditRevision = null,
     bool Local = false, bool AllowLibrary = false, string? Endpoint = null, string? ActiveRoundId = null,
-    bool AllowSave = false, bool AllowNetwork = false, McpUserRequestDto? PendingRequest = null);
+    bool AllowSave = false, bool AllowNetwork = false, McpUserRequestDto? PendingRequest = null,
+    bool AllowImportDirectory = false);
 
 /// <summary>待用户处理的固定动作。没有文件路径、自由文本、草稿列表或应用指令。</summary>
 public sealed record McpUserRequestDto(string RequestId, string Action, string ProjectRevision);
@@ -25,7 +26,7 @@ public sealed record McpStatusResponse(McpGrantDto[] Grants, string ProtocolVers
 public sealed record McpCreateGrantRequest([property: JsonRequired] string ProjectSessionId,
     [property: JsonRequired] bool AllowEdit, [property: JsonRequired] RequestMetadataDto Metadata,
     bool Local = false, bool AllowLibrary = false, int? Port = null, bool AllowSave = false, string? SaveTargetHandleId = null,
-    bool AllowNetwork = false);
+    bool AllowNetwork = false, string? ImportDirectoryHandleId = null);
 
 /// <summary>显式设置写入暂停状态，读取和当前绑定不受影响。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

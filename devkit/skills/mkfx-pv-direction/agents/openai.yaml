@@ -1,0 +1,4 @@
+interface:
+  display_name: "MKFX · PV 全曲演出设计"
+  short_description: "从原片拆解、定制字形与美术，到整曲编排、跟唱实测和打包交付"
+  default_prompt: "用 $mkfx-pv-direction 参考我提供的 PV 设计一套适合跟唱的 MKFX 全曲演出，制作专属美术并用原片试叠。"

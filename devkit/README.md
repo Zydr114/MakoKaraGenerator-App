@@ -15,6 +15,19 @@ dotnet publish src/MkfxCli/MkfxCli.csproj -c Release -r linux-x64 --self-contain
 
 编译和渲染直接引用 [backend](../backend/) 的 Application、Runtime.Hosting、Scripting.Abstractions 和 Scripting.Compiler。API 查询使用同一份 [SDK 作者参考](../docs/style-reference/README.md)、签名索引与程序集，测试嵌入主仓库公开面快照。无需获取 Git 子模块。
 
+## 给 Agent 安装 Skill
+
+[mkfx-v2-authoring](skills/mkfx-v2-authoring/SKILL.md) 负责实现、编译、渲染和打包。[mkfx-pv-direction](skills/mkfx-pv-direction/SKILL.md) 负责整曲编排、字形设计与原片对照。两份 Skill 可单独安装。可选 Python 工具的依赖见 [PV 参考](skills/mkfx-pv-direction/references/tools.md)。
+
+从仓库根目录运行以下命令，组装完整的离线版并检查链接与内容。输出目录由脚本重新生成，手写内容请维护在 `devkit/skills/` 中。
+
+```bash
+python3 devkit/scripts/sync-sdk-docs.py
+python3 devkit/scripts/sync-sdk-docs.py --check
+```
+
+从 `.local/devkit/skills/` 复制所需的整个子目录到项目的 `.agents/skills/` 或 Agent 的技能目录。源码中的相对链接依赖本仓库，组装版会附上 [SDK 专题](../docs/style-reference/README.md) 并将源码链接转换到 GitHub。编写经验与 [CLI 参考](skills/mkfx-v2-authoring/references/10-cli-and-verify-schema.md) 由工具链独立维护。
+
 ## 兼容性
 
 当前内置 **SDK 2.10.0**，只接收包格式 3、SDK `2.10.x` 的清单。五种 `mkfx init` 模板均从引擎读取 SDK 版本。用 `mkfx --version` 查看安装版本，用 `mkfx api RequestReplacement --json` 离线查询方法签名、参数类型和清单声明。更多示例见 [SDK 专题与示例](../docs/style-reference/README.md)。

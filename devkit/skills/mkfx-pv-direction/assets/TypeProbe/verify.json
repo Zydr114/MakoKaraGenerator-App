@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30
+  },
+  "fixture": {
+    "layout": "single",
+    "background": "solid",
+    "fontSizePx": 96,
+    "customLines": [
+      {
+        "text": "風と星の歌",
+        "startMs": 2000,
+        "endMs": 4500
+      }
+    ]
+  },
+  "variants": [
+    {
+      "name": "layout",
+      "exportId": "accent",
+      "mount": "instance",
+      "binding": "project",
+      "timesMs": [
+        2750,
+        3250,
+        3750
+      ],
+      "overrides": {
+        "mode": "layout"
+      }
+    },
+    {
+      "name": "live",
+      "exportId": "accent",
+      "mount": "instance",
+      "binding": "project",
+      "timesMs": [
+        2750,
+        3250,
+        3750
+      ],
+      "overrides": {
+        "mode": "live"
+      }
+    }
+  ]
+}

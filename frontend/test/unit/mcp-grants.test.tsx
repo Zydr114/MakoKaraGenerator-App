@@ -16,7 +16,7 @@ vi.mock('../../src/editor/shell/StatusChip', () => ({ StatusChip: () => null }))
 const status = (...grants: McpGrantDto[]): McpStatusResponse => ({ protocolVersion: '1', port: 27643, grants });
 const grant = (overrides: Partial<McpGrantDto> = {}): McpGrantDto => ({
   projectSessionId: 'p', grantId: 'grant-001', allowEdit: false, attached: false, checkpointCount: 0, paused: false,
-  local: false, allowLibrary: false, allowSave: false, allowNetwork: false,
+  local: false, allowLibrary: false, allowSave: false, allowNetwork: false, allowImportDirectory: false,
   expiresAtUtc: new Date(Date.now() + 60_000).toISOString(), ...overrides,
 });
 const token = 'mcp-secret-credential';
@@ -336,6 +336,83 @@ it('未保存工程须主动选择保存目标，取消选择不会授权，句�
     local: true, allowLibrary: false, allowSave: true, saveTargetHandleId: 'private-handle', port: 27643,
   });
   expect(document.body.textContent).not.toContain('private-handle');
+});
+
+it('浏览器默认使用临时投递目录，编辑关闭后不能委托读取本地目录', async () => {
+  await watch();
+  await settings(session());
+  expect(document.body.textContent).toContain('临时投递目录');
+  expect(document.body.textContent).not.toContain('选择导入目录');
+  vi.stubGlobal('makoDesktopFiles', { pickMcpImportDirectory: vi.fn() });
+  await settings(session(true));
+  expect(document.body.textContent).not.toContain('临时投递目录');
+  expect(document.body.textContent).not.toContain('选择导入目录');
+  await store.create(false, { importDirectoryHandleId: 'folder' });
+  expect(mcp.createGrant).not.toHaveBeenCalled();
+});
+
+it('额外目录由桌面选择，本次授权只传专用句柄，撤销后不会沿用目录', async () => {
+  await watch();
+  const selection = { handleId: 'folder-handle', displayPath: '/private/materials' };
+  const pickMcpImportDirectory = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(selection);
+  vi.stubGlobal('makoDesktopFiles', { pickMcpImportDirectory });
+  const local = grant({ allowEdit: true, local: true, allowImportDirectory: true, endpoint });
+  mcp.createGrant.mockResolvedValueOnce({ ...receipt(true), grant: local, token: '' });
+  await settings(session());
+  await click('选择导入目录');
+  expect(pickMcpImportDirectory).toHaveBeenCalledWith({ clientId: 'client' });
+  expect(document.body.textContent).not.toContain('撤销选择');
+  await click('选择导入目录');
+  expect(document.body.textContent).toContain(selection.displayPath);
+  expect(document.body.textContent).not.toContain(selection.handleId);
+  await click('撤销选择');
+  expect(document.body.textContent).not.toContain(selection.displayPath);
+  await click('选择导入目录');
+  await click('开启本机 MCP');
+  expect(mcp.createGrant).toHaveBeenCalledWith('p', true, {
+    local: true, allowLibrary: false, port: 27643, importDirectoryHandleId: selection.handleId,
+  });
+  expect(document.body.textContent).toContain('可读指定素材目录');
+  expect(document.body.textContent).not.toContain(selection.displayPath);
+  expect(JSON.stringify(store.state$.get())).not.toContain(selection.handleId);
+  await click('关闭本机 MCP');
+  expect(document.body.textContent).not.toContain(selection.displayPath);
+  await click('开启本机 MCP');
+  expect(mcp.createGrant).toHaveBeenLastCalledWith('p', true, { local: true, allowLibrary: false, port: 27643 });
+});
+
+it('关闭编辑或撤销现有授权会清空尚未签发的素材目录，目录失效时明确提示', async () => {
+  const existing = grant();
+  mcp.status.mockResolvedValue(status(existing));
+  await watch();
+  const selection = { handleId: 'folder-handle', displayPath: '/private/materials' };
+  vi.stubGlobal('makoDesktopFiles', { pickMcpImportDirectory: vi.fn().mockResolvedValue(selection) });
+  await settings(session());
+  await click('选择导入目录');
+  const toggle = document.querySelector<HTMLInputElement>('.app-settings input[role=switch]')!;
+  await act(async () => { toggle.click(); });
+  await act(async () => { toggle.click(); });
+  expect(document.body.textContent).not.toContain(selection.displayPath);
+  await click('选择导入目录');
+  await click('撤销');
+  expect(document.body.textContent).not.toContain(selection.displayPath);
+  await click('选择导入目录');
+  mcp.createGrant.mockRejectedValueOnce(new BackendError(403, {
+    protocolVersion: '1', code: 'resourceUnauthorized', field: 'importDirectoryHandleId', message: 'expired',
+  }));
+  await click('开启本机 MCP');
+  expect(document.body.textContent).toContain('请重新选择');
+  expect(mcp.createGrant).toHaveBeenCalledTimes(1);
+});
+
+it('已关闭工程不接受晚到的专用目录选择结果', async () => {
+  await watch();
+  let finish!: (value: { handleId: string; displayPath: string }) => void;
+  vi.stubGlobal('makoDesktopFiles', { pickMcpImportDirectory: () => new Promise(resolve => { finish = resolve; }) });
+  const pending = store.pickImportDirectory();
+  stop();
+  finish({ handleId: 'expired', displayPath: '/former/project' });
+  await expect(pending).resolves.toBeUndefined();
 });
 
 it('授权面板可暂停、恢复与断开，保留恢复点计数', async () => {

@@ -29,6 +29,7 @@ export function GrantList({ store, state, attachedOnly = false }: {
                   {grant.allowLibrary && <Tag>效果包与模板库</Tag>}
                   {grant.allowNetwork && <Tag>官方源联网</Tag>}
                   {grant.allowSave && <Tag>可保存工程</Tag>}
+                  {grant.allowImportDirectory && <Tag>可读指定素材目录</Tag>}
                   {grant.local ? <span>本机 MCP</span> : <span title={grant.grantId}>…{grant.grantId.slice(-8)}</span>}
                 </div>
                 {!grant.local && <div>有效至 <time dateTime={grant.expiresAtUtc}>{expiry.format(Date.parse(grant.expiresAtUtc))}</time></div>}

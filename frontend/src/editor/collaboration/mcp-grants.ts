@@ -16,6 +16,8 @@ export const NO_MCP = new ObservableValue(initialState);
 export const hasAttachedAgent = (state: McpState) =>
   state.status === 'ready' && state.grants.some(grant => grant.attached);
 
+type GrantOptions = Parameters<MakoClient['mcp']['createGrant']>[2];
+
 /** 每个打开的工程独立观察授权。凭证仅随创建结果交给设置面板，不进入可订阅状态。 */
 export class McpGrantStore {
   readonly state$ = new ObservableValue(initialState);
@@ -82,22 +84,36 @@ export class McpGrantStore {
     });
   }
 
-  async create(allowEdit: boolean, local = false, allowLibrary = false, port?: number,
-    save?: { allowSave: true; saveTargetHandleId?: string }, allowNetwork = false): Promise<McpCreateGrantResponse | undefined> {
+  async pickImportDirectory() {
+    const { clientId } = this.client.state$.get();
+    if (!this.watching || !clientId || !window.makoDesktopFiles?.pickMcpImportDirectory) return;
+    const directory = await window.makoDesktopFiles.pickMcpImportDirectory({ clientId });
+    const { status, busy, grants } = this.state$.get();
+    if (this.watching && this.client.state$.get().clientId === clientId && status === 'ready' &&
+        !busy && !grants.some(g => g.allowEdit)) return directory;
+  }
+
+  async create(allowEdit: boolean, options?: GrantOptions): Promise<McpCreateGrantResponse | undefined> {
     const { grants, busy, status } = this.state$.get();
     if (!this.watching || busy || status !== 'ready' || (allowEdit && grants.some(g => g.allowEdit))) return;
-    if ((allowNetwork && !allowLibrary) || (local && grants.some(g => g.local)) || ((allowLibrary || save) && !allowEdit)) return;
+    const { local, allowLibrary, allowNetwork, allowSave, saveTargetHandleId, importDirectoryHandleId } = options ?? {};
+    if ((allowNetwork && !allowLibrary) || (local && grants.some(g => g.local)) ||
+        (saveTargetHandleId != null && !allowSave) || (!allowEdit && (allowLibrary || allowSave || importDirectoryHandleId != null))) return;
     this.cancelRead();
     const generation = this.generation;
     this.state$.set({ grants, status, busy: true, port: this.state$.get().port ?? DEFAULT_MCP_PORT });
     try {
-      const result = local || allowLibrary || port != null || save
-        ? await this.client.mcp.createGrant(this.projectSessionId, allowEdit, { local, allowLibrary, ...save, ...(allowNetwork && { allowNetwork }), ...(port != null ? { port } : {}) })
+      const result = options
+        ? await this.client.mcp.createGrant(this.projectSessionId, allowEdit, options)
         : await this.client.mcp.createGrant(this.projectSessionId, allowEdit);
       if (generation !== this.generation) return;
       this.update({ grants: [...grants, result.grant], busy: false, status: 'ready', port: Number(new URL(result.endpoint).port) });
       if (result.grant.projectSessionId === this.projectSessionId) return result;
     } catch (error) {
+      if (generation === this.generation && error instanceof BackendError && error.field === 'importDirectoryHandleId') {
+        this.update({ ...this.state$.get(), busy: false, error: '无法使用所选的导入目录。请重新选择，或撤销选择后使用临时投递目录。' });
+        return;
+      }
       if (generation === this.generation && error instanceof BackendError && error.field === 'port') {
         this.update({ ...this.state$.get(), busy: false, portConflict: true,
           error: '此端口不可用。请改用其他端口，或先关闭正在使用该端口的授权。' });

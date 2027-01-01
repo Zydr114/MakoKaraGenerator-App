@@ -9,6 +9,8 @@ import { GrantList } from './GrantList';
 import { TextField } from '../ui/fields';
 import { DEFAULT_MCP_PORT, type McpGrantStore } from './mcp-grants';
 
+type FileSelection = { handleId: string; displayPath: string };
+
 export function AgentSettings({ session, store }: { session: EditorSession; store: McpGrantStore }) {
   const { summary, busy } = useObservableShallow(session.state$, s => ({
     summary: s.summary, busy: s.syncing || s.pendingCommands > 0,
@@ -22,7 +24,8 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
   const [allowLibrary, setAllowLibrary] = useState(false);
   const [allowNetwork, setAllowNetwork] = useState(false);
   const [allowSave, setAllowSave] = useState(false);
-  const [target, setTarget] = useState<{ handleId: string; displayPath: string }>();
+  const [target, setTarget] = useState<FileSelection>();
+  const [importDirectory, setImportDirectory] = useState<FileSelection>();
   const [picking, setPicking] = useState(false);
   const [receipt, setReceipt] = useState<McpCreateGrantResponse>();
   const hasWriter = state.grants.some(g => g.allowEdit);
@@ -30,31 +33,44 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
   const local = state.grants.some(g => g.local);
   const canEdit = !summary.isReadOnly && !hasWriter;
   const edit = allowEdit && canEdit;
+  const localFiles = edit && session.supports('mcp.localFiles');
+  const canPickDirectory = localFiles && !!window.makoDesktopFiles?.pickMcpImportDirectory;
+  const grantIds = state.grants.map(g => g.grantId).join(',');
   const issued = receipt && state.grants.some(g => g.grantId === receipt.grant.grantId);
 
   useEffect(() => { void store.refresh(); }, [store]);
   useEffect(() => { if (!issued) setReceipt(undefined); }, [issued]);
+  useEffect(() => { setImportDirectory(undefined); }, [store, grantIds, canPickDirectory]);
 
   const missingTarget = edit && allowSave && !summary.hasPath && !target;
-  const pick = async () => {
+  const pick = async (purpose: 'save' | 'import') => {
     setPicking(true);
     try {
-      const selected = await store.pickSaveTarget(summary.name, summary.displayPath);
-      if (selected?.canWrite) setTarget(selected);
+      if (purpose === 'import') {
+        const selected = await store.pickImportDirectory();
+        if (selected) setImportDirectory(selected);
+      } else {
+        const selected = await store.pickSaveTarget(summary.name, summary.displayPath);
+        if (selected?.canWrite) setTarget(selected);
+      }
     } catch {
-      toast('无法选择工程保存位置');
+      toast(purpose === 'import' ? '无法选择素材目录，请选择专用的本地文件夹。' : '无法选择工程保存位置');
     } finally { setPicking(false); }
   };
   const clearSave = () => { setTarget(undefined); setAllowSave(false); };
 
   const create = async (local: boolean) => {
     if (!validPort || picking || missingTarget) return;
-    const result = await store.create(edit, local, edit && allowLibrary, port,
-      edit && allowSave ? { allowSave: true, ...(target && { saveTargetHandleId: target.handleId }) } : undefined,
-      edit && allowLibrary && allowNetwork);
+    const result = await store.create(edit, {
+      local, port, allowLibrary: edit && allowLibrary,
+      ...(edit && allowSave && { allowSave: true, ...(target && { saveTargetHandleId: target.handleId }) }),
+      ...(edit && allowLibrary && allowNetwork && { allowNetwork: true }),
+      ...(canPickDirectory && importDirectory && { importDirectoryHandleId: importDirectory.handleId }),
+    });
     if (result) {
       if (!result.grant.local && result.token) setReceipt(result);
       clearSave();
+      setImportDirectory(undefined);
       setAllowNetwork(false);
       setPortDraft(undefined);
       setAllowLibrary(false);
@@ -82,7 +98,7 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
         <Switch label="允许编辑当前工程" checked={edit} onChange={value => {
           setAllowEdit(value);
           if (!value) { setAllowLibrary(false); setAllowNetwork(false); clearSave(); }
-        }} disabled={!canEdit || state.busy || !!issued}
+        }} disabled={!canEdit || state.busy || !!issued || picking}
           description={summary.isReadOnly ? '当前工程以只读方式打开。' : hasWriter
             ? '此工程已有可编辑授权。更换编辑者前，请先撤销该授权。'
             : 'Agent 将直接修改当前工程。每轮开始前会创建恢复点。'} />
@@ -100,7 +116,7 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
             <span style={{ overflowWrap: 'anywhere' }}>{target?.displayPath ?? summary.displayPath ??
               (summary.hasPath ? '工程当前位置' : '请先选择保存位置')}</span>
             {window.makoDesktopFiles && <Button size="sm" variant="tonal" isDisabled={state.busy || picking}
-              onPress={() => void pick()}>选择保存位置</Button>}
+              onPress={() => void pick('save')}>选择保存位置</Button>}
             {summary.hasPath && target && <Button size="sm" variant="ghost" isDisabled={state.busy || picking}
               onPress={() => setTarget(undefined)}>使用当前位置</Button>}
           </div>}
@@ -108,6 +124,17 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
         {session.supports('mcp.network') && edit && allowLibrary && <Switch
           label="允许访问官方效果市场和模型源" checked={allowNetwork} onChange={setAllowNetwork}
           disabled={state.busy || !!issued} description="可在线搜索、获取效果包和下载内置音频模型。可能产生较大流量。" />}
+        {localFiles && !issued && <>
+          <p>Agent 可把文件复制到本次授权的临时投递目录后导入。
+            {canPickDirectory && '也可允许读取指定目录及其子目录。请只选不含私密文件的专用素材目录。'}</p>
+          {canPickDirectory && <div className="mcp-row">
+            {importDirectory && <span style={{ overflowWrap: 'anywhere' }}>{importDirectory.displayPath}</span>}
+            <Button size="sm" variant="tonal" isDisabled={state.status !== 'ready' || state.busy || picking}
+              onPress={() => void pick('import')}>{importDirectory ? '更换导入目录' : '选择导入目录'}</Button>
+            {importDirectory && <Button size="sm" variant="ghost" isDisabled={state.busy || picking}
+              onPress={() => setImportDirectory(undefined)}>撤销选择</Button>}
+          </div>}
+        </>}
         {issued ? <Credential key={receipt.grant.grantId} receipt={receipt} onDismiss={() => setReceipt(undefined)} /> : (
           <div className="mcp-row">
             {supportsLocal && <Button variant="filled" icon="link" isDisabled={!validPort || picking || missingTarget || state.status !== 'ready' || state.busy || busy}

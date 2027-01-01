@@ -48,6 +48,7 @@ export function fakeSession(options: {
       return state$.get();
     },
     projectSessionId: 's1',
+    historyRevision: undefined as string | undefined,
     get latestRevision() {
       return state$.get().summary.projectRevision;
     },
@@ -65,6 +66,7 @@ export function fakeSession(options: {
         return undefined;
       }
       const projectRevision = String(Number(state$.get().summary.projectRevision) + 1);
+      if (command.type === 'history.undo' || command.type === 'history.redo') this.historyRevision = projectRevision;
       state$.set({ ...state$.get(), summary: { ...state$.get().summary, projectRevision, canUndo: true } });
       return { changed: true, projectRevision };
     },

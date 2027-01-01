@@ -1,3 +1,4 @@
+import { ProjectCommitDraftProvider } from '../ui/commit-drafts';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AnalysisCapabilities, AnalysisProgress, ProjectCommand, ProjectResource, ProjectSessionSummary, ProjectSettings } from '../../protocol';
 import { client } from '../connection';
@@ -68,24 +69,26 @@ export function ProjectSettingsDialog(props: { session: EditorSession; open: boo
         </div>
       }
     >
-      <SettingsGroups focus={props.focus}>
-        <div className="settings-column">
-          <ProjectGroup session={session} summary={state.summary} />
-          {settings && <CanvasGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />}
-          {settings && <BackgroundGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} resources={resources} />}
-        </div>
-        {settings ? (
+      <ProjectCommitDraftProvider owner={session} target="settings" history={session.historyRevision}>
+        <SettingsGroups focus={props.focus}>
           <div className="settings-column">
-            <AudioGroup session={session} state={state} settings={settings} open={props.open} resources={resources} />
-            <DurationGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
-            <Group title="运动模糊" id="motionBlur">
-              <ProjectMotionBlur session={session} state={state} />
-            </Group>
+            <ProjectGroup session={session} summary={state.summary} />
+            {settings && <CanvasGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />}
+            {settings && <BackgroundGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} resources={resources} />}
           </div>
-        ) : (
-          <p className="hint muted">后端没有提供工程设置的读取。</p>
-        )}
-      </SettingsGroups>
+          {settings ? (
+            <div className="settings-column">
+              <AudioGroup session={session} state={state} settings={settings} open={props.open} resources={resources} />
+              <DurationGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
+              <Group title="运动模糊" id="motionBlur">
+                <ProjectMotionBlur session={session} state={state} />
+              </Group>
+            </div>
+          ) : (
+            <p className="hint muted">后端没有提供工程设置的读取。</p>
+          )}
+        </SettingsGroups>
+      </ProjectCommitDraftProvider>
     </Dialog>
   );
 }
@@ -173,7 +176,7 @@ function ProjectGroup({ session, summary }: { session: EditorSession; summary: P
         value={name}
         disabled={!can}
         validate={checkProjectName}
-        onCommit={(v) => void send(session, { type: 'project.rename', name: v }, `工程名已改为“${v.trim()}”`)}
+        onCommit={(v) => send(session, { type: 'project.rename', name: v }, `工程名已改为“${v.trim()}”`)}
       />
       <p>改名后仍保存在原来的位置。</p>
       <dl className="dl settings-facts">
@@ -236,9 +239,9 @@ function CanvasGroup({ session, settings, readOnly }: GroupProps) {
   const canRate = !readOnly && session.supportsCommand('composition.setFrameRate');
 
   const setSize = (width: number, height: number) =>
-    void send(session, { type: 'composition.setCanvasSize', width, height }, `画布已改为 ${width} × ${height}`);
+    send(session, { type: 'composition.setCanvasSize', width, height }, `画布已改为 ${width} × ${height}`);
   const setRate = (numerator: number, denominator: number) =>
-    void send(session, { type: 'composition.setFrameRate', numerator, denominator }, `帧率已改为 ${formatFrameRate({ numerator, denominator })}`);
+    send(session, { type: 'composition.setFrameRate', numerator, denominator }, `帧率已改为 ${formatFrameRate({ numerator, denominator })}`);
 
   return (
     <Group title="画布" id="canvas">
@@ -306,7 +309,7 @@ function CanvasGroup({ session, settings, readOnly }: GroupProps) {
           }}
           onCommit={(v) => {
             const parsed = parseFrameRate(v);
-            if (parsed.ok) setRate(parsed.value.numerator, parsed.value.denominator);
+            if (parsed.ok) return setRate(parsed.value.numerator, parsed.value.denominator);
           }}
         />
       )}
@@ -606,7 +609,7 @@ function DurationGroup({ session, settings, readOnly }: GroupProps) {
         }}
         onCommit={(v) => {
           const us = parseTime(v);
-          if (us !== null && us > 0) void send(session, { type: 'composition.setOutputDuration', durationUs: toMicros(us) }, `输出时长已改为 ${formatTime(us)}`);
+          if (us !== null && us > 0) return send(session, { type: 'composition.setOutputDuration', durationUs: toMicros(us) }, `输出时长已改为 ${formatTime(us)}`);
         }}
       />
       <p>“按音频时长”“按歌词末尾”只取一次当时的值，之后改音频或歌词不会自动跟着变。</p>

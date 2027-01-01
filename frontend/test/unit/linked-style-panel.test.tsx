@@ -116,6 +116,36 @@ describe('联动外观面板', () => {
     expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{ property: path, value: 72 }] }]);
   });
 
+  it('Agent 更改相同目标时保留输入并禁止失焦覆盖，确认后只提交一次', async () => {
+    const style = structuredClone(STYLE);
+    const { session, commands, switchSkin } = await mount(style);
+    await switchSkin('md3');
+    const field = () => propertyInput('typography.fontSizePx');
+    await act(async () => {
+      field().focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), '72');
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const refresh = (projectRevision: string) => act(async () => {
+      session.state$.set({ ...session.state, summary: { ...session.state.summary, projectRevision } });
+    });
+    await refresh('1');
+    expect(field().value).toBe('72');
+    expect(field().getAttribute('aria-invalid')).not.toBe('true');
+    style.typography.fontSizePx = 64;
+    await refresh('2');
+    expect(field().value).toBe('72');
+    expect(field().getAttribute('aria-invalid')).toBe('true');
+    await act(async () => field().blur());
+    expect(commands).toEqual([]);
+    await act(async () => {
+      field().focus();
+      field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      field().blur();
+    });
+    expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [{ property: 'typography.fontSizePx', value: 72 }] }]);
+  });
+
   it('目标变化、撤销和 Esc 清理待修正的输入，切回主题不会复活旧值', async () => {
     const { store, session, commands, switchSkin } = await mount();
     const path = 'typography.fontSizePx';

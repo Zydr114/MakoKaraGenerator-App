@@ -226,6 +226,12 @@ export class EditorSession {
   private backgroundChangesSince: Revision | undefined;
   /** 只保存最近一条本会话写入的修订对，不持有回执中的素材与导入报告。 */
   private lastWrite: { before: Revision; after: Revision } | undefined;
+  private lastHistoryRevision: Revision | undefined;
+
+  /** 只有本地明确撤销或重做才能清空当前编辑目标尚未提交的字段。 */
+  get historyRevision(): Revision | undefined {
+    return this.lastHistoryRevision;
+  }
   private disposed = false;
   /** 批量合并同一同步阶段内的多次 patch，避免一次命令/刷新连发多次全量通知。 */
   private batchDepth = 0;
@@ -750,6 +756,7 @@ export class EditorSession {
             this.patch({ notice: undefined });
           }
           this.lastWrite = { before: response.previousRevision, after: response.projectRevision };
+          if (command.type === 'history.undo' || command.type === 'history.redo') this.lastHistoryRevision = response.projectRevision;
           const previous = this.state.estimates;
           if (options?.estimatedByLength && command.type === 'lyrics.setTokenTimes' && response.projectRevision === this.latestRevision) {
             const targets = command.changes.map(change => change.target);

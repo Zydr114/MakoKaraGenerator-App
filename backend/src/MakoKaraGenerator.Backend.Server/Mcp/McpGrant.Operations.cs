@@ -1,9 +1,20 @@
+using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server;
 
 internal sealed record McpRound(string RoundId, string CheckpointId, string StartRevision, string HeadRevision,
-    string? ParentRoundId = null, string? SubmittedReviewRevision = null);
+    string? ParentRoundId = null, string? SubmittedReviewRevision = null, int UndoSteps = 0, int RedoSteps = 0)
+{
+    // Each changed delegated command creates one unmerged history entry. The writer checks
+    // HeadRevision before committing, so the contiguous suffix cannot contain a GUI edit.
+    internal McpRound Advance(string type, string revision) => type switch
+    {
+        "history.undo" => this with { HeadRevision = revision, UndoSteps = UndoSteps - 1, RedoSteps = RedoSteps + 1 },
+        "history.redo" => this with { HeadRevision = revision, UndoSteps = UndoSteps + 1, RedoSteps = RedoSteps - 1 },
+        _ => this with { HeadRevision = revision, UndoSteps = Math.Min(UndoSteps + 1, ProjectHistory.DefaultCapacity), RedoSteps = 0 },
+    };
+}
 
 internal sealed partial class McpGrant
 {

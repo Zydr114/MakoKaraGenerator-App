@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Backend.Hosting;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting.Compilation;
 using ModelContextProtocol.Protocol;
@@ -19,7 +20,7 @@ internal sealed partial class MakoTools
         (allowLibrary || type is not ("presetApplications.apply" or "presetApplications.update"));
 
     [McpServerTool(Name = "mako_describe", ReadOnly = true, OpenWorld = false)]
-    [Description("省略查询列出工程内编辑命令。commandType 读取单项 OpenAPI schema。或用 sdkQuery（如 BeatClock.Phase）查询部署 SDK 的签名、最低 API 要求和清单建议，允许 exact、offset 和 limit（默认 25，最多 50）。静态能力不保证设备可用或脚本编译成功。")]
+    [Description("省略查询列出 mako_edit 的 commandTypes 和 mako_command 的 standaloneCommandTypes。commandType 读取指定命令的工具名和 OpenAPI schema。或用 sdkQuery（如 BeatClock.Phase）查询部署 SDK 的签名、最低 API 要求和清单建议，允许 exact、offset 和 limit（默认 25，最多 50）。静态能力不保证设备可用或脚本编译成功。")]
     public CallToolResult Describe(string bindingId, string? commandType = null, string? sdkQuery = null,
         bool? exact = null, int? offset = null, int? limit = null)
     {
@@ -33,10 +34,13 @@ internal sealed partial class MakoTools
         var edits = Edits.Value;
         if (commandType is null)
             return Output(new { edits.ContractVersion, grant.AllowEdit, grant.AllowLibrary,
-                commandTypes = edits.Commands.Keys.Where(type => SupportsEdit(type, grant.AllowLibrary)).Order(StringComparer.Ordinal) });
-        if (!SupportsEdit(commandType, grant.AllowLibrary) || !edits.Commands.TryGetValue(commandType, out var schema))
+                commandTypes = edits.Commands.Keys.Where(type => SupportsEdit(type, grant.AllowLibrary)).Order(StringComparer.Ordinal),
+                standaloneCommandTypes = edits.Standalone.Keys.Order(StringComparer.Ordinal) });
+        bool standalone = edits.Standalone.TryGetValue(commandType, out var schema);
+        if (!standalone && (!SupportsEdit(commandType, grant.AllowLibrary) || !edits.Commands.TryGetValue(commandType, out schema)))
             return Invalid("未知或超出工程编辑范围的命令。请省略 commandType 获取支持的命令名。");
-        return Output(new { edits.ContractVersion, grant.AllowEdit, commandType, schema, components = edits.Components(schema) });
+        return Output(new { edits.ContractVersion, grant.AllowEdit, commandType, tool = standalone ? "mako_command" : "mako_edit",
+            schema, components = edits.Components(schema) });
     }
 
     private CallToolResult DescribeSdk(string query, bool exact, int offset, int limit)
@@ -70,6 +74,7 @@ internal sealed partial class MakoTools
         private const string Prefix = "#/components/schemas/";
         public string ContractVersion { get; }
         public Dictionary<string, JsonElement> Commands { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, JsonElement> Standalone { get; } = new(StringComparer.Ordinal);
         private readonly JsonElement _schemas;
 
         public EditCatalog()
@@ -84,6 +89,12 @@ internal sealed partial class MakoTools
                 var command = _schemas.GetProperty(SchemaName(variant.GetProperty("$ref")));
                 var type = command.GetProperty("properties").GetProperty("type").GetProperty("const").GetString()!;
                 Commands.Add(type, command);
+            }
+            foreach (var variant in _schemas.GetProperty("ProjectCommandDtoInput").GetProperty("oneOf").EnumerateArray())
+            {
+                var command = _schemas.GetProperty(SchemaName(variant.GetProperty("$ref")));
+                var type = command.GetProperty("properties").GetProperty("type").GetProperty("const").GetString()!;
+                if (ProjectSessionRegistry.SupportsDelegatedStandaloneCommand(type)) Standalone.Add(type, command);
             }
         }
 

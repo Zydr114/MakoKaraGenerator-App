@@ -101,26 +101,28 @@ internal sealed partial class MakoTools
             return Task.FromResult(Invalid("命令格式无效，请使用 mako_describe 核对字段。"));
         }
 
-        return Write(bindingId, operationId, "edit", roundId, async (grant, metadata, retry, canWrite) =>
+        return CommitProjectCommand(bindingId, roundId, expectedRevision, operationId, "edit",
+            new ApplyProjectEditsCommandDto(commands), cancellationToken);
+    }
+
+    private Task<CallToolResult> CommitProjectCommand(string bindingId, string roundId, string expectedRevision,
+        string operationId, string kind, ProjectCommandDto command, CancellationToken cancellationToken) =>
+        Write(bindingId, operationId, kind, roundId, async (grant, metadata, _, canWrite) =>
         {
             if (grant.Round is not { } round || round.RoundId != roundId)
                 return Failure(new(BackendErrorCode.SessionConflict, "请先创建或核对当前轮次。", "roundId"));
-            if (!retry && round.HeadRevision != expectedRevision)
-                return Failure(new(BackendErrorCode.RevisionConflict, "修订已偏离本轮。请核对用户修改并开始新一轮。", "expectedRevision"));
 
-            ProjectCommandRequest request = new(expectedRevision, new ApplyProjectEditsCommandDto(commands),
-                metadata.RequestId, metadata.HostInstanceId, metadata.ValidUntilUtc);
+            ProjectCommandRequest request = new(expectedRevision, command, metadata.RequestId, metadata.HostInstanceId, metadata.ValidUntilUtc);
             var result = await projects.ExecuteDelegatedEditsAsync(grant.Owner, grant.Project, request,
-                () => canWrite() && round.HeadRevision == expectedRevision).ConfigureAwait(false);
+                canWrite, () => CheckCommandAccess(grant, round, expectedRevision, command)).ConfigureAwait(false);
             if (result.Error is { } error) return Failure(error);
             var receipt = result.Response!;
             // An older successful receipt may be replayed after later edits. Never rewind the round.
             if (receipt.Changed && round.HeadRevision == receipt.PreviousRevision)
             {
                 grant.LastEditRevision = receipt.ProjectRevision;
-                grant.Round = round with { HeadRevision = receipt.ProjectRevision };
+                grant.Round = round.Advance(command.Type, receipt.ProjectRevision);
             }
             return Output(receipt);
         }, cancellationToken);
-    }
 }

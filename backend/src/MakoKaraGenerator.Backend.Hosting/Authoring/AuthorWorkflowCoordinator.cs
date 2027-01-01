@@ -655,13 +655,14 @@ internal sealed partial class AuthorWorkflowCoordinator : IDisposable
         }
     }
 
-    private bool TryReadAuthorDraft(string? clientId, string draftId, out AuthorDraftDocument? document, out BackendErrorResponse? error)
+    private bool TryReadAuthorDraft(string? clientId, string draftId, out AuthorDraftDocument? document,
+        out BackendErrorResponse? error, string? backupRoot = null)
     {
         document = null; error = null;
         if (_authorRoot is null) { error = new(BackendErrorCode.TaskUnavailable, "作者工作流尚未配置。", "authorWorkflows"); return false; }
         if (!ValidDraftId(draftId))
         { error = new(BackendErrorCode.InvalidRequest, "草稿身份无效。", "draftId"); return false; }
-        string path = DocumentPath(draftId);
+        string path = backupRoot is null ? DocumentPath(draftId) : Path.Combine(backupRoot, draftId, "draft.json");
         if (!File.Exists(path)) { error = new(BackendErrorCode.ResourceNotFound, "作者草稿不存在。", "draftId"); return false; }
         try
         {

@@ -3,11 +3,14 @@ import type { McpCreateGrantResponse, McpGrantDto, McpStatusResponse } from '../
 
 export interface McpState {
   grants: McpGrantDto[];
+  port?: number;
+  portConflict?: boolean;
   status: 'loading' | 'ready' | 'unavailable';
   busy: boolean;
   error?: string;
 }
 
+export const DEFAULT_MCP_PORT = 27643;
 const initialState: McpState = { grants: [], status: 'loading', busy: false };
 export const NO_MCP = new ObservableValue(initialState);
 export const hasAttachedAgent = (state: McpState) =>
@@ -48,7 +51,7 @@ export class McpGrantStore {
     const now = Date.now() + this.client.state$.get().serverOffsetMs;
     const grants = state.grants.filter(g => g.projectSessionId === this.projectSessionId && (g.local || Date.parse(g.expiresAtUtc) > now));
     this.state$.set({ ...state, grants });
-    // 未授权时不在后台轮询。仅真实附着状态可以打开协作页。
+    // 未授权时不在后台轮询。仅真实附着状态可以打开画面批注。
     if (grants.length || state.status === 'unavailable') {
       const expiry = Math.min(...grants.filter(g => !g.local).map(g => Date.parse(g.expiresAtUtc) - now));
       this.timer = setTimeout(this.refresh, Math.min(expiry, state.status === 'unavailable' ? 5000 : 2000));
@@ -61,8 +64,8 @@ export class McpGrantStore {
     const generation = this.generation;
     this.request = new AbortController();
     try {
-      const { grants } = await this.client.mcp.status(this.request.signal);
-      if (generation === this.generation) this.update({ ...this.state$.get(), grants, status: 'ready' });
+      const { grants, port } = await this.client.mcp.status(this.request.signal);
+      if (generation === this.generation) this.update({ ...this.state$.get(), grants, port, status: 'ready' });
     } catch {
       // 状态未知时保留撤销入口，但不能继续显示已连接。
       if (generation === this.generation) this.update({ ...this.state$.get(), status: 'unavailable' });
@@ -71,21 +74,26 @@ export class McpGrantStore {
     }
   };
 
-  async create(allowEdit: boolean, local = false, allowLibrary = false): Promise<McpCreateGrantResponse | undefined> {
+  async create(allowEdit: boolean, local = false, allowLibrary = false, port?: number): Promise<McpCreateGrantResponse | undefined> {
     const { grants, busy, status } = this.state$.get();
     if (!this.watching || busy || status !== 'ready' || (allowEdit && grants.some(g => g.allowEdit))) return;
     if ((local && grants.some(g => g.local)) || (allowLibrary && !allowEdit)) return;
     this.cancelRead();
     const generation = this.generation;
-    this.state$.set({ grants, status, busy: true });
+    this.state$.set({ grants, status, busy: true, port: this.state$.get().port ?? DEFAULT_MCP_PORT });
     try {
-      const result = local || allowLibrary
-        ? await this.client.mcp.createGrant(this.projectSessionId, allowEdit, { local, allowLibrary })
+      const result = local || allowLibrary || port != null
+        ? await this.client.mcp.createGrant(this.projectSessionId, allowEdit, { local, allowLibrary, ...(port != null ? { port } : {}) })
         : await this.client.mcp.createGrant(this.projectSessionId, allowEdit);
       if (generation !== this.generation) return;
-      this.update({ grants: [...grants, result.grant], busy: false, status: 'ready' });
+      this.update({ grants: [...grants, result.grant], busy: false, status: 'ready', port: Number(new URL(result.endpoint).port) });
       if (result.grant.projectSessionId === this.projectSessionId) return result;
     } catch (error) {
+      if (generation === this.generation && error instanceof BackendError && error.field === 'port') {
+        this.update({ ...this.state$.get(), busy: false, portConflict: true,
+          error: '此端口不可用。请改用其他端口，或先关闭正在使用该端口的授权。' });
+        return;
+      }
       if (generation === this.generation) this.reconcile(
         error instanceof BackendError && error.code === 'sessionConflict' ? '已有工程正在使用本机 MCP 或已授权编辑，请关闭原授权后重试。'
           : '无法确认授权结果。请检查已有授权，撤销多余的授权后重试。');
@@ -109,10 +117,10 @@ export class McpGrantStore {
     if (!this.watching || busy || !grants.some(g => g.grantId === grantId)) return;
     this.cancelRead();
     const generation = this.generation;
-    this.state$.set({ grants, status, busy: true });
+    this.state$.set({ grants, status, busy: true, port: this.state$.get().port ?? DEFAULT_MCP_PORT });
     try {
       const result = await change();
-      if (generation === this.generation) this.update({ grants: result.grants, busy: false, status: 'ready' });
+      if (generation === this.generation) this.update({ grants: result.grants, port: result.port, busy: false, status: 'ready' });
     } catch {
       if (generation === this.generation) this.reconcile(error);
     }

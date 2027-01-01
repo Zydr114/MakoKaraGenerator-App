@@ -2,9 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ObservableValue, type MakoClient } from '../../src/client';
+import { BackendError, ObservableValue, type MakoClient } from '../../src/client';
 import { revision, type McpGrantDto, type McpStatusResponse } from '../../src/protocol';
-import { CollaborationPage } from '../../src/editor/collaboration/CollaborationPage';
 import { hasAttachedAgent, McpGrantStore } from '../../src/editor/collaboration/mcp-grants';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { AppBar, type AppBarProps } from '../../src/editor/shell/AppBar';
@@ -13,7 +12,7 @@ import { installTheme } from '../../src/editor/theme/theme-store';
 
 vi.mock('../../src/editor/shell/StatusChip', () => ({ StatusChip: () => null }));
 
-const status = (...grants: McpGrantDto[]): McpStatusResponse => ({ protocolVersion: '1', grants });
+const status = (...grants: McpGrantDto[]): McpStatusResponse => ({ protocolVersion: '1', port: 27643, grants });
 const grant = (overrides: Partial<McpGrantDto> = {}): McpGrantDto => ({
   projectSessionId: 'p', grantId: 'grant-001', allowEdit: false, attached: false, checkpointCount: 0, paused: false,
   local: false, allowLibrary: false,
@@ -132,7 +131,7 @@ async function click(label: string) {
   await act(async () => { button!.click(); });
 }
 
-it('顶栏仅在 Agent 实际附着后才展示协作入口，断开后移除', async () => {
+it('附着前后都不创建独立协作页', async () => {
   const onPage = vi.fn();
   const props: AppBarProps = {
     page: 'picture', connection: 'ready', legacyEnabled: false, session: session(),
@@ -140,7 +139,7 @@ it('顶栏仅在 Agent 实际附着后才展示协作入口，断开后移除', 
     onProjectSettings: vi.fn(), onAppSettings: vi.fn(), onAbout: vi.fn(),
   };
   const show = async () => act(async () => root.render(
-    <AppBar {...props} collaborationConnected={hasAttachedAgent(store.state$.get())} />
+    <AppBar {...props} />
   ));
   mcp.status.mockResolvedValueOnce(status(grant()));
   await watch();
@@ -149,14 +148,14 @@ it('顶栏仅在 Agent 实际附着后才展示协作入口，断开后移除', 
   mcp.status.mockResolvedValueOnce(status(grant({ attached: true })));
   await store.refresh();
   await show();
-  await click('协作');
-  expect(onPage).toHaveBeenCalledWith('collaboration');
+  expect(hasAttachedAgent(store.state$.get())).toBe(true);
+  expect(container.querySelector('[data-page=collaboration]')).toBeNull();
   await store.refresh();
   await show();
   expect(container.querySelector('[data-page=collaboration]')).toBeNull();
 });
 
-it('免令牌授权从等待连接到协作都能复制 Pi 提示词，授权范围独立选择，关闭后移除入口', async () => {
+it('可写工程默认开启编辑，支持复制通用提示词、配置和地址', async () => {
   await watch();
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
   const local = grant({ allowEdit: true, local: true, allowLibrary: true, endpoint, expiresAtUtc: new Date(0).toISOString() });
@@ -164,15 +163,15 @@ it('免令牌授权从等待连接到协作都能复制 Pi 提示词，授权范
   const editor = session();
   await settings(editor);
   const switches = document.querySelectorAll<HTMLInputElement>('.app-settings input[role=switch]');
-  expect(switches[1]!.disabled).toBe(true);
-  await act(async () => { switches[0]!.click(); });
+  expect(switches[0]!.checked).toBe(true);
+  expect(switches[1]!.checked).toBe(false);
   await act(async () => { switches[1]!.click(); });
   await click('开启本机 MCP');
-  expect(mcp.createGrant).toHaveBeenCalledWith('p', true, { local: true, allowLibrary: true });
+  expect(mcp.createGrant).toHaveBeenCalledWith('p', true, { local: true, allowLibrary: true, port: 27643 });
   expect(document.body.textContent).not.toContain('有效至');
   expect(document.body.textContent).not.toContain('复制令牌');
   expect(document.body.textContent).toContain('等待连接');
-  await click('复制 Pi 连接提示词');
+  await click('复制连接提示词');
   const prompt = copy.mock.calls[0]![0];
   for (const term of [endpoint, 'Streamable HTTP', '无需令牌', 'mako_attach', 'mako_status', 'mako_describe', '等待']) {
     expect(prompt).toContain(term);
@@ -181,21 +180,28 @@ it('免令牌授权从等待连接到协作都能复制 Pi 提示词，授权范
   expect(prompt).not.toContain(token);
   mcp.status.mockResolvedValue(status({ ...local, attached: true }));
   await act(async () => { await store.refresh(); });
-  await act(async () => root.render(<CollaborationPage session={editor} store={store} onBack={vi.fn()} onSettings={vi.fn()} />));
-  await click('复制 Pi 连接提示词');
+  expect(hasAttachedAgent(store.state$.get())).toBe(true);
+  await click('复制连接提示词');
   expect(copy.mock.calls[1]![0]).toBe(prompt);
+  expect(prompt).not.toContain('Pi ');
+  expect(prompt).toContain('mako_help');
+  expect(prompt).toContain('CodeMode');
+  await click('复制配置');
+  await click('复制地址');
+  expect(JSON.parse(copy.mock.calls[2]![0])).toEqual({ mcpServers: { mako: { url: endpoint } } });
+  expect(copy.mock.calls[3]![0]).toBe(endpoint);
   await click('关闭本机 MCP');
   expect(hasAttachedAgent(store.state$.get())).toBe(false);
 });
 
-it('设置默认只读，令牌可复制、按需显隐，切出面板后不可找回', async () => {
+it('只读工程不能授予编辑，兼容令牌可复制、按需显隐，切出面板后不可找回', async () => {
   await watch();
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
   const editor = session(true);
   await settings(editor);
   expect(document.querySelector<HTMLInputElement>('.app-settings input[role=switch]')?.disabled).toBe(true);
   await click('创建兼容令牌');
-  expect(mcp.createGrant).toHaveBeenCalledWith('p', false);
+  expect(mcp.createGrant).toHaveBeenCalledWith('p', false, { local: false, allowLibrary: false, port: 27643 });
   expect(document.body.textContent).not.toContain(token);
   expect(JSON.stringify(store.state$.get())).not.toContain(token);
   await click('复制地址');
@@ -215,31 +221,42 @@ it('设置默认只读，令牌可复制、按需显隐，切出面板后不可�
   expect(mcp.revokeGrant).toHaveBeenCalledWith('grant-001');
 });
 
-it('显式允许编辑后才能签发可写授权，独立协作页显示修订、恢复点与断开操作', async () => {
+it('使用已保存端口，端口冲突后只有用户选择并重新开启才尝试其他端口', async () => {
+  mcp.status.mockResolvedValue({ ...status(), port: 27987 });
   await watch();
-  const editor = session();
-  await settings(editor);
+  await settings(session());
+  mcp.createGrant.mockRejectedValueOnce(new BackendError(409, { protocolVersion: '1', code: 'sessionConflict', field: 'port', message: '端口被占用' }));
+  await click('开启本机 MCP');
+  expect(mcp.createGrant).toHaveBeenCalledWith('p', true, { local: true, allowLibrary: false, port: 27987 });
+  expect(document.body.textContent).toContain('端口不可用');
+  await click('使用其他端口');
+  expect(mcp.createGrant).toHaveBeenCalledTimes(1);
+  await click('开启本机 MCP');
+  expect(mcp.createGrant).toHaveBeenLastCalledWith('p', true, { local: true, allowLibrary: false, port: 27988 });
+});
+
+it('用户可改成只读，恢复默认端口不触发授权', async () => {
+  mcp.status.mockResolvedValue({ ...status(), port: 27987 });
+  await watch();
+  await settings(session());
+  await click('恢复默认');
+  expect(mcp.createGrant).not.toHaveBeenCalled();
   await act(async () => { document.querySelector<HTMLInputElement>('.app-settings input[role=switch]')!.click(); });
-  await click('创建兼容令牌');
-  expect(mcp.createGrant).toHaveBeenCalledWith('p', true);
-  expect(hasAttachedAgent(store.state$.get())).toBe(false);
+  await click('开启本机 MCP');
+  expect(mcp.createGrant).toHaveBeenCalledWith('p', false, { local: true, allowLibrary: false, port: 27643 });
+});
+
+it('授权面板可暂停、恢复与断开，保留恢复点计数', async () => {
   mcp.status.mockResolvedValue(status(grant({ allowEdit: true, attached: true, checkpointCount: 2 })));
-  await act(async () => { await store.refresh(); });
-  await act(async () => root.render(
-    <CollaborationPage session={editor} store={store} onBack={vi.fn()} onSettings={vi.fn()} />
-  ));
-  expect(container.textContent).toContain('修订 5');
-  expect(container.textContent).toContain('已创建 2 个恢复点');
-  expect(container.textContent).toContain('从备份恢复');
+  await watch();
+  await settings(session());
+  expect(document.body.textContent).toContain('已创建 2 个恢复点');
   await click('暂停写入');
   expect(mcp.setPaused).toHaveBeenCalledWith('grant-001', true);
   expect(hasAttachedAgent(store.state$.get())).toBe(true);
-  expect(container.textContent).toContain('写入已暂停');
-  expect(container.textContent).toContain('Agent 可以继续读取工程');
-  expect(container.textContent).toContain('Agent 最近修改 · 修订 4');
+  expect(document.body.textContent).toContain('写入已暂停');
   await click('恢复写入');
   expect(mcp.setPaused).toHaveBeenCalledWith('grant-001', false);
-  expect(container.textContent).not.toContain('写入已暂停');
   await click('断开并撤销');
   expect(hasAttachedAgent(store.state$.get())).toBe(false);
 });

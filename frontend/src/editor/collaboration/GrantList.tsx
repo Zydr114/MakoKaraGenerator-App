@@ -2,7 +2,7 @@ import type { McpGrantDto } from '../../protocol';
 import { Button } from '../ui/Button';
 import { Tag } from '../ui/indicators';
 import type { McpGrantStore, McpState } from './mcp-grants';
-import { PiPrompt } from './PiPrompt';
+import { ConnectionPrompt } from './ConnectionPrompt';
 
 const expiry = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -46,7 +46,7 @@ export function GrantList({ store, state, attachedOnly = false }: {
                   {grant.local ? '关闭本机 MCP' : grant.attached ? '断开并撤销' : '撤销'}
                 </Button>
               </div>
-              {grant.local && grant.endpoint && <PiPrompt endpoint={grant.endpoint} />}
+              {grant.local && grant.endpoint && <ConnectionPrompt endpoint={grant.endpoint} />}
             </li>
           ))}
         </ul>

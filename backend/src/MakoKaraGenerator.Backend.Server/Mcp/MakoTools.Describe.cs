@@ -20,7 +20,7 @@ internal sealed partial class MakoTools
         (allowLibrary || type is not ("presetApplications.apply" or "presetApplications.update"));
 
     [McpServerTool(Name = "mako_describe", ReadOnly = true, OpenWorld = false)]
-    [Description("省略查询列出 mako_edit 的 commandTypes 和 mako_command 的 standaloneCommandTypes。commandType 读取指定命令的工具名和 OpenAPI schema。或用 sdkQuery（如 BeatClock.Phase）查询部署 SDK 的签名、最低 API 要求和清单建议，允许 exact、offset 和 limit（默认 25，最多 50）。静态能力不保证设备可用或脚本编译成功。")]
+    [Description("省略查询列出 mako_edit 的 commandTypes、mako_command 的 standaloneCommandTypes 以及库权限下的 libraryCommandTypes。库命令使用 template.create 或 configuration.create 等查询名，传给写入工具时使用 schema 中的 type。commandType 读取指定命令的工具名和 OpenAPI schema。或用 sdkQuery（如 BeatClock.Phase）查询部署 SDK 的签名、最低 API 要求和清单建议，允许 exact、offset 和 limit（默认 25，最多 50）。静态能力不保证设备可用或脚本编译成功。")]
     public CallToolResult Describe(string bindingId, string? commandType = null, string? sdkQuery = null,
         bool? exact = null, int? offset = null, int? limit = null)
     {
@@ -35,7 +35,12 @@ internal sealed partial class MakoTools
         if (commandType is null)
             return Output(new { edits.ContractVersion, grant.AllowEdit, grant.AllowLibrary,
                 commandTypes = edits.Commands.Keys.Where(type => SupportsEdit(type, grant.AllowLibrary)).Order(StringComparer.Ordinal),
-                standaloneCommandTypes = edits.Standalone.Keys.Order(StringComparer.Ordinal) });
+                standaloneCommandTypes = edits.Standalone.Keys.Order(StringComparer.Ordinal),
+                libraryCommandTypes = edits.Library.Keys.Where(_ => grant.AllowLibrary).Order(StringComparer.Ordinal) });
+        if (grant.AllowLibrary && edits.Library.TryGetValue(commandType, out var library))
+            return Output(new { edits.ContractVersion, grant.AllowEdit, commandType,
+                tool = commandType.StartsWith("template.", StringComparison.Ordinal) ? "mako_template_write" : "mako_configuration_write",
+                schema = library, components = edits.Components(library) });
         bool standalone = edits.Standalone.TryGetValue(commandType, out var schema);
         if (!standalone && (!SupportsEdit(commandType, grant.AllowLibrary) || !edits.Commands.TryGetValue(commandType, out schema)))
             return Invalid("未知或超出工程编辑范围的命令。请省略 commandType 获取支持的命令名。");
@@ -75,6 +80,7 @@ internal sealed partial class MakoTools
         public string ContractVersion { get; }
         public Dictionary<string, JsonElement> Commands { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, JsonElement> Standalone { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, JsonElement> Library { get; } = new(StringComparer.Ordinal);
         private readonly JsonElement _schemas;
 
         public EditCatalog()
@@ -84,6 +90,19 @@ internal sealed partial class MakoTools
             using var spec = JsonDocument.Parse(stream);
             ContractVersion = spec.RootElement.GetProperty("info").GetProperty("version").GetString()!;
             _schemas = spec.RootElement.GetProperty("components").GetProperty("schemas").Clone();
+            foreach (var (scope, name) in new[] { ("template", "TemplateLibraryCommandDtoInput"),
+                         ("configuration", "ScriptConfigurationCommandDtoInput") })
+                foreach (var variant in _schemas.GetProperty(name).GetProperty("oneOf").EnumerateArray())
+                {
+                    var command = _schemas.GetProperty(SchemaName(variant.GetProperty("$ref")));
+                    // MCP accepts full template definitions only. Keep the schema in sync with the writer.
+                    if (scope == "template" && command.TryGetProperty("oneOf", out var shapes))
+                        command = shapes.EnumerateArray().Single(shape =>
+                            shape.GetProperty("properties").TryGetProperty("definitionFormat", out var format) &&
+                            format.GetProperty("const").GetString() == "full");
+                    var type = command.GetProperty("properties").GetProperty("type").GetProperty("const").GetString()!;
+                    Library.Add(scope + "." + type, command);
+                }
             foreach (var variant in _schemas.GetProperty("ProjectEditDtoInput").GetProperty("oneOf").EnumerateArray())
             {
                 var command = _schemas.GetProperty(SchemaName(variant.GetProperty("$ref")));

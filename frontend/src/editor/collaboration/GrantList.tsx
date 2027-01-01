@@ -1,0 +1,46 @@
+import type { McpGrantDto } from '../../protocol';
+import { Button } from '../ui/Button';
+import { Tag } from '../ui/indicators';
+import type { McpGrantStore, McpState } from './mcp-grants';
+
+const expiry = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+export function GrantList({ store, state, attachedOnly = false }: {
+  store: McpGrantStore; state: McpState; attachedOnly?: boolean;
+}) {
+  const grants = state.grants.filter(grant => !attachedOnly || grant.attached);
+  return (
+    <>
+      {state.error && <p role="alert">{state.error}</p>}
+      {state.status === 'loading' && <p role="status">正在查询授权…</p>}
+      {state.status === 'unavailable' && <p role="alert">暂时无法查询连接状态，稍后会自动重试。</p>}
+      {state.status === 'ready' && !grants.length && <p>此工程尚无有效授权。</p>}
+      {!!grants.length && (
+        <ul className="mcp-grants">
+          {grants.map(grant => (
+            <li key={grant.grantId}>
+              <div>
+                <div className="mcp-row">
+                  <GrantStatus grant={grant} known={state.status === 'ready'} />
+                  <strong>{grant.allowEdit ? '可编辑' : '只读'}</strong>
+                  <span title={grant.grantId}>…{grant.grantId.slice(-8)}</span>
+                </div>
+                <span>有效至 <time dateTime={grant.expiresAtUtc}>{expiry.format(Date.parse(grant.expiresAtUtc))}</time>
+                  {grant.allowEdit && ` · 已创建 ${grant.checkpointCount} 个恢复点`}</span>
+              </div>
+              <Button size="sm" variant="outlined" icon="link_off" isDisabled={state.busy}
+                onPress={() => void store.revoke(grant.grantId)}>
+                {grant.attached ? '断开并撤销' : '撤销'}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function GrantStatus({ grant, known }: { grant: McpGrantDto; known: boolean }) {
+  if (!known) return <Tag tone="warn">状态未知</Tag>;
+  return grant.attached ? <Tag tone="ok">已连接</Tag> : <Tag>等待连接</Tag>;
+}

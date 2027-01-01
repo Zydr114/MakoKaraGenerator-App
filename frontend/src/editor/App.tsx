@@ -3,6 +3,7 @@ import { ObservableValue } from '../client';
 import type { EditCopyRequest, ReturnTrial } from './appearance/AppearancePanels';
 import { AppearanceStore } from './appearance/appearance-store';
 import { AudioController } from './audio/audio-controller';
+import { hasAttachedAgent, McpGrantStore, NO_MCP } from './collaboration/mcp-grants';
 import { client, renderDevice, useConnection } from './connection';
 import { ExportStore } from './export/export-store';
 import { EstimateReviewButton } from './export/EstimateReviewButton';
@@ -38,6 +39,7 @@ const LazyOrchestrationPage = retryableLazy(() => import('./orchestration/Orches
 const LazyPicturePage = retryableLazy(() => import('./picture/PicturePage').then((m) => ({ default: m.PicturePage })));
 const LazyAppearancePage = retryableLazy(() => import('./appearance/AppearancePage').then((m) => ({ default: m.AppearancePage })));
 const LazyExportPage = retryableLazy(() => import('./export/ExportPage').then((m) => ({ default: m.ExportPage })));
+const LazyCollaborationPage = retryableLazy(() => import('./collaboration/CollaborationPage').then((m) => ({ default: m.CollaborationPage })));
 const LazyLibraryPage = retryableLazy(() => import('./library/LibraryPage').then((m) => ({ default: m.LibraryPage })));
 const LazyMarketPage = retryableLazy(() => import('./market/MarketPage').then((m) => ({ default: m.MarketPage })));
 
@@ -56,8 +58,18 @@ export function App() {
   const [session, setSession] = useState<EditorSession | null>(null);
   const legacy = useLegacyInterface();
   const [requestedPage, setPage] = useState<Page>('home');
+  const [editPage, setEditPage] = useState<EditPage>('lyrics');
+  const connectionReady = snapshot.state === 'ready';
+  const mcp = useMemo(() => connectionReady && session?.supports('mcp.grants')
+    ? new McpGrantStore(client, session.projectSessionId) : null, [connectionReady, session]);
+  useEffect(() => mcp?.watch(), [mcp]);
+  const attached = useObservableSelector(mcp?.state$ ?? NO_MCP, hasAttachedAgent);
   // 仍在屏幕上的提示、延迟执行的草稿确认等，可能持有关闭旧版前的跳转回调。
-  const page = !legacy.enabled && isLegacyPage(requestedPage) ? 'picture' : requestedPage;
+  const target = requestedPage === 'collaboration' && !attached ? editPage : requestedPage;
+  const page = !legacy.enabled && isLegacyPage(target) ? 'picture' : target;
+  useEffect(() => {
+    if (requestedPage === 'collaboration' && !attached) setPage(page);
+  }, [attached, requestedPage, page]);
   const lyricsGuard = useRef<LyricsDraftGuard | null>(null);
   const leaveLyrics = (run: () => void) => {
     if (lyricsGuard.current) lyricsGuard.current.requestSwitch(run);
@@ -76,8 +88,6 @@ export function App() {
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [appSettingsTab, setAppSettingsTab] = useState<AppSettingsTab>();
   const [aboutOpen, setAboutOpen] = useState(false);
-  /** 进导出页之前的编辑页，“返回编辑”回到这里。 */
-  const [editPage, setEditPage] = useState<EditPage>('lyrics');
   const audio = useProjectAudio(session);
   const orchestration = useProjectStore(session, createOrchestration);
   const exporter = useProjectStore(session, createExport);
@@ -102,7 +112,6 @@ export function App() {
   const deepLinkSeq = useRef(0);
   const startupDeepLink = useRef<Promise<MarketDeepLinkInstallRequest | null>>(undefined);
   const [componentsSupported, setComponentsSupported] = useState<boolean>();
-  const connectionReady = snapshot.state === 'ready';
   const componentsAvailable = connectionReady ? componentsSupported : undefined;
   const needsComponents = page === 'library' || page === 'market' || !!pendingDeepLink;
   /** 进入独立效果市场前的页面与工程会话 ID，返回时检查原会话是否仍然有效。 */
@@ -243,7 +252,8 @@ export function App() {
       library.discardDraft();
       setLibraryReturn(null);
     }
-    if (next === 'export' && (page === 'lyrics' || page === 'picture' || page === 'orchestration' || page === 'appearance')) setEditPage(page);
+    if ((next === 'export' || next === 'collaboration') &&
+      (page === 'lyrics' || page === 'picture' || page === 'orchestration' || page === 'appearance')) setEditPage(page);
     if (next === 'market' && page !== 'market') {
       setMarketReturn({ page, projectSessionId: session?.projectSessionId ?? null });
     }
@@ -257,7 +267,8 @@ export function App() {
       void goto('home');
       return;
     }
-    const isProjectPage = target.page === 'lyrics' || target.page === 'picture' || target.page === 'orchestration' || target.page === 'appearance' || target.page === 'export';
+    const isProjectPage = target.page === 'lyrics' || target.page === 'picture' || target.page === 'orchestration' ||
+      target.page === 'appearance' || target.page === 'export' || target.page === 'collaboration';
     if (isProjectPage && (!session || session.projectSessionId !== target.projectSessionId)) {
       void goto('home');
       return;
@@ -309,16 +320,22 @@ export function App() {
   /** 关闭工程：有未保存的修改先问（保存后关闭、不保存、取消）。 */
   const close = async () => {
     if (!session) return;
+    const revision = session.state.summary.projectRevision;
     let policy: 'requireClean' | 'discard' = 'requireClean';
     if (session.state.summary.isDirty) {
       const choice = await askCloseUnsaved();
       if (choice === 'cancel') return;
+      if (session.isDisposed || session.latestRevision !== revision) {
+        session.notify({ level: 'error', message: '等待确认期间工程已变化，请检查后重新关闭。' });
+        return;
+      }
       if (choice === 'save' && !(await save(session))) return;
       if (choice === 'discard') policy = 'discard';
     }
     let resumePreview: (() => void) | undefined;
     try {
       resumePreview = await suspendProjectPreviewForClose(session.projectSessionId);
+      if (session.isDisposed || session.latestRevision !== revision) throw new Error('工程已变化，请检查后重新关闭。');
       await closeProject(client, session.projectSessionId, policy);
       leave();
       await flushDesktopPreviewOperations();
@@ -369,6 +386,7 @@ export function App() {
     <div className="app">
       <AppBar
         page={page}
+        collaborationConnected={attached}
         legacyEnabled={legacy.enabled}
         session={session}
         connection={snapshot.state}
@@ -457,6 +475,11 @@ export function App() {
               onReturnTrialDone={endReturnTrial}
             />
           </LazyPageBoundary>
+        ) : page === 'collaboration' && session && mcp ? (
+          <LazyPageBoundary resetKey={session.projectSessionId} label="Agent 协作" onRetry={LazyCollaborationPage.reload}>
+            <LazyCollaborationPage.Component session={session} store={mcp}
+              onSettings={() => openAppSettings('agent')} onBack={() => void goto(editPage)} />
+          </LazyPageBoundary>
         ) : page === 'export' && session && exporter ? (
           <LazyPageBoundary resetKey="export" label="导出页" onRetry={LazyExportPage.reload}>
             <LazyExportPage.Component session={session} store={exporter} onFix={fix} />
@@ -505,7 +528,7 @@ export function App() {
       )}
       {appSettingsOpen && (
         <LazyDialogBoundary label="应用设置" onClose={() => setAppSettingsOpen(false)} onRetry={LazyAppSettings.reload}>
-          <LazyAppSettings.Component open={appSettingsOpen} initialTab={appSettingsTab}
+          <LazyAppSettings.Component open={appSettingsOpen} initialTab={appSettingsTab} session={session} mcp={mcp}
             legacyEnabled={legacy.enabled} onLegacyChange={enabled => {
               legacy.change(enabled);
               if (enabled) return;
@@ -601,6 +624,9 @@ async function save(session: EditorSession, saveAs = false): Promise<boolean> {
       });
       if (!grant) return false;
       targetHandleId = grant.handleId;
+    }
+    if (session.isDisposed || session.latestRevision !== summary.projectRevision) {
+      throw new Error('工程已变化，请检查后重新保存。');
     }
     await saveProjectByHandle(client, session.projectSessionId, targetHandleId);
     await session.refresh();

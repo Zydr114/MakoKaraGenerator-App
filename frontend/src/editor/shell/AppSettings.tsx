@@ -4,7 +4,9 @@ import { RadioButton, RadioField, RadioGroup, ToggleButton, ToggleButtonGroup } 
 import { timingKeyLabels } from '../lyrics/timing-keymap';
 import { loadTimingPreferences, type TimingActionId } from '../phonetics/timing-preferences';
 import { marketSourcesStore } from '../market/market-sources';
-import { errorText } from '../session/editor-session';
+import { AgentSettings } from '../collaboration/AgentSettings';
+import type { McpGrantStore } from '../collaboration/mcp-grants';
+import { errorText, type EditorSession } from '../session/editor-session';
 import { normalizeSeed, type ColorRole } from '../theme/colors';
 import { schemeSwatches, skinPreview } from '../theme/scheme';
 import { SKIN_IDS, SKINS, isSkinId } from '../theme/skin';
@@ -67,7 +69,7 @@ function currentShortcuts(legacyEnabled: boolean) {
   ];
 }
 
-export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
+export type AppSettingsTab = 'appearance' | 'market' | 'agent' | 'shortcuts';
 
 /**
  * 应用设置（界面改版 §2.5）：右侧面板，另有“关于”。改动立即生效，记在本机，不需要工程。
@@ -75,6 +77,8 @@ export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
  */
 export function AppSettings(props: {
   open: boolean;
+  session?: EditorSession | null;
+  mcp?: McpGrantStore | null;
   initialTab?: AppSettingsTab | undefined;
   legacyEnabled: boolean;
   onLegacyChange: (enabled: boolean) => void;
@@ -102,6 +106,7 @@ export function AppSettings(props: {
             options={[
               { value: 'appearance', label: '外观', icon: 'palette' },
               { value: 'market', label: '市场', icon: 'deployed_code' },
+              { value: 'agent', label: 'Agent 连接', icon: 'link' },
               { value: 'shortcuts', label: '快捷键', icon: 'keyboard' },
             ]}
           />
@@ -118,7 +123,15 @@ export function AppSettings(props: {
           <Switch label="启用旧版界面" checked={props.legacyEnabled} onChange={props.onLegacyChange}
             description="在「画面」旁显示独立的「编排」和「外观」页。关闭后，正在使用的旧版页面会切换到「画面」。" />
         </section>
-      </> : tab === 'market' ? <MarketSettings /> : <Shortcuts legacyEnabled={props.legacyEnabled} />}
+      </> : tab === 'market' ? <MarketSettings /> : tab === 'agent' ? (
+        props.session && props.mcp
+          ? <AgentSettings key={props.session.projectSessionId} store={props.mcp} session={props.session} />
+          : <section className="sset">
+              <h4>本机 Agent</h4>
+              <p>{!props.session ? '请先打开工程，再为本机 Agent 创建授权。'
+                : props.session.supports('mcp.grants') ? '正在等待后端重新连接。' : '当前后端不支持 MCP 授权。'}</p>
+            </section>
+      ) : <Shortcuts legacyEnabled={props.legacyEnabled} />}
     </Sheet>
   );
 }

@@ -1,0 +1,106 @@
+import { ObservableValue, type MakoClient } from '../../client';
+import type { McpCreateGrantResponse, McpGrantDto } from '../../protocol';
+
+export interface McpState {
+  grants: McpGrantDto[];
+  status: 'loading' | 'ready' | 'unavailable';
+  busy: boolean;
+  error?: string;
+}
+
+const initialState: McpState = { grants: [], status: 'loading', busy: false };
+export const NO_MCP = new ObservableValue(initialState);
+export const hasAttachedAgent = (state: McpState) =>
+  state.status === 'ready' && state.grants.some(grant => grant.attached);
+
+/** 每个打开的工程独立观察授权。凭证仅随创建结果交给设置面板，不进入可订阅状态。 */
+export class McpGrantStore {
+  readonly state$ = new ObservableValue(initialState);
+  private timer?: ReturnType<typeof setTimeout>;
+  private request: AbortController | undefined;
+  private generation = 0;
+  private watching = false;
+
+  constructor(private readonly client: MakoClient, readonly projectSessionId: string) {}
+
+  watch() {
+    this.watching = true;
+    void this.refresh();
+    window.addEventListener('focus', this.refresh);
+    return () => {
+      window.removeEventListener('focus', this.refresh);
+      this.watching = false;
+      this.cancelRead();
+      this.state$.set(initialState);
+    };
+  }
+
+  private cancelRead() {
+    this.generation++;
+    clearTimeout(this.timer);
+    this.request?.abort();
+    this.request = undefined;
+  }
+
+  private update(state: McpState) {
+    const now = Date.now() + this.client.state$.get().serverOffsetMs;
+    const grants = state.grants.filter(g => g.projectSessionId === this.projectSessionId && Date.parse(g.expiresAtUtc) > now);
+    this.state$.set({ ...state, grants });
+    // 未授权时不在后台轮询。仅真实附着状态可以打开协作页。
+    if (grants.length || state.status === 'unavailable') {
+      const expiry = Math.min(...grants.map(g => Date.parse(g.expiresAtUtc) - now));
+      this.timer = setTimeout(this.refresh, Math.min(expiry, state.status === 'unavailable' ? 5000 : 2000));
+    }
+  }
+
+  refresh = async () => {
+    if (!this.watching || this.state$.get().busy || this.request) return;
+    this.cancelRead();
+    const generation = this.generation;
+    this.request = new AbortController();
+    try {
+      const { grants } = await this.client.mcp.status(this.request.signal);
+      if (generation === this.generation) this.update({ ...this.state$.get(), grants, status: 'ready' });
+    } catch {
+      // 状态未知时保留撤销入口，但不能继续显示已连接。
+      if (generation === this.generation) this.update({ ...this.state$.get(), status: 'unavailable' });
+    } finally {
+      if (generation === this.generation) this.request = undefined;
+    }
+  };
+
+  async create(allowEdit: boolean): Promise<McpCreateGrantResponse | undefined> {
+    const { grants, busy, status } = this.state$.get();
+    if (!this.watching || busy || status !== 'ready' || (allowEdit && grants.some(g => g.allowEdit))) return;
+    this.cancelRead();
+    const generation = this.generation;
+    this.state$.set({ grants, status, busy: true });
+    try {
+      const result = await this.client.mcp.createGrant(this.projectSessionId, allowEdit);
+      if (generation !== this.generation) return;
+      this.update({ grants: [...grants, result.grant], busy: false, status: 'ready' });
+      if (result.grant.projectSessionId === this.projectSessionId) return result;
+    } catch {
+      if (generation === this.generation) this.reconcile('未收到授权凭证。请检查已有授权，撤销多余的授权后重试。');
+    }
+  }
+
+  async revoke(grantId: string) {
+    const { grants, busy, status } = this.state$.get();
+    if (!this.watching || busy || !grants.some(g => g.grantId === grantId)) return;
+    this.cancelRead();
+    const generation = this.generation;
+    this.state$.set({ grants, status, busy: true });
+    try {
+      const result = await this.client.mcp.revokeGrant(grantId);
+      if (generation === this.generation) this.update({ grants: result.grants, busy: false, status: 'ready' });
+    } catch {
+      if (generation === this.generation) this.reconcile('无法确认是否已撤销，请检查授权状态。');
+    }
+  }
+
+  private reconcile(error: string) {
+    this.state$.set({ ...this.state$.get(), busy: false, status: 'unavailable', error });
+    void this.refresh();
+  }
+}

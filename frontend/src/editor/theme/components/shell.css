@@ -123,6 +123,35 @@
 }
 
 /* ———— 应用设置 ———— */
+.mcp-page h2 {
+  font-size: var(--fs-dialog);
+}
+.mcp-page h3 {
+  font-size: var(--fs-lg);
+}
+.mcp-page > section {
+  background: var(--dialog);
+  border-radius: var(--radius-panel);
+}
+.mcp-credential,
+.mcp-grants > li {
+  border-radius: var(--radius-field);
+  background: var(--field);
+  font-size: var(--fs-sm);
+  color: var(--on-surface-variant);
+}
+.mcp-credential code {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+}
+.mcp-credential :is(code, strong),
+.mcp-grants strong {
+  color: var(--on-surface);
+}
+.mcp-credential [role='alert'],
+.sset > p[role='alert'] {
+  color: var(--error);
+}
 .market-source-settings > li {
   border-radius: var(--radius-field);
   background: var(--field);

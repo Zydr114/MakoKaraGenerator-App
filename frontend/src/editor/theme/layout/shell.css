@@ -162,11 +162,73 @@
 }
 
 /* ———— 应用设置 ———— */
+.sheet.app-settings {
+  width: min(520px, calc(100% - 16px));
+}
 .stabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 6px 20px 8px;
+}
+.stabs .tab-list {
+  flex-wrap: wrap;
+}
+
+/* ———— 本机 Agent ———— */
+.mcp-workspace {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 40px 24px;
+}
+.mcp-page {
+  display: grid;
+  gap: 24px;
+  max-width: 820px;
+  margin: 0 auto;
+}
+.mcp-page :is(h2, h3),
+.mcp-credential p {
+  margin: 0;
+}
+.mcp-page > section {
+  padding: 20px 24px;
+}
+.mcp-row,
+.mcp-grants > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.mcp-grants,
+.mcp-credential {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mcp-credential,
+.mcp-grants > li {
+  padding: 12px;
+}
+.mcp-credential code {
+  padding: 6px 10px;
+  user-select: all;
+}
+.mcp-grants > li {
+  justify-content: space-between;
+}
+.mcp-grants .mcp-row {
+  margin-bottom: 4px;
+}
+.mcp-page h3,
+.mcp-credential,
+.app-settings .sset > h4 {
+  overflow-wrap: anywhere;
 }
 
 .market-source-settings {

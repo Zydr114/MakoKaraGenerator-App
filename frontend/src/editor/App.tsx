@@ -250,6 +250,7 @@ export function App() {
       library.discardDraft();
       setLibraryReturn(null);
     }
+    if (next === 'collaboration') audio?.pause();
     if ((next === 'export' || next === 'collaboration') &&
       (page === 'lyrics' || page === 'picture' || page === 'orchestration' || page === 'appearance')) setEditPage(page);
     if (next === 'market' && page !== 'market') {

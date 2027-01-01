@@ -1,0 +1,3 @@
+/* 独立审片工作区按需加载。 */
+@import './layout/collaboration.css';
+@import './components/collaboration.css';

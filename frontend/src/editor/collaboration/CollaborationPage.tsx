@@ -4,6 +4,8 @@ import { useObservable, useObservableSelector } from '../ui/hooks';
 import { Tag } from '../ui/indicators';
 import { GrantList } from './GrantList';
 import type { McpGrantStore } from './mcp-grants';
+import { ReviewDesk } from './ReviewDesk';
+import '../theme/collaboration.css';
 
 export function CollaborationPage({ session, store, onSettings, onBack }: {
   session: EditorSession; store: McpGrantStore; onSettings: () => void; onBack: () => void;
@@ -11,15 +13,25 @@ export function CollaborationPage({ session, store, onSettings, onBack }: {
   const summary = useObservableSelector(session.state$, s => s.summary);
   const state = useObservable(store.state$);
   const writer = state.grants.find(g => g.attached && g.allowEdit);
+  const header = (
+    <header className="mcp-row">
+      <h2>本机 Agent 协作</h2>
+      {writer?.paused && <Tag tone="warn">写入已暂停</Tag>}
+      <span className="spacer" />
+      <Button variant="ghost" icon="settings" onPress={onSettings}>管理授权</Button>
+      <Button variant="tonal" icon="arrow_back" onPress={onBack}>返回编辑</Button>
+    </header>
+  );
+  if (session.supports('mcp.review')) return (
+    <section className="review-page" aria-label="Agent 协作">
+      {header}
+      <ReviewDesk session={session} grants={store} />
+    </section>
+  );
   return (
     <div className="mcp-workspace">
       <section className="mcp-page" aria-label="Agent 协作">
-        <header className="mcp-row">
-          <h2>本机 Agent 协作</h2>
-          <span className="spacer" />
-          <Button variant="ghost" icon="settings" onPress={onSettings}>管理授权</Button>
-          <Button variant="tonal" icon="arrow_back" onPress={onBack}>返回编辑</Button>
-        </header>
+        {header}
         <section className="sset">
           <div className="mcp-row">
             <h3>{summary.name}</h3>

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { LayoutPage, SkinLayout, WorkspaceLayout } from '../theme/layout';
+import type { LayoutPage, WorkspaceLayout } from '../theme/layout';
 import type { SkinId } from '../theme/skin';
 import {
   clampTimeline, layoutKey, parseLayout, parseTimelineHeight, TIMELINE_HEIGHT_KEY, timelineSize,
@@ -53,8 +53,7 @@ function readHeight(skin: SkinId) {
   }
 }
 
-export function useTimelineSize(skin: SkinId, page: LayoutPage, windowHeight: number, quickEdit = false,
-  preset?: SkinLayout['timelineHeight']) {
+export function useTimelineSize(skin: SkinId, page: LayoutPage, windowHeight: number, quickEdit = false) {
   const [height, setHeight] = useState(() => readHeight(skin));
   const latest = useRef(height);
   const commit = () => {
@@ -73,7 +72,7 @@ export function useTimelineSize(skin: SkinId, page: LayoutPage, windowHeight: nu
       // 存储禁用时没有需要迁移的记录。
     }
   }, [page]);
-  const { value, max } = timelineSize(windowHeight, height, quickEdit, preset);
+  const { value, max } = timelineSize(windowHeight, height, quickEdit);
   const update = (px?: number) => {
     latest.current = px === undefined ? undefined : Math.min(clampTimeline(px), max);
     setHeight(latest.current);

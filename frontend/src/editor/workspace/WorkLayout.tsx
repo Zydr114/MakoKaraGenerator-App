@@ -78,7 +78,7 @@ export function WorkLayout(props: WorkLayoutProps) {
   const linked = flexible && layout.quickPanel === 'linked' && !sizes.inspector && !sizes.pin;
   const { mode, narrow, windowHeight, open, setOpen } = useSidePanels(page, linked);
   const short = page === 'picture' && windowHeight <= 800;
-  const timeline = useTimelineSize(skin.id, page, windowHeight, props.timeline === 'quickEdit', skin.layout.timelineHeight);
+  const timeline = useTimelineSize(skin.id, page, windowHeight, props.timeline === 'quickEdit');
   const [target, setTarget] = useState<HTMLSpanElement | null>(null);
   const hintSlot = useMemo(() => short ? { target, setTarget } : null, [short, target]);
   const left = placement('left', props.left, mode, open);

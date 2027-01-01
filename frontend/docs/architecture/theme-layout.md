@@ -54,7 +54,7 @@ export const studioLayout = {
 
 Adobe 紧凑的界面正文为 13.2 px，小号提示为 12.1 px。时间轴绘制通过 `TimelineStyle.fontScale` 将标尺、轨道与提示等文字同步放大 10%。这两处字号只影响编辑界面，成片字幕字号由工程样式决定。
 
-时间轴预设 `timelineHeight` 放在 `SkinLayout` 顶层。省略时为 `standard`，Adobe 采用 `compact`。两种预设共用手调高度和上限，默认高度算法见 [timelineSize](../../src/editor/workspace/layout-prefs.ts) 和[统一波形编辑器](../../../docs/plan/unified-waveform.md)。
+歌词、画面、编排、外观四页在所有主题下共用紧凑高度。未手调时，波形画布默认占窗口高度的四分之一，限制在 150–280 px。双击水平分隔条可恢复默认值。手调范围和短窗上限见 [timelineSize](../../src/editor/workspace/layout-prefs.ts) 和[统一波形编辑器](../../../docs/plan/unified-waveform.md)。
 
 外观页通过 `right.quickPanel` 提供快捷控件。使用 `'persistent'` 时，宽屏默认展开右栏，开合偏好记在本机的 `showInspector`。窄屏临时展开覆盖栏，保留宽屏偏好。
 

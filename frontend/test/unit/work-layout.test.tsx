@@ -165,16 +165,18 @@ describe('工作区只消费布局声明', () => {
     await act(async () => root.render(null));
     await height(720);
     await render('md3', undefined, { page: 'lyrics', dock });
-    expect(actual()).toBe(278);
+    expect(actual()).toBe(180);
     await height(900);
-    expect(actual()).toBe(384);
+    expect(actual()).toBe(225);
   });
 
-  it('紧凑高度在四页一致，手调后换肤仍保留，双击只复位高度', async () => {
+  it('所有主题四页共用紧凑高度，手调后换肤仍保留，双击只复位高度', async () => {
     const actual = () => get('.splitter.row').getAttribute('aria-valuenow');
-    for (const page of ['lyrics', 'picture', 'appearance', 'orchestration'] as const) {
-      await render('adobe', undefined, { page });
-      expect(actual()).toBe('225');
+    for (const id of SKIN_IDS) {
+      for (const page of ['lyrics', 'picture', 'appearance', 'orchestration'] as const) {
+        await render(id, undefined, { page });
+        expect(actual()).toBe('225');
+      }
     }
     expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('null');
     await act(async () => { get('.splitter.row').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); });
@@ -185,7 +187,7 @@ describe('工作区只消费布局声明', () => {
     await act(async () => { get('.splitter.row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
     expect(actual()).toBe('225');
     await render('md3');
-    expect(actual()).toBe('384');
+    expect(actual()).toBe('225');
   });
 
   it('无右栏、无底栏和临时定宽仍服从页面约束', async () => {
@@ -298,11 +300,11 @@ describe('画面页', () => {
     expect(current()).toBe('400');
     await height(720);
     await act(async () => { get('.splitter.row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(current()).toBe('278');
+    expect(current()).toBe('180');
     expect(localStorage.getItem(TIMELINE_HEIGHT_KEY)).toBe('null');
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ left: 288, right: 360 });
     await render('md3');
-    expect(current()).toBe('278');
+    expect(current()).toBe('180');
     expect(localStorage.getItem('mako.layout.md3.appearance')).toBe(old);
   });
 

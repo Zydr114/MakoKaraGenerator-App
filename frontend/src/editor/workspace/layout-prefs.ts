@@ -1,6 +1,6 @@
 // 工作区布局（界面改版 §2.6）：分栏宽度、时间轴高度的范围与本机记忆，窗口宽度断点。纯函数，不碰 DOM。
 
-import type { LayoutPage, SkinLayout, WorkspaceLayout } from '../theme/layout';
+import type { LayoutPage, WorkspaceLayout } from '../theme/layout';
 import type { SkinId } from '../theme/skin';
 
 export type { LayoutPage };
@@ -73,19 +73,20 @@ export function clampTimeline(px: number): number {
   return clamp(px, TIMELINE_LIMITS.min, TIMELINE_LIMITS.max);
 }
 
-/** 给顶栏、预览和播控留出空间。临时缩窗只改变显示范围，不改手调偏好。 */
-export function timelineSize(windowHeight: number, preference?: number, quickEdit = false,
-  preset: SkinLayout['timelineHeight'] = 'standard') {
+/** 保留原有手调范围。缩窗只限制当前显示高度，不改写本机偏好。 */
+function timelineMaximum(windowHeight: number, quickEdit: boolean) {
+  if (quickEdit) return clampTimeline(windowHeight - 510);
   const responsive = windowHeight <= 720
     ? 235 + (windowHeight - 640) * (278 - 235) / (720 - 640)
     : 278 + (Math.min(windowHeight, 900) - 720) * (384 - 278) / (900 - 720);
-  // 快编需要容纳两组工具栏、分支标签和分屏正文，仍保留完整的可拖动波形。
-  const standard = quickEdit
-    ? clampTimeline(Math.min(windowHeight / 4, windowHeight - 560, 280))
-    : clampTimeline(Math.min(responsive, windowHeight - 405));
-  // 紧凑工作台默认给波形约四分之一窗口。切换风格时手调范围不变，快编仍优先留出正文。
-  const defaultHeight = preset === 'compact' ? Math.min(standard, clampTimeline(Math.min(windowHeight / 4, 280))) : standard;
-  const max = Math.max(standard, clampTimeline(windowHeight - (quickEdit ? 510 : 444)));
+  return clampTimeline(Math.max(windowHeight - 444, Math.min(responsive, windowHeight - 405)));
+}
+
+/** 所有风格和编辑页默认分配四分之一窗口给波形。全文快编还要给分屏正文和工具栏留空间。 */
+export function timelineSize(windowHeight: number, preference?: number, quickEdit = false) {
+  const compact = Math.min(windowHeight / 4, 280);
+  const defaultHeight = clampTimeline(quickEdit ? Math.min(compact, windowHeight - 560) : compact);
+  const max = timelineMaximum(windowHeight, quickEdit);
   return { value: preference === undefined ? defaultHeight : Math.min(clampTimeline(preference), max), max };
 }
 

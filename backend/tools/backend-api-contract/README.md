@@ -1,8 +1,9 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.89.0／产品 0.127.0／HTTP 协议 1**（2027-01-01）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.90.0／产品 0.127.0／HTTP 协议 1**（2027-01-01）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
 
-- `mcp.grants` 包含签发、列举、暂停或恢复写入、撤销。授权摘要的 `lastEditRevision` 使用非负十进制字符串。独立的 `/mcp` 使用 MCP 协议，不属于 `/api/v1`。授权列表及嵌套摘要字段均受严格检查，防止泄露签发凭证。正反例见 `mcp_grant_fixtures.py`。
+- `mcp.grants` 包含签发、列举、暂停或恢复写入、撤销。授权摘要的 `lastEditRevision` 使用非负十进制字符串。独立的 `/mcp` 使用 MCP 协议，不属于 `/api/v1`。授权列表及嵌套摘要字段均受严格检查，防止泄露签发凭证。`mcp.local` 和 `mcp.authoring` 标明本机免令牌连接与模板库授权能力。正反例见 `mcp_grant_fixtures.py`。
+- `mcp.review` 提供工程审片读写与单段媒体读取。`mcp_collaboration_schema.py` 核对授权模式、批注目标、操作字段和成片类型，正反例见 `mcp_review_fixtures.py`。
 
 - 工程 Schema v43 支持按歌词 Token 写入和恢复字体族、字号，模板使用相同属性范围。
 - 工程 Schema v42 统一文本块节点和手动外观。新建文本块支持原子绑定内置模板，编排读取预设样式、节点继承基线以及稀疏的行内覆写。`text_block_schema.py` 审阅字段、时间、静态外观及两条写入命令。`editing_completion_fixtures.py` 包含正反例。
@@ -11,7 +12,7 @@
 - Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
 - 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。
 - 工程 Schema 39 持久化 `composition.motionBlur`。`composition.setMotionBlur` 支持撤销，导出请求中的 `motionBlur` 只影响本次任务。
-- 当前合同包含 **121 个路径、136 个显式方法、800 个 schema 和 109 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
+- 当前合同包含 **123 个路径、139 个显式方法、809 个 schema 和 109 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
 - `validate.py` 校验 OpenAPI 3.1、全部内部 `$ref`、Draft 2020-12 schema、全量正反例和五个产物 SHA-256。工具支持 `--http-log` 和 `--report`。
 
 ## 检查当前合同

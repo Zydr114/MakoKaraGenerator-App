@@ -32,10 +32,11 @@ from static_style_schema import extend_static_style_schemas, style_query_paramet
 from performer_expression_schema import (configure as configure_performer_expression, extend_commands as extend_performer_commands,
                                          extend_models as extend_performer_expression_models, performer_expression_capabilities)
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
+from mcp_collaboration_schema import configure_collaboration, review_media_response
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.89.0"
-BASELINE = "c52c1d5e4c57e651c73488e21e536b5e74d00526"
+CONTRACT = "1.90.0"
+BASELINE = "efde1341f3a314c4bd4cb69f25db871799f809dd"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2027-01-01"
 BEHAVIOR = "docs/architecture/backend-api.md"
@@ -54,6 +55,9 @@ GET|/api/v1/mcp/status|mcpStatus|-|McpStatusResponse|200|31|读取当前客户�
 POST|/api/v1/mcp/grants|createMcpGrant|McpCreateGrantRequest|McpCreateGrantResponse|201|31|为当前客户端已打开的工程签发独立的 MCP 凭证
 POST|/api/v1/mcp/grants/{id}/pause|pauseMcpGrant|McpPauseRequest|McpStatusResponse|200|31|暂停或恢复当前授权的 Agent 写入，保留绑定和读取权限
 DELETE|/api/v1/mcp/grants/{id}|revokeMcpGrant|-|McpStatusResponse|200|31|撤销本人已签发的工程授权并返回剩余授权
+GET|/api/v1/project-sessions/{id}/collaboration|collaboration|-|CollaborationResponse|200|32|读取本工程审片轮次、批注和回复
+POST|/api/v1/project-sessions/{id}/collaboration|changeReview|ReviewChangeRequest|CollaborationResponse|200|32|保存审片草稿、提交意见、批准、对齐或重新开启审片
+GET|/api/v1/project-sessions/{id}/collaboration/media/{artifactId}|reviewMedia|-|reviewFilm|200|32|认证读取指定审片成片或单段字节
 GET|/api/v1/events|events|-|sse|200|4|订阅有界事件流
 POST|/api/v1/assets|uploadAsset|upload|AssetResponse|201|5|上传恰好一个固定资源
 GET|/api/v1/fonts|fonts|-|FontListResponse|200|6.12|读取实际Worker字体环境目录
@@ -406,6 +410,8 @@ def generate(metadata):
                     "X-Mako-Time-Us": {"schema": {"type": "integer", "format": "int64", "minimum": 0}}},
                 "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}
             op["responses"]["204"] = {"description": "任务尚无预览帧。", "headers": {"Cache-Control": cache}}
+        elif response == "reviewFilm":
+            success = review_media_response(op)
         elif response == "packageArchive":
             success = {"description": "认证读取精确修订的完整.mkfx包；下载结束或断开释放临时流与并发名额。",
                 "headers": {"Content-Disposition": {"schema": {"type": "string"}}, "Content-Length": {"schema": {"type": "integer", "minimum": 1}}},
@@ -480,7 +486,10 @@ def generate(metadata):
         if path.startswith("/api/v1/mcp/"):
             op["x-capability"] = "mcp.grants"
             op["x-query-validation"] = {"rejectUnknown": True, "rejectDuplicates": True, "required": []}
-            op["description"] += " 仅接受 GUI 的 client 认证。独立 MCP 凭证只可用于 /mcp 协议端点。"
+            op["description"] += " 仅接受 GUI 的 client 认证。免令牌连接仅适用于 /mcp 协议端点。"
+        if item["section"] == "32":
+            op["x-capability"] = "mcp.review"
+            op["x-query-validation"] = {"rejectUnknown": True, "rejectDuplicates": True, "required": []}
         paths.setdefault(path, {})[method.lower()] = op
 
     # The nullable DTO is a wire discriminated response, not a partially populated audio payload.
@@ -522,22 +531,7 @@ def generate(metadata):
         if name.endswith("Request") and name != "RecentProjectOpenGrantRequest" and "metadata" in value.get("properties", {}):
             required_property(name, "metadata", ref("RequestMetadataDtoInput"))
     schemas["RecentProjectOpenGrantRequest"]["additionalProperties"] = False
-    # The list and nested summary must stay credential-free even when a new field is added.
-    if set(schemas["McpGrantDto"]["properties"]) != {
-            "grantId", "projectSessionId", "allowEdit", "attached", "expiresAtUtc", "checkpointCount",
-            "paused", "lastEditRevision"
-    } or set(schemas["McpStatusResponse"]["properties"]) != {"grants", "protocolVersion"}:
-        raise ValueError("Unreviewed MCP grant status fields")
-    for name in ("McpGrantDto", "McpStatusResponse", "McpCreateGrantResponse"):
-        schemas[name]["additionalProperties"] = False
-    for name in ("McpGrantDto", "McpCreateGrantRequest"):
-        schemas[name]["properties"]["projectSessionId"].update(minLength=1, pattern=r"\S")
-    schemas["McpGrantDto"]["properties"]["grantId"].update(minLength=1)
-    schemas["McpGrantDto"]["properties"]["checkpointCount"].update(minimum=0)
-    schemas["McpGrantDto"]["properties"]["paused"]["description"] = "仅暂停写入，不断开已绑定的 Agent。"
-    schemas["McpCreateGrantResponse"]["properties"]["token"].update(minLength=1,
-        description="私密的 Agent Bearer 凭证，禁止放入 URL、日志或工程。")
-    schemas["McpCreateGrantResponse"]["properties"]["endpoint"].update(format="uri", minLength=1)
+    configure_collaboration(schemas)
     # The configuration command envelope is a closed wire object; its
     # discriminated command union owns all variant fields.
     if "ScriptConfigurationCommandRequest" in schemas:
@@ -1008,6 +1002,9 @@ def generate(metadata):
     long_names = {"projectRevision", "previousRevision", "expectedRevision", "savedProjectRevision", "currentProjectRevision", "previewGeneration", "expectedPreviewGeneration", "requestSeq", "latestRequestSeq", "eventSeq", "sequence", "startUs", "endUs", "timeUs", "outputDurationUs", "derivedVideoDurationUs", "actualVideoDurationUs", "audioDurationUs", "actualAudioDurationUs", "sourceDurationUs", "maxDurationUs", "maxCompressedAudioDurationUs", "maxSourceDurationUs", "originUs", "sampleCount", "durationUs", "completedSamples", "totalSamples", "maxSamples"}
     project_revision_fields = {
         "McpGrantDto": {"lastEditRevision"},
+        "ReviewRoundDto": {"reviewRevision", "alignedRevision"},
+        "ReviewChangeRequest": {"expectedReviewRevision"},
+        "ReviewFilmDto": {"sizeBytes"},
         "BackendAnalysisJobInputDto": {"sourceRevision"},
         "BackendJobInputDto": {"sourceRevision"},
         "BackendJobInputDtoRaw": {"sourceRevision"},
@@ -1388,7 +1385,7 @@ def manifest(outputs, spec):
             f"Implemented public HTTP API. Product {PRODUCT} / Contract {CONTRACT}. "
             f"Includes {command_count} project commands, atomic inline ruby text edits, schema v43 token font and size overrides, song fields, template-backed timed text blocks with sparse inline styles and stack groups, automatic paragraph settings, slot retention until replacement, smart alignment for KaraokeDouble, shutter settings and per-export overrides, performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, "
             "explicit CPU/GPU selection, continuous preview streams with transport negotiation "
-            "and quarantine listing, SDK v2 authoring, template libraries, recent projects, GUI-managed MCP grants, and "
+            "and quarantine listing, SDK v2 authoring, template libraries, recent projects, GUI-managed MCP grants, project review, and "
             "runtime-project-input-v1 media/package closures."
         ),
         "artifacts": {name: sha(data) for name, data in sorted(outputs.items())},
@@ -1499,6 +1496,7 @@ def refresh_examples(existing_examples):
     from shadow_style_fixtures import migrate_cases as migrate_shadow_style, fixtures as shadow_style_fixtures, PREFIX as SHADOW_STYLE_PREFIX
     from recent_project_fixtures import fixtures as recent_project_fixtures, PREFIX as RECENT_PROJECT_PREFIX
     from mcp_grant_fixtures import fixtures as mcp_grant_fixtures, PREFIX as MCP_GRANT_PREFIX
+    from mcp_review_fixtures import fixtures as mcp_review_fixtures, PREFIX as MCP_REVIEW_PREFIX
     from audio_matrix_fixtures import fixtures as audio_matrix_fixtures, PREFIX as AUDIO_MATRIX_PREFIX
     from motion_blur_fixtures import fixtures as motion_blur_fixtures, DEFAULT as MOTION_BLUR_DEFAULT, PREFIX as MOTION_BLUR_PREFIX
     from smart_alignment_fixtures import fixtures as smart_alignment_fixtures, PREFIX as SMART_ALIGNMENT_PREFIX
@@ -1510,7 +1508,7 @@ def refresh_examples(existing_examples):
         STYLE_V2_PREFIX, FALLBACK_PREFIX, SOURCE_MATERIAL_FAILURE_PREFIX, SDK_V1_REMOVAL_PREFIX,
         LEAD_IN_PRESENTATION_PREFIX, TTML_IMPORT_PREFIX, RUBY_STYLE_PREFIX, PREVIEW_TRANSPORT_PREFIX,
         GPU_STREAM_RECOVERY_PREFIX, LYRICS_REFACTOR_PREFIX, SHADOW_STYLE_PREFIX, RECENT_PROJECT_PREFIX, AUDIO_MATRIX_PREFIX, PERFORMER_EXPRESSION_PREFIX,
-        MOTION_BLUR_PREFIX, SMART_ALIGNMENT_PREFIX, "configured-branch-", MCP_GRANT_PREFIX,
+        MOTION_BLUR_PREFIX, SMART_ALIGNMENT_PREFIX, "configured-branch-", MCP_GRANT_PREFIX, MCP_REVIEW_PREFIX,
     )
     base_cases = [
         strip_removed_layout_animation_fields(copy.deepcopy(case)) for case in existing_examples["cases"]
@@ -1556,6 +1554,7 @@ def refresh_examples(existing_examples):
     modular += recent_project_fixtures(PRODUCT) + audio_matrix_fixtures() + motion_blur_fixtures()
     modular += smart_alignment_fixtures()
     modular += mcp_grant_fixtures()
+    modular += mcp_review_fixtures()
     voice = dict(name="和声", role="custom", timingMode="independent", animationPolicy="Karaoke", language="ja")
     destination = dict(voice, kind="configuredBranch")
     for name, value, valid in (

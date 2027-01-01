@@ -7,8 +7,10 @@ def fixtures():
     metadata = dict(requestId="request-example", hostInstanceId="host-example", validUntilUtc="2027-01-01T00:01:00Z")
     create = dict(projectSessionId="project-example", allowEdit=False, metadata=metadata)
     grant = dict(grantId="grant-example", projectSessionId=create["projectSessionId"], allowEdit=False,
-                 attached=False, expiresAtUtc="2027-01-01T04:00:00Z", checkpointCount=0, paused=False)
+                 attached=False, expiresAtUtc="2027-01-01T04:00:00Z", checkpointCount=0, paused=False,
+                 local=False, allowLibrary=False)
     receipt = dict(grant=grant, token="synthetic-example", endpoint="http://127.0.0.1:12345/mcp", protocolVersion="1")
+    local = dict(grant, local=True, endpoint=receipt["endpoint"], expiresAtUtc="9999-12-31T23:59:59.9999999+00:00")
     status = dict(grants=[dict(grant, attached=True)], protocolVersion="1")
     pause = dict(paused=True, metadata=metadata)
     edited = dict(grant, allowEdit=True, attached=True, checkpointCount=1, paused=True, lastEditRevision="7")
@@ -17,6 +19,12 @@ def fixtures():
         for name, schema, value, valid in (
             ("read-only", "McpCreateGrantRequest", create, True),
             ("edit", "McpCreateGrantRequest", dict(create, allowEdit=True), True),
+            ("local-library", "McpCreateGrantRequest", dict(create, local=True, allowEdit=True, allowLibrary=True), True),
+            ("library-needs-edit", "McpCreateGrantRequest", dict(create, allowLibrary=True), False),
+            ("local-receipt", "McpCreateGrantResponse", dict(receipt, grant=local, token=""), True),
+            ("local-with-token", "McpCreateGrantResponse", dict(receipt, grant=local), False),
+            ("local-status", "McpStatusResponse", dict(status, grants=[local]), True),
+            ("local-no-endpoint", "McpGrantDto", dict(grant, local=True), False),
             ("missing-scope", "McpCreateGrantRequest", dict(projectSessionId="project-example", metadata=metadata), False),
             ("blank-session", "McpCreateGrantRequest", dict(create, projectSessionId=" "), False),
             ("injected-owner", "McpCreateGrantRequest", dict(create, ownerClientId="another"), False),

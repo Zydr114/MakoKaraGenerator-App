@@ -12,6 +12,9 @@ export interface McpGrantDto {
   paused: boolean;
   /** 最近一次由此授权实际改变的工程修订。 */
   lastEditRevision?: Revision;
+  local: boolean;
+  allowLibrary: boolean;
+  endpoint?: string;
 }
 
 export interface McpStatusResponse {
@@ -23,6 +26,8 @@ export interface McpCreateGrantRequest {
   projectSessionId: string;
   allowEdit: boolean;
   metadata: RequestMetadata;
+  local?: boolean;
+  allowLibrary?: boolean;
 }
 
 export interface McpPauseRequest {
@@ -32,7 +37,7 @@ export interface McpPauseRequest {
 
 export interface McpCreateGrantResponse {
   grant: McpGrantDto;
-  /** 仅用于 endpoint，禁止记录或持久化到工程。 */
+  /** 仅用于 endpoint，禁止记录或持久化到工程。本机免令牌授权返回空字符串。 */
   token: string;
   endpoint: string;
   protocolVersion: '1';

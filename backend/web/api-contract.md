@@ -1,5 +1,11 @@
 # 前后端 API 执行合同
 
+## 1.90.0 本机免令牌连接、模板库授权与工程审片
+
+创建授权可选 `local` 与 `allowLibrary`，均默认 false。仅显式开启 `local` 时，授权摘要包含 `endpoint`，创建回执的 `token` 为 `""`，Agent 省略 Authorization。每个后端实例仅允许一个免令牌授权，任何能访问该本机端点的进程都可能使用此授权。已有 Bearer 模式保持可用。模板库与效果包权限要求同时启用 `allowEdit`。GUI 的 HTTP 身份验证保持不变。
+
+`GET /api/v1/project-sessions/{id}/collaboration` 读取审片轮次，向同一路径 POST `ReviewChangeRequest` 保存整份草稿或对已保存版本作出决定，均返回 200 `CollaborationResponse`。读取成片使用 `GET /api/v1/project-sessions/{id}/collaboration/media/{artifactId}`，支持 MP4、WebM 和单段 Range。状态、版本检查和批注约束见[行为 §32](../docs/architecture/backend-api.md#32-工程审片)。
+
 ## 1.89.0 暂停 Agent 写入与标识编辑来源
 
 `POST /api/v1/mcp/grants/{id}/pause` 使用 GUI 客户端认证，不接受查询参数。正文必须包含布尔值 `paused` 和操作回执 `metadata`。设置为 true 暂停当前授权的写入，false 恢复。成功返回 200 和更新后的 `McpStatusResponse`。目标不存在、失效或不属于此客户端返回 404，只读授权返回 403。此操作不改变绑定、读取权限或到期时间。
@@ -245,7 +251,7 @@ W4首个有限切片见[行为§13.5](../docs/architecture/backend-api.md#135-�
 
 ## 5. 验证边界
 
-当前冻结检查覆盖 121 个路径、136 个显式方法、800 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 109 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状。完整原始报告、Range、SSE 仍需按业务验收场景验证。例子只说明 wire 形状，不能验证身份、修订、租约、时序、真实像素或 canonical SHA。
+当前冻结检查覆盖 123 个路径、139 个显式方法、809 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 109 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状。完整原始报告、Range、SSE 仍需按业务验收场景验证。例子只说明 wire 形状，不能验证身份、修订、租约、时序、真实像素或 canonical SHA。
 
 1.23.0新增G20-B有限createNode/copySubtree、两个capability与createdNodeIds；1.22.0新增G21-B四种属性/动画命令、G22-A固定几何参考GET、G23四种手工前奏/提示容器命令与完整leadIns投影、G24单句局部微调GET/set；两个新增读取均严格唯一query/精确修订，line transform与layout.slotAnimation保留显式null。1.21.0新增G21内部布局默认位置命令、layoutResult与capability，placement可显式null清除且仅作用于已有容器内部布局；1.20.0新增G20六种有限结构命令、structureResult与capability，见[行为§13.11](../docs/architecture/backend-api.md#g20-structure-0910)及实施§53；1.19.0含G19-B四种片段生命周期命令、clipResult、capability声明及当前生成的schema与正反例，见行为§13.10及实施记录§52；1.18.0为上一版G19片段范围与编排投影，见行为§13.9及实施记录§51；1.17.0为上一版G18快速布局，1.15.0为上一版G16候选试看，见G16候选试看行为§13.6及实施记录；1.14.0为上一版R3/W4合同历史。R3固定 `ProjectPresetApplicationSourceDto` 的 nullable source 字段 wire schema，并公布 `project-sessions.preset-applications.read` capability；1.13.0为W4/G15上一版合同历史，保留其编排读模型与默认容器命令说明。模板库1.9.0的schema／例子及0.83旧264 schema／756例逐项保持；1.10.0新增四种工程命令和严格四类目标union，1.12.0新增工程预设分配读模型及严格精确修订读取。G11的382回归／340HTTP保持§39，S3d的602相关回归/5089HTTP保持§38，其他历史分别保留§32～37，不累加。
 

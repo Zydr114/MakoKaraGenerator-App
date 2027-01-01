@@ -40,6 +40,7 @@ Agent 在首次连接时按引导读取[内置 makokara Skill](../backend/src/Ma
 | --- | --- |
 | 只读 | 读取选定工程、核对设备、查看预览和已提交意见。看不到未提交的批注 |
 | 允许编辑当前工程 | 在制作轮内修改工程、导入获准使用的素材与歌词、启动音频分析及验证、正式导出。每轮有独立恢复点 |
+| 选择导入目录 | 桌面可选。授权读取该目录和子目录中的素材。请选专用素材目录，避免包含私密文件。无需指定目录也能用临时投递 |
 | 允许保存工程 | 写入授权时的工程位置。桌面端可另选一次目标，包括未保存工程。保存可能覆盖所选版本。用户另存到其他位置后，旧授权不能跟随新路径 |
 | 允许效果包与模板库 | 写包、使用工坊，管理个人模板、脚本配置和本机音频模型。工程撤销不回滚这些独立资源 |
 | 允许访问官方效果市场和模型源 | 仅在启用库权限后可选。可查询与下载官方效果包、获取内置音频模型。默认关闭 |
@@ -49,7 +50,7 @@ Agent 要使用你已有的草稿时，可发起 `mako_request_user`，由你在
 ## 在画面上批注
 
 1. 「画面」显示 Agent 的连接与制作状态。制作时仍可播放，批注暂时禁用。要先接手，点「暂停接管」。暂停后 Agent 仍可读取工程。
-2. Agent 交回本轮后点「批注」。继续使用原画面、音频和时间轴，右侧切换为意见面板。需要时也可以主动批注当前画面。暂停到目标帧，点选或框选位置，填写修改意见或标记希望保留的效果。可选择当前歌词或画面对象，也可只写总体意见。
+2. Agent 交回本轮后点「批注」。继续使用原画面、音频和时间轴，右侧切换为意见面板。需要时也可以主动批注当前画面。暂停到目标帧，点选或框选位置，填写修改意见或标记希望保留的效果。只在当帧唯一命中某行歌词或注音时自动关联该行。框选跨行、未命中或几何不可用时保留区域和时间，可点「关联选中项」手动指定。仅按帧或总体批注不会继承选中对象。改变起始帧后请重新核对关联。
 3. 要批注一段时间，选中一条批注，再把播放头移到最后一帧，点「设为终点」。两端都计入这段时间。可重新设置起点、跳转至终点或恢复单帧。时间轴标记可以返回批注。
 4. 有效草稿自动保存，提交前 Agent 看不到内容。点「提交意见」，如果此前暂停了写入，准备好后再恢复。然后在对话里告诉 Agent「我已经 Review」。Agent 可按原帧读取意见并回复，下一轮只处理约定的范围。
 5. 有上一轮快照时，点「对比上一轮」。左侧显示上一轮，右侧显示本轮。两边按时间对齐，不同帧率下帧号可以不同。超出上一轮时长会提示。播放时退出对比并回到实时预览。
@@ -63,7 +64,7 @@ Agent 要使用你已有的草稿时，可发起 `mako_request_user`，由你在
 | `mako_help` | 不传参数列出主题，`topic=skill` 查看入口，`topic=manifest` 读取安装清单，其他主题按需读取 |
 | `mako_attach` | 连接用户选定的工程，取回 `bindingId`、`project.projectRevision`、授权范围与最新审片状态 |
 | `mako_status` | 传 `bindingId` 核对当前工程修订、暂停状态、轮次、恢复点计数和最近写入修订 |
-| `mako_project_read` | 传 `bindingId`、`expectedRevision` 和 `view`。先读 `branches`，再传 `branchId` 分页读 `lyrics`。读单句 `lineLocalTransform` 时同时带上 `lineId` |
+| `mako_project_read` | 传 `bindingId`、`expectedRevision` 和 `view`。接手先读 `overview`，检查工程和分支手动覆盖、模板、布局、片段和逐行变换，再读 `branches`，传 `branchId` 分页读 `lyrics`。读单句 `lineLocalTransform` 时同时带上 `lineId` |
 | `mako_capabilities` | `view=summary` 返回授权和上传限制，`renderBackends`、`analysis`、`validation`、`export` 返回实际部署能力 |
 | `mako_command` | 逐条执行 `standaloneCommandTypes`，传 `command` 对象和与 `mako_edit` 相同的绑定、轮次、修订与操作 ID |
 | `mako_describe` | 传 `bindingId` 列出工程内和授权库命令。加上 `commandType` 可取单个命令的结构与所引用的定义 |
@@ -81,6 +82,30 @@ Agent 要使用你已有的草稿时，可发起 `mako_request_user`，由你在
 4. 多音轨先通过 `mako_audio_plan` 核对输出数量和分离步骤。成片导出后逐份下载，按 `nextOffset` 续读并核对摘要。歌词用 `mako_lyrics_export` 先 `plan`，确认格式转换损失后 `export`，再用 `mako_lyrics_export_read` 取回。
 5. 交付须另有用户指令。制作中传 `roundId`。最新一轮获批且工程仍是批准的版本时，保存、验证、视频和歌词导出可以省略 `roundId`，无须重开一轮。用户暂停、撤权或工程有变时停止。详见[内置交付说明](../backend/src/MakoKaraGenerator.Backend.Server/Mcp/skills/makokara/references/delivery.md)。
 
+### 从本地文件导入
+
+桌面版和浏览器版共用本机后端。开启编辑后，Agent 调用 `mako_attach` 或 `mako_status` 查看 `localFiles`。启动制作轮后，可通过原生工具直接导入磁盘上的文件。不要把文件内容转录进对话。
+
+- **临时投递**　复制一份已获准使用的文件到 `localFiles.inboxPath`，传相对路径，例如 `relativePath="demo.mkfx"`。这是本次授权独立的空目录。导入并核对摘要后只清理自己创建的副本。关闭授权会清理空目录，非空目录保留，下一份授权不会连接旧目录。
+- **指定素材目录**　桌面端在「设置 → Agent 连接」选择目录再开启授权。Agent 看到 `localFiles.workspace=true` 时，可直接传 `directory="workspace"` 和相对路径，例如 `relativePath="dist/demo.mkfx"`。目录名由用户和 Agent 约定，MCP 不提供枚举、写入或删除原文件的功能。免令牌服务开启时，同机程序同样可以按此授权读取素材。
+- **范围与校验**　文件必须在相应目录内。绝对路径、上级目录、链接和特殊文件均不支持。跨挂载的子路径可能不可用。宿主无法建立安全文件句柄时可改用已支持的分块上传。文件名取自相对路径末段。不要混用 `fileName`、`base64`、`uploadId`。`expectedSha256` 是可选的 64 位十六进制摘要，校验失败不会发布资源。重放相同操作仍取得原回执；重新打包后换新 `operationId`。
+
+例如，导入指定目录中的效果包需要编辑与库权限，调用 `mako_asset_import` 时传入以下参数。
+
+```json
+{
+  "bindingId": "binding-from-attach",
+  "roundId": "round-from-begin",
+  "expectedRevision": "7",
+  "operationId": "import-demo-v2",
+  "kind": "mkfx",
+  "directory": "workspace",
+  "relativePath": "dist/demo.mkfx"
+}
+```
+
+返回的 `assetId` 仅用于当前授权。读取 `mako_mkfx_inspect` 并按需执行 `mako_compile`，导入本身不会修改模板或应用到工程。
+
 ### 从效果包到工程
 
 有两条制作路径。独立 [MkfxDevKit](../devkit/README.md) 用于本地编写、严格检查及打包。只有 MCP 时也可直接从五类骨架开始。制作工具使用 `bindingId`，写入和候选工具同时需要 `roundId`、`expectedRevision`、`operationId`。库修订、模板修订、工程修订分别读取，不能互换。
@@ -89,14 +114,14 @@ Agent 要使用你已有的草稿时，可发起 `mako_request_user`，由你在
 | --- | --- |
 | `mako_draft_write` | `action=scaffold` 传 `name`、`template` 和可选 `packageId`。模板类型为 controller、visual、graph、material、hybrid。或用 `create` 从本授权的 `packageAssetId`、`exportId` 和名称建草稿。后续支持 update、compile、adopt、export |
 | `mako_draft_read` | 传 `bindingId` 和 `draftId`。默认 status。可查 compilation、history、files、inspect、package。草稿保存在宿主，用户也能在 GUI 编辑，Agent 只可操作本授权创建或用户选择分享的草稿 |
-| `mako_asset_import` | 传 `fileName` 和 `base64`。单个素材最多 64 MiB（audioModel 为 128 MiB，仍受部署配额限制），每块解码后最多 384 KiB。非末块设 `final=false`，后续块使用前一块返回的 `uploadId` 和字节 `offset`，每块独立编码并分配操作 ID。宿主不读取 Agent 指定的任意本地路径 |
+| `mako_asset_import` | 本地导入传 `relativePath`，可加 `expectedSha256`。兼容客户端仍可传 `fileName` 和 `base64`，每块解码后不超过 384 KiB，首块省略 `uploadId`，非末块 `final=false`，其后附 `uploadId` 和字节 `offset`。总计不超过 64 MiB（音频模型 128 MiB），同时受部署配额限制 |
 | `mako_mkfx_inspect` | 传本次授权上传的 `packageAssetId`，核对导出、参数和 `reference` |
 | `mako_compile` | 传 `packageAssetId` 和 `exportId`，核对宿主实际编译的 `succeeded`、`stale` 与诊断 |
 | `mako_template_read` | 按 `view=libraries/list/detail` 逐步获取 builtin 或 personal 的库修订、完整定义、包引用和模板修订 |
 | `mako_template_write` | 传 `libraryRevision` 和 `command`，个人库支持创建、复制、替换、改名和删除。创建与替换使用 `definitionFormat=full`。替换、改名或删除前保存原定义和依赖包到状态目录 `collaboration/template-backups/<backupId>.mktpl`，可在 GUI 导入恢复。工程撤销不改变共享库 |
 | `mako_template_preview` | 传库和模板的 ID、精确修订、`targets` 与 `timeUs`，查看实际工程候选。核对后用 `mako_edit` 执行 `presetApplications.apply`。替换模板后须对已有应用显式执行 `presetApplications.update` |
 | `mako_frame` | 按 `expectedRevision`、`timeUs`、宽高、`renderBackend` 获取图像、检查信息与诊断。前后版本使用同一时点。未授权模板库时也能检查当前工程 |
-| `mako_validate`、`mako_validation_read` | 在制作轮启动验证后传 `jobId` 轮询，检查实际设备、普通与透明帧结果和诊断。GPU 不可用时保留失败信息 |
+| `mako_validate`、`mako_validation_read` | 验证从工程第 0 帧起连续取样，未设置输出时长时可用 `mako_frame` 预览。启动后传 `jobId` 轮询，检查实际设备、普通与透明帧结果和诊断。GPU 不可用时保留失败信息 |
 
 **纯 MCP 制作顺序**
 
@@ -112,6 +137,14 @@ Agent 要使用你已有的草稿时，可发起 `mako_request_user`，由你在
 - `mako_draft_sample`、`mako_draft_validate` 和 `mako_template_sample` 可在独立工坊场景中检查效果。草稿替换已声明的图像或字体时，先按 `kind=authorResource` 上传，再用 `view=replacement` 检查。`mako_draft_delete` 只允许移除本次授权创建的草稿，原授权可用 `restore=true` 恢复。
 - `mako_configuration_read`、`mako_configuration_write` 读取与保存草稿参数，管理个人脚本配置。`mako_describe` 查询名如 `configuration.create` 和 `template.copy`，写入时的 `command.type` 用结构内的短名。个人配置的备份通过 `restoreBackupId` 恢复为新配置。
 - `mako_template_transfer` 支持模板归档、导入预检与导入，使用 `mako_template_read` 的 `view=archive` 回读。`mako_market_read` 检索官方目录，`mako_market_import` 核对指定包和修订后取得本授权素材。尚需显式创建模板或应用到工程。详见[工坊和库操作](../backend/src/MakoKaraGenerator.Backend.Server/Mcp/skills/makokara/references/library.md)。
+
+### 检查修改是否生效
+
+`mako_project_read` 的 `overview` 视图列出非默认逐行变换总数 `totalCount`，按 `nextOffset` 翻页，`limit` 为 1 至 100。分支和模板各最多列 16 项。若 `branchesTruncated` 或 `applicationsTruncated` 为真，用对应视图继续检查。修改全局布局不会自动清除旧的逐行偏移。
+
+应用或更新模板后，`mako_edit` 的 `styleDiagnostics` 显示直接目标和少量下级目标的静态结果。`properties` 优先列出冲突。`shadowed` 表示模板值被覆盖，`sameValue` 表示当前值相同但来源另有其层。比较 `templateValue`、`effectiveValue` 与 `sourcePath`。例如，把模板字号从 70 改为 84 后，手动设置的 70 仍然优先。要跟随模板时，按需对相应属性使用 `styles.restore`，保留其他手调。
+
+诊断最多检查 8 个直接目标与 2 个下级模板目标，响应预算 16 KiB。`truncated` 或 `unavailable` 时，用最新修订回读 `view=resolvedStyle`。不带目标读工程，指定 `branchId` 和 `lineId` 读行，再指定 `tokenId` 读字。`view=style` 用同样的选择方式查看手动覆盖。静态值不包含脚本绘制的字形与动画。
 
 ### 送审、反馈和下一轮
 
@@ -154,7 +187,7 @@ Agent 要使用你已有的草稿时，可发起 `mako_request_user`，由你在
 
 ## 当前边界
 
-- HTTP 合同 1.95.0，工程 Schema 43。109 条工程命令包括批次入口、101 个批内子项和 7 条独立命令。模板应用和更新需库权限。每个 GUI 客户端最多 8 个有效授权，每个工程最多一个 Agent 编辑者。
+- HTTP 合同 1.96.0，工程 Schema 43。109 条工程命令包括批次入口、101 个批内子项和 7 条独立命令。模板应用和更新需库权限。每个 GUI 客户端最多 8 个有效授权，每个工程最多一个 Agent 编辑者。
 - 每次授权最多 8 个轮前恢复点和 1024 个写操作 ID。恢复点保存在状态目录的 `collaboration/checkpoints/`，默认总预算 8 GiB。固定工程副本和旧版成片放在 `collaboration/artifacts/`，审片记录在 `collaboration/reviews/`。超额时拒绝新增，不自动删除旧副本。
 - 断开 MCP 不会清除当前工程的审片。重启后重新打开同一路径且内容指纹匹配的工程可续接。未保存工程跨宿主重启、另存到其他路径或内容变化时，不能仅凭同名或相同修订号自动找回。持久记录不写入工程本身。
 - 当前工程沿用编辑器预览。历史快照按需读取单帧，不含可连续播放的编码视频。预览不代替正式导出验证。旧版长视频按帧解码仍有 45 秒超时限制。

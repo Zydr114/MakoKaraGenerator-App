@@ -1,7 +1,8 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.95.0**（125 个路径、141 个显式方法、812 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.96.0**（125 个路径、141 个显式方法、812 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
 
+- 合同 1.96.0 提供 `mcp.localFiles`。可编辑授权可使用独立投递目录，桌面用户还可选择现有导入目录。
 - 合同 1.95.0 提供 `mcp.userRequests`。GUI 可以接受或拒绝 Agent 提出的工程切换或草稿分享请求，范围见 §31。
 - 合同 1.94.0 仅当 GUI 同时授权编辑、共享库与 `allowNetwork` 时才允许访问官方市场和内置音频模型源。能力标志为 `mcp.network`，默认关闭。授权不接受自定义 URL。
 - 合同 1.93.0 工程保存权限默认关闭。支持 `mcp.save` 时，GUI 可在允许编辑的基础上单独开启 `allowSave`，使用当前工程保存位置，或传入用户选定的可写 `saveTargetHandleId`。未保存工程必须先选位置。目标不向 Agent 暴露，另存到其他位置后需重新授权。
@@ -102,7 +103,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.95.0** 共 **125 个路径、141 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。本文按功能列出 `/api/v1` 下的接口。
+当前合同 **1.96.0** 共 **125 个路径、141 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。本文按功能列出 `/api/v1` 下的接口。
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -1185,7 +1186,7 @@ SDK2 作者可在纯函数中读取固定 `SceneCatalog` 中的 `SourceNode`、`
 
 创建可传整数 `port`（1024–65535）。初始默认 27643，省略时使用已记忆的端口。端口冲突返回 409，字段 `port`，不得静默切换。`McpStatusResponse.port` 返回活动或上次保存的端口。GUI 与 MCP 分别监听，只有 MCP 端口提供 `/mcp`。
 
-两种响应均含 `protocolVersion: "1"`。摘要 `McpGrantDto` 只含 `grantId`、`projectSessionId`、`allowEdit`、`attached`、`expiresAtUtc`、`checkpointCount`、`paused`、`local`、`allowLibrary`、`allowNetwork`、`allowSave` 和可选的 `pendingRequest`、`lastEditRevision`、`endpoint`、`activeRoundId`（当前 Agent 制作轮，暂停时仍可能存在）。只有签发响应返回凭证。创建回执可按 §1.2 重试，重放旧回执不会恢复已失效的授权。GUI 用状态查询确认当前授权和绑定情况。
+两种响应均含 `protocolVersion: "1"`。摘要 `McpGrantDto` 只含 `grantId`、`projectSessionId`、`allowEdit`、`attached`、`expiresAtUtc`、`checkpointCount`、`paused`、`local`、`allowLibrary`、`allowNetwork`、`allowSave`、`allowImportDirectory` 和可选的 `pendingRequest`、`lastEditRevision`、`endpoint`、`activeRoundId`（当前 Agent 制作轮，暂停时仍可能存在）。只有签发响应返回凭证。创建回执可按 §1.2 重试，重放旧回执不会恢复已失效的授权。GUI 用状态查询确认当前授权和绑定情况。
 
 工程不可见时创建返回 404。只读工程申请编辑授权返回 403 `readOnlySession`。每个工程会话最多一份有效编辑授权，重复申请返回 409 `sessionConflict`。每客户端最多同时保有 8 份有效授权，超限返回 429 `resourceQuotaExceeded`。
 
@@ -1196,6 +1197,8 @@ SDK2 作者可在纯函数中读取固定 `SceneCatalog` 中的 `SourceNode`、`
 创建请求的 `local`、`allowLibrary` 均默认为 false。启用 `allowLibrary` 需要 `mcp.authoring` 能力及 `allowEdit: true`，只读请求此权限返回 400。每个宿主最多一份有效的本机免令牌授权，重复申请返回 409 `sessionConflict`。
 
 独立凭证授权自签发起最多有效 4 小时。免令牌模式的 `expiresAtUtc` 为 `DateTimeOffset.MaxValue`，表示有效期随会话结束。主动撤销、工程会话关闭、GUI 客户端租约到期或宿主退出都会使授权失效。恢复已过期的 GUI 租约不会重新激活旧凭证。
+
+若支持 `mcp.localFiles`，可编辑授权允许使用本次独立的临时投递目录。桌面用户可另选文件目录。原生对话框通过私有桌面通道的 `mcpImport` 用途为当前 GUI 客户端签发独立的目录句柄。`POST /api/v1/mcp/grants` 可选传 `importDirectoryHandleId`，要求 `allowEdit=true`。同一客户端仅保留最新选择，签发成功消费句柄，同一操作重试返回原回执。只读工程句柄、保存句柄和目录导入句柄不能混用。用户选择的绝对路径不会发给 Agent。仅 Agent 的 `localFiles.inboxPath` 提供独立临时目录路径。文件导入仍需通过制作轮、修订、库权限和资源配额检查。
 
 ### 31.2 同机 Agent 连接
 

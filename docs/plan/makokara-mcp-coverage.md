@@ -32,7 +32,7 @@
 | HTTP | 状态 | MCP | 范围 |
 | --- | --- | --- | --- |
 | `GET /file-roots`、`GET /file-roots/{rootGrantId}/entries`、`POST /file-handles` | 用户 | — | 文件位置由用户选择，Agent 不能浏览根目录或自行签发句柄 |
-| `POST /assets` | 直接 | `mako_asset_import` | 按用途分块上传歌词、音轨、背景、效果包、模板归档、作者资源或音频模型。素材与授权绑定 |
+| `POST /assets` | 直接 | `mako_asset_import` | 按用途从临时投递目录或桌面授权目录读取普通文件，也可分块上传歌词、音轨、背景、效果包、模板归档、作者资源或音频模型。素材与授权绑定 |
 | `GET /assets/{id}/content`、`HEAD /assets/{id}/content` | 部分 | `mako_asset_read` | 仅分块回读本次授权登记的素材或查看摘要，不能使用 GUI 或其他授权的资源标识 |
 | `POST /project-sessions`、`POST /project-sessions/open-jobs`、`POST /project-sessions/recover-jobs` | 部分 | `mako_request_user`、`mako_status` | 请求用户在 GUI 新建、打开或恢复工程。接受仅表示接手，不能据此认定新工程已打开 |
 | `POST P/save-jobs` | 部分 | `mako_job_start`、`mako_job_read` | 用户允许保存时，可向当前工程位置或指定的另存目标写入。返回保存修订、当前修订和脏状态 |
@@ -46,12 +46,12 @@
 | HTTP | 状态 | MCP | 范围 |
 | --- | --- | --- | --- |
 | `GET P` | 部分 | `mako_attach`、`mako_status` | 已授权工程的摘要和修订，隐藏文件路径等信息 |
-| `POST P/commands` | 组合 | `mako_edit`、`mako_command`、`mako_describe` | 具名工程命令分两条路径执行，详见下表。重试复用原操作 ID 和载荷 |
+| `POST P/commands` | 组合 | `mako_edit`、`mako_command`、`mako_describe` | 应用或更新模板后，styleDiagnostics 汇总静态覆盖来源。具名工程命令分两条路径执行，详见下表。重试复用原操作 ID 和载荷 |
 | `GET P/history` | 直接 | `mako_project_read` | 按当前修订读取历史。撤销与重做命令另列 |
 | `GET P/settings`、`GET P/colors`、`GET P/performers` | 直接 | `mako_project_read` | 设置、配色与演唱者 |
 | `GET P/lyrics/branches`、`GET P/lyrics/window` | 直接 | `mako_project_read` | 枚举分支并按同一修订分页 |
 | `GET P/lyrics/lines` | 组合 | `mako_project_read` | 从分支窗口读取所需行 |
-| `GET P/orchestration`、`GET P/orchestration/geometry`、`GET P/orchestration/line-local-transform`、`GET P/orchestration/line-presentation` | 直接 | `mako_project_read` | 编排、几何参考、单句变换与呈现 |
+| `GET P/orchestration`、`GET P/orchestration/geometry`、`GET P/orchestration/line-local-transform`、`GET P/orchestration/line-presentation` | 直接 | `mako_project_read` | 编排、几何参考、单句变换与呈现。overview 汇总手调属性和模板，并按页列出非默认逐句变换 |
 | `POST P/orchestration/measurements` | 部分 | `mako_project_read` | 布局或指定时刻的几何元素分页，未开放所有渲染参数与内嵌位图 |
 | `GET P/style` | 直接 | `mako_project_read` | 按目标种类与对象 ID 读取原始样式 |
 | `GET P/resources` | 部分 | `mako_project_read` | 按页返回资源身份与摘要，隐藏 GUI 素材句柄和下载地址 |

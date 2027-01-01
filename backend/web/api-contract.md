@@ -1,5 +1,9 @@
 # 前后端 API 执行合同
 
+## 1.96.0 本机文件导入
+
+支持 `mcp.localFiles` 的部署为编辑授权提供独立临时投递目录。GUI 可选传桌面原生选择器签发的单次 `importDirectoryHandleId`，仅用于本次编辑授权，不能使用工程或保存句柄。`McpGrantDto` 新增 `allowImportDirectory`，不包含句柄或用户选定路径。详见[授权行为](../docs/architecture/backend-api.md#311-gui-管理授权)。
+
 ## 1.95.0 用户处理工程切换和草稿分享请求
 
 当部署支持 `mcp.userRequests` 时，授权摘要可含一个 `pendingRequest`。仅 GUI 可通过 `POST /api/v1/mcp/grants/{id}/respond` 接受或拒绝。工程接管会暂停写入，关闭与选择文件交给 GUI。分享草稿要求本授权有库权限，且用户指定的草稿和修订属于当前客户端。详见[行为合同 §31](../docs/architecture/backend-api.md#311-gui-管理授权)。

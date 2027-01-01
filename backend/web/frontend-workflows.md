@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.127.0**、API 合同 **1.95.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP。字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 125 个路径、141 个显式方法、109 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.127.0**、API 合同 **1.96.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP。字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 125 个路径、141 个显式方法、109 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -24,7 +24,7 @@ GUI 服务监听启动输出中的随机 loopback 地址。MCP 使用独立端�
 ### 1.1 为当前工程配置本机 Agent
 
 1. 在 capabilities 中确认 `mcp.grants`。用现有 GUI 身份调用 `GET /api/v1/mcp/status`，按 `projectSessionId` 选择本工程授权。用 `port` 初始化端口输入，首次默认为 27643。
-2. 可写工程默认勾选编辑。用户开启时可指定 `port`（1024–65535），端口冲突不静默切换。以 `projectSessionId`、`allowEdit` 和 `metadata` 调用 `POST /api/v1/mcp/grants`。支持 `mcp.authoring` 时可单独请求 `allowLibrary`，需要编辑权限。支持 `mcp.local` 时可显式请求 `local`，须提示本机其他进程也可使用所授权限。工程保存权限默认关闭。支持 `mcp.save` 时，GUI 可在允许编辑的基础上单独开启 `allowSave`，使用当前工程保存位置，或传入用户选定的可写 `saveTargetHandleId`。未保存工程必须先选位置。目标不向 Agent 暴露，另存到其他位置后需重新授权。仅当 GUI 同时授权编辑、共享库与 `allowNetwork` 时才允许访问官方市场和内置音频模型源。能力标志为 `mcp.network`，默认关闭。授权不接受自定义 URL。
+2. 可写工程默认勾选编辑。支持 `mcp.localFiles` 时默认可用临时投递目录。桌面用户另选素材目录时，在同一次创建请求中传 `importDirectoryHandleId`。成功后清空选择，授权摘要用 `allowImportDirectory` 指示。用户开启时可指定 `port`（1024–65535），端口冲突不静默切换。以 `projectSessionId`、`allowEdit` 和 `metadata` 调用 `POST /api/v1/mcp/grants`。支持 `mcp.authoring` 时可单独请求 `allowLibrary`，需要编辑权限。支持 `mcp.local` 时可显式请求 `local`，须提示本机其他进程也可使用所授权限。工程保存权限默认关闭。支持 `mcp.save` 时，GUI 可在允许编辑的基础上单独开启 `allowSave`，使用当前工程保存位置，或传入用户选定的可写 `saveTargetHandleId`。未保存工程必须先选位置。目标不向 Agent 暴露，另存到其他位置后需重新授权。仅当 GUI 同时授权编辑、共享库与 `allowNetwork` 时才允许访问官方市场和内置音频模型源。能力标志为 `mcp.network`，默认关闭。授权不接受自定义 URL。
 3. 根据回执 `grant.local` 配置连接。免令牌时只提供 `endpoint`，不发送 Authorization，也不将 `expiresAtUtc` 的最大日期显示为实际到期日。否则将非空 `token` 配为独立 Bearer，撤销、失效或切换宿主时清除。禁止将密钥放入 URL、日志、工程或浏览器持久存储。重新查询 `attached` 确认是否已绑定。
 4. 只有当前工程修订与授权的 `lastEditRevision` 精确相等时，才能把这次变动标为来自该 Agent。无此字段时不要推断来源。
 5. 人工接管前，对可编辑授权调用 `POST /api/v1/mcp/grants/{id}/pause`，传入 `paused: true` 和 `metadata`。用成功响应更新授权列表，并重新读取工程修订。恢复写入时传入 `paused: false` 和新的操作回执。暂停期间仍允许 Agent 读取工程。

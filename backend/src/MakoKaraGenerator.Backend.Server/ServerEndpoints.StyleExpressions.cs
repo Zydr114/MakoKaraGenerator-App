@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Backend.Hosting;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.StyleExpressions;
 
@@ -10,16 +11,21 @@ internal static partial class ServerEndpoints
     {
         var (input, error) = await ReadBoundedStrictJsonAsync<StyleExpressionEvaluateRequestDto>(request, 32 * 1024, StrictGpuRequestJson);
         if (error is not null) return error;
-        if (input!.ExpectedResult is not ("color" or "stops") || input.Source is null)
-            return Error(new(BackendErrorCode.InvalidRequest, "必须指定源码及 color 或 stops 结果类型。"));
+        return Result(EvaluateStyleExpression(input!));
+    }
+
+    internal static BackendOperationResult<StyleExpressionEvaluateResponseDto> EvaluateStyleExpression(StyleExpressionEvaluateRequestDto input)
+    {
+        if (input.ExpectedResult is not ("color" or "stops") || input.Source is null)
+            return BackendOperationResult<StyleExpressionEvaluateResponseDto>.Rejected(new(BackendErrorCode.InvalidRequest, "必须指定源码及 color 或 stops 结果类型。"));
         if (input.Source.Length > StyleEditingLimits.MaxExpressionLength || input.Scenarios is { Length: > 8 }
             || input.Scenarios?.Any(group => group is { Length: > 16 }) == true)
-            return Error(new(BackendErrorCode.ResourceTooLarge, "表达式源码或预览情境超过预算。"), 413);
+            return BackendOperationResult<StyleExpressionEvaluateResponseDto>.Rejected(new(BackendErrorCode.ResourceTooLarge, "表达式源码或预览情境超过预算。"));
         if (input.Scenarios?.Any(group => group is null || group.Any(color => color is null)) == true)
-            return Error(new(BackendErrorCode.InvalidRequest, "情境与情境颜色不能为空值。"));
+            return BackendOperationResult<StyleExpressionEvaluateResponseDto>.Rejected(new(BackendErrorCode.InvalidRequest, "情境与情境颜色不能为空值。"));
         var kind = input.ExpectedResult == "color" ? StyleExpressionResultKind.Color : StyleExpressionResultKind.Stops;
         if (!StyleExpression.TryParse(input.Source, kind, out var expression, out var diagnostics))
-            return Results.Json(new StyleExpressionEvaluateResponseDto(false, false, Diagnostics(diagnostics), []));
+            return BackendOperationResult<StyleExpressionEvaluateResponseDto>.Success(new(false, false, Diagnostics(diagnostics), []));
         var scenarios = input.Scenarios ?? WorkshopPalette.StandardScenarios();
         var results = scenarios.Select(group =>
         {
@@ -35,7 +41,7 @@ internal static partial class ServerEndpoints
             return new(true, solid ? Dto(solidColor) : null,
                 [.. stops.Select(s => new StyleGradientStopDto(s.Offset, Dto(s.Color)))], solid, []);
         }).ToArray();
-        return Results.Json(new StyleExpressionEvaluateResponseDto(results.All(result => result.Valid), expression.UsesPerformer, [], results));
+        return BackendOperationResult<StyleExpressionEvaluateResponseDto>.Success(new(results.All(result => result.Valid), expression.UsesPerformer, [], results));
     }
 
     private static StyleColorDto Dto(RgbaColor color) => new(color.Red, color.Green, color.Blue, color.Alpha);

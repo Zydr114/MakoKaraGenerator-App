@@ -96,6 +96,15 @@ internal sealed partial class MakoTools
                 var root = directory == "workspace" ? grant.WorkspaceDirectory : grant.Inbox;
                 if (root is null) return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.ResourceUnauthorized,
                     "导入目录未授权或不可用，请用 mako_status 查看 localFiles。", "directory"));
+                // The legacy byte upload accepts octet-stream for lyrics and author resources.
+                // On disk never use that fallback to read arbitrary files as lyrics or fonts.
+                string extension = Path.GetExtension(fileName).ToLowerInvariant();
+                if (kind == "lyrics" && extension is not (".lrc" or ".elrc" or ".krl" or ".kra" or ".txt" or ".srt"
+                        or ".vtt" or ".ass" or ".ssa" or ".ttml" or ".xml")
+                    || kind == "authorResource" && extension is not (".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif"
+                        or ".webp" or ".avif" or ".svg" or ".ttf" or ".otf" or ".ttc" or ".otc"))
+                    return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.UnsupportedMediaType,
+                        "本地歌词、图片和字体请使用与素材用途匹配的文件扩展名。", "kind"));
                 try
                 {
                     using var source = root.OpenRead(relativePath);
@@ -144,7 +153,7 @@ internal sealed partial class MakoTools
         Func<bool> canWrite, string name, Stream data, CancellationToken token = default) =>
         StoreAssetAsync(grant, expectedRevision, canWrite, "mkfx", name, data, token);
 
-    // Receive only a bounded caller upload or an archive emitted by EffectPackageTransfer.
+    // All sources share the same decoded size, per-client quota, type and final authorization checks.
     private async Task<BackendOperationResult<AssetResponse>> StoreAssetAsync(McpGrant grant, string expectedRevision,
         Func<bool> canWrite, string kind, string name, Stream data, CancellationToken token = default)
     {

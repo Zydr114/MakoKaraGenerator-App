@@ -154,6 +154,9 @@ public sealed partial class McpTransportTests
                 "invalidRequest");
             ToolError(await Invoke(agent, ImportTool, request with { operationId = "bad-kind", kind = "image" }), "unsupportedMediaType");
             var saved = Data(await Invoke(agent, ImportTool, request));
+            foreach (string kind in new[] { "lyrics", "authorResource" })
+                ToolError(await Invoke(agent, ImportTool, request with { operationId = "wrong-" + kind,
+                    relativePath = "bad.mkfx", kind = kind }), "unsupportedMediaType");
             Assert.Equal("song.lrc", Field(saved, "fileName"));
 
             await File.WriteAllBytesAsync(path, new byte[129]);

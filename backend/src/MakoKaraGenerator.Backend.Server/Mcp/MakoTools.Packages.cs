@@ -91,24 +91,37 @@ internal sealed partial class MakoTools
                     using (ZipArchive archive = new(data, ZipArchiveMode.Read, leaveOpen: true))
                         if (archive.GetEntry("manifest.json") is null) throw new InvalidDataException();
                     data.Position = 0;
-                    var services = accessor.HttpContext!.RequestServices;
-                    using var preparation = services.GetRequiredService<UploadPreparationLimits>().TryAcquire(grant.Owner);
-                    if (preparation is null)
-                        return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.RequestQuotaExceeded, "正在准备其他上传。"));
-                    using var upload = await services.GetRequiredService<ResourceStore>()
-                        .PrepareUploadAsync(grant.Owner, fileName, "application/octet-stream", data, false, CancellationToken.None).ConfigureAwait(false);
-                    if (await LibraryHeadAsync(grant, expectedRevision, canWrite).ConfigureAwait(false) is { } error)
-                        return BackendOperationResult<UploadReceipt>.Rejected(error);
-                    var asset = await projects.UploadAssetAsync(grant.Owner, NewFrameMetadata(), upload).ConfigureAwait(false);
+                    var asset = await UploadPackageAsync(grant, expectedRevision, canWrite, fileName, data).ConfigureAwait(false);
                     if (asset.Error is { } failure) return BackendOperationResult<UploadReceipt>.Rejected(failure);
-                    grant.PackageAssets.TryAdd(asset.Response!.AssetId, 0);
                     return BackendOperationResult<UploadReceipt>.Success(new(asset.Response, transfer.Id, offset + chunk.Length));
                 }
                 catch (InvalidDataException)
                 { return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.InvalidRequest, "需要含根 manifest.json 的 .mkfx 归档。")); }
-                catch (ResourceStoreException error)
-                { return BackendOperationResult<UploadReceipt>.Rejected(new(error.Code, error.Message, error.Field)); }
             }, cancellationToken, r => (object?)r.Asset ?? new { r.UploadId, r.Offset });
+    }
+
+    // Receive only a bounded caller upload or an archive emitted by EffectPackageTransfer.
+    private async Task<BackendOperationResult<AssetResponse>> UploadPackageAsync(McpGrant grant, string expectedRevision,
+        Func<bool> canWrite, string name, Stream data, CancellationToken token = default)
+    {
+        if (data.Length > MaxPackageBytes)
+            return BackendOperationResult<AssetResponse>.Rejected(new(BackendErrorCode.ResourceTooLarge, "效果包不能超过 64 MiB。"));
+        var services = accessor.HttpContext!.RequestServices;
+        using var preparation = services.GetRequiredService<UploadPreparationLimits>().TryAcquire(grant.Owner);
+        if (preparation is null)
+            return BackendOperationResult<AssetResponse>.Rejected(new(BackendErrorCode.RequestQuotaExceeded, "正在准备其他上传。"));
+        try
+        {
+            using var upload = await services.GetRequiredService<ResourceStore>()
+                .PrepareUploadAsync(grant.Owner, name, "application/octet-stream", data, false, token).ConfigureAwait(false);
+            if (await LibraryHeadAsync(grant, expectedRevision, canWrite).ConfigureAwait(false) is { } error)
+                return BackendOperationResult<AssetResponse>.Rejected(error);
+            var asset = await projects.UploadAssetAsync(grant.Owner, NewFrameMetadata(), upload, CancellationToken.None).ConfigureAwait(false);
+            if (asset.Accepted) grant.PackageAssets.TryAdd(asset.Response!.AssetId, 0);
+            return asset;
+        }
+        catch (ResourceStoreException error)
+        { return BackendOperationResult<AssetResponse>.Rejected(new(error.Code, error.Message, error.Field)); }
     }
 
     [McpServerTool(Name = "mako_mkfx_inspect", ReadOnly = true, OpenWorld = false)]

@@ -29,7 +29,7 @@ import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Tabs } from '../ui/Tabs';
 
-import { clearEnglish, getEnglish, installEnglish } from '../phonetics/english';
+import { clearEnglish, hasEnglish, installEnglish } from '../phonetics/english';
 
 type DictDialogTab = 'dictionary' | 'userDict' | 'english';
 
@@ -152,10 +152,9 @@ export function DictionaryManagerDialog(props: {
     setUserEntries(loadUserDictionary());
     setMirrorUrl(loadTimingPreferences().dictMirrorUrl);
     void refreshStatus();
-    void getEnglish()
-      .then((d) => {
+    void hasEnglish()
+      .then((ready) => {
         if (cancelled) return;
-        const ready = !!d;
         setEnglishReady(ready);
         onEnglishStatusChangeRef.current?.(ready);
       })
@@ -164,10 +163,6 @@ export function DictionaryManagerDialog(props: {
       cancelled = true;
     };
   }, [props.open, props.englishPrompt, refreshStatus]);
-
-  useEffect(() => {
-    if (tab === 'english' && props.open) void getEnglish().then(d => setEnglishReady(!!d)).catch(err => setError(String(err)));
-  }, [tab, props.open]);
 
   const startDownload = async () => {
     if (busy) return;

@@ -16,6 +16,7 @@ import type { PreviewTokenizer } from '../../src/editor/lyrics/use-phonetics-pre
 import type { PhoneticsPreview } from '../../src/editor/phonetics/pipeline';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import { defaultJapaneseDictStore, type DictCacheStatus } from '../../src/editor/phonetics/dict-store';
+import * as englishDict from '../../src/editor/phonetics/english';
 import type { RawLineFuriganaTokenization } from '../../src/editor/phonetics/japanese-furigana';
 import type { Language } from '../../src/editor/phonetics/singing';
 import { DEFAULT_TIMING_PREFERENCES, type TimingPreferences } from '../../src/editor/phonetics/timing-preferences';
@@ -671,6 +672,42 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     expect(getStatusSpy).toHaveBeenCalledTimes(1);
     expect(renderCount).toBeLessThan(6);
     getStatusSpy.mockRestore();
+  });
+
+  it('以 englishPrompt=true 打开词典管理弹窗时仅执行一次轻量 hasEnglish 检查，不触发 getEnglish 全量解析', async () => {
+    const getStatusSpy = vi
+      .spyOn(defaultJapaneseDictStore, 'getStatus')
+      .mockResolvedValue({ installed: false, backend: 'none' });
+    const hasEnglishSpy = vi.spyOn(englishDict, 'hasEnglish').mockResolvedValue(true);
+    const getEnglishSpy = vi.spyOn(englishDict, 'getEnglish');
+    const onEnglishStatusChange = vi.fn();
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    mounted = { root, container };
+
+    try {
+      await act(async () => {
+        root.render(
+          <DictionaryManagerDialog
+            open
+            englishPrompt={true}
+            onClose={() => {}}
+            onEnglishStatusChange={onEnglishStatusChange}
+          />,
+        );
+      });
+      await flushMicrotasks();
+
+      expect(hasEnglishSpy).toHaveBeenCalledTimes(1);
+      expect(getEnglishSpy).not.toHaveBeenCalled();
+      expect(onEnglishStatusChange).toHaveBeenCalledWith(true);
+    } finally {
+      getStatusSpy.mockRestore();
+      hasEnglishSpy.mockRestore();
+      getEnglishSpy.mockRestore();
+    }
   });
 
   it('读音冲突直接对照保留值和建议，展开其余冲突无须悬停且不写入', async () => {

@@ -6,7 +6,7 @@ import { Button, IconButton } from '../ui/Button';
 import { Segmented } from '../ui/choices';
 import { TextField } from '../ui/fields';
 import { Tag } from '../ui/indicators';
-import type { ReviewContent } from './review-store';
+import { matchesReviewSource, type ReviewContent } from './review-store';
 
 const scopeLabels = { project: '工程', line: '歌词行', application: '效果', region: '区域' } as const;
 
@@ -39,15 +39,14 @@ function targetLabel(session: EditorSession, note: ReviewNoteDto, current: boole
   return scopeLabels[note.scope];
 }
 
-export function ReviewNotes({ session, target, round, content, editable, selectedId, onSelect, onChange, onAdd }: {
-  session: EditorSession; target: AppearanceTarget | undefined; round: ReviewRoundDto; content: ReviewContent; editable: boolean;
+export function ReviewNotes({ session, target, round, content, current, editable, selectedId, onSelect, onChange, onAdd }: {
+  session: EditorSession; target: AppearanceTarget | undefined; round: ReviewRoundDto; content: ReviewContent; current: boolean; editable: boolean;
   selectedId: string | undefined; onSelect: (id: string | undefined, frame?: number) => void;
   onChange: (next: ReviewContent) => void; onAdd?: (() => void) | undefined;
 }) {
   const { notes, feedback } = content;
   const active = useRef<HTMLElement>(null);
   useEffect(() => { active.current?.scrollIntoView?.({ block: 'nearest' }); }, [selectedId]);
-  const current = round.projectRevision === session.latestRevision;
   return (
     <div className="review-notes">
       {editable ? <TextField label="总体意见" rows={2} value={feedback} onChange={feedback => onChange({ ...content, feedback })}
@@ -85,7 +84,9 @@ export function ReviewNotes({ session, target, round, content, editable, selecte
                 onChange={intent => update({ ...note, intent })} />
               <div className="mcp-row">
                 {target && target.kind !== 'project' && target.kind !== 'branch' && current &&
-                  <Button size="sm" variant="ghost" onPress={() => update(bindNote(note, target))}>关联选中项</Button>}
+                  <Button size="sm" variant="ghost" onPress={() => {
+                    if (matchesReviewSource(round, session.latestRevision)) update(bindNote(note, target));
+                  }}>关联选中项</Button>}
                 {associated && <Button size="sm" variant="ghost" onPress={() => update(bindNote(note, undefined))}>取消关联</Button>}
               </div>
             </> : <p>{note.text || '待填写'}</p>}

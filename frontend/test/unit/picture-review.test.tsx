@@ -171,6 +171,46 @@ it('偏离版本后只读取对应历史帧，换帧取消旧请求，过期返�
   expect(host.textContent).not.toContain('批注此帧');
 });
 
+it('修订 7 的待审快照验明后重开为 0，允许在新会话中关联并批注，再次到 7 不复用旧画面', async () => {
+  let current = revision('0');
+  Object.defineProperty(session, 'latestRevision', { get: () => current });
+  const reopened = { ...round, alignedRevision: current };
+  read.mockResolvedValue({ ...snapshot(reopened), projectRevision: current });
+  frame.mockResolvedValue({ status: 200, blob: new Blob(['png']), contentType: 'image/png' } as BinaryResult);
+  await state({});
+  await render();
+  await click('批注');
+  expect(frame).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain('批注当前画面');
+  expect(host.querySelector('.annotation-overlay')?.getAttribute('data-ready')).toBe('true');
+  await click('下一帧');
+  draw(60, 55, 60, 55);
+  expect(host.textContent).toContain('歌词字 · 词');
+  expect(host.textContent).toContain('关联选中项');
+  expect(host.querySelector('.annotation-marker')).toBeTruthy();
+  current = revision('7');
+  await render();
+  expect(frame).toHaveBeenCalledWith('p', 'image', 0, expect.any(AbortSignal));
+  expect(host.textContent).toContain('批注当前画面');
+  expect(host.textContent).not.toContain('歌词字 · 词');
+  expect(host.textContent).not.toContain('关联选中项');
+  expect(host.querySelector('.annotation-overlay')?.getAttribute('data-ready')).toBe('false');
+  draw(10, 50, 90, 60);
+  expect(host.querySelectorAll('.review-note')).toHaveLength(1);
+  expect(change).not.toHaveBeenCalled();
+});
+
+it.each(['0', '7'])('已提交后人工对齐到 0，工程修订 %s 仍展示历史快照', async current => {
+  Object.defineProperty(session, 'latestRevision', { value: revision(current) });
+  read.mockResolvedValue(snapshot({ ...round, state: 'submitted', alignedRevision: revision('0') }));
+  frame.mockResolvedValue({ status: 200, blob: new Blob(['png']), contentType: 'image/png' } as BinaryResult);
+  await state({});
+  await render();
+  await click('批注');
+  expect(frame).toHaveBeenCalledWith('p', 'image', 0, expect.any(AbortSignal));
+  expect(host.textContent?.includes('确认版本对齐')).toBe(current !== '0');
+});
+
 it('编排节点与片段可替换原歌词关联，保留帧和坐标', () => {
   const note = bindNote({ text: '例', scope: 'line', intent: 'change', annotationId: 'a', frameIndex: 0,
     region: { x: 0, y: 0, width: 1, height: 1 } }, token);

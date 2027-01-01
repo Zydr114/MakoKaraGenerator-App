@@ -14,21 +14,12 @@ import { hasAttachedAgent, NO_MCP, type McpGrantStore } from './mcp-grants';
 import { bindNote, ReviewNotes } from './ReviewNotes';
 import { ReviewPlayer, type PlayerHandle } from './ReviewPlayer';
 import { frameTimeUs } from './review-geometry';
-import { alignmentTarget, canStartReview, invalidReview, NO_REVIEW, reviewContent, ReviewStore, type Decision } from './review-store';
+import { forSession } from './review-registry';
+import { alignmentTarget, canStartReview, invalidReview, matchesReviewSource, NO_REVIEW, reviewContent, type ReviewStore, type Decision } from './review-store';
 import '../theme/collaboration.css';
 
 const states = { rendering: '准备中', failed: '准备失败', pending: '待反馈', submitted: '意见已提交', approved: '协作已完成' };
 const decisions = { submit: '提交意见', approve: '完成协作', align: '确认版本对齐', reopen: '重新打开' };
-const stores = new WeakMap<EditorSession, ReviewStore>();
-
-function forSession(session: EditorSession, grants: McpGrantStore) {
-  let store = stores.get(session);
-  if (!store) {
-    store = new ReviewStore(grants.collaboration, session.projectSessionId);
-    stores.set(session, store);
-  }
-  return store;
-}
 
 /** 画面页共用同一套预览、侧栏和时间轴。仅附着期间订阅审片，草稿的寿命跟随工程会话。 */
 export function usePictureReview(session: EditorSession, audio: AudioController | null, grants: McpGrantStore | undefined,
@@ -49,7 +40,7 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
   const round = rounds.find(r => r.roundId === historyId) ?? head;
   const active = !!store && open && !busy && !trial;
   const current = session.latestRevision;
-  const history = active && !!round && (round !== head || round.projectRevision !== current || !!round.film);
+  const history = active && !!round && (round !== head || !matchesReviewSource(round, current) || !!round.film);
   const pending = round === head && round?.state === 'pending';
   const draft = round && state.drafts.get(round.roundId);
   const conflict = !!draft && (!pending || draft.base !== round?.reviewRevision);
@@ -94,7 +85,7 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
   if (!active || !store) return { active: false, history: false, bar };
 
   const mark = (frameIndex?: number, region?: ReviewRegionDto) => {
-    if (!canMark || !content || !round || session.latestRevision !== round.projectRevision) return;
+    if (!canMark || !content || !round || !matchesReviewSource(round, session.latestRevision)) return;
     const note = bindNote({
       annotationId: crypto.randomUUID(), text: '', intent: 'change', scope: 'project',
       ...(frameIndex !== undefined && { frameIndex }), ...(region && { region }),
@@ -113,13 +104,13 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
   }]) : [];
   const canvas = preview && round && content ? <AnnotationPreview key={preview.artifactId + '/' + history}
     session={session} store={store} audio={history ? null : audio} ref={player} history={history} preview={preview}
-    revision={round.projectRevision} notes={content.notes} selectedId={selected} editable={canMark} markers={markers} onMark={mark} />
+    revision={current} notes={content.notes} selectedId={selected} editable={canMark} markers={markers} onMark={mark} />
     : round?.film && content ? <PreviewPanel session={session} audio={null}
       replacement={{ title: '历史成片', placeholder: '', imageUrl: undefined, hint: '', content:
         <ReviewPlayer key={round.film.artifactId} ref={player} film={round.film} store={store} notes={content.notes} selectedId={selected} /> }} />
     : <PreviewPanel session={session} audio={audio} />;
   const previous = round?.state === 'failed' ? alignmentTarget(rounds) : undefined;
-  const startVisible = head?.state !== 'pending' || head.projectRevision !== current;
+  const startVisible = head?.state !== 'pending' || !matchesReviewSource(head, current);
   const inspector = <aside className="review-feedback" aria-label="画面批注">
     <div className="mcp-row">
       <strong>画面批注</strong>
@@ -138,7 +129,7 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
       {pending && (!canStart || round?.film) && '请先提交已有意见或完成本轮。'}</p>}
     {previous && <Button size="sm" variant="tonal" onPress={() => show(previous.roundId)}>查看上一轮意见</Button>}
     {round && content && (preview || round.film) && <>
-      <ReviewNotes session={session} target={target} round={round} content={content} editable={editable} selectedId={selected}
+      <ReviewNotes session={session} target={target} round={round} content={content} current={!history} editable={editable} selectedId={selected}
         onAdd={canMark ? () => mark() : undefined} onSelect={locate} onChange={next => store.edit(round, next)} />
       <ReviewActions session={session} round={round} store={store} conflict={conflict} />
     </>}

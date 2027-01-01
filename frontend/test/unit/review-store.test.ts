@@ -58,6 +58,21 @@ it('拒绝将另一修订的主动批注回执当作当前画面', async () => {
   expect(store.state$.get().writeError).toBeTruthy();
 });
 
+it('主动批注回执匹配重开后的来源修订，保留已恢复的待审轮，原会话同号修订不再命中', async () => {
+  const preview = { ...film, sourceSha256: film.sha256 };
+  const restored = snapshot({ preview, alignedRevision: revision('0') });
+  delete restored.rounds[0]!.film;
+  restored.projectRevision = revision('0');
+  change.mockResolvedValue(restored);
+  const active = await store.start(revision('0'));
+  expect(active).toBe(restored.rounds[0]);
+  expect(await store.start(revision('0'))).toBe(active);
+  expect(change).toHaveBeenCalledOnce();
+  expect(await store.start(revision('7'))).toBeUndefined();
+  expect(change).toHaveBeenCalledTimes(2);
+  expect(store.state$.get().writeError).toBeTruthy();
+});
+
 it('自动保存后继续输入，首份回执仅推进后续草稿的版本，不能清理仍在编辑的内容', async () => {
   let finish!: (value: CollaborationResponse) => void;
   change.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))

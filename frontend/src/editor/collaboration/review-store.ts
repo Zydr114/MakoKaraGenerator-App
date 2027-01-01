@@ -20,6 +20,15 @@ export function reviewSource(round: Pick<ReviewRoundDto, 'preview' | 'film'>) {
   return round.preview ?? round.film;
 }
 
+/**
+ * 工程重开后修订从 0 重新计数。待审轮只有通过来源指纹核验时才会有 alignedRevision。
+ * 已提交轮的对齐也可能只是允许从新版本继续制作，不能据此将旧快照当作当前画面。
+ */
+export function matchesReviewSource(round: ReviewRoundDto, current: Revision): boolean {
+  if (round.state === 'pending') return (round.alignedRevision ?? round.projectRevision) === current;
+  return round.alignedRevision === undefined && round.projectRevision === current;
+}
+
 /** 旧版视频仍可提交、完成。开启当前版本之前，不能丢弃另一版本尚未提交的意见。 */
 export function canStartReview(state: ReviewState) {
   const head = state.data?.rounds[0];
@@ -127,7 +136,7 @@ export class ReviewStore {
   async start(expectedRevision: Revision) {
     const state = this.state$.get();
     const head = state.data?.rounds[0];
-    if (head?.preview && head.state === 'pending' && head.projectRevision === expectedRevision) return head;
+    if (head?.preview && head.state === 'pending' && matchesReviewSource(head, expectedRevision)) return head;
     if (!canStartReview(state)) return;
     return this.write({ roundId: crypto.randomUUID(), reviewRevision: revision('0') }, { action: 'start', expectedRevision });
   }
@@ -156,7 +165,7 @@ export class ReviewStore {
       const data = await this.api.change(this.sessionId, { ...input, roundId: id, expectedReviewRevision: round.reviewRevision });
       const saved = input.action === 'start' ? data.rounds[0] : data.rounds.find(r => r.roundId === id);
       if (data.projectSessionId !== this.sessionId || !saved || (input.action === 'start'
-        ? !saved.preview || saved.state !== 'pending' || saved.projectRevision !== input.expectedRevision
+        ? !saved.preview || saved.state !== 'pending' || !input.expectedRevision || !matchesReviewSource(saved, input.expectedRevision)
         : reviewSource(saved)?.artifactId !== reviewSource(round)?.artifactId)) {
         throw new Error('审片回执与操作对象不符。');
       }
